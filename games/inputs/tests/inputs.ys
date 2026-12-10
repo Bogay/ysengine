@@ -1,4 +1,4 @@
-# Inputs tests: run with `gay-engine test games/inputs`.
+# Inputs tests: run with `gay test games/inputs`.
 
 s0 =: test-init(1)
 pad =:: {"id": 0, "name": "Pad", "axes": {"lx": 1, "ly": 0, "rx": 0, "ry": 0, "lt": 0, "rt": 0}}

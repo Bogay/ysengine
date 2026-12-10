@@ -1,6 +1,6 @@
-# Editing YS in your own editor (`gay-engine lsp`)
+# Editing YS in your own editor (`gay lsp`)
 
-`gay-engine lsp` is a [Language Server Protocol](https://microsoft.github.io/language-server-protocol/)
+`gay lsp` is a [Language Server Protocol](https://microsoft.github.io/language-server-protocol/)
 server for YS games. It gives any editor with an LSP client the same checks as the scene editor's
 [Code tool](editor.md#code):
 
@@ -17,7 +17,7 @@ server for YS games. It gives any editor with an LSP client the same checks as t
 - **Find references**: every use of what the name under the cursor means: a local only in its
   scope, a game definition in all the game's files, a prelude definition in the prelude too. Uses in
   strings, comments and `.key`s don't count (a `.name()` call does).
-- **Format document**: the [`gay-engine fmt`](#gay-engine-fmt) layout, as one edit (a file that
+- **Format document**: the [`gay fmt`](#gay-engine-fmt) layout, as one edit (a file that
   doesn't compile is refused with the reason).
 
 It speaks LSP over stdin and stdout (`--stdio` is accepted and ignored).
@@ -41,7 +41,7 @@ Hover, go to definition and find references work inside that copy too.
 
 ## VS Code
 
-`editors/vscode` is a small extension that starts `gay-engine lsp` for `.ys` files and colours them
+`editors/vscode` is a small extension that starts `gay lsp` for `.ys` files and colours them
 with VS Code's YAML grammar. It is not on the marketplace; install it from the folder:
 
 ```bash
@@ -53,7 +53,7 @@ code --install-extension gay-engine-ys-0.1.0.vsix
 
 Or open `editors/vscode` in VS Code and press F5 to try it in a development window.
 
-Set `gayEngine.path` when `gay-engine` is not on your `PATH`; the server restarts when it changes. The command *GAY Engine: Restart the
+Set `gayEngine.path` when `gay` is not on your `PATH`; the server restarts when it changes. The command *GAY Engine: Restart the
 YS language server* restarts it, for example after rebuilding the engine. If another extension
 also claims `.ys` files (such as the YAMLScript extension), pick the language "YS (GAY Engine)" in
 the status bar.
@@ -66,7 +66,7 @@ vim.api.nvim_create_autocmd('FileType', {
   pattern = 'ys',
   callback = function(args)
     local main = vim.fs.find({ 'app.yaml', 'main.ys' }, { upward = true, path = vim.api.nvim_buf_get_name(args.buf) })[1]
-    vim.lsp.start({ name = 'gay-engine', cmd = { 'gay-engine', 'lsp' }, root_dir = main and vim.fs.dirname(main) })
+    vim.lsp.start({ name = 'gay-engine', cmd = { 'gay', 'lsp' }, root_dir = main and vim.fs.dirname(main) })
   end,
 })
 ```
@@ -77,7 +77,7 @@ In `languages.toml`:
 
 ```toml
 [language-server.gay-engine]
-command = "gay-engine"
+command = "gay"
 args = ["lsp"]
 
 [[language]]
@@ -92,23 +92,23 @@ language-servers = ["gay-engine"]
 
 ## Zed and others
 
-Any client that starts a command and talks to it over stdio works: run `gay-engine lsp` for files
+Any client that starts a command and talks to it over stdio works: run `gay lsp` for files
 ending in `.ys`, with the game folder (the one with `main.ys`, or `app.yaml` for a server app)
 as the root.
 
-## `gay-engine lint`
+## `gay lint`
 
 The same checks from the command line, for CI and scripts, with each rule's level set by the
 game's `lint.yaml`: see [docs/lint.md](lint.md). The server reads `lint.yaml` too.
 
-## `gay-engine fmt`
+## `gay fmt`
 
 Lays out YS files without changing what they mean:
 
 ```bash
-gay-engine fmt games/pong            # main.ys, src/*.ys, plugins/<name>/*.ys and tests/*.ys
-gay-engine fmt games/pong/main.ys    # one file
-gay-engine fmt --check games/*       # change nothing; exit 1 when a file would change (for CI)
+gay fmt games/pong            # main.ys, src/*.ys, plugins/<name>/*.ys and tests/*.ys
+gay fmt games/pong/main.ys    # one file
+gay fmt --check games/*       # change nothing; exit 1 when a file would change (for CI)
 ```
 
 It fixes what the [`layout` rules](lint.md#rules-and-groups) find, except long lines: trailing spaces and tabs (kept inside

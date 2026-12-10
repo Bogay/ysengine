@@ -540,7 +540,7 @@ pub fn check_all_with(manifests: &[(String, Value)], plugins: &[String], others:
         }
         let who: Vec<String> = wants.iter().map(|(n, want)| format!("{n} needs {want} or newer")).collect();
         return Err(format!(
-            "{}: plugins/{r} is {}, but {}: a game has one copy of each plugin, so update it to the newest they need (`gay-engine pkg update {r}`)",
+            "{}: plugins/{r} is {}, but {}: a game has one copy of each plugin, so update it to the newest they need (`gay pkg update {r}`)",
             shown(&short[0].0),
             have.map(|h| format!("version {h}")).unwrap_or_else(|| "without a version".into()),
             who.join(", ")
@@ -842,7 +842,7 @@ fn own_in(files: &[(String, String)]) -> Vec<(String, Option<String>)> {
 /// Add the code of the built-in plugins (`packages`: (name, file, text),
 /// as src/game.rs `PACKAGES`) that `files` (a game's files, by path
 /// relative to the game folder) ask for, as plugins/<name>/<file>, for code
-/// analysis (the Code tool, `gay-engine lsp`), and drop the files of its
+/// analysis (the Code tool, `gay lsp`), and drop the files of its
 /// own plugins that config `requires:` doesn't turn on. Returns the
 /// built-in plugins' names. A plugins/<name>/ folder of the game's own
 /// replaces a built-in one.

@@ -1,4 +1,4 @@
-//! A command-line script (`gay-engine script FILE ARGS`): the server
+//! A command-line script (`gay script FILE ARGS`): the server
 //! prelude, the script prelude and the file, and `main(& args)` run as a
 //! handler is, through asks. Like [`crate::isolate`] this does no I/O: the
 //! host (src/script.rs in the engine) does each ask and hands its answer

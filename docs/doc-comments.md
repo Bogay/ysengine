@@ -1,11 +1,11 @@
-# Doc comments and `gay-engine doc`
+# Doc comments and `gay doc`
 
-`gay-engine doc` writes an HTML reference, in the spirit of rustdoc, for the
+`gay doc` writes an HTML reference, in the spirit of rustdoc, for the
 prelude and for any games you name:
 
 ```bash
-gay-engine doc                                # the prelude only
-gay-engine doc games/snake editor --out out/doc
+gay doc                                # the prelude only
+gay doc games/snake editor --out out/doc
 open out/doc/index.html                       # or xdg-open
 ```
 
@@ -24,7 +24,7 @@ plain files with relative links, so they open straight from disk.
 
 ## Writing doc comments
 
-YAMLScript drops comments when it parses, so `gay-engine doc` reads the
+YAMLScript drops comments when it parses, so `gay doc` reads the
 source text. Plain `#` comments are the doc comments; nothing special is
 needed:
 

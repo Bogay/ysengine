@@ -13,7 +13,7 @@
 //! between games. Without one, the file is plain JSON, as #493 kept it, and
 //! the log says so once. A sealed file whose key can't be read is never
 //! started over: the store answers `secrets are locked` until the player
-//! runs `gay-engine secrets forget`. `--secrets keychain|file` (or
+//! runs `gay secrets forget`. `--secrets keychain|file` (or
 //! `GAY_SECRETS`) picks one; `auto` is the default.
 //!
 //! The keychain may ask the player to unlock it, so the store opens on a
@@ -433,12 +433,12 @@ fn write_private(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     })
 }
 
-/// `gay-engine secrets [list]` and `gay-engine secrets forget <game-dir|id>`:
+/// `gay secrets [list]` and `gay secrets forget <game-dir|id>`:
 /// list the games that keep secrets, or forget one game's secrets file and
 /// its key in the keychain (the way out of `secrets are locked`, and of the
 /// files a moved game folder leaves behind).
 pub fn cli(args: &[String]) -> anyhow::Result<()> {
-    const USAGE: &str = "usage: gay-engine secrets [list] | gay-engine secrets forget <game-dir | id>";
+    const USAGE: &str = "usage: gay secrets [list] | gay secrets forget <game-dir | id>";
     match args.first().map(String::as_str) {
         None | Some("list") => {
             let dir = secrets_dir().ok_or_else(|| anyhow::anyhow!("no user data folder"))?;
@@ -471,7 +471,7 @@ pub fn cli(args: &[String]) -> anyhow::Result<()> {
                     _ => crate::save::user_dir(what).and_then(|d| Some(d.parent()?.join("secrets.json"))).filter(|f| f.exists()).or(own),
                 }
             } else {
-                anyhow::bail!("{what:?} is neither a game folder nor a game id (see `gay-engine secrets list`)")
+                anyhow::bail!("{what:?} is neither a game folder nor a game id (see `gay secrets list`)")
             };
             let file = file.ok_or_else(|| anyhow::anyhow!("no user data folder"))?;
             let id = game_id(&file);

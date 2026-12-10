@@ -2,12 +2,12 @@
 
 # The Code tool: the game's YAMLScript (main.ys and src/*.ys), and its
 # dialogue/*.yarn scripts, in a text area under the view. Saving writes the file; the game in the view hot
-# reloads it and keeps its state, as `gay-engine run` does, and its YS
+# reloads it and keeps its state, as `gay run` does, and its YS
 # error shows in the panel until the file is fixed. Pointed at editor/
-# (`gay-engine edit editor`), it edits the editor itself. Ctrl+f finds in
+# (`gay edit editor`), it edits the editor itself. Ctrl+f finds in
 # the file (enter: next, shift+enter: back, escape: close), and a game error
 # that names a file and line gets a button that goes there. Format (the
-# button, or shift+alt+f in the code) lays the file out as `gay-engine fmt`
+# button, or shift+alt+f in the code) lays the file out as `gay fmt`
 # does; the result is unsaved until you save.
 #
 # State (s.tools.code): files (paths), file (the one shown), text (as

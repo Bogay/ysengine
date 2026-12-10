@@ -192,7 +192,7 @@ fn yarn_spinner_test_plans() {
     std::fs::create_dir_all(game.join("data")).unwrap();
     std::fs::write(game.join("main.ys"), MAIN).unwrap();
     std::fs::write(game.join("data/cases.json"), json!(cases).to_string()).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .arg("shot")
         .arg(&game)

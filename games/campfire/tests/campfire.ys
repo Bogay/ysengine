@@ -1,4 +1,4 @@
-# Campfire tests: run with `gay-engine test games/campfire`.
+# Campfire tests: run with `gay test games/campfire`.
 
 env =:: {"seed": 1, "net": {"me": 0, "players": 3, "seats": "open", "seated": [0], "meta": [{"name": "Ann"}]}}
 s0 =: init(env)

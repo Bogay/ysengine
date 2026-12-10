@@ -1,4 +1,4 @@
-//! gay-engine script: a script's <name>.test.yaml, checked.
+//! gay script: a script's <name>.test.yaml, checked.
 //! The case itself is gay_fuzz_cases::run (crates/fuzz-cases).
 #![no_main]
 use gay_fuzz_cases::{run, InputKind};

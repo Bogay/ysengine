@@ -1,25 +1,25 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
-//!   gay-engine run  <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--history N] [--mute] [--net URL [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay URL] [--name N] [--meta JSON] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL]
-//!   gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]
-//!   gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] [--stats SECONDS] [--max-rooms N] [--max-connections N] [--max-per-ip N] [--lag MS [--jitter MS] [--lag-seed N]]
-//!   gay-engine token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
-//!   gay-engine replay <game-dir> <FILE>
-//!   gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]
-//!   gay-engine secrets [list] | forget <game-dir|id>   (the secret effect's store; src/secrets.rs)
-//!   gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...   (packages; src/pkg.rs)
-//!   gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
-//!   gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
-//!   gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]
-//!   gay-engine test <game-dir> [NAME]
-//!   gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
-//!   gay-engine bench [--only NAME,..] [--update] [--tolerance PCT] ...
-//!   gay-engine fmt <game-dir|file.ys>... [--check]   (src/fmt.rs)
-//!   gay-engine lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (src/lint.rs)
-//!   gay-engine lsp [--stdio]   (a language server for editors; src/lsp.rs)
-//!   gay-engine licenses [--self | --web] [--yaml]   (src/licenses.rs)
-//!   gay-engine sbom <game-dir>|--engine [--web]     (src/sbom.rs)
-//!   gay-engine host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
+//!   gay run  <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--history N] [--mute] [--net URL [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay URL] [--name N] [--meta JSON] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL]
+//!   gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]
+//!   gay serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] [--stats SECONDS] [--max-rooms N] [--max-connections N] [--max-per-ip N] [--lag MS [--jitter MS] [--lag-seed N]]
+//!   gay token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
+//!   gay replay <game-dir> <FILE>
+//!   gay bundle <game-dir> --out DIR|FILE.zip [--web]
+//!   gay secrets [list] | forget <game-dir|id>   (the secret effect's store; src/secrets.rs)
+//!   gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...   (packages; src/pkg.rs)
+//!   gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
+//!   gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
+//!   gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]
+//!   gay test <game-dir> [NAME]
+//!   gay doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
+//!   gay bench [--only NAME,..] [--update] [--tolerance PCT] ...
+//!   gay fmt <game-dir|file.ys>... [--check]   (src/fmt.rs)
+//!   gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (src/lint.rs)
+//!   gay lsp [--stdio]   (a language server for editors; src/lsp.rs)
+//!   gay licenses [--self | --web] [--yaml]   (src/licenses.rs)
+//!   gay sbom <game-dir>|--engine [--web]     (src/sbom.rs)
+//!   gay host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
 
 mod atlas;
 mod audio;
@@ -2435,8 +2435,8 @@ struct Args {
     secrets: Option<String>,
 }
 
-/// `gay-engine --help` prints it; a command line that does not parse fails with it.
-const USAGE: &str = "usage:\n  gay-engine --help | --version\n  gay-engine run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL]\n  gay-engine edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay-engine serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay-engine token keygen|new|check ...\n  gay-engine replay <game-dir> <FILE>\n  gay-engine shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay-engine vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay-engine test <game-dir> [NAME] [--locale CODE]\n  gay-engine doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay-engine bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay-engine bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay-engine secrets [list] | forget <game-dir|id>\n  gay-engine pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay-engine fmt <game-dir|file.ys>... [--check]\n  gay-engine lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay-engine lsp [--stdio]\n  gay-engine licenses [--self | --web] [--yaml]\n  gay-engine sbom <game-dir>|--engine [--web] [--out FILE]\n  gay-engine script FILE.ys [ARGS..]\n  gay-engine dump <game-dir> [--seed N]";
+/// `gay --help` prints it; a command line that does not parse fails with it.
+const USAGE: &str = "usage:\n  gay --help | --version\n  gay run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL]\n  gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay token keygen|new|check ...\n  gay replay <game-dir> <FILE>\n  gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay test <game-dir> [NAME] [--locale CODE]\n  gay doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]\n  gay bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay secrets [list] | forget <game-dir|id>\n  gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay fmt <game-dir|file.ys>... [--check]\n  gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay lsp [--stdio]\n  gay licenses [--self | --web] [--yaml]\n  gay sbom <game-dir>|--engine [--web] [--out FILE]\n  gay script FILE.ys [ARGS..]\n  gay dump <game-dir> [--seed N]";
 
 fn parse_args() -> Result<Args> {
     parse_args_from(cli_args().skip(1))
@@ -2555,7 +2555,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
     Ok(a)
 }
 
-/// `gay-engine dump <game-dir>`: print, as one JSON object, what the engine
+/// `gay dump <game-dir>`: print, as one JSON object, what the engine
 /// loads and passes for this game: the YS programs (`prelude`; `source`, the
 /// game's files with the plugins line and the driver; `test_assert` and
 /// `test_game` for test files), init's `env`, the `fonts` metrics handed to
@@ -2691,7 +2691,7 @@ fn main() -> Result<()> {
     if cli_args().nth(1).as_deref() == Some("bench") {
         return bench::run(cli_args().skip(2));
     }
-    // A bundle made by `gay-engine bundle` starts its game with no arguments.
+    // A bundle made by `gay bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
         let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![] };
@@ -2739,7 +2739,7 @@ fn main() -> Result<()> {
         }
         "dump" => dump(args),
         "vfx-strip" => {
-            let name = args.filter.clone().context("vfx-strip needs a particle system name: gay-engine vfx-strip <game-dir> <name> --out FILE.png")?;
+            let name = args.filter.clone().context("vfx-strip needs a particle system name: gay vfx-strip <game-dir> <name> --out FILE.png")?;
             let out = args.out.clone().context("vfx-strip needs --out FILE.png")?;
             vfxstrip::run(&args.dir, &name, &out, &args.strip, args.seed, args.vfx_quality)
         }
@@ -2753,10 +2753,10 @@ fn main() -> Result<()> {
     }
 }
 
-/// The editor game's folder for `gay-engine edit`: `--editor DIR`, or the
+/// The editor game's folder for `gay edit`: `--editor DIR`, or the
 /// editor built into the binary, written out to a temp folder named by a
 /// hash of its files, with the user's own editor plugins
-/// (`gay-engine pkg add --editor`, src/pkg.rs `editor_root`) in its plugins/.
+/// (`gay pkg add --editor`, src/pkg.rs `editor_root`) in its plugins/.
 fn editor_dir(args: &Args) -> Result<PathBuf> {
     if let Some(d) = &args.editor {
         return Ok(d.clone());
@@ -2792,7 +2792,7 @@ fn editor_dir(args: &Args) -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// Say which of the user's editor plugins `gay-engine pkg --editor` didn't
+/// Say which of the user's editor plugins `gay pkg --editor` didn't
 /// install, or that changed since it did: an editor plugin runs with the
 /// editor's access to every folder it edits, so none loads unnoticed.
 fn warn_user_editor_plugins(root: &Path) {
@@ -2802,8 +2802,8 @@ fn warn_user_editor_plugins(root: &Path) {
             for p in ps {
                 let name = p["name"].as_str().unwrap_or_default();
                 match p["state"].as_str() {
-                    Some("changed") => eprintln!("edit: editor plugin {} changed since it was installed (gay-engine pkg verify --editor)", plugins.join(name).display()),
-                    Some("local") => eprintln!("edit: editor plugin {} was not installed with gay-engine pkg; loading it", plugins.join(name).display()),
+                    Some("changed") => eprintln!("edit: editor plugin {} changed since it was installed (gay pkg verify --editor)", plugins.join(name).display()),
+                    Some("local") => eprintln!("edit: editor plugin {} was not installed with gay pkg; loading it", plugins.join(name).display()),
                     _ => {}
                 }
             }

@@ -249,7 +249,7 @@ defn upload-read:
   (handle start end): hash-map("blob" hash-map("read-upload" handle "start" start "end" end))
 
 # What the .gay package uploaded as handle holds, checked in the host as
-# gay-engine pkg does: {"ok" true "name" "version" "hash" "kind"
+# gay pkg does: {"ok" true "name" "version" "hash" "kind"
 # "description" "engine" "requires" "files" "size" "id" "owner" "signed"},
 # or {"ok" false "error"}. "signed" is {"did" "key"} for a signed package;
 # with did-doc (its owner's DID document, as fetch gave it) the signature
@@ -301,7 +301,7 @@ defn same-secret(a b): hash-map("same" vector(a b))
 defn random-hex(n): hash-map("random" hash-map("bytes" n))
 
 # Check a login token (JWT) against keys (`hs256:<secret>` or
-# `ed25519:<public key>`, as gay-engine token makes them): {"ok" true
+# `ed25519:<public key>`, as gay token makes them): {"ok" true
 # "account" {"id" "name"}} or {"ok" false "error" ..}. opts: "issuer",
 # "audience", "now" (seconds; the clock when left out).
 defn verify-jwt:

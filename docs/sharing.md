@@ -1,8 +1,8 @@
 # Sharing a game
 
 ```bash
-gay-engine bundle games/pong --out pong.zip           # desktop: binary + game
-gay-engine bundle games/pong --web --out pong-web     # static web export
+gay bundle games/pong --out pong.zip           # desktop: binary + game
+gay bundle games/pong --web --out pong-web     # static web export
 ```
 
 `--out` is a new folder, or a `.zip` holding one folder of the same name.
@@ -23,13 +23,13 @@ assets/generated/**
 
 `bundle.ignore` itself is not shipped. The `games/` samples that have tests list `tests/`.
 
-- **Desktop**: the `gay-engine` binary and the game in `game/` (without `saves/`); ysc is
+- **Desktop**: the `gay` binary and the game in `game/` (without `saves/`); ysc is
   in the binary. Started with no arguments, the binary runs the `game/` next to it, so a
   double-click plays it. Its saves go to the player's data folder (see
   [save](prelude/save.md#where-saves-go)), not the bundle, and so do its
   [`user://` files](prelude/fs.md#the-players-folder-user); its own `game/` folder is
   read-only to `fs`. It is for the platform you bundle on, unless `--engine FILE` names another
-  `gay-engine` binary of the same version to ship instead (see below).
+  `gay` binary of the same version to ship instead (see below).
 - **Web**: `index.html` (a player page, `web/play.html`), the browser engine, its wasm
   module (`web/engine/pkg`: ysc and the wgpu renderer), the prelude and driver this binary was built with, and the game,
   with `data/*.json` (and `.yaml`) joined into one `data.json`. Any static host works, in current
@@ -50,7 +50,7 @@ start on SteamOS or older systems. The Linux release binary is built on Ubuntu 2
 base of Steam's sniper runtime), build gay-engine on one of them and bundle with that binary:
 
 ```bash
-gay-engine bundle games/pong --out pong-linux.zip --engine ~/Downloads/gay-engine-0.3.0-linux-x86_64/gay-engine
+gay bundle games/pong --out pong-linux.zip --engine ~/Downloads/gay-engine-0.3.0-linux-x86_64/gay-engine
 ```
 
 Both kinds carry `LICENSE.txt` (GAY Engine's MIT license), `THIRD_PARTY_NOTICES.txt` and the same

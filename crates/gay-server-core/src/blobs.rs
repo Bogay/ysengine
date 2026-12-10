@@ -16,7 +16,7 @@
 //!   `limits.body-kb` of them) as base64: `{"ok" true "bytes" b64 "start" s
 //!   "end" e "size" whole}`
 //! - `{"blob" {"package" handle}}`: what the `.gay` uploaded as `handle`
-//!   holds, checked as `gay-engine pkg` does ([`crate::gaypkg`]): `{"ok"
+//!   holds, checked as `gay pkg` does ([`crate::gaypkg`]): `{"ok"
 //!   true "name" "version" "hash" ..}` (`package-check` in the prelude);
 //!   with `"did-document" doc`, its signature is checked against the
 //!   owner's DID document too

@@ -35,7 +35,7 @@ differently from libys, and what to change, is in [crates/gay-ys/README.md](../c
 
 ## YAMLScript tips (things that bit me while writing the samples)
 
-`gay-engine lint` (and the editor and the LSP) flags the traps below that compile without a word: mixed
+`gay lint` (and the editor and the LSP) flags the traps below that compile without a word: mixed
 operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([lint.md](lint.md)).
 
 - Use `==` / `!=` / `&&` / `||` infix. Inside `( )` paren forms, `=` and `not=`

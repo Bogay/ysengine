@@ -1,4 +1,4 @@
-// A player page: one game, no editor or REPL. `gay-engine bundle --web` ships
+// A player page: one game, no editor or REPL. `gay bundle --web` ships
 // it as index.html next to the game; from the repo it is web/play.html#<game>.
 import { openYs } from './ys.js';
 import { Game, attachInput } from './engine.js';
@@ -95,7 +95,7 @@ const game = new Game({
   log: (t) => console.log(`[${name}] ${t}`),
 });
 window.game = game;
-// A fresh seed each visit, as `gay-engine run` does.
+// A fresh seed each visit, as `gay run` does.
 game.seed = crypto.getRandomValues(new Uint32Array(1))[0] % 2147483648;
 
 // Size the canvas to the window (or the screen when fullscreen), following

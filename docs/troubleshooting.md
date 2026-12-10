@@ -46,10 +46,10 @@ The engine found no display to open a window on: an SSH session, a container or 
 Either run with a virtual display:
 
 ```bash
-xvfb-run -a -s "-screen 0 1280x720x24" gay-engine run games/pong
+xvfb-run -a -s "-screen 0 1280x720x24" gay run games/pong
 ```
 
-or skip the window: `gay-engine shot` renders frames to PNG files and `gay-engine test`
+or skip the window: `gay shot` renders frames to PNG files and `gay test`
 runs a game's tests, neither needing a display or a GPU.
 
 **`no graphics adapter the engine can use ...`** (or `no GPU adapter found` from `shot`)
@@ -75,7 +75,7 @@ The engine uses Wayland when `WAYLAND_DISPLAY` is set, and X11 otherwise. To run
 X11 (XWayland) instead:
 
 ```bash
-WAYLAND_DISPLAY= gay-engine run games/pong
+WAYLAND_DISPLAY= gay run games/pong
 ```
 
 If that fixes it, please open an issue with your desktop (GNOME, KDE, sway, ...) and
@@ -156,7 +156,7 @@ don't draw, and physics games stop with an error).
 
 ## Online play
 
-**Players can't connect to `gay-engine serve`**
+**Players can't connect to `gay serve`**
 
 The relay listens on TCP port 7878 (WebSocket) and, for WebTransport, a UDP port. Check the
 firewall, and use the relay machine's LAN address in `--net ws://HOST:7878/ROOM`, not

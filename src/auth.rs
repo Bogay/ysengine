@@ -4,7 +4,7 @@
 //! that login tokens are signed with. A token says who the player is (`sub`,
 //! the account id, and `name`, what other players see) and until when it is
 //! good (`exp`). Whoever holds a signing key can issue tokens: today that is
-//! `gay-engine token` (for testing and self-hosted relays); later a login
+//! `gay token` (for testing and self-hosted relays); later a login
 //! service (GitHub OAuth, say) that signs in a player and hands them a token.
 //! The relay does not care which: any issuer whose key it trusts will do, so
 //! a login provider plugs in without touching the relay.
@@ -22,7 +22,7 @@
 //! - `ed25519-secret:<seed>`: an Ed25519 secret key (32 bytes, base64url).
 //!   It signs, and checks too.
 //!
-//! `gay-engine token keygen` makes either kind.
+//! `gay token keygen` makes either kind.
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use base64::Engine;
@@ -63,7 +63,7 @@ impl Account {
 pub enum KeyError {
     #[error("a key looks like hs256:<secret> or ed25519:<public key>")]
     Shape,
-    #[error("an hs256 secret must be at least 32 characters (gay-engine token keygen --hs256 makes one)")]
+    #[error("an hs256 secret must be at least 32 characters (gay token keygen --hs256 makes one)")]
     ShortSecret,
     #[error("{0} is not base64url")]
     NotBase64(&'static str),
@@ -296,7 +296,7 @@ pub fn clean_name(name: &str) -> String {
 }
 
 /// The claims of a login token for `account`, good from `now` for `ttl`
-/// seconds. An issuer (a login service, or `gay-engine token`) signs these
+/// seconds. An issuer (a login service, or `gay token`) signs these
 /// with `issue`.
 #[allow(dead_code)]
 pub fn claims(account: &Account, now: u64, ttl: u64, issuer: Option<&str>, audience: Option<&str>) -> Value {

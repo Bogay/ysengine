@@ -14,7 +14,7 @@
 # xvfb-run and python3; skips with a note without them. check.sh --full runs it.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-bin=${GAY_ENGINE:-target/release/gay-engine}
+bin=${GAY_ENGINE:-target/release/gay}
 for t in gnome-keyring-daemon secret-tool dbus-run-session xvfb-run python3; do
   command -v "$t" >/dev/null || { echo "skip: no $t (apt-get install gnome-keyring libsecret-tools dbus xvfb)"; exit 0; }
 done

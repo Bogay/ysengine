@@ -10,7 +10,7 @@
 // MS): lockstep plays slower, and the machines still agree. Any game works,
 // for example `--game pong --peers dd --lag 100 --jitter 30`. --relay plays
 // through a relay already running (the Worker under `wrangler dev`, say)
-// instead of starting `gay-engine serve`.
+// instead of starting `gay serve`.
 // --netcode rollback|lockstep plays that way whatever the game's config
 // says (`run --netcode`, play.html?netcode=), and fails
 // if a peer plays the other way. By rollback the machines guess late inputs,
@@ -18,7 +18,7 @@
 // with --lag it also checks that rollbacks happened (also for a game whose
 // config chose rollback), and prints how many.
 //
-// --peers names the machines, one letter each: d = desktop (gay-engine run
+// --peers names the machines, one letter each: d = desktop (gay run
 // --net, in its own Xvfb display, driven with xdotool), b = browser (a
 // headless Chromium page, play.html?net=..., driven with Playwright). So
 // `db` is a mixed room, `bb` two browsers, `dd` two desktops.
@@ -29,7 +29,7 @@
 // lockstep shares whatever was pressed, and the check is that every machine
 // computed the same game from it.
 //
-// Needs: target/release/gay-engine; for browser peers web/engine/pkg and
+// Needs: target/release/gay; for browser peers web/engine/pkg and
 // web/physics/pkg (scripts/build-web.sh) and Playwright with Chromium
 // (NODE_PATH=$(npm root -g)); for desktop peers Xvfb and xdotool.
 import { spawn, execFileSync } from 'node:child_process';
@@ -82,7 +82,7 @@ const lines = (stream, f) => {
   });
 };
 
-const bin = `${root}target/release/gay-engine`;
+const bin = `${root}target/release/gay`;
 const needs = [[bin, 'cargo build --release']];
 if (opts.peers.includes('b')) {
   needs.push([`${root}web/engine/pkg`, 'scripts/build-web.sh engine']);
@@ -166,7 +166,7 @@ async function browserPeer(n, rand) {
   };
 }
 
-/** A desktop peer: gay-engine run --net in its own Xvfb display. */
+/** A desktop peer: gay run --net in its own Xvfb display. */
 async function desktopPeer(n, rand) {
   let display = null;
   for (let d = 90 + n * 7; d < 200 && display == null; d++) {

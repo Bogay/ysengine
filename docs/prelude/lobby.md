@@ -1,7 +1,7 @@
 # lobby (`src/prelude/86-lobby.ys`)
 
 The relay's room browser. A game started with a relay but no room
-(`gay-engine run --relay ws://host:7878`, `play.html?relay=...`, or `relay:` in
+(`gay run --relay ws://host:7878`, `play.html?relay=...`, or `relay:` in
 `config()`) starts offline in the relay's lobby, where it lists the open rooms
 and joins or opens one. When the room fills, the engine restarts the game online
 (see [the lobby](../multiplayer.md#the-lobby) for what the engine does and the

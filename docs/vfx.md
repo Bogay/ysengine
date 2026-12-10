@@ -40,7 +40,7 @@ This one has no `spawn` blocks: the effect that plays it gives the burst. Check
 how it looks without running the game:
 
 ```bash
-gay-engine vfx-strip games/juice sparks --burst 14 --times 0,0.1,0.2,0.4 --out out/sparks.png
+gay vfx-strip games/juice sparks --burst 14 --times 0,0.1,0.2,0.4 --out out/sparks.png
 ```
 
 Particles are never stored. The engine works each one out from the system, the

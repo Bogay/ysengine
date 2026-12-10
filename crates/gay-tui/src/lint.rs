@@ -1,4 +1,4 @@
-//! The plugin's lint rules (gay-plugin `NativeRule`): `gay-engine lint`,
+//! The plugin's lint rules (gay-plugin `NativeRule`): `gay lint`,
 //! the LSP and the editor run them with the built-in ones.
 
 use gay_plugin::{LintCtx, LintHit, NativeRule, lint_get, lint_map};

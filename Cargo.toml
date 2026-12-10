@@ -5,6 +5,12 @@ edition = "2024"
 description = "A tiny 2D game engine: game logic in YAMLScript, rendering with wgpu"
 license = "MIT"
 
+
+# The command is `gay`; the package (and its --version text) stays gay-engine.
+[[bin]]
+name = "gay"
+path = "src/main.rs"
+
 [dependencies]
 ab_glyph = "0.2"
 ttf-parser = "0.25"
@@ -21,7 +27,7 @@ base64 = "0.22"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
 hmac = "0.12"
 sha2 = "0.10"
-# Random signing keys for `gay-engine token keygen`.
+# Random signing keys for `gay token keygen`.
 getrandom = "0.3"
 bytemuck = { version = "1", features = ["derive"] }
 font8x8 = "0.3"
@@ -75,7 +81,7 @@ zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # Checking an `http` effect's URL against the allow-list.
 url = "2"
-# `gay-engine pkg` (src/pkg.rs): packages come as .zip (the zip crate above)
+# `gay pkg` (src/pkg.rs): packages come as .zip (the zip crate above)
 # or .tgz archives, read in src/load_archive.rs.
 tar = { version = "0.4", default-features = false }
 flate2 = "1"

@@ -9,9 +9,9 @@
 #   scripts/perf.sh --update            # re-measure and rewrite the baseline
 #   scripts/perf.sh --gpu               # also GPU ms per frame per game (shown, not compared)
 #
-# Any other `gay-engine bench` flag works too: --tolerance PCT, --runs N,
+# Any other `gay bench` flag works too: --tolerance PCT, --runs N,
 # --ticks N, --warmup N, --absolute, --baseline FILE. See docs/performance.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --release --quiet
-exec ./target/release/gay-engine bench "$@"
+exec ./target/release/gay bench "$@"

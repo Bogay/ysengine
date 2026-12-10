@@ -1,12 +1,12 @@
 # Scripts: command-line tools in YS
 
-`gay-engine script FILE.ys [ARGS..]` runs a YS file as a command-line tool: it reads its
+`gay script FILE.ys [ARGS..]` runs a YS file as a command-line tool: it reads its
 arguments, files and the standard input, prints, fetches, and exits with a status. It is
 the place for a repo's small tools (level generators, input recordings, data converters)
 in the same YS as its games, without Python.
 
 ```yaml
-#!/usr/bin/env -S gay-engine script
+#!/usr/bin/env -S gay script
 !ys-0
 
 # levels.ys GAME: write each level's scene file from its ASCII map.
@@ -124,7 +124,7 @@ scripts.
 
 ## Tests
 
-`gay-engine script --test FILE.ys` runs the tests in `FILE.test.yaml` beside it (`--test
+`gay script --test FILE.ys` runs the tests in `FILE.test.yaml` beside it (`--test
 FILE.ys NAME` runs those whose name has NAME). A test gives the command line and the
 answers its asks get, in order, and nothing runs for real: no file is read, no program
 started. It passes when the script makes those asks and ends as the test says.
@@ -152,7 +152,7 @@ started. It passes when the script makes those asks and ends as the test says.
 - A test fails when an ask has no answer left, an ask doesn't match, answers are left over,
   or the status or output differ.
 
-`gay-engine script --record FILE.ys ARGS..` runs the script for real and adds the run to
+`gay script --record FILE.ys ARGS..` runs the script for real and adds the run to
 `FILE.test.yaml` as a test: the arguments, every ask with the answer it got, the status and
 the output. Edit it from there: trim long answers to what matters, drop `ask`s you don't
 care to check. The environment is not recorded (it may hold secrets), so a recorded
@@ -160,6 +160,6 @@ script that reads `ENV` needs the test's `env:`.
 
 ## Checking a script
 
-`gay-engine lint FILE.ys` checks a script against the preludes it runs with, names inside
-`asks:` blocks too. `gay-engine lsp` does the same for a file whose first line is a
-`gay-engine script` line, and `gay-engine fmt` lays it out.
+`gay lint FILE.ys` checks a script against the preludes it runs with, names inside
+`asks:` blocks too. `gay lsp` does the same for a file whose first line is a
+`gay script` line, and `gay fmt` lays it out.

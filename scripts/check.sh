@@ -63,7 +63,7 @@ skip() {
 
 # --- Build -------------------------------------------------------------------
 step build cargo build --release
-if [ ! -x target/release/gay-engine ]; then
+if [ ! -x target/release/gay ]; then
   echo "no binary, stopping"; exit 1
 fi
 
@@ -107,7 +107,7 @@ fi
 # backend/server-leaderboard, the cloud-saves flows (backend/cloud-saves/e2e.mjs),
 # channels over real streams (backend/live-board/e2e.mjs), signing in with
 # the fake GitHub (plugins/auth/e2e.mjs; backend/level-hub/e2e.mjs in a
-# browser), a package registry with gay-engine pkg (backend/registry/e2e.mjs),
+# browser), a package registry with gay pkg (backend/registry/e2e.mjs),
 # both targets, and every kind of ask on gay-server and (with wrangler on PATH or in WRANGLER)
 # as a Cloudflare Worker.
 server_apps() {
@@ -221,7 +221,7 @@ if [ $full = 1 ]; then
   fi
 fi
 
-# --- Game, editor and plugin tests (gay-engine test) ---------------------------
+# --- Game, editor and plugin tests (gay test) ---------------------------
 # Which folders: all with --full. Otherwise only the games changed since $base,
 # or all of them when the engine side (src/, editor/) changed.
 all_suites() {
@@ -249,7 +249,7 @@ jobs=$(nproc 2>/dev/null || echo 2)
 # game_tests SUITE...: the suites, side by side (they are independent processes).
 game_tests() {
   printf '%s\n' "$@" |
-    xargs -P "$jobs" -I{} sh -c './target/release/gay-engine test "$1" > "$2/test-$(echo "$1" | tr / -).log" 2>&1 || { echo "FAIL $1"; grep -E "FAIL|rror" "$2/test-$(echo "$1" | tr / -).log" | head -n 20; exit 1; }' _ {} "$logs"
+    xargs -P "$jobs" -I{} sh -c './target/release/gay test "$1" > "$2/test-$(echo "$1" | tr / -).log" 2>&1 || { echo "FAIL $1"; grep -E "FAIL|rror" "$2/test-$(echo "$1" | tr / -).log" | head -n 20; exit 1; }' _ {} "$logs"
 }
 if [ ${#suites[@]} = 0 ]; then
   skip game-tests "no changed game has tests"

@@ -6,9 +6,9 @@ Two pieces go on Cloudflare, and both fit the free plan (a third, a
 | | what | where |
 |---|---|---|
 | relay | the multiplayer relay, as a Worker with one Durable Object per room | `relay/cloudflare` |
-| game | the `gay-engine bundle --web` export, a static site | Cloudflare Pages |
+| game | the `gay bundle --web` export, a static site | Cloudflare Pages |
 
-The Worker relay speaks exactly the protocol of `gay-engine serve` (see
+The Worker relay speaks exactly the protocol of `gay serve` (see
 [multiplayer](multiplayer.md)): it compiles the same rules, `src/relay.rs`, to
 WebAssembly with [workers-rs](https://github.com/cloudflare/workers-rs). Desktop
 and browser players can share its rooms, as with `serve`.
@@ -80,7 +80,7 @@ they are once deployed: renaming a Durable Object class needs a
 
 ### A token (optional)
 
-Like `gay-engine serve --token`, the relay can require a shared token:
+Like `gay serve --token`, the relay can require a shared token:
 
 ```bash
 npx wrangler secret put RELAY_TOKEN     # type the token when asked
@@ -97,16 +97,16 @@ so treat anyone who can read those logs as knowing the token.
 
 ### Accounts (optional)
 
-Like `gay-engine serve --jwt-key`, the relay can seat only players with a login
+Like `gay serve --jwt-key`, the relay can seat only players with a login
 token signed by a key it trusts (see [Player accounts](multiplayer.md#player-accounts)):
 
 ```bash
-gay-engine token keygen                  # prints ed25519-secret:... and ed25519:...
+gay token keygen                  # prints ed25519-secret:... and ed25519:...
 npx wrangler secret put JWT_KEY          # paste the ed25519:... (public) line
 ```
 
 Keep the `ed25519-secret:` line wherever login tokens are issued
-(`gay-engine token new --key ...`, or a login service); the Worker never needs it.
+(`gay token new --key ...`, or a login service); the Worker never needs it.
 To also require an issuer or audience, set `JWT_ISSUER` and `JWT_AUDIENCE` as
 variables (`[vars]` in wrangler.toml) or secrets. Players add `?login=<token>` to
 the relay URL. A `JWT_KEY` that does not parse refuses everyone (and the Worker's
@@ -128,7 +128,7 @@ rather than a route under a path prefix.
 Export the game as a static site and upload the folder:
 
 ```bash
-gay-engine bundle games/pong --web --out dist/pong
+gay bundle games/pong --web --out dist/pong
 npx wrangler pages deploy dist/pong --project-name pong
 ```
 
@@ -149,7 +149,7 @@ The export already has what Pages needs:
 Players can pick a room in the relay's lobby: open the game page with
 `?relay=wss://gay-relay.<you>.workers.dev` (or set `relay:` in the game's
 `config()` before bundling it, and then nothing is needed in the URL), and on the
-desktop run `gay-engine run games/pong --relay wss://gay-relay.<you>.workers.dev`.
+desktop run `gay run games/pong --relay wss://gay-relay.<you>.workers.dev`.
 See [the lobby](multiplayer.md#the-lobby).
 
 Or go straight to a room: open the game page with the relay in `?net=`. Encode the relay URL when it
@@ -164,7 +164,7 @@ https://pong.pages.dev/?net=wss%3A%2F%2Fgay-relay.<you>.workers.dev%2Fpong-1%3Ft
 Desktop players join the same room with:
 
 ```bash
-gay-engine run games/pong --net "wss://gay-relay.<you>.workers.dev/pong-1?token=T"
+gay run games/pong --net "wss://gay-relay.<you>.workers.dev/pong-1?token=T"
 ```
 
 Pages are served over HTTPS, and an HTTPS page may only open `wss://` sockets,
@@ -186,13 +186,13 @@ npx wrangler dev                              # ws://localhost:8787/<room>
 ```
 
 ```bash
-gay-engine run games/pong --net "ws://localhost:8787/pong?token=sesame"
+gay run games/pong --net "ws://localhost:8787/pong?token=sesame"
 # and in a browser, with python3 web/serve.py running:
 # http://localhost:8000/web/play.html?net=ws%3A%2F%2Flocalhost%3A8787%2Fpong%3Ftoken%3Dsesame#pong
 ```
 
 The relay tests in `src/net.rs` can run against it. They are the same checks
-`cargo test` runs against `gay-engine serve`:
+`cargo test` runs against `gay serve`:
 
 ```bash
 GAY_RELAY_URL=ws://localhost:8787 GAY_RELAY_TOKEN=sesame cargo test -- --ignored external_relay
@@ -246,7 +246,7 @@ To test `wss://` locally, give `wrangler dev` a certificate
   hobby relay. A very busy relay could shard it by game.
 
 For a slow network, `npx wrangler dev --var LAG_MS:100 --var JITTER_MS:30`
-holds what the Worker passes on to each player, like `gay-engine serve --lag 100
+holds what the Worker passes on to each player, like `gay serve --lag 100
 --jitter 30` (`LAG_SEED` repeats the delays; see [Testing on a slow
 network](multiplayer.md#testing-on-a-slow-network)). Use it locally only: a
 held message keeps the room's Durable Object awake. `node web/net-physics.e2e.mjs
@@ -261,7 +261,7 @@ locally.
 
 ## Limits
 
-- **The relay's own limits.** The Worker shares `gay-engine serve`'s message
+- **The relay's own limits.** The Worker shares `gay serve`'s message
   limits (`src/relay.rs`): messages over 1 MiB, or faster than about 1200 a
   second (or 4 MiB a second) from one socket, get an `error` and are hung up
   on. Room names and game titles are at most 200 bytes. A room takes at most
@@ -278,12 +278,12 @@ locally.
 
 - **WebSocket only.** Workers can't accept WebTransport, so this relay offers
   none, and its players stall on lost packets as WebSockets do. For
-  WebTransport (inputs as datagrams), host `gay-engine serve`; see
+  WebTransport (inputs as datagrams), host `gay serve`; see
   [WebTransport](multiplayer.md#webtransport).
 - **No authoritative server.** The relay only forwards inputs. A server that runs
   the game itself (to hide information or stop cheating) would need the YS
   runtime and the engine's game loop inside the Worker, which this does not do.
-- **Silent players.** `gay-engine serve` drops a player it has not heard from for
+- **Silent players.** `gay serve` drops a player it has not heard from for
   a minute. The Worker relies on Cloudflare noticing the closed connection
   instead, which can take longer when a network drops without closing the socket.
 - **Mixed desktop and browser games with float math may desync.** The desktop
@@ -292,4 +292,4 @@ locally.
   machine gets the same inputs, but if the game state depends on such results,
   the two kinds of player can drift apart over time. Pong's integer-ish movement
   is fine; physics-heavy games are safest with players on the same platform.
-  This is not specific to Cloudflare: `gay-engine serve` has the same limit.
+  This is not specific to Cloudflare: `gay serve` has the same limit.

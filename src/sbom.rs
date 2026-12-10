@@ -1,4 +1,4 @@
-//! `gay-engine sbom`: a CycloneDX software bill of materials (SBOM) for a
+//! `gay sbom`: a CycloneDX software bill of materials (SBOM) for a
 //! game, or for the engine itself (docs/plugins.md, "SBOM").
 //!
 //! A game's SBOM lists what it is made of: GAY Engine (with the third-party
@@ -7,7 +7,7 @@
 //! and the native plugins it requires), each with its version, licence,
 //! package URL (purl, src/package.rs `purl`), kind and the hash of its files,
 //! and the `.wasm` modules and source programs inside them with theirs.
-//! `dependencies` says who requires what. `gay-engine bundle` puts one in
+//! `dependencies` says who requires what. `gay bundle` puts one in
 //! every bundle as `sbom.cdx.json`, and the Release workflow attaches the
 //! engine's own (`--engine`).
 //!
@@ -26,7 +26,7 @@ pub const SPEC_VERSION: &str = "1.6";
 /// The engine's bom-ref.
 const ENGINE_REF: &str = "gay-engine";
 
-const USAGE: &str = "usage: gay-engine sbom <game-dir> [--web] [--out FILE]\n       gay-engine sbom --engine [--web] [--out FILE]\n  \
+const USAGE: &str = "usage: gay sbom <game-dir> [--web] [--out FILE]\n       gay sbom --engine [--web] [--out FILE]\n  \
     a CycloneDX JSON SBOM of a game (its plugins and the engine) or of the engine alone;\n  \
     --web: the browser module's crates in place of this binary's";
 

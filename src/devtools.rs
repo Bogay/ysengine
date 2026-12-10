@@ -1,4 +1,4 @@
-//! Desktop dev tools for `gay-engine run` / `replay`.
+//! Desktop dev tools for `gay run` / `replay`.
 //!
 //!   F1  toggles an overlay: FPS, tick time, YS call time, GPU time per
 //!       frame (where the GPU has timestamp queries), draw-command

@@ -1,4 +1,4 @@
-# Lamps tests: run with `gay-engine test games/lamps`.
+# Lamps tests: run with `gay test games/lamps`.
 
 s0 =: test-init(1)
 v0 =: test-view(s0)

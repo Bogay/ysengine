@@ -1,4 +1,4 @@
-# Skyline tests: run with `gay-engine test games/skyline`.
+# Skyline tests: run with `gay test games/skyline`.
 
 s0 =: test-init(1)
 # The world group's commands (scene-camera-view's group), by id; a parallax

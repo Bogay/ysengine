@@ -6,7 +6,7 @@
 #
 # Its hosted games' folders start from its own, as `fs` paths do (`..`
 # may go up, but not out of the current directory or this folder):
-#   gay-engine run games/studio
+#   gay run games/studio
 #
 # Tumble, on the left, starts paused: P plays or pauses it, S steps it, K
 # keeps its state and R goes back to it (Play and Stop, in an editor). While

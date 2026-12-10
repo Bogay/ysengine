@@ -23,8 +23,8 @@ defn update(s in):
 Paths are relative and `/`-separated, with no `..` and no absolute paths. They
 are inside the **root**:
 
-- `gay-engine run <dir>`: the game's own folder.
-- `gay-engine edit <dir>`: `<dir>`, the folder being edited (the editor game
+- `gay run <dir>`: the game's own folder.
+- `gay edit <dir>`: `<dir>`, the folder being edited (the editor game
   gets it as `env.edit.dir`).
 - In the browser: the game's folder through `python3 web/serve.py` (it serves
   `games/` at `/fs/`, on this machine only); a folder the player picked with the
@@ -47,11 +47,11 @@ write; until then a `list` of `user://` is empty.
 
 | | `user://` is |
 |---|---|
-| `gay-engine run` (and `replay`, `shot`, `test`, a game hosted by the editor) | `<game>/user/` (gitignored under `games/`, like `saves/`) |
+| `gay run` (and `replay`, `shot`, `test`, a game hosted by the editor) | `<game>/user/` (gitignored under `games/`, like `saves/`) |
 | desktop bundle | `user/` beside the saves in the player's data folder: `$XDG_DATA_HOME/<name>/user/` (else `~/.local/share/<name>/user/`) on Linux, `~/Library/Application Support/<name>/user/` on macOS, `%APPDATA%\<name>\user\` on Windows; printed when the game starts |
 | browser, through `web/serve.py` | `<game>/user/`, as under `run` |
 | browser, elsewhere (static hosts, a web bundle, the artifact) | the page's private storage (OPFS), under `gay-engine/<game>/user`; it stays across visits, like the save slots. Where the browser has none (Safari before 26), memory |
-| the editor game under `gay-engine edit` | none: `user://` paths answer an error |
+| the editor game under `gay edit` | none: `user://` paths answer an error |
 
 **A bundle's own folder is read-only to `fs`**: it may be read-only, shared by
 several players or replaced by an update, so writes, renames and deletes there
@@ -61,7 +61,7 @@ answer an error, and only `user://` paths take them. Reads work everywhere.
 ### The engine's own files: `engine://`
 
 `engine://notices.yaml` is the engine's list of third-party software and
-licenses (what `gay-engine licenses --yaml` prints), for a credits screen. It
+licenses (what `gay licenses --yaml` prints), for a credits screen. It
 is built into the engine, so a `read` works in `run`, `replay`, `shot`, bundles
 and the browser alike, with `"as" "yaml"` giving the data
 (`{"native" {"crates" [{"name" "version" "license" "repository" "files"}] "texts" [{"id" "text"}] "other" [...]} "web" {...}}`;
@@ -128,7 +128,7 @@ refuse to replace an existing file.
 
 ## Checking code
 
-`{"fs" "code" ...}` is what the scene editor's Code tool (and `gay-engine edit
+`{"fs" "code" ...}` is what the scene editor's Code tool (and `gay edit
 --cmd` `lint`, `def-of` and `complete`) asks: the engine reads the folder's
 `main.ys`, `src/*.ys` and `plugins/<name>/*.ys`, puts `"files"` ({path text},
 unsaved edits) over them, and works out with the YS front end and the prelude,
@@ -183,7 +183,7 @@ fx(s fs-write-canvas("snap" "user://snaps/1.png" "board"))   # or into the game'
 ```
 
 The canvas must be in the view the frame before (a canvas lives while the view draws it); otherwise, and where
-there is no renderer (`gay-engine test`, `edit --cmd` without a GPU), the answer is `{"error" ...}`. In the
+there is no renderer (`gay test`, `edit --cmd` without a GPU), the answer is `{"error" ...}`. In the
 browser the PNG comes from the page's renderer (WebGPU or WebGL2) the same way.
 
 ## The player's own files
@@ -275,4 +275,4 @@ order (a JSON file's own order is not kept).
   (`tick-rate: 0`) get an extra update for the answer.
 - Online games get no files: each machine's files differ, so the requests are
   dropped with a note in the log.
-- `gay-engine test` and `shot` read but never write.
+- `gay test` and `shot` read but never write.

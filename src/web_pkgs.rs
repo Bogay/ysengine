@@ -1,5 +1,5 @@
 //! The browser wasm packages (`web/engine/pkg`, `web/physics/pkg`) for
-//! `gay-engine bundle --web` when no checkout has them built.
+//! `gay bundle --web` when no checkout has them built.
 //!
 //! The Release workflow attaches `gay-engine-web-pkg-<version>.tar.gz` (both
 //! packages, as `web/engine/pkg/...` and `web/physics/pkg/...`) and a
@@ -127,7 +127,7 @@ pub fn install(cache: &Path, version: &str, archive: &[u8], expected: &str) -> R
 fn workaround(version: &str) -> String {
     format!(
         "Instead: build them in a checkout of GAY Engine {version} (scripts/build-web.sh engine physics) and run \
-         `gay-engine bundle --web` from inside it, or unpack {} from the release \
+         `gay bundle --web` from inside it, or unpack {} from the release \
          into the folder you run it from (it holds web/engine/pkg and web/physics/pkg).",
         archive_name(version)
     )

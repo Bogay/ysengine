@@ -1,5 +1,5 @@
 # A dark cellar lit by a lantern, two torches and a sweeping searchlight.
-# Open it in the scene editor (gay-engine edit games/lantern): each light
+# Open it in the scene editor (gay edit games/lantern): each light
 # shows its radius (a wedge for the cone); drag the square on the selected
 # one's edge to resize it, or to turn the cone.
 size: [640, 360]

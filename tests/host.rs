@@ -1,5 +1,5 @@
-//! Hosted games end to end: `gay-engine shot games/studio` runs Studio,
-//! which hosts Tumble, Sprites and Picking in `gay-engine host` processes.
+//! Hosted games end to end: `gay shot games/studio` runs Studio,
+//! which hosts Tumble, Sprites and Picking in `gay host` processes.
 
 use serde_json::{json, Value};
 use std::path::Path;
@@ -18,7 +18,7 @@ fn studio(name: &str, inputs: &[Value]) -> Value {
         rec += &format!("{i}\n");
     }
     std::fs::write(dir.join("in.jsonl"), rec).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .args(["shot", "games/studio", "--out"])
         .arg(dir.join("shot.png"))
@@ -82,7 +82,7 @@ defn view(s): vector()
 "#;
     std::fs::write(dir.join("main.ys"), game).unwrap();
     std::fs::write(dir.join("in.jsonl"), "{\"seed\": 1}\n{}\n{}\n{}\n").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .arg("shot")
         .arg(&dir)
@@ -150,7 +150,7 @@ fn hosted_game_debugger_and_profiler() {
         rec += &format!("{i}\n");
     }
     std::fs::write(dir.join("in.jsonl"), rec).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(&dir)
         .args(["shot", "host", "--out", "shot.png", "--input", "in.jsonl", "--state", "state.json"])
         .output()
@@ -205,7 +205,7 @@ fn a_hosted_game_that_fails_to_load_is_quiet_and_reports_its_error() {
          defn view(s):\n  vector:\n    hash-map(\"rect\" [0 0 10 10] \"color\" \"#fff\")\n",
     )
     .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(&dir)
         .args(["shot", ".", "--ticks", "30", "--out"])
         .arg(dir.join("shot.png"))
@@ -224,7 +224,7 @@ fn a_hosted_game_that_fails_to_load_is_quiet_and_reports_its_error() {
 /// Run the game in `dir` (a folder with a main.ys) headless from `cwd` for
 /// 20 ticks: its final state, and what it printed.
 fn shot_in(cwd: &Path, dir: &Path) -> (Value, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(cwd)
         .arg("shot")
         .arg(dir)

@@ -50,7 +50,7 @@ pub fn folder(disk: &dyn Disk, game_dir: &Path, pack: &str) -> Result<PathBuf, S
         return builtin_folder(game_dir, pack)
             .ok_or_else(|| format!("{SCHEME}{pack}/: the built-in plugin's files aren't next to the engine (no plugins/{pack}/ folder)"));
     }
-    Err(format!("{SCHEME}{pack}/: the game has no package {pack:?} (add it with `gay-engine pkg add`, into plugins/{pack}/)"))
+    Err(format!("{SCHEME}{pack}/: the game has no package {pack:?} (add it with `gay pkg add`, into plugins/{pack}/)"))
 }
 
 /// Where a built-in plugin's files (not its code, which is in the binary)

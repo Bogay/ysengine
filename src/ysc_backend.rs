@@ -27,7 +27,7 @@ impl Ysc {
     }
 
     /// Define a native function under its full name, for a host that adds
-    /// its own (`gay-engine test`'s `engine-test-picks`).
+    /// its own (`gay test`'s `engine-test-picks`).
     pub fn define_native(&self, name: &'static str, f: gay_ys_host::gay_ys::eval::NativeFn, min_args: u8) {
         self.rt.borrow_mut().define_native(name, f, min_args);
     }

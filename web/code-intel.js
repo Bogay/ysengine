@@ -1,7 +1,7 @@
 // The studio's code intelligence (web/studio.js): problems (lint),
 // completions, where a name is defined, hover help and formatting, from the
 // engine's own analyser (crates/gay-ys-host/src/code.rs, the `code` ops the
-// editor's Code tool and `gay-engine lint` use), run in the engine's wasm
+// editor's Code tool and `gay lint` use), run in the engine's wasm
 // module on the studio's files as they are typed, not as they are saved.
 import { codeRequest } from './ysc.js';
 
@@ -84,7 +84,7 @@ export class CodeIntel {
     }
   }
 
-  /** text laid out as `gay-engine fmt` does: {text, changed}, or throws
+  /** text laid out as `gay fmt` does: {text, changed}, or throws
    *  why it can't be (a syntax error). */
   async format(text) {
     return codeRequest({ op: 'format', text }, {}, this.prelude() ?? '', this.wasmUrl);

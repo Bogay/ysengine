@@ -1,4 +1,4 @@
-# The terminal dashboard: run with `gay-engine test games/terminal`.
+# The terminal dashboard: run with `gay test games/terminal`.
 
 s0 =: test-init(1)
 key =: fn([k] hash-map("dt" (1 / 30) "pressed" hash-map(k true)))

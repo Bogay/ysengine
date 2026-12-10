@@ -140,7 +140,7 @@ export class Panels {
     $('profile-note').textContent = this.profiling
       ? `profiling: ${Math.max(0, (g?.tick ?? 0) - (this.startTick ?? 0))} ticks so far. Stop shows where the time went.`
       : rep ? `${rep.ticks} ticks, ${ms(rep['ys-ms'])} ms in YS. A place opens its line; Save files keeps profile.json, flame.folded and trace.json (open trace.json in Perfetto).`
-        : 'Start, play a while, then Stop: each function\'s time, slowest first (the same report as gay-engine run --profile-out).';
+        : 'Start, play a while, then Stop: each function\'s time, slowest first (the same report as gay run --profile-out).';
     const table = $('profile-rows');
     table.replaceChildren();
     if (!rep) return;

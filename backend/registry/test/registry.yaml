@@ -1,6 +1,6 @@
 # gay-server test backend/registry --db: a fresh database per file. A new
 # account's token is random, so publishing, yanking and owners are in
-# e2e.mjs (gay-engine pkg against gay-server and wrangler dev).
+# e2e.mjs (gay pkg against gay-server and wrangler dev).
 - name: the home page
   request: {path: /}
   reply: {status: 200}

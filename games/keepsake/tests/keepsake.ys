@@ -1,6 +1,6 @@
 !ys-0
 
-# Keepsake tests: run with `gay-engine test games/keepsake`. The server's
+# Keepsake tests: run with `gay test games/keepsake`. The server's
 # answers are plain input (input.http), so a test hands them in.
 
 PULL =: "cloud-save/pull"

@@ -34,12 +34,12 @@ version>`, [plugins.md](plugins.md#package-urls)). An engine built with an app's
 while it builds, from the lockfile it builds with, so the app's plugin crates and everything they
 pull in are listed with the rest; so does the browser module (`scripts/build-web.sh`).
 
-- `gay-engine licenses` prints the notices for this binary, `--web` the ones for a web export,
+- `gay licenses` prints the notices for this binary, `--web` the ones for a web export,
   and `--self` GAY Engine's own license. `--yaml` prints `notices.yaml` (with `--web`, only the
   web export's part).
-- `gay-engine bundle` puts `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` and `THIRD_PARTY_NOTICES.yaml`
+- `gay bundle` puts `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` and `THIRD_PARTY_NOTICES.yaml`
   in every bundle, desktop or web, and `sbom.cdx.json`, the same crates as a CycloneDX SBOM with
-  the game's plugins (`gay-engine sbom`, [plugins.md](plugins.md#sbom)).
+  the game's plugins (`gay sbom`, [plugins.md](plugins.md#sbom)).
 - A game can read the data with `{"fs" "read" "path" "engine://notices.yaml" "as" "yaml"}`, in
   `run`, bundles and the browser (see [fs](prelude/fs.md#the-engines-own-files-engine)).
   The [credits package](plugins/credits.md) shows it as a credits screen in one call,

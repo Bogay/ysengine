@@ -7,7 +7,7 @@
 # the same for two seconds.
 #
 #   gay-server dev backend/cloud-saves       the server, in another terminal (port 8788)
-#   gay-engine run games/keepsake
+#   gay run games/keepsake
 #
 # "Sign up" makes an account. On another machine (or a copy of the game
 # folder, or the browser), "Get a code" on the first and type it into "Link"

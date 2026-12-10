@@ -1,7 +1,7 @@
 # The scene editor
 
 ```bash
-gay-engine edit games/tumble
+gay edit games/tumble
 ```
 
 opens the scene editor on a game folder. It edits the game's
@@ -17,7 +17,7 @@ files with [fs](prelude/fs.md) effects, runs the game with
 
 ### A new game
 
-`gay-engine edit` on a folder without a `main.ys` (a new folder is made)
+`gay edit` on a folder without a `main.ys` (a new folder is made)
 shows **Create game here** in the view. It writes a starter game: `main.ys`
 (a hero that runs and jumps, R starts over), `scenes/main.yaml` (the hero and
 a floor) and `prefabs/block.yaml`, and opens it. A scene you made in the
@@ -128,7 +128,7 @@ with the command's reply.
   edited, saved or not), and Stop goes back to the scene. **Movie** (while it
   plays) renders what you played since Play into `movies/<scene>-<n>.mp4` in
   the game's folder: the same updates replayed frame by frame at the game's
-  tick rate, with its sound, as `gay-engine movie` does (a folder of PNG
+  tick rate, with its sound, as `gay movie` does (a folder of PNG
   frames and `audio.wav` when ffmpeg is not on the PATH). The game plays on
   while it renders, and the toolbar shows how far it got; scrubbing back
   first renders up to there. While it plays, the
@@ -637,17 +637,17 @@ in a mono text area with line numbers (shift+wheel scrolls long lines
 sideways). The right panel lists the files (switching asks you to
 save first); **Save code** or ctrl+s writes the file shown (in this tool,
 ctrl+s saves the code, not the scene). The game then reloads it: while it
-plays it keeps its state, as under `gay-engine run`; in edit mode it starts
+plays it keeps its state, as under `gay run`; in edit mode it starts
 again from the scene with the new code. A YS error in the saved code shows
 under **Game error** and the game stays stopped until the file is fixed.
 **Format** (or shift+alt+f in the code) lays the file out as
-[`gay-engine fmt`](lsp.md#gay-engine-fmt) does (trailing whitespace, line
+[`gay fmt`](lsp.md#gay-engine-fmt) does (trailing whitespace, line
 ends, the end of the file). The result is an unsaved edit; a file that
 doesn't compile, or that formatting would change, is left alone and the panel
 says why.
 
 A [gay-server app](server.md)'s folder (one with an `app.yaml`) has no game to
-play: `gay-engine edit backend/hello` opens its program in the Code tool, with
+play: `gay edit backend/hello` opens its program in the Code tool, with
 problems, completion and definitions from the server prelude (as
 `gay-server lint`), and Play is off. Run the app with `gay-server dev`.
 
@@ -689,7 +689,7 @@ In the browser this works under `serve.py`. On a static host the saves stay
 in the tab, and the game keeps running the code it was served.
 
 The same checks, completions and go to definition work in your own editor
-through `gay-engine lsp`; see [docs/lsp.md](lsp.md).
+through `gay lsp`; see [docs/lsp.md](lsp.md).
 
 ### Debug and profile
 
@@ -727,7 +727,7 @@ up: self time (in the function itself), total time (with what it called) and
 calls, sorted by any of them. Pick a row to go to the function. **Reset**
 starts the count again. While it counts, the GPU time per frame of the window
 shows beside the buttons (`GPU 0.42 ms`: the game is drawn inside that frame;
-"no GPU time" on WebGL2 and GPUs without timestamp queries). `gay-engine run --profile`
+"no GPU time" on WebGL2 and GPUs without timestamp queries). `gay run --profile`
 prints the same table, and the GPU time, when the window closes (see
 [performance](performance.md#gpu-time)).
 
@@ -782,25 +782,25 @@ kept as they are; the tool doesn't place them yet.
 
 Pick **packages** in the Tool menu to see the game's plugins: each one's
 version, where it came from and whether its files were changed since
-[`gay-engine pkg`](plugins.md#packages) installed it (a folder you made
+[`gay pkg`](plugins.md#packages) installed it (a folder you made
 yourself says so). **Update** fetches a package's newest version from its
 source, **Remove** takes it out, **Update all** does every one, and
 **Install** brings back any whose folder is missing. Type a source (a git URL,
 an `https://` `.gay`, `.zip` or `.tgz`, or a folder or `.gay` file on this
 machine) and press **Add** to install one. A package you changed isn't
-replaced unless **Replace changed files** is on. It runs what `gay-engine pkg`
+replaced unless **Replace changed files** is on. It runs what `gay pkg`
 runs, so a fetch holds the window for a moment; the game reloads with the new
 files. It works in the desktop editor only: a page can't fetch from git hosts,
-and a game under `gay-engine run` can't send these requests.
+and a game under `gay run` can't send these requests.
 
-Your own editor plugins (not the game's) are installed with `gay-engine pkg
+Your own editor plugins (not the game's) are installed with `gay pkg
 add --editor`: see [Editor tools](plugins.md#editor-tools).
 
 ## Commands (for agents and scripts)
 
 ```bash
-gay-engine edit games/hop --cmd '[{cmd: add, entity: {prefab: coin, pos: [100, 50]}}, {cmd: save}]'
-gay-engine edit games/hop --cmd -     # one command per line on stdin
+gay edit games/hop --cmd '[{cmd: add, entity: {prefab: coin, pos: [100, 50]}}, {cmd: save}]'
+gay edit games/hop --cmd -     # one command per line on stdin
 ```
 
 runs the editor without a window and drives it with commands. Each command
@@ -873,7 +873,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: view-3d, cut: true, cut-y: 2.5, bright: true}` | the 3D tool's View row: Cut above y (`cut`, at `cut-y`) and Full bright (`bright`), each optional, for this session; a `shot` with the `3d` tool on shows them. Replies `cut`, `cut-y` and `bright` |
 | `{cmd: preview-camera}` | the view shows what the scene camera shows at the start, as Preview camera does (so a `shot` after shows it); `home: true` goes back. Replies `view` |
 | `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
-| `{cmd: lint}` | check the game's YS without running it, as the Code tool does (its unsaved text included): `problems`, each with `file`, `line`, `col`, `end`, `severity` (`error` or `warning`), `kind` (`syntax`, `unknown`, `arity`, `unused`, `shadow`, `duplicate`, `layout`), `rule` (the rule's id, such as `unknown-name`), `group` (see [docs/lint.md](lint.md)) and `msg`. `only: [main.ys]` checks only those files (`prelude.ys` checks the prelude); `layout: true` adds `layout` warnings (trailing whitespace, line ends, the final newline, and lines over `max-line: N`), as `gay-engine lint` does; `defs: true` adds the files' definitions (`defs`: `name`, `kind`, `file`, `line`, `sig`, `doc`) |
+| `{cmd: lint}` | check the game's YS without running it, as the Code tool does (its unsaved text included): `problems`, each with `file`, `line`, `col`, `end`, `severity` (`error` or `warning`), `kind` (`syntax`, `unknown`, `arity`, `unused`, `shadow`, `duplicate`, `layout`), `rule` (the rule's id, such as `unknown-name`), `group` (see [docs/lint.md](lint.md)) and `msg`. `only: [main.ys]` checks only those files (`prelude.ys` checks the prelude); `layout: true` adds `layout` warnings (trailing whitespace, line ends, the final newline, and lines over `max-line: N`), as `gay lint` does; `defs: true` adds the files' definitions (`defs`: `name`, `kind`, `file`, `line`, `sig`, `doc`) |
 | `{cmd: def-of, name: clamp}` | where a name is defined: `file` (`prelude.ys` for the prelude's), `line`, `col`, `kind` (`defn`, `def`, `macro`, `local`, `core`), `sig` and `doc`. With `file` and `line`, a local in scope there comes first |
 | `{cmd: refs, name: clamp}` | where what a name means is used: `refs`, each with `file`, `line`, `col`, `end` and `decl` (true at the definition itself). With `file` and `line`, a local in scope there is the one looked for; the prelude is searched too for a prelude definition. `decl: false` leaves the definition out. `col` (1-based) picks the name on a line like `x =: x + 1`. Not in strings, comments or `.key`s (a `.name(` call counts) |
 | `{cmd: complete, prefix: cla, file: main.ys, line: 12}` | the names that start with `prefix` (`items`: `name`, `kind`, `sig`, `doc`), as the Code tool's list: the locals at `file` and `line` first, then the game's, the prelude's and clojure.core's (up to `limit`, 40). A `prefix` starting `pack:` gives the game's package addresses (`kind: address`) |
@@ -910,7 +910,7 @@ are not kept (as for scenes). For example, to drop the maze grass's second
 full tile, paint a field, check its edges and keep both files:
 
 ```bash
-gay-engine edit games/maze --cmd '[{cmd: tileset-set, path: terrains.grass.tiles.full, value: [[6, 6]]},
+gay edit games/maze --cmd '[{cmd: tileset-set, path: terrains.grass.tiles.full, value: [[6, 6]]},
   {cmd: paint, layer: ground, rect: [[1, 12], [5, 14]], tile: grass}, {cmd: tileset-get, layer: ground},
   {cmd: tool, tool: tiles}, {cmd: shot, out: out/grass.png}, {cmd: tileset-save}, {cmd: save}]'
 ```
@@ -1006,7 +1006,7 @@ any edit.
 ## Working on the editor
 
 ```bash
-gay-engine edit games/tumble --editor editor
+gay edit games/tumble --editor editor
 ```
 
 runs the editor from the `editor/` folder instead of the built-in copy, so
@@ -1015,14 +1015,14 @@ saving one of its files hot reloads it like any game.
 The editor can edit itself:
 
 ```bash
-gay-engine edit editor --editor editor
+gay edit editor --editor editor
 ```
 
 opens `editor/` as the game. The inner editor runs as a preview (it has no
 folder or game of its own there), and the Code tool edits its files; the outer
 editor, run from the same folder, hot reloads each save too and keeps its
 state. This is desktop only: the browser editor edits `games/<name>/`. Its tests are
-`gay-engine test editor`. The code is split over `editor/src/*.ys`, loaded in
+`gay test editor`. The code is split over `editor/src/*.ys`, loaded in
 name order before `main.ys`:
 
 | File | What it does |

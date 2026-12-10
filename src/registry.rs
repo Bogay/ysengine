@@ -1,4 +1,4 @@
-//! Package registries for `gay-engine pkg`: `reg:` sources, `pkg search`,
+//! Package registries for `gay pkg`: `reg:` sources, `pkg search`,
 //! `pkg publish` and `pkg login` (docs/plugins.md, "Registries").
 //!
 //! A registry is a gay-server app (backend/registry) at an `https://` URL,
@@ -247,7 +247,7 @@ pub fn token(reg: &Reg) -> Result<String> {
     let keys = crate::secrets::os_keys().map_err(|e| anyhow!("no API token: set GAY_REGISTRY_TOKEN (the OS keychain can't be reached: {e})"))?;
     match keys.get(&reg.key_id()) {
         Ok(Some(t)) => Ok(t),
-        Ok(None) => bail!("no API token for {}: run `gay-engine pkg login {}` (or set GAY_REGISTRY_TOKEN)", reg.text(), reg.text()),
+        Ok(None) => bail!("no API token for {}: run `gay pkg login {}` (or set GAY_REGISTRY_TOKEN)", reg.text(), reg.text()),
         Err(e) => bail!("the OS keychain: {e} (or set GAY_REGISTRY_TOKEN)"),
     }
 }

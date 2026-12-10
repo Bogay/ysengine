@@ -5,12 +5,12 @@
 #   scripts/test-packages.sh                  every package
 #   scripts/test-packages.sh procgen          one package
 #
-# `gay-engine test` runs a game folder, so each package is copied into a
+# `gay test` runs a game folder, so each package is copied into a
 # throwaway game (a stub main.ys, the package in plugins/<name>/ and its
 # tests in tests/), the way a game that uses it would load it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bin=${GAY_ENGINE:-./target/release/gay-engine}
+bin=${GAY_ENGINE:-./target/release/gay}
 names=("$@")
 if [ ${#names[@]} = 0 ]; then
   for d in plugins/*/; do [ -d "$d" ] && names+=("$(basename "$d")"); done

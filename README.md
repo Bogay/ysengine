@@ -67,13 +67,13 @@ to list them.
 
 | Command | What it does |
 |---|---|
-| `gay-engine run <dir>` | Play, with hot reload; F1 shows an overlay, F2 time travel |
-| `gay-engine edit <dir>` | Open the [scene editor](docs/editor.md) |
-| `gay-engine shot <dir> --out F.png` | Run headless and save frames |
-| `gay-engine test <dir>` | Run the game's `tests/*.ys` ([docs/testing.md](docs/testing.md)) |
-| `gay-engine bundle <dir> --out F.zip [--web]` | Package a game to share ([docs/sharing.md](docs/sharing.md)) |
-| `gay-engine serve` | Run the multiplayer relay ([docs/multiplayer.md](docs/multiplayer.md)) |
-| `gay-engine lint`, `fmt`, `lsp`, `doc` | Check, format, editor support, HTML reference |
+| `gay run <dir>` | Play, with hot reload; F1 shows an overlay, F2 time travel |
+| `gay edit <dir>` | Open the [scene editor](docs/editor.md) |
+| `gay shot <dir> --out F.png` | Run headless and save frames |
+| `gay test <dir>` | Run the game's `tests/*.ys` ([docs/testing.md](docs/testing.md)) |
+| `gay bundle <dir> --out F.zip [--web]` | Package a game to share ([docs/sharing.md](docs/sharing.md)) |
+| `gay serve` | Run the multiplayer relay ([docs/multiplayer.md](docs/multiplayer.md)) |
+| `gay lint`, `fmt`, `lsp`, `doc` | Check, format, editor support, HTML reference |
 
 Every command, its options and the dev tools are in [docs/commands.md](docs/commands.md).
 To play in a browser: `scripts/build-web.sh && python3 web/serve.py`, then open
@@ -103,7 +103,7 @@ separate gay-engine-examples repository.
 | [docs/accessibility.md](docs/accessibility.md) | Text size, high contrast, zoom and key rebinding for players (and the editor's own) |
 | [docs/prelude/](docs/prelude/README.md) | The prelude's helpers, by task and one page per module |
 | [docs/animation.md](docs/animation.md), [docs/vfx.md](docs/vfx.md) | Sprite animation clips and the timeline; particle and effect files |
-| [docs/testing.md](docs/testing.md) | `gay-engine test` and the test helpers |
+| [docs/testing.md](docs/testing.md) | `gay test` and the test helpers |
 | [docs/multiplayer.md](docs/multiplayer.md), [docs/cloudflare.md](docs/cloudflare.md) | Online play, the relay, the lobby, accounts, hosting on Cloudflare |
 | [docs/leaderboard.md](docs/leaderboard.md) | A leaderboard Worker to deploy yourself, for the `http` effect |
 | [docs/server.md](docs/server.md) | `gay-server`: HTTP APIs written in YS (routes as data, middleware, asks, tests) |
@@ -121,5 +121,5 @@ Ideas and their status are tracked in the [issues](https://github.com/Bogay/ysen
 
 GAY Engine is released under the [MIT License](LICENSE). Third-party code keeps its own
 license: Rust dependencies are permissive (MIT, Apache-2.0, BSD and similar) except the
-Symphonia audio decoders, which are MPL-2.0. `gay-engine licenses` prints the notices for a
+Symphonia audio decoders, which are MPL-2.0. `gay licenses` prints the notices for a
 binary, and every bundle carries them. See [docs/notices.md](docs/notices.md).

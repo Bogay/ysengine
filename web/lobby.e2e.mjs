@@ -1,7 +1,7 @@
 // node web/lobby.e2e.mjs: two browser pages meet in a
 // relay's lobby (play.html?relay=..., pong's lobby screen) and play, and a
 // third finds their game in the lobby and watches it (#485).
-// Needs target/release/gay-engine (it starts `gay-engine serve`),
+// Needs target/release/gay (it starts `gay serve`),
 // web/engine/pkg (scripts/build-web.sh) and Playwright with Chromium
 // (NODE_PATH=$(npm root -g)).
 //
@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
-const bin = `${root}target/release/gay-engine`;
+const bin = `${root}target/release/gay`;
 if (!existsSync(bin)) { console.error(`missing ${bin} (cargo build --release)`); process.exit(2); }
 
 const freePort = () => new Promise((ok) => {

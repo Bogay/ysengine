@@ -1,4 +1,4 @@
-//! Packages: plugins that `gay-engine pkg` fetched from somewhere, and the
+//! Packages: plugins that `gay pkg` fetched from somewhere, and the
 //! `plugins.lock` file that says where from (docs/plugins.md, "Packages").
 //!
 //! A package is a plugin folder, `plugins/<name>/`, copied into the game
@@ -12,7 +12,7 @@
 //!
 //! Sources are URLs whose scheme picks how to fetch them ([`Source`]):
 //! `git+https:` (`git+ssh:`, `git+file:`) with `#ref`, `https:` for a `.gay`
-//! (a zip, what `gay-engine pkg pack` writes), `.zip` or `.tgz`, and `path:`
+//! (a zip, what `gay pkg pack` writes), `.zip` or `.tgz`, and `path:`
 //! for a local folder or archive. `npm:` and `oci://` are kept
 //! for later: this engine names them and says it can't fetch them yet, and
 //! a scheme it doesn't know at all needs a newer engine.
@@ -171,7 +171,7 @@ pub fn release_asset(release: &Value, want: &str) -> Result<String, String> {
             }
         }
     }
-    Err(format!("{tag} has no .gay (or .zip, .tgz) file: its author can make one with `gay-engine pkg pack` and attach it to the release"))
+    Err(format!("{tag} has no .gay (or .zip, .tgz) file: its author can make one with `gay pkg pack` and attach it to the release"))
 }
 
 /// Is `name` a name a package's folder may have: letters, digits, `-`, `_`
@@ -1017,8 +1017,8 @@ impl Lock {
     /// The lock file's text.
     pub fn text(&self) -> String {
         let mut s = String::from(
-            "# Packages installed by `gay-engine pkg` (docs/plugins.md, \"Packages\").\n\
-             # Commit it with the plugins/ folders. Edit it with `gay-engine pkg`.\n",
+            "# Packages installed by `gay pkg` (docs/plugins.md, \"Packages\").\n\
+             # Commit it with the plugins/ folders. Edit it with `gay pkg`.\n",
         );
         s.push_str(&format!("format: {LOCK_FORMAT}\n"));
         if self.packages.is_empty() {

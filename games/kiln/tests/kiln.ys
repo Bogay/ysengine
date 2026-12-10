@@ -1,4 +1,4 @@
-# Kiln tests: run with `gay-engine test games/kiln`.
+# Kiln tests: run with `gay test games/kiln`.
 
 s0 =: test-init(1)
 all =: test-step(s0 {"pressed" ["b"]})

@@ -7,7 +7,7 @@
 //
 // Three Workers start in turn, each with its own settings: open boards
 // (every rule of a board), a shared key (SCORE_KEY) and login tokens (JWT_KEY,
-// tokens from `gay-engine token new` when target/release/gay-engine exists).
+// tokens from `gay token new` when target/release/gay exists).
 // GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard
 // runs them on a gay-server app instead of wrangler (docs/server.md).
 import { spawn, execFileSync } from 'node:child_process';
@@ -180,7 +180,7 @@ await withWorker({ BOARDS: { mash: {} }, SCORE_KEY: 'open-sesame', ALLOW_ORIGIN:
 
 // ---- login tokens
 const SECRET = 'hs256:0123456789abcdef0123456789abcdef';
-const engine = join(root, 'target/release/gay-engine');
+const engine = join(root, 'target/release/gay');
 const token = (id, name) => {
   if (existsSync(engine)) {
     return execFileSync(engine, ['token', 'new', '--id', id, '--name', name, '--key', SECRET], { encoding: 'utf8' }).trim().split(/\s+/).pop();

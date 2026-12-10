@@ -1,4 +1,4 @@
-# Outliner tests: run with `gay-engine test games/outliner`.
+# Outliner tests: run with `gay test games/outliner`.
 # Tree rows are 28 px from y 48: Boxes, Crate, Barrel, Lights, Lamp, Empty.
 
 s0 =: test-init(1)

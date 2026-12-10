@@ -1,6 +1,6 @@
 //! GAY Engine's multiplayer relay as a Cloudflare Worker.
 //!
-//! It speaks exactly the protocol of `gay-engine serve` (the messages are
+//! It speaks exactly the protocol of `gay serve` (the messages are
 //! listed at the top of src/net.rs), because the rules come from the same
 //! file: `src/relay.rs`, included below. Players connect to
 //! `wss://<worker>/<room>`; the Worker sends each room to its own Durable
@@ -25,21 +25,21 @@
 //!
 //! Secrets and variables (see docs/cloudflare.md):
 //! - `RELAY_TOKEN` (secret, optional): players must send this token, like
-//!   `gay-engine serve --token`.
+//!   `gay serve --token`.
 //! - `REJOIN_TIMEOUT` (variable, optional): seconds a started room holds a
-//!   dropped player's seat, like `gay-engine serve --rejoin-timeout`
+//!   dropped player's seat, like `gay serve --rejoin-timeout`
 //!   (default 30, 0 for none).
-//! - `JWT_KEY` (secret, optional): player accounts, like `gay-engine serve
+//! - `JWT_KEY` (secret, optional): player accounts, like `gay serve
 //!   --jwt-key`: players must send a login token signed by one of these keys
 //!   (src/auth.rs). `JWT_ISSUER` and `JWT_AUDIENCE` (variables, optional)
 //!   are the `iss` and `aud` those tokens must name.
 //! - `LAG_MS`, `JITTER_MS` and `LAG_SEED` (variables, optional; for
-//!   `wrangler dev` only): test lag, like `gay-engine serve --lag MS --jitter
+//!   `wrangler dev` only): test lag, like `gay serve --lag MS --jitter
 //!   MS`. What the room passes on to a player waits LAG_MS give or take
 //!   JITTER_MS, in order (`relay::Delayed`). A waiting message keeps the
 //!   Durable Object awake, so leave these unset on a deployed relay.
 //!
-//! Limits (the same as `gay-engine serve` where they apply, from
+//! Limits (the same as `gay serve` where they apply, from
 //! `src/relay.rs`): messages over `relay::MAX_MESSAGE_BYTES`, or faster than
 //! `relay::check_message` allows, close the socket; a room takes at most
 //! `ROOM_SOCKETS` sockets, and the lobby `relay::MAX_PER_IP` from one
@@ -94,8 +94,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     if !upgrade.eq_ignore_ascii_case("websocket") {
         return Response::ok(
             "GAY Engine relay. Players connect with a WebSocket to wss://<this host>/<room>, \
-             for example: gay-engine run games/pong --net wss://<this host>/pong-1, \
-             or pick a room in its lobby: gay-engine run games/pong --relay wss://<this host>\n",
+             for example: gay run games/pong --net wss://<this host>/pong-1, \
+             or pick a room in its lobby: gay run games/pong --relay wss://<this host>\n",
         );
     }
     let room = relay::room_of_path(&req.path());

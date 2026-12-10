@@ -1,4 +1,4 @@
-# Leaderboard tests: run with `gay-engine test games/leaderboard`. The
+# Leaderboard tests: run with `gay test games/leaderboard`. The
 # server's answers are plain input (input.http), so a test hands them in.
 
 s0 =: test-init(1)

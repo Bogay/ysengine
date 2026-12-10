@@ -1,6 +1,6 @@
 # ---- lobby: the relay's room browser (docs/prelude/lobby.md) ----
 #
-# A game started with a relay but no room (`gay-engine run --relay URL`,
+# A game started with a relay but no room (`gay run --relay URL`,
 # `play.html?relay=URL`, or `relay:` in config) gets env.lobby in init and
 # input.lobby in every update:
 #   relay: ws://host:7878     status: idle | joining | waiting

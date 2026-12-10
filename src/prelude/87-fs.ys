@@ -52,7 +52,7 @@ defn fs-write-text(id path text): hash-map("fs" "write" "id" id "path" path "tex
 
 # Write a canvas (a `canvas` view command's name) as a PNG, as last drawn:
 # its pixels read back from the GPU. Answers like fs-write; an error when no
-# canvas of that name is drawn, or with no renderer (gay-engine test).
+# canvas of that name is drawn, or with no renderer (gay test).
 #   fx(s fs-write-canvas("export" "user://board.png" "board"))
 defn fs-write-canvas(id path canvas): hash-map("fs" "write" "id" id "path" path "canvas" canvas)
 

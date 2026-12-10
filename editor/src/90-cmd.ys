@@ -1,7 +1,7 @@
 !ys-0
 
 # Commands: the editor driven without its window, by an agent or a script
-# (`gay-engine edit <dir> --cmd '<yaml>'`, or `--cmd -` for JSON lines on
+# (`gay edit <dir> --cmd '<yaml>'`, or `--cmd -` for JSON lines on
 # stdin; docs/editor.md). The engine puts one command in input.cmd, and the
 # editor answers it with one {"cmd-reply" {...}} effect: at once, or after
 # the file it wrote or read is answered (save, open, new-scene,

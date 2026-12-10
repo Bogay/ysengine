@@ -57,7 +57,7 @@ defn init(env)::
 ```
 
 Then the same game can be pointed at a deployed copy without a change:
-`gay-engine run my-game --server hall=https://hall.example.dev` on the desktop
+`gay run my-game --server hall=https://hall.example.dev` on the desktop
 (repeat `--server` for more), or `?server.hall=https://hall.example.dev` in the
 browser page's address. An override names a server the game lists; any other
 is left out, with a warning.
@@ -207,11 +207,11 @@ swapped between games.
 - A sealed file whose key can't be read (the keyring is locked, another
   machine, `--secrets file`) is never started over: requests answer
   `http: secrets are locked: <why>` and `secret-set` is refused, until the
-  keychain is back or the player runs `gay-engine secrets forget`.
+  keychain is back or the player runs `gay secrets forget`.
 - `run --secrets auto|keychain|file` (or `GAY_SECRETS`) picks one: `keychain`
   refuses to go on without one, `file` never asks the keychain.
-- `gay-engine secrets` lists the games that keep secrets;
-  `gay-engine secrets forget <game-dir|id>` removes a game's file and its key.
+- `gay secrets` lists the games that keep secrets;
+  `gay secrets forget <game-dir|id>` removes a game's file and its key.
 - Errors and log lines name the game and the secret, never a value. Replays,
   `shot` and `test` never open the keychain, so a replay can't ask anyone to
   unlock theirs.
@@ -306,7 +306,7 @@ memory and sends CORS headers:
 
 ```bash
 scripts/mock-leaderboard.py &             # http://localhost:8787
-gay-engine run games/leaderboard
+gay run games/leaderboard
 ```
 
 It answers `GET /boards/<board>?limit=N` with the best scores and

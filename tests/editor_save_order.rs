@@ -1,4 +1,4 @@
-//! `gay-engine edit --cmd` saving a hand-written scene file keeps its key
+//! `gay edit --cmd` saving a hand-written scene file keeps its key
 //! order (top level and nested maps), and drops its comments (docs/editor.md).
 
 use std::path::PathBuf;
@@ -21,7 +21,7 @@ fn save_keeps_key_order_of_a_hand_written_scene() {
     let scene = "# a hand-written level\nformat: 2\nsize: [320, 180]\nentities:\n- pos: [10, 20]\n  look:\n    rect: [8, 8]\n    color: red\n  id: crate\n";
     std::fs::write(dir.join("scenes/level2.yaml"), scene).unwrap();
 
-    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .arg("edit")
         .arg(&dir)

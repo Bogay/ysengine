@@ -5,10 +5,10 @@
 #
 # Alone, you play the left paddle against the computer. Online, two players
 # share the game (see docs/multiplayer.md):
-#   gay-engine serve
-#   gay-engine run games/pong --net ws://localhost:7878/pong   # on both machines
+#   gay serve
+#   gay run games/pong --net ws://localhost:7878/pong   # on both machines
 # or pick a room in the relay's lobby (the lobby prelude module):
-#   gay-engine run games/pong --relay ws://localhost:7878
+#   gay run games/pong --relay ws://localhost:7878
 # Escape goes back to the lobby (online, for both players).
 
 W =: 800

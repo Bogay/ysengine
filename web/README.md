@@ -1,7 +1,7 @@
 # The browser engine and studio
 
 Run GAY Engine games in a browser tab, edit any of their files with the game running
-beside them, and poke at the running game from a REPL. The same engine plays exported games (`gay-engine bundle
+beside them, and poke at the running game from a REPL. The same engine plays exported games (`gay bundle
 --web`) and runs the [scene editor](../docs/editor.md) in the browser.
 
 ```bash
@@ -11,7 +11,7 @@ scripts/build-web.sh physics  # needed by games that use physics (tumble, domino
 python3 web/serve.py          # then open http://localhost:8000/web/#pong
 web/build-artifact.sh         # bundles everything into out/artifact/ for static hosting
 web/build-artifact.sh --site  # the same as a whole page in out/site-repl/: the project website's /repl/
-# http://localhost:8000/web/play.html#pong is the player alone, the page `gay-engine bundle --web` ships
+# http://localhost:8000/web/play.html#pong is the player alone, the page `gay bundle --web` ships
 # http://localhost:8000/web/edit.html#tumble is the scene editor (docs/editor.md)
 ```
 
@@ -36,7 +36,7 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
   edits of its own, kept apart from the game's (`#copy/<id>`; the list is `web/project.js`
   Copies, in localStorage). **Open a folder** (or `index.html?open=<URL>`, `#url:<URL>`)
   opens any game folder by URL: one served with `files.json` (`web/serve.py`,
-  `web/build-artifact.sh`), or only its code from `sources.json` (a `gay-engine bundle --web`
+  `web/build-artifact.sh`), or only its code from `sources.json` (a `gay bundle --web`
   folder); another site must allow it (CORS). A game folder opened by URL that `bundle --web` made
 has its scenes already parsed (its `scenes.json`); the scene files you edit are parsed in the page
 and go over them. **Open a .zip** takes a game's folder as a `.zip` (or `.gay`, `.tgz`), read by the
@@ -44,24 +44,24 @@ engine's own archive reader (`src/load_archive.rs` in the wasm module, `unpackAr
 caps and path checks; one folder around everything comes off). Its files, images and sounds too,
 are all the project's own, kept in IndexedDB; the game gets its binary files as blob: URLs
 (`Game.fileUrls`, and `hostFileUrls` for Scene mode's game). **Download .zip** saves the files with your
-  edits (`web/zip.js`), to run with `gay-engine run` or to open in the desktop editor.
+  edits (`web/zip.js`), to run with `gay run` or to open in the desktop editor.
 
   Edits reach the running game as you type (or on
   Ctrl+S with **live** off), by what the file is (`web/project.js` fileKind):
   - code (`main.ys`, `src/*.ys`, `plugins/<name>/*.ys` and `plugin.yaml`) reloads,
-    keeping the state, as `gay-engine run` does;
+    keeping the state, as `gay run` does;
   - scene files (`scenes/`, `prefabs/`, `animations/`, `tilesets/`, `particles/`, `vfx/`,
     `input.yaml`, `dialogue/`, `story/`) reach the game as `input.scene-edit`; one that
     doesn't parse leaves the game's scenes as they were;
   - data (`data/`, `lang/`) is read at start, so the game starts again.
 
   **Code intelligence** (`web/code-intel.js`) runs the engine's own analyser (the `code` ops of
-  `crates/gay-ys-host/src/code.rs`, which the editor's Code tool, `gay-engine lint` and the LSP use)
+  `crates/gay-ys-host/src/code.rs`, which the editor's Code tool, `gay lint` and the LSP use)
   in the wasm module, on the files as typed: problems are underlined as you type and listed in
   the **Problems** tab (a click goes to the line; the game's `lint.yaml` applies), Ctrl+Space
   completes names (locals, the game's, the prelude's, clojure.core's), hovering a name shows its
   signature and doc, F12 or Ctrl+click goes to its definition (the prelude and built-in plugins
-  open read-only), and **Format** (Shift+Alt+F) lays the file out as `gay-engine fmt` does.
+  open read-only), and **Format** (Shift+Alt+F) lays the file out as `gay fmt` does.
 
   Other files open read-only: the game reads them from the site. **+ File** makes a new
   code, scene or data file. Edits stay in the browser (IndexedDB, per game) until
@@ -89,7 +89,7 @@ are all the project's own, kept in IndexedDB; the game gets its binary files as 
     there; the tab counts errors that come while it is hidden.
   - **Problems**: the lint, as above.
   - **Profiler**: **Start**, play, **Stop**: each function's calls, self and total time, slowest
-    first, with links to their lines (the report `gay-engine run --profile-out` writes);
+    first, with links to their lines (the report `gay run --profile-out` writes);
     **Save files** downloads `profile.json`, `flame.folded` and `trace.json`.
   - **Memory**: the state's size and the page's heap twice a second while it shows, as a chart;
     **Largest parts** lists the state's biggest parts by path (`web/memory.js`).
@@ -107,7 +107,7 @@ are all the project's own, kept in IndexedDB; the game gets its binary files as 
   by the desktop's rules (`src/audio_rules.rs`, in the engine's wasm module).
   Browsers only allow audio after a click or key press on the page, so sounds
   before that are dropped, and music and loops start on the first press.
-- **Online play.** The player page joins a room on a `gay-engine serve` relay with
+- **Online play.** The player page joins a room on a `gay serve` relay with
   `play.html?net=ws://HOST:7878/ROOM#pong` (`&players=N&delay=N` for the first player in the room; `&netcode=rollback` plays rollback whatever the
   game's `netcode` config says, for tests).
   The protocol is the desktop's own code: `src/netcode.rs` and `src/wire.rs`, compiled into the
@@ -225,7 +225,7 @@ so the page draws at the game's size there and lets the browser scale it up.
 loads it the first time a game returns a `physics` effect, steps it before each
 update and applies the effects after, as `src/game.rs` does. Rapier runs with
 enhanced-determinism, so a game gives the same bodies in the browser as on the
-desktop: `games/tumble` ends 120 ticks bit for bit equal to `gay-engine shot`.
+desktop: `games/tumble` ends 120 ticks bit for bit equal to `gay shot`.
 The build is 3.1 MB (about 1 MB gzipped). Without it, a game that uses physics
 stops with an error.
 

@@ -1,6 +1,6 @@
 !ys-0
 
-# Sfxlab with the synth plugin: run with `gay-engine test games/sfxlab`.
+# Sfxlab with the synth plugin: run with `gay test games/sfxlab`.
 
 dt =: 1 / 60
 defn press(k): hash-map("dt" dt "pressed" hash-map(k true))

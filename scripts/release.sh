@@ -180,7 +180,7 @@ for path in subprocess.run(["git", "ls-files", "plugins/*/plugin.yaml", "editor/
                            capture_output=True, text=True, check=True).stdout.split():
     text = pathlib.Path(path).read_text()
     edit(path, re.sub(r'^engine: "[0-9.]+"$', 'engine: "' + ".".join(new.split(".")[:2]) + '"', text, flags=re.M))
-# So does the built-in editor's config, or `gay-engine edit` warns about the editor itself (#646).
+# So does the built-in editor's config, or `gay edit` warns about the editor itself (#646).
 text = pathlib.Path("editor/main.ys").read_text()
 edit("editor/main.ys", re.sub(r'^  engine: "[0-9.]+"$', '  engine: "' + ".".join(new.split(".")[:2]) + '"', text, count=1, flags=re.M))
 
@@ -240,7 +240,7 @@ if [ $dry = 1 ]; then apply_edits dry; else edited=1; apply_edits write; fi
 # --- 3. build ----------------------------------------------------------------------
 say "3/4 build: engine, version test, browser REPL bundle (out/artifact/)"
 if [ $dry = 1 ]; then
-  echo "would run: scripts/notices.sh; cargo build --release --locked; cargo test --locked --bin gay-engine version::; web/build-artifact.sh"
+  echo "would run: scripts/notices.sh; cargo build --release --locked; cargo test --locked --bin gay version::; web/build-artifact.sh"
 elif [ $build = 0 ]; then
   echo "skipped (--no-build)"
 else
@@ -250,9 +250,9 @@ else
   git diff --quiet -- notices.yaml || echo notices.yaml >>"$changed"
   timed build cargo build --release --locked
   # The version constants agree (src/version.rs checks web/engine's crate and the prelude).
-  timed version-test cargo test --locked --bin gay-engine -q version::
-  got=$("${CARGO_TARGET_DIR:-target}/release/gay-engine" --version)
-  [[ "$got" == *"$new"* ]] || die "gay-engine --version says '$got', not $new"
+  timed version-test cargo test --locked --bin gay -q version::
+  got=$("${CARGO_TARGET_DIR:-target}/release/gay" --version)
+  [[ "$got" == *"$new"* ]] || die "gay --version says '$got', not $new"
   echo "$got"
   # build-web.sh reads each wasm crate's own target/, so not a shared CARGO_TARGET_DIR.
   timed repl-bundle env -u CARGO_TARGET_DIR web/build-artifact.sh

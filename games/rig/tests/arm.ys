@@ -1,5 +1,5 @@
 # The arm (IK), the bash clip (timeline targets) and hit flashes (tint):
-# run with `gay-engine test games/rig`.
+# run with `gay test games/rig`.
 
 s0 =: test-init(1)
 

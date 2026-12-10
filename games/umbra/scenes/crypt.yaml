@@ -1,7 +1,7 @@
 # A crypt with pillars, crates, a broken statue and a railing, lit by your
 # lantern, a hanging lamp and a sweeping searchlight. Everything with
 # `occluder: true` (and the wall layer) casts shadows from them.
-# Open it in the scene editor (gay-engine edit games/umbra).
+# Open it in the scene editor (gay edit games/umbra).
 size: [640, 352]
 ambient: '#16141c'
 layers:

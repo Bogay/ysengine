@@ -12,7 +12,7 @@
 //! - [`files`]: the app's `content:` and `static:` folders.
 //! - [`blobs`]: the `blob` ask, checked, and what a `blob-reply` sends.
 //! - [`code`]: the app's code as the engine's lint, completion and
-//!   go-to-definition see it (`gay-server lint`, `gay-engine lsp`, the editor).
+//!   go-to-definition see it (`gay-server lint`, `gay lsp`, the editor).
 
 #[path = "../../../src/load.rs"]
 pub mod load;
@@ -49,7 +49,7 @@ pub mod auth;
 #[path = "../../../src/version.rs"]
 #[allow(dead_code)]
 pub mod version;
-/// What the `package-check` ask needs to read a `.gay` as `gay-engine pkg`
+/// What the `package-check` ask needs to read a `.gay` as `gay pkg`
 /// does: its archive, its manifest and its hash (src/package.rs).
 #[path = "../../../src/load_archive.rs"]
 pub mod load_archive;

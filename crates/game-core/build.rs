@@ -1,5 +1,5 @@
 //! The prelude for src/game.rs, as the engine's build.rs makes it (without
-//! the `gay-engine doc` guides, which the core never shows), and the
+//! the `gay doc` guides, which the core never shows), and the
 //! notices src/fs_check.rs embeds: notices.yaml as checked in (this crate
 //! only checks that the core builds for wasm32).
 

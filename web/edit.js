@@ -1,5 +1,5 @@
 // The scene editor in a browser: web/edit.html#<game> runs the editor game
-// (editor/ in the repo, the same YAMLScript as `gay-engine edit`) with the
+// (editor/ in the repo, the same YAMLScript as `gay edit`) with the
 // game in games/<game>/ as the folder it edits. The edited game runs beside
 // it in its own ysc instance (host.js), and saves go through serve.py's /fs/
 // endpoints, or stay in this tab (with a download button) on a static host.

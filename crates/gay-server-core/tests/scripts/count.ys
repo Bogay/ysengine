@@ -1,4 +1,4 @@
-#!/usr/bin/env -S gay-engine script
+#!/usr/bin/env -S gay script
 !ys-0
 
 # count.ys DIR: how many lines each .txt file in DIR has, from wc.

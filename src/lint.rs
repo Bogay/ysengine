@@ -1,6 +1,6 @@
-//! `gay-engine lint <game-dir>...`: check games' YS without running them and
+//! `gay lint <game-dir>...`: check games' YS without running them and
 //! exit non-zero on a problem, for CI and scripts. The checks are the
-//! editor's Code tool's and `gay-engine lsp`'s (crates/gay-ys-host/src/code.rs),
+//! editor's Code tool's and `gay lsp`'s (crates/gay-ys-host/src/code.rs),
 //! plus the `layout` ones (trailing whitespace, line ends, the final newline,
 //! and with `--max-line` long lines). Each rule's level comes from the
 //! game's `lint.yaml` and `-D`/`-W`/`-A` (crates/gay-ys-host/src/rules.rs).
@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use gay_ys_host::rules;
 
-const USAGE: &str = "usage: gay-engine lint <game-dir|script.ys>... [-D|-W|-A RULE-OR-GROUP]... [--max-line N] [--no-layout] [--strict] [--json] [--fix]
-       gay-engine lint --rules | --explain RULE
+const USAGE: &str = "usage: gay lint <game-dir|script.ys>... [-D|-W|-A RULE-OR-GROUP]... [--max-line N] [--no-layout] [--strict] [--json] [--fix]
+       gay lint --rules | --explain RULE
   Check each game's main.ys, src/*.ys and plugins/<name>/*.ys without running them,
   with the rule levels in the game's lint.yaml.
   Prints one line per problem (dir/file:line:col: severity rule: message).
@@ -45,7 +45,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             "-D" | "--deny" | "-W" | "--warn" | "-A" | "--allow" => {
                 let Some(name) = args.next() else { bail!("{a} needs a rule or group\n{USAGE}") };
                 if rules::rule(&name).is_none() && rules::group(&name).is_none() && !name.contains('/') {
-                    bail!("{a}: no rule or group is called {name} (gay-engine lint --rules lists them)");
+                    bail!("{a}: no rule or group is called {name} (gay lint --rules lists them)");
                 }
                 let level = match a.as_str() {
                     "-D" | "--deny" => "error",
@@ -110,7 +110,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
 
 /// The problems in the game in dir.
 fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: &serde_json::Map<String, Value>) -> Result<Vec<Value>> {
-    // A script (`gay-engine script FILE`): the file, against the server
+    // A script (`gay script FILE`): the file, against the server
     // prelude and the script prelude (gay-server-core code.rs).
     if dir.is_file() {
         let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -207,7 +207,7 @@ fn list_rules() -> String {
             out.push_str(&format!("  {:<22} {:<12} {:<8} {}\n", id, r.group, level.name(), r.summary));
         }
     }
-    out.push_str("\nSet levels in the game's lint.yaml, or with -D/-W/-A; gay-engine lint --explain RULE says more.\n");
+    out.push_str("\nSet levels in the game's lint.yaml, or with -D/-W/-A; gay lint --explain RULE says more.\n");
     out
 }
 
@@ -216,7 +216,7 @@ fn explain(id: &str) -> Result<String> {
     let (group, level, summary, more) = match (rules::rule(id), gay_ys_host::plugins::rule(id)) {
         (Some(r), _) => (r.group, rules::default_level(r), r.summary, r.explain),
         (None, Some(r)) => (r.group, rules::group(r.group).map_or(rules::Level::Warning, |g| g.level), r.summary, r.explain),
-        _ => bail!("no rule is called {id} (gay-engine lint --rules lists them)"),
+        _ => bail!("no rule is called {id} (gay lint --rules lists them)"),
     };
     Ok(format!(
         "{id} ({group} group, {} by default): {summary}\n\n{more}\n\nSilence it on a line with `# lint: allow({id})`, or set its level in lint.yaml:\n  rules: {{{id}: off}}\n",

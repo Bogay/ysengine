@@ -11,7 +11,7 @@
 # The ghosts share one flow field (tilemap-flow) toward the player, where
 # mud costs 3, so they go around it when they can; a ghost that does wade
 # through mud is 3 times slower there, and so are you (half speed). Paint
-# the ground in the editor's Tiles tool (`gay-engine edit games/maze`). The
+# the ground in the editor's Tiles tool (`gay edit games/maze`). The
 # level is bigger than the screen: the scene file's `camera:` follows the
 # player inside the tilemap's bounds (73-camera.ys), and shakes when a ghost
 # catches you.

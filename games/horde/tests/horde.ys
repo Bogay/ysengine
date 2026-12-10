@@ -1,4 +1,4 @@
-# Horde with the pathfinding plugin: run with `gay-engine test games/horde`.
+# Horde with the pathfinding plugin: run with `gay test games/horde`.
 
 s0 =: test-init(1)
 idle =: repeat(60 hash-map("dt" (1 / 60)))

@@ -21,7 +21,7 @@
   network through the `http` effect, to the hosts `config` lists).
 - **Online play** goes through a relay, by lockstep, or by [rollback](multiplayer.md#rollback)
   for a real-time game on ysc that opts in. There is no authoritative server and no public relay; run your own
-  (`gay-engine serve`, or [on Cloudflare](cloudflare.md)).
+  (`gay serve`, or [on Cloudflare](cloudflare.md)).
 - **Window icon.** `config` `icon` sets the icon of the running window (X11 and Windows;
   Wayland and macOS take the icon from the desktop file or app bundle, so it doesn't show
   there) and the browser page's favicon. The desktop bundle's binary keeps the generic icon

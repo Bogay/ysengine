@@ -1,6 +1,6 @@
 !ys-0
 
-# ---- gay-engine script: command-line tools in YS (docs/scripts.md) ----
+# ---- gay script: command-line tools in YS (docs/scripts.md) ----
 #
 # A script's main(& args) gives back a value, or an ask as a server's
 # handler does (asks: blocks work the same). Besides the server's asks

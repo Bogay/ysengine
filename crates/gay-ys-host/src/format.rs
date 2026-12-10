@@ -1,7 +1,7 @@
-//! `gay-engine fmt`: lay out a YS file's text without changing what it means.
+//! `gay fmt`: lay out a YS file's text without changing what it means.
 //!
 //! This first version only touches whitespace that YS ignores, the layout
-//! problems of `gay-engine lint` (code.rs `layout_problems`) except long lines:
+//! problems of `gay lint` (code.rs `layout_problems`) except long lines:
 //!
 //! - trailing spaces and tabs at the end of a line (not inside a block
 //!   scalar, `|` or `>`, where they are part of the text),
@@ -85,7 +85,7 @@ fn layout(text: &str, end: bool) -> String {
 /// For each line of `text` (split at `\n`), whether it is in the body of a
 /// block scalar (`|` or `>`), where trailing whitespace is part of the text:
 /// the lines indented more than the header line, and blank lines among them.
-/// `gay-engine lint`'s layout rules and `fmt` both skip these lines.
+/// `gay lint`'s layout rules and `fmt` both skip these lines.
 pub fn block_scalar_lines(text: &str) -> Vec<bool> {
     let mut out = Vec::new();
     // The indentation of the block scalar's header line, while in one.

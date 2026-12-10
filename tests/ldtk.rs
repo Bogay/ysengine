@@ -1,5 +1,5 @@
 //! The ldtk-import editor plugin end to end, on LDtk's own sample projects
-//! (tests/ldtk/, trimmed; see its README): `gay-engine edit <dir> --cmd`
+//! (tests/ldtk/, trimmed; see its README): `gay edit <dir> --cmd`
 //! imports each one, a second import changes nothing, and a game spawns and
 //! draws every scene it made. Tileset images are made up here (only their
 //! size matters). They run on the default runtime, ysc.
@@ -51,7 +51,7 @@ defn view(s): scene-draw(s)
 
 /// Run editor commands; one reply per command.
 fn cmds(dir: &Path, cmds: &str) -> Vec<Value> {
-    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .arg("edit")
         .arg(dir)
@@ -81,7 +81,7 @@ fn import(name: &str) -> (Vec<String>, Value) {
         let text = std::fs::read_to_string(dir.join(f)).unwrap();
         assert!(text.starts_with(&format!("# Generated from {file} by ldtk-import")), "{f}: {text}");
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .arg("shot")
         .arg(&dir)
@@ -129,7 +129,7 @@ fn info_init_and_a_missing_image() {
     let init = std::fs::read_to_string(dir.join("ldtk/import.yaml")).unwrap();
     assert!(init.contains("entities:\n  Player: {}\n"), "{init}");
     // The import fails, naming the image, and writes nothing.
-    let out = Command::new(env!("CARGO_BIN_EXE_gay-engine"))
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
         .arg("edit")
         .arg(&dir)

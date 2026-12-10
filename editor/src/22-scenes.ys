@@ -2,7 +2,7 @@
 
 # Starting a game, and the scene list's New / Rename / Delete.
 #
-# A folder without main.ys (`gay-engine edit` on a new or empty folder) gets
+# A folder without main.ys (`gay edit` on a new or empty folder) gets
 # a "Create game here" card in the view: it writes a starter game, a
 # platformer with a hero and a floor (ED-NEW-MAIN, ED-NEW-SCENE and
 # ED-NEW-BLOCK below), keeping a scene already made in the editor, and opens
@@ -19,7 +19,7 @@ ED-NEW-MAIN =: |
   !ys-0
 
   # A new GAY Engine game, made by the editor. The level is
-  # scenes/@scene@.yaml: edit it in the editor (gay-engine edit <this folder>)
+  # scenes/@scene@.yaml: edit it in the editor (gay edit <this folder>)
   # and the game shows the change. Arrows or A/D run, space or up jumps, R
   # starts over. The game API is in the engine's docs/game-api.md, the scene and
   # physics helpers in docs/prelude/scene.md and docs/prelude/physics.md.

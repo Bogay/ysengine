@@ -128,7 +128,7 @@ export class Project {
       const r = await this.fetchFn(new URL('files.json', this.gameUrl), { cache: 'no-cache' });
       if (r.ok) listed = await r.json();
       else {
-        // A folder without files.json (a `gay-engine bundle --web` one): its
+        // A folder without files.json (a `gay bundle --web` one): its
         // code as sources.json lists it.
         const s = await this.fetchFn(new URL('sources.json', this.gameUrl), { cache: 'no-cache' });
         if (s.ok) listed = (await s.json()).map((path) => [path, 0]);

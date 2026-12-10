@@ -8,7 +8,7 @@
 //!   `gay_guest_abi::plugin!`: YS `terra-hull`.
 //!
 //! Both are pure: the same arguments always give the same answer, which
-//! rollback and time travel need (`gay-engine test` checks it).
+//! rollback and time travel need (`gay test` checks it).
 //!
 //! It uses std: on wasm32-unknown-unknown that imports nothing, which the
 //! engine requires of a module (it can't reach files, the clock or

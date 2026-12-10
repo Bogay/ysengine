@@ -1,4 +1,4 @@
-# The Workshop: run with `gay-engine test games/avg-tutorial`.
+# The Workshop: run with `gay test games/avg-tutorial`.
 
 space =:: {"pressed": ["space"]}
 # Show the whole line, then go on.

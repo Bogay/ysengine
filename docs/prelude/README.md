@@ -4,7 +4,7 @@ Every game gets the prelude: about 1,600 functions in 50 files, loaded before `m
 with no `require`. It's big enough that writing your own helper is often quicker than
 finding the one that exists. Most of the example games did that at least once, with toasts,
 undo, clocks, rect tests and steering. Look here first. For each name's arguments, run
-`gay-engine doc` (a searchable HTML reference) or hover the name in the editor or your LSP
+`gay doc` (a searchable HTML reference) or hover the name in the editor or your LSP
 client.
 
 ## I want to...
@@ -167,4 +167,4 @@ client.
 [http](http.md) · [source](source.md)
 
 A name of your own that matches a prelude name replaces it everywhere, the prelude's own
-uses included. `gay-engine lint` warns about that (`shadow-prelude`), and so do `run` and `test`.
+uses included. `gay lint` warns about that (`shadow-prelude`), and so do `run` and `test`.

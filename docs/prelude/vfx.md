@@ -195,7 +195,7 @@ see the same thing on every machine. `vfx-quality` only thins what is drawn.
 - `init` gets every file as `env.vfx`, `{name effect}`; `vfx-init` keeps them.
 - Saving or deleting a file while `run` goes reaches the game as
   `input.scene-edit` under `"vfx"`; the editor's live overrides cover them.
-- `gay-engine bundle` carries `vfx/`; files take `format: 1`; an empty `vfx/`
+- `gay bundle` carries `vfx/`; files take `format: 1`; an empty `vfx/`
   folder leaves recordings' scene hash as it was.
 - A key the engine doesn't know (at the top of the file, on a cue, in a `shake`
   or `rumble` map, or a param a `particles` or `vfx` cue passes that the system

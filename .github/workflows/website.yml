@@ -198,7 +198,7 @@ jobs:
         run: |
           site=backend/website/dist/site
           rm -rf "$site/examples" "$site/apps"
-          export GE=$PWD/target/release/gay-engine
+          export GE=$PWD/target/release/gay
           set -o pipefail
           # tools/gallery.ys runs from the examples' top folder (older examples
           # revs only have tools/gallery.py), so --out is an absolute path.

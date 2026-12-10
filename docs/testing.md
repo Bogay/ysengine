@@ -1,8 +1,8 @@
-# Testing a game: `gay-engine test`
+# Testing a game: `gay test`
 
 ```bash
-gay-engine test games/snake          # every games/snake/tests/*.ys
-gay-engine test games/snake steer    # only files whose name contains "steer"
+gay test games/snake          # every games/snake/tests/*.ys
+gay test games/snake steer    # only files whose name contains "steer"
 ```
 
 Each file in `<game>/tests/` is plain YS. It is evaluated after the prelude and
@@ -86,12 +86,12 @@ runs them too.
 
 ## Input recordings: `run --record`, `shot --input`
 
-Movement and collisions need the physics world, which `gay-engine test` does not have, so check
+Movement and collisions need the physics world, which `gay test` does not have, so check
 them by replaying an input recording and reading the final state. To record one, play in a window:
 
 ```bash
-gay-engine run games/sprout --record out/jump.jsonl   # play, close the window
-gay-engine shot games/sprout --input out/jump.jsonl --out out/jump.png --state out/jump.json
+gay run games/sprout --record out/jump.jsonl   # play, close the window
+gay shot games/sprout --input out/jump.jsonl --out out/jump.png --state out/jump.json
 ```
 
 `shot` plays every recorded input (`--ticks N` stops sooner), saves the last frame and, with

@@ -1,4 +1,4 @@
-# Inspector tests: run with `gay-engine test games/inspector`.
+# Inspector tests: run with `gay test games/inspector`.
 
 s0 =: test-init(1)
 defn click(x y):

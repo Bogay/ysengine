@@ -190,7 +190,7 @@ dotimes [_ 1000]: clojure::math/sin(1)
 
 On libys, loading the prelude (`src/prelude/*.ys`, about 260 KB of YS) took about 3 s on
 the desktop and about 19 s in the browser, so until 0.3.0 the engine kept the compiled
-Clojure in a cache (`src/codecache.rs`, `web/codecache.js`, `gay-engine prelude-clj`). ysc
+Clojure in a cache (`src/codecache.rs`, `web/codecache.js`, `gay prelude-clj`). ysc
 compiles the prelude in well under a second, so 0.3.0 removed the cache with libys.
 
 ## On ysc, the engine's own runtime
@@ -274,7 +274,7 @@ Tidecairn's from 6.3 to 5.5 (5 runs each). Keys computed at run time, repeated k
 past 32 keys still go through `hash-map` itself.
 
 In headless Chromium the same games got 30% to 40% faster (Nightglow 12.7 to 8.2 ms on
-WebGL2), and every game in `gay-engine bench` was as fast or faster. The operator advice
+WebGL2), and every game in `gay bench` was as fast or faster. The operator advice
 for libys above doesn't apply on ysc: write `a + b` and `p.x`.
 
 ### The register VM
@@ -330,7 +330,7 @@ state, exit code and output byte for byte (`scripts/vm-parity.sh --ticks 600 DIR
 for other games). `crates/gay-ys/tests/vm.rs` compares values and errors program by program.
 Before the VM became the default, the run was clean on all 76 games (the repo's and the
 example games, 600 ticks, the stress replays for Nightglow, Bramblekeep and Tidecairn), and
-`gay-engine bench` on the VM was no slower than on the tree evaluator on any game: ticks
+`gay bench` on the VM was no slower than on the tree evaluator on any game: ticks
 24% faster at the median, load times the same within noise.
 
 ### Small vectors
@@ -374,7 +374,7 @@ that are natural as vectors (`[x y]`, `[x y z]`, `[cx cz]`).
 
 [Rollback netcode](multiplayer.md#rollback) (`netcode: rollback`) runs a tick with a guess for
 inputs that have not arrived, and when the guess was wrong goes back and runs the ticks
-again. `gay-engine bench --rollback` times the pieces for each game on ysc: an update without
+again. `gay bench --rollback` times the pieces for each game on ysc: an update without
 `view` (`advance`), keeping a frame (`snap`: the state, which shares structure, plus a copy of
 the physics world), going back to one (`load`), drawing once (`render`), and a whole rollback of
 8 ticks (load, 8 x advance + snap, render). Median ms, desktop, cloud container:
@@ -390,9 +390,9 @@ the physics world), going back to one (`load`), drawing once (`render`), and a w
 | outliner | 0.929 | 0.988 | 0.042 | 0 | 0.012 | 0.048 | 8.4 |
 
 ```bash
-gay-engine bench --rollback                              # every game folder in games/
-gay-engine bench --rollback --games ../examples          # every game folder in that directory
-gay-engine bench --rollback --games ../examples/gloamwell --input match.jsonl
+gay bench --rollback                              # every game folder in games/
+gay bench --rollback --games ../examples          # every game folder in that directory
+gay bench --rollback --games ../examples/gloamwell --input match.jsonl
 ```
 
 `--games DIR` (default `games`) is either a folder of game folders or one game folder (one with a
@@ -429,7 +429,7 @@ total time and calls per tick, most self time first, with the file and line each
 is defined at.
 
 ```text
-$ gay-engine shot games/pong --out out/pong.png --ticks 120 --profile
+$ gay shot games/pong --out out/pong.png --ticks 120 --profile
 profile: 120 ticks, 0.06 ms in YS functions per tick
   self ms  total ms  self%     calls  function                     defined at
    0.0147    0.0147  23.6%        20  center-line/fn               main.ys:190
@@ -452,8 +452,8 @@ The table adds up each function wherever it was called from. Two more views keep
 calls apart; both come from the same profiler, so they cost what `--profile` costs.
 
 ```bash
-gay-engine shot games/outliner --out out/o.png --ticks 120 --flame out/flame.svg
-gay-engine run games/delve --flame out/delve.folded --trace out/delve-trace.json
+gay shot games/outliner --out out/o.png --ticks 120 --flame out/flame.svg
+gay run games/delve --flame out/delve.folded --trace out/delve-trace.json
 ```
 
 - **`--flame FILE.svg`** writes a flame graph: every call path (`engine-tick` >
@@ -500,7 +500,7 @@ jq '.functions[:10] | map({name, at: "\(.file):\(.line)", "self-ms"})' out/repor
 jq '.ticks as $t | .stacks | sort_by(-."self-ms")[:10] | map({name, id, parent, "self-ms-per-tick": (."self-ms" / $t)})' out/report.json
 ```
 
-The editor's command line gives the same report: `gay-engine edit games/pong --cmd
+The editor's command line gives the same report: `gay edit games/pong --cmd
 '{cmd: profile, ticks: 120, report: true}'` replies one JSON line with the rows
 (`profile`), `frames`, `memory`, and the report (`report`, with `gpu: null`: the editor's GPU time is the
 whole editor frame). Hosted games ask for it with `host-profile-take(id true)`
@@ -524,7 +524,7 @@ retains, found by walking the state (no JSON, about 0.2 ms for a 3 MB state), th
 the whole program holds, and the bytes the time-travel history keeps.
 
 ```text
-$ gay-engine shot games/horde --out out/horde.png --ticks 900 --profile
+$ gay shot games/horde --out out/horde.png --ticks 900 --profile
 ...
 memory: state 2.8 MB (13517 values), heap 18.5 MB (peak 21.6 MB, limit 1.00 GB)
      bytes  share kind       items  largest parts of the state
@@ -568,7 +568,7 @@ no time-travel history. There is no F1 overlay in the browser.
 
 ### For agents: the `memory` section
 
-`{cmd: profile, ticks: N}` in `gay-engine edit --cmd` replies `memory` beside `profile`
+`{cmd: profile, ticks: N}` in `gay edit --cmd` replies `memory` beside `profile`
 (the hosted game's numbers; `host-memory-of` in [host](prelude/host.md)), and the
 profile report (`run`/`shot --profile-out`, `{cmd: profile, report: true}`; see
 [the report](#the-report-for-tools-and-agents)) has it as `memory`, beside `frames`.
@@ -687,12 +687,12 @@ To look at a spike, replay the run to that tick: `shot <game> --input FILE --tic
 ## Regression check
 
 ```bash
-scripts/perf.sh                      # build in release mode, then gay-engine bench
+scripts/perf.sh                      # build in release mode, then gay bench
 scripts/perf.sh --only pong,boundary # only cases whose name contains one of these
 scripts/perf.sh --update             # re-measure and rewrite perf/baseline-ysc.json
 ```
 
-`gay-engine bench` runs headless (no window, no GPU) and measures these cases:
+`gay bench` runs headless (no window, no GPU) and measures these cases:
 
 - `<game>/load`: `Game::open` for every folder in `games/` with a `main.ys`, which
   loads the prelude, compiles the game and the
@@ -756,7 +756,7 @@ scripts/soak.py --no-windows    # the relay and its bot rooms only
 It is not part of `scripts/check.sh`: it takes an hour. It runs, under a private
 Xvfb display:
 
-- a relay (`gay-engine serve --stats 10`), with bot rooms (Python WebSocket clients,
+- a relay (`gay serve --stats 10`), with bot rooms (Python WebSocket clients,
   no game) that play, end and start again, drop out and rejoin, drop out for good
   (the seat expires) or give up before the room starts, and a lobby that lists rooms
   every few seconds;

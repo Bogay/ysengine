@@ -13,7 +13,7 @@ one walks through them in the order you meet them.
 | Playing clips on scene entities | `src/prelude/45-scene.ys` | [scene](prelude/scene.md#scene-files) |
 | Authoring by hand | the Timeline panel | [editor](editor.md#timeline) |
 | Motion decided at run time (tweens) | `src/prelude/74-tween.ys` | [tween](prelude/tween.md) |
-| Authoring by an agent | `gay-engine edit <dir> --cmd` | [editor commands](editor.md#commands-for-agents-and-scripts) |
+| Authoring by an agent | `gay edit <dir> --cmd` | [editor commands](editor.md#commands-for-agents-and-scripts) |
 
 `games/timeline` uses all of it: a platform that slides and fires a `bump`
 event at each end, a coin that bobs and flashes, a sign that steps through
@@ -111,7 +111,7 @@ including "tween or timeline clip?".
 
 ## 3. Authoring in the editor
 
-`gay-engine edit <dir>` (or `web/edit.html#<game>` in a browser) has a
+`gay edit <dir>` (or `web/edit.html#<game>` in a browser) has a
 **Timeline** toggle in the toolbar. Selecting an entity whose `anim` plays a
 timeline clip opens the panel on that clip; **New** makes one.
 
@@ -138,12 +138,12 @@ See [editor](editor.md#timeline) for every control.
 
 ## 4. Authoring from an agent or a script
 
-The same edits work without a window, through `gay-engine edit <dir> --cmd`.
+The same edits work without a window, through `gay edit <dir> --cmd`.
 The commands go through the panel's own functions, so the YAML is the same
 as a person would get. This makes the coin above, from nothing:
 
 ```bash
-gay-engine edit games/mygame --cmd '[
+gay edit games/mygame --cmd '[
   {cmd: anim-new, clip: bob, length: 1.2, loop: true},
   {cmd: anim-key, path: pos, add: true, keys: [{t: 0, v: [0, 0]}, {t: 0.6, v: [0, -14], ease: out-quad}, {t: 1.2, v: [0, 0], ease: in-quad}]},
   {cmd: anim-key, path: look.color, keys: [{t: 0, v: "#ffd23f"}, {t: 0.6, v: "#ffffff"}, {t: 0.8, v: "#ffd23f"}]},

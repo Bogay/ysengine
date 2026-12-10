@@ -1,4 +1,4 @@
-//! `gay-engine script FILE [ARGS..]`: run a YS file as a command-line tool
+//! `gay script FILE [ARGS..]`: run a YS file as a command-line tool
 //! (docs/scripts.md). gay-server-core's [`Script`] runs the code; this does
 //! its asks: files, the standard input, other programs, fetch, sleep, random
 //! and crypto, one at a time, or at once for `ask-all`. `--test` gives the
@@ -14,9 +14,9 @@ use gay_ys_host::gay_ys;
 use gay_ys::eval::R;
 use gay_ys::value::Value as YsValue;
 
-pub const USAGE: &str = "usage: gay-engine script FILE.ys [ARGS..]
-       gay-engine script --test FILE.ys [NAME]      run FILE.test.yaml's tests
-       gay-engine script --record FILE.ys [ARGS..]  run it, and add the run to FILE.test.yaml
+pub const USAGE: &str = "usage: gay script FILE.ys [ARGS..]
+       gay script --test FILE.ys [NAME]      run FILE.test.yaml's tests
+       gay script --record FILE.ys [ARGS..]  run it, and add the run to FILE.test.yaml
 (docs/scripts.md)";
 
 /// Run the script named first in `args` with the rest as its arguments, and
