@@ -127,6 +127,10 @@ pub const KEYS: &[Key] = &[
     key("fullscreen", Type::Bool, "0.1.0", "start in borderless fullscreen"),
     start_only(key("zoom", Type::NumberOrAuto, "0.1.0", "the window starts at width x height times this; auto: the biggest whole zoom that fits the screen")),
     key("icon", Type::Text, "0.2.0", "assets/<name>.png is the window icon"),
+    start_only(key("transparent", Type::Bool, UNRELEASED, "the window is see-through where the frame is: give background an alpha below 1")),
+    key("decorations", Type::Bool, UNRELEASED, "false: the window has no title bar or border"),
+    key("always-on-top", Type::Bool, UNRELEASED, "the window stays above other windows"),
+    key("click-through", Type::Bool, UNRELEASED, "clicks go through the window to what is under it"),
     start_only(key("relay", Type::Text, "0.1.0", "start in this relay's lobby")),
     start_only(key("netcode", Type::Text, "0.2.0", "online: lockstep (default) or rollback (ysc)")),
     start_only(key("rollback-window", Type::Whole, "0.2.0", "ticks a rollback game may run on guessed inputs (8)")),
@@ -289,7 +293,7 @@ mod tests {
         assert!(warn(json!({})).is_empty());
         let all = json!({"title": "T", "width": 640, "height": 480, "tick-rate": 0, "wake": ["mouse-move"],
             "background": "#101018", "fonts": ["outfit"], "scale": "fit", "filter": "linear", "hdr": true, "resizable": true,
-            "fullscreen": false, "zoom": 1.5, "icon": "icon", "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "seats": "open", "max-players": 6, "http": "a.example.com", "secrets": "passkey",
+            "fullscreen": false, "zoom": 1.5, "icon": "icon", "transparent": true, "decorations": false, "always-on-top": true, "click-through": false, "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "seats": "open", "max-players": 6, "http": "a.example.com", "secrets": "passkey",
             "engine": line, "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "history": 120, "requires": ["physics"], "plugins": {"trail": {"length": 3}},
             "assets": {"override": {"pack://ui/blue": "my-blue"}}});
         assert_eq!(warn(all.clone()), Vec::<String>::new());

@@ -794,6 +794,10 @@ pub struct Gpu {
     /// While a canvas is drawn: its background, which `draw_batches` clears
     /// the target to (no letterbox, clear stays clear).
     canvas_clear: Option<[f32; 4]>,
+    /// The frame shows what is behind the window where it is clear
+    /// (`transparent` in the config): the letterbox is cleared to nothing
+    /// instead of black, and the frame keeps premultiplied alpha.
+    pub transparent: bool,
     /// A frame is being drawn (`render`).
     in_frame: bool,
     /// How many times a canvas was drawn (not found fresh), all told.
@@ -1638,6 +1642,7 @@ impl Gpu {
             image_version: 0,
             drawing_canvases: Vec::new(),
             canvas_clear: None,
+            transparent: false,
             canvas_draws: 0,
             in_frame: false,
         };
@@ -2160,7 +2165,7 @@ impl Gpu {
                     view: target,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(if self.transparent { wgpu::Color::TRANSPARENT } else { wgpu::Color::BLACK }), store: wgpu::StoreOp::Store },
                 })],
                 timestamp_writes: self.pass_timing(),
                 ..Default::default()
@@ -3145,6 +3150,7 @@ impl Gpu {
             // bg; a `canvas` image is cleared to its background as it is.
             let clear = match self.canvas_clear {
                 Some([r, g, b, a]) => wgpu::Color { r: r as f64, g: g as f64, b: b as f64, a: a as f64 },
+                None if self.transparent => wgpu::Color::TRANSPARENT,
                 None => wgpu::Color::BLACK,
             };
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -4688,7 +4694,39 @@ fn wrap(line: &str, cols: usize) -> Vec<String> {
 }
 
 pub fn instance() -> wgpu::Instance {
-    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
+    instance_for(false)
+}
+
+/// The surface alpha mode for a transparent window: one that blends the
+/// frame (premultiplied, as the renderer leaves it) over what is behind,
+/// or None when the surface can only be opaque.
+pub fn see_through_mode(modes: &[wgpu::CompositeAlphaMode]) -> Option<wgpu::CompositeAlphaMode> {
+    use wgpu::CompositeAlphaMode as M;
+    [M::PreMultiplied, M::Inherit].into_iter().find(|m| modes.contains(m))
+}
+
+/// Turn a see-through frame's premultiplied pixels into straight alpha,
+/// as a PNG holds them.
+pub fn unpremultiply(img: &mut image::RgbaImage) {
+    for p in img.pixels_mut() {
+        let a = p.0[3];
+        if a > 0 && a < 255 {
+            for c in &mut p.0[..3] {
+                *c = ((*c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8;
+            }
+        }
+    }
+}
+
+/// The instance for a window that is see-through (`transparent`) or not.
+/// On Windows a see-through window needs DX12 to present through
+/// DirectComposition, which a window's plain swapchain can't do.
+pub fn instance_for(transparent: bool) -> wgpu::Instance {
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    if transparent {
+        desc.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+    }
+    wgpu::Instance::new(desc)
 }
 
 #[cfg(test)]
@@ -5563,6 +5601,34 @@ mod tests {
         assert_eq!(info["morphs"], serde_json::json!(["Up"]));
         assert_eq!(info["anims"], serde_json::json!({"rise": 1.0}));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `transparent`: the frame starts clear, a clear background stays so, and
+    /// what is drawn keeps its alpha, so the window shows what is behind it.
+    #[test]
+    fn transparent_frames_keep_alpha() {
+        let instance = instance_for(true);
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        // A 4x2 canvas at 2x: a half-red square on the left, nothing on the
+        // right. (Offscreen images have no letterbox; its bars are cleared
+        // as the frame is.)
+        let view = serde_json::json!([{"rect": [0, 0, 2, 2], "color": [1, 0, 0, 0.5]}]);
+        let mut shot = |gpu: &mut Gpu, bg: [f32; 4]| gpu.render_to_image_at((4, 2), (8, 4), bg, view.as_array().unwrap(), None).unwrap();
+        let opaque = shot(&mut gpu, [0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(opaque.get_pixel(6, 2).0, [0, 0, 0, 255], "an opaque window's frame starts black");
+        gpu.transparent = true;
+        let img = shot(&mut gpu, [0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(img.get_pixel(6, 2).0, [0, 0, 0, 0], "a see-through one starts clear");
+        let [r, g, b, a] = img.get_pixel(1, 2).0;
+        assert!((120..=135).contains(&a) && r > 0 && g == 0 && b == 0, "half red: {:?}", [r, g, b, a]);
+        let img = shot(&mut gpu, [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(img.get_pixel(6, 2).0[3], 255, "an opaque background is opaque");
+        let mut straight = image::RgbaImage::from_pixel(1, 1, image::Rgba([64, 0, 32, 128]));
+        unpremultiply(&mut straight);
+        assert_eq!(straight.get_pixel(0, 0).0, [128, 0, 64, 128]);
     }
 
     #[test]

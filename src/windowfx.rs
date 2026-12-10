@@ -1,4 +1,6 @@
-//! The mouse cursor (`cursor` effect) and the window icon (`config: icon`).
+//! The mouse cursor (`cursor` effect), the window icon (`config: icon`) and
+//! how the window looks (`config: transparent`, `decorations`,
+//! `always-on-top`, `click-through`; [`Looks`]).
 //!
 //! A cursor is a system shape, `none` (hidden over the window), an
 //! `assets/` PNG with a hot spot, or `lock`: hidden and held in the window,
@@ -14,6 +16,59 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{CursorGrabMode, CursorIcon, CustomCursor, Icon, Window};
+
+/// How the game's window looks, from its config. `transparent` is read
+/// when the window opens; the rest follow a hot reload too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Looks {
+    /// The window is see-through where the frame is clear: the surface
+    /// takes premultiplied alpha and the letterbox is cleared, not black.
+    pub transparent: bool,
+    /// A title bar and border (`decorations: false` takes them off).
+    pub decorations: bool,
+    pub always_on_top: bool,
+    /// Clicks go through the window to whatever is under it.
+    pub click_through: bool,
+}
+
+impl Default for Looks {
+    fn default() -> Self {
+        Looks { transparent: false, decorations: true, always_on_top: false, click_through: false }
+    }
+}
+
+impl Looks {
+    pub fn of(config: &Value) -> Looks {
+        let flag = |k: &str, d: bool| config.get(k).and_then(Value::as_bool).unwrap_or(d);
+        Looks {
+            transparent: flag("transparent", false),
+            decorations: flag("decorations", true),
+            always_on_top: flag("always-on-top", false),
+            click_through: flag("click-through", false),
+        }
+    }
+
+    /// The level a window with these looks sits at.
+    pub fn level(&self) -> winit::window::WindowLevel {
+        if self.always_on_top { winit::window::WindowLevel::AlwaysOnTop } else { winit::window::WindowLevel::Normal }
+    }
+
+    /// Bring an open window in line with `self` (all but `transparent`,
+    /// which only a new window can change). `was` is what it has now.
+    pub fn apply(&self, was: &Looks, w: &Window) {
+        if self.decorations != was.decorations {
+            w.set_decorations(self.decorations);
+        }
+        if self.always_on_top != was.always_on_top {
+            w.set_window_level(self.level());
+        }
+        if self.click_through != was.click_through {
+            if let Err(e) = w.set_cursor_hittest(!self.click_through) {
+                eprintln!("click-through: this platform can't pass clicks through a window ({e})");
+            }
+        }
+    }
+}
 
 /// The system cursor shapes, for messages.
 pub const SHAPES: &str = "default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed";

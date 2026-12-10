@@ -52,6 +52,7 @@ pub const EFFECTS: &[&str] = &[
     "update-again",
     "volume",
     "wake-in",
+    "window-drag",
 ];
 
 /// The string keys of a map written out: `{...}`, `(hash-map ...)` or a

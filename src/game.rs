@@ -88,6 +88,8 @@ pub struct Config {
     pub wake_mouse: bool,
     /// `icon: name`: the window icon, assets/<name>.png (the browser's favicon).
     pub icon: Option<String>,
+    /// How the window looks: see-through, framed, on top, clicked through.
+    pub looks: crate::windowfx::Looks,
     /// `filter: linear`: sprites and tilemaps draw smoothly (bilinear with
     /// mipmaps) unless a command says `filter: nearest`.
     pub linear: bool,
@@ -151,6 +153,7 @@ impl Config {
             relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
             wake_mouse: wake_list(v.get("wake"), warn).contains(&"mouse-move"),
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
+            looks: crate::windowfx::Looks::of(v),
             http: crate::http::host_list(v.get("http"), &mut |w| warn.push(w)),
             vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
             history: v.get("history").and_then(Value::as_u64).map(|n| n as usize),

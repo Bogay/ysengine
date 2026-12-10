@@ -72,6 +72,8 @@ pub struct Renderer {
     offscreen: Option<wgpu::Texture>,
     /// Why the device was lost, once it has been (see `lost`).
     lost: Arc<Mutex<Option<String>>>,
+    /// How the canvas may blend with the page (`setTransparent`).
+    alpha_modes: Vec<wgpu::CompositeAlphaMode>,
 }
 
 /// A frame copied out of the GPU, waiting to be mapped and read.
@@ -115,6 +117,7 @@ pub async fn create_renderer(canvas: web_sys::HtmlCanvasElement, allow_webgpu: b
         .await
         .map_err(|e| err(&e))?;
     let caps = surface.get_capabilities(&probe);
+    let alpha_modes = caps.alpha_modes.clone();
     drop(probe);
     let base = caps
         .formats
@@ -152,6 +155,7 @@ pub async fn create_renderer(canvas: web_sys::HtmlCanvasElement, allow_webgpu: b
         captured: None,
         offscreen: None,
         lost,
+        alpha_modes,
     };
     r.surface.configure(&r.gpu.device, &r.config);
     if offscreen {
@@ -336,6 +340,23 @@ impl Renderer {
 
     /// The game's `hdr` config: draw in 16-bit float colour. Returns why
     /// not when this GPU can't (the game then draws in 8 bits).
+    /// The game's `transparent` config: the canvas shows the page behind
+    /// it where the frame is clear. Returns why not when this canvas can
+    /// only be opaque.
+    #[wasm_bindgen(js_name = setTransparent)]
+    pub fn set_transparent(&mut self, on: bool) -> Option<String> {
+        let mode = if on { gpu::see_through_mode(&self.alpha_modes) } else { Some(wgpu::CompositeAlphaMode::Opaque) };
+        let Some(mode) = mode else {
+            return Some("transparent: this canvas can only be opaque".to_string());
+        };
+        self.gpu.transparent = on;
+        if self.config.alpha_mode != mode {
+            self.config.alpha_mode = mode;
+            self.surface.configure(&self.gpu.device, &self.config);
+        }
+        None
+    }
+
     #[wasm_bindgen(js_name = setHdr)]
     pub fn set_hdr(&mut self, on: bool) -> Option<String> {
         self.gpu.set_hdr(on)

@@ -1045,6 +1045,8 @@ export class Game {
     this.renderer?.setFilter?.(String(filter ?? 'nearest'));
     const hdr = this.renderer?.setHdr?.(this.config.hdr === true);
     if (hdr) this.log(`config: ${hdr}`);
+    const see = this.renderer?.setTransparent?.(this.config.transparent === true);
+    if (see) this.log(`config: ${see}`);
     if (this.nativeRes) this.layout();   // the drawing buffer follows the CSS size
     else {
       this.canvas.width = this.logical().width;
