@@ -1,13 +1,13 @@
 # The leaderboard on gay-server (experimental)
 
-`backend/ys-leaderboard`'s API and rules ([docs/leaderboard.md](../../docs/leaderboard.md))
-as a [gay-server](../../docs/server.md) app: YS for every rule, and every score a row in
+GAY Engine's leaderboard ([docs/leaderboard.md](../../docs/leaderboard.md): API, rules,
+deploying) as a [gay-server](../../docs/server.md) app: YS for every rule, and every score a row in
 SQLite (`migrations/001-scores.sql`), so a score costs about the same at 10,000 rows as at
-10. It passes the same 42 checks as the Cloudflare Worker:
+10. `e2e.mjs` runs its 42 checks over HTTP:
 
 ```bash
 cargo build --release -p gay-server
-GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard node backend/ys-leaderboard/dev.e2e.mjs
+node backend/server-leaderboard/e2e.mjs
 target/release/gay-server test backend/server-leaderboard --db
 ```
 
@@ -16,7 +16,7 @@ checks there:
 
 ```bash
 target/release/gay-server build backend/server-leaderboard --target workers   # into dist/
-LEADERBOARD_DIR=backend/server-leaderboard/dist node backend/ys-leaderboard/dev.e2e.mjs
+WRANGLER=path/to/wrangler node backend/server-leaderboard/e2e.mjs   # under wrangler dev
 ```
 
 Run it with the Worker's settings as environment variables:
@@ -26,8 +26,8 @@ BOARDS='{"mash": {"max": 500}}' target/release/gay-server run backend/server-lea
 ```
 
 `games/leaderboard` works against it unchanged (port 8787). `BOARDS`, `SCORE_KEY`,
-`JWT_KEY`, `JWT_ISSUER`, `JWT_AUDIENCE` and `ALLOW_ORIGIN` mean what they mean for the
-Worker; the scores go to `.data/leaderboard.sqlite` (`app.yaml` `db:`, or `--db FILE`).
+`JWT_KEY`, `JWT_ISSUER`, `JWT_AUDIENCE` and `ALLOW_ORIGIN` are described in
+docs/leaderboard.md; the scores go to `.data/leaderboard.sqlite` (`app.yaml` `db:`, or `--db FILE`).
 
 - A score is two transactions (`sql-batch` asks): the address's count for the minute,
   then the row (a `keep: best` board drops the player's beaten rows and inserts only when

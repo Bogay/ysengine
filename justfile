@@ -99,13 +99,13 @@ loom:
 miri:
     scripts/miri.sh
 
-# The leaderboard Worker template on http://localhost:8787 (docs/leaderboard.md)
+# The leaderboard app on http://localhost:8787 (docs/leaderboard.md)
 leaderboard:
-    cd backend/ys-leaderboard && npx wrangler dev
+    target/release/gay-server run backend/server-leaderboard
 
-# Its tests: the Worker under wrangler dev (skips without wrangler)
+# Its 42 API checks on gay-server (skips without target/release/gay-server)
 leaderboard-test:
-    node backend/ys-leaderboard/dev.e2e.mjs
+    node backend/server-leaderboard/e2e.mjs
 
 # A YS app that answers HTTP, reloading on save (docs/server.md): just server backend/hello
 server app="backend/hello":

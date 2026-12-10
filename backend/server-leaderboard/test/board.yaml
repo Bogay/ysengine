@@ -1,6 +1,6 @@
 # gay-server test backend/server-leaderboard --db: each file gets a fresh
-# database, and its tests run in order on it. (dev.e2e.mjs in
-# backend/ys-leaderboard runs the full 42 checks over HTTP: see README.md.)
+# database, and its tests run in order on it. (e2e.mjs runs the full 42
+# checks over HTTP: see README.md.)
 - name: an empty board
   request: {path: /boards/mash}
   env: {BOARDS: '{"mash": {"max": 500}}'}
