@@ -6,7 +6,8 @@
 //!   gay-engine pkg verify <game-dir>
 //!   gay-engine pkg list <game-dir>
 //!   gay-engine pkg remove <game-dir> <NAME>
-//!   gay-engine pkg pack <plugin-dir> [--out FILE.gay]
+//!   gay-engine pkg pack <plugin-dir> [--out FILE.gay] [--sign]
+//!   gay-engine pkg key new|show <domain> [--force]  (the signing key; show: the did.json to publish)
 //!   gay-engine pkg show <source> [--subdir DIR]
 //!   gay-engine pkg search <words> [--registry URL]
 //!   gay-engine pkg publish <plugin-dir> [--registry URL]
@@ -29,7 +30,7 @@ use crate::load_archive::{safe_path, Files as ArchiveFiles};
 use crate::package::{self, parse_source, Entry, Files, Lock, Source, LOCK_FILE};
 use crate::plugin_manifest;
 use anyhow::{anyhow, bail, Context, Result};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -41,7 +42,9 @@ const USAGE: &str = "usage:
   gay-engine pkg verify <game-dir>
   gay-engine pkg list <game-dir>
   gay-engine pkg remove <game-dir> <NAME>
-  gay-engine pkg pack <plugin-dir> [--out FILE.gay]
+  gay-engine pkg pack <plugin-dir> [--out FILE.gay] [--sign] (--sign: .gay/signature.json, signed by the id:'s owner)
+  gay-engine pkg key new|show <domain> [--force]          (the did:web signing key, in the OS keychain or GAY_SIGNING_KEY;
+                                                           show: the did.json to put at https://<domain>/.well-known/did.json)
   gay-engine pkg show <source> [--subdir DIR]
   gay-engine pkg search <words> [--registry URL]
   gay-engine pkg publish <plugin-dir> [--registry URL]    (token: pkg login, or GAY_REGISTRY_TOKEN)
@@ -66,6 +69,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let mut out = None;
     let mut editor = false;
     let mut registry = None;
+    let mut sign = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--registry" => registry = Some(args.next().ok_or_else(|| anyhow!("--registry needs a URL or folder"))?),
@@ -75,6 +79,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             "--subdir" => subdir = Some(args.next().ok_or_else(|| anyhow!("--subdir needs a folder"))?),
             "--hash" => hash = Some(args.next().ok_or_else(|| anyhow!("--hash needs sha256-..."))?),
             "--force" => force = true,
+            "--sign" => sign = true,
             "--fix-addresses" => fix = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -86,7 +91,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     }
     if cmd == "pack" {
         let [dir] = &pos[..] else { bail!("pkg pack: give the plugin's folder\n{USAGE}") };
-        return pack(Path::new(dir), out.as_deref());
+        return pack(Path::new(dir), out.as_deref(), sign);
+    }
+    if cmd == "key" {
+        return key_cmd(&pos, force);
     }
     if cmd == "search" {
         if pos.is_empty() {
@@ -547,11 +555,26 @@ fn source_dir(game: &Path, path: &str) -> PathBuf {
 /// checked and then left out, a folder's or repository's (maybe stale) is
 /// only left out.
 fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String, Option<String>)> {
+    fetch_all(game, src, subdir).map(|f| (f.files, f.resolved, f.tag))
+}
+
+/// What [`fetch_all`] got.
+struct Fetched {
+    files: Files,
+    resolved: String,
+    /// The git tag the source named, if it was one.
+    tag: Option<String>,
+    /// An archive's `.gay/signature.json`.
+    signature: Option<Vec<u8>>,
+}
+
+/// [`fetch`], with the package's signature when it has one.
+fn fetch_all(game: &Path, src: &Source, subdir: &str) -> Result<Fetched> {
     let at = |e: anyhow::Error| anyhow!("{}: {e}", src.text());
     let (files, resolved) = match src {
         Source::Git { url, rev } => {
             let (files, commit, tag) = fetch_git(url, rev.as_deref(), subdir).map_err(at)?;
-            return Ok((package::split_meta(files).0, format!("git+{url}#{commit}"), tag));
+            return Ok(Fetched { files: package::split_meta(files).0, resolved: format!("git+{url}#{commit}"), tag, signature: None });
         }
         Source::Archive { url } => (fetch_archive(url)?, url.clone()),
         Source::GitHub { owner, repo, tag } => {
@@ -568,7 +591,7 @@ fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String, Opti
                 }
                 (unpack(&bytes).map_err(|e| anyhow!("{}: {e}", d.display()))?, src.text())
             } else if d.is_dir() {
-                return Ok((package::split_meta(read_sub(&d, subdir).map_err(at)?).0, src.text(), None));
+                return Ok(Fetched { files: package::split_meta(read_sub(&d, subdir).map_err(at)?).0, resolved: src.text(), tag: None, signature: None });
             } else {
                 bail!("{}: no such folder or archive", d.display());
             }
@@ -577,16 +600,153 @@ fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String, Opti
     // read_tree (what verify hashes) leaves out .git, so an archive's must go too.
     let files = files.into_iter().filter(|(p, _)| !p.split('/').any(|c| c == ".git")).collect();
     let files = package::take_subdir(files, subdir).map_err(|e| anyhow!("{}: {e}", src.text()))?;
+    let signature = files.iter().find(|(p, _)| p == package::SIGNATURE).map(|(_, b)| b.clone());
     let (files, index) = package::split_meta(files);
     if let Some(i) = index {
         package::check_index(&i, &files).map_err(|e| anyhow!("{}: {e}", src.text()))?;
     }
-    Ok((files, resolved, None))
+    Ok(Fetched { files, resolved, tag: None, signature })
 }
 
 /// What a resolved source fetches again: the exact commit or archive.
 fn resolved_source(e: &Entry) -> Result<Source> {
     parse_source(&e.resolved).map_err(|m| anyhow!("{LOCK_FILE}: {m}"))
+}
+
+//------------------------------------------------------------ owners
+
+/// The lock keys that say who signed a package: its owner's DID and the
+/// key it signed with (multibase).
+const OWNER_KEYS: &[&str] = &["owner", "key"];
+
+/// `owner_of`'s answer as lock keys.
+fn owner_extra(owner: Option<(String, String)>) -> Map<String, Value> {
+    let mut m = Map::new();
+    if let Some((did, key)) = owner {
+        m.insert("owner".into(), did.into());
+        m.insert("key".into(), key.into());
+    }
+    m
+}
+
+/// `extra` with the owner keys of `owner` in place of its own.
+fn with_owner(extra: &Map<String, Value>, owner: Map<String, Value>) -> Map<String, Value> {
+    let mut m: Map<String, Value> = extra.iter().filter(|(k, _)| !OWNER_KEYS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    m.extend(owner);
+    m
+}
+
+/// Who signed the package `name` (its files and `.gay/signature.json`, if
+/// it has one): its owner's DID and key, checked against the DID document
+/// the owner's domain serves. An unsigned package is None; a signature
+/// that doesn't check out is the error.
+fn owner_of(name: &str, files: &Files, signature: Option<&[u8]>) -> Result<Option<(String, String)>> {
+    let Some(bytes) = signature else { return Ok(None) };
+    let at = |e: String| anyhow!("{name}: {e}");
+    let crate::load::Json(v) = load::<crate::load::Json>(bytes).map_err(|e| at(format!("{}: {e}", package::SIGNATURE)))?;
+    let s = package::signature_from(&v).map_err(at)?;
+    let m = files.iter().find(|(p, _)| p == plugin_manifest::FILE).and_then(|(_, b)| std::str::from_utf8(b).ok()).and_then(|t| plugin_manifest::parse(name, t).ok());
+    let field = |k: &str| m.as_ref().and_then(|m| m.get(k)).and_then(Value::as_str).map(str::to_string);
+    let (id, version) = (field("id"), field("version"));
+    let doc = did_document(&s.did)?;
+    let key = package::verify_signature(&s, id.as_deref(), version.as_deref(), &package::tree_hash(files), &doc).map_err(at)?;
+    println!("{name}: signed by {} ({})", s.did, s.key);
+    Ok(Some((s.did, key)))
+}
+
+/// A package that was signed stays signed by the same owner: a new version
+/// from someone else, or unsigned, is refused (`pkg remove` it first to
+/// take another's). A new key of the same owner is a warning.
+fn same_owner(name: &str, old: &Entry, new: &Entry) -> Result<()> {
+    let get = |e: &Entry, k: &str| e.extra.get(k).and_then(Value::as_str).map(str::to_string);
+    let Some(was) = get(old, "owner") else { return Ok(()) };
+    match get(new, "owner") {
+        None => bail!("{name} was signed by {was}, but this version isn't signed: it may not be theirs (`gay-engine pkg remove {name}` first to take it anyway)"),
+        Some(now) if now != was => bail!("{name} was signed by {was}, but this version by {now}: it isn't the same owner's (`gay-engine pkg remove {name}` first to take it anyway)"),
+        Some(_) => {}
+    }
+    if get(old, "key") != get(new, "key") {
+        eprintln!("warning: {name}: {was} signs with a new key now ({}); check that they changed it", get(new, "key").unwrap_or_default());
+    }
+    Ok(())
+}
+
+/// The DID document of `did` (`did:web:<domain>`): `https://<domain>/.well-known/did.json`.
+/// `GAY_DID_WEB` names another server to ask, as `<it>/<domain>/did.json` (tests, mirrors).
+fn did_document(did: &str) -> Result<Value> {
+    let domain = did.strip_prefix("did:web:").ok_or_else(|| anyhow!("{did}: only did:web owners are checked"))?;
+    plugin_manifest::parse_id(&format!("{domain}/x")).map_err(|_| anyhow!("{did}: not a did:web of a domain"))?;
+    let url = match std::env::var("GAY_DID_WEB") {
+        Ok(base) if !base.is_empty() => format!("{}/{domain}/did.json", base.trim_end_matches('/')),
+        _ => format!("https://{domain}/.well-known/did.json"),
+    };
+    check_https(&url)?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(60)))
+        .user_agent(format!("gay-engine/{}", crate::version::VERSION))
+        .https_only(url.starts_with("https://"))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut resp = agent.get(&url).call().map_err(|e| anyhow!("{did}'s DID document ({url}): {e}"))?;
+    let status = resp.status().as_u16();
+    let body = resp.body_mut().with_config().limit(1 << 20).read_to_vec().map_err(|e| anyhow!("{url}: {e}"))?;
+    if status != 200 {
+        bail!("{did}'s DID document ({url}): {status}; its owner publishes it with `gay-engine pkg key show {domain}`");
+    }
+    let crate::load::Json(v) = load::<crate::load::Json>(&body[..]).map_err(|e| anyhow!("{url}: {e}"))?;
+    Ok(v)
+}
+
+/// The key `domain` signs packages with: `GAY_SIGNING_KEY` (its 32-byte
+/// seed, base64url), else the one `pkg key new` kept in the OS keychain.
+fn signing_key(domain: &str) -> Result<ed25519_dalek::SigningKey> {
+    use base64::Engine as _;
+    let seed = match std::env::var("GAY_SIGNING_KEY") {
+        Ok(k) if !k.trim().is_empty() => k.trim().to_string(),
+        _ => {
+            let keys = crate::secrets::os_keys().map_err(|e| anyhow!("no signing key: set GAY_SIGNING_KEY (the OS keychain can't be reached: {e})"))?;
+            match keys.get(&key_id(domain)) {
+                Ok(Some(k)) => k,
+                Ok(None) => bail!("no signing key for {domain}: run `gay-engine pkg key new {domain}` (or set GAY_SIGNING_KEY)"),
+                Err(e) => bail!("the OS keychain: {e} (or set GAY_SIGNING_KEY)"),
+            }
+        }
+    };
+    let b = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(seed.trim_end_matches('=')).map_err(|_| anyhow!("the signing key is not base64url"))?;
+    let b: [u8; 32] = b.try_into().map_err(|_| anyhow!("the signing key should be 32 bytes"))?;
+    Ok(ed25519_dalek::SigningKey::from_bytes(&b))
+}
+
+/// The keychain entry of `domain`'s signing key.
+fn key_id(domain: &str) -> String {
+    format!("signing {}", package::did_of(domain))
+}
+
+/// `pkg key new <domain>` makes a signing key and keeps it in the OS
+/// keychain; `pkg key show <domain>` prints the DID document to publish.
+fn key_cmd(args: &[String], force: bool) -> Result<()> {
+    use base64::Engine as _;
+    let (what, domain) = match args {
+        [w, d] => (w.as_str(), d.as_str()),
+        _ => bail!("pkg key new|show <domain>\n{USAGE}"),
+    };
+    plugin_manifest::parse_id(&format!("{domain}/x")).map_err(|_| anyhow!("{domain:?} is not a domain, such as bogay.dev or you.github.io"))?;
+    if what == "new" {
+        let keys = crate::secrets::os_keys().map_err(|e| anyhow!("the OS keychain can't be reached: {e}"))?;
+        if matches!(keys.get(&key_id(domain)), Ok(Some(_))) && !force {
+            bail!("{domain} has a signing key already: give --force to replace it (packages signed with the old one then need the old DID document)");
+        }
+        let mut seed = [0u8; 32];
+        getrandom::fill(&mut seed).map_err(|e| anyhow!("no randomness: {e}"))?;
+        keys.set(&key_id(domain), &base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(seed)).map_err(|e| anyhow!("the OS keychain: {e}"))?;
+        eprintln!("kept a new signing key for {domain} in the OS keychain; publish this as https://{domain}/.well-known/did.json:");
+    } else if what != "show" {
+        bail!("pkg key: new or show, not {what}\n{USAGE}");
+    }
+    let pk = signing_key(domain)?.verifying_key().to_bytes();
+    println!("{}", serde_json::to_string_pretty(&package::did_document(domain, &pk))?);
+    Ok(())
 }
 
 //-------------------------------------------------------------- the checks
@@ -776,15 +936,16 @@ fn add(game: &Path, src_text: &str, o: Opts) -> Result<()> {
     if !subdir.is_empty() && !safe_path(&subdir) {
         bail!("--subdir {subdir:?} should be a folder inside the source, such as plugins/trail");
     }
-    let (files, resolved, tag) = fetch(game, &src, &subdir)?;
+    let Fetched { files, resolved, tag, signature } = fetch_all(game, &src, &subdir)?;
     let (name, m) = manifest(&files, package::name_from_source(&src).as_deref(), o.name.as_deref())?;
+    let owner = owner_of(&name, &files, signature.as_deref())?;
     let hash = package::tree_hash(&files);
     if let Some(want) = &o.hash
         && *want != hash
     {
         bail!("{name}: the files' hash is {hash}, not {want}: the source changed, or it isn't the package you meant");
     }
-    let version = put_in(game, &name, &files, m.as_ref(), Entry { source: src.text(), resolved: resolved.clone(), subdir, version: None, hash, purl: None, extra: Default::default() }, tag.as_deref(), o.force)?;
+    let version = put_in(game, &name, &files, m.as_ref(), Entry { source: src.text(), resolved: resolved.clone(), subdir, version: None, hash, purl: None, extra: owner_extra(owner) }, tag.as_deref(), o.force)?;
     println!("added {name}{} from {resolved}", version.map(|v| format!(" {v}")).unwrap_or_default());
     let subdir = read_lock(game)?.packages.get(&name).map(|e| e.subdir.clone()).unwrap_or_default();
     add_deps(game, &name, m.as_ref(), &src, &subdir, &mut Default::default())?;
@@ -808,10 +969,13 @@ fn put_in(game: &Path, name: &str, files: &Files, m: Option<&Value>, mut e: Entr
             Some(_) => {}
         }
     }
+    if let Some(old) = lock.packages.get(name) {
+        same_owner(name, old, &e)?;
+    }
     write_package(game, name, files)?;
     e.version = m.and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
     if let Some(old) = lock.packages.get(name) {
-        for (k, v) in &old.extra {
+        for (k, v) in old.extra.iter().filter(|(k, _)| !OWNER_KEYS.contains(&k.as_str())) {
             e.extra.entry(k.clone()).or_insert_with(|| v.clone());
         }
     }
@@ -822,12 +986,16 @@ fn put_in(game: &Path, name: &str, files: &Files, m: Option<&Value>, mut e: Entr
     Ok(version)
 }
 
+/// What [`fetch_published`] gives: files, manifest, where it resolved to,
+/// and the lock keys of who signed it.
+type FromRegistry = (Files, Option<Value>, String, Map<String, Value>);
+
 /// The files of `p`, a version from the registry, checked against the hash
-/// the registry lists (and `want`, --hash): its source, files, manifest
-/// and where it resolved to.
-fn fetch_published(game: &Path, reg: &crate::registry::Reg, name: &str, p: &package::Published, want: Option<&str>) -> Result<(Files, Option<Value>, String)> {
+/// the registry lists (and `want`, --hash): its files, manifest, where it
+/// resolved to and its owner.
+fn fetch_published(game: &Path, reg: &crate::registry::Reg, name: &str, p: &package::Published, want: Option<&str>) -> Result<FromRegistry> {
     let src = crate::registry::file_source(reg, p)?;
-    let (files, resolved, _) = fetch(game, &src, "")?;
+    let Fetched { files, resolved, signature, .. } = fetch_all(game, &src, "")?;
     let hash = package::tree_hash(&files);
     if hash != p.hash {
         bail!("{name} {}: {resolved} gives files with hash {hash}, but the registry lists {}: it changed after it was published", p.version, p.hash);
@@ -841,7 +1009,8 @@ fn fetch_published(game: &Path, reg: &crate::registry::Reg, name: &str, p: &pack
     if got != name {
         bail!("{name} {}: the package calls itself {got} in its plugin.yaml", p.version);
     }
-    Ok((files, m, resolved))
+    let owner = owner_extra(owner_of(name, &files, signature.as_deref())?);
+    Ok((files, m, resolved, owner))
 }
 
 /// `pkg add reg:name@range`: the newest version that fits from `reg`, then
@@ -855,9 +1024,8 @@ fn add_reg(game: &Path, name: &str, range: &str, reg: &crate::registry::Reg, for
     let r = package::Range::parse(range).map_err(|e| anyhow!("{name}: {e}"))?;
     let index = crate::registry::index(reg, name)?;
     let p = index.pick(&r).map_err(|e| anyhow!("{e}"))?;
-    let (files, m, resolved) = fetch_published(game, reg, name, p, hash)?;
+    let (files, m, resolved, mut extra) = fetch_published(game, reg, name, p, hash)?;
     let source = Source::Registry { name: name.to_string(), range: range.to_string() }.text();
-    let mut extra = serde_json::Map::new();
     extra.insert("registry".into(), Value::String(reg.text()));
     let e = Entry { source, resolved: resolved.clone(), subdir: String::new(), version: None, hash: p.hash.clone(), purl: None, extra };
     put_in(game, name, &files, m.as_ref(), e, None, force)?;
@@ -915,11 +1083,13 @@ fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
                 println!("{name}: up to date ({})", p.version);
                 continue;
             }
-            let (files, m, resolved) = fetch_published(game, &reg, &name, p, None)?;
+            let (files, m, resolved, owner) = fetch_published(game, &reg, &name, p, None)?;
+            let new = Entry { resolved, version: None, hash: p.hash.clone(), extra: with_owner(&e.extra, owner), ..e.clone() };
+            same_owner(&name, &e, &new)?;
             write_package(game, &name, &files)?;
             let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
-            println!("updated {name}{} -> {} ({resolved})", e.version.as_ref().map(|v| format!(" {v}")).unwrap_or_default(), p.version);
-            let mut e = Entry { resolved, version, hash: p.hash.clone(), ..e };
+            println!("updated {name}{} -> {} ({})", e.version.as_ref().map(|v| format!(" {v}")).unwrap_or_default(), p.version, new.resolved);
+            let mut e = Entry { version, ..new };
             e.purl = Some(package::purl(&name, &e, None));
             lock.packages.insert(name.clone(), e);
             write_lock(game, &lock)?;
@@ -928,7 +1098,7 @@ fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
             lock = read_lock(game)?;
             continue;
         }
-        let (files, resolved, tag) = fetch(game, &src, &e.subdir)?;
+        let Fetched { files, resolved, tag, signature } = fetch_all(game, &src, &e.subdir)?;
         let (got, m) = manifest(&files, Some(&name), None)?;
         if got != name {
             bail!("{name}: the new version calls itself {got} in its plugin.yaml");
@@ -938,6 +1108,8 @@ fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
             println!("{name}: up to date ({resolved})");
             continue;
         }
+        let owner = owner_extra(owner_of(&name, &files, signature.as_deref())?);
+        same_owner(&name, &e, &Entry { extra: with_owner(&e.extra, owner.clone()), ..e.clone() })?;
         write_package(game, &name, &files)?;
         let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
         println!(
@@ -947,7 +1119,8 @@ fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
             format_args!(" ({resolved})")
         );
         let subdir = e.subdir.clone();
-        let mut e = Entry { resolved, version, hash, ..e };
+        let extra = with_owner(&e.extra, owner);
+        let mut e = Entry { resolved, version, hash, extra, ..e };
         e.purl = Some(package::purl(&name, &e, tag.as_deref()));
         lock.packages.insert(name.clone(), e);
         write_lock(game, &lock)?;
@@ -1151,8 +1324,8 @@ fn remove(game: &Path, name: &str) -> Result<()> {
 /// Pack a plugin's folder into a `.gay` file (a zip of `<name>-<version>/`
 /// and its files) for others to `pkg add`. Checks the manifest first, as
 /// `add` will.
-fn pack(dir: &Path, out: Option<&Path>) -> Result<()> {
-    let p = pack_bytes(dir)?;
+fn pack(dir: &Path, out: Option<&Path>, sign: bool) -> Result<()> {
+    let p = pack_bytes(dir, sign)?;
     let top = format!("{}-{}", p.name, p.version);
     let top = if p.version.is_empty() { p.name.clone() } else { top };
     let out = out.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(format!("{top}.gay")));
@@ -1182,7 +1355,9 @@ struct PackedDir {
 /// `pkg publish`: pack the folder; the registry wants a name and a whole
 /// version (1.2.0).
 fn pack_bytes_for_registry(dir: &Path) -> Result<crate::registry::Packed> {
-    let p = pack_bytes(dir)?;
+    // Signed when it has an owner (plugin.yaml id:).
+    let has_id = fs::read_to_string(dir.join(plugin_manifest::FILE)).ok().and_then(|t| plugin_manifest::parse("(package)", &t).ok()).is_some_and(|m| m.get("id").is_some_and(Value::is_string));
+    let p = pack_bytes(dir, has_id)?;
     if p.no_manifest {
         bail!("{}: publishing needs a {} with name and version", p.name, plugin_manifest::FILE);
     }
@@ -1219,7 +1394,23 @@ fn unprefixed_names(dir: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn pack_bytes(dir: &Path) -> Result<PackedDir> {
+/// `.gay/signature.json` for the package `name` (manifest `m`): its id,
+/// version and files' hash, signed with the owner's key.
+fn signature_for(name: &str, m: Option<&Value>, version: Option<&str>, hash: &str) -> Result<String> {
+    use ed25519_dalek::Signer;
+    let id = m.and_then(|m| m.get("id")).and_then(Value::as_str).ok_or_else(|| anyhow!("{name}: signing needs id: <domain>/{name} in its {}", plugin_manifest::FILE))?;
+    let version = version.ok_or_else(|| anyhow!("{name}: signing needs a version in its {}", plugin_manifest::FILE))?;
+    let (domain, _) = plugin_manifest::parse_id(id).map_err(|e| anyhow!("{e}"))?;
+    let key = signing_key(&domain)?;
+    let did = package::did_of(&domain);
+    let sig = key.sign(&package::signed_message(id, version, hash)).to_bytes().to_vec();
+    let s = package::Signature { id: id.to_string(), version: version.to_string(), hash: hash.to_string(), key: format!("{did}#{}", package::KEY_FRAGMENT), did, sig };
+    Ok(s.text())
+}
+
+/// The folder `dir` as a `.gay`; `sign`: with `.gay/signature.json`,
+/// signed with its owner's key (plugin.yaml `id:` names the owner).
+fn pack_bytes(dir: &Path, sign: bool) -> Result<PackedDir> {
     use std::io::Write;
     if !dir.is_dir() {
         bail!("{}: no such folder", dir.display());
@@ -1238,10 +1429,14 @@ fn pack_bytes(dir: &Path) -> Result<PackedDir> {
     }
     let kind = m.as_ref().and_then(|m| m["kind"].as_str());
     let index = index_yaml(&package::index(&name, version.as_deref(), kind, &files));
+    let signature = if sign { signature_for(&name, m.as_ref(), version.as_deref(), &package::tree_hash(&files))? } else { String::new() };
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     z.set_comment(package::GAY_COMMENT)?;
     let mut sorted: Vec<(&str, &[u8])> = files.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect();
     sorted.push((package::INDEX, index.as_bytes()));
+    if sign {
+        sorted.push((package::SIGNATURE, signature.as_bytes()));
+    }
     sorted.sort_by(|a, b| a.0.cmp(b.0));
     for (p, b) in sorted {
         z.start_file(format!("{top}/{p}"), zip_options(p))?;
@@ -1984,6 +2179,83 @@ mod tests {
             puts
         });
         (base, t)
+    }
+
+    #[test]
+    fn a_signed_package_names_its_owner_and_a_bad_signature_is_refused() {
+        use base64::Engine as _;
+        // The only test that signs or looks up DID documents, so it alone
+        // sets these.
+        let seed = [7u8; 32];
+        unsafe { std::env::set_var("GAY_SIGNING_KEY", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(seed)) };
+        let pk = ed25519_dalek::SigningKey::from_bytes(&seed).verifying_key().to_bytes();
+        let doc = |pk: &[u8; 32]| vec![("/example.org/did.json".to_string(), package::did_document("example.org", pk).to_string().into_bytes())];
+        let serve = |files: Vec<(String, Vec<u8>)>, n: usize| {
+            let (base, t) = http_registry(files, n);
+            unsafe { std::env::set_var("GAY_DID_WEB", &base) };
+            t
+        };
+        let src = TempDir::new().unwrap();
+        let d = src.0.join("trail");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("05-trail.ys"), "!ys-0\ndefn trail-v(): 1\n").unwrap();
+        fs::write(d.join("plugin.yaml"), "name: trail\nversion: \"1.0\"\n").unwrap();
+        let out = src.0.join("trail.gay");
+        let pack = |sign: bool| {
+            let mut a = vec!["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()];
+            if sign {
+                a.push("--sign");
+            }
+            run(args(&a))
+        };
+        // Signing needs an id: that names the owner.
+        assert!(pack(true).unwrap_err().to_string().contains("id: <domain>/trail"));
+        fs::write(d.join("plugin.yaml"), "name: trail\nid: example.org/trail\nversion: \"1.0\"\n").unwrap();
+        pack(true).unwrap();
+        let signed = fs::read(&out).unwrap();
+        assert!(zip_entries(&signed).iter().any(|(p, _, _)| p == &format!("trail-1.0/{}", package::SIGNATURE)));
+        // Added: the lock names the owner and the key.
+        let g = game();
+        let gs = g.0.to_str().unwrap().to_string();
+        let t = serve(doc(&pk), 1);
+        run(args(&["add", &gs, out.to_str().unwrap()])).unwrap();
+        t.join().unwrap();
+        let e = &read_lock(&g.0).unwrap().packages["trail"];
+        assert_eq!(e.extra.get("owner").and_then(Value::as_str), Some("did:web:example.org"));
+        assert_eq!(e.extra.get("key").and_then(Value::as_str), Some(package::multibase_key(&pk).as_str()));
+        // The owner's domain serving another key: refused.
+        let g2 = game();
+        let t = serve(doc(&[9u8; 32]), 1);
+        let err = run(args(&["add", g2.0.to_str().unwrap(), out.to_str().unwrap()])).unwrap_err().to_string();
+        t.join().unwrap();
+        assert!(err.contains("signature"), "{err}");
+        assert!(!g2.0.join("plugins/trail").exists());
+        // A file changed after signing (the old signature in a new pack): refused.
+        fs::write(d.join("05-trail.ys"), "!ys-0\ndefn trail-v(): 2\n").unwrap();
+        pack(false).unwrap();
+        fs::write(d.join("05-trail.ys"), "!ys-0\ndefn trail-v(): 1\n").unwrap();
+        let mut entries = zip_entries(&fs::read(&out).unwrap());
+        entries.extend(zip_entries(&signed).into_iter().filter(|(p, _, _)| p.ends_with(package::SIGNATURE)));
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        let bad = src.0.join("bad.gay");
+        fs::write(&bad, zip_with(&entries, package::GAY_COMMENT)).unwrap();
+        let t = serve(doc(&pk), 1);
+        let err = run(args(&["add", g2.0.to_str().unwrap(), bad.to_str().unwrap()])).unwrap_err().to_string();
+        t.join().unwrap();
+        assert!(err.contains("signature"), "{err}");
+        // A next version that isn't signed doesn't replace the signed one.
+        fs::write(d.join("plugin.yaml"), "name: trail\nid: example.org/trail\nversion: \"1.1\"\n").unwrap();
+        pack(false).unwrap();
+        let err = run(args(&["update", &gs])).unwrap_err().to_string();
+        assert!(err.contains("isn't signed"), "{err}");
+        assert_eq!(read_lock(&g.0).unwrap().packages["trail"].version.as_deref(), Some("1.0"));
+        // Signed again by the same owner: it updates.
+        pack(true).unwrap();
+        let t = serve(doc(&pk), 1);
+        run(args(&["update", &gs])).unwrap();
+        t.join().unwrap();
+        let e = &read_lock(&g.0).unwrap().packages["trail"];
+        assert_eq!((e.version.as_deref(), e.extra.get("owner").and_then(Value::as_str)), (Some("1.1"), Some("did:web:example.org")));
     }
 
     #[test]

@@ -273,7 +273,7 @@ impl Default for Sources {
 
 /// The names in config `requires:`.
 pub fn required(config: &Value) -> Vec<String> {
-    config.get("requires").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+    config.get("requires").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(|n| crate::plugin_manifest::short_name(n).to_string()).collect()).unwrap_or_default()
 }
 
 impl Sources {

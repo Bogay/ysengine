@@ -142,6 +142,15 @@ defn- step(t): t                    # defn- is private: no prefix needed
   defines clamp, which the prelude has too: ...`). The editor's Code tool
   lists the same clashes under Problems while you type.
 
+A plugin's short name (`trail`) is what the game and its prefix use. Its
+full name, `id: bogay.dev/trail` in `plugin.yaml`, adds the domain of its
+owner, so two people's `trail` plugins are told apart
+([Owners and signatures](#owners-and-signatures)). `requires:` may name a
+plugin either way: `requires: [bogay.dev/trail]` loads `plugins/trail/` and
+stops the game when that folder's `id:` is another owner's (`trail requires
+bogay.dev/trail, but plugins/trail/ is other.org/trail: two plugins named
+trail can't both be in a game`).
+
 A plugin that breaks its users ships under a new name with a new prefix
 (`hex2`, `hex2/...`), so both can load in one game ([Dependencies](#dependencies)).
 
@@ -160,6 +169,7 @@ optional, and a plugin without the file works as before:
 ```yaml
 # games/sparks/plugins/trail/plugin.yaml
 name: trail          # the folder's name; anything else is an error
+id: bogay.dev/trail  # optional: <owner's domain>/<name>, its full name (Names); pack --sign needs it
 version: "1.0"       # the plugin's own version, as text
 engine: "0.2"        # the GAY Engine it needs, the same rule as config engine:
 kind: ys             # ys (the default): YAMLScript files, as described here;
@@ -371,6 +381,43 @@ and `gay-engine sbom --engine` (`--web`) describes the engine alone; each
 release has both as `gay-engine-<version>.cdx.json` and
 `gay-engine-<version>-web.cdx.json`. Matching an SBOM against vulnerability
 databases (OSV) is for later.
+
+### Owners and signatures
+
+A plugin's owner is a domain: the `bogay.dev` of `id: bogay.dev/trail`,
+or a `you.github.io` page. Its DID is `did:web:bogay.dev`, and its key is
+published at `https://bogay.dev/.well-known/did.json`; no registry or
+GitHub account decides who owns a name. The owner signs a package when
+packing it, and `pkg add` checks the signature against that file:
+
+```bash
+gay-engine pkg key new bogay.dev        # an Ed25519 key, kept in the OS keychain
+gay-engine pkg key show bogay.dev       # the did.json to put at https://bogay.dev/.well-known/did.json
+gay-engine pkg pack plugins/trail --sign    # adds .gay/signature.json
+```
+
+`GAY_SIGNING_KEY` (the key's 32-byte seed, base64url) signs in place of the
+keychain, for CI. `pkg publish` signs a plugin that has an `id:`. The
+signature (`.gay/signature.json`) signs the id, the version and the hash of
+the files, so it fits only the files it came with.
+
+`pkg add` and `pkg update` check a signed package (a signature that doesn't
+fit the files, the id or the owner's key stops them) and write who signed it
+into the lock:
+
+```yaml
+# plugins.lock
+    owner: did:web:bogay.dev
+    key: z6Mk...                 # the key that signed, as the DID document gave it
+```
+
+After that, `pkg update` refuses a version that is unsigned or signed by
+another owner (`pkg remove` it first to take it anyway), and warns when the
+owner signs with a new key. The lock pins the DID, not the domain's web
+server's word of the day: a domain that changes hands changes the key, and
+you are told. Unsigned packages still install, as before.
+`GAY_DID_WEB` asks another server for DID documents, as `<it>/<domain>/did.json`
+(tests, mirrors).
 
 Rules worth knowing:
 
