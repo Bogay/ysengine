@@ -56,6 +56,9 @@ mod package;
 #[path = "../../ys-server-core/src/config.rs"]
 #[allow(dead_code)]
 mod server_config;
+#[path = "../../ys-server-core/src/script_test.rs"]
+#[allow(dead_code)]
+mod script_test;
 #[path = "../../ys-server-core/src/router.rs"]
 #[allow(dead_code)]
 mod router;
@@ -223,6 +226,10 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::ServerTest => {
             let Some(d) = yaml(data) else { return Ok(()) };
             let _ = server_config::check_tests("t.yaml", &d);
+        }
+        InputKind::ScriptTest => {
+            let Some(d) = yaml(data) else { return Ok(()) };
+            let _ = script_test::check_tests("t.test.yaml", &d);
         }
         InputKind::ServerRequest => server_request(data)?,
         InputKind::ServerCookies => server_cookies(data)?,
@@ -486,6 +493,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Jwks => vec![],
         InputKind::TlsPem => glob(&["crates/gay-server/tests/tls"], &["pem"]),
         InputKind::ServerBundle => vec![],
+        InputKind::ScriptTest => glob(&["crates/ys-server-core/tests/scripts"], &["yaml"]),
     });
     out
 }

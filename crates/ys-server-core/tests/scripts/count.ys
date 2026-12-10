@@ -1,0 +1,15 @@
+#!/usr/bin/env -S gay-engine script
+!ys-0
+
+# count.ys DIR: how many lines each .txt file in DIR has, from wc.
+defn main(dir):
+  asks:
+    names =: ask(list-dir(dir))
+    txt =: filter(\(re-find(/\.txt$/ _)) names)
+    when empty?(txt):
+      exit: 1 "no .txt files in $dir"
+    for-asks [n txt]:
+      r =: ask(run(["wc" "-l" n] {"cwd" dir "capture" true}))
+      say: "$n $(first(words(r.out)))"
+    up =: ask(sh("tr a-z A-Z" {"stdin" "done" "capture" true}))
+    say: up.out

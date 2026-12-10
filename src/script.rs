@@ -1,7 +1,8 @@
 //! `gay-engine script FILE [ARGS..]`: run a YS file as a command-line tool
 //! (docs/scripts.md). ys-server-core's [`Script`] runs the code; this does
-//! its asks: files, the standard input, fetch, sleep, random and crypto, one
-//! at a time, or at once for `ask-all`.
+//! its asks: files, the standard input, other programs, fetch, sleep, random
+//! and crypto, one at a time, or at once for `ask-all`. `--test` gives the
+//! asks a test file's answers instead, and `--record` writes one.
 
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -13,11 +14,19 @@ use ysc_host::ysc;
 use ysc::eval::R;
 use ysc::value::Value as YsValue;
 
-pub const USAGE: &str = "usage: gay-engine script FILE.ys [ARGS..]   (docs/scripts.md)";
+pub const USAGE: &str = "usage: gay-engine script FILE.ys [ARGS..]
+       gay-engine script --test FILE.ys [NAME]      run FILE.test.yaml's tests
+       gay-engine script --record FILE.ys [ARGS..]  run it, and add the run to FILE.test.yaml
+(docs/scripts.md)";
 
 /// Run the script named first in `args` with the rest as its arguments, and
 /// exit with its status.
 pub fn run(args: Vec<String>) -> ! {
+    let mode = args.first().map(String::as_str);
+    let (mode, args) = match mode {
+        Some("--test" | "--record") => (mode, &args[1..]),
+        _ => (None, &args[..]),
+    };
     let Some(file) = args.first().filter(|a| !matches!(a.as_str(), "-h" | "--help")) else {
         eprintln!("{USAGE}");
         std::process::exit(if args.is_empty() { 2 } else { 0 });
@@ -29,41 +38,181 @@ pub fn run(args: Vec<String>) -> ! {
             std::process::exit(2);
         }
     };
+    if mode == Some("--test") {
+        let code = match test_file(file, &src, args.get(1).map(String::as_str)) {
+            Ok(code) => code,
+            Err(e) => {
+                eprintln!("{e}");
+                2
+            }
+        };
+        std::process::exit(code);
+    }
     let env: BTreeMap<String, String> = std::env::vars().collect();
     let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
     let start = Start { name: file, src: &src, args: &args[1..], env: &env, cwd: &cwd };
-    let code = match Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step)) {
-        Ok(code) => code,
-        Err(e) => {
-            let _ = std::io::stdout().flush();
-            eprintln!("{e}");
-            1
-        }
+    let mut log = Vec::new();
+    let recording = mode == Some("--record");
+    if recording {
+        SINK.with(|s| *s.borrow_mut() = Sink::Tee(String::new(), String::new()));
+    }
+    let code = {
+        let mut ask = |effect: &Value, all: bool| {
+            let answer = if all { perform_all(effect) } else { perform(effect) };
+            if recording {
+                log.push((effect.clone(), answer.clone()));
+            }
+            answer
+        };
+        finish(Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut ask)))
     };
+    stop_spawned();
+    if recording {
+        let (out, err) = SINK.with(|s| std::mem::replace(&mut *s.borrow_mut(), Sink::Print).taken());
+        if let Err(e) = record(file, &args[1..], &log, code, &out, &err) {
+            eprintln!("script --record: {e}");
+        }
+    }
     let _ = std::io::stdout().flush();
     std::process::exit(code);
 }
 
-/// Do the script's asks until it is over; its exit status.
-fn drive(s: &mut Script, mut step: Step) -> Result<i32, String> {
+/// The status a script's run ends with, its error (if any) on stderr.
+fn finish(r: Result<i32, String>) -> i32 {
+    match r {
+        Ok(code) => code,
+        Err(e) => {
+            emit(Stream::Err, &format!("{e}\n"));
+            1
+        }
+    }
+}
+
+/// Do the script's asks with `ask` (the host's, or a test's answers) until
+/// it is over; its exit status. `ask` failing stops the script there.
+fn drive(s: &mut Script, mut step: Step, ask: &mut dyn FnMut(&Value, bool) -> Result<Value, String>) -> Result<i32, String> {
     loop {
         match step {
             Step::Exit { code, message } => {
                 if let Some(m) = message {
-                    let _ = std::io::stdout().flush();
-                    eprintln!("{m}");
+                    emit(Stream::Err, &format!("{m}\n"));
                 }
                 return Ok(code);
             }
             Step::Ask { effect, all, k } => {
-                let answer = if all { perform_all(effect)? } else { perform(&effect)? };
+                let answer = ask(&effect, all)?;
                 step = s.resume(k, &answer)?;
             }
         }
     }
 }
 
-fn perform_all(effects: Value) -> Result<Value, String> {
+// ---- tests: the asks get a test file's answers
+
+/// `script --test FILE.ys [NAME]`: run FILE.test.yaml's tests (those whose
+/// name has NAME); 0 when all pass, 1 when one fails.
+fn test_file(file: &str, src: &str, filter: Option<&str>) -> Result<i32, String> {
+    let path = tests_path(file);
+    let p = path.display().to_string();
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("script --test: {p}: {e}"))?;
+    let crate::load::Yaml(v) = crate::load::load::<crate::load::Yaml>(&text).map_err(|e| format!("{p}: {}", e.0))?;
+    let tests = ys_server_core::script::check_tests(&p, &v)?;
+    let (mut passed, mut failed) = (0, 0);
+    for t in tests.iter().filter(|t| filter.is_none_or(|f| t.name.contains(f))) {
+        match run_test(file, src, t) {
+            Ok(()) => {
+                passed += 1;
+                println!("ok   {}", t.name);
+            }
+            Err(why) => {
+                failed += 1;
+                println!("FAIL {}\n  {}", t.name, why.replace('\n', "\n  "));
+            }
+        }
+    }
+    println!("{p}: {passed} passed, {failed} failed");
+    Ok(if failed > 0 || passed == 0 { 1 } else { 0 })
+}
+
+/// `tools/levels.ys` -> `tools/levels.test.yaml`.
+fn tests_path(file: &str) -> std::path::PathBuf {
+    Path::new(file).with_extension("test.yaml")
+}
+
+/// Run one test: each ask takes the next answer, and the run must end as
+/// the test says.
+fn run_test(file: &str, src: &str, t: &ys_server_core::script::ScriptTest) -> Result<(), String> {
+    SINK.with(|s| *s.borrow_mut() = Sink::Capture(String::new(), String::new()));
+    let start = Start { name: file, src, args: &t.args, env: &t.env, cwd: &t.cwd };
+    let mut answers = t.answers.iter();
+    let mut n = 0;
+    let mut wrong = None;
+    let code = {
+        let mut ask = |effect: &Value, _all: bool| {
+            n += 1;
+            let Some(a) = answers.next() else {
+                wrong = Some(format!("ask {n} has no answer in the test: {effect}"));
+                return Err("(no answer)".to_string());
+            };
+            if let Some(w) = &a.ask
+                && !ys_server_core::config::partial(w, effect)
+            {
+                wrong = Some(format!("ask {n} is {effect}\n  the test wants {w}"));
+                return Err("(a different ask)".to_string());
+            }
+            a.answer.clone()
+        };
+        finish(Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut ask)))
+    };
+    let (out, err) = SINK.with(|s| std::mem::replace(&mut *s.borrow_mut(), Sink::Print).taken());
+    if let Some(w) = wrong {
+        return Err(w);
+    }
+    let mut why = Vec::new();
+    let left = answers.count();
+    if left > 0 {
+        why.push(format!("{left} answer(s) left over: the script made {n} ask(s)"));
+    }
+    if code != t.exit {
+        why.push(format!("exit status {code}, the test wants {}{}", t.exit, if err.is_empty() { String::new() } else { format!("\n  stderr: {}", err.trim_end()) }));
+    }
+    if let Some(w) = t.out.as_ref().filter(|w| **w != out) {
+        why.push(format!("stdout is {out:?}\n  the test wants {w:?}"));
+    }
+    if let Some(w) = t.err.as_ref().filter(|w| **w != err) {
+        why.push(format!("stderr is {err:?}\n  the test wants {w:?}"));
+    }
+    if why.is_empty() { Ok(()) } else { Err(why.join("\n")) }
+}
+
+/// `script --record`: add this run to FILE.test.yaml as a test: its
+/// arguments, each ask with its answer, and how it ended. The environment
+/// is left out (it can hold secrets); a test's ENV is empty unless it says.
+fn record(file: &str, args: &[String], log: &[(Value, Result<Value, String>)], code: i32, out: &str, err: &str) -> Result<(), String> {
+    use serde_yaml_ng::{Mapping, Value as Y};
+    let y = |v: &Value| serde_yaml_ng::to_value(v).unwrap_or(Y::Null);
+    let map = |pairs: Vec<(&str, Y)>| Y::Mapping(pairs.into_iter().map(|(k, v)| (Y::String(k.into()), v)).collect::<Mapping>());
+    let answers: Vec<Y> = log
+        .iter()
+        .map(|(ask, a)| match a {
+            Ok(a) => map(vec![("ask", y(ask)), ("answer", y(a))]),
+            Err(why) => map(vec![("ask", y(ask)), ("fail", Y::String(why.clone()))]),
+        })
+        .collect();
+    let name = if args.is_empty() { "no arguments".to_string() } else { args.join(" ") };
+    let mut t = vec![("name", Y::String(name.clone())), ("args", y(&json!(args))), ("answers", Y::Sequence(answers)), ("exit", Y::from(code)), ("out", Y::String(out.into()))];
+    if !err.is_empty() {
+        t.push(("err", Y::String(err.into())));
+    }
+    let text = serde_yaml_ng::to_string(&Y::Sequence(vec![map(t)])).map_err(|e| e.to_string())?;
+    let path = tests_path(file);
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    f.write_all(text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+    eprintln!("script --record: added {name:?} to {}", path.display());
+    Ok(())
+}
+
+fn perform_all(effects: &Value) -> Result<Value, String> {
     let Value::Array(list) = effects else { return Ok(failed("ask-all wants a list of asks")) };
     let answers: Vec<Result<Value, String>> = std::thread::scope(|sc| {
         let jobs: Vec<_> = list.iter().map(|e| sc.spawn(move || perform(e))).collect();
@@ -94,6 +243,9 @@ fn perform(effect: &Value) -> Result<Value, String> {
             Value::String(t)
         }
         "fetch" => fetch(body),
+        "run" => run_program(body)?,
+        "spawn" => spawn(body)?,
+        "proc" => proc(body)?,
         "sleep" => match body.as_f64().filter(|n| *n >= 0.0 && n.is_finite()) {
             Some(ms) => {
                 std::thread::sleep(Duration::from_secs_f64(ms / 1000.0));
@@ -206,7 +358,197 @@ fn file(body: &Value) -> Result<Value, String> {
     })
 }
 
-// ---- printing: straight to stdout and stderr, as the script runs
+// ---- other programs
+
+/// The programs `spawn` started, by id, until they are waited for or
+/// stopped; [`stop_spawned`] stops the rest when the script ends.
+static SPAWNED: std::sync::Mutex<BTreeMap<u64, std::process::Child>> = std::sync::Mutex::new(BTreeMap::new());
+static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// A program to start, from a run or spawn ask: argv, cwd and env.
+fn command(body: &Value) -> Result<(std::process::Command, String), String> {
+    let argv: Vec<String> = match body.get("argv") {
+        Some(Value::Array(a)) if !a.is_empty() => a.iter().map(|x| x.as_str().map(str::to_string).unwrap_or_else(|| x.to_string())).collect(),
+        _ => return Err(format!("run: wants a program, not {}", body.get("argv").unwrap_or(&Value::Null))),
+    };
+    let shown = argv.join(" ");
+    let mut c = std::process::Command::new(&argv[0]);
+    c.args(&argv[1..]);
+    if let Some(d) = body.get("cwd").and_then(Value::as_str) {
+        c.current_dir(d);
+    }
+    match body.get("env") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(e)) => {
+            for (k, v) in e {
+                c.env(k, v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()));
+            }
+        }
+        Some(other) => return Err(format!("{shown}: env wants a map, not {other}")),
+    }
+    Ok((c, shown))
+}
+
+fn status_of(s: std::process::ExitStatus) -> Value {
+    // A program stopped by a signal has no status: -1, as Python has -N.
+    json!({"ok": s.success(), "status": s.code().unwrap_or(-1)})
+}
+
+/// Run a program to its end. Its output goes to ours, or into the answer
+/// with `capture`. A failing status stops the script unless `check` is
+/// false; so does a program that can't start.
+fn run_program(body: &Value) -> Result<Value, String> {
+    use std::process::Stdio;
+    let (mut c, shown) = command(body)?;
+    let capture = body.get("capture").and_then(Value::as_bool).unwrap_or(false);
+    let check = body.get("check").and_then(Value::as_bool).unwrap_or(true);
+    let stdin = body.get("stdin").and_then(Value::as_str);
+    if stdin.is_some() {
+        c.stdin(Stdio::piped());
+    }
+    if capture {
+        c.stdout(Stdio::piped()).stderr(Stdio::piped());
+    }
+    let _ = std::io::stdout().flush();
+    let mut child = match c.spawn() {
+        Ok(ch) => ch,
+        Err(e) if !check => return Ok(json!({"ok": false, "status": -1, "error": format!("{shown}: {e}")})),
+        Err(e) => return Err(format!("run {shown}: {e}")),
+    };
+    if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        let text = text.to_string();
+        // Written beside the wait, so a program that writes a lot before
+        // it reads all its input doesn't stall.
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(text.as_bytes());
+        });
+    }
+    let o = child.wait_with_output().map_err(|e| format!("run {shown}: {e}"))?;
+    let mut answer = status_of(o.status);
+    if capture {
+        answer["out"] = json!(String::from_utf8_lossy(&o.stdout));
+        answer["err"] = json!(String::from_utf8_lossy(&o.stderr));
+    }
+    if check && !o.status.success() {
+        let err = if capture { String::from_utf8_lossy(&o.stderr).trim_end().to_string() } else { String::new() };
+        let code = o.status.code().map_or("a signal".to_string(), |c| format!("status {c}"));
+        return Err(format!("run {shown}: exit {code}{}{err}", if err.is_empty() { "" } else { "\n" }));
+    }
+    Ok(answer)
+}
+
+/// Start a program and go on: `{"id" "pid"}`. `out` and `err` name files
+/// for its output (made new); else it prints to ours.
+fn spawn(body: &Value) -> Result<Value, String> {
+    use std::process::Stdio;
+    let (mut c, shown) = command(body)?;
+    let to = |k: &str| -> Result<Option<std::fs::File>, String> {
+        body.get(k).and_then(Value::as_str).map(|p| std::fs::File::create(p).map_err(|e| format!("spawn {shown}: {k} {p}: {e}"))).transpose()
+    };
+    if let Some(f) = to("out")? {
+        c.stdout(f);
+    }
+    if let Some(f) = to("err")? {
+        c.stderr(f);
+    }
+    let stdin = body.get("stdin").and_then(Value::as_str);
+    c.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+    let mut child = c.spawn().map_err(|e| format!("spawn {shown}: {e}"))?;
+    if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        let text = text.to_string();
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(text.as_bytes());
+        });
+    }
+    let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let pid = child.id();
+    SPAWNED.lock().map_err(|e| e.to_string())?.insert(id, child);
+    Ok(json!({"id": id, "pid": pid}))
+}
+
+/// wait-for and kill of a spawned program.
+fn proc(body: &Value) -> Result<Value, String> {
+    let op = body.get("op").and_then(Value::as_str).unwrap_or("");
+    let id = body.get("id").and_then(Value::as_u64).ok_or_else(|| format!("{op}: wants what spawn answered, not {}", body.get("id").unwrap_or(&Value::Null)))?;
+    let child = SPAWNED.lock().map_err(|e| e.to_string())?.remove(&id);
+    let Some(mut child) = child else { return Err(format!("{op}: no program {id} (it was waited for already, or never spawned)")) };
+    match op {
+        "wait" => Ok(status_of(child.wait().map_err(|e| format!("wait-for: {e}"))?)),
+        "kill" => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Ok(Value::Null)
+        }
+        other => Err(format!("proc: unknown op {other:?}")),
+    }
+}
+
+/// Stop the programs still running when the script ends.
+fn stop_spawned() {
+    if let Ok(mut m) = SPAWNED.lock() {
+        for (_, mut c) in std::mem::take(&mut *m) {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+// ---- printing: straight to stdout and stderr as the script runs, or
+// kept for a test (and both, when recording)
+
+enum Sink {
+    Print,
+    Capture(String, String),
+    Tee(String, String),
+}
+
+impl Sink {
+    fn taken(self) -> (String, String) {
+        match self {
+            Sink::Print => (String::new(), String::new()),
+            Sink::Capture(o, e) | Sink::Tee(o, e) => (o, e),
+        }
+    }
+}
+
+thread_local! {
+    static SINK: std::cell::RefCell<Sink> = const { std::cell::RefCell::new(Sink::Print) };
+}
+
+#[derive(Clone, Copy)]
+enum Stream {
+    Out,
+    Err,
+}
+
+fn emit(to: Stream, text: &str) {
+    SINK.with(|s| {
+        let mut s = s.borrow_mut();
+        let print = match &mut *s {
+            Sink::Print => true,
+            Sink::Capture(o, e) => {
+                (if matches!(to, Stream::Out) { o } else { e }).push_str(text);
+                false
+            }
+            Sink::Tee(o, e) => {
+                (if matches!(to, Stream::Out) { o } else { e }).push_str(text);
+                true
+            }
+        };
+        if print {
+            match to {
+                Stream::Out => {
+                    print!("{text}");
+                    let _ = std::io::stdout().flush();
+                }
+                Stream::Err => {
+                    let _ = std::io::stdout().flush();
+                    eprint!("{text}");
+                }
+            }
+        }
+    });
+}
 
 fn text_of(a: &[YsValue], sep: &str) -> String {
     let mut s = String::new();
@@ -220,24 +562,22 @@ fn text_of(a: &[YsValue], sep: &str) -> String {
 }
 
 fn say(a: &[YsValue]) -> R<YsValue> {
-    println!("{}", text_of(a, ""));
+    emit(Stream::Out, &format!("{}\n", text_of(a, "")));
     Ok(YsValue::Nil)
 }
 
 fn println_fn(a: &[YsValue]) -> R<YsValue> {
-    println!("{}", text_of(a, " "));
+    emit(Stream::Out, &format!("{}\n", text_of(a, " ")));
     Ok(YsValue::Nil)
 }
 
 fn out(a: &[YsValue]) -> R<YsValue> {
-    print!("{}", text_of(a, ""));
-    let _ = std::io::stdout().flush();
+    emit(Stream::Out, &text_of(a, ""));
     Ok(YsValue::Nil)
 }
 
 fn warn(a: &[YsValue]) -> R<YsValue> {
-    let _ = std::io::stdout().flush();
-    eprintln!("{}", text_of(a, ""));
+    emit(Stream::Err, &format!("{}\n", text_of(a, "")));
     Ok(YsValue::Nil)
 }
 
@@ -258,7 +598,7 @@ mod tests {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let env = BTreeMap::new();
         let start = Start { name: "t.ys", src, args: &args, env: &env, cwd: "." };
-        Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step))
+        Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e) } else { perform(e) }))
     }
 
     #[test]
@@ -286,5 +626,57 @@ defn main(dir):
         let missing = run_src("!ys-0\ndefn main(): ask(read-file('/no/such/file'))\n", &[]);
         assert!(missing.as_ref().is_err_and(|e| e.starts_with("read /no/such/file")), "{missing:?}");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn programs_run_capture_fail_and_spawn() {
+        let src = r#"!ys-0
+defn main():
+  asks:
+    a =: ask(sh("printf hi; echo oops >&2; exit 3" {"capture" true "check" false}))
+    b =: ask(run(["cat"] {"stdin" "fed" "capture" true}))
+    c =: ask(sh('echo $GREETING' {"env" {"GREETING" "yo"} "capture" true}))
+    p =: ask(spawn(["sleep" "30"]))
+    ask: kill(p)
+    q =: ask(spawn(["sh" "-c" "exit 4"]))
+    r =: ask(wait-for(q))
+    exit: (a.status + r.status) str(a.out a.err b.out c.out)
+"#;
+        let mut got = None;
+        let code = run_src_with(src, &mut |e, all| {
+            let a = if all { perform_all(e) } else { perform(e) };
+            if e.get("run").is_some() {
+                got = Some(a.clone());
+            }
+            a
+        });
+        assert_eq!(code, Ok(7), "{got:?}");
+        let bad = run_src("!ys-0\ndefn main(): ask(run(['sh' '-c' 'exit 2']))\n", &[]);
+        assert_eq!(bad, Err("run sh -c exit 2: exit status 2".to_string()));
+        let missing = run_src("!ys-0\ndefn main(): ask(run('no-such-program-gay'))\n", &[]);
+        assert!(missing.as_ref().is_err_and(|e| e.starts_with("run no-such-program-gay: ")), "{missing:?}");
+    }
+
+    fn run_src_with(src: &str, ask: &mut dyn FnMut(&Value, bool) -> Result<Value, String>) -> Result<i32, String> {
+        let env = BTreeMap::new();
+        let start = Start { name: "t.ys", src, args: &[], env: &env, cwd: "." };
+        Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, ask))
+    }
+
+    #[test]
+    fn a_test_file_passes_and_a_wrong_one_says_why() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/crates/ys-server-core/tests/scripts/count.ys");
+        let src = std::fs::read_to_string(file).unwrap();
+        assert_eq!(test_file(file, &src, None), Ok(0));
+        let t = |answers: serde_json::Value, exit: i32| {
+            let v = json!([{"name": "x", "args": ["d"], "answers": answers, "exit": exit}]);
+            let mut ts = ys_server_core::script::check_tests("t", &v).unwrap();
+            run_test(file, &src, &ts.remove(0))
+        };
+        assert_eq!(t(json!([{"answer": []}]), 1), Ok(()));
+        assert_eq!(t(json!([{"answer": []}]), 0).unwrap_err().lines().next(), Some("exit status 1, the test wants 0"));
+        assert!(t(json!([{"ask": {"file": {"op": "read"}}, "answer": []}]), 1).unwrap_err().starts_with("ask 1 is {\"file\""));
+        assert!(t(json!([]), 1).unwrap_err().starts_with("ask 1 has no answer"));
+        assert!(t(json!([{"answer": []}, {"answer": 1}]), 1).unwrap_err().starts_with("1 answer(s) left over"));
     }
 }
