@@ -7,10 +7,11 @@
 import { openYs } from './ys.js';
 import { Game, attachInput } from './engine.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
-import { IdbStore, MemoryStore, Project, MAX_EDIT_BYTES, editable, fileKind, newFileProblem, pathTree, starterText } from './project.js';
+import { Copies, IdbStore, MemoryStore, Project, MAX_EDIT_BYTES, editable, fileKind, newFileProblem, pathTree, starterText } from './project.js';
 import * as cm from './vendor/codemirror.mjs';
 import { CodeIntel, cmSeverity, isCodeFile, nameAt, problemRange } from './code-intel.js';
 import { Panels } from './panels.js';
+import { zipFiles } from './zip.js';
 
 const $ = (id) => document.getElementById(id);
 // Where games/ and src/ live, relative to this file: the repo root when served
@@ -144,7 +145,51 @@ function renderGameList() {
     list.append(b);
   }
   if (!shown.length) list.textContent = games.length ? 'No game matches.' : 'No games.json here.';
+  // The studio's copies come first.
+  const mine = $('copy-list');
+  mine.replaceChildren();
+  for (const c of copies.all().filter((c) => !q || [c.id, c.title, c.from].some((t) => t.toLowerCase().includes(q)))) {
+    const row = document.createElement('div');
+    row.className = 'copy-item';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'game-item';
+    b.dataset.name = `copy/${c.id}`;
+    if (project?.name === `copy/${c.id}`) b.setAttribute('aria-current', 'true');
+    const t = document.createElement('strong');
+    t.textContent = c.title;
+    const a = document.createElement('p');
+    a.textContent = `your copy of ${games.find((g) => g.name === c.from)?.title ?? c.from}, made ${new Date(c.made).toLocaleString()}`;
+    b.append(t, a);
+    b.onclick = () => { $('games').close(); openGame(`copy/${c.id}`); };
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'small';
+    x.textContent = 'Delete';
+    x.title = `Delete ${c.title} and its edits`;
+    x.onclick = async () => {
+      if (x.dataset.armed !== '1') { x.dataset.armed = '1'; x.textContent = 'Sure?'; return; }
+      await removeCopy(c.id);
+      renderGameList();
+    };
+    row.append(b, x);
+    mine.append(row);
+  }
 }
+$('copy-form').onsubmit = async (e) => {
+  e.preventDefault();
+  $('games').close();
+  await copyGame($('copy-title').value.trim());
+  $('copy-title').value = '';
+};
+$('open-url-form').onsubmit = (e) => {
+  e.preventDefault();
+  const ref = `url:${$('open-url').value.trim()}`;
+  if (!resolve(ref)) { $('open-url').setCustomValidity('an http(s) URL of a game folder'); $('open-url').reportValidity(); return; }
+  $('open-url').setCustomValidity('');
+  $('games').close();
+  openGame(ref);
+};
 $('open-games').onclick = () => { renderGameList(); $('games').showModal(); $('game-filter').focus(); };
 $('game-filter').oninput = renderGameList;
 $('game-filter').onkeydown = (e) => {
@@ -712,18 +757,50 @@ for (const [t, , n] of PANES) $(t).onclick = () => showPane(n);
 $('log-clear').onclick = () => panels.clearLog();
 
 // ---- opening a game ----
-async function openGame(name) {
+const copies = new Copies();
+
+/**
+ * What a reference opens, or null: a game's name (games/<name>/), copy/<id>
+ * (one of the studio's copies: its game's folder, edits of its own) or
+ * url:<folder URL> (any folder served with files.json or sources.json).
+ * {id: the project's (and its kept edits'), url, title, about, name: the
+ * Game's (its saves), from: the game a copy is of}.
+ */
+function resolve(ref) {
+  if (typeof ref !== 'string' || !ref) return null;
+  if (ref.startsWith('copy/')) {
+    const c = copies.get(ref.slice(5));
+    const of = c && games.find((g) => g.name === c.from);
+    return c && { id: ref, url: new URL(`games/${c.from}/`, ROOT), title: c.title, from: c.from, name: `copy-${c.id}`,
+      about: `Your copy of ${of?.title ?? c.from}: its edits are its own. ${of?.about ?? ''}` };
+  }
+  if (ref.startsWith('url:')) {
+    let url;
+    try { url = new URL(ref.slice(4), location.href); } catch { return null; }
+    if (!/^https?:$/.test(url.protocol)) return null;
+    if (!url.pathname.endsWith('/')) url.pathname += '/';
+    const title = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() ?? url.host);
+    return { id: `url:${url.href}`, url, title, name: title.replace(/[^\w-]/g, '') || 'game', about: `From ${url.href}` };
+  }
+  const g = games.find((x) => x.name === ref);
+  return g && { id: g.name, url: new URL(`games/${g.name}/`, ROOT), title: g.title ?? g.name, about: g.about ?? '', name: g.name };
+}
+
+async function openGame(ref) {
+  const spec = resolve(ref);
+  if (!spec) { say(`no game ${ref}`, 'err'); return; }
+  const name = spec.name;
   await flush(false);
   if (game) { game.running = false; game.audio.close(); game.hosts.closeAll(); }
   closeScene();
   panels.reset();
-  try { if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`); } catch {}
-  const about = games.find((g) => g.name === name);
-  $('game-name').textContent = about?.title ?? name;
-  $('about').textContent = about?.about ?? '';
-  document.title = `${about?.title ?? name} · GAY Engine studio`;
-  const gameUrl = new URL(`games/${name}/`, ROOT);
-  project = await new Project(name, gameUrl, store).open();
+  try { if (location.hash !== `#${spec.id}`) history.replaceState(null, '', `${location.pathname}${location.search.replace(/([?&])open=[^&]*&?/, '$1').replace(/[?&]$/, '')}#${spec.id}`); } catch {}
+  $('game-name').textContent = spec.title;
+  $('about').textContent = spec.about;
+  document.title = `${spec.title} · GAY Engine studio`;
+  const gameUrl = spec.url;
+  project = await new Project(spec.id, gameUrl, store).open();
+  project.spec = spec;
   if (project.storeProblem && store instanceof IdbStore) {
     // IndexedDB refused (a private window, say): keep edits for this visit.
     store = new MemoryStore();
@@ -883,7 +960,7 @@ function setMode(m) {
       sceneFrame = document.createElement('iframe');
       sceneFrame.title = 'Scene editor';
       sceneFrame.allow = 'clipboard-read; clipboard-write; fullscreen';
-      sceneFrame.src = new URL(`edit.html?studio#${encodeURIComponent(project.name)}`, location.href).href;
+      sceneFrame.src = new URL(`edit.html?studio#${encodeURIComponent(project.spec.name)}`, location.href).href;
       sceneFrame.onload = focusScene;
       $('scene').append(sceneFrame);
     }
@@ -983,10 +1060,59 @@ ys.ready.then(() => {
   print(`${ys.version} (the engine's own YS runtime) ready in ${(ys.readyMs / 1000).toFixed(1)}s. :help for REPL commands`, 'log');
 }, (e) => print(String(e), 'err'));
 
-window.studio = { openFile, openGame, flush, apply, refreshProblems, formatActive, goToDef, setMode, sceneCommand, sceneEditor, openInScene, filesSaved, get mode() { return mode; }, get project() { return project; }, get intel() { return intel; }, view };
-const wanted = () => [location.hash.slice(1), params.get('game')].find((g) => g && games.some((x) => x.name === g));
+// ---- copies and downloads ----
+/** Make a copy of the open game, with its edits, and open it. */
+async function copyGame(title) {
+  await flush(false);
+  const from = project.spec.from ?? project.spec.name;
+  if (!games.some((g) => g.name === from)) { say('only a game from the list can be copied', 'err'); return null; }
+  const c = copies.add(from, title || `${project.spec.title} copy`);
+  for (const [path, text] of project.edits) await store.put(`copy/${c.id}`, path, text);
+  await openGame(`copy/${c.id}`);
+  return c;
+}
+
+/** Forget a copy and its edits. */
+async function removeCopy(id) {
+  const p = await new Project(`copy/${id}`, new URL('./', ROOT), store).open().catch(() => null);
+  if (p) for (const path of [...p.edits.keys()]) await store.remove(p.name, path);
+  const from = copies.get(id)?.from;
+  copies.remove(id);
+  if (project?.name === `copy/${id}`) await openGame(from ?? 'hello');
+}
+
+/** The project's files, edits included, as a zip to download. */
+async function downloadZip() {
+  await flush(false);
+  const files = [];
+  for (const path of project.paths()) {
+    try {
+      if (fileKind(path) === 'binary' && !project.isEdited(path)) {
+        const r = await fetch(project.url(path));
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        files.push([path, new Uint8Array(await r.arrayBuffer())]);
+      } else files.push([path, await project.read(path)]);
+    } catch (e) {
+      say(`${path}: left out of the zip (${e.message ?? e})`, 'err');
+    }
+  }
+  const bytes = zipFiles(files);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+  a.download = `${project.spec.name}.zip`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  say(`${a.download}: ${files.length} files, ${(bytes.length / 1024).toFixed(0)} KB`, 'log');
+  return { name: a.download, files: files.length, bytes: bytes.length };
+}
+$('download-zip').onclick = () => downloadZip();
+
+window.studio = { openFile, openGame, copyGame, removeCopy, downloadZip, resolve, flush, apply, refreshProblems, formatActive, goToDef, setMode, sceneCommand, sceneEditor, openInScene, filesSaved, get mode() { return mode; }, get project() { return project; }, get intel() { return intel; }, view };
+// #name, #copy/<id>, #url:<folder URL>, ?game=name or ?open=<folder URL>.
+const wanted = () => [decodeURIComponent(location.hash.slice(1)), params.get('game'), params.get('open') && `url:${params.get('open')}`]
+  .find((g) => resolve(g));
 addEventListener('hashchange', () => {
   const g = wanted();
-  if (g && g !== project?.name) openGame(g);
+  if (g && resolve(g).id !== project?.name) openGame(g);
 });
 gamesReady.then(() => openGame(wanted() || 'hello'));

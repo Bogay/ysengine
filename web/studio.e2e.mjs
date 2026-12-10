@@ -15,8 +15,10 @@
 //   - Revert all puts every file back;
 //   - the Profiler lists functions with their places, Memory and Frames
 //     show the state's size and the tick times, and an error in the Log
-//     links its place.
-import { spawn } from 'node:child_process';
+//     links its place;
+//   - a copy of a game keeps its own edits, Download .zip has every file
+//     with the edits, and a game folder opens by URL.
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { readdirSync, existsSync } from 'node:fs';
@@ -278,6 +280,50 @@ try {
   });
   check('it opens in the VFX graph', fx.every((r) => r?.ok === true) && fx[1].tool === 'vfx-graph', JSON.stringify(fx).slice(0, 300));
   await page.click('#mode-play');
+
+  // Copies: a game of your own from one in the list.
+  await page.goto(`${base}index.html#hello`);
+  await page.waitForFunction(() => window.studio.project?.name === 'hello' && window.game?.name === 'hello');
+  await ready();
+  await page.evaluate(() => window.studio.openFile('main.ys'));
+  const hello0 = await page.evaluate(() => window.studio.view.state.doc.toString());
+  await type(hello0.replace("'#7cc4ff'", "'#00ff00'"));
+  await page.evaluate(() => window.studio.flush(false));
+  const made = await page.evaluate(() => window.studio.copyGame('My Hello'));
+  await page.waitForFunction(() => window.studio.project?.name === 'copy/my-hello' && window.game?.hasState);
+  check('a copy opens under its own name', made?.id === 'my-hello' && await page.evaluate(() => location.hash === '#copy/my-hello'), JSON.stringify(made));
+  check('with the edits made so far', (await page.evaluate(() => window.studio.project.read('main.ys'))).includes("'#00ff00'"));
+  check('and runs them', await page.evaluate(() => window.game.ys.eval('color-of(S)').then((r) => r.data)) === '#00ff00');
+  await page.evaluate(() => window.studio.openFile('main.ys'));
+  await type(hello0.replace("'#7cc4ff'", "'#0000ff'"));
+  await page.evaluate(() => window.studio.flush(false));
+  await page.goto(`${base}index.html#hello`);
+  await page.waitForFunction(() => window.studio.project?.name === 'hello' && window.game?.hasState);
+  check('the game keeps its own edits', (await page.evaluate(() => window.studio.project.read('main.ys'))).includes("'#00ff00'"));
+  await page.click('#open-games');
+  check('the game list shows the copy', await page.isVisible('#copy-list [data-name="copy/my-hello"]'));
+  await page.click('#copy-list [data-name="copy/my-hello"]');
+  await page.waitForFunction(() => window.studio.project?.name === 'copy/my-hello' && window.game?.hasState);
+  check('and the copy keeps its', (await page.evaluate(() => window.studio.project.read('main.ys'))).includes("'#0000ff'"));
+
+  // Download .zip: every file, with the edits.
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download-zip')]);
+  const zipPath = await download.path();
+  const unzipped = spawnSync('python3', ['-I', '-c', 'import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(json.dumps([z.namelist(), z.read("main.ys").decode()]))', zipPath], { encoding: 'utf8' });
+  const [names, zippedMain] = JSON.parse(unzipped.stdout || '[[], ""]');
+  check('the zip is named for the game', download.suggestedFilename() === 'copy-my-hello.zip', download.suggestedFilename());
+  check('and has its files, with the edits', names.includes('main.ys') && zippedMain.includes("'#0000ff'"), JSON.stringify(names));
+  await page.evaluate(() => window.studio.removeCopy('my-hello'));
+  await page.waitForFunction(() => window.studio.project?.name === 'hello');
+  check('a deleted copy is gone, its game opens', await page.evaluate(() => !JSON.parse(localStorage.getItem('gay-engine-studio-copies')).length));
+  await page.evaluate(() => window.studio.project.revertAll());
+
+  // Open a folder by URL.
+  const folder = new URL('../games/pong/', base).href;
+  await page.goto(`${base}index.html?open=${encodeURIComponent(folder)}`);
+  await page.waitForFunction((u) => window.studio.project?.name === `url:${u}` && window.game?.hasState, folder, { timeout: 120000 });
+  check('a folder opens by URL', await page.evaluate(() => !window.game.error && window.studio.project.paths().includes('main.ys')));
+  check('and the address names it', await page.evaluate((u) => decodeURIComponent(location.hash) === `#url:${u}` && !location.search.includes('open='), folder));
 
   check('no uncaught page errors', !errors.length, JSON.stringify(errors));
 } finally {

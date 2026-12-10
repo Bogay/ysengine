@@ -29,7 +29,18 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
   in a code editor (CodeMirror 6, `web/vendor/codemirror.mjs`), the game beside them and
   the REPL below. **Games** lists every game in `games/`, from `games.json`: each game's
   `title` and `about` from its `config()` (`web/sources.py` games_list; `serve.py` serves
-  it, `build-artifact.sh` writes it). Edits reach the running game as you type (or on
+  it, `build-artifact.sh` writes it).
+
+  **Your own games.** In the **Games** list, **Make a copy** starts a game of your own from
+  the open one: a copy runs on that game's folder (so its images and sounds are there) with
+  edits of its own, kept apart from the game's (`#copy/<id>`; the list is `web/project.js`
+  Copies, in localStorage). **Open a folder** (or `index.html?open=<URL>`, `#url:<URL>`)
+  opens any game folder by URL: one served with `files.json` (`web/serve.py`,
+  `web/build-artifact.sh`), or only its code from `sources.json` (a `gay-engine bundle --web`
+  folder); another site must allow it (CORS). **Download .zip** saves the files with your
+  edits (`web/zip.js`), to run with `gay-engine run` or to open in the desktop editor.
+
+  Edits reach the running game as you type (or on
   Ctrl+S with **live** off), by what the file is (`web/project.js` fileKind):
   - code (`main.ys`, `src/*.ys`, `plugins/<name>/*.ys` and `plugin.yaml`) reloads,
     keeping the state, as `gay-engine run` does;

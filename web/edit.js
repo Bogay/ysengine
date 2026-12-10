@@ -18,10 +18,12 @@ const say = (text, err = false) => { status.textContent = text; status.classList
 const root = new URL(meta('ysweb-root') ?? '../', import.meta.url);
 const name = (location.hash.slice(1) || new URLSearchParams(location.search).get('game') || 'tumble')
   .replace(/[^\w-]/g, '');
-const editedUrl = new URL(`games/${name}/`, root);
 // edit.html?studio in the studio's Scene mode (web/studio.js, a frame on the
-// same page): the game's files are the studio's project, edits included.
+// same page): the game's files are the studio's project, edits included,
+// wherever its folder is.
 const studio = new URLSearchParams(location.search).has('studio') ? window.parent?.studio ?? null : null;
+const project = studio?.project ?? null;
+const editedUrl = project ? new URL(project.gameUrl) : new URL(`games/${name}/`, root);
 
 let ys;
 try {
@@ -92,7 +94,6 @@ async function folderFor(url) {
   return folder;
 }
 
-const project = studio?.project?.name === name ? studio.project : null;
 const game = new Game({
   ys, canvas, name: 'editor', renderer,
   gameUrl: new URL('editor/', root), srcUrl: new URL('src/', root),
