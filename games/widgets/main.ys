@@ -19,6 +19,7 @@ widget-font =:: {"font": "outfit", "size": 20}
 
 defn config()::
   title: Widgets
+  about: 'UI widgets: a menu, sliders, toggles, a text field and buttons. Use the mouse, or arrows/tab and enter.'
   width:: W
   height:: H
   tick-rate: 60

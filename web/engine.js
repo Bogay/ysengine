@@ -405,6 +405,10 @@ export class Game {
     this.hosts = new Hosts(this);   // games this one hosts (web/host.js)
     this.gameFx = [];               // game effects not carried out yet
     this.sceneOverrides = null;     // a hosted game's scenes from its editor
+    // The studio's edited files (web/studio.js), path -> text, over the
+    // game's own as the page fetches them: code, scene files and data.
+    this.overlay = null;
+    this.sceneEditPending = null;   // input.scene-edit for the next update (filesEdited)
     this.particles = {};            // particle-registry: the systems the renderer draws
     this.particlesFrom = null;      // what it was made from (JSON)
     this.particleEdits = {};        // particles/, animations/ and vfx/ live edits since the start
@@ -594,9 +598,11 @@ export class Game {
       const listed = r.ok ? await r.json() : [];
       // A hosted game's files in memory (web/host.js) lie over what the
       // server lists: theirs by name, and any they add.
-      const names = mergeSourceNames(listed, Object.keys(this.memFiles ?? {}));
+      // The studio's edits (overlay) lie over them the same way.
+      const mem = this.overlay || this.memFiles ? { ...this.overlay, ...this.memFiles } : null;
+      const names = mergeSourceNames(listed, Object.keys(mem ?? {}));
       const files = await Promise.all(names.map(async (name) => {
-        if (this.memFiles && name in this.memFiles) return { name, text: this.memFiles[name] };
+        if (mem && name in mem) return { name, text: mem[name] };
         const f = await fetch(new URL(name, this.gameUrl), { cache: 'no-cache' });
         if (!f.ok) throw new Error(`${name}: HTTP ${f.status}`);
         return { name, text: await f.text() };
@@ -646,6 +652,16 @@ export class Game {
       this.data = {};
       this.log(`data.json: ${e.message}`);
     }
+    // The studio's edited data/*.json (overlay).
+    for (const [path, text] of Object.entries(this.overlay ?? {})) {
+      const m = /^data\/([^/]+)\.json$/.exec(path);
+      if (!m) continue;
+      try {
+        this.data[m[1]] = JSON.parse(text);
+      } catch (e) {
+        this.log(`data/${m[1]}.json: ${e.message}`);
+      }
+    }
   }
 
   /**
@@ -661,6 +677,7 @@ export class Game {
       const r = await fetch(new URL('scenes.json', this.gameUrl));
       if (!r.ok && r.status !== 404) this.log(`scenes.json: HTTP ${r.status} ${r.statusText}`);
       const got = r.ok ? await r.json() : none;
+      if (got.yaml && this.overlay) got.yaml = overlayYaml(got.yaml, this.overlay);
       this.sceneTexts = got.yaml ?? null;   // for the in-memory folder (see fs.js)
       if (!got.yaml) {
         // A bundle's scenes.json, already parsed (and checked) by the engine.
@@ -730,10 +747,32 @@ export class Game {
         }
       }
       this.scenes = out;
+      this.scenesProblem = null;
     } catch (e) {
       this.scenes = none;
+      this.scenesProblem = e.message;   // for filesEdited
       this.log(`scenes.json: ${e.message}`);
     }
+  }
+
+  /** The studio changed scene files in the overlay: read them again, and
+   *  send what changed to the game as input.scene-edit in its next update
+   *  (scene-edited, as `gay-engine run` does when the files change on disk).
+   *  Answers that edit, or null when nothing changed. */
+  async filesEdited() {
+    return this.exclusive(async () => {
+      const old = this.scenes;
+      const oldTexts = this.sceneTexts;
+      await this.loadScenes();
+      if (this.scenesProblem) {
+        // A file that doesn't parse: the game keeps the scenes it has.
+        [this.scenes, this.sceneTexts] = [old, oldTexts];
+        throw new Error(this.scenesProblem);
+      }
+      const edit = sceneDiff(old, this.scenes);
+      if (edit) this.sceneEditPending = mergeSceneEdit(this.sceneEditPending, edit);
+      return edit;
+    });
   }
 
   /** Every save slot of this game, as {slot: data}. */
@@ -1930,6 +1969,12 @@ export class Game {
     if (this.error || !this.hasState || this.ys.debugPaused?.()) return;
     const t0 = performance.now();
     const input = this.takeInput(dt);
+    if (this.sceneEditPending) {
+      // Scene files the studio changed (filesEdited), as the desktop's watch sends them.
+      input['scene-edit'] = this.sceneEditPending;
+      this.sceneEditPending = null;
+      await this.noteParticleEdit(input['scene-edit']);
+    }
     const places = await this.hostBefore(input);
     this.answerPicks(input);
     await this.answerFs(input);
@@ -3281,6 +3326,72 @@ export function overrideData(map, renamed, files) {
     if (to === undefined || !(to in files)) files[old] = files[now];
   }
   return files;
+}
+
+/** Folders of text the page parses (src/scenes.rs), by the file name ending they take. */
+const TEXT_KINDS = { dialogue: '.yarn', story: '.ir.json' };
+
+/**
+ * scenes.json's "yaml" texts with the studio's edited files laid over
+ * them (files: path -> text): scenes/<name>.yaml and the other scene kinds,
+ * lang/, data/*.yaml, input.yaml, dialogue/*.yarn and story/*.ir.json,
+ * each where web/sources.py game_scenes puts it. Other paths are left out.
+ */
+export function overlayYaml(yaml, files) {
+  const out = { ...yaml };
+  for (const [path, text] of Object.entries(files)) {
+    if (typeof text !== 'string') continue;
+    if (path === 'input.yaml' || path === 'input.yml') { out.input = text; continue; }
+    const m = /^([a-z]+)\/([^/]+)$/.exec(path);
+    if (!m) continue;
+    const [, kind, file] = m;
+    if (kind === 'data') {
+      if (/\.ya?ml$/.test(file)) out.data = { ...out.data, [file]: text };
+    } else if (SCENE_KINDS.includes(kind) || kind === 'lang') {
+      const y = /^(.+)\.ya?ml$/.exec(file);
+      if (y) out[kind] = { ...out[kind], [y[1]]: text };
+    } else if (kind in TEXT_KINDS && file.endsWith(TEXT_KINDS[kind]) && file.length > TEXT_KINDS[kind].length) {
+      out[kind] = { ...out[kind], [file.slice(0, -TEXT_KINDS[kind].length)]: text };
+    }
+  }
+  return out;
+}
+
+/** What changed from scenes `a` to `b` (Game.scenes), as an input.scene-edit
+ *  (src/scenes.rs diff): per kind the changed files, null for a gone one;
+ *  "input" only when input.yaml changed; dialogue and story only with
+ *  changes. Null when nothing did. */
+export function sceneDiff(a, b) {
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  const files = (kind) => {
+    const old = a?.[kind] ?? {}, now = b?.[kind] ?? {};
+    const m = {};
+    for (const [n, v] of Object.entries(now)) if (!same(old[n], v)) m[n] = v;
+    for (const n of Object.keys(old)) if (!(n in now)) m[n] = null;
+    return m;
+  };
+  const edit = {};
+  let any = false;
+  for (const kind of SCENE_KINDS) {
+    edit[kind] = files(kind);
+    any ||= Object.keys(edit[kind]).length > 0;
+  }
+  if (!same(a?.input ?? {}, b?.input ?? {})) { edit.input = b?.input ?? {}; any = true; }
+  for (const kind of Object.keys(TEXT_KINDS)) {
+    const m = files(kind);
+    if (Object.keys(m).length) { edit[kind] = m; any = true; }
+  }
+  return any ? edit : null;
+}
+
+/** Two scene edits in a row as one: the later file wins. */
+export function mergeSceneEdit(a, b) {
+  if (!a) return b;
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) {
+    out[k] = k === 'input' ? v : { ...a[k], ...v };
+  }
+  return out;
 }
 
 const isManifest = (name) => /^plugins\/[^/]+\/plugin\.yaml$/.test(name);

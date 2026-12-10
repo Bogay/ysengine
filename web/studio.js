@@ -1,0 +1,632 @@
+// The browser studio (web/index.html): a game's files in a tree and tabs,
+// the game running beside them, and a REPL into it below. Edits are kept
+// in the page (web/project.js) and reach the running game as they are
+// typed: code reloads keeping the state, scene files arrive as
+// input.scene-edit, data starts the game again.
+import { openYs } from './ys.js';
+import { Game, attachInput } from './engine.js';
+import { makeRenderer, showNoRenderer } from './gpu.js';
+import { IdbStore, MemoryStore, Project, MAX_EDIT_BYTES, editable, fileKind, newFileProblem, pathTree, starterText } from './project.js';
+import * as cm from './vendor/codemirror.mjs';
+
+const $ = (id) => document.getElementById(id);
+// Where games/ and src/ live, relative to this file: the repo root when served
+// from web/, the page's own folder when published as one bundle.
+const ROOT = new URL(document.querySelector('meta[name="ysweb-root"]')?.content ?? '../', import.meta.url);
+const params = new URLSearchParams(location.search);
+const out = $('out'), input = $('in');
+let canvas = $('screen');
+
+function print(text, cls = '') {
+  const div = document.createElement('div');
+  div.className = cls;
+  div.textContent = text;
+  out.append(div);
+  out.scrollTop = out.scrollHeight;
+}
+const show = (v) => (typeof v === 'string' ? JSON.stringify(v) : JSON.stringify(v, null, 1)
+  .replace(/\n\s*/g, ' '));
+
+// ---- runtime and renderer ----
+const t0 = performance.now();
+let ys;
+try {
+  ys = openYs();
+} catch (e) {
+  $('status').textContent = String(e.message);
+  print(String(e.message), 'err');
+  throw e;
+}
+ys.onStderr = (t) => print(t, 'err');
+ys.onLog = (t) => print(t, 'log');
+ys.onProgress = (got, total) => {
+  if (ys.readyMs != null) return;
+  const mb = (n) => (n / 1e6).toFixed(1);
+  $('status').textContent = total ? `loading ysc: ${mb(got)} of ${mb(total)} MB…` : `loading ysc: ${mb(got)} MB…`;
+};
+// The renderer loads while ysc does; games wait for it. Without one
+// (no WebGPU or WebGL2) no game can run: the page says so instead.
+const rendering = makeRenderer(canvas, params.get('renderer') || 'auto')
+  .then((r) => { canvas = r.canvas; print(`drawing with ${r.note}`, 'log'); return r.renderer; }, (e) => {
+    showNoRenderer(canvas, e);
+    print(e.message, 'err');
+    if (e.detail) print(e.detail, 'err');
+    $('status').textContent = e.message;
+    ys.onProgress = () => {};
+    return null;
+  });
+
+let game = null;
+let project = null;
+let muted = params.has('mute');
+let store = typeof indexedDB === 'undefined' ? new MemoryStore() : new IdbStore();
+
+function status() {
+  if (!game || ys.readyMs == null) return;   // onProgress shows the download
+  if (!game.hasState && !game.error) { $('status').textContent = 'compiling main.ys…'; return; }
+  const s = game.stats;
+  const rate = game.config['tick-rate'];
+  $('status').textContent = [
+    `ysc ready in ${(ys.readyMs / 1000).toFixed(1)}s`,
+    s.loadMs != null && `load ${s.loadMs.toFixed(0)} ms`,
+    `${rate ? 'tick' : 'turn'} ${s.lastMs.toFixed(1)} ms`,
+    rate && s.fps && `${Math.min(s.fps, rate).toFixed(0)}/${rate} ticks/s`,
+    s.gpuMs != null && `gpu ${s.gpuMs.toFixed(2)} ms`,
+    game.paused && 'paused',
+    game.rollbackText?.(),
+  ].filter(Boolean).join(' · ');
+  $('pause').textContent = game.paused ? 'Play' : 'Pause';
+}
+setInterval(status, 250);
+
+// Size the canvas to the game pane, following the game's `scale` and
+// `resizable` config, as the player page does.
+function fit() {
+  if (!game?.config) return;
+  const full = document.fullscreenElement;
+  const wrap = $('stage');
+  game.layout(full ? innerWidth : wrap.clientWidth - 2, full ? innerHeight : wrap.clientHeight - 2);
+}
+new ResizeObserver(fit).observe($('stage'));
+document.addEventListener('fullscreenchange', fit);
+
+// ---- the game list (games.json: each game's title and about from its config) ----
+let games = [];
+const gamesReady = fetch(new URL('games.json', ROOT), { cache: 'no-cache' })
+  .then((r) => (r.ok ? r.json() : []))
+  .catch(() => [])
+  .then((list) => { games = Array.isArray(list) ? list.filter((g) => typeof g?.name === 'string') : []; return games; });
+
+function renderGameList() {
+  const q = $('game-filter').value.trim().toLowerCase();
+  const list = $('game-list');
+  list.replaceChildren();
+  const shown = games.filter((g) => !q || [g.name, g.title, g.about].some((t) => t?.toLowerCase().includes(q)));
+  for (const g of shown) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'game-item';
+    b.dataset.name = g.name;
+    if (g.name === project?.name) b.setAttribute('aria-current', 'true');
+    const t = document.createElement('strong');
+    t.textContent = g.title ?? g.name;
+    const n = document.createElement('span');
+    n.className = 'dim';
+    n.textContent = g.title && g.title.toLowerCase() !== g.name ? ` ${g.name}` : '';
+    const a = document.createElement('p');
+    a.textContent = g.about ?? '';
+    b.append(t, n, a);
+    b.onclick = () => { $('games').close(); openGame(g.name); };
+    list.append(b);
+  }
+  if (!shown.length) list.textContent = games.length ? 'No game matches.' : 'No games.json here.';
+}
+$('open-games').onclick = () => { renderGameList(); $('games').showModal(); $('game-filter').focus(); };
+$('game-filter').oninput = renderGameList;
+$('game-filter').onkeydown = (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); $('game-list').querySelector('button')?.click(); }
+};
+$('close-games').onclick = () => $('games').close();
+
+// ---- the code editor (CodeMirror 6, web/vendor/codemirror.mjs) ----
+const highlight = cm.HighlightStyle.define([
+  { tag: [cm.tags.keyword, cm.tags.bool, cm.tags.null], color: '#c792ea' },
+  { tag: [cm.tags.propertyName, cm.tags.definition(cm.tags.propertyName)], color: '#7cc4ff' },
+  { tag: [cm.tags.string, cm.tags.content, cm.tags.special(cm.tags.string)], color: '#c3e88d' },
+  { tag: cm.tags.number, color: '#f78c6c' },
+  { tag: [cm.tags.comment, cm.tags.lineComment], color: '#6f778a', fontStyle: 'italic' },
+  { tag: [cm.tags.meta, cm.tags.typeName, cm.tags.labelName], color: '#ffcb6b' },
+  { tag: [cm.tags.punctuation, cm.tags.separator, cm.tags.bracket], color: '#8a91a3' },
+]);
+const theme = cm.EditorView.theme({
+  '&': { height: '100%', backgroundColor: 'var(--panel)', color: 'var(--fg)', fontSize: '13px' },
+  '.cm-scroller': { fontFamily: 'ui-monospace, Menlo, Consolas, monospace', lineHeight: '1.5' },
+  '.cm-gutters': { backgroundColor: 'var(--panel)', color: '#5b6275', border: 'none' },
+  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#1c2030' },
+  '&.cm-focused .cm-cursor': { borderLeftColor: 'var(--acc)' },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: '#2b3a55' },
+  '.cm-panels': { backgroundColor: 'var(--panel)', color: 'var(--fg)' },
+  '.cm-searchMatch': { backgroundColor: '#3a3520' },
+}, { dark: true });
+const readOnly = new cm.Compartment();
+const language = new cm.Compartment();
+const states = new Map();   // path -> EditorState, so each tab keeps its undo history
+
+function editorExtensions(path, writable) {
+  return [
+    cm.lineNumbers(), cm.highlightActiveLineGutter(), cm.highlightSpecialChars(), cm.history(),
+    cm.foldGutter(), cm.drawSelection(), cm.indentOnInput(), cm.bracketMatching(), cm.closeBrackets(),
+    cm.highlightActiveLine(), cm.highlightSelectionMatches(), cm.indentUnit.of('  '),
+    cm.EditorState.tabSize.of(2),
+    cm.syntaxHighlighting(highlight),
+    cm.keymap.of([
+      ...cm.closeBracketsKeymap, ...cm.defaultKeymap, ...cm.searchKeymap, ...cm.historyKeymap,
+      ...cm.foldKeymap, cm.indentWithTab,
+    ]),
+    language.of(/\.(ys|ya?ml|json)$/.test(path) ? cm.yaml() : []),
+    readOnly.of([cm.EditorState.readOnly.of(!writable), cm.EditorView.editable.of(writable)]),
+    theme,
+    cm.EditorView.updateListener.of((u) => { if (u.docChanged) edited(path, u.state.doc.toString()); }),
+  ];
+}
+const view = new cm.EditorView({ parent: $('code') });
+
+// ---- tabs and files ----
+let tabs = [];          // open paths
+let active = null;      // the path shown
+const tabsKey = () => `gay-engine-studio-tabs:${project?.name}`;
+function keepTabs() {
+  try { localStorage.setItem(tabsKey(), JSON.stringify({ tabs, active })); } catch {}
+}
+
+async function openFile(path) {
+  if (!project?.has(path)) return;
+  if (!tabs.includes(path)) tabs.push(path);
+  active = path;
+  keepTabs();
+  renderTabs();
+  renderTree();
+  const kind = fileKind(path);
+  $('file-note').textContent = '';
+  if (kind === 'binary') {
+    $('code').hidden = true;
+    const box = $('binary');
+    box.hidden = false;
+    box.replaceChildren();
+    const p = document.createElement('p');
+    p.textContent = `${path}: ${(project.size(path) / 1024).toFixed(1)} KB, not text.`;
+    box.append(p);
+    if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(path)) {
+      const img = document.createElement('img');
+      img.src = project.url(path);
+      img.alt = path;
+      box.append(img);
+    }
+    return;
+  }
+  $('binary').hidden = true;
+  $('code').hidden = false;
+  if (!states.has(path)) {
+    let text;
+    try {
+      text = await project.read(path);
+    } catch (e) {
+      print(e.message, 'err');
+      text = '';
+    }
+    const big = new TextEncoder().encode(text).length > MAX_EDIT_BYTES;
+    states.set(path, cm.EditorState.create({ doc: text, extensions: editorExtensions(path, editable(path) && !big) }));
+    if (big) noteFor[path] = 'This file is over 1 MB, so it opens read-only here.';
+  }
+  if (active !== path) return;   // another tab opened while this one loaded
+  view.setState(states.get(path));
+  $('file-note').textContent = noteFor[path] ?? (editable(path) ? kindNote(kind) : 'Read-only here: the game reads this file from the site, so a change here wouldn\'t reach it.');
+  $('revert').hidden = !project.isEdited(path);
+}
+const noteFor = {};
+const kindNote = (kind) => ({
+  code: 'Code: changes reload as you type and the game keeps its state.',
+  scene: 'Scene file: changes reach the running game as input.scene-edit.',
+  data: 'Data: read when the game starts, so a change starts it again.',
+}[kind] ?? '');
+
+function closeTab(path) {
+  const i = tabs.indexOf(path);
+  if (i < 0) return;
+  flush(false);
+  tabs.splice(i, 1);
+  states.delete(path);
+  if (active === path) {
+    active = tabs[Math.min(i, tabs.length - 1)] ?? null;
+    if (active) return openFile(active);
+    view.setState(cm.EditorState.create({ doc: '' }));
+    $('file-note').textContent = '';
+    $('revert').hidden = true;
+  }
+  keepTabs();
+  renderTabs();
+  renderTree();
+}
+
+function mark(path) {
+  if (!project.isEdited(path)) return '';
+  return project.isNew(path) ? ' +' : ' ●';
+}
+
+function renderTabs() {
+  const bar = $('tabs');
+  bar.replaceChildren();
+  for (const p of tabs) {
+    const t = document.createElement('div');
+    t.className = 'tab';
+    t.setAttribute('role', 'tab');
+    t.setAttribute('aria-selected', String(p === active));
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tab-name';
+    b.title = p;
+    b.textContent = p.split('/').pop() + mark(p);
+    b.onclick = () => openFile(p);
+    b.onauxclick = (e) => { if (e.button === 1) closeTab(p); };
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'tab-close';
+    x.title = `Close ${p}`;
+    x.textContent = '×';
+    x.onclick = () => closeTab(p);
+    t.append(b, x);
+    bar.append(t);
+  }
+}
+
+const closedDirs = new Set();
+function renderTree() {
+  const root = $('tree');
+  root.replaceChildren();
+  if (!project) return;
+  const walk = (node, prefix, depth) => {
+    for (const name of Object.keys(node.dirs).sort()) {
+      const dir = prefix + name;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dir';
+      b.style.paddingLeft = `${8 + depth * 14}px`;
+      const open = !closedDirs.has(dir);
+      b.setAttribute('aria-expanded', String(open));
+      b.textContent = `${open ? '▾' : '▸'} ${name}/`;
+      b.onclick = () => { open ? closedDirs.add(dir) : closedDirs.delete(dir); renderTree(); };
+      root.append(b);
+      if (open) walk(node.dirs[name], `${dir}/`, depth + 1);
+    }
+    for (const path of node.files) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'file';
+      b.dataset.path = path;
+      b.style.paddingLeft = `${8 + depth * 14 + 13}px`;
+      if (path === active) b.setAttribute('aria-current', 'true');
+      if (!editable(path)) b.classList.add('ro');
+      b.textContent = path.split('/').pop() + mark(path);
+      b.title = path;
+      b.onclick = () => openFile(path);
+      root.append(b);
+    }
+  };
+  walk(pathTree(project.paths()), '', 0);
+  const n = project.edits.size;
+  $('revert-all').hidden = !n;
+  $('revert-all').textContent = `Revert ${n} edit${n === 1 ? '' : 's'}`;
+  $('store-note').textContent = project.storeProblem ? `Edits last only this visit: ${project.storeProblem}` : '';
+}
+
+// ---- edits reach the game ----
+let pending = new Map();    // path -> text not yet kept
+let timer = null;
+let applying = Promise.resolve();
+
+function edited(path, text) {
+  pending.set(path, text);
+  clearTimeout(timer);
+  timer = setTimeout(() => flush(true), 500);
+}
+
+/** Keep pending edits in the project, and (run) hand them to the game. */
+function flush(run) {
+  clearTimeout(timer);
+  const batch = pending;
+  pending = new Map();
+  const job = applying.then(async () => {
+    for (const [path, text] of batch) await project.write(path, text);
+    if (batch.size) { renderTabs(); renderTree(); $('revert').hidden = !(active && project.isEdited(active)); }
+    if (run && $('auto').checked) await apply([...batch.keys()]);
+  });
+  applying = job.catch((e) => print(String(e?.message ?? e), 'err'));
+  return applying;
+}
+
+/** Run `fn` after the edits already on their way: two reloads at once could
+ *  finish out of order, and the older files would win. */
+function queued(fn) {
+  applying = applying.then(fn).catch((e) => print(String(e?.message ?? e), 'err'));
+  return applying;
+}
+
+/** Hand changed files to the running game, by what they are (fileKind). */
+async function apply(paths) {
+  if (!game) return;
+  game.overlay = project.overlay();
+  const kinds = new Set(paths.map(fileKind));
+  if (!paths.length) kinds.add('code');   // Ctrl+S with nothing new: reload anyway
+  if (kinds.has('data')) {
+    await game.exclusive(async () => { await game.loadData(); await game.loadScenes(); game.joinDataYaml(); });
+    await game.start();
+    fit();
+    print(game.error ?? `${paths.filter((p) => fileKind(p) === 'data').join(', ')}: read at start, so the game started again`, game.error ? 'err' : 'log');
+    return;
+  }
+  if (kinds.has('scene')) {
+    try {
+      const edit = await game.filesEdited();
+      print(edit ? `sent to the game as a scene edit: ${paths.filter((p) => fileKind(p) === 'scene').join(', ')}` : 'scene files: nothing the game sees changed', 'log');
+    } catch (e) {
+      print(e.message, 'err');
+    }
+  }
+  if (kinds.has('code')) {
+    await game.loadSources();
+    const ok = await game.load(await project.read('main.ys'));
+    fit();
+    print(ok ? `reloaded (${game.stats.loadMs.toFixed(0)} ms), state kept` : game.error, ok ? 'log' : 'err');
+  }
+}
+
+$('revert').onclick = async () => {
+  const path = active;
+  if (!path) return;
+  pending.delete(path);
+  await applying;
+  const wasNew = project.isNew(path);
+  await project.revert(path);
+  states.delete(path);
+  if (wasNew) closeTab(path);
+  else await openFile(path);
+  renderTree();
+  renderTabs();
+  await queued(() => apply([path]));
+};
+let revertArmed = false;
+$('revert-all').onclick = async () => {
+  if (!revertArmed) {
+    revertArmed = true;
+    $('revert-all').textContent = 'Sure? Click again';
+    setTimeout(() => { revertArmed = false; renderTree(); }, 3000);
+    return;
+  }
+  revertArmed = false;
+  pending.clear();
+  await applying;
+  const paths = [...project.edits.keys()];
+  await project.revertAll();
+  states.clear();
+  tabs = tabs.filter((p) => project.has(p));
+  if (active && !project.has(active)) active = tabs[0] ?? null;
+  renderTree();
+  renderTabs();
+  if (active) await openFile(active);
+  await queued(() => apply(paths));
+};
+
+$('new-file').onclick = () => {
+  const f = $('new-file-form');
+  f.hidden = !f.hidden;
+  if (!f.hidden) $('new-file-name').focus();
+};
+$('new-file-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const path = $('new-file-name').value.trim().replace(/^\/+/, '');
+  const problem = newFileProblem(path, project);
+  $('new-file-problem').textContent = problem ?? '';
+  if (problem) return;
+  await project.write(path, starterText(path));
+  $('new-file-name').value = '';
+  $('new-file-form').hidden = true;
+  await openFile(path);
+  await queued(() => apply([path]));
+};
+
+// ---- opening a game ----
+async function openGame(name) {
+  await flush(false);
+  if (game) { game.running = false; game.audio.close(); game.hosts.closeAll(); }
+  try { if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`); } catch {}
+  const about = games.find((g) => g.name === name);
+  $('game-name').textContent = about?.title ?? name;
+  $('about').textContent = about?.about ?? '';
+  document.title = `${about?.title ?? name} · GAY Engine studio`;
+  const gameUrl = new URL(`games/${name}/`, ROOT);
+  project = await new Project(name, gameUrl, store).open();
+  if (project.storeProblem && store instanceof IdbStore) {
+    // IndexedDB refused (a private window, say): keep edits for this visit.
+    store = new MemoryStore();
+    project.store = store;
+  }
+  states.clear();
+  tabs = [];
+  active = null;
+  try {
+    const kept = JSON.parse(localStorage.getItem(tabsKey()) ?? 'null');
+    if (kept && Array.isArray(kept.tabs)) {
+      tabs = kept.tabs.filter((p) => typeof p === 'string' && project.has(p));
+      active = tabs.includes(kept.active) ? kept.active : null;
+    }
+  } catch {}
+  if (!tabs.length) tabs = ['main.ys'];
+  // Folders with many files start closed.
+  closedDirs.clear();
+  const tree = pathTree(project.paths());
+  for (const [d, node] of Object.entries(tree.dirs)) if (d === 'assets' || node.files.length > 12) closedDirs.add(d);
+  await openFile(active ?? tabs[0]);
+  const scenes = project.paths().some((p) => p.startsWith('scenes/'));
+  $('open-editor').hidden = !scenes;
+  $('open-editor').href = `edit.html#${name}`;
+
+  const renderer = await rendering;
+  if (!renderer) return;
+  game = new Game({
+    ys, canvas, gameUrl, name, renderer, srcUrl: new URL('src/', ROOT), log: (t) => print(t, 'log'),
+    res: params.get('res') ?? 'auto',
+  });
+  game.overlay = project.overlay();
+  game.audio.setMuted(muted);
+  window.game = game;
+  await game.init();
+  print(`loading ${name}…${project.edits.size ? ` (with ${project.edits.size} edited file${project.edits.size === 1 ? '' : 's'})` : ''}`, 'log');
+  await game.load(await project.read('main.ys'), { keepState: false });
+  if (game.error) print(game.error, 'err');
+  fit();
+  game.run();
+  canvas.focus();
+}
+
+// ---- REPL ----
+const HELP = `Type YS and press Enter. It runs in the same runtime as the game, so
+functions from main.ys and the prelude are in scope, and anything you
+define (defn view(s):: ...) takes effect on the next frame.
+  S             the current game state
+  :set EXPR     make EXPR the new state, e.g.  :set assoc(S "hp" 99)
+  :restart      call init again      :pause  toggle the update loop
+  :mute         toggle sound and music
+  :profile      start the profiler; :profile stop saves profile.json (the
+                report), flame.folded (speedscope.app) and trace.json
+                (ui.perfetto.dev)`;
+
+/** Hand the viewer a file to save. */
+function save(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text]));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function repl(text) {
+  print(text, 'q');
+  if (!game) return print('no game yet', 'err');
+  const cmd = text.trim();
+  if (cmd === ':help') return print(HELP, 'log');
+  if (cmd === ':restart') { await game.start(); return print('restarted', 'log'); }
+  if (cmd === ':mute') { muted = !muted; game.audio.setMuted(muted); return print(muted ? 'muted' : 'sound on', 'log'); }
+  if (cmd === ':profile') {
+    const r = await game.profileStart();
+    return print(r.problem ?? 'profiling - :profile stop saves the files', r.problem ? 'err' : 'log');
+  }
+  if (cmd === ':profile stop') {
+    const r = await game.profileStop();
+    if (r.problem) return print(r.problem, 'err');
+    save('profile.json', JSON.stringify(r.report, null, 2));
+    save('flame.folded', r.folded);
+    save('trace.json', JSON.stringify(r.trace));
+    return print(`saved profile.json, flame.folded and trace.json (${r.report.ticks} ticks, ${r.report['ys-ms'].toFixed(2)} ms in YS)`, 'log');
+  }
+  if (cmd === ':pause') { game.paused = !game.paused; return print(game.paused ? 'paused' : 'running', 'log'); }
+  const set = cmd.startsWith(':set ');
+  // A one-line input with no YAML "key: value" in it is an expression.
+  const bare = !text.includes('\n') && !/(^|[^:]):(\s|$)/.test(text) && !/^\s*#/.test(text);
+  const code = set ? `=>: engine-set-state(${cmd.slice(5)})` : bare ? `=>: ${text}` : text;
+  await game.exclusive(async () => {
+    // S is read straight from the runtime, where the state lives.
+    const bind = game.hasState ? 'S =: engine-get-state()\n' : '';
+    const r = await ys.eval(`!ys-0\n${bind}${code}\n`);
+    if (r.error) return print(r.error, 'err');
+    if (set) {
+      game.take(r, 'view');
+      game.render();
+      if (game.error) return print(game.error, 'err');
+      return print('state replaced', 'log');
+    }
+    print(show(r.data));
+  });
+}
+
+const replHistory = [];
+let hpos = 0;
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    const text = input.value;
+    if (!text.trim()) return;
+    replHistory.push(text);
+    hpos = replHistory.length;
+    input.value = '';
+    repl(text);
+  } else if (e.key === 'ArrowUp' && !input.value.includes('\n') && hpos > 0) {
+    input.value = replHistory[--hpos];
+    e.preventDefault();
+  } else if (e.key === 'ArrowDown' && hpos < replHistory.length) {
+    input.value = replHistory[++hpos] ?? '';
+    e.preventDefault();
+  }
+});
+document.addEventListener('keydown', (e) => {
+  // Not while the scene editor covers the page: Ctrl+S there is the editor's save.
+  if ((e.ctrlKey || e.metaKey) && e.key === 's' && $('editor-overlay').hidden) { e.preventDefault(); flush(true); }
+});
+
+// ---- game controls ----
+rendering.then((r) => r && attachInput(canvas, () => game));
+$('restart').onclick = () => game?.start();
+$('pause').onclick = () => { if (game) game.paused = !game.paused; status(); };
+
+// ---- scene editor ----
+// edit.html runs in a frame over this page, so the studio stays as it is
+// behind it. It edits the game's files as the site has them, not the
+// studio's edits (Scene mode, next, joins the two).
+let editorFrame = null;
+let pausedByEditor = false;
+function openEditor(url) {
+  const overlay = $('editor-overlay');
+  if (editorFrame?.dataset.url !== url) {
+    editorFrame?.remove();
+    editorFrame = document.createElement('iframe');
+    editorFrame.dataset.url = url;
+    editorFrame.title = 'Scene editor';
+    editorFrame.allow = 'clipboard-read; clipboard-write; fullscreen';
+    editorFrame.src = url;
+    editorFrame.onload = focusEditor;
+    overlay.append(editorFrame);
+  }
+  $('editor-title').textContent = `Scene editor: ${new URL(url).hash.slice(1)}`;
+  overlay.hidden = false;
+  if (game && !game.paused) { game.paused = true; pausedByEditor = true; }
+  focusEditor();
+}
+function focusEditor() {
+  editorFrame?.focus();
+  try { editorFrame?.contentWindow?.document.getElementById('screen')?.focus(); } catch {}
+}
+function closeEditor() {
+  $('editor-overlay').hidden = true;
+  if (pausedByEditor && game) game.paused = false;
+  pausedByEditor = false;
+  canvas.focus();
+}
+$('open-editor').addEventListener('click', (e) => {
+  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  openEditor(e.currentTarget.href);
+});
+$('close-editor').onclick = closeEditor;
+
+// ---- start ----
+ys.ready.then(() => {
+  ys.readyMs = performance.now() - t0;
+  print(`${ys.version} (the engine's own YS runtime) ready in ${(ys.readyMs / 1000).toFixed(1)}s. :help for REPL commands`, 'log');
+}, (e) => print(String(e), 'err'));
+
+window.studio = { openFile, openGame, flush, apply, get project() { return project; }, view };
+const wanted = () => [location.hash.slice(1), params.get('game')].find((g) => g && games.some((x) => x.name === g));
+addEventListener('hashchange', () => {
+  const g = wanted();
+  if (g && g !== project?.name) openGame(g);
+});
+gamesReady.then(() => openGame(wanted() || 'hello'));

@@ -18,6 +18,7 @@ FLOOR =: 220
 
 defn config()::
   title: Sprites
+  about: 'Arrow keys run, space jumps. Named atlas regions, frame animation, flip and pivot.'
   width:: W
   height:: H
   tick-rate: 60

@@ -14,6 +14,7 @@ SPEED =: 160
 
 defn config()::
   title: Umbra
+  about: 'Shadows on 2D lights: walls, pillars, crates and a statue block a lantern you move with the mouse, a wide lamp with soft shadows and a sweeping searchlight. H switches shadows off.'
   width:: W
   height:: H
   tick-rate: 60

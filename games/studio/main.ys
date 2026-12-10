@@ -23,6 +23,7 @@ PICKING =: vector(640 251 304 171)
 
 defn config()::
   title: Studio
+  about: 'Hosted games: Tumble, Sprites and Picking, each in its own runtime. P plays/pauses Tumble, S steps, K keeps, R recalls; wheel zooms, right click picks.'
   width:: W
   height:: H
   tick-rate: 60

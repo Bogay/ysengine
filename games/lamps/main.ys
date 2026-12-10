@@ -16,6 +16,7 @@ LAMPS =:: [[[-4, 1.6, -4], '#ffb060'], [[4, 1.6, -4], '#ffb060'], [[-4, 1.6, 4],
 
 defn config()::
   title: Lamps
+  about: '3D point lights and fog: a dark hall lit by flickering lamps and a drone with its own. Left/right turn, F fog, L lamps.'
   width:: W
   height:: H
   tick-rate: 60

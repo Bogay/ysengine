@@ -65,6 +65,7 @@ another device. Copy one into a game's `plugins/` to use it.
 ```yaml
 defn config()::
   title: My Game
+  about: 'Arrow keys move.' # optional: a sentence or two on the game, shown in game lists (the browser studio's)
   width: 640         # logical canvas size; the window letterboxes to keep the aspect ratio
   height: 480
   tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse/pad press)

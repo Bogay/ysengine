@@ -329,6 +329,8 @@ if [ $full = 1 ]; then
     step web-secrets env NODE_PATH="$(npm root -g)" node web/secrets.e2e.mjs
     # The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
     step web-render env NODE_PATH="$(npm root -g)" node web/render.e2e.mjs
+    # The studio (web/index.html): game list, edits kept in the page and sent to the running game.
+    step web-studio env NODE_PATH="$(npm root -g)" node web/studio.e2e.mjs
     # Hosted games: files in memory, the time limit and game-relative folders.
     step web-host env NODE_PATH="$(npm root -g)" node web/host.e2e.mjs
     # Two pages meet in a relay's lobby and play (the hand-over from the lobby).

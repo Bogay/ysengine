@@ -3,86 +3,59 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GAY Engine REPL</title>
+<title>GAY Engine studio</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <strong>GAY Engine</strong>
-  <label>game
-    <select id="game">
-      <optgroup label="Basics">
-        <option value="hello">hello</option>
-        <option value="snake">snake</option>
-        <option value="pong">pong</option>
-        <option value="delve">delve</option>
-      </optgroup>
-      <optgroup label="Rendering">
-        <option value="glow">glow</option>
-        <option value="lava">lava</option>
-        <option value="putty">putty</option>
-        <option value="pixels">pixels</option>
-        <option value="sprites">sprites</option>
-        <option value="skyline">skyline</option>
-        <option value="typeset">typeset</option>
-        <option value="cubes">cubes</option>
-        <option value="mesh-terrain">mesh-terrain</option>
-        <option value="easel">easel</option>
-        <option value="lamps">lamps</option>
-        <option value="picking">picking</option>
-        <option value="lines">lines</option>
-        <option value="clipping">clipping</option>
-      </optgroup>
-      <optgroup label="Feel and effects">
-        <option value="juice">juice</option>
-        <option value="sparks">sparks</option>
-        <option value="timeline">timeline</option>
-      </optgroup>
-      <optgroup label="Systems">
-        <option value="maze">maze</option>
-        <option value="hexes">hexes</option>
-        <option value="swarm">swarm</option>
-        <option value="horde">horde</option>
-        <option value="sfxlab">sfxlab</option>
-        <option value="terminal">terminal</option>
-        <option value="avg-tutorial">avg-tutorial</option>
-        <option value="ldtk-demo">ldtk-demo</option>
-        <option value="aseprite-demo">aseprite-demo</option>
-        <option value="inputs">inputs</option>
-        <option value="widgets">widgets</option>
-        <option value="inspector">inspector</option>
-        <option value="outliner">outliner</option>
-        <option value="studio">studio</option>
-      </optgroup>
-      <optgroup label="Physics">
-        <option value="tumble">tumble</option>
-        <option value="dominoes">dominoes</option>
-      </optgroup>
-    </select>
-  </label>
-  <button id="reload" title="Ctrl+S">Reload</button>
-  <label><input type="checkbox" id="auto" checked> hot reload on edit</label>
-  <button id="restart">Restart</button>
-  <button id="pause">Pause</button>
-  <a id="open-editor" href="edit.html#tumble" title="Open the scene editor (itself a GAY Engine game) on this game's scenes">Scene editor</a>
+  <button id="open-games" type="button" title="Pick another game">Games ▾</button>
+  <span id="game-name"></span>
+  <label title="Changes reach the running game as you type; off: only on Ctrl+S"><input type="checkbox" id="auto" checked> live</label>
+  <button id="restart" type="button">Restart</button>
+  <button id="pause" type="button">Pause</button>
+  <a id="open-editor" href="edit.html#tumble" hidden title="Open the scene editor (itself a GAY Engine game) on this game's scenes, as the site has them">Scene editor</a>
   <span id="status">loading…</span>
 </header>
-<p id="about"></p>
 <main>
+  <nav class="files" aria-label="Files">
+    <div class="pane-title">Files
+      <button id="new-file" type="button" class="small" title="Make a new file">+ File</button>
+    </div>
+    <form id="new-file-form" hidden>
+      <input id="new-file-name" placeholder="src/enemies.ys" spellcheck="false" autocomplete="off" aria-label="New file's path">
+      <p id="new-file-problem" class="problem"></p>
+    </form>
+    <div id="tree" role="tree"></div>
+    <button id="revert-all" type="button" class="small" hidden></button>
+    <p id="store-note" class="problem"></p>
+  </nav>
   <section class="editor">
-    <div class="pane-title">main.ys</div>
-    <textarea id="src" spellcheck="false" autocomplete="off"></textarea>
+    <div class="tab-bar"><div id="tabs" role="tablist"></div><button id="revert" type="button" class="small" hidden title="Back to the file as the site has it">Revert</button></div>
+    <div id="code"></div>
+    <div id="binary" hidden></div>
+    <p id="file-note" class="note"></p>
   </section>
   <section class="play">
-    <div class="canvas-wrap"><canvas id="screen" tabindex="0" width="640" height="480"></canvas></div>
+    <div id="stage" class="canvas-wrap"><canvas id="screen" tabindex="0" width="640" height="480"></canvas></div>
+    <p id="about"></p>
+  </section>
+  <section class="console">
     <div class="pane-title">REPL <span class="hint">runs in the game's runtime. <code>S</code> is the current state. Enter evaluates, Shift+Enter adds a line. <code>:help</code></span></div>
     <div id="out"></div>
-    <textarea id="in" rows="2" spellcheck="false" placeholder="S"></textarea>
+    <textarea id="in" rows="1" spellcheck="false" placeholder="S" aria-label="REPL input"></textarea>
   </section>
 </main>
+<dialog id="games" aria-label="Games">
+  <div class="dialog-bar">
+    <input id="game-filter" placeholder="Find a game" spellcheck="false" autocomplete="off" aria-label="Find a game">
+    <button id="close-games" type="button">Close</button>
+  </div>
+  <div id="game-list"></div>
+</dialog>
 <div id="editor-overlay" hidden>
-  <div class="editor-bar"><button id="close-editor" title="Back to the REPL; the editor keeps its changes until you open another game">&#8592; REPL</button><span id="editor-title"></span></div>
+  <div class="editor-bar"><button id="close-editor" title="Back to the studio; the editor keeps its changes until you open another game">&#8592; Studio</button><span id="editor-title"></span></div>
 </div>
-<script type="module" src="app.js"></script>
+<script type="module" src="studio.js"></script>
 </body>
 </html>

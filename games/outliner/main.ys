@@ -13,6 +13,7 @@ H =: 400
 
 defn config()::
   title: Outliner
+  about: 'UI lists: drag shapes between folders, drag a colour onto the canvas, right click for a menu, Ctrl+Z/Ctrl+Y undo and redo.'
   width:: W
   height:: H
   background: '#14161f'

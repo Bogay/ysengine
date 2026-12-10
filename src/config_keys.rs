@@ -114,6 +114,7 @@ const fn start_only(k: Key) -> Key {
 /// Every key, in docs/game-api.md's order.
 pub const KEYS: &[Key] = &[
     key("title", Type::Text, "0.1.0", "the window title; online, players of the same title meet"),
+    key("about", Type::Text, UNRELEASED, "a sentence or two on the game, for game lists (the browser studio's)"),
     key("width", Type::Whole, "0.1.0", "logical canvas width (800)"),
     key("height", Type::Whole, "0.1.0", "logical canvas height (600)"),
     key("tick-rate", Type::Whole, "0.1.0", "updates per second (60); 0 is turn-based"),
@@ -293,7 +294,7 @@ mod tests {
         // This engine's own release line, so no key is newer than the game says.
         let line = crate::version::VERSION.rsplit_once('.').unwrap().0;
         assert!(warn(json!({})).is_empty());
-        let all = json!({"title": "T", "width": 640, "height": 480, "tick-rate": 0, "wake": ["mouse-move"],
+        let all = json!({"title": "T", "about": "A test.", "width": 640, "height": 480, "tick-rate": 0, "wake": ["mouse-move"],
             "background": "#101018", "fonts": ["outfit"], "scale": "fit", "filter": "linear", "hdr": true, "resizable": true,
             "fullscreen": false, "zoom": 1.5, "icon": "icon", "transparent": true, "decorations": false, "always-on-top": true, "click-through": false, "window-moves": true, "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "seats": "open", "max-players": 6, "http": "a.example.com", "servers": {"hall": "http://localhost:8787"}, "secrets": "passkey",
             "engine": line, "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "history": 120, "requires": ["physics"], "plugins": {"trail": {"length": 3}},

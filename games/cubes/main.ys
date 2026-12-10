@@ -19,6 +19,7 @@ GEMS =: 8
 
 defn config()::
   title: Cubes
+  about: 'Real 3D: meshes, a camera and lights. Arrows/WASD walk, Q/E turn the camera, click a gem to zap it.'
   width:: W
   height:: H
   tick-rate: 60

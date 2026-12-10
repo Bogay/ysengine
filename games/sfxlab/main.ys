@@ -28,6 +28,7 @@ LEAD =:: [A4, null, C5, E5, null, E5, D5, C5, G4, null, C5, E5, null, D5, B4, G4
 
 defn config()::
   title: Sfxlab
+  about: 'Sound from numbers with the synth native plugin: keys 1-9, 0 and - make a new effect of that kind, space plays it again, M mutates it, T plays a little tune. No sound files.'
   width:: W
   height:: H
   tick-rate: 60

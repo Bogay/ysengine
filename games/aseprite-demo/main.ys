@@ -24,6 +24,7 @@ SPEED =: 48       # px/s
 
 defn config()::
   title: Aseprite demo
+  about: 'A sprite drawn in Aseprite and imported as an atlas and clips: left/right run, hold shift to moonwalk, space attacks. The panel and button are 9-patch slices.'
   width:: W
   height:: H
   scale: integer

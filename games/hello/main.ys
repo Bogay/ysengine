@@ -14,6 +14,7 @@ SPEED =: 220
 
 defn config()::
   title: Hello
+  about: 'The smallest game: arrow keys move a square. Edit SPEED, or recolor it from the REPL.'
   width:: W
   height:: H
   tick-rate: 60

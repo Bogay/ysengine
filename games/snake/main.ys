@@ -16,6 +16,7 @@ CELL =: 24
 
 defn config()::
   title: Snake
+  about: 'Arrow keys steer, edges wrap, space restarts. Try :set assoc(S "step" 0.05) in the REPL.'
   width:: COLS * CELL
   height:: (ROWS * CELL) + 40
   tick-rate: 60

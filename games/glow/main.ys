@@ -4,6 +4,7 @@
 
 defn config()::
   title: Shader demo
+  about: 'A shader demo: a plasma background, CRT-style text and pulsing glows (drawn by the wgpu renderer).'
   width: 640
   height: 360
   tick-rate: 60

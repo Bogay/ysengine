@@ -24,6 +24,7 @@ ROUND =: 5
 
 defn config()::
   title: Leaderboard
+  about: 'The http effect against a small score server: mash space for five seconds, type a name and send the score.'
   width:: W
   height:: H
   tick-rate: 60

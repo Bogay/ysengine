@@ -28,6 +28,7 @@ START =: "World_Level_0"
 
 defn config()::
   title: LDtk demo
+  about: 'Levels made in LDtk and imported as scenes: arrows/WASD walk, doors need a key or a button, walk off an edge into the next room. Find the gold.'
   width:: W
   height:: H
   scale: integer

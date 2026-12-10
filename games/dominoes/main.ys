@@ -13,6 +13,7 @@ HELP =:: 'space: tip   click: throw a ball   left/right: turn   r: reset'
 
 defn config()::
   title: Dominoes
+  about: '3D physics (needs the wgpu renderer to draw): space tips the dominoes, click throws a ball, left/right turn.'
   width:: W
   height:: H
   tick-rate: 60

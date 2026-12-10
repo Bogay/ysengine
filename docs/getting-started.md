@@ -313,9 +313,10 @@ and open <http://localhost:8000/web/play.html#catch> to play it. A game in anoth
 under `games/` works the same way, by its folder name after the `#`.
 
 <http://localhost:8000/web/edit.html#catch> opens it in the [scene editor](editor.md),
-whose Code tool edits `main.ys` while the game runs. The REPL page,
-<http://localhost:8000/web/#hello>, has the sample games: its REPL runs YS inside the
-running game, so typing `S` shows the state and `:set assoc(S "size" 120)` changes it.
+whose Code tool edits `main.ys` while the game runs. The studio,
+<http://localhost:8000/web/#hello>, has the sample games: open any of their files, edit
+them while the game runs (your edits stay in the browser until you revert them), and its
+REPL runs YS inside the running game, so typing `S` shows the state and `:set assoc(S "size" 120)` changes it.
 
 ## 10. Share it
 
