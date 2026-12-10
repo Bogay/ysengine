@@ -75,6 +75,12 @@ defn ed-tools():
   extra =: filter(\(not(contains?(set(ED-TOOLS) _1)) && ed-plugin-tool?(_1)) plugins())
   =>: vec(concat(ED-TOOLS extra))
 
+# The tools this editor offers: all of them, but the Code tool when the
+# browser studio embeds the editor (env.edit.embedded: the studio has its
+# own code editor).
+defn ed-tools-for(s):
+  if get(s "embedded"): vec(remove(\(_ == "code") ed-tools())) ed-tools()
+
 # Call the current tool's hook with args, or return default without one.
 defn ed-tool-call(s part args default):
   f =: ed-tool-fn(get(s "tool" "select") part)
@@ -94,9 +100,9 @@ defn ed-tool-set(s st): assoc-in(s ["tools" get(s "tool" "select")] st)
 # the engine's Clojure has no Java interop.
 defn ed-tool-index(s):
   t =: get(s "tool" "select")
-  i =: first(keep-indexed(fn([i x] when((x == t) i)) ed-tools()))
+  i =: first(keep-indexed(fn([i x] when((x == t) i)) ed-tools-for(s)))
   =>: i || 0
 
 defn ed-pick-tool(s i):
-  t =: nth(ed-tools() i "select")
+  t =: nth(ed-tools-for(s) i "select")
   =>: merge(s {"tool" t "drag" nil "pan" nil "msg" str("tool - " t)})

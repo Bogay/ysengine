@@ -408,7 +408,14 @@ export class Game {
     // The studio's edited files (web/studio.js), path -> text, over the
     // game's own as the page fetches them: code, scene files and data.
     this.overlay = null;
-    this.sceneEditPending = null;   // input.scene-edit for the next update (filesEdited)
+    this.sceneEditPending = null;
+    // Editor commands from the page (command(), as `gay-engine edit --cmd`
+    // sends them): one at a time in input.cmd, answered by a cmd-reply effect.
+    this.cmds = [];
+    this.cmdSent = false;
+    // The studio's Scene mode (web/edit.js?studio): url -> {path: text} of
+    // the edits a game hosted from that folder sees, or null.
+    this.hostOverlay = null;   // input.scene-edit for the next update (filesEdited)
     this.particles = {};            // particle-registry: the systems the renderer draws
     this.particlesFrom = null;      // what it was made from (JSON)
     this.particleEdits = {};        // particles/, animations/ and vfx/ live edits since the start
@@ -1345,8 +1352,18 @@ export class Game {
     this.secrets().set(r.name, r.value, r.most).then((err) => { if (err) this.log(`[secret] ${err}`); });
   }
 
+  /** Send the editor game a command (src/editcmd.rs; docs/editor.md,
+   *  "Commands for agents and scripts"): resolves with its cmd-reply. */
+  command(c) {
+    return new Promise((resolve) => { this.cmds.push({ c, resolve }); });
+  }
+
   effect(fx) {
     if ('log' in fx) this.log(typeof fx.log === 'string' ? fx.log : JSON.stringify(fx.log));
+    if ('cmd-reply' in fx && this.cmdSent) {
+      this.cmdSent = false;
+      this.cmds.shift()?.resolve(fx['cmd-reply']);
+    }
     // sound, sound-stop, music and volume. Catching up plays no one-shots
     // from the past (voices still follow); a muted hosted game plays nothing.
     // A sound's `at` counts from the nominal time of the tick that made it.
@@ -1974,6 +1991,10 @@ export class Game {
       input['scene-edit'] = this.sceneEditPending;
       this.sceneEditPending = null;
       await this.noteParticleEdit(input['scene-edit']);
+    }
+    if (this.cmds.length && !this.cmdSent) {
+      input.cmd = this.cmds[0].c;
+      this.cmdSent = true;
     }
     const places = await this.hostBefore(input);
     this.answerPicks(input);
@@ -2947,7 +2968,7 @@ export class Game {
         }
         if (steps === MAX_CATCH_UP) acc = 0;   // falling behind: drop time rather than spiral
         if (steps) this.render();
-      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()) || this.againDue(now) || this.timerDue(now))) {
+      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || (this.cmds.length && !this.cmdSent) || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()) || this.againDue(now) || this.timerDue(now))) {
         // update-again (at most about 60 a second in a row) and wake-in say why in input.woke.
         const again = this.againDue(now), timer = this.timerDue(now);
         this.woke = again ? 'again' : timer ? 'timer' : null;

@@ -91,7 +91,8 @@ The browser engine runs the same games, on ysc built to wasm, in any current bro
 draws with the engine's own wgpu renderer on WebGPU or WebGL2 (a browser with neither
 gets a message saying so instead of the game), plays sound with WebAudio, saves to `localStorage` and plays
 online with desktop players. Three pages: `web/index.html` (the studio: every file of a
-game in tabs, edits that reach the running game as you type, and a REPL into it), `web/play.html` (the player alone, what `bundle --web`
+game in tabs, edits that reach the running game as you type, the scene editor as its Scene
+mode, and a REPL into it), `web/play.html` (the player alone, what `bundle --web`
 ships) and `web/edit.html` (the [scene editor](editor.md)). A game's other windows open as
 popups or as frames on the page; `?windows=desk` or `?windows=popup` picks one (see
 [Windows](game-api.md#windows)).

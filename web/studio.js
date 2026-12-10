@@ -262,6 +262,9 @@ async function openFile(path, at = null) {
     : editable(path) ? kindNote(kind) : 'Read-only here: the game reads this file from the site, so a change here wouldn\'t reach it.');
   $('revert').hidden = !project.isEdited(path);
   $('format').hidden = !(path.endsWith('.ys') && editable(path) && !extra.has(path));
+  const act = !extra.has(path) && sceneAction(path);
+  $('in-scene').hidden = !act;
+  if (act) $('in-scene').textContent = act[0];
   if (at != null) {
     const doc = view.state.doc;
     const pos = typeof at === 'number' ? at : problemRange(doc, { line: at.line, col: at.col, end: at.col + 1 }).from;
@@ -360,7 +363,13 @@ function renderTree() {
       if (!editable(path)) b.classList.add('ro');
       b.textContent = path.split('/').pop() + mark(path);
       b.title = path;
-      b.onclick = () => openFile(path);
+      // In Scene mode a scene or effect file opens in the scene editor; any
+      // other file goes back to the code editor.
+      b.onclick = () => {
+        if (mode === 'scene' && sceneAction(path)) return openInScene(path);
+        setMode('play');
+        return openFile(path);
+      };
       root.append(b);
     }
   };
@@ -680,6 +689,7 @@ for (const [tab, pane] of [['repl-tab', 'repl-pane'], ['problems-tab', 'problems
 async function openGame(name) {
   await flush(false);
   if (game) { game.running = false; game.audio.close(); game.hosts.closeAll(); }
+  closeScene();
   try { if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`); } catch {}
   const about = games.find((g) => g.name === name);
   $('game-name').textContent = about?.title ?? name;
@@ -710,9 +720,6 @@ async function openGame(name) {
   const tree = pathTree(project.paths());
   for (const [d, node] of Object.entries(tree.dirs)) if (d === 'assets' || node.files.length > 12) closedDirs.add(d);
   await openFile(active ?? tabs[0]);
-  const scenes = project.paths().some((p) => p.startsWith('scenes/'));
-  $('open-editor').hidden = !scenes;
-  $('open-editor').href = `edit.html#${name}`;
 
   const renderer = await rendering;
   if (!renderer) return;
@@ -817,7 +824,7 @@ input.addEventListener('keydown', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   // Not while the scene editor covers the page: Ctrl+S there is the editor's save.
-  if ((e.ctrlKey || e.metaKey) && e.key === 's' && $('editor-overlay').hidden) { e.preventDefault(); flush(true); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 's' && mode === 'play') { e.preventDefault(); flush(true); }
 });
 
 // ---- game controls ----
@@ -825,45 +832,123 @@ rendering.then((r) => r && attachInput(canvas, () => game));
 $('restart').onclick = () => game?.start();
 $('pause').onclick = () => { if (game) game.paused = !game.paused; status(); };
 
-// ---- scene editor ----
-// edit.html runs in a frame over this page, so the studio stays as it is
-// behind it. It edits the game's files as the site has them, not the
-// studio's edits (Scene mode, next, joins the two).
-let editorFrame = null;
-let pausedByEditor = false;
-function openEditor(url) {
-  const overlay = $('editor-overlay');
-  if (editorFrame?.dataset.url !== url) {
-    editorFrame?.remove();
-    editorFrame = document.createElement('iframe');
-    editorFrame.dataset.url = url;
-    editorFrame.title = 'Scene editor';
-    editorFrame.allow = 'clipboard-read; clipboard-write; fullscreen';
-    editorFrame.src = url;
-    editorFrame.onload = focusEditor;
-    overlay.append(editorFrame);
+// ---- Scene mode ----
+// The scene editor (edit.html?studio, itself a GAY Engine game) runs in a
+// frame in the game pane, on the studio's project (web/project-folder.js):
+// it sees the edits, and what it saves becomes edits that reach the game
+// (filesSaved). It stays open, with its undo and unsaved changes, while the
+// studio is in Play mode, until another game opens. The game is paused in
+// Scene mode.
+let sceneFrame = null;
+let pausedByScene = false;
+let mode = 'play';
+
+function setMode(m) {
+  if (m === mode) return;
+  mode = m;
+  document.body.classList.toggle('scene-mode', m === 'scene');
+  $('mode-play').setAttribute('aria-selected', String(m === 'play'));
+  $('mode-scene').setAttribute('aria-selected', String(m === 'scene'));
+  $('stage').hidden = m === 'scene';
+  $('scene').hidden = m !== 'scene';
+  if (m === 'scene') {
+    if (!sceneFrame && project) {
+      sceneFrame = document.createElement('iframe');
+      sceneFrame.title = 'Scene editor';
+      sceneFrame.allow = 'clipboard-read; clipboard-write; fullscreen';
+      sceneFrame.src = new URL(`edit.html?studio#${encodeURIComponent(project.name)}`, location.href).href;
+      sceneFrame.onload = focusScene;
+      $('scene').append(sceneFrame);
+    }
+    if (game && !game.paused) { game.paused = true; pausedByScene = true; }
+    focusScene();
+  } else {
+    if (pausedByScene && game) game.paused = false;
+    pausedByScene = false;
+    fit();
+    canvas.focus();
   }
-  $('editor-title').textContent = `Scene editor: ${new URL(url).hash.slice(1)}`;
-  overlay.hidden = false;
-  if (game && !game.paused) { game.paused = true; pausedByEditor = true; }
-  focusEditor();
+  status();
 }
-function focusEditor() {
-  editorFrame?.focus();
-  try { editorFrame?.contentWindow?.document.getElementById('screen')?.focus(); } catch {}
+function focusScene() {
+  sceneFrame?.focus();
+  try { sceneFrame?.contentWindow?.document.getElementById('screen')?.focus(); } catch {}
 }
-function closeEditor() {
-  $('editor-overlay').hidden = true;
-  if (pausedByEditor && game) game.paused = false;
-  pausedByEditor = false;
-  canvas.focus();
+function closeScene() {
+  sceneFrame?.remove();
+  sceneFrame = null;
+  setMode('play');
 }
-$('open-editor').addEventListener('click', (e) => {
-  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-  e.preventDefault();
-  openEditor(e.currentTarget.href);
+$('mode-play').onclick = () => setMode('play');
+$('mode-scene').onclick = () => setMode('scene');
+
+/** The scene editor's game, once it has started. */
+async function sceneEditor(timeoutMs = 120000) {
+  setMode('scene');
+  const until = performance.now() + timeoutMs;
+  for (;;) {
+    const g = sceneFrame?.contentWindow?.game;
+    if (g?.hasState && g.folder) return g;
+    if (g?.error) throw new Error(`the scene editor: ${g.error}`);
+    if (performance.now() > until) throw new Error('the scene editor did not start');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+/** Send the scene editor a command (docs/editor.md, "Commands for agents
+ *  and scripts"), in Scene mode; resolves with its reply. */
+async function sceneCommand(c) {
+  const g = await sceneEditor();
+  const reply = await g.command(c);
+  if (reply && reply.ok === false) print(`scene editor: ${reply.error ?? JSON.stringify(reply)}`, 'err');
+  return reply;
+}
+
+/** What the scene editor can do with a file: [label, commands], or null. */
+function sceneAction(path) {
+  let m = /^scenes\/(.+)\.yaml$/.exec(path);
+  if (m) return ['Open in Scene', [{ cmd: 'open', scene: m[1] }]];
+  m = /^(particles|vfx)\/(.+)\.yaml$/.exec(path);
+  if (m) return ['VFX graph', [{ cmd: 'vfx-show', vfx: `${m[1]}/${m[2]}` }, { cmd: 'tool', tool: 'vfx-graph' }]];
+  return null;
+}
+async function openInScene(path) {
+  const a = sceneAction(path);
+  if (!a) return;
+  await flush(false);
+  try {
+    for (const c of a[1]) {
+      const r = await sceneCommand(c);
+      if (r?.ok === false) break;
+    }
+  } catch (e) {
+    print(e.message ?? String(e), 'err');
+  }
+}
+$('in-scene').onclick = () => active && openInScene(active);
+
+/** The scene editor saved these files in the project (web/project-folder.js):
+ *  show them as edits, and hand them to the game. */
+function filesSaved(paths) {
+  for (const p of paths) {
+    pending.delete(p);
+    forget(p);
+    if (!project.has(p)) tabs = tabs.filter((t) => t !== p);
+  }
+  if (active && paths.includes(active)) {
+    if (project.has(active)) openFile(active);
+    else { active = tabs[0] ?? null; if (active) openFile(active); }
+  }
+  renderTabs();
+  renderTree();
+  scheduleProblems();
+  queued(() => apply(paths));
+}
+
+addEventListener('keydown', (e) => {
+  if (e.key === 'F5' && mode === 'scene') { e.preventDefault(); setMode('play'); }
+  if (e.key === 'F6' && mode === 'play') { e.preventDefault(); setMode('scene'); }
 });
-$('close-editor').onclick = closeEditor;
 
 // ---- start ----
 ys.ready.then(() => {
@@ -871,7 +956,7 @@ ys.ready.then(() => {
   print(`${ys.version} (the engine's own YS runtime) ready in ${(ys.readyMs / 1000).toFixed(1)}s. :help for REPL commands`, 'log');
 }, (e) => print(String(e), 'err'));
 
-window.studio = { openFile, openGame, flush, apply, refreshProblems, formatActive, goToDef, get project() { return project; }, get intel() { return intel; }, view };
+window.studio = { openFile, openGame, flush, apply, refreshProblems, formatActive, goToDef, setMode, sceneCommand, sceneEditor, openInScene, filesSaved, get mode() { return mode; }, get project() { return project; }, get intel() { return intel; }, view };
 const wanted = () => [location.hash.slice(1), params.get('game')].find((g) => g && games.some((x) => x.name === g));
 addEventListener('hashchange', () => {
   const g = wanted();

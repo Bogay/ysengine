@@ -241,6 +241,9 @@ class HostedGame {
     this.game.seed = typeof effect.seed === 'number' ? effect.seed : parent.seed ?? 1;
     this.game.muted = this.hosts.mute;
     this.game.memFiles = memFiles;
+    // The studio's Scene mode: the edited game runs with the studio's edits.
+    this.game.overlay = parent.hostOverlay?.(gameUrl) ?? null;
+    if (this.game.overlay && typeof this.game.overlay['main.ys'] === 'string' && typeof memFiles?.['main.ys'] !== 'string') text = this.game.overlay['main.ys'];
     this.setOverrides(effect, {});
     try {
       // How long one of its updates may run (src/host.rs TIME_LIMIT_MS).
@@ -259,7 +262,8 @@ class HostedGame {
     return this.send('reload', async () => {
       const g = this.game;
       if (!g) return;
-      let text = g.memFiles?.['main.ys'];
+      g.overlay = this.hosts.parent.hostOverlay?.(g.gameUrl) ?? g.overlay;
+      let text = g.memFiles?.['main.ys'] ?? g.overlay?.['main.ys'];
       if (typeof text !== 'string') {
         const r = await fetch(new URL('main.ys', g.gameUrl), { cache: 'no-cache' });
         if (!r.ok) throw new Error(`main.ys: HTTP ${r.status}`);

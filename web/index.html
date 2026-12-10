@@ -14,7 +14,10 @@
   <label title="Changes reach the running game as you type; off: only on Ctrl+S"><input type="checkbox" id="auto" checked> live</label>
   <button id="restart" type="button">Restart</button>
   <button id="pause" type="button">Pause</button>
-  <a id="open-editor" href="edit.html#tumble" hidden title="Open the scene editor (itself a GAY Engine game) on this game's scenes, as the site has them">Scene editor</a>
+  <span class="modes" role="tablist" aria-label="Game pane">
+    <button id="mode-play" type="button" role="tab" aria-selected="true" title="Run the game (F5)">Play</button>
+    <button id="mode-scene" type="button" role="tab" aria-selected="false" title="The scene editor on this game's files, with your edits (F6)">Scene</button>
+  </span>
   <span id="status">loading…</span>
 </header>
 <main>
@@ -31,13 +34,14 @@
     <p id="store-note" class="problem"></p>
   </nav>
   <section class="editor">
-    <div class="tab-bar"><div id="tabs" role="tablist"></div><button id="format" type="button" class="small" hidden title="Lay the file out as gay-engine fmt does (Shift+Alt+F)">Format</button><button id="revert" type="button" class="small" hidden title="Back to the file as the site has it">Revert</button></div>
+    <div class="tab-bar"><div id="tabs" role="tablist"></div><button id="in-scene" type="button" class="small" hidden></button><button id="format" type="button" class="small" hidden title="Lay the file out as gay-engine fmt does (Shift+Alt+F)">Format</button><button id="revert" type="button" class="small" hidden title="Back to the file as the site has it">Revert</button></div>
     <div id="code"></div>
     <div id="binary" hidden></div>
     <p id="file-note" class="note"></p>
   </section>
   <section class="play">
     <div id="stage" class="canvas-wrap"><canvas id="screen" tabindex="0" width="640" height="480"></canvas></div>
+    <div id="scene" hidden></div>
     <p id="about"></p>
   </section>
   <section class="console">
@@ -61,9 +65,6 @@
   </div>
   <div id="game-list"></div>
 </dialog>
-<div id="editor-overlay" hidden>
-  <div class="editor-bar"><button id="close-editor" title="Back to the studio; the editor keeps its changes until you open another game">&#8592; Studio</button><span id="editor-title"></span></div>
-</div>
 <script type="module" src="studio.js"></script>
 </body>
 </html>

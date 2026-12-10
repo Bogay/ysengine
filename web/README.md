@@ -50,8 +50,21 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
   code, scene or data file. Edits stay in the browser (IndexedDB, per game) until
   **Revert** (the open file) or **Revert all** puts the site's files back; the page
   hands them to the game as `Game.overlay` (`web/engine.js`), over the files it fetches.
-  A YS error shows as an overlay until you fix it. **Scene editor** opens `edit.html`
-  over the page for games with `scenes/` (on the site's files, not the studio's edits).
+  A YS error shows as an overlay until you fix it.
+
+  **Scene** (F6; **Play** or F5 goes back) puts the scene editor in the game pane, in place
+  of the code editor too: `edit.html?studio` in a frame, the same editor game, with the
+  studio's project as its folder (`web/project-folder.js`). It reads the files with the
+  studio's edits, the game it runs gets them as its overlay (`Game.hostOverlay`, read by
+  `web/host.js`), and what it saves becomes edits that reach the running game. It keeps text
+  only: a save of an image or other bytes is refused, and the site's own files can't be
+  renamed or removed (files made in the studio can). The studio embeds it with
+  `env.edit.embedded`, so its Code tool is gone (the studio has its own). The game is paused
+  in Scene mode; the editor stays open, with its undo and unsaved changes, until another game
+  opens. A scene file's tab has **Open in Scene**, a `particles/` or `vfx/` file's **VFX
+  graph**; in Scene mode a click on one in the tree does the same. Both send the editor
+  [commands](../docs/editor.md#commands-for-agents-and-scripts) (`Game.command`, answered by
+  its `cmd-reply` effect; `window.studio.sceneCommand` sends any).
 - **REPL.** It runs in the same YS runtime as the game, so `main.ys` and prelude
   functions are in scope. `S` is the current state. A `defn` you type there takes
   effect on the next frame, so `defn view(s):: ...` patches a running game.

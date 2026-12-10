@@ -7,6 +7,7 @@ import { openYs } from './ys.js';
 import { Game, attachInput } from './engine.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
 import { MemoryFolder, ServerFolder } from './fs.js';
+import { ProjectFolder } from './project-folder.js';
 
 const $ = (id) => document.getElementById(id);
 const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content;
@@ -18,6 +19,9 @@ const root = new URL(meta('ysweb-root') ?? '../', import.meta.url);
 const name = (location.hash.slice(1) || new URLSearchParams(location.search).get('game') || 'tumble')
   .replace(/[^\w-]/g, '');
 const editedUrl = new URL(`games/${name}/`, root);
+// edit.html?studio in the studio's Scene mode (web/studio.js, a frame on the
+// same page): the game's files are the studio's project, edits included.
+const studio = new URLSearchParams(location.search).has('studio') ? window.parent?.studio ?? null : null;
 
 let ys;
 try {
@@ -88,14 +92,19 @@ async function folderFor(url) {
   return folder;
 }
 
+const project = studio?.project?.name === name ? studio.project : null;
 const game = new Game({
   ys, canvas, name: 'editor', renderer,
   gameUrl: new URL('editor/', root), srcUrl: new URL('src/', root),
-  rootUrl: editedUrl, folder: await folderFor(editedUrl), edit: { dir: name },
+  rootUrl: editedUrl,
+  folder: project ? new ProjectFolder(project, (paths) => studio.filesSaved(paths)) : await folderFor(editedUrl),
+  edit: project ? { dir: name, embedded: true } : { dir: name },
   res: new URLSearchParams(location.search).get('res') ?? 'auto',
   log: (t) => console.log(`[editor] ${t}`),
 });
 window.game = game;
+// The game it hosts runs with the studio's edits (web/host.js).
+if (project) game.hostOverlay = (url) => (url.href === editedUrl.href ? project.overlay() : null);
 
 // The editor is resizable: it fills the page above the status line.
 function fit() {
@@ -117,6 +126,7 @@ try {
   document.title = `${name} - GAY Engine editor`;
   fit();
   if (game.error) say(game.error, true);
+  else if (project) say(`editing ${name} in the studio: Save keeps scene files with the studio's edits`);
   else say(game.folder.kind === 'server'
     ? `editing games/${name}: Save writes its scene files`
     : `editing games/${name}: saves stay in this tab; Download saved files keeps them`);
