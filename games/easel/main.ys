@@ -20,6 +20,7 @@ PALETTE =: vector('#f4efe6' '#e05a47' '#f2b33d' '#4fa36b' '#3f6fd8' '#2b2433')
 
 defn config()::
   title: Easel
+  about: 'A canvas: paint with the mouse (1-6 pick a colour, C clears, S saves it as a PNG); the picture shows as a sprite, a tilemap and a cube''s texture.'
   width:: W
   height:: H
   tick-rate: 60

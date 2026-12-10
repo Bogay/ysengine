@@ -31,6 +31,7 @@ GHOST-IDS =:: ["ghost", "ghost2"]
 
 defn config()::
   title: Maze (tilemap + flow field)
+  about: 'Tilemaps: arrow keys move, walls stop you, two ghosts chase on one flow field and go around the mud. Click a cell to see the cheapest path.'
   width:: W
   height:: H
   tick-rate: 60

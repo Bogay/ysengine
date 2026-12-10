@@ -1,5 +1,6 @@
 """The game's source files in load order, for web/serve.py and
 web/build-artifact.sh (src/game.rs `sources` and `game_texts` on the desktop)."""
+import json
 import os
 import re
 
@@ -204,3 +205,60 @@ def game_files(game_dir):
                 continue
             out.append([p, os.path.getsize(os.path.join(root, f))])
     return sorted(out)
+
+
+def _scalar(v):
+    """A one-line YAML scalar's text: plain, 'single' ('' is ') or "double"
+    (JSON escapes); None when it is not one (a flow map, a YS expression)."""
+    v = v.strip()
+    if v.startswith("'") and v.endswith("'") and len(v) > 1:
+        return v[1:-1].replace("''", "'")
+    if v.startswith('"') and v.endswith('"') and len(v) > 1:
+        try:
+            return json.loads(v)
+        except ValueError:
+            return None
+    if not v or v[0] in '[{&*!|>%@`':
+        return None
+    return v.split(' #', 1)[0].rstrip()
+
+
+def game_about(game_dir):
+    """{"title", "about"} from the plain `title:` and `about:` lines of the
+    `defn config()::` block in a game's main.ys, for game lists (the
+    studio's games.json). The config is code, so this reads only literal
+    one-line values in the block's own lines; a key it can't read is left
+    out. Plain names a game's folder can't find stay out too."""
+    out = {}
+    try:
+        lines = open(os.path.join(game_dir, 'main.ys'), encoding='utf-8').read().splitlines()
+    except OSError:
+        return out
+    inside = False
+    for line in lines:
+        if line.startswith('defn config()::'):
+            inside = True
+            continue
+        if not inside:
+            continue
+        if not line.startswith('  '):
+            if line.strip():
+                break
+            continue
+        m = re.fullmatch(r'  (title|about):(?!:)\s*(.*)', line)
+        if m:
+            v = _scalar(m.group(2))
+            if v:
+                out[m.group(1)] = v
+    return out
+
+
+def games_list(games_root):
+    """[{"name", "title", "about"}] of the games in games_root (each folder
+    with a main.ys), by name: the studio's games.json."""
+    out = []
+    for n in sorted(os.listdir(games_root)):
+        d = os.path.join(games_root, n)
+        if os.path.isfile(os.path.join(d, 'main.ys')):
+            out.append({'name': n, **game_about(d)})
+    return out

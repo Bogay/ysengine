@@ -10,6 +10,7 @@ H =: 360
 
 defn config()::
   title: Picking
+  about: 'Draw ids and the pick effect: move the mouse to see which ids are under it, topmost first; click to select.'
   width:: W
   height:: H
   tick-rate: 30

@@ -1,0 +1,78 @@
+// node web/project.test.mjs: the studio's projects (web/project.js) and how
+// its edits reach a game (web/engine.js overlayYaml, sceneDiff,
+// mergeSceneEdit).
+import { MemoryStore, Project, editable, fileKind, newFileProblem, pathTree, starterText } from './project.js';
+import { mergeSceneEdit, overlayYaml, sceneDiff } from './engine.js';
+
+let failed = 0;
+const check = (what, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
+};
+
+// What each file is to the studio.
+const kinds = {
+  'main.ys': 'code', 'src/10-a.ys': 'code', 'plugins/hex/05-hex.ys': 'code', 'plugins/hex/plugin.yaml': 'code',
+  'scenes/level.yaml': 'scene', 'prefabs/ball.yml': 'scene', 'particles/fire.yaml': 'scene', 'vfx/hit.yaml': 'scene',
+  'input.yaml': 'scene', 'dialogue/intro.yarn': 'scene', 'story/main.ir.json': 'scene',
+  'data/cards.json': 'data', 'data/cards.yaml': 'data', 'lang/es.yaml': 'data',
+  'assets/hero.png': 'binary', 'assets/font.ttf': 'binary', 'assets/level.ldtk': 'text', 'README.md': 'text',
+  'src/deep/x.ys': 'text', 'scenes/deep/x.yaml': 'text', 'plugins/hex/assets/t.png': 'binary', 'dialogue/.yarn': 'text',
+};
+check('fileKind', Object.fromEntries(Object.keys(kinds).map((p) => [p, fileKind(p)])), kinds);
+check('editable: code, scenes and data only', ['main.ys', 'data/a.json', 'README.md', 'assets/a.png'].map(editable), [true, true, false, false]);
+check('starter text', ['src/a.ys', 'data/a.json', 'scenes/a.yaml'].map(starterText), ['!ys-0\n\n', '{}\n', '']);
+
+// A project over a fake site.
+const site = { 'files.json': JSON.stringify([['main.ys', 10], ['scenes/level.yaml', 5], ['assets/a.png', 99], ['../x', 1]]), 'main.ys': 'main text', 'scenes/level.yaml': 'a: 1\n' };
+const fetchFn = async (url) => {
+  const path = decodeURIComponent(new URL(url).pathname.replace(/^\/g\//, ''));
+  return path in site ? { ok: true, status: 200, text: async () => site[path], json: async () => JSON.parse(site[path]) } : { ok: false, status: 404 };
+};
+const store = new MemoryStore();
+const p = await new Project('g', 'http://x/g/', store, fetchFn).open();
+check('paths: the listed ones, no ..', p.paths(), ['assets/a.png', 'main.ys', 'scenes/level.yaml']);
+check('read: the site\'s text', await p.read('main.ys'), 'main text');
+await p.write('main.ys', 'new text');
+check('an edit is read back and kept', [await p.read('main.ys'), p.isEdited('main.ys'), await store.all('g')], ['new text', true, { 'main.ys': 'new text' }]);
+await p.write('main.ys', 'main text');
+check('the site\'s text again is no edit', [p.isEdited('main.ys'), await store.all('g')], [false, {}]);
+check('a new file can\'t clash or leave the folder', [
+  newFileProblem('main.ys', p), newFileProblem('../a.ys', p), newFileProblem('a/b.png', p) != null, newFileProblem('src/new.ys', p),
+], ['main.ys is already there', '../a.ys: a path inside the game\'s folder, with no empty parts or ..', true, null]);
+await p.write('src/new.ys', '!ys-0\n');
+check('a new file', [p.isNew('src/new.ys'), p.paths().includes('src/new.ys'), p.overlay()], [true, true, { 'src/new.ys': '!ys-0\n' }]);
+const again = await new Project('g', 'http://x/g/', store, fetchFn).open();
+check('edits come back on the next visit', again.overlay(), { 'src/new.ys': '!ys-0\n' });
+await again.revert('src/new.ys');
+check('revert of a new file takes it away', [again.has('src/new.ys'), await store.all('g')], [false, {}]);
+check('another game\'s edits are its own', await store.all('h'), {});
+check('pathTree', pathTree(['main.ys', 'src/a.ys', 'src/b.ys', 'assets/x/y.png']), {
+  dirs: { src: { dirs: {}, files: ['src/a.ys', 'src/b.ys'] }, assets: { dirs: { x: { dirs: {}, files: ['assets/x/y.png'] } }, files: [] } },
+  files: ['main.ys'],
+});
+
+// Edits over scenes.json's texts, where web/sources.py puts each file.
+const yaml = { scenes: { level: 'old' }, prefabs: {}, lang: { en: 'hi: Hi' }, data: { 'a.yaml': 'x' }, dialogue: { intro: 'old' } };
+check('overlayYaml', overlayYaml(yaml, {
+  'scenes/level.yaml': 'new', 'scenes/two.yml': 'two', 'lang/es.yaml': 'hi: Hola', 'data/b.yaml': 'y', 'data/c.json': '{}',
+  'input.yaml': 'actions: {}', 'dialogue/intro.yarn': 'new', 'story/s.ir.json': '{}', 'main.ys': 'code', 'scenes/deep/x.yaml': 'no',
+}), {
+  scenes: { level: 'new', two: 'two' }, prefabs: {}, lang: { en: 'hi: Hi', es: 'hi: Hola' }, data: { 'a.yaml': 'x', 'b.yaml': 'y' },
+  dialogue: { intro: 'new' }, input: 'actions: {}', story: { s: '{}' },
+});
+check('overlayYaml leaves its input as it was', yaml.scenes.level, 'old');
+
+// What a scene edit sends (src/scenes.rs diff).
+const a = { scenes: { level: { n: 1 }, gone: {} }, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, dialogue: {}, story: {} };
+const b = { ...a, scenes: { level: { n: 2 }, added: { m: 1 } }, input: { actions: {} }, dialogue: { intro: 'x' } };
+check('sceneDiff', sceneDiff(a, b), {
+  scenes: { level: { n: 2 }, added: { m: 1 }, gone: null }, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {},
+  input: { actions: {} }, dialogue: { intro: 'x' },
+});
+check('sceneDiff: nothing changed', sceneDiff(a, structuredClone(a)), null);
+check('mergeSceneEdit: the later file wins', mergeSceneEdit({ scenes: { a: 1, b: 1 }, input: { x: 1 } }, { scenes: { b: 2 }, input: { y: 1 } }), { scenes: { a: 1, b: 2 }, input: { y: 1 } });
+
+console.log(failed ? `${failed} failed` : 'all passed');
+process.exit(failed ? 1 : 0);

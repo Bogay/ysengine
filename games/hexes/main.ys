@@ -30,6 +30,7 @@ ROWS =: count(MAP)
 
 defn config()::
   title: Hexes
+  about: 'Hex grids from the hex package: point at a hex to see the way there and how far it is, click to walk it. Tab switches pointy and flat tops.'
   width:: W
   height:: H
   tick-rate: 30

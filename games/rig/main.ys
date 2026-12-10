@@ -16,6 +16,7 @@ H =: 360
 
 defn config()::
   title: Rig
+  about: 'Parent and child entities: a tank with a turret, wheels and an arm that reaches with inverse kinematics. X swings the arm.'
   width:: W
   height:: H
   tick-rate: 60

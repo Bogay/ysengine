@@ -21,6 +21,7 @@ REACH =: 48
 
 defn config()::
   title: Swarm
+  about: 'A thousand dots and which of them touch, found each tick by the spatial hash native plugin. Move the mouse to see the dots near it.'
   width:: W
   height:: H
   tick-rate: 60

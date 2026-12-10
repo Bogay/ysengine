@@ -18,6 +18,7 @@ CELL =: 0.5
 
 defn config()::
   title: Mesh terrain
+  about: 'A 3D mesh made at run time with the mesh-make effect: space raises a hill, which makes the same mesh again.'
   width:: W
   height:: H
   tick-rate: 30

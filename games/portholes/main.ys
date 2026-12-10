@@ -18,6 +18,7 @@ PANES =:: [["left", -420, 40], ["right", 420, -40]]
 
 defn config()::
   title: Portholes
+  about: 'One small world seen through three windows: drag them apart and the comet flies from one to the next.'
   width:: W
   height:: H
   tick-rate: 60

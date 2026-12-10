@@ -10,7 +10,15 @@
 MAX =: 15
 SAMPLE =:: ["(sample lines: no source here)", "server started on :8080", "GET / 200 3ms", "GET /scores 200 5ms"]
 
-defn config():: {title: Logtail, width: 720, height: 360, background: "#14181c", tick-rate: 0, engine: "0.2", requires: [tail]}
+defn config()::
+  title: Logtail
+  about: 'The last lines of a log file, and each new one, read by a source plugin (a Python program). The browser shows sample lines.'
+  width: 720
+  height: 360
+  background: "#14181c"
+  tick-rate: 0
+  engine: "0.2"
+  requires: [tail]
 
 defn init(env):
   live =: env.mode == "run"

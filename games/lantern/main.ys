@@ -13,6 +13,7 @@ DAY =: '#d8d8e0'
 
 defn config()::
   title: Lantern
+  about: '2D lights: arrows move the hero and its lantern through a dark cellar, torches flicker and a searchlight sweeps. Space toggles the daylight.'
   width:: W
   height:: H
   tick-rate: 60

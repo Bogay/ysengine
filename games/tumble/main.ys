@@ -14,6 +14,7 @@ HERO =:: '#f0e6d2'
 
 defn config()::
   title: Tumble
+  about: '2D physics: arrows run, space jumps, click drops a crate or ball, right click blasts, R resets.'
   width:: W
   height:: H
   tick-rate: 60

@@ -28,6 +28,7 @@ NAV-OPTS =:: {diagonal: true}
 
 defn config()::
   title: Horde
+  about: 'Three hundred chasers on one flow field from the pathfinding native plugin. Arrow keys move, point at a cell to see the path there, click to build or knock down a wall.'
   width:: W
   height:: H
   tick-rate: 60

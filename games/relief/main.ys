@@ -13,6 +13,7 @@ SPEED =: 220
 
 defn config()::
   title: Relief
+  about: 'Normal maps on 2D lights: a brick wall and two shields catch the lamp you move with the mouse. W/S raise and lower it, N switches the normal maps off.'
   width:: W
   height:: H
   tick-rate: 60

@@ -17,6 +17,7 @@ HELP =:: 'click/space: burst   f: fountain on/off'
 
 defn config()::
   title: Sparks
+  about: 'Particle emitters: a fountain, a fire and fireworks. Click or press space for a burst, F toggles the fountain.'
   width:: W
   height:: H
   tick-rate: 60

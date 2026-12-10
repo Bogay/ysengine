@@ -19,6 +19,7 @@ HELP =:: 'space: pop the box'
 
 defn config()::
   title: Timeline
+  about: 'Keyframe clips: a sliding platform fires bump events, a coin bobs and flashes, a sign steps through words. Space pops the box.'
   width:: W
   height:: H
   tick-rate: 60

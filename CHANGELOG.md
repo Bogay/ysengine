@@ -21,6 +21,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   then refuses an unsigned or other owner's version and warns about a new
   key. See docs/plugins.md, "Owners and signatures".
 
+- **Browser studio** (the REPL page, `web/index.html`, the website's /repl/): every file of a
+  game in a tree and tabs with a code editor, the game beside them, the REPL below. Edits
+  reach the running game as you type (code reloads keeping the state, scene files as
+  `input.scene-edit`, data restarts it) and stay in the browser until reverted; **+ File**
+  adds code, scene and data files. **Games** lists every game in `games/`.
+- **`about` config key**: a sentence or two on the game, for game lists such as the studio's.
+  Every game in `games/` has one.
 - **SBOM: `gay-engine sbom`.** A CycloneDX 1.6 JSON bill of materials for a
   game: every plugin it loads (its own, built-in and native) with version,
   licence, purl, kind and a SHA-256 of its files, the `.wasm` modules and

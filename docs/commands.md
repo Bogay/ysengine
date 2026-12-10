@@ -90,8 +90,8 @@ scripts/build-web.sh && python3 web/serve.py   # open http://localhost:8000/web/
 The browser engine runs the same games, on ysc built to wasm, in any current browser: it
 draws with the engine's own wgpu renderer on WebGPU or WebGL2 (a browser with neither
 gets a message saying so instead of the game), plays sound with WebAudio, saves to `localStorage` and plays
-online with desktop players. Three pages: `web/index.html` (an editor with hot reload and
-a REPL into the running game), `web/play.html` (the player alone, what `bundle --web`
+online with desktop players. Three pages: `web/index.html` (the studio: every file of a
+game in tabs, edits that reach the running game as you type, and a REPL into it), `web/play.html` (the player alone, what `bundle --web`
 ships) and `web/edit.html` (the [scene editor](editor.md)). A game's other windows open as
 popups or as frames on the page; `?windows=desk` or `?windows=popup` picks one (see
 [Windows](game-api.md#windows)).
@@ -103,7 +103,7 @@ the wasm32 target and the matching `wasm-bindgen-cli` when they are missing. The
 first run takes a few minutes; later runs only rebuild what changed.
 
 Open the pages through `serve.py` or another web server, not as `file://`. See
-[web/README.md](../web/README.md) for the REPL and how the pages work.
+[web/README.md](../web/README.md) for the studio and how the pages work.
 
 ## When something goes wrong
 

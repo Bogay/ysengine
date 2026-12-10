@@ -14,6 +14,7 @@ SPEED =: 60
 
 defn config()::
   title: Pixels
+  about: 'Window options: a 160x90 scene at integer zoom with a CRT post shader. Arrows move, C toggles the CRT.'
   width:: W
   height:: H
   tick-rate: 60

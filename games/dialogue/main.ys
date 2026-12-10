@@ -15,6 +15,7 @@ H =: 400
 
 defn config()::
   title: Dialogue
+  about: 'A conversation written in Yarn, drawn as rich text, in English or Spanish. Space or click goes on, up/down and space pick, L switches language.'
   width:: W
   height:: H
   tick-rate: 60

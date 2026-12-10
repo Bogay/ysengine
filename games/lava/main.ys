@@ -8,6 +8,7 @@
 
 defn config()::
   title: Lava lamp
+  about: 'A lava lamp raymarched in 3D by one shader: wax blobs as a signed distance field. Up/down change how many, the mouse moves the light.'
   width: 480
   height: 320
   tick-rate: 60
