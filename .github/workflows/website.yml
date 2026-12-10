@@ -89,6 +89,19 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
 
+      # Most of a run is compiling Rust. This caches the cargo registry, the tools
+      # cargo installs (wasm-bindgen-cli) and the compiled dependencies of each
+      # workspace the run builds, keyed by their Cargo.lock; this repo's own crates
+      # still compile every run. A run with nothing new saves nothing.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            web/engine -> target
+            web/physics -> target
+            crates/gay-server/workers/wasm -> target
+            relay/cloudflare -> target
+
       - name: Build gay-server
         run: cargo build --release --locked -p gay-server
 
@@ -154,13 +167,31 @@ jobs:
 
       # Gaugeloft has a native plugin of its own, so it runs on an engine built with
       # it (gaugeloft/native/build-engine.sh), at the engine rev that script pins.
-      - name: Build Gaugeloft's engine
+      # That build depends only on the rev and the plugin's files, so what the
+      # gallery uses of it (the binary and the browser's module) is cached whole.
+      - name: Find Gaugeloft's engine
+        id: gauge
         if: inputs.galleries
         run: |
           rev=$(sed -n 's/^REV=${GAUGELOFT_ENGINE_REV:-\([0-9a-f]*\)}$/\1/p' "$EX/gaugeloft/native/build-engine.sh")
           [ -n "$rev" ] || { echo "::error::can't read the engine rev from gaugeloft/native/build-engine.sh"; exit 1; }
           git worktree add -q --detach "$EX/.engine" "$rev"
-          "$EX/gaugeloft/native/build-engine.sh" --web
+          plugin=$(cd "$EX/gaugeloft/native" && find . -type f -not -path '*/target/*' | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)
+          echo "key=gaugeloft-engine-${{ runner.os }}-$rev-$plugin" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Gaugeloft's engine
+        id: gauge-cache
+        if: inputs.galleries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.EX }}/.engine/target/release/gay-engine
+            ${{ env.EX }}/.engine/web/engine/pkg
+          key: ${{ steps.gauge.outputs.key }}
+
+      - name: Build Gaugeloft's engine
+        if: inputs.galleries && steps.gauge-cache.outputs.cache-hit != 'true'
+        run: '"$EX/gaugeloft/native/build-engine.sh" --web'
 
       - name: Build the galleries
         if: inputs.galleries
