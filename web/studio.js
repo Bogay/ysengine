@@ -7,11 +7,12 @@
 import { openYs } from './ys.js';
 import { Game, attachInput } from './engine.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
-import { Copies, IdbStore, MemoryStore, Project, MAX_EDIT_BYTES, editable, fileKind, newFileProblem, pathTree, starterText } from './project.js';
+import { Copies, IdbStore, MemoryStore, Project, gameFromArchive, MAX_EDIT_BYTES, editable, fileKind, newFileProblem, pathTree, starterText } from './project.js';
 import * as cm from './vendor/codemirror.mjs';
 import { CodeIntel, cmSeverity, isCodeFile, nameAt, problemRange } from './code-intel.js';
 import { Panels } from './panels.js';
 import { zipFiles } from './zip.js';
+import { loadEngine } from './wasm.js';
 
 const $ = (id) => document.getElementById(id);
 // Where games/ and src/ live, relative to this file: the repo root when served
@@ -159,7 +160,8 @@ function renderGameList() {
     const t = document.createElement('strong');
     t.textContent = c.title;
     const a = document.createElement('p');
-    a.textContent = `your copy of ${games.find((g) => g.name === c.from)?.title ?? c.from}, made ${new Date(c.made).toLocaleString()}`;
+    a.textContent = c.zip ? `opened from ${c.zip}, ${new Date(c.made).toLocaleString()}`
+      : `your copy of ${games.find((g) => g.name === c.from)?.title ?? c.from}, made ${new Date(c.made).toLocaleString()}`;
     b.append(t, a);
     b.onclick = () => { $('games').close(); openGame(`copy/${c.id}`); };
     const x = document.createElement('button');
@@ -301,7 +303,7 @@ async function openFile(path, at = null) {
     box.append(p);
     if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(path)) {
       const img = document.createElement('img');
-      img.src = project.url(path);
+      img.src = project.blobUrl(path) ?? project.url(path);
       img.alt = path;
       box.append(img);
     }
@@ -327,7 +329,7 @@ async function openFile(path, at = null) {
   shownPath = path;
   $('file-note').textContent = noteFor[path] ?? (extra.has(path) ? 'Read-only: the engine\'s file, shown for go to definition.'
     : editable(path) ? kindNote(kind) : 'Read-only here: the game reads this file from the site, so a change here wouldn\'t reach it.');
-  $('revert').hidden = !project.isEdited(path);
+  $('revert').hidden = !project.isEdited(path) || project.siteless;
   $('format').hidden = !(path.endsWith('.ys') && editable(path) && !extra.has(path));
   const act = !extra.has(path) && sceneAction(path);
   $('in-scene').hidden = !act;
@@ -442,7 +444,7 @@ function renderTree() {
   };
   walk(pathTree(project.paths()), '', 0);
   const n = project.edits.size;
-  $('revert-all').hidden = !n;
+  $('revert-all').hidden = !n || project.siteless;   // a zip's files have no site's to go back to
   $('revert-all').textContent = `Revert ${n} edit${n === 1 ? '' : 's'}`;
   $('store-note').textContent = project.storeProblem ? `Edits last only this visit: ${project.storeProblem}` : '';
 }
@@ -466,7 +468,7 @@ function flush(run) {
   pending = new Map();
   const job = applying.then(async () => {
     for (const [path, text] of batch) await project.write(path, text);
-    if (batch.size) { renderTabs(); renderTree(); $('revert').hidden = !(active && project.isEdited(active)); }
+    if (batch.size) { renderTabs(); renderTree(); $('revert').hidden = !(active && project.isEdited(active)) || project.siteless; }
     if (run && $('auto').checked) await apply([...batch.keys()]);
   });
   applying = job.catch((e) => say(String(e?.message ?? e), 'err'));
@@ -484,6 +486,7 @@ function queued(fn) {
 async function apply(paths) {
   if (!game) return;
   game.overlay = project.overlay();
+  game.fileUrls = project.fileUrls();
   const kinds = new Set(paths.map(fileKind));
   if (!paths.length) kinds.add('code');   // Ctrl+S with nothing new: reload anyway
   if (kinds.has('data')) {
@@ -770,6 +773,12 @@ function resolve(ref) {
   if (typeof ref !== 'string' || !ref) return null;
   if (ref.startsWith('copy/')) {
     const c = copies.get(ref.slice(5));
+    if (c?.zip) {
+      // A zip the studio opened: its files are all the project's own, and
+      // its folder (fetched for sources.json and the like) has nothing.
+      return { id: ref, url: new URL(`.studio-zip/${encodeURIComponent(c.id)}/`, ROOT), title: c.title, name: `zip-${c.id}`, zip: true,
+        about: `Opened from ${c.zip}: its files are kept in this browser.` };
+    }
     const of = c && games.find((g) => g.name === c.from);
     return c && { id: ref, url: new URL(`games/${c.from}/`, ROOT), title: c.title, from: c.from, name: `copy-${c.id}`,
       about: `Your copy of ${of?.title ?? c.from}: its edits are its own. ${of?.about ?? ''}` };
@@ -802,7 +811,7 @@ async function openGame(ref) {
   $('about').textContent = spec.about;
   document.title = `${spec.title} · GAY Engine studio`;
   const gameUrl = spec.url;
-  project = await new Project(spec.id, gameUrl, store).open();
+  project = await new Project(spec.id, gameUrl, store, undefined, { siteless: !!spec.zip }).open();
   project.spec = spec;
   if (project.storeProblem && store instanceof IdbStore) {
     // IndexedDB refused (a private window, say): keep edits for this visit.
@@ -835,6 +844,7 @@ async function openGame(ref) {
     res: params.get('res') ?? 'auto',
   });
   game.overlay = project.overlay();
+  game.fileUrls = project.fileUrls();
   game.audio.setMuted(muted);
   window.game = game;
   await game.init();
@@ -844,6 +854,11 @@ async function openGame(ref) {
   say(`loading ${name}…${project.edits.size ? ` (with ${project.edits.size} edited file${project.edits.size === 1 ? '' : 's'})` : ''}`, 'log');
   await game.load(await project.read('main.ys'), { keepState: false });
   if (game.error) say(game.error, 'err');
+  // A folder by URL or a zip: its own title, from its config.
+  if ((spec.zip || spec.id.startsWith('url:')) && typeof game.config?.title === 'string') {
+    $('game-name').textContent = game.config.title;
+    document.title = `${game.config.title} · GAY Engine studio`;
+  }
   fit();
   game.run();
   refreshProblems();
@@ -1068,11 +1083,23 @@ ys.ready.then(() => {
 async function copyGame(title) {
   await flush(false);
   const from = project.spec.from ?? project.spec.name;
-  if (!games.some((g) => g.name === from)) { say('only a game from the list can be copied', 'err'); return null; }
+  if (project.siteless || !games.some((g) => g.name === from)) { say('only a game from the list (or a copy of one) can be copied', 'err'); return null; }
   const c = copies.add(from, title || `${project.spec.title} copy`);
   for (const [path, text] of project.edits) await store.put(`copy/${c.id}`, path, text);
   await openGame(`copy/${c.id}`);
   return c;
+}
+
+/** Open a zip, .gay or .tgz of a game's folder (the engine's own archive
+ *  reader, src/load_archive.rs): its files become a project of their own,
+ *  kept in this browser. */
+async function openArchive(name, bytes) {
+  const m = await loadEngine();
+  const { files } = gameFromArchive(m.unpackArchive(bytes));
+  const c = copies.add('', name.replace(/\.(zip|gay|tgz|tar\.gz)$/i, '') || 'game', Date.now(), { zip: name });
+  for (const [path, v] of files) await store.put(`copy/${c.id}`, path, v);
+  await openGame(`copy/${c.id}`);
+  return { id: c.id, files: files.size };
 }
 
 /** Forget a copy and its edits. */
@@ -1081,7 +1108,7 @@ async function removeCopy(id) {
   if (p) for (const path of [...p.edits.keys()]) await store.remove(p.name, path);
   const from = copies.get(id)?.from;
   copies.remove(id);
-  if (project?.name === `copy/${id}`) await openGame(from ?? 'hello');
+  if (project?.name === `copy/${id}`) await openGame(from || 'hello');
 }
 
 /** The project's files, edits included, as a zip to download. */
@@ -1110,7 +1137,20 @@ async function downloadZip() {
 }
 $('download-zip').onclick = () => downloadZip();
 
-window.studio = { openFile, openGame, copyGame, removeCopy, downloadZip, resolve, flush, apply, refreshProblems, formatActive, goToDef, setMode, sceneCommand, sceneEditor, openInScene, filesSaved, get mode() { return mode; }, get project() { return project; }, get intel() { return intel; }, view };
+$('open-zip').onchange = async (e) => {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f) return;
+  $('games').close();
+  try {
+    await openArchive(f.name, new Uint8Array(await f.arrayBuffer()));
+  } catch (err) {
+    say(`${f.name}: ${err.message ?? err}`, 'err');
+    showPane('log');
+  }
+};
+
+window.studio = { openFile, openGame, copyGame, removeCopy, openArchive, downloadZip, resolve, flush, apply, refreshProblems, formatActive, goToDef, setMode, sceneCommand, sceneEditor, openInScene, filesSaved, get mode() { return mode; }, get project() { return project; }, get intel() { return intel; }, view };
 // #name, #copy/<id>, #url:<folder URL>, ?game=name or ?open=<folder URL>.
 const wanted = () => [decodeURIComponent(location.hash.slice(1)), params.get('game'), params.get('open') && `url:${params.get('open')}`]
   .find((g) => resolve(g));

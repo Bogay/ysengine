@@ -37,7 +37,13 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
   Copies, in localStorage). **Open a folder** (or `index.html?open=<URL>`, `#url:<URL>`)
   opens any game folder by URL: one served with `files.json` (`web/serve.py`,
   `web/build-artifact.sh`), or only its code from `sources.json` (a `gay-engine bundle --web`
-  folder); another site must allow it (CORS). **Download .zip** saves the files with your
+  folder); another site must allow it (CORS). A game folder opened by URL that `bundle --web` made
+has its scenes already parsed (its `scenes.json`); the scene files you edit are parsed in the page
+and go over them. **Open a .zip** takes a game's folder as a `.zip` (or `.gay`, `.tgz`), read by the
+engine's own archive reader (`src/load_archive.rs` in the wasm module, `unpackArchive`, with its
+caps and path checks; one folder around everything comes off). Its files, images and sounds too,
+are all the project's own, kept in IndexedDB; the game gets its binary files as blob: URLs
+(`Game.fileUrls`, and `hostFileUrls` for Scene mode's game). **Download .zip** saves the files with your
   edits (`web/zip.js`), to run with `gay-engine run` or to open in the desktop editor.
 
   Edits reach the running game as you type (or on

@@ -48,6 +48,10 @@ gay-ys-host = { path = "../../crates/gay-ys-host" }
 # particles and the YAML writer would then see maps in another order than
 # the desktop's (web/packed.test.mjs catches it).
 gay-ys = { path = "../../crates/gay-ys", default-features = false }
+# Archives the studio opens (src/load_archive.rs), with the desktop's features.
+zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
 # The page's allocator: much faster than Rust's default wasm one (dlmalloc).
 talc = "5.2"
 

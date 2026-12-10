@@ -57,6 +57,9 @@ mod fs_check;
 mod load;
 #[path = "../../../src/load_media.rs"]
 mod load_media;
+// Zips and tarballs the studio opens (web/studio.js), read as `gay-engine pkg` reads packages.
+#[path = "../../../src/load_archive.rs"]
+mod load_archive;
 // The multiplayer protocol and its wire format, as on the desktop.
 #[path = "../../../src/netcode.rs"]
 #[allow(dead_code)]
@@ -101,3 +104,15 @@ mod source;
 mod render;
 mod rules;
 mod runtime;
+
+/// The files of a zip, `.gay` or `.tgz` (src/load_archive.rs, with its caps
+/// and path checks): an array of `[path, Uint8Array]`, or an `Error` thrown.
+#[wasm_bindgen::prelude::wasm_bindgen(js_name = unpackArchive)]
+pub fn unpack_archive(bytes: &[u8]) -> Result<js_sys::Array, wasm_bindgen::JsValue> {
+    let files = load::load::<load_archive::Files>(bytes).map_err(|e| wasm_bindgen::JsValue::from(js_sys::Error::new(&e.0)))?;
+    let out = js_sys::Array::new();
+    for (path, data) in files.0 {
+        out.push(&js_sys::Array::of2(&wasm_bindgen::JsValue::from_str(&path), &js_sys::Uint8Array::from(&data[..])));
+    }
+    Ok(out)
+}
