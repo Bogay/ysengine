@@ -71,6 +71,20 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Incremental build files only bloat the Rust cache on a one-off CI build.
+  CARGO_INCREMENTAL: '0'
+  # What the Rust cache keeps (steps "Restore/Save the Rust cache").
+  RUST_CACHE_PATHS: |
+    ~/.cargo/registry/index
+    ~/.cargo/registry/cache
+    ~/.cargo/git/db
+    ~/.cargo/bin/wasm-bindgen*
+    ~/.cargo/bin/wasm2es6js
+    target
+    web/engine/target
+    web/physics/target
+    crates/gay-server/workers/wasm/target
+    relay/cloudflare/target
   # The site's leaderboard takes one board, the one games/leaderboard posts to:
   # five seconds of mashing, each name's best score, at most 1,000 rows.
   BOARDS: '{"mash": {"max": 1000, "keep": "best", "rows": 1000}}'
@@ -92,18 +106,27 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
 
-      # Most of a run is compiling Rust. This caches the cargo registry, the tools
-      # cargo installs (wasm-bindgen-cli) and the compiled dependencies of each
-      # workspace the run builds, keyed by their Cargo.lock; this repo's own crates
-      # still compile every run. A run with nothing new saves nothing.
-      - uses: Swatinem/rust-cache@v2
+      # Most of a run is compiling Rust. actions/cache keeps the cargo registry,
+      # wasm-bindgen-cli and each workspace's target/ between runs, keyed by the
+      # rustc version, the Cargo.lock files and which parts the run builds. A key
+      # that misses starts from the nearest older cache (restore-keys). The save
+      # step near the end first drops this repo's own crates' build output (they
+      # rebuild every run anyway) and skips saving after an exact hit.
+      - name: Find the Rust cache key
+        id: rust-key
+        run: |
+          echo "rustc=$(rustc -V | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+          echo "parts=g${{ inputs.galleries }}-r${{ inputs.repl }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Rust cache
+        id: rust-cache
+        uses: actions/cache/restore@v4
         with:
-          workspaces: |
-            . -> target
-            web/engine -> target
-            web/physics -> target
-            crates/gay-server/workers/wasm -> target
-            relay/cloudflare -> target
+          path: ${{ env.RUST_CACHE_PATHS }}
+          key: rust-${{ runner.os }}-${{ steps.rust-key.outputs.rustc }}-${{ hashFiles('Cargo.lock', '*/**/Cargo.lock') }}-${{ steps.rust-key.outputs.parts }}
+          restore-keys: |
+            rust-${{ runner.os }}-${{ steps.rust-key.outputs.rustc }}-${{ hashFiles('Cargo.lock', '*/**/Cargo.lock') }}-
+            rust-${{ runner.os }}-${{ steps.rust-key.outputs.rustc }}-
 
       - name: Build gay-server
         run: cargo build --release --locked -p gay-server
@@ -219,6 +242,36 @@ jobs:
           for k in games apps; do
             echo "${k^}: $(tail -2 gallery-$k.log | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
           done
+
+      # Save the Rust cache (see "Restore the Rust cache") once the builds are
+      # done, even when a later step fails, without this repo's own crates: their
+      # files under deps/, build/ and .fingerprint/ and the binaries.
+      - name: Trim the Rust cache
+        if: ${{ !cancelled() && steps.rust-cache.outputs.cache-hit != 'true' }}
+        run: |
+          for ws in . web/engine web/physics crates/gay-server/workers/wasm relay/cloudflare; do
+            [ -d "$ws/target" ] || continue
+            # This workspace's crates and the root's (path dependencies of the wasm ones).
+            names=$(for m in Cargo.toml "$ws/Cargo.toml"; do
+              cargo metadata --no-deps --format-version 1 --manifest-path "$m" | jq -r '.packages[].name'
+            done | sort -u)
+            find "$ws/target" -maxdepth 2 -type d \( -name release -o -name debug \) | while read -r dir; do
+              for n in $names; do
+                u=${n//-/_}
+                rm -rf "$dir/.fingerprint/$n-"* "$dir/build/$n-"* "$dir/deps/$u-"* "$dir/deps/lib$u-"* "$dir/deps/$u.d"
+              done
+              find "$dir" -maxdepth 1 -type f -delete
+              rm -rf "$dir/incremental"
+            done
+          done
+          du -sh ~/.cargo/registry */target */*/target */*/*/*/target target 2>/dev/null || true
+
+      - name: Save the Rust cache
+        if: ${{ !cancelled() && steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.RUST_CACHE_PATHS }}
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
       - uses: actions/setup-node@v4
         with:
