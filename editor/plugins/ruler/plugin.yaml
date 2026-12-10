@@ -4,4 +4,5 @@ name: ruler
 version: "1.0"
 engine: "0.3"
 kind: ys
+prefix: [ruler, ed-ruler]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that measures distances in the view, in game units.

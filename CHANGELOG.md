@@ -9,6 +9,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Plugin names: slash names, `prefix:`, and clashes stop the game.** A
+  definition's name may take a `prefix/` (`defn trail/push(t p): ...`,
+  `trail/max =: 64`; the one addition to the YS language, in ys-front), and
+  plugins name their public functions that way or with `trail-`. A
+  plugin.yaml `prefix:` (a name or a list) sets other prefixes; the editor's
+  own plugins name theirs and their `ed-<tool>-` hooks. The new lint rule
+  `plugin-prefix` warns about a public name in the game's own plugins
+  without one, and `pkg publish` refuses such a plugin. **Breaking:** two
+  plugins that define the same name now stop the game with an error naming
+  both files (it was a warning). See docs/plugins.md, "Names".
+
 - **Servers** (`config` `servers: {hall: "http://localhost:8787"}`): a game names the servers
   it talks to, reads their addresses from `env.servers`, and `--server hall=https://...`
   (desktop) or `?server.hall=https://...` (browser) points one at a deployed copy with no code

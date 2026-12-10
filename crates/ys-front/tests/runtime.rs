@@ -29,6 +29,21 @@ fn compiled_code_runs() {
     assert_eq!(ysc::value::pr_str(&v), r#"{"total" 10, "names" ["a" "b"]}"#);
 }
 
+/// A plugin's names can live under its own namespace: `defn hex/step(x)`
+/// defines `hex/step` (GAY Engine's extension: upstream YS takes only
+/// plain names after `defn`), and `hex/size =: 3` a value.
+#[test]
+fn slash_names_define_and_call() {
+    let mut rt = ysc::Runtime::new();
+    let v = load(
+        &mut rt,
+        "hx.ys",
+        "!ys-0\nhx/size =: 3\ndefn hx/twice(x): x * 2\ndefn- hx/quad(x): hx/twice(hx/twice(x))\n=>: hx/quad(hx/size)\n",
+    )
+    .unwrap();
+    assert_eq!(ysc::value::pr_str(&v), "12");
+}
+
 #[test]
 fn errors_point_at_the_ys_document() {
     let mut rt = ysc::Runtime::new();

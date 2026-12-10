@@ -119,6 +119,7 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     let requires: Vec<Value> = requires_of(&file, m.get("requires"))?.into_iter().map(|(n, _)| json!(n)).collect();
     m.insert("requires".into(), Value::Array(requires));
     renamed_of(&file, m.get("renamed"))?;
+    prefix_of(&file, name, m.get("prefix"))?;
     license_file_of(&file, m.get("license_file"))?;
     crate::pack_exports::exports_of(&file, m.get("exports"))?;
     Ok((Value::Object(m), warnings))
@@ -365,6 +366,34 @@ pub fn renames(manifests: &[(String, String)]) -> Vec<(String, String, String)> 
         let Ok(v) = parse(name, text) else { continue };
         let Ok(r) = renamed_of(&shown(name), v.get("renamed")) else { continue };
         out.extend(r.into_iter().map(|(o, n)| (name.clone(), o, n)));
+    }
+    out
+}
+
+/// What a plugin's public names start with (docs/plugins.md, "Names"):
+/// `prefix:` in its manifest, one name or a list (`prefix: [ase,
+/// ed-aseprite]`), else the plugin's own name. A name is fine when it is
+/// `<prefix>/...` or `<prefix>-...` for one of them.
+pub fn prefix_of(file: &str, name: &str, v: Option<&Value>) -> Result<Vec<String>, String> {
+    let ok = |p: &str| !p.is_empty() && p.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let bad = |got: &Value| format!("{file}: prefix should be a name or a list of names, like prefix: trail, got {got}");
+    match v {
+        None | Some(Value::Null) => Ok(vec![name.to_string()]),
+        Some(Value::String(p)) if ok(p) => Ok(vec![p.clone()]),
+        Some(Value::Array(a)) if !a.is_empty() => a.iter().map(|p| p.as_str().filter(|p| ok(p)).map(str::to_string).ok_or_else(|| bad(p))).collect(),
+        Some(other) => Err(bad(other)),
+    }
+}
+
+/// The prefixes of the plugins in `manifests` ((name, text)) and of those
+/// in `names` without one: {name: [prefix...]}, for the lint's
+/// `plugin-prefix` rule (`plugin-prefixes` in a `code` request).
+pub fn prefixes(names: &[String], manifests: &[(String, String)]) -> Map<String, Value> {
+    let mut out = Map::new();
+    for n in names {
+        let v = manifests.iter().find(|(m, _)| m == n).and_then(|(_, t)| parse(n, t).ok());
+        let p = prefix_of(&shown(n), n, v.as_ref().and_then(|v| v.get("prefix"))).unwrap_or_else(|_| vec![n.clone()]);
+        out.insert(n.clone(), json!(p));
     }
     out
 }

@@ -4,4 +4,5 @@ name: packages
 version: "1.0"
 engine: "0.3"
 kind: ys
+prefix: [pkg, ed-packages]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that lists the game's packages and adds, updates and removes them (gay-engine pkg).
