@@ -507,6 +507,19 @@ impl Renderer {
     /// name is drawn.
     #[wasm_bindgen(js_name = canvasPng)]
     pub fn canvas_png(&mut self, name: &str) -> js_sys::Promise {
+        self.read_canvas(name, false)
+    }
+
+    /// A named canvas's pixels for a window of the page's own (web/desk.js):
+    /// a promise of `{width, height, data}`, `data` straight-alpha RGBA
+    /// (a Uint8ClampedArray, as `ImageData` takes it).
+    #[wasm_bindgen(js_name = canvasPixels)]
+    pub fn canvas_pixels(&mut self, name: &str) -> js_sys::Promise {
+        self.read_canvas(name, true)
+    }
+
+    /// Copy a canvas back from the GPU: a PNG, or (`raw`) its pixels.
+    fn read_canvas(&mut self, name: &str, raw: bool) -> js_sys::Promise {
         let copy = match self.gpu.canvas_copy(name) {
             Ok(c) => c,
             Err(e) => return js_sys::Promise::reject(&JsValue::from_str(&e)),
@@ -531,8 +544,26 @@ impl Renderer {
                 Some(Err(e)) => return Err(JsValue::from_str(&e)),
                 None => return Err(JsValue::from_str("the GPU never finished the copy")),
             }
-            let png = copy.png().map_err(|e| JsValue::from_str(&e))?;
-            Ok(js_sys::Uint8Array::from(&png[..]).into())
+            if !raw {
+                let png = copy.png().map_err(|e| JsValue::from_str(&e))?;
+                return Ok(js_sys::Uint8Array::from(&png[..]).into());
+            }
+            let mut rgba = copy.rgba().map_err(|e| JsValue::from_str(&e))?;
+            // Canvases hold premultiplied colour (the OVER blend onto a
+            // clear target); ImageData wants it straight.
+            for p in rgba.chunks_exact_mut(4) {
+                let a = p[3] as u32;
+                if a > 0 && a < 255 {
+                    for c in &mut p[..3] {
+                        *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+                    }
+                }
+            }
+            let out = js_sys::Object::new();
+            let _ = js_sys::Reflect::set(&out, &"width".into(), &copy.size.0.into());
+            let _ = js_sys::Reflect::set(&out, &"height".into(), &copy.size.1.into());
+            let _ = js_sys::Reflect::set(&out, &"data".into(), &js_sys::Uint8ClampedArray::from(&rgba[..]).into());
+            Ok(out.into())
         })
     }
 

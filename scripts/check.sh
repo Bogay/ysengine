@@ -317,6 +317,8 @@ if [ $full = 1 ]; then
     skip web-e2e "no Playwright"
   else
     step web-e2e env NODE_PATH="$(npm root -g)" node web/input.e2e.mjs
+    # A game's other windows: frames on the page and popups (web/desk.js).
+    step web-desk env NODE_PATH="$(npm root -g)" node web/desk.e2e.mjs
     # The pages without WebGPU and WebGL2 say so; with them, wgpu draws.
     step web-no-renderer env NODE_PATH="$(npm root -g)" node web/no-renderer.e2e.mjs
     # ysc's stack and memory limits hold in Chromium, on the tree walker and the VM.

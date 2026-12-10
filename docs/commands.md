@@ -89,7 +89,9 @@ draws with the engine's own wgpu renderer on WebGPU or WebGL2 (a browser with ne
 gets a message saying so instead of the game), plays sound with WebAudio, saves to `localStorage` and plays
 online with desktop players. Three pages: `web/index.html` (an editor with hot reload and
 a REPL into the running game), `web/play.html` (the player alone, what `bundle --web`
-ships) and `web/edit.html` (the [scene editor](editor.md)).
+ships) and `web/edit.html` (the [scene editor](editor.md)). A game's other windows open as
+popups or as frames on the page; `?windows=desk` or `?windows=popup` picks one (see
+[Windows](game-api.md#windows)).
 
 `scripts/build-web.sh` (`just web`) builds the engine's wasm module (ysc and the wgpu renderer
 in one, which every page needs) and the physics (name one, as in `scripts/build-web.sh

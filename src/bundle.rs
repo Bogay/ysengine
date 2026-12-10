@@ -49,6 +49,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("frames.js", include_str!("../web/frames.js")),
     ("profile.js", include_str!("../web/profile.js")),
     ("memory.js", include_str!("../web/memory.js")),
+    ("desk.js", include_str!("../web/desk.js")),
     ("vendor/js-yaml.mjs", include_str!("../web/vendor/js-yaml.mjs")),
     ("vendor/js-yaml.LICENSE", include_str!("../web/vendor/js-yaml.LICENSE")),
 ];
