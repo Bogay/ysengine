@@ -25,7 +25,8 @@ from it (`build/notices.rs`).
 
 The native plugins compiled in are listed too, under `plugins:` (and "Native plugins compiled in"
 in the text), each with its version, SPDX licence and any notice it ships (`NativePlugin`'s
-`version`, `license` and `notice`). An engine built with an app's own native plugins
+`version`, `license` and `notice`) and a `purl` (`pkg:gay/<name>@<version>?engine=<engine
+version>`, [plugins.md](plugins.md#package-urls)). An engine built with an app's own native plugins
 (`GAY_PLUGINS`, [plugins.md](plugins.md#a-plugin-of-your-own)) makes its notices again
 while it builds, from the lockfile it builds with, so the app's plugin crates and everything they
 pull in are listed with the rest; so does the browser module (`scripts/build-web.sh`).

@@ -9,6 +9,20 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **GitHub releases, package URLs and plugin capabilities.** `pkg add game
+  github:someone/gay-trail@v1.2` installs the `.gay` file attached to a GitHub
+  release (no `@tag`: the newest), one https download with no git; with a
+  registry it is now the usual way to share a plugin, and `git+https://` is
+  for branches. **Breaking:** `plugins.lock` is format 2: each package has a
+  `purl` (ECMA-427 package URL: `pkg:github/...` with the git tag or release,
+  `pkg:gay/...` from a registry, `pkg:generic/...` otherwise), which older
+  engines refuse; a format 1 lock still reads and gets purls when next
+  written. Built-in and native plugins carry theirs in `engine://notices.yaml`
+  and `engine://packages.yaml`. A capability that a loaded plugin's
+  `plugin.yaml` requires (`physics`, `audio`, ...) is now checked at startup
+  like the game's own, and the error names the plugin. See docs/plugins.md,
+  "Packages" and "Package URLs".
+
 - **Scripts**: `gay-engine script FILE.ys [ARGS..]` runs a YS file as a command-line tool:
   `main` gets the arguments (`ARGV`, `ARGS`, `ENV`, `CWD` too), and files, stdin, fetch and
   the server's other asks go through `asks:` blocks; `say`/`out`/`warn` print, `exit(code)`

@@ -46,8 +46,11 @@ pub fn check_engine(need_json: &str) -> Result<Option<String>, JsError> {
 /// capability it lacks, `{name: why}`. `packages_json` lists the plugins
 /// the page loaded for the game: built-in plugins (sources.json's
 /// `plugins/<name>/`) and its own `plugins/<name>/`.
+///
+/// `needs_json` are the capabilities the loaded plugins' manifests require,
+/// `[[capability, plugin]]` ([`plugin_capabilities`]), checked the same way.
 #[wasm_bindgen(js_name = checkRequires)]
-pub fn check_requires(need_json: &str, missing_json: &str, packages_json: &str) -> Result<Option<String>, JsError> {
+pub fn check_requires(need_json: &str, missing_json: &str, packages_json: &str, needs_json: &str) -> Result<Option<String>, JsError> {
     let need = parse("config requires", need_json)?;
     let missing = parse("missing", missing_json)?;
     let packages: Vec<String> = parse("packages", packages_json)?
@@ -56,7 +59,21 @@ pub fn check_requires(need_json: &str, missing_json: &str, packages_json: &str) 
         .unwrap_or_default();
     let why = |name: &str| missing.get(name).and_then(Value::as_str).map(str::to_string);
     let native = ysc_host::plugins::names();
-    Ok(capabilities::check_requires_with(Some(&need), why, "browser", &packages, &[], &native).err().map(|e| e.to_string()))
+    if let Err(e) = capabilities::check_requires_with(Some(&need), why, "browser", &packages, &[], &native) {
+        return Ok(Some(e.to_string()));
+    }
+    let needs: Vec<(String, String)> = serde_json::from_value(parse("needs", needs_json)?).map_err(|e| JsError::new(&format!("needs: {e}")))?;
+    Ok(capabilities::check_plugin_needs_with(&needs, why, "browser").err().map(|e| e.to_string()))
+}
+
+/// The capabilities the manifests (`[{name, text}]`, as JSON) of the
+/// loaded plugins (`loaded_json`) require: `[[capability, plugin]]` as JSON
+/// (src/plugin_manifest.rs `capabilities_of`).
+#[wasm_bindgen(js_name = pluginCapabilities)]
+pub fn plugin_capabilities(manifests_json: &str, loaded_json: &str) -> Result<String, JsError> {
+    let ms = manifest_pairs(&parse("plugin manifests", manifests_json)?);
+    let loaded: Vec<String> = serde_json::from_value(parse("loaded", loaded_json)?).map_err(|e| JsError::new(&format!("loaded: {e}")))?;
+    Ok(serde_json::to_string(&plugin_manifest::capabilities_of(&ms, &loaded, capabilities::ALL)).unwrap_or_default())
 }
 
 /// The native plugins in this module (`ysc_host::plugins`), by name.

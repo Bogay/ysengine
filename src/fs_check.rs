@@ -33,8 +33,10 @@ pub fn engine_notices() -> &'static str {
 }
 
 /// The native plugins compiled into this build, as the notices list them:
-/// `{name, version, license, description, notice}`, each key there when the
-/// plugin gives it (`ysc_host::plugins::info`).
+/// `{name, version, license, description, notice, purl}`, each key there
+/// when the plugin gives it (`ysc_host::plugins::info`). The purl is a
+/// built-in plugin's, `pkg:gay/<name>@<version>?engine=<engine version>`
+/// (docs/plugins.md, "Package URLs").
 pub fn plugin_notices() -> Vec<Value> {
     ysc_host::plugins::all()
         .iter()
@@ -43,10 +45,19 @@ pub fn plugin_notices() -> Vec<Value> {
             if let Some(m) = v.as_object_mut() {
                 m.remove("kind");
                 m.remove("functions");
+                let version = m.get("version").and_then(Value::as_str).map(str::to_string);
+                m.insert("purl".into(), builtin_purl(p.name(), version.as_deref()).into());
             }
             v
         })
         .collect()
+}
+
+/// The package URL of a plugin that comes with this engine: a built-in or
+/// native plugin, `pkg:gay/<name>@<version>?engine=<engine version>`.
+pub fn builtin_purl(name: &str, version: Option<&str>) -> String {
+    let at = version.filter(|v| !v.is_empty()).map(|v| format!("@{v}")).unwrap_or_default();
+    format!("pkg:gay/{name}{at}?engine={}", crate::version::VERSION)
 }
 
 /// Notices (`base`, YAML) with GAY Engine itself (`engine:`, its version,
@@ -510,7 +521,8 @@ pub const BUILTIN_PACKS: &[(&str, &str, &[(&str, u64, Option<&str>)])] = include
 
 /// `engine://packages.yaml`: the built-in plugins a game can `requires:`,
 /// for the editor's Assets tool. `packages:` lists each one's manifest
-/// (name, version, description, license, exports ...), `files:` (its
+/// (name, version, description, license, exports ...) with its `purl`,
+/// `files:` (its
 /// assets/, as `{name, size}` with `/` paths) and `atlases:` (each
 /// `.atlas.json`'s data by its path without `.atlas.json`).
 pub fn engine_packages() -> &'static str {
@@ -541,6 +553,8 @@ fn builtin_packs() -> Vec<Value> {
                 _ => serde_json::Map::new(),
             };
             m.insert("name".into(), (*name).into());
+            let version = m.get("version").and_then(Value::as_str).map(str::to_string);
+            m.insert("purl".into(), builtin_purl(name, version.as_deref()).into());
             m.insert("files".into(), files.iter().map(|(f, size, _)| json!({ "name": f, "size": size })).collect());
             let atlases: serde_json::Map<String, Value> = files
                 .iter()
@@ -739,6 +753,7 @@ mod tests {
         assert_eq!(names, crate::game::builtin_names());
         let hex = packs.iter().find(|p| p["name"] == "hex").unwrap();
         assert!(hex["version"].is_string() && hex["files"].is_array() && hex["atlases"].is_object(), "{hex}");
+        assert_eq!(hex["purl"], format!("pkg:gay/hex@{}?engine={}", hex["version"].as_str().unwrap(), crate::version::VERSION));
         // Every listed file is there, under the package's assets/.
         for (name, _, files) in BUILTIN_PACKS {
             for (f, size, atlas) in *files {

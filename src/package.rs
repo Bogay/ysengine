@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 pub const LOCK_FILE: &str = "plugins.lock";
 
 /// The newest lock format this engine reads and writes.
-pub const LOCK_FORMAT: u64 = 1;
+pub const LOCK_FORMAT: u64 = 2;
 
 /// Where a package comes from.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +47,11 @@ pub enum Source {
     /// the source: `--registry`, `GAY_REGISTRY` or the game's plugins.yaml
     /// says, and the lock keeps it beside the entry.
     Registry { name: String, range: String },
+    /// A GitHub release's package file (`github:someone/gay-trail@v1.2`):
+    /// the `.gay` (or `.zip`, `.tgz`) asset of the release with that tag,
+    /// or of the newest release (`tag` None, `@latest` or nothing). It
+    /// resolves to the asset's https URL, an [`Source::Archive`].
+    GitHub { owner: String, repo: String, tag: Option<String> },
 }
 
 /// Read a source as written in the lock or given to `pkg add`. A bare path
@@ -81,6 +86,18 @@ pub fn parse_source(s: &str) -> Result<Source, String> {
         Range::parse(range).map_err(|e| format!("{s}: {e}"))?;
         return Ok(Source::Registry { name: name.to_string(), range: range.trim().to_string() });
     }
+    if let Some(r) = s.strip_prefix("github:") {
+        let (path, tag) = match r.split_once('@') {
+            Some((p, t)) => (p, (!t.is_empty() && t != "latest").then(|| t.to_string())),
+            None => (r, None),
+        };
+        let ok = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) && p != "." && p != "..";
+        let tag_ok = tag.as_deref().is_none_or(|t| !t.starts_with('-') && !t.contains(|c: char| c.is_whitespace() || "/?#%".contains(c)));
+        return match path.split_once('/') {
+            Some((o, repo)) if ok(o) && ok(repo) && tag_ok => Ok(Source::GitHub { owner: o.to_string(), repo: repo.to_string(), tag }),
+            _ => Err(format!("{s}: a GitHub release source is github:<owner>/<repo>@<tag>, such as github:someone/gay-trail@v1.2 (no @tag: the newest release)")),
+        };
+    }
     if let Some(p) = s.strip_prefix("path:") {
         if p.is_empty() {
             return Err("path: needs a folder".into());
@@ -100,7 +117,7 @@ pub fn parse_source(s: &str) -> Result<Source, String> {
         && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
     {
         return Err(format!(
-            "{s}: GAY Engine {} doesn't know the source {scheme}: (it knows git+https:, https:, path:); a newer engine may",
+            "{s}: GAY Engine {} doesn't know the source {scheme}: (it knows github:, reg:, git+https:, https:, path:); a newer engine may",
             crate::version::VERSION
         ));
     }
@@ -117,8 +134,43 @@ impl Source {
             Source::Path { path } => format!("path:{path}"),
             Source::Registry { name, range } if range.is_empty() => format!("reg:{name}"),
             Source::Registry { name, range } => format!("reg:{name}@{range}"),
+            Source::GitHub { owner, repo, tag: Some(t) } => format!("github:{owner}/{repo}@{t}"),
+            Source::GitHub { owner, repo, tag: None } => format!("github:{owner}/{repo}"),
         }
     }
+}
+
+/// The download URL of the package file in a GitHub release (the API's
+/// answer, `{assets: [{name, browser_download_url}]}`): its one `.gay`
+/// asset, or else its one `.zip`, `.tgz` or `.tar.gz`. With several, the
+/// one named after `want` (`trail-1.2.gay` for `trail`), else an error
+/// that lists them.
+pub fn release_asset(release: &Value, want: &str) -> Result<String, String> {
+    let assets: Vec<(&str, &str)> = release["assets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| Some((a["name"].as_str()?, a["browser_download_url"].as_str()?)))
+        .filter(|(_, u)| u.starts_with("https://") || u.starts_with("http://"))
+        .collect();
+    let tag = release["tag_name"].as_str().unwrap_or("the release");
+    for exts in [&[".gay"][..], &[".zip", ".tgz", ".tar.gz"]] {
+        let found: Vec<&(&str, &str)> = assets.iter().filter(|(n, _)| exts.iter().any(|e| n.ends_with(e))).collect();
+        match found.as_slice() {
+            [] => continue,
+            [(_, u)] => return Ok(u.to_string()),
+            many => {
+                let named: Vec<&&(&str, &str)> =
+                    many.iter().filter(|(n, u)| name_from_source(&Source::Archive { url: u.to_string() }).as_deref() == Some(want) || *n == want).collect();
+                if let [(_, u)] = named.as_slice() {
+                    return Ok(u.to_string());
+                }
+                let names: Vec<&str> = many.iter().map(|(n, _)| *n).collect();
+                return Err(format!("{tag} has several package files ({}): add the one you want by its URL", names.join(", ")));
+            }
+        }
+    }
+    Err(format!("{tag} has no .gay (or .zip, .tgz) file: its author can make one with `gay-engine pkg pack` and attach it to the release"))
 }
 
 /// Is `name` a name a package's folder may have: letters, digits, `-`, `_`
@@ -136,6 +188,7 @@ pub fn valid_name(name: &str) -> bool {
 pub fn name_from_source(src: &Source) -> Option<String> {
     let s = match src {
         Source::Registry { name, .. } => return Some(name.clone()),
+        Source::GitHub { repo, .. } => repo.as_str(),
         Source::Git { url, .. } => url.as_str(),
         Source::Archive { url } => url.split(['?', '#']).next().unwrap_or(url),
         Source::Path { path } => path.as_str(),
@@ -497,8 +550,147 @@ pub struct Entry {
     pub version: Option<String>,
     /// [`tree_hash`] of the files as installed.
     pub hash: String,
+    /// The package URL ([`purl`]), as `pkg` worked it out when it fetched
+    /// the package (None in a format 1 lock: [`Lock::text`] works it out
+    /// again, without the git tag).
+    pub purl: Option<String>,
     /// Keys this engine doesn't know, kept when the lock is written again.
     pub extra: Map<String, Value>,
+}
+
+//------------------------------------------------------------- purl
+
+/// The package URL (purl, ECMA-427) of the package `name` whose lock entry
+/// is `e`: what it is and where it came from, for notices, SBOMs and
+/// scanners (docs/plugins.md, "Package URLs"). It is an output only: the
+/// lock's `source` is what fetches. `tag` is the git tag the source named,
+/// when `pkg` saw that it was one.
+///
+/// - a registry: `pkg:gay/trail@1.2.0?repository_url=<registry>`
+/// - git on GitHub or Bitbucket: `pkg:github/someone/gay-trail@v1.2?vcs_url=git%2Bhttps://github.com/someone/gay-trail%40<commit>#plugins/trail`
+///   by tag, `pkg:github/someone/gay-trail@<commit>` by branch or commit
+/// - git anywhere else: `pkg:git/<host>/<path>/<repo>@...`, the same way
+/// - a GitHub release asset: `pkg:github/someone/gay-trail@v1.2?download_url=...`
+/// - any other archive, a folder, git on this machine: `pkg:generic/trail@1.2`
+///   with `download_url` or `vcs_url`
+pub fn purl(name: &str, e: &Entry, tag: Option<&str>) -> String {
+    let version = e.version.as_deref();
+    let generic = |q: &[(&str, String)]| purl_text("generic", &[], name, version, q, "");
+    match (parse_source(&e.source), parse_source(&e.resolved)) {
+        (Ok(Source::Registry { .. }), _) => {
+            let q: Vec<(&str, String)> = e.extra.get("registry").and_then(Value::as_str).map(|r| ("repository_url", r.to_string())).into_iter().collect();
+            purl_text("gay", &[], name, version, &q, "")
+        }
+        (_, Ok(Source::Git { url, rev: Some(commit) })) => {
+            let vcs = vec![("vcs_url", format!("git+{url}@{commit}"))];
+            match git_home(&url) {
+                Some((ty, ns, repo)) => match tag {
+                    Some(t) => purl_text(ty, &ns, &repo, Some(t), &vcs, &e.subdir),
+                    None => purl_text(ty, &ns, &repo, Some(&commit), &[], &e.subdir),
+                },
+                None => purl_text("generic", &[], name, Some(tag.or(version).unwrap_or(&commit)), &vcs, ""),
+            }
+        }
+        (_, Ok(Source::Archive { url })) => match github_release(&url) {
+            Some((owner, repo, t)) => purl_text("github", &[owner], &repo, Some(&t), &[("download_url", url.clone())], &e.subdir),
+            None => generic(&[("download_url", url.clone())]),
+        },
+        _ => generic(&[]),
+    }
+}
+
+/// The purl type, namespace and name of a git repository's URL: `github`
+/// and `bitbucket` for those hosts (lower case, as their purl types
+/// are), `git` with the host first for any other. None for one on this
+/// machine (`file://`).
+fn git_home(url: &str) -> Option<(&'static str, Vec<String>, String)> {
+    let rest = url.split_once("://")?.1;
+    let (authority, path) = rest.split_once('/')?;
+    let host = authority.rsplit('@').next()?.split(':').next()?.to_ascii_lowercase();
+    if host.is_empty() {
+        return None;
+    }
+    let path = path.trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let mut parts: Vec<String> = path.split('/').filter(|p| !p.is_empty()).map(str::to_string).collect();
+    let repo = parts.pop()?;
+    match host.as_str() {
+        "github.com" | "bitbucket.org" if parts.len() == 1 => {
+            let ty = if host == "github.com" { "github" } else { "bitbucket" };
+            Some((ty, vec![parts[0].to_ascii_lowercase()], repo.to_ascii_lowercase()))
+        }
+        _ => Some(("git", std::iter::once(host).chain(parts).collect(), repo)),
+    }
+}
+
+/// The owner, repository and tag of a GitHub release asset's URL
+/// (`https://github.com/<owner>/<repo>/releases/download/<tag>/<file>`).
+pub fn github_release(url: &str) -> Option<(String, String, String)> {
+    let rest = url.strip_prefix("https://github.com/")?;
+    let p: Vec<&str> = rest.split(['?', '#']).next()?.split('/').collect();
+    match p.as_slice() {
+        [owner, repo, "releases", "download", tag, file] if !owner.is_empty() && !repo.is_empty() && !tag.is_empty() && !file.is_empty() => {
+            Some((owner.to_ascii_lowercase(), repo.to_ascii_lowercase(), purl_unescape(tag)))
+        }
+        _ => None,
+    }
+}
+
+/// `%XX` in a URL's part as the bytes they stand for.
+fn purl_unescape(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(v);
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A purl from its parts, each percent-encoded as ECMA-427 says, the
+/// qualifiers sorted by key and `subpath` without its outer slashes.
+pub fn purl_text(ty: &str, namespace: &[String], name: &str, version: Option<&str>, qualifiers: &[(&str, String)], subpath: &str) -> String {
+    let enc = |s: &str, keep: &str| {
+        let mut o = String::new();
+        for b in s.bytes() {
+            if b.is_ascii_alphanumeric() || b"-._~:".contains(&b) || keep.as_bytes().contains(&b) {
+                o.push(b as char);
+            } else {
+                o.push_str(&format!("%{b:02X}"));
+            }
+        }
+        o
+    };
+    let mut s = format!("pkg:{ty}/");
+    for n in namespace {
+        s.push_str(&enc(n, ""));
+        s.push('/');
+    }
+    s.push_str(&enc(name, ""));
+    if let Some(v) = version.filter(|v| !v.is_empty()) {
+        s.push('@');
+        s.push_str(&enc(v, ""));
+    }
+    let mut q: Vec<&(&str, String)> = qualifiers.iter().filter(|(_, v)| !v.is_empty()).collect();
+    q.sort_by_key(|(k, _)| *k);
+    for (i, (k, v)) in q.iter().enumerate() {
+        s.push(if i == 0 { '?' } else { '&' });
+        s.push_str(&format!("{k}={}", enc(v, "/")));
+    }
+    let sub: Vec<String> = subpath.split('/').filter(|p| !p.is_empty() && *p != "." && *p != "..").map(|p| enc(p, "")).collect();
+    if !sub.is_empty() {
+        s.push('#');
+        s.push_str(&sub.join("/"));
+    }
+    s
 }
 
 /// `plugins.lock`: the packages by name (their folder in `plugins/`).
@@ -531,7 +723,7 @@ pub fn lock_from(v: &Value) -> Result<Lock, String> {
     match m.get("format") {
         None | Some(Value::Null) => {}
         Some(f) => match f.as_u64() {
-            Some(n) if n <= LOCK_FORMAT && n >= 1 => {}
+            Some(n) if (1..=LOCK_FORMAT).contains(&n) => {}
             Some(n) if n > LOCK_FORMAT => {
                 return Err(format!(
                     "{LOCK_FILE} is format {n}, newer than GAY Engine {} reads ({LOCK_FORMAT}): update the engine",
@@ -572,12 +764,16 @@ pub fn lock_from(v: &Value) -> Result<Lock, String> {
             return Err(format!("{at}: subdir {subdir:?} should be a folder inside the source"));
         }
         let version = text("version", false)?;
+        let purl = text("purl", false)?;
+        if purl.as_deref().is_some_and(|p| !p.starts_with("pkg:")) {
+            return Err(format!("{at}: purl should be a package URL, pkg:..., got {purl:?}"));
+        }
         let extra: Map<String, Value> = e
             .iter()
-            .filter(|(k, _)| !["source", "resolved", "subdir", "version", "hash"].contains(&k.as_str()))
+            .filter(|(k, _)| !["source", "resolved", "subdir", "version", "hash", "purl"].contains(&k.as_str()))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
-        lock.packages.insert(name.clone(), Entry { source, resolved, subdir, version, hash, extra });
+        lock.packages.insert(name.clone(), Entry { source, resolved, subdir, version, hash, purl, extra });
     }
     Ok(lock)
 }
@@ -639,6 +835,8 @@ impl Lock {
                 s.push_str(&format!("    version: {}\n", y(&json!(v))));
             }
             s.push_str(&format!("    hash: {}\n", y(&json!(e.hash))));
+            let purl = e.purl.clone().unwrap_or_else(|| purl(name, e, None));
+            s.push_str(&format!("    purl: {}\n", y(&json!(purl))));
             for (k, v) in &e.extra {
                 s.push_str(&format!("    {}: {}\n", y(&json!(k)), y(v)));
             }
@@ -716,6 +914,63 @@ mod tests {
     }
 
     #[test]
+    fn github_release_sources_and_their_files() {
+        assert_eq!(
+            parse_source("github:someone/gay-trail@v1.2").unwrap(),
+            Source::GitHub { owner: "someone".into(), repo: "gay-trail".into(), tag: Some("v1.2".into()) }
+        );
+        for s in ["github:someone/gay-trail", "github:someone/gay-trail@latest"] {
+            assert_eq!(parse_source(s).unwrap().text(), "github:someone/gay-trail");
+        }
+        for bad in ["github:someone", "github:a/b/c", "github:../x@v1", "github:a/b@-x", "github:a/b@v 1"] {
+            assert!(parse_source(bad).is_err(), "{bad}");
+        }
+        assert_eq!(name_from_source(&parse_source("github:someone/trail@v1").unwrap()).as_deref(), Some("trail"));
+        let a = |n: &str| json!({"name": n, "browser_download_url": format!("https://github.com/o/r/releases/download/v1/{n}")});
+        let rel = |names: &[&str]| json!({"tag_name": "v1", "assets": names.iter().map(|n| a(n)).collect::<Vec<_>>()});
+        assert!(release_asset(&rel(&["src.zip", "trail-1.0.gay"]), "trail").unwrap().ends_with("/trail-1.0.gay"));
+        assert!(release_asset(&rel(&["trail-1.0.zip", "notes.md"]), "x").unwrap().ends_with("/trail-1.0.zip"));
+        assert!(release_asset(&rel(&["trail-1.0.gay", "geom-1.0.gay"]), "geom").unwrap().ends_with("/geom-1.0.gay"));
+        let e = release_asset(&rel(&["a-1.gay", "b-1.gay"]), "trail").unwrap_err();
+        assert!(e.contains("several") && e.contains("a-1.gay, b-1.gay"), "{e}");
+        assert!(release_asset(&rel(&["notes.md"]), "trail").unwrap_err().contains("pkg pack"));
+    }
+
+    #[test]
+    fn package_urls_say_what_and_where_from() {
+        let e = |source: &str, resolved: &str, subdir: &str, version: Option<&str>| Entry {
+            source: source.into(),
+            resolved: resolved.into(),
+            subdir: subdir.into(),
+            version: version.map(str::to_string),
+            hash: "sha256-x".into(),
+            purl: None,
+            extra: Map::new(),
+        };
+        let gh = e("git+https://github.com/Someone/Gay-Trail.git#v1.2", "git+https://github.com/Someone/Gay-Trail.git#3f2c", "plugins/trail", Some("1.2.0"));
+        assert_eq!(
+            purl("trail", &gh, Some("v1.2")),
+            "pkg:github/someone/gay-trail@v1.2?vcs_url=git%2Bhttps://github.com/Someone/Gay-Trail.git%403f2c#plugins/trail"
+        );
+        assert_eq!(purl("trail", &gh, None), "pkg:github/someone/gay-trail@3f2c#plugins/trail");
+        let bb = e("git+ssh://git@bitbucket.org/team/trail#main", "git+ssh://git@bitbucket.org/team/trail#9a9a", "", None);
+        assert_eq!(purl("trail", &bb, None), "pkg:bitbucket/team/trail@9a9a");
+        let lab = e("git+https://gitlab.example:8443/a/b/trail", "git+https://gitlab.example:8443/a/b/trail#77", "", None);
+        assert_eq!(purl("trail", &lab, Some("v2")), "pkg:git/gitlab.example/a/b/trail@v2?vcs_url=git%2Bhttps://gitlab.example:8443/a/b/trail%4077");
+        let local = e("git+file:///tmp/r#main", "git+file:///tmp/r#abcd", "", Some("1.0"));
+        assert_eq!(purl("trail", &local, None), "pkg:generic/trail@1.0?vcs_url=git%2Bfile:///tmp/r%40abcd");
+        let rel = "https://github.com/Someone/gay-trail/releases/download/v1.2/trail-1.2.gay";
+        assert_eq!(purl("trail", &e(rel, rel, "", Some("1.2")), None), format!("pkg:github/someone/gay-trail@v1.2?download_url={rel}"));
+        let zip = "https://example.org/t.zip";
+        assert_eq!(purl("trail", &e(zip, zip, "", None), None), format!("pkg:generic/trail?download_url={zip}"));
+        assert_eq!(purl("trail", &e("path:../t", "path:../t", "", Some("0.1")), None), "pkg:generic/trail@0.1");
+        let mut reg = e("reg:trail@^1", "https://r.example/f/trail-1.2.0.gay", "", Some("1.2.0"));
+        reg.extra.insert("registry".into(), json!("https://r.example"));
+        assert_eq!(purl("trail", &reg, None), "pkg:gay/trail@1.2.0?repository_url=https://r.example");
+        assert_eq!(purl_text("gay", &[], "a b", Some("1@2"), &[], "/x/../y/"), "pkg:gay/a%20b@1%402#x/y");
+    }
+
+    #[test]
     fn one_top_folder_is_dropped() {
         let f = |ps: &[&str]| ps.iter().map(|p| (p.to_string(), vec![])).collect::<Files>();
         assert_eq!(strip_top(f(&["r-1/a.ys", "r-1/x/b"])), f(&["a.ys", "x/b"]));
@@ -738,11 +993,18 @@ mod tests {
                 subdir: "pkgs/trail".into(),
                 version: Some("1.0".into()),
                 hash: "sha256-abc=".into(),
+                purl: Some("pkg:git/h/r@v1?vcs_url=git%2Bhttps://h/r%400123abcd#pkgs/trail".into()),
                 extra,
             },
         );
         let text = lock.text();
         assert_eq!(parse_lock(&text).unwrap(), lock);
+        // A format 1 lock has no purl: writing it again works one out.
+        let mut old = lock.clone();
+        old.packages.get_mut("trail").unwrap().purl = None;
+        assert!(old.text().contains("    purl: \"pkg:git/h/r@0123abcd#pkgs/trail\"\n"), "{}", old.text());
+        assert!(parse_lock("format: 1\npackages: {}\n").is_ok());
+        assert!(parse_lock("packages: {x: {source: a, hash: sha256-x, purl: nope}}").unwrap_err().contains("purl"));
         assert_eq!(parse_lock("").unwrap(), Lock::default());
         assert!(parse_lock("format: 9\n").unwrap_err().contains("newer"));
         assert!(parse_lock("packages: {x: {source: a}}").unwrap_err().contains("hash"));
