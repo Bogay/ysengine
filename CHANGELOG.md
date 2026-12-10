@@ -16,11 +16,40 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   adds code, scene and data files. **Games** lists every game in `games/`.
 - **`about` config key**: a sentence or two on the game, for game lists such as the studio's.
   Every game in `games/` has one.
+- **SBOM: `gay-engine sbom`.** A CycloneDX 1.6 JSON bill of materials for a
+  game: every plugin it loads (its own, built-in and native) with version,
+  licence, purl, kind and a SHA-256 of its files, the `.wasm` modules and
+  source programs inside them, and GAY Engine with the crates it is built
+  from; `dependencies` say who requires what. `--engine` describes the engine
+  alone, `--web` the browser module. Bundles carry the game's as
+  `sbom.cdx.json`, and releases attach the engine's. The same files give the
+  same SBOM. See docs/plugins.md, "SBOM".
+
+- **GitHub releases, package URLs and plugin capabilities.** `pkg add game
+  github:someone/gay-trail@v1.2` installs the `.gay` file attached to a GitHub
+  release (no `@tag`: the newest), one https download with no git; with a
+  registry it is now the usual way to share a plugin, and `git+https://` is
+  for branches. **Breaking:** `plugins.lock` is format 2: each package has a
+  `purl` (ECMA-427 package URL: `pkg:github/...` with the git tag or release,
+  `pkg:gay/...` from a registry, `pkg:generic/...` otherwise), which older
+  engines refuse; a format 1 lock still reads and gets purls when next
+  written. Built-in and native plugins carry theirs in `engine://notices.yaml`
+  and `engine://packages.yaml`. A capability that a loaded plugin's
+  `plugin.yaml` requires (`physics`, `audio`, ...) is now checked at startup
+  like the game's own, and the error names the plugin. See docs/plugins.md,
+  "Packages" and "Package URLs".
+
 - **Scripts**: `gay-engine script FILE.ys [ARGS..]` runs a YS file as a command-line tool:
   `main` gets the arguments (`ARGV`, `ARGS`, `ENV`, `CWD` too), and files, stdin, fetch and
   the server's other asks go through `asks:` blocks; `say`/`out`/`warn` print, `exit(code)`
   sets the status. `gay-engine lint` takes a script file, and the LSP checks a file whose
   first line runs `gay-engine script`. See docs/scripts.md.
+- **Scripts run programs and have tests**: `run(argv opts)` and `sh(line opts)` run a
+  program to its end (output printed, or `capture`d into the answer; a failing status stops
+  the script unless `check` is false), `spawn`, `wait-for` and `kill` start one and go on.
+  `gay-engine script --test FILE.ys` runs `FILE.test.yaml`: each test's asks get its
+  answers in order, and its exit status, stdout and stderr are checked;
+  `--record FILE.ys ARGS..` runs the script for real and adds the run to that file.
 - **Lint looks inside asks blocks**: names in `asks:` and `for-asks` bodies are checked in
   gay-server apps too.
 - **Plugin names: slash names, `prefix:`, and clashes stop the game.** A

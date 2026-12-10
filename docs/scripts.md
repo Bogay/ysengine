@@ -72,11 +72,91 @@ and says what failed, as an exception would in Python.
 | `remove-tree(path)` | nil (the folder and everything in it; nothing if it isn't there) |
 | `temp-dir()` | the path of a new folder in the system's temp folder |
 | `read-stdin()` | all of the standard input, as text |
+| `run(argv opts)`, `sh(line opts)` | `{"ok" "status"}`, with `"out"` and `"err"` when `capture` |
+| `spawn(argv opts)` | `{"id" "pid"}`, for `wait-for` and `kill` |
+| `wait-for(proc)` | `{"ok" "status"}` when it ends |
+| `kill(proc)` | nil, once it has stopped |
 | `fetch(url ..)`, `sleep(ms)`, `random-hex(n)`, `sha256(text)`, `hmac-sha256(..)`, .. | as in a server (docs/server.md); `fetch` may reach any host |
+
+## Other programs
+
+`run(argv)` runs a program to its end: `argv` is a list, the program and then its arguments
+(no shell, so nothing in them needs quoting). `sh(line)` is `run(["sh" "-c" line])`, for
+pipes and globs. The program's output goes to the script's as it runs.
+
+```yaml
+asks:
+  ask: run(["cargo" "build" "--release"] {"cwd" engine})
+  r =: ask(sh("git rev-parse HEAD" {"capture" true}))
+  say: "built $(trim(r.out))"
+```
+
+Options, a map with text keys:
+
+- `"cwd"`: the folder it runs in. `"env"`: names added to the environment.
+- `"stdin"`: text it reads (else it reads the script's own stdin).
+- `"capture" true`: the answer has `"out"` and `"err"`, the text it printed, and nothing is
+  shown.
+- `"check" false`: a failing status is answered (`{"ok" false "status" 3}`), and a program
+  that can't start answers `{"ok" false "status" -1 "error" ..}`. Without it, either stops
+  the script with status 1, as a failed file ask does, with the program's stderr when it
+  was captured.
+
+A YS string interpolates `$name`, so write a line for the shell that uses its own
+variables in single quotes: `sh('echo $HOME')`.
+
+`spawn(argv opts)` starts a program and goes on; its answer `{"id" "pid"}` goes to
+`wait-for` (its `{"ok" "status"}`) and `kill`. Besides `cwd`, `env` and `stdin`, `"out"`
+and `"err"` name files its output goes to (made new). A spawned program still running when
+the script ends is stopped.
+
+```yaml
+asks:
+  game =: ask(spawn([ge "run" "games/sprout"] {"out" "out/sprout.log"}))
+  ask: sleep(60000)
+  rss =: ask(read-file("/proc/$(game.pid)/status"))
+  ask: kill(game)
+```
 
 Text in and out: `json/load`, `json/dump`, `yaml/load` and `yaml/dump` turn it into data
 and back. The server's storage, blob, channel and password asks are for apps, not
 scripts.
+
+## Tests
+
+`gay-engine script --test FILE.ys` runs the tests in `FILE.test.yaml` beside it (`--test
+FILE.ys NAME` runs those whose name has NAME). A test gives the command line and the
+answers its asks get, in order, and nothing runs for real: no file is read, no program
+started. It passes when the script makes those asks and ends as the test says.
+
+```yaml
+- name: two levels
+  args: [sprout]                       # ARGV; env: {..} and cwd: .. too (empty and "." if left out)
+  answers:
+  - ask: {file: {op: list, path: sprout/maps}}   # optional: what the ask must have
+    answer: [a.txt, b.txt]
+  - answer: "#..#"                     # read-file of a.txt
+  - answer: null                       # write-file
+  - fail: "read sprout/maps/b.txt: No such file or directory (os error 2)"
+  exit: 1                              # the status (0 if left out)
+  out: |                               # stdout, all of it (optional)
+    wrote a.txt
+  err: |                               # stderr (optional)
+    read sprout/maps/b.txt: No such file or directory (os error 2)
+```
+
+- An `ask` checks the keys it lists, as a server test's does (docs/server.md, "Tests"); an
+  `ask-all` is one entry whose answer is the list.
+- `fail: why` makes that ask fail, as a missing file or a program's failing status does:
+  the script stops with status 1 and `why` on stderr.
+- A test fails when an ask has no answer left, an ask doesn't match, answers are left over,
+  or the status or output differ.
+
+`gay-engine script --record FILE.ys ARGS..` runs the script for real and adds the run to
+`FILE.test.yaml` as a test: the arguments, every ask with the answer it got, the status and
+the output. Edit it from there: trim long answers to what matters, drop `ask`s you don't
+care to check. The environment is not recorded (it may hold secrets), so a recorded
+script that reads `ENV` needs the test's `env:`.
 
 ## Checking a script
 

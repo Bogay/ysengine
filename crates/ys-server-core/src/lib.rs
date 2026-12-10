@@ -78,4 +78,5 @@ pub mod password;
 pub mod request;
 pub mod router;
 pub mod script;
+pub mod script_test;
 pub mod sql;

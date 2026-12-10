@@ -28,7 +28,8 @@ from it (`build/notices.rs`).
 
 The native plugins compiled in are listed too, under `plugins:` (and "Native plugins compiled in"
 in the text), each with its version, SPDX licence and any notice it ships (`NativePlugin`'s
-`version`, `license` and `notice`). An engine built with an app's own native plugins
+`version`, `license` and `notice`) and a `purl` (`pkg:gay/<name>@<version>?engine=<engine
+version>`, [plugins.md](plugins.md#package-urls)). An engine built with an app's own native plugins
 (`GAY_PLUGINS`, [plugins.md](plugins.md#a-plugin-of-your-own)) makes its notices again
 while it builds, from the lockfile it builds with, so the app's plugin crates and everything they
 pull in are listed with the rest; so does the browser module (`scripts/build-web.sh`).
@@ -37,7 +38,8 @@ pull in are listed with the rest; so does the browser module (`scripts/build-web
   and `--self` GAY Engine's own license. `--yaml` prints `notices.yaml` (with `--web`, only the
   web export's part).
 - `gay-engine bundle` puts `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` and `THIRD_PARTY_NOTICES.yaml`
-  in every bundle, desktop or web.
+  in every bundle, desktop or web, and `sbom.cdx.json`, the same crates as a CycloneDX SBOM with
+  the game's plugins (`gay-engine sbom`, [plugins.md](plugins.md#sbom)).
 - A game can read the data with `{"fs" "read" "path" "engine://notices.yaml" "as" "yaml"}`, in
   `run`, bundles and the browser (see [fs](prelude/fs.md#the-engines-own-files-engine)).
   The [credits package](plugins/credits.md) shows it as a credits screen in one call,

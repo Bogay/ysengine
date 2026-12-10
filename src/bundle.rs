@@ -201,11 +201,12 @@ fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut 
          {exe_name} run game --record FILE records a session, and\n\
          {exe_name} replay game FILE plays one back.\n\n\
          GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
-         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml).\n"
+         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml); sbom.cdx.json lists the game's plugins and the\n         engine's parts as a CycloneDX SBOM.\n"
     );
     sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::notices().as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::notices_yaml().as_bytes(), false)?;
+    sink.file("sbom.cdx.json", crate::sbom::text(&crate::sbom::game_sbom(&o.game, false)?).as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
 }
 
@@ -526,9 +527,10 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
          To try it locally: python3 -m http.server, then http://localhost:8000/\n\n\
          It runs in current browsers; no special headers are needed.\n\n\
          GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
-         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml).\n"
+         from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml); sbom.cdx.json lists the game's plugins and the\n         engine's parts as a CycloneDX SBOM.\n"
     );
     sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
+    sink.file("sbom.cdx.json", crate::sbom::text(&crate::sbom::game_sbom(game, true)?).as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::web_notices().as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::web_notices_yaml().as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
@@ -1043,6 +1045,7 @@ mod tests {
         // Both notices files, from the same data.
         assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::notices());
         assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::notices_yaml());
+        assert!(fs::read_to_string(out.join("sbom.cdx.json")).unwrap().contains("\"bomFormat\": \"CycloneDX\""));
         let _ = fs::remove_dir_all(&out);
         // Web: the engine's module (ysc in it) and no ys.wasm, when it is built.
         if find_engine_pkg().is_none() {
@@ -1056,6 +1059,7 @@ mod tests {
         assert!(!out.join("ys-gz.wasm").exists() && !out.join("src/prelude.clj").exists());
         assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::web_notices());
         assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::web_notices_yaml());
+        assert!(fs::read_to_string(out.join("sbom.cdx.json")).unwrap().contains("wasm-bindgen"));
         let html = fs::read_to_string(out.join("index.html")).unwrap();
         assert!(!html.contains("ysweb-wasm") && !html.contains("ysweb-runtime"), "{html}");
         let _ = fs::remove_dir_all(&out);

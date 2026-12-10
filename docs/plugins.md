@@ -93,7 +93,10 @@ A game names only the plugins it uses itself. What they need comes along:
   least the newest version any plugin asks for; if it isn't, the error names
   every plugin that asked.
 - A manifest's `requires:` can name capabilities (`physics`) and native
-  plugins too, like config's.
+  plugins too, like config's. A capability a loaded plugin requires gets
+  the same check at startup as one the game names: on an engine or browser
+  without it, the game stops with an error that names the plugin that asked
+  (and the browser loads `web/physics` for a plugin that needs `physics`).
 - **What a dependency can't turn on.** A `kind: source` or `kind: wasm`
   plugin, and a native plugin, load only when the game's own `requires:`
   names it: a plugin you add can't start a program or load native code the
@@ -231,11 +234,12 @@ folder, so a game with packages runs the same on the desktop, in the browser,
 in a bundle and in a replay, with no network.
 
 ```bash
-gay-engine pkg add games/mygame git+https://github.com/someone/gay-trail#v1.2
+gay-engine pkg add games/mygame github:someone/gay-trail@v1.2   # the .gay file of a GitHub release
+gay-engine pkg add games/mygame reg:trail@^1.2        # the newest 1.x from a registry (below)
+gay-engine pkg add games/mygame git+https://github.com/someone/gay-trail#main
 gay-engine pkg add games/mygame git+https://github.com/someone/tools#main --subdir plugins/trail
 gay-engine pkg add games/mygame https://example.org/trail-1.2.gay --hash sha256-...
 gay-engine pkg add games/mygame ../shared/trail       # a folder, or a .gay file
-gay-engine pkg add games/mygame reg:trail@^1.2        # the newest 1.x from a registry (below)
 gay-engine pkg pack plugins/trail                     # writes trail-1.2.gay to share
 gay-engine pkg list games/mygame      # each plugin: version, where from, [changed] / [missing], who requires it
 gay-engine pkg update games/mygame    # every package (or name some) to the newest of its branch or tag
@@ -245,14 +249,15 @@ gay-engine pkg install games/mygame   # fetch the locked version of any missing 
 gay-engine pkg remove games/mygame trail
 ```
 
-Sources:
+Sources, the first two the usual ones:
 
 | source | what it fetches |
 | --- | --- |
+| `github:someone/gay-trail@v1.2` | the package file of the GitHub release tagged `v1.2` (no `@tag`, or `@latest`: the newest release): its one `.gay` asset, else its one `.zip` or `.tgz`; with several, the one named after the repository (`gay-trail-1.2.gay`), else an error that lists them (add that one by its URL). One download over https, no git needed. The lock keeps the asset's URL as `resolved`; `pkg update` looks for a newer release only for a source without a tag. `GITHUB_TOKEN`, when set, raises GitHub's limit of 60 lookups an hour; `GAY_GITHUB_API` names another API server (GitHub Enterprise). A private repository's releases need `git+https://` instead. |
+| `reg:trail@^1.2` | the newest version of `trail` in a registry that fits the range, and what it `requires` (below). |
 | `git+https://host/repo#ref` | a branch, tag or commit (the default branch without `#ref`) of a git repository; `git+ssh://` and `git+file://` too (`git+http://` only from this machine). Runs your `git`, so private repositories work with your own credentials; with `--subdir`, only that folder is read. Files come out as committed, whatever your `core.autocrlf`, so the hash is the same on every machine. |
 | `https://host/file.gay` (or `.zip`, `.tgz`, `.tar.gz`) | an archive, such as a GitHub release asset. A `.gay` file is a zip, made by `pkg pack`. One folder at the top of it (`trail-1.2/`, npm's `package/`) is dropped. `http://` only from this machine, and an `https://` download never follows a redirect to `http://`. |
 | `path:../shared/trail`, or just the folder or file | a folder or a `.gay` (or other archive) on this machine, written in the lock from the game's folder. |
-| `reg:trail@^1.2` | the newest version of `trail` in a registry that fits the range, and what it `requires` (below). |
 
 What a package requires comes with it. A built-in plugin, a capability or a
 native plugin needs nothing, and a folder the game already has is kept. Any
@@ -267,7 +272,10 @@ them, and `(off: not in requires:)` beside a folder nothing turns on.
 To share a plugin, `gay-engine pkg pack <plugin-folder>` checks its manifest
 and writes `<name>-<version>.gay` (`--out` names another file): a zip of the
 folder under `<name>-<version>/`, the same bytes every time for the same files.
-It prints the files' hash, which others can pass to `pkg add --hash`.
+It prints the files' hash, which others can pass to `pkg add --hash`. On
+GitHub: tag the release, `pkg pack`, and attach the `.gay` to the release;
+others then add it with `github:<you>/<repo>@<tag>`. `git+https://` is for
+what has no release yet, such as a branch.
 
 ### The `.gay` file
 
@@ -303,20 +311,66 @@ or a `-1.2` version); `--name` gives one.
 
 The lock keeps, for each package, the `source` you asked for, what it
 `resolved` to (the exact commit, so `install` gets the same files on another
-machine), the `subdir`, the package's `version` and a `hash` of its files
+machine), the `subdir`, the package's `version`, a `hash` of its files
 (`sha256-...`: SHA-256 over every file's path and bytes in path order, the
-same however the files were fetched):
+same however the files were fetched) and its `purl` ([below](#package-urls)):
 
 ```yaml
 # plugins.lock
-format: 1
+format: 2
 packages:
   "trail":
     source: "git+https://github.com/someone/gay-trail#v1.2"
     resolved: "git+https://github.com/someone/gay-trail#3f2c9a0e..."
     version: "1.2"
     hash: "sha256-evMxv6q9BKSA3GHdDhX2/TzATXXbXEeoqOoDCAStVsE="
+    purl: "pkg:github/someone/gay-trail@v1.2?vcs_url=git%2Bhttps://github.com/someone/gay-trail%403f2c9a0e..."
 ```
+
+A format 1 lock (no `purl`) still reads; the next `pkg` command that writes
+it adds each purl, without the git tag (an old git entry gets its commit as
+the version until `pkg update` fetches it again).
+
+### Package URLs
+
+Each package's `purl` is its [package URL](https://github.com/package-url/purl-spec)
+(ECMA-427): one line that says what it is and where it came from, for
+notices, SBOMs and vulnerability scanners. It is only an output: `source` is
+what fetches. The type says where from:
+
+| Plugin from | purl |
+| --- | --- |
+| a registry | `pkg:gay/trail@1.2.0?repository_url=https://registry.example` |
+| a GitHub release | `pkg:github/someone/gay-trail@v1.2?download_url=https://github.com/.../trail-1.2.gay` |
+| git on GitHub or Bitbucket, by tag | `pkg:github/someone/gay-trail@v1.2?vcs_url=git%2Bhttps://github.com/someone/gay-trail%40<commit>#plugins/trail` |
+| the same, by branch or commit | `pkg:github/someone/gay-trail@<commit>#plugins/trail` |
+| git on another host | `pkg:git/<host>/<path>/<repo>@...`, the same way |
+| any other archive, a folder, git on this machine | `pkg:generic/trail@1.2`, with `download_url` or `vcs_url` |
+| a built-in or native plugin | `pkg:gay/hex@1.0?engine=0.4.0` |
+
+`--subdir` becomes the `#subpath`. Built-in and native plugins list theirs in
+`engine://packages.yaml` and `engine://notices.yaml`. `gay` is not a
+registered purl type yet.
+
+### SBOM
+
+`gay-engine sbom <game>` prints a [CycloneDX](https://cyclonedx.org/) 1.6
+JSON software bill of materials (`--out FILE` writes it): every plugin the
+game loads, its own and the built-in and native ones it requires, each with
+its version, licence, purl, kind (`gay:kind`), where it came from
+(`gay:from`: `local`, `package`, `built-in` or `native`) and the SHA-256 of
+its files (for a package, the lock's `hash` in hex); a plugin's `.wasm`
+module and a source plugin's program files with their own SHA-256; and GAY
+Engine with the third-party crates and files it is built from
+(notices.yaml; `--web`: the browser module's). `dependencies` says who
+requires what, starting from the game. The same files give the same SBOM:
+there is no timestamp, and the serial number comes from the content.
+
+`gay-engine bundle` puts the game's SBOM in every bundle as `sbom.cdx.json`,
+and `gay-engine sbom --engine` (`--web`) describes the engine alone; each
+release has both as `gay-engine-<version>.cdx.json` and
+`gay-engine-<version>-web.cdx.json`. Matching an SBOM against vulnerability
+databases (OSV) is for later.
 
 Rules worth knowing:
 
@@ -332,7 +386,8 @@ Rules worth knowing:
   `requires` that the game doesn't have yet; add them with `pkg add` too (a
   `reg:` package brings them from its registry).
 - **A package is plain files:** no links, at most 10,000 files and 64 MB.
-- `npm:` and `oci://` sources are reserved for later engines, which will name
+- `npm:` and `oci://` sources (`oci://` would take packages from ghcr.io and
+  other OCI registries) are reserved for later engines, which will name
   what they can't fetch.
 
 ### Registries

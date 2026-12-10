@@ -56,6 +56,9 @@ mod package;
 #[path = "../../ys-server-core/src/config.rs"]
 #[allow(dead_code)]
 mod server_config;
+#[path = "../../ys-server-core/src/script_test.rs"]
+#[allow(dead_code)]
+mod script_test;
 #[path = "../../ys-server-core/src/router.rs"]
 #[allow(dead_code)]
 mod router;
@@ -223,6 +226,10 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::ServerTest => {
             let Some(d) = yaml(data) else { return Ok(()) };
             let _ = server_config::check_tests("t.yaml", &d);
+        }
+        InputKind::ScriptTest => {
+            let Some(d) = yaml(data) else { return Ok(()) };
+            let _ = script_test::check_tests("t.test.yaml", &d);
         }
         InputKind::ServerRequest => server_request(data)?,
         InputKind::ServerCookies => server_cookies(data)?,
@@ -486,6 +493,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Jwks => vec![],
         InputKind::TlsPem => glob(&["crates/gay-server/tests/tls"], &["pem"]),
         InputKind::ServerBundle => vec![],
+        InputKind::ScriptTest => glob(&["crates/ys-server-core/tests/scripts"], &["yaml"]),
     });
     out
 }
@@ -1152,11 +1160,20 @@ fn plugin(data: &[u8]) -> Result<(), Finding> {
     })
 }
 
-/// `plugins.lock`: a lock that reads must write back the same.
+/// `plugins.lock`: a lock that reads must write back the same (an entry
+/// without a purl gets one when written, so compare them without).
 fn package_lock(data: &[u8]) -> Result<(), Finding> {
     let Some(text) = std::str::from_utf8(data).ok() else { return Ok(()) };
     let Ok(lock) = package::parse_lock(text) else { return Ok(()) };
-    let again = package::parse_lock(&lock.text()).map_err(|e| Finding(format!("a lock that read fails once written: {e}\n{}", lock.text())))?;
+    let mut again = package::parse_lock(&lock.text()).map_err(|e| Finding(format!("a lock that read fails once written: {e}\n{}", lock.text())))?;
+    if again.text() != lock.text() {
+        return Err(Finding(format!("a lock writes different text once read back:\n{}", lock.text())));
+    }
+    for (name, e) in again.packages.iter_mut() {
+        if lock.packages.get(name).is_some_and(|l| l.purl.is_none()) {
+            e.purl = None;
+        }
+    }
     if again != lock {
         return Err(Finding(format!("a lock reads back different once written:\n{}", lock.text())));
     }

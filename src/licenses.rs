@@ -133,6 +133,8 @@ mod tests {
         let names: Vec<&str> = d["plugins"].as_sequence().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
         assert_eq!(names.len(), ysc_host::plugins::all().len());
         assert!(names.contains(&"spatial"), "{names:?}");
+        let spatial = d["plugins"].as_sequence().unwrap().iter().find(|p| p["name"].as_str() == Some("spatial")).unwrap();
+        assert!(spatial["purl"].as_str().unwrap().starts_with("pkg:gay/spatial@"), "{spatial:?}");
         let text = notices();
         assert!(text.contains("######## Native plugins compiled in"));
         assert!(text.contains("======== avg ") && text.contains("avgc"), "avg's notice is in the text");

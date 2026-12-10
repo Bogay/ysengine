@@ -17,9 +17,10 @@
 //!
 //! A package is copied into `plugins/<name>/` and recorded in
 //! `plugins.lock` (src/package.rs): nothing is fetched while a game runs.
-//! Sources are `git+https://host/repo#ref` (git runs, so any host and your
-//! own credentials work), an `https://` `.zip` or `.tgz`, a folder, or
-//! `reg:name@range` from a registry (src/registry.rs). No
+//! Sources are `github:owner/repo@tag` (a GitHub release's `.gay` file),
+//! `reg:name@range` from a registry (src/registry.rs), `git+https://host/repo#ref`
+//! (git runs, so any host and your own credentials work), an `https://`
+//! `.gay`, `.zip` or `.tgz`, or a folder. No
 //! package code runs while installing: there are no install or build
 //! scripts.
 
@@ -46,9 +47,10 @@ const USAGE: &str = "usage:
   gay-engine pkg publish <plugin-dir> [--registry URL]    (token: pkg login, or GAY_REGISTRY_TOKEN)
   gay-engine pkg login <registry>                         (reads the API token from standard input)
 --editor in place of <game-dir>: the editor's own plugins, which every gay-engine edit loads
-sources: git+https://host/repo#tag-branch-or-commit, git+ssh://..., git+file://...,
-         https://host/file.gay, .zip or .tgz, path:DIR, a folder or a .gay file,
-         reg:name@^1.2 from a registry (--registry, GAY_REGISTRY or plugins.yaml registry:)";
+sources: github:owner/repo@tag (a GitHub release's .gay file; no @tag: the newest release),
+         reg:name@^1.2 from a registry (--registry, GAY_REGISTRY or plugins.yaml registry:),
+         git+https://host/repo#tag-branch-or-commit, git+ssh://..., git+file://...,
+         https://host/file.gay, .zip or .tgz, path:DIR, a folder or a .gay file";
 
 /// The most bytes an archive download may be.
 const MAX_DOWNLOAD: u64 = 64 << 20;
@@ -275,7 +277,7 @@ fn write_lock(game: &Path, lock: &Lock) -> Result<()> {
 
 /// The files in a folder, by `/`-separated path, leaving out `.git`.
 /// Links are refused: a package is plain files.
-fn read_tree(dir: &Path) -> Result<Files> {
+pub fn read_tree(dir: &Path) -> Result<Files> {
     fn walk(root: &Path, dir: &Path, out: &mut Files, total: &mut u64) -> Result<()> {
         let mut entries: Vec<_> = fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?.collect::<Result<_, _>>()?;
         entries.sort_by_key(|e| e.file_name());
@@ -389,9 +391,9 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// Fetch `rev` (or the default branch) of a git repository: its files and
-/// the exact commit.
-fn fetch_git(url: &str, rev: Option<&str>, subdir: &str) -> Result<(Files, String)> {
+/// Fetch `rev` (or the default branch) of a git repository: its files, the
+/// exact commit, and `rev` again when it is a tag (for the purl).
+fn fetch_git(url: &str, rev: Option<&str>, subdir: &str) -> Result<(Files, String, Option<String>)> {
     if url.starts_with("http://") {
         check_https(url)?;
     }
@@ -401,21 +403,28 @@ fn fetch_git(url: &str, rev: Option<&str>, subdir: &str) -> Result<(Files, Strin
     let want = rev.unwrap_or("HEAD");
     // A shallow fetch of just that ref (or commit, which most hosts allow);
     // otherwise everything, then look the ref up.
-    let commit = match git(d, &["fetch", "-q", "--depth", "1", "--", url, want]) {
-        Ok(_) => git(d, &["rev-parse", "FETCH_HEAD^{commit}"])?,
+    let (commit, tag) = match git(d, &["fetch", "-q", "--depth", "1", "--", url, want]) {
+        Ok(_) => {
+            // FETCH_HEAD says what the name was: "<commit>\t\ttag 'v1.2' of <url>".
+            let head = fs::read_to_string(d.join(".git/FETCH_HEAD")).unwrap_or_default();
+            let tag = rev.filter(|r| head.contains(&format!("\ttag '{r}' of ")));
+            (git(d, &["rev-parse", "FETCH_HEAD^{commit}"])?, tag)
+        }
         Err(shallow) => {
             git(d, &["fetch", "-q", "--tags", "--", url, "+refs/heads/*:refs/remotes/origin/*"])
                 .map_err(|e| anyhow!("{e}\n(before that: {shallow})"))?;
             let try_ref = |r: &str| git(d, &["rev-parse", "--verify", "-q", &format!("{r}^{{commit}}")]);
-            try_ref(want)
+            let tag = rev.filter(|r| try_ref(&format!("refs/tags/{r}")).is_ok());
+            let commit = try_ref(want)
                 .or_else(|_| try_ref(&format!("origin/{want}")))
-                .map_err(|_| anyhow!("{url} has no branch, tag or commit {want}"))?
+                .map_err(|_| anyhow!("{url} has no branch, tag or commit {want}"))?;
+            (commit, tag)
         }
     };
     // The files as committed, whatever this machine's line-ending settings,
     // so the hash is the same on every machine.
     git(d, &["-c", "advice.detachedHead=false", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "checkout", "-q", &commit])?;
-    Ok((read_sub(d, subdir)?, commit))
+    Ok((read_sub(d, subdir)?, commit, tag.map(str::to_string)))
 }
 
 /// The files of `subdir` (all of `dir` for "") of a folder: only that
@@ -475,6 +484,45 @@ fn fetch_archive(url: &str) -> Result<Files> {
     })
 }
 
+/// The URL of the package file in a GitHub release: the release with
+/// `tag`, or the newest. `GAY_GITHUB_API` names another API server (a
+/// GitHub Enterprise one, or a test's); `GITHUB_TOKEN`, when set, is sent
+/// along, for its higher rate limit.
+fn github_asset(owner: &str, repo: &str, tag: Option<&str>) -> Result<String> {
+    let api = std::env::var("GAY_GITHUB_API").unwrap_or_else(|_| "https://api.github.com".into());
+    let api = api.trim_end_matches('/');
+    let url = match tag {
+        Some(t) => format!("{api}/repos/{owner}/{repo}/releases/tags/{t}"),
+        None => format!("{api}/repos/{owner}/{repo}/releases/latest"),
+    };
+    check_https(&url)?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(60)))
+        .user_agent(format!("gay-engine/{}", crate::version::VERSION))
+        .https_only(url.starts_with("https://"))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut req = agent.get(&url).header("Accept", "application/vnd.github+json");
+    if let Ok(t) = std::env::var("GITHUB_TOKEN")
+        && !t.is_empty()
+    {
+        req = req.header("Authorization", &format!("Bearer {t}"));
+    }
+    let mut resp = req.call().map_err(|e| anyhow!("{url}: {e}"))?;
+    let status = resp.status().as_u16();
+    let body = resp.body_mut().with_config().limit(1 << 20).read_to_vec().map_err(|e| anyhow!("{url}: {e}"))?;
+    let which = tag.map(|t| format!("release {t}")).unwrap_or_else(|| "a release".into());
+    match status {
+        200 => {}
+        404 => bail!("{owner}/{repo} has no {which} on GitHub (a private repository needs git+https:// and your own credentials)"),
+        403 | 429 => bail!("GitHub said no ({status}): too many requests without a token? Set GITHUB_TOKEN, or try again later"),
+        s => bail!("{url}: GitHub answered {s}"),
+    }
+    let crate::load::Json(v) = load::<crate::load::Json>(&body[..]).map_err(|e| anyhow!("{url}: {e}"))?;
+    package::release_asset(&v, repo).map_err(|e| anyhow!("{owner}/{repo} {e}"))
+}
+
 /// An archive's files with its one top folder dropped. A `.gay` from a
 /// newer engine (a newer `gay-package` zip comment) is refused by name.
 fn unpack(bytes: &[u8]) -> Result<Files> {
@@ -498,14 +546,18 @@ fn source_dir(game: &Path, path: &str) -> PathBuf {
 /// A `.gay/` folder is never part of a package: an archive's index is
 /// checked and then left out, a folder's or repository's (maybe stale) is
 /// only left out.
-fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String)> {
+fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String, Option<String>)> {
     let at = |e: anyhow::Error| anyhow!("{}: {e}", src.text());
     let (files, resolved) = match src {
         Source::Git { url, rev } => {
-            let (files, commit) = fetch_git(url, rev.as_deref(), subdir).map_err(at)?;
-            return Ok((package::split_meta(files).0, format!("git+{url}#{commit}")));
+            let (files, commit, tag) = fetch_git(url, rev.as_deref(), subdir).map_err(at)?;
+            return Ok((package::split_meta(files).0, format!("git+{url}#{commit}"), tag));
         }
         Source::Archive { url } => (fetch_archive(url)?, url.clone()),
+        Source::GitHub { owner, repo, tag } => {
+            let url = github_asset(owner, repo, tag.as_deref()).map_err(at)?;
+            (fetch_archive(&url)?, url)
+        }
         Source::Registry { .. } => bail!("{}: a registry source resolves to a file first (pkg add does that)", src.text()),
         Source::Path { path } => {
             let d = source_dir(game, path);
@@ -516,7 +568,7 @@ fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String)> {
                 }
                 (unpack(&bytes).map_err(|e| anyhow!("{}: {e}", d.display()))?, src.text())
             } else if d.is_dir() {
-                return Ok((package::split_meta(read_sub(&d, subdir).map_err(at)?).0, src.text()));
+                return Ok((package::split_meta(read_sub(&d, subdir).map_err(at)?).0, src.text(), None));
             } else {
                 bail!("{}: no such folder or archive", d.display());
             }
@@ -529,7 +581,7 @@ fn fetch(game: &Path, src: &Source, subdir: &str) -> Result<(Files, String)> {
     if let Some(i) = index {
         package::check_index(&i, &files).map_err(|e| anyhow!("{}: {e}", src.text()))?;
     }
-    Ok((files, resolved))
+    Ok((files, resolved, None))
 }
 
 /// What a resolved source fetches again: the exact commit or archive.
@@ -619,13 +671,13 @@ fn add_deps(game: &Path, name: &str, m: Option<&Value>, src: &Source, subdir: &s
             _ => None,
         };
         if let Some((from, sub)) = beside
-            && let Ok((files, resolved)) = fetch(game, &from, &sub)
+            && let Ok((files, resolved, tag)) = fetch(game, &from, &sub)
             && let Ok((got, dm)) = manifest(&files, Some(r), None)
             && got == r
         {
             let hash = package::tree_hash(&files);
-            let e = Entry { source: from.text(), resolved: resolved.clone(), subdir: sub.clone(), version: None, hash, extra: Default::default() };
-            let version = put_in(game, r, &files, dm.as_ref(), e, false)?;
+            let e = Entry { source: from.text(), resolved: resolved.clone(), subdir: sub.clone(), version: None, hash, purl: None, extra: Default::default() };
+            let version = put_in(game, r, &files, dm.as_ref(), e, tag.as_deref(), false)?;
             println!("added {r}{} from {resolved} (required by {name})", version.map(|v| format!(" {v}")).unwrap_or_default());
             add_deps(game, r, dm.as_ref(), &from, &sub, seen)?;
             continue;
@@ -724,7 +776,7 @@ fn add(game: &Path, src_text: &str, o: Opts) -> Result<()> {
     if !subdir.is_empty() && !safe_path(&subdir) {
         bail!("--subdir {subdir:?} should be a folder inside the source, such as plugins/trail");
     }
-    let (files, resolved) = fetch(game, &src, &subdir)?;
+    let (files, resolved, tag) = fetch(game, &src, &subdir)?;
     let (name, m) = manifest(&files, package::name_from_source(&src).as_deref(), o.name.as_deref())?;
     let hash = package::tree_hash(&files);
     if let Some(want) = &o.hash
@@ -732,7 +784,7 @@ fn add(game: &Path, src_text: &str, o: Opts) -> Result<()> {
     {
         bail!("{name}: the files' hash is {hash}, not {want}: the source changed, or it isn't the package you meant");
     }
-    let version = put_in(game, &name, &files, m.as_ref(), Entry { source: src.text(), resolved: resolved.clone(), subdir, version: None, hash, extra: Default::default() }, o.force)?;
+    let version = put_in(game, &name, &files, m.as_ref(), Entry { source: src.text(), resolved: resolved.clone(), subdir, version: None, hash, purl: None, extra: Default::default() }, tag.as_deref(), o.force)?;
     println!("added {name}{} from {resolved}", version.map(|v| format!(" {v}")).unwrap_or_default());
     let subdir = read_lock(game)?.packages.get(&name).map(|e| e.subdir.clone()).unwrap_or_default();
     add_deps(game, &name, m.as_ref(), &src, &subdir, &mut Default::default())?;
@@ -741,9 +793,10 @@ fn add(game: &Path, src_text: &str, o: Opts) -> Result<()> {
 
 /// Write a fetched package into `plugins/<name>/` and its entry (version
 /// from the manifest; `extra` kept from an old entry when it has none) into
-/// the lock. A folder `pkg` didn't put there, or changed since, needs
-/// `force`. The version.
-fn put_in(game: &Path, name: &str, files: &Files, m: Option<&Value>, mut e: Entry, force: bool) -> Result<Option<String>> {
+/// the lock, with its purl (`tag`: the git tag it came from, if one). A
+/// folder `pkg` didn't put there, or changed since, needs `force`. The
+/// version.
+fn put_in(game: &Path, name: &str, files: &Files, m: Option<&Value>, mut e: Entry, tag: Option<&str>, force: bool) -> Result<Option<String>> {
     let mut lock = read_lock(game)?;
     let target = game.join("plugins").join(name);
     if target.exists() && !force {
@@ -762,6 +815,7 @@ fn put_in(game: &Path, name: &str, files: &Files, m: Option<&Value>, mut e: Entr
             e.extra.entry(k.clone()).or_insert_with(|| v.clone());
         }
     }
+    e.purl = Some(package::purl(name, &e, tag));
     let version = e.version.clone();
     lock.packages.insert(name.to_string(), e);
     write_lock(game, &lock)?;
@@ -773,7 +827,7 @@ fn put_in(game: &Path, name: &str, files: &Files, m: Option<&Value>, mut e: Entr
 /// and where it resolved to.
 fn fetch_published(game: &Path, reg: &crate::registry::Reg, name: &str, p: &package::Published, want: Option<&str>) -> Result<(Files, Option<Value>, String)> {
     let src = crate::registry::file_source(reg, p)?;
-    let (files, resolved) = fetch(game, &src, "")?;
+    let (files, resolved, _) = fetch(game, &src, "")?;
     let hash = package::tree_hash(&files);
     if hash != p.hash {
         bail!("{name} {}: {resolved} gives files with hash {hash}, but the registry lists {}: it changed after it was published", p.version, p.hash);
@@ -805,8 +859,8 @@ fn add_reg(game: &Path, name: &str, range: &str, reg: &crate::registry::Reg, for
     let source = Source::Registry { name: name.to_string(), range: range.to_string() }.text();
     let mut extra = serde_json::Map::new();
     extra.insert("registry".into(), Value::String(reg.text()));
-    let e = Entry { source, resolved: resolved.clone(), subdir: String::new(), version: None, hash: p.hash.clone(), extra };
-    put_in(game, name, &files, m.as_ref(), e, force)?;
+    let e = Entry { source, resolved: resolved.clone(), subdir: String::new(), version: None, hash: p.hash.clone(), purl: None, extra };
+    put_in(game, name, &files, m.as_ref(), e, None, force)?;
     let why = by.map(|b| format!(" (required by {b})")).unwrap_or_default();
     println!("added {name} {} from {}{why}", p.version, reg.text());
     add_requires(game, name, p, reg, seen)
@@ -865,14 +919,16 @@ fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
             write_package(game, &name, &files)?;
             let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
             println!("updated {name}{} -> {} ({resolved})", e.version.as_ref().map(|v| format!(" {v}")).unwrap_or_default(), p.version);
-            lock.packages.insert(name.clone(), Entry { resolved, version, hash: p.hash.clone(), ..e });
+            let mut e = Entry { resolved, version, hash: p.hash.clone(), ..e };
+            e.purl = Some(package::purl(&name, &e, None));
+            lock.packages.insert(name.clone(), e);
             write_lock(game, &lock)?;
             let mut seen = lock.packages.keys().cloned().collect();
             add_requires(game, &name, p, &reg, &mut seen)?;
             lock = read_lock(game)?;
             continue;
         }
-        let (files, resolved) = fetch(game, &src, &e.subdir)?;
+        let (files, resolved, tag) = fetch(game, &src, &e.subdir)?;
         let (got, m) = manifest(&files, Some(&name), None)?;
         if got != name {
             bail!("{name}: the new version calls itself {got} in its plugin.yaml");
@@ -891,7 +947,9 @@ fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
             format_args!(" ({resolved})")
         );
         let subdir = e.subdir.clone();
-        lock.packages.insert(name.clone(), Entry { resolved, version, hash, ..e });
+        let mut e = Entry { resolved, version, hash, ..e };
+        e.purl = Some(package::purl(&name, &e, tag.as_deref()));
+        lock.packages.insert(name.clone(), e);
         write_lock(game, &lock)?;
         let mut seen = lock.packages.keys().filter(|k| **k != name).cloned().collect();
         add_deps(game, &name, m.as_ref(), &src, &subdir, &mut seen)?;
@@ -907,7 +965,7 @@ fn install(game: &Path) -> Result<()> {
         if game.join("plugins").join(name).is_dir() {
             continue;
         }
-        let (files, _) = fetch(game, &resolved_source(e)?, &e.subdir)?;
+        let (files, ..) = fetch(game, &resolved_source(e)?, &e.subdir)?;
         let hash = package::tree_hash(&files);
         if hash != e.hash {
             bail!("{name}: {} gives files with hash {hash}, but {LOCK_FILE} says {}: it changed since it was locked", e.resolved, e.hash);
@@ -1250,7 +1308,7 @@ fn show(src_text: &str, subdir: &str) -> Result<()> {
         }
         _ => false,
     };
-    let (raw, resolved) = fetch(here, &src, subdir)?;
+    let (raw, resolved, _) = fetch(here, &src, subdir)?;
     let (name, m) = manifest(&raw, package::name_from_source(&src).as_deref(), None)?;
     let s = |k: &str| m.as_ref().and_then(|m| m.get(k)).and_then(Value::as_str).map(str::to_string);
     print!("{name}");
@@ -1463,6 +1521,8 @@ mod tests {
         run(args(&["add", gs, &url, "--subdir", "pkgs/trail"])).unwrap();
         let first = read_lock(&g.0).unwrap().packages["trail"].clone();
         assert_eq!(first.subdir, "pkgs/trail");
+        let commit = first.resolved.rsplit('#').next().unwrap();
+        assert_eq!(first.purl, Some(format!("pkg:generic/trail@1.0?vcs_url=git%2Bfile://{}%40{commit}", r.display())));
         assert!(first.resolved.len() > url.len(), "{}", first.resolved);
         // A new commit on the branch: update moves to it.
         pkg_dir(&r.join("pkgs"), "trail", "1.1");
@@ -1474,7 +1534,10 @@ mod tests {
         assert!(fs::read_to_string(g.0.join("plugins/trail/05-trail.ys")).unwrap().contains("1.1"));
         // A tag works too, and install fetches the locked commit.
         run(args(&["add", gs, &format!("git+file://{}#v1", r.display()), "--subdir", "pkgs/trail", "--force"])).unwrap();
-        assert_eq!(read_lock(&g.0).unwrap().packages["trail"].version.as_deref(), Some("1.0"));
+        let tagged = read_lock(&g.0).unwrap().packages["trail"].clone();
+        assert_eq!(tagged.version.as_deref(), Some("1.0"));
+        assert!(tagged.purl.as_deref().is_some_and(|p| p.starts_with("pkg:generic/trail@v1?")), "{:?}", tagged.purl);
+        assert!(fs::read_to_string(g.0.join(LOCK_FILE)).unwrap().contains("    purl: \"pkg:generic/trail@v1?"));
         fs::remove_dir_all(g.0.join("plugins/trail")).unwrap();
         run(args(&["install", gs])).unwrap();
         run(args(&["verify", gs])).unwrap();
@@ -1557,6 +1620,51 @@ mod tests {
         assert!(g.0.join("plugins/trail/05-trail.ys").is_file());
         assert_eq!(read_lock(&g.0).unwrap().packages["trail"].version.as_deref(), Some("1.2"));
         assert!(check_https("http://example.org/x.zip").is_err());
+    }
+
+    #[test]
+    fn a_github_release_gives_its_gay_file() {
+        let src = TempDir::new().unwrap();
+        let d = pkg_dir(&src.0, "trail", "1.2");
+        let out = src.0.join("trail-1.2.gay");
+        run(args(&["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        let gay = fs::read(&out).unwrap();
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", server.local_addr().unwrap().port());
+        let release = serde_json::json!({"tag_name": "v1.2", "assets": [
+            {"name": "notes.txt", "browser_download_url": format!("{base}/dl/notes.txt")},
+            {"name": "trail-1.2.gay", "browser_download_url": format!("{base}/dl/trail-1.2.gay")}]})
+        .to_string();
+        let t = std::thread::spawn(move || {
+            for _ in 0..3 {
+                let (mut s, _) = server.accept().unwrap();
+                let mut buf = [0u8; 4096];
+                let n = std::io::Read::read(&mut s, &mut buf).unwrap();
+                let head = String::from_utf8_lossy(&buf[..n]).to_string();
+                let (status, body) = if head.starts_with("GET /repos/someone/trail/releases/tags/v1.2 ") {
+                    ("200 OK", release.clone().into_bytes())
+                } else if head.starts_with("GET /dl/trail-1.2.gay ") {
+                    ("200 OK", gay.clone())
+                } else {
+                    ("404 Not Found", b"{}".to_vec())
+                };
+                write!(s, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                s.write_all(&body).unwrap();
+            }
+        });
+        // SAFETY: only this test reads GAY_GITHUB_API.
+        unsafe { std::env::set_var("GAY_GITHUB_API", &base) };
+        let g = game();
+        let gs = g.0.to_str().unwrap();
+        run(args(&["add", gs, "github:someone/trail@v1.2"])).unwrap();
+        let e = read_lock(&g.0).unwrap().packages["trail"].clone();
+        assert_eq!((e.source.as_str(), e.version.as_deref()), ("github:someone/trail@v1.2", Some("1.2")));
+        assert_eq!(e.resolved, format!("{base}/dl/trail-1.2.gay"));
+        let e = run(args(&["add", gs, "github:someone/trail@v9", "--force"])).unwrap_err();
+        assert!(e.to_string().contains("has no release v9"), "{e}");
+        unsafe { std::env::remove_var("GAY_GITHUB_API") };
+        t.join().unwrap();
+        assert!(g.0.join("plugins/trail/05-trail.ys").is_file());
     }
 
     #[test]
