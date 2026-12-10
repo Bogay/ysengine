@@ -1,0 +1,95 @@
+!ys-0
+
+# Tests for asks blocks (docs/server.md, "Asks blocks"): gay-server test crates/gay-server/tests/asks-app
+routes =::
+- [GET, /token, token]
+- [GET, /early, early]
+- [GET, /each, each]
+- [GET, /map, mapped]
+- [GET, /all, all]
+- [GET, /plain, plain]
+- [GET, /nested, nested]
+- [GET, /big, big]
+- [GET, /branch, branch]
+- [GET, /when, when-ask]
+
+defn token(req):
+  asks:
+    hex =: ask(random-hex(4))
+    tok =: str('t_' hex)
+    h =: ask(sha256(tok))
+    r =: ask(sql('INSERT INTO t (h) VALUES (?)' h))
+    if r.ok:
+      json(201 hash-map('token' tok 'h' h))
+      json(500 hash-map())
+
+defn early(req):
+  asks:
+    r =: ask(sql('SELECT 1'))
+    when empty?(r.rows):
+      json: 404 hash-map('error' 'none')
+    ask: sleep(5)
+    json: hash-map('rows' r.rows)
+
+defn each(req):
+  asks:
+    for-asks [n [1 2 3]]:
+      ask: sleep(n)
+      when n == 2: json(hash-map('stopped' n))
+    json: hash-map('done' true)
+
+defn mapped(req):
+  asks:
+    xs =: map-asks([1 2 3] tenfold)
+    json: hash-map('xs' xs)
+
+defn all(req):
+  asks:
+    xs =: ask-all([sleep(1) sleep(2)])
+    json: hash-map('n' count(xs))
+
+defn plain(req):
+  asks:
+    a =: 1
+    b =: a + 1
+    json: hash-map('b' b)
+
+defn load(id):
+  asks:
+    r =: ask(sql('SELECT ?' id))
+    =>: first(r.rows)
+
+defn nested(req):
+  asks:
+    row =: load(7)
+    json: hash-map('row' row)
+
+defn tenfold(n):
+  asks:
+    ask: sleep(n)
+    =>: n * 10
+
+defn big(req):
+  asks:
+    for-asks [n range(20000)]:
+      =>: n
+    xs =: map-asks(range(20000) inc)
+    json: hash-map('n' count(xs))
+
+defn branch(req):
+  asks:
+    r =: ask(sleep(1))
+    if r:
+      then:
+        a =: ask(sleep(2))
+        json: hash-map('a' a)
+      else:
+        b =: ask(sleep(3))
+        json: hash-map('b' b)
+
+defn when-ask(req):
+  asks:
+    when req.query.wait:
+      ask: sleep(4)
+    r =: if(req.query.wait ask(sleep(1)) ask(sleep(2)))
+    json: hash-map('r' r)

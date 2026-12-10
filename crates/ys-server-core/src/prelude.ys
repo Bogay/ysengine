@@ -38,11 +38,126 @@ defn redirect:
 
 # ---- asks
 
-# Do `effect`, then call k with its answer.
-defn ask(effect k): hash-map("ask" effect "then" k)
+# Do `effect`, then call k with its answer. Without k, inside `asks:`, the
+# answer is the value: `r =: ask(sql(..))`.
+defn ask:
+  (effect): hash-map("ask" effect "then" identity)
+  (effect k): hash-map("ask" effect "then" k)
 
 # Do every effect at once, then call k with a vector of their answers.
-defn ask-all(effects k): hash-map("ask" vec(effects) "then" k "all" true)
+defn ask-all:
+  (effects): hash-map("ask" vec(effects) "then" identity "all" true)
+  (effects k): hash-map("ask" vec(effects) "then" k "all" true)
+
+# ---- asks blocks: steps in order, without nesting a function per ask
+#
+#   asks:
+#     hex =: ask(random-hex(24))
+#     h =: ask(sha256(hex))
+#     when empty?(h): json(500 hash-map())
+#     r =: ask(sql('INSERT INTO tokens (hash) VALUES (?)' h))
+#     if r.ok: json(201 hash-map('token' hex)) oops()
+#
+# Each line's value is looked at as the block runs: an ask (`ask(..)`, or a
+# function that asks) is done and its answer becomes the value; a reply
+# (json, text, ..) ends the block with that reply, so `when bad: json(400 ..)`
+# returns early; anything else is a plain value. `when`, `when-not`, `if`
+# and `do` inside the block are blocks too. for-asks / each-ask go through a
+# list one item at a time; map-asks collects each item's value.
+
+# m, then f with its value: an ask's answer, a reply as it is (f is skipped),
+# or a plain value.
+defn server-impl-bind(m f):
+  cond:
+    map?(m) && contains?(m "ask"):
+      k =: get(m "then")
+      assoc m "then": \(server-impl-bind(k(_) f))
+    map?(m) && (contains?(m "reply") || contains?(m "end")): m
+    else: f(m)
+
+defn server-impl-asks-form(f):
+  hd =: when(seq?(f) first(f))
+  cond:
+    hd == quote(let): server-impl-asks-let(vec(second(f)) drop(2 f))
+    hd == quote(do): server-impl-asks-body(rest(f))
+    (hd == quote(when)) || (hd == quote(when-not)):
+      list: hd second(f) server-impl-asks-body(drop(2 f))
+    hd == quote(if): apply(list hd second(f) map(server-impl-ask-line drop(2 f)))
+    else: f
+
+# (server-impl-bind m (fn [name] body))
+defn server-impl-bind-form(m name body):
+  list: quote(server-impl-bind) m list(quote(fn) vector(name) body)
+
+# Forms whose lines are looked at on their own: functions and blocks, and
+# the branches of when/if (only their test is part of the line).
+server-impl-own-blocks =: set([quote(fn) quote(asks) quote(for-asks) quote(do) quote(let)])
+server-impl-branches =: set([quote(when) quote(when-not) quote(if)])
+
+# A one-argument ask(..) or ask-all(..) inside a bigger expression (not in a
+# function in it), which the block can't wait for: `str('cs_' ask(..))`.
+defn server-impl-buried-ask?(form):
+  hd =: when(seq?(form) first(form))
+  cond:
+    not(seq?(form)): false
+    contains?(server-impl-own-blocks hd): false
+    contains?(server-impl-branches hd): server-impl-buried-ask?(second(form))
+    ((hd == quote(ask)) || (hd == quote(ask-all))) && (count(form) == 2): true
+    else: boolean(some(server-impl-buried-ask? rest(form)))
+
+# The value of one line: a buried ask is an error when the block compiles.
+defn server-impl-ask-line(v):
+  hd =: when(seq?(v) first(v))
+  top =: ((hd == quote(ask)) || (hd == quote(ask-all))) && (count(v) == 2)
+  if not(top) && server-impl-buried-ask?(v):
+    die(str("in asks, give each ask(..) a line of its own (the whole value of a line), not part of one - " pr-str(v)))
+    server-impl-asks-form(v)
+
+defn server-impl-asks-let(binds body):
+  if empty?(binds):
+    server-impl-asks-body(body)
+    server-impl-bind-form(server-impl-ask-line(second(binds)) first(binds) server-impl-asks-let(vec(drop(2 binds)) body))
+
+defn server-impl-asks-body(forms):
+  cond:
+    empty?(forms): nil
+    empty?(rest(forms)): server-impl-asks-form(first(forms))
+    else: server-impl-bind-form(server-impl-ask-line(first(forms)) quote(_) server-impl-asks-body(rest(forms)))
+
+defmacro asks [& body]: server-impl-asks-body(body)
+
+# An ask or a reply: something server-impl-bind doesn't pass straight on.
+defn server-impl-waits?(m):
+  map?(m) && (contains?(m "ask") || contains?(m "reply") || contains?(m "end"))
+
+# f on each item in turn, waiting for any asks it makes; nil at the end, or
+# the first reply f gives. Items without asks don't nest (a long list is fine).
+defn each-ask(items f):
+  loop [xs seq(items)]:
+    when seq(xs):
+      r =: f(first(xs))
+      if server-impl-waits?(r):
+        server-impl-bind(r \(each-ask(rest(xs) f)))
+        recur(rest(xs))
+
+# The values f gives for the items, in order (f asks one item at a time; for
+# asks at once use ask-all).
+defn map-asks(items f): server-impl-map-asks(seq(items) f vector())
+
+defn server-impl-map-asks(items f acc):
+  loop [xs items, acc acc]:
+    if seq(xs):
+      then:
+        r =: f(first(xs))
+        if server-impl-waits?(r):
+          server-impl-bind(r \(server-impl-map-asks(rest(xs) f conj(acc _))))
+          recur(rest(xs) conj(acc r))
+      else: acc
+
+# for-asks [x xs]: body - each-ask with the body as an asks block.
+defmacro for-asks [binding & body]:
+  list quote(each-ask) second(binding):
+    list: quote(fn) vector(first(binding)) apply(list quote(asks) body)
 
 # A GET, or what opts says: {"method" "post" "body" data "headers" {..}
 # "timeout" seconds}; a POST with "form" {name value} in place of "body"

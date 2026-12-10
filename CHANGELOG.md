@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Asks blocks in gay-server apps**: `asks:` writes several asks as lines in order
+  (`r =: ask(sql(..))`) instead of nesting a function per ask; a reply on a line of its own
+  returns early, and `for-asks`, `each-ask` and `map-asks` go through lists one item at a
+  time. `ask(effect)` and `ask-all(effects)` without a function answer inside a block.
+  backend/cloud-saves uses them. See docs/server.md, "Asks blocks".
 - **Windows in a browser**: the `window` effect opens a popup there, or a frame on the page
   when the browser blocks popups (or with `?windows=desk`), showing its canvas, with the
   same `input.windows`, `monitors`, `window-closed` and `mouse.window` as the desktop.
