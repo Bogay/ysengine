@@ -156,7 +156,7 @@ export class Desk {
     d.title = w.title;
     d.body.style.cssText = `margin:0;overflow:hidden;background:${w.transparent ? 'transparent' : '#000'}`;
     const view = d.createElement('canvas');
-    view.style.cssText = 'display:block;width:100vw;height:100vh;image-rendering:auto';
+    view.style.cssText = `display:block;width:100vw;height:100vh;image-rendering:auto;background:${w.transparent ? 'transparent' : '#000'}`;
     view.tabIndex = 0;
     d.body.appendChild(view);
     w.view = view;
@@ -193,7 +193,9 @@ export class Desk {
     bar.append(name, close);
     const view = d.createElement('canvas');
     view.tabIndex = 0;
-    view.style.cssText = 'display:block;outline:none';
+    // The page's own canvas rules (a black background, a largest size)
+    // are for its game canvas, not these.
+    view.style.cssText = 'display:block;outline:none;max-width:none;max-height:none;border:0;image-rendering:auto';
     frame.append(bar, view);
     Object.assign(w, { frame, bar, name, view });
     // Placed beside the main canvas, a little down and right per window.
@@ -230,6 +232,7 @@ export class Desk {
     w.name.textContent = w.title;
     w.view.style.width = `${sw}px`;
     w.view.style.height = `${sh}px`;
+    w.view.style.background = w.transparent ? 'transparent' : '#000';
   }
 
   raise(w) {

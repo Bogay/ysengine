@@ -252,6 +252,9 @@ impl Renderer {
     #[wasm_bindgen(js_name = addFile)]
     pub fn add_file(&mut self, file: &str, bytes: Vec<u8>) {
         self.files.0.borrow_mut().have.insert(file.to_string(), Some(bytes));
+        // A canvas drawn while it was on its way (a font, an image) left it
+        // out, and one whose commands don't change isn't drawn again.
+        self.gpu.redraw_canvases();
     }
 
     #[wasm_bindgen(js_name = addMissing)]
@@ -551,14 +554,7 @@ impl Renderer {
             let mut rgba = copy.rgba().map_err(|e| JsValue::from_str(&e))?;
             // Canvases hold premultiplied colour (the OVER blend onto a
             // clear target); ImageData wants it straight.
-            for p in rgba.chunks_exact_mut(4) {
-                let a = p[3] as u32;
-                if a > 0 && a < 255 {
-                    for c in &mut p[..3] {
-                        *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
-                    }
-                }
-            }
+            gpu::unpremultiply_rgba(&mut rgba);
             let out = js_sys::Object::new();
             let _ = js_sys::Reflect::set(&out, &"width".into(), &copy.size.0.into());
             let _ = js_sys::Reflect::set(&out, &"height".into(), &copy.size.1.into());

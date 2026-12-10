@@ -2300,6 +2300,16 @@ impl Gpu {
         self.net_images.insert(name.to_string(), (Arc::new(img), self.image_version));
     }
 
+    /// Draw every canvas again the next time it is drawn: a file it may
+    /// have been drawn without (still loading in a browser) has arrived.
+    /// Only the browser loads files late (web/engine/src/render.rs).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn redraw_canvases(&mut self) {
+        for c in self.canvases.values_mut() {
+            c.key = 0;
+        }
+    }
+
     /// The size of the canvas `name` as this frame drew it, if it did.
     pub fn canvas_size(&self, name: &str) -> Option<(u32, u32)> {
         self.canvases.get(name).map(|c| c.size)
@@ -4826,12 +4836,23 @@ pub fn see_through_mode(modes: &[wgpu::CompositeAlphaMode]) -> Option<wgpu::Comp
 /// Turn a see-through frame's premultiplied pixels into straight alpha,
 /// as a PNG holds them.
 pub fn unpremultiply(img: &mut image::RgbaImage) {
-    for p in img.pixels_mut() {
-        let a = p.0[3];
-        if a > 0 && a < 255 {
-            for c in &mut p.0[..3] {
-                *c = ((*c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8;
-            }
+    unpremultiply_rgba(img.as_mut());
+}
+
+/// [`unpremultiply`] on RGBA bytes. The colour is sRGB-encoded, and it was
+/// premultiplied in linear light (the blend runs there), so it is divided
+/// there too: dividing the encoded bytes would brighten faint colours to
+/// white.
+pub fn unpremultiply_rgba(px: &mut [u8]) {
+    for p in px.chunks_exact_mut(4) {
+        let a = p[3];
+        if a == 0 || a == 255 {
+            continue;
+        }
+        let k = 255.0 / a as f32;
+        for c in &mut p[..3] {
+            let lin = (srgb_to_linear(*c as f32 / 255.0) * k).min(1.0);
+            *c = (linear_to_srgb(lin) * 255.0).round() as u8;
         }
     }
 }
@@ -5744,9 +5765,15 @@ mod tests {
         assert!((120..=135).contains(&a) && r > 0 && g == 0 && b == 0, "half red: {:?}", [r, g, b, a]);
         let img = shot(&mut gpu, [0.0, 0.0, 1.0, 1.0]);
         assert_eq!(img.get_pixel(6, 2).0[3], 255, "an opaque background is opaque");
-        let mut straight = image::RgbaImage::from_pixel(1, 1, image::Rgba([64, 0, 32, 128]));
-        unpremultiply(&mut straight);
-        assert_eq!(straight.get_pixel(0, 0).0, [128, 0, 64, 128]);
+        // Unpremultiplied, the half red is full red again (in linear light:
+        // dividing the sRGB bytes would make faint colours white).
+        let mut img = shot(&mut gpu, [0.0, 0.0, 0.0, 0.0]);
+        unpremultiply(&mut img);
+        let [r, g, b, _] = img.get_pixel(1, 2).0;
+        assert!(r >= 250 && g == 0 && b == 0, "straight half red: {:?}", [r, g, b]);
+        let mut faint = image::RgbaImage::from_pixel(1, 1, image::Rgba([41, 0, 0, 28]));
+        unpremultiply(&mut faint);
+        assert!((120..=135).contains(&faint.get_pixel(0, 0).0[0]), "faint: {:?}", faint.get_pixel(0, 0).0);
     }
 
     #[test]
