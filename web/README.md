@@ -38,6 +38,14 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
     doesn't parse leaves the game's scenes as they were;
   - data (`data/`, `lang/`) is read at start, so the game starts again.
 
+  **Code intelligence** (`web/code-intel.js`) runs the engine's own analyser (the `code` ops of
+  `crates/ysc-host/src/code.rs`, which the editor's Code tool, `gay-engine lint` and the LSP use)
+  in the wasm module, on the files as typed: problems are underlined as you type and listed in
+  the **Problems** tab (a click goes to the line; the game's `lint.yaml` applies), Ctrl+Space
+  completes names (locals, the game's, the prelude's, clojure.core's), hovering a name shows its
+  signature and doc, F12 or Ctrl+click goes to its definition (the prelude and built-in plugins
+  open read-only), and **Format** (Shift+Alt+F) lays the file out as `gay-engine fmt` does.
+
   Other files open read-only: the game reads them from the site. **+ File** makes a new
   code, scene or data file. Edits stay in the browser (IndexedDB, per game) until
   **Revert** (the open file) or **Revert all** puts the site's files back; the page

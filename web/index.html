@@ -31,7 +31,7 @@
     <p id="store-note" class="problem"></p>
   </nav>
   <section class="editor">
-    <div class="tab-bar"><div id="tabs" role="tablist"></div><button id="revert" type="button" class="small" hidden title="Back to the file as the site has it">Revert</button></div>
+    <div class="tab-bar"><div id="tabs" role="tablist"></div><button id="format" type="button" class="small" hidden title="Lay the file out as gay-engine fmt does (Shift+Alt+F)">Format</button><button id="revert" type="button" class="small" hidden title="Back to the file as the site has it">Revert</button></div>
     <div id="code"></div>
     <div id="binary" hidden></div>
     <p id="file-note" class="note"></p>
@@ -41,9 +41,17 @@
     <p id="about"></p>
   </section>
   <section class="console">
-    <div class="pane-title">REPL <span class="hint">runs in the game's runtime. <code>S</code> is the current state. Enter evaluates, Shift+Enter adds a line. <code>:help</code></span></div>
-    <div id="out"></div>
-    <textarea id="in" rows="1" spellcheck="false" placeholder="S" aria-label="REPL input"></textarea>
+    <div class="console-tabs" role="tablist">
+      <button id="repl-tab" type="button" role="tab" aria-selected="true">REPL</button>
+      <button id="problems-tab" type="button" role="tab" aria-selected="false" title="The engine's lint on the game's code, as you type">Problems</button>
+      <span class="hint">F12 or Ctrl+click: go to definition · Ctrl+Space: complete · Shift+Alt+F: format</span>
+    </div>
+    <div id="repl-pane">
+      <div class="pane-title">runs in the game's runtime. <code>S</code> is the current state. Enter evaluates, Shift+Enter adds a line. <code>:help</code></div>
+      <div id="out"></div>
+      <textarea id="in" rows="1" spellcheck="false" placeholder="S" aria-label="REPL input"></textarea>
+    </div>
+    <div id="problems" hidden></div>
   </section>
 </main>
 <dialog id="games" aria-label="Games">
