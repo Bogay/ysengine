@@ -37,6 +37,10 @@ pub struct Extra {
     looks: Looks,
     /// It could be made see-through (the driver offered an alpha mode).
     see_through: bool,
+    /// Where it was asked to be when it opened: placed once more when it
+    /// first moves, since its frame (and so where its inside starts) is
+    /// only known once the window manager has framed it.
+    place_again: Option<(f64, f64)>,
 }
 
 /// What a `window` effect asks for, read from its value.
@@ -169,7 +173,7 @@ impl Desk {
                 if ask.canvas.is_some() {
                     eprintln!("window: the main window shows the view, not a canvas");
                 }
-                place(main, &ask, scale, self.moves);
+                place(main, &ask, scale, self.moves, (0, 0));
                 continue;
             }
             if let Some(x) = self.extras.get_mut(&ask.id) {
@@ -187,7 +191,7 @@ impl Desk {
                 };
                 looks.apply(&x.looks, &x.window);
                 x.looks = looks;
-                place(&x.window, &ask, scale, self.moves);
+                place(&x.window, &ask, scale, self.moves, frame_of(main, x.looks.decorations));
                 continue;
             }
             if self.extras.len() >= MAX_WINDOWS {
@@ -199,15 +203,31 @@ impl Desk {
                 continue;
             };
             match open(el, main, instance, adapter, gpu, &ask, canvas, scale) {
-                Ok(x) => {
-                    // Again, now that the frame's size is known.
-                    if ask.xy.is_some() {
-                        place(&x.window, &Ask { size: None, title: None, focus: false, ..ask.clone() }, scale, self.moves);
+                Ok(mut x) => {
+                    // Again, now that the window exists; its frame may not
+                    // be known yet, so the main window's stands in, and it
+                    // is placed once more when it first moves (`moved`).
+                    if ask.xy.is_some() && self.moves {
+                        place(&x.window, &Ask { size: None, title: None, focus: false, ..ask.clone() }, scale, true, frame_of(main, x.looks.decorations));
+                        x.place_again = ask.xy;
                     }
                     self.extras.insert(ask.id.clone(), x);
                 }
                 Err(m) => eprintln!("window {}: {m}", ask.id),
             }
+        }
+    }
+
+    /// An extra window moved: the first time, the window manager has
+    /// framed it, so it is placed where it was asked to be once more.
+    pub fn moved(&mut self, id: &str, main: &Window) {
+        self.changed = true;
+        if let Some(x) = self.extras.get_mut(id)
+            && let Some(xy) = x.place_again.take()
+        {
+            let scale = main.scale_factor().max(0.01);
+            let ask = Ask { id: id.to_string(), xy: Some(xy), ..Default::default() };
+            place(&x.window, &ask, scale, self.moves, frame_of(main, x.looks.decorations));
         }
     }
 
@@ -298,14 +318,26 @@ fn about(w: &Window, scale: f64, moves: bool) -> Value {
     v
 }
 
-/// Move, size, retitle or focus a window as `ask` says.
-fn place(w: &Window, ask: &Ask, scale: f64, moves: bool) {
+/// Where a window's inside starts in its frame, in physical pixels, when
+/// that looks right (a title bar and border, not a window still unframed).
+fn frame(w: &Window) -> Option<(i32, i32)> {
+    let (Ok(i), Ok(o)) = (w.inner_position(), w.outer_position()) else { return None };
+    let (dx, dy) = (i.x - o.x, i.y - o.y);
+    ((0..=64).contains(&dx) && (0..=160).contains(&dy) && (dx, dy) != (0, 0)).then_some((dx, dy))
+}
+
+/// The frame to assume for a new window: none without decorations, else
+/// the main window's (the same window manager frames both).
+fn frame_of(main: &Window, decorations: bool) -> (i32, i32) {
+    if decorations { frame(main).unwrap_or((0, 0)) } else { (0, 0) }
+}
+
+/// Move, size, retitle or focus a window as `ask` says. `guess` is its
+/// frame when it can't be read from the window yet.
+fn place(w: &Window, ask: &Ask, scale: f64, moves: bool, guess: (i32, i32)) {
     if let (Some((x, y)), true) = (ask.xy, moves) {
         // `xy` is where the inside starts; winit places the frame.
-        let (dx, dy) = match (w.inner_position(), w.outer_position()) {
-            (Ok(i), Ok(o)) => (i.x - o.x, i.y - o.y),
-            _ => (0, 0),
-        };
+        let (dx, dy) = if w.is_decorated() { frame(w).unwrap_or(guess) } else { (0, 0) };
         w.set_outer_position(PhysicalPosition::new((x * scale).round() as i32 - dx, (y * scale).round() as i32 - dy));
     }
     if let Some((sw, sh)) = ask.size {
@@ -369,7 +401,7 @@ fn open(
     }
     surface.configure(&gpu.device, &config);
     window.request_redraw();
-    Ok(Extra { window, surface, config, canvas, looks, see_through })
+    Ok(Extra { window, surface, config, canvas, looks, see_through, place_again: None })
 }
 
 #[cfg(test)]

@@ -27,9 +27,9 @@ mod audio;
 mod audio_rules;
 mod auth;
 mod bench;
-mod desk;
 mod bundle;
 mod capabilities;
+mod desk;
 mod fmt;
 mod licenses;
 mod lint;
@@ -1981,7 +1981,13 @@ impl App {
                 }
                 self.dirty = true;
             }
-            WindowEvent::Moved(_) | WindowEvent::Focused(_) | WindowEvent::ScaleFactorChanged { .. } => {
+            WindowEvent::Moved(_) => {
+                if let Some(w) = &self.win {
+                    self.desk.moved(id, &w.window);
+                }
+                self.dirty = true;
+            }
+            WindowEvent::Focused(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.desk.changed = true;
                 self.dirty = true;
             }
