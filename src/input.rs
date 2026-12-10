@@ -360,6 +360,16 @@ pub struct Input {
     touch_ids: BTreeMap<u64, u32>,
     /// The small id of the touch that drives the mouse, while it is down.
     mouse_touch: Option<u32>,
+    /// A multi-window game's windows and monitors (src/desk.rs): the
+    /// top-level keys `windows`, `monitors`, `window-moves` and, for one
+    /// update, `window-closed`.
+    pub desk: Option<Map<String, Value>>,
+    /// A window moved, resized, took or lost the focus or closed since the
+    /// last update (wakes a turn-based game).
+    pub desk_changed: bool,
+    /// input.mouse.window: the window the mouse is over, in a game with
+    /// windows.
+    pub mouse_window: Option<String>,
 }
 
 /// The music as a game sees it: `input.music` is `{"name" "pos" "playing"}`,
@@ -431,6 +441,12 @@ impl Input {
         if let Some(m) = &self.music {
             v["music"] = m.to_json();
         }
+        if let Some(w) = &self.mouse_window {
+            v["mouse"]["window"] = json!(w);
+        }
+        if let (Some(d), Value::Object(m)) = (&self.desk, &mut v) {
+            m.extend(d.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
         v
     }
 
@@ -478,8 +494,8 @@ impl Input {
             if m.is_empty() { keys.empty_map.clone() } else { YscValue::map(m) }
         };
         let repeated_val = key_map(&self.repeated, keys);
-        // 11 entries: from_distinct picks the form by length.
-        let mouse_val = YscValue::map(YscMap::from_distinct(vec![
+        // 11 entries (12 with `window`): from_distinct picks the form by length.
+        let mut mouse_entries = vec![
             (keys.x.clone(), YscValue::Float(f64::from(self.mouse.0))),
             (keys.y.clone(), YscValue::Float(f64::from(self.mouse.1))),
             (keys.down.clone(), YscValue::Bool(self.held.contains("mouse-left"))),
@@ -491,7 +507,11 @@ impl Input {
             (keys.dx.clone(), YscValue::Float(f64::from(self.delta.0))),
             (keys.dy.clone(), YscValue::Float(f64::from(self.delta.1))),
             (keys.locked.clone(), YscValue::Bool(self.locked)),
-        ]));
+        ];
+        if let Some(w) = &self.mouse_window {
+            mouse_entries.push((keys.intern("window"), YscValue::str(w)));
+        }
+        let mouse_val = YscValue::map(YscMap::from_distinct(mouse_entries));
         let text_val = if self.text.is_empty() {
             keys.empty_str.clone()
         } else {
@@ -565,6 +585,11 @@ impl Input {
                 ])),
             );
         }
+        if let Some(d) = &self.desk {
+            for (k, v) in d {
+                m.insert(keys.intern(k), from_json_interned(v, keys));
+            }
+        }
         m
     }
 
@@ -578,6 +603,7 @@ impl Input {
             || self.pads.values().any(|p| !p.pressed.is_empty())
             || self.touches.values().any(|t| t.pressed || t.released)
             || self.resized
+            || self.desk_changed
     }
 
     /// What a turn-based game updates on, with config `wake: [mouse-move]`
@@ -720,6 +746,10 @@ impl Input {
         self.paste.clear();
         self.woke = None;
         self.preedit_changed = false;
+        self.desk_changed = false;
+        if let Some(d) = &mut self.desk {
+            d.remove("window-closed");
+        }
         self.clicks = 0;
         for p in self.pads.values_mut() {
             p.pressed.clear();

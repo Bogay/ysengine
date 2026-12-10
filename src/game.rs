@@ -90,6 +90,10 @@ pub struct Config {
     pub icon: Option<String>,
     /// How the window looks: see-through, framed, on top, clicked through.
     pub looks: crate::windowfx::Looks,
+    /// `window-moves: true`: the game reads its windows from the start
+    /// (input.windows), and on Linux runs through X11, where windows can be
+    /// placed.
+    pub window_moves: bool,
     /// `filter: linear`: sprites and tilemaps draw smoothly (bilinear with
     /// mipmaps) unless a command says `filter: nearest`.
     pub linear: bool,
@@ -154,6 +158,7 @@ impl Config {
             wake_mouse: wake_list(v.get("wake"), warn).contains(&"mouse-move"),
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
             looks: crate::windowfx::Looks::of(v),
+            window_moves: v.get("window-moves").and_then(Value::as_bool).unwrap_or(false),
             http: crate::http::host_list(v.get("http"), &mut |w| warn.push(w)),
             vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
             history: v.get("history").and_then(Value::as_u64).map(|n| n as usize),

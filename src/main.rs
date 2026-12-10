@@ -27,6 +27,7 @@ mod audio;
 mod audio_rules;
 mod auth;
 mod bench;
+mod desk;
 mod bundle;
 mod capabilities;
 mod fmt;
@@ -264,11 +265,13 @@ fn apply_effects(
             || e.get("content-scale").is_some()
             || e.get("update-again").is_some()
             || e.get("wake-in").is_some()
+            || e.get("window").is_some()
+            || e.get("window-close").is_some()
             || host::Hosts::is_effect(e)
         {
             // Game::update handles saves, App::finish_tick the lobby,
-            // ask-close, content-scale, update-again and wake-in (schedule),
-            // and host_after the hosted games.
+            // ask-close, content-scale, update-again and wake-in (schedule)
+            // and windows (src/desk.rs), and host_after the hosted games.
         } else if e.get("quit").is_some() {
             keep = false;
         } else {
@@ -775,12 +778,16 @@ struct Win {
     gpu: gpu::Gpu,
     /// How the window looks now (config `decorations` and the rest).
     looks: windowfx::Looks,
+    /// The adapter the GPU came from (extra windows' surfaces ask it).
+    adapter: wgpu::Adapter,
 }
 
 struct App {
     game: Game,
     instance: wgpu::Instance,
     win: Option<Win>,
+    /// The game's other windows (multi-window games, src/desk.rs).
+    desk: desk::Desk,
     input: Input,
     gamepads: gamepad::Gamepads,
     /// The cursor the game asked for (`cursor` effects).
@@ -990,6 +997,25 @@ impl App {
         if let Some(v) = fx.iter().rev().find_map(|e| e.get("ime")) {
             self.apply_ime(v);
         }
+        self.desk.queue(&fx);
+        // A window-drag of another window: the one it names, or the one
+        // under the mouse (`true`).
+        let fx: Vec<Value> = fx
+            .into_iter()
+            .filter(|e| {
+                let Some(d) = e.get("window-drag") else { return true };
+                let id = d.as_str().map(str::to_string).or_else(|| self.desk.mouse_in.clone());
+                match id.as_deref().and_then(|i| self.desk.extras.get(i)) {
+                    Some(x) => {
+                        if self.replay.is_none() && let Err(err) = x.window.drag_window() {
+                            eprintln!("window-drag: {err}");
+                        }
+                        false
+                    }
+                    None => true,
+                }
+            })
+            .collect();
         let (window, gpu) = match self.win.as_mut() {
             Some(w) => (Some(w.window.as_ref()), Some(&mut w.gpu)),
             None => (None, None),
@@ -1274,6 +1300,21 @@ impl App {
             panic!("GAY_ENGINE_CRASH_TEST: a test panic at tick {}", self.game.tick);
         }
         self.gamepads.poll(&mut self.input.pads);
+        if self.desk.used
+            && let Some(w) = &self.win
+        {
+            self.input.desk_changed |= self.desk.changed;
+            // Windows closed since an update last ran are kept for it.
+            let unread = self.input.desk.as_mut().and_then(|d| d.remove("window-closed"));
+            self.input.desk = self.desk.input(&w.window);
+            if let (Some(Value::Array(mut was)), Some(d)) = (unread, self.input.desk.as_mut()) {
+                if let Some(Value::Array(now)) = d.remove("window-closed") {
+                    was.extend(now);
+                }
+                d.insert("window-closed".into(), Value::Array(was));
+            }
+            self.input.mouse_window = self.desk.mouse_in.clone();
+        }
         if self.dev.paused {
             return;
         }
@@ -1780,6 +1821,7 @@ impl App {
             }
         }
         w.gpu.queue.present(frame);
+        self.desk.present(&mut w.gpu);
     }
 }
 
@@ -1789,6 +1831,19 @@ impl App {
 fn auto_zoom(canvas: (u32, u32), screen: (f64, f64)) -> f64 {
     let fit = (screen.0 * 0.9 / canvas.0.max(1) as f64).min(screen.1 * 0.85 / canvas.1.max(1) as f64);
     if fit.is_finite() { fit.floor().max(1.0) } else { 1.0 }
+}
+
+/// The event loop. A game that places its windows (`window-moves`) runs
+/// through X11 on a Wayland desktop that has XWayland, since Wayland can't
+/// tell a window where it is or move it.
+fn event_loop(window_moves: bool) -> Result<EventLoop<()>> {
+    #[cfg(target_os = "linux")]
+    if window_moves && std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("DISPLAY").is_some() {
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        return EventLoop::builder().with_x11().build().context(NO_DISPLAY);
+    }
+    let _ = window_moves;
+    EventLoop::new().context(NO_DISPLAY)
 }
 
 /// What to say when no window can be opened.
@@ -1846,7 +1901,9 @@ impl App {
         for e in self.game.take_init_meshes() {
             gpu.mesh_effect(&e);
         }
-        self.win = Some(Win { window, surface, surface_config, gpu, looks });
+        // Wayland can't tell or set where a window is.
+        self.desk.moves = window.outer_position().is_ok();
+        self.win = Some(Win { window, surface, surface_config, gpu, looks, adapter });
         self.update_screen();
         Ok(())
     }
@@ -1907,6 +1964,49 @@ impl App {
         w.gpu.hud.clear();
         w.gpu.render(&view, size, logical, [0.03, 0.03, 0.05, 1.0], &[] as &[Value], Some(text));
         w.gpu.queue.present(frame);
+    }
+
+    /// An event of one of the game's extra windows (`id`): its own size,
+    /// place, focus and closing, and the mouse over it in its canvas's
+    /// pixels; keys, buttons and the wheel go to the game as from the main window.
+    fn on_extra_event(&mut self, el: &ActiveEventLoop, id: &str, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => {
+                self.desk.close(id);
+                self.dirty = true;
+            }
+            WindowEvent::Resized(size) => {
+                if let Some(w) = &self.win {
+                    self.desk.resized(id, &w.gpu, size.width, size.height);
+                }
+                self.dirty = true;
+            }
+            WindowEvent::Moved(_) | WindowEvent::Focused(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.desk.changed = true;
+                self.dirty = true;
+            }
+            WindowEvent::RedrawRequested => self.dirty = true,
+            WindowEvent::CursorLeft { .. } => self.input.mouse_left(),
+            WindowEvent::CursorMoved { position, .. } => {
+                let (Some(x), Some(w)) = (self.desk.extras.get(id), &self.win) else { return };
+                if self.desk.mouse_in.as_deref() != Some(id) {
+                    self.input.mouse_left();
+                    self.desk.mouse_in = Some(id.to_string());
+                }
+                // The canvas is stretched over the window.
+                let px = x.window.inner_size();
+                let (cw, ch) = w.gpu.canvas_size(&x.canvas).unwrap_or((px.width.max(1), px.height.max(1)));
+                let mx = position.x as f32 * cw as f32 / px.width.max(1) as f32;
+                let my = position.y as f32 * ch as f32 / px.height.max(1) as f32;
+                self.input.move_mouse(mx, my);
+            }
+            e @ (WindowEvent::KeyboardInput { .. }
+            | WindowEvent::ModifiersChanged(_)
+            | WindowEvent::MouseInput { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::Ime(_)) => self.on_window_event(el, e),
+            _ => {}
+        }
     }
 
     fn on_window_event(&mut self, el: &ActiveEventLoop, event: WindowEvent) {
@@ -2019,10 +2119,16 @@ impl App {
                 winit::event::Ime::Enabled => {}
             },
             WindowEvent::CursorMoved { position, .. } => {
+                if self.desk.mouse_in.as_deref() != Some(desk::MAIN) {
+                    // Back from another window: the jump is not motion.
+                    self.input.mouse_left();
+                    self.desk.mouse_in = Some(desk::MAIN.to_string());
+                }
                 if let Some((x, y)) = self.to_canvas(position) {
                     self.input.move_mouse(x, y);
                 }
             }
+            WindowEvent::Moved(_) => self.desk.changed = true,
             WindowEvent::Touch(t) => {
                 let phase = match t.phase {
                     TouchPhase::Started if self.dev.paused => None,
@@ -2110,7 +2216,7 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if self.crashed.is_some() {
             if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.crashed_event(el, event))).is_err() {
                 el.exit();
@@ -2122,7 +2228,12 @@ impl ApplicationHandler for App {
             && k.physical_key == PhysicalKey::Code(KeyCode::Escape) && k.state == ElementState::Pressed {
             return el.exit();
         }
-        if let Err(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.on_window_event(el, event))) {
+        let extra = self.desk.id_of(id).map(str::to_string);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match extra {
+            Some(x) => self.on_extra_event(el, &x, event),
+            None => self.on_window_event(el, event),
+        }));
+        if let Err(p) = r {
             self.crash(el, p);
         }
     }
@@ -2162,6 +2273,12 @@ impl ApplicationHandler for App {
             if self.closing {
                 return el.exit();
             }
+        }
+        if self.desk.has_queued()
+            && let Some(w) = &mut self.win
+        {
+            self.desk.flush(el, &w.window, &self.instance, &w.adapter, &mut w.gpu);
+            self.dirty = true;
         }
         if let Some(w) = &self.win
             && self.wants_frame() {
@@ -2936,7 +3053,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         }
         None => None,
     };
-    let event_loop = EventLoop::new().context(NO_DISPLAY)?;
+    let event_loop = event_loop(game.config.window_moves)?;
     let cursors = windowfx::Cursors::new(game.dir.join("assets"));
     let mut hosts = host::Hosts::new(seed);
     hosts.mute = args.cmd == "replay" || args.mute;
@@ -2950,6 +3067,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         hosts.game_dir = Some(game.dir.clone());
     }
     let instance = gpu::instance_for(game.config.looks.transparent);
+    let window_moves = game.config.window_moves;
     let mut app = App {
         game,
         instance,
@@ -2971,6 +3089,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         dev: Default::default(),
         screen: None,
         cfg_fullscreen: false,
+        desk: desk::Desk::new(window_moves),
         net: net_play,
         lobby,
         offline_saves: None,

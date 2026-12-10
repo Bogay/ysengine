@@ -19,6 +19,9 @@
   and a trail that follows the ball. Its HUD pops and slides with [tweens](prelude/tween.md).
 - **`games/pebble`**: a desktop pet in a see-through window with no title bar that stays on top
   ([window looks](game-api.md#window-looks)): drag it around the desktop, click it to make it hop.
+- **`games/portholes`**: one small world seen through three windows ([windows](game-api.md#windows)):
+  a comet flies around the desktop, and each window shows the part of it the window covers.
+  Drag the windows apart and the comet passes from one to the next.
 - **`games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
 - **`games/kiln`**: [render recipes](drawing.md#render-recipes): embers brighter than white
   (`hdr`) that alone glow (drawn `into` an image with bloom), heat haze drawn as shapes and

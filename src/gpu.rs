@@ -644,6 +644,8 @@ pub struct Gpu {
     /// target clamped (`present`), with the pass that copies it.
     hdr_frame: Option<(Tex, wgpu::BindGroup)>,
     present_pipe: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
+    /// The pass that stretches a canvas over another window (`show_canvas`).
+    blit_pipe: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
     /// Index 0 is the built-in shader; the rest come from `defshader`.
     /// Each has one pipeline per blend mode (`draw::Blend::index`).
     pipelines: Vec<[wgpu::RenderPipeline; draw::Blend::ALL.len()]>,
@@ -1573,6 +1575,7 @@ impl Gpu {
             hdr_wanted: false,
             hdr_frame: None,
             present_pipe: None,
+            blit_pipe: None,
             pipelines: vec![pipeline],
             pipeline_wgsl: vec![default_wgsl],
             extra_pipelines: HashMap::new(),
@@ -2154,6 +2157,92 @@ impl Gpu {
         self.present_pipe.as_ref().unwrap()
     }
 
+    /// Stretch the canvas `name` over all of `target` (another window's
+    /// frame, in this GPU's format), or clear it when this frame drew no
+    /// canvas of that name. A see-through target is cleared to nothing,
+    /// any other to black.
+    pub fn show_canvas(&mut self, name: &str, target: &wgpu::TextureView, transparent: bool) -> bool {
+        if self.blit_pipe.is_none() {
+            let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("blit"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                        count: None,
+                    },
+                ],
+            });
+            let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("blit"),
+                bind_group_layouts: &[Some(&layout)],
+                ..Default::default()
+            });
+            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("blit"), source: wgpu::ShaderSource::Wgsl(BLIT.into()) });
+            let pipe = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("blit"),
+                layout: Some(&pl),
+                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: self.format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            self.blit_pipe = Some((pipe, layout));
+        }
+        let view = self.canvases.get(name).and_then(|c| self.textures.get(c.id as usize)).and_then(|t| t.view.clone());
+        let (pipe, layout) = self.blit_pipe.as_ref().unwrap();
+        let bind = view.as_ref().map(|v| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("blit"),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(v) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                ],
+            })
+        });
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        {
+            let clear = if transparent { wgpu::Color::TRANSPARENT } else { wgpu::Color::BLACK };
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("blit"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            if let Some(bind) = &bind {
+                pass.set_pipeline(pipe);
+                pass.set_bind_group(0, bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
+        }
+        self.queue.submit([enc.finish()]);
+        bind.is_some()
+    }
+
     /// Copy the hdr frame just drawn into `target`, clamped to 0..1.
     fn present(&mut self, target: &wgpu::TextureView) {
         let (Some((pipe, _)), Some((_, bind))) = (&self.present_pipe, &self.hdr_frame) else { return };
@@ -2209,6 +2298,11 @@ impl Gpu {
         }
         self.image_version += 1;
         self.net_images.insert(name.to_string(), (Arc::new(img), self.image_version));
+    }
+
+    /// The size of the canvas `name` as this frame drew it, if it did.
+    pub fn canvas_size(&self, name: &str) -> Option<(u32, u32)> {
+        self.canvases.get(name).map(|c| c.size)
     }
 
     /// Start copying canvas `name` (as last drawn) out of the GPU, for an
@@ -3985,6 +4079,22 @@ const PRESENT: &str = r#"
 @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     let uv = p.xy / vec2<f32>(textureDimensions(frame));
     return clamp(textureSampleLevel(frame, near, uv, 0.0), vec4<f32>(0.0), vec4<f32>(1.0));
+}
+"#;
+
+/// Stretches an image over the whole target (`Gpu::show_canvas`): one
+/// triangle covering it, uv 0..1 across the target.
+const BLIT: &str = r#"
+@group(0) @binding(0) var image: texture_2d<f32>;
+@group(0) @binding(1) var near: sampler;
+struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Out {
+    let x = f32((i << 1u) & 2u);
+    let y = f32(i & 2u);
+    return Out(vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0), vec2<f32>(x, y));
+}
+@fragment fn fs(o: Out) -> @location(0) vec4<f32> {
+    return clamp(textureSampleLevel(image, near, o.uv, 0.0), vec4<f32>(0.0), vec4<f32>(1.0));
 }
 "#;
 
