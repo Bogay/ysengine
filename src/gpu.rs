@@ -407,13 +407,6 @@ const IMAGES: &str = "@group(3) @binding(2) var ys_img0: texture_2d<f32>;\n\
 @group(3) @binding(5) var ys_img3: texture_2d<f32>;\n\
 @group(3) @binding(6) var ys_isamp: sampler;\n";
 
-/// Lay out a shader's parameters (the prelude's list of {name field type
-/// len}) as WGSL lays out a uniform struct: each member at the next multiple
-/// of its alignment, a vec3 or anything in an array taking a whole vec4. The
-/// biggest alignments go first, so little is lost to padding. Returns the
-/// parameters with their offsets and the struct's members, padded to
-/// `draw::MAX_PARAMS` floats (always that big: the binding is, and WebGL2
-/// needs uniform structs padded to a multiple of 16 bytes).
 /// Add the vertex part's parameters to the fragment part's: a name in
 /// both must have the same type and length.
 fn merge_params(list: &mut Vec<serde_json::Value>, more: &[serde_json::Value]) -> Result<(), String> {
@@ -429,6 +422,13 @@ fn merge_params(list: &mut Vec<serde_json::Value>, more: &[serde_json::Value]) -
     Ok(())
 }
 
+/// Lay out a shader's parameters (the prelude's list of {name field type
+/// len}) as WGSL lays out a uniform struct: each member at the next multiple
+/// of its alignment, a vec3 or anything in an array taking a whole vec4. The
+/// biggest alignments go first, so little is lost to padding. Returns the
+/// parameters with their offsets and the struct's members, padded to
+/// `draw::MAX_PARAMS` floats (always that big: the binding is, and WebGL2
+/// needs uniform structs padded to a multiple of 16 bytes).
 fn layout_params(list: &[serde_json::Value]) -> Result<(Vec<draw::ShaderParam>, String), String> {
     struct P<'a> {
         name: &'a str,
@@ -2002,7 +2002,7 @@ impl Gpu {
         }
         self.in_frame = true;
         self.layer_next = 0;
-        let problems = if self.draw_format != self.format {
+        let mut problems = if self.draw_format != self.format {
             // An hdr frame: drawn in HDR_FORMAT, then copied into the target.
             let frame = self.hdr_frame_view(target_size);
             let problems = self.render_frame(&frame, target_size, logical, background, view, overlay);
@@ -2018,6 +2018,10 @@ impl Gpu {
         }
         self.drop_unseen_canvases();
         self.end_posed_frame();
+        // Each problem once a frame: a broken shader fails every draw that
+        // uses it, often a hundred a frame.
+        let mut seen = std::collections::HashSet::new();
+        problems.retain(|p| seen.insert(p.clone()));
         problems
     }
 
@@ -6381,6 +6385,10 @@ mod tests {
                    defshader shift(uv color):\n  =>: vec4(r step(0 world-pos.x) 0 1)\n\
                    defshader-vertex bare(p):\n  =>: p + vec3(dx 0 0)\n\
                    defshader-vertex bad(p):\n  =>: p + vec3(uv.x 0 0)\n\
+                   defshader-vertex tiled(p):\n  =>: p + vec3(get(tile 1).x 0 0)\n\
+                   defshader tiled(uv color):\n  tile =: param(vec4 2)\n  =>: get(tile 0)\n\
+                   defshader back(uv color):\n  =>: vec4(get(off 0) 0 0 1)\n\
+                   defshader-vertex back(p):\n  off =: param(float 2)\n  =>: p + vec3(get(off 1) 0 0)\n\
                    defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
         std::fs::write(dir.join("main.ys"), src).unwrap();
         let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
@@ -6404,6 +6412,12 @@ mod tests {
         // Params are shared by both parts and per draw.
         let img = shot(&mut gpu, serde_json::json!({"mesh": "cube", "unlit": true, "shader": "shift", "params": {"dx": 40, "r": 0}}));
         assert_eq!(img.get_pixel(8, 8).0, [0, 0, 0, 255], "moved out of sight");
+        // A param declared in one part counts in the other, whichever
+        // part comes first.
+        let img = shot(&mut gpu, serde_json::json!({"mesh": "cube", "pos": [-40, 0, 0], "unlit": true, "shader": "tiled", "params": {"tile": [[0, 1, 0, 1], [40, 0, 0, 0]]}}));
+        assert_eq!(img.get_pixel(8, 8).0, [0, 255, 0, 255]);
+        let img = shot(&mut gpu, serde_json::json!({"mesh": "cube", "pos": [-40, 0, 0], "unlit": true, "shader": "back", "params": {"off": [1, 40]}}));
+        assert_eq!(img.get_pixel(8, 8).0, [255, 0, 0, 255]);
         // A vertex part alone: the mesh's own colour.
         let img = shot(&mut gpu, serde_json::json!({"mesh": "cube", "pos": [-40, 0, 0], "unlit": true, "color": [0, 0, 1, 1], "shader": "bare", "params": {"dx": 40}}));
         assert_eq!(img.get_pixel(8, 8).0, [0, 0, 255, 255]);

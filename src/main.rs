@@ -3030,9 +3030,13 @@ impl Headless {
 
     /// `game`, already open, on `inputs`, drawn at `vfx_quality` (a hosted
     /// game's `movie`: src/host.rs).
-    pub(crate) fn with_game(game: Game, inputs: VecDeque<Value>, vfx_quality: f64) -> Result<Headless> {
+    pub(crate) fn with_game(mut game: Game, inputs: VecDeque<Value>, vfx_quality: f64) -> Result<Headless> {
         let instance = gpu::instance();
         let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, packs::GameAssets::of(&game.dir)))?;
+        // As a window does: init's meshes exist before tick 0 is drawn.
+        for e in game.take_init_meshes() {
+            gpu.mesh_effect(&e);
+        }
         gpu.vfx_quality = vfx_quality;
         let size = (game.config.width, game.config.height);
         let mut hosts = host::Hosts::new(game.seed);
