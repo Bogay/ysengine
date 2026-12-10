@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **One leaderboard: backend/server-leaderboard.** **Breaking:** backend/ys-leaderboard (the
+  hand-built Worker with its own wasm crate and JavaScript shim, which sent the whole board
+  through YS on every score) is gone. backend/server-leaderboard has the same API and rules,
+  keeps each score as a row, and runs on gay-server or as a Worker (`gay-server build
+  --target workers`); docs/leaderboard.md now covers it. Its 42 checks moved to
+  `backend/server-leaderboard/e2e.mjs`; `just leaderboard` runs it on gay-server.
 - **Website backend demos**: the Website workflow also deploys backend/live-board, backend/htmx-todo
   and backend/server-leaderboard as Workers, and the site's new /servers/ page lists every server it
   runs. games/leaderboard names its server in `servers:` (so `--server leaderboard=URL` points it

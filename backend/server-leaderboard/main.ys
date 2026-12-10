@@ -1,13 +1,12 @@
 !ys-0
 
-# GAY Engine's leaderboard (docs/leaderboard.md) as a gay-server app: the
-# same API and rules as backend/ys-leaderboard (the Cloudflare Worker), with
-# every score a row in SQLite.
+# GAY Engine's leaderboard (docs/leaderboard.md) as a gay-server app, with
+# every score a row in SQLite (D1 when built for Workers).
 #
 #   GET  /boards/<board>?limit=N   -> [{"name": n, "score": s}, ...], best first
 #   POST /boards/<board>/scores    {"name": n, "score": s} -> {"rank": r, "of": total, "kept": true}
 #
-# Settings come from the environment, as the Worker's vars: BOARDS (JSON:
+# Settings come from the environment, as a Worker's vars: BOARDS (JSON:
 # board name -> rules, "*" for any other board), SCORE_KEY or JWT_KEY (who may
 # send scores), JWT_ISSUER, JWT_AUDIENCE, ALLOW_ORIGIN.
 #
@@ -20,7 +19,7 @@ routes =::
 
 middleware =:: [board-cors]
 
-# ---- rules (as in backend/ys-leaderboard/src/main.ys)
+# ---- rules
 
 BOARD-NAME =: /^[A-Za-z0-9_-]{1,40}$/
 MAX-LIMIT =: 100

@@ -7,8 +7,8 @@
 #   scripts/mock-leaderboard.py           the server, in another terminal
 #   gay run games/leaderboard
 #
-# or, for the real one (docs/leaderboard.md), in backend/ys-leaderboard:
-#   npx wrangler dev                      the same address, Durable Objects and all
+# or, for the real one (docs/leaderboard.md):
+#   gay-server run backend/server-leaderboard   the same address, every score in SQLite
 #
 # The server's address is config() `servers: leaderboard`, which also allows
 # requests to it; `--server leaderboard=URL` (or ?server.leaderboard=URL in

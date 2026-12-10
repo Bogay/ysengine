@@ -1,15 +1,15 @@
-// node backend/ys-leaderboard/dev.e2e.mjs: the leaderboard Worker under
-// `wrangler dev` (Durable Objects and all, on this machine), driven over
-// HTTP the way a game's `http` effect would. It needs wrangler: set WRANGLER
-// to its path, or have it on PATH or in backend/ys-leaderboard/node_modules
-// (`npm i wrangler` there); without it the test says so and passes. It runs
-// build.sh first, so the first run builds ys.wasm (cargo and the wasm32 target).
+// node backend/server-leaderboard/e2e.mjs: the leaderboard app driven over
+// HTTP the way a game's `http` effect would, 42 checks of docs/leaderboard.md's
+// API and rules. Three servers start in turn, each with its own settings: open
+// boards (every rule of a board), a shared key (SCORE_KEY) and login tokens
+// (JWT_KEY, tokens from `gay token new` when target/release/gay exists).
 //
-// Three Workers start in turn, each with its own settings: open boards
-// (every rule of a board), a shared key (SCORE_KEY) and login tokens (JWT_KEY,
-// tokens from `gay token new` when target/release/gay exists).
-// GAY_SERVER=target/release/gay-server LEADERBOARD_DIR=backend/server-leaderboard
-// runs them on a gay-server app instead of wrangler (docs/server.md).
+// By default it runs the app on gay-server (GAY_SERVER names the binary,
+// target/release/gay-server when unset; without one the test says so and
+// passes). With WRANGLER=path it runs the app built for Cloudflare Workers
+// (`gay-server build backend/server-leaderboard --target workers` writes
+// dist/) under `wrangler dev`, D1 and all; LEADERBOARD_DIR names another
+// built folder.
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -20,29 +20,16 @@ import { createHmac } from 'node:crypto';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = join(here, '../..');
-const worker = process.env.LEADERBOARD_DIR ? resolve(process.env.LEADERBOARD_DIR) : here;
-
-function findWrangler() {
-  if (process.env.WRANGLER) return process.env.WRANGLER;
-  const local = join(here, 'node_modules/.bin/wrangler');
-  if (existsSync(local)) return local;
-  try {
-    return execFileSync('sh', ['-c', 'command -v wrangler'], { encoding: 'utf8' }).trim() || null;
-  } catch {
-    return null;
-  }
-}
-const gayServer = process.env.GAY_SERVER ? resolve(process.env.GAY_SERVER) : null;
-const wrangler = gayServer ? null : findWrangler();
-if (!wrangler && !gayServer) {
-  console.log('skip: no wrangler (WRANGLER=path, or npm i wrangler in backend/ys-leaderboard)');
+const wrangler = process.env.WRANGLER ? resolve(process.env.WRANGLER) : null;
+const gayServer = wrangler ? null : resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
+const worker = process.env.LEADERBOARD_DIR ? resolve(process.env.LEADERBOARD_DIR) : (wrangler ? join(here, 'dist') : here);
+if (gayServer && !existsSync(gayServer)) {
+  console.log(`skip: no ${gayServer} (cargo build --release -p gay-server)`);
   process.exit(0);
 }
-
-// Build ys.wasm now, so the first `wrangler dev` doesn't spend its start-up
-// wait on cargo (its [build] step then finds it up to date).
-if (!gayServer && existsSync(join(worker, 'build.sh'))) {
-  execFileSync('sh', [join(worker, 'build.sh')], { stdio: 'inherit' });
+if (wrangler && !existsSync(join(worker, 'wrangler.toml'))) {
+  console.error(`no ${join(worker, 'wrangler.toml')}: build it first (gay-server build backend/server-leaderboard --target workers)`);
+  process.exit(1);
 }
 
 const freePort = () => new Promise((ok) => {
@@ -59,7 +46,7 @@ const check = (what, got, want) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
 };
 
-/** Start `wrangler dev` with these variables, run `body(base)`, stop it. */
+/** Start the server with these variables, run `body(base)`, stop it. */
 async function withWorker(vars, body) {
   const port = await freePort();
   const state = mkdtempSync(join(tmpdir(), 'gay-leaderboard-'));
