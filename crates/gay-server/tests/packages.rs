@@ -1,5 +1,5 @@
 //! The session and rate-limit packages over real HTTP, with cookies kept
-//! from one request to the next (packages/session/test-app; its
+//! from one request to the next (plugins/session/test-app; its
 //! test/*.yaml checks what needs no cookie jar).
 
 use gay_server::server::{start, Options, Running};
@@ -9,7 +9,7 @@ use std::path::PathBuf;
 static GLOBAL: ysc::mem::Counting<std::alloc::System> = ysc::mem::Counting(std::alloc::System);
 
 fn serve() -> Running {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packages/session/test-app");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/session/test-app");
     let db = std::env::temp_dir().join(format!("gay-session-test-{}.sqlite", std::process::id()));
     for ext in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{ext}", db.display()));

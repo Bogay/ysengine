@@ -1,8 +1,0 @@
-# A gay-server package (docs/packages/auth.md): an app turns it on with
-# app.yaml `requires: [auth]`, which loads session and rate-limit too.
-name: auth
-version: "0.1.0"
-engine: "0.3"
-kind: ys
-requires: [session, rate-limit]
-description: Accounts for gay-server apps - names and passwords, sign-in with GitHub (OAuth with state and PKCE, providers as data), linking, API tokens and link codes for games - with its own tables.

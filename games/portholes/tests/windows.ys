@@ -1,4 +1,4 @@
-# The windows package's own tests: a copy of packages/windows/tests/windows.ys,
+# The windows package's own tests: a copy of plugins/windows/tests/windows.ys,
 # so they run with the game.
 
 

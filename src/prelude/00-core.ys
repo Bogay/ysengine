@@ -103,7 +103,7 @@ engine-plugin-info =: hash-map()
 # A native plugin compiled into the engine gives what it says about itself:
 #   plugin-info("spatial") => {"name" "spatial" "kind" "native" "version"
 #     "0.2.0" "license" "MIT" "description" ... "functions" [...]}
-# and a built-in package with a native half (yarn, avg) has that under
+# and a built-in plugin with a native half (yarn, avg) has that under
 # "native". "notice" is text it must ship with, when it has some.
 defn plugin-info(name):
   m =: get(engine-plugin-info name)

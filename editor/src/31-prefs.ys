@@ -116,7 +116,7 @@ defn ed-prefs-apply(s c):
 
 # The Aa menu's Third-party notices: everything the engine (and so every game
 # built with it) ships, with licences and texts, in the credits package's
-# view (packages/credits) over the editor.
+# view (plugins/credits) over the editor.
 defn ed-notices-dialog(ui s):
   sc =: s.screen
   w =: min((sc.0 - 80) 900)

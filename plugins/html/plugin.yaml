@@ -1,0 +1,8 @@
+# An optional package (docs/plugins/html.md): a game turns it on with
+# `requires: [html]`, a gay-server app with app.yaml `requires: [html]`.
+name: html
+version: "0.1.0"
+engine: "0.3"
+kind: ys
+requires: [template]
+description: HTML as YAML data, Pug-style - tag.class#id(attr=value) keys, escaped text and attributes - rendered directly or as templates with if, each, include and layouts.

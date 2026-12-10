@@ -245,7 +245,7 @@ little or no change:
   (`[wave size=2]`), self-closing tags (`[icon coin/]`), close-all `[/]`,
   `[nomarkup]` and `\[` escapes parse the same way. Yarn's own `[select]`,
   `[plural]` and `[ordinal]` markers are replaced by the
-  [yarn package](../packages/yarn.md) before its lines reach `rich-text`; written
+  [yarn package](../plugins/yarn.md) before its lines reach `rich-text`; written
   straight into `rich-text` they stay as text.
 - **Ink** and **LDtk** text fields pass the tags through untouched, so a line
   from either can go straight to `rich-text`.

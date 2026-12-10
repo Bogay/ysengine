@@ -10,7 +10,7 @@
 #[path = "../../build/notices.rs"]
 mod notices;
 
-// Only packages: the built-in packages' code and lint files for the Code
+// Only packages: the built-in plugins' code and lint files for the Code
 // tool (src/runtime.rs code_request), and their manifests and asset files
 // for src/fs_check.rs (engine://packages.yaml).
 #[allow(dead_code)]

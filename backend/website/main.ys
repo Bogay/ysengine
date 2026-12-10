@@ -34,7 +34,7 @@ defn view(name data):
 
 # --- Which repo file is which page ---------------------------------------
 
-# A repo path's page name: "docs/packages/hex.md" is "packages/hex",
+# A repo path's page name: "docs/plugins/hex.md" is "plugins/hex",
 # "docs/prelude/README.md" is "prelude" and README.md is "overview".
 # Nil for a file that isn't a page.
 defn page-name(repo-path):
@@ -143,8 +143,8 @@ GROUPS =::
 - title: Plugins
   pages: [plugins, spatial, pathfinding, tui, table, markdown, ldtk, aseprite]
 - title: Packages
-  pages: [packages/hex, packages/procgen, packages/yarn, packages/avg, packages/template,
-          packages/html, packages/sdf, packages/credits, packages/cloud-save]
+  pages: [plugins/hex, plugins/procgen, plugins/yarn, plugins/avg, plugins/template,
+          plugins/html, plugins/sdf, plugins/credits, plugins/cloud-save]
 - title: Tools
   pages: [commands, sharing, lsp, lint, doc-comments, stability, notices]
 

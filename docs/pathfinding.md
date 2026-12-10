@@ -41,7 +41,7 @@ defn update(s in):
 | `nav-cost(nav cell)` | what entering `cell` costs, or nil when it is closed or off the grid. |
 
 Cells are `[x y]` on square grids (x the column, y the row, `[0 0]` at the top left) and axial
-hexes `[q r]` on hex grids, as the [hex package](packages/hex.md) has them: `rows` are its
+hexes `[q r]` on hex grids, as the [hex package](plugins/hex.md) has them: `rows` are its
 offset cells (`hex-to-offset`), and the six neighbours are `hex-dirs`. Entering a cell costs
 its cost, times sqrt 2 for a diagonal step. Keep costs at 1 or more, or the way found may not
 be the cheapest; a cost below 0 is an error.

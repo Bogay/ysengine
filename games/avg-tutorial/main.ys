@@ -1,7 +1,7 @@
 !ys-0
 
 # AVG TUTORIAL: "The Workshop", avgc's interactive tutorial for its story
-# language, played with the avg package (docs/packages/avg.md). The story
+# language, played with the avg package (docs/plugins/avg.md). The story
 # is written in Typst in avgc (typst/tutorial.typ), linked and verified by
 # `avgc build` into story/tutorial.ir.json, and run here by avgc's own VM,
 # so every path through it is the one avgc's verifier checked.

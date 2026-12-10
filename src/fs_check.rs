@@ -502,13 +502,13 @@ pub fn engine_answer(as_: Option<&str>, shown: &str) -> Result<Value, String> {
 /// The engine's own files a game can read.
 pub const ENGINE_FILES: &[&str] = &["engine://notices.yaml", "engine://packages.yaml"];
 
-/// The built-in packages and their asset files (build/prelude.rs
+/// The built-in plugins and their asset files (build/prelude.rs
 /// `packs_index`): `(name, plugin.yaml, [(path under assets/, size, atlas
 /// text)])`.
 #[allow(clippy::type_complexity)]
 pub const BUILTIN_PACKS: &[(&str, &str, &[(&str, u64, Option<&str>)])] = include!(concat!(env!("OUT_DIR"), "/builtin_packs.rs"));
 
-/// `engine://packages.yaml`: the built-in packages a game can `requires:`,
+/// `engine://packages.yaml`: the built-in plugins a game can `requires:`,
 /// for the editor's Assets tool. `packages:` lists each one's manifest
 /// (name, version, description, license, exports ...), `files:` (its
 /// assets/, as `{name, size}` with `/` paths) and `atlases:` (each
@@ -520,7 +520,7 @@ pub fn engine_packages() -> &'static str {
 
 /// The `pack://` addresses a game can use (src/pack_exports.rs
 /// `completions`): its plugins (name, plugin.yaml text, files under the
-/// plugin's folder), then the built-in packages its sources (`texts`)
+/// plugin's folder), then the built-in plugins its sources (`texts`)
 /// `requires:` and it has no plugin of, from [`BUILTIN_PACKS`].
 pub fn pack_completions(mut plugins: Vec<(String, Option<String>, Vec<String>)>, texts: &[&str]) -> Vec<Value> {
     let wanted: Vec<String> = texts.iter().flat_map(|t| crate::plugin_manifest::requires_in_source(t)).collect();
@@ -742,7 +742,7 @@ mod tests {
         // Every listed file is there, under the package's assets/.
         for (name, _, files) in BUILTIN_PACKS {
             for (f, size, atlas) in *files {
-                let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packages").join(name).join("assets").join(f);
+                let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins").join(name).join("assets").join(f);
                 assert_eq!(std::fs::metadata(&p).map(|m| m.len()).ok(), Some(*size), "{}", p.display());
                 assert_eq!(atlas.is_some(), f.ends_with(".atlas.json"));
             }

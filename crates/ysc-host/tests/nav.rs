@@ -18,7 +18,7 @@ fn runtime() -> Instance {
         .filter(|p| p.extension().is_some_and(|e| e == "ys"))
         .collect();
     files.sort();
-    files.push("../../packages/hex/05-hex.ys".into());
+    files.push("../../plugins/hex/05-hex.ys".into());
     for f in &files {
         let src = format!("!ys-0\n{}", std::fs::read_to_string(f).unwrap());
         i.eval_file(&f.file_name().unwrap().to_string_lossy(), &src).unwrap_or_else(|e| panic!("{}: {e}", f.display()));

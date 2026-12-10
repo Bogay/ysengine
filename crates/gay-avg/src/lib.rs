@@ -13,7 +13,7 @@
 //! ```
 //!
 //! A game asks for it with `requires: [avg]`, which also loads the YS half
-//! (`packages/avg/`): `avg-load`, `avg-update`, `avg-view` and the rest,
+//! (`plugins/avg/`): `avg-load`, `avg-update`, `avg-view` and the rest,
 //! which keep the story's state in the game's state map. These functions
 //! keep nothing between calls: each one reads the IR text again (about
 //! 0.2 ms for avgc's tutorial, 1.4 ms for its 230 KB stress story), which
@@ -24,7 +24,7 @@
 //! edited and rebuilt resumes on the new build at the same line (or the
 //! start of its scene, with a warning).
 //!
-//! See docs/packages/avg.md for the shapes and the package.
+//! See docs/plugins/avg.md for the shapes and the package.
 
 use avg_vm::expr::Value as AValue;
 use avg_vm::ir::{IR_VERSION, Ir, Op};

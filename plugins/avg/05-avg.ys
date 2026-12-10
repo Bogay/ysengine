@@ -1,0 +1,495 @@
+# ---- avg: AVG stories built and verified by avgc (docs/plugins/avg.md) ----
+# Plays a story written in Typst for avgc (github.com/Bogay/avgc): `avgc
+# build` links and verifies it into story/<name>.ir.json, and the avg native
+# plugin (crates/gay-avg) runs it with avgc's own VM, so the game plays the
+# code the verifier proved. Everything the story keeps (where it is, its
+# variables, the stage) is in s["avg"], so saves, replays, rollback and hot
+# reload keep working.
+#   defn init(env): avg-begin(avg-load(hash-map("seed" env.seed) env "tutorial"))
+#   defn update(s in): avg-update(s in)     advance, choose, type out lines
+#   defn view(s): avg-view(s)               background, characters, text box, menus
+# Or draw it yourself: avg-suspend(s) is what the story waits on, and
+# avg-advance, avg-choose, avg-provide and avg-go answer it.
+# Modes: a waiting stage command the package doesn't draw (#stage("dice",
+# wait: true)) stops the story with avg-status "mode"; the game runs its
+# own screen for avg-mode(s) and hands the results to avg-finish, which go
+# to the story's next #await-input(s).
+
+# s with story/<name>.ir.json (from env, or a map of names to text) loaded
+# and set to its start. opts: "debug" false skips the story's contract,
+# term and rule checks (on by default: a broken one stops the game with
+# avgc's message).
+defn avg-load:
+  (s src name): avg-load(s src name {})
+  (s src name opts):
+    stories =: if(contains?(src "seed") get(src "story" {}) src)
+    text =: get(stories name)
+    when-not string?(text):
+      have =: pr-str(vec(sort(keys(stories || hash-map()))))
+      throw: ex-info(str("no story/" name ".ir.json - build it with avgc build and put it in the game's story/ folder; it has " have) {})
+    meta =: avg-story(text)
+    scr =: when(contains?(src "seed") hash-map("width" get(src "width" 640) "height" get(src "height" 480)))
+    a =: hash-map("screen" scr "name" name "ir" text "meta" meta "debug" get(opts "debug" true) "state" avg-start(text) "status" "start" "suspend" nil "stage" avg-impl-stage0 "queue" [] "t" 0 "since" 0 "shown" 0 "sel" 0 "warnings" [] "error" nil "ending" nil)
+    =>: assoc(s "avg" a)
+
+# Run the story to its first line, choice or other stop.
+defn avg-begin(s): avg-impl-answer(s nil)
+
+# The story from the top again, with its variables back at their start
+# values and an empty stage: a new game.
+defn avg-restart(s):
+  a =: avg-impl(s)
+  avg-begin: assoc(s "avg" merge(a hash-map("state" avg-start(get(a "ir")) "status" "start" "suspend" nil "stage" avg-impl-stage0 "queue" [] "warnings" [])))
+
+# What the story waits on (nil before avg-begin): {"kind" "line" "speaker"
+# "name" "color" "mood" "line-id" "text" "spans"}, {"kind" "choice"
+# "options" [text ...]}, {"kind" "wait" "mode" "args" "with"}, {"kind"
+# "input" "var" "values"}, {"kind" "dispatch" "hook" "title" "options"
+# [{"name" "at" "title"}] "idle"} or {"kind" "end" "ending"}.
+defn avg-suspend(s): get(avg-impl(s) "suspend")
+
+# "start", "line", "choice", "dispatch", "anim" (a waiting animation),
+# "mode" (the game's own screen), "input" (a value from the game) or "end".
+defn avg-status(s): get(avg-impl(s) "status" "start")
+
+defn avg-done?(s): (avg-status(s) == "end")
+
+# The ending reached (a name, or nil for a plain #end), once avg-done?.
+defn avg-ending(s): get(get(avg-impl(s) "suspend") "ending")
+
+# The line shown, or the last one while a menu waits under it (nil before
+# the first line): as avg-suspend gives a line.
+defn avg-line(s): get(avg-impl(s) "last-line")
+
+# The story's variables: {name value}, and one of them.
+defn avg-vars(s): get(get(avg-impl(s) "state") "vars" {})
+defn avg-var(s name): get(avg-vars(s) str(name))
+
+# The story's metadata (avg-story): characters, variables, endings, events.
+defn avg-meta(s): get(avg-impl(s) "meta")
+
+# The stage: {"bg" name "chars" [{"who" "name" "pose" "at" "x0" "since"
+# "leaving"} ...] "anims" [{"name" "at" "since" "loop"} ...]}.
+defn avg-stage(s): get(avg-impl(s) "stage")
+
+# Warnings from the last step: a state taken on an older build of the
+# story that no longer fits it exactly (see docs/plugins/avg.md).
+defn avg-warnings(s): get(avg-impl(s) "warnings" [])
+
+# Go on past the line shown or the wait. Nothing at any other stop.
+defn avg-advance(s):
+  if contains?(set(["line" "anim"]) avg-status(s)): avg-impl-answer(s "advance") s
+
+# Pick option i (0-based) of a choice.
+defn avg-choose(s i):
+  if (avg-status(s) == "choice"): avg-impl-answer(s hash-map("choose" i)) s
+
+# Give the story the value the game wrote for the #await-input it waits on.
+defn avg-provide(s v):
+  if (avg-status(s) == "input"): avg-impl-answer(s hash-map("provide" v)) s
+
+# At a dispatch: fire the event of this name, or nil to idle.
+defn avg-go(s event):
+  if (avg-status(s) == "dispatch"): avg-impl-answer(s if(nil?(event) "idle" hash-map("go" event))) s
+
+# The mode the story waits on, while avg-status is "mode": {"mode" kind
+# "args" {...} "with" {...}}.
+defn avg-mode(s):
+  when (avg-status(s) == "mode"): avg-suspend(s)
+
+# The game's mode is over: go on past it, and give values (a vector, in
+# order) to the story's next #await-inputs.
+defn avg-finish(s values):
+  if (avg-status(s) == "mode"):
+    then: avg-impl-answer(assoc-in(s ["avg" "queue"] vec(values || [])) "advance")
+    else: s
+
+# A live edit of story/ files (scene-edited calls it): the story in play,
+# rebuilt by avgc, goes on from the same line (or the start of its scene,
+# with a warning in avg-warnings). A file that doesn't read keeps the old
+# story and puts the error in s["avg"]["error"], which avg-view shows.
+defn avg-edited(s edit):
+  a =: avg-impl(s)
+  text =: get(get(edit "story" {}) get(a "name"))
+  if (string?(text) && map?(get(s "avg"))):
+    then:
+      r =: try(vector(avg-story(text) nil) catch(Exception e vector(nil ex-message(e))))
+      if r.0:
+        then:
+          s1 =: assoc(s "avg" merge(a hash-map("ir" text "meta" r.0 "error" nil)))
+          if (avg-status(s1) == "start"): s1 avg-impl-answer(s1 nil)
+        else: assoc-in(s ["avg" "error"] r.1)
+    else: s
+
+# Input for the default views (avg-view): Space, Enter, Z, a click or the
+# gamepad's A shows the whole line, then goes on; Up/Down (W/S, d-pad) and
+# digits pick from a menu, a click picks the row under the mouse. Also types
+# lines out (opts "cps", 40 characters a second; 0 shows them at once,
+# holding at each #pause) and waits out waiting animations. opts "next"
+# lists the keys that go on; the rest are as avg-view's.
+defn avg-update:
+  (s in): avg-update(s in {})
+  (s in opts):
+    dt =: get(in "dt" 0)
+    a =: avg-impl(s)
+    s1 =: assoc(s "avg" merge(a hash-map("screen" (get(in "screen") || get(a "screen")) "t" (get(a "t" 0) + dt) "stage" avg-impl-stage-tick(get(a "stage") (get(a "t" 0) + dt)))))
+    st =: avg-status(s1)
+    cond:
+      (st == "line"): avg-impl-line-input(s1 in dt opts)
+      contains?(set(["choice" "dispatch"]) st): avg-impl-menu-input(s1 in opts)
+      (st == "anim"): avg-impl-anim-wait(s1)
+      else: s1
+
+# Draw the story: the background, the characters on stage, then the text
+# box with the speaker's name, or the choice or dispatch menu, or the
+# ending. Nothing for a mode (the game draws its own screen). opts:
+# "box" [x y w h] (default: the bottom third), "font", "size", "color",
+# "name-color", "dim-color", "bg" (box), "border", "pad", "backgrounds"
+# {name color-or-sprite-map} (default: a muted colour from the name),
+# "show-bg" false to draw no background, "characters" {who {pose sprite}}
+# to override the IR's pose images, "names" {who shown-name} for speakers
+# without a #character, "endings" {name title}.
+defn avg-view:
+  (s): avg-view(s {})
+  (s opts): vec(concat(avg-view-stage(s opts) avg-view-ui(s opts)))
+
+# avg-view in two layers, for a game that draws between them: the
+# background and characters, then the box, menus, ending and errors.
+defn avg-view-stage:
+  (s): avg-view-stage(s {})
+  (s opts):
+    a =: avg-impl(s)
+    =>: vec(concat(avg-impl-draw-bg(a opts) avg-impl-draw-chars(a opts)))
+
+defn avg-view-ui:
+  (s): avg-view-ui(s {})
+  (s opts):
+    a =: avg-impl(s)
+    st =: get(a "status")
+    err =: get(a "error")
+    ui =: cond(
+      (st == "line") avg-impl-draw-line(a opts)
+      contains?(set(["choice" "dispatch"]) st) vec(concat(if(get(a "last-line") avg-impl-draw-line(a opts) vector()) avg-impl-draw-menu(a opts)))
+      (st == "end") avg-impl-draw-end(a opts)
+      true vector())
+    errs =: if(err vector(hash-map("text" str(err) "x" 8 "y" 8 "color" "#ff6b6b" "w" 600)) vector())
+    =>: vec(concat(ui errs))
+
+#---------------------------------------------------------------- internals
+
+avg-impl-stage0 =:: {"bg": null, "chars": [], "anims": []}
+
+defn avg-impl(s):
+  a =: get(s "avg")
+  when-not map?(a):
+    throw: ex-info("no story loaded - call avg-load(s env name) in init, and put requires [avg] in config" {})
+  =>: a
+
+# Answer the story and take what it says next.
+defn avg-impl-answer(s ans):
+  a =: avg-impl(s)
+  r =: avg-step(get(a "ir") get(a "state") ans hash-map("debug" get(a "debug")))
+  =>: avg-impl-arrive(s r)
+
+defn avg-impl-arrive(s r):
+  a =: avg-impl(s)
+  sus =: get(r "suspend")
+  t =: get(a "t" 0)
+  cmds =: get(r "stage" [])
+  stage =: reduce(\(avg-impl-stage-cmd(_1 _2 t get(a "meta"))) get(a "stage") cmds)
+  last =: if((get(sus "kind") == "line") sus get(a "last-line"))
+  a1 =: merge(a hash-map("last-line" last "state" get(r "state") "suspend" sus "stage" stage "status" get(sus "kind") "since" t "shown" 0 "hold" 0 "paused" 0 "sel" 0 "warnings" get(r "warnings" [])))
+  # The stage commands the package doesn't draw go to the game as events
+  # "avg.<kind>" (events-run), e.g. "avg.music" for #stage("music", ...).
+  own =: set(["bg" "show" "hide" "move" "pose" "anim"])
+  s1 =: reduce(\(emit(_1 str("avg." get(_2 "kind")) hash-map("args" get(_2 "args") "with" get(_2 "with")))) assoc(s "avg" a1) remove(\(contains?(own get(_ "kind"))) cmds))
+  kind =: get(sus "kind")
+  cond:
+    (kind == "wait"): avg-impl-wait(s1 sus)
+    (kind == "input"): avg-impl-input(s1)
+    else: s1
+
+# A waiting stage command: an animation the package plays and waits out,
+# or a mode the game runs.
+defn avg-impl-wait(s sus):
+  if (get(sus "mode") == "anim"):
+    then:
+      args =: get(sus "args" {})
+      t =: get(get(s "avg") "t" 0)
+      an =: hash-map("name" get(args "name") "at" get(args "at" "center") "since" t "loop" false)
+      stage =: get(get(s "avg") "stage")
+      st =: assoc(stage "anims" conj(vec(get(stage "anims" [])) an))
+      =>: assoc(s "avg" merge(get(s "avg") hash-map("status" "anim" "stage" st "until" (t + avg-impl-anim-len(get(get(s "avg") "meta") get(args "name"))))))
+    else: assoc-in(s ["avg" "status"] "mode")
+
+# Seconds a (non-looping) animation plays: frames / fps.
+defn avg-impl-anim-len(meta name):
+  an =: get(get(meta "animations" {}) name)
+  if an: (double(get(an "frames" 1)) / max(1 get(an "fps" 12))) 0.5
+
+defn avg-impl-anim-wait(s):
+  a =: get(s "avg")
+  if (get(a "t" 0) >= get(a "until" 0)): avg-advance(s) s
+
+# An #await-input: the next value a mode handed avg-finish, if there is one.
+defn avg-impl-input(s):
+  q =: get(get(s "avg") "queue" [])
+  if empty?(q):
+    then: assoc-in(s ["avg" "status"] "input")
+    else: avg-provide(assoc-in(s ["avg" "queue"] vec(rest(q))) first(q))
+
+# ---- the stage
+
+# Horizontal centre of each stage position, as a fraction of the width.
+avg-impl-slots =:: {"far-left": 0.14, "left": 0.28, "center": 0.5, "right": 0.72, "far-right": 0.86}
+
+defn avg-impl-slot(at): get(avg-impl-slots at 0.5)
+
+defn avg-impl-char-x(c t):
+  k =: clamp(((t - get(c "since" 0)) / 0.38) 0 1)
+  =>: lerp(get(c "x0") avg-impl-slot(get(c "at")) ease-out-quad(k))
+
+# Apply one stage command to the stage, at time t.
+defn avg-impl-stage-cmd(stage cmd t meta):
+  k =: get(cmd "kind")
+  args =: get(cmd "args" {})
+  who =: get(args "who")
+  chars =: get(stage "chars" [])
+  on =: first(filter(\(and((get(_ "who") == who) not(get(_ "leaving")))) chars))
+  others =: vec(remove(\(and((get(_ "who") == who) not(get(_ "leaving")))) chars))
+  tr =: get(args "transition" "fade")
+  cond:
+    (k == "bg"): assoc(stage "bg" get(args "name") "anims" vec(remove(\(get(_ "loop")) get(stage "anims" []))) "bg-since" t)
+    (k == "show"):
+      at =: get(args "at" "center")
+      x0 =: cond(on avg-impl-char-x(on t) (tr == "slide") if((avg-impl-slot(at) < 0.5) -0.2 1.2) true avg-impl-slot(at))
+      c =: hash-map("who" who "name" get(get(get(meta "characters" {}) who) "name" who) "pose" get(args "pose" "normal") "at" at "x0" x0 "since" t "fade" if(on 0 if((tr == "none") 0 0.3)) "leaving" false)
+      assoc stage "chars": conj(others c)
+    (k == "hide"):
+      if on:
+        then:
+          off =: if((avg-impl-char-x(on t) < 0.5) "off-left" "off-right")
+          gone =: merge(on hash-map("leaving" true "since" t "x0" avg-impl-char-x(on t) "at" if((tr == "slide") off get(on "at")) "fade" if((tr == "none") 0 0.3)))
+          assoc stage "chars": conj(others gone)
+        else: stage
+    (k == "move"):
+      if on: assoc(stage "chars" conj(others merge(on hash-map("x0" avg-impl-char-x(on t) "at" get(args "to" "center") "since" t "fade" 0)))) stage
+    (k == "pose"):
+      if on: assoc(stage "chars" conj(others assoc(on "pose" get(args "pose" "normal")))) stage
+    (k == "anim"): assoc(stage "anims" conj(vec(get(stage "anims" [])) hash-map("name" get(args "name") "at" get(args "at" "center") "since" t "loop" get(get(get(meta "animations" {}) get(args "name")) "loop" false))))
+    else: stage
+
+# Drop characters that have left and animations that have finished.
+defn avg-impl-stage-tick(stage t):
+  chars =: vec(remove(\(and(get(_ "leaving") ((t - get(_ "since" 0)) > 0.5))) get(stage "chars" [])))
+  =>: assoc(stage "chars" chars)
+
+avg-impl-slots-off =:: {"off-left": -0.2, "off-right": 1.2}
+
+# ---- input
+
+avg-impl-next-keys =:: ["space", "enter", "z", "pad-a"]
+avg-impl-up-keys =:: ["up", "w", "pad-up", "pad-lstick-up"]
+avg-impl-down-keys =:: ["down", "s", "pad-down", "pad-lstick-down"]
+
+defn avg-impl-pressed?(in keys):
+  some?: some(\(get(get(in "pressed" {}) _)) keys)
+
+defn avg-impl-next?(in opts):
+  avg-impl-pressed?(in get(opts "next" avg-impl-next-keys)) || get(get(in "mouse" {}) "pressed")
+
+# The line's characters, and where its #pauses are: [[at ms] ...].
+defn avg-impl-line-length(sus): reduce(\(_1 + count(get(_2 "text" ""))) 0 get(sus "spans" []))
+
+defn avg-impl-pauses(sus):
+  r =: reduce(fn([acc sp] vector((acc.0 + count(get(sp "text" ""))) if(get(sp "pause") conj(acc.1 vector(acc.0 get(sp "pause"))) acc.1))) vector(0 vector()) get(sus "spans" []))
+  =>: r.1
+
+# Typing: characters come at cps a second, and stop for a pause's time at
+# its place.
+defn avg-impl-line-input(s in dt opts):
+  a =: get(s "avg")
+  cps =: get(opts "cps" 40)
+  total =: avg-impl-line-length(get(a "suspend"))
+  shown =: get(a "shown" 0)
+  hold =: get(a "hold" 0)
+  done =: get(a "paused" 0)
+  pause =: first(filter(\(and((_.0 > done) (shown >= _.0) (hold <= 0))) avg-impl-pauses(get(a "suspend"))))
+  cond:
+    (avg-impl-next?(in opts) && (cps > 0) && (shown < total)): assoc-in(s ["avg" "shown"] 1000000)
+    avg-impl-next?(in opts): avg-advance(s)
+    (hold > 0): assoc-in(s ["avg" "hold"] (hold - dt))
+    pause: assoc(s "avg" merge(a hash-map("shown" pause.0 "hold" (pause.1 / 1000.0) "paused" pause.0)))
+    (cps <= 0): assoc-in(s ["avg" "shown"] 1000000)
+    else: assoc-in(s ["avg" "shown"] (shown + (cps * dt)))
+
+# The menu's rows: [{"label" text "pick" answer-fn-arg}].
+defn avg-impl-menu(a):
+  sus =: get(a "suspend")
+  if (get(sus "kind") == "choice"):
+    then: vec(map-indexed(\(hash-map("label" _2 "pick" _1)) get(sus "options" [])))
+    else:
+      evs =: mapv(\(hash-map("label" (get(_ "title") || get(_ "name")) "pick" get(_ "name"))) get(sus "options" []))
+      if get(sus "idle"): conj(evs hash-map("label" "(wait)" "pick" nil)) evs
+
+defn avg-impl-pick(s row):
+  if (avg-status(s) == "choice"): avg-choose(s get(row "pick")) avg-go(s get(row "pick"))
+
+defn avg-impl-menu-input(s in opts):
+  a =: get(s "avg")
+  rows =: avg-impl-menu(a)
+  n =: count(rows)
+  sel =: get(a "sel" 0)
+  up =: avg-impl-pressed?(in avg-impl-up-keys)
+  down =: avg-impl-pressed?(in avg-impl-down-keys)
+  digit =: first(keep(\(if(get(get(in "pressed" {}) str(_)) dec(_) nil)) range(1 10)))
+  mouse =: get(in "mouse" {})
+  moved =: get(mouse "pressed") || (get(mouse "dx" 0) != 0) || (get(mouse "dy" 0) != 0)
+  hover =: when(moved avg-impl-row-at(a opts get(mouse "x") get(mouse "y")))
+  sel2 =: cond(up mod((sel - 1) max(1 n)) down mod((sel + 1) max(1 n)) hover hover true sel)
+  cond:
+    zero?(n): s
+    (digit && (digit < n)): avg-impl-pick(s get(rows digit))
+    (get(mouse "pressed") && hover): avg-impl-pick(s get(rows hover))
+    avg-impl-pressed?(in get(opts "next" avg-impl-next-keys)): avg-impl-pick(s get(rows sel2))
+    else: assoc-in(s ["avg" "sel"] sel2)
+
+# ---- drawing
+
+defn avg-impl-screen(a): get(a "screen") || hash-map("width" 640 "height" 480)
+
+# [x y w h] of the text box: opts "box", else the bottom of the screen.
+defn avg-impl-box(a opts):
+  scr =: avg-impl-screen(a)
+  w =: get(scr "width" 640)
+  h =: get(scr "height" 480)
+  bh =: max(120 int((h / 3)))
+  =>: get(opts "box") || vector(24 ((h - bh) - 20) (w - 48) bh)
+
+defn avg-impl-text-opts(a opts):
+  box =: avg-impl-box(a opts)
+  pad =: get(opts "pad" 16)
+  base =: hash-map("size" if(get(opts "font") 18 2) "color" "#f4f1ea" "w" ((box.2 - pad) - pad))
+  =>: merge(base select-keys(opts ["font" "size" "color" "w" "bold-font" "italic-font" "bold-italic-font"]))
+
+# A muted colour for a background's name (avgc's placeholder art).
+defn avg-impl-bg-color(name):
+  h =: reduce(\(mod(((_1 * 31) + int(_2)) 360)) 7 seq(str(name)))
+  =>: hsl(h 0.35 0.28)
+
+defn avg-impl-draw-bg(a opts):
+  scr =: avg-impl-screen(a)
+  bg =: get(get(a "stage") "bg")
+  look =: get(get(opts "backgrounds" {}) bg)
+  rect =: vector(0 0 get(scr "width" 640) get(scr "height" 480))
+  cond:
+    (nil?(bg) || (get(opts "show-bg") == false)): vector()
+    map?(look): vector(merge(hash-map("x" 0 "y" 0 "w" rect.2 "h" rect.3) look))
+    string?(look): vector(hash-map("rect" rect "color" look))
+    else: vector(hash-map("rect" rect "color" avg-impl-bg-color(bg)))
+
+# A character: its pose's image from the IR (assets/<path without .png>),
+# or opts "characters"; with no image, a placeholder in its colour.
+defn avg-impl-draw-chars(a opts):
+  scr =: avg-impl-screen(a)
+  t =: get(a "t" 0)
+  w =: get(scr "width" 640)
+  h =: get(scr "height" 480)
+  box =: avg-impl-box(a opts)
+  speaker =: when((get(a "status") == "line") get(get(a "suspend") "speaker"))
+  mapcat _ get(get(a "stage") "chars" []):
+    fn(c):
+      info =: get(get(get(a "meta") "characters" {}) get(c "who"))
+      k =: if((get(c "fade" 0) > 0) clamp(((t - get(c "since" 0)) / get(c "fade")) 0 1) 1)
+      alpha =: if(get(c "leaving") (1 - k) k)
+      to =: get(avg-impl-slots-off get(c "at")) || avg-impl-slot(get(c "at"))
+      x =: lerp(get(c "x0") to ease-out-quad(clamp(((t - get(c "since" 0)) / 0.38) 0 1))) * w
+      dim =: if((speaker && (speaker != get(c "who"))) 0.6 1)
+      img =: get(get(get(opts "characters" {}) get(c "who") {}) get(c "pose")) || avg-impl-sprite-name(get(get(info "poses" {}) get(c "pose")))
+      ch =: box.1 - 10
+      cw =: int((ch * 0.45))
+      col =: get(info "color") || "#c9b8ff"
+      if img:
+        then: vector(hash-map("sprite" img "x" (x - (cw / 2)) "y" 10 "w" cw "h" ch "fit" true "color" rgba(255 255 255 (alpha * dim))))
+        else:
+          =>: vector(hash-map("rect" vector((x - (cw / 2)) (h * 0.25) cw ((ch - (h * 0.25)) + 10)) "color" color-mix("#00000000" col (alpha * dim * 0.85))) hash-map("text" get(c "name" "") "x" x "y" ((h * 0.25) + 8) "align" "center" "size" 2 "color" rgba(255 255 255 alpha)))
+
+defn avg-impl-sprite-name(path):
+  when string?(path): clojure::string/replace(path /\.png$/ "")
+
+defn avg-impl-frame(a opts):
+  box =: avg-impl-box(a opts)
+  =>: vector(hash-map("rect" box "color" get(opts "bg" "#101018dd")) hash-map("rect" box "color" get(opts "border" "#ffffff26") "fill" false "line" 2))
+
+# A span from the story as rich text: bold, italic, code, shake (and wave),
+# whisper (dimmed), and any other fx kind as a rich tag of that name.
+defn avg-impl-span(sp topt):
+  fx =: get(sp "fx")
+  base =: merge(hash-map("text" get(sp "text" "")) if(get(sp "bold") hash-map("b" true) {}) if(get(sp "italic") hash-map("i" true) {}) if(get(sp "code") hash-map("color" "#9fd3c7") {}) if((fx == "whisper") hash-map("color" color-mix(get(topt "color" "#f4f1ea") "#00000000" 0.45)) {}))
+  =>: if((fx && (fx != "whisper")) assoc(base "fx" vector(hash-map("tag" fx "args" {}))) base)
+
+defn avg-impl-draw-line(a opts):
+  box =: avg-impl-box(a opts)
+  pad =: get(opts "pad" 16)
+  topt =: avg-impl-text-opts(a opts)
+  sus =: get(a "last-line") || hash-map()
+  who =: get(get(opts "names" {}) get(sus "speaker")) || get(sus "name")
+  spans =: mapv(\(avg-impl-span(_ topt)) get(sus "spans" []))
+  total =: avg-impl-line-length(sus)
+  shown =: if((get(a "status") == "line") get(a "shown" 0) 1000000)
+  lh =: text-line-height(topt)
+  tag =: if(who avg-impl-name-tag(a opts who) vector())
+  text =: rich-text(spans merge(topt hash-map("x" (box.0 + pad) "y" (box.1 + pad) "t" get(a "t" 0) "chars" int(min(shown 1000000)))))
+  bx =: (box.0 + box.2) - pad
+  by =: (box.1 + box.3) - pad
+  more =: if(((shown >= total) && (get(a "status") == "line")) vector(hash-map("poly" vector(vector((bx - 12) (by - 8)) vector(bx (by - 8)) vector((bx - 6) by)) "color" get(opts "name-color" "#e9c46a"))) vector())
+  =>: vec(concat(avg-impl-frame(a opts) tag vector(text) more))
+
+# The speaker's name on a tab over the box's top left.
+defn avg-impl-name-tag(a opts who):
+  box =: avg-impl-box(a opts)
+  pad =: get(opts "pad" 16)
+  topt =: avg-impl-text-opts(a opts)
+  lh =: text-line-height(topt)
+  nw =: text-width(who topt) + (2 * pad)
+  col =: get(get(a "last-line") "color") || get(opts "name-color" "#e9c46a")
+  =>: vector(hash-map("rect" vector((box.0 + pad) ((box.1 - lh) - 12) nw (lh + 12)) "color" get(opts "name-bg" "#2a2418f0")) merge(topt hash-map("text" who "x" ((box.0 + pad) + pad) "y" ((box.1 - lh) - 6) "color" col "w" nil)))
+
+# The menu's rows on screen: [x y w h] each, centred above the text box.
+defn avg-impl-row-rects(a opts):
+  scr =: avg-impl-screen(a)
+  topt =: avg-impl-text-opts(a opts)
+  rows =: avg-impl-menu(a)
+  n =: count(rows)
+  rh =: text-line-height(topt) + 12
+  gap =: 6
+  w =: min(560 (get(scr "width" 640) - 80))
+  total =: (n * rh) + ((n - 1) * gap)
+  box =: avg-impl-box(a opts)
+  y0 =: max(12 min(((get(scr "height" 480) * 0.42) - (total / 2)) ((box.1 - total) - 56)))
+  x =: (get(scr "width" 640) - w) / 2
+  =>: mapv(\(vector(x (y0 + (_ * (rh + gap))) w rh)) range(n))
+
+defn avg-impl-row-at(a opts x y):
+  when (number?(x) && number?(y)):
+    first: keep-indexed(\(if(and((x >= _2.0) (x < (_2.0 + _2.2)) (y >= _2.1) (y < (_2.1 + _2.3))) _1 nil)) avg-impl-row-rects(a opts))
+
+defn avg-impl-draw-menu(a opts):
+  topt =: avg-impl-text-opts(a opts)
+  rows =: avg-impl-menu(a)
+  sel =: get(a "sel" 0)
+  title =: get(get(a "suspend") "title")
+  rects =: avg-impl-row-rects(a opts)
+  head =: if(title vector(merge(topt hash-map("text" title "x" ((first(rects) || [0 40 0 0]).0 + 4) "y" (((first(rects) || [0 40 0 0]).1 - text-line-height(topt)) - 10) "color" get(opts "name-color" "#e9c46a")))) vector())
+  body =: mapcat(\(avg-impl-menu-row(a opts topt get(rows _) get(rects _) (_ == sel) _)) range(count(rows)))
+  =>: vec(concat(head body))
+
+defn avg-impl-menu-row(a opts topt row r hot i):
+  =>: vector(hash-map("rect" r "color" if(hot get(opts "hot-bg" "#3a301cf2") get(opts "bg" "#101018dd"))) hash-map("rect" r "color" if(hot get(opts "name-color" "#e9c46a") get(opts "border" "#ffffff26")) "fill" false "line" if(hot 3 2)) merge(topt hash-map("text" str((i + 1) ". " get(row "label")) "x" (r.0 + (r.2 / 2)) "y" (r.1 + 6) "align" "center" "w" nil "color" if(hot get(opts "name-color" "#e9c46a") get(topt "color")))))
+
+defn avg-impl-draw-end(a opts):
+  scr =: avg-impl-screen(a)
+  topt =: avg-impl-text-opts(a opts)
+  e =: get(get(a "suspend") "ending")
+  title =: get(get(opts "endings" {}) e) || e
+  =>: vector(hash-map("rect" vector(0 0 get(scr "width" 640) get(scr "height" 480)) "color" "#000000d0") merge(topt hash-map("text" "The End" "x" (get(scr "width" 640) / 2) "y" (get(scr "height" 480) * 0.38) "align" "center" "w" nil "size" (get(topt "size") * 2))) merge(topt hash-map("text" str(title || "") "x" (get(scr "width" 640) / 2) "y" ((get(scr "height" 480) * 0.38) + (get(topt "size") * 2) + 16) "align" "center" "w" nil "color" get(opts "name-color" "#e9c46a"))))

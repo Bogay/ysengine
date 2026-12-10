@@ -602,6 +602,53 @@ fn warn_requires(game: &Path, name: &str, m: Option<&Value>) {
     }
 }
 
+/// Turn the plugin `name` on in the game's config: add it to the one-line
+/// `requires: [...]` in main.ys (docs/plugins.md, "Turning plugins on"),
+/// or say how when there is none. A folder with no main.ys (the user's
+/// editor plugins) has nothing to turn on.
+fn turn_on(game: &Path, name: &str) -> Result<()> {
+    let main = game.join("main.ys");
+    let Ok(text) = fs::read_to_string(&main) else { return Ok(()) };
+    if crate::plugin_manifest::requires_in_source(&text).iter().any(|n| n == name || n == crate::plugin_manifest::ALL_LOCAL) {
+        return Ok(());
+    }
+    match add_to_requires(&text, name) {
+        Some(new) => {
+            fs::write(&main, new).with_context(|| format!("writing {}", main.display()))?;
+            println!("turned {name} on: added it to config's requires: in main.ys");
+        }
+        None => eprintln!("warning: {name} won't load until config() names it: add `requires: [{name}]` to config() in main.ys"),
+    }
+    Ok(())
+}
+
+/// `text` with `name` added to its first one-line `requires: [...]` list,
+/// or None when it has none.
+fn add_to_requires(text: &str, name: &str) -> Option<String> {
+    let mut out = String::with_capacity(text.len() + name.len() + 2);
+    let mut done = false;
+    for line in text.split_inclusive('\n') {
+        if !done
+            && let Some(i) = line.find("requires")
+            && let Some(open) = line[i..].find('[').map(|o| i + o)
+            && line[i + "requires".len()..open].chars().all(|c| matches!(c, ':' | ' ' | '"' | '\''))
+            && let Some(close) = line[open..].find(']').map(|c| open + c)
+        {
+            let inner = line[open + 1..close].trim();
+            let sep = if inner.is_empty() { "" } else { ", " };
+            out.push_str(&line[..open + 1]);
+            out.push_str(inner);
+            out.push_str(sep);
+            out.push_str(name);
+            out.push_str(&line[close..]);
+            done = true;
+        } else {
+            out.push_str(line);
+        }
+    }
+    done.then_some(out)
+}
+
 /// Did the files in `plugins/<name>/` change since the lock was written?
 fn changed(game: &Path, name: &str, e: &Entry) -> Result<Option<bool>> {
     let d = game.join("plugins").join(name);
@@ -621,7 +668,8 @@ fn add(game: &Path, src_text: &str, o: Opts) -> Result<()> {
         }
         let reg = crate::registry::choose(o.registry.as_deref(), Some(game))?;
         let mut seen = std::collections::BTreeSet::new();
-        return add_reg(game, name, range, &reg, o.force, o.hash.as_deref(), None, &mut seen);
+        add_reg(game, name, range, &reg, o.force, o.hash.as_deref(), None, &mut seen)?;
+        return turn_on(game, name);
     }
     // A folder given from here: write it in the lock from the game's folder.
     if let Source::Path { path } = &src {
@@ -647,7 +695,7 @@ fn add(game: &Path, src_text: &str, o: Opts) -> Result<()> {
     let version = put_in(game, &name, &files, m.as_ref(), Entry { source: src.text(), resolved: resolved.clone(), subdir, version: None, hash, extra: Default::default() }, o.force)?;
     println!("added {name}{} from {resolved}", version.map(|v| format!(" {v}")).unwrap_or_default());
     warn_requires(game, &name, m.as_ref());
-    Ok(())
+    turn_on(game, &name)
 }
 
 /// Write a fetched package into `plugins/<name>/` and its entry (version
@@ -1181,6 +1229,13 @@ fn relative(from: &Path, to: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn adding_a_plugin_names_it_in_requires() {
+        assert_eq!(add_to_requires("defn config()::\n  requires: [hex]\n", "trail").as_deref(), Some("defn config()::\n  requires: [hex, trail]\n"));
+        assert_eq!(add_to_requires("defn config():: {title: X, requires: []}\n", "trail").as_deref(), Some("defn config():: {title: X, requires: [trail]}\n"));
+        assert_eq!(add_to_requires("# requires a lot\ndefn config():: {title: X}\n", "trail"), None);
+    }
+
     use super::*;
     use std::io::Write;
 
