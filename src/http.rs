@@ -98,6 +98,77 @@ pub fn host_list(v: Option<&Value>, warn: &mut dyn FnMut(String)) -> Vec<String>
     }
 }
 
+/// config `servers`: the servers a game talks to, by name, each a base URL
+/// (`{"hall" "http://localhost:8787"}`), with `overrides` (`--server
+/// hall=https://...` on the desktop, `?server.hall=https://...` in the
+/// browser) put in place of the game's own address. `init` sees the result as
+/// `env.servers`, and the http allow-list takes each http(s) server's host and
+/// port, so a game pointed at a deployed copy of its server can reach it. An
+/// override names a server the game lists; any other is left out (a warning).
+pub fn servers(v: Option<&Value>, overrides: &[(String, String)], warn: &mut dyn FnMut(String)) -> Map<String, Value> {
+    let mut out = Map::new();
+    let check = |name: &str, url: &str, warn: &mut dyn FnMut(String)| match url::Url::parse(url) {
+        Ok(u) if matches!(u.scheme(), "http" | "https" | "ws" | "wss") && u.host_str().is_some() => true,
+        _ => {
+            warn(format!("servers: {name} wants an http(s):// or ws(s):// address, not {url:?}"));
+            false
+        }
+    };
+    match v {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(m)) => {
+            for (name, url) in m {
+                match url.as_str() {
+                    Some(u) if check(name, u, warn) => {
+                        out.insert(name.clone(), json!(u));
+                    }
+                    Some(_) => {}
+                    None => warn(format!("servers: {name} wants an address like \"http://localhost:8787\", not {url}")),
+                }
+            }
+        }
+        Some(other) => warn(format!("servers wants a map of names to addresses, like {{hall: \"http://localhost:8787\"}}, not {other}")),
+    }
+    for (name, url) in overrides {
+        if !out.contains_key(name) {
+            warn(format!("server {name} (--server or ?server.{name}=): the game has no server named {name:?} in config servers"));
+        } else if check(name, url, warn) {
+            out.insert(name.clone(), json!(url));
+        }
+    }
+    out
+}
+
+/// The allow-list entries (`host:port`) of the http(s) servers in `servers`.
+pub fn server_hosts(servers: &Map<String, Value>) -> Vec<String> {
+    let mut hosts: Vec<String> = servers
+        .values()
+        .filter_map(|u| url::Url::parse(u.as_str()?).ok())
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+        .filter_map(|u| {
+            let host = u.host_str()?;
+            let port = u.port_or_known_default()?;
+            // An IPv6 host keeps its brackets (split_port reads [::1]:8080).
+            Some(if host.contains(':') && !host.starts_with('[') { format!("[{host}]:{port}") } else { format!("{host}:{port}") })
+        })
+        .collect();
+    hosts.sort();
+    hosts.dedup();
+    hosts
+}
+
+static SERVER_OVERRIDES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+
+/// The `--server NAME=URL` flags of this process, for every game it opens.
+pub fn set_server_overrides(o: Vec<(String, String)>) {
+    let _ = SERVER_OVERRIDES.set(o);
+}
+
+/// The overrides set by [`set_server_overrides`] (none by default).
+pub fn server_overrides() -> &'static [(String, String)] {
+    SERVER_OVERRIDES.get().map(Vec::as_slice).unwrap_or(&[])
+}
+
 /// A checked request, ready to send.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
@@ -872,6 +943,31 @@ mod tests {
         assert!(err(json!({"http": "get", "url": "https://h.dev/", "timeout": 600}), a).contains("timeout"));
         let big = "x".repeat(MAX_REQUEST);
         assert!(err(json!({"http": "post", "url": "https://h.dev/", "body": big}), a).contains("more than 64 KB"));
+    }
+
+    #[test]
+    fn config_servers_take_overrides_and_join_the_allow_list() {
+        let mut warned = Vec::new();
+        let cfg = json!({"hall": "http://localhost:8787", "post": "https://post.example.dev/api", "relay": "wss://relay.example.dev", "bad": "ftp://x", "num": 3});
+        let o = vec![("hall".to_string(), "https://hall.example.workers.dev".to_string()), ("nope".to_string(), "https://x.dev".to_string()), ("post".to_string(), "not a url".to_string())];
+        let s = servers(Some(&cfg), &o, &mut |w| warned.push(w));
+        assert_eq!(Value::Object(s.clone()), json!({"hall": "https://hall.example.workers.dev", "post": "https://post.example.dev/api", "relay": "wss://relay.example.dev"}));
+        // ftp, 3, the unknown override and the bad override each warn once.
+        assert_eq!(warned.len(), 4, "{warned:?}");
+        assert!(warned.iter().any(|w| w.contains("no server named \"nope\"")), "{warned:?}");
+        // ws(s) servers aren't http hosts; the default ports are spelled out.
+        let hosts = server_hosts(&s);
+        assert_eq!(hosts, allow(&["hall.example.workers.dev:443", "post.example.dev:443"]));
+        assert!(host_allowed(&hosts, &url::Url::parse("https://hall.example.workers.dev/rooms").unwrap()));
+        assert!(!host_allowed(&hosts, &url::Url::parse("http://hall.example.workers.dev/rooms").unwrap()));
+        let local = servers(Some(&json!({"hall": "http://localhost:8787", "v6": "http://[::1]:9000"})), &[], &mut |w| panic!("{w}"));
+        let hosts = server_hosts(&local);
+        assert_eq!(hosts, allow(&["[::1]:9000", "localhost:8787"]));
+        assert!(host_allowed(&hosts, &url::Url::parse("http://[::1]:9000/x").unwrap()));
+        assert!(servers(None, &[], &mut |w| panic!("{w}")).is_empty());
+        let mut warned = Vec::new();
+        assert!(servers(Some(&json!(["a"])), &[], &mut |w| warned.push(w)).is_empty());
+        assert!(warned[0].contains("a map of names"), "{warned:?}");
     }
 
     #[test]
