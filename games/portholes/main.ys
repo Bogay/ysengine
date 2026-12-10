@@ -4,8 +4,8 @@
 # "Windows", and the windows package, docs/packages/windows.md). A comet
 # flies around the desktop; each window shows the part of the desktop it
 # covers, so drag the windows apart and the comet passes
-# from one to the next. Where windows can't be placed (Wayland, a browser,
-# `shot`) the main window shows the whole world.
+# from one to the next. Where windows can't be placed (Wayland, `shot`) the
+# main window shows the whole world.
 #   Drag windows   move them; the comet keeps its place on the desktop
 #   Space          send the comet towards the mouse
 #   Escape         quit

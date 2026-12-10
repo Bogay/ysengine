@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Windows in a browser**: the `window` effect opens a popup there, or a frame on the page
+  when the browser blocks popups (or with `?windows=desk`), showing its canvas, with the
+  same `input.windows`, `monitors`, `window-closed` and `mouse.window` as the desktop.
+  Frames take `decorations`, `always-on-top`, `click-through` and `transparent`, and
+  `window-drag` drags them. See docs/game-api.md, "Windows".
 - **windows package** (`requires: [windows]`): helpers for games with several windows:
   each window's box on the desktop, the mouse on the desktop, points between the desktop
   and a window, overlaps, shrinking, pushing and following windows, and the `window`

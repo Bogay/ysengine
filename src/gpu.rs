@@ -3942,6 +3942,16 @@ impl CanvasCopy {
     /// is mapped.
     pub fn png(&self) -> Result<Vec<u8>, String> {
         let (w, h) = self.size;
+        let rgba = self.rgba()?;
+        let mut png = Vec::new();
+        image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut png), &rgba, w, h, image::ExtendedColorType::Rgba8).map_err(|e| format!("PNG: {e}"))?;
+        Ok(png)
+    }
+
+    /// The pixels as RGBA bytes (sRGB, rows packed), once `buf` is mapped;
+    /// unmaps it.
+    pub fn rgba(&self) -> Result<Vec<u8>, String> {
+        let (w, h) = self.size;
         let mut rgba = vec![0u8; (w * h * 4) as usize];
         {
             let data = self.buf.slice(..).get_mapped_range().map_err(|e| format!("{e:?}"))?;
@@ -3965,9 +3975,7 @@ impl CanvasCopy {
             }
         }
         self.buf.unmap();
-        let mut png = Vec::new();
-        image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut png), &rgba, w, h, image::ExtendedColorType::Rgba8).map_err(|e| format!("PNG: {e}"))?;
-        Ok(png)
+        Ok(rgba)
     }
 }
 

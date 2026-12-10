@@ -18,6 +18,7 @@ import { rememberWebGpuLost } from './gpu.js';
 import { FrameHistory } from './frames.js';
 import { makeProfile, makeReport, folded, traceJson, preludePlace, TRACE_CALLS } from './profile.js';
 import { MemoryWatch, LARGEST, DEPTH } from './memory.js';
+import { Desk, MAIN as MAIN_WINDOW } from './desk.js';
 
 /** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
  *  close: ID}` (src/plugin_sources.rs is_effect). */
@@ -140,7 +141,10 @@ export function attachInput(canvas, game) {
   // A drag let go outside the canvas (but on the page): its mouseup goes to
   // whatever is under the pointer, so catch it on the window too. A button
   // the game does not hold is ignored (see mouseMove).
-  window.addEventListener('mouseup', (e) => { if (e.target !== canvas) game()?.mouseMove(e, false); });
+  // A frame of the game's own (web/desk.js) hands on its own mouseups.
+  window.addEventListener('mouseup', (e) => {
+    if (e.target !== canvas && !e.target?.closest?.('.gay-window')) game()?.mouseMove(e, false);
+  });
   canvas.addEventListener('wheel', (e) => { if (game()?.wheel(e)) e.preventDefault(); }, { passive: false });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   // Touches (input.touches). The browser's own mouse emulation still clicks
@@ -386,7 +390,7 @@ export class Game {
     // And one with open seats (#485), how many at most.
     if (!headless) net.setSeats(() => this.openSeats());
     // Closing the tab of an open room's game leaves it (netLeave).
-    if (!headless && typeof addEventListener === 'function') addEventListener('pagehide', () => this.netLeave());
+    if (!headless && typeof addEventListener === 'function') addEventListener('pagehide', () => { this.netLeave(); this.desk?.closeAll(); });
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer, headless });
     this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder
@@ -430,6 +434,8 @@ export class Game {
     this.latched = false;     // the next input has events that were held back
     this.rateOverride = null; // the rate a tick-rate effect set, until the next init
     this.mouse = { x: 0, y: 0 };
+    // The game's other windows (web/desk.js): popups or frames on the page.
+    this.desk = !headless && typeof document !== 'undefined' ? new Desk(this) : null;
     this.mouseDx = 0; this.mouseDy = 0;  // motion since the last update, in canvas pixels
     // `{"cursor" "lock"}`: the game wants the pointer locked (until another
     // cursor effect); `locked` is whether the browser granted it.
@@ -1014,6 +1020,7 @@ export class Game {
       this.config = { ...this.config, ...cfg.data };
       this.hasConfig = true;
       this.configRate = this.config['tick-rate'];
+      if (this.desk && this.config['window-moves'] === true) this.desk.used = true;
       // A tick-rate effect outlasts a reload, as on the desktop.
       if (this.rateOverride != null) this.config['tick-rate'] = this.rateOverride;
     }
@@ -1306,6 +1313,8 @@ export class Game {
     if ('update-again' in fx || 'wake-in' in fx) this.schedule(fx);
     if ('cursor' in fx) this.setCursor(fx);
     if ('ime' in fx) this.setIme(fx.ime);
+    if (this.desk && ('window' in fx || 'window-close' in fx)) this.desk.effect(fx);
+    if ('window-drag' in fx) this.desk?.dragUnderMouse(this.lastMouse, fx['window-drag']);
     if ('content-scale' in fx) this.setContentScale(fx['content-scale']);
     if ('font-fallback' in fx) this.setFontFallback(fx['font-fallback']);
     // Like sounds, no rumbles from the past while catching up.
@@ -1576,7 +1585,7 @@ export class Game {
   /** Something a turn-based game (tick-rate 0) updates on. */
   hasEdge() {
     return this.latched || Object.keys(this.pressed).length > 0 || Object.keys(this.repeated).length > 0 ||
-      this.typed !== '' || this.pasted !== '' || this.preeditChanged || this.resized || [...this.pads.values()].some((p) => p.pressed.size) ||
+      this.typed !== '' || this.pasted !== '' || this.preeditChanged || this.resized || !!this.desk?.changed || [...this.pads.values()].some((p) => p.pressed.size) ||
       [...this.touches.values()].some((t) => t.pressed || t.released);
   }
 
@@ -1616,6 +1625,12 @@ export class Game {
         .map(([id, t]) => ({ id, x: t.x, y: t.y, pressed: t.pressed, released: t.released })),
     };
     if (this.config.resizable && this.screen) input.screen = { ...this.screen };
+    // windows, monitors, window-moves, window-closed (as src/desk.rs).
+    const desk = this.desk?.input();
+    if (desk) {
+      Object.assign(input, desk);
+      if (this.desk.mouseIn) input.mouse.window = this.desk.mouseIn;
+    }
     if (this.pasted) input.paste = this.pasted;
     if (this.woke) input.woke = this.woke;
     this.woke = null;
@@ -2933,9 +2948,14 @@ export class Game {
     }, k);
     return !BROWSER_KEYS.has(e.key);
   }
-  mouseMove(e, down) {
-    const r = this.canvas.getBoundingClientRect();
-    const { width: lw, height: lh } = this.logical();
+  /** The mouse moved or a button went down or up, over the main canvas or
+   *  (`over`, from web/desk.js) another window's: `{id, el, width, height}`,
+   *  whose positions are in its canvas's pixels. */
+  mouseMove(e, down, over) {
+    const r = (over?.el ?? this.canvas).getBoundingClientRect();
+    const { width: lw, height: lh } = over ?? this.logical();
+    this.lastMouse = e;
+    if (this.desk && !over && e.target === this.canvas) this.desk.mouseIn = MAIN_WINDOW;
     // Motion in canvas pixels; while locked the position stays where it was.
     const dx = (e.movementX ?? 0) * lw / r.width, dy = (e.movementY ?? 0) * lh / r.height;
     if (dx || dy) { this.mouseDx += dx; this.mouseDy += dy; this.moved = true; }
@@ -3137,6 +3157,7 @@ export class Game {
     let lost;
     try { lost = renderer.lost; } catch (e) { lost = String(e?.message ?? e); }
     if (lost) return this.gpuStopped(lost);
+    if (this.desk?.windows.size) this.desk.present(renderer);
     // Report each problem once, not every frame.
     this.reported ??= new Set();
     for (const p of problems) {

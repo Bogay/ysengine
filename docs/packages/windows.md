@@ -28,7 +28,7 @@ a game sizes each canvas from `input.windows`.
 
 | Function | Gives |
 | --- | --- |
-| `window-moves?(in)` | whether windows can be placed and read here (not on Wayland, in a browser or in `shot`) |
+| `window-moves?(in)` | whether windows can be placed and read here (not on Wayland or in `shot`) |
 | `window-box(in id)` | window `id`'s box, or nil while its place is unknown |
 | `window-boxes(in)` | every placed window's box, by id |
 | `window-closed(in)`, `window-closed?(in id)` | the windows the player closed since the last update |

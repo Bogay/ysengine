@@ -195,9 +195,21 @@ nothing, so a game should still play when the windows sit wherever the desktop p
 game with `window-moves: true` in its config runs through X11 (XWayland) on a Wayland desktop
 that has it, so it can place windows. A window move, resize, focus change or close wakes a
 turn-based game. The window data is part of the recorded input, so replays and online play
-see the same windows; `shot` and the browser open no other windows yet (their input has no
-`windows`). `games/portholes` shows one small world through three windows, with the
+see the same windows; `shot` opens no other windows (its input has no `windows`).
+`games/portholes` shows one small world through three windows, with the
 [windows](packages/windows.md) package's helpers.
+
+In a browser each window is a popup when the browser lets the page open one (most do only
+just after a click or key, so open windows from an update that reads a press), and otherwise a
+frame on the page itself, with a title bar to drag and a close button: the page's viewport is
+then the desktop (one monitor, the viewport's size) and `xy` is a place on the page. The
+first window a page opens decides which; `?windows=desk` or `?windows=popup` on the page's
+address picks one. Desktop pixels are the page's CSS pixels, so the main window's `size` is
+its canvas as the page shows it, and `id: main` changes only the page's title. A frame takes
+`decorations`, `always-on-top` (above the other frames), `click-through` and `transparent`
+(see-through where its canvas is clear); popups keep the browser's frame. `window-drag` drags a
+frame. A window's canvas is copied back from the GPU each frame, so it lags its view by a
+frame or two.
 
 ### Window looks
 
@@ -433,7 +445,7 @@ show its own "leave site?" prompt instead.
 | `{"log" "text"}` | print to the console |
 | `{"title" "text"}` | set the window title |
 | `{"fullscreen" true}` | enter (`true`) or leave (`false`) fullscreen, or toggle it (`"toggle"`). In the browser this works only right after a key press or click |
-| `{"window-drag" true}` | on the desktop, while a mouse button is held: the window under the mouse (or the one named, `{"window-drag" "pond"}`) follows it until the button is let go, for a window with `decorations: false`. The browser ignores it |
+| `{"window-drag" true}` | on the desktop, while a mouse button is held: the window under the mouse (or the one named, `{"window-drag" "pond"}`) follows it until the button is let go, for a window with `decorations: false`. In a browser it drags a window that is a frame on the page, not a popup or the main window |
 | `{"window" {"id" "pond" "canvas" "pond" "xy" [900 300] "size" [240 180]}}` | open another window showing the canvas `pond`, or change one that is open: `canvas`, `xy`, `size`, `title`, `focus`, and the [window looks](#window-looks) (`transparent` only when it opens). `id` `main` moves or sizes the main window. See [Windows](#windows) |
 | `{"window-close" "pond"}` | close one of the game's other windows |
 | `{"physics" "add" "id" "ball" ...}` | change the physics world: add, move, push or remove bodies, join them, cast rays. See [Physics](physics.md#physics) |
