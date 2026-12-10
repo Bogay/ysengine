@@ -59,6 +59,8 @@ pub fn check_requires_with(
         let Some(name) = n.as_str() else {
             bail!("config requires: want capability names like physics, got {n}");
         };
+        // A plugin's full id (bogay.dev/trail) is its short name here.
+        let name = crate::plugin_manifest::short_name(name);
         // Every folder in plugins/ (src/plugin_manifest.rs ALL_LOCAL).
         if name == "plugins/*" {
             continue;

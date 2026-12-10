@@ -2772,6 +2772,26 @@ pub fn plugin_problem(disk: &dyn Disk, dir: &Path) -> Option<String> {
             }
         }
     }
+    // A plugin asked for by its full id (bogay.dev/trail) is the one with
+    // that id: a folder of that name with another id is someone else's.
+    let mut by_id: Vec<(String, String)> = pm::requires_named_in_source(&main).into_iter().filter(|i| pm::parse_id(i).is_ok()).map(|i| (i, pm::BY_GAME.to_string())).collect();
+    for n in r.local.iter().chain(&r.builtin) {
+        let ids = manifest(n).and_then(|m| pm::requires_with_ids(n, m.get("requires")).ok()).unwrap_or_default();
+        by_id.extend(ids.into_iter().filter_map(|(_, _, id)| Some((id?, n.clone()))));
+    }
+    for (id, asker) in by_id {
+        let short = pm::short_name(&id);
+        if !r.local.iter().any(|l| l == short) {
+            continue;
+        }
+        let have = manifest(short).and_then(|m| m.get("id").and_then(serde_json::Value::as_str).map(str::to_string));
+        if have.as_deref().is_some_and(|h| h != id) {
+            return Some(format!(
+                "{asker} requires {id}, but plugins/{short}/ is {}: two plugins named {short} can't both be in a game",
+                have.unwrap_or_default()
+            ));
+        }
+    }
     let lock = disk.read_to_string(&dir.join("plugins.lock")).ok().and_then(|t| crate::load::load::<crate::load::Yaml>(&t).ok()).map(|y| y.0);
     for n in &r.local {
         let fetched = lock.as_ref().is_some_and(|l| l["packages"].get(n).is_some());
@@ -3393,6 +3413,12 @@ mod tests {
         assert!(problem().contains("built-in plugin hex") && problem().contains("override: true"), "{}", problem());
         w("plugins/hex/plugin.yaml", "version: \"9.0\"\noverride: true\n");
         assert_eq!(problem(), "");
+        // Asked for by full id: the folder of that name must be that plugin.
+        w("main.ys", "!ys-0\ndefn config():: {requires: [hex, trail, tool, bogay.dev/rope]}\n");
+        w("plugins/rope/plugin.yaml", "id: bogay.dev/rope\n");
+        assert_eq!(problem(), "");
+        w("plugins/trail/plugin.yaml", "requires: [tool, other.org/rope]\n");
+        assert!(problem().contains("trail requires other.org/rope, but plugins/rope/ is bogay.dev/rope"), "{}", problem());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -9,6 +9,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Plugin owners and signed packages.** `plugin.yaml` takes `id:
+  bogay.dev/trail`, the plugin's full name with its owner's domain, and
+  `requires:` may name a plugin by it (a folder of that name with another
+  owner's id stops the game). `gay-engine pkg key new|show <domain>` makes
+  an Ed25519 signing key (OS keychain, or `GAY_SIGNING_KEY`) and prints the
+  `did.json` to publish at `https://<domain>/.well-known/did.json`; `pkg pack
+  --sign` (and `pkg publish`, for a plugin with an `id:`) adds
+  `.gay/signature.json`. `pkg add` checks the signature against the owner's
+  DID document and records `owner` and `key` in `plugins.lock`; `pkg update`
+  then refuses an unsigned or other owner's version and warns about a new
+  key. See docs/plugins.md, "Owners and signatures".
+
 - **Browser studio** (the REPL page, `web/index.html`, the website's /repl/): every file of a
   game in a tree and tabs with a code editor, the game beside them, the REPL below. Edits
   reach the running game as you type (code reloads keeping the state, scene files as
