@@ -52,6 +52,8 @@ pub const EFFECTS: &[&str] = &[
     "update-again",
     "volume",
     "wake-in",
+    "window",
+    "window-close",
     "window-drag",
 ];
 

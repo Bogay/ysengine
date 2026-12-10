@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Several windows**: the `window` effect opens another window that shows one of the view's
+  canvases, and moves, sizes or retitles it (`id: main` places the main window);
+  `window-close` closes it. Games that use windows read `input.windows` (each window's
+  desktop `xy` and `size` and focus), `input.monitors`, `input.window-moves`,
+  `input.window-closed` and `input.mouse.window`. Config `window-moves: true` gives them from
+  the first update and runs the game through XWayland on Wayland. `games/portholes` shows
+  one world through three windows. See docs/game-api.md, "Windows".
 - **Window looks**: config `transparent: true` makes the window see-through where the frame
   is clear (give `background` an alpha below 1; on Windows it presents through
   DirectComposition), `decorations: false` takes the title bar off, `always-on-top: true`

@@ -81,6 +81,7 @@ defn config()::
   decorations: true  # false: no title bar or border (drag the window with the window-drag effect)
   always-on-top: false # true: the window stays above other windows
   click-through: false # true: clicks go through the window to the desktop or app under it
+  window-moves: false # true: the game reads and places its windows on the desktop (see Windows)
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
   netcode: rollback  # optional: online play by rollback instead of lockstep (ysc; docs/multiplayer.md#rollback)
   rollback-window: 8 # optional: ticks a rollback game may run on guessed inputs before it waits
@@ -100,7 +101,7 @@ defn config()::
 
 A key the engine doesn't know, or a value of the wrong type, gives one warning when the
 game loads (`warning: config: unknown key "tick_rate": did you mean "tick-rate"?`) and is
-otherwise ignored, so a game made for a newer engine still runs. `zoom`, `transparent`, `relay`, `netcode`, `rollback-window`, `seats` and `max-players` are read
+otherwise ignored, so a game made for a newer engine still runs. `zoom`, `transparent`, `window-moves`, `relay`, `netcode`, `rollback-window`, `seats` and `max-players` are read
 when the game starts: changing them during a hot reload warns that a restart is needed.
 
 `engine` makes a game fail with a clear error on an engine older than it needs
@@ -165,6 +166,37 @@ at the biggest whole zoom that fits the screen with room for the window's frame 
 1920 x 1080 screen, 2 on a 1440 x 900 laptop), so it looks the same size on any display.
 
 F11 or Alt+Enter toggles fullscreen in any game; the game does not see those keys.
+
+### Windows
+
+A game can open more windows with the `window` effect. Each shows one of the view's
+[canvases](drawing.md#canvases), stretched over it, so there is still one state and one view:
+draw a canvas per window and name it. The game opens up to 16, moves, sizes and retitles them
+with more `window` effects (`id` `main` places the main window) and closes them with
+`window-close`. Keys, mouse buttons and the wheel reach the game from any of its windows.
+
+Once a game has opened a window, or with `window-moves: true` in its config from the first
+update, its input also has:
+
+```json
+"windows": {"main": {"xy": [620, 227], "size": [360, 260], "focused": true},
+            "pond": {"xy": [200, 300], "size": [240, 180], "focused": false, "canvas": "pond"}},
+"monitors": [{"xy": [0, 0], "size": [1920, 1080], "scale": 1, "primary": true}],
+"window-moves": true,      // positions can be read and set here
+"window-closed": ["pond"], // only in the update after the player closed windows
+"mouse": {"window": "pond", "x": 40, "y": 22, ...}  // the window under the mouse, in its canvas's pixels
+```
+
+`xy` and `size` are desktop pixels: the screen's pixels over the main window's scale factor, the
+units `window` effects take. A window's `xy` is where its inside starts, below any title bar.
+`window-moves` is false where windows can't be placed: on Linux under Wayland, which has no
+way to tell a window where it is. There `xy` is left out and `window` effects' `xy` does
+nothing, so a game should still play when the windows sit wherever the desktop puts them. A
+game with `window-moves: true` in its config runs through X11 (XWayland) on a Wayland desktop
+that has it, so it can place windows. A window move, resize, focus change or close wakes a
+turn-based game. The window data is part of the recorded input, so replays and online play
+see the same windows; `shot` and the browser open no other windows yet (their input has no
+`windows`). `games/portholes` shows one small world through three windows.
 
 ### Window looks
 
@@ -291,6 +323,9 @@ them for changes yet.
  "touches": []}                     // fingers on the screen, see below
 ```
 
+A game with several windows (see [Windows](#windows)) also gets `windows`, `monitors`,
+`window-moves`, `window-closed` and `mouse.window`.
+
 Key names: `left right up down space enter escape tab backspace delete home end
 pageup pagedown insert shift ctrl alt`, `f1`–`f12`, `a`–`z`, `0`–`9` and the punctuation keys
 `, . / - = [ ] ; '`, the backtick and the backslash.
@@ -397,7 +432,9 @@ show its own "leave site?" prompt instead.
 | `{"log" "text"}` | print to the console |
 | `{"title" "text"}` | set the window title |
 | `{"fullscreen" true}` | enter (`true`) or leave (`false`) fullscreen, or toggle it (`"toggle"`). In the browser this works only right after a key press or click |
-| `{"window-drag" true}` | on the desktop, while a mouse button is held: the window follows the mouse until it is let go (for a window with `decorations: false`). The browser ignores it |
+| `{"window-drag" true}` | on the desktop, while a mouse button is held: the window under the mouse (or the one named, `{"window-drag" "pond"}`) follows it until the button is let go, for a window with `decorations: false`. The browser ignores it |
+| `{"window" {"id" "pond" "canvas" "pond" "xy" [900 300] "size" [240 180]}}` | open another window showing the canvas `pond`, or change one that is open: `canvas`, `xy`, `size`, `title`, `focus`, and the [window looks](#window-looks) (`transparent` only when it opens). `id` `main` moves or sizes the main window. See [Windows](#windows) |
+| `{"window-close" "pond"}` | close one of the game's other windows |
 | `{"physics" "add" "id" "ball" ...}` | change the physics world: add, move, push or remove bodies, join them, cast rays. See [Physics](physics.md#physics) |
 | `{"save" data "slot" "main"}` | write a save slot (`"main"` when `slot` is left out); `nil` data deletes it. Slots that start with `_` are kept for the engine and the prelude (`_save` writes those) |
 | `{"load" "world"}` | read a save slot back while running: the next update's `input.load` is `{"world" data}` (`nil` when empty). Off in online games. See [save](prelude/save.md#loading-while-the-game-runs) |
