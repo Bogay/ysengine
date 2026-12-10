@@ -12,6 +12,7 @@ routes =::
 - [GET, /big, big]
 - [GET, /branch, branch]
 - [GET, /when, when-ask]
+- [GET, /blob, blob]
 
 defn token(req):
   asks:
@@ -93,3 +94,10 @@ defn when-ask(req):
       ask: sleep(4)
     r =: if(req.query.wait ask(sleep(1)) ask(sleep(2)))
     json: hash-map('r' r)
+
+# An answer that has an "end" field (a blob read) is a value, not a reply.
+defn blob(req):
+  asks:
+    ask: blob-put-text('notes/a.txt' 'hello pal' 'text/plain')
+    r =: ask(blob-read('notes/a.txt' 0 4))
+    json: 200 hash-map('end' r.end 'size' r.size)

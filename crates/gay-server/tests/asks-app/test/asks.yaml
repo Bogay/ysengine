@@ -65,3 +65,7 @@
   - ask: {sleep: 1}
     answer: 7
   reply: {status: 200, json: {r: 7}}
+
+- name: an answer with an end field is a value
+  request: {path: /blob}
+  reply: {status: 200, json: {end: 4, size: 9}}

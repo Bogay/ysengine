@@ -69,11 +69,18 @@ defn ask-all:
 # or a plain value.
 defn server-impl-bind(m f):
   cond:
-    map?(m) && contains?(m "ask"):
+    server-impl-ask?(m):
       k =: get(m "then")
       assoc m "then": \(server-impl-bind(k(_) f))
-    map?(m) && (contains?(m "reply") || contains?(m "end")): m
+    server-impl-reply?(m): m
     else: f(m)
+
+# Only what ask(..) and the replies make, exactly: a value from a line is
+# data, and data may well have an "end" field (a blob read's answer) or a
+# column named "reply".
+defn server-impl-ask?(m): map?(m) && contains?(m "ask") && fn?(get(m "then"))
+defn server-impl-reply?(m):
+  =>: map?(m) && (count(m) == 1) && (map?(get(m "reply")) || (get(m "end") == true))
 
 defn server-impl-asks-form(f):
   hd =: when(seq?(f) first(f))
@@ -127,8 +134,7 @@ defn server-impl-asks-body(forms):
 defmacro asks [& body]: server-impl-asks-body(body)
 
 # An ask or a reply: something server-impl-bind doesn't pass straight on.
-defn server-impl-waits?(m):
-  map?(m) && (contains?(m "ask") || contains?(m "reply") || contains?(m "end"))
+defn server-impl-waits?(m): server-impl-ask?(m) || server-impl-reply?(m)
 
 # f on each item in turn, waiting for any asks it makes; nil at the end, or
 # the first reply f gives. Items without asks don't nest (a long list is fine).
