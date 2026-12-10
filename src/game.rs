@@ -4921,7 +4921,6 @@ defn view(s): vector()
         }
     }
 
-    /// The core reads its game only through the platform: a game that
     /// config servers reach init as env.servers, and their hosts the http
     /// allow-list; a game without them has no env.servers.
     #[test]
@@ -4942,6 +4941,7 @@ defn view(s): vector()
         }
     }
 
+    /// The core reads its game only through the platform: a game that
     /// exists nowhere on disk loads, plays and saves (as the browser's will).
     #[test]
     fn the_core_runs_on_any_platform() {
