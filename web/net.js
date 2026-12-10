@@ -104,11 +104,12 @@ let seatsOf = () => null;
 export function setSeats(f) { seatsOf = f; }
 
 /** The id of a game's package files from its plugins.lock text: the first
- *  8 bytes of SHA-256 over netPacksText, in hex, as the desktop computes it.
- *  null when it has no packages. */
-export async function packsId(lockText) {
+ *  8 bytes of SHA-256 over netPacksText, in hex, as the desktop computes it,
+ *  over the plugins the game loads (`loaded`, their names; all when not
+ *  given). null when it has no packages. */
+export async function packsId(lockText, loaded) {
   await ready();   // at load, before the game goes online
-  const text = wasm.netPacksText(lockText ?? '');
+  const text = wasm.netPacksText(lockText ?? '', loaded ? JSON.stringify(loaded) : undefined);
   if (!text) return null;
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
   return [...d.slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');

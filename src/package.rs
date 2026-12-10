@@ -507,11 +507,12 @@ pub struct Lock {
     pub packages: std::collections::BTreeMap<String, Entry>,
 }
 
-/// The [`Lock::id`] of the game in `dir` (its plugins.lock), or None when
-/// it has no packages or no lock that reads.
-pub fn game_packs(dir: &std::path::Path) -> Option<String> {
+/// The [`Lock::id`] of the game in `dir` (its plugins.lock) over the
+/// packages it loads (`loaded`, src/game.rs `wanted_plugins`), or None when
+/// it loads none or has no lock that reads.
+pub fn game_packs(dir: &std::path::Path, loaded: &[String]) -> Option<String> {
     let text = std::fs::read_to_string(dir.join(LOCK_FILE)).ok()?;
-    parse_lock(&text).ok()?.id()
+    parse_lock(&text).ok()?.id_of(Some(loaded))
 }
 
 /// Read a lock file's text.
@@ -593,14 +594,23 @@ impl Lock {
     /// same package files, wherever they were fetched from; online play and
     /// recordings compare it (docs/plugins.md, "Packages online and in
     /// replays").
+    #[cfg(test)]
     pub fn id(&self) -> Option<String> {
-        if self.packages.is_empty() {
+        self.id_of(None)
+    }
+
+    /// [`Lock::id`] over only the packages in `loaded` (the plugins the
+    /// game turns on, src/game.rs `wanted_plugins`), when given: one in
+    /// plugins/ that `requires:` leaves off doesn't change it.
+    pub fn id_of(&self, loaded: Option<&[String]>) -> Option<String> {
+        let packages: Vec<(&String, &Entry)> = self.packages.iter().filter(|(n, _)| loaded.is_none_or(|l| l.contains(n))).collect();
+        if packages.is_empty() {
             return None;
         }
         // The same text as src/netcode.rs `packs_text`, which the browser
         // hashes (package.rs is also built without netcode.rs).
         let mut h = Sha256::new();
-        for (name, e) in &self.packages {
+        for (name, e) in packages {
             h.update(format!("{name} {}\n", e.hash).as_bytes());
         }
         Some(h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect())
