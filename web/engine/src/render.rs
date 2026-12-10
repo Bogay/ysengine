@@ -551,14 +551,7 @@ impl Renderer {
             let mut rgba = copy.rgba().map_err(|e| JsValue::from_str(&e))?;
             // Canvases hold premultiplied colour (the OVER blend onto a
             // clear target); ImageData wants it straight.
-            for p in rgba.chunks_exact_mut(4) {
-                let a = p[3] as u32;
-                if a > 0 && a < 255 {
-                    for c in &mut p[..3] {
-                        *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
-                    }
-                }
-            }
+            gpu::unpremultiply_rgba(&mut rgba);
             let out = js_sys::Object::new();
             let _ = js_sys::Reflect::set(&out, &"width".into(), &copy.size.0.into());
             let _ = js_sys::Reflect::set(&out, &"height".into(), &copy.size.1.into());
