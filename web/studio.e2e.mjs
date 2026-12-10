@@ -142,6 +142,52 @@ try {
   await page.waitForFunction(() => window.studio.project.edits.size === 0);
   check('hello is the site\'s again', await page.waitForFunction(() => window.studio.view.state.doc.toString().includes("'#7cc4ff'"), null, { timeout: 10000 }).then(() => true, () => false));
 
+  // Code intelligence (web/code-intel.js): the engine's lint, completion,
+  // go to definition and format, on the text as it is typed.
+  const hello = await page.evaluate(() => window.studio.view.state.doc.toString());
+  await page.click('#problems-tab');
+  await type(hello.replace('color:: color-of(s)', 'color:: colour-of(s)'));
+  const flagged = await page.waitForSelector('.cm-lintRange-error', { timeout: 30000 }).then(() => true, () => false);
+  check('an unknown name is marked in the editor', flagged);
+  await page.waitForFunction(() => /colour-of/.test(document.getElementById('problems').innerText), null, { timeout: 30000 }).catch(() => {});
+  const listed = await page.$$eval('#problems .problem-row', (rs) => rs.map((r) => r.innerText));
+  check('and listed in Problems', listed.some((r) => r.includes('main.ys:') && r.includes('colour-of')), JSON.stringify(listed));
+  check('the Problems tab counts it', /Problems \d+/.test(await page.textContent('#problems-tab')));
+  await page.click('#problems .problem-row.error');
+  const lineText = await page.evaluate(() => { const s = window.studio.view.state; return s.doc.lineAt(s.selection.main.head).text; });
+  check('a click on a problem goes to its line', lineText.includes('colour-of'), lineText);
+
+  await type(hello.replace('color:: color-of(s)', 'color:: color-o(s)'));
+  await page.evaluate(() => {
+    const v = window.studio.view;
+    const at = v.state.doc.toString().indexOf('color-o(s)') + 'color-o'.length;
+    v.dispatch({ selection: { anchor: at } });
+    v.focus();
+  });
+  await page.keyboard.press('Control+Space');
+  const offered = await page.waitForSelector('.cm-tooltip-autocomplete', { timeout: 15000 }).then((e) => e.innerText(), () => '');
+  check('completion offers the game\'s own names', offered.includes('color-of'), offered.slice(0, 200));
+  await page.keyboard.press('Escape');
+
+  await type(hello);
+  const at = (needle) => page.evaluate((n) => window.studio.view.state.doc.toString().indexOf(n) + 1, needle);
+  await page.evaluate((pos) => window.studio.goToDef('main.ys', pos), await at('color-of(s)\n'));
+  const def = await page.evaluate(() => { const s = window.studio.view.state; return s.doc.lineAt(s.selection.main.head).text; });
+  check('go to definition finds the game\'s defn', def.startsWith('defn color-of'), def);
+  await page.evaluate((pos) => window.studio.goToDef('main.ys', pos), await at('clamp('));
+  await page.waitForFunction(() => [...document.querySelectorAll('.tab[aria-selected="true"] .tab-name')].some((b) => b.title === 'prelude.ys'), null, { timeout: 10000 }).catch(() => {});
+  const pre = await page.evaluate(() => { const s = window.studio.view.state; return [s.doc.lineAt(s.selection.main.head).text, s.readOnly]; });
+  check('and a prelude function opens the prelude, read-only', pre[0].startsWith('defn clamp') && pre[1], JSON.stringify(pre));
+  await page.evaluate(() => window.studio.openFile('main.ys'));
+  check('the tab comes back with its text', await page.evaluate((h) => window.studio.view.state.doc.toString() === h, hello));
+
+  await type(hello.replace('SPEED =: 220', 'SPEED =: 220   ') + '\n\n');
+  await page.evaluate(() => window.studio.formatActive());
+  const formatted = await page.evaluate(() => window.studio.view.state.doc.toString());
+  check('Format lays the file out as gay-engine fmt does', formatted === hello, JSON.stringify(formatted.slice(-40)));
+  await page.waitForFunction(() => window.studio.project.edits.size === 0, null, { timeout: 10000 }).catch(() => {});
+  check('formatted back to the site\'s text, so no edit is left', await page.evaluate(() => window.studio.project.edits.size === 0));
+
   check('no uncaught page errors', !errors.length, JSON.stringify(errors));
 } finally {
   await browser.close();

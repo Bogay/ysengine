@@ -8,6 +8,7 @@ import { Game, attachInput } from './engine.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
 import { IdbStore, MemoryStore, Project, MAX_EDIT_BYTES, editable, fileKind, newFileProblem, pathTree, starterText } from './project.js';
 import * as cm from './vendor/codemirror.mjs';
+import { CodeIntel, cmSeverity, isCodeFile, nameAt, problemRange } from './code-intel.js';
 
 const $ = (id) => document.getElementById(id);
 // Where games/ and src/ live, relative to this file: the repo root when served
@@ -58,6 +59,7 @@ const rendering = makeRenderer(canvas, params.get('renderer') || 'auto')
 
 let game = null;
 let project = null;
+let intel = null;          // the game's code intelligence (web/code-intel.js), once it has loaded
 let muted = params.has('mute');
 let store = typeof indexedDB === 'undefined' ? new MemoryStore() : new IdbStore();
 
@@ -152,8 +154,34 @@ const readOnly = new cm.Compartment();
 const language = new cm.Compartment();
 const states = new Map();   // path -> EditorState, so each tab keeps its undo history
 
+/** Lint, completion, hover help and go to definition, for YS files. */
+function codeExtensions(path, writable) {
+  if (!path.endsWith('.ys')) return [];
+  const out = [
+    cm.autocompletion({ override: [completeSource(path)], activateOnTyping: true }),
+    cm.hoverTooltip(hoverSource(path), { hoverTime: 400 }),
+    cm.keymap.of([
+      { key: 'F12', run: (v) => { goToDef(path, v.state.selection.main.head); return true; } },
+      { key: 'Shift-Alt-f', run: () => { formatActive(); return true; } },
+    ]),
+    cm.EditorView.domEventHandlers({
+      mousedown: (e, v) => {
+        if (!(e.ctrlKey || e.metaKey) || e.button !== 0) return false;
+        const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+        if (pos == null) return false;
+        e.preventDefault();
+        goToDef(path, pos);
+        return true;
+      },
+    }),
+  ];
+  if (writable && isCodeFile(path)) out.push(cm.linter(lintSource(path), { delay: 600 }), cm.lintGutter());
+  return out;
+}
+
 function editorExtensions(path, writable) {
   return [
+    ...codeExtensions(path, writable),
     cm.lineNumbers(), cm.highlightActiveLineGutter(), cm.highlightSpecialChars(), cm.history(),
     cm.foldGutter(), cm.drawSelection(), cm.indentOnInput(), cm.bracketMatching(), cm.closeBrackets(),
     cm.highlightActiveLine(), cm.highlightSelectionMatches(), cm.indentUnit.of('  '),
@@ -179,8 +207,16 @@ function keepTabs() {
   try { localStorage.setItem(tabsKey(), JSON.stringify({ tabs, active })); } catch {}
 }
 
-async function openFile(path) {
-  if (!project?.has(path)) return;
+// Files outside the project the studio shows read-only: the prelude and
+// built-in plugins' code, which go to definition opens (path -> text).
+const extra = new Map();
+const known = (path) => project?.has(path) || extra.has(path);
+
+/** Open `path` in a tab; `at` (an offset or {line, col}) puts the cursor there. */
+async function openFile(path, at = null) {
+  if (!known(path)) return;
+  // The shown file's state (its text and undo history) stays with its tab.
+  if (shownPath && states.has(shownPath)) states.set(shownPath, view.state);
   if (!tabs.includes(path)) tabs.push(path);
   active = path;
   keepTabs();
@@ -209,19 +245,35 @@ async function openFile(path) {
   if (!states.has(path)) {
     let text;
     try {
-      text = await project.read(path);
+      text = extra.has(path) ? extra.get(path) : await project.read(path);
     } catch (e) {
       print(e.message, 'err');
       text = '';
     }
     const big = new TextEncoder().encode(text).length > MAX_EDIT_BYTES;
-    states.set(path, cm.EditorState.create({ doc: text, extensions: editorExtensions(path, editable(path) && !big) }));
+    const writable = !extra.has(path) && editable(path) && !big;
+    states.set(path, cm.EditorState.create({ doc: text, extensions: editorExtensions(path, writable) }));
     if (big) noteFor[path] = 'This file is over 1 MB, so it opens read-only here.';
   }
   if (active !== path) return;   // another tab opened while this one loaded
   view.setState(states.get(path));
-  $('file-note').textContent = noteFor[path] ?? (editable(path) ? kindNote(kind) : 'Read-only here: the game reads this file from the site, so a change here wouldn\'t reach it.');
+  shownPath = path;
+  $('file-note').textContent = noteFor[path] ?? (extra.has(path) ? 'Read-only: the engine\'s file, shown for go to definition.'
+    : editable(path) ? kindNote(kind) : 'Read-only here: the game reads this file from the site, so a change here wouldn\'t reach it.');
   $('revert').hidden = !project.isEdited(path);
+  $('format').hidden = !(path.endsWith('.ys') && editable(path) && !extra.has(path));
+  if (at != null) {
+    const doc = view.state.doc;
+    const pos = typeof at === 'number' ? at : problemRange(doc, { line: at.line, col: at.col, end: at.col + 1 }).from;
+    view.dispatch({ selection: { anchor: Math.min(pos, doc.length) }, effects: cm.EditorView.scrollIntoView(Math.min(pos, doc.length), { y: 'center' }) });
+    view.focus();
+  }
+}
+let shownPath = null;   // the path whose state the view holds
+/** Drop a file's editor state (it opens from the project again). */
+function forget(path) {
+  states.delete(path);
+  if (shownPath === path) shownPath = null;
 }
 const noteFor = {};
 const kindNote = (kind) => ({
@@ -235,7 +287,7 @@ function closeTab(path) {
   if (i < 0) return;
   flush(false);
   tabs.splice(i, 1);
-  states.delete(path);
+  forget(path);
   if (active === path) {
     active = tabs[Math.min(i, tabs.length - 1)] ?? null;
     if (active) return openFile(active);
@@ -325,6 +377,7 @@ let timer = null;
 let applying = Promise.resolve();
 
 function edited(path, text) {
+  scheduleProblems();
   pending.set(path, text);
   clearTimeout(timer);
   timer = setTimeout(() => flush(true), 500);
@@ -387,7 +440,7 @@ $('revert').onclick = async () => {
   await applying;
   const wasNew = project.isNew(path);
   await project.revert(path);
-  states.delete(path);
+  forget(path);
   if (wasNew) closeTab(path);
   else await openFile(path);
   renderTree();
@@ -408,6 +461,7 @@ $('revert-all').onclick = async () => {
   const paths = [...project.edits.keys()];
   await project.revertAll();
   states.clear();
+  shownPath = null;
   tabs = tabs.filter((p) => project.has(p));
   if (active && !project.has(active)) active = tabs[0] ?? null;
   renderTree();
@@ -434,6 +488,194 @@ $('new-file-form').onsubmit = async (e) => {
   await queued(() => apply([path]));
 };
 
+// ---- code intelligence (web/code-intel.js) ----
+
+/** The text of a project file as the studio has it this moment: the shown
+ *  file from the editor, open tabs from their state, the rest as kept. */
+async function currentText(path) {
+  if (path === shownPath) return view.state.doc.toString();
+  if (states.has(path)) return states.get(path).doc.toString();
+  return project.read(path);
+}
+
+/** Every file the analyser reads: the game's code as it loaded it (built-in
+ *  plugins included), with the project's code files as they are now. */
+async function codeFiles(g) {
+  const out = {};
+  for (const f of [...(g.sources ?? []), ...(g.pluginManifests ?? [])]) out[f.name] = f.text;
+  if (g.sourceText != null) out['main.ys'] = g.sourceText;
+  for (const p of project.paths().filter(isCodeFile)) {
+    try { out[p] = await currentText(p); } catch { /* gone meanwhile */ }
+  }
+  return out;
+}
+
+const describe = (d) => [d.sig || d.name, d.kind && `(${d.kind}${d.file ? `, ${d.file}:${d.line}` : ', clojure.core'})`].filter(Boolean).join(' ');
+
+function lintSource(path) {
+  return async (v) => {
+    if (!intel) return [];
+    let problems;
+    try {
+      problems = await intel.lint();
+    } catch (e) {
+      return [];
+    }
+    renderProblems(problems);
+    if (v.state.doc.toString() !== await currentText(path)) return [];   // typed meanwhile: the next run has it
+    return problems.filter((p) => p.file === path).map((p) => ({
+      ...problemRange(v.state.doc, p),
+      severity: cmSeverity(p.severity),
+      message: p.msg,
+      source: p.rule || p.kind,
+    }));
+  };
+}
+
+function completeSource(path) {
+  return async (ctx) => {
+    if (!intel) return null;
+    const word = ctx.matchBefore(/[\w\-?!*<>=+/.]+/);
+    if (!word || (word.from === word.to && !ctx.explicit) || /^\d/.test(word.text)) return null;
+    const line = ctx.state.doc.lineAt(ctx.pos).number;
+    let items;
+    try {
+      items = await intel.complete(word.text, path, line);
+    } catch {
+      return null;
+    }
+    return {
+      from: word.from,
+      options: items.map((it) => ({
+        label: it.name,
+        type: { local: 'variable', fn: 'function', macro: 'keyword', def: 'constant' }[it.kind] ?? 'function',
+        detail: it.sig && it.sig !== it.name ? it.sig.replace(it.name, '').trim() : undefined,
+        info: it.doc || undefined,
+      })),
+      validFor: /^[\w\-?!*<>=+/.]*$/,
+    };
+  };
+}
+
+function hoverSource(path) {
+  return async (v, pos) => {
+    if (!intel) return null;
+    const w = nameAt(v.state.doc.toString(), pos);
+    if (!w) return null;
+    const d = await intel.defOf(w.name, path, v.state.doc.lineAt(pos).number);
+    if (!d?.name) return null;
+    return {
+      pos: w.from, end: w.to, above: true,
+      create() {
+        const dom = document.createElement('div');
+        dom.className = 'hover';
+        const sig = document.createElement('code');
+        sig.textContent = describe(d);
+        dom.append(sig);
+        if (d.doc) {
+          const doc = document.createElement('p');
+          doc.textContent = d.doc;
+          dom.append(doc);
+        }
+        return { dom };
+      },
+    };
+  };
+}
+
+/** Open where the name at `pos` in `path` is defined. */
+async function goToDef(path, pos) {
+  if (!intel) return;
+  const w = nameAt(view.state.doc.toString(), pos);
+  if (!w) return;
+  const d = await intel.defOf(w.name, path, view.state.doc.lineAt(pos).number);
+  if (!d?.name) { $('file-note').textContent = `${w.name}: no definition found`; return; }
+  if (!d.file) { $('file-note').textContent = `${describe(d)}${d.doc ? ` - ${d.doc}` : ''}`; return; }
+  if (!project.has(d.file) && !extra.has(d.file)) {
+    // The prelude, or a built-in plugin's file the game loads.
+    const text = d.file === 'prelude.ys' ? (await intel.ask({ op: 'prelude' })).answer.text
+      : [...(game?.sources ?? []), ...(game?.pluginManifests ?? [])].find((f) => f.name === d.file)?.text;
+    if (text == null) { $('file-note').textContent = `${describe(d)}: its file isn't here`; return; }
+    extra.set(d.file, text);
+  }
+  await openFile(d.file, { line: d.line, col: d.col ?? 1 });
+}
+
+/** Lay out the shown .ys file as `gay-engine fmt` does; one undo step. */
+async function formatActive() {
+  const path = shownPath;
+  if (!intel || !path?.endsWith('.ys') || !editable(path) || extra.has(path)) return;
+  const text = view.state.doc.toString();
+  try {
+    const r = await intel.format(text);
+    if (!r.changed) { $('file-note').textContent = `${path}: already formatted`; return; }
+    if (shownPath !== path || view.state.doc.toString() !== text) return;   // typed meanwhile
+    view.dispatch({ changes: { from: 0, to: text.length, insert: r.text } });
+    $('file-note').textContent = `${path}: formatted`;
+  } catch (e) {
+    $('file-note').textContent = `${path}: can't format: ${e.message ?? e}`;
+  }
+}
+$('format').onclick = formatActive;
+
+let problemsTimer = null;
+function scheduleProblems() {
+  clearTimeout(problemsTimer);
+  problemsTimer = setTimeout(refreshProblems, 800);
+}
+async function refreshProblems() {
+  if (!intel) return;
+  try {
+    renderProblems(await intel.lint());
+  } catch (e) {
+    renderProblems([], e.message ?? String(e));
+  }
+}
+
+function renderProblems(problems, failed = null) {
+  const list = $('problems');
+  list.replaceChildren();
+  const order = { error: 0, warning: 1, info: 2 };
+  const sorted = [...problems].sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3)
+    || a.file.localeCompare(b.file) || a.line - b.line || a.col - b.col);
+  for (const p of sorted) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `problem-row ${cmSeverity(p.severity)}`;
+    const where = document.createElement('span');
+    where.className = 'where';
+    where.textContent = `${p.file}:${p.line}:${p.col}`;
+    const msg = document.createElement('span');
+    msg.textContent = p.msg;
+    const rule = document.createElement('span');
+    rule.className = 'dim';
+    rule.textContent = p.rule || p.kind || '';
+    b.append(where, msg, rule);
+    b.onclick = () => openFile(p.file, { line: p.line, col: p.col });
+    list.append(b);
+  }
+  if (!sorted.length) {
+    const p = document.createElement('p');
+    p.className = 'dim';
+    p.textContent = failed ? `The lint couldn't run: ${failed}` : 'No problems.';
+    list.append(p);
+  }
+  const errors = problems.filter((p) => p.severity === 'error').length;
+  $('problems-tab').textContent = problems.length ? `Problems ${problems.length}` : 'Problems';
+  $('problems-tab').classList.toggle('has-errors', errors > 0);
+}
+
+// Console tabs: the REPL and the problems.
+for (const [tab, pane] of [['repl-tab', 'repl-pane'], ['problems-tab', 'problems']]) {
+  $(tab).onclick = () => {
+    for (const [t, p] of [['repl-tab', 'repl-pane'], ['problems-tab', 'problems']]) {
+      $(t).setAttribute('aria-selected', String(t === tab));
+      $(p).hidden = t !== tab;
+    }
+    if (tab === 'problems-tab') refreshProblems();
+  };
+}
+
 // ---- opening a game ----
 async function openGame(name) {
   await flush(false);
@@ -451,6 +693,8 @@ async function openGame(name) {
     project.store = store;
   }
   states.clear();
+  shownPath = null;
+  intel = null;
   tabs = [];
   active = null;
   try {
@@ -480,11 +724,15 @@ async function openGame(name) {
   game.audio.setMuted(muted);
   window.game = game;
   await game.init();
+  const g = game;
+  intel = new CodeIntel({ files: () => codeFiles(g), prelude: () => g.prelude, wasmUrl: ys.wasmUrl });
+  extra.clear();
   print(`loading ${name}…${project.edits.size ? ` (with ${project.edits.size} edited file${project.edits.size === 1 ? '' : 's'})` : ''}`, 'log');
   await game.load(await project.read('main.ys'), { keepState: false });
   if (game.error) print(game.error, 'err');
   fit();
   game.run();
+  refreshProblems();
   canvas.focus();
 }
 
@@ -623,7 +871,7 @@ ys.ready.then(() => {
   print(`${ys.version} (the engine's own YS runtime) ready in ${(ys.readyMs / 1000).toFixed(1)}s. :help for REPL commands`, 'log');
 }, (e) => print(String(e), 'err'));
 
-window.studio = { openFile, openGame, flush, apply, get project() { return project; }, view };
+window.studio = { openFile, openGame, flush, apply, refreshProblems, formatActive, goToDef, get project() { return project; }, get intel() { return intel; }, view };
 const wanted = () => [location.hash.slice(1), params.get('game')].find((g) => g && games.some((x) => x.name === g));
 addEventListener('hashchange', () => {
   const g = wanted();
