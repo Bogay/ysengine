@@ -137,6 +137,12 @@ pub struct Server {
     shut_down: bool,
 }
 
+/// Does the text start with a `gay-engine script` line (`#!...gay-engine script`)?
+pub fn is_script(text: &str) -> bool {
+    let first = text.trim_start_matches('\u{feff}').lines().next().unwrap_or("");
+    first.starts_with("#!") && first.contains("gay-engine script")
+}
+
 impl Server {
     pub fn new(prelude: Option<PathBuf>) -> Server {
         Server { docs: HashMap::new(), prelude, server_prelude: None, shut_down: false }
@@ -302,6 +308,17 @@ impl Server {
 
     /// Ask the analysis about the game (or server app) the file at path is in.
     fn ask(&self, path: &Path, mut req: Value) -> Result<Value, String> {
+        // A script (`#!/usr/bin/env -S gay-engine script`): the file alone,
+        // with the server and script preludes (docs/scripts.md).
+        if let Some(text) = self.text_of(path).filter(|t| is_script(t)) {
+            // Named as its place names it (main.ys, when it is in no game).
+            let name = self.place(path).rel;
+            if let Some(dir) = path.parent() {
+                req = crate::files::with_lint_config(&req, dir);
+            }
+            req["files"] = json!({name.clone(): text});
+            return ys_server_core::code::script_answer(&req, &name, Some(&text));
+        }
         let place = self.place(path);
         if place.app {
             let config = place.root.as_deref().and_then(crate::files::server_app).unwrap_or_default();
@@ -903,6 +920,20 @@ mod tests {
         assert!(result(&out, 3).to_string().contains("\"redirect\""));
         // Another .ys in the app folder belongs to no game or app.
         assert_eq!(s.place(&d.join("other.ys")), Place { root: None, rel: "main.ys".into(), app: false });
+    }
+
+    #[test]
+    fn checks_a_script_with_the_script_prelude() {
+        let d = tmp("script");
+        let text = "#!/usr/bin/env -S gay-engine script\n!ys-0\ndefn main(p):\n  asks:\n    t =: ask(read-file(p))\n    say: yaml/dump(t) ARGV\n    warn: draw-rect(1)\n";
+        std::fs::write(d.join("tool.ys"), text).unwrap();
+        let mut s = Server::new(None);
+        let uri = path_to_uri(&d.join("tool.ys"));
+        let out = send(&mut s, &[open(&uri, text)]);
+        let diags = out.iter().find(|m| m["method"] == "textDocument/publishDiagnostics").unwrap();
+        let ds = diags["params"]["diagnostics"].as_array().unwrap();
+        // Only the game prelude's draw-rect is unknown (inside the asks block too).
+        assert_eq!(ds.iter().map(|d| (d["code"].as_str().unwrap(), d["range"]["start"]["line"].as_u64().unwrap())).collect::<Vec<_>>(), vec![("unknown-name", 6)], "{ds:?}");
     }
 
     #[test]

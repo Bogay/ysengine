@@ -43,7 +43,33 @@ pub fn prelude() -> &'static str {
 /// the program as main.ys and the packages as plugins/<name>/<file>, and
 /// the answer names them back as the app does.
 pub fn answer(req: &Value, config: &AppConfig, main: Option<&str>) -> Result<Value, String> {
-    let own = config.main.as_str();
+    answer_with(req, config.main.as_str(), main, &config.requires, prelude())
+}
+
+/// What `gay-engine script` has loaded when a script runs: the server's
+/// prelude, the script prelude, and the names the host defines natively.
+pub fn script_prelude() -> &'static str {
+    static P: OnceLock<String> = OnceLock::new();
+    P.get_or_init(|| {
+        let mut p = prelude().to_string();
+        let sp = crate::script::SCRIPT_PRELUDE;
+        p.push_str(sp.strip_prefix("!ys-0\n").unwrap_or(sp));
+        p.push('\n');
+        // src/script.rs and Script::start define these natively.
+        p.push_str("ARGV =: vector()\nARGS =: vector()\nENV =: hash-map()\nCWD =: ''\n");
+        p.push_str("defn warn(& xs): nil\n");
+        p.push_str("defn yaml/dump(data): str(data)\n");
+        p
+    })
+}
+
+/// Ask the analysis about a script: `name` is its file name (as `only` and
+/// `file` name it), `text` its code on disk.
+pub fn script_answer(req: &Value, name: &str, text: Option<&str>) -> Result<Value, String> {
+    answer_with(req, name, text, &[], script_prelude())
+}
+
+fn answer_with(req: &Value, own: &str, main: Option<&str>, requires: &[String], prelude: &str) -> Result<Value, String> {
     let rename = |name: &str, from: &str, to: &str| if name == from { to.to_string() } else { name.to_string() };
     let mut req = req.clone();
     if own != "main.ys" {
@@ -66,15 +92,27 @@ pub fn answer(req: &Value, config: &AppConfig, main: Option<&str>) -> Result<Val
             req["file"] = json!(rename(s, own, "main.ys"));
         }
     }
+    // asks blocks are plain code to the lint: `asks` is a do, `for-asks` a
+    // doseq (lint.yaml's own lint-as for them wins).
+    if req.get("op").and_then(Value::as_str).unwrap_or("lint") == "lint" {
+        if !req.get("config").is_some_and(Value::is_object) {
+            req["config"] = json!({});
+        }
+        let lint_as = req["config"].as_object_mut().map(|c| c.entry("lint-as").or_insert_with(|| json!({})));
+        if let Some(Value::Object(m)) = lint_as {
+            m.entry("asks").or_insert(json!("do"));
+            m.entry("for-asks").or_insert(json!("doseq"));
+        }
+    }
     let mut disk = Vec::new();
     if let Some(t) = main {
         disk.push(("main.ys".to_string(), t.to_string()));
     }
-    for (file, text) in packages::files_for(&config.requires)? {
+    for (file, text) in packages::files_for(requires)? {
         let name = packages::PACKAGES.iter().find(|p| p.files.iter().any(|f| f.0 == file)).map_or("package", |p| p.name);
         disk.push((format!("plugins/{name}/{file}"), packages::as_ys(text)));
     }
-    let mut a = ysc_host::code::answer(&req, &disk, prelude()).map_err(|e| e.to_string())?;
+    let mut a = ysc_host::code::answer(&req, &disk, prelude).map_err(|e| e.to_string())?;
     if let Some(Value::Array(problems)) = a.get_mut("problems") {
         problems.retain(|p| !(p["rule"] == "shadow-prelude" && HOOKS.iter().any(|h| p["msg"].as_str().is_some_and(|m| m.starts_with(&format!("{h} replaces "))))));
     }

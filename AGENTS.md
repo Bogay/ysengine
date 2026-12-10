@@ -13,6 +13,7 @@ people; the details live in `docs/`. CONTRIBUTING.md has the repo layout and the
   Bundles: docs/sharing.md. Licences and notices: docs/notices.md.
 - How ysc runs YS and the YAMLScript traps: docs/yamlscript.md (and crates/ysc/README.md).
 - The sample games: docs/games.md. Limits: docs/known-limits.md.
+- Command-line tools in YS (`gay-engine script FILE.ys`): docs/scripts.md.
 - Driving the scene editor without a window: `gay-engine edit <dir> --cmd CMDS` (docs/editor.md,
   "Commands for agents and scripts").
 

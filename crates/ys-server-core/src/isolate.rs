@@ -256,7 +256,7 @@ fn resolve(inst: &Instance, v: &Value, what: &str) -> Result<(Value, String), St
     }
 }
 
-fn items(v: &Value) -> Option<Vec<Value>> {
+pub(crate) fn items(v: &Value) -> Option<Vec<Value>> {
     match v {
         Value::Vec(v) => Some(v.iter().cloned().collect()),
         Value::Nil => Some(Vec::new()),
@@ -299,25 +299,33 @@ fn base64_encode(a: &[Value]) -> ysc::eval::R<Value> {
     Ok(Value::str(&base64::engine::general_purpose::STANDARD.encode(t.as_bytes())))
 }
 
+/// A runtime with the natives, the prelude and the server prelude, and
+/// `content` (path -> text) for content-file and content-paths: what an
+/// app and a script ([`crate::script`]) start from.
+pub(crate) fn base_instance(content: &BTreeMap<String, String>) -> Result<Instance, String> {
+    let mut inst = Instance::new();
+    // yaml/load, as games have it (src/yaml_fns.rs): front matter and
+    // data files read with the engine's own loader.
+    inst.define_native("ys.v0.yaml/load", yaml_load, 1);
+    inst.define_native("clojure.core/url-encode", url_encode, 1);
+    inst.define_native("clojure.core/base64-encode", base64_encode, 1);
+    // The content: folders, for the prelude's content-file and content-paths.
+    let content = content.iter().map(|(k, v)| (Value::str(k), Value::str(v))).collect();
+    inst.define("clojure.core/app-content", Value::map(ysc::map::Map::from_distinct(content)));
+    let mut prelude = String::from("!ys-0\n");
+    for (_, src) in PRELUDE {
+        prelude.push_str(src);
+        prelude.push('\n');
+    }
+    inst.eval_file("prelude.ys", &prelude).map_err(|e| format!("the prelude: {e}"))?;
+    inst.eval_file("server-prelude.ys", SERVER_PRELUDE).map_err(|e| format!("the server prelude: {e}"))?;
+    Ok(inst)
+}
+
 impl Isolate {
     /// Load the prelude and the app, and build the route table.
     pub fn load(app: &App) -> Result<Isolate, String> {
-        let mut inst = Instance::new();
-        // yaml/load, as games have it (src/yaml_fns.rs): front matter and
-        // data files read with the engine's own loader.
-        inst.define_native("ys.v0.yaml/load", yaml_load, 1);
-        inst.define_native("clojure.core/url-encode", url_encode, 1);
-        inst.define_native("clojure.core/base64-encode", base64_encode, 1);
-        // The content: folders, for the prelude's content-file and content-paths.
-        let content = app.content.iter().map(|(k, v)| (Value::str(k), Value::str(v))).collect();
-        inst.define("clojure.core/app-content", Value::map(ysc::map::Map::from_distinct(content)));
-        let mut prelude = String::from("!ys-0\n");
-        for (_, src) in PRELUDE {
-            prelude.push_str(src);
-            prelude.push('\n');
-        }
-        inst.eval_file("prelude.ys", &prelude).map_err(|e| format!("the prelude: {e}"))?;
-        inst.eval_file("server-prelude.ys", SERVER_PRELUDE).map_err(|e| format!("the server prelude: {e}"))?;
+        let mut inst = base_instance(&app.content)?;
         for (file, src) in crate::packages::files_for(&app.config.requires)? {
             inst.eval_file(file, &crate::packages::as_ys(src)).map_err(|e| format!("package file {file}: {e}"))?;
         }

@@ -23,6 +23,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   like the game's own, and the error names the plugin. See docs/plugins.md,
   "Packages" and "Package URLs".
 
+- **Scripts**: `gay-engine script FILE.ys [ARGS..]` runs a YS file as a command-line tool:
+  `main` gets the arguments (`ARGV`, `ARGS`, `ENV`, `CWD` too), and files, stdin, fetch and
+  the server's other asks go through `asks:` blocks; `say`/`out`/`warn` print, `exit(code)`
+  sets the status. `gay-engine lint` takes a script file, and the LSP checks a file whose
+  first line runs `gay-engine script`. See docs/scripts.md.
+- **Lint looks inside asks blocks**: names in `asks:` and `for-asks` bodies are checked in
+  gay-server apps too.
 - **Plugin names: slash names, `prefix:`, and clashes stop the game.** A
   definition's name may take a `prefix/` (`defn trail/push(t p): ...`,
   `trail/max =: 64`; the one addition to the YS language, in ys-front), and
@@ -38,6 +45,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   it talks to, reads their addresses from `env.servers`, and `--server hall=https://...`
   (desktop) or `?server.hall=https://...` (browser) points one at a deployed copy with no code
   change. Their hosts join the `http` allow-list. See docs/prelude/http.md, "Servers".
+- **Website server apps**: the Website workflow (input `servers`) deploys backend/cloud-saves
+  and the examples' gloamwell-hall, quillmoot-server and fernreach-post as Workers
+  (scripts/website-servers.sh) and lists them in the site's /servers.json for the galleries.
+  backend/cloud-saves gets `KEEP_DAYS`, a nightly clean-up for public demo servers.
 - **Asks blocks in gay-server apps**: `asks:` writes several asks as lines in order
   (`r =: ask(sql(..))`) instead of nesting a function per ask; a reply on a line of its own
   returns early, and `for-asks`, `each-ask` and `map-asks` go through lists one item at a

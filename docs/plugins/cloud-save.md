@@ -159,6 +159,7 @@ tokens and codes. Settings, as environment variables (app.yaml `env`):
 | `PER_MINUTE` | new accounts and code tries per address and minute (10) |
 | `SLOTS` | slots per account, over all its games (64) |
 | `SLOT_KB` | the largest slot, as JSON (60; the engine sends at most 64 KB) |
+| `KEEP_DAYS` | when set, a nightly run (app.yaml `cron`, 04:00 UTC) deletes slots no one wrote for that many days and expired link codes; for a public demo server (the website's copy has 1). Unset keeps everything |
 
 A game's synced slots come back in one answer, which the engine takes up to 1 MB.
 
