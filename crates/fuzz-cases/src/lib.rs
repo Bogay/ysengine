@@ -1132,12 +1132,12 @@ fn plugin(data: &[u8]) -> Result<(), Finding> {
     let ms = [("f".to_string(), v)];
     // Only a version that a required plugin (here, one without a manifest)
     // can't show may fail now.
-    let (info, _) = match plugin_manifest::check_all(&ms, &names) {
+    let (info, _) = match plugin_manifest::check_all_with(&ms, &names, &[]) {
         Ok(r) => r,
         Err(e) if e.contains("or newer") => return Ok(()),
         Err(e) => return Err(Finding(format!("check passed, then check_all with every required plugin failed: {e}"))),
     };
-    if !m["requires"].as_array().is_some_and(|r| r.iter().all(|r| r == "f")) && plugin_manifest::check_all(&ms, &["f".into()]).is_ok() {
+    if !m["requires"].as_array().is_some_and(|r| r.iter().all(|r| r == "f")) && plugin_manifest::check_all_with(&ms, &["f".into()], &[]).is_ok() {
         return Err(Finding("a manifest that requires another plugin passed without it".into()));
     }
     let line = plugin_manifest::line(&names, &info);

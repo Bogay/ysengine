@@ -294,6 +294,14 @@ pub const RULES: &[Rule] = &[
         explain: "A game loads only the plugins its config `requires:` names in main.ys, and what those require in their plugin.yaml (docs/plugins.md, \"Turning plugins on\"). Add the folder's name to `requires: [...]`, or remove the folder. Only where the host can see the game's folder (`gay-engine lint`, the LSP and the desktop editor).",
     },
     Rule {
+        id: "plugin-prefix",
+        group: "engine",
+        kind: "engine",
+        level: None,
+        summary: "a public name in one of the game's plugins that doesn't start with the plugin's prefix",
+        explain: "Every plugin shares one namespace with the game, the prelude and the other plugins, so a plugin's public names start with its prefix: `trail/push` or `trail-push` in plugins/trail (docs/plugins.md, \"Names\"). The prefix is the plugin's name, or what `prefix:` in its plugin.yaml says (a name or a list). `defn-` names are private and exempt. `gay-engine pkg publish` refuses a plugin with such names. Only for the game's own plugins/ folders.",
+    },
+    Rule {
         id: "unknown-effect",
         group: "engine",
         kind: "engine",

@@ -428,7 +428,13 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
         disk.extend(crate::plugin_manifest::wasm_stubs(&manifests));
         // The built-in plugins the game requires: their code, for the
         // names they define, as src/files.rs does with src/game.rs's copy.
+        // The game's own plugins, before the built-in ones join them.
+        let own: Vec<String> = crate::plugin_manifest::names(disk.iter().map(|(p, _)| p.as_str()));
         let wanted = crate::plugin_manifest::add_builtin_texts(&mut disk, &manifests, PACKAGES);
+        if req.get("plugin-prefixes").is_none() {
+            let local: Vec<String> = own.into_iter().filter(|n| disk.iter().any(|(p, _)| p.starts_with(&format!("plugins/{n}/")))).collect();
+            req["plugin-prefixes"] = Value::Object(crate::plugin_manifest::prefixes(&local, &manifests));
+        }
         if req.get("lint-files").is_none() {
             req["lint-files"] = lint.iter().filter(|(p, _)| p.starts_with("lint/")).map(|(p, t)| serde_json::json!([p, t])).collect();
         }

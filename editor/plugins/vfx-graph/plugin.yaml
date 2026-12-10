@@ -4,4 +4,5 @@ name: vfx-graph
 version: "1.0"
 engine: "0.3"
 kind: ys
+prefix: [vg, ed-vfx-graph]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that shows a particle system or an effect as a node graph, a second view over the Effects tab's blocks and cues.

@@ -276,6 +276,26 @@ mod tests {
     }
 
     #[test]
+    fn plugin_public_names_take_its_prefix() {
+        let dir = std::env::temp_dir().join(format!("gay-lint-prefix-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("plugins/trail")).unwrap();
+        std::fs::create_dir_all(dir.join("plugins/ase-tool")).unwrap();
+        let trail = "!ys-0\ndefn trail/push(t p): conj(t p)\ndefn trail-len(t): count(t)\ndefn- helper(t): t\ntrail/max =: 8\nlimit =: 9\ndefn push(t): t\n";
+        std::fs::write(dir.join("plugins/trail/05-trail.ys"), trail).unwrap();
+        std::fs::write(dir.join("plugins/ase-tool/plugin.yaml"), "prefix: [ase, ed-ase]\n").unwrap();
+        std::fs::write(dir.join("plugins/ase-tool/60-ase.ys"), "!ys-0\ndefn ase-a(): 1\ndefn ed-ase-view(s): s\ndefn tool-b(): 2\n").unwrap();
+        let main = "!ys-0\ndefn config():: {requires: [trail, ase-tool]}\ndefn init(env): vector(trail/push([] 1) trail-len([]) trail/max limit push(1) ase-a() ed-ase-view(1) tool-b())\ndefn update(s i): s\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), main).unwrap();
+        let ps = check(&dir, false, None, &serde_json::Map::new()).unwrap();
+        let got: Vec<String> =
+            ps.iter().filter(|p| p["rule"] == "plugin-prefix").map(|p| format!("{}:{}:{}", p["file"].as_str().unwrap(), p["line"], p["col"])).collect();
+        assert_eq!(got, ["plugins/ase-tool/60-ase.ys:4:6", "plugins/trail/05-trail.ys:6:1", "plugins/trail/05-trail.ys:7:6"], "{ps:?}");
+        assert!(ps.iter().any(|p| p["rule"] == "plugin-prefix" && p["msg"].as_str().unwrap().contains("trail/limit")), "{ps:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn fix_rewrites_and_keeps_the_meaning() {
         let dir = std::env::temp_dir().join(format!("gay-lint-fix-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
