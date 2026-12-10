@@ -28,6 +28,12 @@ source ─parse─▶ events ─documents─▶ one group per document
 | `form` | the Clojure AST (`yamlscript/ast.clj`) and `yamlscript/printer.clj` |
 | `compile` | `yamlscript/compiler.clj`: the stages, one document at a time |
 
+One extension over upstream: a `defn` key's name may be namespaced,
+`defn trail/push(t p): ...` (`re::DFNK` takes `fsym` as well as `ysym`),
+which GAY Engine plugins use for their names (docs/plugins.md, "Names").
+Upstream refuses it as an invalid defn key, so no upstream test case
+changes.
+
 - `ys_front::read(src)` runs the stages up to the YS AST and returns one
   `Document` per YAML document, or the first error.
 - `ys_front::compile(src)` returns the Clojure text, exactly as

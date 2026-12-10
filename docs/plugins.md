@@ -109,13 +109,38 @@ A game names only the plugins it uses itself. What they need comes along:
 ## Names
 
 Everything shares one namespace with the game and the prelude: a plugin's
-`defn trail-push` is a game function like any other, and a game that defines
-the same name replaces it. Prefix a plugin's names with the plugin's name
-(`trail-push`, `trail-impl-step`) and never define `init`, `update`, `view`,
-`config`, or `scene-edited`. The engine warns when a plugin defines one of those,
-a name the prelude has, or a name another plugin defines (`warning:
-plugins/trail/05-trail.ys defines clamp, which the prelude has too: ...`). The editor's Code
-tool lists the same clashes under Problems while you type.
+`defn trail/push` is a game function like any other. So each plugin's public
+names start with its **prefix**, the plugin's name unless its `plugin.yaml`
+says otherwise:
+
+```yaml
+# plugins/trail/05-trail.ys
+defn trail/push(t p): conj(t p)     # a slash name: trail/push(t p) to call it
+defn trail-len(t): count(t)         # a dash works too
+trail/max =: 64                     # values as well
+defn- step(t): t                    # defn- is private: no prefix needed
+```
+
+- `defn trail/push(...)` and `trail/max =: 64` define slash names (GAY
+  Engine's YAMLScript takes a `prefix/` in a definition's name; upstream YS
+  doesn't), and the game calls `trail/push(t p)`. `trail-push` names work
+  as before. A constant may shout it: `TRAIL-MAX`.
+- `prefix:` in `plugin.yaml` sets another prefix, or a list of them:
+  `prefix: [ase, ed-aseprite-import]` lets the aseprite-import editor tool
+  use `ase-...` for its own names and `ed-aseprite-import-...` for its
+  [editor hooks](#editor-tools).
+- `gay-engine lint` warns about a public name in the game's own plugins that
+  doesn't take a prefix (`plugin-prefix`), and `gay-engine pkg publish`
+  refuses one.
+- **Two plugins that define the same name stop the game** with an error that
+  names both files, instead of one silently replacing the other. A plugin
+  that defines `init`, `update`, `view`, `config` or `scene-edited`, or a
+  name the prelude has, gets a warning (`warning: plugins/trail/05-trail.ys
+  defines clamp, which the prelude has too: ...`). The editor's Code tool
+  lists the same clashes under Problems while you type.
+
+A plugin that breaks its users ships under a new name with a new prefix
+(`hex2`, `hex2/...`), so both can load in one game ([Dependencies](#dependencies)).
 
 The prelude says which plugins the game has:
 
@@ -145,6 +170,7 @@ repository: https://github.com/someone/gay-trail   # optional: where it lives
 renamed: {old/path: new/path}   # optional: files the package moved (below)
 exports: [buttons/**, click]    # optional: its public files (below); without it, all are
 override: true       # optional: a fetched plugin that stands in for the built-in of its name
+prefix: trail        # optional: what its public names start with (Names, above); a list for more
 ```
 
 An entry in `requires` can also ask for the oldest version it works with:

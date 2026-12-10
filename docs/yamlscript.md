@@ -20,7 +20,9 @@ instance, so a game an editor hosts can't see the editor's names. A pong tick ta
 has the measurements. Runtime errors name the function they happened in and the line of
 its `defn`. Where ysc differs from stock YAMLScript (maps keep insertion order at every
 size, about 1,000 calls of recursion, no Java or Go interop, a tick stops after 5 s) is in
-[crates/ysc/README.md](../crates/ysc/README.md).
+[crates/ysc/README.md](../crates/ysc/README.md). One addition to the language: a
+definition's name may take a `prefix/`, `defn trail/push(t p): ...`, which plugins use for
+their names ([plugins.md](plugins.md#names)); stock YAMLScript takes only plain names there.
 
 ### libys (removed in 0.3.0)
 

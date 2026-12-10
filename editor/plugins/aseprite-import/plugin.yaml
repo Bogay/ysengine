@@ -4,4 +4,5 @@ name: aseprite-import
 version: "1.0"
 engine: "0.3"
 kind: ys
+prefix: [ase, aseprite, ed-aseprite-import]   # its own names, and its editor hooks (ed-<tool>-...)
 description: Imports Aseprite sprite-sheet exports (JSON) as an atlas, anim clips and nine-slice regions.
