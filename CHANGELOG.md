@@ -40,6 +40,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   reach the running game as you type (code reloads keeping the state, scene files as
   `input.scene-edit`, data restarts it) and stay in the browser until reverted; **+ File**
   adds code, scene and data files. **Games** lists every game in `games/`.
+- **Studio code intelligence**: the engine's lint underlines problems as you type and lists them
+  in a Problems tab; completion, hover help, go to definition (F12 / Ctrl+click, the prelude
+  opens read-only) and Format (`gay-engine fmt`), all from the same analyser as the editor's
+  Code tool and the LSP.
 - **`about` config key**: a sentence or two on the game, for game lists such as the studio's.
   Every game in `games/` has one.
 - **SBOM: `gay-engine sbom`.** A CycloneDX 1.6 JSON bill of materials for a
