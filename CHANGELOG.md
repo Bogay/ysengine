@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **windows package** (`requires: [windows]`): helpers for games with several windows:
+  each window's box on the desktop, the mouse on the desktop, points between the desktop
+  and a window, overlaps, shrinking, pushing and following windows, and the `window`
+  effects. See docs/packages/windows.md.
 - **Several windows**: the `window` effect opens another window that shows one of the view's
   canvases, and moves, sizes or retitles it (`id: main` places the main window);
   `window-close` closes it. Games that use windows read `input.windows` (each window's

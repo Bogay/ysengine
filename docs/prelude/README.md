@@ -98,6 +98,7 @@ client.
 | hex grids | `hex-*` (config `requires: [hex]`) | [docs/packages/hex.md](../packages/hex.md) |
 | generated caves, rooms and scattered points | `procgen-*` (config `requires: [procgen]`) | [docs/packages/procgen.md](../packages/procgen.md) |
 | smooth 2D shapes (signed distance fields) and hit tests on them | `sdf-*` (config `requires: [sdf]`) | [docs/packages/sdf.md](../packages/sdf.md) |
+| boxes, overlaps and the mouse across a game's windows on the desktop | `window-*` (config `requires: [windows]`) | [docs/packages/windows.md](../packages/windows.md) |
 
 ### Looks and feel
 

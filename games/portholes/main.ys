@@ -1,7 +1,7 @@
 !ys-0
 
 # PORTHOLES: one small world seen through three windows (docs/game-api.md,
-# "Windows"). A comet flies around the desktop; each window shows the part
+# "Windows", and the windows package, docs/packages/windows.md). A comet flies around the desktop; each window shows the part
 # of the desktop it covers, so drag the windows apart and the comet passes
 # from one to the next. Where windows can't be placed (Wayland, a browser,
 # `shot`) the main window shows the whole world.
@@ -22,6 +22,8 @@ defn config()::
   tick-rate: 60
   background: '#0d1220'
   window-moves: true
+  engine: "0.3"
+  requires: [windows]
 
 defn init(env)::
   x: 180
@@ -35,27 +37,20 @@ defn init(env)::
 # Where a window sits on the desktop: [x y w h], or the main canvas when
 # windows can't be placed.
 defn pane(in id):
-  w =: get-in(in ["windows" id])
-  if (w && w.xy):
-    vec(concat(w.xy w.size))
-    if((id == "main") [0 0 W H] nil)
+  =>: window-box(in id) || if((id == "main") [0 0 W H] nil)
 
 # The box the comet bounces in: every window's box together.
 defn bounds(in):
-  boxes =: remove(nil? map(fn([id] pane(in id)) concat(["main"] map(first PANES))))
-  x0 =: apply(min map(fn([b] b.0) boxes))
-  y0 =: apply(min map(fn([b] b.1) boxes))
-  x1 =: apply(max map(fn([b] (b.0 + b.2)) boxes))
-  y1 =: apply(max map(fn([b] (b.1 + b.3)) boxes))
-  =>: vector(x0 y0 x1 y1)
+  b =: window-bounds(remove(nil? map(\(pane(in _)) ["main" "left" "right"])))
+  =>: vector(b.0 b.1 (b.0 + b.2) (b.1 + b.3))
 
-# Open the other windows the first time the game can place them.
+# The effect that opens one of the other windows, beside the main one.
 defn pane-fx(main p):
   xy =: vector((main.0 + p.1) (main.1 + p.2))
-  =>: hash-map("window" hash-map("id" p.0 "canvas" p.0 "size" vector(W H) "title" str("Portholes, " p.0) "xy" xy))
+  =>: window-open(p.0 p.0 hash-map("size" vector(W H) "title" str("Portholes, " p.0) "xy" xy))
 
 defn ready(s in):
-  =>: get(in "window-moves") && pane(in "main") && not(s.opened)
+  =>: window-moves?(in) && pane(in "main") && not(s.opened)
 
 defn bounce(v lo hi pos):
   cond:
@@ -78,9 +73,9 @@ defn open-panes(s in):
 defn step(s in):
   b =: bounds(in)
   main =: pane(in "main")
-  # The mouse, on the desktop: its window's place plus its canvas pixel.
-  at =: pane(in (in.mouse.window || "main"))
-  s =: if(get(in.pressed "space") aim(s (at.0 + in.mouse.x) (at.1 + in.mouse.y)) s)
+  # The mouse, on the desktop (or on the main canvas, where windows can't be placed).
+  m =: window-mouse(in) || vector(in.mouse.x in.mouse.y)
+  s =: if(get(in.pressed "space") aim(s m.0 m.1) s)
   vx =: bounce(s.vx b.0 (b.2 - 0) s.x)
   vy =: bounce(s.vy b.1 (b.3 - 0) s.y)
   x =: s.x + (vx * in.dt)
