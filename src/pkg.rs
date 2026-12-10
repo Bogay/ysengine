@@ -277,7 +277,7 @@ fn write_lock(game: &Path, lock: &Lock) -> Result<()> {
 
 /// The files in a folder, by `/`-separated path, leaving out `.git`.
 /// Links are refused: a package is plain files.
-fn read_tree(dir: &Path) -> Result<Files> {
+pub fn read_tree(dir: &Path) -> Result<Files> {
     fn walk(root: &Path, dir: &Path, out: &mut Files, total: &mut u64) -> Result<()> {
         let mut entries: Vec<_> = fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?.collect::<Result<_, _>>()?;
         entries.sort_by_key(|e| e.file_name());

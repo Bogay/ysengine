@@ -286,6 +286,15 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then 7z a -bd "$NAME.zip" "$NAME" >/dev/null; else tar czf "$NAME.tar.gz" "$NAME"; fi
           rm -rf "$NAME"
           ls -l
+      - name: SBOM of the engine (CycloneDX)
+        if: runner.os == 'Linux'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          # The crates the binary and the browser module are built from (notices.yaml), as
+          # `gay-engine sbom --engine` writes them: one file each, attached to the release.
+          target/release/gay-engine sbom --engine --out "dist/gay-engine-$VERSION.cdx.json"
+          target/release/gay-engine sbom --engine --web --out "dist/gay-engine-$VERSION-web.cdx.json"
       - uses: actions/upload-artifact@v4
         with:
           name: build-${{ matrix.target }}
@@ -367,6 +376,8 @@ jobs:
           the example games, and the browser REPL bundle (\`-web\`, as web/build-artifact.sh makes it; its server
           must send the COOP/COEP headers that web/serve.py sends), and the browser wasm packages
           (\`-web-pkg-\`, which \`gay-engine bundle --web\` downloads and checks by itself). Checksums are in SHA256SUMS.
+          \`gay-engine-$VERSION.cdx.json\` and \`-web.cdx.json\` are CycloneDX SBOMs of what the engine and the browser
+          module are built from.
           EOF
       - name: Tag v${{ needs.plan.outputs.version }}
         if: needs.plan.outputs.tagged != 'true'
