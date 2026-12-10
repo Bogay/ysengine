@@ -243,36 +243,6 @@ jobs:
             echo "${k^}: $(tail -2 gallery-$k.log | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
-      # Save the Rust cache (see "Restore the Rust cache") once the builds are
-      # done, even when a later step fails, without this repo's own crates: their
-      # files under deps/, build/ and .fingerprint/ and the binaries.
-      - name: Trim the Rust cache
-        if: ${{ !cancelled() && steps.rust-cache.outputs.cache-hit != 'true' }}
-        run: |
-          for ws in . web/engine web/physics crates/gay-server/workers/wasm relay/cloudflare; do
-            [ -d "$ws/target" ] || continue
-            # This workspace's crates and the root's (path dependencies of the wasm ones).
-            names=$(for m in Cargo.toml "$ws/Cargo.toml"; do
-              cargo metadata --no-deps --format-version 1 --manifest-path "$m" | jq -r '.packages[].name'
-            done | sort -u)
-            find "$ws/target" -maxdepth 2 -type d \( -name release -o -name debug \) | while read -r dir; do
-              for n in $names; do
-                u=${n//-/_}
-                rm -rf "$dir/.fingerprint/$n-"* "$dir/build/$n-"* "$dir/deps/$u-"* "$dir/deps/lib$u-"* "$dir/deps/$u.d"
-              done
-              find "$dir" -maxdepth 1 -type f -delete
-              rm -rf "$dir/incremental"
-            done
-          done
-          du -sh ~/.cargo/registry */target */*/target */*/*/*/target target 2>/dev/null || true
-
-      - name: Save the Rust cache
-        if: ${{ !cancelled() && steps.rust-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.RUST_CACHE_PATHS }}
-          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -365,3 +335,34 @@ jobs:
           npx --yes wrangler@4 deploy 2>&1 | tee ../../wrangler.log
           url=$(grep -oE 'https://[^ ]+\.workers\.dev' ../../wrangler.log | head -1 || true)
           echo "Deployed${url:+ to $url}." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Save the Rust cache (see "Restore the Rust cache") last, as the trim
+      # deletes the binaries the steps above run (target/release/gay-server for
+      # the server apps), even when a step failed, without this repo's own
+      # crates: their files under deps/, build/ and .fingerprint/ and the binaries.
+      - name: Trim the Rust cache
+        if: ${{ !cancelled() && steps.rust-cache.outputs.cache-hit != 'true' }}
+        run: |
+          for ws in . web/engine web/physics crates/gay-server/workers/wasm relay/cloudflare; do
+            [ -d "$ws/target" ] || continue
+            # This workspace's crates and the root's (path dependencies of the wasm ones).
+            names=$(for m in Cargo.toml "$ws/Cargo.toml"; do
+              cargo metadata --no-deps --format-version 1 --manifest-path "$m" | jq -r '.packages[].name'
+            done | sort -u)
+            find "$ws/target" -maxdepth 2 -type d \( -name release -o -name debug \) | while read -r dir; do
+              for n in $names; do
+                u=${n//-/_}
+                rm -rf "$dir/.fingerprint/$n-"* "$dir/build/$n-"* "$dir/deps/$u-"* "$dir/deps/lib$u-"* "$dir/deps/$u.d"
+              done
+              find "$dir" -maxdepth 1 -type f -delete
+              rm -rf "$dir/incremental"
+            done
+          done
+          du -sh ~/.cargo/registry */target */*/target */*/*/*/target target 2>/dev/null || true
+
+      - name: Save the Rust cache
+        if: ${{ !cancelled() && steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.RUST_CACHE_PATHS }}
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
