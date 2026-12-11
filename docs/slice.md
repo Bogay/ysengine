@@ -68,10 +68,13 @@ cutting the ground itself:
 | `slice-ground-fx(id mesh opts?)` | the effects that make a mesh fixed ground: uploaded as `id` and a fixed `mesh` body at the origin. Draw it with `{"mesh" id}`. |
 
 ```yaml
-c =: slice-terrain(s.ground [x 8] [x 0] {"tilt" 0.55 "y" 0.2})
+c =: slice-terrain(s.ground [x 8] [x 0] {"tilt" 1 "y" (height-at(x) - 0.25)})
 ids =: map(\(str("slab" s.cuts "-" _)) range(count(c.fall)))
-slabs =: mapcat(\(slice-piece-fx(_1 _2 {"density" 1.5})) ids c.fall)
+slabs =: mapcat(\(slice-piece-fx(_1 _2 {"density" 1.5 "friction" 0.1})) ids c.fall)
 =>: apply(fx assoc(s "ground" c.stay) concat(slice-ground-fx("ground" c.stay) slabs))
 ```
 
+A slab slides only when its cut comes out through the side of the solid, above its bottom (else
+it rests on whatever is under it), and the slope (`pi/2 - tilt`) is steeper than its friction
+allows: a tilt near 1 with a low-friction slab, cut just under the top, slides well.
 `games/landslip` cuts a round hill five times; each slab slides off down its cut.

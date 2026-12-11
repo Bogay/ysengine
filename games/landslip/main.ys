@@ -47,12 +47,20 @@ defn init(env):
 
 defn cam(s): assoc(cam3-orbit([4 0.5 4] s.yaw 0.6 12) "fov" 45)
 
-# Cut n runs along z at x = 6.4, 5.2, ...: the side past it (+x) falls.
+# The hill's height at x, across its middle.
+defn height-at(x):
+  u =: (x / 4) - 1
+  =>: 1.6 * max(0 (1 - (u * u)))
+
+# Cut n runs along z at x = 6.4, 5.5, ...: the side past it (+x) falls.
+# It meets the line just under the hilltop there and leans 1 radian from
+# upright (a 33 degree slope), so it comes out through the hill's side,
+# not its bottom, and the slab slides down it rather than sitting on the floor.
 defn cut(s):
-  x =: 6.4 - (1.2 * s.cuts)
-  c =: slice-terrain(s.ground [x 8] [x 0] {"tilt" 0.55 "y" 0.2 "cap-color" SOIL})
+  x =: 6.4 - (0.9 * s.cuts)
+  c =: slice-terrain(s.ground [x 8] [x 0] {"tilt" 1 "y" (height-at(x) - 0.25) "cap-color" SOIL})
   ids =: map(\(str("slab" s.cuts "-" _)) range(count(c.fall)))
-  slabs =: mapcat(\(slice-piece-fx(_1 _2 {"density" 1.5 "friction" 0.4})) ids c.fall)
+  slabs =: mapcat(\(slice-piece-fx(_1 _2 {"density" 1.5 "friction" 0.1})) ids c.fall)
   st =: merge(s {"cuts" (s.cuts + 1) "ground" c.stay "slabs" vec(concat(s.slabs ids))})
   =>: apply(fx st concat(slice-ground-fx("ground" c.stay {"friction" 0.6}) slabs))
 
