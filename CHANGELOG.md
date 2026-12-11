@@ -12,9 +12,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **GitHub sign-in demo**: backend/github-sign-in, the smallest site on the auth package
   (sign in with GitHub, see what the server keeps, sign out, "Forget me"; a nightly run with
   `KEEP_DAYS` forgets older accounts), with a browser test on both targets. The Website
-  workflow deploys it as the Worker gay-github-sign-in when the repository has the
-  `GH_OAUTH_CLIENT_ID` and `GH_OAUTH_CLIENT_SECRET` secrets (and skips it with a warning
-  otherwise), and /servers/ lists it. scripts/website-servers.sh takes `--secret
+  workflow deploys it as the Worker gay-github-sign-in (with the repository's
+  `GH_OAUTH_CLIENT_ID` and `GH_OAUTH_CLIENT_SECRET`, when set, as its client id and secret;
+  otherwise the Worker keeps the ones set on it), and /servers/ lists it. scripts/website-servers.sh takes `--secret
   NAME:KEY=ENV` and sets `PUBLIC_URL` to the Worker's address for apps whose app.yaml lists it.
 - **Website galleries in the site's own design**: backend/website draws /examples/ and /apps/
   with its layout from gay-engine-examples' `tools/gallery.ys --site` output (now a
