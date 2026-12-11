@@ -36,7 +36,9 @@ defn phys-move(id v & more):
   merge: first(more) hash-map("physics" "move" "id" id "by" v)
 
 # Join bodies a and b. opts: "kind" (hinge, fixed, slider, rope, spring,
-# ball), "anchor-a", "anchor-b", "limits", "motor-speed", ...
+# ball), "anchor-a", "anchor-b", "limits", "motor-speed", ..., and
+# "break-force" / "break-torque": past that much, the joint breaks
+# (phys-broken lists it on the next update).
 defn phys-joint(id a b & more):
   merge: first(more) hash-map("physics" "joint" "id" id "a" a "b" b)
 
@@ -138,6 +140,7 @@ defn phys-impl-sync(p dim bodies)::
   grounded:: phys-impl-rows(second get(p "moves" []))
   touching:: phys-impl-rows(phys-impl-touching get(p "moves" []))
   rewind:: get(p "rewind")
+  broken:: get(p "broken" [])
 
 # Fold input.physics into the state, under "physics". Call it first in
 # update: s =: phys-sync(s in)
@@ -163,6 +166,12 @@ defn phys-rewind-left(s): get(get(s "physics" {}) "rewind")
 
 # Did a phys-rewind land in the last step?
 defn phys-rewound?(s): get(get(s "physics" {}) "rewind") == "done"
+
+# The joints that broke (past their break-force or break-torque) in the
+# last step, by id; phys-broke?(s id) for one.
+defn phys-broken(s): get(get(s "physics" {}) "broken" [])
+
+defn phys-broke?(s id): some(\(_ == id) phys-broken(s)) == true
 
 # Every body, {id body}.
 defn phys-bodies(s): get(get(s "physics" {}) "bodies" {})

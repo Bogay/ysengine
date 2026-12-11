@@ -1,7 +1,7 @@
 # Physics
 
 Rigid bodies with [Rapier](https://rapier.rs), in 2D or 3D: boxes, balls, capsules, polygons
-and line terrain, joints (hinges, sliders, ropes, springs, welds), ray casts, area queries and
+and line terrain, joints (hinges, sliders, ropes, springs, welds; any of them can break past a force), ray casts, area queries and
 a character mover for platformers. The world lives in the engine, keyed by ids you choose;
 `physics` effects change it, and each `update` gets what moved as `input.physics`:
 
