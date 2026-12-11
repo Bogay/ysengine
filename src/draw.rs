@@ -660,6 +660,12 @@ pub trait Textures {
     fn mesh_bounds(&mut self, _mesh: u32) -> Option<([f32; 3], [f32; 3])> {
         None
     }
+    /// The image mesh `mesh` (from `mesh()`) brings from its file (its
+    /// materials' base colour textures), drawn when a draw names no
+    /// `texture`: (image name for `sprite`, whether it may repeat).
+    fn mesh_texture(&mut self, _mesh: u32) -> Option<(String, bool)> {
+        None
+    }
     /// Mesh `mesh` (from `mesh()`) posed at the blend of `layers` of its
     /// animation clips (at rest without any), with morph target weights
     /// `morph` set by name, as a mesh id for this frame: an `anim` or
@@ -2373,7 +2379,7 @@ impl<'a> Builder<'a> {
             if layers.is_some() || !morph.is_empty() {
                 id = self.textures.posed_mesh(id, layers.as_deref().unwrap_or(&[]), looping, &morph)?;
             }
-            let t = self.texture3d(cmd, "mesh", "texture")?;
+            let t = self.mesh_texture3d(cmd, "mesh", base)?;
             let blend = self.blend3(cmd)?;
             let (shader, shader_problem) = self.shader3(cmd);
             let (scene, pass) = self.scene3d();
@@ -2529,7 +2535,7 @@ impl<'a> Builder<'a> {
         let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
         let unlit = unlit(cmd);
         let id = self.textures.mesh(&self.sc(name))?;
-        let t = self.texture3d(cmd, "meshes", "texture")?;
+        let t = self.mesh_texture3d(cmd, "meshes", id)?;
         let blend = self.blend3(cmd)?;
         let (shader, shader_problem) = self.shader3(cmd);
         self.batch3d += 1;
@@ -2743,7 +2749,7 @@ impl<'a> Builder<'a> {
     /// `filter`, `repeat` and `offset`). No image is the white texture, so a
     /// mesh keeps its own colours.
     fn texture3d<'v, N: Node<'v>>(&mut self, cmd: N, what: &str, key: &str) -> Result<Tex3d, String> {
-        let Some(name) = cmd.get(key).filter(|v| !v.is_null()) else {
+        let Some(name) = cmd.get(key).filter(|v| !v.is_null() && v.as_bool() != Some(false)) else {
             return Ok(Tex3d {
                 texture: 1,
                 linear: false,
@@ -2781,6 +2787,38 @@ impl<'a> Builder<'a> {
         }
         let (uv_rect, uv_offset) = region_uv([tw, th], [rx, ry, rw, rh], [ox, oy]);
         Ok(Tex3d { texture: tex, linear, uv_rect, size: [rw, rh], repeat, uv_offset, sheet: [tw, th], offset: [ox, oy], problem })
+    }
+
+    /// A mesh draw's image: the `texture` it names, else the image its file
+    /// brings (a glTF file's base colour textures), else none (`texture:
+    /// false` too). A file's image is drawn smooth unless `filter` says
+    /// otherwise, and repeats only when it is the file's one image.
+    fn mesh_texture3d<'v, N: Node<'v>>(&mut self, cmd: N, what: &str, mesh: u32) -> Result<Tex3d, String> {
+        if cmd.get("texture").is_some_and(|v| !v.is_null()) {
+            return self.texture3d(cmd, what, "texture");
+        }
+        let Some((name, repeat)) = self.textures.mesh_texture(mesh) else {
+            return self.texture3d(cmd, what, "texture");
+        };
+        let Some((texture, tw, th)) = self.textures.sprite(&name) else {
+            return self.texture3d(cmd, what, "texture");
+        };
+        let linear = match cmd.get("filter").filter(|f| !f.is_null()) {
+            Some(_) => self.filter(cmd, what)?,
+            None => true,
+        };
+        let (uv_rect, uv_offset) = region_uv([tw, th], [0.0, 0.0, tw, th], [0.0, 0.0]);
+        Ok(Tex3d {
+            texture,
+            linear,
+            uv_rect,
+            size: [tw, th],
+            repeat: [repeat; 2],
+            uv_offset,
+            sheet: [tw, th],
+            offset: [0.0; 2],
+            problem: None,
+        })
     }
 
     /// `{particles: name, t, seed, x, y, rot, scale, with, path}`: a

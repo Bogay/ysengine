@@ -417,7 +417,7 @@ impl Rig {
                 Vertex3 { pos, normal: normalize(normal), ..*v }
             })
             .collect();
-        MeshData { verts, indices: self.indices.clone() }
+        MeshData { verts, indices: self.indices.clone(), texture: None }
     }
 
     /// Each node's local matrix for `layers`.
