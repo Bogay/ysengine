@@ -217,6 +217,11 @@ pub fn slice(m: &Mesh, plane: Plane, cap: Option<&CapLook>) -> (Mesh, Mesh) {
     for t in m.indices.chunks_exact(3) {
         let tri = [t[0], t[1], t[2]];
         let ds = tri.map(|i| dist[i]);
+        // An edge lying in the plane is part of the cut, though the triangle is all on one side.
+        let on: Vec<usize> = (0..3).filter(|k| ds[*k] == 0.0).collect();
+        if on.len() == 2 {
+            segments.push((m.pos(tri[on[0]]), m.pos(tri[on[1]])));
+        }
         if ds.iter().all(|d| *d >= 0.0) && ds.iter().any(|d| *d > 0.0) {
             push_tri(&mut front, m, &tri.map(Pt::V));
             continue;
@@ -550,6 +555,22 @@ mod tests {
         // The pieces' centres are in the middle of each.
         let (cf, cb) = (center(&f), center(&b));
         assert!((cf[0] - 0.65).abs() < 1e-9 && (cb[0] - 0.15).abs() < 1e-9, "{cf:?} {cb:?}");
+    }
+
+    #[test]
+    fn a_cut_along_the_mesh_edges_is_capped_too() {
+        // x = 0.5 runs along vertices of this box: the cut goes along edges, through no triangle.
+        let mut m = cube();
+        let mut b = moved(&cube(), [-1.0, 0.0, 0.0]);
+        let base = m.vertex_count();
+        m.positions.append(&mut b.positions);
+        m.indices.extend(b.indices.iter().map(|i| i + base));
+        // Drop the two inner faces at x = 1: one 2 x 1 x 1 box, with a ring of vertices round its middle.
+        let tris: Vec<usize> = m.indices.chunks_exact(3).filter(|t| !t.iter().all(|i| m.pos(*i)[0] == 1.0)).flatten().copied().collect();
+        m.indices = tris;
+        assert!((volume(&m) - 2.0).abs() < 1e-12);
+        let (f, b) = slice(&m, Plane::new([1.0, 0.0, 0.0], [1.0, 0.0, 0.0]).unwrap(), Some(&CapLook::default()));
+        assert!((volume(&f) - 1.0).abs() < 1e-9 && (volume(&b) - 1.0).abs() < 1e-9, "{} {}", volume(&f), volume(&b));
     }
 
     #[test]
