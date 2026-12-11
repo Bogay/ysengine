@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Two new lint rules** (`suspicious`, warnings): `one-arg-call-as-fn` flags `conj(a)`, `merge(m)`
+  and the like passed as the function of `update-in`, `swap!`, `map`, `reduce`, ..., where YS has
+  no partial application and the call is just its argument; `float-index` flags `get`, `nth`,
+  `contains?` or a `get-in` path whose index is `quot`, `/` or `floor` of a mouse position, a
+  float. docs/yamlscript.md has both as tips (#755).
 - **GitHub sign-in demo**: backend/github-sign-in, the smallest site on the auth package
   (sign in with GitHub, see what the server keeps, sign out, "Forget me"; a nightly run with
   `KEEP_DAYS` forgets older accounts), with a browser test on both targets. The Website

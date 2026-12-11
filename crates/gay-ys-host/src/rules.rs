@@ -214,6 +214,22 @@ pub const RULES: &[Rule] = &[
         explain: "The value is worked out and thrown away: a leftover, or a typo in the name where it is used. Name it `_x` (or `_`) when it is there on purpose.",
     },
     Rule {
+        id: "one-arg-call-as-fn",
+        group: "suspicious",
+        kind: "trap",
+        level: None,
+        summary: "`conj(x)` and the like passed as a function: `update-in(s [\"log\"] conj(a))`",
+        explain: "YS has no automatic partial application. `update-in(s [\"log\"] conj(a))` calls `conj(a)` first, which is just `a`, and passes that as the function, so the log silently becomes nil. Pass the function and its argument separately, `update-in(s [\"log\"] conj a)`, or write `\\(conj(_ a))`. Checked for `conj`, `merge`, `into`, `concat`, `max`, `min`, `dissoc`, `disj`, `comp` and `partial` as the function of `map`, `filter`, `reduce`, `swap!`, `update-in` and the like.",
+    },
+    Rule {
+        id: "float-index",
+        group: "suspicious",
+        kind: "trap",
+        level: None,
+        summary: "an index or key made from a mouse position, which is a float: `get(rows quot(in.mouse.y 44))`",
+        explain: "Mouse positions are floats, so `quot((y - top) 44)` is `2.0`, not `2`. `get(rows 2.0)` and `nth` find nothing and `2 == 2.0` is false, as in Clojure. Make it whole first: `int(floor((y - top) / 44))`. The lint follows `in.mouse` into `quot`, `/`, `floor` and `ceil`, also through a local (`y =: in.mouse.y`), into `get`, `nth`, `contains?` and a `get-in` path.",
+    },
+    Rule {
         id: "shadow-core",
         group: "suspicious",
         kind: "shadow",
