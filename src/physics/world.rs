@@ -400,7 +400,7 @@ impl World {
                 other => return Err(format!("unknown body type {other:?}")),
             };
             // A frozen body takes its new type, and the velocities below, when it thaws.
-            match frozen.as_deref_mut() {
+            match frozen.as_mut() {
                 Some(f) => f.kind = t,
                 None => rb.set_body_type(t, true),
             }
@@ -413,14 +413,14 @@ impl World {
         }
         if let Some(v) = get(m, "vel") {
             let v = dim::vec(v).ok_or("bad vel")?;
-            match frozen.as_deref_mut() {
+            match frozen.as_mut() {
                 Some(f) => f.vel = v,
                 None => rb.set_linvel(v, true),
             }
         }
         if let Some(s) = get(m, "spin") {
             let s = dim::ang(s).ok_or("bad spin")?;
-            match frozen.as_deref_mut() {
+            match frozen.as_mut() {
                 Some(f) => f.spin = s,
                 None => rb.set_angvel(s, true),
             }
