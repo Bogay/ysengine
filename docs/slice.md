@@ -48,8 +48,8 @@ defn piece-fx(id mesh at rot vel):
 halves =: mesh-slice(get(s.pieces id) [0 0 0] quat-rotate(quat-conj(b.rot) n) {"cap-color" INSIDE})
 ```
 
-- A cap covers each closed loop the cut leaves on its own. A loop inside another (cutting
-  through a hollow pipe across its length) gets a cap over the hole as well.
+- A cap covers each closed loop the cut leaves on its own; caps have no holes. So a cut
+  across a hollow pipe fills its hollow too: the inner loop's cap lies over the outer one's.
 - Everything is computed afresh from the arguments, with the same answer on every machine,
   so a cut in a lockstep or rollback game happens alike for every player.
 - `games/cleave` shows it: space cuts the biggest piece along a new slanted plane, and the

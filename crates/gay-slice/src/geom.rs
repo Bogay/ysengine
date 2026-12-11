@@ -61,7 +61,7 @@ impl Mesh {
 
     /// Check the lists fit together. Returns a message for the first problem.
     pub fn check(&self) -> Result<(), String> {
-        if self.positions.len() % 3 != 0 {
+        if !self.positions.len().is_multiple_of(3) {
             return Err("positions is not a multiple of 3 long".into());
         }
         let n = self.vertex_count();
@@ -70,7 +70,7 @@ impl Mesh {
                 return Err(format!("{} has {} numbers, want {} ({} per vertex)", ["", "normals", "colors", "uvs"][k], a.len(), n * w, w));
             }
         }
-        if self.indices.len() % 3 != 0 {
+        if !self.indices.len().is_multiple_of(3) {
             return Err("indices is not a multiple of 3 long".into());
         }
         if let Some(i) = self.indices.iter().find(|i| **i >= n) {
@@ -249,11 +249,14 @@ pub fn slice(m: &Mesh, plane: Plane, cap: Option<&CapLook>) -> (Mesh, Mesh) {
                 cut.push(m.pos(i));
             }
             if (di > 0.0 && dj < 0.0) || (di < 0.0 && dj > 0.0) {
-                let t = di / (di - dj);
-                let p = Pt::E(i, j, t);
+                // From the lower index, so the triangle on the other side of this edge gets the
+                // very same t and point, and the cut's segments join up exactly.
+                let (lo, hi) = (i.min(j), i.max(j));
+                let t = dist[lo] / (dist[lo] - dist[hi]);
+                let p = Pt::E(lo, hi, t);
                 f_poly.push(p);
                 b_poly.push(p);
-                cut.push(lerp(&m.pos(i), &m.pos(j), t).try_into().unwrap());
+                cut.push(lerp(&m.pos(lo), &m.pos(hi), t).try_into().unwrap());
             }
         }
         for (side, poly) in [(&mut front, &f_poly), (&mut back, &b_poly)] {
@@ -311,8 +314,7 @@ fn loops(segments: &[(V3, V3)], tol: f64) -> Vec<Vec<V3>> {
         let mut path = vec![start];
         let mut cur = start;
         let mut closed = false;
-        loop {
-            let Some(&nb) = next[&cur].iter().find(|nb| !used.contains(&(cur.min(**nb), cur.max(**nb)))) else { break };
+        while let Some(&nb) = next[&cur].iter().find(|nb| !used.contains(&(cur.min(**nb), cur.max(**nb)))) {
             used.insert((cur.min(nb), cur.max(nb)));
             if nb == start {
                 closed = true;
@@ -421,7 +423,7 @@ pub fn islands(m: &Mesh) -> Vec<Mesh> {
         }
         i
     }
-    let mut union = |p: &mut Vec<usize>, a: usize, b: usize| {
+    let union = |p: &mut Vec<usize>, a: usize, b: usize| {
         let (ra, rb) = (find(p, a), find(p, b));
         if ra != rb {
             let (lo, hi) = (ra.min(rb), ra.max(rb));
