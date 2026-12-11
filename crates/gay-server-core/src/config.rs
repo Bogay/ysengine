@@ -59,6 +59,70 @@ pub struct AppConfig {
     /// More headers sent with every static file (`static-headers`), such as
     /// `access-control-allow-origin` so a page on another origin may load them.
     pub static_headers: Vec<(String, String)>,
+    /// `gay-server build --target workers` only: the Worker's name and the
+    /// Cloudflare resources it binds as they are (app.yaml `workers`).
+    pub workers: WorkersConfig,
+}
+
+/// app.yaml `workers`: what `gay-server build --target workers` writes into a
+/// new wrangler.toml in place of its defaults. Every key is optional.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WorkersConfig {
+    /// The Worker's name (default: the app folder's name). The D1 database
+    /// is named after it too.
+    pub name: Option<String>,
+    /// The id of the D1 database the Worker binds as DB (a UUID), so the
+    /// deploy binds that database as it is instead of making or looking one up.
+    pub d1: Option<String>,
+    /// The R2 bucket bound as BLOBS (default: `<name>-blobs`).
+    pub r2: Option<String>,
+}
+
+const WORKERS_KEYS: &[&str] = &["name", "d1", "r2"];
+
+/// A Worker name: 1 to 63 lower-case letters, digits or -, not at either end.
+fn worker_name_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 63 && !s.starts_with('-') && !s.ends_with('-') && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// A D1 database id: a UUID, 8-4-4-4-12 hex digits.
+fn uuid_ok(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('-').collect();
+    parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12]) && parts.iter().all(|p| p.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// An R2 bucket name: 3 to 63 lower-case letters, digits or -, not at either end.
+fn bucket_ok(s: &str) -> bool {
+    (3..=63).contains(&s.len()) && worker_name_ok(s)
+}
+
+/// app.yaml `workers` (or the same map from the environment, which
+/// `gay-server build` reads from GAY_WORKERS_NAME, GAY_WORKERS_D1 and
+/// GAY_WORKERS_R2 over app.yaml's).
+pub fn workers_config(v: &Value) -> Result<WorkersConfig, String> {
+    let m = match v {
+        Value::Null => return Ok(WorkersConfig::default()),
+        Value::Object(m) => m,
+        _ => return Err(format!("app.yaml: workers wants a map like {{name: my-app, d1: <database id>, r2: my-bucket}}, not {v}")),
+    };
+    let mut w = WorkersConfig::default();
+    for (k, v) in m {
+        let s = match v {
+            Value::Null => continue,
+            Value::String(s) => s.trim().to_string(),
+            _ => return Err(format!("app.yaml: workers.{k} wants text, not {v}")),
+        };
+        match k.as_str() {
+            "name" if worker_name_ok(&s) => w.name = Some(s),
+            "name" => return Err(format!("app.yaml: workers.name wants a Worker name (lower-case letters, digits and -, up to 63), not {s:?}")),
+            "d1" if uuid_ok(&s) => w.d1 = Some(s.to_ascii_lowercase()),
+            "d1" => return Err(format!("app.yaml: workers.d1 wants a D1 database id (a UUID, as `wrangler d1 list` shows it), not {s:?}")),
+            "r2" if bucket_ok(&s) => w.r2 = Some(s),
+            "r2" => return Err(format!("app.yaml: workers.r2 wants an R2 bucket name (3 to 63 lower-case letters, digits and -), not {s:?}")),
+            k => return Err(unknown("app.yaml workers", k, WORKERS_KEYS)),
+        }
+    }
+    Ok(w)
 }
 
 impl Default for AppConfig {
@@ -89,12 +153,13 @@ impl Default for AppConfig {
             static_dir: None,
             static_cache: None,
             static_headers: Vec::new(),
+            workers: WorkersConfig::default(),
         }
     }
 }
 
 /// The keys `app.yaml` may have, for the error on one it doesn't know.
-pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "blobs", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers"];
+pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "blobs", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers", "workers"];
 const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "upload-mb", "deadline-ms", "asks", "memory-mb", "drain-ms", "hashes"];
 
 /// The headers the static files get, set by the server itself, which
@@ -227,6 +292,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
                 }
             }
             "static-headers" => c.static_headers = static_headers(v)?,
+            "workers" => c.workers = workers_config(v)?,
             "blobs" => c.blobs = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: blobs wants a folder, like .data/blobs")?.into(),
             "db" => c.db = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: db wants a file name, like .data/app.sqlite")?.into(),
             "tls" => {
@@ -775,6 +841,16 @@ pub fn same(a: &Value, b: &Value) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn workers_settings() {
+        let c = check_config(&json!({"workers": {"name": "my-api", "d1": "06691309-B533-42ac-b7a9-13f45bbf9c1e", "r2": "my-files"}})).unwrap();
+        assert_eq!(c.workers, WorkersConfig { name: Some("my-api".into()), d1: Some("06691309-b533-42ac-b7a9-13f45bbf9c1e".into()), r2: Some("my-files".into()) });
+        assert_eq!(check_config(&json!({"workers": null})).unwrap().workers, WorkersConfig::default());
+        for bad in [json!({"d1": "nope"}), json!({"name": "My_API"}), json!({"r2": "x"}), json!({"zone": "a"}), json!({"d1": 5}), json!("my-api")] {
+            assert!(check_config(&json!({"workers": bad})).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn config_defaults_and_keys() {

@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **app.yaml `workers`**: `gay-server build --target workers` takes the Worker's name, its D1
+  database id and its R2 bucket from app.yaml `workers: {name, d1, r2}`, or from
+  `GAY_WORKERS_NAME`, `GAY_WORKERS_D1` and `GAY_WORKERS_R2` over it, so a deploy binds an existing
+  database by id (an API token scoped to named Workers can't look D1 databases up by name).
+  scripts/website-servers.sh passes backend/website/workers.toml's ids that way.
 - **Website server apps by resource id**: backend/website/workers.toml names each server app's
   existing D1 database id (and R2 bucket), and scripts/website-servers.sh (`--resources FILE`,
   that file by default) writes them into the Workers' wrangler.toml, so deploys bind them as they
