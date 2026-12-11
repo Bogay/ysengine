@@ -1,0 +1,41 @@
+# gay-server test backend/github-sign-in --db (what needs no cookie jar; the
+# GitHub flow itself: e2e.mjs, with the fake GitHub).
+- name: without a GitHub app the page says so
+  request: {path: /}
+  reply: {status: 200}
+
+- name: with one it offers the button
+  request: {path: /}
+  env: {GITHUB_CLIENT_ID: cid, GITHUB_CLIENT_SECRET: sec}
+  reply: {status: 200}
+
+- name: signing in starts at GitHub
+  request: {path: /auth/github}
+  env: {GITHUB_CLIENT_ID: cid, GITHUB_CLIENT_SECRET: sec, PUBLIC_URL: https://demo.example}
+  reply: {status: 303}
+
+- name: a callback with no state of this browser's
+  request: {path: "/auth/github/callback?code=c&state=ffffffffffffffffffffffffffffffff"}
+  env: {GITHUB_CLIENT_ID: cid, GITHUB_CLIENT_SECRET: sec}
+  reply: {status: 400}
+
+- name: signing out with no session goes home
+  request: {method: POST, path: /sign-out}
+  reply: {status: 303, headers: {location: /}}
+
+- name: forgetting with no session goes home
+  request: {method: POST, path: /forget}
+  reply: {status: 303, headers: {location: /}}
+
+- name: nobody signed in
+  request: {path: /api/me}
+  reply: {status: 200, json: {account: null}}
+
+- name: the nightly run does nothing without KEEP_DAYS
+  scheduled: {cron: '0 4 * * *', time: 1796202000000}
+  reply: {status: 204}
+
+- name: with KEEP_DAYS it forgets older accounts
+  scheduled: {cron: '0 4 * * *', time: 1796202000000}
+  env: {KEEP_DAYS: "1"}
+  reply: {status: 200, json: true}

@@ -1,0 +1,171 @@
+!ys-0
+
+# Sign in with GitHub: one page that says who you are. It is the auth
+# package's GitHub flow (OAuth 2 with state and PKCE) and nothing else: no
+# passwords, no settings, so it is cheap to run as a public demo and quick
+# to read. backend/level-hub is the whole site (passwords, linking, tokens).
+#
+#   gay-server dev backend/github-sign-in       (README.md: with the fake GitHub)
+#   gay-server test backend/github-sign-in --db
+#   node backend/github-sign-in/e2e.mjs         (a browser, the fake GitHub, both targets)
+#
+# Without GITHUB_CLIENT_ID the page says the server has no GitHub app,
+# rather than send people to a GitHub error.
+
+routes =::
+- [GET,  /,                     home]
+- [GET,  /auth/github,          oauth-start]
+- [GET,  /auth/github/callback, oauth-callback]
+- [POST, /sign-out,             sign-out]
+- [POST, /forget,               forget]
+- [GET,  /api/me,               api-me]
+
+middleware =:: [session-load, csrf]
+
+DAY-MS =: 86400000
+
+views =:
+  html-parse-all::
+    layout:
+    - doctype:
+    - html(lang=en):
+      - head:
+        - meta(charset=utf-8):
+        - meta(name=viewport content="width=device-width, initial-scale=1"):
+        - title: Sign in with GitHub · GAY Engine
+        - style:
+            raw: |
+              body { font: 16px system-ui; max-width: 36rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+              .error { color: #b00020; }
+              .button { display: inline-block; background: #24292f; color: #fff; padding: .6rem 1rem; border-radius: 6px; text-decoration: none; }
+              form { display: inline; }
+              dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; }
+              dt { color: #666; }
+              small { color: #666; }
+      - body:
+        - main:
+          - block content:
+
+    home:
+      extends layout:
+      - block content:
+        - h1: Sign in with GitHub
+        - if error:
+          - p.error#error: '{{error}}'
+        - if me:
+          - p#who: 'Signed in as {{me.name}}.'
+          - dl:
+            - dt: GitHub login
+            - dd#login: '{{who.login}}'
+            - dt: GitHub user id
+            - dd#subject: '{{who.subject}}'
+            - dt: Account made
+            - dd#created: '{{ago}}'
+          - p:
+            - form(method=post action=/sign-out):
+              - input(type=hidden name=csrf value="{{csrf}}"):
+              - button#sign-out: Sign out
+            - ' '
+            - form(method=post action=/forget):
+              - input(type=hidden name=csrf value="{{csrf}}"):
+              - button#forget: Forget me
+        - else if ready:
+          - p: >-
+              This page signs you in with your GitHub account through the auth
+              package of gay-server, running as a Cloudflare Worker. It asks
+              GitHub only for your public profile (scope read:user) and keeps
+              your login and user id, nothing else.
+          - p:
+            - a.button#github(href=/auth/github): Sign in with GitHub
+        - else:
+          - p#not-ready: >-
+              This server has no GitHub OAuth app set up yet
+              (GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET are unset).
+        - p:
+          - small: >-
+              A public demo: accounts are forgotten after a day, and "Forget me"
+              forgets yours now. Revoke the app's access on GitHub under
+              Settings > Applications > Authorized OAuth Apps.
+
+# ---- pages
+
+defn page(req status data):
+  base =: hash-map('me' req.account 'csrf' str(csrf-token(req))
+    'ready' boolean(not(blank?(get(req.env 'GITHUB_CLIENT_ID')))))
+  =>: html(status html-render(get(views 'home') merge(base data) hash-map('partials' views)))
+
+defn ago(ms):
+  m =: quot(ms 60000)
+  cond:
+    (m < 1): 'just now'
+    (m < 120): str(m ' minutes ago')
+    else: str(quot(m 60) ' hours ago')
+
+# The signed-in account's GitHub identity, or nil (forgotten by the nightly
+# run while its session lived on).
+defn with-identity(req k):
+  q =: 'SELECT a.created, i.login, i.subject FROM accounts a JOIN identities i ON i.account = a.id AND i.provider = ? WHERE a.id = ?'
+  ask sql(q 'github' get(req.account 'id')):
+    \(k(first(get(_ 'rows' []))))
+
+defn home(req):
+  if req.account:
+    signed-in(req)
+    page(req 200 hash-map('error' get(req.query 'error')))
+
+defn signed-in(req):
+  with-identity req:
+    fn(who):
+      if who:
+        page(req 200 hash-map('who' who 'ago' ago(req.now - get(who 'created'))))
+        session-end(req redirect(303 '/'))
+
+# ---- GitHub
+
+defn oauth-start(req): auth-oauth-start(req 'github' '/')
+
+defn oauth-callback(req):
+  auth-oauth-callback req 'github':
+    fn(r):
+      if get(r 'ok'):
+        session-start(req get(r 'account') redirect(303 '/'))
+        page(req 400 hash-map('error' str('Signing in failed (' get(r 'error') ').')))
+
+defn sign-out(req): session-end(req redirect(303 '/'))
+
+# The account, its identities and its sessions go now.
+defn forget(req):
+  if req.account:
+    forget-now(req)
+    redirect(303 '/')
+
+defn forget-now(req):
+  ask sql-batch(forget-statements('id = ?' get(req.account 'id'))):
+    \(session-end-all(req req.account redirect(303 '/')))
+
+# Deletes for the accounts that `where` (a condition on accounts, with one
+# argument) picks, each table by hand rather than relying on foreign keys
+# to cascade.
+defn forget-statements(where arg):
+  picked =: str(' WHERE account IN (SELECT id FROM accounts WHERE ' where ')')
+  =>: vector(
+    vector(str('DELETE FROM identities' picked) arg)
+    vector(str('DELETE FROM api_tokens' picked) arg)
+    vector(str('DELETE FROM passwords' picked) arg)
+    vector(str('DELETE FROM accounts WHERE ' where) arg))
+
+# For scripts: who the session is, as JSON.
+defn api-me(req): json(hash-map('account' req.account))
+
+# ---- the nightly run (app.yaml cron), only with KEEP_DAYS
+
+defn scheduled(event):
+  v =: get(event.env 'KEEP_DAYS')
+  days =: if(re-matches(/^[0-9]{1,5}$/ str(v)) parse-long(v) nil)
+  if days:
+    ask sql-batch(forget-statements('created < ?' (event.time - (days * DAY-MS)))):
+      fn(r):
+        when-not r.ok:
+          say: "the clean-up failed: $(r.error)"
+        =>: r.ok
+    =>: nil

@@ -20,6 +20,13 @@
 #                          for the server apps, add "D1: Edit" to it too, and turn
 #                          on R2 once in the dashboard (fernreach-post keeps files there)
 #   CLOUDFLARE_ACCOUNT_ID  the account id from the Cloudflare dashboard
+# For the GitHub sign-in demo (backend/github-sign-in, the Worker
+# gay-github-sign-in), two more; without them the run skips that demo with a
+# warning:
+#   GH_OAUTH_CLIENT_ID     the client ID of a GitHub OAuth App whose callback URL is
+#                          https://gay-github-sign-in.<your subdomain>.workers.dev/auth/github/callback
+#   GH_OAUTH_CLIENT_SECRET a client secret of that app
+#                          (GitHub refuses secret names that start with GITHUB_.)
 # and, while Bogay/gay-engine-examples is private, one more:
 #   EXAMPLES_DEPLOY_KEY    the private half of an SSH key whose public half is a
 #                          read-only deploy key of gay-engine-examples
@@ -53,7 +60,7 @@ on:
         type: boolean
         default: true
       servers:
-        description: "Deploy the example server apps (cloud-saves, gloamwell-hall, quillmoot-server, fernreach-post) as Workers and point the galleries' games at them"
+        description: "Deploy the example server apps (cloud-saves, the /servers/ demos, gloamwell-hall, quillmoot-server, fernreach-post) as Workers and point the galleries' games at them"
         type: boolean
         default: true
       dry_run:
@@ -314,11 +321,15 @@ jobs:
       # own, with its D1 database (and R2 bucket) made on its first deploy, and
       # KEEP_DAYS=1 (a nightly clean-up). Their addresses join the relay's in
       # /servers.json. An app that fails is a warning: the site deploys without it.
+      # The GitHub sign-in demo deploys only with its OAuth app's secrets
+      # (GH_OAUTH_CLIENT_ID and GH_OAUTH_CLIENT_SECRET, above), which become the
+      # Worker's GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET secrets; a dry run
+      # always builds it.
       - name: Server apps - wrangler deploy --dry-run
         if: inputs.servers && inputs.dry_run
         run: |
           rustup target add wasm32-unknown-unknown
-          apps="cloud-saves=backend/cloud-saves live-board=backend/live-board htmx-todo=backend/htmx-todo leaderboard=backend/server-leaderboard"
+          apps="cloud-saves=backend/cloud-saves live-board=backend/live-board htmx-todo=backend/htmx-todo leaderboard=backend/server-leaderboard github-sign-in=backend/github-sign-in"
           for a in gloamwell-hall quillmoot-server fernreach-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done
@@ -329,6 +340,8 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GH_OAUTH_CLIENT_ID: ${{ secrets.GH_OAUTH_CLIENT_ID }}
+          GH_OAUTH_CLIENT_SECRET: ${{ secrets.GH_OAUTH_CLIENT_SECRET }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets first (see the top of .github/workflows/website.yml)."
@@ -336,10 +349,17 @@ jobs:
           fi
           rustup target add wasm32-unknown-unknown
           apps="cloud-saves=backend/cloud-saves live-board=backend/live-board htmx-todo=backend/htmx-todo leaderboard=backend/server-leaderboard"
+          oauth=()
+          if [ -n "$GH_OAUTH_CLIENT_ID" ] && [ -n "$GH_OAUTH_CLIENT_SECRET" ]; then
+            apps="$apps github-sign-in=backend/github-sign-in"
+            oauth=(--secret github-sign-in:GITHUB_CLIENT_ID=GH_OAUTH_CLIENT_ID --secret github-sign-in:GITHUB_CLIENT_SECRET=GH_OAUTH_CLIENT_SECRET)
+          else
+            echo "::warning::No GH_OAUTH_CLIENT_ID and GH_OAUTH_CLIENT_SECRET secrets, so the GitHub sign-in demo isn't deployed (see the top of .github/workflows/website.yml)."
+          fi
           for a in gloamwell-hall quillmoot-server fernreach-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done
-          scripts/website-servers.sh --var "leaderboard:BOARDS=$BOARDS" backend/website/dist/site/servers.json $apps
+          scripts/website-servers.sh --var "leaderboard:BOARDS=$BOARDS" "${oauth[@]}" backend/website/dist/site/servers.json $apps
           echo "/servers.json: $(tr -d '\n' < backend/website/dist/site/servers.json)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: wrangler deploy --dry-run

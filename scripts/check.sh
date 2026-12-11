@@ -106,8 +106,8 @@ fi
 # (storage and crypto asks for real), the website's export (its links), the leaderboard's 42 HTTP checks on
 # backend/server-leaderboard, the cloud-saves flows (backend/cloud-saves/e2e.mjs),
 # channels over real streams (backend/live-board/e2e.mjs), signing in with
-# the fake GitHub (plugins/auth/e2e.mjs; backend/level-hub/e2e.mjs in a
-# browser), a package registry with gay pkg (backend/registry/e2e.mjs),
+# the fake GitHub (plugins/auth/e2e.mjs; backend/level-hub/e2e.mjs and
+# backend/github-sign-in/e2e.mjs in a browser), a package registry with gay pkg (backend/registry/e2e.mjs),
 # both targets, and every kind of ask on gay-server and (with wrangler on PATH or in WRANGLER)
 # as a Cloudflare Worker.
 server_apps() {
@@ -132,6 +132,8 @@ server_apps() {
     node plugins/auth/e2e.mjs || rc=1
     echo "== backend/level-hub: e2e.mjs"
     NODE_PATH="$(npm root -g)" node backend/level-hub/e2e.mjs || rc=1
+    echo "== backend/github-sign-in: e2e.mjs"
+    NODE_PATH="$(npm root -g)" node backend/github-sign-in/e2e.mjs || rc=1
     echo "== backend/registry: e2e.mjs"
     node backend/registry/e2e.mjs || rc=1
     echo "== crates/gay-server/workers: e2e.mjs"
