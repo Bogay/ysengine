@@ -1,0 +1,36 @@
+!ys-0
+# Tests for 10-slice.ys, with the slice native plugin's mesh-slice.
+
+# A mesh's signed volume: positive when its triangles face out.
+defn tri-vol(ps t):
+  a =: get(ps t.0)
+  b =: get(ps t.1)
+  c =: get(ps t.2)
+  =>: v3-dot(a v3-cross(b c)) / 6
+
+defn volume(m):
+  ps =: vec(map(vec partition(3 get(m "positions"))))
+  =>: apply(+ map(partial(tri-vol ps) partition(3 get(m "indices"))))
+
+flat =: slice-heightfield-solid([1 1 1 1 1 1 1 1 1] 3 1 1)
+hill =: slice-heightfield-solid([0 1 0 1 3 1 0 1 0] 3 2 0.5 [2 2])
+cut =: slice-terrain(flat [1 0] [1 2] {"tilt" 0})
+slant =: slice-terrain(flat [1 0] [1 2] {"tilt" 0.6 "y" 0.5})
+piece =: slice-piece-fx("p" first(cut.fall) {"density" 2})
+ground =: slice-ground-fx("g" cut.stay)
+
+=>: check(
+  near("a flat field is a box, faces out" volume(flat) 4)
+  expect("18 vertices, top and bottom" count(get(flat "positions")) 54)
+  expect("uvs for every vertex" count(get(flat "uvs")) 36)
+  truthy("a hill is bigger than its base" \(_ > 8) volume(hill))
+  near("an upright cut halves the box" [volume(cut.stay) volume(first(cut.fall))] [2 2])
+  expect("one piece falls" count(cut.fall) 1)
+  near("a slanted cut keeps the volume" (volume(slant.stay) + apply(+ map(volume slant.fall))) 4)
+  truthy("the slanted piece is smaller than half" \(_ < 2) volume(first(slant.fall)))
+  expect("piece is the mesh, then the body" mapv(\(first(keys(select-keys(_ ["mesh-make" "physics"])))) piece) ["mesh-make" "physics"])
+  near("the body is at the piece's centre" get(second(piece) "pos") [0.5 0.5 1])
+  expect("body options pass through" get(second(piece) "density") 2)
+  truthy("it has hull shapes" \(_ >= 1) count(get(second(piece) "shapes")))
+  expect("ground is a fixed mesh body" mapv(\(get(second(ground) _)) ["type" "shape"]) ["fixed" "mesh"])
+  expect("ground faces are triangles" count(first(get(second(ground) "faces"))) 3))

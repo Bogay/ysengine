@@ -53,8 +53,10 @@ A GitHub OAuth App has one callback URL, so make one per address the site runs a
 ### On the project website
 
 The Website workflow (`.github/workflows/website.yml`, with `servers` on) deploys
-it when the repository has two more Actions secrets, and skips it with a warning
-when it doesn't:
+it every run. The Worker's `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` come either
+from two Actions secrets, which the run puts into the Worker, or from the Worker
+itself (Cloudflare dashboard > the Worker > Settings > Variables and Secrets, type
+**Secret**: a plain variable is dropped by the next deploy):
 
 | Repository secret | Value |
 |---|---|

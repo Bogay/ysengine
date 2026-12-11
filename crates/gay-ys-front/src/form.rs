@@ -725,10 +725,103 @@ fn pr_string(s: &str) -> String {
 }
 
 fn pr_regex(s: &str) -> String {
-    // Glojure has no possessive quantifiers: upstream drops the `+`.
-    let s = crate::re::POSSESSIVE.replace_all(s, "$1");
-    let s = crate::re::POSSESSIVE_BRACE.replace_all(&s, "$1");
-    s.replace('"', "\\\"")
+    drop_possessive(s).replace('"', "\\\"")
+}
+
+/// Glojure has no possessive quantifiers, so the `+` after a quantifier
+/// (`*+`, `?+`, `++`, `{2,3}+`) is dropped. Upstream does it with a regex over
+/// the whole text, which also eats the `+` in a character class (`[*+]`,
+/// #463) and after an escaped character (`\*+`); this walks the pattern and
+/// drops it only after a real quantifier.
+fn drop_possessive(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    let mut class = 0usize; // depth of `[...]`
+    let mut after_quantifier = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' {
+            out.push(c);
+            if let Some(&next) = chars.get(i + 1) {
+                out.push(next);
+            }
+            after_quantifier = false;
+            i += 2;
+            continue;
+        }
+        if class > 0 {
+            match c {
+                '[' => class += 1,
+                ']' => class -= 1,
+                _ => {}
+            }
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        match c {
+            '+' if after_quantifier => after_quantifier = false,
+            '*' | '+' | '?' => {
+                // `(?` opens a group: not a quantifier.
+                after_quantifier = !(c == '?' && out.ends_with('('));
+                out.push(c);
+            }
+            '{' => match brace_quantifier(&chars[i..]) {
+                Some(len) => {
+                    out.extend(&chars[i..i + len]);
+                    after_quantifier = true;
+                    i += len;
+                    continue;
+                }
+                None => {
+                    out.push(c);
+                    after_quantifier = false;
+                }
+            },
+            '[' => {
+                class = 1;
+                out.push(c);
+                // A `]` first in the class (after an optional `^`) is literal.
+                if chars.get(i + 1) == Some(&'^') {
+                    out.push('^');
+                    i += 1;
+                }
+                if chars.get(i + 1) == Some(&']') {
+                    out.push(']');
+                    i += 1;
+                }
+                after_quantifier = false;
+            }
+            _ => {
+                out.push(c);
+                after_quantifier = false;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The length of a `{n}`, `{n,}` or `{n,m}` quantifier at the start of
+/// `chars`, if there is one.
+fn brace_quantifier(chars: &[char]) -> Option<usize> {
+    let mut i = 1;
+    let digits = |i: &mut usize| {
+        let start = *i;
+        while chars.get(*i).is_some_and(char::is_ascii_digit) {
+            *i += 1;
+        }
+        *i > start
+    };
+    if !digits(&mut i) {
+        return None;
+    }
+    if chars.get(i) == Some(&',') {
+        i += 1;
+        digits(&mut i);
+    }
+    (chars.get(i) == Some(&'}')).then_some(i + 1)
 }
 
 /// Whether Glojure's `symbol` takes this text (`ast/Sym` calls it on
@@ -964,6 +1057,31 @@ pub fn print_node_mapped(v: &V) -> Result<(String, Vec<(u32, crate::Span)>), Pri
     let mut p = Printer { out: String::new(), spans: Some(Vec::new()), cur_span: None };
     p.write_node(v)?;
     Ok((p.out, p.spans.unwrap()))
+}
+
+#[cfg(test)]
+mod regex_tests {
+    use super::drop_possessive;
+
+    #[test]
+    fn possessive_plus_is_dropped_only_after_a_quantifier() {
+        // Quantifiers: the possessive `+` goes, as upstream.
+        assert_eq!(drop_possessive("a*+b?+c++"), "a*b?c+");
+        assert_eq!(drop_possessive("x{2}+y{1,}+z{1,3}+"), "x{2}y{1,}z{1,3}");
+        // In a character class `*+` is two characters (#463).
+        assert_eq!(drop_possessive("[*+]"), "[*+]");
+        assert_eq!(drop_possessive("[-*+]"), "[-*+]");
+        assert_eq!(drop_possessive("[^?+]+"), "[^?+]+");
+        assert_eq!(drop_possessive("[]*+]"), "[]*+]");
+        assert_eq!(drop_possessive("[a[*+]]x*+"), "[a[*+]]x*");
+        // Escaped characters are not quantifiers; the `+` after them is one.
+        assert_eq!(drop_possessive(r"\*+"), r"\*+");
+        assert_eq!(drop_possessive(r"[\]*+]"), r"[\]*+]");
+        assert_eq!(drop_possessive(r"\{2}+"), r"\{2}+");
+        // `(?` opens a group, and a `{` that is not a quantifier stays.
+        assert_eq!(drop_possessive("(?:a)+"), "(?:a)+");
+        assert_eq!(drop_possessive("{x}+"), "{x}+");
+    }
 }
 
 #[cfg(test)]

@@ -73,9 +73,6 @@ regexes! {
     /// A `:key` with a non-word character: a code key in data mode.
     COLON_CODE_KEY = whole(r":.*[^-0-9A-Za-z_].*");
     YAML_TAG = find(r"^tag:yaml.org,2002:");
-    /// Possessive quantifiers, which the printer drops for Glojure.
-    POSSESSIVE = find(r"([?*+])\+");
-    POSSESSIVE_BRACE = find(r"(\{[0-9]+(?:,[0-9]*)?\})\+");
 }
 
 /// Clojure's `str/blank?`.
