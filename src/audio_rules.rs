@@ -36,6 +36,15 @@ pub const AT_LATENCY: f64 = 0.05;
 /// run late.
 pub const MAX_LEAD: f64 = AT_LATENCY + 0.1;
 
+/// How long (seconds of audio clock) ticks may keep arriving too late for the
+/// timeline before it is set again, and the most a tick may be late and
+/// still be one the game loop will catch up on. A stall that the game loop catches up on
+/// (it runs a few ticks in one go) is late only for that one frame, and the
+/// timeline stays where it was, in step with the game's own clock. When the
+/// loop drops time instead, or the game was paused, ticks stay late and the
+/// timeline follows them after this long.
+pub const LATE_GRACE: f64 = 0.25;
+
 /// A parsed `sound` effect.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sound {
@@ -243,13 +252,19 @@ pub fn missing_note(what: &str, name: &str) -> String {
 /// time (its nominal time: ticks times dt since the game started), which the
 /// timeline maps onto the audio clock [`AT_LATENCY`] ahead of when it first
 /// sees a tick, so every later tick's sounds keep their spacing however late
-/// or bunched the ticks run. When a tick's sounds would start in the past (the
-/// game fell behind by more than the latency, or was paused) or more than
-/// [`MAX_LEAD`] ahead, the mapping is set again from that tick.
+/// or bunched the ticks run. A tick whose sounds would start in the past (it
+/// ran late by more than the latency: a stall, a slow frame) plays them at
+/// once and leaves the mapping alone, so the ticks after the game has caught
+/// up are on time again (#751). Only when ticks stay late for [`LATE_GRACE`]
+/// (the game dropped time), or one is later than that (a pause, a restart) or
+/// would start more than [`MAX_LEAD`] ahead, is the mapping set again from
+/// that tick.
 #[derive(Debug, Clone, Default)]
 pub struct Timeline {
     /// The audio clock's time at nominal time 0.
     offset: Option<f64>,
+    /// The audio clock's time when ticks began to arrive late, while they do.
+    late_since: Option<f64>,
 }
 
 impl Timeline {
@@ -260,13 +275,18 @@ impl Timeline {
         let at = f64::from(at);
         let Some(t) = tick else { return now + AT_LATENCY + at };
         let base = self.offset.map_or(f64::NAN, |o| o + t);
-        let base = if (0.0..=MAX_LEAD).contains(&(base - now)) {
-            base
-        } else {
-            self.offset = Some(now + AT_LATENCY - t);
-            now + AT_LATENCY
-        };
-        base + at
+        let lead = base - now;
+        if (0.0..=MAX_LEAD).contains(&lead) {
+            self.late_since = None;
+            return base + at;
+        }
+        if (-LATE_GRACE..0.0).contains(&lead) && now - *self.late_since.get_or_insert(now) < LATE_GRACE {
+            // Late: what is due already plays at once, the rest on time.
+            return (base + at).max(now);
+        }
+        self.late_since = None;
+        self.offset = Some(now + AT_LATENCY - t);
+        now + AT_LATENCY + at
     }
 }
 
@@ -827,10 +847,21 @@ mod tests {
         // Later ticks keep their spacing however late they run: the tick at
         // 2.1 s plays 0.1 s after the first, though it runs 0.13 s after it.
         assert!(close(tl.when(Some(2.1), 0.004, 10.13), 10.1 + AT_LATENCY + 0.004));
-        // Fallen behind by more than the latency: placed again from now.
-        assert!(close(tl.when(Some(2.2), 0.0, 10.4), 10.4 + AT_LATENCY));
-        assert!(close(tl.when(Some(2.25), 0.0, 10.41), 10.45 + AT_LATENCY));
-        // A restart (nominal time back to 0) is placed again too.
+        // A stall: the tick at 2.2 s runs at 10.4, 0.15 s late. Its sound
+        // plays at once (one with a later `at` still on time), and the
+        // timeline stays: the ticks the game catches up on are back on time,
+        // not shifted by the stall for good (#751).
+        assert!(close(tl.when(Some(2.2), 0.0, 10.4), 10.4));
+        assert!(close(tl.when(Some(2.2), 0.25, 10.4), 10.25 + 0.25));
+        assert!(close(tl.when(Some(2.4), 0.0, 10.41), 10.4 + AT_LATENCY));
+        // Late for longer than LATE_GRACE (the loop dropped 0.1 s): placed
+        // again from now, and kept from there.
+        assert!(close(tl.when(Some(2.5), 0.0, 10.65), 10.65));
+        assert!(close(tl.when(Some(2.6), 0.0, 10.75), 10.75));
+        assert!(close(tl.when(Some(2.8), 0.0, 10.95), 10.95 + AT_LATENCY));
+        assert!(close(tl.when(Some(2.9), 0.0, 10.97), 11.05 + AT_LATENCY));
+        // A restart (nominal time back to 0), later than LATE_GRACE at once,
+        // is placed again too.
         assert!(close(tl.when(Some(0.0), 0.0, 11.0), 11.0 + AT_LATENCY));
         // A turn-based game has no nominal time: from now.
         assert!(close(tl.when(None, 0.01, 20.0), 20.0 + AT_LATENCY + 0.01));

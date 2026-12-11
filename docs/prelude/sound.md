@@ -183,8 +183,11 @@ defn update(s in):
 ```
 
 Sounds with `"at"` play a fixed 50 ms late, so a tick that runs a little late, or in a burst with others,
-still sounds on time (sounds without it start at once, as before). If the game falls further behind than that,
-or pauses, the next one is placed 50 ms from then and the steps after it keep their spacing from there. A
+still sounds on time (sounds without it start at once, as before). A tick that runs later than that (a stall,
+a slow frame) plays what is already due at once and leaves the rest on time, so once the game has caught up its
+sounds are back in step with its own clock. Only if ticks stay late for a quarter of a second (the game loop
+dropped time) or the game pauses or restarts is the next one placed 50 ms from then, and the steps after it keep
+their spacing from there. A
 turn-based game (`tick-rate` 0) has no nominal time, so there `"at"` counts from the effect.
 
 `"at"` times what changes a playing voice the same way, so a note can end, glide or swell on the clock it

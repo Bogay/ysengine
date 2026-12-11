@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Sounds with `"at"` stay on the game's clock after a stall**: a tick that ran late used to
+  set the audio timeline again from that tick, so everything after it played the stall's length
+  late for good (77 ms in one Thrumwood run). Now a late tick plays what is due at once and the
+  timeline stays; it moves only when ticks stay late for 0.25 s (the loop dropped time), a pause
+  or a restart (#751).
 - **GitHub sign-in demo**: backend/github-sign-in, the smallest site on the auth package
   (sign in with GitHub, see what the server keeps, sign out, "Forget me"; a nightly run with
   `KEEP_DAYS` forgets older accounts), with a browser test on both targets. The Website
