@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Regex literals keep `+` in a character class**: `/[*+]/` and `/[-*+]/` match `+` again. The
+  front end drops the `+` of a possessive quantifier (`*+`, `?+`, `++`, `{2}+`) only after a real
+  quantifier now, not inside `[...]` or after an escaped character such as `\*+` (#463).
 - **Website server apps by resource id**: backend/website/workers.toml names each server app's
   existing D1 database id (and R2 bucket), and scripts/website-servers.sh (`--resources FILE`,
   that file by default) writes them into the Workers' wrangler.toml, so deploys bind them as they
