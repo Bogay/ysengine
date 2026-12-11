@@ -59,7 +59,7 @@ defn gesture-view(g opts):
 # (1 the same shape), or nil when the stroke is too small, has too few
 # points, or nothing scores "min-score". templates: gesture-templates() (the
 # built-ins) or a map made with gesture-add. opts: "min-score" (0.8), "turn"
-# (radians the stroke may be turned to fit, 0.7854, a quarter of a half
+# (radians the stroke may be turned to fit, 0.7854, an eighth of a
 # turn) and "min-size" (24 px across).
 defn gesture-match:
   (pts): gesture-match(pts gesture-builtin nil)
