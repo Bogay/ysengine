@@ -625,6 +625,51 @@ mod tests {
         assert!(!p.apply(&[json!({"physics": "joint", "id": "j", "a": "weak-beam", "b": "weak-box", "break-force": -1})]).is_empty());
     }
 
+    /// Bodies in a pack are not reported one by one: their poses come as flat lists under
+    /// `packs`, with the ids only when the pack's bodies change, and nothing once all sleep.
+    #[test]
+    fn packed_bodies_come_as_flat_pose_lists() {
+        let mut p = Physics::default();
+        let mut fx = vec![
+            json!({"physics": "world", "dim": 3, "gravity": [0, -10, 0]}),
+            json!({"physics": "add", "id": "ground", "type": "fixed", "shape": "box", "size": [20, 1, 20], "pos": [0, -0.5, 0]}),
+            json!({"physics": "add", "id": "loose", "shape": "ball", "radius": 0.5, "pos": [5, 2, 0]}),
+        ];
+        for i in 0..3 {
+            fx.push(json!({"physics": "add", "id": format!("b{i}"), "pack": "bricks", "shape": "box", "size": [1, 1, 1], "pos": [i * 2, 3, 0]}));
+        }
+        assert!(p.apply(&fx).is_empty());
+        let r = report(&mut p, 1.0 / 60.0);
+        let ids: Vec<&str> = r["bodies"].as_array().unwrap().iter().map(|b| b[0].as_str().unwrap()).collect();
+        assert_eq!(ids, ["ground", "loose"], "packed bodies are not in bodies");
+        let pack = &r["packs"]["bricks"];
+        assert_eq!(pack["ids"], json!(["b0", "b1", "b2"]));
+        assert_eq!(pack["pos"].as_array().unwrap().len(), 9);
+        assert_eq!(pack["rot"].as_array().unwrap().len(), 12);
+        assert_eq!(pack["pos"][3], json!(2), "b1's x");
+        let r = report(&mut p, 1.0 / 60.0);
+        assert!(r["packs"]["bricks"]["pos"].is_array() && r["packs"]["bricks"].get("ids").is_none(), "falling: poses, no ids: {r}");
+        let mut quiet = false;
+        for _ in 0..600 {
+            quiet |= report(&mut p, 1.0 / 60.0).get("packs").is_none();
+        }
+        assert!(quiet, "a sleeping pack is not sent");
+        p.apply(&[json!({"physics": "remove", "id": "b1"})]);
+        let r = report(&mut p, 1.0 / 60.0);
+        assert_eq!(r["packs"]["bricks"]["ids"], json!(["b0", "b2"]));
+        assert_eq!(r["packs"]["bricks"]["pos"].as_array().unwrap().len(), 6);
+        p.apply(&[json!({"physics": "remove", "ids": ["b0", "b2"]})]);
+        assert_eq!(report(&mut p, 1.0 / 60.0)["packs"]["bricks"], json!({"pos": [], "rot": [], "ids": []}));
+        assert!(report(&mut p, 1.0 / 60.0).get("packs").is_none(), "an emptied pack is forgotten");
+        assert!(!p.apply(&[json!({"physics": "add", "id": "x", "pack": 3, "shape": "ball", "radius": 1})]).is_empty());
+        // A restore to before a pack had bodies reports it empty once, so the game drops it.
+        p.apply(&[json!({"physics": "snapshot", "name": "bare"}), json!({"physics": "add", "id": "r", "pack": "rocks", "shape": "ball", "radius": 1})]);
+        assert_eq!(report(&mut p, 1.0 / 60.0)["packs"]["rocks"]["ids"], json!(["r"]));
+        p.apply(&[json!({"physics": "restore", "name": "bare"})]);
+        assert_eq!(report(&mut p, 1.0 / 60.0)["packs"]["rocks"], json!({"pos": [], "rot": [], "ids": []}));
+        assert!(report(&mut p, 1.0 / 60.0).get("packs").is_none());
+    }
+
     #[test]
     fn three_d_boxes_fall_on_a_ground() {
         let mut p = Physics::default();

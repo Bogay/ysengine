@@ -66,6 +66,10 @@ pub struct World {
     breaks: BTreeMap<String, Break>,
     /// Ids of joints that broke since the last report.
     broken: Vec<Value>,
+    /// Packs (`pack` on a body): bodies reported together as flat lists of poses, by name.
+    packs: BTreeMap<String, Pack>,
+    /// Body -> the pack it is in.
+    packed: BTreeMap<Key, String>,
     /// Bodies added or set since the last report: reported even if asleep or fixed.
     changed: BTreeSet<Key>,
     /// Bodies that were awake at the last report: reported once more when they fall asleep.
@@ -97,6 +101,14 @@ struct Break {
     id: Value,
     force: Real,
     torque: Real,
+}
+
+/// A pack's bodies, in the order they were added; `new_ids` when the list changed since
+/// the last report, so the report gives the ids again.
+#[derive(Clone, Default)]
+struct Pack {
+    members: Vec<Key>,
+    new_ids: bool,
 }
 
 /// How far apart the worlds a recording keeps to land a rewind on are, in seconds of world time.
@@ -196,6 +208,8 @@ impl World {
             joints: self.joints.clone(),
             breaks: self.breaks.clone(),
             broken: self.broken.clone(),
+            packs: self.packs.clone(),
+            packed: self.packed.clone(),
             changed: self.changed.clone(),
             awake: self.awake.clone(),
             forced: self.forced.clone(),
@@ -267,6 +281,8 @@ impl World {
             joints: BTreeMap::new(),
             breaks: BTreeMap::new(),
             broken: Vec::new(),
+            packs: BTreeMap::new(),
+            packed: BTreeMap::new(),
             changed: BTreeSet::new(),
             awake: BTreeSet::new(),
             forced: BTreeSet::new(),
@@ -392,6 +408,12 @@ impl World {
             self.awake.remove(&k);
             self.forced.remove(&k);
             self.frozen.remove(&k);
+            if let Some(name) = self.packed.remove(&k)
+                && let Some(p) = self.packs.get_mut(&name)
+            {
+                p.members.retain(|m| *m != k);
+                p.new_ids = true;
+            }
             self.gone.push(id.clone());
             // Rapier dropped the body's joints with it.
             let joints = &self.pw.impulse_joints;
@@ -403,6 +425,10 @@ impl World {
 
     fn add(&mut self, m: &Map<String, Value>) -> Result<(), String> {
         let id = m.get("id").filter(|v| !v.is_null()).ok_or("needs an id")?.clone();
+        let pack = match get(m, "pack") {
+            None => None,
+            Some(v) => Some(v.as_str().filter(|s| !s.is_empty()).ok_or_else(|| format!("pack is a name, not {v}"))?.to_string()),
+        };
         let mut b = match get(m, "type").and_then(Value::as_str).unwrap_or("dynamic") {
             "dynamic" => RigidBodyBuilder::dynamic(),
             "fixed" | "static" => RigidBodyBuilder::fixed(),
@@ -473,6 +499,12 @@ impl World {
         self.bodies.insert(id_key(&id), h);
         self.ids.insert(key(h), id);
         self.changed.insert(key(h));
+        if let Some(name) = pack {
+            let p = self.packs.entry(name.clone()).or_default();
+            p.members.push(key(h));
+            p.new_ids = true;
+            self.packed.insert(key(h), name);
+        }
         Ok(())
     }
 
@@ -768,7 +800,45 @@ impl World {
             }
         }
         n.changed = n.bodies.values().map(|h| key(*h)).collect();
+        for p in n.packs.values_mut() {
+            p.new_ids = true;
+        }
+        // A pack `w` lacks (its bodies came after it) is reported once, empty, so the game drops it.
+        for name in self.packs.keys() {
+            n.packs.entry(name.clone()).or_insert(Pack { members: Vec::new(), new_ids: true });
+        }
         *self = n;
+    }
+
+    /// The packs to report: those with a body that moved (or was added or removed), each as
+    /// `"name":{"pos":[..],"rot":[..]}` plus `"ids"` when its bodies changed. An emptied
+    /// pack is reported once, empty, and forgotten.
+    fn write_packs(&mut self, moved: &BTreeSet<String>) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut empty = Vec::new();
+        for (name, p) in self.packs.iter_mut() {
+            if !p.new_ids && !moved.contains(name) {
+                continue;
+            }
+            let bodies = &self.pw.bodies;
+            let rbs: Vec<&RigidBody> = p.members.iter().filter_map(|k| bodies.get(RigidBodyHandle::from_raw_parts(k.0, k.1))).collect();
+            let pos = Out::row(|o| rbs.iter().for_each(|rb| dim::write_pos(o, rb)));
+            let rot = Out::row(|o| rbs.iter().for_each(|rb| dim::write_rot(o, rb)));
+            let mut fields = format!("\"pos\":{pos},\"rot\":{rot}");
+            if p.new_ids {
+                let ids: Vec<String> = p.members.iter().filter_map(|k| self.ids.get(k)).map(Value::to_string).collect();
+                fields.push_str(&format!(",\"ids\":[{}]", ids.join(",")));
+                p.new_ids = false;
+            }
+            out.push(format!("{}:{{{fields}}}", Value::from(name.as_str())));
+            if p.members.is_empty() {
+                empty.push(name.clone());
+            }
+        }
+        for name in empty {
+            self.packs.remove(&name);
+        }
+        out
     }
 
     /// Break the joints that held more than their `break-force` (or `break-torque`) in the
@@ -913,14 +983,21 @@ impl World {
         }
         let mut bodies = Vec::new();
         let mut awake = BTreeSet::new();
+        let mut moved_packs = BTreeSet::new();
         for (h, rb) in self.pw.bodies.iter() {
             let k = key(h);
             let moving = !rb.is_fixed() && !rb.is_sleeping();
             if moving {
                 awake.insert(k);
             }
-            if (moving || self.changed.contains(&k) || self.awake.contains(&k))
-                && let Some(id) = self.ids.get(&k) {
+            let report = moving || self.changed.contains(&k) || self.awake.contains(&k);
+            if let Some(name) = self.packed.get(&k) {
+                if report {
+                    moved_packs.insert(name.clone());
+                }
+                continue;
+            }
+            if report && let Some(id) = self.ids.get(&k) {
                 bodies.push(Out::row(|o| {
                     o.raw(&id.to_string());
                     dim::write_body(o, rb);
@@ -947,6 +1024,10 @@ impl World {
         }
         if let Some(r) = rewound {
             out.push_str(&format!(",\"rewind\":{r}"));
+        }
+        let packs = self.write_packs(&moved_packs);
+        if !packs.is_empty() {
+            out.push_str(&format!(",\"packs\":{{{}}}", packs.join(",")));
         }
         out.push('}');
         // A checkpoint after the report, so it holds nothing still to report.

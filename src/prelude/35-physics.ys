@@ -142,6 +142,13 @@ defn phys-impl-sync(p dim bodies)::
   rewind:: get(p "rewind")
   broken:: get(p "broken" [])
 
+# A pack's new poses over its old ones: ids stay until the bodies change,
+# and an emptied pack goes.
+defn phys-impl-packs(old new):
+  reduce _ old new:
+    fn(m [name p]):
+      if empty?(get(p "pos")): dissoc(m name) assoc(m name merge(get(m name {}) p))
+
 # Fold input.physics into the state, under "physics". Call it first in
 # update: s =: phys-sync(s in)
 defn phys-sync(s in):
@@ -152,7 +159,8 @@ defn phys-sync(s in):
       old =: get(get(s "physics" {}) "bodies" {})
       kept =: apply(dissoc old get(p "gone" []))
       bodies =: reduce(fn([m row] assoc(m first(row) phys-impl-body(dim row))) kept get(p "bodies" []))
-      assoc s "physics": phys-impl-sync(p dim bodies)
+      packs =: phys-impl-packs(get(get(s "physics" {}) "packs" {}) get(p "packs" {}))
+      assoc s "physics": assoc(phys-impl-sync(p dim bodies) "packs" packs)
     else: s
 
 # The body with this id: 2D {"x" "y" "rot" "vx" "vy" "spin"},
@@ -172,6 +180,19 @@ defn phys-rewound?(s): get(get(s "physics" {}) "rewind") == "done"
 defn phys-broken(s): get(get(s "physics" {}) "broken" [])
 
 defn phys-broke?(s id): some(\(_ == id) phys-broken(s)) == true
+
+# A pack (bodies added with "pack" name): {"ids" [...] "pos" [...] "rot"
+# [...]}, flat lists in the order the bodies were added. 3D: pos is x y z
+# and rot a quaternion x y z w per body; 2D: x y, and an angle. nil if none.
+defn phys-pack(s name): get(get(get(s "physics" {}) "packs" {}) name)
+
+# A 3D pack drawn as one batch: cmd ({"mesh" "cube" "scale" ...}) with the
+# pack's positions and turns. Nothing when the pack is empty.
+#   phys-pack-meshes(s "bricks" {"mesh" "cube" "scale" [1 0.5 0.5]})
+defn phys-pack-meshes(s name cmd):
+  p =: phys-pack(s name)
+  when p:
+    =>: merge(cmd {"meshes" get(p "pos") "rots" get(p "rot")})
 
 # Every body, {id body}.
 defn phys-bodies(s): get(get(s "physics" {}) "bodies" {})

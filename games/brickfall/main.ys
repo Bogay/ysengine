@@ -4,7 +4,9 @@
 # beside and above it with a weld that breaks past BREAK newtons. Space
 # throws a heavy ball at the wall: the welds it loads too hard snap and the
 # wall comes apart around the hit, while the rest holds. B winds the last
-# two seconds back, welds and all. R builds the wall again.
+# two seconds back, welds and all. R builds the wall again. The bricks are
+# packed ("pack"), so they are drawn as two batches straight from the
+# physics world's flat lists of poses.
 
 W =: 640
 H =: 360
@@ -30,7 +32,7 @@ defn brick-id(i j): str("b" i "-" j)
 defn brick-x(i j): ((i - (COLS / 2)) + if(odd?(j) 0.5 0)) * BRICK.0
 
 defn brick(i j):
-  phys-add(brick-id(i j) {"shape" "box" "size" BRICK "density" 2 "friction" 0.8
+  phys-add(brick-id(i j) {"pack" if(odd?(j) "odd-rows" "even-rows") "shape" "box" "size" BRICK "density" 2 "friction" 0.8
     "pos" [brick-x(i j) ((j + 0.5) * BRICK.1) 0]})
 
 # A weld from brick a to brick b, anchored at the point halfway between them.
@@ -84,11 +86,6 @@ defn update(s in):
     get(in.pressed "space"): throw-ball(s)
     else: s
 
-defn body-view(s id size color):
-  b =: phys-body(s id)
-  when b:
-    =>: hash-map("mesh" "cube" "pos" b.pos "rot" b.rot "scale" size "color" color)
-
 defn ball-view(s k):
   b =: phys-body(s str("ball" k))
   when b:
@@ -97,7 +94,10 @@ defn ball-view(s k):
 defn view(s):
   scene =: vector(cam(s) {"light3d" [-0.5 -1 -0.6] "ambient" "#4a5168"}
     {"mesh" "cube" "pos" [0 -0.5 0] "scale" [40 1 40] "color" "#36404f"})
-  bricks =: keep(\(body-view(s brick-id(first(_) second(_)) BRICK if(odd?(second(_)) "#b5643c" "#c47448"))) bricks())
+  # The bricks are packed: their poses come as two flat lists (one per
+  # colour), each drawn as one batch, with no YS work per brick.
+  bricks =: keep(identity [phys-pack-meshes(s "even-rows" {"mesh" "cube" "scale" BRICK "color" "#c47448"})
+    phys-pack-meshes(s "odd-rows" {"mesh" "cube" "scale" BRICK "color" "#b5643c"})])
   balls =: keep(partial(ball-view s) range(s.balls))
   hud =: vector({"text" str(count(s.broken) " welds broken") "x" 16 "y" 14 "size" 2 "color" "#ffffff"}
     {"text" HELP "x" 16 "y" 336 "size" 1 "color" "#a8b4d0"})
