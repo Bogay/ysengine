@@ -6345,9 +6345,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A `light3d` with `pos` lights a floor near it and nothing past its
-    /// `range`; `unlit` ignores it; camera3d's `fog` blends far pixels into
-    /// its colour. Lights out of reach and fog past everything change nothing.
     /// `shadows: true` on the sun: a box over a floor darkens the floor where the sun
     /// can't reach it, and nowhere else; an unlit box casts nothing; off, the floor is
     /// lit all over, as before.
@@ -6383,6 +6380,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A `light3d` with `pos` lights a floor near it and nothing past its
+    /// `range`; `unlit` ignores it; camera3d's `fog` blends far pixels into
+    /// its colour. Lights out of reach and fog past everything change nothing.
     #[test]
     fn point_lights_and_fog() {
         let dir = std::env::temp_dir().join(format!("gay-engine-lights3d-{}", std::process::id()));
