@@ -61,6 +61,11 @@ pub struct World {
     bodies: BTreeMap<String, RigidBodyHandle>,
     ids: BTreeMap<Key, Value>,
     joints: BTreeMap<String, ImpulseJointHandle>,
+    /// Joints that break (`break-force`, `break-torque`): their id and the most force
+    /// and torque they hold, by the same key as `joints`.
+    breaks: BTreeMap<String, Break>,
+    /// Ids of joints that broke since the last report.
+    broken: Vec<Value>,
     /// Bodies added or set since the last report: reported even if asleep or fixed.
     changed: BTreeSet<Key>,
     /// Bodies that were awake at the last report: reported once more when they fall asleep.
@@ -84,6 +89,14 @@ pub struct World {
     rec: Option<Recorder>,
     /// A `rewind` playing back.
     rewind: Option<Rewind>,
+}
+
+/// A joint that breaks: its id, and the most force and torque it holds (infinite: no limit).
+#[derive(Clone)]
+struct Break {
+    id: Value,
+    force: Real,
+    torque: Real,
 }
 
 /// How far apart the worlds a recording keeps to land a rewind on are, in seconds of world time.
@@ -181,6 +194,8 @@ impl World {
             bodies: self.bodies.clone(),
             ids: self.ids.clone(),
             joints: self.joints.clone(),
+            breaks: self.breaks.clone(),
+            broken: self.broken.clone(),
             changed: self.changed.clone(),
             awake: self.awake.clone(),
             forced: self.forced.clone(),
@@ -250,6 +265,8 @@ impl World {
             bodies: BTreeMap::new(),
             ids: BTreeMap::new(),
             joints: BTreeMap::new(),
+            breaks: BTreeMap::new(),
+            broken: Vec::new(),
             changed: BTreeSet::new(),
             awake: BTreeSet::new(),
             forced: BTreeSet::new(),
@@ -343,6 +360,7 @@ impl World {
                 if let Some(j) = self.joints.remove(&id_key(id)) {
                     self.pw.remove_impulse_joint(j);
                 }
+                self.breaks.remove(&id_key(id));
                 Ok(())
             }
             "move" => {
@@ -378,6 +396,8 @@ impl World {
             // Rapier dropped the body's joints with it.
             let joints = &self.pw.impulse_joints;
             self.joints.retain(|_, j| joints.get(*j).is_some());
+            let held = &self.joints;
+            self.breaks.retain(|k, _| held.contains_key(k));
         }
     }
 
@@ -656,8 +676,17 @@ impl World {
                 j.set_motor_max_force(ax, f);
             }
         }
+        let limit = |k: &str| match get(m, k) {
+            None => Ok(Real::INFINITY),
+            Some(v) => num(v).filter(|f| *f >= 0.0).ok_or_else(|| format!("{k} is a number from 0 up, not {v}")),
+        };
+        let (force, torque) = (limit("break-force")?, limit("break-torque")?);
         if let Some(old) = self.joints.remove(&id_key(id)) {
             self.pw.remove_impulse_joint(old);
+        }
+        self.breaks.remove(&id_key(id));
+        if force.is_finite() || torque.is_finite() {
+            self.breaks.insert(id_key(id), Break { id: id.clone(), force, torque });
         }
         let h = self.pw.insert_impulse_joint(a, b, j);
         self.joints.insert(id_key(id), h);
@@ -716,6 +745,7 @@ impl World {
         w.rec = None;
         w.rewind = None;
         w.changed.clear();
+        w.broken.clear();
         // Moves and queries queued this update belong to the world that goes on, not to the copy.
         w.moves.clear();
         w.queries.clear();
@@ -731,6 +761,7 @@ impl World {
         n.queries = std::mem::take(&mut self.queries);
         n.moves = std::mem::take(&mut self.moves);
         n.gone = std::mem::take(&mut self.gone);
+        n.broken = std::mem::take(&mut self.broken);
         for (id, h) in &self.bodies {
             if !n.bodies.contains_key(id) && let Some(v) = self.ids.get(&key(*h)) {
                 n.gone.push(v.clone());
@@ -738,6 +769,31 @@ impl World {
         }
         n.changed = n.bodies.values().map(|h| key(*h)).collect();
         *self = n;
+    }
+
+    /// Break the joints that held more than their `break-force` (or `break-torque`) in the
+    /// step just taken: the force is the joint's impulse over its last substep (the solver
+    /// takes `iterations` substeps a step, and keeps the last one's impulse).
+    fn break_joints(&mut self, dt: Real) {
+        let dt = dt / self.pw.integration_parameters.num_solver_iterations.max(1) as Real;
+        let lin = dim::DIM as usize;
+        let ang = if lin == 2 { 1 } else { 3 };
+        let mut snap = Vec::new();
+        for (k, b) in &self.breaks {
+            let Some(j) = self.joints.get(k).and_then(|h| self.pw.impulse_joints.get(*h)) else { continue };
+            let size = |r: std::ops::Range<usize>| r.map(|i| j.impulses[i] * j.impulses[i]).sum::<Real>().sqrt() / dt;
+            if size(0..lin) > b.force || size(lin..lin + ang) > b.torque {
+                snap.push(k.clone());
+            }
+        }
+        for k in snap {
+            if let Some(h) = self.joints.remove(&k) {
+                self.pw.remove_impulse_joint(h);
+            }
+            if let Some(b) = self.breaks.remove(&k) {
+                self.broken.push(b.id);
+            }
+        }
     }
 
     /// Play the rewind back by `dt` (times its speed): put the bodies where they were, step by
@@ -831,6 +887,7 @@ impl World {
                 rec.since += dt;
                 rec.trim();
             }
+            self.break_joints(dt);
         }
         for k in std::mem::take(&mut self.forced) {
             if let Some(rb) = self.pw.bodies.get_mut(RigidBodyHandle::from_raw_parts(k.0, k.1)) {
@@ -882,6 +939,7 @@ impl World {
             ("hits", hits),
             ("areas", areas),
             ("moves", grounded),
+            ("broken", std::mem::take(&mut self.broken).iter().map(Value::to_string).collect()),
         ] {
             if !list.is_empty() {
                 out.push_str(&format!(",\"{name}\":[{}]", list.join(",")));

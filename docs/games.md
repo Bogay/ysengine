@@ -107,6 +107,9 @@
   as a physics body made of convex hulls.
 - **`games/landslip`**: terrain cutting with the slice plugin's YS half. Space cuts a hill
   (a solid heightfield) along a leaning line that steps across it; the cut-off slab slides away.
+- **`games/brickfall`**: joints that break. A wall of 80 bricks, each welded to its
+  neighbours with a weld that breaks past 300 N (`break-force`). Space throws a heavy ball:
+  the welds it overloads snap, and what they held falls. B rewinds 2 seconds, welds and all.
 - **`games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
   bodies' positions and quaternions; space tips the first one, a click throws a ball, T
   stops time (every body freezes, then thaws as it was) and B rewinds the last 2 seconds.
