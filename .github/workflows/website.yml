@@ -30,13 +30,6 @@
 #                          https://gay-github-sign-in.<your subdomain>.workers.dev/auth/github/callback
 #   GH_OAUTH_CLIENT_SECRET a client secret of that app
 #                          (GitHub refuses secret names that start with GITHUB_.)
-# and, while Bogay/gay-engine-examples is private, one more:
-#   EXAMPLES_DEPLOY_KEY    the private half of an SSH key whose public half is a
-#                          read-only deploy key of gay-engine-examples
-#                          (ssh-keygen -t ed25519 -N "" -f examples_key; add
-#                          examples_key.pub there under Settings > Deploy keys,
-#                          examples_key here). Without it the repo is cloned
-#                          over HTTPS with no sign-in, which works once it is public.
 name: Website
 
 on:
@@ -165,30 +158,16 @@ jobs:
           cargo build --release --locked -p gay-engine
           scripts/build-web.sh
 
-      # The examples repo uses SHA-256 object names; plain git handles that.
+      # The examples repo (public) uses SHA-256 object names; plain git handles that.
       - name: Clone gay-engine-examples
         if: inputs.galleries
         env:
-          KEY: ${{ secrets.EXAMPLES_DEPLOY_KEY }}
           REF: ${{ inputs.examples_ref }}
         run: |
           ex="$RUNNER_TEMP/examples"
-          if [ -n "$KEY" ]; then
-            install -d -m 700 ~/.ssh
-            (umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/examples_key")
-            # GitHub's published host key (docs: "GitHub's SSH key fingerprints").
-            echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$RUNNER_TEMP/known_hosts"
-            export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/examples_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
-            url=git@github.com:Bogay/gay-engine-examples.git
-            # Private: the gallery leaves out its links to the repo on GitHub.
-            echo "EXAMPLES_LINKS=--no-repo-links" >> "$GITHUB_ENV"
-          else
-            url=https://github.com/Bogay/gay-engine-examples
-          fi
           git init -q --object-format=sha256 "$ex"
-          git -C "$ex" fetch -q --depth 1 "$url" "$REF"
+          git -C "$ex" fetch -q --depth 1 https://github.com/Bogay/gay-engine-examples "$REF"
           git -C "$ex" checkout -q --detach FETCH_HEAD
-          rm -f "$RUNNER_TEMP/examples_key"
           echo "EX=$ex" >> "$GITHUB_ENV"
           echo "Examples: $(git -C "$ex" rev-parse --short HEAD) ($REF)." | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -246,9 +225,9 @@ jobs:
               python3 "$EX/tools/gallery.py" "$@"
             fi
           }
-          gallery --out "$PWD/out/galleries/examples" --kind game --site --smoke $EXAMPLES_LINKS 2>&1 \
+          gallery --out "$PWD/out/galleries/examples" --kind game --site --smoke 2>&1 \
             | tee gallery-games.log
-          gallery --out "$PWD/out/galleries/apps" --kind app --site --smoke $EXAMPLES_LINKS \
+          gallery --out "$PWD/out/galleries/apps" --kind app --site --smoke \
             --ge "gaugeloft=$EX/.engine/target/release/gay" 2>&1 | tee gallery-apps.log
           for k in games apps; do
             echo "${k^}: $(tail -2 gallery-$k.log | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
