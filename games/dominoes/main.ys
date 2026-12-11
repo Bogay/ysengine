@@ -93,7 +93,7 @@ defn down?(s i):
 
 defn view(s):
   fallen =: count(filter(partial(down? s) range(COUNT)))
-  scene =: vector(cam(s) {"light3d" [-0.4 -1 -0.3] "ambient" "#505a70"}
+  scene =: vector(cam(s) {"light3d" [-0.4 -1 -0.3] "ambient" "#505a70" "shadows" true}
     {"mesh" "cube" "pos" [0 -0.5 0] "scale" [12 1 12] "color" "#3f6d5a"})
   status =: str(fallen " / " COUNT " down" if(s.stopped "   time stopped" "") if(phys-rewinding?(s) "   rewinding" ""))
   hud =: vector({"text" status "x" 16 "y" 14 "size" 2 "color" "#ffffff"}

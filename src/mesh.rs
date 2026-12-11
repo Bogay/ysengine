@@ -419,12 +419,81 @@ pub struct Light {
     pub dir: [f32; 3],
     pub color: [f32; 3],
     pub ambient: [f32; 3],
+    /// `shadows`: the sun casts shadows, from a map fitted to what the camera sees.
+    pub shadows: Option<Shadows>,
 }
 
 impl Default for Light {
     fn default() -> Self {
-        Light { dir: normalize([-0.4, -1.0, -0.3]), color: [1.0; 3], ambient: [0.25; 3] }
+        Light { dir: normalize([-0.4, -1.0, -0.3]), color: [1.0; 3], ambient: [0.25; 3], shadows: None }
     }
+}
+
+/// The sun's shadow map (`light3d`'s `shadows: true` or `{size distance soft}`): `size`
+/// texels square, covering what the camera sees up to `distance` from it, with edges
+/// blurred over `soft` texels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadows {
+    pub size: u32,
+    pub distance: f32,
+    pub soft: f32,
+}
+
+impl Default for Shadows {
+    fn default() -> Self {
+        Shadows { size: 2048, distance: 40.0, soft: 1.5 }
+    }
+}
+
+/// Where the sun's shadow map looks: an orthographic view along `dir` holding the
+/// sphere round the part of `cam`'s view (drawn at `aspect`) up to `distance` away,
+/// and everything up to `back` further toward the sun (what casts shadows into it).
+/// The view moves in whole texels, so shadow edges hold still as the camera moves.
+/// Returns the matrix (world -> clip, depth 0..1), a texel's size in world units, and
+/// the depth range in world units.
+pub fn sun_shadow_view(cam: &Camera, aspect: f32, dir: [f32; 3], s: &Shadows) -> (Mat4, f32, f32) {
+    let f = normalize(sub(cam.target, cam.pos));
+    let mut side = normalize(cross(f, cam.up));
+    if side == [0.0; 3] {
+        side = normalize(cross(f, if f[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 0.0, 1.0] }));
+    }
+    let up = cross(side, f);
+    let far = cam.far.min(s.distance.max(cam.near * 2.0));
+    let mut corners = Vec::with_capacity(8);
+    for z in [cam.near, far] {
+        let hh = match cam.ortho {
+            Some(h) => h / 2.0,
+            None => z * (cam.fov.to_radians() / 2.0).tan(),
+        };
+        let hw = hh * aspect;
+        for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let p = (0..3).map(|i| cam.pos[i] + f[i] * z + side[i] * hw * a + up[i] * hh * b).collect::<Vec<f32>>();
+            corners.push([p[0], p[1], p[2]]);
+        }
+    }
+    let n = corners.len() as f32;
+    let centre = (0..3).map(|i| corners.iter().map(|c| c[i]).sum::<f32>() / n).collect::<Vec<f32>>();
+    let centre = [centre[0], centre[1], centre[2]];
+    let r = corners.iter().map(|c| dot(sub(*c, centre), sub(*c, centre)).sqrt()).fold(0.0f32, f32::max);
+    // A sixteenth of a unit at a time, so the map's scale holds still too.
+    let r = ((r * 16.0).ceil() / 16.0).max(0.25);
+    let l_up = if dir[1].abs() > 0.99 { [0.0, 0.0, 1.0] } else { [0.0, 1.0, 0.0] };
+    let view = look_at([0.0; 3], dir, l_up);
+    let c = transform_point(&view, centre);
+    let texel = 2.0 * r / s.size.max(1) as f32;
+    let (cx, cy) = ((c[0] / texel).round() * texel, (c[1] / texel).round() * texel);
+    let back = 2.0 * r + 20.0;
+    // View space looks down -z: depth -z, from the sphere's near side less `back` to its far side.
+    let (near, far) = (-c[2] - r - back, -c[2] + r);
+    let range = far - near;
+    let mut proj = IDENTITY;
+    proj[0] = 1.0 / r;
+    proj[5] = 1.0 / r;
+    proj[10] = -1.0 / range;
+    proj[12] = -cx / r;
+    proj[13] = -cy / r;
+    proj[14] = -near / range;
+    (mul(&proj, &view), texel, range)
 }
 
 /// Most point lights one 3D scene lights per pixel: the size of the 3D
@@ -1365,5 +1434,27 @@ mod tests {
         json["meshes"][0]["primitives"][0]["attributes"] = json!({"POSITION": 1});
         assert!(matches!(parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read), Err(LoadError::Bad(_))));
     }
-}
 
+    /// The sun's shadow view holds what the camera sees up to `distance` (in its x, y
+    /// and depth range), and moves in whole texels as the camera moves.
+    #[test]
+    fn sun_shadow_view_holds_the_view_and_snaps() {
+        let cam = Camera { pos: [0.0, 5.0, 10.0], target: [0.0, 0.0, 0.0], ..Default::default() };
+        let sh = Shadows { size: 1024, distance: 20.0, soft: 1.0 };
+        let (m, texel, range) = sun_shadow_view(&cam, 16.0 / 9.0, normalize([-0.5, -1.0, -0.3]), &sh);
+        assert!(texel > 0.0 && range > 0.0);
+        for p in [[0.0, 0.0, 0.0], [3.0, 0.0, 2.0], [-4.0, 1.0, -3.0], [0.0, 4.9, 9.5]] {
+            let q = transform_point(&m, p);
+            assert!(q[0].abs() < 1.0 && q[1].abs() < 1.0 && q[2] > 0.0 && q[2] < 1.0, "{p:?} -> {q:?}");
+        }
+        // Something high above, toward the sun, still lands in the depth range.
+        let q = transform_point(&m, [0.0, 15.0, 0.0]);
+        assert!(q[2] > 0.0 && q[2] < 1.0, "a caster above: {q:?}");
+        // Moving the camera a hair sideways moves the map by whole texels (or not at all).
+        let moved = Camera { pos: [0.013, 5.0, 10.0], target: [0.013, 0.0, 0.0], ..cam.clone() };
+        let (m2, texel2, _) = sun_shadow_view(&moved, 16.0 / 9.0, normalize([-0.5, -1.0, -0.3]), &sh);
+        assert_eq!(texel, texel2);
+        let shift = (transform_point(&m2, [0.0; 3])[0] - transform_point(&m, [0.0; 3])[0]) * sh.size as f32 / 2.0;
+        assert!((shift - shift.round()).abs() < 1e-2, "moved {shift} texels");
+    }
+}

@@ -37,7 +37,7 @@
 //!     the result is drawn where the group stands. Inside a `canvas`, a post
 //!     covers the canvas.
 //!   {camera3d: [x y z], target: [x y z], up, fov: 60, near, far, ortho: h}
-//!   {light3d: [dx dy dz], color, ambient}  (a sun shining along [dx dy dz])
+//!   {light3d: [dx dy dz], color, ambient, shadows}  (a sun shining along [dx dy dz])
 //!   {light3d: true, pos: [x y z], color, range: 5, energy: 1}  (a point light)
 //!   camera3d's `fog: {color, near, far}`: linear fog by distance
 //!   {mesh: "name", pos: [x y z], rot, scale, color, unlit: true, matrix}
@@ -1139,10 +1139,15 @@ impl Scene3d {
     /// The camera's view-projection for the aspect it is drawn at, before
     /// it is squeezed into a clip rect: its view volume is what shows.
     fn camera_proj(&self, logical: (u32, u32)) -> crate::mesh::Mat4 {
+        self.camera.view_proj(self.aspect(logical))
+    }
+
+    /// The width over height the camera is drawn at: its clip rect's, or the canvas's.
+    pub fn aspect(&self, logical: (u32, u32)) -> f32 {
         let (w, h) = (logical.0.max(1) as f32, logical.1.max(1) as f32);
         match self.rect.or(self.clip) {
-            None => self.camera.view_proj(w / h),
-            Some([x0, y0, x1, y1]) => self.camera.view_proj((x1 - x0).max(1e-3) / (y1 - y0).max(1e-3)),
+            None => w / h,
+            Some([x0, y0, x1, y1]) => (x1 - x0).max(1e-3) / (y1 - y0).max(1e-3),
         }
     }
 
@@ -2324,7 +2329,28 @@ impl<'a> Builder<'a> {
                 _ if dir.is_null() || dir.as_bool() == Some(true) => d.dir,
                 _ => return Err("light3d needs a direction [x y z]".into()),
             };
-            let light = mesh::Light { dir, color: lin3(cmd.get("color"), d.color)?, ambient: lin3(cmd.get("ambient"), d.ambient)? };
+            let shadows = match cmd.get("shadows") {
+                None => None,
+                Some(v) if v.as_bool() == Some(false) || v.is_null() => None,
+                Some(v) if v.as_bool() == Some(true) => Some(mesh::Shadows::default()),
+                Some(v) if v.get("size").is_some() || v.get("distance").is_some() || v.get("soft").is_some() => {
+                    let dflt = mesh::Shadows::default();
+                    let num = |k: &str, d: f32, lo: f32, hi: f32| match v.get(k) {
+                        None => Ok(d),
+                        Some(x) => match x.as_f64() {
+                            Some(x) if x >= lo as f64 && x <= hi as f64 => Ok(x as f32),
+                            _ => Err(format!("light3d shadows {k} needs a number from {lo} to {hi}, not {}", x.to_json())),
+                        },
+                    };
+                    Some(mesh::Shadows {
+                        size: num("size", dflt.size as f32, 64.0, 8192.0)?.round() as u32,
+                        distance: num("distance", dflt.distance, 0.01, 1e6)?,
+                        soft: num("soft", dflt.soft, 0.0, 8.0)?,
+                    })
+                }
+                Some(v) => return Err(format!("light3d shadows is true or {{size distance soft}}, not {}", v.to_json())),
+            };
+            let light = mesh::Light { dir, color: lin3(cmd.get("color"), d.color)?, ambient: lin3(cmd.get("ambient"), d.ambient)?, shadows };
             self.scene3d().0.light = light;
         } else if let Some(list) = cmd.get("meshes") {
             return self.meshes(cmd, list);
@@ -6404,6 +6430,20 @@ mod tests {
         // Bad values.
         let err = |c: Value| Builder::new(&mut CubeAndImage).command(&c).unwrap_err();
         assert!(err(json!({"light3d": [0, -1, 0], "pos": [0, 0, 0]})).contains("point light"));
+        // The sun's shadows: off unless asked, true for the defaults, or a map of them.
+        let sun = |c: Value| {
+            let mut t = CubeAndImage;
+            let mut b = Builder::new(&mut t);
+            b.command(&c).unwrap();
+            b.scene.light.shadows
+        };
+        assert_eq!(sun(json!({"light3d": [0, -1, 0]})), None);
+        assert_eq!(sun(json!({"light3d": [0, -1, 0], "shadows": false})), None);
+        assert_eq!(sun(json!({"light3d": [0, -1, 0], "shadows": true})), Some(crate::mesh::Shadows::default()));
+        let some = sun(json!({"light3d": [0, -1, 0], "shadows": {"size": 1024, "distance": 15}})).unwrap();
+        assert_eq!((some.size, some.distance, some.soft), (1024, 15.0, crate::mesh::Shadows::default().soft));
+        assert!(err(json!({"light3d": [0, -1, 0], "shadows": {"size": 10}})).contains("size needs a number from 64"));
+        assert!(err(json!({"light3d": [0, -1, 0], "shadows": "yes"})).contains("shadows is true or"));
         assert!(err(json!({"light3d": true, "pos": [0, 0]})).contains("pos needs [x y z]"));
         assert!(err(json!({"light3d": true, "pos": [0, 0, 0], "range": 0})).contains("range needs a number above 0"));
         assert!(err(json!({"light3d": true, "pos": [0, 0, 0], "range": "far"})).contains("range"));
