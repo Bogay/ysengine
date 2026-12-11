@@ -52,11 +52,11 @@ defn bricks(): for([j range(ROWS) i range(COLS)] vector(i j))
 
 defn build():
   ground =: phys-add("ground" {"type" "fixed" "shape" "box" "size" [40 1 40] "pos" [0 -0.5 0] "friction" 0.9})
-  =>: concat([phys-world({"dim" 3 "gravity" [0 -9.81 0]}) ground phys-record(2)]
+  =>: concat([phys-world({"dim" 3 "gravity" [0 -9.81 0]}) ground phys-record(3)]
     map(\(brick(first(_) second(_))) bricks()) mapcat(\(welds(first(_) second(_))) bricks()))
 
 defn init(env):
-  s =: hash-map("yaw" 0.35 "balls" 0 "broken" 0)
+  s =: hash-map("yaw" 0.35 "balls" 0 "broken" hash-set())
   =>: apply(fx s build())
 
 defn cam(s): assoc(cam3-orbit([0 2.2 0] s.yaw 0.25 14) "fov" 45)
@@ -73,11 +73,13 @@ defn throw-ball(s):
 
 defn update(s in):
   s =: phys-sync(s in)
-  s =: assoc(s "broken" (s.broken + count(phys-broken(s))))
+  # A set of weld ids: a rewind brings welds back and they break again
+  # as the ball hits again, so they are counted once.
+  s =: assoc(s "broken" into(s.broken phys-broken(s)))
   turn =: (if(get(in.keys "right") 1 0) - if(get(in.keys "left") 1 0)) * in.dt
   s =: assoc(s "yaw" (s.yaw + turn))
   cond:
-    get(in.pressed "r"): apply(fx assoc(s "broken" 0 "balls" 0) build())
+    get(in.pressed "r"): apply(fx assoc(s "broken" hash-set() "balls" 0) build())
     get(in.pressed "b"): fx(s phys-rewind(2 2))
     get(in.pressed "space"): throw-ball(s)
     else: s
@@ -97,6 +99,6 @@ defn view(s):
     {"mesh" "cube" "pos" [0 -0.5 0] "scale" [40 1 40] "color" "#36404f"})
   bricks =: keep(\(body-view(s brick-id(first(_) second(_)) BRICK if(odd?(second(_)) "#b5643c" "#c47448"))) bricks())
   balls =: keep(partial(ball-view s) range(s.balls))
-  hud =: vector({"text" str(s.broken " welds broken") "x" 16 "y" 14 "size" 2 "color" "#ffffff"}
+  hud =: vector({"text" str(count(s.broken) " welds broken") "x" 16 "y" 14 "size" 2 "color" "#ffffff"}
     {"text" HELP "x" 16 "y" 336 "size" 1 "color" "#a8b4d0"})
   =>: concat(scene bricks balls hud)
