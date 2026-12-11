@@ -98,7 +98,7 @@ defn bodies(s): sum(map(\(count(get(phys-pack(s _) "ids" []))) ["tower0" "tower1
 
 defn view(s):
   tb =: structure-tower-brick(TOWER)
-  scene =: vector(cam(s) {"light3d" [-0.5 -1 -0.35] "ambient" "#4c5470"}
+  scene =: vector(cam(s) {"light3d" [-0.5 -1 -0.35] "ambient" "#4c5470" "shadows" true}
     {"mesh" "cube" "pos" [0 -0.5 0] "scale" [80 1 80] "color" "#36404f"})
   towers =: map(\(structure-view(s str("tower" _) {"scale" tb "color" "#a99a86"})) range(4))
   walls =: map(\(structure-view(s str("wall" _) {"scale" WALL.brick "color" "#b5643c"})) range(4))
