@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Website server apps by resource id**: backend/website/workers.toml names each server app's
+  existing D1 database id (and R2 bucket), and scripts/website-servers.sh (`--resources FILE`,
+  that file by default) writes them into the Workers' wrangler.toml, so deploys bind them as they
+  are instead of looking them up by name, and a Worker-scoped API token needs no D1 permission.
 - **GitHub sign-in demo**: backend/github-sign-in, the smallest site on the auth package
   (sign in with GitHub, see what the server keeps, sign out, "Forget me"; a nightly run with
   `KEEP_DAYS` forgets older accounts), with a browser test on both targets. The Website

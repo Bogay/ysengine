@@ -18,7 +18,9 @@
 # Needs two repository secrets (Settings > Secrets and variables > Actions):
 #   CLOUDFLARE_API_TOKEN   an API token with the "Edit Cloudflare Workers" template;
 #                          for the server apps, add "D1: Edit" to it too, and turn
-#                          on R2 once in the dashboard (fernreach-post keeps files there)
+#                          on R2 once in the dashboard (fernreach-post keeps files there);
+#                          an app whose database id is in backend/website/workers.toml
+#                          deploys without D1 permission
 #   CLOUDFLARE_ACCOUNT_ID  the account id from the Cloudflare dashboard
 # For the GitHub sign-in demo (backend/github-sign-in, the Worker
 # gay-github-sign-in), two more, optional: the run puts them into the Worker as

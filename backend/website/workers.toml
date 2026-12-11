@@ -1,0 +1,35 @@
+# The Cloudflare resources the website's server apps already have, by app name
+# (scripts/website-servers.sh --resources; the Website workflow uses this file).
+# With an app's D1 database id here, `wrangler deploy` binds that database as
+# it is instead of looking it up or making it by name, so the API token needs
+# no D1 permission. An app that isn't here gets a database (and bucket) named
+# gay-<app> on its first deploy; add its id here afterwards (Cloudflare
+# dashboard > Storage & Databases > D1, or `wrangler d1 list`).
+#
+#   [app-name]
+#   d1 = "the database id"
+#   r2 = "the bucket name"   # only apps that keep blobs
+#
+# These are ids, not secrets: they do nothing without the account's API token.
+
+[cloud-saves]
+d1 = "06691309-b533-42ac-b7a9-13f45bbf9c1e"
+
+[htmx-todo]
+d1 = "224db31f-7d8a-4a87-943b-45cd51e17aa8"
+
+[leaderboard]
+d1 = "26f31045-ad83-4c37-8296-2c684d60ef8b"
+
+[github-sign-in]
+d1 = "0a82e653-db2b-4e6e-b37d-1d22f55e5d19"
+
+[gloamwell-hall]
+d1 = "3b79684d-5bf6-4d47-a13d-858a0061646f"
+
+[quillmoot-server]
+d1 = "5a2eda53-9526-490f-bffd-7b4350d137da"
+
+[fernreach-post]
+d1 = "99f4faa2-ff9a-48a7-abaf-eb5157dc8770"
+r2 = "gay-fernreach-post-blobs"
