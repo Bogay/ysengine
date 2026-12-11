@@ -12,8 +12,9 @@
 # Worker and made by `wrangler deploy` the first time (wrangler 4.45 or later
 # makes a binding's missing resource), so there are no ids to keep, unless
 # --resources names them. Every
-# Worker gets KEEP_DAYS=1 (apps that read it delete what no one touched for a
-# day, nightly) and Workers Logs, which show each request's CPU time.
+# Worker whose app.yaml `env` lists KEEP_DAYS gets KEEP_DAYS=1 (it deletes
+# what no one touched for a day, nightly), and every Worker has Workers Logs,
+# which show each request's CPU time (gay-server build turns them on).
 #
 # --resources FILE (default backend/website/workers.toml, when it exists) is a
 # TOML table per app NAME with `d1` (the database id) and `r2` (the bucket
@@ -25,7 +26,8 @@
 # name.
 #
 # --var sets one more variable in app NAME's [vars] (repeatable), such as a
-# leaderboard's BOARDS.
+# leaderboard's BOARDS; it goes to `gay-server build --var`, which refuses a
+# KEY the app.yaml `env` doesn't list.
 #
 # --secret puts the value of the environment variable ENV into app NAME's
 # Worker as the secret KEY (repeatable; `wrangler secret bulk` right after its
@@ -89,43 +91,33 @@ EOF
     continue
   fi
   IFS=$'\t' read -r d1 r2 <<< "$known"
+  # Its [vars]: KEEP_DAYS=1 when app.yaml `env` lists it (a public demo,
+  # cleaned nightly), and its --var settings.
+  build_vars=()
+  env_names=" $(python3 - "$app/app.yaml" <<'EOF'
+import re, sys
+text = open(sys.argv[1]).read()
+# env: [A, B] or a block list (env: then - A lines).
+flow = re.search(r'(?ms)^env:\s*\[([^\]]*)\]', text)
+block = re.search(r'(?m)^env:[ \t]*(?:#.*)?\n((?:[ \t]*-[ \t]*\S+[^\n]*\n?)+)', text)
+names = re.split(r'[\s,]+', flow.group(1).strip()) if flow else re.findall(r'(?m)^[ \t]*-[ \t]*([A-Za-z_][A-Za-z0-9_]*)', block.group(1)) if block else []
+print(' '.join(names))
+EOF
+  ) "
+  case $env_names in *" KEEP_DAYS "*) build_vars+=(--var KEEP_DAYS=1) ;; esac
+  for v in ${vars[@]+"${vars[@]}"}; do
+    if [ "${v%%:*}" = "$name" ]; then build_vars+=(--var "${v#*:}"); fi
+  done
   # The Worker's name gay-NAME, its database named after it and its bucket
   # gay-NAME-blobs, or the ids and bucket given (gay-server build checks them).
+  # The build writes the whole wrangler.toml, Workers Logs included.
   # The wasm module is the same for every app: build it once.
   if ! GAY_WORKERS_NAME=$worker GAY_WORKERS_D1=$d1 GAY_WORKERS_R2=$r2 \
-      "$gs" build "$app" --target workers --out "$dir" ${wasm:+--wasm "$wasm"}; then
+      "$gs" build "$app" --target workers --out "$dir" ${wasm:+--wasm "$wasm"} ${build_vars[@]+"${build_vars[@]}"}; then
     warn "$name: gay-server build failed, so the site has no $name"
     continue
   fi
   [ -n "$wasm" ] || { wasm=$out/gay-server.wasm; cp "$dir/gay-server.wasm" "$wasm"; }
-
-  # No database id (the build's placeholder): wrangler makes or finds the
-  # database by name.
-  python3 - "$dir/wrangler.toml" "$name" ${vars[@]+"${vars[@]}"} <<'EOF'
-import json, re, sys
-path, name = sys.argv[1:3]
-extra = {}
-for v in sys.argv[3:]:
-    app, _, kv = v.partition(':')
-    key, eq, value = kv.partition('=')
-    if app == name and eq and re.fullmatch(r'[A-Z_][A-Z0-9_]*', key):
-        extra[key] = value
-t = open(path).read()
-t = re.sub(r'(?m)^database_id = "00000000-0000-0000-0000-000000000000"\n', '', t)
-# A public demo, cleaned nightly: KEEP_DAYS goes in the [vars] build wrote
-# for app.yaml env, or a new one.
-keep = 'KEEP_DAYS = "1"  # the website\'s copy (scripts/website-servers.sh)\n'
-for key, value in extra.items():
-    t = re.sub(rf'(?m)^# {key} = ""\n', '', t)
-    keep += f'{key} = {json.dumps(value)}\n'
-if re.search(r'(?m)^\[vars\]$', t):
-    t = re.sub(r'(?m)^# KEEP_DAYS = ""\n', '', t)
-    t = re.sub(r'(?m)^\[vars\]\n', lambda m: m.group(0) + keep, t, count=1)
-else:
-    t += '\n[vars]\n' + keep
-t += '\n# Workers Logs: each request with its CPU time.\n[observability]\nenabled = true\n'
-open(path, 'w').write(t)
-EOF
 
   if [ "$dry" = 1 ]; then
     if (cd "$dir" && "${wrangler[@]}" deploy --dry-run --outdir "$dir/.dry-run") > "$dir/deploy.log" 2>&1; then

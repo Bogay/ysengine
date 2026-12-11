@@ -587,7 +587,7 @@ content: [content]    # folders of text read at load (see "Content and static fi
 static: public        # a folder served as it is, before the routes
 static-cache: "public, max-age=0, must-revalidate"   # the static files' cache-control
 static-headers: {access-control-allow-origin: "*"}  # more headers on the static files
-workers: {name: my-api, d1: <database id>, r2: my-files}  # build --target workers only (see "On Cloudflare Workers")
+workers: {name: my-api, d1: <database id>, r2: my-files, vars: {MODE: demo}, logs: true}  # build --target workers only (see "On Cloudflare Workers")
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
   memory-mb: 128      # memory one call into YS may allocate and keep
@@ -894,10 +894,13 @@ server's core: routes, YS, crypto, the `fetch:` allow-list, about 2.2 MB), `app.
 (app.yaml, main.ys, the `content:` files and the migrations), and `wrangler.toml`, which it writes only when
 there is none, so your edits stay; with `static:`, it also copies that folder to `public/`. `--out DIR` puts them elsewhere. `build` compiles the
 wasm module from crates/gay-server/workers/wasm, which needs a source checkout and
-`rustup target add wasm32-unknown-unknown`; `--wasm FILE` takes one built before.
+`rustup target add wasm32-unknown-unknown`; `--wasm FILE` takes one built before. `--var KEY=VALUE`
+(repeatable) sets a variable in the new `wrangler.toml`'s `[vars]`, over app.yaml `workers.vars`.
 
 A new `wrangler.toml` names the Worker after the app folder, binds a D1 database of that name
-with a placeholder id, and (for blobs) the bucket `<name>-blobs`. app.yaml `workers` sets them
+(by name, with no id), and (for blobs) the bucket `<name>-blobs`; it lists app.yaml `env` in
+`[vars]` (commented out unless set) and turns on Workers Logs, which show each request with its
+CPU time. app.yaml `workers` sets them
 instead, and the environment variables `GAY_WORKERS_NAME`, `GAY_WORKERS_D1` and `GAY_WORKERS_R2`
 override app.yaml's (for a deploy script that builds apps it doesn't own):
 
@@ -906,10 +909,16 @@ workers:
   name: my-api                                 # the Worker's name, and its database's
   d1: 06691309-b533-42ac-b7a9-13f45bbf9c1e     # the D1 database id (wrangler d1 list)
   r2: my-api-files                             # the R2 bucket bound as BLOBS
+  vars: {KEEP_DAYS: 1}                         # [vars]: plain settings; each must be in env
+  logs: false                                  # no Workers Logs (on by default)
 ```
 
-With the database id given, `wrangler deploy` binds that database as it is. Without one (remove
-the placeholder), wrangler 4.45 and later find or make the database by its name, which needs an
+`vars` and `--var` are for settings anyone may read; secrets go in with `wrangler secret put`
+(or `wrangler secret bulk`), which a deploy keeps. A name that isn't in app.yaml `env` is an
+error, since the app couldn't read it.
+
+With the database id given, `wrangler deploy` binds that database as it is. Without one,
+wrangler 4.45 and later find or make the database by its name, which needs an
 API token with D1 permission; a token scoped to named Workers can't. An app has one database
 (`DB`) and one bucket (`BLOBS`).
 

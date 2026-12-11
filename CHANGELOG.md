@@ -19,6 +19,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `GAY_WORKERS_NAME`, `GAY_WORKERS_D1` and `GAY_WORKERS_R2` over it, so a deploy binds an existing
   database by id (an API token scoped to named Workers can't look D1 databases up by name).
   scripts/website-servers.sh passes backend/website/workers.toml's ids that way.
+- **`gay-server build --target workers` writes the whole `wrangler.toml`**: `[vars]` from app.yaml
+  `workers.vars` and `--var KEY=VALUE` (each must be in `env`), Workers Logs on (`workers.logs:
+  false` turns them off), and a D1 binding by name with no placeholder id. scripts/website-servers.sh
+  no longer edits the file after the build.
 - **Two new lint rules** (`suspicious`, warnings): `one-arg-call-as-fn` flags `conj(a)`, `merge(m)`
   and the like passed as the function of `update-in`, `swap!`, `map`, `reduce`, ..., where YS has
   no partial application and the call is just its argument; `float-index` flags `get`, `nth`,

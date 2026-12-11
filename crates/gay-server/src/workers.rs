@@ -33,8 +33,12 @@ pub enum Wasm {
 /// app.yaml `workers`, with GAY_WORKERS_NAME, GAY_WORKERS_D1 and
 /// GAY_WORKERS_R2 from the environment over it (checked the same way), so a
 /// deploy script can name the resources of an app it doesn't own.
-fn workers_settings(app: &App) -> Result<gay_server_core::config::WorkersConfig, String> {
+fn workers_settings(app: &App, vars: &[(String, String)]) -> Result<gay_server_core::config::WorkersConfig, String> {
     let mut w = app.config.workers.clone();
+    if let Some((k, _)) = vars.iter().find(|(k, _)| !app.config.env.contains(k)) {
+        return Err(format!("--var {k}: {k} isn't in app.yaml env, so the app wouldn't see it"));
+    }
+    w.vars.extend(vars.iter().cloned());
     let mut env = serde_json::Map::new();
     for (key, var) in [("name", "GAY_WORKERS_NAME"), ("d1", "GAY_WORKERS_D1"), ("r2", "GAY_WORKERS_R2")] {
         if let Ok(v) = std::env::var(var) {
@@ -78,14 +82,14 @@ database_id = \"{id}\"
         ),
         None => format!(
             "
-# The app's database (sql and kv asks). Make it once with
-#   npx wrangler d1 create {name}
-# and put the id it prints here (or in app.yaml workers.d1). `wrangler dev`
-# uses a local one either way.
+# The app's database (sql and kv asks), by name: wrangler 4.45 or later finds
+# it, or makes it on the first deploy (the API token needs D1 permission). To
+# bind one by id instead, set app.yaml workers.d1 (or GAY_WORKERS_D1), or add
+#   database_id = \"<the id npx wrangler d1 create {name} prints>\"
+# `wrangler dev` uses a local one either way.
 [[d1_databases]]
 binding = \"DB\"
 database_name = \"{name}\"
-database_id = \"00000000-0000-0000-0000-000000000000\"
 "
         ),
     };
@@ -93,7 +97,7 @@ database_id = \"00000000-0000-0000-0000-000000000000\"
         t.push_str(&db);
     } else {
         t.push_str("\n# For sql and kv asks, bind a D1 database as DB:\n");
-        for line in db.lines().skip(1).filter(|l| l.starts_with('[') || l.contains(" = ")) {
+        for line in db.lines().skip(1).filter(|l| !l.starts_with('#') && (l.starts_with('[') || l.contains(" = "))) {
             t.push_str(&format!("# {line}\n"));
         }
     }
@@ -149,10 +153,17 @@ bucket_name = \"{bucket}\"
         ));
     }
     if !app.config.env.is_empty() {
-        t.push_str("\n# app.yaml env: set each as a variable here, or as a secret\n# (npx wrangler secret put NAME; .dev.vars for wrangler dev).\n[vars]\n");
+        t.push_str("\n# app.yaml env: set each as a variable here (app.yaml workers.vars, or\n# build --var), or as a secret (npx wrangler secret put NAME; .dev.vars for\n# wrangler dev).\n[vars]\n");
         for n in &app.config.env {
-            t.push_str(&format!("# {n} = \"\"\n"));
+            match w.vars.iter().rev().find(|(k, _)| k == n) {
+                // A JSON string is a TOML basic string too.
+                Some((_, v)) => t.push_str(&format!("{n} = {}\n", serde_json::Value::String(v.clone()))),
+                None => t.push_str(&format!("# {n} = \"\"\n")),
+            }
         }
+    }
+    if w.logs != Some(false) {
+        t.push_str("\n# Workers Logs: each request with its CPU time (app.yaml workers.logs: false\n# turns them off).\n[observability]\nenabled = true\n");
     }
     t
 }
@@ -205,7 +216,9 @@ fn build_wasm() -> Result<PathBuf, String> {
 }
 
 /// Build the Worker for the app in `dir` into `out`.
-pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
+/// `vars` (`--var KEY=VALUE`) go into a new wrangler.toml's `[vars]` over
+/// app.yaml `workers.vars`.
+pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> Result<(), String> {
     let app = App::read(dir)?;
     // Fail here, not on the first request: the app must load.
     Isolate::load(&app)?;
@@ -256,7 +269,7 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
     let module = std::fs::read(&wasm_path).map_err(|e| format!("{}: {e}", wasm_path.display()))?;
     write("gay-server.wasm", &module)?;
     if !out.join("wrangler.toml").exists() {
-        write("wrangler.toml", wrangler_toml(&worker_name(dir), &app, &workers_settings(&app)?, !migs.is_empty()).as_bytes())?;
+        write("wrangler.toml", wrangler_toml(&worker_name(dir), &app, &workers_settings(&app, vars)?, !migs.is_empty()).as_bytes())?;
     } else {
         let t = std::fs::read_to_string(out.join("wrangler.toml")).unwrap_or_default();
         if !t.contains("CHANNELS") {

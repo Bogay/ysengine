@@ -8,7 +8,7 @@
 //!   gay-server db restore <app> IN [--db FILE]
 //!   gay-server export <app> [--out DIR] [--no-crawl] [--db FILE]
 //!   gay-server build <app> [--out FILE]
-//!   gay-server build <app> --target workers [--out DIR] [--wasm FILE]
+//!   gay-server build <app> --target workers [--out DIR] [--wasm FILE] [--var KEY=VALUE]...
 //!   gay-server --version
 
 use gay_server::isolate::{App, Isolate};
@@ -36,7 +36,7 @@ const USAGE: &str = "usage:
   gay-server db restore <app> IN [--db FILE]     replace the database with a copy (the server must be stopped)
   gay-server export <app> [--out DIR] [--no-crawl] [--db FILE]   the app as a static site (in <app>/dist/site)
   gay-server build <app> [--out FILE]  one file to deploy: this binary with the app inside (<app>/dist/<name>)
-  gay-server build <app> --target workers [--out DIR] [--wasm FILE]   a Cloudflare Worker (in <app>/dist)
+  gay-server build <app> --target workers [--out DIR] [--wasm FILE] [--var KEY=VALUE]...   a Cloudflare Worker (in <app>/dist)
   gay-server --version";
 
 fn die(msg: impl std::fmt::Display) -> ! {
@@ -204,6 +204,7 @@ fn main() {
         }
         "build" => {
             let (mut target, mut out, mut wasm) = (None, None, gay_server::workers::Wasm::Build);
+            let mut vars = Vec::new();
             let mut i = 0;
             while i < rest.len() {
                 let val = || rest.get(i + 1).cloned().unwrap_or_else(|| die(format!("{} wants a value", rest[i])));
@@ -211,6 +212,10 @@ fn main() {
                     "--target" => target = Some(val()),
                     "--out" => out = Some(PathBuf::from(val())),
                     "--wasm" => wasm = gay_server::workers::Wasm::File(PathBuf::from(val())),
+                    "--var" => match val().split_once('=') {
+                        Some((k, v)) if !k.is_empty() => vars.push((k.to_string(), v.to_string())),
+                        _ => die("--var wants KEY=VALUE"),
+                    },
                     other => die(format!("unknown option {other}\n{USAGE}")),
                 }
                 i += 2;
@@ -220,7 +225,7 @@ fn main() {
                     let out = out.unwrap_or_else(|| dir.join("dist").join(gay_server::workers::worker_name(&dir)));
                     gay_server::bundle::build(&dir, &out)
                 }
-                Some("workers") => gay_server::workers::build(&dir, &out.unwrap_or_else(|| dir.join("dist")), wasm),
+                Some("workers") => gay_server::workers::build(&dir, &out.unwrap_or_else(|| dir.join("dist")), wasm, &vars),
                 Some(t) => die(format!("build --target wants exe (one file, the default) or workers, not {t}")),
             };
             if let Err(e) = r {

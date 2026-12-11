@@ -46,7 +46,7 @@ fn workers_headers_file() {
     for own in [false, true] {
         let dir = app(&format!("build-{own}"), own);
         let out = dir.join("out");
-        build(&dir, &out, Wasm::File(wasm.clone())).unwrap();
+        build(&dir, &out, Wasm::File(wasm.clone()), &[]).unwrap();
         let h = std::fs::read_to_string(out.join("public/_headers")).unwrap();
         assert!(h.contains("/*\n  cache-control: public, max-age=60\n  access-control-allow-origin: *\n"), "{h}");
         assert_eq!(h.contains("/tiles/*\n  x-tile: yes"), own, "{h}");

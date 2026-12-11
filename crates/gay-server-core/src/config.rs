@@ -76,9 +76,15 @@ pub struct WorkersConfig {
     pub d1: Option<String>,
     /// The R2 bucket bound as BLOBS (default: `<name>-blobs`).
     pub r2: Option<String>,
+    /// Values of app.yaml `env` names, written into wrangler.toml's `[vars]`
+    /// (secrets stay out: `wrangler secret put`).
+    pub vars: Vec<(String, String)>,
+    /// Workers Logs (`[observability]`), each request with its CPU time; on
+    /// unless `logs: false`.
+    pub logs: Option<bool>,
 }
 
-const WORKERS_KEYS: &[&str] = &["name", "d1", "r2"];
+const WORKERS_KEYS: &[&str] = &["name", "d1", "r2", "vars", "logs"];
 
 /// A Worker name: 1 to 63 lower-case letters, digits or -, not at either end.
 fn worker_name_ok(s: &str) -> bool {
@@ -96,6 +102,25 @@ fn bucket_ok(s: &str) -> bool {
     (3..=63).contains(&s.len()) && worker_name_ok(s)
 }
 
+fn workers_vars(v: &Value) -> Result<Vec<(String, String)>, String> {
+    let m = match v {
+        Value::Null => return Ok(Vec::new()),
+        Value::Object(m) => m,
+        _ => return Err(format!("app.yaml: workers.vars wants a map of env name to text, like {{KEEP_DAYS: \"1\"}}, not {v}")),
+    };
+    let mut out = Vec::new();
+    for (k, v) in m {
+        let value = match v {
+            Value::String(s) => s.clone(),
+            Value::Number(n) => n.to_string(),
+            Value::Bool(b) => b.to_string(),
+            _ => return Err(format!("app.yaml: workers.vars.{k} wants text, not {v}")),
+        };
+        out.push((k.clone(), value));
+    }
+    Ok(out)
+}
+
 /// app.yaml `workers` (or the same map from the environment, which
 /// `gay-server build` reads from GAY_WORKERS_NAME, GAY_WORKERS_D1 and
 /// GAY_WORKERS_R2 over app.yaml's).
@@ -107,6 +132,18 @@ pub fn workers_config(v: &Value) -> Result<WorkersConfig, String> {
     };
     let mut w = WorkersConfig::default();
     for (k, v) in m {
+        if k == "logs" {
+            w.logs = match v {
+                Value::Null => None,
+                Value::Bool(b) => Some(*b),
+                _ => return Err(format!("app.yaml: workers.logs wants true or false, not {v}")),
+            };
+            continue;
+        }
+        if k == "vars" {
+            w.vars = workers_vars(v)?;
+            continue;
+        }
         let s = match v {
             Value::Null => continue,
             Value::String(s) => s.trim().to_string(),
@@ -319,6 +356,9 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
             "trust-proxy" => c.trust_proxy = v.as_bool().ok_or("app.yaml: trust-proxy wants true or false")?,
             k => return Err(unknown("app.yaml", k, KEYS)),
         }
+    }
+    if let Some((k, _)) = c.workers.vars.iter().find(|(k, _)| !c.env.contains(k)) {
+        return Err(format!("app.yaml: workers.vars.{k} isn't in env, so the app wouldn't see it"));
     }
     Ok(c)
 }
@@ -845,9 +885,12 @@ mod tests {
     #[test]
     fn workers_settings() {
         let c = check_config(&json!({"workers": {"name": "my-api", "d1": "06691309-B533-42ac-b7a9-13f45bbf9c1e", "r2": "my-files"}})).unwrap();
-        assert_eq!(c.workers, WorkersConfig { name: Some("my-api".into()), d1: Some("06691309-b533-42ac-b7a9-13f45bbf9c1e".into()), r2: Some("my-files".into()) });
+        assert_eq!(c.workers, WorkersConfig { name: Some("my-api".into()), d1: Some("06691309-b533-42ac-b7a9-13f45bbf9c1e".into()), r2: Some("my-files".into()), ..Default::default() });
+        let c = check_config(&json!({"env": ["KEEP_DAYS", "MODE"], "workers": {"vars": {"KEEP_DAYS": 1, "MODE": "demo"}, "logs": false}})).unwrap();
+        assert_eq!((c.workers.vars, c.workers.logs), (vec![("KEEP_DAYS".into(), "1".into()), ("MODE".into(), "demo".into())], Some(false)));
+        assert!(check_config(&json!({"workers": {"vars": {"KEEP_DAYS": 1}}})).unwrap_err().contains("isn't in env"));
         assert_eq!(check_config(&json!({"workers": null})).unwrap().workers, WorkersConfig::default());
-        for bad in [json!({"d1": "nope"}), json!({"name": "My_API"}), json!({"r2": "x"}), json!({"zone": "a"}), json!({"d1": 5}), json!("my-api")] {
+        for bad in [json!({"d1": "nope"}), json!({"name": "My_API"}), json!({"r2": "x"}), json!({"zone": "a"}), json!({"d1": 5}), json!("my-api"), json!({"vars": ["A"]}), json!({"vars": {"A": [1]}}), json!({"logs": "yes"})] {
             assert!(check_config(&json!({"workers": bad})).is_err(), "{bad}");
         }
     }
