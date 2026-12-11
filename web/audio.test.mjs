@@ -203,6 +203,14 @@ a.effect({ 'sound-make': 'blip', samples: [] });
 await settle();
 check('a bad sound-make is noted', logs.some((l) => l.includes('sound-make: "blip" has 0 samples')));
 
+// A voice with pos is panned to its side of the listener, and follows a listener effect.
+a.effect({ sound: 'engine', id: 'placed', loop: true, pos: [3, 0, 0] });
+await settle();
+const placed = live([...a.nodes.keys()].at(-1));
+check('a sound with pos pans to its side', placed.panner.pan.value === 1);
+a.effect({ listener: [0, 0, 0], target: [1, 0, 0] });
+check('a listener effect steers it', Math.abs(placed.panner.pan.value) < 1e-6);
+
 a.close();
 a.effect({ music: 'theme' });
 await settle();

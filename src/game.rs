@@ -1168,7 +1168,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
-                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e) || e.get("content-scale").is_some() || e.get("font-fallback").is_some() || e.get("mesh-make").is_some() || e.get("mesh-free").is_some() || e.get("sound-make").is_some()).cloned().collect();
+                self.init_volume = fx.iter().filter(|e| crate::audio::is_volume_effect(e) || crate::audio::is_listener_effect(e) || e.get("content-scale").is_some() || e.get("font-fallback").is_some() || e.get("mesh-make").is_some() || e.get("mesh-free").is_some() || e.get("sound-make").is_some()).cloned().collect();
                 self.init_wake = fx.iter().filter(|e| e.get("update-again").is_some() || e.get("wake-in").is_some()).cloned().collect();
                 self.init_games = fx.into_iter().filter(|e| e.get("game").is_some()).collect();
             }

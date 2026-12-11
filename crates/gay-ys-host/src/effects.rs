@@ -30,6 +30,7 @@ pub const EFFECTS: &[&str] = &[
     "load",
     "lobby",
     // set-locale's (docs/prelude/lang.md).
+    "listener",
     "locale",
     "log",
     "mesh-free",

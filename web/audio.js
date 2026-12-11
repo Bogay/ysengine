@@ -1,4 +1,4 @@
-// The "sound", "sound-make", "sound-stop", "music" and "volume" effects in the browser.
+// The "sound", "sound-make", "sound-stop", "music", "volume" and "listener" effects in the browser.
 // The rules are the engine's own (src/audio_rules.rs's Mixer, the one the
 // desktop plays from, as AudioRules in the engine's wasm module): which
 // voice an effect steers, what replaces what, fades, crossfades, levels,
@@ -125,7 +125,7 @@ export class GameAudio {
    *  `tick`: the nominal time (seconds) of the tick that made it, for a
    *  sound with `at` (undefined in a turn-based game). */
   effect(fx, quiet = false, muted = false, tick = undefined) {
-    if (!('sound' in fx || 'sound-make' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx)) return;
+    if (!('sound' in fx || 'sound-make' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx || 'listener' in fx)) return;
     const text = JSON.stringify(fx);
     this.with((r) => r.effect(text, quiet, muted, tick, ctx?.currentTime));
   }

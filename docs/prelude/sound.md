@@ -38,6 +38,9 @@ Sounds and music are files in the game's `assets/` folder: `<name>.wav`,
   world pixels. Other options are `play-sound`'s, and its `"volume"` scales the
   falloff. Without a camera it is `play-sound`. Send it again each update for a
   voice that moves (an `"id"`, see below), and its pan and volume follow.
+- `sound-listener(cam)` is the `listener` effect for a `camera3d` command map
+  (`{"camera3d" [x y z] "target" [x y z]}`): sounds with `"pos"` are heard from
+  the camera. See [Sounds in the world](#sounds-in-the-world).
 - `make-sound(name samples [rate])` makes a sound from samples for `play-sound` to play: see
   [Sounds from samples](#sounds-from-samples).
 - `play-music(name [volume] [fade])` loops a track. There is one music track at a time:
@@ -92,6 +95,33 @@ defn update(s in):
 ```
 
 Voices follow the volume settings below at once, like the music.
+
+## Sounds in the world
+
+Give a sound `"pos"`, a point in the world (`[x y z]`, or `[x y]` for z 0), and the
+engine places it for the **listener**: it plays at full volume within `"near"` (1 unit)
+of the listener, then at `near / distance` (twice as far, half as loud), and fades to
+silence over the last fifth of `"range"` (50); a one-shot out of range doesn't play. It
+is panned by the side it is on: hard right when it is straight to the listener's right,
+centred when it is ahead, behind, above or below. Its own `"volume"` and `"pan"` still
+apply on top.
+
+The listener is set by a `listener` effect, `{"listener" [x y z] "target" [x y z] "up"
+[x y z]}`, with `target` and `up` as on `camera3d`. Until a game sends one it stands at
+the origin facing -z with +y up, so in a 2D game +x is to the right. A 3D game usually
+sends its camera each update:
+
+```yaml
+defn update(s in):
+  cam =: camera(s)                      # {"camera3d" [...] "target" [...]}
+  fx: s sound-listener(cam) play-sound("fire" "id" "fire" "loop" true "pos" s.fire)
+```
+
+A voice with `"pos"` (an `"id"` or a loop) follows the listener as it moves, ramping
+over 50 ms so a change every tick doesn't click, and sending the voice again with a new
+`"pos"` moves the sound (give it `"fade" 0.05` for the same smoothness). There is no
+Doppler shift, and walls don't muffle anything. For a 2D game seen through the scene
+camera, `play-sound-at` above works out pan and volume from the screen instead.
 
 ## Volume settings
 

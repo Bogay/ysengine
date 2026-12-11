@@ -63,6 +63,112 @@ pub struct Sound {
     /// steer (volume, pitch, pan and the ramp's start) the same way, and on
     /// another sound under a playing voice's id, the old one's stop.
     pub at: Option<f32>,
+    /// Where it sounds from (`pos`, with `near` and `range`): quieter with
+    /// distance from the [`Listener`] and panned to its side. None: as is.
+    pub place: Option<Place>,
+}
+
+/// Where a positioned sound is: `pos` (x y, or x y z), full volume within
+/// `near` of the listener, then `near / distance`, fading out over the last
+/// fifth of `range` to silence past it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Place {
+    pub pos: [f32; 3],
+    pub near: f32,
+    pub range: f32,
+}
+
+/// A positioned sound's `near` when it gives none.
+pub const NEAR: f32 = 1.0;
+/// A positioned sound's `range` when it gives none.
+pub const RANGE: f32 = 50.0;
+
+/// Who hears the positioned sounds (a `listener` effect): its position and
+/// the way to its right, which pans a sound on that side to that ear.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Listener {
+    pub pos: [f32; 3],
+    pub right: [f32; 3],
+}
+
+impl Default for Listener {
+    /// At the origin, looking down -z with +y up (as a 2D game's screen).
+    fn default() -> Listener {
+        Listener { pos: [0.0; 3], right: [1.0, 0.0, 0.0] }
+    }
+}
+
+/// How long a voice takes to follow a listener that moved (seconds): a
+/// short ramp, so a change every tick doesn't click.
+pub const FOLLOW: f32 = 0.05;
+
+/// A point from 2 or 3 numbers (z 0); None for anything else.
+fn point(v: Option<&Value>) -> Option<[f32; 3]> {
+    let a = v?.as_array()?;
+    let n: Vec<f32> = a.iter().map(|x| x.as_f64().map(|x| x as f32).filter(|x| x.is_finite())).collect::<Option<_>>()?;
+    match n[..] {
+        [x, y] => Some([x, y, 0.0]),
+        [x, y, z] => Some([x, y, z]),
+        _ => None,
+    }
+}
+
+fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn unit3(a: [f32; 3]) -> Option<[f32; 3]> {
+    let l = dot3(a, a).sqrt();
+    (l > 1e-6 && l.is_finite()).then(|| [a[0] / l, a[1] / l, a[2] / l])
+}
+
+impl Listener {
+    /// A `listener` effect: `{"listener" [x y z] "target" [x y z] "up" [x y z]}`
+    /// (target and up as on `camera3d`; target defaults to straight down -z,
+    /// up to +y). Err says what is wrong.
+    pub fn parse(e: &Value) -> Option<Result<Listener, String>> {
+        let v = e.get("listener")?;
+        let Some(pos) = point(Some(v)) else {
+            return Some(Err(format!("listener wants a position [x y z] (or [x y]), not {v}")));
+        };
+        let target = match e.get("target") {
+            None => [pos[0], pos[1], pos[2] - 1.0],
+            Some(t) => match point(Some(t)) {
+                Some(t) => t,
+                None => return Some(Err(format!("listener target wants [x y z], not {t}"))),
+            },
+        };
+        let up = match e.get("up") {
+            None => [0.0, 1.0, 0.0],
+            Some(u) => match point(Some(u)) {
+                Some(u) => u,
+                None => return Some(Err(format!("listener up wants [x y z], not {u}"))),
+            },
+        };
+        let f = sub3(target, pos);
+        // right = forward x up; a listener facing straight along `up` keeps +x.
+        let right = unit3([f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]]).unwrap_or([1.0, 0.0, 0.0]);
+        Some(Ok(Listener { pos, right }))
+    }
+
+    /// How loud (0 to 1) and where (pan -1 to 1) a sound at `p` is heard.
+    pub fn hear(&self, p: &Place) -> (f32, f32) {
+        let d = sub3(p.pos, self.pos);
+        let dist = dot3(d, d).sqrt();
+        let mut gain = p.near / dist.max(p.near);
+        let edge = p.range * 0.2;
+        if dist > p.range - edge {
+            gain *= ((p.range - dist) / edge).clamp(0.0, 1.0);
+        }
+        // Full left or right only when it is all to one side; above, below,
+        // ahead or behind is in the middle.
+        let pan = unit3(d).map_or(0.0, |u| dot3(u, self.right));
+        (gain, pan)
+    }
 }
 
 /// The most samples a `sound-make` may hold, over all its channels: about
@@ -178,6 +284,10 @@ impl Sound {
             looping: e.get("loop").and_then(Value::as_bool).unwrap_or(false),
             fade: num(e, "fade", 0.0, 0.0, MAX_FADE),
             at: at_of(e),
+            place: point(e.get("pos")).map(|pos| {
+                let near = num(e, "near", NEAR, 0.001, 1e6);
+                Place { pos, near, range: num(e, "range", RANGE, near * 1.01, 1e7) }
+            }),
         })
     }
 
@@ -215,6 +325,11 @@ impl SoundStop {
 /// past ticks skips these.
 pub fn is_one_shot(e: &Value) -> bool {
     Sound::parse(e).is_some_and(|s| s.voice().is_none())
+}
+
+/// Is this a `listener` effect?
+pub fn is_listener_effect(e: &Value) -> bool {
+    e.get("listener").is_some()
 }
 
 /// Is this a `volume` effect (and not a sound or music with a volume)?
@@ -408,6 +523,7 @@ struct Voice {
     volume: f32,
     pitch: f32,
     pan: f32,
+    place: Option<Place>,
     /// The fade in it started (or will start) with.
     fade: f32,
     /// The key it plays under, or None while it waits for audio (a loop
@@ -429,6 +545,7 @@ struct Track {
 #[derive(Debug, Clone)]
 pub struct Mixer {
     levels: Levels,
+    listener: Listener,
     voices: HashMap<String, Voice>,
     track: Option<Track>,
     next_key: u32,
@@ -450,6 +567,7 @@ impl Mixer {
     pub fn new() -> Mixer {
         Mixer {
             levels: Levels::default(),
+            listener: Listener::default(),
             voices: HashMap::new(),
             track: None,
             next_key: 1,
@@ -468,6 +586,19 @@ impl Mixer {
 
     pub fn levels(&self) -> Levels {
         self.levels
+    }
+
+    /// A sound's final gain and pan: its volume times the levels and, when
+    /// it has a place, how the listener hears it there.
+    fn mix(&self, volume: f32, pan: f32, place: Option<&Place>) -> (f32, f32) {
+        let gain = self.levels.sound(volume);
+        match place {
+            None => (gain, pan),
+            Some(p) => {
+                let (g, side) = self.listener.hear(p);
+                (gain * g, (pan + side).clamp(-1.0, 1.0))
+            }
+        }
     }
 
     /// The voices now, as (id, name), sorted.
@@ -527,7 +658,11 @@ impl Mixer {
                 self.voice(id, s, &mut out);
             }
             None if self.audible() => {
-                out.push(Cmd::Play { gain: self.levels.sound(s.volume), name: s.name, pitch: s.pitch, pan: s.pan, at: s.at });
+                let (gain, pan) = self.mix(s.volume, s.pan, s.place.as_ref());
+                // Out of earshot: nothing to play.
+                if gain > 0.0 || s.place.is_none() {
+                    out.push(Cmd::Play { gain, name: s.name, pitch: s.pitch, pan, at: s.at });
+                }
             }
             None => {} // a one-shot before audio can play is dropped
         }
@@ -536,14 +671,14 @@ impl Mixer {
 
     /// Start a voice, or steer the one under this id.
     fn voice(&mut self, id: String, s: Sound, out: &mut Vec<Cmd>) {
-        let gain = self.levels.sound(s.volume);
+        let (gain, pan) = self.mix(s.volume, s.pan, s.place.as_ref());
         if let Some(v) = self.voices.get_mut(&id)
             && v.name == s.name
             && v.looping == s.looping
         {
-            (v.volume, v.pitch, v.pan) = (s.volume, s.pitch, s.pan);
+            (v.volume, v.pitch, v.pan, v.place) = (s.volume, s.pitch, s.pan, s.place);
             if let Some(key) = v.key {
-                out.push(Cmd::Set { key, gain, pitch: s.pitch, pan: s.pan, fade: s.fade, at: s.at });
+                out.push(Cmd::Set { key, gain, pitch: s.pitch, pan, fade: s.fade, at: s.at });
             }
             return;
         }
@@ -551,7 +686,7 @@ impl Mixer {
         if let Some(key) = self.voices.remove(&id).and_then(|v| v.key) {
             out.push(Cmd::Stop { key, fade: 0.0, at: s.at });
         }
-        let v = Voice { name: s.name, looping: s.looping, volume: s.volume, pitch: s.pitch, pan: s.pan, fade: s.fade, key: None };
+        let v = Voice { name: s.name, looping: s.looping, volume: s.volume, pitch: s.pitch, pan: s.pan, place: s.place, fade: s.fade, key: None };
         self.voices.insert(id.clone(), v);
         let from = out.len();
         self.start_voice(&id, out);
@@ -577,9 +712,8 @@ impl Mixer {
             }
             return;
         }
-        let volume = v.volume;
+        let (gain, pan) = self.mix(v.volume, v.pan, v.place.as_ref());
         let key = self.key();
-        let gain = self.levels.sound(volume);
         let v = self.voices.get_mut(id).expect("checked above");
         v.key = Some(key);
         out.push(Cmd::Start {
@@ -590,7 +724,7 @@ impl Mixer {
             music: false,
             gain,
             pitch: v.pitch,
-            pan: v.pan,
+            pan,
             fade: v.fade,
             at: None,
         });
@@ -695,16 +829,41 @@ impl Mixer {
             return (out, false);
         }
         self.levels = levels;
-        let mut playing: Vec<&Voice> = self.voices.values().filter(|v| v.key.is_some()).collect();
-        playing.sort_by_key(|v| v.key);
-        for v in playing {
-            let key = v.key.expect("filtered");
-            out.push(Cmd::Set { key, gain: levels.sound(v.volume), pitch: v.pitch, pan: v.pan, fade: 0.0, at: None });
-        }
+        self.steer_all(false, 0.0, &mut out);
         if let Some(Track { key: Some(key), volume, .. }) = &self.track {
             out.push(Cmd::Set { key: *key, gain: levels.music(*volume), pitch: 1.0, pan: 0.0, fade: 0.0, at: None });
         }
         (out, true)
+    }
+
+    /// Steer the playing voices (only the positioned ones when `placed`) to
+    /// their gain and pan now, ramping over `fade`.
+    fn steer_all(&self, placed: bool, fade: f32, out: &mut Vec<Cmd>) {
+        let mut playing: Vec<&Voice> = self.voices.values().filter(|v| v.key.is_some() && (!placed || v.place.is_some())).collect();
+        playing.sort_by_key(|v| v.key);
+        for v in playing {
+            let key = v.key.expect("filtered");
+            let (gain, pan) = self.mix(v.volume, v.pan, v.place.as_ref());
+            out.push(Cmd::Set { key, gain, pitch: v.pitch, pan, fade, at: None });
+        }
+    }
+
+    /// A `listener` effect: who hears the positioned sounds moved or turned.
+    /// The positioned voices follow over [`FOLLOW`]; the second value is
+    /// true when it changed.
+    pub fn listener(&mut self, e: &Value) -> (Vec<Cmd>, bool) {
+        let mut out = Vec::new();
+        match Listener::parse(e) {
+            None => {}
+            Some(Err(why)) => self.note(why, &mut out),
+            Some(Ok(l)) if l == self.listener => {}
+            Some(Ok(l)) => {
+                self.listener = l;
+                self.steer_all(true, FOLLOW, &mut out);
+                return (out, true);
+            }
+        }
+        (out, false)
     }
 
     /// Whether audio can play (a browser: the AudioContext runs). When it
@@ -787,7 +946,7 @@ mod tests {
     #[test]
     fn parse_sound() {
         let s = Sound::parse(&json!({"sound": "hit"})).unwrap();
-        assert_eq!(s, Sound { name: "hit".into(), volume: 1.0, pitch: 1.0, pan: 0.0, id: None, looping: false, fade: 0.0, at: None });
+        assert_eq!(s, Sound { name: "hit".into(), volume: 1.0, pitch: 1.0, pan: 0.0, id: None, looping: false, fade: 0.0, at: None, place: None });
         assert_eq!(s.voice(), None);
         let s = Sound::parse(&json!({"sound": "hit", "volume": 9, "pitch": 0, "pan": -3})).unwrap();
         assert_eq!((s.volume, s.pitch, s.pan), (4.0, 0.05, -1.0));
@@ -1113,5 +1272,52 @@ mod tests {
         assert_eq!(j["missing"], "sound \"engine\": no assets/engine.(wav|ogg|mp3)");
         assert_eq!(Cmd::Play { name: "../x".into(), gain: 1.0, pitch: 1.0, pan: 0.0, at: None }.to_json()["files"], json!([]));
         assert_eq!(Cmd::Stop { key: 1, fade: 0.5, at: None }.to_json(), json!({"op": "stop", "key": 1, "fade": 0.5, "at": null}));
+    }
+    /// A sound with `pos` is quieter with distance from the listener and
+    /// panned to its side; a `listener` effect moves who hears it, and the
+    /// positioned voices (only those) follow over a short ramp.
+    #[test]
+    fn positioned_sounds_follow_the_listener() {
+        let close = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        let play = |c: &[Cmd]| match c {
+            [Cmd::Play { gain, pan, .. }] => (*gain, *pan),
+            _ => panic!("one play, not {c:?}"),
+        };
+        let mut a = Mixer::new();
+        // The default listener: at the origin facing -z, so +x is its right.
+        let (g, p) = play(&a.sound(&json!({"sound": "hit", "pos": [0.5, 0, 0]})));
+        assert!(close(g, 1.0) && close(p, 1.0), "within near: full volume, right ear: {g} {p}");
+        let (g, p) = play(&a.sound(&json!({"sound": "hit", "pos": [0, 0, -4], "volume": 0.5})));
+        assert!(close(g, 0.125) && close(p, 0.0), "4 ahead: near / 4, centred: {g} {p}");
+        let (g, p) = play(&a.sound(&json!({"sound": "hit", "pos": [-3, 4], "near": 2, "pan": 0.1})));
+        assert!(close(g, 0.4) && close(p, -0.5), "[x y] at 5: 2 / 5, pan -0.6 + 0.1: {g} {p}");
+        let (g, _) = play(&a.sound(&json!({"sound": "hit", "pos": [0, 0, 9], "range": 10})));
+        assert!(close(g, 1.0 / 9.0 * 0.5), "fading over the last fifth of range: {g}");
+        assert!(a.sound(&json!({"sound": "hit", "pos": [0, 0, 11], "range": 10})).is_empty(), "out of earshot");
+        assert_eq!(Sound::parse(&json!({"sound": "hit", "pos": [1, 2, 3, 4]})).unwrap().place, None);
+        // Voices: one placed, one not.
+        a.sound(&json!({"sound": "fire", "id": "fire", "loop": true, "pos": [2, 0, 0]}));
+        a.sound(&json!({"sound": "rain", "loop": true}));
+        // Turned to face +x (fire straight ahead) and stepped back 2: fire at 4, centred.
+        let (c, moved) = a.listener(&json!({"listener": [-2, 0, 0], "target": [5, 0, 0]}));
+        assert!(moved);
+        match &c[..] {
+            [Cmd::Set { key, gain, pan, fade, .. }] => {
+                assert_eq!(*key, 1, "only the placed voice");
+                assert!(close(*gain, 0.25) && close(*pan, 0.0) && close(*fade, FOLLOW), "{c:?}");
+            }
+            _ => panic!("one set, not {c:?}"),
+        }
+        assert!(a.listener(&json!({"listener": [-2, 0, 0], "target": [5, 0, 0]})).0.is_empty(), "the same listener: nothing");
+        // A volume change keeps where the voice is heard.
+        let (c, _) = a.volume(&json!({"volume": {"sound": 0.5}}));
+        assert!(matches!(c[0], Cmd::Set { key: 1, gain, .. } if close(gain, 0.125)), "{c:?}");
+        // Facing -x now, the fire (at +x) is behind: centred; one at +z is on the left.
+        a.listener(&json!({"listener": [0, 0, 0], "target": [-1, 0, 0]}));
+        let (_, p) = play(&a.sound(&json!({"sound": "hit", "pos": [0, 0, 3]})));
+        assert!(close(p, -1.0), "facing -x, +z is to the left: {p}");
+        // Bad listeners are noted, and change nothing.
+        let (c, moved) = a.listener(&json!({"listener": "here"}));
+        assert!(!moved && matches!(&c[..], [Cmd::Note(_)]), "{c:?}");
     }
 }

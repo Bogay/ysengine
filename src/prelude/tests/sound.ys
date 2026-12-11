@@ -61,4 +61,8 @@ sound-test-cam =: hash-map("x" 400 "y" 300 "screen" [800 600])
   expect("roll-pitch in range"
     ((sound-test-pitch.0 >= 0.9) && (sound-test-pitch.0 < 1.1)) true)
   expect("roll-pitch advances the seed" (sound-test-pitch.1.seed != 42) true)
+  expect("sound-listener" sound-listener({"camera3d" [0 2 6] "target" [0 0 0] "fov" 50})
+    {"listener" [0 2 6] "target" [0 0 0]})
+  expect("sound-listener up" sound-listener({"camera3d" [1 2 3] "up" [0 0 1]}) {"listener" [1 2 3] "up" [0 0 1]})
+  expect("play-sound pos" play-sound("fire" "pos" [3 0 -2]) {"sound" "fire" "pos" [3 0 -2]})
   expect("roll-pitch is deterministic" roll-pitch({"seed" 42} 0.1) sound-test-pitch))

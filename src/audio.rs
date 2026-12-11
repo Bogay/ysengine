@@ -10,6 +10,8 @@
 //!   {"music" "boss" "fade" 1.5}                            crossfade to another track
 //!   {"music" nil}                                          stop the music
 //!   {"volume" {"master" 0.8 "music" 0.5 "sound" 1}}         the player's volume settings
+//!   {"sound" "fire" "id" "f" "loop" true "pos" [3 0 -2]}    a sound in the world: quieter far away, panned to its side
+//!   {"listener" [0 1.7 4] "target" [0 1 0]}                 who hears it, as a camera3d (the camera, usually)
 //!
 //! A voice is a sound with an `id`, or a looping one (its id is then its
 //! name). It plays until it ends, a `sound-stop` stops it or the game
@@ -62,7 +64,7 @@
 //! sound exactly at its tick's nominal time plus `at`, without the latency a
 //! device needs.
 
-pub use crate::audio_rules::{is_one_shot, is_volume_effect};
+pub use crate::audio_rules::{is_listener_effect, is_one_shot, is_volume_effect};
 use crate::audio_rules::{Cmd, Mixer, Music, SoundStop, Timeline, file_names, missing_note};
 #[cfg(doc)]
 use crate::audio_rules::AT_LATENCY;
@@ -382,6 +384,14 @@ impl Audio {
         if changed && self.out.is_none() {
             println!("[volume] {}", self.mixer.levels().show());
         }
+        self.run(cmds);
+    }
+
+    /// A `listener` effect: who hears positioned sounds moved; the
+    /// positioned voices follow.
+    pub fn listener(&mut self, e: &Value) {
+        self.forget_ended();
+        let (cmds, _) = self.mixer.listener(e);
         self.run(cmds);
     }
 
