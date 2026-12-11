@@ -3,13 +3,14 @@
 # DOMINOES: 3D physics. A ring of dominoes on a table, drawn with mesh
 # commands straight from the bodies' positions and rotations.
 # Space: tip the first one. Click: throw a ball where you point.
-# Left/right: turn the camera. R: set them up again.
+# Left/right: turn the camera. T: stop time (balls thrown then fly on).
+# B: rewind the last 2 seconds. R: set them up again.
 
 W =: 640
 H =: 360
 COUNT =: 24
 SIZE =:: [0.16, 1, 0.5]
-HELP =:: 'space: tip   click: throw a ball   left/right: turn   r: reset'
+HELP =:: 'space: tip  click: throw  t: stop time  b: rewind  arrows: turn  r: reset'
 
 defn config()::
   title: Dominoes
@@ -31,13 +32,14 @@ defn domino(i):
 
 defn setup():
   table =: phys-add("table" {"type" "fixed" "shape" "box" "size" [12 1 12] "pos" [0 -0.5 0] "friction" 0.8})
-  =>: concat(vector(phys-world({"dim" 3 "gravity" [0 -9.81 0]}) table) map(domino range(COUNT)))
+  =>: concat(vector(phys-world({"dim" 3 "gravity" [0 -9.81 0]}) phys-record(3) table) map(domino range(COUNT)))
 
 defn fresh(seed yaw)::
   seed:: seed
   yaw:: yaw
   balls: 0
   shots: []
+  stopped: false
 
 defn init(env):
   apply: fx fresh(env.seed 0.6) setup()
@@ -57,6 +59,12 @@ defn tip(s):
   at =: v3-add(b.pos [0 0.4 0])
   =>: hash-map("physics" "push" "id" 0 "impulse" [0 0 0.4] "at" at)
 
+# T: freeze every body (balls thrown while time stands still fly on, and
+# stop at the frozen dominoes); T again: everything goes on as it was.
+defn stop-time(s):
+  stopped =: not(s.stopped)
+  =>: fx(assoc(s "stopped" stopped) if(stopped phys-freeze-all([]) phys-thaw-all()))
+
 defn update(s in):
   s =: phys-sync(s in)
   turn =: (if(get(in.keys "right") 1 0) - if(get(in.keys "left") 1 0)) * in.dt
@@ -65,6 +73,8 @@ defn update(s in):
     get(in.pressed "r"): apply(fx fresh(s.seed s.yaw) setup())
     get(in.pressed "space"): fx(s tip(s))
     get(in.pressed "mouse-left"): apply(fx throw-ball(s in))
+    get(in.pressed "t"): stop-time(s)
+    get(in.pressed "b"): fx(s phys-rewind(2 2))
     else: s
 
 defn domino-view(s i):
@@ -85,6 +95,7 @@ defn view(s):
   fallen =: count(filter(partial(down? s) range(COUNT)))
   scene =: vector(cam(s) {"light3d" [-0.4 -1 -0.3] "ambient" "#505a70"}
     {"mesh" "cube" "pos" [0 -0.5 0] "scale" [12 1 12] "color" "#3f6d5a"})
-  hud =: vector({"text" str(fallen " / " COUNT " down") "x" 16 "y" 14 "size" 2 "color" "#ffffff"}
+  status =: str(fallen " / " COUNT " down" if(s.stopped "   time stopped" "") if(phys-rewinding?(s) "   rewinding" ""))
+  hud =: vector({"text" status "x" 16 "y" 14 "size" 2 "color" "#ffffff"}
     {"text" HELP "x" 16 "y" 336 "size" 1 "color" "#a8b4d0"})
   =>: concat(scene keep(partial(domino-view s) range(COUNT)) keep(partial(ball-view s) s.shots) hud)
