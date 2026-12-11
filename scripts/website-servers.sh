@@ -54,7 +54,7 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
-[ $# -ge 2 ] || { echo "usage: $0 [--dry-run] [--var NAME:KEY=VALUE]... [--secret NAME:KEY=ENV]... SERVERS_JSON NAME=APP_DIR..." >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: $0 [--dry-run] [--resources FILE] [--var NAME:KEY=VALUE]... [--secret NAME:KEY=ENV]... SERVERS_JSON NAME=APP_DIR..." >&2; exit 2; }
 resources=$(realpath -m "$resources")
 json=$(realpath -m "$1"); shift
 gs=$(realpath "${GAY_SERVER:-target/release/gay-server}")
@@ -87,6 +87,11 @@ known = {}
 if os.path.exists(resources):
     with open(resources, 'rb') as f:
         known = tomllib.load(f).get(name, {})
+    # They go into wrangler.toml as quoted strings: ids and bucket names only.
+    if known.get('d1') and not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', str(known['d1'])):
+        sys.exit(f'{resources}: [{name}] d1 should be a database id (a UUID)')
+    if known.get('r2') and not re.fullmatch(r'[a-z0-9][a-z0-9-]{1,61}[a-z0-9]', str(known['r2'])):
+        sys.exit(f'{resources}: [{name}] r2 should be a bucket name')
 extra = {}
 for v in sys.argv[5:]:
     app, _, kv = v.partition(':')
