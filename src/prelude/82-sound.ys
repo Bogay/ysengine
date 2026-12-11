@@ -98,3 +98,10 @@ defn play-sound-at(s name pos & opts):
       fall =: sound-falloff(v-dist(vector(cam.x cam.y) pos) range)
       assoc: base "pan" pan "volume" (get(o "volume" 1) * fall)
     else: base
+
+# The `listener` effect for a camera3d command (a map with "camera3d",
+# and "target" and "up" when it has them): sounds given a "pos" are heard
+# from where the camera stands, louder near it and panned to its side.
+#   fx: s sound-listener(cam) play-sound("fire" "pos" [3 0 -2] "id" "fire" "loop" true)
+defn sound-listener(cam):
+  merge: select-keys(cam ["target" "up"]) hash-map("listener" get(cam "camera3d"))

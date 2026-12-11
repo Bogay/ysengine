@@ -238,6 +238,7 @@ pub fn fx_class(e: &Value) -> FxClass {
         || e.get("sound-make").is_some()
         || e.get("music").is_some()
         || crate::audio::is_volume_effect(e)
+        || crate::audio::is_listener_effect(e)
     {
         FxClass::Voice
     } else {

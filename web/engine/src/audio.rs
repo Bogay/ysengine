@@ -1,4 +1,4 @@
-//! The rules of the `sound`, `sound-make`, `sound-stop`, `music` and `volume` effects for
+//! The rules of the `sound`, `sound-make`, `sound-stop`, `music`, `volume` and `listener` effects for
 //! the page: src/audio_rules.rs's `Mixer`, the same one the desktop plays
 //! from. It decides; web/audio.js only carries out its commands with Web
 //! Audio (fetching and decoding the files, the nodes, the ramps) and tells it
@@ -7,13 +7,13 @@
 //! Every call that can change what plays returns the commands as JSON text:
 //! a list of `{"op" ...}` maps (`Cmd::to_json`).
 
-use crate::audio_rules::{Cmd, Mixer, Timeline, is_one_shot, is_volume_effect};
+use crate::audio_rules::{Cmd, Mixer, Timeline, is_listener_effect, is_one_shot, is_volume_effect};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
 /// How rollback treats an audio effect (src/net.rs fx_class): "one-shot"
 /// (a sound with no voice: played on a tick's first run only), "voice"
-/// (named or looping sounds, sound-stop, sound-make, music, volume: they follow every
+/// (named or looping sounds, sound-stop, sound-make, music, volume, listener: they follow every
 /// run, and the mixer steers a voice already playing rather than restarting
 /// it), or "" for anything else.
 #[wasm_bindgen(js_name = audioFxKind)]
@@ -26,6 +26,7 @@ pub fn audio_fx_kind(fx: &str) -> String {
         || e.get("sound-make").is_some()
         || e.get("music").is_some()
         || is_volume_effect(&e)
+        || is_listener_effect(&e)
     {
         "voice"
     } else {
@@ -61,8 +62,8 @@ impl AudioRules {
         AudioRules { mixer, timeline: Timeline::default() }
     }
 
-    /// One effect (JSON text): a `sound`, `sound-make`, `sound-stop`, `music`
-    /// or `volume` effect; any other is ignored. `quiet`: the game is catching up on past
+    /// One effect (JSON text): a `sound`, `sound-make`, `sound-stop`, `music`,
+    /// `volume` or `listener` effect; any other is ignored. `quiet`: the game is catching up on past
     /// ticks, so one-shots are skipped (voices still follow). `muted`: a
     /// hosted game its host has muted, whose sounds and music are dropped.
     /// `tick`: the nominal time (seconds) of the tick that made the effect
@@ -88,6 +89,9 @@ impl AudioRules {
         }
         if is_volume_effect(&e) {
             out.extend(self.mixer.volume(&e).0);
+        }
+        if is_listener_effect(&e) {
+            out.extend(self.mixer.listener(&e).0);
         }
         let mut cmds: Vec<Value> = Vec::with_capacity(out.len());
         for c in &out {

@@ -66,11 +66,13 @@ defn walk(s in):
   =>: vector(clamp(pushed.0 (0 - lim) lim) 0.5 clamp(pushed.2 (0 - lim) lim))
 
 # Keep the gems in keep; each one gone scores and a new one appears. Returns
-# the state with the effects in more, and a sound when a gem went.
-defn collect(s keep more):
+# the state with the effects in more, and a sound when a gem went, from where
+# it was (at: the gem zapped, else the player), heard from the camera.
+defn collect(s keep at more):
   got =: count(s.gems) - count(keep)
   s2 =: assoc(s "gems" vec(keep) "score" (s.score + got) "flash" 0.3)
-  =>: if((got > 0) apply(fx nth(iterate(add-gem s2) got) hash-map("sound" "pick") more) apply(fx s more))
+  pick =: hash-map("sound" "pick" "pos" at "near" 10)
+  =>: if((got > 0) apply(fx nth(iterate(add-gem s2) got) pick more) apply(fx s more))
 
 # The gem a click lands on: the nearest one the mouse ray hits (the
 # crosshair's, in the middle, during mouse look).
@@ -90,8 +92,9 @@ defn update(s in):
   zap =: clicked-gem(s2 in)
   keep =: remove(fn([g] (sphere3-hit?(pos 0.45 g 0.35) || (g == zap))) s.gems)
   # Right click locks the pointer for mouse look, or lets it go.
-  more =: if(get-in(in ["pressed" "mouse-right"]) [input-cursor(if(mouse-locked?(in) "default" "lock"))] [])
-  =>: collect(assoc(s2 "look" mouse-locked?(in)) keep more)
+  cursor =: if(get-in(in ["pressed" "mouse-right"]) [input-cursor(if(mouse-locked?(in) "default" "lock"))] [])
+  more =: conj(cursor sound-listener(cam))
+  =>: collect(assoc(s2 "look" mouse-locked?(in)) keep (zap || pos) more)
 
 defn gem-view(s g):
   bob =: 0.15 * clojure::math/sin((s.t * 3) + g.0)

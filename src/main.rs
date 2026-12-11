@@ -192,6 +192,8 @@ fn apply_effects(
             audio.music(e);
         } else if audio::is_volume_effect(e) {
             audio.volume(e);
+        } else if audio::is_listener_effect(e) {
+            audio.listener(e);
         } else if let Some(m) = e.get("log") {
             println!("[log] {}", m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string()));
         } else if e.get("mesh-make").is_some() || e.get("mesh-free").is_some() {

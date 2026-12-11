@@ -449,6 +449,8 @@ show its own "leave site?" prompt instead.
 | `{"sound" "engine" "id" "car" "loop" true}` | a voice: plays (`"loop"` loops it) until it ends or is stopped; the same `"id"` again changes its volume, pitch and pan live; `"fade"` fades it in or ramps a change (seconds). A loop without an id is its own id. A restart stops every voice. See [sound](prelude/sound.md#voices) |
 | `{"sound-stop" "car" "fade" 0.3}` | stop a voice, fading out over `"fade"` seconds; `nil` stops every voice; `"at"` times it like a sound's |
 | `{"music" "theme"}` | loop `assets/theme.*` as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it. `"fade"` (seconds) crossfades from the track playing, fades out on `nil` or ramps the volume |
+| `{"sound" "fire" "pos" [3 0 -2]}` | a sound in the world (`pos` is `[x y z]` or `[x y]`), heard from the `listener`: full volume within `"near"` (1), then `near / distance`, fading to silence at `"range"` (50), and panned by which side of the listener it is on (added to its own `"pan"`). A voice with `pos` follows when the listener moves; send it again with a new `pos` to move it. See [sound](prelude/sound.md#sounds-in-the-world) |
+| `{"listener" [0 1.7 4] "target" [0 1 0]}` | who hears the sounds with `pos`: where it stands, with `"target"` and `"up"` as on `camera3d` (by default it faces -z with +y up, as a 2D screen does). Usually the camera: `sound-listener(cam)`. Also honoured from `init` |
 | `{"volume" {"master" 0.8 "music" 0.5 "sound" 1}}` | the player's volume settings, each 0 to 1 (1 at start): they scale every later sound and the music at once; a level left out stays. Also honoured from `init`. See [sound](prelude/sound.md#volume-settings) |
 | `{"log" "text"}` | print to the console |
 | `{"title" "text"}` | set the window title |
@@ -495,7 +497,7 @@ Sound is output only, so it never affects record/replay. `replay`, `shot` and
 there is no audio device (a voice prints `[sound] name id=car loop` when it starts and
 `[sound-stop] car` when stopped). The [sound](prelude/sound.md) prelude module has
 helpers: `play-sound` (a list of names plays one of them, picked by `fx` with the
-state's seed), `stop-sound`, `play-sound-at` (pans and fades by the scene camera),
+state's seed), `stop-sound`, `play-sound-at` (pans and fades by the scene camera), `sound-listener` (hear `"pos"` sounds from a camera3d),
 `play-music`, `stop-music`, `sound-pan`, `sound-falloff` and `roll-pitch`.
 
 Rumble, the cursor and the window icon are output only too. `shot` and hosted games
@@ -601,7 +603,7 @@ a timer as text, steering) before you write your own:
 - [save](prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 - [fs](prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
 - [http](prelude/http.md): GET and POST JSON to the game's own backend, such as a leaderboard (`http-get`, `http-post`, `http-body`, `http-error`)
-- [sound](prelude/sound.md): sound, voice and music effects (`play-sound`, `stop-sound`, `play-sound-at`, `play-music`, `sound-pan`, `roll-pitch`)
+- [sound](prelude/sound.md): sound, voice and music effects (`play-sound`, `stop-sound`, `play-sound-at`, `sound-listener`, `play-music`, `sound-pan`, `roll-pitch`)
 - [grid](prelude/grid.md): cell grid chores: neighbours, flood fill and regions, Bresenham lines, field of view, match-3 runs, falling values, turns and flips (`grid-flood`, `grid-regions`, `grid-line`, `grid-fov`, `grid-runs`, `grid-drop`, `grid-rotate`)
 - [tilemap](prelude/tilemap.md): text grids, `tile-at`, `world-to-cell`, solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)
 - [path](prelude/tilemap.md#paths-in-world-points): weighted paths (`"cost"`), layers at an `"origin"`, smoothed world points (`tilemap-path-points`), flow fields for many chasers (`tilemap-flow`, `flow-step`), `grid-path`, waypoint graphs (`graph-path`), `path-follow` and `scene-path`
