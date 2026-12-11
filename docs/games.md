@@ -118,6 +118,10 @@
   snap. H opens a black hole over the courtyard and T sets a tornado on the far wall
   (force fields, six seconds each). B rewinds 3 seconds, R builds the fort again. Every brick is packed, so YS does
   almost nothing per brick.
+- **`games/sigils`**: drawn gestures with the [gesture](plugins/gesture.md) package. Draw a
+  shape with the mouse or a finger (circle, triangle, square, star, zigzag, v, caret or line)
+  and it is cast, with its name and score; L learns the last stroke as a rune of your own.
+  The cast sounds are made from samples at `init`.
 - **`games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
   bodies' positions and quaternions; space tips the first one, a click throws a ball, T
   stops time (every body freezes, then thaws as it was) and B rewinds the last 2 seconds.

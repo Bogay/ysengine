@@ -1,0 +1,122 @@
+!ys-0
+
+# SIGILS: draw a shape with the mouse or a finger and it is cast. The
+# gesture package (requires: [gesture]) names the stroke: circle, triangle,
+# square, star, zigzag, v, caret or line. L learns the last stroke as a rune
+# of your own; draw it again to cast it.
+
+W =: 640
+H =: 360
+LIFE =: 1.2
+
+defn config()::
+  title: Sigils
+  about: 'Draw a sigil with the mouse or a finger: circle, triangle, square, star, zigzag, v, caret or line. L learns your last stroke as a rune.'
+  width:: W
+  height:: H
+  background: '#14121f'
+  engine: '0.3'
+  requires: [gesture]
+
+defn init(env):
+  s =: hash-map("g" nil "templates" gesture-templates() "cast" nil "last" nil "t" 0 "learned" 0)
+  =>: fx(s make-sound("cast" mapv(chime range(5500)) 22050) make-sound("fizzle" mapv(buzz range(3000)) 22050))
+
+# A bell-ish ping and a dull buzz, made from samples (no sound files).
+defn chime(i):
+  t =: i / 22050
+  =>: 0.4 * clojure::math/exp(t * -9) * (clojure::math/sin(t * 4147) + (0.5 * clojure::math/sin(t * 8294)))
+
+defn buzz(i):
+  t =: i / 22050
+  =>: 0.25 * clojure::math/exp(t * -12) * clojure::math/sin(t * 691 * (1 + (0.3 * clojure::math/sin(t * 157))))
+
+# A finished stroke: cast what it matches (or fizzle), keep it for L.
+defn on-stroke(s pts):
+  m =: gesture-match(pts get(s "templates"))
+  cast =: hash-map("name" get(m "name" "fizzle") "score" get(m "score" 0) "at" centre(pts) "t0" s.t)
+  =>: assoc(s "cast" cast "last" pts)
+
+defn centre(pts):
+  n =: count(pts)
+  =>: vector((reduce(+ 0 map(first pts)) / n) (reduce(+ 0 map(second pts)) / n))
+
+defn learn(s):
+  pts =: get(s "last")
+  templates =: if(pts gesture-add(get(s "templates") "rune" pts) get(s "templates"))
+  =>: assoc(s "templates" templates "learned" (get(s "learned") + if(pts 1 0)))
+
+defn update(s in):
+  t =: s.t + in.dt
+  g =: gesture-step(get(s "g") in)
+  s2 =: assoc(s "g" g "t" t)
+  done =: get(g "done")
+  s3 =: if((done && (count(done) > 1)) on-stroke(s2 done) s2)
+  s4 =: if(get-in(in ["pressed" "l"]) learn(s3) s3)
+  =>: if((get(s4 "cast") && (get(s4 "cast") != get(s "cast"))) fx(s4 cast-sound(get(s4 "cast"))) s4)
+
+defn cast-sound(c):
+  =>: if((get(c "name") == "fizzle") hash-map("sound" "fizzle") hash-map("sound" "cast" "pitch" (0.8 + (get(c "score") * 0.4))))
+
+#------------------------------------------------------------------- view
+
+COLORS =:: {"circle": "#7cc4ff", "triangle": "#ff9a5a", "square": "#9ce68a", "star": "#ffe27a", "zigzag": "#c9a2ff", "v": "#ff7aa8", "caret": "#7affe0", "line": "#ffffff", "rune": "#ffb3f0", "fizzle": "#6b6680"}
+
+# n points round a circle of radius r at c.
+defn ring(c r n turn):
+  mapv _ range(n):
+    fn(i):
+      a =: turn + ((i * 6.2831853) / n)
+      =>: vector((c.0 + (r * clojure::math/cos(a))) (c.1 + (r * clojure::math/sin(a))))
+
+# What a cast looks like, k from 0 (just cast) to 1 (gone).
+defn cast-shape(c k):
+  name =: get(c "name")
+  at =: get(c "at")
+  col =: str(get(COLORS name) hex-alpha(1 - k))
+  r =: 20 + (k * 90)
+  case name:
+    "circle": vector(hash-map("polyline" ring(at r 32 0) "closed" true "width" 4 "color" col))
+    "triangle": vector(hash-map("polyline" ring(at r 3 -1.5708) "closed" true "width" 4 "color" col))
+    "square": vector(hash-map("polyline" ring(at r 4 0.7854) "closed" true "width" 4 "color" col))
+    "star": vector(hash-map("polyline" star(at r) "closed" true "width" 3 "color" col))
+    "zigzag": vector(hash-map("polyline" bolt(at r) "width" 4 "color" col))
+    "fizzle": vector(hash-map("circle" vector(at.0 at.1 (6 + (k * 10))) "color" col))
+    else: vector(hash-map("polyline" ring(at r 6 (k * 3)) "closed" true "width" 3 "color" col))
+
+defn star(c r):
+  pts =: ring(c r 5 -1.5708)
+  =>: mapv(\(nth(pts _)) [0 2 4 1 3])
+
+defn bolt(c r):
+  =>: vector(vector(c.0 (c.1 - r)) vector((c.0 + (r * 0.3)) (c.1 - (r * 0.2))) vector((c.0 - (r * 0.3)) (c.1 + (r * 0.2))) vector(c.0 (c.1 + r)))
+
+# An alpha suffix for a colour, "ff" at 1 down to "00".
+defn hex-alpha(a):
+  v =: int(clamp((a * 255) 0 255))
+  =>: str(if((v < 16) "0" "") format("%x" v))
+
+defn cast-view(s):
+  c =: get(s "cast")
+  k =: when(c ((s.t - get(c "t0")) / LIFE))
+  =>: if((c && (k < 1)) cast-shape(c k) vector())
+
+defn label(s):
+  c =: get(s "cast")
+  sc =: when(c int(clojure::math/round(get(c "score") * 100)))
+  =>: if(c str(get(c "name") "  " sc "%") "draw a sigil")
+
+defn hud(s)::
+- text:: label(s)
+  x: 16
+  y: 14
+  size: 2
+  color: '#e8e4ff'
+- text:: str("L learns the last stroke as a rune (" get(s "learned") " learned)")
+  x: 16
+  y: 340
+  size: 1
+  color: '#8a84a8'
+
+defn view(s):
+  vec: concat(cast-view(s) gesture-view(get(s "g") {"color" "#e8e4ffcc" "width" 3}) hud(s))
