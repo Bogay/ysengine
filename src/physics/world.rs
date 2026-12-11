@@ -72,6 +72,19 @@ pub struct World {
     moves: Vec<Map<String, Value>>,
     /// `ray` and `area` queries, answered after the next step.
     queries: Vec<Map<String, Value>>,
+    /// How fast the world's time runs: each step is `dt * time` (`time` effect; 0 stops it).
+    time: Real,
+    /// Frozen bodies (`freeze`): what to give back when they thaw: their type and
+    /// velocities, plus the impulses they took while frozen.
+    frozen: BTreeMap<Key, Frozen>,
+}
+
+/// A frozen body's motion, kept until it thaws.
+#[derive(Clone)]
+struct Frozen {
+    kind: RigidBodyType,
+    vel: Vector,
+    spin: AngVector,
 }
 
 impl Clone for World {
@@ -105,6 +118,8 @@ impl Clone for World {
             gone: self.gone.clone(),
             moves: self.moves.clone(),
             queries: self.queries.clone(),
+            time: self.time,
+            frozen: self.frozen.clone(),
         }
     }
 }
@@ -115,6 +130,14 @@ fn get<'a>(m: &'a Map<String, Value>, k: &str) -> Option<&'a Value> {
 
 fn flag(m: &Map<String, Value>, k: &str) -> Option<bool> {
     m.get(k).and_then(Value::as_bool)
+}
+
+/// A `time` scale: a number from 0 (stopped) up.
+fn time_scale(v: Option<&Value>) -> Result<Option<Real>, String> {
+    match v {
+        None => Ok(None),
+        Some(v) => num(v).filter(|t| *t >= 0.0 && t.is_finite()).map(Some).ok_or_else(|| format!("time is a number from 0 up, not {v}")),
+    }
 }
 
 /// `[0 3]` -> the bits of collision layers 0 and 3.
@@ -161,6 +184,8 @@ impl World {
             gone: Vec::new(),
             moves: Vec::new(),
             queries: Vec::new(),
+            time: time_scale(get(m, "time"))?.unwrap_or(1.0),
+            frozen: BTreeMap::new(),
         })
     }
 
@@ -191,6 +216,11 @@ impl World {
                 Ok(())
             }
             "joint" => self.joint(m),
+            "time" => {
+                self.time = time_scale(get(m, "scale"))?.ok_or("time needs a scale")?;
+                Ok(())
+            }
+            "freeze" => self.freeze(m),
             "unjoint" => {
                 let id = m.get("id").ok_or("needs an id")?;
                 if let Some(j) = self.joints.remove(&id_key(id)) {
@@ -226,6 +256,7 @@ impl World {
             self.changed.remove(&k);
             self.awake.remove(&k);
             self.forced.remove(&k);
+            self.frozen.remove(&k);
             self.gone.push(id.clone());
             // Rapier dropped the body's joints with it.
             let joints = &self.pw.impulse_joints;
@@ -359,6 +390,7 @@ impl World {
     fn set(&mut self, m: &Map<String, Value>) -> Result<(), String> {
         let h = self.handle(m)?;
         let rb = &mut self.pw.bodies[h];
+        let mut frozen = self.frozen.get_mut(&key(h));
         if let Some(t) = get(m, "type").and_then(Value::as_str) {
             let t = match t {
                 "dynamic" => RigidBodyType::Dynamic,
@@ -367,7 +399,11 @@ impl World {
                 "character" => RigidBodyType::KinematicPositionBased,
                 other => return Err(format!("unknown body type {other:?}")),
             };
-            rb.set_body_type(t, true);
+            // A frozen body takes its new type, and the velocities below, when it thaws.
+            match frozen.as_mut() {
+                Some(f) => f.kind = t,
+                None => rb.set_body_type(t, true),
+            }
         }
         if let Some(p) = get(m, "pos") {
             rb.set_translation(dim::vec(p).ok_or("bad pos")?, true);
@@ -376,10 +412,18 @@ impl World {
             rb.set_rotation(dim::rot(r).ok_or("bad rot")?, true);
         }
         if let Some(v) = get(m, "vel") {
-            rb.set_linvel(dim::vec(v).ok_or("bad vel")?, true);
+            let v = dim::vec(v).ok_or("bad vel")?;
+            match frozen.as_mut() {
+                Some(f) => f.vel = v,
+                None => rb.set_linvel(v, true),
+            }
         }
         if let Some(s) = get(m, "spin") {
-            rb.set_angvel(dim::ang(s).ok_or("bad spin")?, true);
+            let s = dim::ang(s).ok_or("bad spin")?;
+            match frozen.as_mut() {
+                Some(f) => f.spin = s,
+                None => rb.set_angvel(s, true),
+            }
         }
         let n = |k: &str| get(m, k).and_then(num);
         if let Some(d) = n("damping") {
@@ -406,6 +450,17 @@ impl World {
     fn push(&mut self, m: &Map<String, Value>) -> Result<(), String> {
         let h = self.handle(m)?;
         let rb = &mut self.pw.bodies[h];
+        if let Some(f) = self.frozen.get_mut(&key(h)) {
+            // A frozen body keeps its kicks for when it thaws (as velocity, at its centre); a force acts over a step, so it is dropped.
+            if let Some(i) = get(m, "impulse") {
+                let i = dim::vec(i).ok_or("bad impulse")?;
+                let mass = rb.mass();
+                if mass > 0.0 {
+                    f.vel += i / mass;
+                }
+            }
+            return Ok(());
+        }
         if let Some(i) = get(m, "impulse") {
             let i = dim::vec(i).ok_or("bad impulse")?;
             match get(m, "at") {
@@ -492,9 +547,55 @@ impl World {
         Ok(())
     }
 
+    /// `freeze`: stop bodies where they are (`on`, default true) or let them go
+    /// again (`on: false`). Bodies: `ids`, `id`, or `all: true` (less `except`).
+    /// A frozen body is kinematic with no velocity, so it holds still in the
+    /// air and others bump into it as into a wall; it thaws with the velocity
+    /// it had, plus the impulses it was given while frozen.
+    fn freeze(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+        let on = flag(m, "on").unwrap_or(true);
+        let keys: Vec<RigidBodyHandle> = if flag(m, "all") == Some(true) {
+            let skip: BTreeSet<String> = get(m, "except").and_then(arr).map(|a| a.iter().map(id_key).collect()).unwrap_or_default();
+            self.bodies.iter().filter(|(id, _)| !skip.contains(*id)).map(|(_, h)| *h).collect()
+        } else {
+            let ids = match get(m, "ids").and_then(arr) {
+                Some(a) => a.clone(),
+                None => vec![m.get("id").cloned().ok_or("freeze needs ids, an id or all: true")?],
+            };
+            let mut hs = Vec::new();
+            for id in &ids {
+                hs.push(*self.bodies.get(&id_key(id)).ok_or_else(|| format!("no body {id}"))?);
+            }
+            hs
+        };
+        for h in keys {
+            let k = key(h);
+            let rb = &mut self.pw.bodies[h];
+            if on {
+                // Only moving kinds freeze; a fixed body is still already, and a character moves only when told to.
+                if self.frozen.contains_key(&k) || !matches!(rb.body_type(), RigidBodyType::Dynamic | RigidBodyType::KinematicVelocityBased) {
+                    continue;
+                }
+                self.frozen.insert(k, Frozen { kind: rb.body_type(), vel: rb.linvel(), spin: rb.angvel() });
+                rb.set_body_type(RigidBodyType::KinematicVelocityBased, true);
+                rb.set_linvel(Vector::ZERO, true);
+                rb.set_angvel(AngVector::default(), true);
+            } else if let Some(f) = self.frozen.remove(&k) {
+                rb.set_body_type(f.kind, true);
+                rb.set_linvel(f.vel, true);
+                rb.set_angvel(f.spin, true);
+            } else {
+                continue;
+            }
+            self.changed.insert(k);
+        }
+        Ok(())
+    }
+
     /// Run the queued `move`s, step by dt (not when it is 0), answer the
     /// queued queries, and write what changed as JSON for `input.physics`.
     pub fn tick(&mut self, dt: f32) -> String {
+        let dt = dt * self.time;
         let events = Events::default();
         let moves = std::mem::take(&mut self.moves);
         let mut grounded = Vec::new();
