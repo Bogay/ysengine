@@ -113,7 +113,7 @@ EOF
     why="see the log above"
     if grep -q 'd1/database.*failed' "$dir/deploy.log" && grep -q 'code: 10000' "$dir/deploy.log"; then
       why="the API token has no \"D1: Edit\" permission"
-    elif grep -qi 'r2' "$dir/deploy.log" && grep -q 'code: 10000\|enable R2\|10042' "$dir/deploy.log"; then
+    elif grep -qi 'r2/buckets\|enable R2\|code: 10042' "$dir/deploy.log"; then
       why="R2 needs to be turned on in the dashboard once, and the token needs \"R2: Edit\""
     elif grep -q 'code: 10000' "$dir/deploy.log"; then
       why="the API token can't edit the Worker $worker; add it to the token"
