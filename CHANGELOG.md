@@ -14,6 +14,21 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `GAY_WORKERS_NAME`, `GAY_WORKERS_D1` and `GAY_WORKERS_R2` over it, so a deploy binds an existing
   database by id (an API token scoped to named Workers can't look D1 databases up by name).
   scripts/website-servers.sh passes backend/website/workers.toml's ids that way.
+- **Two new lint rules** (`suspicious`, warnings): `one-arg-call-as-fn` flags `conj(a)`, `merge(m)`
+  and the like passed as the function of `update-in`, `swap!`, `map`, `reduce`, ..., where YS has
+  no partial application and the call is just its argument; `float-index` flags `get`, `nth`,
+  `contains?` or a `get-in` path whose index is `quot`, `/` or `floor` of a mouse position, a
+  float. docs/yamlscript.md has both as tips (#755).
+- **Docs: where to keep `net-me`**: the net prelude's comment, docs/prelude/net.md and
+  docs/multiplayer.md ("What a game sees") now say to keep the whole `env.net` in the state as
+  `"net"` and call `net-me(s)`; a `"me"` kept anywhere else desyncs an online game from tick 1 (#468).
+- **A hint for the AssocEx compile error**: a file whose top level is several bare expressions
+  (two `expect(...)` lines) still fails with Glojure's `missing method AssocEx`, as upstream does,
+  but the message now names the file and says the likely cause and fix (`=>: expect(1 1)`), as
+  the `': '` error does (#415).
+- **Regex literals keep `+` in a character class**: `/[*+]/` and `/[-*+]/` match `+` again. The
+  front end drops the `+` of a possessive quantifier (`*+`, `?+`, `++`, `{2}+`) only after a real
+  quantifier now, not inside `[...]` or after an escaped character such as `\*+` (#463).
 - **Website server apps by resource id**: backend/website/workers.toml names each server app's
   existing D1 database id (and R2 bucket), and scripts/website-servers.sh (`--resources FILE`,
   that file by default) writes them into the Workers' wrangler.toml, so deploys bind them as they
