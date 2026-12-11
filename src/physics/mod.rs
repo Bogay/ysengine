@@ -737,4 +737,89 @@ mod tests {
             assert_eq!(back.tick(1.0 / 60.0), p.tick(1.0 / 60.0));
         }
     }
+
+    #[test]
+    fn snapshots_restore_the_world_and_report_what_changed() {
+        let mut p = falling();
+        for _ in 0..10 {
+            report(&mut p, 1.0 / 60.0);
+        }
+        p.apply(&[json!({"physics": "snapshot", "name": "a"})]);
+        let at = ball(&report(&mut p, 0.0)).unwrap();
+        for _ in 0..30 {
+            report(&mut p, 1.0 / 60.0);
+        }
+        p.apply(&[json!({"physics": "add", "id": "late", "shape": "ball", "radius": 1})]);
+        assert!(p.apply(&[json!({"physics": "restore", "name": "a"})]).is_empty());
+        let r = report(&mut p, 0.0);
+        assert_eq!(ball(&r).unwrap(), at, "back where it was");
+        assert_eq!(r["gone"], json!(["late"]));
+        assert!(!p.apply(&[json!({"physics": "restore", "name": "b"})]).is_empty(), "no such snapshot");
+        p.apply(&[json!({"physics": "forget", "name": "a"})]);
+        assert!(!p.apply(&[json!({"physics": "restore", "name": "a"})]).is_empty(), "forgotten");
+    }
+
+    #[test]
+    fn a_snapshot_keeps_no_queued_moves_and_a_restore_keeps_this_updates() {
+        let mut p = falling();
+        p.apply(&[
+            json!({"physics": "add", "id": "me", "type": "character", "shape": "ball", "radius": 5, "pos": [50, 0]}),
+            json!({"physics": "move", "id": "me", "by": [1, 0]}),
+            json!({"physics": "snapshot", "name": "a"}),
+        ]);
+        report(&mut p, 1.0 / 60.0);
+        p.apply(&[json!({"physics": "restore", "name": "a"})]);
+        assert!(report(&mut p, 1.0 / 60.0).get("moves").is_none(), "the snapshot's queued move is not run again");
+        p.apply(&[json!({"physics": "move", "id": "me", "by": [1, 0]}), json!({"physics": "restore", "name": "a"})]);
+        assert!(report(&mut p, 1.0 / 60.0).get("moves").is_some(), "a move sent before the restore still runs");
+    }
+
+    #[test]
+    fn a_rewind_plays_back_and_lands_on_the_world_it_left() {
+        let dt = 1.0 / 60.0;
+        let mut p = world2();
+        assert!(!p.apply(&[json!({"physics": "rewind", "seconds": 1})]).is_empty(), "nothing recorded yet");
+        p.apply(&[json!({"physics": "record", "seconds": 3})]);
+        let mut at30 = None;
+        let mut path = Vec::new();
+        for step in 1..=60 {
+            if step == 20 {
+                p.apply(&[json!({"physics": "push", "id": 1, "impulse": [800, 0]})]);
+            }
+            let r = report(&mut p, dt);
+            path.push(ball(&r));
+            if step == 30 {
+                at30 = Some(p.clone());
+            }
+        }
+        // 0.5 s back is the checkpoint at step 30; at speed 2 it takes about 15 ticks.
+        p.apply(&[json!({"physics": "rewind", "seconds": 0.5, "speed": 2})]);
+        let mut left = Vec::new();
+        let mut done = false;
+        for _ in 0..40 {
+            let r = report(&mut p, dt);
+            match &r["rewind"] {
+                Value::String(s) if s == "done" => {
+                    done = true;
+                    break;
+                }
+                Value::Number(n) => left.push(n.as_f64().unwrap()),
+                other => panic!("rewind {other} in {r}"),
+            }
+            // On its way back the ball passes where it was.
+            let b = ball(&r).unwrap();
+            assert!(path.iter().flatten().any(|q| q[1] == b[1] && q[2] == b[2]), "{b} is a recorded place");
+        }
+        assert!(done, "it lands");
+        assert!(left.len() >= 12 && left.len() <= 16, "{left:?}");
+        assert!(left.windows(2).all(|w| w[1] < w[0]), "counts down: {left:?}");
+        // From there the world goes on exactly as it did from step 30.
+        let mut reference = at30.unwrap();
+        for _ in 0..30 {
+            let (a, b) = (ball(&report(&mut p, dt)), ball(&report(&mut reference, dt)));
+            assert_eq!(a, b);
+        }
+        p.apply(&[json!({"physics": "record", "seconds": 0})]);
+        assert!(!p.apply(&[json!({"physics": "rewind", "seconds": 1})]).is_empty(), "recording off");
+    }
 }
