@@ -7,7 +7,8 @@ use self::rapier::parry::query::ShapeCastOptions;
 use self::rapier::prelude::*;
 use super::{arr, id_key, num, Out};
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 use std::sync::Mutex;
 
 type Key = (u32, u32);
@@ -72,12 +73,93 @@ pub struct World {
     moves: Vec<Map<String, Value>>,
     /// `ray` and `area` queries, answered after the next step.
     queries: Vec<Map<String, Value>>,
+    /// How fast the world's time runs: each step is `dt * time` (`time` effect; 0 stops it).
+    time: Real,
+    /// Frozen bodies (`freeze`): what to give back when they thaw: their type and
+    /// velocities, plus the impulses they took while frozen.
+    frozen: BTreeMap<Key, Frozen>,
+    /// Named snapshots (`snapshot`), shared by the copies F2 time travel keeps.
+    snaps: BTreeMap<String, Arc<World>>,
+    /// The last few seconds of motion, for `rewind` (`record`).
+    rec: Option<Recorder>,
+    /// A `rewind` playing back.
+    rewind: Option<Rewind>,
+}
+
+/// How far apart the worlds a recording keeps to land a rewind on are, in seconds of world time.
+const CHECKPOINT_EVERY: Real = 0.25;
+
+/// What `record` keeps: per step, where the bodies that moved in it were
+/// before it, so playing the steps backwards puts every body back; and every
+/// quarter second a copy of the world, which a rewind ends on exactly.
+#[derive(Clone)]
+struct Recorder {
+    keep: Real,
+    /// (dt, [(body, pose before the step)]), oldest first.
+    frames: VecDeque<Frame>,
+    /// The number of steps recorded so far: frame i of `frames` is step `next - frames.len() + i`.
+    next: u64,
+    /// (step, the world before that step), oldest first.
+    checkpoints: VecDeque<(u64, Arc<World>)>,
+    /// World time since the last checkpoint.
+    since: Real,
+}
+
+impl Recorder {
+    fn new(keep: Real, now: World) -> Recorder {
+        Recorder { keep, frames: VecDeque::new(), next: 0, checkpoints: VecDeque::from([(0, Arc::new(now))]), since: 0.0 }
+    }
+
+    /// Seconds of world time from checkpoint step `at` to now.
+    fn seconds_since(&self, at: u64) -> Real {
+        let first = self.next - self.frames.len() as u64;
+        self.frames.iter().skip(at.saturating_sub(first) as usize).map(|(dt, _)| dt).sum()
+    }
+
+    /// Drop what is older than `keep`, keeping the checkpoints a rewind can still reach.
+    fn trim(&mut self) {
+        let mut total: Real = self.frames.iter().map(|(dt, _)| dt).sum();
+        while total > self.keep && let Some((dt, _)) = self.frames.front() {
+            total -= dt;
+            self.frames.pop_front();
+        }
+        let first = self.next - self.frames.len() as u64;
+        while self.checkpoints.len() > 1 && self.checkpoints.front().is_some_and(|(i, _)| *i < first) {
+            self.checkpoints.pop_front();
+        }
+    }
+}
+
+/// One recorded step: its dt, and where the bodies that moved in it were before it.
+type Frame = (Real, Arc<Vec<(Key, Pose)>>);
+
+/// A rewind under way: back to the checkpoint at step `to`, `speed` times as fast as it happened.
+#[derive(Clone)]
+struct Rewind {
+    to: u64,
+    speed: Real,
+    /// World time to play back on the next tick.
+    budget: Real,
+}
+
+/// A frozen body's motion, kept until it thaws.
+#[derive(Clone)]
+struct Frozen {
+    kind: RigidBodyType,
+    vel: Vector,
+    spin: AngVector,
 }
 
 impl Clone for World {
     /// A copy that steps on exactly as the original would. The pipelines
     /// are scratch space, so the copy gets fresh ones.
     fn clone(&self) -> World {
+        self.clone_parts()
+    }
+}
+
+impl World {
+    fn clone_parts(&self) -> World {
         let p = &self.pw;
         World {
             pw: PhysicsWorld {
@@ -105,6 +187,11 @@ impl Clone for World {
             gone: self.gone.clone(),
             moves: self.moves.clone(),
             queries: self.queries.clone(),
+            time: self.time,
+            frozen: self.frozen.clone(),
+            snaps: self.snaps.clone(),
+            rec: self.rec.clone(),
+            rewind: self.rewind.clone(),
         }
     }
 }
@@ -115,6 +202,14 @@ fn get<'a>(m: &'a Map<String, Value>, k: &str) -> Option<&'a Value> {
 
 fn flag(m: &Map<String, Value>, k: &str) -> Option<bool> {
     m.get(k).and_then(Value::as_bool)
+}
+
+/// A `time` scale: a number from 0 (stopped) up.
+fn time_scale(v: Option<&Value>) -> Result<Option<Real>, String> {
+    match v {
+        None => Ok(None),
+        Some(v) => num(v).filter(|t| *t >= 0.0 && t.is_finite()).map(Some).ok_or_else(|| format!("time is a number from 0 up, not {v}")),
+    }
 }
 
 /// `[0 3]` -> the bits of collision layers 0 and 3.
@@ -161,6 +256,11 @@ impl World {
             gone: Vec::new(),
             moves: Vec::new(),
             queries: Vec::new(),
+            time: time_scale(get(m, "time"))?.unwrap_or(1.0),
+            frozen: BTreeMap::new(),
+            snaps: BTreeMap::new(),
+            rec: None,
+            rewind: None,
         })
     }
 
@@ -191,6 +291,53 @@ impl World {
                 Ok(())
             }
             "joint" => self.joint(m),
+            "time" => {
+                self.time = time_scale(get(m, "scale"))?.ok_or("time needs a scale")?;
+                Ok(())
+            }
+            "freeze" => self.freeze(m),
+            "snapshot" => {
+                let name = id_key(get(m, "name").ok_or("a snapshot needs a name")?);
+                let now = Arc::new(self.bare());
+                self.snaps.insert(name, now);
+                Ok(())
+            }
+            "restore" => {
+                let name = get(m, "name").ok_or("restore needs a name")?;
+                let w = self.snaps.get(&id_key(name)).cloned().ok_or_else(|| format!("no snapshot {name}"))?;
+                self.become_copy(&w);
+                // What was recorded happened after the snapshot: a rewind starts over from here.
+                if let Some(keep) = self.rec.as_ref().map(|r| r.keep) {
+                    self.rec = Some(Recorder::new(keep, self.bare()));
+                }
+                Ok(())
+            }
+            "forget" => {
+                self.snaps.remove(&id_key(get(m, "name").ok_or("forget needs a name")?));
+                Ok(())
+            }
+            "record" => {
+                let keep = get(m, "seconds").and_then(num).filter(|s| *s >= 0.0 && s.is_finite()).ok_or("record needs seconds (0 stops)")?;
+                if keep == 0.0 {
+                    self.rec = None;
+                    self.rewind = None;
+                } else if let Some(r) = self.rec.as_mut() {
+                    r.keep = keep;
+                    r.trim();
+                } else {
+                    self.rec = Some(Recorder::new(keep, self.bare()));
+                }
+                Ok(())
+            }
+            "rewind" => {
+                let back = get(m, "seconds").and_then(num).filter(|s| *s > 0.0 && s.is_finite()).ok_or("rewind needs seconds")?;
+                let speed = get(m, "speed").map_or(Some(1.0), num).filter(|s| *s > 0.0 && s.is_finite()).ok_or("speed is a positive number")?;
+                let rec = self.rec.as_ref().ok_or("rewind needs a recording: send record first")?;
+                // The latest checkpoint at least `back` seconds ago, or the oldest.
+                let to = rec.checkpoints.iter().rev().find(|(i, _)| rec.seconds_since(*i) >= back).or(rec.checkpoints.front()).map_or(rec.next, |(i, _)| *i);
+                self.rewind = Some(Rewind { to, speed, budget: 0.0 });
+                Ok(())
+            }
             "unjoint" => {
                 let id = m.get("id").ok_or("needs an id")?;
                 if let Some(j) = self.joints.remove(&id_key(id)) {
@@ -226,6 +373,7 @@ impl World {
             self.changed.remove(&k);
             self.awake.remove(&k);
             self.forced.remove(&k);
+            self.frozen.remove(&k);
             self.gone.push(id.clone());
             // Rapier dropped the body's joints with it.
             let joints = &self.pw.impulse_joints;
@@ -359,6 +507,7 @@ impl World {
     fn set(&mut self, m: &Map<String, Value>) -> Result<(), String> {
         let h = self.handle(m)?;
         let rb = &mut self.pw.bodies[h];
+        let mut frozen = self.frozen.get_mut(&key(h));
         if let Some(t) = get(m, "type").and_then(Value::as_str) {
             let t = match t {
                 "dynamic" => RigidBodyType::Dynamic,
@@ -367,7 +516,11 @@ impl World {
                 "character" => RigidBodyType::KinematicPositionBased,
                 other => return Err(format!("unknown body type {other:?}")),
             };
-            rb.set_body_type(t, true);
+            // A frozen body takes its new type, and the velocities below, when it thaws.
+            match frozen.as_mut() {
+                Some(f) => f.kind = t,
+                None => rb.set_body_type(t, true),
+            }
         }
         if let Some(p) = get(m, "pos") {
             rb.set_translation(dim::vec(p).ok_or("bad pos")?, true);
@@ -376,10 +529,18 @@ impl World {
             rb.set_rotation(dim::rot(r).ok_or("bad rot")?, true);
         }
         if let Some(v) = get(m, "vel") {
-            rb.set_linvel(dim::vec(v).ok_or("bad vel")?, true);
+            let v = dim::vec(v).ok_or("bad vel")?;
+            match frozen.as_mut() {
+                Some(f) => f.vel = v,
+                None => rb.set_linvel(v, true),
+            }
         }
         if let Some(s) = get(m, "spin") {
-            rb.set_angvel(dim::ang(s).ok_or("bad spin")?, true);
+            let s = dim::ang(s).ok_or("bad spin")?;
+            match frozen.as_mut() {
+                Some(f) => f.spin = s,
+                None => rb.set_angvel(s, true),
+            }
         }
         let n = |k: &str| get(m, k).and_then(num);
         if let Some(d) = n("damping") {
@@ -406,6 +567,17 @@ impl World {
     fn push(&mut self, m: &Map<String, Value>) -> Result<(), String> {
         let h = self.handle(m)?;
         let rb = &mut self.pw.bodies[h];
+        if let Some(f) = self.frozen.get_mut(&key(h)) {
+            // A frozen body keeps its kicks for when it thaws (as velocity, at its centre); a force acts over a step, so it is dropped.
+            if let Some(i) = get(m, "impulse") {
+                let i = dim::vec(i).ok_or("bad impulse")?;
+                let mass = rb.mass();
+                if mass > 0.0 {
+                    f.vel += i / mass;
+                }
+            }
+            return Ok(());
+        }
         if let Some(i) = get(m, "impulse") {
             let i = dim::vec(i).ok_or("bad impulse")?;
             match get(m, "at") {
@@ -492,11 +664,140 @@ impl World {
         Ok(())
     }
 
+    /// `freeze`: stop bodies where they are (`on`, default true) or let them go
+    /// again (`on: false`). Bodies: `ids`, `id`, or `all: true` (less `except`).
+    /// A frozen body is kinematic with no velocity, so it holds still in the
+    /// air and others bump into it as into a wall; it thaws with the velocity
+    /// it had, plus the impulses it was given while frozen.
+    fn freeze(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+        let on = flag(m, "on").unwrap_or(true);
+        let keys: Vec<RigidBodyHandle> = if flag(m, "all") == Some(true) {
+            let skip: BTreeSet<String> = get(m, "except").and_then(arr).map(|a| a.iter().map(id_key).collect()).unwrap_or_default();
+            self.bodies.iter().filter(|(id, _)| !skip.contains(*id)).map(|(_, h)| *h).collect()
+        } else {
+            let ids = match get(m, "ids").and_then(arr) {
+                Some(a) => a.clone(),
+                None => vec![m.get("id").cloned().ok_or("freeze needs ids, an id or all: true")?],
+            };
+            let mut hs = Vec::new();
+            for id in &ids {
+                hs.push(*self.bodies.get(&id_key(id)).ok_or_else(|| format!("no body {id}"))?);
+            }
+            hs
+        };
+        for h in keys {
+            let k = key(h);
+            let rb = &mut self.pw.bodies[h];
+            if on {
+                // Only moving kinds freeze; a fixed body is still already, and a character moves only when told to.
+                if self.frozen.contains_key(&k) || !matches!(rb.body_type(), RigidBodyType::Dynamic | RigidBodyType::KinematicVelocityBased) {
+                    continue;
+                }
+                self.frozen.insert(k, Frozen { kind: rb.body_type(), vel: rb.linvel(), spin: rb.angvel() });
+                rb.set_body_type(RigidBodyType::KinematicVelocityBased, true);
+                rb.set_linvel(Vector::ZERO, true);
+                rb.set_angvel(AngVector::default(), true);
+            } else if let Some(f) = self.frozen.remove(&k) {
+                rb.set_body_type(f.kind, true);
+                rb.set_linvel(f.vel, true);
+                rb.set_angvel(f.spin, true);
+            } else {
+                continue;
+            }
+            self.changed.insert(k);
+        }
+        Ok(())
+    }
+
+    /// A copy without the snapshots, recording or rewind: what a snapshot or checkpoint keeps.
+    fn bare(&self) -> World {
+        let mut w = self.clone_parts();
+        w.snaps.clear();
+        w.rec = None;
+        w.rewind = None;
+        w.changed.clear();
+        // Moves and queries queued this update belong to the world that goes on, not to the copy.
+        w.moves.clear();
+        w.queries.clear();
+        w
+    }
+
+    /// Become a copy of `w` (a snapshot or checkpoint), keeping this world's snapshots, recording
+    /// and pending moves and queries. Every body is reported again, and those `w` lacks as gone.
+    fn become_copy(&mut self, w: &World) {
+        let mut n = w.clone_parts();
+        n.snaps = std::mem::take(&mut self.snaps);
+        n.rec = self.rec.take();
+        n.queries = std::mem::take(&mut self.queries);
+        n.moves = std::mem::take(&mut self.moves);
+        n.gone = std::mem::take(&mut self.gone);
+        for (id, h) in &self.bodies {
+            if !n.bodies.contains_key(id) && let Some(v) = self.ids.get(&key(*h)) {
+                n.gone.push(v.clone());
+            }
+        }
+        n.changed = n.bodies.values().map(|h| key(*h)).collect();
+        *self = n;
+    }
+
+    /// Play the rewind back by `dt` (times its speed): put the bodies where they were, step by
+    /// step backwards, and on reaching its checkpoint become that world. Returns what to report
+    /// as `rewind`: the seconds left, or "done".
+    fn rewind_tick(&mut self, dt: Real) -> Option<String> {
+        let mut rw = self.rewind.take()?;
+        let rec = self.rec.as_mut()?;
+        rw.budget += dt * rw.speed;
+        let mut back = Vec::new();
+        while rw.budget > 0.0 && rec.next > rw.to && let Some((fdt, poses)) = rec.frames.pop_back() {
+            rec.next -= 1;
+            rw.budget -= fdt;
+            back.push(poses);
+        }
+        let next = rec.next;
+        rec.checkpoints.retain(|(i, _)| *i <= next);
+        let landed = (next <= rw.to || rec.frames.is_empty()).then(|| rec.checkpoints.back().filter(|(i, _)| *i == next).map(|(_, w)| w.clone()));
+        for poses in back {
+            for (k, pose) in poses.iter() {
+                if let Some(rb) = self.pw.bodies.get_mut(RigidBodyHandle::from_raw_parts(k.0, k.1)) {
+                    rb.set_position(*pose, false);
+                    rb.set_linvel(Vector::ZERO, false);
+                    rb.set_angvel(AngVector::default(), false);
+                    self.changed.insert(*k);
+                }
+            }
+        }
+        match landed {
+            Some(Some(w)) => {
+                self.become_copy(&w);
+                if let Some(r) = self.rec.as_mut() {
+                    r.since = 0.0;
+                }
+                Some("\"done\"".into())
+            }
+            // Nothing left to play and no checkpoint to land on: stop where it is.
+            Some(None) => Some("\"done\"".into()),
+            None => {
+                let left = self.rec.as_ref().map_or(0.0, |r| r.seconds_since(rw.to));
+                self.rewind = Some(rw);
+                Some(format!("{left}"))
+            }
+        }
+    }
+
     /// Run the queued `move`s, step by dt (not when it is 0), answer the
     /// queued queries, and write what changed as JSON for `input.physics`.
     pub fn tick(&mut self, dt: f32) -> String {
+        // A rewind plays in the game's time, whatever the world's own clock says; nothing steps meanwhile.
+        let rewound = self.rewind_tick(dt);
+        let rewinding = rewound.is_some();
+        let dt = if rewinding { 0.0 } else { dt * self.time };
         let events = Events::default();
-        let moves = std::mem::take(&mut self.moves);
+        let moves = if rewinding {
+            self.moves.clear();
+            Vec::new()
+        } else {
+            std::mem::take(&mut self.moves)
+        };
         let mut grounded = Vec::new();
         for m in &moves {
             if let Ok(h) = self.handle(m) {
@@ -512,8 +813,24 @@ impl World {
             }
         }
         if dt > 0.0 {
+            // Recording: where each body that moves in this step was before it.
+            let before: Vec<(Key, Pose)> = match self.rec {
+                Some(_) => self.pw.bodies.iter().filter(|(_, rb)| !rb.is_fixed()).map(|(h, rb)| (key(h), *rb.position())).collect(),
+                None => Vec::new(),
+            };
             self.pw.integration_parameters.dt = dt;
             self.pw.step_with_events(&Hooks { up: self.up }, &events);
+            if let Some(rec) = self.rec.as_mut() {
+                let bodies = &self.pw.bodies;
+                let moved: Vec<(Key, Pose)> = before
+                    .into_iter()
+                    .filter(|(k, p)| bodies.get(RigidBodyHandle::from_raw_parts(k.0, k.1)).is_some_and(|rb| rb.position() != p))
+                    .collect();
+                rec.frames.push_back((dt, Arc::new(moved)));
+                rec.next += 1;
+                rec.since += dt;
+                rec.trim();
+            }
         }
         for k in std::mem::take(&mut self.forced) {
             if let Some(rb) = self.pw.bodies.get_mut(RigidBodyHandle::from_raw_parts(k.0, k.1)) {
@@ -570,7 +887,17 @@ impl World {
                 out.push_str(&format!(",\"{name}\":[{}]", list.join(",")));
             }
         }
+        if let Some(r) = rewound {
+            out.push_str(&format!(",\"rewind\":{r}"));
+        }
         out.push('}');
+        // A checkpoint after the report, so it holds nothing still to report.
+        if dt > 0.0 && self.rec.as_ref().is_some_and(|r| r.since >= CHECKPOINT_EVERY) {
+            let now = Arc::new(self.bare());
+            let rec = self.rec.as_mut().unwrap();
+            rec.checkpoints.push_back((rec.next, now));
+            rec.since = 0.0;
+        }
         out
     }
 

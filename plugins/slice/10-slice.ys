@@ -1,0 +1,86 @@
+!ys-0
+# ---- slice: terrain and props cut apart while the game runs ----
+# The YS half of the slice native plugin (docs/slice.md). Meshes are
+# mesh-make maps without the name: "positions", "indices", maybe "uvs".
+#   ground =: slice-heightfield-solid(heights 32 0.5 2)
+#   cut =: slice-terrain(ground [3 0] [3 16] {"tilt" 0.6})
+#   fx(s slice-ground-fx("ground" cut.stay) slice-piece-fx("slab0" first(cut.fall) {}))
+
+# The closed solid under a heightfield: the same top surface (and uvs) as
+# mesh-heightfield(heights w cell uv-scale), walls round its edge, and a
+# flat bottom `depth` under its lowest point. Cut it with slice-terrain.
+defn slice-heightfield-solid:
+  (heights w cell depth): slice-heightfield-solid(heights w cell depth 1)
+  (heights w cell depth uv-scale):
+    d =: quot(count(heights) w)
+    n =: w * d
+    base =: apply(min heights) - depth
+    su =: if(number?(uv-scale) uv-scale first(uv-scale))
+    sv =: if(number?(uv-scale) uv-scale second(uv-scale))
+    top =: for([k range(n)] vector((rem(k w) * cell) get(heights k) (quot(k w) * cell)))
+    bottom =: for([k range(n)] vector((rem(k w) * cell) base (quot(k w) * cell)))
+    uv =: for([k range(n)] vector(((rem(k w) * su) / (w - 1)) ((quot(k w) * sv) / (d - 1))))
+    =>: hash-map("positions" vec(apply(concat concat(top bottom))) "uvs" vec(apply(concat concat(uv uv)))
+          "indices" vec(concat(slice-impl-top(w d) slice-impl-bottom(w d n) slice-impl-walls(w d n))))
+
+# Top: counter-clockwise from above, as mesh-heightfield winds it.
+defn slice-impl-top(w d):
+  for [j range(d - 1) i range(w - 1) :let [a ((j * w) + i)] k [a (a + w) (a + 1) (a + 1) (a + w) (a + w + 1)]]: k
+
+defn slice-impl-bottom(w d n):
+  for [j range(d - 1) i range(w - 1) :let [a (n + (j * w) + i)] k [a (a + 1) (a + w) (a + 1) (a + w + 1) (a + w)]]: k
+
+# A wall quad between top vertices p and q (and the bottom ones under
+# them), wound to face out when p -> q runs clockwise seen from above.
+defn slice-impl-quad(n p q): vector(p q (q + n) p (q + n) (p + n))
+
+defn slice-impl-right(w): fn([k] (((k * w) + w) - 1))
+defn slice-impl-back(last w): fn([k] ((last + w) - (1 + k)))
+defn slice-impl-left(w d): fn([k] ((d - (1 + k)) * w))
+
+# The rim, clockwise from above: along z = 0, down x = max, back along
+# z = max, up x = 0.
+defn slice-impl-walls(w d n):
+  last =: (d - 1) * w
+  rim =: concat(range(w - 1) map(slice-impl-right(w) range(d - 1))
+    map(slice-impl-back(last w) range(w - 1)) map(slice-impl-left(w d) range(d - 1)))
+  steps =: map(vector rim concat(rest(rim) [0]))
+  =>: mapcat(\(slice-impl-quad(n first(_) second(_))) steps)
+
+# Cut a solid (slice-heightfield-solid, or any closed mesh) along the
+# line on the ground from a [x z] to b [x z]. The cut leans by "tilt"
+# radians from upright (default 0.6), so the part right of the line (seen
+# from above, walking from a to b) sits on a slope and slides off. Options:
+# "tilt", "y" (the height where the cut meets the line; default halfway up
+# the mesh), "cap-color", "cap-uv" (as mesh-slice). Returns
+# {"stay" mesh "fall" [mesh ...]}: what stays, and the loose pieces.
+defn slice-terrain(mesh a b opts={}):
+  ys =: map(second partition(3 get(mesh "positions")))
+  y =: get(opts "y" ((apply(min ys) + apply(max ys)) / 2))
+  dx =: b.0 - a.0
+  dz =: b.1 - a.1
+  l =: clojure::math/sqrt((dx * dx) + (dz * dz))
+  tilt =: get(opts "tilt" 0.6)
+  c =: det-cos(tilt)
+  # Right of a -> b from above (y up, so right is [-dz dx] turned): [-dz 0 dx] / l.
+  normal =: vector((((0 - dz) / l) * c) det-sin(tilt) ((dx / l) * c))
+  halves =: mesh-slice(mesh [a.0 y a.1] normal select-keys(opts ["cap-color" "cap-uv"]))
+  =>: hash-map("stay" get(halves "back") "fall" mesh-islands(get(halves "front")))
+
+# The effects that make a cut piece a falling body: the mesh, moved to
+# its centre and uploaded as `id`, and a dynamic body of its convex hulls
+# at that centre. Draw it with {"mesh" id "pos" b.pos "rot" b.rot}.
+# opts go to the body (density, vel, friction, ...); "hulls" to mesh-hulls.
+defn slice-piece-fx(id mesh opts={}):
+  c =: mesh-center(mesh)
+  shapes =: map(\(hash-map("shape" "hull" "points" _)) mesh-hulls(get(c "mesh") get(opts "hulls" {"max" 8})))
+  body =: merge(dissoc(opts "hulls") {"pos" get(c "center") "shapes" shapes})
+  =>: vector(merge(get(c "mesh") {"mesh-make" id}) phys-add(id body))
+
+# The effects that make a mesh fixed ground: uploaded as `id` and a fixed
+# body of its triangles at the origin. Draw it with {"mesh" id}.
+defn slice-ground-fx(id mesh opts={}):
+  ps =: vec(map(vec partition(3 get(mesh "positions"))))
+  fs =: vec(map(vec partition(3 get(mesh "indices"))))
+  body =: merge(opts {"type" "fixed" "shape" "mesh" "points" ps "faces" fs})
+  =>: vector(merge(mesh {"mesh-make" id}) phys-add(id body))

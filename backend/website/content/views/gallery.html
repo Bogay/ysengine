@@ -25,10 +25,10 @@
 </li>
 {{/each}}
 </ul>
-<p class="built">{{count}} {{kind.nav}}{{#if gallery.engine}} · built with {{gallery.engine}}{{/if}}{{#if gallery.examples}} · gay-engine-examples at {{gallery.examples}}{{/if}}</p>
+<p class="built">{{count}} {{kind.nav}}{{#if gallery.engine}} · built with {{gallery.engine}}{{/if}}{{#if gallery.examples}} · <a href="{{repo}}">gay-engine-examples</a> at {{gallery.examples}}{{else}} · source in <a href="{{repo}}">gay-engine-examples</a>{{/if}}</p>
 {{else}}
 <p>They aren't in this build. The deployed site has them: the Website workflow builds them from
-Bogay/gay-engine-examples with its <code>tools/gallery.ys --site</code> before it exports the site.</p>
+<a href="{{repo}}">Bogay/gay-engine-examples</a> with its <code>tools/gallery.ys --site</code> before it exports the site.</p>
 {{/if}}
 </main>
 <script src="/gallery.js" defer></script>

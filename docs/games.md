@@ -102,8 +102,14 @@
   X plays a clip whose `target:` tracks swing the arm and ram the plow, and a shot that hits the
   rival flashes its `tint`, children and all. A second tank comes from `prefabs/tank.yaml` with
   its children.
+- **`games/cleave`**: mesh cutting with the [slice](slice.md) plugin. Space cuts the biggest
+  piece of a stone block along a new slanted plane; each half gets a capped cut face and falls
+  as a physics body made of convex hulls.
+- **`games/landslip`**: terrain cutting with the slice plugin's YS half. Space cuts a hill
+  (a solid heightfield) along a leaning line that steps across it; the cut-off slab slides away.
 - **`games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
-  bodies' positions and quaternions; space tips the first one, a click throws a ball.
+  bodies' positions and quaternions; space tips the first one, a click throws a ball, T
+  stops time (every body freezes, then thaws as it was) and B rewinds the last 2 seconds.
 - **`games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
   collecting gems, with a drone of six meshes posed by nested 3D `group`s, a following orbit camera, a HUD label projected over the nearest gem,
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
