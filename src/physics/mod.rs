@@ -130,8 +130,12 @@ impl Physics {
     ///  "ended":    [[a, b], ...]             pairs that stopped touching
     ///  "hits":     [[query, body, point.., normal.., distance] or [query, null], ...]
     ///  "areas":    [[query, [body, ...]], ...]
-    ///  "moves":    [[id, down, up, left, right, ground], ...]}   characters moved with `move`:
+    ///  "moves":    [[id, down, up, left, right, ground], ...]   characters moved with `move`:
     ///              what they touch, and the id of the body below (or null)
+    ///  "broken":   [joint, ...]              joints that broke this step
+    ///  "spent":    [field, ...]              force fields whose life ran out this step
+    ///  "rewind":   seconds left, or "done"   while a `rewind` plays
+    ///  "packs":    {name: {"pos": [..], "rot": [..], "ids": [..]}}}   packed bodies
     /// ```
     ///
     /// Empty lists are left out. None when there is no world.
@@ -941,5 +945,96 @@ mod tests {
         }
         p.apply(&[json!({"physics": "record", "seconds": 0})]);
         assert!(!p.apply(&[json!({"physics": "rewind", "seconds": 1})]).is_empty(), "recording off");
+    }
+
+    /// Where body `id` is and how fast it goes, from the last report that had it.
+    fn track(p: &mut Physics, ticks: usize, ids: &[&str]) -> (std::collections::BTreeMap<String, Value>, Vec<Value>) {
+        let mut last = std::collections::BTreeMap::new();
+        let mut spent = Vec::new();
+        for _ in 0..ticks {
+            let r = report(p, 1.0 / 60.0);
+            for b in r.get("bodies").and_then(|b| b.as_array()).into_iter().flatten() {
+                if let Some(id) = b[0].as_str().filter(|id| ids.contains(id)) {
+                    last.insert(id.to_string(), b.clone());
+                }
+            }
+            if let Some(s) = r.get("spent").and_then(|s| s.as_array()) {
+                spent.extend(s.iter().cloned());
+            }
+        }
+        (last, spent)
+    }
+
+    fn at(b: &std::collections::BTreeMap<String, Value>, id: &str, i: usize) -> f64 {
+        b.get(id).map_or(f64::NAN, |b| b[i].as_f64().unwrap())
+    }
+
+    /// A pull draws a ball in (one past its radius stays put), a swirl turns one around
+    /// its axis, a wind blows only the layers it names, and a field with a life ends and
+    /// is reported in `spent` once.
+    #[test]
+    fn force_fields_pull_swirl_and_blow() {
+        let mut p = Physics::default();
+        let ball = |id: &str, pos: [f64; 3], layer: u32| json!({"physics": "add", "id": id, "shape": "ball", "radius": 0.5, "pos": pos, "layers": [layer]});
+        let fx = vec![
+            json!({"physics": "world", "dim": 3}),
+            ball("in", [5.0, 0.0, 0.0], 0),
+            ball("out", [25.0, 0.0, 0.0], 0),
+            ball("turn", [60.0, 0.0, 3.0], 0),
+            ball("sail", [-40.0, 0.0, 0.0], 2),
+            ball("stay", [-40.0, 0.0, 10.0], 0),
+            json!({"physics": "field", "id": "hole", "kind": "pull", "at": [0, 0, 0], "radius": 20, "strength": 10, "falloff": "none"}),
+            json!({"physics": "field", "id": "twister", "kind": "swirl", "at": [60, 0, 0], "radius": 5, "strength": 4, "axis": [0, 1, 0], "life": 0.5}),
+            json!({"physics": "field", "id": "gale", "kind": "wind", "dir": [0, 0, 2], "strength": 6, "layers": [2]}),
+        ];
+        assert!(p.apply(&fx).is_empty());
+        let (b, spent) = track(&mut p, 30, &["in", "out", "turn", "sail", "stay"]);
+        assert!((at(&b, "in", 1) - (5.0 - 0.5 * 10.0 * 0.25)).abs() < 0.2, "pulled in at 10 m/s²: {b:?}");
+        assert!(!b.contains_key("out") || (at(&b, "out", 1) - 25.0).abs() < 1e-4, "out of reach: {b:?}");
+        // Around +y from +z is +x: 4 m/s² at 0.4 strength (3 m of 5) for half a second; no lift.
+        assert!((at(&b, "turn", 8) - 0.8).abs() < 0.05 && at(&b, "turn", 9).abs() < 1e-4, "swirled: {b:?}");
+        assert!(at(&b, "sail", 10) > 2.5, "blown along z: {b:?}");
+        assert!(!b.contains_key("stay") || at(&b, "stay", 10).abs() < 1e-4, "other layers keep still: {b:?}");
+        assert_eq!(spent, vec![json!("twister")]);
+        let v = at(&b, "turn", 8);
+        let (b, spent) = track(&mut p, 10, &["turn"]);
+        assert!(spent.is_empty());
+        assert!(!b.contains_key("turn") || (at(&b, "turn", 8) - v).abs() < 1e-3, "no swirl once spent: {b:?}");
+    }
+
+    /// A field changed by id keeps what it was not told; `off` stops it; a snapshot taken
+    /// before a field started brings the world back without it. 2D: a swirl turns +x toward +y.
+    #[test]
+    fn force_fields_change_stop_and_restore() {
+        let mut p = Physics::default();
+        p.apply(&[
+            json!({"physics": "world"}),
+            json!({"physics": "add", "id": "a", "shape": "ball", "radius": 1, "pos": [10, 0]}),
+            json!({"physics": "snapshot", "name": "before"}),
+            json!({"physics": "field", "id": "f", "kind": "swirl", "at": [0, 0], "strength": 100, "radius": 50}),
+        ]);
+        let (b, _) = track(&mut p, 10, &["a"]);
+        assert!(at(&b, "a", 5) > 5.0, "turns toward +y: {b:?}");
+        // Moving it keeps its kind and strength: now a is past the middle, so it turns the other way.
+        p.apply(&[json!({"physics": "set", "id": "a", "vel": [0, 0]}), json!({"physics": "field", "id": "f", "at": [20, 0]})]);
+        let (b, _) = track(&mut p, 10, &["a"]);
+        assert!(at(&b, "a", 5) < -5.0, "turns toward -y: {b:?}");
+        p.apply(&[json!({"physics": "set", "id": "a", "vel": [0, 0]}), json!({"physics": "field", "id": "f", "off": true})]);
+        let (b, _) = track(&mut p, 10, &["a"]);
+        assert!(!b.contains_key("a") || at(&b, "a", 5).abs() < 1e-4, "off: {b:?}");
+        p.apply(&[json!({"physics": "field", "id": "f", "kind": "pull", "at": [0, 0], "strength": 100}), json!({"physics": "restore", "name": "before"})]);
+        let (b, _) = track(&mut p, 10, &["a"]);
+        assert!(at(&b, "a", 1) == 10.0, "the restored world has no field: {b:?}");
+        for bad in [
+            json!({"physics": "field", "id": "x", "kind": "gust", "strength": 1}),
+            json!({"physics": "field", "id": "x", "kind": "wind", "strength": 1}),
+            json!({"physics": "field", "id": "x", "kind": "pull", "strength": 1}),
+            json!({"physics": "field", "kind": "pull", "at": [0, 0], "strength": 1}),
+            json!({"physics": "field", "id": "x", "kind": "pull", "at": [0, 0]}),
+            json!({"physics": "field", "id": "x", "kind": "pull", "at": [0, 0], "strength": 1, "radius": -1}),
+            json!({"physics": "field", "id": "x", "kind": "pull", "at": [0, 0], "strength": 1, "falloff": "cubic"}),
+        ] {
+            assert!(!p.apply(&[bad.clone()]).is_empty(), "{bad}");
+        }
     }
 }

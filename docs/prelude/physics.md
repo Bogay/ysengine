@@ -262,6 +262,35 @@ rewind (or `phys-restore`) to before a joint broke brings it back.
 fx: s phys-joint("w-3-4" "b3" "b4" {"kind" "fixed" "anchor-a" [0 0.5 0] "anchor-b" [0 -0.5 0] "break-force" 400})
 ```
 
+## Force fields
+
+A field pushes every dynamic body in its reach, every step, in Rust: a black hole, a
+tornado, a gust. `phys-field(id kind opts)` starts one; sent again with the same id it
+changes only the keys given (`phys-field-set(id opts)` moves one without naming its kind),
+and `phys-field-off(id)` stops it.
+
+| `kind` | Pushes |
+|---|---|
+| `pull` | toward `at` (negative `strength` pushes away: a blast) |
+| `swirl` | around an `axis` through `at` (3D: default the world's up; 2D: +x turns toward +y, negative turns the other way). `in` draws bodies toward the axis, `lift` raises them along it, `height` limits how far up it reaches |
+| `wind` | along `dir`, everywhere or within `radius` of `at` |
+
+`strength` (and `in`, `lift`) is an acceleration, units per second squared, so heavy and
+light bodies move alike; gravity 10 against a `lift` of 14 raises them. With a `radius`, the
+push fades from full in the middle (the axis, for a swirl) to nothing at the edge:
+`falloff` is `linear` (default), `smooth` or `none`. `drag` (per second) slows the bodies
+in reach, which keeps a swirl from flinging them out or a pull from shooting them through.
+`layers` limits it to bodies with a collider in those layers. `life` (seconds) ends it, and
+on the next update `phys-spent(s)` lists its id (`phys-spent?(s id)` for one); `grow` and
+`fade` (seconds) ramp it in and out. Its clock is the world's: `phys-time` slows and stops
+it too, and a rewind or `phys-restore` to before it started takes it away.
+
+```yaml
+# A black hole for four seconds that drags in the bricks of a tower, and a tornado:
+fx: s phys-field("hole" "pull" {"at" [0 3 0] "radius" 12 "strength" 40 "drag" 1 "life" 4 "fade" 1})
+fx: s phys-field("twister" "swirl" {"at" [5 0 0] "radius" 4 "strength" 25 "in" 8 "lift" 16 "height" 10 "drag" 0.5})
+```
+
 ## Many bodies: packs
 
 Each moving body costs YS a map in `phys-sync` and a draw command in `view`. With hundreds or
@@ -363,6 +392,7 @@ The helpers build these maps; you can also write them by hand:
 {"physics" "ray" "id" Q "from" P "to" P ...}
 {"physics" "area" "id" Q ...shape... "pos" P}
 {"physics" "time" "scale" S}           step by dt * S (0 stops)
+{"physics" "field" "id" F "kind" K ...}     K: pull, swirl, wind; "off" true stops it; spent: input.physics.spent [F ...]
 {"physics" "freeze" "ids" [ID ...]}    or "id" ID, or "all" true "except" [ID ...]; "on" false thaws
 {"physics" "snapshot" "name" N}        also "restore", "forget"
 {"physics" "record" "seconds" S}       0 stops

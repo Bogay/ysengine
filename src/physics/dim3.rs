@@ -59,6 +59,11 @@ mod dim {
         o.nums(&[q.x, q.y, q.z, q.w]);
     }
 
+    /// The way round `axis` (right-handed) at a point `out` from it.
+    pub fn around(axis: Vector, out: Vector) -> Vector {
+        axis.cross(out)
+    }
+
     pub fn write_vec(o: &mut Out, v: Vector) {
         o.nums(&[v.x, v.y, v.z]);
     }

@@ -141,6 +141,7 @@ defn phys-impl-sync(p dim bodies)::
   touching:: phys-impl-rows(phys-impl-touching get(p "moves" []))
   rewind:: get(p "rewind")
   broken:: get(p "broken" [])
+  spent:: get(p "spent" [])
 
 # A pack's new poses over its old ones: ids stay until the bodies change,
 # and an emptied pack goes.
@@ -180,6 +181,26 @@ defn phys-rewound?(s): get(get(s "physics" {}) "rewind") == "done"
 defn phys-broken(s): get(get(s "physics" {}) "broken" [])
 
 defn phys-broke?(s id): some(\(_ == id) phys-broken(s)) == true
+
+# A force field pushing every body in its reach, every step: kind "pull"
+# (toward at; negative strength pushes away), "swirl" (around an axis
+# through at, a tornado) or "wind" (along dir). strength is an acceleration
+# (units/s²), so heavy and light bodies move alike. opts: at, radius (none:
+# everywhere), falloff (linear, none, smooth), dir or axis, in and lift
+# (swirl: draw in toward the axis, lift along it), height, drag, layers,
+# life (seconds), grow and fade (seconds to come and go). Sent again with
+# the same id, it changes only the keys given.
+defn phys-field(id kind opts): merge(opts hash-map("physics" "field" "id" id "kind" kind))
+
+# Move or change a field by id: phys-field-set("hole" {"at" [0 2 0]}).
+defn phys-field-set(id opts): merge(opts hash-map("physics" "field" "id" id))
+
+defn phys-field-off(id): hash-map("physics" "field" "id" id "off" true)
+
+# The fields whose life ran out in the last step, by id; phys-spent?(s id) for one.
+defn phys-spent(s): get(get(s "physics" {}) "spent" [])
+
+defn phys-spent?(s id): some(\(_ == id) phys-spent(s)) == true
 
 # A pack (bodies added with "pack" name): {"ids" [...] "pos" [...] "rot"
 # [...]}, flat lists in the order the bodies were added. 3D: pos is x y z

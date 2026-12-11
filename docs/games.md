@@ -115,7 +115,8 @@
 - **`games/rampart`**: the physics stress game. A fort of 2,000 bricks and about 5,700
   welds built with the [structure](plugins/structure.md) package: four round towers and the
   walls between them. Space hurls a boulder from the camera, and the welds it overloads
-  snap. B rewinds 3 seconds, R builds the fort again. Every brick is packed, so YS does
+  snap. H opens a black hole over the courtyard and T sets a tornado on the far wall
+  (force fields, six seconds each). B rewinds 3 seconds, R builds the fort again. Every brick is packed, so YS does
   almost nothing per brick.
 - **`games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
   bodies' positions and quaternions; space tips the first one, a click throws a ball, T
