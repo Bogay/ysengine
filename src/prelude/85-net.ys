@@ -30,7 +30,10 @@ defn net-online?(x):
   boolean: (map?(x) && (map?(get(x "net")) || (contains?(x "tick") && net-players-input?(get(x "players")))))
 
 # The player this machine controls, counting from 0: env.net.me (0 offline).
-# Keep it in the state from init; view uses it to say which side is "you".
+# Keep the whole env.net in the state from init as "net" (net: env.net) and
+# call net-me(s): the desync check leaves out only state.net.me, so "me" kept
+# anywhere else differs between machines and every machine reports out of
+# sync from tick 1. view uses it to say which side is "you".
 # It is the only thing that differs between the machines, so never let it
 # change what update does. On a spectator's machine it reads 0 too (no
 # seat): ask net-watching? first before treating player 0 as "me".

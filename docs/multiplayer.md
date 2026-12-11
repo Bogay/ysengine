@@ -178,7 +178,11 @@ from a player's input, to check what `update` does with it
 ### What a game sees
 
 - `init(env)`: `env.net` is `{"me" n "players" n}`. Online games start with no save
-  slots, so every machine's `env` is the same apart from `me`. Their `save` effects
+  slots, so every machine's `env` is the same apart from `me`. Keep `env.net` in the
+  state as `"net"` (`net:: env.net`) and read the player number with `net-me(s)`:
+  the desync check skips only `state.net.me` and `state.net.watching`, so anything
+  else that differs between machines (`me` copied to a key of its own, say) desyncs
+  the game from tick 1. Their `save` effects
   still reach each player's own slots once the tick is settled (the game folder's
   `saves/` under `run --net`, the player's data folder in a bundle, `localStorage` in
   the browser), so the next offline start sees them in `env.saves`, and so does the

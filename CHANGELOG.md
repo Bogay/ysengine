@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Docs: where to keep `net-me`**: the net prelude's comment, docs/prelude/net.md and
+  docs/multiplayer.md ("What a game sees") now say to keep the whole `env.net` in the state as
+  `"net"` and call `net-me(s)`; a `"me"` kept anywhere else desyncs an online game from tick 1 (#468).
 - **A hint for the AssocEx compile error**: a file whose top level is several bare expressions
   (two `expect(...)` lines) still fails with Glojure's `missing method AssocEx`, as upstream does,
   but the message now names the file and says the likely cause and fix (`=>: expect(1 1)`), as
