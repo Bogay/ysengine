@@ -246,6 +246,21 @@ toward a position (with `motor-stiffness`, default 100), `motor-damping`
 
 `phys-unjoint(id)` removes a joint.
 
+### Joints that break
+
+`break-force` (newtons: mass times units per second squared) and `break-torque` make a joint
+break when it holds more than that in a step. It is removed, and on the next update
+`phys-broken(s)` lists its id (`phys-broke?(s id)` for one). A weld holding a 1 kg box
+under gravity 10 holds 10; give it `break-force` 30 and it holds three such boxes, and
+breaks when a fourth lands on them, or when something hits it hard. The force is the one the
+joint holds at the end of the step, so a sharp blow counts as much as it pushes then. A
+rewind (or `phys-restore`) to before a joint broke brings it back.
+
+```yaml
+# A wall of welded bricks that a hard hit knocks apart:
+fx: s phys-joint("w-3-4" "b3" "b4" {"kind" "fixed" "anchor-a" [0 0.5 0] "anchor-b" [0 -0.5 0] "break-force" 400})
+```
+
 ## Queries
 
 A query is answered after the next step, in the next `update`, under the id you give it:
@@ -313,7 +328,7 @@ The helpers build these maps; you can also write them by hand:
 {"physics" "set" "id" ID ...}
 {"physics" "push" "id" ID "impulse" V "force" V "at" P "spin" T "torque" T}
 {"physics" "remove" "id" ID}           or "ids" [ID ...]
-{"physics" "joint" "id" ID "a" A "b" B ...}
+{"physics" "joint" "id" ID "a" A "b" B ... "break-force" F "break-torque" T}   a broken joint: input.physics.broken [ID ...]
 {"physics" "unjoint" "id" ID}
 {"physics" "move" "id" ID "by" V ...}     ... "slope" "snap" "push" "ride"; the answer: input.physics.moves rows [id down up left right ground]
 {"physics" "ray" "id" Q "from" P "to" P ...}

@@ -1,0 +1,104 @@
+!ys-0
+
+# BRICKFALL: joints that break. A wall of bricks, each welded to the ones
+# beside and above it with a weld that breaks past BREAK newtons. Space
+# throws a heavy ball at the wall: the welds it loads too hard snap and the
+# wall comes apart around the hit, while the rest holds. B winds the last
+# two seconds back, welds and all. R builds the wall again.
+
+W =: 640
+H =: 360
+COLS =: 8
+ROWS =: 10
+BRICK =:: [1, 0.5, 0.6]
+BREAK =: 300
+HELP =:: 'space: throw   b: rewind   r: build again   left/right: turn'
+
+defn config()::
+  title: Brickfall
+  about: 'Breakable joints: a wall of welded bricks that a thrown ball knocks apart, weld by weld.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#1d2433'
+  engine: '0.3'
+  requires: [physics]
+
+defn brick-id(i j): str("b" i "-" j)
+
+# Odd rows are shifted half a brick, as a wall is laid.
+defn brick-x(i j): ((i - (COLS / 2)) + if(odd?(j) 0.5 0)) * BRICK.0
+
+defn brick(i j):
+  phys-add(brick-id(i j) {"shape" "box" "size" BRICK "density" 2 "friction" 0.8
+    "pos" [brick-x(i j) ((j + 0.5) * BRICK.1) 0]})
+
+# A weld from brick a to brick b, anchored at the point halfway between them.
+defn weld(a b off):
+  half =: mapv(\(_ / 2) off)
+  =>: phys-joint(str(a ">" b) a b {"kind" "fixed" "anchor-a" half "anchor-b" mapv(\(0 - _) half) "break-force" BREAK})
+
+# Each brick to the one on its right and the two above it (the rows overlap
+# by half a brick), so no two touching bricks are left unwelded.
+defn welds(i j):
+  right =: when(((i + 1) < COLS) weld(brick-id(i j) brick-id((i + 1) j) [BRICK.0 0 0]))
+  # Above: on an even row the bricks at i - 1 and i of the row above
+  # (shifted right), on an odd row those at i and i + 1.
+  k =: if(odd?(j) i (i - 1))
+  ups =: for([n [k (k + 1)] :when (((j + 1) < ROWS) && (n >= 0) && (n < COLS))] weld(brick-id(i j) brick-id(n (j + 1)) [(brick-x(n (j + 1)) - brick-x(i j)) BRICK.1 0]))
+  =>: concat(keep(identity [right]) ups)
+
+defn bricks(): for([j range(ROWS) i range(COLS)] vector(i j))
+
+defn build():
+  ground =: phys-add("ground" {"type" "fixed" "shape" "box" "size" [40 1 40] "pos" [0 -0.5 0] "friction" 0.9})
+  =>: concat([phys-world({"dim" 3 "gravity" [0 -9.81 0]}) ground phys-record(3)]
+    map(\(brick(first(_) second(_))) bricks()) mapcat(\(welds(first(_) second(_))) bricks()))
+
+defn init(env):
+  s =: hash-map("yaw" 0.35 "balls" 0 "broken" hash-set())
+  =>: apply(fx s build())
+
+defn cam(s): assoc(cam3-orbit([0 2.2 0] s.yaw 0.25 14) "fov" 45)
+
+# A ball from where the camera is, at the middle of the wall.
+defn throw-ball(s):
+  c =: cam(s)
+  from =: get(c "camera3d")
+  to =: vector(0 3.2 0)
+  dir =: v3-scale(v3-sub(to from) (1 / v3-dist(from to)))
+  id =: str("ball" s.balls)
+  ball =: phys-add(id {"shape" "ball" "radius" 0.35 "density" 30 "pos" v3-add(from v3-scale(dir 2)) "vel" v3-scale(dir 30)})
+  =>: fx(assoc(s "balls" (s.balls + 1)) ball)
+
+defn update(s in):
+  s =: phys-sync(s in)
+  # A set of weld ids: a rewind brings welds back and they break again
+  # as the ball hits again, so they are counted once.
+  s =: assoc(s "broken" into(s.broken phys-broken(s)))
+  turn =: (if(get(in.keys "right") 1 0) - if(get(in.keys "left") 1 0)) * in.dt
+  s =: assoc(s "yaw" (s.yaw + turn))
+  cond:
+    get(in.pressed "r"): apply(fx assoc(s "broken" hash-set() "balls" 0) build())
+    get(in.pressed "b"): fx(s phys-rewind(2 2))
+    get(in.pressed "space"): throw-ball(s)
+    else: s
+
+defn body-view(s id size color):
+  b =: phys-body(s id)
+  when b:
+    =>: hash-map("mesh" "cube" "pos" b.pos "rot" b.rot "scale" size "color" color)
+
+defn ball-view(s k):
+  b =: phys-body(s str("ball" k))
+  when b:
+    =>: hash-map("mesh" "sphere" "pos" b.pos "scale" [0.7 0.7 0.7] "color" "#d9dde8")
+
+defn view(s):
+  scene =: vector(cam(s) {"light3d" [-0.5 -1 -0.6] "ambient" "#4a5168"}
+    {"mesh" "cube" "pos" [0 -0.5 0] "scale" [40 1 40] "color" "#36404f"})
+  bricks =: keep(\(body-view(s brick-id(first(_) second(_)) BRICK if(odd?(second(_)) "#b5643c" "#c47448"))) bricks())
+  balls =: keep(partial(ball-view s) range(s.balls))
+  hud =: vector({"text" str(count(s.broken) " welds broken") "x" 16 "y" 14 "size" 2 "color" "#ffffff"}
+    {"text" HELP "x" 16 "y" 336 "size" 1 "color" "#a8b4d0"})
+  =>: concat(scene bricks balls hud)

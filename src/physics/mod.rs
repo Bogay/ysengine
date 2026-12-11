@@ -576,6 +576,55 @@ mod tests {
         assert!(((x * x + y * y).sqrt() - 30.0).abs() < 0.5, "swings on a 30 long rod: {last}");
     }
 
+    /// A weld holds a 1 kg box under gravity 10 (10 N) when it takes 15 N, and breaks at
+    /// once (reported in `broken`) when it takes only 5. A blow breaks it too, and a rewind to
+    /// before it broke brings it back.
+    #[test]
+    fn joints_break_past_their_force() {
+        let mut p = Physics::default();
+        let pair = |n: &str, force: f64| {
+            vec![
+                json!({"physics": "add", "id": format!("{n}-beam"), "type": "fixed", "shape": "box", "size": [1, 1, 1], "pos": [n.len() as f64 * 3.0, 5, 0]}),
+                json!({"physics": "add", "id": format!("{n}-box"), "shape": "box", "size": [1, 1, 1], "pos": [n.len() as f64 * 3.0, 4, 0]}),
+                json!({"physics": "joint", "id": n, "kind": "fixed", "a": format!("{n}-beam"), "b": format!("{n}-box"), "anchor-a": [0, -0.5, 0], "anchor-b": [0, 0.5, 0], "break-force": force}),
+            ]
+        };
+        let mut fx = vec![json!({"physics": "world", "dim": 3, "gravity": [0, -10, 0]}), json!({"physics": "record", "seconds": 2})];
+        fx.extend(pair("strong", 15.0));
+        fx.extend(pair("weak", 5.0));
+        assert!(p.apply(&fx).is_empty());
+        let mut broken = Vec::new();
+        let mut low = Value::Null;
+        for _ in 0..60 {
+            let r = report(&mut p, 1.0 / 60.0);
+            if let Some(b) = r.get("broken").and_then(|b| b.as_array()) {
+                broken.extend(b.iter().cloned());
+            }
+            if let Some(b) = r.get("bodies").and_then(|b| b.as_array()).and_then(|b| b.iter().find(|b| b[0] == "strong-box")) {
+                low = b.clone();
+            }
+        }
+        assert_eq!(broken, vec![json!("weak")], "only the weak weld breaks, once");
+        assert!(low.is_null() || (low[2].as_f64().unwrap() - 4.0).abs() < 0.05, "the strong one holds: {low}");
+        // A rock thrown into the strong one's box breaks it, and a rewind to before the
+        // throw brings the weld back, to break again.
+        p.apply(&[json!({"physics": "add", "id": "rock", "shape": "box", "size": [0.5, 0.5, 0.5], "density": 8, "pos": [14, 4, 0], "vel": [8, 2, 0]})]);
+        let hit = |p: &mut Physics| {
+            let mut broken = Vec::new();
+            for _ in 0..30 {
+                if let Some(b) = report(p, 1.0 / 60.0).get("broken").and_then(|b| b.as_array()) {
+                    broken.extend(b.iter().cloned());
+                }
+            }
+            broken
+        };
+        assert_eq!(hit(&mut p), vec![json!("strong")]);
+        p.apply(&[json!({"physics": "rewind", "seconds": 0.25, "speed": 4})]);
+        while report(&mut p, 1.0 / 60.0).get("rewind") != Some(&json!("done")) {}
+        assert_eq!(hit(&mut p), vec![json!("strong")], "the rewound weld breaks again");
+        assert!(!p.apply(&[json!({"physics": "joint", "id": "j", "a": "weak-beam", "b": "weak-box", "break-force": -1})]).is_empty());
+    }
+
     #[test]
     fn three_d_boxes_fall_on_a_ground() {
         let mut p = Physics::default();
