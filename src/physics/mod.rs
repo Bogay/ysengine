@@ -662,6 +662,12 @@ mod tests {
         assert_eq!(report(&mut p, 1.0 / 60.0)["packs"]["bricks"], json!({"pos": [], "rot": [], "ids": []}));
         assert!(report(&mut p, 1.0 / 60.0).get("packs").is_none(), "an emptied pack is forgotten");
         assert!(!p.apply(&[json!({"physics": "add", "id": "x", "pack": 3, "shape": "ball", "radius": 1})]).is_empty());
+        // A restore to before a pack had bodies reports it empty once, so the game drops it.
+        p.apply(&[json!({"physics": "snapshot", "name": "bare"}), json!({"physics": "add", "id": "r", "pack": "rocks", "shape": "ball", "radius": 1})]);
+        assert_eq!(report(&mut p, 1.0 / 60.0)["packs"]["rocks"]["ids"], json!(["r"]));
+        p.apply(&[json!({"physics": "restore", "name": "bare"})]);
+        assert_eq!(report(&mut p, 1.0 / 60.0)["packs"]["rocks"], json!({"pos": [], "rot": [], "ids": []}));
+        assert!(report(&mut p, 1.0 / 60.0).get("packs").is_none());
     }
 
     #[test]

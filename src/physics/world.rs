@@ -803,6 +803,10 @@ impl World {
         for p in n.packs.values_mut() {
             p.new_ids = true;
         }
+        // A pack `w` lacks (its bodies came after it) is reported once, empty, so the game drops it.
+        for name in self.packs.keys() {
+            n.packs.entry(name.clone()).or_insert(Pack { members: Vec::new(), new_ids: true });
+        }
         *self = n;
     }
 
