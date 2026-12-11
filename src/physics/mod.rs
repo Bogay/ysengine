@@ -868,6 +868,32 @@ mod tests {
         assert!(report(&mut p, 1.0 / 60.0).get("moves").is_some(), "a move sent before the restore still runs");
     }
 
+    /// A game sends `record` with the world, before the bodies: a rewind as far back as it goes
+    /// lands on a world that has them.
+    #[test]
+    fn a_rewind_to_the_start_keeps_bodies_added_after_record() {
+        let mut p = Physics::default();
+        p.apply(&[
+            json!({"physics": "world", "gravity": [0, 100]}),
+            json!({"physics": "record", "seconds": 3}),
+            json!({"physics": "add", "id": 1, "shape": "ball", "radius": 5, "pos": [0, 0]}),
+        ]);
+        for _ in 0..30 {
+            report(&mut p, 1.0 / 60.0);
+        }
+        p.apply(&[json!({"physics": "rewind", "seconds": 3, "speed": 10})]);
+        let mut last = Value::Null;
+        for _ in 0..20 {
+            last = report(&mut p, 1.0 / 60.0);
+            if last["rewind"] == "done" {
+                break;
+            }
+        }
+        assert_eq!(last["rewind"], "done");
+        assert_eq!(ball(&last).unwrap()[2].as_f64(), Some(0.0), "the ball is back where it started: {last}");
+        assert!(last.get("gone").is_none(), "nothing is gone: {last}");
+    }
+
     #[test]
     fn a_rewind_plays_back_and_lands_on_the_world_it_left() {
         let dt = 1.0 / 60.0;

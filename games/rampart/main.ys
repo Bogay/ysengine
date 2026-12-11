@@ -43,7 +43,7 @@ defn build():
   ground =: phys-add("ground" {"type" "fixed" "shape" "box" "size" [80 1 80] "pos" [0 -0.5 0] "friction" 0.9})
   =>: concat([phys-world({"dim" 3 "gravity" [0 -9.81 0]}) ground phys-record(4)] mapcat(tower range(4)) mapcat(wall range(4)))
 
-defn fresh(yaw):: {yaw:: yaw, boulders: 0, broken: 0, ms: 0}
+defn fresh(yaw):: {yaw:: yaw, boulders: 0, broken:: hash-set()}
 
 defn init(env): apply(fx fresh(0.5) build())
 
@@ -60,7 +60,10 @@ defn hurl(s):
 
 defn update(s in):
   s =: phys-sync(s in)
-  s =: assoc(s "broken" (s.broken + count(phys-broken(s))) "ms" ((0.95 * s.ms) + (0.05 * in.dt * 1000)))
+  # A set of weld ids, so a weld counts once; a rewind mends the welds,
+  # so the count starts again where it lands.
+  seen =: if(phys-rewound?(s) hash-set() s.broken)
+  s =: assoc(s "broken" into(seen phys-broken(s)))
   turn =: (if(get(in.keys "right") 1 0) - if(get(in.keys "left") 1 0)) * in.dt * 0.8
   s =: assoc(s "yaw" (s.yaw + turn))
   cond:
@@ -78,6 +81,6 @@ defn view(s):
   towers =: map(\(structure-view(s str("tower" _) {"scale" tb "color" "#a99a86"})) range(4))
   walls =: map(\(structure-view(s str("wall" _) {"scale" WALL.brick "color" "#b5643c"})) range(4))
   rocks =: phys-pack-meshes(s "boulders" {"mesh" "sphere" "scale" [1.4 1.4 1.4] "color" "#d9dde8"})
-  hud =: vector({"text" str(bodies(s) " bricks, " s.broken " welds broken") "x" 16 "y" 14 "size" 2 "color" "#ffffff"}
+  hud =: vector({"text" str(bodies(s) " bricks, " count(s.broken) " welds broken") "x" 16 "y" 14 "size" 2 "color" "#ffffff"}
     {"text" HELP "x" 16 "y" 516 "size" 1 "color" "#a8b4d0"})
   =>: concat(scene keep(identity concat(towers walls [rocks])) hud)

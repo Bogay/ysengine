@@ -131,8 +131,10 @@ struct Recorder {
 }
 
 impl Recorder {
-    fn new(keep: Real, now: World) -> Recorder {
-        Recorder { keep, frames: VecDeque::new(), next: 0, checkpoints: VecDeque::from([(0, Arc::new(now))]), since: 0.0 }
+    /// A recorder with no first checkpoint yet: the next tick takes it, once every effect of
+    /// this update (the bodies a game adds after `record`, say) is in the world.
+    fn new(keep: Real) -> Recorder {
+        Recorder { keep, frames: VecDeque::new(), next: 0, checkpoints: VecDeque::new(), since: 0.0 }
     }
 
     /// Seconds of world time from checkpoint step `at` to now.
@@ -341,7 +343,7 @@ impl World {
                 self.become_copy(&w);
                 // What was recorded happened after the snapshot: a rewind starts over from here.
                 if let Some(keep) = self.rec.as_ref().map(|r| r.keep) {
-                    self.rec = Some(Recorder::new(keep, self.bare()));
+                    self.rec = Some(Recorder::new(keep));
                 }
                 Ok(())
             }
@@ -358,7 +360,7 @@ impl World {
                     r.keep = keep;
                     r.trim();
                 } else {
-                    self.rec = Some(Recorder::new(keep, self.bare()));
+                    self.rec = Some(Recorder::new(keep));
                 }
                 Ok(())
             }
@@ -914,6 +916,11 @@ impl World {
     /// queued queries, and write what changed as JSON for `input.physics`.
     pub fn tick(&mut self, dt: f32) -> String {
         // A rewind plays in the game's time, whatever the world's own clock says; nothing steps meanwhile.
+        if self.rec.as_ref().is_some_and(|r| r.checkpoints.is_empty()) {
+            let now = Arc::new(self.bare());
+            let rec = self.rec.as_mut().unwrap();
+            rec.checkpoints.push_back((rec.next, now));
+        }
         let rewound = self.rewind_tick(dt);
         let rewinding = rewound.is_some();
         let dt = if rewinding { 0.0 } else { dt * self.time };
