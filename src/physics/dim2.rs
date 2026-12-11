@@ -40,6 +40,15 @@ mod dim {
         o.nums(&[t.x, t.y, rb.rotation().angle(), v.x, v.y, rb.angvel()]);
     }
 
+    pub fn write_pos(o: &mut Out, rb: &RigidBody) {
+        let t = rb.translation();
+        o.nums(&[t.x, t.y]);
+    }
+
+    pub fn write_rot(o: &mut Out, rb: &RigidBody) {
+        o.nums(&[rb.rotation().angle()]);
+    }
+
     pub fn write_vec(o: &mut Out, v: Vector) {
         o.nums(&[v.x, v.y]);
     }

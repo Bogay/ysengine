@@ -163,6 +163,7 @@ and the material:
 | `friction` | `0.5` | |
 | `restitution` (or `bounce`) | `0` | `1` bounces back as high |
 | `sensor` | `false` | detects overlaps (contacts) but nothing collides with it |
+| `pack` | none | a name: the body is reported with the others in that pack as flat lists, not by itself (see [Many bodies: packs](#many-bodies-packs)) |
 | `layers`, `mask` | all | collision layers 0-31: two shapes collide when each one's `layers` meets the other's `mask` |
 
 A body with several shapes lists them in `shapes`; each entry is a shape map
@@ -261,6 +262,34 @@ rewind (or `phys-restore`) to before a joint broke brings it back.
 fx: s phys-joint("w-3-4" "b3" "b4" {"kind" "fixed" "anchor-a" [0 0.5 0] "anchor-b" [0 -0.5 0] "break-force" 400})
 ```
 
+## Many bodies: packs
+
+Each moving body costs YS a map in `phys-sync` and a draw command in `view`. With hundreds or
+thousands of bodies (the bricks of a wall, rubble, a pile of crates) that is most of an
+update. Give such bodies a `pack` name and they stop coming one by one: `phys-body` doesn't
+know them. Instead `phys-pack(s name)` gives the whole pack as flat lists, in the order the
+bodies were added:
+
+- 3D: `{"pos" [x y z ...] "rot" [qx qy qz qw ...] "ids" [...]}`, three numbers and a
+  quaternion per body.
+- 2D: `{"pos" [x y ...] "rot" [angle ...] "ids" [...]}`.
+
+`phys-pack-meshes(s name cmd)` draws a 3D pack as one `meshes` batch (docs/3d.md, "Many
+objects"): `cmd` names the mesh and its shared `scale`, `color` and so on, and the pack
+gives every copy its place and turn. YS does nothing per body, so the cost of a pack is the
+physics step and the numbers it sends.
+
+```yaml
+# 2,000 crates, added once with "pack" "crates", drawn with one command:
+view: phys-pack-meshes(s "crates" {"mesh" "crate" "scale" [0.8 0.8 0.8]})
+```
+
+The pack is sent only on updates where one of its bodies moved (all of it then), and not
+while they all sleep. Its `ids` come again only when bodies join or leave it, and an emptied
+pack goes away. Removing, freezing, kicking and jointing a packed body work by id as for
+any other. Measured with 2,000 boxes falling onto a floor (desktop, no GPU): 9.0 ms per
+update drawn body by body, 4.7 ms as a pack, the same picture.
+
 ## Queries
 
 A query is answered after the next step, in the next `update`, under the id you give it:
@@ -338,6 +367,7 @@ The helpers build these maps; you can also write them by hand:
 {"physics" "snapshot" "name" N}        also "restore", "forget"
 {"physics" "record" "seconds" S}       0 stops
 {"physics" "rewind" "seconds" S "speed" K}   input.physics.rewind: seconds left, then "done"
+input.physics.packs: {name {"pos" [...] "rot" [...] "ids" [...]}}   packed bodies (ids only when they change)
 {"physics" "clear"}                    drop the world
 ```
 

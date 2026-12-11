@@ -49,6 +49,16 @@ mod dim {
         o.nums(&[t.x, t.y, t.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, s.x, s.y, s.z]);
     }
 
+    pub fn write_pos(o: &mut Out, rb: &RigidBody) {
+        let t = rb.translation();
+        o.nums(&[t.x, t.y, t.z]);
+    }
+
+    pub fn write_rot(o: &mut Out, rb: &RigidBody) {
+        let q = rb.rotation();
+        o.nums(&[q.x, q.y, q.z, q.w]);
+    }
+
     pub fn write_vec(o: &mut Out, v: Vector) {
         o.nums(&[v.x, v.y, v.z]);
     }
