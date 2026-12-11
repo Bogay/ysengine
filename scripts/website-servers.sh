@@ -19,8 +19,10 @@
 # TOML table per app NAME with `d1` (the database id) and `r2` (the bucket
 # name) of resources that already exist, so wrangler binds them as they are
 # instead of looking them up or making them by name; the API token then needs
-# no D1 permission (the Worker reaches its database through the binding). An
-# app it doesn't name keeps making its resources by name.
+# no D1 permission (the Worker reaches its database through the binding). They
+# reach `gay-server build` as GAY_WORKERS_D1 and GAY_WORKERS_R2, over the app's
+# own app.yaml `workers`; an app neither names keeps making its resources by
+# name.
 #
 # --var sets one more variable in app NAME's [vars] (repeatable), such as a
 # leaderboard's BOARDS.
@@ -71,41 +73,45 @@ for pair in "$@"; do
   dir=$out/$name
   worker=gay-$name
   rm -rf "$dir"
+  # The resources --resources names for it (empty: app.yaml's `workers`, or
+  # made by name on the first deploy).
+  if ! known=$(python3 - "$resources" "$name" <<'EOF'
+import os, sys, tomllib
+path, name = sys.argv[1:]
+known = {}
+if os.path.exists(path):
+    with open(path, 'rb') as f:
+        known = tomllib.load(f).get(name, {})
+print(known.get('d1', ''), known.get('r2', ''), sep='\t')
+EOF
+  ); then
+    warn "$name: can't read $resources, so the site has no $name"
+    continue
+  fi
+  IFS=$'\t' read -r d1 r2 <<< "$known"
+  # The Worker's name gay-NAME, its database named after it and its bucket
+  # gay-NAME-blobs, or the ids and bucket given (gay-server build checks them).
   # The wasm module is the same for every app: build it once.
-  if ! "$gs" build "$app" --target workers --out "$dir" ${wasm:+--wasm "$wasm"}; then
+  if ! GAY_WORKERS_NAME=$worker GAY_WORKERS_D1=$d1 GAY_WORKERS_R2=$r2 \
+      "$gs" build "$app" --target workers --out "$dir" ${wasm:+--wasm "$wasm"}; then
     warn "$name: gay-server build failed, so the site has no $name"
     continue
   fi
   [ -n "$wasm" ] || { wasm=$out/gay-server.wasm; cp "$dir/gay-server.wasm" "$wasm"; }
 
-  # The Worker's name, its database and bucket named after it, with no ids
-  # (or the ones --resources gives).
-  python3 - "$dir/wrangler.toml" "$worker" "$name" "$resources" ${vars[@]+"${vars[@]}"} <<'EOF'
-import json, os, re, sys, tomllib
-path, worker, name, resources = sys.argv[1:5]
-known = {}
-if os.path.exists(resources):
-    with open(resources, 'rb') as f:
-        known = tomllib.load(f).get(name, {})
-    # They go into wrangler.toml as quoted strings: ids and bucket names only.
-    if known.get('d1') and not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', str(known['d1'])):
-        sys.exit(f'{resources}: [{name}] d1 should be a database id (a UUID)')
-    if known.get('r2') and not re.fullmatch(r'[a-z0-9][a-z0-9-]{1,61}[a-z0-9]', str(known['r2'])):
-        sys.exit(f'{resources}: [{name}] r2 should be a bucket name')
+  # No database id (the build's placeholder): wrangler makes or finds the
+  # database by name.
+  python3 - "$dir/wrangler.toml" "$name" ${vars[@]+"${vars[@]}"} <<'EOF'
+import json, re, sys
+path, name = sys.argv[1:3]
 extra = {}
-for v in sys.argv[5:]:
+for v in sys.argv[3:]:
     app, _, kv = v.partition(':')
     key, eq, value = kv.partition('=')
     if app == name and eq and re.fullmatch(r'[A-Z_][A-Z0-9_]*', key):
         extra[key] = value
 t = open(path).read()
-t = re.sub(r'(?m)^name = ".*"$', f'name = "{worker}"', t, count=1)
-t = re.sub(r'(?m)^database_name = ".*"$', f'database_name = "{worker}"', t)
-if known.get('d1'):
-    t = re.sub(r'(?m)^database_id = ".*"$', f'database_id = "{known["d1"]}"', t)
-else:
-    t = re.sub(r'(?m)^database_id = ".*"\n', '', t)
-t = re.sub(r'(?m)^bucket_name = ".*"$', f'bucket_name = "{known.get("r2") or worker + "-blobs"}"', t)
+t = re.sub(r'(?m)^database_id = "00000000-0000-0000-0000-000000000000"\n', '', t)
 # A public demo, cleaned nightly: KEEP_DAYS goes in the [vars] build wrote
 # for app.yaml env, or a new one.
 keep = 'KEEP_DAYS = "1"  # the website\'s copy (scripts/website-servers.sh)\n'

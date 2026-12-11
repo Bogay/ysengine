@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **app.yaml `workers`**: `gay-server build --target workers` takes the Worker's name, its D1
+  database id and its R2 bucket from app.yaml `workers: {name, d1, r2}`, or from
+  `GAY_WORKERS_NAME`, `GAY_WORKERS_D1` and `GAY_WORKERS_R2` over it, so a deploy binds an existing
+  database by id (an API token scoped to named Workers can't look D1 databases up by name).
+  scripts/website-servers.sh passes backend/website/workers.toml's ids that way.
 - **Two new lint rules** (`suspicious`, warnings): `one-arg-call-as-fn` flags `conj(a)`, `merge(m)`
   and the like passed as the function of `update-in`, `swap!`, `map`, `reduce`, ..., where YS has
   no partial application and the call is just its argument; `float-index` flags `get`, `nth`,
