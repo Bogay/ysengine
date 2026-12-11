@@ -1,0 +1,120 @@
+!ys-0
+
+# CLEAVE: cutting meshes while the game runs (the slice plugin), and
+# dropping the pieces into physics as convex hulls.
+# Space: cut the biggest piece along a new slanted plane.
+# Left/right: turn the camera. R: start again.
+
+W =: 640
+H =: 360
+HELP =:: 'space: cut   left/right: turn   r: start again'
+STONE =:: [0.52, 0.5, 0.47, 1]
+INSIDE =:: [0.86, 0.74, 0.56, 1]
+
+defn config()::
+  title: Cleave
+  about: 'Mesh cutting with the slice plugin: space cuts the biggest piece, and the halves fall apart as physics bodies.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#1b2230'
+  engine: '0.3'
+  requires: [physics, slice]
+
+# A box of size [w h d] around the origin: 8 corners (corner k has x, y
+# and z from bits 1, 2 and 4) and 12 triangles, counter-clockwise from
+# outside. The engine gives it flat normals.
+defn corner(size k):
+  pick =: fn([bit n] if(zero?(bit-and(k bit)) (n * -0.5) (n * 0.5)))
+  =>: vector(pick(1 size.0) pick(2 size.1) pick(4 size.2))
+
+QUADS =:: [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [1, 3, 7, 5], [0, 4, 6, 2]]
+
+defn quad-tris(q): vector(q.0 q.1 q.2 q.0 q.2 q.3)
+
+defn box-mesh(size)::
+  positions:: vec(mapcat(partial(corner size) range(8)))
+  indices:: vec(mapcat(quad-tris QUADS))
+  colors:: vec(apply(concat repeat(8 STONE)))
+
+# A piece: its mesh (around its centre) uploaded under its id, and a body
+# made of the mesh's convex hulls.
+defn hull-shape(h): hash-map("shape" "hull" "points" h "friction" 0.7)
+
+defn piece-fx(id mesh at rot vel):
+  shapes =: map(hull-shape mesh-hulls(mesh {"max" 6 "resolution" 32}))
+  body =: phys-add(id {"pos" at "rot" rot "vel" vel "shapes" shapes "density" 2})
+  =>: vector(merge(mesh {"mesh-make" id}) body)
+
+defn setup():
+  floor =: phys-add("floor" {"type" "fixed" "shape" "box" "size" [14 1 14] "pos" [0 -0.5 0] "friction" 0.8})
+  block =: piece-fx("p0" box-mesh([2.4 1.4 1.4]) [0 1.2 0] [0 0 0 1] [0 0 0])
+  =>: concat([phys-world({"dim" 3 "gravity" [0 -9.81 0]}) floor] block)
+
+defn fresh(seed yaw)::
+  seed:: seed
+  yaw:: yaw
+  cuts: 0
+  pieces:: hash-map("p0" box-mesh([2.4 1.4 1.4]))
+
+defn init(env):
+  apply: fx fresh(env.seed 0.5) setup()
+
+defn cam(s): assoc(cam3-orbit([0 0.8 0] s.yaw 0.55 7) "fov" 50)
+
+defn mesh-free(id): hash-map("mesh-free" id)
+
+defn quat-conj(q): vector((0 - q.0) (0 - q.1) (0 - q.2) q.3)
+
+# The piece with the most triangles: the biggest, near enough.
+defn biggest(s): first(sort-by(fn([id] (0 - count(get-in(s.pieces [id "indices"])))) sort(keys(s.pieces))))
+
+# Cut n: a plane through the piece's centre, turned a golden angle from
+# the last, and slanted.
+defn cut-normal(n):
+  a =: n * 2.39996
+  =>: vector(det-cos(a) 0.45 det-sin(a))
+
+# One half of a cut piece as a new piece: where its centre is in the
+# world, pushed off the cut along the normal (away from the other half).
+defn half-fx(b half id push):
+  c =: mesh-center(half)
+  at =: v3-add(b.pos quat-rotate(b.rot c.center))
+  =>: piece-fx(id c.mesh at b.rot v3-add(b.vel push))
+
+defn cut(s):
+  id =: biggest(s)
+  b =: phys-body(s id)
+  if b:
+    then:
+      n =: cut-normal(s.cuts)
+      halves =: mesh-slice(get(s.pieces id) [0 0 0] quat-rotate(quat-conj(b.rot) n) {"cap-color" INSIDE})
+      fid =: str("p" ((2 * s.cuts) + 1))
+      bid =: str("p" ((2 * s.cuts) + 2))
+      front =: half-fx(b halves.front fid v3-scale(n 1.2))
+      back =: half-fx(b halves.back bid v3-scale(n -1.2))
+      ps =: assoc(dissoc(s.pieces id) fid mesh-center(halves.front).mesh bid mesh-center(halves.back).mesh)
+      st =: merge(s {"cuts" (s.cuts + 1) "pieces" ps})
+      =>: apply(fx st concat([phys-remove(id) mesh-free(id)] front back))
+    else: s
+
+defn update(s in):
+  s =: phys-sync(s in)
+  turn =: (if(get(in.keys "right") 1 0) - if(get(in.keys "left") 1 0)) * in.dt
+  s =: assoc(s "yaw" (s.yaw + turn))
+  cond:
+    get(in.pressed "r"): apply(fx fresh(s.seed s.yaw) concat(setup() map(mesh-free keys(s.pieces))))
+    get(in.pressed "space"): cut(s)
+    else: s
+
+defn piece-view(s id):
+  b =: phys-body(s id)
+  when b:
+    =>: hash-map("mesh" id "pos" b.pos "rot" b.rot)
+
+defn view(s):
+  scene =: vector(cam(s) {"light3d" [-0.5 -1 -0.35] "ambient" "#4a5468"}
+    {"mesh" "cube" "pos" [0 -0.5 0] "scale" [14 1 14] "color" "#34495e"})
+  hud =: vector({"text" str(count(s.pieces) " pieces") "x" 16 "y" 14 "size" 2 "color" "#ffffff"}
+    {"text" HELP "x" 16 "y" 336 "size" 1 "color" "#a8b4d0"})
+  =>: concat(scene keep(partial(piece-view s) sort(keys(s.pieces))) hud)

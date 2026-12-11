@@ -18,22 +18,20 @@
 # Needs two repository secrets (Settings > Secrets and variables > Actions):
 #   CLOUDFLARE_API_TOKEN   an API token with the "Edit Cloudflare Workers" template;
 #                          for the server apps, add "D1: Edit" to it too, and turn
-#                          on R2 once in the dashboard (fernreach-post keeps files there)
+#                          on R2 once in the dashboard (fernreach-post keeps files there);
+#                          an app whose database id is in backend/website/workers.toml
+#                          deploys without D1 permission
 #   CLOUDFLARE_ACCOUNT_ID  the account id from the Cloudflare dashboard
 # For the GitHub sign-in demo (backend/github-sign-in, the Worker
-# gay-github-sign-in), two more; without them the run skips that demo with a
-# warning:
+# gay-github-sign-in), two more, optional: the run puts them into the Worker as
+# its GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET secrets. Without them it still
+# deploys the demo, which keeps the secrets already set on the Worker (by hand
+# in the dashboard, or by `wrangler secret put`; set them as Secrets, not as
+# plain variables, which a deploy drops):
 #   GH_OAUTH_CLIENT_ID     the client ID of a GitHub OAuth App whose callback URL is
 #                          https://gay-github-sign-in.<your subdomain>.workers.dev/auth/github/callback
 #   GH_OAUTH_CLIENT_SECRET a client secret of that app
 #                          (GitHub refuses secret names that start with GITHUB_.)
-# and, while Bogay/gay-engine-examples is private, one more:
-#   EXAMPLES_DEPLOY_KEY    the private half of an SSH key whose public half is a
-#                          read-only deploy key of gay-engine-examples
-#                          (ssh-keygen -t ed25519 -N "" -f examples_key; add
-#                          examples_key.pub there under Settings > Deploy keys,
-#                          examples_key here). Without it the repo is cloned
-#                          over HTTPS with no sign-in, which works once it is public.
 name: Website
 
 on:
@@ -162,30 +160,16 @@ jobs:
           cargo build --release --locked -p gay-engine
           scripts/build-web.sh
 
-      # The examples repo uses SHA-256 object names; plain git handles that.
+      # The examples repo (public) uses SHA-256 object names; plain git handles that.
       - name: Clone gay-engine-examples
         if: inputs.galleries
         env:
-          KEY: ${{ secrets.EXAMPLES_DEPLOY_KEY }}
           REF: ${{ inputs.examples_ref }}
         run: |
           ex="$RUNNER_TEMP/examples"
-          if [ -n "$KEY" ]; then
-            install -d -m 700 ~/.ssh
-            (umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/examples_key")
-            # GitHub's published host key (docs: "GitHub's SSH key fingerprints").
-            echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$RUNNER_TEMP/known_hosts"
-            export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/examples_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
-            url=git@github.com:Bogay/gay-engine-examples.git
-            # Private: the gallery leaves out its links to the repo on GitHub.
-            echo "EXAMPLES_LINKS=--no-repo-links" >> "$GITHUB_ENV"
-          else
-            url=https://github.com/Bogay/gay-engine-examples
-          fi
           git init -q --object-format=sha256 "$ex"
-          git -C "$ex" fetch -q --depth 1 "$url" "$REF"
+          git -C "$ex" fetch -q --depth 1 https://github.com/Bogay/gay-engine-examples "$REF"
           git -C "$ex" checkout -q --detach FETCH_HEAD
-          rm -f "$RUNNER_TEMP/examples_key"
           echo "EX=$ex" >> "$GITHUB_ENV"
           echo "Examples: $(git -C "$ex" rev-parse --short HEAD) ($REF)." | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -243,9 +227,9 @@ jobs:
               python3 "$EX/tools/gallery.py" "$@"
             fi
           }
-          gallery --out "$PWD/out/galleries/examples" --kind game --site --smoke $EXAMPLES_LINKS 2>&1 \
+          gallery --out "$PWD/out/galleries/examples" --kind game --site --smoke 2>&1 \
             | tee gallery-games.log
-          gallery --out "$PWD/out/galleries/apps" --kind app --site --smoke $EXAMPLES_LINKS \
+          gallery --out "$PWD/out/galleries/apps" --kind app --site --smoke \
             --ge "gaugeloft=$EX/.engine/target/release/gay" 2>&1 | tee gallery-apps.log
           for k in games apps; do
             echo "${k^}: $(tail -2 gallery-$k.log | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -321,10 +305,11 @@ jobs:
       # own, with its D1 database (and R2 bucket) made on its first deploy, and
       # KEEP_DAYS=1 (a nightly clean-up). Their addresses join the relay's in
       # /servers.json. An app that fails is a warning: the site deploys without it.
-      # The GitHub sign-in demo deploys only with its OAuth app's secrets
-      # (GH_OAUTH_CLIENT_ID and GH_OAUTH_CLIENT_SECRET, above), which become the
-      # Worker's GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET secrets; a dry run
-      # always builds it.
+      # The GitHub sign-in demo always deploys; with GH_OAUTH_CLIENT_ID and
+      # GH_OAUTH_CLIENT_SECRET (above) the run also sets the Worker's
+      # GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET secrets, and otherwise keeps
+      # those already on the Worker (without any, its page says it has no
+      # GitHub app). PUBLIC_URL is set every time.
       - name: Server apps - wrangler deploy --dry-run
         if: inputs.servers && inputs.dry_run
         run: |
@@ -348,13 +333,10 @@ jobs:
             exit 1
           fi
           rustup target add wasm32-unknown-unknown
-          apps="cloud-saves=backend/cloud-saves live-board=backend/live-board htmx-todo=backend/htmx-todo leaderboard=backend/server-leaderboard"
+          apps="cloud-saves=backend/cloud-saves live-board=backend/live-board htmx-todo=backend/htmx-todo leaderboard=backend/server-leaderboard github-sign-in=backend/github-sign-in"
           oauth=()
           if [ -n "$GH_OAUTH_CLIENT_ID" ] && [ -n "$GH_OAUTH_CLIENT_SECRET" ]; then
-            apps="$apps github-sign-in=backend/github-sign-in"
             oauth=(--secret github-sign-in:GITHUB_CLIENT_ID=GH_OAUTH_CLIENT_ID --secret github-sign-in:GITHUB_CLIENT_SECRET=GH_OAUTH_CLIENT_SECRET)
-          else
-            echo "::warning::No GH_OAUTH_CLIENT_ID and GH_OAUTH_CLIENT_SECRET secrets, so the GitHub sign-in demo isn't deployed (see the top of .github/workflows/website.yml)."
           fi
           for a in gloamwell-hall quillmoot-server fernreach-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi

@@ -1710,6 +1710,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-slice"
+version = "0.3.0"
+dependencies = [
+ "gay-plugin",
+ "gay-ys",
+ "parry3d",
+]
+
+[[package]]
 name = "gay-spatial"
 version = "0.3.0"
 dependencies = [
@@ -1806,6 +1815,7 @@ dependencies = [
  "gay-markdown",
  "gay-nav",
  "gay-plugin",
+ "gay-slice",
  "gay-spatial",
  "gay-synth",
  "gay-table",

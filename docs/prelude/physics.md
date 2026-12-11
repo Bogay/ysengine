@@ -59,7 +59,65 @@ dropping the old one; without it, the first body gets a 2D world with no gravity
 | `gravity` | none | `[x y]` or `[x y z]`. The canvas's y grows down, so 2D gravity is usually `[0 900]`. |
 | `unit` | `1` | how long a typical object is, in your units. Rapier's tolerances scale with it, so a pixel game sets it to about the size of its sprites (say 32); a 3D game in metres keeps 1. |
 | `iterations` | `4` | solver iterations: more is stiffer (stacks, chains) and slower. |
+| `time` | `1` | how fast its clock runs; see [Time](#time-slow-motion-stop-freeze). |
 | `up` | against gravity | which way is up for `phys-move` (characters). |
+
+## Time: slow motion, stop, freeze
+
+The world's clock can run slower than the game's, or stop:
+
+- `phys-time(scale)`: each step is `input.dt * scale` from now on. `1` is normal, `0.2`
+  slow motion, `0` stops every body in place. Characters too: a `phys-move` while time
+  stands still doesn't move them, and in slow motion they go as far as you tell them (scale
+  `by` yourself to slow them too). `phys-world` takes the same as `"time"`.
+- `phys-freeze(ids)` (an id or a list) stops just those bodies where they are, in the air
+  or mid-spin, while the rest of the world goes on. A frozen body is a wall to the others.
+  Kicks it takes while frozen (`phys-impulse`, as if at its centre), and the `vel`, `spin`
+  or `type` a `phys-set` gives it, wait for the thaw; forces are dropped.
+- `phys-thaw(ids)` lets them go with the velocity they had, plus those kicks.
+- `phys-freeze-all(except)` freezes every body but the ids in `except` (the player and
+  what they carry), and `phys-thaw-all()` thaws them all: a time stop the player walks
+  through.
+
+Only dynamic and kinematic bodies freeze. All of it is an effect, so recordings, F2 time
+travel and online games stay in step.
+
+```yaml
+defn update(s in):
+  s =: phys-sync(s in)
+  =>:
+    cond:
+      in.pressed.t: fx(assoc(s "stopped" true) phys-freeze-all(["player"]))
+      in.released.t: fx(assoc(s "stopped" false) phys-thaw-all())
+      else: s
+```
+
+## Snapshots and rewind
+
+- `phys-snapshot(name)` keeps a copy of the whole world; `phys-restore(name)` puts it back in
+  the next step (bodies added since are reported gone, removed ones come back),
+  `phys-forget(name)` drops it. Snapshots go with the world through F2 time travel.
+- `phys-record(seconds)` starts keeping the last `seconds` of motion (`0` stops). Then
+  `phys-rewind(seconds)` plays the world backwards, bodies flying back along the paths they
+  took, and lands on the world as it was that long ago (to the nearest quarter second), from
+  where it goes on exactly as it did the first time. `phys-rewind(seconds speed)`: `2` plays
+  back twice as fast as it happened.
+- While a rewind plays the world does not step, its `phys-move`s are dropped and changes
+  made to it are lost when it lands. `phys-rewinding?(s)` is true meanwhile
+  (`phys-rewind-left(s)` gives the seconds to go), and `phys-rewound?(s)` on the update it lands.
+
+A recording keeps, per step, where the bodies that moved were, plus a copy of the world every
+quarter second: about 30 bytes per moving body per step, so 2,000 tumbling bodies over 3
+seconds take about 11 MB.
+
+```yaml
+defn init(env):
+  =>: fx({} phys-world({"dim" 3 "gravity" [0 -9.8 0]}) phys-record(4))
+
+defn update(s in):
+  s =: phys-sync(s in)
+  =>: if(in.pressed.b fx(s phys-rewind(3 2)) s)
+```
 
 ## Bodies
 
@@ -260,6 +318,11 @@ The helpers build these maps; you can also write them by hand:
 {"physics" "move" "id" ID "by" V ...}     ... "slope" "snap" "push" "ride"; the answer: input.physics.moves rows [id down up left right ground]
 {"physics" "ray" "id" Q "from" P "to" P ...}
 {"physics" "area" "id" Q ...shape... "pos" P}
+{"physics" "time" "scale" S}           step by dt * S (0 stops)
+{"physics" "freeze" "ids" [ID ...]}    or "id" ID, or "all" true "except" [ID ...]; "on" false thaws
+{"physics" "snapshot" "name" N}        also "restore", "forget"
+{"physics" "record" "seconds" S}       0 stops
+{"physics" "rewind" "seconds" S "speed" K}   input.physics.rewind: seconds left, then "done"
 {"physics" "clear"}                    drop the world
 ```
 
