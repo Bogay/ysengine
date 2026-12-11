@@ -85,7 +85,8 @@ http://localhost:8000/web/#pong ([web/README.md](web/README.md)).
 `pong` (real-time, online), `tumble` (2D physics), `cubes` (3D with glTF), `lantern` (2D
 lights), `widgets` (ui), `rig` (parent and child entities, IK) and more. See
 [docs/games.md](docs/games.md) for the full list. Bigger games and apps live in the
-separate gay-engine-examples repository.
+separate [gay-engine-examples](https://github.com/Bogay/gay-engine-examples) repository; play
+them on the [website](https://gay-engine-website.bogay.workers.dev/examples/).
 
 ## Documentation
 
