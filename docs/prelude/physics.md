@@ -59,7 +59,37 @@ dropping the old one; without it, the first body gets a 2D world with no gravity
 | `gravity` | none | `[x y]` or `[x y z]`. The canvas's y grows down, so 2D gravity is usually `[0 900]`. |
 | `unit` | `1` | how long a typical object is, in your units. Rapier's tolerances scale with it, so a pixel game sets it to about the size of its sprites (say 32); a 3D game in metres keeps 1. |
 | `iterations` | `4` | solver iterations: more is stiffer (stacks, chains) and slower. |
+| `time` | `1` | how fast its clock runs; see [Time](#time-slow-motion-stop-freeze). |
 | `up` | against gravity | which way is up for `phys-move` (characters). |
+
+## Time: slow motion, stop, freeze
+
+The world's clock can run slower than the game's, or stop:
+
+- `phys-time(scale)`: each step is `input.dt * scale` from now on. `1` is normal, `0.2`
+  slow motion, `0` stops every body in place (characters too: their `phys-move`s wait for
+  time to run again). `phys-world` takes the same as `"time"`.
+- `phys-freeze(ids)` (an id or a list) stops just those bodies where they are, in the air
+  or mid-spin, while the rest of the world goes on. A frozen body is a wall to the others.
+  Kicks it takes while frozen (`phys-impulse`), and the `vel`, `spin` or `type` a
+  `phys-set` gives it, wait for the thaw; forces are dropped.
+- `phys-thaw(ids)` lets them go with the velocity they had, plus those kicks.
+- `phys-freeze-all(except)` freezes every body but the ids in `except` (the player and
+  what they carry), and `phys-thaw-all()` thaws them all: a time stop the player walks
+  through.
+
+Only dynamic and kinematic bodies freeze. All of it is an effect, so recordings, F2 time
+travel and online games stay in step.
+
+```yaml
+defn update(s in):
+  s =: phys-sync(s in)
+  =>:
+    cond:
+      in.pressed.t: fx(assoc(s "stopped" true) phys-freeze-all(["player"]))
+      in.released.t: fx(assoc(s "stopped" false) phys-thaw-all())
+      else: s
+```
 
 ## Bodies
 
@@ -260,6 +290,8 @@ The helpers build these maps; you can also write them by hand:
 {"physics" "move" "id" ID "by" V ...}     ... "slope" "snap" "push" "ride"; the answer: input.physics.moves rows [id down up left right ground]
 {"physics" "ray" "id" Q "from" P "to" P ...}
 {"physics" "area" "id" Q ...shape... "pos" P}
+{"physics" "time" "scale" S}           step by dt * S (0 stops)
+{"physics" "freeze" "ids" [ID ...]}    or "id" ID, or "all" true "except" [ID ...]; "on" false thaws
 {"physics" "clear"}                    drop the world
 ```
 

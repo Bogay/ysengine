@@ -50,6 +50,25 @@ defn phys-ray(id from to & more):
 # Which bodies overlap a shape at "pos"? Next update: phys-area-hits(s id).
 defn phys-area(id opts): merge(opts {"physics" "area" "id" id})
 
+# How fast the world's time runs: 1 normal, 0.2 slow motion, 0 stopped.
+# Every body stops at 0, characters too; to stop the world around a few
+# bodies, freeze the rest instead (phys-freeze-all).
+defn phys-time(scale): hash-map("physics" "time" "scale" scale)
+
+# Freeze bodies (an id or a list of ids) where they are: they hang still
+# and others bump into them. Kicks given while frozen wait for the thaw.
+defn phys-freeze(ids): hash-map("physics" "freeze" "ids" phys-impl-ids(ids))
+
+# Thaw frozen bodies: they go on with the velocity they had.
+defn phys-thaw(ids): hash-map("physics" "freeze" "ids" phys-impl-ids(ids) "on" false)
+
+# Freeze every body but those in except (a list of ids).
+defn phys-freeze-all(except): hash-map("physics" "freeze" "all" true "except" except)
+
+defn phys-thaw-all(): hash-map("physics" "freeze" "all" true "on" false)
+
+defn phys-impl-ids(ids): if(sequential?(ids) ids vector(ids))
+
 # --- reading the world back
 
 defn phys-impl-body3(row)::
