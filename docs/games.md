@@ -102,6 +102,9 @@
   X plays a clip whose `target:` tracks swing the arm and ram the plow, and a shot that hits the
   rival flashes its `tint`, children and all. A second tank comes from `prefabs/tank.yaml` with
   its children.
+- **`games/cleave`**: mesh cutting with the [slice](slice.md) plugin. Space cuts the biggest
+  piece of a stone block along a new slanted plane; each half gets a capped cut face and falls
+  as a physics body made of convex hulls.
 - **`games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
   bodies' positions and quaternions; space tips the first one, a click throws a ball, T
   stops time (every body freezes, then thaws as it was) and B rewinds the last 2 seconds.
