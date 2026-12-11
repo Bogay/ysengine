@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A hint for the AssocEx compile error**: a file whose top level is several bare expressions
+  (two `expect(...)` lines) still fails with Glojure's `missing method AssocEx`, as upstream does,
+  but the message now names the file and says the likely cause and fix (`=>: expect(1 1)`), as
+  the `': '` error does (#415).
 - **GitHub sign-in demo**: backend/github-sign-in, the smallest site on the auth package
   (sign in with GitHub, see what the server keeps, sign out, "Forget me"; a nightly run with
   `KEEP_DAYS` forgets older accounts), with a browser test on both targets. The Website
