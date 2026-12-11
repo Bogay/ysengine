@@ -1,0 +1,127 @@
+!ys-0
+# ---- structure: walls and towers that break apart ----
+# Bricks welded to their neighbours (docs/plugins/structure.md). Each brick
+# is a 3D box body in the pack named after the structure, so it costs YS
+# nothing per brick: draw it with structure-view.
+#   fx(s structure-wall("keep" {"at" [0 0 0] "cols" 12 "rows" 8}))
+#   view: structure-view(s "keep" {"color" "#b5643c"})
+
+# The defaults every structure option falls back to.
+STRUCTURE-DEFAULTS =::
+  at: [0, 0, 0]
+  yaw: 0
+  brick: [1, 0.4, 0.5]
+  rows: 8
+  cols: 10
+  radius: 2.5
+  sides: 16
+  gap: 0.02
+  break-force: 600
+  density: 2
+  friction: 0.8
+
+# A straight wall in running bond (each row shifted half a brick), its
+# bottom middle at "at", turned "yaw" radians about y. Options: "cols",
+# "rows", "brick" [w h d], "gap", and the brick options (structure-fx).
+defn structure-wall(name opts={}):
+  o =: merge(STRUCTURE-DEFAULTS opts)
+  bricks =: for([j range(o.rows) i range(o.cols)] structure-impl-wall-brick(name o i j))
+  pairs =: for([j range(o.rows) i range(o.cols) n structure-impl-wall-next(o i j)] vector(structure-id(name i j) structure-id(name first(n) second(n))))
+  =>: structure-fx(name bricks pairs o)
+
+# A round tower: rings of "sides" bricks round "at" at "radius", each
+# ring turned half a brick from the one under it. Bricks are as wide as
+# the ring's side at their inner face (less "gap"); "brick" gives their
+# height and depth.
+defn structure-tower(name opts={}):
+  o =: merge(STRUCTURE-DEFAULTS opts)
+  bricks =: for([j range(o.rows) i range(o.sides)] structure-impl-tower-brick(name o i j))
+  pairs =: for([j range(o.rows) i range(o.sides) n structure-impl-tower-next(o i j)] vector(structure-id(name i j) structure-id(name first(n) second(n))))
+  =>: structure-fx(name bricks pairs o)
+
+# Any structure: bricks [{"id" "pos" [x y z] "yaw" a "size" [w h d]} ...]
+# and the pairs of brick ids to weld [[a b] ...]. Each weld sits halfway
+# between the two bricks' middles and breaks past "break-force" newtons.
+# Options: "break-force", "density", "friction", "pack" (default: name).
+defn structure-fx(name bricks pairs opts={}):
+  o =: merge(STRUCTURE-DEFAULTS opts)
+  by-id =: into(hash-map() map(\(vector(get(_ "id") _)) bricks))
+  pack =: get(o "pack" name)
+  adds =: map(\(structure-impl-add(pack o _)) bricks)
+  welds =: map(\(structure-impl-weld(o get(by-id first(_)) get(by-id second(_)))) pairs)
+  =>: concat(adds welds)
+
+defn structure-id(name i j): str(name "/" i "/" j)
+
+# All the structure's bricks as one batch: cmd's mesh (default "cube"),
+# color and the like; each brick's size is the structure's "brick".
+# Bricks of a tower are drawn at the size of its first one.
+defn structure-view(s name cmd={}):
+  phys-pack-meshes(s name merge({"mesh" "cube" "scale" get(cmd "scale" get(STRUCTURE-DEFAULTS "brick"))} cmd))
+
+# The size a tower's bricks are drawn at (pass as "scale" to structure-view).
+defn structure-tower-brick(opts={}):
+  o =: merge(STRUCTURE-DEFAULTS opts)
+  =>: vector(structure-impl-chord(o) o.brick.1 o.brick.2)
+
+# --- inside
+
+defn structure-impl-add(pack o b):
+  body =: hash-map("pack" pack "shape" "box" "size" get(b "size") "pos" get(b "pos") "rot" get(b "yaw"))
+  =>: phys-add(get(b "id") merge(body select-keys(o ["density" "friction"])))
+
+# [x z] turned by yaw (as a body's rot: x goes to [cos, -sin]).
+defn structure-impl-turn(x z yaw):
+  vector(((det-cos(yaw) * x) + (det-sin(yaw) * z)) ((det-cos(yaw) * z) - (det-sin(yaw) * x)))
+
+# A world offset d into a brick's own frame (the turn backward).
+defn structure-impl-local(d yaw):
+  t =: structure-impl-turn(d.0 d.2 (0 - yaw))
+  =>: vector(t.0 d.1 t.1)
+
+defn structure-impl-weld(o a b):
+  pa =: get(a "pos")
+  pb =: get(b "pos")
+  mid =: v3-scale(v3-add(pa pb) 0.5)
+  ea =: structure-impl-local(v3-sub(mid pa) get(a "yaw"))
+  eb =: structure-impl-local(v3-sub(mid pb) get(b "yaw"))
+  weld =: hash-map("kind" "fixed" "anchor-a" ea "anchor-b" eb "break-force" get(o "break-force"))
+  =>: phys-joint(str(get(a "id") ">" get(b "id")) get(a "id") get(b "id") weld)
+
+defn structure-impl-wall-brick(name o i j):
+  w =: o.brick.0
+  h =: o.brick.1
+  x =: ((i - ((o.cols - 1) / 2)) + if(odd?(j) 0.5 0)) * w
+  y =: (j + 0.5) * h
+  t =: structure-impl-turn(x 0 o.yaw)
+  pos =: vector((o.at.0 + t.0) (o.at.1 + y) (o.at.2 + t.1))
+  =>: hash-map("id" structure-id(name i j) "pos" pos "yaw" o.yaw "size" vector((w - o.gap) h o.brick.2))
+
+# The bricks a wall brick is welded to: the next in its row, and the two
+# over it (rows overlap by half a brick: on an even row those at i - 1 and
+# i of the row above, on an odd row i and i + 1).
+defn structure-impl-wall-next(o i j):
+  k =: if(odd?(j) i (i - 1))
+  right =: if(((i + 1) < o.cols) [[(i + 1) j]] [])
+  ups =: for([n [k (k + 1)] :when (((j + 1) < o.rows) && (n >= 0) && (n < o.cols))] vector(n (j + 1)))
+  =>: concat(right ups)
+
+# The ring's side at the bricks' inner face, so neighbours' inner corners
+# meet without overlapping.
+defn structure-impl-chord(o): (2 * (o.radius - (o.brick.2 / 2)) * det-sin(3.141592653589793 / o.sides)) - o.gap
+
+defn structure-impl-tower-brick(name o i j):
+  a =: ((2 * 3.141592653589793 * i) / o.sides) + if(odd?(j) (3.141592653589793 / o.sides) 0)
+  h =: o.brick.1
+  pos =: vector((o.at.0 + (o.radius * det-cos(a))) (o.at.1 + ((j + 0.5) * h)) (o.at.2 + (o.radius * det-sin(a))))
+  # The brick's long side runs along the ring.
+  =>: hash-map("id" structure-id(name i j) "pos" pos "yaw" (0 - (a + 1.5707963267948966))
+        "size" vector(structure-impl-chord(o) h o.brick.2))
+
+# Round the ring, the next brick (the last to the first), and the two over
+# it, as for a wall.
+defn structure-impl-tower-next(o i j):
+  n =: o.sides
+  k =: if(odd?(j) i (i - 1))
+  ups =: if(((j + 1) < o.rows) [[mod(k n) (j + 1)] [mod((k + 1) n) (j + 1)]] [])
+  =>: concat([[mod((i + 1) n) j]] ups)

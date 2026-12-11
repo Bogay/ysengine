@@ -1,0 +1,7 @@
+# A built-in plugin (docs/plugins/structure.md): walls and towers of bricks
+# welded together, that break apart under load. Needs physics.
+name: structure
+version: "0.1.0"
+engine: "0.3"
+kind: ys
+description: Breakable structures for 3D physics - walls and round towers of bricks, each welded to its neighbours with welds that snap past a force, packed so thousands of bricks cost YS almost nothing.

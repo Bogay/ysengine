@@ -112,6 +112,11 @@
   the welds it overloads snap, and what they held falls. B rewinds 2 seconds, welds and all.
   The bricks are two packs (one per row colour), drawn as two `meshes` batches with no YS
   work per brick.
+- **`games/rampart`**: the physics stress game. A fort of 2,000 bricks and about 5,700
+  welds built with the [structure](plugins/structure.md) package: four round towers and the
+  walls between them. Space hurls a boulder from the camera, and the welds it overloads
+  snap. B rewinds 3 seconds, R builds the fort again. Every brick is packed, so YS does
+  almost nothing per brick.
 - **`games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
   bodies' positions and quaternions; space tips the first one, a click throws a ball, T
   stops time (every body freezes, then thaws as it was) and B rewinds the last 2 seconds.

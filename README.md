@@ -110,7 +110,7 @@ them on the [website](https://gay-engine-website.bogay.workers.dev/examples/).
 | [docs/server.md](docs/server.md) | `gay-server`: HTTP APIs written in YS (routes as data, middleware, asks, tests) |
 | [docs/performance.md](docs/performance.md) | Measurements, profiling, flame graphs, traces, the regression check, soak tests |
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md), [docs/blender.md](docs/blender.md) | Plugins and packages, the LDtk, Aseprite and Blender importers |
-| [docs/plugins/](docs/plugins.md#built-in-plugins) | Built-in plugins a game loads with `requires: [name]`: hex grids, procgen, Yarn dialogue, avg stories, templates, HTML, SDF shapes, credits, cloud saves, accounts |
+| [docs/plugins/](docs/plugins.md#built-in-plugins) | Built-in plugins a game loads with `requires: [name]`: hex grids, procgen, Yarn dialogue, avg stories, templates, HTML, SDF shapes, breakable structures, credits, cloud saves, accounts |
 | [docs/spatial.md](docs/spatial.md), [docs/pathfinding.md](docs/pathfinding.md), [docs/synth.md](docs/synth.md), [docs/tui.md](docs/tui.md), [docs/table.md](docs/table.md), [docs/markdown.md](docs/markdown.md) | Native plugins: spatial hash, pathfinding, sound synthesis, terminal UIs, data tables, Markdown |
 | [docs/lsp.md](docs/lsp.md), [docs/lint.md](docs/lint.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), the lint and its rules, doc comments |
 | [docs/stability.md](docs/stability.md), [CHANGELOG.md](CHANGELOG.md) | What each version promises, file formats; every change a game author could notice |
