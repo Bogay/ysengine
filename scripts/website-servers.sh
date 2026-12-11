@@ -96,8 +96,12 @@ EOF
   build_vars=()
   env_names=" $(python3 - "$app/app.yaml" <<'EOF'
 import re, sys
-env = re.search(r'(?ms)^env:\s*\[([^\]]*)\]', open(sys.argv[1]).read())
-print(' '.join(re.split(r'[\s,]+', env.group(1).strip())) if env else '')
+text = open(sys.argv[1]).read()
+# env: [A, B] or a block list (env: then - A lines).
+flow = re.search(r'(?ms)^env:\s*\[([^\]]*)\]', text)
+block = re.search(r'(?m)^env:[ \t]*(?:#.*)?\n((?:[ \t]*-[ \t]*\S+[^\n]*\n?)+)', text)
+names = re.split(r'[\s,]+', flow.group(1).strip()) if flow else re.findall(r'(?m)^[ \t]*-[ \t]*([A-Za-z_][A-Za-z0-9_]*)', block.group(1)) if block else []
+print(' '.join(names))
 EOF
   ) "
   case $env_names in *" KEEP_DAYS "*) build_vars+=(--var KEEP_DAYS=1) ;; esac
