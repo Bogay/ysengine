@@ -97,6 +97,7 @@ client.
 | keep a crowd apart and move units along flow fields | `grid-separate` (spatial), `nav-move` (nav) | [docs/spatial.md](../spatial.md#keeping-a-crowd-apart), [docs/pathfinding.md](../pathfinding.md) |
 | hex grids | `hex-*` (config `requires: [hex]`) | [docs/plugins/hex.md](../plugins/hex.md) |
 | generated caves, rooms and scattered points | `procgen-*` (config `requires: [procgen]`) | [docs/plugins/procgen.md](../plugins/procgen.md) |
+| name a drawn stroke (a sigil, a swipe) | `gesture-*` (config `requires: [gesture]`) | [docs/plugins/gesture.md](../plugins/gesture.md) |
 | smooth 2D shapes (signed distance fields) and hit tests on them | `sdf-*` (config `requires: [sdf]`) | [docs/plugins/sdf.md](../plugins/sdf.md) |
 | boxes, overlaps and the mouse across a game's windows on the desktop | `window-*` (config `requires: [windows]`) | [docs/plugins/windows.md](../plugins/windows.md) |
 

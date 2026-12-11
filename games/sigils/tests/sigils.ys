@@ -1,0 +1,23 @@
+# Sigils tests: run with `gay test games/sigils`.
+
+s0 =: test-init(1)
+# A circle drawn with the mouse, then let go.
+defn circle-input(i):
+  a =: (i * 6.2831853) / 24
+  =>: hash-map("mouse" hash-map("x" (320 + (80 * clojure::math/cos(a))) "y" (180 + (80 * clojure::math/sin(a))) "down" true))
+drawn =: test-run(s0 concat(map(circle-input range(25)) [{"mouse" {"x" 400 "y" 180 "down" false}}]))
+# The same mouse path, with a square's corners.
+corners =:: [[250, 110], [390, 110], [390, 250], [250, 250], [250, 110]]
+defn side(a b): map(\(hash-map("mouse" hash-map("x" (a.0 + ((_ / 8) * (b.0 - a.0))) "y" (a.1 + ((_ / 8) * (b.1 - a.1))) "down" true))) range(8))
+square-in =: concat(mapcat(side corners rest(corners)) [{"mouse" {"x" 250 "y" 110 "down" false}}])
+squared =: test-run(s0 square-in)
+learned =: test-step(squared {"pressed" ["l"]})
+again =: test-run(learned square-in)
+
+=>: check(
+  expect("a circle is cast" get-in(drawn ["cast" "name"]) "circle")
+  truthy("where it was drawn" fn([c] (abs(c.0 - 320) < 5)) get-in(drawn ["cast" "at"]))
+  expect("a square is cast" get-in(squared ["cast" "name"]) "square")
+  expect("L learns it" get(learned "learned") 1)
+  expect("now it is your rune" get-in(again ["cast" "name"]) "rune")
+  truthy("the cast shows" seq test-view(drawn)))

@@ -1,0 +1,220 @@
+!ys-0
+
+# ---- gesture: name the shape of a drawn stroke ----
+# An optional package (docs/plugins/gesture.md). A stroke is a list of [x y]
+# points, as the mouse or a finger drew it (screen pixels, y down). The
+# recogniser is Protractor (Yang Li, CHI 2010): resample the stroke to
+# GESTURE-POINTS evenly spaced points, centre them, scale to unit length and
+# compare with each template by the angle between them, turning the stroke
+# up to "turn" radians to fit best.
+#   g =: gesture-step(get(s "gesture") in)      track the mouse / first finger
+#   m =: gesture-match(get(g "done"))           {"name" "circle" "score" 0.93}, or nil
+#   v =: gesture-view(g {"color" "#ffd38a"})    the stroke being drawn
+
+GESTURE-POINTS =: 32
+
+# Defaults of gesture-match's options.
+GESTURE-MIN-SCORE =: 0.8
+GESTURE-TURN =: 0.7854
+GESTURE-MIN-SIZE =: 24
+
+#------------------------------------------------------------------- capture
+
+# One step of the tracker g (nil to start): while down, the point p joins the
+# stroke (when it moved 2 px or more); the update it comes up, the stroke is
+# in "done" (for that update only). For any pointer: a stick-driven cursor,
+# say. Returns the new tracker {"drawing" bool "points" [...] "done" [...]}.
+defn gesture-feed(g p down):
+  was =: get(g "drawing" false)
+  pts =: get(g "points" vector())
+  if down:
+    then:
+      =>: hash-map("drawing" true "points" gesture-impl-add(was pts p))
+    else:
+      =>: if(was hash-map("drawing" false "points" vector() "done" pts) hash-map("drawing" false "points" vector()))
+
+defn gesture-impl-add(was pts p):
+  =>: if((was && seq(pts)) if((gesture-impl-dist(last(pts) p) >= 2) conj(pts p) pts) vector(p))
+
+# The tracker after this update's input: the first finger on the screen if
+# there is one, else the mouse with its button held.
+defn gesture-step(g in):
+  t =: first(get(in "touches" vector()))
+  m =: get(in "mouse" hash-map())
+  =>: if(t gesture-impl-touch(g t) gesture-feed(g vector(get(m "x" 0) get(m "y" 0)) get(m "down" false)))
+
+defn gesture-impl-touch(g t):
+  =>: gesture-feed(g vector(get(t "x") get(t "y")) not(get(t "released" false)))
+
+# The stroke being drawn as a polyline command (a list, empty while there is
+# none). opts: "color" ("#ffffff"), "width" (3).
+defn gesture-view(g opts):
+  pts =: get(g "points" vector())
+  line =: hash-map("polyline" pts "color" get(opts "color" "#ffffff") "width" get(opts "width" 3))
+  =>: if((count(pts) > 1) vector(line) vector())
+
+#------------------------------------------------------------------- matching
+
+# The best template for a stroke: {"name" n "score" s}, the score from 0 to 1
+# (1 the same shape), or nil when the stroke is too small, has too few
+# points, or nothing scores "min-score". templates: gesture-templates() (the
+# built-ins) or a map made with gesture-add. opts: "min-score" (0.8), "turn"
+# (radians the stroke may be turned to fit, 0.7854, an eighth of a
+# turn) and "min-size" (24 px across).
+defn gesture-match:
+  (pts): gesture-match(pts gesture-builtin nil)
+  (pts templates): gesture-match(pts templates nil)
+  (pts templates opts):
+    v =: gesture-impl-prepare(pts get(opts "min-size" GESTURE-MIN-SIZE))
+    =>: v && gesture-impl-best(v templates get(opts "turn" GESTURE-TURN) get(opts "min-score" GESTURE-MIN-SCORE))
+
+# Every template's score for a stroke, best first: [{"name" "score"} ...]
+# (empty when the stroke is too small). For tuning and debugging.
+defn gesture-scores:
+  (pts): gesture-scores(pts gesture-builtin nil)
+  (pts templates): gesture-scores(pts templates nil)
+  (pts templates opts):
+    v =: gesture-impl-prepare(pts get(opts "min-size" GESTURE-MIN-SIZE))
+    turn =: get(opts "turn" GESTURE-TURN)
+    =>: if(v gesture-impl-all(v templates turn) vector())
+
+defn gesture-impl-all(v templates turn):
+  scored =: map(fn([e] hash-map("name" key(e) "score" gesture-impl-score-of(v val(e) turn))) templates)
+  =>: vec(sort-by(fn([m] (0 - get(m "score"))) scored))
+
+defn gesture-impl-best(v templates turn min-score):
+  best =: first(gesture-impl-all(v templates turn))
+  =>: when((best && (get(best "score") >= min-score)) best)
+
+# A template's score: the best of its shapes.
+defn gesture-impl-score-of(v shapes turn):
+  =>: reduce(max 0 map(\(gesture-impl-score(v _ turn)) shapes))
+
+# Protractor: the angle between two prepared strokes once the first is
+# turned (within turn) to fit the second, as 1 (the same) to 0 (a right
+# angle or worse).
+defn gesture-impl-score(v t turn):
+  ab =: gesture-impl-ab(v t)
+  theta =: clamp(clojure::math/atan2(ab.1 ab.0) (0 - turn) turn)
+  sim =: clamp(((ab.0 * clojure::math/cos(theta)) + (ab.1 * clojure::math/sin(theta))) -1 1)
+  =>: clamp((1 - (clojure::math/acos(sim) / 1.5707963)) 0 1)
+
+# Protractor's a (the dot product) and b (the cross terms) of two strokes.
+defn gesture-impl-ab(v t):
+  loop [i 0 a 0 b 0]:
+    if (i >= count(v)):
+      then: vector(a b)
+      else:
+        vx =: nth(v i)
+        vy =: nth(v (i + 1))
+        tx =: nth(t i)
+        ty =: nth(t (i + 1))
+        recur: (i + 2) (a + ((vx * tx) + (vy * ty))) (b + ((vx * ty) - (vy * tx)))
+
+#------------------------------------------------------------------- templates
+
+# A template map with one more shape for name (a stroke, as drawn), kept
+# with any it has: draw the same sigil a few ways to make it easier to hit.
+# Start from gesture-templates() to keep the built-ins, or {} for only yours.
+defn gesture-add(templates name pts):
+  v =: gesture-impl-prepare(pts 0)
+  =>: if(v update-in(templates [name] \(conj(vec(_) v))) templates)
+
+# The built-in templates: circle, triangle, square, star (five points, drawn
+# without lifting), zigzag (a Z), v, caret (^) and line (across), each from
+# any corner and either way round.
+defn gesture-templates(): gesture-builtin
+
+defn gesture-impl-builtin():
+  circle =: gesture-impl-closed(gesture-impl-ring(16) 4)
+  triangle =: gesture-impl-closed([[0.5 0] [1 0.87] [0 0.87]] 3)
+  square =: gesture-impl-closed([[0 0] [1 0] [1 1] [0 1]] 4)
+  star =: gesture-impl-closed(gesture-impl-star() 5)
+  zigzag =: gesture-impl-open([[0 0] [1 0] [0 1] [1 1]])
+  vee =: gesture-impl-open([[0 0] [0.5 1] [1 0]])
+  caret =: gesture-impl-open([[0 1] [0.5 0] [1 1]])
+  line =: gesture-impl-open([[0 0] [1 0]])
+  =>: hash-map("circle" circle "triangle" triangle "square" square "star" star "zigzag" zigzag "v" vee "caret" caret "line" line)
+
+# n points round a circle, starting at the top.
+defn gesture-impl-ring(n):
+  mapv _ range(n):
+    fn(i):
+      a =: ((i * 6.2831853) / n) - 1.5707963
+      =>: vector(clojure::math/cos(a) clojure::math/sin(a))
+
+# A pentagram's corners in the order one draws it.
+defn gesture-impl-star():
+  ring =: gesture-impl-ring(5)
+  =>: mapv(\(nth(ring _)) [0 2 4 1 3])
+
+# A closed shape through corners, from `starts` evenly spaced places along
+# it, each both ways round.
+defn gesture-impl-closed(corners starts):
+  n =: count(corners)
+  step =: quot(n starts)
+  paths =: mapv(\(gesture-impl-loop-from(corners (_ * step))) range(starts))
+  =>: gesture-impl-both-ways(paths)
+
+defn gesture-impl-loop-from(corners k):
+  turned =: vec(concat(drop(k corners) take(k corners)))
+  =>: conj(turned first(turned))
+
+defn gesture-impl-open(corners): gesture-impl-both-ways([corners])
+
+defn gesture-impl-both-ways(paths):
+  =>: vec(keep(\(gesture-impl-prepare(_ 0)) concat(paths map(\(vec(reverse(_))) paths))))
+
+#------------------------------------------------------------------- strokes
+
+defn gesture-impl-dist(a b):
+  dx =: b.0 - a.0
+  dy =: b.1 - a.1
+  =>: clojure::math/sqrt((dx * dx) + (dy * dy))
+
+defn gesture-impl-length(pts):
+  =>: reduce(+ 0 map(gesture-impl-dist pts rest(pts)))
+
+defn gesture-impl-size(pts):
+  xs =: map(first pts)
+  ys =: map(second pts)
+  =>: max((apply(max xs) - apply(min xs)) (apply(max ys) - apply(min ys)))
+
+# A stroke as Protractor compares it: GESTURE-POINTS points evenly spaced
+# along it, centred on their mean and scaled to unit length, flat
+# [x0 y0 x1 y1 ...]. nil for a stroke under min-size across or of fewer than
+# two points.
+defn gesture-impl-prepare(pts min-size):
+  ok =: (count(pts) >= 2) && (gesture-impl-length(pts) > 0) && (gesture-impl-size(pts) >= min-size)
+  =>: when(ok gesture-impl-unit(gesture-impl-centre(gesture-impl-resample(pts GESTURE-POINTS))))
+
+# n points evenly spaced along the stroke ($1's resample).
+defn gesture-impl-resample(pts n):
+  gap =: gesture-impl-length(pts) / (n - 1)
+  loop [out vector(first(pts)) prev first(pts) i 1 acc 0]:
+    if ((i >= count(pts)) || (count(out) >= n)):
+      then: vec(take(n concat(out repeat(n last(pts)))))
+      else:
+        q =: nth(pts i)
+        d =: gesture-impl-dist(prev q)
+        if (((acc + d) >= gap) && (d > 0)):
+          then:
+            np =: gesture-impl-towards(prev q ((gap - acc) / d))
+            recur: conj(out np) np i 0
+          else:
+            recur: out q (i + 1) (acc + d)
+
+defn gesture-impl-towards(a b t):
+  =>: vector((a.0 + (t * (b.0 - a.0))) (a.1 + (t * (b.1 - a.1))))
+
+defn gesture-impl-centre(pts):
+  n =: count(pts)
+  cx =: reduce(+ 0 map(first pts)) / n
+  cy =: reduce(+ 0 map(second pts)) / n
+  =>: vec(mapcat(\(vector((first(_) - cx) (second(_) - cy))) pts))
+
+defn gesture-impl-unit(flat):
+  mag =: clojure::math/sqrt(reduce(+ 0 map(* flat flat)))
+  =>: when((mag > 0) mapv(\(_ / mag) flat))
+
+gesture-builtin =: gesture-impl-builtin()

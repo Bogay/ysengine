@@ -53,7 +53,8 @@ Yarn Spinner's script language from a game's `dialogue/*.yarn` files, and
 [avg](plugins/avg.md) plays adventure stories built and verified by avgc from
 `story/*.ir.json`, [template](plugins/template.md) fills text with data from
 `{{ }}` templates, [html](plugins/html.md) writes HTML as YAML data, Pug-style
-(both also in gay-server apps), and [sdf](plugins/sdf.md) draws 2D shapes kept as data
+(both also in gay-server apps), [gesture](plugins/gesture.md) names the shape of a stroke
+drawn with the mouse or a finger (circle, star, zigzag, or shapes of your own), and [sdf](plugins/sdf.md) draws 2D shapes kept as data
 (signed distance fields, smoothly joined) and measures them for hit tests, and
 [credits](plugins/credits.md) is a credits screen listing every third-party part the
 game ships with and its licence, and [windows](plugins/windows.md) has helpers for games with several windows (boxes on the desktop, overlaps, shrinking windows), and [cloud-save](plugins/cloud-save.md) keeps save slots

@@ -1,0 +1,82 @@
+!ys-0
+
+# The gesture package: strokes drawn the way a player would (any size, any
+# start, a little wobble) are named; tiny or shapeless ones aren't.
+
+# Points along corners (x y in 0..1) scaled to size px at [x0 y0], k points
+# per side, each nudged by a wobble of w px.
+defn path(corners size k w):
+  sides =: map(vector corners rest(corners))
+  pts =: mapcat(fn([sd] map(\(side-point(sd (_ / k))) range(k))) sides)
+  all =: concat(pts [last(corners)])
+  =>: vec(map-indexed(fn([i p] vector((100 + (p.0 * size) + (w * clojure::math/sin(i * 1.7))) (80 + (p.1 * size) + (w * clojure::math/cos(i * 2.3))))) all))
+
+defn side-point(sd t):
+  a =: sd.0
+  b =: sd.1
+  =>: vector((a.0 + (t * (b.0 - a.0))) (a.1 + (t * (b.1 - a.1))))
+
+# A circle from the right-hand side, clockwise on screen (y down), radius r.
+defn circle(r n start):
+  mapv _ range((n + 1)):
+    fn(i):
+      a =: start + ((i * 6.2831853) / n)
+      =>: vector((200 + (r * clojure::math/cos(a))) (150 + (r * clojure::math/sin(a))))
+
+defn name-of(pts): get(gesture-match(pts) "name")
+
+circ =: circle(60 40 0)
+circ-back =: vec(reverse(circle(40 30 1)))
+tri =: path([[0.5 0] [1 0.87] [0 0.87] [0.5 0]] 120 8 2)
+tri-from-left =: path([[0 0.87] [0.5 0] [1 0.87] [0 0.87]] 80 8 2)
+sq =: path([[1 1] [0 1] [0 0] [1 0] [1 1]] 90 8 2)
+star =: path([[0.5 0] [0.8 0.95] [0.03 0.36] [0.97 0.36] [0.2 0.95] [0.5 0]] 150 6 2)
+zig =: path([[0 0] [1 0] [0 1] [1 1]] 100 8 1)
+vee =: path([[0 0] [0.5 1] [1 0]] 70 8 1)
+caret =: path([[0 1] [0.5 0] [1 1]] 70 8 1)
+line =: path([[1 0.1] [0 0]] 200 10 1)
+tiny =: circle(5 20 0)
+scrawl =:: [[0, 0], [40, 3], [2, 30], [44, 80], [10, 5], [90, 60], [30, 90], [0, 40]]
+
+# The tracker: mouse down, two moves, up.
+g1 =: gesture-step(nil {"mouse" {"x" 10 "y" 10 "down" true}})
+g2 =: gesture-step(g1 {"mouse" {"x" 11 "y" 10 "down" true}})
+g3 =: gesture-step(g2 {"mouse" {"x" 30 "y" 12 "down" true}})
+g4 =: gesture-step(g3 {"mouse" {"x" 30 "y" 12 "down" false}})
+g5 =: gesture-step(g4 {"mouse" {"x" 30 "y" 12 "down" false}})
+t1 =: gesture-step(nil {"touches" [{"id" 0 "x" 5 "y" 6 "pressed" true}] "mouse" {"x" 0 "y" 0 "down" false}})
+t2 =: gesture-step(t1 {"touches" [{"id" 0 "x" 50 "y" 6 "released" true}]})
+
+# A template of one's own: an S, drawn once.
+ess =: path([[1 0] [0 0] [0 0.5] [1 0.5] [1 1] [0 1]] 60 6 0)
+mine =: gesture-add(gesture-templates() "s" ess)
+only-mine =: gesture-add({} "s" ess)
+ess2 =: path([[1 0] [0 0] [0 0.5] [1 0.5] [1 1] [0 1]] 140 9 3)
+
+=>: check(
+  expect("a circle" name-of(circ) "circle")
+  expect("a circle the other way, from elsewhere" name-of(circ-back) "circle")
+  expect("a triangle" name-of(tri) "triangle")
+  expect("a triangle from a corner" name-of(tri-from-left) "triangle")
+  expect("a square from the bottom right" name-of(sq) "square")
+  expect("a star" name-of(star) "star")
+  expect("a zigzag" name-of(zig) "zigzag")
+  expect("a v" name-of(vee) "v")
+  expect("a caret" name-of(caret) "caret")
+  expect("a line, right to left" name-of(line) "line")
+  truthy("scores run 0 to 1" fn([m] ((get(m "score") > 0.8) && (get(m "score") <= 1))) gesture-match(circ))
+  expect("too small to tell" gesture-match(tiny) nil)
+  expect("a scrawl is nothing" gesture-match(scrawl) nil)
+  expect("one point is nothing" gesture-match([[3 4]]) nil)
+  expect("scores list every template, best first" count(gesture-scores(circ)) count(gesture-templates()))
+  expect("min-score can be lowered" get(gesture-match(scrawl gesture-templates() {"min-score" 0}) "name") get(first(gesture-scores(scrawl)) "name"))
+  expect("a stroke being drawn" get(g3 "points") [[10 10] [30 12]])
+  expect("still drawing, nothing done" [get(g3 "drawing") get(g3 "done")] [true nil])
+  expect("let go and the stroke is done" get(g4 "done") [[10 10] [30 12]])
+  expect("done for one update" [get(g5 "done") get(g5 "points")] [nil []])
+  expect("a finger draws too" get(t2 "done") [[5 6]])
+  expect("the trail as a polyline" gesture-view(g3 {"color" "#f00"}) [{"polyline" [[10 10] [30 12]] "color" "#f00" "width" 3}])
+  expect("no trail when idle" gesture-view(g5 {}) [])
+  expect("a template of your own" get(gesture-match(ess2 mine) "name") "s")
+  expect("only yours" keys(only-mine) ["s"])
+  expect("not a circle by your S" get(gesture-match(circ only-mine) "name") nil))
