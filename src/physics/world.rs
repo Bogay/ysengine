@@ -949,7 +949,6 @@ impl World {
         Ok(())
     }
 
-    /// A copy without the snapshots, recording or rewind: what a snapshot or checkpoint keeps.
     /// Start a force field, change one (only the keys given; `life` given starts its clock
     /// again), or stop it with `off: true`.
     fn field(&mut self, m: &Map<String, Value>) -> Result<(), String> {
@@ -1019,6 +1018,7 @@ impl World {
         }
     }
 
+    /// A copy without the snapshots, recording or rewind: what a snapshot or checkpoint keeps.
     fn bare(&self) -> World {
         let mut w = self.clone_parts();
         w.snaps.clear();
