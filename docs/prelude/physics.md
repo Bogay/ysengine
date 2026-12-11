@@ -235,7 +235,7 @@ other unless `collide: true`.
 | `kind` | Fields |
 |---|---|
 | `hinge` (default) | turns freely around the anchor. `limits: [lo hi]` in radians, a motor (below). 3D: `axis` (default `[0 1 0]`) |
-| `fixed` | glues the two together |
+| `fixed` | glues the two together, turned as they are when joined |
 | `slider` | moves only along `axis`; `limits` in units, a motor |
 | `rope` | keeps the anchors at most `length` apart |
 | `spring` | pulls toward `length` apart with `stiffness` (100) and `damping` (1) |
