@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Regex literals keep `+` in a character class**: `/[*+]/` and `/[-*+]/` match `+` again. The
+  front end drops the `+` of a possessive quantifier (`*+`, `?+`, `++`, `{2}+`) only after a real
+  quantifier now, not inside `[...]` or after an escaped character such as `\*+` (#463).
 - **GitHub sign-in demo**: backend/github-sign-in, the smallest site on the auth package
   (sign in with GitHub, see what the server keeps, sign out, "Forget me"; a nightly run with
   `KEEP_DAYS` forgets older accounts), with a browser test on both targets. The Website
