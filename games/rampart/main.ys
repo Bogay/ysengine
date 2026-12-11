@@ -3,13 +3,18 @@
 # RAMPART: a fort of about 2,000 bricks and 6,000 welds (the structure
 # package), the physics stress game. Four round towers and the walls
 # between them. Space hurls a boulder from the camera at the fort; welds it
-# overloads snap and what they held comes down. B rewinds 3 seconds.
+# overloads snap and what they held comes down. H opens a black hole over
+# the courtyard and T sets a tornado on the near wall (force fields, for 6
+# seconds). B rewinds 3 seconds.
 # Left/right turn the camera, R builds the fort again. The HUD shows the
 # bodies, welds broken and the update's time.
 
 W =: 960
 H =: 540
-HELP =:: 'space: hurl a boulder   b: rewind   r: build again   left/right: turn'
+HELP =:: 'space: hurl a boulder   h: black hole   t: tornado   b: rewind   r: build again   left/right: turn'
+LIFE =: 6
+HOLE =:: {at: [0, 11, 0], radius: 18, strength: 30, drag: 1.2, grow: 1, fade: 1}
+TWISTER =:: {at: [0, 0, -6], radius: 5, strength: 30, in: 12, lift: 22, height: 16, drag: 0.8, grow: 1, fade: 1}
 BRICK =:: [0.9, 0.4, 0.5]
 HALF =: 6
 TOWER =:: {radius: 2.4, sides: 20, rows: 22, brick: [1, 0.4, 0.35], break-force: 250}
@@ -43,7 +48,7 @@ defn build():
   ground =: phys-add("ground" {"type" "fixed" "shape" "box" "size" [80 1 80] "pos" [0 -0.5 0] "friction" 0.9})
   =>: concat([phys-world({"dim" 3 "gravity" [0 -9.81 0]}) ground phys-record(4)] mapcat(tower range(4)) mapcat(wall range(4)))
 
-defn fresh(yaw):: {yaw:: yaw, boulders: 0, broken:: hash-set()}
+defn fresh(yaw):: {yaw:: yaw, boulders: 0, broken:: hash-set(), fields: {}}
 
 defn init(env): apply(fx fresh(0.5) build())
 
@@ -58,6 +63,21 @@ defn hurl(s):
   rock =: phys-add(id {"pack" "boulders" "shape" "ball" "radius" 0.7 "density" 40 "pos" v3-add(from v3-scale(dir 3)) "vel" v3-scale(dir 34)})
   =>: fx(assoc(s "boulders" (s.boulders + 1)) rock)
 
+# Start a field for LIFE seconds; s.fields keeps how long each has run, for the view.
+defn field(s id kind opts):
+  f =: phys-field(id kind merge(opts {"life" LIFE}))
+  =>: fx(assoc-in(s ["fields" id] 0) f)
+
+# Age the fields with the world (not while a rewind plays; a rewind takes 3
+# seconds off them, and drops one it goes back past).
+defn age-fields(s in):
+  back =: if(phys-rewound?(s) 3 0)
+  dt =: if(phys-rewinding?(s) 0 in.dt)
+  aged =: into({} map(\(vector(first(_) ((second(_) + dt) - back))) s.fields))
+  =>: assoc(s "fields" into({} filter(live? aged)))
+
+defn live?([_ age]): (age >= 0) && (age < LIFE)
+
 defn update(s in):
   s =: phys-sync(s in)
   # A set of weld ids, so a weld counts once; a rewind mends the welds,
@@ -65,8 +85,10 @@ defn update(s in):
   seen =: if(phys-rewound?(s) hash-set() s.broken)
   s =: assoc(s "broken" into(seen phys-broken(s)))
   turn =: (if(get(in.keys "right") 1 0) - if(get(in.keys "left") 1 0)) * in.dt * 0.8
-  s =: assoc(s "yaw" (s.yaw + turn))
+  s =: assoc(age-fields(s in) "yaw" (s.yaw + turn))
   cond:
+    get(in.pressed "h"): field(s "hole" "pull" HOLE)
+    get(in.pressed "t"): field(s "twister" "swirl" TWISTER)
     get(in.pressed "r"): apply(fx fresh(s.yaw) build())
     get(in.pressed "b"): fx(s phys-rewind(3 2))
     get(in.pressed "space"): hurl(s)
@@ -80,7 +102,17 @@ defn view(s):
     {"mesh" "cube" "pos" [0 -0.5 0] "scale" [80 1 80] "color" "#36404f"})
   towers =: map(\(structure-view(s str("tower" _) {"scale" tb "color" "#a99a86"})) range(4))
   walls =: map(\(structure-view(s str("wall" _) {"scale" WALL.brick "color" "#b5643c"})) range(4))
+  marks =: keep(\(field-view(s _)) keys(s.fields))
   rocks =: phys-pack-meshes(s "boulders" {"mesh" "sphere" "scale" [1.4 1.4 1.4] "color" "#d9dde8"})
   hud =: vector({"text" str(bodies(s) " bricks, " count(s.broken) " welds broken") "x" 16 "y" 14 "size" 2 "color" "#ffffff"}
     {"text" HELP "x" 16 "y" 516 "size" 1 "color" "#a8b4d0"})
-  =>: concat(scene keep(identity concat(towers walls [rocks])) hud)
+  =>: concat(scene keep(identity concat(towers walls [rocks] marks)) hud)
+
+# How strong a field looks: up over its first second, down over its last.
+defn field-power(age): clamp(min(age (LIFE - age)) 0 1)
+
+defn field-view(s id):
+  p =: field-power(get(s.fields id))
+  if id == "hole":
+    hash-map("mesh" "sphere" "pos" HOLE.at "scale" vector((1.6 * p) (1.6 * p) (1.6 * p)) "color" "#05030a")
+    hash-map("mesh" "cylinder" "pos" [0 8 -6] "scale" vector((4 * p) 16 (4 * p)) "color" vector(0.75 0.8 0.9 (0.25 * p)))

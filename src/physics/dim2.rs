@@ -49,6 +49,11 @@ mod dim {
         o.nums(&[rb.rotation().angle()]);
     }
 
+    /// The way round at a point `out` from the middle: +x turns toward +y (the plane has one axis).
+    pub fn around(_axis: Vector, out: Vector) -> Vector {
+        Vector::new(-out.y, out.x)
+    }
+
     pub fn write_vec(o: &mut Out, v: Vector) {
         o.nums(&[v.x, v.y]);
     }
