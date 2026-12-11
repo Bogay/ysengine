@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Website galleries in the site's own design**: backend/website draws /examples/ and /apps/
+  with its layout from gay-engine-examples' `tools/gallery.ys --site` output (now a
+  `gallery.json` instead of a page), with a page per game: its frame, controls, Open in studio,
+  Source and its friction log. The header lists Games, Apps and Servers. The Website workflow
+  builds the galleries before it exports, so export's link check covers them.
 - **One leaderboard: backend/server-leaderboard.** **Breaking:** backend/ys-leaderboard (the
   hand-built Worker with its own wasm crate and JavaScript shim, which sent the whole board
   through YS on every score) is gone. backend/server-leaderboard has the same API and rules,
