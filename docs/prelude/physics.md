@@ -67,12 +67,13 @@ dropping the old one; without it, the first body gets a 2D world with no gravity
 The world's clock can run slower than the game's, or stop:
 
 - `phys-time(scale)`: each step is `input.dt * scale` from now on. `1` is normal, `0.2`
-  slow motion, `0` stops every body in place (characters too: their `phys-move`s wait for
-  time to run again). `phys-world` takes the same as `"time"`.
+  slow motion, `0` stops every body in place. Characters too: a `phys-move` while time
+  stands still doesn't move them, and in slow motion they go as far as you tell them (scale
+  `by` yourself to slow them too). `phys-world` takes the same as `"time"`.
 - `phys-freeze(ids)` (an id or a list) stops just those bodies where they are, in the air
   or mid-spin, while the rest of the world goes on. A frozen body is a wall to the others.
-  Kicks it takes while frozen (`phys-impulse`), and the `vel`, `spin` or `type` a
-  `phys-set` gives it, wait for the thaw; forces are dropped.
+  Kicks it takes while frozen (`phys-impulse`, as if at its centre), and the `vel`, `spin`
+  or `type` a `phys-set` gives it, wait for the thaw; forces are dropped.
 - `phys-thaw(ids)` lets them go with the velocity they had, plus those kicks.
 - `phys-freeze-all(except)` freezes every body but the ids in `except` (the player and
   what they carry), and `phys-thaw-all()` thaws them all: a time stop the player walks

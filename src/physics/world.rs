@@ -451,7 +451,7 @@ impl World {
         let h = self.handle(m)?;
         let rb = &mut self.pw.bodies[h];
         if let Some(f) = self.frozen.get_mut(&key(h)) {
-            // A frozen body keeps its kicks for when it thaws (as its velocity then); forces need time, so they wait out the freeze.
+            // A frozen body keeps its kicks for when it thaws (as velocity, at its centre); a force acts over a step, so it is dropped.
             if let Some(i) = get(m, "impulse") {
                 let i = dim::vec(i).ok_or("bad impulse")?;
                 let mass = rb.mass();
