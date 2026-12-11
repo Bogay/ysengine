@@ -1,0 +1,33 @@
+{{#extends layout}}
+{{#block title}}{{game.title}} · {{kind.heading}} · GAY Engine{{/block}}
+{{#block description}}{{game.blurb}}{{/block}}
+{{#block body}}
+<main class="play">
+<nav class="crumbs"><a href="{{root}}">&larr; {{kind.title}}</a>
+<span class="step"><a href="{{prev.page}}" title="{{prev.title}}">&lsaquo; {{prev.title}}</a> · <a href="{{next.page}}" title="{{next.title}}">{{next.title}} &rsaquo;</a></span></nav>
+<h1>{{game.title}}{{#if game.genre}} <span class="chip">{{game.genre}}</span>{{/if}}</h1>
+{{#if game.blurb}}<p class="lede">{{game.blurb}}</p>{{/if}}
+{{#if game.broken}}
+<p class="note">Not playable on this build of the engine: it didn't start in the gallery's check.</p>
+{{else}}
+<div class="frame"><iframe id="game" title="{{game.title}}" {{#if game.live}}data-src{{else}}src{{/if}}="{{game.play}}" data-online="{{game.online}}" data-servers="{{game.online_servers}}" allow="fullscreen; gamepad; autoplay"></iframe></div>
+<p class="bar">
+{{#if game.controls}}<span class="controls">{{game.controls}}</span>{{/if}}
+<button class="button" id="full" type="button">Fullscreen</button>
+<a class="button" id="tab" href="{{game.play}}" target="_blank" rel="noopener" data-online="{{game.online}}" data-servers="{{game.online_servers}}">New tab</a>
+{{#if game.studio_url}}<a class="button" href="{{game.studio_url}}" title="Its code and files in the browser studio, to read and change as it runs">Open in studio</a>{{/if}}
+{{#if game.source}}<a class="button" href="{{game.source}}">Source</a>{{/if}}
+</p>
+<p class="tests online" data-online="{{game.online}}" data-servers="{{game.online_servers}}" hidden></p>
+{{/if}}
+{{#if game.tests}}<p class="tests"><b>Tests:</b> {{game.tests}}</p>{{/if}}
+{{#if friction}}
+<section class="md friction">
+{{{friction}}}
+{{#if game.friction_url}}<p class="edit"><a href="{{game.friction_url}}">FRICTION.md on GitHub</a></p>{{/if}}
+</section>
+{{/if}}
+</main>
+<script src="/gallery.js" defer></script>
+{{/block}}
+{{/extends}}

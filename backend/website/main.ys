@@ -20,6 +20,10 @@ routes =::
 - [GET, /,        home]
 - [GET, /docs/,   docs-index]
 - [GET, /docs/*,  doc]
+- [GET, /examples/,      games-page]
+- [GET, /examples/:name, game-page]
+- [GET, /apps/,          apps-page]
+- [GET, /apps/:name,     app-page]
 
 # The templates, parsed once: content/views/layout.html is "layout".
 views =:
@@ -167,6 +171,100 @@ defn nav(here):
       for [p g.pages]:
         assoc(p 'current' (p.name == section))
 
+# --- The example games and apps -------------------------------------------
+
+# The Website workflow builds Bogay/gay-engine-examples with its
+# `tools/gallery.ys --site` and puts each gallery's cards and friction logs in
+# content/gallery/<examples|apps>/ (gallery.json, friction/<name>.md), and the
+# games' web exports and screenshots in public/<examples|apps>/ (games/<name>/,
+# shots/). Without them (a local checkout) the pages say so.
+EXAMPLES-REPO =: 'https://github.com/Bogay/gay-engine-examples'
+
+KINDS =::
+  examples:
+    heading: Example games
+    title: Games
+    nav: games
+    intro: >-
+      Small, complete games built with GAY Engine the way an outside developer
+      would, each testing a part of the engine. Pick one to play it here; its
+      friction log says what building it showed about the engine.
+  apps:
+    heading: Example apps
+    title: Apps
+    nav: apps
+    intro: >-
+      Not only games: tools and apps built with GAY Engine the way an outside
+      developer would, each testing a part of the engine. Pick one to run it
+      here; its friction log says what building it showed about the engine.
+
+# A friction log's links: relative ones go to the file on GitHub when the
+# gallery has the repo's address, and lose their address when it hasn't.
+defn friction-links(card html):
+  base =: card.friction_url
+  clojure::string/replace html LINK:
+    fn(m):
+      url =: m.2
+      keep =: (url == '') || clojure::string/starts-with?(url '#') || re-find(/^[a-zA-Z][a-zA-Z0-9+.-]*:/ url)
+      cond:
+        keep: m.0
+        base:
+          dir =: subs(base 0 (clojure::string/last-index-of(base '/') + 1))
+          =>: str('<' m.1 '=' QUOTE dir url QUOTE)
+        else: str('<' m.1 '=' QUOTE QUOTE)
+
+defn has-content?(path):
+  boolean: some(\(_ == path) content-paths(path))
+
+# A gallery, or nil when this build has none: {kind games engine examples},
+# each game with its page and its files' addresses on the site.
+defn gallery(kind):
+  path =: str('content/gallery/' kind '/gallery.json')
+  when has-content?(path):
+    g =: json/load(content-file(path))
+    root =: str('/' kind '/')
+    at =: \(when(_ str(root _)))
+    games =:
+      vec:
+        for [c g.games]:
+          merge c:
+            hash-map('page' str(root c.name) 'play' at(c.play) 'shot' at(c.shot)
+                     'studio_url' when(c.studio str('/repl/?open=' url-encode(str(root c.studio))))
+                     'online_servers' clojure::string/join(' ' or(c.servers []))
+                     'online' c.online 'live' boolean(c.online || seq(c.servers)))
+    =>: assoc(g 'games' games)
+
+defn gallery-view(req kind):
+  k =: get(KINDS kind)
+  g =: gallery(kind)
+  html: view('gallery' hash-map(k.nav true 'kind' k 'gallery' g 'count' count(g.games)))
+
+defn gallery-pages(kind):
+  map: \(get(_ 'page')) gallery(kind).games
+
+defn games-page(req): gallery-view(req 'examples')
+defn apps-page(req): gallery-view(req 'apps')
+
+# A game's page: its frame, controls and links, and its friction log.
+defn play-html(kind games i):
+  k =: get(KINDS kind)
+  card =: nth(games i)
+  n =: count(games)
+  path =: str('content/gallery/' kind '/' card.friction)
+  friction =:
+    when card.friction && has-content?(path):
+      friction-links card: get(md-page(content-file(path)) 'html')
+  html: view('play' hash-map(k.nav true 'kind' k 'root' str('/' kind '/') 'game' card 'friction' friction
+                             'prev' nth(games mod((i - 1) n)) 'next' nth(games mod((i + 1) n))))
+
+defn play-view(req kind):
+  games =: gallery(kind).games
+  i =: first(keep-indexed(\(when((get(_2 'name') == req.params.name) _1)) games))
+  if i: play-html(kind games i) not-found(req)
+
+defn game-page(req): play-view(req 'examples')
+defn app-page(req): play-view(req 'apps')
+
 # --- Handlers -------------------------------------------------------------
 
 defn home(req):
@@ -188,4 +286,8 @@ defn not-found(req):
 # For gay-server export: the pages to write (it follows links from them too).
 # /404.html is the page static hosts send for a path they don't have.
 defn export-paths():
-  concat: vector('/' '/docs/' '/404.html') map(\(_.url) vals(pages))
+  concat:
+    vector('/' '/docs/' '/404.html' '/examples/' '/apps/')
+    map(\(_.url) vals(pages))
+    gallery-pages('examples')
+    gallery-pages('apps')

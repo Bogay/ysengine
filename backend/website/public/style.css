@@ -89,3 +89,35 @@ footer p { margin: 0; }
   .toc { float: none; width: auto; margin: 0 0 16px; }
 }
 @media (max-width: 520px) { .top { flex-wrap: wrap; row-gap: 4px; } .links { gap: 14px; font-size: 14px; } .hero { padding-top: 40px !important; } .side { columns: 1; } }
+
+/* The example galleries (/examples/, /apps/) and a game's page. */
+.gallery, .play { max-width: 1180px; margin: 0 auto; padding: 32px 24px 48px; }
+.gallery h1, .play h1 { margin: 8px 0 8px; font-size: clamp(30px, 4vw, 40px); line-height: 1.15; letter-spacing: -0.02em; }
+.gallery .lede, .play .lede { font-size: 17px; margin: 0 0 24px; }
+.shots { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+.shots li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+.shots .pic { display: block; aspect-ratio: 16 / 9; background: var(--dark); border-bottom: 1px solid var(--line); }
+.shots .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.shots .pic span { display: flex; height: 100%; align-items: center; justify-content: center; color: #a9a5b8; }
+.shots .pic:hover img { opacity: 0.85; }
+.shots .body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.shots h2 { margin: 0; font-size: 19px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.shots h2 a { color: var(--ink); text-decoration: none; }
+.shots p { margin: 0; }
+.shots .actions { margin-top: auto; padding-top: 8px; gap: 8px; }
+.shots .button, .play .button { padding: 6px 14px; font-size: 15px; }
+.chip { font-size: 12px; font-weight: 500; color: var(--soft); border: 1px solid var(--line); border-radius: 99px; padding: 0 8px; white-space: nowrap; }
+.tests { color: var(--soft); font-size: 14px; }
+.tests b { color: var(--ink); }
+.note { color: var(--soft); font-size: 14px; }
+.built { color: var(--soft); font-size: 14px; margin-top: 24px; }
+.crumbs { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 15px; }
+.crumbs a { text-decoration: none; }
+.frame { background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; max-height: 78vh; margin: 0 auto; }
+.frame iframe { display: block; width: 100%; height: 100%; border: 0; }
+.play .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.play .bar .controls { flex: 1; min-width: 220px; color: var(--soft); font-size: 14px; }
+.play button.button { font: inherit; font-size: 15px; cursor: pointer; }
+.friction { max-width: 52em; margin-top: 32px; }
+.friction { border-top: 1px solid var(--line); padding-top: 8px; }
+.friction h1 { font-size: 28px; letter-spacing: -0.01em; }
