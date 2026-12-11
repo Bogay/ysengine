@@ -760,6 +760,21 @@ mod tests {
     }
 
     #[test]
+    fn a_snapshot_keeps_no_queued_moves_and_a_restore_keeps_this_updates() {
+        let mut p = falling();
+        p.apply(&[
+            json!({"physics": "add", "id": "me", "type": "character", "shape": "ball", "radius": 5, "pos": [50, 0]}),
+            json!({"physics": "move", "id": "me", "by": [1, 0]}),
+            json!({"physics": "snapshot", "name": "a"}),
+        ]);
+        report(&mut p, 1.0 / 60.0);
+        p.apply(&[json!({"physics": "restore", "name": "a"})]);
+        assert!(report(&mut p, 1.0 / 60.0).get("moves").is_none(), "the snapshot's queued move is not run again");
+        p.apply(&[json!({"physics": "move", "id": "me", "by": [1, 0]}), json!({"physics": "restore", "name": "a"})]);
+        assert!(report(&mut p, 1.0 / 60.0).get("moves").is_some(), "a move sent before the restore still runs");
+    }
+
+    #[test]
     fn a_rewind_plays_back_and_lands_on_the_world_it_left() {
         let dt = 1.0 / 60.0;
         let mut p = world2();

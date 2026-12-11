@@ -716,16 +716,20 @@ impl World {
         w.rec = None;
         w.rewind = None;
         w.changed.clear();
+        // Moves and queries queued this update belong to the world that goes on, not to the copy.
+        w.moves.clear();
+        w.queries.clear();
         w
     }
 
     /// Become a copy of `w` (a snapshot or checkpoint), keeping this world's snapshots, recording
-    /// and pending queries. Every body is reported again, and those `w` lacks as gone.
+    /// and pending moves and queries. Every body is reported again, and those `w` lacks as gone.
     fn become_copy(&mut self, w: &World) {
         let mut n = w.clone_parts();
         n.snaps = std::mem::take(&mut self.snaps);
         n.rec = self.rec.take();
         n.queries = std::mem::take(&mut self.queries);
+        n.moves = std::mem::take(&mut self.moves);
         n.gone = std::mem::take(&mut self.gone);
         for (id, h) in &self.bodies {
             if !n.bodies.contains_key(id) && let Some(v) = self.ids.get(&key(*h)) {

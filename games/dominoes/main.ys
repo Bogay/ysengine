@@ -10,7 +10,7 @@ W =: 640
 H =: 360
 COUNT =: 24
 SIZE =:: [0.16, 1, 0.5]
-HELP =:: 'space: tip   click: throw   t: stop time   b: rewind   left/right: turn   r: reset'
+HELP =:: 'space: tip  click: throw  t: stop time  b: rewind  arrows: turn  r: reset'
 
 defn config()::
   title: Dominoes
