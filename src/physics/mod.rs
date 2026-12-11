@@ -1037,4 +1037,30 @@ mod tests {
             assert!(!p.apply(&[bad.clone()]).is_empty(), "{bad}");
         }
     }
+
+    /// A weld holds two bodies at the turn they had when joined: two boxes turned 0.5
+    /// radians apart stay so, and a weld that holds only their weight doesn't break.
+    #[test]
+    fn welds_keep_the_turn_bodies_have() {
+        let mut p = Physics::default();
+        assert!(p.apply(&[
+            json!({"physics": "world", "dim": 3, "gravity": [0, -10, 0]}),
+            json!({"physics": "add", "id": "a", "type": "fixed", "shape": "box", "size": [1, 1, 1], "pos": [0, 5, 0]}),
+            json!({"physics": "add", "id": "b", "shape": "box", "size": [1, 1, 1], "pos": [0, 4, 0], "rot": 0.5}),
+            json!({"physics": "joint", "id": "w", "kind": "fixed", "a": "a", "b": "b", "anchor-a": [0, -0.5, 0], "anchor-b": [0, 0.5, 0], "break-force": 20}),
+        ])
+        .is_empty());
+        let mut last = Value::Null;
+        let mut broken = Vec::new();
+        for _ in 0..60 {
+            let r = report(&mut p, 1.0 / 60.0);
+            if let Some(b) = r.get("bodies").and_then(|b| b.as_array()).and_then(|b| b.iter().find(|b| b[0] == "b")) {
+                last = b.clone();
+            }
+            broken.extend(r.get("broken").and_then(|b| b.as_array()).cloned().unwrap_or_default());
+        }
+        assert!(broken.is_empty(), "held");
+        // A turn of 0.5 about y: the quaternion's y is sin(0.25).
+        assert!(last.is_null() || (last[5].as_f64().unwrap() - 0.25f64.sin()).abs() < 1e-3, "kept its turn: {last}");
+    }
 }

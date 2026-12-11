@@ -871,6 +871,12 @@ impl World {
         if let Some(p) = get(m, "anchor-b") {
             j.set_local_anchor2(dim::vec(p).ok_or("bad anchor-b")?);
         }
+        if matches!(kind, "fixed" | "weld") {
+            // A weld holds the two at the turn they have now (its frame on b is turned by
+            // b's rotation back to a's), rather than turning them to face the same way.
+            let (ra, rb) = (*self.pw.bodies[a].rotation(), *self.pw.bodies[b].rotation());
+            j.local_frame2.rotation = rb.inverse() * ra;
+        }
         j.set_contacts_enabled(flag(m, "collide").unwrap_or(false));
         if let Some(ax) = axis {
             if let Some(l) = get(m, "limits").and_then(arr) {
