@@ -24,6 +24,24 @@ const REALIZE: &[&str] = &[
 /// it: `\(if(a b c) d)` is `((if a b c) d)`.
 const NOT_FNS: &[&str] = &["if", "if-not", "when", "when-not", "do", "let", "cond", "case", "println", "say", "prn", "print", "swap!", "reset!", "def"];
 
+/// Calls that take a function, and the argument it is: `map(f xs)`,
+/// `update-in(m ks f)`.
+const FN_ARG: &[(&str, usize)] = &[
+    ("map", 1), ("mapv", 1), ("filter", 1), ("filterv", 1), ("remove", 1), ("keep", 1), ("reduce", 1), ("some", 1), ("every?", 1),
+    ("sort-by", 1), ("group-by", 1), ("mapcat", 1), ("run!", 1), ("iterate", 1), ("take-while", 1), ("drop-while", 1),
+    ("partition-by", 1), ("map-indexed", 1), ("keep-indexed", 1), ("apply", 1), ("swap!", 2), ("update", 3), ("update-in", 3),
+];
+
+/// Core functions that return their one argument as it is (`conj(a)` is `a`):
+/// passed as a function that way, they were meant to take a second.
+const ONE_ARG_SAME: &[&str] = &["conj", "merge", "into", "concat", "max", "min", "dissoc", "disj", "comp", "partial"];
+
+/// Calls that look an index or key up; the argument it is.
+const INDEXED: &[(&str, usize)] = &[("get", 2), ("get+", 2), ("nth", 2), ("contains?", 2)];
+
+/// Arithmetic that gives a float from a float: a mouse position stays one.
+const FLOAT_KEEPING: &[&str] = &["quot", "div+", "/", "floor", "ceil", "math/floor", "math/ceil", "clojure.math/floor", "clojure.math/ceil"];
+
 /// Namespaces written with a dot (`clojure.string/join`), which YS reads as
 /// a call on the name before the dot.
 const DOTTED_ROOTS: &[&str] = &["clojure", "java", "cljs"];
@@ -89,6 +107,8 @@ struct Finder<'a> {
     out: Vec<Trap>,
     /// How many `\(...)` the walk is inside.
     in_fn_literal: usize,
+    /// Locals bound to a mouse position in this top-level form (`y =: in.mouse.y`).
+    mouse_locals: Vec<String>,
 }
 
 impl Finder<'_> {
@@ -96,6 +116,35 @@ impl Finder<'_> {
         // One trap of a kind per list.
         if !self.out.iter().any(|t| t.off == off && t.rule == rule) {
             self.out.push(Trap { off, rule, msg, ops: None });
+        }
+    }
+
+    /// Whether v reads the mouse: `in.mouse.y`, `get-in(in ["mouse" "x"])`,
+    /// or a local bound to such a value.
+    fn reads_mouse(&self, v: &Value) -> bool {
+        match v {
+            Value::Str(s) | Value::Kw(s) => &**s == "mouse",
+            Value::Sym(s) => &**s == "mouse" || self.mouse_locals.iter().any(|m| m == &**s),
+            Value::List(l) => {
+                let items = l.as_slice();
+                // `int(...)` and `long(...)` make it a whole number.
+                !matches!(items.first().and_then(Value::as_sym), Some("int" | "long" | "round"))
+                    && items.iter().any(|x| self.reads_mouse(x))
+            }
+            Value::Vec(xs) => xs.iter().any(|x| self.reads_mouse(x)),
+            _ => false,
+        }
+    }
+
+    /// A float index: `quot(...)`, `/` or `floor(...)` of a mouse position.
+    fn float_index(&self, v: &Value) -> bool {
+        match v {
+            Value::List(l) => {
+                let items = l.as_slice();
+                items.first().and_then(Value::as_sym).is_some_and(|h| FLOAT_KEEPING.contains(&h))
+                    && items[1..].iter().any(|x| self.reads_mouse(x))
+            }
+            _ => false,
         }
     }
 
@@ -234,6 +283,58 @@ impl Finder<'_> {
                 format!("`{root}.{ns}/{f}(...)` is read as `{ns}/{f}({root} ...)`, a call on `{root}`; write `{root}::{ns}/{f}(...)`, or `{ns}/{f}(...)` where that alias exists"),
             );
         }
+        if matches!(h, "let" | "let*" | "loop" | "loop*")
+            && let Some(Value::Vec(bs)) = items.get(1)
+        {
+            let bs: Vec<Value> = bs.iter().cloned().collect();
+            for pair in bs.chunks(2) {
+                if let [Value::Sym(name), x] = pair
+                    && self.reads_mouse(x)
+                {
+                    self.mouse_locals.push(name.to_string());
+                }
+            }
+        }
+        if let Some(&(_, i)) = FN_ARG.iter().find(|(f, _)| *f == h)
+            && let Some(Value::List(arg)) = items.get(i)
+            && let [Value::Sym(f), _] = arg.as_slice()
+            && ONE_ARG_SAME.contains(&&**f)
+        {
+            let at = self.at.get(&(Rc::as_ptr(&arg.items) as usize)).copied().unwrap_or(off);
+            self.push(
+                at,
+                "one-arg-call-as-fn",
+                format!(
+                    "`{f}(x)` here is a call, not a function waiting for more: YS has no automatic partial application, and `{f}` of one \
+                     argument is that argument, so `{h}` calls it as the function; pass the function and its argument separately, like \
+                     `update-in(s [\"log\"] {f} x)`, or write `\\({f}(_ x))`"
+                ),
+            );
+        }
+        if let Some(&(_, i)) = INDEXED.iter().find(|(f, _)| *f == h)
+            && items.get(i).is_some_and(|x| self.float_index(x))
+        {
+            self.push(
+                off,
+                "float-index",
+                format!(
+                    "this `{h}` looks up a number made from a mouse position, which is a float: `quot(y 44)` is `2.0`, and `{h}(xs 2.0)` \
+                     finds nothing (`2 == 2.0` is false); make it whole first, like `int(floor(y / 44))`"
+                ),
+            );
+        }
+        if h == "get-in"
+            && let Some(Value::Vec(path)) = items.get(2)
+            && path.iter().any(|x| self.float_index(x))
+        {
+            self.push(
+                off,
+                "float-index",
+                "this `get-in` path has a number made from a mouse position, which is a float (`quot(y 44)` is `2.0`) and finds nothing; \
+                 make it whole first, like `int(floor(y / 44))`"
+                    .to_string(),
+            );
+        }
         let realizes = REALIZE.contains(&h.trim_start_matches('+'));
         for x in items.iter().skip(1) {
             if realizes && head(x) == Some("iterate") {
@@ -283,8 +384,9 @@ impl Finder<'_> {
 pub fn find(clj: &str) -> Vec<Trap> {
     let Ok((forms, lists)) = gay_ys::reader::read_all_with_offsets(clj) else { return Vec::new() };
     let at: HashMap<usize, usize> = lists.into_iter().collect();
-    let mut f = Finder { at: &at, out: Vec::new(), in_fn_literal: 0 };
+    let mut f = Finder { at: &at, out: Vec::new(), in_fn_literal: 0, mouse_locals: Vec::new() };
     for form in &forms {
+        f.mouse_locals.clear();
         f.walk(form, 0);
     }
     f.out
@@ -316,6 +418,13 @@ mod tests {
         assert_eq!(rules("x =: map(\\(+ % 2) xs)"), ["percent-in-fn-literal"]);
         assert_eq!(rules("x =: map(\\(inc(%)) xs)"), ["percent-in-fn-literal"]);
         assert_eq!(rules("x =: count(iterate(inc 0))"), ["unbounded-iterate"]);
+        // #755: a one-argument call passed as the function, and a float index from the mouse.
+        assert_eq!(rules("x =: update-in(s [\"log\"] conj(a))"), ["one-arg-call-as-fn"]);
+        assert_eq!(rules("x =: swap!(queue conj(e))"), ["one-arg-call-as-fn"]);
+        assert_eq!(rules("x =: map(merge(m) xs)"), ["one-arg-call-as-fn"]);
+        assert_eq!(rules("x =: get(rows quot(in.mouse.y 44))"), ["float-index"]);
+        assert_eq!(rules("defn f(in):\n  y =: in.mouse.y\n  =>: nth(rows quot((y - 40) 44))"), ["float-index"]);
+        assert_eq!(rules("x =: get-in(s [\"rows\" floor(get-in(in [\"mouse\" \"x\"]) / 8)])"), ["float-index"]);
     }
 
     #[test]
@@ -338,6 +447,13 @@ mod tests {
             "x =: map(fn([y] map(\\(_ + y) xs)) ys)",
             "x =: mapcat(\\(map(\\(get(_ \"t\" 0)) get(_ \"keys\" []))) tracks)",
             "x =: map(\\(ui-number(_ {\"min\" 0})) xs)",
+            "x =: update-in(s [\"log\"] conj a)",
+            "x =: swap!(queue conj e)",
+            "x =: map(merge(m n) xs)",
+            "x =: map(\\(conj(_ a)) xs)",
+            "x =: get(rows int(floor(in.mouse.y / 44)))",
+            "x =: get(rows quot(i 2))",
+            "defn f(in):\n  y =: int(in.mouse.y)\n  =>: nth(rows quot((y - 40) 44))",
         ] {
             assert_eq!(rules(ok), Vec::<&str>::new(), "{ok}");
         }

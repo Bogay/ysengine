@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Two new lint rules** (`suspicious`, warnings): `one-arg-call-as-fn` flags `conj(a)`, `merge(m)`
+  and the like passed as the function of `update-in`, `swap!`, `map`, `reduce`, ..., where YS has
+  no partial application and the call is just its argument; `float-index` flags `get`, `nth`,
+  `contains?` or a `get-in` path whose index is `quot`, `/` or `floor` of a mouse position, a
+  float. docs/yamlscript.md has both as tips (#755).
 - **Docs: where to keep `net-me`**: the net prelude's comment, docs/prelude/net.md and
   docs/multiplayer.md ("What a game sees") now say to keep the whole `env.net` in the state as
   `"net"` and call `net-me(s)`; a `"me"` kept anywhere else desyncs an online game from tick 1 (#468).
