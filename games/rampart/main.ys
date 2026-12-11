@@ -1,0 +1,83 @@
+!ys-0
+
+# RAMPART: a fort of about 2,000 bricks and 6,000 welds (the structure
+# package), the physics stress game. Four round towers and the walls
+# between them. Space hurls a boulder from the camera at the fort; welds it
+# overloads snap and what they held comes down. B rewinds 3 seconds.
+# Left/right turn the camera, R builds the fort again. The HUD shows the
+# bodies, welds broken and the update's time.
+
+W =: 960
+H =: 540
+HELP =:: 'space: hurl a boulder   b: rewind   r: build again   left/right: turn'
+BRICK =:: [0.9, 0.4, 0.5]
+HALF =: 6
+TOWER =:: {radius: 2.4, sides: 20, rows: 22, brick: [1, 0.4, 0.35], break-force: 250}
+WALL =:: {cols: 6, rows: 10, brick: [0.9, 0.4, 0.5], break-force: 200}
+
+defn config()::
+  title: Rampart
+  about: 'Physics stress game: a fort of about 2,000 welded bricks that breaks apart where boulders hit it (structure package).'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#1a2130'
+  engine: '0.3'
+  requires: [physics, structure]
+
+CORNERS =:: [[-6, -6], [6, -6], [6, 6], [-6, 6]]
+
+defn tower(k):
+  c =: get(CORNERS k)
+  =>: structure-tower(str("tower" k) merge(TOWER {"at" [c.0 0 c.1]}))
+
+# Wall k runs from corner k to the next, between the towers.
+defn wall(k):
+  a =: get(CORNERS k)
+  b =: get(CORNERS mod((k + 1) 4))
+  mid =: vector(((a.0 + b.0) / 2) 0 ((a.1 + b.1) / 2))
+  yaw =: 0 - clojure::math/atan2((b.1 - a.1) (b.0 - a.0))
+  =>: structure-wall(str("wall" k) merge(WALL {"at" mid "yaw" yaw}))
+
+defn build():
+  ground =: phys-add("ground" {"type" "fixed" "shape" "box" "size" [80 1 80] "pos" [0 -0.5 0] "friction" 0.9})
+  =>: concat([phys-world({"dim" 3 "gravity" [0 -9.81 0]}) ground phys-record(4)] mapcat(tower range(4)) mapcat(wall range(4)))
+
+defn fresh(yaw):: {yaw:: yaw, boulders: 0, broken: 0, ms: 0}
+
+defn init(env): apply(fx fresh(0.5) build())
+
+defn cam(s): assoc(cam3-orbit([0 3 0] s.yaw 0.32 30) "fov" 45)
+
+# A boulder from beside the camera at the nearest tower's middle height.
+defn hurl(s):
+  from =: get(cam(s) "camera3d")
+  to =: vector(0 4 0)
+  dir =: v3-scale(v3-sub(to from) (1 / v3-dist(from to)))
+  id =: str("boulder" s.boulders)
+  rock =: phys-add(id {"pack" "boulders" "shape" "ball" "radius" 0.7 "density" 40 "pos" v3-add(from v3-scale(dir 3)) "vel" v3-scale(dir 34)})
+  =>: fx(assoc(s "boulders" (s.boulders + 1)) rock)
+
+defn update(s in):
+  s =: phys-sync(s in)
+  s =: assoc(s "broken" (s.broken + count(phys-broken(s))) "ms" ((0.95 * s.ms) + (0.05 * in.dt * 1000)))
+  turn =: (if(get(in.keys "right") 1 0) - if(get(in.keys "left") 1 0)) * in.dt * 0.8
+  s =: assoc(s "yaw" (s.yaw + turn))
+  cond:
+    get(in.pressed "r"): apply(fx fresh(s.yaw) build())
+    get(in.pressed "b"): fx(s phys-rewind(3 2))
+    get(in.pressed "space"): hurl(s)
+    else: s
+
+defn bodies(s): sum(map(\(count(get(phys-pack(s _) "ids" []))) ["tower0" "tower1" "tower2" "tower3" "wall0" "wall1" "wall2" "wall3"]))
+
+defn view(s):
+  tb =: structure-tower-brick(TOWER)
+  scene =: vector(cam(s) {"light3d" [-0.5 -1 -0.35] "ambient" "#4c5470"}
+    {"mesh" "cube" "pos" [0 -0.5 0] "scale" [80 1 80] "color" "#36404f"})
+  towers =: map(\(structure-view(s str("tower" _) {"scale" tb "color" "#a99a86"})) range(4))
+  walls =: map(\(structure-view(s str("wall" _) {"scale" WALL.brick "color" "#b5643c"})) range(4))
+  rocks =: phys-pack-meshes(s "boulders" {"mesh" "sphere" "scale" [1.4 1.4 1.4] "color" "#d9dde8"})
+  hud =: vector({"text" str(bodies(s) " bricks, " s.broken " welds broken") "x" 16 "y" 14 "size" 2 "color" "#ffffff"}
+    {"text" HELP "x" 16 "y" 516 "size" 1 "color" "#a8b4d0"})
+  =>: concat(scene keep(identity concat(towers walls [rocks])) hud)

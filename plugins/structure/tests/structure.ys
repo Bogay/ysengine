@@ -1,0 +1,43 @@
+!ys-0
+
+# The structure package: walls and towers as bricks and welds. Runs in any
+# game that loads structure (requires: [physics, structure]).
+
+wall =: structure-wall("w" {"cols" 4 "rows" 3 "at" [10 0 5]})
+adds =: filter(\(get(_ "physics") == "add") wall)
+welds =: filter(\(get(_ "physics") == "joint") wall)
+defn body(id): first(filter(\(get(_ "id") == id) adds))
+w00 =: body("w/0/0")
+w01 =: body("w/0/1")
+
+turned =: structure-wall("t" {"cols" 2 "rows" 1 "yaw" 1.5707963267948966})
+tower =: structure-tower("k" {"sides" 8 "rows" 2 "radius" 2})
+tadds =: filter(\(get(_ "physics") == "add") tower)
+twelds =: filter(\(get(_ "physics") == "joint") tower)
+
+defn near?(a b): every?(\(abs(_) < 0.0001) map(- a b))
+
+# Where a weld's anchor on body b lies in the world (yaw-only bricks).
+defn anchor-at(b a):
+  t =: structure-impl-turn(a.0 a.2 get(b "rot"))
+  =>: vector((get(b "pos").0 + t.0) (get(b "pos").1 + a.1) (get(b "pos").2 + t.1))
+
+defn ends-meet?(adds w):
+  a =: first(filter(\(get(_ "id") == get(w "a")) adds))
+  b =: first(filter(\(get(_ "id") == get(w "b")) adds))
+  =>: near?(anchor-at(a get(w "anchor-a")) anchor-at(b get(w "anchor-b")))
+
+=>: check(
+  expect("a brick for each place" count(adds) 12)
+  expect("all in the structure's pack" distinct(map(\(get(_ "pack")) adds)) ["w"])
+  truthy("rows stack from the bottom middle" \(near?(_ [8.5 0.2 5])) get(w00 "pos"))
+  truthy("odd rows shift half a brick" \(near?(_ [9 0.6 5])) get(w01 "pos"))
+  expect("each brick to its right and the two over it" count(welds) 23)
+  expect("welds break" distinct(map(\(get(_ "break-force")) welds)) [600])
+  truthy("every weld's two ends meet" \(every?(partial(ends-meet? adds) _)) welds)
+  truthy("a turned wall runs along its yaw" \(near?(_ [0 0.2 0.5])) get(first(turned) "pos"))
+  expect("a tower ring" count(tadds) 16)
+  expect("round the ring and two over" count(twelds) 32)
+  truthy("tower welds meet too" \(every?(partial(ends-meet? tadds) _)) twelds)
+  truthy("tower bricks lie along the ring" \(near?(_ [2 0.2 0])) get(first(tadds) "pos"))
+  truthy("a tower brick's width" \(abs(_.0 - ((2 * 1.75 * det-sin(3.141592653589793 / 8)) - 0.02)) < 0.0001) structure-tower-brick({"sides" 8 "radius" 2})))
