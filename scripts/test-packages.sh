@@ -33,10 +33,17 @@ for name in "${names[@]}"; do
   [ -d "$pkg/tests" ] || continue
   game=$tmp/$name
   mkdir -p "$game/plugins"
-  cp -r "$pkg" "$game/plugins/$name"
-  rm -rf "$game/plugins/$name/tests"
+  # The YS half of a native plugin (crates/gay-<name>) can't be a game's own folder of that name:
+  # the stub asks for the built-in one, which is this folder as the engine was built with it.
+  native=0
+  [ -d "crates/gay-$name" ] && native=1
+  if [ $native = 0 ]; then
+    cp -r "$pkg" "$game/plugins/$name"
+    rm -rf "$game/plugins/$name/tests"
+  fi
   # The built-in plugins its plugin.yaml requires (one line: requires: [a, b]).
-  for dep in $(sed -n 's/^requires: *\[\(.*\)\].*/\1/p' "$pkg/plugin.yaml" | tr ',' ' '); do
+  deps=$(sed -n 's/^requires: *\[\(.*\)\].*/\1/p' "$pkg/plugin.yaml" | tr ',' ' ')
+  for dep in $deps; do
     [ -d "plugins/$dep" ] && [ ! -d "$game/plugins/$dep" ] || continue
     cp -r "plugins/$dep" "$game/plugins/$dep"
     rm -rf "$game/plugins/$dep/tests"
@@ -49,6 +56,8 @@ defn init(env): hash-map("seed" env.seed)
 defn update(s in): s
 defn view(s): vector()
 YS
+  # A game loads only the plugins its config requires.
+  printf 'defn config()::\n  engine: "0.3"\n  requires: [%s]\n' "$(echo "$name" $deps | tr -s ' ' | sed 's/ /, /g')" >> "$game/main.ys"
   if "$bin" test "$game"; then
     echo "ok $name"
   else
