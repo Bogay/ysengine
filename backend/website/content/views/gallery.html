@@ -1,0 +1,36 @@
+{{#extends layout}}
+{{#block title}}{{kind.heading}} · GAY Engine{{/block}}
+{{#block description}}{{kind.intro}}{{/block}}
+{{#block body}}
+<main class="gallery">
+<h1>{{kind.heading}}</h1>
+<p class="lede">{{kind.intro}}</p>
+{{#if gallery}}
+<ul class="shots">
+{{#each gallery.games as g}}
+<li>
+<a class="pic" href="{{g.page}}" aria-label="{{g.title}}">{{#if g.shot}}<img src="{{g.shot}}" alt="" loading="lazy">{{else}}<span>no screenshot</span>{{/if}}</a>
+<div class="body">
+<h2><a href="{{g.page}}">{{g.title}}</a>{{#if g.genre}} <span class="chip">{{g.genre}}</span>{{/if}}</h2>
+{{#if g.blurb}}<p>{{g.blurb}}</p>{{/if}}
+{{#if g.tests}}<p class="tests"><b>Tests:</b> {{g.tests}}</p>{{/if}}
+<p class="tests online" data-online="{{g.online}}" data-servers="{{g.online_servers}}" hidden></p>
+<p class="actions">
+{{#unless g.broken}}<a class="button primary" href="{{g.page}}">{{#if kind.nav | eq "apps"}}Run{{else}}Play{{/if}}</a>{{/unless}}
+{{#if g.studio_url}}{{#unless g.broken}}<a class="button" href="{{g.studio_url}}" title="Its code and files in the browser studio, to read and change as it runs">Open in studio</a>{{/unless}}{{/if}}
+{{#if g.source}}<a class="button" href="{{g.source}}">Source</a>{{/if}}
+</p>
+{{#if g.broken}}<p class="note">Not playable on this build of the engine: it didn't start in the gallery's check.</p>{{/if}}
+</div>
+</li>
+{{/each}}
+</ul>
+<p class="built">{{count}} {{kind.nav}}{{#if gallery.engine}} · built with {{gallery.engine}}{{/if}}{{#if gallery.examples}} · gay-engine-examples at {{gallery.examples}}{{/if}}</p>
+{{else}}
+<p>They aren't in this build. The deployed site has them: the Website workflow builds them from
+Bogay/gay-engine-examples with its <code>tools/gallery.ys --site</code> before it exports the site.</p>
+{{/if}}
+</main>
+<script src="/gallery.js" defer></script>
+{{/block}}
+{{/extends}}

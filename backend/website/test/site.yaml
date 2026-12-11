@@ -45,9 +45,13 @@
   request: {path: /repl/}
   reply: {status: 200}
 
-- name: /examples/ and /apps/ are there (notes locally; the workflow puts the galleries in their place)
+- name: /examples/ and /apps/ are there (a note when the galleries aren't in content/gallery/)
   request: {path: /examples/}
   reply: {status: 200}
+
+- name: a game the gallery doesn't have is the 404 page
+  request: {path: /examples/nope}
+  reply: {status: 404}
 
 - name: the apps
   request: {path: /apps/}

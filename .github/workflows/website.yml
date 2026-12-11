@@ -1,12 +1,12 @@
 # Deploy the project website (backend/website) to Cloudflare from the Actions tab
 # (Actions > Website > Run workflow). It runs only when started by hand, like Release.
 #
-# It builds gay-server, exports the site to backend/website/dist/site (static files
-# only; exporting fails on a broken link between the docs), builds the browser REPL
-# into its /repl/ (web/build-artifact.sh --site, in place of the note the export
-# copies there from public/repl/), builds the example games and apps of
-# Bogay/gay-engine-examples into /examples/ and /apps/ (its tools/gallery.ys, with
-# the engine built here), deploys the multiplayer relay (relay/cloudflare, its own
+# It builds gay-server, the browser REPL (web/build-artifact.sh --site) and the
+# example games and apps of Bogay/gay-engine-examples (its tools/gallery.ys --site,
+# with the engine built here), then exports the site to backend/website/dist/site
+# (static files only; exporting fails on a broken link), which draws /examples/ and
+# /apps/ from the galleries' gallery.json, and puts the REPL at /repl/ (in place of
+# the note the export copies there from public/repl/). It deploys the multiplayer relay (relay/cloudflare, its own
 # Worker) and writes its wss:// address into the site's /servers.json, where the
 # galleries find it for games with `online: relay`, deploys the example server apps
 # (cloud-saves and the examples' gloamwell-hall, quillmoot-server and fernreach-post,
@@ -131,21 +131,12 @@ jobs:
       - name: Build gay-server
         run: cargo build --release --locked -p gay-server
 
-      - name: Export the site
-        run: |
-          rm -rf backend/website/dist
-          target/release/gay-server export backend/website
-          echo "Exported $(find backend/website/dist/site -type f | wc -l) files from $(git rev-parse --short HEAD)." \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-
       # Installs the wasm32 target and wasm-bindgen-cli, builds the engine's
       # wasm module and the physics, and bundles the REPL with every games/ game.
       - name: Build the browser REPL
         if: inputs.repl
         run: |
           web/build-artifact.sh --site > /dev/null
-          rm -rf backend/website/dist/site/repl
-          cp -r out/site-repl backend/website/dist/site/repl
           echo "REPL: $(find out/site-repl -type f | wc -l) files, $(du -sh out/site-repl | cut -f1)." \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -233,8 +224,7 @@ jobs:
       - name: Build the galleries
         if: inputs.galleries
         run: |
-          site=backend/website/dist/site
-          rm -rf "$site/examples" "$site/apps"
+          rm -rf out/galleries
           export GE=$PWD/target/release/gay
           set -o pipefail
           # tools/gallery.ys runs from the examples' top folder (older examples
@@ -246,13 +236,41 @@ jobs:
               python3 "$EX/tools/gallery.py" "$@"
             fi
           }
-          gallery --out "$PWD/$site/examples" --kind game --site --smoke $EXAMPLES_LINKS 2>&1 \
+          gallery --out "$PWD/out/galleries/examples" --kind game --site --smoke $EXAMPLES_LINKS 2>&1 \
             | tee gallery-games.log
-          gallery --out "$PWD/$site/apps" --kind app --site --smoke $EXAMPLES_LINKS \
+          gallery --out "$PWD/out/galleries/apps" --kind app --site --smoke $EXAMPLES_LINKS \
             --ge "gaugeloft=$EX/.engine/target/release/gay" 2>&1 | tee gallery-apps.log
           for k in games apps; do
             echo "${k^}: $(tail -2 gallery-$k.log | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
           done
+
+      # The site draws /examples/ and /apps/ (a card per game and a page per game)
+      # from each gallery's gallery.json and friction logs, which go in its content/;
+      # the games' exports and screenshots go in public/, so export's link check
+      # covers them. gay-server serves no static file over 16 MB, so the engine's
+      # wasm module waits outside and joins the exported folder after. The REPL's
+      # build goes over the /repl/ note after the export too.
+      - name: Export the site
+        run: |
+          rm -rf backend/website/dist backend/website/content/gallery out/big
+          for k in examples apps; do
+            g=out/galleries/$k
+            rm -rf "backend/website/public/$k"
+            [ -f "$g/gallery.json" ] || continue
+            mkdir -p "backend/website/content/gallery/$k" "backend/website/public/$k" "out/big/$k"
+            cp -r "$g/gallery.json" "$g/friction" "backend/website/content/gallery/$k/"
+            (cd "$g" && find . -type f ! -name gallery.json ! -path './friction/*' -size -16000001c \
+              -exec cp --parents {} "$OLDPWD/backend/website/public/$k/" \;)
+            (cd "$g" && find . -type f -size +16000000c -exec cp --parents {} "$OLDPWD/out/big/$k/" \;)
+          done
+          target/release/gay-server export backend/website
+          if [ -d out/big ]; then cp -r out/big/. backend/website/dist/site/; fi
+          if [ -d out/site-repl ]; then
+            rm -rf backend/website/dist/site/repl
+            cp -r out/site-repl backend/website/dist/site/repl
+          fi
+          echo "Exported $(find backend/website/dist/site -type f | wc -l) files from $(git rev-parse --short HEAD)." \
+            | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-node@v4
         with:
