@@ -1226,7 +1226,8 @@ pub fn parse_gltf_rigged(bytes: &[u8], dir: &str, read: Read) -> Result<(MeshDat
     let (images, slots, shared) = plan_images(&json);
     let atlas = shared.then(|| {
         let grid = ((images.len() + 1) as f32).sqrt().ceil() as u32;
-        (grid, (4096 / grid).min(1024), images.len())
+        // At most 2048 a side: WebGL2 may not take more, and it is 16 MB as it is.
+        (grid, (2048 / grid).min(1024), images.len())
     });
     let g = Gltf { json, buffers, slots, atlas };
     let texture = match images.is_empty() {
