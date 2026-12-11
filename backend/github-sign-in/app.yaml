@@ -1,0 +1,14 @@
+# Sign in with GitHub: the smallest site on the auth package, to try GitHub
+# OAuth for real (README.md). The project website deploys it as the Worker
+# gay-github-sign-in.
+requires: [auth, html]
+# PUBLIC_URL is the site's address (the callback is PUBLIC_URL +
+# /auth/github/callback). GITHUB_BASE and GITHUB_API point at a fake GitHub in
+# tests. KEEP_DAYS (set on the project website): the nightly run at 04:00 UTC
+# forgets accounts older than that many days.
+env: [PUBLIC_URL, GITHUB_BASE, GITHUB_API, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, KEEP_DAYS]
+fetch: [github.com, api.github.com]
+cron: ['0 4 * * *']
+db: .data/github-sign-in.sqlite
+limits:
+  body-kb: 4

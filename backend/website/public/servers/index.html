@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Servers · GAY Engine</title>
-<meta name="description" content="The gay-server example apps this site runs on Cloudflare Workers: a shared whiteboard, an htmx todo list, a leaderboard and the servers behind the online examples.">
+<meta name="description" content="The gay-server example apps this site runs on Cloudflare Workers: a shared whiteboard, an htmx todo list, a leaderboard, sign-in with GitHub and the servers behind the online examples.">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <header class="top">
@@ -21,8 +21,9 @@
 <p>gay-server runs HTTP apps written in YS, on its own or as Cloudflare Workers
 (<a href="/docs/server">docs</a>). This site runs these examples as Workers. They are public
 demos: use any name, and don't leave anything you want to keep. The live board keeps
-nothing, the todo list and the online examples' servers are emptied every night, and
-the leaderboard keeps only the best 1,000 names.</p>
+nothing, the todo list and the online examples' servers are emptied every night, the
+GitHub sign-in demo forgets accounts after a day, and the leaderboard keeps only the best
+1,000 names.</p>
 <ul class="cards two" id="servers"></ul>
 <p id="none" hidden>This build of the site runs no servers: the Website workflow deploys them
 and lists them in <a href="/servers.json">/servers.json</a>.</p>
@@ -35,6 +36,7 @@ const SERVERS = [
   ['htmx-todo', 'htmx todo', 'A todo list whose pages are HTML from the html package, updated in place by htmx.', (u) => [['Open', u + '/']]],
   ['leaderboard', 'Leaderboard', 'The leaderboard template (backend/server-leaderboard). The Leaderboard game in the REPL posts to it.',
     (u) => [['Play Leaderboard', '/repl/?server.leaderboard=' + encodeURIComponent(u) + '#leaderboard'], ['Top scores', u + '/boards/mash?limit=10']]],
+  ['github-sign-in', 'Sign in with GitHub', 'Accounts from the auth package: sign in with your GitHub account (OAuth with state and PKCE) and see what the server keeps.', (u) => [['Sign in', u + '/']]],
   ['gloamwell-hall', "Gloamwell's hall", 'The finished runs of Gloamwell, the co-op dungeon crawler.', () => [['Play Gloamwell', '/examples/']]],
   ['quillmoot-server', "Quillmoot's boards", 'Shared boards for Quillmoot, the whiteboard app: everyone on a board sees the same drawing.', () => [['Open Quillmoot', '/apps/']]],
   ['fernreach-post', "Fernreach's post", 'Accounts and matches played by turns for Fernreach, the hex tactics game.', () => [['Play Fernreach', '/examples/']]],

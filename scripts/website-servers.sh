@@ -4,7 +4,8 @@
 # them to the games as ?server.NAME=URL. The Website workflow runs it
 # (.github/workflows/website.yml); it works the same by hand.
 #
-#   scripts/website-servers.sh [--dry-run] [--var NAME:KEY=VALUE]... SERVERS_JSON NAME=APP_DIR...
+#   scripts/website-servers.sh [--dry-run] [--var NAME:KEY=VALUE]... [--secret NAME:KEY=ENV]...
+#                              SERVERS_JSON NAME=APP_DIR...
 #
 # Each app becomes the Worker gay-NAME (`gay-server build --target workers`).
 # Its D1 database (and R2 bucket, when the app keeps blobs) is named after the
@@ -15,6 +16,13 @@
 #
 # --var sets one more variable in app NAME's [vars] (repeatable), such as a
 # leaderboard's BOARDS.
+#
+# --secret puts the value of the environment variable ENV into app NAME's
+# Worker as the secret KEY (repeatable; `wrangler secret bulk` right after its
+# deploy), such as a GitHub OAuth app's client secret. The value never goes on
+# a command line or into wrangler.toml. An app whose app.yaml `env` lists
+# PUBLIC_URL also gets PUBLIC_URL, its workers.dev address, as a secret in the
+# same step (the auth package's OAuth callbacks are built from it).
 #
 # --dry-run builds every Worker and checks it with `wrangler deploy --dry-run`,
 # with no Cloudflare account. Otherwise CLOUDFLARE_API_TOKEN and
@@ -27,14 +35,16 @@ set -euo pipefail
 
 dry=0
 vars=()
+secrets=()
 while [ $# -gt 0 ]; do
   case $1 in
     --dry-run) dry=1; shift ;;
     --var) [ $# -ge 2 ] || { echo "--var needs NAME:KEY=VALUE" >&2; exit 2; }; vars+=("$2"); shift 2 ;;
+    --secret) [ $# -ge 2 ] || { echo "--secret needs NAME:KEY=ENV" >&2; exit 2; }; secrets+=("$2"); shift 2 ;;
     *) break ;;
   esac
 done
-[ $# -ge 2 ] || { echo "usage: $0 [--dry-run] [--var NAME:KEY=VALUE]... SERVERS_JSON NAME=APP_DIR..." >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: $0 [--dry-run] [--var NAME:KEY=VALUE]... [--secret NAME:KEY=ENV]... SERVERS_JSON NAME=APP_DIR..." >&2; exit 2; }
 json=$(realpath -m "$1"); shift
 gs=$(realpath "${GAY_SERVER:-target/release/gay-server}")
 out=$(realpath -m "${OUT:-target/website-servers}")
@@ -108,6 +118,41 @@ EOF
     warn "$name: deployed, but its workers.dev address wasn't in wrangler's output, so the site has no $name"
     continue
   fi
+  # Secrets (--secret, and PUBLIC_URL when app.yaml lists it), from a file
+  # only this user can read, gone right after.
+  sfile=$dir/.secrets.json
+  if ! (umask 077; python3 - "$sfile" "$app/app.yaml" "$name" "$url" ${secrets[@]+"${secrets[@]}"} <<'EOF'
+import json, os, re, sys
+path, app_yaml, name, url = sys.argv[1:5]
+out = {}
+env = re.search(r'(?ms)^env:\s*\[([^\]]*)\]', open(app_yaml).read())
+if env and 'PUBLIC_URL' in re.split(r'[\s,]+', env.group(1)):
+    out['PUBLIC_URL'] = url
+for s in sys.argv[5:]:
+    app, _, kv = s.partition(':')
+    key, eq, var = kv.partition('=')
+    if app != name or not eq:
+        continue
+    if not os.environ.get(var):
+        sys.exit(f'{var} is empty, so {name} has no {key}')
+    out[key] = os.environ[var]
+if out:
+    open(path, 'w').write(json.dumps(out))
+    print(', '.join(sorted(out)))
+EOF
+  ) > "$dir/secrets.log" 2>&1; then
+    rm -f "$sfile"
+    warn "$name: $(cat "$dir/secrets.log")"
+  elif [ -f "$sfile" ]; then
+    if (cd "$dir" && "${wrangler[@]}" secret bulk .secrets.json) > "$dir/secret.log" 2>&1; then
+      echo "$name: secrets set ($(cat "$dir/secrets.log"))." | tee -a "$summary"
+    else
+      cat "$dir/secret.log"
+      warn "$name: wrangler secret bulk failed, so $name has no $(cat "$dir/secrets.log")"
+    fi
+    rm -f "$sfile"
+  fi
+
   python3 - "$json" "$name" "$url" <<'EOF'
 import json, os, sys
 path, name, url = sys.argv[1:]

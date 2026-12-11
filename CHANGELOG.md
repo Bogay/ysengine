@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **GitHub sign-in demo**: backend/github-sign-in, the smallest site on the auth package
+  (sign in with GitHub, see what the server keeps, sign out, "Forget me"; a nightly run with
+  `KEEP_DAYS` forgets older accounts), with a browser test on both targets. The Website
+  workflow deploys it as the Worker gay-github-sign-in when the repository has the
+  `GH_OAUTH_CLIENT_ID` and `GH_OAUTH_CLIENT_SECRET` secrets (and skips it with a warning
+  otherwise), and /servers/ lists it. scripts/website-servers.sh takes `--secret
+  NAME:KEY=ENV` and sets `PUBLIC_URL` to the Worker's address for apps whose app.yaml lists it.
 - **One leaderboard: backend/server-leaderboard.** **Breaking:** backend/ys-leaderboard (the
   hand-built Worker with its own wasm crate and JavaScript shim, which sent the whole board
   through YS on every score) is gone. backend/server-leaderboard has the same API and rules,
