@@ -92,6 +92,33 @@ defn update(s in):
       else: s
 ```
 
+## Snapshots and rewind
+
+- `phys-snapshot(name)` keeps a copy of the whole world; `phys-restore(name)` puts it back in
+  the next step (bodies added since are reported gone, removed ones come back),
+  `phys-forget(name)` drops it. Snapshots go with the world through F2 time travel.
+- `phys-record(seconds)` starts keeping the last `seconds` of motion (`0` stops). Then
+  `phys-rewind(seconds)` plays the world backwards, bodies flying back along the paths they
+  took, and lands on the world as it was that long ago (to the nearest quarter second), from
+  where it goes on exactly as it did the first time. `phys-rewind(seconds speed)`: `2` plays
+  back twice as fast as it happened.
+- While a rewind plays the world does not step, its `phys-move`s are dropped and changes
+  made to it are lost when it lands. `phys-rewinding?(s)` is true meanwhile
+  (`phys-rewind-left(s)` gives the seconds to go), and `phys-rewound?(s)` on the update it lands.
+
+A recording keeps, per step, where the bodies that moved were, plus a copy of the world every
+quarter second: about 30 bytes per moving body per step, so 2,000 tumbling bodies over 3
+seconds take about 11 MB.
+
+```yaml
+defn init(env):
+  =>: fx({} phys-world({"dim" 3 "gravity" [0 -9.8 0]}) phys-record(4))
+
+defn update(s in):
+  s =: phys-sync(s in)
+  =>: if(in.pressed.b fx(s phys-rewind(3 2)) s)
+```
+
 ## Bodies
 
 `phys-add(id opts)` adds a body, or replaces the body with that id. An id is any
@@ -293,6 +320,9 @@ The helpers build these maps; you can also write them by hand:
 {"physics" "area" "id" Q ...shape... "pos" P}
 {"physics" "time" "scale" S}           step by dt * S (0 stops)
 {"physics" "freeze" "ids" [ID ...]}    or "id" ID, or "all" true "except" [ID ...]; "on" false thaws
+{"physics" "snapshot" "name" N}        also "restore", "forget"
+{"physics" "record" "seconds" S}       0 stops
+{"physics" "rewind" "seconds" S "speed" K}   input.physics.rewind: seconds left, then "done"
 {"physics" "clear"}                    drop the world
 ```
 

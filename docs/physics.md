@@ -28,7 +28,9 @@ defn view(s):
   time travel restores the world with the state.
 - Its clock can slow down or stop (`phys-time`), and single bodies can be frozen in place and
   thawed with the velocity they had (`phys-freeze`, `phys-freeze-all`): see
-  [Time](prelude/physics.md#time-slow-motion-stop-freeze).
+  [Time](prelude/physics.md#time-slow-motion-stop-freeze). It can keep named snapshots and play
+  its last seconds backwards (`phys-snapshot`, `phys-record`, `phys-rewind`): see
+  [Snapshots and rewind](prelude/physics.md#snapshots-and-rewind).
 - The [physics](prelude/physics.md) prelude module has the helpers and every option.
   `games/tumble` (2D) and `games/dominoes` (3D) use them.
 - In the browser the same Rust code runs as wasm: build it with `scripts/build-web.sh physics`.

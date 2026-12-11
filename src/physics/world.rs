@@ -7,7 +7,8 @@ use self::rapier::parry::query::ShapeCastOptions;
 use self::rapier::prelude::*;
 use super::{arr, id_key, num, Out};
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 use std::sync::Mutex;
 
 type Key = (u32, u32);
@@ -77,6 +78,68 @@ pub struct World {
     /// Frozen bodies (`freeze`): what to give back when they thaw: their type and
     /// velocities, plus the impulses they took while frozen.
     frozen: BTreeMap<Key, Frozen>,
+    /// Named snapshots (`snapshot`), shared by the copies F2 time travel keeps.
+    snaps: BTreeMap<String, Arc<World>>,
+    /// The last few seconds of motion, for `rewind` (`record`).
+    rec: Option<Recorder>,
+    /// A `rewind` playing back.
+    rewind: Option<Rewind>,
+}
+
+/// How far apart the worlds a recording keeps to land a rewind on are, in seconds of world time.
+const CHECKPOINT_EVERY: Real = 0.25;
+
+/// What `record` keeps: per step, where the bodies that moved in it were
+/// before it, so playing the steps backwards puts every body back; and every
+/// quarter second a copy of the world, which a rewind ends on exactly.
+#[derive(Clone)]
+struct Recorder {
+    keep: Real,
+    /// (dt, [(body, pose before the step)]), oldest first.
+    frames: VecDeque<Frame>,
+    /// The number of steps recorded so far: frame i of `frames` is step `next - frames.len() + i`.
+    next: u64,
+    /// (step, the world before that step), oldest first.
+    checkpoints: VecDeque<(u64, Arc<World>)>,
+    /// World time since the last checkpoint.
+    since: Real,
+}
+
+impl Recorder {
+    fn new(keep: Real, now: World) -> Recorder {
+        Recorder { keep, frames: VecDeque::new(), next: 0, checkpoints: VecDeque::from([(0, Arc::new(now))]), since: 0.0 }
+    }
+
+    /// Seconds of world time from checkpoint step `at` to now.
+    fn seconds_since(&self, at: u64) -> Real {
+        let first = self.next - self.frames.len() as u64;
+        self.frames.iter().skip(at.saturating_sub(first) as usize).map(|(dt, _)| dt).sum()
+    }
+
+    /// Drop what is older than `keep`, keeping the checkpoints a rewind can still reach.
+    fn trim(&mut self) {
+        let mut total: Real = self.frames.iter().map(|(dt, _)| dt).sum();
+        while total > self.keep && let Some((dt, _)) = self.frames.front() {
+            total -= dt;
+            self.frames.pop_front();
+        }
+        let first = self.next - self.frames.len() as u64;
+        while self.checkpoints.len() > 1 && self.checkpoints.front().is_some_and(|(i, _)| *i < first) {
+            self.checkpoints.pop_front();
+        }
+    }
+}
+
+/// One recorded step: its dt, and where the bodies that moved in it were before it.
+type Frame = (Real, Arc<Vec<(Key, Pose)>>);
+
+/// A rewind under way: back to the checkpoint at step `to`, `speed` times as fast as it happened.
+#[derive(Clone)]
+struct Rewind {
+    to: u64,
+    speed: Real,
+    /// World time to play back on the next tick.
+    budget: Real,
 }
 
 /// A frozen body's motion, kept until it thaws.
@@ -91,6 +154,12 @@ impl Clone for World {
     /// A copy that steps on exactly as the original would. The pipelines
     /// are scratch space, so the copy gets fresh ones.
     fn clone(&self) -> World {
+        self.clone_parts()
+    }
+}
+
+impl World {
+    fn clone_parts(&self) -> World {
         let p = &self.pw;
         World {
             pw: PhysicsWorld {
@@ -120,6 +189,9 @@ impl Clone for World {
             queries: self.queries.clone(),
             time: self.time,
             frozen: self.frozen.clone(),
+            snaps: self.snaps.clone(),
+            rec: self.rec.clone(),
+            rewind: self.rewind.clone(),
         }
     }
 }
@@ -186,6 +258,9 @@ impl World {
             queries: Vec::new(),
             time: time_scale(get(m, "time"))?.unwrap_or(1.0),
             frozen: BTreeMap::new(),
+            snaps: BTreeMap::new(),
+            rec: None,
+            rewind: None,
         })
     }
 
@@ -221,6 +296,48 @@ impl World {
                 Ok(())
             }
             "freeze" => self.freeze(m),
+            "snapshot" => {
+                let name = id_key(get(m, "name").ok_or("a snapshot needs a name")?);
+                let now = Arc::new(self.bare());
+                self.snaps.insert(name, now);
+                Ok(())
+            }
+            "restore" => {
+                let name = get(m, "name").ok_or("restore needs a name")?;
+                let w = self.snaps.get(&id_key(name)).cloned().ok_or_else(|| format!("no snapshot {name}"))?;
+                self.become_copy(&w);
+                // What was recorded happened after the snapshot: a rewind starts over from here.
+                if let Some(keep) = self.rec.as_ref().map(|r| r.keep) {
+                    self.rec = Some(Recorder::new(keep, self.bare()));
+                }
+                Ok(())
+            }
+            "forget" => {
+                self.snaps.remove(&id_key(get(m, "name").ok_or("forget needs a name")?));
+                Ok(())
+            }
+            "record" => {
+                let keep = get(m, "seconds").and_then(num).filter(|s| *s >= 0.0 && s.is_finite()).ok_or("record needs seconds (0 stops)")?;
+                if keep == 0.0 {
+                    self.rec = None;
+                    self.rewind = None;
+                } else if let Some(r) = self.rec.as_mut() {
+                    r.keep = keep;
+                    r.trim();
+                } else {
+                    self.rec = Some(Recorder::new(keep, self.bare()));
+                }
+                Ok(())
+            }
+            "rewind" => {
+                let back = get(m, "seconds").and_then(num).filter(|s| *s > 0.0 && s.is_finite()).ok_or("rewind needs seconds")?;
+                let speed = get(m, "speed").map_or(Some(1.0), num).filter(|s| *s > 0.0 && s.is_finite()).ok_or("speed is a positive number")?;
+                let rec = self.rec.as_ref().ok_or("rewind needs a recording: send record first")?;
+                // The latest checkpoint at least `back` seconds ago, or the oldest.
+                let to = rec.checkpoints.iter().rev().find(|(i, _)| rec.seconds_since(*i) >= back).or(rec.checkpoints.front()).map_or(rec.next, |(i, _)| *i);
+                self.rewind = Some(Rewind { to, speed, budget: 0.0 });
+                Ok(())
+            }
             "unjoint" => {
                 let id = m.get("id").ok_or("needs an id")?;
                 if let Some(j) = self.joints.remove(&id_key(id)) {
@@ -592,12 +709,91 @@ impl World {
         Ok(())
     }
 
+    /// A copy without the snapshots, recording or rewind: what a snapshot or checkpoint keeps.
+    fn bare(&self) -> World {
+        let mut w = self.clone_parts();
+        w.snaps.clear();
+        w.rec = None;
+        w.rewind = None;
+        w.changed.clear();
+        w
+    }
+
+    /// Become a copy of `w` (a snapshot or checkpoint), keeping this world's snapshots, recording
+    /// and pending queries. Every body is reported again, and those `w` lacks as gone.
+    fn become_copy(&mut self, w: &World) {
+        let mut n = w.clone_parts();
+        n.snaps = std::mem::take(&mut self.snaps);
+        n.rec = self.rec.take();
+        n.queries = std::mem::take(&mut self.queries);
+        n.gone = std::mem::take(&mut self.gone);
+        for (id, h) in &self.bodies {
+            if !n.bodies.contains_key(id) && let Some(v) = self.ids.get(&key(*h)) {
+                n.gone.push(v.clone());
+            }
+        }
+        n.changed = n.bodies.values().map(|h| key(*h)).collect();
+        *self = n;
+    }
+
+    /// Play the rewind back by `dt` (times its speed): put the bodies where they were, step by
+    /// step backwards, and on reaching its checkpoint become that world. Returns what to report
+    /// as `rewind`: the seconds left, or "done".
+    fn rewind_tick(&mut self, dt: Real) -> Option<String> {
+        let mut rw = self.rewind.take()?;
+        let rec = self.rec.as_mut()?;
+        rw.budget += dt * rw.speed;
+        let mut back = Vec::new();
+        while rw.budget > 0.0 && rec.next > rw.to && let Some((fdt, poses)) = rec.frames.pop_back() {
+            rec.next -= 1;
+            rw.budget -= fdt;
+            back.push(poses);
+        }
+        let next = rec.next;
+        rec.checkpoints.retain(|(i, _)| *i <= next);
+        let landed = (next <= rw.to || rec.frames.is_empty()).then(|| rec.checkpoints.back().filter(|(i, _)| *i == next).map(|(_, w)| w.clone()));
+        for poses in back {
+            for (k, pose) in poses.iter() {
+                if let Some(rb) = self.pw.bodies.get_mut(RigidBodyHandle::from_raw_parts(k.0, k.1)) {
+                    rb.set_position(*pose, false);
+                    rb.set_linvel(Vector::ZERO, false);
+                    rb.set_angvel(AngVector::default(), false);
+                    self.changed.insert(*k);
+                }
+            }
+        }
+        match landed {
+            Some(Some(w)) => {
+                self.become_copy(&w);
+                if let Some(r) = self.rec.as_mut() {
+                    r.since = 0.0;
+                }
+                Some("\"done\"".into())
+            }
+            // Nothing left to play and no checkpoint to land on: stop where it is.
+            Some(None) => Some("\"done\"".into()),
+            None => {
+                let left = self.rec.as_ref().map_or(0.0, |r| r.seconds_since(rw.to));
+                self.rewind = Some(rw);
+                Some(format!("{left}"))
+            }
+        }
+    }
+
     /// Run the queued `move`s, step by dt (not when it is 0), answer the
     /// queued queries, and write what changed as JSON for `input.physics`.
     pub fn tick(&mut self, dt: f32) -> String {
-        let dt = dt * self.time;
+        // A rewind plays in the game's time, whatever the world's own clock says; nothing steps meanwhile.
+        let rewound = self.rewind_tick(dt);
+        let rewinding = rewound.is_some();
+        let dt = if rewinding { 0.0 } else { dt * self.time };
         let events = Events::default();
-        let moves = std::mem::take(&mut self.moves);
+        let moves = if rewinding {
+            self.moves.clear();
+            Vec::new()
+        } else {
+            std::mem::take(&mut self.moves)
+        };
         let mut grounded = Vec::new();
         for m in &moves {
             if let Ok(h) = self.handle(m) {
@@ -613,8 +809,24 @@ impl World {
             }
         }
         if dt > 0.0 {
+            // Recording: where each body that moves in this step was before it.
+            let before: Vec<(Key, Pose)> = match self.rec {
+                Some(_) => self.pw.bodies.iter().filter(|(_, rb)| !rb.is_fixed()).map(|(h, rb)| (key(h), *rb.position())).collect(),
+                None => Vec::new(),
+            };
             self.pw.integration_parameters.dt = dt;
             self.pw.step_with_events(&Hooks { up: self.up }, &events);
+            if let Some(rec) = self.rec.as_mut() {
+                let bodies = &self.pw.bodies;
+                let moved: Vec<(Key, Pose)> = before
+                    .into_iter()
+                    .filter(|(k, p)| bodies.get(RigidBodyHandle::from_raw_parts(k.0, k.1)).is_some_and(|rb| rb.position() != p))
+                    .collect();
+                rec.frames.push_back((dt, Arc::new(moved)));
+                rec.next += 1;
+                rec.since += dt;
+                rec.trim();
+            }
         }
         for k in std::mem::take(&mut self.forced) {
             if let Some(rb) = self.pw.bodies.get_mut(RigidBodyHandle::from_raw_parts(k.0, k.1)) {
@@ -671,7 +883,17 @@ impl World {
                 out.push_str(&format!(",\"{name}\":[{}]", list.join(",")));
             }
         }
+        if let Some(r) = rewound {
+            out.push_str(&format!(",\"rewind\":{r}"));
+        }
         out.push('}');
+        // A checkpoint after the report, so it holds nothing still to report.
+        if dt > 0.0 && self.rec.as_ref().is_some_and(|r| r.since >= CHECKPOINT_EVERY) {
+            let now = Arc::new(self.bare());
+            let rec = self.rec.as_mut().unwrap();
+            rec.checkpoints.push_back((rec.next, now));
+            rec.since = 0.0;
+        }
         out
     }
 
