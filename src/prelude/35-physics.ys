@@ -50,6 +50,44 @@ defn phys-ray(id from to & more):
 # Which bodies overlap a shape at "pos"? Next update: phys-area-hits(s id).
 defn phys-area(id opts): merge(opts {"physics" "area" "id" id})
 
+# How fast the world's time runs: 1 normal, 0.2 slow motion, 0 stopped.
+# Every body stops at 0, characters too; to stop the world around a few
+# bodies, freeze the rest instead (phys-freeze-all).
+defn phys-time(scale): hash-map("physics" "time" "scale" scale)
+
+# Freeze bodies (an id or a list of ids) where they are: they hang still
+# and others bump into them. Kicks given while frozen wait for the thaw.
+defn phys-freeze(ids): hash-map("physics" "freeze" "ids" phys-impl-ids(ids))
+
+# Thaw frozen bodies: they go on with the velocity they had.
+defn phys-thaw(ids): hash-map("physics" "freeze" "ids" phys-impl-ids(ids) "on" false)
+
+# Freeze every body but those in except (a list of ids).
+defn phys-freeze-all(except): hash-map("physics" "freeze" "all" true "except" except)
+
+defn phys-thaw-all(): hash-map("physics" "freeze" "all" true "on" false)
+
+defn phys-impl-ids(ids): if(sequential?(ids) ids vector(ids))
+
+# Keep a copy of the world under a name; phys-restore(name) puts it back
+# (bodies added since are gone, removed ones come back). phys-forget drops it.
+defn phys-snapshot(name): hash-map("physics" "snapshot" "name" name)
+
+defn phys-restore(name): hash-map("physics" "restore" "name" name)
+
+defn phys-forget(name): hash-map("physics" "forget" "name" name)
+
+# Keep the last `seconds` of motion so phys-rewind can play it backwards
+# (0 stops recording).
+defn phys-record(seconds): hash-map("physics" "record" "seconds" seconds)
+
+# Play the world backwards by about `seconds` (to a quarter second), then
+# go on from there exactly as it was. Optional speed: 2 rewinds twice as
+# fast as it happened. While it plays, phys-rewinding?(s) is true and the
+# world does not step; phys-rewound?(s) is true on the update it lands.
+defn phys-rewind(seconds & more):
+  =>: hash-map("physics" "rewind" "seconds" seconds "speed" or(first(more) 1))
+
 # --- reading the world back
 
 defn phys-impl-body3(row)::
@@ -99,6 +137,7 @@ defn phys-impl-sync(p dim bodies)::
   areas:: phys-impl-rows(second get(p "areas" []))
   grounded:: phys-impl-rows(second get(p "moves" []))
   touching:: phys-impl-rows(phys-impl-touching get(p "moves" []))
+  rewind:: get(p "rewind")
 
 # Fold input.physics into the state, under "physics". Call it first in
 # update: s =: phys-sync(s in)
@@ -116,6 +155,14 @@ defn phys-sync(s in):
 # The body with this id: 2D {"x" "y" "rot" "vx" "vy" "spin"},
 # 3D {"pos" [x y z] "rot" [qx qy qz qw] "vel" [..] "spin" [..]}; nil if none.
 defn phys-body(s id): get(phys-bodies(s) id)
+
+# Is a phys-rewind playing? phys-rewind-left(s): its seconds still to go.
+defn phys-rewinding?(s): number?(phys-rewind-left(s))
+
+defn phys-rewind-left(s): get(get(s "physics" {}) "rewind")
+
+# Did a phys-rewind land in the last step?
+defn phys-rewound?(s): get(get(s "physics" {}) "rewind") == "done"
 
 # Every body, {id body}.
 defn phys-bodies(s): get(get(s "physics" {}) "bodies" {})

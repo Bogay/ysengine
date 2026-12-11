@@ -14,12 +14,36 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   late for good (77 ms in one Thrumwood run). Now a late tick plays what is due at once and the
   timeline stays; it moves only when ticks stay late for 0.25 s (the loop dropped time), a pause
   or a restart (#751).
+- **app.yaml `workers`**: `gay-server build --target workers` takes the Worker's name, its D1
+  database id and its R2 bucket from app.yaml `workers: {name, d1, r2}`, or from
+  `GAY_WORKERS_NAME`, `GAY_WORKERS_D1` and `GAY_WORKERS_R2` over it, so a deploy binds an existing
+  database by id (an API token scoped to named Workers can't look D1 databases up by name).
+  scripts/website-servers.sh passes backend/website/workers.toml's ids that way.
+- **Two new lint rules** (`suspicious`, warnings): `one-arg-call-as-fn` flags `conj(a)`, `merge(m)`
+  and the like passed as the function of `update-in`, `swap!`, `map`, `reduce`, ..., where YS has
+  no partial application and the call is just its argument; `float-index` flags `get`, `nth`,
+  `contains?` or a `get-in` path whose index is `quot`, `/` or `floor` of a mouse position, a
+  float. docs/yamlscript.md has both as tips (#755).
+- **Docs: where to keep `net-me`**: the net prelude's comment, docs/prelude/net.md and
+  docs/multiplayer.md ("What a game sees") now say to keep the whole `env.net` in the state as
+  `"net"` and call `net-me(s)`; a `"me"` kept anywhere else desyncs an online game from tick 1 (#468).
+- **A hint for the AssocEx compile error**: a file whose top level is several bare expressions
+  (two `expect(...)` lines) still fails with Glojure's `missing method AssocEx`, as upstream does,
+  but the message now names the file and says the likely cause and fix (`=>: expect(1 1)`), as
+  the `': '` error does (#415).
+- **Regex literals keep `+` in a character class**: `/[*+]/` and `/[-*+]/` match `+` again. The
+  front end drops the `+` of a possessive quantifier (`*+`, `?+`, `++`, `{2}+`) only after a real
+  quantifier now, not inside `[...]` or after an escaped character such as `\*+` (#463).
+- **Website server apps by resource id**: backend/website/workers.toml names each server app's
+  existing D1 database id (and R2 bucket), and scripts/website-servers.sh (`--resources FILE`,
+  that file by default) writes them into the Workers' wrangler.toml, so deploys bind them as they
+  are instead of looking them up by name, and a Worker-scoped API token needs no D1 permission.
 - **GitHub sign-in demo**: backend/github-sign-in, the smallest site on the auth package
   (sign in with GitHub, see what the server keeps, sign out, "Forget me"; a nightly run with
   `KEEP_DAYS` forgets older accounts), with a browser test on both targets. The Website
-  workflow deploys it as the Worker gay-github-sign-in when the repository has the
-  `GH_OAUTH_CLIENT_ID` and `GH_OAUTH_CLIENT_SECRET` secrets (and skips it with a warning
-  otherwise), and /servers/ lists it. scripts/website-servers.sh takes `--secret
+  workflow deploys it as the Worker gay-github-sign-in (with the repository's
+  `GH_OAUTH_CLIENT_ID` and `GH_OAUTH_CLIENT_SECRET`, when set, as its client id and secret;
+  otherwise the Worker keeps the ones set on it), and /servers/ lists it. scripts/website-servers.sh takes `--secret
   NAME:KEY=ENV` and sets `PUBLIC_URL` to the Worker's address for apps whose app.yaml lists it.
 - **Website galleries in the site's own design**: backend/website draws /examples/ and /apps/
   with its layout from gay-engine-examples' `tools/gallery.ys --site` output (now a

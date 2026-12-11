@@ -628,4 +628,198 @@ mod tests {
         assert!(h.restore(61).is_none());
         assert!(h.restore(60).is_some());
     }
+
+    fn ball(r: &Value) -> Option<Value> {
+        r.get("bodies")?.as_array()?.iter().find(|b| b[0] == json!(1)).cloned()
+    }
+
+    /// A world with no floor, so the ball just falls.
+    fn falling() -> Physics {
+        let mut p = Physics::default();
+        p.apply(&[
+            json!({"physics": "world", "gravity": [0, 100]}),
+            json!({"physics": "add", "id": 1, "shape": "ball", "radius": 5, "pos": [0, 0], "vel": [10, 0]}),
+        ]);
+        p
+    }
+
+    #[test]
+    fn time_scales_the_steps_and_zero_stops_them() {
+        let mut full = falling();
+        let mut half = falling();
+        half.apply(&[json!({"physics": "time", "scale": 0.5})]);
+        for _ in 0..60 {
+            report(&mut full, 1.0 / 120.0);
+        }
+        for _ in 0..60 {
+            report(&mut half, 1.0 / 60.0);
+        }
+        let (a, b) = (ball(&report(&mut full, 1.0 / 120.0)).unwrap(), ball(&report(&mut half, 1.0 / 60.0)).unwrap());
+        for i in 1..5 {
+            assert!((a[i].as_f64().unwrap() - b[i].as_f64().unwrap()).abs() < 1e-3, "{a} vs {b}");
+        }
+        half.apply(&[json!({"physics": "time", "scale": 0})]);
+        let still = ball(&report(&mut half, 1.0 / 60.0)).unwrap();
+        for _ in 0..30 {
+            if let Some(b) = ball(&report(&mut half, 1.0 / 60.0)) {
+                assert_eq!(b, still, "a stopped world stays put");
+            }
+        }
+        half.apply(&[json!({"physics": "time", "scale": 1})]);
+        let moved = ball(&report(&mut half, 1.0 / 60.0)).unwrap();
+        assert!((moved[1].as_f64().unwrap() - b[1].as_f64().unwrap()) > 0.0, "time runs again");
+        let mut p = falling();
+        assert!(!p.apply(&[json!({"physics": "time", "scale": -1})]).is_empty());
+        assert!(!p.apply(&[json!({"physics": "world", "time": "fast"})]).is_empty());
+    }
+
+    #[test]
+    fn frozen_bodies_hold_still_and_thaw_with_their_velocity_and_kicks() {
+        let mut p = falling();
+        for _ in 0..30 {
+            report(&mut p, 1.0 / 60.0);
+        }
+        let moving = ball(&report(&mut p, 1.0 / 60.0)).unwrap();
+        p.apply(&[json!({"physics": "freeze", "ids": [1]})]);
+        let held = ball(&report(&mut p, 1.0 / 60.0)).unwrap();
+        assert_eq!(held[4].as_f64(), Some(0.0), "no velocity while frozen: {held}");
+        for _ in 0..30 {
+            let r = report(&mut p, 1.0 / 60.0);
+            if let Some(b) = ball(&r) {
+                assert_eq!(b[1], held[1]);
+                assert_eq!(b[2], held[2]);
+            }
+        }
+        // A kick while frozen lands when it thaws: mass is pi * 25 with density 1.
+        let mass = std::f64::consts::PI * 25.0;
+        p.apply(&[json!({"physics": "push", "id": 1, "impulse": [0, -mass * 50.0]})]);
+        p.apply(&[json!({"physics": "freeze", "ids": [1], "on": false})]);
+        let thawed = ball(&report(&mut p, 0.0)).unwrap();
+        assert!((thawed[4].as_f64().unwrap() - moving[4].as_f64().unwrap()).abs() < 1e-3, "{thawed} {moving}");
+        let vy = moving[5].as_f64().unwrap() - 50.0;
+        assert!((thawed[5].as_f64().unwrap() - vy).abs() < 0.1, "{thawed}, want vy {vy}");
+    }
+
+    #[test]
+    fn freeze_all_but_some_and_set_while_frozen() {
+        let mut p = falling();
+        p.apply(&[
+            json!({"physics": "add", "id": "me", "shape": "ball", "radius": 5, "pos": [50, 0]}),
+            json!({"physics": "freeze", "all": true, "except": ["me"]}),
+            json!({"physics": "set", "id": 1, "vel": [0, -30]}),
+        ]);
+        let r = report(&mut p, 1.0 / 60.0);
+        let me = r["bodies"].as_array().unwrap().iter().find(|b| b[0] == "me").unwrap().clone();
+        assert!(me[5].as_f64().unwrap() > 0.0, "me still falls: {me}");
+        assert_eq!(ball(&r).unwrap()[5].as_f64(), Some(0.0));
+        p.apply(&[json!({"physics": "freeze", "all": true, "on": false})]);
+        let b = ball(&report(&mut p, 0.0)).unwrap();
+        assert_eq!(b[5].as_f64(), Some(-30.0), "the velocity set while frozen: {b}");
+        assert!(!p.apply(&[json!({"physics": "freeze", "ids": ["nobody"]})]).is_empty());
+    }
+
+    #[test]
+    fn history_restores_time_and_frozen_bodies() {
+        let mut p = falling();
+        let mut h = History::default();
+        h.keep(0, &p, None);
+        let fx = vec![json!({"physics": "freeze", "ids": [1]}), json!({"physics": "time", "scale": 0.5})];
+        p.tick(1.0 / 60.0);
+        p.apply(&fx);
+        h.keep(1, &p, Some((1.0 / 60.0, fx)));
+        let mut back = h.restore(1).unwrap();
+        for _ in 0..10 {
+            assert_eq!(back.tick(1.0 / 60.0), p.tick(1.0 / 60.0));
+        }
+        back.apply(&[json!({"physics": "freeze", "all": true, "on": false})]);
+        p.apply(&[json!({"physics": "freeze", "all": true, "on": false})]);
+        for _ in 0..10 {
+            assert_eq!(back.tick(1.0 / 60.0), p.tick(1.0 / 60.0));
+        }
+    }
+
+    #[test]
+    fn snapshots_restore_the_world_and_report_what_changed() {
+        let mut p = falling();
+        for _ in 0..10 {
+            report(&mut p, 1.0 / 60.0);
+        }
+        p.apply(&[json!({"physics": "snapshot", "name": "a"})]);
+        let at = ball(&report(&mut p, 0.0)).unwrap();
+        for _ in 0..30 {
+            report(&mut p, 1.0 / 60.0);
+        }
+        p.apply(&[json!({"physics": "add", "id": "late", "shape": "ball", "radius": 1})]);
+        assert!(p.apply(&[json!({"physics": "restore", "name": "a"})]).is_empty());
+        let r = report(&mut p, 0.0);
+        assert_eq!(ball(&r).unwrap(), at, "back where it was");
+        assert_eq!(r["gone"], json!(["late"]));
+        assert!(!p.apply(&[json!({"physics": "restore", "name": "b"})]).is_empty(), "no such snapshot");
+        p.apply(&[json!({"physics": "forget", "name": "a"})]);
+        assert!(!p.apply(&[json!({"physics": "restore", "name": "a"})]).is_empty(), "forgotten");
+    }
+
+    #[test]
+    fn a_snapshot_keeps_no_queued_moves_and_a_restore_keeps_this_updates() {
+        let mut p = falling();
+        p.apply(&[
+            json!({"physics": "add", "id": "me", "type": "character", "shape": "ball", "radius": 5, "pos": [50, 0]}),
+            json!({"physics": "move", "id": "me", "by": [1, 0]}),
+            json!({"physics": "snapshot", "name": "a"}),
+        ]);
+        report(&mut p, 1.0 / 60.0);
+        p.apply(&[json!({"physics": "restore", "name": "a"})]);
+        assert!(report(&mut p, 1.0 / 60.0).get("moves").is_none(), "the snapshot's queued move is not run again");
+        p.apply(&[json!({"physics": "move", "id": "me", "by": [1, 0]}), json!({"physics": "restore", "name": "a"})]);
+        assert!(report(&mut p, 1.0 / 60.0).get("moves").is_some(), "a move sent before the restore still runs");
+    }
+
+    #[test]
+    fn a_rewind_plays_back_and_lands_on_the_world_it_left() {
+        let dt = 1.0 / 60.0;
+        let mut p = world2();
+        assert!(!p.apply(&[json!({"physics": "rewind", "seconds": 1})]).is_empty(), "nothing recorded yet");
+        p.apply(&[json!({"physics": "record", "seconds": 3})]);
+        let mut at30 = None;
+        let mut path = Vec::new();
+        for step in 1..=60 {
+            if step == 20 {
+                p.apply(&[json!({"physics": "push", "id": 1, "impulse": [800, 0]})]);
+            }
+            let r = report(&mut p, dt);
+            path.push(ball(&r));
+            if step == 30 {
+                at30 = Some(p.clone());
+            }
+        }
+        // 0.5 s back is the checkpoint at step 30; at speed 2 it takes about 15 ticks.
+        p.apply(&[json!({"physics": "rewind", "seconds": 0.5, "speed": 2})]);
+        let mut left = Vec::new();
+        let mut done = false;
+        for _ in 0..40 {
+            let r = report(&mut p, dt);
+            match &r["rewind"] {
+                Value::String(s) if s == "done" => {
+                    done = true;
+                    break;
+                }
+                Value::Number(n) => left.push(n.as_f64().unwrap()),
+                other => panic!("rewind {other} in {r}"),
+            }
+            // On its way back the ball passes where it was.
+            let b = ball(&r).unwrap();
+            assert!(path.iter().flatten().any(|q| q[1] == b[1] && q[2] == b[2]), "{b} is a recorded place");
+        }
+        assert!(done, "it lands");
+        assert!(left.len() >= 12 && left.len() <= 16, "{left:?}");
+        assert!(left.windows(2).all(|w| w[1] < w[0]), "counts down: {left:?}");
+        // From there the world goes on exactly as it did from step 30.
+        let mut reference = at30.unwrap();
+        for _ in 0..30 {
+            let (a, b) = (ball(&report(&mut p, dt)), ball(&report(&mut reference, dt)));
+            assert_eq!(a, b);
+        }
+        p.apply(&[json!({"physics": "record", "seconds": 0})]);
+        assert!(!p.apply(&[json!({"physics": "rewind", "seconds": 1})]).is_empty(), "recording off");
+    }
 }

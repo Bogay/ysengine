@@ -30,7 +30,31 @@ pub enum Wasm {
     File(PathBuf),
 }
 
-fn wrangler_toml(name: &str, app: &App, has_migrations: bool) -> String {
+/// app.yaml `workers`, with GAY_WORKERS_NAME, GAY_WORKERS_D1 and
+/// GAY_WORKERS_R2 from the environment over it (checked the same way), so a
+/// deploy script can name the resources of an app it doesn't own.
+fn workers_settings(app: &App) -> Result<gay_server_core::config::WorkersConfig, String> {
+    let mut w = app.config.workers.clone();
+    let mut env = serde_json::Map::new();
+    for (key, var) in [("name", "GAY_WORKERS_NAME"), ("d1", "GAY_WORKERS_D1"), ("r2", "GAY_WORKERS_R2")] {
+        if let Ok(v) = std::env::var(var) {
+            if !v.trim().is_empty() {
+                env.insert(key.into(), serde_json::Value::String(v));
+            }
+        }
+    }
+    let from_env = gay_server_core::config::workers_config(&serde_json::Value::Object(env)).map_err(|e| {
+        let e = e.replace("app.yaml: workers.name", "GAY_WORKERS_NAME").replace("app.yaml: workers.d1", "GAY_WORKERS_D1");
+        e.replace("app.yaml: workers.r2", "GAY_WORKERS_R2")
+    })?;
+    w.name = from_env.name.or(w.name);
+    w.d1 = from_env.d1.or(w.d1);
+    w.r2 = from_env.r2.or(w.r2);
+    Ok(w)
+}
+
+fn wrangler_toml(name: &str, app: &App, w: &gay_server_core::config::WorkersConfig, has_migrations: bool) -> String {
+    let name = w.name.as_deref().unwrap_or(name);
     let mut t = format!(
         "# The Worker for {name} (gay-server build --target workers; docs/server.md).
 # `gay-server build` writes this file only when there is none: edit it freely.
@@ -41,17 +65,30 @@ compatibility_date = \"2026-11-01\"
 compatibility_flags = [\"enable_request_signal\"]
 "
     );
-    let db = format!(
-        "
+    let db = match &w.d1 {
+        Some(id) => format!(
+            "
+# The app's database (sql and kv asks): app.yaml workers.d1.
+# `wrangler dev` uses a local one either way.
+[[d1_databases]]
+binding = \"DB\"
+database_name = \"{name}\"
+database_id = \"{id}\"
+"
+        ),
+        None => format!(
+            "
 # The app's database (sql and kv asks). Make it once with
 #   npx wrangler d1 create {name}
-# and put the id it prints here. `wrangler dev` uses a local one either way.
+# and put the id it prints here (or in app.yaml workers.d1). `wrangler dev`
+# uses a local one either way.
 [[d1_databases]]
 binding = \"DB\"
 database_name = \"{name}\"
 database_id = \"00000000-0000-0000-0000-000000000000\"
 "
-    );
+        ),
+    };
     if has_migrations {
         t.push_str(&db);
     } else {
@@ -76,14 +113,15 @@ new_sqlite_classes = [\"Channel\"]
     );
     // Files (blob asks): an R2 bucket. Bound when main.ys uses blobs; a
     // binding to a bucket that doesn't exist yet would stop a deploy.
+    let bucket = w.r2.clone().unwrap_or_else(|| format!("{name}-blobs"));
     let r2 = format!(
         "
 # Files (blob asks): an R2 bucket. Make it once with
-#   npx wrangler r2 bucket create {name}-blobs
+#   npx wrangler r2 bucket create {bucket}
 # `wrangler dev` uses a local one either way.
 [[r2_buckets]]
 binding = \"BLOBS\"
-bucket_name = \"{name}-blobs\"
+bucket_name = \"{bucket}\"
 "
     );
     // The packages it requires count too: the registry package keeps files.
@@ -218,7 +256,7 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm) -> Result<(), String> {
     let module = std::fs::read(&wasm_path).map_err(|e| format!("{}: {e}", wasm_path.display()))?;
     write("gay-server.wasm", &module)?;
     if !out.join("wrangler.toml").exists() {
-        write("wrangler.toml", wrangler_toml(&worker_name(dir), &app, !migs.is_empty()).as_bytes())?;
+        write("wrangler.toml", wrangler_toml(&worker_name(dir), &app, &workers_settings(&app)?, !migs.is_empty()).as_bytes())?;
     } else {
         let t = std::fs::read_to_string(out.join("wrangler.toml")).unwrap_or_default();
         if !t.contains("CHANNELS") {

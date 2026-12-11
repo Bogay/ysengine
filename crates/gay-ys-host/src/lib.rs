@@ -463,7 +463,8 @@ pub fn version() -> String {
 }
 
 /// What a front-end error says to a game author: the scanner's `": "` error
-/// gets its likely cause, and with `own_place` the place go-yaml writes into
+/// and Glojure's AssocEx error (several bare expressions at the top level) get
+/// their likely cause, and with `own_place` the place go-yaml writes into
 /// its message (a line of the joined source) is dropped, since the error
 /// carries the author's own file and line.
 pub fn front_message(message: &str, own_place: bool) -> String {
@@ -478,6 +479,12 @@ pub fn front_message(message: &str, own_place: bool) -> String {
         if !place.is_empty() && place.chars().all(digits_dots) {
             m.replace_range(i..i + 5 + end, "");
         }
+    }
+    if m.contains("missing method AssocEx") {
+        m.push_str(
+            " (hint: likely a plain value with several expressions where YS wants one, such as two `expect(...)` \
+             lines at the top level of a file; give each its own key, like `=>: expect(1 1)`)",
+        );
     }
     if m.contains("mapping values are not allowed in this context") {
         m.push_str(
@@ -542,7 +549,7 @@ pub fn compile(src: &str) -> Result<(String, Vec<(String, u32)>), Error> {
             // go-yaml's messages already name the place.
             Some(_) if e.message.contains(" at L") => front_message(&e.message, false),
             Some(m) => format!("{} at L{}.C{}", front_message(&e.message, false), m.line + 1, m.column + 1),
-            None => e.message.clone(),
+            None => front_message(&e.message, false),
         };
         Error::Front { error: e, file: "ys".to_string(), text }
     })?;
@@ -564,7 +571,7 @@ pub fn compile_spanned(src: &str, file: &str) -> Result<(String, Vec<gay_ys::Spa
     let blocks = gay_ys_front::compile_blocks_mapped(src).map_err(|e| {
         let text = match e.mark {
             Some(m) => format_error(file, m.line + 1, m.column + 1, &front_message(&e.message, true), Some(src), &[], 0),
-            None => e.message.clone(),
+            None => format!("{file}: {}", front_message(&e.message, true)),
         };
         Error::Front { error: e, file: file.to_string(), text }
     })?;
@@ -888,6 +895,18 @@ mod tests {
         // The joined program keeps go-yaml's place, which the engine maps.
         let e = compile(src).err().unwrap().to_string();
         assert!(e.contains(" at L3.C18") && e.contains("hint:"), "{e}");
+    }
+
+    #[test]
+    fn bare_expressions_at_the_top_level_get_a_hint() {
+        let src = "!ys-0\nexpect(1 1)\nexpect(2 2)\n";
+        let e = compile_spanned(src, "test.ys").err().unwrap().to_string();
+        assert!(e.starts_with("test.ys: interface conversion"), "{e}");
+        assert!(e.contains("hint: likely a plain value with several expressions") && e.contains("`=>: expect(1 1)`"), "{e}");
+        let e = compile(src).err().unwrap().to_string();
+        assert!(e.contains("missing method AssocEx (hint:"), "{e}");
+        // The suggested spelling compiles.
+        assert!(compile("!ys-0\n=>: expect(1 1)\n=>: expect(2 2)\n").is_ok());
     }
 
     #[test]

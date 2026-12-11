@@ -53,6 +53,12 @@ operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([lin
   `mapv(\(drop-coin(_ dt)) s.coins)`. A `%` there is the remainder operator.
 - Don't use `update` (Clojure's) inside a game: the game's `update` shadows it.
   Use `assoc`, `assoc-in` or `update-in`.
+- There is no automatic partial application: `update-in(s ["log"] conj(a))` calls `conj(a)`,
+  which is just `a`, and passes it as the function (the log becomes nil). Write
+  `update-in(s ["log"] conj a)` or `swap!(q conj e)`.
+- Mouse positions are floats, so `quot((y - top) 44)` is `2.0`. `get(rows 2.0)` and `nth` find
+  nothing, and `2 == 2.0` is false (so is `0.0 == 0`; use `zero?`). Make an index whole first:
+  `int(floor((y - top) / 44))`.
 - Use `clojure::math/sin`, `clojure::math/sqrt`, `clojure::math/PI` and so on (or YS's own
   `floor`, `sqrt`, `pow`, `abs`). The JVM-style `Math/sin` gives the same answers, but in the
   browser each `Math/...` costs about 170 µs, against 2 µs for `clojure::math/...` (see

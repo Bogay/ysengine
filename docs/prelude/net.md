@@ -38,7 +38,11 @@ defn update(s in):
   `"players"` key is not taken for online input: that needs `"tick"` and a vector of
   inputs (maps with `"keys"`).
 - `net-me(env)` is the player this machine controls, from 0 (0 offline). It also
-  reads a state that kept `env.net` under `"net"`. A spectator controls nobody but
+  reads a state that kept `env.net` under `"net"`, and that is where to keep it:
+  store the whole `env.net` as `"net"` and call `net-me(s)`, never `net-me(env)` copied
+  to a key of its own. The desync check leaves out only `state.net.me` (and
+  `state.net.watching`), so a `"me"` anywhere else differs between machines and
+  every machine reports "out of sync" from tick 1. A spectator controls nobody but
   reads 0 too: check `net-watching?` before treating player 0 as "me" (say, to
   pick "my" seat's colour or cursor).
 - `net-watching?(env)` is true on a [spectator's](../multiplayer.md#spectators)

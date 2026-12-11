@@ -1,0 +1,12 @@
+[package]
+name = "gay-slice"
+version = "0.3.0"
+edition = "2024"
+description = "GAY Engine's mesh cutting, a native plugin: slice a mesh by a plane into two capped pieces, split a mesh into its connected parts, recentre it, and break it into convex hulls for physics bodies."
+license = "MIT"
+publish = false
+
+[dependencies]
+gay-plugin = { path = "../gay-plugin" }
+gay-ys = { path = "../gay-ys", default-features = false }
+parry3d = "0.31"

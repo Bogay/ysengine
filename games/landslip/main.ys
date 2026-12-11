@@ -1,0 +1,89 @@
+!ys-0
+
+# LANDSLIP: cutting terrain apart (the slice plugin's YS half). A hill is a
+# solid heightfield, fixed ground in physics. Space cuts it along a line
+# that steps across the hill each time, leaning, so the cut-off side slides
+# away down the slope. Left/right: turn the camera. R: start again.
+
+W =: 640
+H =: 360
+N =: 17
+CELL =: 0.5
+HELP =:: 'space: cut   left/right: turn   r: start again'
+SOIL =:: [0.78, 0.62, 0.42, 1]
+
+defn config()::
+  title: Landslip
+  about: 'Terrain cutting with the slice plugin: space cuts the hill along a slanted line and the slab slides off.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#1f2a36'
+  engine: '0.3'
+  requires: [physics, slice]
+
+# A round hill, 1.6 high in the middle.
+defn height(k):
+  x =: (rem(k N) - 8) / 8
+  z =: (quot(k N) - 8) / 8
+  =>: 1.6 * max(0 (1 - ((x * x) + (z * z))))
+
+defn hill(): slice-heightfield-solid(mapv(height range(N * N)) N CELL 0.6 4)
+
+defn fresh(seed yaw)::
+  seed:: seed
+  yaw:: yaw
+  cuts: 0
+  ground:: hill()
+  slabs: []
+
+defn setup(ground):
+  floor =: phys-add("floor" {"type" "fixed" "shape" "box" "size" [40 1 40] "pos" [4 -1.1 4]})
+  =>: concat([phys-world({"dim" 3 "gravity" [0 -9.81 0]}) floor] slice-ground-fx("ground" ground {"friction" 0.6}))
+
+defn init(env):
+  s =: fresh(env.seed 0.7)
+  =>: apply(fx s setup(s.ground))
+
+defn cam(s): assoc(cam3-orbit([4 0.5 4] s.yaw 0.6 12) "fov" 45)
+
+# The hill's height at x, across its middle.
+defn height-at(x):
+  u =: (x / 4) - 1
+  =>: 1.6 * max(0 (1 - (u * u)))
+
+# Cut n runs along z at x = 6.4, 5.5, ...: the side past it (+x) falls.
+# It meets the line just under the hilltop there and leans 1 radian from
+# upright (a 33 degree slope), so it comes out through the hill's side,
+# not its bottom, and the slab slides down it rather than sitting on the floor.
+defn cut(s):
+  x =: 6.4 - (0.9 * s.cuts)
+  c =: slice-terrain(s.ground [x 8] [x 0] {"tilt" 1 "y" (height-at(x) - 0.25) "cap-color" SOIL})
+  ids =: map(\(str("slab" s.cuts "-" _)) range(count(c.fall)))
+  slabs =: mapcat(\(slice-piece-fx(_1 _2 {"density" 1.5 "friction" 0.1})) ids c.fall)
+  st =: merge(s {"cuts" (s.cuts + 1) "ground" c.stay "slabs" vec(concat(s.slabs ids))})
+  =>: apply(fx st concat(slice-ground-fx("ground" c.stay {"friction" 0.6}) slabs))
+
+defn update(s in):
+  s =: phys-sync(s in)
+  turn =: (if(get(in.keys "right") 1 0) - if(get(in.keys "left") 1 0)) * in.dt
+  s =: assoc(s "yaw" (s.yaw + turn))
+  cond:
+    get(in.pressed "r"):
+      f =: fresh(s.seed s.yaw)
+      =>: apply(fx f concat(setup(f.ground) map(\(hash-map("mesh-free" _)) s.slabs)))
+    (get(in.pressed "space") && (s.cuts < 5)): cut(s)
+    else: s
+
+defn slab-view(s id):
+  b =: phys-body(s id)
+  when b:
+    =>: hash-map("mesh" id "pos" b.pos "rot" b.rot "color" "#c9a36b")
+
+defn view(s):
+  scene =: vector(cam(s) {"light3d" [-0.6 -1 -0.4] "ambient" "#505a6c"}
+    {"mesh" "cube" "pos" [4 -1.1 4] "scale" [40 1 40] "color" "#2c3e50"}
+    {"mesh" "ground" "color" "#7fa65a"})
+  hud =: vector({"text" str(s.cuts " cuts, " count(s.slabs) " slabs") "x" 16 "y" 14 "size" 2 "color" "#ffffff"}
+    {"text" HELP "x" 16 "y" 336 "size" 1 "color" "#a8b4d0"})
+  =>: concat(scene keep(partial(slab-view s) s.slabs) hud)

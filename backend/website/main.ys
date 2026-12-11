@@ -237,7 +237,7 @@ defn gallery(kind):
 defn gallery-view(req kind):
   k =: get(KINDS kind)
   g =: gallery(kind)
-  html: view('gallery' hash-map(k.nav true 'kind' k 'gallery' g 'count' count(g.games)))
+  html: view('gallery' hash-map(k.nav true 'kind' k 'gallery' g 'count' count(g.games) 'repo' EXAMPLES-REPO))
 
 defn gallery-pages(kind):
   map: \(get(_ 'page')) gallery(kind).games

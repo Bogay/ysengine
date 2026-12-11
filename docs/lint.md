@@ -56,6 +56,8 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `unknown-name` | correctness | a name nothing defines |
 | `wrong-arity` | correctness | a call with a number of arguments the function doesn't take |
 | `unused-local` | suspicious | a local (`x =: ...`) nothing reads; `_x` is never flagged |
+| `one-arg-call-as-fn` | suspicious | `update-in(s ["log"] conj(a))`: YS has no partial application, so `conj(a)` is just `a`, passed as the function; write `update-in(s ["log"] conj a)` |
+| `float-index` | suspicious | `get(rows quot(in.mouse.y 44))`: mouse positions are floats, so the index is `2.0` and finds nothing; write `int(floor(y / 44))` |
 | `shadow-core` | suspicious | a definition that replaces a clojure.core name, for all code |
 | `shadow-prelude` | suspicious | a game definition that replaces a prelude one |
 | `duplicate-def` | suspicious | two of the game's files define the same name |

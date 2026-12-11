@@ -4,15 +4,25 @@
 # them to the games as ?server.NAME=URL. The Website workflow runs it
 # (.github/workflows/website.yml); it works the same by hand.
 #
-#   scripts/website-servers.sh [--dry-run] [--var NAME:KEY=VALUE]... [--secret NAME:KEY=ENV]...
-#                              SERVERS_JSON NAME=APP_DIR...
+#   scripts/website-servers.sh [--dry-run] [--resources FILE] [--var NAME:KEY=VALUE]...
+#                              [--secret NAME:KEY=ENV]... SERVERS_JSON NAME=APP_DIR...
 #
 # Each app becomes the Worker gay-NAME (`gay-server build --target workers`).
 # Its D1 database (and R2 bucket, when the app keeps blobs) is named after the
 # Worker and made by `wrangler deploy` the first time (wrangler 4.45 or later
-# makes a binding's missing resource), so there are no ids to keep. Every
+# makes a binding's missing resource), so there are no ids to keep, unless
+# --resources names them. Every
 # Worker gets KEEP_DAYS=1 (apps that read it delete what no one touched for a
 # day, nightly) and Workers Logs, which show each request's CPU time.
+#
+# --resources FILE (default backend/website/workers.toml, when it exists) is a
+# TOML table per app NAME with `d1` (the database id) and `r2` (the bucket
+# name) of resources that already exist, so wrangler binds them as they are
+# instead of looking them up or making them by name; the API token then needs
+# no D1 permission (the Worker reaches its database through the binding). They
+# reach `gay-server build` as GAY_WORKERS_D1 and GAY_WORKERS_R2, over the app's
+# own app.yaml `workers`; an app neither names keeps making its resources by
+# name.
 #
 # --var sets one more variable in app NAME's [vars] (repeatable), such as a
 # leaderboard's BOARDS.
@@ -36,15 +46,18 @@ set -euo pipefail
 dry=0
 vars=()
 secrets=()
+resources=backend/website/workers.toml
 while [ $# -gt 0 ]; do
   case $1 in
     --dry-run) dry=1; shift ;;
+    --resources) [ $# -ge 2 ] || { echo "--resources needs FILE" >&2; exit 2; }; resources=$2; [ -f "$resources" ] || { echo "no $resources" >&2; exit 2; }; shift 2 ;;
     --var) [ $# -ge 2 ] || { echo "--var needs NAME:KEY=VALUE" >&2; exit 2; }; vars+=("$2"); shift 2 ;;
     --secret) [ $# -ge 2 ] || { echo "--secret needs NAME:KEY=ENV" >&2; exit 2; }; secrets+=("$2"); shift 2 ;;
     *) break ;;
   esac
 done
-[ $# -ge 2 ] || { echo "usage: $0 [--dry-run] [--var NAME:KEY=VALUE]... [--secret NAME:KEY=ENV]... SERVERS_JSON NAME=APP_DIR..." >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: $0 [--dry-run] [--resources FILE] [--var NAME:KEY=VALUE]... [--secret NAME:KEY=ENV]... SERVERS_JSON NAME=APP_DIR..." >&2; exit 2; }
+resources=$(realpath -m "$resources")
 json=$(realpath -m "$1"); shift
 gs=$(realpath "${GAY_SERVER:-target/release/gay-server}")
 out=$(realpath -m "${OUT:-target/website-servers}")
@@ -60,28 +73,45 @@ for pair in "$@"; do
   dir=$out/$name
   worker=gay-$name
   rm -rf "$dir"
+  # The resources --resources names for it (empty: app.yaml's `workers`, or
+  # made by name on the first deploy).
+  if ! known=$(python3 - "$resources" "$name" <<'EOF'
+import os, sys, tomllib
+path, name = sys.argv[1:]
+known = {}
+if os.path.exists(path):
+    with open(path, 'rb') as f:
+        known = tomllib.load(f).get(name, {})
+print(known.get('d1', ''), known.get('r2', ''), sep='\t')
+EOF
+  ); then
+    warn "$name: can't read $resources, so the site has no $name"
+    continue
+  fi
+  IFS=$'\t' read -r d1 r2 <<< "$known"
+  # The Worker's name gay-NAME, its database named after it and its bucket
+  # gay-NAME-blobs, or the ids and bucket given (gay-server build checks them).
   # The wasm module is the same for every app: build it once.
-  if ! "$gs" build "$app" --target workers --out "$dir" ${wasm:+--wasm "$wasm"}; then
+  if ! GAY_WORKERS_NAME=$worker GAY_WORKERS_D1=$d1 GAY_WORKERS_R2=$r2 \
+      "$gs" build "$app" --target workers --out "$dir" ${wasm:+--wasm "$wasm"}; then
     warn "$name: gay-server build failed, so the site has no $name"
     continue
   fi
   [ -n "$wasm" ] || { wasm=$out/gay-server.wasm; cp "$dir/gay-server.wasm" "$wasm"; }
 
-  # The Worker's name, its database and bucket named after it, with no ids.
-  python3 - "$dir/wrangler.toml" "$worker" "$name" ${vars[@]+"${vars[@]}"} <<'EOF'
+  # No database id (the build's placeholder): wrangler makes or finds the
+  # database by name.
+  python3 - "$dir/wrangler.toml" "$name" ${vars[@]+"${vars[@]}"} <<'EOF'
 import json, re, sys
-path, worker, name = sys.argv[1:4]
+path, name = sys.argv[1:3]
 extra = {}
-for v in sys.argv[4:]:
+for v in sys.argv[3:]:
     app, _, kv = v.partition(':')
     key, eq, value = kv.partition('=')
     if app == name and eq and re.fullmatch(r'[A-Z_][A-Z0-9_]*', key):
         extra[key] = value
 t = open(path).read()
-t = re.sub(r'(?m)^name = ".*"$', f'name = "{worker}"', t, count=1)
-t = re.sub(r'(?m)^database_name = ".*"$', f'database_name = "{worker}"', t)
-t = re.sub(r'(?m)^database_id = ".*"\n', '', t)
-t = re.sub(r'(?m)^bucket_name = ".*"$', f'bucket_name = "{worker}-blobs"', t)
+t = re.sub(r'(?m)^database_id = "00000000-0000-0000-0000-000000000000"\n', '', t)
 # A public demo, cleaned nightly: KEEP_DAYS goes in the [vars] build wrote
 # for app.yaml env, or a new one.
 keep = 'KEEP_DAYS = "1"  # the website\'s copy (scripts/website-servers.sh)\n'
@@ -109,7 +139,16 @@ EOF
 
   if ! (cd "$dir" && "${wrangler[@]}" deploy) > "$dir/deploy.log" 2>&1; then
     cat "$dir/deploy.log"
-    warn "$name: wrangler deploy failed (R2 needs to be turned on in the dashboard once for apps with blobs), so the site has no $name"
+    # Name the likely cause from what wrangler said.
+    why="see the log above"
+    if grep -q 'd1/database.*failed' "$dir/deploy.log" && grep -q 'code: 10000' "$dir/deploy.log"; then
+      why="the API token has no \"D1: Edit\" permission"
+    elif grep -qi 'r2/buckets\|enable R2\|code: 10042' "$dir/deploy.log"; then
+      why="R2 needs to be turned on in the dashboard once, and the token needs \"R2: Edit\""
+    elif grep -q 'code: 10000' "$dir/deploy.log"; then
+      why="the API token can't edit the Worker $worker; add it to the token"
+    fi
+    warn "$name: wrangler deploy failed ($why), so the site has no $name"
     continue
   fi
   cat "$dir/deploy.log"
