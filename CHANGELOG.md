@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Docs: where to keep `net-me`**: the net prelude's comment, docs/prelude/net.md and
+  docs/multiplayer.md ("What a game sees") now say to keep the whole `env.net` in the state as
+  `"net"` and call `net-me(s)`; a `"me"` kept anywhere else desyncs an online game from tick 1 (#468).
 - **GitHub sign-in demo**: backend/github-sign-in, the smallest site on the auth package
   (sign in with GitHub, see what the server keeps, sign out, "Forget me"; a nightly run with
   `KEEP_DAYS` forgets older accounts), with a browser test on both targets. The Website
