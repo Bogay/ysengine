@@ -34,7 +34,27 @@ type Corner = ([f32; 3], [f32; 4], [f32; 2]);
 pub struct MeshData {
     pub verts: Vec<Vertex3>,
     pub indices: Vec<u32>,
+    /// The images a glTF file's materials colour it with, when it has any.
+    pub texture: Option<MeshImages>,
 }
+
+/// A glTF file's base colour images, still encoded (PNG or JPEG bytes:
+/// src/gpu.rs decodes them through `load_media`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MeshImages {
+    pub images: Vec<Vec<u8>>,
+    /// 0: one image over the whole mesh, with the file's own uvs (it may
+    /// repeat). Else the images share one square atlas of `grid` x `grid`
+    /// slots, each `slot` pixels: image k fills slot k (left to right, then
+    /// down), the slot after the last image is white for untextured parts,
+    /// and the uvs were moved into the slots (clamped to 0..1: no repeat).
+    pub grid: u32,
+    pub slot: u32,
+}
+
+/// Most images one mesh file may colour itself with; the materials using
+/// any more are drawn in their base colour only.
+pub const MAX_MESH_IMAGES: usize = 15;
 
 impl MeshData {
     /// Axis-aligned bounds (min, max); zeros for an empty mesh.
@@ -869,6 +889,11 @@ const MAX_TARGETS: usize = 64;
 struct Gltf {
     json: Value,
     buffers: Vec<Vec<u8>>,
+    /// Material -> its image's slot in the atlas, when the images share one
+    /// (`MeshImages::grid` > 0).
+    slots: Vec<Option<usize>>,
+    /// The atlas: (slots per side, slot size in pixels, the white slot).
+    atlas: Option<(u32, u32, usize)>,
 }
 
 impl Gltf {
@@ -986,7 +1011,15 @@ impl Gltf {
             let c = colors.as_ref().and_then(|c| c.get(i)).map_or([1.0; 4], |r| [r[0], r[1], r[2], *r.get(3).unwrap_or(&1.0)]);
             [c[0] * base[0], c[1] * base[1], c[2] * base[2], c[3] * base[3]]
         };
-        let uv = |i: usize| texcoords.as_ref().and_then(|t| t.get(i)).map_or([0.0; 2], |r| [r[0], *r.get(1).unwrap_or(&0.0)]);
+        let file_uv = |i: usize| texcoords.as_ref().and_then(|t| t.get(i)).map_or([0.0; 2], |r| [r[0], *r.get(1).unwrap_or(&0.0)]);
+        let material = p.get("material").and_then(Value::as_u64).map(|m| m as usize);
+        let uv = |i: usize| match self.atlas {
+            None => file_uv(i),
+            Some((grid, slot, white)) => match material.and_then(|m| self.slots.get(m).copied().flatten()) {
+                Some(k) => atlas_uv(file_uv(i), k, grid, slot),
+                None => atlas_uv([0.5; 2], white, grid, slot),
+            },
+        };
         let four = |k: &str| -> Result<Option<Vec<[f32; 4]>>, String> {
             let Some(a) = attr(k) else { return Ok(None) };
             let rows = self.floats(a as usize)?;
@@ -1075,10 +1108,79 @@ impl Gltf {
     }
 }
 
+/// `uv` (clamped to 0..1) moved into slot `k` of a `grid` x `grid` atlas of
+/// `slot`-pixel slots, half a pixel in from the slot's edges so a linear
+/// filter doesn't pick up the next one.
+fn atlas_uv(uv: [f32; 2], k: usize, grid: u32, slot: u32) -> [f32; 2] {
+    let inset = 0.5 / slot.max(1) as f32;
+    let at = [(k as u32 % grid) as f32, (k as u32 / grid) as f32];
+    [0, 1].map(|a| (at[a] + inset + uv[a].clamp(0.0, 1.0) * (1.0 - 2.0 * inset)) / grid as f32)
+}
+
+/// The image material `m`'s base colour texture shows: its `source` image.
+fn material_image(json: &Value, m: &Value) -> Option<usize> {
+    let t = m.get("pbrMetallicRoughness")?.get("baseColorTexture")?.get("index")?.as_u64()?;
+    json.get("textures")?.get(t as usize)?.get("source")?.as_u64().map(|i| i as usize)
+}
+
+/// What a glTF file's materials colour it with: the images (up to
+/// `MAX_MESH_IMAGES`), each material's slot, and whether they share an
+/// atlas: they do when there is more than one image, or when some drawn
+/// part has none.
+fn plan_images(json: &Value) -> (Vec<usize>, Vec<Option<usize>>, bool) {
+    let mats = json.get("materials").and_then(Value::as_array).map_or(&[][..], |a| a);
+    let mut images: Vec<usize> = Vec::new();
+    let slots: Vec<Option<usize>> = mats
+        .iter()
+        .map(|m| {
+            let i = material_image(json, m)?;
+            match images.iter().position(|&x| x == i) {
+                Some(k) => Some(k),
+                None if images.len() < MAX_MESH_IMAGES => {
+                    images.push(i);
+                    Some(images.len() - 1)
+                }
+                None => None,
+            }
+        })
+        .collect();
+    let meshes = json.get("meshes").and_then(Value::as_array).map_or(&[][..], |a| a);
+    let bare = meshes.iter().flat_map(|m| m.get("primitives").and_then(Value::as_array).map_or(&[][..], |a| a)).any(|p| {
+        let drawn = p.get("mode").and_then(Value::as_u64).unwrap_or(4) == 4;
+        let m = p.get("material").and_then(Value::as_u64).map(|m| m as usize);
+        drawn && m.and_then(|m| slots.get(m).copied().flatten()).is_none()
+    });
+    let shared = images.len() > 1 || (!images.is_empty() && bare);
+    (images, slots, shared)
+}
+
+/// The encoded bytes of image `i`: a data URI, a file beside the glTF file
+/// or a buffer view.
+fn image_bytes(g: &Gltf, i: usize, dir: &str, read: Read) -> Result<Vec<u8>, LoadError> {
+    let bad = |e: String| LoadError::Bad(format!("image {i}: {e}"));
+    let img = g.arr("images").get(i).ok_or(bad("no such image".into()))?;
+    if let Some(uri) = img.get("uri").and_then(Value::as_str) {
+        if uri.starts_with("data:") {
+            let (_, data) = uri.split_once(";base64,").ok_or(bad("only base64 data URIs are supported".into()))?;
+            return base64(data).map_err(bad);
+        }
+        return need(read, &format!("{dir}{}", uri.replace("%20", " ")));
+    }
+    let bv = img.get("bufferView").and_then(Value::as_u64).ok_or(bad("no uri or bufferView".into()))?;
+    let view = g.arr("bufferViews").get(bv as usize).ok_or(bad(format!("no bufferView {bv}")))?;
+    let buf = view.get("buffer").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let start = view.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let len = view.get("byteLength").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let data = g.buffers.get(buf).ok_or(bad(format!("no buffer {buf}")))?;
+    data.get(start..start.saturating_add(len)).map(<[u8]>::to_vec).ok_or(bad("bufferView runs past its buffer".into()))
+}
+
 /// glTF 2.0 (.gltf with data URIs or .bin files, or binary .glb): the
 /// triangles of the default scene with node transforms applied, coloured by
 /// each material's base colour factor and COLOR_0, with TEXCOORD_0 as uvs.
-/// Material textures are ignored: a draw names its own texture.
+/// The materials' base colour textures come along as `MeshData::texture`
+/// (a draw that names its own `texture` draws that instead); their other
+/// textures (normal, metal, emissive) are ignored.
 #[allow(dead_code)] // the fuzz cases and tests
 pub fn parse_gltf(bytes: &[u8], dir: &str, read: Read) -> Result<MeshData, LoadError> {
     parse_gltf_rigged(bytes, dir, read).map(|(m, _)| m)
@@ -1121,13 +1223,29 @@ pub fn parse_gltf_rigged(bytes: &[u8], dir: &str, read: Read) -> Result<(MeshDat
         };
         buffers.push(data);
     }
-    let g = Gltf { json, buffers };
+    let (images, slots, shared) = plan_images(&json);
+    let atlas = shared.then(|| {
+        let grid = ((images.len() + 1) as f32).sqrt().ceil() as u32;
+        (grid, (4096 / grid).min(1024), images.len())
+    });
+    let g = Gltf { json, buffers, slots, atlas };
+    let texture = match images.is_empty() {
+        true => None,
+        false => {
+            let mut bytes = Vec::with_capacity(images.len());
+            for &i in &images {
+                bytes.push(image_bytes(&g, i, dir, read)?);
+            }
+            let (grid, slot) = g.atlas.map_or((0, 0), |(grid, slot, _)| (grid, slot));
+            Some(MeshImages { images: bytes, grid, slot })
+        }
+    };
     let scene = g.json.get("scene").and_then(Value::as_u64).unwrap_or(0) as usize;
     let roots: Option<Vec<usize>> = g.arr("scenes").get(scene).map(|s| {
         s.get("nodes").and_then(Value::as_array).map_or(&[][..], |a| a).iter().filter_map(|n| n.as_u64().map(|n| n as usize)).collect()
     });
     if let Some(r) = rig::build(&g, roots.as_deref().unwrap_or(&[])).map_err(bad)? {
-        return Ok((r.pose(&[]), Some(r)));
+        return Ok((MeshData { texture, ..r.pose(&[]) }, Some(r)));
     }
     let mut out = MeshData::default();
     match roots {
@@ -1142,6 +1260,7 @@ pub fn parse_gltf_rigged(bytes: &[u8], dir: &str, read: Read) -> Result<(MeshDat
             }
         }
     }
+    out.texture = texture;
     Ok((out, None))
 }
 
@@ -1433,6 +1552,47 @@ mod tests {
         // POSITION as SCALAR.
         json["meshes"][0]["primitives"][0]["attributes"] = json!({"POSITION": 1});
         assert!(matches!(parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read), Err(LoadError::Bad(_))));
+    }
+
+    /// A material's base colour texture comes along with the mesh: one
+    /// image as it is, or several (or one beside untextured parts) in an
+    /// atlas whose slots the uvs are moved into.
+    #[test]
+    fn gltf_base_colour_textures_come_along() {
+        let (mut json, bin) = triangle_gltf();
+        json["buffers"][0]["uri"] = json!("tri.bin");
+        json["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = json!({"index": 0});
+        json["textures"] = json!([{"source": 0}]);
+        json["images"] = json!([{"uri": "skin%20a.png"}]);
+        let mut read = |f: &str| -> Result<Option<Vec<u8>>, String> {
+            match f {
+                "tri.bin" => Ok(Some(bin.clone())),
+                "skin a.png" => Ok(Some(b"PNG!".to_vec())),
+                _ => Err(format!("{f}: not found")),
+            }
+        };
+        let m = parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read).unwrap();
+        assert_eq!(m.texture, Some(MeshImages { images: vec![b"PNG!".to_vec()], grid: 0, slot: 0 }));
+        assert_eq!(m.verts[0].uv, [0.0, 0.0]);
+        // A second, untextured part: the image and a white slot share a 2 x 2 atlas.
+        let prim = json["meshes"][0]["primitives"][0].clone();
+        json["meshes"][0]["primitives"] = json!([prim, {"attributes": {"POSITION": 0}, "indices": 1, "material": 1}]);
+        json["materials"] = json!([json["materials"][0], {}]);
+        let m = parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read).unwrap();
+        let t = m.texture.as_ref().unwrap();
+        assert_eq!((t.grid, t.slot, t.images.len()), (2, 1024, 1));
+        let inset = 0.5 / 1024.0;
+        assert_eq!(m.verts[0].uv, [inset / 2.0, inset / 2.0]);
+        assert_eq!(m.verts[3].uv, [0.75, 0.25]);
+        // An image in a buffer view (as a .glb holds it).
+        json["images"] = json!([{"bufferView": 2, "mimeType": "image/png"}]);
+        json["bufferViews"] = json!([json["bufferViews"][0], json["bufferViews"][1], {"buffer": 0, "byteOffset": 4, "byteLength": 4}]);
+        let m = parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read).unwrap();
+        assert_eq!(m.texture.unwrap().images, vec![bin[4..8].to_vec()]);
+        // An image file still loading means the mesh is too.
+        json["images"] = json!([{"uri": "late.png"}]);
+        let mut later = |f: &str| -> Result<Option<Vec<u8>>, String> { Ok((f == "tri.bin").then(|| bin.clone())) };
+        assert_eq!(parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut later), Err(LoadError::Pending("late.png".into())));
     }
 
     /// The sun's shadow view holds what the camera sees up to `distance` (in its x, y

@@ -766,6 +766,9 @@ pub struct Gpu {
     made_meshes: std::collections::HashSet<String>,
     /// The rig of each animated mesh (src/rig.rs), by mesh id.
     rigs: HashMap<u32, Arc<crate::mesh::rig::Rig>>,
+    /// The image a mesh file colours itself with (`mesh_texture`), by mesh
+    /// id: its image name and whether it may repeat.
+    mesh_textures: HashMap<u32, (String, bool)>,
     /// Meshes posed by `anim` draws (`posed_mesh`), kept a frame so a pose
     /// drawn again is not skinned again, and their slots reused.
     posed: Vec<Posed>,
@@ -1690,6 +1693,7 @@ impl Gpu {
             stale_meshes: HashMap::new(),
             made_meshes: Default::default(),
             rigs: HashMap::new(),
+            mesh_textures: HashMap::new(),
             posed: Vec::new(),
             stale_sprites: HashMap::new(),
             last_scale: 1.0,
@@ -1830,6 +1834,7 @@ impl Gpu {
         self.meshes.clear();
         self.mesh_names.clear();
         self.rigs.clear();
+        self.mesh_textures.clear();
         self.posed.clear();
         self.stale_meshes.clear();
         self.made_meshes.clear();
@@ -1898,6 +1903,7 @@ impl Gpu {
             Some(id) => {
                 self.meshes[id as usize] = gm;
                 self.rigs.remove(&id);
+                self.mesh_textures.remove(&id);
                 self.forget_poses(id);
                 id
             }
@@ -1917,6 +1923,7 @@ impl Gpu {
         if let Some(Ok(id)) = self.mesh_names.remove(name) {
             self.meshes[id as usize] = GpuMesh::empty();
             self.rigs.remove(&id);
+            self.mesh_textures.remove(&id);
             self.forget_poses(id);
             self.stale_meshes.insert(name.to_string(), id);
         }
@@ -4057,6 +4064,40 @@ impl Gpu {
     }
 }
 
+/// The image a mesh file colours itself with: its one image as it is, or
+/// its images shrunk or grown into the slots of an atlas, with the slot
+/// after them white (`mesh::MeshImages`). An image that can't be decoded is
+/// said and left white. None when none decodes.
+fn mesh_image(mesh: &str, t: &crate::mesh::MeshImages) -> Option<image::RgbaImage> {
+    let decoded: Vec<Option<image::RgbaImage>> = t
+        .images
+        .iter()
+        .enumerate()
+        .map(|(k, b)| match crate::load::load::<crate::load_media::NetImage>(b.as_slice()) {
+            Ok(i) => Some(i.0),
+            Err(e) => {
+                eprintln!("mesh {mesh}: image {k}: {e}");
+                None
+            }
+        })
+        .collect();
+    if t.grid == 0 {
+        return decoded.into_iter().next().flatten();
+    }
+    if decoded.iter().all(Option::is_none) {
+        return None;
+    }
+    let side = t.grid * t.slot;
+    let mut atlas = image::RgbaImage::from_pixel(side, side, image::Rgba([255; 4]));
+    for (k, img) in decoded.iter().enumerate() {
+        let Some(img) = img else { continue };
+        let fit = image::imageops::resize(img, t.slot, t.slot, image::imageops::FilterType::Triangle);
+        let (x, y) = ((k as u32 % t.grid) * t.slot, (k as u32 / t.grid) * t.slot);
+        image::imageops::replace(&mut atlas, &fit, x as i64, y as i64);
+    }
+    Some(atlas)
+}
+
 /// The 3D pass's pipelines for one shader module, one per blend
 /// (`draw::Blend::index`).
 fn pipelines_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, format: wgpu::TextureFormat) -> [wgpu::RenderPipeline; 2] {
@@ -4603,6 +4644,10 @@ impl Textures for Gpu {
         self.meshes.get(mesh as usize).map(|m| m.bounds)
     }
 
+    fn mesh_texture(&mut self, mesh: u32) -> Option<(String, bool)> {
+        self.mesh_textures.get(&mesh).cloned()
+    }
+
     fn posed_mesh(&mut self, mesh: u32, layers: &[draw::AnimLayer], looping: bool, morph: &[(&str, f32)]) -> Result<u32, String> {
         let Some(rig) = self.rigs.get(&mesh).cloned() else {
             return Err(draw::no_rig(layers, morph));
@@ -4720,6 +4765,17 @@ impl Textures for Gpu {
                 Some(rig) => self.rigs.insert(id, Arc::new(rig)),
                 None => self.rigs.remove(&id),
             };
+            match m.texture.as_ref().and_then(|t| mesh_image(full, t)) {
+                Some(img) => {
+                    let name = format!("{full}#texture");
+                    self.add_image(&name, img);
+                    let repeat = m.texture.as_ref().is_some_and(|t| t.grid == 0);
+                    self.mesh_textures.insert(id, (name, repeat));
+                }
+                None => {
+                    self.mesh_textures.remove(&id);
+                }
+            }
             self.forget_poses(id);
             id
         });
@@ -6342,6 +6398,85 @@ mod tests {
         };
         assert_eq!(board(&mut gpu, true), [b, r]);
         assert_eq!(board(&mut gpu, false), [b, b]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A glTF file's base colour texture draws on its mesh with no `texture` named:
+    /// alone with its own uvs, or in an atlas beside an untextured part, which keeps
+    /// its base colour. `texture: false` leaves the colours only.
+    #[test]
+    fn gltf_textures_draw_on_their_mesh() {
+        let dir = std::env::temp_dir().join(format!("gay-engine-gltf-tex-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut img = image::RgbaImage::new(2, 1);
+        img.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
+        img.put_pixel(1, 0, image::Rgba([0, 255, 0, 255]));
+        img.save(dir.join("rg.png")).unwrap();
+        // Two quads facing +z: A over x -2..0 (u 0..1 left to right), B over x 0..2.
+        let mut bin = Vec::new();
+        for x0 in [-2.0f32, 0.0] {
+            for [x, y] in [[0.0, -1.0], [2.0, -1.0], [2.0, 1.0], [0.0, 1.0]] {
+                bin.extend([x0 + x, y, 0.0].iter().flat_map(|f| f.to_le_bytes()));
+            }
+        }
+        for uv in [[0.0f32, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]] {
+            bin.extend(uv.iter().flat_map(|f| f.to_le_bytes()));
+        }
+        for i in [0u16, 1, 2, 0, 2, 3] {
+            bin.extend(i.to_le_bytes());
+        }
+        std::fs::write(dir.join("quads.bin"), &bin).unwrap();
+        let prim = |pos: u32, mat: u32| serde_json::json!({"attributes": {"POSITION": pos, "TEXCOORD_0": 2}, "indices": 3, "material": mat});
+        let gltf = |prims: Vec<serde_json::Value>| {
+            serde_json::json!({
+                "asset": {"version": "2.0"},
+                "meshes": [{"primitives": prims}],
+                "materials": [
+                    {"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
+                    {"pbrMetallicRoughness": {"baseColorFactor": [0, 0, 1, 1]}}
+                ],
+                "textures": [{"source": 0}],
+                "images": [{"uri": "rg.png"}],
+                "buffers": [{"uri": "quads.bin", "byteLength": bin.len()}],
+                "bufferViews": [
+                    {"buffer": 0, "byteLength": 48},
+                    {"buffer": 0, "byteOffset": 48, "byteLength": 48},
+                    {"buffer": 0, "byteOffset": 96, "byteLength": 32},
+                    {"buffer": 0, "byteOffset": 128, "byteLength": 12}
+                ],
+                "accessors": [
+                    {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"},
+                    {"bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC3"},
+                    {"bufferView": 2, "componentType": 5126, "count": 4, "type": "VEC2"},
+                    {"bufferView": 3, "componentType": 5123, "count": 6, "type": "SCALAR"}
+                ]
+            })
+        };
+        std::fs::write(dir.join("one.gltf"), gltf(vec![prim(0, 0)]).to_string()).unwrap();
+        std::fs::write(dir.join("two.gltf"), gltf(vec![prim(0, 0), prim(1, 1)]).to_string()).unwrap();
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        // From z 5 (fov 60, 64 x 32): x -1.5 is about pixel 24, -0.5 pixel 29, 1 pixel 37.
+        let shoot = |gpu: &mut Gpu, mesh: &str, extra: serde_json::Value| {
+            // Nearest: a 2-pixel image drawn smooth blends its two halves (and wraps).
+            let mut m = serde_json::json!({"mesh": mesh, "unlit": true, "filter": "nearest"});
+            m.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let view = serde_json::json!([{"camera3d": [0, 0, 5], "target": [0, 0, 0]}, m]);
+            gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+        };
+        let near = |p: image::Rgba<u8>, c: [u8; 3]| (0..3).all(|k| p.0[k].abs_diff(c[k]) < 40);
+        let one = shoot(&mut gpu, "one", serde_json::json!({}));
+        assert!(near(*one.get_pixel(24, 16), [255, 0, 0]), "left of the image: {:?}", one.get_pixel(24, 16));
+        assert!(near(*one.get_pixel(29, 16), [0, 255, 0]), "right of it: {:?}", one.get_pixel(29, 16));
+        let two = shoot(&mut gpu, "two", serde_json::json!({}));
+        assert!(near(*two.get_pixel(24, 16), [255, 0, 0]), "atlas, left: {:?}", two.get_pixel(24, 16));
+        assert!(near(*two.get_pixel(29, 16), [0, 255, 0]), "atlas, right: {:?}", two.get_pixel(29, 16));
+        assert!(near(*two.get_pixel(37, 16), [0, 0, 255]), "the untextured part keeps its colour: {:?}", two.get_pixel(37, 16));
+        let bare = shoot(&mut gpu, "two", serde_json::json!({"texture": false}));
+        assert!(near(*bare.get_pixel(24, 16), [255, 255, 255]), "texture false: {:?}", bare.get_pixel(24, 16));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
