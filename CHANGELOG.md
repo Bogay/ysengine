@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A hint for the AssocEx compile error**: a file whose top level is several bare expressions
+  (two `expect(...)` lines) still fails with Glojure's `missing method AssocEx`, as upstream does,
+  but the message now names the file and says the likely cause and fix (`=>: expect(1 1)`), as
+  the `': '` error does (#415).
 - **Regex literals keep `+` in a character class**: `/[*+]/` and `/[-*+]/` match `+` again. The
   front end drops the `+` of a possessive quantifier (`*+`, `?+`, `++`, `{2}+`) only after a real
   quantifier now, not inside `[...]` or after an escaped character such as `\*+` (#463).
