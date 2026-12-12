@@ -94,6 +94,20 @@ function differing(a, b) {
   return n;
 }
 
+// Where the differing pixels are, and one of them, so a failure on a
+// machine whose pictures can't be fetched still says what differs.
+function whereDiffering(a, b, width) {
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1, first = null;
+  for (let i = 0; i < a.length; i += 4) {
+    if (Math.abs(a[i] - b[i]) > 8 || Math.abs(a[i + 1] - b[i + 1]) > 8 || Math.abs(a[i + 2] - b[i + 2]) > 8) {
+      const x = (i / 4) % width, y = Math.floor(i / 4 / width);
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      first ??= `(${x},${y}) webgpu ${a.slice(i, i + 3).join(',')} webgl ${b.slice(i, i + 3).join(',')}`;
+    }
+  }
+  return `in x ${x0}..${x1}, y ${y0}..${y1}; first ${first}`;
+}
+
 const flat = (d) => { for (let i = 4; i < d.length; i += 4) if (d[i] !== d[0] || d[i + 1] !== d[1] || d[i + 2] !== d[2]) return false; return true; };
 
 async function savePng(page, f, file) {
@@ -129,7 +143,7 @@ try {
       const n = differing(gpu.data, gl.data);
       const share = n / (gpu.width * gpu.height);
       const ok = share <= 0.005;
-      check(`${game}: WebGPU matches WebGL2 (${n} of ${gpu.width * gpu.height} pixels differ)`, ok, `${(share * 100).toFixed(2)}% differ`);
+      check(`${game}: WebGPU matches WebGL2 (${n} of ${gpu.width * gpu.height} pixels differ)`, ok, ok ? '' : `${(share * 100).toFixed(2)}% differ ${whereDiffering(gpu.data, gl.data, gpu.width)}`);
       if (!ok || save) {
         await savePng(gpu.page, gpu, `${game}-webgpu.png`);
         await savePng(gl.page, gl, `${game}-webgl.png`);
