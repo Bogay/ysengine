@@ -260,7 +260,7 @@ dependencies = [
 
 [[package]]
 name = "gay-relay-cloudflare"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64",
  "ed25519-dalek",

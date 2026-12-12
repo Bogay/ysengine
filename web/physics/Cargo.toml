@@ -1,6 +1,6 @@
 [package]
 name = "gay-physics-web"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "GAY Engine's physics (src/physics: Rapier 2D and 3D) built for the browser"
 license = "MIT"

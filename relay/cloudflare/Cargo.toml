@@ -1,6 +1,6 @@
 [package]
 name = "gay-relay-cloudflare"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "GAY Engine's multiplayer relay as a Cloudflare Worker (one Durable Object per room)"
 license = "MIT"

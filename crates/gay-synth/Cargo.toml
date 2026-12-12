@@ -1,6 +1,6 @@
 [package]
 name = "gay-synth"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "GAY Engine's sound synth, a native plugin (#476): sfxr-style one-shot effects from a few numbers, notes from oscillators, envelopes and a filter, mixing and echo, rendered to samples that `sound-make` plays on the desktop and in the browser."
 license = "MIT"

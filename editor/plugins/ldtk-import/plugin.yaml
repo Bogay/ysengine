@@ -2,7 +2,7 @@
 # into the binary with the rest of the editor.
 name: ldtk-import
 version: "1.0"
-engine: "0.3"
+engine: "0.4"
 kind: ys
 prefix: [ldtk, ed-ldtk-import]   # its own names, and its editor hooks (ed-<tool>-...)
 description: Imports LDtk projects as scenes, tilesets and entities (docs/ldtk.md).

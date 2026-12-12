@@ -2,6 +2,6 @@
 # plugin (crates/gay-avg), which plays AVG stories built and verified by avgc.
 name: avg
 version: "1.0"
-engine: "0.3"
+engine: "0.4"
 kind: ys
 description: AVG stories from avgc - plays story/*.ir.json with lines, rich text, choices, variables, a stage of backgrounds and characters, the game's own modes and endings, keeping all its state in the game's state.

@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "gay-avg"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "avg-vm",
  "gay-plugin",
@@ -464,7 +464,7 @@ dependencies = [
 
 [[package]]
 name = "gay-blender"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gay-plugin",
  "serde_json",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "gay-engine-web"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -501,14 +501,14 @@ dependencies = [
 
 [[package]]
 name = "gay-extra"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gay-plugin",
 ]
 
 [[package]]
 name = "gay-guest"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gay-guest-abi",
  "gay-ys",
@@ -516,11 +516,11 @@ dependencies = [
 
 [[package]]
 name = "gay-guest-abi"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "gay-markdown"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -530,7 +530,7 @@ dependencies = [
 
 [[package]]
 name = "gay-nav"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -538,7 +538,7 @@ dependencies = [
 
 [[package]]
 name = "gay-particles"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "libm",
  "serde_json",
@@ -546,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "gay-plugin"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gay-ys",
  "serde_json",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "gay-slice"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -563,7 +563,7 @@ dependencies = [
 
 [[package]]
 name = "gay-spatial"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -571,7 +571,7 @@ dependencies = [
 
 [[package]]
 name = "gay-synth"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -580,7 +580,7 @@ dependencies = [
 
 [[package]]
 name = "gay-table"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "csv",
  "gay-plugin",
@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "gay-tui"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -601,7 +601,7 @@ dependencies = [
 
 [[package]]
 name = "gay-wasm"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gay-guest",
  "gay-guest-abi",
@@ -611,7 +611,7 @@ dependencies = [
 
 [[package]]
 name = "gay-yarn"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -620,7 +620,7 @@ dependencies = [
 
 [[package]]
 name = "gay-ys"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "imbl",
  "indexmap",
@@ -634,7 +634,7 @@ dependencies = [
 
 [[package]]
 name = "gay-ys-front"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "regex",
  "thiserror",
@@ -642,7 +642,7 @@ dependencies = [
 
 [[package]]
 name = "gay-ys-host"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gay-avg",
  "gay-blender",

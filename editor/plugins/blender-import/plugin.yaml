@@ -2,7 +2,7 @@
 # into the binary with the rest of the editor.
 name: blender-import
 version: "1.0"
-engine: "0.3"
+engine: "0.4"
 kind: ys
 prefix: [bl, ed-blender-import]   # its own names, and its editor hooks (ed-<tool>-...)
 description: Exports .blend files to glTF (.glb) by running Blender in the background, again on each save with Watch.
