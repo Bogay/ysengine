@@ -2980,7 +2980,9 @@ export class Game {
       let steps = 0;
       if (rate > 0 && !this.paused) {
         const dt = 1 / rate;
-        while (acc >= dt && steps < MAX_CATCH_UP && this.running && !this.net) {
+        // paused is checked each step: catching up awaits each update, and a
+        // pause (or a restart) can come in between.
+        while (acc >= dt && steps < MAX_CATCH_UP && this.running && !this.net && !this.paused) {
           await this.exclusive(() => this.update(dt));
           acc -= dt;
           steps++;
@@ -3219,7 +3221,9 @@ export class Game {
   }
 
   render() {
-    if (this.headless || !this.renderer) return;
+    // After the GPU stopped (a lost device, or a renderer that trapped and
+    // so stays borrowed: any call on it throws), nothing calls it again.
+    if (this.headless || !this.renderer || this.gpuLost) return;
     this.hosts.dirty = false;
     this.syncParticles();
     this.renderGpu();
