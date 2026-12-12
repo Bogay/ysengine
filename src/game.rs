@@ -89,7 +89,7 @@ pub struct Config {
     /// `icon: name`: the window icon, assets/<name>.png (the browser's favicon).
     pub icon: Option<String>,
     /// How the window looks: see-through, framed, on top, clicked through.
-    pub looks: crate::windowfx::Looks,
+    pub looks: crate::window_looks::Looks,
     /// `window-moves: true`: the game reads its windows from the start
     /// (input.windows), and on Linux runs through X11, where windows can be
     /// placed.
@@ -164,7 +164,7 @@ impl Config {
             relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
             wake_mouse: wake_list(v.get("wake"), warn).contains(&"mouse-move"),
             icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
-            looks: crate::windowfx::Looks::of(v),
+            looks: crate::window_looks::Looks::of(v),
             window_moves: v.get("window-moves").and_then(Value::as_bool).unwrap_or(false),
             http,
             servers,
@@ -2890,12 +2890,20 @@ pub use crate::plugin_manifest::Setup as PluginSetup;
 /// and the functions of the game's `kind: wasm` plugins (in `dir`) as
 /// stand-in YS files, for code analysis (the Code tool,
 /// `gay lsp`, `gay lint`).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn add_builtin_texts(dir: &Path, files: &mut Vec<(String, String)>) {
     let own: Vec<(String, String)> = own_plugins(&crate::platform::Native, dir).into_iter().filter_map(|(n, t)| Some((n, t?))).collect();
     crate::plugin_manifest::add_builtin_texts(files, &own, PACKAGES);
     let (local, _) = wanted_plugins(&crate::platform::Native, dir);
     let manifests: Vec<(String, String)> = own.into_iter().filter(|(n, _)| local.contains(n)).collect();
     files.extend(crate::plugin_manifest::wasm_stubs(&manifests));
+}
+
+/// In the browser the Code tool has no game folder on disk to read the
+/// game's own plugins from: only the built-in ones are added.
+#[cfg(target_arch = "wasm32")]
+pub fn add_builtin_texts(_dir: &Path, files: &mut Vec<(String, String)>) {
+    crate::plugin_manifest::add_builtin_texts(files, &[], PACKAGES);
 }
 
 /// The fonts of the game in `dir` by name: those in its assets/, and its

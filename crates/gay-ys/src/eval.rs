@@ -1460,7 +1460,7 @@ fn eval_map_of(v: &Rc<Var>, args: &[Expr], pos: u32, frame: &mut [Value], up: &[
         return call_global(v, args, pos, frame, up);
     }
     let mut pairs = Vec::with_capacity(args.len() / 2);
-    for kv in args.chunks_exact(2) {
+    for kv in args.as_chunks::<2>().0 {
         let Expr::Const(k) = &kv[0] else {
             unreachable!("map_of checked the keys")
         };
@@ -2302,7 +2302,7 @@ fn map_of(var: &Rc<Var>, args: &[Expr]) -> bool {
         return false;
     }
     let mut keys: Vec<&Value> = Vec::with_capacity(args.len() / 2);
-    for kv in args.chunks_exact(2) {
+    for kv in args.as_chunks::<2>().0 {
         let Expr::Const(k @ (Value::Str(_) | Value::Kw(_) | Value::Int(_))) = &kv[0] else {
             return false;
         };

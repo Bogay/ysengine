@@ -228,11 +228,12 @@ if [ $full = 1 ]; then
   fi
 fi
 
-# --- Game, editor and plugin tests (gay test) ---------------------------
+# --- Game and editor tests (gay test) ------------------------------------
+# (Built-in plugins in plugins/ aren't games: package-tests below runs theirs.)
 # Which folders: all with --full. Otherwise only the games changed since $base,
 # or all of them when the engine side (src/, editor/) changed.
 all_suites() {
-  for d in games/*/ editor/ plugins/*/; do
+  for d in games/*/ editor/; do
     [ -d "$d/tests" ] && echo "${d%/}"
   done
 }
@@ -247,7 +248,7 @@ else
   elif echo "$changed" | grep -qE '^(src/|editor/|build\.rs|Cargo\.)'; then
     mapfile -t suites < <(all_suites)
   else
-    mapfile -t suites < <(echo "$changed" | grep -oE '^(games|plugins)/[^/]+' | sort -u |
+    mapfile -t suites < <(echo "$changed" | grep -oE '^games/[^/]+' | sort -u |
       while read -r d; do [ -d "$d/tests" ] && echo "$d"; done)
   fi
 fi

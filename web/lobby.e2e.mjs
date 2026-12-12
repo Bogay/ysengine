@@ -86,7 +86,9 @@ try {
   const fan = await browser.newPage();
   fan.on('pageerror', (e) => console.log(`  [fan] ${e.message}`));
   await fan.goto(`${base}play.html?wt=0&relay=${encodeURIComponent(`ws://127.0.0.1:${relayPort}`)}#pong`);
-  await fan.waitForFunction(() => window.game?.hasState && window.game.lobby, null, { timeout: 180000 });
+  // Poll on a timer: headless Chromium may not run animation frames for this
+  // third page, and waitForFunction polls on them by default.
+  await fan.waitForFunction(() => window.game?.hasState && window.game.lobby, null, { timeout: 180000, polling: 250 });
   const listed = await fan.evaluate(async () => {
     for (let i = 0; i < 100; i++) {
       window.game.lobbyEffect({ lobby: 'list', watch: true });
@@ -98,7 +100,7 @@ try {
   });
   check('a room that plays is listed to watch', listed?.full === true && listed?.started === true, JSON.stringify(listed));
   await fan.evaluate(() => window.game.lobbyEffect({ lobby: 'watch', room: 'lobby-e2e' }));
-  await fan.waitForFunction(() => window.game.net?.watching, null, { timeout: 30000 }).catch(() => {});
+  await fan.waitForFunction(() => window.game.net?.watching, null, { timeout: 30000, polling: 250 }).catch(() => {});
   const target = (await state(first)).tick + 120;
   let w = null;
   for (let t = Date.now(); Date.now() - t < 60000; await sleep(500)) {
@@ -108,7 +110,7 @@ try {
   check('the spectator matches the players', w?.watching && w.matched >= target && !w.desync, JSON.stringify(w));
   await fan.click('canvas').catch(() => {});
   await fan.keyboard.press('Escape');
-  const back = await fan.waitForFunction(() => !window.game.net && window.game.lobby?.notice === 'you stopped watching', null, { timeout: 20000 }).then(() => true, () => false);
+  const back = await fan.waitForFunction(() => !window.game.net && window.game.lobby?.notice === 'you stopped watching', null, { timeout: 20000, polling: 250 }).then(() => true, () => false);
   check('Escape takes the spectator back to the lobby', back);
   const players = await Promise.all(pages.map(state));
   check('the players play on', players.every((s) => s.tick > target && !s.error), JSON.stringify(players));

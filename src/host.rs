@@ -1602,7 +1602,6 @@ mod tests {
     /// A movie of the take renders the updates played, from the files in
     /// memory (not the folder's), and a scrub back or a recall cuts or ends it.
     #[test]
-    #[allow(clippy::disallowed_methods)] // reading the test's own PNGs
     fn a_movie_renders_the_take() {
         let dir = std::env::temp_dir().join(format!("gay-host-movie-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
