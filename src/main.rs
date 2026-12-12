@@ -102,6 +102,7 @@ mod version;
 mod vfxstrip;
 mod view;
 mod web_pkgs;
+mod window_looks;
 mod windowfx;
 mod yaml_fns;
 mod yaml_out;

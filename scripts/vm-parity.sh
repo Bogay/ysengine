@@ -39,8 +39,8 @@ if [ $tests = 1 ]; then
   if ! GAY_YSC_VM=0 cargo test --release --quiet -p gay-ys --features cli >"$out/ysc-tests.log" 2>&1; then
     echo "FAIL ysc tests (see $out/ysc-tests.log)"; rc=1
   fi
-  echo "== game, editor and plugin tests on the tree evaluator"
-  for d in games/*/ editor/ plugins/*/; do
+  echo "== game and editor tests on the tree evaluator"
+  for d in games/*/ editor/; do
     [ -d "$d/tests" ] || continue
     d=${d%/}
     log="$out/test-$(echo "$d" | tr / -).log"
@@ -48,6 +48,10 @@ if [ $tests = 1 ]; then
       echo "FAIL $d (see $log)"; rc=1
     fi
   done
+  echo "== built-in plugin tests on the tree evaluator"
+  if ! GAY_YSC_VM=0 GAY_ENGINE="$bin" scripts/test-packages.sh >"$out/test-plugins.log" 2>&1; then
+    echo "FAIL plugin tests (see $out/test-plugins.log)"; rc=1
+  fi
 fi
 
 echo "== pictures and states, $ticks ticks, tree evaluator vs VM"

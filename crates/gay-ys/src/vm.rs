@@ -460,13 +460,13 @@ impl C {
             }
             Expr::MapOf(_, args, _) => {
                 let keys: Vec<Value> = args
-                    .chunks_exact(2)
+                    .as_chunks::<2>().0.iter()
                     .map(|kv| match &kv[0] {
                         Expr::Const(k) => k.clone(),
                         _ => unreachable!("map_of checked the keys"),
                     })
                     .collect();
-                let vals: Vec<&Expr> = args.chunks_exact(2).map(|kv| &kv[1]).collect();
+                let vals: Vec<&Expr> = args.as_chunks::<2>().0.iter().map(|kv| &kv[1]).collect();
                 let start = self.in_row(&vals);
                 self.code.key_lists.push(keys);
                 let kl = (self.code.key_lists.len() - 1) as u32;
@@ -770,7 +770,7 @@ pub fn run(code: &Code, regs: &mut [Value], up: &[Value]) -> R<Value> {
             Op::MapLit { dst, start, n } => {
                 let s = *start as usize;
                 let mut m = Map::with_capacity(*n as usize);
-                for kv in regs[s..s + 2 * *n as usize].chunks_exact_mut(2) {
+                for kv in regs[s..s + 2 * *n as usize].as_chunks_mut::<2>().0 {
                     let k = take(&mut kv[0]);
                     let v = take(&mut kv[1]);
                     m.insert(k, v);
