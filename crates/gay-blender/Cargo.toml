@@ -1,6 +1,6 @@
 [package]
 name = "gay-blender"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "GAY Engine's blender plugin, a native plugin with a source: runs Blender in the background to export .blend files to glTF for the editor's Blender import."
 license = "MIT"

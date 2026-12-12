@@ -3,6 +3,6 @@
 # `requires: [credits]`.
 name: credits
 version: "0.1.0"
-engine: "0.3"
+engine: "0.4"
 kind: ys
 description: A credits screen - the game's own credits, its packages' licences, GAY Engine, the native plugins and every third-party crate and asset from engine://notices.yaml, with full licence texts.

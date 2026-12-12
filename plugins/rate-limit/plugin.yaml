@@ -2,6 +2,6 @@
 # app.yaml `requires: [rate-limit]`. It needs the server's kv-add ask.
 name: rate-limit
 version: "0.1.0"
-engine: "0.3"
+engine: "0.4"
 kind: ys
 description: Fixed-window rate limits for gay-server apps - middleware by address or any key, or a step inside a handler - counted with one atomic kv-add per request, on SQLite and D1 alike.

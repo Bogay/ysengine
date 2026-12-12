@@ -2,6 +2,6 @@
 # (crates/gay-slice), which cuts meshes. `requires: [slice]` loads both.
 name: slice
 version: "0.1.0"
-engine: "0.3"
+engine: "0.4"
 kind: ys
 description: Cutting terrain and props apart - a solid heightfield to cut, a slanted cut along a line on the ground, and the effects that turn a cut piece into a falling physics body or fixed ground.
