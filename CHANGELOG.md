@@ -606,6 +606,20 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   as before, and scenes without point lights or fog draw the very same pixels. Desktop, WebGPU and
   WebGL2. See [Point lights and fog](docs/3d.md#point-lights-and-fog) and `games/lamps`.
 
+- **The README is an overview now; the reference is in `docs/`** (#705). README.md went from
+  1,865 lines to a short overview (quick start, what's in it, commands, docs index). Its sections
+  moved unchanged to `docs/game-api.md`, `docs/drawing.md`, `docs/3d.md`, `docs/physics.md`,
+  `docs/commands.md` and `docs/sharing.md`, so every anchor keeps its name; notes for coding
+  agents are in AGENTS.md.
+- **Fuzzing covers plugins** (#694). Three new input kinds, each with a fuzz target and a case:
+  `plugin-call` (calls into the compiled-in native plugins, feeding answers back into later
+  calls), `wasm-module` (bytes loaded as a `kind: wasm` plugin, each export called) and
+  `wasm-answer` (guest ABI values round-trip). See fuzz/README.md.
+- **A quicker `scripts/check.sh`** (#712). The game test files run in parallel (114 s to 30 s),
+  and the Rust tests are one `cargo test --workspace` call with every crate's features together;
+  the per-crate loop runs only with `--full`. The quick check's Rust tests take about 8 minutes
+  instead of 17.
+
 ## 0.3.0 (2026-12-05)
 
 - **3D: `meshes` and `billboards` batches, frustum culling, opaque meshes drawn near to far** ([#404](https://github.com/Bogay/ysengine/issues/404), [#553](https://github.com/Bogay/ysengine/issues/553)).
