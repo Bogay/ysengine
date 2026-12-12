@@ -1,0 +1,8 @@
+# The GAY Engine website: a home page and the repo's own docs (docs/ and
+# README.md, linked into content/), served by gay-server or exported as static files:
+#   gay-server dev website      http://127.0.0.1:8787
+#   gay-server export website   into website/dist/site
+#   npx wrangler deploy                 (in website) puts dist/site on Cloudflare
+requires: [html, markdown]
+content: [content]
+static: public

@@ -1,0 +1,12 @@
+# A package registry for gay pkg (docs/plugins/registry.md;
+# examples/server/registry/README.md): accounts and tokens from the auth package,
+# the routes from the registry package, files as blobs.
+requires: [registry]
+db: .data/registry.sqlite
+blobs: .data/blobs
+# Owners' DID documents (https://<domain>/.well-known/did.json), to check
+# the signature on each publish. DID_WEB: another server to ask (tests).
+fetch: [did:web]
+env: [DID_WEB]
+limits:
+  upload-mb: 10

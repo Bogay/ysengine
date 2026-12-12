@@ -3,7 +3,7 @@
 Save slots kept on a server as well as on the player's machine, so progress
 follows them to another computer or to the browser. The package is the client,
 written on the [save](../prelude/save.md) and [http](../prelude/http.md) effects;
-the server is [`backend/cloud-saves`](../../backend/cloud-saves/), a small
+the server is [`examples/server/cloud-saves`](../../examples/server/cloud-saves/), a small
 [gay-server](../server.md) app you run yourself. There is no new engine effect:
 replays, `shot` and tests see the server's answers as input, like any `http` answer.
 
@@ -129,14 +129,14 @@ Events (`r.2`), each a map with a `"name"`:
 
 ## The server
 
-`backend/cloud-saves` is a gay-server app with four tables in SQLite (tokens, saves, codes, and
+`examples/server/cloud-saves` is a gay-server app with four tables in SQLite (tokens, saves, codes, and
 sign-up tries per address). Run it as any gay-server app ([docs/server.md](../server.md)): `dev`
 on your machine, `run` or the one-file `build` on a server, behind a proxy for HTTPS, or Docker.
 
 ```bash
 cargo build --release -p gay-server
-target/release/gay-server dev backend/cloud-saves      # http://127.0.0.1:8788
-node backend/cloud-saves/e2e.mjs                        # its checks over HTTP
+target/release/gay-server dev examples/server/cloud-saves      # http://127.0.0.1:8788
+node tests/server/cloud-saves.e2e.mjs                        # its checks over HTTP
 ```
 
 | Request | Answer |

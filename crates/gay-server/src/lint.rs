@@ -203,13 +203,13 @@ routes =:: [[GET, /, home]]\n";
         assert_eq!(found(&d), vec![("app.ys".into(), "unknown-name".into(), 2)]);
     }
 
-    /// Every app in backend/ lints without errors.
+    /// Every app in examples/server/, and the website, lints without errors.
     #[test]
-    fn the_backend_apps_have_no_errors() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../backend");
+    fn the_example_apps_and_website_have_no_errors() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let examples = std::fs::read_dir(repo.join("examples/server")).unwrap().flatten().map(|e| e.path());
         let mut seen = 0;
-        for e in std::fs::read_dir(&root).unwrap().flatten() {
-            let dir = e.path();
+        for dir in examples.chain([repo.join("website")]) {
             let cfg = std::fs::read_to_string(dir.join("app.yaml")).ok();
             let main = cfg.as_deref().map_or(Ok(AppConfig::default()), isolate::config_from_text).unwrap().main;
             if !dir.join(main).is_file() {

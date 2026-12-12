@@ -1,9 +1,9 @@
-# Deploy the project website (backend/website) to Cloudflare from the Actions tab
+# Deploy the project website (website) to Cloudflare from the Actions tab
 # (Actions > Website > Run workflow). It runs only when started by hand, like Release.
 #
 # It builds gay-server, the browser REPL (web/build-artifact.sh --site) and the
 # example games and apps of Bogay/gay-engine-examples (its tools/gallery.ys --site,
-# with the engine built here), then exports the site to backend/website/dist/site
+# with the engine built here), then exports the site to website/dist/site
 # (static files only; exporting fails on a broken link), which draws /examples/ and
 # /apps/ from the galleries' gallery.json, and puts the REPL at /repl/ (in place of
 # the note the export copies there from public/repl/). It deploys the multiplayer relay (relay/cloudflare, its own
@@ -12,17 +12,17 @@
 # (cloud-saves and the examples' gloamwell-hall, quillmoot-server and fernreach-post,
 # each its own Worker, by scripts/website-servers.sh) and adds their addresses to
 # /servers.json, where the galleries pass them to games as ?server.NAME=URL, and runs `wrangler deploy`
-# with backend/website/wrangler.toml, which puts that folder on Cloudflare as static
+# with website/wrangler.toml, which puts that folder on Cloudflare as static
 # assets, with no Worker script.
 #
 # Needs two repository secrets (Settings > Secrets and variables > Actions):
 #   CLOUDFLARE_API_TOKEN   an API token with the "Edit Cloudflare Workers" template;
 #                          for the server apps, add "D1: Edit" to it too, and turn
 #                          on R2 once in the dashboard (fernreach-post keeps files there);
-#                          an app whose database id is in backend/website/workers.toml
+#                          an app whose database id is in website/workers.toml
 #                          deploys without D1 permission
 #   CLOUDFLARE_ACCOUNT_ID  the account id from the Cloudflare dashboard
-# For the GitHub sign-in demo (backend/github-sign-in, the Worker
+# For the GitHub sign-in demo (examples/server/github-sign-in, the Worker
 # gay-github-sign-in), two more, optional: the run puts them into the Worker as
 # its GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET secrets. Without them it still
 # deploys the demo, which keeps the secrets already set on the Worker (by hand
@@ -243,24 +243,24 @@ jobs:
       # build goes over the /repl/ note after the export too.
       - name: Export the site
         run: |
-          rm -rf backend/website/dist backend/website/content/gallery out/big
+          rm -rf website/dist website/content/gallery out/big
           for k in examples apps; do
             g=out/galleries/$k
-            rm -rf "backend/website/public/$k"
+            rm -rf "website/public/$k"
             [ -f "$g/gallery.json" ] || continue
-            mkdir -p "backend/website/content/gallery/$k" "backend/website/public/$k" "out/big/$k"
-            cp -r "$g/gallery.json" "$g/friction" "backend/website/content/gallery/$k/"
+            mkdir -p "website/content/gallery/$k" "website/public/$k" "out/big/$k"
+            cp -r "$g/gallery.json" "$g/friction" "website/content/gallery/$k/"
             (cd "$g" && find . -type f ! -name gallery.json ! -path './friction/*' -size -16000001c \
-              -exec cp --parents {} "$OLDPWD/backend/website/public/$k/" \;)
+              -exec cp --parents {} "$OLDPWD/website/public/$k/" \;)
             (cd "$g" && find . -type f -size +16000000c -exec cp --parents {} "$OLDPWD/out/big/$k/" \;)
           done
-          target/release/gay-server export backend/website
-          if [ -d out/big ]; then cp -r out/big/. backend/website/dist/site/; fi
+          target/release/gay-server export website
+          if [ -d out/big ]; then cp -r out/big/. website/dist/site/; fi
           if [ -d out/site-repl ]; then
-            rm -rf backend/website/dist/site/repl
-            cp -r out/site-repl backend/website/dist/site/repl
+            rm -rf website/dist/site/repl
+            cp -r out/site-repl website/dist/site/repl
           fi
-          echo "Exported $(find backend/website/dist/site -type f | wc -l) files from $(git rev-parse --short HEAD)." \
+          echo "Exported $(find website/dist/site -type f | wc -l) files from $(git rev-parse --short HEAD)." \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-node@v4
@@ -295,10 +295,10 @@ jobs:
             echo "::warning::The relay deployed, but its workers.dev address wasn't in wrangler's output, so /servers.json has no relay."
             exit 0
           fi
-          printf '{"relay": "wss://%s"}\n' "$host" > ../../backend/website/dist/site/servers.json
+          printf '{"relay": "wss://%s"}\n' "$host" > ../../website/dist/site/servers.json
           echo "Relay: wss://$host" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # The example server apps: from this repo cloud-saves, the backend demos the
+      # The example server apps: from this repo cloud-saves, the examples/server/ demos the
       # site's /servers/ page lists (live-board, htmx-todo, the leaderboard that
       # games/leaderboard in the REPL posts to), and from gay-engine-examples,
       # when the galleries are built, the online examples' servers. Each is a Worker of its
@@ -314,11 +314,11 @@ jobs:
         if: inputs.servers && inputs.dry_run
         run: |
           rustup target add wasm32-unknown-unknown
-          apps="cloud-saves=backend/cloud-saves live-board=backend/live-board htmx-todo=backend/htmx-todo leaderboard=backend/server-leaderboard github-sign-in=backend/github-sign-in"
+          apps="cloud-saves=examples/server/cloud-saves live-board=examples/server/live-board htmx-todo=examples/server/htmx-todo leaderboard=examples/server/server-leaderboard github-sign-in=examples/server/github-sign-in"
           for a in gloamwell-hall quillmoot-server fernreach-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done
-          scripts/website-servers.sh --dry-run --var "leaderboard:BOARDS=$BOARDS" backend/website/dist/site/servers.json $apps
+          scripts/website-servers.sh --dry-run --var "leaderboard:BOARDS=$BOARDS" website/dist/site/servers.json $apps
 
       - name: Server apps - wrangler deploy
         if: inputs.servers && !inputs.dry_run
@@ -333,7 +333,7 @@ jobs:
             exit 1
           fi
           rustup target add wasm32-unknown-unknown
-          apps="cloud-saves=backend/cloud-saves live-board=backend/live-board htmx-todo=backend/htmx-todo leaderboard=backend/server-leaderboard github-sign-in=backend/github-sign-in"
+          apps="cloud-saves=examples/server/cloud-saves live-board=examples/server/live-board htmx-todo=examples/server/htmx-todo leaderboard=examples/server/server-leaderboard github-sign-in=examples/server/github-sign-in"
           oauth=()
           if [ -n "$GH_OAUTH_CLIENT_ID" ] && [ -n "$GH_OAUTH_CLIENT_SECRET" ]; then
             oauth=(--secret github-sign-in:GITHUB_CLIENT_ID=GH_OAUTH_CLIENT_ID --secret github-sign-in:GITHUB_CLIENT_SECRET=GH_OAUTH_CLIENT_SECRET)
@@ -341,19 +341,19 @@ jobs:
           for a in gloamwell-hall quillmoot-server fernreach-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done
-          scripts/website-servers.sh --var "leaderboard:BOARDS=$BOARDS" "${oauth[@]}" backend/website/dist/site/servers.json $apps
-          echo "/servers.json: $(tr -d '\n' < backend/website/dist/site/servers.json)" | tee -a "$GITHUB_STEP_SUMMARY"
+          scripts/website-servers.sh --var "leaderboard:BOARDS=$BOARDS" "${oauth[@]}" website/dist/site/servers.json $apps
+          echo "/servers.json: $(tr -d '\n' < website/dist/site/servers.json)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: wrangler deploy --dry-run
         if: inputs.dry_run
-        working-directory: backend/website
+        working-directory: website
         run: npx --yes wrangler@4 deploy --dry-run
 
       # With the relay's and the server apps' deploys, the only steps that see the
       # Cloudflare secrets.
       - name: wrangler deploy
         if: ${{ !inputs.dry_run }}
-        working-directory: backend/website
+        working-directory: website
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -363,8 +363,8 @@ jobs:
             exit 1
           fi
           set -o pipefail
-          npx --yes wrangler@4 deploy 2>&1 | tee ../../wrangler.log
-          url=$(grep -oE 'https://[^ ]+\.workers\.dev' ../../wrangler.log | head -1 || true)
+          npx --yes wrangler@4 deploy 2>&1 | tee ../wrangler.log
+          url=$(grep -oE 'https://[^ ]+\.workers\.dev' ../wrangler.log | head -1 || true)
           echo "Deployed${url:+ to $url}." | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Save the Rust cache (see "Restore the Rust cache") last, as the trim

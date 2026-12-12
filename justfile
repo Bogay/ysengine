@@ -79,7 +79,7 @@ net-physics *args:
 soak *args:
     scripts/soak.py {{args}}
 
-# gay-server under load for an hour (backend/server-leaderboard): its memory stays flat
+# gay-server under load for an hour (examples/server/server-leaderboard): its memory stays flat
 soak-server *args:
     scripts/soak-server.py {{args}}
 
@@ -101,22 +101,22 @@ miri:
 
 # The leaderboard app on http://localhost:8787 (docs/leaderboard.md)
 leaderboard:
-    target/release/gay-server run backend/server-leaderboard
+    target/release/gay-server run examples/server/server-leaderboard
 
 # Its 42 API checks on gay-server (skips without target/release/gay-server)
 leaderboard-test:
-    node backend/server-leaderboard/e2e.mjs
+    node tests/server/server-leaderboard.e2e.mjs
 
-# A YS app that answers HTTP, reloading on save (docs/server.md): just server backend/hello
-server app="backend/hello":
+# A YS app that answers HTTP, reloading on save (docs/server.md): just server examples/server/hello
+server app="examples/server/hello":
     cargo run --release -p gay-server -- dev {{app}}
 
-# An app as a Cloudflare Worker, in <app>/dist (docs/server.md): just server-workers backend/hello
-server-workers app="backend/hello":
+# An app as a Cloudflare Worker, in <app>/dist (docs/server.md): just server-workers examples/server/hello
+server-workers app="examples/server/hello":
     cargo run --release -p gay-server -- build {{app}} --target workers
 
 # An app's tests (test/*.yaml): no network, no clock
-server-test app="backend/hello":
+server-test app="examples/server/hello":
     cargo run --release -p gay-server -- test {{app}}
 
 # --- avgc ----------------------------------------------------------------------

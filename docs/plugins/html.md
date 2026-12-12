@@ -78,7 +78,7 @@ when `expr` is true: `input(type=checkbox checked?=t.done)`,
 
 `hx-*` attributes for [htmx](https://htmx.org) are attributes like any other:
 `button(hx-delete="/todos/{{t.id}}" hx-target="#todo-{{t.id}}" hx-swap=outerHTML)`. See
-docs/server.md, "htmx", and `backend/htmx-todo`.
+docs/server.md, "htmx", and `examples/server/htmx-todo`.
 
 YAML reads a key starting with `#` as a comment, so quote it (`"#main": ..`) or write
 `div#main`.

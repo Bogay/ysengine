@@ -105,40 +105,40 @@ if [ $full = 1 ] && ls crates/*/Cargo.toml >/dev/null 2>&1; then
   step crate-tests crate_tests "${test_profile[@]}"
 fi
 
-# gay-server apps (docs/server.md): each backend/*/ with a test/ folder
+# gay-server apps (docs/server.md): each examples/server/*/ and the website with a test/ folder
 # (storage and crypto asks for real), the website's export (its links), the leaderboard's 42 HTTP checks on
-# backend/server-leaderboard, the cloud-saves flows (backend/cloud-saves/e2e.mjs),
-# channels over real streams (backend/live-board/e2e.mjs), signing in with
-# the fake GitHub (plugins/auth/e2e.mjs; backend/level-hub/e2e.mjs and
-# backend/github-sign-in/e2e.mjs in a browser), a package registry with gay pkg (backend/registry/e2e.mjs),
+# examples/server/server-leaderboard, the cloud-saves flows (tests/server/cloud-saves.e2e.mjs),
+# channels over real streams (tests/server/live-board.e2e.mjs), signing in with
+# the fake GitHub (plugins/auth/e2e.mjs; tests/server/level-hub.e2e.mjs and
+# tests/server/github-sign-in.e2e.mjs in a browser), a package registry with gay pkg (tests/server/registry.e2e.mjs),
 # both targets, and every kind of ask on gay-server and (with wrangler on PATH or in WRANGLER)
 # as a Cloudflare Worker.
 server_apps() {
   cargo build --release --quiet -p gay-server || return 1
   local rc=0
-  for t in backend/*/test plugins/*/test-app/test plugins/auth/fake-github/test crates/gay-server/tests/asks-app/test; do
+  for t in examples/server/*/test website/test plugins/*/test-app/test plugins/auth/fake-github/test crates/gay-server/tests/asks-app/test; do
     [ -d "$t" ] || continue
     echo "== ${t%/test}"
     target/release/gay-server test "${t%/test}" --db || rc=1
   done
   # The website: exporting it checks every link between the docs.
-  echo "== backend/website: export"
-  target/release/gay-server export backend/website --out out/website >/dev/null || rc=1
+  echo "== website: export"
+  target/release/gay-server export website --out out/website >/dev/null || rc=1
   if command -v node >/dev/null; then
-    echo "== backend/server-leaderboard: e2e.mjs"
-    GAY_SERVER=target/release/gay-server node backend/server-leaderboard/e2e.mjs || rc=1
-    echo "== backend/cloud-saves: e2e.mjs"
-    GAY_SERVER=target/release/gay-server node backend/cloud-saves/e2e.mjs || rc=1
-    echo "== backend/live-board: e2e.mjs"
-    GAY_SERVER=target/release/gay-server node backend/live-board/e2e.mjs || rc=1
+    echo "== tests/server/server-leaderboard.e2e.mjs"
+    GAY_SERVER=target/release/gay-server node tests/server/server-leaderboard.e2e.mjs || rc=1
+    echo "== tests/server/cloud-saves.e2e.mjs"
+    GAY_SERVER=target/release/gay-server node tests/server/cloud-saves.e2e.mjs || rc=1
+    echo "== tests/server/live-board.e2e.mjs"
+    GAY_SERVER=target/release/gay-server node tests/server/live-board.e2e.mjs || rc=1
     echo "== plugins/auth: e2e.mjs"
     node plugins/auth/e2e.mjs || rc=1
-    echo "== backend/level-hub: e2e.mjs"
-    NODE_PATH="$(npm root -g)" node backend/level-hub/e2e.mjs || rc=1
-    echo "== backend/github-sign-in: e2e.mjs"
-    NODE_PATH="$(npm root -g)" node backend/github-sign-in/e2e.mjs || rc=1
-    echo "== backend/registry: e2e.mjs"
-    node backend/registry/e2e.mjs || rc=1
+    echo "== tests/server/level-hub.e2e.mjs"
+    NODE_PATH="$(npm root -g)" node tests/server/level-hub.e2e.mjs || rc=1
+    echo "== tests/server/github-sign-in.e2e.mjs"
+    NODE_PATH="$(npm root -g)" node tests/server/github-sign-in.e2e.mjs || rc=1
+    echo "== tests/server/registry.e2e.mjs"
+    node tests/server/registry.e2e.mjs || rc=1
     echo "== crates/gay-server/workers: e2e.mjs"
     node crates/gay-server/workers/e2e.mjs || rc=1
   fi
@@ -212,13 +212,13 @@ else
   skip web-unit "no node"
 fi
 
-# --- The leaderboard built for Workers (backend/server-leaderboard) -----------
+# --- The leaderboard built for Workers (examples/server/server-leaderboard) -----------
 # With --full, the app built with `gay-server build --target workers` under
 # `wrangler dev`, when wrangler is there (WRANGLER=path or PATH). The build
 # needs the wasm32 target.
 leaderboard_workers() {
-  target/release/gay-server build backend/server-leaderboard --target workers --out out/leaderboard-worker >/dev/null &&
-    LEADERBOARD_DIR=out/leaderboard-worker node backend/server-leaderboard/e2e.mjs
+  target/release/gay-server build examples/server/server-leaderboard --target workers --out out/leaderboard-worker >/dev/null &&
+    LEADERBOARD_DIR=out/leaderboard-worker node tests/server/server-leaderboard.e2e.mjs
 }
 if [ $full = 1 ]; then
   if ! command -v node >/dev/null; then

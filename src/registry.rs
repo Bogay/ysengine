@@ -1,7 +1,7 @@
 //! Package registries for `gay pkg`: `reg:` sources, `pkg search`,
 //! `pkg publish` and `pkg login` (docs/plugins.md, "Registries").
 //!
-//! A registry is a gay-server app (backend/registry) at an `https://` URL,
+//! A registry is a gay-server app (examples/server/registry) at an `https://` URL,
 //! or a folder with the same layout, which `pkg publish` can write and any
 //! static host can serve:
 //!

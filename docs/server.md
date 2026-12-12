@@ -8,11 +8,11 @@ are in the project's `ys-server/design.md`.
 
 ```bash
 cargo build --release -p gay-server
-target/release/gay-server dev backend/hello      # http://127.0.0.1:8787, reloads on save
-target/release/gay-server test backend/hello     # the app's tests, no network (--db: storage for real)
-target/release/gay-server routes backend/hello   # the route table
-target/release/gay-server export backend/docs-site   # the app as static files (see "Static export")
-target/release/gay-server run backend/hello      # production: no reload on save, SIGHUP reloads
+target/release/gay-server dev examples/server/hello      # http://127.0.0.1:8787, reloads on save
+target/release/gay-server test examples/server/hello     # the app's tests, no network (--db: storage for real)
+target/release/gay-server routes examples/server/hello   # the route table
+target/release/gay-server export examples/server/docs-site   # the app as static files (see "Static export")
+target/release/gay-server run examples/server/hello      # production: no reload on save, SIGHUP reloads
 ```
 
 `just server` and `just server-test` do the first two.
@@ -42,7 +42,7 @@ defn get-user(req):
   json: hash-map("id" req.params.id "page" get(req.query "page" "1"))
 ```
 
-`backend/hello` is a complete example with an ask, middleware and tests.
+`examples/server/hello` is a complete example with an ask, middleware and tests.
 
 ### Routes
 
@@ -280,7 +280,7 @@ defn get-user(req):
   counter with a ttl is a fixed window: `kv-add(str('rl:sign-in:' req.ip) 1 60)` and
   more than 10 means too many tries this minute.
 
-`backend/server-leaderboard` keeps its scores this way, and `backend/cloud-saves` (the server of the
+`examples/server/server-leaderboard` keeps its scores this way, and `examples/server/cloud-saves` (the server of the
 [cloud-save](plugins/cloud-save.md) package) keeps game saves with a version per slot.
 
 ### Files: blobs
@@ -443,7 +443,7 @@ that the oldest go, counted in `missed`, so a slow client can't grow the server'
 but several machines behind a load balancer don't (that needs a broker; not built). As a
 Cloudflare Worker, each channel is a Durable Object, which every isolate everywhere reaches
 (see "On Cloudflare Workers"). In `gay-server test`, channel asks get answers from the test
-like fetch; `backend/live-board` is a whiteboard built on them, and its `e2e.mjs` runs two
+like fetch; `examples/server/live-board` is a whiteboard built on them, and `tests/server/live-board.e2e.mjs` runs two
 listeners against a real server and, with wrangler, against the Worker.
 
 Anything room-shaped (a maximum, an owner, a lobby listing) belongs in a package on top:
@@ -479,19 +479,19 @@ does. gay-server has the ones that need no engine:
 
 | Package | What it does |
 |---|---|
-| [template](plugins/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`backend/pages`](../backend/pages/) uses it |
+| [template](plugins/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`examples/server/pages`](../examples/server/pages/) uses it |
 | [session](plugins/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
 | [rate-limit](plugins/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
 | [auth](plugins/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games; its own tables |
-| [registry](plugins/registry.md) | a package registry for `gay pkg`: index, search, files, publish (the `.gay` checked by the server), yanks and owners; its own tables and blobs. `backend/registry` is an app on it |
-| [html](plugins/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `backend/pages` uses it |
+| [registry](plugins/registry.md) | a package registry for `gay pkg`: index, search, files, publish (the `.gay` checked by the server), yanks and owners; its own tables and blobs. `examples/server/registry` is an app on it |
+| [html](plugins/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `examples/server/pages` uses it |
 
 A native plugin's name works there too. Every isolate has the native plugins
 (docs/plugins.md), so `requires: [markdown]` loads nothing more; it says the app
 uses [Markdown](markdown.md): `md-page(text opts?)` gives a web page's HTML, with an
 id on every heading, the front matter's text and the outline, and shows HTML in the
 text as text unless `{"raw-html" true}`. `yaml/load(text)` reads the front matter (or
-any YAML) as data, with the engine's own loader. `/about` in `backend/pages` uses both.
+any YAML) as data, with the engine's own loader. `/about` in `examples/server/pages` uses both.
 
 A name gay-server doesn't have is an error when the app loads.
 
@@ -535,7 +535,7 @@ won't write its `public/` over one of the app's own folders. `gay-server dev` re
 them changes; `gay-server test` serves the static files too, so a test can check one
 (`reply: {text: ...}`). As a Worker, the content goes into `app.js` and the static folder
 into Cloudflare's [static assets](https://developers.cloudflare.com/workers/static-assets/)
-(see "On Cloudflare Workers"). `backend/pages` reads `/about` from `content/about.md` and
+(see "On Cloudflare Workers"). `examples/server/pages` reads `/about` from `content/about.md` and
 serves `public/site.css`.
 
 ### htmx
@@ -559,7 +559,7 @@ The `result` helpers wrap any answer, asks included, as `after` does. With the
 [html](plugins/html.md) package, a page is a tree with `block`s, and the part is one of
 them: `htmx-view(req \(html-render(page data)) \(html-render-block(page "items" data)))`.
 
-[`backend/htmx-todo`](../backend/htmx-todo/) is a todo list in about 150 lines: adding,
+[`examples/server/htmx-todo`](../examples/server/htmx-todo/) is a todo list in about 150 lines: adding,
 checking and deleting answer with one `<li>`, an `HX-Trigger` event makes the counter load
 itself, search swaps the list block as you type, and the form still works without
 JavaScript. It loads htmx 2.0.4 from unpkg with Subresource Integrity, so the app serves no
@@ -664,8 +664,8 @@ Cloudflare Pages, a bucket) can serve it with no server. The pages are made exac
 `gay-server run` makes them, asks included.
 
 ```bash
-target/release/gay-server export backend/docs-site                # into backend/docs-site/dist/site
-target/release/gay-server export backend/docs-site --out out/site
+target/release/gay-server export examples/server/docs-site                # into examples/server/docs-site/dist/site
+target/release/gay-server export examples/server/docs-site --out out/site
 ```
 
 - **Which pages:** main.ys's `export-paths()` gives a list of paths, or `/` when it has
@@ -689,7 +689,7 @@ target/release/gay-server export backend/docs-site --out out/site
 Links that work in both places are root-relative (`/docs/care`) or relative to a page's
 own folder (`care` from `/docs/lighting`), as md-page's `"md-links" ""` makes them.
 
-[`backend/docs-site`](../backend/docs-site/) is a small documentation site: Markdown pages
+[`examples/server/docs-site`](../examples/server/docs-site/) is a small documentation site: Markdown pages
 with front matter in `content/pages/`, templates in `content/views/`, a nav of every page,
 a table of contents per page, a 404 page and `public/style.css`. Its `export-paths` lists
 the pages from `content-paths`:
@@ -699,13 +699,13 @@ defn export-paths():
   concat: vector('/' '/404.html') map(\(str('/docs/' _.name)) pages)
 ```
 
-[`backend/website`](../backend/website/) is the project's own website: a home page, and this
+[`website`](../website/) is the project's own website: a home page, and this
 repo's `docs/` and README as pages. `content/docs` and `public/docs` link to `docs/`, so the
 pages and their pictures are the docs as they are on the branch; links between docs become
 links between pages, and links to other files of the repo go to GitHub. `scripts/check.sh`
 exports it, so a doc that links to a missing page fails the check. Its `wrangler.toml` puts the
 exported folder on Cloudflare as static assets only, with no Worker script:
-`gay-server export backend/website`, then `npx wrangler deploy` in `backend/website`.
+`gay-server export website`, then `npx wrangler deploy` in `website`.
 The **Website** workflow (Actions > Website > Run workflow) does both from a branch, given
 the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets.
 
@@ -778,14 +778,14 @@ started in, not the app's.
 `crates/gay-server/Dockerfile` builds any app into an image from the repository's root:
 
 ```bash
-docker build -f crates/gay-server/Dockerfile --build-arg APP=backend/hello -t hello .
+docker build -f crates/gay-server/Dockerfile --build-arg APP=examples/server/hello -t hello .
 docker run --rm -p 8787:8787 -v hello-data:/data hello
 ```
 
 It holds only that one file on distroless (about 58 MB), runs as a user that isn't root, keeps
 the database in the `/data` volume, and drains on `docker stop`.
 
-`scripts/soak-server.py` keeps load on `backend/server-leaderboard` (wrk with reads and
+`scripts/soak-server.py` keeps load on `examples/server/server-leaderboard` (wrk with reads and
 scores mixed, or Python threads without wrk) for an hour and fails if its memory grows or
 any request gets a 5xx.
 
@@ -844,7 +844,7 @@ A test of `scheduled(event)` has `scheduled: {cron, time}` instead of `request`;
   `json`, `text` or `html`. A `json` map must match exactly. `later` checks the effects the
   reply left for after it (a list; each matches with the keys it lists, as `answers`' `ask` does).
 - Each test runs in a fresh isolate. `scripts/check.sh` runs the tests of every
-  `backend/*/` app.
+  `examples/server/*/` app and of `website/`.
 
 With `--db`, storage and crypto asks run for real instead of taking scripted answers:
 each test file gets a fresh database (with the migrations), and its tests share it in
@@ -862,18 +862,18 @@ typo, a name only games have (`draw-rect`) or a YAML slip such as `page: "post" 
 is. Defining `not-found` or `not-allowed` is not reported as shadowing the prelude.
 
 ```bash
-gay-server lint backend/docs-site            # one line per problem; exit 1 on an error
-gay-server lint backend/docs-site --strict   # warnings fail too
+gay-server lint examples/server/docs-site            # one line per problem; exit 1 on an error
+gay-server lint examples/server/docs-site --strict   # warnings fail too
 ```
 
-`gay lint`, `gay lsp` and the editor's Code tool (`gay edit backend/hello`)
+`gay lint`, `gay lsp` and the editor's Code tool (`gay edit examples/server/hello`)
 check a folder with an `app.yaml` the same way: problems, completion, hover and go to definition
 see the server prelude, not the game's. The editor shows only the Code tool for an app; run it
 with `gay-server dev`.
 
 ## Speed
 
-`backend/hello` on a 4-core cloud container, `wrk -t2 -c32` on the same machine, 4
+`examples/server/hello` on a 4-core cloud container, `wrk -t2 -c32` on the same machine, 4
 isolates (2026-12-02): about **43,000 requests a second** for `/` and `/hello/:name`
 (CORS middleware included), 0.8 ms average latency. `/slow` (a 20 ms `sleep` ask) with 64
 connections: about 2,900 a second, which is all 64 waiting at once: asks don't hold an
@@ -946,7 +946,7 @@ line per request; `GAY_LOG = "json"` logs one object per request with the same f
 `run --log json` (`ms` in whole ms, `id` the `cf-ray`), which Workers Logs indexes field
 by field, and the app's lines go in its `log`. For backups D1 has Time Travel (restore to
 any minute of the last 30 days) and `wrangler d1 export`; R2 keeps the blobs. `node crates/gay-server/workers/e2e.mjs` runs every kind of ask on
-gay-server and, with wrangler, on the Worker, and `backend/server-leaderboard` passes the
+gay-server and, with wrangler, on the Worker, and `examples/server/server-leaderboard` passes the
 leaderboard's 42 checks as a Worker too (`docs/leaderboard.md`).
 
 ## Not yet

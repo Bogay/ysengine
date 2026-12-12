@@ -31,8 +31,8 @@
   `defshader` with helper functions, loops and an array parameter. Up and Down change how many
   blobs there are; the mouse moves the light.
 - **`games/keepsake`**: a small garden whose save follows you, with the
-  [cloud-save](plugins/cloud-save.md) package and `backend/cloud-saves` (run with
-  `gay-server dev backend/cloud-saves`): sign up, link a second machine with a code, and pick
+  [cloud-save](plugins/cloud-save.md) package and `examples/server/cloud-saves` (run with
+  `gay-server dev examples/server/cloud-saves`): sign up, link a second machine with a code, and pick
   which garden to keep when both changed.
 - **`games/putty`**: 2D shapes as data from the [sdf](plugins/sdf.md) package: a ball you
   drag, a turning box and a triangle melt together, and a nut has a hole cut out. The shapes are

@@ -1,10 +1,10 @@
 //! package-check (the registry's publish): a .gay checked as gay pkg does.
-//! The flows over HTTP are in backend/registry/e2e.mjs.
+//! The flows over HTTP are in tests/server/registry.e2e.mjs.
 
 use serde_json::json;
 use gay_server_core::gaypkg::check;
 
-const TRAIL: &[u8] = include_bytes!("../../../backend/registry/test/trail-1.0.0.gay");
+const TRAIL: &[u8] = include_bytes!("../../../examples/server/registry/test/trail-1.0.0.gay");
 
 #[test]
 fn a_package_says_what_it_is() {

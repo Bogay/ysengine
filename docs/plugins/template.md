@@ -149,7 +149,7 @@ same block. Blocks are rendered with the page's data.
 
 `template-render-block(t "content" data opts)` renders only that block. It looks in the
 page first, then in its layouts. This is how a server answers a request that wants
-only part of a page, such as an htmx request (see `backend/pages`):
+only part of a page, such as an htmx request (see `examples/server/pages`):
 
 ```yaml
 if header(req "hx-request"):
@@ -172,7 +172,7 @@ ones).
 
 ## In a gay-server app
 
-[`backend/pages`](../../backend/pages/) is a small app with a layout, a page per route,
+[`examples/server/pages`](../../examples/server/pages/) is a small app with a layout, a page per route,
 a partial per row, values escaped for HTML, and the list block alone for `HX-Request`.
 It parses its templates once when the app loads:
 

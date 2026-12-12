@@ -41,9 +41,9 @@ defn oauth-callback(req):
         else: session-start(req get(r 'account') redirect(303 get(r 'next')))
 ```
 
-[backend/level-hub](../../backend/level-hub/README.md) is a whole site built on it
+[examples/server/level-hub](../../examples/server/level-hub/README.md) is a whole site built on it
 (pages, settings, an API for games, a browser test on both targets),
-[backend/github-sign-in](../../backend/github-sign-in/README.md) is the smallest (GitHub
+[examples/server/github-sign-in](../../examples/server/github-sign-in/README.md) is the smallest (GitHub
 only, one page; the project website runs it), and
 [plugins/auth/test-app](../../plugins/auth/test-app/main.ys) uses every function
 below, answering JSON.

@@ -1,6 +1,6 @@
 # A leaderboard
 
-`backend/server-leaderboard` is a small leaderboard you host yourself: a
+`examples/server/server-leaderboard` is a small leaderboard you host yourself: a
 [gay-server](server.md) app that runs on your own machine, or on your own
 Cloudflare account built as a Worker. Games talk to it with the plain [`http` effect](prelude/http.md):
 a GET for the top scores and a POST to send one, JSON both ways. The engine runs
@@ -32,7 +32,7 @@ for `games/leaderboard` (its Servers page).
 
 ```bash
 cargo build --release -p gay-server
-BOARDS='{"mash": {"max": 500}}' target/release/gay-server run backend/server-leaderboard
+BOARDS='{"mash": {"max": 500}}' target/release/gay-server run examples/server/server-leaderboard
 gay run games/leaderboard       # in another terminal
 ```
 
@@ -45,7 +45,7 @@ curl -X POST localhost:8787/boards/mash/scores -d '{"name": "ann", "score": 42}'
 curl localhost:8787/boards/mash?limit=5
 ```
 
-The scores go to `backend/server-leaderboard/.data/leaderboard.sqlite` (`--db FILE`
+The scores go to `examples/server/server-leaderboard/.data/leaderboard.sqlite` (`--db FILE`
 for another). For hosting it on a machine of your own, see
 [In production](server.md#in-production).
 
@@ -55,8 +55,8 @@ You need a Cloudflare account (the Workers free plan is enough), Node.js 18+ for
 wrangler, and Rust with the wasm32 target (`rustup target add wasm32-unknown-unknown`).
 
 ```bash
-target/release/gay-server build backend/server-leaderboard --target workers   # into dist/
-cd backend/server-leaderboard/dist
+target/release/gay-server build examples/server/server-leaderboard --target workers   # into dist/
+cd examples/server/server-leaderboard/dist
 npx wrangler login                     # once: opens the browser to sign in
 npx wrangler deploy
 ```
@@ -188,7 +188,7 @@ wrangler reads instead.
 - **A score** is two transactions (`sql-batch` asks): the address's count for the
   minute, then the row (a `keep: best` board drops the player's beaten rows and
   inserts only when none is left), the trim to `rows`, and the rank
-  ([README](../backend/server-leaderboard/README.md)).
+  ([README](../examples/server/server-leaderboard/README.md)).
 - **Cost on Workers.** Each GET or POST is one Worker request and a few D1 queries.
   A game that fetches the board once per round stays far inside the free plan's
   daily requests; check the
@@ -198,8 +198,8 @@ wrangler reads instead.
 ## Tests
 
 ```bash
-target/release/gay-server test backend/server-leaderboard --db   # its test/ files
-node backend/server-leaderboard/e2e.mjs                         # the 42 checks over HTTP
+target/release/gay-server test examples/server/server-leaderboard --db   # its test/ files
+node tests/server/server-leaderboard.e2e.mjs                         # the 42 checks over HTTP
 ```
 
 `e2e.mjs` starts the app on gay-server three times (open boards, a shared key,

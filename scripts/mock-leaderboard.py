@@ -10,7 +10,7 @@ headers, so the browser build can call it too:
     POST /boards/<board>/scores         {"name": n, "score": s} -> {"rank": r, "of": total}
 
 This is a stand-in for a real backend, not one: no accounts, no limits worth
-the name. backend/server-leaderboard is the real one, a gay-server app with the
+the name. examples/server/server-leaderboard is the real one, a gay-server app with the
 same API to host yourself (docs/leaderboard.md).
 """
 
