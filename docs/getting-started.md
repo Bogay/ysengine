@@ -343,7 +343,7 @@ the release's `.sha256` file, and keeps it in the cache folder (`~/.cache/gay-en
 or under `GAY_ENGINE_CACHE`) for the next export.
 
 ```bash
-cargo install --git https://github.com/Bogay/ysengine --tag v0.3.0   # or a release download
+cargo install --git https://github.com/Bogay/ysengine --tag v0.4.0   # or a release download
 cd my-game-repo
 gay bundle . --web --out dist     # downloads the browser engine once
 python3 -m http.server -d dist           # or any static host

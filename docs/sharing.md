@@ -50,7 +50,7 @@ start on SteamOS or older systems. The Linux release binary is built on Ubuntu 2
 base of Steam's sniper runtime), build gay-engine on one of them and bundle with that binary:
 
 ```bash
-gay bundle games/pong --out pong-linux.zip --engine ~/Downloads/gay-engine-0.3.0-linux-x86_64/gay-engine
+gay bundle games/pong --out pong-linux.zip --engine ~/Downloads/gay-engine-0.4.0-linux-x86_64/gay
 ```
 
 Both kinds carry `LICENSE.txt` (GAY Engine's MIT license), `THIRD_PARTY_NOTICES.txt` and the same
