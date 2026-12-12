@@ -49,6 +49,8 @@ step() {
   else
     printf 'FAIL  %4ss  (see %s)\n' $((SECONDS - start)) "$log"
     printf '%s\tFAIL\t%s\n' "$name" $((SECONDS - start)) >>"$logs/timings.tsv"
+    # The checks that failed (a long log's tail may not show them), then the tail.
+    grep -m 10 -E '^ *FAIL ' "$log" | sed 's/^ */    /' || true
     tail -n 20 "$log" | sed 's/^/    /'
     results+=("FAIL  $name")
     failed=1

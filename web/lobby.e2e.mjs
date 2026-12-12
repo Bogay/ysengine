@@ -56,6 +56,19 @@ try {
     await page.waitForFunction(() => window.game?.hasState && window.game.lobby, null, { timeout: 180000 });
     pages.push(page);
   }
+  // The third page (the spectator, below) loads now, while nothing plays: on a
+  // slow runner a page that starts loading beside two running games may not
+  // get the engine going in time. Its waits poll on a timer, since headless
+  // Chromium may run no animation frames for it (the default polling).
+  const fan = await browser.newPage();
+  fan.on('pageerror', (e) => console.log(`  [fan] ${e.message}`));
+  await fan.goto(`${base}play.html?wt=0&relay=${encodeURIComponent(`ws://127.0.0.1:${relayPort}`)}#pong`);
+  await fan.waitForFunction(() => window.game?.hasState && window.game.lobby, null, { timeout: 180000, polling: 250 })
+    .catch(async (e) => {
+      const seen = await fan.evaluate(() => ({ game: !!window.game, state: !!window.game?.hasState, lobby: !!window.game?.lobby,
+        status: document.querySelector('#status')?.textContent })).catch((x) => String(x));
+      throw new Error(`the spectator page didn't start: ${JSON.stringify(seen)} (${e.message})`);
+    });
   const [first, second] = pages;
   // The second page's lobby looks only once the first page's input is in.
   await second.evaluate(() => {
@@ -83,12 +96,6 @@ try {
 
   // A third page finds the room that plays in the lobby (asking for rooms
   // to watch), watches it, and goes back to the lobby with Escape.
-  const fan = await browser.newPage();
-  fan.on('pageerror', (e) => console.log(`  [fan] ${e.message}`));
-  await fan.goto(`${base}play.html?wt=0&relay=${encodeURIComponent(`ws://127.0.0.1:${relayPort}`)}#pong`);
-  // Poll on a timer: headless Chromium may not run animation frames for this
-  // third page, and waitForFunction polls on them by default.
-  await fan.waitForFunction(() => window.game?.hasState && window.game.lobby, null, { timeout: 180000, polling: 250 });
   const listed = await fan.evaluate(async () => {
     for (let i = 0; i < 100; i++) {
       window.game.lobbyEffect({ lobby: 'list', watch: true });
