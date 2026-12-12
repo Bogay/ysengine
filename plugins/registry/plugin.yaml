@@ -2,7 +2,7 @@
 # app.yaml `requires: [registry]`, which loads auth (and session, rate-limit).
 name: registry
 version: "0.1.0"
-engine: "0.3"
+engine: "0.4"
 kind: ys
 requires: [auth]
 description: A package registry for gay pkg - index, search, files, publish with a checked .gay, yank and owners - on gay-server or Cloudflare Workers.

@@ -1,6 +1,6 @@
 # An optional package (docs/plugins/hex.md): hexagonal grid helpers.
 name: hex
 version: "1.0"
-engine: "0.3"
+engine: "0.4"
 kind: ys
 description: Hex grids - axial and cube coordinates, offset maps, neighbours, distance, lines, rings, ranges, paths and pixel conversion for pointy and flat tops.
