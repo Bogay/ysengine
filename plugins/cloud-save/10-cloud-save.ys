@@ -2,7 +2,7 @@
 
 # The cloud-save package (docs/plugins/cloud-save.md): a game's save slots
 # kept on a server as well as on the machine, so progress follows the player
-# to another computer or the browser. The server is backend/cloud-saves, a
+# to another computer or the browser. The server is examples/server/cloud-saves, a
 # gay-server app. Loads into a game that asks for it (requires: [cloud-save]).
 #
 #   defn init(env):

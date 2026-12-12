@@ -647,7 +647,7 @@ doesn't compile, or that formatting would change, is left alone and the panel
 says why.
 
 A [gay-server app](server.md)'s folder (one with an `app.yaml`) has no game to
-play: `gay edit backend/hello` opens its program in the Code tool, with
+play: `gay edit examples/server/hello` opens its program in the Code tool, with
 problems, completion and definitions from the server prelude (as
 `gay-server lint`), and Play is off. Run the app with `gay-server dev`.
 

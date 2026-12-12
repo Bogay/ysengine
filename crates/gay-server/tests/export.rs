@@ -1,4 +1,4 @@
-//! gay-server export: backend/docs-site as static files, and an app with
+//! gay-server export: examples/server/docs-site as static files, and an app with
 //! the cases around it (redirects, streams, assets, broken links, a folder
 //! that isn't an export's).
 use gay_server::export::{export, Options};
@@ -24,7 +24,7 @@ fn opts() -> Options {
 
 #[test]
 fn docs_site() {
-    let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../backend/docs-site");
+    let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/server/docs-site");
     let out = tmp("docs");
     let r = export(&app, &out, &opts()).unwrap();
     assert!(r.broken.is_empty(), "{:?}", r.broken);

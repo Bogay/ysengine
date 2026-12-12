@@ -1,0 +1,62 @@
+# gay-server test website
+- name: the home page
+  request: {path: /}
+  reply:
+    status: 200
+    headers: {content-type: text/html; charset=utf-8}
+
+- name: the docs index lists the docs in groups
+  request: {path: /docs/}
+  reply: {status: 200}
+
+- name: a doc from docs/ is a page
+  request: {path: /docs/getting-started}
+  reply: {status: 200}
+
+- name: a package doc from docs/plugins/ is a page
+  request: {path: /docs/plugins/hex}
+  reply: {status: 200}
+
+- name: docs/prelude/README.md is the prelude's index, with its modules beside it
+  request: {path: /docs/prelude/}
+  reply: {status: 200}
+
+- name: a prelude module
+  request: {path: /docs/prelude/core}
+  reply: {status: 200}
+
+- name: the README is the overview
+  request: {path: /docs/overview}
+  reply: {status: 200}
+
+- name: the game API is a page of its own
+  request: {path: /docs/game-api}
+  reply: {status: 200}
+
+- name: a page that isn't there is the 404 page
+  request: {path: /docs/nope}
+  reply: {status: 404}
+
+- name: the docs' pictures are served beside them
+  request: {path: /docs/plugins/procgen.png}
+  reply: {status: 200, headers: {content-type: image/png}}
+
+- name: /repl/ is there (a note locally; the Website workflow puts the REPL in its place)
+  request: {path: /repl/}
+  reply: {status: 200}
+
+- name: /examples/ and /apps/ are there (a note when the galleries aren't in content/gallery/)
+  request: {path: /examples/}
+  reply: {status: 200}
+
+- name: a game the gallery doesn't have is the 404 page
+  request: {path: /examples/nope}
+  reply: {status: 404}
+
+- name: the apps
+  request: {path: /apps/}
+  reply: {status: 200}
+
+- name: the servers page (it lists what /servers.json names)
+  request: {path: /servers/}
+  reply: {status: 200}

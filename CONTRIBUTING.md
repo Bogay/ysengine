@@ -29,6 +29,10 @@ Where things are:
 | `web/` | The browser engine, editor and REPL pages ([web/README.md](web/README.md)) |
 | `relay/cloudflare` | The relay as a Cloudflare Worker |
 | `games/` | Sample games, which double as tests |
+| `crates/gay-server` | gay-server, which runs YS apps that answer HTTP ([docs/server.md](docs/server.md)) |
+| `examples/server/` | Example gay-server apps, each with its own `test/`; some are deployed as public demos |
+| `website/` | The project website, a gay-server app exported as static files |
+| `tests/` | The engine's Rust integration tests and their files; `tests/server/` has the e2e tests of the example apps |
 | `docs/` | Guides; `docs/prelude/` has one page per prelude module |
 
 ## Before you push

@@ -16,7 +16,7 @@
 # what no one touched for a day, nightly), and every Worker has Workers Logs,
 # which show each request's CPU time (gay-server build turns them on).
 #
-# --resources FILE (default backend/website/workers.toml, when it exists) is a
+# --resources FILE (default website/workers.toml, when it exists) is a
 # TOML table per app NAME with `d1` (the database id) and `r2` (the bucket
 # name) of resources that already exist, so wrangler binds them as they are
 # instead of looking them up or making them by name; the API token then needs
@@ -48,7 +48,7 @@ set -euo pipefail
 dry=0
 vars=()
 secrets=()
-resources=backend/website/workers.toml
+resources=website/workers.toml
 while [ $# -gt 0 ]; do
   case $1 in
     --dry-run) dry=1; shift ;;

@@ -2,7 +2,7 @@
 
 A package registry for `gay pkg`: what `pkg search`, `pkg add reg:`,
 `pkg update` and `pkg publish` talk to ([docs/plugins.md](../plugins.md#registries)).
-It runs on gay-server and on Cloudflare Workers. `backend/registry` is a whole app
+It runs on gay-server and on Cloudflare Workers. `examples/server/registry` is a whole app
 built on it.
 
 ```yaml
@@ -31,8 +31,8 @@ routes =: vec(concat(REGISTRY-ROUTES MY-ROUTES))
 | `GET /owners/<owner>` | `{"owner" "did:web:<owner>" "accounts" [names]}`: the accounts that published what the owner signed |
 
 The accounts and API tokens are the [auth](auth.md) package's: the app decides how
-people get a token (`backend/registry` has `POST /api/accounts` and `POST /api/tokens`;
-a site could show one on a settings page, as `backend/level-hub` does).
+people get a token (`examples/server/registry` has `POST /api/accounts` and `POST /api/tokens`;
+a site could show one on a settings page, as `examples/server/level-hub` does).
 
 ## Publishing
 

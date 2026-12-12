@@ -8,7 +8,7 @@
 #   gay run games/leaderboard
 #
 # or, for the real one (docs/leaderboard.md):
-#   gay-server run backend/server-leaderboard   the same address, every score in SQLite
+#   gay-server run examples/server/server-leaderboard   the same address, every score in SQLite
 #
 # The server's address is config() `servers: leaderboard`, which also allows
 # requests to it; `--server leaderboard=URL` (or ?server.leaderboard=URL in

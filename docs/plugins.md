@@ -445,7 +445,7 @@ for `reg:bogay.dev/trail@^1.2` instead of a URL. Every name in a registry has
 its owner's domain in front ([Owners and signatures](#owners-and-signatures));
 names without one (`hex`, `synth`) are the built-in plugins'. The package
 installs as its short name, `plugins/trail/`. There is no official one: a registry is
-a server you run (`backend/registry` is one, a gay-server app built on the
+a server you run (`examples/server/registry` is one, a gay-server app built on the
 [registry package](plugins/registry.md)) or a
 folder with the same layout, for a team share or tests, which any static host
 can serve read-only.

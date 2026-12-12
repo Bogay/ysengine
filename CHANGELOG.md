@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **backend/ is split up**: the example gay-server apps are in `examples/server/` (hello,
+  cloud-saves, server-leaderboard, live-board, htmx-todo, pages, docs-site, level-hub, registry,
+  github-sign-in), the project website is `website/`, and the e2e tests that drove the apps over
+  HTTP and in a browser are `tests/server/<app>.e2e.mjs`. Each example keeps its own `test/`.
+  **Breaking** for scripts and Dockerfiles that name `backend/<app>`: use `examples/server/<app>`
+  (the Dockerfile's default `APP` is now `examples/server/hello`).
+
 ## 0.4.0 (2026-12-12)
 
 - **Sounds with `"at"` stay on the game's clock after a stall**: a tick that ran late used to

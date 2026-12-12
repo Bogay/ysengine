@@ -6,7 +6,7 @@ scripts/check.sh: a run takes an hour.
     scripts/soak-server.py                 # 60 minutes
     scripts/soak-server.py --minutes 10    # a shorter run
 
-It runs `gay-server run backend/server-leaderboard` (a board that keeps
+It runs `gay-server run examples/server/server-leaderboard` (a board that keeps
 1000 rows, so storage stops growing, and no rate limit) with metrics on, and
 keeps load on it: wrk with a mix of reads and scores when wrk is installed,
 else Python threads. Every --every seconds it samples the server's RSS,

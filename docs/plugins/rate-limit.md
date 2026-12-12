@@ -36,4 +36,4 @@ each). That costs one write per request and lets through at most twice the limit
 the edge between two windows, which is fine for slowing down password guessing. The keys
 expire with their window.
 
-`backend/cloud-saves` limits new accounts and link-code tries with it.
+`examples/server/cloud-saves` limits new accounts and link-code tries with it.

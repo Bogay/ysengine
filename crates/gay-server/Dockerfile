@@ -1,7 +1,7 @@
 # A gay-server app as a small image (docs/server.md, "One file and Docker").
 # From the repository's root:
 #
-#   docker build -f crates/gay-server/Dockerfile --build-arg APP=backend/hello -t hello .
+#   docker build -f crates/gay-server/Dockerfile --build-arg APP=examples/server/hello -t hello .
 #   docker run --rm -p 8787:8787 -v hello-data:/data hello
 #
 # The first stage builds gay-server and then the app as one file (`gay-server
@@ -13,7 +13,7 @@ FROM rust:1-bookworm AS build
 WORKDIR /src
 COPY . .
 RUN cargo build --release --locked -p gay-server
-ARG APP=backend/hello
+ARG APP=examples/server/hello
 RUN target/release/gay-server build "$APP" --out /out/app && mkdir -p /out/data
 
 FROM gcr.io/distroless/cc-debian12:nonroot
