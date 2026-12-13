@@ -1,0 +1,9 @@
+# A built-in plugin (docs/plugins/cart.md): play a cartridge, a scene packed
+# by the editor's cartridge tool and loaded with http "as" "pack".
+# A game turns it on with `requires: [cart]`.
+name: cart
+version: "0.1.0"
+engine: "0.4"
+kind: ys
+prefix: cart
+description: Play cartridges - the http effect that loads one from a URL, its cart.yaml, and its scene with every name turned into the pack's own address, ready for scene-spawn.

@@ -1,0 +1,66 @@
+!ys-0
+# Tests for 10-cart.ys: a cartridge's http answer, as http "as" "pack"
+# gives it, turned into a scene file.
+
+answer =::
+  ok: true
+  status: 200
+  pack: letter
+  hash: sha256-abc
+  files:
+  - cart.yaml
+  - plugin.yaml
+  - scenes/letter.yaml
+  - prefabs/hero.yaml
+  - animations/walk.yaml
+  - assets/hero.png
+  - assets/tiles.png
+  - assets/tiles.atlas.json
+  - assets/sfx/ding.ogg
+  - assets/thumb.png
+  data:
+    cart.yaml: {format: 1, scene: letter, author: Bo, thumb: assets/thumb.png}
+    plugin.yaml: {name: letter, version: 1.0.0, kind: assets}
+    scenes/letter.yaml:
+      size: [320, 180]
+      entities:
+      - {id: hero, prefab: hero, pos: [10, 20], props: {ding: sfx/ding, say: hello}}
+      - {id: tiles, pos: [0, 0], look: {rect: [4, 4], color: '#fff'}}
+      - {id: box, pos: [5, 5], look: {mesh: cube}}
+    prefabs/hero.yaml: {look: {sprite: hero, anim: walk, w: 16, h: 16}, tags: [hero]}
+    animations/walk.yaml: {sheet: tiles, fps: 8, frames: [a, b]}
+
+defn err(f):
+  try: f() catch(Exception e ex-message(e))
+defn throws(label what f):
+  truthy: label \(clojure::string/includes?(str(_) what)) err(f)
+
+info =: cart-info(answer)
+data =: cart-data(answer)
+file =: cart-file(answer)
+ents =: into(hash-map() map(\(vector(get(_ "id") _)) scene-entities(file)))
+spawned =: fx-split(cart-spawn({} answer))
+not-cart =: assoc(answer "data" dissoc(get(answer "data") "cart.yaml"))
+newer =: assoc-in(answer ["data" "cart.yaml" "format"] 2)
+
+=>: check(
+  expect("the load effect" cart-load("c" "https://x/l.gay" "letter") {"http" "get" "id" "c" "url" "https://x/l.gay" "as" "pack" "name" "letter"})
+  expect("a pinned load" get(cart-load("c" "https://x/l.gay" "letter" "sha256-abc") "hash") "sha256-abc")
+  expect("title defaults to the scene" get(info "title") "letter")
+  expect("author" get(info "author") "Bo")
+  expect("thumb is an address" get(info "thumb") "pack://letter/thumb")
+  expect("scenes are named by address" keys(get(data "scenes")) ["pack://letter/letter"])
+  expect("prefabs keep their names" keys(get(data "prefabs")) ["hero"])
+  expect("a clip's sheet is the pack's" get(get(get(data "animations") "walk") "sheet") "pack://letter/tiles")
+  expect("the file's name" get(file "name") "pack://letter/letter")
+  expect("the prefab's sprite is the pack's" get(get(get(ents "hero") "look") "sprite") "pack://letter/hero")
+  expect("a clip name stays" get(get(get(ents "hero") "look") "anim") "walk")
+  expect("a sound in props is the pack's" get(get(get(ents "hero") "props") "ding") "pack://letter/sfx/ding")
+  expect("other props stay" get(get(get(ents "hero") "props") "say") "hello")
+  expect("an id named like a picture stays" get(get(ents "tiles") "id") "tiles")
+  expect("a built-in mesh stays" get(get(get(ents "box") "look") "mesh") "cube")
+  expect("spawned" sort(keys(get(spawned.0 "entities"))) ["box" "hero" "tiles"])
+  expect("despawn by the scene name" keys(get(spawned.0 "scene-files")) [cart-scene-name(answer)])
+  throws("an asset pack without cart.yaml" "is not a cartridge" \(cart-info(not-cart)))
+  throws("a newer cart.yaml" "reads up to format 1" \(cart-info(newer)))
+  throws("not an answer" "not a loaded pack" \(cart-file({"ok" false}))))

@@ -59,7 +59,7 @@ drawn with the mouse or a finger (circle, star, zigzag, or shapes of your own), 
 [credits](plugins/credits.md) is a credits screen listing every third-party part the
 game ships with and its licence, and [windows](plugins/windows.md) has helpers for games with several windows (boxes on the desktop, overlaps, shrinking windows), and [cloud-save](plugins/cloud-save.md) keeps save slots
 on a server too (the gay-server app `examples/server/cloud-saves`), so progress follows the player to
-another device. Copy one into a game's `plugins/` to use it.
+another device, and [cart](plugins/cart.md) plays a [cartridge](cartridges.md) loaded from a URL. Copy one into a game's `plugins/` to use it.
 
 ## `config()` (optional)
 
