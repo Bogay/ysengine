@@ -57,6 +57,20 @@ defshader-glsl comments: |
       fragColor = vec4(f.v, 0.0, 0.0, 1.0);
   }
 
+defshader-glsl comments2: |
+  uniform float a; /* a note that
+  goes on */ uniform float b;
+  /* another
+  */ uniform float c;
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      fragColor = vec4(a + b + c);
+  }
+
+defshader-glsl nochan::
+  channels:
+  glsl: |
+    void mainImage(out vec4 fragColor, in vec2 fragCoord) { fragColor = iColor; }
+
 defshader-glsl chan1::
   channels: pic
   glsl: |
@@ -99,6 +113,15 @@ defshader-glsl bad-init: |
 defshader-glsl bad-channel: |
   uniform sampler2D iChannel0;
   void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, iUV); }
+
+defshader-glsl bad-mixed: |
+  uniform float a; float b = 1.0;
+  void mainImage(out vec4 c, in vec2 p) { c = vec4(a + b); }
+
+defshader-glsl bad-block: |
+  uniform Things
+  { float a; };
+  void mainImage(out vec4 c, in vec2 p) { c = vec4(a); }
 
 defshader-glsl bad-wide: |
   void mainImage(out vec4 fragColor, in vec2 fragCoord) {

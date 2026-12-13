@@ -5599,7 +5599,7 @@ mod tests {
         let (ok, problems) = compile_shaders(&game.shaders);
         let mut good: Vec<&str> = ok.iter().map(|s| s.name.as_str()).collect();
         good.sort();
-        assert_eq!(good, ["chan", "chan1", "comments", "coords", "named", "solid", "swap", "tinted"], "problems: {problems:#?}");
+        assert_eq!(good, ["chan", "chan1", "comments", "comments2", "coords", "named", "nochan", "solid", "swap", "tinted"], "problems: {problems:#?}");
         for (bad, msg) in [
             ("bad-syntax", "line 2, column 22: Unknown variable: nope"),
             ("bad-no-main", "defines void mainImage"),
@@ -5610,13 +5610,15 @@ mod tests {
             ("bad-vec2-array", "line 1: uniform vec2 pts[3]: a vec2 array isn't supported"),
             ("bad-init", "line 1: uniform float k = 1.0;: a parameter takes no starting value"),
             ("bad-channel", "line 1: iChannel0 reads an image given in channels:"),
+            ("bad-mixed", "line 1: uniform float a;: put a uniform on a line of its own"),
+            ("bad-block", "line 1: uniform Things: a uniform block isn't supported"),
             // Columns count characters: the caret sits under `nope`.
             ("bad-wide", "line 2, column 31: Unknown variable: nope\n 2 |     /* 中文 */ fragColor = vec4(nope, 1.0);\n   |                               ^^^^"),
         ] {
             let p = problems.iter().find(|p| p.starts_with(&format!("shader {bad}:"))).expect(bad);
             assert!(p.contains(msg), "{p}");
         }
-        assert_eq!(problems.len(), 10, "{problems:#?}");
+        assert_eq!(problems.len(), 12, "{problems:#?}");
         // The game's uniforms are laid out as a defshader's params are.
         let t = ok.iter().find(|s| s.name == "tinted").unwrap();
         let lay: Vec<_> = t.params.iter().map(|p| (p.name.as_str(), p.width, p.len, p.offset)).collect();
@@ -5629,6 +5631,12 @@ mod tests {
         let mut names: Vec<_> = c.params.iter().map(|p| p.name.as_str()).collect();
         names.sort();
         assert_eq!(names, ["a", "b", "speed"]);
+        // A uniform line blanked inside a comment keeps the comment open or closed.
+        let c = ok.iter().find(|s| s.name == "comments2").unwrap();
+        let mut names: Vec<_> = c.params.iter().map(|p| p.name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["a", "b", "c"]);
+        assert!(ok.iter().find(|s| s.name == "nochan").unwrap().images.is_empty(), "channels: with nothing is none");
         assert!(ok.iter().all(|s| s.wgsl3d.is_err()), "GLSL shaders draw 2D only");
 
         let instance = instance();
@@ -5636,7 +5644,7 @@ mod tests {
             eprintln!("no GPU adapter; skipping");
             return;
         };
-        assert_eq!(gpu.set_shaders(&game.shaders).len(), 10);
+        assert_eq!(gpu.set_shaders(&game.shaders).len(), 12);
         use serde_json::json;
         let shot = |gpu: &mut Gpu, view: serde_json::Value| gpu.render_to_image((16, 8), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
         // The vertex colour comes through as iColor.
