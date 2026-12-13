@@ -78,8 +78,11 @@ pub enum Op {
     Throw(u32),
     /// `try`: run `subs[body]`; a throw out of it, when there is a handler,
     /// goes into register `slot` and `subs[handler]` runs; `subs[finally]`
-    /// runs after either ([`NONE`]: no handler or finally).
-    Try { dst: u32, body: u32, slot: u32, handler: u32, finally: u32 },
+    /// runs after either ([`NONE`]: no handler or finally). A `recur` in the
+    /// handler or the finally (the compiler lets those reach the enclosing
+    /// loop; only the body can't) goes to `head`, or out of this code when
+    /// it is a `try`'s too (`head` is [`NONE`]).
+    Try { dst: u32, body: u32, slot: u32, handler: u32, finally: u32, head: u32 },
     /// `defonce`: when `vars[var]` is bound, dst = the var and go to `skip`.
     DefOnce { dst: u32, var: u32, skip: u32 },
     Ret(Src),
@@ -143,8 +146,9 @@ struct C {
     debug: bool,
 }
 
-/// No handler or finally in an `Op::Try`; no loop head in a `try`'s code
-/// (`recur` can't leave a `try`).
+/// No handler or finally in an `Op::Try`; no loop head in a `try`'s code:
+/// a `recur` there to a loop outside it leaves the code as `Flow::Recur`,
+/// and the `Op::Try` that ran it goes to the loop's head.
 const NONE: u32 = u32::MAX;
 
 fn new_code(nregs: usize) -> Code {
@@ -528,7 +532,8 @@ impl C {
                     None => (NONE, NONE),
                 };
                 let finally = finally.as_ref().map_or(NONE, |f| self.sub(f));
-                self.emit(Op::Try { dst, body: b, slot, handler, finally });
+                let head = *self.heads.last().unwrap();
+                self.emit(Op::Try { dst, body: b, slot, handler, finally, head });
             }
         }
         self.top = mark;
@@ -755,6 +760,11 @@ pub fn run(code: &Code, regs: &mut [Value], up: &[Value]) -> R<Value> {
                     let v = take(&mut regs[s + i]);
                     regs[*slot as usize] = v;
                 }
+                if *head == NONE {
+                    // Out of a `try`'s handler or finally, to a loop around
+                    // the `try` (its `Op::Try` spends the fuel and jumps).
+                    return Err(Flow::Recur);
+                }
                 spend()?;
                 pc = *head as usize;
                 continue;
@@ -804,7 +814,7 @@ pub fn run(code: &Code, regs: &mut [Value], up: &[Value]) -> R<Value> {
                 regs[*dst as usize] = Value::Var(v.clone());
             }
             Op::Throw(r) => return Err(Flow::throw(take(&mut regs[*r as usize]))),
-            Op::Try { dst, body, slot, handler, finally } => {
+            Op::Try { dst, body, slot, handler, finally, head } => {
                 let r = match run(&code.subs[*body as usize], regs, up) {
                     Err(Flow::Throw(ex)) if *handler != NONE && !stopped() => {
                         regs[*slot as usize] = ex.value;
@@ -812,10 +822,20 @@ pub fn run(code: &Code, regs: &mut [Value], up: &[Value]) -> R<Value> {
                     }
                     other => other,
                 };
-                if *finally != NONE {
-                    run(&code.subs[*finally as usize], regs, up)?;
+                let r = if *finally != NONE {
+                    run(&code.subs[*finally as usize], regs, up).and(r)
+                } else {
+                    r
+                };
+                match r {
+                    Ok(v) => regs[*dst as usize] = v,
+                    Err(Flow::Recur) if *head != NONE => {
+                        spend()?;
+                        pc = *head as usize;
+                        continue;
+                    }
+                    Err(e) => return Err(e),
                 }
-                regs[*dst as usize] = r?;
             }
             Op::DefOnce { dst, var, skip } => {
                 let v = &code.vars[*var as usize];

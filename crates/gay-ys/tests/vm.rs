@@ -325,3 +325,27 @@ fn the_profiler_counts_the_same_calls() {
     assert!(out[0].contains("\"fib\""), "{}", out[0]);
     check("the_profiler_counts_the_same_calls", out);
 }
+
+/// A `recur` in a `try`'s catch or finally reaches the loop (or fn) around
+/// the `try`: the compiler refuses it only in the body. 0.4.0 answered these
+/// on both cores (its tree evaluator ran `try`); they aren't in the golden
+/// file, which was recorded before this case was found.
+#[test]
+fn recur_from_catch_or_finally_goes_to_the_loop_around_the_try() {
+    let src = "(defn boom [x] (throw (ex-info \"boom\" {:x x})))
+               (def log (atom []))
+               (defn note [x] (swap! log conj x) x)
+               (defn c1 [n] (if (< n 3) (try (boom n) (catch Exception e (recur (inc n)))) n))
+               (defn c2 [] (loop [i 0 acc []] (if (< i 3) (try (boom i) (catch Exception e (recur (inc i) (conj acc (:x (ex-data e)))))) acc)))
+               (defn c3 [] (loop [i 0] (if (< i 3) (try i (finally (recur (inc i)))) i)))
+               (defn c4 [] (loop [i 0] (if (< i 2) (try (boom i) (catch Exception e (recur (inc i))) (finally (note :fin))) [:done i @log])))";
+    for (expr, want) in [
+        ("(c1 0)", "ok 3"),
+        ("(c2)", "ok [0 1 2]"),
+        ("(c3)", "ok 3"),
+        ("(c4)", "ok [:done 2 [:fin :fin]]"),
+        ("(loop [i 0] (if (< i 3) (try (boom i) (catch Exception e (recur (inc i)))) i))", "ok 3"),
+    ] {
+        assert_eq!(run(src, expr), want, "{expr}");
+    }
+}
