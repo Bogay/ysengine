@@ -26,7 +26,8 @@
 //!
 //! On the desktop one thread shows them and keeps the waiting ones, started
 //! the first time the game notifies. Linux talks to the freedesktop
-//! notification service over D-Bus ([`linux`]), Windows shows toasts and
+//! notification service over D-Bus ([`linux`]) and keeps `in` in a file that
+//! a small daemon of the same program reads ([`later`]), Windows shows toasts and
 //! keeps `in` itself ([`win`]), and macOS uses the notification center from
 //! a game's `.app`, or `osascript` outside one ([`mac`]); other systems
 //! answer `allowed: false`.
@@ -38,6 +39,8 @@ use std::time::{Duration, Instant};
 
 #[cfg(all(feature = "notify", any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
 mod linux;
+#[cfg(all(feature = "notify", any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
+mod later;
 #[cfg(all(feature = "notify", windows))]
 mod win;
 #[cfg(all(feature = "notify", target_os = "macos"))]
@@ -237,6 +240,19 @@ fn backend() -> Option<Box<dyn Backend>> {
     return Some(Box::new(mac::Notes::default()));
     #[allow(unreachable_code)]
     None
+}
+
+/// `gay notify-daemon <app-id>`: on Linux and the BSDs, the process that
+/// shows a game's notifications after it has closed ([`later`]). The game
+/// starts it; nothing else needs to.
+pub fn daemon(args: impl Iterator<Item = String>) -> anyhow::Result<()> {
+    #[cfg(all(feature = "notify", any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
+    return later::daemon(args);
+    #[allow(unreachable_code)]
+    {
+        let _ = args;
+        anyhow::bail!("notify-daemon is for Linux and the BSDs, built with the notify feature")
+    }
 }
 
 enum Cmd {
