@@ -45,6 +45,8 @@ mod memprof;
 mod mesh;
 #[path = "../../../src/node.rs"]
 mod node;
+#[path = "../../../src/notify/mod.rs"]
+mod notify;
 #[path = "../../../src/pack_exports.rs"]
 mod pack_exports;
 #[path = "../../../src/pack_override.rs"]

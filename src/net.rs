@@ -229,6 +229,7 @@ pub fn fx_class(e: &Value) -> FxClass {
         || e.get("update-again").is_some()
         || e.get("wake-in").is_some()
         || crate::http::is_secret_effect(e)
+        || crate::notify::is_effect(e)
     {
         FxClass::Offline
     } else if crate::audio::is_one_shot(e) || e.get("rumble").is_some() || e.get("log").is_some() {

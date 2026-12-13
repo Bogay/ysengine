@@ -1563,6 +1563,7 @@ dependencies = [
  "windows-native-keyring-store",
  "winit",
  "wtransport",
+ "zbus",
  "zbus-secret-service-keyring-store",
  "zip",
 ]
