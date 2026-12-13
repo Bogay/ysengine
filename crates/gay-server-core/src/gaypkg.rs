@@ -8,6 +8,11 @@
 //! index, no plugin.yaml with a name and a whole version (1.2.0), or a
 //! manifest `gay pkg add` would refuse.
 //!
+//! It also has `"paths"`, the package's files (its `.gay/` ones left out),
+//! and `"yaml"`, `{path data}` of each YAML file at its top beside
+//! plugin.yaml (`cart.yaml`, say: what kind of asset pack it is), read
+//! when it is up to [`TOP_YAML_MAX`] bytes. Nothing else of a file enters YS.
+//!
 //! The answer also has `"id"` (plugin.yaml `id:`, `<domain>/<name>`, or nil),
 //! `"owner"` (that domain) and `"signed"`: nil, or `{"did" "key"}` from its
 //! `.gay/signature.json`, read but not yet checked. With `"did-document"`
@@ -19,6 +24,9 @@ use crate::load::load;
 use crate::load_archive::Files;
 use crate::{package, plugin_manifest};
 use serde_json::{json, Value as Json};
+
+/// The biggest top-level YAML file whose data the answer carries.
+pub const TOP_YAML_MAX: usize = 64 * 1024;
 
 fn failed(e: impl std::fmt::Display) -> Json {
     json!({"ok": false, "error": e.to_string()})
@@ -87,6 +95,16 @@ fn read(bytes: &[u8], did: Option<&Json>) -> Result<Json, String> {
         return Err(format!("{name} is not signed (pack it with gay pkg pack --sign, or pkg publish)"));
     }
     let text = |k: &str| raw.get(k).and_then(Json::as_str).map(str::to_string);
+    let mut yaml = serde_json::Map::new();
+    for (p, b) in &files {
+        let top = !p.contains('/') && p != plugin_manifest::FILE && (p.ends_with(".yaml") || p.ends_with(".yml"));
+        if top && b.len() <= TOP_YAML_MAX {
+            let t = std::str::from_utf8(b).map_err(|_| format!("{p}: not UTF-8 text"))?;
+            let crate::load::Yaml(v) = load::<crate::load::Yaml>(t).map_err(|e| format!("{p}: {e}"))?;
+            yaml.insert(p.clone(), v);
+        }
+    }
+    let paths: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
     Ok(json!({
         "ok": true,
         "name": name,
@@ -100,6 +118,8 @@ fn read(bytes: &[u8], did: Option<&Json>) -> Result<Json, String> {
         "engine": text("engine"),
         "requires": requires,
         "files": files.len(),
+        "paths": paths,
+        "yaml": yaml,
         "size": size,
     }))
 }

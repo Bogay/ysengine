@@ -111,6 +111,7 @@ fi
 # channels over real streams (tests/server/live-board.e2e.mjs), signing in with
 # the fake GitHub (plugins/auth/e2e.mjs; tests/server/level-hub.e2e.mjs and
 # tests/server/github-sign-in.e2e.mjs in a browser), a package registry with gay pkg (tests/server/registry.e2e.mjs),
+# a cartridge shelf (tests/server/cart-shelf.e2e.mjs),
 # both targets, and every kind of ask on gay-server and (with wrangler on PATH or in WRANGLER)
 # as a Cloudflare Worker.
 server_apps() {
@@ -139,6 +140,8 @@ server_apps() {
     NODE_PATH="$(npm root -g)" node tests/server/github-sign-in.e2e.mjs || rc=1
     echo "== tests/server/registry.e2e.mjs"
     node tests/server/registry.e2e.mjs || rc=1
+    echo "== tests/server/cart-shelf.e2e.mjs"
+    node tests/server/cart-shelf.e2e.mjs || rc=1
     echo "== crates/gay-server/workers: e2e.mjs"
     node crates/gay-server/workers/e2e.mjs || rc=1
   fi

@@ -45,7 +45,7 @@ defn cart-address(answer name): str("pack://" get(answer "pack") "/" name)
 # one this plugin can't read, is an error that says so.
 defn cart-info(answer):
   cart-impl-ok: answer
-  c =: get(get(answer "data") "cart.yaml")
+  c =: get-in(answer ["data" "cart.yaml"])
   when-not map?(c):
     throw: ex-info(str("pack " pr-str(get(answer "pack")) " is not a cartridge" ":" " it has no cart.yaml") {})
   f =: get(c "format" 1)
@@ -129,7 +129,7 @@ defn cart-impl-rewrite(answer stems asset? v):
   cond:
     string?(v): if((asset? && contains?(stems v)) cart-address(answer v) v)
     map?(v): reduce-kv(fn([m k x] assoc(m k cart-impl-rewrite(answer stems (asset? || cart-impl-asset-key?(k)) x))) {} v)
-    sequential?(v): vec(map(\(cart-impl-rewrite(answer stems asset? _)) v))
+    sequential?(v): mapv(\(cart-impl-rewrite(answer stems asset? _)) v)
     else: v
 
 defn cart-impl-asset-key?(k):

@@ -1,0 +1,197 @@
+# shelf: a shelf of cartridges for shell games (docs/plugins/shelf.md,
+# docs/cartridges.md). A cartridge is a .gay asset pack (kind: assets)
+# with a cart.yaml, as the editor's cartridge tool packs it. Accounts and
+# API tokens come from auth: uploading and deleting take a token
+# (need-token); listing and downloading take nothing.
+#
+# The public shelf is /shelf.json, {"carts" [{"id" "name" "title"
+# "author" "description" "scene" "size" "hash" "url" "created"}]}, newest
+# first, each url relative to the shelf (carts/<id>.gay). A private shelf
+# (for one player, say) is the same under /s/<code>/: its address is the
+# shelf's base, so games/cartshell plays it with
+# `--server carts=https://host/s/<code>`.
+#
+# An app adds SHELF-ROUTES to its own:
+#
+#   routes =: vec(concat(SHELF-ROUTES site-routes))
+
+SHELF-ROUTES =::
+- [GET,    /shelf.json,             shelf-list]
+- [GET,    /carts/:file,            shelf-file]
+- [GET,    /s/:code/shelf.json,     shelf-list]
+- [GET,    /s/:code/carts/:file,    shelf-file]
+- [POST,   /api/carts,              shelf-upload, [need-token], {upload: true}]
+- [GET,    /api/carts,              shelf-mine, [need-token]]
+- [DELETE, /api/carts/:id,          shelf-delete, [need-token]]
+
+# Uploads a day per account, and the most a shelf lists.
+SHELF-UPLOADS-A-DAY =: 50
+SHELF-LIST-MAX =: 200
+
+# The cart.yaml formats this package reads (the cart plugin's).
+SHELF-FORMAT =: 1
+
+SHELF-CODE =: /^[0-9a-f]{16}$/
+
+defn shelf-fail(status error): json(status hash-map('ok' false 'error' error))
+
+defn shelf-code-ok?(code): string?(code) && boolean(re-matches(SHELF-CODE code))
+
+# The text a cart.yaml key holds, trimmed, at most n characters; nil when
+# there is none.
+defn shelf-text(c k n):
+  v =: get(c k)
+  t =: if(string?(v) clojure::string/trim(v) '')
+  =>: if(empty?(t) nil subs(t 0 min(n count(t))))
+
+# ---- reading: a shelf, a file
+
+SHELF-COLUMNS =: 'id, name, title, author, description, scene, size, hash, created'
+
+# GET /shelf.json and /s/<code>/shelf.json.
+defn shelf-list(req):
+  code =: req.params.code
+  cond:
+    (some?(code) && not(shelf-code-ok?(code))): shelf-fail(404 'no such shelf')
+    code: shelf-list-of(str('SELECT ' SHELF-COLUMNS ' FROM shelf_carts WHERE code = ? ORDER BY id DESC LIMIT ' SHELF-LIST-MAX) [code])
+    else: shelf-list-of(str('SELECT ' SHELF-COLUMNS ' FROM shelf_carts WHERE code IS NULL ORDER BY id DESC LIMIT ' SHELF-LIST-MAX) [])
+
+defn shelf-list-of(q args):
+  ask apply(sql q args):
+    fn(r):
+      if get(r 'ok'):
+        json(200 hash-map('carts' mapv(shelf-entry get(r 'rows' []))) hash-map('cache-control' 'no-cache'))
+        shelf-fail(500 'the shelf store failed')
+
+defn shelf-entry(row):
+  assoc row 'url': str('carts/' get(row 'id') '.gay')
+
+# GET /carts/<id>.gay (the public shelf's) and /s/<code>/carts/<id>.gay.
+# A cartridge never changes (a new upload is a new id), so it is cached
+# for good.
+defn shelf-file(req):
+  file =: str(req.params.file)
+  id =: re-matches(/^([0-9]{1,15})\.gay$/ file)
+  code =: req.params.code
+  cond:
+    not(id): shelf-fail(404 'no such cartridge')
+    (some?(code) && not(shelf-code-ok?(code))): shelf-fail(404 'no such cartridge')
+    else: shelf-file-of(id.1 code)
+
+defn shelf-file-of(id code):
+  q =: if(code 'SELECT blob FROM shelf_carts WHERE id = ? AND code = ?' 'SELECT blob FROM shelf_carts WHERE id = ? AND code IS NULL')
+  args =: if(code [id code] [id])
+  ask apply(sql q args):
+    fn(r):
+      row =: first(get(r 'rows' []))
+      if row:
+        blob-reply(get(row 'blob') hash-map('cache-control' 'public, max-age=31536000, immutable' 'content-type' 'application/octet-stream'))
+        shelf-fail(404 'no such cartridge')
+
+# ---- uploading
+
+# POST /api/carts: the .gay as the body. ?shelf=new puts it on a new
+# private shelf (the answer's "code"), ?shelf=<code> on one of yours;
+# without it, on the public shelf. Answers 201 {"ok" true "id" "name"
+# "title" "hash" "url" "code"}: url from the server's top
+# (/carts/<id>.gay or /s/<code>/carts/<id>.gay).
+defn shelf-upload(req):
+  up =: req.upload
+  want =: get(req.query 'shelf')
+  cond:
+    not(up): shelf-fail(400 'send the cartridge (.gay) as the body')
+    (some?(want) && not((want == 'new') || shelf-code-ok?(want))): shelf-fail(400 'shelf is new or a private shelf code of yours')
+    else: shelf-counted(req up want)
+
+defn shelf-counted(req up want):
+  rate-check req 'shelf-uploads' SHELF-UPLOADS-A-DAY 86400 get(req.account 'id'):
+    \(shelf-check(req up want))
+    shelf-over
+
+defn shelf-over(_ retry):
+  shelf-fail: 429 str(SHELF-UPLOADS-A-DAY ' uploads a day, try again in ' (quot(retry 3600) + 1) ' hours')
+
+defn shelf-check(req up want):
+  ask package-check(get(up 'handle')):
+    \(shelf-checked(req up want _))
+
+# What is wrong with a checked package as a cartridge, or nil.
+defn shelf-cart-error(p):
+  c =: get-in(p ['yaml' 'cart.yaml'])
+  f =: when(map?(c) get(c 'format' 1))
+  scene =: when(map?(c) get(c 'scene'))
+  cond:
+    not(get(p 'ok')): get(p 'error')
+    (get(p 'kind') != 'assets'): str(get(p 'name') ' is kind ' get(p 'kind') ', a cartridge is an asset pack (kind assets)')
+    not(map?(c)): str(get(p 'name') ' has no cart.yaml, so it is not a cartridge (pack one with the editor cartridge tool)')
+    not(integer?(f) && (f >= 1) && (f <= SHELF-FORMAT)): str('its cart.yaml is format ' pr-str(f) ', this shelf reads up to format ' SHELF-FORMAT)
+    not(string?(scene)): 'its cart.yaml names no scene'
+    not(some(\(_ == str('scenes/' scene '.yaml')) get(p 'paths' []))): str('its cart.yaml names the scene ' scene ', but there is no scenes/' scene '.yaml in it')
+    else: nil
+
+defn shelf-checked(req up want p):
+  err =: shelf-cart-error(p)
+  cond:
+    err: shelf-fail(400 err)
+    (want == 'new'): ask(random-hex(8) \(shelf-keep(req up p _)))
+    want: shelf-mine?(req want \(shelf-keep(req up p want)))
+    else: shelf-keep(req up p nil)
+
+# Is code a private shelf of this account's? Then k(), else a 404.
+defn shelf-mine?(req code k):
+  ask sql('SELECT 1 AS y FROM shelf_carts WHERE code = ? AND account = ? LIMIT 1' code get(req.account 'id')):
+    fn(r):
+      if empty?(get(r 'rows' [])):
+        shelf-fail(404 'no private shelf of yours with that code (shelf=new makes one)')
+        k()
+
+# The file goes in first, by its sha256, then the row.
+defn shelf-keep(req up p code):
+  key =: str('carts/' get(up 'sha256') '.gay')
+  ask blob-put(key get(up 'handle') 'application/octet-stream'):
+    fn(b):
+      if get(b 'ok'):
+        shelf-insert(req p key code)
+        shelf-fail(500 'the file store failed')
+
+defn shelf-insert(req p key code):
+  c =: get-in(p ['yaml' 'cart.yaml'])
+  scene =: get(c 'scene')
+  title =: shelf-text(c 'title' 100) || scene
+  q =: 'INSERT INTO shelf_carts (account, name, title, author, description, scene, size, hash, blob, code, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ask sql(q get(req.account 'id') get(p 'name') title shelf-text(c 'author' 100) shelf-text(c 'description' 300) scene get(p 'size') get(p 'hash') key code req.now):
+    fn(r):
+      id =: get(r 'last-id')
+      if get(r 'ok'):
+        json(201 hash-map('ok' true 'id' id 'name' get(p 'name') 'title' title 'hash' get(p 'hash') 'code' code 'url' shelf-url(id code)))
+        shelf-fail(500 'the shelf store failed')
+
+defn shelf-url(id code):
+  if code: str('/s/' code '/carts/' id '.gay') str('/carts/' id '.gay')
+
+# ---- your cartridges, deleting
+
+# GET /api/carts: the account's cartridges, private ones with their code.
+defn shelf-mine(req):
+  ask sql(str('SELECT ' SHELF-COLUMNS ', code FROM shelf_carts WHERE account = ? ORDER BY id DESC') get(req.account 'id')):
+    fn(r):
+      json: hash-map('carts' mapv(\(assoc(_ 'url' shelf-url(get(_ 'id') get(_ 'code')))) get(r 'rows' [])))
+
+# DELETE /api/carts/<id>: one of yours. Its file stays while another
+# cartridge has the same bytes.
+defn shelf-delete(req):
+  ask sql('SELECT blob FROM shelf_carts WHERE id = ? AND account = ?' req.params.id get(req.account 'id')):
+    fn(r):
+      row =: first(get(r 'rows' []))
+      if row:
+        shelf-delete-row(req get(row 'blob'))
+        shelf-fail(404 'no such cartridge of yours')
+
+defn shelf-delete-row(req blob):
+  ask sql('DELETE FROM shelf_carts WHERE id = ? AND account = ?' req.params.id get(req.account 'id')):
+    fn(_):
+      ask sql('SELECT 1 AS y FROM shelf_carts WHERE blob = ? LIMIT 1' blob):
+        fn(r):
+          if empty?(get(r 'rows' [])):
+            ask(blob-delete(blob) \(reply(204)))
+            reply(204)

@@ -58,6 +58,12 @@ pub const PACKAGES: &[Package] = &[
             ("002-owners.sql", include_str!("../../../plugins/registry/migrations/002-owners.sql")),
         ],
     },
+    Package {
+        name: "shelf",
+        requires: &["auth"],
+        files: &[("30-shelf.ys", include_str!("../../../plugins/shelf/30-shelf.ys"))],
+        migrations: &[("001-shelf.sql", include_str!("../../../plugins/shelf/migrations/001-shelf.sql"))],
+    },
 ];
 
 /// The packages `names` ask for and the ones they require, each once:

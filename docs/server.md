@@ -324,7 +324,10 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
   `.gay/signature.json`. `package-check(handle doc)`, with the owner's DID document (as
   `fetch` gave it), also checks the signature, as `gay pkg add` does: an unsigned
   package or a signature that doesn't fit is `{"ok" false}`, one that fits gives `"signed"`
-  `"verified" true` and the key's `"multibase"`. The registry package uses it (plugins/registry).
+  `"verified" true` and the key's `"multibase"`. It also gives `"paths"`, the package's files,
+  and `"yaml"`, `{path data}` of each YAML file at its top beside `plugin.yaml` (up to 64 KB
+  each), such as a cartridge's `cart.yaml`. The registry and shelf packages use it
+  (plugins/registry, plugins/shelf).
 - A missing key answers `{"ok" false "missing" true "error" ..}`.
 - `blob-reply(key)`, `blob-reply(key headers)`: a reply that sends the stored file, with its
   `content-type`, an `ETag` (its sha256), `accept-ranges`, and `cache-control: no-cache`
@@ -484,6 +487,7 @@ does. gay-server has the ones that need no engine:
 | [rate-limit](plugins/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
 | [auth](plugins/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games; its own tables |
 | [registry](plugins/registry.md) | a package registry for `gay pkg`: index, search, files, publish (the `.gay` checked by the server), yanks and owners; its own tables and blobs. `examples/server/registry` is an app on it |
+| [shelf](plugins/shelf.md) | a shelf of [cartridges](cartridges.md) for shell games: uploads with an API token (each `.gay` checked by the server), `shelf.json` lists, private shelves by code, the files; its own tables and blobs. `examples/server/cart-shelf` is an app on it |
 | [html](plugins/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `examples/server/pages` uses it |
 
 A native plugin's name works there too. Every isolate has the native plugins

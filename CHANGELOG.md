@@ -15,7 +15,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (desktop for now), checked and kept by hash, its files then `pack://<name>/...` and its YAML in
   the answer; the built-in `cart` plugin (`requires: [cart]`) turns it into a scene for
   `scene-spawn` (`cart-load`, `cart-info`, `cart-file`, `cart-spawn`). `games/cartshell` lists
-  cartridges from a server and plays them.
+  cartridges from a server and plays them. The gay-server `shelf` package and
+  `examples/server/cart-shelf` (gay-server or Cloudflare Workers) keep uploaded cartridges and
+  serve the shelf, with private shelves by code; `package-check` now also answers a package's
+  `paths` and the data of its top-level YAML files (`yaml`).
 
 - **ysc's tree evaluator is gone.** The register VM, the default since 0.4.0, now runs
   everything: top-level forms, `try` and `defonce` too. `GAY_YSC_VM=0` and the browser's `?vm=0`
