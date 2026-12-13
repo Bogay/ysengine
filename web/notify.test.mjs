@@ -1,6 +1,6 @@
 // node web/notify.test.mjs: the `notify` effect in the browser (web/notify.js),
 // with a fake Notification API and fake timers.
-import { Notifier, checkNotify, MAX_IN, MAX_TITLE } from './notify.js';
+import { Notifier, checkNotify, MAX_IN, MAX_TITLE, MAX_ID } from './notify.js';
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -28,6 +28,7 @@ for (const bad of [
   { notify: 'show', title: 3 },
   { notify: 'show', title: 'x'.repeat(MAX_TITLE + 1) },
   { notify: 'show', title: 'x', id: 4 },
+  { notify: 'show', title: 'x', id: 'i'.repeat(MAX_ID + 1) },
   { notify: 'toast' },
 ]) throws(JSON.stringify(bad), () => checkNotify(bad));
 
@@ -68,7 +69,7 @@ const op = (fx) => checkNotify(fx);
   const clock = fakeTimers();
   const n = new Notifier({ api: N, timers: clock, now: clock.now });
   n.take(op({ notify: 'show', id: 'a', title: 'Farm', body: 'now' }), 'Farm');
-  check('shown now', shown.map((s) => [s.title, s.opts.body, s.opts.tag]), [['Farm', 'now', 'a']]);
+  check('shown now', shown.map((s) => [s.title, s.opts.body, s.opts.tag]), [['Farm', 'now', 'Farm\na']]);
   n.take(op({ notify: 'show', id: 'b', body: 'later', in: 5 }), 'Farm');
   n.take(op({ notify: 'show', id: 'c', body: 'never', in: 5 }), 'Farm');
   n.take(op({ notify: 'cancel', id: 'c' }), 'Farm');
@@ -130,6 +131,79 @@ const op = (fx) => checkNotify(fx);
   const input = {};
   n.answerInto(input);
   check('no Notification API', input.notify, { allowed: false, schedule: 'none' });
+}
+
+{
+  // A prompt nobody answers counts as a no after 30 s; a late yes still comes.
+  let answer;
+  class N {
+    static permission = 'default';
+    static requestPermission() { return new Promise((r) => { answer = r; }); }
+  }
+  const clock = fakeTimers();
+  const n = new Notifier({ api: N, timers: clock, now: clock.now });
+  n.ask();
+  clock.advance(29_000);
+  check('still asking', n.pending(), false);
+  clock.advance(1_000);
+  const input = {};
+  n.answerInto(input);
+  check('no answer is a no', input.notify, { allowed: false, schedule: 'none' });
+  N.permission = 'granted';
+  answer('granted');
+  await Promise.resolve();
+  await Promise.resolve();
+  const later = {};
+  n.answerInto(later);
+  check('a late yes', later.notify, { allowed: true, schedule: 'running' });
+}
+
+{
+  // Old Safari: requestPermission takes a callback and returns nothing.
+  let call;
+  class N {
+    static permission = 'default';
+    static requestPermission(cb) { call = cb; }
+  }
+  const clock = fakeTimers();
+  const n = new Notifier({ api: N, timers: clock, now: clock.now });
+  n.ask();
+  await Promise.resolve();
+  await Promise.resolve();
+  check('waits for the callback', n.pending(), false);
+  N.permission = 'granted';
+  call('granted');
+  await Promise.resolve();
+  await Promise.resolve();
+  check('the callback answers', n.pending(), true);
+}
+
+{
+  // Android's Chrome: permission granted, but the constructor throws.
+  class N {
+    static permission = 'granted';
+    constructor() { throw new TypeError('Illegal constructor'); }
+  }
+  const n = new Notifier({ api: N });
+  n.take(op({ notify: 'show', body: 'hi' }), 'G');
+  n.ask();
+  const input = {};
+  n.answerInto(input);
+  check('a throwing constructor means off', input.notify, { allowed: false, schedule: 'none' });
+}
+
+{
+  // A restart forgets the answer; another game stops the waiting notes.
+  const { N, shown } = fakeApi('granted');
+  const clock = fakeTimers();
+  const n = new Notifier({ api: N, timers: clock, now: clock.now });
+  n.ask();
+  n.reset();
+  check('reset forgets the answer', n.pending(), false);
+  n.take(op({ notify: 'show', body: 'later', in: 5 }), 'G');
+  n.dispose();
+  clock.advance(10_000);
+  check('dispose stops the waiting', shown.length, 0);
 }
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }

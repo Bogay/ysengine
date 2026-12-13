@@ -508,7 +508,8 @@ state's seed), `stop-sound`, `play-sound-at` (pans and fades by the scene camera
 `{"notify" "show" ...}` shows a notification from the system (a toast in a corner of the
 screen), for a game that wants to tell the player something while they look at another
 window: crops that are ready, a turn that came round. It has a `"title"` and a `"body"`
-(at most 200 and 2000 characters); the system shows the game's title as the sender.
+(at most 200 and 2000 characters); the system shows the game's title as the sender (the
+browser shows the site).
 `"id"` (default `notify`, at most 200 characters) names it: showing the same id again replaces the one shown or
 waiting. `"in"` waits that many seconds first, so a game can say "back in an hour"
 without updating meanwhile. `{"notify" "cancel" "id" "crops"}` takes one back, the
@@ -536,7 +537,11 @@ Where it is shown:
   handles the player's "turn on notifications" button; the answer comes once they chose.
   After that `ask` answers at once, and a player who said no is not asked again (they can
   change it in the site's settings). `"in"` waits while the page is open
-  (`"schedule" "running"`): a closed tab shows nothing.
+  (`"schedule" "running"`): a closed tab shows nothing. The browser names the site as the
+  sender, not the game, and uses the game's title only for a note without one. A player
+  who leaves the prompt open gets `"allowed" false` after 30 seconds (and a later input
+  says `true` if they allow it after all). Chrome on Android allows them but shows nothing
+  from a page, so the first `show` there turns them off and `ask` then answers `false`.
 - macOS and Windows: not yet; `ask` answers `"allowed" false`.
 - Built without the `notify` feature: off, like a system without them.
 
