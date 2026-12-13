@@ -553,6 +553,10 @@ asset pack promises it has no code.
 Games use a pack's files by address, `pack://<name>/<path>` (see
 [Package assets](#package-assets)).
 
+A [cartridge](cartridges.md) is an asset pack too: one scene and what it uses,
+packed by `gay cart pack` or the editor's Cartridge tool, with a `cart.yaml`
+naming the scene.
+
 ## Built-in plugins
 
 Some optional modules ship with the engine as **built-in plugins**: plugin

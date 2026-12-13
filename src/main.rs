@@ -8,6 +8,7 @@
 //!   gay bundle <game-dir> --out DIR|FILE.zip [--web]
 //!   gay secrets [list] | forget <game-dir|id>   (the secret effect's store; src/secrets.rs)
 //!   gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...   (packages; src/pkg.rs)
+//!   gay cart pack <game-dir> <scene> ...   (a scene as one cartridge .gay; src/cart.rs)
 //!   gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]
@@ -74,6 +75,7 @@ mod pack_override;
 mod packs;
 mod package;
 mod pkg;
+mod cart;
 mod registry;
 mod netcode;
 mod particles_gpu;
@@ -2444,7 +2446,7 @@ struct Args {
 }
 
 /// `gay --help` prints it; a command line that does not parse fails with it.
-const USAGE: &str = "usage:\n  gay --help | --version\n  gay run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL]\n  gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay token keygen|new|check ...\n  gay replay <game-dir> <FILE>\n  gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay test <game-dir> [NAME] [--locale CODE]\n  gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]\n  gay bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay secrets [list] | forget <game-dir|id>\n  gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay fmt <game-dir|file.ys>... [--check]\n  gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay lsp [--stdio]\n  gay licenses [--self | --web] [--yaml]\n  gay sbom <game-dir>|--engine [--web] [--out FILE]\n  gay script FILE.ys [ARGS..]\n  gay dump <game-dir> [--seed N]";
+const USAGE: &str = "usage:\n  gay --help | --version\n  gay run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL]\n  gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay token keygen|new|check ...\n  gay replay <game-dir> <FILE>\n  gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay test <game-dir> [NAME] [--locale CODE]\n  gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]\n  gay bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay secrets [list] | forget <game-dir|id>\n  gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay cart pack <game-dir> <scene> [--out FILE.gay] [--title T] [--include PATH]...\n  gay fmt <game-dir|file.ys>... [--check]\n  gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay lsp [--stdio]\n  gay licenses [--self | --web] [--yaml]\n  gay sbom <game-dir>|--engine [--web] [--out FILE]\n  gay script FILE.ys [ARGS..]\n  gay dump <game-dir> [--seed N]";
 
 fn parse_args() -> Result<Args> {
     parse_args_from(cli_args().skip(1))
@@ -2676,6 +2678,9 @@ fn main() -> Result<()> {
     }
     if cli_args().nth(1).as_deref() == Some("pkg") {
         return pkg::run(cli_args().skip(2));
+    }
+    if cli_args().nth(1).as_deref() == Some("cart") {
+        return cart::run(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("serve") {
         return net::serve(cli_args().skip(2));

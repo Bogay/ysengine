@@ -248,7 +248,8 @@ pub fn packages_json(game: &Path) -> Result<Value> {
 /// every package), "install" and "remove" (`name`) do what `gay pkg`
 /// does and answer with the new list. They run while the editor waits, so a
 /// fetch holds its frame. Nothing is replaced that was edited since it was
-/// installed unless `force` is true.
+/// installed unless `force` is true. "cart-pack" packs a scene as a
+/// cartridge (src/cart.rs `answer`) and answers with it, not the list.
 pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
     let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
     let force = r.get("force").and_then(Value::as_bool).unwrap_or(false);
@@ -261,7 +262,9 @@ pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
         "update" => update(game, &s("name").into_iter().collect::<Vec<_>>(), force),
         "install" => install(game),
         "remove" => remove(game, &s("name").ok_or("pkg remove: which package?")?),
-        other => return Err(format!("pkg: unknown op {other:?} (list, add, update, install or remove)")),
+        // The editor's Cartridge tool (gay cart pack, src/cart.rs).
+        "cart-pack" => return crate::cart::answer(game, r),
+        other => return Err(format!("pkg: unknown op {other:?} (list, add, update, install, remove or cart-pack)")),
     };
     done.map_err(|e| format!("{e:#}"))?;
     Ok(serde_json::json!({"packages": packages_json(game).map_err(|e| format!("{e:#}"))?}))
@@ -1431,12 +1434,12 @@ fn undocumented_warning(name: &str, dir: &str, undoc: &[(String, usize, String)]
 }
 
 /// What `pkg pack` makes of a plugin folder, in memory.
-struct PackedDir {
-    name: String,
+pub(crate) struct PackedDir {
+    pub(crate) name: String,
     /// "" without one.
-    version: String,
-    hash: String,
-    bytes: Vec<u8>,
+    pub(crate) version: String,
+    pub(crate) hash: String,
+    pub(crate) bytes: Vec<u8>,
     files: usize,
     no_manifest: bool,
     requires: Vec<(String, Option<String>)>,
@@ -1507,14 +1510,21 @@ fn signature_for(name: &str, m: Option<&Value>, version: Option<&str>, hash: &st
 /// The folder `dir` as a `.gay`; `sign`: with `.gay/signature.json`,
 /// signed with its owner's key (plugin.yaml `id:` names the owner).
 fn pack_bytes(dir: &Path, sign: bool) -> Result<PackedDir> {
-    use std::io::Write;
     if !dir.is_dir() {
         bail!("{}: no such folder", dir.display());
     }
     // An old index in the folder is not packed: a new one is written.
     let (files, _) = package::split_meta(read_tree(dir)?);
     let hint = fs::canonicalize(dir).ok().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()));
-    let (name, m) = manifest(&files, hint.as_deref(), None)?;
+    pack_files(files, hint.as_deref(), sign)
+}
+
+/// `files` (a package's, without `.gay/`) as a `.gay`, checked as
+/// [`pack_bytes`] checks a folder; `hint`: its name when its manifest has
+/// none. `gay cart pack` (src/cart.rs) packs this way too.
+pub(crate) fn pack_files(files: Files, hint: Option<&str>, sign: bool) -> Result<PackedDir> {
+    use std::io::Write;
+    let (name, m) = manifest(&files, hint, None)?;
     let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
     let top = match &version {
         Some(v) => format!("{name}-{v}"),

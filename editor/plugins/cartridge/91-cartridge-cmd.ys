@@ -1,0 +1,25 @@
+!ys-0
+
+# ---- cartridge: the editor command (docs/cartridges.md) ----
+#   {cmd: cart-pack, scene: letter, title: For Ann, author: Bo,
+#    description: ..., name: ..., version: ..., include: [assets/music],
+#    allow-missing: false}
+# Packs the scene (the open one without scene:) as the panel's Export does,
+# into carts/<name>.gay, and replies with the answer's "cart" (path, files,
+# size, hash, warnings). The file is numbered 91 to load after the
+# commands it uses (editor/src/90-cmd.ys).
+
+CART-CMD-ID =: "cartridge-cmd"
+CART-CMD-KEYS =:: [title, author, description, name, version, include, allow-missing, thumb]
+
+defn cart-cmd-pack(s c):
+  sc =: get(c "scene") || s.scene
+  if sc:
+    then:
+      req =: merge(hash-map("fs" "pkg" "id" CART-CMD-ID "op" "cart-pack" "scene" sc) select-keys(c CART-CMD-KEYS))
+      w =: ed-cmd-wait(vector(s vector(req)) c CART-CMD-ID {})
+      =>: vector(assoc-in(w.0 ["cmd-wait" "take"] true) w.1)
+    else: ed-cmd-fail(s c "cart-pack needs scene (no scene is open)")
+
+defn ed-cartridge-cmds():
+  =>: hash-map("cart-pack" vector(cart-cmd-pack nil))

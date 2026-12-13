@@ -1,0 +1,29 @@
+!ys-0
+# The Cartridge tool (plugins/cartridge/): Export asks the engine to pack the
+# open scene ({"fs" "pkg" "op" "cart-pack"}, src/cart.rs answer) and shows
+# what it wrote; Save a copy offers that file.
+
+listed =:: {fs: {scenes: {entries: []}, prefabs: {entries: []}}}
+
+s0 =: test-step(test-init(1) listed)
+i =: first(keep-indexed(fn([i x] when((x == "cartridge") i)) ed-tools()))
+tool =: assoc(ed-pick-tool(s0 i) "scene" "letter")
+typed =: cart-set(tool {"title" "  For Ann " "author" "Bo"})
+asked =: cart-ask(typed)
+req =: first(asked.1)
+packed =:: {path: carts/letter.gay, name: letter, version: 1.0.0, scene: letter, files: 7, size: 2560, hash: sha256-x, warnings: ["uses pack://ui/...: a game that plays this cartridge needs the package ui installed"]}
+shown =: test-step(asked.0 {"fs" {"cartridge-ask" {"cart" packed}}})
+texts =: set(keep(\(get(_ "text")) flatten(test-view(shown))))
+failed =: test-step(cart-ask(shown).0 {"fs" {"cartridge-ask" {"error" "1 named file(s) missing"}}})
+copied =: test-step(shown {"fs" {"cartridge-copy" {"ok" true "name" "letter.gay"}}})
+untitled =: cart-request(tool)
+
+=>: check(
+  expect("cartridge is a tool" some(\(_ == "cartridge") ed-tools()) true)
+  expect("export asks to pack the open scene" select-keys(req ["fs" "op" "scene" "title" "author"]) {"fs" "pkg" "op" "cart-pack" "scene" "letter" "title" "For Ann" "author" "Bo"})
+  expect("the title defaults to the scene's name" get(untitled "title") "letter")
+  expect("the answer is kept" get-in(shown ["tools" "cartridge" "done"]) packed)
+  expect("and shown" contains?(texts "Wrote carts/letter.gay - 7 files, 2.5 KB.") true)
+  expect("an error shows" get-in(failed ["tools" "cartridge" "error"]) "1 named file(s) missing")
+  expect("a copy's answer shows" get-in(copied ["tools" "cartridge" "offered"]) "saved a copy as letter.gay")
+  )

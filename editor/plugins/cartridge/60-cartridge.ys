@@ -1,0 +1,143 @@
+!ys-0
+
+# ---- cartridge: export the open scene as one cartridge file ----
+# "cartridge" in the Tool menu: packs the scene being edited and every file
+# it uses (prefabs, clips, tilesets, effects, pictures, sounds, meshes) into
+# one kind: assets .gay with a cart.yaml, as `gay cart pack` does
+# (src/cart.rs, docs/cartridges.md). A shell game can then list and play it.
+#
+# Export sends {"fs" "pkg" "op" "cart-pack"}, which only the desktop editor
+# answers: it writes carts/<name>.gay in the game folder and answers with
+# what it packed. "Save a copy" then offers that file (fs-offer) to save
+# where the author likes. The scene is packed as it is on disk, so the
+# panel says when there are unsaved changes.
+#
+# State (s.tools.cartridge): title, author, description (the boxes; title
+# defaults to the scene's name), asking (true while a request is out),
+# error, done (the answer's "cart" map), offered (the copy's answer).
+
+CART-TEXT =: "#e8ebf5"
+CART-DIM =: "#7a8197"
+CART-ERR =: "#ff8a8a"
+CART-WARN =: "#f5c26b"
+CART-OK =: "#8fd18f"
+CART-FONT =:: {font: outfit, size: 13}
+CART-ID =: "cartridge-ask"
+CART-COPY-ID =: "cartridge-copy"
+CART-UNSAVED =: "Unsaved changes - Export packs the file on disk, so save first."
+
+defn cart-st(s): get-in(s ["tools" "cartridge"] {})
+defn cart-set(s st): assoc-in(s ["tools" "cartridge"] st)
+
+defn cart-text(st k): clojure::string/trim(str(get(st k "")))
+
+# The request that packs the open scene.
+defn cart-request(s):
+  st =: cart-st(s)
+  title =: cart-text(st "title")
+  req =: hash-map("fs" "pkg" "id" CART-ID "op" "cart-pack" "scene" s.scene "title" if(empty?(title) s.scene title))
+  =>: merge(req hash-map("author" cart-text(st "author") "description" cart-text(st "description")))
+
+defn cart-ask(s):
+  st =: cart-st(s)
+  =>: vector(cart-set(s merge(st {"asking" true "error" nil "done" nil "offered" nil})) vector(cart-request(s)))
+
+# Whether the open scene has changes not saved to disk.
+defn cart-unsaved?(s): boolean(s.scene && get(s "disk") && (ed-doc(s) != get(s "disk")))
+
+# The answers, on whichever tool is on.
+defn ed-cartridge-update(s in):
+  st =: cart-st(s)
+  a =: fs-answer(in CART-ID)
+  c =: fs-answer(in CART-COPY-ID)
+  # {cmd: cart-pack} (91-cartridge-cmd.ys) shows here too.
+  k =: fs-answer(in "cartridge-cmd")
+  cond:
+    (a && get(st "asking")):
+      err =: get(a "error")
+      =>: vector(cart-set(s merge(st {"asking" false "error" err "done" if(err nil get(a "cart"))})) [])
+    k:
+      err =: get(k "error")
+      =>: vector(cart-set(s merge(st {"error" err "done" if(err nil get(k "cart")) "offered" nil})) [])
+    c:
+      v =:
+        cond:
+          get(c "error"): str("not saved - " get(c "error"))
+          get(c "cancelled"): nil
+          else: str("saved a copy as " get(c "name"))
+      =>: vector(cart-set(s assoc(st "offered" v)) [])
+    else: vector(s [])
+
+defn ed-cartridge-edits(s ui in lay):
+  st =: cart-st(s)
+  field =: \(ui-changed?(ui str("cart-" _)))
+  cond:
+    get(st "asking"): vector(s [])
+    field("title"): vector(cart-set(s assoc(st "title" ui-value(ui "cart-title" ""))) [])
+    field("author"): vector(cart-set(s assoc(st "author" ui-value(ui "cart-author" ""))) [])
+    field("description"): vector(cart-set(s assoc(st "description" ui-value(ui "cart-description" ""))) [])
+    (ui-clicked?(ui "cart-export") && s.scene): cart-ask(s)
+    (ui-clicked?(ui "cart-copy") && get(st "done")):
+      d =: get(st "done")
+      =>: vector(s vector(fs-offer(CART-COPY-ID get(d "path") str(get(d "name") ".gay"))))
+    else: vector(s [])
+
+#---------------------------------------------------------------- the panel
+
+defn cart-label(ui text x y color):
+  ui-label: ui text x y merge(CART-FONT {"color" color})
+
+defn cart-size(n):
+  cond:
+    (n >= 1048576): str((clojure::math/round(n / 104857.6) / 10.0) " MB")
+    (n >= 1024): str((clojure::math/round(n / 102.4) / 10.0) " KB")
+    else: str(n " bytes")
+
+# Wrapped lines of text in color, from y; returns [ui y-after].
+defn cart-lines(ui text x y w color):
+  lines =: clojure::string/split-lines(text-wrap(text w CART-FONT))
+  ui =: reduce(fn([u il] cart-label(u second(il) x (y + (first(il) * 17)) color)) ui map-indexed(vector lines))
+  =>: vector(ui (y + (count(lines) * 17) + 6))
+
+defn ed-cartridge-panel(ui s r):
+  st =: cart-st(s)
+  busy =: boolean(get(st "asking"))
+  ui =: ui-panel(ui "cart-panel" r "Cartridge")
+  b =: ui-inset(ui-body(ui "cart-panel") 8)
+  x =: b.0
+  y =: b.1
+  w =: b.2
+  if s.scene:
+    then:
+      r =: cart-lines(ui str("Packs scenes/" s.scene ".yaml and every file it uses into one .gay a shell game can play.") x y w CART-DIM)
+      ui =: r.0
+      y =: r.1
+      ui =: cart-label(ui "Title" x (y + 6) CART-TEXT)
+      ui =: ui-text-field(ui "cart-title" vector((x + 84) y (w - 84) 28) get(st "title" "") {"placeholder" s.scene})
+      y =: y + 34
+      ui =: cart-label(ui "Author" x (y + 6) CART-TEXT)
+      ui =: ui-text-field(ui "cart-author" vector((x + 84) y (w - 84) 28) get(st "author" "") {"placeholder" "optional"})
+      y =: y + 34
+      ui =: cart-label(ui "About" x (y + 6) CART-TEXT)
+      ui =: ui-text-field(ui "cart-description" vector((x + 84) y (w - 84) 28) get(st "description" "") {"placeholder" "one line, optional"})
+      y =: y + 38
+      ui =: ui-button(ui "cart-export" vector(x y 140 28) "Export cartridge" {"disabled" busy})
+      ui =: ui-button(ui "cart-copy" vector((x + 148) y 110 28) "Save a copy..." {"disabled" (busy || nil?(get(st "done")))})
+      y =: y + 36
+      r =: if(cart-unsaved?(s) cart-lines(ui CART-UNSAVED x y w CART-WARN) vector(ui y))
+      ui =: r.0
+      y =: r.1
+      d =: get(st "done")
+      r =:
+        cond:
+          busy: vector(cart-label(ui "Packing..." x y CART-DIM) (y + 20))
+          get(st "error"): cart-lines(ui get(st "error") x y w CART-ERR)
+          d: cart-lines(ui str("Wrote " get(d "path") " - " get(d "files") " files, " cart-size(get(d "size" 0)) ".") x y w CART-OK)
+          else: vector(ui y)
+      ui =: r.0
+      y =: r.1
+      r =: if(d reduce(fn([uy t] cart-lines(uy.0 t x uy.1 w CART-WARN)) vector(ui y) get(d "warnings" [])) vector(ui y))
+      ui =: r.0
+      y =: r.1
+      if get(st "offered"): cart-label(ui get(st "offered") x y CART-DIM) ui
+    else: cart-label(ui "Open a scene to export it as a cartridge." x y CART-DIM)
