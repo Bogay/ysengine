@@ -682,6 +682,8 @@ fn run(store: &Store, lock: &File, show: &mut Show, gone: &dyn Fn() -> bool, por
         if store.stamp() != seen.get() || now() >= next {
             let r = store.edit_then(
                 |s| {
+                    // An answer that came counts in what follows.
+                    portal.pump_answer();
                     let t = tick(s, now(), show);
                     // Nothing waits but the portal still starts this at
                     // login, or hasn't answered: ask it off (below) and wait
@@ -697,7 +699,10 @@ fn run(store: &Store, lock: &File, show: &mut Show, gone: &dyn Fn() -> bool, por
                     }
                 },
             );
-            if let Ok((_, on, name)) = &r {
+            // Once Done the lock is given up: a new daemon asks from here.
+            if let Ok((t, on, name)) = &r
+                && *t != Tick::Done
+            {
                 portal.want(store, *on, name);
             }
             match r.map(|(t, ..)| t) {
@@ -986,6 +991,45 @@ mod tests {
         // asked, once they have shown.
         let at_login = ran(true, true);
         assert!(at_login.len() == 1 && at_login[0].contains("false"), "{at_login:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A question the player hasn't answered doesn't hold up the notes, and
+    /// off is asked once it is answered.
+    #[test]
+    fn an_open_portal_question_holds_nothing_up() {
+        let Some((_one, _portal, asked)) = super::super::linux::tests::fake_portal(0) else {
+            eprintln!("skip: no private session bus");
+            return;
+        };
+        let d = tmp("portal-open");
+        let mut store = Store::in_dir(&d, "dev.example.farm");
+        store.login = Login::Portal;
+        let lock = store.lock_file("lock").unwrap();
+        lock.try_lock().unwrap();
+        store.add(waiting("a", now() + 0.2), "Farm", true).unwrap();
+        let mut portal = Portal::new(&store, false);
+        // The on question, as if the player were still looking at it.
+        portal.asked = Some(true);
+        let answered_at = std::time::Instant::now() + Duration::from_secs(3);
+        portal.open = Some((std::thread::spawn(move || std::thread::sleep(answered_at - std::time::Instant::now())), std::time::Instant::now()));
+        let started = std::time::Instant::now();
+        let mut shown_after = None;
+        run(
+            &store,
+            &lock,
+            &mut |_, _| {
+                shown_after = Some(started.elapsed());
+                Ok((1, ":1.2".into()))
+            },
+            &|| false,
+            &mut portal,
+        );
+        assert!(shown_after.unwrap() < Duration::from_secs(2), "shown while the question was open: {shown_after:?}");
+        assert!(started.elapsed() >= Duration::from_secs(3), "waited for the answer");
+        let said: Vec<String> = asked.lock().unwrap().iter().map(|o| o["autostart"].clone()).collect();
+        assert!(said.len() == 1 && said[0].contains("false"), "off once, after the answer: {said:?}");
+        assert!(lock.try_lock().is_ok(), "the lock is given up");
         let _ = std::fs::remove_dir_all(&d);
     }
 
