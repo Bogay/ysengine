@@ -554,8 +554,8 @@ Games use a pack's files by address, `pack://<name>/<path>` (see
 [Package assets](#package-assets)).
 
 A [cartridge](cartridges.md) is an asset pack too: one scene and what it uses,
-packed by `gay cart pack` or the editor's Cartridge tool, with a `cart.yaml`
-naming the scene.
+packed by the editor's cartridge plugin, with a `cart.yaml` naming the
+scene.
 
 ## Built-in plugins
 

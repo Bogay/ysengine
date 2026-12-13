@@ -1,0 +1,135 @@
+!ys-0
+
+# ---- cartridge: which files a scene uses (pure functions) ----
+# The cartridge tool (60-cartridge.ys) lists the game's data folders and
+# assets/, then reads the scene and every data file it names, and asks these
+# functions what each one names. The engine only packs the files it is
+# given ({"fs" "pkg" "op" "pack"}, src/pkg.rs pack_assets): what goes in a
+# cartridge is decided here. docs/cartridges.md has the rules as a table.
+
+# Keys whose string names a data file: key -> [folder must-exist]. A clip
+# may be a glTF mesh's own (not a file), so anim and clip need none.
+CART-DATA =::
+  prefab: [prefabs, true]
+  tileset: [tilesets, true]
+  vfx: [vfx, true]
+  anim: [animations, false]
+  clip: [animations, false]
+  particles: [particles, false]
+  particle: [particles, false]
+
+# Keys whose string names a file in assets/ -> must-exist. Built-in meshes
+# (CART-MESHES) and fonts need no file, so font is not a must.
+CART-ASSET =::
+  sprite: true
+  sheet: true
+  normal: true
+  texture: true
+  mesh: true
+  image: false
+  font: false
+  sound: false
+  music: false
+  icon: false
+
+CART-MESHES =:: [cube, sphere, plane, cylinder]
+
+# ": " (a YAML key's separator), kept out of code lines, where YAML reads it.
+CART-COLON =: ": "
+
+# Keys whose strings never name a file: an entity's id named like a picture
+# must not pull the picture in.
+CART-SKIP =:: [id, name, tags, tag, title, text, label, parent, bone, layer]
+
+# The data folders a cartridge takes files from.
+CART-FOLDERS =:: [scenes, prefabs, animations, tilesets, particles, vfx]
+
+# The file endings a running game reads from assets/ (a .aseprite or a
+# .blend stays out).
+CART-EXTS =:: [png, jpg, jpeg, webp, gif, json, wav, ogg, mp3, flac, glb, gltf, bin, obj, mtl, ttf, otf, woff2]
+
+defn cart-ext(file):
+  i =: clojure::string/last-index-of(file ".")
+  =>: if(i clojure::string/lower-case(subs(file (i + 1))) "")
+
+defn cart-stem(file):
+  i =: clojure::string/last-index-of(file ".")
+  =>: if(i subs(file 0 i) file)
+
+# A list place: an entity's id when it has one, else its index.
+defn cart-at(place i x):
+  id =: map?(x) && get(x "id")
+  =>: if(string?(id) str(place "[id " id "]") str(place "[" i "]"))
+
+defn cart-join(place k): if(empty?(place) str(k) str(place "." k))
+
+# Every string in v: [key string place], key being the map key it sits
+# under (a list's items keep their list's key).
+defn cart-refs(v place="" key=nil):
+  cond:
+    map?(v): mapcat(fn([kv] cart-refs(second(kv) cart-join(place first(kv)) first(kv))) seq(v))
+    sequential?(v): mapcat(fn([iv] cart-refs(second(iv) cart-at(place first(iv) second(iv)) key)) map-indexed(vector v))
+    string?(v): vector(vector(key v place))
+    else: vector()
+
+# The index of the game's files, from listings: data {folder {name path}}
+# from each data folder's entries, and assets {stem [paths]} from
+# {dir entries} of assets/ and its subfolders ("assets", "assets/ui"...).
+defn cart-yaml-file?(e): boolean(not(get(e "dir")) && contains?(set(["yaml" "yml"]) cart-ext(get(e "name"))))
+
+defn cart-data-folder(m fe):
+  folder =: first(fe)
+  files =: filter(cart-yaml-file? second(fe))
+  =>: assoc(m folder into({} map(\(vector(cart-stem(get(_ "name")) str(folder "/" get(_ "name")))) files)))
+
+defn cart-data-index(listed): reduce(cart-data-folder {} seq(listed))
+
+# A sheet's .atlas.json answers to the sheet's name too.
+defn cart-asset-keys(rel):
+  name =: subs(rel count("assets/"))
+  stem =: cart-stem(name)
+  =>: if(clojure::string/ends-with?(stem ".atlas") [stem subs(stem 0 (count(stem) - 6))] [stem])
+
+defn cart-asset-file?(e): boolean(not(get(e "dir")) && contains?(set(CART-EXTS) cart-ext(get(e "name"))))
+
+defn cart-dir-files(de): map(\(str(first(de) "/" get(_ "name"))) filter(cart-asset-file? second(de)))
+
+defn cart-add-asset(m rel):
+  reduce: fn([m2 k] assoc(m2 k vec(sort(conj(set(get(m2 k)) rel))))) m cart-asset-keys(rel)
+
+defn cart-asset-index(dirs): reduce(cart-add-asset {} mapcat(cart-dir-files seq(dirs)))
+
+# What one ref takes: {"data" path}, {"assets" [paths]}, {"missing" text},
+# {"pack" name} for a pack:// address, or nil.
+defn cart-take(ix ref):
+  key =: first(ref)
+  s =: second(ref)
+  place =: get(ref 2)
+  dk =: get(CART-DATA key)
+  path =: dk && get-in(ix ["data" first(dk) s])
+  found =: get-in(ix ["assets" s])
+  must =: get(CART-ASSET key)
+  cond:
+    clojure::string/starts-with?(s "pack://"): hash-map("pack" first(clojure::string/split(subs(s 7) /\//)))
+    (empty?(s) || contains?(set(CART-SKIP) key) || clojure::string/includes?(s "://")): nil
+    path: hash-map("data" path)
+    (dk && second(dk)): hash-map("missing" str(place " names " s ", but there is no " first(dk) "/" s ".yaml"))
+    found: hash-map("assets" found)
+    ((key == "mesh") && contains?(set(CART-MESHES) s)): nil
+    must: hash-map("missing" str(place " names " s ", but there is no assets/" s ".* file"))
+    else: nil
+
+# What a data file at rel (its data d) takes: [{"data" ..} ...] etc., with
+# missing texts that start with rel.
+defn cart-takes(ix rel d):
+  ts =: keep(partial(cart-take ix) cart-refs(d))
+  at =: fn([t] if(get(t "missing") assoc(t "missing" str(rel CART-COLON get(t "missing"))) t))
+  =>: map(at ts)
+
+# The cartridge's own file, cart.yaml, as text.
+defn cart-yaml-line(k v): str(k CART-COLON pr-str(str(v)))
+
+defn cart-yaml(meta):
+  more =: filter(\(seq(str(get(meta _ "")))) ["author" "description" "thumb"])
+  lines =: concat([str("format" CART-COLON 1) cart-yaml-line("title" get(meta "title")) cart-yaml-line("scene" get(meta "scene"))] map(\(cart-yaml-line(_ get(meta _))) more))
+  =>: str(clojure::string/join("\n" lines) "\n")
