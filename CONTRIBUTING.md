@@ -90,8 +90,8 @@ every in-repo package version (each `Cargo.toml` and its `Cargo.lock` entries,
 REPL bundle in `out/artifact/`, regenerates `notices.yaml` (`scripts/notices.sh`: the third-party
 license list every build and bundle ships; it goes in the release commit when it changed), checks
 `gay --version`, and commits
-`Release <version>`. Then push it, merge it, and tag the merged commit `v<version>`
-yourself. `--skip-checks`, `--no-build`, `--no-commit` and `--date` cover reruns; if a
+`Release <version>`. Then push it to `release/v<version>` and open the pull request
+`Release <version>`: merging it publishes the release (see below). `--skip-checks`, `--no-build`, `--no-commit` and `--date` cover reruns; if a
 step after the edits fails, it prints the `git checkout` that starts over. A full run
 takes about 30 minutes in a cloud container.
 File format numbers (`FILE_FORMAT`, `RECORDING_FORMAT`) change only with a format change,
@@ -99,31 +99,44 @@ never with a release.
 
 ### From GitHub Actions
 
-The **Release** workflow (`.github/workflows/release.yml`) does the same from the Actions
-tab, and runs only when started by hand (Actions > Release > Run workflow):
+Two workflows make a release: **Release: prepare** (`.github/workflows/release-prepare.yml`),
+which you start by hand, and **Release: publish** (`.github/workflows/release-publish.yml`),
+which starts by itself when the release pull request is merged.
 
-1. `step: prepare`, `version: minor` (or `patch`, `major`, `0.3.0`) runs `scripts/release.sh`
-   on `main`, pushes the `Release <version>` commit to `release/v<version>` and opens a pull
-   request. `skip_checks` leaves out `scripts/check.sh --full` (about an hour on a GitHub
-   runner; its logs are kept as the `check-logs` artifact); `dry_run` only shows the plan.
+1. Actions > Release: prepare > Run workflow, with `version: minor` (or `patch`, `major`,
+   `0.3.0`), runs `scripts/release.sh` on `main`, pushes the `Release <version>` commit to
+   `release/v<version>` and opens the pull request `Release <version>`. `skip_checks` leaves
+   out `scripts/check.sh --full` (about an hour on a GitHub runner; its logs are kept as the
+   `check-logs` artifact); `dry_run` only shows the plan.
    It then runs `scripts/perf.sh` on the release commit as a report only: a slower case
    doesn't stop the release. The run's summary page shows how long each `release.sh` and
    `check.sh` step took, slowest first, and the benchmark table. Locally, the step times are
    in `out/release/timings.tsv` and `out/check/timings.tsv`.
    Opening the pull request needs Settings > Actions > General > "Allow GitHub Actions to
    create and approve pull requests"; without it the run pushes the branch and links the page
-   that opens one.
-2. Merge it, then `step: publish`, `ref: main` (or any branch, tag or commit) releases the
-   version in that commit's `Cargo.toml`: it builds `gay-engine` for Linux x86_64, macOS
-   (Apple silicon) and Windows x86_64 with the example games, and the browser REPL bundle,
-   tags the commit `v<version>` (annotated), and makes a GitHub Release with those files,
-   `SHA256SUMS` and the version's CHANGELOG section as its notes. It also attaches
-   `gay-engine-web-pkg-<version>.tar.gz` (web/engine/pkg and web/physics/pkg) and its `.sha256`:
-   `gay bundle --web` downloads it for engines without a checkout, so check the release
-   lists both files (without them that engine's web export fails). It stops if the commit has no
-   `## <version>` CHANGELOG section, if the tag already points elsewhere, or if the release
-   exists; a rerun after a failed run keeps an existing tag on the same commit. `dry_run`
-   builds everything without tagging; `draft` makes the release a draft.
+   that opens one (title it `Release <version>`, or merging it won't publish).
+2. Read the pull request and merge it. **Merging it publishes the release**: Release: publish
+   builds `gay-engine` for Linux x86_64, macOS (Apple silicon) and Windows x86_64 with the
+   example games, and the browser REPL bundle, tags the merged commit `v<version>`
+   (annotated), and makes a GitHub Release with those files, `SHA256SUMS` and the version's
+   CHANGELOG section as its notes. It also attaches `gay-engine-web-pkg-<version>.tar.gz`
+   (web/engine/pkg and web/physics/pkg) and its `.sha256`: `gay bundle --web` downloads it
+   for engines without a checkout, so check the release lists both files (without them that
+   engine's web export fails).
+
+   Only the release pull request publishes. Release: publish runs on every pull request
+   merged into `main`, but its `plan` job is skipped unless the pull request comes from this
+   repository's `release/v*` branch with a title starting `Release `, and it stops unless the
+   branch is `release/v<version>` and the title `Release <version>` for the version in the
+   merged commit's `Cargo.toml`, that commit is on `main` and has a `## <version>` CHANGELOG
+   section, `v<version>` doesn't tag another commit, and no `v<version>` release exists.
+   So don't reuse a `release/v*` branch or a `Release ...` title for anything else.
+
+Release: publish can also be started by hand (Actions > Release: publish > Run workflow):
+`ref` (default `main`; any branch, tag or commit) picks the commit, whose `Cargo.toml`
+version is the release's. Use it to retry a publish that failed (a rerun keeps an existing
+tag on the same commit), to tag a release commit made another way, or with `dry_run`, which
+builds everything without tagging; `draft` makes the release a draft.
 
 ## Docs
 

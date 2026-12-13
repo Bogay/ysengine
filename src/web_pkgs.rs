@@ -1,7 +1,7 @@
 //! The browser wasm packages (`web/engine/pkg`, `web/physics/pkg`) for
 //! `gay bundle --web` when no checkout has them built.
 //!
-//! The Release workflow attaches `gay-engine-web-pkg-<version>.tar.gz` (both
+//! The Release: publish workflow attaches `gay-engine-web-pkg-<version>.tar.gz` (both
 //! packages, as `web/engine/pkg/...` and `web/physics/pkg/...`) and a
 //! `.sha256` file to each GitHub release. [`fetch`] downloads the one for this
 //! engine's version, checks its SHA-256, unpacks it into the user cache

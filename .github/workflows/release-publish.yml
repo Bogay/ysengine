@@ -1,47 +1,41 @@
-# Make a release from the Actions tab (Actions > Release > Run workflow). It runs only
-# when started by hand: there is no CI on push or pull request in this repo.
+# Publish a release: build the engine for Linux, macOS and Windows and the browser bundles,
+# tag the release commit vX.Y.Z (annotated) and make a GitHub Release with the builds and
+# the CHANGELOG section as notes. The version is the one in that commit's Cargo.toml.
 #
-# A release takes two runs (CONTRIBUTING.md, "Making a release"):
-#   1. prepare: runs scripts/release.sh on main (scripts/check.sh --full, CHANGELOG,
-#      version numbers, build), pushes the "Release X.Y.Z" commit to release/vX.Y.Z and
-#      opens a pull request. Read it and merge it.
-#   2. publish: on the merged commit (main by default), builds the engine for Linux,
-#      macOS and Windows and the browser REPL bundle, tags the commit vX.Y.Z (annotated)
-#      and makes a GitHub Release with the builds and the CHANGELOG section as notes.
-#      The version is the one in that commit's Cargo.toml. It can also tag a release
-#      commit that was prepared by hand, such as 0.2.0.
-name: Release
+# It starts by itself when the pull request that Release: prepare (release-prepare.yml)
+# opens is merged into main (CONTRIBUTING.md, "Making a release"). Only that pull request
+# publishes: the `plan` job runs only for a merged pull request into main from this
+# repository's own release/vX.Y.Z branch, and stops unless its title is "Release X.Y.Z",
+# the merged commit's Cargo.toml says X.Y.Z, CHANGELOG.md has a "## X.Y.Z" section,
+# vX.Y.Z doesn't tag another commit and no GitHub Release vX.Y.Z exists. Any other merge
+# into main shows a skipped run.
+#
+# It can also be started by hand (Actions > Release: publish > Run workflow): to retry a
+# failed publish, to try one with dry_run, or to tag a release commit made another way,
+# such as 0.2.0, which was prepared by hand.
+name: "Release: publish"
 
 on:
+  pull_request:
+    types: [closed]
+    branches: [main]
   workflow_dispatch:
     inputs:
-      step:
-        description: "prepare (release PR) or publish (tag + GitHub Release)"
-        type: choice
-        options: [prepare, publish]
-        default: prepare
-      version:
-        description: "prepare: patch, minor, major or a number like 0.3.0"
-        type: string
-        default: minor
       ref:
-        description: "publish: the branch, tag or commit to release (its Cargo.toml version is the release's)"
+        description: "the branch, tag or commit to release (its Cargo.toml version is the release's)"
         type: string
         default: main
-      skip_checks:
-        description: "prepare: skip scripts/check.sh --full (about an hour on a GitHub runner)"
-        type: boolean
-        default: false
       dry_run:
-        description: "prepare: show the plan and diffs only. publish: build everything, but no tag or release"
+        description: "build everything, but no tag or release"
         type: boolean
         default: false
       draft:
-        description: "publish: make the GitHub Release a draft (the tag is still pushed)"
+        description: "make the GitHub Release a draft (the tag is still pushed)"
         type: boolean
         default: false
 
-# One release at a time; a second run waits instead of racing the first.
+# One release run at a time, prepare or publish (both use this group): a second run
+# waits instead of racing the first.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -53,144 +47,16 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # --- 1. prepare ----------------------------------------------------------------------
-  prepare:
-    if: inputs.step == 'prepare'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 240
-    permissions:
-      contents: write        # push release/vX.Y.Z
-      pull-requests: write   # open the release PR
-    steps:
-      - name: Make room on the runner
-        # target/ grows past the runner's free disk with check.sh --full.
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 0  # check.sh compares with origin/main; release.sh looks for tags
-          # The write token is handed to the push step only, not left in .git/config
-          # while check.sh and the npm packages it installs run.
-          persist-credentials: false
-
-      - name: Install build and test packages
-        run: |
-          sudo apt-get update
-          # audio (rodio) and gamepad (gilrs) need the first two; the rest let the
-          # headless renderer, Xvfb and xdotool tests in check.sh --full run. winit loads
-          # libxkbcommon-x11 at run time to open a window under Xvfb (net-physics, net-rollback).
-          # gnome-keyring, libsecret-tools and dbus let the keychain step run instead of skipping.
-          sudo apt-get install -y libasound2-dev libudev-dev mesa-vulkan-drivers xvfb xdotool imagemagick \
-            libxkbcommon-x11-0 gnome-keyring libsecret-tools dbus
-
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal -c clippy
-          rustup default stable
-          rustup target add wasm32-unknown-unknown
-
-      - name: Install Playwright (browser tests in check.sh --full)
-        if: ${{ !inputs.skip_checks && !inputs.dry_run }}
-        run: |
-          npm install -g playwright
-          playwright install --with-deps chromium
-
-      - name: scripts/release.sh
-        env:
-          VERSION: ${{ inputs.version }}
-          SKIP_CHECKS: ${{ inputs.skip_checks }}
-          DRY_RUN: ${{ inputs.dry_run }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Only a bump name or a number, so the input can't pass release.sh an option.
-          [[ "$VERSION" =~ ^(patch|minor|major|[0-9]+\.[0-9]+\.[0-9]+)$ ]] \
-            || { echo "::error::version must be patch, minor, major or X.Y.Z, not '$VERSION'"; exit 1; }
-          args=("$VERSION")
-          [ "$SKIP_CHECKS" = true ] && args+=(--skip-checks)
-          [ "$DRY_RUN" = true ] && args+=(--dry-run)
-          scripts/release.sh "${args[@]}"
-
-      - name: Benchmark (scripts/perf.sh, report only)
-        # The engine's speed against perf/baseline-ysc.json, on the release commit. Cases are
-        # compared as multiples of the YS floor call, but a GitHub runner is not the machine
-        # the baseline was measured on, so a slower case is reported here and doesn't stop
-        # the release. The report goes with the check logs and on the run's summary page.
-        if: ${{ !inputs.dry_run }}
-        continue-on-error: true
-        run: |
-          mkdir -p out/check
-          set -o pipefail
-          scripts/perf.sh 2>&1 | tee out/check/perf.log
-
-      - name: Step times and benchmark on the summary page
-        if: ${{ always() && !inputs.dry_run }}
-        run: |
-          table() {  # table FILE: a tab-separated NAME, RESULT, SECONDS file, slowest first
-            echo "| step | result | time |"
-            echo "|---|---|---:|"
-            sort -t$'\t' -k3,3nr "$1" | awk -F'\t' '{
-              t = ($3 == "") ? "" : ($3 >= 60 ? sprintf("%dm %02ds", $3 / 60, $3 % 60) : $3 "s")
-              printf "| %s | %s | %s |\n", $1, $2, t }'
-          }
-          {
-            if [ -s out/release/timings.tsv ]; then
-              echo "### scripts/release.sh steps"; echo; table out/release/timings.tsv; echo
-            fi
-            if [ -s out/check/timings.tsv ]; then
-              echo "### scripts/check.sh --full steps"; echo; table out/check/timings.tsv; echo
-            fi
-            if [ -s out/check/perf.log ]; then
-              echo "### Benchmark (scripts/perf.sh)"; echo; echo '```'; cat out/check/perf.log; echo '```'
-            fi
-          } >>"$GITHUB_STEP_SUMMARY"
-
-      - name: Keep check.sh's logs
-        if: ${{ always() && !inputs.dry_run }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: check-logs
-          path: |
-            out/check/
-            out/release/
-          if-no-files-found: ignore
-
-      - name: Push release/vX.Y.Z and open the pull request
-        if: ${{ !inputs.dry_run }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SKIPPED: ${{ inputs.skip_checks }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          new=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-          branch="release/v$new"
-          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
-          echo "::add-mask::$auth"
-          git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $auth" \
-            push origin "HEAD:refs/heads/$branch"
-          checks="scripts/check.sh --full passed on the runner."
-          [ "$SKIPPED" = true ] && checks="**scripts/check.sh was skipped** (skip_checks): run it before merging."
-          body=$(cat <<EOF
-          Made by the Release workflow ([run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)) with \`scripts/release.sh $VERSION\`.
-
-          $checks Step times and the benchmark report (\`scripts/perf.sh\`) are on the run's summary page.
-
-          After merging, run **Actions > Release** with \`step: publish\` (ref \`main\`) to tag \`v$new\` and make the GitHub Release.
-          EOF
-          )
-          if url=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="Release $new" -f head="$branch" -f base=main \
-                   -f body="$body" --jq .html_url 2>pr-error.txt); then
-            echo "Opened $url" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            # Off by default: Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
-            cat pr-error.txt
-            echo "Pushed \`$branch\`, but could not open the pull request (see the log). Open it here: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-
-  # --- 2. publish ----------------------------------------------------------------------
   plan:
-    if: inputs.step == 'publish'
+    # By hand, or a merged pull request from this repository's release/v* branch whose
+    # title starts "Release " (the branch filter above makes main its base). The step
+    # below checks the rest against the merged commit.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       startsWith(github.event.pull_request.head.ref, 'release/v') &&
+       startsWith(github.event.pull_request.title, 'Release '))
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.plan.outputs.sha }}
@@ -199,15 +65,21 @@ jobs:
     steps:
       # The whole history, then the ref: actions/checkout's own `ref` takes a branch, a tag
       # or a full 40-character SHA, but not a short one like bb68809.
+      # main, not the event's own ref: a merged pull request's refs/pull/N/merge may be gone.
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: false
       - name: Version, tag and CHANGELOG
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          REF: ${{ inputs.ref }}
+          # By hand: the ref input. A merged pull request: the commit it made on main.
+          REF: ${{ inputs.ref || github.event.pull_request.merge_commit_sha }}
+          EVENT: ${{ github.event_name }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           # Only ref-name characters, never a leading '-', so the input can't pass git an option.
           [[ "$REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] \
@@ -229,7 +101,15 @@ jobs:
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::a GitHub Release for v$version already exists"; exit 1
           fi
-          if ! git merge-base --is-ancestor "$sha" origin/main; then
+          if [ "$EVENT" = pull_request ]; then
+            # Only the release pull request of this version publishes by itself.
+            [ "$PR_BRANCH" = "release/v$version" ] \
+              || { echo "::error::the pull request's branch is '$PR_BRANCH', but the merged Cargo.toml says $version (release/v$version)"; exit 1; }
+            [ "$PR_TITLE" = "Release $version" ] \
+              || { echo "::error::the pull request's title is '$PR_TITLE', not 'Release $version'"; exit 1; }
+            git merge-base --is-ancestor "$sha" origin/main \
+              || { echo "::error::the merged commit $sha is not on main"; exit 1; }
+          elif ! git merge-base --is-ancestor "$sha" origin/main; then
             echo "::warning::$sha is not on main"
           fi
           { echo "sha=$sha"; echo "version=$version"; echo "tagged=$tagged"; } >>"$GITHUB_OUTPUT"

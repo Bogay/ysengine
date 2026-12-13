@@ -2,7 +2,8 @@
 # Prepare a release on the current branch: run the full checks, turn CHANGELOG's
 # Unreleased section into the new version, bump every version number, build the
 # engine and the browser REPL bundle, and commit. It never tags or pushes: you
-# read the commit, push it, and tag it yourself (the commands are printed at the end).
+# read the commit, push it and open its pull request (the commands are printed at the
+# end); merging that pull request publishes (.github/workflows/release-publish.yml).
 #
 #   scripts/release.sh 0.2.0            # or: patch | minor | major
 #   scripts/release.sh minor --dry-run  # show what would change; run, write and build nothing
@@ -278,8 +279,8 @@ fi
 cat <<EOF
 
 Next, by hand (this script never tags or pushes):
-  git push                       # then open and merge the release PR
-  git tag -a v$new -m "GAY Engine $new" <merged commit>
-  git push origin v$new
+  git push origin HEAD:release/v$new
+  # open the pull request "Release $new" from release/v$new into main and merge it:
+  # the Release: publish workflow then tags v$new and makes the GitHub Release
 $([ $build = 1 ] && [ $dry = 0 ] && echo "The browser REPL bundle is in out/artifact/.")
 EOF
