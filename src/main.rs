@@ -74,6 +74,7 @@ mod pack_override;
 mod packs;
 mod package;
 mod pkg;
+mod runtime_packs;
 mod registry;
 mod netcode;
 mod particles_gpu;
@@ -156,7 +157,15 @@ pub fn content_scale(v: &Value) -> Result<f64, String> {
 /// renderer as the input that answers them is handed to the game, and an
 /// answer naming one the renderer lacks (a replay, `shot`, `movie`: nothing
 /// is fetched) gets a stand-in of its size.
+///
+/// Asset packs (`"as" "pack"`) are mounted the same way: the ones that came
+/// back, and for a replay the kept copy each answer names
+/// (src/runtime_packs.rs).
 fn answer_images(game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: &Value) {
+    let packs = std::mem::take(&mut game.http.packs);
+    if !packs.is_empty() || input.get("http").is_some() {
+        runtime_packs::answer_packs(&game.dir, packs, input);
+    }
     let images = std::mem::take(&mut game.http.images);
     if let Some(g) = gpu {
         for (name, img) in images {
@@ -2650,6 +2659,7 @@ fn cli_args() -> std::vec::IntoIter<String> {
 }
 
 fn main() -> Result<()> {
+    let _ = http::PACK_CHECK.set(runtime_packs::check);
     // A script's arguments are its own: nothing here reads them.
     if std::env::args().nth(1).as_deref() == Some("script") {
         script::run(std::env::args().skip(2).collect());

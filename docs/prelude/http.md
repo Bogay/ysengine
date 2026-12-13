@@ -133,6 +133,45 @@ defn view(s):
   request; tile servers usually send `Access-Control-Allow-Origin: *`.
 - Online games don't get http answers, so they can't fetch images.
 
+## Asset packs
+
+A GET with `"as" "pack"` and a `"name"` loads an asset pack while the game
+runs: a `.gay` file with `kind: assets` (made by `gay pkg pack`, or the
+editor's [cartridge](../cartridges.md) tool). Once it is checked, its files
+are used by `pack://<name>/...` addresses like an installed package's: sprites,
+sheets, sounds, music, meshes and fonts load from it as they always do.
+[Cartridges](../cartridges.md) are built on this.
+
+```yaml
+defn update(s in):
+  cond:
+    (s.tick == 1): fx(s {"http" "get" "id" "cart" "url" "https://carts.example.org/letter.gay" "as" "pack" "name" "letter"})
+    http-ok?(in "cart"): assoc(s "cart" http-answer(in "cart"))
+    else: s
+
+defn view(s):
+  when s.cart: vector(hash-map("sprite" "pack://letter/hero" "x" 0 "y" 0))
+```
+
+- The answer is `{"ok" true "status" 200 "pack" "letter" "hash" "sha256-..."
+  "files" [paths] "data" {path data}}`: the pack's files, and every `.yaml`
+  and `.yml` file in it already read as data (a scene, its prefabs, a
+  `cart.yaml`), so the game needs no more requests to use them.
+- The pack is checked first: a `.gay` whose files match its index, whose
+  `plugin.yaml` says `kind: assets`, with no `.ys` file. `"hash"
+  "sha256-..."` (what `gay pkg show` prints) pins it: any other pack answers
+  `ok` false. A pack that fails answers `ok` false with an `error`.
+- Its files are kept in the player's data folder (`GAY Engine packs/`, one
+  folder per hash), so loading the same pack again writes nothing. The same
+  name again uses the new pack. A name the game already has a package of is
+  refused.
+- Up to 32 MB a response.
+- Replays, `shot` and `movie` fetch nothing: they use the kept copy of the
+  pack each answer names, so a recording plays back on the machine that made
+  it. On another machine the files are missing and the game says so.
+- Desktop only, for now: in the browser it answers `ok` false.
+- Online games don't get http answers, so they can't load packs.
+
 ## Helpers
 
 | Helper | Gives |
