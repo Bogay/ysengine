@@ -20,6 +20,7 @@
 //!   gay licenses [--self | --web] [--yaml]   (src/licenses.rs)
 //!   gay sbom <game-dir>|--engine [--web]     (src/sbom.rs)
 //!   gay host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
+//!   gay notify-daemon <app-id>   (Linux: a game's notifications after it closed; src/notify/later.rs)
 
 mod atlas;
 mod audio;
@@ -2702,6 +2703,9 @@ fn main() -> Result<()> {
     }
     if cli_args().nth(1).as_deref() == Some("sbom") {
         return sbom::run(cli_args().skip(2));
+    }
+    if cli_args().nth(1).as_deref() == Some("notify-daemon") {
+        return notify::daemon(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("bench") {
         return bench::run(cli_args().skip(2));
