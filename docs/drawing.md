@@ -884,3 +884,6 @@ defn view(s)::
   2D lights, which don't light a GLSL shader's colour.
 - **Errors.** A shader that doesn't parse or validate is reported on the console with its
   line in the source you wrote, and its draw commands fall back to the built-in shader.
+
+`games/shadertoy` draws a Shadertoy-style shader over the screen, into a canvas on a
+turning cube, and as a post over the scene.

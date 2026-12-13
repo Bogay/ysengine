@@ -17,7 +17,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   given in a draw's `params:` as for `defshader`, and a `uniform sampler2D` reads the canvas or
   image of that name. It draws shapes, sprites, text, canvases and posts, not meshes. Compile
   errors give the line and column in your GLSL. See
-  [drawing.md](docs/drawing.md#shaders-in-glsl-defshader-glsl).
+  [drawing.md](docs/drawing.md#shaders-in-glsl-defshader-glsl) and `games/shadertoy`.
 - **System notifications**: the `notify` effect shows a notification from the system,
   now or `"in"` some seconds, replaces it by `"id"` and cancels it; `{"notify" "ask"}` answers
   in `input.notify` whether the system shows them and how `"in"` works there. On Linux and the
