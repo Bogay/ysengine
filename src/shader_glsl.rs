@@ -11,8 +11,8 @@
 //!
 //! What the wrapper does to the game's source, line for line, so that
 //! messages give the game's own line numbers:
-//! - `uniform float speed;` (or `vec2`, `vec3`, `vec4`, and arrays of the
-//!   vectors) becomes a parameter, set per draw command in `params:`. naga
+//! - `uniform float speed;` (or `vec2`, `vec3`, `vec4`, and arrays of
+//!   `vec3` or `vec4`) becomes a parameter, set per draw command in `params:`. naga
 //!   takes uniforms only in blocks, so the engine gathers them into one,
 //!   laid out by `layout_params` as a `defshader`'s are.
 //! - `uniform sampler2D name;` reads the image of that name (a group drawn
@@ -30,9 +30,11 @@ const MAX_IMAGES: usize = 4;
 /// dropped, since Shadertoy code sometimes declares them itself.
 const BUILT_INS: [&str; 9] = ["iTime", "iResolution", "iTexture", "iUV", "iColor", "iChannel0", "iChannel1", "iChannel2", "iChannel3"];
 
-/// Names the added vertex stage uses: a game's function or type of the
-/// same name is renamed so the module still holds together.
-const VERTEX_NAMES: [&str; 2] = ["vs", "YsVOut"];
+/// Names the module's own stages use (the added vertex stage, and `fs`,
+/// the fragment entry point): a game's function, type or global of the
+/// same name is renamed so the module still holds together and the
+/// entry points keep their names.
+const VERTEX_NAMES: [&str; 3] = ["vs", "fs", "YsVOut"];
 
 /// A GLSL shader turned into a WGSL module.
 #[derive(Debug)]
@@ -67,7 +69,7 @@ pub fn compile(source: &str, channels: &[String]) -> Result<Glsl, String> {
     if !source.contains("mainImage") {
         return Err("a GLSL shader defines void mainImage(out vec4 fragColor, in vec2 fragCoord)".to_string());
     }
-    let (user, uniforms, samplers) = gather(source)?;
+    let (user, uniforms, samplers) = gather(source, channels.len())?;
     let mut images: Vec<String> = channels.to_vec();
     for s in &samplers {
         if !images.contains(s) {
@@ -146,46 +148,66 @@ struct Uniform {
 /// The game's source with its `#version` and loose `uniform` lines blanked
 /// (each keeps its line, so line numbers stay), the parameters those
 /// uniforms declare, and the image names of its `uniform sampler2D`s.
-fn gather(source: &str) -> Result<(String, Vec<Uniform>, Vec<String>), String> {
+/// `channels` is how many `iChannelN` the map form binds.
+fn gather(source: &str, channels: usize) -> Result<(String, Vec<Uniform>, Vec<String>), String> {
     let (mut out, mut uniforms, mut samplers) = (String::new(), Vec::<Uniform>::new(), Vec::new());
+    let mut in_comment = false;
     for (n, line) in source.lines().enumerate() {
-        let t = line.trim();
+        let code = strip_comments(line, &mut in_comment);
+        let t = code.trim();
         let keep = if t.starts_with("#version") {
             false
-        } else if let Some(decl) = loose_uniform(t) {
-            let (ty, names) = decl;
-            for (name, len) in names {
-                if BUILT_INS.contains(&name.as_str()) {
-                    continue;
-                }
-                if name.starts_with("ys_") {
-                    return Err(format!("line {}: names starting ys_ are the engine's", n + 1));
-                }
-                match ty.as_str() {
-                    "sampler2D" if len == 0 => samplers.push(name),
-                    "sampler2D" => return Err(format!("line {}: uniform sampler2D {name}: an array of images isn't supported; declare each one", n + 1)),
-                    "float" | "vec2" | "vec3" | "vec4" => {
-                        if ty == "float" && len > 0 {
-                            return Err(format!("line {}: uniform float {name}[{len}]: a float array isn't supported; use a vec4 array, four numbers a value", n + 1));
-                        }
-                        if uniforms.iter().any(|u| u.name == name) {
-                            return Err(format!("line {}: uniform {name} is declared twice", n + 1));
-                        }
-                        let ty = match ty.as_str() {
-                            "float" => "float",
-                            "vec2" => "vec2",
-                            "vec3" => "vec3",
-                            _ => "vec4",
-                        };
-                        uniforms.push(Uniform { name, ty, len });
+        } else if let Some(decls) = loose_uniforms(t) {
+            for (ty, names) in decls {
+                for (name, len) in names {
+                    if let Some(k) = name.strip_prefix("iChannel").and_then(|k| k.parse::<usize>().ok())
+                        && ty == "sampler2D"
+                        && k >= channels
+                    {
+                        return Err(format!(
+                            "line {}: iChannel{k} reads an image given in channels: (defshader-glsl name:: with glsl: and channels: [image ...]), or name the image: uniform sampler2D glow;",
+                            n + 1
+                        ));
                     }
-                    "int" | "uint" | "bool" | "ivec2" | "ivec3" | "ivec4" => {
-                        return Err(format!("line {}: uniform {ty} {name}: parameters are floats; declare it float (or vec2 to vec4)", n + 1));
+                    if BUILT_INS.contains(&name.as_str()) {
+                        continue;
                     }
-                    other => return Err(format!("line {}: uniform {other} {name}: a parameter is a float, vec2, vec3 or vec4, and an image a sampler2D", n + 1)),
+                    if name.starts_with("ys_") {
+                        return Err(format!("line {}: names starting ys_ are the engine's", n + 1));
+                    }
+                    match ty.as_str() {
+                        "sampler2D" if len == 0 => samplers.push(name),
+                        "sampler2D" => return Err(format!("line {}: uniform sampler2D {name}: an array of images isn't supported; declare each one", n + 1)),
+                        "float" | "vec2" | "vec3" | "vec4" => {
+                            if (ty == "float" || ty == "vec2") && len > 0 {
+                                return Err(format!("line {}: uniform {ty} {name}[{len}]: a {ty} array isn't supported; use a vec4 array, four numbers a value", n + 1));
+                            }
+                            if uniforms.iter().any(|u| u.name == name) {
+                                return Err(format!("line {}: uniform {name} is declared twice", n + 1));
+                            }
+                            let ty = match ty.as_str() {
+                                "float" => "float",
+                                "vec2" => "vec2",
+                                "vec3" => "vec3",
+                                _ => "vec4",
+                            };
+                            uniforms.push(Uniform { name, ty, len });
+                        }
+                        "int" | "uint" | "bool" | "ivec2" | "ivec3" | "ivec4" => {
+                            return Err(format!("line {}: uniform {ty} {name}: parameters are floats; declare it float (or vec2 to vec4)", n + 1));
+                        }
+                        other => return Err(format!("line {}: uniform {other} {name}: a parameter is a float, vec2, vec3 or vec4, and an image a sampler2D", n + 1)),
+                    }
                 }
             }
             false
+        } else if t.starts_with("uniform") && t["uniform".len()..].starts_with(char::is_whitespace) && !t.contains('{') {
+            let why = if t.contains('=') {
+                "a parameter takes no starting value here; give it in params:"
+            } else {
+                "write a parameter as uniform TYPE name; (or name[N] for an array), each declaration on its own line"
+            };
+            return Err(format!("line {}: {t}: {why}", n + 1));
         } else {
             true
         };
@@ -195,6 +217,51 @@ fn gather(source: &str) -> Result<(String, Vec<Uniform>, Vec<String>), String> {
         out.push('\n');
     }
     Ok((out, uniforms, samplers))
+}
+
+/// `line` with its `//` comment and the parts inside `/* */` blanked,
+/// `in_comment` carrying an open `/*` over to the next line.
+fn strip_comments(line: &str, in_comment: &mut bool) -> String {
+    let (mut out, mut rest) = (String::new(), line);
+    loop {
+        if *in_comment {
+            match rest.find("*/") {
+                Some(i) => {
+                    *in_comment = false;
+                    out.push(' ');
+                    rest = &rest[i + 2..];
+                }
+                None => return out,
+            }
+        }
+        let line_c = rest.find("//");
+        let block = rest.find("/*");
+        match (line_c, block) {
+            (Some(l), b) if b.is_none_or(|b| l < b) => {
+                out.push_str(&rest[..l]);
+                return out;
+            }
+            (_, Some(b)) => {
+                out.push_str(&rest[..b]);
+                *in_comment = true;
+                rest = &rest[b + 2..];
+            }
+            _ => {
+                out.push_str(rest);
+                return out;
+            }
+        }
+    }
+}
+
+/// One or more loose uniforms on a line (`uniform float a; uniform vec2 b;`):
+/// each one's type and names. None if anything on the line isn't one.
+fn loose_uniforms(line: &str) -> Option<Vec<(String, Vec<(String, usize)>)>> {
+    let parts: Vec<&str> = line.split_inclusive(';').map(str::trim).filter(|p| !p.is_empty()).collect();
+    if parts.is_empty() {
+        return None;
+    }
+    parts.into_iter().map(loose_uniform).collect()
 }
 
 /// `uniform [precision] TYPE name[, name[N] ...];` on one line, outside a
@@ -342,13 +409,17 @@ impl Place {
             }
             let loc = span.location(full);
             let line = loc.line_number as usize - self.lines;
-            let text = full[r.start - (loc.line_position as usize - 1)..].lines().next().unwrap_or("");
-            let width = loc.length.clamp(1, text.len().saturating_sub(loc.line_position as usize - 1).max(1) as u32) as usize;
+            let line_start = r.start - (loc.line_position as usize - 1);
+            let text = full[line_start..].lines().next().unwrap_or("");
+            // Columns count characters, not bytes, so the caret lines up
+            // under text that isn't ASCII.
+            let column = full[line_start..r.start].chars().count() + 1;
+            let end = r.end.min(line_start + text.len()).max(r.start);
+            let width = full[r.start..end].chars().count().max(1);
             let gutter = " ".repeat(line.to_string().len());
             return format!(
-                "line {line}, column {}: {msg}\n {line} | {text}\n {gutter} | {}{}",
-                loc.line_position,
-                " ".repeat(loc.line_position as usize - 1),
+                "line {line}, column {column}: {msg}\n {line} | {text}\n {gutter} | {}{}",
+                " ".repeat(column - 1),
                 "^".repeat(width)
             );
         }

@@ -46,6 +46,24 @@ defshader-glsl chan::
         fragColor = texture(iChannel0, iUV) * vs(float(s.x) / 2.0);
     }
 
+defshader-glsl comments: |
+  uniform float speed; // how fast
+  uniform float a; uniform float b;
+  /* uniform float old;
+     uniform vec4 older; */
+  struct fs { float v; };
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      fs f = fs(speed + a + b);
+      fragColor = vec4(f.v, 0.0, 0.0, 1.0);
+  }
+
+defshader-glsl chan1::
+  channels: pic
+  glsl: |
+    void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+        fragColor = texture(iChannel0, iUV);
+    }
+
 defshader-glsl bad-syntax: |
   void mainImage(out vec4 fragColor, in vec2 fragCoord) {
       fragColor = vec4(nope, 1.0);
@@ -69,6 +87,23 @@ defshader-glsl bad-five::
     void mainImage(out vec4 c, in vec2 p) { c = texture(e, iUV); }
 
 defshader-glsl bad-type: 42
+
+defshader-glsl bad-vec2-array: |
+  uniform vec2 pts[3];
+  void mainImage(out vec4 c, in vec2 p) { c = vec4(pts[0], 0.0, 1.0); }
+
+defshader-glsl bad-init: |
+  uniform float k = 1.0;
+  void mainImage(out vec4 c, in vec2 p) { c = vec4(k); }
+
+defshader-glsl bad-channel: |
+  uniform sampler2D iChannel0;
+  void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, iUV); }
+
+defshader-glsl bad-wide: |
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      /* 中文 */ fragColor = vec4(nope, 1.0);
+  }
 
 defn init(env): hash-map()
 defn update(s i): s
