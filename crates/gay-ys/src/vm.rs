@@ -1,7 +1,6 @@
-//! The register VM: a faster way to run function bodies (design:
-//! "A faster YS interpreter core"). On by default since PR 5; `GAY_YSC_VM=0`
-//! runs the tree evaluator instead (for one release), and [`set_enabled`]
-//! picks a core for the current thread.
+//! The register VM: how ysc runs code (design: "A faster YS interpreter
+//! core"). It replaced the tree evaluator in 0.5.0; `tests/vm.rs` checks it
+//! against the tree evaluator's recorded answers (`tests/vm.golden`).
 //!
 //! Each arity's `Expr` tree compiles, on its first call, to a flat list of
 //! [`Op`]s over numbered registers: the frame's slots first, then
@@ -11,11 +10,13 @@
 //! moving them. Frames live in one stack of register windows per thread
 //! ([`invoke`]), not in a vector per call.
 //!
-//! `try` and `defonce` run through the tree evaluator (`eval::eval`) on the
-//! same registers ([`Op::Tree`]).
+//! A `try`'s body, handler and `finally` are codes of their own
+//! ([`Op::Try`]) on the same registers, so a throw out of the body is caught
+//! where it returns. Top-level forms compile and run the same way as
+//! function bodies ([`eval_top`]).
 //!
-//! The profiler sees each closure call as it does on the tree evaluator
-//! (`hook_enter` in [`vcall`] and `call_closure`). With the debugger on, a
+//! The profiler sees each closure call (`hook_enter` in [`vcall`] and
+//! `call_closure`). With the debugger on, a
 //! function runs its debug code (`Arity::debug_code`): the same body with a
 //! [`Op::DebugHere`] before each call's arguments and a [`Op::DebugCallPos`]
 //! before the call, operators compiled as plain calls and arguments read in
@@ -23,43 +24,15 @@
 //! locals.
 //!
 //! Results, errors, error positions, the time limit (fuel per call and per
-//! `recur`) and the stack budget are the same as the tree evaluator's;
-//! `tests/vm.rs` and `scripts/vm-parity.sh` check that.
+//! `recur`) and the stack budget are the tree evaluator's.
 
 use crate::eval::{
-    call_mut, depth_enter, env_unbound, eval, prim_fast, spend, Arity, Capture, Closure, Expr,
+    call_mut, depth_enter, env_unbound, prim_fast, spend, stopped, Arity, Capture, Closure, Expr,
     Flow, FnProto, Function, Prim, R,
 };
 use crate::map::{FieldCache, Map};
 use crate::value::{Set, Value, Var};
-use std::cell::Cell;
 use std::rc::Rc;
-
-// ---------------------------------------------------------------- switch
-
-thread_local! {
-    static ON: Cell<Option<bool>> = const { Cell::new(None) };
-}
-
-/// Does this thread run function bodies on the VM?
-#[inline]
-pub fn enabled() -> bool {
-    ON.with(|o| match o.get() {
-        Some(on) => on,
-        None => {
-            // On unless GAY_YSC_VM=0 asks for the tree evaluator (wasm has no
-            // environment, so pages are on unless they ask: web/ys.js).
-            let on = !std::env::var("GAY_YSC_VM").is_ok_and(|v| v == "0");
-            o.set(Some(on));
-            on
-        }
-    })
-}
-
-/// Turn the VM on or off for this thread (tests compare both).
-pub fn set_enabled(on: bool) {
-    ON.with(|o| o.set(Some(on)));
-}
 
 // ---------------------------------------------------------------- code
 
@@ -103,9 +76,12 @@ pub enum Op {
     SetLit { dst: u32, start: u32, n: u32 },
     Def { dst: u32, var: u32, src: u32 },
     Throw(u32),
-    /// Run `trees[i]` with the tree evaluator, on these registers; a `recur`
-    /// out of it goes to `head`.
-    Tree { dst: u32, i: u32, head: u32 },
+    /// `try`: run `subs[body]`; a throw out of it, when there is a handler,
+    /// goes into register `slot` and `subs[handler]` runs; `subs[finally]`
+    /// runs after either ([`NONE`]: no handler or finally).
+    Try { dst: u32, body: u32, slot: u32, handler: u32, finally: u32 },
+    /// `defonce`: when `vars[var]` is bound, dst = the var and go to `skip`.
+    DefOnce { dst: u32, var: u32, skip: u32 },
     Ret(Src),
     /// The debugger: a call expression at `pos` is about to run its arguments.
     DebugHere(u32),
@@ -123,9 +99,8 @@ pub struct Code {
     /// One per `Op::GetSym`.
     caches: Vec<FieldCache>,
     protos: Vec<(Rc<FnProto>, Vec<Capture>)>,
-    /// The expressions `Op::Tree` runs: pointers into the arity's own body,
-    /// which owns this code (`Arity::code`), so they live as long as it.
-    trees: Vec<*const Expr>,
+    /// The codes of `try`s (`Op::Try`), on this code's registers.
+    subs: Vec<Code>,
     /// Registers a call needs: the frame's slots and the temporaries.
     pub nregs: usize,
     /// Whether the fn's own slot (a named fn's name) is read.
@@ -133,6 +108,19 @@ pub struct Code {
 }
 
 impl Code {
+    /// Does any op read register `s`?
+    fn reads(&self, s: u32) -> bool {
+        let r = |x: &Src| *x == Src::R(s);
+        self.ops.iter().any(|op| match op {
+            Op::MakeFn { .. } | Op::DebugHere(_) => true,
+            Op::Take { r: x, .. } => *x == s,
+            Op::Load { src, .. } | Op::JumpIfNot { c: src, .. } | Op::Ret(src) | Op::GetSym { a: src, .. } => r(src),
+            Op::Prim { a, b, .. } | Op::CmpJump { a, b, .. } => r(a) || r(b),
+            Op::Call { f, .. } => *f == s,
+            _ => false,
+        }) || self.subs.iter().any(|c| c.reads(s))
+    }
+
     /// The ops, one per line (`GAY_YSC_VM_DUMP=1` prints them as functions compile).
     pub fn listing(&self) -> String {
         let mut s = String::new();
@@ -155,34 +143,53 @@ struct C {
     debug: bool,
 }
 
+/// No handler or finally in an `Op::Try`; no loop head in a `try`'s code
+/// (`recur` can't leave a `try`).
+const NONE: u32 = u32::MAX;
+
+fn new_code(nregs: usize) -> Code {
+    Code {
+        ops: Vec::new(),
+        consts: Vec::new(),
+        vars: Vec::new(),
+        slot_lists: Vec::new(),
+        key_lists: Vec::new(),
+        caches: Vec::new(),
+        protos: Vec::new(),
+        subs: Vec::new(),
+        nregs,
+        self_used: false,
+    }
+}
+
 /// Compile an arity's body (`debug`: its debug code).
 pub fn compile(ar: &Arity, name: &str, debug: bool) -> Code {
-    let mut c = C {
-        code: Code {
-            ops: Vec::new(),
-            consts: Vec::new(),
-            vars: Vec::new(),
-            slot_lists: Vec::new(),
-            key_lists: Vec::new(),
-            caches: Vec::new(),
-            protos: Vec::new(),
-            trees: Vec::new(),
-            nregs: ar.nslots,
-            self_used: false,
-        },
-        top: ar.nslots as u32,
-        heads: vec![0],
-        debug,
-    };
-    let r = c.alloc();
-    c.expr(&ar.body, r);
-    c.emit(Op::Ret(Src::R(r)));
-    c.code.self_used = ar.self_slot.is_some_and(|s| c.reads(s));
+    let mut code = compile_expr(&ar.body, ar.nslots, debug);
+    code.self_used = ar.self_slot.is_some_and(|s| code.reads(s));
     if std::env::var("GAY_YSC_VM_DUMP").is_ok() {
         let what = if debug { ", debug" } else { "" };
-        eprintln!("-- {name}/{} ({} registers{what})\n{}", ar.nfixed, c.code.nregs, c.code.listing());
+        eprintln!("-- {name}/{} ({} registers{what})\n{}", ar.nfixed, code.nregs, code.listing());
     }
+    code
+}
+
+/// Compile `e` over `nslots` frame slots: a body that returns its value.
+fn compile_expr(e: &Expr, nslots: usize, debug: bool) -> Code {
+    let mut c = C { code: new_code(nslots), top: nslots as u32, heads: vec![0], debug };
+    let r = c.alloc();
+    c.expr(e, r);
+    c.emit(Op::Ret(Src::R(r)));
     c.code
+}
+
+/// Run a top-level form, compiled with `nslots` frame slots.
+pub fn eval_top(e: &Expr, nslots: usize) -> R<Value> {
+    let code = compile_expr(e, nslots, crate::eval::debugging());
+    let (p, was) = STACK.with(|s| s.borrow_mut().push(code.nregs));
+    let window = Window { p, n: code.nregs, was };
+    // SAFETY: as in `invoke`: the window is this run's alone until it drops.
+    let regs = unsafe { std::slice::from_raw_parts_mut(window.p, window.n) };
+    run(&code, regs, &[])
 }
 
 impl C {
@@ -216,19 +223,6 @@ impl C {
     }
     fn emit(&mut self, op: Op) {
         self.code.ops.push(op);
-    }
-
-    /// Does any op read register `s`? (An `Op::Tree` might.)
-    fn reads(&self, s: u32) -> bool {
-        let r = |x: &Src| *x == Src::R(s);
-        self.code.ops.iter().any(|op| match op {
-            Op::Tree { .. } | Op::MakeFn { .. } | Op::DebugHere(_) => true,
-            Op::Take { r: x, .. } => *x == s,
-            Op::Load { src, .. } | Op::JumpIfNot { c: src, .. } | Op::Ret(src) | Op::GetSym { a: src, .. } => r(src),
-            Op::Prim { a, b, .. } | Op::CmpJump { a, b, .. } => r(a) || r(b),
-            Op::Call { f, .. } => *f == s,
-            _ => false,
-        })
     }
 
     /// An operand: read in place when it is a local, a constant or a
@@ -313,11 +307,16 @@ impl C {
         start
     }
 
-    fn tree(&mut self, e: &Expr, dst: u32) {
-        let head = *self.heads.last().unwrap();
-        self.code.trees.push(e as *const Expr);
-        let i = (self.code.trees.len() - 1) as u32;
-        self.emit(Op::Tree { dst, i, head });
+    /// Compile `e` as a code of its own on this code's registers (a `try`'s
+    /// body, handler or finally), above the registers in use here.
+    fn sub(&mut self, e: &Expr) -> u32 {
+        let mut c = C { code: new_code(self.code.nregs), top: self.top, heads: vec![NONE], debug: self.debug };
+        let r = c.alloc();
+        c.expr(e, r);
+        c.emit(Op::Ret(Src::R(r)));
+        self.code.nregs = self.code.nregs.max(c.code.nregs);
+        self.code.subs.push(c.code);
+        (self.code.subs.len() - 1) as u32
     }
 
     /// The two branches of an `if` whose jump is op `j`.
@@ -510,7 +509,27 @@ impl C {
                 let start = self.in_row(&xs);
                 self.emit(Op::MapLit { dst, start, n: kvs.len() as u32 });
             }
-            Expr::DefOnce(..) | Expr::Try(..) => self.tree(e, dst),
+            Expr::DefOnce(v, x) => {
+                let var = self.var(v);
+                let j = self.pc();
+                self.emit(Op::DefOnce { dst, var, skip: 0 });
+                let t = self.alloc();
+                self.expr(x, t);
+                self.emit(Op::Def { dst, var, src: t });
+                let end = self.pc();
+                if let Op::DefOnce { skip, .. } = &mut self.code.ops[j as usize] {
+                    *skip = end;
+                }
+            }
+            Expr::Try(body, catch, finally) => {
+                let b = self.sub(body);
+                let (slot, handler) = match catch {
+                    Some((slot, h)) => (*slot, self.sub(h)),
+                    None => (NONE, NONE),
+                };
+                let finally = finally.as_ref().map_or(NONE, |f| self.sub(f));
+                self.emit(Op::Try { dst, body: b, slot, handler, finally });
+            }
         }
         self.top = mark;
     }
@@ -785,17 +804,25 @@ pub fn run(code: &Code, regs: &mut [Value], up: &[Value]) -> R<Value> {
                 regs[*dst as usize] = Value::Var(v.clone());
             }
             Op::Throw(r) => return Err(Flow::throw(take(&mut regs[*r as usize]))),
-            Op::Tree { dst, i, head } => {
-                // SAFETY: the expression is in the arity's body, which owns this code.
-                let e = unsafe { &*code.trees[*i as usize] };
-                match eval(e, regs, up) {
-                    Ok(v) => regs[*dst as usize] = v,
-                    Err(Flow::Recur) => {
-                        spend()?;
-                        pc = *head as usize;
-                        continue;
+            Op::Try { dst, body, slot, handler, finally } => {
+                let r = match run(&code.subs[*body as usize], regs, up) {
+                    Err(Flow::Throw(ex)) if *handler != NONE && !stopped() => {
+                        regs[*slot as usize] = ex.value;
+                        run(&code.subs[*handler as usize], regs, up)
                     }
-                    Err(x) => return Err(x),
+                    other => other,
+                };
+                if *finally != NONE {
+                    run(&code.subs[*finally as usize], regs, up)?;
+                }
+                regs[*dst as usize] = r?;
+            }
+            Op::DefOnce { dst, var, skip } => {
+                let v = &code.vars[*var as usize];
+                if v.bound.get() {
+                    regs[*dst as usize] = Value::Var(v.clone());
+                    pc = *skip as usize;
+                    continue;
                 }
             }
             Op::DebugHere(pos) => {
@@ -932,7 +959,8 @@ impl Drop for Window {
 
 /// Call closure `c` (`me` is its function), arity `ar`, on the VM. The
 /// caller has spent the call's fuel and taken its stack budget. Never
-/// inlined, so the tree walker's call frames stay small (see `eval_prim`).
+/// inlined, so `call_closure`'s frame stays small: in the browser the
+/// native stack, about 1 MB, holds each call's frames (web/limits.e2e.mjs).
 #[inline(never)]
 pub fn invoke(c: &Closure, me: &Rc<Function>, ar: &Arity, args: &mut [Value]) -> R<Value> {
     let code = if crate::eval::debugging() {

@@ -269,12 +269,6 @@ else
   step game-tests game_tests "${suites[@]}"
 fi
 
-# The register VM against the tree evaluator (scripts/vm-parity.sh, a few
-# minutes): with --full, or when ysc changed.
-if [ $full = 1 ] || echo "${changed:-}" | grep -q '^crates/gay-ys/'; then
-  step vm-parity scripts/vm-parity.sh
-fi
-
 # Built-in plugins (plugins/<name>/): their tests in a throwaway game, and
 # vendored copies in games/*/plugins/ must match. Quick, so always all of them.
 if ls -d plugins/*/ >/dev/null 2>&1; then
@@ -332,7 +326,7 @@ if [ $full = 1 ]; then
     step web-desk env NODE_PATH="$(npm root -g)" node web/desk.e2e.mjs
     # The pages without WebGPU and WebGL2 say so; with them, wgpu draws.
     step web-no-renderer env NODE_PATH="$(npm root -g)" node web/no-renderer.e2e.mjs
-    # ysc's stack and memory limits hold in Chromium, on the tree walker and the VM.
+    # ysc's stack and memory limits hold in Chromium.
     step web-limits env NODE_PATH="$(npm root -g)" node web/limits.e2e.mjs
     # The http effect through fetch, against the mock leaderboard (port 8787).
     step web-http env NODE_PATH="$(npm root -g)" node web/http.e2e.mjs

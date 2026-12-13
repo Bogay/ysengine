@@ -1,12 +1,10 @@
-// node web/limits.e2e.mjs: ysc's limits hold in Chromium, on both cores (the
-// register VM, the default, and with ?vm=0 the tree walker). It starts
+// node web/limits.e2e.mjs: ysc's limits hold in Chromium. It starts
 // web/serve.py on a free port and checks, in Playwright's Chromium
 // (NODE_PATH=$(npm root -g)):
-//   - pages run on the VM, and ?vm=0 puts them on the tree walker;
 //   - recursion far too deep stops with ysc's catchable "stack overflow"
 //     (STACK_BUDGET) before the page's ~1 MB native stack runs out, and the
-//     page runs on (#709 once put a frame between `eval` and `call_mut`, and
-//     this crashed the page near 1,000 deep instead);
+//     page runs on (a call's frames grew once, in #709, and this crashed the
+//     page near 1,000 deep instead);
 //   - an allocation past the memory limit stops the call, and the page runs on.
 // Needs web/engine/pkg (scripts/build-web.sh).
 import { spawn } from 'node:child_process';
@@ -42,31 +40,28 @@ try {
   }
   const browser = await chromium.launch();
   try {
-    for (const [core, q] of [['VM', ''], ['tree walker', '?vm=0']]) {
-      const p = await browser.newPage();
-      await p.goto(`${base}play.html${q}#pong`);
-      await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
-      const run = (src, mb) => p.evaluate(async ([src, mb]) => {
-        const ys = window.game.ys;
-        if (mb) await ys.setMemoryLimit(mb);
-        try {
-          return await ys.eval(src);
-        } finally {
-          if (mb) await ys.setMemoryLimit(0);
-        }
-      }, [src, mb]);
-      check(`${core}: the VM is ${q ? 'off' : 'on'}`, await p.evaluate(() => window.game.ys.mod.vm_enabled()) === !q);
-      check(`${core}: 1,000 deep runs`, (await run(`${F}=>: f(1000)`)).data === 1000);
-      let r = await run(`${F}=>: f(5000)`);
-      check(`${core}: 5,000 deep is a stack overflow`, /^ys:\S+ stack overflow: calls nested too deeply/.test(r.error ?? ''), JSON.stringify(r));
-      r = await run(`${F}=>: (try (f 5000) (catch Exception e (str "caught " (ex-message e))))`);
-      check(`${core}: try catches it`, /^caught stack overflow/.test(r.data ?? ''), JSON.stringify(r));
-      r = await run(GROW, 64);
-      check(`${core}: past the memory limit it stops`, /memory went over its limit of 64 MB/.test(r.error ?? ''), JSON.stringify(r));
-      r = await run(`${F}=>: f(100)`);
-      check(`${core}: the page runs on`, r.data === 100, JSON.stringify(r));
-      await p.close();
-    }
+    const p = await browser.newPage();
+    await p.goto(`${base}play.html#pong`);
+    await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
+    const run = (src, mb) => p.evaluate(async ([src, mb]) => {
+      const ys = window.game.ys;
+      if (mb) await ys.setMemoryLimit(mb);
+      try {
+        return await ys.eval(src);
+      } finally {
+        if (mb) await ys.setMemoryLimit(0);
+      }
+    }, [src, mb]);
+    check(`1,000 deep runs`, (await run(`${F}=>: f(1000)`)).data === 1000);
+    let r = await run(`${F}=>: f(5000)`);
+    check(`5,000 deep is a stack overflow`, /^ys:\S+ stack overflow: calls nested too deeply/.test(r.error ?? ''), JSON.stringify(r));
+    r = await run(`${F}=>: (try (f 5000) (catch Exception e (str "caught " (ex-message e))))`);
+    check(`try catches it`, /^caught stack overflow/.test(r.data ?? ''), JSON.stringify(r));
+    r = await run(GROW, 64);
+    check(`past the memory limit it stops`, /memory went over its limit of 64 MB/.test(r.error ?? ''), JSON.stringify(r));
+    r = await run(`${F}=>: f(100)`);
+    check(`the page runs on`, r.data === 100, JSON.stringify(r));
+    await p.close();
   } finally {
     await browser.close();
   }

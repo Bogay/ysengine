@@ -279,17 +279,22 @@ for libys above doesn't apply on ysc: write `a + b` and `p.x`.
 
 ### The register VM
 
-ysc runs function bodies on a register VM instead of walking their expression tree
-(design: "A faster YS interpreter core"). It is the default since 0.4.0. The tree evaluator
-stays for one release, for comparing and as a way out if a game behaves differently: set
-`GAY_YSC_VM=0`, or open a browser page with `?vm=0` (or give it
-`<meta name="ysweb-vm" content="0">`). Each function compiles on its first call to a flat list of
+ysc runs YS on a register VM (design: "A faster YS interpreter core"). Each function
+compiles on its first call, and each top-level form as it loads, to a flat list of
 operations over numbered registers; operators and compares work on registers in place,
 calls pass their arguments as a slice of registers, and frames live on one stack of
-register windows instead of a vector per call. `try` and `defonce` still run on the tree
-evaluator's code inside the VM. The profiler (`--profile`, `--flame`, `--trace`) counts the same calls on the VM,
-and the debugger stops at the same places and shows the same locals: with it on, functions
-run a debug build of their code that stops before each call, as the tree evaluator does.
+register windows instead of a vector per call. A `try`'s body, handler and `finally` are
+lists of their own on the same registers. The profiler (`--profile`, `--flame`, `--trace`)
+counts each call, and with the debugger on, functions run a debug build of their code that
+stops before each call.
+
+It replaced a tree evaluator, which walked the compiled expression tree: the default from
+0.4.0, the only core from 0.5.0. `crates/gay-ys/tests/vm.rs` checks the VM against the
+tree evaluator's answers, recorded before it went (`tests/vm.golden`: values, errors and
+their places, debugger stops, profiler counts). Before it went, the repo's and the
+example games (85 of them, 600 ticks each, the stress replays for Nightglow, Bramblekeep
+and Tidecairn) gave the same pictures, states and output on 0.4.0's tree evaluator and on
+the VM alone.
 
 A field read (`p.x`, `get+` with a symbol) remembers, per place in the code, the slot where
 it found the key and the key's string. The next read there, on a small map whose key at
@@ -300,8 +305,8 @@ Bramblekeep's. A map with a key `get+` would prefer (a symbol `x` over the strin
 string over a keyword) falls back to the search, so the answer is always the search's. On
 its own the cache takes 3% to 5% off Nightglow's and Bramblekeep's updates.
 
-Median ms per update over 600 ticks of the stress tests (headless desktop, 3 runs each,
-the same pictures and states on both):
+What the VM gained over the tree evaluator, in median ms per update over 600 ticks of the
+stress tests (headless desktop, 3 runs each, 0.4.0):
 
 | stress test | tree evaluator | VM |
 |---|---:|---:|
@@ -309,8 +314,7 @@ the same pictures and states on both):
 | Bramblekeep | 5.0 | 4.0 |
 | Tidecairn | 8.0 | 5.0 |
 
-In the browser (Chromium, WebGL2, mean ms per update over the same replays; `?vm=0`
-against no option, the same page and build):
+In the browser (Chromium, WebGL2, mean ms per update over the same replays):
 
 | stress test | tree evaluator | VM |
 |---|---:|---:|
@@ -318,20 +322,10 @@ against no option, the same page and build):
 | Bramblekeep | 7.1 | 6.2 |
 | Tidecairn | 9.1 | 6.6 |
 
-Every browser e2e test passes on both cores. To run one on the tree evaluator in all its
-pages: `NODE_OPTIONS="--require ./web/tree-e2e.cjs" node web/render.e2e.mjs` (add
-`GAY_YSC_VM=0` for the desktop peers of the network tests). `web/limits.e2e.mjs` (in `scripts/check.sh --full`)
-checks on both cores that recursion far too deep stops with the catchable "stack overflow"
-before the page's ~1 MB native stack runs out, and that the memory limit stops a call.
-
-`scripts/vm-parity.sh` checks it against the tree evaluator: ysc's tests and every game
-test suite on the tree evaluator (the usual runs cover the VM), then each game run headless on both, comparing the final picture,
-state, exit code and output byte for byte (`scripts/vm-parity.sh --ticks 600 DIR:INPUT.jsonl`
-for other games). `crates/gay-ys/tests/vm.rs` compares values and errors program by program.
-Before the VM became the default, the run was clean on all 76 games (the repo's and the
-example games, 600 ticks, the stress replays for Nightglow, Bramblekeep and Tidecairn), and
-`gay bench` on the VM was no slower than on the tree evaluator on any game: ticks
-24% faster at the median, load times the same within noise.
+`gay bench` was no slower on the VM for any game: ticks 24% faster at the median, load
+times the same within noise. `web/limits.e2e.mjs` (in `scripts/check.sh --full`) checks
+that recursion far too deep stops with the catchable "stack overflow" before the page's
+~1 MB native stack runs out, and that the memory limit stops a call.
 
 ### Small vectors
 
