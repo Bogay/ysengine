@@ -23,8 +23,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   in `input.notify` whether the system shows them and how `"in"` works there. On Linux and the
   BSDs it goes to the desktop's notification service, and an `"in"` of a second or more is
   kept in a file under `~/.local/state` and shown by a small windowless process of the game's
-  own program (`gay notify-daemon`), so it shows after the game has closed, until the player
-  logs out.
+  own program (`gay notify-daemon`), so it shows after the game has closed, while the player
+  stays logged in.
   In the browser it uses the Notification API (the first `ask` shows the browser's prompt),
   and `"in"` waits while the page is open. On Windows it is a toast, and Windows itself keeps
   an `"in"` of 3 seconds or more, so it shows after the game has closed; the new `app-id`

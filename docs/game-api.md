@@ -536,8 +536,8 @@ Where it is shown:
   `~/.local/state/gay-engine/notify/<app-id>.json` (`$XDG_STATE_HOME` instead of
   `~/.local/state` where it is set), and the game starts a small process of its own program,
   `gay notify-daemon <app-id>`, with no window, which shows each one at its time and stops
-  once none wait (`"schedule" "system"`). It shows them after the game has closed, until
-  the player logs out or the computer restarts; the ones still waiting then show once the
+  once none wait (`"schedule" "system"`). It shows them after the game has closed, while
+  the player stays logged in; after a logout or a restart the ones still waiting show once the
   game has run again and used notifications and their time has come, and one more than a
   day late is dropped. `cancel` takes back the ones it showed too. One under a second, or
   any without a home folder, waits while the game runs (`"schedule" "running"` without a

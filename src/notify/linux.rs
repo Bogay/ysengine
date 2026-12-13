@@ -34,8 +34,9 @@ pub struct DBus {
     conn: Option<Connection>,
     /// Said once: no session bus.
     failed: bool,
-    /// The service's number for each id shown, to replace or close it.
-    shown: HashMap<String, u32>,
+    /// The service's number for each id shown, to replace or close it, and
+    /// the service that gave it ([`DBus::service`]).
+    shown: HashMap<String, (u32, String)>,
     /// The order the ids in `shown` were last shown in, oldest first.
     order: std::collections::VecDeque<String>,
     /// The game's schedule file, looked up the first time it's needed
@@ -147,10 +148,10 @@ impl DBus {
 }
 
 impl DBus {
-    fn remember(&mut self, id: &str, num: u32) {
+    fn remember(&mut self, id: &str, num: u32, owner: String) {
         self.order.retain(|i| i != id);
         self.order.push_back(id.to_string());
-        self.shown.insert(id.to_string(), num);
+        self.shown.insert(id.to_string(), (num, owner));
         while self.order.len() > MAX_SHOWN {
             if let Some(old) = self.order.pop_front() {
                 self.shown.remove(&old);
@@ -174,9 +175,9 @@ impl Backend for DBus {
     fn show(&mut self, n: &Note) -> Result<(), String> {
         // One the daemon showed, or still waiting there, is replaced too.
         let from_daemon = self.unschedule(Some(&n.id), &n.app).pop().unwrap_or(0);
-        let replaces = if from_daemon != 0 { from_daemon } else { self.shown.get(&n.id).copied().unwrap_or(0) };
-        let (num, _) = self.send(n, replaces)?;
-        self.remember(&n.id, num);
+        let replaces = if from_daemon != 0 { from_daemon } else { self.shown.get(&n.id).map_or(0, |s| s.0) };
+        let (num, owner) = self.send(n, replaces)?;
+        self.remember(&n.id, num, owner);
         Ok(())
     }
 
@@ -191,8 +192,7 @@ impl Backend for DBus {
             }
             return None;
         }
-        let replaces = self.shown.get(&n.id).copied().unwrap_or(0);
-        let owner = if replaces != 0 { self.service().unwrap_or_default() } else { String::new() };
+        let (replaces, owner) = self.shown.get(&n.id).cloned().unwrap_or_default();
         let store = self.store(&n.app)?;
         let w = Waiting { id: n.id.clone(), title: n.title.clone(), body: n.body.clone(), at: later::now() + secs, replaces, owner };
         Some(store.add(w, &n.app.name).map_err(|e| format!("{} not scheduled: {e}", n.id)))
@@ -202,11 +202,11 @@ impl Backend for DBus {
         let mut nums: Vec<u32> = match id {
             Some(id) => {
                 self.order.retain(|i| i != id);
-                self.shown.remove(id).into_iter().collect()
+                self.shown.remove(id).into_iter().map(|s| s.0).collect()
             }
             None => {
                 self.order.clear();
-                self.shown.drain().map(|(_, n)| n).collect()
+                self.shown.drain().map(|(_, s)| s.0).collect()
             }
         };
         for n in self.unschedule(id, app) {
@@ -247,9 +247,9 @@ mod tests {
         assert_eq!(b.status(&app).schedule, "system");
         let note = |body: &str| Note { id: "crops".into(), title: "Farm".into(), body: body.into(), app: app.clone() };
         b.show(&note("Ready")).unwrap();
-        let first = b.shown["crops"];
+        let first = b.shown["crops"].0;
         b.show(&note("Replaced")).unwrap();
-        assert_eq!(b.shown["crops"], first, "the same id replaces the notification");
+        assert_eq!(b.shown["crops"].0, first, "the same id replaces the notification");
         b.close(Some("crops"), &app);
         assert!(b.shown.is_empty());
 

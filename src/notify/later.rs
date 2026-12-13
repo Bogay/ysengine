@@ -324,8 +324,8 @@ impl Store {
     fn start_if_stopped(&self) -> Result<(), String> {
         match self.lock_file("lock").map(|f| f.try_lock()) {
             Ok(Ok(())) => (self.start)(self),
-            Ok(Err(_)) => Ok(()), // a daemon runs
-            Err(e) => Err(format!("can't start the notification daemon: {e}")),
+            Ok(Err(std::fs::TryLockError::WouldBlock)) => Ok(()), // a daemon runs
+            Ok(Err(std::fs::TryLockError::Error(e))) | Err(e) => Err(format!("can't start the notification daemon: {e}")),
         }
     }
 
@@ -373,8 +373,10 @@ pub fn daemon(mut args: impl Iterator<Item = String>) -> anyhow::Result<()> {
         anyhow::bail!("usage: gay notify-daemon <app-id> (a reverse-DNS name, and a HOME to keep the schedule in)");
     };
     let lock = store.lock_file("lock")?;
-    if lock.try_lock().is_err() {
-        return Ok(()); // one runs already
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Ok(()), // one runs already
+        Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
     }
     let mut bus = super::linux::DBus::default();
     let Some(started_on) = bus.bus_id() else {
@@ -405,19 +407,27 @@ pub fn daemon(mut args: impl Iterator<Item = String>) -> anyhow::Result<()> {
 /// none wait, the file can't be written or `gone` says the session ended.
 /// `lock` is the daemon's own, given up before the file's.
 fn run(store: &Store, lock: &File, show: &mut Show, gone: &dyn Fn() -> bool) {
-    let mut seen = None;
+    let seen = std::cell::Cell::new(None);
     let mut next = f64::NEG_INFINITY;
+    // Give the lock up holding the file's, so a game adding a note then
+    // starts a new daemon.
+    let give_up = || {
+        if store.edit_then(|_| {}, |_| drop(lock.unlock())).is_err() {
+            let _ = lock.unlock();
+        }
+    };
     loop {
         if gone() {
             eprintln!("[notify] the session ended: the rest wait for the game to run again");
-            let _ = store.edit_then(|_| {}, |_| drop(lock.unlock()));
+            give_up();
             return;
         }
-        let stamp = store.stamp();
-        if stamp != seen || now() >= next {
+        if store.stamp() != seen.get() || now() >= next {
             let r = store.edit_then(
                 |s| tick(s, now(), show),
                 |t| {
+                    // Still holding the file's lock: a change after this is seen.
+                    seen.set(store.stamp());
                     if *t == Tick::Done {
                         let _ = lock.unlock();
                     }
@@ -428,10 +438,10 @@ fn run(store: &Store, lock: &File, show: &mut Show, gone: &dyn Fn() -> bool) {
                 Ok(Tick::Wait(at)) => next = at.min(now() + WAKE_EVERY),
                 Err(e) => {
                     eprintln!("[notify] {e}: stopping");
+                    give_up();
                     return;
                 }
             }
-            seen = store.stamp();
         }
         std::thread::sleep(LOOK_EVERY);
     }
