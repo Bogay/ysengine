@@ -7,7 +7,7 @@ folders you name:
 ```bash
 gay doc                                # the prelude and the engine's plugins
 gay doc games/snake editor --out out/doc
-gay doc plugins/trail --no-prelude     # one plugin folder alone
+gay doc path/to/my-plugin --no-prelude # one plugin folder alone
 gay doc hex spatial --no-prelude       # built-in or native plugins by name
 open out/doc/index.html                       # or xdg-open
 ```
@@ -43,7 +43,8 @@ Names in a game's or plugin's docs link to its own definitions first, then
 to the prelude's, then to the built-in and native plugins'.
 
 `gay pkg pack` and `gay pkg publish` warn (and go on) when public
-definitions of the plugin have no doc comment, naming the first few:
+definitions of the plugin have no docs (a doc comment, or `doc:` for a
+`kind: wasm` function or a source's operation), naming the first few:
 `gay doc <folder> --no-prelude --missing` lists them all.
 
 | Flag | What it does |

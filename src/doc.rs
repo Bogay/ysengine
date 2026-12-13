@@ -172,6 +172,8 @@ pub struct Package {
     pub manifest: Option<Value>,
     /// A plugin's README.md, shown on its page.
     pub readme: Option<String>,
+    /// The README's folder (`plugins/hex`), which its relative links start from.
+    pub readme_base: String,
     /// A built-in plugin's guide (`docs/plugins/<name>.md`), its own page.
     pub guide: Option<String>,
     pub modules: Vec<Module>,
@@ -231,6 +233,21 @@ fn module_key(file: &str) -> &str {
     }
 }
 
+/// Give each module a key of its own that no package page uses (`index`,
+/// `guide`), so no page writes over another: a clash gets `-2`, `-3`, ...
+fn unique_keys(modules: &mut [Module]) {
+    let mut taken: Vec<String> = vec!["index".into(), "guide".into()];
+    for m in modules.iter_mut() {
+        let base = m.key.clone();
+        let mut n = 2;
+        while taken.contains(&m.key) {
+            m.key = format!("{base}-{n}");
+            n += 1;
+        }
+        taken.push(m.key.clone());
+    }
+}
+
 fn prelude_package() -> Package {
     let modules = PRELUDE_DOCS
         .iter()
@@ -286,6 +303,7 @@ fn engine_plugin(name: &str) -> Package {
         if let Some(m) = p.manifest.as_mut().and_then(Value::as_object_mut) {
             m.insert("native".into(), gay_ys_host::plugins::info(n));
         }
+        unique_keys(&mut p.modules);
     }
     p
 }
@@ -341,7 +359,7 @@ fn source_section(plugin: &str, ops: &[(String, String, String, String)]) -> Sec
 /// manifest's text, and, for `kind: wasm` and `kind: source`, the functions
 /// or operations the manifest lists. `dir` is the folder as shown.
 fn plugin_package(name: &str, dir: &str, manifest: Option<&str>, files: Vec<(String, String)>, kind: Kind) -> Package {
-    let mut p = Package { name: name.into(), kind, ..Default::default() };
+    let mut p = Package { name: name.into(), kind, readme_base: dir.into(), ..Default::default() };
     for (shown, text) in files {
         let file = shown.rsplit('/').next().unwrap_or(&shown);
         let mut key = module_key(file).to_string();
@@ -350,6 +368,7 @@ fn plugin_package(name: &str, dir: &str, manifest: Option<&str>, files: Vec<(Str
         }
         p.modules.push(parse_module(&key, &shown, &text));
     }
+    unique_keys(&mut p.modules);
     let Some(text) = manifest else { return p };
     let raw = match pm::parse(name, text) {
         Ok(v) => v,
@@ -406,6 +425,7 @@ fn plugin_package(name: &str, dir: &str, manifest: Option<&str>, files: Vec<(Str
         }
     }
     p.manifest = Some(m);
+    unique_keys(&mut p.modules);
     p
 }
 
@@ -482,6 +502,7 @@ fn game_package(dir: &Path) -> Result<Package> {
         };
         modules.push(parse_module(&key, &shown(&f), &text));
     }
+    unique_keys(&mut modules);
     Ok(Package { name, kind: Kind::Game, modules, ..Default::default() })
 }
 
@@ -752,7 +773,7 @@ fn anchor(name: &str) -> String {
 
 impl Site {
     pub fn new(pkgs: Vec<Package>, private: bool) -> Site {
-        let prelude = pkgs.iter().position(|p| p.name == "prelude");
+        let prelude = pkgs.iter().position(|p| p.kind == Kind::Prelude);
         let own = |pi: usize| {
             let mut h = HashMap::new();
             for (mi, m) in pkgs[pi].modules.iter().enumerate() {
@@ -1369,7 +1390,7 @@ impl Site {
             b.push_str("</table>");
         }
         if let Some(readme) = &p.readme {
-            let _ = write!(b, "<h2>README</h2><div class=\"guide readme\">{}</div>", self.markdown(pi, root, &format!("plugins/{}", p.name), readme));
+            let _ = write!(b, "<h2>README</h2><div class=\"guide readme\">{}</div>", self.markdown(pi, root, &p.readme_base, readme));
         }
         self.page(root, &p.name, &self.package_sidebar(pi, root, None), &b)
     }
@@ -1762,7 +1783,7 @@ def demo-d: vector(1 2)
         let (n, undoc) = site.counts();
         assert_eq!(n, 5);
         assert_eq!(undoc.iter().map(|u| u.3.as_str()).collect::<Vec<_>>(), ["demo-d"]);
-        let private = Site::new(vec![Package { name: "prelude".into(), modules: vec![parse_module("demo", "demo.ys", SRC)], ..Default::default() }], true);
+        let private = Site::new(vec![Package { name: "prelude".into(), kind: Kind::Prelude, modules: vec![parse_module("demo", "demo.ys", SRC)], ..Default::default() }], true);
         assert!(private.render_module(0, 0).contains("demo-impl-x"));
     }
 
@@ -1881,7 +1902,9 @@ def demo-d: vector(1 2)
         assert!(index.contains("<a class=\"mod\" href=\"../hex/index.html\">hex</a>"), "requires links to the plugin");
         assert!(index.contains("<a href=\"https://example.com/trail\">"));
         assert!(index.contains("href=\"../trail/trail.html#trail-add\""), "the README's code links to the docs");
-        assert!(index.contains("<a href=\"../hex/guide.html\">hex guide</a>"));
+        // The README's links start from its own folder: from outside the engine's tree the
+        // hex guide isn't there, so the link keeps only its text and never points nowhere.
+        assert!(index.contains("hex guide") && !index.contains("guide.html\">hex guide"));
         let (_, undoc) = site.counts();
         assert!(undoc.iter().any(|u| u.0 == "trail" && u.3 == "trail-len"));
         let names: Vec<String> = undocumented_in_plugin(&d).unwrap().into_iter().map(|u| u.2).collect();
@@ -1916,6 +1939,27 @@ def demo-d: vector(1 2)
         assert!(html.contains("New lines of a file."));
         // An operation's name is no link target.
         assert!(site.resolve(0, "size").is_none());
+    }
+
+    #[test]
+    fn module_pages_never_write_over_another_page() {
+        let t = Tmp::new("keys");
+        t.write("srcp/plugin.yaml", "name: srcp\nkind: source\nrun: [x]\nops:\n  ping: {kind: call, doc: \"Pong.\"}\n");
+        t.write("srcp/10-source.ys", "!ys-0\n# A.\ndefn srcp-a(): 1\n");
+        t.write("srcp/20-index.ys", "!ys-0\n# B.\ndefn srcp-b(): 2\n");
+        t.write("srcp/README.md", "See [hex](../../docs/plugins/hex.md).\n");
+        let p = folder_package(&t.0.join("srcp")).unwrap();
+        let keys: Vec<&str> = p.modules.iter().map(|m| m.key.as_str()).collect();
+        assert_eq!(keys, ["source", "index-2", "source-2"]);
+        let site = Site::new(vec![p], false);
+        let files = site.render();
+        let mut paths: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
+        let n = paths.len();
+        paths.sort();
+        paths.dedup();
+        assert_eq!(paths.len(), n, "two pages with one path");
+        assert!(page(&files, "srcp/index.html").contains("Plugin <span class=\"mod\">srcp</span>"));
+        assert!(page(&files, "srcp/source.html").contains("id=\"srcp-a\""));
     }
 
     #[test]

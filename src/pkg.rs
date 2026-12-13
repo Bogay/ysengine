@@ -1423,8 +1423,9 @@ fn undocumented_warning(name: &str, dir: &str, undoc: &[(String, usize, String)]
     let names: Vec<&str> = undoc.iter().take(3).map(|(_, _, n)| n.as_str()).collect();
     let more = if undoc.len() > 3 { format!(" and {} more", undoc.len() - 3) } else { String::new() };
     let count = if undoc.len() == 1 { "1 public definition has".to_string() } else { format!("{} public definitions have", undoc.len()) };
+    let dir = if dir.contains([' ', '\'', '"']) { format!("{dir:?}") } else { dir.to_string() };
     Some(format!(
-        "warning: {name}: {count} no doc comment ({}{more}): `gay doc {dir} --no-prelude --missing` lists them (docs/doc-comments.md)",
+        "warning: {name}: {count} no docs ({}{more}): `gay doc {dir} --no-prelude --missing` lists them (docs/doc-comments.md)",
         names.join(", ")
     ))
 }
@@ -1661,10 +1662,11 @@ mod tests {
         let one = vec![("d/10-t.ys".to_string(), 3, "t-a".to_string())];
         assert_eq!(
             undocumented_warning("t", "d", &one).unwrap(),
-            "warning: t: 1 public definition has no doc comment (t-a): `gay doc d --no-prelude --missing` lists them (docs/doc-comments.md)"
+            "warning: t: 1 public definition has no docs (t-a): `gay doc d --no-prelude --missing` lists them (docs/doc-comments.md)"
         );
         let many: Vec<_> = ["t-a", "t-b", "t-c", "t-d", "t-e"].iter().map(|n| ("f".to_string(), 1, n.to_string())).collect();
-        assert!(undocumented_warning("t", "d", &many).unwrap().contains("5 public definitions have no doc comment (t-a, t-b, t-c and 2 more)"));
+        assert!(undocumented_warning("t", "d", &many).unwrap().contains("5 public definitions have no docs (t-a, t-b, t-c and 2 more)"));
+        assert!(undocumented_warning("t", "my plugins/t", &one).unwrap().contains("`gay doc \"my plugins/t\" --no-prelude"));
     }
 
     #[test]
