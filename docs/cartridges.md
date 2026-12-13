@@ -22,9 +22,12 @@ pack. What exists so far:
   `scene-spawn`, its names rewritten to the pack's addresses, and
   [`games/cartshell`](games.md) is a console that lists cartridges from a
   server (`shelf.json`) and plays the one you pick.
-- A cartridge server on Cloudflare Workers and publishing from the editor
-  are planned ([#845](https://github.com/Bogay/ysengine/issues/845),
-  [#846](https://github.com/Bogay/ysengine/issues/846)). A game can also
+- **A shelf server**: the gay-server [shelf package](plugins/shelf.md) and
+  the app `examples/server/cart-shelf` (gay-server or Cloudflare Workers)
+  keep uploaded cartridges and serve `shelf.json` for `cartshell`, with
+  private shelves by code (a cartridge for one player).
+- Publishing from the editor is planned
+  ([#846](https://github.com/Bogay/ysengine/issues/846)). A game can also
   `gay pkg add` a cartridge like any package
   ([Package assets](plugins.md#package-assets)).
 
@@ -137,6 +140,28 @@ default `<name>.gay`; `hash` pins the file), lists the cartridges and plays
 the one you pick. Any web server with those files is a shelf
 (games/cartshell/README.md shows one with `python3 -m http.server`).
 
+## A shelf server
+
+`examples/server/cart-shelf` is a shelf on gay-server or Cloudflare Workers,
+built on the [shelf package](plugins/shelf.md): an account uploads
+cartridges with an API token, and games read the shelf with no account.
+
+```bash
+gay-server dev examples/server/cart-shelf            # http://127.0.0.1:8787
+curl -X POST localhost:8787/api/accounts -H 'content-type: application/json' \
+  -d '{"name": "bo", "password": "correct horse"}'   # {"ok": true, "token": "gh_..."}
+curl -X POST localhost:8787/api/carts -H 'authorization: Bearer gh_...' \
+  --data-binary @games/letters/carts/letter.gay      # on the public shelf
+gay run games/cartshell --server carts=http://127.0.0.1:8787
+```
+
+`?shelf=new` on the upload puts the cartridge on a new private shelf
+instead, and answers its `code`; `?shelf=<code>` adds more to it. A private
+shelf's address is `<server>/s/<code>`: give that to one player
+(`--server carts=https://host/s/<code>`), and only they see what is on it.
+The server checks every upload as `gay pkg` would (an asset pack, files
+that match its index, a `cart.yaml` naming a scene that is in it).
+
 ## How it is split
 
 - `editor/plugins/cartridge/20-cart-walk.ys`: what a scene uses (pure
@@ -148,6 +173,9 @@ the one you pick. Any web server with those files is a shelf
   "out" "carts/n.gay"}` packs those game files (and texts) as a `kind: assets`
   package and knows nothing of cartridges (`src/pkg.rs` `pack_assets`). Any
   editor plugin can use it.
+- `plugins/shelf/` (a gay-server package): the shelf, on the server's
+  generic `package-check` (which reads a `.gay`'s top-level YAML, such as
+  `cart.yaml`).
 - `plugins/cart/` (built in, `requires: [cart]`): reads a loaded
   cartridge's `cart.yaml` and makes its scene file. The engine's part is
   `http` `"as" "pack"` (`src/runtime_packs.rs`), which knows nothing of

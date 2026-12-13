@@ -22,6 +22,10 @@ gay run games/cartshell
 `gay run games/cartshell --server carts=https://carts.example.org` (its host
 must be one `config()` lets through, so add it to `servers:` too).
 
+`examples/server/cart-shelf` is a shelf server to upload cartridges to,
+with private shelves (`--server carts=https://host/s/<code>`) for a
+cartridge meant for one player ([docs/cartridges.md](../../docs/cartridges.md#a-shelf-server)).
+
 The shell draws a cartridge's scene; it runs no physics, so bodies stay where
 the scene file puts them. Arrow keys move the camera when the scene's own
 camera follows nothing.

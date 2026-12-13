@@ -61,3 +61,18 @@ fn anything_else_is_refused() {
     other[n - 1] ^= 0x20;
     assert_eq!(check(&other, None)["ok"], false);
 }
+
+#[test]
+fn an_asset_packs_top_yaml_files_come_as_data() {
+    let cart = check(include_bytes!("../../../examples/server/cart-shelf/test/note.gay"), None);
+    assert_eq!(cart["ok"], true, "{cart}");
+    assert_eq!(cart["kind"], "assets");
+    assert_eq!(cart["yaml"]["cart.yaml"]["scene"], "note");
+    assert_eq!(cart["yaml"]["cart.yaml"]["title"], "A note for Ann");
+    // Only the top's YAML, plugin.yaml aside: the scene stays in the package.
+    assert_eq!(cart["yaml"].as_object().unwrap().len(), 1, "{cart}");
+    assert_eq!(cart["paths"], json!(["assets/paper.png", "cart.yaml", "plugin.yaml", "scenes/note.yaml"]));
+    let plain = check(include_bytes!("../../../examples/server/cart-shelf/test/plain.gay"), None);
+    assert_eq!(plain["yaml"], json!({}));
+    assert_eq!(check(TRAIL, None)["paths"].as_array().map(|p| p.iter().all(|p| !p.as_str().unwrap().starts_with(".gay/"))), Some(true));
+}

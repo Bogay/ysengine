@@ -1,0 +1,177 @@
+// node tests/server/cart-shelf.e2e.mjs: the cart-shelf app (the shelf
+// package) on gay-server and on wrangler dev: accounts, uploading
+// cartridges, the public and private shelves, files, deleting, and what a
+// shelf refuses (no token, not a .gay, an asset pack without cart.yaml,
+// someone else's private shelf or cartridge).
+// GAY_SERVER names the binary (target/release/gay-server by default),
+// WRANGLER the wrangler to run (or on PATH); without wrangler only
+// gay-server runs. scripts/check.sh runs it.
+import { spawn, execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const root = join(here, '../..');
+const appDir = join(root, 'examples/server/cart-shelf');
+const gayServer = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
+if (!existsSync(gayServer)) {
+  console.log(`skip: no ${gayServer} (cargo build --release -p gay-server)`);
+  process.exit(0);
+}
+const NOTE = readFileSync(join(appDir, 'test/note.gay'));
+const PLAIN = readFileSync(join(appDir, 'test/plain.gay'));
+// note.gay's files hash (what gay pkg show prints, and http "as" "pack" pins).
+const NOTE_HASH = 'sha256-wVzy7Q3VNJ53MlgAqzPs86DX+ryzOGltnDqMq6JN1kE=';
+
+function findWrangler() {
+  if (process.env.WRANGLER) return process.env.WRANGLER;
+  try {
+    return execFileSync('sh', ['-c', 'command -v wrangler'], { encoding: 'utf8' }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+const freePort = () => new Promise((ok) => {
+  const s = createServer().listen(0, '127.0.0.1', () => {
+    const { port } = s.address();
+    s.close(() => ok(port));
+  });
+});
+
+let failed = 0;
+const check = (what, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
+};
+
+async function start(name, cmd, args, opts) {
+  const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts });
+  let log = '';
+  child.stdout.on('data', (d) => { log += d; });
+  child.stderr.on('data', (d) => { log += d; });
+  const until = Date.now() + 90_000;
+  for (;;) {
+    try {
+      await fetch(opts.base);
+      break;
+    } catch {
+      if (Date.now() > until || child.exitCode !== null) throw new Error(`${name} didn't start:\n${log}`);
+      await new Promise((ok) => setTimeout(ok, 300));
+    }
+  }
+  console.log(`# ${name}`);
+  return async () => {
+    child.kill('SIGINT');
+    await new Promise((ok) => { child.once('exit', ok); setTimeout(ok, 5000); });
+    if (failed) console.log(log);
+  };
+}
+
+/** One request: {status, body (JSON or null), bytes, headers}. */
+async function call(base, method, path, { token, json, bytes, headers } = {}) {
+  const h = { ...(headers || {}) };
+  if (token) h.authorization = `Bearer ${token}`;
+  let body;
+  if (json !== undefined) { h['content-type'] = 'application/json'; body = JSON.stringify(json); }
+  if (bytes !== undefined) { h['content-type'] = 'application/octet-stream'; body = bytes; }
+  const res = await fetch(base + path, { method, headers: h, body });
+  const raw = Buffer.from(await res.arrayBuffer());
+  let parsed = null;
+  try { parsed = JSON.parse(raw.toString('utf8')); } catch { /* not JSON */ }
+  return { status: res.status, body: parsed, bytes: raw, headers: res.headers };
+}
+
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+
+async function checks(base, where) {
+  console.log(`## ${where}`);
+  const ann = (await call(base, 'POST', '/api/accounts', { json: { name: 'ann', password: 'correct horse' } })).body.token;
+  const bo = (await call(base, 'POST', '/api/accounts', { json: { name: 'bo', password: 'correct horse' } })).body.token;
+  check('two accounts', [typeof ann, typeof bo], ['string', 'string']);
+
+  check('an upload takes a token', (await call(base, 'POST', '/api/carts', { bytes: NOTE })).status, 401);
+  const notGay = await call(base, 'POST', '/api/carts', { token: ann, bytes: Buffer.from('hello') });
+  check('a file that is not a .gay', [notGay.status, /not a \.gay/.test(notGay.body.error)], [400, true]);
+  const plain = await call(base, 'POST', '/api/carts', { token: ann, bytes: PLAIN });
+  check('an asset pack without cart.yaml', [plain.status, /no cart\.yaml/.test(plain.body.error)], [400, true]);
+  check('a shelf that is no code', (await call(base, 'POST', '/api/carts?shelf=mine', { token: ann, bytes: NOTE })).status, 400);
+
+  const up = await call(base, 'POST', '/api/carts', { token: ann, bytes: NOTE });
+  check('a cartridge on the public shelf', [up.status, up.body.name, up.body.title, up.body.hash, up.body.code], [201, 'note', 'A note for Ann', NOTE_HASH, null]);
+  check('its url', up.body.url, `/carts/${up.body.id}.gay`);
+  const shelf = await call(base, 'GET', '/shelf.json');
+  const e = shelf.body.carts[0];
+  check('the shelf lists it', [shelf.body.carts.length, e.id, e.name, e.title, e.author, e.scene, e.hash, e.url],
+    [1, up.body.id, 'note', 'A note for Ann', 'Bo', 'note', NOTE_HASH, `carts/${up.body.id}.gay`]);
+  check('the shelf is open to games elsewhere', shelf.headers.get('access-control-allow-origin'), '*');
+  const file = await call(base, 'GET', `/carts/${up.body.id}.gay`);
+  check('the file is the upload', [file.status, sha(file.bytes)], [200, sha(NOTE)]);
+  check('kept for good', file.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+
+  const priv = await call(base, 'POST', '/api/carts?shelf=new', { token: ann, bytes: NOTE });
+  const code = priv.body.code;
+  check('a new private shelf', [priv.status, /^[0-9a-f]{16}$/.test(code), priv.body.url], [201, true, `/s/${code}/carts/${priv.body.id}.gay`]);
+  const more = await call(base, 'POST', `/api/carts?shelf=${code}`, { token: ann, bytes: NOTE });
+  check('another cartridge on it', [more.status, more.body.code], [201, code]);
+  check('someone else can not add to it', (await call(base, 'POST', `/api/carts?shelf=${code}`, { token: bo, bytes: NOTE })).status, 404);
+  const ps = await call(base, 'GET', `/s/${code}/shelf.json`);
+  check('the private shelf lists its two, newest first', ps.body.carts.map((c) => c.id), [more.body.id, priv.body.id]);
+  check('the public shelf does not', (await call(base, 'GET', '/shelf.json')).body.carts.map((c) => c.id), [up.body.id]);
+  check('a private file is under its code', sha((await call(base, 'GET', `/s/${code}/carts/${priv.body.id}.gay`)).bytes), sha(NOTE));
+  check('not on the public shelf', (await call(base, 'GET', `/carts/${priv.body.id}.gay`)).status, 404);
+  check('nor under another code', (await call(base, 'GET', `/s/0123456789abcdef/carts/${priv.body.id}.gay`)).status, 404);
+
+  const mine = await call(base, 'GET', '/api/carts', { token: ann });
+  check('your cartridges, with codes', mine.body.carts.map((c) => [c.id, c.code]), [[more.body.id, code], [priv.body.id, code], [up.body.id, null]]);
+  check('none of bo', (await call(base, 'GET', '/api/carts', { token: bo })).body.carts, []);
+
+  check('bo can not delete ann\'s', (await call(base, 'DELETE', `/api/carts/${up.body.id}`, { token: bo })).status, 404);
+  check('ann deletes one', (await call(base, 'DELETE', `/api/carts/${priv.body.id}`, { token: ann })).status, 204);
+  check('the same bytes still download for the others', sha((await call(base, 'GET', `/s/${code}/carts/${more.body.id}.gay`)).bytes), sha(NOTE));
+  await call(base, 'DELETE', `/api/carts/${more.body.id}`, { token: ann });
+  check('an emptied private shelf is gone', (await call(base, 'GET', `/s/${code}/shelf.json`)).body.carts, []);
+  check('and can not be added to', (await call(base, 'POST', `/api/carts?shelf=${code}`, { token: ann, bytes: NOTE })).status, 404);
+  await call(base, 'DELETE', `/api/carts/${up.body.id}`, { token: ann });
+  check('the shelf is empty', (await call(base, 'GET', '/shelf.json')).body.carts, []);
+  check('and its file gone', (await call(base, 'GET', `/carts/${up.body.id}.gay`)).status, 404);
+}
+
+const state = mkdtempSync(join(tmpdir(), 'cart-shelf-e2e-'));
+try {
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const stop = await start('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, 'shelf.sqlite'), '--quiet'], { base });
+  try {
+    await checks(base, 'gay-server');
+  } finally {
+    await stop();
+  }
+
+  const wrangler = findWrangler();
+  if (!wrangler) {
+    console.log('skip: the Worker (no wrangler: WRANGLER=path, or on PATH)');
+  } else {
+    const dist = join(state, 'dist');
+    execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
+    const wport = await freePort();
+    const wapp = `http://127.0.0.1:${wport}`;
+    const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false'];
+    const wstop = await start('Worker (wrangler dev)', wrangler, args,
+      { cwd: dist, base: wapp, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+    try {
+      await checks(wapp, 'Worker');
+    } finally {
+      await wstop();
+    }
+  }
+} finally {
+  rmSync(state, { recursive: true, force: true });
+}
+console.log(failed ? `${failed} failed` : 'all passed');
+process.exit(failed ? 1 : 0);

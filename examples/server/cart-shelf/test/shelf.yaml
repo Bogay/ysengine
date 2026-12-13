@@ -1,0 +1,45 @@
+# gay-server test examples/server/cart-shelf --db: a fresh database per file. A new
+# account's token is random, so uploads, private shelves and deleting are in
+# tests/server/cart-shelf.e2e.mjs (both targets).
+- name: the home page
+  request: {path: /}
+  reply: {status: 200}
+
+- name: an empty shelf
+  request: {path: /shelf.json}
+  reply: {status: 200, json: {carts: []}}
+
+- name: a private shelf with no cartridges is empty too
+  request: {path: /s/0123456789abcdef/shelf.json}
+  reply: {status: 200, json: {carts: []}}
+
+- name: a code that can't be one
+  request: {path: /s/nope/shelf.json}
+  reply: {status: 404}
+
+- name: no such cartridge
+  request: {path: /carts/1.gay}
+  reply: {status: 404}
+
+- name: a file name that isn't a cartridge's
+  request: {path: /carts/x.zip}
+  reply: {status: 404}
+
+- name: uploading takes a token
+  request:
+    method: POST
+    path: /api/carts
+    upload: {file: test/note.gay}
+  reply: {status: 401}
+
+- name: an account and its token
+  request: {method: POST, path: /api/accounts, body: {name: ann, password: correct horse}}
+  reply: {status: 201}
+
+- name: a wrong password gets no token
+  request: {method: POST, path: /api/tokens, body: {name: ann, password: wrong horse}}
+  reply: {status: 400}
+
+- name: the shelf is open to games elsewhere
+  request: {method: OPTIONS, path: /shelf.json, headers: {origin: "https://game.example", access-control-request-method: GET}}
+  reply: {status: 204}

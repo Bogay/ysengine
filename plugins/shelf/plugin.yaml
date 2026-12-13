@@ -1,0 +1,10 @@
+# A gay-server package (docs/plugins/shelf.md): a cartridge shelf. An app
+# turns it on with app.yaml `requires: [shelf]`, which loads auth (and
+# session, rate-limit).
+name: shelf
+version: "0.1.0"
+engine: "0.4"
+kind: ys
+requires: [auth]
+prefix: shelf
+description: A cartridge shelf - upload cartridges (.gay asset packs with a cart.yaml) with an API token, list them as shelf.json for a shell game, private shelves by code - on gay-server or Cloudflare Workers.

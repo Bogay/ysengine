@@ -1,0 +1,8 @@
+# A cartridge shelf for shell games (docs/cartridges.md;
+# examples/server/cart-shelf/README.md): accounts and tokens from the auth
+# package, the routes from the shelf package, cartridges as blobs.
+requires: [shelf]
+db: .data/cart-shelf.sqlite
+blobs: .data/blobs
+limits:
+  upload-mb: 32
