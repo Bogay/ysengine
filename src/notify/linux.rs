@@ -41,6 +41,8 @@ pub struct DBus {
     /// The game's schedule file, looked up the first time it's needed
     /// (None inside: no place for it).
     store: Option<Option<Store>>,
+    /// The session bus's id, asked once per connection.
+    bus_id: Option<String>,
 }
 
 impl DBus {
@@ -57,9 +59,40 @@ impl DBus {
         self.conn.as_ref()
     }
 
+    /// The session bus's id (a new one for each login), or None without one.
+    pub fn bus_id(&mut self) -> Option<String> {
+        if self.bus_id.is_none() {
+            let c = self.conn()?;
+            let m = c.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "GetId", &()).ok()?;
+            self.bus_id = m.body().deserialize::<String>().ok();
+        }
+        self.bus_id.clone()
+    }
+
+    /// The notification service running now, as [`later::Shown::owner`]
+    /// names it: the bus's id and the service's unique name on it, which no
+    /// other service on that bus gets.
+    pub fn service(&mut self) -> Option<String> {
+        let bus = self.bus_id()?;
+        let c = self.conn()?;
+        let m = c.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "GetNameOwner", &(DEST,)).ok()?;
+        Some(format!("{bus} {}", m.body().deserialize::<String>().ok()?))
+    }
+
+    /// [`DBus::send`], replacing the notification `replaces` names only if
+    /// the service that numbered it is the one running now: another's
+    /// number may name another program's notification.
+    pub fn send_to(&mut self, n: &Note, replaces: Option<(u32, &str)>) -> Result<(u32, String), String> {
+        let num = match replaces {
+            Some((num, owner)) if self.service().as_deref() == Some(owner) => num,
+            _ => 0,
+        };
+        self.send(n, num)
+    }
+
     /// Show `n` now, replacing the service's notification numbered
-    /// `replaces` (0: none): the service's number for it, and the service's
-    /// name on the bus.
+    /// `replaces` (0: none): the service's number for it, and the service
+    /// ([`DBus::service`]).
     pub fn send(&mut self, n: &Note, replaces: u32) -> Result<(u32, String), String> {
         let Some(c) = self.conn() else { return Err(format!("{} not shown: no session bus", n.id)) };
         let actions: Vec<&str> = Vec::new();
@@ -68,7 +101,8 @@ impl DBus {
             .call_method(Some(DEST), PATH, Some(DEST), "Notify", &(n.app.name.as_str(), replaces, "", n.title.as_str(), n.body.as_str(), actions, hints, -1i32))
             .map_err(|e| format!("{} not shown: {e}", n.id))?;
         let num: u32 = m.body().deserialize().map_err(|e| format!("{}: {e}", n.id))?;
-        let owner = m.header().sender().map(|s| s.to_string()).unwrap_or_default();
+        let sender = m.header().sender().map(|s| s.to_string()).unwrap_or_default();
+        let owner = format!("{} {sender}", self.bus_id().unwrap_or_default());
         Ok((num, owner))
     }
 
@@ -83,13 +117,6 @@ impl DBus {
             self.store = Some(s);
         }
         self.store.as_ref().and_then(Option::as_ref)
-    }
-
-    /// The notification service's name on the bus now.
-    fn owner(&mut self) -> Option<String> {
-        let c = self.conn()?;
-        let m = c.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "GetNameOwner", &(DEST,)).ok()?;
-        m.body().deserialize::<String>().ok()
     }
 
     /// Take `id`'s note (or all, for None) out of the schedule file: the
@@ -114,8 +141,8 @@ impl DBus {
         if gone.is_empty() {
             return Vec::new();
         }
-        let owner = self.owner();
-        gone.into_iter().filter(|x| owner.as_deref() == Some(x.owner.as_str())).map(|x| x.num).collect()
+        let service = self.service();
+        gone.into_iter().filter(|x| service.as_deref() == Some(x.owner.as_str())).map(|x| x.num).collect()
     }
 }
 
@@ -155,11 +182,19 @@ impl Backend for DBus {
 
     fn schedule(&mut self, n: &Note, secs: f64) -> Option<Result<(), String>> {
         if secs < SOONEST {
+            // It waits in the engine: one with its id waiting in the file
+            // mustn't show after it.
+            if let Some(store) = self.store(&n.app).filter(|s| s.exists())
+                && let Err(e) = store.edit(|s| s.waiting.retain(|w| w.id != n.id))
+            {
+                eprintln!("[notify] {e}");
+            }
             return None;
         }
         let replaces = self.shown.get(&n.id).copied().unwrap_or(0);
+        let owner = if replaces != 0 { self.service().unwrap_or_default() } else { String::new() };
         let store = self.store(&n.app)?;
-        let w = Waiting { id: n.id.clone(), title: n.title.clone(), body: n.body.clone(), at: later::now() + secs, replaces };
+        let w = Waiting { id: n.id.clone(), title: n.title.clone(), body: n.body.clone(), at: later::now() + secs, replaces, owner };
         Some(store.add(w, &n.app.name).map_err(|e| format!("{} not scheduled: {e}", n.id)))
     }
 
@@ -227,12 +262,18 @@ mod tests {
         store
             .edit(|s| {
                 s.waiting[0].at = later::now();
-                later::tick(s, later::now(), &mut |n, r| daemon.send(n, r))
+                later::tick(s, later::now(), &mut |n, r| daemon.send_to(n, r))
             })
             .unwrap();
         let shown = store.edit(|s| s.shown.clone()).unwrap();
         assert_eq!(shown.len(), 1);
-        assert!(shown[0].owner.starts_with(':'), "{shown:?}");
+        assert_eq!(Some(shown[0].owner.clone()), b.service(), "the bus's id and the service's name");
+        let (again, _) = b.send_to(&note("Again"), Some((shown[0].num, "another-bus :1.0"))).unwrap();
+        assert_ne!(again, shown[0].num, "a number from another service replaces nothing");
+        b.close(Some("crops"), &app);
+        b.schedule(&note("Later"), 3600.0).unwrap().unwrap();
+        store.edit(|s| later::tick(s, s.waiting[0].at, &mut |n, r| daemon.send_to(n, r))).unwrap();
+        let shown = store.edit(|s| s.shown.clone()).unwrap();
         assert_eq!(b.unschedule(Some("crops"), &app), vec![shown[0].num], "the service that showed it is the one running");
         assert!(!store.exists(), "nothing left in the file");
         let _ = std::fs::remove_dir_all(&dir);

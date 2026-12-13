@@ -14,17 +14,26 @@
 //! - The daemon looks at the file every [`LOOK_EVERY`] and goes by the wall
 //!   clock, so a note added while it runs is seen, and a computer that slept
 //!   catches up when it wakes; a note more than [`STALE`] late (the computer
-//!   was off) is dropped.
-//! - It gives up its lock while it still holds the file's, then stops: a game
-//!   that adds a note just then finds no daemon and starts a new one.
-//! - The daemon stops when the player logs out or the computer restarts; the
-//!   notes still waiting then show once the game has run again (which starts
-//!   the daemon) and their time has come.
+//!   was off) is dropped. One the service fails to show is tried again every
+//!   [`WAKE_EVERY`].
+//! - It gives up its lock while it still holds the file's, and only once the
+//!   file is written, then stops: a game that adds a note just then finds no
+//!   daemon and starts a new one. A daemon that can't write the file stops
+//!   too, rather than show the same notes again.
+//! - The daemon stops when the session bus it started on is gone (the player
+//!   logged out) or the computer restarts; the notes still waiting then show
+//!   once the game has run again and used notifications (which starts the
+//!   daemon) and their time has come.
+//! - It shows notes while holding the file's lock, so the game's notify
+//!   thread may wait for a service that is slow to answer (at most its
+//!   timeout per note).
 //!
 //! The file also remembers what the daemon showed, with the notification
-//! service's number for each and which service gave it (its name on the bus,
-//! which a restarted service doesn't share), so a `cancel` from the game can
-//! take those back too.
+//! service's number for each and which service gave it (the bus's id and the
+//! service's name on it, which a restarted service or a new login doesn't
+//! share), so a `cancel` from the game can take those back too; a number from
+//! another service is never used, since it may now name another program's
+//! notification.
 
 use super::Note;
 use serde_json::{Value, json};
@@ -35,6 +44,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// How often the daemon looks for a changed file or a note that came due.
 pub const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// The daemon reads the file at least this often, and tries a note the
+/// service failed to show again after this long.
+pub const WAKE_EVERY: f64 = 30.0;
 /// A note this late (the computer was off, or asleep) is dropped.
 pub const STALE: f64 = 24.0 * 3600.0;
 /// The file remembers at most this many notes the daemon showed.
@@ -54,8 +66,9 @@ pub struct Waiting {
     /// When to show it, in seconds since 1970.
     pub at: f64,
     /// The service's number for the one shown with this id, to replace it
-    /// (0: none).
+    /// (0: none), and the service that gave it ([`Shown::owner`]).
     pub replaces: u32,
+    pub owner: String,
 }
 
 /// A note the daemon showed.
@@ -63,7 +76,8 @@ pub struct Waiting {
 pub struct Shown {
     pub id: String,
     pub num: u32,
-    /// The notification service's name on the bus when it was shown.
+    /// The service that showed it: the bus's id and the service's name on
+    /// it, as [`super::linux::DBus::service`] gives them.
     pub owner: String,
 }
 
@@ -95,7 +109,7 @@ impl Schedule {
                 .filter_map(|w| {
                     let at = w.get("at").and_then(Value::as_f64).filter(|a| a.is_finite())?;
                     let id = text(w, "id");
-                    (!id.is_empty()).then(|| Waiting { id, title: text(w, "title"), body: text(w, "body"), at, replaces: num(w, "replaces") })
+                    (!id.is_empty()).then(|| Waiting { id, title: text(w, "title"), body: text(w, "body"), at, replaces: num(w, "replaces"), owner: text(w, "owner") })
                 })
                 .collect(),
             shown: list("shown")
@@ -112,7 +126,7 @@ impl Schedule {
         json!({
             "version": 1,
             "app": self.app_name,
-            "waiting": self.waiting.iter().map(|w| json!({"id": w.id, "title": w.title, "body": w.body, "at": w.at, "replaces": w.replaces})).collect::<Vec<_>>(),
+            "waiting": self.waiting.iter().map(|w| json!({"id": w.id, "title": w.title, "body": w.body, "at": w.at, "replaces": w.replaces, "owner": w.owner})).collect::<Vec<_>>(),
             "shown": self.shown.iter().map(|s| json!({"id": s.id, "num": s.num, "owner": s.owner})).collect::<Vec<_>>(),
         })
     }
@@ -126,16 +140,17 @@ impl Schedule {
     }
 }
 
-/// Shows a note now, replacing the service's notification with the number
-/// given (0: none), and answers the service's number for it and the
-/// service's name on the bus.
-pub type Show<'a> = dyn FnMut(&Note, u32) -> Result<(u32, String), String> + 'a;
+/// Shows a note now, replacing the notification numbered so by the service
+/// named so, if that is the service running now, and answers the service's
+/// number for it and the service ([`Shown::owner`]).
+pub type Show<'a> = dyn FnMut(&Note, Option<(u32, &str)>) -> Result<(u32, String), String> + 'a;
 
 /// What a tick of the daemon did.
 #[derive(Debug, PartialEq)]
 pub enum Tick {
-    /// Notes still wait.
-    Wait,
+    /// Notes still wait; the earliest of them that isn't due yet comes due
+    /// then (seconds since 1970; infinity for none).
+    Wait(f64),
     /// None wait: the daemon stops.
     Done,
 }
@@ -152,8 +167,8 @@ pub fn tick(s: &mut Schedule, now: f64, show: &mut Show) -> Tick {
             eprintln!("[notify] {} came due {:.0}s ago: dropped", w.id, now - w.at);
         } else {
             let note = Note { id: w.id.clone(), title: w.title.clone(), body: w.body.clone(), app: app.clone() };
-            let replaces = if w.replaces != 0 { w.replaces } else { s.shown.iter().find(|x| x.id == w.id).map_or(0, |x| x.num) };
-            match show(&note, replaces) {
+            let replaces = if w.replaces != 0 { Some((w.replaces, w.owner.clone())) } else { s.shown.iter().find(|x| x.id == w.id).map(|x| (x.num, x.owner.clone())) };
+            match show(&note, replaces.as_ref().map(|(n, o)| (*n, o.as_str()))) {
                 Ok((num, owner)) => s.remember(&w.id, num, owner),
                 Err(e) => {
                     eprintln!("[notify] {e}");
@@ -163,7 +178,11 @@ pub fn tick(s: &mut Schedule, now: f64, show: &mut Show) -> Tick {
         }
     }
     s.waiting = keep;
-    if s.waiting.is_empty() { Tick::Done } else { Tick::Wait }
+    if s.waiting.is_empty() {
+        Tick::Done
+    } else {
+        Tick::Wait(s.waiting.iter().map(|w| w.at).filter(|at| *at > now).fold(f64::INFINITY, f64::min))
+    }
 }
 
 /// Where the schedule files live: `$XDG_STATE_HOME/gay-engine/notify`, else
@@ -184,7 +203,7 @@ pub struct Store {
     dir: PathBuf,
     id: String,
     /// Starts the daemon (a no-op in tests).
-    start: fn(&Store),
+    start: fn(&Store) -> Result<(), String>,
 }
 
 impl Store {
@@ -199,7 +218,7 @@ impl Store {
 
     #[cfg(test)]
     pub fn in_dir(dir: &std::path::Path, app_id: &str) -> Store {
-        Store { dir: dir.to_path_buf(), id: app_id.to_string(), start: |_| {} }
+        Store { dir: dir.to_path_buf(), id: app_id.to_string(), start: |_| Ok(()) }
     }
 
     fn path(&self, ext: &str) -> PathBuf {
@@ -216,16 +235,19 @@ impl Store {
         OpenOptions::new().create(true).truncate(false).write(true).open(self.path(ext))
     }
 
-    fn read(&self) -> Schedule {
+    /// The file (none yet: an empty schedule). One that can't be read is an
+    /// error, so it isn't written over; one that isn't a schedule is.
+    fn read(&self) -> io::Result<Schedule> {
         match std::fs::read_to_string(self.path("json")) {
-            Ok(text) => match crate::load::trusted_json(&text) {
+            Ok(text) => Ok(match crate::load::trusted_json(&text) {
                 Ok(v) => Schedule::from_json(&v),
                 Err(e) => {
                     eprintln!("[notify] {} is not a schedule ({e}): starting a new one", self.path("json").display());
                     Schedule::default()
                 }
-            },
-            Err(_) => Schedule::default(),
+            }),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Schedule::default()),
+            Err(e) => Err(e),
         }
     }
 
@@ -245,14 +267,21 @@ impl Store {
     /// Read the file, change it with `f`, and write it back if `f` changed
     /// it, all while holding the file's lock.
     pub fn edit<R>(&self, f: impl FnOnce(&mut Schedule) -> R) -> io::Result<R> {
+        self.edit_then(f, |_| {})
+    }
+
+    /// [`Store::edit`], then `then` once the file is written, still holding
+    /// its lock.
+    fn edit_then<R>(&self, f: impl FnOnce(&mut Schedule) -> R, then: impl FnOnce(&R)) -> io::Result<R> {
         let lock = self.lock_file("edit")?;
         lock.lock()?;
-        let before = self.read();
+        let before = self.read()?;
         let mut s = before.clone();
         let r = f(&mut s);
         if s != before {
             self.write(&s)?;
         }
+        then(&r);
         Ok(r)
     }
 
@@ -265,9 +294,10 @@ impl Store {
             if s.waiting.len() >= super::MAX_WAITING {
                 return Err(format!("{} already wait", super::MAX_WAITING));
             }
+            let id = w.id.clone();
             s.waiting.push(w);
-            self.start_if_stopped();
-            Ok(())
+            // With no daemon to show it, it waits in the engine instead.
+            self.start_if_stopped().inspect_err(|_| s.waiting.retain(|x| x.id != id))
         })
         .map_err(|e| e.to_string())?
     }
@@ -277,8 +307,10 @@ impl Store {
     pub fn resume(&self) {
         if self.exists()
             && let Err(e) = self.edit(|s| {
-                if !s.waiting.is_empty() {
-                    self.start_if_stopped();
+                if !s.waiting.is_empty()
+                    && let Err(e) = self.start_if_stopped()
+                {
+                    eprintln!("[notify] {e}");
                 }
             })
         {
@@ -289,41 +321,48 @@ impl Store {
     /// Called holding the file's lock: a daemon that is stopping gives its
     /// own lock up first, so a free lock here means none will show what was
     /// just written.
-    fn start_if_stopped(&self) {
+    fn start_if_stopped(&self) -> Result<(), String> {
         match self.lock_file("lock").map(|f| f.try_lock()) {
             Ok(Ok(())) => (self.start)(self),
-            Ok(Err(_)) => {} // a daemon runs
-            Err(e) => eprintln!("[notify] can't start the notification daemon: {e}"),
+            Ok(Err(_)) => Ok(()), // a daemon runs
+            Err(e) => Err(format!("can't start the notification daemon: {e}")),
         }
     }
 
     /// The file's identity, which changes whenever it is written.
-    fn stamp(&self) -> Option<(u64, SystemTime, u64)> {
+    fn stamp(&self) -> Option<(u64, SystemTime, i64, i64, u64)> {
         use std::os::unix::fs::MetadataExt;
         let m = std::fs::metadata(self.path("json")).ok()?;
-        Some((m.ino(), m.modified().ok()?, m.len()))
+        Some((m.ino(), m.modified().ok()?, m.ctime(), m.ctime_nsec(), m.len()))
     }
 }
 
 /// Start `gay notify-daemon <app-id>` from this program, in a process group
 /// of its own so it outlasts the terminal and Ctrl+C. Its stderr goes to
-/// `<app-id>.log` beside the file.
-fn spawn(store: &Store) {
+/// `<app-id>.log` beside the file; it runs in `/`, so it holds no folder of
+/// the game's busy.
+fn spawn(store: &Store) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
-    let exe = match std::env::current_exe() {
-        Ok(e) => e,
-        Err(e) => return eprintln!("[notify] can't start the notification daemon: {e}"),
-    };
+    let failed = |e: io::Error| format!("can't start the notification daemon: {e}");
+    // A program replaced while the game runs (an update) can't be started
+    // again from its old path.
+    let exe = std::env::current_exe().map_err(failed)?;
     let log = File::create(store.path("log")).map(Stdio::from).unwrap_or_else(|_| Stdio::null());
-    match Command::new(exe).arg("notify-daemon").arg(&store.id).stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).process_group(0).spawn() {
-        // Wait for it on a thread, so one that stops while the game runs
-        // leaves no zombie.
-        Ok(mut child) => {
-            let _ = std::thread::Builder::new().name("notify-daemon".into()).spawn(move || child.wait());
-        }
-        Err(e) => eprintln!("[notify] can't start the notification daemon: {e}"),
-    }
+    let mut child = Command::new(exe)
+        .arg("notify-daemon")
+        .arg(&store.id)
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(log)
+        .process_group(0)
+        .spawn()
+        .map_err(failed)?;
+    // Wait for it on a thread, so one that stops while the game runs leaves
+    // no zombie.
+    let _ = std::thread::Builder::new().name("notify-daemon".into()).spawn(move || child.wait());
+    Ok(())
 }
 
 /// `gay notify-daemon <app-id>`: show the game's waiting notes at their
@@ -338,36 +377,59 @@ pub fn daemon(mut args: impl Iterator<Item = String>) -> anyhow::Result<()> {
         return Ok(()); // one runs already
     }
     let mut bus = super::linux::DBus::default();
-    run(&store, &lock, &mut |n, replaces| {
-        let r = bus.send(n, replaces);
-        if r.is_err() {
-            // The session bus or the service may come back: connect anew.
-            bus = super::linux::DBus::default();
-        }
-        r
-    });
+    let Some(started_on) = bus.bus_id() else {
+        anyhow::bail!("no session bus");
+    };
+    let gone = std::cell::Cell::new(false);
+    run(
+        &store,
+        &lock,
+        &mut |n, replaces| {
+            let r = bus.send_to(n, replaces);
+            if r.is_err() {
+                // The service may come back (a desktop that restarts it);
+                // the session bus doesn't once the player logged out.
+                bus = super::linux::DBus::default();
+                if bus.bus_id().as_ref() != Some(&started_on) {
+                    gone.set(true);
+                }
+            }
+            r
+        },
+        &|| gone.get(),
+    );
     Ok(())
 }
 
 /// The daemon's loop: tick when the file changed or a note came due, until
-/// none wait. `lock` is the daemon's own, given up before the file's.
-fn run(store: &Store, lock: &File, show: &mut Show) {
+/// none wait, the file can't be written or `gone` says the session ended.
+/// `lock` is the daemon's own, given up before the file's.
+fn run(store: &Store, lock: &File, show: &mut Show, gone: &dyn Fn() -> bool) {
     let mut seen = None;
     let mut next = f64::NEG_INFINITY;
     loop {
+        if gone() {
+            eprintln!("[notify] the session ended: the rest wait for the game to run again");
+            let _ = store.edit_then(|_| {}, |_| drop(lock.unlock()));
+            return;
+        }
         let stamp = store.stamp();
         if stamp != seen || now() >= next {
-            let r = store.edit(|s| {
-                let t = tick(s, now(), show);
-                if t == Tick::Done {
-                    let _ = lock.unlock();
-                }
-                (t, s.waiting.iter().map(|w| w.at).fold(f64::INFINITY, f64::min))
-            });
+            let r = store.edit_then(
+                |s| tick(s, now(), show),
+                |t| {
+                    if *t == Tick::Done {
+                        let _ = lock.unlock();
+                    }
+                },
+            );
             match r {
-                Ok((Tick::Done, _)) => return,
-                Ok((Tick::Wait, at)) => next = at.max(now() + LOOK_EVERY.as_secs_f64()),
-                Err(e) => eprintln!("[notify] {e}"),
+                Ok(Tick::Done) => return,
+                Ok(Tick::Wait(at)) => next = at.min(now() + WAKE_EVERY),
+                Err(e) => {
+                    eprintln!("[notify] {e}: stopping");
+                    return;
+                }
             }
             seen = store.stamp();
         }
@@ -386,7 +448,7 @@ mod tests {
     }
 
     fn waiting(id: &str, at: f64) -> Waiting {
-        Waiting { id: id.into(), title: "Farm".into(), body: "Ready".into(), at, replaces: 0 }
+        Waiting { id: id.into(), title: "Farm".into(), body: "Ready".into(), at, replaces: 0, owner: String::new() }
     }
 
     #[test]
@@ -407,17 +469,26 @@ mod tests {
             waiting: vec![waiting("due", now - 5.0), waiting("later", now + 60.0), waiting("old", now - STALE - 1.0), waiting("fails", now)],
             shown: vec![],
         };
-        s.remember("due", 7, ":1.5".into());
+        s.remember("due", 7, "bus :1.5".into());
+        s.waiting[1].replaces = 4;
+        s.waiting[1].owner = "bus :1.4".into();
         let mut shown = Vec::new();
-        let mut show = |n: &Note, replaces: u32| {
-            shown.push((n.id.clone(), replaces, n.app.name.clone()));
-            if n.id == "fails" { Err("no service".into()) } else { Ok((9, ":1.6".to_string())) }
+        let mut show = |n: &Note, replaces: Option<(u32, &str)>| {
+            shown.push((n.id.clone(), replaces.map(|(n, o)| (n, o.to_string())), n.app.name.clone()));
+            if n.id == "fails" { Err("no service".into()) } else { Ok((9, "bus :1.6".to_string())) }
         };
-        assert_eq!(tick(&mut s, now, &mut show), Tick::Wait);
-        assert_eq!(shown, vec![("due".into(), 7, "Farm".into()), ("fails".into(), 0, "Farm".into())], "one shown before is replaced");
+        assert_eq!(tick(&mut s, now, &mut show), Tick::Wait(now + 60.0));
+        assert_eq!(shown, vec![("due".into(), Some((7, "bus :1.5".into())), "Farm".into()), ("fails".into(), None, "Farm".into())], "one shown before is replaced, by the service that showed it");
         assert_eq!(s.waiting.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["later", "fails"], "one that failed waits for the next tick");
-        assert_eq!(s.shown, vec![Shown { id: "due".into(), num: 9, owner: ":1.6".into() }]);
-        s.waiting.clear();
+        assert_eq!(s.shown, vec![Shown { id: "due".into(), num: 9, owner: "bus :1.6".into() }]);
+        s.waiting.retain(|w| w.id == "later");
+        s.waiting[0].at = now;
+        let mut replaced = None;
+        tick(&mut s, now, &mut |_, r| {
+            replaced = r.map(|(n, o)| (n, o.to_string()));
+            Ok((10, "bus :1.6".into()))
+        });
+        assert_eq!(replaced, Some((4, "bus :1.4".into())), "a waiting note's own number comes with its service");
         assert_eq!(tick(&mut s, now, &mut |_, _| unreachable!()), Tick::Done);
     }
 
@@ -428,7 +499,7 @@ mod tests {
         assert!(!store.exists());
         store.add(waiting("crops", 10.0), "Farm").unwrap();
         store.add(Waiting { body: "Replaced".into(), ..waiting("crops", 20.0) }, "Farm").unwrap();
-        let s = store.read();
+        let s = store.read().unwrap();
         assert_eq!(s.app_name, "Farm");
         assert_eq!(s.waiting, vec![Waiting { body: "Replaced".into(), ..waiting("crops", 20.0) }]);
         assert_eq!(Schedule::from_json(&s.to_json()), s, "it reads back what it wrote");
@@ -440,7 +511,7 @@ mod tests {
         store.edit(|s| s.waiting.clear()).unwrap();
         assert!(!store.exists(), "an empty schedule leaves no file");
         std::fs::write(d.join("dev.example.farm.json"), "not json").unwrap();
-        assert_eq!(store.read(), Schedule::default());
+        assert_eq!(store.read().unwrap(), Schedule::default());
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -463,6 +534,7 @@ mod tests {
         let mut store = Store::in_dir(&d, "dev.example.farm");
         store.start = |_| {
             STARTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
         };
         let lock = store.lock_file("lock").unwrap();
         lock.lock().unwrap(); // a daemon runs
@@ -471,18 +543,29 @@ mod tests {
 
         // The daemon shows it, gives up its lock and stops.
         let mut shown = Vec::new();
-        run(&store, &lock, &mut |n, _| {
-            shown.push(n.id.clone());
-            Ok((3, ":1.2".into()))
-        });
+        run(
+            &store,
+            &lock,
+            &mut |n, _| {
+                shown.push(n.id.clone());
+                Ok((3, ":1.2".into()))
+            },
+            &|| false,
+        );
         assert_eq!(shown, ["a"]);
-        assert!(store.read().waiting.is_empty() && store.read().shown.len() == 1);
+        let s = store.read().unwrap();
+        assert!(s.waiting.is_empty() && s.shown.len() == 1);
 
         // With no daemon, adding one starts it, and so does the game running again.
         store.add(waiting("b", now() + 60.0), "Farm").unwrap();
         assert_eq!(STARTS.load(std::sync::atomic::Ordering::SeqCst), 1);
         store.resume();
         assert_eq!(STARTS.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+        // One that can't start leaves the note to the engine.
+        store.start = |_| Err("no program".into());
+        assert!(store.add(waiting("c", now() + 60.0), "Farm").is_err());
+        assert_eq!(store.read().unwrap().waiting.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["b"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -500,12 +583,52 @@ mod tests {
             s2.edit(|s| s.waiting.retain(|w| w.id != "a")).unwrap();
         });
         let mut shown = Vec::new();
-        run(&store, &lock, &mut |n, _| {
-            shown.push(n.id.clone());
-            Ok((1, String::new()))
-        });
+        run(
+            &store,
+            &lock,
+            &mut |n, _| {
+                shown.push(n.id.clone());
+                Ok((1, String::new()))
+            },
+            &|| false,
+        );
         t.join().unwrap();
         assert_eq!(shown, ["b"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_daemon_that_cant_write_the_file_stops_instead_of_showing_again() {
+        let d = tmp("unwritable");
+        let store = Store::in_dir(&d, "dev.example.farm");
+        store.add(waiting("a", now() - 1.0), "Farm").unwrap();
+        std::fs::create_dir_all(d.join("dev.example.farm.json.tmp")).unwrap();
+        let lock = store.lock_file("lock").unwrap();
+        lock.lock().unwrap();
+        let mut shown = 0;
+        run(
+            &store,
+            &lock,
+            &mut |_, _| {
+                shown += 1;
+                Ok((1, String::new()))
+            },
+            &|| false,
+        );
+        assert_eq!(shown, 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_daemon_whose_session_ended_stops_and_leaves_the_notes() {
+        let d = tmp("gone");
+        let store = Store::in_dir(&d, "dev.example.farm");
+        store.add(waiting("a", now() + 600.0), "Farm").unwrap();
+        let lock = store.lock_file("lock").unwrap();
+        lock.lock().unwrap();
+        run(&store, &lock, &mut |_, _| unreachable!(), &|| true);
+        assert_eq!(store.read().unwrap().waiting.len(), 1);
+        assert!(store.lock_file("lock").unwrap().try_lock().is_ok(), "its lock is free for the next one");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

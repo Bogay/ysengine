@@ -538,9 +538,10 @@ Where it is shown:
   `gay notify-daemon <app-id>`, with no window, which shows each one at its time and stops
   once none wait (`"schedule" "system"`). It shows them after the game has closed, until
   the player logs out or the computer restarts; the ones still waiting then show once the
-  game has run again and their time has come, and one more than a day late is dropped.
-  `cancel` takes back the ones it showed too. Without a home folder `"in"` waits while the
-  game runs (`"schedule" "running"`).
+  game has run again and used notifications and their time has come, and one more than a
+  day late is dropped. `cancel` takes back the ones it showed too. One under a second, or
+  any without a home folder, waits while the game runs (`"schedule" "running"` without a
+  home folder).
 - The browser: the Notification API. The first `ask` shows the browser's own prompt, which
   a browser allows only soon after a click or key press, so ask from the update that
   handles the player's "turn on notifications" button; the answer comes once they chose.
