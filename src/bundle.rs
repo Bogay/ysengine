@@ -132,13 +132,15 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     if ignore.matches(Path::new("main.ys"), false).is_some() {
         bail!("{IGNORE_FILE} leaves out main.ys, so the bundle could not start");
     }
+    // What to tell whoever bundles, after the summary.
+    let mut notes = Vec::new();
     let built = if o.web {
         // The web export reads the game's sources, scenes and data itself, so
         // it reads them from a copy with bundle.ignore applied: it leaves out
         // the same files as the desktop bundle, .ys files and data included.
         Staged::new(&o.game, &o.out, &mut ignore).and_then(|staged| web(&o, &staged.0, &name, &mut sink))
     } else {
-        desktop(&o, &name, engine.as_ref().expect("desktop bundles read their engine"), &mut sink, &mut ignore)
+        desktop(&o, &name, engine.as_ref().expect("desktop bundles read their engine"), &mut sink, &mut ignore, &mut notes)
     };
     let n = sink.count;
     // finish (or drop) closes the zip before a failed one is removed.
@@ -156,7 +158,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
     let kind = engine.as_ref().map_or("web".to_string(), |e| format!("desktop, {}", e.os.label()));
     println!("bundled {name} ({kind}, {n} files) into {}", o.out.display());
-    for line in engine.iter().flat_map(Engine::notes) {
+    for line in engine.iter().flat_map(Engine::notes).chain(notes) {
         println!("{line}");
     }
     for line in ignore.summary() {
@@ -172,20 +174,30 @@ fn game_name(dir: &Path) -> String {
 
 //------------------------------------------------------------------ desktop
 
-fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut Ignore) -> Result<()> {
+fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut Ignore, notes: &mut Vec<String>) -> Result<()> {
     let exe_name = engine.file_name.clone();
-    sink.file(&exe_name, &engine.bytes, true)?;
+    // For macOS, an app bundle (Name.app) with the program, game/ and name
+    // in Contents/MacOS, so the binary finds them beside itself as on the
+    // other systems; the readme and notices stay beside the app.
+    let inside = if engine.os == Os::Mac {
+        let (id, title) = mac_identity(&o.game, name, notes);
+        sink.file(&format!("{name}.app/Contents/Info.plist"), info_plist(&exe_name, &id, &title).as_bytes(), false)?;
+        format!("{name}.app/Contents/MacOS/")
+    } else {
+        String::new()
+    };
+    sink.file(&format!("{inside}{exe_name}"), &engine.bytes, true)?;
 
-    copy_tree(&o.game, "game", sink, &ships, Some((ignore, Path::new(""))))?;
+    copy_tree(&o.game, &format!("{inside}game"), sink, &ships, Some((ignore, Path::new(""))))?;
     // The built-in plugins it requires: their code is in the binary, their
     // assets and data files go beside the game (src/packs.rs looks there).
     for (name, dir) in crate::packs::all(&crate::platform::Native, &o.game) {
         if !dir.starts_with(&o.game) {
-            copy_tree(&dir, &format!("game/builtin-plugins/{name}"), sink, &|rel| !rel.starts_with("tests"), None)?;
+            copy_tree(&dir, &format!("{inside}game/builtin-plugins/{name}"), sink, &|rel| !rel.starts_with("tests"), None)?;
         }
     }
     // Bundles keep saves under this name in the player's data folder.
-    sink.file("name", format!("{name}\n").as_bytes(), false)?;
+    sink.file(&format!("{inside}name"), format!("{name}\n").as_bytes(), false)?;
     let saves = if engine.os == Os::Windows {
         format!("%APPDATA%\\{name}\\saves")
     } else if engine.os == Os::Mac {
@@ -193,14 +205,31 @@ fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut 
     } else {
         format!("~/.local/share/{name}/saves, or $XDG_DATA_HOME/{name}/saves")
     };
+    let (start, exe, game) = if engine.os == Os::Mac {
+        (
+            format!(
+                "Open {name}.app (double-click it). macOS asks before it opens an app from\n\
+                 the internet that isn't signed: if it won't open, choose Open Anyway for it in\n\
+                 System Settings, Privacy & Security.\n\
+                 It runs the game in {name}.app/Contents/MacOS/game/."
+            ),
+            format!("{name}.app/Contents/MacOS/{exe_name}"),
+            format!("{name}.app/Contents/MacOS/game"),
+        )
+    } else {
+        (
+            format!("Start {exe_name} (double-click it, or run ./{exe_name} from this folder).\nWith no arguments it runs the game in game/."),
+            exe_name.clone(),
+            "game".to_string(),
+        )
+    };
     let readme = format!(
         "{name}, made with GAY Engine\n\n\
-         Start {exe_name} (double-click it, or run ./{exe_name} from this folder).\n\
-         With no arguments it runs the game in game/. Saves go to your user data\n\
+         {start} Saves go to your user data\n\
          folder ({saves}), and files the game keeps for you to user/ beside\n\
          saves/; the game prints the exact path when it starts.\n\n\
-         {exe_name} run game --record FILE records a session, and\n\
-         {exe_name} replay game FILE plays one back.\n\n\
+         {exe} run {game} --record FILE records a session, and\n\
+         {exe} replay {game} FILE plays one back.\n\n\
          GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
          from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml); sbom.cdx.json lists the game's plugins and the\n         engine's parts as a CycloneDX SBOM.\n"
     );
@@ -209,6 +238,49 @@ fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut 
     sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::notices_yaml().as_bytes(), false)?;
     sink.file("sbom.cdx.json", crate::sbom::text(&crate::sbom::game_sbom(&o.game, false)?).as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
+}
+
+/// A macOS bundle's identifier and name: the game's `app-id` and title, from
+/// its config; a made one (as the engine makes it) when that can't be read.
+fn mac_identity(game: &Path, name: &str, notes: &mut Vec<String>) -> (String, String) {
+    match crate::game::Game::read_config(game) {
+        Ok(c) => {
+            notes.push(format!(
+                "  macOS: {name}.app is {} to the system (the game's app-id): its notifications come from it, \
+                 and changing it later asks the player to allow them again",
+                c.app_id
+            ));
+            (c.app_id, c.title)
+        }
+        Err(e) => {
+            let id = crate::notify::app_id(None, name, &mut |_| {});
+            notes.push(format!("  macOS: the game's config could not be read ({e:#}), so {name}.app is {id} to the system"));
+            (id, name.to_string())
+        }
+    }
+}
+
+/// A macOS app bundle's `Info.plist`.
+fn info_plist(exe: &str, id: &str, title: &str) -> String {
+    let x = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let (exe, id, title) = (x(exe), x(id), x(title));
+    let version = env!("CARGO_PKG_VERSION");
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+         <plist version=\"1.0\">\n<dict>\n\
+         \t<key>CFBundleDevelopmentRegion</key>\n\t<string>en</string>\n\
+         \t<key>CFBundleDisplayName</key>\n\t<string>{title}</string>\n\
+         \t<key>CFBundleExecutable</key>\n\t<string>{exe}</string>\n\
+         \t<key>CFBundleIdentifier</key>\n\t<string>{id}</string>\n\
+         \t<key>CFBundleInfoDictionaryVersion</key>\n\t<string>6.0</string>\n\
+         \t<key>CFBundleName</key>\n\t<string>{title}</string>\n\
+         \t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n\
+         \t<key>CFBundleShortVersionString</key>\n\t<string>{version}</string>\n\
+         \t<key>CFBundleVersion</key>\n\t<string>{version}</string>\n\
+         \t<key>NSHighResolutionCapable</key>\n\t<true/>\n\
+         </dict>\n</plist>\n"
+    )
 }
 
 /// The system a gay-engine binary runs on, from its first bytes.
@@ -1229,6 +1301,30 @@ mod tests {
             let readme = fs::read_to_string(out.join("README.txt")).unwrap();
             assert!(readme.contains("%APPDATA%") && readme.contains("Start gay.exe"), "{readme}");
             let _ = fs::remove_dir_all(&out);
+
+            // A macOS engine: an app bundle named after the game, with the
+            // game's app-id and title in its Info.plist and the game beside
+            // the program inside it.
+            let mac = dir.join("gay");
+            fs::write(&mac, [0xcf, 0xfa, 0xed, 0xfe, 0, 0]).unwrap();
+            let g = tmp("engine-mac-game");
+            fs::create_dir_all(&g).unwrap();
+            fs::write(g.join("main.ys"), "!ys-0\ndefn config():: {title: \"Farm & Co\", app-id: dev.example.farm}\n").unwrap();
+            let out = tmp("engine-out-mac");
+            run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", mac.to_str().unwrap()])).unwrap();
+            let app = out.join(format!("{}.app/Contents", g.file_name().unwrap().to_str().unwrap()));
+            assert_eq!(fs::read(app.join("MacOS/gay")).unwrap(), fs::read(&mac).unwrap());
+            assert!(app.join("MacOS/game/main.ys").is_file());
+            assert_eq!(fs::read_to_string(app.join("MacOS/name")).unwrap(), format!("{}\n", g.file_name().unwrap().to_str().unwrap()));
+            let plist = fs::read_to_string(app.join("Info.plist")).unwrap();
+            for want in ["<key>CFBundleIdentifier</key>\n\t<string>dev.example.farm</string>", "<string>Farm &amp; Co</string>", "<key>CFBundleExecutable</key>\n\t<string>gay</string>", "<true/>"] {
+                assert!(plist.contains(want), "{want} in {plist}");
+            }
+            assert!(out.join("README.txt").is_file() && out.join("LICENSE.txt").is_file() && !out.join("gay").exists());
+            let readme = fs::read_to_string(out.join("README.txt")).unwrap();
+            assert!(readme.contains(&format!("Open {}.app", g.file_name().unwrap().to_str().unwrap())) && readme.contains("Application Support"), "{readme}");
+            let _ = fs::remove_dir_all(&out);
+            let _ = fs::remove_dir_all(&g);
         }
         let _ = fs::remove_dir_all(&out);
         let _ = fs::remove_dir_all(&dir);

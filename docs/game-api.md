@@ -550,14 +550,23 @@ Where it is shown:
   the PC is off and is turned on more than a few minutes late. The toast and the Settings
   page that turns it off show the game's title. `"allowed"` is false where the player turned
   the game's notifications off there.
-- macOS: not yet; `ask` answers `"allowed" false`.
+- macOS, from the game's `.app` (what [`gay bundle`](sharing.md) makes for macOS): the
+  notification centre. The first `show` or `ask` asks the player to allow them (`ask`'s
+  answer comes once they chose, or `false` after 30 seconds). `"in"` of a second or more is
+  kept by macOS (`"schedule" "system"`), so it shows after the game has closed. The
+  notification and the page in System Settings that turns it off show the game's title.
+  macOS lets only an app bundle use the notification centre, and may refuse one with no
+  signature it accepts; then, and for a game run with `gay run` from a terminal, they are
+  shown with `osascript` instead: they come from Script Editor, `cancel` can't take one
+  back from the screen, and `"in"` waits while the game runs (`"schedule" "running"`).
 - Built without the `notify` feature: off, like a system without them.
 
 The system knows the game by `app-id` in `config`, a reverse-DNS name such as
 `dev.example.farm` (letters, digits and `-` in parts joined by dots, at most 128 characters).
 Without one it is `gay-engine.game.` and the title in lowercase with dashes (a title with no
 ASCII letters or digits gets a hash of it instead). Pick one before the first release and
-keep it: Windows files the player's notification setting under it.
+keep it: Windows files the player's notification setting under it, and a macOS bundle's
+`CFBundleIdentifier` is it, so macOS asks the player again when it changes.
 
 Only a live `run` (and a desktop bundle) and the browser show them; `init` may `ask` too. `replay`,
 `shot`, `test` and hosted games print `[notify] crops in 3600s: Farm | Your crops are
