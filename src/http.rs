@@ -50,6 +50,8 @@ pub const MAX_IN_FLIGHT: usize = 8;
 pub const MAX_RESPONSE: u64 = 1 << 20;
 /// An image response (`"as" "image"`) larger than this fails.
 pub const MAX_IMAGE: u64 = 8 << 20;
+/// An asset pack response (`"as" "pack"`) larger than this fails.
+pub const MAX_PACK: u64 = 32 << 20;
 /// The widest or tallest image fetched over http may be (as a `canvas`:
 /// a texture any GPU this engine runs on can hold).
 pub const MAX_IMAGE_SIDE: u32 = 4096;
@@ -187,18 +189,44 @@ pub struct Request {
     /// `"as" "image"`: the name the response's picture is drawn by
     /// (`sprite: name`), instead of a body in the answer.
     pub image: Option<String>,
+    /// `"as" "pack"`: the name the asset pack is used by (`pack://<name>/`)
+    /// and the hash it must have, if the game gave one.
+    pub pack: Option<(String, Option<String>)>,
 }
+
+/// An `"as" "pack"` response that came back with a 2xx status, before
+/// [`PACK_CHECK`] looks inside it.
+pub struct PackBytes {
+    pub name: String,
+    pub hash: Option<String>,
+    pub status: u16,
+    pub bytes: Vec<u8>,
+}
+
+/// An asset pack, checked: its name, its files (no `.gay/`) and its hash.
+pub type CheckedPack = (String, Vec<(String, Vec<u8>)>, String);
+
+/// How an `"as" "pack"` response is checked: the archive opened, its index,
+/// kind and hash checked, and the answer the game gets (src/runtime_packs.rs
+/// `check`, set by the desktop binary). Unset, such responses fail.
+pub static PACK_CHECK: std::sync::OnceLock<PackCheck> = std::sync::OnceLock::new();
+
+/// A [`PACK_CHECK`] function: the pack and the game's answer, or why not.
+pub type PackCheck = fn(PackBytes) -> Result<(CheckedPack, Value), String>;
 
 /// What a request got: the answer the game sees, and with `"as" "image"`
 /// the decoded picture, which goes to the renderer under its name.
 pub struct Answer {
     pub value: Value,
     pub image: Option<(String, crate::load_media::NetImage)>,
+    /// With `"as" "pack"`: the archive's bytes, checked when the answer
+    /// reaches the game ([`PACK_CHECK`]).
+    pub pack: Option<PackBytes>,
 }
 
 impl From<Value> for Answer {
     fn from(value: Value) -> Answer {
-        Answer { value, image: None }
+        Answer { value, image: None, pack: None }
     }
 }
 
@@ -469,16 +497,35 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
             _ => return Err(failed(format!("timeout wants seconds, more than 0 and at most {MAX_TIMEOUT}"))),
         },
     };
-    let image = match e.get("as") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(a)) if a == "body" => None,
+    let (mut image, mut pack) = (None, None);
+    match e.get("as") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(a)) if a == "body" => {}
         Some(Value::String(a)) if a == "image" => match e.get("name").and_then(Value::as_str) {
-            Some(n) if !n.is_empty() && n.len() <= MAX_IMAGE_NAME => Some(n.to_string()),
+            Some(n) if !n.is_empty() && n.len() <= MAX_IMAGE_NAME => image = Some(n.to_string()),
             _ => return Err(failed(format!("\"as\" \"image\" needs a \"name\" of 1 to {MAX_IMAGE_NAME} bytes to draw it by"))),
         },
-        Some(other) => return Err(failed(format!("\"as\" is \"image\" or \"body\", not {other}"))),
-    };
-    Ok(Request { id, post, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image })
+        Some(Value::String(a)) if a == "pack" => {
+            if cfg!(target_arch = "wasm32") {
+                return Err(failed("\"as\" \"pack\" works on the desktop only, for now"));
+            }
+            if post {
+                return Err(failed("\"as\" \"pack\" is for a get"));
+            }
+            let name = match e.get("name").and_then(Value::as_str) {
+                Some(n) if pack_name_ok(n) => n.to_string(),
+                _ => return Err(failed("\"as\" \"pack\" needs a \"name\" to use it by (pack://<name>/...): letters, digits, -, _ and ., starting with a letter or digit")),
+            };
+            let hash = match e.get("hash") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(h)) if h.starts_with("sha256-") => Some(h.clone()),
+                Some(other) => return Err(failed(format!("hash wants the pack's sha256-... (gay pkg show prints it), not {other}"))),
+            };
+            pack = Some((name, hash));
+        }
+        Some(other) => return Err(failed(format!("\"as\" is \"image\", \"pack\" or \"body\", not {other}"))),
+    }
+    Ok(Request { id, post, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image, pack })
 }
 
 /// `"form" {name value}` as an application/x-www-form-urlencoded body, in
@@ -508,6 +555,13 @@ fn form_body(form: &Value) -> Result<String, Value> {
     Ok(out.finish())
 }
 
+/// A name a pack loaded with `"as" "pack"` can have: a package name
+/// (src/package.rs `valid_name`).
+fn pack_name_ok(n: &str) -> bool {
+    let mut c = n.chars();
+    c.next().is_some_and(|f| f.is_ascii_alphanumeric()) && c.all(|ch| ch.is_ascii_alphanumeric() || "-_.".contains(ch)) && n.len() <= 64
+}
+
 /// The content type of a checked POST's body.
 pub fn content_type(req: &Request) -> &'static str {
     if req.form { "application/x-www-form-urlencoded" } else { "application/json" }
@@ -529,7 +583,7 @@ pub fn image_response(status: u16, name: &str, bytes: &[u8]) -> Answer {
             (w, h) if w > MAX_IMAGE_SIDE || h > MAX_IMAGE_SIDE => {
                 json!({"ok": false, "status": status, "error": format!("http: the image is {w} x {h}, more than {MAX_IMAGE_SIDE} a side")}).into()
             }
-            (w, h) => Answer { value: image_answer(status, name, w, h), image: Some((name.to_string(), img)) },
+            (w, h) => Answer { value: image_answer(status, name, w, h), image: Some((name.to_string(), img)), pack: None },
         },
         Err(e) => json!({"ok": false, "status": status, "error": format!("http: the image: {e}")}).into(),
     }
@@ -611,7 +665,13 @@ pub fn send(req: &Request) -> Answer {
         }
         r.send(req.body.as_deref().unwrap_or("null"))
     } else {
-        let accept = if req.image.is_some() { "image/png,image/jpeg" } else { "application/json" };
+        let accept = if req.image.is_some() {
+            "image/png,image/jpeg"
+        } else if req.pack.is_some() {
+            "application/zip,application/octet-stream"
+        } else {
+            "application/json"
+        };
         let mut r = agent.get(&req.url).header("accept", accept);
         for (k, v) in &req.headers {
             r = r.header(k, v);
@@ -621,6 +681,13 @@ pub fn send(req: &Request) -> Answer {
     match result {
         Ok(mut resp) => {
             let status = resp.status().as_u16();
+            if let Some((name, hash)) = &req.pack {
+                return match resp.body_mut().with_config().limit(MAX_PACK).read_to_vec() {
+                    Ok(bytes) if (200..300).contains(&status) => Answer { value: Value::Null, image: None, pack: Some(PackBytes { name: name.clone(), hash: hash.clone(), status, bytes }) },
+                    Ok(bytes) => answer(status, &String::from_utf8_lossy(&bytes)).into(),
+                    Err(err) => failed(format!("reading the response: {err}")).into(),
+                };
+            }
             if let Some(name) = &req.image {
                 return match resp.body_mut().with_config().limit(MAX_IMAGE).read_to_vec() {
                     Ok(bytes) => image_response(status, name, &bytes),
@@ -669,6 +736,9 @@ pub struct Http {
     /// Pictures that came back for `"as" "image"` requests, for the
     /// renderer (`Game::take_http_images`), by name.
     pub images: Vec<(String, crate::load_media::NetImage)>,
+    /// Asset packs that came back for `"as" "pack"` requests and passed
+    /// [`PACK_CHECK`], to mount (src/runtime_packs.rs).
+    pub packs: Vec<CheckedPack>,
     /// How requests go out (None: they fail).
     pub transport: Option<Box<dyn Transport>>,
     /// The game's stored secrets, by name, for headers that name one.
@@ -680,7 +750,7 @@ pub struct Http {
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default() }
+        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), packs: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default() }
     }
 }
 
@@ -695,6 +765,7 @@ impl Http {
         self.now.clear();
         self.ready.clear();
         self.images.clear();
+        self.packs.clear();
     }
 
     /// Before an update: when not live, forget what no input will answer (a
@@ -804,7 +875,21 @@ impl Http {
             self.out = self.out.saturating_sub(1);
             if generation == self.generation {
                 self.images.extend(a.image);
-                self.ready.insert(id, a.value);
+                let value = match a.pack {
+                    Some(p) => {
+                        let status = p.status;
+                        match PACK_CHECK.get().map(|check| check(p)) {
+                            Some(Ok((pack, value))) => {
+                                self.packs.push(pack);
+                                value
+                            }
+                            Some(Err(e)) => json!({"ok": false, "status": status, "error": format!("http: the pack: {e}")}),
+                            None => failed("asset packs can't be loaded here"),
+                        }
+                    }
+                    None => a.value,
+                };
+                self.ready.insert(id, value);
             }
         }
     }

@@ -13,13 +13,17 @@ pack. What exists so far:
 
 - **Packing** a scene as a cartridge, in the editor or with `gay edit --cmd`
   (this page).
-- Loading a cartridge at run time from a URL, a cartridge server on Cloudflare
-  Workers and publishing from the editor are planned
-  ([#844](https://github.com/Bogay/ysengine/issues/844),
+- **Loading** an asset pack, such as a cartridge, from a URL while a game
+  runs: `http` with `"as" "pack"` ([http](prelude/http.md#asset-packs);
+  desktop for now). Its files are then `pack://<name>/...` and its YAML
+  files come in the answer.
+- A `cart` plugin that turns a loaded cartridge into a scene to spawn, a
+  cartridge server on Cloudflare Workers and publishing from the editor are
+  planned ([#844](https://github.com/Bogay/ysengine/issues/844),
   [#845](https://github.com/Bogay/ysengine/issues/845),
-  [#846](https://github.com/Bogay/ysengine/issues/846)). Until then a game can
-  `gay pkg add` a cartridge like any package and use its files by
-  `pack://<name>/...` addresses ([Package assets](plugins.md#package-assets)).
+  [#846](https://github.com/Bogay/ysengine/issues/846)). A game can also
+  `gay pkg add` a cartridge like any package
+  ([Package assets](plugins.md#package-assets)).
 
 ## What is in a cartridge
 

@@ -33,9 +33,30 @@ pub fn split(name: &str) -> Option<(&str, &str)> {
     (ok_pack && ok_path).then_some((pack, path))
 }
 
+/// Asset packs a game loaded while running (`http` `"as" "pack"`,
+/// src/runtime_packs.rs): (game folder, name, the folder its files are in).
+static MOUNTED: std::sync::Mutex<Vec<(PathBuf, String, PathBuf)>> = std::sync::Mutex::new(Vec::new());
+
+/// Use `dir`'s files as `pack://<pack>/...` for the game in `game_dir`,
+/// in place of an earlier one of that name.
+pub fn mount(game_dir: &Path, pack: &str, dir: &Path) {
+    let mut m = MOUNTED.lock().unwrap_or_else(|e| e.into_inner());
+    m.retain(|(g, n, _)| !(g == game_dir && n == pack));
+    m.push((game_dir.to_path_buf(), pack.to_string(), dir.to_path_buf()));
+}
+
+/// The folder of a pack the game loaded while running, if any.
+pub fn mounted(game_dir: &Path, pack: &str) -> Option<PathBuf> {
+    MOUNTED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(g, n, _)| g == game_dir && n == pack).map(|(_, _, d)| d.clone())
+}
+
 /// The folder a pack's files are in, for the game in `game_dir`: its own
-/// `plugins/<pack>/`, else the built-in plugin when the game requires it.
+/// `plugins/<pack>/`, else the built-in plugin when the game requires it,
+/// else one it loaded while running.
 pub fn folder(disk: &dyn Disk, game_dir: &Path, pack: &str) -> Result<PathBuf, String> {
+    if let Some(d) = mounted(game_dir, pack) {
+        return Ok(d);
+    }
     let own = game_dir.join("plugins").join(pack);
     if disk.is_dir(&own) {
         if !wanted(disk, game_dir).0.iter().any(|w| w == pack) {
