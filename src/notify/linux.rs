@@ -44,6 +44,8 @@ pub struct DBus {
     store: Option<Option<Store>>,
     /// The session bus's id, asked once per connection.
     bus_id: Option<String>,
+    /// The game turned `login` on in this run.
+    login: bool,
 }
 
 impl DBus {
@@ -161,6 +163,15 @@ impl DBus {
 }
 
 impl Backend for DBus {
+    fn login(&mut self, on: bool, app: &App) {
+        self.login = on;
+        if let Some(store) = self.store(app)
+            && let Err(e) = store.set_login(on)
+        {
+            eprintln!("[notify] {e}");
+        }
+    }
+
     fn status(&mut self, app: &App) -> Status {
         let Some(c) = self.conn() else { return Status::NONE };
         match c.call_method(Some(DEST), PATH, Some(DEST), "GetServerInformation", &()) {
@@ -193,9 +204,10 @@ impl Backend for DBus {
             return None;
         }
         let (replaces, owner) = self.shown.get(&n.id).cloned().unwrap_or_default();
-        let store = self.store(&n.app)?;
         let w = Waiting { id: n.id.clone(), title: n.title.clone(), body: n.body.clone(), at: later::now() + secs, replaces, owner };
-        Some(store.add(w, &n.app.name).map_err(|e| format!("{} not scheduled: {e}", n.id)))
+        let login = self.login;
+        let store = self.store(&n.app)?;
+        Some(store.add(w, &n.app.name, login).map_err(|e| format!("{} not scheduled: {e}", n.id)))
     }
 
     fn close(&mut self, id: Option<&str>, app: &App) {
@@ -225,6 +237,26 @@ impl Backend for DBus {
             }
         }
     }
+}
+
+/// Ask the Background portal (inside Flatpak) to let this app run in the
+/// background, and to start `commandline` at the player's next login
+/// (`autostart`) or not. The portal may ask the player; its answer comes
+/// later, and nothing here waits for it.
+/// <https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Background.html>
+pub fn request_background(reason: &str, autostart: bool, commandline: &[String]) -> Result<(), String> {
+    let c = Builder::session().map(|b| b.method_timeout(TIMEOUT)).and_then(|b| b.build()).map_err(|e| e.to_string())?;
+    let token = format!("gay{}", std::process::id());
+    let options: HashMap<&str, Value> = HashMap::from([
+        ("handle_token", Value::from(token.as_str())),
+        ("reason", Value::from(reason)),
+        ("autostart", Value::from(autostart)),
+        ("commandline", Value::from(commandline.to_vec())),
+        ("dbus-activatable", Value::from(false)),
+    ]);
+    c.call_method(Some("org.freedesktop.portal.Desktop"), "/org/freedesktop/portal/desktop", Some("org.freedesktop.portal.Background"), "RequestBackground", &("", options))
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -277,5 +309,21 @@ mod tests {
         assert_eq!(b.unschedule(Some("crops"), &app), vec![shown[0].num], "the service that showed it is the one running");
         assert!(!store.exists(), "nothing left in the file");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Against the session's Background portal, when there is one (none in
+    /// CI): it takes the request.
+    #[test]
+    fn asks_the_background_portal() {
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+            eprintln!("skip: no session bus");
+            return;
+        }
+        let cmd = ["/app/bin/gay".to_string(), "notify-daemon".into(), "dev.example.farm".into()];
+        match request_background("Shows Farm's notifications", true, &cmd) {
+            Ok(()) => {}
+            Err(e) if e.contains("ServiceUnknown") || e.contains("was not provided") => eprintln!("skip: no portal: {e}"),
+            Err(e) => panic!("{e}"),
+        }
     }
 }

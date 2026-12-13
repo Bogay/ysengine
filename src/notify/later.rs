@@ -28,6 +28,13 @@
 //!   thread may wait for a service that is slow to answer (at most its
 //!   timeout per note).
 //!
+//! A game that turned `login` on also gets an entry that starts the daemon at
+//! the player's next login while notes wait, so the ones still waiting when
+//! the computer restarts show then ([`Login`]): an XDG autostart file,
+//! `~/.config/autostart/gay-engine-notify-<app-id>.desktop`, or inside
+//! Flatpak, where that folder isn't the player's, the Background portal's
+//! autostart. It goes once none wait or the game turns `login` off.
+//!
 //! The file also remembers what the daemon showed, with the notification
 //! service's number for each and which service gave it (the bus's id and the
 //! service's name on it, which a restarted service or a new login doesn't
@@ -89,6 +96,16 @@ pub struct Schedule {
     pub waiting: Vec<Waiting>,
     /// Oldest first.
     pub shown: Vec<Shown>,
+    /// The game turned `login` on: notes waiting at a restart show from the
+    /// next login.
+    pub login: bool,
+}
+
+impl Schedule {
+    /// Does the daemon need starting at the next login?
+    fn at_login(&self) -> bool {
+        self.login && !self.waiting.is_empty()
+    }
 }
 
 fn text(v: &Value, key: &str) -> String {
@@ -104,6 +121,7 @@ impl Schedule {
         let list = |key: &str| v.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
         Schedule {
             app_name: text(v, "app"),
+            login: v.get("login").and_then(Value::as_bool).unwrap_or(false),
             waiting: list("waiting")
                 .iter()
                 .filter_map(|w| {
@@ -126,6 +144,7 @@ impl Schedule {
         json!({
             "version": 1,
             "app": self.app_name,
+            "login": self.login,
             "waiting": self.waiting.iter().map(|w| json!({"id": w.id, "title": w.title, "body": w.body, "at": w.at, "replaces": w.replaces, "owner": w.owner})).collect::<Vec<_>>(),
             "shown": self.shown.iter().map(|s| json!({"id": s.id, "num": s.num, "owner": s.owner})).collect::<Vec<_>>(),
         })
@@ -197,6 +216,31 @@ fn dir_from(env: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
     Some(base.join("gay-engine").join("notify"))
 }
 
+/// How the daemon starts at the next login.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Login {
+    /// An XDG autostart file in this folder (`$XDG_CONFIG_HOME/autostart`,
+    /// else `~/.config/autostart`).
+    Autostart(PathBuf),
+    /// The Background portal (inside Flatpak).
+    Portal,
+    /// Neither: no home folder.
+    None,
+}
+
+impl Login {
+    fn here() -> Login {
+        if std::path::Path::new("/.flatpak-info").exists() {
+            return Login::Portal;
+        }
+        let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from).filter(|p| p.is_absolute());
+        match env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config"))) {
+            Some(c) => Login::Autostart(c.join("autostart")),
+            None => Login::None,
+        }
+    }
+}
+
 /// One game's schedule file and locks.
 #[derive(Debug, Clone)]
 pub struct Store {
@@ -204,6 +248,7 @@ pub struct Store {
     id: String,
     /// Starts the daemon (a no-op in tests).
     start: fn(&Store) -> Result<(), String>,
+    login: Login,
 }
 
 impl Store {
@@ -213,12 +258,12 @@ impl Store {
         if !super::valid_app_id(app_id) {
             return None;
         }
-        Some(Store { dir: dir()?, id: app_id.to_string(), start: spawn })
+        Some(Store { dir: dir()?, id: app_id.to_string(), start: spawn, login: Login::here() })
     }
 
     #[cfg(test)]
     pub fn in_dir(dir: &std::path::Path, app_id: &str) -> Store {
-        Store { dir: dir.to_path_buf(), id: app_id.to_string(), start: |_| Ok(()) }
+        Store { dir: dir.to_path_buf(), id: app_id.to_string(), start: |_| Ok(()), login: Login::Autostart(dir.join("autostart")) }
     }
 
     fn path(&self, ext: &str) -> PathBuf {
@@ -280,16 +325,67 @@ impl Store {
         let r = f(&mut s);
         if s != before {
             self.write(&s)?;
+            if s.at_login() != before.at_login() {
+                self.at_login(&s);
+            }
         }
         then(&r);
         Ok(r)
     }
 
+    /// The autostart file's path.
+    fn autostart(&self) -> Option<PathBuf> {
+        match &self.login {
+            Login::Autostart(dir) => Some(dir.join(format!("gay-engine-notify-{}.desktop", self.id))),
+            _ => None,
+        }
+    }
+
+    /// Add or take away what starts the daemon at the next login, as `s`
+    /// needs. A failure is said and otherwise changes nothing: the notes
+    /// still show while the player stays logged in.
+    fn at_login(&self, s: &Schedule) {
+        let on = s.at_login();
+        let r = match (&self.login, self.autostart()) {
+            (Login::Autostart(dir), Some(path)) if on => {
+                std::env::current_exe().and_then(|exe| {
+                    std::fs::create_dir_all(dir)?;
+                    let tmp = path.with_extension("desktop.tmp");
+                    std::fs::write(&tmp, desktop_entry(&exe, &self.id, &s.app_name))?;
+                    std::fs::rename(&tmp, &path)
+                })
+            }
+            (Login::Autostart(_), Some(path)) => match std::fs::remove_file(path) {
+                Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            },
+            (Login::Portal, _) => std::env::current_exe().and_then(|exe| {
+                let reason = format!("Shows {}'s notifications that wait after a restart", s.app_name);
+                let cmd = [exe.to_string_lossy().into_owned(), "notify-daemon".into(), self.id.clone()];
+                super::linux::request_background(&reason, on, &cmd).map_err(io::Error::other)
+            }),
+            _ => Ok(()),
+        };
+        if let Err(e) = r {
+            eprintln!("[notify] can't {} the notifications at login: {e}", if on { "turn on" } else { "turn off" });
+        }
+    }
+
+    /// Turn `login` on or off for this game.
+    pub fn set_login(&self, on: bool) -> Result<(), String> {
+        if !self.exists() && on {
+            return Ok(()); // nothing waits: the next add says it
+        }
+        self.edit(|s| s.login = on).map_err(|e| e.to_string())
+    }
+
     /// Add `w` (replacing a waiting note with its id) for the game titled
-    /// `app_name`, and start the daemon if none runs.
-    pub fn add(&self, w: Waiting, app_name: &str) -> Result<(), String> {
+    /// `app_name`, with `login` as the game has it, and start the daemon if
+    /// none runs.
+    pub fn add(&self, w: Waiting, app_name: &str, login: bool) -> Result<(), String> {
         self.edit(|s| {
             s.app_name = app_name.to_string();
+            s.login = login;
             s.waiting.retain(|x| x.id != w.id);
             if s.waiting.len() >= super::MAX_WAITING {
                 return Err(format!("{} already wait", super::MAX_WAITING));
@@ -303,7 +399,8 @@ impl Store {
     }
 
     /// Start the daemon if notes wait and none runs (the game ran again
-    /// after a restart of the computer).
+    /// after a restart of the computer), and write the autostart file again
+    /// (the game may have moved).
     pub fn resume(&self) {
         if self.exists()
             && let Err(e) = self.edit(|s| {
@@ -311,6 +408,9 @@ impl Store {
                     && let Err(e) = self.start_if_stopped()
                 {
                     eprintln!("[notify] {e}");
+                }
+                if s.at_login() && matches!(self.login, Login::Autostart(_)) {
+                    self.at_login(s);
                 }
             })
         {
@@ -335,6 +435,37 @@ impl Store {
         let m = std::fs::metadata(self.path("json")).ok()?;
         Some((m.ino(), m.modified().ok()?, m.ctime(), m.ctime_nsec(), m.len()))
     }
+}
+
+/// The autostart file that starts `exe notify-daemon <id>` at login, for the
+/// game titled `title`.
+/// <https://specifications.freedesktop.org/desktop-entry-spec/latest/exec-variables.html>
+fn desktop_entry(exe: &std::path::Path, id: &str, title: &str) -> String {
+    // A value is one line; `\` and the line breaks are escaped.
+    let value = |v: &str| v.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t");
+    // Exec: the program's path quoted, with `"`, `` ` ``, `$` and `\`
+    // escaped inside the quotes and `%` doubled; then escaped as a value.
+    let exe = exe.to_string_lossy();
+    let mut quoted = String::from('"');
+    for c in exe.chars() {
+        match c {
+            '"' | '`' | '$' | '\\' => {
+                quoted.push('\\');
+                quoted.push(c);
+            }
+            '%' => quoted.push_str("%%"),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    let title = if title.trim().is_empty() { id } else { title };
+    format!(
+        "[Desktop Entry]\nType=Application\nName={}\nComment={}\nExec={} notify-daemon {id}\nTryExec={}\nNoDisplay=true\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        value(&format!("{title} notifications")),
+        value(&format!("Shows {title}'s notifications that wait after a restart")),
+        value(&quoted),
+        value(&exe),
+    )
 }
 
 /// Start `gay notify-daemon <app-id>` from this program, in a process group
@@ -478,6 +609,7 @@ mod tests {
             // "old" came due more than a day ago (the computer was off).
             waiting: vec![waiting("due", now - 5.0), waiting("later", now + 60.0), waiting("old", now - STALE - 1.0), waiting("fails", now)],
             shown: vec![],
+            login: false,
         };
         s.remember("due", 7, "bus :1.5".into());
         s.waiting[1].replaces = 4;
@@ -507,17 +639,17 @@ mod tests {
         let d = tmp("file");
         let store = Store::in_dir(&d, "dev.example.farm");
         assert!(!store.exists());
-        store.add(waiting("crops", 10.0), "Farm").unwrap();
-        store.add(Waiting { body: "Replaced".into(), ..waiting("crops", 20.0) }, "Farm").unwrap();
+        store.add(waiting("crops", 10.0), "Farm", false).unwrap();
+        store.add(Waiting { body: "Replaced".into(), ..waiting("crops", 20.0) }, "Farm", false).unwrap();
         let s = store.read().unwrap();
         assert_eq!(s.app_name, "Farm");
         assert_eq!(s.waiting, vec![Waiting { body: "Replaced".into(), ..waiting("crops", 20.0) }]);
         assert_eq!(Schedule::from_json(&s.to_json()), s, "it reads back what it wrote");
         for i in 1..super::super::MAX_WAITING {
-            store.add(waiting(&format!("n{i}"), 1.0), "Farm").unwrap();
+            store.add(waiting(&format!("n{i}"), 1.0), "Farm", false).unwrap();
         }
-        assert!(store.add(waiting("one-too-many", 1.0), "Farm").is_err());
-        store.add(waiting("crops", 30.0), "Farm").expect("replacing one isn't one more");
+        assert!(store.add(waiting("one-too-many", 1.0), "Farm", false).is_err());
+        store.add(waiting("crops", 30.0), "Farm", false).expect("replacing one isn't one more");
         store.edit(|s| s.waiting.clear()).unwrap();
         assert!(!store.exists(), "an empty schedule leaves no file");
         std::fs::write(d.join("dev.example.farm.json"), "not json").unwrap();
@@ -548,7 +680,7 @@ mod tests {
         };
         let lock = store.lock_file("lock").unwrap();
         lock.lock().unwrap(); // a daemon runs
-        store.add(waiting("a", now() + 0.2), "Farm").unwrap();
+        store.add(waiting("a", now() + 0.2), "Farm", false).unwrap();
         assert_eq!(STARTS.load(std::sync::atomic::Ordering::SeqCst), 0);
 
         // The daemon shows it, gives up its lock and stops.
@@ -567,14 +699,14 @@ mod tests {
         assert!(s.waiting.is_empty() && s.shown.len() == 1);
 
         // With no daemon, adding one starts it, and so does the game running again.
-        store.add(waiting("b", now() + 60.0), "Farm").unwrap();
+        store.add(waiting("b", now() + 60.0), "Farm", false).unwrap();
         assert_eq!(STARTS.load(std::sync::atomic::Ordering::SeqCst), 1);
         store.resume();
         assert_eq!(STARTS.load(std::sync::atomic::Ordering::SeqCst), 2);
 
         // One that can't start leaves the note to the engine.
         store.start = |_| Err("no program".into());
-        assert!(store.add(waiting("c", now() + 60.0), "Farm").is_err());
+        assert!(store.add(waiting("c", now() + 60.0), "Farm", false).is_err());
         assert_eq!(store.read().unwrap().waiting.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["b"]);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -583,8 +715,8 @@ mod tests {
     fn a_cancel_while_the_daemon_waits_wins() {
         let d = tmp("cancel");
         let store = Store::in_dir(&d, "dev.example.farm");
-        store.add(waiting("a", now() + 1.5), "Farm").unwrap();
-        store.add(waiting("b", now() + 1.5), "Farm").unwrap();
+        store.add(waiting("a", now() + 1.5), "Farm", false).unwrap();
+        store.add(waiting("b", now() + 1.5), "Farm", false).unwrap();
         let lock = store.lock_file("lock").unwrap();
         lock.lock().unwrap();
         let s2 = store.clone();
@@ -611,7 +743,7 @@ mod tests {
     fn a_daemon_that_cant_write_the_file_stops_instead_of_showing_again() {
         let d = tmp("unwritable");
         let store = Store::in_dir(&d, "dev.example.farm");
-        store.add(waiting("a", now() - 1.0), "Farm").unwrap();
+        store.add(waiting("a", now() - 1.0), "Farm", false).unwrap();
         std::fs::create_dir_all(d.join("dev.example.farm.json.tmp")).unwrap();
         let lock = store.lock_file("lock").unwrap();
         lock.lock().unwrap();
@@ -633,12 +765,49 @@ mod tests {
     fn a_daemon_whose_session_ended_stops_and_leaves_the_notes() {
         let d = tmp("gone");
         let store = Store::in_dir(&d, "dev.example.farm");
-        store.add(waiting("a", now() + 600.0), "Farm").unwrap();
+        store.add(waiting("a", now() + 600.0), "Farm", false).unwrap();
         let lock = store.lock_file("lock").unwrap();
         lock.lock().unwrap();
         run(&store, &lock, &mut |_, _| unreachable!(), &|| true);
         assert_eq!(store.read().unwrap().waiting.len(), 1);
         assert!(store.lock_file("lock").unwrap().try_lock().is_ok(), "its lock is free for the next one");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn login_adds_an_autostart_file_while_notes_wait() {
+        let d = tmp("login");
+        let store = Store::in_dir(&d, "dev.example.farm");
+        let entry = d.join("autostart/gay-engine-notify-dev.example.farm.desktop");
+        store.add(waiting("a", now() + 60.0), "Farm", false).unwrap();
+        assert!(!entry.exists(), "off at first");
+        store.set_login(true).unwrap();
+        let text = std::fs::read_to_string(&entry).unwrap();
+        assert!(text.starts_with("[Desktop Entry]\nType=Application\nName=Farm notifications\n"), "{text}");
+        assert!(text.contains(" notify-daemon dev.example.farm\n") && text.contains("\nTryExec=/"), "{text}");
+        store.add(waiting("b", now() + 60.0), "Farm", true).unwrap();
+        store.edit(|s| s.waiting.retain(|w| w.id != "a")).unwrap();
+        assert!(entry.exists(), "one still waits");
+        store.set_login(false).unwrap();
+        assert!(!entry.exists(), "turned off");
+        store.add(waiting("c", now() + 60.0), "Farm", true).unwrap();
+        assert!(entry.exists());
+        // The daemon shows the last ones: the file goes with them.
+        store.edit(|s| tick(s, now() + 61.0, &mut |_, _| Ok((1, String::new())))).unwrap();
+        assert!(!entry.exists(), "none wait");
+        // Turning it on with nothing waiting writes nothing.
+        store.set_login(true).unwrap();
+        assert!(!entry.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn autostart_entries_quote_the_program() {
+        let e = desktop_entry(std::path::Path::new("/opt/My Game/50% \"off\"/$gay\\x"), "dev.example.farm", "Farm\nDays");
+        assert_eq!(
+            e,
+            "[Desktop Entry]\nType=Application\nName=Farm\\nDays notifications\nComment=Shows Farm\\nDays's notifications that wait after a restart\nExec=\"/opt/My Game/50%% \\\\\"off\\\\\"/\\\\$gay\\\\\\\\x\" notify-daemon dev.example.farm\nTryExec=/opt/My Game/50% \"off\"/$gay\\\\x\nNoDisplay=true\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+        );
+        assert!(desktop_entry(std::path::Path::new("/g"), "dev.example.farm", " ").contains("Name=dev.example.farm notifications\n"));
     }
 }

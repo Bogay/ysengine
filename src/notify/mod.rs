@@ -7,6 +7,7 @@
 //! - {notify: show, id: crops, title: Farm, body: "...", in: 3600} # an hour from now
 //! - {notify: cancel, id: crops}  # a waiting one, and the one shown; no id: all of them
 //! - {notify: ask}                # a later input.notify = {allowed: true, schedule: running}
+//! - {notify: login, on: true}     # Linux: ones waiting at a restart show from the next login
 //! ```
 //!
 //! - `id` names a notification: showing or scheduling the same id again
@@ -16,6 +17,10 @@
 //!   them) and `schedule`, how `in` works here: `system` (the system shows it
 //!   even after the game closes), `running` (only while the game runs; one
 //!   still waiting when it closes is dropped) or `none`.
+//! - `login` (`on`: true or false, off at first in each run) lets ones that
+//!   still wait when the computer restarts show from the player's next login,
+//!   where only an entry the engine adds can do that (Linux and the BSDs);
+//!   elsewhere it changes nothing.
 //!
 //! Determinism: games never read the clock, and only the `ask` answer comes
 //! back, as input, so `--record` writes it and `replay` and `test` play it
@@ -138,6 +143,8 @@ pub enum Op {
     Cancel { id: Option<String> },
     /// Ask what this system allows.
     Ask,
+    /// Let waiting ones show from the next login, or stop that.
+    Login { on: bool },
 }
 
 fn text(e: &Value, key: &str, max: usize) -> Result<String, String> {
@@ -179,7 +186,11 @@ pub fn check(e: &Value, app: &str, app_id: &str) -> Result<Op, String> {
         }
         "cancel" => Ok(Op::Cancel { id: id_of(e)? }),
         "ask" => Ok(Op::Ask),
-        _ => Err(format!("notify: {op:?} is not show, cancel or ask")),
+        "login" => match e.get("on") {
+            Some(Value::Bool(on)) => Ok(Op::Login { on: *on }),
+            v => Err(format!("notify: login wants on: true or false, not {}", v.unwrap_or(&Value::Null))),
+        },
+        _ => Err(format!("notify: {op:?} is not show, cancel, ask or login")),
     }
 }
 
@@ -228,6 +239,11 @@ pub trait Backend: Send {
     /// Take back the one shown or scheduled with this id (or all, for
     /// None), where the system lets a program do that.
     fn close(&mut self, id: Option<&str>, app: &App);
+    /// Let ones the system keeps show from the next login after a restart
+    /// (where that takes the engine's doing), or stop that.
+    fn login(&mut self, on: bool, app: &App) {
+        let _ = (on, app);
+    }
 }
 
 /// The backend for this system, if it has one.
@@ -260,6 +276,7 @@ enum Cmd {
     Cancel(Option<String>, App),
     /// Ask, for the answer numbered this ([`Notify::asking`]).
     Ask(App, u64),
+    Login(bool, App),
 }
 
 /// The notify thread: shows notifications and keeps the waiting ones until
@@ -315,6 +332,7 @@ fn worker(mut b: Box<dyn Backend>, rx: Receiver<Cmd>, answers: Sender<(u64, Valu
             Ok(Cmd::Ask(app, n)) => {
                 let _ = answers.send((n, b.status(&app).answer()));
             }
+            Ok(Cmd::Login(on, app)) => b.login(on, &app),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -420,6 +438,7 @@ impl Notify {
                 Op::Show { note, in_secs } if *in_secs > 0.0 => println!("[notify] {} in {in_secs}s: {} | {}", note.id, note.title, note.body),
                 Op::Show { note, .. } => println!("[notify] {}: {} | {}", note.id, note.title, note.body),
                 Op::Cancel { id } => println!("[notify] cancel {}", id.as_deref().unwrap_or("all")),
+                Op::Login { on } => println!("[notify] login {}", if *on { "on" } else { "off" }),
                 Op::Ask if self.mode == Mode::Off => {
                     let mut v = Status::NONE.answer();
                     v["off"] = true.into();
@@ -434,7 +453,7 @@ impl Notify {
             match a {
                 Op::Ask => self.ready = Some(Status::NONE.answer()),
                 Op::Show { note, .. } => eprintln!("[notify] notifications aren't supported here yet: {} not shown", note.id),
-                Op::Cancel { .. } => {}
+                Op::Cancel { .. } | Op::Login { .. } => {}
             }
             return;
         };
@@ -442,6 +461,7 @@ impl Notify {
             Op::Show { note, in_secs } => Cmd::Show(note, in_secs),
             Op::Cancel { id } => Cmd::Cancel(id, app),
             Op::Ask => Cmd::Ask(app, asking),
+            Op::Login { on } => Cmd::Login(on, app),
         };
         let is_ask = matches!(cmd, Cmd::Ask(..));
         if to.send(cmd).is_err() {
@@ -511,6 +531,8 @@ mod tests {
         assert_eq!(c(json!({"notify": "cancel"})), Ok(Op::Cancel { id: None }));
         assert_eq!(c(json!({"notify": "cancel", "id": "a"})), Ok(Op::Cancel { id: Some("a".into()) }));
         assert_eq!(c(json!({"notify": "ask"})), Ok(Op::Ask));
+        assert_eq!(c(json!({"notify": "login", "on": true})), Ok(Op::Login { on: true }));
+        assert_eq!(c(json!({"notify": "login", "on": false})), Ok(Op::Login { on: false }));
         for bad in [
             json!({"notify": "show"}),
             json!({"notify": "show", "title": "x", "in": -1}),
@@ -521,6 +543,8 @@ mod tests {
             json!({"notify": "show", "title": "x", "id": 4}),
             json!({"notify": "show", "title": "x", "id": "i".repeat(MAX_ID + 1)}),
             json!({"notify": "toast"}),
+            json!({"notify": "login"}),
+            json!({"notify": "login", "on": "yes"}),
         ] {
             assert!(c(bad.clone()).is_err(), "{bad}");
         }
