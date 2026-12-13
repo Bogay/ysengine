@@ -239,14 +239,39 @@ impl Backend for DBus {
     }
 }
 
+/// The portal's answer to [`request_background`]: 0 when it was granted
+/// (1 the player said no, 2 another failure), and whether autostart is on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Answer {
+    pub code: u32,
+    pub autostart: bool,
+}
+
 /// Ask the Background portal (inside Flatpak) to let this app run in the
 /// background, and to start `commandline` at the player's next login
-/// (`autostart`) or not. The portal may ask the player; its answer comes
-/// later, and nothing here waits for it.
+/// (`autostart`) or not. The portal may ask the player first, and drops the
+/// question if the asker leaves the bus, so a thread keeps this connection
+/// and waits for the answer; it ends with the answer (None if the bus went
+/// away first).
 /// <https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Background.html>
-pub fn request_background(reason: &str, autostart: bool, commandline: &[String]) -> Result<(), String> {
-    let c = Builder::session().map(|b| b.method_timeout(TIMEOUT)).and_then(|b| b.build()).map_err(|e| e.to_string())?;
-    let token = format!("gay{}", std::process::id());
+pub fn request_background(reason: &str, autostart: bool, commandline: &[String]) -> Result<std::thread::JoinHandle<Option<Answer>>, String> {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let e = |e: zbus::Error| e.to_string();
+    let c = Builder::session().map(|b| b.method_timeout(TIMEOUT)).and_then(|b| b.build()).map_err(e)?;
+    let token = format!("gay{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    // Where the answer comes from, listened to before asking so it can't be
+    // missed.
+    let sender = c.unique_name().ok_or("no name on the session bus")?.trim_start_matches(':').replace('.', "_");
+    let path = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.portal.Request")
+        .and_then(|b| b.member("Response"))
+        .and_then(|b| b.path(path))
+        .map_err(e)?
+        .build();
+    let answers = zbus::blocking::MessageIterator::for_match_rule(rule, &c, Some(1)).map_err(e)?;
     let options: HashMap<&str, Value> = HashMap::from([
         ("handle_token", Value::from(token.as_str())),
         ("reason", Value::from(reason)),
@@ -255,7 +280,17 @@ pub fn request_background(reason: &str, autostart: bool, commandline: &[String])
         ("dbus-activatable", Value::from(false)),
     ]);
     c.call_method(Some("org.freedesktop.portal.Desktop"), "/org/freedesktop/portal/desktop", Some("org.freedesktop.portal.Background"), "RequestBackground", &("", options))
-        .map(|_| ())
+        .map_err(e)?;
+    std::thread::Builder::new()
+        .name("notify-portal".into())
+        .spawn(move || {
+            let _keep = c;
+            answers.filter_map(Result::ok).find_map(|m| {
+                let (code, results) = m.body().deserialize::<(u32, HashMap<String, zbus::zvariant::OwnedValue>)>().ok()?;
+                let autostart = results.get("autostart").and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false);
+                Some(Answer { code, autostart })
+            })
+        })
         .map_err(|e| e.to_string())
 }
 
@@ -311,19 +346,66 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Against the session's Background portal, when there is one (none in
-    /// CI): it takes the request.
-    #[test]
-    fn asks_the_background_portal() {
-        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
-            eprintln!("skip: no session bus");
-            return;
-        }
-        let cmd = ["/app/bin/gay".to_string(), "notify-daemon".into(), "dev.example.farm".into()];
-        match request_background("Shows Farm's notifications", true, &cmd) {
-            Ok(()) => {}
-            Err(e) if e.contains("ServiceUnknown") || e.contains("was not provided") => eprintln!("skip: no portal: {e}"),
-            Err(e) => panic!("{e}"),
+    /// A stand-in Background portal on the session bus, which keeps what it
+    /// was asked and answers as the real one does. None when the bus has no
+    /// room for it (no bus, or a real portal: never asked from a test).
+    type Asked = std::sync::Arc<std::sync::Mutex<Vec<HashMap<String, String>>>>;
+
+    struct FakePortal {
+        asked: Asked,
+        answer: u32,
+    }
+
+    #[zbus::interface(name = "org.freedesktop.portal.Background")]
+    impl FakePortal {
+        async fn request_background(
+            &self,
+            #[zbus(header)] header: zbus::message::Header<'_>,
+            #[zbus(connection)] conn: &zbus::Connection,
+            _parent: String,
+            options: HashMap<String, zbus::zvariant::OwnedValue>,
+        ) -> zbus::zvariant::OwnedObjectPath {
+            let shown = options.iter().map(|(k, v)| (k.clone(), format!("{:?}", **v))).collect();
+            self.asked.lock().unwrap().push(shown);
+            let sender = header.sender().map(|s| s.trim_start_matches(':').replace('.', "_")).unwrap_or_default();
+            let token = options.get("handle_token").and_then(|v| v.downcast_ref::<String>().ok()).unwrap_or_default();
+            let autostart = options.get("autostart").and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false);
+            let path = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
+            let results: HashMap<&str, Value> = HashMap::from([("background", Value::from(self.answer == 0)), ("autostart", Value::from(self.answer == 0 && autostart))]);
+            let _ = conn.emit_signal(header.sender().map(|s| s.as_str()), path.as_str(), "org.freedesktop.portal.Request", "Response", &(self.answer, results)).await;
+            zbus::zvariant::OwnedObjectPath::try_from(path).unwrap()
         }
     }
+
+    fn fake_portal(answer: u32) -> Option<(Connection, Asked)> {
+        use zbus::fdo::{RequestNameFlags, RequestNameReply};
+        std::env::var_os("DBUS_SESSION_BUS_ADDRESS")?;
+        let asked = Asked::default();
+        let c = Builder::session().ok()?.serve_at("/org/freedesktop/portal/desktop", FakePortal { asked: std::sync::Arc::clone(&asked), answer }).ok()?.build().ok()?;
+        match c.request_name_with_flags("org.freedesktop.portal.Desktop", RequestNameFlags::DoNotQueue.into()) {
+            Ok(RequestNameReply::PrimaryOwner) => Some((c, asked)),
+            _ => None,
+        }
+    }
+
+    /// Against a stand-in portal on a private bus (`dbus-run-session`); a
+    /// desktop's real portal is left alone.
+    #[test]
+    fn asks_the_background_portal_and_hears_its_answer() {
+        let Some((portal, asked)) = fake_portal(0) else {
+            eprintln!("skip: no private session bus");
+            return;
+        };
+        let cmd = ["/app/bin/gay".to_string(), "notify-daemon".into(), "dev.example.farm".into()];
+        let answer = request_background("Shows Farm's notifications", true, &cmd).unwrap().join().unwrap();
+        assert_eq!(answer, Some(Answer { code: 0, autostart: true }));
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0]["autostart"].contains("true"), "{:?}", asked[0]);
+        assert!(asked[0]["commandline"].contains("notify-daemon") && asked[0]["commandline"].contains("dev.example.farm"), "{:?}", asked[0]);
+        assert!(asked[0]["reason"].contains("Farm"));
+        assert!(asked[0].contains_key("handle_token"));
+        drop(portal);
+    }
+
 }

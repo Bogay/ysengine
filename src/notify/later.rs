@@ -31,7 +31,7 @@
 //! A game that turned `login` on also gets an entry that starts the daemon at
 //! the player's next login while notes wait, so the ones still waiting when
 //! the computer restarts show then ([`Login`]): an XDG autostart file,
-//! `~/.config/autostart/gay-engine-notify-<app-id>.desktop`, or inside
+//! `$XDG_CONFIG_HOME/autostart/gay-engine-notify-<app-id>.desktop`, or inside
 //! Flatpak, where that folder isn't the player's, the Background portal's
 //! autostart. It goes once none wait or the game turns `login` off.
 //!
@@ -325,9 +325,11 @@ impl Store {
         let r = f(&mut s);
         if s != before {
             self.write(&s)?;
-            if s.at_login() != before.at_login() {
-                self.at_login(&s);
-            }
+        }
+        // Also when the file was lost or spoiled under an entry that is
+        // still there.
+        if s.at_login() != before.at_login() || (!s.at_login() && self.autostart().is_some_and(|p| p.exists())) {
+            self.at_login(&s);
         }
         then(&r);
         Ok(r)
@@ -347,28 +349,43 @@ impl Store {
     fn at_login(&self, s: &Schedule) {
         let on = s.at_login();
         let r = match (&self.login, self.autostart()) {
-            (Login::Autostart(dir), Some(path)) if on => {
-                std::env::current_exe().and_then(|exe| {
-                    std::fs::create_dir_all(dir)?;
-                    let tmp = path.with_extension("desktop.tmp");
-                    std::fs::write(&tmp, desktop_entry(&exe, &self.id, &s.app_name))?;
-                    std::fs::rename(&tmp, &path)
-                })
-            }
+            (Login::Autostart(dir), Some(path)) if on => program().and_then(|exe| {
+                std::fs::create_dir_all(dir)?;
+                let tmp = path.with_extension("desktop.tmp");
+                std::fs::write(&tmp, desktop_entry(&exe, &self.id, &s.app_name))?;
+                std::fs::rename(&tmp, &path)
+            }),
             (Login::Autostart(_), Some(path)) => match std::fs::remove_file(path) {
                 Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
                 _ => Ok(()),
             },
-            (Login::Portal, _) => std::env::current_exe().and_then(|exe| {
-                let reason = format!("Shows {}'s notifications that wait after a restart", s.app_name);
-                let cmd = [exe.to_string_lossy().into_owned(), "notify-daemon".into(), self.id.clone()];
-                super::linux::request_background(&reason, on, &cmd).map_err(io::Error::other)
-            }),
+            (Login::Portal, _) => self.ask_portal(&s.app_name, on),
             _ => Ok(()),
         };
         if let Err(e) = r {
             eprintln!("[notify] can't {} the notifications at login: {e}", if on { "turn on" } else { "turn off" });
         }
+    }
+
+    /// Ask the Background portal to start the daemon at login, or not. The
+    /// portal may ask the player; a thread waits for the answer and says a
+    /// refusal, and [`settle`] waits a little for it before the daemon ends.
+    fn ask_portal(&self, app_name: &str, on: bool) -> io::Result<()> {
+        // Off needs no program: a path that can't be used must not keep an
+        // old entry on.
+        let exe = if on { program()? } else { std::env::current_exe().map(|p| p.to_string_lossy().into_owned())? };
+        let title = if app_name.trim().is_empty() { self.id.as_str() } else { app_name };
+        let reason = format!("Shows {title}'s notifications that wait after a restart");
+        // `--login` tells the daemon the portal started it.
+        let cmd = [exe, "notify-daemon".into(), self.id.clone(), "--login".into()];
+        let asked = super::linux::request_background(&reason, on, &cmd).map_err(io::Error::other)?;
+        let said = std::thread::spawn(move || match asked.join().ok().flatten() {
+            Some(a) if a.code != 0 => eprintln!("[notify] the notifications at login were not allowed (the portal answered {})", a.code),
+            Some(a) if on && !a.autostart => eprintln!("[notify] the notifications at login were not allowed"),
+            _ => {}
+        });
+        PORTAL.lock().unwrap_or_else(|e| e.into_inner()).push(said);
+        Ok(())
     }
 
     /// Turn `login` on or off for this game.
@@ -400,7 +417,8 @@ impl Store {
 
     /// Start the daemon if notes wait and none runs (the game ran again
     /// after a restart of the computer), and write the autostart file again
-    /// (the game may have moved).
+    /// (the game may have moved) or ask the portal again (it may have
+    /// dropped the question).
     pub fn resume(&self) {
         if self.exists()
             && let Err(e) = self.edit(|s| {
@@ -409,7 +427,7 @@ impl Store {
                 {
                     eprintln!("[notify] {e}");
                 }
-                if s.at_login() && matches!(self.login, Login::Autostart(_)) {
+                if s.at_login() {
                     self.at_login(s);
                 }
             })
@@ -437,15 +455,46 @@ impl Store {
     }
 }
 
+/// What the portal threads that still wait for an answer will say.
+static PORTAL: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
+
+/// Wait a little for the portal's answers, so a daemon that ends doesn't
+/// take its questions with it.
+pub fn settle() {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let waiting = std::mem::take(&mut *PORTAL.lock().unwrap_or_else(|e| e.into_inner()));
+    for t in waiting {
+        while !t.is_finished() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if t.is_finished() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// This program's path, as a login entry can start it: a program replaced
+/// while it runs (an update) is named by its old path, which the new one
+/// usually has; a path that isn't UTF-8 or has a `%` in it (which desktops
+/// don't start, though the spec allows it) can't be used.
+fn program() -> io::Result<String> {
+    let exe = std::env::current_exe()?;
+    let exe = exe.to_str().ok_or_else(|| io::Error::other("the game's path is not UTF-8"))?;
+    let exe = exe.strip_suffix(" (deleted)").filter(|p| std::path::Path::new(p).exists()).unwrap_or(exe);
+    if exe.contains('%') {
+        return Err(io::Error::other("the game's path has a % in it, which desktops don't start"));
+    }
+    Ok(exe.to_string())
+}
+
 /// The autostart file that starts `exe notify-daemon <id>` at login, for the
 /// game titled `title`.
 /// <https://specifications.freedesktop.org/desktop-entry-spec/latest/exec-variables.html>
-fn desktop_entry(exe: &std::path::Path, id: &str, title: &str) -> String {
+fn desktop_entry(exe: &str, id: &str, title: &str) -> String {
     // A value is one line; `\` and the line breaks are escaped.
     let value = |v: &str| v.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t");
     // Exec: the program's path quoted, with `"`, `` ` ``, `$` and `\`
     // escaped inside the quotes and `%` doubled; then escaped as a value.
-    let exe = exe.to_string_lossy();
     let mut quoted = String::from('"');
     for c in exe.chars() {
         match c {
@@ -464,7 +513,7 @@ fn desktop_entry(exe: &std::path::Path, id: &str, title: &str) -> String {
         value(&format!("{title} notifications")),
         value(&format!("Shows {title}'s notifications that wait after a restart")),
         value(&quoted),
-        value(&exe),
+        value(exe),
     )
 }
 
@@ -500,8 +549,9 @@ fn spawn(store: &Store) -> Result<(), String> {
 /// time, then stop.
 pub fn daemon(mut args: impl Iterator<Item = String>) -> anyhow::Result<()> {
     let id = args.next().unwrap_or_default();
+    let from_login = args.next().as_deref() == Some("--login");
     let Some(store) = Store::for_app(&id) else {
-        anyhow::bail!("usage: gay notify-daemon <app-id> (a reverse-DNS name, and a HOME to keep the schedule in)");
+        anyhow::bail!("usage: gay notify-daemon <app-id> [--login] (a reverse-DNS name, and a HOME to keep the schedule in)");
     };
     let lock = store.lock_file("lock")?;
     match lock.try_lock() {
@@ -531,6 +581,17 @@ pub fn daemon(mut args: impl Iterator<Item = String>) -> anyhow::Result<()> {
         },
         &|| gone.get(),
     );
+    // Started by the portal at login with nothing to show (the file was lost
+    // or spoiled, so no edit turned it off): take its autostart back. It
+    // allowed this already, so the player isn't asked.
+    if from_login && store.login == Login::Portal {
+        let _ = store.edit_then(|s| s.at_login(), |on| {
+            if !*on && let Err(e) = store.ask_portal("", false) {
+                eprintln!("[notify] can't turn off the notifications at login: {e}");
+            }
+        });
+    }
+    settle();
     Ok(())
 }
 
@@ -798,16 +859,27 @@ mod tests {
         // Turning it on with nothing waiting writes nothing.
         store.set_login(true).unwrap();
         assert!(!entry.exists());
+        // A schedule file lost or spoiled under the entry: the next edit
+        // (the daemon at login, or the game turning it off) takes it away.
+        store.add(waiting("d", now() + 60.0), "Farm", true).unwrap();
+        assert!(entry.exists());
+        std::fs::write(store.path("json"), "not json").unwrap();
+        store.edit(|s| tick(s, now(), &mut |_, _| unreachable!())).unwrap();
+        assert!(!entry.exists(), "spoiled file");
+        store.add(waiting("e", now() + 60.0), "Farm", true).unwrap();
+        std::fs::remove_file(store.path("json")).unwrap();
+        store.set_login(false).unwrap();
+        assert!(!entry.exists(), "lost file");
         let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn autostart_entries_quote_the_program() {
-        let e = desktop_entry(std::path::Path::new("/opt/My Game/50% \"off\"/$gay\\x"), "dev.example.farm", "Farm\nDays");
+        let e = desktop_entry("/opt/My Game/50% \"off\"/$gay\\x", "dev.example.farm", "Farm\nDays");
         assert_eq!(
             e,
             "[Desktop Entry]\nType=Application\nName=Farm\\nDays notifications\nComment=Shows Farm\\nDays's notifications that wait after a restart\nExec=\"/opt/My Game/50%% \\\\\"off\\\\\"/\\\\$gay\\\\\\\\x\" notify-daemon dev.example.farm\nTryExec=/opt/My Game/50% \"off\"/$gay\\\\x\nNoDisplay=true\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
         );
-        assert!(desktop_entry(std::path::Path::new("/g"), "dev.example.farm", " ").contains("Name=dev.example.farm notifications\n"));
+        assert!(desktop_entry("/g", "dev.example.farm", " ").contains("Name=dev.example.farm notifications\n"));
     }
 }

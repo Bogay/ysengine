@@ -522,11 +522,14 @@ ids again, or `cancel` them all from `init`.
 A game whose notes matter after a restart (a crop that is ready tomorrow) can let them
 show from the player's next login: `{"notify" "login" "on" true}`, from `init` or when the
 player turns that on in the game's settings, and `{"notify" "login" "on" false}` to stop.
-It is off at the start of each run, so send it from `init` while it should be on (keep the
+Each run starts with it off: an entry from the last run stays until the game first shows a
+note with `in` or sends `login`, so send it from `init` while it should be on (keep the
 player's choice in a save). On Linux and the BSDs it adds an autostart entry,
-`~/.config/autostart/gay-engine-notify-<app-id>.desktop`, while notes wait, and takes it
-away once none do or it is turned off; inside Flatpak it asks the Background portal
-instead, which may ask the player. Windows and macOS show the waiting ones after a restart
+`$XDG_CONFIG_HOME/autostart/gay-engine-notify-<app-id>.desktop` (else `~/.config/autostart`),
+while notes wait, and takes it away once none do or it is turned off; inside Flatpak it asks
+the Background portal instead, which may ask the player, and a refusal is printed as
+`[notify] ...`. A game whose path is not UTF-8 or has a `%` in it can't be started at login
+(desktops don't start such a path); that is printed too. Windows and macOS show the waiting ones after a restart
 anyway, and the browser never does, so there it changes nothing. Tell players it does
 this, as the convention is for anything that starts at login.
 
