@@ -7,7 +7,7 @@
 //! runs (`schedule: running`).
 //! <https://specifications.freedesktop.org/notification-spec/latest/protocol.html>
 
-use super::{Backend, Note, Status};
+use super::{App, Backend, Note, Status};
 use std::collections::HashMap;
 use std::time::Duration;
 use zbus::blocking::Connection;
@@ -50,7 +50,7 @@ impl DBus {
 }
 
 impl Backend for DBus {
-    fn status(&mut self) -> Status {
+    fn status(&mut self, _: &App) -> Status {
         let Some(c) = self.conn() else { return Status::NONE };
         match c.call_method(Some(DEST), PATH, Some(DEST), "GetServerInformation", &()) {
             Ok(_) => Status { allowed: true, schedule: "running" },
@@ -67,7 +67,7 @@ impl Backend for DBus {
         let actions: Vec<&str> = Vec::new();
         let hints: HashMap<&str, Value> = HashMap::from([("urgency", Value::U8(1))]);
         let m = c
-            .call_method(Some(DEST), PATH, Some(DEST), "Notify", &(n.app.as_str(), replaces, "", n.title.as_str(), n.body.as_str(), actions, hints, -1i32))
+            .call_method(Some(DEST), PATH, Some(DEST), "Notify", &(n.app.name.as_str(), replaces, "", n.title.as_str(), n.body.as_str(), actions, hints, -1i32))
             .map_err(|e| format!("{} not shown: {e}", n.id))?;
         let num: u32 = m.body().deserialize().map_err(|e| format!("{}: {e}", n.id))?;
         self.order.retain(|i| i != &n.id);
@@ -81,7 +81,7 @@ impl Backend for DBus {
         Ok(())
     }
 
-    fn close(&mut self, id: Option<&str>) {
+    fn close(&mut self, id: Option<&str>, _: &App) {
         let nums: Vec<u32> = match id {
             Some(id) => {
                 self.order.retain(|i| i != id);
@@ -114,16 +114,17 @@ mod tests {
     #[test]
     fn shows_replaces_and_closes_on_the_session_bus() {
         let mut b = DBus::default();
-        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() || !b.status().allowed {
+        let app = App { name: "Farm".into(), id: "dev.example.farm".into() };
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() || !b.status(&app).allowed {
             eprintln!("skip: no notification service");
             return;
         }
-        let note = |body: &str| Note { id: "crops".into(), title: "Farm".into(), body: body.into(), app: "Farm".into() };
+        let note = |body: &str| Note { id: "crops".into(), title: "Farm".into(), body: body.into(), app: app.clone() };
         b.show(&note("Ready")).unwrap();
         let first = b.shown["crops"];
         b.show(&note("Replaced")).unwrap();
         assert_eq!(b.shown["crops"], first, "the same id replaces the notification");
-        b.close(Some("crops"));
+        b.close(Some("crops"), &app);
         assert!(b.shown.is_empty());
     }
 }

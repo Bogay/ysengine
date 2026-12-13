@@ -100,6 +100,9 @@ apple-native-keyring-store = { version = "1.0.3", optional = true, features = ["
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1.1", optional = true, default-features = false }
+# The notify effect (src/notify/win.rs): toasts, and scheduled toasts
+# that the system shows after the game has closed.
+windows = { version = "0.62", optional = true, features = ["Data_Xml_Dom", "Foundation", "Foundation_Collections", "UI_Notifications", "Win32_Foundation", "Win32_System_Registry"] }
 
 [build-dependencies]
 # build/notices.rs renders notices.yaml, and regenerates it from cargo metadata output.
@@ -122,7 +125,7 @@ dialogs = ["dep:rfd"]
 keychain = ["dep:keyring-core", "dep:zbus-secret-service-keyring-store", "dep:apple-native-keyring-store", "dep:windows-native-keyring-store"]
 # The notify effect's system notifications (src/notify/); without it they
 # are off and `ask` answers allowed: false.
-notify = ["dep:zbus"]
+notify = ["dep:zbus", "dep:windows"]
 # `echo`, a source for tests (#490, src/plugin_sources.rs): echo, fail, count.
 echo-source = ["gay-ys-host/echo"]
 
