@@ -457,56 +457,90 @@ impl Store {
 /// schedule needs at login, one question at a time and only when that
 /// changes, so answers can't cross and a player whose game never turned
 /// `login` on is never asked. It runs whenever notes wait, which `login`
-/// needs.
+/// needs. It doesn't wait for an answer (the portal may be asking the
+/// player): a change while a question is open is asked once it is answered.
 struct Portal {
     on: bool,
     /// What it last asked (None: nothing yet).
     asked: Option<bool>,
     /// The portal started this daemon at login: its autostart is on.
     from_login: bool,
-    /// Answers still coming.
-    waiting: Vec<std::thread::JoinHandle<()>>,
+    /// What the schedule needs, not asked yet, with the game's title.
+    wanted: Option<(bool, String)>,
+    /// The question waiting for its answer, and when it was asked.
+    open: Option<(std::thread::JoinHandle<()>, std::time::Instant)>,
 }
+
+/// How long a daemon with nothing left to show waits for the portal's
+/// answer before it ends anyway.
+const PORTAL_WAIT: Duration = Duration::from_secs(120);
 
 impl Portal {
     fn new(store: &Store, from_login: bool) -> Portal {
-        Portal { on: store.login == Login::Portal, asked: None, from_login, waiting: Vec::new() }
+        Portal { on: store.login == Login::Portal, asked: None, from_login, wanted: None, open: None }
     }
 
-    /// Does the portal still have autostart on, with nothing waiting?
+    /// Does the portal still have autostart on, as far as this daemon knows?
     fn to_take_back(&self) -> bool {
         self.on && (self.asked == Some(true) || (self.asked.is_none() && self.from_login))
     }
 
-    /// Ask for `want` if that is news, and wait a while for the answer (the
-    /// player may be asked): a question still open stays for [`Portal::settle`].
+    /// With nothing left to show, should the daemon stay for the portal: to
+    /// ask autostart off, or for an answer (for a while)?
+    fn holds(&self) -> bool {
+        match &self.open {
+            Some((_, at)) => at.elapsed() < PORTAL_WAIT,
+            None => self.to_take_back() || self.wanted.is_some(),
+        }
+    }
+
+    /// The schedule needs `want` at login.
     fn want(&mut self, store: &Store, want: bool, app_name: &str) {
-        if !self.on || self.asked == Some(want) || (!want && !self.to_take_back()) {
+        if self.on {
+            self.wanted = Some((want, app_name.to_string()));
+            self.pump(store);
+        }
+    }
+
+    /// Take in an answer that came, and ask what is wanted if no question is
+    /// open.
+    fn pump(&mut self, store: &Store) {
+        self.pump_answer();
+        if self.open.is_some() {
+            return;
+        }
+        let Some((want, app_name)) = self.wanted.take() else { return };
+        if self.asked == Some(want) || (!want && !self.to_take_back()) {
+            return;
+        }
+        if want && self.asked.is_none() && self.from_login {
+            // The portal's autostart started this: it is on already.
+            self.asked = Some(true);
             return;
         }
         self.asked = Some(want);
-        match store.ask_portal(app_name, want) {
-            Ok(t) => {
-                self.waiting.push(t);
-                self.settle(Duration::from_secs(60));
-            }
+        match store.ask_portal(&app_name, want) {
+            Ok(t) => self.open = Some((t, std::time::Instant::now())),
             Err(e) => eprintln!("[notify] can't {} the notifications at login: {e}", if want { "turn on" } else { "turn off" }),
         }
     }
 
-    /// Wait up to `most` for the answers still coming, so a daemon that ends
-    /// doesn't take its questions with it.
+    /// Wait up to `most` for an open question's answer, so a daemon that
+    /// ends doesn't take it with it.
     fn settle(&mut self, most: Duration) {
         let deadline = std::time::Instant::now() + most;
-        while self.waiting.iter().any(|t| !t.is_finished()) && std::time::Instant::now() < deadline {
+        while self.open.as_ref().is_some_and(|(t, _)| !t.is_finished()) && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
-        for t in std::mem::take(&mut self.waiting) {
-            if t.is_finished() {
-                let _ = t.join();
-            } else {
-                self.waiting.push(t);
-            }
+        self.pump_answer();
+    }
+
+    /// Take in the open question's answer, if it came.
+    fn pump_answer(&mut self) {
+        if self.open.as_ref().is_some_and(|(t, _)| t.is_finished())
+            && let Some((t, _)) = self.open.take()
+        {
+            let _ = t.join();
         }
     }
 }
@@ -650,8 +684,9 @@ fn run(store: &Store, lock: &File, show: &mut Show, gone: &dyn Fn() -> bool, por
                 |s| {
                     let t = tick(s, now(), show);
                     // Nothing waits but the portal still starts this at
-                    // login: ask it off first (below), then look again.
-                    let t = if t == Tick::Done && portal.to_take_back() { Tick::Wait(now()) } else { t };
+                    // login, or hasn't answered: ask it off (below) and wait
+                    // for it, looking again each time.
+                    let t = if t == Tick::Done && portal.holds() { Tick::Wait(now() + LOOK_EVERY.as_secs_f64()) } else { t };
                     (t, s.at_login(), s.app_name.clone())
                 },
                 |(t, ..)| {
@@ -675,6 +710,7 @@ fn run(store: &Store, lock: &File, show: &mut Show, gone: &dyn Fn() -> bool, por
                 }
             }
         }
+        portal.pump(store);
         std::thread::sleep(LOOK_EVERY);
     }
 }
@@ -946,6 +982,10 @@ mod tests {
         // Started at login with nothing left (a lost file): taken back.
         let taken_back = ran(false, true);
         assert!(taken_back.len() == 1 && taken_back[0].contains("false"), "{taken_back:?}");
+        // Started at login with notes waiting: on already, so only off is
+        // asked, once they have shown.
+        let at_login = ran(true, true);
+        assert!(at_login.len() == 1 && at_login[0].contains("false"), "{at_login:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

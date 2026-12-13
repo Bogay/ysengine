@@ -528,7 +528,9 @@ player's choice in a save). On Linux and the BSDs it adds an autostart entry,
 `$XDG_CONFIG_HOME/autostart/gay-engine-notify-<app-id>.desktop` (else `~/.config/autostart`),
 while notes wait, and takes it away once none do or it is turned off. Inside Flatpak the
 daemon asks the Background portal instead, which may ask the player; a refusal goes in the
-daemon's log, `<app-id>.log` beside the schedule file. A game whose path is not UTF-8 or has
+daemon's log (`<app-id>.log` beside the schedule file, or the system journal for a daemon
+started at login). The portal keeps one login entry per Flatpak, so a Flatpak should hold
+one game. A game whose path is not UTF-8 or has
 a `%` in it can't be started at login (desktops don't start such a path), which is printed
 too. Windows and macOS show the waiting ones after a restart anyway, and the browser never
 does, so there it changes nothing. Tell players it does
