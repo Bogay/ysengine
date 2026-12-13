@@ -529,7 +529,13 @@ Where it is shown:
 - Linux and the BSDs: the desktop's notification service (D-Bus
   `org.freedesktop.Notifications`, which GNOME, KDE, dunst and mako carry out, on Wayland
   too). `"in"` waits while the game runs (`"schedule" "running"`).
-- macOS, Windows and the browser: not yet; `ask` answers `"allowed" false`.
+- The browser: the Notification API. The first `ask` shows the browser's own prompt, which
+  a browser allows only soon after a click or key press, so ask from the update that
+  handles the player's "turn on notifications" button; the answer comes once they chose.
+  After that `ask` answers at once, and a player who said no is not asked again (they can
+  change it in the site's settings). `"in"` waits while the page is open
+  (`"schedule" "running"`): a closed tab shows nothing.
+- macOS and Windows: not yet; `ask` answers `"allowed" false`.
 - Built without the `notify` feature: off, like a system without them.
 
 Only a live `run` (and a desktop bundle) shows them. `replay`, `shot` and `test` print
