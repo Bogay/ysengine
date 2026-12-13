@@ -44,9 +44,9 @@ use std::time::Duration;
 /// How long to wait for the notification service to answer a call.
 const SERVICE: Duration = Duration::from_secs(5);
 /// How long to wait for the player to answer the request to allow them:
-/// less than the engine waits for an `ask` answer (30 s), with the
-/// service calls before and after it, so the answer always arrives in time.
-const PLAYER: Duration = Duration::from_secs(20);
+/// with a service call before and after it ([`SERVICE`] each), still less
+/// than the engine waits for an `ask` answer (30 s).
+const PLAYER: Duration = Duration::from_secs(15);
 /// macOS wants a time-interval trigger's interval above 0; a shorter `in`
 /// waits in the engine.
 const SOONEST: f64 = 1.0;

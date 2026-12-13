@@ -60,7 +60,11 @@ const WEB_FILES: &[(&str, &str)] = &[
 /// `Contents/MacOS`) its `Contents/Resources`, as macOS wants only code
 /// in `Contents/MacOS`.
 fn bundle_dir() -> Option<PathBuf> {
-    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    // Resolved, so a link to the binary, or a path typed in another case
+    // on a case-insensitive disk, still finds the app's Contents.
+    let exe = std::env::current_exe().ok()?;
+    let exe = exe.canonicalize().unwrap_or(exe);
+    let dir = exe.parent()?.to_path_buf();
     Some(resources_of(&dir).unwrap_or(dir))
 }
 
@@ -86,6 +90,8 @@ pub fn bundled_name() -> Option<String> {
         return Some(n.trim().to_string());
     }
     let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    // An app's Contents/Resources: the app's name.
+    let dir = if dir.file_name()? == "Resources" && dir.parent()?.file_name()? == "Contents" { dir.parent()?.parent()?.with_extension("") } else { dir };
     dir.file_name().and_then(|n| n.to_str()).map(str::to_string)
 }
 
@@ -230,12 +236,13 @@ fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut 
                  the internet that Apple hasn't checked: if it won't open, choose Open Anyway\n\
                  for it in System Settings, Privacy & Security. If macOS says it is damaged,\n\
                  it was shared without a signature: running\n\
-                 xattr -dr com.apple.quarantine {name}.app in Terminal, in this folder,\n\
+                 xattr -dr com.apple.quarantine {} in Terminal, in this folder,\n\
                  lets it open.\n\
-                 It runs the game in {name}.app/Contents/Resources/game/."
+                 It runs the game in {name}.app/Contents/Resources/game/.",
+                sh(&format!("{name}.app"))
             ),
-            format!("{name}.app/Contents/MacOS/{exe_name}"),
-            format!("{name}.app/Contents/Resources/game"),
+            sh(&format!("{name}.app/Contents/MacOS/{exe_name}")),
+            sh(&format!("{name}.app/Contents/Resources/game")),
         )
     } else {
         (
@@ -286,18 +293,38 @@ fn mac_identity(game: &Path, name: &str, notes: &mut Vec<String>) -> (String, St
 /// app's; say how otherwise.
 fn mac_sign(out: &Path, name: &str) -> String {
     let app = out.join(format!("{name}.app"));
-    let how = format!("codesign --force --sign - {}", app.display());
-    if !cfg!(target_os = "macos") || !app.is_dir() {
+    if !app.is_dir() {
+        // A zip: the app is in its top folder, named after the zip.
+        let top = out.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
+        return format!(
+            "  macOS: {name}.app in the zip isn't signed, so macOS may call it damaged: bundle into a folder on a Mac \
+             (which signs it) and zip that, or unzip it on a Mac, run codesign --force --sign - {} and zip it again \
+             (ditto -c -k --keepParent {} {})",
+            sh(&format!("{top}/{name}.app")),
+            sh(top),
+            sh(&format!("{top}.zip"))
+        );
+    }
+    let how = format!("codesign --force --sign - {}", sh(&app.display().to_string()));
+    if !cfg!(target_os = "macos") {
         return format!(
             "  macOS: {name}.app isn't signed: on a Mac, run {how} (or sign it with your Developer ID) before sharing it, \
              or macOS may call it damaged"
         );
     }
-    match std::process::Command::new("codesign").args(["--force", "--sign", "-"]).arg(&app).output() {
+    match std::process::Command::new("/usr/bin/codesign").args(["--force", "--sign", "-"]).arg(&app).output() {
         Ok(r) if r.status.success() => format!("  macOS: signed {name}.app ad hoc (codesign --sign -); sign it with your Developer ID and notarize it to spare players the Open Anyway step"),
         Ok(r) => format!("  macOS: {how} failed ({}): sign it before sharing it", String::from_utf8_lossy(&r.stderr).trim()),
         Err(e) => format!("  macOS: couldn't run codesign ({e}): run {how} before sharing it"),
     }
+}
+
+/// `s` quoted for a POSIX shell, for a command to paste into Terminal.
+fn sh(s: &str) -> String {
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c)) {
+        return s.to_string();
+    }
+    format!("'{}'", s.replace('\'', "'\\''"))
 }
 
 /// A macOS app bundle's `Info.plist`.
@@ -1167,6 +1194,8 @@ mod tests {
         assert_eq!(resources_of(&base.join("Farm.app/Contents/MacOS")), Some(base.join("Farm.app/Contents/Resources")));
         assert_eq!(resources_of(&base.join("farm")), None);
         assert_eq!(resources_of(&base.join("MacOS")), None);
+        assert_eq!(sh("Farm.app/x"), "Farm.app/x");
+        assert_eq!(sh("Space Farm's.app"), "'Space Farm'\\''s.app'");
         let plist = info_plist("gay", "dev.example.farm", "Farm\u{1}<b>");
         assert!(plist.contains("<string>Farm &lt;b&gt;</string>") && plist.contains("<string>11.0</string>"), "{plist}");
     }

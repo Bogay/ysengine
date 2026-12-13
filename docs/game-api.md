@@ -552,7 +552,7 @@ Where it is shown:
   the game's notifications off there.
 - macOS, from the game's `.app` (what [`gay bundle`](sharing.md) makes for macOS): the
   notification centre. The first `ask` or `show` (one with `"in"` too) asks the player to
-  allow them (`ask`'s answer comes once they chose, or `false` after 20 seconds, and a later
+  allow them (`ask`'s answer comes once they chose, or `false` after 15 seconds, and a later
   `ask` says if they allowed them after all). `"in"` of a second or more is kept by macOS
   (`"schedule" "system"`), so it shows after the game has closed. The notification and the
   page in System Settings that turns it off show the game's title. macOS lets only an app

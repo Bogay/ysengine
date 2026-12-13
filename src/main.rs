@@ -2627,13 +2627,18 @@ fn check_runtime_name(value: &str) -> Result<()> {
 }
 
 /// The command line without `--runtime X` (see `take_runtime_flag`).
+/// Finder's `-psn_0_12345` argument.
+fn is_psn(a: &str) -> bool {
+    a.strip_prefix("-psn_").is_some_and(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_digit() || c == '_'))
+}
+
 fn cli_args() -> std::vec::IntoIter<String> {
     let mut out = Vec::new();
-    let mut it = std::env::args();
-    while let Some(a) = it.next() {
+    let mut it = std::env::args().enumerate();
+    while let Some((i, a)) = it.next() {
         if a == "--runtime" {
             it.next();
-        } else if cfg!(target_os = "macos") && a.starts_with("-psn_") {
+        } else if cfg!(target_os = "macos") && i == 1 && is_psn(&a) {
             // Finder may still pass a process serial number to an app it
             // opens (the first time, after Gatekeeper asked): not ours.
         } else if !a.starts_with("--runtime=") {
@@ -3414,6 +3419,12 @@ fn finish_profile(
 #[cfg(test)]
 mod cli_tests {
     use super::*;
+
+    #[test]
+    fn finder_psn_arguments() {
+        assert!(is_psn("-psn_0_12345"));
+        assert!(!is_psn("-psn_") && !is_psn("-psn_x") && !is_psn("--psn_0_1") && !is_psn("games/pong"));
+    }
 
     #[test]
     fn auto_zoom_fits_the_screen() {
