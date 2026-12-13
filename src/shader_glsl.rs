@@ -153,6 +153,7 @@ fn gather(source: &str, channels: usize) -> Result<(String, Vec<Uniform>, Vec<St
     let (mut out, mut uniforms, mut samplers) = (String::new(), Vec::<Uniform>::new(), Vec::new());
     let mut in_comment = false;
     for (n, line) in source.lines().enumerate() {
+        let opened = in_comment;
         let code = strip_comments(line, &mut in_comment);
         let t = code.trim();
         let keep = if t.starts_with("#version") {
@@ -201,18 +202,21 @@ fn gather(source: &str, channels: usize) -> Result<(String, Vec<Uniform>, Vec<St
                 }
             }
             false
-        } else if t.starts_with("uniform") && t["uniform".len()..].starts_with(char::is_whitespace) && !t.contains('{') {
-            let why = if t.contains('=') {
-                "a parameter takes no starting value here; give it in params:"
-            } else {
-                "write a parameter as uniform TYPE name; (or name[N] for an array), each declaration on its own line"
-            };
-            return Err(format!("line {}: {t}: {why}", n + 1));
+        } else if let Some(problem) = uniform_problem(t) {
+            return Err(format!("line {}: {problem}", n + 1));
         } else {
             true
         };
         if keep {
             out.push_str(line);
+        } else {
+            // A blanked line keeps the comment it starts or ends in open.
+            if opened {
+                out.push_str("*/");
+            }
+            if in_comment {
+                out.push_str("/*");
+            }
         }
         out.push('\n');
     }
@@ -252,6 +256,24 @@ fn strip_comments(line: &str, in_comment: &mut bool) -> String {
             }
         }
     }
+}
+
+/// What is wrong with a line that declares a uniform the engine can't take
+/// (`loose_uniforms` has already turned it down), if it does.
+fn uniform_problem(line: &str) -> Option<String> {
+    let is_uniform = |p: &str| p.strip_prefix("uniform").is_some_and(|r| r.starts_with(char::is_whitespace));
+    let pieces: Vec<&str> = line.split_inclusive(';').map(str::trim).filter(|p| !p.is_empty()).collect();
+    let piece = *pieces.iter().find(|p| is_uniform(p))?;
+    let why = if loose_uniform(piece).is_some() {
+        "put a uniform on a line of its own, or with other uniforms, but not with other code"
+    } else if piece.contains('{') || !piece.ends_with(';') {
+        "a uniform block isn't supported; declare each parameter as uniform TYPE name;"
+    } else if piece.contains('=') {
+        "a parameter takes no starting value here; give it in params:"
+    } else {
+        "write a parameter as uniform TYPE name; (or name[N] for an array)"
+    };
+    Some(format!("{piece}: {why}"))
 }
 
 /// One or more loose uniforms on a line (`uniform float a; uniform vec2 b;`):

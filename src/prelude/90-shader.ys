@@ -547,9 +547,12 @@ defmacro defshader-vertex [sig & body]:
 defmacro defshader-glsl [name src]:
   =>: list(quote(sh-define-glsl) str(name) src)
 
-# The image names of a defshader-glsl map's channels: a list, or one name.
+# The image names of a defshader-glsl map's channels: a list, one name or none.
 defn- sh-glsl-channels(cs):
-  if sequential?(cs): vec(map(str cs)) vector(str(cs))
+  cond:
+    nil?(cs): vector()
+    sequential?(cs): vec(map(str cs))
+    else: vector(str(cs))
 
 defn sh-define-glsl(name src):
   swap!: sh-parts dissoc name
