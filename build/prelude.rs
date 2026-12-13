@@ -6,6 +6,8 @@
 //! and their manifests and asset files as `builtin_packs.rs` ([`packs_index`]).
 //! Each package's lint.yaml and lint/*.ys go in `packages_lint.rs`.
 //! `prelude_modules.rs` lists each module's file name and line count.
+//! `plugin_docs.rs` has each built-in plugin's README.md and, with
+//! `guides`, its guide (`docs/plugins/<name>.md`) for `gay doc`.
 //! The engine's build.rs and crates/game-core's both call [`write`];
 //! web/engine's calls only [`packages`] and [`modules`].
 
@@ -35,6 +37,34 @@ pub fn write(root: &Path, guides: bool) {
     docs(root, &files, guides);
     modules(root);
     packages(root);
+    plugin_docs(root, guides);
+}
+
+/// Each built-in plugin's README.md and guide (`docs/plugins/<name>.md`), as
+/// `plugin_docs.rs`: `&[("hex", Some(include_str!(...)), Some(...)), ...]`
+/// by name, for `gay doc`'s plugin pages. Without `guides` both are None, so
+/// a build that never writes docs doesn't carry them.
+fn plugin_docs(root: &Path, guides: bool) {
+    let dir = root.join("plugins");
+    let guide_dir = root.join("docs/plugins");
+    if guides {
+        println!("cargo:rerun-if-changed={}", guide_dir.display());
+    }
+    let mut names: Vec<_> = fs::read_dir(&dir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
+    names.sort();
+    // A missing file gets no rerun-if-changed of its own (cargo would rerun
+    // the script on every build): the plugins/ and docs/plugins watches see
+    // a new one appear.
+    let text = |p: &Path| if guides && p.is_file() { format!("Some(include_str!({:?}))", p.display().to_string()) } else { "None".to_string() };
+    let mut out = String::from("&[\n");
+    for d in names {
+        let name = d.file_name().unwrap().to_str().unwrap().to_string();
+        let readme = text(&d.join("README.md"));
+        let guide = text(&guide_dir.join(format!("{name}.md")));
+        out.push_str(&format!("    ({name:?}, {readme}, {guide}),\n"));
+    }
+    out.push_str("]\n");
+    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("plugin_docs.rs"), out).unwrap();
 }
 
 /// Each prelude module's file name and line count, in file-name order, as

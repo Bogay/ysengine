@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay doc` documents plugins**: `gay doc <plugin-folder>` makes a page for a plugin folder (a
+  `plugin.yaml` or `.ys` files, no `main.ys`) with its manifest (description, id, version, kind,
+  engine, requires, licence, repository) and README.md, and by default the site now has every
+  built-in plugin (with its guide from `docs/plugins/`) and native plugin (each function with
+  its arguments and doc). A `kind: wasm` plugin's `functions:` and a `kind: source` plugin's
+  `ops:` are listed too. Name a built-in or native plugin to document only it
+  (`gay doc hex --no-prelude`); `--no-builtin` leaves them out. Names in docs link to plugins'
+  definitions after the prelude's. `gay pkg pack` and `gay pkg publish` warn when public
+  definitions have no doc comment.
 - **backend/ is split up**: the example gay-server apps are in `examples/server/` (hello,
   cloud-saves, server-leaderboard, live-board, htmx-todo, pages, docs-site, level-hub, registry,
   github-sign-in), the project website is `website/`, and the e2e tests that drove the apps over

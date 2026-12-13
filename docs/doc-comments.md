@@ -1,11 +1,14 @@
 # Doc comments and `gay doc`
 
 `gay doc` writes an HTML reference, in the spirit of rustdoc, for the
-prelude and for any games you name:
+prelude, the engine's built-in and native plugins, and any games or plugin
+folders you name:
 
 ```bash
-gay doc                                # the prelude only
+gay doc                                # the prelude and the engine's plugins
 gay doc games/snake editor --out out/doc
+gay doc path/to/my-plugin --no-prelude # one plugin folder alone
+gay doc hex spatial --no-prelude       # built-in or native plugins by name
 open out/doc/index.html                       # or xdg-open
 ```
 
@@ -15,11 +18,41 @@ modules also get their guide from `docs/prelude/<name>.md`. Search with the
 box at the top (press `/`), or list everything on "All items". The pages are
 plain files with relative links, so they open straight from disk.
 
+## Plugins
+
+Each plugin gets a page of its own with what its `plugin.yaml` says (its
+description, id, version, kind, engine, the plugins it requires, linked when
+they are in the site, licence and repository), its README.md and a table of
+its modules, one per top-level `.ys` file:
+
+- **A plugin folder** is one with a `plugin.yaml` or `.ys` files and no
+  `main.ys` (a folder with `main.ys` is a game). Its name is the manifest's
+  `name`, else the folder's, so an unpacked `trail-1.2.0/` is still `trail`.
+  A manifest that doesn't check is a warning, and the page is made anyway.
+- **Built-in plugins** (`requires: [hex]`) also get their guide,
+  `docs/plugins/<name>.md`, as a Guide page.
+- **Native plugins**, Rust functions in the engine, list each function with
+  its arguments and its line of docs. One that is the native half of a
+  built-in plugin (`yarn`, `avg`, `slice`) is that plugin's `native` module.
+- **`kind: wasm` plugins** list the functions from `functions:` with their
+  `args` and `doc`, and **`kind: source` plugins** (and native plugins with a
+  source) list their operations with the `source-call` or `source-open` that
+  asks for each.
+
+Names in a game's or plugin's docs link to its own definitions first, then
+to the prelude's, then to the built-in and native plugins'.
+
+`gay pkg pack` and `gay pkg publish` warn (and go on) when public
+definitions of the plugin have no docs (a doc comment, or `doc:` for a
+`kind: wasm` function or a source's operation), naming the first few:
+`gay doc <folder> --no-prelude --missing` lists them all.
+
 | Flag | What it does |
 |---|---|
 | `--out DIR` | Where to write the site (default `out/doc`). |
 | `--private` | Include internal definitions (names with `-impl-`, and `defn-`). |
-| `--no-prelude` | Only the games you name. |
+| `--no-prelude` | Only what you name: no prelude and no built-in or native plugins but those named. |
+| `--no-builtin` | Leave out the built-in and native plugins you don't name (the prelude stays). |
 | `--missing` | Also list the public definitions that have no doc comment. |
 
 ## Writing doc comments
@@ -65,6 +98,6 @@ defn anim-play(player name):
   their docs when they look like code: with a `-`, `?` or `!` in them
   (`anim-frame`, `hit?`), called with `(` (`fx(...)`), or alone in backticks
   (`` `fx` ``). A game's names link to its own definitions first, then to the
-  prelude's.
+  prelude's, then to the built-in and native plugins'.
 - **Internal names.** Definitions named with `-impl-` (the prelude's
   convention) and `defn-` functions are left out unless you pass `--private`.
