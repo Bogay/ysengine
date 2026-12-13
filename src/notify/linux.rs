@@ -239,6 +239,12 @@ impl Backend for DBus {
     }
 }
 
+/// Where the portal answers a request with `token` from the connection
+/// named `unique` (`:1.42` asks at `.../request/1_42/<token>`).
+fn request_path(unique: &str, token: &str) -> String {
+    format!("/org/freedesktop/portal/desktop/request/{}/{token}", unique.trim_start_matches(':').replace('.', "_"))
+}
+
 /// The portal's answer to [`request_background`]: 0 when it was granted
 /// (1 the player said no, 2 another failure), and whether autostart is on.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -262,8 +268,7 @@ pub fn request_background(reason: &str, autostart: bool, commandline: &[String])
     let token = format!("gay{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     // Where the answer comes from, listened to before asking so it can't be
     // missed.
-    let sender = c.unique_name().ok_or("no name on the session bus")?.trim_start_matches(':').replace('.', "_");
-    let path = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
+    let path = request_path(c.unique_name().ok_or("no name on the session bus")?, &token);
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .interface("org.freedesktop.portal.Request")
@@ -295,7 +300,7 @@ pub fn request_background(reason: &str, autostart: bool, commandline: &[String])
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// Against the session's notification service, when there is one (none
@@ -349,7 +354,7 @@ mod tests {
     /// A stand-in Background portal on the session bus, which keeps what it
     /// was asked and answers as the real one does. None when the bus has no
     /// room for it (no bus, or a real portal: never asked from a test).
-    type Asked = std::sync::Arc<std::sync::Mutex<Vec<HashMap<String, String>>>>;
+    pub(in crate::notify) type Asked = std::sync::Arc<std::sync::Mutex<Vec<HashMap<String, String>>>>;
 
     struct FakePortal {
         asked: Asked,
@@ -377,22 +382,36 @@ mod tests {
         }
     }
 
-    fn fake_portal(answer: u32) -> Option<(Connection, Asked)> {
+    /// One stand-in at a time: tests run side by side.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    pub(in crate::notify) fn fake_portal(answer: u32) -> Option<(std::sync::MutexGuard<'static, ()>, Connection, Asked)> {
         use zbus::fdo::{RequestNameFlags, RequestNameReply};
         std::env::var_os("DBUS_SESSION_BUS_ADDRESS")?;
+        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let asked = Asked::default();
         let c = Builder::session().ok()?.serve_at("/org/freedesktop/portal/desktop", FakePortal { asked: std::sync::Arc::clone(&asked), answer }).ok()?.build().ok()?;
+        // A desktop's bus can start the real portal: leave it alone.
+        let names = zbus::blocking::fdo::DBusProxy::new(&c).ok()?.list_activatable_names().ok()?;
+        if names.iter().any(|n| n.as_str() == "org.freedesktop.portal.Desktop") {
+            return None;
+        }
         match c.request_name_with_flags("org.freedesktop.portal.Desktop", RequestNameFlags::DoNotQueue.into()) {
-            Ok(RequestNameReply::PrimaryOwner) => Some((c, asked)),
+            Ok(RequestNameReply::PrimaryOwner) => Some((one, c, asked)),
             _ => None,
         }
+    }
+
+    #[test]
+    fn the_portal_answers_where_the_spec_says() {
+        assert_eq!(request_path(":1.42", "gay7_0"), "/org/freedesktop/portal/desktop/request/1_42/gay7_0");
     }
 
     /// Against a stand-in portal on a private bus (`dbus-run-session`); a
     /// desktop's real portal is left alone.
     #[test]
     fn asks_the_background_portal_and_hears_its_answer() {
-        let Some((portal, asked)) = fake_portal(0) else {
+        let Some((_one, portal, asked)) = fake_portal(0) else {
             eprintln!("skip: no private session bus");
             return;
         };

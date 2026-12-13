@@ -359,7 +359,8 @@ impl Store {
                 Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
                 _ => Ok(()),
             },
-            (Login::Portal, _) => self.ask_portal(&s.app_name, on),
+            // The daemon asks the portal, one question at a time ([`Portal`]).
+            (Login::Portal, _) => Ok(()),
             _ => Ok(()),
         };
         if let Err(e) = r {
@@ -368,9 +369,9 @@ impl Store {
     }
 
     /// Ask the Background portal to start the daemon at login, or not. The
-    /// portal may ask the player; a thread waits for the answer and says a
-    /// refusal, and [`settle`] waits a little for it before the daemon ends.
-    fn ask_portal(&self, app_name: &str, on: bool) -> io::Result<()> {
+    /// portal may ask the player; the thread returned waits for the answer
+    /// and says a refusal.
+    fn ask_portal(&self, app_name: &str, on: bool) -> io::Result<std::thread::JoinHandle<()>> {
         // Off needs no program: a path that can't be used must not keep an
         // old entry on.
         let exe = if on { program()? } else { std::env::current_exe().map(|p| p.to_string_lossy().into_owned())? };
@@ -379,13 +380,11 @@ impl Store {
         // `--login` tells the daemon the portal started it.
         let cmd = [exe, "notify-daemon".into(), self.id.clone(), "--login".into()];
         let asked = super::linux::request_background(&reason, on, &cmd).map_err(io::Error::other)?;
-        let said = std::thread::spawn(move || match asked.join().ok().flatten() {
+        Ok(std::thread::spawn(move || match asked.join().ok().flatten() {
             Some(a) if a.code != 0 => eprintln!("[notify] the notifications at login were not allowed (the portal answered {})", a.code),
             Some(a) if on && !a.autostart => eprintln!("[notify] the notifications at login were not allowed"),
             _ => {}
-        });
-        PORTAL.lock().unwrap_or_else(|e| e.into_inner()).push(said);
-        Ok(())
+        }))
     }
 
     /// Turn `login` on or off for this game.
@@ -417,8 +416,7 @@ impl Store {
 
     /// Start the daemon if notes wait and none runs (the game ran again
     /// after a restart of the computer), and write the autostart file again
-    /// (the game may have moved) or ask the portal again (it may have
-    /// dropped the question).
+    /// (the game may have moved).
     pub fn resume(&self) {
         if self.exists()
             && let Err(e) = self.edit(|s| {
@@ -455,30 +453,71 @@ impl Store {
     }
 }
 
-/// What the portal threads that still wait for an answer will say.
-static PORTAL: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
+/// Inside Flatpak, the daemon asks the Background portal for what the
+/// schedule needs at login, one question at a time and only when that
+/// changes, so answers can't cross and a player whose game never turned
+/// `login` on is never asked. It runs whenever notes wait, which `login`
+/// needs.
+struct Portal {
+    on: bool,
+    /// What it last asked (None: nothing yet).
+    asked: Option<bool>,
+    /// The portal started this daemon at login: its autostart is on.
+    from_login: bool,
+    /// Answers still coming.
+    waiting: Vec<std::thread::JoinHandle<()>>,
+}
 
-/// Wait a little for the portal's answers, so a daemon that ends doesn't
-/// take its questions with it.
-pub fn settle() {
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    let waiting = std::mem::take(&mut *PORTAL.lock().unwrap_or_else(|e| e.into_inner()));
-    for t in waiting {
-        while !t.is_finished() && std::time::Instant::now() < deadline {
+impl Portal {
+    fn new(store: &Store, from_login: bool) -> Portal {
+        Portal { on: store.login == Login::Portal, asked: None, from_login, waiting: Vec::new() }
+    }
+
+    /// Does the portal still have autostart on, with nothing waiting?
+    fn to_take_back(&self) -> bool {
+        self.on && (self.asked == Some(true) || (self.asked.is_none() && self.from_login))
+    }
+
+    /// Ask for `want` if that is news, and wait a while for the answer (the
+    /// player may be asked): a question still open stays for [`Portal::settle`].
+    fn want(&mut self, store: &Store, want: bool, app_name: &str) {
+        if !self.on || self.asked == Some(want) || (!want && !self.to_take_back()) {
+            return;
+        }
+        self.asked = Some(want);
+        match store.ask_portal(app_name, want) {
+            Ok(t) => {
+                self.waiting.push(t);
+                self.settle(Duration::from_secs(60));
+            }
+            Err(e) => eprintln!("[notify] can't {} the notifications at login: {e}", if want { "turn on" } else { "turn off" }),
+        }
+    }
+
+    /// Wait up to `most` for the answers still coming, so a daemon that ends
+    /// doesn't take its questions with it.
+    fn settle(&mut self, most: Duration) {
+        let deadline = std::time::Instant::now() + most;
+        while self.waiting.iter().any(|t| !t.is_finished()) && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
-        if t.is_finished() {
-            let _ = t.join();
+        for t in std::mem::take(&mut self.waiting) {
+            if t.is_finished() {
+                let _ = t.join();
+            } else {
+                self.waiting.push(t);
+            }
         }
     }
 }
 
-/// This program's path, as a login entry can start it: a program replaced
+/// This program's path (an AppImage's own), as a login entry can start it: a program replaced
 /// while it runs (an update) is named by its old path, which the new one
 /// usually has; a path that isn't UTF-8 or has a `%` in it (which desktops
 /// don't start, though the spec allows it) can't be used.
 fn program() -> io::Result<String> {
-    let exe = std::env::current_exe()?;
+    // An AppImage runs from a mount that is gone at the next login.
+    let exe = std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_absolute() && p.exists()).map_or_else(std::env::current_exe, Ok)?;
     let exe = exe.to_str().ok_or_else(|| io::Error::other("the game's path is not UTF-8"))?;
     let exe = exe.strip_suffix(" (deleted)").filter(|p| std::path::Path::new(p).exists()).unwrap_or(exe);
     if exe.contains('%') {
@@ -564,6 +603,7 @@ pub fn daemon(mut args: impl Iterator<Item = String>) -> anyhow::Result<()> {
         anyhow::bail!("no session bus");
     };
     let gone = std::cell::Cell::new(false);
+    let mut portal = Portal::new(&store, from_login);
     run(
         &store,
         &lock,
@@ -580,25 +620,16 @@ pub fn daemon(mut args: impl Iterator<Item = String>) -> anyhow::Result<()> {
             r
         },
         &|| gone.get(),
+        &mut portal,
     );
-    // Started by the portal at login with nothing to show (the file was lost
-    // or spoiled, so no edit turned it off): take its autostart back. It
-    // allowed this already, so the player isn't asked.
-    if from_login && store.login == Login::Portal {
-        let _ = store.edit_then(|s| s.at_login(), |on| {
-            if !*on && let Err(e) = store.ask_portal("", false) {
-                eprintln!("[notify] can't turn off the notifications at login: {e}");
-            }
-        });
-    }
-    settle();
+    portal.settle(Duration::from_secs(10));
     Ok(())
 }
 
 /// The daemon's loop: tick when the file changed or a note came due, until
 /// none wait, the file can't be written or `gone` says the session ended.
 /// `lock` is the daemon's own, given up before the file's.
-fn run(store: &Store, lock: &File, show: &mut Show, gone: &dyn Fn() -> bool) {
+fn run(store: &Store, lock: &File, show: &mut Show, gone: &dyn Fn() -> bool, portal: &mut Portal) {
     let seen = std::cell::Cell::new(None);
     let mut next = f64::NEG_INFINITY;
     // Give the lock up holding the file's, so a game adding a note then
@@ -616,8 +647,14 @@ fn run(store: &Store, lock: &File, show: &mut Show, gone: &dyn Fn() -> bool) {
         }
         if store.stamp() != seen.get() || now() >= next {
             let r = store.edit_then(
-                |s| tick(s, now(), show),
-                |t| {
+                |s| {
+                    let t = tick(s, now(), show);
+                    // Nothing waits but the portal still starts this at
+                    // login: ask it off first (below), then look again.
+                    let t = if t == Tick::Done && portal.to_take_back() { Tick::Wait(now()) } else { t };
+                    (t, s.at_login(), s.app_name.clone())
+                },
+                |(t, ..)| {
                     // Still holding the file's lock: a change after this is seen.
                     seen.set(store.stamp());
                     if *t == Tick::Done {
@@ -625,7 +662,10 @@ fn run(store: &Store, lock: &File, show: &mut Show, gone: &dyn Fn() -> bool) {
                     }
                 },
             );
-            match r {
+            if let Ok((_, on, name)) = &r {
+                portal.want(store, *on, name);
+            }
+            match r.map(|(t, ..)| t) {
                 Ok(Tick::Done) => return,
                 Ok(Tick::Wait(at)) => next = at.min(now() + WAKE_EVERY),
                 Err(e) => {
@@ -754,6 +794,7 @@ mod tests {
                 Ok((3, ":1.2".into()))
             },
             &|| false,
+            &mut Portal::new(&store, false),
         );
         assert_eq!(shown, ["a"]);
         let s = store.read().unwrap();
@@ -794,6 +835,7 @@ mod tests {
                 Ok((1, String::new()))
             },
             &|| false,
+            &mut Portal::new(&store, false),
         );
         t.join().unwrap();
         assert_eq!(shown, ["b"]);
@@ -817,6 +859,7 @@ mod tests {
                 Ok((1, String::new()))
             },
             &|| false,
+            &mut Portal::new(&store, false),
         );
         assert_eq!(shown, 1);
         let _ = std::fs::remove_dir_all(&d);
@@ -829,7 +872,7 @@ mod tests {
         store.add(waiting("a", now() + 600.0), "Farm", false).unwrap();
         let lock = store.lock_file("lock").unwrap();
         lock.lock().unwrap();
-        run(&store, &lock, &mut |_, _| unreachable!(), &|| true);
+        run(&store, &lock, &mut |_, _| unreachable!(), &|| true, &mut Portal::new(&store, false));
         assert_eq!(store.read().unwrap().waiting.len(), 1);
         assert!(store.lock_file("lock").unwrap().try_lock().is_ok(), "its lock is free for the next one");
         let _ = std::fs::remove_dir_all(&d);
@@ -870,6 +913,39 @@ mod tests {
         std::fs::remove_file(store.path("json")).unwrap();
         store.set_login(false).unwrap();
         assert!(!entry.exists(), "lost file");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Inside Flatpak the daemon asks the portal on while notes wait and off
+    /// once none do, and never for a game that didn't turn `login` on.
+    #[test]
+    fn the_daemon_asks_the_portal_only_for_login() {
+        let Some((_one, _portal, asked)) = super::super::linux::tests::fake_portal(0) else {
+            eprintln!("skip: no private session bus");
+            return;
+        };
+        let d = tmp("portal");
+        let mut store = Store::in_dir(&d, "dev.example.farm");
+        store.login = Login::Portal;
+        let lock = store.lock_file("lock").unwrap();
+        let ran = |login: bool, from_login: bool| {
+            lock.try_lock().unwrap();
+            if login {
+                store.add(waiting("a", now() + 0.2), "Farm", true).unwrap();
+            }
+            run(&store, &lock, &mut |_, _| Ok((1, ":1.2".into())), &|| false, &mut Portal::new(&store, from_login));
+            let said: Vec<String> = asked.lock().unwrap().drain(..).map(|o| o["autostart"].clone()).collect();
+            said
+        };
+        let on_then_off = ran(true, false);
+        assert_eq!(on_then_off.len(), 2, "{on_then_off:?}");
+        assert!(on_then_off[0].contains("true") && on_then_off[1].contains("false"), "{on_then_off:?}");
+        assert!(!d.join("autostart").exists(), "no autostart file inside Flatpak");
+        store.add(waiting("b", now() + 0.2), "Farm", false).unwrap();
+        assert_eq!(ran(false, false), Vec::<String>::new(), "login off: never asked");
+        // Started at login with nothing left (a lost file): taken back.
+        let taken_back = ran(false, true);
+        assert!(taken_back.len() == 1 && taken_back[0].contains("false"), "{taken_back:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

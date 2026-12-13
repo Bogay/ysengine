@@ -20,7 +20,7 @@
 //!   gay licenses [--self | --web] [--yaml]   (src/licenses.rs)
 //!   gay sbom <game-dir>|--engine [--web]     (src/sbom.rs)
 //!   gay host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
-//!   gay notify-daemon <app-id>   (Linux: a game's notifications after it closed; src/notify/later.rs)
+//!   gay notify-daemon <app-id> [--login]   (Linux: a game's notifications after it closed; src/notify/later.rs)
 
 mod atlas;
 mod audio;
