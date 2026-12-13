@@ -803,7 +803,7 @@ async function openGame(ref) {
   if (!spec) { say(`no game ${ref}`, 'err'); return; }
   const name = spec.name;
   await flush(false);
-  if (game) { game.running = false; game.audio.close(); game.hosts.closeAll(); }
+  if (game) { game.running = false; game.audio.close(); game.hosts.closeAll(); game.notifier?.dispose(); }
   closeScene();
   panels.reset();
   try { if (location.hash !== `#${spec.id}`) history.replaceState(null, '', `${location.pathname}${location.search.replace(/([?&])open=[^&]*&?/, '$1').replace(/[?&]$/, '')}#${spec.id}`); } catch {}

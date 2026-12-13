@@ -1316,6 +1316,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.fs_requests.clear();
         self.http.settle();
         self.sources.settle();
+        self.notify.settle();
         let started = self.platform.now();
         let traced = self.trace_start();
         let r = self.ys.ysc().call_values(name, &args);
@@ -2219,6 +2220,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.fs_requests.clear();
         self.http.settle();
         self.sources.settle();
+        self.notify.reset();
         if let Some(p) = self.physics_history.restore(kept) {
             self.physics = p;
         }

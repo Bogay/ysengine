@@ -16,7 +16,8 @@
 //! Industries, Inc., licensed under the Apache License, Version 2.0
 //! (licenses/Apache-2.0.txt). Modified: written against the `windows`
 //! crate's registry functions instead of `windows-registry`, with this
-//! module's own tags, groups, scheduling and no actions.
+//! module's own tags, groups, scheduling, no actions, a sound (gpui's are
+//! silent) and a hidden first toast that makes Windows know the app.
 
 use super::{App, Backend, Note, Status};
 use std::collections::HashSet;
@@ -44,11 +45,22 @@ pub struct Toasts {
 /// A toast's tag: Windows takes at most 64 characters, so an id becomes a
 /// hash of it (FNV-1a, the same in every run, so a later run finds it).
 fn tag(id: &str) -> HSTRING {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in id.bytes() {
-        h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    HSTRING::from(format!("{h:016x}"))
+    HSTRING::from(format!("{:016x}", super::fnv(id)))
+}
+
+/// A program that isn't a package can't read its notification setting or
+/// schedule a toast before it has shown one, so the first use shows one that
+/// doesn't pop up and takes it out of the action center at once (as the
+/// Windows Community Toolkit's `ToastNotificationManagerCompat` does).
+fn introduce(notifier: &ToastNotifier, app: &App) -> windows::core::Result<()> {
+    let doc = XmlDocument::new()?;
+    doc.LoadXml(h!("<toast><visual><binding template=\"ToastGeneric\"><text>.</text></binding></visual></toast>"))?;
+    let toast = ToastNotification::CreateToastNotification(&doc)?;
+    toast.SetSuppressPopup(true)?;
+    toast.SetTag(h!("hello"))?;
+    toast.SetGroup(h!("gay-hello"))?;
+    notifier.Show(&toast)?;
+    ToastNotificationManager::History()?.RemoveGroupedTagWithId(h!("hello"), h!("gay-hello"), &HSTRING::from(app.id.as_str()))
 }
 
 /// Registers the AppUserModelID so toasts show the game's name for a program
@@ -93,6 +105,9 @@ impl Toasts {
             eprintln!("[notify] {e}");
         }
         let n = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app.id.as_str())).map_err(|e| format!("no notifier for {}: {e}", app.id))?;
+        if let Err(e) = introduce(&n, app) {
+            eprintln!("[notify] {}: {e}", app.id);
+        }
         self.notifier = Some((app.id.clone(), n.clone()));
         Ok(n)
     }
@@ -114,9 +129,11 @@ impl Backend for Toasts {
         match self.notifier(app).and_then(|n| n.Setting().map_err(|e| e.to_string())) {
             Ok(NotificationSetting::Enabled) => Status { allowed: true, schedule: "system" },
             Ok(_) => Status::NONE,
+            // Unknown: Windows shows them unless the player turned them off,
+            // so say so rather than turn the game's notifications off.
             Err(e) => {
-                eprintln!("[notify] {e}");
-                Status::NONE
+                eprintln!("[notify] can't read the notification setting: {e}");
+                Status { allowed: true, schedule: "system" }
             }
         }
     }
@@ -136,13 +153,18 @@ impl Backend for Toasts {
     }
 
     fn schedule(&mut self, n: &Note, secs: f64) -> Option<Result<(), String>> {
-        if secs < SOONEST {
-            return None;
-        }
         let notifier = match self.notifier(&n.app) {
             Ok(x) => x,
             Err(e) => return Some(Err(e)),
         };
+        if secs < SOONEST {
+            // It waits in the engine: take back one scheduled with its id,
+            // or that one would still show after the game closed.
+            if let Err(e) = Self::unschedule(&notifier, Some(&tag(&n.id))) {
+                eprintln!("[notify] {}: {e}", n.id);
+            }
+            return None;
+        }
         let at = SystemTime::now() + Duration::from_secs_f64(secs);
         // DateTime counts 100 ns from 1601-01-01.
         let ticks = at.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() / 100) as i64 + 11_644_473_600 * 10_000_000;

@@ -1195,6 +1195,7 @@ export class Game {
     this.watches.clear();
     this.http.reset();
     this.sourceSet?.reset();
+    this.notifier?.reset();
     this.audio.stopVoices(); // a restart stops the game's voices
     this.particleEdits = {};
     await this.refreshParticles();
@@ -1345,14 +1346,17 @@ export class Game {
   }
 
   /** The `notify` effect (web/notify.js; src/notify/ on the desktop): the
-   *  Notification API, `ask` answered in a later input's `notify`. Online and
-   *  hosted games drop it, as on the desktop, and catching up shows nothing. */
+   *  Notification API, `ask` answered in a later input's `notify`. Online
+   *  games drop it and hosted games print it, as on the desktop. */
   notifyEffect(fx) {
     if (this.net) { this.log('[notify] notifications are off in online games: 1 dropped'); return; }
-    if (this.headless) return;
     let op;
     try { op = checkNotify(fx); } catch (e) { this.log(e.message); return; }
-    if (this.quiet && op.op !== 'ask') return;
+    if (this.headless) {
+      if (op.op === 'show') this.log(`[notify] ${op.id}${op.inSecs > 0 ? ` in ${op.inSecs}s` : ''}: ${op.title} | ${op.body}`);
+      else if (op.op === 'cancel') this.log(`[notify] cancel ${op.id ?? 'all'}`);
+      return;
+    }
     this.notifier ??= new Notifier({ log: (m) => this.log(m) });
     this.notifier.take(op, this.config?.title ?? this.name);
   }

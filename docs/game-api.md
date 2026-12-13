@@ -509,12 +509,15 @@ state's seed), `stop-sound`, `play-sound-at` (pans and fades by the scene camera
 `{"notify" "show" ...}` shows a notification from the system (a toast in a corner of the
 screen), for a game that wants to tell the player something while they look at another
 window: crops that are ready, a turn that came round. It has a `"title"` and a `"body"`
-(at most 200 and 2000 characters); the system shows the game's title as the sender.
-`"id"` (default `notify`) names it: showing the same id again replaces the one shown or
+(at most 200 and 2000 characters); the system shows the game's title as the sender (the
+browser shows the site).
+`"id"` (default `notify`, at most 200 characters) names it: showing the same id again replaces the one shown or
 waiting. `"in"` waits that many seconds first, so a game can say "back in an hour"
 without updating meanwhile. `{"notify" "cancel" "id" "crops"}` takes one back, the
 waiting one and, where the system allows it, the one on the screen; without an id it
-cancels them all. At most 64 wait at once.
+cancels them all. At most 64 wait at once; another is dropped (with a line on stderr).
+Waiting ones outlast a restart of the game (the editor's restart, a hot reload): send
+the same ids again, or `cancel` them all from `init`.
 
 Players often turn notifications off, and some systems ask them first, so a game asks
 before it relies on them: `{"notify" "ask"}`, and a later input has `input.notify`:
@@ -535,26 +538,35 @@ Where it is shown:
   handles the player's "turn on notifications" button; the answer comes once they chose.
   After that `ask` answers at once, and a player who said no is not asked again (they can
   change it in the site's settings). `"in"` waits while the page is open
-  (`"schedule" "running"`): a closed tab shows nothing.
-- Windows: a toast, which stays in the notification centre after it fades. `"in"` is kept by
-  Windows itself (`"schedule" "system"`), so it shows after the game has closed; Windows
-  drops one that comes due while the PC is off or asleep and wakes more than a few minutes
-  late. The toast and the Settings page that turns it off name the game by its title and
-  its `app-id` (see below). `"allowed"` is false where the player turned the game's
-  notifications off there.
+  (`"schedule" "running"`): a closed tab shows nothing. The browser names the site as the
+  sender, not the game, and uses the game's title only for a note without one. A player
+  who leaves the prompt open gets `"allowed" false` after 30 seconds (and a later input
+  says `true` if they allow it after all). Chrome on Android allows them but shows nothing
+  from a page, so the first `show` there turns them off and `ask` then answers `false`.
+- Windows: a toast, which stays in the notification centre after it fades. `"in"` of 3
+  seconds or more is kept by Windows itself (`"schedule" "system"`), so it shows after the
+  game has closed (a shorter one waits in the game); Windows drops one that comes due while
+  the PC is off and is turned on more than a few minutes late. The toast and the Settings
+  page that turns it off show the game's title. `"allowed"` is false where the player turned
+  the game's notifications off there.
 - macOS: not yet; `ask` answers `"allowed" false`.
 - Built without the `notify` feature: off, like a system without them.
 
 The system knows the game by `app-id` in `config`, a reverse-DNS name such as
 `dev.example.farm` (letters, digits and `-` in parts joined by dots, at most 128 characters).
-Without one it is `gay-engine.game.` and the title in lowercase with dashes. Pick one before
-the first release and keep it: Windows files the player's notification setting under it.
+Without one it is `gay-engine.game.` and the title in lowercase with dashes (a title with no
+ASCII letters or digits gets a hash of it instead). Pick one before the first release and
+keep it: Windows files the player's notification setting under it.
 
-Only a live `run` (and a desktop bundle) shows them. `replay`, `shot` and `test` print
-`[notify] crops in 3600s: Farm | Your crops are ready` instead, and the answer to `ask`
-is recorded like other input, so replays need no notification service (`shot` answers
+Only a live `run` (and a desktop bundle) shows them; `init` may `ask` too. `replay`,
+`shot`, `test` and hosted games print `[notify] crops in 3600s: Farm | Your crops are
+ready` instead, and the answer to `ask` is recorded like other input, so replays need no
+notification service (`shot` without a recording answers
 `{"allowed" false "schedule" "none" "off" true}` at once). Online games drop the effect,
-since every machine runs every player's update.
+since every machine runs every player's update. Some runs never answer `ask` (a hosted
+game, a test, a replay recorded before the answer came), and a system that doesn't answer
+within 30 seconds counts as `"allowed" false`, so keep playing while the answer is out
+rather than wait for it.
 
 Rumble, the cursor and the window icon are output only too. `shot` and hosted games
 print `[rumble] pad 0 strong 0.8 weak 0.3 secs 0.2` instead of rumbling, and so does
