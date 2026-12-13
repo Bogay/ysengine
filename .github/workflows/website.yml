@@ -1,5 +1,5 @@
 # Deploy the project website (website) to Cloudflare from the Actions tab
-# (Actions > Website > Run workflow). It runs only when started by hand, like Release.
+# (Actions > Website > Run workflow). It runs only when started by hand, like Release: prepare.
 #
 # It builds gay-server, the browser REPL (web/build-artifact.sh --site) and the
 # example games and apps of Bogay/gay-engine-examples (its tools/gallery.ys --site,

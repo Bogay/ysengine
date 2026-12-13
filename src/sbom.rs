@@ -8,7 +8,7 @@
 //! package URL (purl, src/package.rs `purl`), kind and the hash of its files,
 //! and the `.wasm` modules and source programs inside them with theirs.
 //! `dependencies` says who requires what. `gay bundle` puts one in
-//! every bundle as `sbom.cdx.json`, and the Release workflow attaches the
+//! every bundle as `sbom.cdx.json`, and the Release: publish workflow attaches the
 //! engine's own (`--engine`).
 //!
 //! The same files give the same SBOM: there is no timestamp, and the serial
