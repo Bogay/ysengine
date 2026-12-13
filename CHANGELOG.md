@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Cartridges**: a scene and every file it uses as one `.gay`, loaded and played while a game
+  runs ([docs/cartridges.md](docs/cartridges.md)). The editor's cartridge tool (Tool menu, or
+  `{cmd: cart-pack}`) packs one; `http` with `"as" "pack"` loads an asset pack from a URL
+  (desktop for now), checked and kept by hash, its files then `pack://<name>/...` and its YAML in
+  the answer; the built-in `cart` plugin (`requires: [cart]`) turns it into a scene for
+  `scene-spawn` (`cart-load`, `cart-info`, `cart-file`, `cart-spawn`). `games/cartshell` lists
+  cartridges from a server and plays them.
+
 - **ysc's tree evaluator is gone.** The register VM, the default since 0.4.0, now runs
   everything: top-level forms, `try` and `defonce` too. `GAY_YSC_VM=0` and the browser's `?vm=0`
   no longer do anything. Before it went, every repo and example game gave the same pictures and

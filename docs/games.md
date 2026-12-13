@@ -122,6 +122,10 @@
   snap. H opens a black hole over the courtyard and T sets a tornado on the far wall
   (force fields, six seconds each). B rewinds 3 seconds, R builds the fort again. Every brick is packed, so YS does
   almost nothing per brick.
+- **`games/cartshell`**: a console for [cartridges](cartridges.md). It fetches a shelf
+  (`shelf.json`) from a server, lists the cartridges on it and plays the one you pick: the
+  `.gay` loads while the game runs (`http` with `"as" "pack"`) and the [cart](plugins/cart.md)
+  plugin spawns its scene. Its README shows a shelf served with `python3 -m http.server`.
 - **`games/sigils`**: drawn gestures with the [gesture](plugins/gesture.md) package. Draw a
   shape with the mouse or a finger (circle, triangle, square, star, zigzag, v, caret or line)
   and it is cast, with its name and score; L learns the last stroke as a rune of your own.

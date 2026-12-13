@@ -17,10 +17,13 @@ pack. What exists so far:
   runs: `http` with `"as" "pack"` ([http](prelude/http.md#asset-packs);
   desktop for now). Its files are then `pack://<name>/...` and its YAML
   files come in the answer.
-- A `cart` plugin that turns a loaded cartridge into a scene to spawn, a
-  cartridge server on Cloudflare Workers and publishing from the editor are
-  planned ([#844](https://github.com/Bogay/ysengine/issues/844),
-  [#845](https://github.com/Bogay/ysengine/issues/845),
+- **Playing** one: the built-in [`cart` plugin](plugins/cart.md)
+  (`requires: [cart]`) turns a loaded cartridge into a scene file for
+  `scene-spawn`, its names rewritten to the pack's addresses, and
+  [`games/cartshell`](games.md) is a console that lists cartridges from a
+  server (`shelf.json`) and plays the one you pick.
+- A cartridge server on Cloudflare Workers and publishing from the editor
+  are planned ([#845](https://github.com/Bogay/ysengine/issues/845),
   [#846](https://github.com/Bogay/ysengine/issues/846)). A game can also
   `gay pkg add` a cartridge like any package
   ([Package assets](plugins.md#package-assets)).
@@ -104,6 +107,36 @@ more files in the game folder) and `allow-missing`, and replies with the
 cartridge's `path`, `name`, `version`, `files`, `size`, `hash` and
 `warnings`. `gay pkg show carts/letter.gay` lists what is in it.
 
+## Playing one
+
+A game loads a cartridge with `http` and `"as" "pack"`, and the
+[`cart` plugin](plugins/cart.md) spawns its scene:
+
+```yaml
+defn config()::
+  requires: [cart]
+  http: [carts.example.org]
+
+defn init(env):
+  fx: hash-map() cart-load("cart" "https://carts.example.org/letter.gay" "letter")
+
+defn update(s in):
+  if http-ok?(in "cart"): cart-spawn(s http-answer(in "cart")) s
+
+defn view(s): scene-draw(s)
+```
+
+The cartridge's names (`sprite: hero`) become the pack's addresses
+(`pack://letter/hero`), so they never meet the game's own files, and its
+scene is named `pack://letter/letter`. A cartridge carries no code: the
+game playing it decides what keys do and whether there is physics.
+
+`games/cartshell` is a console: it fetches `<server>/shelf.json`, `{"carts"
+[{"name" "url" "title" "author" "hash"}]}` (`url` relative to the server,
+default `<name>.gay`; `hash` pins the file), lists the cartridges and plays
+the one you pick. Any web server with those files is a shelf
+(games/cartshell/README.md shows one with `python3 -m http.server`).
+
 ## How it is split
 
 - `editor/plugins/cartridge/20-cart-walk.ys`: what a scene uses (pure
@@ -115,3 +148,7 @@ cartridge's `path`, `name`, `version`, `files`, `size`, `hash` and
   "out" "carts/n.gay"}` packs those game files (and texts) as a `kind: assets`
   package and knows nothing of cartridges (`src/pkg.rs` `pack_assets`). Any
   editor plugin can use it.
+- `plugins/cart/` (built in, `requires: [cart]`): reads a loaded
+  cartridge's `cart.yaml` and makes its scene file. The engine's part is
+  `http` `"as" "pack"` (`src/runtime_packs.rs`), which knows nothing of
+  cartridges either.

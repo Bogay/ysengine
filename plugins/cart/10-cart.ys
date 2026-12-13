@@ -1,0 +1,136 @@
+!ys-0
+# ---- cart: play a cartridge loaded from a URL ----
+# A cartridge is an asset pack (kind: assets) with a cart.yaml, made by the
+# editor's cartridge tool (docs/cartridges.md). `http` with "as" "pack"
+# loads it; its answer carries the pack's "files" and every YAML file as
+# "data". These functions turn that answer into a scene file for
+# scene-spawn: the cartridge's names (sprite: hero) become its pack's
+# addresses (pack://<pack>/hero), so they never meet the game's own files.
+#   fx(s cart-load("cart" "https://carts.example.org/letter.gay" "letter"))
+#   http-ok?(in "cart"): scene-spawn(s cart-file(http-answer(in "cart")))
+
+# Keys whose string names a file in assets/ (the editor's cartridge tool
+# takes the same ones).
+CART-ASSET-KEYS =:: [sprite, sheet, normal, texture, mesh, image, font, sound, music, icon]
+
+# A cartridge's data folders, by the key scene-file reads them from.
+CART-FOLDERS =::
+  scenes: scenes
+  prefabs: prefabs
+  animations: animations
+  tilesets: tilesets
+  vfx: vfx
+  particles: particles
+
+# The cart.yaml formats this plugin reads.
+cart-format =: 1
+
+# The http effect that loads the cartridge at url as pack://<name>/. With
+# a hash ("sha256-...", what `gay pkg show` prints), any other file is
+# refused. The answer comes as http-answer(in id).
+defn cart-load:
+  (id url name): cart-load(id url name nil)
+  (id url name hash):
+    e =: hash-map("http" "get" "id" id "url" url "as" "pack" "name" name)
+    =>: if(hash assoc(e "hash" hash) e)
+
+# The pack's address for a name in it: cart-address(answer "hero") is
+# "pack://letter/hero".
+defn cart-address(answer name): str("pack://" get(answer "pack") "/" name)
+
+# The cartridge's cart.yaml, checked, with defaults: "pack" (the name it was
+# loaded by), "hash", "scene", "title" (the scene's without one), "author",
+# "description", and "thumb" as an address for a sprite (nil without one).
+# An answer without a cart.yaml (an asset pack that isn't a cartridge), or
+# one this plugin can't read, is an error that says so.
+defn cart-info(answer):
+  cart-impl-ok: answer
+  c =: get(get(answer "data") "cart.yaml")
+  when-not map?(c):
+    throw: ex-info(str("pack " pr-str(get(answer "pack")) " is not a cartridge" ":" " it has no cart.yaml") {})
+  f =: get(c "format" 1)
+  when (not(integer?(f)) || (f > cart-format)):
+    throw: ex-info(str("pack " pr-str(get(answer "pack")) "'s cart.yaml is format " pr-str(f) ", but the cart plugin reads up to format " cart-format) {})
+  scene =: get(c "scene")
+  when-not string?(scene):
+    throw: ex-info(str("pack " pr-str(get(answer "pack")) "'s cart.yaml names no scene") {})
+  thumb =: get(c "thumb")
+  =>: hash-map("pack" get(answer "pack") "hash" get(answer "hash") "scene" scene
+        "title" get(c "title" scene) "author" get(c "author") "description" get(c "description")
+        "thumb" when(string?(thumb) cart-address(answer cart-impl-asset-stem(cart-impl-drop-assets(thumb)))))
+
+# The cartridge's data as scene-file reads it from a state: "scenes",
+# "prefabs", "animations", "tilesets", "vfx" and "particles", each
+# {name data}, every asset name turned into the pack's address. Scenes
+# are named by their address (pack://letter/letter), so a cartridge's
+# scene never takes the place of the game's own.
+defn cart-data(answer):
+  cart-impl-ok: answer
+  stems =: cart-impl-stems(answer)
+  files =: get(answer "data" {})
+  one =: fn([m [key folder]] assoc(m key cart-impl-folder(answer stems files key folder)))
+  =>: reduce(one {} CART-FOLDERS)
+
+# The name scene-file and scene-despawn know a cartridge's scene by:
+# its address, pack://<pack>/<scene>.
+defn cart-scene-name:
+  (answer): cart-scene-name(answer get(cart-info(answer) "scene"))
+  (answer scene): cart-address(answer scene)
+
+# The cartridge's scene (cart.yaml's, or another scene in it) as
+# scene-file makes it: prefabs merged, clips and tilesets checked, every
+# asset name the pack's address. Spawn it with scene-spawn.
+defn cart-file:
+  (answer): cart-file(answer get(cart-info(answer) "scene"))
+  (answer scene): scene-file(cart-data(answer) cart-scene-name(answer scene))
+
+# scene-spawn(s cart-file(answer)): the cartridge's scene in s, with its
+# physics effects. Returns fx(s effects...).
+defn cart-spawn(s answer): scene-spawn(s cart-file(answer))
+
+# ---- inside
+
+defn cart-impl-ok(answer):
+  when-not (map?(answer) && string?(get(answer "pack")) && map?(get(answer "data"))):
+    throw: ex-info(str("not a loaded pack" ":" " give the http answer of a request with \"as\" \"pack\" (http-answer(in id)), got " pr-str(answer)) {})
+
+defn cart-impl-drop-assets(path):
+  if clojure::string/starts-with?(path "assets/"): subs(path 7) path
+
+# A file's name without its ending: hero.png -> hero, tiles.atlas.json ->
+# tiles (a sheet's atlas answers to the sheet's name).
+defn cart-impl-asset-stem(path):
+  p =: if(clojure::string/ends-with?(path ".atlas.json") subs(path 0 (count(path) - 11)) path)
+  i =: clojure::string/last-index-of(p ".")
+  s =: clojure::string/last-index-of(p "/")
+  =>: if((i && (not(s) || (i > s))) subs(p 0 i) p)
+
+# The names of the pack's files in assets/, as games name them.
+defn cart-impl-stems(answer):
+  in-assets =: filter(\(clojure::string/starts-with?(_ "assets/")) get(answer "files" []))
+  =>: set(map(\(cart-impl-asset-stem(cart-impl-drop-assets(_))) in-assets))
+
+# {name data} of the YAML files in a data folder, rewritten. Scenes are
+# named by their address.
+defn cart-impl-folder(answer stems files key folder):
+  pre =: str(folder "/")
+  in-folder =: filter(\(clojure::string/starts-with?(_ pre)) sort(keys(files)))
+  one =: fn([m path] assoc(m cart-impl-data-name(answer key subs(path count(pre))) cart-impl-rewrite(answer stems false get(files path))))
+  =>: reduce(one {} in-folder)
+
+defn cart-impl-data-name(answer key file):
+  i =: clojure::string/last-index-of(file ".")
+  stem =: if(i subs(file 0 i) file)
+  =>: if((key == "scenes") cart-address(answer stem) stem)
+
+# A string under an asset key (or anywhere in "props") that names one of
+# the pack's files becomes its address; nothing else changes.
+defn cart-impl-rewrite(answer stems asset? v):
+  cond:
+    string?(v): if((asset? && contains?(stems v)) cart-address(answer v) v)
+    map?(v): reduce-kv(fn([m k x] assoc(m k cart-impl-rewrite(answer stems (asset? || cart-impl-asset-key?(k)) x))) {} v)
+    sequential?(v): vec(map(\(cart-impl-rewrite(answer stems asset? _)) v))
+    else: v
+
+defn cart-impl-asset-key?(k):
+  (k == "props") || some(\(_ == k) CART-ASSET-KEYS)
