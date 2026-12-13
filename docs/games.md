@@ -64,6 +64,10 @@
 - **`games/pixels`**: the window options. A 160x90 pixel-art scene at a whole-number zoom
   (`scale: integer`) in a resizable window that shows more of the world as it grows, with a CRT
   `post` shader over the whole frame. C toggles the CRT, F fullscreen.
+- **`games/shadertoy`**: [GLSL shaders](drawing.md#shaders-in-glsl-defshader-glsl) written as on
+  Shadertoy (`mainImage`, `iTime`, `iResolution`): one fills the screen, one paints a canvas that a
+  turning cube wears as its texture, and one is a `post` over the frame. Up/Down change the
+  background's speed, P toggles the post.
 - **`games/timeline`**: keyframe clips from the [timeline](prelude/timeline.md) prelude module, played
   on scene entities (`anim: {clip: ...}` in `scenes/main.yaml`, clips in `animations/`): a platform that
   slides and fires events, a bobbing coin, a sign that steps through words and a one-shot pop.
