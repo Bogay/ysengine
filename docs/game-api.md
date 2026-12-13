@@ -472,7 +472,7 @@ show its own "leave site?" prompt instead.
 | `{"mesh-make" "chunk" "positions" [x y z ...] "indices" [...]}` | make a 3D mesh from vertex data and draw it by name afterwards (also `normals`, `uvs`, `colors`; `{"mesh-free" "chunk"}` removes it). See [Meshes made at run time](3d.md#meshes-made-at-run-time) |
 | `{"copy" "text"}` | put text on the system clipboard (the browser's Clipboard API) |
 | `{"open" "https://example.com"}` | open a web address in the player's browser (`http`, `https`) or a `mailto:` address in their mail app, through the system's opener (`xdg-open`, macOS `open`, Windows' URL handler); in the browser a new tab, then or on the player's next click or key press if the browser blocked it. For links in notes, credits, "report a bug" and store pages. Other schemes (files, `javascript:`) are refused with a log line. Replays, `shot` and hosted games only print `[open] address`; online games drop it, since every machine runs every player's update |
-| `{"notify" "show" "id" "crops" "title" "Farm" "body" "Your crops are ready" "in" 3600}` | a system notification (a toast), now or `"in"` that many seconds (at most a year and a day); the same `"id"` again replaces it. `{"notify" "cancel" "id" "crops"}` cancels one (no id: all), and `{"notify" "ask"}` gives a later input `input.notify` = `{"allowed" true "schedule" "running"}`. Only a live `run` shows them; replays, `shot` and `test` print `[notify] ...`; online games drop it. See [Notifications](#notifications) |
+| `{"notify" "show" "id" "crops" "title" "Farm" "body" "Your crops are ready" "in" 3600}` | a system notification (a toast), now or `"in"` that many seconds (at most a year and a day); the same `"id"` again replaces it. `{"notify" "cancel" "id" "crops"}` cancels one (no id: all), and `{"notify" "ask"}` gives a later input `input.notify` = `{"allowed" true "schedule" "running"}`. Only a live `run` and the browser show them; replays, `shot`, `test` and hosted games print `[notify] ...`; online games drop it. See [Notifications](#notifications) |
 | `{"content-scale" 1.5}` | zoom a resizable game (0.5 to 4, 1 is normal): its canvas becomes the window divided by this, so text, widgets and the mouse scale together. Also honoured from `init`. Fixed-size and `scale: integer` games ignore it. See [accessibility](accessibility.md#zoom-resizable-games) |
 | `{"font-fallback" "auto"}` | draw the CJK characters a font lacks with a font the player has installed instead of the missing glyph (the browser uses its own fonts). The value picks the style, since Han characters look different in Chinese, Japanese and Korean: `auto` (the player's language), `zh-hans`, `zh-hant`, `ja`, `ko`, or `off`. They measure one em either way (see [text](prelude/text.md)). What it draws depends on the player's fonts, so use it for tools and debug text, not for a game's own art; the editor turns it on. Also honoured from `init` |
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
@@ -515,8 +515,8 @@ waiting. `"in"` waits that many seconds first, so a game can say "back in an hou
 without updating meanwhile. `{"notify" "cancel" "id" "crops"}` takes one back, the
 waiting one and, where the system allows it, the one on the screen; without an id it
 cancels them all. At most 64 wait at once; another is dropped (with a line on stderr).
-Waiting ones outlast a restart of the game (the editor's restart, a hot reload): send
-the same ids again, or `cancel` them all from `init`.
+Waiting ones outlast a restart of the game (one that runs `init` again): send the same
+ids again, or `cancel` them all from `init`.
 
 Players often turn notifications off, and some systems ask them first, so a game asks
 before it relies on them: `{"notify" "ask"}`, and a later input has `input.notify`:
@@ -545,12 +545,13 @@ Where it is shown:
 - macOS and Windows: not yet; `ask` answers `"allowed" false`.
 - Built without the `notify` feature: off, like a system without them.
 
-Only a live `run` (and a desktop bundle) shows them; `init` may `ask` too. `replay`,
+Only a live `run` (and a desktop bundle) and the browser show them; `init` may `ask` too. `replay`,
 `shot`, `test` and hosted games print `[notify] crops in 3600s: Farm | Your crops are
 ready` instead, and the answer to `ask` is recorded like other input, so replays need no
 notification service (`shot` without a recording answers
 `{"allowed" false "schedule" "none" "off" true}` at once). Online games drop the effect,
-since every machine runs every player's update. Some runs never answer `ask` (a hosted
+`cancel` included, since every machine runs every player's update: cancel before going
+online what shouldn't show during a match. Some runs never answer `ask` (a hosted
 game, a test, a replay recorded before the answer came), and a system that doesn't answer
 within 30 seconds counts as `"allowed" false`, so keep playing while the answer is out
 rather than wait for it.

@@ -73,6 +73,8 @@ export class Notifier {
     this.shown = new Map();   // id -> Notification
     this.answer = undefined;  // ask's answer for the next input
     this.asking = null;       // the open prompt's give-up timer
+    this.prompt = null;       // the browser's prompt while it is open, given up on or not
+    this.round = 0;           // moves on at a restart: a prompt's answer from before it is dropped
     this.broken = false;      // the constructor throws (Android: only a service worker may show them)
   }
 
@@ -141,11 +143,13 @@ export class Notifier {
   ask() {
     if (this.asking != null) return;
     const api = this.api;
-    if (typeof api !== 'function' || this.broken || api.permission !== 'default' || typeof api.requestPermission !== 'function') {
+    // A prompt given up on and still open is not shown twice: answer as now.
+    if (typeof api !== 'function' || this.broken || this.prompt || api.permission !== 'default' || typeof api.requestPermission !== 'function') {
       this.answer = this.status();
       return;
     }
     let timedOut = false;
+    const round = this.round;
     const timer = this.timers.setTimeout(() => {
       timedOut = true;
       this.asking = null;
@@ -154,6 +158,8 @@ export class Notifier {
     }, ASK_TIMEOUT_MS);
     this.asking = timer;
     const settled = () => {
+      this.prompt = null;
+      if (round !== this.round) return; // the game restarted meanwhile
       if (!timedOut) {
         this.timers.clearTimeout(timer);
         this.asking = null;
@@ -166,7 +172,7 @@ export class Notifier {
     // led to it: a browser lets a page prompt only within a few seconds of one.
     // Old Safari takes a callback and returns nothing; newer browsers return
     // a promise.
-    new Promise((resolve, reject) => {
+    this.prompt = new Promise((resolve, reject) => {
       const r = api.requestPermission(resolve);
       if (r && typeof r.then === 'function') r.then(resolve, reject);
     }).then(settled, (e) => { this.log(`[notify] ask: ${e.message}`); settled(); });
@@ -177,7 +183,12 @@ export class Notifier {
 
   /** A restart: forget an answer not delivered yet (waiting notes stay, as
    *  on the desktop). */
-  reset() { this.answer = undefined; }
+  reset() {
+    this.answer = undefined;
+    this.round++;
+    this.timers.clearTimeout(this.asking);
+    this.asking = null;
+  }
 
   /** Another game opens: stop the waiting notes. */
   dispose() {

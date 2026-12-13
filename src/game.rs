@@ -2360,6 +2360,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.take_fs(fx);
                 let fx = self.take_http(fx, false);
                 let fx = self.take_sources(fx);
+                self.notify.settle();
                 let fx = self.take_notify(fx);
                 let fx = self.take_secrets(fx);
                 let fx = self.apply_tick_rate(fx);
