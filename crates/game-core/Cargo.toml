@@ -21,6 +21,7 @@ path = "src/lib.rs"
 audio = []
 gamepad = []
 clipboard = []
+notify = []
 
 [dependencies]
 ab_glyph = "0.2"
