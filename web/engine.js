@@ -1355,6 +1355,7 @@ export class Game {
     if (this.headless) {
       if (op.op === 'show') this.log(`[notify] ${op.id}${op.inSecs > 0 ? ` in ${op.inSecs}s` : ''}: ${op.title} | ${op.body}`);
       else if (op.op === 'cancel') this.log(`[notify] cancel ${op.id ?? 'all'}`);
+      else if (op.op === 'login') this.log(`[notify] login ${op.on ? 'on' : 'off'}`);
       return;
     }
     this.notifier ??= new Notifier({ log: (m) => this.log(m) });

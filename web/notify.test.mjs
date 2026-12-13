@@ -20,6 +20,7 @@ check('show', checkNotify({ notify: 'show', id: 'crops', title: 'Farm', body: 'R
 check('show default id', checkNotify({ notify: 'show', body: 'x' }).id, 'notify');
 check('cancel all', checkNotify({ notify: 'cancel' }), { op: 'cancel', id: null });
 check('ask', checkNotify({ notify: 'ask' }), { op: 'ask' });
+check('login', checkNotify({ notify: 'login', on: true }), { op: 'login', on: true });
 for (const bad of [
   { notify: 'show' },
   { notify: 'show', title: 'x', in: -1 },
@@ -30,6 +31,8 @@ for (const bad of [
   { notify: 'show', title: 'x', id: 4 },
   { notify: 'show', title: 'x', id: 'i'.repeat(MAX_ID + 1) },
   { notify: 'toast' },
+  { notify: 'login' },
+  { notify: 'login', on: 'yes' },
 ]) throws(JSON.stringify(bad), () => checkNotify(bad));
 
 // --- a fake browser -------------------------------------------------------

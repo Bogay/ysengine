@@ -24,7 +24,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   BSDs it goes to the desktop's notification service, and an `"in"` of a second or more is
   kept in a file under `~/.local/state` and shown by a small windowless process of the game's
   own program (`gay notify-daemon`), so it shows after the game has closed, while the player
-  stays logged in.
+  stays logged in; `{"notify" "login" "on" true}` also starts it at the next login while notes
+  wait (an autostart entry, or the Background portal inside Flatpak), so they show after a
+  restart.
   In the browser it uses the Notification API (the first `ask` shows the browser's prompt),
   and `"in"` waits while the page is open. On Windows it is a toast, and Windows itself keeps
   an `"in"` of 3 seconds or more, so it shows after the game has closed; the new `app-id`

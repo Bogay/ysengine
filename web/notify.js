@@ -35,7 +35,8 @@ const idOf = (fx) => {
 };
 
 /** Check a `notify` effect as src/notify/mod.rs check does: `{op: 'show', id,
- *  title, body, inSecs}`, `{op: 'cancel', id}` or `{op: 'ask'}`; throws an
+ *  title, body, inSecs}`, `{op: 'cancel', id}`, `{op: 'ask'}` or `{op: 'login',
+ *  on}`; throws an
  *  Error with the log line for a bad one. */
 export function checkNotify(fx) {
   switch (fx.notify) {
@@ -54,7 +55,10 @@ export function checkNotify(fx) {
     }
     case 'cancel': return { op: 'cancel', id: idOf(fx) };
     case 'ask': return { op: 'ask' };
-    default: throw new Error(`notify: ${JSON.stringify(fx.notify)} is not show, cancel or ask`);
+    case 'login':
+      if (typeof fx.on !== 'boolean') throw new Error(`notify: login wants on: true or false, not ${JSON.stringify(fx.on ?? null)}`);
+      return { op: 'login', on: fx.on };
+    default: throw new Error(`notify: ${JSON.stringify(fx.notify)} is not show, cancel, ask or login`);
   }
 }
 
@@ -86,6 +90,8 @@ export class Notifier {
   /** Carry out a checked effect from the game titled `app`. */
   take(op, app) {
     if (op.op === 'ask') return this.ask();
+    // A browser never shows a page's notifications after a restart.
+    if (op.op === 'login') return;
     if (op.op === 'cancel') return this.cancel(op.id);
     const note = { id: op.id, title: op.title, body: op.body, app };
     this.unwait(note.id);
