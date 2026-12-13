@@ -1,0 +1,113 @@
+# Cartridges
+
+A cartridge is one scene and every file it uses, packed as one `.gay` file:
+make a scene in the [scene editor](editor.md), export it as a cartridge, put it
+somewhere a game can fetch it, and a small "shell" game lists cartridges and
+plays the one a player picks (a console and its cartridges). Tracking issue:
+[#847](https://github.com/Bogay/ysengine/issues/847).
+
+Cartridges are a plugin, not part of the engine: the editor's `cartridge`
+plugin (`editor/plugins/cartridge/`) decides what goes in one and writes its
+`cart.yaml`, and the engine only packs the files it is given into an asset
+pack. What exists so far:
+
+- **Packing** a scene as a cartridge, in the editor or with `gay edit --cmd`
+  (this page).
+- Loading a cartridge at run time from a URL, a cartridge server on Cloudflare
+  Workers and publishing from the editor are planned
+  ([#844](https://github.com/Bogay/ysengine/issues/844),
+  [#845](https://github.com/Bogay/ysengine/issues/845),
+  [#846](https://github.com/Bogay/ysengine/issues/846)). Until then a game can
+  `gay pkg add` a cartridge like any package and use its files by
+  `pack://<name>/...` addresses ([Package assets](plugins.md#package-assets)).
+
+## What is in a cartridge
+
+A cartridge is an [asset pack](plugins.md#asset-packs-kind-assets)
+(`kind: assets`), so it can never carry code: a `.ys` file in one is refused.
+Beside its `plugin.yaml` it has `cart.yaml`:
+
+```yaml
+format: 1
+title: "For Ann"        # shown in a shell's list (default: the scene's name)
+scene: "letter"         # the scene to play: scenes/letter.yaml
+author: "Bo"            # optional
+description: "..."      # optional, one line
+thumb: "assets/thumb.png"   # optional, a PNG in the cartridge for lists
+```
+
+The other files keep the game folder's layout (`scenes/`, `prefabs/`,
+`animations/`, `tilesets/`, `particles/`, `vfx/`, `assets/`), so every name in
+the scene means the same in the cartridge as in the game. The files are
+hashed (`.gay/index.yaml`), and the same files pack to the same bytes.
+
+## What goes in
+
+The plugin reads the scene and follows what it names, file after file:
+
+| Key | Takes |
+|---|---|
+| `prefab` | `prefabs/<name>.yaml` |
+| `tileset` | `tilesets/<name>.yaml` |
+| `vfx` (a look, a clip event) | `vfx/<name>.yaml` |
+| `anim`, `clip` | `animations/<name>.yaml`, when there is one (a mesh's own clips are not files) |
+| `particles`, `particle` | `particles/<name>.yaml`, when there is one |
+| `sprite`, `sheet`, `normal`, `texture`, `mesh` | the files in `assets/` with that name and any ending: a sheet's `.atlas.json` with its `.png`, a `.gltf` with a `.bin` of the same name, an `.obj` with its `.mtl`. Built-in meshes (`cube`, `sphere`, `plane`, `cylinder`) need no file |
+| `image`, `font`, `sound`, `music`, `icon` | the same, when there is such a file (built-in fonts need none) |
+| any other string | the files in `assets/` with that name, if any |
+
+The last row brings along a sound named in an entity's `props`. It can take a
+little too much: a string that happens to be a picture's name comes along
+with that picture. Strings under `id`, `name`, `tags`, `title`, `text`,
+`label`, `parent`, `bone` and `layer` never name a file. Only files a running
+game reads are taken from `assets/` (pictures, sounds, meshes, fonts, JSON): a
+`.aseprite` or `.blend` beside them stays out. A `.gltf`'s pictures with other
+names, or a sound the shell's code picks by name, are not seen: add them with
+`include`.
+
+A name under `prefab`, `tileset`, `vfx`, `sprite`, `sheet`, `normal`,
+`texture` or `mesh` with no file is an error that names the file, the place
+and the key:
+
+```
+1 named file(s) missing - scenes/letter.yaml: entities[id hero].prefab names ghost, but there is no prefabs/ghost.yaml
+```
+
+`allow-missing` packs anyway, with a warning. A `pack://` address is left as
+it is, with a warning that a game playing the cartridge needs that package.
+
+## Packing one
+
+Pick **cartridge** in the editor's Tool menu. The panel packs the open
+scene: fill in **Title** (the scene's name when empty), **Author** and
+**About**, and press **Export cartridge**. It writes `carts/<name>.gay` in the
+game folder and says how many files went in; **Save a copy...** then offers
+the file to save wherever you like. The file on disk is what is packed, so
+the panel says when the scene has unsaved changes. It works in the desktop
+editor (as the [Packages](editor.md#packages) tool does).
+
+From a shell or an agent, `{cmd: cart-pack}` does the same
+([editor commands](editor.md#commands-for-agents-and-scripts)):
+
+```bash
+gay edit games/letters --cmd '[{cmd: cart-pack, scene: letter, title: For Ann, author: Bo}]'
+```
+
+It takes `scene` (the open one without it), `title`, `author`,
+`description`, `name` (the package name; default the scene's), `version`
+(default `1.0.0`), `thumb` (a PNG in the game folder), `include` (a list of
+more files in the game folder) and `allow-missing`, and replies with the
+cartridge's `path`, `name`, `version`, `files`, `size`, `hash` and
+`warnings`. `gay pkg show carts/letter.gay` lists what is in it.
+
+## How it is split
+
+- `editor/plugins/cartridge/20-cart-walk.ys`: what a scene uses (pure
+  functions: `cart-refs`, `cart-take`, `cart-yaml`...).
+- `editor/plugins/cartridge/60-cartridge.ys`: the panel and the job that lists
+  the folders, reads the files and asks for the pack;
+  `91-cartridge-cmd.ys`: `{cmd: cart-pack}`.
+- The engine: `{"fs" "pkg" "op" "pack" "name" n "files" [...] "add" {path text}
+  "out" "carts/n.gay"}` packs those game files (and texts) as a `kind: assets`
+  package and knows nothing of cartridges (`src/pkg.rs` `pack_assets`). Any
+  editor plugin can use it.

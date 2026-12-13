@@ -10,7 +10,7 @@ people; the details live in `docs/`. CONTRIBUTING.md has the repo layout and the
   plugins, the prelude list): docs/game-api.md. Drawing details: docs/drawing.md; 3D: docs/3d.md;
   physics: docs/physics.md.
 - Every `gay` command and option, dev tools, the browser pages: docs/commands.md.
-  Bundles: docs/sharing.md. Licences and notices: docs/notices.md.
+  Bundles: docs/sharing.md; a scene as one cartridge file (the editor's cartridge plugin): docs/cartridges.md. Licences and notices: docs/notices.md.
 - How ysc runs YS and the YAMLScript traps: docs/yamlscript.md (and crates/gay-ys/README.md).
 - The sample games: docs/games.md. Limits: docs/known-limits.md.
 - Command-line tools in YS (`gay script FILE.ys`): docs/scripts.md.

@@ -248,7 +248,8 @@ pub fn packages_json(game: &Path) -> Result<Value> {
 /// every package), "install" and "remove" (`name`) do what `gay pkg`
 /// does and answer with the new list. They run while the editor waits, so a
 /// fetch holds its frame. Nothing is replaced that was edited since it was
-/// installed unless `force` is true.
+/// installed unless `force` is true. "pack" packs files of the game as an
+/// asset pack ([`pack_assets`]) and answers with it, not the list.
 pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
     let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
     let force = r.get("force").and_then(Value::as_bool).unwrap_or(false);
@@ -261,7 +262,8 @@ pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
         "update" => update(game, &s("name").into_iter().collect::<Vec<_>>(), force),
         "install" => install(game),
         "remove" => remove(game, &s("name").ok_or("pkg remove: which package?")?),
-        other => return Err(format!("pkg: unknown op {other:?} (list, add, update, install or remove)")),
+        "pack" => return pack_assets(game, r).map_err(|e| format!("{e:#}")),
+        other => return Err(format!("pkg: unknown op {other:?} (list, add, update, install, remove or pack)")),
     };
     done.map_err(|e| format!("{e:#}"))?;
     Ok(serde_json::json!({"packages": packages_json(game).map_err(|e| format!("{e:#}"))?}))
@@ -1388,6 +1390,63 @@ fn remove(game: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// The editor's `{"fs" "pkg" "op" "pack"}`: some of the game's files as an
+/// asset pack (`kind: assets`, so no code), written into the game folder.
+/// It knows nothing of what the files are for: the editor's cartridge
+/// plugin (editor/plugins/cartridge) chooses them and its `cart.yaml`.
+///
+/// Keys: `name` (a package name), `version` (default 1.0.0),
+/// `description`, `files` (game-relative paths, kept as they are), `add`
+/// (`{path text}`: more files, written from text), `out` (a `.gay` path in
+/// the game folder). Answers `{"packed" {"path" "name" "version" "files"
+/// "size" "hash"}}`.
+fn pack_assets(game: &Path, r: &Value) -> Result<Value> {
+    let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+    let name = s("name").ok_or_else(|| anyhow!("pack: give the package's name"))?;
+    if !package::valid_name(name) {
+        bail!("pack: {name:?} is not a package name (letters, digits, -, _ and ., starting with a letter or digit)");
+    }
+    let version = s("version").unwrap_or("1.0.0");
+    let out = s("out").ok_or_else(|| anyhow!("pack: give out, a .gay path in the game folder"))?;
+    if !safe_path(out) || !out.ends_with(".gay") {
+        bail!("pack: out must be a .gay path inside the game folder, not {out:?}");
+    }
+    let mut files: Files = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for p in r.get("files").and_then(Value::as_array).into_iter().flatten() {
+        let p = p.as_str().ok_or_else(|| anyhow!("pack: files holds paths, not {p}"))?;
+        if !safe_path(p) || p == plugin_manifest::FILE || p.starts_with(".gay/") {
+            bail!("pack: {p:?} can't be packed (a path inside the game folder, not {} or .gay/)", plugin_manifest::FILE);
+        }
+        if seen.insert(p.to_string()) {
+            let b = fs::read(game.join(p)).with_context(|| format!("pack: reading {p}"))?;
+            files.push((p.to_string(), b));
+        }
+    }
+    for (p, t) in r.get("add").and_then(Value::as_object).into_iter().flatten() {
+        let t = t.as_str().ok_or_else(|| anyhow!("pack: add maps a path to its text"))?;
+        if !safe_path(p) || p == plugin_manifest::FILE || p.starts_with(".gay/") || !seen.insert(p.clone()) {
+            bail!("pack: can't add {p:?} (a new path, not {} or .gay/)", plugin_manifest::FILE);
+        }
+        files.push((p.clone(), t.as_bytes().to_vec()));
+    }
+    let q = |v: &str| crate::yaml_out::to_yaml(&Value::String(v.to_string()));
+    let mut manifest = format!("name: {name}\nversion: {}kind: {}\n", q(version), plugin_manifest::ASSETS);
+    if let Some(d) = s("description") {
+        manifest.push_str(&format!("description: {}", q(d)));
+    }
+    files.push((plugin_manifest::FILE.to_string(), manifest.into_bytes()));
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let count = files.len() - 1;
+    let p = pack_files(files, Some(name), false)?;
+    let at = game.join(out);
+    if let Some(dir) = at.parent() {
+        fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
+    }
+    fs::write(&at, &p.bytes).with_context(|| format!("writing {out}"))?;
+    Ok(serde_json::json!({"packed": {"path": out, "name": p.name, "version": p.version, "files": count, "size": p.bytes.len(), "hash": p.hash}}))
+}
+
 /// Pack a plugin's folder into a `.gay` file (a zip of `<name>-<version>/`
 /// and its files) for others to `pkg add`. Checks the manifest first, as
 /// `add` will.
@@ -1507,14 +1566,21 @@ fn signature_for(name: &str, m: Option<&Value>, version: Option<&str>, hash: &st
 /// The folder `dir` as a `.gay`; `sign`: with `.gay/signature.json`,
 /// signed with its owner's key (plugin.yaml `id:` names the owner).
 fn pack_bytes(dir: &Path, sign: bool) -> Result<PackedDir> {
-    use std::io::Write;
     if !dir.is_dir() {
         bail!("{}: no such folder", dir.display());
     }
     // An old index in the folder is not packed: a new one is written.
     let (files, _) = package::split_meta(read_tree(dir)?);
     let hint = fs::canonicalize(dir).ok().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()));
-    let (name, m) = manifest(&files, hint.as_deref(), None)?;
+    pack_files(files, hint.as_deref(), sign)
+}
+
+/// `files` (a package's, without `.gay/`) as a `.gay`, checked as
+/// [`pack_bytes`] checks a folder; `hint`: its name when its manifest has
+/// none.
+fn pack_files(files: Files, hint: Option<&str>, sign: bool) -> Result<PackedDir> {
+    use std::io::Write;
+    let (name, m) = manifest(&files, hint, None)?;
     let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
     let top = match &version {
         Some(v) => format!("{name}-{v}"),
@@ -1684,6 +1750,40 @@ mod tests {
         let t = TempDir::new().unwrap();
         fs::write(t.0.join("main.ys"), "!ys-0\n").unwrap();
         t
+    }
+
+    #[test]
+    fn pack_makes_an_asset_pack_of_chosen_files() {
+        let g = game();
+        fs::create_dir_all(g.0.join("scenes")).unwrap();
+        fs::create_dir_all(g.0.join("assets")).unwrap();
+        fs::write(g.0.join("scenes/letter.yaml"), "entities: []\n").unwrap();
+        fs::write(g.0.join("assets/hero.png"), b"\x89PNG").unwrap();
+        let req = serde_json::json!({"fs": "pkg", "op": "pack", "name": "letter", "description": "For Ann", "out": "carts/letter.gay",
+            "files": ["scenes/letter.yaml", "assets/hero.png", "assets/hero.png"], "add": {"cart.yaml": "format: 1\nscene: letter\n"}});
+        let a = answer(&g.0, &req).unwrap();
+        assert_eq!(a["packed"]["files"], 3);
+        assert_eq!(a["packed"]["version"], "1.0.0");
+        let bytes = fs::read(g.0.join("carts/letter.gay")).unwrap();
+        let files = load::<ArchiveFiles>(bytes.as_slice()).unwrap().0;
+        let names: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
+        assert!(names.contains(&"letter-1.0.0/cart.yaml") && names.contains(&"letter-1.0.0/assets/hero.png"), "{names:?}");
+        let m = files.iter().find(|(p, _)| p.ends_with("/plugin.yaml")).unwrap();
+        assert!(String::from_utf8_lossy(&m.1).contains("kind: assets"));
+        // The same files pack to the same bytes.
+        answer(&g.0, &req).unwrap();
+        assert_eq!(fs::read(g.0.join("carts/letter.gay")).unwrap(), bytes);
+        let bad = |k: &str, v: Value| {
+            let mut r = req.clone();
+            r[k] = v;
+            answer(&g.0, &r).unwrap_err()
+        };
+        assert!(bad("files", serde_json::json!(["main.ys"])).contains("can't have code"));
+        assert!(bad("files", serde_json::json!(["../x"])).contains("can't be packed"));
+        assert!(bad("files", serde_json::json!(["nope.png"])).contains("reading nope.png"));
+        assert!(bad("out", serde_json::json!("/tmp/x.gay")).contains("out must be"));
+        assert!(bad("name", serde_json::json!("-x")).contains("not a package name"));
+        assert!(bad("add", serde_json::json!({"plugin.yaml": "x"})).contains("can't add"));
     }
 
     fn pkg_dir(root: &Path, name: &str, version: &str) -> PathBuf {

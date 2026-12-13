@@ -1,0 +1,59 @@
+!ys-0
+# The Cartridge tool (plugins/cartridge/): it lists the game's files, reads
+# the scene and what it names (20-cart-walk.ys decides what goes in), then
+# asks the engine to pack them ({"fs" "pkg" "op" "pack"}, src/pkg.rs).
+
+listed =:: {fs: {scenes: {entries: []}, prefabs: {entries: []}}}
+
+s0 =: test-step(test-init(1) listed)
+i =: first(keep-indexed(fn([i x] when((x == "cartridge") i)) ed-tools()))
+tool =: assoc(ed-pick-tool(s0 i) "scene" "letter")
+
+# The walk on its own.
+ix =: hash-map("data" cart-data-index({"scenes" [{"name" "letter.yaml"}] "prefabs" [{"name" "walker.yml"} {"name" "notes.txt"}]})
+               "assets" cart-asset-index({"assets" [{"name" "hero.png"} {"name" "hero.atlas.json"} {"name" "hero.aseprite"} {"name" "ui" "dir" true}] "assets/ui" [{"name" "blue.png"}]}))
+scene =:: {entities: [{id: hero, prefab: walker, props: {hit: hero}}, {id: sign, look: {sprite: board}}, {id: lamp, look: {mesh: cube}}, {id: b, look: {sprite: pack://ui/blue}}]}
+takes =: cart-takes(ix "scenes/letter.yaml" scene)
+
+WANT-CART =: |
+  format: 1
+  title: "For Ann"
+  scene: "letter"
+  author: "Bo"
+
+WANT-TAKES =::
+- {data: prefabs/walker.yml}
+- {assets: [assets/hero.atlas.json, assets/hero.png]}
+- {missing: 'scenes/letter.yaml: entities[id sign].look.sprite names board, but there is no assets/board.* file'}
+- {pack: ui}
+
+# The job, step by step, with the engine's answers made up.
+typed =: cart-set(tool {"title" "  For Ann " "author" "Bo"})
+started =: cart-start(typed cart-meta(typed) "panel")
+ls =: \(hash-map("fs" into({} map(fn([pe] vector(str("cart-ls:" first(pe)) hash-map("entries" second(pe)))) _))))
+step1 =: test-step(started.0 ls({"scenes" [{"name" "letter.yaml"}] "prefabs" [{"name" "walker.yaml"}] "animations" [] "tilesets" [] "particles" [] "vfx" [] "assets" [{"name" "hero.png"} {"name" "ui" "dir" true}]}))
+step2 =: test-step(step1 ls({"assets/ui" [{"name" "blue.png"}]}))
+step3 =: test-step(step2 {"fs" {"cart-rd:scenes/letter.yaml" {"data" {"entities" [{"id" "hero" "prefab" "walker"}]}}}})
+r4 =: test-update(step3 {"fs" {"cart-rd:prefabs/walker.yaml" {"data" {"look" {"sprite" "hero"}}}}})
+pack =: first(filter(\(get(_ "op") == "pack") r4.1))
+packed =:: {path: carts/letter.gay, name: letter, version: 1.0.0, files: 4, size: 2560, hash: sha256-x}
+done =: test-step(r4.0 {"fs" {"cartridge-pack" {"packed" packed}}})
+texts =: set(keep(\(get(_ "text")) flatten(test-view(done))))
+copied =: test-step(done {"fs" {"cartridge-copy" {"ok" true "name" "letter.gay"}}})
+
+=>: check(
+  expect("cartridge is a tool" some(\(_ == "cartridge") ed-tools()) true)
+  expect("data files by name" get-in(ix ["data" "prefabs"]) {"walker" "prefabs/walker.yml"})
+  expect("a sheet's atlas answers to its name; sources stay out" get-in(ix ["assets" "hero"]) ["assets/hero.atlas.json" "assets/hero.png"])
+  expect("subfolders" get-in(ix ["assets" "ui/blue"]) ["assets/ui/blue.png"])
+  expect("what the scene takes" vec(takes) WANT-TAKES)
+  expect("cart.yaml" cart-yaml({"title" "For Ann" "scene" "letter" "author" "Bo" "description" ""}) WANT-CART)
+  expect("a package name from a scene's" cart-name("_my level!") "my-level-")
+  expect("the job lists the folders" count(started.1) 7)
+  expect("then reads the scene" get-in(step2 ["tools" "cartridge" "job" "wait"]) hash-set("cart-rd:scenes/letter.yaml"))
+  expect("and packs what it found" select-keys(pack ["name" "out" "files"]) {"name" "letter" "out" "carts/letter.gay" "files" ["assets/hero.png" "prefabs/walker.yaml" "scenes/letter.yaml"]})
+  expect("with cart.yaml" get-in(pack ["add" "cart.yaml"]) WANT-CART)
+  expect("the answer shows" contains?(texts "Wrote carts/letter.gay - 4 files, 2.5 KB.") true)
+  expect("the job is over" get-in(done ["tools" "cartridge" "job"]) nil)
+  expect("a copy's answer shows" get-in(copied ["tools" "cartridge" "offered"]) "saved a copy as letter.gay")
+  )

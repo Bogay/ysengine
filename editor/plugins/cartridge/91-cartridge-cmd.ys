@@ -1,0 +1,36 @@
+!ys-0
+
+# ---- cartridge: the editor command (docs/cartridges.md) ----
+#   {cmd: cart-pack, scene: letter, title: For Ann, author: Bo,
+#    description: ..., name: ..., version: ..., thumb: assets/thumb.png,
+#    include: [assets/music/a.ogg], allow-missing: false}
+# Runs the panel's Export job (60-cartridge.ys) on the scene (the open one
+# without scene:) and replies with the cartridge: path, name, version,
+# files, size, hash, warnings. The file is numbered 91 to load after the
+# commands it uses (editor/src/90-cmd.ys).
+
+CART-CMD-KEYS =:: [title, author, description, name, version, include, allow-missing, thumb]
+
+defn cart-cmd-pack(s c):
+  sc =: get(c "scene") || s.scene
+  cond:
+    nil?(sc): ed-cmd-fail(s c "cart-pack needs scene (no scene is open)")
+    get(cart-st(s) "job"): ed-cmd-fail(s c "a cartridge is being packed")
+    else:
+      meta =: merge({"title" sc} select-keys(c CART-CMD-KEYS) {"scene" sc})
+      r =: cart-start(s meta "cmd")
+      =>: vector(assoc(r.0 "cmd-wait" {"plugin" "cartridge" "cmd" c}) r.1)
+
+# Reply once the job finished (ed-cartridge-update ends it).
+defn ed-cartridge-cmd-step(s in):
+  st =: cart-st(s)
+  res =: get(st "cmd-result")
+  if res:
+    then:
+      c =: get-in(s ["cmd-wait" "cmd"])
+      s =: cart-set(dissoc(s "cmd-wait") dissoc(st "cmd-result"))
+      =>: vector(s vector(ed-cmd-reply(s c res)))
+    else: vector(s [])
+
+defn ed-cartridge-cmds():
+  =>: hash-map("cart-pack" vector(cart-cmd-pack nil))
