@@ -282,7 +282,9 @@ them, and `(off: not in requires:)` beside a folder nothing turns on.
 To share a plugin, `gay pkg pack <plugin-folder>` checks its manifest
 and writes `<name>-<version>.gay` (`--out` names another file): a zip of the
 folder under `<name>-<version>/`, the same bytes every time for the same files.
-It prints the files' hash, which others can pass to `pkg add --hash`. On
+It prints the files' hash, which others can pass to `pkg add --hash`, and
+warns when public definitions have no doc comment ([`gay doc`](doc-comments.md#plugins)
+makes the plugin's reference pages). On
 GitHub: tag the release, `pkg pack`, and attach the `.gay` to the release;
 others then add it with `github:<you>/<repo>@<tag>`. `git+https://` is for
 what has no release yet, such as a branch.

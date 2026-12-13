@@ -19,20 +19,35 @@
 //! - Names with `-impl-` in them and `defn-` functions are internal: left out
 //!   unless `--private` is given.
 //!
-//! The prelude modules (and their guides in `docs/prelude/`) are built into
-//! the binary; games are read from their folders (`main.ys`, `src/*.ys`).
+//! The prelude modules (and their guides in `docs/prelude/`) and the
+//! built-in plugins (their `plugin.yaml`, README.md and guide in
+//! `docs/plugins/`) are built into the binary, and so are the native
+//! plugins' function lists; games and plugin folders are read from disk (a
+//! game's `main.ys`, `src/*.ys` and plugins; a plugin's top-level `.ys`
+//! files, `plugin.yaml` and README.md). A `kind: wasm` plugin's functions
+//! and a `kind: source` plugin's operations come from its manifest.
 
 use anyhow::{bail, Context, Result};
+use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::game::PRELUDE_DOCS;
+use crate::game::{PACKAGES, PRELUDE_DOCS};
+use crate::plugin_manifest as pm;
+use gay_ys_host::plugins::NativePlugin;
 
-const USAGE: &str = "usage: gay doc [<game-dir>...] [--out DIR] [--private] [--no-prelude] [--missing]
-  Writes an HTML reference for the prelude and the given games (default: out/doc).
+/// Each built-in plugin's README.md and guide (`docs/plugins/<name>.md`),
+/// from build/prelude.rs `plugin_docs`.
+const PLUGIN_DOCS: &[(&str, Option<&str>, Option<&str>)] = include!(concat!(env!("OUT_DIR"), "/plugin_docs.rs"));
+
+const USAGE: &str = "usage: gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]
+  Writes an HTML reference (default: out/doc) for the prelude, the built-in and
+  native plugins, and the given game folders, plugin folders (a plugin.yaml or
+  .ys files, no main.ys) and built-in or native plugins by name.
   --private      include internal definitions (-impl- names, defn-)
-  --no-prelude   only the given games
+  --no-prelude   only what is named (no prelude, no built-in plugins)
+  --no-builtin   leave out the built-in and native plugins not named
   --missing      list the public definitions that have no doc comment";
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
@@ -40,6 +55,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let mut out = PathBuf::from("out/doc");
     let mut private = false;
     let mut prelude = true;
+    let mut builtins = true;
     let mut missing = false;
     let mut it = args;
     while let Some(a) = it.next() {
@@ -47,23 +63,33 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             "--out" => out = it.next().context(USAGE)?.into(),
             "--private" => private = true,
             "--no-prelude" => prelude = false,
+            "--no-builtin" => builtins = false,
             "--missing" => missing = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(());
             }
             s if s.starts_with('-') => bail!("unknown argument {s}\n{USAGE}"),
-            _ => dirs.push(PathBuf::from(a)),
+            _ => dirs.push(a),
         }
     }
+    // A name that isn't a folder here but is a built-in or native plugin's
+    // documents that plugin.
+    let engine_names = engine_plugin_names();
+    let (named, folders): (Vec<String>, Vec<String>) = dirs.into_iter().partition(|d| !Path::new(d).exists() && engine_names.contains(d));
     let mut pkgs = vec![];
     if prelude {
         pkgs.push(prelude_package());
     }
-    for d in &dirs {
-        let mut p = game_package(d)?;
-        // Two folders with the same name (or a game called "prelude") would
-        // write over each other's pages.
+    for n in &engine_names {
+        if (prelude && builtins) || named.contains(n) {
+            pkgs.push(engine_plugin(n));
+        }
+    }
+    for d in &folders {
+        let mut p = folder_package(Path::new(d))?;
+        // Two folders with the same name (or one named like the prelude or a
+        // built-in plugin) would write over each other's pages.
         let base = p.name.clone();
         let mut n = 2;
         while pkgs.iter().any(|q: &Package| q.name == p.name) {
@@ -74,6 +100,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
     if pkgs.is_empty() {
         bail!("nothing to document\n{USAGE}");
+    }
+    for p in &pkgs {
+        for w in &p.warnings {
+            eprintln!("warning: {w}");
+        }
     }
     let site = Site::new(pkgs, private);
     let files = site.render();
@@ -94,19 +125,58 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     );
     if missing {
         for (pkg, file, line, name) in &undoc {
-            println!("  {pkg}: {file}:{line}: {name}");
+            if *line > 0 {
+                println!("  {pkg}: {file}:{line}: {name}");
+            } else {
+                println!("  {pkg}: {file}: {name}");
+            }
         }
     }
     Ok(())
 }
 
+/// The public definitions of the plugin in `dir` that have no doc comment,
+/// as (file, line, name), for `gay pkg pack` and `publish` to warn about.
+pub fn undocumented_in_plugin(dir: &Path) -> Result<Vec<(String, usize, String)>> {
+    let site = Site::new(vec![plugin_folder_package(dir)?], false);
+    Ok(site.counts().1.into_iter().map(|(_, f, l, n)| (f, l, n)).collect())
+}
+
 // ---------------------------------------------------------------- model
 
-#[derive(Debug)]
+/// What a package is, which decides its page and what its names link to.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Kind {
+    /// The prelude every game gets.
+    Prelude,
+    /// A game folder (main.ys).
+    #[default]
+    Game,
+    /// A plugin folder on disk.
+    Plugin,
+    /// A built-in plugin (`plugins/<name>/` in the engine).
+    BuiltIn,
+    /// A native plugin with no YS half: Rust functions in the engine.
+    Native,
+}
+
+#[derive(Debug, Default)]
 pub struct Package {
-    /// Url slug and display name: "prelude" or the game folder's name.
+    /// Url slug and display name: "prelude", the plugin's or the folder's name.
     pub name: String,
+    pub kind: Kind,
+    /// A plugin's manifest as `plugin-info` gives it (name, version, kind,
+    /// requires, ...); a native plugin's says what the plugin says about
+    /// itself, and a built-in plugin with a native half has that under
+    /// `"native"`.
+    pub manifest: Option<Value>,
+    /// A plugin's README.md, shown on its page.
+    pub readme: Option<String>,
+    /// A built-in plugin's guide (`docs/plugins/<name>.md`), its own page.
+    pub guide: Option<String>,
     pub modules: Vec<Module>,
+    /// What reading it found wrong (a manifest that doesn't check), to print.
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -119,6 +189,8 @@ pub struct Module {
     pub summary: String,
     pub doc: Vec<String>,
     pub sections: Vec<Section>,
+    /// The file's text; empty for a module made from a manifest or a native
+    /// plugin, which then has no source page.
     pub source: String,
     pub guide: Option<String>,
 }
@@ -140,30 +212,251 @@ pub struct Group {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
     pub name: String,
-    /// "fn", "macro", "value" or "shader".
+    /// "fn", "macro", "value", "shader", or "source" for a source's
+    /// operation (which is not a name to link to).
     pub kind: &'static str,
     /// What to show as the signature(s): one per arity.
     pub sigs: Vec<String>,
-    /// 1-based line of the definition.
+    /// 1-based line of the definition; 0 when it has no source line.
     pub line: usize,
     pub private: bool,
+}
+
+/// "sprite" for "70-sprite.ys": a file's stem without its number.
+fn module_key(file: &str) -> &str {
+    let stem = file.trim_end_matches(".ys");
+    match stem.split_once('-') {
+        Some((n, rest)) if n.chars().all(|c| c.is_ascii_digit()) => rest,
+        _ => stem,
+    }
 }
 
 fn prelude_package() -> Package {
     let modules = PRELUDE_DOCS
         .iter()
         .map(|(file, src, guide)| {
-            let stem = file.trim_end_matches(".ys");
-            let key = match stem.split_once('-') {
-                Some((n, rest)) if n.chars().all(|c| c.is_ascii_digit()) => rest,
-                _ => stem,
-            };
-            let mut m = parse_module(key, &format!("src/prelude/{file}"), src);
+            let mut m = parse_module(module_key(file), &format!("src/prelude/{file}"), src);
             m.guide = guide.map(str::to_string);
             m
         })
         .collect();
-    Package { name: "prelude".into(), modules }
+    Package { name: "prelude".into(), kind: Kind::Prelude, modules, ..Default::default() }
+}
+
+/// The built-in plugins' and the native plugins' names, sorted.
+fn engine_plugin_names() -> Vec<String> {
+    let mut v: Vec<String> = crate::game::builtin_names().into_iter().map(str::to_string).collect();
+    v.extend(gay_ys_host::plugins::names().into_iter().map(str::to_string));
+    v.sort();
+    v.dedup();
+    v
+}
+
+fn native_plugin(name: &str) -> Option<&'static dyn NativePlugin> {
+    gay_ys_host::plugins::all().iter().copied().find(|p| p.name() == name)
+}
+
+/// The built-in or native plugin `name` (one of [`engine_plugin_names`]): a
+/// built-in plugin with a native half gets that as its `native` module.
+fn engine_plugin(name: &str) -> Package {
+    let native = native_plugin(name);
+    if !PACKAGES.iter().any(|(p, _, _)| *p == name) {
+        let n = native.expect("an engine plugin is built-in or native");
+        return Package {
+            name: name.into(),
+            kind: Kind::Native,
+            manifest: Some(gay_ys_host::plugins::info(n)),
+            modules: vec![native_module(n, name)],
+            ..Default::default()
+        };
+    }
+    let files = PACKAGES
+        .iter()
+        .filter(|(p, f, _)| *p == name && f.ends_with(".ys"))
+        .map(|(_, f, t)| (format!("plugins/{name}/{f}"), t.to_string()))
+        .collect();
+    let manifest = PACKAGES.iter().find(|(p, f, _)| *p == name && *f == pm::FILE).map(|(_, _, t)| *t);
+    let mut p = plugin_package(name, &format!("plugins/{name}"), manifest, files, Kind::BuiltIn);
+    if let Some((_, readme, guide)) = PLUGIN_DOCS.iter().find(|(p, _, _)| *p == name) {
+        p.readme = readme.map(str::to_string);
+        p.guide = guide.map(str::to_string);
+    }
+    if let Some(n) = native {
+        p.modules.push(native_module(n, "native"));
+        if let Some(m) = p.manifest.as_mut().and_then(Value::as_object_mut) {
+            m.insert("native".into(), gay_ys_host::plugins::info(n));
+        }
+    }
+    p
+}
+
+/// A native plugin's functions (and its source's operations) as a module.
+fn native_module(n: &dyn NativePlugin, key: &str) -> Module {
+    let groups = n
+        .functions()
+        .iter()
+        .map(|f| Group {
+            doc: f.doc.lines().map(str::to_string).collect(),
+            items: vec![Item { name: f.name.into(), kind: "fn", sigs: vec![gay_ys_host::plugins::signature(f)], line: 0, private: false }],
+        })
+        .collect();
+    let mut m = Module {
+        key: key.into(),
+        file: format!("native plugin {}", n.name()),
+        summary: n.description().into(),
+        sections: vec![Section { groups, ..Default::default() }],
+        ..Default::default()
+    };
+    let ops: Vec<(String, String, String, String)> =
+        n.source_ops().iter().map(|o| (o.name.to_string(), o.kind.name().to_string(), o.args.to_string(), o.doc.to_string())).collect();
+    if !ops.is_empty() {
+        m.sections.push(source_section(n.name(), &ops));
+    }
+    m.sections.retain(|s| !s.groups.is_empty());
+    m
+}
+
+/// A source's operations ((name, call or stream, args, doc)) as a section:
+/// each one with the call that asks for it (docs/prelude/source.md).
+fn source_section(plugin: &str, ops: &[(String, String, String, String)]) -> Section {
+    let groups = ops
+        .iter()
+        .map(|(op, kind, args, doc)| {
+            let call = if kind == "stream" { "source-open" } else { "source-call" };
+            let args = if args.is_empty() { String::new() } else { format!(" {args}") };
+            Group {
+                doc: doc.lines().map(str::to_string).collect(),
+                items: vec![Item { name: op.clone(), kind: "source", sigs: vec![format!("{call}(\"{plugin}\" \"{op}\" id{args})")], line: 0, private: false }],
+            }
+        })
+        .collect();
+    Section {
+        title: Some("source".into()),
+        doc: vec![format!("Operations of the `{plugin}` source: ask with `source-call` (a call) or `source-open` (a stream).")],
+        groups,
+    }
+}
+
+/// A plugin: its `.ys` files ((path to show, text), in load order), its
+/// manifest's text, and, for `kind: wasm` and `kind: source`, the functions
+/// or operations the manifest lists. `dir` is the folder as shown.
+fn plugin_package(name: &str, dir: &str, manifest: Option<&str>, files: Vec<(String, String)>, kind: Kind) -> Package {
+    let mut p = Package { name: name.into(), kind, ..Default::default() };
+    for (shown, text) in files {
+        let file = shown.rsplit('/').next().unwrap_or(&shown);
+        let mut key = module_key(file).to_string();
+        if p.modules.iter().any(|m| m.key == key) {
+            key = file.trim_end_matches(".ys").to_string();
+        }
+        p.modules.push(parse_module(&key, &shown, &text));
+    }
+    let Some(text) = manifest else { return p };
+    let raw = match pm::parse(name, text) {
+        Ok(v) => v,
+        Err(e) => {
+            p.warnings.push(e);
+            return p;
+        }
+    };
+    let file = format!("{dir}/{}", pm::FILE);
+    let m = match pm::check(name, &raw) {
+        Ok((m, w)) => {
+            p.warnings.extend(w);
+            m
+        }
+        Err(e) => {
+            p.warnings.push(e);
+            raw
+        }
+    };
+    if let Some(map) = m.as_object() {
+        match map.get("kind").and_then(Value::as_str) {
+            Some(pm::WASM) => match pm::wasm_of(name, &file, map) {
+                Ok(spec) => {
+                    let groups = spec
+                        .functions
+                        .iter()
+                        .map(|f| Group {
+                            doc: f.doc.lines().map(|l| l.trim_end().to_string()).collect(),
+                            items: vec![Item { name: f.name.clone(), kind: "fn", sigs: vec![format!("{}({})", f.name, f.args)], line: 0, private: false }],
+                        })
+                        .collect();
+                    p.modules.push(Module {
+                        key: "wasm".into(),
+                        file: format!("{dir}/{}", spec.module),
+                        summary: format!("The functions of the WebAssembly module {}.", spec.module),
+                        sections: vec![Section { groups, ..Default::default() }],
+                        ..Default::default()
+                    });
+                }
+                Err(e) => p.warnings.push(e),
+            },
+            Some(pm::SOURCE) => match pm::source_of(&file, map) {
+                Ok(spec) if !spec.ops.is_empty() => p.modules.push(Module {
+                    key: "source".into(),
+                    file: file.clone(),
+                    summary: format!("The operations of the {name} source."),
+                    sections: vec![source_section(name, &spec.ops)],
+                    ..Default::default()
+                }),
+                Ok(_) => {}
+                Err(e) => p.warnings.push(e),
+            },
+            _ => {}
+        }
+    }
+    p.manifest = Some(m);
+    p
+}
+
+/// A game folder (with main.ys) or a plugin folder.
+fn folder_package(dir: &Path) -> Result<Package> {
+    if !dir.is_dir() {
+        bail!("{}: no such folder, and no built-in or native plugin has that name", dir.display());
+    }
+    if dir.join("main.ys").is_file() {
+        game_package(dir)
+    } else {
+        plugin_folder_package(dir)
+    }
+}
+
+/// A plugin's folder: its plugin.yaml, top-level `.ys` files (in the order
+/// they load, by file name) and README.md.
+fn plugin_folder_package(dir: &Path) -> Result<Package> {
+    let shown = dir.display().to_string().trim_start_matches("./").trim_end_matches('/').to_string();
+    let shown = if shown.is_empty() { ".".to_string() } else { shown };
+    let manifest = std::fs::read_to_string(dir.join(pm::FILE)).ok();
+    let mut ys: Vec<PathBuf> = std::fs::read_dir(dir)
+        .with_context(|| format!("reading {}", dir.display()))?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "ys"))
+        .collect();
+    ys.sort();
+    if manifest.is_none() && ys.is_empty() {
+        bail!("{}: not a game folder (no main.ys) or a plugin folder (no {} or .ys files)", dir.display(), pm::FILE);
+    }
+    let folder = dir
+        .canonicalize()
+        .ok()
+        .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| shown.clone());
+    // The manifest's name, if it has one: a package unpacked as name-1.2.0/.
+    let name = manifest
+        .as_deref()
+        .and_then(|t| pm::parse(&folder, t).ok())
+        .and_then(|v| v.get("name").and_then(Value::as_str).map(str::to_string))
+        .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .unwrap_or(folder);
+    let mut files = vec![];
+    for f in ys {
+        let text = std::fs::read_to_string(&f).with_context(|| format!("reading {}", f.display()))?;
+        files.push((format!("{shown}/{}", f.file_name().unwrap().to_string_lossy()), text));
+    }
+    let mut p = plugin_package(&name, &shown, manifest.as_deref(), files, Kind::Plugin);
+    p.readme = std::fs::read_to_string(dir.join("README.md")).ok();
+    Ok(p)
 }
 
 fn game_package(dir: &Path) -> Result<Package> {
@@ -189,7 +482,7 @@ fn game_package(dir: &Path) -> Result<Package> {
         };
         modules.push(parse_module(&key, &shown(&f), &text));
     }
-    Ok(Package { name, modules })
+    Ok(Package { name, kind: Kind::Game, modules, ..Default::default() })
 }
 
 // ---------------------------------------------------------------- parsing
@@ -435,7 +728,8 @@ fn first_sentence(doc: &[String]) -> String {
 pub struct Site {
     pub pkgs: Vec<Package>,
     private: bool,
-    /// name -> (package, module key) for each package; games also see the prelude.
+    /// name -> (package, module) for each package: its own names first,
+    /// then the prelude's, then the built-in and native plugins'.
     names: Vec<HashMap<String, (usize, usize)>>,
 }
 
@@ -465,7 +759,7 @@ impl Site {
                 for s in &m.sections {
                     for g in &s.groups {
                         for it in &g.items {
-                            if private || !it.private {
+                            if (private || !it.private) && it.kind != "source" {
                                 h.entry(it.name.clone()).or_insert((pi, mi));
                             }
                         }
@@ -474,10 +768,11 @@ impl Site {
             }
             h
         };
+        let engine: Vec<usize> = (0..pkgs.len()).filter(|&p| matches!(pkgs[p].kind, Kind::BuiltIn | Kind::Native)).collect();
         let mut names = vec![];
         for pi in 0..pkgs.len() {
             let mut h = own(pi);
-            if let Some(p) = prelude.filter(|&p| p != pi) {
+            for p in prelude.into_iter().chain(engine.iter().copied()).filter(|&p| p != pi) {
                 for (k, v) in own(p) {
                     h.entry(k).or_insert(v);
                 }
@@ -633,6 +928,9 @@ impl Site {
     fn package_sidebar(&self, pi: usize, root: &str, current: Option<usize>) -> String {
         let p = &self.pkgs[pi];
         let mut s = format!("<h3><a href=\"{root}{}/index.html\">{}</a></h3><ul>", p.name, esc(&p.name));
+        if p.guide.is_some() {
+            let _ = write!(s, "<li><a href=\"{root}{}/guide.html\">Guide</a></li>", p.name);
+        }
         for (mi, m) in p.modules.iter().enumerate() {
             let cls = if current == Some(mi) { " class=\"cur\"" } else { "" };
             let _ = write!(s, "<li{cls}><a href=\"{root}{}\">{}</a></li>", self.url(pi, mi), esc(&m.key));
@@ -646,12 +944,13 @@ impl Site {
         let p = &self.pkgs[pi];
         let m = &p.modules[mi];
         let src = format!("src/{}.html", m.key);
+        let has_src = !m.source.is_empty();
+        let file = if has_src { format!("<a href=\"{src}\">{}</a>", esc(&m.file)) } else { esc(&m.file) };
         let mut b = format!(
             "<div class=\"crumbs\"><a href=\"index.html\">{pkg}</a> :: </div><h1>Module <span class=\"mod\">{key}</span></h1>\
-             <div class=\"meta\"><a href=\"{src}\">{file}</a>",
+             <div class=\"meta\">{file}",
             pkg = esc(&p.name),
             key = esc(&m.key),
-            file = esc(&m.file)
         );
         if m.guide.is_some() {
             let _ = write!(b, " · <a href=\"{}-guide.html\">Guide</a>", m.key);
@@ -719,7 +1018,7 @@ impl Site {
                     }
                     for (k, sig) in sigs.iter().enumerate() {
                         let id = if k == 0 { format!(" id=\"{}\"", anchor(&it.name)) } else { String::new() };
-                        let src_link = if k == 0 {
+                        let src_link = if k == 0 && has_src && it.line > 0 {
                             format!("<a class=\"src\" href=\"{src}#L{}\">source</a>", it.line)
                         } else {
                             String::new()
@@ -788,7 +1087,7 @@ impl Site {
         let m = &self.pkgs[pi].modules[mi];
         let body = format!(
             "<div class=\"crumbs\"><a href=\"index.html\">{p}</a> :: <a href=\"{k}.html\">{k}</a> :: </div><div class=\"guide\">{}</div>",
-            self.markdown(pi, root, md),
+            self.markdown(pi, root, "docs/prelude", md),
             p = esc(&self.pkgs[pi].name),
             k = m.key
         );
@@ -796,12 +1095,14 @@ impl Site {
     }
 
     /// Enough Markdown for docs/prelude/*.md: headings, fenced code, lists,
-    /// tables, paragraphs, `code`, **bold** and links.
-    fn markdown(&self, pi: usize, root: &str, md: &str) -> String {
+    /// tables, paragraphs, `code`, **bold** and links. `base` is the
+    /// Markdown file's folder in the repository (`docs/prelude`), which its
+    /// relative links start from.
+    fn markdown(&self, pi: usize, root: &str, base: &str, md: &str) -> String {
         let mut out = String::new();
         let lines: Vec<&str> = md.lines().collect();
         let mut i = 0;
-        let span = |t: &str| self.md_inline(pi, root, t);
+        let span = |t: &str| self.md_inline(pi, root, base, t);
         while i < lines.len() {
             let l = lines[i];
             let t = l.trim();
@@ -874,8 +1175,9 @@ impl Site {
     }
 
     /// Markdown inline: `code`, **bold**, [text](link). Links to another
-    /// guide (`ui.md`) go to its page here; other links keep only their text.
-    fn md_inline(&self, pi: usize, root: &str, text: &str) -> String {
+    /// guide (`ui.md`, `../plugins/hex.md`) go to its page here; other
+    /// links keep only their text.
+    fn md_inline(&self, pi: usize, root: &str, base: &str, text: &str) -> String {
         let mut out = String::new();
         let mut rest = text;
         loop {
@@ -892,7 +1194,7 @@ impl Site {
             } else if c == b'*' && rest[a..].starts_with("**") {
                 if let Some(b) = rest[a + 2..].find("**") {
                     out.push_str(&self.inline(pi, root, &rest[..a]));
-                    let _ = write!(out, "<strong>{}</strong>", self.md_inline(pi, root, &rest[a + 2..a + 2 + b]));
+                    let _ = write!(out, "<strong>{}</strong>", self.md_inline(pi, root, base, &rest[a + 2..a + 2 + b]));
                     rest = &rest[a + 4 + b..];
                     continue;
                 }
@@ -902,8 +1204,8 @@ impl Site {
                 if let Some(end) = rest[a + close..].find(')') {
                     let target = &rest[a + close + 2..a + close + end];
                     out.push_str(&self.inline(pi, root, &rest[..a]));
-                    let label_html = self.md_inline(pi, root, label);
-                    match self.guide_link(target) {
+                    let label_html = self.md_inline(pi, root, base, label);
+                    match self.guide_link(base, target) {
                         Some(href) => {
                             let _ = write!(out, "<a href=\"{root}{href}\">{label_html}</a>");
                         }
@@ -924,58 +1226,216 @@ impl Site {
         out
     }
 
-    /// `ui.md#ids` -> "prelude/ui-guide.html#ids", for guides of prelude modules.
-    fn guide_link(&self, target: &str) -> Option<String> {
+    /// A link from a Markdown file in folder `base` to a guide shown here:
+    /// `ui.md#ids` in docs/prelude -> "prelude/ui-guide.html#ids", and
+    /// `../plugins/hex.md` -> "hex/guide.html", when those pages are in the site.
+    fn guide_link(&self, base: &str, target: &str) -> Option<String> {
         let (file, frag) = target.split_once('#').map_or((target, None), |(f, h)| (f, Some(h)));
-        let key = file.strip_suffix(".md").filter(|k| !k.contains('/'))?;
-        let pkg = self.pkgs.iter().find(|p| p.name == "prelude")?;
-        pkg.modules.iter().find(|m| m.key == key && m.guide.is_some())?;
-        Some(format!("prelude/{key}-guide.html{}", frag.map(|f| format!("#{}", anchor(f))).unwrap_or_default()))
+        if file.contains(':') || !file.ends_with(".md") {
+            return None;
+        }
+        let mut parts: Vec<&str> = base.split('/').filter(|s| !s.is_empty()).collect();
+        for seg in file.split('/') {
+            match seg {
+                "" | "." => {}
+                ".." => {
+                    parts.pop()?;
+                }
+                s => parts.push(s),
+            }
+        }
+        let path = parts.join("/");
+        let frag = frag.map(|f| format!("#{}", anchor(f))).unwrap_or_default();
+        if let Some(key) = path.strip_prefix("docs/prelude/").and_then(|k| k.strip_suffix(".md")) {
+            let pkg = self.pkgs.iter().find(|p| p.kind == Kind::Prelude)?;
+            pkg.modules.iter().find(|m| m.key == key && m.guide.is_some())?;
+            return Some(format!("{}/{key}-guide.html{frag}", pkg.name));
+        }
+        let name = path.strip_prefix("docs/plugins/").and_then(|k| k.strip_suffix(".md"))?;
+        let pkg = self.pkgs.iter().find(|p| p.kind == Kind::BuiltIn && p.name == name && p.guide.is_some())?;
+        Some(format!("{}/guide.html{frag}", pkg.name))
+    }
+
+    /// What kind of package this is, as its page's heading says.
+    fn kind_word(&self, pi: usize) -> &'static str {
+        match self.pkgs[pi].kind {
+            Kind::Prelude => "Prelude",
+            Kind::Game => "Game",
+            Kind::Plugin => "Plugin",
+            Kind::BuiltIn => "Built-in plugin",
+            Kind::Native => "Native plugin",
+        }
+    }
+
+    /// A plugin's description: its manifest's, else its first module's summary.
+    fn description(&self, pi: usize) -> String {
+        let p = &self.pkgs[pi];
+        let d = p.manifest.as_ref().and_then(|m| m.get("description")).and_then(Value::as_str).unwrap_or("");
+        if !d.is_empty() {
+            return d.to_string();
+        }
+        p.modules.first().map(|m| m.summary.clone()).unwrap_or_default()
+    }
+
+    /// The manifest's facts as a table: id, version, kind, engine, requires,
+    /// license, repository and a native half's version and license.
+    fn manifest_html(&self, pi: usize, root: &str) -> String {
+        let Some(m) = self.pkgs[pi].manifest.as_ref().and_then(Value::as_object) else { return String::new() };
+        let text = |v: &Value| match v {
+            Value::String(s) => s.clone(),
+            Value::Null => String::new(),
+            other => other.to_string(),
+        };
+        let mut rows = String::new();
+        let mut row = |k: &str, html: String| {
+            if !html.is_empty() {
+                let _ = write!(rows, "<tr><th>{k}</th><td>{html}</td></tr>");
+            }
+        };
+        for k in ["id", "version", "kind", "engine", "license"] {
+            row(k, m.get(k).map(|v| format!("<code>{}</code>", esc(&text(v)))).filter(|h| h != "<code></code>").unwrap_or_default());
+        }
+        if let Some(Value::Array(reqs)) = m.get("requires") {
+            let links: Vec<String> = reqs
+                .iter()
+                .map(|r| {
+                    let n = text(r);
+                    match self.pkgs.iter().find(|p| p.name == n) {
+                        Some(_) => format!("<a class=\"mod\" href=\"{root}{n}/index.html\">{}</a>", esc(&n)),
+                        None => format!("<code>{}</code>", esc(&n)),
+                    }
+                })
+                .collect();
+            row("requires", links.join(", "));
+        }
+        if let Some(r) = m.get("repository").map(text).filter(|r| !r.is_empty()) {
+            let html = if r.starts_with("https://") || r.starts_with("http://") { format!("<a href=\"{0}\">{0}</a>", esc(&r)) } else { esc(&r) };
+            row("repository", html);
+        }
+        if let Some(n) = m.get("native") {
+            let mut parts = vec!["Rust functions built into the engine".to_string()];
+            for k in ["version", "license"] {
+                if let Some(v) = n.get(k).and_then(Value::as_str) {
+                    parts.push(format!("{k} <code>{}</code>", esc(v)));
+                }
+            }
+            row("native", parts.join(", "));
+        }
+        if rows.is_empty() {
+            return rows;
+        }
+        format!("<table class=\"meta\">{rows}</table>")
     }
 
     fn render_package(&self, pi: usize) -> String {
         let root = "../";
         let p = &self.pkgs[pi];
-        let mut b = if p.name == "prelude" {
-            "<h1>Prelude</h1><p>Helpers every game gets. Each module is one file in <code>src/prelude/</code>; \
-             they share one namespace with the game.</p>"
-                .to_string()
-        } else {
-            format!("<h1>Game <span class=\"mod\">{}</span></h1>", esc(&p.name))
+        let mut b = match p.kind {
+            Kind::Prelude => "<h1>Prelude</h1><p>Helpers every game gets. Each module is one file in <code>src/prelude/</code>; \
+                 they share one namespace with the game.</p>"
+                .to_string(),
+            _ => format!("<h1>{} <span class=\"mod\">{}</span></h1>", self.kind_word(pi), esc(&p.name)),
         };
-        b.push_str("<table class=\"items\">");
-        for m in &p.modules {
-            let _ = write!(
-                b,
-                "<tr><td><a class=\"mod\" href=\"{}.html\">{}</a></td><td>{}</td></tr>",
-                m.key,
-                esc(&m.key),
-                self.inline(pi, root, &m.summary)
-            );
+        if p.kind != Kind::Prelude && p.kind != Kind::Game {
+            let d = self.description(pi);
+            if !d.is_empty() {
+                let _ = write!(b, "<p class=\"summary\">{}</p>", self.inline(pi, root, &d));
+            }
+            let mut links = vec![];
+            if p.guide.is_some() {
+                links.push("<a href=\"guide.html\">Guide</a>".to_string());
+            }
+            match p.kind {
+                Kind::BuiltIn => links.push(format!("load it with <code>requires: [{}]</code> in config", esc(&p.name))),
+                Kind::Native => links.push(format!("built into the engine: name it in config <code>requires: [{}]</code>", esc(&p.name))),
+                _ => {}
+            }
+            if !links.is_empty() {
+                let _ = write!(b, "<div class=\"meta\">{}</div>", links.join(" · "));
+            }
+            b.push_str(&self.manifest_html(pi, root));
         }
-        b.push_str("</table>");
-        self.page(root, &p.name, &self.package_sidebar(pi, root, None), &b)
-    }
-
-    fn render_index(&self) -> String {
-        let root = "";
-        let mut b = String::from("<h1>GAY Engine docs</h1>");
-        let mut side = String::from("<h3>Packages</h3><ul>");
-        for (pi, p) in self.pkgs.iter().enumerate() {
-            let _ = write!(side, "<li><a href=\"{}/index.html\">{}</a></li>", p.name, esc(&p.name));
-            let _ = write!(b, "<h2><a href=\"{}/index.html\">{}</a></h2><table class=\"items\">", p.name, esc(&p.name));
-            for (mi, m) in p.modules.iter().enumerate() {
+        if !p.modules.is_empty() {
+            b.push_str("<h2>Modules</h2><table class=\"items\">");
+            for m in &p.modules {
                 let _ = write!(
                     b,
-                    "<tr><td><a class=\"mod\" href=\"{}\">{}</a></td><td>{}</td></tr>",
-                    self.url(pi, mi),
+                    "<tr><td><a class=\"mod\" href=\"{}.html\">{}</a></td><td>{}</td></tr>",
+                    m.key,
                     esc(&m.key),
                     self.inline(pi, root, &m.summary)
                 );
             }
             b.push_str("</table>");
         }
-        side.push_str("</ul>");
+        if let Some(readme) = &p.readme {
+            let _ = write!(b, "<h2>README</h2><div class=\"guide readme\">{}</div>", self.markdown(pi, root, &format!("plugins/{}", p.name), readme));
+        }
+        self.page(root, &p.name, &self.package_sidebar(pi, root, None), &b)
+    }
+
+    fn render_package_guide(&self, pi: usize, md: &str) -> String {
+        let root = "../";
+        let p = &self.pkgs[pi];
+        let body = format!(
+            "<div class=\"crumbs\"><a href=\"index.html\">{}</a> :: </div><div class=\"guide\">{}</div>",
+            esc(&p.name),
+            self.markdown(pi, root, "docs/plugins", md)
+        );
+        self.page(root, &format!("{} guide", p.name), &self.package_sidebar(pi, root, None), &body)
+    }
+
+    fn render_index(&self) -> String {
+        let root = "";
+        let mut b = String::from("<h1>GAY Engine docs</h1>");
+        let mut side = String::new();
+        // The prelude, games and plugin folders list their modules; the
+        // engine's own plugins, one line each.
+        for (title, kinds) in [
+            ("Prelude", &[Kind::Prelude][..]),
+            ("Games and plugins", &[Kind::Game, Kind::Plugin][..]),
+            ("Built-in plugins", &[Kind::BuiltIn][..]),
+            ("Native plugins", &[Kind::Native][..]),
+        ] {
+            let list: Vec<usize> = (0..self.pkgs.len()).filter(|&pi| kinds.contains(&self.pkgs[pi].kind)).collect();
+            if list.is_empty() {
+                continue;
+            }
+            let _ = write!(side, "<h3>{title}</h3><ul>");
+            let engine = matches!(kinds[0], Kind::BuiltIn | Kind::Native);
+            if engine {
+                let _ = write!(b, "<h2>{title}</h2><table class=\"items\">");
+            }
+            for pi in list {
+                let p = &self.pkgs[pi];
+                let _ = write!(side, "<li><a href=\"{}/index.html\">{}</a></li>", p.name, esc(&p.name));
+                if engine {
+                    let _ = write!(
+                        b,
+                        "<tr><td><a class=\"mod\" href=\"{}/index.html\">{}</a></td><td>{}</td></tr>",
+                        p.name,
+                        esc(&p.name),
+                        self.inline(pi, root, &first_sentence(&[self.description(pi)]))
+                    );
+                    continue;
+                }
+                let _ = write!(b, "<h2><a href=\"{}/index.html\">{}</a></h2><table class=\"items\">", p.name, esc(&p.name));
+                for (mi, m) in p.modules.iter().enumerate() {
+                    let _ = write!(
+                        b,
+                        "<tr><td><a class=\"mod\" href=\"{}\">{}</a></td><td>{}</td></tr>",
+                        self.url(pi, mi),
+                        esc(&m.key),
+                        self.inline(pi, root, &m.summary)
+                    );
+                }
+                b.push_str("</table>");
+            }
+            if engine {
+                b.push_str("</table>");
+            }
+            side.push_str("</ul>");
+        }
         self.page(root, "GAY Engine docs", &side, &b)
     }
 
@@ -1011,6 +1471,9 @@ impl Site {
     fn search_index(&self) -> String {
         let mut rows = vec![];
         for (pi, p) in self.pkgs.iter().enumerate() {
+            if !matches!(p.kind, Kind::Prelude | Kind::Game) {
+                rows.push(serde_json::json!([p.name, "mod", p.name, "", format!("{}/index.html", p.name), first_sentence(&[self.description(pi)])]));
+            }
             for (mi, m) in p.modules.iter().enumerate() {
                 rows.push(serde_json::json!([m.key, "mod", p.name, "", self.url(pi, mi), m.summary]));
                 for s in &m.sections {
@@ -1038,9 +1501,14 @@ impl Site {
         ];
         for (pi, p) in self.pkgs.iter().enumerate() {
             files.push((format!("{}/index.html", p.name), self.render_package(pi)));
+            if let Some(g) = &p.guide {
+                files.push((format!("{}/guide.html", p.name), self.render_package_guide(pi, g)));
+            }
             for (mi, m) in p.modules.iter().enumerate() {
                 files.push((self.url(pi, mi), self.render_module(pi, mi)));
-                files.push((format!("{}/src/{}.html", p.name, m.key), self.render_source(pi, mi)));
+                if !m.source.is_empty() {
+                    files.push((format!("{}/src/{}.html", p.name, m.key), self.render_source(pi, mi)));
+                }
                 if let Some(g) = &m.guide {
                     files.push((format!("{}/{}-guide.html", p.name, m.key), self.render_guide(pi, mi, g)));
                 }
@@ -1194,6 +1662,10 @@ a.mod { color: var(--mod); }
 .sig:target { outline: 2px solid var(--link); }
 .sig .kw { color: var(--muted); }
 .sig .src { float: right; font-size: 13px; margin-left: 12px; }
+table.meta { border-collapse: collapse; margin: 10px 0 4px; font-size: 14px; }
+table.meta th { text-align: left; padding: 2px 16px 2px 0; color: var(--muted); font-weight: 600; vertical-align: top; }
+table.meta td { padding: 2px 0; }
+a.source, span.source { color: var(--value); }
 .tag { margin-left: 10px; font-size: 12px; color: var(--muted); border: 1px solid var(--line); padding: 0 5px; border-radius: 8px; }
 .doc { margin: 6px 0 0 14px; }
 .doc p { margin: 6px 0; }
@@ -1277,7 +1749,7 @@ def demo-d: vector(1 2)
 
     #[test]
     fn links_names_and_hides_internals() {
-        let pkg = Package { name: "prelude".into(), modules: vec![parse_module("demo", "demo.ys", SRC)] };
+        let pkg = Package { name: "prelude".into(), kind: Kind::Prelude, modules: vec![parse_module("demo", "demo.ys", SRC)], ..Default::default() };
         let site = Site::new(vec![pkg], false);
         let html = site.render_module(0, 0);
         assert!(html.contains("id=\"demo-a\""));
@@ -1290,7 +1762,7 @@ def demo-d: vector(1 2)
         let (n, undoc) = site.counts();
         assert_eq!(n, 5);
         assert_eq!(undoc.iter().map(|u| u.3.as_str()).collect::<Vec<_>>(), ["demo-d"]);
-        let private = Site::new(vec![Package { name: "prelude".into(), modules: vec![parse_module("demo", "demo.ys", SRC)] }], true);
+        let private = Site::new(vec![Package { name: "prelude".into(), modules: vec![parse_module("demo", "demo.ys", SRC)], ..Default::default() }], true);
         assert!(private.render_module(0, 0).contains("demo-impl-x"));
     }
 
@@ -1311,12 +1783,192 @@ def demo-d: vector(1 2)
     #[test]
     fn markdown_guides() {
         let site = Site::new(vec![prelude_package()], false);
-        let html = site.markdown(0, "../", "# t\n\nSee [ui](ui.md) and `hit?(a b)`.\n\n| a | b |\n|---|---|\n| `x\\|y` | 2 |\n\n- one\n  two\n- three\n");
+        let html = site.markdown(0, "../", "docs/prelude", "# t\n\nSee [ui](ui.md) and `hit?(a b)`.\n\n| a | b |\n|---|---|\n| `x\\|y` | 2 |\n\n- one\n  two\n- three\n");
         assert!(html.contains("<h1 id=\"t\">t</h1>"));
         assert!(html.contains("<a href=\"../prelude/ui-guide.html\">ui</a>"));
         assert!(html.contains("<code><a class=\"n\" href=\"../prelude/core.html#hit_3F\">hit?</a>(a b)</code>"));
         assert!(html.contains("<li>one two</li>"));
         assert_eq!(heading_slug("Popups, effects and the `cursor`"), "popups-effects-and-the-cursor");
         assert!(html.contains("<th>a</th>"));
+    }
+
+    /// A folder under the system's temp folder, removed at the end.
+    struct Tmp(PathBuf);
+    impl Tmp {
+        fn new(tag: &str) -> Tmp {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            static N: AtomicUsize = AtomicUsize::new(0);
+            let d = std::env::temp_dir().join(format!("gay-doc-{tag}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            Tmp(d)
+        }
+        fn write(&self, path: &str, text: &str) {
+            let p = self.0.join(path);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        }
+    }
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn page<'a>(files: &'a [(String, String)], path: &str) -> &'a str {
+        &files.iter().find(|(p, _)| p == path).unwrap_or_else(|| panic!("no page {path}")).1
+    }
+
+    #[test]
+    fn built_in_plugins_have_a_page_with_their_manifest_readme_and_guide() {
+        let site = Site::new(vec![prelude_package(), engine_plugin("hex"), engine_plugin("procgen")], false);
+        let files = site.render();
+        let index = page(&files, "hex/index.html");
+        assert!(index.contains("Built-in plugin <span class=\"mod\">hex</span>"));
+        assert!(index.contains("<th>version</th><td><code>1.0</code></td>"), "the manifest's facts");
+        assert!(index.contains("requires: [hex]"));
+        assert!(index.contains("<h2>README</h2>"));
+        // The README's link to docs/plugins/hex.md goes to the guide page here.
+        assert!(index.contains("<a href=\"../hex/guide.html\">"), "{index}");
+        assert!(page(&files, "hex/guide.html").contains("<h1"));
+        let module = page(&files, "hex/hex.html");
+        assert!(module.contains("id=\"hex-distance\""));
+        assert!(files.iter().any(|(p, _)| p == "hex/src/hex.html"));
+        // The site's front page lists it with its description.
+        assert!(page(&files, "index.html").contains("<h2>Built-in plugins</h2>"));
+        // A game's or another plugin's text links to it.
+        assert!(site.linkify(2, "", "hex-distance(a b)", false).contains("href=\"hex/hex.html#hex-distance\""));
+    }
+
+    #[test]
+    fn native_plugins_list_their_functions_and_join_their_ys_half() {
+        let site = Site::new(vec![engine_plugin("spatial"), engine_plugin("yarn")], false);
+        let files = site.render();
+        let spatial = page(&files, "spatial/spatial.html");
+        assert!(spatial.contains("id=\"grid-near\""), "{spatial}");
+        assert!(spatial.contains("grid-near</span>(g x y r)"));
+        assert!(!spatial.contains("No doc comment."), "every native function has its line of docs");
+        assert!(!files.iter().any(|(p, _)| p.starts_with("spatial/src/")), "no source page for Rust functions");
+        assert!(page(&files, "spatial/index.html").contains("Native plugin <span class=\"mod\">spatial</span>"));
+        // yarn is a built-in plugin with a native half: one package, both halves.
+        assert_eq!(site.pkgs[1].kind, Kind::BuiltIn);
+        let keys: Vec<&str> = site.pkgs[1].modules.iter().map(|m| m.key.as_str()).collect();
+        assert_eq!(keys, ["yarn", "native"]);
+        assert!(page(&files, "yarn/native.html").contains("id=\"yarn-compile\""));
+        assert!(page(&files, "yarn/index.html").contains("<th>native</th>"));
+    }
+
+    #[test]
+    fn a_plugin_folder_is_a_package() {
+        let t = Tmp::new("plugin");
+        let d = t.0.join("trail");
+        t.write(
+            "trail/plugin.yaml",
+            "name: trail\nversion: \"1.2.0\"\nrequires: [hex]\nlicense: MIT\nrepository: https://example.com/trail\ndescription: Trails behind moving things.\n",
+        );
+        t.write("trail/README.md", "# trail\n\nSee `trail-add(t p)` and the [hex guide](../../docs/plugins/hex.md).\n");
+        t.write("trail/10-trail.ys", "!ys-0\n\n# ---- trail: points behind a thing ----\n\n# Add point p.\ndefn trail-add(t p): conj(t p)\n\ndefn trail-len(t): count(t)\n\ndefn- trail-impl(t): t\n");
+        t.write("trail/tests/trail.ys", "!ys-0\ndefn not-loaded(): 1\n");
+        let p = folder_package(&d).unwrap();
+        assert_eq!((p.name.as_str(), p.kind), ("trail", Kind::Plugin));
+        assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+        assert_eq!(p.modules.len(), 1, "tests/ doesn't load");
+        let site = Site::new(vec![prelude_package(), engine_plugin("hex"), p], false);
+        let files = site.render();
+        let index = page(&files, "trail/index.html");
+        assert!(index.contains("Plugin <span class=\"mod\">trail</span>"));
+        assert!(index.contains("Trails behind moving things."));
+        assert!(index.contains("<a class=\"mod\" href=\"../hex/index.html\">hex</a>"), "requires links to the plugin");
+        assert!(index.contains("<a href=\"https://example.com/trail\">"));
+        assert!(index.contains("href=\"../trail/trail.html#trail-add\""), "the README's code links to the docs");
+        assert!(index.contains("<a href=\"../hex/guide.html\">hex guide</a>"));
+        let (_, undoc) = site.counts();
+        assert!(undoc.iter().any(|u| u.0 == "trail" && u.3 == "trail-len"));
+        let names: Vec<String> = undocumented_in_plugin(&d).unwrap().into_iter().map(|u| u.2).collect();
+        assert_eq!(names, ["trail-len"], "defn- is internal");
+    }
+
+    #[test]
+    fn wasm_and_source_plugins_document_what_their_manifest_lists() {
+        let t = Tmp::new("kinds");
+        t.write(
+            "noise/plugin.yaml",
+            "name: noise\nkind: wasm\nfunctions:\n  fbm: {args: \"x y octaves\", doc: \"Fractal noise at x, y.\"}\n  raw: {}\n",
+        );
+        let p = folder_package(&t.0.join("noise")).unwrap();
+        let w = &p.modules[0];
+        assert_eq!((w.key.as_str(), w.file.ends_with("noise/noise.wasm")), ("wasm", true));
+        let g = &w.sections[0].groups;
+        assert_eq!(g[0].items[0].name, "noise-fbm");
+        assert_eq!(g[0].doc, ["Fractal noise at x, y."]);
+        assert_eq!(g[1].items[0].name, "noise-raw");
+        assert!(g[1].doc.is_empty());
+        assert!(w.source.is_empty());
+        t.write(
+            "tail/plugin.yaml",
+            "name: tail\nkind: source\nrun: [python3, tail.py]\nops:\n  lines: {kind: stream, args: \"{path}\", doc: \"New lines of a file.\"}\n  size: {kind: call, doc: \"Its size.\"}\n",
+        );
+        let p = folder_package(&t.0.join("tail")).unwrap();
+        let site = Site::new(vec![p], false);
+        let html = site.render_module(0, 0);
+        assert!(html.contains("source-open(&quot;tail&quot; &quot;lines&quot; id {path})"), "{html}");
+        assert!(html.contains("source-call(&quot;tail&quot; &quot;size&quot; id)"));
+        assert!(html.contains("New lines of a file."));
+        // An operation's name is no link target.
+        assert!(site.resolve(0, "size").is_none());
+    }
+
+    #[test]
+    fn a_bad_manifest_is_a_warning_not_an_error() {
+        let t = Tmp::new("bad");
+        t.write("odd/plugin.yaml", "name: odd\nkind: component\n");
+        t.write("odd/10-odd.ys", "!ys-0\n# One.\ndefn odd-one(): 1\n");
+        let p = folder_package(&t.0.join("odd")).unwrap();
+        assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
+        assert_eq!(p.modules.len(), 1);
+        assert!(folder_package(&t.0.join("nothing-here")).is_err());
+    }
+
+    #[test]
+    fn guide_links_resolve_across_prelude_and_plugin_guides() {
+        let site = Site::new(vec![prelude_package(), engine_plugin("hex")], false);
+        assert_eq!(site.guide_link("docs/prelude", "ui.md#ids").as_deref(), Some("prelude/ui-guide.html#ids"));
+        assert_eq!(site.guide_link("docs/plugins", "../prelude/ui.md").as_deref(), Some("prelude/ui-guide.html"));
+        assert_eq!(site.guide_link("docs/prelude", "../plugins/hex.md").as_deref(), Some("hex/guide.html"));
+        assert_eq!(site.guide_link("plugins/hex", "../../docs/plugins/hex.md").as_deref(), Some("hex/guide.html"));
+        // Guides of plugins that aren't in the site, and other files, keep only their text.
+        assert_eq!(site.guide_link("docs/prelude", "../plugins/sdf.md"), None);
+        assert_eq!(site.guide_link("docs/prelude", "../commands.md"), None);
+        assert_eq!(site.guide_link("docs", "../../../x.md"), None);
+    }
+
+    #[test]
+    fn run_writes_a_plugin_folder_and_names_built_ins() {
+        let t = Tmp::new("run");
+        t.write("trail/plugin.yaml", "name: trail\nversion: \"1.0\"\n");
+        t.write("trail/10-trail.ys", "!ys-0\n# Add.\ndefn trail-add(t p): conj(t p)\n");
+        let out = t.0.join("out");
+        let args = [t.0.join("trail").display().to_string(), "spatial".into(), "--no-prelude".into(), "--out".into(), out.display().to_string()];
+        run(args.into_iter()).unwrap();
+        assert!(out.join("trail/trail.html").is_file());
+        assert!(out.join("spatial/index.html").is_file(), "a native plugin named on the command line");
+        assert!(!out.join("prelude").exists() && !out.join("hex").exists());
+        let index = std::fs::read_to_string(out.join("index.html")).unwrap();
+        assert!(index.contains("<h3>Games and plugins</h3>") && index.contains("<h3>Native plugins</h3>"));
+    }
+
+    #[test]
+    fn every_engine_plugin_renders() {
+        let mut pkgs = vec![prelude_package()];
+        pkgs.extend(engine_plugin_names().iter().map(|n| engine_plugin(n)));
+        for p in &pkgs {
+            assert!(p.warnings.is_empty(), "{}: {:?}", p.name, p.warnings);
+        }
+        let site = Site::new(pkgs, false);
+        let files = site.render();
+        for p in &site.pkgs[1..] {
+            assert!(files.iter().any(|(f, _)| *f == format!("{}/index.html", p.name)));
+            assert!(!site.description(site.pkgs.iter().position(|q| q.name == p.name).unwrap()).is_empty(), "{} has no description", p.name);
+        }
     }
 }

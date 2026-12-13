@@ -1402,7 +1402,31 @@ fn pack(dir: &Path, out: Option<&Path>, sign: bool) -> Result<()> {
     if p.no_manifest {
         eprintln!("warning: {} has no {}: add one with name and version so others can tell versions apart", p.name, plugin_manifest::FILE);
     }
+    warn_undocumented(dir, &p.name);
     Ok(())
+}
+
+/// A warning, not an error, when public definitions of the plugin in `dir`
+/// have no doc comment: `gay doc` shows them with none (docs/doc-comments.md).
+fn warn_undocumented(dir: &Path, name: &str) {
+    let Ok(undoc) = crate::doc::undocumented_in_plugin(dir) else { return };
+    if let Some(text) = undocumented_warning(name, &dir.display().to_string(), &undoc) {
+        eprintln!("{text}");
+    }
+}
+
+/// The warning for `undoc` ((file, line, name)), naming the first few.
+fn undocumented_warning(name: &str, dir: &str, undoc: &[(String, usize, String)]) -> Option<String> {
+    if undoc.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = undoc.iter().take(3).map(|(_, _, n)| n.as_str()).collect();
+    let more = if undoc.len() > 3 { format!(" and {} more", undoc.len() - 3) } else { String::new() };
+    let count = if undoc.len() == 1 { "1 public definition has".to_string() } else { format!("{} public definitions have", undoc.len()) };
+    Some(format!(
+        "warning: {name}: {count} no doc comment ({}{more}): `gay doc {dir} --no-prelude --missing` lists them (docs/doc-comments.md)",
+        names.join(", ")
+    ))
 }
 
 /// What `pkg pack` makes of a plugin folder, in memory.
@@ -1435,6 +1459,7 @@ fn pack_bytes_for_registry(dir: &Path) -> Result<crate::registry::Packed> {
         bail!("{}: version {:?} should be major.minor.patch, such as 1.2.0, to publish", p.name, p.version);
     }
     unprefixed_names(dir, &p.name)?;
+    warn_undocumented(dir, &p.name);
     Ok(crate::registry::Packed { name: id, version: p.version, hash: p.hash, bytes: p.bytes, requires: p.requires, engine: p.engine, description: p.description })
 }
 
@@ -1630,6 +1655,18 @@ fn relative(from: &Path, to: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn undocumented_names_are_a_warning() {
+        assert_eq!(undocumented_warning("t", "d", &[]), None);
+        let one = vec![("d/10-t.ys".to_string(), 3, "t-a".to_string())];
+        assert_eq!(
+            undocumented_warning("t", "d", &one).unwrap(),
+            "warning: t: 1 public definition has no doc comment (t-a): `gay doc d --no-prelude --missing` lists them (docs/doc-comments.md)"
+        );
+        let many: Vec<_> = ["t-a", "t-b", "t-c", "t-d", "t-e"].iter().map(|n| ("f".to_string(), 1, n.to_string())).collect();
+        assert!(undocumented_warning("t", "d", &many).unwrap().contains("5 public definitions have no doc comment (t-a, t-b, t-c and 2 more)"));
+    }
+
     #[test]
     fn adding_a_plugin_names_it_in_requires() {
         assert_eq!(add_to_requires("defn config()::\n  requires: [hex]\n", "trail").as_deref(), Some("defn config()::\n  requires: [hex, trail]\n"));
