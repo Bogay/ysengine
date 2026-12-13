@@ -206,5 +206,32 @@ const op = (fx) => checkNotify(fx);
   check('dispose stops the waiting', shown.length, 0);
 }
 
+{
+  // A restart while the prompt is open: its answer doesn't reach the
+  // restarted game, and the prompt isn't shown twice.
+  let answer;
+  class N {
+    static permission = 'default';
+    static requestPermission() { N.asked = (N.asked ?? 0) + 1; return new Promise((r) => { answer = r; }); }
+  }
+  const clock = fakeTimers();
+  const n = new Notifier({ api: N, timers: clock, now: clock.now });
+  n.ask();
+  n.reset();
+  N.permission = 'granted';
+  answer('granted');
+  await Promise.resolve();
+  await Promise.resolve();
+  check('no answer for the restarted game', n.pending(), false);
+  const c = fakeTimers();
+  const m = new Notifier({ api: class { static permission = 'default'; static requestPermission() { m.calls = (m.calls ?? 0) + 1; return new Promise(() => {}); } }, timers: c, now: c.now });
+  m.ask();
+  c.advance(30_000);
+  m.answerInto({});
+  m.ask();
+  check('the open prompt is not shown again', m.calls, 1);
+  check('answered at once', m.pending(), true);
+}
+
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
 console.log('ok notify');

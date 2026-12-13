@@ -94,8 +94,13 @@ impl Backend for DBus {
         };
         let Some(c) = self.conn() else { return };
         for num in nums {
-            // A notification the player already dismissed is no error worth saying.
-            let _ = c.call_method(Some(DEST), PATH, Some(DEST), "CloseNotification", &(num,));
+            // A notification the player already dismissed is no error worth
+            // saying; a service that stopped answering is not asked again.
+            let asked = std::time::Instant::now();
+            if c.call_method(Some(DEST), PATH, Some(DEST), "CloseNotification", &(num,)).is_err() && asked.elapsed() >= TIMEOUT {
+                eprintln!("[notify] the notification service doesn't answer");
+                break;
+            }
         }
     }
 }

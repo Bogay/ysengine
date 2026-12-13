@@ -15,10 +15,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   BSDs it goes to the desktop's notification service, and `"in"` waits while the game runs.
   In the browser it uses the Notification API (the first `ask` shows the browser's prompt),
   and `"in"` waits while the page is open. On Windows it is a toast, and Windows itself keeps
-  `"in"`, so it shows after the game has closed; the new `app-id` config key names the game
-  there. macOS answers `"allowed" false` for now. Replays, `shot`, `test` and hosted games
-  print `[notify] ...`, and online games drop it. A `notify` cargo feature (on by default)
-  builds it. See [docs/game-api.md](docs/game-api.md#notifications).
+  an `"in"` of 3 seconds or more, so it shows after the game has closed; the new `app-id`
+  config key names the game there. macOS answers `"allowed" false` for now. Replays, `shot`,
+  `test` and hosted games print `[notify] ...`, and online games drop it. A `notify` cargo
+  feature (on by default) builds it. See [docs/game-api.md](docs/game-api.md#notifications).
 - **`gay doc` documents plugins**: `gay doc <plugin-folder>` makes a page for a plugin folder (a
   `plugin.yaml` or `.ys` files, no `main.ys`) with its manifest (description, id, version, kind,
   engine, requires, licence, repository) and README.md, and by default the site now has every

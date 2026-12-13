@@ -17,7 +17,9 @@
 //! (licenses/Apache-2.0.txt). Modified: written against the `windows`
 //! crate's registry functions instead of `windows-registry`, with this
 //! module's own tags, groups, scheduling, no actions, a sound (gpui's are
-//! silent) and a hidden first toast that makes Windows know the app.
+//! silent), a hidden first toast that makes Windows know the app, and a
+//! toast that falls back to the game's name for its title and leaves out
+//! empty lines.
 
 use super::{App, Backend, Note, Status};
 use std::collections::HashSet;
@@ -126,7 +128,14 @@ impl Toasts {
 
 impl Backend for Toasts {
     fn status(&mut self, app: &App) -> Status {
-        match self.notifier(app).and_then(|n| n.Setting().map_err(|e| e.to_string())) {
+        let notifier = match self.notifier(app) {
+            Ok(n) => n,
+            Err(e) => {
+                eprintln!("[notify] {e}");
+                return Status::NONE;
+            }
+        };
+        match notifier.Setting() {
             Ok(NotificationSetting::Enabled) => Status { allowed: true, schedule: "system" },
             Ok(_) => Status::NONE,
             // Unknown: Windows shows them unless the player turned them off,
