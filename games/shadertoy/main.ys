@@ -20,9 +20,11 @@ defn config()::
   background: '#000000'
 
 # The background: waves bent a few times over, coloured by distance.
-# `uniform float speed;` is a parameter, given in the draw's params.
+# `uniform float phase;` is a parameter, given in the draw's params: the
+# game adds time times speed to it, so changing the speed doesn't make the
+# picture jump as iTime * speed would.
 defshader-glsl waves: |
-  uniform float speed;
+  uniform float phase;
 
   vec3 palette(float t) {
       return 0.5 + 0.5 * cos(6.2831853 * (t + vec3(0.0, 0.33, 0.67)));
@@ -30,7 +32,7 @@ defshader-glsl waves: |
 
   void mainImage(out vec4 fragColor, in vec2 fragCoord) {
       vec2 p = (2.0 * fragCoord - iResolution.xy) / iResolution.y;
-      float t = iTime * speed;
+      float t = phase;
       for (int i = 1; i < 5; i++) {
           float k = float(i);
           p += 0.35 / k * vec2(sin(k * p.y + t), cos(k * p.x - t));
@@ -52,14 +54,14 @@ defshader-glsl rings: |
       float r = length(uv);
       float a = atan(uv.y, uv.x);
       float rings = smoothstep(0.4, 0.5, fract(r * 6.0 - t));
-      float spokes = smoothstep(0.9, 1.0, cos(a * 6.0 + t * 2.0)) * (1.0 - r * 1.4);
+      float spokes = smoothstep(0.9, 1.0, cos(a * 6.0 + t * 2.0)) * (1.0 - r * 0.8);
       vec3 col = mix(vec3(0.08, 0.06, 0.12), tint, max(rings, spokes));
       float edge = step(0.46, max(abs(uv.x), abs(uv.y)));
       fragColor = vec4(mix(col, vec3(1.0), edge), 1.0);
   }
 
-# A post over the whole frame: colour fringes and scanlines. iTexture is
-# the frame so far, iUV runs 0..1 across it.
+# A post over the whole frame: colour fringes and scanlines that drift
+# with iTime. iTexture is the frame so far, iUV runs 0..1 across it.
 defshader-glsl fringe: |
   uniform float amount;
 
@@ -68,13 +70,14 @@ defshader-glsl fringe: |
       vec4 c = texture(iTexture, iUV);
       float r = texture(iTexture, iUV + off).r;
       float b = texture(iTexture, iUV - off).b;
-      float scan = 0.85 + 0.15 * sin(fragCoord.y * 3.14159);
+      float scan = 0.85 + 0.15 * sin(fragCoord.y * 3.14159 + iTime * 6.0);
       fragColor = vec4(vec3(r, c.g, b) * scan, c.a);
   }
 
 defn init(env)::
   t: 0
-  speed: 1
+  phase: 0
+  speed: 1.0
   post: true
 
 defn update(s in):
@@ -82,15 +85,16 @@ defn update(s in):
   down =: if(get(in.pressed "down") 0.25 0)
   merge s::
     t:: s.t + in.dt
+    phase:: s.phase + (in.dt * s.speed)
     speed:: clamp(((s.speed + up) - down) 0 3)
     post:: if(get(in.pressed "p") not(s.post) s.post)
 
 #----------------------------------------------------------------------- view
 
 defn background(s)::
-  rect: [0, 0, 640, 360]
+  rect:: vector(0 0 W H)
   shader: waves
-  params:: hash-map("speed" s.speed)
+  params:: hash-map("phase" s.phase)
 
 defn face(s)::
   canvas: rings-face
