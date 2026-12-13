@@ -86,7 +86,7 @@ defn update(s in):
   merge s::
     t:: s.t + in.dt
     phase:: s.phase + (in.dt * s.speed)
-    speed:: clamp(((s.speed + up) - down) 0 3)
+    speed:: clamp(((s.speed + up) - down) 0.0 3.0)
     post:: if(get(in.pressed "p") not(s.post) s.post)
 
 #----------------------------------------------------------------------- view
