@@ -817,9 +817,10 @@ image or in a `canvas`, and give its parameters in `params:`.
 ```yaml
 defshader-glsl plasma: |
   uniform float speed;
+  uniform float t;
   void mainImage(out vec4 fragColor, in vec2 fragCoord) {
       vec2 uv = fragCoord / iResolution.xy;
-      vec3 col = 0.5 + 0.5 * cos(iTime * speed + uv.xyx + vec3(0.0, 2.0, 4.0));
+      vec3 col = 0.5 + 0.5 * cos(t * speed + uv.xyx + vec3(0.0, 2.0, 4.0));
       fragColor = vec4(col, 1.0);
   }
 
@@ -829,7 +830,7 @@ defn view(s)::
   draw:
   - rect: [0, 0, 256, 256]
     shader: plasma
-    params: {speed: 2, t: s.t}   # a changing param redraws the canvas each frame
+    params:: hash-map("speed" 2 "t" s.t)  # a changing param redraws the canvas
 - mesh: cube                     # ...on a cube
   texture: plasma-tex
 ```
@@ -837,7 +838,11 @@ defn view(s)::
 - **The entry point** is Shadertoy's: `void mainImage(out vec4 fragColor, in vec2 fragCoord)`.
   `fragCoord` is the pixel's position in logical pixels with (0, 0) at the bottom left, as
   on Shadertoy, so drawn over the whole canvas (or over a whole `canvas` image) the shader
-  looks as it does there.
+  looks as it does there. Images are the other way up: their (0, 0) is the top left, as
+  `iUV` is. Read an image with `iUV`, or flip `y` when you work it out from `fragCoord`:
+  `texture(iChannel0, vec2(uv.x, 1.0 - uv.y))` where Shadertoy code has
+  `texture(iChannel0, uv)`. A shader drawn into a `canvas` comes out the right way up in the
+  canvas's image.
 - **Inputs.**
   - `iTime`: game time in seconds, as `time` in a `defshader` (it advances per update).
   - `iResolution`: the canvas's size (a `canvas` image's size inside one), as a `vec3`.
@@ -846,11 +851,13 @@ defn view(s)::
   - `iTexture`: the draw's own texture, read with `texture(iTexture, iUV)`. In a `post` it is
     the frame so far.
   - `iChannel0` to `iChannel3`: images given by name with the map form, below.
-- **Parameters.** A `uniform` of type `float`, `vec2`, `vec3` or `vec4` (or an array of one of
-  the vectors, `uniform vec4 balls[8];`) is a parameter, given in `params:` as for a
+- **Parameters.** A `uniform` of type `float`, `vec2`, `vec3` or `vec4` (or an array of `vec3`
+  or `vec4`, `uniform vec4 balls[8];`) is a parameter, given in `params:` as for a
   `defshader`: `params: {speed: 2, tint: [1, 0.5, 0]}`. They share the same 56 floats.
   An `int` or `bool` isn't a parameter (declare it `float`), and neither is an array of
-  floats (use a `vec4` array).
+  `float` or `vec2` (use a `vec4` array). A parameter has no starting value
+  (`uniform float k = 1.0;` is an error): one missing from `params:` is 0, with a
+  warning, as for a `defshader`.
 - **Images.** `uniform sampler2D glow;` reads the image named `glow`: a group drawn
   [into it](#draw-a-group-into-an-image), a canvas, an image fetched over
   [http](prelude/http.md#images) or `assets/glow.png`. For Shadertoy's channels, or names

@@ -547,12 +547,16 @@ defmacro defshader-vertex [sig & body]:
 defmacro defshader-glsl [name src]:
   =>: list(quote(sh-define-glsl) str(name) src)
 
+# The image names of a defshader-glsl map's channels: a list, or one name.
+defn- sh-glsl-channels(cs):
+  if sequential?(cs): vec(map(str cs)) vector(str(cs))
+
 defn sh-define-glsl(name src):
   swap!: sh-parts dissoc name
   info =:
     cond:
       string?(src): hash-map("glsl" src)
       (map?(src) && string?(get(src "glsl"))):
-        hash-map("glsl" get(src "glsl") "channels" vec(map(str get(src "channels" vector()))))
+        hash-map("glsl" get(src "glsl") "channels" sh-glsl-channels(get(src "channels" vector())))
       else: hash-map("error" "defshader-glsl takes a GLSL source string, or a map with keys glsl (the source) and channels (image names)")
   swap!: engine-shaders assoc name info
