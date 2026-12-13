@@ -60,12 +60,13 @@ const WEB_FILES: &[(&str, &str)] = &[
 /// `Contents/MacOS`) its `Contents/Resources`, as macOS wants only code
 /// in `Contents/MacOS`.
 fn bundle_dir() -> Option<PathBuf> {
-    // Resolved, so a link to the binary, or a path typed in another case
-    // on a case-insensitive disk, still finds the app's Contents.
     let exe = std::env::current_exe().ok()?;
-    let exe = exe.canonicalize().unwrap_or(exe);
     let dir = exe.parent()?.to_path_buf();
-    Some(resources_of(&dir).unwrap_or(dir))
+    // Resolved on macOS, so a link to the binary, or a path typed in another
+    // case on a case-insensitive disk, still finds the app's Contents
+    // (resolving on Windows would give \\?\ paths).
+    let real = if cfg!(target_os = "macos") { exe.canonicalize().ok() } else { None };
+    Some(real.as_deref().and_then(Path::parent).and_then(resources_of).or_else(|| resources_of(&dir)).unwrap_or(dir))
 }
 
 /// `Contents/Resources` beside `dir`, when `dir` is a macOS app's `Contents/MacOS`.
@@ -295,7 +296,7 @@ fn mac_sign(out: &Path, name: &str) -> String {
     let app = out.join(format!("{name}.app"));
     if !app.is_dir() {
         // A zip: the app is in its top folder, named after the zip.
-        let top = out.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
+        let top = out.file_stem().and_then(|s| s.to_str()).unwrap_or("game");
         return format!(
             "  macOS: {name}.app in the zip isn't signed, so macOS may call it damaged: bundle into a folder on a Mac \
              (which signs it) and zip that, or unzip it on a Mac, run codesign --force --sign - {} and zip it again \
@@ -321,6 +322,10 @@ fn mac_sign(out: &Path, name: &str) -> String {
 
 /// `s` quoted for a POSIX shell, for a command to paste into Terminal.
 fn sh(s: &str) -> String {
+    // A leading - would be read as an option.
+    if s.starts_with('-') {
+        return sh(&format!("./{s}"));
+    }
     if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c)) {
         return s.to_string();
     }
@@ -1195,6 +1200,7 @@ mod tests {
         assert_eq!(resources_of(&base.join("farm")), None);
         assert_eq!(resources_of(&base.join("MacOS")), None);
         assert_eq!(sh("Farm.app/x"), "Farm.app/x");
+        assert_eq!(sh("-foo.app"), "./-foo.app");
         assert_eq!(sh("Space Farm's.app"), "'Space Farm'\\''s.app'");
         let plist = info_plist("gay", "dev.example.farm", "Farm\u{1}<b>");
         assert!(plist.contains("<string>Farm &lt;b&gt;</string>") && plist.contains("<string>11.0</string>"), "{plist}");

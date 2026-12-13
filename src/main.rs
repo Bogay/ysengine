@@ -2626,12 +2626,12 @@ fn check_runtime_name(value: &str) -> Result<()> {
     }
 }
 
-/// The command line without `--runtime X` (see `take_runtime_flag`).
-/// Finder's `-psn_0_12345` argument.
+/// Whether `a` is Finder's `-psn_0_12345` argument.
 fn is_psn(a: &str) -> bool {
     a.strip_prefix("-psn_").is_some_and(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_digit() || c == '_'))
 }
 
+/// The command line without `--runtime X` (see `take_runtime_flag`).
 fn cli_args() -> std::vec::IntoIter<String> {
     let mut out = Vec::new();
     let mut it = std::env::args().enumerate();
