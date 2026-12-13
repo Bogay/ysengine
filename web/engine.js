@@ -11,6 +11,7 @@ import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { DIALOG_OPS, HandleFolder, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
 import { Passkey, SecretVault } from './secrets.js';
+import { Notifier, checkNotify } from './notify.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
 import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
@@ -1194,7 +1195,7 @@ export class Game {
     this.watches.clear();
     this.http.reset();
     this.sourceSet?.reset();
-    this.notifyAnswer = undefined;
+    this.notifier?.reset();
     this.audio.stopVoices(); // a restart stops the game's voices
     this.particleEdits = {};
     await this.refreshParticles();
@@ -1344,20 +1345,25 @@ export class Game {
     this.sourceSet.take(JSON.stringify(fx), JSON.stringify(this.config ?? null));
   }
 
-  /** The `notify` effect (src/notify/ on the desktop): the browser shows no
-   *  notifications yet, so `ask` answers `{allowed: false, schedule: none}`
-   *  in the next input. Online games drop it, as on the desktop. */
+  /** The `notify` effect (web/notify.js; src/notify/ on the desktop): the
+   *  Notification API, `ask` answered in a later input's `notify`. Online
+   *  games drop it and hosted games print it, as on the desktop. */
   notifyEffect(fx) {
     if (this.net) { this.log('[notify] notifications are off in online games: 1 dropped'); return; }
-    if (fx.notify === 'ask') { if (!this.headless) this.notifyAnswer = { allowed: false, schedule: 'none' }; }
-    else if (!this.quiet) this.log(`[notify] ${fx.notify} ${fx.id ?? ''}: not in the browser yet`);
+    let op;
+    try { op = checkNotify(fx); } catch (e) { this.log(e.message); return; }
+    if (this.headless) {
+      if (op.op === 'show') this.log(`[notify] ${op.id}${op.inSecs > 0 ? ` in ${op.inSecs}s` : ''}: ${op.title} | ${op.body}`);
+      else if (op.op === 'cancel') this.log(`[notify] cancel ${op.id ?? 'all'}`);
+      return;
+    }
+    this.notifier ??= new Notifier({ log: (m) => this.log(m) });
+    this.notifier.take(op, this.config?.title ?? this.name);
   }
 
   /** Put `ask`'s answer into input.notify (an input that has one keeps it). */
   answerNotify(input) {
-    if (this.notifyAnswer === undefined) return;
-    if (input.notify === undefined) input.notify = this.notifyAnswer;
-    this.notifyAnswer = undefined;
+    this.notifier?.answerInto(input);
   }
 
   /** Put the sources' answers and stream events into input.sources (an
@@ -2995,7 +3001,7 @@ export class Game {
       prev = now;
       const lobbyMoved = this.lobby && JSON.stringify(this.lobby.snapshot()) !== JSON.stringify(this.lastLobby);
       if (this.watches.size) await this.exclusive(() => this.pollWatches());
-      const fsWaiting = this.fsRequests.length || this.loadRequests.length || Object.keys(this.fsEvents).length || this.http.waiting() || this.sourceSet?.waiting() || this.notifyAnswer !== undefined;
+      const fsWaiting = this.fsRequests.length || this.loadRequests.length || Object.keys(this.fsEvents).length || this.http.waiting() || this.sourceSet?.waiting() || this.notifier?.pending();
       let steps = 0;
       if (rate > 0 && !this.paused) {
         const dt = 1 / rate;
