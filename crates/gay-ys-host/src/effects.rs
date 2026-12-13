@@ -36,6 +36,7 @@ pub const EFFECTS: &[&str] = &[
     "mesh-free",
     "mesh-make",
     "music",
+    "notify",
     "open",
     "physics",
     "pick",

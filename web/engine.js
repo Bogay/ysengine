@@ -314,7 +314,7 @@ export function isLocaleEffect(fx) {
  *  with the game; src/audio_rules.rs). */
 export function fxClass(fx, engine = rules) {
   if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx)) return 'state';
-  if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || 'update-again' in fx || 'wake-in' in fx || 'secret' in fx || ('pick' in fx && !('sound' in fx))) return 'offline';
+  if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || 'update-again' in fx || 'wake-in' in fx || 'secret' in fx || typeof fx.notify === 'string' || ('pick' in fx && !('sound' in fx))) return 'offline';
   if ('rumble' in fx || 'log' in fx) return 'one-shot';
   if ('mesh-make' in fx || 'mesh-free' in fx) return 'commit';
   const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx || 'sound-make' in fx || 'listener' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
@@ -1292,6 +1292,7 @@ export class Game {
       // http requests go out now; an input after the answer came brings it.
       else if (isHttpEffect(fx)) this.httpEffect(fx);
       else if (isSourceEffect(fx)) this.sourceEffect(fx);
+      else if (typeof fx.notify === 'string') this.notifyEffect(fx);
       else if ('secret' in fx) this.secretEffect(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
       else this.effect(fx);
@@ -1340,6 +1341,22 @@ export class Game {
     this.sourceSet ??= new m.SourceSet();
     this.sourceSet.setManifests(JSON.stringify((this.pluginManifests ?? []).map(({ name, text }) => ({ name: name.split('/')[1], text }))));
     this.sourceSet.take(JSON.stringify(fx), JSON.stringify(this.config ?? null));
+  }
+
+  /** The `notify` effect (src/notify/ on the desktop): the browser shows no
+   *  notifications yet, so `ask` answers `{allowed: false, schedule: none}`
+   *  in the next input. Online games drop it, as on the desktop. */
+  notifyEffect(fx) {
+    if (this.net) { this.log('[notify] notifications are off in online games: 1 dropped'); return; }
+    if (fx.notify === 'ask') { if (!this.headless) this.notifyAnswer = { allowed: false, schedule: 'none' }; }
+    else if (!this.quiet) this.log(`[notify] ${fx.notify} ${fx.id ?? ''}: not in the browser yet`);
+  }
+
+  /** Put `ask`'s answer into input.notify (an input that has one keeps it). */
+  answerNotify(input) {
+    if (this.notifyAnswer === undefined) return;
+    if (input.notify === undefined) input.notify = this.notifyAnswer;
+    this.notifyAnswer = undefined;
   }
 
   /** Put the sources' answers and stream events into input.sources (an
@@ -2020,6 +2037,7 @@ export class Game {
     this.answerLoad(input);
     this.http.answer(input);
     this.answerSources(input);
+    this.answerNotify(input);
     if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
     // Physics steps first, and update sees the result (see src/physics/mod.rs).
     const report = this.physics?.tick(dt);
@@ -2976,7 +2994,7 @@ export class Game {
       prev = now;
       const lobbyMoved = this.lobby && JSON.stringify(this.lobby.snapshot()) !== JSON.stringify(this.lastLobby);
       if (this.watches.size) await this.exclusive(() => this.pollWatches());
-      const fsWaiting = this.fsRequests.length || this.loadRequests.length || Object.keys(this.fsEvents).length || this.http.waiting() || this.sourceSet?.waiting();
+      const fsWaiting = this.fsRequests.length || this.loadRequests.length || Object.keys(this.fsEvents).length || this.http.waiting() || this.sourceSet?.waiting() || this.notifyAnswer !== undefined;
       let steps = 0;
       if (rate > 0 && !this.paused) {
         const dt = 1 / rate;

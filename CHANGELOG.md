@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **System notifications**: the `notify` effect shows a notification from the system,
+  now or `"in"` some seconds, replaces it by `"id"` and cancels it; `{"notify" "ask"}` answers
+  in `input.notify` whether the system shows them and how `"in"` works there. On Linux and the
+  BSDs it goes to the desktop's notification service, and `"in"` waits while the game runs.
+  macOS, Windows and the browser answer `"allowed" false` for now. Replays, `shot` and `test`
+  print `[notify] ...`, and online games drop it. A `notify` cargo feature (on by default)
+  builds it. See [docs/game-api.md](docs/game-api.md#notifications).
 - **`gay doc` documents plugins**: `gay doc <plugin-folder>` makes a page for a plugin folder (a
   `plugin.yaml` or `.ys` files, no `main.ys`) with its manifest (description, id, version, kind,
   engine, requires, licence, repository) and README.md, and by default the site now has every
