@@ -540,7 +540,8 @@ Where it is shown:
   (`"schedule" "running"`): a closed tab shows nothing. The browser names the site as the
   sender, not the game, and uses the game's title only for a note without one. A player
   who leaves the prompt open gets `"allowed" false` after 30 seconds (and a later input
-  says `true` if they allow it after all). Chrome on Android allows them but shows nothing
+  says `true` if they allow it after all, unless the game restarted meanwhile: then ask
+  again). Chrome on Android allows them but shows nothing
   from a page, so the first `show` there turns them off and `ask` then answers `false`.
 - macOS and Windows: not yet; `ask` answers `"allowed" false`.
 - Built without the `notify` feature: off, like a system without them.
