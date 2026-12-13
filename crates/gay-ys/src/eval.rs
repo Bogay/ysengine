@@ -2,7 +2,7 @@
 //! trees with numbered slots, run by a small evaluator. The same code runs
 //! natively and as wasm in the browser.
 
-use crate::value::{List, Map, Set, Value, Var};
+use crate::value::{List, Map, Value, Var};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
@@ -1185,31 +1185,11 @@ fn call_closure(c: &Closure, me: &Rc<Function>, args: &[Value]) -> R<Value> {
     DEPTH.with(|d| d.set(depth + ar.cost));
     let _restore = DepthGuard(depth);
     let hook = hook_enter(&c.proto, args);
-    if crate::vm::enabled() {
-        return hook.ret(invoke_cloned(c, me, ar, args));
-    }
-    let mut frame: smallvec::SmallVec<[Value; 8]> = smallvec::smallvec![Value::Nil; ar.nslots];
-    frame[..ar.nfixed].clone_from_slice(&args[..ar.nfixed]);
-    if ar.rest {
-        frame[ar.nfixed] = if n > ar.nfixed {
-            Value::list(args[ar.nfixed..].to_vec())
-        } else {
-            Value::Nil
-        };
-    }
-    if let Some(s) = ar.self_slot {
-        frame[s as usize] = Value::Fn(me.clone());
-    }
-    loop {
-        match eval(&ar.body, &mut frame, &c.captured) {
-            Err(Flow::Recur) => spend()?,
-            other => return hook.ret(other),
-        }
-    }
+    hook.ret(invoke_cloned(c, me, ar, args))
 }
 
 /// `vm::invoke` on a copy of borrowed arguments (out of line, so the copy
-/// isn't in every tree-walker call frame).
+/// isn't in every `call_closure` frame).
 #[inline(never)]
 fn invoke_cloned(c: &Closure, me: &Rc<Function>, ar: &Arity, args: &[Value]) -> R<Value> {
     let mut owned: smallvec::SmallVec<[Value; 8]> = args.iter().cloned().collect();
@@ -1241,37 +1221,10 @@ fn call_closure_mut(c: &Closure, me: &Rc<Function>, args: &mut [Value]) -> R<Val
     DEPTH.with(|d| d.set(depth + ar.cost));
     let _restore = DepthGuard(depth);
     let hook = hook_enter(&c.proto, args);
-    if crate::vm::enabled() {
-        return hook.ret(crate::vm::invoke(c, me, ar, args));
-    }
-    let mut frame: smallvec::SmallVec<[Value; 8]> = smallvec::smallvec![Value::Nil; ar.nslots];
-    for i in 0..ar.nfixed {
-        frame[i] = std::mem::replace(&mut args[i], Value::Nil);
-    }
-    if ar.rest {
-        frame[ar.nfixed] = if n > ar.nfixed {
-            Value::list(
-                args[ar.nfixed..]
-                    .iter_mut()
-                    .map(|x| std::mem::replace(x, Value::Nil))
-                    .collect(),
-            )
-        } else {
-            Value::Nil
-        };
-    }
-    if let Some(s) = ar.self_slot {
-        frame[s as usize] = Value::Fn(me.clone());
-    }
-    loop {
-        match eval(&ar.body, &mut frame, &c.captured) {
-            Err(Flow::Recur) => spend()?,
-            other => return hook.ret(other),
-        }
-    }
+    hook.ret(crate::vm::invoke(c, me, ar, args))
 }
 
-// ---------------------------------------------------------------- eval
+// ---------------------------------------------------------------- run
 
 /// Is the debugger on (each call expression tells it where the code is)?
 #[inline]
@@ -1284,233 +1237,6 @@ pub(crate) fn env_unbound(v: &Rc<Var>, pos: u32) -> Flow {
     Flow::throw(ex_info(&format!("unknown symbol: {}", v.name), Value::Nil)).at(pos, &v.name)
 }
 
-
-pub fn eval(e: &Expr, frame: &mut [Value], up: &[Value]) -> R<Value> {
-    match e {
-        Expr::Const(v) => Ok(v.clone()),
-        Expr::Local(i) => Ok(frame[*i as usize].clone()),
-        Expr::MoveLocal(i) => Ok(std::mem::replace(&mut frame[*i as usize], Value::Nil)),
-        Expr::Up(i) => Ok(up[*i as usize].clone()),
-        Expr::Global(v, pos) => {
-            if !v.bound.get() {
-                return Err(Flow::throw(ex_info(
-                    &format!("unknown symbol: {}", v.name),
-                    Value::Nil,
-                ))
-                .at(*pos, &v.name));
-            }
-            Ok(v.value.borrow().clone())
-        }
-        Expr::If(c, t, f) => {
-            if eval(c, frame, up)?.truthy() {
-                eval(t, frame, up)
-            } else {
-                eval(f, frame, up)
-            }
-        }
-        Expr::Do(es) => {
-            let mut last = Value::Nil;
-            for x in es {
-                last = eval(x, frame, up)?;
-            }
-            Ok(last)
-        }
-        Expr::Let(bs, body) => {
-            for (slot, x) in bs {
-                frame[*slot as usize] = eval(x, frame, up)?;
-            }
-            eval(body, frame, up)
-        }
-        Expr::Loop(bs, body) => {
-            for (slot, x) in bs {
-                frame[*slot as usize] = eval(x, frame, up)?;
-            }
-            loop {
-                match eval(body, frame, up) {
-                    Err(Flow::Recur) => spend()?,
-                    other => return other,
-                }
-            }
-        }
-        Expr::Recur(slots, args) => {
-            let mut vals: smallvec::SmallVec<[Value; 4]> = smallvec::SmallVec::new();
-            for a in args {
-                vals.push(eval(a, frame, up)?);
-            }
-            for (s, v) in slots.iter().zip(vals) {
-                frame[*s as usize] = v;
-            }
-            Err(Flow::Recur)
-        }
-        Expr::MakeFn(proto, caps) => {
-            let captured = caps
-                .iter()
-                .map(|c| match c {
-                    Capture::Local(i) => frame[*i as usize].clone(),
-                    Capture::Up(i) => up[*i as usize].clone(),
-                })
-                .collect();
-            Ok(Value::Fn(Rc::new(Function::Closure(Closure {
-                proto: proto.clone(),
-                captured,
-            }))))
-        }
-        Expr::CallGlobal(v, args, pos) => call_global(v, args, *pos, frame, up),
-        // Out of line, so their locals don't grow every `eval` frame: in the
-        // browser a call nests a few of those on the engine's ~1 MB stack.
-        Expr::Prim(op, v, args, pos) => eval_prim(*op, v, args, *pos, frame, up),
-        Expr::MapOf(v, args, pos) => eval_map_of(v, args, *pos, frame, up),
-        Expr::Call(f, args, pos) => {
-            let debugging = debug_here(*pos, frame, up);
-            let f = eval(f, frame, up)?;
-            let mut a = smallvec_like::Args::new();
-            for x in args {
-                a.push(eval(x, frame, up)?);
-            }
-            debug_call_pos(debugging, *pos);
-            call_mut(&f, a.as_mut_slice()).map_err(|e| match &f {
-                Value::Fn(func) => {
-                    let name: Rc<str> = Rc::from(func.name());
-                    e.at(*pos, &name)
-                }
-                other => e.at(*pos, &Rc::from(other.type_name())),
-            })
-        }
-        Expr::Def(v, x) => {
-            let val = eval(x, frame, up)?;
-            *v.value.borrow_mut() = val;
-            v.bound.set(true);
-            Ok(Value::Var(v.clone()))
-        }
-        Expr::DefOnce(v, x) => {
-            if !v.bound.get() {
-                let val = eval(x, frame, up)?;
-                *v.value.borrow_mut() = val;
-                v.bound.set(true);
-            }
-            Ok(Value::Var(v.clone()))
-        }
-        Expr::Throw(x) => Err(Flow::throw(eval(x, frame, up)?)),
-        Expr::Try(body, catch, finally) => {
-            let r = match eval(body, frame, up) {
-                Err(Flow::Throw(ex)) if catch.is_some() && !stopped() => {
-                    let (slot, h) = catch.as_ref().unwrap();
-                    frame[*slot as usize] = ex.value;
-                    eval(h, frame, up)
-                }
-                other => other,
-            };
-            if let Some(f) = finally {
-                eval(f, frame, up)?;
-            }
-            r
-        }
-        Expr::VecLit(xs) => {
-            let mut v = Vec::with_capacity(xs.len());
-            for x in xs {
-                v.push(eval(x, frame, up)?);
-            }
-            Ok(Value::vec(v))
-        }
-        Expr::MapLit(kvs) => {
-            let mut m = Map::with_capacity(kvs.len());
-            for (k, v) in kvs {
-                let k = eval(k, frame, up)?;
-                let v = eval(v, frame, up)?;
-                m.insert(k, v);
-            }
-            Ok(Value::map(m))
-        }
-        Expr::SetLit(xs) => {
-            let mut s = Set::default();
-            for x in xs {
-                s.insert(eval(x, frame, up)?);
-            }
-            Ok(Value::Set(Rc::new(s)))
-        }
-    }
-}
-
-/// `Expr::Prim`: a core operator on two arguments, numbers in place.
-#[inline(never)]
-fn eval_prim(op: Prim, v: &Rc<Var>, args: &[Expr], pos: u32, frame: &mut [Value], up: &[Value]) -> R<Value> {
-    if DEBUG.with(|d| d.get()) || !v.bound.get() {
-        // The debugger steps through it as any other call.
-        return call_global(v, args, pos, frame, up);
-    }
-    // Locals and constants are read in place, without a clone.
-    if let (Some(a), Some(b)) = (in_place(&args[0], frame, up), in_place(&args[1], frame, up))
-        && let Some(r) = prim_fast(op, a, b)
-    {
-        return Ok(r);
-    }
-    let a = eval(&args[0], frame, up)?;
-    let b = eval(&args[1], frame, up)?;
-    if let Some(r) = prim_fast(op, &a, &b) {
-        return Ok(r);
-    }
-    let f = v.value.borrow().clone();
-    call_mut(&f, &mut [a, b]).map_err(|e| e.at(pos, &v.name))
-}
-
-/// `Expr::MapOf`: a map literal with constant keys.
-#[inline(never)]
-fn eval_map_of(v: &Rc<Var>, args: &[Expr], pos: u32, frame: &mut [Value], up: &[Value]) -> R<Value> {
-    if DEBUG.with(|d| d.get()) || !v.bound.get() {
-        return call_global(v, args, pos, frame, up);
-    }
-    let mut pairs = Vec::with_capacity(args.len() / 2);
-    for kv in args.as_chunks::<2>().0 {
-        let Expr::Const(k) = &kv[0] else {
-            unreachable!("map_of checked the keys")
-        };
-        pairs.push((k.clone(), eval(&kv[1], frame, up)?));
-    }
-    Ok(Value::map(Map::from_distinct_small(pairs)))
-}
-
-/// A call of a global function: `CallGlobal`, and `Prim` when it takes the
-/// slow road. Inlined: a frame of its own between `eval` and `call_mut`
-/// costs the browser's ~1 MB stack about a tenth of the calls deep.
-#[inline(always)]
-fn call_global(v: &Rc<Var>, args: &[Expr], pos: u32, frame: &mut [Value], up: &[Value]) -> R<Value> {
-    let debugging = debug_here(pos, frame, up);
-    let mut a: smallvec_like::Args = smallvec_like::Args::new();
-    for x in args {
-        a.push(eval(x, frame, up)?);
-    }
-    if !v.bound.get() {
-        return Err(Flow::throw(ex_info(
-            &format!("unknown symbol: {}", v.name),
-            Value::Nil,
-        ))
-        .at(pos, &v.name));
-    }
-    let f = v.value.borrow().clone();
-    debug_call_pos(debugging, pos);
-    call_mut(&f, a.as_mut_slice()).map_err(|e| e.at(pos, &v.name))
-}
-
-mod smallvec_like {
-    use crate::value::Value;
-    /// Call arguments; most calls have at most 4.
-    pub struct Args {
-        v: smallvec::SmallVec<[Value; 4]>,
-    }
-    impl Args {
-        pub fn new() -> Self {
-            Args {
-                v: smallvec::SmallVec::new(),
-            }
-        }
-        pub fn push(&mut self, x: Value) {
-            self.v.push(x)
-        }
-        pub fn as_mut_slice(&mut self) -> &mut [Value] {
-            &mut self.v
-        }
-    }
-}
 
 // ---------------------------------------------------------------- compiler
 
@@ -1658,8 +1384,7 @@ impl Compiler {
         self.err_pos = None;
         let e = self.compile(form)?;
         let n = self.scopes[0].nslots as usize;
-        let mut frame = vec![Value::Nil; n];
-        Ok(eval(&e, &mut frame, &[]))
+        Ok(crate::vm::eval_top(&e, n))
     }
 
     fn scope(&mut self) -> &mut FnScope {
@@ -1855,9 +1580,8 @@ impl Compiler {
                     fnf.extend_from_slice(&f[2..]);
                     let e = self.compile(&l(fnf))?;
                     let v = var(&name);
-                    let mut frame = vec![Value::Nil; self.scopes[0].nslots as usize];
-                    let val =
-                        eval(&e, &mut frame, &[]).map_err(|_| "defmacro failed".to_string())?;
+                    let val = crate::vm::eval_top(&e, self.scopes[0].nslots as usize)
+                        .map_err(|_| "defmacro failed".to_string())?;
                     *v.value.borrow_mut() = val;
                     v.bound.set(true);
                     v.is_macro.set(true);
@@ -2312,17 +2036,6 @@ fn map_of(var: &Rc<Var>, args: &[Expr]) -> bool {
         keys.push(k);
     }
     true
-}
-
-/// An argument that can be read without evaluating (or cloning) it.
-#[inline(always)]
-fn in_place<'a>(e: &'a Expr, frame: &'a [Value], up: &'a [Value]) -> Option<&'a Value> {
-    match e {
-        Expr::Local(i) => Some(&frame[*i as usize]),
-        Expr::Const(v) => Some(v),
-        Expr::Up(i) => Some(&up[*i as usize]),
-        _ => None,
-    }
 }
 
 /// What the operator's native would answer, for the arguments the fast path

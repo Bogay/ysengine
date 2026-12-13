@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **ysc's tree evaluator is gone.** The register VM, the default since 0.4.0, now runs
+  everything: top-level forms, `try` and `defonce` too. `GAY_YSC_VM=0` and the browser's `?vm=0`
+  no longer do anything. Before it went, every repo and example game gave the same pictures and
+  states on both (docs/performance.md, "The register VM").
 - **Shaders in GLSL**: `defshader-glsl name: |` takes a fragment shader written in GLSL, Shadertoy
   style: it defines `void mainImage(out vec4 fragColor, in vec2 fragCoord)` and reads `iTime`,
   `iResolution`, `iUV`, `iColor`, `iTexture` (what a `post` covers) and `iChannel0`..`iChannel3`.

@@ -68,11 +68,10 @@ fn the_vm_register_stack_holds() {
     // The register VM (src/vm.rs) keeps frames in windows on a raw-pointer
     // stack of segments. Deep enough calls to cross into a second segment
     // (4096 registers), an error thrown from deep inside (every window
-    // cleared and popped as it unwinds), `try` run by the tree evaluator on
-    // VM registers, closures, a loop with `recur`, and moved arguments.
+    // cleared and popped as it unwinds), `try`'s own codes on the same
+    // registers, closures, a loop with `recur`, and moved arguments.
     let big = std::thread::Builder::new().stack_size(256 << 20);
     big.spawn(|| {
-        gay_ys::vm::set_enabled(true);
         let mut rt = Runtime::new();
         let v = rt
             .load(
@@ -84,7 +83,6 @@ fn the_vm_register_stack_holds() {
                    [(down 700 {}) (caught) (down 50 {}) ((adder 3) 4) (sum 10)]"#,
             )
             .unwrap();
-        gay_ys::vm::set_enabled(false);
         assert_eq!(gay_ys::value::pr_str(&v), r#"[701 "deep" 51 7 5.0]"#);
     })
     .unwrap()

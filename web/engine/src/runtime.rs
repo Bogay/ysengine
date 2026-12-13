@@ -73,21 +73,6 @@ pub fn set_memory_limit(mb: u32) {
     gay_ys::mem::set_limit(Some(mb << 20));
 }
 
-/// Run function bodies on ysc's register VM (on, the default) or the tree
-/// evaluator (off). Pages pick the tree evaluator with `?vm=0` or `<meta
-/// name="ysweb-vm" content="0">` (web/ys.js); the setting is the page's, like
-/// the memory limit.
-#[wasm_bindgen]
-pub fn set_vm(on: bool) {
-    gay_ys::vm::set_enabled(on);
-}
-
-/// Is the register VM on (`set_vm`)?
-#[wasm_bindgen]
-pub fn vm_enabled() -> bool {
-    gay_ys::vm::enabled()
-}
-
 /// Bytes of the page's wasm memory the runtimes hold now.
 #[wasm_bindgen]
 pub fn memory_used() -> f64 {

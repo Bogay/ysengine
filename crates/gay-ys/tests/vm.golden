@@ -1,0 +1,221 @@
+## calls_closures_and_arities
+-- ((adder 3) 4)
+=> ok 7
+-- [(multi) (multi 1) (multi 1 2) (multi 1 2 3 4)]
+=> ok [:none [:one 1] [:many 1 2 nil] [:many 1 2 (3 4)]]
+-- (named)
+=> ok 3628800
+-- (apply-all [inc dec str (adder 10)] 5)
+=> ok [6 4 "5" 15]
+-- (kw-call {:a 1})
+=> ok [1 1 7]
+-- (self-ref 3)
+=> ok :done
+-- (multi 1 2 3 4 5 6)
+=> ok [:many 1 2 (3 4 5 6)]
+-- ((adder 1))
+=> err Runtime wrong number of args (0) passed to fn [Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "fn" }]
+-- (apply-all [1] 2)
+=> err Runtime can't call a int (1) — expected a function [Location { file: "prog.clj", line: 4, col: 47, func: "fn", callee: "int" }, Location { file: "prog.clj", line: 4, col: 33, func: "apply-all", callee: "mapv" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "apply-all" }]
+-- (apply-all [nil] 2)
+=> err Runtime can't call nil (expected a function) [Location { file: "prog.clj", line: 4, col: 47, func: "fn", callee: "nil" }, Location { file: "prog.clj", line: 4, col: 33, func: "apply-all", callee: "mapv" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "apply-all" }]
+## deep_recursion_is_the_same_error
+-- (f 500)
+=> ok 500
+-- (f 1000000)
+=> err StackOverflow stack overflow: calls nested too deeply (in f) [Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }, Location { file: "prog.clj", line: 1, col: 32, func: "f", callee: "f" }]
+-- (try (f 1000000) (catch Exception e :caught))
+=> ok :caught
+## errors_name_the_same_places
+-- (outer 2)
+=> err Runtime expected a number, got nil [Location { file: "prog.clj", line: 2, col: 3, func: "inner", callee: "+" }, Location { file: "prog.clj", line: 4, col: 3, func: "outer", callee: "inner" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "outer" }]
+-- (unknown)
+=> err Runtime unknown symbol: no-such-fn [Location { file: "prog.clj", line: 5, col: 18, func: "unknown", callee: "no-such-fn" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "unknown" }]
+-- (bad-call)
+=> err Runtime can't call a int (5) — expected a function [Location { file: "prog.clj", line: 6, col: 19, func: "bad-call", callee: "int" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "bad-call" }]
+-- (nth [1 2] 5)
+=> err Runtime index 5 out of bounds [Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "nth" }]
+-- (outer "s")
+=> err Runtime expected a number, got string ("s") [Location { file: "prog.clj", line: 4, col: 10, func: "outer", callee: "*" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "outer" }]
+## field_reads_answer_the_same_through_the_cache
+-- (reads [(mk 1 2) (mk 3 4) (mk2 5) (mk 6 7) (mk2 8)])
+=> ok [1 3 5 6 8]
+-- (reads [{"x" 1} {'x 2 "x" 3} {"x" 4 'x 5} {"x" 6} {:x 7 "x" 8} {:x 9} {"x" 10 :x 11} {:x 12}])
+=> ok [1 2 5 6 8 9 10 12]
+-- (reads [{(str "x") 1} {(str "x") 2} (assoc (mk 1 2) "x" :new) (dissoc (mk 1 2) "x") (mk 3 4)])
+=> ok [1 2 :new nil 3]
+-- (reads [(mk 1 2) big (mk 3 4) big {} {"y" 1} (mk 5 6)])
+=> ok [1 :big 3 :big nil nil 5]
+-- (reads [(mk 1 2) nil (mk 3 4)])
+=> ok [1 nil 3]
+-- (reads [(mk 1 2) [1 2] (mk 3 4)])
+=> ok [1 nil 3]
+-- (reads [(mk 1 2) "str" (mk 3 4)])
+=> ok [1 nil 3]
+-- (let [b {"x" 1}] (reads [b (assoc b 'x 2) (assoc b :x 3) b]))
+=> ok [1 2 1 1]
+-- (let [k {:x 1}] (reads [k (assoc k "x" 2) k (assoc k 'x 3) k]))
+=> ok [1 2 1 3 1]
+-- (sum-x 1000)
+=> ok 499500
+## literals_defs_and_throw
+-- (lits 1 2)
+=> ok [[1 2] {:a 1, :b 2} #{1 2} {1 2} {"x" 1, "y" 2}]
+-- (lits 1 1)
+=> ok [[1 1] {:a 1, :b 1} #{1} {1 1} {"x" 1, "y" 1}]
+-- (lits nil [])
+=> ok [[nil []] {:a nil, :b []} #{nil []} {nil []} {"x" nil, "y" []}]
+-- [(def-in 5) made]
+=> ok [5 5]
+-- (thrower nil)
+=> ok :fine
+-- (thrower 3)
+=> err Runtime boom [Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "thrower" }]
+-- (catcher 3)
+=> ok [:caught "boom" {:x 3}]
+-- (catcher nil)
+=> ok :fine
+-- (recur-in-try 4)
+=> ok :div
+## locals_moves_and_argument_order
+-- (spawn {} 2.75)
+=> ok {"t" 0.75}
+-- (step {"x" 1 "y" 2})
+=> ok {"x" 2, "y" 4}
+-- (twice {:z 0})
+=> ok [{:z 0, :a 1} {:z 0, :b 2} {:z 0}]
+-- (keep-old {:a 1})
+=> ok [{:a 1} {:a 2}]
+-- (let [f {"x" 1.5 "y" 0}] [(step f) f])
+=> ok [{"x" 2.5, "y" 2} {"x" 1.5, "y" 0}]
+## loops_recur_and_branches
+-- (sum 100)
+=> ok 4950
+-- (count-down 5)
+=> ok :done
+-- (nested 6)
+=> ok [0 0 1 3 6 10]
+-- (map cond-chain [1 -3 nil 9])
+=> err Runtime expected a number, got nil [Location { file: "prog.clj", line: 4, col: 50, func: "cond-chain", callee: "<" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "map" }]
+-- (map when-nil [nil false 0 "a"])
+=> ok (nil nil "0!" "a!")
+-- (sum :x)
+=> err Runtime expected a number, got keyword (:x) [Location { file: "prog.clj", line: 1, col: 37, func: "sum", callee: "<" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "sum" }]
+## numbers_and_compares
+-- (ar 1 2)
+=> ok [3 3 -1 2 0.5 true false true false :lt]
+-- (ar 7 2)
+=> ok [9 9 5 14 3.5 false true false true :ge]
+-- (ar 6 3)
+=> ok [9 9 3 18 2 false true false true :ge]
+-- (ar 1.5 2)
+=> ok [3.5 3.5 -0.5 3.0 0.75 true false true false :lt]
+-- (ar 2 0.5)
+=> ok [2.5 2.5 1.5 1.0 4.0 false true false true :ge]
+-- (ar -0.0 -0.0)
+=> err Runtime divide by zero [Location { file: "prog.clj", line: 1, col: 52, func: "ar", callee: "/" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "ar" }]
+-- (ar 9223372036854775807 1)
+=> err Runtime integer overflow [Location { file: "prog.clj", line: 1, col: 17, func: "ar", callee: "+" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "ar" }]
+-- (ar 1 0)
+=> err Runtime divide by zero [Location { file: "prog.clj", line: 1, col: 52, func: "ar", callee: "/" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "ar" }]
+-- (ar 1.0 0)
+=> err Runtime divide by zero [Location { file: "prog.clj", line: 1, col: 52, func: "ar", callee: "/" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "ar" }]
+-- (ar (clojure.math/sqrt -1) 1)
+=> ok [NaN NaN NaN NaN NaN true false true false :lt]
+-- (ar "a" "b")
+=> err Runtime expected a number, got string ("a") [Location { file: "prog.clj", line: 1, col: 17, func: "ar", callee: "+" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "ar" }]
+-- (ar nil 1)
+=> err Runtime expected a number, got nil [Location { file: "prog.clj", line: 1, col: 17, func: "ar", callee: "+" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "ar" }]
+-- (ar 1 :k)
+=> err Runtime expected a number, got keyword (:k) [Location { file: "prog.clj", line: 1, col: 17, func: "ar", callee: "+" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "ar" }]
+## redefinition_takes_effect_at_once
+-- [(uses) (redefine-mid-call) (uses)]
+=> ok [1 [1 2] 2]
+## the_debugger_records_the_same_stops
+-- top Watch { breakpoints: [("game.clj", 5)], break_next: false, user: [] }
+=> Ok("14")
+Some(Recording { stops: [Stop { pos: 5, frame: Some(0), depth: 1, kind: Line, locals: [("n", 1)], hit: true, user: true }, Stop { pos: 2, frame: Some(1), depth: 2, kind: Line, locals: [("x", 1)], hit: false, user: true }, Stop { pos: 3, frame: Some(1), depth: 2, kind: Line, locals: [("x", 1), ("y", 2)], hit: false, user: true }, Stop { pos: 3, frame: Some(1), depth: 2, kind: Return(3), locals: [], hit: false, user: true }, Stop { pos: 7, frame: Some(0), depth: 1, kind: Line, locals: [("n", 1), ("a", 3)], hit: false, user: true }, Stop { pos: 6, frame: Some(0), depth: 1, kind: Line, locals: [("n", 1), ("a", nil)], hit: false, user: true }, Stop { pos: 2, frame: Some(2), depth: 2, kind: Line, locals: [("x", 5)], hit: false, user: true }, Stop { pos: 3, frame: Some(2), depth: 2, kind: Line, locals: [("x", 5), ("y", 10)], hit: false, user: true }, Stop { pos: 3, frame: Some(2), depth: 2, kind: Return(11), locals: [], hit: false, user: true }, Stop { pos: 6, frame: Some(0), depth: 1, kind: Return(14), locals: [], hit: false, user: true }], frames: [FrameInfo { name: "top", def_pos: 4, call_pos: 0, parent: None, args: [1] }, FrameInfo { name: "leaf", def_pos: 1, call_pos: 5, parent: Some(0), args: [1] }, FrameInfo { name: "leaf", def_pos: 1, call_pos: 6, parent: Some(0), args: [5] }], truncated: false })
+-- top Watch { breakpoints: [], break_next: true, user: [] }
+=> Ok("14")
+Some(Recording { stops: [Stop { pos: 5, frame: Some(0), depth: 1, kind: Line, locals: [("n", 1)], hit: false, user: true }, Stop { pos: 2, frame: Some(1), depth: 2, kind: Line, locals: [("x", 1)], hit: false, user: true }, Stop { pos: 3, frame: Some(1), depth: 2, kind: Line, locals: [("x", 1), ("y", 2)], hit: false, user: true }, Stop { pos: 3, frame: Some(1), depth: 2, kind: Return(3), locals: [], hit: false, user: true }, Stop { pos: 7, frame: Some(0), depth: 1, kind: Line, locals: [("n", 1), ("a", 3)], hit: false, user: true }, Stop { pos: 6, frame: Some(0), depth: 1, kind: Line, locals: [("n", 1), ("a", nil)], hit: false, user: true }, Stop { pos: 2, frame: Some(2), depth: 2, kind: Line, locals: [("x", 5)], hit: false, user: true }, Stop { pos: 3, frame: Some(2), depth: 2, kind: Line, locals: [("x", 5), ("y", 10)], hit: false, user: true }, Stop { pos: 3, frame: Some(2), depth: 2, kind: Return(11), locals: [], hit: false, user: true }, Stop { pos: 6, frame: Some(0), depth: 1, kind: Return(14), locals: [], hit: false, user: true }], frames: [FrameInfo { name: "top", def_pos: 4, call_pos: 0, parent: None, args: [1] }, FrameInfo { name: "leaf", def_pos: 1, call_pos: 5, parent: Some(0), args: [1] }, FrameInfo { name: "leaf", def_pos: 1, call_pos: 6, parent: Some(0), args: [5] }], truncated: false })
+-- top Watch { breakpoints: [("game.clj", 2), ("game.clj", 9), ("game.clj", 12)], break_next: false, user: [] }
+=> Ok("14")
+Some(Recording { stops: [Stop { pos: 2, frame: Some(1), depth: 2, kind: Line, locals: [("x", 1)], hit: true, user: true }, Stop { pos: 3, frame: Some(1), depth: 2, kind: Line, locals: [("x", 1), ("y", 2)], hit: false, user: true }, Stop { pos: 3, frame: Some(1), depth: 2, kind: Return(3), locals: [], hit: false, user: true }, Stop { pos: 7, frame: Some(0), depth: 1, kind: Line, locals: [("n", 1), ("a", 3)], hit: false, user: true }, Stop { pos: 6, frame: Some(0), depth: 1, kind: Line, locals: [("n", 1), ("a", nil)], hit: false, user: true }, Stop { pos: 2, frame: Some(2), depth: 2, kind: Line, locals: [("x", 5)], hit: true, user: true }, Stop { pos: 3, frame: Some(2), depth: 2, kind: Line, locals: [("x", 5), ("y", 10)], hit: false, user: true }, Stop { pos: 3, frame: Some(2), depth: 2, kind: Return(11), locals: [], hit: false, user: true }, Stop { pos: 6, frame: Some(0), depth: 1, kind: Return(14), locals: [], hit: false, user: true }], frames: [FrameInfo { name: "top", def_pos: 4, call_pos: 0, parent: None, args: [1] }, FrameInfo { name: "leaf", def_pos: 1, call_pos: 5, parent: Some(0), args: [1] }, FrameInfo { name: "leaf", def_pos: 1, call_pos: 6, parent: Some(0), args: [5] }], truncated: false })
+-- looped Watch { breakpoints: [("game.clj", 5)], break_next: false, user: [] }
+=> Ok("14")
+None
+-- looped Watch { breakpoints: [], break_next: true, user: [] }
+=> Ok("14")
+Some(Recording { stops: [Stop { pos: 12, frame: Some(0), depth: 1, kind: Line, locals: [("xs", [1 2 3])], hit: false, user: true }, Stop { pos: 11, frame: Some(1), depth: 2, kind: Line, locals: [("a", 0), ("x", 1)], hit: false, user: true }, Stop { pos: 11, frame: Some(1), depth: 2, kind: Return(1), locals: [], hit: false, user: true }, Stop { pos: 11, frame: Some(2), depth: 2, kind: Line, locals: [("a", 1), ("x", 2)], hit: false, user: true }, Stop { pos: 11, frame: Some(2), depth: 2, kind: Return(5), locals: [], hit: false, user: true }, Stop { pos: 11, frame: Some(3), depth: 2, kind: Line, locals: [("a", 5), ("x", 3)], hit: false, user: true }, Stop { pos: 11, frame: Some(3), depth: 2, kind: Return(14), locals: [], hit: false, user: true }, Stop { pos: 12, frame: Some(0), depth: 1, kind: Return(14), locals: [], hit: false, user: true }], frames: [FrameInfo { name: "looped", def_pos: 8, call_pos: 0, parent: None, args: [[1 2 3]] }, FrameInfo { name: "fn", def_pos: 9, call_pos: 12, parent: Some(0), args: [0, 1] }, FrameInfo { name: "fn", def_pos: 9, call_pos: 11, parent: Some(0), args: [1, 2] }, FrameInfo { name: "fn", def_pos: 9, call_pos: 11, parent: Some(0), args: [5, 3] }], truncated: false })
+-- looped Watch { breakpoints: [("game.clj", 2), ("game.clj", 9), ("game.clj", 12)], break_next: false, user: [] }
+=> Ok("14")
+Some(Recording { stops: [Stop { pos: 12, frame: Some(0), depth: 1, kind: Line, locals: [("xs", [1 2 3])], hit: true, user: true }, Stop { pos: 11, frame: Some(1), depth: 2, kind: Line, locals: [("a", 0), ("x", 1)], hit: true, user: true }, Stop { pos: 11, frame: Some(1), depth: 2, kind: Return(1), locals: [], hit: false, user: true }, Stop { pos: 11, frame: Some(2), depth: 2, kind: Line, locals: [("a", 1), ("x", 2)], hit: true, user: true }, Stop { pos: 11, frame: Some(2), depth: 2, kind: Return(5), locals: [], hit: false, user: true }, Stop { pos: 11, frame: Some(3), depth: 2, kind: Line, locals: [("a", 5), ("x", 3)], hit: true, user: true }, Stop { pos: 11, frame: Some(3), depth: 2, kind: Return(14), locals: [], hit: false, user: true }, Stop { pos: 12, frame: Some(0), depth: 1, kind: Return(14), locals: [], hit: false, user: true }], frames: [FrameInfo { name: "looped", def_pos: 8, call_pos: 0, parent: None, args: [[1 2 3]] }, FrameInfo { name: "fn", def_pos: 9, call_pos: 12, parent: Some(0), args: [0, 1] }, FrameInfo { name: "fn", def_pos: 9, call_pos: 11, parent: Some(0), args: [1, 2] }, FrameInfo { name: "fn", def_pos: 9, call_pos: 11, parent: Some(0), args: [5, 3] }], truncated: false })
+-- branchy Watch { breakpoints: [("game.clj", 5)], break_next: false, user: [] }
+=> Ok("{:n 2, :seen [1]}")
+None
+-- branchy Watch { breakpoints: [], break_next: true, user: [] }
+=> Ok("{:n 2, :seen [1]}")
+Some(Recording { stops: [Stop { pos: 15, frame: Some(0), depth: 1, kind: Line, locals: [("m", {:n 1, :seen []})], hit: false, user: true }, Stop { pos: 21, frame: Some(0), depth: 1, kind: Line, locals: [("m", {:n 1, :seen []})], hit: false, user: true }, Stop { pos: 21, frame: Some(0), depth: 1, kind: Return({:n 2, :seen [1]}), locals: [], hit: false, user: true }], frames: [FrameInfo { name: "branchy", def_pos: 13, call_pos: 0, parent: None, args: [{:n 1, :seen []}] }], truncated: false })
+-- branchy Watch { breakpoints: [("game.clj", 2), ("game.clj", 9), ("game.clj", 12)], break_next: false, user: [] }
+=> Ok("{:n 2, :seen [1]}")
+Some(Recording { stops: [Stop { pos: 21, frame: Some(0), depth: 1, kind: Line, locals: [("m", {:n 1, :seen []})], hit: true, user: true }, Stop { pos: 21, frame: Some(0), depth: 1, kind: Return({:n 2, :seen [1]}), locals: [], hit: false, user: true }], frames: [FrameInfo { name: "branchy", def_pos: 13, call_pos: 0, parent: None, args: [{:n 1, :seen []}] }], truncated: false })
+-- branchy Watch { breakpoints: [("game.clj", 5)], break_next: false, user: [] }
+=> Ok("{\"done\" 5, \"k\" \"[1]\"}")
+None
+-- branchy Watch { breakpoints: [], break_next: true, user: [] }
+=> Ok("{\"done\" 5, \"k\" \"[1]\"}")
+Some(Recording { stops: [Stop { pos: 15, frame: Some(0), depth: 1, kind: Line, locals: [("m", {:n 5, :seen [1]})], hit: false, user: true }, Stop { pos: 25, frame: Some(0), depth: 1, kind: Line, locals: [("m", {:n 5, :seen [1]})], hit: false, user: true }, Stop { pos: 25, frame: Some(0), depth: 1, kind: Return({"done" 5, "k" "[1]"}), locals: [], hit: false, user: true }], frames: [FrameInfo { name: "branchy", def_pos: 13, call_pos: 0, parent: None, args: [{:n 5, :seen [1]}] }], truncated: false })
+-- branchy Watch { breakpoints: [("game.clj", 2), ("game.clj", 9), ("game.clj", 12)], break_next: false, user: [] }
+=> Ok("{\"done\" 5, \"k\" \"[1]\"}")
+None
+-- deep Watch { breakpoints: [("game.clj", 5)], break_next: false, user: [] }
+=> Ok(":caught")
+None
+-- deep Watch { breakpoints: [], break_next: true, user: [] }
+=> Ok(":caught")
+Some(Recording { stops: [Stop { pos: 27, frame: Some(0), depth: 1, kind: Line, locals: [("n", 2)], hit: false, user: true }, Stop { pos: 29, frame: Some(0), depth: 1, kind: Line, locals: [("n", 2)], hit: false, user: true }, Stop { pos: 27, frame: Some(1), depth: 2, kind: Line, locals: [("n", 1)], hit: false, user: true }, Stop { pos: 29, frame: Some(1), depth: 2, kind: Line, locals: [("n", 1)], hit: false, user: true }, Stop { pos: 27, frame: Some(2), depth: 3, kind: Line, locals: [("n", 0)], hit: false, user: true }, Stop { pos: 31, frame: Some(2), depth: 3, kind: Line, locals: [("n", 0)], hit: false, user: true }, Stop { pos: 31, frame: Some(2), depth: 3, kind: Return(:caught), locals: [], hit: false, user: true }, Stop { pos: 27, frame: Some(1), depth: 2, kind: Line, locals: [("n", 0)], hit: false, user: true }, Stop { pos: 31, frame: Some(1), depth: 2, kind: Line, locals: [("n", 0)], hit: false, user: true }, Stop { pos: 31, frame: Some(1), depth: 2, kind: Return(:caught), locals: [], hit: false, user: true }, Stop { pos: 27, frame: Some(0), depth: 1, kind: Line, locals: [("n", 1)], hit: false, user: true }, Stop { pos: 29, frame: Some(0), depth: 1, kind: Line, locals: [("n", 1)], hit: false, user: true }, Stop { pos: 27, frame: Some(3), depth: 2, kind: Line, locals: [("n", 0)], hit: false, user: true }, Stop { pos: 31, frame: Some(3), depth: 2, kind: Line, locals: [("n", 0)], hit: false, user: true }, Stop { pos: 31, frame: Some(3), depth: 2, kind: Return(:caught), locals: [], hit: false, user: true }, Stop { pos: 27, frame: Some(0), depth: 1, kind: Line, locals: [("n", 0)], hit: false, user: true }, Stop { pos: 31, frame: Some(0), depth: 1, kind: Line, locals: [("n", 0)], hit: false, user: true }, Stop { pos: 31, frame: Some(0), depth: 1, kind: Return(:caught), locals: [], hit: false, user: true }], frames: [FrameInfo { name: "deep", def_pos: 26, call_pos: 0, parent: None, args: [2] }, FrameInfo { name: "deep", def_pos: 26, call_pos: 29, parent: Some(0), args: [1] }, FrameInfo { name: "deep", def_pos: 26, call_pos: 29, parent: Some(1), args: [0] }, FrameInfo { name: "deep", def_pos: 26, call_pos: 29, parent: Some(0), args: [0] }], truncated: false })
+-- deep Watch { breakpoints: [("game.clj", 2), ("game.clj", 9), ("game.clj", 12)], break_next: false, user: [] }
+=> Ok(":caught")
+None
+## the_profiler_counts_the_same_calls
+-- [("fib", "game.clj", 4, 465), ("leaf", "game.clj", 1, 100), ("mid", "game.clj", 2, 50), ("top", "game.clj", 3, 1), ("top/fn", "game.clj", 3, 50)]
+["top 1", "top/fn 50", "mid 50", "leaf 100", "fib 1", "fib 2", "fib 4", "fib 8", "fib 16", "fib 32", "fib 64", "fib 114", "fib 128", "fib 74", "fib 20", "fib 2"]
+## try_defonce_and_top_level_forms
+-- (t1 1)
+=> ok [:caught {:x 1}]
+-- (t1 nil)
+=> ok :fine
+-- (t2 3)
+=> err Runtime boom [Location { file: "prog.clj", line: 5, col: 28, func: "t2", callee: "boom" }, Location { file: "expr.clj", line: 1, col: 1, func: "", callee: "t2" }]
+-- (t3 4)
+=> ok ["again" {:inner "boom"}]
+-- (t4 5)
+=> ok [-5 4 -3 2 -1]
+-- [(t5 3) @log]
+=> ok [:out [:once 3 :fin 2 :fin 1 :fin]]
+-- [(t5b) @log]
+=> ok [:looped [:once :t5b]]
+-- (fn [] (try (recur) (catch Exception e 1)))
+=> err Compile recur outside loop or fn [Location { file: "expr.clj", line: 1, col: 13, func: "fn", callee: "" }]
+-- (t6 5)
+=> ok 0
+-- (t7 2)
+=> ok [1 3]
+-- (t7 :k)
+=> ok [1 1]
+-- (t8)
+=> ok 3
+-- (t9 1)
+=> ok "boom!"
+-- [once @log]
+=> ok [:once [:once]]
+-- [(d1) (d1) @log]
+=> ok [:inner :inner [:once :inner]]
+-- (try (boom 1) (catch Exception e (ex-data e)))
+=> ok {:x 1}
+-- (loop [i 0 acc 0] (if (< i 4) (recur (inc i) (+ acc i)) acc))
+=> ok 6
+-- (do (def top-a 1) (defonce top-b (+ top-a 1)) (defonce top-b 9) [top-a top-b])
+=> ok [1 2]
+-- (let [x 2] (try (boom x) (catch Exception e (* x 10)) (finally (note :top))))
+=> ok 20
