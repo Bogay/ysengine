@@ -579,21 +579,24 @@ fn defn_name(v: &V) -> Option<String> {
 }
 
 fn declare_undefined(top: &mut Vec<V>) {
-    let defns: Vec<String> = top.iter().skip(1).filter_map(defn_name).collect();
-    let mut defined: Vec<String> = Vec::new();
+    // Sets, not lists: the prelude has ~2,000 defns and ~10^5 symbols.
+    let defns: std::collections::HashSet<String> = top.iter().skip(1).filter_map(defn_name).collect();
+    let mut defined: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut declare: Vec<String> = Vec::new();
-    walk(&V::L(top.clone()), &mut |v| {
+    let mut visit = |v: &V| {
         if let Some(name) = defn_name(v) {
-            if !defined.contains(&name) {
-                defined.push(name);
-            }
+            defined.insert(name);
         }
         if let Some(s) = v.sym_plain() {
-            if defns.iter().any(|d| d == s) && !defined.iter().any(|d| d == s) && !declare.iter().any(|d| d == s) {
+            if defns.contains(s) && !defined.contains(s) && seen.insert(s.to_string()) {
                 declare.push(s.to_string());
             }
         }
-    });
+    };
+    for v in top.iter() {
+        walk(v, &mut visit);
+    }
     if declare.is_empty() {
         return;
     }
@@ -609,7 +612,7 @@ fn declare_undefined(top: &mut Vec<V>) {
 
 fn calls_main(top: &[V]) -> bool {
     let mut found = false;
-    walk(&V::L(top.to_vec()), &mut |v| {
+    let mut visit = |v: &V| {
         if let Some(l) = v.lst() {
             if l.first().and_then(|f| f.sym_plain()) == Some("defn")
                 && l.get(1).and_then(|n| n.sym_plain()) == Some("main")
@@ -617,7 +620,10 @@ fn calls_main(top: &[V]) -> bool {
                 found = true;
             }
         }
-    });
+    };
+    for v in top {
+        walk(v, &mut visit);
+    }
     found
 }
 
@@ -629,7 +635,9 @@ pub fn construct(node: &V) -> R<Vec<V>> {
         b => vec![b],
     };
     let mut splat = false;
-    walk(&V::L(top.clone()), &mut |v| splat |= matches!(v.kind(), Some(K::Splat(_))));
+    for v in &top {
+        walk(v, &mut |v| splat |= matches!(v.kind(), Some(K::Splat(_))));
+    }
     if splat {
         return Err("Splat expression must be used in a call".into());
     }
