@@ -14,10 +14,20 @@
 # "Save a copy" then offers the file (fs-offer). {cmd: cart-pack}
 # (91-cartridge-cmd.ys) runs the same job.
 #
+# Publish runs the same job, then sends the file to a cartridge shelf
+# (examples/server/cart-shelf) with {"fs" "pkg" "op" "upload"}: the engine
+# POSTs it to <server>/api/carts with the token `gay pkg login <server>`
+# kept, so the token never enters the editor. Private puts it on a private
+# shelf, one per cartridge name: the first publish makes it (?shelf=new) and
+# its code is kept in carts/shelf.yaml with the server, so the next publish
+# of that cartridge goes to the same player.
+#
 # State (s.tools.cartridge): title, author, description (the boxes), job
 # (the export in flight, or nil), error, done (the last cartridge: path,
 # name, version, files, size, hash, warnings), offered (the copy's answer),
-# cmd-result (the reply for a {cmd: cart-pack} that finished).
+# cmd-result (the reply for a {cmd: cart-pack} that finished); server,
+# private (the publish boxes), codes ({name code} from carts/shelf.yaml),
+# shelf-asked, published (the last publish: url, shelf, code).
 
 CART-TEXT =: "#e8ebf5"
 CART-DIM =: "#7a8197"
@@ -29,6 +39,10 @@ CART-PACK-ID =: "cartridge-pack"
 CART-COPY-ID =: "cartridge-copy"
 CART-OUT =: "carts"
 CART-UNSAVED =: "Unsaved changes - Export packs the file on disk, so save first."
+CART-UP-ID =: "cartridge-upload"
+CART-SHELF-ID =: "cartridge-shelf"
+CART-SHELF-SAVE-ID =: "cartridge-shelf-save"
+CART-SHELF-FILE =: "carts/shelf.yaml"
 
 defn cart-st(s): get-in(s ["tools" "cartridge"] {})
 defn cart-set(s st): assoc-in(s ["tools" "cartridge"] st)
@@ -56,15 +70,19 @@ defn cart-start(s meta by):
   st =: cart-st(s)
   paths =: conj(CART-FOLDERS "assets")
   job =: hash-map("by" by "meta" meta "phase" "list" "wait" set(map(cart-ls-id paths)) "lists" {} "files" hash-set() "missing" [] "packs" hash-set())
-  =>: vector(cart-set(s merge(st {"job" job "error" nil "done" nil "offered" nil})) mapv(\(fs-list(cart-ls-id(_) _)) paths))
+  =>: vector(cart-set(s merge(st {"job" job "error" nil "done" nil "offered" nil "published" nil})) mapv(\(fs-list(cart-ls-id(_) _)) paths))
 
-# End the job with an error text or the packed cartridge.
-defn cart-finish(s err done):
-  st =: cart-st(s)
-  by =: get-in(st ["job" "by"])
-  reply =: if(err {"ok" false "error" err} {"cart" done})
-  st =: merge(st {"job" nil "error" err "done" done})
-  =>: vector(cart-set(s if((by == "cmd") assoc(st "cmd-result" reply) st)) [])
+# End the job with an error text or the packed cartridge (and where it
+# was published, when it was).
+defn cart-finish:
+  (s err done): cart-finish(s err done nil)
+  (s err done pub):
+    st =: cart-st(s)
+    by =: get-in(st ["job" "by"])
+    reply =: if(err assoc(hash-map("ok" false "error" err) "cart" done) if(pub hash-map("cart" done "published" pub) hash-map("cart" done)))
+    reply =: if(done reply dissoc(reply "cart"))
+    st =: merge(st hash-map("job" nil "error" err "done" done "published" pub))
+    =>: vector(cart-set(s if((by == "cmd") assoc(st "cmd-result" reply) st)) [])
 
 defn cart-answered(in job): filter(\(fs-answer(in _)) get(job "wait"))
 
@@ -132,7 +150,75 @@ defn cart-packed(s in):
   st =: cart-st(s)
   job =: get(st "job")
   a =: fs-answer(in CART-PACK-ID)
-  if get(a "error"): cart-finish(s get(a "error") nil) cart-finish(s nil merge(get(a "packed") {"scene" get-in(job ["meta" "scene"]) "warnings" cart-warnings(job)}))
+  done =: merge(get(a "packed") hash-map("scene" get-in(job ["meta" "scene"]) "warnings" cart-warnings(job)))
+  cond:
+    get(a "error"): cart-finish(s get(a "error") nil)
+    get-in(job ["meta" "publish"]): cart-upload(s done)
+    else: cart-finish(s nil done)
+
+#---------------------------------------------------------------- publishing
+
+# A server address as typed: no spaces, no / at the end.
+defn cart-server(text): clojure::string/replace(clojure::string/trim(str(text)) /\/+$/ "")
+
+# What the publish boxes give a job: {"server" "private"}.
+defn cart-publish-meta(st):
+  hash-map("server" cart-server(get(st "server" "")) "private" boolean(get(st "private")))
+
+# What's wrong with publishing to server, or nil.
+defn cart-server-error(server):
+  if re-matches(/https?:\/\/[^\s\/]+(\/\S*)?/ server): nil "Publish needs the shelf's address, such as https://carts.example.org"
+
+# The shelf a private cartridge named name goes to: its code, or "new".
+defn cart-shelf-query(st pub name):
+  code =: get-in(st ["codes" name])
+  cond:
+    not(get(pub "private")): ""
+    code: str("?shelf=" code)
+    else: "?shelf=new"
+
+# The packed cartridge goes to the shelf.
+defn cart-upload(s done):
+  st =: cart-st(s)
+  job =: get(st "job")
+  pub =: get-in(job ["meta" "publish"])
+  req =: hash-map("fs" "pkg" "id" CART-UP-ID "op" "upload" "file" get(done "path") "server" get(pub "server") "path" str("/api/carts" cart-shelf-query(st pub get(done "name"))))
+  job =: merge(job hash-map("phase" "upload" "wait" hash-set(CART-UP-ID) "done" done))
+  =>: vector(cart-set(s assoc(st "job" job)) vector(req))
+
+# What the shelf said: published (keep the server and a new private code in
+# carts/shelf.yaml), or why not.
+defn cart-uploaded(s in):
+  st =: cart-st(s)
+  job =: get(st "job")
+  done =: get(job "done")
+  pub =: get-in(job ["meta" "publish"])
+  server =: get(pub "server")
+  a =: fs-answer(in CART-UP-ID)
+  up =: get(a "uploaded")
+  body =: get(up "body")
+  cond:
+    get(a "error"): cart-finish(s str("not published - " get(a "error")) done)
+    not(get(up "ok")): cart-finish(s str("the shelf refused it (" get(up "status") ") - " if(map?(body) get(body "error" pr-str(body)) str(body))) done)
+    else:
+      code =: get(body "code")
+      codes =: if(code assoc(get(st "codes" {}) get(done "name") code) get(st "codes" {}))
+      published =: hash-map("url" str(server get(body "url")) "shelf" if(code str(server "/s/" code) server) "code" code "id" get(body "id"))
+      r =: cart-finish(cart-set(s assoc(st "codes" codes "server" server)) nil done published)
+      save =: fs-write(CART-SHELF-SAVE-ID CART-SHELF-FILE hash-map("server" server "private" codes))
+      =>: vector(r.0 conj(r.1 save))
+
+# carts/shelf.yaml, read once: the server and the private shelves' codes.
+defn cart-shelf-read(s in):
+  st =: cart-st(s)
+  a =: fs-answer(in CART-SHELF-ID)
+  cond:
+    not(get(st "shelf-asked")): vector(cart-set(s assoc(st "shelf-asked" true)) vector(fs-read(CART-SHELF-ID CART-SHELF-FILE "yaml")))
+    (a && map?(get(a "data"))):
+      d =: get(a "data")
+      server =: if(empty?(cart-text(st "server")) str(get(d "server" "")) get(st "server"))
+      =>: vector(cart-set(s assoc(st "server" server "codes" merge(if(map?(get(d "private")) get(d "private") {}) get(st "codes" {})))) [])
+    else: vector(s [])
 
 # One step of the job, on each update.
 defn cart-step(s in):
@@ -142,6 +228,7 @@ defn cart-step(s in):
     empty?(ids): vector(s [])
     (get(job "phase") == "list"): cart-listed(s in ids)
     (get(job "phase") == "read"): cart-read(s in ids)
+    (get(job "phase") == "upload"): cart-uploaded(s in)
     else: cart-packed(s in)
 
 # Whether the open scene has changes not saved to disk.
@@ -149,7 +236,9 @@ defn cart-unsaved?(s): boolean(s.scene && get(s "disk") && (ed-doc(s) != get(s "
 
 # The job's steps and the copy's answer, on whichever tool is on.
 defn ed-cartridge-update(s in):
-  r =: cart-step(s in)
+  r0 =: cart-shelf-read(s in)
+  r1 =: cart-step(r0.0 in)
+  r =: vector(r1.0 vec(concat(r0.1 r1.1)))
   c =: fs-answer(in CART-COPY-ID)
   if c:
     then:
@@ -169,7 +258,13 @@ defn ed-cartridge-edits(s ui in lay):
     field("title"): vector(cart-set(s assoc(st "title" ui-value(ui "cart-title" ""))) [])
     field("author"): vector(cart-set(s assoc(st "author" ui-value(ui "cart-author" ""))) [])
     field("description"): vector(cart-set(s assoc(st "description" ui-value(ui "cart-description" ""))) [])
+    field("server"): vector(cart-set(s assoc(st "server" ui-value(ui "cart-server" ""))) [])
+    field("private"): vector(cart-set(s assoc(st "private" ui-value(ui "cart-private" false))) [])
     (ui-clicked?(ui "cart-export") && s.scene): cart-start(s cart-meta(s) "panel")
+    (ui-clicked?(ui "cart-publish") && s.scene):
+      pub =: cart-publish-meta(st)
+      err =: cart-server-error(get(pub "server"))
+      if err: vector(cart-set(s assoc(st "error" err "published" nil)) []) cart-start(s assoc(cart-meta(s) "publish" pub) "panel")
     (ui-clicked?(ui "cart-copy") && get(st "done")):
       d =: get(st "done")
       =>: vector(s vector(fs-offer(CART-COPY-ID get(d "path") str(get(d "name") ".gay"))))
@@ -216,6 +311,14 @@ defn ed-cartridge-panel(ui s r):
       y =: y + 38
       ui =: ui-button(ui "cart-export" vector(x y 140 28) "Export cartridge" {"disabled" busy})
       ui =: ui-button(ui "cart-copy" vector((x + 148) y 110 28) "Save a copy..." {"disabled" (busy || nil?(get(st "done")))})
+      y =: y + 40
+      ui =: cart-label(ui "Shelf" x (y + 6) CART-TEXT)
+      ui =: ui-text-field(ui "cart-server" vector((x + 84) y (w - 84) 28) get(st "server" "") {"placeholder" "https://carts.example.org"})
+      y =: y + 34
+      ui =: ui-toggle(ui "cart-private" vector((x + 80) y 28 28) "" boolean(get(st "private")))
+      ui =: cart-label(ui "Private (for one player)" (x + 112) (y + 6) CART-TEXT)
+      y =: y + 34
+      ui =: ui-button(ui "cart-publish" vector(x y 140 28) "Publish" {"disabled" busy})
       y =: y + 36
       r =: if(cart-unsaved?(s) cart-lines(ui CART-UNSAVED x y w CART-WARN) vector(ui y))
       ui =: r.0
@@ -223,7 +326,7 @@ defn ed-cartridge-panel(ui s r):
       d =: get(st "done")
       r =:
         cond:
-          busy: vector(cart-label(ui "Packing..." x y CART-DIM) (y + 20))
+          busy: vector(cart-label(ui if((get-in(st ["job" "phase"]) == "upload") "Publishing..." "Packing...") x y CART-DIM) (y + 20))
           get(st "error"): cart-lines(ui get(st "error") x y w CART-ERR)
           d: cart-lines(ui str("Wrote " get(d "path") " - " get(d "files") " files, " cart-size(get(d "size" 0)) ".") x y w CART-OK)
           else: vector(ui y)
@@ -232,5 +335,15 @@ defn ed-cartridge-panel(ui s r):
       r =: if(d reduce(fn([uy t] cart-lines(uy.0 t x uy.1 w CART-WARN)) vector(ui y) get(d "warnings" [])) vector(ui y))
       ui =: r.0
       y =: r.1
+      p =: get(st "published")
+      r =: if((p && not(busy)) cart-lines(ui cart-published-text(p) x y w CART-OK) vector(ui y))
+      ui =: r.0
+      y =: r.1
       if get(st "offered"): cart-label(ui get(st "offered") x y CART-DIM) ui
     else: cart-label(ui "Open a scene to export it as a cartridge." x y CART-DIM)
+
+# What the panel says after a publish.
+defn cart-published-text(p):
+  if get(p "code"):
+    str("Published on a private shelf. Give the player " get(p "shelf") " (cartshell --server carts=" get(p "shelf") ").")
+    str("Published - " get(p "url"))

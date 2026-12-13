@@ -512,7 +512,8 @@ before it keeps the file, so only whoever holds `bogay.dev`'s key can publish
 matches another once case, `-`, `_` and `.` are left out (`bogay.dev/tra-il`
 next to `bogay.dev/trail`) is refused. An `https://` registry wants an
 API token: `pkg login <registry>` reads it from standard input into the OS
-keychain, or set `GAY_REGISTRY_TOKEN`. A folder registry needs none: publish
+keychain, or set `GAY_REGISTRY_TOKEN`. (The editor's cartridge tool publishes to a
+[cartridge shelf](cartridges.md#publishing-from-the-editor) with a token kept the same way.) A folder registry needs none: publish
 writes the file and its index entry.
 
 What a registry serves, from its top URL or folder:

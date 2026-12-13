@@ -326,7 +326,8 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
   package or a signature that doesn't fit is `{"ok" false}`, one that fits gives `"signed"`
   `"verified" true` and the key's `"multibase"`. It also gives `"paths"`, the package's files,
   and `"yaml"`, `{path data}` of each YAML file at its top beside `plugin.yaml` (up to 64 KB
-  each), such as a cartridge's `cart.yaml`. The registry and shelf packages use it
+  each), such as a cartridge's `cart.yaml`; such a file that isn't YAML makes the package
+  refused. The registry and shelf packages use it
   (plugins/registry, plugins/shelf).
 - A missing key answers `{"ok" false "missing" true "error" ..}`.
 - `blob-reply(key)`, `blob-reply(key headers)`: a reply that sends the stored file, with its

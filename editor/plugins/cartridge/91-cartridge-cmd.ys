@@ -6,10 +6,15 @@
 #    include: [assets/music/a.ogg], allow-missing: false}
 # Runs the panel's Export job (60-cartridge.ys) on the scene (the open one
 # without scene:) and replies with the cartridge: path, name, version,
-# files, size, hash, warnings. The file is numbered 91 to load after the
+# files, size, hash, warnings.
+#   {cmd: cart-publish, scene: letter, server: https://carts.example.org,
+#    private: true, ...the cart-pack keys}
+# packs the same way, then publishes to that shelf (the server in
+# carts/shelf.yaml without server:) and replies with the cartridge and
+# published: url, shelf, code, id. The file is numbered 91 to load after the
 # commands it uses (editor/src/90-cmd.ys).
 
-CART-CMD-KEYS =:: [title, author, description, name, version, include, allow-missing, thumb]
+CART-CMD-KEYS =:: [title, author, description, name, version, include, allow-missing, thumb, publish]
 
 defn cart-cmd-pack(s c):
   sc =: get(c "scene") || s.scene
@@ -20,6 +25,14 @@ defn cart-cmd-pack(s c):
       meta =: merge({"title" sc} select-keys(c CART-CMD-KEYS) {"scene" sc})
       r =: cart-start(s meta "cmd")
       =>: vector(assoc(r.0 "cmd-wait" {"plugin" "cartridge" "cmd" c}) r.1)
+
+defn cart-cmd-publish(s c):
+  st =: cart-st(s)
+  server =: cart-server(get(c "server") || get(st "server") || "")
+  err =: cart-server-error(server)
+  if err:
+    ed-cmd-fail(s c err)
+    cart-cmd-pack(s assoc(c "publish" hash-map("server" server "private" boolean(get(c "private")))))
 
 # Reply once the job finished (ed-cartridge-update ends it).
 defn ed-cartridge-cmd-step(s in):
@@ -33,4 +46,4 @@ defn ed-cartridge-cmd-step(s in):
     else: vector(s [])
 
 defn ed-cartridge-cmds():
-  =>: hash-map("cart-pack" vector(cart-cmd-pack nil))
+  =>: hash-map("cart-pack" vector(cart-cmd-pack nil) "cart-publish" vector(cart-cmd-publish nil))

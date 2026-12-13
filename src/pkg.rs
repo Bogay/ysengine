@@ -263,7 +263,8 @@ pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
         "install" => install(game),
         "remove" => remove(game, &s("name").ok_or("pkg remove: which package?")?),
         "pack" => return pack_assets(game, r).map_err(|e| format!("{e:#}")),
-        other => return Err(format!("pkg: unknown op {other:?} (list, add, update, install, remove or pack)")),
+        "upload" => return upload_file(game, r).map_err(|e| format!("{e:#}")),
+        other => return Err(format!("pkg: unknown op {other:?} (list, add, update, install, remove, pack or upload)")),
     };
     done.map_err(|e| format!("{e:#}"))?;
     Ok(serde_json::json!({"packages": packages_json(game).map_err(|e| format!("{e:#}"))?}))
@@ -1390,6 +1391,41 @@ fn remove(game: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// The biggest file `{"op" "upload"}` sends.
+const MAX_UPLOAD: u64 = 32 << 20;
+
+/// `{"fs" "pkg" "op" "upload"}` (the editor only): POST a file of the game
+/// folder to a server, with the API token kept for that server (`gay pkg
+/// login <server>`, or `GAY_REGISTRY_TOKEN`) as `Authorization: Bearer`.
+/// Keys: `file` (a path in the game folder), `server` (its top URL: https,
+/// or http to this machine) and `path` (where on it, from `/`, a query
+/// allowed). Answers `{"uploaded" {"status" n "ok" bool "body" data}}`, the
+/// body as JSON when it is, else as text. The token never enters YS.
+/// Nothing here knows what is sent: the cartridge plugin publishes with it.
+fn upload_file(game: &Path, r: &Value) -> Result<Value> {
+    let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
+    let file = s("file").ok_or_else(|| anyhow!("upload: give file, a path in the game folder"))?;
+    if !safe_path(&file) || file.starts_with(".gay/") {
+        bail!("upload: file {file:?} isn't a path in the game folder");
+    }
+    let server = s("server").ok_or_else(|| anyhow!("upload: give server, the server's top URL"))?;
+    let reg = crate::registry::Reg::parse(&server)?;
+    let crate::registry::Reg::Http(base) = &reg else { bail!("upload: server {server:?} is not an http(s) URL") };
+    let path = s("path").unwrap_or_else(|| "/".into());
+    if !path.starts_with('/') || path.starts_with("//") || path.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        bail!("upload: path {path:?} should start with one / (such as /api/carts)");
+    }
+    let at = game.join(&file);
+    let size = fs::metadata(&at).with_context(|| format!("upload: reading {file}"))?.len();
+    if size > MAX_UPLOAD {
+        bail!("upload: {file} is {} MB, more than {} MB", size >> 20, MAX_UPLOAD >> 20);
+    }
+    let bytes = fs::read(&at).with_context(|| format!("upload: reading {file}"))?;
+    let token = crate::registry::upload_token(&reg)?;
+    let (status, body) = crate::registry::upload(&format!("{base}{path}"), &token, &bytes)?;
+    Ok(serde_json::json!({"uploaded": {"status": status, "ok": (200..300).contains(&status), "body": body}}))
+}
+
 /// The editor's `{"fs" "pkg" "op" "pack"}`: some of the game's files as an
 /// asset pack (`kind: assets`, so no code), written into the game folder.
 /// It knows nothing of what the files are for: the editor's cartridge
@@ -1750,6 +1786,47 @@ mod tests {
         let t = TempDir::new().unwrap();
         fs::write(t.0.join("main.ys"), "!ys-0\n").unwrap();
         t
+    }
+
+    #[test]
+    fn upload_sends_a_game_file_with_a_token() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut got = Vec::new();
+            let mut buf = [0u8; 4096];
+            // Headers, then the 5-byte body.
+            while !String::from_utf8_lossy(&got).contains("hello") {
+                let n = c.read(&mut buf).unwrap();
+                if n == 0 {
+                    break;
+                }
+                got.extend_from_slice(&buf[..n]);
+            }
+            let body = br#"{"ok":true,"id":7}"#;
+            write!(c, "HTTP/1.1 201 Created\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len()).unwrap();
+            c.write_all(body).unwrap();
+            String::from_utf8_lossy(&got).into_owned()
+        });
+        let (status, body) = crate::registry::upload(&format!("http://127.0.0.1:{port}/api/carts?shelf=new"), "tok", b"hello").unwrap();
+        let req = server.join().unwrap();
+        assert_eq!((status, body), (201, serde_json::json!({"ok": true, "id": 7})));
+        assert!(req.starts_with("POST /api/carts?shelf=new HTTP/1.1"), "{req}");
+        assert!(req.to_ascii_lowercase().contains("authorization: bearer tok"), "{req}");
+        // What the editor may ask for, checked before anything is sent.
+        let g = game();
+        let bad = |r: Value| answer(&g.0, &r).unwrap_err();
+        let up = |extra: Value| {
+            let mut r = serde_json::json!({"fs": "pkg", "op": "upload", "file": "carts/a.gay", "server": "https://carts.example.org", "path": "/api/carts"});
+            r.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            r
+        };
+        assert!(bad(up(serde_json::json!({"file": "../x"}))).contains("isn't a path"));
+        assert!(bad(up(serde_json::json!({"server": "http://carts.example.org"}))).contains("https"));
+        assert!(bad(up(serde_json::json!({"path": "//evil.example/x"}))).contains("should start with one /"));
+        assert!(bad(up(serde_json::json!({}))).contains("reading carts/a.gay"));
     }
 
     #[test]

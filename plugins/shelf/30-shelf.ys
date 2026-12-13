@@ -175,7 +175,9 @@ defn shelf-url(id code):
 defn shelf-mine(req):
   ask sql(str('SELECT ' SHELF-COLUMNS ', code FROM shelf_carts WHERE account = ? ORDER BY id DESC') get(req.account 'id')):
     fn(r):
-      json: hash-map('carts' mapv(\(assoc(_ 'url' shelf-url(get(_ 'id') get(_ 'code')))) get(r 'rows' [])))
+      if get(r 'ok'):
+        json(hash-map('carts' mapv(\(assoc(_ 'url' shelf-url(get(_ 'id') get(_ 'code')))) get(r 'rows' []))))
+        shelf-fail(500 'the shelf store failed')
 
 # DELETE /api/carts/<id>: one of yours. Its file stays while another
 # cartridge has the same bytes.

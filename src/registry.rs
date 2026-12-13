@@ -252,6 +252,25 @@ pub fn token(reg: &Reg) -> Result<String> {
     }
 }
 
+/// The token the editor's `{"op" "upload"}` (src/pkg.rs) sends to `reg`, a
+/// server an editor plugin names: the one `gay pkg login <reg>` kept.
+/// `GAY_REGISTRY_TOKEN` is used only when `GAY_REGISTRY` names this same
+/// server, so a plugin can't send that token anywhere else.
+pub fn upload_token(reg: &Reg) -> Result<String> {
+    if let (Ok(t), Ok(r)) = (std::env::var("GAY_REGISTRY_TOKEN"), std::env::var("GAY_REGISTRY"))
+        && !t.trim().is_empty()
+        && Reg::parse(r.trim()).is_ok_and(|r| r.text() == reg.text())
+    {
+        return Ok(t.trim().to_string());
+    }
+    let keys = crate::secrets::os_keys().map_err(|e| anyhow!("no API token for {}: the OS keychain can't be reached ({e}); set GAY_REGISTRY to it and GAY_REGISTRY_TOKEN", reg.text()))?;
+    match keys.get(&reg.key_id()) {
+        Ok(Some(t)) => Ok(t),
+        Ok(None) => bail!("no API token for {}: run `gay pkg login {}` (or set GAY_REGISTRY to it and GAY_REGISTRY_TOKEN)", reg.text(), reg.text()),
+        Err(e) => bail!("the OS keychain: {e}"),
+    }
+}
+
 /// `pkg login`: keep the registry's API token in the OS keychain.
 pub fn login(reg: &Reg, token: &str) -> Result<()> {
     if let Reg::Folder(d) = reg {
@@ -264,6 +283,25 @@ pub fn login(reg: &Reg, token: &str) -> Result<()> {
     let keys = crate::secrets::os_keys().map_err(|e| anyhow!("the OS keychain can't be reached: {e}; set GAY_REGISTRY_TOKEN instead"))?;
     keys.set(&reg.key_id(), t).map_err(|e| anyhow!("the OS keychain: {e}"))?;
     Ok(())
+}
+
+/// POST `bytes` to `url` with `token` as `Authorization: Bearer`: the
+/// status and the body, as JSON when it is, else as text (the editor's
+/// `{"fs" "pkg" "op" "upload"}`, src/pkg.rs).
+pub fn upload(url: &str, token: &str, bytes: &[u8]) -> Result<(u16, Value)> {
+    let mut r = agent(url)
+        .post(url)
+        .header("authorization", &format!("Bearer {token}"))
+        .header("content-type", "application/octet-stream")
+        .send(bytes)
+        .map_err(|e| anyhow!("{url}: {e}"))?;
+    let status = r.status().as_u16();
+    let body = r.body_mut().with_config().limit(MAX_ANSWER).read_to_vec().map_err(|e| anyhow!("{url}: {e}"))?;
+    let body = match load::<Json>(&body[..]) {
+        Ok(Json(v)) => v,
+        Err(_) => Value::String(String::from_utf8_lossy(&body[..body.len().min(2000)]).into_owned()),
+    };
+    Ok((status, body))
 }
 
 /// `pkg publish`: send a packed package. A folder registry gets the file
