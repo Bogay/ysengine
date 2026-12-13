@@ -1194,6 +1194,7 @@ export class Game {
     this.watches.clear();
     this.http.reset();
     this.sourceSet?.reset();
+    this.notifyAnswer = undefined;
     this.audio.stopVoices(); // a restart stops the game's voices
     this.particleEdits = {};
     await this.refreshParticles();

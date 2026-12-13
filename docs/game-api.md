@@ -514,8 +514,8 @@ waiting. `"in"` waits that many seconds first, so a game can say "back in an hou
 without updating meanwhile. `{"notify" "cancel" "id" "crops"}` takes one back, the
 waiting one and, where the system allows it, the one on the screen; without an id it
 cancels them all. At most 64 wait at once; another is dropped (with a line on stderr).
-Waiting ones outlast a restart of the game (the editor's restart, a hot reload): send
-the same ids again, or `cancel` them all from `init`.
+Waiting ones outlast a restart of the game (one that runs `init` again): send the same
+ids again, or `cancel` them all from `init`.
 
 Players often turn notifications off, and some systems ask them first, so a game asks
 before it relies on them: `{"notify" "ask"}`, and a later input has `input.notify`:
@@ -539,7 +539,8 @@ Only a live `run` (and a desktop bundle) shows them; `init` may `ask` too. `repl
 ready` instead, and the answer to `ask` is recorded like other input, so replays need no
 notification service (`shot` without a recording answers
 `{"allowed" false "schedule" "none" "off" true}` at once). Online games drop the effect,
-since every machine runs every player's update. Some runs never answer `ask` (a hosted
+`cancel` included, since every machine runs every player's update: cancel before going
+online what shouldn't show during a match. Some runs never answer `ask` (a hosted
 game, a test, a replay recorded before the answer came), and a system that doesn't answer
 within 30 seconds counts as `"allowed" false`, so keep playing while the answer is out
 rather than wait for it.
