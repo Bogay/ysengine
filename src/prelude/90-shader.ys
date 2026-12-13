@@ -534,3 +534,25 @@ defmacro defshader [sig & body]:
 defmacro defshader-vertex [sig & body]:
   form =: apply(list quote(defn) quote(vs) vec(rest(sig)) body)
   =>: list(quote(sh-define) str(first(sig)) "vs" list(quote(quote) form))
+
+# defshader-glsl name: source - a fragment shader written in GLSL,
+# Shadertoy style: the source defines
+# void mainImage(out vec4 fragColor, in vec2 fragCoord), and reads iTime,
+# iResolution, iTexture (the draw's texture; in a post, the frame),
+# iUV, iColor, and iChannel0 to iChannel3. `uniform float speed;` lines
+# are parameters (params: {speed: 2}), and `uniform sampler2D glow;` reads
+# the image of that name. The source is a string, or a map
+# {glsl: source, channels: [image names for iChannel0 and on]}.
+# The engine converts it to WGSL when the game loads (src/shader_glsl.rs).
+defmacro defshader-glsl [name src]:
+  =>: list(quote(sh-define-glsl) str(name) src)
+
+defn sh-define-glsl(name src):
+  swap!: sh-parts dissoc name
+  info =:
+    cond:
+      string?(src): hash-map("glsl" src)
+      (map?(src) && string?(get(src "glsl"))):
+        hash-map("glsl" get(src "glsl") "channels" vec(map(str get(src "channels" vector()))))
+      else: hash-map("error" "defshader-glsl takes a GLSL source string, or a map with keys glsl (the source) and channels (image names)")
+  swap!: engine-shaders assoc name info

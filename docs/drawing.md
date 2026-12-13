@@ -403,6 +403,9 @@ defn view(s)::
   - Inside call arguments, parenthesize infix expressions: `vec4((a * b) 1)`.
 - **Errors.** A shader that fails to convert or to validate (with naga) is reported on the console, and its draw commands fall back to the built-in shader.
 
+A shader already written in GLSL (Shadertoy style) can be used as it is: see
+[Shaders in GLSL](#shaders-in-glsl-defshader-glsl).
+
 ### Shaders on meshes
 
 `shader` and `params` work on 3D draws too: `mesh`, `billboard`, `meshes`, `billboards`
@@ -802,3 +805,75 @@ Every frame of the game's own (post passes, layers, canvases, bloom) is drawn in
 which costs twice the memory of 8 bits. A canvas written to a file (`fs` `write`) is clamped
 to 8 bits. Where the GPU can't draw in 16-bit float colour (some WebGL2 browsers), the game
 says so and draws in 8 bits.
+
+### Shaders in GLSL: `defshader-glsl`
+
+A fragment shader already written in GLSL, such as one from Shadertoy, can be used as it is.
+`defshader-glsl` takes its source, and the engine converts it to WGSL when `main.ys` loads
+(and on hot reload), with naga's GLSL front end. After that it is a shader like any
+`defshader`: name it with `shader:` on a 2D shape, in a `post`, in a group drawn `into` an
+image or in a `canvas`, and give its parameters in `params:`.
+
+```yaml
+defshader-glsl plasma: |
+  uniform float speed;
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      vec2 uv = fragCoord / iResolution.xy;
+      vec3 col = 0.5 + 0.5 * cos(iTime * speed + uv.xyx + vec3(0.0, 2.0, 4.0));
+      fragColor = vec4(col, 1.0);
+  }
+
+defn view(s)::
+- canvas: plasma-tex             # a 256x256 image of the shader...
+  size: [256, 256]
+  draw:
+  - rect: [0, 0, 256, 256]
+    shader: plasma
+    params: {speed: 2, t: s.t}   # a changing param redraws the canvas each frame
+- mesh: cube                     # ...on a cube
+  texture: plasma-tex
+```
+
+- **The entry point** is Shadertoy's: `void mainImage(out vec4 fragColor, in vec2 fragCoord)`.
+  `fragCoord` is the pixel's position in logical pixels with (0, 0) at the bottom left, as
+  on Shadertoy, so drawn over the whole canvas (or over a whole `canvas` image) the shader
+  looks as it does there.
+- **Inputs.**
+  - `iTime`: game time in seconds, as `time` in a `defshader` (it advances per update).
+  - `iResolution`: the canvas's size (a `canvas` image's size inside one), as a `vec3`.
+  - `iUV`: the shape's texture coordinate, 0..1 across a rect (top left is 0, 0).
+  - `iColor`: the vertex colour, the command's `color:`.
+  - `iTexture`: the draw's own texture, read with `texture(iTexture, iUV)`. In a `post` it is
+    the frame so far.
+  - `iChannel0` to `iChannel3`: images given by name with the map form, below.
+- **Parameters.** A `uniform` of type `float`, `vec2`, `vec3` or `vec4` (or an array of one of
+  the vectors, `uniform vec4 balls[8];`) is a parameter, given in `params:` as for a
+  `defshader`: `params: {speed: 2, tint: [1, 0.5, 0]}`. They share the same 56 floats.
+  An `int` or `bool` isn't a parameter (declare it `float`), and neither is an array of
+  floats (use a `vec4` array).
+- **Images.** `uniform sampler2D glow;` reads the image named `glow`: a group drawn
+  [into it](#draw-a-group-into-an-image), a canvas, an image fetched over
+  [http](prelude/http.md#images) or `assets/glow.png`. For Shadertoy's channels, or names
+  that aren't GLSL names, use the map form and give `channels:`, the images `iChannel0` and
+  on read:
+
+  ```yaml
+  defshader-glsl warp::
+    channels: [noise, glow]       # iChannel0 reads noise, iChannel1 reads glow
+    glsl: |
+      void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+          vec2 d = texture(iChannel0, iUV).rg - 0.5;
+          fragColor = texture(iChannel1, iUV + d * 0.05);
+      }
+  ```
+
+  A shader reads up to 4 images, as a `defshader` does.
+- **The language** is GLSL 4.50 as Vulkan has it, which takes most Shadertoy code (functions,
+  structs, `const` arrays, loops with `break`, `switch`, `#define`, `texelFetch`,
+  `textureSize`). A `#version` line is ignored, and names starting `ys_` are the engine's.
+- **Not supported.** Meshes (GLSL shaders draw 2D; draw one into a `canvas` or an image and
+  give it to a mesh as its `texture`); Shadertoy's `iMouse`, `iFrame` and `iDate` (declare a
+  `uniform vec4 mouse;` and pass it in `params:`); buffers that read their own last frame;
+  2D lights, which don't light a GLSL shader's colour.
+- **Errors.** A shader that doesn't parse or validate is reported on the console with its
+  line in the source you wrote, and its draw commands fall back to the built-in shader.

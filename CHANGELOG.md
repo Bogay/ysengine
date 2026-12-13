@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Shaders in GLSL**: `defshader-glsl name: |` takes a fragment shader written in GLSL, Shadertoy
+  style: it defines `void mainImage(out vec4 fragColor, in vec2 fragCoord)` and reads `iTime`,
+  `iResolution`, `iUV`, `iColor`, `iTexture` (what a `post` covers) and `iChannel0`..`iChannel3`.
+  `uniform float`/`vec2`/`vec3`/`vec4` lines (vector arrays too) are parameters, given in a draw's
+  `params:` as for `defshader`, and a `uniform sampler2D` reads the canvas or image of that name.
+  It draws shapes, sprites, text, canvases and posts, not meshes. Compile errors give the line and
+  column in your GLSL. See [drawing.md](docs/drawing.md#shaders-in-glsl-defshader-glsl).
+
 - **`gay doc` documents plugins**: `gay doc <plugin-folder>` makes a page for a plugin folder (a
   `plugin.yaml` or `.ys` files, no `main.ys`) with its manifest (description, id, version, kind,
   engine, requires, licence, repository) and README.md, and by default the site now has every
