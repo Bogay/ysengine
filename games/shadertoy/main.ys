@@ -1,0 +1,137 @@
+!ys-0
+
+# SHADERTOY: fragment shaders written in GLSL (defshader-glsl), as they
+# would be on Shadertoy: each defines mainImage(out vec4 fragColor, in vec2
+# fragCoord) and reads iTime and iResolution. One fills the screen, one is
+# drawn into a canvas that a turning cube wears as its texture, and one is a
+# post over the finished frame, reading it through iTexture.
+#
+# Keys: Up/Down change the background's speed, P toggles the post shader.
+
+W =: 640
+H =: 360
+
+defn config()::
+  title: Shadertoy
+  about: 'GLSL shaders, Shadertoy style: one fills the screen, one paints a cube''s texture, one is a post. Up/Down speed, P post.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#000000'
+
+# The background: waves bent a few times over, coloured by distance.
+# `uniform float phase;` is a parameter, given in the draw's params: the
+# game adds time times speed to it, so changing the speed doesn't make the
+# picture jump as iTime * speed would.
+defshader-glsl waves: |
+  uniform float phase;
+
+  vec3 palette(float t) {
+      return 0.5 + 0.5 * cos(6.2831853 * (t + vec3(0.0, 0.33, 0.67)));
+  }
+
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      vec2 p = (2.0 * fragCoord - iResolution.xy) / iResolution.y;
+      float t = phase;
+      for (int i = 1; i < 5; i++) {
+          float k = float(i);
+          p += 0.35 / k * vec2(sin(k * p.y + t), cos(k * p.x - t));
+      }
+      float bands = 0.5 + 0.5 * sin(4.0 * length(p) - t * 2.0);
+      vec3 col = palette(0.15 * length(p) + 0.1 * t) * (0.35 + 0.65 * bands);
+      fragColor = vec4(col * 0.6, 1.0);
+  }
+
+# The cube's face: rings and spokes, drawn into a 256x256 canvas. A canvas
+# is drawn again only when its commands change, so the time goes in as a
+# parameter (t) rather than iTime.
+defshader-glsl rings: |
+  uniform float t;
+  uniform vec3 tint;
+
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      vec2 uv = fragCoord / iResolution.xy - 0.5;
+      float r = length(uv);
+      float a = atan(uv.y, uv.x);
+      float rings = smoothstep(0.4, 0.5, fract(r * 6.0 - t));
+      float spokes = smoothstep(0.9, 1.0, cos(a * 6.0 + t * 2.0)) * (1.0 - r * 0.8);
+      vec3 col = mix(vec3(0.08, 0.06, 0.12), tint, max(rings, spokes));
+      float edge = step(0.46, max(abs(uv.x), abs(uv.y)));
+      fragColor = vec4(mix(col, vec3(1.0), edge), 1.0);
+  }
+
+# A post over the whole frame: colour fringes and scanlines that drift
+# with iTime. iTexture is the frame so far, iUV runs 0..1 across it.
+defshader-glsl fringe: |
+  uniform float amount;
+
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      vec2 off = vec2(amount / iResolution.x, 0.0);
+      vec4 c = texture(iTexture, iUV);
+      float r = texture(iTexture, iUV + off).r;
+      float b = texture(iTexture, iUV - off).b;
+      float scan = 0.85 + 0.15 * sin(fragCoord.y * 3.14159 + iTime * 6.0);
+      fragColor = vec4(vec3(r, c.g, b) * scan, c.a);
+  }
+
+defn init(env)::
+  t: 0
+  phase: 0
+  speed: 1.0
+  post: true
+
+defn update(s in):
+  up =: if(get(in.pressed "up") 0.25 0)
+  down =: if(get(in.pressed "down") 0.25 0)
+  merge s::
+    t:: s.t + in.dt
+    phase:: s.phase + (in.dt * s.speed)
+    speed:: clamp(((s.speed + up) - down) 0.0 3.0)
+    post:: if(get(in.pressed "p") not(s.post) s.post)
+
+#----------------------------------------------------------------------- view
+
+defn background(s)::
+  rect:: vector(0 0 W H)
+  shader: waves
+  params:: hash-map("phase" s.phase)
+
+defn face(s)::
+  canvas: rings-face
+  size: [256, 256]
+  draw:
+  - rect: [0, 0, 256, 256]
+    shader: rings
+    params:: hash-map("t" s.t "tint" [1.0 0.55 0.2])
+
+defn scene3d()::
+- camera3d: [0, 1.2, 3.2]
+  target: [0, 0, 0]
+- light3d: [-0.4, -1, -0.6]
+  ambient: '#6a6f80'
+
+defn cube(s)::
+  mesh: cube
+  scale: 1.2
+  rot:: vector(0.4 (s.t * 0.6) 0)
+  texture: rings-face
+
+defn hud(s)::
+- text: Shadertoy
+  x: 16
+  y: 12
+  size: 2
+  color: '#ffffff'
+- text:: str("up/down speed " s.speed "   p post " if(s.post "on" "off"))
+  x: 16
+  y: 336
+  size: 1
+  color: '#e0e4f0'
+
+defn post(s):
+  when s.post:
+    vector: hash-map("post" "fringe" "params" hash-map("amount" 2))
+
+# The canvas comes before the cube that wears it.
+defn view(s):
+  vec: concat(vector(background(s) face(s)) scene3d() vector(cube(s)) hud(s) post(s))

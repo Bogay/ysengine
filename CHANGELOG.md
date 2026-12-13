@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Shaders in GLSL**: `defshader-glsl name: |` takes a fragment shader written in GLSL, Shadertoy
+  style: it defines `void mainImage(out vec4 fragColor, in vec2 fragCoord)` and reads `iTime`,
+  `iResolution`, `iUV`, `iColor`, `iTexture` (what a `post` covers) and `iChannel0`..`iChannel3`.
+  `fragCoord` starts at the bottom left as on Shadertoy, and images at the top left as `iUV`
+  does. `uniform float`/`vec2`/`vec3`/`vec4` lines (and `vec3`/`vec4` arrays) are parameters,
+  given in a draw's `params:` as for `defshader`, and a `uniform sampler2D` reads the canvas or
+  image of that name. It draws shapes, sprites, text, canvases and posts, not meshes. Compile
+  errors give the line and column in your GLSL. See
+  [drawing.md](docs/drawing.md#shaders-in-glsl-defshader-glsl) and `games/shadertoy`.
 - **System notifications**: the `notify` effect shows a notification from the system,
   now or `"in"` some seconds, replaces it by `"id"` and cancels it; `{"notify" "ask"}` answers
   in `input.notify` whether the system shows them and how `"in"` works there. On Linux and the

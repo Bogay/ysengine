@@ -36,6 +36,9 @@ thiserror = "2"
 # URLs in http effects, parsed as on the desktop (src/http.rs).
 url = "2"
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "webgpu", "webgl"] }
+# wgpu's naga, with the GLSL front end and the WGSL back end for
+# defshader-glsl (src/shader_glsl.rs).
+naga = { version = "30", features = ["glsl-in", "wgsl-out"] }
 # Pinned: scripts/build-web.sh installs the wasm-bindgen CLI of this version.
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"

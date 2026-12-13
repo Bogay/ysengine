@@ -48,6 +48,9 @@ impl Assets for Mounts {
     }
 }
 
+#[path = "shader_glsl.rs"]
+mod glsl;
+
 /// Shared by every pipeline: uniforms, texture, and the vertex stage.
 const COMMON: &str = r#"
 // cam_*: the camera of the 3D a post pass covers (`Gpu::post_cam`): view-
@@ -513,6 +516,23 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
     for (name, info) in map {
         if let Some(e) = info.get("error").and_then(|v| v.as_str()) {
             problems.push(format!("shader {name}: {}", e.trim_end()));
+            continue;
+        }
+        // `defshader-glsl`: a whole module from GLSL, for 2D only.
+        if let Some(src) = info.get("glsl").and_then(|v| v.as_str()) {
+            let channels: Vec<String> = info.get("channels").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+            match glsl::compile(src, &channels).and_then(|g| validate_wgsl(&g.wgsl).map(|()| g)) {
+                Ok(g) => ok.push(ShaderSource {
+                    name: name.clone(),
+                    wgsl: Ok(g.wgsl),
+                    wgsl3d: Err("it is a GLSL shader (defshader-glsl), which draws 2D shapes, posts and images, not meshes".to_string()),
+                    params: g.params.into(),
+                    reads_depth: false,
+                    images: g.images,
+                    warps: false,
+                }),
+                Err(e) => problems.push(format!("shader {name}:\n{}", e.trim_end())),
+            }
             continue;
         }
         let mut list = info.get("params").and_then(|v| v.as_array()).cloned().unwrap_or_default();
@@ -5563,6 +5583,95 @@ mod tests {
         assert_eq!((row[2], row[12]), ([255, 0, 0, 255], [0, 0, 0, 255]));
         // Meshes can't read images by name.
         assert!(gpu.shader_works(gpu.shader_names["pic"].0, true).is_err());
+    }
+
+    /// `defshader-glsl`: GLSL in a Shadertoy-style wrapper becomes a 2D
+    /// shader with parameters and images; broken ones are reported with the
+    /// game's own line numbers.
+    #[test]
+    fn glsl_shaders() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gay-engine-glsl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.ys"), include_str!("testdata/glsl.ys")).unwrap();
+        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        assert_eq!(game.error, None);
+        let (ok, problems) = compile_shaders(&game.shaders);
+        let mut good: Vec<&str> = ok.iter().map(|s| s.name.as_str()).collect();
+        good.sort();
+        assert_eq!(good, ["chan", "chan1", "comments", "comments2", "coords", "named", "nochan", "solid", "swap", "tinted"], "problems: {problems:#?}");
+        for (bad, msg) in [
+            ("bad-syntax", "line 2, column 22: Unknown variable: nope"),
+            ("bad-no-main", "defines void mainImage"),
+            ("bad-float-array", "line 1: uniform float ws[4]: a float array isn't supported"),
+            ("bad-int", "line 1: uniform int mode: parameters are floats"),
+            ("bad-five", "at most 4 images, not 5"),
+            ("bad-type", "defshader-glsl takes a GLSL source string"),
+            ("bad-vec2-array", "line 1: uniform vec2 pts[3]: a vec2 array isn't supported"),
+            ("bad-init", "line 1: uniform float k = 1.0;: a parameter takes no starting value"),
+            ("bad-channel", "line 1: iChannel0 reads an image given in channels:"),
+            ("bad-mixed", "line 1: uniform float a;: put a uniform on a line of its own"),
+            ("bad-block", "line 1: uniform Things: a uniform block isn't supported"),
+            // Columns count characters: the caret sits under `nope`.
+            ("bad-wide", "line 2, column 31: Unknown variable: nope\n 2 |     /* 中文 */ fragColor = vec4(nope, 1.0);\n   |                               ^^^^"),
+        ] {
+            let p = problems.iter().find(|p| p.starts_with(&format!("shader {bad}:"))).expect(bad);
+            assert!(p.contains(msg), "{p}");
+        }
+        assert_eq!(problems.len(), 12, "{problems:#?}");
+        // The game's uniforms are laid out as a defshader's params are.
+        let t = ok.iter().find(|s| s.name == "tinted").unwrap();
+        let lay: Vec<_> = t.params.iter().map(|p| (p.name.as_str(), p.width, p.len, p.offset)).collect();
+        assert_eq!(lay, [("pts", 4, 3, 0), ("tint", 3, 0, 12), ("at", 2, 0, 16), ("k", 1, 0, 18), ("unused", 1, 0, 19)]);
+        assert_eq!(ok.iter().find(|s| s.name == "chan").unwrap().images, ["pic"]);
+        assert_eq!(ok.iter().find(|s| s.name == "named").unwrap().images, ["pic"]);
+        assert_eq!(ok.iter().find(|s| s.name == "chan1").unwrap().images, ["pic"], "channels: one name");
+        // Comments don't hide or make parameters; two uniforms share a line.
+        let c = ok.iter().find(|s| s.name == "comments").unwrap();
+        let mut names: Vec<_> = c.params.iter().map(|p| p.name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["a", "b", "speed"]);
+        // A uniform line blanked inside a comment keeps the comment open or closed.
+        let c = ok.iter().find(|s| s.name == "comments2").unwrap();
+        let mut names: Vec<_> = c.params.iter().map(|p| p.name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["a", "b", "c"]);
+        assert!(ok.iter().find(|s| s.name == "nochan").unwrap().images.is_empty(), "channels: with nothing is none");
+        assert!(ok.iter().all(|s| s.wgsl3d.is_err()), "GLSL shaders draw 2D only");
+
+        let instance = instance();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert_eq!(gpu.set_shaders(&game.shaders).len(), 12);
+        use serde_json::json;
+        let shot = |gpu: &mut Gpu, view: serde_json::Value| gpu.render_to_image((16, 8), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        // The vertex colour comes through as iColor.
+        let img = shot(&mut gpu, json!([{"rect": [0, 0, 16, 8], "shader": "solid", "params": {}, "color": [1, 1, 1, 1]}]));
+        assert_eq!(img.get_pixel(3, 3).0, [255, 0, 0, 255]);
+        // Params land where the shader reads them.
+        for (unused, want) in [(0, [255, 0, 255, 255]), (1, [255, 255, 255, 255])] {
+            let img = shot(&mut gpu, json!([{"rect": [0, 0, 16, 8], "shader": "tinted", "color": [1, 1, 1, 1],
+                "params": {"tint": [2, 0, 0], "k": 0.5, "pts": [[0, 0, 0, 0], [0, 0, 1, 0]], "at": [0, 1], "unused": unused}}]));
+            assert_eq!(img.get_pixel(3, 3).0, want, "tint * k + pts[1] + at * unused");
+        }
+        // fragCoord starts at the bottom left, as on Shadertoy.
+        let img = shot(&mut gpu, json!([{"rect": [0, 0, 16, 8], "shader": "coords", "params": {}, "color": [1, 1, 1, 1]}]));
+        assert_eq!((img.get_pixel(2, 1).0, img.get_pixel(13, 6).0), ([0, 255, 0, 255], [255, 0, 0, 255]));
+        // A post reads the frame through iTexture.
+        let img = shot(&mut gpu, json!([{"rect": [0, 0, 16, 8], "color": [1, 0, 0, 1]}, {"post": "swap", "params": {}}]));
+        assert_eq!(img.get_pixel(5, 5).0, [0, 0, 255, 255]);
+        // Images by uniform sampler2D name and by channel: a canvas.
+        let pic = json!({"canvas": "pic", "size": [2, 2], "draw": [{"rect": [0, 0, 2, 2], "color": [0, 1, 0, 1]}]});
+        let img = shot(&mut gpu, json!([pic, {"rect": [0, 0, 16, 8], "shader": "named", "params": {}, "color": [1, 1, 1, 1]}]));
+        assert_eq!(img.get_pixel(5, 5).0, [0, 255, 0, 255]);
+        let img = shot(&mut gpu, json!([pic, {"rect": [0, 0, 16, 8], "shader": "chan", "params": {}, "color": [1, 1, 1, 1]}]));
+        assert_eq!(img.get_pixel(5, 5).0, [0, 255, 0, 255], "textureSize reads 2: times 1");
+        // Meshes refuse a GLSL shader, saying why.
+        let e = gpu.shader_works(gpu.shader_names["solid"].0, true).unwrap_err();
+        assert!(e.contains("GLSL"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

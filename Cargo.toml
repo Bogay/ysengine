@@ -61,6 +61,9 @@ webpki-roots = "1"
 time = "0.3"
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 wgpu = "30"
+# wgpu's naga, with the GLSL front end and the WGSL back end for
+# defshader-glsl (src/shader_glsl.rs).
+naga = { version = "30", features = ["glsl-in", "wgsl-out"] }
 # The engine's own YS runtime (ysc): the Rust YS front end
 # compiles YS to Clojure and ysc runs it (see crates/gay-ys/README.md).
 gay-ys-host = { path = "crates/gay-ys-host" }

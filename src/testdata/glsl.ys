@@ -1,0 +1,133 @@
+!ys-0
+# defshader-glsl cases (src/shader_glsl.rs). Shaders named bad-* must be
+# reported as errors without breaking the load.
+
+defshader-glsl solid: |
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      fragColor = vec4(1.0, 0.0, 0.0, 1.0) * iColor;
+  }
+
+defshader-glsl tinted: |
+  #version 300 es
+  precision highp float;
+  uniform vec3 tint;
+  uniform float k, unused;
+  uniform vec4 pts[3];
+  uniform vec2 at;
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      fragColor = vec4(tint * k + pts[1].xyz + vec3(at, 0.0) * unused, 1.0);
+  }
+
+defshader-glsl coords: |
+  uniform vec3 iResolution;
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      vec2 uv = fragCoord / iResolution.xy;
+      fragColor = vec4(step(0.5, uv.x), step(0.5, uv.y), iTime, 1.0);
+  }
+
+defshader-glsl swap: |
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      fragColor = texture(iTexture, iUV).bgra;
+  }
+
+defshader-glsl named: |
+  uniform sampler2D pic;
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      fragColor = texture(pic, iUV);
+  }
+
+defshader-glsl chan::
+  channels: [pic]
+  glsl: |
+    // A Shadertoy-style function named like the engine's vertex stage.
+    float vs(float x) { return x; }
+    void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+        ivec2 s = textureSize(iChannel0, 0);
+        fragColor = texture(iChannel0, iUV) * vs(float(s.x) / 2.0);
+    }
+
+defshader-glsl comments: |
+  uniform float speed; // how fast
+  uniform float a; uniform float b;
+  /* uniform float old;
+     uniform vec4 older; */
+  struct fs { float v; };
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      fs f = fs(speed + a + b);
+      fragColor = vec4(f.v, 0.0, 0.0, 1.0);
+  }
+
+defshader-glsl comments2: |
+  uniform float a; /* a note that
+  goes on */ uniform float b;
+  /* another
+  */ uniform float c;
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      fragColor = vec4(a + b + c);
+  }
+
+defshader-glsl nochan::
+  channels:
+  glsl: |
+    void mainImage(out vec4 fragColor, in vec2 fragCoord) { fragColor = iColor; }
+
+defshader-glsl chan1::
+  channels: pic
+  glsl: |
+    void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+        fragColor = texture(iChannel0, iUV);
+    }
+
+defshader-glsl bad-syntax: |
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      fragColor = vec4(nope, 1.0);
+  }
+
+defshader-glsl bad-no-main: |
+  void main() {}
+
+defshader-glsl bad-float-array: |
+  uniform float ws[4];
+  void mainImage(out vec4 c, in vec2 p) { c = vec4(ws[0]); }
+
+defshader-glsl bad-int: |
+  uniform int mode;
+  void mainImage(out vec4 c, in vec2 p) { c = vec4(1.0); }
+
+defshader-glsl bad-five::
+  channels: [a, b, c, d]
+  glsl: |
+    uniform sampler2D e;
+    void mainImage(out vec4 c, in vec2 p) { c = texture(e, iUV); }
+
+defshader-glsl bad-type: 42
+
+defshader-glsl bad-vec2-array: |
+  uniform vec2 pts[3];
+  void mainImage(out vec4 c, in vec2 p) { c = vec4(pts[0], 0.0, 1.0); }
+
+defshader-glsl bad-init: |
+  uniform float k = 1.0;
+  void mainImage(out vec4 c, in vec2 p) { c = vec4(k); }
+
+defshader-glsl bad-channel: |
+  uniform sampler2D iChannel0;
+  void mainImage(out vec4 c, in vec2 p) { c = texture(iChannel0, iUV); }
+
+defshader-glsl bad-mixed: |
+  uniform float a; float b = 1.0;
+  void mainImage(out vec4 c, in vec2 p) { c = vec4(a + b); }
+
+defshader-glsl bad-block: |
+  uniform Things
+  { float a; };
+  void mainImage(out vec4 c, in vec2 p) { c = vec4(a); }
+
+defshader-glsl bad-wide: |
+  void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+      /* 中文 */ fragColor = vec4(nope, 1.0);
+  }
+
+defn init(env): hash-map()
+defn update(s i): s
+defn view(s): vector()
