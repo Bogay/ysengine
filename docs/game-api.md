@@ -509,11 +509,13 @@ state's seed), `stop-sound`, `play-sound-at` (pans and fades by the scene camera
 screen), for a game that wants to tell the player something while they look at another
 window: crops that are ready, a turn that came round. It has a `"title"` and a `"body"`
 (at most 200 and 2000 characters); the system shows the game's title as the sender.
-`"id"` (default `notify`) names it: showing the same id again replaces the one shown or
+`"id"` (default `notify`, at most 200 characters) names it: showing the same id again replaces the one shown or
 waiting. `"in"` waits that many seconds first, so a game can say "back in an hour"
 without updating meanwhile. `{"notify" "cancel" "id" "crops"}` takes one back, the
 waiting one and, where the system allows it, the one on the screen; without an id it
-cancels them all. At most 64 wait at once.
+cancels them all. At most 64 wait at once; another is dropped (with a line on stderr).
+Waiting ones outlast a restart of the game (the editor's restart, a hot reload): send
+the same ids again, or `cancel` them all from `init`.
 
 Players often turn notifications off, and some systems ask them first, so a game asks
 before it relies on them: `{"notify" "ask"}`, and a later input has `input.notify`:
@@ -532,11 +534,15 @@ Where it is shown:
 - macOS, Windows and the browser: not yet; `ask` answers `"allowed" false`.
 - Built without the `notify` feature: off, like a system without them.
 
-Only a live `run` (and a desktop bundle) shows them. `replay`, `shot` and `test` print
-`[notify] crops in 3600s: Farm | Your crops are ready` instead, and the answer to `ask`
-is recorded like other input, so replays need no notification service (`shot` answers
+Only a live `run` (and a desktop bundle) shows them; `init` may `ask` too. `replay`,
+`shot`, `test` and hosted games print `[notify] crops in 3600s: Farm | Your crops are
+ready` instead, and the answer to `ask` is recorded like other input, so replays need no
+notification service (`shot` without a recording answers
 `{"allowed" false "schedule" "none" "off" true}` at once). Online games drop the effect,
-since every machine runs every player's update.
+since every machine runs every player's update. Some runs never answer `ask` (a hosted
+game, a test, a replay recorded before the answer came), and a system that doesn't answer
+within 30 seconds counts as `"allowed" false`, so keep playing while the answer is out
+rather than wait for it.
 
 Rumble, the cursor and the window icon are output only too. `shot` and hosted games
 print `[rumble] pad 0 strong 0.8 weak 0.3 secs 0.2` instead of rumbling, and so does
