@@ -1561,9 +1561,11 @@ dependencies = [
  "wat",
  "webpki-roots 1.0.12",
  "wgpu",
+ "windows",
  "windows-native-keyring-store",
  "winit",
  "wtransport",
+ "zbus",
  "zbus-secret-service-keyring-store",
  "zip",
 ]

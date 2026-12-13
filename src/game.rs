@@ -63,6 +63,9 @@ pub const MAX_ROLLBACK_WINDOW: u64 = 60;
 #[derive(Debug, Clone)]
 pub struct Config {
     pub title: String,
+    /// The system's name for the game (`app-id`, or one made from the
+    /// title): its notifications' sender on Windows (src/notify/).
+    pub app_id: String,
     pub width: u32,
     pub height: u32,
     /// Logic ticks per second. 0 = turn-based: update runs only on input.
@@ -141,8 +144,10 @@ impl Config {
         let servers = crate::http::servers(v.get("servers"), crate::http::server_overrides(), &mut |w| warn.push(w));
         let mut http = crate::http::host_list(v.get("http"), &mut |w| warn.push(w));
         http.extend(crate::http::server_hosts(&servers));
+        let title = v.get("title").and_then(Value::as_str).unwrap_or("GAY Engine");
         Config {
-            title: v.get("title").and_then(Value::as_str).unwrap_or("GAY Engine").to_string(),
+            app_id: crate::notify::app_id(v.get("app-id"), title, &mut |w| warn.push(w)),
+            title: title.to_string(),
             width: num("width", 800) as u32,
             height: num("height", 600) as u32,
             tick_rate: num("tick-rate", 60) as u32,
@@ -526,6 +531,10 @@ pub struct Game {
     /// only when `sources.mode` is live (an interactive run), answered in a
     /// later input as input.sources.
     pub sources: crate::plugin_sources::Sources,
+    /// The game's `notify` effects (src/notify/): system notifications,
+    /// shown only when `notify.mode` is live; `ask` is answered in a later
+    /// input as input.notify.
+    pub notify: crate::notify::Notify,
     /// The save and open dialogs of `fs` `save-as`, `offer` and `open-file`
     /// (src/dialogs.rs), whose answers come in a later input's fs.
     dialogs: crate::dialogs::Dialogs,
@@ -678,6 +687,7 @@ impl Game {
             load_requests: Vec::new(),
             http,
             sources: crate::plugin_sources::Sources::new(if mode() == "shot" { crate::plugin_sources::Mode::Off } else { crate::plugin_sources::Mode::Quiet }),
+            notify: crate::notify::Notify::new(if mode() == "shot" { crate::notify::Mode::Off } else { crate::notify::Mode::Quiet }),
             fs_events: Map::new(),
             assets_written: Vec::new(),
             dialogs: Default::default(),
@@ -1139,6 +1149,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.files.clear_watches();
         self.http.reset();
         self.sources.reset();
+        self.notify.reset();
         let started = self.platform.now();
         let r = self.ys.call("engine-start-env", &[self.env()]);
         self.ys_time = self.platform.now().saturating_sub(started);
@@ -1164,6 +1175,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.take_load(fx);
                 let fx = self.take_http(fx, true);
                 let fx = self.take_sources(fx);
+                let fx = self.take_notify(fx);
                 let fx = self.take_secrets(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
@@ -1304,6 +1316,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.fs_requests.clear();
         self.http.settle();
         self.sources.settle();
+        self.notify.settle();
         let started = self.platform.now();
         let traced = self.trace_start();
         let r = self.ys.ysc().call_values(name, &args);
@@ -1324,6 +1337,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.take_load(fx);
                 let fx = self.take_http(fx, true);
                 let fx = self.take_sources(fx);
+                let fx = self.take_notify(fx);
                 let fx = self.take_secrets(fx);
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_tick_rate(fx);
@@ -1434,6 +1448,19 @@ engine-lang =: lang-impl-load(engine-lang-in)
         rest
     }
 
+    /// Take the `notify` effects among fx (src/notify/); returns the rest.
+    /// Online games drop them: every machine runs every player's update.
+    fn take_notify(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        if self.net.is_null() {
+            return self.notify.take(fx, &self.config.title, &self.config.app_id);
+        }
+        let (asks, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::notify::is_effect);
+        if !asks.is_empty() {
+            eprintln!("[notify] notifications are off in online games: {} dropped", asks.len());
+        }
+        rest
+    }
+
     /// Keep the secrets of the `secret` effects among fx (src/http.rs,
     /// src/secrets.rs); returns the rest. Only an interactive run keeps them:
     /// a replay, `shot` or `test` runs the effects without touching the
@@ -1527,6 +1554,17 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// input keeps its recorded ones).
     pub fn answer_sources(&mut self, input: &mut Value) {
         self.sources.answer(input);
+    }
+
+    /// Is the `notify` effect's `ask` answer waiting for the next input?
+    pub fn notify_waiting(&mut self) -> bool {
+        self.notify.waiting()
+    }
+
+    /// Put the `notify` answer into input.notify (a replayed input keeps its
+    /// recorded one).
+    pub fn answer_notify(&mut self, input: &mut Value) {
+        self.notify.answer(input);
     }
 
     /// Are `fs` requests waiting for the next input?
@@ -2182,6 +2220,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         self.fs_requests.clear();
         self.http.settle();
         self.sources.settle();
+        self.notify.reset();
         if let Some(p) = self.physics_history.restore(kept) {
             self.physics = p;
         }
@@ -2326,6 +2365,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
                 let fx = self.take_fs(fx);
                 let fx = self.take_http(fx, false);
                 let fx = self.take_sources(fx);
+                self.notify.settle();
+                let fx = self.take_notify(fx);
                 let fx = self.take_secrets(fx);
                 let fx = self.apply_tick_rate(fx);
                 let fx = self.apply_locale(fx);
