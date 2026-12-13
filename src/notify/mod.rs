@@ -44,6 +44,10 @@ pub const MAX_WAITING: usize = 64;
 /// The longest title and body, in characters.
 pub const MAX_TITLE: usize = 200;
 pub const MAX_BODY: usize = 2000;
+/// The longest id, in characters.
+pub const MAX_ID: usize = 200;
+/// An `ask` with no answer after this long is answered `allowed: false`.
+const ASK_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Is `e` a `notify` effect?
 pub fn is_effect(e: &Value) -> bool {
@@ -83,8 +87,8 @@ fn text(e: &Value, key: &str, max: usize) -> Result<String, String> {
 fn id_of(e: &Value) -> Result<Option<String>, String> {
     match e.get("id") {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) if !s.is_empty() => Ok(Some(s.clone())),
-        Some(v) => Err(format!("notify: id wants text, not {v}")),
+        Some(Value::String(s)) if !s.is_empty() && s.chars().count() <= MAX_ID => Ok(Some(s.clone())),
+        Some(v) => Err(format!("notify: id wants text of 1 to {MAX_ID} characters, not {v}")),
     }
 }
 
@@ -165,13 +169,14 @@ fn backend() -> Option<Box<dyn Backend>> {
 enum Cmd {
     Show(Note, f64),
     Cancel(Option<String>),
-    Ask,
+    /// Ask, for the answer numbered this ([`Notify::asking`]).
+    Ask(u64),
 }
 
 /// The notify thread: shows notifications and keeps the waiting ones until
 /// their time (by the wall clock's seconds, checked at least every
 /// [`WAKE_EVERY`] so a sleeping computer catches up when it wakes).
-fn worker(mut b: Box<dyn Backend>, rx: Receiver<Cmd>, answers: Sender<Value>) {
+fn worker(mut b: Box<dyn Backend>, rx: Receiver<Cmd>, answers: Sender<(u64, Value)>) {
     const WAKE_EVERY: Duration = Duration::from_secs(30);
     let mut waiting: HashMap<String, (Note, std::time::SystemTime)> = HashMap::new();
     loop {
@@ -210,8 +215,8 @@ fn worker(mut b: Box<dyn Backend>, rx: Receiver<Cmd>, answers: Sender<Value>) {
                 }
                 b.close(id.as_deref());
             }
-            Ok(Cmd::Ask) => {
-                let _ = answers.send(b.status().answer());
+            Ok(Cmd::Ask(n)) => {
+                let _ = answers.send((n, b.status().answer()));
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
@@ -226,7 +231,7 @@ pub struct Notify {
     /// The notify thread, started on first use; None once it failed or
     /// there is no backend.
     to: Option<Sender<Cmd>>,
-    from: Option<Receiver<Value>>,
+    from: Option<Receiver<(u64, Value)>>,
     started: bool,
     /// `ask`s sent to the thread and not answered yet.
     asked: usize,
@@ -234,23 +239,58 @@ pub struct Notify {
     ready: Option<Value>,
     /// When the last ask went out, to give up on a backend that hangs.
     asked_at: Option<Instant>,
+    /// The number the thread's answers must carry: a restart or a timeout
+    /// moves it on, so an answer to an ask from before then is dropped.
+    asking: u64,
+    /// Effects from before the run turned live (init runs before the engine
+    /// sets the mode): carried out once it is, dropped at the next update if
+    /// it never does ([`Notify::settle`]).
+    pending: Vec<Op>,
+    /// Makes the thread's backend: [`backend`], or a fake in tests.
+    make: fn() -> Option<Box<dyn Backend>>,
 }
 
 impl Notify {
     pub fn new(mode: Mode) -> Notify {
-        Notify { mode, to: None, from: None, started: false, asked: 0, ready: None, asked_at: None }
+        Notify { mode, to: None, from: None, started: false, asked: 0, ready: None, asked_at: None, asking: 0, pending: Vec::new(), make: backend }
     }
 
-    /// A restart: forget an answer not delivered yet. Waiting notifications
-    /// stay (the restarted game sends the same ids again to replace them).
+    /// A restart (or time travel): forget the answer not delivered yet and
+    /// the asks still out, so the restarted game gets no answer to an ask it
+    /// never made. Waiting notifications stay (the restarted game sends the
+    /// same ids again to replace them, or cancels them all).
     pub fn reset(&mut self) {
         self.ready = None;
+        self.pending.clear();
+        self.forget_asks();
+    }
+
+    fn forget_asks(&mut self) {
+        self.asked = 0;
+        self.asked_at = None;
+        self.asking += 1;
+    }
+
+    /// Before an update: when not live, forget init's effects (a replay, a
+    /// test or a hosted game never carries them out).
+    pub fn settle(&mut self) {
+        if self.mode != Mode::Live {
+            self.pending.clear();
+        }
+    }
+
+    /// A `shot` on a recording: its inputs bring the answers, so `ask` isn't
+    /// answered `off` (init's already was: that answer goes too). An answer
+    /// at a tick where the run got none would play the recording differently.
+    pub fn replaying(&mut self) {
+        self.mode = Mode::Quiet;
+        self.reset();
     }
 
     fn thread(&mut self) -> Option<&Sender<Cmd>> {
         if !self.started {
             self.started = true;
-            if let Some(b) = backend() {
+            if let Some(b) = (self.make)() {
                 let (to, rx) = channel();
                 let (tx, from) = channel();
                 if std::thread::Builder::new().name("notify".into()).spawn(move || worker(b, rx, tx)).is_ok() {
@@ -275,6 +315,9 @@ impl Notify {
     }
 
     fn carry_out(&mut self, a: Op) {
+        if self.mode == Mode::Quiet {
+            self.pending.push(a.clone());
+        }
         if self.mode != Mode::Live {
             match &a {
                 Op::Show { note, in_secs } if *in_secs > 0.0 => println!("[notify] {} in {in_secs}s: {} | {}", note.id, note.title, note.body),
@@ -289,6 +332,7 @@ impl Notify {
             }
             return;
         }
+        let asking = self.asking;
         let Some(to) = self.thread() else {
             match a {
                 Op::Ask => self.ready = Some(Status::NONE.answer()),
@@ -300,9 +344,9 @@ impl Notify {
         let cmd = match a {
             Op::Show { note, in_secs } => Cmd::Show(note, in_secs),
             Op::Cancel { id } => Cmd::Cancel(id),
-            Op::Ask => Cmd::Ask,
+            Op::Ask => Cmd::Ask(asking),
         };
-        let is_ask = matches!(cmd, Cmd::Ask);
+        let is_ask = matches!(cmd, Cmd::Ask(_));
         if to.send(cmd).is_err() {
             eprintln!("[notify] the notify thread stopped");
             self.to = None;
@@ -315,18 +359,26 @@ impl Notify {
         }
     }
 
-    /// Is an answer waiting for the next input (or about to come)?
+    /// Is an answer waiting for the next input? (Also carries out init's
+    /// effects once the run has turned live.)
     pub fn waiting(&mut self) -> bool {
-        if let Some(rx) = &self.from {
-            while let Ok(v) = rx.try_recv() {
-                self.asked = self.asked.saturating_sub(1);
-                self.ready = Some(v);
+        if self.mode == Mode::Live && !self.pending.is_empty() {
+            for a in std::mem::take(&mut self.pending) {
+                self.carry_out(a);
             }
         }
-        // A backend that hangs (a D-Bus call with no answer) is given up on.
-        if self.asked > 0 && self.asked_at.is_some_and(|t| t.elapsed() > Duration::from_secs(30)) {
+        if let Some(rx) = &self.from {
+            while let Ok((n, v)) = rx.try_recv() {
+                if n == self.asking {
+                    self.asked = self.asked.saturating_sub(1);
+                    self.ready = Some(v);
+                }
+            }
+        }
+        // A backend that hangs is given up on; its late answer is dropped.
+        if self.asked > 0 && self.asked_at.is_some_and(|t| t.elapsed() > ASK_TIMEOUT) {
             eprintln!("[notify] no answer from the system's notifications");
-            self.asked = 0;
+            self.forget_asks();
             self.ready = Some(Status::NONE.answer());
         }
         self.ready.is_some()
@@ -370,6 +422,7 @@ mod tests {
             json!({"notify": "show", "title": 3}),
             json!({"notify": "show", "title": "x".repeat(MAX_TITLE + 1)}),
             json!({"notify": "show", "title": "x", "id": 4}),
+            json!({"notify": "show", "title": "x", "id": "i".repeat(MAX_ID + 1)}),
             json!({"notify": "toast"}),
         ] {
             assert!(c(bad.clone()).is_err(), "{bad}");
@@ -433,7 +486,63 @@ mod tests {
         assert_eq!(seen.recv_timeout(wait).unwrap(), "close never");
         assert_eq!(seen.recv_timeout(wait).unwrap(), "show later");
         assert!(seen.recv_timeout(Duration::from_millis(400)).is_err(), "a cancelled one was shown");
-        to.send(Cmd::Ask).unwrap();
-        assert_eq!(from.recv_timeout(wait).unwrap(), json!({"allowed": true, "schedule": "running"}));
+        to.send(Cmd::Ask(7)).unwrap();
+        assert_eq!(from.recv_timeout(wait).unwrap(), (7, json!({"allowed": true, "schedule": "running"})));
+    }
+
+    /// A Notify whose thread runs [`Fake`] (what it shows goes nowhere).
+    fn live() -> Notify {
+        let mut n = Notify::new(Mode::Quiet);
+        n.make = || Some(Box::new(Fake(channel().0)));
+        n
+    }
+
+    /// Answers the next input gets, waiting up to a few seconds for one.
+    fn next_answer(n: &mut Notify) -> Option<Value> {
+        let until = Instant::now() + Duration::from_secs(5);
+        while !n.waiting() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut input = json!({});
+        n.answer(&mut input);
+        input.get("notify").cloned()
+    }
+
+    #[test]
+    fn init_asks_before_the_run_turns_live_are_answered_once_it_does() {
+        let mut n = live();
+        n.take(vec![json!({"notify": "ask"})], "G"); // init, still quiet
+        n.mode = Mode::Live;
+        assert_eq!(next_answer(&mut n), Some(json!({"allowed": true, "schedule": "running"})));
+        assert!(!n.waiting(), "answered once");
+
+        // A replay never turns live: the first update drops init's ask.
+        let mut q = live();
+        q.take(vec![json!({"notify": "ask"})], "G");
+        q.settle();
+        q.mode = Mode::Live;
+        assert!(!q.waiting());
+    }
+
+    #[test]
+    fn a_restart_drops_the_answer_to_an_ask_from_before_it() {
+        let mut n = live();
+        n.mode = Mode::Live;
+        n.take(vec![json!({"notify": "ask"})], "G");
+        n.reset();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!n.waiting(), "the restarted game never asked");
+        n.take(vec![json!({"notify": "ask"})], "G");
+        assert!(next_answer(&mut n).is_some());
+    }
+
+    #[test]
+    fn a_shot_on_a_recording_leaves_ask_to_the_recording() {
+        let mut n = Notify::new(Mode::Off);
+        n.take(vec![json!({"notify": "ask"})], "G"); // init's ask, answered off
+        n.replaying();
+        assert!(!n.waiting());
+        n.take(vec![json!({"notify": "ask"})], "G");
+        assert!(!n.waiting());
     }
 }

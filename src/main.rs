@@ -3199,6 +3199,7 @@ impl Headless {
             r.check_packs(&game);
             game.recorded = true;
             game.sources.replaying();
+            game.notify.replaying();
         }
         if args.profile {
             game.profile(true);
