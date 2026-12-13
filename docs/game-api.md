@@ -126,7 +126,7 @@ without their cargo features); a browser may not:
 | Capability | What it is | In the browser |
 |---|---|---|
 | `webgpu` | the wgpu renderer on WebGPU (or a native GPU API) | WebGPU, not WebGL2 |
-| `shaders` | `defshader` effects | always (WebGPU or WebGL2) |
+| `shaders` | `defshader` and `defshader-glsl` effects | always (WebGPU or WebGL2) |
 | `3d` | meshes, `camera3d`, `light3d` | always (WebGPU or WebGL2) |
 | `physics` | the `physics` effect | `web/physics` built |
 | `net` | online multiplayer | always |
@@ -690,7 +690,8 @@ a timer as text, steering) before you write your own:
 - [host](prelude/host.md): run another game in a viewport (`host-open`, `host-play`, `host-step`, `host-keep`, `host-recall`, `host-viewport`, `host-status`, `host-to-game`)
 - [3d](prelude/3d.md): `v3-*` vectors, `m4-*` matrices, `quat-*` quaternions, cameras (`cam3-orbit`, `cam3-follow`, `cam3-project`, `cam3-ray`) and ray/box/sphere collision
 
-`defshader` is in [drawing.md](drawing.md#shaders-defshader).
+`defshader` is in [drawing.md](drawing.md#shaders-defshader), and `defshader-glsl`, for a shader
+written in GLSL, is in [drawing.md](drawing.md#shaders-in-glsl-defshader-glsl).
 
 `gay doc` turns the comments in these modules (and in your game) into a
 searchable HTML reference with every definition, its signature and a link to
