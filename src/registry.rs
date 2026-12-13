@@ -252,6 +252,25 @@ pub fn token(reg: &Reg) -> Result<String> {
     }
 }
 
+/// The token the editor's `{"op" "upload"}` (src/pkg.rs) sends to `reg`, a
+/// server an editor plugin names: the one `gay pkg login <reg>` kept.
+/// `GAY_REGISTRY_TOKEN` is used only when `GAY_REGISTRY` names this same
+/// server, so a plugin can't send that token anywhere else.
+pub fn upload_token(reg: &Reg) -> Result<String> {
+    if let (Ok(t), Ok(r)) = (std::env::var("GAY_REGISTRY_TOKEN"), std::env::var("GAY_REGISTRY"))
+        && !t.trim().is_empty()
+        && Reg::parse(r.trim()).is_ok_and(|r| r.text() == reg.text())
+    {
+        return Ok(t.trim().to_string());
+    }
+    let keys = crate::secrets::os_keys().map_err(|e| anyhow!("no API token for {}: the OS keychain can't be reached ({e}); set GAY_REGISTRY to it and GAY_REGISTRY_TOKEN", reg.text()))?;
+    match keys.get(&reg.key_id()) {
+        Ok(Some(t)) => Ok(t),
+        Ok(None) => bail!("no API token for {}: run `gay pkg login {}` (or set GAY_REGISTRY to it and GAY_REGISTRY_TOKEN)", reg.text(), reg.text()),
+        Err(e) => bail!("the OS keychain: {e}"),
+    }
+}
+
 /// `pkg login`: keep the registry's API token in the OS keychain.
 pub fn login(reg: &Reg, token: &str) -> Result<()> {
     if let Reg::Folder(d) = reg {

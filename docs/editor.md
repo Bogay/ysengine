@@ -808,7 +808,7 @@ packs the scene as saved, so save first. It is an editor plugin
 **Publish** packs it the same way and sends it to a cartridge shelf
 (`examples/server/cart-shelf`): type the shelf's address under **Shelf**,
 and log in to it once from a terminal, `gay pkg login https://carts.example.org`
-with the account's API token on standard input (or set `GAY_REGISTRY_TOKEN`),
+with the account's API token on standard input (or set `GAY_REGISTRY` to the shelf and `GAY_REGISTRY_TOKEN`),
 so the token stays in the OS keychain and never in the editor. With
 **Private** ticked it goes on a private shelf for one player: the first
 publish of a cartridge makes one and the panel shows its address to give

@@ -171,8 +171,9 @@ uploads it to a shelf server. Log in to the shelf once, from a terminal:
 echo gh_... | gay pkg login https://carts.example.org     # the token from POST /api/accounts or /api/tokens
 ```
 
-The token is kept in the OS keychain (`GAY_REGISTRY_TOKEN` instead, for a
-machine without one) and the engine adds it to the upload, so it never
+The token is kept in the OS keychain (for a machine without one, set
+`GAY_REGISTRY` to the shelf's address and `GAY_REGISTRY_TOKEN`: that token is
+sent to that server only) and the engine adds it to the upload, so it never
 enters the editor. Type the shelf's address under **Shelf** and press
 **Publish**: the panel shows the cartridge's address. With **Private**
 ticked, the first publish of a cartridge makes a private shelf, and the

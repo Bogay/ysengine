@@ -1391,16 +1391,6 @@ fn remove(game: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// The editor's `{"fs" "pkg" "op" "pack"}`: some of the game's files as an
-/// asset pack (`kind: assets`, so no code), written into the game folder.
-/// It knows nothing of what the files are for: the editor's cartridge
-/// plugin (editor/plugins/cartridge) chooses them and its `cart.yaml`.
-///
-/// Keys: `name` (a package name), `version` (default 1.0.0),
-/// `description`, `files` (game-relative paths, kept as they are), `add`
-/// (`{path text}`: more files, written from text), `out` (a `.gay` path in
-/// the game folder). Answers `{"packed" {"path" "name" "version" "files"
-/// "size" "hash"}}`.
 /// The biggest file `{"op" "upload"}` sends.
 const MAX_UPLOAD: u64 = 32 << 20;
 
@@ -1431,11 +1421,21 @@ fn upload_file(game: &Path, r: &Value) -> Result<Value> {
         bail!("upload: {file} is {} MB, more than {} MB", size >> 20, MAX_UPLOAD >> 20);
     }
     let bytes = fs::read(&at).with_context(|| format!("upload: reading {file}"))?;
-    let token = crate::registry::token(&reg)?;
+    let token = crate::registry::upload_token(&reg)?;
     let (status, body) = crate::registry::upload(&format!("{base}{path}"), &token, &bytes)?;
     Ok(serde_json::json!({"uploaded": {"status": status, "ok": (200..300).contains(&status), "body": body}}))
 }
 
+/// The editor's `{"fs" "pkg" "op" "pack"}`: some of the game's files as an
+/// asset pack (`kind: assets`, so no code), written into the game folder.
+/// It knows nothing of what the files are for: the editor's cartridge
+/// plugin (editor/plugins/cartridge) chooses them and its `cart.yaml`.
+///
+/// Keys: `name` (a package name), `version` (default 1.0.0),
+/// `description`, `files` (game-relative paths, kept as they are), `add`
+/// (`{path text}`: more files, written from text), `out` (a `.gay` path in
+/// the game folder). Answers `{"packed" {"path" "name" "version" "files"
+/// "size" "hash"}}`.
 fn pack_assets(game: &Path, r: &Value) -> Result<Value> {
     let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
     let name = s("name").ok_or_else(|| anyhow!("pack: give the package's name"))?;
