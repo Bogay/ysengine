@@ -591,6 +591,19 @@ impl Game {
         Ok(game)
     }
 
+    /// The config of the game in `dir`, read by loading its code without
+    /// starting it (no init, no plugin programs): `gay bundle` names a
+    /// macOS app after it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn read_config(dir: &Path) -> Result<Config> {
+        let mut game = Game::new(Box::new(crate::platform::Native), dir, 0, Saves::default(), Value::Null)?;
+        game.load_source().context("loading game")?;
+        match game.error {
+            Some(e) => Err(anyhow::anyhow!("{e}")),
+            None => Ok(game.config),
+        }
+    }
+
     /// Open the editor game in `dir` for `gay edit <root>`: its `fs`
     /// effects work in `root` (writable), and init sees env.edit.
     #[cfg(not(target_arch = "wasm32"))]

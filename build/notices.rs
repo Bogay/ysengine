@@ -466,9 +466,9 @@ const JS_YAML: Extra = Extra {
     file: Some("web/vendor/js-yaml.LICENSE"),
 };
 
-/// src/notify/win.rs adapts gpui's Windows notification code.
+/// src/notify/win.rs and src/notify/mac.rs adapt gpui's notification code.
 const GPUI: Extra = Extra {
-    name: "gpui (src/notify/win.rs, adapted)",
+    name: "gpui (src/notify/win.rs and src/notify/mac.rs, adapted)",
     about: "Apache License 2.0; Copyright 2022 - 2025 Zed Industries, Inc.; https://github.com/zed-industries/gpui",
     file: Some("licenses/Apache-2.0.txt"),
 };

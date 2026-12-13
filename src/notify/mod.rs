@@ -27,8 +27,9 @@
 //! On the desktop one thread shows them and keeps the waiting ones, started
 //! the first time the game notifies. Linux talks to the freedesktop
 //! notification service over D-Bus ([`linux`]), Windows shows toasts and
-//! keeps `in` itself ([`win`]); other systems answer `allowed: false` until
-//! they have a backend of their own.
+//! keeps `in` itself ([`win`]), and macOS uses the notification center from
+//! a game's `.app`, or `osascript` outside one ([`mac`]); other systems
+//! answer `allowed: false`.
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -39,6 +40,8 @@ use std::time::{Duration, Instant};
 mod linux;
 #[cfg(all(feature = "notify", windows))]
 mod win;
+#[cfg(all(feature = "notify", target_os = "macos"))]
+mod mac;
 
 /// The longest `in`: a year and a day, in seconds.
 pub const MAX_IN: f64 = 366.0 * 24.0 * 3600.0;
@@ -230,6 +233,8 @@ fn backend() -> Option<Box<dyn Backend>> {
     return Some(Box::new(linux::DBus::default()));
     #[cfg(all(feature = "notify", windows))]
     return Some(Box::new(win::Toasts::default()));
+    #[cfg(all(feature = "notify", target_os = "macos"))]
+    return Some(Box::new(mac::Notes::default()));
     #[allow(unreachable_code)]
     None
 }

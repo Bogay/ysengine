@@ -25,9 +25,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   In the browser it uses the Notification API (the first `ask` shows the browser's prompt),
   and `"in"` waits while the page is open. On Windows it is a toast, and Windows itself keeps
   an `"in"` of 3 seconds or more, so it shows after the game has closed; the new `app-id`
-  config key names the game there. macOS answers `"allowed" false` for now. Replays, `shot`,
+  config key names the game there. On macOS a game started from its `.app` uses the
+  notification centre, and macOS keeps an `"in"` of a second or more; outside a bundle it shows
+  them with `osascript`, and `"in"` waits while the game runs. Replays, `shot`,
   `test` and hosted games print `[notify] ...`, and online games drop it. A `notify` cargo
   feature (on by default) builds it. See [docs/game-api.md](docs/game-api.md#notifications).
+- **macOS bundles are apps**: `gay bundle` for macOS (`--engine` with the macOS binary, or
+  bundling on a Mac) makes `<game>.app`, with the program in `Contents/MacOS`, `game/` in
+  `Contents/Resources` and an `Info.plist` that names it by the game's title and `app-id`,
+  beside `README.txt` and the notices; bundled into a folder on a Mac it is signed ad hoc. It
+  opens with a double click without a Terminal window, and is what the notification centre
+  needs. See [docs/sharing.md](docs/sharing.md).
 - **`gay doc` documents plugins**: `gay doc <plugin-folder>` makes a page for a plugin folder (a
   `plugin.yaml` or `.ys` files, no `main.ys`) with its manifest (description, id, version, kind,
   engine, requires, licence, repository) and README.md, and by default the site now has every
