@@ -266,6 +266,25 @@ pub fn login(reg: &Reg, token: &str) -> Result<()> {
     Ok(())
 }
 
+/// POST `bytes` to `url` with `token` as `Authorization: Bearer`: the
+/// status and the body, as JSON when it is, else as text (the editor's
+/// `{"fs" "pkg" "op" "upload"}`, src/pkg.rs).
+pub fn upload(url: &str, token: &str, bytes: &[u8]) -> Result<(u16, Value)> {
+    let mut r = agent(url)
+        .post(url)
+        .header("authorization", &format!("Bearer {token}"))
+        .header("content-type", "application/octet-stream")
+        .send(bytes)
+        .map_err(|e| anyhow!("{url}: {e}"))?;
+    let status = r.status().as_u16();
+    let body = r.body_mut().with_config().limit(MAX_ANSWER).read_to_vec().map_err(|e| anyhow!("{url}: {e}"))?;
+    let body = match load::<Json>(&body[..]) {
+        Ok(Json(v)) => v,
+        Err(_) => Value::String(String::from_utf8_lossy(&body[..body.len().min(2000)]).into_owned()),
+    };
+    Ok((status, body))
+}
+
 /// `pkg publish`: send a packed package. A folder registry gets the file
 /// and its index entry written; a version already there is refused either
 /// way. `token` is for an https registry ([`token`]). What the registry

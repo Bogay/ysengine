@@ -18,7 +18,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   cartridges from a server and plays them. The gay-server `shelf` package and
   `examples/server/cart-shelf` (gay-server or Cloudflare Workers) keep uploaded cartridges and
   serve the shelf, with private shelves by code; `package-check` now also answers a package's
-  `paths` and the data of its top-level YAML files (`yaml`).
+  `paths` and the data of its top-level YAML files (`yaml`). The cartridge tool's **Publish** (and
+  `{cmd: cart-publish}`) uploads to a shelf with the token `gay pkg login <shelf>` kept, private
+  shelves remembered in `carts/shelf.yaml`; the editor's `{"fs" "pkg" "op" "upload"}` sends a game
+  file to a server that way.
 
 - **ysc's tree evaluator is gone.** The register VM, the default since 0.4.0, now runs
   everything: top-level forms, `try` and `defonce` too. `GAY_YSC_VM=0` and the browser's `?vm=0`

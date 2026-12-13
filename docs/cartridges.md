@@ -26,8 +26,8 @@ pack. What exists so far:
   the app `examples/server/cart-shelf` (gay-server or Cloudflare Workers)
   keep uploaded cartridges and serve `shelf.json` for `cartshell`, with
   private shelves by code (a cartridge for one player).
-- Publishing from the editor is planned
-  ([#846](https://github.com/Bogay/ysengine/issues/846)). A game can also
+- **Publishing** from the editor: **Publish** in the cartridge tool (or
+  `{cmd: cart-publish}`) packs the scene and uploads it to a shelf. A game can also
   `gay pkg add` a cartridge like any package
   ([Package assets](plugins.md#package-assets)).
 
@@ -162,6 +162,33 @@ shelf's address is `<server>/s/<code>`: give that to one player
 The server checks every upload as `gay pkg` would (an asset pack, files
 that match its index, a `cart.yaml` naming a scene that is in it).
 
+## Publishing from the editor
+
+The cartridge tool's **Publish** packs the open scene as **Export** does and
+uploads it to a shelf server. Log in to the shelf once, from a terminal:
+
+```bash
+echo gh_... | gay pkg login https://carts.example.org     # the token from POST /api/accounts or /api/tokens
+```
+
+The token is kept in the OS keychain (`GAY_REGISTRY_TOKEN` instead, for a
+machine without one) and the engine adds it to the upload, so it never
+enters the editor. Type the shelf's address under **Shelf** and press
+**Publish**: the panel shows the cartridge's address. With **Private**
+ticked, the first publish of a cartridge makes a private shelf, and the
+panel shows the address to give that player (`<server>/s/<code>`); the next
+publish of the same cartridge (by its name) goes to the same shelf, so a
+player's shelf can hold a new letter each time. `carts/shelf.yaml` keeps the
+server and the codes:
+
+```yaml
+server: https://carts.example.org
+private: {letter-ann: 84406b215735d910, letter-bo: 1f0c9e2a7b3d4c55}
+```
+
+From a script: `gay edit games/letters --cmd '[{cmd: cart-publish, scene:
+letter, name: letter-ann, private: true}]'`.
+
 ## How it is split
 
 - `editor/plugins/cartridge/20-cart-walk.ys`: what a scene uses (pure
@@ -172,7 +199,10 @@ that match its index, a `cart.yaml` naming a scene that is in it).
 - The engine: `{"fs" "pkg" "op" "pack" "name" n "files" [...] "add" {path text}
   "out" "carts/n.gay"}` packs those game files (and texts) as a `kind: assets`
   package and knows nothing of cartridges (`src/pkg.rs` `pack_assets`). Any
-  editor plugin can use it.
+  editor plugin can use it. `{"fs" "pkg" "op" "upload" "file" "carts/n.gay"
+  "server" url "path" "/api/carts"}` POSTs a game file to a server with the
+  token `gay pkg login` kept for it, and answers `{"uploaded" {"status" "ok"
+  "body"}}`; it doesn't know what it sends either.
 - `plugins/shelf/` (a gay-server package): the shelf, on the server's
   generic `package-check` (which reads a `.gay`'s top-level YAML, such as
   `cart.yaml`).

@@ -805,6 +805,17 @@ game to list and play: give it a title, an author and a line about it, press
 packs the scene as saved, so save first. It is an editor plugin
 (`editor/plugins/cartridge/`); desktop editor only, like Packages.
 
+**Publish** packs it the same way and sends it to a cartridge shelf
+(`examples/server/cart-shelf`): type the shelf's address under **Shelf**,
+and log in to it once from a terminal, `gay pkg login https://carts.example.org`
+with the account's API token on standard input (or set `GAY_REGISTRY_TOKEN`),
+so the token stays in the OS keychain and never in the editor. With
+**Private** ticked it goes on a private shelf for one player: the first
+publish of a cartridge makes one and the panel shows its address to give
+them; the next publish of that cartridge goes to the same shelf. The address
+and the private shelves' codes are kept in `carts/shelf.yaml`. The editor
+waits while it sends.
+
 ## Commands (for agents and scripts)
 
 ```bash
@@ -888,6 +899,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: complete, prefix: cla, file: main.ys, line: 12}` | the names that start with `prefix` (`items`: `name`, `kind`, `sig`, `doc`), as the Code tool's list: the locals at `file` and `line` first, then the game's, the prelude's and clojure.core's (up to `limit`, 40). A `prefix` starting `pack:` gives the game's package addresses (`kind: address`) |
 | `{cmd: ldtk-info, file: ldtk/world.ldtk}` / `{cmd: ldtk-import, file: ..., dry-run: true}` / `{cmd: ldtk-init, file: ...}` | LDtk projects to scenes, from the `ldtk-import` plugin: see [LDtk](ldtk.md#commands) |
 | `{cmd: aseprite-info, file: aseprite/hero.json}` / `{cmd: aseprite-import, file: ..., dry-run: true}` | Aseprite sprite-sheet exports to an atlas and clips, from the `aseprite-import` plugin: see [Aseprite](aseprite.md#commands) |
+| `{cmd: cart-publish, scene: letter, server: https://carts.example.org, private: true}` | pack it as `cart-pack` does (the same keys) and publish it to that shelf (the one in `carts/shelf.yaml` without `server`); replies with the cartridge and `published`: `url`, `shelf` (the address a player plays), `code`, `id`. See [Cartridges](cartridges.md#publishing-from-the-editor) |
 | `{cmd: cart-pack, scene: letter, title: For Ann}` | pack a scene (the open one without `scene`) and what it uses as a cartridge, `carts/<name>.gay`, from the `cartridge` plugin; replies with its `path`, `files`, `size`, `hash` and `warnings`: see [Cartridges](cartridges.md#packing-one) |
 | `{cmd: blender-info, file: blender/robot.blend}` / `{cmd: blender-import, file: ..., dry-run: true}` | Blender `.blend` files exported to glTF (`assets/<name>.glb`) by running Blender, from the `blender-import` plugin: see [Blender](blender.md#commands) |
 | `{cmd: debug, break: [main.ys:92], run: 30}` | the debugger, as the Code tool's Debug tab: `break` puts breakpoints (`file:line`, or `{file, line}`), `unbreak` takes them off, `clear: true` takes all off, `run: n` plays n ticks (it stops at a breakpoint), `step: over` (`into`, `out`, `back`, `continue`, `pause`) moves through the paused tick, `value: s` (with `path: [player, pos]`) gives a local's whole value, `off: true` turns it off. They apply in that order. Replies `breakpoints`, `tick`, `value` and `debug`: `on`, `paused`, its `breakpoints` with `at` (the line each stops on: the next line with code for one on a comment or blank line, null when none follows) and the `stop` (`file`, `line`, `func`, `locals`, `stack`, `index` and `count` in the recording) |
