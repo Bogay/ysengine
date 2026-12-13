@@ -30,11 +30,15 @@ assets/generated/**
   [`user://` files](prelude/fs.md#the-players-folder-user); its own `game/` folder is
   read-only to `fs`. It is for the platform you bundle on, unless `--engine FILE` names another
   `gay` binary of the same version to ship instead (see below).
-  For macOS it is an app, `<game>.app`, with the binary and `game/` in `Contents/MacOS` and an
-  `Info.plist` naming it by the game's `title` and [`app-id`](game-api.md#notifications)
-  (read from its `config`), so it opens without a Terminal window and can use the
-  notification centre. The app isn't signed: macOS asks the player to allow it the first time
-  (System Settings, Privacy & Security, Open Anyway), as it did for the bare binary.
+  For macOS it is an app, `<game>.app`, with the binary in `Contents/MacOS`, `game/` in
+  `Contents/Resources` and an `Info.plist` naming it by the game's `title` and
+  [`app-id`](game-api.md#notifications) (read from its `config`), so it opens without a
+  Terminal window and can use the notification centre. Bundled into a folder on a Mac, the
+  app is signed ad hoc (`codesign --sign -`); bundled elsewhere or into a zip it isn't, and
+  `bundle` prints the `codesign` line to run on a Mac before sharing it, as macOS may call an
+  unsigned app from the internet damaged. Either way it isn't notarized, so macOS asks the
+  player to allow it the first time (System Settings, Privacy & Security, Open Anyway);
+  signing it with your Developer ID and notarizing it spares them that.
 - **Web**: `index.html` (a player page, `web/play.html`), the browser engine, its wasm
   module (`web/engine/pkg`: ysc and the wgpu renderer), the prelude and driver this binary was built with, and the game,
   with `data/*.json` (and `.yaml`) joined into one `data.json`. Any static host works, in current

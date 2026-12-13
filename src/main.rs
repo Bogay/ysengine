@@ -2633,6 +2633,9 @@ fn cli_args() -> std::vec::IntoIter<String> {
     while let Some(a) = it.next() {
         if a == "--runtime" {
             it.next();
+        } else if cfg!(target_os = "macos") && a.starts_with("-psn_") {
+            // Finder may still pass a process serial number to an app it
+            // opens (the first time, after Gatekeeper asked): not ours.
         } else if !a.starts_with("--runtime=") {
             out.push(a);
         }

@@ -551,14 +551,16 @@ Where it is shown:
   page that turns it off show the game's title. `"allowed"` is false where the player turned
   the game's notifications off there.
 - macOS, from the game's `.app` (what [`gay bundle`](sharing.md) makes for macOS): the
-  notification centre. The first `show` or `ask` asks the player to allow them (`ask`'s
-  answer comes once they chose, or `false` after 30 seconds). `"in"` of a second or more is
-  kept by macOS (`"schedule" "system"`), so it shows after the game has closed. The
-  notification and the page in System Settings that turns it off show the game's title.
-  macOS lets only an app bundle use the notification centre, and may refuse one with no
-  signature it accepts; then, and for a game run with `gay run` from a terminal, they are
-  shown with `osascript` instead: they come from Script Editor, `cancel` can't take one
-  back from the screen, and `"in"` waits while the game runs (`"schedule" "running"`).
+  notification centre. The first `ask` or `show` (one with `"in"` too) asks the player to
+  allow them (`ask`'s answer comes once they chose, or `false` after 20 seconds, and a later
+  `ask` says if they allowed them after all). `"in"` of a second or more is kept by macOS
+  (`"schedule" "system"`), so it shows after the game has closed. The notification and the
+  page in System Settings that turns it off show the game's title. macOS lets only an app
+  bundle use the notification centre. A game run with `gay run` from a terminal, or one
+  whose request macOS refuses outright, shows them with `osascript` instead: they come from
+  Script Editor, `cancel` can't take one back from the screen, and `"in"` waits while the
+  game runs (`"schedule" "running"`). A request macOS turns down like a player's no answers
+  `"allowed" false`.
 - Built without the `notify` feature: off, like a system without them.
 
 The system knows the game by `app-id` in `config`, a reverse-DNS name such as
