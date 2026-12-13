@@ -63,6 +63,9 @@ pub const MAX_ROLLBACK_WINDOW: u64 = 60;
 #[derive(Debug, Clone)]
 pub struct Config {
     pub title: String,
+    /// The system's name for the game (`app-id`, or one made from the
+    /// title): its notifications' sender on Windows (src/notify/).
+    pub app_id: String,
     pub width: u32,
     pub height: u32,
     /// Logic ticks per second. 0 = turn-based: update runs only on input.
@@ -141,8 +144,10 @@ impl Config {
         let servers = crate::http::servers(v.get("servers"), crate::http::server_overrides(), &mut |w| warn.push(w));
         let mut http = crate::http::host_list(v.get("http"), &mut |w| warn.push(w));
         http.extend(crate::http::server_hosts(&servers));
+        let title = v.get("title").and_then(Value::as_str).unwrap_or("GAY Engine");
         Config {
-            title: v.get("title").and_then(Value::as_str).unwrap_or("GAY Engine").to_string(),
+            app_id: crate::notify::app_id(v.get("app-id"), title, &mut |w| warn.push(w)),
+            title: title.to_string(),
             width: num("width", 800) as u32,
             height: num("height", 600) as u32,
             tick_rate: num("tick-rate", 60) as u32,
@@ -1446,7 +1451,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// Online games drop them: every machine runs every player's update.
     fn take_notify(&mut self, fx: Vec<Value>) -> Vec<Value> {
         if self.net.is_null() {
-            return self.notify.take(fx, &self.config.title);
+            return self.notify.take(fx, &self.config.title, &self.config.app_id);
         }
         let (asks, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::notify::is_effect);
         if !asks.is_empty() {

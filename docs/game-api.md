@@ -67,6 +67,7 @@ another device. Copy one into a game's `plugins/` to use it.
 defn config()::
   title: My Game
   about: 'Arrow keys move.' # optional: a sentence or two on the game, shown in game lists (the browser studio's)
+  app-id: dev.example.mygame # optional: the system's name for the game, which its notifications come from (see Notifications)
   width: 640         # logical canvas size; the window letterboxes to keep the aspect ratio
   height: 480
   tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse/pad press)
@@ -535,8 +536,19 @@ Where it is shown:
   After that `ask` answers at once, and a player who said no is not asked again (they can
   change it in the site's settings). `"in"` waits while the page is open
   (`"schedule" "running"`): a closed tab shows nothing.
-- macOS and Windows: not yet; `ask` answers `"allowed" false`.
+- Windows: a toast, which stays in the notification centre after it fades. `"in"` is kept by
+  Windows itself (`"schedule" "system"`), so it shows after the game has closed; Windows
+  drops one that comes due while the PC is off or asleep and wakes more than a few minutes
+  late. The toast and the Settings page that turns it off name the game by its title and
+  its `app-id` (see below). `"allowed"` is false where the player turned the game's
+  notifications off there.
+- macOS: not yet; `ask` answers `"allowed" false`.
 - Built without the `notify` feature: off, like a system without them.
+
+The system knows the game by `app-id` in `config`, a reverse-DNS name such as
+`dev.example.farm` (letters, digits and `-` in parts joined by dots, at most 128 characters).
+Without one it is `gay-engine.game.` and the title in lowercase with dashes. Pick one before
+the first release and keep it: Windows files the player's notification setting under it.
 
 Only a live `run` (and a desktop bundle) shows them. `replay`, `shot` and `test` print
 `[notify] crops in 3600s: Farm | Your crops are ready` instead, and the answer to `ask`

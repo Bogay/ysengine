@@ -187,7 +187,8 @@ fn generate(root: &Path) -> Value {
     let mut texts: Vec<(String, String)> = Vec::new();
     let native = entries(&mut texts, "", crates(&root.join("Cargo.toml"), &target, Some(&features)));
     let native_texts = text_list(std::mem::take(&mut texts));
-    let native_other = fonts(root);
+    let mut native_other = fonts(root);
+    native_other.extend(other(root, &[GPUI]));
 
     // A web export: the wasm crates, then js-yaml.
     let wasm = "wasm32-unknown-unknown";
@@ -463,6 +464,13 @@ const JS_YAML: Extra = Extra {
     name: "js-yaml (vendor/js-yaml.mjs)",
     about: "MIT License; https://github.com/nodeca/js-yaml",
     file: Some("web/vendor/js-yaml.LICENSE"),
+};
+
+/// src/notify/win.rs adapts gpui's Windows notification code.
+const GPUI: Extra = Extra {
+    name: "gpui (src/notify/win.rs, adapted)",
+    about: "Apache License 2.0; Copyright 2022 - 2025 Zed Industries, Inc.; https://github.com/zed-industries/gpui",
+    file: Some("licenses/Apache-2.0.txt"),
 };
 
 fn other(root: &Path, list: &[Extra]) -> Vec<Value> {
