@@ -333,6 +333,8 @@ if [ $full = 1 ]; then
     step web-limits env NODE_PATH="$(npm root -g)" node web/limits.e2e.mjs
     # The http effect through fetch, against the mock leaderboard (port 8787).
     step web-http env NODE_PATH="$(npm root -g)" node web/http.e2e.mjs
+    # A cartridge loaded with http "as" "pack" in cartshell (a shelf on port 8765).
+    step web-cart env NODE_PATH="$(npm root -g)" node web/cart.e2e.mjs
     # The secret effect: sealed in page storage, the key in IndexedDB (port 8787).
     step web-secrets env NODE_PATH="$(npm root -g)" node web/secrets.e2e.mjs
     # The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.

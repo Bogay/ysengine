@@ -68,7 +68,8 @@ do, so one named like the game's own loses to the game's.
 
 ## Limits
 
-- Desktop only for now, as `"as" "pack"` is (the browser answers `ok` false).
+- In the browser a cartridge lasts until the page closes, and a replay
+  doesn't have its files.
 - Fonts in a cartridge aren't measured or drawn yet: a scene's text uses the
   game's fonts.
 - A cartridge carries no code: the shell game decides how its scene plays

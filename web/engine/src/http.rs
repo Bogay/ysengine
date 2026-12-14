@@ -15,10 +15,10 @@ fn parse(what: &str, text: &str) -> Result<Value, JsError> {
 }
 
 /// The limits the page keeps to while a request is out:
-/// `{"max-in-flight" n "max-response" bytes "max-image" bytes}`.
+/// `{"max-in-flight" n "max-response" bytes "max-image" bytes "max-pack" bytes}`.
 #[wasm_bindgen(js_name = httpLimits)]
 pub fn http_limits() -> String {
-    json!({"max-in-flight": http::MAX_IN_FLIGHT, "max-response": http::MAX_RESPONSE, "max-image": http::MAX_IMAGE}).to_string()
+    json!({"max-in-flight": http::MAX_IN_FLIGHT, "max-response": http::MAX_RESPONSE, "max-image": http::MAX_IMAGE, "max-pack": http::MAX_PACK}).to_string()
 }
 
 /// config `http` (JSON text; `null` when it has none): `{"hosts" [..]
@@ -66,6 +66,7 @@ pub fn http_check(effect: &str, allow: &str) -> Result<String, JsError> {
             "secrets": r.secrets,
             "timeout": r.timeout.as_secs_f64(),
             "image": r.image,
+            "pack": r.pack.as_ref().map(|(name, hash)| json!({"name": name, "hash": hash})),
         }}),
         Err(answer) => json!({"id": http::request_id(&e), "answer": answer}),
     }
@@ -126,4 +127,34 @@ pub fn http_answer(status: u16, text: &str) -> String {
 #[wasm_bindgen(js_name = httpFailed)]
 pub fn http_failed(msg: &str) -> String {
     http::failed(msg).to_string()
+}
+
+/// An `"as" "pack"` response (its status, the name and pinned hash the
+/// game gave, and its bytes), checked as the desktop checks it
+/// (src/pack_check.rs): `{answer, files}`, the game's answer as JSON text
+/// and, when it passed, the pack's files as `[[path, bytes] ..]` for the
+/// page to serve as `pack://<name>/...` (web/engine.js mountPack).
+#[wasm_bindgen(js_name = httpPack)]
+pub fn http_pack(status: u16, name: String, hash: Option<String>, bytes: Vec<u8>) -> js_sys::Object {
+    let out = js_sys::Object::new();
+    let files = js_sys::Array::new();
+    let answer = if !(200..300).contains(&status) {
+        http::answer(status, &String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]))
+    } else {
+        match crate::pack_check::check(name, hash, status, bytes) {
+            Ok(((_, kept, _), answer)) => {
+                for (path, b) in kept {
+                    let pair = js_sys::Array::new();
+                    pair.push(&path.into());
+                    pair.push(&js_sys::Uint8Array::from(&b[..]));
+                    files.push(&pair);
+                }
+                answer
+            }
+            Err(e) => json!({"ok": false, "status": status, "error": format!("http: the pack: {e}")}),
+        }
+    };
+    let _ = js_sys::Reflect::set(&out, &"answer".into(), &answer.to_string().into());
+    let _ = js_sys::Reflect::set(&out, &"files".into(), &files);
+    out
 }
