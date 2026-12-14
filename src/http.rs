@@ -506,9 +506,6 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
             _ => return Err(failed(format!("\"as\" \"image\" needs a \"name\" of 1 to {MAX_IMAGE_NAME} bytes to draw it by"))),
         },
         Some(Value::String(a)) if a == "pack" => {
-            if cfg!(target_arch = "wasm32") {
-                return Err(failed("\"as\" \"pack\" works on the desktop only, for now"));
-            }
             if post {
                 return Err(failed("\"as\" \"pack\" is for a get"));
             }

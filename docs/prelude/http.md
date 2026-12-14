@@ -161,15 +161,19 @@ defn view(s):
   `plugin.yaml` says `kind: assets`, with no `.ys` file. `"hash"
   "sha256-..."` (what `gay pkg show` prints) pins it: any other pack answers
   `ok` false. A pack that fails answers `ok` false with an `error`.
-- Its files are kept in the player's data folder (`GAY Engine packs/`, one
-  folder per hash), so loading the same pack again writes nothing. The same
+- On the desktop its files are kept in the player's data folder (`GAY
+  Engine packs/`, one folder per hash), so loading the same pack again
+  writes nothing. In the browser they stay in the page's memory until it
+  closes. The same
   name again uses the new pack. A name the game already has a package of is
   refused.
 - Up to 32 MB a response.
 - Replays, `shot` and `movie` fetch nothing: they use the kept copy of the
   pack each answer names, so a recording plays back on the machine that made
-  it. On another machine the files are missing and the game says so.
-- Desktop only, for now: in the browser it answers `ok` false.
+  it. On another machine the files are missing and the game says so. The
+  browser keeps no copies, so there a replay's pack files are missing.
+- The browser checks the pack the same way (the engine's wasm); the server
+  must allow the page's origin with CORS, as for any request.
 - Online games don't get http answers, so they can't load packs.
 
 ## Helpers

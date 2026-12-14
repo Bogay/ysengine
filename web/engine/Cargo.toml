@@ -57,6 +57,10 @@ gay-ys = { path = "../../crates/gay-ys", default-features = false }
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
+# Asset packs (src/package.rs): their files' hash, and its signatures' code.
+sha2 = "0.10"
+base64 = "0.22"
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
 # The page's allocator: much faster than Rust's default wasm one (dlmalloc).
 talc = "5.2"
 
