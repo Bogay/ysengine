@@ -481,6 +481,7 @@ dependencies = [
  "font8x8",
  "gay-particles",
  "gay-ys",
+ "gay-ys-front",
  "gay-ys-host",
  "image",
  "js-sys",

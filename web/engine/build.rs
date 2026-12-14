@@ -4,7 +4,8 @@
 //! that file with the web section made again from this crate's lockfile,
 //! the app's plugin crates included (build/notices.rs). And the built-in
 //! packages' code, lint files, manifests and asset files (build/prelude.rs `packages`),
-//! and the prelude modules' names and line counts (`modules`).
+//! and the prelude modules' names and line counts (`modules`), and the
+//! prelude compiled ahead of time (build/precompile.rs).
 
 #[allow(dead_code)]
 #[path = "../../build/notices.rs"]
@@ -17,9 +18,15 @@ mod notices;
 #[path = "../../build/prelude.rs"]
 mod prelude;
 
+#[allow(dead_code)]
+#[path = "../../build/precompile.rs"]
+mod precompile;
+
 fn main() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     notices::write_yaml(&root, notices::Section::Web);
     prelude::packages(&root);
     prelude::modules(&root);
+    // web/engine.js loads the prelude web/serve.py (or the bundle) joins the same way.
+    precompile::write(&prelude::joined(&root).0, true);
 }

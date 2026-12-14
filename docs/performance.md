@@ -193,6 +193,17 @@ the desktop and about 19 s in the browser, so until 0.3.0 the engine kept the co
 Clojure in a cache (`src/codecache.rs`, `web/codecache.js`, `gay prelude-clj`). ysc
 compiles the prelude in well under a second, so 0.3.0 removed the cache with libys.
 
+The prelude has since grown to about 730 KB, and compiling it took about 0.3 s on the
+desktop and 0.4 s in the browser, on every load, hot reload and lint. Now the build
+compiles it once (`build/precompile.rs`, for the engine and for web/engine): the YS
+front end answers those exact sources from the built-in result
+(gay-ys-front `precompiled`), and a prelude.ys that differs from the one the engine
+was built with compiles as before. A load is then the game's own code plus about
+60 ms (desktop) for the runtime to take in the prelude's definitions; `gay shot` on
+a small game went from about 1.05 s to 0.42 s, and the browser's load from about
+0.77 s to 0.30 s. The built-in bytes cost about 0.9 MB in each of the two forms (the
+load's and the lint's), about 0.3 MB each gzipped.
+
 ## On ysc, the engine's own runtime
 
 ysc (see [crates/gay-ys](../crates/gay-ys/README.md)) runs YS in the engine's

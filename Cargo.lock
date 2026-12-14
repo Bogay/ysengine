@@ -1529,6 +1529,7 @@ dependencies = [
  "font8x8",
  "gay-particles",
  "gay-server-core",
+ "gay-ys-front",
  "gay-ys-host",
  "getrandom 0.3.4",
  "gilrs",

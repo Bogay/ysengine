@@ -145,10 +145,21 @@ enum Error {
     Ys(#[from] gay_ys_host::Error),
 }
 
+/// The prelude as build/precompile.rs compiled it: web/engine.js's prelude
+/// load and the Code tool's lint skip compiling it (a prelude.ys that isn't
+/// the one this module was built with compiles as before).
+fn register_precompiled_prelude() {
+    static LOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/prelude_load.pre"));
+    static LINT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/prelude_lint.pre"));
+    gay_ys_host::gay_ys_front::precompiled::register(LOAD);
+    gay_ys_host::gay_ys_front::precompiled::register(LINT);
+}
+
 #[wasm_bindgen]
 impl YsInstance {
     #[wasm_bindgen(constructor)]
     pub fn new() -> YsInstance {
+        register_precompiled_prelude();
         gay_ys::eval::set_clock(clock);
         gay_ys::eval::set_profile_clock(fine_clock);
         if gay_ys::mem::limit().is_none() {
@@ -380,6 +391,7 @@ const PACKAGES_LINT: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "
 /// engine's prelude (crates/gay-ys-host/src/code.rs).
 #[wasm_bindgen]
 pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
+    register_precompiled_prelude();
     // A rule function's time limit (crates/gay-ys-host/src/rulefns.rs) needs the clock.
     gay_ys::eval::set_clock(clock);
     answer((|| {

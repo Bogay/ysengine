@@ -28,7 +28,17 @@ fn later(stage: Stage, message: String) -> Error {
 }
 
 /// Compile YS source to Clojure text with byte-offset source spans, one block per YAML document.
+/// A source the engine compiled when it was built ([`crate::precompiled`])
+/// comes back without compiling.
 pub fn compile_blocks_mapped(src: &str) -> Result<Vec<MappedBlock>, Error> {
+    if let Some(blocks) = crate::precompiled::lookup(src) {
+        return Ok(blocks);
+    }
+    compile_uncached(src)
+}
+
+/// [`compile_blocks_mapped`] without looking in [`crate::precompiled`].
+pub(crate) fn compile_uncached(src: &str) -> Result<Vec<MappedBlock>, Error> {
     let groups = documents(parse(src)?);
     let n = groups.len();
     let mut ctx = Ctx::default();

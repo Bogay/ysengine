@@ -3,13 +3,16 @@
 //! shared with crates/game-core), and lists the
 //! editor game's files (`editor/main.ys`, `editor/src/*.ys`, `editor/assets/`) for
 //! `gay edit` to embed (`editor_files.rs`). It also writes the
-//! third-party notices for this build (`notices.txt`, see `build/notices.rs`).
+//! third-party notices for this build (`notices.txt`, see `build/notices.rs`),
+//! and the prelude compiled ahead of time (`build/precompile.rs`).
 
 use std::{env, fs, path::Path};
 
 fn main() {
     let root = std::path::PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     prelude::write(&root, true);
+    let out = std::path::PathBuf::from(env::var("OUT_DIR").unwrap());
+    precompile::write(&fs::read_to_string(out.join("prelude.ys")).unwrap(), true);
     editor_files();
     notices::write();
     git_rev(&root);
@@ -48,6 +51,8 @@ fn git_rev(root: &Path) {
 
 #[path = "build/notices.rs"]
 mod notices;
+#[path = "build/precompile.rs"]
+mod precompile;
 #[path = "build/prelude.rs"]
 mod prelude;
 

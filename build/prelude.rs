@@ -15,6 +15,17 @@ use std::{env, fs, path::Path};
 
 /// `root` is the repository (where src/ and docs/ are).
 pub fn write(root: &Path, guides: bool) {
+    let (out, files) = joined(root);
+    let dest = Path::new(&env::var("OUT_DIR").unwrap()).join("prelude.ys");
+    fs::write(dest, out).unwrap();
+    docs(root, &files, guides);
+    modules(root);
+    packages(root);
+    plugin_docs(root, guides);
+}
+
+/// The prelude modules joined (each ending in a newline), and their paths in order.
+pub fn joined(root: &Path) -> (String, Vec<std::path::PathBuf>) {
     let dir = root.join("src/prelude");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files: Vec<_> = fs::read_dir(&dir)
@@ -32,12 +43,7 @@ pub fn write(root: &Path, guides: bool) {
             out.push('\n');
         }
     }
-    let dest = Path::new(&env::var("OUT_DIR").unwrap()).join("prelude.ys");
-    fs::write(dest, out).unwrap();
-    docs(root, &files, guides);
-    modules(root);
-    packages(root);
-    plugin_docs(root, guides);
+    (out, files)
 }
 
 /// Each built-in plugin's README.md and guide (`docs/plugins/<name>.md`), as

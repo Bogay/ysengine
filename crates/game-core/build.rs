@@ -12,5 +12,10 @@ fn main() {
     let notices = root.join("notices.yaml");
     println!("cargo:rerun-if-changed={}", notices.display());
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    // No prelude compiled ahead of time (build/precompile.rs): src/game.rs
+    // registers nothing for empty files.
+    for f in ["prelude_load.pre", "prelude_lint.pre"] {
+        std::fs::write(out.join(f), []).unwrap();
+    }
     std::fs::copy(&notices, out.join("notices.yaml")).unwrap();
 }

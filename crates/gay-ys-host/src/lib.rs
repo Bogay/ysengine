@@ -23,6 +23,9 @@ pub mod ui_ids;
 use serde_json::Value as Json;
 use std::collections::{BTreeSet, HashMap, HashSet};
 pub use gay_ys;
+/// The front end, for a host that registers sources compiled ahead of time
+/// (`gay_ys_front::precompiled`).
+pub use gay_ys_front;
 use gay_ys::value::{from_json, to_json};
 
 /// One runtime instance: its own names, kept between calls (as libys keeps

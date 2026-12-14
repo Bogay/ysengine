@@ -104,7 +104,9 @@ second pass is skipped where it would change nothing. Forms are
 reference-counted so the stages share subtrees. The whole prelude (35 files,
 337 KB) compiles in about 50 ms and the whole repo (1.1 MB) in about 400 ms on
 a cloud container; libys spends about 1.9 s compiling the prelude.
-`cargo run --release --example bench -- FILE...` times it.
+`cargo run --release --example bench -- FILE...` times it. (By 2026-12 the prelude
+was about 730 KB and took about 0.3 s, so the engine now compiles it at build time
+and registers the result with [`precompiled`](src/precompiled.rs).)
 
 The crate builds natively and for `wasm32-unknown-unknown`, and needs only the
 `regex` crate. It is a member of the root Cargo workspace (with ysc and
