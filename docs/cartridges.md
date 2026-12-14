@@ -14,8 +14,8 @@ pack. What exists so far:
 - **Packing** a scene as a cartridge, in the editor or with `gay edit --cmd`
   (this page).
 - **Loading** an asset pack, such as a cartridge, from a URL while a game
-  runs: `http` with `"as" "pack"` ([http](prelude/http.md#asset-packs);
-  desktop for now). Its files are then `pack://<name>/...` and its YAML
+  runs: `http` with `"as" "pack"` ([http](prelude/http.md#asset-packs)),
+  on the desktop and in the browser. Its files are then `pack://<name>/...` and its YAML
   files come in the answer.
 - **Playing** one: the built-in [`cart` plugin](plugins/cart.md)
   (`requires: [cart]`) turns a loaded cartridge into a scene file for

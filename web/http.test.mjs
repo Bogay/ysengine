@@ -30,7 +30,7 @@ await m.default({ module_or_path: await readFile(new URL('gay_engine_web_bg.wasm
 // The module's side, as the page sees it.
 const checked = (e, hosts) => JSON.parse(m.httpCheck(JSON.stringify(e), JSON.stringify(hosts)));
 check('post request', checked({ http: 'POST', id: 'send', url: 'https://h.dev/s', body: { score: 3, name: 'ann' }, headers: { Authorization: 'Bearer x' }, timeout: 2 }, ['h.dev']),
-  { request: { body: '{"name":"ann","score":3}', form: false, headers: [['Authorization', 'Bearer x']], id: 'send', image: null, post: true, secrets: [], timeout: 2, url: 'https://h.dev/s' } });
+  { request: { body: '{"name":"ann","score":3}', form: false, headers: [['Authorization', 'Bearer x']], id: 'send', image: null, pack: null, post: true, secrets: [], timeout: 2, url: 'https://h.dev/s' } });
 // A "form" post (#682): urlencoded fields, sent with that content type.
 const form = checked({ http: 'post', id: 'f', url: 'https://h.dev/t', form: { code: 'a b&c', n: 2 } }, ['h.dev']).request;
 check('form request', [form.form, form.body], [true, 'code=a+b%26c&n=2']);
@@ -71,6 +71,32 @@ check('image answer', pic, { ok: true, status: 200, image: 'tile', size: [1, 1] 
 check('image bytes to the renderer', pics, [[200, 'tile', [137, 80, 78, 71]]]);
 check('image accept header', asked.at(-1).headers.accept, 'image/png,image/jpeg');
 has('no renderer, no image', (await send(m, { id: 't', post: false, url: 'https://h.dev/t.png', headers: [], timeout: 1, image: 'tile' }, imageFetch)).error, 'no renderer');
+
+// "as" "pack": the bytes go to the page's pack handler; the engine checks
+// them (httpPack, src/pack_check.rs) and hands back the files to serve.
+check('pack request', checked({ http: 'get', id: 'c', url: 'https://h.dev/c.gay', as: 'pack', name: 'note' }, ['h.dev']).request.pack, { hash: null, name: 'note' });
+const gay = new Uint8Array(await readFile(new URL('../examples/server/cart-shelf/test/note.gay', import.meta.url)));
+const packs = [];
+const packFetch = async (url, init) => {
+  asked.push({ url, ...init, signal: undefined });
+  return { status: 200, headers: new Map(), arrayBuffer: async () => gay.buffer.slice(gay.byteOffset, gay.byteOffset + gay.length) };
+};
+const cart = await send(m, { id: 'c', post: false, url: 'https://h.dev/c.gay', headers: [], timeout: 1, pack: { name: 'note', hash: null } }, packFetch, null,
+  async (status, name, hash, bytes) => {
+    const out = m.httpPack(status, name, hash, bytes);
+    packs.push(out.files.map(([p]) => p));
+    return out.answer;
+  });
+check('pack answer', [cart.ok, cart.pack, typeof cart.hash], [true, 'note', 'string']);
+check('pack files', packs[0].some((p) => p.startsWith('assets/')), true);
+check('pack accept header', asked.at(-1).headers.accept, 'application/zip,application/octet-stream');
+const pinned = JSON.parse(m.httpPack(200, 'note', 'sha256-nope', gay).answer);
+has('pinned hash', pinned.error, 'its hash is');
+const junk = m.httpPack(200, 'note', undefined, new Uint8Array([1, 2, 3]));
+has('not a .gay', JSON.parse(junk.answer).error, 'not a .gay');
+check('no files when it fails', junk.files.length, 0);
+check('an error status', JSON.parse(m.httpPack(404, 'note', undefined, new TextEncoder().encode('gone')).answer).ok, false);
+has('no pack handler', (await send(m, { id: 'c', post: false, url: 'https://h.dev/c.gay', headers: [], timeout: 1, pack: { name: 'note', hash: null } }, packFetch)).error, 'no packs');
 
 // The game's requests: a refused one answers in the next input, a sent one
 // in the first input after its response, and a restart forgets them.

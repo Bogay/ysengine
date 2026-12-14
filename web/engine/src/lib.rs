@@ -88,6 +88,13 @@ mod plugin_manifest;
 mod pack_exports;
 #[path = "../../../src/pack_override.rs"]
 mod pack_override;
+// Asset packs a game loads while it runs (http "as" "pack"): checked as
+// on the desktop, their files handed to the page (http.rs httpPack).
+#[path = "../../../src/package.rs"]
+#[allow(dead_code)]
+mod package;
+#[path = "../../../src/pack_check.rs"]
+mod pack_check;
 
 mod audio;
 mod fs;

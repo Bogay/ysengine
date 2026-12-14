@@ -496,7 +496,36 @@ export class Game {
     this.http = new Http(undefined, undefined, (status, name, bytes) => {
       if (!this.renderer) return JSON.stringify({ ok: false, status: 0, error: 'http: this page draws no images (no renderer)' });
       return this.renderer.addImage(status, name, bytes);
-    });
+    }, (status, name, hash, bytes) => this.loadPack(status, name, hash, bytes));
+    // Asset packs loaded with http "as" "pack": name -> {hash, urls: Map
+    // assets path -> blob: URL}, read by assetUrl before the game's own
+    // packages (src/packs.rs mount). They last until the page closes.
+    this.runtimePacks = new Map();
+  }
+
+  /** Check an `"as" "pack"` response in the engine (src/pack_check.rs, the
+   *  desktop's check) and serve its files as pack://<name>/...: the game's
+   *  answer as JSON text. A name the game already has a package of is
+   *  refused, as on the desktop (src/runtime_packs.rs mount). */
+  async loadPack(status, name, hash, bytes) {
+    const mine = this.runtimePacks.get(name);
+    if (!mine && status >= 200 && status < 300 && this.assetUrl(`pack://${name}/x`)) {
+      return JSON.stringify({ ok: false, status, error: `http: the pack: pack://${name}/ is already one of the game's packages: load the pack by another name` });
+    }
+    const out = (await loadEngine()).httpPack(status, name, hash, bytes);
+    const answer = JSON.parse(out.answer);
+    if (!answer.ok) return out.answer;
+    if (mine?.hash === answer.hash) return out.answer;
+    const urls = new Map();
+    for (const [path, b] of out.files) {
+      if (!path.startsWith('assets/')) continue;
+      urls.set(path.slice('assets/'.length), URL.createObjectURL(new Blob([b])));
+    }
+    for (const u of mine?.urls.values() ?? []) URL.revokeObjectURL(u);
+    this.runtimePacks.set(name, { hash: answer.hash, urls });
+    // Files drawn from the old copy of this pack are stale now.
+    if (mine) this.assetsChanged?.();
+    return out.answer;
   }
 
   async init() {
@@ -535,6 +564,14 @@ export class Game {
       }
     } else moved = over;
     file = moved;
+    // A pack loaded at run time (loadPack) comes first, as on the desktop.
+    const run = /^pack:\/\/([^/]+)\/(.+)$/.exec(file);
+    const mounted = run && this.runtimePacks?.get(run[1]);
+    if (mounted) {
+      const url = mounted.urls.get(run[2]);
+      // A file the pack doesn't have: a URL that answers 404, so it draws as missing.
+      return new URL(url ?? `plugins/${run[1]}/assets/${run[2]}`, this.gameUrl);
+    }
     const dir = packDir(file, [...(this.sources ?? []), ...(this.pluginManifests ?? [])].map((f) => f.name));
     // A file the studio has as bytes of its own (a zip it opened): its blob: URL.
     if (dir === undefined) return new URL(this.fileUrls?.get(`assets/${file}`) ?? `assets/${file}`, this.gameUrl);

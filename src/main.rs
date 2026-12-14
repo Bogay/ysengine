@@ -74,6 +74,7 @@ mod pack_override;
 mod packs;
 mod package;
 mod pkg;
+mod pack_check;
 mod runtime_packs;
 mod registry;
 mod netcode;
