@@ -23,6 +23,7 @@ pub mod compose;
 mod construct;
 pub mod events;
 pub mod form;
+pub mod precompiled;
 mod re;
 mod reader;
 mod refs;

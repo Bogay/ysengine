@@ -114,6 +114,8 @@ windows-native-keyring-store = { version = "1.1", optional = true, default-featu
 windows = { version = "0.62", optional = true, features = ["Data_Xml_Dom", "Foundation", "Foundation_Collections", "UI_Notifications", "Win32_Foundation", "Win32_System_Registry"] }
 
 [build-dependencies]
+# build/precompile.rs compiles the prelude once, at build time.
+gay-ys-front = { path = "crates/gay-ys-front" }
 # build/notices.rs renders notices.yaml, and regenerates it from cargo metadata output.
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml_ng = "0.10"

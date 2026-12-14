@@ -31,6 +31,20 @@ use gay_ys_host::gay_ys::value::{to_json as ysc_to_json, Value as YscValue};
 
 /// `src/prelude/*.ys`, joined in file-name order by build.rs.
 pub const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
+
+/// The prelude as build/precompile.rs compiled it, for the two sources the
+/// engine compiles it as (the load here and the lint's prelude.ys).
+static PRELUDE_LOAD_PRE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/prelude_load.pre"));
+static PRELUDE_LINT_PRE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/prelude_lint.pre"));
+
+/// Hand the precompiled prelude to the YS front end (again does nothing), so
+/// loading, reloading and linting a game don't compile the prelude again
+/// (gay-ys-front `precompiled`).
+pub fn register_precompiled_prelude() {
+    gay_ys_host::gay_ys_front::precompiled::register(PRELUDE_LOAD_PRE);
+    gay_ys_host::gay_ys_front::precompiled::register(PRELUDE_LINT_PRE);
+}
+
 /// The built-in plugins (`plugins/<name>/`, build/prelude.rs): (name, file,
 /// text) for each one's `.ys` files and `plugin.yaml`. A game loads one when
 /// its config's `requires:` names it (docs/plugins.md, "Built-in plugins").
@@ -3921,6 +3935,15 @@ bx-walk =: \(_ != "#")
         game.start();
         game.update(&input());
         assert!(!game.has_load_requests());
+    }
+
+    #[test]
+    fn the_precompiled_prelude_is_this_prelude_compiled() {
+        // The sources the load (load_source_inner) and the lint's prelude.ys
+        // (gay-ys-host code.rs analyze_file) compile, as build/precompile.rs wrote them.
+        use gay_ys_host::gay_ys_front::precompiled::matches;
+        assert!(matches(PRELUDE_LOAD_PRE, &format!("!ys-0\n{PRELUDE}=>: nil\n")));
+        assert!(matches(PRELUDE_LINT_PRE, &format!("!ys-0\n{PRELUDE}")));
     }
 
     /// A hot reload takes new config values, except start-only keys

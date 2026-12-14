@@ -13,6 +13,8 @@ crate-type = ["cdylib"]
 path = "src/lib.rs"
 
 [build-dependencies]
+# build/precompile.rs compiles the prelude once, at build time.
+gay-ys-front = { path = "../../crates/gay-ys-front" }
 # build.rs: the third-party notices, made again with an app's own plugins (build/notices.rs).
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml_ng = "0.10"
