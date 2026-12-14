@@ -2751,11 +2751,22 @@ fn main() -> Result<()> {
         (None, None, "run" | "replay" | "edit") => game::set_player_locales(game::system_locales()),
         _ => {}
     }
-    if matches!(args.cmd.as_str(), "run" | "test" | "shot") {
-        for w in files::load_findings(&args.dir) {
-            eprintln!("{w}");
+    // The load-time lint (the correctness and shadow rules) runs beside the
+    // load on its own thread: it prints when done, and shot and test wait
+    // for it before they return.
+    let lint = matches!(args.cmd.as_str(), "run" | "test" | "shot").then(|| {
+        let dir = args.dir.clone();
+        std::thread::Builder::new().name("load-lint".into()).stack_size(64 << 20).spawn(move || {
+            for w in files::load_findings(&dir) {
+                eprintln!("{w}");
+            }
+        })
+    });
+    let wait_lint = || {
+        if let Some(Ok(h)) = lint {
+            let _ = h.join();
         }
-    }
+    };
     match args.cmd.as_str() {
         "edit" if args.cmds.is_some() => {
             let root = edit_root(&args)?;
@@ -2763,7 +2774,11 @@ fn main() -> Result<()> {
             editcmd::run(args, cmds, root)
         }
         "run" | "replay" | "edit" => run_window(args, false),
-        "shot" => shot(args),
+        "shot" => {
+            let r = shot(args);
+            wait_lint();
+            r
+        }
         "movie" => {
             let out = args.out.clone().context("movie needs --out DIR|FILE.gif|FILE.mp4")?;
             let mut h = Headless::open(&args)?;
@@ -2776,7 +2791,9 @@ fn main() -> Result<()> {
             vfxstrip::run(&args.dir, &name, &out, &args.strip, args.seed, args.vfx_quality)
         }
         "test" => {
-            if !testrun::run(&args.dir, args.filter.as_deref())? {
+            let passed = testrun::run(&args.dir, args.filter.as_deref());
+            wait_lint();
+            if !passed? {
                 std::process::exit(1);
             }
             Ok(())
