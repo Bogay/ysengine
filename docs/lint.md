@@ -21,7 +21,9 @@ column, the level, the rule and the message. It checks a game's `main.ys`, `src/
 prelude and the packages `app.yaml` requires.
 
 `run`, `test` and `shot` print what the `correctness` rules find (and the `shadow` warnings) when
-they load a game, so a name nothing defines shows before the line that uses it runs.
+they load a game. The check runs on its own thread beside the load, so the game starts
+without waiting for it and its lines can come just after the game's first output (`shot`
+and `test` wait for it before they finish).
 
 ## Rules and groups
 
