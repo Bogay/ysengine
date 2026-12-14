@@ -3937,8 +3937,6 @@ bx-walk =: \(_ != "#")
         assert!(!game.has_load_requests());
     }
 
-    /// A hot reload takes new config values, except start-only keys
-    /// (config_keys.rs), which keep the ones the game started with.
     #[test]
     fn the_precompiled_prelude_is_this_prelude_compiled() {
         // The sources the load (load_source_inner) and the lint's prelude.ys
@@ -3948,6 +3946,8 @@ bx-walk =: \(_ != "#")
         assert!(matches(PRELUDE_LINT_PRE, &format!("!ys-0\n{PRELUDE}")));
     }
 
+    /// A hot reload takes new config values, except start-only keys
+    /// (config_keys.rs), which keep the ones the game started with.
     #[test]
     fn start_only_config_keys_outlast_a_hot_reload() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
