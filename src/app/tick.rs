@@ -201,6 +201,8 @@ impl App {
                     println!("[pack-forget] not done: a sandboxed game can't remove kept packs");
                 } else if let Some(hash) = e["pack-forget"].as_str().filter(|h| self.launches.runs_from(h)) {
                     println!("[pack-forget] not done: {hash} runs a game this one launched; forget it once it ends");
+                } else if let Some(hash) = e["pack-forget"].as_str().filter(|h| runtime_packs::kept_game(h).is_some_and(|d| self.hosts.runs_from(&d))) {
+                    println!("[pack-forget] not done: {hash} runs a game this one hosts; forget it once it is closed");
                 } else {
                     runtime_packs::forget(&self.game.dir, e);
                 }

@@ -49,6 +49,7 @@ mod capabilities;
 mod game;
 mod host;
 mod host_input;
+mod host_pack;
 mod http;
 mod input;
 mod launch;

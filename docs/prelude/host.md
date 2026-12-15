@@ -51,6 +51,9 @@ Each names the game by an `id` you pick.
   loop?)" with the file and line, and the game stays stopped until a
   `host-restart`. On the desktop your game never freezes meanwhile; in the
   browser hosted games run on the page, so it stalls for up to the limit.
+- `host-open-pack(id hash [allow opts])` opens a game package your game
+  downloaded, in place of a folder: see
+  [Games from game packages](#games-from-game-packages).
 - `host-restart(id [opts])` runs its `init` again, with new `"scenes"` /
   `"prefabs"` if `opts` has them (else the last ones). New `"files"` replace the
   ones it had and run as a fresh program (its kept states go); a runaway
@@ -171,6 +174,42 @@ defn update(s in):
 
 Messages are part of the input on both sides, so recordings and replays
 keep them.
+
+## Games from game packages
+
+A hub can host worlds it downloads, not only folders of its own: get the
+package with `http` (`"as" "pack" "game" true`, see
+[http](http.md#game-packages)), then open it by the answer's hash.
+
+```yaml
+defn init(env):
+  fx:
+    hash-map("globals" hash-map("items" vector()))
+    hash-map("http" "get" "id" "forest" "url" "https://shelf.example.org/forest.gay" "as" "pack" "name" "forest" "game" true)
+
+defn update(s in):
+  a =: http-answer(in "forest")
+  if http-ok?(in "forest"):
+    then: fx(s host-open-pack("forest" a.hash vector("http=api.example.org"))
+             host-send("forest" hash-map("globals" s.globals)) host-play("forest"))
+    else: s
+```
+
+- Only a game package this game loaded can be opened this way (kept on this
+  machine), never a path: the same rule as
+  [`launch`](../sharing.md#launching-games), which runs one in a window of
+  its own instead.
+- Its process runs [sandboxed](../sharing.md#sandboxed-runs)
+  (`gay host <kept folder> --sandboxed --allow ...`) with only what
+  `allow` lists: `["net" "notify" "http=HOST"]` words, or `"all"`. Nothing
+  by default. Its saves stay in memory, as every hosted game's do.
+- `pack-forget` keeps a package that a hosted game still runs from: forget
+  it once the game is closed.
+- A sandboxed game can't open game packages, and the games it hosts from
+  its own folder run in its sandbox too (their processes get the same
+  `--sandboxed --allow`).
+- Desktop only for now: the browser keeps a game package only as the page's
+  blob URLs, which hosted games don't open yet.
 
 ### Slow and stuck games
 
