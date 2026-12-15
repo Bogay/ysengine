@@ -432,9 +432,7 @@ mod tests {
         assert_eq!((k["signature"].clone(), k["game"]["title"].as_str()), (v["signature"].clone(), Some("Farm")));
         assert!(kept_answer(&ask(None)).is_none() && kept_answer(&ask(Some("sha256-other"))).is_none());
         // A kept file changed: downloaded again.
-        std::fs::write(dir.join("main.ys"), b"!ys-0
-# changed
-").unwrap();
+        std::fs::write(dir.join("main.ys"), b"!ys-0\n# changed\n").unwrap();
         assert!(kept_answer(&ask(Some(&hash))).is_none());
         // Again: the same folder, nothing left over.
         assert_eq!(keep_game(&mut b.as_slice(), &a, 200)["ok"], true);
