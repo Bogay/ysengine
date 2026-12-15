@@ -3,12 +3,17 @@
 # code aside) may have more than LIMIT lines, except the ones listed in
 # scripts/file-sizes.txt, which may not grow past the number written there.
 #
+# A line of the list is `LINES PATH`, or `LINES PATH  # why` for an exception: a file
+# that is one thing and reads better whole (a parser's state machine, say). An exception's
+# number may be raised in a pull request that says why. A line without a reason is a file
+# waiting to be split: its number only goes down.
+#
 #   scripts/file-sizes.sh            # check; exits 1 on a file over its limit
 #   scripts/file-sizes.sh --update   # lower the listed numbers to the files' sizes now
 #                                    # and drop the entries that are back under LIMIT
 #
-# A file over its limit wants splitting by topic (a folder module in Rust, more numbered
-# files in the prelude), not a bigger number in the list. The list only ever shrinks.
+# A file over its limit usually wants splitting by topic (a folder module in Rust, more
+# numbered files in the prelude). A new exception gets a line with its reason.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -22,10 +27,11 @@ case "${1:-}" in
   *) echo "unknown argument: $1" >&2; exit 2 ;;
 esac
 
-declare -A allowed=()
-while read -r n path; do
+declare -A allowed=() why=()
+while read -r n path rest; do
   [ -z "${n:-}" ] || [ "${n:0:1}" = "#" ] && continue
   allowed[$path]=$n
+  why[$path]=$rest
 done <"$list"
 
 declare -A size=()
@@ -42,7 +48,7 @@ if [ $update = 1 ]; then
       n=${size[$path]:-0}
       [ "$n" -gt $LIMIT ] || continue
       [ "$n" -lt "${allowed[$path]}" ] || n=${allowed[$path]}
-      echo "$n $path"
+      echo "$n $path${why[$path]:+  ${why[$path]}}"
     done | sort -k2
   } >"$list.new" && mv "$list.new" "$list"
   echo "updated $list"
@@ -54,11 +60,15 @@ for path in "${!size[@]}"; do
   n=${size[$path]}
   if [ -n "${allowed[$path]:-}" ]; then
     if [ "$n" -gt "${allowed[$path]}" ]; then
-      echo "$path: $n lines, more than the ${allowed[$path]} allowed in $list: split it rather than raise the number"
+      if [ -n "${why[$path]}" ]; then
+        echo "$path: $n lines, more than the ${allowed[$path]} allowed in $list (an exception: ${why[$path]#\# }); raise its number in the list if it still reads better whole, and say why in the pull request"
+      else
+        echo "$path: $n lines, more than the ${allowed[$path]} allowed in $list: split it, or make it an exception (\`LINES PATH  # why\`) if it is one thing that reads better whole"
+      fi
       bad=1
     fi
   elif [ "$n" -gt $LIMIT ]; then
-    echo "$path: $n lines, over the $LIMIT-line limit: split it by topic"
+    echo "$path: $n lines, over the $LIMIT-line limit: split it by topic, or list it in $list with a reason (\`LINES PATH  # why\`) if it is one thing that reads better whole"
     bad=1
   fi
 done
@@ -69,5 +79,5 @@ for path in "${!allowed[@]}"; do
     bad=1
   fi
 done
-[ $bad = 0 ] && echo "every code file is within its limit (${#allowed[@]} older files listed in $list)"
+[ $bad = 0 ] && echo "every code file is within its limit (${#allowed[@]} bigger files listed in $list)"
 exit $bad

@@ -1,8 +1,9 @@
-# Code files that were over scripts/file-sizes.sh's 1500-line limit when the check came in
-# (2026-12-15), with the most lines each may have. Numbers only go down: split a file rather
-# than raise its number, and run scripts/file-sizes.sh --update after a split.
+# Code files over scripts/file-sizes.sh's 1500-line limit, with the most lines each may have.
+# `LINES PATH` is a file waiting to be split (the 2026-12-15 review): its number only goes
+# down (scripts/file-sizes.sh --update after a split). `LINES PATH  # why` is an exception,
+# one thing that reads better whole: its number may go up in a pull request that says why.
 2086 crates/gay-table/src/lib.rs
-2464 crates/gay-ys-front/src/yaml.rs
+2464 crates/gay-ys-front/src/yaml.rs  # the YAML scanner and parser: one state machine
 2156 crates/gay-ys-host/src/code.rs
 3508 crates/gay-ys/src/core.rs
 2123 crates/gay-ys/src/eval.rs

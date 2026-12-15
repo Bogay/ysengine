@@ -26,11 +26,14 @@ scripts/check.sh --full    # also every game and the editor, debug-checked Rust 
                            # Miri, browser e2e
 ```
 
-- The first step, `file-sizes`, fails when a code file goes over 1500 lines or one of the
-  older big files in `scripts/file-sizes.txt` grows. Don't raise the number: move the new
+- The first step, `file-sizes`, fails when a code file goes over 1500 lines or a file in
+  `scripts/file-sizes.txt` grows past its number. Usually the answer is to move the new
   code, or the part of the file it belongs with, into a file of its own (a folder module
-  such as `src/gpu/` in Rust, another numbered file in `src/prelude/`). After a split, run
-  `scripts/file-sizes.sh --update` so the list shrinks with it.
+  such as `src/gpu/` in Rust, another numbered file in `src/prelude/`), then run
+  `scripts/file-sizes.sh --update` so the list shrinks. A file that is one thing and reads
+  better whole (a parser's state machine) can be an exception instead: its line in the
+  list has a reason (`LINES PATH  # why`), and its number may go up when the pull request
+  says why. Don't raise the number of a line without a reason; those are waiting to be split.
 - When the change adds a new file, put it where its neighbours by topic are, not at the
   top of `src/` or `web/`; and keep new features out of the engine core when a YS package
   or a plugin (`plugins/`, `crates/gay-*`) can carry them.
