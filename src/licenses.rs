@@ -118,7 +118,7 @@ mod tests {
         let deps = direct_dependencies();
         assert!(deps.len() > 20, "found {} dependencies", deps.len());
         for dep in deps {
-            assert!(listed.contains(&dep.as_str()), "{dep} is not in notices.yaml (run scripts/notices.sh)");
+            assert!(listed.contains(&dep.as_str()), "{dep} is not in notices.yaml (run just notices)");
         }
         for k in ["name", "version", "license", "repository", "files"] {
             assert!(!crates[0][k].is_null(), "crate entries have {k}");
