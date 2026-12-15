@@ -302,6 +302,12 @@ pub fn opened_answer(name: &str, bytes: Vec<u8>, as_: Option<&str>) -> Result<Va
     Ok(a)
 }
 
+/// The answer to an `open-file` `"as" "file"`: the file's name, the handle
+/// an `http` upload sends it by, and its size. Its bytes stay out of the game.
+pub fn picked_answer(name: &str, handle: &str, size: u64) -> Value {
+    json!({ "name": name, "file": handle, "size": size })
+}
+
 /// A checked request: what to do, and where.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
@@ -465,7 +471,11 @@ fn dialog(op: &str, path: &str, r: &Value, rules: &Rules) -> Result<Request, Str
         }
         _ => {
             let accept = accept_list(r.get("accept"))?;
-            let as_ = r.get("as").and_then(Value::as_str).map(str::to_string);
+            let as_ = match r.get("as") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(a)) if matches!(a.as_str(), "text" | "yaml" | "json" | "image" | "file") => Some(a.clone()),
+                Some(other) => return Err(format!("open-file: as is text, yaml, json, image or file, not {other}")),
+            };
             Ok(Request { op: Op::OpenFile { accept, as_ }, path: String::new(), at: root, shown: ".".into() })
         }
     }
@@ -721,6 +731,7 @@ mod tests {
             (json!({"fs": "offer", "path": "engine://notices.yaml"}), "engine's file"),
             (json!({"fs": "open-file", "accept": "yaml"}), "must be a list"),
             (json!({"fs": "open-file", "accept": ["yaml"]}), "extensions like"),
+            (json!({"fs": "open-file", "as": "bytes"}), "text, yaml, json, image or file"),
         ] {
             let e = err(r.clone(), &ALL);
             assert!(e.contains(why), "{r}: {e}");

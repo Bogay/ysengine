@@ -27,6 +27,30 @@ defn http-image(id url name headers=nil):
   r =: hash-map("http" "get" "id" id "url" url "as" "image" "name" name)
   =>: if(headers assoc(r "headers" headers) r)
 
+# POST a file the player picked as the whole body: file is the handle that
+# fs-open-file(id accept "file") answered (fs-file(in id)). type is its
+# content type ("image/png"); without it the file's name decides.
+#   http-upload("up" "https://media.example.com/api/media" fs-file(in "pick"))
+defn http-upload(id url file type=nil headers=nil):
+  r =: hash-map("http" "post" "id" id "url" url "file" file)
+  r2 =: if(type assoc(r "type" type) r)
+  =>: if(headers assoc(r2 "headers" headers) r2)
+
+# POST fields as multipart/form-data, as an HTML form with a file input
+# does. A field is text, a number, true/false, or http-file(handle) for a
+# picked file; a list sends the field once per item.
+#   http-multipart("up" url {"title" s.title "photo" http-file(fs-file(in "pick"))})
+defn http-multipart(id url fields headers=nil):
+  r =: hash-map("http" "post" "id" id "url" url "multipart" fields)
+  =>: if(headers assoc(r "headers" headers) r)
+
+# A multipart field for a picked file, sent under name (else its own name)
+# as type (else its name's type).
+defn http-file(file name=nil type=nil):
+  f =: hash-map("file" file)
+  f2 =: if(name assoc(f "name" name) f)
+  =>: if(type assoc(f2 "type" type) f2)
+
 # Forget an image fetched with http-image, so a cache of them stays bounded.
 defn image-drop(name): hash-map("image-drop" name)
 

@@ -20,6 +20,7 @@ globalThis.fetch = async (u, init) => {
   return new Response(await readFile(url));
 };
 const { MemoryFolder, Shipped, Watches, fileDialog } = await import('./fs.js');
+const { pickedFile } = await import('./picked.js');
 const { loadEngine } = await import('./wasm.js');
 
 let failed = 0;
@@ -265,6 +266,11 @@ check('shipped missing', /gone\.txt: 404/.test(a.g.error), true);
   const file = { name: 'level.yaml', size: 4, arrayBuffer: async () => new TextEncoder().encode('n: 2').buffer };
   check('open-file reads the pick', await ask({ fs: 'open-file', accept: ['.yaml'], as: 'yaml' }, { document: fakeDoc(file) }), { name: 'level.yaml', data: { n: 2 } });
   check('open-file cancelled', await ask({ fs: 'open-file' }, { document: fakeDoc(null) }), { cancelled: true });
+  // "as" "file": a handle to the File (web/picked.js), not its bytes.
+  const picture = new File([new Uint8Array([1, 2, 3])], 'cat.png', { type: 'image/png' });
+  const handled = await ask({ fs: 'open-file', as: 'file' }, { document: fakeDoc(picture) });
+  check('open-file as file', [handled.name, handled.size, /^file-\d+-[0-9a-f]{8}$/.test(handled.file)], ['cat.png', 3, true]);
+  check('the handle names the File', pickedFile(handled.file) === picture, true);
   check('a bad request', (await ask({ fs: 'save-as', text: 'x' }, plain)).error, 'save-as needs a name to offer, like "level.yaml"');
 }
 

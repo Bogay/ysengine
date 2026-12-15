@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Games upload files the player picks** (#861): `fs-open-file(id accept "file")` answers a handle
+  (`{"name" "file" "size"}`, `fs-file(in id)`) instead of the bytes, and an `http` POST sends it
+  with `"file" handle` (the whole body, `http-upload`) or `"multipart" {name value}`
+  (multipart/form-data with text fields and `http-file(handle)` files, `http-multipart`), up to
+  64 MB a file, on the desktop and in the browser ([docs/prelude/http.md](docs/prelude/http.md#uploading-files)).
+  `open-file` now refuses an unknown `as`.
+
 - **Cartridges**: a scene and every file it uses as one `.gay`, loaded and played while a game
   runs ([docs/cartridges.md](docs/cartridges.md)). The editor's cartridge tool (Tool menu, or
   `{cmd: cart-pack}`) packs one; `http` with `"as" "pack"` loads an asset pack from a URL

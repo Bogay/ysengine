@@ -107,6 +107,7 @@ for files: many of them, YAML or text, listed, read when the game wants them.
 | `{"fs" "save-as" "id" i "name" "board.png" "canvas" c}` | the same, for canvas `c` as a PNG |
 | `{"fs" "offer" "id" i "path" "user://exports/a.svg" ["name" n]}` | the same, for a file the game wrote |
 | `{"fs" "open-file" "id" i "accept" [".yaml"] "as" "yaml"}` | once the player chose: what a read answers, with `"name"`, or `{"cancelled" true}` |
+| `{"fs" "open-file" "id" i "accept" [".png"] "as" "file"}` | once the player chose: `{"name" n "file" handle "size" bytes}`, a handle an http upload sends (see [http](http.md#uploading-files)) |
 
 A map read from YAML or JSON comes with its keys sorted, as `env.data` does.
 With `"ordered" true` (`fs-read-ordered`), every map in it keeps the file's key
@@ -199,7 +200,9 @@ asking them:
   where they choose: an export button.
 - `fs-open-file(id [accept] [as])` asks for a file to open, offering those with the `accept` extensions
   (`[".yaml" ".yml"]`; any when empty), and reads it `as` text, yaml, json or image, as `fs-read` does (up to
-  64 MiB).
+  64 MiB). `as` `"file"` reads nothing: the answer is `{"name" n "file" handle "size" bytes}`, and the handle
+  (`fs-file(in id)`) is what `http-upload` and `http-multipart` send, so a picture or a sound the player picks
+  can go to a backend without its bytes passing through the game ([Uploading files](http.md#uploading-files)).
 
 The answer comes in a later input, once the player chose, so the game keeps running (and drawing) while the
 dialog is open, and a turn-based game gets an update for it. Saved: `{"ok" true "name" "board.yaml"}` (the
@@ -259,6 +262,7 @@ order (a JSON file's own order is not kept).
   `.yaml`/`.yml` as yaml, `.json` as json, `.png` as image (its size) and anything else as text unless `as`
   says otherwise; `fs-write` writes a string as it is, and other data as JSON for
   a `.json` path, else as YAML.
+- `fs-file(in id)` is the handle of a file picked with `fs-open-file(id accept "file")`, or `nil`.
 - `fs-answer(in id)` is the whole answer, or `nil` when this input answers no
   request with that id. `fs-ok?(in id)` is true, false, or `nil` (unanswered);
   `fs-error`, `fs-data`, `fs-text` and `fs-entries` pick out one part (`nil` when

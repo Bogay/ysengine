@@ -192,7 +192,44 @@ pub struct Request {
     /// `"as" "pack"`: the name the asset pack is used by (`pack://<name>/`)
     /// and the hash it must have, if the game gave one.
     pub pack: Option<(String, Option<String>)>,
+    /// A POST body made of files the player picked (`"file"` or
+    /// `"multipart"`), read only as the request goes out.
+    pub upload: Option<Upload>,
 }
+
+/// A POST body from files the player picked with `fs` `open-file` `"as"
+/// "file"`, named by the handle its answer gave (`"file-1-…"`). The bytes
+/// never pass through the game: the platform reads them as the request
+/// leaves (natively src/dialogs.rs `picked`, in the browser web/picked.js).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Upload {
+    /// `"file" handle`: the file is the whole body, sent as `kind` (the
+    /// game's `"type"`), else as its name's type, else octet-stream.
+    File { file: String, kind: Option<String> },
+    /// `"multipart" {name value}`: multipart/form-data, in the map's order.
+    Multipart(Vec<Part>),
+}
+
+/// One field of a multipart body.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    pub name: String,
+    pub value: PartValue,
+}
+
+/// A multipart field's value: text, or a picked file sent under `name`
+/// (else its own name) as `kind` (else its name's type).
+#[derive(Debug, Clone, PartialEq)]
+pub enum PartValue {
+    Text(String),
+    File { file: String, name: Option<String>, kind: Option<String> },
+}
+
+/// The most files one multipart body sends.
+pub const MAX_PARTS: usize = 16;
+
+/// The largest file an upload sends (as large as an `open-file` reads).
+pub const MAX_UPLOAD: u64 = 64 << 20;
 
 /// An `"as" "pack"` response that came back with a 2xx status, before
 /// [`PACK_CHECK`] looks inside it.
@@ -444,7 +481,17 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
         return Err(failed(format!("{at} is not in config() http")));
     }
     let form = e.get("form").filter(|f| !f.is_null());
+    let upload = upload_of(e)?;
+    if upload.is_some() {
+        if !post {
+            return Err(failed("a get sends no file (use post)"));
+        }
+        if form.is_some() || e.get("body").is_some_and(|b| !b.is_null()) {
+            return Err(failed("a post sends one of body, form, file or multipart"));
+        }
+    }
     let body = match (post, e.get("body")) {
+        _ if upload.is_some() => None,
         (false, Some(b)) if !b.is_null() => return Err(failed("a get has no body (use post)")),
         (false, _) if form.is_some() => return Err(failed("a get has no form (use post)")),
         (true, Some(b)) if form.is_some() && !b.is_null() => return Err(failed("a post has a body or a form, not both")),
@@ -522,7 +569,187 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
         }
         Some(other) => return Err(failed(format!("\"as\" is \"image\", \"pack\" or \"body\", not {other}"))),
     }
-    Ok(Request { id, post, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image, pack })
+    Ok(Request { id, post, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image, pack, upload })
+}
+
+/// A picked file's handle, as `open-file` `"as" "file"` answered it.
+fn handle_of(v: &Value, what: &str) -> Result<String, Value> {
+    match v.as_str() {
+        Some(h) if !h.is_empty() && h.len() <= 64 && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') => Ok(h.to_string()),
+        _ => Err(failed(format!("{what} wants the handle an open-file \"as\" \"file\" answered (\"file\" in its answer), not {v}"))),
+    }
+}
+
+/// A content type the game gave (`"type" "image/png"`): one line of
+/// printable text with a `/`.
+fn type_of(v: Option<&Value>, what: &str) -> Result<Option<String>, Value> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(t)) if t.len() <= 128 && t.contains('/') && t.bytes().all(|b| (0x20..0x7f).contains(&b)) => Ok(Some(t.clone())),
+        Some(other) => Err(failed(format!("{what} type wants a content type like \"image/png\", not {other}"))),
+    }
+}
+
+/// The `"file"` or `"multipart"` of a POST, checked (no IO: the handles
+/// are looked up as the request leaves).
+fn upload_of(e: &Value) -> Result<Option<Upload>, Value> {
+    let file = e.get("file").filter(|f| !f.is_null());
+    let multi = e.get("multipart").filter(|f| !f.is_null());
+    match (file, multi) {
+        (None, None) => {
+            if e.get("type").is_some_and(|t| !t.is_null()) {
+                return Err(failed("\"type\" goes with \"file\" (the engine sets a JSON or form body's type itself)"));
+            }
+            Ok(None)
+        }
+        (Some(_), Some(_)) => Err(failed("a post sends one of body, form, file or multipart")),
+        (Some(f), None) => Ok(Some(Upload::File { file: handle_of(f, "file")?, kind: type_of(e.get("type"), "the file's")? })),
+        (None, Some(m)) => {
+            let Value::Object(m) = m else { return Err(failed("multipart wants a map of fields")) };
+            let (mut parts, mut text, mut files) = (Vec::new(), 0, 0);
+            for (k, v) in m {
+                if k.is_empty() || k.chars().any(char::is_control) {
+                    return Err(failed(format!("bad multipart field name {k:?}")));
+                }
+                let list = match v {
+                    Value::Array(items) => items.as_slice(),
+                    one => std::slice::from_ref(one),
+                };
+                for v in list {
+                    let value = match v {
+                        Value::Null => continue,
+                        Value::String(t) => PartValue::Text(t.clone()),
+                        Value::Number(_) | Value::Bool(_) => PartValue::Text(v.to_string()),
+                        Value::Object(o) if o.contains_key("file") => {
+                            if let Some(extra) = o.keys().find(|k| !matches!(k.as_str(), "file" | "name" | "type")) {
+                                return Err(failed(format!("multipart field {k:?}: a file part has file, name and type, not {extra:?}")));
+                            }
+                            let name = match o.get("name") {
+                                None | Some(Value::Null) => None,
+                                Some(Value::String(n)) if !n.is_empty() && n.len() <= 255 && !n.chars().any(char::is_control) => Some(n.clone()),
+                                Some(other) => return Err(failed(format!("multipart field {k:?}: name wants a file name, not {other}"))),
+                            };
+                            files += 1;
+                            PartValue::File { file: handle_of(&o["file"], &format!("multipart field {k:?}"))?, name, kind: type_of(o.get("type"), &format!("multipart field {k:?}:"))? }
+                        }
+                        _ => return Err(failed(format!("multipart field {k:?} wants text, a number, true/false or {{\"file\" handle}}"))),
+                    };
+                    if let PartValue::Text(t) = &value {
+                        text += k.len() + t.len();
+                    }
+                    parts.push(Part { name: k.clone(), value });
+                }
+            }
+            if files > MAX_PARTS {
+                return Err(failed(format!("multipart sends at most {MAX_PARTS} files, not {files}")));
+            }
+            if text > MAX_REQUEST {
+                return Err(failed(format!("multipart's text is {} KB, more than {} KB", text >> 10, MAX_REQUEST >> 10)));
+            }
+            Ok(Some(Upload::Multipart(parts)))
+        }
+    }
+}
+
+/// An upload as JSON, for the browser (web/http.js builds the body):
+/// `{"file" h "type" t}` or `{"multipart" [[name {"text" s}|{"file" h "name" n "type" t}] ...]}`.
+#[allow(dead_code)] // the browser's (web/engine/src/http.rs)
+pub fn upload_json(u: &Upload) -> Value {
+    match u {
+        Upload::File { file, kind } => json!({"file": file, "type": kind}),
+        Upload::Multipart(parts) => json!({"multipart": parts.iter().map(|p| match &p.value {
+            PartValue::Text(t) => json!([p.name, {"text": t}]),
+            PartValue::File { file, name, kind } => json!([p.name, {"file": file, "name": name, "type": kind}]),
+        }).collect::<Vec<_>>()}),
+    }
+}
+
+/// The content type of a file called `name`, by its extension, for an
+/// upload the game gave no `"type"`.
+pub fn guess_type(name: &str) -> &'static str {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "mp3" => "audio/mpeg",
+        "ogg" => "audio/ogg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "zip" | "gay" => "application/zip",
+        "pdf" => "application/pdf",
+        "json" => "application/json",
+        "yaml" | "yml" => "application/yaml",
+        "txt" | "md" => "text/plain",
+        "csv" => "text/csv",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Where a picked file is, by its handle (src/dialogs.rs `picked`, set by
+/// the desktop binary). Unset, uploads fail.
+pub static PICKED: std::sync::OnceLock<fn(&str) -> Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+
+/// A picked file's bytes and name ([`PICKED`]).
+#[cfg(not(target_arch = "wasm32"))]
+fn picked_bytes(handle: &str) -> Result<(Vec<u8>, String), String> {
+    let path = PICKED.get().and_then(|find| find(handle)).ok_or_else(|| format!("no picked file {handle:?} (handles last until the game closes; pick it again with open-file \"as\" \"file\")"))?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let size = std::fs::metadata(&path).map_err(|e| format!("the picked file {name}: {e}"))?.len();
+    if size > MAX_UPLOAD {
+        return Err(format!("the picked file {name} is {} MB, more than {} MB", size >> 20, MAX_UPLOAD >> 20));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("the picked file {name}: {e}"))?;
+    Ok((bytes, name))
+}
+
+/// Reads a picked file by its handle: its bytes and name.
+#[cfg(not(target_arch = "wasm32"))]
+pub type ReadPicked<'a> = &'a dyn Fn(&str) -> Result<(Vec<u8>, String), String>;
+
+/// The body and content type of an upload, its files read now.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn upload_body(u: &Upload, read: ReadPicked<'_>) -> Result<(String, Vec<u8>), String> {
+    match u {
+        Upload::File { file, kind } => {
+            let (bytes, name) = read(file)?;
+            Ok((kind.clone().unwrap_or_else(|| guess_type(&name).to_string()), bytes))
+        }
+        Upload::Multipart(parts) => {
+            use std::hash::{BuildHasher, Hasher};
+            let salt = std::collections::hash_map::RandomState::new().build_hasher().finish();
+            let boundary = format!("----gay-engine-{salt:016x}");
+            // Quotes and line breaks in names are escaped as browsers do.
+            let quote = |s: &str| s.replace('"', "%22").replace('\r', "%0D").replace('\n', "%0A");
+            let mut body = Vec::new();
+            for p in parts {
+                body.extend_from_slice(format!("--{boundary}\r\ncontent-disposition: form-data; name=\"{}\"", quote(&p.name)).as_bytes());
+                match &p.value {
+                    PartValue::Text(t) => {
+                        body.extend_from_slice(b"\r\n\r\n");
+                        body.extend_from_slice(t.as_bytes());
+                    }
+                    PartValue::File { file, name, kind } => {
+                        let (bytes, own) = read(file)?;
+                        let name = name.clone().unwrap_or(own);
+                        let kind = kind.clone().unwrap_or_else(|| guess_type(&name).to_string());
+                        body.extend_from_slice(format!("; filename=\"{}\"\r\ncontent-type: {kind}\r\n\r\n", quote(&name)).as_bytes());
+                        body.extend_from_slice(&bytes);
+                        if body.len() as u64 > MAX_UPLOAD + MAX_REQUEST as u64 {
+                            return Err(format!("the multipart body is more than {} MB", MAX_UPLOAD >> 20));
+                        }
+                    }
+                }
+                body.extend_from_slice(b"\r\n");
+            }
+            body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+            Ok((format!("multipart/form-data; boundary={boundary}"), body))
+        }
+    }
 }
 
 /// `"form" {name value}` as an application/x-www-form-urlencoded body, in
@@ -656,11 +883,22 @@ pub fn send(req: &Request) -> Answer {
         .build()
         .into();
     let result = if req.post {
-        let mut r = agent.post(&req.url).header("accept", "application/json").header("content-type", content_type(req));
+        let upload = match &req.upload {
+            Some(u) => match upload_body(u, &picked_bytes) {
+                Ok(b) => Some(b),
+                Err(e) => return failed(e).into(),
+            },
+            None => None,
+        };
+        let kind = upload.as_ref().map_or(content_type(req), |(k, _)| k.as_str());
+        let mut r = agent.post(&req.url).header("accept", "application/json").header("content-type", kind);
         for (k, v) in &req.headers {
             r = r.header(k, v);
         }
-        r.send(req.body.as_deref().unwrap_or("null"))
+        match &upload {
+            Some((_, bytes)) => r.send(&bytes[..]),
+            None => r.send(req.body.as_deref().unwrap_or("null")),
+        }
     } else {
         let accept = if req.image.is_some() {
             "image/png,image/jpeg"
@@ -1009,6 +1247,107 @@ mod tests {
         assert!(err(json!({"http": "post", "url": "https://h.dev/t", "form": {"a": "1"}, "body": 1}), &["h.dev"]).contains("not both"));
         assert!(err(json!({"http": "post", "url": "https://h.dev/t", "form": {"a": {"b": 1}}}), &["h.dev"]).contains("form field \"a\""));
         assert!(err(json!({"http": "post", "url": "https://h.dev/t", "form": "a=1"}), &["h.dev"]).contains("form wants a map"));
+    }
+
+    #[test]
+    fn uploads_are_checked() {
+        let at = &["h.dev"];
+        let url = "https://h.dev/up";
+        let raw = ok(json!({"http": "post", "url": url, "file": "file-1-ab12cd34", "type": "image/png"}), at);
+        assert_eq!((raw.body.clone(), raw.upload.clone()), (None, Some(Upload::File { file: "file-1-ab12cd34".into(), kind: Some("image/png".into()) })));
+        assert_eq!(upload_json(raw.upload.as_ref().unwrap()), json!({"file": "file-1-ab12cd34", "type": "image/png"}));
+        let m = ok(json!({"http": "post", "url": url, "multipart": {"title": "cat", "n": 2, "skip": null, "tag": ["a", "b"], "photo": {"file": "file-2-00ff00ff", "name": "c.png"}}}), at);
+        let Some(Upload::Multipart(parts)) = &m.upload else { panic!("{m:?}") };
+        let names: Vec<&str> = parts.iter().map(|p| p.name.as_str()).collect();
+        // The engine's maps keep sorted keys, so fields go in that order.
+        assert_eq!(names, ["n", "photo", "tag", "tag", "title"]);
+        assert_eq!(parts[1].value, PartValue::File { file: "file-2-00ff00ff".into(), name: Some("c.png".into()), kind: None });
+        assert_eq!(upload_json(m.upload.as_ref().unwrap())["multipart"][0], json!(["n", {"text": "2"}]));
+        for (e, why) in [
+            (json!({"http": "get", "url": url, "file": "file-1-a"}), "a get sends no file"),
+            (json!({"http": "post", "url": url, "file": "file-1-a", "body": 1}), "one of body, form, file or multipart"),
+            (json!({"http": "post", "url": url, "file": "file-1-a", "multipart": {}}), "one of body, form, file or multipart"),
+            (json!({"http": "post", "url": url, "file": "../etc/passwd"}), "wants the handle"),
+            (json!({"http": "post", "url": url, "file": 3}), "wants the handle"),
+            (json!({"http": "post", "url": url, "file": "file-1-a", "type": "png"}), "content type like"),
+            (json!({"http": "post", "url": url, "file": "file-1-a", "type": "a/b\r\nx: y"}), "content type like"),
+            (json!({"http": "post", "url": url, "body": 1, "type": "image/png"}), "goes with \"file\""),
+            (json!({"http": "post", "url": url, "multipart": "a=1"}), "a map of fields"),
+            (json!({"http": "post", "url": url, "multipart": {"a": {"b": 1}}}), "multipart field \"a\" wants"),
+            (json!({"http": "post", "url": url, "multipart": {"a": {"file": "file-1-a", "size": 1}}}), "not \"size\""),
+            (json!({"http": "post", "url": url, "multipart": {"a": "x".repeat(MAX_REQUEST + 1)}}), "more than 64 KB"),
+            (json!({"http": "post", "url": url, "multipart": {"a": vec![json!({"file": "file-1-a"}); MAX_PARTS + 1]}}), "at most 16 files"),
+        ] {
+            let got = err(e.clone(), at);
+            assert!(got.contains(why), "{e}: {got}");
+        }
+    }
+
+    #[test]
+    fn upload_bodies_are_built_from_the_picked_files() {
+        let read = |h: &str| -> Result<(Vec<u8>, String), String> {
+            match h {
+                "file-1-a" => Ok((vec![0, 255, 1], "cat.PNG".into())),
+                "file-2-b" => Ok((b"hi".to_vec(), "notes".into())),
+                _ => Err(format!("no picked file {h:?}")),
+            }
+        };
+        let (kind, body) = upload_body(&Upload::File { file: "file-1-a".into(), kind: None }, &read).unwrap();
+        assert_eq!((kind.as_str(), body), ("image/png", vec![0, 255, 1]));
+        let (kind, _) = upload_body(&Upload::File { file: "file-2-b".into(), kind: None }, &read).unwrap();
+        assert_eq!(kind, "application/octet-stream");
+        let (kind, _) = upload_body(&Upload::File { file: "file-2-b".into(), kind: Some("text/plain".into()) }, &read).unwrap();
+        assert_eq!(kind, "text/plain");
+        assert!(upload_body(&Upload::File { file: "file-9-z".into(), kind: None }, &read).unwrap_err().contains("no picked file"));
+        let parts = vec![
+            Part { name: "ti\"tle".into(), value: PartValue::Text("a cat".into()) },
+            Part { name: "photo".into(), value: PartValue::File { file: "file-1-a".into(), name: None, kind: None } },
+            Part { name: "doc".into(), value: PartValue::File { file: "file-2-b".into(), name: Some("n.txt".into()), kind: Some("text/markdown".into()) } },
+        ];
+        let (kind, body) = upload_body(&Upload::Multipart(parts), &read).unwrap();
+        let boundary = kind.strip_prefix("multipart/form-data; boundary=").unwrap();
+        let mut want = format!("--{boundary}\r\ncontent-disposition: form-data; name=\"ti%22tle\"\r\n\r\na cat\r\n").into_bytes();
+        want.extend_from_slice(format!("--{boundary}\r\ncontent-disposition: form-data; name=\"photo\"; filename=\"cat.PNG\"\r\ncontent-type: image/png\r\n\r\n").as_bytes());
+        want.extend_from_slice(&[0, 255, 1]);
+        want.extend_from_slice(format!("\r\n--{boundary}\r\ncontent-disposition: form-data; name=\"doc\"; filename=\"n.txt\"\r\ncontent-type: text/markdown\r\n\r\nhi\r\n--{boundary}--\r\n").as_bytes());
+        assert_eq!(String::from_utf8_lossy(&body), String::from_utf8_lossy(&want));
+    }
+
+    /// A file picked with open-file "as" "file" goes out as the body, read
+    /// only as the request leaves; a handle nobody was given fails.
+    #[test]
+    #[cfg(not(server_core))]
+    fn a_live_upload_sends_the_picked_file() {
+        let _ = PICKED.set(crate::dialogs::picked);
+        let dir = std::env::temp_dir().join(format!("gay-upload-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = dir.join("cat.png");
+        std::fs::write(&at, [0x89, b'P', b'N', b'G', 0, 1, 2]).unwrap();
+        let handle = crate::dialogs::pick(&at);
+        let (port, server) = serve_once("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"id\": 42 }");
+        let mut h = Http { live: true, ..Http::default() };
+        let host = format!("127.0.0.1:{port}");
+        let url = format!("http://{host}/media");
+        h.take(vec![json!({"http": "post", "id": "up", "url": url, "file": handle}), json!({"http": "post", "id": "gone", "url": url, "file": "file-0-00000000"})], &allow(&[&host]));
+        h.pump();
+        let got = server.join().unwrap();
+        assert!(got.starts_with("POST /media HTTP/1.1"), "{got}");
+        assert!(got.to_ascii_lowercase().contains("content-type: image/png"), "{got}");
+        assert!(got.ends_with("PNG\0\u{1}\u{2}"), "{got:?}");
+        let start = std::time::Instant::now();
+        let mut answers = Map::new();
+        while answers.len() < 2 {
+            assert!(start.elapsed() < Duration::from_secs(5), "no answer: {answers:?}");
+            let mut input = json!({});
+            h.answer(&mut input);
+            if let Some(Value::Object(m)) = input.get("http") {
+                answers.extend(m.clone());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(answers["up"], json!({"ok": true, "status": 200, "body": {"id": 42}}));
+        assert!(answers["gone"]["error"].as_str().is_some_and(|e| e.contains("no picked file")), "{answers:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

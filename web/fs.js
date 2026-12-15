@@ -18,6 +18,7 @@
 // (OPFS), the game's user/ folder through serve.py, or memory.
 
 import { loadEngine } from './wasm.js';
+import { pick } from './picked.js';
 
 class NotFound extends Error {}
 
@@ -231,6 +232,8 @@ export async function fileDialog(m, folder, req, win = globalThis) {
     if (file.size > MAX_OPEN) {
       return { error: `open-file ${file.name}: ${file.size} bytes is more than the ${MAX_OPEN} an open-file reads` };
     }
+    // "as" "file": a handle to send it by (web/picked.js), not its bytes.
+    if (req.as === 'file') return { name: file.name, file: pick(file), size: file.size };
     return JSON.parse(m.fsOpened(req.as ?? undefined, file.name, new Uint8Array(await file.arrayBuffer())));
   }
   let bytes;

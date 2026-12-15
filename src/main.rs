@@ -2661,6 +2661,7 @@ fn cli_args() -> std::vec::IntoIter<String> {
 
 fn main() -> Result<()> {
     let _ = http::PACK_CHECK.set(runtime_packs::check);
+    let _ = http::PICKED.set(dialogs::picked);
     // Every command that compiles the prelude (load, lint, LSP, doc) skips it.
     game::register_precompiled_prelude();
     // A script's arguments are its own: nothing here reads them.

@@ -10,6 +10,7 @@
 // or a custom header brings).
 
 import { loadEngine } from './wasm.js';
+import { pickedFile } from './picked.js';
 
 export const isHttpEffect = (e) => typeof e?.http === 'string';
 
@@ -30,10 +31,20 @@ export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack 
     if (r.pack && !pack) return failed('this page loads no packs');
     const accept = r.image ? 'image/png,image/jpeg' : r.pack ? 'application/zip,application/octet-stream' : 'application/json';
     const headers = { accept, ...Object.fromEntries(r.headers) };
-    if (r.post) headers['content-type'] = r.form ? 'application/x-www-form-urlencoded' : 'application/json';
+    let body = r.post ? r.body : undefined;
+    if (r.upload) {
+      // Files the player picked, by handle: a Blob body or FormData.
+      const made = uploadBody(r.upload, limits['max-upload']);
+      if (made.error) return failed(made.error);
+      body = made.body;
+      // FormData sets its own multipart type, with the boundary.
+      if (made.type) headers['content-type'] = made.type;
+    } else if (r.post) {
+      headers['content-type'] = r.form ? 'application/x-www-form-urlencoded' : 'application/json';
+    }
     // No cookies, and no redirects: a request never leaves the allowed hosts.
     const resp = await fetchFn(r.url, {
-      method: r.post ? 'POST' : 'GET', headers, body: r.post ? r.body : undefined,
+      method: r.post ? 'POST' : 'GET', headers, body,
       credentials: 'omit', redirect: 'error', signal: ctl.signal, cache: 'no-store',
     });
     const len = Number(resp.headers?.get?.('content-length'));
@@ -58,6 +69,34 @@ export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack 
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The body of a checked upload (src/http.rs upload_json): `{body, type}`
+ *  (no type for FormData, which brings its own), or `{error}` when a handle
+ *  names no picked file or a file is too large. `max` is the largest file. */
+export function uploadBody(u, max, find = pickedFile) {
+  const file = (h) => {
+    const f = find(h);
+    if (!f) return { error: `no picked file ${JSON.stringify(h)} (handles last until the page closes; pick it again with open-file "as" "file")` };
+    if (f.size > max) return { error: `the picked file ${f.name} is ${f.size >> 20} MB, more than ${max >> 20} MB` };
+    return { f };
+  };
+  if (u.file != null) {
+    const { f, error } = file(u.file);
+    if (error) return { error };
+    return { body: f, type: u.type || f.type || 'application/octet-stream' };
+  }
+  const form = new FormData();
+  for (const [name, v] of u.multipart) {
+    if (v.file == null) {
+      form.append(name, v.text);
+      continue;
+    }
+    const { f, error } = file(v.file);
+    if (error) return { error };
+    form.append(name, v.type ? new Blob([f], { type: v.type }) : f, v.name ?? f.name);
+  }
+  return { body: form };
 }
 
 /** One game's requests: checked, out, and answered (src/http.rs Http). */

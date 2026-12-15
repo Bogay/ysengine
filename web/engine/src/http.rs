@@ -18,7 +18,7 @@ fn parse(what: &str, text: &str) -> Result<Value, JsError> {
 /// `{"max-in-flight" n "max-response" bytes "max-image" bytes "max-pack" bytes}`.
 #[wasm_bindgen(js_name = httpLimits)]
 pub fn http_limits() -> String {
-    json!({"max-in-flight": http::MAX_IN_FLIGHT, "max-response": http::MAX_RESPONSE, "max-image": http::MAX_IMAGE, "max-pack": http::MAX_PACK}).to_string()
+    json!({"max-in-flight": http::MAX_IN_FLIGHT, "max-response": http::MAX_RESPONSE, "max-image": http::MAX_IMAGE, "max-pack": http::MAX_PACK, "max-upload": http::MAX_UPLOAD}).to_string()
 }
 
 /// config `http` (JSON text; `null` when it has none): `{"hosts" [..]
@@ -67,6 +67,7 @@ pub fn http_check(effect: &str, allow: &str) -> Result<String, JsError> {
             "timeout": r.timeout.as_secs_f64(),
             "image": r.image,
             "pack": r.pack.as_ref().map(|(name, hash)| json!({"name": name, "hash": hash})),
+            "upload": r.upload.as_ref().map(http::upload_json),
         }}),
         Err(answer) => json!({"id": http::request_id(&e), "answer": answer}),
     }
@@ -92,6 +93,7 @@ pub fn http_fill(request: &str, secrets: &str) -> Result<String, JsError> {
         timeout: std::time::Duration::ZERO,
         image: None,
         pack: None,
+        upload: None,
     };
     Ok(match http::fill_secrets(&mut req, &|n| secrets.get(n).cloned()) {
         Ok(()) => {
