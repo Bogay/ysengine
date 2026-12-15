@@ -423,8 +423,8 @@ impl Os {
 
 /// The newest glibc the Linux engine build shipped with a bundle can start
 /// on everywhere the project supports: the release workflow builds on
-/// Ubuntu 22.04. A binary that needs more is worth a note.
-const RELEASE_GLIBC: (u32, u32) = (2, 35);
+/// ubuntu-latest (24.04; raise this when it moves). A binary that needs more is worth a note.
+const RELEASE_GLIBC: (u32, u32) = (2, 39);
 
 /// The gay-engine binary a desktop bundle ships: this one, or `--engine FILE`.
 struct Engine {
