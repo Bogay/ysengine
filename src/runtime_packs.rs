@@ -345,6 +345,10 @@ mod tests {
 
     /// The kept packs' folder for this test run (one for all tests, which
     /// keep packs of their own hashes), and a fresh folder `name` beside it.
+    /// The tests share the kept packs' folder, and one checks it has no
+    /// downloads left over: they take turns.
+    static TURNS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn home(name: &str) -> (PathBuf, PathBuf) {
         let home = std::env::temp_dir().join(format!("gay-runtime-packs-{}", std::process::id()));
         TEST_BASE.lock().unwrap().get_or_insert_with(|| home.join("kept"));
@@ -371,6 +375,7 @@ mod tests {
 
     #[test]
     fn a_game_package_is_kept_from_disk_with_its_verdict() {
+        let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
         let (_, _) = home("x");
         let main: &[u8] = b"!ys-0\ndefn config(): {}\n";
         let (b, hash) = game_gay(&[("main.ys", main), ("assets/cover.png", b"\x89PNG")], None);
@@ -410,6 +415,7 @@ mod tests {
 
     #[test]
     fn a_signed_game_package_is_verified_by_the_engine() {
+        let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
         let (_, _) = home("y");
         crate::pkg::tests::signing();
         let sign = |id: &'static str| move |hash: &str| crate::pkg::signature_for("farm", Some(&json!({"id": id})), Some("1.2.0"), hash).unwrap();
@@ -431,6 +437,7 @@ mod tests {
 
     #[test]
     fn a_forgotten_pack_goes_once_no_game_uses_it() {
+        let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
         let (home, game) = home("forget");
         let other = home.join("forget-other");
         let (b, hash) = game_gay(&[("main.ys", b"!ys-0\n# forget\n")], None);
@@ -448,6 +455,7 @@ mod tests {
 
     #[test]
     fn a_kept_pack_mounts_and_replays_mount_it_again() {
+        let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
         let (home, game) = home("game");
         std::fs::write(game.join("main.ys"), "!ys-0\n").unwrap();
         let b = gay(&[("assets/hero.png", b"\x89PNG")], "assets");
