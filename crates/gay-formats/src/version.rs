@@ -11,10 +11,9 @@
 //! - `RECORDING_FORMAT` is the format of `--record` files (the `format` key
 //!   of their header line; older recordings have none and are format 1).
 //!
-//! The browser runs this file too: web/engine compiles it with `#[path]`
-//! (`engineVersion`, `checkFormat`, `checkEngine` there), so its `VERSION`
-//! is web/engine's crate version, which scripts/release.sh raises with the
-//! rest. The scene prelude (`scene-format`) has its own copy of the format;
+//! The browser runs this file too (web/engine's `engineVersion`,
+//! `checkFormat`, `checkEngine`). `VERSION` is this crate's version, which
+//! scripts/release.sh raises with every other crate's. The scene prelude (`scene-format`) has its own copy of the format;
 //! a test below keeps them in step.
 
 use anyhow::{bail, Result};
@@ -153,11 +152,9 @@ mod tests {
 
     /// The built-in editor's config names this engine's release line, so
     /// `gay edit` warns only about the game (#646; scripts/release.sh bumps it).
-    // Reads the engine's files: not where gay-server-core includes this file.
-    #[cfg(not(server_core))]
     #[test]
     fn the_editor_names_this_engine() {
-        let ys = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/editor/main.ys")).unwrap();
+        let ys = std::fs::read_to_string(concat!(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), "/editor/main.ys")).unwrap();
         let need = ys.lines().find_map(|l| l.strip_prefix("  engine: ")).expect("editor/main.ys config has engine:");
         let need = need.trim_matches('"');
         assert_eq!(check_engine(Some(&Value::String(need.into()))).unwrap(), None, "editor/main.ys engine: \"{need}\"");
@@ -165,13 +162,11 @@ mod tests {
 
     /// The browser's module has the same version (its VERSION is its own
     /// crate's), and the scene prelude the same format.
-    // Reads the engine's files: not where gay-server-core includes this file.
-    #[cfg(not(server_core))]
     #[test]
     fn web_engine_matches() {
-        let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/web/engine/Cargo.toml")).unwrap();
+        let toml = std::fs::read_to_string(concat!(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), "/web/engine/Cargo.toml")).unwrap();
         assert!(toml.contains(&format!("\nversion = \"{VERSION}\"\n")), "web/engine/Cargo.toml version");
-        let ys = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/prelude/45-scene.ys")).unwrap();
+        let ys = std::fs::read_to_string(concat!(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), "/src/prelude/45-scene.ys")).unwrap();
         assert!(ys.contains(&format!("\nscene-format =: {FILE_FORMAT}\n")), "45-scene.ys scene-format");
     }
 }

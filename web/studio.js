@@ -1091,7 +1091,7 @@ async function copyGame(title) {
 }
 
 /** Open a zip, .gay or .tgz of a game's folder (the engine's own archive
- *  reader, src/data/load_archive.rs): its files become a project of their own,
+ *  reader, crates/gay-formats/src/load_archive.rs): its files become a project of their own,
  *  kept in this browser. */
 async function openArchive(name, bytes) {
   const m = await loadEngine();

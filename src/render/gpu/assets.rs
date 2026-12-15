@@ -137,7 +137,7 @@ impl Gpu {
         self.reload_assets();
     }
 
-    /// A `mesh-make` or `mesh-free` effect (src/data/load.rs `MeshVerts`): upload
+    /// A `mesh-make` or `mesh-free` effect (crates/gay-formats/src/load.rs `MeshVerts`): upload
     /// the mesh under its name, replacing any mesh of that name, or drop it.
     /// Draw commands find it by name like an asset mesh. Bad data is
     /// reported and changes nothing.

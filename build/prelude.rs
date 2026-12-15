@@ -132,7 +132,7 @@ pub fn packages(root: &Path) {
 /// "lint.yaml", include_str!(...)), ("hex", "lint/odd.ys", ...)]`, by
 /// package then file. The browser's Code tool reads them from there, as
 /// the desktop reads plugins/<name>/lint.yaml and lint/*.ys
-/// (src/packages/plugin_manifest.rs `builtin_lint`).
+/// (crates/gay-formats/src/plugin_manifest.rs `builtin_lint`).
 fn packages_lint(dir: &Path) {
     let mut names: Vec<_> = fs::read_dir(dir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
     names.sort();

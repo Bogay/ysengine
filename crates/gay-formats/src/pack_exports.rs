@@ -16,7 +16,7 @@
 //! other data, config's override map) and warns about each internal address
 //! they name; the game loads and `pkg verify` print them.
 //!
-//! Only serde_json and src/packages/plugin_manifest.rs are used, so web/engine can
+//! Only serde_json and crates/gay-formats/src/plugin_manifest.rs are used, so web/engine can
 //! include this file as it is (it includes that one too).
 
 use serde_json::Value;
@@ -34,7 +34,7 @@ fn starts_address(text: &str, i: usize) -> bool {
 }
 
 /// The folders a package's files are in, as a pattern may start with them
-/// (src/data/load.rs `DATA_FOLDERS`, plus assets/).
+/// (crates/gay-formats/src/load.rs `DATA_FOLDERS`, plus assets/).
 const KIND_DIRS: &[&str] = &["assets", "scenes", "prefabs", "animations", "tilesets", "particles", "vfx"];
 
 /// A manifest's `exports:`: None when it has none (everything public), else

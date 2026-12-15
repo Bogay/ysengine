@@ -3,14 +3,14 @@
 //!
 //! Two relays share this file. `gay serve` (src/network/net.rs) runs it on
 //! threads with tungstenite, and the Cloudflare Worker in `relay/cloudflare`
-//! includes it with `#[path]` and runs it in a Durable Object. Keeping the
+//! runs it in a Durable Object. Keeping the
 //! rules here keeps the two relays speaking exactly the same protocol, so it
 //! only depends on serde_json and serde_yaml_ng (both build for wasm32).
 //!
 //! The messages themselves are listed at the top of src/network/net.rs.
 //!
 //! Who may come in is the relay's `Gate`: a shared token (`serve --token`),
-//! player accounts (signed login tokens, see src/network/auth.rs), both, or neither.
+//! player accounts (signed login tokens, see crates/gay-formats/src/auth.rs), both, or neither.
 
 use crate::auth::{Account, Verifier};
 use serde_json::{json, Map, Value};
@@ -26,8 +26,8 @@ pub const MAX_LOG_BYTES: usize = 64 << 20;
 
 //------------------------------------------------------------------ messages
 
-// The wire format (src/network/wire.rs), which the clients share too: the engine's
-// own (src/network/netcode.rs) and the browser's (web/engine).
+// The wire format (crates/gay-formats/src/wire.rs), which the clients share too: the engine's
+// own (crates/gay-formats/src/netcode.rs) and the browser's (web/engine).
 #[allow(unused_imports)] // each relay uses its own part
 pub use crate::wire::{canon, decode, encode, room_of_path, DecodeError, DEFAULT_DELAY, LOBBY_PATH, VERSION};
 
@@ -90,7 +90,6 @@ pub fn check_meta(v: Option<&Value>) -> Result<Map<String, Value>, String> {
 /// Rooms a relay holds at once (`serve --max-rooms`). A new room past it is
 /// refused; joining a room that exists still works. (The Worker has a
 /// Durable Object per room and caps the rooms its lobby lists instead.)
-#[allow(dead_code)]
 pub const MAX_ROOMS: usize = 1000;
 /// Connections a relay takes at once (`serve --max-connections`).
 pub const MAX_CONNECTIONS: usize = 1024;
@@ -134,13 +133,11 @@ impl Rate {
 
     /// The buckets as JSON, for a relay that keeps them with a socket (a
     /// Durable Object forgets its memory while it hibernates).
-    #[allow(dead_code)]
     pub fn to_json(&self) -> Value {
         json!([self.messages, self.bytes, self.at])
     }
 
     /// Buckets stored by `to_json` (full ones for anything else).
-    #[allow(dead_code)]
     pub fn from_json(v: &Value) -> Rate {
         match (v.get(0).and_then(Value::as_f64), v.get(1).and_then(Value::as_f64)) {
             (Some(messages), Some(bytes)) => Rate { messages, bytes, at: v.get(2).and_then(Value::as_u64) },
@@ -162,7 +159,6 @@ pub fn check_message(rate: &mut Rate, now: u64, len: usize) -> Result<(), Value>
 }
 
 /// The `error` for a new room on a relay that holds `max` rooms already.
-#[allow(dead_code)]
 pub fn too_many_rooms(max: usize) -> Value {
     error(format!("this relay is full ({max} rooms); try again later"))
 }
@@ -181,7 +177,6 @@ pub struct Gate {
 
 impl Gate {
     /// A gate with just a shared token (or none).
-    #[allow(dead_code)]
     pub fn token(token: Option<&str>) -> Gate {
         Gate { token: token.map(str::to_string), accounts: None }
     }
@@ -232,7 +227,7 @@ pub struct Hello {
     pub runtime: String,
     /// How the player's game keeps the machines together (`netcode_of`).
     pub netcode: String,
-    /// The id of the game's package files (src/packages/package.rs `Lock::id`), ""
+    /// The id of the game's package files (crates/gay-formats/src/package.rs `Lock::id`), ""
     /// when it has none or the engine doesn't say (before 0.3).
     pub packs: String,
     /// `seats: open` (#485): the room starts with `players` and takes
@@ -475,7 +470,6 @@ pub struct Rejoined {
     pub back: Option<Value>,
     /// The seat's old connection is still open: close it, it is stale.
     /// (The native relay replaces it by seat, without asking.)
-    #[allow(dead_code)]
     pub took_over: bool,
     pub from: u64,
     /// A new player in a started open room, not one coming back: `back` is
@@ -886,7 +880,6 @@ impl Room {
 
     /// When the next held seat runs out, if any is held (for a relay that
     /// sets an alarm; the native relay starts a timer per seat).
-    #[allow(dead_code)]
     pub fn next_deadline(&self) -> Option<u64> {
         self.seats.iter().filter_map(|s| s.away_until).min()
     }
@@ -983,7 +976,6 @@ impl Room {
     /// The room as JSON, for a relay that must store it (a Durable Object
     /// forgets its memory while it hibernates). The native relay keeps its
     /// rooms in memory and does not need these.
-    #[allow(dead_code)]
     pub fn to_json(&self) -> Value {
         let seats: Vec<Value> = self
             .seats
@@ -1011,7 +1003,6 @@ impl Room {
         v
     }
 
-    #[allow(dead_code)]
     pub fn from_json(v: &Value) -> Option<Room> {
         let seat = |s: &Value| match s {
             // Rooms stored before rejoining: whether the seat was taken.
@@ -1135,7 +1126,6 @@ impl Log {
     }
 
     /// The size of the logged messages, in bytes.
-    #[allow(dead_code)]
     pub fn bytes(&self) -> usize {
         self.bytes
     }
@@ -1147,13 +1137,11 @@ impl Log {
     }
 
     /// How many entries there are (for a relay that stores them in parts).
-    #[allow(dead_code)]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Entries `from..` as JSON, `[[player, tick, text], ...]`, to store.
-    #[allow(dead_code)]
     pub fn to_json(&self, from: usize) -> Value {
         let part: Vec<Value> = self.entries.get(from..).unwrap_or(&[]).iter().map(|(p, t, m)| json!([p, t, m])).collect();
         Value::Array(part)
@@ -1162,7 +1150,6 @@ impl Log {
     /// Entries from `from` on, as `to_json` stores them, but only as many
     /// as fit in about `max_bytes` (at least one): the part, and how many
     /// entries it holds.
-    #[allow(dead_code)]
     pub fn part(&self, from: usize, max_bytes: usize) -> (Value, usize) {
         let rest = self.entries.get(from..).unwrap_or(&[]);
         let mut size = 0;
@@ -1179,7 +1166,6 @@ impl Log {
     }
 
     /// Add entries stored with `to_json`.
-    #[allow(dead_code)]
     pub fn extend_json(&mut self, part: &Value) {
         for e in part.as_array().into_iter().flatten() {
             if let (Some(p), Some(t), Some(m)) = (e[0].as_u64(), e[1].as_u64(), e[2].as_str()) {
@@ -1221,7 +1207,6 @@ impl Lag {
 
     /// This lag with `ms` and `jitter` each at most `MAX_LAG_MS` (the
     /// Worker's; `serve` refuses a bigger one instead).
-    #[allow(dead_code)]
     pub fn capped(self) -> Lag {
         Lag { ms: self.ms.min(MAX_LAG_MS), jitter: self.jitter.min(MAX_LAG_MS), ..self }
     }
@@ -1289,17 +1274,14 @@ impl<T> Delayed<T> {
     }
 
     /// When the oldest message may go out (None: nothing held).
-    #[allow(dead_code)]
     pub fn next_due(&self) -> Option<u64> {
         self.queue.front().map(|&(due, _)| due)
     }
 
-    #[allow(dead_code)]
     pub fn len(&self) -> usize {
         self.queue.len()
     }
 
-    #[allow(dead_code)]
     pub fn is_empty(&self) -> bool {
         self.queue.is_empty()
     }
@@ -1348,7 +1330,7 @@ mod tests {
             .unwrap()
     }
 
-    /// Players whose package files differ (src/packages/package.rs `Lock::id`) can't
+    /// Players whose package files differ (crates/gay-formats/src/package.rs `Lock::id`) can't
     /// share a room; a hello that doesn't say (an older engine, a game
     /// without packages) plays as before. The id survives storage.
     #[test]

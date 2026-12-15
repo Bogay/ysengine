@@ -18,8 +18,8 @@
 //! a scheme it doesn't know at all needs a newer engine.
 //!
 //! This file has no IO (src/packages/pkg.rs does the fetching and the files), and
-//! depends on src/data/load.rs and src/data/load_archive.rs only, so crates/fuzz-cases includes it with
-//! `#[path]` for the `package-lock` fuzz case.
+//! depends on load.rs and load_archive.rs only (crates/fuzz-cases has the
+//! `package-lock` fuzz case).
 
 use base64::Engine as _;
 use serde_json::{json, Map, Value};
@@ -1004,7 +1004,6 @@ impl Lock {
     /// same package files, wherever they were fetched from; online play and
     /// recordings compare it (docs/plugins.md, "Packages online and in
     /// replays").
-    #[cfg(test)]
     pub fn id(&self) -> Option<String> {
         self.id_of(None)
     }
@@ -1017,7 +1016,7 @@ impl Lock {
         if packages.is_empty() {
             return None;
         }
-        // The same text as src/network/netcode.rs `packs_text`, which the browser
+        // The same text as crates/gay-formats/src/netcode.rs `packs_text`, which the browser
         // hashes (package.rs is also built without netcode.rs).
         let mut h = Sha256::new();
         for (name, e) in packages {

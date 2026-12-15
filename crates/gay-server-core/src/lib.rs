@@ -14,12 +14,11 @@
 //! - [`code`]: the app's code as the engine's lint, completion and
 //!   go-to-definition see it (`gay-server lint`, `gay lsp`, the editor).
 
-#[path = "../../../src/data/load.rs"]
-pub mod load;
+pub use gay_formats::load;
 #[path = "../../../src/http.rs"]
 #[allow(dead_code)]
 pub mod http;
-/// What src/http.rs needs of src/data/load_media.rs: the server decodes no
+/// What src/http.rs needs of crates/gay-formats/src/load_media.rs: the server decodes no
 /// pictures, so an `"as" "image"` fetch answers that it can't.
 pub mod load_media {
     use crate::load::{Fuzzable, InputKind, LoadError};
@@ -40,28 +39,17 @@ pub mod load_media {
         }
     }
 }
-#[path = "../../../src/network/auth.rs"]
-#[allow(dead_code)]
-pub mod auth;
+pub use gay_formats::auth;
 /// The engine's version and format checks: the fetch ask's user agent
 /// (src/http.rs natively; the Workers module hands it to worker.js), and a
 /// package's `engine` for the `package-check` ask.
-#[path = "../../../src/version.rs"]
-#[allow(dead_code)]
-pub mod version;
+pub use gay_formats::version;
 /// What the `package-check` ask needs to read a `.gay` as `gay pkg`
-/// does: its archive, its manifest and its hash (src/packages/package.rs).
-#[path = "../../../src/data/load_archive.rs"]
-pub mod load_archive;
-#[path = "../../../src/packages/pack_exports.rs"]
-#[allow(dead_code)]
-pub mod pack_exports;
-#[path = "../../../src/packages/plugin_manifest.rs"]
-#[allow(dead_code)]
-pub mod plugin_manifest;
-#[path = "../../../src/packages/package.rs"]
-#[allow(dead_code)]
-pub mod package;
+/// does: its archive, its manifest and its hash (crates/gay-formats/src/package.rs).
+pub use gay_formats::load_archive;
+pub use gay_formats::pack_exports;
+pub use gay_formats::plugin_manifest;
+pub use gay_formats::package;
 
 pub mod asks;
 pub mod blobs;

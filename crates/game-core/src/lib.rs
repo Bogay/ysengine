@@ -13,12 +13,10 @@
 mod atlas;
 #[path = "../../../src/desktop/audio.rs"]
 mod audio;
-#[path = "../../../src/desktop/audio_rules.rs"]
-mod audio_rules;
+use gay_formats::audio_rules;
 #[path = "../../../src/capabilities.rs"]
 mod capabilities;
-#[path = "../../../src/config_keys.rs"]
-mod config_keys;
+use gay_formats::config_keys;
 #[path = "../../../src/desktop/dialogs.rs"]
 mod dialogs;
 #[path = "../../../src/render/draw/mod.rs"]
@@ -35,10 +33,8 @@ pub mod game;
 mod http;
 #[path = "../../../src/input.rs"]
 pub mod input;
-#[path = "../../../src/data/load.rs"]
-mod load;
-#[path = "../../../src/data/load_media.rs"]
-mod load_media;
+use gay_formats::load;
+use gay_formats::load_media;
 #[path = "../../../src/tools/memprof.rs"]
 mod memprof;
 #[path = "../../../src/render/mesh.rs"]
@@ -47,8 +43,7 @@ mod mesh;
 mod node;
 #[path = "../../../src/desktop/notify/mod.rs"]
 mod notify;
-#[path = "../../../src/packages/pack_exports.rs"]
-mod pack_exports;
+use gay_formats::pack_exports;
 #[path = "../../../src/packages/pack_override.rs"]
 mod pack_override;
 #[path = "../../../src/packages/packs.rs"]
@@ -56,28 +51,23 @@ mod packs;
 use gay_physics as physics;
 #[path = "../../../src/desktop/platform.rs"]
 pub mod platform;
-#[path = "../../../src/packages/plugin_manifest.rs"]
-mod plugin_manifest;
+use gay_formats::plugin_manifest;
 #[path = "../../../src/packages/plugin_sources.rs"]
 mod plugin_sources;
 #[path = "../../../src/tools/profiler.rs"]
 mod profiler;
 #[path = "../../../src/data/save.rs"]
 mod save;
-#[path = "../../../src/data/save_slot.rs"]
-mod save_slot;
+use gay_formats::save_slot;
 #[path = "../../../src/scenes.rs"]
 mod scenes;
-#[path = "../../../src/sources.rs"]
-mod sources;
-#[path = "../../../src/version.rs"]
-mod version;
+use gay_formats::sources;
+use gay_formats::version;
 #[path = "../../../src/render/view.rs"]
 mod view;
 #[path = "../../../src/data/yaml_fns.rs"]
 mod yaml_fns;
-#[path = "../../../src/data/yaml_out.rs"]
-mod yaml_out;
+use gay_formats::yaml_out;
 #[path = "../../../src/ys.rs"]
 mod ys;
 #[path = "../../../src/ysc_backend.rs"]

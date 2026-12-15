@@ -31,7 +31,7 @@ bytemuck = { version = "1", features = ["derive"] }
 font8x8 = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-# src/data/load.rs reads a file's maps in their order (`"ordered" true`, #494).
+# crates/gay-formats/src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
 serde = "1"
 serde_yaml_ng = "0.10"
 thiserror = "2"
@@ -47,17 +47,18 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["HtmlCanvasElement", "console"] }
 js-sys = "0.3"
 gay-particles = { path = "../../crates/gay-particles" }
+gay-formats = { path = "../../crates/gay-formats", features = ["media", "archive"] }
 gay-ys-host = { path = "../../crates/gay-ys-host" }
 # Without ysc's json-order (serde_json's preserve_order), as on the desktop:
 # Cargo would turn it on for the whole module, and the renderer, its
 # particles and the YAML writer would then see maps in another order than
 # the desktop's (web/packed.test.mjs catches it).
 gay-ys = { path = "../../crates/gay-ys", default-features = false }
-# Archives the studio opens (src/data/load_archive.rs), with the desktop's features.
+# Archives the studio opens (crates/gay-formats/src/load_archive.rs), with the desktop's features.
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
-# Asset packs (src/packages/package.rs): their files' hash, and its signatures' code.
+# Asset packs (crates/gay-formats/src/package.rs): their files' hash, and its signatures' code.
 sha2 = "0.10"
 base64 = "0.22"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
@@ -91,7 +92,7 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.ratatui-widgets]
 opt-level = "s"
-# The multiplayer messages' YAML (src/network/wire.rs): a few small messages a tick.
+# The multiplayer messages' YAML (crates/gay-formats/src/wire.rs): a few small messages a tick.
 [profile.release.package.unsafe-libyaml]
 opt-level = "s"
 [profile.release.package.serde_yaml_ng]

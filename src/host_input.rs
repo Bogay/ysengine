@@ -174,11 +174,8 @@ pub fn has_edge(input: &Value) -> bool {
         || touch_edge(input)
 }
 
-/// A touch went down or came up, in an input map's `touches`.
-pub fn touch_edge(p: &Value) -> bool {
-    let on = |t: &Value, k: &str| t.get(k) == Some(&Value::Bool(true));
-    p.get("touches").and_then(Value::as_array).is_some_and(|ts| ts.iter().any(|t| on(t, "pressed") || on(t, "released")))
-}
+// A touch went down or came up (gay-formats' netcode, which the relay's rules share).
+pub use crate::netcode::touch_edge;
 
 /// Fill in what a recorded or hand-written input leaves out (`dt`, the key
 /// sets, every mouse field, `text`, `pads`, `touches`), so it has the shape of a live

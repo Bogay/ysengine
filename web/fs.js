@@ -2,7 +2,7 @@
 // answered in the next update's input.fs. The engine's module decides
 // everything, with the desktop's own code (src/data/fs_check.rs through
 // web/engine/src/fs.rs): path checks, user:// routing, the text a write puts
-// down (src/data/yaml_out.rs), request ids, answers, error texts and what a watch
+// down (crates/gay-formats/src/yaml_out.rs), request ids, answers, error texts and what a watch
 // reports. This file only stores files, in three kinds of folder:
 //
 // - ServerFolder: the game's folder through `python3 web/serve.py`, which

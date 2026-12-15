@@ -155,7 +155,7 @@ impl Game {
     }
 
     /// Warnings for the game's own code (`texts`, its source files) and data
-    /// files naming a package's internal file (src/packages/pack_exports.rs).
+    /// files naming a package's internal file (crates/gay-formats/src/pack_exports.rs).
     pub(super) fn export_warnings(&self, texts: &[(String, String)]) -> Vec<String> {
         let manifests = package_manifests(&*self.platform, &self.dir, &self.packages).unwrap_or_default();
         let exports = package_exports(&manifests);

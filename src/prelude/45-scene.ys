@@ -132,7 +132,7 @@ defn scene-impl-fade-rect(state):
 # joints) and keeps the file in s["scene-files"], so scene-draw can draw it
 # and scene-edited can apply live edits to it.
 
-# The newest scene and prefab file format this engine reads (src/version.rs).
+# The newest scene and prefab file format this engine reads (crates/gay-formats/src/version.rs).
 # A file says its format with a top-level `format:` key (none is format 1);
 # the engine doesn't start a game with a newer file, and a tool that writes
 # scene files should not open one, or it would save it back in an older one.

@@ -18,7 +18,7 @@
 //! plugins, which every `gay edit` loads ([`editor_root`]).
 //!
 //! A package is copied into `plugins/<name>/` and recorded in
-//! `plugins.lock` (src/packages/package.rs): nothing is fetched while a game runs.
+//! `plugins.lock` (crates/gay-formats/src/package.rs): nothing is fetched while a game runs.
 //! Sources are `github:owner/repo@tag` (a GitHub release's `.gay` file),
 //! `reg:name@range` from a registry (src/packages/registry.rs), `git+https://host/repo#ref`
 //! (git runs, so any host and your own credentials work), an `https://`
@@ -1248,7 +1248,7 @@ fn verify(game: &Path) -> Result<()> {
 }
 
 /// Warnings for the game's own files (main.ys, src/, its data folders)
-/// naming a package's internal files (src/packages/pack_exports.rs).
+/// naming a package's internal files (crates/gay-formats/src/pack_exports.rs).
 fn internal_uses(game: &Path) -> Vec<String> {
     let mut manifests = Vec::new();
     for e in fs::read_dir(game.join("plugins")).into_iter().flatten().flatten() {

@@ -1,4 +1,4 @@
-//! One fuzz case per kind of outside input ([`InputKind`], src/data/load.rs).
+//! One fuzz case per kind of outside input ([`InputKind`], crates/gay-formats/src/load.rs).
 //!
 //! [`run`] takes any bytes and runs them through the engine's own loader and
 //! then what the engine does with the result: the prelude for YS-side files
@@ -14,10 +14,8 @@
 //! run them; `cargo test -p gay-fuzz-cases` runs every seed and every saved
 //! crash (fuzz/regressions/<target>/) on stable.
 
-#[path = "../../../src/data/load.rs"]
-pub mod load;
-#[path = "../../../src/data/load_media.rs"]
-pub mod load_media;
+pub use gay_formats::load;
+pub use gay_formats::load_media;
 #[path = "../../../src/render/node.rs"]
 #[allow(dead_code)]
 mod node;
@@ -29,29 +27,13 @@ mod mesh;
 #[path = "../../../src/render/fonts.rs"]
 #[allow(dead_code)]
 mod fonts;
-#[path = "../../../src/network/auth.rs"]
-#[allow(dead_code)]
-mod auth;
-#[path = "../../../src/network/relay.rs"]
-#[allow(dead_code, unused_imports)]
-mod relay;
-#[path = "../../../src/network/wire.rs"]
-#[allow(dead_code)]
-mod wire;
-#[path = "../../../src/version.rs"]
-#[allow(dead_code)]
-mod version;
-#[path = "../../../src/packages/pack_exports.rs"]
-#[allow(dead_code)]
-pub mod pack_exports;
-#[path = "../../../src/packages/plugin_manifest.rs"]
-#[allow(dead_code)]
-mod plugin_manifest;
-#[path = "../../../src/data/load_archive.rs"]
-pub mod load_archive;
-#[path = "../../../src/packages/package.rs"]
-#[allow(dead_code)]
-mod package;
+use gay_formats::auth;
+use gay_formats::relay;
+use gay_formats::version;
+pub use gay_formats::pack_exports;
+use gay_formats::plugin_manifest;
+pub use gay_formats::load_archive;
+use gay_formats::package;
 
 #[path = "../../gay-server-core/src/config.rs"]
 #[allow(dead_code)]

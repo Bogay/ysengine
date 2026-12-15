@@ -9,7 +9,7 @@
 //! re-exports all of this as `net::...`) and the browser's own in web/net.js.
 //!
 //! The messages are listed at the top of src/network/net.rs; the wire format is
-//! src/network/wire.rs.
+//! crates/gay-formats/src/wire.rs.
 
 use crate::wire::{canon, encode, room_of_path, VERSION};
 use serde_json::{json, Value};
@@ -102,8 +102,11 @@ pub fn has_edge(p: &Value) -> bool {
         || touch_edge(p)
 }
 
-// A touch went down or came up (src/host_input.rs, which the browser shares).
-pub use crate::host_input::touch_edge;
+/// A touch went down or came up, in an input map's `touches`.
+pub fn touch_edge(p: &Value) -> bool {
+    let on = |t: &Value, k: &str| t.get(k) == Some(&Value::Bool(true));
+    p.get("touches").and_then(Value::as_array).is_some_and(|ts| ts.iter().any(|t| on(t, "pressed") || on(t, "released")))
+}
 
 //------------------------------------------------------------------- desync
 
@@ -145,7 +148,6 @@ pub struct DesyncCheck {
 
 impl DesyncCheck {
     /// Whether to hash after running up to network tick `next` (exclusive).
-    #[allow(dead_code)]
     pub fn due(next: u64) -> bool {
         Self::due_every(next, HASH_EVERY)
     }
@@ -563,14 +565,11 @@ impl Lockstep {
 //------------------------------------------------------------------ rollback
 
 /// The input delay of a rollback game (plan D3): 2 ticks, 33 ms at 60/s.
-#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
 pub const ROLLBACK_DELAY: u64 = 2;
 /// How many ticks a rollback game may run on predicted inputs before it
 /// stalls as lockstep does (plan D3): 8, 133 ms at 60/s.
-#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
 pub const ROLLBACK_WINDOW: u64 = 8;
 /// How many frame-advantage samples `Rollback::should_skip` averages.
-#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
 pub const SKIP_SAMPLES: usize = 16;
 
 /// What a player probably does next: their last input with every edge
@@ -579,7 +578,6 @@ pub const SKIP_SAMPLES: usize = 16;
 /// pasted text, clicks, the wheel, mouse motion, and touches that begin or
 /// end are not, because an edge is exactly what can't be guessed. The
 /// result is canonical, like every input on the wire.
-#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
 pub fn without_edges(input: &Value) -> Value {
     fn set(m: &mut serde_json::Map<String, Value>, keys: &[&str], to: Value) {
         for k in keys {
@@ -612,7 +610,6 @@ pub fn without_edges(input: &Value) -> Value {
 }
 
 /// The inputs one tick runs on, by player, and which of them are guesses.
-#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
     pub tick: u64,
@@ -636,7 +633,6 @@ pub struct Step {
 /// Ticks below `settled()` ran on real inputs only and never run again:
 /// they are the ones to hash and record. tests/net/rollback-vectors.yaml
 /// pins the behaviour (the browser runs this same code, through web/engine).
-#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
 pub struct Rollback {
     pub me: usize,
     pub players: usize,
@@ -668,7 +664,6 @@ pub struct Rollback {
     own: BTreeMap<u64, Value>,
 }
 
-#[allow(dead_code)] // used from rollback R3/R4 (net_step, web wiring)
 impl Rollback {
     /// As `Lockstep::new`, the first `delay` ticks run on `neutral` for
     /// everybody. `window` 0 never guesses, so it plays lockstep.
@@ -968,18 +963,17 @@ pub fn with_seats(mut hello: Value, open: Option<usize>) -> Value {
 }
 
 /// What the id of a game's package files is the SHA-256 of
-/// (src/packages/package.rs `Lock::id`, which the desktop computes; web/engine.js
+/// (crates/gay-formats/src/package.rs `Lock::id`, which the desktop computes; web/engine.js
 /// hashes this for the browser): each package's name and lock hash, one
 /// per line, in name order. "" for no packages.
 // The browser's (web/engine/src/net.rs); the desktop hashes its Lock.
-#[allow(dead_code)]
 pub fn packs_text<'a>(packages: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
     let mut v: Vec<(&str, &str)> = packages.into_iter().collect();
     v.sort();
     v.iter().map(|(n, h)| format!("{n} {h}\n")).collect()
 }
 
-/// A hello for a game with packages carries their id (src/packages/package.rs
+/// A hello for a game with packages carries their id (crates/gay-formats/src/package.rs
 /// `Lock::id`), so the relay keeps players with other package files out of
 /// its room; a game without says nothing, as before.
 pub fn with_packs(mut hello: Value, packs: Option<&str>) -> Value {
@@ -1284,7 +1278,7 @@ mod tests {
     /// tests/net/rollback-vectors.yaml.
     #[test]
     fn rollback_vectors() {
-        let v = decode(include_str!("../../tests/net/rollback-vectors.yaml")).unwrap();
+        let v = decode(include_str!("../../../tests/net/rollback-vectors.yaml")).unwrap();
         let cases = v["without-edges"].as_array().unwrap();
         for c in cases {
             assert_eq!(without_edges(&c["in"]), c["out"], "without_edges({})", c["in"]);

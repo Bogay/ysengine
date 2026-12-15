@@ -1048,7 +1048,7 @@ own](#a-plugin-of-your-own)). Make `crates/gay-<name>/` and:
 
 Keep each function pure and deterministic: no clocks, files or randomness of
 its own, the same float maths everywhere, lists in a fixed order. A function
-that reads outside input (a file format, say) parses it through `src/data/load.rs`'s
+that reads outside input (a file format, say) parses it through `crates/gay-formats/src/load.rs`'s
 `InputKind`s like the engine does (see CLAUDE.md). A plugin that reads the live
 machine (a system monitor reading `/proc`, a serial port) gives a **source**
 instead of a function, so its answers are recorded: see [Sources](#sources).
