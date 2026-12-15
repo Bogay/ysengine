@@ -31,7 +31,7 @@ tenth of the samples. A process fails if its RSS grew by more than
 design: their largest size so far is subtracted first (they are capped,
 see relay::Log).
 
---fuzz N also fuzzes every kind of outside input (scripts/fuzz.sh --all,
+--fuzz N also fuzzes every kind of outside input (cargo xtask fuzz --all,
 N targets at a time) for the length of the run, a longer pass than the
 30 s one in `cargo xtask check --full`. A crash fails the soak and is kept
 in fuzz/regressions/ (see fuzz/README.md). It needs nightly and cargo-fuzz.
@@ -563,10 +563,10 @@ def main():
             t.start()
 
         if args.fuzz > 0:
-            n = len(subprocess.run(["scripts/fuzz.sh", "--list"], cwd=ROOT, capture_output=True, text=True).stdout.split())
+            n = len(subprocess.run(["cargo", "xtask", "fuzz", "--list"], cwd=ROOT, capture_output=True, text=True).stdout.split())
             secs = max(30, int(args.minutes * 60 * args.fuzz / max(n, 1)))
             print(f"[soak] fuzzing {n} targets for {secs} s each, {args.fuzz} at a time (out/fuzz/)", flush=True)
-            fuzz = subprocess.Popen(["scripts/fuzz.sh", "--all", str(secs), "--jobs", str(args.fuzz)], cwd=ROOT,
+            fuzz = subprocess.Popen(["cargo", "xtask", "fuzz", "--all", str(secs), "--jobs", str(args.fuzz)], cwd=ROOT,
                                     stdout=open(os.path.join(args.out, "fuzz.log"), "w"), stderr=subprocess.STDOUT)
 
         names = [p.name for p in procs]

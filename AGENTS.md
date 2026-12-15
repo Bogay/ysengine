@@ -41,7 +41,7 @@ cargo build --release   # just build
 cargo test              # just test
 cargo xtask check       # just check (crates/xtask): everything before a push: build, Rust, web unit and game tests (--full for all)
 scripts/soak.py         # just soak: about an hour: games and the relay keep running, memory stays flat (see docs/performance.md)
-scripts/fuzz.sh         # just fuzz: cargo-fuzz (nightly) on every kind of outside input; a crash found becomes a test (fuzz/README.md)
+cargo xtask fuzz        # just fuzz: cargo-fuzz (nightly) on every kind of outside input; a crash found becomes a test (fuzz/README.md)
 just kani               # Kani proofs beside the code (`#[cfg(kani)] mod proofs`); just miri: Miri on ysc's unsafe code
 ```
 
