@@ -1,5 +1,5 @@
 //! The engine's wgpu renderer in the browser. It compiles src/draw.rs,
-//! src/gpu.rs and src/fonts.rs unchanged and draws the same view commands,
+//! src/gpu/ and src/fonts.rs unchanged and draws the same view commands,
 //! shaders included, on WebGPU or (failing that) WebGL2.
 //!
 //! The page owns asset loading: the renderer asks for `assets/<file>` with
@@ -262,7 +262,7 @@ impl Renderer {
         self.files.0.borrow_mut().have.insert(file.to_string(), None);
     }
 
-    /// A `mesh-make` or `mesh-free` effect (src/gpu.rs `mesh_effect`), as JSON.
+    /// A `mesh-make` or `mesh-free` effect (src/gpu/ `mesh_effect`), as JSON.
     #[wasm_bindgen(js_name = meshEffect)]
     pub fn mesh_effect(&mut self, effect_json: &str) {
         match crate::load::load::<crate::load::Json>(effect_json.as_bytes()) {
@@ -370,7 +370,7 @@ impl Renderer {
     /// The game's font fallback lists, as JSON `{font: [fallback ...]}`
     /// (config `fonts` entries like `{name: mono, fallback: [huninn]}`): a
     /// character a font lacks comes from the first of them that has it,
-    /// as on the desktop (src/gpu.rs set_font_fallbacks).
+    /// as on the desktop (src/gpu/ set_font_fallbacks).
     #[wasm_bindgen(js_name = setFontFallbacks)]
     pub fn set_font_fallbacks(&mut self, json: &str) {
         let f: fonts::Fallbacks = serde_json::from_str(json).unwrap_or_default();

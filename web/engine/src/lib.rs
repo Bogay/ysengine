@@ -2,7 +2,7 @@
 //!
 //! - [`runtime`]: the YS runtime (gay-ys-front + ysc through crates/gay-ys-host), one
 //!   `YsInstance` per game;
-//! - [`render`]: the engine's wgpu renderer, src/draw.rs and src/gpu.rs
+//! - [`render`]: the engine's wgpu renderer, src/draw.rs and src/gpu/
 //!   compiled unchanged, with the helpers the page needs from src/ (font
 //!   metrics, packed views);
 //! - [`fs`]: what `fs` effects decide (src/fs_check.rs) and the YAML
@@ -42,7 +42,7 @@ mod node;
 mod packed;
 #[path = "../../../src/particles_gpu.rs"]
 mod particles_gpu;
-#[path = "../../../src/gpu.rs"]
+#[path = "../../../src/gpu/mod.rs"]
 #[allow(dead_code)]
 mod gpu;
 #[path = "../../../src/yaml_out.rs"]
