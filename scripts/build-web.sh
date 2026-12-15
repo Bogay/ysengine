@@ -5,7 +5,7 @@
 #                               (src/render/gpu/ + src/render/draw/, with crates/gay-particles),
 #                               which every page needs to draw. `ysc`, `render` and `particles`,
 #                               the separate modules it replaced, build it too.
-#   web/physics/pkg/   physics: Rapier (src/physics), loaded by games that use it;
+#   web/physics/pkg/   physics: Rapier (crates/gay-physics), loaded by games that use it;
 #                               without it physics games stop
 # After it, `gay bundle <game> --web`, web/build-artifact.sh and
 # `python3 web/serve.py` have all of it.

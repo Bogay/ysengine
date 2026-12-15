@@ -1,6 +1,6 @@
 // The physics world, shared by dim2.rs and dim3.rs: each includes this file
 // after `use rapier2d as rapier` (or rapier3d) and its own `mod dim`, so the
-// same code builds against both crates. See src/physics/mod.rs for the
+// same code builds against both crates. See crates/gay-physics/src/lib.rs for the
 // effect format and the order things happen in.
 
 use self::rapier::parry::query::ShapeCastOptions;

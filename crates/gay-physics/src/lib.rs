@@ -22,23 +22,23 @@ use std::collections::VecDeque;
 mod dim2;
 mod dim3;
 
-pub(crate) fn num(v: &Value) -> Option<f32> {
+pub fn num(v: &Value) -> Option<f32> {
     v.as_f64().map(|f| f as f32).filter(|f| f.is_finite())
 }
 
-pub(crate) fn arr(v: &Value) -> Option<&Vec<Value>> {
+pub fn arr(v: &Value) -> Option<&Vec<Value>> {
     v.as_array()
 }
 
 /// Ids are any JSON value; this is how they are looked up.
-pub(crate) fn id_key(v: &Value) -> String {
+pub fn id_key(v: &Value) -> String {
     v.to_string()
 }
 
 /// One row of numbers for `input.physics`. Numbers are written as the
 /// shortest decimal that reads back as the same f32, and tiny values as 0,
 /// to keep the JSON short (YS pays for every character it parses).
-pub(crate) struct Out(Vec<String>);
+pub struct Out(Vec<String>);
 
 impl Out {
     pub fn row(f: impl FnOnce(&mut Out)) -> String {

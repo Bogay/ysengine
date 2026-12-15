@@ -35,8 +35,6 @@ font8x8 = "0.3"
 gilrs = { version = "0.11", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "gif", "jpeg"] }
 pollster = "1"
-rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
-rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
 # Audio output (the `audio` feature). On Linux it needs ALSA headers: libasound2-dev.
 rodio = { version = "0.23", optional = true, default-features = false, features = ["playback", "wav", "vorbis", "mp3"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
@@ -72,6 +70,7 @@ gay-ys-host = { path = "crates/gay-ys-host" }
 gay-server-core = { path = "crates/gay-server-core", default-features = false }
 # Cosmetic particles worked out in closed form at draw time (src/render/draw/).
 gay-particles = { path = "crates/gay-particles" }
+gay-physics = { path = "crates/gay-physics" }
 # ysc recurses on the native stack: each call gets a big one (src/ysc_backend.rs).
 stacker = "0.1"
 # The allocator: ysc allocates and frees many small values per tick, and
@@ -146,7 +145,7 @@ echo-source = ["gay-ys-host/echo"]
 # Commands at the root still build and test gay-engine alone; name a crate
 # with -p (or --workspace) for the others.
 [workspace]
-members = ["crates/avg-vm", "crates/fuzz-cases", "crates/gay-avg", "crates/gay-blender", "crates/gay-particles", "crates/gay-nav", "crates/gay-plugin", "crates/gay-slice", "crates/gay-spatial", "crates/gay-synth", "crates/gay-table", "crates/gay-tui", "crates/gay-yarn", "crates/gay-markdown", "crates/gay-server", "crates/loom-tests", "crates/gay-ys-front", "crates/gay-server-core", "crates/gay-ys", "crates/gay-ys-host", "crates/gay-guest", "crates/gay-guest-abi", "crates/gay-wasm"]
+members = ["crates/avg-vm", "crates/fuzz-cases", "crates/gay-avg", "crates/gay-blender", "crates/gay-particles", "crates/gay-physics", "crates/gay-nav", "crates/gay-plugin", "crates/gay-slice", "crates/gay-spatial", "crates/gay-synth", "crates/gay-table", "crates/gay-tui", "crates/gay-yarn", "crates/gay-markdown", "crates/gay-server", "crates/loom-tests", "crates/gay-ys-front", "crates/gay-server-core", "crates/gay-ys", "crates/gay-ys-host", "crates/gay-guest", "crates/gay-guest-abi", "crates/gay-wasm"]
 # fuzz/ is its own workspace (cargo fuzz, nightly): scripts/fuzz.sh.
 # crates/gay-extra stays out, so an app's own crate of that name can take its
 # place (scripts/plugins.sh): a member would be picked with it and clash.
