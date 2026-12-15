@@ -271,7 +271,7 @@ fn run_tree(o: &Opts, floor: &mut Vec<f64>) -> Result<f64> {
 }
 
 /// The particle cases: one `{particles ...}` command a frame, worked out
-/// (crates/gay-particles) and drawn into batches (src/draw.rs), no GPU. About
+/// (crates/gay-particles) and drawn into batches (src/draw/), no GPU. About
 /// `rate` x 1 s live particles, as circles or as rotated sprites with noise.
 /// The big ones show how far the CPU path stretches (VFX on the GPU, plan
 /// item P1).

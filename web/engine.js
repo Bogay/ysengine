@@ -1837,12 +1837,12 @@ export class Game {
 
   /** Answer the last update's pick effects as input.picks: which draw ids
    *  are under each point, topmost first, by the desktop's code
-   *  (src/draw.rs) in the wgpu renderer. */
+   *  (src/draw/) in the wgpu renderer. */
   answerPicks(input) {
     if (!this.picks.length) return;
     const picks = this.picks;
     this.picks = [];
-    // Answered by the renderer (src/draw.rs answer_picks), as on the
+    // Answered by the renderer (src/draw/ answer_picks), as on the
     // desktop; picks through a viewport ask the hosted game's view.
     // Without a renderer (a headless game) nothing is drawn, so nothing is hit.
     input.picks = {};

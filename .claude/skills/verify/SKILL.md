@@ -54,7 +54,7 @@ scripts/check.sh --full    # also every game and the editor, debug-checked Rust 
   install them. A failed proof prints its failed checks; the full output is in `out/kani/`.
 - The browser e2e step needs `web/engine/pkg` (`scripts/build-web.sh engine`) and Playwright;
   it is reported as `skip` without them. Build the package when the change touches `web/`.
-- When the change is on a hot path (`src/game/`, `src/driver.ys`, `src/draw.rs`,
+- When the change is on a hot path (`src/game/`, `src/driver.ys`, `src/draw/`,
   `src/prelude/`, `web/engine.js`), also run `scripts/perf.sh` and report any slowdown.
 
 ## 3. See the change working

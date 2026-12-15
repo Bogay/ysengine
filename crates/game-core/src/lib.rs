@@ -21,7 +21,7 @@ mod capabilities;
 mod config_keys;
 #[path = "../../../src/dialogs.rs"]
 mod dialogs;
-#[path = "../../../src/draw.rs"]
+#[path = "../../../src/draw/mod.rs"]
 mod draw;
 #[path = "../../../src/files.rs"]
 mod files;
