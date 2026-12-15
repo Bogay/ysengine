@@ -55,7 +55,7 @@ color and size math costs more than the maps did, so sparks gains only 5-10%.
 Particle files (`{particles: name, t, seed, x, y}`) skip YS altogether: the
 engine works each particle out in Rust from its age, so the state and the view
 stay a few numbers per effect. The `particles/circles-2000` and
-`particles/sprites-5000` probes in `scripts/perf.sh --only particles` measure
+`particles/sprites-5000` probes in `just perf --only particles` measure
 the work out, the batch and the draw: about 1.8 ms for 2000 circles and 2.7 ms
 for 5000 sprites on a 4-core cloud box, about 0.3 µs a particle for the maths.
 `vfx-quality` cuts that in proportion.
@@ -621,7 +621,7 @@ It shows up in four places:
   started with `--enable-webgpu-developer-features` (or that flag in chrome://flags), so
   very light frames read 0.
 
-`scripts/perf.sh --gpu` adds a table after the regression check: each game drawn
+`just perf --gpu` adds a table after the regression check: each game drawn
 headlessly at its logical size as it plays its bench input, median GPU ms per frame
 (after the warmup, up to 60 frames a run). Those numbers depend on the GPU far more than
 tick times depend on the CPU, and no floor scales them, so they are shown but never
@@ -630,7 +630,7 @@ containers) they mostly say how many pixels a game fills; compare them between
 branches on the same machine.
 
 ```text
-$ scripts/perf.sh --only pong,sparks,cubes --gpu
+$ just perf --only pong,sparks,cubes --gpu
 ...
 gpu (not compared)     ms per frame
 cubes/gpu                     5.071
@@ -692,9 +692,9 @@ To look at a spike, replay the run to that tick: `shot <game> --input FILE --tic
 ## Regression check
 
 ```bash
-scripts/perf.sh                      # build in release mode, then gay bench
-scripts/perf.sh --only pong,boundary # only cases whose name contains one of these
-scripts/perf.sh --update             # re-measure and rewrite perf/baseline-ysc.json
+just perf                      # build in release mode, then gay bench
+just perf --only pong,boundary # only cases whose name contains one of these
+just perf --update             # re-measure and rewrite perf/baseline-ysc.json
 ```
 
 `gay bench` runs headless (no window, no GPU) and measures these cases:

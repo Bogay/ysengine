@@ -241,13 +241,13 @@ if [ $dry = 1 ]; then apply_edits dry; else edited=1; apply_edits write; fi
 # --- 3. build ----------------------------------------------------------------------
 say "3/4 build: engine, version test, browser REPL bundle (out/artifact/)"
 if [ $dry = 1 ]; then
-  echo "would run: scripts/notices.sh; cargo build --release --locked; cargo test --locked --bin gay version::; web/build-artifact.sh"
+  echo "would run: just notices; cargo build --release --locked; cargo test --locked --bin gay version::; web/build-artifact.sh"
 elif [ $build = 0 ]; then
   echo "skipped (--no-build)"
 else
   # The third-party notices every build and bundle ships (build/notices.rs): regenerate
   # them, and put notices.yaml in the release commit when the dependencies changed.
-  timed notices scripts/notices.sh
+  timed notices env GAY_NOTICES_REGEN="$(date +%s%N)" cargo check --quiet --locked
   git diff --quiet -- notices.yaml || echo notices.yaml >>"$changed"
   timed build cargo build --release --locked
   # The version constants agree (crates/gay-formats/src/version.rs checks web/engine's crate and the prelude).

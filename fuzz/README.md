@@ -113,7 +113,7 @@ needs `scripts/build-web.sh engine`.
 
 The fuzzer tries many inputs; a few small pieces are checked for all of them:
 
-- **Kani** (`scripts/kani.sh`, `just kani`, in `scripts/check.sh --full`, about a
+- **Kani** (`just kani`, in `scripts/check.sh --full`, about a
   minute): proofs beside the code, in `#[cfg(kani)] mod proofs`. A proof tries
   every input up to a size: ysc's reader on any `\u` escape in any bytes
   (`crates/gay-ys/src/reader.rs`; the first try found a panic the fuzzer had
@@ -132,12 +132,12 @@ The fuzzer tries many inputs; a few small pieces are checked for all of them:
   folder, a file, the folder above or a target that does not exist yet)
   changes and shows nothing outside its folder, and any url the `http` check
   lets through reaches a listed host as ureq's own `http::Uri` reads it.
-- **loom** (`scripts/loom.sh`, in `--full`): `crates/loom-tests` includes
+- **loom** (`just loom`, in `--full`): `crates/loom-tests` runs
   `crates/gay-formats/src/slots.rs` (the relay's count of open connections, taken by the accept
   loop and dropped by connection threads) and runs it under every
   interleaving loom tries. The rest of the relay's shared state is one
   `Mutex` around the rooms; no code holds it and the slot count's at once.
-- **Miri** (`scripts/miri.sh`, `just miri`, in `--full`, about a minute): the
+- **Miri** (`just miri`, in `--full`, about a minute): the
   only `unsafe` we own is ysc's counting allocator; `crates/gay-ys/tests/miri.rs`
   runs it and a small program in Miri, which stops on undefined behaviour.
 

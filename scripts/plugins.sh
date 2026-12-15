@@ -3,7 +3,7 @@
 # of your own"): prints the cargo flag that builds this checkout with the app's
 # own `gay-extra` crate in place of crates/gay-extra, when GAY_PLUGINS names
 # that crate's folder, and nothing when it is unset. It also hands that folder to
-# the build scripts, whose third-party notices then list the app's plugin crates. scripts/build.sh and
+# the build scripts, whose third-party notices then list the app's plugin crates. `just build` and
 # scripts/build-web.sh use it; by hand:
 #
 #   cargo build --release $(scripts/plugins.sh)      # (no spaces in the paths)

@@ -75,7 +75,7 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
   `gay test editor` runs the editor's.
 - Some tests compare with files in `src/testdata/`; `GAY_ENGINE_WRITE_TESTDATA=1 cargo test`
   rewrites them when a change is intended. Look at the diff before committing it.
-- `scripts/perf.sh` checks for slowdowns against `perf/baseline-ysc.json`; see
+- `just perf` checks for slowdowns against `perf/baseline-ysc.json`; see
   [docs/performance.md](docs/performance.md#regression-check).
 
 ## Changelog, versions and formats
@@ -104,7 +104,7 @@ packages (so the browser tests run) and runs `scripts/check.sh --full`, moves th
 `Unreleased` entries under `## <version> (<date>)` (leaving `Unreleased` empty), sets
 every in-repo package version (each `Cargo.toml` and its `Cargo.lock` entries,
 `ENGINE_VERSION` in `web/engine.js`, the VS Code extension), builds the engine and the
-REPL bundle in `out/artifact/`, regenerates `notices.yaml` (`scripts/notices.sh`: the third-party
+REPL bundle in `out/artifact/`, regenerates `notices.yaml` (`just notices`: the third-party
 license list every build and bundle ships; it goes in the release commit when it changed), checks
 `gay --version`, and commits
 `Release <version>`. Then push it to `release/v<version>` and open the pull request
@@ -125,7 +125,7 @@ which starts by itself when the release pull request is merged.
    `release/v<version>` and opens the pull request `Release <version>`. `skip_checks` leaves
    out `scripts/check.sh --full` (about an hour on a GitHub runner; its logs are kept as the
    `check-logs` artifact); `dry_run` only shows the plan.
-   It then runs `scripts/perf.sh` on the release commit as a report only: a slower case
+   It then runs `gay bench` (`just perf`) on the release commit as a report only: a slower case
    doesn't stop the release. The run's summary page shows how long each `release.sh` and
    `check.sh` step took, slowest first, and the benchmark table. Locally, the step times are
    in `out/release/timings.tsv` and `out/check/timings.tsv`.
