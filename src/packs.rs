@@ -53,6 +53,11 @@ pub fn unmount_dir(game_dir: &Path, dir: &Path) -> usize {
     m.iter().filter(|(_, _, d)| d == dir).count()
 }
 
+/// Does the game in `game_dir` use `dir` as a pack it loaded while running?
+pub fn uses_dir(game_dir: &Path, dir: &Path) -> bool {
+    MOUNTED.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(g, _, d)| g == game_dir && d == dir)
+}
+
 /// The folder of a pack the game loaded while running, if any.
 pub fn mounted(game_dir: &Path, pack: &str) -> Option<PathBuf> {
     MOUNTED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(g, n, _)| g == game_dir && n == pack).map(|(_, _, d)| d.clone())

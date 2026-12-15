@@ -75,6 +75,7 @@ mod packs;
 mod package;
 mod pkg;
 mod pack_check;
+mod launch;
 mod runtime_packs;
 mod sandbox;
 mod registry;
@@ -281,6 +282,7 @@ fn apply_effects(
             || e.get("_save").is_some()
             || e.get("lobby").is_some()
             || e.get("pack-forget").is_some()
+            || e.get("launch").is_some()
             || e.get("ask-close").is_some()
             || e.get("ime").is_some()
             || e.get("content-scale").is_some()
@@ -291,7 +293,7 @@ fn apply_effects(
             || host::Hosts::is_effect(e)
         {
             // Game::update handles saves, App::finish_tick the lobby,
-            // pack-forget, ask-close, content-scale, update-again and wake-in (schedule)
+            // launch, pack-forget, ask-close, content-scale, update-again and wake-in (schedule)
             // and windows (src/desk.rs), and host_after the hosted games.
         } else if e.get("quit").is_some() {
             keep = false;
@@ -865,6 +867,8 @@ struct App {
     content_scale: f64,
     /// The games this game hosts (`game` effects, `viewport` commands).
     hosts: host::Hosts,
+    /// The game packages this game launched (`launch` effects, src/launch.rs).
+    launches: launch::Launches,
     /// Draw problems already printed: each is printed once, not every frame.
     reported_draw: std::collections::HashSet<String>,
     /// A bundled game (started with no arguments): a YS error gets a
@@ -957,6 +961,8 @@ impl App {
         answer_images(&mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &input);
         self.game.answer_sources(&mut input);
         self.game.answer_notify(&mut input);
+        self.launches.poll();
+        self.launches.answer(&mut input);
         let written = std::mem::take(&mut self.game.assets_written);
         if let Some(w) = self.win.as_mut().filter(|_| !written.is_empty()) {
             w.gpu.invalidate_assets(&written);
@@ -1074,6 +1080,9 @@ impl App {
             for e in fx.iter().filter(|e| e.get("lobby").is_some()) {
                 self.lobby_effect(e);
             }
+            for e in fx.iter().filter(|e| e.get("launch").is_some()) {
+                self.launches.effect(&self.game.dir, e, true, self.net.is_some());
+            }
             for e in fx.iter().filter(|e| e.get("pack-forget").is_some()) {
                 // Kept packs are the launcher's: a sandboxed game can't remove them.
                 if sandbox::current().is_some_and(|a| !a.all) {
@@ -1082,6 +1091,10 @@ impl App {
                     runtime_packs::forget(&self.game.dir, e);
                 }
             }
+        } else {
+            for e in fx.iter().filter(|e| e.get("launch").is_some()) {
+                self.launches.effect(&self.game.dir, e, false, false);
+            }
         }
     }
 
@@ -1089,6 +1102,7 @@ impl App {
         !self.game.http_waiting()
             && !self.game.sources_waiting()
             && !self.game.notify_waiting()
+            && !self.launches.poll()
             && self.record.is_none()
             && self.net.is_none()
             && self.replay.is_none()
@@ -1381,6 +1395,7 @@ impl App {
                 || self.game.http_waiting()
                 || self.game.sources_waiting()
                 || self.game.notify_waiting()
+                || self.launches.poll()
                 || (self.hosts.used && self.hosts.answered());
             let woke = self.input.wakes(self.game.config.wake_mouse) || self.close_asked;
             // init's update-again and wake-in.
@@ -2681,6 +2696,8 @@ fn cli_args() -> std::vec::IntoIter<String> {
 }
 
 fn main() -> Result<()> {
+    // A game a launcher started ends with it (src/launch.rs).
+    launch::watch_parent();
     let _ = http::PACK_CHECK.set(runtime_packs::check);
     let _ = http::GAME_PACK.set(runtime_packs::keep_game);
     // Every command that compiles the prelude (load, lint, LSP, doc) skips it.
@@ -3225,6 +3242,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         closing: false,
         content_scale: 1.0,
         hosts,
+        launches: Default::default(),
         reported_draw: Default::default(),
         bundled,
         player_error: None,

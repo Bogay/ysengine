@@ -66,7 +66,6 @@ impl Allow {
     }
 
     /// The `--allow` list for these (a launch passes it to the child).
-    #[allow(dead_code)] // the launch effect (next) uses it
     pub fn to_arg(&self) -> String {
         let mut out: Vec<String> = Vec::new();
         for (on, w) in [(self.all, "all"), (self.http_local, "http-local"), (self.net, "net"), (self.notify, "notify"), (self.open, "open"), (self.secrets, "secrets")] {
@@ -148,22 +147,17 @@ impl Storage {
     /// folder's `GAY Engine games/`). Fails when a signed game's key or
     /// version doesn't follow what was kept.
     pub fn of(game_dir: &Path, base: &Path) -> Result<Storage> {
-        let meta = |p: &str| -> Option<Value> {
-            let text = std::fs::read_to_string(game_dir.join(p)).ok()?;
-            crate::load::load::<crate::load::Yaml>(&text).ok().map(|y| y.0)
-        };
-        let verdict = meta(crate::runtime_packs::VERDICT).filter(|v| v["verified"] == true);
-        let hash = meta(crate::package::INDEX).and_then(|i| i.get("hash").and_then(Value::as_str).map(str::to_string));
-        let (key, signed) = match (&verdict, &hash) {
-            (Some(v), _) => (format!("signer {} id {}", v["did"].as_str().unwrap_or(""), v["id"].as_str().unwrap_or("")), true),
-            (None, Some(h)) => (format!("hash {h}"), false),
-            (None, None) => (format!("folder {}", std::fs::canonicalize(game_dir).unwrap_or_else(|_| game_dir.to_path_buf()).display()), false),
-        };
+        let (key, verdict) = who(game_dir);
         let dir = base.join(&crate::package::sha256_hex(key.as_bytes())[..32]);
-        if signed && let Some(v) = &verdict {
+        if let Some(v) = &verdict {
             pin(&dir, v)?;
         }
         Ok(Storage { dir, key })
+    }
+
+    /// Who the game in `game_dir` is, as its storage is keyed (see above).
+    pub fn key_of(game_dir: &Path) -> String {
+        who(game_dir).0
     }
 
     /// The storage under the player's data folder.
@@ -171,6 +165,23 @@ impl Storage {
         let base = crate::save::user_dir(BASE).and_then(|d| d.parent().map(Path::to_path_buf)).context("no user data folder (HOME is not set) for the game's saves")?;
         Storage::of(game_dir, &base)
     }
+}
+
+/// The storage key of the game in `game_dir`, and its verified signature
+/// verdict if it has one.
+fn who(game_dir: &Path) -> (String, Option<Value>) {
+    let meta = |p: &str| -> Option<Value> {
+        let text = std::fs::read_to_string(game_dir.join(p)).ok()?;
+        crate::load::load::<crate::load::Yaml>(&text).ok().map(|y| y.0)
+    };
+    let verdict = meta(crate::runtime_packs::VERDICT).filter(|v| v["verified"] == true);
+    let hash = meta(crate::package::INDEX).and_then(|i| i.get("hash").and_then(Value::as_str).map(str::to_string));
+    let key = match (&verdict, &hash) {
+        (Some(v), _) => format!("signer {} id {}", v["did"].as_str().unwrap_or(""), v["id"].as_str().unwrap_or("")),
+        (None, Some(h)) => format!("hash {h}"),
+        (None, None) => format!("folder {}", std::fs::canonicalize(game_dir).unwrap_or_else(|_| game_dir.to_path_buf()).display()),
+    };
+    (key, verdict)
 }
 
 /// The data folder's name for sandboxed games' storage.

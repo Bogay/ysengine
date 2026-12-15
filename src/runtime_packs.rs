@@ -49,6 +49,12 @@ fn kept(hash: &str) -> Option<PathBuf> {
     Some(base()?.join(package::sha256_hex(hash.as_bytes())))
 }
 
+/// The folder of the game package with this hash, if one is kept here
+/// (with the engine's verdict on its signature).
+pub fn kept_game(hash: &str) -> Option<PathBuf> {
+    kept(hash).filter(|d| d.join(package::INDEX).is_file() && d.join(VERDICT).is_file())
+}
+
 /// The most bytes of a game package's index or signature read.
 const MAX_META: u64 = 1 << 20;
 /// Where a kept game package's signature verdict is (beside its index).
