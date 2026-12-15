@@ -47,8 +47,9 @@ scripts/check.sh --full     # also every game and the editor, clippy and the bro
 full run takes about 12 minutes in a cloud container; run it before a merge.
 
 Its first step, `scripts/file-sizes.sh`, keeps code files under 1500 lines. The bigger
-ones are listed in `scripts/file-sizes.txt`. Most are waiting to be split and may not grow:
-split one by topic (a folder module in Rust, another numbered file in the prelude) and run
+ones are listed in `scripts/file-sizes.txt`. Most are waiting to be split: new code goes in a
+new file (a small fix may raise a number by a few lines, said in the pull request), and
+after you split one by topic (a folder module in Rust, another numbered file in the prelude), run
 `scripts/file-sizes.sh --update`. A few are exceptions with a reason on their line (one
 parser, say); their number may go up when the pull request says why.
 
