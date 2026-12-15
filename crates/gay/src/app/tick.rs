@@ -73,8 +73,6 @@ impl App {
         answer_images(&mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &input);
         self.game.answer_sources(&mut input);
         self.game.answer_notify(&mut input);
-        self.launches.poll();
-        self.launches.answer(&mut input);
         let written = std::mem::take(&mut self.game.assets_written);
         if let Some(w) = self.win.as_mut().filter(|_| !written.is_empty()) {
             w.gpu.invalidate_assets(&written);
@@ -195,24 +193,15 @@ impl App {
             for e in fx.iter().filter(|e| e.get("lobby").is_some()) {
                 self.lobby_effect(e);
             }
-            for e in fx.iter().filter(|e| e.get("launch").is_some()) {
-                self.launches.effect(&self.game.dir, e, true, self.net.is_some());
-            }
             for e in fx.iter().filter(|e| e.get("pack-forget").is_some()) {
                 // Kept packs are the launcher's: a sandboxed game can't remove them.
                 if sandbox::current().is_some_and(|a| !a.all) {
                     println!("[pack-forget] not done: a sandboxed game can't remove kept packs");
-                } else if let Some(hash) = e["pack-forget"].as_str().filter(|h| self.launches.runs_from(h)) {
-                    println!("[pack-forget] not done: {hash} runs a game this one launched; forget it once it ends");
                 } else if let Some(hash) = e["pack-forget"].as_str().filter(|h| runtime_packs::kept_game(h).is_some_and(|d| self.hosts.runs_from(&d))) {
-                    println!("[pack-forget] not done: {hash} runs a game this one hosts; forget it once it is closed");
+                    println!("[pack-forget] not done: {hash} runs a game this one opened (in a viewport or a window); forget it once it is closed");
                 } else {
                     runtime_packs::forget(&self.game.dir, e);
                 }
-            }
-        } else {
-            for e in fx.iter().filter(|e| e.get("launch").is_some()) {
-                self.launches.effect(&self.game.dir, e, false, false);
             }
         }
     }
@@ -221,7 +210,6 @@ impl App {
         !self.game.http_waiting()
             && !self.game.sources_waiting()
             && !self.game.notify_waiting()
-            && !self.launches.poll()
             && self.link.as_ref().is_none_or(|l| l.inbox.is_empty())
             && self.record.is_none()
             && self.net.is_none()
@@ -421,6 +409,8 @@ impl App {
         if self.game.poll_dialogs() {
             self.dirty = true;
         }
+        // The launcher's requests, answered even while the game is stopped by an error.
+        let held = self.link_step();
         if now - self.last_reload_check > Duration::from_millis(300) {
             self.last_reload_check = now;
             if self.game.poll_scenes() {
@@ -483,7 +473,7 @@ impl App {
             }
             self.input.mouse_window = self.desk.mouse_in.clone();
         }
-        if self.link_step() || self.dev.paused {
+        if held || self.dev.paused {
             return;
         }
 
@@ -518,7 +508,6 @@ impl App {
                 || self.game.http_waiting()
                 || self.game.sources_waiting()
                 || self.game.notify_waiting()
-                || self.launches.poll()
                 || self.link.as_ref().is_some_and(|l| !l.inbox.is_empty())
                 || (self.hosts.used && self.hosts.answered());
             let woke = self.input.wakes(self.game.config.wake_mouse) || self.close_asked;

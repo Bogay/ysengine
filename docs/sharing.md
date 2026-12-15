@@ -154,13 +154,16 @@ The storage is keyed by who the game is, as the engine knows it:
 
 ### Launching games
 
-A launcher (a game of its own, made with GAY Engine) runs a game package it downloaded with the
-`launch` effect, in a window of its own. To show it inside the launcher's window instead (a hub
-whose worlds are downloaded games, sharing a state with them), host it with `host-open-pack`
-([host](prelude/host.md#games-from-game-packages)): the same sandbox, drawn in a viewport.
+A launcher (a game of its own, made with GAY Engine) runs a game package it downloaded in a window
+of its own with `launch`: a `game` `open` effect with `"display" "window"`. To show it inside the
+launcher's window instead (a hub whose worlds are downloaded games, sharing a state with them), host
+it with `host-open-pack` ([host](prelude/host.md#games-from-game-packages)): the same effect with
+`"display" "viewport"` (the default), the same sandbox, drawn in a viewport.
 
 ```yaml
-fx(s {"launch" "sha256-..." "id" "farm" "allow" ["net" "http=api.example.com"]})
+fx(s launch("farm" "sha256-..." ["net" "http=api.example.com"]))
+# the same as
+fx(s {"game" "open" "id" "farm" "pack" "sha256-..." "allow" ["net" "http=api.example.com"] "display" "window"})
 ```
 
 - Only a game package this game loaded with `"as" "pack" "game" true` (kept on this machine, with
@@ -168,15 +171,18 @@ fx(s {"launch" "sha256-..." "id" "farm" "allow" ["net" "http=api.example.com"]})
 - It runs as `gay run <kept folder> --sandboxed --allow ...`, in a process of its own; `"allow"`
   takes the `--allow` words above, or `"all"` for no limits. What to allow, and whether to ask the
   player first, is the launcher's policy: it has the verified signer in the download's answer.
-- One at a time per game (its signer and `id`, else its hash): launching one that runs answers
-  `{"state" "running" "already" true}`.
-- `input.launched` = `{"farm" {"state" "running"}}` once it starts, then `{"state" "exited" "code"
-  0}`, or `{"state" "failed" "code" n "why" text}` with the end of what it printed to stderr.
+- It keeps its own window, clock and input. `host-send`, `host-pause`, `host-play`, `host-state`
+  and `host-close` reach it as they reach a hosted game; the other host effects (step, scrub,
+  keep and recall, scene edits, movies, the debugger) are for viewports only.
+- `input.games.farm` = `{"display" "window" "status" "running"}` once it starts (`"paused"` after
+  `host-pause`), then `{"status" "exited" "code" 0}`, or `{"status" "failed" "code" n "error"
+  text}` with the end of what it printed to stderr. Its `to-host` messages come in `"messages"`
+  (`host-messages-of`), the answer to `host-state` in `"state"`.
+- One at a time per game (its signer and `id`, else its hash): opening one that runs in another
+  window answers `{"status" "running" "already" "<that window's id>"}`.
 - It ends with the launcher, however the launcher ended: it reads its stdin, which only the
-  launcher holds, and leaves when that closes. The launcher's requests come there too, one JSON
-  object a line (`send` a message for its next `from-host`, `pause`, `play`, `state`, `close`), and
-  its replies (its `to-host` messages, its state) go to stdout as lines starting with
-  `@gay-window `. Games don't send these requests yet: a coming change lets `host-send` and the
-  other host effects reach a launched game.
-- A sandboxed game can't launch others, an online game drops it (every machine runs the same
-  update), and replays print `[launch]`. Desktop only.
+  launcher holds, and leaves when that closes. The launcher's requests come there, one JSON object
+  a line (`send`, `pause`, `play`, `state`, `close`), and its replies go to stdout as lines
+  starting with `@gay-window `.
+- A sandboxed game can't open games in windows, an online game drops it (every machine runs the
+  same update), and replays print `[launch]`. Desktop only.

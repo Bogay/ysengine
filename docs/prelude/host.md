@@ -54,6 +54,10 @@ Each names the game by an `id` you pick.
 - `host-open-pack(id hash [allow opts])` opens a game package your game
   downloaded, in place of a folder: see
   [Games from game packages](#games-from-game-packages).
+- `launch(id hash [allow opts])` opens one in a window of its own instead
+  (`"display" "window"`): it keeps its own clock and input, and `host-send`,
+  `host-pause`, `host-play`, `host-state` and `host-close` reach it. See
+  [Launching games](../sharing.md#launching-games).
 - `host-restart(id [opts])` runs its `init` again, with new `"scenes"` /
   `"prefabs"` if `opts` has them (else the last ones). New `"files"` replace the
   ones it had and run as a fresh program (its kept states go); a runaway

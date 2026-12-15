@@ -27,7 +27,6 @@ pub const EFFECTS: &[&str] = &[
     "http",
     "image-drop",
     "ime",
-    "launch",
     "load",
     "lobby",
     // set-locale's (docs/prelude/lang.md).

@@ -147,7 +147,6 @@ pub(crate) fn apply_effects(
             || e.get("_save").is_some()
             || e.get("lobby").is_some()
             || e.get("pack-forget").is_some()
-            || e.get("launch").is_some()
             || e.get("ask-close").is_some()
             || e.get("ime").is_some()
             || e.get("content-scale").is_some()
@@ -159,7 +158,7 @@ pub(crate) fn apply_effects(
             || host::Hosts::is_effect(e)
         {
             // Game::update handles saves, App::finish_tick the lobby,
-            // launch, pack-forget, ask-close, content-scale, update-again and wake-in (schedule)
+            // pack-forget, ask-close, content-scale, update-again and wake-in (schedule)
             // and windows (src/desktop/desk.rs), and host_after the hosted games.
             // to-host goes to the hosting game (src/host.rs); a game that
             // runs on its own has none, and its messages go nowhere.
