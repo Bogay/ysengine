@@ -231,8 +231,10 @@ defn update(s in):
 - A sandboxed game can't open game packages, and the games it hosts from
   its own folder run in its sandbox too (their processes get the same
   `--sandboxed --allow`).
-- Desktop only for now: the browser keeps a game package only as the page's
-  blob URLs, which hosted games don't open yet.
+- In the browser the package is kept in the page's memory (until the page
+  closes) and the hosted game runs from there: its text files in memory, its
+  pictures and sounds as blob URLs. A hosted game in the browser sends no
+  requests and starts no sources at all, so `allow` grants nothing there.
 
 ### Slow and stuck games
 

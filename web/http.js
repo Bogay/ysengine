@@ -18,8 +18,9 @@ export const isHttpEffect = (e) => typeof e?.http === 'string';
  *  `m` is the engine's module. An `"as" "image"` request's bytes go to
  *  `image(status, name, bytes)` (the renderer's addImage), which decodes
  *  them, keeps the picture and gives the answer as JSON text. An `"as"
- *  "pack"` request's bytes go to `pack(status, name, hash, bytes)`, which
- *  checks and mounts the `.gay` and gives the answer as JSON text. */
+ *  "pack"` request's bytes go to `pack(status, name, hash, bytes, game)`,
+ *  which checks and mounts (or, for `"game" true`, keeps) the `.gay` and
+ *  gives the answer as JSON text. */
 export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack = null) {
   const failed = (msg) => JSON.parse(m.httpFailed(msg));
   const limits = JSON.parse(m.httpLimits());
@@ -57,7 +58,7 @@ export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack 
     if (r.pack) {
       const bytes = new Uint8Array(await resp.arrayBuffer());
       if (bytes.length > max) return failed(`reading the response: more than ${max} bytes`);
-      return JSON.parse(await pack(resp.status, r.pack.name, r.pack.hash ?? undefined, bytes));
+      return JSON.parse(await pack(resp.status, r.pack.name, r.pack.hash ?? undefined, bytes, !!r.pack.game));
     }
     const text = await resp.text();
     if (text.length > max) return failed(`reading the response: more than ${max} bytes`);
@@ -110,6 +111,9 @@ export class Http {
     this.engine = engine;
     this.image = image;
     this.pack = pack;
+    // A game package pinned to a hash kept already: its answer, or null
+    // (web/game-packs.js keptAnswer).
+    this.keptGame = null;
     this.now = {};    // answers that needed no network, for the next input
     this.ready = {};  // answers that came back, for the next input
     this.out = 0;
@@ -163,6 +167,11 @@ export class Http {
     if (answer) {
       log(`[http] ${id}: ${answer.error}`);
       this.now[id] = answer;
+      return;
+    }
+    const kept = request?.pack?.game ? this.keptGame?.(request.pack) : null;
+    if (kept) {
+      this.now[request.id] = kept;
       return;
     }
     const most = JSON.parse(m.httpLimits())['max-in-flight'];
