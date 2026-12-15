@@ -180,9 +180,10 @@ fn keep_game_at(body: &mut dyn std::io::Read, ask: &crate::http::PackAsk, status
         None => serde_json::json!({"verified": false, "why": "unsigned"}),
         Some(b) => verify(&b, &hash),
     };
-    // Kept by hash: the verdict, then the folder in place.
+    // Kept by hash: the verdict, then the folder in place (over a kept copy
+    // whose files changed since).
     let dir = kept(&hash).ok_or("no user data folder (HOME is not set)")?;
-    if dir.join(package::INDEX).is_file() {
+    if dir.join(package::INDEX).is_file() && tree_hash_on_disk(&dir, &paths).as_deref() == Ok(hash.as_str()) {
         std::fs::write(dir.join(VERDICT), crate::yaml_out::to_json(&verdict)).map_err(|e| format!("keeping the verdict: {e}"))?;
     } else {
         std::fs::write(root.join(VERDICT), crate::yaml_out::to_json(&verdict)).map_err(|e| format!("keeping the verdict: {e}"))?;
@@ -191,6 +192,33 @@ fn keep_game_at(body: &mut dyn std::io::Read, ask: &crate::http::PackAsk, status
     }
     Ok(serde_json::json!({
         "ok": true, "status": status, "pack": ask.name, "hash": hash, "size": size, "files": paths.len(),
+        "game": index.get("game").cloned().unwrap_or(Value::Null), "signature": verdict,
+    }))
+}
+
+/// A game package with the hash it asks for, kept here already (src/http.rs
+/// `GAME_KEPT`): answered from the kept copy, with no download, once its
+/// files are checked against its hash again. Its signature verdict is the
+/// one kept when it was downloaded (verifying again would fetch the DID
+/// document). The answer is the download's, with `"kept" true` and no
+/// `size`. None when nothing is kept for that hash (or the copy is
+/// damaged), and the request goes out as usual.
+pub fn kept_answer(ask: &crate::http::PackAsk) -> Option<Value> {
+    let hash = ask.hash.as_deref()?;
+    let dir = kept_game(hash)?;
+    let text = std::fs::read_to_string(dir.join(package::INDEX)).ok()?;
+    let index = crate::load::load::<crate::load::Yaml>(&text).ok()?.0;
+    if package::index_kind(text.as_bytes()).as_deref() != Some(package::GAME_KIND) {
+        return None;
+    }
+    let paths: Vec<String> = index.get("files")?.as_array()?.iter().filter_map(|f| f.get("path")?.as_str().map(str::to_string)).collect();
+    if tree_hash_on_disk(&dir, &paths).ok()? != hash {
+        eprintln!("http: the kept copy of {hash} doesn't match its hash: downloading it again");
+        return None;
+    }
+    let verdict = crate::load::load::<crate::load::Yaml>(&std::fs::read_to_string(dir.join(VERDICT)).ok()?).ok()?.0;
+    Some(serde_json::json!({
+        "ok": true, "status": 200, "pack": ask.name, "hash": hash, "files": paths.len(), "kept": true,
         "game": index.get("game").cloned().unwrap_or(Value::Null), "signature": verdict,
     }))
 }
@@ -398,8 +426,17 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("main.ys")).unwrap(), main);
         assert!(dir.join(package::INDEX).is_file() && dir.join(VERDICT).is_file());
         assert!(is_kept(&dir) && !is_kept(&base().unwrap()) && !is_kept(&std::env::temp_dir()));
+        // Asked for by its hash again: answered from the kept copy.
+        let k = kept_answer(&ask(Some(&hash))).unwrap();
+        assert_eq!((k["ok"].as_bool(), k["kept"].as_bool(), k["files"].as_u64()), (Some(true), Some(true), Some(2)), "{k}");
+        assert_eq!((k["signature"].clone(), k["game"]["title"].as_str()), (v["signature"].clone(), Some("Farm")));
+        assert!(kept_answer(&ask(None)).is_none() && kept_answer(&ask(Some("sha256-other"))).is_none());
+        // A kept file changed: downloaded again.
+        std::fs::write(dir.join("main.ys"), b"!ys-0\n# changed\n").unwrap();
+        assert!(kept_answer(&ask(Some(&hash))).is_none());
         // Again: the same folder, nothing left over.
         assert_eq!(keep_game(&mut b.as_slice(), &a, 200)["ok"], true);
+        assert!(kept_answer(&ask(Some(&hash))).is_some(), "the download put it right");
         let left: Vec<_> = std::fs::read_dir(base().unwrap()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".part")).collect();
         assert!(left.is_empty(), "{left:?}");
         // Pinned to another hash, an asset pack, a plain zip: refused.

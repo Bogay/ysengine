@@ -543,6 +543,23 @@ fn is_game_pack(out: &Path) -> bool {
 /// runs.
 const PREVIEW_KEYS: &[&str] = &["id", "title", "about", "version", "engine", "requires"];
 
+/// What a game will ask its sandbox for, from its config, for a launcher to
+/// show (and suggest `--allow` words from) before it runs it: `{"http"
+/// [hosts] "net" true}`, the hosts its config `http` and `servers` name and
+/// whether it plays online through a `relay`. A preview like the rest: the
+/// sandbox enforces what the launcher allows, whatever this says. None for
+/// a game that wants neither.
+fn wants(config: &crate::game::Config) -> Option<serde_json::Value> {
+    let mut w = serde_json::Map::new();
+    if !config.http.is_empty() {
+        w.insert("http".into(), serde_json::json!(config.http));
+    }
+    if config.relay.is_some() {
+        w.insert("net".into(), serde_json::Value::Bool(true));
+    }
+    (!w.is_empty()).then_some(serde_json::Value::Object(w))
+}
+
 /// `gay bundle <game> --out FILE.gay [--sign]`: the game alone, as one
 /// `.gay`: what a desktop bundle puts in `game/` (bundle.ignore applied,
 /// the assets of the built-in plugins it requires in `builtin-plugins/`),
@@ -601,8 +618,11 @@ pub fn game_package(game: &Path, out: &Path, name: &str, sign: bool) -> Result<G
         bail!("{top:?} can't be the package's file name: give the game an id (<domain>/<name>) and a version of letters, digits, . - and _");
     }
     let mut index = crate::package::index(&pack_name, config.version.as_deref(), Some(crate::package::GAME_KIND), &files);
-    let preview: serde_json::Map<String, serde_json::Value> =
+    let mut preview: serde_json::Map<String, serde_json::Value> =
         PREVIEW_KEYS.iter().filter_map(|k| raw.get(*k).filter(|v| !v.is_null()).map(|v| (k.to_string(), v.clone()))).collect();
+    if let Some(w) = wants(&config) {
+        preview.insert("wants".into(), w);
+    }
     if !preview.is_empty() {
         index["game"] = serde_json::Value::Object(preview);
     }
@@ -1443,7 +1463,7 @@ mod tests {
     fn game_packages() {
         let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let g = sample_game("gay");
-        fs::write(g.join("main.ys"), "!ys-0\ndefn config()::\n  title: Farm\n  about: Grow things.\n  id: bogay.dev/farm\n  version: \"1.2.0\"\n  requires: [trail]\n").unwrap();
+        fs::write(g.join("main.ys"), "!ys-0\ndefn config()::\n  title: Farm\n  about: Grow things.\n  id: bogay.dev/farm\n  version: \"1.2.0\"\n  requires: [trail]\n  http: [api.example.com]\n  servers: {hall: \"http://localhost:8787\"}\n  relay: wss://relay.example.org\n").unwrap();
         fs::write(g.join(IGNORE_FILE), "data/\n").unwrap();
         let out = tmp("farm.gay");
         run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
@@ -1453,7 +1473,8 @@ mod tests {
         assert!(!paths.iter().any(|p| p.starts_with("saves/") || p.starts_with("user/") || p.starts_with("data/") || p.starts_with('.') || *p == IGNORE_FILE), "{paths:?}");
         assert_eq!(index["kind"], "game");
         assert_eq!((index["name"].as_str(), index["version"].as_str()), (Some("farm"), Some("1.2.0")));
-        assert_eq!(index["game"], serde_json::json!({"id": "bogay.dev/farm", "title": "Farm", "about": "Grow things.", "version": "1.2.0", "requires": ["trail"]}));
+        assert_eq!(index["game"], serde_json::json!({"id": "bogay.dev/farm", "title": "Farm", "about": "Grow things.", "version": "1.2.0", "requires": ["trail"],
+            "wants": {"http": ["api.example.com", "localhost:8787"], "net": true}}));
         assert!(sig.is_none());
         let first = fs::read(&out).unwrap();
         fs::remove_file(&out).unwrap();
