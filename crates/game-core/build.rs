@@ -1,4 +1,4 @@
-//! The prelude for src/game.rs, as the engine's build.rs makes it (without
+//! The prelude for src/game/, as the engine's build.rs makes it (without
 //! the `gay doc` guides, which the core never shows), and the
 //! notices src/fs_check.rs embeds: notices.yaml as checked in (this crate
 //! only checks that the core builds for wasm32).
@@ -12,7 +12,7 @@ fn main() {
     let notices = root.join("notices.yaml");
     println!("cargo:rerun-if-changed={}", notices.display());
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    // No prelude compiled ahead of time (build/precompile.rs): src/game.rs
+    // No prelude compiled ahead of time (build/precompile.rs): src/game/
     // registers nothing for empty files.
     for f in ["prelude_load.pre", "prelude_lint.pre"] {
         std::fs::write(out.join(f), []).unwrap();

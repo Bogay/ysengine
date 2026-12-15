@@ -733,7 +733,7 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
     // src/*.ys and plugins/<name>/*.ys load before main.ys; the browser
     // can't list a folder, so sources.json says which, in load order, and
     // then the plugins' manifests (plugins/<name>/plugin.yaml).
-    // The built-in plugins it requires (src/game.rs game_texts) come in
+    // The built-in plugins it requires (src/game/ game_texts) come in
     // among them as plugins/<name>/<file>, their manifests after the
     // plugins'.
     let mut names = Vec::new();

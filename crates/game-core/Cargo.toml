@@ -2,7 +2,7 @@
 name = "gay-game-core"
 version = "0.4.0"
 edition = "2024"
-description = "GAY Engine's game core (src/game.rs and what it needs) built for wasm32-unknown-unknown, to keep it building there"
+description = "GAY Engine's game core (src/game/ and what it needs) built for wasm32-unknown-unknown, to keep it building there"
 license = "MIT"
 publish = false
 build = "build.rs"

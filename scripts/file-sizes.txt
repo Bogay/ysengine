@@ -10,7 +10,6 @@
 1793 src/bundle.rs
 2018 src/doc.rs
 6547 src/draw.rs
-5548 src/game.rs
 7281 src/gpu.rs
 1756 src/host.rs
 1937 src/http.rs

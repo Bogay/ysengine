@@ -154,7 +154,7 @@ server_apps() {
 }
 step server-apps server_apps
 
-# The game core (src/game.rs and the modules it needs) builds for the
+# The game core (src/game/ and the modules it needs) builds for the
 # browser: crates/game-core compiles them for wasm32 (web-unify G1).
 if rustup target list --installed 2>/dev/null | grep -q '^wasm32-unknown-unknown$'; then
   step core-wasm cargo check --manifest-path crates/game-core/Cargo.toml --target wasm32-unknown-unknown

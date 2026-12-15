@@ -1,7 +1,7 @@
-// The browser side of GAY Engine: the same protocol as src/game.rs (prelude +
+// The browser side of GAY Engine: the same protocol as src/game/ (prelude +
 // main.ys + driver loaded into one persistent YS runtime, then direct calls to
 // the driver's engine-start/engine-tick). The state stays in the runtime
-// between ticks, as in src/game.rs. Drawing goes to the engine's own wgpu
+// between ticks, as in src/game/. Drawing goes to the engine's own wgpu
 // renderer (gpu.js) on WebGPU or WebGL2, which draws what the desktop draws.
 
 import { GameAudio } from './audio.js';
@@ -291,7 +291,7 @@ export function fontList(fonts) {
 }
 
 // The player's languages, best first: ?locale=es,fr on the page, else the
-// browser's. The desktop uses --locale or the system's (src/game.rs).
+// browser's. The desktop uses --locale or the system's (src/game/).
 function playerLocales() {
   try {
     const q = new URLSearchParams(globalThis.location?.search ?? '').get('locale');
@@ -537,7 +537,7 @@ export class Game {
   }
 
   /**
-   * The game's src/*.ys and plugins/<name>/*.ys files (src/game.rs
+   * The game's src/*.ys and plugins/<name>/*.ys files (src/game/
    * `sources`), which load before main.ys (in load order: orderSources). sources.json lists them: serve.py,
    * build-artifact.sh and `bundle --web` write it; no file means none.
    */
@@ -1062,7 +1062,7 @@ export class Game {
   // the state lacks (driver.ys engine-merge-init).
   async keepOrStart(keepState, mergeInit) {
     if (!(keepState && this.hasState)) return this.startNow();
-    // The -env forms also keep env as engine-env, as the desktop does (src/game.rs).
+    // The -env forms also keep env as engine-env, as the desktop does (src/game/).
     if (mergeInit) return this.step('engine-merge-init-env', [this.initEnv()], 'init');
     return this.step('engine-redraw', [], 'view');
   }
@@ -1203,9 +1203,9 @@ export class Game {
       vfx: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.vfx, ...this.sceneOverrides?.vfx }),
       input: this.sceneOverrides?.input ?? this.scenes.input ?? {},
     };
-    // config servers, only when the game lists some (src/game.rs env).
+    // config servers, only when the game lists some (src/game/ env).
     if (Object.keys(this.servers ?? {}).length) env.servers = this.servers;
-    // dialogue/*.yarn as text, only when there are some (src/game.rs env).
+    // dialogue/*.yarn as text, only when there are some (src/game/ env).
     if (Object.keys(this.scenes.dialogue ?? {}).length) env.dialogue = this.scenes.dialogue;
     // story/*.ir.json the same way, for the avg package.
     if (Object.keys(this.scenes.story ?? {}).length) env.story = this.scenes.story;
@@ -1268,7 +1268,7 @@ export class Game {
     await this.applyLocaleFx();
   }
 
-  /** Apply the physics effects the last step returned, as src/game.rs does. */
+  /** Apply the physics effects the last step returned, as src/game/ does. */
   async applyPhysics() {
     if (!this.physicsFx.length) return;
     const fx = this.physicsFx;
@@ -2142,7 +2142,7 @@ export class Game {
   /** ysc's debugger (crates/gay-ys-host/src/debug.rs): turn it on, change it
    *  or off with cfg ({on, breakpoints, "break-next"}), then step ("into",
    *  "over", "out", "back", "continue", "pause") and ask for a value
-   *  ({name, path}); answers {state, value}. Game::debug in src/game.rs. */
+   *  ({name, path}); answers {state, value}. Game::debug in src/game/. */
   async debugRequest({ step, value, ...cfg } = {}) {
     if (!this.ys.debug) return { state: { on: false, paused: false, problem: 'the debugger needs the ysc runtime' } };
     const places = this.sourceMap ? JSON.parse(this.sourceMap.places()) : [];
@@ -2158,7 +2158,7 @@ export class Game {
   }
 
   /** While the profiler records a timeline, mark the update that started
-   *  at t0 on it as `tick N` (src/game.rs trace_tick). */
+   *  at t0 on it as `tick N` (src/game/ trace_tick). */
   async traceTick(t0, what) {
     if (this.profileTracing && this.ys.profileSpan) await this.ys.profileSpan(`${what} ${this.tick + 1}`, t0);
   }
@@ -2266,7 +2266,7 @@ export class Game {
 
   /** Hand particles/ (with overrides and live edits, and the frame clips
    *  in animations/) to the prelude's particle-registry, when they changed
-   *  (src/game.rs refresh_particles). */
+   *  (src/game/ refresh_particles). */
   async refreshParticles() {
     const from = {};
     for (const kind of ['particles', 'animations', 'vfx']) {
@@ -2653,7 +2653,7 @@ export class Game {
   // desktop). The bookkeeping is net.Rollback.
 
   /** The most players of a game with `seats: open` (#485; `max-players`,
-   *  8 when not set), or null for fixed seats (src/game.rs open_seats). */
+   *  8 when not set), or null for fixed seats (src/game/ open_seats). */
   openSeats() {
     if (this.config?.seats !== 'open') return null;
     const max = this.config['max-players'];
@@ -2832,7 +2832,7 @@ export class Game {
   }
 
   /** Keep the current state as frame `id`, with what the next update
-   *  depends on outside YS (src/game.rs Game::snap). */
+   *  depends on outside YS (src/game/ Game::snap). */
   async rollbackSnap(id) {
     const r = this.net.rollback;
     const res = await this.ys.call('engine-snap', id);
@@ -3219,7 +3219,7 @@ export class Game {
 
   /** Load the fonts listed in config().fonts from assets/<name>.ttf (or
    *  .otf) and hand their metrics to the prelude as engine-fonts, like
-   *  src/game.rs does for every font in assets/. A page can't list a folder,
+   *  src/game/ does for every font in assets/. A page can't list a folder,
    *  so the browser needs the list. */
   async loadFonts() {
     const { names, fallbacks } = fontList(this.config.fonts);
@@ -3256,7 +3256,7 @@ export class Game {
   }
 
   /** Hand lang/*.yaml, the wanted languages and config's default-locale to
-   *  the prelude as engine-lang, as src/game.rs apply_lang does. */
+   *  the prelude as engine-lang, as src/game/ apply_lang does. */
   async applyLang() {
     const files = this.scenes.lang ?? {};
     if (!Object.keys(files).length && !this.langSet) return;
@@ -3277,7 +3277,7 @@ export class Game {
     await this.applyLang();
   }
 
-  /** Game time in seconds for shaders, from the tick count as in src/game.rs. */
+  /** Game time in seconds for shaders, from the tick count as in src/game/. */
   time() {
     const rate = this.config['tick-rate'];
     return rate ? this.tick / rate : 0;

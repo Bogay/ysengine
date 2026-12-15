@@ -381,7 +381,7 @@ impl Default for YsInstance {
 }
 
 /// The built-in plugins' `.ys` files and `plugin.yaml` (build/prelude.rs),
-/// as src/game.rs has them.
+/// as src/game/ has them.
 const PACKAGES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 /// Their lint.yaml and lint/*.ys files.
 const PACKAGES_LINT: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages_lint.rs"));
@@ -416,7 +416,7 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
             p.starts_with("lint/") || (p.starts_with("plugins/") && (p.ends_with("/lint.yaml") || p.contains("/lint/")))
         });
         // The plugins' manifests aren't code either; a `kind: wasm` one's
-        // functions come in as stand-in files (src/game.rs add_builtin_texts).
+        // functions come in as stand-in files (src/game/ add_builtin_texts).
         let (manifests, code): (Vec<(String, String)>, Vec<(String, String)>) =
             code.into_iter().partition(|(p, _)| p.starts_with("plugins/") && p.ends_with(&format!("/{}", crate::plugin_manifest::FILE)));
         disk = code;
@@ -424,7 +424,7 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
             manifests.into_iter().filter_map(|(p, t)| Some((p.strip_prefix("plugins/")?.split('/').next()?.to_string(), t))).collect();
         disk.extend(crate::plugin_manifest::wasm_stubs(&manifests));
         // The built-in plugins the game requires: their code, for the
-        // names they define, as src/files.rs does with src/game.rs's copy.
+        // names they define, as src/files.rs does with src/game/'s copy.
         // The game's own plugins, before the built-in ones join them.
         let own: Vec<String> = crate::plugin_manifest::names(disk.iter().map(|(p, _)| p.as_str()));
         let wanted = crate::plugin_manifest::add_builtin_texts(&mut disk, &manifests, PACKAGES);
@@ -455,7 +455,7 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
             }
             req["packages"] = Value::Object(pk);
         }
-        // The order the game loads its plugins in (src/game.rs `sources`).
+        // The order the game loads its plugins in (src/game/ `sources`).
         let main = disk.iter().find(|(p, _)| p == "main.ys").map(|(_, t)| t.clone()).unwrap_or_default();
         if req.get("plugin-order").is_none() && !crate::plugin_manifest::by_file_name(&main) {
             let mut all = manifests.clone();

@@ -143,7 +143,7 @@ using it load.
   the per-tick calls (`engine-start`, `engine-tick`, from `src/driver.ys`) use. The state
   stays in the runtime between ticks, so only the input goes in and only the view and
   effects come out. `game.getState()` fetches the state.
-- `engine.js` follows `src/game.rs`: it loads `src/prelude.ys` (`serve.py` joins
+- `engine.js` follows `src/game/`: it loads `src/prelude.ys` (`serve.py` joins
   `src/prelude/*.ys` into it) + `main.ys` + `src/driver.ys` into the runtime, then drives
   `init`, `update` and `view`. A tick that runs past 5 s stops with an error instead of
   freezing the tab. The rules it shares with the desktop come from `src/` in
@@ -223,7 +223,7 @@ so the page draws at the game's size there and lets the browser scale it up.
 `web/physics` builds the engine's physics (`src/physics`, Rapier 2D and 3D) for
 `wasm32-unknown-unknown` with the same wasm-bindgen as the renderer. `engine.js`
 loads it the first time a game returns a `physics` effect, steps it before each
-update and applies the effects after, as `src/game.rs` does. Rapier runs with
+update and applies the effects after, as `src/game/` does. Rapier runs with
 enhanced-determinism, so a game gives the same bodies in the browser as on the
 desktop: `games/tumble` ends 120 ticks bit for bit equal to `gay shot`.
 The build is 3.1 MB (about 1 MB gzipped). Without it, a game that uses physics

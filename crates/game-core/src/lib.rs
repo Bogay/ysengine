@@ -1,6 +1,6 @@
 //! GAY Engine's game core, compiled from src/ as it is, for
 //! `wasm32-unknown-unknown` (web-unify G1). Nothing uses this crate yet: it
-//! keeps src/game.rs and the modules it needs building for the browser, so
+//! keeps src/game/ and the modules it needs building for the browser, so
 //! the browser can later run the same game loop as the desktop (G2).
 //!
 //! The core does no IO of its own: files, the clock and the network are the
@@ -29,7 +29,7 @@ mod files;
 mod fs_check;
 #[path = "../../../src/fonts.rs"]
 mod fonts;
-#[path = "../../../src/game.rs"]
+#[path = "../../../src/game/mod.rs"]
 pub mod game;
 #[path = "../../../src/http.rs"]
 mod http;

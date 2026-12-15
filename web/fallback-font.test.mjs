@@ -21,7 +21,7 @@ check('named', fallbackStyle('zh-hant', []), 'zh-hant');
 check('off', [fallbackStyle('off'), fallbackStyle(false), fallbackStyle(null)], [null, null, null]);
 check('wrong', [fallbackStyle('fr'), fallbackStyle(3)], [undefined, undefined]);
 
-// Every range edge, as src/game.rs missing_cjk_measures_its_cell checks.
+// Every range edge, as src/game/ missing_cjk_measures_its_cell checks.
 const edges = [
   0x1100, 0x115f, 0x2e80, 0x303e, 0x3041, 0x33ff, 0x3400, 0x4dbf, 0x4e00, 0x9fff, 0xa960, 0xa97f, 0xac00, 0xd7a3,
   0xf900, 0xfaff, 0xfe10, 0xfe19, 0xfe30, 0xfe6f, 0xff01, 0xff60, 0xff61, 0xffdc, 0xffe0, 0xffe6, 0x20000, 0x2fffd,
