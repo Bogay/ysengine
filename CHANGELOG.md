@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Game packages in a viewport keep their saves**: a package opened with `host-open-pack` writes its
+  `save` slots to disk, in the same storage as the same package in a window or run by itself (keyed
+  by signer and id), so a world keeps its progress across runs. The slots it started from come once
+  in `input.games.<id>.saves`, so replays stay exact ([docs/prelude/host.md](docs/prelude/host.md#games-from-game-packages)).
 - **Waypost's map window**: in `games/waypost`, M downloads the Map world as a game package and
   opens it in a window of its own with `launch`; the hub tells it where you are and what you carry,
   and its 1/2/H move the hub ([docs/games.md](docs/games.md)).

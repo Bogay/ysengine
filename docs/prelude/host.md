@@ -143,7 +143,8 @@ them with messages: any value, both ways.
   them, so a world can be played by itself too.
 
 The host keeps the shared state in its own state (and its saves: a hosted
-game's saves stay in memory). A pattern that works: the host sends the whole
+folder's saves stay in memory; a [game package](#games-from-game-packages)
+keeps its own on disk). A pattern that works: the host sends the whole
 shared map to a world when it opens or comes back (`host-send("forest"
 {"globals" g})`), the world keeps it in its state and asks for changes
 (`to-host({"set" {"key" true}})`), and the host merges each change and
@@ -197,8 +198,10 @@ nothing. Under `gay edit` hosted games send nothing.
 
 Not yet: `http` `"as" "image"` and `"as" "pack"` (the picture or pack would
 be the hosted process's own, which your renderer can't draw), secrets, and
-saves on disk (a hosted game's saves stay in memory; keep what lasts in
-your own state and saves, and hand it over with `host-send`). Effects that
+saves on disk for folders (a hosted folder's saves stay in memory; keep what
+lasts in your own state and saves, and hand it over with `host-send`; a
+game package keeps its own, see
+[Games from game packages](#games-from-game-packages)). Effects that
 act on the window (`open`, `title`, `cursor`, `quit`...) are yours alone:
 a hosted game's are dropped. Desktop only for now.
 
@@ -229,7 +232,16 @@ defn update(s in):
 - Its process runs [sandboxed](../sharing.md#sandboxed-runs)
   (`gay host <kept folder> --sandboxed --allow ...`) with only what
   `allow` lists: `["net" "notify" "http=HOST"]` words, or `"all"`. Nothing
-  by default. Its saves stay in memory, as every hosted game's do.
+  by default.
+- Its saves last: its `save` slots go to disk, in the same storage as the
+  same package run in a window or by itself (keyed by its signer and id,
+  else its hash; see [sandboxed runs](../sharing.md#sandboxed-runs)), and
+  its `init` finds them in `env.saves` next time. The slots it started from
+  are in your next input once, as `host-status(in id).saves`, so a recording
+  keeps them: a replay (and `shot`, `test`) reads and writes nothing, and
+  opens the package one update later from the slots its input gives (none:
+  no slots). Effects for it in between (`host-send`, `host-play`) wait and
+  go with it.
 - `pack-forget` keeps a package that a hosted game still runs from: forget
   it once the game is closed.
 - A sandboxed game can't open game packages, and the games it hosts from
@@ -399,5 +411,6 @@ the hosted game runs a few times slower (it tracks every call).
 Hosted games advance inside your updates, so `run --record` and `replay`
 cover them: every input a hosted game gets follows from your inputs, and
 `input.games` is recorded like any input (a replay keeps the recorded one).
-Their saves start empty and stay in memory, and their own picks are answered
+Folders' saves start empty and stay in memory (game packages: from the
+recorded `saves`, see above), and their own picks are answered
 by the engine like yours. Online games (`--net`) can't host games.

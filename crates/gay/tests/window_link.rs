@@ -277,3 +277,110 @@ fn a_hub_launches_a_game_package_in_a_window_and_messages_it() {
     assert!(h.ended(20).is_some_and(|s| s.success()));
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// A game that counts its runs in a save slot and tells its host.
+const COUNTER: &str = r##"!ys-0
+
+defn config()::
+  title: Counter
+  width: 64
+  height: 64
+  tick-rate: 60
+
+defn init(env):
+  runs =: get(get(env "saves" hash-map()) "runs" 0)
+  =>: hash-map("runs" (runs + 1) "told" false)
+
+defn update(s in):
+  =>: if(get(s "told") s fx(assoc(s "told" true) to-host(get(s "runs")) hash-map("save" get(s "runs") "slot" "runs")))
+
+defn view(s):
+  vector:
+    hash-map("rect" [0 0 8 8] "color" "#fff")
+"##;
+
+/// A hub that downloads the counter as a package and opens it in a viewport.
+fn viewport_hub(port: u16) -> String {
+    format!(
+        r##"!ys-0
+
+defn config()::
+  title: Hub
+  width: 64
+  height: 64
+  tick-rate: 60
+  http:
+  - localhost:{port}
+
+defn init(env):
+  fx:
+    hash-map("got" [] "saves" [])
+    hash-map("http" "get" "id" "w" "url" "http://localhost:{port}/counter.gay" "as" "pack" "name" "counter" "game" true)
+
+defn update(s in):
+  a =: get(get(in "http" hash-map()) "w")
+  st =: host-status(in "w")
+  s1 =: assoc(s "got" concat(get(s "got") host-messages-of(in "w")))
+  s2 =: if(get(st "saves") assoc(s1 "saves" conj(get(s1 "saves") get(st "saves"))) s1)
+  cond:
+    (a && get(a "ok")): fx(s2 host-open-pack("w" get(a "hash")) host-play("w"))
+    a: assoc(s2 "error" get(a "error"))
+    else: s2
+
+defn view(s):
+  vector:
+    host-viewport("w" [0 0 32 32])
+"##
+    )
+}
+
+#[test]
+fn a_game_package_in_a_viewport_keeps_its_saves_across_runs() {
+    let Some(x) = xvfb() else {
+        eprintln!("skipped: no Xvfb");
+        return;
+    };
+    let tmp = std::env::temp_dir().join(format!("gay-viewport-saves-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(tmp.join("counter")).unwrap();
+    std::fs::create_dir_all(tmp.join("hub")).unwrap();
+    std::fs::write(tmp.join("counter/main.ys"), COUNTER).unwrap();
+    let st = Command::new(env!("CARGO_BIN_EXE_gay"))
+        .arg("bundle")
+        .arg(tmp.join("counter"))
+        .arg("--out")
+        .arg(tmp.join("counter.gay"))
+        .output()
+        .unwrap();
+    assert!(st.status.success(), "{}", String::from_utf8_lossy(&st.stderr));
+    let port = serve(std::fs::read(tmp.join("counter.gay")).unwrap(), 8);
+    std::fs::write(tmp.join("hub/main.ys"), viewport_hub(port)).unwrap();
+
+    // Run the hub twice: the second run's counter starts from the first's slot.
+    for want in [1, 2] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_gay"));
+        cmd.arg("run").arg(tmp.join("hub")).env("XDG_DATA_HOME", tmp.join("data")).env("HOME", &tmp);
+        let mut h = Launched::spawn(cmd, &x.1);
+        let mut last = Value::Null;
+        for _ in 0..120 {
+            h.ask(json!({"op": "state"}));
+            if let Some(r) = h.reply("state", 2) {
+                last = r["state"].clone();
+                assert!(last.get("error").is_none(), "{last}");
+                if last["got"].as_array().is_some_and(|g| !g.is_empty()) {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        assert_eq!(last["got"], json!([want]), "run {want}: {last}");
+        // The slots it started from came through the hub's input (once).
+        let started = if want == 1 { json!([{}]) } else { json!([{"runs": 1}]) };
+        assert_eq!(last["saves"], started, "run {want}: {last}");
+        // Give its save a moment to reach the disk before closing.
+        std::thread::sleep(Duration::from_millis(500));
+        h.ask(json!({"op": "close"}));
+        assert!(h.ended(20).is_some_and(|s| s.success()));
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+}

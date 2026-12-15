@@ -53,6 +53,7 @@ mod game;
 mod host;
 mod host_answers;
 mod host_pack;
+mod host_saves;
 mod http;
 mod input;
 mod launch;
