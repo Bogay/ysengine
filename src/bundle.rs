@@ -2,6 +2,7 @@
 //!
 //!   gay bundle <game-dir> --out DIR|FILE.zip [--engine FILE]
 //!   gay bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]
+//!   gay bundle <game-dir> --out FILE.gay [--sign]
 //!
 //! The game's `bundle.ignore` (gitignore syntax, see [`Ignore`]) leaves files out
 //! of both; the summary says how many each line removed.
@@ -24,6 +25,10 @@
 //! the engine's module, which draws it; a game that uses physics is refused
 //! when the physics is not built, unless `--allow-missing` says to bundle it
 //! anyway.
+//!
+//! A game package (`--out FILE.gay`, see [`game_pack`]) is the game alone, no
+//! engine: one `.gay` with `kind: game` in its index, for a launcher to
+//! download and run (docs/sharing.md, "Game packages").
 
 use anyhow::{bail, Context, Result};
 use std::fs;
@@ -111,13 +116,15 @@ struct Opts {
     allow_missing: bool,
     /// `--engine`: the binary a desktop bundle ships instead of this one.
     engine: Option<PathBuf>,
+    /// `--sign` (game packages): signed with the key of the game's `id`'s domain.
+    sign: bool,
 }
 
-const USAGE: &str = "usage:\n  gay bundle <game-dir> --out DIR|FILE.zip [--engine FILE]\n  gay bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]";
+const USAGE: &str = "usage:\n  gay bundle <game-dir> --out DIR|FILE.zip [--engine FILE]\n  gay bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]\n  gay bundle <game-dir> --out FILE.gay [--sign]";
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
     let game = PathBuf::from(args.next().context(USAGE)?);
-    let (mut out, mut web, mut allow_missing, mut engine) = (None, false, false, None);
+    let (mut out, mut web, mut allow_missing, mut engine, mut sign) = (None, false, false, None, false);
     while let Some(flag) = args.next() {
         let mut val = || args.next().map(PathBuf::from).with_context(|| format!("{flag} needs a value"));
         match flag.as_str() {
@@ -126,6 +133,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
             "--libys" | "--wasm" => bail!("bundle {flag}: libys and ys.wasm were removed in gay-engine 0.3.0; bundles run on ysc, which is in the binary"),
             "--allow-missing" => allow_missing = true,
             "--engine" => engine = Some(val()?),
+            "--sign" => sign = true,
             other => bail!("unknown argument {other}\n{USAGE}"),
         }
     }
@@ -133,7 +141,14 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
     if web && engine.is_some() {
         bail!("--engine is for desktop bundles; a web export runs in the browser's engine");
     }
-    Ok(Opts { game, out, web, allow_missing, engine })
+    let gay = is_game_pack(&out);
+    if gay && (web || engine.is_some() || allow_missing) {
+        bail!("--out FILE.gay makes a game package, the game alone: --web, --engine and --allow-missing don't apply");
+    }
+    if sign && !gay {
+        bail!("--sign is for game packages (--out FILE.gay)");
+    }
+    Ok(Opts { game, out, web, allow_missing, engine, sign })
 }
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
@@ -142,6 +157,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         bail!("{} has no main.ys", o.game.display());
     }
     let name = game_name(&o.game);
+    if is_game_pack(&o.out) {
+        return game_pack(&o, &name);
+    }
     // Read (and checked) before the output exists, so a wrong --engine leaves nothing behind.
     let engine = match (&o.engine, o.web) {
         (_, true) => None,
@@ -282,7 +300,7 @@ fn mac_identity(game: &Path, name: &str, notes: &mut Vec<String>) -> (String, St
             (c.app_id, c.title)
         }
         Err(e) => {
-            let id = crate::notify::app_id(None, name, &mut |_| {});
+            let id = crate::notify::app_id(None, None, name, &mut |_| {});
             notes.push(format!("  macOS: the game's config could not be read ({e:#}), so {name}.app is {id} to the system"));
             (id, name.to_string())
         }
@@ -510,6 +528,79 @@ fn glibc_needed(elf: &[u8]) -> Option<(u32, u32)> {
 /// author's, and bundle.ignore is for the author too.
 fn ships(rel: &Path) -> bool {
     rel != Path::new(IGNORE_FILE) && !["saves", "user"].iter().any(|d| rel.starts_with(d))
+}
+
+//------------------------------------------------------------- game package
+
+/// Does `--out` name a game package (`FILE.gay`)?
+fn is_game_pack(out: &Path) -> bool {
+    out.extension().is_some_and(|e| e.eq_ignore_ascii_case("gay"))
+}
+
+/// The config keys a game package's index copies, for a launcher to show
+/// before it runs anything: a preview only, since the index is outside the
+/// hash and the signature. What the game may do is what it asks for when it
+/// runs.
+const PREVIEW_KEYS: &[&str] = &["id", "title", "about", "version", "engine", "requires"];
+
+/// `gay bundle <game> --out FILE.gay [--sign]`: the game alone, as one
+/// `.gay`: what a desktop bundle puts in `game/` (bundle.ignore applied,
+/// the assets of the built-in plugins it requires in `builtin-plugins/`),
+/// an index that says `kind: game` with [`PREVIEW_KEYS`] from its config
+/// under `game:`, and with `--sign` a signature by the key of its `id`'s
+/// domain, as `gay pkg pack --sign` signs a plugin.
+fn game_pack(o: &Opts, name: &str) -> Result<()> {
+    let (config, raw) = crate::game::Game::read_raw_config(&o.game).context("reading the game's config")?;
+    let mut ignore = Ignore::load(&o.game);
+    if ignore.matches(Path::new("main.ys"), false).is_some() {
+        bail!("{IGNORE_FILE} leaves out main.ys, so the package could not start");
+    }
+    let staged = Staged::new(&o.game, &o.out, &mut ignore)?;
+    let mut files = crate::pkg::read_tree(&staged.0)?;
+    for (plugin, dir) in crate::packs::all(&crate::platform::Native, &o.game) {
+        if !dir.starts_with(&o.game) {
+            for (p, b) in crate::pkg::read_tree(&dir)? {
+                if !p.starts_with("tests/") {
+                    files.push((format!("builtin-plugins/{plugin}/{p}"), b));
+                }
+            }
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let pack_name = config.id.as_deref().map_or(name, crate::plugin_manifest::short_name).to_string();
+    let top = match &config.version {
+        Some(v) => format!("{pack_name}-{v}"),
+        None => pack_name.clone(),
+    };
+    if !top.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+".contains(c)) {
+        bail!("{top:?} can't be the package's file name: give the game an id (<domain>/<name>) and a version of letters, digits, . - and _");
+    }
+    let mut index = crate::package::index(&pack_name, config.version.as_deref(), Some(crate::package::GAME_KIND), &files);
+    let preview: serde_json::Map<String, serde_json::Value> =
+        PREVIEW_KEYS.iter().filter_map(|k| raw.get(*k).filter(|v| !v.is_null()).map(|v| (k.to_string(), v.clone()))).collect();
+    if !preview.is_empty() {
+        index["game"] = serde_json::Value::Object(preview);
+    }
+    let hash = crate::package::tree_hash(&files);
+    let signature = if o.sign {
+        let id = config.id.as_deref().context("--sign needs the game's id: add id: <your domain>/<name> to its config (docs/sharing.md, \"Game packages\")")?;
+        let version = config.version.as_deref().context("--sign needs the game's version: add version: \"1.0.0\" to its config")?;
+        Some(crate::pkg::signature_for(&pack_name, Some(&serde_json::json!({"id": id})), Some(version), &hash)?)
+    } else {
+        None
+    };
+    let bytes = crate::pkg::gay_archive(&top, &files, &crate::pkg::index_yaml(&index), signature.as_deref())?;
+    drop(staged);
+    fs::write(&o.out, &bytes).with_context(|| format!("writing {}", o.out.display()))?;
+    let signed = if signature.is_some() { ", signed" } else { "" };
+    println!("packed the game {pack_name} into {} ({} files{signed}, hash {hash})", o.out.display(), files.len());
+    if config.id.is_none() {
+        println!("  no id in its config: launchers see it as unsigned, and its saves start again with each new version");
+    }
+    for line in ignore.summary() {
+        println!("{line}");
+    }
+    Ok(())
 }
 
 //---------------------------------------------------------------------- web
@@ -1305,6 +1396,73 @@ mod tests {
             let e = parse(args(&["g", "--out", "o", flag, "f"])).err().unwrap().to_string();
             assert!(e.contains("removed in gay-engine 0.3.0"), "{e}");
         }
+    }
+
+    /// The files of a `.gay` as `pkg` reads them: (files, index, signature).
+    fn read_gay(path: &Path) -> (crate::package::Files, serde_json::Value, Option<serde_json::Value>) {
+        let bytes = fs::read(path).unwrap();
+        assert_eq!(crate::load_archive::zip_comment(&bytes).as_deref(), Some(crate::package::GAY_COMMENT));
+        let files = crate::package::strip_top(crate::load::load::<crate::load_archive::Files>(bytes.as_slice()).unwrap().0);
+        let sig = files.iter().find(|(p, _)| p == crate::package::SIGNATURE).map(|(_, b)| crate::load::trusted_json(std::str::from_utf8(b).unwrap()).unwrap());
+        let (files, index) = crate::package::split_meta(files);
+        let index = index.unwrap();
+        crate::package::check_index(&index, &files).unwrap();
+        (files, crate::load::load::<crate::load::Yaml>(std::str::from_utf8(&index).unwrap()).unwrap().0, sig)
+    }
+
+    /// `--out FILE.gay`: the game alone (no engine, no saves, user/ or
+    /// dotfiles, bundle.ignore applied), `kind: game` and a preview of its
+    /// config in the index, the same bytes each time; `--sign` signs it
+    /// with its id's key; `pkg add` refuses it.
+    #[test]
+    fn game_packages() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let g = sample_game("gay");
+        fs::write(g.join("main.ys"), "!ys-0\ndefn config()::\n  title: Farm\n  about: Grow things.\n  id: bogay.dev/farm\n  version: \"1.2.0\"\n  requires: [trail]\n").unwrap();
+        fs::write(g.join(IGNORE_FILE), "data/\n").unwrap();
+        let out = tmp("farm.gay");
+        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        let (files, index, sig) = read_gay(&out);
+        let paths: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
+        assert!(paths.contains(&"main.ys") && paths.contains(&"plugins/trail/plugin.yaml") && paths.contains(&"assets/sub/a.png"), "{paths:?}");
+        assert!(!paths.iter().any(|p| p.starts_with("saves/") || p.starts_with("user/") || p.starts_with("data/") || p.starts_with('.') || *p == IGNORE_FILE), "{paths:?}");
+        assert_eq!(index["kind"], "game");
+        assert_eq!((index["name"].as_str(), index["version"].as_str()), (Some("farm"), Some("1.2.0")));
+        assert_eq!(index["game"], serde_json::json!({"id": "bogay.dev/farm", "title": "Farm", "about": "Grow things.", "version": "1.2.0", "requires": ["trail"]}));
+        assert!(sig.is_none());
+        let first = fs::read(&out).unwrap();
+        fs::remove_file(&out).unwrap();
+        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        assert_eq!(fs::read(&out).unwrap(), first, "the same game gives the same bytes");
+
+        let pk = crate::pkg::tests::signing();
+        let signed = tmp("farm-signed.gay");
+        run(args(&[g.to_str().unwrap(), "--out", signed.to_str().unwrap(), "--sign"])).unwrap();
+        let (files, _, sig) = read_gay(&signed);
+        let s = crate::package::signature_from(&sig.unwrap()).unwrap();
+        let doc = crate::package::did_document("bogay.dev", &pk);
+        crate::package::verify_signature(&s, Some("bogay.dev/farm"), Some("1.2.0"), &crate::package::tree_hash(&files), &doc).unwrap();
+
+        let e = crate::pkg::run(args(&["add", g.to_str().unwrap(), out.to_str().unwrap()])).unwrap_err().to_string();
+        assert!(e.contains("a game package"), "{e}");
+
+        // No id: packed, but it can't be signed.
+        fs::write(g.join("main.ys"), "!ys-0\ndefn config():: {title: Farm}\n").unwrap();
+        let e = run(args(&[g.to_str().unwrap(), "--out", tmp("noid.gay").to_str().unwrap(), "--sign"])).unwrap_err().to_string();
+        assert!(e.contains("--sign needs the game's id"), "{e}");
+        for p in [&out, &signed] {
+            let _ = fs::remove_file(p);
+        }
+        let _ = fs::remove_dir_all(&g);
+    }
+
+    #[test]
+    fn game_package_flags() {
+        let e = parse(args(&["g", "--out", "g.gay", "--web"])).err().unwrap().to_string();
+        assert!(e.contains("game package"), "{e}");
+        let e = parse(args(&["g", "--out", "g.zip", "--sign"])).err().unwrap().to_string();
+        assert!(e.contains("--sign is for game packages"), "{e}");
+        assert!(parse(args(&["g", "--out", "g.GAY", "--sign"])).unwrap().sign);
     }
 
     #[test]

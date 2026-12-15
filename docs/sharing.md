@@ -65,3 +65,36 @@ gay bundle games/pong --out pong-linux.zip --engine ~/Downloads/gay-engine-0.4.0
 Both kinds carry `LICENSE.txt` (GAY Engine's MIT license), `THIRD_PARTY_NOTICES.txt` and the same
 list as data in `THIRD_PARTY_NOTICES.yaml` (see [Third-party notices](notices.md#third-party-notices)),
 and `sbom.cdx.json`, a CycloneDX SBOM of the game's plugins and the engine's parts ([SBOM](plugins.md#sbom)).
+
+## Game packages
+
+```bash
+gay bundle games/pong --out pong.gay          # the game alone, as one file
+gay bundle games/pong --out pong.gay --sign   # signed by the owner of its id
+```
+
+A game package is the game without an engine: what a desktop bundle puts in `game/`
+(`bundle.ignore` applied, saves and `user/` left out, the assets of the built-in plugins it
+requires in `builtin-plugins/`) as one `.gay`, the format plugins come in
+([The .gay file](plugins.md#the-gay-file)). It is small and the same on every system, for a
+launcher that already has GAY Engine to download and run. Its `.gay/index.yaml` says
+`kind: game`; a game has no `plugin.yaml`, so this is not a plugin kind, and `gay pkg add`
+refuses a game package.
+
+The index also copies the game's `id`, `title`, `about`, `version`, `engine` and `requires` from
+its `config()` under `game:`, for a launcher to show before it runs anything. They are a preview:
+the index is outside the hash and the signature, so what a game may do is decided when it runs,
+from its own `config()`.
+
+Two `config()` keys name a game for packages:
+
+- `id: <domain>/<name>`, such as `bogay.dev/pong`: the game's full name, in the same form as a
+  plugin's `id:` ([Owners and signatures](plugins.md#owners-and-signatures)). Games and plugins
+  share their owner's names. Without `app-id`, the system's name for the game is made from it
+  (`dev.bogay.pong`; see [Notifications](game-api.md#notifications)).
+- `version`, such as `"1.2.0"`: the package's file name is `<name>-<version>.gay`.
+
+`--sign` signs the package with the key of the `id`'s domain, as `gay pkg pack --sign` signs a
+plugin: it needs both keys. A game without an `id` can still be packed, unsigned: a launcher can't
+tell its versions apart from another game's, so it gets no saves that last from one version to
+the next.

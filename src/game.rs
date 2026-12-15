@@ -80,6 +80,11 @@ pub struct Config {
     /// The system's name for the game (`app-id`, or one made from the
     /// title): its notifications' sender on Windows (src/notify/).
     pub app_id: String,
+    /// `id`: the game's full name, `<domain>/<name>` (a game package's
+    /// signer and name to launchers; docs/sharing.md, "Game packages").
+    pub id: Option<String>,
+    /// `version`: the game's own version, for game packages.
+    pub version: Option<String>,
     pub width: u32,
     pub height: u32,
     /// Logic ticks per second. 0 = turn-based: update runs only on input.
@@ -159,8 +164,18 @@ impl Config {
         let mut http = crate::http::host_list(v.get("http"), &mut |w| warn.push(w));
         http.extend(crate::http::server_hosts(&servers));
         let title = v.get("title").and_then(Value::as_str).unwrap_or("GAY Engine");
+        let id = match v.get("id") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if crate::plugin_manifest::parse_id(s).is_ok() => Some(s.clone()),
+            Some(other) => {
+                warn.push(format!("id wants the game's full name, <domain>/<name> such as bogay.dev/farm (docs/sharing.md, \"Game packages\"), not {other}: ignored"));
+                None
+            }
+        };
         Config {
-            app_id: crate::notify::app_id(v.get("app-id"), title, &mut |w| warn.push(w)),
+            app_id: crate::notify::app_id(v.get("app-id"), id.as_deref(), title, &mut |w| warn.push(w)),
+            id,
+            version: v.get("version").and_then(Value::as_str).map(str::to_string),
             title: title.to_string(),
             width: num("width", 800) as u32,
             height: num("height", 600) as u32,
@@ -609,6 +624,16 @@ impl Game {
     /// starting it (no init, no plugin programs): `gay bundle` names a
     /// macOS app after it.
     #[cfg(not(target_arch = "wasm32"))]
+    /// [`Game::read_config`], with config() as it returned it.
+    pub fn read_raw_config(dir: &Path) -> Result<(Config, Value)> {
+        let mut game = Game::new(Box::new(crate::platform::Native), dir, 0, Saves::default(), Value::Null)?;
+        game.load_source().context("loading game")?;
+        match game.error {
+            Some(e) => Err(anyhow::anyhow!("{e}")),
+            None => Ok((game.config, game.raw_config)),
+        }
+    }
+
     pub fn read_config(dir: &Path) -> Result<Config> {
         let mut game = Game::new(Box::new(crate::platform::Native), dir, 0, Saves::default(), Value::Null)?;
         game.load_source().context("loading game")?;

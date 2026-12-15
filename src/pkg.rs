@@ -622,6 +622,9 @@ fn fetch_all(game: &Path, src: &Source, subdir: &str) -> Result<Fetched> {
     let signature = files.iter().find(|(p, _)| p == package::SIGNATURE).map(|(_, b)| b.clone());
     let (files, index) = package::split_meta(files);
     if let Some(i) = index {
+        if package::index_kind(&i).as_deref() == Some(package::GAME_KIND) {
+            bail!("{}: a game package (gay bundle --out FILE.gay), not a plugin: a game can't be added to another", src.text());
+        }
         package::check_index(&i, &files).map_err(|e| anyhow!("{}: {e}", src.text()))?;
     }
     Ok(Fetched { files, resolved, tag: None, signature })
@@ -1587,7 +1590,7 @@ fn unprefixed_names(dir: &Path, name: &str) -> Result<()> {
 
 /// `.gay/signature.json` for the package `name` (manifest `m`): its id,
 /// version and files' hash, signed with the owner's key.
-fn signature_for(name: &str, m: Option<&Value>, version: Option<&str>, hash: &str) -> Result<String> {
+pub(crate) fn signature_for(name: &str, m: Option<&Value>, version: Option<&str>, hash: &str) -> Result<String> {
     use ed25519_dalek::Signer;
     let id = m.and_then(|m| m.get("id")).and_then(Value::as_str).ok_or_else(|| anyhow!("{name}: signing needs id: <domain>/{name} in its {}", plugin_manifest::FILE))?;
     let version = version.ok_or_else(|| anyhow!("{name}: signing needs a version in its {}", plugin_manifest::FILE))?;
@@ -1615,7 +1618,6 @@ fn pack_bytes(dir: &Path, sign: bool) -> Result<PackedDir> {
 /// [`pack_bytes`] checks a folder; `hint`: its name when its manifest has
 /// none.
 fn pack_files(files: Files, hint: Option<&str>, sign: bool) -> Result<PackedDir> {
-    use std::io::Write;
     let (name, m) = manifest(&files, hint, None)?;
     let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
     let top = match &version {
@@ -1628,19 +1630,7 @@ fn pack_files(files: Files, hint: Option<&str>, sign: bool) -> Result<PackedDir>
     let kind = m.as_ref().and_then(|m| m["kind"].as_str());
     let index = index_yaml(&package::index(&name, version.as_deref(), kind, &files));
     let signature = if sign { signature_for(&name, m.as_ref(), version.as_deref(), &package::tree_hash(&files))? } else { String::new() };
-    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    z.set_comment(package::GAY_COMMENT)?;
-    let mut sorted: Vec<(&str, &[u8])> = files.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect();
-    sorted.push((package::INDEX, index.as_bytes()));
-    if sign {
-        sorted.push((package::SIGNATURE, signature.as_bytes()));
-    }
-    sorted.sort_by(|a, b| a.0.cmp(b.0));
-    for (p, b) in sorted {
-        z.start_file(format!("{top}/{p}"), zip_options(p))?;
-        z.write_all(b)?;
-    }
-    let bytes = z.finish()?.into_inner();
+    let bytes = gay_archive(&top, &files, &index, sign.then_some(signature.as_str()))?;
     // What requires gives with versions (the checked manifest keeps only names).
     let raw = files.iter().find(|(p, _)| p == plugin_manifest::FILE).and_then(|(_, b)| std::str::from_utf8(b).ok()).and_then(|t| plugin_manifest::parse("(package)", t).ok());
     let requires = match &raw {
@@ -1661,15 +1651,40 @@ fn pack_files(files: Files, hint: Option<&str>, sign: bool) -> Result<PackedDir>
     })
 }
 
+/// `files` (without `.gay/`) with their `index` (YAML) and `signature`
+/// as a `.gay`: one top folder `top`, files in path order, the
+/// `.gay-package` zip comment and fixed timestamps, so the same files give
+/// the same bytes. `pkg pack` and `gay bundle --out FILE.gay` write this.
+pub(crate) fn gay_archive(top: &str, files: &Files, index: &str, signature: Option<&str>) -> Result<Vec<u8>> {
+    use std::io::Write;
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    z.set_comment(package::GAY_COMMENT)?;
+    let mut sorted: Vec<(&str, &[u8])> = files.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect();
+    sorted.push((package::INDEX, index.as_bytes()));
+    if let Some(sig) = signature {
+        sorted.push((package::SIGNATURE, sig.as_bytes()));
+    }
+    sorted.sort_by(|a, b| a.0.cmp(b.0));
+    for (p, b) in sorted {
+        z.start_file(format!("{top}/{p}"), zip_options(p))?;
+        z.write_all(b)?;
+    }
+    Ok(z.finish()?.into_inner())
+}
+
 /// [`package::index`] as the YAML `pkg pack` writes: the package's name, format,
 /// hash and so on first, and the (long) file list last, so a person
 /// reading `.gay/index.yaml` sees the hash without scrolling.
-fn index_yaml(index: &Value) -> String {
+pub(crate) fn index_yaml(index: &Value) -> String {
     use crate::yaml_out::{keys, to_yaml};
     let Some(m) = index.as_object() else { return to_yaml(index) };
     let mut out = String::new();
     for k in keys(m).into_iter().filter(|k| *k != "files") {
-        out.push_str(&format!("{k}: {}", to_yaml(&m[k.as_str()])));
+        match &m[k.as_str()] {
+            // A map (a game package's `game:`) as a block, which every YAML reader takes.
+            v @ Value::Object(_) => out.push_str(&to_yaml(&serde_json::json!({k: v}))),
+            v => out.push_str(&format!("{k}: {}", to_yaml(v))),
+        }
     }
     match m.get("files").and_then(Value::as_array) {
         Some(a) if !a.is_empty() => out.push_str(&to_yaml(&serde_json::json!({"files": a}))),
@@ -1757,7 +1772,7 @@ fn relative(from: &Path, to: &Path) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #[test]
     fn undocumented_names_are_a_warning() {
         assert_eq!(undocumented_warning("t", "d", &[]), None);
@@ -2477,7 +2492,7 @@ mod tests {
     /// them (set up once: GAY_SIGNING_KEY and GAY_DID_WEB never change
     /// after). `<domain>/did.json` gives that key, except for
     /// `wrongkey.example`, whose document names another key.
-    fn signing() -> [u8; 32] {
+    pub(crate) fn signing() -> [u8; 32] {
         use base64::Engine as _;
         static SET: std::sync::Once = std::sync::Once::new();
         const SEED: [u8; 32] = [7u8; 32];
