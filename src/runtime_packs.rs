@@ -37,11 +37,18 @@ pub fn check(p: crate::http::PackBytes) -> Result<(crate::http::CheckedPack, Val
 static TEST_BASE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
 /// The folder the packs are kept in.
-fn base() -> Option<PathBuf> {
+pub(crate) fn base() -> Option<PathBuf> {
     #[cfg(test)]
     return TEST_BASE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     #[cfg(not(test))]
     return Some(crate::save::user_dir(CACHE)?.parent()?.to_path_buf());
+}
+
+/// Is `dir` a pack the engine keeps (downloaded, checked, its verdict
+/// written by [`keep_game`]), not a folder anyone could have written?
+pub fn is_kept(dir: &Path) -> bool {
+    let (Some(base), Ok(dir)) = (base(), std::fs::canonicalize(dir)) else { return false };
+    std::fs::canonicalize(base).is_ok_and(|b| dir.parent() == Some(b.as_path()))
 }
 
 /// Where the pack with this hash is kept.
@@ -379,6 +386,7 @@ mod tests {
         let dir = kept(&hash).unwrap();
         assert_eq!(std::fs::read(dir.join("main.ys")).unwrap(), main);
         assert!(dir.join(package::INDEX).is_file() && dir.join(VERDICT).is_file());
+        assert!(is_kept(&dir) && !is_kept(&base().unwrap()) && !is_kept(&std::env::temp_dir()));
         // Again: the same folder, nothing left over.
         assert_eq!(keep_game(&mut b.as_slice(), &a, 200)["ok"], true);
         let left: Vec<_> = std::fs::read_dir(base().unwrap()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".part")).collect();

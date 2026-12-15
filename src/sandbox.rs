@@ -145,10 +145,16 @@ pub struct Storage {
 
 impl Storage {
     /// The storage of the game in `game_dir`, under `base` (the player's data
-    /// folder's `GAY Engine games/`). Fails when a signed game's key or
-    /// version doesn't follow what was kept.
-    pub fn of(game_dir: &Path, base: &Path) -> Result<Storage> {
+    /// folder's `GAY Engine games/`). `kept`: `game_dir` is a pack the
+    /// engine downloaded and checked (src/runtime_packs.rs), so its verdict
+    /// and hash are the engine's; any other folder is known by its path, as
+    /// anyone could have written a `.gay/` claiming another game's. Fails
+    /// when a signed game's key or version doesn't follow what was kept.
+    pub fn of(game_dir: &Path, base: &Path, kept: bool) -> Result<Storage> {
         let meta = |p: &str| -> Option<Value> {
+            if !kept {
+                return None;
+            }
             let text = std::fs::read_to_string(game_dir.join(p)).ok()?;
             crate::load::load::<crate::load::Yaml>(&text).ok().map(|y| y.0)
         };
@@ -169,7 +175,7 @@ impl Storage {
     /// The storage under the player's data folder.
     pub fn for_game(game_dir: &Path) -> Result<Storage> {
         let base = crate::save::user_dir(BASE).and_then(|d| d.parent().map(Path::to_path_buf)).context("no user data folder (HOME is not set) for the game's saves")?;
-        Storage::of(game_dir, &base)
+        Storage::of(game_dir, &base, crate::runtime_packs::is_kept(game_dir))
     }
 }
 
@@ -232,8 +238,6 @@ pub fn older(a: &str, b: &str) -> bool {
     }
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,29 +284,32 @@ mod tests {
         let (game, base) = (home.join("game"), home.join("games"));
         std::fs::create_dir_all(game.join(".gay")).unwrap();
         // A plain folder: by path.
-        let plain = Storage::of(&game, &base).unwrap();
+        let plain = Storage::of(&game, &base, true).unwrap();
         assert!(plain.key.starts_with("folder "), "{}", plain.key);
         // Unsigned: by hash.
         std::fs::write(game.join(crate::package::INDEX), "format: 1\nhash: sha256-a\n").unwrap();
-        assert_eq!(Storage::of(&game, &base).unwrap().key, "hash sha256-a");
+        assert_eq!(Storage::of(&game, &base, true).unwrap().key, "hash sha256-a");
         // Signed: by signer, the same for each version.
         let verdict = |key: &str, version: &str| {
             std::fs::write(game.join(crate::runtime_packs::VERDICT), json!({"verified": true, "did": "did:web:bogay.dev", "id": "bogay.dev/farm", "version": version, "key": key}).to_string()).unwrap();
         };
         verdict("z6Mk1", "1.0.0");
-        let first = Storage::of(&game, &base).unwrap();
+        let first = Storage::of(&game, &base, true).unwrap();
         assert_eq!(first.key, "signer did:web:bogay.dev id bogay.dev/farm");
+        // The same .gay/ in a folder the engine didn't keep: by path, so a
+        // forged verdict or hash gets no one else's saves.
+        assert_eq!(Storage::of(&game, &base, false).unwrap(), plain);
         std::fs::write(game.join(crate::package::INDEX), "format: 1\nhash: sha256-b\n").unwrap();
         verdict("z6Mk1", "1.1.0");
-        assert_eq!(Storage::of(&game, &base).unwrap().dir, first.dir);
+        assert_eq!(Storage::of(&game, &base, true).unwrap().dir, first.dir);
         // Back to 1.0.0, or another key: refused.
         verdict("z6Mk1", "1.0.0");
-        assert!(Storage::of(&game, &base).unwrap_err().to_string().contains("older"));
+        assert!(Storage::of(&game, &base, true).unwrap_err().to_string().contains("older"));
         verdict("z6Mk2", "1.2.0");
-        assert!(Storage::of(&game, &base).unwrap_err().to_string().contains("another key"));
+        assert!(Storage::of(&game, &base, true).unwrap_err().to_string().contains("another key"));
         // Not verified: by hash again.
         std::fs::write(game.join(crate::runtime_packs::VERDICT), r#"{"verified": false, "why": "unsigned"}"#).unwrap();
-        assert_eq!(Storage::of(&game, &base).unwrap().key, "hash sha256-b");
+        assert_eq!(Storage::of(&game, &base, true).unwrap().key, "hash sha256-b");
         let _ = std::fs::remove_dir_all(&home);
     }
 }

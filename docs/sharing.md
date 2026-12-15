@@ -139,4 +139,5 @@ The storage is keyed by who the game is, as the engine knows it:
   The first key it was signed with is kept (did:web has no key history, so a domain that changed
   hands, or a new key, is refused rather than handed the saves), and its version may only go up;
 - an unsigned or unverified package: its hash, so each version starts afresh;
-- a plain folder: its path.
+- any other folder, even one with a `.gay/` folder copied in: its path (only a package the engine
+  downloaded and kept is known by its signature or hash).
