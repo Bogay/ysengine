@@ -48,7 +48,7 @@ fn the_seeds_pass() {
     on_big_thread(|| {
         let mut failed = Vec::new();
         for k in InputKind::ALL {
-            // A handful of each: the long runs are scripts/fuzz.sh's job.
+            // A handful of each: the long runs are cargo xtask fuzz's job.
             for (name, bytes) in seed_inputs(*k).into_iter().take(12) {
                 match std::panic::catch_unwind(|| run(*k, &bytes)) {
                     Ok(Ok(())) => {}

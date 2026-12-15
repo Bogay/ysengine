@@ -44,7 +44,7 @@ cargo xtask check --full    # also every game and the editor, debug-checked Rust
   because the prelude and the driver are shared. A change to one game runs only that game's.
 - Logs are in `out/check/<step>.log`. On a failure, read the log, fix the cause and run
   again. Never skip, delete or weaken a test to get green.
-- The fuzz step needs nightly Rust and cargo-fuzz (`scripts/fuzz.sh` installs both, about 5
+- The fuzz step needs nightly Rust and cargo-fuzz (`cargo xtask fuzz` installs both, about 5
   minutes); it is `skip` without them. When it fails, the input is in
   `fuzz/regressions/<target>/`: fix the bug and commit the file (fuzz/README.md). When the
   change adds a file format, message or answer the engine reads, the parse guard and

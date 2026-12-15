@@ -389,7 +389,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
 }
 
 /// Where the seeds for a kind come from: files in the repo, relative to its
-/// root. scripts/fuzz.sh copies them into fuzz/corpus/<target>/ (the cases
+/// root. The seed example (`cargo xtask fuzz`) copies them into fuzz/corpus/<target>/ (the cases
 /// with a leading byte get every value of it they use).
 pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -424,7 +424,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Ys | InputKind::Eval | InputKind::Code => {
             glob(&["games/*/", "games/*/src", "src/prelude", "editor/src", "src", "crates/gay-ys-front/tests"], &["ys"])
         }
-        // fuzz.sh compiles the YS seeds to Clojure for the reader.
+        // The seed example (examples/seed.rs) compiles the YS seeds to Clojure for the reader.
         InputKind::Clojure | InputKind::Lsp => vec![],
         InputKind::Scene => glob(&["games/*/scenes", "editor/plugins/ldtk-import/tests"], &["yaml", "yml"]),
         InputKind::Prefab => glob(&["games/*/prefabs"], &["yaml", "yml"]),

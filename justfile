@@ -96,7 +96,7 @@ soak-server *args:
 
 # Fuzz every kind of outside input (nightly + cargo-fuzz): just fuzz [target] [secs], or just fuzz --all 30 --jobs 4
 fuzz *args:
-    scripts/fuzz.sh {{args}}
+    cargo xtask fuzz {{args}}
 
 # Kani proofs beside the code (`#[cfg(kani)] mod proofs`, fuzz/README.md "Proofs"): just kani [crate] [harness]
 kani crate="gay-ys" harness="": kani-setup

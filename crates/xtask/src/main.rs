@@ -5,9 +5,11 @@
 //!   cargo xtask check [--full] [--base REF]   build, tests, lints; logs in out/check/
 //!   cargo xtask file-sizes [--update]         no code file over its line limit
 //!   cargo xtask release VERSION [options]     prepare a release commit (never tags or pushes)
+//!   cargo xtask fuzz [TARGET [SECS] | --all [SECS] ...]   cargo-fuzz on every kind of outside input
 
 mod check;
 mod file_sizes;
+mod fuzz;
 mod parse_guard;
 mod release;
 mod release_edits;
@@ -19,7 +21,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release)
+cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuzz)
 
   check [--full] [--base REF]
       Check the repo before a push or a merge: build, run the tests, and print one
@@ -56,6 +58,16 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release)
         --no-commit     leave the changes in the working tree
         --date DATE     the release date in CHANGELOG (default: today, YYYY-MM-DD)
         --allow-dirty   run on a working tree with uncommitted changes
+
+  fuzz [TARGET [SECS]] | --all [SECS] [--jobs N] [TARGET...] | --seed-only | --list
+      cargo-fuzz (libFuzzer, nightly) on every kind of outside input: one target per
+      InputKind (crates/gay-formats/src/load.rs), each a case in crates/fuzz-cases.
+      No arguments: every target 60 s. `front 600`: one target 10 minutes. `--all 30
+      --jobs 4`: every target 30 s, 4 at a time; names after it pick targets.
+      --seed-only (re)builds fuzz/corpus/; --list prints the targets. A crash's input
+      stays in fuzz/artifacts/<target>/, and with --all is copied to
+      fuzz/regressions/<target>/ (commit it once fixed: cargo test -p gay-fuzz-cases
+      keeps it fixed). Logs in out/fuzz/. Installs nightly and cargo-fuzz when missing.
 ";
 
 fn main() -> ExitCode {
@@ -74,6 +86,7 @@ fn main() -> ExitCode {
         "check" => check::run(rest),
         "file-sizes" => file_sizes::run(rest),
         "release" => release::run(rest),
+        "fuzz" => fuzz::run_task(rest),
         "help" | "-h" | "--help" => {
             print!("{USAGE}");
             Ok(true)
