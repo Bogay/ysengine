@@ -1,5 +1,5 @@
 //! The prelude for a build script: `src/prelude/*.ys` (in file-name order)
-//! as one `prelude.ys` in OUT_DIR, which src/game.rs embeds, and
+//! as one `prelude.ys` in OUT_DIR, which src/game/ embeds, and
 //! `prelude_docs.rs`: each module's file name, source and, with `guides`, its
 //! user guide (`docs/prelude/<name>.md`, if there is one) for `gay doc`.
 //! It also lists the built-in plugins (`plugins/<name>/`) as `packages.rs`,
@@ -100,7 +100,7 @@ pub fn modules(root: &Path) {
 /// The built-in plugins (`plugins/<name>/`): each one's top-level `.ys`
 /// files and `plugin.yaml`, as `packages.rs`: `&[("hex", "05-hex.ys",
 /// include_str!(...)), ...]`, by package then file name. A game loads one
-/// when its config's `requires:` names it (src/game.rs).
+/// when its config's `requires:` names it (src/game/).
 pub fn packages(root: &Path) {
     let dir = root.join("plugins");
     println!("cargo:rerun-if-changed={}", dir.display());

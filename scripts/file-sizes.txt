@@ -10,7 +10,6 @@
 2123 crates/gay-ys/src/eval.rs
 1794 src/bundle.rs
 2018 src/doc.rs
-5548 src/game.rs
 1756 src/host.rs
 1937 src/http.rs
 1789 src/load.rs

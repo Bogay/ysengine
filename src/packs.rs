@@ -137,7 +137,7 @@ fn warn_renamed(old: &str, new_file: &str) {
 }
 
 /// The plugins the game in `game_dir` loads, (its own plugins/<name>/
-/// folders, built-in), as its last load found them (src/game.rs
+/// folders, built-in), as its last load found them (src/game/
 /// `wanted_plugins`).
 pub fn set_wanted(game_dir: &Path, wanted: Wanted) {
     let mut w = WANTED.lock().unwrap_or_else(|e| e.into_inner());

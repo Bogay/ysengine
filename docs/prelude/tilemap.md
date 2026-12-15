@@ -252,7 +252,7 @@ through about 3000 open cells takes about 0.2 s for one A* path from corner
 to corner and about 0.15 s for a whole flow field; a path across a few cells
 takes a millisecond or two. So: search when something changes (the target
 reaches a new cell), not every tick; share one flow field between chasers;
-and cap long searches with `"max"`. `src/game.rs` has a test that prints these
+and cap long searches with `"max"`. `src/game/` has a test that prints these
 numbers (`cargo test --release path_timing -- --ignored --nocapture`).
 
 For big maps or many searches a tick, the [pathfinding native plugin](../pathfinding.md)

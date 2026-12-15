@@ -1,5 +1,5 @@
 //! Concatenates the prelude modules in `src/prelude/*.ys` (in file-name
-//! order) into one `prelude.ys` that `src/game.rs` embeds (`build/prelude.rs`,
+//! order) into one `prelude.ys` that `src/game/` embeds (`build/prelude.rs`,
 //! shared with crates/game-core), and lists the
 //! editor game's files (`editor/main.ys`, `editor/src/*.ys`, `editor/assets/`) for
 //! `gay edit` to embed (`editor_files.rs`). It also writes the

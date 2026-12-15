@@ -1,0 +1,307 @@
+//! Effects that wait for an answer (fs, load, http, sources, notify, secrets), saves and physics.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl Game {
+    /// Keep the `fs` effects among fx for the next input; returns the rest.
+    pub(super) fn take_fs(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        let (reqs, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::files::is_effect);
+        if !reqs.is_empty() && !self.net.is_null() {
+            eprintln!("[fs] files are off in online games: {} request(s) dropped", reqs.len());
+            return rest;
+        }
+        self.fs_requests = reqs;
+        rest
+    }
+
+    /// Keep the `load` effects among fx (`{"load": "slot"}`) for the next
+    /// input; returns the rest. Online they are dropped: every machine
+    /// would have to hold the same slots, and rolled-back ticks must not
+    /// read them.
+    pub(super) fn take_load(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        let (reqs, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(|e| e.get("load").is_some());
+        if reqs.is_empty() {
+            return rest;
+        }
+        if !self.net.is_null() {
+            eprintln!("[load] saves are off in online games: {} request(s) dropped", reqs.len());
+            return rest;
+        }
+        for r in &reqs {
+            match r.get("load").and_then(Value::as_str).filter(|s| crate::save_slot::valid_slot(s)) {
+                // Once per slot: a hosted game's requests are never answered.
+                Some(slot) => if !self.load_requests.iter().any(|s| s == slot) { self.load_requests.push(slot.to_string()) },
+                None => eprintln!("load: wants a slot name (letters, digits, - and _), got {}", r["load"]),
+            }
+        }
+        rest
+    }
+
+    /// Are `load` requests waiting for the next input?
+    pub fn has_load_requests(&self) -> bool {
+        !self.load_requests.is_empty()
+    }
+
+    /// Answer the waiting `load` requests as input.load, `{slot: data}`
+    /// (nil for an empty slot). It reads the slots in memory, which every
+    /// `save` has already changed, so a replay (which starts from the
+    /// recording's slots and applies its saves in memory) gets the same
+    /// answers; an input that already has load keeps it.
+    pub fn answer_load(&mut self, input: &mut Value) {
+        if self.load_requests.is_empty() || !input.is_object() {
+            return;
+        }
+        let slots = std::mem::take(&mut self.load_requests);
+        if input.get("load").is_none() {
+            let m: Map<String, Value> = slots.into_iter().map(|s| (s.clone(), self.saves.slots.get(&s).cloned().unwrap_or(Value::Null))).collect();
+            input["load"] = Value::Object(m);
+        }
+    }
+
+    /// Take the `http` effects among fx (src/http.rs); returns the rest.
+    /// Online, `settled` says the tick can't run again (init, a lockstep
+    /// update): its requests go out now. A rollback tick (`advance`) keeps
+    /// them in the list, for `commit_saves` once the tick is confirmed.
+    pub(super) fn take_http(&mut self, fx: Vec<Value>, settled: bool) -> Vec<Value> {
+        if self.net.is_null() {
+            return self.http.take(fx, &self.config.http);
+        }
+        if settled { self.send_online_http(fx) } else { fx }
+    }
+
+    /// Take the `source` effects among fx (src/plugin_sources.rs); returns
+    /// the rest. Online games don't call sources (each machine would get its
+    /// own answer at its own tick): they are dropped.
+    pub(super) fn take_sources(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        if self.net.is_null() {
+            return self.sources.take(fx);
+        }
+        let (asks, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::plugin_sources::is_effect);
+        if !asks.is_empty() {
+            eprintln!("[source] sources are off in online games: {} dropped", asks.len());
+        }
+        rest
+    }
+
+    /// Take the `notify` effects among fx (src/notify/); returns the rest.
+    /// Online games drop them: every machine runs every player's update.
+    pub(super) fn take_notify(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        if self.net.is_null() {
+            return self.notify.take(fx, &self.config.title, &self.config.app_id);
+        }
+        let (asks, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::notify::is_effect);
+        if !asks.is_empty() {
+            eprintln!("[notify] notifications are off in online games: {} dropped", asks.len());
+        }
+        rest
+    }
+
+    /// Keep the secrets of the `secret` effects among fx (src/http.rs,
+    /// src/secrets.rs); returns the rest. Only an interactive run keeps them:
+    /// a replay, `shot` or `test` runs the effects without touching the
+    /// player's store, and online games have none.
+    pub(super) fn take_secrets(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        let (sets, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::http::is_secret_effect);
+        if sets.is_empty() {
+            return rest;
+        }
+        if !self.net.is_null() {
+            eprintln!("[secret] secrets are off in online games: {} dropped", sets.len());
+            return rest;
+        }
+        if !self.http.live {
+            // init runs before a run turns live (use_secrets): keep its
+            // secrets for then. Other runs never keep any.
+            if self.tick == 0 {
+                self.init_secrets.extend(sets);
+            }
+            return rest;
+        }
+        self.keep_secrets(&sets);
+        rest
+    }
+
+    /// Keep the secrets of these `secret` effects (the store writes them out).
+    pub(super) fn keep_secrets(&mut self, sets: &[Value]) {
+        for e in sets {
+            let kept = crate::http::secret_effect(e).and_then(|(name, value)| self.http.secrets.set(name, value));
+            if let Err(err) = kept {
+                eprintln!("[secret] {err}");
+            }
+        }
+        if std::mem::take(&mut self.secrets_in_memory) {
+            eprintln!("[secret] no user data folder: the secrets last until the game closes");
+        }
+    }
+
+    /// An interactive run: the game's secrets are kept in `store`
+    /// (src/secrets.rs; None: in memory, until the game closes).
+    pub fn use_secrets(&mut self, store: Option<Box<dyn crate::http::SecretStore>>) {
+        match store {
+            Some(s) => self.http.secrets = s,
+            None => self.secrets_in_memory = true,
+        }
+        let init = std::mem::take(&mut self.init_secrets);
+        if !init.is_empty() {
+            self.keep_secrets(&init);
+        }
+    }
+
+    /// Online: send the `http` effects among fx, those whose `"from"` player
+    /// (default 0) is this machine, and drop them on the others. The answer
+    /// goes to nobody: it would reach one machine only and desync the game.
+    pub(super) fn send_online_http(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        let (reqs, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::http::is_effect);
+        let me = self.net.get("me").and_then(Value::as_u64);
+        for e in &reqs {
+            let from = match e.get("from") {
+                None | Some(Value::Null) => Some(0),
+                Some(f) => f.as_u64().or_else(|| {
+                    eprintln!("[http] {}: \"from\" wants a player number (0 is the first), got {f}", crate::http::request_id(e));
+                    None
+                }),
+            };
+            if from.is_some() && from == me && !self.catching_up {
+                self.http.send_unanswered(e, &self.config.http);
+            }
+        }
+        rest
+    }
+
+    /// Is an `http` answer waiting for the next input? (Sends queued
+    /// requests first.)
+    pub fn http_waiting(&mut self) -> bool {
+        self.http.waiting()
+    }
+
+    /// Put the `http` answers that came back into input.http (a replayed
+    /// input keeps its recorded ones).
+    pub fn answer_http(&mut self, input: &mut Value) {
+        self.http.answer(input);
+    }
+
+    /// Is a `source` answer or stream event waiting for the next input?
+    pub fn sources_waiting(&mut self) -> bool {
+        self.sources.waiting()
+    }
+
+    /// Put the `source` answers and events into input.sources (a replayed
+    /// input keeps its recorded ones).
+    pub fn answer_sources(&mut self, input: &mut Value) {
+        self.sources.answer(input);
+    }
+
+    /// Is the `notify` effect's `ask` answer waiting for the next input?
+    pub fn notify_waiting(&mut self) -> bool {
+        self.notify.waiting()
+    }
+
+    /// Put the `notify` answer into input.notify (a replayed input keeps its
+    /// recorded one).
+    pub fn answer_notify(&mut self, input: &mut Value) {
+        self.notify.answer(input);
+    }
+
+    /// Are `fs` requests waiting for the next input?
+    pub fn has_fs_requests(&self) -> bool {
+        !self.fs_requests.is_empty() || !self.fs_events.is_empty()
+    }
+
+    /// Did a watched file change (an fs `watch`)? The change waits for the
+    /// next input's fs. Returns true when one did.
+    pub fn poll_watches(&mut self) -> bool {
+        match self.files.poll_watches() {
+            Some(events) => {
+                self.fs_events.extend(events);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Did the player close a dialog (`fs` save-as, offer, open-file)? Its
+    /// answer waits for the next input's fs. Cheap: call it every frame.
+    pub fn poll_dialogs(&mut self) -> bool {
+        let closed = self.dialogs.poll();
+        let any = !closed.is_empty();
+        self.fs_events.extend(closed);
+        any
+    }
+
+    /// Answer the waiting `fs` requests as input.fs. An input that already
+    /// has fs (a replay) keeps its recorded answers: replays never touch
+    /// the files again.
+    pub fn answer_fs(&mut self, input: &mut Value) {
+        self.answer_fs_with(input, &mut crate::files::no_canvases)
+    }
+
+    /// `answer_fs`, reading canvases back with `canvases` for a `write` or
+    /// `save-as` of a canvas (src/gpu/ `canvas_png`).
+    pub fn answer_fs_with(&mut self, input: &mut Value, canvases: &mut crate::files::CanvasPng<'_>) {
+        if (self.fs_requests.is_empty() && self.fs_events.is_empty()) || !input.is_object() {
+            return;
+        }
+        let reqs = std::mem::take(&mut self.fs_requests);
+        let events = std::mem::take(&mut self.fs_events);
+        if input.get("fs").is_none() {
+            // Dialogs answer in a later input, once the player chose (a bad
+            // request at once, with the error). Outside a live run nothing
+            // answers them: a replay's recording brings the player's answer.
+            let (dialogs, reqs): (Vec<Value>, Vec<Value>) = reqs.into_iter().partition(crate::fs_check::is_dialog);
+            let mut failed = Map::new();
+            for r in dialogs {
+                let id = crate::files::request_id(&r);
+                if self.files.access == crate::files::Access::Read {
+                    if mode() != "replay" && !self.recorded {
+                        eprintln!("[fs] {}: only a live run asks the player; the request waits unanswered", r["fs"].as_str().unwrap_or("fs"));
+                    }
+                    continue;
+                }
+                match self.files.dialog_job(&r, canvases) {
+                    Ok(job) => self.dialogs.start(id, job),
+                    Err(e) => {
+                        failed.insert(id, json!({ "error": e }));
+                    }
+                }
+            }
+            let mut fs = match self.files.answer_with(&reqs, canvases) {
+                Value::Object(m) => m,
+                _ => Map::new(),
+            };
+            for r in &reqs {
+                if fs.get(&crate::files::request_id(r)).is_some_and(|a| a.get("error").is_none()) {
+                    self.assets_written.extend(crate::files::written_paths(r).into_iter().filter(|p| p.starts_with("assets/")));
+                }
+            }
+            fs.extend(failed);
+            // A change wins over the watch's own "ok" in the same input.
+            fs.extend(events);
+            if !fs.is_empty() {
+                input["fs"] = Value::Object(fs);
+            }
+        }
+    }
+
+    /// Save effects are handled here, so restarts see the new slots. Returns
+    /// the other effects.
+    pub(super) fn apply_saves(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        let (saves, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(|e| e.get("save").is_some() || e.get("_save").is_some());
+        for e in &saves {
+            match self.saves.apply(e) {
+                Ok(slot) => self.platform.saved(&slot, self.saves.slots.get(&slot)),
+                Err(err) => eprintln!("{err:#}"),
+            }
+        }
+        rest
+    }
+
+    /// Apply the physics effects among fx to the world, and return them.
+    pub(super) fn apply_physics(&mut self, fx: &[Value]) -> Vec<Value> {
+        let pfx: Vec<Value> = fx.iter().filter(|e| Physics::is_effect(e)).cloned().collect();
+        for p in self.physics.apply(&pfx) {
+            eprintln!("{p}");
+        }
+        pfx
+    }
+}

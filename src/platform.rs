@@ -1,4 +1,4 @@
-//! What the game core (src/game.rs) needs from the machine it runs on.
+//! What the game core (src/game/) needs from the machine it runs on.
 //!
 //! The core decides; a platform only does IO. Natively that is [`Native`]:
 //! `std::fs`, `std::time::Instant`, the compiled-code cache and a thread per

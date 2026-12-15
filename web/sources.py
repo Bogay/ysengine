@@ -1,5 +1,5 @@
 """The game's source files in load order, for web/serve.py and
-web/build-artifact.sh (src/game.rs `sources` and `game_texts` on the desktop)."""
+web/build-artifact.sh (src/game/ `sources` and `game_texts` on the desktop)."""
 import json
 import os
 import re
@@ -105,7 +105,7 @@ def game_sources(game_dir):
         files += ys_in(f'plugins/{name}')
     files += [f'plugins/{n}/{f}' for n in packages for f in builtin_files(n) if f.endswith('.ys')]
     files = sorted(files, key=lambda f: (f.rsplit('/', 1)[1], not f.startswith('src/'), f))
-    # Then each plugin's manifest (src/game.rs plugin_manifests); the page
+    # Then each plugin's manifest (src/game/ plugin_manifests); the page
     # reads them apart from the code (web/engine.js loadSources).
     for name in own:
         if os.path.isfile(os.path.join(game_dir, 'plugins', name, 'plugin.yaml')):

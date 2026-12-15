@@ -233,7 +233,7 @@ impl Sources {
     }
 
     /// The debugger's places for the game's files, `[["ys", name, start,
-    /// len, header]]` as JSON (Game::debug in src/game.rs).
+    /// len, header]]` as JSON (Game::debug in src/game/).
     pub fn places(&self) -> String {
         Value::from_iter(self.map.0.iter().map(|(name, start, len, header)| json!(["ys", name, start, len, header]))).to_string()
     }
