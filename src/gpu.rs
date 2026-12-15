@@ -4727,7 +4727,15 @@ impl Textures for Gpu {
         let id = self.mesh(name)?;
         let (lo, hi) = self.meshes[id as usize].bounds;
         let rig = self.rigs.get(&id).cloned();
-        draw::mesh_info_of(rig.as_deref(), (lo, hi), ask)
+        let mut out = draw::mesh_info_of(rig.as_deref(), (lo, hi), ask)?;
+        let (prefix, bare) = draw::unscope(name).map_or((String::new(), name), |(g, bare)| (draw::scope_prefix(g), bare));
+        let assets = &mut self.assets;
+        let made = self.made_meshes.contains(name);
+        crate::draw::mesh_geometry::add(&mut out, ask, rig.as_deref(), || match made {
+            true => Err("pick mesh geometry: a mesh-make mesh is the game's own data".into()),
+            false => crate::draw::mesh_geometry::load_named(bare, &mut |f: &str| assets.read(&format!("{prefix}{f}"))).map(|m| m.0).map_err(crate::draw::mesh_geometry::load_message),
+        })?;
+        Ok(out)
     }
 
     fn mesh(&mut self, name: &str) -> Result<u32, String> {
@@ -4741,36 +4749,11 @@ impl Textures for Gpu {
             Some((id, bare)) => (draw::scope_prefix(id), bare),
             None => (String::new(), full),
         };
-        let loaded = match mesh::builtin(name) {
-            Some(m) => Ok((m, None)),
-            None => {
-                // A name with an extension is that file; else try .glb, .gltf, .obj.
-                let has_ext = ["glb", "gltf", "obj"].iter().any(|e| name.to_ascii_lowercase().ends_with(&format!(".{e}")));
-                let files: Vec<String> =
-                    if has_ext { vec![name.to_string()] } else { ["glb", "gltf", "obj"].map(|e| format!("{name}.{e}")).to_vec() };
-                let assets = &mut self.assets;
-                let mut read = |f: &str| assets.read(&format!("{prefix}{f}"));
-                let mut result = Err(format!("no mesh {name:?}: not built in, and no assets/{}", files.join(" or assets/")));
-                for f in &files {
-                    match read(f) {
-                        // Not cached: the page is fetching it, so ask again next frame.
-                        Ok(None) => return Err(format!("assets/{f} is still loading")),
-                        Err(e) if has_ext => {
-                            result = Err(e);
-                            break;
-                        }
-                        Err(_) => continue,
-                        Ok(Some(_)) => {}
-                    }
-                    result = match mesh::load_rigged(f, &mut read) {
-                        Ok(m) => Ok(m),
-                        Err(mesh::LoadError::Pending(p)) => return Err(format!("assets/{p} is still loading")),
-                        Err(mesh::LoadError::Bad(e)) => Err(e),
-                    };
-                    break;
-                }
-                result
-            }
+        let assets = &mut self.assets;
+        let loaded = match draw::mesh_geometry::load_named(name, &mut |f: &str| assets.read(&format!("{prefix}{f}"))) {
+            // Not cached: the page is fetching it, so ask again next frame.
+            Err(e @ mesh::LoadError::Pending(_)) => return Err(draw::mesh_geometry::load_message(e)),
+            r => r.map_err(draw::mesh_geometry::load_message),
         };
         let r = loaded.map(|(m, rig)| {
             let gm = self.upload_mesh(&m);
