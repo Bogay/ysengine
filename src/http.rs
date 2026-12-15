@@ -1452,10 +1452,12 @@ mod tests {
         let raw = ok(json!({"http": "post", "url": url, "file": "file-1-ab12cd34", "type": "image/png"}), at);
         assert_eq!((raw.body.clone(), raw.upload.clone()), (None, Some(Upload::File { file: "file-1-ab12cd34".into(), kind: Some("image/png".into()) })));
         assert_eq!(upload_json(raw.upload.as_ref().unwrap()), json!({"file": "file-1-ab12cd34", "type": "image/png"}));
-        let m = ok(json!({"http": "post", "url": url, "multipart": {"title": "cat", "n": 2, "skip": null, "tag": ["a", "b"], "photo": {"file": "file-2-00ff00ff", "name": "c.png"}}}), at);
+        // Keys written sorted: the engine's maps keep sorted keys, but a workspace build turns on
+        // serde_json's preserve_order (gay-server's json-order, #714), where they keep this order.
+        let m = ok(json!({"http": "post", "url": url, "multipart": {"n": 2, "photo": {"file": "file-2-00ff00ff", "name": "c.png"}, "skip": null, "tag": ["a", "b"], "title": "cat"}}), at);
         let Some(Upload::Multipart(parts)) = &m.upload else { panic!("{m:?}") };
         let names: Vec<&str> = parts.iter().map(|p| p.name.as_str()).collect();
-        // The engine's maps keep sorted keys, so fields go in that order.
+        // Fields go in the map's order.
         assert_eq!(names, ["n", "photo", "tag", "tag", "title"]);
         assert_eq!(parts[1].value, PartValue::File { file: "file-2-00ff00ff".into(), name: Some("c.png".into()), kind: None });
         assert_eq!(upload_json(m.upload.as_ref().unwrap())["multipart"][0], json!(["n", {"text": "2"}]));
