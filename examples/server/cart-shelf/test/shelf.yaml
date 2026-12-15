@@ -7,11 +7,11 @@
 
 - name: an empty shelf
   request: {path: /shelf.json}
-  reply: {status: 200, json: {carts: []}}
+  reply: {status: 200, json: {format: gay-shelf/1, title: Shelf, games: []}}
 
-- name: a private shelf with no cartridges is empty too
+- name: a private shelf with nothing on it is empty too
   request: {path: /s/0123456789abcdef/shelf.json}
-  reply: {status: 200, json: {carts: []}}
+  reply: {status: 200, json: {format: gay-shelf/1, title: Shelf, games: []}}
 
 - name: a code that can't be one
   request: {path: /s/nope/shelf.json}

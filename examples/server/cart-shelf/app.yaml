@@ -1,8 +1,10 @@
-# A cartridge shelf for shell games (docs/cartridges.md;
+# A shelf of game packages and cartridges for launchers and shell games
+# (docs/shelf-format.md, docs/cartridges.md;
 # examples/server/cart-shelf/README.md): accounts and tokens from the auth
-# package, the routes from the shelf package, cartridges as blobs.
+# package, the routes from the shelf package, uploads as blobs.
 requires: [shelf]
 db: .data/cart-shelf.sqlite
 blobs: .data/blobs
+env: [SHELF_TITLE]   # the shelf's title in /shelf.json (optional)
 limits:
   upload-mb: 32

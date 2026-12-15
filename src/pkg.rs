@@ -249,7 +249,8 @@ pub fn packages_json(game: &Path) -> Result<Value> {
 /// does and answer with the new list. They run while the editor waits, so a
 /// fetch holds its frame. Nothing is replaced that was edited since it was
 /// installed unless `force` is true. "pack" packs files of the game as an
-/// asset pack ([`pack_assets`]) and answers with it, not the list.
+/// asset pack ([`pack_assets`]) and "game" the whole game as a game package
+/// ([`pack_game`]); both answer with it, not the list.
 pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
     let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
     let force = r.get("force").and_then(Value::as_bool).unwrap_or(false);
@@ -263,8 +264,9 @@ pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
         "install" => install(game),
         "remove" => remove(game, &s("name").ok_or("pkg remove: which package?")?),
         "pack" => return pack_assets(game, r).map_err(|e| format!("{e:#}")),
+        "game" => return pack_game(game, r).map_err(|e| format!("{e:#}")),
         "upload" => return upload_file(game, r).map_err(|e| format!("{e:#}")),
-        other => return Err(format!("pkg: unknown op {other:?} (list, add, update, install, remove, pack or upload)")),
+        other => return Err(format!("pkg: unknown op {other:?} (list, add, update, install, remove, pack, game or upload)")),
     };
     done.map_err(|e| format!("{e:#}"))?;
     Ok(serde_json::json!({"packages": packages_json(game).map_err(|e| format!("{e:#}"))?}))
@@ -1429,6 +1431,22 @@ fn upload_file(game: &Path, r: &Value) -> Result<Value> {
     Ok(serde_json::json!({"uploaded": {"status": status, "ok": (200..300).contains(&status), "body": body}}))
 }
 
+/// The editor's `{"fs" "pkg" "op" "game"}`: the whole game as a game package,
+/// as `gay bundle <game> --out FILE.gay` packs it (bundle.ignore applied), to
+/// `out` (a `.gay` path in the game folder; the package leaves itself out).
+/// Answers `{"packed" {"path" "name" "version" "files" "size" "hash"}}`. It
+/// never signs: an editor plugin may be anyone's, and a signature says the
+/// author vouches for the bytes, so signing stays `gay bundle --sign`.
+fn pack_game(game: &Path, r: &Value) -> Result<Value> {
+    let out = r.get("out").and_then(Value::as_str).ok_or_else(|| anyhow!("game: give out, a .gay path in the game folder"))?;
+    if !safe_path(out) || !out.ends_with(".gay") || out.starts_with(".gay/") {
+        bail!("game: out must be a .gay path inside the game folder, not {out:?}");
+    }
+    let name = game.canonicalize().ok().and_then(|g| g.file_name().and_then(|n| n.to_str()).map(str::to_string)).unwrap_or_else(|| "game".into());
+    let p = crate::bundle::game_package(game, &game.join(out), &name, false)?;
+    Ok(serde_json::json!({"packed": {"path": out, "name": p.name, "version": p.version, "files": p.files, "size": p.size, "hash": p.hash}}))
+}
+
 /// The editor's `{"fs" "pkg" "op" "pack"}`: some of the game's files as an
 /// asset pack (`kind: assets`, so no code), written into the game folder.
 /// It knows nothing of what the files are for: the editor's cartridge
@@ -1876,6 +1894,28 @@ pub(crate) mod tests {
         assert!(bad("out", serde_json::json!("/tmp/x.gay")).contains("out must be"));
         assert!(bad("name", serde_json::json!("-x")).contains("not a package name"));
         assert!(bad("add", serde_json::json!({"plugin.yaml": "x"})).contains("can't add"));
+    }
+
+    #[test]
+    fn game_packs_the_whole_game_unsigned() {
+        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let g = game();
+        fs::write(g.0.join("main.ys"), "!ys-0\ndefn config()::\n  title: Hop\n  id: example.org/hop\n  version: \"2.0.0\"\n").unwrap();
+        fs::create_dir_all(g.0.join("saves")).unwrap();
+        fs::write(g.0.join("saves/1.yaml"), "a: 1\n").unwrap();
+        let req = serde_json::json!({"fs": "pkg", "op": "game", "out": "carts/hop.gay"});
+        let a = answer(&g.0, &req).unwrap();
+        assert_eq!((a["packed"]["name"].as_str(), a["packed"]["version"].as_str()), (Some("hop"), Some("2.0.0")));
+        let bytes = fs::read(g.0.join("carts/hop.gay")).unwrap();
+        let names: Vec<String> = load::<ArchiveFiles>(bytes.as_slice()).unwrap().0.into_iter().map(|(p, _)| p).collect();
+        assert!(names.contains(&"hop-2.0.0/main.ys".to_string()), "{names:?}");
+        assert!(!names.iter().any(|p| p.contains("saves/") || p.ends_with(".gay") || p.ends_with("signature.json")), "{names:?}");
+        // Packing again leaves the last package out of the new one.
+        answer(&g.0, &req).unwrap();
+        assert_eq!(fs::read(g.0.join("carts/hop.gay")).unwrap(), bytes);
+        let mut r = req.clone();
+        r["out"] = serde_json::json!("../hop.gay");
+        assert!(answer(&g.0, &r).unwrap_err().contains("out must be"));
     }
 
     fn pkg_dir(root: &Path, name: &str, version: &str) -> PathBuf {

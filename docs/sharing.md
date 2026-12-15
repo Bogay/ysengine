@@ -102,3 +102,11 @@ the next.
 A launcher downloads a game package with `http` and `"as" "pack" "game" true`: the engine writes
 it to disk, checks it and verifies its signature itself, and keeps it by hash
 ([Game packages](prelude/http.md#game-packages) in the http guide).
+
+A launcher finds games on a shelf: a `shelf.json` in [gay-shelf/1](shelf-format.md), which any
+web server can serve. The gay-server [shelf package](plugins/shelf.md) (the app
+`examples/server/cart-shelf`) keeps uploaded game packages and cartridges and serves one. The
+editor's cartridge tool publishes the open game there with **Publish game** (or
+`{cmd: game-publish, server: https://..., category: game}`): it packs the game as `gay bundle --out`
+does, unsigned, and uploads it. To publish a signed one, `gay bundle --sign` it and upload the file
+(`POST <shelf>/api/carts?category=game` with your API token).

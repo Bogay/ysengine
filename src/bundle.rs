@@ -550,15 +550,40 @@ const PREVIEW_KEYS: &[&str] = &["id", "title", "about", "version", "engine", "re
 /// under `game:`, and with `--sign` a signature by the key of its `id`'s
 /// domain, as `gay pkg pack --sign` signs a plugin.
 fn game_pack(o: &Opts, name: &str) -> Result<()> {
-    let (config, raw) = crate::game::Game::read_raw_config(&o.game).context("reading the game's config")?;
-    let mut ignore = Ignore::load(&o.game);
+    let p = game_package(&o.game, &o.out, name, o.sign)?;
+    let signed = if p.signed { ", signed" } else { "" };
+    println!("packed the game {} into {} ({} files{signed}, hash {})", p.name, o.out.display(), p.files, p.hash);
+    for line in p.notes {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+/// A game package written by [`game_package`].
+pub struct GamePackage {
+    pub name: String,
+    pub version: Option<String>,
+    pub files: usize,
+    pub size: usize,
+    pub hash: String,
+    pub signed: bool,
+    /// What to tell the author: no id, what bundle.ignore left out.
+    pub notes: Vec<String>,
+}
+
+/// Write the game in `game` as a game package at `out` (see [`game_pack`]);
+/// `name` is the package's name when the game has no id. The editor's
+/// `{"fs" "pkg" "op" "game"}` packs with it too (src/pkg.rs).
+pub fn game_package(game: &Path, out: &Path, name: &str, sign: bool) -> Result<GamePackage> {
+    let (config, raw) = crate::game::Game::read_raw_config(game).context("reading the game's config")?;
+    let mut ignore = Ignore::load(game);
     if ignore.matches(Path::new("main.ys"), false).is_some() {
         bail!("{IGNORE_FILE} leaves out main.ys, so the package could not start");
     }
-    let staged = Staged::new(&o.game, &o.out, &mut ignore)?;
+    let staged = Staged::new(game, out, &mut ignore)?;
     let mut files = crate::pkg::read_tree(&staged.0)?;
-    for (plugin, dir) in crate::packs::all(&crate::platform::Native, &o.game) {
-        if !dir.starts_with(&o.game) {
+    for (plugin, dir) in crate::packs::all(&crate::platform::Native, game) {
+        if !dir.starts_with(game) {
             for (p, b) in crate::pkg::read_tree(&dir)? {
                 if !p.starts_with("tests/") {
                     files.push((format!("builtin-plugins/{plugin}/{p}"), b));
@@ -582,7 +607,7 @@ fn game_pack(o: &Opts, name: &str) -> Result<()> {
         index["game"] = serde_json::Value::Object(preview);
     }
     let hash = crate::package::tree_hash(&files);
-    let signature = if o.sign {
+    let signature = if sign {
         let id = config.id.as_deref().context("--sign needs the game's id: add id: <your domain>/<name> to its config (docs/sharing.md, \"Game packages\")")?;
         let version = config.version.as_deref().context("--sign needs the game's version: add version: \"1.0.0\" to its config")?;
         Some(crate::pkg::signature_for(&pack_name, Some(&serde_json::json!({"id": id})), Some(version), &hash)?)
@@ -591,16 +616,16 @@ fn game_pack(o: &Opts, name: &str) -> Result<()> {
     };
     let bytes = crate::pkg::gay_archive(&top, &files, &crate::pkg::index_yaml(&index), signature.as_deref())?;
     drop(staged);
-    fs::write(&o.out, &bytes).with_context(|| format!("writing {}", o.out.display()))?;
-    let signed = if signature.is_some() { ", signed" } else { "" };
-    println!("packed the game {pack_name} into {} ({} files{signed}, hash {hash})", o.out.display(), files.len());
+    if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
+    }
+    fs::write(out, &bytes).with_context(|| format!("writing {}", out.display()))?;
+    let mut notes = Vec::new();
     if config.id.is_none() {
-        println!("  no id in its config: launchers see it as unsigned, and its saves start again with each new version");
+        notes.push("  no id in its config: launchers see it as unsigned, and its saves start again with each new version".to_string());
     }
-    for line in ignore.summary() {
-        println!("{line}");
-    }
-    Ok(())
+    notes.extend(ignore.summary());
+    Ok(GamePackage { name: pack_name, version: config.version.clone(), files: files.len(), size: bytes.len(), hash, signed: signature.is_some(), notes })
 }
 
 //---------------------------------------------------------------------- web

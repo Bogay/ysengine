@@ -1,8 +1,9 @@
 // node tests/server/cart-shelf.e2e.mjs: the cart-shelf app (the shelf
 // package) on gay-server and on wrangler dev: accounts, uploading
-// cartridges, the public and private shelves, files, deleting, and what a
-// shelf refuses (no token, not a .gay, an asset pack without cart.yaml,
-// someone else's private shelf or cartridge).
+// cartridges and game packages, the public and private shelves in
+// gay-shelf/1 (docs/shelf-format.md), files, deleting, and what a shelf
+// refuses (no token, not a .gay, an asset pack without cart.yaml, a
+// category that isn't one, someone else's private shelf or cartridge).
 // GAY_SERVER names the binary (target/release/gay-server by default),
 // WRANGLER the wrangler to run (or on PATH); without wrangler only
 // gay-server runs. scripts/check.sh runs it.
@@ -24,6 +25,9 @@ if (!existsSync(gayServer)) {
 }
 const NOTE = readFileSync(join(appDir, 'test/note.gay'));
 const PLAIN = readFileSync(join(appDir, 'test/plain.gay'));
+// A signed game package (gay bundle --out hop.gay --sign), example.org/hop 1.0.0.
+const HOP = readFileSync(join(appDir, 'test/hop.gay'));
+const HOP_HASH = 'sha256-grJf30YL55YEP5n38Eh1EzCHhOq9cOskAQ5s6oQ9bfk=';
 // note.gay's files hash (what gay pkg show prints, and http "as" "pack" pins).
 const NOTE_HASH = 'sha256-wVzy7Q3VNJ53MlgAqzPs86DX+ryzOGltnDqMq6JN1kE=';
 
@@ -106,9 +110,22 @@ async function checks(base, where) {
   check('a cartridge on the public shelf', [up.status, up.body.name, up.body.title, up.body.hash, up.body.code], [201, 'note', 'A note for Ann', NOTE_HASH, null]);
   check('its url', up.body.url, `/carts/${up.body.id}.gay`);
   const shelf = await call(base, 'GET', '/shelf.json');
-  const e = shelf.body.carts[0];
-  check('the shelf lists it', [shelf.body.carts.length, e.id, e.name, e.title, e.author, e.scene, e.hash, e.url],
-    [1, up.body.id, 'note', 'A note for Ann', 'Bo', 'note', NOTE_HASH, `carts/${up.body.id}.gay`]);
+  check('a gay-shelf/1 shelf', [shelf.body.format, shelf.body.title, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(shelf.body.updated)], ['gay-shelf/1', 'Shelf', true]);
+  const e = shelf.body.games[0];
+  check('the shelf lists it', [shelf.body.games.length, e.kind, e.name, e.title, e.author, e.hash, e.url, e.id, e.updated, e.size],
+    [1, 'assets', 'note', 'A note for Ann', 'Bo', NOTE_HASH, `carts/${up.body.id}.gay`, undefined, shelf.body.updated, NOTE.length]);
+
+  check('a category that is not one', (await call(base, 'POST', '/api/carts?category=toy', { token: ann, bytes: HOP })).status, 400);
+  const game = await call(base, 'POST', '/api/carts?category=tool&author=Ann', { token: ann, bytes: HOP });
+  check('a game package on the shelf', [game.status, game.body.kind, game.body.name, game.body.title, game.body.hash], [201, 'game', 'hop', 'Hop', HOP_HASH]);
+  const g0 = (await call(base, 'GET', '/shelf.json')).body.games[0];
+  const g = Object.fromEntries(Object.entries(g0).sort(([a], [b]) => (a < b ? -1 : 1)));
+  check('listed newest first, with what a launcher shows', g,
+    { about: 'A square that hops when you press space.', author: 'Ann', category: 'tool', engine: '0.4', hash: HOP_HASH, id: 'example.org/hop',
+      kind: 'game', name: 'hop', requires: [], signer: 'did:web:example.org', size: HOP.length, title: 'Hop', updated: g.updated,
+      url: `carts/${game.body.id}.gay`, version: '1.0.0' });
+  check('its file', sha((await call(base, 'GET', `/carts/${game.body.id}.gay`)).bytes), sha(HOP));
+  check('removed again', (await call(base, 'DELETE', `/api/carts/${game.body.id}`, { token: ann })).status, 204);
   check('the shelf is open to games elsewhere', shelf.headers.get('access-control-allow-origin'), '*');
   const file = await call(base, 'GET', `/carts/${up.body.id}.gay`);
   check('the file is the upload', [file.status, sha(file.bytes)], [200, sha(NOTE)]);
@@ -121,24 +138,24 @@ async function checks(base, where) {
   check('another cartridge on it', [more.status, more.body.code], [201, code]);
   check('someone else can not add to it', (await call(base, 'POST', `/api/carts?shelf=${code}`, { token: bo, bytes: NOTE })).status, 404);
   const ps = await call(base, 'GET', `/s/${code}/shelf.json`);
-  check('the private shelf lists its two, newest first', ps.body.carts.map((c) => c.id), [more.body.id, priv.body.id]);
-  check('the public shelf does not', (await call(base, 'GET', '/shelf.json')).body.carts.map((c) => c.id), [up.body.id]);
+  check('the private shelf lists its two, newest first', ps.body.games.map((c) => c.url), [`carts/${more.body.id}.gay`, `carts/${priv.body.id}.gay`]);
+  check('the public shelf does not', (await call(base, 'GET', '/shelf.json')).body.games.map((c) => c.url), [`carts/${up.body.id}.gay`]);
   check('a private file is under its code', sha((await call(base, 'GET', `/s/${code}/carts/${priv.body.id}.gay`)).bytes), sha(NOTE));
   check('not on the public shelf', (await call(base, 'GET', `/carts/${priv.body.id}.gay`)).status, 404);
   check('nor under another code', (await call(base, 'GET', `/s/0123456789abcdef/carts/${priv.body.id}.gay`)).status, 404);
 
   const mine = await call(base, 'GET', '/api/carts', { token: ann });
-  check('your cartridges, with codes', mine.body.carts.map((c) => [c.id, c.code]), [[more.body.id, code], [priv.body.id, code], [up.body.id, null]]);
-  check('none of bo', (await call(base, 'GET', '/api/carts', { token: bo })).body.carts, []);
+  check('your uploads, with codes', mine.body.games.map((c) => [c.n, c.code]), [[more.body.id, code], [priv.body.id, code], [up.body.id, null]]);
+  check('none of bo', (await call(base, 'GET', '/api/carts', { token: bo })).body.games, []);
 
   check('bo can not delete ann\'s', (await call(base, 'DELETE', `/api/carts/${up.body.id}`, { token: bo })).status, 404);
   check('ann deletes one', (await call(base, 'DELETE', `/api/carts/${priv.body.id}`, { token: ann })).status, 204);
   check('the same bytes still download for the others', sha((await call(base, 'GET', `/s/${code}/carts/${more.body.id}.gay`)).bytes), sha(NOTE));
   await call(base, 'DELETE', `/api/carts/${more.body.id}`, { token: ann });
-  check('an emptied private shelf is gone', (await call(base, 'GET', `/s/${code}/shelf.json`)).body.carts, []);
+  check('an emptied private shelf is gone', (await call(base, 'GET', `/s/${code}/shelf.json`)).body.games, []);
   check('and can not be added to', (await call(base, 'POST', `/api/carts?shelf=${code}`, { token: ann, bytes: NOTE })).status, 404);
   await call(base, 'DELETE', `/api/carts/${up.body.id}`, { token: ann });
-  check('the shelf is empty', (await call(base, 'GET', '/shelf.json')).body.carts, []);
+  check('the shelf is empty', (await call(base, 'GET', '/shelf.json')).body.games, []);
   check('and its file gone', (await call(base, 'GET', `/carts/${up.body.id}.gay`)).status, 404);
 }
 

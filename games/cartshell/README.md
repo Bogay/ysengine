@@ -10,15 +10,17 @@ A shelf is any web server with `shelf.json` and the `.gay` files:
 ```bash
 gay edit games/maze --cmd '[{cmd: cart-pack, scene: level, title: Maze}]'   # games/maze/carts/level.gay
 mkdir -p /tmp/shelf && cp games/maze/carts/level.gay /tmp/shelf/
-echo '{"carts": [{"name": "level", "title": "Maze", "url": "level.gay"}]}' > /tmp/shelf/shelf.json
+echo '{"format": "gay-shelf/1", "games": [{"kind": "assets", "name": "level", "title": "Maze", "url": "level.gay"}]}' > /tmp/shelf/shelf.json
 python3 -m http.server 8765 -d /tmp/shelf &
 gay run games/cartshell
 ```
 
-`shelf.json` is `{"carts": [{"name", "url", "title", "author", "hash"}]}`:
+`shelf.json` is a [gay-shelf/1](../../docs/shelf-format.md) shelf,
+`{"format": "gay-shelf/1", "games": [{"kind", "name", "url", "title", "author", "hash"}]}`;
+the shell lists only its cartridges (`kind: assets`), not whole games.
 `name` is the pack name (`pack://<name>/`), `url` is the cartridge's address
-(relative to the server, default `<name>.gay`), and `hash` (optional, what
-`gay pkg show` prints) pins it. Point the shell at another server with
+(relative to the shelf), and `hash` (optional, what `gay pkg show` prints)
+pins it. Point the shell at another server with
 `gay run games/cartshell --server carts=https://carts.example.org` (its host
 must be one `config()` lets through, so add it to `servers:` too).
 
