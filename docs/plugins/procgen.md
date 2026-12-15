@@ -152,5 +152,5 @@ points) takes about 17 ms, so make levels when one starts, not every tick.
 ## Tests
 
 `scripts/test-packages.sh procgen` runs `plugins/procgen/tests/` in a
-throwaway game; `scripts/check.sh` runs it for
+throwaway game; `cargo xtask check` runs it for
 every package.

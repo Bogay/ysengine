@@ -8,13 +8,13 @@ one variant of `InputKind` in `crates/gay-formats/src/load.rs`, and each has a f
 | piece | what it does |
 | --- | --- |
 | `crates/gay-formats/src/load.rs`, `crates/gay-formats/src/load_media.rs`, `crates/gay-formats/src/load_archive.rs` | the loader: the only code that parses outside input. Each parser is a `Fuzzable` type, read with `load::<T>(input)`. |
-| `clippy.toml` | the raw parsers (`serde_json::from_*`, `serde_yaml_ng::from_*`, image, font and sound decoding, zip and tar archives) are `disallowed_methods`: `scripts/check.sh --full` (the parse-guard step) fails on a call outside the loader, on an `allow` of that lint outside the files it lists, and on the parses clippy can't see (`str::parse::<Value>()`, rodio's `Decoder::try_from`). JSON the engine wrote itself goes through `load::trusted_json`. |
+| `clippy.toml` | the raw parsers (`serde_json::from_*`, `serde_yaml_ng::from_*`, image, font and sound decoding, zip and tar archives) are `disallowed_methods`: `cargo xtask check --full` (the parse-guard step) fails on a call outside the loader, on an `allow` of that lint outside the files it lists, and on the parses clippy can't see (`str::parse::<Value>()`, rodio's `Decoder::try_from`). JSON the engine wrote itself goes through `load::trusted_json`. |
 | `crates/fuzz-cases` | `run(kind, bytes)`: one case per kind, in a `match` with no `_` arm, so a new `InputKind` doesn't compile until it has a case. It runs the engine's own loader and then what the engine does next: the prelude for scenes, prefabs, clips, tilesets, particles, effect files, input maps, lang tables, plugin manifests (and the lines that hand them to the game), package lock files (read, written, read again) and package archives (every path stays inside the package), saves, fs and http answers and rich text; the relay's decoder; the mesh (and `mesh-make` vertex data), atlas, font and sound loaders; particle files also through the renderer's `gay-particles`. `seeds(kind)` lists its seed files. |
 | `fuzz/fuzz_targets/<name>.rs` | one cargo-fuzz target per kind, named `InputKind::name()`; each calls `run`. |
 | `fuzz/seeds/<name>/` | hand-written seeds, for kinds the repo has no files of. |
 | `fuzz/regressions/<name>/` | crashes the fuzzer found, kept once fixed. |
 
-`cargo test -p gay-fuzz-cases` (part of `scripts/check.sh`, on stable) checks
+`cargo test -p gay-fuzz-cases` (part of `cargo xtask check`, on stable) checks
 that every kind has a target and seeds, runs a dozen seeds of each through
 its case, and runs every saved crash again.
 
@@ -45,7 +45,7 @@ game's update does. `scripts/fuzz-seeds-plugin-call.py` writes the
 ```bash
 scripts/fuzz.sh                    # every target for 60 s, one after another (just fuzz)
 scripts/fuzz.sh particles 600      # one target for 10 minutes
-scripts/fuzz.sh --all 30 --jobs 4  # every target 30 s, 4 at a time (check.sh --full does this)
+scripts/fuzz.sh --all 30 --jobs 4  # every target 30 s, 4 at a time (xtask check --full does this)
 scripts/fuzz.sh --list             # the targets
 scripts/soak.py --fuzz 2           # the soak test, fuzzing 2 targets at a time all along
 ```
@@ -58,7 +58,7 @@ YS to Clojure for the `reader` target, and adds the front end's golden cases.
 (`fuzz/artifacts/`), coverage and builds stay out of git. The engine itself
 still builds on stable: `fuzz/` is its own workspace.
 
-`FUZZ_SECS=120 scripts/check.sh --full` fuzzes longer in the check.
+`FUZZ_SECS=120 cargo xtask check --full` fuzzes longer in the check.
 `FUZZ_CASES_VERBOSE=1 cargo test -p gay-fuzz-cases -- --nocapture` prints
 what each YS call answered, to see that a case gets past the first errors.
 
@@ -105,7 +105,7 @@ The page's own JavaScript around the engine's checks, `web/fs.js` and
 `web/http.js`, is fuzzed by `web/fuzz.test.mjs`: random `fs` and `http`
 effects with a fake fetch, checking that it never throws, answers every
 request, keeps folder paths clean and only fetches the hosts config() lists.
-check.sh runs it with the other `web/*.test.mjs` (3000 rounds); for longer,
+xtask check runs it with the other `web/*.test.mjs` (3000 rounds); for longer,
 `FUZZ_ROUNDS=50000 FUZZ_SEED=7 node web/fuzz.test.mjs` (about a minute). It
 needs `scripts/build-web.sh engine`.
 
@@ -113,7 +113,7 @@ needs `scripts/build-web.sh engine`.
 
 The fuzzer tries many inputs; a few small pieces are checked for all of them:
 
-- **Kani** (`just kani`, in `scripts/check.sh --full`, about a
+- **Kani** (`just kani`, in `cargo xtask check --full`, about a
   minute): proofs beside the code, in `#[cfg(kani)] mod proofs`. A proof tries
   every input up to a size: ysc's reader on any `\u` escape in any bytes
   (`crates/gay-ys/src/reader.rs`; the first try found a panic the fuzzer had
@@ -157,7 +157,7 @@ $LLVM/llvm-cov report target/x86_64-unknown-linux-gnu/coverage/x86_64-unknown-li
     -instr-profile=coverage/particles/coverage.profdata -ignore-filename-regex='/.cargo/|rustc/'
 $LLVM/llvm-cov show target/x86_64-unknown-linux-gnu/coverage/x86_64-unknown-linux-gnu/release/particles \
     -instr-profile=coverage/particles/coverage.profdata -format=html -output-dir=coverage/particles/html \
-    ../src/data/load.rs ../crates/fuzz-cases/src/lib.rs
+    ../crates/gay-formats/src/load.rs ../crates/fuzz-cases/src/lib.rs
 ```
 
 `cargo llvm-cov` gives the same for the stable tests, which run the seeds and

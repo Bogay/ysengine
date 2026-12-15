@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Soak test: run games and the relay for a long time and check that their
-memory stays flat. Not part of scripts/check.sh: a run takes an hour.
+memory stays flat. Not part of cargo xtask check: a run takes an hour.
 
     scripts/soak.py                  # 60 minutes
     scripts/soak.py --minutes 10     # a shorter run
@@ -33,7 +33,7 @@ see relay::Log).
 
 --fuzz N also fuzzes every kind of outside input (scripts/fuzz.sh --all,
 N targets at a time) for the length of the run, a longer pass than the
-30 s one in `scripts/check.sh --full`. A crash fails the soak and is kept
+30 s one in `cargo xtask check --full`. A crash fails the soak and is kept
 in fuzz/regressions/ (see fuzz/README.md). It needs nightly and cargo-fuzz.
 
 Logs and the report go to out/soak/. Exits 1 on a failure, 2 if it could

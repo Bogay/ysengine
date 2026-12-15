@@ -149,7 +149,7 @@ echo-source = ["gay-ys-host/echo"]
 # Commands at the root still build and test gay-engine alone; name a crate
 # with -p (or --workspace) for the others.
 [workspace]
-members = ["crates/avg-vm", "crates/fuzz-cases", "crates/gay-avg", "crates/gay-blender", "crates/gay-particles", "crates/gay-formats", "crates/gay-physics", "crates/gay-render", "crates/gay-nav", "crates/gay-plugin", "crates/gay-slice", "crates/gay-spatial", "crates/gay-synth", "crates/gay-table", "crates/gay-tui", "crates/gay-yarn", "crates/gay-markdown", "crates/gay-server", "crates/loom-tests", "crates/gay-ys-front", "crates/gay-server-core", "crates/gay-ys", "crates/gay-ys-host", "crates/gay-guest", "crates/gay-guest-abi", "crates/gay-wasm"]
+members = ["crates/avg-vm", "crates/fuzz-cases", "crates/gay-avg", "crates/gay-blender", "crates/gay-particles", "crates/gay-formats", "crates/gay-physics", "crates/gay-render", "crates/gay-nav", "crates/gay-plugin", "crates/gay-slice", "crates/gay-spatial", "crates/gay-synth", "crates/gay-table", "crates/gay-tui", "crates/gay-yarn", "crates/gay-markdown", "crates/gay-server", "crates/loom-tests", "crates/gay-ys-front", "crates/gay-server-core", "crates/gay-ys", "crates/gay-ys-host", "crates/gay-guest", "crates/gay-guest-abi", "crates/gay-wasm", "crates/xtask"]
 # fuzz/ is its own workspace (cargo fuzz, nightly): scripts/fuzz.sh.
 # crates/gay-extra stays out, so an app's own crate of that name can take its
 # place (scripts/plugins.sh): a member would be picked with it and clash.
@@ -171,7 +171,7 @@ opt-level = 2
 opt-level = 2
 
 # Release speed with the debug checks on: debug_assert! and integer overflow
-# panic as in a debug build. `scripts/check.sh --full` runs the Rust tests
+# panic as in a debug build. `cargo xtask check --full` runs the Rust tests
 # with it (target/checked/), so a broken debug_assert can't hide behind
 # release-only test runs.
 [profile.checked]

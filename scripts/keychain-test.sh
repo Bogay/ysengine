@@ -11,7 +11,7 @@
 #
 # Every case runs with --record, and the logs and recordings are searched for
 # the token. Needs gnome-keyring, libsecret-tools (secret-tool), dbus,
-# xvfb-run and python3; skips with a note without them. check.sh --full runs it.
+# xvfb-run and python3; skips with a note without them. xtask check --full runs it.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 bin=${GAY_ENGINE:-target/release/gay}

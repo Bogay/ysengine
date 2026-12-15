@@ -1,7 +1,7 @@
-# Checks on every pull request and every push to main: scripts/check.sh, the same quick
+# Checks on every pull request and every push to main: cargo xtask check, the same quick
 # check agents and people run before a push (build, file sizes, Rust tests, web unit
 # tests, the tests of the games a change touches). Every night, and when started by hand
-# from the Actions tab, scripts/check.sh --full instead (about an hour on a runner).
+# from the Actions tab, cargo xtask check --full instead (about an hour on a runner).
 #
 # Free: the repository is public, and standard GitHub-hosted runners cost nothing there.
 # Pull requests from forks run with a read-only token and no secrets.
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       full:
-        description: "scripts/check.sh --full (every game, clippy, fuzzing, proofs, browser e2e)"
+        description: "cargo xtask check --full (every game, clippy, fuzzing, proofs, browser e2e)"
         type: boolean
         default: true
 
@@ -40,12 +40,12 @@ jobs:
       FULL: ${{ (github.event_name == 'schedule' || inputs.full) && '1' || '' }}
     steps:
       - name: Make room on the runner
-        # target/ grows past the runner's free disk with check.sh --full.
+        # target/ grows past the runner's free disk with xtask check --full.
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
 
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # check.sh compares with origin/main to pick the games to test
+          fetch-depth: 0  # xtask check compares with origin/main to pick the games to test
           persist-credentials: false
 
       - name: Install build and test packages
@@ -75,13 +75,13 @@ jobs:
             cargo-${{ env.FULL && 'full' || 'quick' }}-${{ hashFiles('Cargo.lock') }}-
             cargo-${{ env.FULL && 'full' || 'quick' }}-
 
-      - name: Install Playwright (browser tests in check.sh --full)
+      - name: Install Playwright (browser tests in xtask check --full)
         if: ${{ env.FULL }}
         run: |
           npm install -g playwright
           playwright install --with-deps chromium
 
-      - name: scripts/check.sh
+      - name: cargo xtask check
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
@@ -93,21 +93,21 @@ jobs:
             # On main, the games this push changed: compare with the commit before it.
             git cat-file -e "$BEFORE^{commit}" 2>/dev/null && args+=(--base "$BEFORE") || args+=(--base HEAD^)
           fi
-          scripts/check.sh "${args[@]}"
+          cargo xtask check "${args[@]}"
 
       - name: Step times on the summary page
         if: ${{ always() }}
         run: |
           [ -s out/check/timings.tsv ] || exit 0
           {
-            echo "### scripts/check.sh${FULL:+ --full} steps"; echo
+            echo "### cargo xtask check${FULL:+ --full} steps"; echo
             echo "| step | result | time |"; echo "|---|---|---:|"
             sort -t$'\t' -k3,3nr out/check/timings.tsv | awk -F'\t' '{
               t = ($3 == "") ? "" : ($3 >= 60 ? sprintf("%dm %02ds", $3 / 60, $3 % 60) : $3 "s")
               printf "| %s | %s | %s |\n", $1, $2, t }'
           } >>"$GITHUB_STEP_SUMMARY"
 
-      - name: Keep check.sh's logs
+      - name: Keep xtask check's logs
         if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:

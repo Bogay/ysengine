@@ -2,7 +2,7 @@
 # runs only when started by hand.
 #
 # A release is this run and a merge (CONTRIBUTING.md, "Making a release"):
-#   1. Release: prepare (this file) runs scripts/release.sh on main (scripts/check.sh --full,
+#   1. Release: prepare (this file) runs scripts/release.sh on main (cargo xtask check --full,
 #      CHANGELOG, version numbers, build), pushes the "Release X.Y.Z" commit to
 #      release/vX.Y.Z and opens the pull request "Release X.Y.Z". Read it and merge it.
 #   2. Merging that pull request into main starts Release: publish (release-publish.yml),
@@ -17,7 +17,7 @@ on:
         type: string
         default: minor
       skip_checks:
-        description: "skip scripts/check.sh --full (about an hour on a GitHub runner)"
+        description: "skip cargo xtask check --full (about an hour on a GitHub runner)"
         type: boolean
         default: false
       dry_run:
@@ -46,22 +46,22 @@ jobs:
       pull-requests: write   # open the release PR
     steps:
       - name: Make room on the runner
-        # target/ grows past the runner's free disk with check.sh --full.
+        # target/ grows past the runner's free disk with xtask check --full.
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
 
       - uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0  # check.sh compares with origin/main; release.sh looks for tags
+          fetch-depth: 0  # xtask check compares with origin/main; release.sh looks for tags
           # The write token is handed to the push step only, not left in .git/config
-          # while check.sh and the npm packages it installs run.
+          # while xtask check and the npm packages it installs run.
           persist-credentials: false
 
       - name: Install build and test packages
         run: |
           sudo apt-get update
           # audio (rodio) and gamepad (gilrs) need the first two; the rest let the
-          # headless renderer, Xvfb and xdotool tests in check.sh --full run. winit loads
+          # headless renderer, Xvfb and xdotool tests in xtask check --full run. winit loads
           # libxkbcommon-x11 at run time to open a window under Xvfb (net-physics, net-rollback).
           # gnome-keyring, libsecret-tools and dbus let the keychain step run instead of skipping.
           sudo apt-get install -y just libasound2-dev libudev-dev mesa-vulkan-drivers xvfb xdotool imagemagick \
@@ -73,7 +73,7 @@ jobs:
           rustup default stable
           rustup target add wasm32-unknown-unknown
 
-      - name: Install Playwright (browser tests in check.sh --full)
+      - name: Install Playwright (browser tests in xtask check --full)
         if: ${{ !inputs.skip_checks && !inputs.dry_run }}
         run: |
           npm install -g playwright
@@ -122,14 +122,14 @@ jobs:
               echo "### scripts/release.sh steps"; echo; table out/release/timings.tsv; echo
             fi
             if [ -s out/check/timings.tsv ]; then
-              echo "### scripts/check.sh --full steps"; echo; table out/check/timings.tsv; echo
+              echo "### cargo xtask check --full steps"; echo; table out/check/timings.tsv; echo
             fi
             if [ -s out/check/perf.log ]; then
               echo "### Benchmark (just perf)"; echo; echo '```'; cat out/check/perf.log; echo '```'
             fi
           } >>"$GITHUB_STEP_SUMMARY"
 
-      - name: Keep check.sh's logs
+      - name: Keep xtask check's logs
         if: ${{ always() && !inputs.dry_run }}
         uses: actions/upload-artifact@v4
         with:
@@ -152,8 +152,8 @@ jobs:
           echo "::add-mask::$auth"
           git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $auth" \
             push origin "HEAD:refs/heads/$branch"
-          checks="scripts/check.sh --full passed on the runner."
-          [ "$SKIPPED" = true ] && checks="**scripts/check.sh was skipped** (skip_checks): run it before merging."
+          checks="cargo xtask check --full passed on the runner."
+          [ "$SKIPPED" = true ] && checks="**cargo xtask check was skipped** (skip_checks): run it before merging."
           body=$(cat <<EOF
           Made by the Release workflow ([run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)) with \`scripts/release.sh $VERSION\`.
 

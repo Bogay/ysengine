@@ -39,13 +39,13 @@ just); a longer one is a script in `scripts/` that its recipe calls.
 ```bash
 cargo build --release   # just build
 cargo test              # just test
-scripts/check.sh        # just check: everything before a push: build, Rust, web unit and game tests (--full for all)
+cargo xtask check       # just check (crates/xtask): everything before a push: build, Rust, web unit and game tests (--full for all)
 scripts/soak.py         # just soak: about an hour: games and the relay keep running, memory stays flat (see docs/performance.md)
 scripts/fuzz.sh         # just fuzz: cargo-fuzz (nightly) on every kind of outside input; a crash found becomes a test (fuzz/README.md)
 just kani               # Kani proofs beside the code (`#[cfg(kani)] mod proofs`); just miri: Miri on ysc's unsafe code
 ```
 
-The `/verify` skill (`.claude/skills/verify/SKILL.md`) runs `scripts/check.sh` and then shows the change
+The `/verify` skill (`.claude/skills/verify/SKILL.md`) runs `cargo xtask check` and then shows the change
 working (headless shot, Xvfb window or browser). Use it before opening or merging a PR.
 
 Outside input (files, saves, messages, answers, assets, package archives) is parsed only in `crates/gay-formats/src/load.rs`,
@@ -58,7 +58,7 @@ The container has no GPU and no display:
 - `mesa-vulkan-drivers` (lavapipe) gives wgpu a software Vulkan adapter. Without it you get "no GPU adapter found".
 - `xvfb` gives windowed mode a virtual X display.
 - `libudev-dev` is needed to build the default `gamepad` feature (gilrs). There are no gamepads in the container; games still see `"pads": []`.
-- `gnome-keyring` and `libsecret-tools` let `scripts/keychain-test.sh` (in `check.sh --full`) test the secret effect's OS keychain in a private D-Bus session; without them it is skipped. No new build dependency: the Secret Service store is pure Rust (zbus).
+- `gnome-keyring` and `libsecret-tools` let `scripts/keychain-test.sh` (in `xtask check --full`) test the secret effect's OS keychain in a private D-Bus session; without them it is skipped. No new build dependency: the Secret Service store is pure Rust (zbus).
 - `libasound2-dev` (ALSA headers) is needed to build the default `audio` feature (rodio). Without it, build with `--no-default-features`. There is no sound card, so `run` falls back to logging `[sound] name`; to capture real output, point ALSA's default PCM at a file (`pcm.!default { type file; slave.pcm "null"; file "/abs/path/audio.raw"; format "raw" }` in `~/.asoundrc`).
 
 Headless rendering (no display needed) is the quickest way to check pixels:

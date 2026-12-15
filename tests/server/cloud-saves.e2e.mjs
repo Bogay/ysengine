@@ -2,7 +2,7 @@
 // driven over HTTP as the cloud-save package's requests would: accounts,
 // tokens, link codes, versions and conflicts, limits, sign-out and delete.
 // GAY_SERVER names the binary (target/release/gay-server by default); without
-// it the test says so and passes. scripts/check.sh runs it.
+// it the test says so and passes. cargo xtask check runs it.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';

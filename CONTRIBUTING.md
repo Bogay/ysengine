@@ -12,9 +12,9 @@ cargo build --release
 scripts/build-web.sh            # optional: the browser's wasm packages (a few minutes the first time)
 ```
 
-The [`justfile`](justfile) lists the development commands (`just` prints them). Each recipe
-is one call to cargo or a script in `scripts/`, so everything works without
-[just](https://github.com/casey/just) too.
+The [`justfile`](justfile) lists the development commands (`just` prints them). A short job
+is the recipe's own command (copy it to run it without [just](https://github.com/casey/just));
+a longer one is a script in `scripts/` or a task in `crates/xtask` (`cargo xtask check`).
 
 Where things are:
 
@@ -43,25 +43,26 @@ Where things are:
 | `crates/gay-server` | gay-server, which runs YS apps that answer HTTP ([docs/server.md](docs/server.md)) |
 | `examples/server/` | Example gay-server apps, each with its own `test/`; some are deployed as public demos |
 | `website/` | The project website, a gay-server app exported as static files |
+| `crates/xtask` | The repo's checks as a Rust program: `cargo xtask check`, `cargo xtask file-sizes` |
 | `tests/` | The engine's Rust integration tests and their files; `tests/server/` has the e2e tests of the example apps |
 | `docs/` | Guides; `docs/prelude/` has one page per prelude module |
 
 ## Before you push
 
 ```bash
-scripts/check.sh            # build, Rust tests, web unit tests, tests of the games you changed
-scripts/check.sh --full     # also every game and the editor, clippy and the browser e2e test
+cargo xtask check            # build, Rust tests, web unit tests, tests of the games you changed
+cargo xtask check --full     # also every game and the editor, clippy and the browser e2e test
 ```
 
-`check.sh` prints one line per step and exits non-zero if any failed; logs go to
+`cargo xtask check` (`just check`; the code is in `crates/xtask`) prints one line per step and exits non-zero if any failed; logs go to
 `out/check/`. Steps that need something missing (node, Playwright) say `skip`. The
 full run takes about 12 minutes in a cloud container; run it before a merge.
 
-Its first step, `scripts/file-sizes.sh`, keeps code files under 1500 lines. The bigger
+Its first step, `cargo xtask file-sizes`, keeps code files under 1500 lines. The bigger
 ones are listed in `scripts/file-sizes.txt`. Most are waiting to be split: new code goes in a
 new file (a small fix may raise a number by a few lines, said in the pull request), and
 after you split one by topic (a folder module in Rust, another numbered file in the prelude), run
-`scripts/file-sizes.sh --update`. A few are exceptions with a reason on their line (one
+`cargo xtask file-sizes --update`. A few are exceptions with a reason on their line (one
 parser, say); their number may go up when the pull request says why.
 
 Then look at the change working, not only the tests: `gay shot` for pixels without a
@@ -101,7 +102,7 @@ scripts/release.sh minor             # or patch, major, or a number like 0.2.0
 ```
 
 In order, it stops early on a clean-tree, tag or CHANGELOG problem, builds the wasm
-packages (so the browser tests run) and runs `scripts/check.sh --full`, moves the
+packages (so the browser tests run) and runs `cargo xtask check --full`, moves the
 `Unreleased` entries under `## <version> (<date>)` (leaving `Unreleased` empty), sets
 every in-repo package version (each `Cargo.toml` and its `Cargo.lock` entries,
 `ENGINE_VERSION` in `web/engine.js`, the VS Code extension), builds the engine and the
@@ -124,11 +125,11 @@ which starts by itself when the release pull request is merged.
 1. Actions > Release: prepare > Run workflow, with `version: minor` (or `patch`, `major`,
    `0.3.0`), runs `scripts/release.sh` on `main`, pushes the `Release <version>` commit to
    `release/v<version>` and opens the pull request `Release <version>`. `skip_checks` leaves
-   out `scripts/check.sh --full` (about an hour on a GitHub runner; its logs are kept as the
+   out `cargo xtask check --full` (about an hour on a GitHub runner; its logs are kept as the
    `check-logs` artifact); `dry_run` only shows the plan.
    It then runs `gay bench` (`just perf`) on the release commit as a report only: a slower case
    doesn't stop the release. The run's summary page shows how long each `release.sh` and
-   `check.sh` step took, slowest first, and the benchmark table. Locally, the step times are
+   `xtask check` step took, slowest first, and the benchmark table. Locally, the step times are
    in `out/release/timings.tsv` and `out/check/timings.tsv`.
    Opening the pull request needs Settings > Actions > General > "Allow GitHub Actions to
    create and approve pull requests"; without it the run pushes the branch and links the page
@@ -171,10 +172,10 @@ builds everything without tagging; `draft` makes the release a draft.
 
 - One topic per pull request, with a title like the history's: `Area: what changed (#issue)`,
   for example `Editor: terrain setup in the Assets tool`.
-- Say how you checked it: the `check.sh` result and what you looked at (a shot, a window, the
+- Say how you checked it: the `xtask check` result and what you looked at (a shot, a window, the
   browser).
-- The **Checks** workflow (`.github/workflows/ci.yml`) runs `scripts/check.sh` on every pull
-  request and push to main, and `scripts/check.sh --full` every night (and from Actions >
+- The **Checks** workflow (`.github/workflows/ci.yml`) runs `cargo xtask check` on every pull
+  request and push to main, and `cargo xtask check --full` every night (and from Actions >
   Checks > Run workflow). Its summary page has the step times; on a failure the logs are
   kept as the `check-logs` artifact.
 - By contributing you agree that your work is released under the project's

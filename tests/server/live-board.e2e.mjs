@@ -5,7 +5,7 @@
 // (target/release/gay-server by default); without it the test says so and
 // passes. With wrangler (WRANGLER=path, or on PATH) the same checks run on
 // the app built as a Cloudflare Worker, channels in Durable Objects (the
-// build needs the wasm32-unknown-unknown target). scripts/check.sh runs it.
+// build needs the wasm32-unknown-unknown target). cargo xtask check runs it.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

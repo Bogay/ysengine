@@ -334,7 +334,7 @@ In the browser (Chromium, WebGL2, mean ms per update over the same replays):
 | Tidecairn | 9.1 | 6.6 |
 
 `gay bench` was no slower on the VM for any game: ticks 24% faster at the median, load
-times the same within noise. `web/limits.e2e.mjs` (in `scripts/check.sh --full`) checks
+times the same within noise. `web/limits.e2e.mjs` (in `cargo xtask check --full`) checks
 that recursion far too deep stops with the catchable "stack overflow" before the page's
 ~1 MB native stack runs out, and that the memory limit stops a call.
 
@@ -758,7 +758,7 @@ scripts/soak.py --minutes 10    # a shorter look
 scripts/soak.py --no-windows    # the relay and its bot rooms only
 ```
 
-It is not part of `scripts/check.sh`: it takes an hour. It runs, under a private
+It is not part of `cargo xtask check`: it takes an hour. It runs, under a private
 Xvfb display:
 
 - a relay (`gay serve --stats 10`), with bot rooms (Python WebSocket clients,
