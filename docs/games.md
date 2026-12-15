@@ -180,4 +180,8 @@
   (`worlds/meadow`, `worlds/cave`, each an ordinary game) and shares a global state with
   them through messages ([host](prelude/host.md#messages-and-shared-state)): the key
   found in the Meadow opens the chest in the Cave. 1/2 enter a world, Tab goes back to
-  the hub; a world left behind is paused, so going back finds it as it was.
+  the hub; a world left behind is paused, so going back finds it as it was. M opens the
+  Map (`worlds/map`) in a window of its own instead: Waypost downloads it as a game package
+  and `launch`es it ([Launching games](sharing.md#launching-games)); it shows where you are
+  and what you carry, and its 1/2/H move the hub. Serve the package first (see the top of
+  `main.ys`).
