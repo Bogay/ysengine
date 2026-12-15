@@ -106,7 +106,7 @@ pub struct Vertex {
 /// The name of the built-in `post` step that makes bright parts glow.
 pub const BLOOM: &str = "bloom";
 
-/// The shader id `posts` holds for the built-in bloom step (gpu.rs
+/// The shader id `posts` holds for the built-in bloom step (src/gpu/
 /// `bloom_pass`): params 0 threshold, 1 strength, 2 radius. Built-in post
 /// steps take ids from the top, so they never meet a defshader's.
 pub const BLOOM_POST: u32 = u32::MAX;
@@ -192,7 +192,7 @@ pub const IMAGE_SLOTS: usize = 4;
 pub type Post = (u32, [f32; MAX_PARAMS], [u32; IMAGE_SLOTS]);
 
 /// Most `light2d` lights one frame can have: the size of the renderer's
-/// light array (src/gpu.rs). Lights past it are left out, with a message.
+/// light array (src/gpu/). Lights past it are left out, with a message.
 pub const MAX_LIGHTS: usize = 128;
 
 /// A `light2d` command, in logical canvas pixels after group transforms
@@ -219,7 +219,7 @@ pub struct Light2d {
 }
 
 /// Most occluder edges one frame can have (the renderer's edge texture,
-/// src/gpu.rs). Edges past it are left out, with a message.
+/// src/gpu/). Edges past it are left out, with a message.
 pub const MAX_EDGES: usize = 4096;
 
 /// The lights of one lit group (`group` with `ambient`): what it draws is

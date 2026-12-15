@@ -1,0 +1,31 @@
+// Point lights (mesh::PointLight): pos_range: x y z range, color: linear rgb.
+struct PointLight { pos_range: vec4<f32>, color: vec4<f32> };
+// sun_dir: xyz and (w) 1 for an editor's full-bright face shading;
+// eye: the camera's position and (w) how many point lights there are;
+// fog_color: rgb and (w) 1 with fog; fog_range: near, far, and the
+// viewport's cut-y (z) with (w) 1 when it cuts (draw::View3d, editors only).
+struct U3 {
+    view_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>, ambient: vec4<f32>,
+    eye: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>, points: array<PointLight, 8>,
+    // The canvas size and game time, as `defshader` shaders read them.
+    size: vec2<f32>, time: f32, _pad3: f32,
+    // The sun's shadow map (mesh::sun_shadow_view): world -> its clip space;
+    // shadow: (x) 1 when on, (y) a texel in uv, (z) the blur in texels, (w) the
+    // depth bias; shadow2: (x) how far a point moves along its normal before
+    // the lookup, in world units.
+    light_vp: mat4x4<f32>, shadow: vec4<f32>, shadow2: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> u: U3;
+@group(0) @binding(1) var shadow_map: texture_depth_2d;
+@group(0) @binding(2) var shadow_samp: sampler_comparison;
+@group(1) @binding(0) var tex: texture_2d<f32>;
+@group(1) @binding(1) var samp: sampler;
+
+struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) unlit: f32, @location(3) uv: vec2<f32>, @location(4) world: vec3<f32>, @location(5) xy: vec2<f32>, @location(6) clip: vec4<f32> };
+
+// Where a clip position is on the canvas, in logical pixels (a shader's
+// `xy`).
+fn ys_xy(clip: vec4<f32>) -> vec2<f32> {
+    let ndc = clip.xy / clip.w;
+    return vec2<f32>((ndc.x * 0.5 + 0.5) * u.size.x, (0.5 - ndc.y * 0.5) * u.size.y);
+}

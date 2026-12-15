@@ -1,7 +1,7 @@
 //! Animated glTF meshes: a file's node tree, skins and animation clips, and
 //! the triangles they make at some time of one clip or a blend of several
 //! (`Rig::pose`). Skinning runs on the CPU, so every renderer (desktop,
-//! WebGPU, WebGL2) draws a posed mesh like any other mesh; src/gpu.rs keeps
+//! WebGPU, WebGL2) draws a posed mesh like any other mesh; src/gpu/ keeps
 //! the posed meshes of a frame. Pure Rust, compiled into web/engine and the
 //! other crates that include src/mesh.rs, as its child module.
 //!

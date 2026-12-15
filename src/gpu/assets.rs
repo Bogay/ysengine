@@ -1,0 +1,342 @@
+//! Assets on the GPU: textures, meshes, shaders, particles and fonts, and reloading them.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl Gpu {
+    pub(super) fn add_texture(&mut self, w: u32, h: u32, rgba: &[u8]) -> u32 {
+        self.make_texture(w, h, rgba, wgpu::TextureUsages::empty()).0
+    }
+
+    pub(super) fn make_texture(&mut self, w: u32, h: u32, rgba: &[u8], usage: wgpu::TextureUsages) -> (u32, wgpu::Texture) {
+        let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
+        let texture = self.device.create_texture_with_data(
+            &self.queue,
+            &wgpu::TextureDescriptor {
+                label: None,
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | usage,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            rgba,
+        );
+        let view = texture.create_view(&Default::default());
+        let bind = self.bind_texture(&view);
+        let alpha = Alpha::of(rgba);
+        self.textures.push(Tex { bind, w: w as f32, h: h as f32, texture: None, name: None, smooth: None, view: Some(view), wrap: Default::default(), alpha });
+        ((self.textures.len() - 1) as u32, texture)
+    }
+
+    /// (Re)build pipelines when the game's `defshader` table changed.
+    /// Returns one message per shader that failed to compile; those draw
+    /// with the built-in shader instead.
+    pub fn set_shaders(&mut self, shaders: &serde_json::Value) -> Vec<String> {
+        if *shaders == self.shader_source {
+            return Vec::new();
+        }
+        self.shader_source = shaders.clone();
+        self.pipelines.truncate(1);
+        self.pipeline_wgsl.truncate(1);
+        self.depth_shaders.clear();
+        self.extra_pipelines.retain(|k, _| k.0 == 0 || k.0 >= BLOOM_SHADER);
+        self.shader_names.clear();
+        self.shader_images.clear();
+        let (ok, problems) = compile_shaders(shaders);
+        self.shaders3d.clear();
+        self.warping.clear();
+        if let Some(t) = &mut self.three {
+            t.shaders.clear();
+        }
+        for sh in ok {
+            let layout = if sh.images.is_empty() { &self.pipeline_layout } else { &self.image_pipeline_layout };
+            // A mesh-only shader keeps a slot: 2D draws with it are refused (`shader_works`).
+            let (pipeline, wgsl) = match &sh.wgsl {
+                Ok(src) => (make_pipelines(&self.device, layout, self.draw_format, src), src.clone()),
+                Err(_) => (self.pipelines[0].clone(), self.pipeline_wgsl[0].clone()),
+            };
+            self.pipelines.push(pipeline);
+            self.pipeline_wgsl.push(wgsl);
+            let id = (self.pipelines.len() - 1) as u32;
+            if sh.reads_depth {
+                self.depth_shaders.insert(id);
+            }
+            if !sh.images.is_empty() && sh.wgsl.is_ok() {
+                self.shader_images.insert(id, sh.images);
+            }
+            if sh.warps {
+                self.warping.insert(id);
+            }
+            self.shaders3d.insert(id, (sh.wgsl.err(), sh.wgsl3d));
+            self.shader_names.insert(sh.name, (id, sh.params));
+        }
+        problems
+    }
+
+    /// Take the game's particle systems (src/prelude/56-particle-file.ys
+    /// `particle-registry`: `{name system-or-{"error" why}}`).
+    pub fn set_particles(&mut self, systems: &serde_json::Value) {
+        self.particles.set(systems);
+    }
+
+    /// Read hosted game `id`'s assets (sprites, fonts, atlases, meshes) from
+    /// `assets`, for its `viewport`. Mounting again (a game reopened from
+    /// another folder) forgets what was loaded.
+    pub fn mount(&mut self, id: &str, assets: impl Assets + 'static) {
+        let again = self.assets.hosted.insert(id.to_string(), Box::new(assets)).is_some();
+        if again {
+            self.reload_assets();
+        }
+    }
+
+    /// Forget loaded sprites and fonts so changed asset files are picked up
+    /// (a code reload, a hosted game mounted again). Meshes the game made
+    /// (`mesh-make`) stay: no file can bring them back, and the game's state
+    /// outlives a reload, so it would not make them again.
+    pub fn reload_assets(&mut self) {
+        let made: Vec<(String, GpuMesh)> = self
+            .made_meshes
+            .iter()
+            .filter_map(|n| match self.mesh_names.get(n) {
+                Some(Ok(id)) => {
+                    Some((n.clone(), std::mem::replace(&mut self.meshes[*id as usize], GpuMesh::empty())))
+                }
+                _ => None,
+            })
+            .collect();
+        self.textures.truncate(GLYPH_TEXTURE as usize + 1);
+        self.by_name.clear();
+        self.canvases.clear();
+        self.spare_slots.clear();
+        self.atlases.clear();
+        self.fonts.clear();
+        self.glyphs.clear();
+        self.meshes.clear();
+        self.mesh_names.clear();
+        self.rigs.clear();
+        self.mesh_textures.clear();
+        self.posed.clear();
+        self.stale_meshes.clear();
+        self.made_meshes.clear();
+        self.stale_sprites.clear();
+        for (name, gm) in made {
+            self.meshes.push(gm);
+            self.mesh_names.insert(name.clone(), Ok((self.meshes.len() - 1) as u32));
+            self.made_meshes.insert(name);
+        }
+    }
+
+    /// Forget every asset and every made mesh: another game takes over.
+    pub fn clear_assets(&mut self) {
+        self.made_meshes.clear();
+        self.net_images.clear();
+        self.reload_assets();
+    }
+
+    /// A `mesh-make` or `mesh-free` effect (src/load.rs `MeshVerts`): upload
+    /// the mesh under its name, replacing any mesh of that name, or drop it.
+    /// Draw commands find it by name like an asset mesh. Bad data is
+    /// reported and changes nothing.
+    pub fn mesh_effect(&mut self, e: &serde_json::Value) {
+        if let Some(name) = e.get("mesh-free") {
+            match name.as_str() {
+                Some(n) => self.free_mesh(n),
+                None => eprintln!("mesh-free wants a name, not {name}"),
+            }
+            return;
+        }
+        match crate::load::load::<crate::load::MeshVerts>(e) {
+            Ok(v) => self.make_mesh(&v.name, crate::mesh::MeshData::from_verts(&v)),
+            Err(err) => eprintln!("{err}"),
+        }
+    }
+
+    pub(super) fn upload_mesh(&self, m: &crate::mesh::MeshData) -> GpuMesh {
+        let buffers = (!m.indices.is_empty()).then(|| {
+            (
+                self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("mesh"),
+                    contents: bytemuck::cast_slice(&m.verts),
+                    // COPY_DST: a posed mesh's slot is written in place.
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                }),
+                self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("mesh"),
+                    contents: bytemuck::cast_slice(&m.indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                }),
+            )
+        });
+        let see_through = m.verts.iter().any(|v| v.color[3] < 1.0);
+        GpuMesh { buffers, count: m.indices.len() as u32, bounds: m.bounds(), see_through }
+    }
+
+    /// Put `m` under `name`: in the slot the name already has (its draws
+    /// keep their id), else in a freed one or a new one.
+    pub fn make_mesh(&mut self, name: &str, m: crate::mesh::MeshData) {
+        let gm = self.upload_mesh(&m);
+        let slot = match self.mesh_names.get(name) {
+            Some(Ok(id)) => Some(*id),
+            _ => self.stale_meshes.remove(name),
+        };
+        let id = match slot {
+            Some(id) => {
+                self.meshes[id as usize] = gm;
+                self.rigs.remove(&id);
+                self.mesh_textures.remove(&id);
+                self.forget_poses(id);
+                id
+            }
+            None => {
+                self.meshes.push(gm);
+                (self.meshes.len() - 1) as u32
+            }
+        };
+        self.mesh_names.insert(name.to_string(), Ok(id));
+        self.made_meshes.insert(name.to_string());
+    }
+
+    /// Forget the mesh `name` (any mesh): its buffers go, and a draw of the
+    /// name looks for an asset again.
+    pub fn free_mesh(&mut self, name: &str) {
+        self.made_meshes.remove(name);
+        if let Some(Ok(id)) = self.mesh_names.remove(name) {
+            self.meshes[id as usize] = GpuMesh::empty();
+            self.rigs.remove(&id);
+            self.mesh_textures.remove(&id);
+            self.forget_poses(id);
+            self.stale_meshes.insert(name.to_string(), id);
+        }
+    }
+
+    /// Free the posed copies of mesh `id`: its file or rig changed (a reload
+    /// keeps the id), so a pose with the same clip and time is stale.
+    pub(super) fn forget_poses(&mut self, id: u32) {
+        for p in &mut self.posed {
+            if p.base == Some(id) {
+                p.base = None;
+                p.key.clear();
+                self.meshes[p.id as usize] = GpuMesh::empty();
+            }
+        }
+    }
+
+    /// Forget only what these files (`assets/...`, as a game wrote them) could
+    /// have loaded: a sprite, a sheet's atlas, a font (and every glyph drawn
+    /// with one), a mesh. Any other path (a mesh's .bin or .mtl, a renamed
+    /// folder) drops every mesh and whatever was loaded from inside it as a
+    /// folder. Everything else stays loaded.
+    pub fn invalidate_assets(&mut self, paths: &[String]) {
+        for p in paths {
+            let Some(file) = p.strip_prefix("assets/") else { continue };
+            let lower = file.to_ascii_lowercase();
+            let stem = |ext: &str| file.get(..file.len() - ext.len()).map(str::to_string);
+            if lower.ends_with(".png") {
+                if let Some(name) = stem(".png")
+                    && let Some(Some(id)) = self.by_name.remove(&name)
+                {
+                    self.stale_sprites.insert(name, id);
+                }
+            } else if lower.ends_with(".atlas.json") {
+                if let Some(name) = stem(".atlas.json") {
+                    self.atlases.remove(&name);
+                }
+            } else if lower.ends_with(".ttf") || lower.ends_with(".otf") {
+                if let Some(name) = stem(".ttf") {
+                    self.fonts.remove(&name);
+                }
+                self.glyphs.clear();
+            } else if [".obj", ".glb", ".gltf"].iter().any(|e| lower.ends_with(e)) {
+                let ext = file.rfind('.').map_or("", |i| &file[i..]);
+                let bare = &file[..file.len() - ext.len()];
+                let hit: Vec<String> = self
+                    .mesh_names
+                    .keys()
+                    .filter(|k| !self.made_meshes.contains(*k))
+                    .filter(|k| {
+                        let k = draw::unscope(k).map_or(k.as_str(), |(_, b)| b);
+                        k == file || k == bare
+                    })
+                    .cloned()
+                    .collect();
+                for k in hit {
+                    if let Some(Ok(id)) = self.mesh_names.remove(&k) {
+                        self.stale_meshes.insert(k, id);
+                    }
+                }
+            } else {
+                // A folder (renamed or deleted): what was loaded from inside it.
+                let inside = format!("{file}/");
+                let sprites: Vec<String> = self.by_name.keys().filter(|k| k.starts_with(&inside)).cloned().collect();
+                for name in sprites {
+                    if let Some(Some(id)) = self.by_name.remove(&name) {
+                        self.stale_sprites.insert(name, id);
+                    }
+                }
+                self.atlases.retain(|k, _| !k.starts_with(&inside));
+                if self.fonts.keys().any(|k| k.starts_with(&inside)) {
+                    self.fonts.retain(|k, _| !k.starts_with(&inside));
+                    self.glyphs.clear();
+                }
+                let made = &self.made_meshes;
+                let (keep, drop): (Vec<_>, Vec<_>) = self.mesh_names.drain().partition(|(k, _)| made.contains(k));
+                self.mesh_names.extend(keep);
+                for (k, r) in drop {
+                    if let Ok(id) = r {
+                        self.stale_meshes.insert(k, id);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Draw the CJK characters a font lacks with `f` (the `font-fallback`
+    /// effect), or as the font's missing glyph (None). Either way they take
+    /// their cell's width (`fonts::cell_advance`), as text-width measures them.
+    pub fn set_font_fallback(&mut self, f: Option<FontFallback>) {
+        self.fallback = f;
+        self.glyphs.clear();
+    }
+
+    /// Draw what a font lacks with the first of its fallback fonts that has
+    /// it (the config's `fonts`, src/fonts.rs fallbacks), as text-width
+    /// measures it. The same lists again change nothing.
+    pub fn set_font_fallbacks(&mut self, f: &fonts::Fallbacks) {
+        if *f != self.font_fallbacks {
+            self.font_fallbacks = f.clone();
+            self.glyphs.clear();
+        }
+    }
+
+    pub(super) fn load_font(&mut self, name: &str) -> Option<FontArc> {
+        if let Some(f) = self.fonts.get(name) {
+            return f.clone();
+        }
+        // assets/<name>.ttf, else .otf; neither is no font (and no message).
+        let mut found = None;
+        for file in [format!("{name}.ttf"), format!("{name}.otf")] {
+            match self.assets.read(&file) {
+                Ok(None) => return None,
+                Ok(Some(bytes)) => {
+                    found = Some(crate::load::load::<crate::load_media::Font>(bytes).map(|f| f.0).map_err(|e| format!("{file}: {e}")));
+                    break;
+                }
+                Err(_) => {}
+            }
+        }
+        let f = match found {
+            Some(Ok(f)) => Some(f),
+            Some(Err(e)) => {
+                eprintln!("font {e}");
+                None
+            }
+            None => None,
+        };
+        self.fonts.insert(name.to_string(), f.clone());
+        f
+    }
+}
