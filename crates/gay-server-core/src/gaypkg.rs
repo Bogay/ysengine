@@ -19,6 +19,13 @@
 //! (the owner's, which the app fetched), the signature is checked against
 //! it, as `gay pkg add` does: one that doesn't fit is `{"ok" false}`,
 //! one that does gives `"signed" {"did" "key" "verified" true "multibase"}`.
+//!
+//! A game package (`gay bundle --out FILE.gay`, index `kind: game`) has no
+//! plugin.yaml: its answer is `"kind" "game"` with the index's `name` and
+//! `version`, and `"game"`, the index's preview (id, title, about, version,
+//! engine, requires), which anyone could have edited. Its `"id"` is the
+//! signature's when it is signed (the signature binds that id to these
+//! files), else the preview's.
 
 use crate::load::load;
 use crate::load_archive::Files;
@@ -52,6 +59,9 @@ fn read(bytes: &[u8], did: Option<&Json>) -> Result<Json, String> {
     let (files, index) = package::split_meta(files);
     let index = index.ok_or_else(|| format!("the package has no {}", package::INDEX))?;
     package::check_index(&index, &files)?;
+    if package::index_kind(&index).as_deref() == Some(package::GAME_KIND) {
+        return read_game(&index, &files, sig_bytes.as_deref(), size, did);
+    }
     let raw = files.iter().find(|(p, _)| p == plugin_manifest::FILE).ok_or_else(|| format!("the package has no {}", plugin_manifest::FILE))?;
     let text = std::str::from_utf8(&raw.1).map_err(|_| format!("{}: not UTF-8 text", plugin_manifest::FILE))?;
     let raw = plugin_manifest::parse("(package)", text)?;
@@ -120,6 +130,58 @@ fn read(bytes: &[u8], did: Option<&Json>) -> Result<Json, String> {
         "files": files.len(),
         "paths": paths,
         "yaml": yaml,
+        "size": size,
+    }))
+}
+
+/// [`read`] for a game package: the index's preview, and the signature's
+/// id when there is one.
+fn read_game(index: &[u8], files: &[(String, Vec<u8>)], sig: Option<&[u8]>, size: usize, did: Option<&Json>) -> Result<Json, String> {
+    let text = std::str::from_utf8(index).map_err(|_| format!("{}: not UTF-8 text", package::INDEX))?;
+    let crate::load::Yaml(ix) = load::<crate::load::Yaml>(text).map_err(|e| format!("{}: {e}", package::INDEX))?;
+    let name = ix.get("name").and_then(Json::as_str).filter(|n| package::valid_name(n)).ok_or_else(|| format!("{} needs a name", package::INDEX))?;
+    let preview = ix.get("game").cloned().unwrap_or(Json::Null);
+    let version = ix.get("version").and_then(Json::as_str).or_else(|| preview.get("version").and_then(Json::as_str));
+    let hash = package::tree_hash(files);
+    let (signed, signed_id) = match sig {
+        None if did.is_some() => return Err(format!("{name} is not signed (pack it with gay bundle --out FILE.gay --sign)")),
+        None => (Json::Null, None),
+        Some(b) => {
+            let crate::load::Json(v) = load::<crate::load::Json>(b).map_err(|e| format!("{}: {e}", package::SIGNATURE))?;
+            let s = package::signature_from(&v)?;
+            if s.hash != hash {
+                return Err(format!("its signature is for files {}, not these ({hash})", s.hash));
+            }
+            let signed = match did {
+                None => json!({"did": s.did, "key": s.key}),
+                Some(doc) => {
+                    let mb = package::verify_signature(&s, Some(&s.id), Some(&s.version), &hash, doc)?;
+                    json!({"did": s.did, "key": s.key, "verified": true, "multibase": mb})
+                }
+            };
+            (signed, Some(s.id))
+        }
+    };
+    let id = signed_id.or_else(|| preview.get("id").and_then(Json::as_str).map(str::to_string));
+    let owner = id.as_deref().and_then(|i| package::parse_id(i).ok()).map(|(d, _)| d);
+    let text = |k: &str| preview.get(k).and_then(Json::as_str).map(str::to_string);
+    let paths: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
+    Ok(json!({
+        "ok": true,
+        "name": name,
+        "version": version,
+        "hash": hash,
+        "id": id,
+        "owner": owner,
+        "signed": signed,
+        "kind": package::GAME_KIND,
+        "game": preview,
+        "description": text("about"),
+        "engine": text("engine"),
+        "requires": preview.get("requires").cloned().unwrap_or(json!([])),
+        "files": files.len(),
+        "paths": paths,
+        "yaml": {},
         "size": size,
     }))
 }

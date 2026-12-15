@@ -35,6 +35,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   file at a time, kept by hash, and its signature verified by the engine (the answer's `signature`
   verdict, kept and recorded). `{"pack-forget" hash}` removes a kept pack. Desktop only for now
   ([http](docs/prelude/http.md#game-packages)).
+- **gay-shelf/1**: one shelf format for launchers and shell games
+  ([docs/shelf-format.md](docs/shelf-format.md)): `{"format" "gay-shelf/1" "games" [..]}`, each
+  entry a game package or a cartridge (`kind`) with what a launcher shows, optional `includes`
+  of other shelves, and rules for forks and newer readers. **Breaking**: the shelf package's
+  `/shelf.json` and `GET /api/carts` answer in it (`games`, not `carts`), and it takes game
+  packages too (`?category=game|app|tool`); `games/cartshell` reads it and plays only the
+  cartridges. The server's `package-check` answers for game packages. The editor's cartridge
+  tool gains **Publish game** (`{cmd: game-publish}`; core `{"fs" "pkg" "op" "game"}`, unsigned).
 
 - **Cartridges**: a scene and every file it uses as one `.gay`, loaded and played while a game
   runs ([docs/cartridges.md](docs/cartridges.md)). The editor's cartridge tool (Tool menu, or

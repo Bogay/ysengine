@@ -76,3 +76,19 @@ fn an_asset_packs_top_yaml_files_come_as_data() {
     assert_eq!(plain["yaml"], json!({}));
     assert_eq!(check(TRAIL, None)["paths"].as_array().map(|p| p.iter().all(|p| !p.as_str().unwrap().starts_with(".gay/"))), Some(true));
 }
+
+#[test]
+fn a_game_package_says_what_it_is() {
+    let hop: &[u8] = include_bytes!("../../../examples/server/cart-shelf/test/hop.gay");
+    let a = check(hop, None);
+    assert_eq!(a["ok"], true, "{a}");
+    assert_eq!((a["kind"].as_str(), a["name"].as_str(), a["version"].as_str()), (Some("game"), Some("hop"), Some("1.0.0")));
+    assert_eq!(a["game"]["title"], "Hop");
+    assert_eq!(a["description"], "A square that hops when you press space.");
+    assert_eq!((a["id"].as_str(), a["owner"].as_str()), (Some("example.org/hop"), Some("example.org")));
+    assert_eq!(a["paths"], json!(["main.ys"]));
+    // Signed with the test key: checked against the owner's document.
+    let v = check(hop, Some(&doc(TEST_KEY)));
+    assert_eq!(v["signed"]["verified"], true, "{v}");
+    assert_eq!(check(hop, Some(&doc("z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK")))["ok"], false);
+}

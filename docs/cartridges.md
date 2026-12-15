@@ -27,7 +27,9 @@ pack. What exists so far:
   keep uploaded cartridges and serve `shelf.json` for `cartshell`, with
   private shelves by code (a cartridge for one player).
 - **Publishing** from the editor: **Publish** in the cartridge tool (or
-  `{cmd: cart-publish}`) packs the scene and uploads it to a shelf. A game can also
+  `{cmd: cart-publish}`) packs the scene and uploads it to a shelf; **Publish game**
+  (`{cmd: game-publish}`) packs and uploads the whole game for launchers
+  ([Game packages](sharing.md#game-packages)). A game can also
   `gay pkg add` a cartridge like any package
   ([Package assets](plugins.md#package-assets)).
 
@@ -134,10 +136,11 @@ The cartridge's names (`sprite: hero`) become the pack's addresses
 scene is named `pack://letter/letter`. A cartridge carries no code: the
 game playing it decides what keys do and whether there is physics.
 
-`games/cartshell` is a console: it fetches `<server>/shelf.json`, `{"carts"
-[{"name" "url" "title" "author" "hash"}]}` (`url` relative to the server,
-default `<name>.gay`; `hash` pins the file), lists the cartridges and plays
-the one you pick. Any web server with those files is a shelf
+`games/cartshell` is a console: it fetches `<server>/shelf.json`, a
+[gay-shelf/1](shelf-format.md) shelf (`{"format" "gay-shelf/1" "games" [{"kind"
+"name" "url" "title" "author" "hash"}]}`; `url` relative to the shelf, `hash`
+pins the file), lists the cartridges on it (`kind: assets`; whole games are
+for a launcher) and plays the one you pick. Any web server with those files is a shelf
 (games/cartshell/README.md shows one with `python3 -m http.server`).
 
 ## A shelf server

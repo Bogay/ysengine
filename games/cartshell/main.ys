@@ -30,7 +30,9 @@ defn init(env):
   s =: hash-map("base" base "mode" "shelf" "carts" nil "pick" 0 "status" "fetching the shelf...")
   fx: s shelf-fetch(base)
 
-# ---- the shelf: GET <base>/shelf.json, {"carts" [{"name" "url" "title" "author" "hash"}]}
+# ---- the shelf: GET <base>/shelf.json in gay-shelf/1 (docs/shelf-format.md),
+# {"format" "gay-shelf/1" "games" [{"kind" "name" "url" "title" "author" "hash"}]}.
+# Cartshell plays only the cartridges on it (kind assets), not whole games.
 
 defn shelf-fetch(base): http-get("shelf" str(base "/shelf.json"))
 
@@ -40,8 +42,13 @@ defn cart-url(base c):
   if (clojure::string/starts-with?(u "http://") || clojure::string/starts-with?(u "https://")): u str(base "/" u)
 
 defn shelf-carts(body):
-  cs =: if(map?(body) get(body "carts") body)
-  =>: filterv(\(map?(_) && string?(get(_ "name"))) if(sequential?(cs) cs []))
+  cs =: when(shelf-v1?(body) get(body "games"))
+  =>: filterv(\(map?(_) && string?(get(_ "name")) && (get(_ "kind") == "assets")) if(sequential?(cs) cs []))
+
+# A gay-shelf/1 shelf: any 1.x reads as 1 (readers skip what they don't know).
+defn shelf-v1?(body):
+  f =: when(map?(body) get(body "format"))
+  =>: string?(f) && re-matches(/gay-shelf\/1(\.\d+)?/ f)
 
 defn picked-cart(s): get-in(s ["carts" get(s "pick")])
 

@@ -62,7 +62,10 @@ pub const PACKAGES: &[Package] = &[
         name: "shelf",
         requires: &["auth"],
         files: &[("30-shelf.ys", include_str!("../../../plugins/shelf/30-shelf.ys"))],
-        migrations: &[("001-shelf.sql", include_str!("../../../plugins/shelf/migrations/001-shelf.sql"))],
+        migrations: &[
+            ("001-shelf.sql", include_str!("../../../plugins/shelf/migrations/001-shelf.sql")),
+            ("002-shelf-games.sql", include_str!("../../../plugins/shelf/migrations/002-shelf-games.sql")),
+        ],
     },
 ];
 

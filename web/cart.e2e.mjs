@@ -37,7 +37,7 @@ const server = spawn('python3', ['web/serve.py', String(port)], { cwd: root, std
 const base = `http://localhost:${port}/web/`;
 
 // The shelf: shelf.json and the .gay, with CORS for the page's origin.
-let shelf = { carts: [{ name: 'note', title: 'A note', author: 'ann', url: 'note.gay' }] };
+let shelf = { format: 'gay-shelf/1', games: [{ kind: 'assets', name: 'note', title: 'A note', author: 'ann', url: 'note.gay' }] };
 const carts = httpServer((req, res) => {
   res.setHeader('access-control-allow-origin', '*');
   if (req.url === '/shelf.json') {
@@ -106,7 +106,7 @@ try {
   // Pinned to another hash: refused, and the shell says why.
   await p.keyboard.press('Escape');
   await until('back on the shelf', (s) => s.mode === 'shelf');
-  shelf = { carts: [{ name: 'note', url: 'note.gay', hash: 'sha256-AAAA' }] };
+  shelf = { format: 'gay-shelf/1', games: [{ kind: 'assets', name: 'note', url: 'note.gay', hash: 'sha256-AAAA' }] };
   await p.keyboard.press('r');
   await until('the shelf again', (s) => s.carts?.[0]?.hash === 'sha256-AAAA');
   await p.keyboard.press('Enter');

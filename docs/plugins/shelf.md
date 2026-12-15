@@ -1,10 +1,11 @@
 # shelf (`plugins/shelf/`)
 
-A gay-server package: a shelf of [cartridges](../cartridges.md) that shell
-games list and play. An account uploads cartridges (`.gay` files the
-editor's cartridge tool packs) with an API token from the
-[auth](auth.md) package; games read the shelf and download cartridges with
-no account. `examples/server/cart-shelf` is an app on it, and
+A gay-server package: a shelf of game packages and
+[cartridges](../cartridges.md), served as a [gay-shelf/1](../shelf-format.md)
+shelf for launchers and shell games. An account uploads game packages
+(`gay bundle --out FILE.gay`) and cartridges (`.gay` files the editor's
+cartridge tool packs) with an API token from the [auth](auth.md) package;
+launchers and games read the shelf and download with no account. `examples/server/cart-shelf` is an app on it, and
 `games/cartshell` plays what it serves.
 
 ```yaml
@@ -28,18 +29,22 @@ the registry app does).
 
 | Route | What it does |
 |---|---|
-| `GET /shelf.json` | the public shelf: `{"carts" [{"id" "name" "title" "author" "description" "scene" "size" "hash" "url" "created"}]}`, newest first, 200 at most. `url` is relative to the shelf (`carts/<id>.gay`), `name` the pack name to load it by, `hash` its files' hash (pin it with `http` `"hash"`) |
-| `GET /carts/<id>.gay` | a cartridge on the public shelf, cached for good (a cartridge never changes; a new upload is a new id) |
+| `GET /shelf.json` | the public shelf in gay-shelf/1: `{"format" "gay-shelf/1" "title" "updated" "games" [..]}`, newest first, 200 at most. Each entry has `kind` (`game` or `assets`), `name`, `url` (relative to the shelf, `carts/<n>.gay`), `hash` (pin it with `http` `"hash"`), `size`, `updated`, and what it knows of `id`, `category`, `title`, `about`, `author`, `signer`, `version`, `engine`, `requires`. `title` is the app's `SHELF_TITLE` env (list it under `env:` in app.yaml), or `Shelf` |
+| `GET /carts/<n>.gay` | a file on the public shelf, cached for good (it never changes; a new upload is a new number) |
 | `GET /s/<code>/shelf.json`, `GET /s/<code>/carts/<id>.gay` | the same for a private shelf: only who knows the code sees it |
-| `POST /api/carts` | upload a cartridge (the `.gay` as the body; token). `?shelf=new` puts it on a new private shelf, `?shelf=<code>` on one of yours, nothing on the public shelf. 201 `{"ok" true "id" "name" "title" "hash" "code" "url"}`, `url` from the server's top |
-| `GET /api/carts` | your cartridges, private ones with their `code` (token) |
-| `DELETE /api/carts/<id>` | delete one of yours (token): 204, or 404. Its file goes when no other cartridge has the same bytes |
+| `POST /api/carts` | upload a game package or a cartridge (the `.gay` as the body; token). `?shelf=new` puts it on a new private shelf, `?shelf=<code>` on one of yours, nothing on the public shelf. A game also takes `?category=game\|app\|tool` (default `game`) and `?author=<name>`. 201 `{"ok" true "id" "name" "kind" "title" "hash" "code" "url"}`: `id` is its number `<n>`, `url` from the server's top |
+| `GET /api/carts` | your uploads (token): `{"games" [..]}`, shelf entries with their number `n` and private ones with their `code` |
+| `DELETE /api/carts/<n>` | delete one of yours (token): 204, or 404. Its file goes when no other upload has the same bytes |
 
 Every upload is checked by the server (`package-check`): a `.gay` whose
-files match its index, `kind: assets`, and a `cart.yaml` of a format it
-reads (1) that names a scene in the cartridge (`scenes/<scene>.yaml`). The
-title, author and description come from `cart.yaml` (the title is the
-scene's name without one). 50 uploads a day per account.
+files match its index, and either `kind: game` or `kind: assets` with a
+`cart.yaml` of a format it reads (1) that names a scene in the cartridge
+(`scenes/<scene>.yaml`). A game's title, about, version and engine come
+from its index's `game:` preview, its `id` and `signer` from its signature
+(the shelf lists the signer as a hint; the engine checks the signature
+itself when it downloads the package). A cartridge's title, author and
+description come from `cart.yaml` (the title is the scene's name without
+one). 50 uploads a day per account.
 
 ## Private shelves
 
@@ -51,6 +56,7 @@ shelf lasts while it has cartridges on it.
 
 ## Tables
 
-`shelf_carts` (`plugins/shelf/migrations`): each cartridge with its
-account, name, title, author, description, scene, size, hash, private code
-and the blob it is kept in (`carts/<sha256>.gay`).
+`shelf_carts` (`plugins/shelf/migrations`): each upload with its account,
+kind, name, title, author, description, scene (`''` for a game), size,
+hash, private code, the blob it is kept in (`carts/<sha256>.gay`), and for
+a game its category, id, version, engine, requires and signer.
