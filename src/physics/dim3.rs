@@ -68,8 +68,15 @@ mod dim {
         o.nums(&[v.x, v.y, v.z]);
     }
 
-    fn points(v: Option<&Value>) -> Result<Vec<Vector>, String> {
-        let a = v.and_then(arr).ok_or("needs points: [[x y z] ...]")?;
+    /// `points` ([[x y z] ...]), or else `positions` (x y z ..., flat: a
+    /// mesh pick's `geometry`, a `mesh-make` map).
+    fn points(m: &Map<String, Value>) -> Result<Vec<Vector>, String> {
+        if let (None, Some(flat)) = (m.get("points"), m.get("positions").and_then(arr)) {
+            let xs: Option<Vec<f32>> = flat.iter().map(num).collect();
+            let xs = xs.filter(|x| x.len() % 3 == 0).ok_or("positions wants x y z numbers, three per point")?;
+            return Ok(xs.chunks_exact(3).map(|p| Vector::new(p[0], p[1], p[2])).collect());
+        }
+        let a = m.get("points").and_then(arr).ok_or("needs points: [[x y z] ...] (or positions: [x y z ...])")?;
         a.iter().map(|p| vec(p).ok_or_else(|| format!("bad point {p}"))).collect()
     }
 
@@ -94,17 +101,19 @@ mod dim {
             }
             "cylinder" => SharedShape::cylinder(half("cylinder")?, radius("cylinder")?),
             "cone" => SharedShape::cone(half("cone")?, radius("cone")?),
-            "hull" | "poly" => SharedShape::convex_hull(&points(m.get("points"))?).ok_or("hull: the points have no volume")?,
+            "hull" | "poly" => SharedShape::convex_hull(&points(m)?).ok_or("hull: the points have no volume")?,
             "mesh" => {
-                let faces = m.get("faces").and_then(arr).ok_or("a mesh needs faces: [[i j k] ...]")?;
-                let idx: Option<Vec<[u32; 3]>> = faces
-                    .iter()
-                    .map(|f| {
+                let p = points(m)?;
+                let idx: Option<Vec<[u32; 3]>> = match (m.get("faces"), m.get("indices").and_then(arr)) {
+                    (None, Some(flat)) => {
+                        let ix: Option<Vec<u32>> = flat.iter().map(|i| i.as_u64().and_then(|i| u32::try_from(i).ok())).collect();
+                        ix.filter(|ix| ix.len() % 3 == 0).map(|ix| ix.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect())
+                    }
+                    (faces, _) => faces.and_then(arr).ok_or("a mesh needs faces: [[i j k] ...] (or indices: [i j k ...])")?.iter().map(|f| {
                         let a = arr(f)?;
                         Some([a.first()?.as_u64()? as u32, a.get(1)?.as_u64()? as u32, a.get(2)?.as_u64()? as u32])
-                    })
-                    .collect();
-                let p = points(m.get("points"))?;
+                    }).collect(),
+                };
                 let idx = idx.ok_or("mesh: bad face")?;
                 if idx.iter().flatten().any(|&i| i as usize >= p.len()) {
                     return Err("mesh: a face points past the last point".into());
@@ -127,6 +136,21 @@ mod dim {
 
     pub fn ball_joint() -> Option<GenericJoint> {
         Some(SphericalJointBuilder::new().build().into())
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn mesh_and_hull_take_flat_positions_and_indices() {
+        let m = |v: serde_json::Value| v.as_object().unwrap().clone();
+        let quad = [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1];
+        let flat = shape(&m(serde_json::json!({"shape": "mesh", "positions": quad, "indices": [0, 1, 2, 0, 2, 3]}))).unwrap();
+        let nested = shape(&m(serde_json::json!({"shape": "mesh", "points": [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], "faces": [[0, 1, 2], [0, 2, 3]]}))).unwrap();
+        assert_eq!(flat.as_trimesh().unwrap().indices(), nested.as_trimesh().unwrap().indices());
+        let e = shape(&m(serde_json::json!({"shape": "mesh", "positions": quad, "indices": [0, 1]}))).err().unwrap();
+        assert!(e.contains("bad face"), "{e}");
+        let cube: Vec<i32> = (0..8).flat_map(|i| [i & 1, (i >> 1) & 1, (i >> 2) & 1]).collect();
+        assert!(shape(&m(serde_json::json!({"shape": "hull", "positions": cube}))).is_ok());
+        assert!(shape(&m(serde_json::json!({"shape": "hull", "positions": [0, 1]}))).is_err());
     }
 }
 

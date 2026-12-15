@@ -212,7 +212,7 @@ process, so none of the costs above apply in the same way:
 - **No compile per tick.** Ticks call the driver's `engine-tick` (or `engine-tick-keep`
   with time travel on) directly with the input as a value (`Ys::call`), so the floor is
   about 0.02 ms instead of 3 to 4 ms.
-- **No JSON for the view.** The renderer (src/draw.rs) reads draw commands through a
+- **No JSON for the view.** The renderer (src/draw/) reads draw commands through a
   small `Node` trait (src/node.rs), which ysc's own values implement (src/view.rs), so
   the view goes from `view` to triangles without becoming JSON on the desktop. Before
   this, turning the view into JSON and reading it back was about a third of the

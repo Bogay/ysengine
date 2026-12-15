@@ -1,5 +1,5 @@
 //! Sprite atlases: `assets/<sheet>.atlas.json` (docs/sprites.md). Its own
-//! file, apart from src/draw.rs, so crates/fuzz-cases can fuzz it.
+//! file, apart from src/draw/, so crates/fuzz-cases can fuzz it.
 
 use crate::node::nums;
 use serde_json::Value;

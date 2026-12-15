@@ -1,0 +1,339 @@
+//! Walking draw commands: one command, layers, images, canvases, group clips, 3D scenes.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl<'a> Builder<'a> {
+    /// Returns an error message for a malformed command (skipped, not fatal).
+    pub fn command<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
+        match self.light_set {
+            Some(set) if cmd.get("occluder").and_then(N::as_bool) == Some(true) => {
+                let mark = self.mark();
+                let r = self.command_ids(cmd);
+                let r2 = self.occluder(cmd, mark, set as usize);
+                r.and(r2)
+            }
+            _ => self.command_ids(cmd),
+        }
+    }
+
+    /// `command`, recording where a command with an `id` was drawn.
+    pub(super) fn command_ids<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
+        let id = match (&self.ids, cmd.get("id").and_then(N::as_str)) {
+            (Some(_), Some(id)) if !self.no_ids => id.to_string(),
+            _ => return self.draw_command(cmd),
+        };
+        if cmd.get("mesh").is_some() {
+            // Its shape is known once the camera is (see take_ids).
+            return self.draw_command(cmd);
+        }
+        let layer = self.stage;
+        // What it draws is cut to the clip, a clipped group's own included.
+        let clip = self.group_clip(cmd).ok().flatten().map(|(_, c)| c).or(self.clip);
+        let ids = self.ids.as_mut().unwrap();
+        // The slot is taken before drawing, so a group comes below its children.
+        let slot = ids.len();
+        ids.push(IdRecord { shape: IdShape { id, hull: Vec::new(), tris: Vec::new() }, layer, depth: 0.0 });
+        let mark = self.mark();
+        let r = self.draw_command(cmd);
+        let hull = clip_hull(convex_hull(self.points_since(mark)), clip);
+        let tris = self.pick_tris(cmd, mark);
+        if let Some(ids) = &mut self.ids {
+            ids[slot].shape.hull = hull;
+            ids[slot].shape.tris = tris;
+        }
+        r
+    }
+
+    pub(super) fn draw_command<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
+        if let Some(v) = cmd.get("viewport") {
+            return self.viewport(v, cmd);
+        }
+        if let Some(g) = cmd.get("group") {
+            let Some(children) = g.items() else { return Err("group needs a list of commands".into()) };
+            let own = self.group_clip(cmd)?;
+            // A group's blend is its children's, unless they name their own.
+            let blend = Blend::of(cmd)?;
+            let ambient = match cmd.get("ambient").filter(|a| !a.is_null()) {
+                None => None,
+                Some(a) => Some(parse_color(a).ok_or_else(|| format!("group ambient: bad color {}", a.to_json()))?),
+            };
+            let own3 = if group_is_3d(cmd) { Some(group_matrix(cmd)?) } else { None };
+            let (outer, outer_clip, outer_rect, outer_pass, outer_blend) = (self.xf, self.clip, self.rect, self.pass, self.blend);
+            let (outer_lit, outer_set, outer3) = (self.lit, self.light_set, self.xf3);
+            self.blend = blend.unwrap_or(outer_blend);
+            self.xf = compose(outer, group_transform(cmd));
+            if let Some(m) = own3 {
+                self.xf3 = Some(outer3.map_or(m, |o| crate::mesh::mul(&o, &m)));
+            }
+            if let Some((rect, clip)) = own {
+                (self.clip, self.rect, self.pass) = (Some(clip), Some(rect), Some(None));
+            }
+            if let Some([r, g, b, _]) = ambient {
+                // A lit group: its own lights, the outer group's don't reach in.
+                self.lights.push(LightSet { ambient: [r, g, b], lights: Vec::new(), edges: Vec::new() });
+                let k = (self.lights.len() - 1) as u32;
+                (self.lit, self.light_set) = (Some(k), Some(k));
+            }
+            if unlit(cmd) {
+                self.lit = None;
+            }
+            let into = match cmd.get("into").filter(|v| !v.is_null()) {
+                None => None,
+                Some(v) => Some(into_target(v)?),
+            };
+            // Picking and hosted games draw it in place (their posts don't run).
+            let layered = self.logical.is_some()
+                && self.ids.is_none()
+                && self.scope.is_empty()
+                && g.items().is_some_and(|mut cs| cs.any(|c| c.get("post").is_some()));
+            let mut problem = Ok(());
+            if let Some((name, size)) = into {
+                // Drawn into an image, not here: nothing of it is on screen to pick.
+                if self.ids.is_none() {
+                    problem = if self.logical.is_none() || !self.scope.is_empty() {
+                        Err(format!("group into {name}: a hosted game's view can't draw into an image"))
+                    } else {
+                        let (k, problem) = self.layer_frame(children, size);
+                        self.targets.insert(name, LAYER_TEXTURE + k);
+                        problem
+                    };
+                }
+            } else if layered {
+                problem = self.layer(children);
+            } else {
+                for c in children {
+                    if let Err(e) = self.command(c)
+                        && problem.is_ok() {
+                        problem = Err(e);
+                    }
+                }
+            }
+            (self.xf, self.clip, self.rect, self.pass, self.blend) = (outer, outer_clip, outer_rect, outer_pass, outer_blend);
+            (self.lit, self.light_set, self.xf3) = (outer_lit, outer_set, outer3);
+            return problem;
+        }
+        if let Some(p) = cmd.get("light2d") {
+            return self.light2d(p, cmd);
+        }
+        if let Some(c) = cmd.get("canvas") {
+            return self.canvas(c, cmd);
+        }
+        if cmd.get("particles").is_some() {
+            return self.particles(cmd);
+        }
+        if ["camera3d", "light3d", "mesh", "billboard", "meshes", "billboards", "ribbon"].iter().any(|k| cmd.get(k).is_some()) {
+            return self.command3d(cmd);
+        }
+        if let Some(post) = cmd.get("post") {
+            // A post-process pass over the whole frame: {post: name, params: {...}}.
+            let Some(name) = post.as_str() else { return Err("post needs a shader name".into()) };
+            if !self.scope.is_empty() {
+                // A hosted game's post passes would cover the whole frame.
+                return Ok(());
+            }
+            (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+            // A game's own defshader named bloom or tonemap wins over the built-in step.
+            if let Some(&(_, id, keys)) = BUILTIN_POSTS.iter().find(|b| b.0 == name)
+                && self.textures.shader(&self.sc(name)).is_none()
+            {
+                let (params, problem) = builtin_params(cmd, name, keys);
+                self.posts.push((id, params, [0; IMAGE_SLOTS]));
+                return problem;
+            }
+            let problem = self.use_shader(name, cmd, false);
+            if self.shader != 0 {
+                self.posts.push((self.shader, self.params, self.shader_images()));
+            }
+            (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+            return problem;
+        }
+        (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+        let mut problem = Ok(());
+        if let Some(name) = cmd.get("shader").and_then(N::as_str) {
+            problem = self.use_shader(name, cmd, false);
+        }
+        let (outer_blend, outer_lit, outer_normal) = (self.blend, self.lit, self.normal);
+        if unlit(cmd) {
+            self.lit = None;
+        }
+        // A normal map that can't be read: drawn flat, and said.
+        let (normal, bad_normal) = match self.normal_map(cmd) {
+            Ok(n) => (n, Ok(())),
+            Err(e) => (None, Err(e)),
+        };
+        let r = match Blend::of(cmd) {
+            Ok(b) => {
+                self.blend = b.unwrap_or(outer_blend);
+                self.normal = normal;
+                self.shape(cmd).and(bad_normal)
+            }
+            Err(e) => Err(e),
+        };
+        (self.blend, self.lit, self.normal) = (outer_blend, outer_lit, outer_normal);
+        (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+        r.and(problem)
+    }
+
+    /// A group holding a `post` (`Layer`): `children` drawn by a builder of
+    /// their own, as this one would draw them here (transform, clip, blend,
+    /// the 3D camera and lights so far), then the layer's frame drawn over
+    /// the whole canvas, blended as the group is. A lit group's lights don't
+    /// reach into it.
+    pub(super) fn layer<'v, N: Node<'v>>(&mut self, children: impl Iterator<Item = N>) -> Result<(), String> {
+        let (k, problem) = self.layer_frame(children, 1.0);
+        let logical = self.logical.unwrap_or((1, 1));
+        let (clip, blend) = (self.clip, self.blend);
+        let (w, h) = (logical.0 as f32, logical.1 as f32);
+        let verts = [([0.0, 0.0], [0.0, 0.0]), ([w, 0.0], [1.0, 0.0]), ([w, h], [1.0, 1.0]), ([0.0, 0.0], [0.0, 0.0]), ([w, h], [1.0, 1.0]), ([0.0, h], [0.0, 1.0])]
+            .map(|(pos, uv)| Vertex { pos, uv, color: [1.0; 4] })
+            .to_vec();
+        let blend = if blend == Blend::Add { Blend::Plus } else { Blend::Over };
+        self.cut = false;
+        // A clipped group's posts stay inside its clip, as its draws do.
+        self.batches.push(Batch { texture: LAYER_TEXTURE + k, shader: 0, params: [0.0; MAX_PARAMS], verts, clip, linear: false, blend, particles: None, lit: None, normal: None, images: [0; IMAGE_SLOTS] });
+        problem
+    }
+
+    /// The `Layer` of a group's `children`, drawn by a builder of their own
+    /// as this one would draw them here, at `size` times the canvas on
+    /// screen: its index in `layers`, and the first problem.
+    pub(super) fn layer_frame<'v, N: Node<'v>>(&mut self, children: impl Iterator<Item = N>, size: f32) -> (u32, Result<(), String>) {
+        let logical = self.logical.unwrap_or((1, 1));
+        let scene = Scene3d {
+            camera: self.scene.camera.clone(),
+            light: self.scene.light.clone(),
+            points: self.scene.points.clone(),
+            ..Default::default()
+        };
+        let (scale, xf, xf3, clip, rect, linear, blend, batch3d) = (self.scale, self.xf, self.xf3, self.clip, self.rect, self.linear, self.blend, self.batch3d);
+        // In a clipped group its 3D gets a clipped scene of its own.
+        let pass = self.pass.map(|_| None);
+        let (hosted, layers, targets) = (self.hosted.clone(), std::mem::take(&mut self.layers), std::mem::take(&mut self.targets));
+        let mut problem = Ok(());
+        let mut b = Builder::new(&mut *self.textures);
+        (b.scale, b.xf, b.xf3, b.clip, b.rect, b.pass, b.linear, b.blend) = (scale, xf, xf3, clip, rect, pass, linear, blend);
+        (b.hosted, b.layers, b.targets, b.logical, b.batch3d, b.scene) = (hosted, layers, targets, Some(logical), batch3d, scene);
+        for c in children {
+            if let Err(e) = b.command(c)
+                && problem.is_ok() {
+                problem = Err(e);
+            }
+        }
+        let mut scenes3d = vec![b.scene];
+        scenes3d.append(&mut b.clipped);
+        let layer = Layer { batches: b.batches, scenes3d, lights: b.lights, posts: b.posts, size };
+        (self.layers, self.targets, self.batch3d) = (b.layers, b.targets, b.batch3d);
+        let k = self.layers.len() as u32;
+        self.layers.push(layer);
+        (k, problem)
+    }
+
+    /// The images the current shader reads (`shader_imgs`).
+    pub(super) fn shader_images(&self) -> [u32; IMAGE_SLOTS] {
+        if self.shader == 0 { [0; IMAGE_SLOTS] } else { self.shader_imgs.get(&self.shader).copied().unwrap_or_default() }
+    }
+
+    /// An image by name: one a group was drawn `into` this frame (the
+    /// canvas's size), else a canvas or `assets/<name>.png`.
+    pub(super) fn image(&mut self, name: &str) -> Option<(u32, f32, f32)> {
+        if let Some(&id) = self.targets.get(name) {
+            let (w, h) = self.logical.unwrap_or((1, 1));
+            return Some((id, w as f32, h as f32));
+        }
+        self.textures.sprite(name)
+    }
+
+    /// `{canvas: name, size: [w h], draw: [cmd ...], background: color}`:
+    /// draws its commands into an image of `size` pixels that `sprite`,
+    /// `sprites`, a tilemap `sheet`, a mesh `texture` or a `billboard` can
+    /// name, from here on in this frame. It draws nothing where it stands.
+    /// The image is drawn again only when what it holds changes (its
+    /// commands, size or background): the GPU copy is a cache of the view,
+    /// so a canvas missing from a frame's view is gone.
+    pub(super) fn canvas<'v, N: Node<'v>>(&mut self, name: N, cmd: N) -> Result<(), String> {
+        let Some(name) = name.as_str().filter(|n| !n.is_empty()) else {
+            return Err(format!("canvas needs a name, not {}", name.to_json()));
+        };
+        let size = match fixed::<N, 2>(cmd.get("size")) {
+            Some([w, h]) if (1.0..=MAX_CANVAS).contains(&w) && (1.0..=MAX_CANVAS).contains(&h) => (w.round() as u32, h.round() as u32),
+            _ => return Err(format!("canvas {name} needs size: [w h], 1 to {MAX_CANVAS} pixels each")),
+        };
+        let draw = match cmd.get("draw").filter(|d| !d.is_null()) {
+            None => None,
+            Some(d) if d.is_list() => Some(d),
+            Some(d) => return Err(format!("canvas {name}: draw needs a list of commands, not {}", d.to_json())),
+        };
+        let background = match cmd.get("background").filter(|c| !c.is_null()) {
+            None => [0.0; 4],
+            Some(c) => parse_color(c).ok_or_else(|| format!("canvas {name}: bad background {}", c.to_json()))?,
+        };
+        if self.ids.is_some() {
+            // Picking draws nothing: the frame's canvases are already there.
+            return Ok(());
+        }
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (size, background.map(f32::to_bits), self.linear).hash(&mut h);
+        if let Some(d) = draw {
+            hash_node(d, &mut h);
+        }
+        let key = h.finish();
+        let scoped = self.sc(name).into_owned();
+        if self.textures.canvas_fresh(&scoped, size, key) {
+            return Ok(());
+        }
+        let cmds = draw.map_or(Value::Array(Vec::new()), N::to_json);
+        let scope = self.scope.clone();
+        match self.textures.canvas_draw(&scoped, size, background, &cmds, &scope, self.linear, key).first() {
+            None => Ok(()),
+            Some(e) => Err(format!("canvas {name}: {e}")),
+        }
+    }
+
+    /// The boxes (x0 y0 x1 y1, logical pixels) of a `group` with `clip`: the
+    /// screen box of its rect, and that box within any enclosing clip. None
+    /// without one.
+    pub(super) fn group_clip<'v, N: Node<'v>>(&self, cmd: N) -> Result<Option<([f32; 4], [f32; 4])>, String> {
+        let Some(c) = cmd.get("clip").filter(|c| !c.is_null() && cmd.get("group").is_some()) else { return Ok(None) };
+        let Some([x, y, w, h]) = fixed(Some(c)) else { return Err("group clip needs [x y w h]".into()) };
+        let pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(|p| apply(self.xf, p));
+        let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for [px, py] in pts {
+            b = [b[0].min(px), b[1].min(py), b[2].max(px), b[3].max(py)];
+        }
+        let rect = b;
+        if let Some(o) = self.clip {
+            b = [b[0].max(o[0]), b[1].max(o[1]), b[2].min(o[2]), b[3].min(o[3])];
+        }
+        // An empty clip keeps its corner, so nothing draws.
+        Ok(Some((rect, [b[0], b[1], b[2].max(b[0]), b[3].max(b[1])])))
+    }
+
+    /// The scene 3D commands go to now (started here if it is new), and its
+    /// index in `clipped` (None: the view's own).
+    pub(super) fn scene3d(&mut self) -> (&mut Scene3d, Option<usize>) {
+        let start = |b: &mut Self| {
+            b.cut = true;
+            b.stage += 2;
+            Scene3d { split: Some(b.batches.len()), clip: b.clip, rect: b.rect, order: b.stage - 1, ..Default::default() }
+        };
+        match self.pass {
+            None => {
+                if self.scene.split.is_none() {
+                    let s = start(self);
+                    (self.scene.split, self.scene.order) = (s.split, s.order);
+                }
+                (&mut self.scene, None)
+            }
+            Some(Some(k)) => (&mut self.clipped[k], Some(k)),
+            Some(None) => {
+                let s = start(self);
+                self.clipped.push(s);
+                let k = self.clipped.len() - 1;
+                self.pass = Some(Some(k));
+                (&mut self.clipped[k], Some(k))
+            }
+        }
+    }
+}

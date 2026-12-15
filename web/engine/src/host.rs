@@ -1,5 +1,5 @@
 //! Hosted games' geometry and input routing for web/host.js: where a
-//! view's `viewport` commands land (src/draw.rs) and what a hosted game gets
+//! view's `viewport` commands land (src/draw/) and what a hosted game gets
 //! of its host's input (src/host_input.rs), the same code as the desktop's.
 //!
 //! Everything crosses as JSON text the page wrote itself. A placement is
