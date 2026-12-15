@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Hosted games get answers to their requests**: in a live `run`, a hosted game's `http`
+  requests, `source` calls and `notify` effects go out (within its sandbox) and their answers come
+  back in its later inputs. They pass through the hosting game's input
+  (`input.games.<id>.answers`), so recordings and replays keep them (desktop;
+  [docs/prelude/host.md](docs/prelude/host.md#what-a-hosted-game-may-do)).
 - **Hosted games from downloaded game packages**: `host-open-pack(id hash allow)` (`host-open`
   with `"pack" hash`) opens a game package the game downloaded (`http` `"as" "pack" "game" true`)
   in a viewport, sandboxed with only what `allow` lists, like `launch` but in the hosting game's

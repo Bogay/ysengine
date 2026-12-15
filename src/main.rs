@@ -48,6 +48,7 @@ mod app;
 mod capabilities;
 mod game;
 mod host;
+mod host_answers;
 mod host_input;
 mod host_pack;
 mod http;
