@@ -52,7 +52,7 @@ mod http;
 mod input;
 mod launch;
 mod sandbox;
-mod physics;
+use gay_physics as physics;
 mod sources;
 #[cfg(test)]
 mod sandbox_tests;

@@ -1528,6 +1528,7 @@ dependencies = [
  "flate2",
  "font8x8",
  "gay-particles",
+ "gay-physics",
  "gay-server-core",
  "gay-ys-front",
  "gay-ys-host",
@@ -1543,8 +1544,6 @@ dependencies = [
  "objc2-user-notifications 0.3.2",
  "pollster",
  "proptest",
- "rapier2d",
- "rapier3d",
  "rfd",
  "ring",
  "rodio",
@@ -1655,6 +1654,15 @@ name = "gay-particles"
 version = "0.4.0"
 dependencies = [
  "libm",
+ "serde_json",
+]
+
+[[package]]
+name = "gay-physics"
+version = "0.4.0"
+dependencies = [
+ "rapier2d",
+ "rapier3d",
  "serde_json",
 ]
 

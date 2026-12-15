@@ -2,7 +2,7 @@
 name = "gay-physics-web"
 version = "0.4.0"
 edition = "2024"
-description = "GAY Engine's physics (src/physics: Rapier 2D and 3D) built for the browser"
+description = "GAY Engine's physics (crates/gay-physics: Rapier 2D and 3D) built for the browser"
 license = "MIT"
 publish = false
 
@@ -15,10 +15,7 @@ crate-type = ["cdylib"]
 path = "src/lib.rs"
 
 [dependencies]
-# Keep these in step with the engine's Cargo.toml: the same Rapier with
-# enhanced-determinism gives the browser and the desktop the same numbers.
-rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
-rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
+gay-physics = { path = "../../crates/gay-physics" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 wasm-bindgen = "0.2"
 

@@ -238,7 +238,7 @@ function attachIme(canvas, game, h) {
   canvas.imeSync = (g) => (g.ime ? show(g) : hide());
 }
 
-// Physics (src/physics compiled to wasm by scripts/build-web.sh physics),
+// Physics (crates/gay-physics compiled to wasm by scripts/build-web.sh physics),
 // loaded the first time a game returns a `physics` effect.
 let physicsModule = null;
 async function loadPhysics() {
@@ -2084,7 +2084,7 @@ export class Game {
     this.answerSources(input);
     this.answerNotify(input);
     if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
-    // Physics steps first, and update sees the result (see src/physics/mod.rs).
+    // Physics steps first, and update sees the result (see crates/gay-physics/src/lib.rs).
     const report = this.physics?.tick(dt);
     if (report) input.physics = JSON.parse(report);
     await this.step('engine-tick', [input], 'update');

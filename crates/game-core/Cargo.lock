@@ -406,10 +406,9 @@ dependencies = [
  "bytemuck",
  "font8x8",
  "gay-particles",
+ "gay-physics",
  "gay-ys-host",
  "image",
- "rapier2d",
- "rapier3d",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -455,6 +454,15 @@ name = "gay-particles"
 version = "0.4.0"
 dependencies = [
  "libm",
+ "serde_json",
+]
+
+[[package]]
+name = "gay-physics"
+version = "0.4.0"
+dependencies = [
+ "rapier2d",
+ "rapier3d",
  "serde_json",
 ]
 
