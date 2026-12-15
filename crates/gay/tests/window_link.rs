@@ -1,5 +1,5 @@
-//! A launched game's link to its launcher (src/window_link.rs) end to end:
-//! `gay run` in a window under Xvfb, driven on its stdin as src/launch.rs
+//! A launched game's link to its launcher (crates/gay/src/window_link.rs) end to end:
+//! `gay run` in a window under Xvfb, driven on its stdin as crates/gay/src/launch.rs
 //! drives it. Skipped (with a note) where Xvfb isn't installed.
 
 use serde_json::{json, Value};

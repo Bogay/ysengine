@@ -1,6 +1,6 @@
-//! A game launched in a window of its own (src/launch.rs) talks with the
+//! A game launched in a window of its own (crates/gay/src/launch.rs) talks with the
 //! game that launched it over its stdin and stdout, as a hosted game does
-//! (src/host.rs), but keeps its own window, clock and input.
+//! (crates/gay/src/host.rs), but keeps its own window, clock and input.
 //!
 //! Requests come on stdin, one JSON object a line:
 //! - `{"op" "send" "message" m}`: `m` goes to its next update as
