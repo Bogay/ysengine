@@ -20,9 +20,10 @@ on:
         type: boolean
         default: true
 
-# A newer push to the same pull request or branch stops the older run.
+# A newer push to the same pull request or branch stops the older run (the nightly and
+# hand-started full runs have groups of their own, so a push to main doesn't stop them).
 concurrency:
-  group: checks-${{ github.ref }}
+  group: checks-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
