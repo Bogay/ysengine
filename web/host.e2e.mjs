@@ -1,5 +1,5 @@
 // node web/host.e2e.mjs: hosted games in the browser (web/host.js), as
-// tests/host.rs checks them on the desktop. It starts web/serve.py on a free
+// crates/gay/tests/host.rs checks them on the desktop. It starts web/serve.py on a free
 // port and checks, in Playwright's Chromium (run with NODE_PATH=$(npm root -g)), that:
 //   - games/studio opens its games from its own folder ("../tumble");
 //   - "files" in memory run a game whose folder doesn't exist;

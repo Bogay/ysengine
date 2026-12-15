@@ -14,7 +14,7 @@ const throws = (what, f) => {
   console.log(`FAIL ${what}: no error`);
 };
 
-// --- checks, as src/desktop/notify/mod.rs's -------------------------------------
+// --- checks, as crates/gay/src/desktop/notify/mod.rs's -------------------------------------
 check('show', checkNotify({ notify: 'show', id: 'crops', title: 'Farm', body: 'Ready', in: 60 }),
   { op: 'show', id: 'crops', title: 'Farm', body: 'Ready', inSecs: 60 });
 check('show default id', checkNotify({ notify: 'show', body: 'x' }).id, 'notify');

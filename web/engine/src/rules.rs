@@ -1,6 +1,6 @@
 //! The engine's rules the page asks about while a game loads and runs,
 //! from src/ unchanged: the engine version and file formats
-//! (crates/gay-formats/src/version.rs), config `requires:` (src/capabilities.rs), joining the
+//! (crates/gay-formats/src/version.rs), config `requires:` (crates/gay/src/capabilities.rs), joining the
 //! game's files and naming the file and line of an error (crates/gay-formats/src/sources.rs),
 //! which slot a `save` effect writes (crates/gay-formats/src/save_slot.rs), and the game's
 //! plugin manifests and config `plugins:` (crates/gay-formats/src/plugin_manifest.rs). The page keeps
@@ -158,7 +158,7 @@ pub fn plugin_config_warnings(config_json: &str, names_json: &str) -> Result<Str
 
 /// Config `assets: {override: ...}` (the config as JSON) for a game with
 /// the packages `packs_json` and their manifests `manifests_json`
-/// ([{name, text}], for `renamed:`) (src/packages/pack_override.rs): `{"map":
+/// ([{name, text}], for `renamed:`) (crates/gay/src/packages/pack_override.rs): `{"map":
 /// [[address, replacement]...], "renamed": [[old, new]...], "warnings":
 /// [...]}`, the longest address first in each.
 #[wasm_bindgen(js_name = packOverrides)]
@@ -233,7 +233,7 @@ impl Sources {
     }
 
     /// The debugger's places for the game's files, `[["ys", name, start,
-    /// len, header]]` as JSON (Game::debug in src/game/).
+    /// len, header]]` as JSON (Game::debug in crates/gay/src/game/).
     pub fn places(&self) -> String {
         Value::from_iter(self.map.0.iter().map(|(name, start, len, header)| json!(["ys", name, start, len, header]))).to_string()
     }

@@ -1,4 +1,4 @@
-# scene (`src/prelude/45-scene.ys`)
+# scene (`crates/gay/src/prelude/45-scene.ys`)
 
 Split a game into scenes (title, play, game over, ...) without a big `cond`
 in `update` and `view`. The current scene is the string in `s["scene"]`; set

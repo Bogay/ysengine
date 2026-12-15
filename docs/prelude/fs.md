@@ -1,4 +1,4 @@
-# fs (`src/prelude/87-fs.ys`)
+# fs (`crates/gay/src/prelude/87-fs.ys`)
 
 List, read and write files: for tools like the scene editor, and for games that
 keep their own files (a level editor inside the game, a settings file).

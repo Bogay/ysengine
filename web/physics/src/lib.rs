@@ -37,7 +37,7 @@ impl World {
     }
 
     /// A copy of the world, to go back to later (a hosted game's keep and
-    /// recall, see src/host.rs).
+    /// recall, see crates/gay/src/host.rs).
     pub fn copy(&self) -> World {
         World(self.0.clone())
     }

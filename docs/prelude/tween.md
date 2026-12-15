@@ -1,4 +1,4 @@
-# tween (`src/prelude/74-tween.ys`)
+# tween (`crates/gay/src/prelude/74-tween.ys`)
 
 One-line tweens: "move this entity's field to that value over this long",
 decided while the game runs. Slide a door open, pop a score, fade a banner

@@ -9,7 +9,7 @@ MIT licence in [LICENSE](LICENSE). Left out: `Duplicates/` and
 
 - `crates/gay-yarn/tests/scripts.rs` compiles every script here (each must
   compile) and every one in `ParseFailures/` (each must fail).
-- `tests/yarn.rs` plays each `.testplan` through the yarn package's runner,
+- `crates/gay/tests/yarn.rs` plays each `.testplan` through the yarn package's runner,
   as Yarn Spinner's own test harness does.
 
 A `.testplan` lists what the dialogue shows: `line:`, `option:` (with

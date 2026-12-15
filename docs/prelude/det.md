@@ -1,4 +1,4 @@
-# det (`src/prelude/12-det.ys`)
+# det (`crates/gay/src/prelude/12-det.ys`)
 
 Math that gives exactly the same result, to the last bit, on every machine:
 `det-sin`, `det-cos`, `det-tan`, `det-atan`, `det-atan2(y x)`, `det-exp`,
@@ -32,7 +32,7 @@ The prelude already uses them where its results go into the state:
 `v-from-angle`, the ease curves, particle emission and drag, `camera-follow`,
 `cam3-orbit`, `cam3-follow`, `cam3-ray` and the quaternion helpers
 (`quat-axis-angle`, `quat-from-euler`, `quat-slerp`). A test
-(`state_helpers_use_det_math` in src/game/) keeps it that way.
+(`state_helpers_use_det_math` in crates/gay/src/game/) keeps it that way.
 
 ## Cost
 

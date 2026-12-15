@@ -1,11 +1,11 @@
 //! The multiplayer wire format: one YAML document per message, the protocol
 //! version, and how a URL path names a room. Everything that speaks the
 //! protocol uses this file: the relays (crates/gay-formats/src/relay.rs, so also the
-//! Cloudflare Worker), the engine's client (crates/gay-formats/src/netcode.rs, src/network/net.rs) and
+//! Cloudflare Worker), the engine's client (crates/gay-formats/src/netcode.rs, crates/gay/src/network/net.rs) and
 //! the browser's (web/engine). It only depends on serde_json, serde_yaml_ng
 //! and the loader, so it builds for wasm32.
 //!
-//! The messages themselves are listed at the top of src/network/net.rs.
+//! The messages themselves are listed at the top of crates/gay/src/network/net.rs.
 
 use serde_json::Value;
 

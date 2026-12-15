@@ -1,5 +1,5 @@
 // node web/rollback-fx.test.mjs: rollback sorts effects the way the desktop
-// does (src/network/net.rs fx_class, test every_effect_has_a_rollback_class, which
+// does (crates/gay/src/network/net.rs fx_class, test every_effect_has_a_rollback_class, which
 // has the same cases): state effects roll back with the frame, one-shots
 // play on a tick's first run, voices follow every run, and the rest wait
 // for the tick to settle.

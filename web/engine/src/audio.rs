@@ -11,7 +11,7 @@ use crate::audio_rules::{Cmd, Mixer, Timeline, is_listener_effect, is_one_shot, 
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
-/// How rollback treats an audio effect (src/network/net.rs fx_class): "one-shot"
+/// How rollback treats an audio effect (crates/gay/src/network/net.rs fx_class): "one-shot"
 /// (a sound with no voice: played on a tick's first run only), "voice"
 /// (named or looping sounds, sound-stop, sound-make, music, volume, listener: they follow every
 /// run, and the mixer steers a voice already playing rather than restarting

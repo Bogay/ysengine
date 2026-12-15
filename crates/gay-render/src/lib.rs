@@ -5,7 +5,7 @@
 //! both draw with it; it reads files through the platform, never itself.
 //!
 //! The tests that open a game (most of the renderer's) live in the engine,
-//! src/render/.
+//! crates/gay/src/render/.
 
 // Outside input is parsed by gay-formats; netcode has the input edges.
 use gay_formats::{load, load_media, netcode};

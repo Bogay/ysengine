@@ -1,12 +1,12 @@
 # Publish a release: build the engine for Linux, macOS and Windows and the browser bundles,
 # tag the release commit vX.Y.Z (annotated) and make a GitHub Release with the builds and
-# the CHANGELOG section as notes. The version is the one in that commit's Cargo.toml.
+# the CHANGELOG section as notes. The version is the one in that commit's crates/gay/Cargo.toml.
 #
 # It starts by itself when the pull request that Release: prepare (release-prepare.yml)
 # opens is merged into main (CONTRIBUTING.md, "Making a release"). Only that pull request
 # publishes: the `plan` job runs only for a merged pull request into main from this
 # repository's own release/vX.Y.Z branch, and stops unless its title is "Release X.Y.Z",
-# the merged commit's Cargo.toml says X.Y.Z, CHANGELOG.md has a "## X.Y.Z" section,
+# the merged commit's crates/gay/Cargo.toml says X.Y.Z, CHANGELOG.md has a "## X.Y.Z" section,
 # vX.Y.Z doesn't tag another commit and no GitHub Release vX.Y.Z exists. Any other merge
 # into main shows a skipped run.
 #
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "the branch, tag or commit to release (its Cargo.toml version is the release's)"
+        description: "the branch, tag or commit to release (its crates/gay/Cargo.toml version is the release's)"
         type: string
         default: main
       dry_run:
@@ -88,8 +88,8 @@ jobs:
           sha=$(git rev-parse -q --verify "origin/$REF^{commit}" || git rev-parse -q --verify "$REF^{commit}") \
             || { echo "::error::no branch, tag or commit named '$REF'"; exit 1; }
           git checkout -q --detach "$sha"
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Cargo.toml has no X.Y.Z version (got '$version')"; exit 1; }
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/gay/Cargo.toml | head -1)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::crates/gay/Cargo.toml has no X.Y.Z version (got '$version')"; exit 1; }
           grep -q "^## ${version//./\\.}\b" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $version' section at $sha: is this a release commit?"; exit 1; }
           tagged=false
           if tag_sha=$(git rev-parse -q --verify "refs/tags/v$version^{commit}"); then
@@ -104,7 +104,7 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             # Only the release pull request of this version publishes by itself.
             [ "$PR_BRANCH" = "release/v$version" ] \
-              || { echo "::error::the pull request's branch is '$PR_BRANCH', but the merged Cargo.toml says $version (release/v$version)"; exit 1; }
+              || { echo "::error::the pull request's branch is '$PR_BRANCH', but the merged crates/gay/Cargo.toml says $version (release/v$version)"; exit 1; }
             [ "$PR_TITLE" = "Release $version" ] \
               || { echo "::error::the pull request's title is '$PR_TITLE', not 'Release $version'"; exit 1; }
             git merge-base --is-ancestor "$sha" origin/main \

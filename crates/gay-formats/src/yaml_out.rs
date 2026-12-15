@@ -2,9 +2,9 @@
 //!
 //! Scene and prefab files are written by the editor and read by people in
 //! diffs, so the output is fixed down to the byte, and the browser writes the
-//! same bytes: web/engine uses it too (src/data/fs_check.rs
+//! same bytes: web/engine uses it too (crates/gay/src/data/fs_check.rs
 //! writes with it, and `yamlDump` gives it to the page). It is checked
-//! against the expected files in src/testdata/yaml/.
+//! against the expected files in crates/gay/src/testdata/yaml/.
 //!
 //! - Block style, two-space indent; a sequence under a key is not indented
 //!   (`entities:` then `- id: crate1`).
@@ -341,11 +341,11 @@ mod tests {
     use serde_json::json;
     use std::path::Path;
 
-    /// Each src/testdata/yaml/<case>.json gives <case>.yaml (and, when there
+    /// Each crates/gay/src/testdata/yaml/<case>.json gives <case>.yaml (and, when there
     /// is one, <case>.out.json).
     #[test]
     fn writes_the_expected_files() {
-        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("src/testdata/yaml");
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("crates/gay/src/testdata/yaml");
         let mut cases = 0;
         for e in std::fs::read_dir(&dir).unwrap() {
             let p = e.unwrap().path();

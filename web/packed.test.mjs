@@ -1,5 +1,5 @@
 // node web/packed.test.mjs: the engine's module (web/engine/pkg) unpacks a
-// view packed by crates/gay-ys-host/src/pack.rs (src/testdata/packed/view.bin,
+// view packed by crates/gay-ys-host/src/pack.rs (crates/gay/src/testdata/packed/view.bin,
 // written and checked by `cargo test ysc_nodes_read_as_their_json`) into
 // the same values as the view's JSON (view.json), for the page's code that
 // reads a view. Skipped when web/engine/pkg is not built (scripts/build-web.sh).
@@ -17,7 +17,7 @@ if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {
 const m = await import(new URL('gay_engine_web.js', pkg).href);
 await m.default({ module_or_path: readFileSync(new URL('gay_engine_web_bg.wasm', pkg)) });
 
-const dir = new URL('../src/testdata/packed/', import.meta.url);
+const dir = new URL('../crates/gay/src/testdata/packed/', import.meta.url);
 const bytes = new Uint8Array(readFileSync(new URL('view.bin', dir)));
 const want = JSON.parse(readFileSync(new URL('view.json', dir), 'utf8'));
 /** JSON with sorted keys, to compare values. */

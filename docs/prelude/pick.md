@@ -1,4 +1,4 @@
-# pick (`src/prelude/32-pick.ys`)
+# pick (`crates/gay/src/prelude/32-pick.ys`)
 
 Which draw commands are under a point: for mouse hover, clicking on things
 that are drawn rather than kept as rectangles in the state, and tools like the

@@ -1,4 +1,4 @@
-//! A particle system in the stage form (src/prelude/56-particle-file.ys
+//! A particle system in the stage form (crates/gay/src/prelude/56-particle-file.ys
 //! `particle-stages`), its `$params` already filled in, read into the shape
 //! the evaluator walks.
 
@@ -224,7 +224,7 @@ pub struct Event {
     pub until: f64,
 }
 
-/// A frame clip (src/prelude/70-sprite.ys): regions and their timing.
+/// A frame clip (crates/gay/src/prelude/70-sprite.ys): regions and their timing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clip {
     pub frames: Vec<String>,

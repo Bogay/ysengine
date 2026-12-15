@@ -1,6 +1,6 @@
 // A game's secrets in the browser (the `secret` effect, #493 and #535): API
 // tokens a player gave the game, which `http` headers name. The desktop keeps
-// them under a key in the OS keychain (src/data/secrets.rs); the page does the
+// them under a key in the OS keychain (crates/gay/src/data/secrets.rs); the page does the
 // same with a non-extractable AES-GCM key in IndexedDB ("gay-engine-keys"),
 // one per game, and keeps only the sealed envelope in localStorage under
 // "gay-engine-secrets:<game>": {"v":1,"nonce":..,"data":..}, the game's name

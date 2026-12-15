@@ -1,6 +1,6 @@
 //! Turn view() draw commands into textured triangle batches. Commands are
 //! read through `Node` (crates/gay-render/src/node.rs): JSON, or on the desktop ysc's own
-//! values (src/render/view.rs), so a ysc view is drawn without becoming JSON.
+//! values (crates/gay/src/render/view.rs), so a ysc view is drawn without becoming JSON.
 //!
 //! Commands (one map each; coordinates in logical pixels, origin top-left):
 //!   {rect: [x y w h], color, fill: true, line: 2, rot: 0}
@@ -44,7 +44,7 @@
 //!     3D, see crates/gay-render/src/mesh.rs. 2D commands before the first 3D command draw
 //!     behind the 3D scene; the ones after it draw on top (a HUD).
 //!   {viewport: id, rect: [x y w h], camera: {x y zoom}, camera3d, input}
-//!     a hosted game's last view (src/host.rs), fitted into the rect.
+//!     a hosted game's last view (crates/gay/src/host.rs), fitted into the rect.
 //!   {particles: "name", t, seed, x, y, rot, scale, with: {param: v}, path, burst, rate, until}
 //!     the live particles of particles/<name>.yaml, `t` seconds after it
 //!     started (crates/gay-particles); drawn as rects, circles or sprites.

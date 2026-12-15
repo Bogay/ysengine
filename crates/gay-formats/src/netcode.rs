@@ -5,10 +5,10 @@
 //! It is pure bookkeeping, so it is tested without a network, and the
 //! browser compiles this same file into its wasm module (web/engine, used
 //! by web/net.js), so a desktop and a browser player follow one
-//! implementation. The sockets are src/network/net.rs's on the desktop (which
+//! implementation. The sockets are crates/gay/src/network/net.rs's on the desktop (which
 //! re-exports all of this as `net::...`) and the browser's own in web/net.js.
 //!
-//! The messages are listed at the top of src/network/net.rs; the wire format is
+//! The messages are listed at the top of crates/gay/src/network/net.rs; the wire format is
 //! crates/gay-formats/src/wire.rs.
 
 use crate::wire::{canon, encode, room_of_path, VERSION};

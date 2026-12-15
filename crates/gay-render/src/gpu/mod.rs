@@ -236,12 +236,12 @@ pub struct Gpu {
     /// Each font's fallback fonts, from the game's config (`fonts` entries
     /// like `{name: mono, fallback: [huninn]}`; `set_font_fallbacks`).
     font_fallbacks: fonts::Fallbacks,
-    /// What the last `font-fallback` effect asked for (src/render/sysfont.rs), so
+    /// What the last `font-fallback` effect asked for (crates/gay/src/render/sysfont.rs), so
     /// the same one again doesn't look for the font again.
     pub font_fallback_key: String,
     /// Engine draw commands drawn over the game's view (the F1/F2 dev tools).
     pub hud: Vec<serde_json::Value>,
-    /// The hosted games that `viewport` commands show (see src/host.rs).
+    /// The hosted games that `viewport` commands show (see crates/gay/src/host.rs).
     pub hosted: draw::Hosted,
     /// How the logical canvas is placed in the render target.
     pub scaling: Scaling,
@@ -773,17 +773,17 @@ fn error_overlay(b: &mut draw::Builder, msg: &str, logical: (u32, u32)) {
     let cols = ((w - 32.0) / (8.0 * size)) as usize;
     // Online play's problems (a player left, waiting for input) are not the
     // game's fault: they come as "[net] ..." and get their own heading.
-    // A bad scene or prefab file comes as "[scene] ..." (src/scenes.rs).
-    // "[crash] " and "[stopped] " are the crash screens (src/desktop/crash.rs).
+    // A bad scene or prefab file comes as "[scene] ..." (crates/gay/src/scenes.rs).
+    // "[crash] " and "[stopped] " are the crash screens (crates/gay/src/desktop/crash.rs).
     let (head, msg) = if let Some(m) = msg.strip_prefix("[net] ") {
         ("ONLINE GAME", m)
     } else if let Some(m) = msg.strip_prefix("[scene] ") {
         ("SCENE ERROR - fix the file and save", m)
     } else if let Some(m) = msg.strip_prefix("[crash] ") {
-        // A panic the window survived (src/desktop/crash.rs).
+        // A panic the window survived (crates/gay/src/desktop/crash.rs).
         ("THE ENGINE CRASHED", m)
     } else if let Some(m) = msg.strip_prefix("[stopped] ") {
-        // A bundled game's YS error, told to a player (src/desktop/crash.rs).
+        // A bundled game's YS error, told to a player (crates/gay/src/desktop/crash.rs).
         ("THE GAME STOPPED", m)
     } else {
         ("YS ERROR - fix the code and save", msg)

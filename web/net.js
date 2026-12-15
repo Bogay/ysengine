@@ -3,7 +3,7 @@
 // secrets, datagram packing) and crates/gay-formats/src/wire.rs (YAML messages), compiled
 // into the engine's wasm module (web/engine/src/net.rs). This file only does
 // the browser's IO: the WebSocket, WebTransport datagrams (when the relay
-// offers them; see src/network/wt.rs) and localStorage. See src/network/net.rs for the
+// offers them; see crates/gay/src/network/wt.rs) and localStorage. See crates/gay/src/network/net.rs for the
 // messages.
 //
 // Call `await ready()` before anything else here (it loads the module, if
@@ -133,7 +133,7 @@ export const netEnv = (me, players, start) => JSON.parse(wasm.netEnv(me, players
 export const playerInput = (input) => JSON.parse(wasm.netPlayerInput(json(input)));
 
 /** The input of the first `delay` ticks, for everybody: nothing held or
- *  pressed. Every machine must build exactly this (src/input.rs's
+ *  pressed. Every machine must build exactly this (crates/gay/src/input.rs's
  *  Input::default() through player_input on the desktop; it moves to Rust
  *  with the input model, web-unify G2). */
 export const NEUTRAL = Object.freeze({
@@ -228,7 +228,7 @@ export class Rollback {
 //-------------------------------------------------------------- WebTransport
 
 // When the relay offers WebTransport in `welcome`, inputs also go out as
-// datagrams that repeat the last few inputs (src/network/wt.rs has the details), so
+// datagrams that repeat the last few inputs (crates/gay/src/network/wt.rs has the details), so
 // one lost packet stalls nobody. The WebSocket keeps carrying everything,
 // inputs included, so a browser without WebTransport, or a network that
 // blocks UDP, plays exactly as before. `?wt=0` in the page URL turns it off.
@@ -363,7 +363,7 @@ export class NetClient {
 /** Join a room and wait until it starts: {client, start, me, welcome}.
  *  `say` reports progress. `rejoin` holds secrets of seats this browser
  *  held in the room: the relay gives one back if its game is still on.
- *  `watch`: watch the room's game without a seat (src/network/net.rs watch_with). */
+ *  `watch`: watch the room's game without a seat (crates/gay/src/network/net.rs watch_with). */
 export async function join(url, game, players, delay, say = () => {}, rejoin = [], { watch = false } = {}) {
   const ws = new WebSocket(withoutQuery(url));
   const client = new NetClient(ws);
@@ -404,7 +404,7 @@ export async function join(url, game, players, delay, say = () => {}, rejoin = [
   }
 }
 
-/** A spectator's hello for the room at `url` (src/network/net.rs watch_hello);
+/** A spectator's hello for the room at `url` (crates/gay/src/network/net.rs watch_hello);
  *  `from`: the first tick whose inputs we still need, past 0 after a drop. */
 export function watchHello(url, game, from = 0) {
   const msg = withMeta(hello(roomOf(url), game, 0, 0, url));
@@ -414,13 +414,13 @@ export function watchHello(url, game, from = 0) {
 }
 
 /** The hello that takes our seat back over a new connection after the old
- *  one dropped (src/network/net.rs rejoin_hello). `from`: the first tick we still
+ *  one dropped (crates/gay/src/network/net.rs rejoin_hello). `from`: the first tick we still
  *  need inputs for. */
 export function rejoinHello(url, game, secret, from) {
   return JSON.parse(wasm.netRejoinHello(url, game, secret, from, runtimeOf(), defaultLogin, rollback(), packsOf() ?? undefined, seatsOf() ?? undefined));
 }
 
-/** The rejoin secrets this browser holds for a room (src/network/net.rs Secrets),
+/** The rejoin secrets this browser holds for a room (crates/gay/src/network/net.rs Secrets),
  *  in localStorage, so reloading the page takes the seat back. What is kept
  *  and how is crates/gay-formats/src/netcode.rs's (Seats); this only reads and writes it. */
 export class Secrets {
@@ -464,7 +464,7 @@ export function openClient(url) {
   return client;
 }
 
-/** The relay's lobby, as src/network/net.rs Lobby: the game drives it with `lobby`
+/** The relay's lobby, as crates/gay/src/network/net.rs Lobby: the game drives it with `lobby`
  *  effects (list, join, leave) and sees it as input.lobby. */
 export class Lobby {
   constructor(relay, game) {
@@ -506,7 +506,7 @@ export class Lobby {
     if (watch) msg.watch = true;
     this.lister.send(msg);
   }
-  /** Watch a room's game without a seat (src/network/net.rs Lobby::watch). */
+  /** Watch a room's game without a seat (crates/gay/src/network/net.rs Lobby::watch). */
   watch(room, password, meta = null) {
     this.leave();
     const url = roomUrl(this.relay, room);
@@ -553,7 +553,7 @@ export class Lobby {
     }
     const j = this.joining;
     if (!j) return null;
-    // One message at a time, as src/network/net.rs Lobby::poll: what comes after
+    // One message at a time, as crates/gay/src/network/net.rs Lobby::poll: what comes after
     // `start` (the others' first inputs, when this page polled late, say in
     // a background tab) stays in the inbox for the online game. Draining it
     // all here lost those inputs, and the game stalled at tick `delay`.

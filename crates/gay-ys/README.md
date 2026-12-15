@@ -7,7 +7,7 @@ two run a game bit for bit alike. It replaced libys (desktop) and ys.wasm
 (browser), which 0.3.0 removed. The design is in the project's `ys-compiler/design.md`. This
 crate is PR 1 of that plan.
 
-Status: the engine's only runtime, on the desktop (src/ysc_backend.rs) and
+Status: the engine's only runtime, on the desktop (crates/gay/src/ysc_backend.rs) and
 in the browser (web/engine), with the Rust YS front end (`crates/gay-ys-front`)
 compiling the YS.
 

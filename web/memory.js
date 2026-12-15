@@ -1,4 +1,4 @@
-// The game memory profiler in the browser, as src/tools/memprof.rs is on the
+// The game memory profiler in the browser, as crates/gay/src/tools/memprof.rs is on the
 // desktop: while the profiler is on, a sample of the state's size and the
 // page's wasm memory once a game second, a growth warning when the state
 // keeps growing, and the report's `memory` section with the state's largest
@@ -51,7 +51,7 @@ export class MemoryWatch {
   last() { return this.samples.at(-1); }
 
   /** Whether the state grew over the last WINDOW samples, and by how much
-   *  per tick (src/tools/memprof.rs Watch::growth). */
+   *  per tick (crates/gay/src/tools/memprof.rs Watch::growth). */
   growth() {
     const n = this.samples.length;
     if (n < WINDOW + 1) return { perTick: 0, from: 0, to: 0, ticks: 0, growing: false };
@@ -69,7 +69,7 @@ export class MemoryWatch {
   }
 
   /** The report's `memory` section, the same keys as the desktop's
-   *  (src/tools/memprof.rs section): `now` is a sample taken now, `state` the
+   *  (crates/gay/src/tools/memprof.rs section): `now` is a sample taken now, `state` the
    *  runtime's state_memory answer, `peak`/`limit` the page's heap peak and
    *  limit in bytes (limit 0: none), `rate` the game's tick-rate. */
   section({ now, state, peak, limit, rate }) {

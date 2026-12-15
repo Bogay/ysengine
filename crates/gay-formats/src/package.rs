@@ -17,7 +17,7 @@
 //! for later: this engine names them and says it can't fetch them yet, and
 //! a scheme it doesn't know at all needs a newer engine.
 //!
-//! This file has no IO (src/packages/pkg.rs does the fetching and the files), and
+//! This file has no IO (crates/gay/src/packages/pkg.rs does the fetching and the files), and
 //! depends on load.rs and load_archive.rs only (crates/fuzz-cases has the
 //! `package-lock` fuzz case).
 
@@ -914,7 +914,7 @@ pub struct Lock {
 }
 
 /// The [`Lock::id`] of the game in `dir` (its plugins.lock) over the
-/// packages it loads (`loaded`, src/game/ `wanted_plugins`), or None when
+/// packages it loads (`loaded`, crates/gay/src/game/ `wanted_plugins`), or None when
 /// it loads none or has no lock that reads.
 pub fn game_packs(dir: &std::path::Path, loaded: &[String]) -> Option<String> {
     let text = std::fs::read_to_string(dir.join(LOCK_FILE)).ok()?;
@@ -1009,7 +1009,7 @@ impl Lock {
     }
 
     /// [`Lock::id`] over only the packages in `loaded` (the plugins the
-    /// game turns on, src/game/ `wanted_plugins`), when given: one in
+    /// game turns on, crates/gay/src/game/ `wanted_plugins`), when given: one in
     /// plugins/ that `requires:` leaves off doesn't change it.
     pub fn id_of(&self, loaded: Option<&[String]>) -> Option<String> {
         let packages: Vec<(&String, &Entry)> = self.packages.iter().filter(|(n, _)| loaded.is_none_or(|l| l.contains(n))).collect();

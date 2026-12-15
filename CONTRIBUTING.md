@@ -20,16 +20,16 @@ Where things are:
 
 | Path | What |
 |---|---|
-| `src/` | The desktop engine (window, input, renderer, audio, effects, relay, CLI) |
-| `src/app/`, `src/game/` | The window and event loop (`gay run`, online play, recording); one game's open, tick, requests and reload |
-| `src/render/` | The view tree (YS values to draw commands), system fonts, and the renderer tests that open a game |
-| `src/network/` | Online play over WebSocket/WebTransport, `gay serve`, rollback (its rules are in gay-formats) |
-| `src/packages/` | Packages and plugins: `gay pkg`, packs, sources, the registry, bundles, licences |
-| `src/data/` | The game's folders and `fs` rules, saves, secrets, caches, `yaml/load` for YS |
-| `src/desktop/` | Window looks, audio, gamepads, keys, dialogs, clipboard, notifications, crash reports |
-| `src/tools/` | Developer commands: lint, LSP, fmt, doc, bench, movie, `gay test`, editor commands, profilers |
-| `src/*.rs` | What a game sees: YS (`ys.rs`, `ysc_backend.rs`), input, effects host, capabilities, sandbox, http |
-| `src/prelude/*.ys` | The prelude every game gets, in name order; `src/driver.ys` runs the game |
+| `crates/gay/` | The desktop engine, the `gay` binary (window, input, audio, effects, relay, CLI) |
+| `crates/gay/src/app/`, `crates/gay/src/game/` | The window and event loop (`gay run`, online play, recording); one game's open, tick, requests and reload |
+| `crates/gay/src/render/` | The view tree (YS values to draw commands), system fonts, and the renderer tests that open a game |
+| `crates/gay/src/network/` | Online play over WebSocket/WebTransport, `gay serve`, rollback (its rules are in gay-formats) |
+| `crates/gay/src/packages/` | Packages and plugins: `gay pkg`, packs, sources, the registry, bundles, licences |
+| `crates/gay/src/data/` | The game's folders and `fs` rules, saves, secrets, caches, `yaml/load` for YS |
+| `crates/gay/src/desktop/` | Window looks, audio, gamepads, keys, dialogs, clipboard, notifications, crash reports |
+| `crates/gay/src/tools/` | Developer commands: lint, LSP, fmt, doc, bench, movie, `gay test`, editor commands, profilers |
+| `crates/gay/src/*.rs` | What a game sees: YS (`ys.rs`, `ysc_backend.rs`), input, effects host, capabilities, sandbox, http |
+| `crates/gay/src/prelude/*.ys` | The prelude every game gets, in name order; `crates/gay/src/driver.ys` runs the game |
 | `crates/gay-ys-front` | The YS front end: YS to Clojure (a port of YAMLScript's compiler) |
 | `crates/gay-ys` | The YS runtime games run on, native and wasm |
 | `crates/gay-ys-host` | The engine-facing side of ysc (values, packing the view) |
@@ -44,7 +44,9 @@ Where things are:
 | `examples/server/` | Example gay-server apps, each with its own `test/`; some are deployed as public demos |
 | `website/` | The project website, a gay-server app exported as static files |
 | `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `release` |
-| `tests/` | The engine's Rust integration tests and their files; `tests/server/` has the e2e tests of the example apps |
+| `crates/gay/tests/` | The engine's Rust integration tests (their files are in `tests/`) |
+| `tests/` | Test files: fonts, LDtk and net fixtures; `tests/server/` has the e2e tests of the example apps |
+| `build/` | Build-script code shared by the engine, crates/game-core and web/engine (prelude, notices, precompile) |
 | `docs/` | Guides; `docs/prelude/` has one page per prelude module |
 
 ## Before you push
@@ -75,7 +77,7 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
 - `cargo test` runs the Rust tests and every game's `tests/*.ys`.
 - `gay test games/<name>` runs one game's tests; see [docs/testing.md](docs/testing.md).
   `gay test editor` runs the editor's.
-- Some tests compare with files in `src/testdata/`; `GAY_ENGINE_WRITE_TESTDATA=1 cargo test`
+- Some tests compare with files in `crates/gay/src/testdata/`; `GAY_ENGINE_WRITE_TESTDATA=1 cargo test`
   rewrites them when a change is intended. Look at the diff before committing it.
 - `just perf` checks for slowdowns against `perf/baseline-ysc.json`; see
   [docs/performance.md](docs/performance.md#regression-check).

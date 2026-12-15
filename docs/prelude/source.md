@@ -1,4 +1,4 @@
-# source (`src/prelude/89-source.ys`)
+# source (`crates/gay/src/prelude/89-source.ys`)
 
 Ask a plugin that reads the outside world: the machine's load from `/proc`, a
 serial port, a MIDI device, a local database, a command's output. The plugin's

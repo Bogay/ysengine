@@ -1,11 +1,11 @@
-// The `notify` effect in the browser (src/desktop/notify/ on the desktop): the
+// The `notify` effect in the browser (crates/gay/src/desktop/notify/ on the desktop): the
 // Notification API. The page asks the player once, on the first `ask` (a
 // browser lets a page ask only soon after a click or key press), and `in`
 // waits while the page is open (`schedule: running`): a closed tab shows
 // nothing, since a page's timers stop with it. The sender the browser shows
 // is the site, not the game.
 
-/** The longest `in`, title and body, and how many may wait (src/desktop/notify/mod.rs). */
+/** The longest `in`, title and body, and how many may wait (crates/gay/src/desktop/notify/mod.rs). */
 export const MAX_IN = 366 * 24 * 3600;
 export const MAX_TITLE = 200;
 export const MAX_BODY = 2000;
@@ -34,7 +34,7 @@ const idOf = (fx) => {
   throw new Error(`notify: id wants text of 1 to ${MAX_ID} characters, not ${JSON.stringify(v)}`);
 };
 
-/** Check a `notify` effect as src/desktop/notify/mod.rs check does: `{op: 'show', id,
+/** Check a `notify` effect as crates/gay/src/desktop/notify/mod.rs check does: `{op: 'show', id,
  *  title, body, inSecs}`, `{op: 'cancel', id}`, `{op: 'ask'}` or `{op: 'login',
  *  on}`; throws an
  *  Error with the log line for a bad one. */

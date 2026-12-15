@@ -2,7 +2,7 @@
 //!
 //! The renderer (crates/gay-render/src/draw/, crates/gay-render/src/mesh.rs) reads commands through [`Node`]
 //! instead of `serde_json::Value`, so a view can be drawn straight from the
-//! values the YS runtime made (ysc's `Value`, src/render/view.rs) without turning it
+//! values the YS runtime made (ysc's `Value`, crates/gay/src/render/view.rs) without turning it
 //! into JSON first. JSON views (hosted games, the browser) implement it
 //! too. Every implementation answers as the JSON of the same value would: a
 //! node is null exactly where its JSON is `null`, and so on.

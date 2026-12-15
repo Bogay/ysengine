@@ -53,7 +53,7 @@ impl std::fmt::Display for Finding {
     }
 }
 
-// Game code runs under the engine's memory limit (src/game/
+// Game code runs under the engine's memory limit (crates/gay/src/game/
 // set_memory_limit), which needs the counting allocator the engine has: a
 // runaway program stops with an error instead of taking all memory.
 #[global_allocator]
@@ -111,7 +111,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             }
         }
         InputKind::Scene => {
-            // A save over a scene file reads its key order first (src/data/fs_check.rs rewrite_over).
+            // A save over a scene file reads its key order first (crates/gay/src/data/fs_check.rs rewrite_over).
             let _ = std::str::from_utf8(data).ok().and_then(load::yaml_order);
             let Some(d) = yaml(data) else { return Ok(()) };
             let _ = ys_call("fuzz-scene", &[game_env("scenes", d), json!("f")]);
@@ -245,7 +245,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             }
         }
         InputKind::GameData | InputKind::Save => {
-            // The desktop's secrets file (src/data/secrets.rs): a sealed one always
+            // The desktop's secrets file (crates/gay/src/data/secrets.rs): a sealed one always
             // has room for its tag.
             if let Ok(load::SecretsFile::Sealed { data: d, .. }) = load::<load::SecretsFile>(data)
                 && d.len() < 16
@@ -348,7 +348,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::SourceLine => {
             let Ok(t) = std::str::from_utf8(data) else { return Ok(()) };
             if let Ok(SourceLine(m)) = load::<SourceLine>(t) {
-                // As src/packages/process_source.rs hands it on: a stream's event or
+                // As crates/gay/src/packages/process_source.rs hands it on: a stream's event or
                 // a call's value, into a later input's sources.
                 let a = json!({"ok": m.get("ok").and_then(Value::as_bool).unwrap_or(true), "value": m.get("value").cloned().unwrap_or(Value::Null), "events": [m.get("event").cloned().unwrap_or(Value::Null)]});
                 strict(ys_call("fuzz-source", &[a]), "reading a source answer threw")?;
@@ -422,7 +422,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
     let mut out = glob(&[&format!("fuzz/seeds/{}", kind.name())], &[]);
     out.extend(match kind {
         InputKind::Ys | InputKind::Eval | InputKind::Code => {
-            glob(&["games/*/", "games/*/src", "src/prelude", "editor/src", "src", "crates/gay-ys-front/tests"], &["ys"])
+            glob(&["games/*/", "games/*/src", "crates/gay/src/prelude", "editor/src", "src", "crates/gay-ys-front/tests"], &["ys"])
         }
         // The seed example (examples/seed.rs) compiles the YS seeds to Clojure for the reader.
         InputKind::Clojure | InputKind::Lsp => vec![],
@@ -439,20 +439,20 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Story => glob(&["games/*/story", "crates/gay-avg/tests/avgc"], &["json"]),
         InputKind::PluginManifest => glob(&["games/*/plugins/*", "editor/plugins/*"], &["yaml"]),
         InputKind::LintConfig => glob(&["games/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "lint")).collect(),
-        InputKind::PackageLock => glob(&["src/testdata/packages", "games/*"], &["lock"]),
-        InputKind::PackageArchive => glob(&["src/testdata/packages"], &["gay", "zip", "tgz"]),
+        InputKind::PackageLock => glob(&["crates/gay/src/testdata/packages", "games/*"], &["lock"]),
+        InputKind::PackageArchive => glob(&["crates/gay/src/testdata/packages"], &["gay", "zip", "tgz"]),
         InputKind::Registry => vec![],
-        InputKind::GameData => glob(&["games/*/data", "src/testdata/savegame/data"], &["json", "yaml", "yml"]),
+        InputKind::GameData => glob(&["games/*/data", "crates/gay/src/testdata/savegame/data"], &["json", "yaml", "yml"]),
         InputKind::Save => glob(&["games/*/saves"], &["json"]),
         InputKind::Atlas => glob(&["games/*/assets", "editor/assets"], &["json"]),
-        InputKind::Mesh => glob(&["games/*/assets", "src/testdata"], &["obj", "gltf", "glb"]),
+        InputKind::Mesh => glob(&["games/*/assets", "crates/gay/src/testdata"], &["obj", "gltf", "glb"]),
         InputKind::MeshVerts => vec![],
         InputKind::Image => glob(&["games/*/assets", "editor/assets"], &["png"]),
         InputKind::Font => glob(&["games/*/assets", "tests/fonts"], &["ttf", "otf"]),
         InputKind::Sound => glob(&["games/*/assets"], &["wav", "ogg", "mp3"]),
         InputKind::Ldtk => glob(&["games/*/ldtk", "tests/ldtk"], &["ldtk", "ldtkl"]),
         InputKind::Aseprite => glob(&["games/*/aseprite"], &["json"]),
-        InputKind::Fs => glob(&["src/testdata/files", "games/*/scenes", "games/*/assets"], &["yaml", "json", "png", "txt"]),
+        InputKind::Fs => glob(&["crates/gay/src/testdata/files", "games/*/scenes", "games/*/assets"], &["yaml", "json", "png", "txt"]),
         InputKind::Http | InputKind::SourceLine => vec![],
         InputKind::RichText => glob(&["games/*/lang", "docs/prelude"], &["yaml", "md"]),
         InputKind::Markdown => glob(&["docs", "docs/prelude", "crates/gay-markdown/tests/seeds"], &["md"]),
@@ -505,7 +505,7 @@ pub fn seed_inputs(kind: InputKind) -> Vec<(String, Vec<u8>)> {
 //------------------------------------------------------------------ helpers
 
 fn big_stack<R>(f: impl FnOnce() -> R) -> R {
-    // ysc recurses on the native stack (src/ysc_backend.rs does the same).
+    // ysc recurses on the native stack (crates/gay/src/ysc_backend.rs does the same).
     stacker::grow(32 << 20, f)
 }
 
@@ -791,7 +791,7 @@ fn lang(table: Value) {
     };
     let arg = json!({"files": {"en": table, "xx": {"a": "b"}}, "want": ["en"], "fallback": "en"});
     with_ys(|ys| {
-        // As src/game/ apply_lang does.
+        // As crates/gay/src/game/ apply_lang does.
         let set = format!("!ys-0\nengine-lang-in =:: {arg}\nengine-lang =: lang-impl-load(engine-lang-in)\n=>: nil\n");
         if ys.eval(&set).is_ok() {
             let _ = ys.call("fuzz-lang", &[json!(keys)]);

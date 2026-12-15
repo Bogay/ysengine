@@ -681,7 +681,7 @@ commands gets its own 3D view: see [3D](3d.md#3d).
 
 ## Prelude helpers
 
-Every game gets the prelude modules in `src/prelude/` (see its README for how
+Every game gets the prelude modules in `crates/gay/src/prelude/` (see its README for how
 modules are put together). Each module has a page in [`docs/prelude/`](prelude/), and
 [the prelude by task](prelude/README.md) lists what to use for common jobs (a toast, undo,
 a timer as text, steering) before you write your own:
@@ -749,7 +749,7 @@ its source; see [doc-comments.md](doc-comments.md).
 Games never read the clock or an outside random source. Time comes in as
 `input.dt`/`input.tick`, and randomness comes from the seed in the state. So the
 same seed plus the same inputs always gives the same game. That is what makes
-`--record`/`replay`, headless `shot` runs and the replay test in `src/game/`
+`--record`/`replay`, headless `shot` runs and the replay test in `crates/gay/src/game/`
 work. Saves keep this: a game only sees them through `env` at `init`, and a
 recording carries the slots it started with. Scene file edits arrive as
 input (`input.scene-edit`), so they replay too, and so do the answers to `http`

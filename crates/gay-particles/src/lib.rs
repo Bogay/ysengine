@@ -1,7 +1,7 @@
 //! Cosmetic particles in closed form (VFX design, section 5.5).
 //!
 //! A particle system (`particles/<name>.yaml`, in the stage form that
-//! src/prelude/56-particle-file.ys `particle-stages` makes) is registered
+//! crates/gay/src/prelude/56-particle-file.ys `particle-stages` makes) is registered
 //! with the renderer the way `defshader` shaders are. A view then draws one
 //! with a small command:
 //!

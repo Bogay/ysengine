@@ -8,11 +8,11 @@ one walks through them in the order you meet them.
 | Piece | Where | Details |
 |---|---|---|
 | Clip files | `animations/<name>.yaml` | below, [sprite](prelude/sprite.md#clip-files), [timeline](prelude/timeline.md#clips) |
-| Frame clips (sprite regions) | `src/prelude/70-sprite.ys` | [sprite](prelude/sprite.md) |
-| Timeline clips (keyframes, events) | `src/prelude/72-timeline.ys` | [timeline](prelude/timeline.md) |
-| Playing clips on scene entities | `src/prelude/45-scene.ys` | [scene](prelude/scene.md#scene-files) |
+| Frame clips (sprite regions) | `crates/gay/src/prelude/70-sprite.ys` | [sprite](prelude/sprite.md) |
+| Timeline clips (keyframes, events) | `crates/gay/src/prelude/72-timeline.ys` | [timeline](prelude/timeline.md) |
+| Playing clips on scene entities | `crates/gay/src/prelude/45-scene.ys` | [scene](prelude/scene.md#scene-files) |
 | Authoring by hand | the Timeline panel | [editor](editor.md#timeline) |
-| Motion decided at run time (tweens) | `src/prelude/74-tween.ys` | [tween](prelude/tween.md) |
+| Motion decided at run time (tweens) | `crates/gay/src/prelude/74-tween.ys` | [tween](prelude/tween.md) |
 | Authoring by an agent | `gay edit <dir> --cmd` | [editor commands](editor.md#commands-for-agents-and-scripts) |
 
 `games/timeline` uses all of it: a platform that slides and fires a `bump`

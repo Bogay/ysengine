@@ -1,4 +1,4 @@
-# task (`src/prelude/81-task.ys`)
+# task (`crates/gay/src/prelude/81-task.ys`)
 
 Step lists that wait across ticks: wait a second, send a request and wait
 for its answer, wait for a key, then go on. YAMLScript has no async/await;

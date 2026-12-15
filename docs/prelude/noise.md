@@ -1,4 +1,4 @@
-# noise (`src/prelude/26-noise.ys`)
+# noise (`crates/gay/src/prelude/26-noise.ys`)
 
 Smooth random values: the same seed and point always give the same value, nearby points
 give nearby values, and from a distance it looks random. Use it for terrain heights,

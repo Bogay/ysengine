@@ -1,4 +1,4 @@
-//! `source` effects in the browser (#490): src/packages/plugin_sources.rs, compiled
+//! `source` effects in the browser (#490): crates/gay/src/packages/plugin_sources.rs, compiled
 //! unchanged, for web/engine.js. A compiled-in plugin's source runs here, on
 //! the engine's worker, between ticks: its calls answer in the next input.
 //! Online and hosted games drop the effects in engine.js, as the desktop does.

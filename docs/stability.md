@@ -160,7 +160,7 @@ defn init(env):
 ## Making a format change (for engine developers)
 
 1. Raise the number in `crates/gay-formats/src/version.rs` (the browser runs the same file) and
-   `scene-format` in `src/prelude/45-scene.ys` (a test checks they match).
+   `scene-format` in `crates/gay/src/prelude/45-scene.ys` (a test checks they match).
 2. Teach the reader to upgrade the previous format as it loads, and add a test with a
    file in the old format.
 3. Have the editor write the new number into files it saves.

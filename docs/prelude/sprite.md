@@ -1,4 +1,4 @@
-# sprite (`src/prelude/70-sprite.ys`)
+# sprite (`crates/gay/src/prelude/70-sprite.ys`)
 
 Frame animation over the named regions of a sprite sheet. The sheet and its
 atlas file are described in [Sprite sheets](../drawing.md#sprite-sheets); this module only
