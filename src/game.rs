@@ -636,12 +636,7 @@ impl Game {
     /// macOS app after it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn read_config(dir: &Path) -> Result<Config> {
-        let mut game = Game::new(Box::new(crate::platform::Native), dir, 0, Saves::default(), Value::Null)?;
-        game.load_source().context("loading game")?;
-        match game.error {
-            Some(e) => Err(anyhow::anyhow!("{e}")),
-            None => Ok(game.config),
-        }
+        Game::read_raw_config(dir).map(|(config, _)| config)
     }
 
     /// Open the editor game in `dir` for `gay edit <root>`: its `fs`
