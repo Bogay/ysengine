@@ -792,7 +792,12 @@ fn picked_bytes(handle: &str) -> Result<(Vec<u8>, String), String> {
     if size > MAX_UPLOAD {
         return Err(format!("the picked file {name} is {} MB, more than {} MB", size >> 20, MAX_UPLOAD >> 20));
     }
-    let bytes = std::fs::read(&path).map_err(|e| format!("the picked file {name}: {e}"))?;
+    // Read no more than the cap, should the file have grown since.
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(&path).map_err(|e| format!("the picked file {name}: {e}"))?, MAX_UPLOAD + 1), &mut bytes).map_err(|e| format!("the picked file {name}: {e}"))?;
+    if bytes.len() as u64 > MAX_UPLOAD {
+        return Err(format!("the picked file {name} is more than {} MB", MAX_UPLOAD >> 20));
+    }
     Ok((bytes, name))
 }
 
@@ -1491,6 +1496,20 @@ mod tests {
         want.extend_from_slice(&[0, 255, 1]);
         want.extend_from_slice(format!("\r\n--{boundary}\r\ncontent-disposition: form-data; name=\"doc\"; filename=\"n.txt\"\r\ncontent-type: text/markdown\r\n\r\nhi\r\n--{boundary}--\r\n").as_bytes());
         assert_eq!(String::from_utf8_lossy(&body), String::from_utf8_lossy(&want));
+    }
+
+    /// A sandboxed game's uploads go only where its other requests may: a
+    /// host off the allow-list, or this machine, is refused before any
+    /// file is read.
+    #[test]
+    fn a_sandboxed_upload_obeys_the_allow_list() {
+        let up = |url: &str| json!({"http": "post", "id": "up", "url": url, "file": "file-1-ab12cd34"});
+        assert!(err(up("https://elsewhere.dev/up"), &["h.dev"]).contains("not in config() http"));
+        let mut h = Http { public_only: true, ..Http::default() };
+        h.take(vec![up("http://127.0.0.1:9/up")], &allow(&["127.0.0.1:9"]));
+        let mut i = json!({});
+        h.answer(&mut i);
+        assert!(i["http"]["up"]["error"].as_str().unwrap().contains("this machine or its network"), "{i}");
     }
 
     /// A file picked with open-file "as" "file" goes out as the body, read
