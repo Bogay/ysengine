@@ -1,4 +1,4 @@
-# timeline (`src/prelude/72-timeline.ys`)
+# timeline (`crates/gay/src/prelude/72-timeline.ys`)
 
 Keyframe clips that animate an entity's fields over time: move a platform, bob
 a coin, flash a colour, swap sprite regions, and fire events such as

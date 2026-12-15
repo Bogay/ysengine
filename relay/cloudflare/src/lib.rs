@@ -1,7 +1,7 @@
 //! GAY Engine's multiplayer relay as a Cloudflare Worker.
 //!
 //! It speaks exactly the protocol of `gay serve` (the messages are
-//! listed at the top of src/network/net.rs), because the rules come from the same
+//! listed at the top of crates/gay/src/network/net.rs), because the rules come from the same
 //! file: `crates/gay-formats/src/relay.rs`, included below. Players connect to
 //! `wss://<worker>/<room>`; the Worker sends each room to its own Durable
 //! Object (`Room`), which seats the players and forwards their inputs.

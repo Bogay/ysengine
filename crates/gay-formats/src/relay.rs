@@ -1,13 +1,13 @@
 //! The relay's rooms and wire format, with no networking: who sits where,
 //! when a room starts, and which messages go out.
 //!
-//! Two relays share this file. `gay serve` (src/network/net.rs) runs it on
+//! Two relays share this file. `gay serve` (crates/gay/src/network/net.rs) runs it on
 //! threads with tungstenite, and the Cloudflare Worker in `relay/cloudflare`
 //! runs it in a Durable Object. Keeping the
 //! rules here keeps the two relays speaking exactly the same protocol, so it
 //! only depends on serde_json and serde_yaml_ng (both build for wasm32).
 //!
-//! The messages themselves are listed at the top of src/network/net.rs.
+//! The messages themselves are listed at the top of crates/gay/src/network/net.rs.
 //!
 //! Who may come in is the relay's `Gate`: a shared token (`serve --token`),
 //! player accounts (signed login tokens, see crates/gay-formats/src/auth.rs), both, or neither.

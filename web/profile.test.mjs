@@ -1,5 +1,5 @@
 // node web/profile.test.mjs: the browser's profile files (web/profile.js)
-// match what src/tools/profiler.rs writes on the desktop.
+// match what crates/gay/src/tools/profiler.rs writes on the desktop.
 import { makeProfile, makeReport, folded, traceJson, preludePlace } from './profile.js';
 
 let failed = 0;
@@ -47,7 +47,7 @@ check('paths on one place add up', twice.stacks.map((n) => n.calls), [4]);
 const many = { ...p, calls: Array.from({ length: 500_000 }, (_, i) => [0, 20 + i, 0.001]), spans: [] };
 check('a long take makes its trace', traceJson(many, 'Big').traceEvents.length, 500_002);
 
-// Prelude lines name their module, as src/tools/profiler.rs prelude_place does:
+// Prelude lines name their module, as crates/gay/src/tools/profiler.rs prelude_place does:
 // line 1 is `!ys-0`, then 00-a.ys (3 lines), then 10-b.ys (2 lines).
 const mods = [['00-a.ys', 3], ['10-b.ys', 2]];
 check('prelude lines name their module', [2, 4, 5, 6, 1, 7].map((l) => preludePlace(mods, l)),

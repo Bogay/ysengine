@@ -1,4 +1,4 @@
-# ui lists (`src/prelude/79-ui-lists.ys`)
+# ui lists (`crates/gay/src/prelude/79-ui-lists.ys`)
 
 Collections, popups and editing helpers for the [ui](ui.md) module: lists with
 multi-select, trees, thumbnail grids, context menus, modal dialogs, tooltips,

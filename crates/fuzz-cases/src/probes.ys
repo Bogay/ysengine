@@ -118,7 +118,7 @@ defn fuzz-source(answer):
   in =: hash-map("sources" hash-map("r" answer))
   =>: vector(source-ok?(in "r") source-value(in "r") source-events(in "r") source-error(in "r"))
 
-# As src/game/ hands the engine's input over.
+# As crates/gay/src/game/ hands the engine's input over.
 defn fuzz-json-load(text):
   =>: !clj |
     (ys.v0.json/load text)

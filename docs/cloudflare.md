@@ -191,7 +191,7 @@ gay run games/pong --net "ws://localhost:8787/pong?token=sesame"
 # http://localhost:8000/web/play.html?net=ws%3A%2F%2Flocalhost%3A8787%2Fpong%3Ftoken%3Dsesame#pong
 ```
 
-The relay tests in `src/network/net.rs` can run against it. They are the same checks
+The relay tests in `crates/gay/src/network/net.rs` can run against it. They are the same checks
 `cargo test` runs against `gay serve`:
 
 ```bash

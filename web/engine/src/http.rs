@@ -2,7 +2,7 @@
 //! unchanged) for web/http.js, which only sends the checked requests with
 //! fetch. The desktop and the browser so check the allow-list, the URL, the
 //! headers, the body and the timeout with the very same code, the code the
-//! sandbox property tests (src/sandbox_tests.rs) cover.
+//! sandbox property tests (crates/gay/src/sandbox_tests.rs) cover.
 //!
 //! Everything goes in and out as JSON text.
 
@@ -134,7 +134,7 @@ pub fn http_failed(msg: &str) -> String {
 
 /// An `"as" "pack"` response (its status, the name and pinned hash the
 /// game gave, and its bytes), checked as the desktop checks it
-/// (src/packages/pack_check.rs): `{answer, files}`, the game's answer as JSON text
+/// (crates/gay/src/packages/pack_check.rs): `{answer, files}`, the game's answer as JSON text
 /// and, when it passed, the pack's files as `[[path, bytes] ..]` for the
 /// page to serve as `pack://<name>/...` (web/engine.js mountPack).
 #[wasm_bindgen(js_name = httpPack)]

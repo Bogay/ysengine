@@ -3,7 +3,7 @@
 # ---- vfx-graph: the GPU budget ----
 # A bar over the canvas and a badge per output block (docs/editor.md, "VFX
 # Graph"), from what the engine says about the system shown
-# (host-particles, src/prelude/88-host.ys): whether each output fits a GPU
+# (host-particles, crates/gay/src/prelude/88-host.ys): whether each output fits a GPU
 # draw at its worst moment over one pass, and what it uses of each limit;
 # else the engine's own reason, with the block that causes it outlined.
 # Then the live and peak counts and what working them out costs. The

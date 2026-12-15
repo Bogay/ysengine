@@ -1,4 +1,4 @@
-# terrain (`src/prelude/66-terrain.ys`)
+# terrain (`crates/gay/src/prelude/66-terrain.ys`)
 
 Autotiling: a map says *grass* here and *water* there, and drawing picks the
 edge or corner tile each cell needs from its neighbours. The grid keeps the

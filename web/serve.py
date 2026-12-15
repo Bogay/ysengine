@@ -158,10 +158,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith('/fs/'):
             return self.fs('GET')
-        # The prelude lives in src/prelude/*.ys; serve them joined in
+        # The prelude lives in crates/gay/src/prelude/*.ys; serve them joined in
         # file-name order, the same way build.rs does for the native engine.
         if self.path.split('?')[0] == '/src/prelude.ys':
-            d = 'src/prelude'
+            d = 'crates/gay/src/prelude'
             body = ''.join(open(os.path.join(d, f)).read().rstrip('\n') + '\n'
                            for f in sorted(os.listdir(d)) if f.endswith('.ys')).encode()
             self.send_response(200)
@@ -171,7 +171,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         # data/*.json of a game (its .yaml files go as text in scenes.json), joined into {name: data} the way
-        # src/data/save.rs reads them (the browser can't list a folder), and
+        # crates/gay/src/data/save.rs reads them (the browser can't list a folder), and
         # scenes/ + prefabs/ + animations/ + tilesets/ + particles/ + vfx/ + lang/ as scenes.json (see game_scenes).
         # The editor game (editor/, for web/edit.html) is served the same way, and so is a game nested
         # in another's folder (games/wickline/machine/, which wickline hosts): any folder under games/.

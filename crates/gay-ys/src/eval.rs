@@ -1121,7 +1121,7 @@ fn stop(why: Stop) -> R<()> {
     look_now();
     match why {
         Stop::Time => {
-            // A hosted game's time limit may be under a second (src/host.rs).
+            // A hosted game's time limit may be under a second (crates/gay/src/host.rs).
             let ms = DEADLINE.with(|d| d.get()).1;
             let after = if ms < 1000.0 { format!("{ms:.0} ms") } else { format!("{:.0} s", ms / 1000.0) };
             err(format!("stopped after {after}: this kept running (an endless loop?)"))

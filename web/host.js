@@ -1,4 +1,4 @@
-// Hosted games in the browser: the same contract as src/host.rs. A game's
+// Hosted games in the browser: the same contract as crates/gay/src/host.rs. A game's
 // `game` effects open other games, each in its own ysc instance (one YS
 // namespace per instance, so the games' names can't clash),
 // and its `viewport` draw commands show them. Hosted games advance inside
@@ -11,7 +11,7 @@ import { loadEngine } from './wasm.js';
 
 const MAX_STEPS = 5;
 // How long a hosted game may take to answer before its viewport says it is
-// not answering (src/host.rs SLOW and SLOW_OPEN).
+// not answering (crates/gay/src/host.rs SLOW and SLOW_OPEN).
 const SLOW_MS = 2000;
 const SLOW_OPEN_MS = 30000;
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
@@ -89,14 +89,14 @@ export function unscope(name) {
 // --- the hosted games ---
 
 /** How long a hosted game's update may run unless its open effect gives a
- *  "time-limit" (ms), as on the desktop (src/host.rs TIME_LIMIT_MS). */
+ *  "time-limit" (ms), as on the desktop (crates/gay/src/host.rs TIME_LIMIT_MS). */
 const TIME_LIMIT_MS = 1000;
 
 /** The "time-limit" an effect gives, in ms (a positive number), or undefined. */
 const timeLimit = (e) => (typeof e['time-limit'] === 'number' && e['time-limit'] > 0 ? e['time-limit'] : undefined);
 
 /**
- * Where an open effect's dir is (src/host.rs resolve): relative to the
+ * Where an open effect's dir is (crates/gay/src/host.rs resolve): relative to the
  * hosting game's folder, as its fs paths are, going up with .. but not out
  * of the page's root and the game's folder; relative to the root with no ..
  * for the editor (web/edit.js). {url, fallback} (fallback: the root's folder
@@ -111,7 +111,7 @@ export function resolveDir(rel, parent) {
   if (parent.edit || !parent.gameUrl) return parts.includes('..') ? null : { url: new URL(dir, root), fallback: null };
   const own = new URL(parent.gameUrl);
   if (!own.href.startsWith(root.href)) return null;
-  // Worked out by name, as src/host.rs lexical does: a URL would stop
+  // Worked out by name, as crates/gay/src/host.rs lexical does: a URL would stop
   // quietly at the server's root instead of refusing.
   const at = own.href.slice(root.href.length).split('/').filter(Boolean);
   for (const p of parts) {
@@ -122,7 +122,7 @@ export function resolveDir(rel, parent) {
   return { url, fallback: parts.includes('..') ? null : new URL(dir, root), fromGame: `${'../'.repeat(up)}${rel}` };
 }
 
-/** What is wrong with an open effect's "pack" and "allow" (src/host_pack.rs
+/** What is wrong with an open effect's "pack" and "allow" (crates/gay/src/host_pack.rs
  *  opened), or null. The pack must be a game package the hosting game
  *  downloaded on this page (http "as" "pack" "game" true). A hosted game in
  *  the browser sends no requests at all, so "allow" grants nothing here. */
@@ -133,7 +133,7 @@ export function packProblem(e, parent) {
   return null;
 }
 
-/** What is wrong with an effect's "files" (src/desktop/platform.rs parse_mem_files), or null. */
+/** What is wrong with an effect's "files" (crates/gay/src/desktop/platform.rs parse_mem_files), or null. */
 export function filesProblem(files) {
   if (files == null) return null;
   if (typeof files !== 'object' || Array.isArray(files)) return 'files must be a map of relative path to text';
@@ -228,7 +228,7 @@ class HostedGame {
       try {
         let r = await fetch(new URL('main.ys', gameUrl));
         if (r.status === 404 && this.fallback) {
-          // Until 0.3: a folder the page's root has (src/host.rs resolve).
+          // Until 0.3: a folder the page's root has (crates/gay/src/host.rs resolve).
           const old = await fetch(new URL('main.ys', this.fallback));
           if (old.ok) {
             parent.log(`[host] warning: host-open ${JSON.stringify(this.dir)}: no folder ${gameUrl.pathname} in the game's folder; ` +
@@ -269,7 +269,7 @@ class HostedGame {
     if (this.game.overlay && typeof this.game.overlay['main.ys'] === 'string' && typeof memFiles?.['main.ys'] !== 'string') text = this.game.overlay['main.ys'];
     this.setOverrides(effect, {});
     try {
-      // How long one of its updates may run (src/host.rs TIME_LIMIT_MS).
+      // How long one of its updates may run (crates/gay/src/host.rs TIME_LIMIT_MS).
       await ys.setCallLimit?.(timeLimit(effect) ?? TIME_LIMIT_MS);
       await this.game.init();
       await this.game.loadNow(text, { keepState: false });
@@ -280,7 +280,7 @@ class HostedGame {
   }
 
   /** Hot reload: fetch its main.ys and src/*.ys again and load them,
-   *  keeping the state (src/host.rs polls the files for the same). */
+   *  keeping the state (crates/gay/src/host.rs polls the files for the same). */
   reload() {
     return this.send('reload', async () => {
       const g = this.game;
@@ -326,7 +326,7 @@ class HostedGame {
         this.news = true;
       }
     }
-    // A breakpoint may have paused it (src/host.rs replies with this too).
+    // A breakpoint may have paused it (crates/gay/src/host.rs replies with this too).
     if (this.debug) this.debug = (await g.ys.debugState()).data ?? null;
     this.changed();
   }
@@ -399,7 +399,7 @@ export class Hosts {
   }
 
   /** A hosted game answered one of the hosting game's effects since its
-   *  last input: a turn-based host takes an update to see it (src/host.rs). */
+   *  last input: a turn-based host takes an update to see it (crates/gay/src/host.rs). */
   answered() {
     return [...this.games.values()].some((h) => h.news);
   }
@@ -477,7 +477,7 @@ export class Hosts {
     const h = this.games.get(id);
     if (!h) { this.parent.log(`[host] no hosted game "${id}" (open it first)`); return; }
     this.dirty = true;
-    // New files are a new program: a new runtime, as for a stuck game (src/host.rs too).
+    // New files are a new program: a new runtime, as for a stuck game (crates/gay/src/host.rs too).
     const newFiles = e.game === 'restart' && e.files && JSON.stringify(e.files) !== JSON.stringify(h.opened?.files);
     if (e.game === 'restart' && (newFiles || h.stuck || h.game?.ys.dead || (!h.game && !h.busy))) {
       // Stuck, or its runtime crashed: a new runtime, opened the way it was,
@@ -529,7 +529,7 @@ export class Hosts {
           h.opened['time-limit'] = timeLimit(e);
           await g.ys.setCallLimit?.(timeLimit(e));
         }
-        // A load error stays until the code is fixed (src/host.rs too).
+        // A load error stays until the code is fixed (crates/gay/src/host.rs too).
         if (g.loadFailed) break;
         g.error = null;
         await g.startNow(g.seed);
@@ -600,7 +600,7 @@ export class Hosts {
   }
 
   /** Advance the playing games by one update of the host (see
-   *  Hosts::advance in src/host.rs). pick(id, picks) answers a game's own picks. */
+   *  Hosts::advance in crates/gay/src/host.rs). pick(id, picks) answers a game's own picks. */
   async advance(input, dt, places, pick) {
     const waits = [];
     for (const [id, h] of this.games) {

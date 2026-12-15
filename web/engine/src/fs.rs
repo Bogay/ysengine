@@ -1,4 +1,4 @@
-//! `fs` effects in the browser: src/data/fs_check.rs, compiled unchanged, decides
+//! `fs` effects in the browser: crates/gay/src/data/fs_check.rs, compiled unchanged, decides
 //! everything (path checks, user:// routing, the text a write puts down,
 //! request ids, answers, error texts, what a watch reports), and web/fs.js's
 //! folders only store the files. Everything crosses as JSON text.
@@ -99,7 +99,7 @@ pub fn fs_engine(as_: Option<String>, shown: &str) -> String {
     }
 }
 
-/// The `pack://` addresses for a `complete` request (src/data/fs_check.rs
+/// The `pack://` addresses for a `complete` request (crates/gay/src/data/fs_check.rs
 /// `pack_completions`): `plugins` is `[[name, plugin.yaml text or null,
 /// [file ...]] ...]`, `texts` the game's sources.
 #[wasm_bindgen(js_name = packCompletions)]
@@ -202,7 +202,7 @@ pub fn yaml_dump(json: &str) -> Result<String, JsError> {
 }
 
 /// What a `write` request of `yaml` puts down over a file that has `old`
-/// text, with the file's key order kept (src/data/fs_check.rs `rewrite_over`);
+/// text, with the file's key order kept (crates/gay/src/data/fs_check.rs `rewrite_over`);
 /// undefined when the request's own text stands.
 #[wasm_bindgen(js_name = fsRewrite)]
 pub fn fs_rewrite(request: &str, old: &str) -> Result<Option<String>, JsError> {

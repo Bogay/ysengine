@@ -1,4 +1,4 @@
-# save (`src/prelude/80-save.ys`)
+# save (`crates/gay/src/prelude/80-save.ys`)
 
 Save slots and read-only data files. The engine passes both to `init` in `env`:
 

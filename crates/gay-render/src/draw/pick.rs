@@ -52,7 +52,7 @@ pub fn pick_view<'v, N: Node<'v>>(
     pick_view_with(textures, view, scale, logical, picks, &Hosted::new())
 }
 
-/// A hosted game as the renderer needs it (see src/host.rs): its last view,
+/// A hosted game as the renderer needs it (see crates/gay/src/host.rs): its last view,
 /// its canvas size, how it fits a rect (`scale` in its config: fit, integer
 /// or stretch), its background, and its error if it has one.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -108,7 +108,7 @@ pub fn scope_prefix(id: &str) -> String {
 }
 
 /// How a message names asset `name`'s file: `assets/<name>.<ext>`, or a
-/// package's address as it is (`pack://ui/blue.png`, src/packages/packs.rs).
+/// package's address as it is (`pack://ui/blue.png`, crates/gay/src/packages/packs.rs).
 pub fn asset_file(name: &str, ext: &str) -> String {
     if name.starts_with("pack://") { format!("{name}.{ext}") } else { format!("assets/{name}.{ext}") }
 }

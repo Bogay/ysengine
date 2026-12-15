@@ -30,8 +30,8 @@ mkdir -p "$out/vendor" && cp web/vendor/*.mjs web/vendor/*.LICENSE "$out/vendor/
 mkdir -p "$out/engine/pkg" && cp web/engine/pkg/* "$out/engine/pkg/"
 mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
 # Same as build.rs: the prelude modules joined in file-name order.
-for f in src/prelude/*.ys; do cat "$f"; [ -z "$(tail -c1 "$f")" ] || echo; done > "$out/src/prelude.ys"
-cp src/driver.ys "$out/src/"
+for f in crates/gay/src/prelude/*.ys; do cat "$f"; [ -z "$(tail -c1 "$f")" ] || echo; done > "$out/src/prelude.ys"
+cp crates/gay/src/driver.ys "$out/src/"
 # editor/ is the scene editor game, for edit.html#<game>.
 for g in games/*/ editor/; do
   mkdir -p "$out/$g"
@@ -59,7 +59,7 @@ for n, d, rel in game_packs(sys.argv[1]): print(d + "\t" + rel)' "$g" | while IF
   python3 -c 'import json, sys; sys.path.insert(0, "web"); from sources import game_scenes
 print(json.dumps(game_scenes(sys.argv[1])))' "$g" > "$out/$g/scenes.json"
   # The rest of the game folder, listed in files.json for fs reads in the page's
-  # in-memory folder, as `gay bundle --web` ships it (src/packages/bundle.rs web).
+  # in-memory folder, as `gay bundle --web` ships it (crates/gay/src/packages/bundle.rs web).
   python3 -c 'import json, sys; sys.path.insert(0, "web"); from sources import game_files
 print(json.dumps(game_files(sys.argv[1])))' "$g" > "$out/$g/files.json"
   python3 -c 'import json, sys; print("\n".join(f for f, _ in json.load(open(sys.argv[1]))))' "$out/$g/files.json" | while read -r f; do

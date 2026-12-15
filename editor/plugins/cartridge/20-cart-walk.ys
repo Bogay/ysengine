@@ -4,7 +4,7 @@
 # The cartridge tool (60-cartridge.ys) lists the game's data folders and
 # assets/, then reads the scene and every data file it names, and asks these
 # functions what each one names. The engine only packs the files it is
-# given ({"fs" "pkg" "op" "pack"}, src/packages/pkg.rs pack_assets): what goes in a
+# given ({"fs" "pkg" "op" "pack"}, crates/gay/src/packages/pkg.rs pack_assets): what goes in a
 # cartridge is decided here. docs/cartridges.md has the rules as a table.
 
 # Keys whose string names a data file: key -> [folder must-exist]. A clip

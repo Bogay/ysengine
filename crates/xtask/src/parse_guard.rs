@@ -29,7 +29,7 @@ pub fn run(log: &mut Log) -> bool {
         return false;
     }
     let mut files: Vec<PathBuf> = Vec::new();
-    for dir in ["src", "crates", "build"] {
+    for dir in ["crates", "build"] {
         rust_files(Path::new(dir), &mut files);
     }
     let mut switched_off = Vec::new();

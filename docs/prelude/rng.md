@@ -1,4 +1,4 @@
-# rng (`src/prelude/25-rng.ys`)
+# rng (`crates/gay/src/prelude/25-rng.ys`)
 
 Random helpers built on `roll` (in [core](core.md)). Each takes the state and
 returns `[value new-state]`, using and advancing `state.seed` the same way

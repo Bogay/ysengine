@@ -9,7 +9,7 @@
 //! wasm-only crates were never downloaded). `just notices` regenerates
 //! it (this script with `GAY_NOTICES_REGEN` set; `just notices-check` fails when it is
 //! stale), and the release does. Every build renders `notices.txt` and
-//! `notices-web.txt` from it, and src/packages/licenses.rs embeds those and the YAML.
+//! `notices-web.txt` from it, and crates/gay/src/packages/licenses.rs embeds those and the YAML.
 //! `gay licenses` prints them and `gay bundle` puts them in
 //! every bundle.
 //!
@@ -21,7 +21,7 @@
 //! section again here from the lockfile it is building with, the app's
 //! crates included ([`write_yaml`]). The native plugins themselves (name,
 //! version, licence, notice) are added when the engine runs, from
-//! `gay_ys_host::plugins` (src/data/fs_check.rs `engine_notices`).
+//! `gay_ys_host::plugins` (crates/gay/src/data/fs_check.rs `engine_notices`).
 
 use serde_json::{json, Value};
 use std::{
@@ -41,7 +41,8 @@ const YAML_HEADER: &str = "# Third-party notices: every crate and asset a GAY En
 /// The engine's build: `notices.yaml` (with the app's plugins' crates, see
 /// [`write_yaml`]) and the text of each section, in OUT_DIR.
 pub fn write() {
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    // The repo's root (the engine is crates/gay).
+    let root = lexical(&PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../.."));
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let shipped = root.join("notices.yaml");
 
@@ -67,7 +68,7 @@ pub enum Section {
     Web,
 }
 
-/// Write `OUT_DIR/notices.yaml`, which src/data/fs_check.rs and src/packages/licenses.rs
+/// Write `OUT_DIR/notices.yaml`, which crates/gay/src/data/fs_check.rs and crates/gay/src/packages/licenses.rs
 /// embed, and give its data: the checked-in notices.yaml, or, when
 /// `GAY_PLUGINS_DIR` names an app's `gay-extra` crate, that file with
 /// `section` made again from this build's lockfile, so the app's plugin
@@ -102,7 +103,7 @@ pub fn write_yaml(root: &Path, section: Section) -> Value {
     let native = |texts: &mut Vec<(String, String)>| -> Result<Value, String> {
         let target = env::var("TARGET").unwrap();
         let features = build_features();
-        let cs = entries(texts, "", crates_with(&root.join("Cargo.toml"), &target, Some(&features), Some(&patch), root)?);
+        let cs = entries(texts, "", crates_with(&root.join("crates/gay/Cargo.toml"), &target, Some(&features), Some(&patch), root)?);
         Ok(json!({"target": target, "features": features, "crates": cs, "other": native_other}))
     };
     let web = |texts: &mut Vec<(String, String)>| -> Result<Value, String> {
@@ -185,7 +186,7 @@ fn generate(root: &Path) -> Value {
     let target = env::var("TARGET").unwrap();
     let features = build_features();
     let mut texts: Vec<(String, String)> = Vec::new();
-    let native = entries(&mut texts, "", crates(&root.join("Cargo.toml"), &target, Some(&features)));
+    let native = entries(&mut texts, "", crates(&root.join("crates/gay/Cargo.toml"), &target, Some(&features)));
     let native_texts = text_list(std::mem::take(&mut texts));
     let mut native_other = fonts(root);
     native_other.extend(other(root, &[GPUI]));
@@ -222,7 +223,7 @@ struct Crate {
 /// `features` None builds with the crate's default features.
 fn crates(manifest: &Path, target: &str, features: Option<&[String]>) -> Vec<Crate> {
     let meta = metadata(manifest, target, features, None).unwrap_or_else(|e| panic!("third-party notices for {}: {e}", manifest.display()));
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let root = lexical(&PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../.."));
     reachable(&meta, &root, false).unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -466,9 +467,9 @@ const JS_YAML: Extra = Extra {
     file: Some("web/vendor/js-yaml.LICENSE"),
 };
 
-/// src/desktop/notify/win.rs and src/desktop/notify/mac.rs adapt gpui's notification code.
+/// crates/gay/src/desktop/notify/win.rs and crates/gay/src/desktop/notify/mac.rs adapt gpui's notification code.
 const GPUI: Extra = Extra {
-    name: "gpui (src/desktop/notify/win.rs and src/desktop/notify/mac.rs, adapted)",
+    name: "gpui (crates/gay/src/desktop/notify/win.rs and crates/gay/src/desktop/notify/mac.rs, adapted)",
     about: "Apache License 2.0; Copyright 2022 - 2025 Zed Industries, Inc.; https://github.com/zed-industries/gpui",
     file: Some("licenses/Apache-2.0.txt"),
 };

@@ -4,7 +4,7 @@
 //!   `YsInstance` per game;
 //! - [`render`]: the engine's wgpu renderer (crates/gay-render), with the
 //!   helpers the page needs (font metrics, packed views);
-//! - [`fs`]: what `fs` effects decide (src/data/fs_check.rs) and the YAML
+//! - [`fs`]: what `fs` effects decide (crates/gay/src/data/fs_check.rs) and the YAML
 //!   writer; web/fs.js only stores the files;
 //! - [`host`]: hosted games' viewports and input routing (crates/gay-render/src/draw/,
 //!   crates/gay-render/src/host_input.rs) for web/host.js;
@@ -29,9 +29,9 @@ use gay_render::node;
 use gay_render::packed;
 use gay_render::gpu;
 use gay_formats::yaml_out;
-#[path = "../../../src/data/yaml_fns.rs"]
+#[path = "../../../crates/gay/src/data/yaml_fns.rs"]
 mod yaml_fns;
-#[path = "../../../src/data/fs_check.rs"]
+#[path = "../../../crates/gay/src/data/fs_check.rs"]
 #[allow(dead_code)]
 mod fs_check;
 // Atlases, glTF JSON, PNGs and fonts are read through the engine's loader.
@@ -46,31 +46,31 @@ use gay_formats::wire;
 mod net;
 use gay_formats::version;
 // Its desktop half (cargo features) is the desktop's.
-#[path = "../../../src/capabilities.rs"]
+#[path = "../../../crates/gay/src/capabilities.rs"]
 #[allow(dead_code, unexpected_cfgs)]
 mod capabilities;
 use gay_formats::sources;
 use gay_formats::save_slot;
 use gay_formats::plugin_manifest;
 use gay_formats::pack_exports;
-#[path = "../../../src/packages/pack_override.rs"]
+#[path = "../../../crates/gay/src/packages/pack_override.rs"]
 mod pack_override;
 // Asset packs a game loads while it runs (http "as" "pack"): checked as
 // on the desktop, their files handed to the page (http.rs httpPack).
 use gay_formats::package;
-#[path = "../../../src/packages/pack_check.rs"]
+#[path = "../../../crates/gay/src/packages/pack_check.rs"]
 mod pack_check;
 
 mod audio;
 mod fs;
 mod host;
 // The http effect's checks; `Http` and `send` are the desktop's.
-#[path = "../../../src/http.rs"]
+#[path = "../../../crates/gay/src/http.rs"]
 #[allow(dead_code)]
 mod engine_http;
 mod http;
 // The source effect's engine (#490): one set per game in engine.js.
-#[path = "../../../src/packages/plugin_sources.rs"]
+#[path = "../../../crates/gay/src/packages/plugin_sources.rs"]
 mod engine_sources;
 mod source;
 mod render;

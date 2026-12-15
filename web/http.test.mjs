@@ -1,6 +1,6 @@
 // node web/http.test.mjs: what web/http.js still does itself, sending
 // requests with fetch and keeping their answers for the next input. The
-// checks and answers are src/http.rs's (tested there, and by the sandbox
+// checks and answers are crates/gay/src/http.rs's (tested there, and by the sandbox
 // property tests); here they come from the engine's module, so this is
 // skipped when web/engine/pkg is not built (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
@@ -19,7 +19,7 @@ const has = (what, got, part) => {
   console.log(`FAIL ${what}\n  got  ${JSON.stringify(got)}\n  want something with ${JSON.stringify(part)}`);
 };
 
-// Uploads (src/http.rs upload_json): the picked File as the body, or FormData.
+// Uploads (crates/gay/src/http.rs upload_json): the picked File as the body, or FormData.
 {
   const files = { 'file-1-a': new File([new Uint8Array([7, 8])], 'cat.png', { type: 'image/png' }), 'file-2-b': new File(['hi'], 'notes') };
   const find = (h) => files[h];
@@ -90,7 +90,7 @@ check('image accept header', asked.at(-1).headers.accept, 'image/png,image/jpeg'
 has('no renderer, no image', (await send(m, { id: 't', post: false, url: 'https://h.dev/t.png', headers: [], timeout: 1, image: 'tile' }, imageFetch)).error, 'no renderer');
 
 // "as" "pack": the bytes go to the page's pack handler; the engine checks
-// them (httpPack, src/packages/pack_check.rs) and hands back the files to serve.
+// them (httpPack, crates/gay/src/packages/pack_check.rs) and hands back the files to serve.
 check('pack request', checked({ http: 'get', id: 'c', url: 'https://h.dev/c.gay', as: 'pack', name: 'note' }, ['h.dev']).request.pack, { game: false, hash: null, name: 'note' });
 check('game pack request', checked({ http: 'get', id: 'g', url: 'https://h.dev/g.gay', as: 'pack', name: 'farm', game: true }, ['h.dev']).request.pack, { game: true, hash: null, name: 'farm' });
 const gay = new Uint8Array(await readFile(new URL('../examples/server/cart-shelf/test/note.gay', import.meta.url)));

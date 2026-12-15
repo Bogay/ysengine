@@ -140,11 +140,11 @@ using it load.
 - `ysc.js` loads the ysc wasm module once per page; every game on it (the editor and
   each game it hosts) is its own instance, with its own names. `eval(source)` compiles
   and evaluates YS, and `call(name, ...args)` calls a function directly, which is what
-  the per-tick calls (`engine-start`, `engine-tick`, from `src/driver.ys`) use. The state
+  the per-tick calls (`engine-start`, `engine-tick`, from `crates/gay/src/driver.ys`) use. The state
   stays in the runtime between ticks, so only the input goes in and only the view and
   effects come out. `game.getState()` fetches the state.
-- `engine.js` follows `src/game/`: it loads `src/prelude.ys` (`serve.py` joins
-  `src/prelude/*.ys` into it) + `main.ys` + `src/driver.ys` into the runtime, then drives
+- `engine.js` follows `crates/gay/src/game/`: it loads `src/prelude.ys` (`serve.py` joins
+  `crates/gay/src/prelude/*.ys` into it) + `main.ys` + `crates/gay/src/driver.ys` into the runtime, then drives
   `init`, `update` and `view`. A tick that runs past 5 s stops with an error instead of
   freezing the tab. The rules it shares with the desktop come from `src/` in
   `web/engine` (`rules.rs`): the engine version and file formats, config `requires:`,
@@ -156,7 +156,7 @@ using it load.
   `serve.py`'s `/fs/` endpoints (GET, PUT and POST under `games/`, on 127.0.0.1 only),
   in a folder picked with the File System Access API (`game.useFolder(...)`), or in
   memory when neither is there. What they do is decided by the desktop's own code,
-  `src/data/fs_check.rs` compiled into `web/engine` (`web/engine/src/fs.rs`: path checks,
+  `crates/gay/src/data/fs_check.rs` compiled into `web/engine` (`web/engine/src/fs.rs`: path checks,
   `user://` routing, the YAML and JSON a write puts down, answers, errors, watches);
   `fs.js` only stores the files. `node web/fs.test.mjs` runs an in-memory folder
   through it.
@@ -223,7 +223,7 @@ so the page draws at the game's size there and lets the browser scale it up.
 `web/physics` builds the engine's physics (`crates/gay-physics`, Rapier 2D and 3D) for
 `wasm32-unknown-unknown` with the same wasm-bindgen as the renderer. `engine.js`
 loads it the first time a game returns a `physics` effect, steps it before each
-update and applies the effects after, as `src/game/` does. Rapier runs with
+update and applies the effects after, as `crates/gay/src/game/` does. Rapier runs with
 enhanced-determinism, so a game gives the same bodies in the browser as on the
 desktop: `games/tumble` ends 120 ticks bit for bit equal to `gay shot`.
 The build is 3.1 MB (about 1 MB gzipped). Without it, a game that uses physics
@@ -231,7 +231,7 @@ stops with an error.
 
 ## Hosted games
 
-`host.js` is the browser's `src/host.rs`. A game's `game` effects open other
+`host.js` is the browser's `crates/gay/src/host.rs`. A game's `game` effects open other
 games (see `docs/prelude/host.md`), each in its own ysc instance. Each one runs as a headless `Game` (`headless: true`: no canvas, no saves to
 `localStorage`, no title or fullscreen). Hosted games advance inside the
 hosting game's updates, as on the desktop, and never stall them: each game's

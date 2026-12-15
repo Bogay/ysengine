@@ -275,7 +275,7 @@ mod tests {
     fn the_list_is_the_preludes_widgets() {
         // Every public `defn ui-x:` whose first arity is `(ui id r ...)` and
         // doesn't just ask about a widget.
-        let src: String = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/prelude"))
+        let src: String = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../gay/src/prelude"))
             .unwrap()
             .map(|e| e.unwrap().path())
             .filter(|p| p.extension().is_some_and(|x| x == "ys"))

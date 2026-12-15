@@ -22,7 +22,7 @@ Milliseconds per tick, Linux x86_64 in a cloud container, libys 0.3.7:
 Before this change the engine sent the state into YS as a literal and read it back as
 JSON every tick. Parsing the literal costs about 20 µs per value, so 100 entities
 already overran a 60 Hz frame. Now the state stays in YS (`engine-current` in
-`src/driver.ys`) and only the input goes in, so the tick cost no longer depends on
+`crates/gay/src/driver.ys`) and only the input goes in, so the tick cost no longer depends on
 the size of the state.
 
 What is left:
@@ -188,7 +188,7 @@ dotimes [_ 1000]: clojure::math/sin(1)
 
 ## Load time
 
-On libys, loading the prelude (`src/prelude/*.ys`, about 260 KB of YS) took about 3 s on
+On libys, loading the prelude (`crates/gay/src/prelude/*.ys`, about 260 KB of YS) took about 3 s on
 the desktop and about 19 s in the browser, so until 0.3.0 the engine kept the compiled
 Clojure in a cache (`src/codecache.rs`, `web/codecache.js`, `gay prelude-clj`). ysc
 compiles the prelude in well under a second, so 0.3.0 removed the cache with libys.
@@ -213,7 +213,7 @@ process, so none of the costs above apply in the same way:
   with time travel on) directly with the input as a value (`Ys::call`), so the floor is
   about 0.02 ms instead of 3 to 4 ms.
 - **No JSON for the view.** The renderer (crates/gay-render/src/draw/) reads draw commands through a
-  small `Node` trait (crates/gay-render/src/node.rs), which ysc's own values implement (src/render/view.rs), so
+  small `Node` trait (crates/gay-render/src/node.rs), which ysc's own values implement (crates/gay/src/render/view.rs), so
   the view goes from `view` to triangles without becoming JSON on the desktop. Before
   this, turning the view into JSON and reading it back was about a third of the
   frame's view work: with 1000 rects, 0.30-0.38 ms `to_json` plus 0.23-0.38 ms
@@ -517,7 +517,7 @@ saves `profile.json` (the report, with `runtime: "ysc (browser)"`; its `memory` 
 `flame.folded` and `trace.json`; `game.profileStart()` and `game.profileStop()` do the same from
 script ([web/profile.js](../web/profile.js)). As on the desktop, places in the prelude name their
 module (`prelude/30-input.ys`), and the timeline has a `tick N` slice around each update's calls
-(`advance N` online). A page whose `src/prelude/` changed after its engine module was built keeps
+(`advance N` online). A page whose `crates/gay/src/prelude/` changed after its engine module was built keeps
 `prelude:LINE`, since the module's list of prelude files no longer matches.
 
 ## What takes the memory
@@ -822,7 +822,7 @@ allocator the same way. Driving the editor on `maze` with clicks
 and drags for 8 minutes now levels off at about 300 MB (about 215 kept states)
 instead of about 600 MB; idle, or with no history, it stays near 205 MB.
 
-The libys leak workarounds (`FORGET_STREAM` and `NO_CHUNKS` in `src/ys.rs`,
+The libys leak workarounds (`FORGET_STREAM` and `NO_CHUNKS` in `crates/gay/src/ys.rs`,
 `ysweb-nochunks` and `GOMEMLIMIT` in `web/ys-worker.js`) went with libys in 0.3.0.
 
 #### An hour, desktop and browser
