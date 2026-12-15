@@ -69,6 +69,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 mod builder;
+pub mod mesh_geometry;
 mod commands;
 mod geom;
 mod pick;

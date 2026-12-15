@@ -308,27 +308,8 @@ impl Textures for MeshFiles<'_> {
         if let Some(i) = self.meshes.iter().position(|m| m.0 == name) {
             return self.meshes[i].1.as_ref().map(|_| i as u32).map_err(Clone::clone);
         }
-        let r = match crate::mesh::builtin(name) {
-            Some(m) => Ok((m.bounds(), None)),
-            None => {
-                let has_ext = ["glb", "gltf", "obj"].iter().any(|e| name.to_ascii_lowercase().ends_with(&format!(".{e}")));
-                let files: Vec<String> = if has_ext { vec![name.to_string()] } else { ["glb", "gltf", "obj"].map(|e| format!("{name}.{e}")).to_vec() };
-                let read = &mut self.read;
-                let mut r = Err(format!("no mesh {name:?}: not built in, and no assets/{}", files.join(" or assets/")));
-                for f in &files {
-                    if read(f).is_err() && !has_ext {
-                        continue;
-                    }
-                    r = match crate::mesh::load_rigged(f, &mut |x: &str| read(x)) {
-                        Ok((m, rig)) => Ok((m.bounds(), rig)),
-                        Err(crate::mesh::LoadError::Pending(p)) => Err(format!("assets/{p} is still loading")),
-                        Err(crate::mesh::LoadError::Bad(e)) => Err(e),
-                    };
-                    break;
-                }
-                r
-            }
-        };
+        let r = super::mesh_geometry::load_named(name, &mut |f: &str| (self.read)(f)).map(|(m, rig)| (m.bounds(), rig));
+        let r = r.map_err(super::mesh_geometry::load_message);
         self.meshes.push((name.to_string(), r));
         let i = self.meshes.len() - 1;
         self.meshes[i].1.as_ref().map(|_| i as u32).map_err(Clone::clone)
@@ -355,8 +336,11 @@ impl Textures for MeshFiles<'_> {
     fn mesh_info(&mut self, ask: &Value) -> Result<Value, String> {
         let name = ask.get("mesh").and_then(Value::as_str).ok_or("pick mesh needs mesh: name")?;
         let id = self.mesh(name)?;
-        let (bounds, rig) = self.loaded(id)?;
-        mesh_info_of(rig.as_ref(), *bounds, ask)
+        let (bounds, rig) = self.meshes[id as usize].1.as_ref().map_err(Clone::clone)?;
+        let mut out = mesh_info_of(rig.as_ref(), *bounds, ask)?;
+        let (read, g) = (&mut self.read, super::mesh_geometry::load_named);
+        super::mesh_geometry::add(&mut out, ask, rig.as_ref(), || g(name, &mut |f: &str| read(f)).map(|m| m.0).map_err(super::mesh_geometry::load_message))?;
+        Ok(out)
     }
 }
 

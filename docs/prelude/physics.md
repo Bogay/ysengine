@@ -151,8 +151,8 @@ and the shape, in the same map:
 | `box` (default) | `size: [w h d]`, `round` |
 | `ball` | `radius` |
 | `capsule`, `cylinder`, `cone` | `radius`, `height` (along y) |
-| `hull` | `points: [[x y z] ...]`, convex hull |
-| `mesh` | `points` and `faces: [[i j k] ...]` (triangles), for fixed level geometry |
+| `hull` | `points: [[x y z] ...]`, convex hull (or `positions: [x y z ...]`, flat) |
+| `mesh` | `points` and `faces: [[i j k] ...]` (triangles), for fixed level geometry; or flat `positions` and `indices` as `mesh-make` takes them, so a mesh pick's [`geometry`](../3d.md#a-meshs-triangles) goes in with `merge` |
 
 and the material:
 
