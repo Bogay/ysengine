@@ -620,11 +620,8 @@ impl Game {
         Ok(game)
     }
 
-    /// The config of the game in `dir`, read by loading its code without
-    /// starting it (no init, no plugin programs): `gay bundle` names a
-    /// macOS app after it.
-    #[cfg(not(target_arch = "wasm32"))]
     /// [`Game::read_config`], with config() as it returned it.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn read_raw_config(dir: &Path) -> Result<(Config, Value)> {
         let mut game = Game::new(Box::new(crate::platform::Native), dir, 0, Saves::default(), Value::Null)?;
         game.load_source().context("loading game")?;
@@ -634,6 +631,10 @@ impl Game {
         }
     }
 
+    /// The config of the game in `dir`, read by loading its code without
+    /// starting it (no init, no plugin programs): `gay bundle` names a
+    /// macOS app after it.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn read_config(dir: &Path) -> Result<Config> {
         let mut game = Game::new(Box::new(crate::platform::Native), dir, 0, Saves::default(), Value::Null)?;
         game.load_source().context("loading game")?;
