@@ -1,4 +1,4 @@
-// Per-tick timing history, as src/frames.rs keeps it on the desktop: the
+// Per-tick timing history, as src/tools/frames.rs keeps it on the desktop: the
 // last KEEP ticks' tick-ms / ys-ms / frame-ms / gpu-ms, the spikes among
 // them, and the `frames` report section (docs/performance.md, For agents).
 
@@ -83,7 +83,7 @@ export class FrameHistory {
     };
   }
 
-  /** The `frames` report section, as src/frames.rs writes it. */
+  /** The `frames` report section, as src/tools/frames.rs writes it. */
   report() {
     const limit = this.frameLimit();
     const opt = (x) => (x == null ? null : round3(x));

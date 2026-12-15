@@ -1,5 +1,5 @@
 !ys-0
-# defshader-glsl cases (src/shader_glsl.rs). Shaders named bad-* must be
+# defshader-glsl cases (src/render/shader_glsl.rs). Shaders named bad-* must be
 # reported as errors without breaking the load.
 
 defshader-glsl solid: |

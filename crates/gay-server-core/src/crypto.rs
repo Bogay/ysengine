@@ -9,7 +9,7 @@
 //! - `{"random" {"bytes" n}}`: n random bytes as hex (at most 1024). The
 //!   host does this one, with its own source of randomness ([`random`]).
 //! - `{"jwt" {"keys" text "token" t "issuer" i "audience" a "now" secs}}`:
-//!   checks a login token as the relay does (src/auth.rs): `{"ok" true
+//!   checks a login token as the relay does (src/network/auth.rs): `{"ok" true
 //!   "account" {"id" .. "name" ..}}`, or `{"ok" false "error" why}` (with
 //!   `"keys" false` when the keys themselves can't be used).
 //! - `{"sign-jwt" {"key" text "claims" {..}}}`: a token signed with an

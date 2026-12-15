@@ -55,7 +55,7 @@ pub fn script_prelude() -> &'static str {
         let sp = crate::script::SCRIPT_PRELUDE;
         p.push_str(sp.strip_prefix("!ys-0\n").unwrap_or(sp));
         p.push('\n');
-        // src/script.rs and Script::start define these natively.
+        // src/tools/script.rs and Script::start define these natively.
         p.push_str("ARGV =: vector()\nARGS =: vector()\nENV =: hash-map()\nCWD =: ''\n");
         p.push_str("defn warn(& xs): nil\n");
         p.push_str("defn yaml/dump(data): str(data)\n");

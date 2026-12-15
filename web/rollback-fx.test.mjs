@@ -1,5 +1,5 @@
 // node web/rollback-fx.test.mjs: rollback sorts effects the way the desktop
-// does (src/net.rs fx_class, test every_effect_has_a_rollback_class, which
+// does (src/network/net.rs fx_class, test every_effect_has_a_rollback_class, which
 // has the same cases): state effects roll back with the frame, one-shots
 // play on a tick's first run, voices follow every run, and the rest wait
 // for the tick to settle.
@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { fxClass } from './engine.js';
 import { loadEngine } from './wasm.js';
 
-// Which sounds are voices is the engine module's to say (src/audio_rules.rs).
+// Which sounds are voices is the engine module's to say (src/desktop/audio_rules.rs).
 if (!existsSync(new URL('engine/pkg/gay_engine_web_bg.wasm', import.meta.url))) {
   console.log('skip: web/engine/pkg is not built');
   process.exit(0);

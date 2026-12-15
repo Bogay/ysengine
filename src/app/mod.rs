@@ -33,7 +33,7 @@ pub(crate) struct App {
     pub(crate) game: Game,
     pub(crate) instance: wgpu::Instance,
     pub(crate) win: Option<Win>,
-    /// The game's other windows (multi-window games, src/desk.rs).
+    /// The game's other windows (multi-window games, src/desktop/desk.rs).
     pub(crate) desk: desk::Desk,
     pub(crate) input: Input,
     pub(crate) gamepads: gamepad::Gamepads,
@@ -96,7 +96,7 @@ pub(crate) struct App {
     /// Draw problems already printed: each is printed once, not every frame.
     pub(crate) reported_draw: std::collections::HashSet<String>,
     /// A bundled game (started with no arguments): a YS error gets a
-    /// screen for players and a crash log (src/crash.rs).
+    /// screen for players and a crash log (src/desktop/crash.rs).
     pub(crate) bundled: bool,
     /// That screen, for the error being shown.
     pub(crate) player_error: Option<String>,

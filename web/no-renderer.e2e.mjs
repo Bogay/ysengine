@@ -5,7 +5,7 @@
 //     the REPL and the editor each show the "can't draw" message in place of
 //     the canvas, with the browser's reason under it, and start no game;
 //   - with them on, the player page draws pong on wgpu and answers a pick
-//     through the renderer (src/draw/), with no Canvas 2D left to fall to.
+//     through the renderer (src/render/draw/), with no Canvas 2D left to fall to.
 // Needs web/engine/pkg (scripts/build-web.sh).
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';

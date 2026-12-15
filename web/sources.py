@@ -8,12 +8,12 @@ import re
 PACKAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'plugins')
 
 # In config `requires:`, every folder in the game's plugins/ (the editor;
-# src/plugin_manifest.rs ALL_LOCAL).
+# src/packages/plugin_manifest.rs ALL_LOCAL).
 ALL_LOCAL = 'plugins/*'
 
 
 def requires_in_source(text):
-    """The names in one-line `requires: [a, b]` lists (src/plugin_manifest.rs
+    """The names in one-line `requires: [a, b]` lists (src/packages/plugin_manifest.rs
     requires_in_source), not in comment lines."""
     out = []
     for line in text.splitlines():
@@ -26,7 +26,7 @@ def requires_in_source(text):
 
 def short_name(name):
     """A plugin's short name from a name or full id (bogay.dev/trail: trail),
-    as src/plugin_manifest.rs short_name."""
+    as src/packages/plugin_manifest.rs short_name."""
     d, slash, n = name.partition('/')
     return n if slash and '.' in d else name
 
@@ -64,7 +64,7 @@ def own_plugins(game_dir):
 
 def wanted_plugins(game_dir):
     """The plugins a game loads, (its own folders, built-in), each sorted
-    (src/plugin_manifest.rs wanted): those config `requires:` in its main.ys
+    (src/packages/plugin_manifest.rs wanted): those config `requires:` in its main.ys
     names, and what they require in their plugin.yaml. A folder of the
     game's own stands in for the built-in of its name; one nothing
     requires isn't loaded."""
@@ -128,7 +128,7 @@ SCENE_KINDS = ('scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'
 
 
 def game_packs(game_dir):
-    """The game's plugins, for pack:// addresses (src/packs.rs all): each
+    """The game's plugins, for pack:// addresses (src/packages/packs.rs all): each
     plugins/<name>/ folder it requires, then the built-in plugins it
     requires, as (name, folder, path relative to the game folder as the page
     asks for it)."""
@@ -155,7 +155,7 @@ def game_scenes(game_dir):
     out = {kind: yaml_texts(os.path.join(game_dir, kind)) for kind in SCENE_KINDS + ('lang',)}
     # data/*.yaml and .yml: the page parses them into env.data (web/engine.js).
     # Keyed by file name, not stem, so cards.yaml next to cards.yml reaches the
-    # page as two files (an error there, as in src/save.rs read_data).
+    # page as two files (an error there, as in src/data/save.rs read_data).
     dd = os.path.join(game_dir, 'data')
     out['data'] = {f: open(os.path.join(dd, f), encoding='utf-8').read()
                    for f in (sorted(os.listdir(dd)) if os.path.isdir(dd) else []) if f.endswith(('.yaml', '.yml'))}
@@ -184,7 +184,7 @@ def game_scenes(game_dir):
     return {'yaml': out}
 
 
-# Folders a web export leaves out of files.json (src/bundle.rs web): the
+# Folders a web export leaves out of files.json (src/packages/bundle.rs web): the
 # player's own (saves/, user/) and what a game doesn't read while it runs.
 NOT_SHIPPED = ('saves', 'user', 'tests', 'out')
 # The export's own files in game/, which take the place of the game's.
@@ -193,7 +193,7 @@ EXPORT_FILES = ('data.json', 'scenes.json', 'sources.json', 'files.json')
 
 def game_files(game_dir):
     """[[path, size]] of the game folder's files a web export ships and lists
-    in files.json, sorted (src/bundle.rs game_files); no dotfiles."""
+    in files.json, sorted (src/packages/bundle.rs game_files); no dotfiles."""
     out = []
     for root, dirs, files in os.walk(game_dir):
         rel = os.path.relpath(root, game_dir)

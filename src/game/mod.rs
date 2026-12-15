@@ -88,7 +88,7 @@ pub const MAX_ROLLBACK_WINDOW: u64 = 60;
 pub struct Config {
     pub title: String,
     /// The system's name for the game (`app-id`, or one made from the
-    /// title): its notifications' sender on Windows (src/notify/).
+    /// title): its notifications' sender on Windows (src/desktop/notify/).
     pub app_id: String,
     /// `id`: the game's full name, `<domain>/<name>` (a game package's
     /// signer and name to launchers; docs/sharing.md, "Game packages").
@@ -157,7 +157,7 @@ pub struct Config {
     /// set). None: fixed seats, the default.
     pub open_seats: Option<usize>,
     /// `fonts` entries like `{name: mono, fallback: [huninn]}`: the fonts
-    /// that draw what a font lacks (src/fonts.rs fallbacks).
+    /// that draw what a font lacks (src/render/fonts.rs fallbacks).
     pub font_fallbacks: crate::fonts::Fallbacks,
 }
 
@@ -400,7 +400,7 @@ pub fn tick_rate_effect(e: &Value) -> Option<Option<u32>> {
 pub struct Game {
     ys: Ys,
     /// The machine's side: the game's files, the clock, how `http` requests
-    /// go out, where saves go (src/platform.rs). The core reads no files
+    /// go out, where saves go (src/desktop/platform.rs). The core reads no files
     /// and reads no clock itself.
     platform: Box<dyn Platform>,
     ysc_keys: YscKeyCache,
@@ -410,7 +410,7 @@ pub struct Game {
     /// The built-in plugins the game loaded (`requires:`), from the last load.
     packages: Vec<String>,
     /// Config `assets: {override: ...}`: package files the game replaces
-    /// (src/pack_override.rs), from the last config().
+    /// (src/packages/pack_override.rs), from the last config().
     pack_overrides: crate::pack_override::Overrides,
     /// The game's source files and plugin manifests and their modification
     /// times when last loaded (see `watched`), to notice edits for hot reload.
@@ -452,7 +452,7 @@ pub struct Game {
     pub history: usize,
     /// Optional byte budget for `engine-kept` on ysc (0: no byte cap).
     pub history_bytes: usize,
-    /// The memory profiler's samples (src/memprof.rs), taken after updates
+    /// The memory profiler's samples (src/tools/memprof.rs), taken after updates
     /// while it is on.
     pub mem: crate::memprof::Watch,
     /// Ids of the kept states, oldest first.
@@ -547,7 +547,7 @@ pub struct Game {
     locale_choice: Option<String>,
     /// engine-lang was set since the prelude last loaded.
     lang_set: bool,
-    /// The folder `fs` effects work in (see src/files.rs). Read-only until
+    /// The folder `fs` effects work in (see src/data/files.rs). Read-only until
     /// `run` or `edit` makes it writable.
     pub files: crate::files::Files,
     /// The last update's (or init's) `fs` effects, answered in the next
@@ -566,16 +566,16 @@ pub struct Game {
     /// The game's `http` requests (src/http.rs): sent only when `http.live`
     /// (an interactive run), answered in a later input as input.http.
     pub http: crate::http::Http,
-    /// The game's `source` effects (src/plugin_sources.rs, #490): called
+    /// The game's `source` effects (src/packages/plugin_sources.rs, #490): called
     /// only when `sources.mode` is live (an interactive run), answered in a
     /// later input as input.sources.
     pub sources: crate::plugin_sources::Sources,
-    /// The game's `notify` effects (src/notify/): system notifications,
+    /// The game's `notify` effects (src/desktop/notify/): system notifications,
     /// shown only when `notify.mode` is live; `ask` is answered in a later
     /// input as input.notify.
     pub notify: crate::notify::Notify,
     /// The save and open dialogs of `fs` `save-as`, `offer` and `open-file`
-    /// (src/dialogs.rs), whose answers come in a later input's fs.
+    /// (src/desktop/dialogs.rs), whose answers come in a later input's fs.
     dialogs: crate::dialogs::Dialogs,
     /// An interactive run with no data folder: its secrets last until the
     /// game closes (said once, at the first `secret` effect).

@@ -1,5 +1,5 @@
 // node web/fallback-font.test.mjs: the font-fallback effect's styles and the
-// CJK cell table (web/fallback-font.js), which must match src/fonts.rs
+// CJK cell table (web/fallback-font.js), which must match src/render/fonts.rs
 // cell_advance and src/prelude/75-text.ys text-impl-cell.
 import { cellAdvance, fallbackStyle, styleOfLocale } from './fallback-font.js';
 
@@ -28,7 +28,7 @@ const edges = [
   0x30000, 0x3fffd,
 ];
 const got = edges.flatMap((e) => [e - 1, e, e + 1]).map((n) => cellAdvance(String.fromCodePoint(n)));
-// The ranges as src/fonts.rs cell_advance lists them.
+// The ranges as src/render/fonts.rs cell_advance lists them.
 const ranges = [
   [0x1100, 0x115f, 1], [0x2e80, 0x303e, 1], [0x3041, 0x33ff, 1], [0x3400, 0x4dbf, 1], [0x4e00, 0x9fff, 1],
   [0xa960, 0xa97f, 1], [0xac00, 0xd7a3, 1], [0xf900, 0xfaff, 1], [0xfe10, 0xfe19, 1], [0xfe30, 0xfe6f, 1],

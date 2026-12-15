@@ -1,5 +1,5 @@
-//! The multiplayer protocol for web/net.js: src/netcode.rs (and the wire
-//! format, src/wire.rs) compiled unchanged, so a browser player follows the
+//! The multiplayer protocol for web/net.js: src/network/netcode.rs (and the wire
+//! format, src/network/wire.rs) compiled unchanged, so a browser player follows the
 //! same rules as a desktop one. The page keeps only the sockets (WebSocket,
 //! WebTransport) and localStorage.
 //!
@@ -127,7 +127,7 @@ pub fn hello(room: &str, game: &str, players: u32, delay: f64, url: &str, runtim
 pub fn packs_text(lock: &str, loaded_json: Option<String>) -> String {
     let Ok(v) = crate::load::load::<crate::load::Yaml>(lock) else { return String::new() };
     let Some(m) = v.0.get("packages").and_then(Value::as_object) else { return String::new() };
-    // Only the plugins the game loads (src/package.rs Lock::id_of), when given.
+    // Only the plugins the game loads (src/packages/package.rs Lock::id_of), when given.
     let loaded: Option<Vec<String>> = loaded_json.and_then(|j| serde_json::from_str(&j).ok());
     let on = |n: &String| loaded.as_ref().is_none_or(|l| l.contains(n));
     netcode::packs_text(m.iter().filter(|(n, _)| on(n)).filter_map(|(n, e)| Some((n.as_str(), e.get("hash")?.as_str()?))))

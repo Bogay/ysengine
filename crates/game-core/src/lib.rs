@@ -4,30 +4,30 @@
 //! the browser can later run the same game loop as the desktop (G2).
 //!
 //! The core does no IO of its own: files, the clock and the network are the
-//! platform's (src/platform.rs). Natively that is `platform::Native`; here
+//! platform's (src/desktop/platform.rs). Natively that is `platform::Native`; here
 //! nothing provides one yet.
 
 #![allow(dead_code, unused_imports)]
 
-#[path = "../../../src/atlas.rs"]
+#[path = "../../../src/render/atlas.rs"]
 mod atlas;
-#[path = "../../../src/audio.rs"]
+#[path = "../../../src/desktop/audio.rs"]
 mod audio;
-#[path = "../../../src/audio_rules.rs"]
+#[path = "../../../src/desktop/audio_rules.rs"]
 mod audio_rules;
 #[path = "../../../src/capabilities.rs"]
 mod capabilities;
 #[path = "../../../src/config_keys.rs"]
 mod config_keys;
-#[path = "../../../src/dialogs.rs"]
+#[path = "../../../src/desktop/dialogs.rs"]
 mod dialogs;
-#[path = "../../../src/draw/mod.rs"]
+#[path = "../../../src/render/draw/mod.rs"]
 mod draw;
-#[path = "../../../src/files.rs"]
+#[path = "../../../src/data/files.rs"]
 mod files;
-#[path = "../../../src/fs_check.rs"]
+#[path = "../../../src/data/fs_check.rs"]
 mod fs_check;
-#[path = "../../../src/fonts.rs"]
+#[path = "../../../src/render/fonts.rs"]
 mod fonts;
 #[path = "../../../src/game/mod.rs"]
 pub mod game;
@@ -35,37 +35,37 @@ pub mod game;
 mod http;
 #[path = "../../../src/input.rs"]
 pub mod input;
-#[path = "../../../src/load.rs"]
+#[path = "../../../src/data/load.rs"]
 mod load;
-#[path = "../../../src/load_media.rs"]
+#[path = "../../../src/data/load_media.rs"]
 mod load_media;
-#[path = "../../../src/memprof.rs"]
+#[path = "../../../src/tools/memprof.rs"]
 mod memprof;
-#[path = "../../../src/mesh.rs"]
+#[path = "../../../src/render/mesh.rs"]
 mod mesh;
-#[path = "../../../src/node.rs"]
+#[path = "../../../src/render/node.rs"]
 mod node;
-#[path = "../../../src/notify/mod.rs"]
+#[path = "../../../src/desktop/notify/mod.rs"]
 mod notify;
-#[path = "../../../src/pack_exports.rs"]
+#[path = "../../../src/packages/pack_exports.rs"]
 mod pack_exports;
-#[path = "../../../src/pack_override.rs"]
+#[path = "../../../src/packages/pack_override.rs"]
 mod pack_override;
-#[path = "../../../src/packs.rs"]
+#[path = "../../../src/packages/packs.rs"]
 mod packs;
 #[path = "../../../src/physics/mod.rs"]
 mod physics;
-#[path = "../../../src/platform.rs"]
+#[path = "../../../src/desktop/platform.rs"]
 pub mod platform;
-#[path = "../../../src/plugin_manifest.rs"]
+#[path = "../../../src/packages/plugin_manifest.rs"]
 mod plugin_manifest;
-#[path = "../../../src/plugin_sources.rs"]
+#[path = "../../../src/packages/plugin_sources.rs"]
 mod plugin_sources;
-#[path = "../../../src/profiler.rs"]
+#[path = "../../../src/tools/profiler.rs"]
 mod profiler;
-#[path = "../../../src/save.rs"]
+#[path = "../../../src/data/save.rs"]
 mod save;
-#[path = "../../../src/save_slot.rs"]
+#[path = "../../../src/data/save_slot.rs"]
 mod save_slot;
 #[path = "../../../src/scenes.rs"]
 mod scenes;
@@ -73,15 +73,15 @@ mod scenes;
 mod sources;
 #[path = "../../../src/version.rs"]
 mod version;
-#[path = "../../../src/view.rs"]
+#[path = "../../../src/render/view.rs"]
 mod view;
-#[path = "../../../src/yaml_fns.rs"]
+#[path = "../../../src/data/yaml_fns.rs"]
 mod yaml_fns;
-#[path = "../../../src/yaml_out.rs"]
+#[path = "../../../src/data/yaml_out.rs"]
 mod yaml_out;
 #[path = "../../../src/ys.rs"]
 mod ys;
 #[path = "../../../src/ysc_backend.rs"]
 mod ysc_backend;
-#[path = "../../../src/window_looks.rs"]
+#[path = "../../../src/desktop/window_looks.rs"]
 mod window_looks;

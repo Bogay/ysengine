@@ -98,7 +98,7 @@ fn text_of<'a>(f: &str, v: &'a Value) -> R<&'a str> {
 }
 
 /// Read a story IR: the outside-input parser for `story/*.ir.json`
-/// (src/load.rs `InputKind::Story`, fuzzed by crates/fuzz-cases).
+/// (src/data/load.rs `InputKind::Story`, fuzzed by crates/fuzz-cases).
 #[allow(clippy::disallowed_methods)]
 pub fn parse(text: &str) -> Result<Ir, String> {
     let ir: Result<Ir, _> = serde_json::from_str(text);

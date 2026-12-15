@@ -106,7 +106,7 @@ defn parse-limit(text):
       when (n >= 1) && (n <= MAX-LIMIT): n
 
 # Characters a name can't have: control characters, and the invisible and
-# text-direction ones that let one name pose as another (as src/auth.rs).
+# text-direction ones that let one name pose as another (as src/network/auth.rs).
 HIDDEN =: re-pattern("[\\p{Cc}\\x{200B}-\\x{200F}\\x{202A}-\\x{202E}\\x{2060}-\\x{2069}\\x{FEFF}]")
 
 # A name as everyone sees it: hidden characters gone, trimmed, at most max

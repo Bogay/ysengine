@@ -3,10 +3,10 @@ name = "gay-fuzz-cases"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "One fuzz case per kind of outside input (src/load.rs InputKind), shared by the cargo-fuzz targets in fuzz/ and stable tests."
+description = "One fuzz case per kind of outside input (src/data/load.rs InputKind), shared by the cargo-fuzz targets in fuzz/ and stable tests."
 
 # Its own tests are in tests/: the engine files it includes with #[path]
-# (src/relay.rs and others) have unit tests that only build in the engine.
+# (src/network/relay.rs and others) have unit tests that only build in the engine.
 [lib]
 test = false
 doctest = false
@@ -15,7 +15,7 @@ doctest = false
 anyhow = "1"
 thiserror = "2"
 serde_json = { version = "1", features = ["float_roundtrip"] }
-# src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
+# src/data/load.rs reads a file's maps in their order (`"ordered" true`, #494).
 serde = "1"
 serde_yaml_ng = "0.10"
 stacker = "0.1"
@@ -29,8 +29,8 @@ gay-wasm = { path = "../gay-wasm" }
 gay-guest = { path = "../gay-guest" }
 gay-guest-abi = { path = "../gay-guest-abi" }
 wasmi = { version = "2", default-features = false, features = ["std"] }
-# What the included engine files need (src/auth.rs, src/mesh.rs, src/fonts.rs,
-# src/load_media.rs), with the engine's versions.
+# What the included engine files need (src/network/auth.rs, src/render/mesh.rs, src/render/fonts.rs,
+# src/data/load_media.rs), with the engine's versions.
 ab_glyph = "0.2"
 ttf-parser = "0.25"
 base64 = "0.22"
@@ -39,7 +39,7 @@ ed25519-dalek = { version = "2", default-features = false, features = ["std", "f
 hmac = "0.12"
 image = { version = "0.25", default-features = false, features = ["png", "gif", "jpeg"] }
 sha2 = "0.10"
-# Package archives (src/load_archive.rs).
+# Package archives (src/data/load_archive.rs).
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
@@ -48,5 +48,5 @@ rodio = { version = "0.23", default-features = false, features = ["wav", "vorbis
 
 [features]
 default = ["audio"]
-# src/load_media.rs decodes sounds only with it, as in the engine.
+# src/data/load_media.rs decodes sounds only with it, as in the engine.
 audio = []

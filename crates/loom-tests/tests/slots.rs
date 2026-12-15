@@ -1,4 +1,4 @@
-//! The relay's connection count (src/slots.rs): the accept loop takes a
+//! The relay's connection count (src/network/slots.rs): the accept loop takes a
 //! slot per connection while connection threads drop theirs. In every
 //! interleaving loom tries, the limits hold, a refusal is only ever given
 //! when the limit was really reached, and once every slot is dropped the

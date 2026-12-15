@@ -70,7 +70,7 @@ impl Game {
         if settled { self.send_online_http(fx) } else { fx }
     }
 
-    /// Take the `source` effects among fx (src/plugin_sources.rs); returns
+    /// Take the `source` effects among fx (src/packages/plugin_sources.rs); returns
     /// the rest. Online games don't call sources (each machine would get its
     /// own answer at its own tick): they are dropped.
     pub(super) fn take_sources(&mut self, fx: Vec<Value>) -> Vec<Value> {
@@ -84,7 +84,7 @@ impl Game {
         rest
     }
 
-    /// Take the `notify` effects among fx (src/notify/); returns the rest.
+    /// Take the `notify` effects among fx (src/desktop/notify/); returns the rest.
     /// Online games drop them: every machine runs every player's update.
     pub(super) fn take_notify(&mut self, fx: Vec<Value>) -> Vec<Value> {
         if self.net.is_null() {
@@ -98,7 +98,7 @@ impl Game {
     }
 
     /// Keep the secrets of the `secret` effects among fx (src/http.rs,
-    /// src/secrets.rs); returns the rest. Only an interactive run keeps them:
+    /// src/data/secrets.rs); returns the rest. Only an interactive run keeps them:
     /// a replay, `shot` or `test` runs the effects without touching the
     /// player's store, and online games have none.
     pub(super) fn take_secrets(&mut self, fx: Vec<Value>) -> Vec<Value> {
@@ -136,7 +136,7 @@ impl Game {
     }
 
     /// An interactive run: the game's secrets are kept in `store`
-    /// (src/secrets.rs; None: in memory, until the game closes).
+    /// (src/data/secrets.rs; None: in memory, until the game closes).
     pub fn use_secrets(&mut self, store: Option<Box<dyn crate::http::SecretStore>>) {
         match store {
             Some(s) => self.http.secrets = s,
@@ -237,7 +237,7 @@ impl Game {
     }
 
     /// `answer_fs`, reading canvases back with `canvases` for a `write` or
-    /// `save-as` of a canvas (src/gpu/ `canvas_png`).
+    /// `save-as` of a canvas (src/render/gpu/ `canvas_png`).
     pub fn answer_fs_with(&mut self, input: &mut Value, canvases: &mut crate::files::CanvasPng<'_>) {
         if (self.fs_requests.is_empty() && self.fs_events.is_empty()) || !input.is_object() {
             return;
