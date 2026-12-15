@@ -50,12 +50,12 @@ scripts/check.sh --full    # also every game and the editor, debug-checked Rust 
   change adds a file format, message or answer the engine reads, the parse guard and
   `cargo test -p gay-fuzz-cases` say what it still needs (an `InputKind`, a case, a target).
 - The kani and miri steps are `skip` without Kani (`cargo install --locked kani-verifier &&
-  cargo kani setup`) or nightly's miri component; `scripts/kani.sh` and `scripts/miri.sh`
-  install them. A failed proof prints its failed checks; the full output is in `out/kani/`.
+  cargo kani setup`) or nightly's miri component; `just kani` and `just miri`
+  install them. A failed proof prints its failed checks in `out/check/kani.log`.
 - The browser e2e step needs `web/engine/pkg` (`scripts/build-web.sh engine`) and Playwright;
   it is reported as `skip` without them. Build the package when the change touches `web/`.
 - When the change is on a hot path (`src/game/`, `src/driver.ys`, `src/draw/`,
-  `src/prelude/`, `web/engine.js`), also run `scripts/perf.sh` and report any slowdown.
+  `src/prelude/`, `web/engine.js`), also run `just perf` and report any slowdown.
 
 ## 3. See the change working
 

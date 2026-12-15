@@ -1218,7 +1218,7 @@ nothing in the engine changes:
 ```bash
 git clone https://github.com/Bogay/ysengine && cd ysengine && git checkout REV
 export GAY_PLUGINS=../my-app/my-plugins                 # the gay-extra crate's folder
-scripts/build.sh                                        # the engine (just build)
+just build                                              # the engine
 scripts/build-web.sh engine                             # the browser's module
 cargo install --path . $(scripts/plugins.sh)            # or install it
 cargo test $(scripts/plugins.sh)                        # any cargo command

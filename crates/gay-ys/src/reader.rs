@@ -437,7 +437,7 @@ pub fn read_all_with_positions(src: &str, file: u32) -> R<(Vec<Value>, Positions
     Ok((out, pos))
 }
 
-/// Kani proofs (`cargo kani -p gay-ys`, scripts/kani.sh): for every input up
+/// Kani proofs (`cargo kani -p gay-ys`, `just kani`): for every input up
 /// to a few bytes, string reading never panics.
 #[cfg(kani)]
 mod proofs {

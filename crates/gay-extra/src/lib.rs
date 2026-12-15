@@ -8,7 +8,7 @@
 //! (scripts/plugins.sh prints the flag):
 //!
 //! ```text
-//! GAY_PLUGINS=../my-plugins scripts/build.sh
+//! GAY_PLUGINS=../my-plugins just build
 //! cargo install --path . $(GAY_PLUGINS=../my-plugins scripts/plugins.sh)
 //! ```
 //!

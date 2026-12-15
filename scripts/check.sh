@@ -296,22 +296,22 @@ if [ $full = 1 ]; then
 fi
 
 # --- Proofs and undefined behaviour (only with --full) -------------------------
-# Kani proofs (scripts/kani.sh, about a minute) and Miri on the code around
-# ysc's unsafe allocator (scripts/miri.sh, about a minute).
+# Kani proofs (just kani, about a minute) and Miri on the code around
+# ysc's unsafe allocator (just miri, about a minute).
 if [ $full = 1 ]; then
   if cargo kani --version >/dev/null 2>&1; then
-    step kani scripts/kani.sh
+    step kani cargo kani -p gay-ys --lib --output-format terse
   else
-    skip kani "needs Kani (cargo install --locked kani-verifier && cargo kani setup)"
+    skip kani "needs Kani (just kani installs it)"
   fi
   if rustup run nightly cargo miri --version >/dev/null 2>&1; then
-    step miri scripts/miri.sh
+    step miri cargo +nightly miri test -p gay-ys --test miri
   else
-    skip miri "needs nightly with miri (rustup +nightly component add miri)"
+    skip miri "needs nightly with miri (just miri installs it)"
   fi
   # The relay's connection count under every thread interleaving (loom, a
   # few seconds after its first build in target/loom).
-  step loom scripts/loom.sh
+  step loom env RUSTFLAGS="--cfg loom" CARGO_TARGET_DIR=target/loom cargo test --release -p gay-loom-tests
   # The secret effect's keychain on a real Secret Service (gnome-keyring in a
   # private D-Bus session): no bus, locked, unlocked (about 30 s).
   if command -v gnome-keyring-daemon >/dev/null && command -v secret-tool >/dev/null; then
