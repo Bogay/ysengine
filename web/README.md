@@ -40,7 +40,7 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
   folder); another site must allow it (CORS). A game folder opened by URL that `bundle --web` made
 has its scenes already parsed (its `scenes.json`); the scene files you edit are parsed in the page
 and go over them. **Open a .zip** takes a game's folder as a `.zip` (or `.gay`, `.tgz`), read by the
-engine's own archive reader (`src/data/load_archive.rs` in the wasm module, `unpackArchive`, with its
+engine's own archive reader (`crates/gay-formats/src/load_archive.rs` in the wasm module, `unpackArchive`, with its
 caps and path checks; one folder around everything comes off). Its files, images and sounds too,
 are all the project's own, kept in IndexedDB; the game gets its binary files as blob: URLs
 (`Game.fileUrls`, and `hostFileUrls` for Scene mode's game). **Download .zip** saves the files with your
@@ -104,13 +104,13 @@ are all the project's own, kept in IndexedDB; the game gets its binary files as 
   `:profile` starts the profiler; `:profile stop` saves `profile.json`, `flame.folded`
   (open it at speedscope.app) and `trace.json` (ui.perfetto.dev) (docs/performance.md).
 - **Sound.** `sound` and `music` effects play through WebAudio (`web/audio.js`),
-  by the desktop's rules (`src/desktop/audio_rules.rs`, in the engine's wasm module).
+  by the desktop's rules (`crates/gay-formats/src/audio_rules.rs`, in the engine's wasm module).
   Browsers only allow audio after a click or key press on the page, so sounds
   before that are dropped, and music and loops start on the first press.
 - **Online play.** The player page joins a room on a `gay serve` relay with
   `play.html?net=ws://HOST:7878/ROOM#pong` (`&players=N&delay=N` for the first player in the room; `&netcode=rollback` plays rollback whatever the
   game's `netcode` config says, for tests).
-  The protocol is the desktop's own code: `src/network/netcode.rs` and `src/network/wire.rs`, compiled into the
+  The protocol is the desktop's own code: `crates/gay-formats/src/netcode.rs` and `crates/gay-formats/src/wire.rs`, compiled into the
   engine's module (`web/engine/src/net.rs`); `web/net.js` only holds the sockets and localStorage,
   so browser and desktop players can share a room. See `docs/multiplayer.md`.
 - **Games.** `hello` (the smallest game) and `snake` are written as REPL
@@ -133,7 +133,7 @@ page (studio.js, engine.js)
 ```
 
 `web/engine` compiles the engine's own Rust (crates/gay-ys-host, src/render/draw/, src/render/gpu/,
-src/data/yaml_out.rs, ...) unchanged into one module of 7.6 MB (2.3 MB gzipped), which
+crates/gay-formats/src/yaml_out.rs, ...) unchanged into one module of 7.6 MB (2.3 MB gzipped), which
 every page loads once. Physics (`web/physics`) is a second module that only games
 using it load.
 
@@ -220,7 +220,7 @@ so the page draws at the game's size there and lets the browser scale it up.
 
 ## Physics
 
-`web/physics` builds the engine's physics (`src/physics`, Rapier 2D and 3D) for
+`web/physics` builds the engine's physics (`crates/gay-physics`, Rapier 2D and 3D) for
 `wasm32-unknown-unknown` with the same wasm-bindgen as the renderer. `engine.js`
 loads it the first time a game returns a `physics` effect, steps it before each
 update and applies the effects after, as `src/game/` does. Rapier runs with

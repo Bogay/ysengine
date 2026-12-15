@@ -31,7 +31,7 @@
 //!   again, at most [`MAX_STARTS`] times a minute.
 //! - A call waits at most [`CALL_TIMEOUT`] for its answer.
 //! - Only programs in the game's own `plugins/` run, and `run:` names a
-//!   program on PATH or one inside the plugin's folder (src/packages/plugin_manifest.rs
+//!   program on PATH or one inside the plugin's folder (crates/gay-formats/src/plugin_manifest.rs
 //!   `source_of`). Sandboxing is future work.
 
 use crate::load::{load, SourceLine};

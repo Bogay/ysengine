@@ -1,5 +1,5 @@
 // node web/net.test.mjs: web/net.js on the engine's wasm module. The
-// protocol itself is src/network/netcode.rs, tested by `cargo test` (netcode::); this
+// protocol itself is crates/gay-formats/src/netcode.rs, tested by `cargo test` (netcode::); this
 // checks the bridge to it: that the page's calls reach the same code with
 // the same values and get the same answers back. It runs the shared
 // rollback vectors (tests/net/rollback-vectors.yaml, also run by cargo test
@@ -96,7 +96,7 @@ const d = net.packInputs(entries, 1, net.DATAGRAM_BYTES);
 check('a datagram', same(net.unpackInputs(net.decode(d)), entries.map(([tick, input]) => ({ input, player: 1, tick, type: 'input' }))));
 check('too big, none', net.packInputs([[1, { text: 'x'.repeat(2000) }]], null, net.DATAGRAM_BYTES) === null);
 
-// The desync check's hash batches (as src/network/netcode.rs hashes_go_out_in_batches).
+// The desync check's hash batches (as crates/gay-formats/src/netcode.rs hashes_go_out_in_batches).
 const b = new net.HashBatch();
 const sent = [];
 for (let t = 1; t <= 25; t++) sent.push(...b.push(t, t * 3, 1, net.HASH_BATCH));
@@ -159,7 +159,7 @@ const joined = lobby.poll();
 check('the lobby hands over the started room', joined?.me === 1 && joined.start.seed === 7);
 check('the input after start stays for the game', same(client.drain(), [{ type: 'input', player: 0, tick: 4, input: {} }]));
 // The lobby's list carries the package id, so the relay leaves out rooms
-// with other packages (src/network/relay.rs rooms_message).
+// with other packages (crates/gay-formats/src/relay.rs rooms_message).
 const listed = [];
 lobby.lister = new net.NetClient({ readyState: 1, send(s) { listed.push(s); }, close() {} });
 lobby.list();

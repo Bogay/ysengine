@@ -68,7 +68,7 @@ use wtransport::tls::Sha256Digest;
 use wtransport::{ClientConfig, Connection, Endpoint, Identity, ServerConfig};
 
 // The datagrams themselves (packing inputs, reading them back) are
-// src/network/netcode.rs's, which the browser shares.
+// crates/gay-formats/src/netcode.rs's, which the browser shares.
 pub use crate::netcode::{entries, pack, unpack, DATAGRAM_BYTES, REPEAT};
 
 /// How long opening a session and attaching may take.

@@ -1378,7 +1378,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 problems.push(p.json());
             }
             // The game's own plugins' public names, against the prefixes
-            // the host passes in (src/packages/plugin_manifest.rs `prefixes`).
+            // the host passes in (crates/gay-formats/src/plugin_manifest.rs `prefixes`).
             if let Some(Json::Object(pre)) = req.get("plugin-prefixes") {
                 for (path, text) in sources {
                     let Some((plugin, _)) = path.strip_prefix("plugins/").and_then(|r| r.split_once('/')) else { continue };
@@ -1464,7 +1464,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                     problems.push(j);
                 }
                 // The keys the engine reads, which the host passes in
-                // (src/config_keys.rs on the desktop).
+                // (crates/gay-formats/src/config_keys.rs on the desktop).
                 if let Some(known) = req.get("config-keys").and_then(Json::as_array) {
                     let known: Vec<String> = known.iter().filter_map(Json::as_str).map(str::to_string).collect();
                     let level = config.level(path, "unknown-config-key");

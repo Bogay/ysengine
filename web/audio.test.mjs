@@ -1,7 +1,7 @@
 // node web/audio.test.mjs: what web/audio.js still does itself, carrying out
 // the rules' commands with Web Audio (a fake one here): voices that wait for
 // a key press, fades, live steering, stops, crossfades, missing files. The
-// rules are src/desktop/audio_rules.rs's (tested there); here they come from the
+// rules are crates/gay-formats/src/audio_rules.rs's (tested there); here they come from the
 // engine's module, so this is skipped when web/engine/pkg is not built
 // (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
@@ -137,7 +137,7 @@ a.effect({ music: null });
 check('no music, no input.music', a.music() === null);
 
 // `at`: placed on the context's clock from the tick's nominal time, a fixed
-// latency ahead (src/desktop/audio_rules.rs Timeline), while other sounds start at once.
+// latency ahead (crates/gay-formats/src/audio_rules.rs Timeline), while other sounds start at once.
 fakeCtx.currentTime = 20;
 a.effect({ sound: 'kick', at: 0.01 }, false, false, 2);
 fakeCtx.currentTime = 20.13; // the next step's tick ran a little late

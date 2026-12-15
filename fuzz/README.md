@@ -3,11 +3,11 @@
 Everything the engine reads from outside (YS source, game files, saves, `fs`
 reads, HTTP answers, relay messages, tokens, assets, rich text...) should
 only ever give an error, never a panic, a hang or a wrong answer. Each kind is
-one variant of `InputKind` in `src/data/load.rs`, and each has a fuzz case:
+one variant of `InputKind` in `crates/gay-formats/src/load.rs`, and each has a fuzz case:
 
 | piece | what it does |
 | --- | --- |
-| `src/data/load.rs`, `src/data/load_media.rs`, `src/data/load_archive.rs` | the loader: the only code that parses outside input. Each parser is a `Fuzzable` type, read with `load::<T>(input)`. |
+| `crates/gay-formats/src/load.rs`, `crates/gay-formats/src/load_media.rs`, `crates/gay-formats/src/load_archive.rs` | the loader: the only code that parses outside input. Each parser is a `Fuzzable` type, read with `load::<T>(input)`. |
 | `clippy.toml` | the raw parsers (`serde_json::from_*`, `serde_yaml_ng::from_*`, image, font and sound decoding, zip and tar archives) are `disallowed_methods`: `scripts/check.sh --full` (the parse-guard step) fails on a call outside the loader, on an `allow` of that lint outside the files it lists, and on the parses clippy can't see (`str::parse::<Value>()`, rodio's `Decoder::try_from`). JSON the engine wrote itself goes through `load::trusted_json`. |
 | `crates/fuzz-cases` | `run(kind, bytes)`: one case per kind, in a `match` with no `_` arm, so a new `InputKind` doesn't compile until it has a case. It runs the engine's own loader and then what the engine does next: the prelude for scenes, prefabs, clips, tilesets, particles, effect files, input maps, lang tables, plugin manifests (and the lines that hand them to the game), package lock files (read, written, read again) and package archives (every path stays inside the package), saves, fs and http answers and rich text; the relay's decoder; the mesh (and `mesh-make` vertex data), atlas, font and sound loaders; particle files also through the renderer's `gay-particles`. `seeds(kind)` lists its seed files. |
 | `fuzz/fuzz_targets/<name>.rs` | one cargo-fuzz target per kind, named `InputKind::name()`; each calls `run`. |
@@ -91,8 +91,8 @@ can't hold (as the LSP's Content-Length does).
 
 ## Adding a kind of input
 
-1. Add a variant to `InputKind` in `src/data/load.rs`, and read the input with a
-   `Fuzzable` type there (or in `src/data/load_media.rs`).
+1. Add a variant to `InputKind` in `crates/gay-formats/src/load.rs`, and read the input with a
+   `Fuzzable` type there (or in `crates/gay-formats/src/load_media.rs`).
 2. `crates/fuzz-cases` no longer compiles: add its case to `run` and its
    seeds to `seeds`.
 3. Add `fuzz/fuzz_targets/<name>.rs` and its `[[bin]]` in `fuzz/Cargo.toml`
@@ -132,8 +132,8 @@ The fuzzer tries many inputs; a few small pieces are checked for all of them:
   folder, a file, the folder above or a target that does not exist yet)
   changes and shows nothing outside its folder, and any url the `http` check
   lets through reaches a listed host as ureq's own `http::Uri` reads it.
-- **loom** (`just loom`, in `--full`): `crates/loom-tests` includes
-  `src/network/slots.rs` (the relay's count of open connections, taken by the accept
+- **loom** (`just loom`, in `--full`): `crates/loom-tests` runs
+  `crates/gay-formats/src/slots.rs` (the relay's count of open connections, taken by the accept
   loop and dropped by connection threads) and runs it under every
   interleaving loom tries. The rest of the relay's shared state is one
   `Mutex` around the rooms; no code holds it and the slot count's at once.

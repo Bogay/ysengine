@@ -8,12 +8,12 @@ import re
 PACKAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'plugins')
 
 # In config `requires:`, every folder in the game's plugins/ (the editor;
-# src/packages/plugin_manifest.rs ALL_LOCAL).
+# crates/gay-formats/src/plugin_manifest.rs ALL_LOCAL).
 ALL_LOCAL = 'plugins/*'
 
 
 def requires_in_source(text):
-    """The names in one-line `requires: [a, b]` lists (src/packages/plugin_manifest.rs
+    """The names in one-line `requires: [a, b]` lists (crates/gay-formats/src/plugin_manifest.rs
     requires_in_source), not in comment lines."""
     out = []
     for line in text.splitlines():
@@ -26,7 +26,7 @@ def requires_in_source(text):
 
 def short_name(name):
     """A plugin's short name from a name or full id (bogay.dev/trail: trail),
-    as src/packages/plugin_manifest.rs short_name."""
+    as crates/gay-formats/src/plugin_manifest.rs short_name."""
     d, slash, n = name.partition('/')
     return n if slash and '.' in d else name
 
@@ -64,7 +64,7 @@ def own_plugins(game_dir):
 
 def wanted_plugins(game_dir):
     """The plugins a game loads, (its own folders, built-in), each sorted
-    (src/packages/plugin_manifest.rs wanted): those config `requires:` in its main.ys
+    (crates/gay-formats/src/plugin_manifest.rs wanted): those config `requires:` in its main.ys
     names, and what they require in their plugin.yaml. A folder of the
     game's own stands in for the built-in of its name; one nothing
     requires isn't loaded."""

@@ -1,10 +1,8 @@
 //! The loader for binary assets: PNG images, fonts and sounds. The other
-//! half of src/data/load.rs (see there), kept apart so the relay
-//! (relay/cloudflare), which includes load.rs, doesn't need image, font or
-//! sound decoders. web/engine includes this file too, without the `audio`
-//! feature.
+//! half of load.rs (see there), behind the `media` feature so the relay
+//! (relay/cloudflare) doesn't need image, font or sound decoders. Sounds need
+//! the `audio` feature too; web/engine leaves it off.
 #![allow(clippy::disallowed_methods)]
-#![allow(dead_code)]
 
 use crate::load::{Fuzzable, InputKind, LoadError};
 

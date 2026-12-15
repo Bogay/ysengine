@@ -99,14 +99,14 @@
 //! ```
 //!
 //! A relay with accounts (`serve --jwt-key`) seats only players whose
-//! `login` it can verify (src/network/auth.rs), and adds the accounts above; a
+//! `login` it can verify (crates/gay-formats/src/auth.rs), and adds the accounts above; a
 //! listed room then also has `names`, the names of the players waiting in
 //! it. Without accounts, none of these appear.
 //!
 //! A game started with a relay but no room plays through `Lobby` (below).
 //!
 //! `gay serve` runs the relay; its rules (seating, refusals, what is
-//! forwarded) are in src/network/relay.rs, which the Cloudflare Worker relay
+//! forwarded) are in crates/gay-formats/src/relay.rs, which the Cloudflare Worker relay
 //! (relay/cloudflare) shares. The client side is `Client` (a
 //! background thread holding the socket) and `Lockstep` (which inputs are
 //! here, and which tick may run next). `Rollback` is the bookkeeping for
@@ -132,7 +132,7 @@ use crate::wt::{WtClient, WtRelay};
 
 pub use crate::relay::{encode, DEFAULT_DELAY};
 // The client's bookkeeping (Lockstep, Rollback, the desync check, message
-// helpers) is src/network/netcode.rs, which the browser shares; this file adds the
+// helpers) is crates/gay-formats/src/netcode.rs, which the browser shares; this file adds the
 // sockets, the lobby and the relay.
 pub use crate::netcode::*;
 /// The default relay port.
@@ -155,7 +155,7 @@ fn env_login() -> Option<String> {
     std::env::var("GAY_LOGIN").ok().filter(|t| !t.is_empty())
 }
 
-/// The id of the running game's package files (src/packages/package.rs
+/// The id of the running game's package files (crates/gay-formats/src/package.rs
 /// `Lock::id`), sent in every hello (`set_packs`).
 static PACKS: Mutex<Option<String>> = Mutex::new(None);
 
@@ -1139,7 +1139,7 @@ pub fn read_keys(arg: &str) -> Result<String> {
 /// send that token in their hello (`?token=T` in their URL) get a seat.
 /// With `--jwt-key`, only players with a login token signed by that key
 /// do, and every player in a room learns the others' accounts (see
-/// src/network/auth.rs). A player who drops out of a started game has
+/// crates/gay-formats/src/auth.rs). A player who drops out of a started game has
 /// `--rejoin-timeout` seconds (30 by default, 0 for none) to come back.
 /// It also offers WebTransport on UDP (the same port number by default),
 /// with a self-signed certificate unless `--cert` and `--key` give one;
@@ -1262,7 +1262,7 @@ const TOKEN_USAGE: &str = "usage:
 (--key defaults to GAY_JWT_KEY)";
 
 /// `gay token`: make signing keys and login tokens, for testing a
-/// relay with accounts or running one yourself (see src/network/auth.rs). A login
+/// relay with accounts or running one yourself (see crates/gay-formats/src/auth.rs). A login
 /// service would do the same as `new` once a player has signed in.
 pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
     let mut it = args;

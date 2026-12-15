@@ -5,7 +5,7 @@
 //! crates and files it is built from, from notices.yaml), and every plugin
 //! the game loads (its own `plugins/<name>/` folders, the built-in plugins
 //! and the native plugins it requires), each with its version, licence,
-//! package URL (purl, src/packages/package.rs `purl`), kind and the hash of its files,
+//! package URL (purl, crates/gay-formats/src/package.rs `purl`), kind and the hash of its files,
 //! and the `.wasm` modules and source programs inside them with theirs.
 //! `dependencies` says who requires what. `gay bundle` puts one in
 //! every bundle as `sbom.cdx.json`, and the Release: publish workflow attaches the

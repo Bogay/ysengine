@@ -29,22 +29,23 @@ pub(crate) use render::{atlas, fonts, sysfont, gpu, draw, mesh, particles_gpu, n
 pub(crate) use render::packed;
 mod network;
 #[allow(unused_imports)]
-pub(crate) use network::{net, netcode, relay, wire, wt, rollplay, slots, auth};
+pub(crate) use network::{net, wt, rollplay};
 mod packages;
 #[allow(unused_imports)]
-pub(crate) use packages::{package, pkg, packs, pack_check, pack_exports, pack_override, runtime_packs, registry, plugin_manifest, plugin_sources, process_source, web_pkgs, sbom, licenses, bundle};
+pub(crate) use packages::{pkg, packs, pack_check, pack_override, runtime_packs, registry, plugin_sources, process_source, web_pkgs, sbom, licenses, bundle};
 mod data;
 #[allow(unused_imports)]
-pub(crate) use data::{load, load_media, load_archive, fs_check, files, save, save_slot, secrets, cache, yaml_fns, yaml_out};
+pub(crate) use data::{fs_check, files, save, secrets, cache, yaml_fns};
 mod desktop;
 #[allow(unused_imports)]
-pub(crate) use desktop::{window_looks, windowfx, desk, dialogs, clipboard, opener, screen_keyboard, gamepad, notify, keys, audio, audio_rules, crash, platform};
+pub(crate) use desktop::{window_looks, windowfx, desk, dialogs, clipboard, opener, screen_keyboard, gamepad, notify, keys, audio, crash, platform};
 mod tools;
 #[allow(unused_imports)]
 pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, profiler, memprof, frames, script};
+#[allow(unused_imports)]
+pub(crate) use gay_formats::{load, load_media, load_archive, version, wire, auth, relay, netcode, slots, pack_exports, plugin_manifest, package, config_keys, sources, save_slot, yaml_out, audio_rules};
 mod app;
 mod capabilities;
-mod config_keys;
 mod game;
 mod host;
 mod host_input;
@@ -53,12 +54,10 @@ mod http;
 mod input;
 mod launch;
 mod sandbox;
-mod physics;
-mod sources;
+use gay_physics as physics;
 #[cfg(test)]
 mod sandbox_tests;
 mod scenes;
-mod version;
 mod ys;
 mod ysc_backend;
 

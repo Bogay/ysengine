@@ -39,7 +39,7 @@ export const serverOverrides = (search) => [...new URLSearchParams(search ?? '')
   .map(([k, v]) => [k.slice(7), v]);
 
 /** A data file's `format` (missing is 1), or throws naming `what` when it is
- *  newer than this engine reads or not a whole number (src/version.rs). */
+ *  newer than this engine reads or not a whole number (crates/gay-formats/src/version.rs). */
 const checkFormat = (what, data) => rules.checkFormat(what, JSON.stringify(data?.format ?? null));
 
 const KEY_NAMES = {
@@ -238,7 +238,7 @@ function attachIme(canvas, game, h) {
   canvas.imeSync = (g) => (g.ime ? show(g) : hide());
 }
 
-// Physics (src/physics compiled to wasm by scripts/build-web.sh physics),
+// Physics (crates/gay-physics compiled to wasm by scripts/build-web.sh physics),
 // loaded the first time a game returns a `physics` effect.
 let physicsModule = null;
 async function loadPhysics() {
@@ -312,7 +312,7 @@ export function isLocaleEffect(fx) {
 /** How an effect is handled when ticks may run more than once (src/network/net.rs
  *  fx_class): 'state', 'offline', 'one-shot', 'voice' or 'commit'. The audio
  *  rules (which sounds are voices) are the engine module's (`engine`, loaded
- *  with the game; src/desktop/audio_rules.rs). */
+ *  with the game; crates/gay-formats/src/audio_rules.rs). */
 export function fxClass(fx, engine = rules) {
   if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx)) return 'state';
   if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || 'update-again' in fx || 'wake-in' in fx || 'secret' in fx || typeof fx.notify === 'string' || ('pick' in fx && !('sound' in fx))) return 'offline';
@@ -855,7 +855,7 @@ export class Game {
 
   /** The "save" effect: write a slot, or delete it when the data is null.
    *  Slots that start with _ are the engine's and the prelude's, written
-   *  with "_save" (src/data/save_slot.rs checks the effect). */
+   *  with "_save" (crates/gay-formats/src/save_slot.rs checks the effect). */
   save(fx) {
     let key, slot;
     try {
@@ -1920,7 +1920,7 @@ export class Game {
 
   /** The game's files as the page has them, for an in-memory folder; data
    *  the page has no text of is written by the engine's writer
-   *  (src/data/yaml_out.rs, through `m`, the engine's module). */
+   *  (crates/gay-formats/src/yaml_out.rs, through `m`, the engine's module). */
   memoryFiles(m, shipped = {}) {
     const toYaml = (v) => m.yamlDump(JSON.stringify(v));
     const toJson = (v) => m.jsonDump(JSON.stringify(v));
@@ -2086,7 +2086,7 @@ export class Game {
     this.answerSources(input);
     this.answerNotify(input);
     if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
-    // Physics steps first, and update sees the result (see src/physics/mod.rs).
+    // Physics steps first, and update sees the result (see crates/gay-physics/src/lib.rs).
     const report = this.physics?.tick(dt);
     if (report) input.physics = JSON.parse(report);
     await this.step('engine-tick', [input], 'update');
@@ -3534,7 +3534,7 @@ export function typesWith(e, optionTypes = OPTION_TYPES) {
 }
 
 /** The game's code files ({name, text}) in load order: each plugin after
- *  the plugins it requires, then src/ (src/packages/plugin_manifest.rs
+ *  the plugins it requires, then src/ (crates/gay-formats/src/plugin_manifest.rs
  *  in_load_order, through web/engine/src/rules.rs), given the plugins'
  *  manifests and main.ys's text. */
 function orderSources(sources, manifests, main) {
@@ -3546,7 +3546,7 @@ function orderSources(sources, manifests, main) {
 }
 
 /** The game's plugins from its source files and manifests ({name, text}),
- *  checked in Rust (src/packages/plugin_manifest.rs setup, through
+ *  checked in Rust (crates/gay-formats/src/plugin_manifest.rs setup, through
  *  web/engine/src/rules.rs): {line, names, warnings}, or throws on a bad
  *  manifest. */
 function pluginSetup(files, manifests = []) {
@@ -3554,6 +3554,6 @@ function pluginSetup(files, manifests = []) {
   return JSON.parse(rules.pluginSetup(JSON.stringify(files.map((f) => f.name)), JSON.stringify(ms)));
 }
 
-/** The warnings for config plugins: (src/packages/plugin_manifest.rs config_warnings). */
+/** The warnings for config plugins: (crates/gay-formats/src/plugin_manifest.rs config_warnings). */
 const pluginConfigWarnings = (config, names) =>
   JSON.parse(rules.pluginConfigWarnings(JSON.stringify(config ?? null), JSON.stringify(names)));

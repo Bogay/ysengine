@@ -2,7 +2,7 @@
 //!
 //! Scene and prefab files are written by the editor and read by people in
 //! diffs, so the output is fixed down to the byte, and the browser writes the
-//! same bytes: web/engine compiles this file into its wasm (src/data/fs_check.rs
+//! same bytes: web/engine uses it too (src/data/fs_check.rs
 //! writes with it, and `yamlDump` gives it to the page). It is checked
 //! against the expected files in src/testdata/yaml/.
 //!
@@ -345,7 +345,7 @@ mod tests {
     /// is one, <case>.out.json).
     #[test]
     fn writes_the_expected_files() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/yaml");
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("src/testdata/yaml");
         let mut cases = 0;
         for e in std::fs::read_dir(&dir).unwrap() {
             let p = e.unwrap().path();
@@ -359,7 +359,7 @@ mod tests {
             }
             let want = std::fs::read_to_string(dir.join(format!("{stem}.yaml"))).unwrap();
             assert_eq!(to_yaml(&v), want, "{stem}.yaml");
-            let back = crate::scenes::parse_yaml(&want).unwrap();
+            let back = crate::load::load::<crate::load::Yaml>(&want).unwrap().0;
             assert_eq!(normalize(&back), normalize(&v), "{stem}.yaml reads back as the input");
             if let Ok(want) = std::fs::read_to_string(dir.join(format!("{stem}.out.json"))) {
                 assert_eq!(to_json(&v), want, "{stem}.out.json");

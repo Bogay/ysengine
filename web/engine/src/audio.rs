@@ -1,5 +1,5 @@
 //! The rules of the `sound`, `sound-make`, `sound-stop`, `music`, `volume` and `listener` effects for
-//! the page: src/desktop/audio_rules.rs's `Mixer`, the same one the desktop plays
+//! the page: crates/gay-formats/src/audio_rules.rs's `Mixer`, the same one the desktop plays
 //! from. It decides; web/audio.js only carries out its commands with Web
 //! Audio (fetching and decoding the files, the nodes, the ramps) and tells it
 //! what happened (a voice ended, a sound loaded while audio couldn't play).
@@ -70,7 +70,7 @@ impl AudioRules {
     /// (none in a turn-based game) and `now` the AudioContext's
     /// `currentTime`, for an effect with `at`: its command (a start, a steer
     /// or a stop) then has `when`, the time on that clock to carry it out
-    /// (src/desktop/audio_rules.rs `Timeline`).
+    /// (crates/gay-formats/src/audio_rules.rs `Timeline`).
     pub fn effect(&mut self, fx: &str, quiet: bool, muted: bool, tick: Option<f64>, now: Option<f64>) -> String {
         let e: Value = serde_json::from_str(fx).unwrap_or(Value::Null);
         let mut out = Vec::new();

@@ -404,4 +404,4 @@ input.physics.packs: {name {"pos" [...] "rot" [...] "ids" [...]}}   packed bodie
 A malformed effect prints a message (`physics: no body 9 in {...}`) and the rest still apply.
 
 `input.physics` itself is compact (lists, not maps, to keep it cheap to parse);
-`src/physics/mod.rs` documents it. `phys-sync` is the way to read it.
+`crates/gay-physics/src/lib.rs` documents it. `phys-sync` is the way to read it.

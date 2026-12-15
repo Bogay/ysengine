@@ -2,7 +2,7 @@
 //! writes (a zip underneath) and the `.zip` and `.tgz` (`.tar.gz`) files
 //! `gay pkg` downloads (src/packages/pkg.rs). The format is told by the bytes,
 //! not the name. The third part of the loader
-//! with src/data/load.rs and src/data/load_media.rs (see there), kept apart because
+//! with crates/gay-formats/src/load.rs and crates/gay-formats/src/load_media.rs (see there), kept apart because
 //! only the desktop engine and crates/fuzz-cases need the archive crates.
 //!
 //! An archive becomes a [`Files`] list: each regular file's path inside the
@@ -11,7 +11,6 @@
 //! absolute paths, `..`, links, devices. Sizes are capped, so a small
 //! archive that unpacks to gigabytes stops with an error.
 #![allow(clippy::disallowed_methods)]
-#![allow(dead_code)]
 
 use crate::load::{Fuzzable, InputKind, LoadError};
 use std::io::Read;
