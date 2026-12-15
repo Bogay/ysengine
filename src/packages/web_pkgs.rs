@@ -7,7 +7,7 @@
 //! engine's version, checks its SHA-256, unpacks it into the user cache
 //! (`<cache>/web/<version>/`, see [`crate::cache::dir`]) and returns the
 //! two folders; the next export finds them there without the network. The
-//! archive is read by src/data/load_archive.rs like any package archive.
+//! archive is read by crates/gay-formats/src/load_archive.rs like any package archive.
 
 use crate::load::load;
 use crate::load_archive::Files;

@@ -1,5 +1,5 @@
-//! The parse guard: outside input is parsed only in the loader (src/data/load.rs,
-//! src/data/load_media.rs, src/data/load_archive.rs), where every kind has a fuzz case (fuzz/README.md).
+//! The parse guard: outside input is parsed only in the loader (crates/gay-formats/src/load.rs,
+//! crates/gay-formats/src/load_media.rs, crates/gay-formats/src/load_archive.rs), where every kind has a fuzz case (fuzz/README.md).
 //! clippy.toml lists the raw parsers as disallowed_methods; this fails on a call anywhere
 //! else. An allow attribute would switch the lint off, so only the files below may have
 //! one (each says why), and the calls clippy can't see (trait impls) are searched for.
@@ -9,16 +9,16 @@ use crate::util::{rust_files, slash};
 use std::path::{Path, PathBuf};
 
 const ALLOWED: &[&str] = &[
-    "src/data/load.rs", // the loader
-    "src/data/load_media.rs",
-    "src/data/load_archive.rs",
+    "crates/gay-formats/src/load.rs", // the loader
+    "crates/gay-formats/src/load_media.rs",
+    "crates/gay-formats/src/load_archive.rs",
     "crates/gay-ys/src/core.rs",   // ys::json/load; the http fuzz case covers it
     "crates/gay-ys/src/main.rs",   // the ysc CLI, a developer tool
     "build/notices.rs",            // cargo metadata's output
     "crates/gay-avg/src/lib.rs",   // a story IR (InputKind::Story; the story fuzz case covers it)
 ];
 
-const LOADER: &[&str] = &["src/data/load.rs", "src/data/load_media.rs", "src/data/load_archive.rs"];
+const LOADER: &[&str] = &["crates/gay-formats/src/load.rs", "crates/gay-formats/src/load_media.rs", "crates/gay-formats/src/load_archive.rs"];
 
 pub fn run(log: &mut Log) -> bool {
     let clippy = cmd(&[
@@ -55,7 +55,7 @@ pub fn run(log: &mut Log) -> bool {
         switched_off.iter().for_each(|h| log.line(h));
     }
     if !raw.is_empty() {
-        log.line("parse guard: a raw parser clippy can't see; use src/data/load.rs:");
+        log.line("parse guard: a raw parser clippy can't see; use crates/gay-formats/src/load.rs:");
         raw.iter().for_each(|h| log.line(h));
     }
     switched_off.is_empty() && raw.is_empty()

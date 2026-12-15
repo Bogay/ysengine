@@ -7,7 +7,9 @@
 //     with new files runs it again;
 //   - a game nested in a game's folder gets its src/ (serve.py sources.json);
 //   - a folder only the page's root has still opens, with a warning (until 0.3);
-//   - a dir out of the root, or with a prefix such as root://, is refused.
+//   - a dir out of the root, or with a prefix such as root://, is refused;
+//   - host-send reaches the hosted game as from-host, and its to-host
+//     messages come back as host-messages-of.
 // It writes its games under games/zzh-*/ and removes them after.
 // Needs web/engine/pkg and web/physics/pkg (scripts/build-web.sh).
 import { spawn } from 'node:child_process';
@@ -46,6 +48,9 @@ made.push(nest);
 fs.mkdirSync(`${nest}/inner/src`, { recursive: true });
 fs.writeFileSync(`${nest}/inner/main.ys`, PLAYER);
 fs.writeFileSync(`${nest}/inner/src/10-bump.ys`, 'defn bump(n):\n  n + 1\n');
+const ECHO = 'defn init(env):\n  hash-map("n" 0)\n\ndefn echo(m):\n  to-host(hash-map("echo" m))\n\ndefn update(s in):\n  apply(fx s map(echo from-host(in)))\n\ndefn view(s):\n  vector:\n    hash-map("rect" [0 0 4 4] "color" "#fff")\n';
+made.push(hosting('zzh-msg', `host-open("b" "echo" hash-map("files" ${ysFiles({ 'main.ys': ECHO })})) host-send("b" "ping") host-send("b" hash-map("n" 2))`,
+  'assoc(s "got" concat(get(s "got" []) host-messages-of(in "b")))'));
 made.push(hosting('zzh-old', 'host-open("b" "games/tumble")'));
 made.push(hosting('zzh-out', 'host-open("b" "../../../etc")'));
 made.push(hosting('zzh-rootp', 'host-open("b" "root://games/tumble")'));
@@ -92,6 +97,18 @@ try {
     const [p] = await open('zzh-nest');
     const ok = await until(p, 'b', 'h.tick >= 10');
     check('nested folder with src/ (serve.py sources.json)', ok, JSON.stringify(await hostOf(p, 'b')));
+    await p.close();
+  }
+  {
+    const [p] = await open('zzh-msg');
+    // getState is async, so poll it from here (waitForFunction takes a
+    // promise as a true answer).
+    let got;
+    for (let t = Date.now(); Date.now() - t < 60000; await new Promise((r) => setTimeout(r, 200))) {
+      got = await p.evaluate(async () => (await window.game.getState())?.got);
+      if (got?.length >= 2) break;
+    }
+    check('messages: host-send in, to-host out', JSON.stringify(got) === JSON.stringify([{ echo: 'ping' }, { echo: { n: 2 } }]), JSON.stringify(got));
     await p.close();
   }
   {

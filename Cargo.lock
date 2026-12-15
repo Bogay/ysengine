@@ -1527,7 +1527,9 @@ dependencies = [
  "ed25519-dalek",
  "flate2",
  "font8x8",
+ "gay-formats",
  "gay-particles",
+ "gay-physics",
  "gay-server-core",
  "gay-ys-front",
  "gay-ys-host",
@@ -1543,8 +1545,6 @@ dependencies = [
  "objc2-user-notifications 0.3.2",
  "pollster",
  "proptest",
- "rapier2d",
- "rapier3d",
  "rfd",
  "ring",
  "rodio",
@@ -1583,6 +1583,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-formats"
+version = "0.4.0"
+dependencies = [
+ "ab_glyph",
+ "anyhow",
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "flate2",
+ "gay-ys-host",
+ "hmac",
+ "image",
+ "loom",
+ "rodio",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.10.9",
+ "tar",
+ "thiserror 2.0.21",
+ "ttf-parser",
+ "zip",
+]
+
+[[package]]
 name = "gay-fuzz-cases"
 version = "0.0.0"
 dependencies = [
@@ -1592,6 +1616,7 @@ dependencies = [
  "bytemuck",
  "ed25519-dalek",
  "flate2",
+ "gay-formats",
  "gay-guest",
  "gay-guest-abi",
  "gay-particles",
@@ -1629,6 +1654,7 @@ version = "0.4.0"
 name = "gay-loom-tests"
 version = "0.0.0"
 dependencies = [
+ "gay-formats",
  "loom",
 ]
 
@@ -1655,6 +1681,15 @@ name = "gay-particles"
 version = "0.4.0"
 dependencies = [
  "libm",
+ "serde_json",
+]
+
+[[package]]
+name = "gay-physics"
+version = "0.4.0"
+dependencies = [
+ "rapier2d",
+ "rapier3d",
  "serde_json",
 ]
 
@@ -1699,6 +1734,7 @@ dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
  "flate2",
+ "gay-formats",
  "gay-ys",
  "gay-ys-host",
  "hmac",

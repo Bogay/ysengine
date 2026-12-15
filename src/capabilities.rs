@@ -61,7 +61,7 @@ pub fn check_requires_with(
         };
         // A plugin's full id (bogay.dev/trail) is its short name here.
         let name = crate::plugin_manifest::short_name(name);
-        // Every folder in plugins/ (src/packages/plugin_manifest.rs ALL_LOCAL).
+        // Every folder in plugins/ (crates/gay-formats/src/plugin_manifest.rs ALL_LOCAL).
         if name == "plugins/*" {
             continue;
         }
@@ -95,7 +95,7 @@ pub fn check_requires_with(
 }
 
 /// Check the capabilities that a game's plugins require (`needs`,
-/// `(capability, plugin)` from src/packages/plugin_manifest.rs `capabilities_of`)
+/// `(capability, plugin)` from crates/gay-formats/src/plugin_manifest.rs `capabilities_of`)
 /// against this desktop engine.
 pub fn check_plugin_needs(needs: &[(String, String)]) -> Result<()> {
     check_plugin_needs_with(needs, native_missing, "engine")

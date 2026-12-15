@@ -23,16 +23,18 @@ Where things are:
 | `src/` | The desktop engine (window, input, renderer, audio, effects, relay, CLI) |
 | `src/app/`, `src/game/` | The window and event loop (`gay run`, online play, recording); one game's open, tick, requests and reload |
 | `src/render/` | The renderer (`gpu/`, WGSL in `gpu/shaders/`), draw commands (`draw/`), meshes, fonts, atlases, the view tree |
-| `src/network/` | Netcode, the relay and its wire format, WebSocket/WebTransport, sign-in tokens |
-| `src/packages/` | Packages and plugins: archives, manifests, sources, `gay pkg`, the registry, bundles, licences |
-| `src/data/` | Outside input (`load*.rs`, the only parsers), the game's folders, saves, secrets, caches, YAML out |
+| `src/network/` | Online play over WebSocket/WebTransport, `gay serve`, rollback (its rules are in gay-formats) |
+| `src/packages/` | Packages and plugins: `gay pkg`, packs, sources, the registry, bundles, licences |
+| `src/data/` | The game's folders and `fs` rules, saves, secrets, caches, `yaml/load` for YS |
 | `src/desktop/` | Window looks, audio, gamepads, keys, dialogs, clipboard, notifications, crash reports |
 | `src/tools/` | Developer commands: lint, LSP, fmt, doc, bench, movie, `gay test`, editor commands, profilers |
-| `src/*.rs` | What a game sees: YS (`ys.rs`, `ysc_backend.rs`), input, effects host, config keys, capabilities, sandbox, http |
+| `src/*.rs` | What a game sees: YS (`ys.rs`, `ysc_backend.rs`), input, effects host, capabilities, sandbox, http |
 | `src/prelude/*.ys` | The prelude every game gets, in name order; `src/driver.ys` runs the game |
 | `crates/gay-ys-front` | The YS front end: YS to Clojure (a port of YAMLScript's compiler) |
 | `crates/gay-ys` | The YS runtime games run on, native and wasm |
 | `crates/gay-ys-host` | The engine-facing side of ysc (values, packing the view) |
+| `crates/gay-formats` | Rules and formats with no I/O: the outside-input parsers (`load*.rs`, each fuzzed), versions, config keys, plugin and package manifests, the wire format, the relay, netcode, sign-in tokens, save slots, YAML out |
+| `crates/gay-physics` | Rigid-body physics (Rapier 2D and 3D), the same code on the desktop and in the browser (web/physics) |
 | `editor/` | The scene editor, itself a GAY Engine game |
 | `web/` | The browser engine, editor and REPL pages ([web/README.md](web/README.md)) |
 | `relay/cloudflare` | The relay as a Cloudflare Worker |

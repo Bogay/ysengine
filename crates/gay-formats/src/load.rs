@@ -9,18 +9,15 @@
 //!
 //! The raw parsers (`serde_json::from_*`, `serde_yaml_ng::from_*`, image and
 //! font decoding) are `disallowed_methods` in clippy.toml: this file and
-//! src/data/load_media.rs (images, fonts, sounds) are the only places allowed to
+//! crates/gay-formats/src/load_media.rs (images, fonts, sounds) are the only places allowed to
 //! call them, so `cargo xtask check --full` fails on a parser called anywhere
 //! else. JSON the engine wrote itself (the physics report, the
 //! editor's own child process) goes through [`trusted_json`], which says so
 //! and is not fuzzed.
 //!
-//! This file depends only on serde_json and serde_yaml_ng: relay/cloudflare
-//! and web/engine include it with `#[path]`, as they do src/network/relay.rs.
+//! This file depends only on serde_json and serde_yaml_ng, so relay/cloudflare
+//! uses it without the media and archive features.
 #![allow(clippy::disallowed_methods)]
-// Not every includer (relay/cloudflare, web/engine, crates/fuzz-cases) uses
-// every loader.
-#![allow(dead_code)]
 
 use serde_json::{json, Map, Value};
 use std::fmt;
@@ -115,17 +112,17 @@ input_kinds! {
     /// editor's aseprite-import plugin.
     Aseprite = "aseprite",
     /// `plugins/<name>/plugin.yaml`: a plugin's manifest
-    /// (src/packages/plugin_manifest.rs).
+    /// (crates/gay-formats/src/plugin_manifest.rs).
     PluginManifest = "plugin-manifest",
     /// `plugins.lock`: the packages `gay pkg` installed
-    /// (src/packages/package.rs).
+    /// (crates/gay-formats/src/package.rs).
     PackageLock = "package-lock",
     /// A package's `.zip` or `.tgz` as `gay pkg` downloads it
-    /// (src/data/load_archive.rs).
+    /// (crates/gay-formats/src/load_archive.rs).
     PackageArchive = "package-archive",
     /// A package registry's answers to `gay pkg` (`index/<name>.json`,
     /// search, publish) and a game's `plugins.yaml` naming its registry
-    /// (src/packages/package.rs `reg_index_from`, src/packages/registry.rs).
+    /// (crates/gay-formats/src/package.rs `reg_index_from`, src/packages/registry.rs).
     Registry = "registry",
 
     // ---- What the player and the world hand a running game
@@ -653,7 +650,7 @@ mod mesh_verts_tests {
 
 /// A relay message: one YAML document (so JSON works too) holding a map.
 /// Whole-number floats become integers, as they are in JavaScript, so every
-/// machine hands YS exactly the same input (src/network/relay.rs `canon`).
+/// machine hands YS exactly the same input (crates/gay-formats/src/relay.rs `canon`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NetMessage(pub Value);
 
@@ -1421,8 +1418,7 @@ impl Fuzzable for Jwks {
 pub struct Pem(pub Vec<(String, Vec<u8>)>);
 
 /// Standard base64 with padding, as PEM bodies are. Written here rather than
-/// taken from the base64 crate because every crate that includes this file
-/// (game core, the browser engine, the relay) would need that dependency.
+/// taken from the base64 crate to keep load.rs on serde alone.
 fn pem_base64(text: &str) -> Option<Vec<u8>> {
     fn val(c: u8) -> Option<u32> {
         Some(match c {

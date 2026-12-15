@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Hosted games and their host send each other messages**: `host-send(id msg)` reaches the hosted
+  game's next update as `from-host(in)`, and its `to-host(msg)` effects come back in the host's next
+  input as `host-messages-of(in id)`, on the desktop and in the browser. A hub game can open other
+  games as worlds in its own window and share a global state with them; `games/waypost` does
+  ([docs/prelude/host.md](docs/prelude/host.md#messages-and-shared-state)).
 - **`http: ["*"]` lets requests go to any host**: for an app that goes where its player says,
   such as a launcher loading a URL typed in. A sandboxed game gets it only with `--allow http=*` or
   `all` ([docs/prelude/http.md](docs/prelude/http.md#allowed-hosts)).

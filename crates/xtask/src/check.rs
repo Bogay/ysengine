@@ -257,7 +257,7 @@ fn game_tests(log: &mut Log, suites: &[String]) -> bool {
 /// The steps only --full runs after the game tests: fuzzing, proofs, Miri, loom, the
 /// keychain and the browser e2e tests.
 fn full_only(s: &mut Steps) {
-    // Every kind of outside input (src/data/load.rs InputKind) for FUZZ_SECS (30) s, a target per
+    // Every kind of outside input (crates/gay-formats/src/load.rs InputKind) for FUZZ_SECS (30) s, a target per
     // core at a time. A crash is saved in fuzz/regressions/<target>/ (fuzz/README.md).
     if !succeeds("rustup", &["run", "nightly", "rustc", "--version"]) || !succeeds("cargo", &["fuzz", "--version"]) {
         s.skip("fuzz", "needs nightly and cargo-fuzz (scripts/fuzz.sh installs them)");

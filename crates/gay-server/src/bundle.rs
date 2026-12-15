@@ -1,5 +1,5 @@
 //! One-file builds: `gay-server build <app> --out FILE` copies this binary
-//! and appends the app's files (the format is src/data/load.rs's
+//! and appends the app's files (the format is crates/gay-formats/src/load.rs's
 //! `ServerBundle`). A binary with an app inside runs it when started:
 //! `./my-api --port 8080` is `gay-server run my-api --port 8080`.
 //!

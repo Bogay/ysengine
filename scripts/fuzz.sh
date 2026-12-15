@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fuzz every kind of outside input with cargo-fuzz (libFuzzer): one target
-# per src/data/load.rs InputKind, each a case in crates/fuzz-cases.
+# per crates/gay-formats/src/load.rs InputKind, each a case in crates/fuzz-cases.
 #
 #   scripts/fuzz.sh                    # every target, 60 s each
 #   scripts/fuzz.sh front 600          # one target for 10 minutes

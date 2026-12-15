@@ -19,7 +19,7 @@
 //!   "tests/*.ys": {rules: {unused-local: off}}
 //! ```
 //!
-//! The file reaches [`Config::from_json`] already parsed (src/data/load.rs reads
+//! The file reaches [`Config::from_json`] already parsed (crates/gay-formats/src/load.rs reads
 //! it); a request carries it as `config`, and `{"error" why}` when it didn't
 //! parse. What it gets wrong comes back as `lint-config` problems on
 //! `lint.yaml`, and the rest still applies.

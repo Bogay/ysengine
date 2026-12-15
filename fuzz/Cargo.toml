@@ -3,7 +3,7 @@ name = "gay-engine-fuzz"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "Fuzz targets, one per kind of outside input (src/data/load.rs InputKind). See fuzz/README.md."
+description = "Fuzz targets, one per kind of outside input (crates/gay-formats/src/load.rs InputKind). See fuzz/README.md."
 
 [package.metadata]
 cargo-fuzz = true

@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { fxClass } from './engine.js';
 import { loadEngine } from './wasm.js';
 
-// Which sounds are voices is the engine module's to say (src/desktop/audio_rules.rs).
+// Which sounds are voices is the engine module's to say (crates/gay-formats/src/audio_rules.rs).
 if (!existsSync(new URL('engine/pkg/gay_engine_web_bg.wasm', import.meta.url))) {
   console.log('skip: web/engine/pkg is not built');
   process.exit(0);

@@ -1,7 +1,7 @@
 //! The multiplayer wire format: one YAML document per message, the protocol
 //! version, and how a URL path names a room. Everything that speaks the
-//! protocol includes this file: the relays (src/network/relay.rs, so also the
-//! Cloudflare Worker), the engine's client (src/network/netcode.rs, src/network/net.rs) and
+//! protocol uses this file: the relays (crates/gay-formats/src/relay.rs, so also the
+//! Cloudflare Worker), the engine's client (crates/gay-formats/src/netcode.rs, src/network/net.rs) and
 //! the browser's (web/engine). It only depends on serde_json, serde_yaml_ng
 //! and the loader, so it builds for wasm32.
 //!
@@ -29,7 +29,7 @@ pub enum DecodeError {
 }
 
 /// Parse a message (YAML, so JSON works too). Whole-number floats become
-/// integers (see `canon`). The parsing itself is src/data/load.rs's
+/// integers (see `canon`). The parsing itself is crates/gay-formats/src/load.rs's
 /// [`NetMessage`](crate::load::NetMessage), so it is fuzzed.
 pub fn decode(text: &str) -> Result<Value, DecodeError> {
     match crate::load::NetMessage::decode(text) {

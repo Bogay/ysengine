@@ -1,0 +1,14 @@
+[package]
+name = "gay-physics"
+version = "0.4.0"
+edition = "2024"
+description = "GAY Engine's rigid-body physics (Rapier 2D and 3D), shared by the desktop and the browser (web/physics)"
+license = "MIT"
+publish = false
+
+[dependencies]
+# The same Rapier with enhanced-determinism gives the browser and the desktop
+# the same numbers.
+rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
+rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }

@@ -2,8 +2,8 @@
 //! (`serve --max-connections`, `--max-per-ip`). The accept loop takes a
 //! `Slot` for each connection and the connection's own thread drops it.
 //!
-//! Its own file so `crates/loom-tests` can include it with `#[path]` and
-//! check it under loom, with loom's `Arc` and `Mutex` (see that crate).
+//! Its own file so `crates/loom-tests` can check it under loom (`--cfg loom`),
+//! with loom's `Arc` and `Mutex` (see that crate).
 
 #[cfg(loom)]
 use loom::sync::{Arc, Mutex};

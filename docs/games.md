@@ -176,3 +176,8 @@
   Desktop only; `shot`, `test` and the browser show sample lines.
 - **`games/studio`**: hosted games. Tumble, Sprites and Picking run beside it in viewports, each
   in its own process; play, pause, step, keep and recall Tumble, zoom it, and pick through it.
+- **`games/waypost`**: a hub that opens other games as worlds in its own window
+  (`worlds/meadow`, `worlds/cave`, each an ordinary game) and shares a global state with
+  them through messages ([host](prelude/host.md#messages-and-shared-state)): the key
+  found in the Meadow opens the chest in the Cave. 1/2 enter a world, Tab goes back to
+  the hub; a world left behind is paused, so going back finds it as it was.

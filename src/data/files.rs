@@ -32,7 +32,7 @@
 //! data folder (next to the saves) in a bundle, whose own folder takes no
 //! writes.
 //! Writes go to a temp file that is then renamed over the target. YAML is
-//! written by src/data/yaml_out.rs, the same bytes as in the browser.
+//! written by crates/gay-formats/src/yaml_out.rs, the same bytes as in the browser.
 //!
 //! The answers are part of the input, so `--record` writes them and `replay`
 //! and `shot` play them back. Those never write: a request a recording does

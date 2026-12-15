@@ -9,9 +9,8 @@
 //! The relay does not care which: any issuer whose key it trusts will do, so
 //! a login provider plugs in without touching the relay.
 //!
-//! Like src/network/relay.rs, this file is shared with the Cloudflare Worker relay
-//! (relay/cloudflare includes it with `#[path]`), so it does no I/O and reads
-//! no clock: callers pass the time in.
+//! Like relay.rs, the Cloudflare Worker relay (relay/cloudflare) uses it too,
+//! so it does no I/O and reads no clock: callers pass the time in.
 //!
 //! Keys are written as text, one or more separated by commas or whitespace:
 //!
@@ -52,7 +51,6 @@ impl Account {
         json!({"id": self.id, "name": self.name})
     }
 
-    #[allow(dead_code)]
     pub fn from_json(v: &Value) -> Option<Account> {
         Some(Account { id: v.get("id")?.as_str()?.into(), name: v.get("name")?.as_str()?.into() })
     }
@@ -152,7 +150,6 @@ impl Key {
     /// an Ed25519 secret key; an HS256 secret checks its own tokens. (This,
     /// `sign`, `claims` and `issue` are the issuer's side; the Cloudflare
     /// relay only checks tokens and never calls them.)
-    #[allow(dead_code)]
     pub fn public_text(&self) -> String {
         match self {
             Key::Hs256(s) => format!("hs256:{}", String::from_utf8_lossy(s)),
@@ -161,7 +158,6 @@ impl Key {
         }
     }
 
-    #[allow(dead_code)]
     fn sign(&self, data: &[u8]) -> Result<Vec<u8>, KeyError> {
         match self {
             Key::Hs256(s) => {
@@ -298,7 +294,6 @@ pub fn clean_name(name: &str) -> String {
 /// The claims of a login token for `account`, good from `now` for `ttl`
 /// seconds. An issuer (a login service, or `gay token`) signs these
 /// with `issue`.
-#[allow(dead_code)]
 pub fn claims(account: &Account, now: u64, ttl: u64, issuer: Option<&str>, audience: Option<&str>) -> Value {
     let mut c = json!({"sub": account.id, "name": account.name, "iat": now, "exp": now + ttl});
     if let Some(i) = issuer {
@@ -311,7 +306,6 @@ pub fn claims(account: &Account, now: u64, ttl: u64, issuer: Option<&str>, audie
 }
 
 /// Sign `claims` into a login token (a JWT).
-#[allow(dead_code)]
 pub fn issue(key: &Key, claims: &Value) -> Result<String, KeyError> {
     let header = json!({"alg": key.alg(), "typ": "JWT"});
     let body = format!("{}.{}", B64.encode(header.to_string()), B64.encode(claims.to_string()));

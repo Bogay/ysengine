@@ -35,7 +35,7 @@ defn config()::
 
 Without `engine`, nothing is checked.
 
-Every config key records the release it arrived in (`src/config_keys.rs`). When a game
+Every config key records the release it arrived in (`crates/gay-formats/src/config_keys.rs`). When a game
 uses a key newer than its `engine:`, it gets a warning telling it to raise `engine:`, so an
 older engine refuses the game instead of quietly ignoring the key. A key that an older engine
 can't ignore without playing the game wrongly warns even when the game has no `engine:`.
@@ -159,7 +159,7 @@ defn init(env):
 
 ## Making a format change (for engine developers)
 
-1. Raise the number in `src/version.rs` (the browser runs the same file) and
+1. Raise the number in `crates/gay-formats/src/version.rs` (the browser runs the same file) and
    `scene-format` in `src/prelude/45-scene.ys` (a test checks they match).
 2. Teach the reader to upgrade the previous format as it loads, and add a test with a
    file in the old format.

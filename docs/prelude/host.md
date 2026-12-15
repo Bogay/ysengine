@@ -90,6 +90,8 @@ Each names the game by an `id` you pick.
   got. A `host-recall` or a reload of its main.ys ends the take until the
   next restart. A movie never overwrites one already there: a name in use
   gets `-2`, `-3`, ... added. Desktop only. The editor's **Movie** button is this.
+- `host-send(id msg)` gives `msg` (any value) to its next update: see
+  [Messages and shared state](#messages-and-shared-state).
 - `host-close(id)` stops it.
 
 The effects are maps (`{"game" "open" "id" ... "dir" ...}` and so on), so you
@@ -110,10 +112,65 @@ st "busy" true}}`, for every open game, from the first game effect on:
   "rendering"|"done"|"error" "frames" k "of" n "out" path "error" msg}`.
 - `host-busy?(in id)` is true while it has not answered its last request:
   it is loading, or an update is slow or stuck.
+- `host-messages-of(in id)` is the list of its `to-host` messages that came
+  since your last input, oldest first (`[]` when none did).
 
 `"status"` is `"paused"`, `"playing"` or `"error"` (its YS failed, or its
 folder has no game); the error is fixed by fixing its source, which it hot
 reloads like `run` does.
+
+## Messages and shared state
+
+A hub game that opens other games as worlds, in its own window, and keeps
+what they share (where the player has been, the items they carry) talks to
+them with messages: any value, both ways.
+
+- The host sends with `host-send(id msg)`. The hosted game's next update
+  gets the messages sent since its last one as `input.from-host` (prelude
+  `from-host(in)`, `[]` when there are none). A paused game gets them when it
+  plays or steps; a turn-based one (tick rate 0) updates when one comes.
+- The hosted game answers with the effect `to-host(msg)` (`{"to-host"
+  msg}`) from `update`. The host's next input after that update has them in
+  `input.games`, as `host-messages-of(in id)`, oldest first; a turn-based
+  host updates when one comes. A game that runs on its own (not hosted) drops
+  them, so a world can be played by itself too.
+
+The host keeps the shared state in its own state (and its saves: a hosted
+game's saves stay in memory). A pattern that works: the host sends the whole
+shared map to a world when it opens or comes back (`host-send("forest"
+{"globals" g})`), the world keeps it in its state and asks for changes
+(`to-host({"set" {"key" true}})`), and the host merges each change and
+sends the new map to the worlds that are open. A world that asks to leave
+(`to-host({"go" "cave"})`) lets the host pause it (`host-pause`) and show
+another: a paused world keeps its state, so going back picks up where the
+player left it.
+
+```yaml
+# The hub (hosting game): merge each {"set" {...}} a world asks for, and
+# send the world the new globals when they changed.
+defn hub-heard(g m): if(map?(m) merge(g get(m "set" {})) g)
+
+defn update(s in):
+  g =: reduce(hub-heard s.globals host-messages-of(in s.world))
+  if (g == s.globals):
+    then: s
+    else: fx(assoc(s "globals" g) host-send(s.world hash-map("globals" g)))
+
+# A world (hosted game): keep the newest globals it was sent, and ask for
+# a change.
+defn heard(s m): if((map?(m) && get(m "globals")) assoc(s "globals" m.globals) s)
+
+defn update(s in):
+  s2 =: reduce(heard s from-host(in))
+  if get(get(in "pressed" {}) "z"):
+    then: fx(s2 to-host(hash-map("set" hash-map("has-key" true))))
+    else: s2
+```
+
+`games/waypost` is a whole hub with two worlds built this way.
+
+Messages are part of the input on both sides, so recordings and replays
+keep them.
 
 ### Slow and stuck games
 

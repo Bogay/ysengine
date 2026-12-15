@@ -1,4 +1,4 @@
-# Test vectors for rollback bookkeeping: src/network/netcode.rs `Rollback` and
+# Test vectors for rollback bookkeeping: crates/gay-formats/src/netcode.rs `Rollback` and
 # `without_edges` (cargo test rollback_vectors), and the same code in the
 # browser through web/net.js (node web/net.test.mjs) both run every case
 # here.

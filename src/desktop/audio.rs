@@ -40,7 +40,7 @@
 //! the voices and the music, which change at once: a game's options menu sets them and
 //! need not touch each `sound` effect. A level left out keeps its value.
 //!
-//! The rules (parsing, voices, music, levels) are src/desktop/audio_rules.rs's
+//! The rules (parsing, voices, music, levels) are crates/gay-formats/src/audio_rules.rs's
 //! `Mixer`, which the browser runs too; this file plays what it decides with
 //! rodio.
 //!

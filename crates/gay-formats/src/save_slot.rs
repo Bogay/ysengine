@@ -4,7 +4,7 @@
 //! can't reach them by mistake.
 //!
 //! No IO, so the browser checks effects with the same code: web/engine
-//! compiles this file with `#[path]` (`saveTarget` there); where the slot is
+//! uses it (`saveTarget` there); where the slot is
 //! kept is each side's own (src/data/save.rs, localStorage).
 
 use anyhow::{Result, bail, ensure};

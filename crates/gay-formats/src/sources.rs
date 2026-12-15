@@ -3,8 +3,8 @@
 //! `ys:12:3`), which [`SourceMap`] turns into the game file and its own line
 //! (`src/a.ys:3:3`).
 //!
-//! No IO, so the browser runs the same code: web/engine compiles this file
-//! with `#[path]` (`joinSources`, `fixLines`, `fixSites` there).
+//! No IO, so the browser runs the same code: web/engine uses it
+//! (`joinSources`, `fixLines`, `fixSites` there).
 
 /// The text without its `!ys` header line (and a leading byte order mark).
 pub fn strip_header(text: &str) -> &str {
