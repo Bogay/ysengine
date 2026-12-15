@@ -16,7 +16,7 @@ const SLOW_MS = 2000;
 const SLOW_OPEN_MS = 30000;
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
 
-// --- viewports and input routing: src/render/draw/ and src/host_input.rs, in
+// --- viewports and input routing: crates/gay-render/src/draw/ and crates/gay-render/src/host_input.rs, in
 // the engine's module (web/engine/src/host.rs) ---
 
 let wasm = null;
@@ -39,7 +39,7 @@ export function viewportTransform(rect, [w, h], scale, camera) {
 /** draw::viewports: where a view's viewport commands land, as
  *  [{id, rect, outer, game, input, camera3d}]. `shapes` maps an id to
  *  {size, scale} (Hosts.shapes); `packed` is the view's packed bytes when
- *  there are some (src/render/packed.rs), read without unpacking. */
+ *  there are some (crates/gay-render/src/packed.rs), read without unpacking. */
 export function viewports(view, shapes, packed) {
   const s = JSON.stringify(shapes);
   return JSON.parse(packed ? wasm.hostViewportsPacked(packed, s) : wasm.hostViewports(json(view), s));

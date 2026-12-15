@@ -303,7 +303,7 @@ impl Gpu {
     }
 
     /// Draw what a font lacks with the first of its fallback fonts that has
-    /// it (the config's `fonts`, src/render/fonts.rs fallbacks), as text-width
+    /// it (the config's `fonts`, crates/gay-render/src/fonts.rs fallbacks), as text-width
     /// measures it. The same lists again change nothing.
     pub fn set_font_fallbacks(&mut self, f: &fonts::Fallbacks) {
         if *f != self.font_fallbacks {

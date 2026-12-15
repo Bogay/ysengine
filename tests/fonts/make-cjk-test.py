@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes cjk-test.ttf: a made-up font with more than 1024 characters, so
-src/render/fonts.rs lists its advances as runs (pip install fonttools; run from
+crates/gay-render/src/fonts.rs lists its advances as runs (pip install fonttools; run from
 this folder). Every glyph is a box; the advances, per 1000-unit em:
 
   .notdef 600, space 250, a 500, b 750

@@ -9,8 +9,7 @@
 
 #![allow(dead_code, unused_imports)]
 
-#[path = "../../../src/render/atlas.rs"]
-mod atlas;
+use gay_render::atlas;
 #[path = "../../../src/desktop/audio.rs"]
 mod audio;
 use gay_formats::audio_rules;
@@ -19,14 +18,12 @@ mod capabilities;
 use gay_formats::config_keys;
 #[path = "../../../src/desktop/dialogs.rs"]
 mod dialogs;
-#[path = "../../../src/render/draw/mod.rs"]
-mod draw;
+use gay_render::draw;
 #[path = "../../../src/data/files.rs"]
 mod files;
 #[path = "../../../src/data/fs_check.rs"]
 mod fs_check;
-#[path = "../../../src/render/fonts.rs"]
-mod fonts;
+use gay_render::fonts;
 #[path = "../../../src/game/mod.rs"]
 pub mod game;
 #[path = "../../../src/http.rs"]
@@ -37,10 +34,8 @@ use gay_formats::load;
 use gay_formats::load_media;
 #[path = "../../../src/tools/memprof.rs"]
 mod memprof;
-#[path = "../../../src/render/mesh.rs"]
-mod mesh;
-#[path = "../../../src/render/node.rs"]
-mod node;
+use gay_render::mesh;
+use gay_render::node;
 #[path = "../../../src/desktop/notify/mod.rs"]
 mod notify;
 use gay_formats::pack_exports;

@@ -13,7 +13,7 @@
 1845 src/host.rs
 1937 src/http.rs
 1789 crates/gay-formats/src/load.rs
-1621 src/render/mesh.rs
+1621 crates/gay-render/src/mesh.rs
 2987 src/network/net.rs
 1601 crates/gay-formats/src/netcode.rs
 1590 crates/gay-physics/src/world.rs

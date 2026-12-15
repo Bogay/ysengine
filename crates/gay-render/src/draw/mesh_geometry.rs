@@ -5,7 +5,7 @@
 //! mesh's name finds its data ([`load_named`]), shared by the GPU renderer
 //! and [`super::MeshFiles`].
 //!
-//! A child module of `draw`, so the crates that include src/render/draw/ by
+//! A child module of `draw`, so the crates that include crates/gay-render/src/draw/ by
 //! path need no change.
 
 use crate::mesh::rig::Rig;

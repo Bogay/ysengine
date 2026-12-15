@@ -22,7 +22,7 @@ Where things are:
 |---|---|
 | `src/` | The desktop engine (window, input, renderer, audio, effects, relay, CLI) |
 | `src/app/`, `src/game/` | The window and event loop (`gay run`, online play, recording); one game's open, tick, requests and reload |
-| `src/render/` | The renderer (`gpu/`, WGSL in `gpu/shaders/`), draw commands (`draw/`), meshes, fonts, atlases, the view tree |
+| `src/render/` | The view tree (YS values to draw commands), system fonts, and the renderer tests that open a game |
 | `src/network/` | Online play over WebSocket/WebTransport, `gay serve`, rollback (its rules are in gay-formats) |
 | `src/packages/` | Packages and plugins: `gay pkg`, packs, sources, the registry, bundles, licences |
 | `src/data/` | The game's folders and `fs` rules, saves, secrets, caches, `yaml/load` for YS |
@@ -34,6 +34,7 @@ Where things are:
 | `crates/gay-ys` | The YS runtime games run on, native and wasm |
 | `crates/gay-ys-host` | The engine-facing side of ysc (values, packing the view) |
 | `crates/gay-formats` | Rules and formats with no I/O: the outside-input parsers (`load*.rs`, each fuzzed), versions, config keys, plugin and package manifests, the wire format, the relay, netcode, sign-in tokens, save slots, YAML out |
+| `crates/gay-render` | The renderer: draw commands (`draw/`) to wgpu (`gpu/`, WGSL in `gpu/shaders/`), meshes and rigs, fonts, atlases, GPU particles, hosted games' input |
 | `crates/gay-physics` | Rigid-body physics (Rapier 2D and 3D), the same code on the desktop and in the browser (web/physics) |
 | `editor/` | The scene editor, itself a GAY Engine game |
 | `web/` | The browser engine, editor and REPL pages ([web/README.md](web/README.md)) |

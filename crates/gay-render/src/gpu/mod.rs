@@ -164,7 +164,7 @@ pub struct Gpu {
     draw_format: wgpu::TextureFormat,
     /// Whether this device can draw and blend in HDR_FORMAT, and whether
     /// the game asked for it (`set_hdr`).
-    hdr_ok: bool,
+    pub hdr_ok: bool,
     hdr_wanted: bool,
     /// An `hdr` game's frame, drawn in HDR_FORMAT and then copied into the
     /// target clamped (`present`), with the pass that copies it.
@@ -191,7 +191,7 @@ pub struct Gpu {
     /// By shader id: the images a `defshader` reads (only those that read any).
     shader_images: HashMap<u32, Vec<String>>,
     params_layout: wgpu::BindGroupLayout,
-    shader_names: HashMap<String, (u32, Arc<[draw::ShaderParam]>)>,
+    pub shader_names: HashMap<String, (u32, Arc<[draw::ShaderParam]>)>,
     /// By shader id: why it can't draw 2D (None: it can), and its module
     /// for meshes or why it has none (see `ShaderSource`).
     shaders3d: HashMap<u32, (Option<String>, Result<String, String>)>,
@@ -205,7 +205,7 @@ pub struct Gpu {
     particles: gay_particles::Library,
     /// The share of cosmetic particles drawn, 0..1 (`vfx-quality`).
     pub vfx_quality: f64,
-    /// Work `{particles ...}` out on the GPU (src/render/particles_gpu.rs) where
+    /// Work `{particles ...}` out on the GPU (crates/gay-render/src/particles_gpu.rs) where
     /// the shader can take the system, instead of on the CPU.
     pub gpu_particles: bool,
     /// The particle pipelines, made the first time a frame draws GPU particles.
@@ -279,7 +279,7 @@ pub struct Gpu {
     depth_copy: Option<Tex>,
     depth_copy_pipe: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
     /// The `defshader` shaders that read depth (`depth` or `world-at`).
-    depth_shaders: std::collections::HashSet<u32>,
+    pub depth_shaders: std::collections::HashSet<u32>,
     /// The 3D pipeline, made the first time a view draws a mesh.
     three: Option<Three>,
     /// Uploaded meshes, and the id (or why not) for each name asked for.
@@ -290,7 +290,7 @@ pub struct Gpu {
     stale_meshes: HashMap<String, u32>,
     /// Names of meshes a game made (`mesh-make`): a file change keeps them.
     made_meshes: std::collections::HashSet<String>,
-    /// The rig of each animated mesh (src/render/rig.rs), by mesh id.
+    /// The rig of each animated mesh (crates/gay-render/src/rig.rs), by mesh id.
     rigs: HashMap<u32, Arc<crate::mesh::rig::Rig>>,
     /// The image a mesh file colours itself with (`mesh_texture`), by mesh
     /// id: its image name and whether it may repeat.
@@ -524,7 +524,7 @@ struct ShadowGpu {
     edges: wgpu::Texture,
 }
 
-/// What drawing GPU particles needs (src/render/particles_gpu.rs).
+/// What drawing GPU particles needs (crates/gay-render/src/particles_gpu.rs).
 struct ParticleGpu {
     pipelines: [wgpu::RenderPipeline; draw::Blend::ALL.len()],
     layout: wgpu::BindGroupLayout,
@@ -603,7 +603,7 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 /// Floats in the 3D shader's uniforms (`U3`): a mat4, six vec4s,
 /// `MAX_POINT_LIGHTS` lights of two vec4s each, the size and time, then the
 /// sun's shadow map: its matrix and two vec4s (528 bytes).
-const U3_FLOATS: usize = 16 + 6 * 4 + crate::mesh::MAX_POINT_LIGHTS * 8 + 4 + U3_SHADOW;
+pub const U3_FLOATS: usize = 16 + 6 * 4 + crate::mesh::MAX_POINT_LIGHTS * 8 + 4 + U3_SHADOW;
 const U3_SHADOW: usize = 16 + 8;
 
 /// The sun's shadow map: depth only, drawn from the sun.
@@ -615,7 +615,7 @@ const SHADOW_3D: &str = include_str!("shaders/shadow-3d.wgsl");
 /// The 3D pass's uniforms, vertex shader and lighting, shared by the
 /// built-in fragment shader (`SHADER_3D`) and `defshader` ones on meshes
 /// (`shader_module_source_3d`).
-const COMMON_3D: &str = include_str!("shaders/common-3d.wgsl");
+pub const COMMON_3D: &str = include_str!("shaders/common-3d.wgsl");
 
 /// The 3D pass's vertex shader.
 const VS_3D: &str = include_str!("shaders/vs-3d.wgsl");
@@ -872,6 +872,14 @@ pub fn instance_for(transparent: bool) -> wgpu::Instance {
         desc.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
     }
     wgpu::Instance::new(desc)
+}
+
+impl Gpu {
+    /// How many `defshader` shaders on meshes have their pipelines made
+    /// (the engine's renderer tests check that they are warmed up front).
+    pub fn mesh_shader_count(&self) -> usize {
+        self.three.as_ref().map_or(0, |t| t.shaders.len())
+    }
 }
 
 #[cfg(test)]

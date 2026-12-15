@@ -2,13 +2,12 @@
 //!
 //! - [`runtime`]: the YS runtime (gay-ys-front + ysc through crates/gay-ys-host), one
 //!   `YsInstance` per game;
-//! - [`render`]: the engine's wgpu renderer, src/render/draw/ and src/render/gpu/
-//!   compiled unchanged, with the helpers the page needs from src/ (font
-//!   metrics, packed views);
+//! - [`render`]: the engine's wgpu renderer (crates/gay-render), with the
+//!   helpers the page needs (font metrics, packed views);
 //! - [`fs`]: what `fs` effects decide (src/data/fs_check.rs) and the YAML
 //!   writer; web/fs.js only stores the files;
-//! - [`host`]: hosted games' viewports and input routing (src/render/draw/,
-//!   src/host_input.rs) for web/host.js;
+//! - [`host`]: hosted games' viewports and input routing (crates/gay-render/src/draw/,
+//!   crates/gay-render/src/host_input.rs) for web/host.js;
 //! - [`rules`]: versions, formats, `requires:`, joined sources and their
 //!   errors, save slots;
 //! - [`http`]: the checks and answers of `http` effects (web/http.js sends
@@ -17,32 +16,18 @@
 //!   which web/audio.js plays with Web Audio;
 //! - [`net`]: the multiplayer protocol (crates/gay-formats/src/netcode.rs) for web/net.js.
 //!
-//! The engine's own modules below are compiled from src/ as they are, so
-//! the browser runs the same code as the desktop. Physics (web/physics)
+//! The engine's own code: the gay-formats and gay-render crates, and a few
+//! files still compiled from src/ as they are, so the browser runs the same
+//! code as the desktop. Physics (web/physics)
 //! stays a module of its own, loaded only by games that use it.
 
-#[path = "../../../src/render/atlas.rs"]
-mod atlas;
 use gay_formats::audio_rules;
-#[path = "../../../src/render/draw/mod.rs"]
-mod draw;
-#[path = "../../../src/host_input.rs"]
-mod host_input;
-#[path = "../../../src/render/fonts.rs"]
-#[allow(dead_code)]
-mod fonts;
-#[path = "../../../src/render/mesh.rs"]
-#[allow(dead_code)]
-mod mesh;
-#[path = "../../../src/render/node.rs"]
-mod node;
-#[path = "../../../src/render/packed.rs"]
-mod packed;
-#[path = "../../../src/render/particles_gpu.rs"]
-mod particles_gpu;
-#[path = "../../../src/render/gpu/mod.rs"]
-#[allow(dead_code)]
-mod gpu;
+use gay_render::draw;
+use gay_render::host_input;
+use gay_render::fonts;
+use gay_render::node;
+use gay_render::packed;
+use gay_render::gpu;
 use gay_formats::yaml_out;
 #[path = "../../../src/data/yaml_fns.rs"]
 mod yaml_fns;

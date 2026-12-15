@@ -371,7 +371,7 @@ mod tests {
         let v = ys.eval_value(src).unwrap();
         let j = ysc_to_json(&v);
         same(YscNode(&v), &j);
-        // The browser's packed view (src/render/packed.rs) reads the same.
+        // The browser's packed view (crates/gay-render/src/packed.rs) reads the same.
         let mut bytes = Vec::new();
         gay_ys_host::pack::pack(&v, &mut bytes);
         same(crate::packed::Packed::new(&bytes), &j);

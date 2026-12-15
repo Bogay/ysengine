@@ -262,7 +262,7 @@ defn sh-call(op args env):
     else: sh-op(op sh-all(args env))
 
 # image("name" uv): the image of that name, sampled smoothly. Each name a
-# shader reads gets a slot (ys_img0 .. ys_img3, see src/render/gpu/ IMAGE_SLOTS).
+# shader reads gets a slot (ys_img0 .. ys_img3, see crates/gay-render/src/gpu/ IMAGE_SLOTS).
 defn sh-image(args env):
   nm =: first(args)
   name =: when((vector?(nm) && (first(nm) == "str")) second(nm))
@@ -543,7 +543,7 @@ defmacro defshader-vertex [sig & body]:
 # are parameters (params: {speed: 2}), and `uniform sampler2D glow;` reads
 # the image of that name. The source is a string, or a map
 # {glsl: source, channels: [image names for iChannel0 and on]}.
-# The engine converts it to WGSL when the game loads (src/render/shader_glsl.rs).
+# The engine converts it to WGSL when the game loads (crates/gay-render/src/shader_glsl.rs).
 defmacro defshader-glsl [name src]:
   =>: list(quote(sh-define-glsl) str(name) src)
 

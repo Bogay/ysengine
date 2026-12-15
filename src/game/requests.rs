@@ -237,7 +237,7 @@ impl Game {
     }
 
     /// `answer_fs`, reading canvases back with `canvases` for a `write` or
-    /// `save-as` of a canvas (src/render/gpu/ `canvas_png`).
+    /// `save-as` of a canvas (crates/gay-render/src/gpu/ `canvas_png`).
     pub fn answer_fs_with(&mut self, input: &mut Value, canvases: &mut crate::files::CanvasPng<'_>) {
         if (self.fs_requests.is_empty() && self.fs_events.is_empty()) || !input.is_object() {
             return;

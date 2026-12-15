@@ -22,7 +22,7 @@ pub fn load_with(path: &Path, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) 
 }
 
 /// Every font in `assets/` by name (file stem), sorted.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn find(assets: &Path) -> Vec<(String, PathBuf)> {
     font_files(std::fs::read_dir(assets).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())))
 }
@@ -298,7 +298,7 @@ mod tests {
     use super::*;
 
     fn outfit() -> FontArc {
-        load_with(&Path::new(env!("CARGO_MANIFEST_DIR")).join("games/typeset/assets/outfit.ttf"), |p| std::fs::read(p)).unwrap()
+        load_with(&Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games/typeset/assets/outfit.ttf"), |p| std::fs::read(p)).unwrap()
     }
 
     #[test]
@@ -360,7 +360,7 @@ mod tests {
     /// tests/fonts/cjk-test.ttf has 1203 characters (see make-cjk-test.py).
     #[test]
     fn big_fonts_measure_every_character() {
-        let f = load_with(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fonts/cjk-test.ttf"), |p| std::fs::read(p)).unwrap();
+        let f = load_with(&Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fonts/cjk-test.ttf"), |p| std::fs::read(p)).unwrap();
         let m = metrics(&f);
         let adv = m["adv"].as_object().unwrap();
         assert_eq!(adv.len(), 3, "only characters below U+0100 in adv: {adv:?}");
@@ -406,7 +406,7 @@ mod tests {
 
     #[test]
     fn finds_fonts() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("games/typeset/assets");
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games/typeset/assets");
         let names: Vec<String> = find(&dir).into_iter().map(|(n, _)| n).collect();
         assert_eq!(names, ["outfit"]);
     }

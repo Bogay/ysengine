@@ -274,7 +274,7 @@ const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles',
 
 /** The config's `fonts` list: the names of every font it names, fallbacks
  *  included (the fonts the page loads), and each `{name, fallback}`
- *  entry's fallback list, as src/render/fonts.rs fallbacks reads it (#507). */
+ *  entry's fallback list, as crates/gay-render/src/fonts.rs fallbacks reads it (#507). */
 export function fontList(fonts) {
   const names = [], fallbacks = {};
   const add = (n) => { if (typeof n === 'string' && n && !names.includes(n)) names.push(n); };
@@ -441,7 +441,7 @@ export class Game {
     this.view = [];
     this.tick = 0;
     this.error = null;
-    this.fonts = new Map();   // name -> metrics per 1px em (see src/render/fonts.rs)
+    this.fonts = new Map();   // name -> metrics per 1px em (see crates/gay-render/src/fonts.rs)
     this.audio = new GameAudio({ gameUrl, log, assetUrl: (file) => this.assetUrl(file) });
     this.held = {}; this.pressed = {}; this.released = {};
     this.repeated = {}; this.typed = ''; this.wheelX = 0; this.wheelY = 0;
@@ -1285,7 +1285,7 @@ export class Game {
   /** The view's draw commands. On ysc the view arrives packed
    *  (`viewBytes`) and becomes JS values only when something reads it here
    *  (the page's own code); the wgpu renderer and viewports() read the
-   *  bytes. The engine's module unpacks it (src/render/packed.rs): a packed view
+   *  bytes. The engine's module unpacks it (crates/gay-render/src/packed.rs): a packed view
    *  only comes with the renderer, so the module is loaded. */
   get view() {
     this._view ??= this.packed?.length ? JSON.parse(loadedEngine().unpackView(this.packed)) : [];
@@ -1839,12 +1839,12 @@ export class Game {
 
   /** Answer the last update's pick effects as input.picks: which draw ids
    *  are under each point, topmost first, by the desktop's code
-   *  (src/render/draw/) in the wgpu renderer. */
+   *  (crates/gay-render/src/draw/) in the wgpu renderer. */
   answerPicks(input) {
     if (!this.picks.length) return;
     const picks = this.picks;
     this.picks = [];
-    // Answered by the renderer (src/render/draw/ answer_picks), as on the
+    // Answered by the renderer (crates/gay-render/src/draw/ answer_picks), as on the
     // desktop; picks through a viewport ask the hosted game's view.
     // Without a renderer (a headless game) nothing is drawn, so nothing is hit.
     input.picks = {};
@@ -3236,7 +3236,7 @@ export class Game {
           if (r.ok) { bytes = await r.arrayBuffer(); break; }
         }
         if (!bytes) throw new Error(`no ${name.startsWith('pack://') ? name : `assets/${name}`}.ttf`);
-        // src/render/fonts.rs's metrics, through the engine's module: the same
+        // crates/gay-render/src/fonts.rs's metrics, through the engine's module: the same
         // numbers the desktop hands the prelude. The renderer loads the
         // font itself when text uses it.
         this.fonts.set(name, JSON.parse((await loadEngine()).fontMetrics(new Uint8Array(bytes))));
@@ -3244,7 +3244,7 @@ export class Game {
         this.log(`font ${name}: ${e.message ?? e}`);
       }
     }
-    // Each font's fallback fonts, for the renderer and text-width (src/render/fonts.rs add_fallbacks).
+    // Each font's fallback fonts, for the renderer and text-width (crates/gay-render/src/fonts.rs add_fallbacks).
     this.renderer?.setFontFallbacks?.(JSON.stringify(fallbacks));
     if (!this.fonts.size) return;
     const withFallbacks = [...this.fonts].map(([name, m]) => {

@@ -23,6 +23,7 @@ gay-ys-front = { path = "../gay-ys-front" }
 gay-ys-host = { path = "../gay-ys-host" }
 gay-particles = { path = "../gay-particles" }
 gay-formats = { path = "../gay-formats", features = ["media", "archive"] }
+gay-render = { path = "../gay-render" }
 # kind: wasm plugins (wasm-module, wasm-answer): the module loader, its byte
 # format and the value conversion, as gay-ys-host uses them; wasmi to list a
 # module's exports.
@@ -30,7 +31,7 @@ gay-wasm = { path = "../gay-wasm" }
 gay-guest = { path = "../gay-guest" }
 gay-guest-abi = { path = "../gay-guest-abi" }
 wasmi = { version = "2", default-features = false, features = ["std"] }
-# What the included engine files need (crates/gay-formats/src/auth.rs, src/render/mesh.rs, src/render/fonts.rs,
+# What the included engine files need (crates/gay-formats/src/auth.rs, crates/gay-render/src/mesh.rs, crates/gay-render/src/fonts.rs,
 # crates/gay-formats/src/load_media.rs), with the engine's versions.
 ab_glyph = "0.2"
 ttf-parser = "0.25"

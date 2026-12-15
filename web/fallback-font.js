@@ -38,7 +38,7 @@ export function styleOfLocale(code) {
   return null;
 }
 
-/** The advance per em of a CJK character a font lacks (src/render/fonts.rs
+/** The advance per em of a CJK character a font lacks (crates/gay-render/src/fonts.rs
  *  cell_advance), or null: 1 for wide ones, 0.5 for halfwidth forms. */
 export function cellAdvance(ch) {
   const n = ch.codePointAt(0);

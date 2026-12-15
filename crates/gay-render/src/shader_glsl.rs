@@ -21,9 +21,8 @@
 //! - `#version` lines are dropped: the wrapper gives its own.
 
 use super::{draw, layout_params};
-use wgpu::naga;
 
-/// The most images a shader reads (`IMAGES` in src/render/gpu/: bindings 2 to 5).
+/// The most images a shader reads (`IMAGES` in crates/gay-render/src/gpu/: bindings 2 to 5).
 const MAX_IMAGES: usize = 4;
 
 /// Names the wrapper defines; a game's `uniform` of one of these is
@@ -48,7 +47,7 @@ pub struct Glsl {
     pub images: Vec<String>,
 }
 
-/// The 2D vertex stage of `COMMON` in src/render/gpu/, written against the uniform
+/// The 2D vertex stage of `COMMON` in crates/gay-render/src/gpu/, written against the uniform
 /// block the wrapper declares (`ys_u`).
 const VERTEX: &str = r#"
 struct YsVOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) color: vec4<f32>, @location(2) xy: vec2<f32> };

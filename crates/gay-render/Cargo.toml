@@ -1,0 +1,31 @@
+[package]
+name = "gay-render"
+version = "0.4.0"
+edition = "2024"
+description = "GAY Engine's renderer: draw commands, meshes, fonts and atlases on wgpu, shared by the desktop and the browser (web/engine)"
+license = "MIT"
+publish = false
+
+[features]
+# Test helpers (glTF files made in code, the font folder scan) for the
+# engine's renderer tests, which open a game and so live in the engine.
+test-support = []
+
+[dependencies]
+ab_glyph = "0.2"
+anyhow = "1"
+bytemuck = { version = "1", features = ["derive"] }
+font8x8 = "0.3"
+gay-formats = { path = "../gay-formats", features = ["media"] }
+gay-particles = { path = "../gay-particles" }
+image = { version = "0.25", default-features = false, features = ["png", "gif", "jpeg"] }
+# GLSL shaders (defshader-glsl) go through naga to WGSL.
+naga = { version = "30", features = ["glsl-in", "wgsl-in", "wgsl-out"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# No backends here: the desktop (Vulkan, Metal, DX12, GL) and web/engine
+# (WebGPU, WebGL) each turn on their own.
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
+
+[dev-dependencies]
+pollster = "1"
+wgpu = "30"

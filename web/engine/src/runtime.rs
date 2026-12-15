@@ -111,7 +111,7 @@ pub fn memory_limit() -> f64 {
 #[wasm_bindgen]
 pub struct YsInstance {
     inner: gay_ys_host::Instance,
-    /// The view of the last `call_view`, packed (src/render/packed.rs).
+    /// The view of the last `call_view`, packed (crates/gay-render/src/packed.rs).
     view: Vec<u8>,
 }
 
@@ -269,7 +269,7 @@ impl YsInstance {
 
     /// `call` for a driver step that answers `{view, fx, ...}`: the answer
     /// leaves out `view`, which `take_view` hands over packed
-    /// (src/render/packed.rs), so the renderer reads it without JSON in between.
+    /// (crates/gay-render/src/packed.rs), so the renderer reads it without JSON in between.
     pub fn call_view(&mut self, name: &str, args: &str) -> String {
         self.view.clear();
         let r = match serde_json::from_str::<Vec<Value>>(args) {

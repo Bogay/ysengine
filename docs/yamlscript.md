@@ -13,7 +13,7 @@ the driver's `engine-tick` with the input and gets back the view and the effects
 tick costs about the same whatever the size of the state.
 
 The renderer reads draw commands straight from the runtime's values, with no JSON in
-between (in the browser, as packed bytes; see src/render/packed.rs). The engine reads the state
+between (in the browser, as packed bytes; see crates/gay-render/src/packed.rs). The engine reads the state
 back only when it needs it (`shot --state`, the F1 overlay). Every game gets its own
 instance, so a game an editor hosts can't see the editor's names. A pong tick takes about
 0.07 ms and the prelude loads in about 50 ms; [performance.md](performance.md)
