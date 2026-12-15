@@ -3,7 +3,7 @@
 //! or the Workers shim in JavaScript. An ask always gets an answer, never an
 //! error: a failed one is `{"ok" false "error" ..}`.
 //!
-//! - `{"fetch" {..}}` (src/http.rs's allow-list), `{"sleep" ms}`
+//! - `{"fetch" {..}}` (crates/gay/src/http.rs's allow-list), `{"sleep" ms}`
 //! - `{"sql" ..}`, `{"sql-batch" ..}`, `{"kv" ..}`: the host's database
 //! - `{"hash" ..}`, `{"hmac" ..}`, `{"same" ..}`, `{"jwt" ..}`,
 //!   `{"sign-jwt" ..}`, `{"id-token" ..}`: [`crate::crypto`]; `{"random" ..}`: the host's randomness

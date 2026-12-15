@@ -3,7 +3,7 @@
 // back answers each request in input.http, keyed by its id.
 //
 // Rust decides: the allow-list, the checks of each request and the answers
-// are src/http.rs, the desktop's own code, in the engine's wasm module
+// are crates/gay/src/http.rs, the desktop's own code, in the engine's wasm module
 // (web/engine/src/http.rs). This file only sends the checked requests with
 // fetch and keeps the answers for the next input. The browser adds CORS: the
 // server must allow the page's origin (and answer the preflight a JSON POST
@@ -71,7 +71,7 @@ export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack 
   }
 }
 
-/** The body of a checked upload (src/http.rs upload_json): `{body, type}`
+/** The body of a checked upload (crates/gay/src/http.rs upload_json): `{body, type}`
  *  (no type for FormData, which brings its own), or `{error}` when a handle
  *  names no picked file or a file is too large. `max` is the largest file. */
 export function uploadBody(u, max, find = pickedFile) {
@@ -99,7 +99,7 @@ export function uploadBody(u, max, find = pickedFile) {
   return { body: form };
 }
 
-/** One game's requests: checked, out, and answered (src/http.rs Http). */
+/** One game's requests: checked, out, and answered (crates/gay/src/http.rs Http). */
 export class Http {
   /** `engine()` gives the engine's module (web/wasm.js loadEngine).
    *  `image(status, name, bytes)` takes the pictures of `"as" "image"`

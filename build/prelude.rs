@@ -1,5 +1,5 @@
-//! The prelude for a build script: `src/prelude/*.ys` (in file-name order)
-//! as one `prelude.ys` in OUT_DIR, which src/game/ embeds, and
+//! The prelude for a build script: `crates/gay/src/prelude/*.ys` (in file-name order)
+//! as one `prelude.ys` in OUT_DIR, which crates/gay/src/game/ embeds, and
 //! `prelude_docs.rs`: each module's file name, source and, with `guides`, its
 //! user guide (`docs/prelude/<name>.md`, if there is one) for `gay doc`.
 //! It also lists the built-in plugins (`plugins/<name>/`) as `packages.rs`,
@@ -26,10 +26,10 @@ pub fn write(root: &Path, guides: bool) {
 
 /// The prelude modules joined (each ending in a newline), and their paths in order.
 pub fn joined(root: &Path) -> (String, Vec<std::path::PathBuf>) {
-    let dir = root.join("src/prelude");
+    let dir = root.join("crates/gay/src/prelude");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files: Vec<_> = fs::read_dir(&dir)
-        .expect("reading src/prelude")
+        .expect("reading crates/gay/src/prelude")
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "ys"))
         .collect();
@@ -76,13 +76,13 @@ fn plugin_docs(root: &Path, guides: bool) {
 /// Each prelude module's file name and line count, in file-name order, as
 /// `prelude_modules.rs`: `&[("00-core.ys", 120), ...]`. The browser, which
 /// loads the modules joined into one prelude.ys, names a prelude line's
-/// module with it (web/profile.js preludePlace), as src/tools/profiler.rs
+/// module with it (web/profile.js preludePlace), as crates/gay/src/tools/profiler.rs
 /// prelude_place does on the desktop.
 pub fn modules(root: &Path) {
-    let dir = root.join("src/prelude");
+    let dir = root.join("crates/gay/src/prelude");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files: Vec<_> = fs::read_dir(&dir)
-        .expect("reading src/prelude")
+        .expect("reading crates/gay/src/prelude")
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "ys"))
         .collect();
@@ -100,7 +100,7 @@ pub fn modules(root: &Path) {
 /// The built-in plugins (`plugins/<name>/`): each one's top-level `.ys`
 /// files and `plugin.yaml`, as `packages.rs`: `&[("hex", "05-hex.ys",
 /// include_str!(...)), ...]`, by package then file name. A game loads one
-/// when its config's `requires:` names it (src/game/).
+/// when its config's `requires:` names it (crates/gay/src/game/).
 pub fn packages(root: &Path) {
     let dir = root.join("plugins");
     println!("cargo:rerun-if-changed={}", dir.display());
@@ -158,7 +158,7 @@ fn packages_lint(dir: &Path) {
 }
 
 /// What the editor's Assets tool shows of each built-in plugin
-/// (`engine://packages.yaml`, src/data/fs_check.rs): `builtin_packs.rs`,
+/// (`engine://packages.yaml`, crates/gay/src/data/fs_check.rs): `builtin_packs.rs`,
 /// `&[(name, plugin.yaml text, &[(path under assets/, size, atlas text)])]`,
 /// by package then path. Only the asset kinds the engine reads are listed;
 /// an `.atlas.json`'s text is included (the editor shows its regions).

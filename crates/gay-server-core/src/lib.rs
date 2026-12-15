@@ -15,10 +15,10 @@
 //!   go-to-definition see it (`gay-server lint`, `gay lsp`, the editor).
 
 pub use gay_formats::load;
-#[path = "../../../src/http.rs"]
+#[path = "../../gay/src/http.rs"]
 #[allow(dead_code)]
 pub mod http;
-/// What src/http.rs needs of crates/gay-formats/src/load_media.rs: the server decodes no
+/// What crates/gay/src/http.rs needs of crates/gay-formats/src/load_media.rs: the server decodes no
 /// pictures, so an `"as" "image"` fetch answers that it can't.
 pub mod load_media {
     use crate::load::{Fuzzable, InputKind, LoadError};
@@ -41,7 +41,7 @@ pub mod load_media {
 }
 pub use gay_formats::auth;
 /// The engine's version and format checks: the fetch ask's user agent
-/// (src/http.rs natively; the Workers module hands it to worker.js), and a
+/// (crates/gay/src/http.rs natively; the Workers module hands it to worker.js), and a
 /// package's `engine` for the `package-check` ask.
 pub use gay_formats::version;
 /// What the `package-check` ask needs to read a `.gay` as `gay pkg`

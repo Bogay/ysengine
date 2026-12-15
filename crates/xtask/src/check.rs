@@ -59,7 +59,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
 
     s.step("server-apps", server::apps);
 
-    // The game core (src/game/ and the modules it needs) builds for the browser (web-unify G1).
+    // The game core (crates/gay/src/game/ and the modules it needs) builds for the browser (web-unify G1).
     let wasm32 = output("rustup", &["target", "list", "--installed"])
         .is_some_and(|t| t.lines().any(|l| l.trim() == "wasm32-unknown-unknown"));
     if wasm32 {
@@ -199,7 +199,7 @@ fn suites(o: &Options) -> Vec<String> {
         let args: Vec<&str> = args.iter().map(|a| a.as_ref()).collect();
         changed.extend(output("git", &args).unwrap_or_default().lines().map(String::from));
     }
-    let engine = ["src/", "editor/", "build.rs", "Cargo."];
+    let engine = ["crates/", "build/", "editor/", "Cargo."];
     if changed.iter().any(|f| engine.iter().any(|p| f.starts_with(p))) {
         return all();
     }

@@ -126,7 +126,7 @@ The fuzzer tries many inputs; a few small pieces are checked for all of them:
 - **Model test** (`crates/gay-ys/tests/map_model.rs`, proptest, in the normal
   tests): any run of inserts and removes on ysc's map, across the switch from
   the small form to the big one (#252), gives what a vector of pairs gives.
-- **Sandbox properties** (`src/sandbox_tests.rs`, proptest, in the normal
+- **Sandbox properties** (`crates/gay/src/sandbox_tests.rs`, proptest, in the normal
   tests): any path a game sends to `fs` (plain or `user://`, with dots,
   backslashes, drive letters, NULs, encodings, and symlinks leading out to a
   folder, a file, the folder above or a target that does not exist yet)

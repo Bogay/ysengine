@@ -7,7 +7,7 @@
 # one from a source (what `gay pkg add` takes: a git URL, an https
 # .gay, .zip or .tgz, or a folder or .gay file on this machine).
 #
-# Each action is an {"fs" "pkg"} request (src/packages/pkg.rs `answer`), which only
+# Each action is an {"fs" "pkg"} request (crates/gay/src/packages/pkg.rs `answer`), which only
 # the desktop editor answers: the browser can't fetch from git hosts. It
 # runs while the editor waits, so a fetch holds the window for a moment.
 # The game's live reload then picks up the new plugin files.

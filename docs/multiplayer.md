@@ -791,7 +791,7 @@ On a link that drops 5% of packets both ways (`iptables` on the relay's
 port), a 60-second two-player match at 60 ticks/s with the default delay of
 4 ticks stalled 65 times (27 stalls over 100 ms, the longest 1.5 s; 7.2 s in
 all) over WebSockets alone, and never with WebTransport. The test
-`stalls_under_loss` in src/network/net.rs measures this; its comment says how.
+`stalls_under_loss` in crates/gay/src/network/net.rs measures this; its comment says how.
 
 Rollback games (`netcode: rollback`) gain the same way. With the same 5%
 loss and the relay's test lag at 30 ms ± 10 ms, a 60-second two-player
@@ -800,7 +800,7 @@ edge of the 8-tick window (1 to 5 s in all; the longest stall went from 160 ms
 to 3 s from run to run, as TCP waited to resend), and its rollbacks went up
 to 8 ticks deep. With WebTransport it stalled at most once (116 ms) in four
 runs, and rollbacks were rarely deeper than 2 ticks, as without loss. The test
-`rollback_under_loss` in src/network/net.rs measures this; numbers vary between runs.
+`rollback_under_loss` in crates/gay/src/network/net.rs measures this; numbers vary between runs.
 
 ## Player accounts
 

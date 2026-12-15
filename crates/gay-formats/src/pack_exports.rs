@@ -21,7 +21,7 @@
 
 use serde_json::Value;
 
-/// What an address starts with (src/packages/packs.rs `SCHEME`).
+/// What an address starts with (crates/gay/src/packages/packs.rs `SCHEME`).
 const SCHEME: &str = "pack://";
 
 /// The characters that end an address (besides white space).
@@ -198,7 +198,7 @@ fn file_kind(path: &str) -> Option<(&'static str, String)> {
         };
         return Some((kind, stem.to_string()));
     }
-    // Data files: the top of a kind's folder, by name (src/scenes.rs reads no subfolders).
+    // Data files: the top of a kind's folder, by name (crates/gay/src/scenes.rs reads no subfolders).
     if KIND_DIRS.contains(&dir) && !rest.contains('/') {
         let stem = [".yaml", ".yml", ".json"].iter().find_map(|e| lower.ends_with(e).then(|| &rest[..rest.len() - e.len()]))?;
         let kind = match dir {

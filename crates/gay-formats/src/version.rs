@@ -166,7 +166,7 @@ mod tests {
     fn web_engine_matches() {
         let toml = std::fs::read_to_string(concat!(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), "/web/engine/Cargo.toml")).unwrap();
         assert!(toml.contains(&format!("\nversion = \"{VERSION}\"\n")), "web/engine/Cargo.toml version");
-        let ys = std::fs::read_to_string(concat!(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), "/src/prelude/45-scene.ys")).unwrap();
+        let ys = std::fs::read_to_string(concat!(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), "/crates/gay/src/prelude/45-scene.ys")).unwrap();
         assert!(ys.contains(&format!("\nscene-format =: {FILE_FORMAT}\n")), "45-scene.ys scene-format");
     }
 }

@@ -13,7 +13,7 @@
 //! state of their own between calls: everything a game needs to keep
 //! goes back into its YS state, so saves, replays, rollback and hot reload
 //! work as they do for YS code. Effects (an answer in the next tick's
-//! input) stay the engine's own, in `src/app/` and `web/engine.js`,
+//! input) stay the engine's own, in `crates/gay/src/app/` and `web/engine.js`,
 //! except a plugin's **source** ([`NativePlugin::source`], [`source`]):
 //! reads of the outside world that a game asks for with a `source` effect
 //! and gets back in a later input, recorded like `http` answers.

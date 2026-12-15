@@ -1,4 +1,4 @@
-# ui-layout (`src/prelude/79-ui-layout.ys`)
+# ui-layout (`crates/gay/src/prelude/79-ui-layout.ys`)
 
 Layout for the [ui](ui.md) widgets: helpers that cut a rect into rows and
 columns, split panes with draggable dividers, panels with title bars, tabs,

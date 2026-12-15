@@ -5,7 +5,7 @@
 //!
 //! No IO, so the browser checks effects with the same code: web/engine
 //! uses it (`saveTarget` there); where the slot is
-//! kept is each side's own (src/data/save.rs, localStorage).
+//! kept is each side's own (crates/gay/src/data/save.rs, localStorage).
 
 use anyhow::{Result, bail, ensure};
 use serde_json::Value;

@@ -1,6 +1,6 @@
 //! Doing what an app asks, natively: gay-server-core's asks module sorts an
 //! ask, and this does the ones that need I/O on tokio (fetch through
-//! src/http.rs, sleep, the database through [`crate::storage`], random
+//! crates/gay/src/http.rs, sleep, the database through [`crate::storage`], random
 //! through the OS, channels through [`crate::channels`]).
 
 use crate::blobs::Uploads;

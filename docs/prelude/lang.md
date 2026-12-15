@@ -1,6 +1,6 @@
 # lang: translations
 
-`src/prelude/76-lang.ys`. A game keeps its text in string tables, one file per
+`crates/gay/src/prelude/76-lang.ys`. A game keeps its text in string tables, one file per
 language, and `tr` looks a key up in the player's language. `games/polyglot`
 shows everything on this page.
 

@@ -1,4 +1,4 @@
-# host (`src/prelude/88-host.ys`)
+# host (`crates/gay/src/prelude/88-host.ys`)
 
 Run another game beside this one and show it in a rect: the scene editor's
 viewport, a launcher with live previews, a level select that plays the level.

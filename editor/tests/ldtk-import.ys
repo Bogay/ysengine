@@ -1,7 +1,7 @@
 !ys-0
 # The ldtk-import plugin (editor/plugins/ldtk-import/): ldtk-convert on a small
 # hand-made project, and the ldtk-import / ldtk-info / ldtk-init commands with
-# their file answers. tests/ldtk.rs runs it on LDtk's own sample projects.
+# their file answers. crates/gay/tests/ldtk.rs runs it on LDtk's own sample projects.
 
 project =::
   jsonVersion: 1.5.3

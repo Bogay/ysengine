@@ -79,7 +79,7 @@ pub fn memory_used() -> f64 {
     gay_ys::mem::live() as f64
 }
 
-/// The prelude modules (src/prelude/*.ys) this module was built with, in
+/// The prelude modules (crates/gay/src/prelude/*.ys) this module was built with, in
 /// load order, as JSON text: `[["00-core.ys", lines], ...]`. The page loads
 /// them joined into one program; a profile place `prelude:LINE` names its
 /// module with this (web/profile.js preludePlace).
@@ -333,7 +333,7 @@ impl YsInstance {
     }
 
     /// Approximate bytes the game's state retains (one walk, no JSON), for
-    /// the memory profiler's samples (src/tools/memprof.rs on the desktop).
+    /// the memory profiler's samples (crates/gay/src/tools/memprof.rs on the desktop).
     pub fn state_bytes(&self) -> f64 {
         self.inner.global_retained_bytes("engine-current") as f64
     }
@@ -381,7 +381,7 @@ impl Default for YsInstance {
 }
 
 /// The built-in plugins' `.ys` files and `plugin.yaml` (build/prelude.rs),
-/// as src/game/ has them.
+/// as crates/gay/src/game/ has them.
 const PACKAGES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 /// Their lint.yaml and lint/*.ys files.
 const PACKAGES_LINT: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages_lint.rs"));
@@ -401,7 +401,7 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
         let mut disk: Vec<(String, String)> =
             files.into_iter().filter_map(|(p, t)| t.as_str().map(|t| (p, t.to_string()))).collect();
         // The game's lint.yaml (web/fs.js gameSources reads it) becomes the
-        // lint's config, as src/data/files.rs `with_lint_config` does.
+        // lint's config, as crates/gay/src/data/files.rs `with_lint_config` does.
         let mut req = req;
         if let Some(i) = disk.iter().position(|(p, _)| p == gay_ys_host::code::LINT_FILE) {
             let (_, text) = disk.remove(i);
@@ -410,13 +410,13 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
             }
         }
         // The rule functions (lint/*.ys) and the plugins' lint.yaml and
-        // lint/*.ys aren't game code: they go to the lint as src/data/files.rs
+        // lint/*.ys aren't game code: they go to the lint as crates/gay/src/data/files.rs
         // `with_lint_config` sends them.
         let (lint, code): (Vec<(String, String)>, Vec<(String, String)>) = disk.into_iter().partition(|(p, _)| {
             p.starts_with("lint/") || (p.starts_with("plugins/") && (p.ends_with("/lint.yaml") || p.contains("/lint/")))
         });
         // The plugins' manifests aren't code either; a `kind: wasm` one's
-        // functions come in as stand-in files (src/game/ add_builtin_texts).
+        // functions come in as stand-in files (crates/gay/src/game/ add_builtin_texts).
         let (manifests, code): (Vec<(String, String)>, Vec<(String, String)>) =
             code.into_iter().partition(|(p, _)| p.starts_with("plugins/") && p.ends_with(&format!("/{}", crate::plugin_manifest::FILE)));
         disk = code;
@@ -424,7 +424,7 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
             manifests.into_iter().filter_map(|(p, t)| Some((p.strip_prefix("plugins/")?.split('/').next()?.to_string(), t))).collect();
         disk.extend(crate::plugin_manifest::wasm_stubs(&manifests));
         // The built-in plugins the game requires: their code, for the
-        // names they define, as src/data/files.rs does with src/game/'s copy.
+        // names they define, as crates/gay/src/data/files.rs does with crates/gay/src/game/'s copy.
         // The game's own plugins, before the built-in ones join them.
         let own: Vec<String> = crate::plugin_manifest::names(disk.iter().map(|(p, _)| p.as_str()));
         let wanted = crate::plugin_manifest::add_builtin_texts(&mut disk, &manifests, PACKAGES);
@@ -449,13 +449,13 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
             }
             // And their lint rules, which the desktop reads from packages/.
             // A plugins/<name>/ of the game's own hides the built-in one, even
-            // one with only lint files in it (src/packages/packs.rs `all`).
+            // one with only lint files in it (crates/gay/src/packages/packs.rs `all`).
             for (name, config, files) in crate::plugin_manifest::builtin_lint(&wanted, PACKAGES_LINT) {
                 pk.entry(name).or_insert_with(|| serde_json::json!({"config": config.map(crate::load::lint_config), "files": files}));
             }
             req["packages"] = Value::Object(pk);
         }
-        // The order the game loads its plugins in (src/game/ `sources`).
+        // The order the game loads its plugins in (crates/gay/src/game/ `sources`).
         let main = disk.iter().find(|(p, _)| p == "main.ys").map(|(_, t)| t.clone()).unwrap_or_default();
         if req.get("plugin-order").is_none() && !crate::plugin_manifest::by_file_name(&main) {
             let mut all = manifests.clone();

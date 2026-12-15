@@ -64,7 +64,7 @@ input_kinds! {
     /// (crates/gay-ys-host/src/rules.rs checks it).
     LintConfig = "lint-config",
 
-    // ---- Game files (src/scenes.rs, src/data/save.rs and the assets)
+    // ---- Game files (crates/gay/src/scenes.rs, crates/gay/src/data/save.rs and the assets)
     /// `scenes/<name>.yaml`, read and spawned by the scene prelude.
     Scene = "scene",
     /// `prefabs/<name>.yaml`, merged under a scene's entities.
@@ -122,19 +122,19 @@ input_kinds! {
     PackageArchive = "package-archive",
     /// A package registry's answers to `gay pkg` (`index/<name>.json`,
     /// search, publish) and a game's `plugins.yaml` naming its registry
-    /// (crates/gay-formats/src/package.rs `reg_index_from`, src/packages/registry.rs).
+    /// (crates/gay-formats/src/package.rs `reg_index_from`, crates/gay/src/packages/registry.rs).
     Registry = "registry",
 
     // ---- What the player and the world hand a running game
     /// Save slots, `saves/<slot>.json` and the player's data folder, and
-    /// the `secret` effect's store there (src/data/secrets.rs).
+    /// the `secret` effect's store there (crates/gay/src/data/secrets.rs).
     Save = "save",
     /// The `fs` effect's reads: text, YAML, JSON and PNG sizes.
     Fs = "fs",
     /// An `http` effect's answer: status and body.
     Http = "http",
     /// A line a process source (`plugins/<name>/`, `kind: source`, run by
-    /// src/packages/process_source.rs) writes on its stdout: one JSON object.
+    /// crates/gay/src/packages/process_source.rs) writes on its stdout: one JSON object.
     SourceLine = "source-line",
     /// Rich text markup (`rich-parse`, `rich-layout`, `rich-plain`):
     /// player names and chat put into markup reach it.
@@ -195,7 +195,7 @@ input_kinds! {
 }
 
 /// The data-file folders, in the order they appear in env and in edits
-/// (src/scenes.rs `KINDS`).
+/// (crates/gay/src/scenes.rs `KINDS`).
 pub const DATA_FOLDERS: [(InputKind, &str); 6] = [
     (InputKind::Scene, "scenes"),
     (InputKind::Prefab, "prefabs"),
@@ -741,7 +741,7 @@ impl Fuzzable for SourceLine {
     }
 }
 
-/// A game's secrets file on the desktop (src/data/secrets.rs): `{name: value}`
+/// A game's secrets file on the desktop (crates/gay/src/data/secrets.rs): `{name: value}`
 /// as #493 wrote it (a value that isn't a string is dropped), or the sealed
 /// envelope `{"v" 1 "nonce" <base64 of 12 bytes> "data" <base64>}`, AES-256-GCM
 /// under a key in the OS keychain. A plain map can't be taken for an

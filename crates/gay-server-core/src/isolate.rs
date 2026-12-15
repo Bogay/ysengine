@@ -1,7 +1,7 @@
 //! One isolate: a ysc runtime with the server prelude and the app loaded,
 //! and the request protocol on top of it. Single-threaded and synchronous:
 //! the server (src/server.rs) runs one per worker thread and does the asks
-//! with tokio; the test runner (src/tools/testrun.rs) answers them from the test.
+//! with tokio; the test runner (crates/gay/src/tools/testrun.rs) answers them from the test.
 //!
 //! A request goes in as data; what comes out is a [`Step`]: a reply, or an
 //! ask (an effect for the host to do) with the continuation `k` that gets
@@ -23,13 +23,13 @@ use gay_ys_host::Instance;
 /// machines; docs/prelude/), then the server's own answers, asks and
 /// middleware.
 pub const PRELUDE: &[(&str, &str)] = &[
-    ("00-core.ys", include_str!("../../../src/prelude/00-core.ys")),
-    ("05-coll.ys", include_str!("../../../src/prelude/05-coll.ys")),
-    ("10-math.ys", include_str!("../../../src/prelude/10-math.ys")),
-    ("12-det.ys", include_str!("../../../src/prelude/12-det.ys")),
-    ("25-rng.ys", include_str!("../../../src/prelude/25-rng.ys")),
-    ("41-events.ys", include_str!("../../../src/prelude/41-events.ys")),
-    ("42-fsm.ys", include_str!("../../../src/prelude/42-fsm.ys")),
+    ("00-core.ys", include_str!("../../gay/src/prelude/00-core.ys")),
+    ("05-coll.ys", include_str!("../../gay/src/prelude/05-coll.ys")),
+    ("10-math.ys", include_str!("../../gay/src/prelude/10-math.ys")),
+    ("12-det.ys", include_str!("../../gay/src/prelude/12-det.ys")),
+    ("25-rng.ys", include_str!("../../gay/src/prelude/25-rng.ys")),
+    ("41-events.ys", include_str!("../../gay/src/prelude/41-events.ys")),
+    ("42-fsm.ys", include_str!("../../gay/src/prelude/42-fsm.ys")),
 ];
 pub const SERVER_PRELUDE: &str = include_str!("prelude.ys");
 
@@ -304,7 +304,7 @@ fn base64_encode(a: &[Value]) -> gay_ys::eval::R<Value> {
 /// app and a script ([`crate::script`]) start from.
 pub(crate) fn base_instance(content: &BTreeMap<String, String>) -> Result<Instance, String> {
     let mut inst = Instance::new();
-    // yaml/load, as games have it (src/data/yaml_fns.rs): front matter and
+    // yaml/load, as games have it (crates/gay/src/data/yaml_fns.rs): front matter and
     // data files read with the engine's own loader.
     inst.define_native("ys.v0.yaml/load", yaml_load, 1);
     inst.define_native("clojure.core/url-encode", url_encode, 1);

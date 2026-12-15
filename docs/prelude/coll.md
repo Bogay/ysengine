@@ -1,4 +1,4 @@
-# coll (`src/prelude/05-coll.ys`)
+# coll (`crates/gay/src/prelude/05-coll.ys`)
 
 Finding, changing and removing items in lists. Games keep enemies, bullets and items as
 vectors of maps, and these are the list chores nearly every game writes. Each one returns

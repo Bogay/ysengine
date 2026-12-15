@@ -1,4 +1,4 @@
-# particle (`src/prelude/55-particle.ys`)
+# particle (`crates/gay/src/prelude/55-particle.ys`)
 
 Particle emitters kept in your state. An emitter is a plain map: its
 settings, its own `"seed"`, and its live particles under `"parts"`. Nothing

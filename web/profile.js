@@ -1,4 +1,4 @@
-// The profile files in the browser, as src/tools/profiler.rs makes them on the
+// The profile files in the browser, as crates/gay/src/tools/profiler.rs makes them on the
 // desktop: the report (`--profile-out`), collapsed stacks (`--flame
 // x.folded`) and Chrome trace events (`--trace`), from ysc's
 // profile_take_all (crates/gay-ys-host). docs/performance.md, "For agents".
@@ -43,7 +43,7 @@ export function makeProfile(all, place) {
 }
 
 /** Line `line` of the prelude program (`!ys-0`, then the modules joined)
- *  as {file: 'prelude/<module>.ys', line in it}, or null (src/tools/profiler.rs
+ *  as {file: 'prelude/<module>.ys', line in it}, or null (crates/gay/src/tools/profiler.rs
  *  prelude_place). `modules` is [[file name, lines], ...] in load order
  *  (the engine module's prelude_modules). */
 export function preludePlace(modules, line) {
@@ -57,7 +57,7 @@ export function preludePlace(modules, line) {
   return null;
 }
 
-/** The report: the same keys as src/tools/profiler.rs report(). Other sections
+/** The report: the same keys as crates/gay/src/tools/profiler.rs report(). Other sections
  *  (frames, memory) go in with extra. */
 export function makeReport({ runtime, profile, gpu = null, ...extra }) {
   return {

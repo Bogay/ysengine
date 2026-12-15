@@ -1,4 +1,4 @@
-# events (`src/prelude/41-events.ys`)
+# events (`crates/gay/src/prelude/41-events.ys`)
 
 A queue of named events in the game state, and one call that hands each event to its
 handler. Use it when one part of the game needs to tell another that something

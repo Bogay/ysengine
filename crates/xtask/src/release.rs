@@ -139,12 +139,12 @@ fn plan(old: &str, new: &str, date: &str) -> Result<Edits, String> {
 
 pub fn run(args: &[String]) -> Result<bool, String> {
     let o = options(args)?;
-    let cargo = read("Cargo.toml")?;
+    let cargo = read("crates/gay/Cargo.toml")?;
     let current = cargo
         .lines()
         .find_map(|l| l.strip_prefix("version = \"")?.strip_suffix('"'))
         .and_then(edits::parse_version)
-        .ok_or("no version in Cargo.toml")?;
+        .ok_or("no version in crates/gay/Cargo.toml")?;
     let new_v = edits::next_version(current, &o.target)?;
     let (old, new) = (edits::show(current), edits::show(new_v));
     println!("release: {old} -> {new} ({}){}", o.date, if o.dry { ", dry run" } else { "" });

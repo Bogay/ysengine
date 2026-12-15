@@ -1,4 +1,4 @@
-# ui fields (`src/prelude/79-ui-fields.ys`)
+# ui fields (`crates/gay/src/prelude/79-ui-fields.ys`)
 
 Editor fields for the [ui](ui.md) widgets: number fields you drag or type into,
 vector fields, a colour picker, a dropdown and a multi-line text area. They work

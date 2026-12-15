@@ -1,4 +1,4 @@
-# input actions (`src/prelude/30-input.ys`)
+# input actions (`crates/gay/src/prelude/30-input.ys`)
 
 Name what the player does (`"jump"`, `"left"`) instead of which key they press,
 and keep the keys for each action in a binding map. Bindings are plain data, so

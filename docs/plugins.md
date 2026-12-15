@@ -1053,7 +1053,7 @@ that reads outside input (a file format, say) parses it through `crates/gay-form
 machine (a system monitor reading `/proc`, a serial port) gives a **source**
 instead of a function, so its answers are recorded: see [Sources](#sources).
 Other effects whose answer comes in the next tick's input (a new kind of
-`http`, `physics`) are the engine's own, in `src/app/` and `web/engine.js`.
+`http`, `physics`) are the engine's own, in `crates/gay/src/app/` and `web/engine.js`.
 
 ### Sources
 

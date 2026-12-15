@@ -1,0 +1,151 @@
+# The engine's side of the game contract, loaded after main.ys (and again on
+# every hot reload). The game state stays here, in engine-current, between
+# ticks: sending it to the engine and back as JSON every tick costs far more
+# than the update itself once the state grows (see docs/performance.md).
+# defonce keeps it across reloads.
+defonce engine-current: atom(nil)
+
+# Take what init/update returned, keep the new state, and hand the engine
+# the view and the effects. The view is built before the state is kept, so
+# a failing view() leaves the old state in place.
+defn engine-step(r):
+  parts =: engine-split(r)
+  out =::
+    fx:: parts.1
+    view:: doall(view(parts.0))
+  reset!: engine-current parts.0
+  =>: out
+
+defn engine-start(env): engine-step(init(env))
+# The engine's start: env arrives as a value (not as source to compile, which
+# costs far more memory than the data once a save slot is large); test
+# helpers read it as engine-env.
+defn engine-start-env(env):
+  intern(quote(main) quote(engine-env) env)
+  engine-start(env)
+defn engine-tick(input):
+  edit =: get(input "scene-edit")
+  engine-step:
+    if edit:
+      then: engine-edited(edit input)
+      else: update(deref(engine-current) input)
+
+# Scene files changed (input.scene-edit, see crates/gay/src/scenes.rs): scene-edited
+# (the scene prelude module's, or the game's own) takes the edit first, then
+# update runs as usual. The effects of both are kept, in that order. Without
+# a scene-edited, the state stays as it is.
+defn engine-edited(edit input):
+  hook =: resolve(quote(scene-edited))
+  s =: deref(engine-current)
+  a =: engine-split(if(hook hook(s edit) s))
+  b =: engine-split(update(a.0 input))
+  =>: apply(fx b.0 concat(a.1 b.1))
+defn engine-redraw(): engine-step(deref(engine-current))
+# Hot reload after init changed: keep the state, and add the keys a fresh
+# init(env) has that the state lacks, so a new field gets its first value.
+# init's effects are dropped: the game is not starting over.
+defn engine-merge-init-env(env):
+  intern(quote(main) quote(engine-env) env)
+  engine-merge-init(env)
+defn engine-merge-init(env):
+  s =: deref(engine-current)
+  fresh =: engine-split(init(env)).0
+  engine-step:
+    if (map?(s) && map?(fresh)):
+      then:
+        reduce-kv _ s fresh: fn([m k v] if(contains?(m k) m assoc(m k v)))
+      else: s
+defn engine-get-state(): deref(engine-current)
+# Parts of the state, {name path}: the same names with get-in's answers.
+defn engine-get-paths(paths):
+  s =: deref(engine-current)
+  reduce-kv _ {} (paths || {}): fn([m k path] assoc(m k get-in(s path)))
+defn engine-set-state(s): engine-step(s)
+
+# States kept for time travel, by id. They share structure with each other,
+# so keeping hundreds costs little, and they never cross as JSON.
+defonce engine-kept: atom({})
+
+# Keep the current state as id and forget the one kept as old; returns out,
+# so it can wrap a step: engine-keep(7 nil engine-tick(input)).
+defn engine-keep(id old out):
+  swap! engine-kept: \(assoc(dissoc(_1 old) id deref(engine-current)))
+  =>: out
+
+# One tick that keeps its new state for time travel (the engine's update
+# with a history): engine-keep(id old engine-tick(input)) as one call.
+defn engine-tick-keep(input id old): engine-keep(id old engine-tick(input))
+
+# Returns nil, not swap!'s result (the whole kept map, which the engine would
+# convert to JSON on every update once the history is full).
+defn engine-forget(ids):
+  swap! engine-kept: \(apply(dissoc _1 ids))
+  =>: nil
+
+defn engine-recall(id):
+  kept =: deref(engine-kept)
+  when-not contains?(kept id):
+    throw: ex-info("that state is no longer kept" {})
+  engine-step: get(kept id)
+
+# Rollback (online play): states by network tick, kept apart from the
+# time-travel ones above, and a tick that skips view. A re-simulated tick is
+# never shown, so it never pays for view; the engine renders once a frame.
+defonce engine-frames: atom({})
+
+# One update without view: returns {"fx" effects}; the state stays here.
+defn engine-advance(input):
+  parts =: engine-split(update(deref(engine-current) input))
+  reset!: engine-current parts.0
+  out =::
+    fx:: parts.1
+  =>: out
+
+# Keep the current state as frame id (nil back: nothing crosses).
+defn engine-snap(id):
+  swap! engine-frames: \(assoc(_1 id deref(engine-current)))
+  =>: nil
+
+# Make frame id current again, without rendering it.
+defn engine-load(id):
+  frames =: deref(engine-frames)
+  when-not contains?(frames id):
+    throw: ex-info("that frame is no longer kept" {})
+  reset!: engine-current get(frames id)
+  =>: nil
+
+defn engine-drop-frames(ids):
+  swap! engine-frames: \(apply(dissoc _1 ids))
+  =>: nil
+
+# The desync check of online games: every second each machine hashes its
+# state and the players compare.
+# engine-hash(tick old) keeps the state as `tick`, forgets the one kept as
+# `old`, and returns the hash. ysc's hash is deterministic and the same on
+# the desktop and in the browser (one runtime), and it tells 2 from 2.0 and every last
+# bit of a float. The hashed states are kept (a few, sharing structure) so a
+# mismatch found later can still show what the state was.
+defonce engine-hashed: atom({})
+
+# What the machines must agree on: the state without env.net.me (or a
+# spectator's env.net.watching), which games keep as "net" (the net prelude
+# module reads it there) and which is the one thing that differs between
+# the machines.
+defn engine-shared-state(s):
+  if (map?(s) && map?(get(s "net"))):
+    then: assoc(s "net" dissoc(get(s "net") "me" "watching"))
+    else: s
+
+defn engine-hash(tick old):
+  s =: engine-shared-state(deref(engine-current))
+  swap! engine-hashed: \(assoc(dissoc(_1 old) tick s))
+  =>: hash(s)
+
+defn engine-hashed-state(tick): get(deref(engine-hashed) tick)
+
+# engine-hash for rollback frame id (a settled tick whose state is no
+# longer the current one).
+defn engine-hash-frame(id tick old):
+  s =: engine-shared-state(get(deref(engine-frames) id))
+  swap! engine-hashed: \(assoc(dissoc(_1 old) tick s))
+  =>: hash(s)

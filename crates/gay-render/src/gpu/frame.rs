@@ -298,7 +298,7 @@ impl Gpu {
         self.spare_slots.push(id);
     }
 
-    /// An image fetched over http (`"as" "image"`, src/http.rs), drawn by
+    /// An image fetched over http (`"as" "image"`, crates/gay/src/http.rs), drawn by
     /// `name` from now on in place of `assets/<name>.png`; one of the same
     /// name is replaced.
     pub fn add_image(&mut self, name: &str, img: image::RgbaImage) {

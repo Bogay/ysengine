@@ -29,18 +29,18 @@ cargo xtask check --full    # also every game and the editor, debug-checked Rust
 - The first step, `file-sizes`, fails when a code file goes over 1500 lines or a file in
   `scripts/file-sizes.txt` grows past its number. Usually the answer is to move the new
   code, or the part of the file it belongs with, into a file of its own (a folder module
-  such as `crates/gay-render/src/gpu/` in Rust, another numbered file in `src/prelude/`), then run
+  such as `crates/gay-render/src/gpu/` in Rust, another numbered file in `crates/gay/src/prelude/`), then run
   `cargo xtask file-sizes --update` so the list shrinks. A file that is one thing and reads
   better whole (a parser's state machine) can be an exception instead: its line in the
   list has a reason (`LINES PATH  # why`), and its number may go up when the pull request
   says why. A line without a reason is a file waiting to be split: a small fix may raise
   its number by a few lines (say so in the PR), but a feature goes in a new file.
 - When the change adds a new file, put it where its neighbours by topic are, not at the
-  top of `src/` or `web/`; and keep new features out of the engine core when a YS package
+  top of `crates/gay/src/` or `web/`; and keep new features out of the engine core when a YS package
   or a plugin (`plugins/`, `crates/gay-*`) can carry them.
 - Run it in the background (it takes 6 to 12 minutes, most of it `cargo test`) and keep
   working on step 3 while it runs.
-- Without `--full`, a change under `src/` or `editor/` still runs every game's tests,
+- Without `--full`, a change under `crates/`, `build/` or `editor/` still runs every game's tests,
   because the prelude and the driver are shared. A change to one game runs only that game's.
 - Logs are in `out/check/<step>.log`. On a failure, read the log, fix the cause and run
   again. Never skip, delete or weaken a test to get green.
@@ -54,8 +54,8 @@ cargo xtask check --full    # also every game and the editor, debug-checked Rust
   install them. A failed proof prints its failed checks in `out/check/kani.log`.
 - The browser e2e step needs `web/engine/pkg` (`scripts/build-web.sh engine`) and Playwright;
   it is reported as `skip` without them. Build the package when the change touches `web/`.
-- When the change is on a hot path (`src/game/`, `src/driver.ys`, `crates/gay-render/src/draw/`,
-  `src/prelude/`, `web/engine.js`), also run `just perf` and report any slowdown.
+- When the change is on a hot path (`crates/gay/src/game/`, `crates/gay/src/driver.ys`, `crates/gay-render/src/draw/`,
+  `crates/gay/src/prelude/`, `web/engine.js`), also run `just perf` and report any slowdown.
 
 ## 3. See the change working
 

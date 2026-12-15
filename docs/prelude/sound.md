@@ -1,4 +1,4 @@
-# sound (`src/prelude/82-sound.ys`)
+# sound (`crates/gay/src/prelude/82-sound.ys`)
 
 Builders for the `sound`, `sound-stop` and `music` effects. Return them from `update` with
 `fx`, like any other effect:

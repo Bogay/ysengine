@@ -1,7 +1,7 @@
 //! YS source in, JSON out, on ysc: what the engine asks of a YS runtime.
 //!
 //! The Rust YS front end (`gay-ys-front`) compiles the YS to Clojure and ysc
-//! runs it. The desktop engine (src/ysc_backend.rs) and the browser
+//! runs it. The desktop engine (crates/gay/src/ysc_backend.rs) and the browser
 //! (web/engine) both go through [`Instance`], so they compile, run and report
 //! errors alike.
 

@@ -1,6 +1,6 @@
 # LDtk sample projects
 
-Fixtures for `tests/ldtk.rs` and the `ldtk-import` editor plugin
+Fixtures for `crates/gay/tests/ldtk.rs` and the `ldtk-import` editor plugin
 (docs/ldtk.md). They come from LDtk's sample projects
 (https://github.com/deepnight/ldtk, `app/extraFiles/samples/`, MIT licence,
 Copyright Sebastien Benard), trimmed: auto-rule definitions, cached pixel data

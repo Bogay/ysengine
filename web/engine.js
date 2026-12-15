@@ -1,7 +1,7 @@
-// The browser side of GAY Engine: the same protocol as src/game/ (prelude +
+// The browser side of GAY Engine: the same protocol as crates/gay/src/game/ (prelude +
 // main.ys + driver loaded into one persistent YS runtime, then direct calls to
 // the driver's engine-start/engine-tick). The state stays in the runtime
-// between ticks, as in src/game/. Drawing goes to the engine's own wgpu
+// between ticks, as in crates/gay/src/game/. Drawing goes to the engine's own wgpu
 // renderer (gpu.js) on WebGPU or WebGL2, which draws what the desktop draws.
 
 import { GameAudio } from './audio.js';
@@ -22,7 +22,7 @@ import { MemoryWatch, LARGEST, DEPTH } from './memory.js';
 import { Desk, MAIN as MAIN_WINDOW } from './desk.js';
 
 /** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
- *  close: ID}` (src/packages/plugin_sources.rs is_effect). */
+ *  close: ID}` (crates/gay/src/packages/plugin_sources.rs is_effect). */
 export const isSourceEffect = (fx) => typeof fx?.source === 'string' || (fx?.source === null && 'close' in fx);
 
 // The engine's rules for versions, file formats, config requires:, joined
@@ -62,12 +62,12 @@ export const keyName = (e) => KEY_NAMES[e.key] ?? CODE_NAMES[e.code] ??
 
 const MOUSE_BUTTONS = ['mouse-left', 'mouse-middle', 'mouse-right', 'mouse-back', 'mouse-forward'];
 // Presses of the same button this close (ms, logical px) are a double or
-// triple click: input.mouse.clicks, as in src/input.rs.
+// triple click: input.mouse.clicks, as in crates/gay/src/input.rs.
 const CLICK_TIME = 500, CLICK_SLOP = 4;
-// Ticks the local loop runs in one go to catch up before it drops time (src/app/ step).
+// Ticks the local loop runs in one go to catch up before it drops time (crates/gay/src/app/ step).
 const MAX_CATCH_UP = 5;
 // update-again updates in a row at most this often (ms), and the longest
-// wake-in (s), as src/app/ AGAIN_EVERY and MAX_WAKE_IN.
+// wake-in (s), as crates/gay/src/app/ AGAIN_EVERY and MAX_WAKE_IN.
 const AGAIN_EVERY_MS = 16, MAX_WAKE_IN = 86400;
 // The `cursor` effect's names (CSS cursors).
 const CURSORS = new Set(['default', 'pointer', 'text', 'move', 'grab', 'grabbing', 'crosshair', 'ew-resize', 'ns-resize', 'not-allowed']);
@@ -87,7 +87,7 @@ export function cursorCss(c, url) {
   return `url(${JSON.stringify(url(c.image))}) ${hot[0]} ${hot[1]}, auto`;
 }
 
-/** The `open` effect's address, checked as the desktop does (src/desktop/opener.rs):
+/** The `open` effect's address, checked as the desktop does (crates/gay/src/desktop/opener.rs):
  *  http, https or mailto, no spaces or control characters, at most 2048
  *  bytes. Else {error}. */
 export function openUrl(v) {
@@ -99,7 +99,7 @@ export function openUrl(v) {
 }
 
 /** A `rumble` effect as {pad, strong, weak, secs} (pad a number or 'all'),
- *  clamped as on the desktop (src/desktop/gamepad.rs), or null when it is not one. */
+ *  clamped as on the desktop (crates/gay/src/desktop/gamepad.rs), or null when it is not one. */
 export function parseRumble(fx) {
   const pad = fx.rumble;
   if (!(pad === 'all' || (Number.isInteger(pad) && pad >= 0))) return null;
@@ -111,7 +111,7 @@ export function parseRumble(fx) {
   const r = { pad, strong: num('strong', 0, 1), weak: num('weak', 0, 1), secs: num('secs', 0.2, 5) };
   return [r.strong, r.weak, r.secs].some(Number.isNaN) ? null : r;
 }
-// The browser's "standard" gamepad layout, named as in src/desktop/gamepad.rs.
+// The browser's "standard" gamepad layout, named as in crates/gay/src/desktop/gamepad.rs.
 const PAD_BUTTONS = ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'back', 'start', 'l3', 'r3',
   'up', 'down', 'left', 'right', 'guide'];
 const PAD_AXES = ['lx', 'ly', 'rx', 'ry', 'lt', 'rt'];
@@ -269,7 +269,7 @@ export function gpuParticles(search = globalThis.location?.search ?? '') {
   return p === 'cpu' ? false : p === 'gpu' ? true : null;
 }
 
-// The folders of scene data files, as in src/scenes.rs KINDS.
+// The folders of scene data files, as in crates/gay/src/scenes.rs KINDS.
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
 
 /** The config's `fonts` list: the names of every font it names, fallbacks
@@ -291,7 +291,7 @@ export function fontList(fonts) {
 }
 
 // The player's languages, best first: ?locale=es,fr on the page, else the
-// browser's. The desktop uses --locale or the system's (src/game/).
+// browser's. The desktop uses --locale or the system's (crates/gay/src/game/).
 function playerLocales() {
   try {
     const q = new URLSearchParams(globalThis.location?.search ?? '').get('locale');
@@ -301,7 +301,7 @@ function playerLocales() {
   return [...(nav?.languages ?? (nav?.language ? [nav.language] : []))];
 }
 
-// {"locale": code-or-null}, from set-locale (src/prelude/76-lang.ys).
+// {"locale": code-or-null}, from set-locale (crates/gay/src/prelude/76-lang.ys).
 export function isLocaleEffect(fx) {
   const keys = Object.keys(fx ?? {});
   return keys.length === 1 && keys[0] === 'locale' && (fx.locale === null || typeof fx.locale === 'string');
@@ -309,7 +309,7 @@ export function isLocaleEffect(fx) {
 
 //------------------------------------------------------------ rollback
 
-/** How an effect is handled when ticks may run more than once (src/network/net.rs
+/** How an effect is handled when ticks may run more than once (crates/gay/src/network/net.rs
  *  fx_class): 'state', 'offline', 'one-shot', 'voice' or 'commit'. The audio
  *  rules (which sounds are voices) are the engine module's (`engine`, loaded
  *  with the game; crates/gay-formats/src/audio_rules.rs). */
@@ -382,7 +382,7 @@ function rollbackAdvantage(n, rate) {
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
 // full (private windows, sandboxed frames), so every access is guarded.
 const SAVE_PREFIX = 'gay-engine:';
-// A game's secrets (the `secret` effect, src/http.rs) are one localStorage
+// A game's secrets (the `secret` effect, crates/gay/src/http.rs) are one localStorage
 // entry, "gay-engine-secrets:<game>", sealed with a key in IndexedDB
 // (web/secrets.js), never in the state or a save.
 
@@ -390,7 +390,7 @@ export class Game {
   constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null }) {
     // The relay keeps players on other YS runtimes out of the room (web/net.js).
     if (!headless) net.setRuntime(() => ys.version ?? 'ysc');
-    // A game with `netcode: rollback` asks rooms for it (src/network/net.rs, D7).
+    // A game with `netcode: rollback` asks rooms for it (crates/gay/src/network/net.rs, D7).
     if (!headless) net.setNetcode(() => (this.rollbackWanted() ? 'rollback' : null));
     // And one with packages, which ones (plugins.lock; loadPacks).
     if (!headless) net.setPacks(() => this.packs ?? null);
@@ -499,14 +499,14 @@ export class Game {
     }, (status, name, hash, bytes) => this.loadPack(status, name, hash, bytes));
     // Asset packs loaded with http "as" "pack": name -> {hash, urls: Map
     // assets path -> blob: URL}, read by assetUrl before the game's own
-    // packages (src/packages/packs.rs mount). They last until the page closes.
+    // packages (crates/gay/src/packages/packs.rs mount). They last until the page closes.
     this.runtimePacks = new Map();
   }
 
-  /** Check an `"as" "pack"` response in the engine (src/packages/pack_check.rs, the
+  /** Check an `"as" "pack"` response in the engine (crates/gay/src/packages/pack_check.rs, the
    *  desktop's check) and serve its files as pack://<name>/...: the game's
    *  answer as JSON text. A name the game already has a package of is
-   *  refused, as on the desktop (src/packages/runtime_packs.rs mount). */
+   *  refused, as on the desktop (crates/gay/src/packages/runtime_packs.rs mount). */
   async loadPack(status, name, hash, bytes) {
     const mine = this.runtimePacks.get(name);
     if (!mine && status >= 200 && status < 300 && this.assetUrl(`pack://${name}/x`)) {
@@ -537,19 +537,19 @@ export class Game {
   }
 
   /**
-   * The game's src/*.ys and plugins/<name>/*.ys files (src/game/
+   * The game's src/*.ys and plugins/<name>/*.ys files (crates/gay/src/game/
    * `sources`), which load before main.ys (in load order: orderSources). sources.json lists them: serve.py,
    * build-artifact.sh and `bundle --web` write it; no file means none.
    */
   /**
    * The URL of assets/<file>, or for a `pack://<pack>/<path>` address
-   * (src/packages/packs.rs) the file under that package's assets/: the game's
+   * (crates/gay/src/packages/packs.rs) the file under that package's assets/: the game's
    * plugins/<pack>/ or the built-in plugins/<pack>/ it requires, whichever
    * sources.json lists. Null for a package the game doesn't have.
    */
   assetUrl(file) {
     // The game's override first, else the package's rename, which the
-    // game's override of the new address still applies to (src/packages/pack_override.rs redirect).
+    // game's override of the new address still applies to (crates/gay/src/packages/pack_override.rs redirect).
     const over = redirect(this.packOverrides, file);
     let moved = file;
     if (over === file) {
@@ -594,7 +594,7 @@ export class Game {
     try {
       let text = this.memFiles?.['plugins.lock'];
       if (text == null) {
-        // Packages live in plugins/<name>/ (src/packages/pkg.rs), each with a .ys
+        // Packages live in plugins/<name>/ (crates/gay/src/packages/pkg.rs), each with a .ys
         // file or a plugin.yaml there: without one, don't ask for a lock
         // most games don't have (#502).
         const named = [...this.sources, ...this.pluginManifests];
@@ -668,7 +668,7 @@ export class Game {
   }
 
   /** data/*.yaml and .yml (the texts in scenes.json, by file name) join env.data beside
-   *  data/*.json, as src/data/save.rs read_data reads them; a name in two files is an error. */
+   *  data/*.json, as crates/gay/src/data/save.rs read_data reads them; a name in two files is an error. */
   joinDataYaml() {
     this.dataYamlFiles = {};   // name -> its file, for memoryFiles
     try {
@@ -715,7 +715,7 @@ export class Game {
   }
 
   /**
-   * scenes/, prefabs/, animations/, tilesets/ and particles/*.yaml plus input.yaml (src/scenes.rs), as one scenes.json:
+   * scenes/, prefabs/, animations/, tilesets/ and particles/*.yaml plus input.yaml (crates/gay/src/scenes.rs), as one scenes.json:
    * parsed by `gay bundle --web`, or YAML text under "yaml" from
    * serve.py and build-artifact.sh, parsed here.
    */
@@ -743,9 +743,9 @@ export class Game {
         parsed = { ...none, ...got };
         got = { yaml: edited };
       }
-      // dialogue/*.yarn and story/*.ir.json stay text: their plugins read them (src/scenes.rs).
+      // dialogue/*.yarn and story/*.ir.json stay text: their plugins read them (crates/gay/src/scenes.rs).
       const out = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {}, dialogue: { ...got.yaml.dialogue }, story: { ...got.yaml.story } };
-      // lang/<locale>.yaml: string tables, each a map (src/scenes.rs read_lang).
+      // lang/<locale>.yaml: string tables, each a map (crates/gay/src/scenes.rs read_lang).
       for (const [name, text] of Object.entries(got.yaml.lang ?? {})) {
         let v;
         try {
@@ -760,7 +760,7 @@ export class Game {
         out.lang[name] = v;
       }
       // Packages' string tables go under the game's: the game's keys win
-      // (src/scenes.rs). serve.py sends them as [{locale: text}] per package.
+      // (crates/gay/src/scenes.rs). serve.py sends them as [{locale: text}] per package.
       for (const tables of got.yaml['pack-lang'] ?? []) {
         for (const [name, text] of Object.entries(tables)) {
           let v;
@@ -1062,7 +1062,7 @@ export class Game {
   // the state lacks (driver.ys engine-merge-init).
   async keepOrStart(keepState, mergeInit) {
     if (!(keepState && this.hasState)) return this.startNow();
-    // The -env forms also keep env as engine-env, as the desktop does (src/game/).
+    // The -env forms also keep env as engine-env, as the desktop does (crates/gay/src/game/).
     if (mergeInit) return this.step('engine-merge-init-env', [this.initEnv()], 'init');
     return this.step('engine-redraw', [], 'view');
   }
@@ -1104,7 +1104,7 @@ export class Game {
     }
     if (!cfg.error) for (const w of pluginConfigWarnings(cfg.data, this.plugins ?? [])) this.log(`warning: ${w}`);
     if (!cfg.error) {
-      // Package files the game replaces (src/packages/pack_override.rs): assetUrl and
+      // Package files the game replaces (crates/gay/src/packages/pack_override.rs): assetUrl and
       // the data in env follow the map.
       const names = [...(this.sources ?? []), ...(this.pluginManifests ?? [])].map((f) => f.name);
       const packs = [...new Set(names.map((n) => n.match(/^plugins\/([^/]+)\//)?.[1]).filter(Boolean))];
@@ -1136,7 +1136,7 @@ export class Game {
       if (this.desk && this.config['window-moves'] === true) this.desk.used = true;
       // A tick-rate effect outlasts a reload, as on the desktop.
       if (this.rateOverride != null) this.config['tick-rate'] = this.rateOverride;
-      // config servers with ?server.NAME= in place (src/http.rs servers):
+      // config servers with ?server.NAME= in place (crates/gay/src/http.rs servers):
       // env.servers, and their hosts join the http allow-list.
       const sv = JSON.parse(rules.httpServers(JSON.stringify(this.config.servers ?? null),
         JSON.stringify(serverOverrides(globalThis.location?.search))));
@@ -1203,9 +1203,9 @@ export class Game {
       vfx: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.vfx, ...this.sceneOverrides?.vfx }),
       input: this.sceneOverrides?.input ?? this.scenes.input ?? {},
     };
-    // config servers, only when the game lists some (src/game/ env).
+    // config servers, only when the game lists some (crates/gay/src/game/ env).
     if (Object.keys(this.servers ?? {}).length) env.servers = this.servers;
-    // dialogue/*.yarn as text, only when there are some (src/game/ env).
+    // dialogue/*.yarn as text, only when there are some (crates/gay/src/game/ env).
     if (Object.keys(this.scenes.dialogue ?? {}).length) env.dialogue = this.scenes.dialogue;
     // story/*.ir.json the same way, for the avg package.
     if (Object.keys(this.scenes.story ?? {}).length) env.story = this.scenes.story;
@@ -1254,7 +1254,7 @@ export class Game {
     return r.error ? null : r.data;
   }
 
-  /** Call a driver function (see src/driver.ys) and take the view and fx. */
+  /** Call a driver function (see crates/gay/src/driver.ys) and take the view and fx. */
   async step(fn, args, what) {
     const t0 = performance.now();
     // On ysc with the wgpu renderer the view comes packed, and the renderer
@@ -1268,7 +1268,7 @@ export class Game {
     await this.applyLocaleFx();
   }
 
-  /** Apply the physics effects the last step returned, as src/game/ does. */
+  /** Apply the physics effects the last step returned, as crates/gay/src/game/ does. */
   async applyPhysics() {
     if (!this.physicsFx.length) return;
     const fx = this.physicsFx;
@@ -1371,7 +1371,7 @@ export class Game {
     this.http.request(fx, allow, (m) => this.log(m), () => this.secrets().all());
   }
 
-  /** Run a `source` effect (#490, src/packages/plugin_sources.rs in the engine's
+  /** Run a `source` effect (#490, crates/gay/src/packages/plugin_sources.rs in the engine's
    *  module): a compiled-in plugin's source answers in a later input's
    *  `sources`. Online and hosted games drop them, as on the desktop. */
   sourceEffect(fx) {
@@ -1384,7 +1384,7 @@ export class Game {
     this.sourceSet.take(JSON.stringify(fx), JSON.stringify(this.config ?? null));
   }
 
-  /** The `notify` effect (web/notify.js; src/desktop/notify/ on the desktop): the
+  /** The `notify` effect (web/notify.js; crates/gay/src/desktop/notify/ on the desktop): the
    *  Notification API, `ask` answered in a later input's `notify`. Online
    *  games drop it and hosted games print it, as on the desktop. */
   notifyEffect(fx) {
@@ -1434,7 +1434,7 @@ export class Game {
     this.secrets().set(r.name, r.value, r.most).then((err) => { if (err) this.log(`[secret] ${err}`); });
   }
 
-  /** Send the editor game a command (src/tools/editcmd.rs; docs/editor.md,
+  /** Send the editor game a command (crates/gay/src/tools/editcmd.rs; docs/editor.md,
    *  "Commands for agents and scripts"): resolves with its cmd-reply. */
   command(c) {
     return new Promise((resolve) => { this.cmds.push({ c, resolve }); });
@@ -1485,7 +1485,7 @@ export class Game {
 
   /** `update-again` and `wake-in` (#477, #492): one more update of a
    *  turn-based game straight away, or after some seconds, as on the
-   *  desktop (src/app/ schedule). Online games run in turns: not there. */
+   *  desktop (crates/gay/src/app/ schedule). Online games run in turns: not there. */
   schedule(fx) {
     if (this.config['tick-rate'] !== 0 || this.net) return;
     if ('update-again' in fx && fx['update-again'] !== false) this.again = true;
@@ -1752,14 +1752,14 @@ export class Game {
   }
 
   /** hasEdge, plus with config `wake: [mouse-move]` the mouse moving or a
-   *  mouse button let go (as Input::wakes in src/input.rs). */
+   *  mouse button let go (as Input::wakes in crates/gay/src/input.rs). */
   wakes() {
     const mouseMove = Array.isArray(this.config.wake) && this.config.wake.includes('mouse-move');
     return this.hasEdge() ||
       (mouseMove && (this.moved || Object.keys(this.released).some((k) => k.startsWith('mouse-'))));
   }
 
-  /** The input map for update(); the same shape as src/input.rs. */
+  /** The input map for update(); the same shape as crates/gay/src/input.rs. */
   takeInput(dt) {
     this.pollPads();
     const keys = { ...this.held }, pressed = { ...this.pressed }, released = { ...this.released };
@@ -1787,7 +1787,7 @@ export class Game {
         .map(([id, t]) => ({ id, x: t.x, y: t.y, pressed: t.pressed, released: t.released })),
     };
     if (this.config.resizable && this.screen) input.screen = { ...this.screen };
-    // windows, monitors, window-moves, window-closed (as src/desktop/desk.rs).
+    // windows, monitors, window-moves, window-closed (as crates/gay/src/desktop/desk.rs).
     const desk = this.desk?.input();
     if (desk) {
       Object.assign(input, desk);
@@ -1891,7 +1891,7 @@ export class Game {
     return this.folder;
   }
 
-  /** Where user:// paths are (src/data/files.rs Files::user): the game's user/
+  /** Where user:// paths are (crates/gay/src/data/files.rs Files::user): the game's user/
    *  folder through serve.py, like `gay run`; else the page's
    *  private storage (OPFS), under gay-engine/<game>/user, which stays
    *  across visits like the save slots; else memory. The editor game has
@@ -1993,7 +1993,7 @@ export class Game {
     const reqs = this.fsRequests;
     this.fsRequests = [];
     this.fsEvents = {};
-    // The id each request is answered under (src/data/fs_check.rs request_id).
+    // The id each request is answered under (crates/gay/src/data/fs_check.rs request_id).
     const m = await loadEngine();
     const ids = reqs.map((r) => m.fsId(JSON.stringify(r)));
     // save-as, offer and open-file ask the player: answered in a later input.
@@ -2144,7 +2144,7 @@ export class Game {
   /** ysc's debugger (crates/gay-ys-host/src/debug.rs): turn it on, change it
    *  or off with cfg ({on, breakpoints, "break-next"}), then step ("into",
    *  "over", "out", "back", "continue", "pause") and ask for a value
-   *  ({name, path}); answers {state, value}. Game::debug in src/game/. */
+   *  ({name, path}); answers {state, value}. Game::debug in crates/gay/src/game/. */
   async debugRequest({ step, value, ...cfg } = {}) {
     if (!this.ys.debug) return { state: { on: false, paused: false, problem: 'the debugger needs the ysc runtime' } };
     const places = this.sourceMap ? JSON.parse(this.sourceMap.places()) : [];
@@ -2160,13 +2160,13 @@ export class Game {
   }
 
   /** While the profiler records a timeline, mark the update that started
-   *  at t0 on it as `tick N` (src/game/ trace_tick). */
+   *  at t0 on it as `tick N` (crates/gay/src/game/ trace_tick). */
   async traceTick(t0, what) {
     if (this.profileTracing && this.ys.profileSpan) await this.ys.profileSpan(`${what} ${this.tick + 1}`, t0);
   }
 
   /** While the profiler is on, a memory sample once a game second (every
-   *  tick-rate ticks), as src/tools/memprof.rs sample does on the desktop. */
+   *  tick-rate ticks), as crates/gay/src/tools/memprof.rs sample does on the desktop. */
   async watchMemory() {
     if (!this.mem.on || this.error || this.tick % Math.max(1, this.config['tick-rate'] || 0)) return;
     this.mem.push(await this.memorySample());
@@ -2237,7 +2237,7 @@ export class Game {
     return { report: r.report, folded: folded(r.profile), trace: traceJson(r.profile, title) };
   }
 
-  /** A profile row with its place in the game's files (src/tools/profiler.rs). */
+  /** A profile row with its place in the game's files (crates/gay/src/tools/profiler.rs). */
   profilePlace(r) {
     if (r.file === 'ys') {
       const m = JSON.parse(this.sourceMap?.mapLine(r.line) ?? 'null');
@@ -2253,7 +2253,7 @@ export class Game {
 
   /** The prelude's modules ([[file, lines], ...]) when the engine module's
    *  list matches the prelude this page loaded, else null: a page served
-   *  from src/prelude/ after a module changed, with the wasm not built
+   *  from crates/gay/src/prelude/ after a module changed, with the wasm not built
    *  again, would name the wrong modules. */
   preludeModules() {
     if (this.preludeModulesFor !== this.prelude) {
@@ -2268,7 +2268,7 @@ export class Game {
 
   /** Hand particles/ (with overrides and live edits, and the frame clips
    *  in animations/) to the prelude's particle-registry, when they changed
-   *  (src/game/ refresh_particles). */
+   *  (crates/gay/src/game/ refresh_particles). */
   async refreshParticles() {
     const from = {};
     for (const kind of ['particles', 'animations', 'vfx']) {
@@ -2346,7 +2346,7 @@ export class Game {
     return {};
   }
 
-  /** Play online (see src/network/net.rs): join the room at the relay `url`, wait for
+  /** Play online (see crates/gay/src/network/net.rs): join the room at the relay `url`, wait for
    *  the other players, and restart the game with the room's seed and
    *  env.net. run() then plays in lockstep, or rollback (rollbackTick). */
   async goOnline(url, { players = 2, delay = null, say = () => {}, watch = false } = {}) {
@@ -2366,7 +2366,7 @@ export class Game {
     await this.start(joined.start.seed);
   }
 
-  /** The state of an online game (as src/app/ NetPlay). */
+  /** The state of an online game (as crates/gay/src/app/ NetPlay). */
   netPlay({ client, start, me, welcome }, { url, room = null, secrets = null }) {
     const secret = typeof welcome?.rejoin === 'string' ? welcome.rejoin : null;
     if (secret && secrets) secrets.keep(me, secret);
@@ -2441,7 +2441,7 @@ export class Game {
     for (const [tick, input] of n.sent) if (tick >= (welcome.resume ?? 0)) n.client.send({ type: 'input', tick, input });
   }
 
-  /** Start in the lobby of the relay at `url` (see src/network/net.rs Lobby): the
+  /** Start in the lobby of the relay at `url` (see crates/gay/src/network/net.rs Lobby): the
    *  game lists and joins rooms with `lobby` effects and sees input.lobby. */
   async openLobby(url) {
     await net.ready();
@@ -2491,7 +2491,7 @@ export class Game {
     await this.startNow(this.seed);
   }
 
-  /** Quitting an open room's game is leaving it (src/app/ NetPlay's
+  /** Quitting an open room's game is leaving it (crates/gay/src/app/ NetPlay's
    *  drop): the relay frees the seat at once and the others play on. In a
    *  room with fixed seats the seat is held, so a closed tab can come back. */
   netLeave() {
@@ -2524,7 +2524,7 @@ export class Game {
   async netTick() {
     const n = this.net;
     // A spectator's own input goes nowhere: in a game they came to from
-    // the lobby, Escape takes them back there (src/app/ net_step).
+    // the lobby, Escape takes them back there (crates/gay/src/app/ net_step).
     if (n.watching) {
       const own = this.takeInput(0);
       if (n.room && own.pressed?.escape) {
@@ -2651,11 +2651,11 @@ export class Game {
   // at once, guessing the inputs that are not here yet, keeps a frame of
   // every tick, and when a real input turns out different, loads the frame
   // of the first wrong tick and runs the ticks again, quietly and without
-  // view (the plan in docs/multiplayer.md; src/app/ does the same on the
+  // view (the plan in docs/multiplayer.md; crates/gay/src/app/ does the same on the
   // desktop). The bookkeeping is net.Rollback.
 
   /** The most players of a game with `seats: open` (#485; `max-players`,
-   *  8 when not set), or null for fixed seats (src/game/ open_seats). */
+   *  8 when not set), or null for fixed seats (crates/gay/src/game/ open_seats). */
   openSeats() {
     if (this.config?.seats !== 'open') return null;
     const max = this.config['max-players'];
@@ -2677,7 +2677,7 @@ export class Game {
   /** Does the room that just started play rollback? The relay says so in
    *  `start` (the first player's choice, plan D7). A relay from before
    *  rollback says nothing, and then everyone plays lockstep, as the
-   *  desktop does (src/network/rollplay.rs), so a mixed room never splits. */
+   *  desktop does (crates/gay/src/network/rollplay.rs), so a mixed room never splits. */
   rollbackRoom(start) {
     const wanted = this.rollbackWanted();
     if (this.netcode() === 'rollback' && !wanted && !this.saidLockstep) {
@@ -2783,7 +2783,7 @@ export class Game {
   }
 
   /** Run tick `t` without view and take its effects by kind (net::fx_class
-   *  in src/network/net.rs): state ones (physics, tick-rate, locale) at once, as
+   *  in crates/gay/src/network/net.rs): state ones (physics, tick-rate, locale) at once, as
    *  they roll back with the frame; one-shots (sounds, rumble, log) only the
    *  first time the tick runs; voices every run, so they follow the last;
    *  the rest (save, lobby, copy, window...) once the tick is settled, from
@@ -2834,7 +2834,7 @@ export class Game {
   }
 
   /** Keep the current state as frame `id`, with what the next update
-   *  depends on outside YS (src/game/ Game::snap). */
+   *  depends on outside YS (crates/gay/src/game/ Game::snap). */
   async rollbackSnap(id) {
     const r = this.net.rollback;
     const res = await this.ys.call('engine-snap', id);
@@ -2943,7 +2943,7 @@ export class Game {
       (s.rttMs != null ? `, rtt ${s.rttMs.toFixed(0)} ms` : '');
   }
 
-  /** The state hashed at `tick` (see engine-hash in src/driver.ys). */
+  /** The state hashed at `tick` (see engine-hash in crates/gay/src/driver.ys). */
   async hashedState(tick) {
     const r = await this.exclusive(() => this.ys.call('engine-hashed-state', tick));
     return r.error ? null : r.data;
@@ -3021,7 +3021,7 @@ export class Game {
   async runOffline() {
     let last = performance.now();
     // Real time not yet run as ticks, in seconds: as on the desktop
-    // (src/app/ step), up to 5 ticks run in one go to catch up, and then
+    // (crates/gay/src/app/ step), up to 5 ticks run in one go to catch up, and then
     // one render, so a slow frame doesn't slow the game down (#475).
     let acc = 0;
     let prev = last;
@@ -3168,7 +3168,7 @@ export class Game {
     }
   }
   /** A touch pointer went down ('start'), moved ('move') or came up or was
-   *  cancelled ('end'): input.touches, as Input::touch in src/input.rs.
+   *  cancelled ('end'): input.touches, as Input::touch in crates/gay/src/input.rs.
    *  Games see small ids, the lowest free one, kept until the touch is gone.
    *  The mouse follows the browser's own emulation, not this. */
   touch(e, phase) {
@@ -3194,7 +3194,7 @@ export class Game {
       this.touchIds.delete(e.pointerId);
     }
   }
-  /** Focus left the canvas (Input::release_all in src/input.rs): every
+  /** Focus left the canvas (Input::release_all in crates/gay/src/input.rs): every
    *  held key and button is released and every touch ends, in order after
    *  the events still held back, and a press the game has not seen yet
    *  still gets its update first (see edge). */
@@ -3221,7 +3221,7 @@ export class Game {
 
   /** Load the fonts listed in config().fonts from assets/<name>.ttf (or
    *  .otf) and hand their metrics to the prelude as engine-fonts, like
-   *  src/game/ does for every font in assets/. A page can't list a folder,
+   *  crates/gay/src/game/ does for every font in assets/. A page can't list a folder,
    *  so the browser needs the list. */
   async loadFonts() {
     const { names, fallbacks } = fontList(this.config.fonts);
@@ -3258,7 +3258,7 @@ export class Game {
   }
 
   /** Hand lang/*.yaml, the wanted languages and config's default-locale to
-   *  the prelude as engine-lang, as src/game/ apply_lang does. */
+   *  the prelude as engine-lang, as crates/gay/src/game/ apply_lang does. */
   async applyLang() {
     const files = this.scenes.lang ?? {};
     if (!Object.keys(files).length && !this.langSet) return;
@@ -3279,7 +3279,7 @@ export class Game {
     await this.applyLang();
   }
 
-  /** Game time in seconds for shaders, from the tick count as in src/game/. */
+  /** Game time in seconds for shaders, from the tick count as in crates/gay/src/game/. */
   time() {
     const rate = this.config['tick-rate'];
     return rate ? this.tick / rate : 0;
@@ -3396,20 +3396,20 @@ export function packDir(file, names) {
   return dir ? `${dir}assets/${m[2]}` : null;
 }
 
-/** The endings an asset's file name gets (src/packages/pack_override.rs ENDINGS). */
+/** The endings an asset's file name gets (crates/gay/src/packages/pack_override.rs ENDINGS). */
 const ENDINGS = ['.png', '.atlas.json', '.wav', '.ogg', '.mp3', '.ttf', '.otf', '.glb', '.gltf', '.obj'];
 
 /**
  * The file to fetch for `file` under the override map `map` ([[address,
  * replacement]], longest address first, from rules.packOverrides): the
- * replacement with the same ending, or `file` (src/packages/pack_override.rs redirect).
+ * replacement with the same ending, or `file` (crates/gay/src/packages/pack_override.rs redirect).
  */
 export function redirect(map, file) {
   return renamedFrom(map, file)?.file ?? file;
 }
 
 /** The entry of `map` that `file` uses: {old: its address, file: the
- *  replacement with the same ending}, or undefined (src/packages/pack_override.rs step). */
+ *  replacement with the same ending}, or undefined (crates/gay/src/packages/pack_override.rs step). */
 export function renamedFrom(map, file) {
   if (!map?.length || !file.startsWith('pack://')) return undefined;
   for (const [from, to] of map) {
@@ -3422,7 +3422,7 @@ export function renamedFrom(map, file) {
 
 /** One kind's data files with the overridden ones replaced, when the kind
  *  has the replacement, and renamed ones also under their old address
- *  (src/packages/pack_override.rs data). */
+ *  (crates/gay/src/packages/pack_override.rs data). */
 export function overrideData(map, renamed, files) {
   const moved = (renamed ?? []).filter(([old, now]) => !(old in files) && now in files);
   for (const [old, now] of moved) files[old] = files[now];
@@ -3437,7 +3437,7 @@ export function overrideData(map, renamed, files) {
   return files;
 }
 
-/** Folders of text the page parses (src/scenes.rs), by the file name ending they take. */
+/** Folders of text the page parses (crates/gay/src/scenes.rs), by the file name ending they take. */
 const TEXT_KINDS = { dialogue: '.yarn', story: '.ir.json' };
 
 /**
@@ -3467,7 +3467,7 @@ export function overlayYaml(yaml, files) {
 }
 
 /** What changed from scenes `a` to `b` (Game.scenes), as an input.scene-edit
- *  (src/scenes.rs diff): per kind the changed files, null for a gone one;
+ *  (crates/gay/src/scenes.rs diff): per kind the changed files, null for a gone one;
  *  "input" only when input.yaml changed; dialogue and story only with
  *  changes. Null when nothing did. */
 export function sceneDiff(a, b) {
@@ -3524,7 +3524,7 @@ export function mergeSourceNames(listed, memory) {
 
 const OPTION_TYPES = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '');
 
-/** Whether a key press types, from the modifiers held, as src/input.rs
+/** Whether a key press types, from the modifiers held, as crates/gay/src/input.rs
  *  types_with: Ctrl, Alt or Meta with a letter is a shortcut (#505), but
  *  AltGr (Ctrl and Alt together on Windows) and Option on macOS type. */
 export function typesWith(e, optionTypes = OPTION_TYPES) {

@@ -1,4 +1,4 @@
-# net (`src/prelude/85-net.ys`)
+# net (`crates/gay/src/prelude/85-net.ys`)
 
 Helpers for online games (see [multiplayer](../multiplayer.md)). Online, `update`
 gets every player's input in one map, and `init` gets `env.net`:

@@ -49,7 +49,7 @@ const hello = net.rejoinHello('ws://h/room-1?token=t', 'G', 's3cret', 120);
 check('a rejoin hello', same(hello, { delay: 0, from: 120, game: 'G', login: 'page-login', players: 0, rejoin: 's3cret',
   room: 'room-1', runtime: 'ysc 1', token: 't', type: 'hello', version: net.VERSION }));
 check('the URL login wins', net.rejoinHello('ws://h/r?login=url', 'G', 's', 0).login === 'url');
-// The id of the game's package files, the same as the desktop's (src/packages/pkg.rs
+// The id of the game's package files, the same as the desktop's (crates/gay/src/packages/pkg.rs
 // the_browser_hashes_the_same_text_for_the_lock_id).
 const lock = 'packages: {ui: {source: a, hash: sha256-u}, sfx: {source: b, hash: sha256-s}}';
 const id = await net.packsId(lock);

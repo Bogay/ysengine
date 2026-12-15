@@ -1,4 +1,4 @@
-# physics (`src/prelude/35-physics.ys`)
+# physics (`crates/gay/src/prelude/35-physics.ys`)
 
 Rigid-body physics with [Rapier](https://rapier.rs), in 2D and 3D: bodies with
 box, ball, capsule, polygon and line shapes, joints, ray casts, area queries and

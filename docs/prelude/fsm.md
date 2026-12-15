@@ -1,4 +1,4 @@
-# fsm (`src/prelude/42-fsm.ys`)
+# fsm (`crates/gay/src/prelude/42-fsm.ys`)
 
 State machines kept as plain data. A machine is a small map:
 

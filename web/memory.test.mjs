@@ -1,5 +1,5 @@
 // node web/memory.test.mjs: the browser's memory profiler (web/memory.js)
-// warns about growth and fills the `memory` section as src/tools/memprof.rs does.
+// warns about growth and fills the `memory` section as crates/gay/src/tools/memprof.rs does.
 import { MemoryWatch, SAMPLES, WINDOW, size } from './memory.js';
 
 let failed = 0;
