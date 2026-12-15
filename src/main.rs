@@ -76,6 +76,7 @@ mod package;
 mod pkg;
 mod pack_check;
 mod runtime_packs;
+mod sandbox;
 mod registry;
 mod netcode;
 mod particles_gpu;
@@ -249,6 +250,7 @@ fn apply_effects(
             }
         } else if let Some(u) = e.get("open") {
             match opener::url(u) {
+                Ok(u) if sandbox::denies("open") => println!("[open] {u} (not opened: a sandboxed game, without --allow open)"),
                 Ok(u) if live => opener::open(u),
                 Ok(u) => println!("[open] {u} (not opened: not a live window)"),
                 Err(m) => eprintln!("{m}"),
@@ -1073,7 +1075,12 @@ impl App {
                 self.lobby_effect(e);
             }
             for e in fx.iter().filter(|e| e.get("pack-forget").is_some()) {
-                runtime_packs::forget(&self.game.dir, e);
+                // Kept packs are the launcher's: a sandboxed game can't remove them.
+                if sandbox::current().is_some_and(|a| !a.all) {
+                    println!("[pack-forget] not done: a sandboxed game can't remove kept packs");
+                } else {
+                    runtime_packs::forget(&self.game.dir, e);
+                }
             }
         }
     }
@@ -2455,10 +2462,14 @@ struct Args {
     /// `run --secrets auto|keychain|file`: where the secret effect keeps
     /// secrets (src/secrets.rs); `GAY_SECRETS` without it.
     secrets: Option<String>,
+    /// `run --sandboxed`: a game someone else made, given only `allow`
+    /// (`--allow`, src/sandbox.rs).
+    sandboxed: bool,
+    allow: sandbox::Allow,
 }
 
 /// `gay --help` prints it; a command line that does not parse fails with it.
-const USAGE: &str = "usage:\n  gay --help | --version\n  gay run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL]\n  gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay token keygen|new|check ...\n  gay replay <game-dir> <FILE>\n  gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay test <game-dir> [NAME] [--locale CODE]\n  gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]\n  gay bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay secrets [list] | forget <game-dir|id>\n  gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay fmt <game-dir|file.ys>... [--check]\n  gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay lsp [--stdio]\n  gay licenses [--self | --web] [--yaml]\n  gay sbom <game-dir>|--engine [--web] [--out FILE]\n  gay script FILE.ys [ARGS..]\n  gay dump <game-dir> [--seed N]";
+const USAGE: &str = "usage:\n  gay --help | --version\n  gay run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL] [--sandboxed [--allow all|net|notify|open|secrets|http-local|http=HOST,..]]\n  gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay token keygen|new|check ...\n  gay replay <game-dir> <FILE>\n  gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay test <game-dir> [NAME] [--locale CODE]\n  gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]\n  gay bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay secrets [list] | forget <game-dir|id>\n  gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay fmt <game-dir|file.ys>... [--check]\n  gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay lsp [--stdio]\n  gay licenses [--self | --web] [--yaml]\n  gay sbom <game-dir>|--engine [--web] [--out FILE]\n  gay script FILE.ys [ARGS..]\n  gay dump <game-dir> [--seed N]";
 
 fn parse_args() -> Result<Args> {
     parse_args_from(cli_args().skip(1))
@@ -2468,11 +2479,15 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
     let usage = USAGE;
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![] };
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], sandboxed: false, allow: Default::default() };
     let mut replay_flag = false;
     while let Some(flag) = it.next() {
         if flag == "--mute" {
             a.mute = true;
+            continue;
+        }
+        if flag == "--sandboxed" && a.cmd == "run" {
+            a.sandboxed = true;
             continue;
         }
         if flag == "--profile" && matches!(a.cmd.as_str(), "run" | "shot") {
@@ -2495,6 +2510,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
             }
             "--seed" => a.seed = Some(val()?.parse()?),
             "--secrets" if a.cmd == "run" => a.secrets = Some(val()?),
+            "--allow" if a.cmd == "run" => a.allow.add(&val()?)?,
             "--server" => {
                 let v = val()?;
                 let (name, url) = v.split_once('=').filter(|(n, u)| !n.is_empty() && !u.is_empty()).with_context(|| format!("--server wants NAME=URL, not {v:?}"))?;
@@ -2570,6 +2586,7 @@ fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
         }
     }
     anyhow::ensure!(!a.watch || a.net.is_some(), "--watch needs --net URL (the room to watch)");
+    anyhow::ensure!(a.sandboxed || a.allow == sandbox::Allow::default(), "--allow is for --sandboxed runs");
     if replay_flag {
         anyhow::ensure!(a.net.is_none(), "--replay cannot be used with --net");
         a.cmd = "replay".into();
@@ -2731,7 +2748,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![] };
+        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], sandboxed: false, allow: Default::default() };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = crash::log_error(e) {
@@ -2975,7 +2992,18 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     // (else next to its binary), in the folder being edited, or in the
     // game's folder (src/crash.rs).
     let is_bundle = edit_root.is_none() && (bundled || bundle::is_bundled_game(&args.dir));
+    // A sandboxed game keeps what it writes in a folder of its own, by who
+    // it is (src/sandbox.rs).
+    let storage = if args.sandboxed {
+        sandbox::set(args.allow.clone());
+        let s = sandbox::Storage::for_game(&args.dir)?;
+        eprintln!("sandboxed ({}): {}", s.key, s.dir.display());
+        Some(s)
+    } else {
+        None
+    };
     let log_dir = match (&edit_root, is_bundle) {
+        _ if storage.is_some() => storage.as_ref().map(|s| s.dir.clone()).unwrap_or_default(),
         (Some(root), _) => root.clone(),
         (None, true) => bundle_data_dir()
             .or_else(|| args.dir.parent().map(Path::to_path_buf))
@@ -2999,6 +3027,7 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         // The editor's own slots (its settings) are the user's, not the
         // folder's: they live in the user's data folder.
         _ if edit_root.is_some() => (args.seed.unwrap_or_else(time_seed), editor_saves()?, Value::Null, None),
+        _ if storage.is_some() => (args.seed.unwrap_or_else(time_seed), Saves::open(&storage.as_ref().map(|s| s.dir.join("saves")).unwrap_or_default())?, Value::Null, None),
         _ => (args.seed.unwrap_or_else(time_seed), Saves::open(&saves_dir(&args.dir, bundled))?, Value::Null, None),
     };
     let start_saves = saves.slots.clone();
@@ -3022,16 +3051,29 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         // recorded answers. Online, one player sends from settled ticks.
         game.http.live = true;
         game.sources.mode = plugin_sources::Mode::Live;
-        // Only a run shows notifications: replays print them.
-        game.notify.mode = notify::Mode::Live;
-        let bundle_data = if is_bundle { bundle_data_dir() } else { None };
-        let backend = secrets::Backend::choose(args.secrets.as_deref()).map_err(anyhow::Error::msg)?;
+        // Only a run shows notifications: replays print them. So does a
+        // sandboxed game not allowed to show them.
+        if !sandbox::denies("notify") {
+            game.notify.mode = notify::Mode::Live;
+        }
+        let bundle_data = match &storage {
+            Some(s) => Some(s.dir.clone()),
+            None if is_bundle => bundle_data_dir(),
+            None => None,
+        };
+        // A sandboxed game's secrets stay in its own file, not the OS
+        // keychain, unless allowed.
+        let backend = secrets::Backend::choose(if sandbox::denies("secrets") { Some("file") } else { args.secrets.as_deref() }).map_err(anyhow::Error::msg)?;
+        game.http.public_only = sandbox::current().is_some_and(sandbox::Allow::public_only);
         game.use_secrets(secrets::file_for(&args.dir, bundle_data).map(|f| Box::new(secrets::Store::new(f, backend)) as Box<dyn http::SecretStore>));
     }
     // A bundle's game folder may be read-only, shared or replaced by an
     // update: its fs writes go under user://, in the player's data folder
     // next to the saves.
-    if is_bundle {
+    if let Some(s) = &storage {
+        game.files.root_read_only = true;
+        game.files.user = Some(s.dir.join("user"));
+    } else if is_bundle {
         game.files.root_read_only = true;
         if let Some(d) = bundle_data_dir() {
             eprintln!("user files: {}", d.join("user").display());
@@ -3097,7 +3139,8 @@ fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         net_play = Some(np);
     }
     // A relay without a room: the game starts in the relay's lobby.
-    let relay = args.relay.clone().or_else(|| game.config.relay.clone()).filter(|_| args.net.is_none() && args.cmd == "run");
+    // A sandboxed game goes online only when allowed.
+    let relay = args.relay.clone().or_else(|| game.config.relay.clone().filter(|_| !sandbox::denies("net"))).filter(|_| args.net.is_none() && args.cmd == "run");
     let lobby = relay.map(|r| {
         let mut l = net::Lobby::new(&r, &game.config.title);
         l.rollback = wanted_rollback(&game, true).is_some();
@@ -3280,7 +3323,7 @@ impl Headless {
 
     /// For `bench --gpu`: the game in `dir` on the recording `input`.
     pub(crate) fn for_bench(dir: &Path, input: Option<PathBuf>) -> Result<Headless> {
-        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![] };
+        let a = Args { cmd: "shot".into(), dir: dir.to_path_buf(), seed: None, record: None, input, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: true, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], sandboxed: false, allow: Default::default() };
         Headless::open(&a)
     }
 
@@ -3516,6 +3559,17 @@ mod cli_tests {
         assert_eq!(args.cmd, "replay");
         assert_eq!(args.dir, PathBuf::from("games/pong"));
         assert_eq!(args.input, Some(PathBuf::from("rec.jsonl")));
+    }
+
+    #[test]
+    fn sandboxed_runs_take_an_allow_list() {
+        let parse = |a: &[&str]| parse_args_from(a.iter().map(|s| s.to_string()));
+        let a = parse(&["run", "g", "--sandboxed", "--allow", "net,http=a.example", "--allow", "notify"]).unwrap();
+        assert!(a.sandboxed && a.allow.net && a.allow.notify && !a.allow.open);
+        assert_eq!(a.allow.http, vec!["a.example"]);
+        assert!(parse(&["run", "g", "--allow", "net"]).err().unwrap().to_string().contains("--sandboxed"));
+        assert!(parse(&["run", "g", "--sandboxed", "--allow", "disk"]).is_err());
+        assert!(parse(&["shot", "g", "--sandboxed"]).is_err());
     }
 
     #[test]

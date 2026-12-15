@@ -95,6 +95,7 @@ pub fn http_fill(request: &str, secrets: &str) -> Result<String, JsError> {
         timeout: std::time::Duration::ZERO,
         image: None,
         pack: None,
+        public_only: false,
     };
     Ok(match http::fill_secrets(&mut req, &|n| secrets.get(n).cloned()) {
         Ok(()) => {

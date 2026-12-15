@@ -873,6 +873,14 @@ impl Game {
         let cfg = self.ys.eval("!ys-0\n=>: (if (resolve (quote config)) (config) {})\n");
         match cfg {
             Ok(mut v) => {
+                // A sandboxed game's config is the one it started with
+                // (src/sandbox.rs).
+                #[cfg(not(target_arch = "wasm32"))]
+                if crate::sandbox::current().is_some_and(|a| !a.all)
+                    && let Some(first) = &self.first_config
+                {
+                    v = first.clone();
+                }
                 let mut warn = crate::config_keys::check(&v);
                 match &self.first_config {
                     Some(first) => warn.extend(crate::config_keys::keep_start_only(first, &mut v)),
@@ -880,6 +888,11 @@ impl Game {
                     None => {}
                 }
                 self.config = Config::read(&v, &mut warn);
+                // Sandboxed: http only to the hosts the launcher allowed too.
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(a) = crate::sandbox::current() {
+                    self.config.http = a.http_hosts(&self.config.http);
+                }
                 apply_memory_limit(&v, &mut warn);
                 self.config_rate = self.config.tick_rate;
                 if let Some(r) = self.rate_override {
@@ -940,6 +953,11 @@ impl Game {
                         Some(spec) => Some(Box::new(crate::process_source::ProcessSource::new(spec.clone())) as Box<dyn gay_ys_host::plugins::source::SourceBackend>),
                         None => gay_ys_host::plugins::source_backend_in(name, &root),
                     });
+                    // Sources reach the system: none for a sandboxed game.
+                    if crate::sandbox::current().is_some_and(|a| !a.all) {
+                        self.sources.backends = Box::new(|_| None);
+                        self.sources.off = Some("a sandboxed game runs no sources (they reach the system)".into());
+                    }
                 }
                 self.raw_config = if v.is_object() { v } else { json!({}) };
             }
