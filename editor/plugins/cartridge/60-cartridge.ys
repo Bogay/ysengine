@@ -22,6 +22,12 @@
 # its code is kept in carts/shelf.yaml with the server, so the next publish
 # of that cartridge goes to the same player.
 #
+# Publish game packs the whole game instead, as `gay bundle --out FILE.gay`
+# does, with {"fs" "pkg" "op" "game"} into carts/game.gay (unsigned: sign
+# with `gay bundle --sign` and upload that to be a verified publisher), and
+# uploads it the same way; the shelf lists it as kind game for launchers
+# (docs/shelf-format.md). {cmd: game-publish} runs it.
+#
 # State (s.tools.cartridge): title, author, description (the boxes), job
 # (the export in flight, or nil), error, done (the last cartridge: path,
 # name, version, files, size, hash, warnings), offered (the copy's answer),
@@ -43,6 +49,8 @@ CART-UP-ID =: "cartridge-upload"
 CART-SHELF-ID =: "cartridge-shelf"
 CART-SHELF-SAVE-ID =: "cartridge-shelf-save"
 CART-SHELF-FILE =: "carts/shelf.yaml"
+CART-GAME-OUT =: "carts/game.gay"
+CART-CATEGORIES =: hash-set("game" "app" "tool")
 
 defn cart-st(s): get-in(s ["tools" "cartridge"] {})
 defn cart-set(s st): assoc-in(s ["tools" "cartridge"] st)
@@ -83,6 +91,14 @@ defn cart-finish:
     reply =: if(done reply dissoc(reply "cart"))
     st =: merge(st hash-map("job" nil "error" err "done" done "published" pub))
     =>: vector(cart-set(s if((by == "cmd") assoc(st "cmd-result" reply) st)) [])
+
+# Start packing the whole game to publish it (pub: server, private,
+# category). by is "panel" or "cmd".
+defn cart-game-start(s pub by):
+  st =: cart-st(s)
+  job =: hash-map("by" by "meta" hash-map("publish" pub "game" true) "phase" "pack" "wait" hash-set(CART-PACK-ID))
+  req =: hash-map("fs" "pkg" "id" CART-PACK-ID "op" "game" "out" CART-GAME-OUT)
+  =>: vector(cart-set(s merge(st {"job" job "error" nil "done" nil "offered" nil "published" nil})) vector(req))
 
 defn cart-answered(in job): filter(\(fs-answer(in _)) get(job "wait"))
 
@@ -150,7 +166,8 @@ defn cart-packed(s in):
   st =: cart-st(s)
   job =: get(st "job")
   a =: fs-answer(in CART-PACK-ID)
-  done =: merge(get(a "packed") hash-map("scene" get-in(job ["meta" "scene"]) "warnings" cart-warnings(job)))
+  warn =: if(get-in(job ["meta" "game"]) [] cart-warnings(job))
+  done =: merge(get(a "packed") hash-map("scene" get-in(job ["meta" "scene"]) "warnings" warn))
   cond:
     get(a "error"): cart-finish(s get(a "error") nil)
     get-in(job ["meta" "publish"]): cart-upload(s done)
@@ -177,12 +194,21 @@ defn cart-shelf-query(st pub name):
     code: str("?shelf=" code)
     else: "?shelf=new"
 
+# The upload's query: the shelf, and a game's category.
+defn cart-upload-query(st pub name):
+  q =: cart-shelf-query(st pub name)
+  cat =: get(pub "category")
+  cond:
+    nil?(cat): q
+    empty?(q): str("?category=" cat)
+    else: str(q "&category=" cat)
+
 # The packed cartridge goes to the shelf.
 defn cart-upload(s done):
   st =: cart-st(s)
   job =: get(st "job")
   pub =: get-in(job ["meta" "publish"])
-  req =: hash-map("fs" "pkg" "id" CART-UP-ID "op" "upload" "file" get(done "path") "server" get(pub "server") "path" str("/api/carts" cart-shelf-query(st pub get(done "name"))))
+  req =: hash-map("fs" "pkg" "id" CART-UP-ID "op" "upload" "file" get(done "path") "server" get(pub "server") "path" str("/api/carts" cart-upload-query(st pub get(done "name"))))
   job =: merge(job hash-map("phase" "upload" "wait" hash-set(CART-UP-ID) "done" done))
   =>: vector(cart-set(s assoc(st "job" job)) vector(req))
 
@@ -265,6 +291,10 @@ defn ed-cartridge-edits(s ui in lay):
       pub =: cart-publish-meta(st)
       err =: cart-server-error(get(pub "server"))
       if err: vector(cart-set(s assoc(st "error" err "published" nil)) []) cart-start(s assoc(cart-meta(s) "publish" pub) "panel")
+    ui-clicked?(ui "cart-publish-game"):
+      pub =: assoc(cart-publish-meta(st) "category" "game")
+      err =: cart-server-error(get(pub "server"))
+      if err: vector(cart-set(s assoc(st "error" err "published" nil)) []) cart-game-start(s pub "panel")
     (ui-clicked?(ui "cart-copy") && get(st "done")):
       d =: get(st "done")
       =>: vector(s vector(fs-offer(CART-COPY-ID get(d "path") str(get(d "name") ".gay"))))
@@ -319,6 +349,7 @@ defn ed-cartridge-panel(ui s r):
       ui =: cart-label(ui "Private (for one player)" (x + 112) (y + 6) CART-TEXT)
       y =: y + 34
       ui =: ui-button(ui "cart-publish" vector(x y 140 28) "Publish" {"disabled" busy})
+      ui =: ui-button(ui "cart-publish-game" vector((x + 148) y 140 28) "Publish game" {"disabled" busy})
       y =: y + 36
       r =: if(cart-unsaved?(s) cart-lines(ui CART-UNSAVED x y w CART-WARN) vector(ui y))
       ui =: r.0
