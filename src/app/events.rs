@@ -1,0 +1,446 @@
+//! Opening the window, crash screens, and winit's window and device events.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl App {
+    /// Open the window and set up the GPU, with readable errors.
+    pub(crate) fn open_window(&mut self, el: &ActiveEventLoop) -> Result<()> {
+        let cfg = &self.game.config;
+        let zoom = match el.primary_monitor().or_else(|| el.available_monitors().next()) {
+            Some(m) if cfg.zoom_auto => {
+                let (size, k) = (m.size(), m.scale_factor().max(0.01));
+                auto_zoom((cfg.width, cfg.height), (size.width as f64 / k, size.height as f64 / k))
+            }
+            _ => cfg.zoom,
+        };
+        let attrs = Window::default_attributes()
+            .with_title(&cfg.title)
+            .with_inner_size(winit::dpi::LogicalSize::new(cfg.width as f64 * zoom, cfg.height as f64 * zoom))
+            .with_fullscreen(cfg.fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
+            .with_window_icon(cfg.icon.as_ref().and_then(|n| windowfx::window_icon(&self.game.dir.join("assets"), n)))
+            .with_transparent(cfg.looks.transparent)
+            .with_decorations(cfg.looks.decorations)
+            .with_window_level(cfg.looks.level());
+        self.cfg_fullscreen = cfg.fullscreen;
+        let looks = cfg.looks;
+        let window = Arc::new(el.create_window(attrs).context(NO_DISPLAY)?);
+        // The rest of the looks are set; clicks are the one left.
+        looks.apply(&windowfx::Looks { click_through: false, ..looks }, &window);
+        let surface = self.instance.create_surface(window.clone()).context(NO_GPU)?;
+        let (mut gpu, adapter) =
+            pollster::block_on(gpu::Gpu::new(&self.instance, Some(&surface), None, packs::GameAssets::of(&self.game.dir)))
+                .context(NO_GPU)?;
+        let size = window.inner_size();
+        let mut surface_config = surface
+            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .context("the graphics adapter can't draw to this window; updating the graphics drivers may help")?;
+        surface_config.format = gpu.format;
+        if looks.transparent {
+            match gpu::see_through_mode(&surface.get_capabilities(&adapter).alpha_modes) {
+                Some(m) => {
+                    surface_config.alpha_mode = m;
+                    gpu.transparent = true;
+                }
+                None => eprintln!("transparent: this graphics driver only draws opaque windows, so the window is opaque"),
+            }
+        }
+        surface.configure(&gpu.device, &surface_config);
+        self.last = Instant::now();
+        // init's meshes exist before the first frame draws the view that names them.
+        for e in self.game.take_init_meshes() {
+            gpu.mesh_effect(&e);
+        }
+        // Wayland can't tell or set where a window is.
+        self.desk.moves = window.outer_position().is_ok();
+        self.win = Some(Win { window, surface, surface_config, gpu, looks, adapter });
+        self.update_screen();
+        Ok(())
+    }
+
+    /// The engine panicked while handling an event (the panic hook has
+    /// written the crash log): stop the game and show the crash screen.
+    pub(crate) fn crash(&mut self, el: &ActiveEventLoop, payload: Box<dyn std::any::Any + Send>) {
+        let msg = crash::payload_text(&*payload);
+        let log = crash::last().map(|(_, p)| p);
+        self.crashed = Some(crash::screen_text(&msg, log.as_deref()));
+        self.crash_frames = 5;
+        self.fatal = Some(anyhow::anyhow!("the engine crashed: {msg}"));
+        self.audio = Audio::silent();
+        match &self.win {
+            Some(w) => w.window.request_redraw(),
+            None => el.exit(),
+        }
+    }
+
+    /// Events after a crash: only closing, Esc, resizing and drawing the
+    /// crash screen. A crash screen that can't be drawn ends the run.
+    pub(crate) fn crashed_event(&mut self, el: &ActiveEventLoop, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::KeyboardInput { event, .. }
+                if event.physical_key == PhysicalKey::Code(KeyCode::Escape) && event.state == ElementState::Pressed =>
+            {
+                el.exit()
+            }
+            WindowEvent::Resized(size) => {
+                if let Some(w) = &mut self.win {
+                    w.surface_config.width = size.width.max(1);
+                    w.surface_config.height = size.height.max(1);
+                    w.surface.configure(&w.gpu.device, &w.surface_config);
+                    w.window.request_redraw();
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                self.crash_frames = self.crash_frames.saturating_sub(1);
+                self.draw_crash_screen();
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn draw_crash_screen(&mut self) {
+        let logical = self.logical();
+        let (Some(w), Some(text)) = (&mut self.win, &self.crashed) else { return };
+        let frame = match w.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            _ => {
+                w.surface.configure(&w.gpu.device, &w.surface_config);
+                return;
+            }
+        };
+        let view = frame.texture.create_view(&Default::default());
+        let size = (w.surface_config.width, w.surface_config.height);
+        w.gpu.hud.clear();
+        w.gpu.render(&view, size, logical, [0.03, 0.03, 0.05, 1.0], &[] as &[Value], Some(text));
+        w.gpu.queue.present(frame);
+    }
+
+    /// An event of one of the game's extra windows (`id`): its own size,
+    /// place, focus and closing, and the mouse over it in its canvas's
+    /// pixels; keys, buttons and the wheel go to the game as from the main window.
+    pub(crate) fn on_extra_event(&mut self, el: &ActiveEventLoop, id: &str, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => {
+                self.desk.close(id);
+                self.dirty = true;
+            }
+            WindowEvent::Resized(size) => {
+                if let Some(w) = &self.win {
+                    self.desk.resized(id, &w.gpu, size.width, size.height);
+                }
+                self.dirty = true;
+            }
+            WindowEvent::Moved(_) => {
+                if let Some(w) = &self.win {
+                    self.desk.moved(id, &w.window);
+                }
+                self.dirty = true;
+            }
+            WindowEvent::Focused(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.desk.changed = true;
+                self.dirty = true;
+            }
+            WindowEvent::RedrawRequested => self.dirty = true,
+            WindowEvent::CursorLeft { .. } => self.input.mouse_left(),
+            WindowEvent::CursorMoved { position, .. } => {
+                let (Some(x), Some(w)) = (self.desk.extras.get(id), &self.win) else { return };
+                if self.desk.mouse_in.as_deref() != Some(id) {
+                    self.input.mouse_left();
+                    self.desk.mouse_in = Some(id.to_string());
+                }
+                // The canvas is stretched over the window.
+                let px = x.window.inner_size();
+                let (cw, ch) = w.gpu.canvas_size(&x.canvas).unwrap_or((px.width.max(1), px.height.max(1)));
+                let mx = position.x as f32 * cw as f32 / px.width.max(1) as f32;
+                let my = position.y as f32 * ch as f32 / px.height.max(1) as f32;
+                self.input.move_mouse(mx, my);
+            }
+            e @ (WindowEvent::KeyboardInput { .. }
+            | WindowEvent::ModifiersChanged(_)
+            | WindowEvent::MouseInput { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::Ime(_)) => self.on_window_event(el, e),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn on_window_event(&mut self, el: &ActiveEventLoop, event: WindowEvent) {
+        // Anything but the pointer moving may change the picture (a resize,
+        // a dev-tools key, focus): draw the next frame. A mouse move that
+        // wakes the game draws through its update.
+        if !matches!(event, WindowEvent::CursorMoved { .. } | WindowEvent::AxisMotion { .. } | WindowEvent::RedrawRequested) {
+            self.dirty = true;
+        }
+        match event {
+            WindowEvent::CloseRequested => {
+                if self.asks_before_close() {
+                    // The game decides: it may ask about unsaved work, then
+                    // quit with a `quit` effect.
+                    self.close_asked = true;
+                } else {
+                    self.closing = true;
+                    el.exit();
+                }
+            }
+            WindowEvent::Resized(size) => {
+                // A resize arriving while the window goes away (or a
+                // minimized, zero-size one) must not reconfigure the surface.
+                if let Some(w) = &mut self.win
+                    && !self.closing
+                    && size.width > 0
+                    && size.height > 0 {
+                    w.surface_config.width = size.width;
+                    w.surface_config.height = size.height;
+                    // The window may be gone already (destroyed from outside,
+                    // which sends no CloseRequested): a surface that can't be
+                    // configured ends the run instead of panicking.
+                    let scope = w.gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+                    w.surface.configure(&w.gpu.device, &w.surface_config);
+                    if pollster::block_on(scope.pop()).is_some() {
+                        self.closing = true;
+                        return el.exit();
+                    }
+                }
+                self.update_screen();
+            }
+            WindowEvent::Destroyed => {
+                self.closing = true;
+                el.exit();
+            }
+            WindowEvent::ScaleFactorChanged { .. } => self.update_screen(),
+            WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
+            // Alt+Tab and friends: the key ups go to the other window.
+            WindowEvent::Focused(false) => {
+                self.input.release_all();
+                self.mods = Default::default();
+                if let Some(w) = &self.win {
+                    self.cursors.focus(&w.window, false);
+                }
+                self.input.set_locked(self.cursors.locked());
+            }
+            WindowEvent::Focused(true) => {
+                if let Some(w) = &self.win {
+                    self.cursors.focus(&w.window, true);
+                }
+                self.input.set_locked(self.cursors.locked());
+            }
+            WindowEvent::CursorLeft { .. } => self.input.mouse_left(),
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    // F11 or Alt+Enter toggles fullscreen; the game never sees it.
+                    let alt_enter = code == KeyCode::Enter && self.input.held.contains("alt");
+                    if code == KeyCode::F11 || alt_enter {
+                        if let (Some(w), ElementState::Pressed, false) = (&self.win, event.state, event.repeat) {
+                            set_fullscreen(&w.window, w.window.fullscreen().is_none());
+                        }
+                        return;
+                    }
+                    // Pausing or rewinding one machine would break lockstep.
+                    if self.net.is_some() && code == KeyCode::F2 {
+                        return;
+                    }
+                    if self.dev_key(code, event.state, event.repeat) {
+                        return;
+                    }
+                }
+                if event.state == ElementState::Pressed {
+                    // Ctrl, Alt or Cmd with a letter is a shortcut, not typing (#505).
+                    let m = self.mods;
+                    let types = Input::types_with(m.control_key(), m.alt_key(), m.super_key(), cfg!(target_os = "macos"));
+                    if let (Some(t), true) = (&event.text, types) {
+                        self.input.type_text(t);
+                    }
+                    let paste_key = event.physical_key == PhysicalKey::Code(KeyCode::KeyV);
+                    if paste_key && !event.repeat && (self.mods.control_key() || self.mods.super_key()) {
+                        self.input.paste += &self.clipboard.paste();
+                    }
+                }
+                if let Some(k) = match event.physical_key {
+                    PhysicalKey::Code(code) => keys::key_name(code),
+                    _ => None,
+                } {
+                    match event.state {
+                        ElementState::Pressed => {
+                            self.input.key_press(k, event.repeat, self.game.config.tick_rate == 0)
+                        }
+                        ElementState::Released => self.input.key(k, false),
+                    }
+                }
+            }
+            WindowEvent::Ime(ime) => match ime {
+                winit::event::Ime::Commit(t) => self.input.ime_commit(&t),
+                winit::event::Ime::Preedit(t, c) => self.input.ime_preedit(&t, c),
+                winit::event::Ime::Disabled => self.input.ime_preedit("", None),
+                winit::event::Ime::Enabled => {}
+            },
+            WindowEvent::CursorMoved { position, .. } => {
+                if self.desk.mouse_in.as_deref() != Some(desk::MAIN) {
+                    // Back from another window: the jump is not motion.
+                    self.input.mouse_left();
+                    self.desk.mouse_in = Some(desk::MAIN.to_string());
+                }
+                if let Some((x, y)) = self.to_canvas(position) {
+                    self.input.move_mouse(x, y);
+                }
+            }
+            WindowEvent::Moved(_) => self.desk.changed = true,
+            WindowEvent::Touch(t) => {
+                let phase = match t.phase {
+                    TouchPhase::Started if self.dev.paused => None,
+                    TouchPhase::Started => Some("start"),
+                    TouchPhase::Moved => Some("move"),
+                    TouchPhase::Ended | TouchPhase::Cancelled => Some("end"),
+                };
+                if let (Some(phase), Some((x, y))) = (phase, self.to_canvas(t.location)) {
+                    self.input.touch(t.id, phase, x, y, platform::native_now());
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } if !self.dev.paused => {
+                if let Some(b) = keys::mouse_button_name(button) {
+                    self.input.mouse_button(b, state == ElementState::Pressed, platform::native_now());
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } if !self.dev.paused => {
+                // In lines, +y down. Touchpads report pixels: ~20 per line.
+                let (x, y) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (x, -y),
+                    MouseScrollDelta::PixelDelta(p) => (p.x as f32 / 20.0, -p.y as f32 / 20.0),
+                };
+                self.input.scroll(x, y);
+            }
+            // The game steps in about_to_wait; a frame only draws.
+            WindowEvent::RedrawRequested => {
+                self.dirty = false;
+                self.redraw();
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether to draw a frame now: after anything that may have changed the
+    /// picture, and always while the dev tools, hosted games, online play or
+    /// the crash screen show things that change on their own (#471, #492).
+    pub(crate) fn wants_frame(&self) -> bool {
+        self.dirty
+            || self.dev.overlay
+            || self.dev.paused
+            || self.hosts.used
+            || self.net.is_some()
+            || (self.crashed.is_some() && self.crash_frames > 0)
+    }
+
+    /// When the loop should look again: the next tick of a game that ticks,
+    /// a pending `update-again` or `wake-in`, else after IDLE_POLL.
+    pub(crate) fn next_wake(&self) -> Instant {
+        let now = Instant::now();
+        // The accumulator's next tick: offline, online and in a replay
+        // (which plays a turn-based recording at 4 inputs a second).
+        let per = match self.game.config.tick_rate {
+            0 if self.replay.is_some() => 0.25,
+            0 => 0.0,
+            r => 1.0 / r as f64,
+        };
+        if per > 0.0 && !self.dev.paused {
+            let left = (per - self.acc).max(0.0);
+            return now + Duration::from_secs_f64(left).min(IDLE_POLL);
+        }
+        let mut at = now + IDLE_POLL;
+        if self.again {
+            at = at.min(self.again_last.map_or(now, |t| t + AGAIN_EVERY));
+        }
+        if let Some(w) = self.wake_at {
+            at = at.min(w);
+        }
+        at.max(now)
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.win.is_some() || self.crashed.is_some() || self.fatal.is_some() {
+            return;
+        }
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.open_window(el))) {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                self.fatal = Some(e);
+                el.exit();
+            }
+            Err(p) => self.crash(el, p),
+        }
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.crashed.is_some() {
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.crashed_event(el, event))).is_err() {
+                el.exit();
+            }
+            return;
+        }
+        // A bundled game stopped by an error: Esc quits, as the screen says.
+        if let (true, Some(_), WindowEvent::KeyboardInput { event: k, .. }) = (self.bundled, &self.player_error, &event)
+            && k.physical_key == PhysicalKey::Code(KeyCode::Escape) && k.state == ElementState::Pressed {
+            return el.exit();
+        }
+        let extra = self.desk.id_of(id).map(str::to_string);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match extra {
+            Some(x) => self.on_extra_event(el, &x, event),
+            None => self.on_window_event(el, event),
+        }));
+        if let Err(p) = r {
+            self.crash(el, p);
+        }
+    }
+
+    fn device_event(&mut self, _el: &ActiveEventLoop, _id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
+        // A locked pointer's motion (raw, so it goes on at the window's edge),
+        // in canvas pixels.
+        if let winit::event::DeviceEvent::MouseMotion { delta } = event
+            && self.input.locked
+            && !self.dev.paused
+            && let Some(w) = &self.win {
+            let logical = self.logical();
+            let size = (w.surface_config.width, w.surface_config.height);
+            let [_, _, vw, vh] = gpu::viewport(size, logical, self.game.config.scale);
+            if vw > 0.0 && vh > 0.0 {
+                self.input.move_locked(delta.0 as f32 * logical.0 as f32 / vw, delta.1 as f32 * logical.1 as f32 / vh);
+            }
+        }
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if self.closing {
+            return el.exit();
+        }
+        // An image cursor the last update asked for (it needs the event loop).
+        if let Some(w) = &self.win {
+            self.cursors.flush(el, &w.window);
+        }
+        // Step the game here, not when a frame draws, so a frame is drawn
+        // only when the picture may have changed (#471, #492). After its
+        // first few frames, the crash screen is drawn when the window asks
+        // (resize, expose).
+        if self.crashed.is_none() && self.win.is_some() {
+            if let Err(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.step())) {
+                return self.crash(el, p);
+            }
+            if self.closing {
+                return el.exit();
+            }
+        }
+        if self.desk.has_queued()
+            && let Some(w) = &mut self.win
+        {
+            self.desk.flush(el, &w.window, &self.instance, &w.adapter, &mut w.gpu);
+            self.dirty = true;
+        }
+        if let Some(w) = &self.win
+            && self.wants_frame() {
+            w.window.request_redraw();
+        }
+        el.set_control_flow(ControlFlow::WaitUntil(self.next_wake()));
+    }
+}
+
+//--------------------------------------------------------------- recording

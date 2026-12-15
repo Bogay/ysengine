@@ -1,0 +1,144 @@
+//! The desktop app: the window, its ticks and events, online play, recordings, and the
+//! commands that run a game (`gay run`, `edit`, `shot`). src/main.rs parses the command line and
+//! starts one of them.
+
+#[allow(unused_imports)]
+use super::*;
+
+mod args;
+mod editor;
+mod effects;
+mod events;
+mod headless;
+mod netplay;
+mod online;
+mod recording;
+mod run;
+mod tick;
+#[allow(unused_imports)]
+pub(crate) use self::{args::*, editor::*, effects::*, events::*, headless::*, netplay::*, online::*, recording::*, run::*, tick::*};
+
+pub(crate) struct Win {
+    pub(crate) window: Arc<Window>,
+    pub(crate) surface: wgpu::Surface<'static>,
+    pub(crate) surface_config: wgpu::SurfaceConfiguration,
+    pub(crate) gpu: gpu::Gpu,
+    /// How the window looks now (config `decorations` and the rest).
+    pub(crate) looks: windowfx::Looks,
+    /// The adapter the GPU came from (extra windows' surfaces ask it).
+    pub(crate) adapter: wgpu::Adapter,
+}
+
+pub(crate) struct App {
+    pub(crate) game: Game,
+    pub(crate) instance: wgpu::Instance,
+    pub(crate) win: Option<Win>,
+    /// The game's other windows (multi-window games, src/desk.rs).
+    pub(crate) desk: desk::Desk,
+    pub(crate) input: Input,
+    pub(crate) gamepads: gamepad::Gamepads,
+    /// The cursor the game asked for (`cursor` effects).
+    pub(crate) cursors: windowfx::Cursors,
+    pub(crate) last: Instant,
+    pub(crate) acc: f64,
+    /// The picture may have changed since the last frame drawn (an update,
+    /// a reload, a window event): `about_to_wait` asks for a frame only
+    /// then (#471, #492).
+    pub(crate) dirty: bool,
+    /// A turn-based game asked for one more update (`update-again`, #477).
+    pub(crate) again: bool,
+    /// When the last `update-again` update ran, so a game that asks every
+    /// time still runs at most about 60 of them a second.
+    pub(crate) again_last: Option<Instant>,
+    /// When a turn-based game asked to update again (`wake-in`, #492).
+    pub(crate) wake_at: Option<Instant>,
+    pub(crate) last_reload_check: Instant,
+    pub(crate) record: Option<std::fs::File>,
+    pub(crate) replay: Option<VecDeque<Value>>,
+    pub(crate) reported_error: Option<String>,
+    pub(crate) dev: devtools::Devtools,
+    pub(crate) audio: Audio,
+    /// For a resizable game: the logical size of the last update's input,
+    /// so the frame matches the state (replays keep the recorded size).
+    pub(crate) screen: Option<(u32, u32)>,
+    /// `fullscreen` from config, to notice it changing on reload.
+    pub(crate) cfg_fullscreen: bool,
+    /// Online play, when the game was started with `--net` or joined a
+    /// room from the lobby.
+    pub(crate) net: Option<NetPlay>,
+    /// The relay's lobby (`--relay`, or `relay` in config).
+    pub(crate) lobby: Option<net::Lobby>,
+    /// The player's own save slots, put aside while online.
+    pub(crate) offline_saves: Option<Saves>,
+    /// The last input.lobby, so a turn-based game updates when it changes.
+    pub(crate) last_lobby: Value,
+    /// The tick being run replays the past (catching up after rejoining).
+    pub(crate) quiet: bool,
+    /// For the `copy` effect and Ctrl+V / Cmd+V (input.paste).
+    pub(crate) clipboard: clipboard::Clipboard,
+    /// Modifier keys held, for Ctrl+V / Cmd+V.
+    pub(crate) mods: winit::keyboard::ModifiersState,
+    /// The game asked to be asked before the window closes (an `ask-close`
+    /// effect, for unsaved work): closing the window sends input.close.
+    pub(crate) ask_close: bool,
+    /// The window was asked to close: the next update gets input.close.
+    pub(crate) close_asked: bool,
+    /// The window is closing (close requested, or the game's `quit` effect):
+    /// the event loop exits and the surface is left alone.
+    pub(crate) closing: bool,
+    /// A resizable game's zoom (the `content-scale` effect): its logical
+    /// size is the window over the display's scale factor times this.
+    pub(crate) content_scale: f64,
+    /// The games this game hosts (`game` effects, `viewport` commands).
+    pub(crate) hosts: host::Hosts,
+    /// The game packages this game launched (`launch` effects, src/launch.rs).
+    pub(crate) launches: launch::Launches,
+    /// Draw problems already printed: each is printed once, not every frame.
+    pub(crate) reported_draw: std::collections::HashSet<String>,
+    /// A bundled game (started with no arguments): a YS error gets a
+    /// screen for players and a crash log (src/crash.rs).
+    pub(crate) bundled: bool,
+    /// That screen, for the error being shown.
+    pub(crate) player_error: Option<String>,
+    /// The engine panicked: the crash screen's text. The game no longer runs.
+    pub(crate) crashed: Option<String>,
+    /// An error that stopped the engine inside the event loop (no window,
+    /// no GPU); `run_window` returns it.
+    pub(crate) fatal: Option<anyhow::Error>,
+    /// `GAY_ENGINE_CRASH_TEST`: panic at this tick, to try the crash screen.
+    pub(crate) crash_test: Option<u64>,
+    /// Frames of the crash screen still to draw: a few, not one, since a
+    /// frame can fail to show (no texture, or a driver that shows frames
+    /// late); after them it is drawn when the window asks.
+    pub(crate) crash_frames: u8,
+    /// `--vfx-quality`, over the game's `vfx-quality` config.
+    pub(crate) vfx_quality: Option<f64>,
+}
+
+/// `zoom: auto`: the biggest whole zoom at which a `canvas` sized window
+/// fits a `screen` (both in logical pixels), leaving room for the window's
+/// frame and the desktop's bars; at least 1.
+pub(crate) fn auto_zoom(canvas: (u32, u32), screen: (f64, f64)) -> f64 {
+    let fit = (screen.0 * 0.9 / canvas.0.max(1) as f64).min(screen.1 * 0.85 / canvas.1.max(1) as f64);
+    if fit.is_finite() { fit.floor().max(1.0) } else { 1.0 }
+}
+
+/// The event loop. A game that places its windows (`window-moves`) runs
+/// through X11 on a Wayland desktop that has XWayland, since Wayland can't
+/// tell a window where it is or move it.
+pub(crate) fn event_loop(window_moves: bool) -> Result<EventLoop<()>> {
+    #[cfg(target_os = "linux")]
+    if window_moves && std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("DISPLAY").is_some() {
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        return EventLoop::builder().with_x11().build().context(NO_DISPLAY);
+    }
+    let _ = window_moves;
+    EventLoop::new().context(NO_DISPLAY)
+}
+
+/// What to say when no window can be opened.
+pub(crate) const NO_DISPLAY: &str = "could not open a window (on Linux: is a desktop running, with DISPLAY or WAYLAND_DISPLAY set?)";
+
+/// What to tell a player whose machine has no GPU the engine can use.
+pub(crate) const NO_GPU: &str = "no graphics adapter the engine can use. GAY Engine draws with Vulkan, Metal, \
+DirectX 12 or OpenGL; updating the graphics drivers usually fixes this";

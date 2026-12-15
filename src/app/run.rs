@@ -1,0 +1,282 @@
+//! `gay run` and `gay edit`: a game in a window.
+
+#[allow(unused_imports)]
+use super::*;
+
+/// `run`, `replay`, `edit`, or a bundled game (`bundled`) in a window.
+pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
+    // `edit <dir>`: the editor game runs, and <dir> is where its files are.
+    let edit_root = if args.cmd == "edit" {
+        let root = edit_root(&args)?;
+        args.dir = editor_dir(&args)?;
+        Some(root)
+    } else {
+        None
+    };
+    // crash.log goes next to a bundle's saves in the player's data folder
+    // (else next to its binary), in the folder being edited, or in the
+    // game's folder (src/crash.rs).
+    let is_bundle = edit_root.is_none() && (bundled || bundle::is_bundled_game(&args.dir));
+    // A sandboxed game keeps what it writes in a folder of its own, by who
+    // it is (src/sandbox.rs).
+    let storage = if args.sandboxed {
+        sandbox::set(args.allow.clone());
+        let s = sandbox::Storage::for_game(&args.dir)?;
+        eprintln!("sandboxed ({}): {}", s.key, s.dir.display());
+        Some(s)
+    } else {
+        None
+    };
+    let log_dir = match (&edit_root, is_bundle) {
+        _ if storage.is_some() => storage.as_ref().map(|s| s.dir.clone()).unwrap_or_default(),
+        (Some(root), _) => root.clone(),
+        (None, true) => bundle_data_dir()
+            .or_else(|| args.dir.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| args.dir.clone()),
+        (None, false) => args.dir.clone(),
+    };
+    crash::install(edit_root.as_deref().unwrap_or(&args.dir), &log_dir);
+    let mut recording = None;
+    let (seed, saves, net_env, replay) = match (&args.cmd[..], &args.input) {
+        ("replay", Some(p)) => {
+            let r = read_recording(p)?;
+            let out = (r.seed, r.saves.clone(), r.net.clone(), Some(r.inputs.clone()));
+            recording = Some(r);
+            out
+        }
+        ("replay", None) => bail!("replay needs a recording file"),
+        // Online games start from the slots of nobody's disk, so every
+        // machine's init sees the same env; their saves still go to the
+        // player's own slots.
+        _ if args.net.is_some() => (args.seed.unwrap_or_else(time_seed), Saves::online(Some(saves_dir(&args.dir, bundled))), Value::Null, None),
+        // The editor's own slots (its settings) are the user's, not the
+        // folder's: they live in the user's data folder.
+        _ if edit_root.is_some() => (args.seed.unwrap_or_else(time_seed), editor_saves()?, Value::Null, None),
+        _ if storage.is_some() => (args.seed.unwrap_or_else(time_seed), Saves::open(&storage.as_ref().map(|s| s.dir.join("saves")).unwrap_or_default())?, Value::Null, None),
+        _ => (args.seed.unwrap_or_else(time_seed), Saves::open(&saves_dir(&args.dir, bundled))?, Value::Null, None),
+    };
+    let start_saves = saves.slots.clone();
+    let mut game = match &edit_root {
+        Some(root) => Game::open_edit(&args.dir, root, seed, saves)?,
+        None => Game::open_net(&args.dir, seed, saves, net_env)?,
+    };
+    if let Some(r) = &recording {
+        r.check_scenes(&game);
+        r.check_packs(&game);
+        r.check_runtime(&game);
+    }
+    // The editor calls its sources too: its Blender import runs Blender
+    // (crates/gay-blender). Its effects aren't recorded.
+    if args.cmd == "edit" {
+        game.sources.mode = plugin_sources::Mode::Live;
+    }
+    if args.cmd == "run" {
+        game.files.access = files::Access::Write;
+        // Only a run sends http requests (src/http.rs): replays bring the
+        // recorded answers. Online, one player sends from settled ticks.
+        game.http.live = true;
+        game.sources.mode = plugin_sources::Mode::Live;
+        // Only a run shows notifications: replays print them. So does a
+        // sandboxed game not allowed to show them.
+        if !sandbox::denies("notify") {
+            game.notify.mode = notify::Mode::Live;
+        }
+        let bundle_data = match &storage {
+            Some(s) => Some(s.dir.clone()),
+            None if is_bundle => bundle_data_dir(),
+            None => None,
+        };
+        // A sandboxed game's secrets stay in its own file, not the OS
+        // keychain, unless allowed.
+        let backend = secrets::Backend::choose(if sandbox::denies("secrets") { Some("file") } else { args.secrets.as_deref() }).map_err(anyhow::Error::msg)?;
+        game.http.public_only = sandbox::current().is_some_and(sandbox::Allow::public_only);
+        game.use_secrets(secrets::file_for(&args.dir, bundle_data).map(|f| Box::new(secrets::Store::new(f, backend)) as Box<dyn http::SecretStore>));
+    }
+    // A bundle's game folder may be read-only, shared or replaced by an
+    // update: its fs writes go under user://, in the player's data folder
+    // next to the saves.
+    if let Some(s) = &storage {
+        game.files.root_read_only = true;
+        game.files.user = Some(s.dir.join("user"));
+    } else if is_bundle {
+        game.files.root_read_only = true;
+        if let Some(d) = bundle_data_dir() {
+            eprintln!("user files: {}", d.join("user").display());
+            game.files.user = Some(d.join("user"));
+        }
+    }
+    if args.profile {
+        game.profile(true);
+    }
+    if args.prof.trace.is_some() {
+        game.profile_trace(true);
+    }
+    if let Some(r) = args.netcode {
+        game.config.rollback = r;
+    }
+    // Online, the relay keeps players with other package files apart.
+    net::set_packs(package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0));
+    net::set_seats(game.config.open_seats);
+    let mut net_play = None;
+    if let Some(url) = &args.net {
+        if let Some(e) = &game.error {
+            bail!("the game does not load: {e}");
+        }
+        // A seat this machine held in the room (the engine closed, or
+        // crashed, mid-game) is taken back.
+        let secrets = net::Secrets::for_room(url, &game.config.title);
+        let wants = wanted_rollback(&game, true);
+        let delay = args.delay.unwrap_or(if wants.is_some() { net::ROLLBACK_DELAY } else { net::DEFAULT_DELAY });
+        // How many players a room waits for before it starts (--players):
+        // 2, or 1 for a game with open seats, which others join as it plays.
+        let start_with = match args.players {
+            0 if game.config.open_seats.is_some() => 1,
+            0 => 2,
+            n => n,
+        };
+        let joined = match args.watch {
+            true => net::watch_with(url, &game.config.title, wants.is_some(), &args.meta)?,
+            false => net::join_with(url, &game.config.title, start_with, delay, wants.is_some(), &secrets.all(), &args.meta)?,
+        };
+        // A spectator never guesses: it runs the ticks every player's
+        // input is in for (a window of 0 plays lockstep).
+        let rollback = rollback_mode(&game, &joined.start).map(|w| if joined.watching() { 0 } else { w });
+        game.seed = joined.start.get("seed").and_then(Value::as_u64).context("start without a seed")?;
+        let players = joined.start.get("players").and_then(Value::as_u64).unwrap_or(start_with as u64) as usize;
+        game.net = net::net_env(joined.me, players, &joined.start);
+        let newcomer = joined.welcome["joined"] == true;
+        let secrets = (!args.watch).then_some(secrets);
+        let np = NetPlay::new(joined, url.clone(), game.config.title.clone(), None, secrets, rollback);
+        // Back in a match we left: init's settled effects (http) went out the first time.
+        game.catching_up = np.catching_up();
+        game.start();
+        game.catching_up = false;
+        if np.watching {
+            let how = if np.catching_up() { format!("catching up to tick {}", np.catch_up) } else { "from the start".into() };
+            println!("[net] watching {} players, {how}", np.sync.players());
+        } else if np.catching_up() {
+            let how = if newcomer { "in" } else { "back" };
+            println!("[net] {how} as player {}: catching up to tick {}", np.sync.me() + 1, np.catch_up);
+        } else {
+            println!("[net] go: player {} of {}, {} ticks of input delay{}", np.sync.me() + 1, np.sync.players(), np.sync.delay(),
+                if np.sync.rollback() { ", rollback" } else { "" });
+        }
+        net_play = Some(np);
+    }
+    // A relay without a room: the game starts in the relay's lobby.
+    // A sandboxed game goes online only when allowed.
+    let relay = args.relay.clone().or_else(|| game.config.relay.clone().filter(|_| !sandbox::denies("net"))).filter(|_| args.net.is_none() && args.cmd == "run");
+    let lobby = relay.map(|r| {
+        let mut l = net::Lobby::new(&r, &game.config.title);
+        l.rollback = wanted_rollback(&game, true).is_some();
+        l.meta = args.meta.clone();
+        l
+    });
+    if let Some(l) = &lobby {
+        println!("[lobby] relay {}", l.shown_relay());
+        game.lobby = l.env(None);
+        game.start();
+    }
+    let seed = game.seed;
+    crash::set_title(&game.config.title);
+    println!("GAY Engine: {} (seed {seed}, {})", game.config.title, game.runtime_version());
+    let record = match &args.record {
+        Some(p) => {
+            let mut f = std::fs::File::create(p)?;
+            let mut head = json!({
+                "format": version::RECORDING_FORMAT,
+                "engine": version::VERSION,
+                "runtime": game.runtime_version(),
+                "seed": seed,
+                "saves": start_saves,
+                "scenes": game.scenes.hash(),
+                "packs": package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0),
+                "locales": game::player_locales(),
+            });
+            if !game.net.is_null() {
+                head["net"] = game.net.clone();
+            }
+            writeln!(f, "{head}")?;
+            Some(f)
+        }
+        None => None,
+    };
+    let event_loop = event_loop(game.config.window_moves)?;
+    let cursors = windowfx::Cursors::new(game.dir.join("assets"));
+    let mut hosts = host::Hosts::new(seed);
+    hosts.mute = args.cmd == "replay" || args.mute;
+    // Replays and recordings wait for every answer, so hosted games advance
+    // the same way each time; a plain run never stalls on a hosted game.
+    hosts.wait = args.cmd == "replay" || args.record.is_some();
+    if edit_root.is_some() {
+        // An editor opens games in the folder it edits (game.files.root).
+        hosts.root = game.files.root.clone();
+    } else {
+        hosts.game_dir = Some(game.dir.clone());
+    }
+    let instance = gpu::instance_for(game.config.looks.transparent);
+    let window_moves = game.config.window_moves;
+    let mut app = App {
+        game,
+        instance,
+        win: None,
+        input: Input::default(),
+        gamepads: gamepad::Gamepads::open(),
+        cursors,
+        last: Instant::now(),
+        acc: 0.0,
+        dirty: true,
+        again: false,
+        again_last: None,
+        wake_at: None,
+        last_reload_check: Instant::now(),
+        record,
+        audio: if args.cmd == "replay" || args.mute { Audio::silent() } else { Audio::open(args.dir.join("assets")) },
+        replay,
+        reported_error: None,
+        dev: Default::default(),
+        screen: None,
+        cfg_fullscreen: false,
+        desk: desk::Desk::new(window_moves),
+        net: net_play,
+        lobby,
+        offline_saves: None,
+        last_lobby: Value::Null,
+        quiet: false,
+        clipboard: Default::default(),
+        mods: Default::default(),
+        ask_close: false,
+        close_asked: false,
+        closing: false,
+        content_scale: 1.0,
+        hosts,
+        launches: Default::default(),
+        reported_draw: Default::default(),
+        bundled,
+        player_error: None,
+        crashed: None,
+        fatal: None,
+        crash_test: crash::test_panic_tick(),
+        crash_frames: 0,
+        vfx_quality: args.vfx_quality,
+    };
+    app.game.history = args.history.or(app.game.config.history).unwrap_or(devtools::HISTORY).min(devtools::HISTORY);
+    app.game.history_bytes = devtools::HISTORY_BYTES;
+    app.dev_snapshot(None);
+    event_loop.run_app(&mut app)?;
+    if args.profile {
+        let gpu = app.win.as_mut().map(|w| w.gpu.gpu_time_take(true));
+        finish_profile(&mut app.game, &args.prof, gpu, &app.dev.frames)?;
+    }
+    match app.fatal.take() {
+        // A panic was logged by the hook; an error (no window or GPU) is
+        // logged here.
+        Some(e) => {
+            if let Some(p) = crash::log_error(&e) {
+                eprintln!("crash log: {}", p.display());
+            }
+            Err(e)
+        }
+        None => Ok(()),
+    }
+}
