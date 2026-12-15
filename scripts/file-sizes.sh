@@ -6,7 +6,8 @@
 # A line of the list is `LINES PATH`, or `LINES PATH  # why` for an exception: a file
 # that is one thing and reads better whole (a parser's state machine, say). An exception's
 # number may be raised in a pull request that says why. A line without a reason is a file
-# waiting to be split: its number only goes down.
+# waiting to be split: a small fix may raise its number by a few lines (say so in the pull
+# request), but new features in it go in a new file instead.
 #
 #   scripts/file-sizes.sh            # check; exits 1 on a file over its limit
 #   scripts/file-sizes.sh --update   # lower the listed numbers to the files' sizes now
@@ -63,7 +64,7 @@ for path in "${!size[@]}"; do
       if [ -n "${why[$path]}" ]; then
         echo "$path: $n lines, more than the ${allowed[$path]} allowed in $list (an exception: ${why[$path]#\# }); raise its number in the list if it still reads better whole, and say why in the pull request"
       else
-        echo "$path: $n lines, more than the ${allowed[$path]} allowed in $list: split it, or make it an exception (\`LINES PATH  # why\`) if it is one thing that reads better whole"
+        echo "$path: $n lines, more than the ${allowed[$path]} allowed in $list: put new code in a file of its own; for a small fix, raise the number in the list and say so in the pull request"
       fi
       bad=1
     fi

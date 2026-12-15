@@ -262,7 +262,7 @@ defn sh-call(op args env):
     else: sh-op(op sh-all(args env))
 
 # image("name" uv): the image of that name, sampled smoothly. Each name a
-# shader reads gets a slot (ys_img0 .. ys_img3, see gpu.rs IMAGE_SLOTS).
+# shader reads gets a slot (ys_img0 .. ys_img3, see src/gpu/ IMAGE_SLOTS).
 defn sh-image(args env):
   nm =: first(args)
   name =: when((vector?(nm) && (first(nm) == "str")) second(nm))
