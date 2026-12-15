@@ -172,7 +172,11 @@ fx(s {"launch" "sha256-..." "id" "farm" "allow" ["net" "http=api.example.com"]})
   `{"state" "running" "already" true}`.
 - `input.launched` = `{"farm" {"state" "running"}}` once it starts, then `{"state" "exited" "code"
   0}`, or `{"state" "failed" "code" n "why" text}` with the end of what it printed to stderr.
-- It ends with the launcher, however the launcher ended: it watches its stdin, which only the
-  launcher holds.
+- It ends with the launcher, however the launcher ended: it reads its stdin, which only the
+  launcher holds, and leaves when that closes. The launcher's requests come there too, one JSON
+  object a line (`send` a message for its next `from-host`, `pause`, `play`, `state`, `close`), and
+  its replies (its `to-host` messages, its state) go to stdout as lines starting with
+  `@gay-window `. Games don't send these requests yet: a coming change lets `host-send` and the
+  other host effects reach a launched game.
 - A sandboxed game can't launch others, an online game drops it (every machine runs the same
   update), and replays print `[launch]`. Desktop only.

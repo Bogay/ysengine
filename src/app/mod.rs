@@ -93,6 +93,8 @@ pub(crate) struct App {
     pub(crate) hosts: host::Hosts,
     /// The game packages this game launched (`launch` effects, src/launch.rs).
     pub(crate) launches: launch::Launches,
+    /// Launched by another game: its requests on stdin (src/window_link.rs).
+    pub(crate) link: Option<window_link::Link>,
     /// Draw problems already printed: each is printed once, not every frame.
     pub(crate) reported_draw: std::collections::HashSet<String>,
     /// A bundled game (started with no arguments): a YS error gets a

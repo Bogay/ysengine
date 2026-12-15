@@ -55,6 +55,7 @@ mod host_pack;
 mod http;
 mod input;
 mod launch;
+mod window_link;
 mod sandbox;
 use gay_physics as physics;
 #[cfg(test)]
@@ -90,7 +91,6 @@ pub(crate) use app::*;
 
 fn main() -> Result<()> {
     // A game a launcher started ends with it (src/launch.rs).
-    launch::watch_parent();
     let _ = http::PACK_CHECK.set(runtime_packs::check);
     let _ = http::GAME_PACK.set(runtime_packs::keep_game);
     let _ = http::GAME_KEPT.set(runtime_packs::kept_answer);

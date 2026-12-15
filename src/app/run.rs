@@ -253,6 +253,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         content_scale: 1.0,
         hosts,
         launches: Default::default(),
+        link: window_link::Link::start(),
         reported_draw: Default::default(),
         bundled,
         player_error: None,
