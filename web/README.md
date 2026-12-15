@@ -132,7 +132,7 @@ page (studio.js, engine.js)
     gpu.js ── wgpu renderer ◄── the view, as packed bytes
 ```
 
-`web/engine` compiles the engine's own Rust (crates/gay-ys-host, src/draw.rs, src/gpu.rs,
+`web/engine` compiles the engine's own Rust (crates/gay-ys-host, src/draw.rs, src/gpu/,
 src/yaml_out.rs, ...) unchanged into one module of 7.6 MB (2.3 MB gzipped), which
 every page loads once. Physics (`web/physics`) is a second module that only games
 using it load.
@@ -176,7 +176,7 @@ draw about 1.5 ms. [docs/performance.md](../docs/performance.md) has the details
 
 ## Rendering
 
-The engine's module (`web/engine`) holds the engine's own renderer (`src/gpu.rs`,
+The engine's module (`web/engine`) holds the engine's own renderer (`src/gpu/`,
 `src/draw.rs` and `src/fonts.rs`, unchanged), built for `wasm32-unknown-unknown`. The page then draws
 what the desktop engine draws: `defshader` shaders, the bitmap font, TTF text,
 sprites and the error overlay. It uses WebGPU where the browser has it and WebGL2

@@ -1,6 +1,6 @@
 //! 3D meshes and the math the 3D pass needs: loading OBJ and glTF files
 //! into one indexed triangle list, built-in shapes, and the camera and
-//! model matrices. Pure Rust, no GPU: src/gpu.rs uploads what this makes,
+//! model matrices. Pure Rust, no GPU: src/gpu/ uploads what this makes,
 //! and web/engine compiles this file unchanged.
 //!
 //! Conventions (the prelude's `68-3d.ys` follows the same ones):
@@ -39,7 +39,7 @@ pub struct MeshData {
 }
 
 /// A glTF file's base colour images, still encoded (PNG or JPEG bytes:
-/// src/gpu.rs decodes them through `load_media`).
+/// src/gpu/ decodes them through `load_media`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MeshImages {
     pub images: Vec<Vec<u8>>,
@@ -517,7 +517,7 @@ pub fn sun_shadow_view(cam: &Camera, aspect: f32, dir: [f32; 3], s: &Shadows) ->
 }
 
 /// Most point lights one 3D scene lights per pixel: the size of the 3D
-/// shader's light array (src/gpu.rs). More are fine; the nearest to the
+/// shader's light array (src/gpu/). More are fine; the nearest to the
 /// camera are used (`nearest_points`).
 pub const MAX_POINT_LIGHTS: usize = 8;
 

@@ -33,7 +33,8 @@ scripts/check.sh --full    # also every game and the editor, debug-checked Rust 
   `scripts/file-sizes.sh --update` so the list shrinks. A file that is one thing and reads
   better whole (a parser's state machine) can be an exception instead: its line in the
   list has a reason (`LINES PATH  # why`), and its number may go up when the pull request
-  says why. Don't raise the number of a line without a reason; those are waiting to be split.
+  says why. A line without a reason is a file waiting to be split: a small fix may raise
+  its number by a few lines (say so in the PR), but a feature goes in a new file.
 - When the change adds a new file, put it where its neighbours by topic are, not at the
   top of `src/` or `web/`; and keep new features out of the engine core when a YS package
   or a plugin (`plugins/`, `crates/gay-*`) can carry them.
