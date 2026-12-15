@@ -175,6 +175,29 @@ defn update(s in):
 Messages are part of the input on both sides, so recordings and replays
 keep them.
 
+## What a hosted game may do
+
+A hosted game runs its own `update` in its own process, so it makes its
+own requests. While your game runs live (`gay run`), its `http` requests
+go out, its `source` calls run and its `notify` effects show, within its
+sandbox (see below) and its own config's `http` hosts. Their answers come
+in a later input, as when it runs by itself: `input.http`, `input.sources`,
+`input.notify`.
+
+On their way they pass through your game: each one is in your next input
+as `input.games.<id>.answers` (`{"http" {...} "sources" {...} "notify"
+{...}}`), and the hosted game gets it in its update after that. A
+recording of your game keeps them there, so a replay, `shot` or `test`
+gives the hosted game the same answers at the same update and sends
+nothing. Under `gay edit` hosted games send nothing.
+
+Not yet: `http` `"as" "image"` and `"as" "pack"` (the picture or pack would
+be the hosted process's own, which your renderer can't draw), secrets, and
+saves on disk (a hosted game's saves stay in memory; keep what lasts in
+your own state and saves, and hand it over with `host-send`). Effects that
+act on the window (`open`, `title`, `cursor`, `quit`...) are yours alone:
+a hosted game's are dropped. Desktop only for now.
+
 ## Games from game packages
 
 A hub can host worlds it downloads, not only folders of its own: get the

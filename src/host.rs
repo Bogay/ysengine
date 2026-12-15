@@ -181,6 +181,8 @@ struct Child_ {
     movie: Option<Arc<std::sync::Mutex<Value>>>,
     /// Its `to-host` messages since the last reply.
     outbox: Vec<Value>,
+    /// Its requests go out (src/host_answers.rs).
+    live: bool,
 }
 
 /// The longest take a movie renders: an hour at 60 updates a second.
@@ -220,6 +222,7 @@ impl Child_ {
             take_from: 0,
             movie: None,
             outbox: Vec::new(),
+            live: false,
         }
     }
 
@@ -322,6 +325,7 @@ impl Child_ {
         });
         match opened {
             Ok(mut g) => {
+                crate::host_answers::set_live(&mut g, self.live);
                 g.set_time_limit(self.time_limit);
                 g.history = crate::devtools::HISTORY;
                 g.history_bytes = crate::devtools::HISTORY_BYTES;
@@ -346,7 +350,10 @@ impl Child_ {
         let op = req.get("op").and_then(Value::as_str).unwrap_or("");
         let mut extra = Map::new();
         match op {
-            "open" => self.open_game(req, overrides(req, &Value::Null)),
+            "open" => {
+                self.live = req.get("live") == Some(&Value::Bool(true));
+                self.open_game(req, overrides(req, &Value::Null))
+            }
             _ if self.game.is_none() => {}
             "restart" => {
                 // A restart runs the code as it is now (an editor saved it),
@@ -627,6 +634,9 @@ impl Child_ {
             extra.insert("tick".into(), json!(0));
             return Value::Object(extra);
         };
+        if let Some(a) = crate::host_answers::take(g) {
+            extra.insert("answers".into(), a);
+        }
         extra.insert("tick".into(), json!(g.tick));
         extra.insert("config".into(), g.raw_config.clone());
         // Its tick rate now, which a tick-rate effect may have changed.
@@ -732,6 +742,8 @@ pub struct Hosts {
     pub wait: bool,
     /// A game effect was seen: inputs carry `games` from then on.
     pub used: bool,
+    /// An interactive run: hosted games' requests go out (src/host_answers.rs).
+    pub live: bool,
     /// Something the renderer shows changed (views, mounts, shaders).
     dirty: bool,
     /// What `sync` last gave the renderer.
@@ -785,6 +797,10 @@ struct Host {
     inbox: Vec<Value>,
     /// Its `to-host` messages, for the hosting game's next input.
     messages: Vec<Value>,
+    /// Answers to its requests: for the hosting game's next input, and
+    /// (from that input) for its own next update (src/host_answers.rs).
+    answers: Value,
+    deliver: Value,
     /// It hot-reloaded: the renderer should reload its assets.
     reloaded: bool,
     /// Its tick rate as it last said (a `tick-rate` effect changes it).
@@ -907,6 +923,8 @@ impl Host {
             scene_edit: None,
             inbox: Vec::new(),
             messages: Vec::new(),
+            answers: Value::Null,
+            deliver: Value::Null,
             reloaded: false,
             rate: None,
             sent: VecDeque::new(),
@@ -1082,6 +1100,10 @@ impl Host {
             // A turn-based hosting game updates to read them.
             self.news = true;
         }
+        if let Some(a) = r.get("answers") {
+            crate::host_answers::merge(&mut self.answers, a);
+            self.news = true;
+        }
         self.picks = r.get("picks").and_then(Value::as_array).cloned().unwrap_or_default();
         if let Some(Value::Array(view)) = r.get("view") {
             let num = |k: &str, d: u64| self.config.get(k).and_then(Value::as_u64).unwrap_or(d) as u32;
@@ -1170,6 +1192,9 @@ impl Host {
         if !self.messages.is_empty() {
             s["messages"] = Value::Array(std::mem::take(&mut self.messages));
         }
+        if !crate::host_answers::none(&self.answers) {
+            s["answers"] = std::mem::take(&mut self.answers);
+        }
         if self.profiling
             && let Some(ms) = gpu_ms
         {
@@ -1189,6 +1214,7 @@ impl Hosts {
             mute: false,
             wait: false,
             used: false,
+            live: false,
             dirty: false,
             views: draw::Hosted::new(),
             reload_assets: false,
@@ -1308,6 +1334,7 @@ impl Hosts {
                     if !h.inbox.is_empty() {
                         first["from-host"] = Value::Array(std::mem::take(&mut h.inbox));
                     }
+                    crate::host_answers::merge(first, &std::mem::take(&mut h.deliver));
                 }
                 if n > 0 {
                     h.send_as("step".into(), json!({"op": "update", "inputs": inputs}));
@@ -1446,7 +1473,7 @@ impl Hosts {
             match spawn(&h.dir, seed, self.mute, in_memory, sandbox.as_ref()) {
                 Ok(p) => {
                     h.proc = Some(p);
-                    let mut req = json!({"op": "open"});
+                    let mut req = json!({"op": "open", "live": self.live});
                     for k in crate::scenes::KINDS.iter().chain(&CARRIED) {
                         if let Some(v) = e.get(*k) {
                             req[*k] = v.clone();
@@ -1473,6 +1500,10 @@ impl Hosts {
     pub fn advance(&mut self, input: &Value, dt: f64, places: &[Placement], pick: &mut dyn FnMut(&str, &[Value]) -> Value) {
         self.poll();
         for (id, h) in self.games.iter_mut() {
+            // Its answers, as the hosting game's input (a replay's: recorded) has them.
+            if let Some(a) = input.get("games").and_then(|g| g.get(id)).and_then(|g| g.get("answers")) {
+                crate::host_answers::merge(&mut h.deliver, a);
+            }
             // A movie renders on while the game is paused: ask how far it got
             // (a playing game's updates bring that anyway).
             if !h.playing
@@ -1503,7 +1534,7 @@ impl Hosts {
             let mut inputs = Vec::new();
             if rate == 0 {
                 // Turn-based: one update when something happened.
-                let edge = has_edge(&first) || h.scene_edit.is_some() || !h.picks.is_empty() || !h.inbox.is_empty();
+                let edge = has_edge(&first) || h.scene_edit.is_some() || !h.picks.is_empty() || !h.inbox.is_empty() || !crate::host_answers::none(&h.deliver);
                 if edge {
                     inputs.push(first);
                 }
@@ -1532,6 +1563,9 @@ impl Hosts {
             }
             if !h.inbox.is_empty() {
                 inputs[0]["from-host"] = Value::Array(std::mem::take(&mut h.inbox));
+            }
+            if !crate::host_answers::none(&h.deliver) {
+                crate::host_answers::merge(&mut inputs[0], &std::mem::take(&mut h.deliver));
             }
             if !h.picks.is_empty() {
                 inputs[0]["picks"] = pick(id, &h.picks);
