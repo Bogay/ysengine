@@ -321,7 +321,8 @@ impl Child_ {
             self.time_limit = ms;
         }
         let opened = given.map_err(anyhow::Error::msg).and_then(|()| {
-            Game::open_on(Box::new(self.files.clone()), &self.dir, self.seed, Saves::default(), Value::Null, overrides)
+            let saves = crate::host_saves::child(req, self.game.as_ref().map(|g| &g.saves));
+            Game::open_on(Box::new(self.files.clone()), &self.dir, self.seed, saves, Value::Null, overrides)
         });
         match opened {
             Ok(mut g) => {
@@ -759,6 +760,8 @@ pub struct Hosts {
     gpu_ms: Option<Option<f64>>,
     /// Games in windows of their own (`"display" "window"`, src/launch.rs).
     pub windows: crate::launch::Launches,
+    /// Saves of game packages in viewports (src/host_saves.rs).
+    pub(crate) pack_saves: crate::host_saves::PackSaves,
 }
 
 struct Host {
@@ -1224,6 +1227,7 @@ impl Hosts {
             merged: None,
             gpu_ms: None,
             windows: Default::default(),
+            pack_saves: Default::default(),
         }
     }
 
@@ -1261,6 +1265,7 @@ impl Hosts {
         let gpu_ms = self.gpu_ms;
         let mut all = self.windows.status();
         all.extend(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status(gpu_ms))));
+        self.pack_saves.report(&mut all);
         Value::Object(all)
     }
 
@@ -1278,13 +1283,16 @@ impl Hosts {
             eprintln!("[host] a game effect needs an id: {e}");
             return;
         };
+        if self.pack_saves.waits(&id, e, self.windows.takes(&id, e)) {
+            return;
+        }
         if self.windows.takes(&id, e) {
             self.games.remove(&id);
             return self.windows.effect(self.game_dir.as_deref(), &id, e, self.live);
         }
         if what == "open" {
             self.windows.effect(None, &id, &json!({"game": "close"}), true);
-            self.open(&id, e);
+            self.open(&id, e, None);
             return;
         }
         let Some(h) = self.games.get_mut(&id) else {
@@ -1304,7 +1312,7 @@ impl Hosts {
                     }
                 }
                 let playing = h.playing;
-                self.open(&id, &again);
+                self.open(&id, &again, None);
                 if let Some(h) = self.games.get_mut(&id) {
                     h.playing = playing && h.proc.is_some();
                 }
@@ -1459,7 +1467,8 @@ impl Hosts {
         Ok(here)
     }
 
-    fn open(&mut self, id: &str, e: &Value) {
+    /// `slots`: the ones a package's open waited for (src/host_saves.rs).
+    pub(crate) fn open(&mut self, id: &str, e: &Value, slots: Option<Value>) {
         self.dirty = true;
         // Opening an open id again replaces that game.
         self.games.remove(id);
@@ -1467,11 +1476,12 @@ impl Hosts {
         let given = e.get("files").is_some_and(|f| !f.is_null());
         let from = crate::host_pack::opened(e, self.game_dir.as_deref());
         let sandbox = from.as_ref().ok().and_then(|o| o.sandbox.clone());
-        let dir = match from {
+        let mut dir = match from {
             Ok(crate::host_pack::Opened { pack: Some(d), .. }) => Ok(d),
             Ok(_) => self.resolve(rel, !given),
             Err(e) => Err(e),
         };
+        let Some(saves) = self.pack_saves.on_open(id, e, &mut dir, self.live, slots) else { return };
         let mut h = Host::new(dir.clone().unwrap_or_else(|_| self.root.join("-")), self.wait, e.clone());
         if id == "pack" {
             h.error = Some("game open: the id \"pack\" is kept for pack:// addresses; pick another".into());
@@ -1484,6 +1494,7 @@ impl Hosts {
                 Ok(p) => {
                     h.proc = Some(p);
                     let mut req = json!({"op": "open", "live": self.live});
+                    req["saves"] = saves;
                     for k in crate::scenes::KINDS.iter().chain(&CARRIED) {
                         if let Some(v) = e.get(*k) {
                             req[*k] = v.clone();

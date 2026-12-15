@@ -1,0 +1,192 @@
+//! Saves of hosted games from game packages (docs/prelude/host.md, "Games
+//! from game packages"): a game package opened in a viewport keeps its
+//! `save` slots on disk, in the same sandbox storage as the same package
+//! in a window or run by itself (src/sandbox.rs `Storage`: keyed by its
+//! signer and id, else its hash), so a world keeps its progress across runs.
+//! Folder and in-memory hosted games keep their slots in memory, as before.
+//!
+//! Replays stay exact. In a live run the hosting game's process reads the
+//! slots when it opens the package and hands them to the hosted game's
+//! process with the folder to write to; the slots it started from also go
+//! into the hosting game's next input (`input.games.<id>.saves`), which a
+//! recording keeps. Anywhere else (a replay, `shot`, `test`) nothing is read
+//! or written: the package's process starts one update later, from the
+//! slots that input gives (none: no slots).
+
+use crate::save::Saves;
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// The hosting game's side.
+#[derive(Default)]
+pub struct PackSaves {
+    /// Opens waiting for the next input's slots (not live), by id, with
+    /// the effects for that id that came meanwhile.
+    held: BTreeMap<String, (Value, Vec<Value>)>,
+    /// Slots read for opens since the last input, by id.
+    report: BTreeMap<String, Value>,
+}
+
+impl PackSaves {
+    /// For the open effect `e` of the package in `pack`: the `"saves"` its
+    /// process gets, or None when the open waits for the next input
+    /// (`given`: that input's slots, for an open that waited).
+    pub fn start(&mut self, id: &str, e: &Value, pack: &Path, live: bool, given: Option<Value>) -> Result<Option<Value>, String> {
+        self.held.remove(id);
+        self.report.remove(id);
+        if let Some(slots) = given {
+            return Ok(Some(json!({"slots": if slots.is_object() { slots } else { json!({}) }})));
+        }
+        if !live {
+            self.held.insert(id.to_string(), (e.clone(), Vec::new()));
+            return Ok(None);
+        }
+        let storage = crate::sandbox::Storage::for_game(pack).map_err(|e| format!("game open: its saves: {e:#}"))?;
+        let dir = storage.dir.join("saves");
+        let slots = Value::Object(Saves::read_dir(&dir).unwrap_or_default());
+        self.report.insert(id.to_string(), slots.clone());
+        Ok(Some(json!({"dir": dir, "slots": slots})))
+    }
+
+    /// For an open whose game is in `dir`: the `"saves"` its process gets
+    /// (null: none, not a package), or None when it waits. A problem
+    /// reading them becomes `dir`'s.
+    pub fn on_open(&mut self, id: &str, e: &Value, dir: &mut Result<PathBuf, String>, live: bool, slots: Option<Value>) -> Option<Value> {
+        let Ok(d) = dir.as_ref() else { return Some(Value::Null) };
+        if e.get("pack").is_none_or(Value::is_null) {
+            return Some(Value::Null);
+        }
+        match self.start(id, e, &d.clone(), live, slots) {
+            Ok(s) => s,
+            Err(w) => {
+                *dir = Err(w);
+                Some(Value::Null)
+            }
+        }
+    }
+
+    /// Put the slots read since the last input into `input.games`.
+    pub fn report(&mut self, all: &mut Map<String, Value>) {
+        for (id, slots) in std::mem::take(&mut self.report) {
+            if let Some(Value::Object(g)) = all.get_mut(&id) {
+                g.insert("saves".into(), slots);
+            }
+        }
+    }
+
+    /// Keep an effect for an id whose open waits (sent once it opens, so
+    /// `host-send` and `host-play` beside `host-open-pack` work the same
+    /// live and replayed). False: none waits.
+    pub fn queue(&mut self, id: &str, e: &Value) -> bool {
+        match self.held.get_mut(id) {
+            Some((_, later)) => {
+                later.push(e.clone());
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The opens that waited, with the slots `input` gives each and the
+    /// effects that came meanwhile.
+    pub fn release(&mut self, input: &Value) -> Vec<(String, Value, Value, Vec<Value>)> {
+        let games = input.get("games");
+        std::mem::take(&mut self.held)
+            .into_iter()
+            .map(|(id, (e, later))| {
+                let slots = games.and_then(|g| g.get(&id)).and_then(|g| g.get("saves")).cloned().unwrap_or_else(|| json!({}));
+                (id, e, slots, later)
+            })
+            .collect()
+    }
+
+    /// Does effect `e` for `id` wait for an open (queued)? A close, or an
+    /// open in a window (`window`), forgets the open that waited.
+    pub fn waits(&mut self, id: &str, e: &Value, window: bool) -> bool {
+        match e.get("game").and_then(Value::as_str) {
+            _ if window => self.forget(id),
+            Some("close") => self.forget(id),
+            Some("open") => {}
+            _ => return self.queue(id, e),
+        }
+        false
+    }
+
+    /// A game closed or replaced by a window: forget what waited for it.
+    pub fn forget(&mut self, id: &str) {
+        self.held.remove(id);
+        self.report.remove(id);
+    }
+}
+
+impl crate::host::Hosts {
+    /// Before an update of the hosting game, once its input is known: open
+    /// the packages that waited for their slots.
+    pub fn open_held(&mut self, input: &Value) {
+        for (id, e, slots, later) in self.pack_saves.release(input) {
+            self.open(&id, &e, Some(slots));
+            for e in later {
+                self.effect(&e);
+            }
+        }
+    }
+}
+
+/// The hosted game's side: the slots its game opens with. An open request
+/// brings them (`"saves"` {"dir" "slots"}: written back to `dir` when it has
+/// one); a restart that opens the game afresh keeps the ones `before` has.
+pub fn child(req: &Value, before: Option<&Saves>) -> Saves {
+    match req.get("saves").filter(|s| s.is_object()) {
+        Some(s) => Saves {
+            dir: s.get("dir").and_then(Value::as_str).map(Into::into),
+            slots: s.get("slots").and_then(Value::as_object).cloned().unwrap_or_default(),
+        },
+        None => before.cloned().unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_open_that_is_not_live_waits_for_its_slots() {
+        let mut p = PackSaves::default();
+        let e = json!({"game": "open", "id": "cave", "pack": "sha256-x"});
+        assert_eq!(p.start("cave", &e, Path::new("/nowhere"), false, None), Ok(None));
+        // The next input gives its slots (a recording's); none: no slots.
+        let send = json!({"game": "send", "id": "cave", "message": 1});
+        assert!(p.queue("cave", &send) && !p.queue("meadow", &send));
+        let got = p.release(&json!({"games": {"cave": {"saves": {"best": 3}}}}));
+        assert_eq!(got, vec![("cave".to_string(), e.clone(), json!({"best": 3}), vec![send])]);
+        assert!(p.release(&json!({})).is_empty(), "released once");
+        p.start("cave", &e, Path::new("/nowhere"), false, None).unwrap();
+        assert_eq!(p.release(&json!({}))[0].2, json!({}));
+        // Released, it opens with those slots and no folder to write to.
+        let s = p.start("cave", &e, Path::new("/nowhere"), false, Some(json!({"best": 3}))).unwrap().unwrap();
+        assert_eq!(s, json!({"slots": {"best": 3}}));
+        let saves = child(&json!({"op": "open", "saves": s}), None);
+        assert!(saves.dir.is_none());
+        assert_eq!(saves.slots["best"], 3);
+    }
+
+    #[test]
+    fn a_restart_keeps_the_slots_it_had() {
+        let before = Saves::memory(Map::from_iter([("best".to_string(), json!(9))]));
+        assert_eq!(child(&json!({"op": "restart"}), Some(&before)).slots["best"], 9);
+        assert!(child(&json!({"op": "open"}), None).slots.is_empty());
+    }
+
+    #[test]
+    fn slots_read_live_go_into_the_next_input() {
+        let mut p = PackSaves::default();
+        p.report.insert("cave".into(), json!({"best": 1}));
+        let mut all = Map::from_iter([("cave".to_string(), json!({"tick": 0})), ("other".to_string(), json!({}))]);
+        p.report(&mut all);
+        assert_eq!(all["cave"]["saves"], json!({"best": 1}));
+        assert!(all["other"].get("saves").is_none());
+        p.report(&mut all);
+        assert!(p.report.is_empty());
+    }
+}

@@ -231,6 +231,7 @@ pub(crate) fn host_before(hosts: &mut host::Hosts, game: &mut Game, gpu: Option<
     if input.is_object() && input.get("games").is_none() {
         input["games"] = status;
     }
+    hosts.open_held(input);
     draw::viewports(game.view.nodes(), hosts.views())
 }
 
