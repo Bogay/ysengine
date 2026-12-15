@@ -75,6 +75,8 @@ is left out, with a warning.
 |---|---|
 | `{"http" "get" "id" i "url" u}` | GET `u` |
 | `{"http" "post" "id" i "url" u "body" data}` | POST `data` (any JSON-able value) as JSON |
+| `{"http" "post" "id" i "url" u "file" f ["type" t]}` | POST a file the player picked as the whole body (see [Uploading files](#uploading-files)) |
+| `{"http" "post" "id" i "url" u "multipart" {name value}}` | POST multipart/form-data: text fields and picked files |
 
 Both take `"headers"` (`{"Authorization" "Bearer ..."}`, strings only; the
 engine sets `Content-Type`, `Host`, `Content-Length` and cookies itself) and
@@ -94,8 +96,55 @@ running meanwhile, and a turn-based game is woken for it.
 - A request that got no response (a refused connection, a timeout, a host not
   in the list, a bad request) answers `{"ok" false "status" 0 "error" "http: ..."}`.
   A request the engine refuses at once is answered in the very next input.
-- Limits: 8 requests out at once, 64 KB of request body, 1 MB of response.
+- Limits: 8 requests out at once, 64 KB of request body (64 MB for a picked
+  file), 1 MB of response.
 - A restart (init again) forgets requests still out; a hot reload keeps them.
+
+## Uploading files
+
+A game can send a file the player picks (a picture, a recording, a ZIP) to
+its backend, as a media upload does. The player picks it with
+`fs-open-file(id accept "file")`; its answer is a **handle**, not the bytes:
+
+```json
+"fs": {"pick": {"name": "cat.png", "file": "file-3-9f2c41d0", "size": 48213}}
+```
+
+A POST then names the handle, and the engine reads the file as the request
+goes out, so the bytes never enter the state, a recording or a save:
+
+```yaml
+defn update(s in):
+  cond:
+    in.pressed.u: fx(s fs-open-file("pick" [".png" ".jpg"] "file"))
+    fs-file(in "pick"):
+      fx(s http-multipart("up" "https://media.example.com/api/media"
+        {"title" s.title "photo" http-file(fs-file(in "pick"))}))
+    http-ok?(in "up"): assoc(s "uploaded" http-body(in "up"))
+    else: s
+```
+
+- `"file" handle` sends the file as the whole body (`http-upload(id url
+  file [type])`). Its `Content-Type` is `"type"` when given, else the file
+  name's (`.png` is `image/png`; unknown is `application/octet-stream`).
+- `"multipart" {name value}` sends `multipart/form-data`, as an HTML form
+  with a file input does: a value is text, a number, true/false, or a picked
+  file `{"file" handle ["name" n] ["type" t]}` (`http-file(handle [name]
+  [type])`), sent with its file name; a list sends the field once per item,
+  and nil leaves it out. gay-server apps read it as `req.files`
+  ([server docs](../server.md)).
+- One of `body`, `form`, `file` or `multipart` per POST. Up to 64 MB a file
+  (as large as an `open-file` reads), 16 files and 64 KB of text fields a
+  request.
+- Handles last until the game closes (a restart keeps them), up to the 256
+  newest picks. A handle another run gave doesn't name a file here: the
+  answer is an error. Replays send nothing, as for any request.
+- In the browser the engine sends the picked `File` with `fetch` (FormData
+  for multipart); the server must allow the page's origin with CORS. A
+  `"file"` POST of a type like `image/png` brings a preflight `OPTIONS`;
+  multipart needs none unless the request has custom headers.
+- Online games don't get http answers; an upload from player `"from"` goes
+  out once, as other POSTs do.
 
 ## Images
 
@@ -219,6 +268,9 @@ fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
 |---|---|
 | `http-get(id url headers=nil)` | the GET effect |
 | `http-post(id url body headers=nil)` | the POST effect |
+| `http-upload(id url file type=nil headers=nil)` | a POST of a picked file as the body (see [Uploading files](#uploading-files)) |
+| `http-multipart(id url fields headers=nil)` | a multipart/form-data POST |
+| `http-file(file name=nil type=nil)` | a multipart field for a picked file: `{"file" file ...}` |
 | `http-image(id url name headers=nil)` | a GET answered with an image drawn by `name` (see [Images](#images)) |
 | `image-drop(name)` | the effect that forgets that image |
 | `http-secret(name)` | a header value naming a stored secret: `{"secret" name}` |

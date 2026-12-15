@@ -5,7 +5,7 @@
 // skipped when web/engine/pkg is not built (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { send, Http } from './http.js';
+import { send, Http, uploadBody } from './http.js';
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -19,6 +19,23 @@ const has = (what, got, part) => {
   console.log(`FAIL ${what}\n  got  ${JSON.stringify(got)}\n  want something with ${JSON.stringify(part)}`);
 };
 
+// Uploads (src/http.rs upload_json): the picked File as the body, or FormData.
+{
+  const files = { 'file-1-a': new File([new Uint8Array([7, 8])], 'cat.png', { type: 'image/png' }), 'file-2-b': new File(['hi'], 'notes') };
+  const find = (h) => files[h];
+  const raw = uploadBody({ file: 'file-1-a', type: null }, 1 << 20, find);
+  check('raw upload', [raw.body === files['file-1-a'], raw.type], [true, 'image/png']);
+  check('raw upload, its type', uploadBody({ file: 'file-2-b', type: 'text/plain' }, 1 << 20, find).type, 'text/plain');
+  check('raw upload, no type', uploadBody({ file: 'file-2-b', type: null }, 1 << 20, find).type, 'application/octet-stream');
+  has('unknown handle', uploadBody({ file: 'file-9-z' }, 1 << 20, find).error, 'no picked file "file-9-z"');
+  has('too large', uploadBody({ file: 'file-1-a' }, 1, find).error, 'more than');
+  const multi = uploadBody({ multipart: [['title', { text: 'a cat' }], ['photo', { file: 'file-1-a', name: null, type: null }], ['doc', { file: 'file-2-b', name: 'n.md', type: 'text/markdown' }]] }, 1 << 20, find);
+  check('multipart has no type of its own', multi.type, undefined);
+  const parts = [...multi.body.entries()].map(([k, v]) => [k, typeof v === 'string' ? v : [v.name, v.type, v.size]]);
+  check('multipart fields', parts, [['title', 'a cat'], ['photo', ['cat.png', 'image/png', 2]], ['doc', ['n.md', 'text/markdown', 2]]]);
+  has('multipart, unknown handle', uploadBody({ multipart: [['x', { file: 'nope' }]] }, 1 << 20, find).error, 'no picked file');
+}
+
 const pkg = new URL('engine/pkg/', import.meta.url);
 if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {
   console.log('skip: web/engine/pkg is not built');
@@ -30,7 +47,7 @@ await m.default({ module_or_path: await readFile(new URL('gay_engine_web_bg.wasm
 // The module's side, as the page sees it.
 const checked = (e, hosts) => JSON.parse(m.httpCheck(JSON.stringify(e), JSON.stringify(hosts)));
 check('post request', checked({ http: 'POST', id: 'send', url: 'https://h.dev/s', body: { score: 3, name: 'ann' }, headers: { Authorization: 'Bearer x' }, timeout: 2 }, ['h.dev']),
-  { request: { body: '{"name":"ann","score":3}', form: false, headers: [['Authorization', 'Bearer x']], id: 'send', image: null, pack: null, post: true, secrets: [], timeout: 2, url: 'https://h.dev/s' } });
+  { request: { body: '{"name":"ann","score":3}', form: false, headers: [['Authorization', 'Bearer x']], id: 'send', image: null, pack: null, post: true, secrets: [], timeout: 2, upload: null, url: 'https://h.dev/s' } });
 // A "form" post (#682): urlencoded fields, sent with that content type.
 const form = checked({ http: 'post', id: 'f', url: 'https://h.dev/t', form: { code: 'a b&c', n: 2 } }, ['h.dev']).request;
 check('form request', [form.form, form.body], [true, 'code=a+b%26c&n=2']);

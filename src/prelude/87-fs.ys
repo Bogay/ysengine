@@ -96,9 +96,14 @@ defn fs-offer(id path name=nil):
 # Ask the player for a file to open: accept lists extensions like ".yaml"
 # (empty: any), and as reads it as fs-read would. The answer, once the
 # player chose, is a read's ({"data" d} or {"text" s}) with the file's
-# "name", or {"cancelled" true}.
+# "name", or {"cancelled" true}. as "file" reads nothing: the answer is
+# {"name" n "file" handle "size" bytes}, the handle for http-upload.
 defn fs-open-file(id accept=[] as="text"):
   hash-map("fs" "open-file" "id" id "accept" vec(accept) "as" as)
+
+# The handle of the file the player picked with fs-open-file(id accept
+# "file"), for http-upload or http-file; nil while unanswered or cancelled.
+defn fs-file(in id): get(fs-answer(in id) "file")
 
 # Did the player close that dialog without choosing? nil while unanswered.
 defn fs-cancelled?(in id):

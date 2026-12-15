@@ -22,6 +22,36 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 /// The largest file an `open-file` reads.
 pub const MAX_OPEN: u64 = 64 << 20;
 
+/// The most picked files (`open-file` `"as" "file"`) kept at once; the
+/// oldest handle is forgotten past it.
+const MAX_PICKED: usize = 256;
+
+/// Files the player picked with `"as" "file"`, by handle: their paths, read
+/// only when an `http` upload sends them (src/http.rs `upload_body`).
+static PICKED: std::sync::Mutex<Vec<(String, PathBuf)>> = std::sync::Mutex::new(Vec::new());
+
+/// Keep a picked file: its handle, `file-<n>-<random>`, so one game can't
+/// guess a handle another game was given.
+pub fn pick(path: &Path) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let salt = std::collections::hash_map::RandomState::new().build_hasher().finish() as u32;
+    let handle = format!("file-{n}-{salt:08x}");
+    let mut picked = PICKED.lock().unwrap_or_else(|e| e.into_inner());
+    if picked.len() >= MAX_PICKED {
+        picked.remove(0);
+    }
+    picked.push((handle.clone(), path.to_path_buf()));
+    handle
+}
+
+/// The path of a picked file, by the handle its answer gave.
+pub fn picked(handle: &str) -> Option<PathBuf> {
+    let picked = PICKED.lock().unwrap_or_else(|e| e.into_inner());
+    picked.iter().find(|(h, _)| h == handle).map(|(_, p)| p.clone())
+}
+
 /// What a dialog is for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Job {
@@ -139,6 +169,7 @@ fn finish(job: Job, chosen: Chosen) -> Value {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let result = match job {
         Job::Save { bytes, .. } => save(&path, &bytes).map(|()| crate::fs_check::saved_answer(&name)),
+        Job::Open { as_, .. } if as_.as_deref() == Some("file") => size(&path).map(|n| crate::fs_check::picked_answer(&name, &pick(&path), n)),
         Job::Open { as_, .. } => open(&path).and_then(|bytes| crate::fs_check::opened_answer(&name, bytes, as_.as_deref())),
     };
     result.unwrap_or_else(|e| json!({ "error": e }))
@@ -148,13 +179,23 @@ fn save(path: &Path, bytes: &[u8]) -> Result<(), String> {
     crate::files::write_atomic(path, bytes).map_err(|e| format!("save-as {}: {e}", path.display()))
 }
 
-fn open(path: &Path) -> Result<Vec<u8>, String> {
+/// A file's size, if an `open-file` may take it.
+fn size(path: &Path) -> Result<u64, String> {
     let shown = path.display();
-    let size = std::fs::metadata(path).map_err(|e| format!("open-file {shown}: {e}"))?.len();
+    let meta = std::fs::metadata(path).map_err(|e| format!("open-file {shown}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("open-file {shown}: not a file"));
+    }
+    let size = meta.len();
     if size > MAX_OPEN {
         return Err(format!("open-file {shown}: {size} bytes is more than the {MAX_OPEN} an open-file reads"));
     }
-    std::fs::read(path).map_err(|e| format!("open-file {shown}: {e}"))
+    Ok(size)
+}
+
+fn open(path: &Path) -> Result<Vec<u8>, String> {
+    size(path)?;
+    std::fs::read(path).map_err(|e| format!("open-file {}: {e}", path.display()))
 }
 
 #[cfg(test)]
@@ -172,6 +213,12 @@ mod tests {
         let text = finish(Job::Open { accept: vec![], as_: None }, Chosen::File(at));
         assert_eq!(text, json!({"name": "board.yaml", "text": "n: 1\n"}));
         assert_eq!(finish(Job::Open { accept: vec![], as_: None }, Chosen::Cancelled), json!({"cancelled": true}));
+        let picked = finish(Job::Open { accept: vec![], as_: Some("file".into()) }, Chosen::File(dir.join("out/board.yaml")));
+        assert_eq!((picked["name"].clone(), picked["size"].clone()), (json!("board.yaml"), json!(5)), "{picked}");
+        let handle = picked["file"].as_str().unwrap();
+        assert!(handle.starts_with("file-"), "{handle}");
+        assert_eq!(super::picked(handle), Some(dir.join("out/board.yaml")));
+        assert_eq!(super::picked("file-0-00000000"), None);
         let gone = finish(Job::Open { accept: vec![], as_: None }, Chosen::File(dir.join("gone.txt")));
         assert!(gone["error"].as_str().is_some_and(|e| e.starts_with("open-file")), "{gone}");
         let _ = std::fs::remove_dir_all(&dir);

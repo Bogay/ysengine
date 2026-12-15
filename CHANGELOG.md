@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Games upload files the player picks** (#861): `fs-open-file(id accept "file")` answers a handle
+  (`{"name" "file" "size"}`, `fs-file(in id)`) instead of the bytes, and an `http` POST sends it
+  with `"file" handle` (the whole body, `http-upload`) or `"multipart" {name value}`
+  (multipart/form-data with text fields and `http-file(handle)` files, `http-multipart`), up to
+  64 MB a file, on the desktop and in the browser ([docs/prelude/http.md](docs/prelude/http.md#uploading-files)).
+  `open-file` now refuses an unknown `as`.
 - **Game packages**: `gay bundle <game> --out FILE.gay [--sign]` packs the game alone, without
   an engine, as one `.gay` whose index says `kind: game` and previews its `id`, `title`, `about`,
   `version`, `engine` and `requires`, for launchers ([docs/sharing.md](docs/sharing.md#game-packages)).
