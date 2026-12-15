@@ -375,7 +375,7 @@ pub struct Camera {
     pub far: f32,
     /// Orthographic, showing this many world units vertically.
     pub ortho: Option<f32>,
-    /// `fog: {color near far}` (parsed by draw.rs, which reads colours).
+    /// `fog: {color near far}` (parsed by src/draw/, which reads colours).
     pub fog: Option<Fog>,
 }
 

@@ -16,7 +16,7 @@ const SLOW_MS = 2000;
 const SLOW_OPEN_MS = 30000;
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
 
-// --- viewports and input routing: src/draw.rs and src/host_input.rs, in
+// --- viewports and input routing: src/draw/ and src/host_input.rs, in
 // the engine's module (web/engine/src/host.rs) ---
 
 let wasm = null;

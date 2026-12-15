@@ -2,12 +2,12 @@
 //!
 //! - [`runtime`]: the YS runtime (gay-ys-front + ysc through crates/gay-ys-host), one
 //!   `YsInstance` per game;
-//! - [`render`]: the engine's wgpu renderer, src/draw.rs and src/gpu/
+//! - [`render`]: the engine's wgpu renderer, src/draw/ and src/gpu/
 //!   compiled unchanged, with the helpers the page needs from src/ (font
 //!   metrics, packed views);
 //! - [`fs`]: what `fs` effects decide (src/fs_check.rs) and the YAML
 //!   writer; web/fs.js only stores the files;
-//! - [`host`]: hosted games' viewports and input routing (src/draw.rs,
+//! - [`host`]: hosted games' viewports and input routing (src/draw/,
 //!   src/host_input.rs) for web/host.js;
 //! - [`rules`]: versions, formats, `requires:`, joined sources and their
 //!   errors, save slots;
@@ -26,7 +26,7 @@ mod atlas;
 #[path = "../../../src/audio_rules.rs"]
 #[allow(dead_code)]
 mod audio_rules;
-#[path = "../../../src/draw.rs"]
+#[path = "../../../src/draw/mod.rs"]
 mod draw;
 #[path = "../../../src/host_input.rs"]
 mod host_input;

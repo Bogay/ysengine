@@ -1,6 +1,6 @@
 //! Read-only access to a view's draw commands, whatever holds them.
 //!
-//! The renderer (src/draw.rs, src/mesh.rs) reads commands through [`Node`]
+//! The renderer (src/draw/, src/mesh.rs) reads commands through [`Node`]
 //! instead of `serde_json::Value`, so a view can be drawn straight from the
 //! values the YS runtime made (ysc's `Value`, src/view.rs) without turning it
 //! into JSON first. JSON views (hosted games, the browser) implement it
