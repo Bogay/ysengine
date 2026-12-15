@@ -155,11 +155,14 @@ pub(crate) fn apply_effects(
             || e.get("wake-in").is_some()
             || e.get("window").is_some()
             || e.get("window-close").is_some()
+            || e.get("to-host").is_some()
             || host::Hosts::is_effect(e)
         {
             // Game::update handles saves, App::finish_tick the lobby,
             // launch, pack-forget, ask-close, content-scale, update-again and wake-in (schedule)
             // and windows (src/desktop/desk.rs), and host_after the hosted games.
+            // to-host goes to the hosting game (src/host.rs); a game that
+            // runs on its own has none, and its messages go nowhere.
         } else if e.get("quit").is_some() {
             keep = false;
         } else {

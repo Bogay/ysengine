@@ -286,6 +286,30 @@ fn a_hosted_game_runs_from_files_in_memory() {
 }
 
 #[test]
+fn messages_go_to_the_hosted_game_and_back() {
+    // The hosted game sends back each message it gets, as {"echo" m}.
+    let dir = temp("messages");
+    let echo = "defn init(env):\n  hash-map(\"n\" 0)\n\ndefn echo(m):\n  to-host(hash-map(\"echo\" m))\n\n\
+                defn update(s in):\n  apply(fx s map(echo from-host(in)))\n\ndefn view(s):\n  vector()\n";
+    let open = format!(
+        "host-open(\"b\" \"echo\" hash-map(\"files\" {})) host-send(\"b\" \"ping\") host-send(\"b\" hash-map(\"n\" 2))",
+        ys_files(&json!({"main.ys": echo}))
+    );
+    std::fs::write(
+        dir.join("main.ys"),
+        format!(
+            "defn init(env):\n  fx({{}} {open} host-play(\"b\"))\n\n\
+             defn update(s in):\n  assoc(s \"got\" concat(get(s \"got\" []) host-messages-of(in \"b\")))\n\n\
+             defn view(s):\n  vector()\n"
+        ),
+    )
+    .unwrap();
+    let (state, err) = shot_in(&dir, &dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(state["got"], json!([{"echo": "ping"}, {"echo": {"n": 2}}]), "{err}");
+}
+
+#[test]
 fn a_runaway_update_stops_with_an_error_the_host_sees_and_a_restart_fixes_it() {
     let dir = temp("runaway");
     let files = json!({"main.ys": PLAYER_MAIN, "src/10-bump.ys": "defn spin(n):\n  recur(n + 1)\n\ndefn bump(n):\n  spin(n)\n"});
@@ -386,4 +410,54 @@ fn a_restart_gives_init_env_edit_and_input() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(state["got"]["edit"], json!({"scene": "scenes/two.yaml"}), "{state} {err}");
     assert_eq!(state["got"]["input"], json!({"jump": ["x"]}), "{state} {err}");
+}
+
+/// Waypost (games/waypost) on these inputs: its last state.
+fn waypost(name: &str, inputs: &[Value]) -> Value {
+    let dir = temp(&format!("waypost-{name}"));
+    let mut rec = json!({"seed": 1}).to_string() + "\n";
+    for i in inputs {
+        rec += &format!("{i}\n");
+    }
+    std::fs::write(dir.join("in.jsonl"), rec).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
+        .current_dir(root())
+        .args(["shot", "games/waypost", "--out"])
+        .arg(dir.join("shot.png"))
+        .arg("--input")
+        .arg(dir.join("in.jsonl"))
+        .arg("--state")
+        .arg(dir.join("state.json"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(!err.contains("update():"), "{err}");
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("state.json")).unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    state
+}
+
+#[test]
+fn worlds_share_the_hubs_globals_through_messages() {
+    let hold = |k: &str, n: usize| (0..n).map(move |_| json!({"keys": {k: true}})).collect::<Vec<_>>();
+    // Into the Meadow, down and right onto the key, then on through the
+    // door on the right, which asks the hub for the Cave.
+    let mut inputs = vec![press("1"), json!({})];
+    inputs.extend(hold("down", 12));
+    inputs.extend(hold("right", 75));
+    let got_key = waypost("key", &inputs);
+    assert_eq!(got_key["world"], "meadow");
+    assert_eq!(got_key["globals"]["items"], json!(["key"]));
+    inputs.extend(hold("right", 110));
+    inputs.extend([json!({}), json!({})]);
+    let cave = waypost("cave", &inputs);
+    assert_eq!(cave["world"], "cave");
+    assert_eq!(cave["globals"]["visited"], json!(["meadow", "cave"]));
+    assert_eq!(cave["open"], json!(["meadow", "cave"]));
+    // Back to the hub: the Meadow and the Cave stay open, paused.
+    inputs.extend([press("tab"), json!({})]);
+    let hub = waypost("hub", &inputs);
+    assert!(hub["world"].is_null());
+    assert_eq!(hub["globals"]["items"], json!(["key"]));
 }
