@@ -43,10 +43,10 @@ game's update does. `scripts/fuzz-seeds-plugin-call.py` writes the
 ## Running
 
 ```bash
-scripts/fuzz.sh                    # every target for 60 s, one after another (just fuzz)
-scripts/fuzz.sh particles 600      # one target for 10 minutes
-scripts/fuzz.sh --all 30 --jobs 4  # every target 30 s, 4 at a time (xtask check --full does this)
-scripts/fuzz.sh --list             # the targets
+cargo xtask fuzz                   # every target for 60 s, one after another (just fuzz)
+cargo xtask fuzz particles 600     # one target for 10 minutes
+cargo xtask fuzz --all 30 --jobs 4 # every target 30 s, 4 at a time (xtask check --full does this)
+cargo xtask fuzz --list            # the targets
 scripts/soak.py --fuzz 2           # the soak test, fuzzing 2 targets at a time all along
 ```
 
@@ -64,7 +64,7 @@ what each YS call answered, to see that a case gets past the first errors.
 
 ## When it finds a crash
 
-`scripts/fuzz.sh --all` copies the input to `fuzz/regressions/<target>/` and
+`cargo xtask fuzz --all` copies the input to `fuzz/regressions/<target>/` and
 fails. Then:
 
 ```bash

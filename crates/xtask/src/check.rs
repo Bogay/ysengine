@@ -259,11 +259,11 @@ fn game_tests(log: &mut Log, suites: &[String]) -> bool {
 fn full_only(s: &mut Steps) {
     // Every kind of outside input (crates/gay-formats/src/load.rs InputKind) for FUZZ_SECS (30) s, a target per
     // core at a time. A crash is saved in fuzz/regressions/<target>/ (fuzz/README.md).
-    if !succeeds("rustup", &["run", "nightly", "rustc", "--version"]) || !succeeds("cargo", &["fuzz", "--version"]) {
-        s.skip("fuzz", "needs nightly and cargo-fuzz (scripts/fuzz.sh installs them)");
+    if !crate::fuzz::available() {
+        s.skip("fuzz", "needs nightly and cargo-fuzz (cargo xtask fuzz installs them)");
     } else {
         let secs = std::env::var("FUZZ_SECS").unwrap_or_else(|_| "30".into());
-        s.run("fuzz", with(cmd(&["scripts/fuzz.sh", "--all", &secs, "--jobs"]), &[&cores().to_string()]));
+        s.run("fuzz", xtask(&["fuzz", "--all", &secs, "--jobs", &cores().to_string()]));
     }
 
     // Kani proofs and Miri on ysc's unsafe code (about a minute each; `just kani` and

@@ -1,4 +1,4 @@
-//! Inputs the fuzzers (fuzz/, scripts/fuzz.sh) found panicking: each must
+//! Inputs the fuzzers (fuzz/, cargo xtask fuzz) found panicking: each must
 //! now compile and run to a value or an error. Add new finds here.
 
 use serde_json::json;
