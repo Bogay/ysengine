@@ -50,6 +50,7 @@ mod app;
 mod capabilities;
 mod game;
 mod host;
+mod host_pack;
 mod http;
 mod input;
 mod launch;

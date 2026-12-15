@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Hosted games from downloaded game packages**: `host-open-pack(id hash allow)` (`host-open`
+  with `"pack" hash`) opens a game package the game downloaded (`http` `"as" "pack" "game" true`)
+  in a viewport, sandboxed with only what `allow` lists, like `launch` but in the hosting game's
+  window. A sandboxed game's hosted games now run in its sandbox too (desktop;
+  [docs/prelude/host.md](docs/prelude/host.md#games-from-game-packages)).
 - **Hosted games and their host send each other messages**: `host-send(id msg)` reaches the hosted
   game's next update as `from-host(in)`, and its `to-host(msg)` effects come back in the host's next
   input as `host-messages-of(in id)`, on the desktop and in the browser. A hub game can open other

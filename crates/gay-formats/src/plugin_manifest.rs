@@ -993,7 +993,7 @@ mod tests {
                 let (_, warnings) = check(&name, &parse(&name, &text).unwrap()).unwrap();
                 assert!(
                     warnings.is_empty(),
-                    "{dir}/{name}/{FILE}: {warnings:?}; bump its `engine:` to the engine's major.minor (scripts/release.sh does this)"
+                    "{dir}/{name}/{FILE}: {warnings:?}; bump its `engine:` to the engine's major.minor (cargo xtask release does this)"
                 );
                 seen += 1;
             }

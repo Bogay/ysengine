@@ -92,16 +92,7 @@ impl Launches {
         if !crate::packs::uses_dir(game_dir, &dir) {
             return Err(format!("{hash} is not one of this game's packs: load it with http \"as\" \"pack\" \"game\" true first"));
         }
-        let mut a = crate::sandbox::Allow::default();
-        match allow {
-            None | Some(Value::Null) => {}
-            Some(Value::String(s)) if s == "all" => a.all = true,
-            Some(Value::Array(items)) => {
-                let words: Vec<&str> = items.iter().map(|i| i.as_str().ok_or_else(|| format!("allow wants words like \"net\" or \"http=HOST\", not {i}"))).collect::<Result<_, _>>()?;
-                a.add(&words.join(",")).map_err(|e| e.to_string())?;
-            }
-            Some(other) => return Err(format!("allow wants a list of words or \"all\", not {other}")),
-        }
+        let a = crate::sandbox::Allow::from_effect(allow)?;
         let who = crate::sandbox::Storage::key_of(&dir);
         if let Some(r) = self.running.get(&who) {
             return Ok(Some(json!({"state": "running", "already": true, "as": r.id})));

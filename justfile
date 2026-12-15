@@ -72,7 +72,7 @@ notices-check: notices
 
 # Prepare a release commit (checks, CHANGELOG, versions, REPL bundle; never tags): just release minor --dry-run
 release *args:
-    scripts/release.sh {{args}}
+    cargo xtask release {{args}}
 
 # --- slower checks ----------------------------------------------------------------
 

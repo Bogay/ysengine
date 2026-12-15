@@ -306,6 +306,10 @@ impl Game {
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(a) = crate::sandbox::current() {
                     self.config.http = a.http_hosts(&self.config.http);
+                    // Never this machine or its network unless allowed: set
+                    // here so a hosted game's own process (gay host
+                    // --sandboxed) gets it too, not only `gay run`.
+                    self.http.public_only = a.public_only();
                 }
                 apply_memory_limit(&v, &mut warn);
                 self.config_rate = self.config.tick_rate;
