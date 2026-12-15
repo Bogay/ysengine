@@ -54,8 +54,8 @@ bundling: the release download for Windows, macOS or Linux, so one machine bundl
 It must be the same version (a binary that runs here is asked with `--version`; another system's is
 taken with a note, so check it yourself). For Linux, `bundle` prints the oldest glibc the shipped
 binary starts on. A binary built on a new distribution needs that distribution's glibc and may not
-start on SteamOS or older systems. The Linux release binary is built on Ubuntu 22.04 and needs glibc
-2.35 (Ubuntu 22.04, Debian 12 and newer); for systems older than that, such as Debian 11 (2.31, the
+start on SteamOS or older systems. The Linux release binary is built on the current Ubuntu (24.04, glibc
+2.39); for systems older than that, such as Ubuntu 22.04, Debian 12 or Debian 11 (2.31, the
 base of Steam's sniper runtime), build gay-engine on one of them and bundle with that binary:
 
 ```bash

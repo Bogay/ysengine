@@ -124,8 +124,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # 22.04's older glibc lets the binary run on more Linux systems.
-          - { os: ubuntu-22.04, target: linux-x86_64 }
+          # The current Ubuntu: for an older glibc, build gay-engine on that system (docs/sharing.md).
+          - { os: ubuntu-latest, target: linux-x86_64 }
           # macos-latest: GitHub retires the numbered macOS images (macos-14 is gone).
           - { os: macos-latest, target: macos-aarch64 }
           - { os: windows-latest, target: windows-x86_64 }
@@ -139,15 +139,12 @@ jobs:
           persist-credentials: false
       - name: Install Linux packages
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
+        run: sudo apt-get update && sudo apt-get install -y just libasound2-dev libudev-dev
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: notices.yaml is current
         if: runner.os == 'Linux'
-        # just notices-check, without just: regenerate it, then compare with the committed file
-        run: |
-          GAY_NOTICES_REGEN="$(date +%s%N)" cargo check --quiet --locked
-          git diff --exit-code -- notices.yaml || { echo "::error::notices.yaml is stale: run just notices and commit it"; exit 1; }
+        run: just notices-check
       - name: cargo build --release --locked
         run: cargo build --release --locked
       - name: Check the version
@@ -186,7 +183,7 @@ jobs:
 
   web:
     needs: plan
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
