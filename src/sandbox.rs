@@ -66,6 +66,7 @@ impl Allow {
     }
 
     /// The `--allow` list for these (a launch passes it to the child).
+    #[allow(dead_code)] // the launch effect (next) uses it
     pub fn to_arg(&self) -> String {
         let mut out: Vec<String> = Vec::new();
         for (on, w) in [(self.all, "all"), (self.http_local, "http-local"), (self.net, "net"), (self.notify, "notify"), (self.open, "open"), (self.secrets, "secrets")] {
