@@ -191,6 +191,9 @@ pub struct Request {
     pub image: Option<String>,
     /// `"as" "pack"`: the pack to load.
     pub pack: Option<PackAsk>,
+    /// Only to public addresses, as resolved too (a sandboxed game:
+    /// [`Http::public_only`]).
+    pub public_only: bool,
 }
 
 /// What an `"as" "pack"` request asks for.
@@ -433,6 +436,36 @@ pub fn host_allowed(allow: &[String], url: &url::Url) -> bool {
     })
 }
 
+/// Is `host` (a URL's host, as written) this machine or its network? A
+/// sandboxed game's requests (`gay run --sandboxed`) can't go there.
+pub fn local_name(host: &str) -> bool {
+    let h = host.trim_start_matches('[').trim_end_matches(']').trim_end_matches('.').to_ascii_lowercase();
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        return local_ip(&ip);
+    }
+    let private = ["localhost", "local", "internal", "intranet", "lan", "home", "corp", "home.arpa", "localdomain"];
+    !h.contains('.') || private.iter().any(|p| h == *p || h.ends_with(&format!(".{p}")))
+}
+
+/// Is `ip` this machine (loopback), its network (private, link-local,
+/// unique local, CGNAT) or not a real address (unspecified, multicast,
+/// broadcast)?
+pub fn local_ip(ip: &std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v) => {
+            let o = v.octets();
+            v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified() || v.is_broadcast() || v.is_multicast() || (o[0] == 100 && (64..128).contains(&o[1])) || o[0] == 0
+        }
+        std::net::IpAddr::V6(v) => {
+            if let Some(v4) = v.to_ipv4_mapped() {
+                return local_ip(&std::net::IpAddr::V4(v4));
+            }
+            let s = v.segments();
+            v.is_loopback() || v.is_unspecified() || v.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
 /// The allow-list entry for `did:web` DID documents ([`host_allowed`]).
 pub const DID_WEB: &str = "did:web";
 
@@ -578,7 +611,7 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
         }
         Some(other) => return Err(failed(format!("\"as\" is \"image\", \"pack\" or \"body\", not {other}"))),
     }
-    Ok(Request { id, post, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image, pack })
+    Ok(Request { id, post, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image, pack, public_only: false })
 }
 
 /// `"form" {name value}` as an application/x-www-form-urlencoded body, in
@@ -703,14 +736,18 @@ fn system_roots<'a>(certs: impl Iterator<Item = &'a [u8]>) -> ureq::tls::RootCer
 /// which also decodes an image).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn send(req: &Request) -> Answer {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(0)
         .timeout_global(Some(req.timeout))
         .user_agent(format!("gay-engine/{}", crate::version::VERSION))
         .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots().clone()).build())
-        .build()
-        .into();
+        .build();
+    let agent: ureq::Agent = if req.public_only {
+        ureq::Agent::with_parts(config, ureq::unversioned::transport::DefaultConnector::default(), PublicResolver::default())
+    } else {
+        config.into()
+    };
     let result = if req.post {
         let mut r = agent.post(&req.url).header("accept", "application/json").header("content-type", content_type(req));
         for (k, v) in &req.headers {
@@ -769,6 +806,43 @@ pub fn send(req: &Request) -> Answer {
     }
 }
 
+/// Resolves names as ureq does, then drops this machine's and its network's
+/// addresses ([`local_ip`]): a sandboxed game's request can't reach them
+/// through a name that points there.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Default)]
+struct PublicResolver(ureq::unversioned::resolver::DefaultResolver);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl ureq::unversioned::resolver::Resolver for PublicResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        let mut all = self.0.resolve(uri, config, timeout)?;
+        // The proxy the player set up (HTTPS_PROXY) is theirs to point
+        // anywhere; behind one, the request's own name was checked as
+        // written (`Http::public`) and the proxy resolves it.
+        if config.proxy().is_some_and(|p| uri.host() == Some(p.host()) && uri.port_u16().unwrap_or(p.port()) == p.port()) {
+            return Ok(all);
+        }
+        let mut kept = 0;
+        for i in 0..all.len() {
+            if !local_ip(&all[i].ip()) {
+                all.swap(kept, i);
+                kept += 1;
+            }
+        }
+        all.truncate(kept);
+        if all.is_empty() {
+            return Err(ureq::Error::HostNotFound);
+        }
+        Ok(all)
+    }
+}
+
 /// Say what to do when no trusted certificate vouches for the server.
 #[cfg(not(target_arch = "wasm32"))]
 fn explain(msg: String) -> String {
@@ -814,12 +888,16 @@ pub struct Http {
     /// Game packages coming: request id, progress, and the progress the
     /// game last saw (`input.http-progress`).
     downloads: Vec<(String, Progress, (u64, u64))>,
+    /// Requests go only to public addresses: none to this machine or its
+    /// network, by name ([`local_name`]) or as resolved ([`local_ip`]). A
+    /// sandboxed game's (src/sandbox.rs).
+    pub public_only: bool,
 }
 
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), packs: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default(), downloads: Vec::new() }
+        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), packs: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default(), downloads: Vec::new(), public_only: false }
     }
 }
 
@@ -857,7 +935,7 @@ impl Http {
             return rest;
         }
         for e in &reqs {
-            match check(e, allow) {
+            match check(e, allow).and_then(|r| self.public(r)) {
                 Ok(r) => self.queued.push(r),
                 Err(a) => {
                     eprintln!("[http] {}: {}", request_id(e), a["error"].as_str().unwrap_or(""));
@@ -872,11 +950,25 @@ impl Http {
     /// nobody told the answer (a refused request is only logged). The caller
     /// has chosen the one machine that sends.
     pub fn send_unanswered(&mut self, e: &Value, allow: &[String]) {
-        match check(e, allow) {
+        match check(e, allow).and_then(|r| self.public(r)) {
             Ok(r) => self.unanswered.push(r),
             Err(a) => eprintln!("[http] {}: {}", request_id(e), a["error"].as_str().unwrap_or("")),
         }
         self.pump();
+    }
+
+    /// With [`Http::public_only`]: refuse a request to this machine or its
+    /// network by name, and mark it to refuse one that resolves there.
+    fn public(&self, mut r: Request) -> Result<Request, Value> {
+        if !self.public_only {
+            return Ok(r);
+        }
+        let host = url::Url::parse(&r.url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+        if local_name(&host) {
+            return Err(failed(format!("{host} is this machine or its network, which a sandboxed game can't reach")));
+        }
+        r.public_only = true;
+        Ok(r)
     }
 
     /// Send the queued requests (when live), and collect the answers that
@@ -1433,6 +1525,24 @@ mod tests {
         let mut replayed = json!({"http-progress": {"big": {"got": 1, "size": 9}}});
         h.answer(&mut replayed);
         assert_eq!(replayed["http-progress"]["big"]["got"], 1);
+    }
+
+    #[test]
+    fn a_sandboxed_game_reaches_no_local_address() {
+        let (port, _server) = serve_bytes(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_vec());
+        let url = format!("http://127.0.0.1:{port}/");
+        let mut h = Http { public_only: true, ..Http::default() };
+        h.take(vec![json!({"http": "get", "id": "x", "url": url})], &allow(&["127.0.0.1"]));
+        let mut i = json!({});
+        h.answer(&mut i);
+        assert!(i["http"]["x"]["error"].as_str().unwrap().contains("this machine or its network"), "{i}");
+        // A name, or anything else, that resolves to one: not sent there.
+        let mut r = check(&json!({"http": "get", "id": "x", "url": url}), &allow(&["127.0.0.1"])).unwrap();
+        r.public_only = true;
+        let a = send(&r).value;
+        assert_eq!(a["ok"], false, "{a}");
+        r.public_only = false;
+        assert_eq!(send(&r).value["ok"], true);
     }
 
     #[test]

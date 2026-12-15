@@ -52,7 +52,7 @@ fn kept(hash: &str) -> Option<PathBuf> {
 /// The most bytes of a game package's index or signature read.
 const MAX_META: u64 = 1 << 20;
 /// Where a kept game package's signature verdict is (beside its index).
-const VERDICT: &str = ".gay/verdict.json";
+pub const VERDICT: &str = ".gay/verdict.json";
 
 /// Keep a game package (src/http.rs `GAME_PACK`): write the response to
 /// disk, unpack it, check it is a whole game whose files match its index

@@ -102,3 +102,41 @@ the next.
 A launcher downloads a game package with `http` and `"as" "pack" "game" true`: the engine writes
 it to disk, checks it and verifies its signature itself, and keeps it by hash
 ([Game packages](prelude/http.md#game-packages) in the http guide).
+
+### Sandboxed runs
+
+```bash
+gay run <kept-package-folder> --sandboxed --allow http=api.example.com,notify
+```
+
+`--sandboxed` runs a game someone else made with nothing it wasn't given. Like WASI, nothing is
+allowed by default, and the engine enforces it where effects and backends run, whatever the game's
+`config()` says:
+
+- no sources: neither the game's own programs (process sources) nor the compiled-in plugins'
+  (their effects answer `ok` false);
+- the game's folder takes no writes; `user://` files, save slots and secrets go in a folder of its
+  own in the player's data folder (`GAY Engine games/<key>/`);
+- `http` reaches only the hosts both its config `http` and an `--allow http=HOST` name (repeat
+  `http=` for more), and never this machine or its network (`localhost`, `*.local`, loopback,
+  private and link-local addresses, also when a public name resolves to one), unless
+  `--allow http-local`;
+- `open`, `notify`, the OS keychain for secrets (without it they stay in the game's own file) and
+  online play through a config `relay` only with `--allow open`, `notify`, `secrets`, `net`;
+- `pack-forget` does nothing: kept packages are the launcher's;
+- its config is read once, at the start;
+- files the player picks in a save or open dialog are still the game's to read and write: the
+  dialog is the player's say, as a Flatpak portal is.
+
+`--allow all` lifts every limit but keeps the storage, so a game keeps its saves when a launcher
+stops sandboxing it. The plugins compiled into the engine (spatial, table, nav, ...) still run:
+they are part of the engine. What to allow is the launcher's call; the engine only enforces it.
+
+The storage is keyed by who the game is, as the engine knows it:
+
+- a package whose signature the engine verified when it was downloaded: its signer's DID and `id`,
+  so a new version keeps the saves and a game of the same name from someone else doesn't get them.
+  The first key it was signed with is kept (did:web has no key history, so a domain that changed
+  hands, or a new key, is refused rather than handed the saves), and its version may only go up;
+- an unsigned or unverified package: its hash, so each version starts afresh;
+- a plain folder: its path.
