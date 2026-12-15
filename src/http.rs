@@ -450,7 +450,8 @@ pub fn failed(msg: impl std::fmt::Display) -> Value {
 }
 
 /// Does the allow-list let `url` through? Entries are `host` (any port),
-/// `host:port`, or `*.domain` (any subdomain of it, not the domain itself).
+/// `host:port`, `*.domain` (any subdomain of it, not the domain itself) or
+/// `*` (any host: for a launcher or browser that goes where its player says).
 /// `did:web` lets through one URL on any host: a `did:web` owner's DID
 /// document, `https://<domain>/.well-known/did.json` (a package registry
 /// checks signatures with it).
@@ -469,6 +470,9 @@ pub fn host_allowed(allow: &[String], url: &url::Url) -> bool {
     let port = url.port_or_known_default();
     allow.iter().any(|entry| {
         let entry = entry.trim().to_ascii_lowercase();
+        if entry == "*" {
+            return true;
+        }
         let (name, want_port) = split_port(&entry);
         let port_ok = want_port.is_none() || want_port == port;
         let name_ok = match name.strip_prefix("*.") {
@@ -1576,6 +1580,10 @@ mod tests {
         assert!(err(get("http://example.com/"), &["example.com:443"]).contains("not in config"));
         assert!(err(get("https://api.example.com/"), &[]).contains("requests are off"));
         assert!(err(get("https://evil.com./"), &["*."]).contains("not in config"), "an empty wildcard allows nothing");
+        // *: any host, any port.
+        for any in ["https://anywhere.example/x.gay", "http://localhost:8787/shelf.json", "http://[::1]:9000/"] {
+            ok(get(any), &["*"]);
+        }
         // did:web: any domain's DID document, nothing else.
         ok(get("https://bogay.dev/.well-known/did.json"), &["did:web"]);
         for bad in ["https://bogay.dev/.well-known/did.json?x=1", "http://bogay.dev/.well-known/did.json", "https://bogay.dev:8443/.well-known/did.json", "https://bogay.dev/admin", "https://127.0.0.1/.well-known/did.json", "https://localhost/.well-known/did.json", "https://a.localhost/.well-known/did.json", "https://metadata.google.internal/.well-known/did.json", "https://printer.local/.well-known/did.json", "https://intranet/.well-known/did.json", "https://[::1]/.well-known/did.json"] {
