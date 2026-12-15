@@ -15,6 +15,26 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (multipart/form-data with text fields and `http-file(handle)` files, `http-multipart`), up to
   64 MB a file, on the desktop and in the browser ([docs/prelude/http.md](docs/prelude/http.md#uploading-files)).
   `open-file` now refuses an unknown `as`.
+- **Game packages**: `gay bundle <game> --out FILE.gay [--sign]` packs the game alone, without
+  an engine, as one `.gay` whose index says `kind: game` and previews its `id`, `title`, `about`,
+  `version`, `engine` and `requires`, for launchers ([docs/sharing.md](docs/sharing.md#game-packages)).
+  New `config()` keys `id` (`<domain>/<name>`, the game's full name; `--sign` signs with its
+  domain's key) and `version`. Without `app-id`, the system's name for a game is now made from its
+  `id` (`bogay.dev/farm` → `dev.bogay.farm`); the lint's `app-id-domain` warns when an `app-id`
+  starts with another domain. `gay pkg add` refuses a game package.
+- **Launching games**: `{"launch" hash "allow" [..]}` runs a downloaded game package in a process of
+  its own, sandboxed with what `allow` lists (or `"all"`), one at a time per game, ending with the
+  launcher; `input.launched` reports running, exited or failed ([docs/sharing.md](docs/sharing.md#launching-games)).
+- **Sandboxed runs**: `gay run <dir> --sandboxed [--allow ...]` runs a game someone else made with
+  nothing it wasn't given: no sources, a read-only folder, its own storage keyed by its verified
+  signer (first key pinned, versions only go up) or hash, `http` only to `--allow http=HOST` hosts
+  and never to local addresses (by name or as resolved), and `open`, `notify`, the keychain and
+  online play only when allowed ([docs/sharing.md](docs/sharing.md#sandboxed-runs)).
+- **Downloading game packages**: `http` `"as" "pack"` with `"game" true` loads a whole game
+  package (up to 512 MB): written to disk as it comes (`input.http-progress` counts it), unpacked a
+  file at a time, kept by hash, and its signature verified by the engine (the answer's `signature`
+  verdict, kept and recorded). `{"pack-forget" hash}` removes a kept pack. Desktop only for now
+  ([http](docs/prelude/http.md#game-packages)).
 
 - **Cartridges**: a scene and every file it uses as one `.gay`, loaded and played while a game
   runs ([docs/cartridges.md](docs/cartridges.md)). The editor's cartridge tool (Tool menu, or

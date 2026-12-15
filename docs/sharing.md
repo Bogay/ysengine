@@ -65,3 +65,102 @@ gay bundle games/pong --out pong-linux.zip --engine ~/Downloads/gay-engine-0.4.0
 Both kinds carry `LICENSE.txt` (GAY Engine's MIT license), `THIRD_PARTY_NOTICES.txt` and the same
 list as data in `THIRD_PARTY_NOTICES.yaml` (see [Third-party notices](notices.md#third-party-notices)),
 and `sbom.cdx.json`, a CycloneDX SBOM of the game's plugins and the engine's parts ([SBOM](plugins.md#sbom)).
+
+## Game packages
+
+```bash
+gay bundle games/pong --out pong.gay          # the game alone, as one file
+gay bundle games/pong --out pong.gay --sign   # signed by the owner of its id
+```
+
+A game package is the game without an engine: what a desktop bundle puts in `game/`
+(`bundle.ignore` applied, saves and `user/` left out, the assets of the built-in plugins it
+requires in `builtin-plugins/`) as one `.gay`, the format plugins come in
+([The .gay file](plugins.md#the-gay-file)). It is small and the same on every system, for a
+launcher that already has GAY Engine to download and run. Its `.gay/index.yaml` says
+`kind: game`; a game has no `plugin.yaml`, so this is not a plugin kind, and `gay pkg add`
+refuses a game package.
+
+The index also copies the game's `id`, `title`, `about`, `version`, `engine` and `requires` from
+its `config()` under `game:`, for a launcher to show before it runs anything. They are a preview:
+the index is outside the hash and the signature, so what a game may do is decided when it runs,
+from its own `config()`.
+
+Two `config()` keys name a game for packages:
+
+- `id: <domain>/<name>`, such as `bogay.dev/pong`: the game's full name, in the same form as a
+  plugin's `id:` ([Owners and signatures](plugins.md#owners-and-signatures)). Games and plugins
+  share their owner's names. Without `app-id`, the system's name for the game is made from it
+  (`dev.bogay.pong`; see [Notifications](game-api.md#notifications)).
+- `version`, such as `"1.2.0"`: the package's file name is `<name>-<version>.gay`.
+
+`--sign` signs the package with the key of the `id`'s domain, as `gay pkg pack --sign` signs a
+plugin: it needs both keys. A game without an `id` can still be packed, unsigned: a launcher can't
+tell its versions apart from another game's, so it gets no saves that last from one version to
+the next.
+
+A launcher downloads a game package with `http` and `"as" "pack" "game" true`: the engine writes
+it to disk, checks it and verifies its signature itself, and keeps it by hash
+([Game packages](prelude/http.md#game-packages) in the http guide).
+
+### Sandboxed runs
+
+```bash
+gay run <kept-package-folder> --sandboxed --allow http=api.example.com,notify
+```
+
+`--sandboxed` runs a game someone else made with nothing it wasn't given. Like WASI, nothing is
+allowed by default, and the engine enforces it where effects and backends run, whatever the game's
+`config()` says:
+
+- no sources: neither the game's own programs (process sources) nor the compiled-in plugins'
+  (their effects answer `ok` false);
+- the game's folder takes no writes; `user://` files, save slots and secrets go in a folder of its
+  own in the player's data folder (`GAY Engine games/<key>/`);
+- `http` reaches only the hosts both its config `http` and an `--allow http=HOST` name (repeat
+  `http=` for more), and never this machine or its network (`localhost`, `*.local`, loopback,
+  private and link-local addresses, also when a public name resolves to one), unless
+  `--allow http-local`;
+- `open`, `notify`, the OS keychain for secrets (without it they stay in the game's own file) and
+  online play through a config `relay` only with `--allow open`, `notify`, `secrets`, `net`;
+- `pack-forget` does nothing: kept packages are the launcher's;
+- its config is read once, at the start;
+- files the player picks in a save or open dialog are still the game's to read and write: the
+  dialog is the player's say, as a Flatpak portal is.
+
+`--allow all` lifts every limit but keeps the storage, so a game keeps its saves when a launcher
+stops sandboxing it. The plugins compiled into the engine (spatial, table, nav, ...) still run:
+they are part of the engine. What to allow is the launcher's call; the engine only enforces it.
+
+The storage is keyed by who the game is, as the engine knows it:
+
+- a package whose signature the engine verified when it was downloaded: its signer's DID and `id`,
+  so a new version keeps the saves and a game of the same name from someone else doesn't get them.
+  The first key it was signed with is kept (did:web has no key history, so a domain that changed
+  hands, or a new key, is refused rather than handed the saves), and its version may only go up;
+- an unsigned or unverified package: its hash, so each version starts afresh;
+- any other folder, even one with a `.gay/` folder copied in: its path (only a package the engine
+  downloaded and kept is known by its signature or hash).
+
+### Launching games
+
+A launcher (a game of its own, made with GAY Engine) runs a game package it downloaded with the
+`launch` effect:
+
+```yaml
+fx(s {"launch" "sha256-..." "id" "farm" "allow" ["net" "http=api.example.com"]})
+```
+
+- Only a game package this game loaded with `"as" "pack" "game" true` (kept on this machine, with
+  the engine's verdict on its signature), never a path.
+- It runs as `gay run <kept folder> --sandboxed --allow ...`, in a process of its own; `"allow"`
+  takes the `--allow` words above, or `"all"` for no limits. What to allow, and whether to ask the
+  player first, is the launcher's policy: it has the verified signer in the download's answer.
+- One at a time per game (its signer and `id`, else its hash): launching one that runs answers
+  `{"state" "running" "already" true}`.
+- `input.launched` = `{"farm" {"state" "running"}}` once it starts, then `{"state" "exited" "code"
+  0}`, or `{"state" "failed" "code" n "why" text}` with the end of what it printed to stderr.
+- It ends with the launcher, however the launcher ended: it watches its stdin, which only the
+  launcher holds.
+- A sandboxed game can't launch others, an online game drops it (every machine runs the same
+  update), and replays print `[launch]`. Desktop only.

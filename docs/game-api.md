@@ -67,7 +67,9 @@ another device, and [cart](plugins/cart.md) plays a [cartridge](cartridges.md) l
 defn config()::
   title: My Game
   about: 'Arrow keys move.' # optional: a sentence or two on the game, shown in game lists (the browser studio's)
-  app-id: dev.example.mygame # optional: the system's name for the game, which its notifications come from (see Notifications)
+  id: example.dev/mygame # optional: the game's full name, <domain>/<name>; signs its game package (docs/sharing.md#game-packages)
+  version: "1.0.0"   # optional: the game's own version, for game packages
+  app-id: dev.example.mygame # optional: the system's name for the game, which its notifications come from (see Notifications); made from id when not given
   width: 640         # logical canvas size; the window letterboxes to keep the aspect ratio
   height: 480
   tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse/pad press)
@@ -479,7 +481,9 @@ show its own "leave site?" prompt instead.
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
 | `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, copy, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list, `engine://packages.yaml` its built-in plugins); the next update gets `input.fs` = `{"lvl" answer}`. `save-as`, `offer` and `open-file` ask the player for a file of their own, through a save or open dialog (a download or file picker in the browser), and answer once they chose. See [fs](prelude/fs.md) |
-| `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. A header value `{"secret" "github"}` is filled in from the stored secrets as the request goes out. With `"as" "image" "name" n` the response is a PNG or JPEG that sprites, tilemaps and meshes draw by name `n` (answer `{"ok" true "status" 200 "image" n "size" [w h]}`). With `"as" "pack" "name" n` it is a `kind: assets` `.gay` whose files `pack://n/...` addresses then use (answer `{"ok" true "pack" n "hash" h "files" [...] "data" {path data}}`, the YAML files read). See [http](prelude/http.md) |
+| `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. A header value `{"secret" "github"}` is filled in from the stored secrets as the request goes out. With `"as" "image" "name" n` the response is a PNG or JPEG that sprites, tilemaps and meshes draw by name `n` (answer `{"ok" true "status" 200 "image" n "size" [w h]}`). With `"as" "pack" "name" n` it is a `kind: assets` `.gay` whose files `pack://n/...` addresses then use (answer `{"ok" true "pack" n "hash" h "files" [...] "data" {path data}}`, the YAML files read); add `"game" true` for a whole game package (`gay bundle --out FILE.gay`, up to 512 MB, kept on disk, its signature verified; `input.http-progress` counts the bytes while it comes). See [http](prelude/http.md) |
+| `{"launch" "sha256-..." "id" "farm" "allow" ["net" "http=api.example.com"]}` | run a game package this game downloaded (`http` `"as" "pack" "game" true`) in a process of its own, [sandboxed](sharing.md#sandboxed-runs) with only what `"allow"` lists (`"all"`: no limits). One at a time per game; it ends with the launcher. A later input gets `input.launched` = `{"farm" {"state" "running"}}`, then `"exited"` or `"failed"` (with `"code"` and `"why"`). A sandboxed game can't launch others, online games drop it, replays print `[launch]`. See [Launching games](sharing.md#launching-games) |
+| `{"pack-forget" "sha256-..."}` | remove a pack kept on disk (`http` `"as" "pack"`) by its hash: this game stops using it, and its files go unless another game running here still uses it. Replays only show it; a [sandboxed](sharing.md#sandboxed-runs) game can't. See [http](prelude/http.md#game-packages) |
 | `{"image-drop" "tile-5-3-12"}` | forget an image fetched with `"as" "image"` (a tile cache stays bounded). See [http](prelude/http.md#images) |
 | `{"source" "sysstat" "call" "sample" "id" "cpu"}` | asks a plugin's source (one the game `requires:`) to read the outside world; a later input gets `input.sources` = `{"cpu" {"ok" true "value" data}}`. `"open"` instead of `"call"` starts a stream whose events come in each input that has some, until `{"source" nil "close" "cpu"}`. Recorded, so replays, `shot` and `test` never call it; off online and in hosted games. See [source](prelude/source.md) and [plugins.md](plugins.md#sources) |
 | `{"secret" "set" "name" "github" "value" v}` | keep an API token the player gave out of the state, saves and recordings (the player's data folder on the desktop, page storage in the browser; nil forgets it), for `http` headers to name. Only an interactive run keeps it. See [http](prelude/http.md#secrets-api-tokens) |
@@ -592,8 +596,12 @@ Where it is shown:
 
 The system knows the game by `app-id` in `config`, a reverse-DNS name such as
 `dev.example.farm` (letters, digits and `-` in parts joined by dots, at most 128 characters).
-Without one it is `gay-engine.game.` and the title in lowercase with dashes (a title with no
-ASCII letters or digits gets a hash of it instead). Pick one before the first release and
+Without one it comes from the game's `id`: the domain backwards, then the name, with `_` and
+`.` in it as `-` (`id: bogay.github.io/my_farm` is `io.github.bogay.my-farm`). Without either it
+is `gay-engine.game.` and the title in lowercase with dashes (a title with no
+ASCII letters or digits gets a hash of it instead). Give `app-id` only when the made one won't
+do; the lint's `app-id-domain` warns when it doesn't start with the `id`'s domain backwards (a
+fork that changed `id` but not `app-id`). Pick one before the first release and
 keep it: Windows files the player's notification setting under it, and a macOS bundle's
 `CFBundleIdentifier` is it, so macOS asks the player again when it changes.
 

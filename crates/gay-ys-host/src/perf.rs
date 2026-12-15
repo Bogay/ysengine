@@ -272,6 +272,30 @@ pub fn config_keys(clj: &str) -> Vec<(String, usize)> {
     }).collect()
 }
 
+/// The text values of a literal config map's keys, as [`config_keys`]
+/// finds the map: `id: bogay.dev/farm` gives ("id", "bogay.dev/farm").
+pub fn config_texts(clj: &str) -> Vec<(String, String)> {
+    let Ok((forms, _)) = gay_ys::reader::read_all_with_offsets(clj) else { return Vec::new() };
+    fn find(v: &Value) -> Option<&[Value]> {
+        let Value::List(l) = v else { return None };
+        let xs = l.as_slice();
+        match xs.first().and_then(Value::as_sym)? {
+            "defn" if xs.get(1).and_then(Value::as_sym) == Some("config") => Some(xs),
+            "+++" | "do" => xs.iter().skip(1).find_map(find),
+            _ => None,
+        }
+    }
+    let Some(defn) = forms.iter().find_map(find) else { return Vec::new() };
+    let Some(body @ Value::List(l)) = defn.last() else { return Vec::new() };
+    if head(body) != Some("%") {
+        return Vec::new();
+    }
+    l.as_slice()[1..].chunks(2).filter_map(|kv| match kv {
+        [Value::Str(k), Value::Str(v)] => Some((k.to_string(), v.to_string())),
+        _ => None,
+    }).collect()
+}
+
 /// A key name close to name among known (an edit or two apart, or the
 /// same but for case and `-_`), for "did you mean".
 pub fn near<'a>(name: &str, known: &'a [String]) -> Option<&'a str> {

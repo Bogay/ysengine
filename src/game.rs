@@ -80,6 +80,11 @@ pub struct Config {
     /// The system's name for the game (`app-id`, or one made from the
     /// title): its notifications' sender on Windows (src/notify/).
     pub app_id: String,
+    /// `id`: the game's full name, `<domain>/<name>` (a game package's
+    /// signer and name to launchers; docs/sharing.md, "Game packages").
+    pub id: Option<String>,
+    /// `version`: the game's own version, for game packages.
+    pub version: Option<String>,
     pub width: u32,
     pub height: u32,
     /// Logic ticks per second. 0 = turn-based: update runs only on input.
@@ -159,8 +164,18 @@ impl Config {
         let mut http = crate::http::host_list(v.get("http"), &mut |w| warn.push(w));
         http.extend(crate::http::server_hosts(&servers));
         let title = v.get("title").and_then(Value::as_str).unwrap_or("GAY Engine");
+        let id = match v.get("id") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if crate::plugin_manifest::parse_id(s).is_ok() => Some(s.clone()),
+            Some(other) => {
+                warn.push(format!("id wants the game's full name, <domain>/<name> such as bogay.dev/farm (docs/sharing.md, \"Game packages\"), not {other}: ignored"));
+                None
+            }
+        };
         Config {
-            app_id: crate::notify::app_id(v.get("app-id"), title, &mut |w| warn.push(w)),
+            app_id: crate::notify::app_id(v.get("app-id"), id.as_deref(), title, &mut |w| warn.push(w)),
+            id,
+            version: v.get("version").and_then(Value::as_str).map(str::to_string),
             title: title.to_string(),
             width: num("width", 800) as u32,
             height: num("height", 600) as u32,
@@ -605,17 +620,23 @@ impl Game {
         Ok(game)
     }
 
+    /// [`Game::read_config`], with config() as it returned it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn read_raw_config(dir: &Path) -> Result<(Config, Value)> {
+        let mut game = Game::new(Box::new(crate::platform::Native), dir, 0, Saves::default(), Value::Null)?;
+        game.load_source().context("loading game")?;
+        match game.error {
+            Some(e) => Err(anyhow::anyhow!("{e}")),
+            None => Ok((game.config, game.raw_config)),
+        }
+    }
+
     /// The config of the game in `dir`, read by loading its code without
     /// starting it (no init, no plugin programs): `gay bundle` names a
     /// macOS app after it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn read_config(dir: &Path) -> Result<Config> {
-        let mut game = Game::new(Box::new(crate::platform::Native), dir, 0, Saves::default(), Value::Null)?;
-        game.load_source().context("loading game")?;
-        match game.error {
-            Some(e) => Err(anyhow::anyhow!("{e}")),
-            None => Ok(game.config),
-        }
+        Game::read_raw_config(dir).map(|(config, _)| config)
     }
 
     /// Open the editor game in `dir` for `gay edit <root>`: its `fs`
@@ -852,6 +873,14 @@ impl Game {
         let cfg = self.ys.eval("!ys-0\n=>: (if (resolve (quote config)) (config) {})\n");
         match cfg {
             Ok(mut v) => {
+                // A sandboxed game's config is the one it started with
+                // (src/sandbox.rs).
+                #[cfg(not(target_arch = "wasm32"))]
+                if crate::sandbox::current().is_some_and(|a| !a.all)
+                    && let Some(first) = &self.first_config
+                {
+                    v = first.clone();
+                }
                 let mut warn = crate::config_keys::check(&v);
                 match &self.first_config {
                     Some(first) => warn.extend(crate::config_keys::keep_start_only(first, &mut v)),
@@ -859,6 +888,11 @@ impl Game {
                     None => {}
                 }
                 self.config = Config::read(&v, &mut warn);
+                // Sandboxed: http only to the hosts the launcher allowed too.
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(a) = crate::sandbox::current() {
+                    self.config.http = a.http_hosts(&self.config.http);
+                }
                 apply_memory_limit(&v, &mut warn);
                 self.config_rate = self.config.tick_rate;
                 if let Some(r) = self.rate_override {
@@ -919,6 +953,11 @@ impl Game {
                         Some(spec) => Some(Box::new(crate::process_source::ProcessSource::new(spec.clone())) as Box<dyn gay_ys_host::plugins::source::SourceBackend>),
                         None => gay_ys_host::plugins::source_backend_in(name, &root),
                     });
+                    // Sources reach the system: none for a sandboxed game.
+                    if crate::sandbox::current().is_some_and(|a| !a.all) {
+                        self.sources.backends = Box::new(|_| None);
+                        self.sources.off = Some("a sandboxed game runs no sources (they reach the system)".into());
+                    }
                 }
                 self.raw_config = if v.is_object() { v } else { json!({}) };
             }

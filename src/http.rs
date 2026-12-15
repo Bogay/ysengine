@@ -189,9 +189,11 @@ pub struct Request {
     /// `"as" "image"`: the name the response's picture is drawn by
     /// (`sprite: name`), instead of a body in the answer.
     pub image: Option<String>,
-    /// `"as" "pack"`: the name the asset pack is used by (`pack://<name>/`)
-    /// and the hash it must have, if the game gave one.
-    pub pack: Option<(String, Option<String>)>,
+    /// `"as" "pack"`: the pack to load.
+    pub pack: Option<PackAsk>,
+    /// Only to public addresses, as resolved too (a sandboxed game:
+    /// [`Http::public_only`]).
+    pub public_only: bool,
     /// A POST body made of files the player picked (`"file"` or
     /// `"multipart"`), read only as the request goes out.
     pub upload: Option<Upload>,
@@ -230,6 +232,56 @@ pub const MAX_PARTS: usize = 16;
 
 /// The largest file an upload sends (as large as an `open-file` reads).
 pub const MAX_UPLOAD: u64 = 64 << 20;
+
+/// What an `"as" "pack"` request asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PackAsk {
+    /// The name it is used by (`pack://<name>/`).
+    pub name: String,
+    /// The hash it must have, if the game gave one.
+    pub hash: Option<String>,
+    /// `"game" true`: a whole game package (`gay bundle --out FILE.gay`),
+    /// kept on disk by [`GAME_PACK`] rather than checked in memory.
+    pub game: bool,
+    /// How much of a game package has come (`input.http-progress`).
+    pub progress: Progress,
+}
+
+/// How much of a download has come: bytes so far, and the size the server
+/// gave (0 when it gave none). Shared by the request's thread and the game.
+#[derive(Debug, Clone, Default)]
+pub struct Progress(pub std::sync::Arc<(std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64)>);
+
+impl Progress {
+    /// (bytes so far, size or 0).
+    pub fn get(&self) -> (u64, u64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        (self.0.0.load(Relaxed), self.0.1.load(Relaxed))
+    }
+}
+
+impl PartialEq for Progress {
+    /// Not part of what a request asks for.
+    fn eq(&self, _: &Progress) -> bool {
+        true
+    }
+}
+
+/// How a game package (`"as" "pack" "game" true`) is kept: given the
+/// response's body, the request and its status, it writes the package to
+/// disk (counting into the request's [`PackAsk::progress`]), checks it,
+/// verifies its signature and gives the game's answer
+/// (src/runtime_packs.rs `keep_game`, set by the desktop binary). It runs
+/// on the request's own thread. Unset, such requests fail.
+pub static GAME_PACK: std::sync::OnceLock<GamePack> = std::sync::OnceLock::new();
+
+/// A [`GAME_PACK`] function.
+pub type GamePack = fn(&mut dyn std::io::Read, &PackAsk, u16) -> Value;
+
+/// A game package response larger than this fails.
+pub const MAX_GAME_PACK: u64 = 512 << 20;
+/// Seconds a game package download may take (its default `timeout`).
+pub const MAX_GAME_TIMEOUT: f64 = 3600.0;
 
 /// An `"as" "pack"` response that came back with a 2xx status, before
 /// [`PACK_CHECK`] looks inside it.
@@ -421,6 +473,36 @@ pub fn host_allowed(allow: &[String], url: &url::Url) -> bool {
     })
 }
 
+/// Is `host` (a URL's host, as written) this machine or its network? A
+/// sandboxed game's requests (`gay run --sandboxed`) can't go there.
+pub fn local_name(host: &str) -> bool {
+    let h = host.trim_start_matches('[').trim_end_matches(']').trim_end_matches('.').to_ascii_lowercase();
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        return local_ip(&ip);
+    }
+    let private = ["localhost", "local", "internal", "intranet", "lan", "home", "corp", "home.arpa", "localdomain"];
+    !h.contains('.') || private.iter().any(|p| h == *p || h.ends_with(&format!(".{p}")))
+}
+
+/// Is `ip` this machine (loopback), its network (private, link-local,
+/// unique local, CGNAT) or not a real address (unspecified, multicast,
+/// broadcast)?
+pub fn local_ip(ip: &std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v) => {
+            let o = v.octets();
+            v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified() || v.is_broadcast() || v.is_multicast() || (o[0] == 100 && (64..128).contains(&o[1])) || o[0] == 0
+        }
+        std::net::IpAddr::V6(v) => {
+            if let Some(v4) = v.to_ipv4_mapped() {
+                return local_ip(&std::net::IpAddr::V4(v4));
+            }
+            let s = v.segments();
+            v.is_loopback() || v.is_unspecified() || v.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
 /// The allow-list entry for `did:web` DID documents ([`host_allowed`]).
 pub const DID_WEB: &str = "did:web";
 
@@ -537,11 +619,13 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
         }
         Some(_) => return Err(failed("headers wants a map of strings")),
     }
+    let game_pack = e.get("as").and_then(Value::as_str) == Some("pack") && e.get("game") == Some(&Value::Bool(true));
+    let (default_secs, max_secs) = if game_pack { (MAX_GAME_TIMEOUT, MAX_GAME_TIMEOUT) } else { (DEFAULT_TIMEOUT, MAX_TIMEOUT) };
     let secs = match e.get("timeout") {
-        None | Some(Value::Null) => DEFAULT_TIMEOUT,
+        None | Some(Value::Null) => default_secs,
         Some(t) => match t.as_f64() {
-            Some(s) if s > 0.0 && s <= MAX_TIMEOUT => s,
-            _ => return Err(failed(format!("timeout wants seconds, more than 0 and at most {MAX_TIMEOUT}"))),
+            Some(s) if s > 0.0 && s <= max_secs => s,
+            _ => return Err(failed(format!("timeout wants seconds, more than 0 and at most {max_secs}"))),
         },
     };
     let (mut image, mut pack) = (None, None);
@@ -565,11 +649,16 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
                 Some(Value::String(h)) if h.starts_with("sha256-") => Some(h.clone()),
                 Some(other) => return Err(failed(format!("hash wants the pack's sha256-... (gay pkg show prints it), not {other}"))),
             };
-            pack = Some((name, hash));
+            let game = match e.get("game") {
+                None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+                Some(Value::Bool(true)) => true,
+                Some(other) => return Err(failed(format!("\"game\" wants true (a whole game package) or false, not {other}"))),
+            };
+            pack = Some(PackAsk { name, hash, game, progress: Progress::default() });
         }
         Some(other) => return Err(failed(format!("\"as\" is \"image\", \"pack\" or \"body\", not {other}"))),
     }
-    Ok(Request { id, post, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image, pack, upload })
+    Ok(Request { id, post, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image, pack, upload, public_only: false })
 }
 
 /// A picked file's handle, as `open-file` `"as" "file"` answered it.
@@ -874,14 +963,18 @@ fn system_roots<'a>(certs: impl Iterator<Item = &'a [u8]>) -> ureq::tls::RootCer
 /// which also decodes an image).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn send(req: &Request) -> Answer {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(0)
         .timeout_global(Some(req.timeout))
         .user_agent(format!("gay-engine/{}", crate::version::VERSION))
         .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots().clone()).build())
-        .build()
-        .into();
+        .build();
+    let agent: ureq::Agent = if req.public_only {
+        ureq::Agent::with_parts(config, ureq::unversioned::transport::DefaultConnector::default(), PublicResolver::default())
+    } else {
+        config.into()
+    };
     let result = if req.post {
         let upload = match &req.upload {
             Some(u) => match upload_body(u, &picked_bytes) {
@@ -916,7 +1009,20 @@ pub fn send(req: &Request) -> Answer {
     match result {
         Ok(mut resp) => {
             let status = resp.status().as_u16();
-            if let Some((name, hash)) = &req.pack {
+            if let Some(ask) = req.pack.as_ref().filter(|a| a.game) {
+                if !(200..300).contains(&status) {
+                    return match resp.body_mut().with_config().limit(MAX_RESPONSE).read_to_vec() {
+                        Ok(bytes) => answer(status, &String::from_utf8_lossy(&bytes)).into(),
+                        Err(err) => failed(format!("reading the response: {err}")).into(),
+                    };
+                }
+                let Some(keep) = GAME_PACK.get() else { return failed("game packages can't be loaded here").into() };
+                let size = resp.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
+                ask.progress.0.1.store(size, std::sync::atomic::Ordering::Relaxed);
+                let mut body = resp.body_mut().with_config().limit(MAX_GAME_PACK).reader();
+                return keep(&mut body, ask, status).into();
+            }
+            if let Some(PackAsk { name, hash, .. }) = &req.pack {
                 return match resp.body_mut().with_config().limit(MAX_PACK).read_to_vec() {
                     Ok(bytes) if (200..300).contains(&status) => Answer { value: Value::Null, image: None, pack: Some(PackBytes { name: name.clone(), hash: hash.clone(), status, bytes }) },
                     Ok(bytes) => answer(status, &String::from_utf8_lossy(&bytes)).into(),
@@ -935,6 +1041,43 @@ pub fn send(req: &Request) -> Answer {
             }
         }
         Err(err) => failed(explain(err.to_string())).into(),
+    }
+}
+
+/// Resolves names as ureq does, then drops this machine's and its network's
+/// addresses ([`local_ip`]): a sandboxed game's request can't reach them
+/// through a name that points there.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Default)]
+struct PublicResolver(ureq::unversioned::resolver::DefaultResolver);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl ureq::unversioned::resolver::Resolver for PublicResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        let mut all = self.0.resolve(uri, config, timeout)?;
+        // The proxy the player set up (HTTPS_PROXY) is theirs to point
+        // anywhere; behind one, the request's own name was checked as
+        // written (`Http::public`) and the proxy resolves it.
+        if config.proxy().is_some_and(|p| uri.host() == Some(p.host()) && uri.port_u16().unwrap_or(p.port()) == p.port()) {
+            return Ok(all);
+        }
+        let mut kept = 0;
+        for i in 0..all.len() {
+            if !local_ip(&all[i].ip()) {
+                all.swap(kept, i);
+                kept += 1;
+            }
+        }
+        all.truncate(kept);
+        if all.is_empty() {
+            return Err(ureq::Error::HostNotFound);
+        }
+        Ok(all)
     }
 }
 
@@ -980,12 +1123,19 @@ pub struct Http {
     pub secrets: Box<dyn SecretStore>,
     /// Requests waiting for the secrets store to open (queued, unanswered).
     held: (Vec<Request>, Vec<Request>),
+    /// Game packages coming: request id, progress, and the progress the
+    /// game last saw (`input.http-progress`).
+    downloads: Vec<(String, Progress, (u64, u64))>,
+    /// Requests go only to public addresses: none to this machine or its
+    /// network, by name ([`local_name`]) or as resolved ([`local_ip`]). A
+    /// sandboxed game's (src/sandbox.rs).
+    pub public_only: bool,
 }
 
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), packs: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default() }
+        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), packs: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default(), downloads: Vec::new(), public_only: false }
     }
 }
 
@@ -1001,6 +1151,7 @@ impl Http {
         self.ready.clear();
         self.images.clear();
         self.packs.clear();
+        self.downloads.clear();
     }
 
     /// Before an update: when not live, forget what no input will answer (a
@@ -1022,7 +1173,7 @@ impl Http {
             return rest;
         }
         for e in &reqs {
-            match check(e, allow) {
+            match check(e, allow).and_then(|r| self.public(r)) {
                 Ok(r) => self.queued.push(r),
                 Err(a) => {
                     eprintln!("[http] {}: {}", request_id(e), a["error"].as_str().unwrap_or(""));
@@ -1037,11 +1188,25 @@ impl Http {
     /// nobody told the answer (a refused request is only logged). The caller
     /// has chosen the one machine that sends.
     pub fn send_unanswered(&mut self, e: &Value, allow: &[String]) {
-        match check(e, allow) {
+        match check(e, allow).and_then(|r| self.public(r)) {
             Ok(r) => self.unanswered.push(r),
             Err(a) => eprintln!("[http] {}: {}", request_id(e), a["error"].as_str().unwrap_or("")),
         }
         self.pump();
+    }
+
+    /// With [`Http::public_only`]: refuse a request to this machine or its
+    /// network by name, and mark it to refuse one that resolves there.
+    fn public(&self, mut r: Request) -> Result<Request, Value> {
+        if !self.public_only {
+            return Ok(r);
+        }
+        let host = url::Url::parse(&r.url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+        if local_name(&host) {
+            return Err(failed(format!("{host} is this machine or its network, which a sandboxed game can't reach")));
+        }
+        r.public_only = true;
+        Ok(r)
     }
 
     /// Send the queued requests (when live), and collect the answers that
@@ -1101,6 +1266,9 @@ impl Http {
                 continue;
             };
             self.out += 1;
+            if let Some(ask) = r.pack.as_ref().filter(|a| a.game) {
+                self.downloads.push((r.id.clone(), ask.progress.clone(), (u64::MAX, 0)));
+            }
             let (tx, generation, id) = (self.tx.clone(), self.generation, r.id.clone());
             transport.send(r, Box::new(move |a| {
                 let _ = tx.send((generation, id, a));
@@ -1109,6 +1277,7 @@ impl Http {
         while let Ok((generation, id, a)) = self.rx.try_recv() {
             self.out = self.out.saturating_sub(1);
             if generation == self.generation {
+                self.downloads.retain(|(d, _, _)| *d != id);
                 self.images.extend(a.image);
                 let value = match a.pack {
                     Some(p) => {
@@ -1132,7 +1301,7 @@ impl Http {
     /// Is there an answer for the next input (or a request to send)? Pumps.
     pub fn waiting(&mut self) -> bool {
         self.pump();
-        !self.now.is_empty() || !self.ready.is_empty()
+        !self.now.is_empty() || !self.ready.is_empty() || self.downloads.iter().any(|(_, p, seen)| p.get() != *seen)
     }
 
     /// Requests sent and not answered yet.
@@ -1145,7 +1314,18 @@ impl Http {
     /// replay) keeps its recorded answers.
     pub fn answer(&mut self, input: &mut Value) {
         self.pump();
-        if (self.now.is_empty() && self.ready.is_empty()) || !input.is_object() {
+        if !input.is_object() {
+            return;
+        }
+        if !self.downloads.is_empty() && input.get("http-progress").is_none() {
+            let mut all = Map::new();
+            for (id, p, seen) in &mut self.downloads {
+                *seen = p.get();
+                all.insert(id.clone(), json!({"got": seen.0, "size": if seen.1 > 0 { json!(seen.1) } else { Value::Null }}));
+            }
+            input["http-progress"] = Value::Object(all);
+        }
+        if self.now.is_empty() && self.ready.is_empty() {
             return;
         }
         let mut all = std::mem::take(&mut self.now);
@@ -1628,6 +1808,80 @@ mod tests {
     fn an_untrusted_certificate_says_what_to_do() {
         assert!(explain("io: invalid peer certificate: UnknownIssuer".into()).contains("SSL_CERT_FILE"));
         assert_eq!(explain("io: Connection refused".into()), "io: Connection refused");
+    }
+
+    #[test]
+    fn a_game_package_is_asked_for_and_counted_as_it_comes() {
+        let a = allow(&["127.0.0.1"]);
+        let get = |extra: Value| {
+            let mut e = json!({"http": "get", "id": "farm", "url": "http://127.0.0.1/farm.gay", "as": "pack", "name": "farm"});
+            e.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            e
+        };
+        let r = check(&get(json!({"game": true})), &a).unwrap();
+        assert!(r.pack.as_ref().unwrap().game);
+        assert_eq!(r.timeout, Duration::from_secs_f64(MAX_GAME_TIMEOUT));
+        assert!(!check(&get(json!({})), &a).unwrap().pack.unwrap().game);
+        assert!(check(&get(json!({"game": true, "timeout": 600})), &a).is_ok());
+        assert!(check(&get(json!({"timeout": 600})), &a).is_err(), "only a game package may take that long");
+        assert!(err(get(json!({"game": "yes"})), &["127.0.0.1"]).contains("\"game\" wants true"));
+
+        // The keeper (src/runtime_packs.rs on the desktop) gets the body.
+        fn keep(body: &mut dyn std::io::Read, ask: &PackAsk, status: u16) -> Value {
+            let mut b = Vec::new();
+            body.read_to_end(&mut b).unwrap();
+            ask.progress.0.0.store(b.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            json!({"ok": true, "status": status, "pack": ask.name, "got": String::from_utf8_lossy(&b)})
+        }
+        let _ = GAME_PACK.set(keep);
+        let body = "PKgame";
+        let (port, server) = serve_bytes(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).into_bytes());
+        let mut h = Http { live: true, ..Http::default() };
+        h.take(vec![get(json!({"game": true, "url": format!("http://127.0.0.1:{port}/farm.gay")}))], &a);
+        let start = std::time::Instant::now();
+        let mut i = json!({});
+        while i.get("http").is_none() {
+            assert!(start.elapsed() < Duration::from_secs(5), "no answer");
+            std::thread::sleep(Duration::from_millis(5));
+            if h.waiting() {
+                h.answer(&mut i);
+            }
+        }
+        server.join().unwrap();
+        assert_eq!(i["http"]["farm"]["got"], body, "{i}");
+        assert!(h.downloads.is_empty());
+
+        // While one comes, each input counts it, and a change wakes the game.
+        let p = Progress::default();
+        h.downloads.push(("big".into(), p.clone(), (u64::MAX, 0)));
+        p.0.0.store(5, std::sync::atomic::Ordering::Relaxed);
+        assert!(h.waiting());
+        let mut i = json!({});
+        h.answer(&mut i);
+        assert_eq!(i["http-progress"], json!({"big": {"got": 5, "size": null}}));
+        assert!(!h.waiting(), "no change since");
+        // A replay keeps what was recorded.
+        let mut replayed = json!({"http-progress": {"big": {"got": 1, "size": 9}}});
+        h.answer(&mut replayed);
+        assert_eq!(replayed["http-progress"]["big"]["got"], 1);
+    }
+
+    #[test]
+    fn a_sandboxed_game_reaches_no_local_address() {
+        let (port, _server) = serve_bytes(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_vec());
+        let url = format!("http://127.0.0.1:{port}/");
+        let mut h = Http { public_only: true, ..Http::default() };
+        h.take(vec![json!({"http": "get", "id": "x", "url": url})], &allow(&["127.0.0.1"]));
+        let mut i = json!({});
+        h.answer(&mut i);
+        assert!(i["http"]["x"]["error"].as_str().unwrap().contains("this machine or its network"), "{i}");
+        // A name, or anything else, that resolves to one: not sent there.
+        let mut r = check(&json!({"http": "get", "id": "x", "url": url}), &allow(&["127.0.0.1"])).unwrap();
+        r.public_only = true;
+        let a = send(&r).value;
+        assert_eq!(a["ok"], false, "{a}");
+        r.public_only = false;
+        assert_eq!(send(&r).value["ok"], true);
     }
 
     #[test]

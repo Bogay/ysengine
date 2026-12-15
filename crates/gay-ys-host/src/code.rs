@@ -845,6 +845,19 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
         let (line, col) = found.unwrap_or((line, col));
         info.config.push((k, line, col));
     }
+    // app-id-domain: an app-id that doesn't start with the id's domain backwards.
+    let texts = crate::perf::config_texts(&clj);
+    let text_of = |k: &str| texts.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    if let (Some(id), Some(app)) = (text_of("id"), text_of("app-id"))
+        && let Some(want) = id_prefix(id)
+        && !app.starts_with(&want)
+        && let Some((_, line, col)) = info.config.iter().find(|(k, ..)| k == "app-id")
+    {
+        let r = crate::rules::rule("app-id-domain");
+        let severity = r.map_or("warning", |r| crate::rules::default_level(r).name());
+        let msg = format!("app-id {app:?} doesn't start with {want:?}, the domain of id {id:?} backwards: a fork that kept the old app-id? (drop app-id to have it made from id)");
+        info.problems.push(Problem { file: path.to_string(), line: *line, col: *col, end: *col + 5, severity, kind: "engine", msg, rule: "app-id-domain" });
+    }
     for t in crate::traps::find(&clj) {
         let (mut line, mut col) = spans.get(&t.off).copied().unwrap_or((1 + shift, 1));
         if let Some((a, b)) = &t.ops
@@ -1694,6 +1707,17 @@ pub fn load_order_in(paths: &[String], order: Option<&[String]>) -> Vec<String> 
     rest.into_iter().map(|(_, _, _, p)| p).chain(main).collect()
 }
 
+/// The reverse-DNS start a game's `id` (`bogay.dev/farm`) gives its
+/// `app-id` (`dev.bogay.`); the engine's `notify::id_prefix`, here so the
+/// lint needs no engine. None for an id that isn't `<domain>/<name>`.
+fn id_prefix(id: &str) -> Option<String> {
+    let (domain, name) = id.split_once('/')?;
+    if name.is_empty() || !domain.contains('.') || domain.split('.').any(str::is_empty) {
+        return None;
+    }
+    Some(format!("{}.", domain.split('.').rev().collect::<Vec<_>>().join(".")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1895,6 +1919,20 @@ mod tests {
         assert_eq!((k[0].0.as_str(), k[0].1), ("syntax", 4), "{k:?}");
         assert!(k[0].2.contains("`+` follows a parenthesised group"), "{k:?}");
         assert_eq!(ps[0]["rule"], "infix-run-in-args", "{ps:?}");
+    }
+
+    /// app-id-domain: an app-id from another domain than the id's warns
+    /// (a fork that kept it); one that only renames the name part, or no
+    /// id, doesn't; `# lint: allow` takes it back.
+    #[test]
+    fn app_id_from_another_domain_warns() {
+        let rules = |main: &str| {
+            lint(&[("main.ys", main)], PRE).iter().filter(|p| p["rule"] == "app-id-domain").map(|p| p["line"].as_u64().unwrap()).collect::<Vec<_>>()
+        };
+        assert_eq!(rules("!ys-0\ndefn config()::\n  id: alice.dev/farm\n  app-id: dev.bogay.farm\n"), [4]);
+        assert!(rules("!ys-0\ndefn config()::\n  id: bogay.dev/farm\n  app-id: dev.bogay.farm-days\n").is_empty());
+        assert!(rules("!ys-0\ndefn config()::\n  app-id: dev.bogay.farm\n").is_empty());
+        assert!(rules("!ys-0\ndefn config()::\n  id: alice.dev/farm\n  app-id: dev.bogay.farm # lint: allow(app-id-domain)\n").is_empty());
     }
 
     #[test]
@@ -2116,4 +2154,3 @@ defn init(env): f(1 2)
         assert_eq!(unchecked_files(&json!({"files": {"main.ys": "", "machine/src/bot.ys": "", "src/a.ys": ""}})), vec!["machine/src/bot.ys"]);
     }
 }
-
