@@ -42,7 +42,7 @@ Where things are:
 | `crates/gay-server` | gay-server, which runs YS apps that answer HTTP ([docs/server.md](docs/server.md)) |
 | `examples/server/` | Example gay-server apps, each with its own `test/`; some are deployed as public demos |
 | `website/` | The project website, a gay-server app exported as static files |
-| `crates/xtask` | The repo's checks as a Rust program: `cargo xtask check`, `cargo xtask file-sizes` |
+| `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `release` |
 | `tests/` | The engine's Rust integration tests and their files; `tests/server/` has the e2e tests of the example apps |
 | `docs/` | Guides; `docs/prelude/` has one page per prelude module |
 
@@ -92,12 +92,12 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
 
 ## Making a release (maintainers)
 
-`scripts/release.sh` (`just release`) prepares a release commit on the current branch. It
+`cargo xtask release` (`just release`) prepares a release commit on the current branch. It
 never tags or pushes.
 
 ```bash
-scripts/release.sh minor --dry-run   # the plan and every file diff; changes nothing
-scripts/release.sh minor             # or patch, major, or a number like 0.2.0
+cargo xtask release minor --dry-run   # the plan and every file diff; changes nothing
+cargo xtask release minor             # or patch, major, or a number like 0.2.0
 ```
 
 In order, it stops early on a clean-tree, tag or CHANGELOG problem, builds the wasm
@@ -122,12 +122,12 @@ which you start by hand, and **Release: publish** (`.github/workflows/release-pu
 which starts by itself when the release pull request is merged.
 
 1. Actions > Release: prepare > Run workflow, with `version: minor` (or `patch`, `major`,
-   `0.3.0`), runs `scripts/release.sh` on `main`, pushes the `Release <version>` commit to
+   `0.3.0`), runs `cargo xtask release` on `main`, pushes the `Release <version>` commit to
    `release/v<version>` and opens the pull request `Release <version>`. `skip_checks` leaves
    out `cargo xtask check --full` (about an hour on a GitHub runner; its logs are kept as the
    `check-logs` artifact); `dry_run` only shows the plan.
    It then runs `gay bench` (`just perf`) on the release commit as a report only: a slower case
-   doesn't stop the release. The run's summary page shows how long each `release.sh` and
+   doesn't stop the release. The run's summary page shows how long each `xtask release` and
    `xtask check` step took, slowest first, and the benchmark table. Locally, the step times are
    in `out/release/timings.tsv` and `out/check/timings.tsv`.
    Opening the pull request needs Settings > Actions > General > "Allow GitHub Actions to

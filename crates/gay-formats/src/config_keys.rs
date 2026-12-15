@@ -8,7 +8,7 @@
 //! know, and docs/stability.md promises old engines ignore them.
 //!
 //! Adding a key: add a row with [`UNRELEASED`] as its version
-//! (scripts/release.sh writes the version in at the next release), read it in
+//! (cargo xtask release writes the version in at the next release), read it in
 //! `game::Config::read` or wherever it is used, and list it in docs/game-api.md's
 //! config block (a test checks both ways). The browser's reader is
 //! `web/engine.js` until web-unify moves it into Rust; a test checks it reads
@@ -16,7 +16,7 @@
 
 use serde_json::Value;
 
-/// `since` for a key added after the last release. scripts/release.sh
+/// `since` for a key added after the last release. cargo xtask release
 /// writes the new version in its place in each row of [`KEYS`].
 pub const UNRELEASED: &str = "unreleased";
 
@@ -401,14 +401,14 @@ mod tests {
         }
     }
 
-    /// scripts/release.sh finds each unreleased row by a one-line pattern
+    /// cargo xtask release finds each unreleased row by a one-line pattern
     /// (`key("<name>", Type::<X>, UNRELEASED`), so keep every row on one line.
     #[test]
     fn unreleased_rows_match_release_script() {
         let src = include_str!("config_keys.rs");
         for k in KEYS.iter().filter(|k| k.since == UNRELEASED) {
             let row = format!("key(\"{}\", Type::{:?}, UNRELEASED", k.name, k.ty);
-            assert!(src.contains(&row), "{}: scripts/release.sh won't find `{row}`", k.name);
+            assert!(src.contains(&row), "{}: cargo xtask release won't find `{row}`", k.name);
         }
     }
 

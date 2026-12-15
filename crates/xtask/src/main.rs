@@ -4,10 +4,13 @@
 //!
 //!   cargo xtask check [--full] [--base REF]   build, tests, lints; logs in out/check/
 //!   cargo xtask file-sizes [--update]         no code file over its line limit
+//!   cargo xtask release VERSION [options]     prepare a release commit (never tags or pushes)
 
 mod check;
 mod file_sizes;
 mod parse_guard;
+mod release;
+mod release_edits;
 mod server;
 mod steps;
 mod util;
@@ -16,7 +19,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-cargo xtask TASK [ARGS]  (or just check, just file-sizes)
+cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release)
 
   check [--full] [--base REF]
       Check the repo before a push or a merge: build, run the tests, and print one
@@ -37,6 +40,22 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes)
       it a few lines, said in the pull request) or `LINES PATH  # why` (an exception
       that reads better whole). --update lowers the numbers to the files' sizes now
       and drops the files back under the limit.
+
+  release <patch|minor|major|X.Y.Z> [options]
+      Prepare a release on the current branch: run the full checks, turn CHANGELOG's
+      Unreleased section into the new version, bump every version number (every
+      Cargo.toml [package] at the engine's version and its Cargo.lock entries,
+      editors/vscode's package.json and lock, the built-in plugins' and editor's
+      `engine:`, config keys added since the last release), build the engine and the
+      browser REPL bundle, and commit. It never tags or pushes; merging the release
+      pull request publishes (.github/workflows/release-publish.yml). File formats
+      (crates/gay-formats/src/version.rs) are separate numbers and stay as they are.
+        --dry-run       print the plan and the file diffs, then stop
+        --skip-checks   don't build the wasm packages and run check --full first
+        --no-build      don't build the engine and out/artifact/ afterwards
+        --no-commit     leave the changes in the working tree
+        --date DATE     the release date in CHANGELOG (default: today, YYYY-MM-DD)
+        --allow-dirty   run on a working tree with uncommitted changes
 ";
 
 fn main() -> ExitCode {
@@ -54,6 +73,7 @@ fn main() -> ExitCode {
     let result = match task {
         "check" => check::run(rest),
         "file-sizes" => file_sizes::run(rest),
+        "release" => release::run(rest),
         "help" | "-h" | "--help" => {
             print!("{USAGE}");
             Ok(true)
