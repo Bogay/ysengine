@@ -13,7 +13,7 @@
 //!
 //! The browser runs this file too (web/engine's `engineVersion`,
 //! `checkFormat`, `checkEngine`). `VERSION` is this crate's version, which
-//! scripts/release.sh raises with every other crate's. The scene prelude (`scene-format`) has its own copy of the format;
+//! cargo xtask release raises with every other crate's. The scene prelude (`scene-format`) has its own copy of the format;
 //! a test below keeps them in step.
 
 use anyhow::{bail, Result};
@@ -151,7 +151,7 @@ mod tests {
     }
 
     /// The built-in editor's config names this engine's release line, so
-    /// `gay edit` warns only about the game (#646; scripts/release.sh bumps it).
+    /// `gay edit` warns only about the game (#646; cargo xtask release bumps it).
     #[test]
     fn the_editor_names_this_engine() {
         let ys = std::fs::read_to_string(concat!(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), "/editor/main.ys")).unwrap();
