@@ -53,6 +53,7 @@ pub const EFFECTS: &[&str] = &[
     "source",
     "tick-rate",
     "title",
+    "to-host",
     "update-again",
     "volume",
     "wake-in",

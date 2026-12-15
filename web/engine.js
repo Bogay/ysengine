@@ -1334,6 +1334,8 @@ export class Game {
       else if (typeof fx.notify === 'string') this.notifyEffect(fx);
       else if ('secret' in fx) this.secretEffect(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
+      // A hosted game's messages to its host (web/host.js); on its own, none.
+      else if ('to-host' in fx) { if (this.headless && what === 'update') (this.toHost ??= []).push(fx['to-host']); }
       else this.effect(fx);
     }
   }
