@@ -331,6 +331,8 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-studio", node(&["web/studio.e2e.mjs"]));
     // Hosted games: files in memory, the time limit and game-relative folders.
     s.run("web-host", node(&["web/host.e2e.mjs"]));
+    // Game packages downloaded in the page and hosted from memory (a server on port 8766).
+    s.run("web-game-pack", node(&["web/game-pack.e2e.mjs"]));
     // Two pages meet in a relay's lobby and play (the hand-over from the lobby).
     s.run("web-lobby", node(&["web/lobby.e2e.mjs"]));
     // Open seats (#485): a desktop player alone, browsers dropping in and out; spectators.

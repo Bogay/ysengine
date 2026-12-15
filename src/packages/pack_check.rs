@@ -49,3 +49,80 @@ pub fn check(name: String, want_hash: Option<String>, status: u16, bytes: Vec<u8
     Ok(((name, files, hash), answer))
 }
 
+
+/// A checked game package (`"as" "pack" "game" true`) in memory, as the
+/// browser keeps one (web/engine/src/http.rs): its files (no `.gay/`), its
+/// hash, its `.gay/signature.json` if it has one, and the game's answer
+/// without the signature's verdict yet (see [`verdict`]).
+#[allow(dead_code)] // the browser's (the desktop streams to disk)
+#[derive(Debug)]
+pub struct Game {
+    pub files: Vec<(String, Vec<u8>)>,
+    pub hash: String,
+    pub signature: Option<Vec<u8>>,
+    pub answer: Value,
+}
+
+/// Check a game package's response: a `.gay` whose index says `kind:
+/// game`, whose files match it, with the hash the game asked for. The
+/// desktop checks the same as it streams one to disk
+/// (src/packages/runtime_packs.rs keep_game).
+#[allow(dead_code)] // the browser's
+pub fn check_game(name: String, want_hash: Option<String>, status: u16, bytes: Vec<u8>) -> Result<Game, String> {
+    if crate::load_archive::zip_comment(&bytes).as_deref() != Some(package::GAY_COMMENT) {
+        return Err(format!("not a .gay package (no {:?} zip comment): pack one with gay bundle --out FILE.gay", package::GAY_COMMENT));
+    }
+    let size = bytes.len();
+    let files = crate::load::load::<crate::load_archive::Files>(bytes.as_slice()).map_err(|e| e.to_string())?.0;
+    let files = package::strip_top(files);
+    let signature = files.iter().find(|(p, _)| p == package::SIGNATURE).map(|(_, b)| b.clone());
+    let (files, index) = package::split_meta(files);
+    let index = index.ok_or_else(|| format!("no {}", package::INDEX))?;
+    if package::index_kind(&index).as_deref() != Some(package::GAME_KIND) {
+        return Err(format!("not a game package: its {} should say kind: game (a plugin or asset pack loads without \"game\" true)", package::INDEX));
+    }
+    package::check_index(&index, &files)?;
+    let hash = package::tree_hash(&files);
+    if let Some(want) = &want_hash
+        && *want != hash
+    {
+        return Err(format!("its hash is {hash}, not {want}"));
+    }
+    let text = std::str::from_utf8(&index).map_err(|_| format!("{}: not UTF-8 text", package::INDEX))?;
+    let preview = crate::load::load::<crate::load::Yaml>(text).map_err(|e| format!("{}: {e}", package::INDEX))?.0.get("game").cloned().unwrap_or(Value::Null);
+    let answer = json!({"ok": true, "status": status, "pack": name, "hash": hash, "size": size, "files": files.len(), "game": preview});
+    Ok(Game { files, hash, signature, answer })
+}
+
+/// A game package's `.gay/signature.json` (`bytes`) read: the signature,
+/// or the verdict when it can't be read.
+pub fn read_signature(bytes: &[u8]) -> Result<package::Signature, Value> {
+    crate::load::load::<crate::load::Json>(bytes)
+        .map_err(|e| format!("{}: {e}", package::SIGNATURE))
+        .and_then(|v| package::signature_from(&v.0))
+        .map_err(|why| json!({"verified": false, "why": why}))
+}
+
+/// The engine's verdict on a game package's signature `s` for files with
+/// `hash`, given its owner's DID document (or why it couldn't be had):
+/// `{"verified" true "did" .. "id" .. "version" .. "key" ..}` or
+/// `{"verified" false "why" ..}`.
+pub fn verdict(s: &package::Signature, hash: &str, doc: Result<Value, String>) -> Value {
+    let claimed = |why: String| json!({"verified": false, "why": why, "did": s.did, "id": s.id, "version": s.version});
+    let doc = match doc {
+        Ok(d) => d,
+        Err(why) => return claimed(why),
+    };
+    match package::verify_signature(s, Some(&s.id), Some(&s.version), hash, &doc) {
+        Ok(key) => json!({"verified": true, "did": s.did, "id": s.id, "version": s.version, "key": key}),
+        Err(why) => claimed(why),
+    }
+}
+
+/// Where a `did:web:<domain>` signer's DID document is:
+/// `https://<domain>/.well-known/did.json`.
+pub fn did_url(did: &str) -> Result<String, String> {
+    let domain = did.strip_prefix("did:web:").ok_or_else(|| format!("{did}: only did:web owners are checked"))?;
+    crate::plugin_manifest::parse_id(&format!("{domain}/x")).map_err(|_| format!("{did}: not a did:web of a domain"))?;
+    Ok(format!("https://{domain}/.well-known/did.json"))
+}

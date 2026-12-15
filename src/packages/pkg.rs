@@ -698,11 +698,11 @@ fn same_owner(name: &str, old: &Entry, new: &Entry) -> Result<()> {
 /// The DID document of `did` (`did:web:<domain>`): `https://<domain>/.well-known/did.json`.
 /// `GAY_DID_WEB` names another server to ask, as `<it>/<domain>/did.json` (tests, mirrors).
 pub(crate) fn did_document(did: &str) -> Result<Value> {
-    let domain = did.strip_prefix("did:web:").ok_or_else(|| anyhow!("{did}: only did:web owners are checked"))?;
-    plugin_manifest::parse_id(&format!("{domain}/x")).map_err(|_| anyhow!("{did}: not a did:web of a domain"))?;
+    let default = crate::pack_check::did_url(did).map_err(|e| anyhow!(e))?;
+    let domain = &did["did:web:".len()..];
     let url = match std::env::var("GAY_DID_WEB") {
         Ok(base) if !base.is_empty() => format!("{}/{domain}/did.json", base.trim_end_matches('/')),
-        _ => format!("https://{domain}/.well-known/did.json"),
+        _ => default,
     };
     check_https(&url)?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
