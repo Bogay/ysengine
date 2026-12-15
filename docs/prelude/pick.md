@@ -57,7 +57,7 @@ The same id on several commands is listed once, at its topmost.
 
 ## Notes
 
-- Picks are answered by the engine from `src/draw/` on the CPU, the same
+- Picks are answered by the engine from `src/render/draw/` on the CPU, the same
   code on the desktop, in `shot` and in the browser's wgpu renderer.
   `input.picks` is part of the input, so `--record` writes it
   and `replay` and `shot` play it back.

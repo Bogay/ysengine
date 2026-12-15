@@ -88,7 +88,7 @@ still fail the check as before.
 ### Particles on the GPU
 
 On a real GPU the renderer works particle files out in a vertex shader
-(src/particles_gpu.rs, crates/gay-particles `particles.wgsl`): each output
+(src/render/particles_gpu.rs, crates/gay-particles `particles.wgsl`): each output
 block of a `{particles ...}` command becomes a program of a few hundred words
 in a uniform buffer and one quad instance per would-be particle, on the
 desktop, WebGPU and WebGL2 alike. The CPU's share is the `<case>/gpu` stage:
@@ -212,8 +212,8 @@ process, so none of the costs above apply in the same way:
 - **No compile per tick.** Ticks call the driver's `engine-tick` (or `engine-tick-keep`
   with time travel on) directly with the input as a value (`Ys::call`), so the floor is
   about 0.02 ms instead of 3 to 4 ms.
-- **No JSON for the view.** The renderer (src/draw/) reads draw commands through a
-  small `Node` trait (src/node.rs), which ysc's own values implement (src/view.rs), so
+- **No JSON for the view.** The renderer (src/render/draw/) reads draw commands through a
+  small `Node` trait (src/render/node.rs), which ysc's own values implement (src/render/view.rs), so
   the view goes from `view` to triangles without becoming JSON on the desktop. Before
   this, turning the view into JSON and reading it back was about a third of the
   frame's view work: with 1000 rects, 0.30-0.38 ms `to_json` plus 0.23-0.38 ms
@@ -226,7 +226,7 @@ process, so none of the costs above apply in the same way:
 - **No JSON for the view in the browser either.** web/ysc and the wgpu renderer
   (web/render) were two wasm modules then (one since, web/engine), and the view used to cross four times: JSON text
   out of ysc, `JSON.parse`, `JSON.stringify`, and serde_json in the renderer. Now
-  `callView` hands it over as packed bytes (src/packed.rs, written by
+  `callView` hands it over as packed bytes (src/render/packed.rs, written by
   crates/gay-ys-host/src/pack.rs) that the renderer reads in place through the same
   `Node` trait. With the swarm probe (1000 entities, a `{rect color}` map each,
   headless Chromium on WebGL2, median ms) a step went from 3.1-3.3 to 2.0-2.1 and a

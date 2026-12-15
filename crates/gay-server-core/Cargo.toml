@@ -10,13 +10,13 @@ publish = false
 gay-ys = { path = "../gay-ys", default-features = false }
 gay-ys-host = { path = "../gay-ys-host" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-# src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
+# src/data/load.rs reads a file's maps in their order (`"ordered" true`, #494).
 serde = "1"
-# src/load.rs (included) reads app.yaml and test files.
+# src/data/load.rs (included) reads app.yaml and test files.
 serde_yaml_ng = "0.10"
 # src/http.rs (included): the fetch ask's checks (allow-list, headers).
 url = "2"
-# Crypto asks: src/auth.rs (included) and its crates, as the engine has them.
+# Crypto asks: src/network/auth.rs (included) and its crates, as the engine has them.
 base64 = "0.22"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
 hmac = "0.12"
@@ -30,8 +30,8 @@ unicode-normalization = "0.1"
 # Rust so the Workers module has them too.
 rsa = { version = "0.9", default-features = false, features = ["sha2"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
-# The package-check ask reads a .gay (a zip) with src/load_archive.rs and
-# src/package.rs, as gay pkg does (the registry app checks uploads).
+# The package-check ask reads a .gay (a zip) with src/data/load_archive.rs and
+# src/packages/package.rs, as gay pkg does (the registry app checks uploads).
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"

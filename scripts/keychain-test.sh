@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/keychain-test.sh: the secret effect's stores on Linux (#535,
-# src/secrets.rs), with a real Secret Service: gnome-keyring in a private
+# src/data/secrets.rs), with a real Secret Service: gnome-keyring in a private
 # D-Bus session, and the game run under Xvfb against a local echo server.
 #
 #   1. no session bus      -> plain 0600 file, one "no OS keychain" log line

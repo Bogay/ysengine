@@ -2,8 +2,8 @@
 //! from src/ unchanged: the engine version and file formats
 //! (src/version.rs), config `requires:` (src/capabilities.rs), joining the
 //! game's files and naming the file and line of an error (src/sources.rs),
-//! which slot a `save` effect writes (src/save_slot.rs), and the game's
-//! plugin manifests and config `plugins:` (src/plugin_manifest.rs). The page keeps
+//! which slot a `save` effect writes (src/data/save_slot.rs), and the game's
+//! plugin manifests and config `plugins:` (src/packages/plugin_manifest.rs). The page keeps
 //! only the IO: fetching files, localStorage, probing what the browser has.
 //!
 //! Values cross as JSON text, as the runtime's do.
@@ -68,7 +68,7 @@ pub fn check_requires(need_json: &str, missing_json: &str, packages_json: &str, 
 
 /// The capabilities the manifests (`[{name, text}]`, as JSON) of the
 /// loaded plugins (`loaded_json`) require: `[[capability, plugin]]` as JSON
-/// (src/plugin_manifest.rs `capabilities_of`).
+/// (src/packages/plugin_manifest.rs `capabilities_of`).
 #[wasm_bindgen(js_name = pluginCapabilities)]
 pub fn plugin_capabilities(manifests_json: &str, loaded_json: &str) -> Result<String, JsError> {
     let ms = manifest_pairs(&parse("plugin manifests", manifests_json)?);
@@ -95,7 +95,7 @@ pub fn save_target(effect_json: &str) -> Result<String, JsError> {
 /// trail/05-trail.ys", ...]`), `manifests_json` gives each plugin's
 /// manifest, `[{"name": folder, "text"}]`. Gives `{"line", "names",
 /// "warnings"}` as JSON, or the error a bad manifest stops the game with
-/// (src/plugin_manifest.rs `setup`).
+/// (src/packages/plugin_manifest.rs `setup`).
 /// The game's `kind: wasm` plugins (#489) from its manifests
 /// (`[{"name": folder, "text"}]`): `[{"name", "module", "functions":
 /// [{"export", "name", "args", "doc"}]}]`, for web/engine.js to fetch each
@@ -138,7 +138,7 @@ pub fn plugin_setup(files_json: &str, manifests_json: &str) -> Result<String, Js
 }
 
 /// The game's source files (`files_json`, a JSON list of paths relative to
-/// the game folder) in load order (src/plugin_manifest.rs `in_load_order`),
+/// the game folder) in load order (src/packages/plugin_manifest.rs `in_load_order`),
 /// given its plugins' manifests ([{name, text}]) and its main.ys text.
 #[wasm_bindgen(js_name = sourceOrder)]
 pub fn source_order(files_json: &str, manifests_json: &str, main: &str) -> Result<String, JsError> {
@@ -158,7 +158,7 @@ pub fn plugin_config_warnings(config_json: &str, names_json: &str) -> Result<Str
 
 /// Config `assets: {override: ...}` (the config as JSON) for a game with
 /// the packages `packs_json` and their manifests `manifests_json`
-/// ([{name, text}], for `renamed:`) (src/pack_override.rs): `{"map":
+/// ([{name, text}], for `renamed:`) (src/packages/pack_override.rs): `{"map":
 /// [[address, replacement]...], "renamed": [[old, new]...], "warnings":
 /// [...]}`, the longest address first in each.
 #[wasm_bindgen(js_name = packOverrides)]

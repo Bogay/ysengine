@@ -1,5 +1,5 @@
 //! The rules of the `sound`, `sound-make`, `sound-stop`, `music`, `volume` and `listener` effects for
-//! the page: src/audio_rules.rs's `Mixer`, the same one the desktop plays
+//! the page: src/desktop/audio_rules.rs's `Mixer`, the same one the desktop plays
 //! from. It decides; web/audio.js only carries out its commands with Web
 //! Audio (fetching and decoding the files, the nodes, the ramps) and tells it
 //! what happened (a voice ended, a sound loaded while audio couldn't play).
@@ -11,7 +11,7 @@ use crate::audio_rules::{Cmd, Mixer, Timeline, is_listener_effect, is_one_shot, 
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
-/// How rollback treats an audio effect (src/net.rs fx_class): "one-shot"
+/// How rollback treats an audio effect (src/network/net.rs fx_class): "one-shot"
 /// (a sound with no voice: played on a tick's first run only), "voice"
 /// (named or looping sounds, sound-stop, sound-make, music, volume, listener: they follow every
 /// run, and the mixer steers a voice already playing rather than restarting
@@ -70,7 +70,7 @@ impl AudioRules {
     /// (none in a turn-based game) and `now` the AudioContext's
     /// `currentTime`, for an effect with `at`: its command (a start, a steer
     /// or a stop) then has `when`, the time on that clock to carry it out
-    /// (src/audio_rules.rs `Timeline`).
+    /// (src/desktop/audio_rules.rs `Timeline`).
     pub fn effect(&mut self, fx: &str, quiet: bool, muted: bool, tick: Option<f64>, now: Option<f64>) -> String {
         let e: Value = serde_json::from_str(fx).unwrap_or(Value::Null);
         let mut out = Vec::new();

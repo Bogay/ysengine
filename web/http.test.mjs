@@ -90,7 +90,7 @@ check('image accept header', asked.at(-1).headers.accept, 'image/png,image/jpeg'
 has('no renderer, no image', (await send(m, { id: 't', post: false, url: 'https://h.dev/t.png', headers: [], timeout: 1, image: 'tile' }, imageFetch)).error, 'no renderer');
 
 // "as" "pack": the bytes go to the page's pack handler; the engine checks
-// them (httpPack, src/pack_check.rs) and hands back the files to serve.
+// them (httpPack, src/packages/pack_check.rs) and hands back the files to serve.
 check('pack request', checked({ http: 'get', id: 'c', url: 'https://h.dev/c.gay', as: 'pack', name: 'note' }, ['h.dev']).request.pack, { hash: null, name: 'note' });
 const gay = new Uint8Array(await readFile(new URL('../examples/server/cart-shelf/test/note.gay', import.meta.url)));
 const packs = [];

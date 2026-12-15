@@ -22,7 +22,7 @@ import { MemoryWatch, LARGEST, DEPTH } from './memory.js';
 import { Desk, MAIN as MAIN_WINDOW } from './desk.js';
 
 /** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
- *  close: ID}` (src/plugin_sources.rs is_effect). */
+ *  close: ID}` (src/packages/plugin_sources.rs is_effect). */
 export const isSourceEffect = (fx) => typeof fx?.source === 'string' || (fx?.source === null && 'close' in fx);
 
 // The engine's rules for versions, file formats, config requires:, joined
@@ -87,7 +87,7 @@ export function cursorCss(c, url) {
   return `url(${JSON.stringify(url(c.image))}) ${hot[0]} ${hot[1]}, auto`;
 }
 
-/** The `open` effect's address, checked as the desktop does (src/opener.rs):
+/** The `open` effect's address, checked as the desktop does (src/desktop/opener.rs):
  *  http, https or mailto, no spaces or control characters, at most 2048
  *  bytes. Else {error}. */
 export function openUrl(v) {
@@ -99,7 +99,7 @@ export function openUrl(v) {
 }
 
 /** A `rumble` effect as {pad, strong, weak, secs} (pad a number or 'all'),
- *  clamped as on the desktop (src/gamepad.rs), or null when it is not one. */
+ *  clamped as on the desktop (src/desktop/gamepad.rs), or null when it is not one. */
 export function parseRumble(fx) {
   const pad = fx.rumble;
   if (!(pad === 'all' || (Number.isInteger(pad) && pad >= 0))) return null;
@@ -111,7 +111,7 @@ export function parseRumble(fx) {
   const r = { pad, strong: num('strong', 0, 1), weak: num('weak', 0, 1), secs: num('secs', 0.2, 5) };
   return [r.strong, r.weak, r.secs].some(Number.isNaN) ? null : r;
 }
-// The browser's "standard" gamepad layout, named as in src/gamepad.rs.
+// The browser's "standard" gamepad layout, named as in src/desktop/gamepad.rs.
 const PAD_BUTTONS = ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'back', 'start', 'l3', 'r3',
   'up', 'down', 'left', 'right', 'guide'];
 const PAD_AXES = ['lx', 'ly', 'rx', 'ry', 'lt', 'rt'];
@@ -274,7 +274,7 @@ const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles',
 
 /** The config's `fonts` list: the names of every font it names, fallbacks
  *  included (the fonts the page loads), and each `{name, fallback}`
- *  entry's fallback list, as src/fonts.rs fallbacks reads it (#507). */
+ *  entry's fallback list, as src/render/fonts.rs fallbacks reads it (#507). */
 export function fontList(fonts) {
   const names = [], fallbacks = {};
   const add = (n) => { if (typeof n === 'string' && n && !names.includes(n)) names.push(n); };
@@ -309,10 +309,10 @@ export function isLocaleEffect(fx) {
 
 //------------------------------------------------------------ rollback
 
-/** How an effect is handled when ticks may run more than once (src/net.rs
+/** How an effect is handled when ticks may run more than once (src/network/net.rs
  *  fx_class): 'state', 'offline', 'one-shot', 'voice' or 'commit'. The audio
  *  rules (which sounds are voices) are the engine module's (`engine`, loaded
- *  with the game; src/audio_rules.rs). */
+ *  with the game; src/desktop/audio_rules.rs). */
 export function fxClass(fx, engine = rules) {
   if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx)) return 'state';
   if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || 'update-again' in fx || 'wake-in' in fx || 'secret' in fx || typeof fx.notify === 'string' || ('pick' in fx && !('sound' in fx))) return 'offline';
@@ -390,7 +390,7 @@ export class Game {
   constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null }) {
     // The relay keeps players on other YS runtimes out of the room (web/net.js).
     if (!headless) net.setRuntime(() => ys.version ?? 'ysc');
-    // A game with `netcode: rollback` asks rooms for it (src/net.rs, D7).
+    // A game with `netcode: rollback` asks rooms for it (src/network/net.rs, D7).
     if (!headless) net.setNetcode(() => (this.rollbackWanted() ? 'rollback' : null));
     // And one with packages, which ones (plugins.lock; loadPacks).
     if (!headless) net.setPacks(() => this.packs ?? null);
@@ -441,7 +441,7 @@ export class Game {
     this.view = [];
     this.tick = 0;
     this.error = null;
-    this.fonts = new Map();   // name -> metrics per 1px em (see src/fonts.rs)
+    this.fonts = new Map();   // name -> metrics per 1px em (see src/render/fonts.rs)
     this.audio = new GameAudio({ gameUrl, log, assetUrl: (file) => this.assetUrl(file) });
     this.held = {}; this.pressed = {}; this.released = {};
     this.repeated = {}; this.typed = ''; this.wheelX = 0; this.wheelY = 0;
@@ -499,14 +499,14 @@ export class Game {
     }, (status, name, hash, bytes) => this.loadPack(status, name, hash, bytes));
     // Asset packs loaded with http "as" "pack": name -> {hash, urls: Map
     // assets path -> blob: URL}, read by assetUrl before the game's own
-    // packages (src/packs.rs mount). They last until the page closes.
+    // packages (src/packages/packs.rs mount). They last until the page closes.
     this.runtimePacks = new Map();
   }
 
-  /** Check an `"as" "pack"` response in the engine (src/pack_check.rs, the
+  /** Check an `"as" "pack"` response in the engine (src/packages/pack_check.rs, the
    *  desktop's check) and serve its files as pack://<name>/...: the game's
    *  answer as JSON text. A name the game already has a package of is
-   *  refused, as on the desktop (src/runtime_packs.rs mount). */
+   *  refused, as on the desktop (src/packages/runtime_packs.rs mount). */
   async loadPack(status, name, hash, bytes) {
     const mine = this.runtimePacks.get(name);
     if (!mine && status >= 200 && status < 300 && this.assetUrl(`pack://${name}/x`)) {
@@ -543,13 +543,13 @@ export class Game {
    */
   /**
    * The URL of assets/<file>, or for a `pack://<pack>/<path>` address
-   * (src/packs.rs) the file under that package's assets/: the game's
+   * (src/packages/packs.rs) the file under that package's assets/: the game's
    * plugins/<pack>/ or the built-in plugins/<pack>/ it requires, whichever
    * sources.json lists. Null for a package the game doesn't have.
    */
   assetUrl(file) {
     // The game's override first, else the package's rename, which the
-    // game's override of the new address still applies to (src/pack_override.rs redirect).
+    // game's override of the new address still applies to (src/packages/pack_override.rs redirect).
     const over = redirect(this.packOverrides, file);
     let moved = file;
     if (over === file) {
@@ -594,7 +594,7 @@ export class Game {
     try {
       let text = this.memFiles?.['plugins.lock'];
       if (text == null) {
-        // Packages live in plugins/<name>/ (src/pkg.rs), each with a .ys
+        // Packages live in plugins/<name>/ (src/packages/pkg.rs), each with a .ys
         // file or a plugin.yaml there: without one, don't ask for a lock
         // most games don't have (#502).
         const named = [...this.sources, ...this.pluginManifests];
@@ -668,7 +668,7 @@ export class Game {
   }
 
   /** data/*.yaml and .yml (the texts in scenes.json, by file name) join env.data beside
-   *  data/*.json, as src/save.rs read_data reads them; a name in two files is an error. */
+   *  data/*.json, as src/data/save.rs read_data reads them; a name in two files is an error. */
   joinDataYaml() {
     this.dataYamlFiles = {};   // name -> its file, for memoryFiles
     try {
@@ -855,7 +855,7 @@ export class Game {
 
   /** The "save" effect: write a slot, or delete it when the data is null.
    *  Slots that start with _ are the engine's and the prelude's, written
-   *  with "_save" (src/save_slot.rs checks the effect). */
+   *  with "_save" (src/data/save_slot.rs checks the effect). */
   save(fx) {
     let key, slot;
     try {
@@ -1104,7 +1104,7 @@ export class Game {
     }
     if (!cfg.error) for (const w of pluginConfigWarnings(cfg.data, this.plugins ?? [])) this.log(`warning: ${w}`);
     if (!cfg.error) {
-      // Package files the game replaces (src/pack_override.rs): assetUrl and
+      // Package files the game replaces (src/packages/pack_override.rs): assetUrl and
       // the data in env follow the map.
       const names = [...(this.sources ?? []), ...(this.pluginManifests ?? [])].map((f) => f.name);
       const packs = [...new Set(names.map((n) => n.match(/^plugins\/([^/]+)\//)?.[1]).filter(Boolean))];
@@ -1285,7 +1285,7 @@ export class Game {
   /** The view's draw commands. On ysc the view arrives packed
    *  (`viewBytes`) and becomes JS values only when something reads it here
    *  (the page's own code); the wgpu renderer and viewports() read the
-   *  bytes. The engine's module unpacks it (src/packed.rs): a packed view
+   *  bytes. The engine's module unpacks it (src/render/packed.rs): a packed view
    *  only comes with the renderer, so the module is loaded. */
   get view() {
     this._view ??= this.packed?.length ? JSON.parse(loadedEngine().unpackView(this.packed)) : [];
@@ -1369,7 +1369,7 @@ export class Game {
     this.http.request(fx, allow, (m) => this.log(m), () => this.secrets().all());
   }
 
-  /** Run a `source` effect (#490, src/plugin_sources.rs in the engine's
+  /** Run a `source` effect (#490, src/packages/plugin_sources.rs in the engine's
    *  module): a compiled-in plugin's source answers in a later input's
    *  `sources`. Online and hosted games drop them, as on the desktop. */
   sourceEffect(fx) {
@@ -1382,7 +1382,7 @@ export class Game {
     this.sourceSet.take(JSON.stringify(fx), JSON.stringify(this.config ?? null));
   }
 
-  /** The `notify` effect (web/notify.js; src/notify/ on the desktop): the
+  /** The `notify` effect (web/notify.js; src/desktop/notify/ on the desktop): the
    *  Notification API, `ask` answered in a later input's `notify`. Online
    *  games drop it and hosted games print it, as on the desktop. */
   notifyEffect(fx) {
@@ -1432,7 +1432,7 @@ export class Game {
     this.secrets().set(r.name, r.value, r.most).then((err) => { if (err) this.log(`[secret] ${err}`); });
   }
 
-  /** Send the editor game a command (src/editcmd.rs; docs/editor.md,
+  /** Send the editor game a command (src/tools/editcmd.rs; docs/editor.md,
    *  "Commands for agents and scripts"): resolves with its cmd-reply. */
   command(c) {
     return new Promise((resolve) => { this.cmds.push({ c, resolve }); });
@@ -1785,7 +1785,7 @@ export class Game {
         .map(([id, t]) => ({ id, x: t.x, y: t.y, pressed: t.pressed, released: t.released })),
     };
     if (this.config.resizable && this.screen) input.screen = { ...this.screen };
-    // windows, monitors, window-moves, window-closed (as src/desk.rs).
+    // windows, monitors, window-moves, window-closed (as src/desktop/desk.rs).
     const desk = this.desk?.input();
     if (desk) {
       Object.assign(input, desk);
@@ -1837,12 +1837,12 @@ export class Game {
 
   /** Answer the last update's pick effects as input.picks: which draw ids
    *  are under each point, topmost first, by the desktop's code
-   *  (src/draw/) in the wgpu renderer. */
+   *  (src/render/draw/) in the wgpu renderer. */
   answerPicks(input) {
     if (!this.picks.length) return;
     const picks = this.picks;
     this.picks = [];
-    // Answered by the renderer (src/draw/ answer_picks), as on the
+    // Answered by the renderer (src/render/draw/ answer_picks), as on the
     // desktop; picks through a viewport ask the hosted game's view.
     // Without a renderer (a headless game) nothing is drawn, so nothing is hit.
     input.picks = {};
@@ -1889,7 +1889,7 @@ export class Game {
     return this.folder;
   }
 
-  /** Where user:// paths are (src/files.rs Files::user): the game's user/
+  /** Where user:// paths are (src/data/files.rs Files::user): the game's user/
    *  folder through serve.py, like `gay run`; else the page's
    *  private storage (OPFS), under gay-engine/<game>/user, which stays
    *  across visits like the save slots; else memory. The editor game has
@@ -1918,7 +1918,7 @@ export class Game {
 
   /** The game's files as the page has them, for an in-memory folder; data
    *  the page has no text of is written by the engine's writer
-   *  (src/yaml_out.rs, through `m`, the engine's module). */
+   *  (src/data/yaml_out.rs, through `m`, the engine's module). */
   memoryFiles(m, shipped = {}) {
     const toYaml = (v) => m.yamlDump(JSON.stringify(v));
     const toJson = (v) => m.jsonDump(JSON.stringify(v));
@@ -1991,7 +1991,7 @@ export class Game {
     const reqs = this.fsRequests;
     this.fsRequests = [];
     this.fsEvents = {};
-    // The id each request is answered under (src/fs_check.rs request_id).
+    // The id each request is answered under (src/data/fs_check.rs request_id).
     const m = await loadEngine();
     const ids = reqs.map((r) => m.fsId(JSON.stringify(r)));
     // save-as, offer and open-file ask the player: answered in a later input.
@@ -2164,7 +2164,7 @@ export class Game {
   }
 
   /** While the profiler is on, a memory sample once a game second (every
-   *  tick-rate ticks), as src/memprof.rs sample does on the desktop. */
+   *  tick-rate ticks), as src/tools/memprof.rs sample does on the desktop. */
   async watchMemory() {
     if (!this.mem.on || this.error || this.tick % Math.max(1, this.config['tick-rate'] || 0)) return;
     this.mem.push(await this.memorySample());
@@ -2235,7 +2235,7 @@ export class Game {
     return { report: r.report, folded: folded(r.profile), trace: traceJson(r.profile, title) };
   }
 
-  /** A profile row with its place in the game's files (src/profiler.rs). */
+  /** A profile row with its place in the game's files (src/tools/profiler.rs). */
   profilePlace(r) {
     if (r.file === 'ys') {
       const m = JSON.parse(this.sourceMap?.mapLine(r.line) ?? 'null');
@@ -2344,7 +2344,7 @@ export class Game {
     return {};
   }
 
-  /** Play online (see src/net.rs): join the room at the relay `url`, wait for
+  /** Play online (see src/network/net.rs): join the room at the relay `url`, wait for
    *  the other players, and restart the game with the room's seed and
    *  env.net. run() then plays in lockstep, or rollback (rollbackTick). */
   async goOnline(url, { players = 2, delay = null, say = () => {}, watch = false } = {}) {
@@ -2439,7 +2439,7 @@ export class Game {
     for (const [tick, input] of n.sent) if (tick >= (welcome.resume ?? 0)) n.client.send({ type: 'input', tick, input });
   }
 
-  /** Start in the lobby of the relay at `url` (see src/net.rs Lobby): the
+  /** Start in the lobby of the relay at `url` (see src/network/net.rs Lobby): the
    *  game lists and joins rooms with `lobby` effects and sees input.lobby. */
   async openLobby(url) {
     await net.ready();
@@ -2675,7 +2675,7 @@ export class Game {
   /** Does the room that just started play rollback? The relay says so in
    *  `start` (the first player's choice, plan D7). A relay from before
    *  rollback says nothing, and then everyone plays lockstep, as the
-   *  desktop does (src/rollplay.rs), so a mixed room never splits. */
+   *  desktop does (src/network/rollplay.rs), so a mixed room never splits. */
   rollbackRoom(start) {
     const wanted = this.rollbackWanted();
     if (this.netcode() === 'rollback' && !wanted && !this.saidLockstep) {
@@ -2781,7 +2781,7 @@ export class Game {
   }
 
   /** Run tick `t` without view and take its effects by kind (net::fx_class
-   *  in src/net.rs): state ones (physics, tick-rate, locale) at once, as
+   *  in src/network/net.rs): state ones (physics, tick-rate, locale) at once, as
    *  they roll back with the frame; one-shots (sounds, rumble, log) only the
    *  first time the tick runs; voices every run, so they follow the last;
    *  the rest (save, lobby, copy, window...) once the tick is settled, from
@@ -3234,7 +3234,7 @@ export class Game {
           if (r.ok) { bytes = await r.arrayBuffer(); break; }
         }
         if (!bytes) throw new Error(`no ${name.startsWith('pack://') ? name : `assets/${name}`}.ttf`);
-        // src/fonts.rs's metrics, through the engine's module: the same
+        // src/render/fonts.rs's metrics, through the engine's module: the same
         // numbers the desktop hands the prelude. The renderer loads the
         // font itself when text uses it.
         this.fonts.set(name, JSON.parse((await loadEngine()).fontMetrics(new Uint8Array(bytes))));
@@ -3242,7 +3242,7 @@ export class Game {
         this.log(`font ${name}: ${e.message ?? e}`);
       }
     }
-    // Each font's fallback fonts, for the renderer and text-width (src/fonts.rs add_fallbacks).
+    // Each font's fallback fonts, for the renderer and text-width (src/render/fonts.rs add_fallbacks).
     this.renderer?.setFontFallbacks?.(JSON.stringify(fallbacks));
     if (!this.fonts.size) return;
     const withFallbacks = [...this.fonts].map(([name, m]) => {
@@ -3394,20 +3394,20 @@ export function packDir(file, names) {
   return dir ? `${dir}assets/${m[2]}` : null;
 }
 
-/** The endings an asset's file name gets (src/pack_override.rs ENDINGS). */
+/** The endings an asset's file name gets (src/packages/pack_override.rs ENDINGS). */
 const ENDINGS = ['.png', '.atlas.json', '.wav', '.ogg', '.mp3', '.ttf', '.otf', '.glb', '.gltf', '.obj'];
 
 /**
  * The file to fetch for `file` under the override map `map` ([[address,
  * replacement]], longest address first, from rules.packOverrides): the
- * replacement with the same ending, or `file` (src/pack_override.rs redirect).
+ * replacement with the same ending, or `file` (src/packages/pack_override.rs redirect).
  */
 export function redirect(map, file) {
   return renamedFrom(map, file)?.file ?? file;
 }
 
 /** The entry of `map` that `file` uses: {old: its address, file: the
- *  replacement with the same ending}, or undefined (src/pack_override.rs step). */
+ *  replacement with the same ending}, or undefined (src/packages/pack_override.rs step). */
 export function renamedFrom(map, file) {
   if (!map?.length || !file.startsWith('pack://')) return undefined;
   for (const [from, to] of map) {
@@ -3420,7 +3420,7 @@ export function renamedFrom(map, file) {
 
 /** One kind's data files with the overridden ones replaced, when the kind
  *  has the replacement, and renamed ones also under their old address
- *  (src/pack_override.rs data). */
+ *  (src/packages/pack_override.rs data). */
 export function overrideData(map, renamed, files) {
   const moved = (renamed ?? []).filter(([old, now]) => !(old in files) && now in files);
   for (const [old, now] of moved) files[old] = files[now];
@@ -3532,7 +3532,7 @@ export function typesWith(e, optionTypes = OPTION_TYPES) {
 }
 
 /** The game's code files ({name, text}) in load order: each plugin after
- *  the plugins it requires, then src/ (src/plugin_manifest.rs
+ *  the plugins it requires, then src/ (src/packages/plugin_manifest.rs
  *  in_load_order, through web/engine/src/rules.rs), given the plugins'
  *  manifests and main.ys's text. */
 function orderSources(sources, manifests, main) {
@@ -3544,7 +3544,7 @@ function orderSources(sources, manifests, main) {
 }
 
 /** The game's plugins from its source files and manifests ({name, text}),
- *  checked in Rust (src/plugin_manifest.rs setup, through
+ *  checked in Rust (src/packages/plugin_manifest.rs setup, through
  *  web/engine/src/rules.rs): {line, names, warnings}, or throws on a bad
  *  manifest. */
 function pluginSetup(files, manifests = []) {
@@ -3552,6 +3552,6 @@ function pluginSetup(files, manifests = []) {
   return JSON.parse(rules.pluginSetup(JSON.stringify(files.map((f) => f.name)), JSON.stringify(ms)));
 }
 
-/** The warnings for config plugins: (src/plugin_manifest.rs config_warnings). */
+/** The warnings for config plugins: (src/packages/plugin_manifest.rs config_warnings). */
 const pluginConfigWarnings = (config, names) =>
   JSON.parse(rules.pluginConfigWarnings(JSON.stringify(config ?? null), JSON.stringify(names)));

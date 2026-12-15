@@ -225,7 +225,7 @@ it, a missing file to offer) is answered at once with `{"error" ...}`.
 
 ## YAML out
 
-`"yaml"` writes go through one writer (`src/yaml_out.rs`), so scene files look
+`"yaml"` writes go through one writer (`src/data/yaml_out.rs`), so scene files look
 the same whoever wrote them, and the desktop and the browser write the same bytes:
 
 ```yaml

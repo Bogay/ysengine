@@ -36,17 +36,17 @@ pub(crate) struct Args {
     /// one built into the binary.
     pub(crate) editor: Option<PathBuf>,
     /// `edit --cmd CMDS`: run editor commands without a window
-    /// (src/editcmd.rs); "-" reads them from stdin.
+    /// (src/tools/editcmd.rs); "-" reads them from stdin.
     pub(crate) cmds: Option<String>,
     /// `run --profile` / `shot --profile`: count calls and time per YS
-    /// function (ysc) and print the table at the end (src/profiler.rs).
+    /// function (ysc) and print the table at the end (src/tools/profiler.rs).
     pub(crate) profile: bool,
     /// `--profile-out`, `--flame`, `--trace`: profile files written at the
     /// end (each turns `profile` on).
     pub(crate) prof: profiler::Opts,
     /// `run --history N`: states kept for time travel (0: none), over the game's `history` config.
     pub(crate) history: Option<usize>,
-    /// `movie --from/--to/--fps/--scale` (src/movie.rs).
+    /// `movie --from/--to/--fps/--scale` (src/tools/movie.rs).
     pub(crate) movie: movie::Opts,
     /// `--locale CODE[,CODE..]`: the player's languages for `tr`, in place
     /// of the system's (docs/prelude/lang.md).
@@ -57,10 +57,10 @@ pub(crate) struct Args {
     /// takes the game's `vfx-quality` config without it; `shot`, `movie`
     /// and the editor's `--cmd` shots draw them all (1) unless it is given.
     pub(crate) vfx_quality: Option<f64>,
-    /// `vfx-strip --times/--cell/--cols/--origin/--with/--burst` (src/vfxstrip.rs).
+    /// `vfx-strip --times/--cell/--cols/--origin/--with/--burst` (src/tools/vfxstrip.rs).
     pub(crate) strip: vfxstrip::Opts,
     /// `run --secrets auto|keychain|file`: where the secret effect keeps
-    /// secrets (src/secrets.rs); `GAY_SECRETS` without it.
+    /// secrets (src/data/secrets.rs); `GAY_SECRETS` without it.
     pub(crate) secrets: Option<String>,
     /// `run --sandboxed`: a game someone else made, given only `allow`
     /// (`--allow`, src/sandbox.rs).

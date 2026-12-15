@@ -1,6 +1,6 @@
 // node web/window-fx.test.mjs: the browser's cursor and rumble effects
-// (web/engine.js) read their values as the desktop does (src/windowfx.rs,
-// src/gamepad.rs).
+// (web/engine.js) read their values as the desktop does (src/desktop/windowfx.rs,
+// src/desktop/gamepad.rs).
 import { cursorCss, openUrl, parseRumble } from './engine.js';
 
 let failed = 0, cases = 0;

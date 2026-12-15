@@ -3,5 +3,5 @@
 //! every interleaving (`scripts/loom.sh`). Without `--cfg loom` it builds
 //! on std and the tests run once each, as plain tests.
 
-#[path = "../../../src/slots.rs"]
+#[path = "../../../src/network/slots.rs"]
 pub mod slots;

@@ -1,4 +1,4 @@
-//! One fuzz case per kind of outside input ([`InputKind`], src/load.rs).
+//! One fuzz case per kind of outside input ([`InputKind`], src/data/load.rs).
 //!
 //! [`run`] takes any bytes and runs them through the engine's own loader and
 //! then what the engine does with the result: the prelude for YS-side files
@@ -14,42 +14,42 @@
 //! run them; `cargo test -p gay-fuzz-cases` runs every seed and every saved
 //! crash (fuzz/regressions/<target>/) on stable.
 
-#[path = "../../../src/load.rs"]
+#[path = "../../../src/data/load.rs"]
 pub mod load;
-#[path = "../../../src/load_media.rs"]
+#[path = "../../../src/data/load_media.rs"]
 pub mod load_media;
-#[path = "../../../src/node.rs"]
+#[path = "../../../src/render/node.rs"]
 #[allow(dead_code)]
 mod node;
-#[path = "../../../src/atlas.rs"]
+#[path = "../../../src/render/atlas.rs"]
 mod atlas;
-#[path = "../../../src/mesh.rs"]
+#[path = "../../../src/render/mesh.rs"]
 #[allow(dead_code)]
 mod mesh;
-#[path = "../../../src/fonts.rs"]
+#[path = "../../../src/render/fonts.rs"]
 #[allow(dead_code)]
 mod fonts;
-#[path = "../../../src/auth.rs"]
+#[path = "../../../src/network/auth.rs"]
 #[allow(dead_code)]
 mod auth;
-#[path = "../../../src/relay.rs"]
+#[path = "../../../src/network/relay.rs"]
 #[allow(dead_code, unused_imports)]
 mod relay;
-#[path = "../../../src/wire.rs"]
+#[path = "../../../src/network/wire.rs"]
 #[allow(dead_code)]
 mod wire;
 #[path = "../../../src/version.rs"]
 #[allow(dead_code)]
 mod version;
-#[path = "../../../src/pack_exports.rs"]
+#[path = "../../../src/packages/pack_exports.rs"]
 #[allow(dead_code)]
 pub mod pack_exports;
-#[path = "../../../src/plugin_manifest.rs"]
+#[path = "../../../src/packages/plugin_manifest.rs"]
 #[allow(dead_code)]
 mod plugin_manifest;
-#[path = "../../../src/load_archive.rs"]
+#[path = "../../../src/data/load_archive.rs"]
 pub mod load_archive;
-#[path = "../../../src/package.rs"]
+#[path = "../../../src/packages/package.rs"]
 #[allow(dead_code)]
 mod package;
 
@@ -137,7 +137,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             }
         }
         InputKind::Scene => {
-            // A save over a scene file reads its key order first (src/fs_check.rs rewrite_over).
+            // A save over a scene file reads its key order first (src/data/fs_check.rs rewrite_over).
             let _ = std::str::from_utf8(data).ok().and_then(load::yaml_order);
             let Some(d) = yaml(data) else { return Ok(()) };
             let _ = ys_call("fuzz-scene", &[game_env("scenes", d), json!("f")]);
@@ -271,7 +271,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             }
         }
         InputKind::GameData | InputKind::Save => {
-            // The desktop's secrets file (src/secrets.rs): a sealed one always
+            // The desktop's secrets file (src/data/secrets.rs): a sealed one always
             // has room for its tag.
             if let Ok(load::SecretsFile::Sealed { data: d, .. }) = load::<load::SecretsFile>(data)
                 && d.len() < 16
@@ -374,7 +374,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::SourceLine => {
             let Ok(t) = std::str::from_utf8(data) else { return Ok(()) };
             if let Ok(SourceLine(m)) = load::<SourceLine>(t) {
-                // As src/process_source.rs hands it on: a stream's event or
+                // As src/packages/process_source.rs hands it on: a stream's event or
                 // a call's value, into a later input's sources.
                 let a = json!({"ok": m.get("ok").and_then(Value::as_bool).unwrap_or(true), "value": m.get("value").cloned().unwrap_or(Value::Null), "events": [m.get("event").cloned().unwrap_or(Value::Null)]});
                 strict(ys_call("fuzz-source", &[a]), "reading a source answer threw")?;

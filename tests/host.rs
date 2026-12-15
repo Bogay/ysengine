@@ -181,7 +181,7 @@ fn hosted_game_debugger_and_profiler() {
     let rows = state["profile"].as_array().expect("profile rows");
     let update = rows.iter().find(|r| r["name"] == "update").expect("update row");
     assert_eq!((update["file"].as_str(), update["line"].as_u64()), (Some("main.ys"), Some(3)), "{update}");
-    // And each of its updates' times since p (src/frames.rs).
+    // And each of its updates' times since p (src/tools/frames.rs).
     let frames = &state["frames"];
     let ticks = frames["ticks"].as_array().expect("frames ticks");
     assert!(!ticks.is_empty(), "{frames}");

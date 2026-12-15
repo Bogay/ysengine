@@ -1,5 +1,5 @@
 //! `{"launch" hash "allow" [..]}`: a launcher runs a game package it
-//! downloaded (`http` `"as" "pack" "game" true`, src/runtime_packs.rs) in a
+//! downloaded (`http` `"as" "pack" "game" true`, src/packages/runtime_packs.rs) in a
 //! process of its own, `gay run <kept folder> --sandboxed --allow ..`
 //! (src/sandbox.rs). The effect only starts it: what to allow is the
 //! launcher's policy, the sandbox is the engine's.

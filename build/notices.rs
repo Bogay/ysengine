@@ -9,7 +9,7 @@
 //! wasm-only crates were never downloaded). `scripts/notices.sh` regenerates
 //! it (this script with `GAY_NOTICES_REGEN=1`; `--check` fails when it is
 //! stale), and the release does. Every build renders `notices.txt` and
-//! `notices-web.txt` from it, and src/licenses.rs embeds those and the YAML.
+//! `notices-web.txt` from it, and src/packages/licenses.rs embeds those and the YAML.
 //! `gay licenses` prints them and `gay bundle` puts them in
 //! every bundle.
 //!
@@ -21,7 +21,7 @@
 //! section again here from the lockfile it is building with, the app's
 //! crates included ([`write_yaml`]). The native plugins themselves (name,
 //! version, licence, notice) are added when the engine runs, from
-//! `gay_ys_host::plugins` (src/fs_check.rs `engine_notices`).
+//! `gay_ys_host::plugins` (src/data/fs_check.rs `engine_notices`).
 
 use serde_json::{json, Value};
 use std::{
@@ -67,7 +67,7 @@ pub enum Section {
     Web,
 }
 
-/// Write `OUT_DIR/notices.yaml`, which src/fs_check.rs and src/licenses.rs
+/// Write `OUT_DIR/notices.yaml`, which src/data/fs_check.rs and src/packages/licenses.rs
 /// embed, and give its data: the checked-in notices.yaml, or, when
 /// `GAY_PLUGINS_DIR` names an app's `gay-extra` crate, that file with
 /// `section` made again from this build's lockfile, so the app's plugin
@@ -466,9 +466,9 @@ const JS_YAML: Extra = Extra {
     file: Some("web/vendor/js-yaml.LICENSE"),
 };
 
-/// src/notify/win.rs and src/notify/mac.rs adapt gpui's notification code.
+/// src/desktop/notify/win.rs and src/desktop/notify/mac.rs adapt gpui's notification code.
 const GPUI: Extra = Extra {
-    name: "gpui (src/notify/win.rs and src/notify/mac.rs, adapted)",
+    name: "gpui (src/desktop/notify/win.rs and src/desktop/notify/mac.rs, adapted)",
     about: "Apache License 2.0; Copyright 2022 - 2025 Zed Industries, Inc.; https://github.com/zed-industries/gpui",
     file: Some("licenses/Apache-2.0.txt"),
 };

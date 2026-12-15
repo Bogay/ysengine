@@ -99,7 +99,7 @@ impl Scenes {
         }
         let packs = crate::packs::all(disk, game_dir);
         // A package's data files join under their pack:// address
-        // (src/packs.rs), so they never clash with the game's own names.
+        // (src/packages/packs.rs), so they never clash with the game's own names.
         for (pack, dir) in &packs {
             for kind in KINDS {
                 let Some(Value::Object(m)) = out.get_mut(kind) else { continue };
@@ -347,7 +347,7 @@ fn read_yaml(disk: &dyn Disk, p: &Path) -> Result<Value> {
     parse_yaml(&text).with_context(|| format!("parsing {}", p.display()))
 }
 
-/// Parse YAML into JSON data (src/load.rs [`crate::load::Yaml`]). Map keys
+/// Parse YAML into JSON data (src/data/load.rs [`crate::load::Yaml`]). Map keys
 /// become strings (`1: wall` has the key "1"), the same as js-yaml gives in
 /// the browser. An empty file is null.
 pub fn parse_yaml(text: &str) -> Result<Value> {

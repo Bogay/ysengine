@@ -159,7 +159,7 @@ pub fn from_json_interned(j: &Value, keys: &mut YscKeyCache) -> YscValue {
                 keys.empty_map.clone()
             } else if let Some(pairs) = ordered_pairs(o) {
                 // A map that keeps its file's key order (`fs` read
-                // `"ordered" true`, src/load.rs ordered_map).
+                // `"ordered" true`, src/data/load.rs ordered_map).
                 let mut m = YscMap::default();
                 for kv in pairs.chunks(2) {
                     m.insert(from_json_interned(&kv[0], keys), from_json_interned(&kv[1], keys));
@@ -360,7 +360,7 @@ pub struct Input {
     touch_ids: BTreeMap<u64, u32>,
     /// The small id of the touch that drives the mouse, while it is down.
     mouse_touch: Option<u32>,
-    /// A multi-window game's windows and monitors (src/desk.rs): the
+    /// A multi-window game's windows and monitors (src/desktop/desk.rs): the
     /// top-level keys `windows`, `monitors`, `window-moves` and, for one
     /// update, `window-closed`.
     pub desk: Option<Map<String, Value>>,
