@@ -64,10 +64,10 @@ const MOUSE_BUTTONS = ['mouse-left', 'mouse-middle', 'mouse-right', 'mouse-back'
 // Presses of the same button this close (ms, logical px) are a double or
 // triple click: input.mouse.clicks, as in src/input.rs.
 const CLICK_TIME = 500, CLICK_SLOP = 4;
-// Ticks the local loop runs in one go to catch up before it drops time (src/main.rs step).
+// Ticks the local loop runs in one go to catch up before it drops time (src/app/ step).
 const MAX_CATCH_UP = 5;
 // update-again updates in a row at most this often (ms), and the longest
-// wake-in (s), as src/main.rs AGAIN_EVERY and MAX_WAKE_IN.
+// wake-in (s), as src/app/ AGAIN_EVERY and MAX_WAKE_IN.
 const AGAIN_EVERY_MS = 16, MAX_WAKE_IN = 86400;
 // The `cursor` effect's names (CSS cursors).
 const CURSORS = new Set(['default', 'pointer', 'text', 'move', 'grab', 'grabbing', 'crosshair', 'ew-resize', 'ns-resize', 'not-allowed']);
@@ -1483,7 +1483,7 @@ export class Game {
 
   /** `update-again` and `wake-in` (#477, #492): one more update of a
    *  turn-based game straight away, or after some seconds, as on the
-   *  desktop (src/main.rs schedule). Online games run in turns: not there. */
+   *  desktop (src/app/ schedule). Online games run in turns: not there. */
   schedule(fx) {
     if (this.config['tick-rate'] !== 0 || this.net) return;
     if ('update-again' in fx && fx['update-again'] !== false) this.again = true;
@@ -2364,7 +2364,7 @@ export class Game {
     await this.start(joined.start.seed);
   }
 
-  /** The state of an online game (as src/main.rs NetPlay). */
+  /** The state of an online game (as src/app/ NetPlay). */
   netPlay({ client, start, me, welcome }, { url, room = null, secrets = null }) {
     const secret = typeof welcome?.rejoin === 'string' ? welcome.rejoin : null;
     if (secret && secrets) secrets.keep(me, secret);
@@ -2489,7 +2489,7 @@ export class Game {
     await this.startNow(this.seed);
   }
 
-  /** Quitting an open room's game is leaving it (src/main.rs NetPlay's
+  /** Quitting an open room's game is leaving it (src/app/ NetPlay's
    *  drop): the relay frees the seat at once and the others play on. In a
    *  room with fixed seats the seat is held, so a closed tab can come back. */
   netLeave() {
@@ -2522,7 +2522,7 @@ export class Game {
   async netTick() {
     const n = this.net;
     // A spectator's own input goes nowhere: in a game they came to from
-    // the lobby, Escape takes them back there (src/main.rs net_step).
+    // the lobby, Escape takes them back there (src/app/ net_step).
     if (n.watching) {
       const own = this.takeInput(0);
       if (n.room && own.pressed?.escape) {
@@ -2649,7 +2649,7 @@ export class Game {
   // at once, guessing the inputs that are not here yet, keeps a frame of
   // every tick, and when a real input turns out different, loads the frame
   // of the first wrong tick and runs the ticks again, quietly and without
-  // view (the plan in docs/multiplayer.md; src/main.rs does the same on the
+  // view (the plan in docs/multiplayer.md; src/app/ does the same on the
   // desktop). The bookkeeping is net.Rollback.
 
   /** The most players of a game with `seats: open` (#485; `max-players`,
@@ -3019,7 +3019,7 @@ export class Game {
   async runOffline() {
     let last = performance.now();
     // Real time not yet run as ticks, in seconds: as on the desktop
-    // (src/main.rs step), up to 5 ticks run in one go to catch up, and then
+    // (src/app/ step), up to 5 ticks run in one go to catch up, and then
     // one render, so a slow frame doesn't slow the game down (#475).
     let acc = 0;
     let prev = last;

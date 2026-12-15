@@ -193,7 +193,7 @@ pub fn editor_root() -> Option<PathBuf> {
     crate::save::user_dir(EDITOR_DATA)?.parent().map(Path::to_path_buf)
 }
 
-/// The name of the editor's data folder (src/main.rs `editor_saves`).
+/// The name of the editor's data folder (src/app/ `editor_saves`).
 pub const EDITOR_DATA: &str = "GAY Engine editor";
 
 /// The game's packages and plugins as data, for the editor's Packages tool:

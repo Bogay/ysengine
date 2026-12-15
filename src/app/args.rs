@@ -1,0 +1,281 @@
+//! The command line: arguments, usage and runtime flags.
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(crate) struct Args {
+    pub(crate) cmd: String,
+    pub(crate) dir: PathBuf,
+    pub(crate) seed: Option<u64>,
+    pub(crate) record: Option<PathBuf>,
+    pub(crate) input: Option<PathBuf>,
+    pub(crate) out: Option<PathBuf>,
+    pub(crate) ticks: Option<u64>,
+    pub(crate) at: Vec<u64>,
+    pub(crate) state: Option<PathBuf>,
+    pub(crate) saves: Option<PathBuf>,
+    /// `test`: only run test files whose name contains this.
+    pub(crate) filter: Option<String>,
+    pub(crate) mute: bool,
+    /// `run --net URL`: play online through the relay at URL.
+    pub(crate) net: Option<String>,
+    /// `run --net URL --watch`: watch the room's game instead of playing.
+    pub(crate) watch: bool,
+    pub(crate) players: usize,
+    /// `--delay`: None takes the default for the game's netcode.
+    pub(crate) delay: Option<u64>,
+    /// `--netcode rollback|lockstep`, over the game's `netcode` config (to
+    /// try a game both ways).
+    pub(crate) netcode: Option<bool>,
+    /// `run --relay URL`: start in that relay's lobby.
+    pub(crate) relay: Option<String>,
+    /// `run --name N` and `--meta JSON`: what this player tells the others
+    /// in their hello (env.net.meta; `--name` is its "name").
+    pub(crate) meta: serde_json::Map<String, Value>,
+    /// `edit --editor DIR`: run the editor game from DIR instead of the
+    /// one built into the binary.
+    pub(crate) editor: Option<PathBuf>,
+    /// `edit --cmd CMDS`: run editor commands without a window
+    /// (src/editcmd.rs); "-" reads them from stdin.
+    pub(crate) cmds: Option<String>,
+    /// `run --profile` / `shot --profile`: count calls and time per YS
+    /// function (ysc) and print the table at the end (src/profiler.rs).
+    pub(crate) profile: bool,
+    /// `--profile-out`, `--flame`, `--trace`: profile files written at the
+    /// end (each turns `profile` on).
+    pub(crate) prof: profiler::Opts,
+    /// `run --history N`: states kept for time travel (0: none), over the game's `history` config.
+    pub(crate) history: Option<usize>,
+    /// `movie --from/--to/--fps/--scale` (src/movie.rs).
+    pub(crate) movie: movie::Opts,
+    /// `--locale CODE[,CODE..]`: the player's languages for `tr`, in place
+    /// of the system's (docs/prelude/lang.md).
+    pub(crate) locale: Option<Vec<String>>,
+    /// `--server NAME=URL` (repeatable): config servers pointed elsewhere.
+    pub(crate) servers: Vec<(String, String)>,
+    /// `--vfx-quality Q`: the share of cosmetic particles drawn, 0..1. `run`
+    /// takes the game's `vfx-quality` config without it; `shot`, `movie`
+    /// and the editor's `--cmd` shots draw them all (1) unless it is given.
+    pub(crate) vfx_quality: Option<f64>,
+    /// `vfx-strip --times/--cell/--cols/--origin/--with/--burst` (src/vfxstrip.rs).
+    pub(crate) strip: vfxstrip::Opts,
+    /// `run --secrets auto|keychain|file`: where the secret effect keeps
+    /// secrets (src/secrets.rs); `GAY_SECRETS` without it.
+    pub(crate) secrets: Option<String>,
+    /// `run --sandboxed`: a game someone else made, given only `allow`
+    /// (`--allow`, src/sandbox.rs).
+    pub(crate) sandboxed: bool,
+    pub(crate) allow: sandbox::Allow,
+}
+
+/// `gay --help` prints it; a command line that does not parse fails with it.
+pub(crate) const USAGE: &str = "usage:\n  gay --help | --version\n  gay run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL] [--sandboxed [--allow all|net|notify|open|secrets|http-local|http=HOST,..]]\n  gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]]\n  gay token keygen|new|check ...\n  gay replay <game-dir> <FILE>\n  gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay test <game-dir> [NAME] [--locale CODE]\n  gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]\n  gay bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay secrets [list] | forget <game-dir|id>\n  gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay fmt <game-dir|file.ys>... [--check]\n  gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay lsp [--stdio]\n  gay licenses [--self | --web] [--yaml]\n  gay sbom <game-dir>|--engine [--web] [--out FILE]\n  gay script FILE.ys [ARGS..]\n  gay dump <game-dir> [--seed N]";
+
+pub(crate) fn parse_args() -> Result<Args> {
+    parse_args_from(cli_args().skip(1))
+}
+
+pub(crate) fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Args> {
+    let usage = USAGE;
+    let cmd = it.next().context(usage)?;
+    let dir = PathBuf::from(it.next().context(usage)?);
+    let mut a = Args { cmd, dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], sandboxed: false, allow: Default::default() };
+    let mut replay_flag = false;
+    while let Some(flag) = it.next() {
+        if flag == "--mute" {
+            a.mute = true;
+            continue;
+        }
+        if flag == "--sandboxed" && a.cmd == "run" {
+            a.sandboxed = true;
+            continue;
+        }
+        if flag == "--profile" && matches!(a.cmd.as_str(), "run" | "shot") {
+            a.profile = true;
+            continue;
+        }
+        let mut val = || it.next().with_context(|| format!("{flag} needs a value"));
+        match flag.as_str() {
+            "--profile-out" if matches!(a.cmd.as_str(), "run" | "shot") => {
+                a.prof.out = Some(val()?.into());
+                a.profile = true;
+            }
+            "--flame" if matches!(a.cmd.as_str(), "run" | "shot") => {
+                a.prof.flame = Some(val()?.into());
+                a.profile = true;
+            }
+            "--trace" if matches!(a.cmd.as_str(), "run" | "shot") => {
+                a.prof.trace = Some(val()?.into());
+                a.profile = true;
+            }
+            "--seed" => a.seed = Some(val()?.parse()?),
+            "--secrets" if a.cmd == "run" => a.secrets = Some(val()?),
+            "--allow" if a.cmd == "run" => a.allow.add(&val()?)?,
+            "--server" => {
+                let v = val()?;
+                let (name, url) = v.split_once('=').filter(|(n, u)| !n.is_empty() && !u.is_empty()).with_context(|| format!("--server wants NAME=URL, not {v:?}"))?;
+                a.servers.push((name.to_string(), url.to_string()));
+            }
+            "--locale" => a.locale = Some(val()?.split(',').map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()),
+            "--record" => a.record = Some(val()?.into()),
+            "--replay" if a.cmd == "run" => {
+                anyhow::ensure!(!replay_flag, "--replay given more than once");
+                anyhow::ensure!(a.input.is_none(), "--replay cannot be used with --input");
+                a.input = Some(val()?.into());
+                replay_flag = true;
+            }
+            "--input" => {
+                anyhow::ensure!(!replay_flag, "--replay cannot be used with --input");
+                a.input = Some(val()?.into());
+            }
+            "--out" => a.out = Some(val()?.into()),
+            "--ticks" => a.ticks = Some(val()?.parse()?),
+            "--state" => a.state = Some(val()?.into()),
+            "--saves" => a.saves = Some(val()?.into()),
+            "--net" => a.net = Some(val()?),
+            "--relay" => a.relay = Some(val()?),
+            "--name" => {
+                a.meta.insert("name".into(), json!(val()?));
+                relay::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--name: {e}"))?;
+            }
+            "--meta" => {
+                let m = load::load::<load::Json>(val()?.as_bytes()).map_err(|e| anyhow::anyhow!("--meta wants a JSON map: {e}"))?.0;
+                a.meta.extend(relay::check_meta(Some(&m)).map_err(|e| anyhow::anyhow!("--meta: {e}"))?);
+                relay::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--meta: {e}"))?;
+            }
+            "--editor" => a.editor = Some(val()?.into()),
+            "--cmd" if a.cmd == "edit" => a.cmds = Some(val()?),
+            "--players" => a.players = val()?.parse()?,
+            "--watch" if a.cmd == "run" => a.watch = true,
+            "--delay" => a.delay = Some(val()?.parse()?),
+            "--netcode" => a.netcode = Some(match val()?.as_str() {
+                "rollback" => true,
+                "lockstep" => false,
+                n => bail!("--netcode {n}: use lockstep or rollback"),
+            }),
+            "--from" if a.cmd == "movie" => a.movie.from = Some(val()?.parse()?),
+            "--to" if a.cmd == "movie" => a.movie.to = Some(val()?.parse()?),
+            "--fps" if a.cmd == "movie" => a.movie.fps = Some(val()?.parse()?),
+            "--scale" if a.cmd == "movie" || a.cmd == "shot" => a.movie.scale = Some(val()?.parse()?),
+            "--history" if a.cmd == "run" => a.history = Some(val()?.parse().context("--history needs a whole number of states (0 for none)")?),
+            "--vfx-quality" => {
+                let q: f64 = val()?.parse().context("--vfx-quality needs a number from 0 to 1")?;
+                anyhow::ensure!((0.0..=1.0).contains(&q), "--vfx-quality needs a number from 0 to 1, got {q}");
+                a.vfx_quality = Some(q);
+            }
+            "--at" => a.at = val()?.split(',').map(|s| s.trim().parse()).collect::<Result<_, _>>()?,
+            "--times" if a.cmd == "vfx-strip" => {
+                a.strip.times = Some(val()?.split(',').map(|s| s.trim().parse::<f64>()).collect::<Result<_, _>>().context("--times needs seconds, such as 0,0.5,1")?)
+            }
+            "--cell" if a.cmd == "vfx-strip" => a.strip.cell = Some(vfxstrip::parse_cell(&val()?)?),
+            "--cols" if a.cmd == "vfx-strip" => a.strip.cols = Some(val()?.parse()?),
+            "--burst" if a.cmd == "vfx-strip" => a.strip.burst = Some(val()?.parse()?),
+            "--origin" if a.cmd == "vfx-strip" => {
+                let v = val()?;
+                let (x, y) = v.split_once(',').context("--origin needs X,Y")?;
+                a.strip.origin = Some((x.trim().parse()?, y.trim().parse()?));
+            }
+            "--with" if a.cmd == "vfx-strip" => {
+                let v = crate::load::load::<crate::load::Json>(val()?.as_bytes()).context("--with needs a JSON map of params")?.0;
+                a.strip.with = Some(v.as_object().cloned().context("--with needs a JSON map of params")?);
+            }
+            other if a.cmd == "vfx-strip" && a.filter.is_none() => a.filter = Some(other.into()),
+            other if a.cmd == "replay" && a.input.is_none() => a.input = Some(other.into()),
+            other if a.cmd == "test" && a.filter.is_none() => a.filter = Some(other.into()),
+            other => bail!("unknown argument {other}\n{usage}"),
+        }
+    }
+    anyhow::ensure!(!a.watch || a.net.is_some(), "--watch needs --net URL (the room to watch)");
+    anyhow::ensure!(a.sandboxed || a.allow == sandbox::Allow::default(), "--allow is for --sandboxed runs");
+    if replay_flag {
+        anyhow::ensure!(a.net.is_none(), "--replay cannot be used with --net");
+        a.cmd = "replay".into();
+    }
+    Ok(a)
+}
+
+/// `gay dump <game-dir>`: print, as one JSON object, what the engine
+/// loads and passes for this game: the YS programs (`prelude`; `source`, the
+/// game's files with the plugins line and the driver; `test_assert` and
+/// `test_game` for test files), init's `env`, the `fonts` metrics handed to
+/// the prelude and the `tick_rate`, for running a game outside the engine
+/// (such as on the `ysc` binary).
+pub(crate) fn dump(args: Args) -> Result<()> {
+    let game = Game::open(&args.dir, args.seed.unwrap_or(1), Saves::default())?;
+    if let Some(e) = &game.error {
+        bail!("{e}");
+    }
+    let (texts, packages) = game::game_texts(&platform::Native, &args.dir)?;
+    let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str()), &packages).map_err(anyhow::Error::msg)?.line;
+    let (body, _) = game::join_sources(1 + pre.lines().count() as i64, &texts);
+    let (mut fonts, _) = fonts::metrics_of(game::game_fonts(&platform::Native, &args.dir), |p| std::fs::read(p));
+    fonts::add_fallbacks(&mut fonts, &game.config.font_fallbacks);
+    println!(
+        "{}",
+        json!({
+            "prelude": format!("!ys-0\n{}=>: nil\n", game::PRELUDE),
+            "source": format!("!ys-0\n{pre}{body}{}\n=>: nil\n", game::DRIVER),
+            "test_assert": game::TEST_ASSERT,
+            "test_game": testrun::TEST_GAME,
+            "env": game.env(),
+            "fonts": fonts,
+            "lang": game.lang_arg(),
+            "tick_rate": game.config.tick_rate,
+        })
+    );
+    Ok(())
+}
+
+pub(crate) fn time_seed() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1)
+        % 2147483648
+}
+
+/// `--runtime ysc` anywhere on the command line, or `GAY_ENGINE_RUNTIME=ysc`,
+/// is accepted and changes nothing: ysc is the only YS runtime (src/ys.rs).
+/// `libys`, removed in 0.3.0, is an error that says so. The flag is taken
+/// out of the arguments the commands see, so every command takes it.
+pub(crate) fn take_runtime_flag() -> Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let value = match args.iter().position(|a| a == "--runtime" || a.starts_with("--runtime=")) {
+        Some(i) => match args[i].strip_prefix("--runtime=") {
+            Some(v) => v.to_string(),
+            None => args.get(i + 1).cloned().context("--runtime needs a value: ysc")?,
+        },
+        None => match std::env::var("GAY_ENGINE_RUNTIME") {
+            Ok(v) if !v.is_empty() => v,
+            _ => return Ok(()),
+        },
+    };
+    check_runtime_name(&value)
+}
+
+pub(crate) fn check_runtime_name(value: &str) -> Result<()> {
+    match value {
+        "ysc" => Ok(()),
+        "libys" => bail!("--runtime libys: {}", ys::LIBYS_REMOVED),
+        _ => bail!("--runtime: unknown runtime {value:?} (the only one is ysc)"),
+    }
+}
+
+/// Whether `a` is Finder's `-psn_0_12345` argument.
+pub(crate) fn is_psn(a: &str) -> bool {
+    a.strip_prefix("-psn_").is_some_and(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_digit() || c == '_'))
+}
+
+/// The command line without `--runtime X` (see `take_runtime_flag`).
+pub(crate) fn cli_args() -> std::vec::IntoIter<String> {
+    let mut out = Vec::new();
+    let mut it = std::env::args().enumerate();
+    while let Some((i, a)) = it.next() {
+        if a == "--runtime" {
+            it.next();
+        } else if cfg!(target_os = "macos") && i == 1 && is_psn(&a) {
+            // Finder may still pass a process serial number to an app it
+            // opens (the first time, after Gatekeeper asked): not ours.
+        } else if !a.starts_with("--runtime=") {
+            out.push(a);
+        }
+    }
+    out.into_iter()
+}

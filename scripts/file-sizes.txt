@@ -13,7 +13,6 @@
 1756 src/host.rs
 1937 src/http.rs
 1789 src/load.rs
-3619 src/main.rs
 1621 src/mesh.rs
 2987 src/net.rs
 1601 src/netcode.rs

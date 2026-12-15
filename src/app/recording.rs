@@ -1,0 +1,79 @@
+//! Input recordings: writing them while playing and reading them for replays.
+
+#[allow(unused_imports)]
+use super::*;
+
+/// Recording format (JSON lines): first line {"format": 1, "engine":
+/// "0.1.0", "seed": N, "saves": {...}, "scenes": "hash"}, then one input per
+/// update. "format" is `version::RECORDING_FORMAT` (missing is 1, a newer one
+/// is refused), "engine" the version that recorded it (only shown). "saves" holds the save slots
+/// the game started with, "scenes" a hash of its scene and prefab files,
+/// "locales" the player's languages (`tr` text can reach the state),
+/// "packs" the id of its package files (`package::Lock::id`, null for none).
+/// An online game's header also has "net" ({"me": n, "players": n}, what
+/// init saw as env.net), and its inputs are the merged ones, with "players".
+pub(crate) struct Recording {
+    pub seed: u64,
+    pub saves: Saves,
+    pub net: Value,
+    pub inputs: VecDeque<Value>,
+    /// Hash of the scene and prefab files the recording started with (see
+    /// src/scenes.rs). Older recordings don't have one.
+    pub scenes: Option<String>,
+    /// Runtime version that recorded this file (`"ysc 0.1.0"`; `"libys"` from 0.2 and before).
+    pub runtime: Option<String>,
+    /// The player's languages when it was recorded. Older recordings don't
+    /// have them.
+    pub locales: Option<Vec<String>>,
+    /// The id of the package files it was recorded with (Some(None): the
+    /// game had none). Recordings from before 0.3 don't say.
+    pub packs: Option<Option<String>>,
+}
+
+impl Recording {
+    /// Say so when the game's scene files are not the ones recorded with:
+    /// the replay starts from today's files, so it may play out differently.
+    pub fn check_scenes(&self, game: &Game) {
+        if let Some(h) = &self.scenes
+            && *h != game.scenes.hash() {
+            eprintln!("warning: the scene files changed since this was recorded, so the replay may differ");
+        }
+    }
+
+    /// Say so when the game's packages (plugins.lock) are not the ones
+    /// recorded with: their files reach the state, so it may play out
+    /// differently.
+    pub fn check_packs(&self, game: &Game) {
+        if let Some(rec) = &self.packs
+            && *rec != package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0) {
+            eprintln!("warning: the game's packages (plugins.lock) changed since this was recorded, so the replay may differ");
+        }
+    }
+
+    /// Warn when replaying on a different runtime than the one that recorded it.
+    pub fn check_runtime(&self, game: &Game) {
+        if let Some(rt) = &self.runtime {
+            let have = game.runtime_version();
+            if *rt != have {
+                eprintln!("warning: recorded on {rt}, replaying on {have}; behavior may differ");
+            }
+        }
+    }
+}
+
+pub(crate) fn read_recording(path: &Path) -> Result<Recording> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("opening {}", path.display()))?;
+    let load::Recording { head, inputs } = load::load::<load::Recording>(&text).with_context(|| format!("reading {}", path.display()))?;
+    version::check_format(&path.display().to_string(), &head, version::RECORDING_FORMAT)?;
+    let seed = head.get("seed").and_then(Value::as_u64).context("recording header needs a seed")?;
+    let saves = Saves::memory(head.get("saves").and_then(Value::as_object).cloned().unwrap_or_default());
+    let inputs = VecDeque::from(inputs);
+    let net = head.get("net").cloned().unwrap_or(Value::Null);
+    let scenes = head.get("scenes").and_then(Value::as_str).map(str::to_string);
+    let runtime = head.get("runtime").and_then(Value::as_str).map(str::to_string);
+    let locales = head.get("locales").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
+    let packs = head.get("packs").map(|p| p.as_str().map(str::to_string));
+    Ok(Recording { seed, saves, net, inputs, scenes, runtime, locales, packs })
+}
+
+//--------------------------------------------------------------------- CLI
