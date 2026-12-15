@@ -173,6 +173,8 @@ struct Child_ {
     take_from: u64,
     /// The last movie's progress (see `movie`).
     movie: Option<Arc<std::sync::Mutex<Value>>>,
+    /// Its `to-host` messages since the last reply.
+    outbox: Vec<Value>,
 }
 
 /// The longest take a movie renders: an hour at 60 updates a second.
@@ -211,6 +213,7 @@ impl Child_ {
             take: None,
             take_from: 0,
             movie: None,
+            outbox: Vec::new(),
         }
     }
 
@@ -414,7 +417,12 @@ impl Child_ {
                     let fx = g.update(&input);
                     self.frames.set_rate(g.config.tick_rate);
                     self.frames.tick(g.tick, started.elapsed().as_secs_f64() * 1000.0, g.ys_time.as_secs_f64() * 1000.0);
-                    let fx: Vec<Value> = fx.into_iter().filter(|e| e.get("game").is_none()).collect();
+                    // Its messages for the hosting game go back with the reply.
+                    let (to_host, fx): (Vec<Value>, Vec<Value>) = fx
+                        .into_iter()
+                        .filter(|e| e.get("game").is_none())
+                        .partition(|e| e.get("to-host").is_some());
+                    self.outbox.extend(to_host.into_iter().map(|mut e| e["to-host"].take()));
                     // Sounds and logs here; a hosted game can't quit its host.
                     self.audio.game_started(g.starts);
                     let rate = g.config.tick_rate;
@@ -602,6 +610,9 @@ impl Child_ {
     }
 
     fn reply(&mut self, mut extra: Map<String, Value>) -> Value {
+        if !self.outbox.is_empty() {
+            extra.insert("messages".into(), Value::Array(std::mem::take(&mut self.outbox)));
+        }
         if let Some(m) = self.movie.as_ref().and_then(|m| m.lock().ok().map(|v| v.clone())) {
             extra.insert("movie".into(), m);
         }
@@ -763,6 +774,11 @@ struct Host {
     picks: Vec<Value>,
     /// A scene edit for its next update.
     scene_edit: Option<Value>,
+    /// Messages from the hosting game (`host-send`), for its next update's
+    /// `from-host`.
+    inbox: Vec<Value>,
+    /// Its `to-host` messages, for the hosting game's next input.
+    messages: Vec<Value>,
     /// It hot-reloaded: the renderer should reload its assets.
     reloaded: bool,
     /// Its tick rate as it last said (a `tick-rate` effect changes it).
@@ -883,6 +899,8 @@ impl Host {
             acc: 0.0,
             picks: Vec::new(),
             scene_edit: None,
+            inbox: Vec::new(),
+            messages: Vec::new(),
             reloaded: false,
             rate: None,
             sent: VecDeque::new(),
@@ -1051,6 +1069,13 @@ impl Host {
             self.movie = Some(m.clone());
         }
         self.slow = 0;
+        if let Some(Value::Array(m)) = r.get("messages")
+            && !m.is_empty()
+        {
+            self.messages.extend(m.iter().cloned());
+            // A turn-based hosting game updates to read them.
+            self.news = true;
+        }
         self.picks = r.get("picks").and_then(Value::as_array).cloned().unwrap_or_default();
         if let Some(Value::Array(view)) = r.get("view") {
             let num = |k: &str, d: u64| self.config.get(k).and_then(Value::as_u64).unwrap_or(d) as u32;
@@ -1135,6 +1160,9 @@ impl Host {
         }
         if let Some(m) = &self.movie {
             s["movie"] = m.clone();
+        }
+        if !self.messages.is_empty() {
+            s["messages"] = Value::Array(std::mem::take(&mut self.messages));
         }
         if self.profiling
             && let Some(ms) = gpu_ms
@@ -1261,9 +1289,13 @@ impl Hosts {
                     r => 1.0 / r as f64,
                 };
                 let mut inputs = vec![json!({"dt": dt}); n];
-                if let Some(first) = inputs.first_mut()
-                    && let Some(edit) = h.scene_edit.take() {
-                    first["scene-edit"] = edit;
+                if let Some(first) = inputs.first_mut() {
+                    if let Some(edit) = h.scene_edit.take() {
+                        first["scene-edit"] = edit;
+                    }
+                    if !h.inbox.is_empty() {
+                        first["from-host"] = Value::Array(std::mem::take(&mut h.inbox));
+                    }
                 }
                 if n > 0 {
                     h.send_as("step".into(), json!({"op": "update", "inputs": inputs}));
@@ -1318,6 +1350,7 @@ impl Hosts {
                 }
                 h.send(req);
             }
+            "send" => h.inbox.push(e.get("message").cloned().unwrap_or(Value::Null)),
             "scene-edit" => {
                 let edit = e.get("edit").cloned().unwrap_or(Value::Null);
                 match &mut h.scene_edit {
@@ -1452,7 +1485,7 @@ impl Hosts {
             let mut inputs = Vec::new();
             if rate == 0 {
                 // Turn-based: one update when something happened.
-                let edge = has_edge(&first) || h.scene_edit.is_some() || !h.picks.is_empty();
+                let edge = has_edge(&first) || h.scene_edit.is_some() || !h.picks.is_empty() || !h.inbox.is_empty();
                 if edge {
                     inputs.push(first);
                 }
@@ -1478,6 +1511,9 @@ impl Hosts {
             }
             if let Some(edit) = h.scene_edit.take() {
                 inputs[0]["scene-edit"] = edit;
+            }
+            if !h.inbox.is_empty() {
+                inputs[0]["from-host"] = Value::Array(std::mem::take(&mut h.inbox));
             }
             if !h.picks.is_empty() {
                 inputs[0]["picks"] = pick(id, &h.picks);

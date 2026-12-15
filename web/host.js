@@ -147,6 +147,8 @@ class HostedGame {
     this.acc = 0;
     this.state = undefined;    // the answer to a state request
     this.sceneEdit = null;
+    this.inbox = [];           // host-send messages for its next update's from-host
+    this.messages = [];        // its to-host messages, for the host's next input
     this.kept = new Map();     // name -> {id, tick, physics}
     this.version = 0;          // bumps when the view changes
     // Requests run one after another in this chain, and the host doesn't
@@ -295,6 +297,12 @@ class HostedGame {
     for (const input of inputs) {
       if (g.error || !g.hasState || g.ys.debugPaused?.()) break;
       await g.hostedUpdate(fillInput(input, dt, g.tick));
+      if (g.toHost?.length) {
+        this.messages.push(...g.toHost);
+        g.toHost = [];
+        // A turn-based host updates to read them.
+        this.news = true;
+      }
     }
     // A breakpoint may have paused it (src/host.rs replies with this too).
     if (this.debug) this.debug = (await g.ys.debugState()).data ?? null;
@@ -314,6 +322,7 @@ class HostedGame {
     if (this.frames !== undefined) { s.frames = this.frames; this.frames = undefined; }
     if (this.memory !== undefined) { s.memory = this.memory; this.memory = undefined; }
     if (this.profileReport !== undefined) { s['profile-report'] = this.profileReport; this.profileReport = undefined; }
+    if (this.messages.length) { s.messages = this.messages; this.messages = []; }
     if (this.profiling) {
       const gpu = this.hosts.parent.gpuMs?.();
       if (gpu !== undefined) s['gpu-ms'] = gpu;
@@ -451,7 +460,7 @@ export class Hosts {
       return;
     }
     // Everything else runs after the requests before it (see send).
-    const local = { play: 1, pause: 1, 'scene-edit': 1, close: 1 };
+    const local = { play: 1, pause: 1, 'scene-edit': 1, send: 1, close: 1 };
     if (!(e.game in local)) {
       const done = h.send(e.game, () => this.request(h, e));
       if (this.wait) await done;
@@ -462,6 +471,9 @@ export class Hosts {
       case 'pause': h.playing = false; h.acc = 0; h.held = null; break;
       case 'scene-edit':
         h.sceneEdit = mergeEdits(h.sceneEdit ?? {}, e.edit);
+        break;
+      case 'send':
+        h.inbox.push(e.message ?? null);
         break;
       case 'close':
         h.close();
@@ -493,6 +505,7 @@ export class Hosts {
         const dt = h.rate ? 1 / h.rate : 0;
         const inputs = Array.from({ length: n }, () => ({ dt }));
         if (inputs.length && h.sceneEdit) { inputs[0]['scene-edit'] = h.sceneEdit; h.sceneEdit = null; }
+        if (inputs.length && h.inbox.length) { inputs[0]['from-host'] = h.inbox; h.inbox = []; }
         await h.update(inputs);
         break;
       }
@@ -572,7 +585,7 @@ export class Hosts {
       }
       const inputs = [];
       if (rate === 0) {
-        if (hasEdge(first) || h.sceneEdit || g.picks.length) inputs.push(first);
+        if (hasEdge(first) || h.sceneEdit || g.picks.length || h.inbox.length) inputs.push(first);
       } else {
         const hdt = 1 / rate;
         h.acc += dt;
@@ -587,6 +600,7 @@ export class Hosts {
       }
       if (!inputs.length) continue;
       if (h.sceneEdit) { inputs[0]['scene-edit'] = h.sceneEdit; h.sceneEdit = null; }
+      if (h.inbox.length) { inputs[0]['from-host'] = h.inbox; h.inbox = []; }
       if (g.picks.length) { inputs[0].picks = pick(id, g.picks); g.picks = []; }
       waits.push(h.send('update', () => h.update(inputs)));
     }

@@ -343,6 +343,7 @@ them for changes yet.
  "woke": "timer",                   // turn-based, only on an update-again ("again") or wake-in ("timer") update
  "preedit": {"text": "ni", "cursor": [0 2]},  // only while an IME is composing, see Text
  "close": true,                     // only when the window was closed after an ask-close effect
+ "from-host": [{"globals": {}}],     // only in a hosted game, after its host's host-send, see prelude/host.md
  "notify": {"allowed": true, "schedule": "running"},  // only after a notify ask effect, see Notifications
  "music": {"name" "waltz" "pos" 3.42 "playing" true},  // only while music is set, see below
  "pads": [],                        // connected gamepads, see below
@@ -487,7 +488,8 @@ show its own "leave site?" prompt instead.
 | `{"image-drop" "tile-5-3-12"}` | forget an image fetched with `"as" "image"` (a tile cache stays bounded). See [http](prelude/http.md#images) |
 | `{"source" "sysstat" "call" "sample" "id" "cpu"}` | asks a plugin's source (one the game `requires:`) to read the outside world; a later input gets `input.sources` = `{"cpu" {"ok" true "value" data}}`. `"open"` instead of `"call"` starts a stream whose events come in each input that has some, until `{"source" nil "close" "cpu"}`. Recorded, so replays, `shot` and `test` never call it; off online and in hosted games. See [source](prelude/source.md) and [plugins.md](plugins.md#sources) |
 | `{"secret" "set" "name" "github" "value" v}` | keep an API token the player gave out of the state, saves and recordings (the player's data folder on the desktop, page storage in the browser; nil forgets it), for `http` headers to name. Only an interactive run keeps it. See [http](prelude/http.md#secrets-api-tokens) |
-| `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, close); the next update gets `input.games`. See [host](prelude/host.md) |
+| `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, send, close); the next update gets `input.games`. See [host](prelude/host.md) |
+| `{"to-host" {"got" "key"}}` | a hosted game's message to the game that hosts it, which gets it in `input.games` (`host-messages-of`); messages the other way come as `input.from-host`. A game that runs on its own drops it. See [host](prelude/host.md#messages-and-shared-state) |
 | `{"ime" {"x" 10 "y" 20 "w" 2 "h" 16}}` | allow the IME (input method) while a text box has the focus, its candidate window by the caret at that canvas rect; `false` turns it off. See input.preedit. `ui-text-field` and `ui-text-area` send it themselves |
 | `{"screen-keyboard" true}` | open the system's on-screen keyboard; `false` closes it. Only Steam's is wired up: under Steam's gamepad UI (Steam Deck Game Mode) the desktop engine opens `steam://open/keyboard`, which needs no Steamworks; elsewhere it does nothing. `GAY_ENGINE_SCREEN_KEYBOARD=steam` forces it on (desktop Big Picture), `off` turns it off. `ui-text-field` and `ui-text-area` send it themselves when tapped or pressed with pad-a (not when the focus only moves to them), and false when they lose the focus |
 | `{"quit" true}` | exit |
