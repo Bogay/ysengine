@@ -631,7 +631,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         let mut out = Map::new();
         out.insert(
             "about".into(),
-            json!("Written by `gay bench --update` (scripts/perf.sh --update). x_floor is the case's median time divided by one trivial eval (=>: 1) on the same machine and runtime; that is what the check compares. See docs/performance.md."),
+            json!("Written by `gay bench --update` (just perf --update). x_floor is the case's median time divided by one trivial eval (=>: 1) on the same machine and runtime; that is what the check compares. See docs/performance.md."),
         );
         out.insert(
             "machine".into(),
