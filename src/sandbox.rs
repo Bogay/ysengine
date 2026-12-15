@@ -1,5 +1,5 @@
 //! `gay run --sandboxed [--allow LIST] <dir>`: run a game someone else made
-//! (a game package a launcher downloaded, src/runtime_packs.rs) with nothing
+//! (a game package a launcher downloaded, src/packages/runtime_packs.rs) with nothing
 //! it wasn't given. Like WASI, nothing is allowed by default; the engine
 //! enforces it where effects and backends run, not by trusting what the
 //! game says it needs:
@@ -145,7 +145,7 @@ pub struct Storage {
 impl Storage {
     /// The storage of the game in `game_dir`, under `base` (the player's data
     /// folder's `GAY Engine games/`). `kept`: `game_dir` is a pack the
-    /// engine downloaded and checked (src/runtime_packs.rs), so its verdict
+    /// engine downloaded and checked (src/packages/runtime_packs.rs), so its verdict
     /// and hash are the engine's; any other folder is known by its path, as
     /// anyone could have written a `.gay/` claiming another game's. Fails
     /// when a signed game's key or version doesn't follow what was kept.

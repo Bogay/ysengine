@@ -1,5 +1,5 @@
 # ---- 3d: vectors, matrices, quaternions, cameras and 3D collision ----
-# The same conventions as the engine's 3D commands (src/mesh.rs):
+# The same conventions as the engine's 3D commands (src/render/mesh.rs):
 # right-handed, +Y up, a camera looks down its -Z, depth runs 0..1.
 # Vectors are [x y z]; matrices are 16 numbers in column-major order;
 # quaternions are [x y z w]; rot [x y z] means R = Ry * Rx * Rz.
@@ -119,7 +119,7 @@ defn m4-transpose(m):
   vec: for([r range(4) c range(4)] get(m ((c * 4) + r)))
 
 # The unit sideways axis of a camera facing f; when f is along up, any
-# sideways axis (as the engine picks it in src/mesh.rs look_at).
+# sideways axis (as the engine picks it in src/render/mesh.rs look_at).
 defn m4-impl-side(f up):
   s =: v3-norm(v3-cross(f up))
   =>: if(zero?(v3-len(s)) v3-norm(v3-cross(f if((abs(f.0) < 0.9) [1 0 0] [0 0 1]))) s)

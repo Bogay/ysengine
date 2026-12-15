@@ -153,7 +153,7 @@ defn host-profile-report-of(in id): get(host-status(in id) "profile-report")
 defn host-memory-of(in id): get(host-status(in id) "memory")
 
 # With host-profile-of: each update's times since the profiler was turned
-# on ({"budget-ms" "summary" "spikes" "ticks"}; src/frames.rs).
+# on ({"budget-ms" "summary" "spikes" "ticks"}; src/tools/frames.rs).
 defn host-frames-of(in id): get(host-status(in id) "frames")
 
 # While its profiler is on: the GPU time of the hosting window's latest

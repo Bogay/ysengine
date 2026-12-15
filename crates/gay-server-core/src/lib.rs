@@ -14,12 +14,12 @@
 //! - [`code`]: the app's code as the engine's lint, completion and
 //!   go-to-definition see it (`gay-server lint`, `gay lsp`, the editor).
 
-#[path = "../../../src/load.rs"]
+#[path = "../../../src/data/load.rs"]
 pub mod load;
 #[path = "../../../src/http.rs"]
 #[allow(dead_code)]
 pub mod http;
-/// What src/http.rs needs of src/load_media.rs: the server decodes no
+/// What src/http.rs needs of src/data/load_media.rs: the server decodes no
 /// pictures, so an `"as" "image"` fetch answers that it can't.
 pub mod load_media {
     use crate::load::{Fuzzable, InputKind, LoadError};
@@ -40,7 +40,7 @@ pub mod load_media {
         }
     }
 }
-#[path = "../../../src/auth.rs"]
+#[path = "../../../src/network/auth.rs"]
 #[allow(dead_code)]
 pub mod auth;
 /// The engine's version and format checks: the fetch ask's user agent
@@ -50,16 +50,16 @@ pub mod auth;
 #[allow(dead_code)]
 pub mod version;
 /// What the `package-check` ask needs to read a `.gay` as `gay pkg`
-/// does: its archive, its manifest and its hash (src/package.rs).
-#[path = "../../../src/load_archive.rs"]
+/// does: its archive, its manifest and its hash (src/packages/package.rs).
+#[path = "../../../src/data/load_archive.rs"]
 pub mod load_archive;
-#[path = "../../../src/pack_exports.rs"]
+#[path = "../../../src/packages/pack_exports.rs"]
 #[allow(dead_code)]
 pub mod pack_exports;
-#[path = "../../../src/plugin_manifest.rs"]
+#[path = "../../../src/packages/plugin_manifest.rs"]
 #[allow(dead_code)]
 pub mod plugin_manifest;
-#[path = "../../../src/package.rs"]
+#[path = "../../../src/packages/package.rs"]
 #[allow(dead_code)]
 pub mod package;
 

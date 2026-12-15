@@ -1,8 +1,8 @@
 // `fs` effects in the browser: list, read and write files inside one folder,
 // answered in the next update's input.fs. The engine's module decides
-// everything, with the desktop's own code (src/fs_check.rs through
+// everything, with the desktop's own code (src/data/fs_check.rs through
 // web/engine/src/fs.rs): path checks, user:// routing, the text a write puts
-// down (src/yaml_out.rs), request ids, answers, error texts and what a watch
+// down (src/data/yaml_out.rs), request ids, answers, error texts and what a watch
 // reports. This file only stores files, in three kinds of folder:
 //
 // - ServerFolder: the game's folder through `python3 web/serve.py`, which
@@ -69,16 +69,16 @@ export class Folder {
    *  is in. */
   async run(m, req, r) {
     if (req.op === 'pkg') {
-      // The editor's Packages tool fetches with git and HTTP (src/pkg.rs),
+      // The editor's Packages tool fetches with git and HTTP (src/packages/pkg.rs),
       // which a page can't do.
       throw new Error('pkg: packages change in the desktop editor (gay edit) or with gay pkg');
     }
     if (req.op === 'code') {
-      // The editor's Code tool (src/files.rs `code`): the engine that owns
+      // The editor's Code tool (src/data/files.rs `code`): the engine that owns
       // this folder sets codeIntel (web/engine.js).
       if (!this.codeIntel) throw new Error('code: no code analysis here');
       // "root" (checked by fsCheck: req.user, req.parts) is the folder to
-      // check instead of the game's own (src/files.rs `code`).
+      // check instead of the game's own (src/data/files.rs `code`).
       const base = req.user ? this.user : this;
       if (req.user || req.parts.length) {
         let ok = !!base;
@@ -89,7 +89,7 @@ export class Folder {
       const sub = { list: (parts) => base.list(at(parts)), read: (parts) => base.read(at(parts)) };
       const files = await gameSources(sub);
       // Completing a package address: the game's addresses, as the desktop
-      // lists them (src/files.rs with_addresses).
+      // lists them (src/data/files.rs with_addresses).
       if (r.op === 'complete' && String(r.prefix ?? '').startsWith('pack:') && r.addresses === undefined) {
         const plugins = await packFiles(sub);
         const texts = Object.entries(files).filter(([k]) => k.endsWith('.ys')).map(([, t]) => t);
@@ -97,7 +97,7 @@ export class Folder {
       }
       return this.codeIntel(r, files);
     }
-    // engine://notices.yaml and packages.yaml: the module's own copy, no folder (src/fs_check.rs).
+    // engine://notices.yaml and packages.yaml: the module's own copy, no folder (src/data/fs_check.rs).
     if (req.op === 'engine') return JSON.parse(m.fsEngine(req.as ?? undefined, req.shown));
     const f = req.user ? this.user : this;
     const parts = req.parts;
@@ -163,16 +163,16 @@ export class Folder {
   }
 }
 
-// fs save-as, offer and open-file: the player's own files (src/dialogs.rs on
+// fs save-as, offer and open-file: the player's own files (src/desktop/dialogs.rs on
 // the desktop). The page asks with what it has: a save picker where the
 // browser offers one (else a download), and a file input. They need the
 // user gesture of the click or key press whose update asked, as fullscreen
 // does; web/engine.js puts their answers in a later input.
 
-/** The fs operations that ask the player (src/fs_check.rs DIALOG_OPS). */
+/** The fs operations that ask the player (src/data/fs_check.rs DIALOG_OPS). */
 export const DIALOG_OPS = new Set(['save-as', 'open-file', 'offer']);
 
-/** The largest file an open-file reads (src/dialogs.rs MAX_OPEN). */
+/** The largest file an open-file reads (src/desktop/dialogs.rs MAX_OPEN). */
 export const MAX_OPEN = 64 << 20;
 
 /** Hand the player bytes as a file called name: a save picker where there
@@ -224,7 +224,7 @@ export function pickFile(accept, win = globalThis) {
 }
 
 /** Carry out a checked save-as, offer or open-file (fsCheck's answer req,
- *  for the folder) and answer as src/dialogs.rs does. */
+ *  for the folder) and answer as src/desktop/dialogs.rs does. */
 export async function fileDialog(m, folder, req, win = globalThis) {
   if (req.op === 'open-file') {
     const file = await pickFile(req.accept, win);
@@ -255,7 +255,7 @@ export async function fileDialog(m, folder, req, win = globalThis) {
 }
 
 /** Each plugin's name, plugin.yaml text (or null) and files under its
- *  folder: assets/ at any depth, the data folders' top (src/files.rs
+ *  folder: assets/ at any depth, the data folders' top (src/data/files.rs
  *  pack_files). */
 export async function packFiles(folder) {
   const names = async (parts) => {
@@ -282,7 +282,7 @@ export async function packFiles(folder) {
 }
 
 /** The game's YS files in a folder, {path: text}: main.ys, src/*.ys and
- *  plugins/<name>/*.ys (src/files.rs `code` reads the same). */
+ *  plugins/<name>/*.ys (src/data/files.rs `code` reads the same). */
 export async function gameSources(folder) {
   const out = {};
   const names = async (parts) => {
@@ -311,7 +311,7 @@ export async function gameSources(folder) {
   return out;
 }
 
-/** `watch` requests (src/fs_check.rs Watches, in the engine's module): this
+/** `watch` requests (src/data/fs_check.rs Watches, in the engine's module): this
  *  only reads the files under each watch's paths (a path that is a file, or
  *  the files directly in a folder). The browser can't ask for modification
  *  times everywhere, so a watch keeps the text; the engine polls about once
@@ -511,7 +511,7 @@ export class HandleFolder extends Folder {
   }
 }
 
-/** A file a web export ships (game/files.json, src/bundle.rs): MemoryFolder
+/** A file a web export ships (game/files.json, src/packages/bundle.rs): MemoryFolder
  * fetches it from `url` on its first read and keeps it. `size` is for list. */
 export class Shipped {
   constructor(url, size) {

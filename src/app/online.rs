@@ -208,7 +208,7 @@ impl App {
         }
     }
 
-    /// Online play by rollback (src/rollplay.rs, plan R3): re-run the
+    /// Online play by rollback (src/network/rollplay.rs, plan R3): re-run the
     /// ticks that ran on a wrong guess, settle the ticks every machine has
     /// confirmed, run new ticks on predicted inputs while the window
     /// allows (waiting, as lockstep does, past it), and draw once.

@@ -171,7 +171,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         # data/*.json of a game (its .yaml files go as text in scenes.json), joined into {name: data} the way
-        # src/save.rs reads them (the browser can't list a folder), and
+        # src/data/save.rs reads them (the browser can't list a folder), and
         # scenes/ + prefabs/ + animations/ + tilesets/ + particles/ + vfx/ + lang/ as scenes.json (see game_scenes).
         # The editor game (editor/, for web/edit.html) is served the same way, and so is a game nested
         # in another's folder (games/wickline/machine/, which wickline hosts): any folder under games/.

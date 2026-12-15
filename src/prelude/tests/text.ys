@@ -3,7 +3,7 @@
 text-test-fonts-before =: engine-fonts
 engine-fonts =:: {"test-font": {"ascent": 0.8, "descent": -0.2, "line": 1.25, "missing": 1, "adv": {"a": 0.5, "b": 0.75, " ": 0.25}}, "test-cjk": {"ascent": 0.8, "descent": -0.2, "line": 1.25, "missing": 0.6, "adv": {"a": 0.5, " ": 0.25}, "runs": [[12289, 12290, 0.5], [12353, 12438, 0.9], [19968, 19968, 1], [19969, 19969, 0.8], [19970, 21679, 1]]}}
 text-test-tf =:: {"font": "test-font", "size": 10}
-# test-cjk is like tests/fonts/cjk-test.ttf as src/fonts.rs lists it: runs
+# test-cjk is like tests/fonts/cjk-test.ttf as src/render/fonts.rs lists it: runs
 # 0 and 1 in blocks 48 and 49, run 2 up to block 78, runs 3 and 4 after it.
 engine-fonts =: assoc-in(engine-fonts vector("test-cjk" "blocks") vec(concat(repeat(49 0) repeat(30 2) repeat(6 4))))
 text-test-cjk =:: {"font": "test-cjk", "size": 10}

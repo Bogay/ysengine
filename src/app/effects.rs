@@ -28,7 +28,7 @@ pub fn content_scale(v: &Value) -> Result<f64, String> {
 ///
 /// Asset packs (`"as" "pack"`) are mounted the same way: the ones that came
 /// back, and for a replay the kept copy each answer names
-/// (src/runtime_packs.rs).
+/// (src/packages/runtime_packs.rs).
 pub(crate) fn answer_images(game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: &Value) {
     let packs = std::mem::take(&mut game.http.packs);
     if !packs.is_empty() || input.get("http").is_some() {
@@ -160,7 +160,7 @@ pub(crate) fn apply_effects(
         {
             // Game::update handles saves, App::finish_tick the lobby,
             // launch, pack-forget, ask-close, content-scale, update-again and wake-in (schedule)
-            // and windows (src/desk.rs), and host_after the hosted games.
+            // and windows (src/desktop/desk.rs), and host_after the hosted games.
             // to-host goes to the hosting game (src/host.rs); a game that
             // runs on its own has none, and its messages go nowhere.
         } else if e.get("quit").is_some() {

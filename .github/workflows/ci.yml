@@ -34,7 +34,7 @@ env:
 
 jobs:
   check:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.full) && 240 || 90 }}
     env:
       FULL: ${{ (github.event_name == 'schedule' || inputs.full) && '1' || '' }}

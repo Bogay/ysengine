@@ -1,6 +1,6 @@
 //! `--tls CERT KEY` (or app.yaml `tls: {cert, key}`): HTTPS with rustls,
 //! for small setups. A proxy in front (Caddy, nginx, a tunnel) stays the
-//! usual way. The files are PEM, read by src/load.rs (`tls-pem`).
+//! usual way. The files are PEM, read by src/data/load.rs (`tls-pem`).
 
 use crate::load::{load, Pem};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs1KeyDer, PrivatePkcs8KeyDer, PrivateSec1KeyDer};

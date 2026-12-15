@@ -1,5 +1,5 @@
 // node web/net.test.mjs: web/net.js on the engine's wasm module. The
-// protocol itself is src/netcode.rs, tested by `cargo test` (netcode::); this
+// protocol itself is src/network/netcode.rs, tested by `cargo test` (netcode::); this
 // checks the bridge to it: that the page's calls reach the same code with
 // the same values and get the same answers back. It runs the shared
 // rollback vectors (tests/net/rollback-vectors.yaml, also run by cargo test
@@ -49,7 +49,7 @@ const hello = net.rejoinHello('ws://h/room-1?token=t', 'G', 's3cret', 120);
 check('a rejoin hello', same(hello, { delay: 0, from: 120, game: 'G', login: 'page-login', players: 0, rejoin: 's3cret',
   room: 'room-1', runtime: 'ysc 1', token: 't', type: 'hello', version: net.VERSION }));
 check('the URL login wins', net.rejoinHello('ws://h/r?login=url', 'G', 's', 0).login === 'url');
-// The id of the game's package files, the same as the desktop's (src/pkg.rs
+// The id of the game's package files, the same as the desktop's (src/packages/pkg.rs
 // the_browser_hashes_the_same_text_for_the_lock_id).
 const lock = 'packages: {ui: {source: a, hash: sha256-u}, sfx: {source: b, hash: sha256-s}}';
 const id = await net.packsId(lock);
@@ -96,7 +96,7 @@ const d = net.packInputs(entries, 1, net.DATAGRAM_BYTES);
 check('a datagram', same(net.unpackInputs(net.decode(d)), entries.map(([tick, input]) => ({ input, player: 1, tick, type: 'input' }))));
 check('too big, none', net.packInputs([[1, { text: 'x'.repeat(2000) }]], null, net.DATAGRAM_BYTES) === null);
 
-// The desync check's hash batches (as src/netcode.rs hashes_go_out_in_batches).
+// The desync check's hash batches (as src/network/netcode.rs hashes_go_out_in_batches).
 const b = new net.HashBatch();
 const sent = [];
 for (let t = 1; t <= 25; t++) sent.push(...b.push(t, t * 3, 1, net.HASH_BATCH));
@@ -159,7 +159,7 @@ const joined = lobby.poll();
 check('the lobby hands over the started room', joined?.me === 1 && joined.start.seed === 7);
 check('the input after start stays for the game', same(client.drain(), [{ type: 'input', player: 0, tick: 4, input: {} }]));
 // The lobby's list carries the package id, so the relay leaves out rooms
-// with other packages (src/relay.rs rooms_message).
+// with other packages (src/network/relay.rs rooms_message).
 const listed = [];
 lobby.lister = new net.NetClient({ readyState: 1, send(s) { listed.push(s); }, close() {} });
 lobby.list();

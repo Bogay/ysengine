@@ -6,113 +6,58 @@
 //!   gay token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay replay <game-dir> <FILE>
 //!   gay bundle <game-dir> --out DIR|FILE.zip [--web]
-//!   gay secrets [list] | forget <game-dir|id>   (the secret effect's store; src/secrets.rs)
-//!   gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...   (packages; src/pkg.rs)
+//!   gay secrets [list] | forget <game-dir|id>   (the secret effect's store; src/data/secrets.rs)
+//!   gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...   (packages; src/packages/pkg.rs)
 //!   gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]
 //!   gay test <game-dir> [NAME]
 //!   gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]
 //!   gay bench [--only NAME,..] [--update] [--tolerance PCT] ...
-//!   gay fmt <game-dir|file.ys>... [--check]   (src/fmt.rs)
-//!   gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (src/lint.rs)
-//!   gay lsp [--stdio]   (a language server for editors; src/lsp.rs)
-//!   gay licenses [--self | --web] [--yaml]   (src/licenses.rs)
-//!   gay sbom <game-dir>|--engine [--web]     (src/sbom.rs)
+//!   gay fmt <game-dir|file.ys>... [--check]   (src/tools/fmt.rs)
+//!   gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (src/tools/lint.rs)
+//!   gay lsp [--stdio]   (a language server for editors; src/tools/lsp.rs)
+//!   gay licenses [--self | --web] [--yaml]   (src/packages/licenses.rs)
+//!   gay sbom <game-dir>|--engine [--web]     (src/packages/sbom.rs)
 //!   gay host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
-//!   gay notify-daemon <app-id> [--login]   (Linux: a game's notifications after it closed; src/notify/later.rs)
+//!   gay notify-daemon <app-id> [--login]   (Linux: a game's notifications after it closed; src/desktop/notify/later.rs)
 
+mod render;
+#[allow(unused_imports)]
+pub(crate) use render::{atlas, fonts, sysfont, gpu, draw, mesh, particles_gpu, node, view};
+#[cfg(test)]
+pub(crate) use render::packed;
+mod network;
+#[allow(unused_imports)]
+pub(crate) use network::{net, netcode, relay, wire, wt, rollplay, slots, auth};
+mod packages;
+#[allow(unused_imports)]
+pub(crate) use packages::{package, pkg, packs, pack_check, pack_exports, pack_override, runtime_packs, registry, plugin_manifest, plugin_sources, process_source, web_pkgs, sbom, licenses, bundle};
+mod data;
+#[allow(unused_imports)]
+pub(crate) use data::{load, load_media, load_archive, fs_check, files, save, save_slot, secrets, cache, yaml_fns, yaml_out};
+mod desktop;
+#[allow(unused_imports)]
+pub(crate) use desktop::{window_looks, windowfx, desk, dialogs, clipboard, opener, screen_keyboard, gamepad, notify, keys, audio, audio_rules, crash, platform};
+mod tools;
+#[allow(unused_imports)]
+pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, profiler, memprof, frames, script};
 mod app;
-mod atlas;
-mod audio;
-// Shared with web/engine, which uses the parts the desktop doesn't (to_json, mute, ...).
-#[allow(dead_code)]
-mod audio_rules;
-mod auth;
-mod bench;
-mod bundle;
 mod capabilities;
-mod desk;
-mod fmt;
-mod licenses;
-mod lint;
-mod load;
-mod load_media;
-mod load_archive;
-mod lsp;
-mod clipboard;
-mod cache;
 mod config_keys;
-mod crash;
-mod devtools;
-mod dialogs;
-mod doc;
-mod draw;
-mod editcmd;
-mod files;
-mod frames;
-mod fs_check;
-mod fonts;
-mod sysfont;
 mod game;
-mod gamepad;
-mod gpu;
 mod host;
 mod host_input;
 mod http;
 mod input;
-mod keys;
-mod mesh;
-mod movie;
-mod net;
-mod node;
-mod notify;
-mod opener;
-#[cfg(test)]
-mod packed;
-mod pack_exports;
-mod pack_override;
-mod packs;
-mod package;
-mod pkg;
-mod pack_check;
 mod launch;
-mod runtime_packs;
 mod sandbox;
-mod registry;
-mod netcode;
-mod particles_gpu;
-mod relay;
-mod rollplay;
-mod wire;
-mod wt;
 mod physics;
-mod platform;
-mod plugin_manifest;
-mod plugin_sources;
-mod process_source;
-mod memprof;
-mod profiler;
-mod save;
-mod sbom;
-mod secrets;
-mod save_slot;
-mod slots;
 mod sources;
 #[cfg(test)]
 mod sandbox_tests;
 mod scenes;
-mod screen_keyboard;
-mod script;
-mod testrun;
 mod version;
-mod vfxstrip;
-mod view;
-mod web_pkgs;
-mod window_looks;
-mod windowfx;
-mod yaml_fns;
-mod yaml_out;
 mod ys;
 mod ysc_backend;
 

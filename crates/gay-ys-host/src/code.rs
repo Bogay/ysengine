@@ -26,7 +26,7 @@
 //!   missing final newline, blank lines at the end, and lines longer than
 //!   `max-line` characters when it is given. `gay lint` asks for them.
 //!
-//! The desktop (src/files.rs) and the browser (web/engine) both answer the
+//! The desktop (src/data/files.rs) and the browser (web/engine) both answer the
 //! editor's `{"fs" "code" ...}` requests with [`request`], so both see the
 //! same results. Analyses are cached by file text.
 
@@ -1378,7 +1378,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 problems.push(p.json());
             }
             // The game's own plugins' public names, against the prefixes
-            // the host passes in (src/plugin_manifest.rs `prefixes`).
+            // the host passes in (src/packages/plugin_manifest.rs `prefixes`).
             if let Some(Json::Object(pre)) = req.get("plugin-prefixes") {
                 for (path, text) in sources {
                     let Some((plugin, _)) = path.strip_prefix("plugins/").and_then(|r| r.split_once('/')) else { continue };
@@ -1507,7 +1507,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             let prefix = s("prefix").unwrap_or("");
             let limit = req.get("limit").and_then(Json::as_u64).unwrap_or(40) as usize;
             // A package address (`pack://ui/b`): the caller lists the game's
-            // addresses in "addresses" (src/fs_check.rs `pack_completions`).
+            // addresses in "addresses" (src/data/fs_check.rs `pack_completions`).
             if prefix.starts_with("pack:") {
                 let items: Vec<Json> = req
                     .get("addresses")

@@ -1,6 +1,6 @@
 //! The prelude for src/game/, as the engine's build.rs makes it (without
 //! the `gay doc` guides, which the core never shows), and the
-//! notices src/fs_check.rs embeds: notices.yaml as checked in (this crate
+//! notices src/data/fs_check.rs embeds: notices.yaml as checked in (this crate
 //! only checks that the core builds for wasm32).
 
 #[path = "../../build/prelude.rs"]
