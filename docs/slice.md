@@ -4,6 +4,7 @@
 through a crate, a slab of hillside sliding off, a rock split by a spell. They work on the map
 the [`mesh-make`](3d.md#meshes-made-at-runtime) effect takes, so a result goes straight back
 to the GPU with `mesh-make`, and to the physics world as [hull shapes](prelude/physics.md#bodies).
+A glTF, OBJ or built-in mesh gives that map too: a mesh pick with [`"geometry" true`](3d.md#a-meshs-triangles).
 
 | Function | Gives |
 | --- | --- |
