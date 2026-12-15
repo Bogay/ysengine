@@ -16,7 +16,7 @@
 1621 src/render/mesh.rs
 2987 src/network/net.rs
 1601 src/network/netcode.rs
-1590 src/physics/world.rs
+1590 crates/gay-physics/src/world.rs
 2661 src/packages/pkg.rs
 1813 src/prelude/45-scene.ys
 2013 src/network/relay.rs

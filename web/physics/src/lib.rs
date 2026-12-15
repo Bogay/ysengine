@@ -1,10 +1,8 @@
-//! The engine's physics in the browser: src/physics compiled unchanged, so
+//! The engine's physics in the browser: crates/gay-physics, so
 //! a game's world steps exactly as it does on the desktop. web/engine.js
 //! loads it when a game first returns a `physics` effect.
 
-#[path = "../../../src/physics/mod.rs"]
-#[allow(dead_code)]
-mod physics;
+use gay_physics as physics;
 
 use serde_json::Value;
 use wasm_bindgen::prelude::*;

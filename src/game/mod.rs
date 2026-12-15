@@ -516,7 +516,7 @@ pub struct Game {
     /// The relay's lobby, passed to init as env.lobby (see net::Lobby::env).
     /// Null without a relay.
     pub lobby: Value,
-    /// The Rapier world that `physics` effects build (see src/physics).
+    /// The Rapier world that `physics` effects build (see crates/gay-physics).
     pub physics: Physics,
     /// Physics snapshots that go with the kept states, for time travel.
     physics_history: physics::History,

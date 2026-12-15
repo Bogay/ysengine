@@ -33,6 +33,7 @@ Where things are:
 | `crates/gay-ys-front` | The YS front end: YS to Clojure (a port of YAMLScript's compiler) |
 | `crates/gay-ys` | The YS runtime games run on, native and wasm |
 | `crates/gay-ys-host` | The engine-facing side of ysc (values, packing the view) |
+| `crates/gay-physics` | Rigid-body physics (Rapier 2D and 3D), the same code on the desktop and in the browser (web/physics) |
 | `editor/` | The scene editor, itself a GAY Engine game |
 | `web/` | The browser engine, editor and REPL pages ([web/README.md](web/README.md)) |
 | `relay/cloudflare` | The relay as a Cloudflare Worker |

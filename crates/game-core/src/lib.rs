@@ -53,8 +53,7 @@ mod pack_exports;
 mod pack_override;
 #[path = "../../../src/packages/packs.rs"]
 mod packs;
-#[path = "../../../src/physics/mod.rs"]
-mod physics;
+use gay_physics as physics;
 #[path = "../../../src/desktop/platform.rs"]
 pub mod platform;
 #[path = "../../../src/packages/plugin_manifest.rs"]

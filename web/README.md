@@ -220,7 +220,7 @@ so the page draws at the game's size there and lets the browser scale it up.
 
 ## Physics
 
-`web/physics` builds the engine's physics (`src/physics`, Rapier 2D and 3D) for
+`web/physics` builds the engine's physics (`crates/gay-physics`, Rapier 2D and 3D) for
 `wasm32-unknown-unknown` with the same wasm-bindgen as the renderer. `engine.js`
 loads it the first time a game returns a `physics` effect, steps it before each
 update and applies the effects after, as `src/game/` does. Rapier runs with

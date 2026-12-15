@@ -29,8 +29,6 @@ anyhow = "1"
 bytemuck = { version = "1", features = ["derive"] }
 font8x8 = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "gif"] }
-rapier2d = { version = "0.36", features = ["enhanced-determinism"] }
-rapier3d = { version = "0.36", features = ["enhanced-determinism"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # src/data/load.rs reads a file's maps in their order (`"ordered" true`, #494).
 serde = "1"
@@ -41,4 +39,5 @@ thiserror = "2"
 ttf-parser = "0.25"
 url = "2"
 gay-particles = { path = "../gay-particles" }
+gay-physics = { path = "../gay-physics" }
 gay-ys-host = { path = "../gay-ys-host" }
