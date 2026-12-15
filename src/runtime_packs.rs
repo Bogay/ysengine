@@ -37,11 +37,18 @@ pub fn check(p: crate::http::PackBytes) -> Result<(crate::http::CheckedPack, Val
 static TEST_BASE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
 /// The folder the packs are kept in.
-fn base() -> Option<PathBuf> {
+pub(crate) fn base() -> Option<PathBuf> {
     #[cfg(test)]
     return TEST_BASE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     #[cfg(not(test))]
     return Some(crate::save::user_dir(CACHE)?.parent()?.to_path_buf());
+}
+
+/// Is `dir` a pack the engine keeps (downloaded, checked, its verdict
+/// written by [`keep_game`]), not a folder anyone could have written?
+pub fn is_kept(dir: &Path) -> bool {
+    let (Some(base), Ok(dir)) = (base(), std::fs::canonicalize(dir)) else { return false };
+    std::fs::canonicalize(base).is_ok_and(|b| dir.parent() == Some(b.as_path()))
 }
 
 /// Where the pack with this hash is kept.
@@ -49,10 +56,16 @@ fn kept(hash: &str) -> Option<PathBuf> {
     Some(base()?.join(package::sha256_hex(hash.as_bytes())))
 }
 
+/// The folder of the game package with this hash, if one is kept here
+/// (with the engine's verdict on its signature).
+pub fn kept_game(hash: &str) -> Option<PathBuf> {
+    kept(hash).filter(|d| d.join(package::INDEX).is_file() && d.join(VERDICT).is_file())
+}
+
 /// The most bytes of a game package's index or signature read.
 const MAX_META: u64 = 1 << 20;
 /// Where a kept game package's signature verdict is (beside its index).
-const VERDICT: &str = ".gay/verdict.json";
+pub const VERDICT: &str = ".gay/verdict.json";
 
 /// Keep a game package (src/http.rs `GAME_PACK`): write the response to
 /// disk, unpack it, check it is a whole game whose files match its index
@@ -338,6 +351,10 @@ mod tests {
 
     /// The kept packs' folder for this test run (one for all tests, which
     /// keep packs of their own hashes), and a fresh folder `name` beside it.
+    /// The tests share the kept packs' folder, and one checks it has no
+    /// downloads left over: they take turns.
+    static TURNS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn home(name: &str) -> (PathBuf, PathBuf) {
         let home = std::env::temp_dir().join(format!("gay-runtime-packs-{}", std::process::id()));
         TEST_BASE.lock().unwrap().get_or_insert_with(|| home.join("kept"));
@@ -364,6 +381,7 @@ mod tests {
 
     #[test]
     fn a_game_package_is_kept_from_disk_with_its_verdict() {
+        let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
         let (_, _) = home("x");
         let main: &[u8] = b"!ys-0\ndefn config(): {}\n";
         let (b, hash) = game_gay(&[("main.ys", main), ("assets/cover.png", b"\x89PNG")], None);
@@ -379,6 +397,7 @@ mod tests {
         let dir = kept(&hash).unwrap();
         assert_eq!(std::fs::read(dir.join("main.ys")).unwrap(), main);
         assert!(dir.join(package::INDEX).is_file() && dir.join(VERDICT).is_file());
+        assert!(is_kept(&dir) && !is_kept(&base().unwrap()) && !is_kept(&std::env::temp_dir()));
         // Again: the same folder, nothing left over.
         assert_eq!(keep_game(&mut b.as_slice(), &a, 200)["ok"], true);
         let left: Vec<_> = std::fs::read_dir(base().unwrap()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".part")).collect();
@@ -402,6 +421,7 @@ mod tests {
 
     #[test]
     fn a_signed_game_package_is_verified_by_the_engine() {
+        let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
         let (_, _) = home("y");
         crate::pkg::tests::signing();
         let sign = |id: &'static str| move |hash: &str| crate::pkg::signature_for("farm", Some(&json!({"id": id})), Some("1.2.0"), hash).unwrap();
@@ -423,6 +443,7 @@ mod tests {
 
     #[test]
     fn a_forgotten_pack_goes_once_no_game_uses_it() {
+        let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
         let (home, game) = home("forget");
         let other = home.join("forget-other");
         let (b, hash) = game_gay(&[("main.ys", b"!ys-0\n# forget\n")], None);
@@ -440,6 +461,7 @@ mod tests {
 
     #[test]
     fn a_kept_pack_mounts_and_replays_mount_it_again() {
+        let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
         let (home, game) = home("game");
         std::fs::write(game.join("main.ys"), "!ys-0\n").unwrap();
         let b = gay(&[("assets/hero.png", b"\x89PNG")], "assets");

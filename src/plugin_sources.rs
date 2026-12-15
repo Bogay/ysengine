@@ -236,6 +236,8 @@ pub struct Sources {
     /// Sources this engine can't run that only the desktop's can (a
     /// program, in the browser): their effects say so.
     pub desktop_only: Vec<String>,
+    /// Why no source runs here at all (a sandboxed game), if so.
+    pub off: Option<String>,
     workers: HashMap<String, Worker>,
     /// Calls out: tag -> id.
     calls: HashMap<u64, String>,
@@ -258,6 +260,7 @@ impl Default for Sources {
             mode: Mode::Quiet,
             allowed: Vec::new(),
             desktop_only: Vec::new(),
+            off: None,
             backends: Box::new(gay_ys_host::plugins::source_backend),
             workers: HashMap::new(),
             calls: HashMap::new(),
@@ -410,6 +413,9 @@ impl Sources {
     fn send(&mut self, source: &str, cmd: Cmd) -> Result<(), String> {
         if !self.allowed.iter().any(|a| a == source) {
             return Err(format!("no source {source} (name it in config requires:)"));
+        }
+        if let Some(why) = &self.off {
+            return Err(format!("source {source}: {why}"));
         }
         if !self.workers.contains_key(source) {
             let Some(b) = (self.backends)(source) else {

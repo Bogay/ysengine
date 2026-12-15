@@ -16,6 +16,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   domain's key) and `version`. Without `app-id`, the system's name for a game is now made from its
   `id` (`bogay.dev/farm` → `dev.bogay.farm`); the lint's `app-id-domain` warns when an `app-id`
   starts with another domain. `gay pkg add` refuses a game package.
+- **Launching games**: `{"launch" hash "allow" [..]}` runs a downloaded game package in a process of
+  its own, sandboxed with what `allow` lists (or `"all"`), one at a time per game, ending with the
+  launcher; `input.launched` reports running, exited or failed ([docs/sharing.md](docs/sharing.md#launching-games)).
+- **Sandboxed runs**: `gay run <dir> --sandboxed [--allow ...]` runs a game someone else made with
+  nothing it wasn't given: no sources, a read-only folder, its own storage keyed by its verified
+  signer (first key pinned, versions only go up) or hash, `http` only to `--allow http=HOST` hosts
+  and never to local addresses (by name or as resolved), and `open`, `notify`, the keychain and
+  online play only when allowed ([docs/sharing.md](docs/sharing.md#sandboxed-runs)).
 - **Downloading game packages**: `http` `"as" "pack"` with `"game" true` loads a whole game
   package (up to 512 MB): written to disk as it comes (`input.http-progress` counts it), unpacked a
   file at a time, kept by hash, and its signature verified by the engine (the answer's `signature`

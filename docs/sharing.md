@@ -110,3 +110,65 @@ editor's cartridge tool publishes the open game there with **Publish game** (or
 `{cmd: game-publish, server: https://..., category: game}`): it packs the game as `gay bundle --out`
 does, unsigned, and uploads it. To publish a signed one, `gay bundle --sign` it and upload the file
 (`POST <shelf>/api/carts?category=game` with your API token).
+
+### Sandboxed runs
+
+```bash
+gay run <kept-package-folder> --sandboxed --allow http=api.example.com,notify
+```
+
+`--sandboxed` runs a game someone else made with nothing it wasn't given. Like WASI, nothing is
+allowed by default, and the engine enforces it where effects and backends run, whatever the game's
+`config()` says:
+
+- no sources: neither the game's own programs (process sources) nor the compiled-in plugins'
+  (their effects answer `ok` false);
+- the game's folder takes no writes; `user://` files, save slots and secrets go in a folder of its
+  own in the player's data folder (`GAY Engine games/<key>/`);
+- `http` reaches only the hosts both its config `http` and an `--allow http=HOST` name (repeat
+  `http=` for more), and never this machine or its network (`localhost`, `*.local`, loopback,
+  private and link-local addresses, also when a public name resolves to one), unless
+  `--allow http-local`;
+- `open`, `notify`, the OS keychain for secrets (without it they stay in the game's own file) and
+  online play through a config `relay` only with `--allow open`, `notify`, `secrets`, `net`;
+- `pack-forget` does nothing: kept packages are the launcher's;
+- its config is read once, at the start;
+- files the player picks in a save or open dialog are still the game's to read and write: the
+  dialog is the player's say, as a Flatpak portal is.
+
+`--allow all` lifts every limit but keeps the storage, so a game keeps its saves when a launcher
+stops sandboxing it. The plugins compiled into the engine (spatial, table, nav, ...) still run:
+they are part of the engine. What to allow is the launcher's call; the engine only enforces it.
+
+The storage is keyed by who the game is, as the engine knows it:
+
+- a package whose signature the engine verified when it was downloaded: its signer's DID and `id`,
+  so a new version keeps the saves and a game of the same name from someone else doesn't get them.
+  The first key it was signed with is kept (did:web has no key history, so a domain that changed
+  hands, or a new key, is refused rather than handed the saves), and its version may only go up;
+- an unsigned or unverified package: its hash, so each version starts afresh;
+- any other folder, even one with a `.gay/` folder copied in: its path (only a package the engine
+  downloaded and kept is known by its signature or hash).
+
+### Launching games
+
+A launcher (a game of its own, made with GAY Engine) runs a game package it downloaded with the
+`launch` effect:
+
+```yaml
+fx(s {"launch" "sha256-..." "id" "farm" "allow" ["net" "http=api.example.com"]})
+```
+
+- Only a game package this game loaded with `"as" "pack" "game" true` (kept on this machine, with
+  the engine's verdict on its signature), never a path.
+- It runs as `gay run <kept folder> --sandboxed --allow ...`, in a process of its own; `"allow"`
+  takes the `--allow` words above, or `"all"` for no limits. What to allow, and whether to ask the
+  player first, is the launcher's policy: it has the verified signer in the download's answer.
+- One at a time per game (its signer and `id`, else its hash): launching one that runs answers
+  `{"state" "running" "already" true}`.
+- `input.launched` = `{"farm" {"state" "running"}}` once it starts, then `{"state" "exited" "code"
+  0}`, or `{"state" "failed" "code" n "why" text}` with the end of what it printed to stderr.
+- It ends with the launcher, however the launcher ended: it watches its stdin, which only the
+  launcher holds.
+- A sandboxed game can't launch others, an online game drops it (every machine runs the same
+  update), and replays print `[launch]`. Desktop only.
