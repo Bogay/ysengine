@@ -141,3 +141,26 @@ The storage is keyed by who the game is, as the engine knows it:
 - an unsigned or unverified package: its hash, so each version starts afresh;
 - any other folder, even one with a `.gay/` folder copied in: its path (only a package the engine
   downloaded and kept is known by its signature or hash).
+
+### Launching games
+
+A launcher (a game of its own, made with GAY Engine) runs a game package it downloaded with the
+`launch` effect:
+
+```yaml
+fx(s {"launch" "sha256-..." "id" "farm" "allow" ["net" "http=api.example.com"]})
+```
+
+- Only a game package this game loaded with `"as" "pack" "game" true` (kept on this machine, with
+  the engine's verdict on its signature), never a path.
+- It runs as `gay run <kept folder> --sandboxed --allow ...`, in a process of its own; `"allow"`
+  takes the `--allow` words above, or `"all"` for no limits. What to allow, and whether to ask the
+  player first, is the launcher's policy: it has the verified signer in the download's answer.
+- One at a time per game (its signer and `id`, else its hash): launching one that runs answers
+  `{"state" "running" "already" true}`.
+- `input.launched` = `{"farm" {"state" "running"}}` once it starts, then `{"state" "exited" "code"
+  0}`, or `{"state" "failed" "code" n "why" text}` with the end of what it printed to stderr.
+- It ends with the launcher, however the launcher ended: it watches its stdin, which only the
+  launcher holds.
+- A sandboxed game can't launch others, an online game drops it (every machine runs the same
+  update), and replays print `[launch]`. Desktop only.
