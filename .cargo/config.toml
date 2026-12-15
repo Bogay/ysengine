@@ -1,0 +1,3 @@
+# `cargo xtask ...` runs the repo's own checks (crates/xtask; `just check` calls it).
+[alias]
+xtask = "run --quiet --package xtask --"

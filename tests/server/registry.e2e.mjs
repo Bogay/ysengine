@@ -6,7 +6,7 @@
 // of 32 sevens) to the registry and to pkg.
 // GAY_SERVER and GAY_ENGINE name the binaries (target/release/... by
 // default), WRANGLER the wrangler to run; without them the test says so and
-// passes. scripts/check.sh runs it.
+// passes. cargo xtask check runs it.
 import { spawn, execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';

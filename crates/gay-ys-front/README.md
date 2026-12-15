@@ -110,7 +110,7 @@ and registers the result with [`precompiled`](src/precompiled.rs).)
 
 The crate builds natively and for `wasm32-unknown-unknown`, and needs only the
 `regex` crate. It is a member of the root Cargo workspace (with ysc and
-gay-ys-host), so it shares the engine's Cargo.lock and target/. `scripts/check.sh`
+gay-ys-host), so it shares the engine's Cargo.lock and target/. `cargo xtask check`
 runs its tests.
 
 ## License

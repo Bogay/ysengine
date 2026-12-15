@@ -1,0 +1,71 @@
+//! The repo's own tasks, run with `cargo xtask TASK` (an alias in .cargo/config.toml) or
+//! through the justfile (`just check`). Only the standard library, so it builds in a few
+//! seconds; it runs cargo, node and the other tools as child processes.
+//!
+//!   cargo xtask check [--full] [--base REF]   build, tests, lints; logs in out/check/
+//!   cargo xtask file-sizes [--update]         no code file over its line limit
+
+mod check;
+mod file_sizes;
+mod parse_guard;
+mod server;
+mod steps;
+mod util;
+
+use std::path::Path;
+use std::process::ExitCode;
+
+const USAGE: &str = "\
+cargo xtask TASK [ARGS]  (or just check, just file-sizes)
+
+  check [--full] [--base REF]
+      Check the repo before a push or a merge: build, run the tests, and print one
+      summary line per step; exits 1 if any step failed. Without --full: the build,
+      Rust tests, gay-server apps, web unit tests, and the game tests of what changed
+      since REF (origin/main). --full adds every game's and the editor's tests, Rust
+      tests with debug assertions on (the `checked` profile), each crate on its own,
+      clippy, the parse guard, 30 s of fuzzing per input kind (FUZZ_SECS), Kani, Miri,
+      loom, the keychain, the browser e2e tests and a short desktop + browser physics
+      match. Steps that need something missing (node, Playwright, wrangler, nightly)
+      are reported as `skip`, not as a failure. Logs go to out/check/<step>.log, step
+      times to out/check/timings.tsv.
+
+  file-sizes [--update]
+      No code file (.rs .ys .js .mjs .py .sh, vendored code aside) over 1500 lines,
+      except the ones in scripts/file-sizes.txt, which may not grow past their number.
+      A line there is `LINES PATH` (a file waiting to be split: a small fix may raise
+      it a few lines, said in the pull request) or `LINES PATH  # why` (an exception
+      that reads better whole). --update lowers the numbers to the files' sizes now
+      and drops the files back under the limit.
+";
+
+fn main() -> ExitCode {
+    // The repo root: crates/xtask/../..
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if let Err(e) = std::env::set_current_dir(&root) {
+        eprintln!("xtask: can't enter the repo root {}: {e}", root.display());
+        return ExitCode::FAILURE;
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (task, rest) = match args.split_first() {
+        Some((t, rest)) => (t.as_str(), rest),
+        None => ("help", &[][..]),
+    };
+    let result = match task {
+        "check" => check::run(rest),
+        "file-sizes" => file_sizes::run(rest),
+        "help" | "-h" | "--help" => {
+            print!("{USAGE}");
+            Ok(true)
+        }
+        other => Err(format!("unknown task: {other} (cargo xtask help)")),
+    };
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("xtask: {e}");
+            ExitCode::from(2)
+        }
+    }
+}

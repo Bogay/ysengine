@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Soak test for gay-server (docs/server.md): the leaderboard app under
 steady load for a long time, and its memory must stay flat. Not part of
-scripts/check.sh: a run takes an hour.
+cargo xtask check: a run takes an hour.
 
     scripts/soak-server.py                 # 60 minutes
     scripts/soak-server.py --minutes 10    # a shorter run

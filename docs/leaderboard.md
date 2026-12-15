@@ -203,9 +203,9 @@ node tests/server/server-leaderboard.e2e.mjs                         # the 42 ch
 ```
 
 `e2e.mjs` starts the app on gay-server three times (open boards, a shared key,
-login tokens) and checks every rule over HTTP; `scripts/check.sh` runs it. With
+login tokens) and checks every rule over HTTP; `cargo xtask check` runs it. With
 `WRANGLER=<path>` it runs the build in `dist/` under `wrangler dev` instead, and
-`scripts/check.sh --full` does that when it finds wrangler.
+`cargo xtask check --full` does that when it finds wrangler.
 
 ## Later
 

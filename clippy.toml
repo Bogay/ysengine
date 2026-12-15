@@ -1,13 +1,13 @@
 # Outside input is parsed only in the loader (src/data/load.rs, src/data/load_media.rs,
 # src/data/load_archive.rs),
 # where every kind of input has a fuzz case (crates/fuzz-cases, fuzz/). Calling
-# a parser anywhere else fails `scripts/check.sh --full` (the parse-guard step).
+# a parser anywhere else fails `cargo xtask check --full` (the parse-guard step).
 # JSON the engine wrote itself goes through load::trusted_json. Tests may parse
 # freely: clippy doesn't lint them here.
 #
 # clippy can't see `str::parse::<serde_json::Value>()` or rodio's
 # `Decoder::try_from` (trait impls), and an `allow` attribute switches the
-# lint off: the parse-guard step greps for those too (scripts/check.sh).
+# lint off: the parse-guard step greps for those too (cargo xtask check).
 disallowed-methods = [
     { path = "serde_json::from_str", reason = "parse outside input with src/data/load.rs (fuzzed), or load::trusted_json for JSON the engine wrote" },
     { path = "serde_json::from_slice", reason = "parse outside input with src/data/load.rs (fuzzed), or load::trusted_json for JSON the engine wrote" },

@@ -1,7 +1,7 @@
 //! Small runs of the code around ysc's `unsafe` (the counting allocator,
 //! src/mem.rs, and the VM's register stack, src/vm.rs) and the values they
 //! hold, sized for Miri:
-//! `cargo +nightly miri test -p gay-ys --test miri` (scripts/check.sh --full,
+//! `cargo +nightly miri test -p gay-ys --test miri` (cargo xtask check --full,
 //! `just miri`) checks them for undefined behaviour. They pass as plain
 //! tests too.
 
