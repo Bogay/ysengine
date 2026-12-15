@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Keep source files small enough to read: no code file (.rs .ys .js .mjs .py .sh, vendored
+# code aside) may have more than LIMIT lines, except the ones listed in
+# scripts/file-sizes.txt, which may not grow past the number written there.
+#
+#   scripts/file-sizes.sh            # check; exits 1 on a file over its limit
+#   scripts/file-sizes.sh --update   # lower the listed numbers to the files' sizes now
+#                                    # and drop the entries that are back under LIMIT
+#
+# A file over its limit wants splitting by topic (a folder module in Rust, more numbered
+# files in the prelude), not a bigger number in the list. The list only ever shrinks.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+LIMIT=1500
+list=scripts/file-sizes.txt
+update=0
+case "${1:-}" in
+  --update) update=1 ;;
+  "") ;;
+  -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+  *) echo "unknown argument: $1" >&2; exit 2 ;;
+esac
+
+declare -A allowed=()
+while read -r n path; do
+  [ -z "${n:-}" ] || [ "${n:0:1}" = "#" ] && continue
+  allowed[$path]=$n
+done <"$list"
+
+declare -A size=()
+while read -r n path; do
+  [ "$path" = total ] && continue
+  size[$path]=$n
+done < <(git ls-files -z '*.rs' '*.ys' '*.js' '*.mjs' '*.py' '*.sh' \
+           | grep -zvE '(^|/)vendor/' | xargs -0 wc -l)
+
+if [ $update = 1 ]; then
+  {
+    sed -n '/^#/p' "$list"
+    for path in "${!allowed[@]}"; do
+      n=${size[$path]:-0}
+      [ "$n" -gt $LIMIT ] || continue
+      [ "$n" -lt "${allowed[$path]}" ] || n=${allowed[$path]}
+      echo "$n $path"
+    done | sort -k2
+  } >"$list.new" && mv "$list.new" "$list"
+  echo "updated $list"
+  exit 0
+fi
+
+bad=0
+for path in "${!size[@]}"; do
+  n=${size[$path]}
+  if [ -n "${allowed[$path]:-}" ]; then
+    if [ "$n" -gt "${allowed[$path]}" ]; then
+      echo "$path: $n lines, more than the ${allowed[$path]} allowed in $list: split it rather than raise the number"
+      bad=1
+    fi
+  elif [ "$n" -gt $LIMIT ]; then
+    echo "$path: $n lines, over the $LIMIT-line limit: split it by topic"
+    bad=1
+  fi
+done
+for path in "${!allowed[@]}"; do
+  n=${size[$path]:-0}
+  if [ "$n" -le $LIMIT ]; then
+    echo "$path: $n lines, back under $LIMIT: run scripts/file-sizes.sh --update to drop it from $list"
+    bad=1
+  fi
+done
+[ $bad = 0 ] && echo "every code file is within its limit (${#allowed[@]} older files listed in $list)"
+exit $bad

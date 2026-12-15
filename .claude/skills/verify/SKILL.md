@@ -26,6 +26,14 @@ scripts/check.sh --full    # also every game and the editor, debug-checked Rust 
                            # Miri, browser e2e
 ```
 
+- The first step, `file-sizes`, fails when a code file goes over 1500 lines or one of the
+  older big files in `scripts/file-sizes.txt` grows. Don't raise the number: move the new
+  code, or the part of the file it belongs with, into a file of its own (a folder module
+  such as `src/gpu/` in Rust, another numbered file in `src/prelude/`). After a split, run
+  `scripts/file-sizes.sh --update` so the list shrinks with it.
+- When the change adds a new file, put it where its neighbours by topic are, not at the
+  top of `src/` or `web/`; and keep new features out of the engine core when a YS package
+  or a plugin (`plugins/`, `crates/gay-*`) can carry them.
 - Run it in the background (it takes 6 to 12 minutes, most of it `cargo test`) and keep
   working on step 3 while it runs.
 - Without `--full`, a change under `src/` or `editor/` still runs every game's tests,

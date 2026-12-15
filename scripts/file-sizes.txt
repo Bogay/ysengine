@@ -1,0 +1,25 @@
+# Code files that were over scripts/file-sizes.sh's 1500-line limit when the check came in
+# (2026-12-15), with the most lines each may have. Numbers only go down: split a file rather
+# than raise its number, and run scripts/file-sizes.sh --update after a split.
+2086 crates/gay-table/src/lib.rs
+2464 crates/gay-ys-front/src/yaml.rs
+2156 crates/gay-ys-host/src/code.rs
+3508 crates/gay-ys/src/core.rs
+2123 crates/gay-ys/src/eval.rs
+1793 src/bundle.rs
+2018 src/doc.rs
+6547 src/draw.rs
+5548 src/game.rs
+7281 src/gpu.rs
+1756 src/host.rs
+1935 src/http.rs
+1789 src/load.rs
+3619 src/main.rs
+1621 src/mesh.rs
+2987 src/net.rs
+1601 src/netcode.rs
+1590 src/physics/world.rs
+2661 src/pkg.rs
+1813 src/prelude/45-scene.ys
+2013 src/relay.rs
+3557 web/engine.js
