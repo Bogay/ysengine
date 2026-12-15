@@ -450,7 +450,8 @@ pub fn failed(msg: impl std::fmt::Display) -> Value {
 }
 
 /// Does the allow-list let `url` through? Entries are `host` (any port),
-/// `host:port`, or `*.domain` (any subdomain of it, not the domain itself).
+/// `host:port`, `*.domain` (any subdomain of it, not the domain itself) or
+/// `*` (any host: for a launcher or browser that goes where its player says).
 /// `did:web` lets through one URL on any host: a `did:web` owner's DID
 /// document, `https://<domain>/.well-known/did.json` (a package registry
 /// checks signatures with it).
@@ -469,6 +470,7 @@ pub fn host_allowed(allow: &[String], url: &url::Url) -> bool {
     let port = url.port_or_known_default();
     allow.iter().any(|entry| {
         let entry = entry.trim().to_ascii_lowercase();
+        if entry == "*" { return true; }
         let (name, want_port) = split_port(&entry);
         let port_ok = want_port.is_none() || want_port == port;
         let name_ok = match name.strip_prefix("*.") {

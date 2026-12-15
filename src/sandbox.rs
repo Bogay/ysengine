@@ -323,4 +323,30 @@ mod tests {
         assert_eq!(Storage::of(&game, &base, true).unwrap().key, "hash sha256-b");
         let _ = std::fs::remove_dir_all(&home);
     }
+
+    /// `*` in a sandbox (`--allow http=*`): any public host, still never
+    /// this machine or its network.
+    #[test]
+    fn a_sandboxed_star_still_reaches_no_local_address() {
+        let mut a = Allow::default();
+        a.add("http=*").unwrap();
+        assert_eq!(a.http_hosts(&["*".to_string()]), ["*"]);
+        assert!(a.public_only());
+        let mut h = crate::http::Http::default();
+        h.public_only = a.public_only();
+        let get = |id: &str, url: &str| json!({"http": "get", "id": id, "url": url});
+        h.take(vec![get("lo", "http://127.0.0.1:9/x"), get("lan", "http://192.168.1.2/x"), get("name", "http://localhost:8787/x")], &a.http_hosts(&["*".to_string()]));
+        let mut i = json!({});
+        h.answer(&mut i);
+        for id in ["lo", "lan", "name"] {
+            assert!(i["http"][id]["error"].as_str().unwrap().contains("this machine or its network"), "{id}: {i}");
+        }
+        // Outside a sandbox, "*" is any host and port.
+        let any = ["*".to_string()];
+        for u in ["https://anywhere.example/x.gay", "http://localhost:8787/shelf.json", "http://[::1]:9000/"] {
+            assert!(crate::http::host_allowed(&any, &url::Url::parse(u).unwrap()), "{u}");
+        }
+        // Without http=* in --allow, a config "*" gives nothing.
+        assert!(Allow::default().http_hosts(&["*".to_string()]).is_empty());
+    }
 }

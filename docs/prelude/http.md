@@ -37,6 +37,7 @@ A request to any other host fails without leaving the machine.
 | `localhost:8787` | that host on that port only (443 and 80 count for https and http without a port) |
 | `*.example.com` | any subdomain of `example.com`, not `example.com` itself |
 | `[::1]:9000` | an IPv6 address |
+| `*` | any host: for an app that goes where its player says, such as a launcher that loads a URL typed in. A sandboxed game gets it only with `--allow http=*` (or `all`) |
 
 Redirects are not followed (a 3xx comes back as the answer), so a request
 never ends up on a host the list doesn't name. A URL can't carry a user or

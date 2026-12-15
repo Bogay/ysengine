@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`http: ["*"]` lets requests go to any host**: for an app that goes where its player says,
+  such as a launcher loading a URL typed in. A sandboxed game gets it only with `--allow http=*` or
+  `all` ([docs/prelude/http.md](docs/prelude/http.md#allowed-hosts)).
 - **Games upload files the player picks** (#861): `fs-open-file(id accept "file")` answers a handle
   (`{"name" "file" "size"}`, `fs-file(in id)`) instead of the bytes, and an `http` POST sends it
   with `"file" handle` (the whole body, `http-upload`) or `"multipart" {name value}`
