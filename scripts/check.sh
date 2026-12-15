@@ -64,6 +64,11 @@ skip() {
   results+=("skip  $1: $2")
 }
 
+# --- File sizes ---------------------------------------------------------------
+# No code file over 1500 lines, and the older big ones (scripts/file-sizes.txt) don't
+# grow. A second, so it runs first.
+step file-sizes scripts/file-sizes.sh
+
 # --- Build -------------------------------------------------------------------
 step build cargo build --release
 if [ ! -x target/release/gay ]; then
