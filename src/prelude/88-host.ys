@@ -16,6 +16,13 @@
 defn host-open(id dir opts={}):
   merge: opts hash-map("game" "open" "id" id "dir" dir)
 
+# Open a game package this game downloaded (http "as" "pack" "game" true;
+# `hash` is its answer's "hash") as `id`, paused, sandboxed with only what
+# `allow` lists (["net" "http=api.example.org"], or "all"), as `launch`
+# runs one, but drawn in a viewport here. opts as host-open's.
+defn host-open-pack(id hash allow=nil opts={}):
+  merge: opts hash-map("game" "open" "id" id "pack" hash "allow" allow)
+
 # init it again, with new "scenes"/"prefabs" in opts if given (else the
 # last ones). It stays paused or playing as it was.
 defn host-restart(id opts={}):

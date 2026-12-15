@@ -68,15 +68,21 @@ const MAX_STEPS: usize = 5;
 /// requests (one JSON object per line) on stdin and answering each with one
 /// line on stdout. Anything the game prints goes to stderr.
 pub fn serve_child(mut args: impl Iterator<Item = String>) -> Result<()> {
-    let usage = "usage: gay host <game-dir> [--seed N] [--mute]";
+    let usage = "usage: gay host <game-dir> [--seed N] [--mute] [--sandboxed [--allow LIST]]";
     let dir = PathBuf::from(args.next().context(usage)?);
-    let (mut seed, mut mute) = (1u64, false);
+    let (mut seed, mut mute, mut sandboxed) = (1u64, false, None::<crate::sandbox::Allow>);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--seed" => seed = args.next().context(usage)?.parse()?,
             "--mute" => mute = true,
+            // A game package, or a game a sandboxed game hosts (src/host_pack.rs).
+            "--sandboxed" => sandboxed = Some(sandboxed.unwrap_or_default()),
+            "--allow" => sandboxed.get_or_insert_default().add(&args.next().context(usage)?)?,
             other => bail!("unknown argument {other}\n{usage}"),
         }
+    }
+    if let Some(a) = sandboxed {
+        crate::sandbox::set(a);
     }
     die_with_parent();
     let mut out = protocol_out();
@@ -1227,6 +1233,12 @@ impl Hosts {
         Value::Object(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status(gpu_ms))).collect())
     }
 
+    /// Does a hosted game run from this folder (a kept game package,
+    /// which `pack-forget` keeps till it closes)?
+    pub fn runs_from(&self, dir: &Path) -> bool {
+        self.games.values().any(|h| h.proc.is_some() && h.dir == dir)
+    }
+
     /// Carry out one `game` effect.
     pub fn effect(&mut self, e: &Value) {
         self.used = true;
@@ -1416,7 +1428,13 @@ impl Hosts {
         self.games.remove(id);
         let rel = e.get("dir").and_then(Value::as_str).unwrap_or("");
         let given = e.get("files").is_some_and(|f| !f.is_null());
-        let dir = self.resolve(rel, !given);
+        let from = crate::host_pack::opened(e, self.game_dir.as_deref());
+        let sandbox = from.as_ref().ok().and_then(|o| o.sandbox.clone());
+        let dir = match from {
+            Ok(crate::host_pack::Opened { pack: Some(d), .. }) => Ok(d),
+            Ok(_) => self.resolve(rel, !given),
+            Err(e) => Err(e),
+        };
         let mut h = Host::new(dir.clone().unwrap_or_else(|_| self.root.join("-")), self.wait, e.clone());
         if id == "pack" {
             h.error = Some("game open: the id \"pack\" is kept for pack:// addresses; pick another".into());
@@ -1425,7 +1443,7 @@ impl Hosts {
         } else {
             let seed = e.get("seed").and_then(Value::as_u64).unwrap_or(self.seed);
             let in_memory = e.get("files").and_then(|f| f.get("main.ys")).is_some_and(Value::is_string);
-            match spawn(&h.dir, seed, self.mute, in_memory) {
+            match spawn(&h.dir, seed, self.mute, in_memory, sandbox.as_ref()) {
                 Ok(p) => {
                     h.proc = Some(p);
                     let mut req = json!({"op": "open"});
@@ -1618,7 +1636,7 @@ fn lexical(path: &Path) -> Option<PathBuf> {
 }
 
 /// Start `gay host <dir>` (this same executable).
-fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool) -> Result<Proc> {
+fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool, sandbox: Option<&crate::sandbox::Allow>) -> Result<Proc> {
     if !in_memory && !dir.join("main.ys").is_file() {
         bail!("no game at {} (no main.ys)", dir.display());
     }
@@ -1628,6 +1646,7 @@ fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool) -> Result<Proc> {
     if mute {
         cmd.arg("--mute");
     }
+    cmd.args(crate::host_pack::args(sandbox));
     Proc::new(cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()?)
 }
 

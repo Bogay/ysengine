@@ -155,7 +155,9 @@ The storage is keyed by who the game is, as the engine knows it:
 ### Launching games
 
 A launcher (a game of its own, made with GAY Engine) runs a game package it downloaded with the
-`launch` effect:
+`launch` effect, in a window of its own. To show it inside the launcher's window instead (a hub
+whose worlds are downloaded games, sharing a state with them), host it with `host-open-pack`
+([host](prelude/host.md#games-from-game-packages)): the same sandbox, drawn in a viewport.
 
 ```yaml
 fx(s {"launch" "sha256-..." "id" "farm" "allow" ["net" "http=api.example.com"]})
