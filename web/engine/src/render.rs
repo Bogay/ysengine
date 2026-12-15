@@ -1,4 +1,4 @@
-//! The engine's wgpu renderer in the browser. It compiles src/draw.rs,
+//! The engine's wgpu renderer in the browser. It compiles src/draw/,
 //! src/gpu.rs and src/fonts.rs unchanged and draws the same view commands,
 //! shaders included, on WebGPU or (failing that) WebGL2.
 //!
@@ -380,7 +380,7 @@ impl Renderer {
     /// Answer `pick` effects (a JSON list of `{"pick" [x y] "tag" t}`)
     /// against a view (JSON) at the logical size `width` x `height`: which
     /// draw ids are under each point, as JSON `{t: [id ...]}`, topmost first.
-    /// The same code as the desktop's (src/draw.rs); nothing is drawn.
+    /// The same code as the desktop's (src/draw/); nothing is drawn.
     pub fn pick(&mut self, view: &str, width: u32, height: u32, picks: &str) -> String {
         let view: Vec<Value> = match serde_json::from_str(view) {
             Ok(Value::Array(a)) => a,

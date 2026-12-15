@@ -1,0 +1,371 @@
+//! What the builder asks the renderer for (`Textures`), animation layers on rigs, mesh files without a GPU.
+
+#[allow(unused_imports)]
+use super::*;
+
+/// Looks up (texture id, width, height) for a sprite name.
+pub trait Textures {
+    fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)>;
+    /// Looks up a named region of a sheet's atlas.
+    fn region(&mut self, sheet: &str, _region: &str) -> Result<Region, String> {
+        Err(format!("no atlas assets/{sheet}.atlas.json"))
+    }
+    /// (ascent, line height) of a TTF font for a 1px em, or None if the game
+    /// has no such font.
+    fn font(&mut self, _name: &str) -> Option<(f32, f32)> {
+        None
+    }
+    /// A glyph of a font rasterized at an em size of `em_px` physical pixels,
+    /// grown by `outline_px` physical pixels on every side when that's above
+    /// zero (an outline's shape; the advance is the plain glyph's).
+    fn glyph(&mut self, _font: &str, _c: char, _em_px: f32, _outline_px: f32) -> Option<Glyph> {
+        None
+    }
+    /// Looks up (pipeline index, parameters) for a shader name.
+    fn shader(&mut self, _name: &str) -> Option<(u32, Arc<[ShaderParam]>)> {
+        None
+    }
+    /// Whether shader `id` can draw 2D shapes (`three` false) or meshes
+    /// (true): a shader that reads `world-pos` only works on meshes, and
+    /// the reason when it can't.
+    /// The image names shader `id` reads (`image("name" uv)`), by slot.
+    fn shader_images(&mut self, _id: u32) -> Vec<String> {
+        Vec::new()
+    }
+    fn shader_works(&mut self, _id: u32, _three: bool) -> Result<(), String> {
+        Ok(())
+    }
+    /// The draw commands a `{particles: name ...}` command stands for (its
+    /// name already scoped), from the game's particle systems
+    /// (`gay_particles::Library::expand`) at the renderer's `vfx-quality`.
+    fn particles(&mut self, _cmd: &Value) -> Result<Vec<Value>, String> {
+        Ok(Vec::new())
+    }
+    /// The plan for drawing a `{particles ...}` command (its name already
+    /// scoped) on the GPU, or None to draw it with `particles` on the CPU
+    /// (no GPU particles here, or a system the shader can't take).
+    fn particle_plan(&mut self, _cmd: &Value) -> Option<Result<ParticlePlan, String>> {
+        None
+    }
+    /// What a `{particles ...}` command (its name already scoped) has alive
+    /// now and at `times` (`gay_particles::Library::info`), with `"ms"`, the
+    /// time one evaluation of it took where the renderer can tell: the
+    /// answer to a `{"pick" "particles"}` effect (`host-particles`).
+    fn particle_info(&mut self, _cmd: &Value, _times: &[f64]) -> Result<Value, String> {
+        Err("no particle systems here".into())
+    }
+    /// Looks up (loading it the first time) a 3D mesh: a built-in shape or
+    /// `assets/<name>.glb|.gltf|.obj`.
+    fn mesh(&mut self, _name: &str) -> Result<u32, String> {
+        Err("3D meshes need the GPU renderer".into())
+    }
+    /// The (min, max) model-space bounds of a mesh `mesh()` returned.
+    fn mesh_bounds(&mut self, _mesh: u32) -> Option<([f32; 3], [f32; 3])> {
+        None
+    }
+    /// The image mesh `mesh` (from `mesh()`) brings from its file (its
+    /// materials' base colour textures), drawn when a draw names no
+    /// `texture`: (image name for `sprite`, whether it may repeat).
+    fn mesh_texture(&mut self, _mesh: u32) -> Option<(String, bool)> {
+        None
+    }
+    /// Mesh `mesh` (from `mesh()`) posed at the blend of `layers` of its
+    /// animation clips (at rest without any), with morph target weights
+    /// `morph` set by name, as a mesh id for this frame: an `anim` or
+    /// `morph` mesh draw. With `looping` times wrap around each clip, else
+    /// they stop at its ends.
+    fn posed_mesh(&mut self, _mesh: u32, _layers: &[AnimLayer], _looping: bool, _morph: &[(&str, f32)]) -> Result<u32, String> {
+        Err("animated meshes need the GPU renderer".into())
+    }
+    /// The matrices of the nodes `names` of mesh `mesh` (from `mesh()`),
+    /// posed as `posed_mesh` poses it (at rest without `layers`), in the
+    /// mesh's own space: where `attach` hangs things.
+    fn mesh_nodes(&mut self, _mesh: u32, _layers: Option<&[AnimLayer]>, _looping: bool, _names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
+        Err("3D meshes need the GPU renderer".into())
+    }
+    /// What a `{"pick" "mesh" "mesh" name}` effect (`ask`) answers: the
+    /// mesh's clips and their lengths in seconds, its rest bounds and its
+    /// node and morph target names, `{"anims" {name seconds} "bounds"
+    /// [[x y z] [x y z]] "nodes" [name ...] "morphs" [name ...]}`, and with `"joints" [name ...]` (and `anim`,
+    /// `time`, `loop` as on a draw) those nodes' matrices then.
+    fn mesh_info(&mut self, _ask: &Value) -> Result<Value, String> {
+        Err("3D meshes need the GPU renderer".into())
+    }
+    /// Is canvas `name` (scoped) already drawn at `size` from what `key`
+    /// hashes? Either way it counts as used this frame (`canvas_draw`).
+    fn canvas_fresh(&mut self, _name: &str, _size: (u32, u32), _key: u64) -> bool {
+        true
+    }
+    /// Draw the commands `cmds` (a list) into canvas `name` (scoped) of
+    /// `size` pixels over `background` (linear RGBA), so `sprite(name)` finds
+    /// it, and remember `key` (`canvas_fresh`). Returns what could not be drawn.
+    #[allow(clippy::too_many_arguments)]
+    fn canvas_draw(&mut self, _name: &str, _size: (u32, u32), _background: [f32; 4], _cmds: &Value, _scope: &str, _linear: bool, _key: u64) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// One clip of an animated `mesh` draw (`anim`): its name, the time in it
+/// in seconds, and its share of the pose.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AnimLayer<'a> {
+    pub clip: &'a str,
+    pub time: f32,
+    pub weight: f32,
+    /// This clip's own `loop` in a blend; `None` takes the command's.
+    pub looping: Option<bool>,
+}
+
+/// A `mesh` command's `morph`: `{target weight}`, morph target weights by
+/// name (the file's `extras.targetNames`), each a finite number.
+pub fn mesh_morph<'v, N: Node<'v>>(cmd: N) -> Result<Vec<(std::borrow::Cow<'v, str>, f32)>, String> {
+    let Some(m) = cmd.get("morph") else { return Ok(Vec::new()) };
+    let shape = "mesh morph wants a map of target name to weight";
+    let mut out = Vec::new();
+    for (k, v) in m.entries().ok_or(shape)? {
+        let w = v.as_f64().filter(|w| w.is_finite()).ok_or(shape)?;
+        out.push((k, w as f32));
+    }
+    if out.len() > 256 {
+        return Err("mesh morph: at most 256 targets".into());
+    }
+    Ok(out)
+}
+
+/// The error for `anim` or `morph` on a mesh without a rig.
+pub fn no_rig(layers: &[AnimLayer], morph: &[(&str, f32)]) -> String {
+    if layers.is_empty() && !morph.is_empty() {
+        "morph: this mesh has no morph targets".into()
+    } else {
+        "anim: this mesh has no animations (a glTF file with animations or skins)".into()
+    }
+}
+
+/// A `mesh` command's (or mesh pick's) `loop`: true unless it says false.
+pub fn mesh_looping<'v, N: Node<'v>>(cmd: N) -> Result<bool, String> {
+    match cmd.get("loop") {
+        None => Ok(true),
+        Some(l) => l.as_bool().ok_or_else(|| "mesh loop must be true or false".to_string()),
+    }
+}
+
+/// The clips of a `mesh` command's `anim`: a clip name played at `time`
+/// (seconds, default 0), or a list of `[name time weight loop]` to blend
+/// (the weight defaults to 1, and weights are shared out over their sum;
+/// `loop`, true or false, overrides the command's for that clip).
+pub fn anim_layers<'v, N: Node<'v>>(cmd: N, anim: N) -> Result<Vec<AnimLayer<'v>>, String> {
+    let finite = |v: Option<N>, what: &str, d: f64| match v {
+        None => Ok(d as f32),
+        Some(x) => x.as_f64().filter(|x| x.is_finite()).map(|x| x as f32).ok_or(format!("anim {what} must be a number")),
+    };
+    if let Some(name) = anim.as_str() {
+        return Ok(vec![AnimLayer { clip: name, time: finite(cmd.get("time"), "time", 0.0)?, weight: 1.0, looping: None }]);
+    }
+    let shape = "anim wants a clip name or a list of [name time weight loop]";
+    let items = anim.items().ok_or(shape)?;
+    let mut out = Vec::new();
+    for item in items {
+        let mut parts = item.items().ok_or(shape)?;
+        let clip = parts.next().and_then(N::as_str).ok_or(shape)?;
+        let time = finite(parts.next(), "time", 0.0)?;
+        let weight = finite(parts.next(), "weight", 1.0)?;
+        let looping = match parts.next() {
+            None => None,
+            Some(l) if l.is_null() => None,
+            Some(l) => Some(l.as_bool().ok_or("anim: a clip's loop must be true or false")?),
+        };
+        if parts.next().is_some() || weight < 0.0 {
+            return Err(format!("{shape} (weights 0 or more)"));
+        }
+        out.push(AnimLayer { clip, time, weight, looping });
+    }
+    if out.is_empty() || out.iter().all(|l| l.weight == 0.0) {
+        return Err("anim: a blend needs a clip with a weight over 0".into());
+    }
+    if out.len() > 8 {
+        return Err("anim: at most 8 clips in a blend".into());
+    }
+    Ok(out)
+}
+
+/// `layers` as the rig's own: clips by index, times wrapped around each
+/// clip (or, not `looping`, held at its ends).
+pub fn rig_layers(rig: &crate::mesh::rig::Rig, layers: &[AnimLayer], looping: bool) -> Result<Vec<crate::mesh::rig::Layer>, String> {
+    let mut resolved = Vec::with_capacity(layers.len());
+    for l in layers {
+        let Some(clip) = rig.clip(l.clip) else {
+            let names: Vec<&str> = rig.clips.iter().map(|c| c.name.as_str()).collect();
+            return Err(format!("anim: no clip {:?} (the mesh has {})", l.clip, if names.is_empty() { "none".into() } else { names.join(", ") }));
+        };
+        let d = rig.clips[clip].duration;
+        let time = match (d > 0.0, l.looping.unwrap_or(looping)) {
+            (false, _) => 0.0,
+            (true, true) => l.time.rem_euclid(d),
+            (true, false) => l.time.clamp(0.0, d),
+        };
+        resolved.push(crate::mesh::rig::Layer { clip, time, weight: l.weight });
+    }
+    Ok(resolved)
+}
+
+/// The matrices of nodes `names` of `rig` posed at `layers` (rest without).
+pub fn mesh_node_matrices(rig: &crate::mesh::rig::Rig, layers: Option<&[AnimLayer]>, looping: bool, names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
+    let resolved = match layers {
+        Some(l) => rig_layers(rig, l, looping)?,
+        None => Vec::new(),
+    };
+    let global = rig.globals(&resolved);
+    names
+        .iter()
+        .map(|n| match rig.node(n) {
+            Some(i) => Ok(unscaled(global[i])),
+            None => {
+                let mut known: Vec<&str> = rig.names.iter().map(String::as_str).collect();
+                known.truncate(40);
+                Err(format!("attach: no node {n:?} (nodes: {}{})", known.join(", "), if rig.names.len() > 40 { ", ..." } else { "" }))
+            }
+        })
+        .collect()
+}
+
+/// `m` without its scale (each axis made unit length): where a node is and
+/// how it is turned. Rigs exported from Blender often scale the armature by
+/// 100 (or 0.01) and their bones inherit it; a sword in a hand shouldn't.
+pub(super) fn unscaled(mut m: crate::mesh::Mat4) -> crate::mesh::Mat4 {
+    for c in 0..3 {
+        let len = (m[c * 4] * m[c * 4] + m[c * 4 + 1] * m[c * 4 + 1] + m[c * 4 + 2] * m[c * 4 + 2]).sqrt();
+        if len > 1e-12 {
+            for r in 0..3 {
+                m[c * 4 + r] /= len;
+            }
+        }
+    }
+    m
+}
+
+/// The answer to a mesh pick (`Textures::mesh_info`) for a mesh with rest
+/// `bounds` and, when animated, `rig`.
+pub fn mesh_info_of(rig: Option<&crate::mesh::rig::Rig>, bounds: ([f32; 3], [f32; 3]), ask: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::{json, Value};
+    // Seconds to the microsecond, not f32 noise (0.9583333 not 0.95833331346).
+    let round = |x: f32| (x as f64 * 1e6).round() / 1e6;
+    let anims: serde_json::Map<String, Value> = rig.map(|r| r.clips.iter().map(|c| (c.name.clone(), json!(round(c.duration)))).collect()).unwrap_or_default();
+    let nodes: Vec<&str> = rig.map(|r| r.names.iter().map(String::as_str).collect()).unwrap_or_default();
+    let morphs: Vec<&str> = rig.map(|r| r.morph_names()).unwrap_or_default();
+    let mut out = json!({"anims": anims, "bounds": [bounds.0, bounds.1], "nodes": nodes, "morphs": morphs});
+    if let Some(want) = ask.get("joints") {
+        let names: Vec<&str> = want.as_array().and_then(|a| a.iter().map(Value::as_str).collect()).ok_or("pick mesh joints wants a list of node names")?;
+        let rig = rig.ok_or("pick mesh joints: this mesh has no nodes (a glTF file with animations or skins)")?;
+        let layers = ask.get("anim").map(|a| anim_layers(ask, a)).transpose()?;
+        let ms = mesh_node_matrices(rig, layers.as_deref(), mesh_looping(ask)?, &names)?;
+        let joints: serde_json::Map<String, Value> = names.iter().zip(ms).map(|(n, m)| (n.to_string(), json!(m.map(round)))).collect();
+        out["joints"] = Value::Object(joints);
+    }
+    Ok(out)
+}
+
+/// Mesh files read on the CPU, for where there is no GPU (`gay-engine
+/// test`, a headless run): nothing is drawn, but mesh picks get the same
+/// answers as on the GPU (clips, bounds, nodes, joints) and point picks
+/// find meshes by their rest bounds. `read` gives `assets/<file>`.
+pub struct MeshFiles<'a> {
+    read: Box<AssetRead<'a>>,
+    meshes: Vec<(String, Result<MeshFile, String>)>,
+}
+
+/// Reads `assets/<file>` (`Ok(None)`: still loading).
+pub(super) type AssetRead<'a> = dyn FnMut(&str) -> Result<Option<Vec<u8>>, String> + 'a;
+/// A mesh file's rest bounds, and its rig when it is animated.
+pub(super) type MeshFile = (([f32; 3], [f32; 3]), Option<crate::mesh::rig::Rig>);
+
+impl<'a> MeshFiles<'a> {
+    pub fn new(read: impl FnMut(&str) -> Result<Option<Vec<u8>>, String> + 'a) -> MeshFiles<'a> {
+        MeshFiles { read: Box::new(read), meshes: Vec::new() }
+    }
+
+    /// The meshes of the game in folder `dir`, from its `assets/`.
+    pub fn of_dir(dir: &std::path::Path) -> MeshFiles<'static> {
+        let assets = dir.join("assets");
+        MeshFiles::new(move |f: &str| {
+            let path = assets.join(f);
+            std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
+        })
+    }
+
+    fn loaded(&self, mesh: u32) -> Result<&MeshFile, String> {
+        match self.meshes.get(mesh as usize) {
+            Some((_, r)) => r.as_ref().map_err(Clone::clone),
+            None => Err("no such mesh".into()),
+        }
+    }
+}
+
+impl Textures for MeshFiles<'_> {
+    fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+        None
+    }
+    fn mesh(&mut self, name: &str) -> Result<u32, String> {
+        if let Some(i) = self.meshes.iter().position(|m| m.0 == name) {
+            return self.meshes[i].1.as_ref().map(|_| i as u32).map_err(Clone::clone);
+        }
+        let r = match crate::mesh::builtin(name) {
+            Some(m) => Ok((m.bounds(), None)),
+            None => {
+                let has_ext = ["glb", "gltf", "obj"].iter().any(|e| name.to_ascii_lowercase().ends_with(&format!(".{e}")));
+                let files: Vec<String> = if has_ext { vec![name.to_string()] } else { ["glb", "gltf", "obj"].map(|e| format!("{name}.{e}")).to_vec() };
+                let read = &mut self.read;
+                let mut r = Err(format!("no mesh {name:?}: not built in, and no assets/{}", files.join(" or assets/")));
+                for f in &files {
+                    if read(f).is_err() && !has_ext {
+                        continue;
+                    }
+                    r = match crate::mesh::load_rigged(f, &mut |x: &str| read(x)) {
+                        Ok((m, rig)) => Ok((m.bounds(), rig)),
+                        Err(crate::mesh::LoadError::Pending(p)) => Err(format!("assets/{p} is still loading")),
+                        Err(crate::mesh::LoadError::Bad(e)) => Err(e),
+                    };
+                    break;
+                }
+                r
+            }
+        };
+        self.meshes.push((name.to_string(), r));
+        let i = self.meshes.len() - 1;
+        self.meshes[i].1.as_ref().map(|_| i as u32).map_err(Clone::clone)
+    }
+    fn mesh_bounds(&mut self, mesh: u32) -> Option<([f32; 3], [f32; 3])> {
+        self.loaded(mesh).ok().map(|m| m.0)
+    }
+    fn posed_mesh(&mut self, mesh: u32, layers: &[AnimLayer], looping: bool, morph: &[(&str, f32)]) -> Result<u32, String> {
+        // Checked as the GPU checks it; picked by its rest bounds.
+        match &self.loaded(mesh)?.1 {
+            Some(rig) => {
+                let resolved = rig_layers(rig, layers, looping)?;
+                rig.morph_weights(&resolved, morph).map(|_| mesh)
+            }
+            None => Err(no_rig(layers, morph)),
+        }
+    }
+    fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
+        match &self.loaded(mesh)?.1 {
+            Some(rig) => mesh_node_matrices(rig, layers, looping, names),
+            None => Err("attach: this mesh has no nodes to attach to (a glTF file with animations or skins)".into()),
+        }
+    }
+    fn mesh_info(&mut self, ask: &Value) -> Result<Value, String> {
+        let name = ask.get("mesh").and_then(Value::as_str).ok_or("pick mesh needs mesh: name")?;
+        let id = self.mesh(name)?;
+        let (bounds, rig) = self.loaded(id)?;
+        mesh_info_of(rig.as_ref(), *bounds, ask)
+    }
+}
+
+/// Textures for when there are none: sprites, fonts and meshes are unknown,
+/// so only shapes and bitmap text have a size.
+pub struct NoTextures;
+
+impl Textures for NoTextures {
+    fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+        None
+    }
+}
