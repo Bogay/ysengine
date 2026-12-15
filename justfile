@@ -1,5 +1,6 @@
-# GAY Engine commands. `just` lists them; every recipe also works without just,
-# by running the command it shows (scripts/ or cargo).
+# GAY Engine commands. `just` lists them. A short job is a recipe here (its command is the
+# documentation: copy it to run it without just); a longer one is a script in scripts/
+# that its recipe calls.
 
 bin := "./target/release/gay"
 
@@ -9,9 +10,11 @@ default:
 
 # --- everyday -----------------------------------------------------------------
 
+# With an app's own native plugins when GAY_PLUGINS names its gay-extra crate
+# (scripts/plugins.sh, docs/plugins.md). Other arguments go to cargo.
 # Build the engine (release)
 build *args:
-    scripts/build.sh {{args}}
+    cargo build --release $(scripts/plugins.sh) {{args}}
 
 # Run the Rust tests
 test *args:
@@ -53,9 +56,15 @@ artifact *args:
 
 # --- release ---------------------------------------------------------------------
 
-# Regenerate notices.yaml, the third-party license list builds and bundles ship (--check: fail when stale)
-notices *args:
-    scripts/notices.sh {{args}}
+# Run it where every crate is downloaded (after `just build` and `just web`). GAY_NOTICES_REGEN
+# changes each time, so cargo reruns the build script (build/notices.rs) that writes the file.
+# Regenerate notices.yaml, the third-party license list builds and bundles ship
+notices:
+    GAY_NOTICES_REGEN="$(date +%s%N)" cargo check --quiet --locked
+
+# Fail when notices.yaml is stale: regenerate it, then compare with the committed file
+notices-check: notices
+    @git diff --quiet -- notices.yaml || { echo "notices.yaml was stale: just notices rewrote it; commit that" >&2; exit 1; }
 
 # Prepare a release commit (checks, CHANGELOG, versions, REPL bundle; never tags): just release minor --dry-run
 release *args:
@@ -63,10 +72,11 @@ release *args:
 
 # --- slower checks ----------------------------------------------------------------
 
-# Time every game against the perf baseline (--update rewrites it; docs/performance.md)
-perf *args:
-    scripts/perf.sh {{args}}
-
+# About 2 minutes. Any `gay bench` flag works: --only pong,sparks, --update (re-measure and
+# rewrite perf/baseline-ysc.json), --gpu (GPU ms per frame, shown only), --runs N, --tolerance PCT.
+# Time every game against the perf baseline (docs/performance.md)
+perf *args: build
+    {{bin}} bench {{args}}
 
 # Physics games online in every desktop/browser peer pairing, checked for desyncs
 net-physics *args:
@@ -84,17 +94,29 @@ soak-server *args:
 fuzz *args:
     scripts/fuzz.sh {{args}}
 
-# Kani proofs (ysc's reader escapes): just kani [crate] [harness]
-kani *args:
-    scripts/kani.sh {{args}}
+# Kani proofs beside the code (`#[cfg(kani)] mod proofs`, fuzz/README.md "Proofs"): just kani [crate] [harness]
+kani crate="gay-ys" harness="": kani-setup
+    cargo kani -p {{crate}} --lib {{ if harness == "" { "" } else { "--harness " + harness } }} --output-format terse
 
-# loom on the relay's shared connection count
-loom:
-    scripts/loom.sh
+# Install Kani when it is missing (about 2 minutes)
+[private]
+kani-setup:
+    @cargo kani --version >/dev/null 2>&1 || { cargo install --locked kani-verifier && cargo kani setup; }
 
-# Miri (nightly) on ysc's unsafe allocator and a small program on it
-miri:
-    scripts/miri.sh
+# Builds in target/loom, so --cfg loom doesn't rebuild the main target.
+# loom: the relay's shared state (crates/loom-tests) under every thread interleaving
+loom *args:
+    RUSTFLAGS="--cfg loom" CARGO_TARGET_DIR=target/loom cargo test --release -p gay-loom-tests {{args}}
+
+# crates/gay-ys/tests/miri.rs: ysc's allocator, the VM's register stack and a small program.
+# Miri (nightly): undefined behaviour in ysc's unsafe code (a few minutes)
+miri: miri-setup
+    cargo +nightly miri test -p gay-ys --test miri
+
+# Install nightly with the miri component when it is missing
+[private]
+miri-setup:
+    @rustup run nightly cargo miri --version >/dev/null 2>&1 || { rustup toolchain install nightly --profile minimal --component miri && cargo +nightly miri setup; }
 
 # The leaderboard app on http://localhost:8787 (docs/leaderboard.md)
 leaderboard:

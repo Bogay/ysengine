@@ -33,8 +33,8 @@ Tests read some docs, so keep them in step with the code:
 ## Build and test
 
 The `justfile` is the front door: `just` lists every recipe (build, check, run, shot, web, serve, artifact,
-perf, soak, ...). Each is one call to cargo or a script in `scripts/`, so the commands below
-work without just too.
+perf, soak, ...). A short job is the recipe itself (read it in the justfile to run it without
+just); a longer one is a script in `scripts/` that its recipe calls.
 
 ```bash
 cargo build --release   # just build
@@ -42,7 +42,7 @@ cargo test              # just test
 scripts/check.sh        # just check: everything before a push: build, Rust, web unit and game tests (--full for all)
 scripts/soak.py         # just soak: about an hour: games and the relay keep running, memory stays flat (see docs/performance.md)
 scripts/fuzz.sh         # just fuzz: cargo-fuzz (nightly) on every kind of outside input; a crash found becomes a test (fuzz/README.md)
-scripts/kani.sh         # just kani: Kani proofs beside the code (`#[cfg(kani)] mod proofs`); scripts/miri.sh: Miri on ysc's allocator
+just kani               # Kani proofs beside the code (`#[cfg(kani)] mod proofs`); just miri: Miri on ysc's unsafe code
 ```
 
 The `/verify` skill (`.claude/skills/verify/SKILL.md`) runs `scripts/check.sh` and then shows the change

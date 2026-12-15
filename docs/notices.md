@@ -22,7 +22,7 @@ asset with its name, version, SPDX license, repository and the license files the
 text once, in `texts`). Crates that ship no license file get the standard text from `licenses/`.
 The `native` list is the binary's crates and the editor's fonts; the `web` list is a web
 export's: the `web/engine` and `web/physics` wasm crates and js-yaml. The file is
-generated at release time (`scripts/notices.sh`, run by `scripts/release.sh`; `--check` fails when it
+generated at release time (`just notices`, run by `scripts/release.sh`; `just notices-check` fails when it
 is stale), so `cargo install --git` needs no `cargo metadata`. Every build renders the text lists
 from it (`build/notices.rs`).
 
