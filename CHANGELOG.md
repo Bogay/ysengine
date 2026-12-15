@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Waypost's map window**: in `games/waypost`, M downloads the Map world as a game package and
+  opens it in a window of its own with `launch`; the hub tells it where you are and what you carry,
+  and its 1/2/H move the hub ([docs/games.md](docs/games.md)).
 - **Breaking: `launch` is a `game` effect now**: a game package opens in a window of its own with
   `launch(id hash allow)`, the `{"game" "open" .. "display" "window"}` effect, and reports in
   `input.games.<id>` like a hosted game (`"status"` `"running"`, `"paused"`, `"exited"` or

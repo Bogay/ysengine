@@ -463,6 +463,28 @@ fn worlds_share_the_hubs_globals_through_messages() {
 }
 
 #[test]
+fn the_map_window_hears_of_the_world_and_moves_the_hub() {
+    // M asks for the Map's package; its answer launches it in a window (a
+    // replay only prints that); once it runs it is told the globals and the
+    // world, and its {"go"} moves the hub like a world's door does.
+    let map = |st: Value| json!({"games": {"map": st}});
+    let inputs = vec![
+        press("m"),
+        json!({"http": {"map": {"ok": true, "status": 200, "hash": "sha256-map", "name": "waypost-map"}}}),
+        map(json!({"display": "window", "status": "running"})),
+        map(json!({"display": "window", "status": "running", "messages": [{"go": "cave"}]})),
+        json!({}),
+    ];
+    let s = waypost("map", &inputs);
+    assert_eq!(s["map"], "open", "{s}");
+    assert_eq!(s["world"], "cave");
+    assert_eq!(s["map-told"], json!([s["globals"], "cave"]), "the map heard of the move");
+    let mut gone = inputs.clone();
+    gone.push(map(json!({"display": "window", "status": "exited", "code": 0})));
+    assert!(waypost("map-gone", &gone)["map"].is_null(), "a closed map can open again");
+}
+
+#[test]
 fn a_hosted_games_answers_come_through_the_hosts_input() {
     // A replay (here a shot with input): the hosting game's recorded input
     // carries the hosted game's http answer, which reaches the hosted
