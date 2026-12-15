@@ -245,7 +245,13 @@ fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
 - The answer is `{"ok" true "status" 200 "pack" "farm" "hash" "sha256-..."
   "size" bytes "files" n "game" preview "signature" verdict}`, with no YAML
   data. `game` is the package index's preview (id, title, about, version,
-  engine, requires): anyone can edit it, so show it, but don't trust it.
+  engine, requires, and `wants`: `{"http" [hosts] "net" true}`, what it will
+  ask its sandbox for): anyone can edit it, so show it, but don't trust it.
+- Asked for with its `"hash"`, a game package already kept on this machine is
+  not downloaded again: once its files still match that hash, the answer comes
+  from the kept copy, with `"kept" true` and no `size`, and the signature
+  verdict kept when it was downloaded. So a launcher started again can launch
+  what it downloaded before without the network.
 - `signature` is the engine's own check of `.gay/signature.json`: `{"verified"
   true "did" "did:web:bogay.dev" "id" "bogay.dev/farm" "version" "1.2.0" "key"
   ...}` when it signs these files and the owner's DID document
@@ -259,7 +265,9 @@ fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
   are `pack://farm/...` for the launcher too (a cover picture, say). Running
   it comes later (`gay run --sandboxed`).
 - `{"pack-forget" "sha256-..."}` removes a kept pack: this game stops using
-  it, and its folder goes unless another game running here still uses it.
+  it, and its folder goes unless another game running here still uses it. A
+  game package that a game this one launched still runs from is kept: forget
+  it once that game ended.
 - Desktop only for now: the browser answers `ok` false.
 
 ## Helpers

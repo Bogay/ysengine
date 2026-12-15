@@ -82,9 +82,11 @@ launcher that already has GAY Engine to download and run. Its `.gay/index.yaml` 
 refuses a game package.
 
 The index also copies the game's `id`, `title`, `about`, `version`, `engine` and `requires` from
-its `config()` under `game:`, for a launcher to show before it runs anything. They are a preview:
-the index is outside the hash and the signature, so what a game may do is decided when it runs,
-from its own `config()`.
+its `config()` under `game:`, for a launcher to show before it runs anything, and `wants`: what it
+will ask its sandbox for, `{"http" [hosts] "net" true}` (the hosts its `http` and `servers` name,
+and whether it plays online through a `relay`), so a launcher can say "this game wants net" and
+suggest `--allow` words. They are a preview: the index is outside the hash and the signature, so
+what a game may do is decided when it runs, by what the launcher allows.
 
 Two `config()` keys name a game for packages:
 

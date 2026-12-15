@@ -1087,6 +1087,8 @@ impl App {
                 // Kept packs are the launcher's: a sandboxed game can't remove them.
                 if sandbox::current().is_some_and(|a| !a.all) {
                     println!("[pack-forget] not done: a sandboxed game can't remove kept packs");
+                } else if let Some(hash) = e["pack-forget"].as_str().filter(|h| self.launches.runs_from(h)) {
+                    println!("[pack-forget] not done: {hash} runs a game this one launched; forget it once it ends");
                 } else {
                     runtime_packs::forget(&self.game.dir, e);
                 }
@@ -2700,6 +2702,7 @@ fn main() -> Result<()> {
     launch::watch_parent();
     let _ = http::PACK_CHECK.set(runtime_packs::check);
     let _ = http::GAME_PACK.set(runtime_packs::keep_game);
+    let _ = http::GAME_KEPT.set(runtime_packs::kept_answer);
     let _ = http::PICKED.set(dialogs::picked);
     // Every command that compiles the prelude (load, lint, LSP, doc) skips it.
     game::register_precompiled_prelude();

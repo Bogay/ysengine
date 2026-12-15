@@ -35,6 +35,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   file at a time, kept by hash, and its signature verified by the engine (the answer's `signature`
   verdict, kept and recorded). `{"pack-forget" hash}` removes a kept pack. Desktop only for now
   ([http](docs/prelude/http.md#game-packages)).
+- **Game package follow-ups** (from the Gatehouse launcher example): a game package asked for by
+  its `"hash"` that is kept here already answers from the kept copy (`"kept" true`), so a launcher
+  started again needs no download to launch it; `pack-forget` keeps a package a launched game still
+  runs from; the index preview gains `wants` (`{"http" [hosts] "net" true}`, from the config's
+  `http`, `servers` and `relay`) for a launcher to show before it runs the game.
 - **gay-shelf/1**: one shelf format for launchers and shell games
   ([docs/shelf-format.md](docs/shelf-format.md)): `{"format" "gay-shelf/1" "games" [..]}`, each
   entry a game package or a cartridge (`kind`) with what a launcher shows, optional `includes`

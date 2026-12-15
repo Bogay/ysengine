@@ -278,6 +278,12 @@ pub static GAME_PACK: std::sync::OnceLock<GamePack> = std::sync::OnceLock::new()
 /// A [`GAME_PACK`] function.
 pub type GamePack = fn(&mut dyn std::io::Read, &PackAsk, u16) -> Value;
 
+/// The answer for a game package with the hash it asks for that is kept
+/// on this machine already, without downloading it again
+/// (src/runtime_packs.rs `kept_answer`, set by the desktop binary): None
+/// sends the request as usual.
+pub static GAME_KEPT: std::sync::OnceLock<fn(&PackAsk) -> Option<Value>> = std::sync::OnceLock::new();
+
 /// A game package response larger than this fails.
 pub const MAX_GAME_PACK: u64 = 512 << 20;
 /// Seconds a game package download may take (its default `timeout`).
@@ -968,6 +974,11 @@ fn system_roots<'a>(certs: impl Iterator<Item = &'a [u8]>) -> ureq::tls::RootCer
 /// which also decodes an image).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn send(req: &Request) -> Answer {
+    if let Some(ask) = req.pack.as_ref().filter(|a| a.game && a.hash.is_some())
+        && let Some(v) = GAME_KEPT.get().and_then(|kept| kept(ask))
+    {
+        return v.into();
+    }
     let config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(0)

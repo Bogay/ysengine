@@ -38,6 +38,8 @@ const TAIL: usize = 12;
 struct Running {
     /// The answer's key (the effect's `"id"`, else the hash).
     id: String,
+    /// The kept package it runs from.
+    dir: std::path::PathBuf,
     child: Child,
     /// Held so the game runs: dropping it closes its stdin.
     _stdin: Option<ChildStdin>,
@@ -129,8 +131,16 @@ impl Launches {
         }
         println!("[launch] {id}: started ({})", if a.all { "not sandboxed".to_string() } else { format!("sandboxed, allow [{}]", a.to_arg()) });
         let stdin = child.stdin.take();
-        self.running.insert(who, Running { id: id.to_string(), child, _stdin: stdin, tail });
+        self.running.insert(who, Running { id: id.to_string(), dir, child, _stdin: stdin, tail });
         Ok(Some(json!({"state": "running"})))
+    }
+
+    /// Does a game this launcher started still run from the kept package
+    /// with this hash? (`pack-forget` keeps it until it ends.)
+    pub fn runs_from(&mut self, hash: &str) -> bool {
+        self.poll();
+        let Some(dir) = crate::runtime_packs::kept_game(hash) else { return false };
+        self.running.values().any(|r| r.dir == dir)
     }
 
     /// Notice games that ended. True when one did (an answer waits).
