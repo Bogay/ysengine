@@ -208,6 +208,8 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     // Replays and recordings wait for every answer, so hosted games advance
     // the same way each time; a plain run never stalls on a hosted game.
     hosts.wait = args.cmd == "replay" || args.record.is_some();
+    // Hosted games' own requests go out only in a run, as the game's do.
+    hosts.live = args.cmd == "run";
     if edit_root.is_some() {
         // An editor opens games in the folder it edits (game.files.root).
         hosts.root = game.files.root.clone();

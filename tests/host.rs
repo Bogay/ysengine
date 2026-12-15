@@ -461,3 +461,50 @@ fn worlds_share_the_hubs_globals_through_messages() {
     assert!(hub["world"].is_null());
     assert_eq!(hub["globals"]["items"], json!(["key"]));
 }
+
+#[test]
+fn a_hosted_games_answers_come_through_the_hosts_input() {
+    // A replay (here a shot with input): the hosting game's recorded input
+    // carries the hosted game's http answer, which reaches the hosted
+    // game's next update; nothing is sent.
+    let dir = temp("answers");
+    std::fs::create_dir_all(dir.join("world")).unwrap();
+    std::fs::write(
+        dir.join("world/main.ys"),
+        "!ys-0\ndefn config()::\n  http:\n  - api.example.org\n\n\
+         defn init(env):\n  fx:\n    hash-map()\n    hash-map(\"http\" \"get\" \"id\" \"hi\" \"url\" \"https://api.example.org/hi\")\n\n\
+         defn update(s in):\n  a =: http-answer(in \"hi\")\n  if a:\n    then: fx(s to-host(get(a \"text\")))\n    else: s\n\n\
+         defn view(s): vector()\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("main.ys"),
+        "!ys-0\ndefn init(env):\n  fx:\n    hash-map(\"got\" vector())\n    host-open(\"w\" \"world\")\n    host-play(\"w\")\n\n\
+         defn update(s in):\n  assoc(s \"got\" concat(s.got host-messages-of(in \"w\")))\n\n\
+         defn view(s):\n  vector:\n    host-viewport(\"w\" [0 0 10 10])\n",
+    )
+    .unwrap();
+    let answer = json!({"games": {"w": {"status": "playing", "tick": 1, "config": {}, "answers": {"http": {"hi": {"ok": true, "status": 200, "text": "hello"}}}}}});
+    let mut rec = json!({"seed": 1}).to_string() + "\n{}\n" + &answer.to_string() + "\n";
+    for _ in 0..4 {
+        rec += "{}\n";
+    }
+    std::fs::write(dir.join("in.jsonl"), rec).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
+        .current_dir(&dir)
+        .arg("shot")
+        .arg(&dir)
+        .arg("--input")
+        .arg(dir.join("in.jsonl"))
+        .arg("--out")
+        .arg(dir.join("shot.png"))
+        .arg("--state")
+        .arg(dir.join("state.json"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(out.status.success(), "{err}");
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("state.json")).unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(state["got"], json!(["hello"]), "{err}");
+}
