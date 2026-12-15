@@ -46,6 +46,12 @@ scripts/check.sh --full     # also every game and the editor, clippy and the bro
 `out/check/`. Steps that need something missing (node, Playwright) say `skip`. The
 full run takes about 12 minutes in a cloud container; run it before a merge.
 
+Its first step, `scripts/file-sizes.sh`, keeps code files under 1500 lines. The bigger
+ones are listed in `scripts/file-sizes.txt`. Most are waiting to be split and may not grow:
+split one by topic (a folder module in Rust, another numbered file in the prelude) and run
+`scripts/file-sizes.sh --update`. A few are exceptions with a reason on their line (one
+parser, say); their number may go up when the pull request says why.
+
 Then look at the change working, not only the tests: `gay shot` for pixels without a
 display, a window under `xvfb-run` on a machine without one, or the browser through
 `python3 web/serve.py`. Agents working in this repo use the `/verify` skill
