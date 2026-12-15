@@ -2,7 +2,7 @@
 name = "gay-engine-web"
 version = "0.4.0"
 edition = "2024"
-description = "GAY Engine in the browser: the YS runtime (gay-ys-front + ysc) and the wgpu renderer (src/render/gpu/, src/render/draw/), as one wasm module"
+description = "GAY Engine in the browser: the YS runtime (gay-ys-front + ysc) and the wgpu renderer (crates/gay-render/src/gpu/, crates/gay-render/src/draw/), as one wasm module"
 license = "MIT"
 publish = false
 
@@ -39,7 +39,7 @@ thiserror = "2"
 url = "2"
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "webgpu", "webgl"] }
 # wgpu's naga, with the GLSL front end and the WGSL back end for
-# defshader-glsl (src/render/shader_glsl.rs).
+# defshader-glsl (crates/gay-render/src/shader_glsl.rs).
 naga = { version = "30", features = ["glsl-in", "wgsl-out"] }
 # Pinned: scripts/build-web.sh installs the wasm-bindgen CLI of this version.
 wasm-bindgen = "=0.2.130"
@@ -48,6 +48,7 @@ web-sys = { version = "0.3", features = ["HtmlCanvasElement", "console"] }
 js-sys = "0.3"
 gay-particles = { path = "../../crates/gay-particles" }
 gay-formats = { path = "../../crates/gay-formats", features = ["media", "archive"] }
+gay-render = { path = "../../crates/gay-render" }
 gay-ys-host = { path = "../../crates/gay-ys-host" }
 # Without ysc's json-order (serde_json's preserve_order), as on the desktop:
 # Cargo would turn it on for the whole module, and the renderer, its

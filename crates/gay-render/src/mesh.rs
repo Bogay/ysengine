@@ -1,7 +1,7 @@
 //! 3D meshes and the math the 3D pass needs: loading OBJ and glTF files
 //! into one indexed triangle list, built-in shapes, and the camera and
-//! model matrices. Pure Rust, no GPU: src/render/gpu/ uploads what this makes,
-//! and web/engine compiles this file unchanged.
+//! model matrices. Pure Rust, no GPU: gpu/ uploads what this makes, on the
+//! desktop and in the browser alike.
 //!
 //! Conventions (the prelude's `68-3d.ys` follows the same ones):
 //! - right-handed, +Y up; a camera looks down its -Z; depth runs 0..1.
@@ -39,7 +39,7 @@ pub struct MeshData {
 }
 
 /// A glTF file's base colour images, still encoded (PNG or JPEG bytes:
-/// src/render/gpu/ decodes them through `load_media`).
+/// crates/gay-render/src/gpu/ decodes them through `load_media`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MeshImages {
     pub images: Vec<Vec<u8>>,
@@ -375,7 +375,7 @@ pub struct Camera {
     pub far: f32,
     /// Orthographic, showing this many world units vertically.
     pub ortho: Option<f32>,
-    /// `fog: {color near far}` (parsed by src/render/draw/, which reads colours).
+    /// `fog: {color near far}` (parsed by crates/gay-render/src/draw/, which reads colours).
     pub fog: Option<Fog>,
 }
 
@@ -517,7 +517,7 @@ pub fn sun_shadow_view(cam: &Camera, aspect: f32, dir: [f32; 3], s: &Shadows) ->
 }
 
 /// Most point lights one 3D scene lights per pixel: the size of the 3D
-/// shader's light array (src/render/gpu/). More are fine; the nearest to the
+/// shader's light array (crates/gay-render/src/gpu/). More are fine; the nearest to the
 /// camera are used (`nearest_points`).
 pub const MAX_POINT_LIGHTS: usize = 8;
 
@@ -879,7 +879,7 @@ struct Prim {
 }
 
 /// One morph target of a primitive: offsets per vertex.
-pub(crate) type MorphTarget = (Vec<[f32; 3]>, Option<Vec<[f32; 3]>>);
+pub type MorphTarget = (Vec<[f32; 3]>, Option<Vec<[f32; 3]>>);
 
 /// Most morph targets a primitive may have, so a hostile file can't make
 /// posing slow.
@@ -1187,7 +1187,7 @@ pub fn parse_gltf(bytes: &[u8], dir: &str, read: Read) -> Result<MeshData, LoadE
 }
 
 /// `parse_gltf`, with the file's rig when it has skins or animations
-/// (src/render/rig.rs); then the triangles are the rig at rest, skinned.
+/// (crates/gay-render/src/rig.rs); then the triangles are the rig at rest, skinned.
 pub fn parse_gltf_rigged(bytes: &[u8], dir: &str, read: Read) -> Result<(MeshData, Option<rig::Rig>), LoadError> {
     let bad = LoadError::Bad;
     let (json, bin): (&[u8], Option<&[u8]>) = if bytes.starts_with(b"glTF") {

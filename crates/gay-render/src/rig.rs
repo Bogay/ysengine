@@ -1,9 +1,9 @@
 //! Animated glTF meshes: a file's node tree, skins and animation clips, and
 //! the triangles they make at some time of one clip or a blend of several
 //! (`Rig::pose`). Skinning runs on the CPU, so every renderer (desktop,
-//! WebGPU, WebGL2) draws a posed mesh like any other mesh; src/render/gpu/ keeps
+//! WebGPU, WebGL2) draws a posed mesh like any other mesh; crates/gay-render/src/gpu/ keeps
 //! the posed meshes of a frame. Pure Rust, compiled into web/engine and the
-//! other crates that include src/render/mesh.rs, as its child module.
+//! other crates that include crates/gay-render/src/mesh.rs, as its child module.
 //!
 //! What is read: node translation/rotation/scale (or matrix) as the rest
 //! pose, `skins` (joints and inverse bind matrices) with JOINTS_0 and
@@ -712,7 +712,7 @@ fn add_mesh(g: &Gltf, rig: &mut Rig, mi: usize, node: usize, skin: Option<usize>
 /// For tests: a .glb with one triangle skinned to two joints (joint 1 a
 /// child of joint 0, one unit up), an animation turning joint 1 a quarter
 /// turn about z over one second, and one moving joint 0 up by 2.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn rigged() -> Vec<u8> {
     use serde_json::json;
     let mut bin = Vec::new();
@@ -769,7 +769,7 @@ pub fn rigged() -> Vec<u8> {
 /// For tests: a .glb with one triangle whose morph target "Up" moves its
 /// first corner 1 along z (default weight 0.5), and a clip "rise" moving that
 /// weight from 0 to 1 over a second.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn morphed() -> Vec<u8> {
     use serde_json::json;
     let mut bin = Vec::new();
@@ -799,7 +799,7 @@ pub fn morphed() -> Vec<u8> {
 }
 
 /// A .glb file of `json` and the binary chunk `bin`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn glb(json: &serde_json::Value, bin: Vec<u8>) -> Vec<u8> {
     let j = serde_json::to_vec(json).unwrap();
     let pad = |mut v: Vec<u8>, b: u8| {

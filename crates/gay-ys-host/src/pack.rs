@@ -1,5 +1,5 @@
 //! Pack a ysc value into the bytes the browser's renderer reads in place
-//! (the format is in src/render/packed.rs). It holds what `gay_ys::value::to_json`
+//! (the format is in crates/gay-render/src/packed.rs). It holds what `gay_ys::value::to_json`
 //! would make of the value, without building JSON: strings, keywords and
 //! symbols are strings, vectors, lists and sets are lists, map keys are
 //! strings (others printed), and what has no JSON is null.

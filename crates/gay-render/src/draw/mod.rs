@@ -1,5 +1,5 @@
 //! Turn view() draw commands into textured triangle batches. Commands are
-//! read through `Node` (src/render/node.rs): JSON, or on the desktop ysc's own
+//! read through `Node` (crates/gay-render/src/node.rs): JSON, or on the desktop ysc's own
 //! values (src/render/view.rs), so a ysc view is drawn without becoming JSON.
 //!
 //! Commands (one map each; coordinates in logical pixels, origin top-left):
@@ -41,7 +41,7 @@
 //!   {light3d: true, pos: [x y z], color, range: 5, energy: 1}  (a point light)
 //!   camera3d's `fog: {color, near, far}`: linear fog by distance
 //!   {mesh: "name", pos: [x y z], rot, scale, color, unlit: true, matrix}
-//!     3D, see src/render/mesh.rs. 2D commands before the first 3D command draw
+//!     3D, see crates/gay-render/src/mesh.rs. 2D commands before the first 3D command draw
 //!     behind the 3D scene; the ones after it draw on top (a HUD).
 //!   {viewport: id, rect: [x y w h], camera: {x y zoom}, camera3d, input}
 //!     a hosted game's last view (src/host.rs), fitted into the rect.
@@ -115,7 +115,7 @@ pub struct Vertex {
 /// The name of the built-in `post` step that makes bright parts glow.
 pub const BLOOM: &str = "bloom";
 
-/// The shader id `posts` holds for the built-in bloom step (src/render/gpu/
+/// The shader id `posts` holds for the built-in bloom step (crates/gay-render/src/gpu/
 /// `bloom_pass`): params 0 threshold, 1 strength, 2 radius. Built-in post
 /// steps take ids from the top, so they never meet a defshader's.
 pub const BLOOM_POST: u32 = u32::MAX;
@@ -179,7 +179,7 @@ pub struct Batch {
     pub linear: bool,
     /// How the batch mixes with what is under it (`blend:`).
     pub blend: Blend,
-    /// Particles the GPU works out (src/render/particles_gpu.rs) instead of
+    /// Particles the GPU works out (crates/gay-render/src/particles_gpu.rs) instead of
     /// `verts`, which is then empty.
     pub particles: Option<Box<ParticleDraw>>,
     /// Lit by this entry of `Builder::lights` (drawn in a lit group), or
@@ -201,7 +201,7 @@ pub const IMAGE_SLOTS: usize = 4;
 pub type Post = (u32, [f32; MAX_PARAMS], [u32; IMAGE_SLOTS]);
 
 /// Most `light2d` lights one frame can have: the size of the renderer's
-/// light array (src/render/gpu/). Lights past it are left out, with a message.
+/// light array (crates/gay-render/src/gpu/). Lights past it are left out, with a message.
 pub const MAX_LIGHTS: usize = 128;
 
 /// A `light2d` command, in logical canvas pixels after group transforms
@@ -228,7 +228,7 @@ pub struct Light2d {
 }
 
 /// Most occluder edges one frame can have (the renderer's edge texture,
-/// src/render/gpu/). Edges past it are left out, with a message.
+/// crates/gay-render/src/gpu/). Edges past it are left out, with a message.
 pub const MAX_EDGES: usize = 4096;
 
 /// The lights of one lit group (`group` with `ambient`): what it draws is

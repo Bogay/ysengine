@@ -6,7 +6,7 @@
 # Fonts with more than 1024 characters (CJK, say) list ASCII and Latin-1 in
 # "adv" and the rest as "runs" [[first last advance] ...]: sorted ranges of
 # code points that share one advance, and "blocks" to find them by
-# 256-character block (src/render/fonts.rs).
+# 256-character block (crates/gay-render/src/fonts.rs).
 engine-fonts =:: {}
 
 # The metrics for opts' "font", or nil for the built-in 8px bitmap font.
@@ -26,7 +26,7 @@ defn text-impl-split-lines(text):
   split: str(text) "\n"
 
 # The advance of code point n in a big font's runs, or nil. Only the runs
-# from blocks[k] to blocks[k + 1] can hold n (k = n / 256, src/render/fonts.rs), so
+# from blocks[k] to blocks[k + 1] can hold n (k = n / 256, crates/gay-render/src/fonts.rs), so
 # the binary search is over a run or two.
 defn text-impl-run-adv(m n):
   runs blocks =: vector(get(m "runs") get(m "blocks"))
@@ -66,7 +66,7 @@ defn text-impl-missing(m c):
 
 # The cell of a CJK character a font lacks, per em: 1 for wide ones (Han,
 # kana, Hangul, CJK punctuation, fullwidth forms), 0.5 for halfwidth katakana
-# and Hangul, nil for the rest. src/render/fonts.rs cell_advance has the same table.
+# and Hangul, nil for the rest. crates/gay-render/src/fonts.rs cell_advance has the same table.
 defn text-impl-cell(n):
   cond:
     (n < 4352): nil

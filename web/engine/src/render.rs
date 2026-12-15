@@ -1,5 +1,5 @@
-//! The engine's wgpu renderer in the browser. It compiles src/render/draw/,
-//! src/render/gpu/ and src/render/fonts.rs unchanged and draws the same view commands,
+//! The engine's wgpu renderer in the browser. It compiles crates/gay-render/src/draw/,
+//! crates/gay-render/src/gpu/ and crates/gay-render/src/fonts.rs unchanged and draws the same view commands,
 //! shaders included, on WebGPU or (failing that) WebGL2.
 //!
 //! The page owns asset loading: the renderer asks for `assets/<file>` with
@@ -39,7 +39,7 @@ impl gpu::Assets for WebAssets {
     }
 }
 
-/// A font file's metrics per 1px em (src/render/fonts.rs `metrics`), as JSON
+/// A font file's metrics per 1px em (crates/gay-render/src/fonts.rs `metrics`), as JSON
 /// text: what the page hands the prelude as `engine-fonts`, the same numbers
 /// the desktop gives it.
 #[wasm_bindgen(js_name = fontMetrics)]
@@ -48,7 +48,7 @@ pub fn font_metrics(bytes: Vec<u8>) -> Result<String, JsError> {
     Ok(fonts::metrics(&font.0).to_string())
 }
 
-/// A packed view's commands (src/render/packed.rs) as the JSON text of a list,
+/// A packed view's commands (crates/gay-render/src/packed.rs) as the JSON text of a list,
 /// for the page's code that reads a view (hosted games' viewports).
 #[wasm_bindgen(js_name = unpackView)]
 pub fn unpack_view(bytes: &[u8]) -> String {
@@ -237,7 +237,7 @@ impl Renderer {
     }
 
     /// Work `{particles ...}` out on the GPU where the shader can take the
-    /// system (src/render/particles_gpu.rs), else on the CPU.
+    /// system (crates/gay-render/src/particles_gpu.rs), else on the CPU.
     #[wasm_bindgen(js_name = setGpuParticles)]
     pub fn set_gpu_particles(&mut self, on: bool) {
         self.gpu.gpu_particles = on;
@@ -262,7 +262,7 @@ impl Renderer {
         self.files.0.borrow_mut().have.insert(file.to_string(), None);
     }
 
-    /// A `mesh-make` or `mesh-free` effect (src/render/gpu/ `mesh_effect`), as JSON.
+    /// A `mesh-make` or `mesh-free` effect (crates/gay-render/src/gpu/ `mesh_effect`), as JSON.
     #[wasm_bindgen(js_name = meshEffect)]
     pub fn mesh_effect(&mut self, effect_json: &str) {
         match crate::load::load::<crate::load::Json>(effect_json.as_bytes()) {
@@ -370,7 +370,7 @@ impl Renderer {
     /// The game's font fallback lists, as JSON `{font: [fallback ...]}`
     /// (config `fonts` entries like `{name: mono, fallback: [huninn]}`): a
     /// character a font lacks comes from the first of them that has it,
-    /// as on the desktop (src/render/gpu/ set_font_fallbacks).
+    /// as on the desktop (crates/gay-render/src/gpu/ set_font_fallbacks).
     #[wasm_bindgen(js_name = setFontFallbacks)]
     pub fn set_font_fallbacks(&mut self, json: &str) {
         let f: fonts::Fallbacks = serde_json::from_str(json).unwrap_or_default();
@@ -380,7 +380,7 @@ impl Renderer {
     /// Answer `pick` effects (a JSON list of `{"pick" [x y] "tag" t}`)
     /// against a view (JSON) at the logical size `width` x `height`: which
     /// draw ids are under each point, as JSON `{t: [id ...]}`, topmost first.
-    /// The same code as the desktop's (src/render/draw/); nothing is drawn.
+    /// The same code as the desktop's (crates/gay-render/src/draw/); nothing is drawn.
     pub fn pick(&mut self, view: &str, width: u32, height: u32, picks: &str) -> String {
         let view: Vec<Value> = match serde_json::from_str(view) {
             Ok(Value::Array(a)) => a,
@@ -394,7 +394,7 @@ impl Renderer {
         self.gpu.pick(&view, (width.max(1), height.max(1)), &picks).to_string()
     }
 
-    /// `pick` for a packed view (src/render/packed.rs), as the runtime (runtime.rs) hands it over.
+    /// `pick` for a packed view (crates/gay-render/src/packed.rs), as the runtime (runtime.rs) hands it over.
     #[wasm_bindgen(js_name = pickPacked)]
     pub fn pick_packed(&mut self, view: &[u8], width: u32, height: u32, picks: &str) -> String {
         let picks: Vec<Value> = match serde_json::from_str(picks) {
@@ -593,7 +593,7 @@ impl Renderer {
         self.draw(&view, width, height, target_width, target_height, background, time, overlay)
     }
 
-    /// `render` for a packed view (src/render/packed.rs), as the runtime (runtime.rs) hands it over:
+    /// `render` for a packed view (crates/gay-render/src/packed.rs), as the runtime (runtime.rs) hands it over:
     /// the commands are read in place, with no JSON on the way.
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = renderPacked)]

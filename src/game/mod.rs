@@ -157,7 +157,7 @@ pub struct Config {
     /// set). None: fixed seats, the default.
     pub open_seats: Option<usize>,
     /// `fonts` entries like `{name: mono, fallback: [huninn]}`: the fonts
-    /// that draw what a font lacks (src/render/fonts.rs fallbacks).
+    /// that draw what a font lacks (crates/gay-render/src/fonts.rs fallbacks).
     pub font_fallbacks: crate::fonts::Fallbacks,
 }
 

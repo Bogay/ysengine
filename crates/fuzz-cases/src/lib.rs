@@ -16,17 +16,9 @@
 
 pub use gay_formats::load;
 pub use gay_formats::load_media;
-#[path = "../../../src/render/node.rs"]
-#[allow(dead_code)]
-mod node;
-#[path = "../../../src/render/atlas.rs"]
-mod atlas;
-#[path = "../../../src/render/mesh.rs"]
-#[allow(dead_code)]
-mod mesh;
-#[path = "../../../src/render/fonts.rs"]
-#[allow(dead_code)]
-mod fonts;
+use gay_render::atlas;
+use gay_render::mesh;
+use gay_render::fonts;
 use gay_formats::auth;
 use gay_formats::relay;
 use gay_formats::version;

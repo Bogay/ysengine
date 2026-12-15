@@ -1530,6 +1530,7 @@ dependencies = [
  "gay-formats",
  "gay-particles",
  "gay-physics",
+ "gay-render",
  "gay-server-core",
  "gay-ys-front",
  "gay-ys-host",
@@ -1620,6 +1621,7 @@ dependencies = [
  "gay-guest",
  "gay-guest-abi",
  "gay-particles",
+ "gay-render",
  "gay-wasm",
  "gay-ys-front",
  "gay-ys-host",
@@ -1699,6 +1701,23 @@ version = "0.4.0"
 dependencies = [
  "gay-ys",
  "serde_json",
+]
+
+[[package]]
+name = "gay-render"
+version = "0.4.0"
+dependencies = [
+ "ab_glyph",
+ "anyhow",
+ "bytemuck",
+ "font8x8",
+ "gay-formats",
+ "gay-particles",
+ "image",
+ "naga",
+ "pollster",
+ "serde_json",
+ "wgpu",
 ]
 
 [[package]]

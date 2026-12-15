@@ -271,7 +271,7 @@ fn run_tree(o: &Opts, floor: &mut Vec<f64>) -> Result<f64> {
 }
 
 /// The particle cases: one `{particles ...}` command a frame, worked out
-/// (crates/gay-particles) and drawn into batches (src/render/draw/), no GPU. About
+/// (crates/gay-particles) and drawn into batches (crates/gay-render/src/draw/), no GPU. About
 /// `rate` x 1 s live particles, as circles or as rotated sprites with noise.
 /// The big ones show how far the CPU path stretches (VFX on the GPU, plan
 /// item P1).
@@ -288,7 +288,7 @@ const PARTICLES: [(&str, f64, bool); 4] = [
 /// (JSON values), `batch` reads those back into vertices (`Builder`). Their
 /// sum is about the case's own number, which times the three together as a
 /// game's frame runs them. `gpu` is what the CPU does for the same frame when
-/// the GPU works the particles out (src/render/particles_gpu.rs): the plan and the
+/// the GPU works the particles out (crates/gay-render/src/particles_gpu.rs): the plan and the
 /// program, whatever the particle count.
 const PARTICLE_STAGES: [&str; 4] = ["maths", "commands", "batch", "gpu"];
 

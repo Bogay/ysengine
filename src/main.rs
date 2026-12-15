@@ -24,9 +24,11 @@
 
 mod render;
 #[allow(unused_imports)]
-pub(crate) use render::{atlas, fonts, sysfont, gpu, draw, mesh, particles_gpu, node, view};
+pub(crate) use render::{sysfont, view};
+#[allow(unused_imports)]
+pub(crate) use gay_render::{atlas, draw, fonts, gpu, host_input, mesh, node, particles_gpu};
 #[cfg(test)]
-pub(crate) use render::packed;
+pub(crate) use gay_render::packed;
 mod network;
 #[allow(unused_imports)]
 pub(crate) use network::{net, wt, rollplay};
@@ -48,7 +50,6 @@ mod app;
 mod capabilities;
 mod game;
 mod host;
-mod host_input;
 mod http;
 mod input;
 mod launch;

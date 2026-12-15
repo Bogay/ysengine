@@ -1,6 +1,6 @@
 //! Hosted games' geometry and input routing for web/host.js: where a
-//! view's `viewport` commands land (src/render/draw/) and what a hosted game gets
-//! of its host's input (src/host_input.rs), the same code as the desktop's.
+//! view's `viewport` commands land (crates/gay-render/src/draw/) and what a hosted game gets
+//! of its host's input (crates/gay-render/src/host_input.rs), the same code as the desktop's.
 //!
 //! Everything crosses as JSON text the page wrote itself. A placement is
 //! `{id rect outer game input camera3d view3d}`, as `draw::Placement`.
@@ -80,7 +80,7 @@ pub fn host_viewports(view: &str, shapes_json: &str) -> String {
     }
 }
 
-/// draw::viewports of a packed view (src/render/packed.rs), without unpacking it.
+/// draw::viewports of a packed view (crates/gay-render/src/packed.rs), without unpacking it.
 #[wasm_bindgen(js_name = hostViewportsPacked)]
 pub fn host_viewports_packed(view: &[u8], shapes_json: &str) -> String {
     placements(draw::viewports(packed::commands(view), &shapes(shapes_json)))

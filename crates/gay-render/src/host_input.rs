@@ -1,6 +1,6 @@
 //! What a hosted game gets of its host's input (src/host.rs), and the shape
-//! of a whole input map. Plain functions of JSON input maps, compiled into
-//! the browser's engine module too (web/engine/src/host.rs), so a hosted
+//! of a whole input map. Plain functions of JSON input maps, used by the
+//! browser's engine module too (web/engine/src/host.rs), so a hosted
 //! game sees the same input on the page as on the desktop.
 
 use crate::draw::Placement;

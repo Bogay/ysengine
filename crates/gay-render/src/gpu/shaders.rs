@@ -235,7 +235,6 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
 
 /// Check WGSL with naga before handing it to wgpu (which panics on bad shaders).
 pub(super) fn validate_wgsl(src: &str) -> Result<(), String> {
-    use wgpu::naga;
     let module = naga::front::wgsl::parse_str(src).map_err(|e| e.emit_to_string(src))?;
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
         .validate(&module)

@@ -1,6 +1,6 @@
 // node web/font-list.test.mjs: the config's `fonts` list in the page
 // (web/engine.js fontList): which fonts it loads and each entry's fallback
-// list, as src/render/fonts.rs fallbacks reads them (#507).
+// list, as crates/gay-render/src/fonts.rs fallbacks reads them (#507).
 import { fontList } from './engine.js';
 
 let failed = 0;
