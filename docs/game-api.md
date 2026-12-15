@@ -67,7 +67,9 @@ another device, and [cart](plugins/cart.md) plays a [cartridge](cartridges.md) l
 defn config()::
   title: My Game
   about: 'Arrow keys move.' # optional: a sentence or two on the game, shown in game lists (the browser studio's)
-  app-id: dev.example.mygame # optional: the system's name for the game, which its notifications come from (see Notifications)
+  id: example.dev/mygame # optional: the game's full name, <domain>/<name>; signs its game package (docs/sharing.md#game-packages)
+  version: "1.0.0"   # optional: the game's own version, for game packages
+  app-id: dev.example.mygame # optional: the system's name for the game, which its notifications come from (see Notifications); made from id when not given
   width: 640         # logical canvas size; the window letterboxes to keep the aspect ratio
   height: 480
   tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse/pad press)
@@ -592,8 +594,12 @@ Where it is shown:
 
 The system knows the game by `app-id` in `config`, a reverse-DNS name such as
 `dev.example.farm` (letters, digits and `-` in parts joined by dots, at most 128 characters).
-Without one it is `gay-engine.game.` and the title in lowercase with dashes (a title with no
-ASCII letters or digits gets a hash of it instead). Pick one before the first release and
+Without one it comes from the game's `id`: the domain backwards, then the name, with `_` and
+`.` in it as `-` (`id: bogay.github.io/my_farm` is `io.github.bogay.my-farm`). Without either it
+is `gay-engine.game.` and the title in lowercase with dashes (a title with no
+ASCII letters or digits gets a hash of it instead). Give `app-id` only when the made one won't
+do; the lint's `app-id-domain` warns when it doesn't start with the `id`'s domain backwards (a
+fork that changed `id` but not `app-id`). Pick one before the first release and
 keep it: Windows files the player's notification setting under it, and a macOS bundle's
 `CFBundleIdentifier` is it, so macOS asks the player again when it changes.
 

@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Game packages**: `gay bundle <game> --out FILE.gay [--sign]` packs the game alone, without
+  an engine, as one `.gay` whose index says `kind: game` and previews its `id`, `title`, `about`,
+  `version`, `engine` and `requires`, for launchers ([docs/sharing.md](docs/sharing.md#game-packages)).
+  New `config()` keys `id` (`<domain>/<name>`, the game's full name; `--sign` signs with its
+  domain's key) and `version`. Without `app-id`, the system's name for a game is now made from its
+  `id` (`bogay.dev/farm` → `dev.bogay.farm`); the lint's `app-id-domain` warns when an `app-id`
+  starts with another domain. `gay pkg add` refuses a game package.
+
 - **Cartridges**: a scene and every file it uses as one `.gay`, loaded and played while a game
   runs ([docs/cartridges.md](docs/cartridges.md)). The editor's cartridge tool (Tool menu, or
   `{cmd: cart-pack}`) packs one; `http` with `"as" "pack"` loads an asset pack from a URL

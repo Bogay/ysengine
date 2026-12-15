@@ -66,12 +66,16 @@ const ASK_TIMEOUT: Duration = Duration::from_secs(30);
 /// The longest `app-id`: a Windows AppUserModelID is at most 129 characters.
 pub const MAX_APP_ID: usize = 128;
 
-/// The game's `app-id`, or one made from its title (`gay-engine.game.farm`
-/// for "Farm"). A good one is a reverse-DNS name: letters, digits, `-` and
-/// dots between them, like `dev.example.farm`; a bad one is warned about and
-/// replaced by the made one.
-pub fn app_id(given: Option<&Value>, title: &str, warn: &mut dyn FnMut(String)) -> String {
+/// The game's `app-id`; without one, the one its `id` gives
+/// (`bogay.dev/farm`: `dev.bogay.farm`, see [`from_id`]); without either,
+/// one made from its title (`gay-engine.game.farm` for "Farm"). A good one
+/// is a reverse-DNS name: letters, digits, `-` and dots between them, like
+/// `dev.example.farm`; a bad one is warned about and replaced by the made one.
+pub fn app_id(given: Option<&Value>, id: Option<&str>, title: &str, warn: &mut dyn FnMut(String)) -> String {
     let made = || {
+        if let Some(a) = id.and_then(from_id) {
+            return a;
+        }
         let mut slug = String::new();
         for c in title.chars() {
             if c.is_ascii_alphanumeric() {
@@ -103,6 +107,18 @@ pub fn fnv(s: &str) -> u64 {
         h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
     }
     h
+}
+
+/// The `app-id` a game's `id` (`<domain>/<name>`) gives: the domain's
+/// labels backwards, then the name, with `_` and `.` in it as `-`:
+/// `bogay.github.io/my_farm` is `io.github.bogay.my-farm`. None for an id
+/// that isn't one, or a result too long.
+pub fn from_id(id: &str) -> Option<String> {
+    let (domain, name) = crate::plugin_manifest::parse_id(id).ok()?;
+    let mut parts: Vec<String> = domain.split('.').rev().map(str::to_string).collect();
+    parts.push(name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect());
+    let a = parts.join(".");
+    valid_app_id(&a).then_some(a)
 }
 
 fn valid_app_id(s: &str) -> bool {
@@ -555,7 +571,7 @@ mod tests {
     #[test]
     fn app_ids() {
         let mut warned = Vec::new();
-        let mut id = |v: Value, title: &str| app_id(Some(&v), title, &mut |w| warned.push(w));
+        let mut id = |v: Value, title: &str| app_id(Some(&v), None, title, &mut |w| warned.push(w));
         assert_eq!(id(Value::Null, "Farm Days!"), "gay-engine.game.farm-days");
         let farm = id(Value::Null, "農場");
         assert!(farm.starts_with("gay-engine.game.g") && farm.len() == "gay-engine.game.g".len() + 8 && valid_app_id(&farm), "{farm}");
@@ -565,6 +581,21 @@ mod tests {
             assert_eq!(id(bad, "Farm"), "gay-engine.game.farm");
         }
         assert_eq!(warned.len(), 6);
+    }
+
+    /// Without `app-id`, a game's `id` gives one; `app-id` still wins, and
+    /// an id that isn't one falls back to the title.
+    #[test]
+    fn app_ids_from_ids() {
+        let mut warned = Vec::new();
+        let mut w = |w: String| warned.push(w);
+        assert_eq!(app_id(None, Some("bogay.dev/farm"), "Farm", &mut w), "dev.bogay.farm");
+        assert_eq!(app_id(None, Some("bogay.github.io/my_farm.v2"), "Farm", &mut w), "io.github.bogay.my-farm-v2");
+        assert_eq!(app_id(Some(&json!("dev.example.farm")), Some("bogay.dev/farm"), "Farm", &mut w), "dev.example.farm");
+        assert_eq!(app_id(None, Some("farm"), "Farm", &mut w), "gay-engine.game.farm");
+        assert_eq!(app_id(Some(&json!("bad")), Some("bogay.dev/farm"), "Farm", &mut w), "dev.bogay.farm");
+        assert_eq!(warned.len(), 1);
+        assert_eq!(from_id("my-studio.dev/1945").as_deref(), Some("dev.my-studio.1945"));
     }
 
     #[test]

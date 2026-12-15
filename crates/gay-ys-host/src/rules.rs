@@ -302,6 +302,14 @@ pub const RULES: &[Rule] = &[
         explain: "`defn config()::` with `widht: 640` is ignored when the game runs (the engine warns then). The lint finds it before, with the nearest key it knows. Only a `config()` that returns a literal map is checked, and only where the host knows the keys (`gay lint`, the LSP and the desktop editor).",
     },
     Rule {
+        id: "app-id-domain",
+        group: "engine",
+        kind: "engine",
+        level: None,
+        summary: "config `app-id` doesn't start with the game's `id` domain backwards",
+        explain: "Without `app-id`, a game's `id: bogay.dev/farm` gives `dev.bogay.farm`. One written out may change the name part (when the made one won't do), but starting with another domain usually means a fork changed `id` and kept the old `app-id`, so the system takes both games for one: their notifications mix and macOS bundles clash. Change or drop `app-id`; when it is meant (a game that changed hands but keeps its system name), allow it on that line. Only for a `config()` that returns a literal map.",
+    },
+    Rule {
         id: "unused-plugin",
         group: "engine",
         kind: "engine",

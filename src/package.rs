@@ -428,6 +428,18 @@ pub const INDEX_FORMAT: u64 = 1;
 /// The zip comment that tells a `.gay` from a renamed zip.
 pub const GAY_COMMENT: &str = "gay-package 1";
 
+/// The index `kind` of a game package (`gay bundle --out FILE.gay`): a
+/// whole game, not a plugin. Plugin kinds are in plugin.yaml; this one is
+/// only in the index, since a game has no plugin.yaml.
+pub const GAME_KIND: &str = "game";
+
+/// The `kind` an index (`text`) gives, if it parses and has one.
+pub fn index_kind(text: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(text).ok()?;
+    let v = crate::load::load::<crate::load::Yaml>(text).ok()?.0;
+    v.get("kind").and_then(Value::as_str).map(str::to_string)
+}
+
 /// The SHA-256 of `b` in hex, as the index lists each file's.
 pub fn sha256_hex(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
