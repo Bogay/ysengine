@@ -57,9 +57,13 @@ struct Launched {
 
 impl Launched {
     fn start(display: &str, dir: &std::path::Path) -> Launched {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_gay"))
-            .arg("run")
-            .arg(dir)
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_gay"));
+        cmd.arg("run").arg(dir);
+        Launched::spawn(cmd, display)
+    }
+
+    fn spawn(mut cmd: Command, display: &str) -> Launched {
+        let mut child = cmd
             .env("DISPLAY", display)
             .env_remove("WAYLAND_DISPLAY")
             .env("GAY_LAUNCHED", "1")
@@ -172,4 +176,101 @@ fn a_launched_game_answers_its_launcher_on_stdin() {
     drop(g.stdin.take());
     assert!(g.ended(20).is_some_and(|s| s.success()), "stdin closed ends it");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Serve `body` at every path on a free local port, for `n` requests.
+fn serve(body: Vec<u8>, n: usize) -> u16 {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in l.incoming().take(n) {
+            let Ok(mut s) = s else { continue };
+            let mut buf = [0u8; 4096];
+            let _ = std::io::Read::read(&mut s, &mut buf);
+            let _ = write!(s, "HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
+            let _ = s.write_all(&body);
+        }
+    });
+    port
+}
+
+/// A hub that downloads the echo game as a package, opens it in a window
+/// with `launch`, sends it a message and keeps what comes back.
+fn hub(port: u16) -> String {
+    format!(
+        r##"!ys-0
+
+defn config()::
+  title: Hub
+  width: 64
+  height: 64
+  tick-rate: 60
+  http:
+  - localhost:{port}
+
+defn init(env):
+  fx:
+    hash-map("got" [] "sent" false "status" nil)
+    hash-map("http" "get" "id" "w" "url" "http://localhost:{port}/world.gay" "as" "pack" "name" "world" "game" true)
+
+defn update(s in):
+  a =: get(get(in "http" hash-map()) "w")
+  st =: host-status(in "w")
+  s1 =: assoc(s "got" concat(get(s "got") host-messages-of(in "w")) "status" get(st "status") "display" get(st "display"))
+  cond:
+    (a && get(a "ok")): fx(s1 launch("w" get(a "hash")))
+    a: assoc(s1 "error" get(a "error"))
+    ((get(st "status") == "running") && not(get(s1 "sent"))): fx(assoc(s1 "sent" true) host-send("w" "ping"))
+    else: s1
+
+defn view(s):
+  vector:
+    hash-map("rect" [0 0 8 8] "color" "#fff")
+"##
+    )
+}
+
+#[test]
+fn a_hub_launches_a_game_package_in_a_window_and_messages_it() {
+    let Some(x) = xvfb() else {
+        eprintln!("skipped: no Xvfb");
+        return;
+    };
+    let tmp = std::env::temp_dir().join(format!("gay-window-hub-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(tmp.join("world")).unwrap();
+    std::fs::create_dir_all(tmp.join("hub")).unwrap();
+    std::fs::write(tmp.join("world/main.ys"), GAME).unwrap();
+    let st = Command::new(env!("CARGO_BIN_EXE_gay"))
+        .arg("bundle")
+        .arg(tmp.join("world"))
+        .arg("--out")
+        .arg(tmp.join("world.gay"))
+        .output()
+        .unwrap();
+    assert!(st.status.success(), "{}", String::from_utf8_lossy(&st.stderr));
+    let port = serve(std::fs::read(tmp.join("world.gay")).unwrap(), 4);
+    std::fs::write(tmp.join("hub/main.ys"), hub(port)).unwrap();
+
+    // The hub is itself a launched game, so the test can read its state.
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gay"));
+    cmd.arg("run").arg(tmp.join("hub")).env("XDG_DATA_HOME", tmp.join("data")).env("HOME", &tmp);
+    let mut h = Launched::spawn(cmd, &x.1);
+    let mut last = Value::Null;
+    for _ in 0..120 {
+        h.ask(json!({"op": "state"}));
+        if let Some(r) = h.reply("state", 2) {
+            last = r["state"].clone();
+            assert!(last.get("error").is_none(), "{last}");
+            if last["got"].as_array().is_some_and(|g| !g.is_empty()) {
+                break;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    assert_eq!(last["got"], json!([{"echo": "ping"}]), "{last}");
+    assert_eq!((last["display"].as_str(), last["status"].as_str()), (Some("window"), Some("running")), "{last}");
+    h.ask(json!({"op": "close"}));
+    assert!(h.ended(20).is_some_and(|s| s.success()));
+    let _ = std::fs::remove_dir_all(&tmp);
 }

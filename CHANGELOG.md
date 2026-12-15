@@ -9,9 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
-- **Launched games answer their launcher**: a game started with `launch` reads requests on its
-  stdin (a message for its `from-host`, pause, play, its state, close) and sends its `to-host`
-  messages back; the launcher's effects for them come next
+- **Breaking: `launch` is a `game` effect now**: a game package opens in a window of its own with
+  `launch(id hash allow)`, the `{"game" "open" .. "display" "window"}` effect, and reports in
+  `input.games.<id>` like a hosted game (`"status"` `"running"`, `"paused"`, `"exited"` or
+  `"failed"`, with `"code"` and `"error"`). `host-send`, `host-pause`, `host-play`, `host-state` and
+  `host-close` reach it, and its `to-host` messages come back as `host-messages-of`. The `{"launch"
+  hash}` effect and `input.launched` are gone: use `launch(id hash allow)` and `host-status(in id)`
   ([docs/sharing.md](docs/sharing.md#launching-games)).
 - **Game packages in the browser**: `http` `"as" "pack" "game" true` now works in the browser too.
   The package is checked as on the desktop, its signature verified against its signer's DID

@@ -18,10 +18,17 @@ defn host-open(id dir opts={}):
 
 # Open a game package this game downloaded (http "as" "pack" "game" true;
 # `hash` is its answer's "hash") as `id`, paused, sandboxed with only what
-# `allow` lists (["net" "http=api.example.org"], or "all"), as `launch`
-# runs one, but drawn in a viewport here. opts as host-open's.
+# `allow` lists (["net" "http=api.example.org"], or "all"), drawn in a
+# viewport here. opts as host-open's.
 defn host-open-pack(id hash allow=nil opts={}):
   merge: opts hash-map("game" "open" "id" id "pack" hash "allow" allow)
+
+# The same, in a window of its own: it keeps its own clock and input, and
+# runs until it quits or this game ends. host-send, host-pause, host-play,
+# host-state and host-close reach it; input.games has its "status"
+# ("running" "paused" "exited" "failed"), "messages" and "state".
+defn launch(id hash allow=nil opts={}):
+  merge: opts hash-map("game" "open" "id" id "pack" hash "allow" allow "display" "window")
 
 # init it again, with new "scenes"/"prefabs" in opts if given (else the
 # last ones). It stays paused or playing as it was.

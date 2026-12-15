@@ -757,6 +757,8 @@ pub struct Hosts {
     /// The renderer's GPU ms per frame as `sync` last saw it: None before
     /// a frame, Some(None) when the GPU can't time frames.
     gpu_ms: Option<Option<f64>>,
+    /// Games in windows of their own (`"display" "window"`, src/launch.rs).
+    pub windows: crate::launch::Launches,
 }
 
 struct Host {
@@ -1221,6 +1223,7 @@ impl Hosts {
             mounted: BTreeMap::new(),
             merged: None,
             gpu_ms: None,
+            windows: Default::default(),
         }
     }
 
@@ -1239,7 +1242,7 @@ impl Hosts {
     /// since its last input: a turn-based host takes an update to see it.
     pub fn answered(&mut self) -> bool {
         self.poll();
-        self.games.values().any(|h| h.news)
+        self.games.values().any(|h| h.news) || self.windows.poll()
     }
 
     /// Whether a hosted game has a request not answered yet. Unlike
@@ -1256,13 +1259,15 @@ impl Hosts {
             h.news = false;
         }
         let gpu_ms = self.gpu_ms;
-        Value::Object(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status(gpu_ms))).collect())
+        let mut all = self.windows.status();
+        all.extend(self.games.iter_mut().map(|(id, h)| (id.clone(), h.status(gpu_ms))));
+        Value::Object(all)
     }
 
     /// Does a hosted game run from this folder (a kept game package,
     /// which `pack-forget` keeps till it closes)?
-    pub fn runs_from(&self, dir: &Path) -> bool {
-        self.games.values().any(|h| h.proc.is_some() && h.dir == dir)
+    pub fn runs_from(&mut self, dir: &Path) -> bool {
+        self.games.values().any(|h| h.proc.is_some() && h.dir == dir) || self.windows.runs_from(dir)
     }
 
     /// Carry out one `game` effect.
@@ -1273,7 +1278,12 @@ impl Hosts {
             eprintln!("[host] a game effect needs an id: {e}");
             return;
         };
+        if self.windows.takes(&id, e) {
+            self.games.remove(&id);
+            return self.windows.effect(self.game_dir.as_deref(), &id, e, self.live);
+        }
         if what == "open" {
+            self.windows.effect(None, &id, &json!({"game": "close"}), true);
             self.open(&id, e);
             return;
         }
