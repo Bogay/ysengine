@@ -707,7 +707,7 @@ defn export-paths():
 [`website`](../website/) is the project's own website: a home page, and this
 repo's `docs/` and README as pages. `content/docs` and `public/docs` link to `docs/`, so the
 pages and their pictures are the docs as they are on the branch; links between docs become
-links between pages, and links to other files of the repo go to GitHub. `scripts/check.sh`
+links between pages, and links to other files of the repo go to GitHub. `cargo xtask check`
 exports it, so a doc that links to a missing page fails the check. Its `wrangler.toml` puts the
 exported folder on Cloudflare as static assets only, with no Worker script:
 `gay-server export website`, then `npx wrangler deploy` in `website`.
@@ -848,7 +848,7 @@ A test of `scheduled(event)` has `scheduled: {cron, time}` instead of `request`;
 - `reply`: `status`, `headers` (the ones listed; one of a header's values is enough), and
   `json`, `text` or `html`. A `json` map must match exactly. `later` checks the effects the
   reply left for after it (a list; each matches with the keys it lists, as `answers`' `ask` does).
-- Each test runs in a fresh isolate. `scripts/check.sh` runs the tests of every
+- Each test runs in a fresh isolate. `cargo xtask check` runs the tests of every
   `examples/server/*/` app and of `website/`.
 
 With `--db`, storage and crypto asks run for real instead of taking scripted answers:

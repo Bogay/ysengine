@@ -6,7 +6,7 @@
 // category that isn't one, someone else's private shelf or cartridge).
 // GAY_SERVER names the binary (target/release/gay-server by default),
 // WRANGLER the wrangler to run (or on PATH); without wrangler only
-// gay-server runs. scripts/check.sh runs it.
+// gay-server runs. cargo xtask check runs it.
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';

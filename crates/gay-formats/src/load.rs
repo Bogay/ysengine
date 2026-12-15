@@ -10,7 +10,7 @@
 //! The raw parsers (`serde_json::from_*`, `serde_yaml_ng::from_*`, image and
 //! font decoding) are `disallowed_methods` in clippy.toml: this file and
 //! crates/gay-formats/src/load_media.rs (images, fonts, sounds) are the only places allowed to
-//! call them, so `scripts/check.sh --full` fails on a parser called anywhere
+//! call them, so `cargo xtask check --full` fails on a parser called anywhere
 //! else. JSON the engine wrote itself (the physics report, the
 //! editor's own child process) goes through [`trusted_json`], which says so
 //! and is not fuzzed.

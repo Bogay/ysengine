@@ -10,7 +10,7 @@
 #
 # Options:
 #   --dry-run       print the plan and the file diffs, then stop
-#   --skip-checks   don't build the wasm packages and run scripts/check.sh --full first
+#   --skip-checks   don't build the wasm packages and run cargo xtask check --full first
 #   --no-build      don't build the engine and out/artifact/ afterwards
 #   --no-commit     leave the changes in the working tree
 #   --date DATE     the release date in CHANGELOG (default: today, YYYY-MM-DD)
@@ -51,7 +51,7 @@ done
 
 say() { printf '\n== %s\n' "$*"; }
 # timed NAME COMMAND...: run COMMAND and add its seconds to out/release/timings.tsv
-# (NAME, ok/FAIL, seconds), printed as a table at the end. check.sh keeps its own steps'
+# (NAME, ok/FAIL, seconds), printed as a table at the end. xtask check keeps its own steps'
 # times in out/check/timings.tsv.
 timings=out/release/timings.tsv
 timed() {
@@ -224,14 +224,14 @@ if [ ${#problems[@]} -gt 0 ]; then
 fi
 
 # --- 1. checks -------------------------------------------------------------------
-say "1/4 checks: scripts/build-web.sh, scripts/check.sh --full"
-if [ $dry = 1 ]; then echo "would run scripts/build-web.sh and scripts/check.sh --full"
+say "1/4 checks: scripts/build-web.sh, cargo xtask check --full"
+if [ $dry = 1 ]; then echo "would run scripts/build-web.sh and cargo xtask check --full"
 elif [ $checks = 0 ]; then echo "skipped (--skip-checks)"
 else
-  # The browser steps of check.sh (web-e2e, net-physics) skip without the wasm packages.
+  # The browser steps of xtask check (web-e2e, net-physics) skip without the wasm packages.
   # build-web.sh reads each wasm crate's own target/, so not a shared CARGO_TARGET_DIR.
   timed build-web env -u CARGO_TARGET_DIR scripts/build-web.sh || die "scripts/build-web.sh failed; nothing was changed"
-  timed check.sh scripts/check.sh --full || die "checks failed (logs in out/check/); nothing was changed"
+  timed check cargo xtask check --full || die "checks failed (logs in out/check/); nothing was changed"
 fi
 
 # --- 2. changelog and version numbers -------------------------------------------
@@ -272,7 +272,7 @@ fi
 
 if [ -s "$timings" ]; then
   echo
-  echo "step times (seconds; check.sh's own steps are in out/check/timings.tsv):"
+  echo "step times (seconds; xtask check's own steps are in out/check/timings.tsv):"
   awk -F'\t' '{ printf "  %-14s %-4s %6s\n", $1, $2, $3 }' "$timings"
 fi
 

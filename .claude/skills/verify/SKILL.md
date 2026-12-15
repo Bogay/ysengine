@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Check a GAY Engine change before a push, PR or merge. Runs scripts/check.sh (build, Rust, web and game tests), then shows the change working in a headless shot, a window under Xvfb or the browser, and reports what passed, failed or was skipped.
+description: Check a GAY Engine change before a push, PR or merge. Runs cargo xtask check (build, Rust, web and game tests), then shows the change working in a headless shot, a window under Xvfb or the browser, and reports what passed, failed or was skipped.
 ---
 
 # /verify
@@ -20,8 +20,8 @@ Without the two packages the build fails in `alsa-sys` or `libudev-sys`.
 ## 2. Run the checks
 
 ```bash
-scripts/check.sh           # build, cargo test, web unit tests, tests of changed games
-scripts/check.sh --full    # also every game and the editor, debug-checked Rust tests, clippy, the
+cargo xtask check           # build, cargo test, web unit tests, tests of changed games
+cargo xtask check --full    # also every game and the editor, debug-checked Rust tests, clippy, the
                            # parse guard, 30 s of fuzzing per input kind, Kani proofs,
                            # Miri, browser e2e
 ```
@@ -30,7 +30,7 @@ scripts/check.sh --full    # also every game and the editor, debug-checked Rust 
   `scripts/file-sizes.txt` grows past its number. Usually the answer is to move the new
   code, or the part of the file it belongs with, into a file of its own (a folder module
   such as `src/render/gpu/` in Rust, another numbered file in `src/prelude/`), then run
-  `scripts/file-sizes.sh --update` so the list shrinks. A file that is one thing and reads
+  `cargo xtask file-sizes --update` so the list shrinks. A file that is one thing and reads
   better whole (a parser's state machine) can be an exception instead: its line in the
   list has a reason (`LINES PATH  # why`), and its number may go up when the pull request
   says why. A line without a reason is a file waiting to be split: a small fix may raise

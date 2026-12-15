@@ -1,6 +1,6 @@
 # GAY Engine commands. `just` lists them. A short job is a recipe here (its command is the
-# documentation: copy it to run it without just); a longer one is a script in scripts/
-# that its recipe calls.
+# documentation: copy it to run it without just); a longer one is a script in scripts/ or a
+# task in crates/xtask (`cargo xtask check`) that its recipe calls.
 
 bin := "./target/release/gay"
 
@@ -20,9 +20,13 @@ build *args:
 test *args:
     cargo test {{args}}
 
-# Everything before a push: build, Rust, web unit and changed games' tests (--full for all)
+# Everything before a push: build, Rust, web unit and changed games' tests (--full for all; crates/xtask)
 check *args:
-    scripts/check.sh {{args}}
+    cargo xtask check {{args}}
+
+# No code file over 1500 lines but the ones in scripts/file-sizes.txt (--update lowers their numbers)
+file-sizes *args:
+    cargo xtask file-sizes {{args}}
 
 # Play a game in a window: just run pong
 run game *args: build

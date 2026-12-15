@@ -1,7 +1,7 @@
-# Code files over scripts/file-sizes.sh's 1500-line limit, with the most lines each may have.
+# Code files over the 1500-line limit of `cargo xtask file-sizes` (crates/xtask/src/file_sizes.rs), with the most lines each may have.
 # `LINES PATH` is a file waiting to be split (the 2026-12-15 review): new code goes in a new
 # file, a small fix may raise the number by a few lines (said in the pull request), and
-# scripts/file-sizes.sh --update lowers it after a split. `LINES PATH  # why` is an exception,
+# cargo xtask file-sizes --update lowers it after a split. `LINES PATH  # why` is an exception,
 # one thing that reads better whole: its number may go up in a pull request that says why.
 2086 crates/gay-table/src/lib.rs
 2464 crates/gay-ys-front/src/yaml.rs  # the YAML scanner and parser: one state machine
