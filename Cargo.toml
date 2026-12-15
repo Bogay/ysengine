@@ -21,7 +21,7 @@ arboard = { version = "3", optional = true, default-features = false }
 # Native save and open dialogs for fs save-as, open-file and offer (src/desktop/dialogs.rs, the
 # `dialogs` feature): through the xdg desktop portal on Linux (no GTK), the system's own elsewhere.
 rfd = { version = "0.18", optional = true, default-features = false, features = ["xdg-portal"] }
-# Player accounts: login tokens (JWTs) signed with HS256 or Ed25519 (src/network/auth.rs,
+# Player accounts: login tokens (JWTs) signed with HS256 or Ed25519 (crates/gay-formats/src/auth.rs,
 # shared with the Cloudflare relay, so pure Rust that builds for wasm32).
 base64 = "0.22"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
@@ -38,7 +38,7 @@ pollster = "1"
 # Audio output (the `audio` feature). On Linux it needs ALSA headers: libasound2-dev.
 rodio = { version = "0.23", optional = true, default-features = false, features = ["playback", "wav", "vorbis", "mp3"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-# src/data/load.rs reads a file's maps in their order (`"ordered" true`, #494).
+# crates/gay-formats/src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
 serde = "1"
 # Online multiplayer messages are YAML documents (see src/network/net.rs).
 serde_yaml_ng = "0.10"
@@ -70,6 +70,7 @@ gay-ys-host = { path = "crates/gay-ys-host" }
 gay-server-core = { path = "crates/gay-server-core", default-features = false }
 # Cosmetic particles worked out in closed form at draw time (src/render/draw/).
 gay-particles = { path = "crates/gay-particles" }
+gay-formats = { path = "crates/gay-formats", features = ["media", "archive"] }
 gay-physics = { path = "crates/gay-physics" }
 # ysc recurses on the native stack: each call gets a big one (src/ysc_backend.rs).
 stacker = "0.1"
@@ -84,7 +85,7 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # Checking an `http` effect's URL against the allow-list.
 url = "2"
 # `gay pkg` (src/packages/pkg.rs): packages come as .zip (the zip crate above)
-# or .tgz archives, read in src/data/load_archive.rs.
+# or .tgz archives, read in crates/gay-formats/src/load_archive.rs.
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
 ring = "0.17"
@@ -126,7 +127,7 @@ wat = "1"
 
 [features]
 default = ["audio", "gamepad", "clipboard", "dialogs", "keychain", "notify"]
-audio = ["dep:rodio"]
+audio = ["dep:rodio", "gay-formats/audio"]
 gamepad = ["dep:gilrs"]
 clipboard = ["dep:arboard"]
 dialogs = ["dep:rfd"]
@@ -145,7 +146,7 @@ echo-source = ["gay-ys-host/echo"]
 # Commands at the root still build and test gay-engine alone; name a crate
 # with -p (or --workspace) for the others.
 [workspace]
-members = ["crates/avg-vm", "crates/fuzz-cases", "crates/gay-avg", "crates/gay-blender", "crates/gay-particles", "crates/gay-physics", "crates/gay-nav", "crates/gay-plugin", "crates/gay-slice", "crates/gay-spatial", "crates/gay-synth", "crates/gay-table", "crates/gay-tui", "crates/gay-yarn", "crates/gay-markdown", "crates/gay-server", "crates/loom-tests", "crates/gay-ys-front", "crates/gay-server-core", "crates/gay-ys", "crates/gay-ys-host", "crates/gay-guest", "crates/gay-guest-abi", "crates/gay-wasm"]
+members = ["crates/avg-vm", "crates/fuzz-cases", "crates/gay-avg", "crates/gay-blender", "crates/gay-particles", "crates/gay-formats", "crates/gay-physics", "crates/gay-nav", "crates/gay-plugin", "crates/gay-slice", "crates/gay-spatial", "crates/gay-synth", "crates/gay-table", "crates/gay-tui", "crates/gay-yarn", "crates/gay-markdown", "crates/gay-server", "crates/loom-tests", "crates/gay-ys-front", "crates/gay-server-core", "crates/gay-ys", "crates/gay-ys-host", "crates/gay-guest", "crates/gay-guest-abi", "crates/gay-wasm"]
 # fuzz/ is its own workspace (cargo fuzz, nightly): scripts/fuzz.sh.
 # crates/gay-extra stays out, so an app's own crate of that name can take its
 # place (scripts/plugins.sh): a member would be picked with it and clash.

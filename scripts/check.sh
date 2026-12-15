@@ -166,14 +166,14 @@ if [ $full = 1 ]; then
   step clippy cargo clippy --release --quiet
 fi
 
-# The parse guard: outside input is parsed only in the loader (src/data/load.rs,
-# src/data/load_media.rs, src/data/load_archive.rs), where every kind has a fuzz case. clippy.toml lists the
+# The parse guard: outside input is parsed only in the loader (crates/gay-formats/src/load.rs,
+# crates/gay-formats/src/load_media.rs, crates/gay-formats/src/load_archive.rs), where every kind has a fuzz case. clippy.toml lists the
 # raw parsers as disallowed_methods; this fails on a call anywhere else.
 # An allow attribute would switch the lint off, so only the files below may
 # have one (each says why), and the calls clippy can't see (trait impls) are
 # grepped for.
 parse_guard_allowed=(
-  src/data/load.rs src/data/load_media.rs src/data/load_archive.rs   # the loader
+  crates/gay-formats/src/load.rs crates/gay-formats/src/load_media.rs crates/gay-formats/src/load_archive.rs   # the loader
   crates/gay-ys/src/core.rs          # ys::json/load; the http fuzz case covers it
   crates/gay-ys/src/main.rs          # the ysc CLI, a developer tool
   build/notices.rs                # cargo metadata's output
@@ -189,9 +189,9 @@ parse_guard() {
     echo "$hits"; rc=1
   fi
   hits=$(grep -rnE 'parse::<\s*(serde_json::)?Value\s*>|Decoder::try_from' \
-      --include='*.rs' src crates build | grep -v '/tests/' | grep -vE '^src/load(_media|_archive)?\.rs:' || true)
+      --include='*.rs' src crates build | grep -v '/tests/' | grep -vE '^crates/gay-formats/src/load(_media|_archive)?\.rs:' || true)
   if [ -n "$hits" ]; then
-    echo "parse guard: a raw parser clippy can't see; use src/data/load.rs:"
+    echo "parse guard: a raw parser clippy can't see; use crates/gay-formats/src/load.rs:"
     echo "$hits"; rc=1
   fi
   return $rc
@@ -284,7 +284,7 @@ if ls -d plugins/*/ >/dev/null 2>&1; then
 fi
 
 # --- Fuzzing (only with --full) ---------------------------------------------
-# Every kind of outside input (src/data/load.rs InputKind) for 30 s, a target per
+# Every kind of outside input (crates/gay-formats/src/load.rs InputKind) for 30 s, a target per
 # core at a time (about 4 minutes on 4 cores, plus the first build). A crash
 # is saved in fuzz/regressions/<target>/ (see fuzz/README.md).
 if [ $full = 1 ]; then

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 /// What every address starts with.
 pub const SCHEME: &str = "pack://";
 
-/// A package name: a plugin folder's (src/packages/package.rs `valid_name`, kept
+/// A package name: a plugin folder's (crates/gay-formats/src/package.rs `valid_name`, kept
 /// here so the browser's game core needs no more of package.rs).
 fn valid_name(name: &str) -> bool {
     let mut c = name.chars();
@@ -20,7 +20,7 @@ fn valid_name(name: &str) -> bool {
 }
 
 /// Split an address into (pack, path), or None for a plain name. A pack
-/// name is a plugin name (src/packages/package.rs `valid_name`); the path is
+/// name is a plugin name (crates/gay-formats/src/package.rs `valid_name`); the path is
 /// relative, with no empty, `.` or `..` parts, and none of `\ : % ? #`
 /// (a drive prefix on Windows; in the browser, where the address becomes a
 /// URL, `%2e%2e` is a `..` part and `?`/`#` would cut the path short, so

@@ -159,7 +159,7 @@ pub fn from_json_interned(j: &Value, keys: &mut YscKeyCache) -> YscValue {
                 keys.empty_map.clone()
             } else if let Some(pairs) = ordered_pairs(o) {
                 // A map that keeps its file's key order (`fs` read
-                // `"ordered" true`, src/data/load.rs ordered_map).
+                // `"ordered" true`, crates/gay-formats/src/load.rs ordered_map).
                 let mut m = YscMap::default();
                 for kv in pairs.chunks(2) {
                     m.insert(from_json_interned(&kv[0], keys), from_json_interned(&kv[1], keys));

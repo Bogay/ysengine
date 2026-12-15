@@ -11,7 +11,7 @@
 //! docs/prelude/input.md) reaches it as `env.input`, raw, or `{}` when there
 //! is none. The engine never looks inside them, except for the top-level `format:` key: a
 //! file newer than this engine reads is an error that names it
-//! (src/version.rs). The scene, sprite, terrain, particle and vfx prelude
+//! (crates/gay-formats/src/version.rs). The scene, sprite, terrain, particle and vfx prelude
 //! modules read the rest.
 //!
 //! `lang/<locale>.yaml`, the game's string tables (docs/prelude/lang.md),
@@ -347,7 +347,7 @@ fn read_yaml(disk: &dyn Disk, p: &Path) -> Result<Value> {
     parse_yaml(&text).with_context(|| format!("parsing {}", p.display()))
 }
 
-/// Parse YAML into JSON data (src/data/load.rs [`crate::load::Yaml`]). Map keys
+/// Parse YAML into JSON data (crates/gay-formats/src/load.rs [`crate::load::Yaml`]). Map keys
 /// become strings (`1: wall` has the key "1"), the same as js-yaml gives in
 /// the browser. An empty file is null.
 pub fn parse_yaml(text: &str) -> Result<Value> {

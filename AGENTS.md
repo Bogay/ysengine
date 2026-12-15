@@ -18,7 +18,7 @@ people; the details live in `docs/`. CONTRIBUTING.md has the repo layout and the
   "Commands for agents and scripts").
 
 Tests read some docs, so keep them in step with the code:
-- docs/game-api.md's `config()` block lists every key in `src/config_keys.rs`.
+- docs/game-api.md's `config()` block lists every key in `crates/gay-formats/src/config_keys.rs`.
 - docs/game-api.md's effects table (`| Effect | Meaning |`) lists every effect in
   `crates/gay-ys-host/src/effects.rs` (checked in `src/tools/lint.rs`).
 - docs/game-api.md and docs/stability.md name every capability in `src/capabilities.rs`.
@@ -48,8 +48,8 @@ scripts/kani.sh         # just kani: Kani proofs beside the code (`#[cfg(kani)] 
 The `/verify` skill (`.claude/skills/verify/SKILL.md`) runs `scripts/check.sh` and then shows the change
 working (headless shot, Xvfb window or browser). Use it before opening or merging a PR.
 
-Outside input (files, saves, messages, answers, assets, package archives) is parsed only in `src/data/load.rs`,
-`src/data/load_media.rs` and `src/data/load_archive.rs`: each kind is an `InputKind` with a fuzz case in `crates/fuzz-cases`, and
+Outside input (files, saves, messages, answers, assets, package archives) is parsed only in `crates/gay-formats/src/load.rs`,
+`crates/gay-formats/src/load_media.rs` and `crates/gay-formats/src/load_archive.rs`: each kind is an `InputKind` with a fuzz case in `crates/fuzz-cases`, and
 clippy.toml disallows the raw parsers anywhere else (fuzz/README.md, "Adding a kind of input").
 
 ## Running games without a GPU or display (cloud containers)

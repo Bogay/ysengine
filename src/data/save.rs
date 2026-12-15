@@ -63,7 +63,7 @@ impl Saves {
 
     /// Apply one `save` effect: update the slot in memory, then on disk
     /// (when `dir` is set). A null value deletes the slot. Returns the slot.
-    /// src/data/save_slot.rs checks the effect.
+    /// crates/gay-formats/src/save_slot.rs checks the effect.
     pub fn apply(&mut self, effect: &Value) -> Result<String> {
         let crate::save_slot::SaveEffect { slot, data, .. } = crate::save_slot::parse(effect)?;
         let data = data.clone();

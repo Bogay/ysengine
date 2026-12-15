@@ -103,7 +103,7 @@ impl Overrides {
     }
 
     /// Add the packages' renames, (package, old path, new path), as
-    /// src/packages/plugin_manifest.rs `renames` gives them.
+    /// crates/gay-formats/src/plugin_manifest.rs `renames` gives them.
     pub fn with_renames(mut self, renames: &[(String, String, String)]) -> Overrides {
         self.1 = renames.iter().map(|(p, o, n)| (format!("{SCHEME}{p}/{o}"), format!("{SCHEME}{p}/{n}"))).collect();
         self.1.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));

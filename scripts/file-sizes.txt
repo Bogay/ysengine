@@ -12,12 +12,12 @@
 2018 src/tools/doc.rs
 1756 src/host.rs
 1937 src/http.rs
-1789 src/data/load.rs
+1789 crates/gay-formats/src/load.rs
 1621 src/render/mesh.rs
 2987 src/network/net.rs
-1601 src/network/netcode.rs
+1601 crates/gay-formats/src/netcode.rs
 1590 crates/gay-physics/src/world.rs
 2661 src/packages/pkg.rs
 1813 src/prelude/45-scene.ys
-2013 src/network/relay.rs
+2013 crates/gay-formats/src/relay.rs
 3557 web/engine.js

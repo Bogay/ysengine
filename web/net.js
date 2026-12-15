@@ -1,6 +1,6 @@
 // Online multiplayer in the browser. The protocol is the desktop's own:
-// src/network/netcode.rs (lockstep, rollback, the desync check, messages, rejoin
-// secrets, datagram packing) and src/network/wire.rs (YAML messages), compiled
+// crates/gay-formats/src/netcode.rs (lockstep, rollback, the desync check, messages, rejoin
+// secrets, datagram packing) and crates/gay-formats/src/wire.rs (YAML messages), compiled
 // into the engine's wasm module (web/engine/src/net.rs). This file only does
 // the browser's IO: the WebSocket, WebTransport datagrams (when the relay
 // offers them; see src/network/wt.rs) and localStorage. See src/network/net.rs for the
@@ -46,7 +46,7 @@ export const encode = (v) => wasm.netEncode(json(v));
  *  the desktop engine's maps are. Throws on anything but a map. */
 export const decode = (text) => JSON.parse(wasm.netDecode(text));
 
-/** A value with its keys sorted (src/network/wire.rs canon). */
+/** A value with its keys sorted (crates/gay-formats/src/wire.rs canon). */
 export const canon = (v) => JSON.parse(wasm.netCanon(json(v)));
 
 /** The room named by a relay URL's path (`lobby` when there is none). */
@@ -63,7 +63,7 @@ export function setLogin(token) { defaultLogin = token || null; }
 
 /** What this player tells the others in every hello (env.net.meta, #486):
  *  a flat map such as {name: 'Ann'} (the play page's &name= and &meta=).
- *  The relay checks its shape (src/network/relay.rs check_meta). */
+ *  The relay checks its shape (crates/gay-formats/src/relay.rs check_meta). */
 let defaultMeta = {};
 export function setMeta(meta) { defaultMeta = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}; }
 /** A hello with `meta` over the default one; none when both are empty. */
@@ -75,7 +75,7 @@ export function withMeta(msg, meta = null) {
 
 // The YS runtime this page runs games on, for the relay's runtime gate:
 // players on different runtimes (ysc versions, or an old libys client) can't
-// share a room, since their states would drift apart (src/network/relay.rs
+// share a room, since their states would drift apart (crates/gay-formats/src/relay.rs
 // Hello::runtime).
 let runtimeOf = () => 'ysc';
 
@@ -86,20 +86,20 @@ export function setRuntime(f) { runtimeOf = f; }
 // The netcode this page's game asks for: 'rollback', or null for lockstep
 // (which sends nothing, so relays and engines from before rollback see the
 // hello they always did). The relay keeps the first player's for the room
-// and echoes it in `start` (src/network/netcode.rs with_netcode, plan D7).
+// and echoes it in `start` (crates/gay-formats/src/netcode.rs with_netcode, plan D7).
 let netcodeOf = () => null;
 export function setNetcode(f) { netcodeOf = f; }
 const rollback = () => netcodeOf() === 'rollback';
 
-// The id of this page's game's package files (src/packages/package.rs Lock::id), or
+// The id of this page's game's package files (crates/gay-formats/src/package.rs Lock::id), or
 // null for a game without packages, which sends nothing. The relay keeps
-// players with other package files out of the room (src/network/relay.rs Hello::packs).
+// players with other package files out of the room (crates/gay-formats/src/relay.rs Hello::packs).
 let packsOf = () => null;
 export function setPacks(f) { packsOf = f; }
 
 // The most players of this page's game when it has open seats (`seats:
 // open` and `max-players` in its config, #485), or null for fixed seats,
-// which sends nothing (src/network/netcode.rs with_seats).
+// which sends nothing (crates/gay-formats/src/netcode.rs with_seats).
 let seatsOf = () => null;
 export function setSeats(f) { seatsOf = f; }
 
@@ -156,7 +156,7 @@ export const stateDiff = (a, b, max = 10) => JSON.parse(wasm.netStateDiff(json(a
 /** The [tick, hash] pairs in a `hash` message, oldest first. */
 export const hashesIn = (m) => JSON.parse(wasm.netHashesIn(json(m ?? {})));
 
-/** The desync check (src/network/netcode.rs DesyncCheck). A desync found is
+/** The desync check (crates/gay-formats/src/netcode.rs DesyncCheck). A desync found is
  *  {tick, player, mine, theirs, text}. */
 export class DesyncCheck {
   constructor() { this.w = new wasm.NetDesyncCheck(); }
@@ -168,7 +168,7 @@ export class DesyncCheck {
   get found() { return parse(this.w.found); }
 }
 
-/** Our hashes waiting to go out together (src/network/netcode.rs HashBatch). */
+/** Our hashes waiting to go out together (crates/gay-formats/src/netcode.rs HashBatch). */
 export class HashBatch {
   constructor() { this.w = new wasm.NetHashBatch(); }
   /** Our hash for `tick`; returns the messages to send now. */
@@ -176,7 +176,7 @@ export class HashBatch {
   flush() { return parse(this.w.flush()); }
 }
 
-/** Which inputs are here and which tick may run next (src/network/netcode.rs Lockstep). */
+/** Which inputs are here and which tick may run next (crates/gay-formats/src/netcode.rs Lockstep). */
 export class Lockstep {
   constructor(me, players, delay, neutral) { this.w = new wasm.NetLockstep(me, players, delay, json(neutral)); }
   get me() { return this.w.me; }
@@ -199,7 +199,7 @@ export class Lockstep {
   changes() { return parse(this.w.changes()); }
 }
 
-/** Rollback bookkeeping (src/network/netcode.rs Rollback; see there). */
+/** Rollback bookkeeping (crates/gay-formats/src/netcode.rs Rollback; see there). */
 export class Rollback {
   constructor(me, players, delay, window, neutral) {
     this.w = new wasm.NetRollback(me, players, delay, window, json(neutral));
@@ -422,7 +422,7 @@ export function rejoinHello(url, game, secret, from) {
 
 /** The rejoin secrets this browser holds for a room (src/network/net.rs Secrets),
  *  in localStorage, so reloading the page takes the seat back. What is kept
- *  and how is src/network/netcode.rs's (Seats); this only reads and writes it. */
+ *  and how is crates/gay-formats/src/netcode.rs's (Seats); this only reads and writes it. */
 export class Secrets {
   constructor(url, game) { this.key = wasm.netSecretsKey(url, game); }
   read() {
@@ -444,7 +444,7 @@ export class Secrets {
 /** A relay URL with a room as its path, keeping the relay's ?token=. */
 export const roomUrl = (relay, room) => wasm.netRoomUrl(relay, room);
 
-/** A room name as it can go in a URL path (src/network/netcode.rs clean_room). */
+/** A room name as it can go in a URL path (crates/gay-formats/src/netcode.rs clean_room). */
 export const cleanRoom = (name) => wasm.netCleanRoom(String(name ?? ''));
 
 /** Open a socket that never throws: failures arrive as client.closed. */

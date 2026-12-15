@@ -9,7 +9,7 @@ Two pieces go on Cloudflare, and both fit the free plan (a third, a
 | game | the `gay bundle --web` export, a static site | Cloudflare Pages |
 
 The Worker relay speaks exactly the protocol of `gay serve` (see
-[multiplayer](multiplayer.md)): it compiles the same rules, `src/network/relay.rs`, to
+[multiplayer](multiplayer.md)): it compiles the same rules, `crates/gay-formats/src/relay.rs`, to
 WebAssembly with [workers-rs](https://github.com/cloudflare/workers-rs). Desktop
 and browser players can share its rooms, as with `serve`.
 
@@ -262,7 +262,7 @@ locally.
 ## Limits
 
 - **The relay's own limits.** The Worker shares `gay serve`'s message
-  limits (`src/network/relay.rs`): messages over 1 MiB, or faster than about 1200 a
+  limits (`crates/gay-formats/src/relay.rs`): messages over 1 MiB, or faster than about 1200 a
   second (or 4 MiB a second) from one socket, get an `error` and are hung up
   on. Room names and game titles are at most 200 bytes. A room takes at most
   64 sockets; the lobby takes 32 sockets from one address (1024 in all) and

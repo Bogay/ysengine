@@ -14,8 +14,5 @@ pub(crate) mod gamepad;
 pub(crate) mod notify;
 pub(crate) mod keys;
 pub(crate) mod audio;
-// Shared with web/engine, which uses the parts the desktop doesn't (to_json, mute, ...).
-#[allow(dead_code)]
-pub(crate) mod audio_rules;
 pub(crate) mod crash;
 pub(crate) mod platform;

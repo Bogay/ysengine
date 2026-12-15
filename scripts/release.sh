@@ -20,8 +20,8 @@
 # every Cargo.toml [package] version and its entry in each Cargo.lock (the browser
 # takes its version from web/engine's; a Rust test checks it matches), editors/vscode's
 # package.json and package-lock.json, and the `since` of config keys added since the last
-# release (src/config_keys.rs), and the `engine:` of the built-in plugins (plugins/*,
-# editor/plugins/*) and of the built-in editor (editor/main.ys) to the new major.minor. File formats (src/version.rs FILE_FORMAT, RECORDING_FORMAT)
+# release (crates/gay-formats/src/config_keys.rs), and the `engine:` of the built-in plugins (plugins/*,
+# editor/plugins/*) and of the built-in editor (editor/main.ys) to the new major.minor. File formats (crates/gay-formats/src/version.rs FILE_FORMAT, RECORDING_FORMAT)
 # are separate numbers and stay as they are.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -185,10 +185,10 @@ for path in subprocess.run(["git", "ls-files", "plugins/*/plugin.yaml", "editor/
 text = pathlib.Path("editor/main.ys").read_text()
 edit("editor/main.ys", re.sub(r'^  engine: "[0-9.]+"$', '  engine: "' + ".".join(new.split(".")[:2]) + '"', text, count=1, flags=re.M))
 
-# Config keys added since the last release arrive in this one (src/config_keys.rs).
+# Config keys added since the last release arrive in this one (crates/gay-formats/src/config_keys.rs).
 # Rows read key("name", Type::X, UNRELEASED, "doc").
-keys = pathlib.Path("src/config_keys.rs").read_text()
-edit("src/config_keys.rs", re.sub(r'(key\("[a-z-]+", Type::\w+, )UNRELEASED\b', rf'\g<1>"{new}"', keys))
+keys = pathlib.Path("crates/gay-formats/src/config_keys.rs").read_text()
+edit("crates/gay-formats/src/config_keys.rs", re.sub(r'(key\("[a-z-]+", Type::\w+, )UNRELEASED\b', rf'\g<1>"{new}"', keys))
 
 if mode == "check":
     sys.exit(0)
@@ -250,7 +250,7 @@ else
   timed notices scripts/notices.sh
   git diff --quiet -- notices.yaml || echo notices.yaml >>"$changed"
   timed build cargo build --release --locked
-  # The version constants agree (src/version.rs checks web/engine's crate and the prelude).
+  # The version constants agree (crates/gay-formats/src/version.rs checks web/engine's crate and the prelude).
   timed version-test cargo test --locked --bin gay -q version::
   got=$("${CARGO_TARGET_DIR:-target}/release/gay" --version)
   [[ "$got" == *"$new"* ]] || die "gay --version says '$got', not $new"

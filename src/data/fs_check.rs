@@ -508,7 +508,7 @@ pub fn list_answer(mut entries: Vec<(String, bool, u64)>) -> Value {
 }
 
 /// A `read` answer from the file's bytes: text, data or a PNG's size
-/// (src/data/load.rs `FsRead`, the fuzzed parser). `ordered`: maps keep the
+/// (crates/gay-formats/src/load.rs `FsRead`, the fuzzed parser). `ordered`: maps keep the
 /// file's key order, as `gay_ys::value::ORDERED` maps.
 pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str, ordered: bool) -> Result<Value, String> {
     crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown, ordered }).map(|d| d.0).map_err(|e| e.0)
@@ -540,7 +540,7 @@ pub fn engine_packages() -> &'static str {
     S.get_or_init(|| crate::yaml_out::to_yaml(&json!({ "packages": builtin_packs() })))
 }
 
-/// The `pack://` addresses a game can use (src/packages/pack_exports.rs
+/// The `pack://` addresses a game can use (crates/gay-formats/src/pack_exports.rs
 /// `completions`): its plugins (name, plugin.yaml text, files under the
 /// plugin's folder), then the built-in plugins its sources (`texts`)
 /// `requires:` and it has no plugin of, from [`BUILTIN_PACKS`].

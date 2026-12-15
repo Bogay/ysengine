@@ -194,7 +194,7 @@ impl FsWatches {
     }
 }
 
-/// The engine's YAML writer (src/data/yaml_out.rs): the same bytes as the
+/// The engine's YAML writer (crates/gay-formats/src/yaml_out.rs): the same bytes as the
 /// desktop. Takes and gives text.
 #[wasm_bindgen(js_name = yamlDump)]
 pub fn yaml_dump(json: &str) -> Result<String, JsError> {
@@ -209,7 +209,7 @@ pub fn fs_rewrite(request: &str, old: &str) -> Result<Option<String>, JsError> {
     Ok(fs_check::rewrite_over(&parse(request)?, old))
 }
 
-/// The same for JSON (src/data/yaml_out.rs's indented JSON).
+/// The same for JSON (crates/gay-formats/src/yaml_out.rs's indented JSON).
 #[wasm_bindgen(js_name = jsonDump)]
 pub fn json_dump(json: &str) -> Result<String, JsError> {
     Ok(yaml_out::to_json(&parse(json)?))

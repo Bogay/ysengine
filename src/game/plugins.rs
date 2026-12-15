@@ -93,13 +93,13 @@ pub(super) fn own_plugins(disk: &dyn Disk, dir: &Path) -> Vec<(String, Option<St
 
 /// The plugins the game in `dir` loads, (its own plugins/<name>/ folders,
 /// built-in plugins): what config `requires:` in its main.ys names, and
-/// what those require (src/packages/plugin_manifest.rs `wanted`). A folder nothing
+/// what those require (crates/gay-formats/src/plugin_manifest.rs `wanted`). A folder nothing
 /// requires isn't loaded.
 pub fn wanted_plugins(disk: &dyn Disk, dir: &Path) -> (Vec<String>, Vec<String>) {
     wanted_with(disk, dir, PACKAGES)
 }
 
-/// [`wanted_plugins`], with who asked for each (src/packages/plugin_manifest.rs
+/// [`wanted_plugins`], with who asked for each (crates/gay-formats/src/plugin_manifest.rs
 /// `resolve`): `pkg list` and the tools show it.
 pub fn resolved_plugins(disk: &dyn Disk, dir: &Path) -> crate::plugin_manifest::Resolved {
     let main = disk.read_to_string(&dir.join("main.ys")).unwrap_or_default();
@@ -201,7 +201,7 @@ pub fn unused_plugins(disk: &dyn Disk, dir: &Path) -> Vec<String> {
 }
 
 /// The plugins the game in `dir` loads (its own and the built-in ones in
-/// `all`) in load order (src/packages/plugin_manifest.rs `plugin_order`; by name
+/// `all`) in load order (crates/gay-formats/src/plugin_manifest.rs `plugin_order`; by name
 /// when they require each other, which `plugin_setup` reports), and
 /// whether its sources load by file name instead (the editor).
 pub(super) fn load_order(disk: &dyn Disk, dir: &Path, all: &[(&str, &str, &str)]) -> (Vec<String>, bool) {
@@ -232,7 +232,7 @@ pub fn plugin_load_order(disk: &dyn Disk, dir: &Path) -> Option<Vec<String>> {
 
 /// The prefixes the game in `dir`'s own plugins' public names take, for
 /// the lint (`plugin-prefixes` in a `code` request,
-/// src/packages/plugin_manifest.rs `prefixes`): its plugins/ folders that it loads.
+/// crates/gay-formats/src/plugin_manifest.rs `prefixes`): its plugins/ folders that it loads.
 pub fn plugin_prefixes(disk: &dyn Disk, dir: &Path) -> serde_json::Map<String, serde_json::Value> {
     let (local, _) = wanted_plugins(disk, dir);
     let manifests: Vec<(String, String)> = own_plugins(disk, dir).into_iter().filter_map(|(n, t)| Some((n, t?))).collect();
@@ -266,7 +266,7 @@ pub fn sources(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Each manifest, `plugins/<name>/plugin.yaml`, of the plugins the game
-/// requires that have one, sorted (src/packages/plugin_manifest.rs).
+/// requires that have one, sorted (crates/gay-formats/src/plugin_manifest.rs).
 pub fn plugin_manifests(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
     let (plugins, _) = wanted_plugins(disk, dir);
     plugins.iter().map(|p| dir.join("plugins").join(p).join(crate::plugin_manifest::FILE)).filter(|p| disk.is_file(p)).collect()

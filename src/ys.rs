@@ -6,7 +6,7 @@
 use anyhow::Result;
 use serde_json::Value;
 
-/// What the relay's runtime gate compares (src/network/relay.rs `Hello::runtime`):
+/// What the relay's runtime gate compares (crates/gay-formats/src/relay.rs `Hello::runtime`):
 /// "ysc <version>". (0.1 and 0.2 clients may still say "libys"; the relay
 /// turns them away from ysc rooms.)
 pub fn runtime_id() -> String {

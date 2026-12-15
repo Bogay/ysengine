@@ -99,7 +99,6 @@ pub struct Key {
     /// even when it says nothing else.
     pub needs_engine: bool,
     /// One line on what it does (for tools; docs/game-api.md says more).
-    #[allow(dead_code)]
     pub doc: &'static str,
 }
 
@@ -416,7 +415,7 @@ mod tests {
     /// docs/game-api.md's config block lists every key, and nothing else.
     #[test]
     fn readme_lists_every_key() {
-        let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/game-api.md")).unwrap();
+        let readme = std::fs::read_to_string(concat!(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), "/docs/game-api.md")).unwrap();
         let start = readme.find("## `config()` (optional)").expect("docs/game-api.md config section");
         let block = &readme[start..];
         let block = &block[block.find("```yaml").unwrap()..];
@@ -438,7 +437,7 @@ mod tests {
     /// reader into Rust).
     #[test]
     fn web_reads_only_known_keys() {
-        let js = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/web/engine.js")).unwrap();
+        let js = std::fs::read_to_string(concat!(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), "/web/engine.js")).unwrap();
         let mut seen = Vec::new();
         for (i, _) in js.match_indices("config") {
             let rest = &js[i + "config".len()..];

@@ -19,8 +19,8 @@
 //! [`setup`] puts them together; the browser calls it through
 //! web/engine/src/rules.rs.
 //!
-//! This file depends on src/data/load.rs and src/version.rs only, so
-//! crates/fuzz-cases includes it with `#[path]`.
+//! This file depends on load.rs, pack_exports.rs and version.rs only
+//! (crates/fuzz-cases fuzzes it).
 
 use crate::load::{load, Yaml};
 use serde_json::{json, Map, Value};
@@ -127,6 +127,9 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     }
     m.insert("kind".into(), json!(kind));
     let requires: Vec<Value> = requires_of(&file, m.get("requires"))?.into_iter().map(|(n, _)| json!(n)).collect();
+    if requires.iter().any(|r| r == name) {
+        return Err(format!("{file}: a plugin can't require itself: take {name} out of requires:"));
+    }
     m.insert("requires".into(), Value::Array(requires));
     renamed_of(&file, m.get("renamed"))?;
     prefix_of(&file, name, m.get("prefix"))?;
@@ -415,7 +418,7 @@ pub fn parse_id(id: &str) -> Result<(String, String), String> {
     let bad = || format!("{id:?} is not a plugin id: write <domain>/<name>, such as bogay.dev/trail");
     let (domain, name) = id.split_once('/').ok_or_else(bad)?;
     let label_ok = |l: &str| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-    // The name as a package's folder may have it (src/packages/package.rs valid_name).
+    // The name as a package's folder may have it (crates/gay-formats/src/package.rs valid_name).
     let name_ok = name.len() <= 64 && name.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
     if domain.len() > 253 || !domain.contains('.') || !domain.split('.').all(label_ok) || !name_ok {
         return Err(bad());
@@ -804,7 +807,6 @@ pub fn source_key(path: &str, order: &[String], by_file_name: bool) -> (usize, S
 /// `files` (a game's source files, relative to its folder) in load order
 /// ([`source_key`]), given its plugins' manifests ((name, text)) and its
 /// main.ys text. The browser sorts what sources.json lists with it.
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub fn in_load_order(files: &[String], manifests: &[(String, String)], main: &str) -> Vec<String> {
     let names = names(files.iter().map(String::as_str));
     let order = plugin_order(&names, &deps_of(manifests)).unwrap_or_else(|_| names.clone());
@@ -875,7 +877,6 @@ pub type PackageLint<'a> = (String, Option<&'a str>, Vec<(String, &'a str)>);
 /// text), the shape crates/gay-ys-host/src/code.rs reads as `packages`.
 /// Only the browser's Code tool (web/engine/src/runtime.rs) uses it: the
 /// desktop reads plugins/<name>/ from disk (src/data/files.rs `with_lint_config`).
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub fn builtin_lint<'a>(wanted: &[String], lint: &[(&'a str, &'a str, &'a str)]) -> Vec<PackageLint<'a>> {
     let mut out: Vec<PackageLint> = Vec::new();
     for (p, f, t) in lint {
@@ -930,7 +931,7 @@ fn yaml_safe(json: String) -> String {
 }
 
 /// The warnings for config `plugins:`: settings for a plugin the game
-/// doesn't have. A `plugins:` that isn't a map is src/config_keys.rs's
+/// doesn't have. A `plugins:` that isn't a map is crates/gay-formats/src/config_keys.rs's
 /// type warning.
 pub fn config_warnings(config: &Value, plugins: &[String]) -> Vec<String> {
     let Some(Value::Object(m)) = config.get("plugins") else { return vec![] };
@@ -980,11 +981,9 @@ mod tests {
 
     /// The plugins that ship with the engine are kept at its release line:
     /// an `engine:` behind it makes every game that uses one print a warning.
-    // Reads the engine's files: not where gay-server-core includes this file.
-    #[cfg(not(server_core))]
     #[test]
     fn built_in_plugins_name_this_engine() {
-        let root = env!("CARGO_MANIFEST_DIR");
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
         let mut seen = 0;
         for dir in ["plugins", "editor/plugins"] {
             for entry in std::fs::read_dir(format!("{root}/{dir}")).unwrap() {
@@ -1104,6 +1103,14 @@ mod tests {
         let ms = [("trail".to_string(), yaml("requires: [math, noise]"))];
         let e = check_all(&ms, &have).unwrap_err();
         assert!(e.contains("needs the plugin noise") && e.contains("plugins/noise"), "{e}");
+    }
+
+    /// A plugin that names itself in `requires:` is refused by `check`, not
+    /// later as a loop by `check_all` (the plugin-manifest fuzz case's seed).
+    #[test]
+    fn a_plugin_cant_require_itself() {
+        let e = check("trail", &yaml("requires: [trail]")).unwrap_err();
+        assert!(e.contains("can't require itself"), "{e}");
     }
 
     #[test]

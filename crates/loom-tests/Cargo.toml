@@ -10,6 +10,9 @@ test = false
 doctest = false
 
 # Only under --cfg loom; without it everything builds on std.
+[dependencies]
+gay-formats = { path = "../gay-formats" }
+
 [target.'cfg(loom)'.dependencies]
 loom = "0.7"
 

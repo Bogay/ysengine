@@ -882,7 +882,7 @@ fn form_body(form: &Value) -> Result<String, Value> {
 }
 
 /// A name a pack loaded with `"as" "pack"` can have: a package name
-/// (src/packages/package.rs `valid_name`).
+/// (crates/gay-formats/src/package.rs `valid_name`).
 fn pack_name_ok(n: &str) -> bool {
     let mut c = n.chars();
     c.next().is_some_and(|f| f.is_ascii_alphanumeric()) && c.all(|ch| ch.is_ascii_alphanumeric() || "-_.".contains(ch)) && n.len() <= 64
