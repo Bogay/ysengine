@@ -7,7 +7,7 @@
 //! The file is generated at release time, not by `cargo install`: it ships in
 //! the crate, so a build needs no `cargo metadata` (which fails when the
 //! wasm-only crates were never downloaded). `just notices` regenerates
-//! it (this script with `GAY_NOTICES_REGEN=1`; `--check` fails when it is
+//! it (this script with `GAY_NOTICES_REGEN` set; `just notices-check` fails when it is
 //! stale), and the release does. Every build renders `notices.txt` and
 //! `notices-web.txt` from it, and src/licenses.rs embeds those and the YAML.
 //! `gay licenses` prints them and `gay bundle` puts them in
