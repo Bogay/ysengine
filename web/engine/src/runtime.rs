@@ -111,7 +111,7 @@ pub fn memory_limit() -> f64 {
 #[wasm_bindgen]
 pub struct YsInstance {
     inner: gay_ys_host::Instance,
-    /// The view of the last `call_view`, packed (src/packed.rs).
+    /// The view of the last `call_view`, packed (src/render/packed.rs).
     view: Vec<u8>,
 }
 
@@ -269,7 +269,7 @@ impl YsInstance {
 
     /// `call` for a driver step that answers `{view, fx, ...}`: the answer
     /// leaves out `view`, which `take_view` hands over packed
-    /// (src/packed.rs), so the renderer reads it without JSON in between.
+    /// (src/render/packed.rs), so the renderer reads it without JSON in between.
     pub fn call_view(&mut self, name: &str, args: &str) -> String {
         self.view.clear();
         let r = match serde_json::from_str::<Vec<Value>>(args) {
@@ -333,7 +333,7 @@ impl YsInstance {
     }
 
     /// Approximate bytes the game's state retains (one walk, no JSON), for
-    /// the memory profiler's samples (src/memprof.rs on the desktop).
+    /// the memory profiler's samples (src/tools/memprof.rs on the desktop).
     pub fn state_bytes(&self) -> f64 {
         self.inner.global_retained_bytes("engine-current") as f64
     }
@@ -401,7 +401,7 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
         let mut disk: Vec<(String, String)> =
             files.into_iter().filter_map(|(p, t)| t.as_str().map(|t| (p, t.to_string()))).collect();
         // The game's lint.yaml (web/fs.js gameSources reads it) becomes the
-        // lint's config, as src/files.rs `with_lint_config` does.
+        // lint's config, as src/data/files.rs `with_lint_config` does.
         let mut req = req;
         if let Some(i) = disk.iter().position(|(p, _)| p == gay_ys_host::code::LINT_FILE) {
             let (_, text) = disk.remove(i);
@@ -410,7 +410,7 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
             }
         }
         // The rule functions (lint/*.ys) and the plugins' lint.yaml and
-        // lint/*.ys aren't game code: they go to the lint as src/files.rs
+        // lint/*.ys aren't game code: they go to the lint as src/data/files.rs
         // `with_lint_config` sends them.
         let (lint, code): (Vec<(String, String)>, Vec<(String, String)>) = disk.into_iter().partition(|(p, _)| {
             p.starts_with("lint/") || (p.starts_with("plugins/") && (p.ends_with("/lint.yaml") || p.contains("/lint/")))
@@ -424,7 +424,7 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
             manifests.into_iter().filter_map(|(p, t)| Some((p.strip_prefix("plugins/")?.split('/').next()?.to_string(), t))).collect();
         disk.extend(crate::plugin_manifest::wasm_stubs(&manifests));
         // The built-in plugins the game requires: their code, for the
-        // names they define, as src/files.rs does with src/game/'s copy.
+        // names they define, as src/data/files.rs does with src/game/'s copy.
         // The game's own plugins, before the built-in ones join them.
         let own: Vec<String> = crate::plugin_manifest::names(disk.iter().map(|(p, _)| p.as_str()));
         let wanted = crate::plugin_manifest::add_builtin_texts(&mut disk, &manifests, PACKAGES);
@@ -449,7 +449,7 @@ pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
             }
             // And their lint rules, which the desktop reads from packages/.
             // A plugins/<name>/ of the game's own hides the built-in one, even
-            // one with only lint files in it (src/packs.rs `all`).
+            // one with only lint files in it (src/packages/packs.rs `all`).
             for (name, config, files) in crate::plugin_manifest::builtin_lint(&wanted, PACKAGES_LINT) {
                 pk.entry(name).or_insert_with(|| serde_json::json!({"config": config.map(crate::load::lint_config), "files": files}));
             }

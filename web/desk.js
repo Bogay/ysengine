@@ -1,6 +1,6 @@
 // The browser's windows (#scope multi-window, PR 4): the `window` and
 // `window-close` effects, and the `windows` / `monitors` / `window-moves` /
-// `window-closed` input, as the desktop has them (src/desk.rs).
+// `window-closed` input, as the desktop has them (src/desktop/desk.rs).
 //
 // A window shows one of the view's canvases, copied back from the GPU each
 // frame (Renderer.canvasPixels) onto a 2D canvas of its own. It is either a
@@ -12,7 +12,7 @@
 export const MAIN = 'main';
 export const MAX_WINDOWS = 16;
 
-/** A `window` effect's value, checked as src/desk.rs `parse_window` does:
+/** A `window` effect's value, checked as src/desktop/desk.rs `parse_window` does:
  *  `{id, canvas, xy, size, title, transparent, decorations, always-on-top,
  *  click-through, focus}`, or `{error}`. */
 export function parseWindow(v) {
@@ -56,7 +56,7 @@ export function deskMode(search = globalThis.location?.search ?? '') {
 const round = (n) => Math.round(n);
 // A desk frame's title bar, in CSS pixels.
 const BAR = 22;
-// A new window with no size: as src/desk.rs opens one (its canvas's size, else this).
+// A new window with no size: as src/desktop/desk.rs opens one (its canvas's size, else this).
 const SIZE = [320, 240];
 
 /** The game's windows on a page. `game` is the engine.js Game: the desk reads
@@ -391,7 +391,7 @@ export class Desk {
     return { xy: w.xy.map(round), size: w.size.map(round), focused: this.doc.activeElement === w.view };
   }
 
-  /** The update's window keys (as src/desk.rs `input`), or null while the
+  /** The update's window keys (as src/desktop/desk.rs `input`), or null while the
    *  game uses none. Clears the closed list. */
   input() {
     if (!this.used) return null;

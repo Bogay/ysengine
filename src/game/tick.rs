@@ -155,7 +155,7 @@ impl Game {
     }
 
     /// Warnings for the game's own code (`texts`, its source files) and data
-    /// files naming a package's internal file (src/pack_exports.rs).
+    /// files naming a package's internal file (src/packages/pack_exports.rs).
     pub(super) fn export_warnings(&self, texts: &[(String, String)]) -> Vec<String> {
         let manifests = package_manifests(&*self.platform, &self.dir, &self.packages).unwrap_or_default();
         let exports = package_exports(&manifests);
@@ -346,7 +346,7 @@ impl Game {
             self.view = View::default();
             return Ok(Vec::new());
         };
-        // The renderer reads the view as it is (src/view.rs), no JSON.
+        // The renderer reads the view as it is (src/render/view.rs), no JSON.
         self.view = match m.get(&self.ysc_keys.view) {
             Some(v) => View::Ysc(v.clone()),
             None => View::default(),

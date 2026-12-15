@@ -6,7 +6,7 @@ use super::*;
 /// The editor game's folder for `gay edit`: `--editor DIR`, or the
 /// editor built into the binary, written out to a temp folder named by a
 /// hash of its files, with the user's own editor plugins
-/// (`gay pkg add --editor`, src/pkg.rs `editor_root`) in its plugins/.
+/// (`gay pkg add --editor`, src/packages/pkg.rs `editor_root`) in its plugins/.
 pub(crate) fn editor_dir(args: &Args) -> Result<PathBuf> {
     if let Some(d) = &args.editor {
         return Ok(d.clone());

@@ -1,8 +1,8 @@
 //! GAY Engine's multiplayer relay as a Cloudflare Worker.
 //!
 //! It speaks exactly the protocol of `gay serve` (the messages are
-//! listed at the top of src/net.rs), because the rules come from the same
-//! file: `src/relay.rs`, included below. Players connect to
+//! listed at the top of src/network/net.rs), because the rules come from the same
+//! file: `src/network/relay.rs`, included below. Players connect to
 //! `wss://<worker>/<room>`; the Worker sends each room to its own Durable
 //! Object (`Room`), which seats the players and forwards their inputs.
 //!
@@ -31,7 +31,7 @@
 //!   (default 30, 0 for none).
 //! - `JWT_KEY` (secret, optional): player accounts, like `gay serve
 //!   --jwt-key`: players must send a login token signed by one of these keys
-//!   (src/auth.rs). `JWT_ISSUER` and `JWT_AUDIENCE` (variables, optional)
+//!   (src/network/auth.rs). `JWT_ISSUER` and `JWT_AUDIENCE` (variables, optional)
 //!   are the `iss` and `aud` those tokens must name.
 //! - `LAG_MS`, `JITTER_MS` and `LAG_SEED` (variables, optional; for
 //!   `wrangler dev` only): test lag, like `gay serve --lag MS --jitter
@@ -40,7 +40,7 @@
 //!   Durable Object awake, so leave these unset on a deployed relay.
 //!
 //! Limits (the same as `gay serve` where they apply, from
-//! `src/relay.rs`): messages over `relay::MAX_MESSAGE_BYTES`, or faster than
+//! `src/network/relay.rs`): messages over `relay::MAX_MESSAGE_BYTES`, or faster than
 //! `relay::check_message` allows, close the socket; a room takes at most
 //! `ROOM_SOCKETS` sockets, and the lobby `relay::MAX_PER_IP` from one
 //! address and lists at most `LISTED_ROOMS` rooms. A limit across every
@@ -54,15 +54,15 @@ use std::rc::Rc;
 use worker::wasm_bindgen::JsCast;
 use worker::*;
 
-#[path = "../../../src/relay.rs"]
+#[path = "../../../src/network/relay.rs"]
 mod relay;
 // The wire format relay.rs speaks (YAML messages, the protocol version).
-#[path = "../../../src/wire.rs"]
+#[path = "../../../src/network/wire.rs"]
 mod wire;
-#[path = "../../../src/auth.rs"]
+#[path = "../../../src/network/auth.rs"]
 mod auth;
 // relay.rs reads messages and auth.rs token parts with the loader.
-#[path = "../../../src/load.rs"]
+#[path = "../../../src/data/load.rs"]
 mod load;
 
 /// Who may come in: the token and account keys from the Worker's secrets.
@@ -577,7 +577,7 @@ impl Room {
         }
         let Some(out) = relay::forward(text, me) else { return Ok(()) };
         // An open room sends each input back to its sender too: it counts
-        // there only once the relay has it (src/netcode.rs `Roster`).
+        // there only once the relay has it (src/network/netcode.rs `Roster`).
         let echo = out.input_tick.is_some() && self.room.borrow().as_ref().is_some_and(|r| r.open.is_some());
         for (p, other) in self.seated() {
             if p != me || echo {

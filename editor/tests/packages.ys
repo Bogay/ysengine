@@ -1,6 +1,6 @@
 !ys-0
 # The Packages tool (plugins/packages/): it asks the engine for the game's
-# packages ({"fs" "pkg"}, src/pkg.rs answer) and shows them.
+# packages ({"fs" "pkg"}, src/packages/pkg.rs answer) and shows them.
 
 listed =:: {fs: {scenes: {entries: []}, prefabs: {entries: []}}}
 

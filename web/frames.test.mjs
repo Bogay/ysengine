@@ -1,5 +1,5 @@
 // node web/frames.test.mjs: the browser's per-tick timing history
-// (web/frames.js) gives the same `frames` section as src/frames.rs.
+// (web/frames.js) gives the same `frames` section as src/tools/frames.rs.
 import { FrameHistory, KEEP, pct } from './frames.js';
 
 let failed = 0;

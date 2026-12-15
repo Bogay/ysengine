@@ -1,4 +1,4 @@
-//! The third-party notices src/fs_check.rs embeds (`engine://notices.yaml`):
+//! The third-party notices src/data/fs_check.rs embeds (`engine://notices.yaml`):
 //! notices.yaml at the repo root, or, when this module is built with an
 //! app's own native plugins (scripts/plugins.sh sets `GAY_PLUGINS_DIR`),
 //! that file with the web section made again from this crate's lockfile,
@@ -13,7 +13,7 @@ mod notices;
 
 // Only packages: the built-in plugins' code and lint files for the Code
 // tool (src/runtime.rs code_request), and their manifests and asset files
-// for src/fs_check.rs (engine://packages.yaml).
+// for src/data/fs_check.rs (engine://packages.yaml).
 #[allow(dead_code)]
 #[path = "../../build/prelude.rs"]
 mod prelude;

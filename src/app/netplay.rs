@@ -69,7 +69,7 @@ impl Drop for NetPlay {
 }
 
 /// How the machines keep in step: lockstep, or rollback for a game that
-/// says `netcode: rollback` (src/rollplay.rs).
+/// says `netcode: rollback` (src/network/rollplay.rs).
 pub(crate) enum Sync {
     Lock(net::Lockstep),
     Roll(Box<rollplay::RollPlay>),

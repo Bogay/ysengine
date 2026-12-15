@@ -137,7 +137,7 @@ pub fn http_failed(msg: &str) -> String {
 
 /// An `"as" "pack"` response (its status, the name and pinned hash the
 /// game gave, and its bytes), checked as the desktop checks it
-/// (src/pack_check.rs): `{answer, files}`, the game's answer as JSON text
+/// (src/packages/pack_check.rs): `{answer, files}`, the game's answer as JSON text
 /// and, when it passed, the pack's files as `[[path, bytes] ..]` for the
 /// page to serve as `pack://<name>/...` (web/engine.js mountPack).
 #[wasm_bindgen(js_name = httpPack)]

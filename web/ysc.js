@@ -81,7 +81,7 @@ export class Ysc {
   }
 
   /** `call` for a driver step that answers {view, fx, ...}: the view comes
-   *  as `viewBytes`, packed (src/packed.rs; the engine's unpackView reads it in JS), not in
+   *  as `viewBytes`, packed (src/render/packed.rs; the engine's unpackView reads it in JS), not in
    *  `data`, so the wgpu renderer reads it without JSON in between. */
   callView(name, ...args) {
     let bytes = null;

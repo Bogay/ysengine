@@ -1,7 +1,7 @@
 //! An app's settings (`app.yaml`) and its test files (`test/*.yaml`),
 //! checked: what they mean, or an error naming the key that is wrong.
 //!
-//! Both arrive as JSON values from the loader (src/load.rs `Yaml`); this file
+//! Both arrive as JSON values from the loader (src/data/load.rs `Yaml`); this file
 //! only depends on serde_json, so crates/fuzz-cases includes it with `#[path]`
 //! and fuzzes the checks too.
 

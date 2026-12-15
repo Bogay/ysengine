@@ -32,7 +32,7 @@
 //! `movie` renders the take: every update the hosted game ran since it was
 //! opened or restarted (back to the tick a scrub left it at), replayed from
 //! the start in a fresh copy of the game, with the same files in memory and
-//! scene overrides, by `gay movie`'s code (src/movie.rs) on a thread
+//! scene overrides, by `gay movie`'s code (src/tools/movie.rs) on a thread
 //! of the hosted game's process, so the game plays on meanwhile. `out` is
 //! relative to the game's folder; a video without ffmpeg on the PATH becomes
 //! a folder of PNG frames. Its progress comes back as `movie`: `{"status"
@@ -159,7 +159,7 @@ struct Child_ {
     scrubbed_kept: Option<u64>,
     next_keep: u64,
     last_reload_check: std::time::Instant,
-    /// Each update's times since the profiler was turned on (src/frames.rs).
+    /// Each update's times since the profiler was turned on (src/tools/frames.rs).
     frames: crate::frames::FrameHistory,
     /// The in-memory files an open or restart gave, laid over the folder.
     files: Overlay<crate::platform::Native>,
@@ -747,9 +747,9 @@ struct Host {
     debug_value: Option<Value>,
     profile: Option<Value>,
     profile_report: Option<Value>,
-    /// The memory section that came with the profile rows (src/memprof.rs).
+    /// The memory section that came with the profile rows (src/tools/memprof.rs).
     memory: Option<Value>,
-    /// The per-tick times that came with the profile take (src/frames.rs).
+    /// The per-tick times that came with the profile take (src/tools/frames.rs).
     frames: Option<Value>,
     /// Its profiler is on: its status carries the GPU's frame time.
     profiling: bool,

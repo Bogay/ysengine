@@ -29,7 +29,7 @@
 //!
 //! Secrets (#493): a header's value can be `{"secret" "github"}`, the
 //! name of a token the game stored with `{"secret" "set" "name" "github"
-//! "value" v}` ([`secret_effect`], kept by src/secrets.rs on the desktop
+//! "value" v}` ([`secret_effect`], kept by src/data/secrets.rs on the desktop
 //! and in page storage in the browser). The engine puts the token in when
 //! the request goes out ([`fill_secrets`]), so it is never in the state, the
 //! effects a replay runs or a recording.
@@ -202,7 +202,7 @@ pub struct Request {
 /// A POST body from files the player picked with `fs` `open-file` `"as"
 /// "file"`, named by the handle its answer gave (`"file-1-…"`). The bytes
 /// never pass through the game: the platform reads them as the request
-/// leaves (natively src/dialogs.rs `picked`, in the browser web/picked.js).
+/// leaves (natively src/desktop/dialogs.rs `picked`, in the browser web/picked.js).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Upload {
     /// `"file" handle`: the file is the whole body, sent as `kind` (the
@@ -271,7 +271,7 @@ impl PartialEq for Progress {
 /// response's body, the request and its status, it writes the package to
 /// disk (counting into the request's [`PackAsk::progress`]), checks it,
 /// verifies its signature and gives the game's answer
-/// (src/runtime_packs.rs `keep_game`, set by the desktop binary). It runs
+/// (src/packages/runtime_packs.rs `keep_game`, set by the desktop binary). It runs
 /// on the request's own thread. Unset, such requests fail.
 pub static GAME_PACK: std::sync::OnceLock<GamePack> = std::sync::OnceLock::new();
 
@@ -280,7 +280,7 @@ pub type GamePack = fn(&mut dyn std::io::Read, &PackAsk, u16) -> Value;
 
 /// The answer for a game package with the hash it asks for that is kept
 /// on this machine already, without downloading it again
-/// (src/runtime_packs.rs `kept_answer`, set by the desktop binary): None
+/// (src/packages/runtime_packs.rs `kept_answer`, set by the desktop binary): None
 /// sends the request as usual.
 pub static GAME_KEPT: std::sync::OnceLock<fn(&PackAsk) -> Option<Value>> = std::sync::OnceLock::new();
 
@@ -302,7 +302,7 @@ pub struct PackBytes {
 pub type CheckedPack = (String, Vec<(String, Vec<u8>)>, String);
 
 /// How an `"as" "pack"` response is checked: the archive opened, its index,
-/// kind and hash checked, and the answer the game gets (src/runtime_packs.rs
+/// kind and hash checked, and the answer the game gets (src/packages/runtime_packs.rs
 /// `check`, set by the desktop binary). Unset, such responses fail.
 pub static PACK_CHECK: std::sync::OnceLock<PackCheck> = std::sync::OnceLock::new();
 
@@ -389,7 +389,7 @@ pub enum Lookup {
 }
 
 /// Where a live game's secrets are kept: a map in memory (a game with no
-/// data folder, and tests), or src/secrets.rs's store on the desktop, which
+/// data folder, and tests), or src/data/secrets.rs's store on the desktop, which
 /// opens on a thread of its own the first time a secret is needed.
 pub trait SecretStore: Send {
     fn get(&mut self, name: &str) -> Lookup;
@@ -787,7 +787,7 @@ pub fn guess_type(name: &str) -> &'static str {
     }
 }
 
-/// Where a picked file is, by its handle (src/dialogs.rs `picked`, set by
+/// Where a picked file is, by its handle (src/desktop/dialogs.rs `picked`, set by
 /// the desktop binary). Unset, uploads fail.
 pub static PICKED: std::sync::OnceLock<fn(&str) -> Option<std::path::PathBuf>> = std::sync::OnceLock::new();
 
@@ -882,7 +882,7 @@ fn form_body(form: &Value) -> Result<String, Value> {
 }
 
 /// A name a pack loaded with `"as" "pack"` can have: a package name
-/// (src/package.rs `valid_name`).
+/// (src/packages/package.rs `valid_name`).
 fn pack_name_ok(n: &str) -> bool {
     let mut c = n.chars();
     c.next().is_some_and(|f| f.is_ascii_alphanumeric()) && c.all(|ch| ch.is_ascii_alphanumeric() || "-_.".contains(ch)) && n.len() <= 64
@@ -922,7 +922,7 @@ pub fn answer(status: u16, text: &str) -> Value {
 }
 
 /// How requests go out: [`Threads`] natively; `fetch` in the browser
-/// (src/platform.rs). `send` starts one and returns; `reply` gets its answer
+/// (src/desktop/platform.rs). `send` starts one and returns; `reply` gets its answer
 /// (an [`answer`], or a [`failed`] one) once, from any thread.
 pub trait Transport {
     fn send(&self, req: Request, reply: Box<dyn FnOnce(Answer) + Send>);
@@ -1133,7 +1133,7 @@ pub struct Http {
     /// renderer (`Game::take_http_images`), by name.
     pub images: Vec<(String, crate::load_media::NetImage)>,
     /// Asset packs that came back for `"as" "pack"` requests and passed
-    /// [`PACK_CHECK`], to mount (src/runtime_packs.rs).
+    /// [`PACK_CHECK`], to mount (src/packages/runtime_packs.rs).
     pub packs: Vec<CheckedPack>,
     /// How requests go out (None: they fail).
     pub transport: Option<Box<dyn Transport>>,
@@ -1858,7 +1858,7 @@ mod tests {
         assert!(check(&get(json!({"timeout": 600})), &a).is_err(), "only a game package may take that long");
         assert!(err(get(json!({"game": "yes"})), &["127.0.0.1"]).contains("\"game\" wants true"));
 
-        // The keeper (src/runtime_packs.rs on the desktop) gets the body.
+        // The keeper (src/packages/runtime_packs.rs on the desktop) gets the body.
         fn keep(body: &mut dyn std::io::Read, ask: &PackAsk, status: u16) -> Value {
             let mut b = Vec::new();
             body.read_to_end(&mut b).unwrap();

@@ -76,7 +76,7 @@ fn plugin_docs(root: &Path, guides: bool) {
 /// Each prelude module's file name and line count, in file-name order, as
 /// `prelude_modules.rs`: `&[("00-core.ys", 120), ...]`. The browser, which
 /// loads the modules joined into one prelude.ys, names a prelude line's
-/// module with it (web/profile.js preludePlace), as src/profiler.rs
+/// module with it (web/profile.js preludePlace), as src/tools/profiler.rs
 /// prelude_place does on the desktop.
 pub fn modules(root: &Path) {
     let dir = root.join("src/prelude");
@@ -132,7 +132,7 @@ pub fn packages(root: &Path) {
 /// "lint.yaml", include_str!(...)), ("hex", "lint/odd.ys", ...)]`, by
 /// package then file. The browser's Code tool reads them from there, as
 /// the desktop reads plugins/<name>/lint.yaml and lint/*.ys
-/// (src/plugin_manifest.rs `builtin_lint`).
+/// (src/packages/plugin_manifest.rs `builtin_lint`).
 fn packages_lint(dir: &Path) {
     let mut names: Vec<_> = fs::read_dir(dir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
     names.sort();
@@ -158,7 +158,7 @@ fn packages_lint(dir: &Path) {
 }
 
 /// What the editor's Assets tool shows of each built-in plugin
-/// (`engine://packages.yaml`, src/fs_check.rs): `builtin_packs.rs`,
+/// (`engine://packages.yaml`, src/data/fs_check.rs): `builtin_packs.rs`,
 /// `&[(name, plugin.yaml text, &[(path under assets/, size, atlas text)])]`,
 /// by package then path. Only the asset kinds the engine reads are listed;
 /// an `.atlas.json`'s text is included (the editor shows its regions).

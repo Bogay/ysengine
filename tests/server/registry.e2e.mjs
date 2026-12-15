@@ -91,7 +91,7 @@ const TEST_KEY = 'z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z';
 const OTHER_KEY = 'z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK';
 
 // A yank signed with the test key, as gay pkg yank sends it
-// (src/package.rs yank_message).
+// (src/packages/package.rs yank_message).
 function signedYank(id, version, yanked) {
   const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(SIGNING_KEY, 'base64url')]);
   const key = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });

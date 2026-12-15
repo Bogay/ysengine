@@ -1,9 +1,9 @@
 // Online multiplayer in the browser. The protocol is the desktop's own:
-// src/netcode.rs (lockstep, rollback, the desync check, messages, rejoin
-// secrets, datagram packing) and src/wire.rs (YAML messages), compiled
+// src/network/netcode.rs (lockstep, rollback, the desync check, messages, rejoin
+// secrets, datagram packing) and src/network/wire.rs (YAML messages), compiled
 // into the engine's wasm module (web/engine/src/net.rs). This file only does
 // the browser's IO: the WebSocket, WebTransport datagrams (when the relay
-// offers them; see src/wt.rs) and localStorage. See src/net.rs for the
+// offers them; see src/network/wt.rs) and localStorage. See src/network/net.rs for the
 // messages.
 //
 // Call `await ready()` before anything else here (it loads the module, if
@@ -46,7 +46,7 @@ export const encode = (v) => wasm.netEncode(json(v));
  *  the desktop engine's maps are. Throws on anything but a map. */
 export const decode = (text) => JSON.parse(wasm.netDecode(text));
 
-/** A value with its keys sorted (src/wire.rs canon). */
+/** A value with its keys sorted (src/network/wire.rs canon). */
 export const canon = (v) => JSON.parse(wasm.netCanon(json(v)));
 
 /** The room named by a relay URL's path (`lobby` when there is none). */
@@ -63,7 +63,7 @@ export function setLogin(token) { defaultLogin = token || null; }
 
 /** What this player tells the others in every hello (env.net.meta, #486):
  *  a flat map such as {name: 'Ann'} (the play page's &name= and &meta=).
- *  The relay checks its shape (src/relay.rs check_meta). */
+ *  The relay checks its shape (src/network/relay.rs check_meta). */
 let defaultMeta = {};
 export function setMeta(meta) { defaultMeta = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}; }
 /** A hello with `meta` over the default one; none when both are empty. */
@@ -75,7 +75,7 @@ export function withMeta(msg, meta = null) {
 
 // The YS runtime this page runs games on, for the relay's runtime gate:
 // players on different runtimes (ysc versions, or an old libys client) can't
-// share a room, since their states would drift apart (src/relay.rs
+// share a room, since their states would drift apart (src/network/relay.rs
 // Hello::runtime).
 let runtimeOf = () => 'ysc';
 
@@ -86,20 +86,20 @@ export function setRuntime(f) { runtimeOf = f; }
 // The netcode this page's game asks for: 'rollback', or null for lockstep
 // (which sends nothing, so relays and engines from before rollback see the
 // hello they always did). The relay keeps the first player's for the room
-// and echoes it in `start` (src/netcode.rs with_netcode, plan D7).
+// and echoes it in `start` (src/network/netcode.rs with_netcode, plan D7).
 let netcodeOf = () => null;
 export function setNetcode(f) { netcodeOf = f; }
 const rollback = () => netcodeOf() === 'rollback';
 
-// The id of this page's game's package files (src/package.rs Lock::id), or
+// The id of this page's game's package files (src/packages/package.rs Lock::id), or
 // null for a game without packages, which sends nothing. The relay keeps
-// players with other package files out of the room (src/relay.rs Hello::packs).
+// players with other package files out of the room (src/network/relay.rs Hello::packs).
 let packsOf = () => null;
 export function setPacks(f) { packsOf = f; }
 
 // The most players of this page's game when it has open seats (`seats:
 // open` and `max-players` in its config, #485), or null for fixed seats,
-// which sends nothing (src/netcode.rs with_seats).
+// which sends nothing (src/network/netcode.rs with_seats).
 let seatsOf = () => null;
 export function setSeats(f) { seatsOf = f; }
 
@@ -156,7 +156,7 @@ export const stateDiff = (a, b, max = 10) => JSON.parse(wasm.netStateDiff(json(a
 /** The [tick, hash] pairs in a `hash` message, oldest first. */
 export const hashesIn = (m) => JSON.parse(wasm.netHashesIn(json(m ?? {})));
 
-/** The desync check (src/netcode.rs DesyncCheck). A desync found is
+/** The desync check (src/network/netcode.rs DesyncCheck). A desync found is
  *  {tick, player, mine, theirs, text}. */
 export class DesyncCheck {
   constructor() { this.w = new wasm.NetDesyncCheck(); }
@@ -168,7 +168,7 @@ export class DesyncCheck {
   get found() { return parse(this.w.found); }
 }
 
-/** Our hashes waiting to go out together (src/netcode.rs HashBatch). */
+/** Our hashes waiting to go out together (src/network/netcode.rs HashBatch). */
 export class HashBatch {
   constructor() { this.w = new wasm.NetHashBatch(); }
   /** Our hash for `tick`; returns the messages to send now. */
@@ -176,7 +176,7 @@ export class HashBatch {
   flush() { return parse(this.w.flush()); }
 }
 
-/** Which inputs are here and which tick may run next (src/netcode.rs Lockstep). */
+/** Which inputs are here and which tick may run next (src/network/netcode.rs Lockstep). */
 export class Lockstep {
   constructor(me, players, delay, neutral) { this.w = new wasm.NetLockstep(me, players, delay, json(neutral)); }
   get me() { return this.w.me; }
@@ -199,7 +199,7 @@ export class Lockstep {
   changes() { return parse(this.w.changes()); }
 }
 
-/** Rollback bookkeeping (src/netcode.rs Rollback; see there). */
+/** Rollback bookkeeping (src/network/netcode.rs Rollback; see there). */
 export class Rollback {
   constructor(me, players, delay, window, neutral) {
     this.w = new wasm.NetRollback(me, players, delay, window, json(neutral));
@@ -228,7 +228,7 @@ export class Rollback {
 //-------------------------------------------------------------- WebTransport
 
 // When the relay offers WebTransport in `welcome`, inputs also go out as
-// datagrams that repeat the last few inputs (src/wt.rs has the details), so
+// datagrams that repeat the last few inputs (src/network/wt.rs has the details), so
 // one lost packet stalls nobody. The WebSocket keeps carrying everything,
 // inputs included, so a browser without WebTransport, or a network that
 // blocks UDP, plays exactly as before. `?wt=0` in the page URL turns it off.
@@ -363,7 +363,7 @@ export class NetClient {
 /** Join a room and wait until it starts: {client, start, me, welcome}.
  *  `say` reports progress. `rejoin` holds secrets of seats this browser
  *  held in the room: the relay gives one back if its game is still on.
- *  `watch`: watch the room's game without a seat (src/net.rs watch_with). */
+ *  `watch`: watch the room's game without a seat (src/network/net.rs watch_with). */
 export async function join(url, game, players, delay, say = () => {}, rejoin = [], { watch = false } = {}) {
   const ws = new WebSocket(withoutQuery(url));
   const client = new NetClient(ws);
@@ -404,7 +404,7 @@ export async function join(url, game, players, delay, say = () => {}, rejoin = [
   }
 }
 
-/** A spectator's hello for the room at `url` (src/net.rs watch_hello);
+/** A spectator's hello for the room at `url` (src/network/net.rs watch_hello);
  *  `from`: the first tick whose inputs we still need, past 0 after a drop. */
 export function watchHello(url, game, from = 0) {
   const msg = withMeta(hello(roomOf(url), game, 0, 0, url));
@@ -414,15 +414,15 @@ export function watchHello(url, game, from = 0) {
 }
 
 /** The hello that takes our seat back over a new connection after the old
- *  one dropped (src/net.rs rejoin_hello). `from`: the first tick we still
+ *  one dropped (src/network/net.rs rejoin_hello). `from`: the first tick we still
  *  need inputs for. */
 export function rejoinHello(url, game, secret, from) {
   return JSON.parse(wasm.netRejoinHello(url, game, secret, from, runtimeOf(), defaultLogin, rollback(), packsOf() ?? undefined, seatsOf() ?? undefined));
 }
 
-/** The rejoin secrets this browser holds for a room (src/net.rs Secrets),
+/** The rejoin secrets this browser holds for a room (src/network/net.rs Secrets),
  *  in localStorage, so reloading the page takes the seat back. What is kept
- *  and how is src/netcode.rs's (Seats); this only reads and writes it. */
+ *  and how is src/network/netcode.rs's (Seats); this only reads and writes it. */
 export class Secrets {
   constructor(url, game) { this.key = wasm.netSecretsKey(url, game); }
   read() {
@@ -444,7 +444,7 @@ export class Secrets {
 /** A relay URL with a room as its path, keeping the relay's ?token=. */
 export const roomUrl = (relay, room) => wasm.netRoomUrl(relay, room);
 
-/** A room name as it can go in a URL path (src/netcode.rs clean_room). */
+/** A room name as it can go in a URL path (src/network/netcode.rs clean_room). */
 export const cleanRoom = (name) => wasm.netCleanRoom(String(name ?? ''));
 
 /** Open a socket that never throws: failures arrive as client.closed. */
@@ -464,7 +464,7 @@ export function openClient(url) {
   return client;
 }
 
-/** The relay's lobby, as src/net.rs Lobby: the game drives it with `lobby`
+/** The relay's lobby, as src/network/net.rs Lobby: the game drives it with `lobby`
  *  effects (list, join, leave) and sees it as input.lobby. */
 export class Lobby {
   constructor(relay, game) {
@@ -506,7 +506,7 @@ export class Lobby {
     if (watch) msg.watch = true;
     this.lister.send(msg);
   }
-  /** Watch a room's game without a seat (src/net.rs Lobby::watch). */
+  /** Watch a room's game without a seat (src/network/net.rs Lobby::watch). */
   watch(room, password, meta = null) {
     this.leave();
     const url = roomUrl(this.relay, room);
@@ -553,7 +553,7 @@ export class Lobby {
     }
     const j = this.joining;
     if (!j) return null;
-    // One message at a time, as src/net.rs Lobby::poll: what comes after
+    // One message at a time, as src/network/net.rs Lobby::poll: what comes after
     // `start` (the others' first inputs, when this page polled late, say in
     // a background tab) stays in the inbox for the online game. Draining it
     // all here lost those inputs, and the game stalled at tick `delay`.

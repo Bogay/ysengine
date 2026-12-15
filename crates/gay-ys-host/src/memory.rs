@@ -1,5 +1,5 @@
 //! The state's census as the profile report's `memory` section shows it
-//! (src/memprof.rs on the desktop, web/memory.js in the browser): counts of
+//! (src/tools/memprof.rs on the desktop, web/memory.js in the browser): counts of
 //! each kind of value and the largest parts, with their paths.
 
 use serde_json::{json, Value as Json};

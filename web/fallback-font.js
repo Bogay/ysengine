@@ -1,7 +1,7 @@
 // The `font-fallback` effect in the browser: CJK characters a game's font
 // lacks are drawn with the browser's own fonts through Canvas 2D, and handed
 // to the renderer as bitmaps (web/engine/src/render.rs setFontFallback). The
-// desktop uses an installed font file instead (src/sysfont.rs).
+// desktop uses an installed font file instead (src/render/sysfont.rs).
 //
 // Han characters look different in Chinese, Japanese and Korean, so each
 // style lists the fonts the systems ship for it, best first.
@@ -38,7 +38,7 @@ export function styleOfLocale(code) {
   return null;
 }
 
-/** The advance per em of a CJK character a font lacks (src/fonts.rs
+/** The advance per em of a CJK character a font lacks (src/render/fonts.rs
  *  cell_advance), or null: 1 for wide ones, 0.5 for halfwidth forms. */
 export function cellAdvance(ch) {
   const n = ch.codePointAt(0);
