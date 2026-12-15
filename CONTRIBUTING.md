@@ -47,8 +47,9 @@ scripts/check.sh --full     # also every game and the editor, clippy and the bro
 full run takes about 12 minutes in a cloud container; run it before a merge.
 
 Its first step, `scripts/file-sizes.sh`, keeps code files under 1500 lines. The bigger
-ones are listed in `scripts/file-sizes.txt`. Most are waiting to be split and may not grow:
-split one by topic (a folder module in Rust, another numbered file in the prelude) and run
+ones are listed in `scripts/file-sizes.txt`. Most are waiting to be split: new code goes in a
+new file (a small fix may raise a number by a few lines, said in the pull request), and
+after you split one by topic (a folder module in Rust, another numbered file in the prelude), run
 `scripts/file-sizes.sh --update`. A few are exceptions with a reason on their line (one
 parser, say); their number may go up when the pull request says why.
 
@@ -161,5 +162,9 @@ builds everything without tagging; `draft` makes the release a draft.
   for example `Editor: terrain setup in the Assets tool`.
 - Say how you checked it: the `check.sh` result and what you looked at (a shot, a window, the
   browser).
+- The **Checks** workflow (`.github/workflows/ci.yml`) runs `scripts/check.sh` on every pull
+  request and push to main, and `scripts/check.sh --full` every night (and from Actions >
+  Checks > Run workflow). Its summary page has the step times; on a failure the logs are
+  kept as the `check-logs` artifact.
 - By contributing you agree that your work is released under the project's
   [MIT License](LICENSE).

@@ -45,7 +45,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// Reads a canvas back for a `write` or `save-as` of one (`"canvas"
-/// name`): its pixels as a PNG, or why not (src/gpu.rs `canvas_png`).
+/// name`): its pixels as a PNG, or why not (src/gpu/ `canvas_png`).
 pub type CanvasPng<'a> = dyn FnMut(&str) -> Result<Vec<u8>, String> + 'a;
 
 /// Where there is no renderer (`gay test`, the editor's `--cmd`
