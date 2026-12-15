@@ -98,3 +98,7 @@ Two `config()` keys name a game for packages:
 plugin: it needs both keys. A game without an `id` can still be packed, unsigned: a launcher can't
 tell its versions apart from another game's, so it gets no saves that last from one version to
 the next.
+
+A launcher downloads a game package with `http` and `"as" "pack" "game" true`: the engine writes
+it to disk, checks it and verifies its signature itself, and keeps it by hash
+([Game packages](prelude/http.md#game-packages) in the http guide).

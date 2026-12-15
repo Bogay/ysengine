@@ -695,7 +695,7 @@ fn same_owner(name: &str, old: &Entry, new: &Entry) -> Result<()> {
 
 /// The DID document of `did` (`did:web:<domain>`): `https://<domain>/.well-known/did.json`.
 /// `GAY_DID_WEB` names another server to ask, as `<it>/<domain>/did.json` (tests, mirrors).
-fn did_document(did: &str) -> Result<Value> {
+pub(crate) fn did_document(did: &str) -> Result<Value> {
     let domain = did.strip_prefix("did:web:").ok_or_else(|| anyhow!("{did}: only did:web owners are checked"))?;
     plugin_manifest::parse_id(&format!("{domain}/x")).map_err(|_| anyhow!("{did}: not a did:web of a domain"))?;
     let url = match std::env::var("GAY_DID_WEB") {

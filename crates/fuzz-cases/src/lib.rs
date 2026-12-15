@@ -1225,6 +1225,17 @@ fn package_archive(data: &[u8]) -> Result<(), Finding> {
         let _ = package::check_index(&i, &files);
     }
     let _ = load_archive::zip_comment(data);
+    // A game package is read the streaming way, a file at a time.
+    let mut outside = None;
+    let _ = load_archive::zip_each(std::io::Cursor::new(data), 1 << 20, |p, r| {
+        if !load_archive::safe_path(p) {
+            outside = Some(p.to_string());
+        }
+        std::io::copy(r, &mut std::io::sink()).map(|_| ()).map_err(|e| e.to_string())
+    });
+    if let Some(p) = outside {
+        return Err(Finding(format!("zip_each gave the path {p:?}, outside the package")));
+    }
     Ok(())
 }
 

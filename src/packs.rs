@@ -45,6 +45,14 @@ pub fn mount(game_dir: &Path, pack: &str, dir: &Path) {
     m.push((game_dir.to_path_buf(), pack.to_string(), dir.to_path_buf()));
 }
 
+/// Stop using `dir` for the game in `game_dir` (`{"pack-forget" hash}`).
+/// Gives how many other games here still use it.
+pub fn unmount_dir(game_dir: &Path, dir: &Path) -> usize {
+    let mut m = MOUNTED.lock().unwrap_or_else(|e| e.into_inner());
+    m.retain(|(g, _, d)| !(g == game_dir && d == dir));
+    m.iter().filter(|(_, _, d)| d == dir).count()
+}
+
 /// The folder of a pack the game loaded while running, if any.
 pub fn mounted(game_dir: &Path, pack: &str) -> Option<PathBuf> {
     MOUNTED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(g, n, _)| g == game_dir && n == pack).map(|(_, _, d)| d.clone())

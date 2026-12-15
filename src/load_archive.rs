@@ -99,6 +99,8 @@ const MAX_TAR_STREAM: u64 = MAX_TOTAL + (MAX_FILES as u64) * 4096;
 struct Capped<R> {
     inner: R,
     left: u64,
+    /// The whole cap, for the error.
+    cap: u64,
 }
 
 impl<R: Read> Read for Capped<R> {
@@ -108,7 +110,7 @@ impl<R: Read> Read for Capped<R> {
             let mut one = [0u8];
             return match self.inner.read(&mut one)? {
                 0 => Ok(0),
-                _ => Err(std::io::Error::other(format!("it unpacks to more than {} MB", MAX_TAR_STREAM >> 20))),
+                _ => Err(std::io::Error::other(format!("it unpacks to more than {} MB", self.cap >> 20))),
             };
         }
         let n = buf.len().min(self.left.min(usize::MAX as u64) as usize);
@@ -119,7 +121,7 @@ impl<R: Read> Read for Capped<R> {
 }
 
 fn tgz_files(bytes: &[u8]) -> Result<Files, LoadError> {
-    let gz = Capped { inner: flate2::read::GzDecoder::new(bytes), left: MAX_TAR_STREAM };
+    let gz = Capped { inner: flate2::read::GzDecoder::new(bytes), left: MAX_TAR_STREAM, cap: MAX_TAR_STREAM };
     let mut a = tar::Archive::new(gz);
     let mut out = Vec::new();
     let mut total = 0;
@@ -149,6 +151,47 @@ pub fn zip_comment(bytes: &[u8]) -> Option<String> {
     let z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
     let c = std::str::from_utf8(z.comment()).ok()?;
     (!c.is_empty()).then(|| c.to_string())
+}
+
+/// The most bytes a game package (`"as" "pack" "game" true`, read with
+/// [`zip_each`]) may unpack to.
+pub const MAX_GAME_TOTAL: u64 = 1 << 30;
+
+/// Read a zip that may be too big to hold in memory (a downloaded game
+/// package, kept in a file) one file at a time: `visit` gets each regular
+/// file's path and a reader of its bytes, with the same checks as
+/// [`Files`] (safe paths, no links, no file twice, at most [`MAX_FILES`])
+/// and at most `max_total` bytes in all. Gives the zip's comment.
+pub fn zip_each<R: Read + std::io::Seek>(r: R, max_total: u64, mut visit: impl FnMut(&str, &mut dyn Read) -> Result<(), String>) -> Result<String, LoadError> {
+    let mut z = zip::ZipArchive::new(r).map_err(bad)?;
+    let comment = String::from_utf8_lossy(z.comment()).into_owned();
+    let mut seen = std::collections::HashSet::new();
+    let mut total = 0u64;
+    for i in 0..z.len() {
+        let f = z.by_index(i).map_err(bad)?;
+        if f.is_dir() {
+            continue;
+        }
+        let name = f.name().map_err(bad)?.into_owned();
+        if f.is_symlink() || !f.is_file() {
+            return Err(bad(format!("{name} is a link or special file")));
+        }
+        if !safe_path(&name) {
+            return Err(bad(format!("the path {name:?} would land outside the package")));
+        }
+        if seen.len() >= MAX_FILES {
+            return Err(bad(format!("more than {MAX_FILES} files")));
+        }
+        if !seen.insert(name.clone()) {
+            return Err(bad(format!("{name} is in it twice")));
+        }
+        let mut capped = Capped { inner: f, left: max_total - total, cap: max_total };
+        visit(&name, &mut capped).map_err(|e| bad(format!("{name}: {e}")))?;
+        // Whatever the visitor left unread still counts.
+        std::io::copy(&mut capped, &mut std::io::sink()).map_err(|e| bad(format!("{name}: {e}")))?;
+        total = max_total - capped.left;
+    }
+    Ok(comment)
 }
 
 impl Fuzzable for Files {
@@ -210,6 +253,27 @@ mod tests {
         assert!(safe_path("a/b.ys"));
         let e = load::<Files>(&zip_of(&[("../evil.ys", b"x")])).unwrap_err();
         assert!(e.0.contains("outside the package"), "{e}");
+    }
+
+    #[test]
+    fn a_zip_is_read_a_file_at_a_time() {
+        let bytes = zip_of(&[("g/main.ys", b"x"), ("g/assets/a.png", b"png")]);
+        let mut got = Vec::new();
+        zip_each(std::io::Cursor::new(&bytes), 100, |p, r| {
+            let mut s = String::new();
+            r.read_to_string(&mut s).map_err(|e| e.to_string())?;
+            got.push((p.to_string(), s));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(got, vec![("g/main.ys".into(), "x".into()), ("g/assets/a.png".into(), "png".into())]);
+        // Unread bytes count against the cap too.
+        let e = zip_each(std::io::Cursor::new(&bytes), 3, |_, _| Ok(())).unwrap_err();
+        assert!(e.0.contains("more than"), "{e}");
+        let e = zip_each(std::io::Cursor::new(zip_of(&[("../x", b"x")])), 100, |_, _| Ok(())).unwrap_err();
+        assert!(e.0.contains("outside"), "{e}");
+        let e = zip_each(std::io::Cursor::new(&bytes), 100, |p, _| if p.ends_with(".png") { Err("no".into()) } else { Ok(()) }).unwrap_err();
+        assert!(e.0.contains("a.png: no"), "{e}");
     }
 
     #[test]

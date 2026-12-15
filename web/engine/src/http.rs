@@ -56,6 +56,9 @@ pub fn http_check(effect: &str, allow: &str) -> Result<String, JsError> {
     let allow: Vec<String> = serde_json::from_value(parse("http allow-list", allow)?)
         .map_err(|err| JsError::new(&format!("http allow-list: {err}")))?;
     Ok(match http::check(&e, &allow) {
+        Ok(r) if r.pack.as_ref().is_some_and(|p| p.game) => {
+            json!({"id": r.id, "answer": http::failed("game packages (\"game\" true) load on the desktop only for now")})
+        }
         Ok(r) => json!({"request": {
             "id": r.id,
             "post": r.post,
@@ -66,7 +69,7 @@ pub fn http_check(effect: &str, allow: &str) -> Result<String, JsError> {
             "secrets": r.secrets,
             "timeout": r.timeout.as_secs_f64(),
             "image": r.image,
-            "pack": r.pack.as_ref().map(|(name, hash)| json!({"name": name, "hash": hash})),
+            "pack": r.pack.as_ref().map(|p| json!({"name": p.name, "hash": p.hash})),
         }}),
         Err(answer) => json!({"id": http::request_id(&e), "answer": answer}),
     }
