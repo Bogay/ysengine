@@ -65,6 +65,22 @@ impl Allow {
         Ok(())
     }
 
+    /// An effect's `"allow"` (`launch`, `host-open` of a game package): a
+    /// list of `--allow` words, `"all"`, or nothing.
+    pub fn from_effect(allow: Option<&Value>) -> Result<Allow, String> {
+        let mut a = Allow::default();
+        match allow {
+            None | Some(Value::Null) => {}
+            Some(Value::String(s)) if s == "all" => a.all = true,
+            Some(Value::Array(items)) => {
+                let words: Vec<&str> = items.iter().map(|i| i.as_str().ok_or_else(|| format!("allow wants words like \"net\" or \"http=HOST\", not {i}"))).collect::<Result<_, _>>()?;
+                a.add(&words.join(",")).map_err(|e| e.to_string())?;
+            }
+            Some(other) => return Err(format!("allow wants a list of words or \"all\", not {other}")),
+        }
+        Ok(a)
+    }
+
     /// The `--allow` list for these (a launch passes it to the child).
     pub fn to_arg(&self) -> String {
         let mut out: Vec<String> = Vec::new();
