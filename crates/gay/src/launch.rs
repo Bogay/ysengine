@@ -13,7 +13,8 @@
 //!   one that runs answers `"already" true`.
 //! - Each launched game ends with the launcher: it reads its stdin, which
 //!   only the launcher holds, and leaves when that closes, on every system
-//!   and however the launcher ended ([`watch_parent`]).
+//!   and however the launcher ended (src/window_link.rs, which also reads
+//!   the launcher's requests there and replies on stdout).
 //! - `input.launched` = `{id {"state" "running"|"exited"|"failed" "code" n
 //!   "why" text}}` when one starts or ends (`why`: the end of what it printed
 //!   to stderr, when it failed).
@@ -23,13 +24,14 @@
 
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use std::io::{BufRead, Read};
+use std::io::BufRead;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-/// Set in a launched game's environment: it watches its stdin.
-pub const ENV: &str = "GAY_LAUNCHED";
+/// Set in a launched game's environment: it reads requests on its stdin
+/// (src/window_link.rs).
+pub const ENV: &str = crate::window_link::ENV;
 
 /// How many of a launched game's last stderr lines a failure reports.
 const TAIL: usize = 12;
@@ -104,8 +106,20 @@ impl Launches {
         if !arg.is_empty() {
             cmd.arg("--allow").arg(arg);
         }
-        cmd.env(ENV, "1").stdin(Stdio::piped()).stdout(Stdio::inherit()).stderr(Stdio::piped());
+        cmd.env(ENV, "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn().map_err(|e| format!("starting it: {e}"))?;
+        if let Some(out) = child.stdout.take() {
+            let tag = id.to_string();
+            std::thread::spawn(move || {
+                // Its own output is shown; its replies (src/window_link.rs) are
+                // not asked for yet.
+                for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                    if crate::window_link::read_reply(&line).is_none() {
+                        println!("[{tag}] {line}");
+                    }
+                }
+            });
+        }
         let tail = Arc::new(Mutex::new(Vec::new()));
         if let Some(err) = child.stderr.take() {
             let (tail, tag) = (tail.clone(), id.to_string());
@@ -172,22 +186,6 @@ impl Launches {
             input["launched"] = Value::Object(all);
         }
     }
-}
-
-/// In a launched game ([`ENV`] set): leave when the launcher's end of stdin
-/// closes, which happens however the launcher ended (it quit, crashed or
-/// was killed), on every system.
-pub fn watch_parent() {
-    if std::env::var_os(ENV).is_none() {
-        return;
-    }
-    std::thread::spawn(|| {
-        let mut buf = [0u8; 64];
-        let mut stdin = std::io::stdin();
-        while matches!(stdin.read(&mut buf), Ok(n) if n > 0) {}
-        eprintln!("[launch] the launcher is gone: closing");
-        std::process::exit(0);
-    });
 }
 
 #[cfg(test)]

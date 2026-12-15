@@ -122,6 +122,17 @@ export function resolveDir(rel, parent) {
   return { url, fallback: parts.includes('..') ? null : new URL(dir, root), fromGame: `${'../'.repeat(up)}${rel}` };
 }
 
+/** What is wrong with an open effect's "pack" and "allow" (crates/gay/src/host_pack.rs
+ *  opened), or null. The pack must be a game package the hosting game
+ *  downloaded on this page (http "as" "pack" "game" true). A hosted game in
+ *  the browser sends no requests at all, so "allow" grants nothing here. */
+export function packProblem(e, parent) {
+  if (e.pack == null) return e.allow == null ? null : 'game open: "allow" is for a game package ("pack" hash)';
+  if (typeof e.pack !== 'string' || !e.pack.startsWith('sha256-')) return `game open: "pack" wants a game package's hash (sha256-...), not ${JSON.stringify(e.pack)}`;
+  if (!parent.keptGames?.has(e.pack)) return `game open: ${e.pack} is not a game package this game loaded: load it with http "as" "pack" "game" true first`;
+  return null;
+}
+
 /** What is wrong with an effect's "files" (crates/gay/src/desktop/platform.rs parse_mem_files), or null. */
 export function filesProblem(files) {
   if (files == null) return null;
@@ -157,6 +168,7 @@ class HostedGame {
     this.waiting = [];         // ops sent and not done: [{op, at}]
     this.held = null;          // input that came while it was busy
     this.opened = null;        // the open effect, to start it again
+    this.pack = null;          // the hash of the game package it runs from, if it does
     this.slow = 0;             // whole seconds it has not answered for, as shown
     this.news = false;         // an effect was answered since the host's last input
   }
@@ -203,7 +215,15 @@ class HostedGame {
     // folder the page serves; the folder need not exist then.
     const memFiles = effect.files && typeof effect.files === 'object' ? { ...effect.files } : null;
     let gameUrl = this.url;
-    let text = memFiles?.['main.ys'];
+    // A game package the host downloaded (web/engine.js keptGames): all
+    // its files are in memory, text as an overlay, the rest as blob: URLs.
+    const pack = this.pack ? parent.keptGames.get(this.pack)?.served() : null;
+    let text = memFiles?.['main.ys'] ?? pack?.overlay['main.ys'];
+    if (this.pack && typeof text !== 'string') {
+      this.error = `game open: the game package ${this.pack} has no main.ys`;
+      this.changed();
+      return;
+    }
     if (typeof text !== 'string') {
       try {
         let r = await fetch(new URL('main.ys', gameUrl));
@@ -244,8 +264,8 @@ class HostedGame {
     this.game.muted = this.hosts.mute;
     this.game.memFiles = memFiles;
     // The studio's Scene mode: the edited game runs with the studio's edits.
-    this.game.overlay = parent.hostOverlay?.(gameUrl) ?? null;
-    this.game.fileUrls = parent.hostFileUrls?.(gameUrl) ?? null;
+    this.game.overlay = pack?.overlay ?? parent.hostOverlay?.(gameUrl) ?? null;
+    this.game.fileUrls = pack?.fileUrls ?? parent.hostFileUrls?.(gameUrl) ?? null;
     if (this.game.overlay && typeof this.game.overlay['main.ys'] === 'string' && typeof memFiles?.['main.ys'] !== 'string') text = this.game.overlay['main.ys'];
     this.setOverrides(effect, {});
     try {
@@ -265,8 +285,10 @@ class HostedGame {
     return this.send('reload', async () => {
       const g = this.game;
       if (!g) return;
-      g.overlay = this.hosts.parent.hostOverlay?.(g.gameUrl) ?? g.overlay;
-      g.fileUrls = this.hosts.parent.hostFileUrls?.(g.gameUrl) ?? g.fileUrls;
+      if (!this.pack) {
+        g.overlay = this.hosts.parent.hostOverlay?.(g.gameUrl) ?? g.overlay;
+        g.fileUrls = this.hosts.parent.hostFileUrls?.(g.gameUrl) ?? g.fileUrls;
+      }
       let text = g.memFiles?.['main.ys'] ?? g.overlay?.['main.ys'];
       if (typeof text !== 'string') {
         const r = await fetch(new URL('main.ys', g.gameUrl), { cache: 'no-cache' });
@@ -387,6 +409,11 @@ export class Hosts {
     return Object.fromEntries([...this.games].map(([id, h]) => [id, h.status()]));
   }
 
+  /** Does a hosted game run from the game package with this hash? */
+  runsFrom(hash) {
+    return [...this.games.values()].some((h) => h.pack === hash);
+  }
+
   /** The hosting game wrote .ys files: every hosted game reloads its code
    *  (unchanged code reloads too, which is harmless). */
   sourcesChanged() {
@@ -429,7 +456,14 @@ export class Hosts {
         h.error = 'game open: the id "pack" is kept for pack:// addresses; pick another';
         return;
       }
-      const where = resolveDir(rel, this.parent);
+      const packed = packProblem(e, this.parent);
+      if (packed) {
+        h.error = packed;
+        return;
+      }
+      h.pack = e.pack ?? null;
+      // A package's game has no folder: its files come from memory (open).
+      const where = h.pack ? { url: new URL(`game-packs/${encodeURIComponent(h.pack)}/`, this.parent.gameUrl ?? this.parent.rootUrl), fallback: null } : resolveDir(rel, this.parent);
       const files = filesProblem(e.files);
       if (!where || files) {
         h.error = files ?? `game open: dir must be a relative path inside the root, not ${JSON.stringify(rel)}`;

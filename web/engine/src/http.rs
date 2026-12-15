@@ -56,9 +56,6 @@ pub fn http_check(effect: &str, allow: &str) -> Result<String, JsError> {
     let allow: Vec<String> = serde_json::from_value(parse("http allow-list", allow)?)
         .map_err(|err| JsError::new(&format!("http allow-list: {err}")))?;
     Ok(match http::check(&e, &allow) {
-        Ok(r) if r.pack.as_ref().is_some_and(|p| p.game) => {
-            json!({"id": r.id, "answer": http::failed("game packages (\"game\" true) load on the desktop only for now")})
-        }
         Ok(r) => json!({"request": {
             "id": r.id,
             "post": r.post,
@@ -69,7 +66,7 @@ pub fn http_check(effect: &str, allow: &str) -> Result<String, JsError> {
             "secrets": r.secrets,
             "timeout": r.timeout.as_secs_f64(),
             "image": r.image,
-            "pack": r.pack.as_ref().map(|p| json!({"name": p.name, "hash": p.hash})),
+            "pack": r.pack.as_ref().map(|p| json!({"name": p.name, "hash": p.hash, "game": p.game})),
             "upload": r.upload.as_ref().map(http::upload_json),
         }}),
         Err(answer) => json!({"id": http::request_id(&e), "answer": answer}),
@@ -163,4 +160,71 @@ pub fn http_pack(status: u16, name: String, hash: Option<String>, bytes: Vec<u8>
     let _ = js_sys::Reflect::set(&out, &"answer".into(), &answer.to_string().into());
     let _ = js_sys::Reflect::set(&out, &"files".into(), &files);
     out
+}
+
+/// A game package's response (`"as" "pack" "game" true`), checked as the
+/// desktop checks it (src/packages/pack_check.rs check_game): `{answer,
+/// files, signature}`, the game's answer as JSON text without the
+/// signature's verdict (web/engine.js adds it, see [`game_signature_did`]),
+/// and when it passed the package's files as `[[path, bytes] ..]` and its
+/// `.gay/signature.json` text (or null).
+#[wasm_bindgen(js_name = httpGamePack)]
+pub fn http_game_pack(status: u16, name: String, hash: Option<String>, bytes: Vec<u8>) -> js_sys::Object {
+    let out = js_sys::Object::new();
+    let files = js_sys::Array::new();
+    let mut signature = JsValue::NULL;
+    let answer = if !(200..300).contains(&status) {
+        http::answer(status, &String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]))
+    } else {
+        match crate::pack_check::check_game(name, hash, status, bytes) {
+            Ok(g) => {
+                for (path, b) in g.files {
+                    let pair = js_sys::Array::new();
+                    pair.push(&path.into());
+                    pair.push(&js_sys::Uint8Array::from(&b[..]));
+                    files.push(&pair);
+                }
+                if let Some(s) = g.signature {
+                    signature = String::from_utf8_lossy(&s).into_owned().into();
+                }
+                g.answer
+            }
+            Err(e) => json!({"ok": false, "status": status, "error": format!("http: the game package: {e}")}),
+        }
+    };
+    let _ = js_sys::Reflect::set(&out, &"answer".into(), &answer.to_string().into());
+    let _ = js_sys::Reflect::set(&out, &"files".into(), &files);
+    let _ = js_sys::Reflect::set(&out, &"signature".into(), &signature);
+    out
+}
+
+/// Where to fetch the DID document of a game package's signer, from its
+/// `.gay/signature.json` text: `{"url" ..}`, or `{"verdict" ..}` when the
+/// signature can't be read (or names no did:web domain).
+#[wasm_bindgen(js_name = gameSignatureDid)]
+pub fn game_signature_did(signature: &str) -> String {
+    match crate::pack_check::read_signature(signature.as_bytes()) {
+        Err(v) => json!({"verdict": v}),
+        Ok(s) => match crate::pack_check::did_url(&s.did) {
+            Ok(url) => json!({"url": url}),
+            Err(why) => json!({"verdict": crate::pack_check::verdict(&s, &s.hash, Err(why))}),
+        },
+    }
+    .to_string()
+}
+
+/// The verdict (JSON text) on a game package's signature for files with
+/// `hash`, given its signer's DID document text (`doc`), or why it could
+/// not be fetched (`why`).
+#[wasm_bindgen(js_name = gameSignatureVerdict)]
+pub fn game_signature_verdict(signature: &str, hash: &str, doc: Option<String>, why: Option<String>) -> String {
+    let s = match crate::pack_check::read_signature(signature.as_bytes()) {
+        Ok(s) => s,
+        Err(v) => return v.to_string(),
+    };
+    let doc = match (doc, why) {
+        (Some(text), _) => crate::load::load::<crate::load::Json>(text.as_bytes()).map(|j| j.0).map_err(|e| format!("{}'s DID document: {e}", s.did)),
+        (None, why) => Err(why.unwrap_or_else(|| format!("{}'s DID document could not be fetched", s.did))),
+    };
+    crate::pack_check::verdict(&s, hash, doc).to_string()
 }

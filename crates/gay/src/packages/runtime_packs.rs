@@ -246,19 +246,9 @@ fn tree_hash_on_disk(root: &Path, paths: &[String]) -> Result<String, String> {
 /// files with `hash`: it must sign that hash, and its owner's DID document
 /// (fetched now) must list the key it was made with.
 fn verify(bytes: &[u8], hash: &str) -> Value {
-    let read = crate::load::load::<crate::load::Json>(bytes).map_err(|e| format!("{}: {e}", package::SIGNATURE)).and_then(|v| package::signature_from(&v.0));
-    let s = match read {
-        Ok(s) => s,
-        Err(why) => return serde_json::json!({"verified": false, "why": why}),
-    };
-    let claimed = |why: String| serde_json::json!({"verified": false, "why": why, "did": s.did, "id": s.id, "version": s.version});
-    let doc = match did_document(&s.did) {
-        Ok(d) => d,
-        Err(why) => return claimed(why),
-    };
-    match package::verify_signature(&s, Some(&s.id), Some(&s.version), hash, &doc) {
-        Ok(key) => serde_json::json!({"verified": true, "did": s.did, "id": s.id, "version": s.version, "key": key}),
-        Err(why) => claimed(why),
+    match crate::pack_check::read_signature(bytes) {
+        Ok(s) => crate::pack_check::verdict(&s, hash, did_document(&s.did)),
+        Err(v) => v,
     }
 }
 
@@ -476,6 +466,29 @@ mod tests {
         let (b, _) = game_gay(&[("main.ys", b"!ys-0\n# other\n")], Some(&|_: &str| other.clone()));
         let v = keep_game(&mut b.as_slice(), &ask(None), 200);
         assert_eq!(v["signature"]["verified"], false, "{v}");
+    }
+
+    #[test]
+    fn the_browsers_check_in_memory_agrees_with_the_desktops() {
+        let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+        let (_, _) = home("z");
+        crate::pkg::tests::signing();
+        let sign = |hash: &str| crate::pkg::signature_for("farm", Some(&json!({"id": "example.org/farm"})), Some("1.2.0"), hash).unwrap();
+        let (b, hash) = game_gay(&[("main.ys", b"!ys-0\n# in memory\n"), ("assets/a.png", b"\x89PNG")], Some(&sign));
+        let disk = keep_game(&mut b.as_slice(), &ask(None), 200);
+        let g = crate::pack_check::check_game("farm".into(), Some(hash.clone()), 200, b.clone()).unwrap();
+        let mut mem = g.answer.clone();
+        let s = crate::pack_check::read_signature(g.signature.as_deref().unwrap()).unwrap();
+        mem["signature"] = crate::pack_check::verdict(&s, &g.hash, did_document(&s.did));
+        assert_eq!(mem, disk);
+        assert_eq!(g.files.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["assets/a.png", "main.ys"]);
+        assert_eq!(crate::pack_check::did_url(&s.did).unwrap(), "https://example.org/.well-known/did.json");
+        assert_eq!(crate::pack_check::verdict(&s, &g.hash, Err("offline".into()))["why"], "offline");
+        // The same refusals.
+        assert!(crate::pack_check::check_game("farm".into(), Some("sha256-x".into()), 200, b).unwrap_err().contains("not sha256-x"));
+        let assets = gay(&[("assets/a.png", b"x")], "assets");
+        assert!(crate::pack_check::check_game("farm".into(), None, 200, assets).unwrap_err().contains("kind: game"));
+        assert!(crate::pack_check::read_signature(b"{}").unwrap_err()["why"].as_str().unwrap().contains("format"));
     }
 
     #[test]

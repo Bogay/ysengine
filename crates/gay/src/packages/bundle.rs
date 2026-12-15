@@ -51,6 +51,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("fs.js", include_str!("../../../../web/fs.js")),
     ("picked.js", include_str!("../../../../web/picked.js")),
     ("http.js", include_str!("../../../../web/http.js")),
+    ("game-packs.js", include_str!("../../../../web/game-packs.js")),
     ("secrets.js", include_str!("../../../../web/secrets.js")),
     ("notify.js", include_str!("../../../../web/notify.js")),
     ("frames.js", include_str!("../../../../web/frames.js")),
@@ -1401,7 +1402,7 @@ mod tests {
         fs::write(g.join("prefabs/ball.yaml"), "body: {shape: ball}\n").unwrap();
         assert!(Uses::of(&g, &scenes(&g)).unwrap().physics);
         // The real games.
-        let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("games");
         for (game, physics) in [("glow", false), ("tumble", true), ("dominoes", true), ("pong", false)] {
             let d = root.join(game);
             assert_eq!(Uses::of(&d, &scenes(&d)).unwrap(), Uses { physics }, "{game}");

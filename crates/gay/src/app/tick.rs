@@ -123,6 +123,9 @@ impl App {
 
     pub(crate) fn finish_tick(&mut self, fx: Vec<Value>) {
         self.dirty = true;
+        if let Some(l) = &self.link {
+            l.send_messages(&fx);
+        }
         self.schedule(&fx);
         if let Some(c) = fx.iter().rev().find_map(|e| e.get("content-scale")) {
             match content_scale(c) {
@@ -219,6 +222,7 @@ impl App {
             && !self.game.sources_waiting()
             && !self.game.notify_waiting()
             && !self.launches.poll()
+            && self.link.as_ref().is_none_or(|l| l.inbox.is_empty())
             && self.record.is_none()
             && self.net.is_none()
             && self.replay.is_none()
@@ -314,6 +318,9 @@ impl App {
         }
         if std::mem::take(&mut self.close_asked) {
             inp["close"] = Value::Bool(true);
+        }
+        if let Some(l) = self.link.as_mut().filter(|l| !l.inbox.is_empty()) {
+            inp["from-host"] = Value::Array(std::mem::take(&mut l.inbox));
         }
         inp
     }
@@ -476,7 +483,7 @@ impl App {
             }
             self.input.mouse_window = self.desk.mouse_in.clone();
         }
-        if self.dev.paused {
+        if self.link_step() || self.dev.paused {
             return;
         }
 
@@ -512,6 +519,7 @@ impl App {
                 || self.game.sources_waiting()
                 || self.game.notify_waiting()
                 || self.launches.poll()
+                || self.link.as_ref().is_some_and(|l| !l.inbox.is_empty())
                 || (self.hosts.used && self.hosts.answered());
             let woke = self.input.wakes(self.game.config.wake_mouse) || self.close_asked;
             // init's update-again and wake-in.
@@ -612,5 +620,33 @@ impl App {
         }
         w.gpu.queue.present(frame);
         self.desk.present(&mut w.gpu);
+    }
+}
+
+impl App {
+    /// A launched game's requests from its launcher (src/window_link.rs):
+    /// answer them. True while the launcher holds it paused.
+    pub(crate) fn link_step(&mut self) -> bool {
+        let Some(l) = &mut self.link else { return false };
+        for ask in l.poll() {
+            match ask {
+                window_link::Ask::State(paths) => {
+                    let st = match &paths {
+                        Some(p) => self.game.state_paths(p),
+                        None => self.game.state().clone(),
+                    };
+                    window_link::reply(&json!({"state": st, "tick": self.game.tick}));
+                }
+                window_link::Ask::Close => {
+                    println!("[launch] closed by the launcher");
+                    self.closing = true;
+                }
+            }
+        }
+        let l = self.link.as_ref().is_some_and(|l| l.held);
+        if !l {
+            self.dirty |= self.link.as_ref().is_some_and(|l| !l.inbox.is_empty());
+        }
+        l || self.closing
     }
 }

@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Launched games answer their launcher**: a game started with `launch` reads requests on its
+  stdin (a message for its `from-host`, pause, play, its state, close) and sends its `to-host`
+  messages back; the launcher's effects for them come next
+  ([docs/sharing.md](docs/sharing.md#launching-games)).
+- **Game packages in the browser**: `http` `"as" "pack" "game" true` now works in the browser too.
+  The package is checked as on the desktop, its signature verified against its signer's DID
+  document, and kept in the page's memory; `host-open-pack` runs it as a hosted game from there
+  ([docs/prelude/http.md](docs/prelude/http.md#game-packages)).
 - **Hosted games get answers to their requests**: in a live `run`, a hosted game's `http`
   requests, `source` calls and `notify` effects go out (within its sandbox) and their answers come
   back in its later inputs. They pass through the hosting game's input

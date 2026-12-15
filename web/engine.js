@@ -10,6 +10,7 @@ import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { DIALOG_OPS, HandleFolder, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
+import { GamePacks } from './game-packs.js';
 import { Passkey, SecretVault } from './secrets.js';
 import { Notifier, checkNotify } from './notify.js';
 import { codeRequest } from './ysc.js';
@@ -496,7 +497,8 @@ export class Game {
     this.http = new Http(undefined, undefined, (status, name, bytes) => {
       if (!this.renderer) return JSON.stringify({ ok: false, status: 0, error: 'http: this page draws no images (no renderer)' });
       return this.renderer.addImage(status, name, bytes);
-    }, (status, name, hash, bytes) => this.loadPack(status, name, hash, bytes));
+    }, (status, name, hash, bytes, game) => (game ? this.keptGames.load(status, name, hash, bytes) : this.loadPack(status, name, hash, bytes)));
+    this.keptGames = new GamePacks(this); // game packages ("game" true), kept in memory (web/game-packs.js)
     // Asset packs loaded with http "as" "pack": name -> {hash, urls: Map
     // assets path -> blob: URL}, read by assetUrl before the game's own
     // packages (crates/gay/src/packages/packs.rs mount). They last until the page closes.
@@ -521,7 +523,7 @@ export class Game {
       if (!path.startsWith('assets/')) continue;
       urls.set(path.slice('assets/'.length), URL.createObjectURL(new Blob([b])));
     }
-    for (const u of mine?.urls.values() ?? []) URL.revokeObjectURL(u);
+    if (!mine?.game) for (const u of mine?.urls.values() ?? []) URL.revokeObjectURL(u);
     this.runtimePacks.set(name, { hash: answer.hash, urls });
     // Files drawn from the old copy of this pack are stale now.
     if (mine) this.assetsChanged?.();
@@ -1334,6 +1336,7 @@ export class Game {
       else if (typeof fx.notify === 'string') this.notifyEffect(fx);
       else if ('secret' in fx) this.secretEffect(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
+      else if ('pack-forget' in fx) { if (!this.headless) this.keptGames.forget(fx['pack-forget']); }
       // A hosted game's messages to its host (web/host.js); on its own, none.
       else if ('to-host' in fx) { if (this.headless && what === 'update') (this.toHost ??= []).push(fx['to-host']); }
       else this.effect(fx);

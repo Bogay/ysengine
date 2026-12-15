@@ -269,7 +269,14 @@ fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
   it, and its folder goes unless another game running here still uses it. A
   game package that a game this one launched still runs from is kept: forget
   it once that game ended.
-- Desktop only for now: the browser answers `ok` false.
+- In the browser the package is kept in the page's memory, not on disk, so
+  it lasts until the page closes: the download is up to 32 MB (`max-pack`),
+  comes with no `http-progress`, and `"kept" true` answers only a package
+  this page downloaded already. The signer's DID document is fetched with
+  the page's `fetch`, so its server must allow the page's origin (CORS);
+  when it doesn't, the verdict is `"verified" false` and says why. Open it
+  with [`host-open-pack`](host.md#games-from-game-packages); there is no
+  `launch` in the browser.
 
 ## Helpers
 
