@@ -748,7 +748,7 @@ its source; see [doc-comments.md](doc-comments.md).
 Games never read the clock or an outside random source. Time comes in as
 `input.dt`/`input.tick`, and randomness comes from the seed in the state. So the
 same seed plus the same inputs always gives the same game. That is what makes
-`--record`/`replay`, headless `shot` runs and the replay test in `src/game.rs`
+`--record`/`replay`, headless `shot` runs and the replay test in `src/game/`
 work. Saves keep this: a game only sees them through `env` at `init`, and a
 recording carries the slots it started with. Scene file edits arrive as
 input (`input.scene-edit`), so they replay too, and so do the answers to `http`

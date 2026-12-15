@@ -17,7 +17,7 @@
 //! `lang/<locale>.yaml`, the game's string tables (docs/prelude/lang.md),
 //! are read here too, as `"lang"`, so they reload and ship (scenes.json) the
 //! same way. They are not part of env, edits or the hash: the engine hands
-//! them to the prelude's `engine-lang` instead (src/game.rs `apply_lang`).
+//! them to the prelude's `engine-lang` instead (src/game/ `apply_lang`).
 //!
 //! `dialogue/<name>.yarn`, Yarn scripts, are read as text, reach `init` as
 //! `env.dialogue` (only when there are some) and reload like the rest

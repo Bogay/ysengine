@@ -755,7 +755,7 @@ struct Host {
     profiling: bool,
     view: Arc<HostedView>,
     shaders: Value,
-    /// Its particle systems (src/game.rs `particles`).
+    /// Its particle systems (src/game/ `particles`).
     particles: Value,
     /// Unspent time (seconds) toward the next update.
     acc: f64,

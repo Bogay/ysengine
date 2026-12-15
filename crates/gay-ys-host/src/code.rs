@@ -1364,7 +1364,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 }
             }
             // The game's plugin folders that config requires: doesn't turn
-            // on, which the host passes in (src/game.rs unused_plugins).
+            // on, which the host passes in (src/game/ unused_plugins).
             let main_checked = only.as_ref().is_none_or(|o| o.contains(&"main.ys"));
             for name in req.get("unused-plugins").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_str).filter(|_| main_checked) {
                 let level = config.level("main.ys", "unused-plugin");
@@ -1627,7 +1627,7 @@ pub fn answer(req: &Json, disk: &[(String, String)], prelude: &str) -> Result<Js
         }
     }
     let paths: Vec<String> = texts.keys().cloned().collect();
-    // The host's plugin load order, when it gives one (src/game.rs `plugin_load_order`).
+    // The host's plugin load order, when it gives one (src/game/ `plugin_load_order`).
     let order: Option<Vec<String>> = req.get("plugin-order").and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_str).map(str::to_string).collect());
     let sources: Vec<(String, String)> = load_order_in(&paths, order.as_deref()).into_iter().map(|p| {
         let t = texts.remove(&p).unwrap_or_default();
@@ -1680,7 +1680,7 @@ pub fn load_order(paths: &[String]) -> Vec<String> {
 }
 
 /// [`load_order`], or with the plugins' load order (`order`, names), the
-/// order a game loads them in (src/game.rs `sources`): each plugin's files
+/// order a game loads them in (src/game/ `sources`): each plugin's files
 /// by file name, the plugins in `order` (one not in it after them), then
 /// src/*.ys by file name, then main.ys.
 pub fn load_order_in(paths: &[String], order: Option<&[String]>) -> Vec<String> {

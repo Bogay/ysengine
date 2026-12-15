@@ -432,7 +432,7 @@ pub fn with_lint_config(r: &Value, root: &Path) -> Value {
     if lint && r.get("unused-plugins").is_none() && root.join("main.ys").is_file() {
         r["unused-plugins"] = crate::game::unused_plugins(&crate::platform::Native, root).into();
     }
-    // The order the game loads its plugins in (src/game.rs `sources`).
+    // The order the game loads its plugins in (src/game/ `sources`).
     #[cfg(not(target_arch = "wasm32"))]
     if r.get("plugin-order").is_none()
         && root.join("main.ys").is_file()

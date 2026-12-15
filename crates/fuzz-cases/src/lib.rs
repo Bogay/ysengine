@@ -79,7 +79,7 @@ impl std::fmt::Display for Finding {
     }
 }
 
-// Game code runs under the engine's memory limit (src/game.rs
+// Game code runs under the engine's memory limit (src/game/
 // set_memory_limit), which needs the counting allocator the engine has: a
 // runaway program stops with an error instead of taking all memory.
 #[global_allocator]
@@ -817,7 +817,7 @@ fn lang(table: Value) {
     };
     let arg = json!({"files": {"en": table, "xx": {"a": "b"}}, "want": ["en"], "fallback": "en"});
     with_ys(|ys| {
-        // As src/game.rs apply_lang does.
+        // As src/game/ apply_lang does.
         let set = format!("!ys-0\nengine-lang-in =:: {arg}\nengine-lang =: lang-impl-load(engine-lang-in)\n=>: nil\n");
         if ys.eval(&set).is_ok() {
             let _ = ys.call("fuzz-lang", &[json!(keys)]);

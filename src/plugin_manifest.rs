@@ -565,7 +565,7 @@ pub struct Setup {
 /// A game's plugins from its source files (`sources`, relative to the game
 /// folder: `plugins/<name>/<file>.ys`) and the manifests of the plugins
 /// that have one (`manifests`, (folder name, text)). A plugin is a folder
-/// with .ys files or a manifest. A bad manifest is the error. src/game.rs
+/// with .ys files or a manifest. A bad manifest is the error. src/game/
 /// `plugin_setup` and the browser (web/engine/src/rules.rs) both use it.
 /// `others` are the names a manifest's `requires:` may give that aren't
 /// plugin folders: capabilities and native plugins.
@@ -840,7 +840,7 @@ fn own_in(files: &[(String, String)]) -> Vec<(String, Option<String>)> {
 }
 
 /// Add the code of the built-in plugins (`packages`: (name, file, text),
-/// as src/game.rs `PACKAGES`) that `files` (a game's files, by path
+/// as src/game/ `PACKAGES`) that `files` (a game's files, by path
 /// relative to the game folder) ask for, as plugins/<name>/<file>, for code
 /// analysis (the Code tool, `gay lsp`), and drop the files of its
 /// own plugins that config `requires:` doesn't turn on. Returns the
