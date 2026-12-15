@@ -176,6 +176,43 @@ defn view(s):
   must allow the page's origin with CORS, as for any request.
 - Online games don't get http answers, so they can't load packs.
 
+## Game packages
+
+`"game" true` with `"as" "pack"` loads a whole game package instead (code and
+assets, made with `gay bundle <game> --out FILE.gay`, see
+[sharing](../sharing.md#game-packages)): what a game library (a launcher)
+downloads. Without `"game" true` a game package is refused, so a game never
+gets code by asking for assets.
+
+```yaml
+fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
+      "as" "pack" "name" "farm" "game" true "hash" "sha256-..."})
+```
+
+- The download goes to disk as it comes (up to 512 MB; `timeout` defaults
+  to, and may be up to, an hour) and is unpacked from there a file at a time.
+  While it comes, each input has `input.http-progress` = `{"farm" {"got"
+  bytes "size" bytes}}` (`size` nil when the server didn't say).
+- The answer is `{"ok" true "status" 200 "pack" "farm" "hash" "sha256-..."
+  "size" bytes "files" n "game" preview "signature" verdict}`, with no YAML
+  data. `game` is the package index's preview (id, title, about, version,
+  engine, requires): anyone can edit it, so show it, but don't trust it.
+- `signature` is the engine's own check of `.gay/signature.json`: `{"verified"
+  true "did" "did:web:bogay.dev" "id" "bogay.dev/farm" "version" "1.2.0" "key"
+  ...}` when it signs these files and the owner's DID document
+  (`https://<domain>/.well-known/did.json`, fetched once now) lists its key;
+  otherwise `{"verified" false "why" ...}` (`"unsigned"`, or what failed, with
+  the `did`, `id` and `version` it claimed when it got that far). What to do
+  with an unsigned or failed package is the launcher's call. The verdict is
+  kept beside the package and recorded in the answer, so a replay needs no
+  network.
+- The package is kept like an asset pack (one folder per hash) and its files
+  are `pack://farm/...` for the launcher too (a cover picture, say). Running
+  it comes later (`gay run --sandboxed`).
+- `{"pack-forget" "sha256-..."}` removes a kept pack: this game stops using
+  it, and its folder goes unless another game running here still uses it.
+- Desktop only for now: the browser answers `ok` false.
+
 ## Helpers
 
 | Helper | Gives |

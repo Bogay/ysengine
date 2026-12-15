@@ -278,6 +278,7 @@ fn apply_effects(
         } else if e.get("save").is_some()
             || e.get("_save").is_some()
             || e.get("lobby").is_some()
+            || e.get("pack-forget").is_some()
             || e.get("ask-close").is_some()
             || e.get("ime").is_some()
             || e.get("content-scale").is_some()
@@ -288,7 +289,7 @@ fn apply_effects(
             || host::Hosts::is_effect(e)
         {
             // Game::update handles saves, App::finish_tick the lobby,
-            // ask-close, content-scale, update-again and wake-in (schedule)
+            // pack-forget, ask-close, content-scale, update-again and wake-in (schedule)
             // and windows (src/desk.rs), and host_after the hosted games.
         } else if e.get("quit").is_some() {
             keep = false;
@@ -1070,6 +1071,9 @@ impl App {
         if self.replay.is_none() {
             for e in fx.iter().filter(|e| e.get("lobby").is_some()) {
                 self.lobby_effect(e);
+            }
+            for e in fx.iter().filter(|e| e.get("pack-forget").is_some()) {
+                runtime_packs::forget(&self.game.dir, e);
             }
         }
     }
@@ -2661,6 +2665,7 @@ fn cli_args() -> std::vec::IntoIter<String> {
 
 fn main() -> Result<()> {
     let _ = http::PACK_CHECK.set(runtime_packs::check);
+    let _ = http::GAME_PACK.set(runtime_packs::keep_game);
     // Every command that compiles the prelude (load, lint, LSP, doc) skips it.
     game::register_precompiled_prelude();
     // A script's arguments are its own: nothing here reads them.

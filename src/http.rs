@@ -189,10 +189,59 @@ pub struct Request {
     /// `"as" "image"`: the name the response's picture is drawn by
     /// (`sprite: name`), instead of a body in the answer.
     pub image: Option<String>,
-    /// `"as" "pack"`: the name the asset pack is used by (`pack://<name>/`)
-    /// and the hash it must have, if the game gave one.
-    pub pack: Option<(String, Option<String>)>,
+    /// `"as" "pack"`: the pack to load.
+    pub pack: Option<PackAsk>,
 }
+
+/// What an `"as" "pack"` request asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PackAsk {
+    /// The name it is used by (`pack://<name>/`).
+    pub name: String,
+    /// The hash it must have, if the game gave one.
+    pub hash: Option<String>,
+    /// `"game" true`: a whole game package (`gay bundle --out FILE.gay`),
+    /// kept on disk by [`GAME_PACK`] rather than checked in memory.
+    pub game: bool,
+    /// How much of a game package has come (`input.http-progress`).
+    pub progress: Progress,
+}
+
+/// How much of a download has come: bytes so far, and the size the server
+/// gave (0 when it gave none). Shared by the request's thread and the game.
+#[derive(Debug, Clone, Default)]
+pub struct Progress(pub std::sync::Arc<(std::sync::atomic::AtomicU64, std::sync::atomic::AtomicU64)>);
+
+impl Progress {
+    /// (bytes so far, size or 0).
+    pub fn get(&self) -> (u64, u64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        (self.0.0.load(Relaxed), self.0.1.load(Relaxed))
+    }
+}
+
+impl PartialEq for Progress {
+    /// Not part of what a request asks for.
+    fn eq(&self, _: &Progress) -> bool {
+        true
+    }
+}
+
+/// How a game package (`"as" "pack" "game" true`) is kept: given the
+/// response's body, the request and its status, it writes the package to
+/// disk (counting into the request's [`PackAsk::progress`]), checks it,
+/// verifies its signature and gives the game's answer
+/// (src/runtime_packs.rs `keep_game`, set by the desktop binary). It runs
+/// on the request's own thread. Unset, such requests fail.
+pub static GAME_PACK: std::sync::OnceLock<GamePack> = std::sync::OnceLock::new();
+
+/// A [`GAME_PACK`] function.
+pub type GamePack = fn(&mut dyn std::io::Read, &PackAsk, u16) -> Value;
+
+/// A game package response larger than this fails.
+pub const MAX_GAME_PACK: u64 = 512 << 20;
+/// Seconds a game package download may take (its default `timeout`).
+pub const MAX_GAME_TIMEOUT: f64 = 3600.0;
 
 /// An `"as" "pack"` response that came back with a 2xx status, before
 /// [`PACK_CHECK`] looks inside it.
@@ -490,11 +539,13 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
         }
         Some(_) => return Err(failed("headers wants a map of strings")),
     }
+    let game_pack = e.get("as").and_then(Value::as_str) == Some("pack") && e.get("game") == Some(&Value::Bool(true));
+    let (default_secs, max_secs) = if game_pack { (MAX_GAME_TIMEOUT, MAX_GAME_TIMEOUT) } else { (DEFAULT_TIMEOUT, MAX_TIMEOUT) };
     let secs = match e.get("timeout") {
-        None | Some(Value::Null) => DEFAULT_TIMEOUT,
+        None | Some(Value::Null) => default_secs,
         Some(t) => match t.as_f64() {
-            Some(s) if s > 0.0 && s <= MAX_TIMEOUT => s,
-            _ => return Err(failed(format!("timeout wants seconds, more than 0 and at most {MAX_TIMEOUT}"))),
+            Some(s) if s > 0.0 && s <= max_secs => s,
+            _ => return Err(failed(format!("timeout wants seconds, more than 0 and at most {max_secs}"))),
         },
     };
     let (mut image, mut pack) = (None, None);
@@ -518,7 +569,12 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
                 Some(Value::String(h)) if h.starts_with("sha256-") => Some(h.clone()),
                 Some(other) => return Err(failed(format!("hash wants the pack's sha256-... (gay pkg show prints it), not {other}"))),
             };
-            pack = Some((name, hash));
+            let game = match e.get("game") {
+                None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+                Some(Value::Bool(true)) => true,
+                Some(other) => return Err(failed(format!("\"game\" wants true (a whole game package) or false, not {other}"))),
+            };
+            pack = Some(PackAsk { name, hash, game, progress: Progress::default() });
         }
         Some(other) => return Err(failed(format!("\"as\" is \"image\", \"pack\" or \"body\", not {other}"))),
     }
@@ -678,7 +734,20 @@ pub fn send(req: &Request) -> Answer {
     match result {
         Ok(mut resp) => {
             let status = resp.status().as_u16();
-            if let Some((name, hash)) = &req.pack {
+            if let Some(ask) = req.pack.as_ref().filter(|a| a.game) {
+                if !(200..300).contains(&status) {
+                    return match resp.body_mut().with_config().limit(MAX_RESPONSE).read_to_vec() {
+                        Ok(bytes) => answer(status, &String::from_utf8_lossy(&bytes)).into(),
+                        Err(err) => failed(format!("reading the response: {err}")).into(),
+                    };
+                }
+                let Some(keep) = GAME_PACK.get() else { return failed("game packages can't be loaded here").into() };
+                let size = resp.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
+                ask.progress.0.1.store(size, std::sync::atomic::Ordering::Relaxed);
+                let mut body = resp.body_mut().with_config().limit(MAX_GAME_PACK).reader();
+                return keep(&mut body, ask, status).into();
+            }
+            if let Some(PackAsk { name, hash, .. }) = &req.pack {
                 return match resp.body_mut().with_config().limit(MAX_PACK).read_to_vec() {
                     Ok(bytes) if (200..300).contains(&status) => Answer { value: Value::Null, image: None, pack: Some(PackBytes { name: name.clone(), hash: hash.clone(), status, bytes }) },
                     Ok(bytes) => answer(status, &String::from_utf8_lossy(&bytes)).into(),
@@ -742,12 +811,15 @@ pub struct Http {
     pub secrets: Box<dyn SecretStore>,
     /// Requests waiting for the secrets store to open (queued, unanswered).
     held: (Vec<Request>, Vec<Request>),
+    /// Game packages coming: request id, progress, and the progress the
+    /// game last saw (`input.http-progress`).
+    downloads: Vec<(String, Progress, (u64, u64))>,
 }
 
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), packs: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default() }
+        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), packs: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default(), downloads: Vec::new() }
     }
 }
 
@@ -763,6 +835,7 @@ impl Http {
         self.ready.clear();
         self.images.clear();
         self.packs.clear();
+        self.downloads.clear();
     }
 
     /// Before an update: when not live, forget what no input will answer (a
@@ -863,6 +936,9 @@ impl Http {
                 continue;
             };
             self.out += 1;
+            if let Some(ask) = r.pack.as_ref().filter(|a| a.game) {
+                self.downloads.push((r.id.clone(), ask.progress.clone(), (u64::MAX, 0)));
+            }
             let (tx, generation, id) = (self.tx.clone(), self.generation, r.id.clone());
             transport.send(r, Box::new(move |a| {
                 let _ = tx.send((generation, id, a));
@@ -871,6 +947,7 @@ impl Http {
         while let Ok((generation, id, a)) = self.rx.try_recv() {
             self.out = self.out.saturating_sub(1);
             if generation == self.generation {
+                self.downloads.retain(|(d, _, _)| *d != id);
                 self.images.extend(a.image);
                 let value = match a.pack {
                     Some(p) => {
@@ -894,7 +971,7 @@ impl Http {
     /// Is there an answer for the next input (or a request to send)? Pumps.
     pub fn waiting(&mut self) -> bool {
         self.pump();
-        !self.now.is_empty() || !self.ready.is_empty()
+        !self.now.is_empty() || !self.ready.is_empty() || self.downloads.iter().any(|(_, p, seen)| p.get() != *seen)
     }
 
     /// Requests sent and not answered yet.
@@ -907,7 +984,18 @@ impl Http {
     /// replay) keeps its recorded answers.
     pub fn answer(&mut self, input: &mut Value) {
         self.pump();
-        if (self.now.is_empty() && self.ready.is_empty()) || !input.is_object() {
+        if !input.is_object() {
+            return;
+        }
+        if !self.downloads.is_empty() && input.get("http-progress").is_none() {
+            let mut all = Map::new();
+            for (id, p, seen) in &mut self.downloads {
+                *seen = p.get();
+                all.insert(id.clone(), json!({"got": seen.0, "size": if seen.1 > 0 { json!(seen.1) } else { Value::Null }}));
+            }
+            input["http-progress"] = Value::Object(all);
+        }
+        if self.now.is_empty() && self.ready.is_empty() {
             return;
         }
         let mut all = std::mem::take(&mut self.now);
@@ -1289,6 +1377,62 @@ mod tests {
     fn an_untrusted_certificate_says_what_to_do() {
         assert!(explain("io: invalid peer certificate: UnknownIssuer".into()).contains("SSL_CERT_FILE"));
         assert_eq!(explain("io: Connection refused".into()), "io: Connection refused");
+    }
+
+    #[test]
+    fn a_game_package_is_asked_for_and_counted_as_it_comes() {
+        let a = allow(&["127.0.0.1"]);
+        let get = |extra: Value| {
+            let mut e = json!({"http": "get", "id": "farm", "url": "http://127.0.0.1/farm.gay", "as": "pack", "name": "farm"});
+            e.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            e
+        };
+        let r = check(&get(json!({"game": true})), &a).unwrap();
+        assert!(r.pack.as_ref().unwrap().game);
+        assert_eq!(r.timeout, Duration::from_secs_f64(MAX_GAME_TIMEOUT));
+        assert!(!check(&get(json!({})), &a).unwrap().pack.unwrap().game);
+        assert!(check(&get(json!({"game": true, "timeout": 600})), &a).is_ok());
+        assert!(check(&get(json!({"timeout": 600})), &a).is_err(), "only a game package may take that long");
+        assert!(err(get(json!({"game": "yes"})), &["127.0.0.1"]).contains("\"game\" wants true"));
+
+        // The keeper (src/runtime_packs.rs on the desktop) gets the body.
+        fn keep(body: &mut dyn std::io::Read, ask: &PackAsk, status: u16) -> Value {
+            let mut b = Vec::new();
+            body.read_to_end(&mut b).unwrap();
+            ask.progress.0.0.store(b.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            json!({"ok": true, "status": status, "pack": ask.name, "got": String::from_utf8_lossy(&b)})
+        }
+        let _ = GAME_PACK.set(keep);
+        let body = "PKgame";
+        let (port, server) = serve_bytes(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).into_bytes());
+        let mut h = Http { live: true, ..Http::default() };
+        h.take(vec![get(json!({"game": true, "url": format!("http://127.0.0.1:{port}/farm.gay")}))], &a);
+        let start = std::time::Instant::now();
+        let mut i = json!({});
+        while i.get("http").is_none() {
+            assert!(start.elapsed() < Duration::from_secs(5), "no answer");
+            std::thread::sleep(Duration::from_millis(5));
+            if h.waiting() {
+                h.answer(&mut i);
+            }
+        }
+        server.join().unwrap();
+        assert_eq!(i["http"]["farm"]["got"], body, "{i}");
+        assert!(h.downloads.is_empty());
+
+        // While one comes, each input counts it, and a change wakes the game.
+        let p = Progress::default();
+        h.downloads.push(("big".into(), p.clone(), (u64::MAX, 0)));
+        p.0.0.store(5, std::sync::atomic::Ordering::Relaxed);
+        assert!(h.waiting());
+        let mut i = json!({});
+        h.answer(&mut i);
+        assert_eq!(i["http-progress"], json!({"big": {"got": 5, "size": null}}));
+        assert!(!h.waiting(), "no change since");
+        // A replay keeps what was recorded.
+        let mut replayed = json!({"http-progress": {"big": {"got": 1, "size": 9}}});
+        h.answer(&mut replayed);
+        assert_eq!(replayed["http-progress"]["big"]["got"], 1);
     }
 
     #[test]

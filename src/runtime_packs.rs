@@ -8,6 +8,14 @@
 //!
 //! Nothing here knows what a pack is for: the `cart` plugin builds
 //! cartridges (docs/cartridges.md) on top.
+//!
+//! A whole game package (`gay bundle --out FILE.gay`, asked for with
+//! `"game" true`) is kept the same way, but it can be big: [`keep_game`]
+//! writes the download to disk and unpacks it from there, a file at a
+//! time, and the answer carries no YAML. Its signature is verified here
+//! (the owner's DID document fetched once, on the request's thread) and
+//! the verdict kept beside it and given in the answer, so a replay has it.
+//! `{"pack-forget" hash}` removes a kept pack ([`forget`]).
 
 use crate::package;
 use serde_json::Value;
@@ -28,13 +36,215 @@ pub fn check(p: crate::http::PackBytes) -> Result<(crate::http::CheckedPack, Val
 #[cfg(test)]
 static TEST_BASE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
+/// The folder the packs are kept in.
+fn base() -> Option<PathBuf> {
+    #[cfg(test)]
+    return TEST_BASE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    #[cfg(not(test))]
+    return Some(crate::save::user_dir(CACHE)?.parent()?.to_path_buf());
+}
+
 /// Where the pack with this hash is kept.
 fn kept(hash: &str) -> Option<PathBuf> {
-    #[cfg(test)]
-    let base = TEST_BASE.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
-    #[cfg(not(test))]
-    let base = crate::save::user_dir(CACHE)?.parent()?.to_path_buf();
-    Some(base.join(package::sha256_hex(hash.as_bytes())))
+    Some(base()?.join(package::sha256_hex(hash.as_bytes())))
+}
+
+/// The most bytes of a game package's index or signature read.
+const MAX_META: u64 = 1 << 20;
+/// Where a kept game package's signature verdict is (beside its index).
+const VERDICT: &str = ".gay/verdict.json";
+
+/// Keep a game package (src/http.rs `GAME_PACK`): write the response to
+/// disk, unpack it, check it is a whole game whose files match its index
+/// (and the hash the game asked for), verify its signature, keep it by
+/// hash, and give the game's answer: `{"ok" true "status" s "pack" name
+/// "hash" h "size" bytes "files" n "game" preview "signature" verdict}`.
+/// The preview is the index's `game:` (untrusted: anyone can edit it);
+/// the verdict is `{"verified" true "did" .. "id" .. "version" .. "key"
+/// ..}` or `{"verified" false "why" ..}`.
+pub fn keep_game(body: &mut dyn std::io::Read, ask: &crate::http::PackAsk, status: u16) -> Value {
+    match keep_game_at(body, ask, status) {
+        Ok(v) => v,
+        Err(e) => serde_json::json!({"ok": false, "status": status, "error": format!("http: the game package: {e}")}),
+    }
+}
+
+/// Removes what it names when dropped (a download's leftovers).
+struct Leftovers(Vec<PathBuf>);
+
+impl Drop for Leftovers {
+    fn drop(&mut self) {
+        for p in &self.0 {
+            let _ = std::fs::remove_file(p);
+            let _ = std::fs::remove_dir_all(p);
+        }
+    }
+}
+
+fn keep_game_at(body: &mut dyn std::io::Read, ask: &crate::http::PackAsk, status: u16) -> Result<Value, String> {
+    use std::io::Write;
+    use std::sync::atomic::Ordering::Relaxed;
+    let base = base().ok_or("no user data folder (HOME is not set)")?;
+    std::fs::create_dir_all(&base).map_err(|e| format!("making {}: {e}", base.display()))?;
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let stamp = format!("{}-{}", std::process::id(), N.fetch_add(1, Relaxed));
+    let (download, unpack) = (base.join(format!("download-{stamp}.part")), base.join(format!("unpack-{stamp}.part")));
+    let _leftovers = Leftovers(vec![download.clone(), unpack.clone()]);
+    // The download, to disk, counted as it comes.
+    let mut size = 0u64;
+    {
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&download).map_err(|e| format!("writing {}: {e}", download.display()))?);
+        let mut buf = vec![0u8; 64 << 10];
+        loop {
+            let n = body.read(&mut buf).map_err(|e| format!("reading the response: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            f.write_all(&buf[..n]).map_err(|e| format!("writing {}: {e}", download.display()))?;
+            size += n as u64;
+            ask.progress.0.0.store(size, Relaxed);
+        }
+        f.flush().map_err(|e| format!("writing {}: {e}", download.display()))?;
+    }
+    // Unpacked a file at a time.
+    let file = std::fs::File::open(&download).map_err(|e| e.to_string())?;
+    let mut paths = Vec::new();
+    let comment = crate::load_archive::zip_each(std::io::BufReader::new(file), crate::load_archive::MAX_GAME_TOTAL, |p, r| {
+        let at = unpack.join(p);
+        if let Some(parent) = at.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("making {}: {e}", parent.display()))?;
+        }
+        let mut out = std::fs::File::create(&at).map_err(|e| format!("writing {}: {e}", at.display()))?;
+        std::io::copy(r, &mut out).map_err(|e| e.to_string())?;
+        paths.push(p.to_string());
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?;
+    if comment != package::GAY_COMMENT {
+        return Err(format!("not a .gay package (no {:?} zip comment): pack one with gay bundle --out FILE.gay", package::GAY_COMMENT));
+    }
+    // The top folder (`name-version/`), as package::strip_top drops it.
+    let top = |p: &str| p.split_once('/').map(|(t, _)| t.to_string());
+    let root = match paths.first().and_then(|p| top(p)) {
+        Some(t) if paths.iter().all(|p| top(p).as_deref() == Some(t.as_str())) => {
+            for p in &mut paths {
+                *p = p[t.len() + 1..].to_string();
+            }
+            unpack.join(t)
+        }
+        _ => unpack.clone(),
+    };
+    let meta = |p: &str| -> Result<Option<Vec<u8>>, String> {
+        let at = root.join(p);
+        match std::fs::metadata(&at) {
+            Err(_) => Ok(None),
+            Ok(m) if m.len() > MAX_META => Err(format!("{p} is more than {} KB", MAX_META >> 10)),
+            Ok(_) => std::fs::read(&at).map(Some).map_err(|e| format!("{p}: {e}")),
+        }
+    };
+    let index = meta(package::INDEX)?.ok_or_else(|| format!("no {}", package::INDEX))?;
+    if package::index_kind(&index).as_deref() != Some(package::GAME_KIND) {
+        return Err(format!("not a game package: its {} should say kind: game (a plugin or asset pack loads without \"game\" true)", package::INDEX));
+    }
+    let text = std::str::from_utf8(&index).map_err(|_| format!("{}: not UTF-8 text", package::INDEX))?;
+    let index = crate::load::load::<crate::load::Yaml>(text).map_err(|e| format!("{}: {e}", package::INDEX))?.0;
+    match index.get("format").and_then(Value::as_u64) {
+        Some(f) if f > package::INDEX_FORMAT => return Err(format!("{}: format {f} is newer than this engine reads", package::INDEX)),
+        Some(_) => {}
+        None => return Err(format!("{}: no format: number", package::INDEX)),
+    }
+    paths.retain(|p| !p.starts_with(&format!("{}/", package::META_DIR)));
+    let hash = tree_hash_on_disk(&root, &paths)?;
+    if index.get("hash").and_then(Value::as_str) != Some(hash.as_str()) {
+        return Err(format!("its files don't match its {} (hash {hash})", package::INDEX));
+    }
+    if let Some(want) = &ask.hash
+        && *want != hash
+    {
+        return Err(format!("its hash is {hash}, not {want}"));
+    }
+    let verdict = match meta(package::SIGNATURE)? {
+        None => serde_json::json!({"verified": false, "why": "unsigned"}),
+        Some(b) => verify(&b, &hash),
+    };
+    // Kept by hash: the verdict, then the folder in place.
+    let dir = kept(&hash).ok_or("no user data folder (HOME is not set)")?;
+    if dir.join(package::INDEX).is_file() {
+        std::fs::write(dir.join(VERDICT), crate::yaml_out::to_json(&verdict)).map_err(|e| format!("keeping the verdict: {e}"))?;
+    } else {
+        std::fs::write(root.join(VERDICT), crate::yaml_out::to_json(&verdict)).map_err(|e| format!("keeping the verdict: {e}"))?;
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::rename(&root, &dir).map_err(|e| format!("keeping the package: {e}"))?;
+    }
+    Ok(serde_json::json!({
+        "ok": true, "status": status, "pack": ask.name, "hash": hash, "size": size, "files": paths.len(),
+        "game": index.get("game").cloned().unwrap_or(Value::Null), "signature": verdict,
+    }))
+}
+
+/// package::tree_hash of files on disk, read one at a time.
+fn tree_hash_on_disk(root: &Path, paths: &[String]) -> Result<String, String> {
+    use base64::Engine as _;
+    use sha2::{Digest, Sha256};
+    let mut sorted: Vec<&String> = paths.iter().collect();
+    sorted.sort();
+    let mut h = Sha256::new();
+    for p in sorted {
+        let at = root.join(p);
+        let mut f = std::fs::File::open(&at).map_err(|e| format!("{p}: {e}"))?;
+        let len = f.metadata().map_err(|e| format!("{p}: {e}"))?.len();
+        h.update(p.as_bytes());
+        h.update([0]);
+        h.update(len.to_le_bytes());
+        std::io::copy(&mut f, &mut h).map_err(|e| format!("{p}: {e}"))?;
+    }
+    Ok(format!("sha256-{}", base64::engine::general_purpose::STANDARD.encode(h.finalize())))
+}
+
+/// The verdict on a game package's `.gay/signature.json` (`bytes`) for
+/// files with `hash`: it must sign that hash, and its owner's DID document
+/// (fetched now) must list the key it was made with.
+fn verify(bytes: &[u8], hash: &str) -> Value {
+    let read = crate::load::load::<crate::load::Json>(bytes).map_err(|e| format!("{}: {e}", package::SIGNATURE)).and_then(|v| package::signature_from(&v.0));
+    let s = match read {
+        Ok(s) => s,
+        Err(why) => return serde_json::json!({"verified": false, "why": why}),
+    };
+    let claimed = |why: String| serde_json::json!({"verified": false, "why": why, "did": s.did, "id": s.id, "version": s.version});
+    let doc = match did_document(&s.did) {
+        Ok(d) => d,
+        Err(why) => return claimed(why),
+    };
+    match package::verify_signature(&s, Some(&s.id), Some(&s.version), hash, &doc) {
+        Ok(key) => serde_json::json!({"verified": true, "did": s.did, "id": s.id, "version": s.version, "key": key}),
+        Err(why) => claimed(why),
+    }
+}
+
+/// The DID document of a signer (src/pkg.rs: `GAY_DID_WEB` names another
+/// server to ask, as in tests).
+fn did_document(did: &str) -> Result<Value, String> {
+    crate::pkg::did_document(did).map_err(|e| format!("{e:#}"))
+}
+
+/// `{"pack-forget" hash}`: stop using the kept pack with this hash in the
+/// game in `game_dir`, and remove it from disk unless another game running
+/// here still uses it.
+pub fn forget(game_dir: &Path, e: &Value) {
+    let Some(hash) = e.get("pack-forget").and_then(Value::as_str).filter(|h| h.starts_with("sha256-")) else {
+        eprintln!("pack-forget wants a kept pack's hash (sha256-...), not {}", e["pack-forget"]);
+        return;
+    };
+    let Some(dir) = kept(hash) else { return };
+    let others = crate::packs::unmount_dir(game_dir, &dir);
+    if others > 0 {
+        println!("[pack-forget] {hash}: kept, {others} other game(s) here still use it");
+    } else if dir.is_dir() {
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => println!("[pack-forget] {hash}: removed"),
+            Err(err) => eprintln!("pack-forget {hash}: {err}"),
+        }
+    }
 }
 
 /// Keep a checked pack's files (once per hash) and mount it for the game
@@ -126,13 +336,112 @@ mod tests {
         assert!(check(bytes(b"PK not a zip".to_vec(), None)).unwrap_err().contains("not a .gay"));
     }
 
+    /// The kept packs' folder for this test run (one for all tests, which
+    /// keep packs of their own hashes), and a fresh folder `name` beside it.
+    fn home(name: &str) -> (PathBuf, PathBuf) {
+        let home = std::env::temp_dir().join(format!("gay-runtime-packs-{}", std::process::id()));
+        TEST_BASE.lock().unwrap().get_or_insert_with(|| home.join("kept"));
+        let dir = home.join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        (home, dir)
+    }
+
+    /// A game package of these files, as gay bundle writes it, signed by
+    /// `signature` (given the hash).
+    fn game_gay(files: &[(&str, &[u8])], signature: Option<&dyn Fn(&str) -> String>) -> (Vec<u8>, String) {
+        let fs: Vec<(String, Vec<u8>)> = files.iter().map(|(p, b)| (p.to_string(), b.to_vec())).collect();
+        let mut idx = package::index("farm", Some("1.2.0"), Some(package::GAME_KIND), &fs);
+        idx["game"] = json!({"id": "example.org/farm", "title": "Farm"});
+        let hash = package::tree_hash(&fs);
+        let sig = signature.map(|f| f(&hash));
+        (crate::pkg::gay_archive("farm-1.2.0", &fs, &crate::pkg::index_yaml(&idx), sig.as_deref()).unwrap(), hash)
+    }
+
+    fn ask(hash: Option<&str>) -> crate::http::PackAsk {
+        crate::http::PackAsk { name: "farm".into(), hash: hash.map(str::to_string), game: true, progress: Default::default() }
+    }
+
+    #[test]
+    fn a_game_package_is_kept_from_disk_with_its_verdict() {
+        let (_, _) = home("x");
+        let main: &[u8] = b"!ys-0\ndefn config(): {}\n";
+        let (b, hash) = game_gay(&[("main.ys", main), ("assets/cover.png", b"\x89PNG")], None);
+        let a = ask(None);
+        let v = keep_game(&mut b.as_slice(), &a, 200);
+        assert_eq!(v["ok"], true, "{v}");
+        assert_eq!((v["pack"].as_str(), v["hash"].as_str(), v["files"].as_u64()), (Some("farm"), Some(hash.as_str()), Some(2)));
+        assert_eq!(v["size"], b.len() as u64);
+        assert_eq!(a.progress.get().0, b.len() as u64);
+        assert_eq!(v["game"]["title"], "Farm");
+        assert_eq!(v["signature"], json!({"verified": false, "why": "unsigned"}));
+        assert!(v.get("data").is_none(), "no YAML data for a game");
+        let dir = kept(&hash).unwrap();
+        assert_eq!(std::fs::read(dir.join("main.ys")).unwrap(), main);
+        assert!(dir.join(package::INDEX).is_file() && dir.join(VERDICT).is_file());
+        // Again: the same folder, nothing left over.
+        assert_eq!(keep_game(&mut b.as_slice(), &a, 200)["ok"], true);
+        let left: Vec<_> = std::fs::read_dir(base().unwrap()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".part")).collect();
+        assert!(left.is_empty(), "{left:?}");
+        // Pinned to another hash, an asset pack, a plain zip: refused.
+        let e = keep_game(&mut b.as_slice(), &ask(Some("sha256-x")), 200);
+        assert!(e["error"].as_str().unwrap().contains("not sha256-x"), "{e}");
+        let assets = gay(&[("assets/a.png", b"x")], "assets");
+        let e = keep_game(&mut assets.as_slice(), &a, 200);
+        assert!(e["error"].as_str().unwrap().contains("kind: game"), "{e}");
+        let e = keep_game(&mut &b"PK nope"[..], &a, 200);
+        assert_eq!(e["ok"], false, "{e}");
+        // A file changed after packing: its index no longer matches.
+        let fs = vec![("main.ys".to_string(), b"!ys-0\n# changed\n".to_vec())];
+        let mut idx = package::index("farm", Some("1.2.0"), Some(package::GAME_KIND), &fs);
+        idx["hash"] = json!("sha256-before");
+        let bad = crate::pkg::gay_archive("farm-1.2.0", &fs, &crate::pkg::index_yaml(&idx), None).unwrap();
+        let e = keep_game(&mut bad.as_slice(), &a, 200);
+        assert!(e["error"].as_str().unwrap().contains("don't match"), "{e}");
+    }
+
+    #[test]
+    fn a_signed_game_package_is_verified_by_the_engine() {
+        let (_, _) = home("y");
+        crate::pkg::tests::signing();
+        let sign = |id: &'static str| move |hash: &str| crate::pkg::signature_for("farm", Some(&json!({"id": id})), Some("1.2.0"), hash).unwrap();
+        let (b, _) = game_gay(&[("main.ys", b"!ys-0\n# signed\n")], Some(&sign("example.org/farm")));
+        let v = keep_game(&mut b.as_slice(), &ask(None), 200);
+        assert_eq!(v["signature"]["verified"], true, "{v}");
+        assert_eq!((v["signature"]["did"].as_str(), v["signature"]["id"].as_str(), v["signature"]["version"].as_str()), (Some("did:web:example.org"), Some("example.org/farm"), Some("1.2.0")));
+        // The DID document lists another key: not verified, and says who it claimed to be.
+        let (b, _) = game_gay(&[("main.ys", b"!ys-0\n# wrong key\n")], Some(&sign("wrongkey.example/farm")));
+        let v = keep_game(&mut b.as_slice(), &ask(None), 200);
+        assert_eq!(v["ok"], true, "{v}");
+        assert_eq!((v["signature"]["verified"].as_bool(), v["signature"]["did"].as_str()), (Some(false), Some("did:web:wrongkey.example")), "{v}");
+        // A signature for other files.
+        let other = sign("example.org/farm")("sha256-other");
+        let (b, _) = game_gay(&[("main.ys", b"!ys-0\n# other\n")], Some(&|_: &str| other.clone()));
+        let v = keep_game(&mut b.as_slice(), &ask(None), 200);
+        assert_eq!(v["signature"]["verified"], false, "{v}");
+    }
+
+    #[test]
+    fn a_forgotten_pack_goes_once_no_game_uses_it() {
+        let (home, game) = home("forget");
+        let other = home.join("forget-other");
+        let (b, hash) = game_gay(&[("main.ys", b"!ys-0\n# forget\n")], None);
+        let a = keep_game(&mut b.as_slice(), &ask(None), 200);
+        let dir = kept(&hash).unwrap();
+        answer_packs(&game, Vec::new(), &json!({"http": {"farm": a}}));
+        answer_packs(&other, Vec::new(), &json!({"http": {"farm": a}}));
+        assert_eq!(crate::packs::mounted(&game, "farm"), Some(dir.clone()));
+        forget(&game, &json!({"pack-forget": hash}));
+        assert!(crate::packs::mounted(&game, "farm").is_none());
+        assert!(dir.is_dir(), "the other game still uses it");
+        forget(&other, &json!({"pack-forget": hash}));
+        assert!(!dir.exists());
+    }
+
     #[test]
     fn a_kept_pack_mounts_and_replays_mount_it_again() {
-        let home = std::env::temp_dir().join(format!("gay-runtime-packs-{}", std::process::id()));
-        let game = home.join("game");
-        std::fs::create_dir_all(&game).unwrap();
+        let (home, game) = home("game");
         std::fs::write(game.join("main.ys"), "!ys-0\n").unwrap();
-        *TEST_BASE.lock().unwrap() = Some(home.join("kept"));
         let b = gay(&[("assets/hero.png", b"\x89PNG")], "assets");
         let (pack, a) = check(bytes(b, None)).unwrap();
         answer_packs(&game, vec![pack], &Value::Null);
@@ -143,6 +452,5 @@ mod tests {
         let other = home.join("other");
         answer_packs(&other, Vec::new(), &json!({"http": {"c": a}}));
         assert_eq!(crate::packs::mounted(&other, "letter"), Some(dir));
-        let _ = std::fs::remove_dir_all(&home);
     }
 }

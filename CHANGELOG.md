@@ -16,6 +16,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   domain's key) and `version`. Without `app-id`, the system's name for a game is now made from its
   `id` (`bogay.dev/farm` → `dev.bogay.farm`); the lint's `app-id-domain` warns when an `app-id`
   starts with another domain. `gay pkg add` refuses a game package.
+- **Downloading game packages**: `http` `"as" "pack"` with `"game" true` loads a whole game
+  package (up to 512 MB): written to disk as it comes (`input.http-progress` counts it), unpacked a
+  file at a time, kept by hash, and its signature verified by the engine (the answer's `signature`
+  verdict, kept and recorded). `{"pack-forget" hash}` removes a kept pack. Desktop only for now
+  ([http](docs/prelude/http.md#game-packages)).
 
 - **Cartridges**: a scene and every file it uses as one `.gay`, loaded and played while a game
   runs ([docs/cartridges.md](docs/cartridges.md)). The editor's cartridge tool (Tool menu, or

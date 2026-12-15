@@ -38,6 +38,7 @@ pub const EFFECTS: &[&str] = &[
     "music",
     "notify",
     "open",
+    "pack-forget",
     "physics",
     "pick",
     "quit",
