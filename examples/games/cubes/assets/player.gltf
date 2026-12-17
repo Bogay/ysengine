@@ -1,7 +1,7 @@
 {
  "asset": {
   "version": "2.0",
-  "generator": "games/cubes (hand-made)"
+  "generator": "examples/games/cubes (hand-made)"
  },
  "scene": 0,
  "scenes": [

@@ -1,4 +1,4 @@
-# Crate for games/cubes: a box with darker slats.
+# Crate for examples/games/cubes: a box with darker slats.
 mtllib crate.mtl
 usemtl wood
 v -0.5 -0.5 -0.5
