@@ -14,13 +14,6 @@ import { pickedFile } from './picked.js';
 
 export const isHttpEffect = (e) => typeof e?.http === 'string';
 
-// Deployment setting, not supplied by downloaded game code. The separate
-// archive expansion limit still applies; do not allow unbounded allocations.
-export function packLimit(defaultBytes, setting = globalThis.document?.querySelector('meta[name="ysweb-pack-limit-mib"]')?.content) {
-  if (setting == null || !/^(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(setting)) return defaultBytes;
-  return Number(setting) * 1024 * 1024;
-}
-
 async function readPack(resp, max, progress) {
   if (!resp.body?.getReader) {
     const bytes = new Uint8Array(await resp.arrayBuffer());
@@ -62,7 +55,7 @@ async function readPack(resp, max, progress) {
 export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack = null, progress = null) {
   const failed = (msg) => JSON.parse(m.httpFailed(msg));
   const limits = JSON.parse(m.httpLimits());
-  const max = r.image ? limits['max-image'] : r.pack ? packLimit(limits['max-pack']) : limits['max-response'];
+  const max = r.image ? limits['max-image'] : r.pack ? limits['max-pack'] : limits['max-response'];
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), r.timeout * 1000);
   try {

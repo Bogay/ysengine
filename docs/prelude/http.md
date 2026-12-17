@@ -270,11 +270,8 @@ fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
   game package that a game this one launched still runs from is kept: forget
   it once that game ended.
 - In the browser the package is kept in the page's memory, not on disk, so
-  it lasts until the page closes. The default download limit is 32 MiB. A site
-  operator may set `<meta name="ysweb-pack-limit-mib" content="64">` in the
-  page's `<head>` to choose an integer from 1 to 64 MiB for pack downloads;
-  invalid settings use the default. The separate 64 MiB unpacked archive limit
-  still applies. Progress is reported in `input.http-progress` as bytes arrive;
+  it lasts until the page closes. The download is up to 32 MiB
+  (`max-pack`, as on the desktop). Progress is reported in `input.http-progress` as bytes arrive;
   `size` is nil when the response has no usable Content-Length. `"kept" true`
   answers only a package this page downloaded already. The signer's DID document is fetched with
   the page's `fetch`, so its server must allow the page's origin (CORS);
