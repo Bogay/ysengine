@@ -102,3 +102,19 @@ fn m4_mul_and_compose_natives() {
     assert!(rt.load("(gay.m4/compose [1 2 3] [1 2] 1)").is_err());
     assert!(rt.load("(gay.m4/compose [1 2 3] nil nil)").is_err());
 }
+
+#[test]
+fn last_index_of_from() {
+    let mut rt = Runtime::new();
+    same(&mut rt, "(clojure.string/last-index-of \"abcabc\" \"a\")", "3");
+    same(&mut rt, "(clojure.string/last-index-of \"abcabc\" \"a\" 2)", "0");
+    same(&mut rt, "(clojure.string/last-index-of \"abcabc\" \"a\" 3)", "3");
+    same(&mut rt, "(clojure.string/last-index-of \"abcabc\" \"bc\" 4)", "4");
+    same(&mut rt, "(clojure.string/last-index-of \"abcabc\" \"bc\" 3)", "1");
+    same(&mut rt, "(clojure.string/last-index-of \"abcabc\" \"a\" 99)", "3");
+    same(&mut rt, "(clojure.string/last-index-of \"abcabc\" \"b\" 0)", "nil");
+    same(&mut rt, "(clojure.string/last-index-of \"abcabc\" \"a\" -1)", "nil");
+    // Characters, not bytes.
+    same(&mut rt, "(clojure.string/last-index-of \"茶a茶a\" \"茶\" 1)", "0");
+    same(&mut rt, "(clojure.string/last-index-of \"茶a茶a\" \"a\" 2)", "1");
+}

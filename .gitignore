@@ -6,6 +6,8 @@
 /web/engine/pkg
 /web/physics/target
 /web/physics/pkg
+/web/search/target
+/web/search/pkg
 /crates/*/target
 /crates/gay-server/workers/wasm/target
 __pycache__/

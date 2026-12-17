@@ -41,6 +41,14 @@
   request: {path: /docs/plugins/procgen.png}
   reply: {status: 200, headers: {content-type: image/png}}
 
+- name: the docs search's index (public/search.js searches it with public/search.ys)
+  request: {path: /docs/search.json}
+  reply: {status: 200, headers: {content-type: application/json}}
+
+- name: the docs search's YS
+  request: {path: /search.ys}
+  reply: {status: 200}
+
 - name: /repl/ is there (a note locally; the Website workflow puts the REPL in its place)
   request: {path: /repl/}
   reply: {status: 200}

@@ -19,6 +19,7 @@ LINK =: re-pattern(str('<(a href|img src)=' QUOTE '([^' QUOTE ']*)' QUOTE))
 routes =::
 - [GET, /,        home]
 - [GET, /docs/,   docs-index]
+- [GET, /docs/search.json, search-json]
 - [GET, /docs/*,  doc]
 - [GET, /examples/,      games-page]
 - [GET, /examples/:name, game-page]
@@ -265,6 +266,55 @@ defn play-view(req kind):
 defn game-page(req): play-view(req 'examples')
 defn app-page(req): play-view(req 'apps')
 
+# --- The search index --------------------------------------------------------
+
+# /docs/search.json: what public/search.js searches (public/search.ys). One
+# entry per page and per `##` or `###` section of it:
+# {"p" page title "h" heading "u" address "b" its text}, the text without
+# markup or code, cut to SEARCH-TEXT characters. The page's own entry has
+# the text before its first section, under the page title.
+SEARCH-TEXT =: 300
+
+defn spans-text(spans):
+  clojure::string/join '': map(\(str(get(_ 'text'))) spans)
+
+# A block's text, or nil for code, HTML and rules.
+defn block-text(b):
+  cond:
+    b.kind == 'para': spans-text(b.spans)
+    b.kind == 'table':
+      clojure::string/join ' ':
+        for [row cons(b.head b.rows) cell row]: spans-text(cell)
+    b.kind == 'heading': b.text
+    else: nil
+
+defn clip(s n):
+  t =: clojure::string/trim(clojure::string/replace(s /\s+/ ' '))
+  if (count(t) > n): str(subs(t 0 n) '…') t
+
+defn page-entries(page text):
+  sections =:
+    reduce _ vector(hash-map('h' page.title 'id' nil 'b' [])) md-parse(text).blocks:
+      fn(acc b):
+        if (b.kind == 'heading') && (b.level > 1) && (b.level <= 3):
+          then: conj(acc hash-map('h' b.text 'id' b.id 'b' []))
+          else:
+            t =: when(((b.kind != 'heading') || (b.level > 3)) block-text(b))
+            =>: if(t update-in(acc vector((count(acc) - 1) 'b') conj t) acc)
+  for [s sections]:
+    text =: clip(clojure::string/join(' ' s.b) SEARCH-TEXT)
+    =>: hash-map('p' page.title 'h' s.h 'u' if(s.id str(page.url '#' s.id) page.url) 'b' text)
+
+# Made once, as the pages are: a request may run for only 100 ms.
+search-entries =:
+  vec:
+    mapcat _ sort(keys(pages)):
+      fn(name):
+        page =: get(pages name)
+        =>: page-entries(page content-file(str('content/' page.repo)))
+
+defn search-json(req): json(search-entries)
+
 # --- Handlers -------------------------------------------------------------
 
 defn home(req):
@@ -287,7 +337,7 @@ defn not-found(req):
 # /404.html is the page static hosts send for a path they don't have.
 defn export-paths():
   concat:
-    vector('/' '/docs/' '/404.html' '/examples/' '/apps/')
+    vector('/' '/docs/' '/docs/search.json' '/404.html' '/examples/' '/apps/')
     map(\(_.url) vals(pages))
     gallery-pages('examples')
     gallery-pages('apps')
