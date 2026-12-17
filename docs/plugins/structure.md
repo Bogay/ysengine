@@ -62,12 +62,12 @@ Options, with their defaults:
 
 - Bricks rest on each other, so the welds carry little while a structure
   stands; what breaks them is a blow, or a part swinging on the welds left. A
-  `games/rampart`'s towers (welds of 250 N) and walls (200 N) stand on their own
+  `examples/games/rampart`'s towers (welds of 250 N) and walls (200 N) stand on their own
   and break open under a 57 kg boulder at 34 m/s; with 700 N welds the same
   boulder tips a tower over whole.
 - Structures that touch at the start (a wall running into a tower) push each
   other apart and break welds before anything hits them: leave a gap.
-- `games/rampart` (2,000 bricks and about 5,700 welds) runs its physics in
+- `examples/games/rampart` (2,000 bricks and about 5,700 welds) runs its physics in
   about 12 to 16 ms per update on a 4-core cloud container with no GPU, of
   which YS takes 0.2 ms. Almost all of it is the Rapier step.
 - In the browser the same physics is wasm, on one thread: there the step of

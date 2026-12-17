@@ -177,7 +177,7 @@ defn nav(here):
 # The Website workflow builds Bogay/gay-engine-examples with its
 # `tools/gallery.ys --site` and puts each gallery's cards and friction logs in
 # content/gallery/<examples|apps>/ (gallery.json, friction/<name>.md), and the
-# games' web exports and screenshots in public/<examples|apps>/ (games/<name>/,
+# games' web exports and screenshots in public/<examples|apps>/ (examples/games/<name>/,
 # shots/). Without them (a local checkout) the pages say so.
 EXAMPLES-REPO =: 'https://github.com/Bogay/gay-engine-examples'
 

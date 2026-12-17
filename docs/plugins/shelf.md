@@ -6,7 +6,7 @@ shelf for launchers and shell games. An account uploads game packages
 (`gay bundle --out FILE.gay`) and cartridges (`.gay` files the editor's
 cartridge tool packs) with an API token from the [auth](auth.md) package;
 launchers and games read the shelf and download with no account. `examples/server/cart-shelf` is an app on it, and
-`games/cartshell` plays what it serves.
+`examples/games/cartshell` plays what it serves.
 
 ```yaml
 # app.yaml
@@ -49,7 +49,7 @@ one). 50 uploads a day per account.
 ## Private shelves
 
 A private shelf is its address, `<server>/s/<code>` (a code of 16 hex
-digits), so a shell plays it like any shelf: `gay run games/cartshell
+digits), so a shell plays it like any shelf: `gay run examples/games/cartshell
 --server carts=https://host/s/<code>`. For a cartridge made for one player
 (a letter, say), upload it with `?shelf=new` and give them that address. The
 shelf lasts while it has cartridges on it.

@@ -1,6 +1,6 @@
 //! `gay bench`: a headless performance regression check.
 //!
-//! It times every game in `games/` (load, then update ticks on the game's
+//! It times every game in `examples/games/` (load, then update ticks on the game's
 //! recorded input or on idle input) plus the boundary cases of
 //! `docs/performance.md`, and compares each against a committed baseline
 //! (`perf/baseline-ysc.json`). A case that got slower than the tolerance fails
@@ -47,7 +47,7 @@ struct Opts {
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
     let mut o = Opts {
-        games: "games".into(),
+        games: "examples/games".into(),
         input: None,
         only: vec![],
         baseline: "perf/baseline-ysc.json".into(),

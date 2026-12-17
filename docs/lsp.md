@@ -106,9 +106,9 @@ game's `lint.yaml`: see [docs/lint.md](lint.md). The server reads `lint.yaml` to
 Lays out YS files without changing what they mean:
 
 ```bash
-gay fmt games/pong            # main.ys, src/*.ys, plugins/<name>/*.ys and tests/*.ys
-gay fmt games/pong/main.ys    # one file
-gay fmt --check games/*       # change nothing; exit 1 when a file would change (for CI)
+gay fmt examples/games/pong            # main.ys, src/*.ys, plugins/<name>/*.ys and tests/*.ys
+gay fmt examples/games/pong/main.ys    # one file
+gay fmt --check examples/games/*       # change nothing; exit 1 when a file would change (for CI)
 ```
 
 It fixes what the [`layout` rules](lint.md#rules-and-groups) find, except long lines: trailing spaces and tabs (kept inside

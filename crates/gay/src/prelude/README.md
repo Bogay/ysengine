@@ -16,7 +16,7 @@ Conventions:
   function with the same name replaces the prelude's, including for prelude
   code that calls it. So prefix internal helpers with the module name
   plus `-impl-` (`color-impl-hex`; YS rejects `--` in a name), keep public
-  names distinctive, and check `games/*/main.ys` for clashes. Never define
+  names distinctive, and check `examples/games/*/main.ys` for clashes. Never define
   `update`, `init`, `view` or `config`.
 - **YS gotchas.** In anonymous functions write `_1`, not `%1`. A space then `#`
   starts a YAML comment, even inside a string: `"see #3"` breaks the line,

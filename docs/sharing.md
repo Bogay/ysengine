@@ -1,8 +1,8 @@
 # Sharing a game
 
 ```bash
-gay bundle games/pong --out pong.zip           # desktop: binary + game
-gay bundle games/pong --web --out pong-web     # static web export
+gay bundle examples/games/pong --out pong.zip           # desktop: binary + game
+gay bundle examples/games/pong --web --out pong-web     # static web export
 ```
 
 `--out` is a new folder, or a `.zip` holding one folder of the same name.
@@ -21,7 +21,7 @@ aseprite/
 assets/generated/**
 ```
 
-`bundle.ignore` itself is not shipped. The `games/` samples that have tests list `tests/`.
+`bundle.ignore` itself is not shipped. The `examples/games/` samples that have tests list `tests/`.
 
 - **Desktop**: the `gay` binary and the game in `game/` (without `saves/`); ysc is
   in the binary. Started with no arguments, the binary runs the `game/` next to it, so a
@@ -59,7 +59,7 @@ start on SteamOS or older systems. The Linux release binary is built on the curr
 base of Steam's sniper runtime), build gay-engine on one of them and bundle with that binary:
 
 ```bash
-gay bundle games/pong --out pong-linux.zip --engine ~/Downloads/gay-engine-0.4.0-linux-x86_64/gay
+gay bundle examples/games/pong --out pong-linux.zip --engine ~/Downloads/gay-engine-0.4.0-linux-x86_64/gay
 ```
 
 Both kinds carry `LICENSE.txt` (GAY Engine's MIT license), `THIRD_PARTY_NOTICES.txt` and the same
@@ -69,8 +69,8 @@ and `sbom.cdx.json`, a CycloneDX SBOM of the game's plugins and the engine's par
 ## Game packages
 
 ```bash
-gay bundle games/pong --out pong.gay          # the game alone, as one file
-gay bundle games/pong --out pong.gay --sign   # signed by the owner of its id
+gay bundle examples/games/pong --out pong.gay          # the game alone, as one file
+gay bundle examples/games/pong --out pong.gay --sign   # signed by the owner of its id
 ```
 
 A game package is the game without an engine: what a desktop bundle puts in `game/`

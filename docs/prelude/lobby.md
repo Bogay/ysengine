@@ -100,5 +100,5 @@ defn view(s):
   for with `lobby-fx(lb)` (effects to return with `fx`) and `lobby-back?(lb)`.
 - `lobby-view(lb)` is its draw commands.
 
-`games/pong` uses it: Escape opens the lobby, Back plays the computer, and online,
+`examples/games/pong` uses it: Escape opens the lobby, Back plays the computer, and online,
 Escape from either player takes both back to the lobby.

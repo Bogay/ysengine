@@ -1,7 +1,7 @@
 // node web/http.e2e.mjs: the http effect in a real browser. Needs web/engine/pkg
 // (scripts/build-web.sh engine) and Playwright with Chromium (preinstalled in
 // cloud sessions; run with NODE_PATH=$(npm root -g)). It starts web/serve.py
-// on a free port and scripts/mock-leaderboard.py on 8787 (games/leaderboard's
+// on a free port and scripts/mock-leaderboard.py on 8787 (examples/games/leaderboard's
 // server; another origin than the page, so CORS is real), plays a round with
 // the keyboard and checks that:
 //   - init's GET brings the board in a later input;

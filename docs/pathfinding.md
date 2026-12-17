@@ -3,7 +3,7 @@
 `nav` is a [native plugin](plugins.md#native-plugins): pathfinding written in Rust and built
 into the engine. It finds the cheapest way across a grid of square cells or hexes (A*), makes
 one flow field that any number of chasers follow, and lists every cell a unit can reach for so
-much movement. `games/horde` uses it: three hundred chasers find their way to you around walls
+much movement. `examples/games/horde` uses it: three hundred chasers find their way to you around walls
 and mud, and the walls you build.
 
 ```yaml
@@ -60,7 +60,7 @@ single cells with `nav-set`. The other functions read the grid as it is.
 
 **One flow field, many chasers.** A flow field is one search from the goal that every chaser
 reads with a cheap `nav-step`. Make it when the goal moves to another cell (or on a timer, as
-`games/horde` does), not once per chaser.
+`examples/games/horde` does), not once per chaser.
 
 **Moving many units along fields.** `nav-move` is the whole "walk along the field" step for a
 unit that moves in pixels: it reads `nav-step`, aims at the next cell's middle and slides
@@ -120,5 +120,5 @@ corner with diagonal steps, milliseconds per call:
 | 64 x 36 | 0.26 | 0.29 | 41 | 0.43 | 57 |
 | 128 x 72 | 1.5 | 1.5 | 168 | 1.6 | 241 |
 
-`games/horde` makes a flow field over 64 x 36 cells and moves 300 chasers with `nav-step`
+`examples/games/horde` makes a flow field over 64 x 36 cells and moves 300 chasers with `nav-step`
 about eight times a second, at about 2 ms a tick in all.

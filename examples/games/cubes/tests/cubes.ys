@@ -1,0 +1,45 @@
+# Cubes tests: run with `gay test examples/games/cubes`.
+
+s0 =: test-init(7)
+gem =: first(s0.gems)
+at =: cam3-project(s0.cam gem 640 360)
+zapped =: test-step(s0 {"mouse" {"x" at.0 "y" at.1 "pressed" true}})
+missed =: test-step(s0 {"mouse" {"x" 2 "y" 2 "pressed" true}})
+# Mouse look: right click asks for the lock; locked, motion turns the camera.
+lock-fx =: test-effects(s0 {"pressed" ["mouse-right"]})
+unlock-fx =: test-effects(s0 {"pressed" ["mouse-right"] "mouse" {"locked" true}})
+cursor-fx =: \(filter(\(get(_ "cursor")) _))
+# Sounds are heard from the camera; a zapped gem's pick sounds from the gem.
+zap-fx =: test-effects(s0 {"mouse" {"x" at.0 "y" at.1 "pressed" true}})
+pick =: first(filter(\(get(_ "sound")) zap-fx))
+ear =: first(filter(\(get(_ "listener")) zap-fx))
+turned =: test-step(s0 {"mouse" {"locked" true "dx" 100}})
+unlocked-move =: test-step(s0 {"mouse" {"dx" 100}})
+# Start just in front of the first crate and walk into it.
+by-crate =: assoc(s0 "pos" [-3 0.5 -0.9] "gems" [])
+walked =: test-run(by-crate repeat(30 {"keys" ["w"]}))
+# Moving a crate in scenes/yard.yaml while the game runs moves it in the
+# state, so the walk is blocked where it is now.
+yard =: get(get(engine-env "scenes") "yard")
+drone =: first(filter(fn([c] get(c "group")) test-view(s0)))
+edited =: test-edit(s0 {"scenes" {"yard" assoc-in(yard ["entities" 0 "pos"] [5 0.5 5])}})
+
+=>: check(
+  expect("starts with every gem" count(s0.gems) 8)
+  expect("clicking a gem zaps it" zapped.score 1)
+  expect("a new gem replaces it" count(zapped.gems) 8)
+  expect("clicking the sky does nothing" missed.score 0)
+  expect("right click locks the pointer" cursor-fx(lock-fx) [{"cursor" "lock"}])
+  expect("right click again lets it go" cursor-fx(unlock-fx) [{"cursor" "default"}])
+  expect("the pick sounds where the gem was" [get(pick "sound") get(pick "pos")] ["pick" gem])
+  expect("heard from the camera" [get(ear "listener") get(ear "target")] [get(zapped.cam "camera3d") get(zapped.cam "target")])
+  truthy("locked, the mouse turns the camera" neg? turned.yaw)
+  truthy("unlocked, it doesn't" zero? unlocked-move.yaw)
+  expect("the crosshair shows while locked" count(filter(fn([c] get(c "circle")) test-view(turned))) 1)
+  truthy("walking moves forward" neg? (walked.pos.2 + 0.9))
+  truthy("the crate stops the walk" fn([z] (z >= -1.4)) walked.pos.2)
+  expect("an edited crate moves" first(crates(edited)) [5 0.5 5])
+  expect("the others stay" count(crates(edited)) 5)
+  expect("view draws the scene" count(filter(fn([c] get(c "mesh")) test-view(s0))) (2 + 5 + 8))
+  expect("the drone follows the robot as one 3D group" [get(drone "pos") get(drone "rot")] [s0.pos s0.yaw])
+  expect("its parts are in its own space" count(get(first(get(drone "group")) "group")) 5))

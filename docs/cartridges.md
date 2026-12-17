@@ -20,7 +20,7 @@ pack. What exists so far:
 - **Playing** one: the built-in [`cart` plugin](plugins/cart.md)
   (`requires: [cart]`) turns a loaded cartridge into a scene file for
   `scene-spawn`, its names rewritten to the pack's addresses, and
-  [`games/cartshell`](games.md) is a console that lists cartridges from a
+  [`examples/games/cartshell`](games.md) is a console that lists cartridges from a
   server (`shelf.json`) and plays the one you pick.
 - **A shelf server**: the gay-server [shelf package](plugins/shelf.md) and
   the app `examples/server/cart-shelf` (gay-server or Cloudflare Workers)
@@ -102,7 +102,7 @@ From a shell or an agent, `{cmd: cart-pack}` does the same
 ([editor commands](editor.md#commands-for-agents-and-scripts)):
 
 ```bash
-gay edit games/letters --cmd '[{cmd: cart-pack, scene: letter, title: For Ann, author: Bo}]'
+gay edit examples/games/letters --cmd '[{cmd: cart-pack, scene: letter, title: For Ann, author: Bo}]'
 ```
 
 It takes `scene` (the open one without it), `title`, `author`,
@@ -136,12 +136,12 @@ The cartridge's names (`sprite: hero`) become the pack's addresses
 scene is named `pack://letter/letter`. A cartridge carries no code: the
 game playing it decides what keys do and whether there is physics.
 
-`games/cartshell` is a console: it fetches `<server>/shelf.json`, a
+`examples/games/cartshell` is a console: it fetches `<server>/shelf.json`, a
 [gay-shelf/1](shelf-format.md) shelf (`{"format" "gay-shelf/1" "games" [{"kind"
 "name" "url" "title" "author" "hash"}]}`; `url` relative to the shelf, `hash`
 pins the file), lists the cartridges on it (`kind: assets`; whole games are
 for a launcher) and plays the one you pick. Any web server with those files is a shelf
-(games/cartshell/README.md shows one with `python3 -m http.server`).
+(examples/games/cartshell/README.md shows one with `python3 -m http.server`).
 
 ## A shelf server
 
@@ -154,8 +154,8 @@ gay-server dev examples/server/cart-shelf            # http://127.0.0.1:8787
 curl -X POST localhost:8787/api/accounts -H 'content-type: application/json' \
   -d '{"name": "bo", "password": "correct horse"}'   # {"ok": true, "token": "gh_..."}
 curl -X POST localhost:8787/api/carts -H 'authorization: Bearer gh_...' \
-  --data-binary @games/letters/carts/letter.gay      # on the public shelf
-gay run games/cartshell --server carts=http://127.0.0.1:8787
+  --data-binary @examples/games/letters/carts/letter.gay      # on the public shelf
+gay run examples/games/cartshell --server carts=http://127.0.0.1:8787
 ```
 
 `?shelf=new` on the upload puts the cartridge on a new private shelf
@@ -190,7 +190,7 @@ server: https://carts.example.org
 private: {letter-ann: 84406b215735d910, letter-bo: 1f0c9e2a7b3d4c55}
 ```
 
-From a script: `gay edit games/letters --cmd '[{cmd: cart-publish, scene:
+From a script: `gay edit examples/games/letters --cmd '[{cmd: cart-publish, scene:
 letter, name: letter-ann, private: true}]'`.
 
 ## How it is split

@@ -1,4 +1,4 @@
-//! The aseprite-import editor plugin end to end on games/aseprite-demo:
+//! The aseprite-import editor plugin end to end on examples/games/aseprite-demo:
 //! `gay edit <dir> --cmd` imports its two exports into a copy of the
 //! game without the generated files, writes exactly the files the repo has,
 //! changes nothing on a second import, tells a hand edit, refuses a missing
@@ -12,7 +12,7 @@ fn root() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
 }
 
-const DEMO: &str = "games/aseprite-demo";
+const DEMO: &str = "examples/games/aseprite-demo";
 const GENERATED: [&str; 6] = [
     "animations/hero-attack.yaml",
     "animations/hero-idle.yaml",

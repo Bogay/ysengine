@@ -185,7 +185,7 @@ pub struct Package {
 pub struct Module {
     /// Url slug: "sprite" for 70-sprite.ys, "main", "10-doc" for src/10-doc.ys.
     pub key: String,
-    /// Path to show: "src/prelude/70-sprite.ys", "games/snake/main.ys".
+    /// Path to show: "src/prelude/70-sprite.ys", "examples/games/snake/main.ys".
     pub file: String,
     /// One line: from the `# ---- name: summary ----` header, or the doc's first sentence.
     pub summary: String,

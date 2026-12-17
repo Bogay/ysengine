@@ -24,7 +24,7 @@ editor's tools, path preview).
 5. Commit the generated scenes and tileset with the project, so the game runs
    without the importer (bundles, the browser, CI).
 
-`games/ldtk-demo` does all of this; see [the demo](#the-demo) below.
+`examples/games/ldtk-demo` does all of this; see [the demo](#the-demo) below.
 
 ## Setting up
 
@@ -68,7 +68,7 @@ From an agent, a script or a terminal (`gay edit <dir> --cmd`, see
 | `{cmd: ldtk-init, file: ldtk/world.ldtk}` | Write a starter `ldtk/import.yaml`; `force: true` replaces one that is there |
 
 ```bash
-gay edit games/mygame --cmd '[{cmd: ldtk-import, file: ldtk/world.ldtk},
+gay edit examples/games/mygame --cmd '[{cmd: ldtk-import, file: ldtk/world.ldtk},
   {cmd: open, scene: Level_0}, {cmd: shot, out: out/level0.png}]'
 ```
 
@@ -117,10 +117,10 @@ warns about them.
 
 ## The demo
 
-`games/ldtk-demo` is LDtk's "Typical TopDown" sample (MIT; its licence is in
-`games/ldtk-demo/assets/LDtk-LICENSE.txt`) as a small game: three rooms, keys,
-doors and buttons. Run it with `gay run games/ldtk-demo`, or open it in
-the editor (`gay edit games/ldtk-demo`) and pick **ldtk-import**.
+`examples/games/ldtk-demo` is LDtk's "Typical TopDown" sample (MIT; its licence is in
+`examples/games/ldtk-demo/assets/LDtk-LICENSE.txt`) as a small game: three rooms, keys,
+doors and buttons. Run it with `gay run examples/games/ldtk-demo`, or open it in
+the editor (`gay edit examples/games/ldtk-demo`) and pick **ldtk-import**.
 
 - `ldtk/world.ldtk` is the project as LDtk saved it, with its tileset pointed
   at `../assets/TopDown_by_deepnight.png`.
@@ -140,7 +140,7 @@ the editor (`gay edit games/ldtk-demo`) and pick **ldtk-import**.
 
 To try the round trip, open the project in LDtk, move a door or paint a wall,
 and save with the editor's Watch on: the scene reloads in the editor, and a
-running `gay run games/ldtk-demo` reloads the level.
+running `gay run examples/games/ldtk-demo` reloads the level.
 
 ## Not done
 

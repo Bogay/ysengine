@@ -37,7 +37,7 @@ output:
 - sprite: {image: smoke, anim: puff, blend: add}
 ```
 
-`games/sparks/particles/` has three: `fire` (stages), `embers` (a custom
+`examples/games/sparks/particles/` has three: `fire` (stages), `embers` (a custom
 attribute) and `boom` (flat shorthand).
 
 ## Files
@@ -335,7 +335,7 @@ particles stay. Set it in `config` (`vfx-quality: 0.5`) or with
 ### Contact sheets
 
 ```bash
-gay vfx-strip games/sparks fire --out out/fire.png
+gay vfx-strip examples/games/sparks fire --out out/fire.png
 ```
 
 draws the system at several ages side by side into one PNG, each cell labelled

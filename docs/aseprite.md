@@ -29,7 +29,7 @@ per-frame pivot points aren't read either).
 5. Commit the generated atlas and clips with the export, so the game runs
    without the importer (bundles, the browser, CI).
 
-`games/aseprite-demo` does all of this; see [the demo](#the-demo).
+`examples/games/aseprite-demo` does all of this; see [the demo](#the-demo).
 
 ## Exporting from Aseprite
 
@@ -83,7 +83,7 @@ From an agent, a script or a terminal (`gay edit <dir> --cmd`, see
 | `{cmd: aseprite-import, file: ..., dry-run: true}` | The same reply, writing nothing |
 
 ```bash
-gay edit games/mygame --cmd '[{cmd: aseprite-import, file: aseprite/hero.json},
+gay edit examples/games/mygame --cmd '[{cmd: aseprite-import, file: aseprite/hero.json},
   {cmd: aseprite-import, file: aseprite/ui.json}]'
 ```
 
@@ -165,7 +165,7 @@ JSON, and Aseprite's `-b` batch mode can run it from a build script.
 
 ## The demo
 
-`games/aseprite-demo` is a hero with four tags and a UI sheet:
+`examples/games/aseprite-demo` is a hero with four tags and a UI sheet:
 
 - `aseprite/hero.json`: nine trimmed frames, tags `idle` (ping-pong, 300 and
   200 ms), `run` (100 ms each), `moonwalk` (the same frames as run, reversed)
@@ -180,6 +180,6 @@ exports into an empty copy and checks the files match the ones in the repo.
 The sprites were made for the demo, with their JSON in the shape Aseprite 1.3's export writes.
 
 ```bash
-gay edit games/aseprite-demo --cmd '{cmd: aseprite-info, file: aseprite/hero.json}'
-gay run games/aseprite-demo
+gay edit examples/games/aseprite-demo --cmd '{cmd: aseprite-info, file: aseprite/hero.json}'
+gay run examples/games/aseprite-demo
 ```

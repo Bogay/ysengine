@@ -690,7 +690,7 @@ mod tests {
             a["problems"].as_array().unwrap().iter().filter(|p| p["severity"] == "error").map(|p| p.to_string()).collect()
         };
         assert_eq!(errors(&pre), Vec::<String>::new());
-        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("games")).unwrap().flatten().map(|e| e.path()).filter(|p| p.join("main.ys").is_file()).collect();
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("examples/games")).unwrap().flatten().map(|e| e.path()).filter(|p| p.join("main.ys").is_file()).collect();
         dirs.push(root.join("editor"));
         for d in dirs {
             let f = Files::new(&d, Access::Read);

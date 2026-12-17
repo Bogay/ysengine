@@ -15,7 +15,7 @@ the same way:
 3. **Game code**: `vfx-play` when something happens, `vfx-step` in `update`,
    `vfx-view` in `view`.
 
-`games/juice` uses all three; `games/sparks` draws particle files directly.
+`examples/games/juice` uses all three; `examples/games/sparks` draws particle files directly.
 
 ## 1. A particle system
 
@@ -40,7 +40,7 @@ This one has no `spawn` blocks: the effect that plays it gives the burst. Check
 how it looks without running the game:
 
 ```bash
-gay vfx-strip games/juice sparks --burst 14 --times 0,0.1,0.2,0.4 --out out/sparks.png
+gay vfx-strip examples/games/juice sparks --burst 14 --times 0,0.1,0.2,0.4 --out out/sparks.png
 ```
 
 Particles are never stored. The engine works each one out from the system, the
@@ -109,7 +109,7 @@ the ball and the sparks over it.
 
 ## Effects in scenes
 
-A game with scene files can leave most of this to the scene. `games/timeline`
+A game with scene files can leave most of this to the scene. `examples/games/timeline`
 does all three:
 
 ```yaml

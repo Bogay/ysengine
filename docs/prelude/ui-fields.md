@@ -5,7 +5,7 @@ vector fields, a colour picker, a dropdown and a multi-line text area. They work
 like the other widgets: call them between `ui-begin` and `ui-end`, pass the
 current value, and read the new one with `ui-value`. Everything is pure and
 driven by the input, so recordings, `replay` and `shot` see the same thing.
-`games/inspector` puts them all on an entity inspector.
+`examples/games/inspector` puts them all on an entity inspector.
 
 ```yaml
 defn update(s in):

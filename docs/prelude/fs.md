@@ -27,7 +27,7 @@ are inside the **root**:
 - `gay edit <dir>`: `<dir>`, the folder being edited (the editor game
   gets it as `env.edit.dir`).
 - In the browser: the game's folder through `python3 web/serve.py` (it serves
-  `games/` at `/fs/`, on this machine only); a folder the player picked with the
+  `examples/games/` at `/fs/`, on this machine only); a folder the player picked with the
   File System Access API (`game.useFolder(await HandleFolder.pick())`, Chrome and
   Edge); or else the game's files kept in memory (static hosts, the artifact),
   where `game.folder.download()` saves what was written. A `bundle --web`
@@ -47,7 +47,7 @@ write; until then a `list` of `user://` is empty.
 
 | | `user://` is |
 |---|---|
-| `gay run` (and `replay`, `shot`, `test`, a game hosted by the editor) | `<game>/user/` (gitignored under `games/`, like `saves/`) |
+| `gay run` (and `replay`, `shot`, `test`, a game hosted by the editor) | `<game>/user/` (gitignored under `examples/games/`, like `saves/`) |
 | desktop bundle | `user/` beside the saves in the player's data folder: `$XDG_DATA_HOME/<name>/user/` (else `~/.local/share/<name>/user/`) on Linux, `~/Library/Application Support/<name>/user/` on macOS, `%APPDATA%\<name>\user\` on Windows; printed when the game starts |
 | browser, through `web/serve.py` | `<game>/user/`, as under `run` |
 | browser, elsewhere (static hosts, a web bundle, the artifact) | the page's private storage (OPFS), under `gay-engine/<game>/user`; it stays across visits, like the save slots. Where the browser has none (Safari before 26), memory |

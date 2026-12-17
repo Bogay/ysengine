@@ -1,11 +1,11 @@
 !ys-0
 
 # A cartridge shelf: where the editor's cartridges go, and what a shell
-# game (games/cartshell) lists and plays. The shelf package serves
+# game (examples/games/cartshell) lists and plays. The shelf package serves
 # shelf.json, the files and the upload API (docs/plugins/shelf.md); this
 # app adds accounts and tokens.
 #
-#   gay-server dev examples/server/cart-shelf          then: gay run games/cartshell --server carts=http://127.0.0.1:8787
+#   gay-server dev examples/server/cart-shelf          then: gay run examples/games/cartshell --server carts=http://127.0.0.1:8787
 #   gay-server test examples/server/cart-shelf --db
 #   node tests/server/cart-shelf.e2e.mjs            (uploads, shelves and files on both targets)
 
@@ -33,7 +33,7 @@ defn home(req):
     POST /api/accounts {"name", "password"} makes an account and answers a token;
     POST /api/tokens {"name", "password", "label"} answers a new one.
 
-    Play: gay run games/cartshell --server carts=THIS-SERVER (or THIS-SERVER/s/CODE)
+    Play: gay run examples/games/cartshell --server carts=THIS-SERVER (or THIS-SERVER/s/CODE)
 
 # An account and its first token: {"ok" true "token" t}.
 defn api-sign-up(req):

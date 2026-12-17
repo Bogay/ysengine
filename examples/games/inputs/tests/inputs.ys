@@ -1,0 +1,61 @@
+# Inputs tests: run with `gay test examples/games/inputs`.
+
+s0 =: test-init(1)
+pad =:: {"id": 0, "name": "Pad", "axes": {"lx": 1, "ly": 0, "rx": 0, "ry": 0, "lt": 0, "rt": 0}}
+
+typed =: test-run(s0 [{"text" "hey"} {"pressed" ["backspace"]} {"text" "!"}])
+kept =: test-step(typed {"pressed" ["enter"]})
+clicked =: test-step(s0 {"pressed" ["mouse-right"] "mouse" {"x" 40 "y" 50}})
+scrolled =: test-step(s0 {"mouse" {"wheel" -2}})
+pushed =: test-step(s0 {"pads" [pad]})
+pasted =: test-step(typed {"paste" "ab" "keys" ["ctrl" "v"] "pressed" ["v"]})
+copy-fx =: test-effects(pasted {"keys" ["ctrl" "c"] "pressed" ["c"]})
+dbl =: test-step(s0 {"pressed" ["mouse-left"] "mouse" {"x" 40 "y" 50 "pressed" true "clicks" 2}})
+tab-fx =: test-effects(s0 {"pressed" ["tab"]})
+rumble-fx =: test-effects(s0 {"pressed" ["pad-a"] "keys" ["pad-a"]})
+aim-fx =: test-effects(s0 {"mouse" {"x" 10 "y" 10}})
+# Held delete drops a ring now and then every 0.25 s (repeat in input.yaml).
+dropped =: test-run(s0 concat([{"pressed" ["delete"] "keys" ["delete"] "dt" 0.1}] repeat(5 {"keys" ["delete"] "dt" 0.1})))
+# The Controls screen: open it, click the "grow" row, press g, go back.
+opened =: test-step(s0 {"pressed" ["pad-start"] "keys" ["pad-start"]})
+row =:: {"x": 100, "y": 200}
+waiting =: test-run(opened [{"mouse" merge(row {"pressed" true "down" true})} {"mouse" merge(row {"released" true})}])
+bound-r =: test-update(waiting {"pressed" ["g"]})
+back =: test-step(bound-r.0 {"pressed" ["escape"]})
+grown =: test-step(back {"keys" ["g"] "dt" 0.5})
+touched =: test-step(s0 {"touches" [{"id" 0 "x" 10 "y" 20 "pressed" true} {"id" 1 "x" 30 "y" 40 "released" true}]})
+# The touch controls (input.yaml touch:, on the 640 x 400 canvas): the stick
+# at (90, 220), Drop at (576, 220).
+sticked =: test-run(s0 [{"touches" [{"x" 90 "y" 220 "pressed" true}] "dt" 0.1} {"touches" [{"x" 146 "y" 220}] "dt" 0.1}])
+tapped =: test-step(s0 {"touches" [{"x" 576 "y" 220 "pressed" true "released" true}]})
+emulated =: test-step(s0 {"pressed" ["mouse-left"] "mouse" {"x" 576 "y" 220 "pressed" true}})
+
+=>: check(
+  expect("typing fills the line" typed.line "he!")
+  expect("enter keeps the line" kept.lines ["he!"])
+  expect("enter clears the box" kept.line "")
+  expect("right click drops a ring" clicked.rings [{"x" 40 "y" 50 "r" 10 "color" "#ff6a3d"}])
+  expect("ctrl+v pastes" pasted.line "he!ab")
+  expect("ctrl+c copies the line" filter(fn([e] contains?(e "copy")) copy-fx) [{"copy" "he!ab"}])
+  expect("double click, bigger ring" get(last(dbl.rings) "r") 16)
+  expect("tab goes turn-based" filter(fn([e] contains?(e "tick-rate")) tab-fx) [{"tick-rate" 0}])
+  expect("pad A rumbles every pad" filter(fn([e] contains?(e "rumble")) rumble-fx) [{"rumble" "all" "strong" 0.8 "weak" 0.3 "secs" 0.3}])
+  expect("away from the dot the cursor is the aim image" filter(fn([e] contains?(e "cursor")) aim-fx) [{"cursor" {"image" "aim" "hot" [12 12]}}])
+  expect("wheel up grows the dot" scrolled.r 20)
+  truthy("stick moves right" pos? (pushed.x - s0.x))
+  expect("pad shows" pushed.pad "Pad  stick 1.00 0.00  rt 0.00")
+  expect("actions from input.yaml" get(s0.binds "drop") {"keys" ["delete" "pad-x" "touch-drop"] "repeat" 0.25})
+  expect("held drop repeats" count(dropped.rings) 3)
+  expect("start opens the controls" opened.controls true)
+  expect("a row waits for a key" ui-rebind-waiting(waiting.ui "keys") "grow")
+  expect("g is bound to grow" get(bound-r.0.binds "grow") ["end" "pad-rt" "touch-grow" "g"])
+  expect("the rebind is saved" bound-r.1 [{"_save" {"format" 1 "actions" {"grow" ["end" "pad-rt" "touch-grow" "g"]}} "slot" "_input"}])
+  expect("escape goes back" back.controls false)
+  truthy("g grows the dot" partial(< s0.r) grown.r)
+  expect("a circle per finger, not the lifted one" touched.touches [{"id" 0 "x" 10 "y" 20 "pressed" true "released" false}])
+  expect("no touch controls on the desktop" filter(fn([c] (get(c "circle") == [90 220 56])) test-view(s0)) [])
+  expect("touch controls after a touch" count(filter(fn([c] (get(c "circle") == [90 220 56])) test-view(touched))) 2)
+  expect("the stick moves the dot right" [sticked.x sticked.y] [(s0.x + 20.0) 150.0])
+  expect("the stick shows in held" sticked.held "touch-move touch-move-right")
+  expect("tapping Drop drops a ring at the dot" tapped.rings [{"x" s0.x "y" s0.y "r" 10 "color" "#6ee7a8"}])
+  expect("a click on a touch control drops no ring" emulated.rings []))

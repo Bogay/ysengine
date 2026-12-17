@@ -1,7 +1,7 @@
 # The scene editor
 
 ```bash
-gay edit games/tumble
+gay edit examples/games/tumble
 ```
 
 opens the scene editor on a game folder. It edits the game's
@@ -23,7 +23,7 @@ shows **Create game here** in the view. It writes a starter game: `main.ys`
 a floor) and `prefabs/block.yaml`, and opens it. A scene you made in the
 editor before that is kept instead of the starter level, and the game loads
 it by its name. In the browser, `web/edit.html#<name>` under `serve.py` works
-the same for a `games/<name>/` that isn't there yet.
+the same for a `examples/games/<name>/` that isn't there yet.
 
 ## In a browser
 
@@ -31,7 +31,7 @@ the same for a `games/<name>/` that isn't there yet.
 python3 web/serve.py   # then open http://localhost:8000/web/edit.html#tumble
 ```
 
-`web/edit.html#<game>` runs the same editor on `games/<game>/`: the editor in
+`web/edit.html#<game>` runs the same editor on `examples/games/<game>/`: the editor in
 one worker, the game in a second (see [host](prelude/host.md)). Under
 `serve.py`, Save writes the game's scene files through its `/fs/` endpoints.
 On a static host (`web/build-artifact.sh` puts `edit.html` in the bundle) the
@@ -172,7 +172,7 @@ with the command's reply.
   a turned one, still shows as the game draws it. Play shows the game through
   its own camera.
 - **3D tool** (Tool menu: `3d`), for scenes whose entities have `[x y z]`
-  positions (games/cubes): the view shows the game through an orbit camera of
+  positions (examples/games/cubes): the view shows the game through an orbit camera of
   the editor's own, over a ground grid with a dot on each entity. Right drag
   orbits, middle drag pans, the wheel zooms. Click an entity to select it
   (the mesh under the mouse, by its draw id) and drag it to move it over its
@@ -508,7 +508,7 @@ right panel becomes the tile panel:
   edits to the layer as you paint.
 
 The view shows the layer's grid, the cell under the mouse with the brush on
-it, the rectangle being dragged and the path. `games/maze` is a scene to try
+it, the rectangle being dragged and the path. `examples/games/maze` is a scene to try
 it on: its tileset makes walls solid and mud cost 3, as the ghosts see them.
 
 #### Terrains
@@ -819,8 +819,8 @@ waits while it sends.
 ## Commands (for agents and scripts)
 
 ```bash
-gay edit games/hop --cmd '[{cmd: add, entity: {prefab: coin, pos: [100, 50]}}, {cmd: save}]'
-gay edit games/hop --cmd -     # one command per line on stdin
+gay edit examples/games/hop --cmd '[{cmd: add, entity: {prefab: coin, pos: [100, 50]}}, {cmd: save}]'
+gay edit examples/games/hop --cmd -     # one command per line on stdin
 ```
 
 runs the editor without a window and drives it with commands. Each command
@@ -933,7 +933,7 @@ are not kept (as for scenes). For example, to drop the maze grass's second
 full tile, paint a field, check its edges and keep both files:
 
 ```bash
-gay edit games/maze --cmd '[{cmd: tileset-set, path: terrains.grass.tiles.full, value: [[6, 6]]},
+gay edit examples/games/maze --cmd '[{cmd: tileset-set, path: terrains.grass.tiles.full, value: [[6, 6]]},
   {cmd: paint, layer: ground, rect: [[1, 12], [5, 14]], tile: grass}, {cmd: tileset-get, layer: ground},
   {cmd: tool, tool: tiles}, {cmd: shot, out: out/grass.png}, {cmd: tileset-save}, {cmd: save}]'
 ```
@@ -1029,7 +1029,7 @@ any edit.
 ## Working on the editor
 
 ```bash
-gay edit games/tumble --editor editor
+gay edit examples/games/tumble --editor editor
 ```
 
 runs the editor from the `editor/` folder instead of the built-in copy, so
@@ -1044,7 +1044,7 @@ gay edit editor --editor editor
 opens `editor/` as the game. The inner editor runs as a preview (it has no
 folder or game of its own there), and the Code tool edits its files; the outer
 editor, run from the same folder, hot reloads each save too and keeps its
-state. This is desktop only: the browser editor edits `games/<name>/`. Its tests are
+state. This is desktop only: the browser editor edits `examples/games/<name>/`. Its tests are
 `gay test editor`. The code is split over `editor/src/*.ys`, loaded in
 name order before `main.ys`:
 

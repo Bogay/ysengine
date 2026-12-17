@@ -21,7 +21,7 @@ defn update(s in):
   apply: fx s ui-effects(ui)
 ```
 
-`games/widgets` has a Credits page built this way.
+`examples/games/widgets` has a Credits page built this way.
 
 ## What it lists
 

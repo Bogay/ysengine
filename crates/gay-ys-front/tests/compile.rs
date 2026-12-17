@@ -90,7 +90,7 @@ fn repo_files_compile() {
 
 #[test]
 fn pong_starts_with_its_declares() {
-    let src = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/pong/main.ys")).unwrap();
+    let src = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/games/pong/main.ys")).unwrap();
     let code = compile(&src).unwrap();
     // More than 8 names: Glojure's hash-map order, not source order.
     assert!(code.starts_with(

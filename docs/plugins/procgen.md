@@ -9,7 +9,7 @@ doesn't use it doesn't get its names.
 
 ## Using it
 
-Name it in `config()`'s `requires:` (as [`games/delve`](../../games/delve)
+Name it in `config()`'s `requires:` (as [`examples/games/delve`](../../examples/games/delve)
 does for levels 4 to 6):
 
 ```yaml

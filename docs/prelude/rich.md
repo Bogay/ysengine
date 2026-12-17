@@ -2,7 +2,7 @@
 
 `crates/gay/src/prelude/77-rich.ys`. Coloured, bold and italic words, inline icons, the key
 bound to an action and wavy or shaking letters, all in one string, for dialogue,
-tutorials and HUD text. `games/dialogue` shows everything on this page.
+tutorials and HUD text. `examples/games/dialogue` shows everything on this page.
 
 ```yaml
 defn view(s):
@@ -128,7 +128,7 @@ BBCode has no standard, so these are the rules GAY Engine follows:
   letter in its own hue, cycling with time.
 
 A typewriter that finishes the line on a key press, then moves on. The layout
-is made once per line and kept in the state (`games/dialogue` does the same,
+is made once per line and kept in the state (`examples/games/dialogue` does the same,
 and redoes it when the language changes):
 
 ```yaml

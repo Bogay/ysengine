@@ -1,0 +1,17 @@
+# Shadertoy tests: run with `gay test examples/games/shadertoy`.
+
+s0 =: test-init(1)
+faster =: test-step(s0 {"pressed" ["up"]})
+slow =: test-run(s0 repeat(20 {"pressed" ["down"]}))
+off =: test-step(s0 {"pressed" ["p"]})
+at =: \(count(take-while(fn([c] not(get(c _))) test-view(s0))))
+
+=>: check(
+  expect("starts at speed 1" s0.speed 1.0)
+  expect("Up speeds the background up" faster.speed 1.25)
+  expect("Down stops at 0" slow.speed 0.0)
+  expect("speed moves the phase on" test-step(faster {"dt" 1}).phase (faster.phase + 1.25))
+  expect("the background gets its phase" get(first(test-view(faster)) "params") {"phase" faster.phase})
+  expect("the canvas is drawn before the cube that wears it" (at("canvas") < at("mesh")) true)
+  expect("the post is last" last(test-view(s0)) {"post" "fringe" "params" {"amount" 2}})
+  expect("P turns the post off" some(fn([c] get(c "post")) test-view(off)) nil))

@@ -5,7 +5,7 @@ work with the mouse, the keyboard and a gamepad. You keep one `ui` map in your
 state. Every update you open it with the input, call the widgets you want on
 screen this frame, close it, and read back what happened. Nothing reads the
 clock, so recordings, `replay` and `shot` see the same ui every time.
-`games/widgets` has a title menu and a settings page. For panes, panels, tabs and
+`examples/games/widgets` has a title menu and a settings page. For panes, panels, tabs and
 scroll views, see [ui-layout](ui-layout.md). For a "press a key" controls menu, see
 `ui-rebind-list` in [input](input.md#rebinding-menus).
 
@@ -190,7 +190,7 @@ skin =::
   button-sprite: {sprite: ui, region: btn, hover: btn-hover, press: btn-down}
 ```
 
-`games/skyline` uses this theme.
+`examples/games/skyline` uses this theme.
 
 ## Popups, effects and the cursor
 

@@ -33,8 +33,8 @@ from an empty folder in about ten minutes. When something doesn't start, see
 ## Quick start
 
 ```bash
-cargo run --release -- run games/delve
-cargo run --release -- run games/pong
+cargo run --release -- run examples/games/delve
+cargo run --release -- run examples/games/pong
 ```
 
 You need a recent stable Rust (1.88 or later). On Linux you also need the usual desktop
@@ -81,7 +81,7 @@ http://localhost:8000/web/#pong ([web/README.md](web/README.md)).
 
 ## Sample games
 
-`games/` holds nearly fifty small games, each showing a feature: `delve` (turn-based crawl),
+`examples/games/` holds nearly fifty small games, each showing a feature: `delve` (turn-based crawl),
 `pong` (real-time, online), `tumble` (2D physics), `cubes` (3D with glTF), `lantern` (2D
 lights), `widgets` (ui), `rig` (parent and child entities, IK) and more. See
 [docs/games.md](docs/games.md) for the full list. Bigger games and apps live in the
@@ -99,7 +99,7 @@ them on the [website](https://gay-engine-website.bogay.workers.dev/examples/).
 | [docs/commands.md](docs/commands.md), [docs/sharing.md](docs/sharing.md) | Every command, the dev tools, the browser; bundling a game to share |
 | [docs/yamlscript.md](docs/yamlscript.md) | How the engine runs YS, and YAMLScript traps |
 | [docs/known-limits.md](docs/known-limits.md) | Platforms, how much moves at once, and other limits |
-| [docs/games.md](docs/games.md) | The sample games in `games/` |
+| [docs/games.md](docs/games.md) | The sample games in `examples/games/` |
 | [docs/editor.md](docs/editor.md) | The scene editor: tools, scene and prefab files, commands for agents |
 | [docs/accessibility.md](docs/accessibility.md) | Text size, high contrast, zoom and key rebinding for players (and the editor's own) |
 | [docs/prelude/](docs/prelude/README.md) | The prelude's helpers, by task and one page per module |

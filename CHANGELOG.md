@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The sample games moved to `examples/games/`**, next to the server apps in `examples/server/`:
+  `gay run examples/games/pong` (`just run pong` is unchanged). In the browser REPL a game's
+  address is `/examples/games/<name>/` now.
 - **Game packages in a viewport keep their saves**: a package opened with `host-open-pack` writes its
   `save` slots to disk, in the same storage as the same package in a window or run by itself (keyed
   by signer and id), so a world keeps its progress across runs. The slots it started from come once

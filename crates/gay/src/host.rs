@@ -6,7 +6,7 @@
 //! on stdin/stdout, one reply per request (`serve_child`). The engine that
 //! hosts it (`Hosts`) drives it from the `game` effects of its own game:
 //!
-//!   {"game" "open" "id" id "dir" "games/tumble" "scenes" {...} "prefabs" {...}}
+//!   {"game" "open" "id" id "dir" "examples/games/tumble" "scenes" {...} "prefabs" {...}}
 //!   {"game" "restart" "id" id "scenes" ... "prefabs" ...}
 //!   {"game" "play"|"pause"|"close" "id" id}
 //!   {"game" "step" "id" id "ticks" n}
@@ -1424,7 +1424,7 @@ impl Hosts {
 
     /// Where an open effect's `dir` is: relative to the hosting game's own
     /// folder (as its `fs` paths are; under `gay edit`, the edited
-    /// folder's root). It may go up with `..` (games/studio opens
+    /// folder's root). It may go up with `..` (examples/games/studio opens
     /// `../tumble`) but must stay inside the root folder (the current
     /// directory under `run`) or the game's own folder. Until 0.3 a `dir`
     /// not found in the game's folder but found in the root folder (what

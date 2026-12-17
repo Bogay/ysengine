@@ -1,7 +1,7 @@
 // node web/desk.e2e.mjs: a game's other windows in a real browser
 // (web/desk.js). Needs web/engine/pkg (scripts/build-web.sh) and Playwright
 // with Chromium (preinstalled in cloud sessions; run with NODE_PATH=$(npm root -g)).
-// It starts web/serve.py on a free port and plays games/portholes, which opens
+// It starts web/serve.py on a free port and plays examples/games/portholes, which opens
 // two windows on its first update, and checks that:
 //   - with ?windows=desk they are frames on the page, showing their canvases;
 //     dragging a frame's title bar moves it, and its xy in the input follows;

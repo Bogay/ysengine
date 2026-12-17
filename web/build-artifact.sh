@@ -2,7 +2,7 @@
 # Bundle the browser studio (the REPL page) into out/artifact/ as one folder: the page, its
 # scripts, the engine's wasm module (web/engine/pkg: ysc, the YS runtime; the
 # wgpu renderer), the physics (web/physics/pkg),
-# src/{prelude,driver}.ys, games/*/main.ys and the scene editor (editor/, edit.html).
+# src/{prelude,driver}.ys, examples/games/*/main.ys and the scene editor (editor/, edit.html).
 # The page is written as a fragment (no <html>/<head>/<body>) for hosts that
 # wrap it in their own document skeleton.
 #
@@ -33,7 +33,7 @@ mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
 for f in crates/gay/src/prelude/*.ys; do cat "$f"; [ -z "$(tail -c1 "$f")" ] || echo; done > "$out/src/prelude.ys"
 cp crates/gay/src/driver.ys "$out/src/"
 # editor/ is the scene editor game, for edit.html#<game>.
-for g in games/*/ editor/; do
+for g in examples/games/*/ editor/; do
   mkdir -p "$out/$g"
   cp "$g/main.ys" "$out/$g"
   # src/*.ys and plugins/<name>/*.ys load before main.ys, in the order
@@ -68,7 +68,7 @@ print(json.dumps(game_files(sys.argv[1])))' "$g" > "$out/$g/files.json"
 done
 # The studio's game list: each game's title and about from its config (web/sources.py games_list).
 python3 -c 'import json, sys; sys.path.insert(0, "web"); from sources import games_list
-print(json.dumps(games_list("games")))' > "$out/games.json"
+print(json.dumps(games_list("examples/games")))' > "$out/games.json"
 python3 - "$out/index.html" "$site" <<'PY'
 import re, sys
 html = open('web/index.html').read()

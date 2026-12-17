@@ -1,7 +1,7 @@
 !ys-0
 
 # The 3D tool (tool "3d"): edit a scene whose entities have [x y z] positions
-# (games/cubes). It shows the hosted game through an orbit camera of its own
+# (examples/games/cubes). It shows the hosted game through an orbit camera of its own
 # (the viewport's camera3d), with a ground grid, a dot on every entity, and
 # gizmos on the selected one:
 #   right drag    orbit           middle drag   pan

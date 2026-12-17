@@ -1,0 +1,72 @@
+!ys-0
+
+# Meadow: one of Waypost's worlds (examples/games/waypost). It runs on its own too
+# (`gay run examples/games/waypost/worlds/meadow`); then nothing is shared and the
+# door goes nowhere. Hosted, its host sends {"globals" g} (from-host) and
+# it asks for changes with to-host: {"take" "key"} when the player walks
+# onto the key, {"set" {"flowers" n}} for Space by a flower, and
+# {"go" "cave"} at the door on the right.
+
+W =: 640
+H =: 360
+SPEED =: 180
+KEY =: vector(300 220)
+FLOWER =: vector(150 120)
+DOOR =: vector(604 140 36 80)
+
+defn config()::
+  title: Meadow
+  about: 'A Waypost world: walk onto the key, Space by the flower, the door on the right leads to the Cave.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#2f5a33'
+
+defn init(env)::
+  x: 60
+  y: 160
+  globals:: hash-map("items" [] "flowers" 0)
+
+defn mw-has?(s item): boolean(some(fn([i] (i == item)) get(s.globals "items" [])))
+
+defn mw-near?(s [px py] r): ((abs(((s.x + 10) - px)) < r) && (abs(((s.y + 10) - py)) < r))
+
+# The host's messages: the newest globals win.
+defn mw-heard(s in):
+  reduce:
+    fn([s m] if((map?(m) && get(m "globals")) assoc(s "globals" m.globals) s))
+    s
+    from-host(in)
+
+defn update(s in):
+  s1 =: mw-heard(s in)
+  dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
+  dy =: if(in.keys.down 1 0) - if(in.keys.up 1 0)
+  nx =: clamp((s1.x + (dx * SPEED * in.dt)) 0 (W - 20))
+  ny =: clamp((s1.y + (dy * SPEED * in.dt)) 0 (H - 20))
+  s2 =: assoc(s1 "x" nx "y" ny)
+  p =: get(in "pressed" {})
+  take =: (mw-near?(s2 KEY 20) && not(mw-has?(s2 "key")))
+  pick =: (mw-near?(s2 FLOWER 30) && get(p "space"))
+  door =: (s2.x > 580)
+  # Ask the host, and show the change at once (the host's answer agrees).
+  s3 =: if(take update-in(s2 ["globals" "items"] fn([xs] conj(vec(xs) "key"))) s2)
+  n =: get(s3.globals "flowers" 0) + 1
+  s4 =: if(pick assoc-in(s3 ["globals" "flowers"] n) s3)
+  # Step back from the door, so coming back doesn't leave again.
+  s5 =: if(door assoc(s4 "x" 540) s4)
+  effects =:
+    concat:
+      if(take vector(to-host({"take" "key"})) vector())
+      if(pick vector(to-host({"set" {"flowers" n}})) vector())
+      if(door vector(to-host({"go" "cave"})) vector())
+  apply fx: s5 effects
+
+defn view(s):
+  vector:
+    hash-map("rect" DOOR "color" "#5a3a1e")
+    hash-map("text" "Cave" "x" 600 "y" 116 "size" 1.5 "color" "#f0e6c0")
+    hash-map("circle" [first(FLOWER) second(FLOWER) 10] "color" "#f080c0")
+    if(mw-has?(s "key") hash-map("rect" [0 0 0 0]) hash-map("rect" [(first(KEY) - 8) (second(KEY) - 4) 16 8] "color" "#ffd84a"))
+    hash-map("rect" [s.x s.y 20 20] "color" "#e8f0ff")
+    hash-map("text" str("Meadow   flowers picked " get(s.globals "flowers" 0)) "x" 12 "y" (H - 28) "size" 1.5 "color" "#e0f0d0")

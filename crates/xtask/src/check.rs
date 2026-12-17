@@ -118,7 +118,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     }
 
     // Built-in plugins (plugins/<name>/): their tests in a throwaway game, and vendored
-    // copies in games/*/plugins/ must match. Quick, so always all of them.
+    // copies in examples/games/*/plugins/ must match. Quick, so always all of them.
     if !subdirs("plugins").is_empty() {
         s.run("package-tests", cmd(&["scripts/test-packages.sh"]));
     }
@@ -177,7 +177,7 @@ fn package_name(toml: &str) -> Option<String> {
 fn suites(o: &Options) -> Vec<String> {
     let all = || -> Vec<String> {
         let mut dirs: Vec<String> =
-            subdirs("games").iter().filter(|d| d.join("tests").is_dir()).map(|d| crate::util::slash(d)).collect();
+            subdirs("examples/games").iter().filter(|d| d.join("tests").is_dir()).map(|d| crate::util::slash(d)).collect();
         if Path::new("editor/tests").is_dir() {
             dirs.push("editor".into());
         }
@@ -206,8 +206,8 @@ fn suites(o: &Options) -> Vec<String> {
     let mut games: Vec<String> = changed
         .iter()
         .filter_map(|f| {
-            let rest = f.strip_prefix("games/")?;
-            Some(format!("games/{}", rest.split('/').next()?))
+            let rest = f.strip_prefix("examples/games/")?;
+            Some(format!("examples/games/{}", rest.split('/').next()?))
         })
         .filter(|d| Path::new(d).join("tests").is_dir())
         .collect();

@@ -53,7 +53,7 @@ defn player-step(p in):
 ```
 
 An event with no transition from the current state does nothing, so `"jump"` while in
-the air is simply ignored. `games/snake` keeps its play / over mode this way.
+the air is simply ignored. `examples/games/snake` keeps its play / over mode this way.
 
 | Function | What it does |
 |---|---|

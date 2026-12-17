@@ -125,7 +125,7 @@ defn scene-impl-fade-rect(state):
   when (a > 0):
     hash-map("rect" vector(-100000 -100000 200000 200000) "color" color-alpha(get-in(state ["scene-fade" "color"]) a))
 
-# ---- scene files: games/<g>/scenes/<name>.yaml (docs/prelude/scene.md) ----
+# ---- scene files: examples/games/<g>/scenes/<name>.yaml (docs/prelude/scene.md) ----
 # init gets every file raw as env.scenes {name scene}, env.prefabs
 # {name prefab}, env.animations {name clip} and env.tilesets {name tileset}. scene-file merges an entity's prefab under it; scene-spawn
 # puts the entities into s["entities"] by id (with their physics bodies and

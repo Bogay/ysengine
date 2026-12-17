@@ -78,7 +78,7 @@ Every key a game reads through actions can be moved by the player. The pieces ar
    click one and press the new key. Keys, mouse buttons and pad buttons all bind.
 4. Save on `"change"`: `fx(s input-save-binds(binds env))`. The next start reads them back.
 
-`games/inputs` does all four (R opens its rebinding screen). A one-handed player, or one
+`examples/games/inputs` does all four (R opens its rebinding screen). A one-handed player, or one
 with a different keyboard layout, can then put every action where they can reach it. Pads
 and touch controls are bound the same way.
 
@@ -113,6 +113,6 @@ storage in the browser, and comes back the next time the editor starts.
 
 ## Example
 
-`games/widgets` has an Accessibility page (from its title menu) with a text size slider
+`examples/games/widgets` has an Accessibility page (from its title menu) with a text size slider
 and a high-contrast toggle; its title, settings and play pages size their rows with
 `ui-em`.

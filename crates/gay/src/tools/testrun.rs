@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn all_game_tests_pass() {
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-        let mut dirs: Vec<_> = std::fs::read_dir(root.join("games")).unwrap().map(|e| e.unwrap().path()).collect();
+        let mut dirs: Vec<_> = std::fs::read_dir(root.join("examples/games")).unwrap().map(|e| e.unwrap().path()).collect();
         dirs.push(root.join("editor"));
         dirs.sort();
         let files: Vec<(PathBuf, PathBuf)> = dirs

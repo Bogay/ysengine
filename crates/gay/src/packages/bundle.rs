@@ -1402,7 +1402,7 @@ mod tests {
         fs::write(g.join("prefabs/ball.yaml"), "body: {shape: ball}\n").unwrap();
         assert!(Uses::of(&g, &scenes(&g)).unwrap().physics);
         // The real games.
-        let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games");
+        let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games");
         for (game, physics) in [("glow", false), ("tumble", true), ("dominoes", true), ("pong", false)] {
             let d = root.join(game);
             assert_eq!(Uses::of(&d, &scenes(&d)).unwrap(), Uses { physics }, "{game}");

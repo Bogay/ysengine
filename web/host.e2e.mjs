@@ -1,7 +1,7 @@
 // node web/host.e2e.mjs: hosted games in the browser (web/host.js), as
 // crates/gay/tests/host.rs checks them on the desktop. It starts web/serve.py on a free
 // port and checks, in Playwright's Chromium (run with NODE_PATH=$(npm root -g)), that:
-//   - games/studio opens its games from its own folder ("../tumble");
+//   - examples/games/studio opens its games from its own folder ("../tumble");
 //   - "files" in memory run a game whose folder doesn't exist;
 //   - a "time-limit" stops a runaway update with an error, and a restart
 //     with new files runs it again;
@@ -10,7 +10,7 @@
 //   - a dir out of the root, or with a prefix such as root://, is refused;
 //   - host-send reaches the hosted game as from-host, and its to-host
 //     messages come back as host-messages-of.
-// It writes its games under games/zzh-*/ and removes them after.
+// It writes its games under examples/games/zzh-*/ and removes them after.
 // Needs web/engine/pkg and web/physics/pkg (scripts/build-web.sh).
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -30,7 +30,7 @@ const base = `http://localhost:${port}/web/`;
 const PLAYER = 'defn init(env):\n  hash-map("n" 0)\n\ndefn update(s in):\n  assoc(s "n" bump(get(s "n")))\n\ndefn view(s):\n  vector:\n    hash-map("rect" [0 0 4 4] "color" "#fff")\n';
 const ysFiles = (f) => `hash-map(${Object.entries(f).map(([k, v]) => `${JSON.stringify(k)} ${JSON.stringify(v)}`).join(' ')})`;
 const hosting = (name, init, update = '') => {
-  const d = `${root}games/${name}`;
+  const d = `${root}examples/games/${name}`;
   fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(`${d}/main.ys`, `defn init(env):\n  fx({} ${init} host-play("b"))\n\ndefn update(s in):\n  ${update || 's'}\n\ndefn view(s):\n  vector:\n    hash-map("rect" [0 0 10 10] "color" "#fff")\n`);
   return d;
@@ -51,7 +51,7 @@ fs.writeFileSync(`${nest}/inner/src/10-bump.ys`, 'defn bump(n):\n  n + 1\n');
 const ECHO = 'defn init(env):\n  hash-map("n" 0)\n\ndefn echo(m):\n  to-host(hash-map("echo" m))\n\ndefn update(s in):\n  apply(fx s map(echo from-host(in)))\n\ndefn view(s):\n  vector:\n    hash-map("rect" [0 0 4 4] "color" "#fff")\n';
 made.push(hosting('zzh-msg', `host-open("b" "echo" hash-map("files" ${ysFiles({ 'main.ys': ECHO })})) host-send("b" "ping") host-send("b" hash-map("n" 2))`,
   'assoc(s "got" concat(get(s "got" []) host-messages-of(in "b")))'));
-made.push(hosting('zzh-old', 'host-open("b" "games/tumble")'));
+made.push(hosting('zzh-old', 'host-open("b" "examples/games/tumble")'));
 made.push(hosting('zzh-out', 'host-open("b" "../../../etc")'));
 made.push(hosting('zzh-rootp', 'host-open("b" "root://games/tumble")'));
 const hostOf = (p, id) => p.evaluate((id) => { const h = window.game.hosts?.games.get(id); return h ? { err: h.problem, tick: h.tick, url: h.game?.gameUrl?.href, busy: h.busy } : null; }, id);

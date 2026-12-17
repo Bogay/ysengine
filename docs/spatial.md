@@ -3,7 +3,7 @@
 `spatial` is a [native plugin](plugins.md#native-plugins): four functions, written in
 Rust and built into the engine, that find which entities are near a point and which pairs
 are near each other without checking every entity against every other
-([#319](https://github.com/Bogay/ysengine/issues/319)), and push a crowd apart. `games/swarm` uses it.
+([#319](https://github.com/Bogay/ysengine/issues/319)), and push a crowd apart. `examples/games/swarm` uses it.
 
 ```yaml
 defn config():

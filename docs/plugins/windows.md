@@ -9,7 +9,7 @@ windows, and the `window` effects. It is plain YS in
 
 ## Using it
 
-Name it in `config()`'s `requires:` (as [`games/portholes`](../../games/portholes/)
+Name it in `config()`'s `requires:` (as [`examples/games/portholes`](../../examples/games/portholes/)
 does), usually with `window-moves: true`:
 
 ```yaml

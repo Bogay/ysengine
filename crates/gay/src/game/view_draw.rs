@@ -21,7 +21,7 @@ fn drawn<'v, N: crate::node::Node<'v>>(view: impl IntoIterator<Item = N>) -> (Ve
 #[test]
 fn games_draw_the_same_from_ysc_values_as_from_json() {
     let _g = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut dirs: Vec<_> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../games")).unwrap().flatten().map(|e| e.path()).filter(|p| p.join("main.ys").exists()).collect();
+    let mut dirs: Vec<_> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/games")).unwrap().flatten().map(|e| e.path()).filter(|p| p.join("main.ys").exists()).collect();
     dirs.sort();
     let mut checked = 0;
     for dir in dirs {

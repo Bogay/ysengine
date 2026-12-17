@@ -58,7 +58,7 @@ const errorText = (e) => String(e?.stack ?? e?.message ?? e);
 // Where src/ (prelude and driver) and the game live, relative to this file.
 const root = new URL(meta('ysweb-root') ?? '../', import.meta.url);
 const name = meta('ysweb-game-name') ?? (location.hash.slice(1) || 'hello');
-const gameUrl = new URL(meta('ysweb-game') ?? `games/${name}/`, root);
+const gameUrl = new URL(meta('ysweb-game') ?? `examples/games/${name}/`, root);
 
 let ys;
 try {

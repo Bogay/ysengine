@@ -6,7 +6,7 @@ folders you name:
 
 ```bash
 gay doc                                # the prelude and the engine's plugins
-gay doc games/snake editor --out out/doc
+gay doc examples/games/snake editor --out out/doc
 gay doc path/to/my-plugin --no-prelude # one plugin folder alone
 gay doc hex spatial --no-prelude       # built-in or native plugins by name
 open out/doc/index.html                       # or xdg-open

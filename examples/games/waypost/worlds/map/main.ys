@@ -1,0 +1,52 @@
+!ys-0
+
+# Map: Waypost's world in a window of its own (examples/games/waypost, M). It is
+# not drawn in the hub's window: Waypost downloads it as a game package
+# and opens it with `launch`, so it keeps its own window, clock and input,
+# beside the hub. The hub sends it {"globals" g "world" id} whenever
+# either changes; 1 / 2 / H here ask the hub to go there ({"go" id}), the
+# same message the worlds' doors send.
+
+W =: 320
+H =: 220
+
+PLACES =:: [{id: meadow, name: Meadow, key: '1', show: '1'},
+            {id: cave, name: Cave, key: '2', show: '2'},
+            {id: hub, name: Waypost, key: h, show: H}]
+
+defn config()::
+  title: Waypost map
+  about: "Waypost's map, in a window of its own: what you carry, where you are. 1 / 2 / H travel."
+  width:: W
+  height:: H
+  tick-rate: 30
+  background: '#1a1c28'
+
+defn init(env)::
+  globals:: hash-map("items" [] "visited" [])
+  world: hub
+
+defn mp-heard(s m):
+  cond:
+    not(map?(m)): s
+    get(m "globals"): assoc(s "globals" m.globals "world" get(m "world" "hub"))
+    else: s
+
+defn update(s in):
+  s2 =: reduce(mp-heard s from-host(in))
+  p =: get(in "pressed" {})
+  to =: get(first(filter(fn([w] get(p w.key)) PLACES)) "id")
+  =>: if((to && (to != s2.world)) fx(s2 to-host(hash-map("go" to))) s2)
+
+defn mp-row(s i w):
+  here =: (w.id == s.world)
+  seen =: (here || some(fn([v] (v == w.id)) get(s.globals "visited" [])))
+  label =: str(w.show "  " w.name if(here "   <- here" ""))
+  =>: hash-map("text" label "x" 20 "y" (64 + (i * 28)) "size" 1.5 "color" if(here "#f0e6c0" if(seen "#9fe0a0" "#7d86a0")))
+
+defn view(s):
+  items =: get(s.globals "items" [])
+  concat:
+    vector(hash-map("text" "Map" "x" 20 "y" 18 "size" 2 "color" "#f0e6c0"))
+    map-indexed(fn([i w] mp-row(s i w)) PLACES)
+    vector(hash-map("text" str("carrying " if(seq(items) apply(str interpose(", " items)) "none")) "x" 20 "y" (H - 36) "size" 1.2 "color" "#c8d0e0"))

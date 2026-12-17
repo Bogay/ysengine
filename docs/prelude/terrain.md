@@ -147,8 +147,8 @@ defn view(s):
   tiles as you paint, and `gay edit --cmd` edits and saves tilesets
   (`tileset-get`, `tileset-set`, `terrain-bits`, `tileset-save`); see
   [the editor](../editor.md#terrains).
-- `games/maze` uses a blob grass terrain: see `games/maze/tilesets/ground.yaml`
-  and the block under row 0 of `games/maze/assets/tiles.png`
+- `examples/games/maze` uses a blob grass terrain: see `examples/games/maze/tilesets/ground.yaml`
+  and the block under row 0 of `examples/games/maze/assets/tiles.png`
   (`scripts/assets/terrain-layouts.py maze` draws it).
 - Tools that import maps from other editors (LDtk auto-layers, Tiled or Godot
   terrains) can write a tileset's `tiles` by mask, since every mask has a

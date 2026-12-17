@@ -20,7 +20,7 @@
 //! `flow-step`), and on hexes `nav-path` gives the same hexes as the hex
 //! package's `hex-path`. Ties break the same way, with the same number
 //! maths (whole numbers stay whole, as in YS), so every machine and the
-//! browser find the same paths, tick for tick. `games/horde/tests` checks
+//! browser find the same paths, tick for tick. `examples/games/horde/tests` checks
 //! the two against each other.
 //!
 //! Cells are `[x y]` on a square grid (x the column, y the row) and axial

@@ -26,7 +26,7 @@ events:
 - {t: 0.1, name: damage}               # handed back to the game by vfx-step
 ```
 
-`games/juice/vfx/` has four: `bounce` (sparks, shake, hitstop, rumble),
+`examples/games/juice/vfx/` has four: `bounce` (sparks, shake, hitstop, rumble),
 `big-hit` (flash, ring of embers, a swelling glow, a post shader, a nested
 `bounce` and an event), `slowmo` (on the real clock) and `trail` (a stream with
 a live param).
@@ -134,7 +134,7 @@ Instances run on **game time** by default: `vfx-step` moves them by
 `clock: real` (in the file, or `"clock" "real"` in `vfx-play`) runs one on
 `dt` itself, for UI effects or the flash of a slow-mo. Hitstop and slow-mo cues
 count down in `juice-tick`, so a game that uses them calls `juice-tick(s in.dt)`
-in `update`, as `games/juice` does.
+in `update`, as `examples/games/juice` does.
 
 Games with `tick-rate: 0` (turn games, tools) update with `dt` 0. When
 `vfx-step` sees that while an effect plays, it returns `{"tick-rate" 60}` so the

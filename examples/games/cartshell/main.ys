@@ -1,0 +1,144 @@
+!ys-0
+
+# CARTSHELL: a console for cartridges. It fetches a shelf (a list of
+# cartridges) from a server, and plays the one you pick: the cartridge is
+# loaded while the game runs (http "as" "pack") and its scene spawned with
+# the cart plugin. Make a cartridge from any scene in the editor (Tool menu,
+# cartridge) or with `gay edit <game> --cmd '[{cmd: cart-pack, scene: s}]'`;
+# README.md says how to serve a shelf. docs/cartridges.md has the whole flow.
+# Up and Down pick, Enter plays, Esc goes back to the shelf, R fetches the
+# shelf again. While a cartridge plays, the arrow keys move the camera.
+
+W =: 640
+H =: 360
+PAN =: 240     # camera speed while playing (px/s)
+
+defn config()::
+  title: Cartshell (cartridges from a server)
+  engine: "0.4"
+  about: 'Pick a cartridge from the shelf and play its scene: Up/Down pick, Enter plays, Esc back, R reloads the shelf.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14121c'
+  requires: [cart]
+  # Where the shelf is: `gay run examples/games/cartshell --server carts=https://...`
+  servers: {carts: "http://localhost:8765"}
+
+defn init(env):
+  base =: get-in(env ["servers" "carts"]) || "http://localhost:8765"
+  s =: hash-map("base" base "mode" "shelf" "carts" nil "pick" 0 "status" "fetching the shelf...")
+  fx: s shelf-fetch(base)
+
+# ---- the shelf: GET <base>/shelf.json in gay-shelf/1 (docs/shelf-format.md),
+# {"format" "gay-shelf/1" "games" [{"kind" "name" "url" "title" "author" "hash"}]}.
+# Cartshell plays only the cartridges on it (kind assets), not whole games.
+
+defn shelf-fetch(base): http-get("shelf" str(base "/shelf.json"))
+
+# A cartridge's url: as the shelf gives it, or relative to the server.
+defn cart-url(base c):
+  u =: get(c "url" str(get(c "name") ".gay"))
+  if (clojure::string/starts-with?(u "http://") || clojure::string/starts-with?(u "https://")): u str(base "/" u)
+
+defn shelf-carts(body):
+  cs =: when(shelf-v1?(body) get(body "games"))
+  =>: filterv(\(map?(_) && string?(get(_ "name")) && (get(_ "kind") == "assets")) if(sequential?(cs) cs []))
+
+# A gay-shelf/1 shelf: any 1.x reads as 1 (readers skip what they don't know).
+defn shelf-v1?(body):
+  f =: when(map?(body) get(body "format"))
+  =>: string?(f) && re-matches(/gay-shelf\/1(\.\d+)?/ f)
+
+defn picked-cart(s): get-in(s ["carts" get(s "pick")])
+
+# ---- update
+
+defn update(s in):
+  cond:
+    http-answer(in "shelf"): shelf-answer(s http-answer(in "shelf"))
+    http-answer(in "cart"): cart-answer(s http-answer(in "cart"))
+    (s.mode == "play"): play-update(s in)
+    else: shelf-update(s in)
+
+defn shelf-answer(s a):
+  if get(a "ok"):
+    then:
+      cs =: shelf-carts(get(a "body"))
+      merge s: hash-map("carts" cs "pick" 0 "status" if(empty?(cs) "the shelf is empty" nil))
+    else: assoc(s "status" str("no shelf at " get(s "base") "/shelf.json (" get(a "error" get(a "status")) ")"))
+
+defn cart-answer(s a):
+  if get(a "ok"):
+    then:
+      try: start-cart(s a) catch(Exception e assoc(s "mode" "shelf" "status" ex-message(e)))
+    else: assoc(s "mode" "shelf" "status" str("could not load it" ":" " " get(a "error" get(a "status"))))
+
+# Spawn the cartridge's scene. The shell draws it; bodies stay where the
+# file puts them (there is no physics world here).
+defn start-cart(s a):
+  info =: cart-info(a)
+  s1 =: first(fx-split(cart-spawn(s a)))
+  s2 =: scene-camera-init(s1 cart-scene-name(a) W H)
+  =>: assoc(s2 "mode" "play" "cart" info "status" nil)
+
+defn shelf-update(s in):
+  n =: count(get(s "carts") [])
+  p =: in.pressed
+  cond:
+    p.r: fx(assoc(s "status" "fetching the shelf...") shelf-fetch(s.base))
+    (s.mode == "loading"): s
+    (n == 0): s
+    p.down: assoc(s "pick" mod((s.pick + 1) n))
+    p.up: assoc(s "pick" mod((s.pick + (n - 1)) n))
+    p.enter:
+      c =: picked-cart(s)
+      fx: assoc(s "mode" "loading" "status" str("loading " get(c "title" get(c "name")) "...")) cart-load("cart" cart-url(s.base c) get(c "name") get(c "hash"))
+    else: s
+
+defn play-update(s in):
+  cond:
+    in.pressed.escape:
+      r =: fx-split(scene-despawn(s cart-scene-name({"pack" get-in(s ["cart" "pack"])} get-in(s ["cart" "scene"]))))
+      =>: merge(dissoc(first(r) "camera" "cart") hash-map("mode" "shelf"))
+    else:
+      s1 =: first(scene-animate(s in.dt))
+      =>: pan(scene-camera-step(s1 in) in)
+
+# Arrow keys move a camera that follows nothing.
+defn pan(s in):
+  cam =: get(s "camera")
+  if (cam && not(get(cam "follow"))):
+    then:
+      d =: in.dt * PAN
+      dx =: (if(in.down.right d 0) - if(in.down.left d 0))
+      dy =: (if(in.down.down d 0) - if(in.down.up d 0))
+      =>: assoc(s "camera" assoc(cam "x" (get(cam "x" 0) + dx) "y" (get(cam "y" 0) + dy)))
+    else: s
+
+# ---- view
+
+defn view(s):
+  if (s.mode == "play"):
+    then: concat(vector(scene-camera-view(s W H scene-draw(s))) play-hud(s))
+    else: shelf-view(s)
+
+defn play-hud(s):
+  c =: s.cart
+  =>: vector(hash-map("text" str(get(c "title") when(get(c "author") str("  by " get(c "author"))) "   (Esc goes back)") "x" 8 "y" (H - 18) "size" 1.5 "color" "#ffffffcc"))
+
+defn shelf-view(s):
+  cs =: get(s "carts") || []
+  rows =: map-indexed(partial(shelf-row s) cs)
+  head =: vector(hash-map("text" "CARTSHELF" "x" 24 "y" 20 "size" 4 "color" "#f2c14e")
+                 hash-map("text" "Up/Down pick, Enter plays, R reloads the shelf" "x" 24 "y" 52 "size" 1.5 "color" "#9a96b0"))
+  status =: when(s.status vector(hash-map("text" s.status "x" 24 "y" (H - 28) "size" 1.5 "color" "#e8e6f0")))
+  =>: vec(concat(head apply(concat rows) status))
+
+defn shelf-row(s i c):
+  y =: 84 + (i * 34)
+  on =: (i == s.pick)
+  by =: when(get(c "author") str("by " get(c "author")))
+  =>: vector(hash-map("rect" [16 (y - 4) (W - 32) 30] "color" if(on "#2e2a44" "#1c1928"))
+             hash-map("text" get(c "title" get(c "name")) "x" 28 "y" y "size" 2 "color" if(on "#ffffff" "#c9c5da"))
+             hash-map("text" (by || "") "x" (W - 200) "y" (y + 3) "size" 1.5 "color" "#9a96b0"))

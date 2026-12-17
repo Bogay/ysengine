@@ -1,7 +1,7 @@
 // node web/secrets.e2e.mjs: the secret effect's store in a real browser
 // (web/secrets.js, #535). Needs web/engine/pkg (scripts/build-web.sh engine)
 // and Playwright with Chromium (run with NODE_PATH=$(npm root -g)). It starts
-// web/serve.py and a small server on 8787 (games/leaderboard lists that host)
+// web/serve.py and a small server on 8787 (examples/games/leaderboard lists that host)
 // that answers whether the X-Key header matched, never what it was, and checks
 // that:
 //   - a secret set by the game goes into a request's header as it leaves;

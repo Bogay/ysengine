@@ -10,7 +10,7 @@ plain YS in [`plugins/sdf/`](../../plugins/sdf/), built on `defshader`'s
 
 ## Using it
 
-Name it in `config()`'s `requires:` (as [`games/putty`](../../games/putty/) does):
+Name it in `config()`'s `requires:` (as [`examples/games/putty`](../../examples/games/putty/) does):
 
 ```yaml
 defn config()::

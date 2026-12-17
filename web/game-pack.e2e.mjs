@@ -5,7 +5,7 @@
 // web/engine/pkg (scripts/build-web.sh engine) and Playwright with Chromium
 // (run with NODE_PATH=$(npm root -g)). It starts web/serve.py on a free port
 // and a server on 8766 (another origin than the page, so CORS is real)
-// holding two packages, writes a hub game under games/zzp-hub/ (removed
+// holding two packages, writes a hub game under examples/games/zzp-hub/ (removed
 // after) and checks that:
 //   - the package is checked and kept in the page's memory, its answer as the
 //     desktop's (an unsigned one says so);
@@ -52,7 +52,7 @@ const game = (name, config, update, view) => {
 game('world', '  title: Packed world\n',
   '  n =: get(s "n") + 1\n  s2 =: assoc(s "n" n)\n  =>: if((n == 10) fx(s2 to-host(hash-map("hello" "from the pack"))) s2)',
   'hash-map("sprite" "dot" "x" 0 "y" 0 "w" 16 "h" 16)');
-copyFileSync(`${root}games/delve/assets/tiles.png`, `${tmp}/world/assets/dot.png`);
+copyFileSync(`${root}examples/games/delve/assets/tiles.png`, `${tmp}/world/assets/dot.png`);
 game('sworld', '  title: Signed world\n  id: example.org/sworld\n  version: 1.0.0\n',
   '  assoc(s "n" (get(s "n") + 1))', 'hash-map("rect" [0 0 4 4] "color" "#fff")');
 const env = { ...process.env, GAY_SIGNING_KEY: KEY };
@@ -69,7 +69,7 @@ const served = httpServer((req, res) => {
 
 // The hub: downloads both, hosts "world", and at tick 120 asks for it again
 // by its hash and tries to forget it while it runs.
-const hub = `${root}games/zzp-hub`;
+const hub = `${root}examples/games/zzp-hub`;
 mkdirSync(hub, { recursive: true });
 writeFileSync(`${hub}/main.ys`, `!ys-0
 

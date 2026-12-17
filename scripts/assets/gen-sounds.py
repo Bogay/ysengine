@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Synthesize the sample games' sound effects (short mono WAV files).
 
-    python3 scripts/assets/gen-sounds.py      # writes games/{pong,snake,delve}/assets/*.wav
+    python3 scripts/assets/gen-sounds.py      # writes examples/games/{pong,snake,delve}/assets/*.wav
 
 Needs only the standard library. The sounds are simple tones and noise with
 an envelope, so they can be regenerated or tweaked here instead of edited.
@@ -9,7 +9,7 @@ an envelope, so they can be regenerated or tweaked here instead of edited.
 import math, os, random, struct, wave
 
 RATE = 22050
-ROOT = os.path.join(os.path.dirname(__file__), '..', '..', 'games')
+ROOT = os.path.join(os.path.dirname(__file__), '..', '..', 'examples', 'games')
 
 
 def tone(freqs, dur, wave_='sine', decay=8.0, vol=0.5, noise=0.0, seed=1):
@@ -46,7 +46,7 @@ def write(game, name, samples):
         w.setsampwidth(2)
         w.setframerate(RATE)
         w.writeframes(b''.join(struct.pack('<h', int(max(-1, min(1, s)) * 32767)) for s in samples))
-    print(f'games/{game}/assets/{name}.wav')
+    print(f'examples/games/{game}/assets/{name}.wav')
 
 
 write('pong', 'hit', tone(660, 0.08, 'square', decay=6))
@@ -86,4 +86,4 @@ write('delve', 'ambient', pad([(110, 165, 262), (87, 131, 220), (98, 147, 247), 
 wav = os.path.join(ROOT, music + '.wav')
 if os.system(f'ffmpeg -loglevel error -y -i "{wav}" -c:a libvorbis -q:a 1 "{wav[:-4]}.ogg"') == 0:
     os.remove(wav)
-    print(f'games/{music}.ogg')
+    print(f'examples/games/{music}.ogg')

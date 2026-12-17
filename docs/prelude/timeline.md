@@ -3,7 +3,7 @@
 Keyframe clips that animate an entity's fields over time: move a platform, bob
 a coin, flash a colour, swap sprite regions, and fire events such as
 `footstep` or `spawn` at set times. The module is pure: you pass it a clip, an
-entity and a time, and it gives back values. `games/timeline` shows it working.
+entity and a time, and it gives back values. `examples/games/timeline` shows it working.
 
 ## Clips
 
@@ -90,7 +90,7 @@ turn in a turn-based game. The player map from the [sprite](sprite.md) module
 In a game with scene files, give the entity `anim: {clip: <name>}` and let the
 [scene](scene.md#scene-files) module play it: `scene-animate` steps every
 player and returns the events, `scene-draw` draws entities posed, and
-`scene-posed(s id)` gives one posed entity. `games/timeline` works this way.
+`scene-posed(s id)` gives one posed entity. `examples/games/timeline` works this way.
 
 Without scene files, keep the authored entity as it is and pose a copy when you need it, so the
 clip always starts from the same place:

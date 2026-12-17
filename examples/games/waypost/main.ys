@@ -1,0 +1,153 @@
+!ys-0
+
+# Waypost: a hub game that opens other games as worlds in its own window
+# and keeps what they share (docs/prelude/host.md, "Messages and shared
+# state"). Each world is an ordinary game in worlds/<name>/ (run one by
+# itself with `gay run examples/games/waypost/worlds/meadow`), run in its own
+# process (its own runtime in the browser) and shown full-window with a
+# viewport.
+#
+# The hub owns the shared state, "globals": the items carried and the
+# worlds visited. It sends the globals to a world when it enters it, and
+# again whenever they change. A world asks for a change with a message
+# (`to-host`): {"take" item}, {"set" {key value}} or {"go" world}. A world
+# left behind is paused, not closed, so going back finds it as it was.
+#
+# The Map (worlds/map) is a world in a window of its own instead: M
+# downloads it as a game package and opens it with `launch`, beside this
+# window, with its own clock and input. The hub keeps it told of the
+# globals and the world that plays, and it sends {"go" world} too. To
+# serve its package:
+#
+#   gay bundle examples/games/waypost/worlds/map --out /tmp/waypost/map.gay
+#   python3 -m http.server -d /tmp/waypost 8765
+#
+#   1 / 2   enter the Meadow / the Cave (from the hub)
+#   Tab     back to the hub (in a world)
+#   M       open (or close) the Map window
+
+W =: 640
+H =: 360
+
+WORLDS =:: [{id: meadow, dir: worlds/meadow, name: Meadow, key: '1'},
+            {id: cave, dir: worlds/cave, name: Cave, key: '2'}]
+
+# Where the Map's game package is served (see above).
+MAP-URL =: 'http://localhost:8765/map.gay'
+
+defn config()::
+  title: Waypost
+  about: 'A hub that opens other games as worlds in its own window and shares a global state with them: pick up the key in the Meadow, open the chest in the Cave. 1/2 enter, Tab back.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#14161f'
+  http:
+  - localhost:8765
+
+defn init(env)::
+  globals:: hash-map("items" [] "visited" [] "flowers" 0)
+  world: null
+  open: []
+  map: null
+  map-told: null
+  note: ''
+
+defn wp-world(id): first(filter(fn([w] (w.id == id)) WORLDS))
+
+defn wp-add(xs x): if(some(fn([y] (y == x)) xs) xs conj(vec(xs) x))
+
+# One message from the world that plays.
+defn wp-apply(s m):
+  cond:
+    not(map?(m)): s
+    get(m "take"): update-in(s ["globals" "items"] wp-add m.take)
+    get(m "set"): assoc(s "globals" merge(s.globals m.set))
+    get(m "go"): assoc(s "go" m.go)
+    else: s
+
+# Leave the world that plays (if any) for `to` (a world's id, or "hub"):
+# [new-state effects].
+defn wp-go(s to):
+  leave =: if(s.world vector(host-pause(s.world)) vector())
+  w =: wp-world(to)
+  cond:
+    (to == "hub"): vector(assoc(s "world" nil) leave)
+    w: wp-enter(s w leave)
+    else: vector(s vector())
+
+# Enter world w: open it the first time (a world left before is only
+# paused), hand it the globals and play it.
+defn wp-enter(s w leave):
+  to =: w.id
+  fresh =: not(some(fn([o] (o == to)) s.open))
+  s2 =: update-in(assoc(s "world" to "open" wp-add(s.open to)) ["globals" "visited"] wp-add to)
+  opening =: if(fresh vector(host-open(to w.dir)) vector())
+  vector: s2 concat(leave opening vector(host-send(to hash-map("globals" s2.globals)) host-play(to)))
+
+defn wp-target(s in s2):
+  p =: get(in "pressed" {})
+  cond:
+    s2.go: s2.go
+    (s.world && get(p "tab")): "hub"
+    s.world: nil
+    else: get(first(filter(fn([w] get(p w.key)) WORLDS)) "id")
+
+defn update(s in):
+  msgs =: concat(if(s.world host-messages-of(in s.world) []) host-messages-of(in "map"))
+  s2 =: reduce(wp-apply assoc(s "go" nil) msgs)
+  # Changed globals go back to the world, which shows them.
+  told =: if((s.world && (s2.globals != s.globals)) vector(host-send(s.world hash-map("globals" s2.globals))) vector())
+  to =: wp-target(s in s2)
+  moved =: if(to wp-go(dissoc(s2 "go") to) vector(dissoc(s2 "go") vector()))
+  mapped =: wp-map(first(moved) in)
+  apply fx: first(mapped) concat(told second(moved) second(mapped))
+
+# The Map window: M asks for its package, then launches it, or closes it;
+# while it runs it hears of every change to the globals or the world.
+defn wp-map(s in):
+  a =: get(get(in "http" {}) "map")
+  st =: get(host-status(in "map") "status")
+  m =: get(in "pressed" {}).m
+  now =: vector(s.globals s.world)
+  cond:
+    (a && get(a "ok")): vector(assoc(s "map" "open" "map-told" nil "note" "") vector(launch("map" a.hash)))
+    a: vector(assoc(s "map" nil "note" str("no map, " get(a "error"))) vector())
+    (m && (s.map == "open")): vector(assoc(s "map" nil) vector(host-close("map")))
+    (m && not(s.map)):
+      vector: assoc(s "map" "loading" "note" "")
+        vector(hash-map("http" "get" "id" "map" "url" MAP-URL "as" "pack" "name" "waypost-map" "game" true))
+    ((s.map == "open") && ((st == "exited") || (st == "failed"))):
+      vector: assoc(s "map" nil "note" if((st == "failed") str("the map failed, " get(host-status(in "map") "error")) "")) vector()
+    ((s.map == "open") && (st == "running") && (now != s.map-told)):
+      vector: assoc(s "map-told" now)
+        vector(host-send("map" hash-map("globals" s.globals "world" or(s.world "hub"))))
+    else: vector(s vector())
+
+defn wp-label(text x y size color):
+  hash-map("text" text "x" x "y" y "size" size "color" color)
+
+defn wp-items(g):
+  items =: get(g "items" [])
+  =>: str("carrying " if(seq(items) apply(str interpose(", " items)) "none") "   flowers " get(g "flowers" 0))
+
+defn wp-in-world(s):
+  vector:
+    host-viewport(s.world [0 0 W H] {"input" true})
+    hash-map("rect" [0 0 W 22] "color" [0 0 0 0.55])
+    wp-label(wp-items(s.globals) 8 4 1.5 "#f0e6c0")
+    wp-label("Tab hub  M map" (W - 180) 4 1.5 "#a0a8c0")
+
+defn wp-row(g i w):
+  seen =: some(fn([v] (v == w.id)) get(g "visited" []))
+  =>: wp-label(str(w.key "  " w.name if(seen "   (visited)" "")) 40 (120 + (i * 32)) 2 if(seen "#9fe0a0" "#e8e8f0"))
+
+defn wp-hub(s):
+  g =: s.globals
+  concat:
+    vector(wp-label("Waypost" 24 24 3 "#f0e6c0") wp-label(wp-items(g) 24 72 1.5 "#c8d0e0"))
+    map-indexed(fn([i w] wp-row(g i w)) WORLDS)
+    vector(wp-label(s.note 24 (H - 64) 1.5 "#e0a080"))
+    vector(wp-label("1 / 2 enter a world, Tab comes back, M opens the map window" 24 (H - 40) 1.5 "#7d86a0"))
+
+defn view(s): if(s.world wp-in-world(s) wp-hub(s))

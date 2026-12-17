@@ -2,7 +2,7 @@
 // "pack", #844). Needs web/engine/pkg (scripts/build-web.sh engine) and
 // Playwright with Chromium (preinstalled in cloud sessions; run with
 // NODE_PATH=$(npm root -g)). It starts web/serve.py on a free port and a
-// shelf on 8765 (games/cartshell's default server; another origin than the
+// shelf on 8765 (examples/games/cartshell's default server; another origin than the
 // page, so CORS is real) holding examples/server/cart-shelf/test/note.gay,
 // then plays it in cartshell and checks that:
 //   - the shelf comes, and Enter loads the cartridge (checked by the engine's

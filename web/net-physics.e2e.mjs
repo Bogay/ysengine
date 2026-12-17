@@ -176,7 +176,7 @@ async function desktopPeer(n, rand) {
   for (let i = 0; i < 50 && !existsSync(`/tmp/.X11-unix/X${display.slice(1)}`); i++) await sleep(100);
   const env = { ...process.env, DISPLAY: display, GAY_NET_SYNC_LOG: '1' };
   const netcode = opts.netcode ? ['--netcode', opts.netcode] : [];
-  const p = start(bin, ['run', `games/${opts.game}`, '--net', room, '--players', '2', '--mute', ...netcode], { env });
+  const p = start(bin, ['run', `examples/games/${opts.game}`, '--net', room, '--players', '2', '--mute', ...netcode], { env });
   const st = { tick: 0, matched: null, desync: null, gone: null, error: null, rollback: null };
   const seen = (t) => {
     let m;

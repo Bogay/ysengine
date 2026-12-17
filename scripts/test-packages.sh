@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run each built-in plugin's tests (plugins/<name>/tests/*.ys), and check
-# that games which vendor a copy (games/*/plugins/<name>/) match it.
+# that games which vendor a copy (examples/games/*/plugins/<name>/) match it.
 #
 #   scripts/test-packages.sh                  every package
 #   scripts/test-packages.sh procgen          one package
@@ -22,7 +22,7 @@ for name in "${names[@]}"; do
   pkg=plugins/$name
   [ -d "$pkg" ] || { echo "FAIL $name: no $pkg"; status=1; continue; }
   # Vendored copies must be the package as it is here.
-  for copy in games/*/plugins/"$name"; do
+  for copy in examples/games/*/plugins/"$name"; do
     [ -d "$copy" ] || continue
     if ! diff -r -x tests "$pkg" "$copy" >/dev/null; then
       echo "FAIL $name: $copy differs from $pkg (copy it again: rm -r $copy && cp -r $pkg $copy && rm -r $copy/tests)"

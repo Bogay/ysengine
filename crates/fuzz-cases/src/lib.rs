@@ -396,7 +396,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
     let glob = |dirs: &[&str], exts: &[&str]| -> Vec<PathBuf> {
         let mut out = Vec::new();
         for d in dirs {
-            // "games/*/scenes": one level of * at most.
+            // "examples/games/*/scenes": one level of * at most.
             let (head, tail) = d.split_once("/*/").map_or((*d, None), |(h, t)| (h, Some(t)));
             let bases: Vec<PathBuf> = match tail {
                 None => vec![root.join(head)],
@@ -422,44 +422,44 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
     let mut out = glob(&[&format!("fuzz/seeds/{}", kind.name())], &[]);
     out.extend(match kind {
         InputKind::Ys | InputKind::Eval | InputKind::Code => {
-            glob(&["games/*/", "games/*/src", "crates/gay/src/prelude", "editor/src", "src", "crates/gay-ys-front/tests"], &["ys"])
+            glob(&["examples/games/*/", "examples/games/*/src", "crates/gay/src/prelude", "editor/src", "src", "crates/gay-ys-front/tests"], &["ys"])
         }
         // The seed example (examples/seed.rs) compiles the YS seeds to Clojure for the reader.
         InputKind::Clojure | InputKind::Lsp => vec![],
-        InputKind::Scene => glob(&["games/*/scenes", "editor/plugins/ldtk-import/tests"], &["yaml", "yml"]),
-        InputKind::Prefab => glob(&["games/*/prefabs"], &["yaml", "yml"]),
-        InputKind::Animation => glob(&["games/*/animations"], &["yaml", "yml"]),
-        InputKind::Tileset => glob(&["games/*/tilesets"], &["yaml", "yml"]),
-        InputKind::Particles => glob(&["games/*/particles"], &["yaml", "yml"]),
-        InputKind::Vfx => glob(&["games/*/vfx"], &["yaml", "yml"]),
-        InputKind::InputMap => glob(&["games/*/"], &["yaml", "yml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "input")).collect(),
-        InputKind::Lang => glob(&["games/*/lang", "editor/lang"], &["yaml", "yml"]),
-        InputKind::Csv => glob(&["games/*/data", "crates/gay-table/tests"], &["csv", "tsv"]),
-        InputKind::Yarn => glob(&["games/*/dialogue", "crates/gay-yarn/tests/yarn-spinner", "crates/gay-yarn/tests/yarn-spinner/ParseFailures"], &["yarn"]),
-        InputKind::Story => glob(&["games/*/story", "crates/gay-avg/tests/avgc"], &["json"]),
-        InputKind::PluginManifest => glob(&["games/*/plugins/*", "editor/plugins/*"], &["yaml"]),
-        InputKind::LintConfig => glob(&["games/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "lint")).collect(),
-        InputKind::PackageLock => glob(&["crates/gay/src/testdata/packages", "games/*"], &["lock"]),
+        InputKind::Scene => glob(&["examples/games/*/scenes", "editor/plugins/ldtk-import/tests"], &["yaml", "yml"]),
+        InputKind::Prefab => glob(&["examples/games/*/prefabs"], &["yaml", "yml"]),
+        InputKind::Animation => glob(&["examples/games/*/animations"], &["yaml", "yml"]),
+        InputKind::Tileset => glob(&["examples/games/*/tilesets"], &["yaml", "yml"]),
+        InputKind::Particles => glob(&["examples/games/*/particles"], &["yaml", "yml"]),
+        InputKind::Vfx => glob(&["examples/games/*/vfx"], &["yaml", "yml"]),
+        InputKind::InputMap => glob(&["examples/games/*/"], &["yaml", "yml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "input")).collect(),
+        InputKind::Lang => glob(&["examples/games/*/lang", "editor/lang"], &["yaml", "yml"]),
+        InputKind::Csv => glob(&["examples/games/*/data", "crates/gay-table/tests"], &["csv", "tsv"]),
+        InputKind::Yarn => glob(&["examples/games/*/dialogue", "crates/gay-yarn/tests/yarn-spinner", "crates/gay-yarn/tests/yarn-spinner/ParseFailures"], &["yarn"]),
+        InputKind::Story => glob(&["examples/games/*/story", "crates/gay-avg/tests/avgc"], &["json"]),
+        InputKind::PluginManifest => glob(&["examples/games/*/plugins/*", "editor/plugins/*"], &["yaml"]),
+        InputKind::LintConfig => glob(&["examples/games/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "lint")).collect(),
+        InputKind::PackageLock => glob(&["crates/gay/src/testdata/packages", "examples/games/*"], &["lock"]),
         InputKind::PackageArchive => glob(&["crates/gay/src/testdata/packages"], &["gay", "zip", "tgz"]),
         InputKind::Registry => vec![],
-        InputKind::GameData => glob(&["games/*/data", "crates/gay/src/testdata/savegame/data"], &["json", "yaml", "yml"]),
-        InputKind::Save => glob(&["games/*/saves"], &["json"]),
-        InputKind::Atlas => glob(&["games/*/assets", "editor/assets"], &["json"]),
-        InputKind::Mesh => glob(&["games/*/assets", "crates/gay/src/testdata"], &["obj", "gltf", "glb"]),
+        InputKind::GameData => glob(&["examples/games/*/data", "crates/gay/src/testdata/savegame/data"], &["json", "yaml", "yml"]),
+        InputKind::Save => glob(&["examples/games/*/saves"], &["json"]),
+        InputKind::Atlas => glob(&["examples/games/*/assets", "editor/assets"], &["json"]),
+        InputKind::Mesh => glob(&["examples/games/*/assets", "crates/gay/src/testdata"], &["obj", "gltf", "glb"]),
         InputKind::MeshVerts => vec![],
-        InputKind::Image => glob(&["games/*/assets", "editor/assets"], &["png"]),
-        InputKind::Font => glob(&["games/*/assets", "tests/fonts"], &["ttf", "otf"]),
-        InputKind::Sound => glob(&["games/*/assets"], &["wav", "ogg", "mp3"]),
-        InputKind::Ldtk => glob(&["games/*/ldtk", "tests/ldtk"], &["ldtk", "ldtkl"]),
-        InputKind::Aseprite => glob(&["games/*/aseprite"], &["json"]),
-        InputKind::Fs => glob(&["crates/gay/src/testdata/files", "games/*/scenes", "games/*/assets"], &["yaml", "json", "png", "txt"]),
+        InputKind::Image => glob(&["examples/games/*/assets", "editor/assets"], &["png"]),
+        InputKind::Font => glob(&["examples/games/*/assets", "tests/fonts"], &["ttf", "otf"]),
+        InputKind::Sound => glob(&["examples/games/*/assets"], &["wav", "ogg", "mp3"]),
+        InputKind::Ldtk => glob(&["examples/games/*/ldtk", "tests/ldtk"], &["ldtk", "ldtkl"]),
+        InputKind::Aseprite => glob(&["examples/games/*/aseprite"], &["json"]),
+        InputKind::Fs => glob(&["crates/gay/src/testdata/files", "examples/games/*/scenes", "examples/games/*/assets"], &["yaml", "json", "png", "txt"]),
         InputKind::Http | InputKind::SourceLine => vec![],
-        InputKind::RichText => glob(&["games/*/lang", "docs/prelude"], &["yaml", "md"]),
+        InputKind::RichText => glob(&["examples/games/*/lang", "docs/prelude"], &["yaml", "md"]),
         InputKind::Markdown => glob(&["docs", "docs/prelude", "crates/gay-markdown/tests/seeds"], &["md"]),
         // fuzz/seeds/plugin-call/ and wasm-answer/ (scripts/fuzz-seeds-plugin-call.py writes them).
         InputKind::PluginCall | InputKind::WasmAnswer => vec![],
-        InputKind::WasmModule => glob(&["games/*/plugins/terra"], &["wasm"]),
-        InputKind::Recording => glob(&["games/*/"], &["jsonl"]),
+        InputKind::WasmModule => glob(&["examples/games/*/plugins/terra"], &["wasm"]),
+        InputKind::Recording => glob(&["examples/games/*/"], &["jsonl"]),
         InputKind::NetMessage | InputKind::Token | InputKind::RejoinSeats => vec![],
         InputKind::ServerConfig => glob(&["examples/server/*/", "website"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),
         InputKind::ServerTest => glob(&["examples/server/*/test", "website/test"], &["yaml"]),
@@ -515,7 +515,7 @@ fn game_env(folder: &str, d: Value) -> Value {
     static FILES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     let mut env = FILES
         .get_or_init(|| {
-            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games");
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/games");
             let mut env = json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}});
             for game in std::fs::read_dir(root).into_iter().flatten().filter_map(|e| e.ok()) {
                 for kind in ["prefabs", "animations", "tilesets"] {

@@ -73,7 +73,7 @@ engine reads it with the scene files and passes it to `init`, raw, as
 `env.input` (`{}` when there is none). It ships in bundles and the browser.
 
 ```yaml
-# games/hop/input.yaml
+# examples/games/hop/input.yaml
 format: 1                  # optional; a newer format than the engine reads is an error
 deadzone: 0.2              # sticks and triggers below this give 0 strength (default 0.2)
 actions:
@@ -178,7 +178,7 @@ defn hero(s in):
   =>: if(jump assoc(s "vy" -430) s)
 ```
 
-`games/tumble`'s hero jumps this way.
+`examples/games/tumble`'s hero jumps this way.
 
 ## Rebinding menus
 
@@ -290,8 +290,8 @@ For editors and other tools. The effects go back with the state, as in
   (its `id` in `input.pads`, or `"all"`): `strong` drives the big low-frequency
   motor and `weak` the small high one, each 0 to 1, for `secs` seconds (at most
   5). A new rumble replaces the one playing, and 0 secs stops it. Pads that can't
-  rumble ignore it; `shot` prints it. `games/juice` buzzes the pads with its
-  screen shake, and `games/inputs` rumbles on pad A and B.
+  rumble ignore it; `shot` prints it. `examples/games/juice` buzzes the pads with its
+  screen shake, and `examples/games/inputs` rumbles on pad A and B.
 - `input-clicks(in)` is 1, 2 or 3 when a mouse button went down in this update as
   a single, double or triple click (presses of the same button within 500 ms and
   4 pixels of each other), and 0 otherwise. A fourth quick click is 3 again.
@@ -320,8 +320,8 @@ defn update(s in):
     else: s
 ```
 
-`games/inputs` shows all of it, with its actions in `games/inputs/input.yaml` and a
-rebinding screen (R) whose changes survive a restart. `games/snake` uses the bindings: its bindings live in the state, and the browser REPL
+`examples/games/inputs` shows all of it, with its actions in `examples/games/inputs/input.yaml` and a
+rebinding screen (R) whose changes survive a restart. `examples/games/snake` uses the bindings: its bindings live in the state, and the browser REPL
 can rebind them with `:set assoc(S "binds" bind-key(S.binds "left" "j"))`.
 
 ## Touch
@@ -340,7 +340,7 @@ held =: remove(fn([t] t.released) get(in "touches" []))
 
 Mouse UIs work on a touch screen without this: on the desktop the first
 finger down moves the mouse and holds `mouse-left`, and the browser clicks
-the mouse on a tap. `games/inputs` draws a circle under each finger.
+the mouse on a tap. `examples/games/inputs` draws a circle under each finger.
 
 ### Touch controls
 
@@ -411,5 +411,5 @@ defn view(s):
   concat: draw-game(s) touch-controls-view(s.act)
 ```
 
-`games/inputs` has a stick and three buttons: open it in the browser on a
+`examples/games/inputs` has a stick and three buttons: open it in the browser on a
 phone (or with the browser's device toolbar) and touch the screen.

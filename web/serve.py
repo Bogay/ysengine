@@ -8,7 +8,7 @@ that ships a bundle with SharedArrayBuffer-dependent features would be.
 
 --plain leaves the headers out, to test a page without them.
 
-/fs/<path> is the games/ folder for `fs` effects (web/fs.js): GET reads a
+/fs/<path> is the examples/games/ folder for `fs` effects (web/fs.js): GET reads a
 file (?list lists a folder, ?stat says whether it exists), PUT writes one,
 and POST {"op": "rename", "to": "/fs/<path>"} / {"op": "delete"} / {"op":
 "mkdir"} do the rest. The server only listens on 127.0.0.1.
@@ -16,17 +16,17 @@ and POST {"op": "rename", "to": "/fs/<path>"} / {"op": "delete"} / {"op":
 from sources import game_files, game_scenes, game_sources, games_list
 import http.server, json, os, re, sys, urllib.parse
 
-FS_ROOT = 'games'
+FS_ROOT = 'examples/games'
 
 def fs_path(url_path):
-    """The file a /fs/ URL path names, inside games/, or raise ValueError."""
+    """The file a /fs/ URL path names, inside examples/games/, or raise ValueError."""
     p = urllib.parse.unquote(url_path[len('/fs/'):])
     parts = [] if p in ('', '.') else p.rstrip('/').split('/')
-    # A drive ("C:x") in any part would leave games/ on Windows.
+    # A drive ("C:x") in any part would leave examples/games/ on Windows.
     if p.startswith('/') or '\\' in p or '\0' in p or any(s in ('', '.', '..') or re.match(r'[A-Za-z]:', s) for s in parts):
         raise ValueError(f'{p!r}: paths are relative and use /, with no empty, . or .. parts')
     full = os.path.join(FS_ROOT, *parts)
-    # The deepest part that exists must be inside games/ (no symlinks out).
+    # The deepest part that exists must be inside examples/games/ (no symlinks out).
     root = os.path.realpath(FS_ROOT)
     probe = full
     while not os.path.lexists(probe) and probe != FS_ROOT:
@@ -103,7 +103,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     return self.reply(404, 'not found')
                 return self.reply(200, open(full, 'rb').read(), 'application/octet-stream')
             if len(parts) < 2:
-                return self.reply(400, "can't change games/ or a game's folder itself")
+                return self.reply(400, "can't change examples/games/ or a game's folder itself")
             if method == 'PUT':
                 if os.path.isdir(full):
                     return self.reply(400, 'is a folder')
@@ -174,11 +174,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # crates/gay/src/data/save.rs reads them (the browser can't list a folder), and
         # scenes/ + prefabs/ + animations/ + tilesets/ + particles/ + vfx/ + lang/ as scenes.json (see game_scenes).
         # The editor game (editor/, for web/edit.html) is served the same way, and so is a game nested
-        # in another's folder (games/wickline/machine/, which wickline hosts): any folder under games/.
+        # in another's folder (examples/games/wickline/machine/, which wickline hosts): any folder under games/.
         # A built-in plugin's file, as a game's sources.json names it
         # (plugins/<name>/..., when the game has no plugins/<name>/ of its own), or
         # one of its assets (pack://<name>/<path>, web/engine.js assetUrl).
-        m = re.fullmatch(r'/(games(?:/[\w-]+)+|editor)/plugins/([\w.-]+)/((?:assets/[\w./ -]+)|[\w.-]+\.(?:ys|yaml))', urllib.parse.unquote(self.path.split('?')[0]))
+        m = re.fullmatch(r'/(examples/games(?:/[\w-]+)+|editor)/plugins/([\w.-]+)/((?:assets/[\w./ -]+)|[\w.-]+\.(?:ys|yaml))', urllib.parse.unquote(self.path.split('?')[0]))
         if (m and m.group(2) not in ('.', '..') and '..' not in m.group(3).split('/')
                 and not os.path.isdir(os.path.join(m.group(1), 'plugins', m.group(2)))
                 and os.path.isfile(os.path.join('plugins', m.group(2), m.group(3)))):
@@ -191,14 +191,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         # The studio's game list (web/studio.js): each game's title and about from its config.
         if self.path.split('?')[0] == '/games.json':
-            body = json.dumps(games_list('games')).encode()
+            body = json.dumps(games_list('examples/games')).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
             return
-        m = re.fullmatch(r'/(games(?:/[\w-]+)+|editor)/(data|scenes|sources|files)\.json', self.path.split('?')[0])
+        m = re.fullmatch(r'/(examples/games(?:/[\w-]+)+|editor)/(data|scenes|sources|files)\.json', self.path.split('?')[0])
         if m and os.path.isdir(m.group(1)):
             try:
                 read = {'data': game_data, 'scenes': game_scenes, 'sources': game_sources, 'files': game_files}[m.group(2)]
