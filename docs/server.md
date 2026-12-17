@@ -711,6 +711,12 @@ links between pages, and links to other files of the repo go to GitHub. `cargo x
 exports it, so a doc that links to a missing page fails the check. Its `wrangler.toml` puts the
 exported folder on Cloudflare as static assets only, with no Worker script:
 `gay-server export website`, then `npx wrangler deploy` in `website`.
+Its search box (`/` focuses it) searches every `##` and `###` section of the docs, fzf-style
+(`mdpg` finds md-page), in YS: `public/search.ys` runs in the browser on a wasm module
+with only the YS runtime (`scripts/build-web.sh search`, about 0.7 MB gzipped, loaded when
+the page is idle), over `/docs/search.json`, which `main.ys` makes from the docs. The module
+is not in the export: the workflow puts it at `/search/` (locally, copy `web/search/pkg/` to
+`dist/site/search/`).
 The **Website** workflow (Actions > Website > Run workflow) does both from a branch, given
 the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets.
 

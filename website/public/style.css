@@ -19,6 +19,26 @@ code, pre { font: 0.9em/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 .links a { color: var(--soft); text-decoration: none; font-weight: 500; }
 .links a:hover, .links a[aria-current] { color: var(--ink); }
 
+/* The docs search (public/search.js). */
+.search { position: relative; flex: 0 1 260px; min-width: 150px; }
+.search input { width: 100%; font: inherit; font-size: 15px; padding: 6px 30px 6px 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--card); color: var(--ink); }
+.search input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.search input::-webkit-search-cancel-button { display: none; }
+.search kbd { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font: 12px/1 ui-monospace, monospace; color: var(--soft);
+  border: 1px solid var(--line); border-radius: 4px; padding: 2px 5px; pointer-events: none; }
+.search input:focus + kbd { display: none; }
+.search ul { position: absolute; top: calc(100% + 6px); left: 0; width: min(520px, calc(100vw - 32px)); max-height: min(70vh, 560px); overflow-y: auto;
+  margin: 0; padding: 6px; list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(29, 27, 38, 0.14); z-index: 3; }
+.search li a { display: block; padding: 8px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; line-height: 1.4; }
+.search li[aria-selected=true] a, .search li a:hover { background: var(--code-bg); }
+.search li strong { display: block; font-weight: 600; }
+.search li .page { display: block; font-size: 13px; color: var(--accent); }
+.search li .text { display: block; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
+.search mark { background: none; color: var(--accent); text-decoration: underline 2px; text-underline-offset: 2px; }
+.search .note { padding: 8px 10px; color: var(--soft); font-size: 14px; }
+
 /* Home. */
 .home { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
 .home section { padding: 40px 0; border-bottom: 1px solid var(--line); }
@@ -88,7 +108,7 @@ footer p { margin: 0; }
   .side ul { break-inside: avoid; }
   .toc { float: none; width: auto; margin: 0 0 16px; }
 }
-@media (max-width: 520px) { .top { flex-wrap: wrap; row-gap: 4px; } .links { gap: 14px; font-size: 14px; } .hero { padding-top: 40px !important; } .side { columns: 1; } }
+@media (max-width: 520px) { .top { flex-wrap: wrap; row-gap: 4px; } .links { gap: 14px; font-size: 14px; } .search { order: 3; flex: 1 1 100%; } .search kbd { display: none; } .search ul { width: 100%; } .hero { padding-top: 40px !important; } .side { columns: 1; } }
 
 /* The example galleries (/examples/, /apps/) and a game's page. */
 .gallery, .play { max-width: 1180px; margin: 0 auto; padding: 32px 24px 48px; }

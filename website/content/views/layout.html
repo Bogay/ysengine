@@ -6,8 +6,15 @@
 <meta name="description" content="{{#block description}}GAY Engine (Great Animated Yaml Engine): write 2D and 3D games in YAMLScript, as pure functions, and run them on the desktop and in the browser.{{/block}}">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
+<script type="module" src="/search.js"></script>
 <header class="top">
 <a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28"> GAY Engine</a>
+<div class="search" role="search">
+<input id="search" type="search" placeholder="Search the docs" autocomplete="off" spellcheck="false"
+  aria-label="Search the docs (press /)" aria-controls="search-results" aria-expanded="false" aria-autocomplete="list">
+<kbd aria-hidden="true">/</kbd>
+<ul id="search-results" role="listbox" aria-label="Search results" hidden></ul>
+</div>
 <nav class="links">
 <a href="/docs/"{{#if docs}} aria-current="page"{{/if}}>Docs</a>
 <a href="/docs/game-api">Game API</a>

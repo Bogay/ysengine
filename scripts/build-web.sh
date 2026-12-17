@@ -7,10 +7,13 @@
 #                               the separate modules it replaced, build it too.
 #   web/physics/pkg/   physics: Rapier (crates/gay-physics), loaded by games that use it;
 #                               without it physics games stop
+#   web/search/pkg/    search:  only the YS runtime (crates/gay-ys-host, no plugins), for
+#                               the website's docs search (website/public/search.js);
+#                               the Website workflow copies it to /search/
 # After it, `gay bundle <game> --web`, web/build-artifact.sh and
 # `python3 web/serve.py` have all of it.
 #
-#   scripts/build-web.sh               # build both, install tools if needed
+#   scripts/build-web.sh               # build engine and physics, install tools if needed
 #   scripts/build-web.sh engine        # build only these packages
 #   scripts/build-web.sh --no-install  # don't install the wasm32 target or wasm-bindgen-cli
 #
@@ -29,10 +32,10 @@ for a in "$@"; do
   case "$a" in
     --no-install) install=0 ;;
     --libys) echo "--libys: ys.wasm was removed in gay-engine 0.3.0; pages run on ysc" >&2; exit 2 ;;
-    engine|physics) pkgs+=("$a") ;;
+    engine|physics|search) pkgs+=("$a") ;;
     ysc|render|particles) pkgs+=(engine) ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
-    *) echo "unknown argument: $a (packages: engine physics)" >&2; exit 2 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    *) echo "unknown argument: $a (packages: engine physics search)" >&2; exit 2 ;;
   esac
 done
 [ ${#pkgs[@]} -gt 0 ] || pkgs=(engine physics)
@@ -42,10 +45,12 @@ read -r -a pkgs <<< "$(printf '%s\n' "${pkgs[@]}" | awk '!seen[$0]++' | tr '\n' 
 # --- tools ------------------------------------------------------------------
 bindgen_version() { grep -A1 '^name = "wasm-bindgen"$' "web/$1/Cargo.lock" | sed -n 's/^version = "\(.*\)"/\1/p'; }
 want=$(bindgen_version engine)
-if [ "$(bindgen_version physics)" != "$want" ]; then
-  echo "web/engine uses wasm-bindgen $want but web/physics uses $(bindgen_version physics); they need the same CLI" >&2
-  exit 1
-fi
+for other in physics search; do
+  if [ "$(bindgen_version $other)" != "$want" ]; then
+    echo "web/engine uses wasm-bindgen $want but web/$other uses $(bindgen_version $other); they need the same CLI" >&2
+    exit 1
+  fi
+done
 if ! rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
   if [ $install = 1 ]; then
     rustup target add wasm32-unknown-unknown
@@ -84,6 +89,7 @@ for p in "${pkgs[@]}"; do
     # recursion overflows into memory below the stack and crashes the tab.
     engine) RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-zstack-size=16777216" build engine gay_engine_web "${plugins[@]}" ;;
     physics) build physics gay_physics_web ;;
+    search) build search gay_search_web ;;
   esac
 done
 

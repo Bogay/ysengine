@@ -3065,9 +3065,24 @@ pub fn install() {
             .map(|i| Value::Int((from + s[start..start + i].chars().count()) as i64))
             .unwrap_or(Value::Nil))
     });
+    // With `from`, the last match that starts at or before character `from`.
     native!("clojure.string/last-index-of", |a| {
         let (s, x) = (to_str(&a[0]), to_str(&a[1]));
-        Ok(s.rfind(&x)
+        let hay: &str = if a.len() > 2 {
+            let from = int(&a[2])?;
+            if from < 0 {
+                return Ok(Value::Nil);
+            }
+            let end = (from as usize).saturating_add(x.chars().count());
+            match s.char_indices().nth(end) {
+                Some((b, _)) => &s[..b],
+                None => &s,
+            }
+        } else {
+            &s
+        };
+        Ok(hay
+            .rfind(&*x)
             .map(|i| Value::Int(s[..i].chars().count() as i64))
             .unwrap_or(Value::Nil))
     });
