@@ -31,7 +31,7 @@ fn requires_loads_built_in_packages_among_the_sources() {
 /// frame finds the meshes (#551); the other init effects wait for the first update.
 #[test]
 fn init_meshes_come_out_for_the_window() {
-    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games/mesh-terrain");
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/mesh-terrain");
     let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
     assert!(game.error.is_none(), "{:?}", game.error);
     game.init_volume.push(json!({"volume": 0.5}));
@@ -79,11 +79,11 @@ fn header_and_lines() {
     assert_eq!(fix_lines("error at L15.C3-L17.C1", off), "main.ys: error at L6.C3-L8.C1");
 }
 
-/// The engine hands the prelude the metrics of games/typeset's font, and
+/// The engine hands the prelude the metrics of examples/games/typeset's font, and
 /// text-width agrees with the advances the renderer uses.
 #[test]
 fn font_metrics_reach_text_width() {
-    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games/typeset");
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/typeset");
     let game = Game::open(&dir, 1, Saves::default()).unwrap();
     assert!(game.error.is_none(), "{:?}", game.error);
     let got = game.ys.eval("!ys-0\n=>: text-width(\"Typeset\" {\"font\" \"outfit\" \"size\" 40})\n").unwrap();
@@ -98,7 +98,7 @@ fn font_metrics_reach_text_width() {
 /// and the prelude's table matches the engine's at every range edge.
 #[test]
 fn missing_cjk_measures_its_cell() {
-    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games/typeset");
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/typeset");
     let game = Game::open(&dir, 1, Saves::default()).unwrap();
     assert!(game.error.is_none(), "{:?}", game.error);
     let font = crate::fonts::load_with(&dir.join("assets/outfit.ttf"), |p| std::fs::read(p)).unwrap();
@@ -129,7 +129,7 @@ fn fallback_fonts_reach_text_width() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-    std::fs::copy(root.join("games/typeset/assets/outfit.ttf"), dir.join("assets/outfit.ttf")).unwrap();
+    std::fs::copy(root.join("examples/games/typeset/assets/outfit.ttf"), dir.join("assets/outfit.ttf")).unwrap();
     std::fs::copy(root.join("tests/fonts/cjk-test.ttf"), dir.join("assets/cjk.ttf")).unwrap();
     std::fs::write(
         dir.join("main.ys"),
@@ -1064,7 +1064,7 @@ fn tick_rate_effect_and_wake() {
 /// and the answer reaches update as input.picks.
 #[test]
 fn picks_wait_for_the_next_input() {
-    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games/picking");
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/picking");
     let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
     let mut input = json!({"dt": 0, "tick": 0, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 95, "y": 170}});
     let fx = game.update(&input);

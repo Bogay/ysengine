@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pictures of the standard terrain layouts (docs/prelude/terrain.md), and
-the grass block of games/maze/assets/tiles.png.
+the grass block of examples/games/maze/assets/tiles.png.
 
     scripts/assets/terrain-layouts.py docs            # docs/prelude/terrain-*.png
     scripts/assets/terrain-layouts.py template OUT.png LAYOUT   # an empty-art guide sheet, 16px tiles
@@ -133,7 +133,7 @@ def template(name, out):
 def maze():
     """Row 0 of the maze sheet stays; the blob-47 block goes at [0 1], and a
     second full tile (a variant) at [7 6]."""
-    path = os.path.join(ROOT, 'games/maze/assets/tiles.png')
+    path = os.path.join(ROOT, 'examples/games/maze/assets/tiles.png')
     old = Image.open(path).convert('RGBA')
     floor = old.crop((0, 0, T, T))
     sheet = Image.new('RGBA', (8 * T, 7 * T))

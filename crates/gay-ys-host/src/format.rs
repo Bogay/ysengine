@@ -162,7 +162,7 @@ mod tests {
     fn the_prelude_and_games_keep_their_code() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut n = 0;
-        for dir in ["crates/gay/src/prelude", "editor/src", "games/pong", "games/delve"] {
+        for dir in ["crates/gay/src/prelude", "editor/src", "examples/games/pong", "examples/games/delve"] {
             for e in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
                 let p = e.path();
                 if p.extension().is_some_and(|x| x == "ys") {

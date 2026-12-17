@@ -39,7 +39,7 @@ Where things are:
 | `editor/` | The scene editor, itself a GAY Engine game |
 | `web/` | The browser engine, editor and REPL pages ([web/README.md](web/README.md)) |
 | `relay/cloudflare` | The relay as a Cloudflare Worker |
-| `games/` | Sample games, which double as tests |
+| `examples/games/` | Sample games, which double as tests |
 | `crates/gay-server` | gay-server, which runs YS apps that answer HTTP ([docs/server.md](docs/server.md)) |
 | `examples/server/` | Example gay-server apps, each with its own `test/`; some are deployed as public demos |
 | `website/` | The project website, a gay-server app exported as static files |
@@ -75,7 +75,7 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
 ## Tests
 
 - `cargo test` runs the Rust tests and every game's `tests/*.ys`.
-- `gay test games/<name>` runs one game's tests; see [docs/testing.md](docs/testing.md).
+- `gay test examples/games/<name>` runs one game's tests; see [docs/testing.md](docs/testing.md).
   `gay test editor` runs the editor's.
 - Some tests compare with files in `crates/gay/src/testdata/`; `GAY_ENGINE_WRITE_TESTDATA=1 cargo test`
   rewrites them when a change is intended. Look at the diff before committing it.

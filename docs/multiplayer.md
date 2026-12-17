@@ -2,8 +2,8 @@
 
 ```bash
 gay serve                                            # a relay, on port 7878
-gay run games/pong --net ws://localhost:7878/pong    # player 1
-gay run games/pong --net ws://localhost:7878/pong    # player 2, on any machine
+gay run examples/games/pong --net ws://localhost:7878/pong    # player 1
+gay run examples/games/pong --net ws://localhost:7878/pong    # player 2, on any machine
 ```
 
 In a browser, the player page takes the same URL:
@@ -15,7 +15,7 @@ In a browser, the player page takes the same URL:
 Instead of agreeing on a room name, players can start in the relay's lobby:
 
 ```bash
-gay run games/pong --relay ws://localhost:7878
+gay run examples/games/pong --relay ws://localhost:7878
 # in a browser: web/play.html?relay=ws://localhost:7878#pong
 ```
 
@@ -48,7 +48,7 @@ offline in the lobby, with the reason in `env.lobby.notice`.
 
 The [lobby prelude module](prelude/lobby.md) has these as functions, and a
 ready-made lobby screen built with the [ui widgets](prelude/ui.md): the room list,
-a name and password, a private toggle, and a waiting screen. `games/pong` uses it.
+a name and password, a private toggle, and a waiting screen. `examples/games/pong` uses it.
 
 - **Listed rooms** are the ones waiting for players: not started, not empty, and
   not private. A room is listed with its game, size, seated players, input delay,
@@ -127,7 +127,7 @@ as lockstep does. `--delay` and the lobby's `delay` still choose another delay.
   without `view`, plus a snapshot per tick. `gay bench --rollback` times it
   for each sample game ([performance](performance.md#what-rollback-costs-bench---rollback)):
   8 ticks take 0.6 ms for pong, 2.8 ms for tumble (2D physics) and at most 8.4 ms
-  for any game in `games/` on the desktop, and the browser's ysc is 1.0 to 1.3
+  for any game in `examples/games/` on the desktop, and the browser's ysc is 1.0 to 1.3
   times that. A game whose 8-tick rollback nears a frame (16 ms) should lower
   `rollback-window` or stay on lockstep. `view` runs once a frame either way.
 - **Keep everything `update` needs in the state.** A re-run must compute exactly
@@ -212,7 +212,7 @@ characters) when the relay has no accounts; an account's name always wins.
 
 The [net prelude module](prelude/net.md) reads all of this (`net-input`,
 `net-inputs`, `net-me`, `net-online?`) and also works offline, so a game can be
-written once for both. `games/pong` is the example: alone, you play the computer;
+written once for both. `examples/games/pong` is the example: alone, you play the computer;
 online, the right paddle is player 2.
 
 The one thing that differs between the machines is `env.net.me`. Use it in `view`
@@ -370,7 +370,7 @@ option only.
 
 ```bash
 gay serve --host 127.0.0.1 --lag 100 --jitter 30
-gay run games/pong --net ws://127.0.0.1:7878/pong   # twice
+gay run examples/games/pong --net ws://127.0.0.1:7878/pong   # twice
 # or the same, scripted, with the desync check on both machines:
 node web/net-physics.e2e.mjs --game pong --peers dd --lag 100 --jitter 30 --ticks 1200
 ```
@@ -401,8 +401,8 @@ defn config()::
 
 ```bash
 gay serve
-gay run games/campfire --net ws://localhost:7878/fire --name Ann
-gay run games/campfire --net ws://localhost:7878/fire --name Bob   # any time later
+gay run examples/games/campfire --net ws://localhost:7878/fire --name Ann
+gay run examples/games/campfire --net ws://localhost:7878/fire --name Bob   # any time later
 # or in a browser: web/play.html?net=ws://localhost:7878/fire&name=Cy#campfire
 ```
 
@@ -440,7 +440,7 @@ gay run games/campfire --net ws://localhost:7878/fire --name Bob   # any time la
   `net-seated(in)`, `net-here?(in p)`, `net-joined(in)`, `net-left(in)`, and
   `net-roster(state in)`, which keeps `state.net` up to date so `net-name` and
   `net-meta` know the newcomers. `net-input` gives an empty seat the idle input.
-  `games/campfire` is the example.
+  `examples/games/campfire` is the example.
 
 ### How the seats stay the same on every machine
 
@@ -471,7 +471,7 @@ Worker under `wrangler dev`.
 A spectator watches a room's game without playing in it:
 
 ```bash
-gay run games/pong --net ws://localhost:7878/pong-1 --watch
+gay run examples/games/pong --net ws://localhost:7878/pong-1 --watch
 # or in a browser: web/play.html?net=ws://localhost:7878/pong-1&watch=1#pong
 ```
 
@@ -821,8 +821,8 @@ gay serve --jwt-key relay.key
 
 # A login token for each player (24 hours unless --hours says otherwise).
 gay token new --key signing.key --id test:ann --name Ann
-gay run games/pong --net "ws://localhost:7878/pong?login=<Ann's token>"
-GAY_LOGIN=<Bob's token> gay run games/pong --relay ws://localhost:7878
+gay run examples/games/pong --net "ws://localhost:7878/pong?login=<Ann's token>"
+GAY_LOGIN=<Bob's token> gay run examples/games/pong --relay ws://localhost:7878
 # in a browser: web/play.html?login=<token>&net=ws://localhost:7878/pong#pong
 ```
 

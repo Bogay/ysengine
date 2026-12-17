@@ -4,7 +4,7 @@ GET and POST JSON to a backend the game's author runs: a leaderboard, a daily
 seed, news, playtest stats. This is a plain client. The engine hosts nothing;
 the game calls whatever server its author already uses (a Cloudflare Worker,
 Supabase, a small server of your own). For a leaderboard, the repository has a
-[template to deploy yourself](../leaderboard.md). `games/leaderboard` is a full example.
+[template to deploy yourself](../leaderboard.md). `examples/games/leaderboard` is a full example.
 
 ```yaml
 defn config()::
@@ -458,7 +458,7 @@ memory and sends CORS headers:
 
 ```bash
 scripts/mock-leaderboard.py &             # http://localhost:8787
-gay run games/leaderboard
+gay run examples/games/leaderboard
 ```
 
 It answers `GET /boards/<board>?limit=N` with the best scores and

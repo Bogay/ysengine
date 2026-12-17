@@ -68,7 +68,7 @@ fn repo_ys() -> Vec<PathBuf> {
         }
     };
     let mut games: Vec<PathBuf> =
-        std::fs::read_dir("games").map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).collect()).unwrap_or_default();
+        std::fs::read_dir("examples/games").map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).collect()).unwrap_or_default();
     games.sort();
     for g in &games {
         add(g);

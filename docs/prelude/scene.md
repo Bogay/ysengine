@@ -687,7 +687,7 @@ entities:
 - A gameplay layer (walls for `tilemap-move`, paths) should keep parallax
   off: its grid is in world coordinates. `limits: tilemap` leaves layers with
   a parallax out.
-- `games/skyline` scrolls a camera over four repeating image layers and a bush
+- `examples/games/skyline` scrolls a camera over four repeating image layers and a bush
   with its own parallax.
 
 ### Lights
@@ -720,20 +720,20 @@ entities:
   eyes, a lamp's own bulb).
 - Lights move with their entity, so a light on the player or on a child
   entity follows it. Change `energy` or `radius` in the entity's look to
-  flicker or pulse (`games/lantern` flickers its torches and sweeps its
+  flicker or pulse (`examples/games/lantern` flickers its torches and sweeps its
   searchlight by turning the entity). `s["scene-files"][name]["ambient"]` is
   the ambient `scene-draw` uses: change it there for day and night.
 - Normal maps ([drawing.md](../drawing.md#normal-maps)): `normal: name` on a
   sprite look, an image layer or a tilemap layer gives it one, and `height`
   on a light look says how far above the scene the light is (default a
   quarter of its radius; it grows with the entity's scale like the radius).
-  `games/relief` has a normal-mapped wall and shields.
+  `examples/games/relief` has a normal-mapped wall and shields.
 - Shadows ([drawing.md](../drawing.md#shadows)): `occluder: true` on a rect,
   circle, poly, polyline, line or sprite look, or on a tilemap layer, makes
   it block the scene's lights (its shadow starts at its far side; its own
   body stays lit). `shadows: false` on a light look ignores occluders, and
   `penumbra` (the lamp's width in pixels, growing with the entity's scale)
-  softens its shadows. `games/umbra` is a crypt with a wall layer, pillars
+  softens its shadows. `examples/games/umbra` is a crypt with a wall layer, pillars
   and crates that cast them.
 - In the [editor](../editor.md) a light look shows its radius (a wedge for a
   cone), and the selected light has a handle on its edge to resize it or

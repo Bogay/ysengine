@@ -1,7 +1,7 @@
 // node web/open-seats.e2e.mjs [--relay ws://HOST:PORT] [--netcode rollback] [--out DIR]
 //
 // Open seats (#485, docs/multiplayer.md#open-seats) across the desktop and
-// the browser, with games/campfire (`seats: open`):
+// the browser, with examples/games/campfire (`seats: open`):
 //   1. Ann starts the room alone on the desktop (gay run --net, in
 //      its own Xvfb display) and plays on her own.
 //   2. Bob drops in from a browser page while she plays: he gets the next
@@ -93,7 +93,7 @@ start('Xvfb', [display, '-screen', '0', '800x500x24', '-nolisten', 'tcp']);
 for (let i = 0; i < 50 && !existsSync(`/tmp/.X11-unix/X${display.slice(1)}`); i++) await sleep(100);
 const env = { ...process.env, DISPLAY: display, GAY_NET_SYNC_LOG: '1' };
 const ann = { synced: 0, go: false, joined: [], left: [], error: null };
-const annProc = start(bin, ['run', 'games/campfire', '--net', room, '--name', 'Ann', '--mute', ...netcode], { env });
+const annProc = start(bin, ['run', 'examples/games/campfire', '--net', room, '--name', 'Ann', '--mute', ...netcode], { env });
 const seen = (t) => {
   let m;
   if ((m = /\[net\] in sync at tick (\d+)/.exec(t))) { ann.synced = Number(m[1]); return; }

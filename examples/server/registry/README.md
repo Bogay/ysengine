@@ -9,7 +9,7 @@ curl -X POST localhost:8787/api/accounts -H 'content-type: application/json' \
   -d '{"name": "ann", "password": "correct horse"}'        # {"ok": true, "token": "gh_..."}
 echo gh_... | gay pkg login http://127.0.0.1:8787
 gay pkg publish plugins/trail --registry http://127.0.0.1:8787    # plugin.yaml id: you.dev/trail, signed with your key
-gay pkg add games/mygame reg:you.dev/trail@^1 --registry http://127.0.0.1:8787
+gay pkg add examples/games/mygame reg:you.dev/trail@^1 --registry http://127.0.0.1:8787
 ```
 
 `POST /api/tokens` with the same name and password (and a `label`) gives another token.

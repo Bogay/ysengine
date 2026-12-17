@@ -32,7 +32,7 @@ defn on-cloud(s e):
     s
 ```
 
-`games/keepsake` is a whole game built this way: a garden, a Sign up button, link codes and a
+`examples/games/keepsake` is a whole game built this way: a garden, a Sign up button, link codes and a
 "keep which?" choice when two machines changed it apart.
 
 ## How it syncs

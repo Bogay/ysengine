@@ -9,7 +9,7 @@ its pictures explain the ideas here.
 
 ## Using it
 
-Name it in `config()`'s `requires:` (as [`games/hexes`](../../games/hexes/)
+Name it in `config()`'s `requires:` (as [`examples/games/hexes`](../../examples/games/hexes/)
 does):
 
 ```yaml
@@ -189,6 +189,6 @@ Use `"pointy"` with `odd-r`/`even-r` maps and `"flat"` with `odd-q`/`even-q`.
 
 ## Example
 
-[`games/hexes`](../../games/hexes/main.ys): a small map with walls. Point at
+[`examples/games/hexes`](../../examples/games/hexes/main.ys): a small map with walls. Point at
 a hex to see the way there, click to walk it, and Tab switches between pointy
 and flat tops. The shaded hexes are within 3 moves.

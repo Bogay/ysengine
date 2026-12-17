@@ -32,4 +32,4 @@ defn say(s msg): assoc(s "log" push-capped(s.log msg 4))   # keep the last 4 lin
 | `nearest(coll [x y])` | The item nearest to the point, or nil. An item is a map with `"x"` and `"y"`, a map with `"pos" [x y]`, or an `[x y]` pair. |
 | `within(coll [x y] r)` | The items within `r` of the point, nearest first. |
 
-`games/delve` finds monsters and items and keeps its message log with these.
+`examples/games/delve` finds monsters and items and keeps its message log with these.

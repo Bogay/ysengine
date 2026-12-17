@@ -402,7 +402,7 @@ export class Game {
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer, headless });
     this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder
-    // holding games/, like the desktop's current directory.
+    // holding examples/games/, like the desktop's current directory.
     this.rootUrl = rootUrl ?? new URL('../../', gameUrl);
     this.hosts = new Hosts(this);   // games this one hosts (web/host.js)
     this.gameFx = [];               // game effects not carried out yet

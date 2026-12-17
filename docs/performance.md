@@ -134,7 +134,7 @@ the game runs.
 
 Keeping states is cheap; knowing how many bytes they hold is not. With the 64 MB cap on the
 history, each update asks YS how many bytes the new state adds on top of the one before it,
-which walks what changed. That is cheap for a small state (`games/swarm`'s 1,000 dots:
+which walks what changed. That is cheap for a small state (`examples/games/swarm`'s 1,000 dots:
 about 0.4 ms per update with trimming) but grows with big states, so the engine measures
 every Nth update, N growing from 1 up to 16 as a measure gets dearer; the updates in
 between count the last measured growth, so the cap still holds.
@@ -395,7 +395,7 @@ the physics world), going back to one (`load`), drawing once (`render`), and a w
 | outliner | 0.929 | 0.988 | 0.042 | 0 | 0.012 | 0.048 | 8.4 |
 
 ```bash
-gay bench --rollback                              # every game folder in games/
+gay bench --rollback                              # every game folder in examples/games/
 gay bench --rollback --games ../examples          # every game folder in that directory
 gay bench --rollback --games ../examples/gloamwell --input match.jsonl
 ```
@@ -407,7 +407,7 @@ with a title screen that is the title, which is much cheaper than a match. `--in
 every game on that recording (a `run --record` file, see [testing](testing.md#input-recordings-run---record-shot---input))
 instead, so record a stretch of real play and pass it.
 
-Every game in `games/` rolls back 8 ticks in under 9 ms, about half a 60 Hz frame. Skipping
+Every game in `examples/games/` rolls back 8 ticks in under 9 ms, about half a 60 Hz frame. Skipping
 `view` is most of the saving for games with a big view (maze, sparks, typeset); the UI games
 (inspector, outliner) spend their tick in `update` itself. The browser's ysc (wasm, measured
 in Node on the same machine) runs `advance` at 1.0 to 1.3 times these numbers (pong 0.057,
@@ -434,7 +434,7 @@ total time and calls per tick, most self time first, with the file and line each
 is defined at.
 
 ```text
-$ gay shot games/pong --out out/pong.png --ticks 120 --profile
+$ gay shot examples/games/pong --out out/pong.png --ticks 120 --profile
 profile: 120 ticks, 0.06 ms in YS functions per tick
   self ms  total ms  self%     calls  function                     defined at
    0.0147    0.0147  23.6%        20  center-line/fn               main.ys:190
@@ -457,8 +457,8 @@ The table adds up each function wherever it was called from. Two more views keep
 calls apart; both come from the same profiler, so they cost what `--profile` costs.
 
 ```bash
-gay shot games/outliner --out out/o.png --ticks 120 --flame out/flame.svg
-gay run games/delve --flame out/delve.folded --trace out/delve-trace.json
+gay shot examples/games/outliner --out out/o.png --ticks 120 --flame out/flame.svg
+gay run examples/games/delve --flame out/delve.folded --trace out/delve-trace.json
 ```
 
 - **`--flame FILE.svg`** writes a flame graph: every call path (`engine-tick` >
@@ -505,7 +505,7 @@ jq '.functions[:10] | map({name, at: "\(.file):\(.line)", "self-ms"})' out/repor
 jq '.ticks as $t | .stacks | sort_by(-."self-ms")[:10] | map({name, id, parent, "self-ms-per-tick": (."self-ms" / $t)})' out/report.json
 ```
 
-The editor's command line gives the same report: `gay edit games/pong --cmd
+The editor's command line gives the same report: `gay edit examples/games/pong --cmd
 '{cmd: profile, ticks: 120, report: true}'` replies one JSON line with the rows
 (`profile`), `frames`, `memory`, and the report (`report`, with `gpu: null`: the editor's GPU time is the
 whole editor frame). Hosted games ask for it with `host-profile-take(id true)`
@@ -529,7 +529,7 @@ retains, found by walking the state (no JSON, about 0.2 ms for a 3 MB state), th
 the whole program holds, and the bytes the time-travel history keeps.
 
 ```text
-$ gay shot games/horde --out out/horde.png --ticks 900 --profile
+$ gay shot examples/games/horde --out out/horde.png --ticks 900 --profile
 ...
 memory: state 2.8 MB (13517 values), heap 18.5 MB (peak 21.6 MB, limit 1.00 GB)
      bytes  share kind       items  largest parts of the state
@@ -699,7 +699,7 @@ just perf --update             # re-measure and rewrite perf/baseline-ysc.json
 
 `gay bench` runs headless (no window, no GPU) and measures these cases:
 
-- `<game>/load`: `Game::open` for every folder in `games/` with a `main.ys`, which
+- `<game>/load`: `Game::open` for every folder in `examples/games/` with a `main.ys`, which
   loads the prelude, compiles the game and the
   driver and calls `init`.
 - `<game>/tick`: one `update` call as `shot` makes it, input in and view and effects
@@ -873,7 +873,7 @@ don't read renderer growth under Playwright as a leak without that check.
 ## Bundle size without libys
 
 0.3.0 removed libys (#157), so a bundle no longer carries a second YS runtime.
-`bundle games/pong` on Linux x86_64 (release build; the web export with
+`bundle examples/games/pong` on Linux x86_64 (release build; the web export with
 `web/engine/pkg` built, 11.7 MB of wasm, uncompressed):
 
 | | 0.2.0 on ysc | 0.2.0 with libys | 0.3.0 |

@@ -678,7 +678,7 @@ mod tests {
         let bundled = file_for(Path::new("."), Some(PathBuf::from("/data/Gaugeloft"))).unwrap();
         assert_eq!(bundled, PathBuf::from("/data/Gaugeloft/secrets.json"));
         assert_eq!(game_id(&bundled), "Gaugeloft");
-        if let Some(f) = file_for(Path::new("games/pong"), None) {
+        if let Some(f) = file_for(Path::new("examples/games/pong"), None) {
             let name = f.file_name().unwrap().to_string_lossy().into_owned();
             assert!(f.parent().unwrap().ends_with("GAY Engine/secrets") && name.starts_with("pong-") && name.len() == "pong-12345678.json".len(), "{}", f.display());
             assert_eq!(format!("{}.json", game_id(&f)), name);

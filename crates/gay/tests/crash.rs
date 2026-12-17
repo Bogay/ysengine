@@ -19,7 +19,7 @@ fn bundled_game_without_a_display_logs_why() {
     let _ = std::fs::remove_dir_all(&out);
     let made = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
-        .args(["bundle", "games/hello", "--out"])
+        .args(["bundle", "examples/games/hello", "--out"])
         .arg(&out)
         .output()
         .unwrap();

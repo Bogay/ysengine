@@ -2,7 +2,7 @@
 # The aseprite-import plugin (editor/plugins/aseprite-import/):
 # aseprite-convert on small hand-made exports, and the aseprite-import /
 # aseprite-info commands and the panel with their file answers.
-# crates/gay/tests/aseprite.rs runs it on games/aseprite-demo.
+# crates/gay/tests/aseprite.rs runs it on examples/games/aseprite-demo.
 
 # Four 8x8 frames in a row, the last two trimmed; tags of every direction.
 sheet =::

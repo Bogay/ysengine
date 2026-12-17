@@ -10,7 +10,7 @@ made of is its `kind` (`ys`, the default; `assets`, `wasm`, `source`,
 that [`gay pkg`](#packages) fetches, pins and publishes.
 
 ```
-games/mygame/
+examples/games/mygame/
   main.ys              # config() says requires: [trail]
   src/10-world.ys
   plugins/
@@ -167,7 +167,7 @@ A plugin can say what it is in `plugins/<name>/plugin.yaml`. Every key is
 optional, and a plugin without the file works as before:
 
 ```yaml
-# games/sparks/plugins/trail/plugin.yaml
+# examples/games/sparks/plugins/trail/plugin.yaml
 name: trail          # the folder's name; anything else is an error
 id: bogay.dev/trail  # optional: <owner's domain>/<name>, its full name (Names); pack --sign needs it
 version: "1.0"       # the plugin's own version, as text
@@ -244,19 +244,19 @@ folder, so a game with packages runs the same on the desktop, in the browser,
 in a bundle and in a replay, with no network.
 
 ```bash
-gay pkg add games/mygame github:someone/gay-trail@v1.2   # the .gay file of a GitHub release
-gay pkg add games/mygame reg:bogay.dev/trail@^1.2       # the newest 1.x from a registry (below)
-gay pkg add games/mygame git+https://github.com/someone/gay-trail#main
-gay pkg add games/mygame git+https://github.com/someone/tools#main --subdir plugins/trail
-gay pkg add games/mygame https://example.org/trail-1.2.gay --hash sha256-...
-gay pkg add games/mygame ../shared/trail       # a folder, or a .gay file
+gay pkg add examples/games/mygame github:someone/gay-trail@v1.2   # the .gay file of a GitHub release
+gay pkg add examples/games/mygame reg:bogay.dev/trail@^1.2       # the newest 1.x from a registry (below)
+gay pkg add examples/games/mygame git+https://github.com/someone/gay-trail#main
+gay pkg add examples/games/mygame git+https://github.com/someone/tools#main --subdir plugins/trail
+gay pkg add examples/games/mygame https://example.org/trail-1.2.gay --hash sha256-...
+gay pkg add examples/games/mygame ../shared/trail       # a folder, or a .gay file
 gay pkg pack plugins/trail                     # writes trail-1.2.gay to share
-gay pkg list games/mygame      # each plugin: version, where from, [changed] / [missing], who requires it
-gay pkg update games/mygame    # every package (or name some) to the newest of its branch or tag
-gay pkg update games/mygame --fix-addresses   # and write moved files' new addresses (renamed:, below)
-gay pkg verify games/mygame    # do the folders still match the lock?
-gay pkg install games/mygame   # fetch the locked version of any missing folder
-gay pkg remove games/mygame trail
+gay pkg list examples/games/mygame      # each plugin: version, where from, [changed] / [missing], who requires it
+gay pkg update examples/games/mygame    # every package (or name some) to the newest of its branch or tag
+gay pkg update examples/games/mygame --fix-addresses   # and write moved files' new addresses (renamed:, below)
+gay pkg verify examples/games/mygame    # do the folders still match the lock?
+gay pkg install examples/games/mygame   # fetch the locked version of any missing folder
+gay pkg remove examples/games/mygame trail
 ```
 
 Sources, the first two the usual ones:
@@ -453,8 +453,8 @@ folder with the same layout, for a team share or tests, which any static host
 can serve read-only.
 
 ```bash
-gay pkg add games/mygame reg:bogay.dev/trail@^1.2 --registry https://reg.example.org
-GAY_REGISTRY=https://reg.example.org gay pkg add games/mygame reg:bogay.dev/trail
+gay pkg add examples/games/mygame reg:bogay.dev/trail@^1.2 --registry https://reg.example.org
+GAY_REGISTRY=https://reg.example.org gay pkg add examples/games/mygame reg:bogay.dev/trail
 gay pkg search "particle trail" --registry https://reg.example.org
 gay pkg login https://reg.example.org < token.txt    # keep your API token in the OS keychain
 gay pkg publish plugins/trail --registry https://reg.example.org
@@ -833,7 +833,7 @@ run with `gay test editor ruler`.
 An editor plugin's own assets don't load yet; a game plugin's do (see
 [Package assets](#package-assets)).
 
-`games/sparks/plugins/trail/` is the example game plugin: a library with a
+`examples/games/sparks/plugins/trail/` is the example game plugin: a library with a
 manifest and settings, which the game uses for the mouse's trail.
 
 ## WebAssembly plugins
@@ -846,7 +846,7 @@ desktop and in the browser. Its plugin.yaml says `kind: wasm` and lists the
 module's functions:
 
 ```yaml
-# games/terrace/plugins/terra/plugin.yaml, next to terra.wasm
+# examples/games/terrace/plugins/terra/plugin.yaml, next to terra.wasm
 name: terra
 version: "1.0"
 kind: wasm
@@ -866,8 +866,8 @@ plugin `noise` is `noise-grid-near`. `functions:` can also be a plain list
 `gay lsp` show, and `args` also gives lint the number of arguments (a
 word each; any other `args`, or none, takes any number). The module is
 `<name>.wasm` in the plugin's folder unless `module:` names another file there
-(`module: bin/terra.wasm`). `games/terrace` is a whole example, the plugin's
-Rust source in `games/terrace/plugin-src`.
+(`module: bin/terra.wasm`). `examples/games/terrace` is a whole example, the plugin's
+Rust source in `examples/games/terrace/plugin-src`.
 
 - **Numbers.** A function whose parameters and result are all numbers (`i32`,
   `i64`, `f32`, `f64`) is called straight, with no copying: the cheapest kind,
@@ -1184,7 +1184,7 @@ engine -> {"close":"f"}
 - Sandboxing is future work: a process source can do what its program can.
   Use ones you trust, as with any program.
 
-`games/logtail` is the example: a Python source that reads and follows
+`examples/games/logtail` is the example: a Python source that reads and follows
 `log.txt`, a stream the game shows as lines arrive.
 
 ### A plugin of your own

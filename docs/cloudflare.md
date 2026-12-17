@@ -128,7 +128,7 @@ rather than a route under a path prefix.
 Export the game as a static site and upload the folder:
 
 ```bash
-gay bundle games/pong --web --out dist/pong
+gay bundle examples/games/pong --web --out dist/pong
 npx wrangler pages deploy dist/pong --project-name pong
 ```
 
@@ -149,7 +149,7 @@ The export already has what Pages needs:
 Players can pick a room in the relay's lobby: open the game page with
 `?relay=wss://gay-relay.<you>.workers.dev` (or set `relay:` in the game's
 `config()` before bundling it, and then nothing is needed in the URL), and on the
-desktop run `gay run games/pong --relay wss://gay-relay.<you>.workers.dev`.
+desktop run `gay run examples/games/pong --relay wss://gay-relay.<you>.workers.dev`.
 See [the lobby](multiplayer.md#the-lobby).
 
 Or go straight to a room: open the game page with the relay in `?net=`. Encode the relay URL when it
@@ -164,7 +164,7 @@ https://pong.pages.dev/?net=wss%3A%2F%2Fgay-relay.<you>.workers.dev%2Fpong-1%3Ft
 Desktop players join the same room with:
 
 ```bash
-gay run games/pong --net "wss://gay-relay.<you>.workers.dev/pong-1?token=T"
+gay run examples/games/pong --net "wss://gay-relay.<you>.workers.dev/pong-1?token=T"
 ```
 
 Pages are served over HTTPS, and an HTTPS page may only open `wss://` sockets,
@@ -186,7 +186,7 @@ npx wrangler dev                              # ws://localhost:8787/<room>
 ```
 
 ```bash
-gay run games/pong --net "ws://localhost:8787/pong?token=sesame"
+gay run examples/games/pong --net "ws://localhost:8787/pong?token=sesame"
 # and in a browser, with python3 web/serve.py running:
 # http://localhost:8000/web/play.html?net=ws%3A%2F%2Flocalhost%3A8787%2Fpong%3Ftoken%3Dsesame#pong
 ```

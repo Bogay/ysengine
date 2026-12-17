@@ -176,9 +176,9 @@ mod tests {
 
     #[test]
     fn log_and_screens() {
-        let t = log_text("the engine crashed (a panic)", "panic in thread main at x.rs:1:\nboom", "Pong", Path::new("games/pong"));
+        let t = log_text("the engine crashed (a panic)", "panic in thread main at x.rs:1:\nboom", "Pong", Path::new("examples/games/pong"));
         assert!(t.starts_with("GAY Engine crash log\n\nthe engine crashed (a panic)\n"), "{t}");
-        assert!(t.contains("game:    Pong (games/pong)"), "{t}");
+        assert!(t.contains("game:    Pong (examples/games/pong)"), "{t}");
         assert!(t.contains(&format!("gay-engine {}", env!("CARGO_PKG_VERSION"))), "{t}");
         assert!(t.ends_with("boom\n"), "{t}");
 

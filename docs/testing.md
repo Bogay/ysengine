@@ -1,8 +1,8 @@
 # Testing a game: `gay test`
 
 ```bash
-gay test games/snake          # every games/snake/tests/*.ys
-gay test games/snake steer    # only files whose name contains "steer"
+gay test examples/games/snake          # every examples/games/snake/tests/*.ys
+gay test examples/games/snake steer    # only files whose name contains "steer"
 ```
 
 Each file in `<game>/tests/` is plain YS. It is evaluated after the prelude and
@@ -72,7 +72,7 @@ Any other key in `opts` goes into the input as given, so an answer to an `http` 
 comes in the way the engine delivers it (see [http](prelude/http.md)):
 `test-step(s {"http" {"top" {"ok" true "status" 200 "body" [...]}}})` passes it to `update`
 as `input.http`, and `{"ok" false "status" 0 "error" "connection refused"}` is a failed
-request. `games/leaderboard/tests/board.ys` does this. A `shot --input` recording keeps
+request. `examples/games/leaderboard/tests/board.ys` does this. A `shot --input` recording keeps
 the answers it recorded the same way (a replay never sends requests, and `shot` runs
 faster than real time, so a live answer would not arrive). A plugin's source answers the same way, in `input.sources`
 (see [source](prelude/source.md)): `test-step(s {"sources" {"cpu" {"ok" true "value" {...}}}})`;
@@ -81,7 +81,7 @@ faster than real time, so a live answer would not arrive). A plugin's source ans
 Write `{}` for "no input": `test-step(s {})`. In YS code mode a bare `{}` as a
 whole value is read as YAML, so use `hash-map()` there.
 
-See `games/snake/tests/` and `games/pong/tests/` for examples. `cargo test`
+See `examples/games/snake/tests/` and `examples/games/pong/tests/` for examples. `cargo test`
 runs them too.
 
 ## Input recordings: `run --record`, `shot --input`
@@ -90,8 +90,8 @@ Movement and collisions need the physics world, which `gay test` does not have, 
 them by replaying an input recording and reading the final state. To record one, play in a window:
 
 ```bash
-gay run games/sprout --record out/jump.jsonl   # play, close the window
-gay shot games/sprout --input out/jump.jsonl --out out/jump.png --state out/jump.json
+gay run examples/games/sprout --record out/jump.jsonl   # play, close the window
+gay shot examples/games/sprout --input out/jump.jsonl --out out/jump.png --state out/jump.json
 ```
 
 `shot` plays every recorded input (`--ticks N` stops sooner), saves the last frame and, with

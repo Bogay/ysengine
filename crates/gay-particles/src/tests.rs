@@ -235,7 +235,7 @@ fn outputs_become_batches() {
 
 #[test]
 fn flat_style_stages_draw() {
-    // What particle-stages makes of games/sparks/particles/boom.yaml.
+    // What particle-stages makes of examples/games/sparks/particles/boom.yaml.
     let s = sys(json!({"capacity": 400, "space": "world", "spawn": [],
         "init": [{"velocity": {"angle": -1.5707963267948966, "spread": 6.283185307179586, "speed": [40, 160]}},
                  {"life": [0.7, 1.2]}, {"size": 1}, {"color": "#ffffff"}],

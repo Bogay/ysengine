@@ -12,7 +12,7 @@ What runs (under a private Xvfb display, rendering with lavapipe):
     the whole run, fed random keys with xdotool,
   * a solo game (tumble by default, Rapier physics): random keys and clicks,
     and R (reset, a new physics world) about once a minute,
-  * with --editor GAME, the scene editor on a copy of games/GAME (in the
+  * with --editor GAME, the scene editor on a copy of examples/games/GAME (in the
     output folder), whose game runs in a hosted process: random clicks in
     the view, and Play / Stop about once a minute (its RSS includes the
     hosted processes),
@@ -527,15 +527,15 @@ def main():
             env.pop("WAYLAND_DISPLAY", None)
             if args.online:
                 for who in ("online-a", "online-b"):
-                    procs.append(Proc(who, [BIN, "run", f"games/{args.online}", "--mute",
+                    procs.append(Proc(who, [BIN, "run", f"examples/games/{args.online}", "--mute",
                                             "--net", f"ws://127.0.0.1:{port}/soak-{args.online}"], args.out, env))
             if args.solo:
-                procs.append(Proc("solo", [BIN, "run", f"games/{args.solo}", "--mute", "--seed", str(seed)], args.out, env))
+                procs.append(Proc("solo", [BIN, "run", f"examples/games/{args.solo}", "--mute", "--seed", str(seed)], args.out, env))
             if args.editor:
                 # A copy: the clicks may move things and Save.
                 copy = os.path.join(args.out, "edited", args.editor)
                 shutil.rmtree(copy, ignore_errors=True)
-                shutil.copytree(os.path.join(ROOT, "games", args.editor), copy)
+                shutil.copytree(os.path.join(ROOT, "examples", "games", args.editor), copy)
                 procs.append(Proc("editor", [BIN, "edit", copy, "--mute"], args.out, env, with_children=True))
             time.sleep(8)
             for p in procs[1:]:

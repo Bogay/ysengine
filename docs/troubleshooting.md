@@ -46,7 +46,7 @@ The engine found no display to open a window on: an SSH session, a container or 
 Either run with a virtual display:
 
 ```bash
-xvfb-run -a -s "-screen 0 1280x720x24" gay run games/pong
+xvfb-run -a -s "-screen 0 1280x720x24" gay run examples/games/pong
 ```
 
 or skip the window: `gay shot` renders frames to PNG files and `gay test`
@@ -75,7 +75,7 @@ The engine uses Wayland when `WAYLAND_DISPLAY` is set, and X11 otherwise. To run
 X11 (XWayland) instead:
 
 ```bash
-WAYLAND_DISPLAY= gay run games/pong
+WAYLAND_DISPLAY= gay run examples/games/pong
 ```
 
 If that fixes it, please open an issue with your desktop (GNOME, KDE, sway, ...) and
@@ -117,7 +117,7 @@ The browser engine hasn't been built. Run `scripts/build-web.sh` (both packages)
 
 Open the pages through a web server, not as `file://...`: `python3 web/serve.py`, then
 <http://localhost:8000/web/#pong>. Any static server works for `play.html` and web
-bundles; `serve.py` also lets the editor write files under `games/`.
+bundles; `serve.py` also lets the editor write files under `examples/games/`.
 
 **`web/physics is not built (scripts/build-web.sh physics)`**
 

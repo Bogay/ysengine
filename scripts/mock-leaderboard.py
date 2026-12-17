@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A tiny leaderboard server for trying the `http` effect (games/leaderboard).
+"""A tiny leaderboard server for trying the `http` effect (examples/games/leaderboard).
 
     scripts/mock-leaderboard.py [--port 8787] [--host 127.0.0.1]
 

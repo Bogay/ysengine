@@ -245,7 +245,7 @@ mod cli_tests {
     #[test]
     fn finder_psn_arguments() {
         assert!(is_psn("-psn_0_12345"));
-        assert!(!is_psn("-psn_") && !is_psn("-psn_x") && !is_psn("--psn_0_1") && !is_psn("games/pong"));
+        assert!(!is_psn("-psn_") && !is_psn("-psn_x") && !is_psn("--psn_0_1") && !is_psn("examples/games/pong"));
     }
 
     #[test]
@@ -291,13 +291,13 @@ mod cli_tests {
     #[test]
     fn run_with_replay_flag_parses_as_replay() {
         let args = parse_args_from(
-            ["run", "games/pong", "--replay", "rec.jsonl"]
+            ["run", "examples/games/pong", "--replay", "rec.jsonl"]
                 .into_iter()
                 .map(String::from),
         )
         .unwrap();
         assert_eq!(args.cmd, "replay");
-        assert_eq!(args.dir, PathBuf::from("games/pong"));
+        assert_eq!(args.dir, PathBuf::from("examples/games/pong"));
         assert_eq!(args.input, Some(PathBuf::from("rec.jsonl")));
     }
 

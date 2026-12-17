@@ -404,7 +404,7 @@ mod tests {
     fn the_example_games_have_no_errors() {
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         for g in ["pong", "delve"] {
-            let ps = check(&root.join("games").join(g), true, None, &serde_json::Map::new()).unwrap();
+            let ps = check(&root.join("examples/games").join(g), true, None, &serde_json::Map::new()).unwrap();
             let errs: Vec<&Value> = ps.iter().filter(|p| p["severity"] == "error").collect();
             assert!(errs.is_empty(), "{g}: {errs:?}");
         }

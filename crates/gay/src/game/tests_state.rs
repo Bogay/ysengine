@@ -251,7 +251,7 @@ defn view(s): vector()
 /// Replays the Delve demo.
 #[test]
 fn delve_demo_replays_deterministically() {
-    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games/delve");
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/delve");
     let rec = std::fs::read_to_string(dir.join("demo.jsonl")).unwrap();
     let mut lines = rec.lines();
     let head: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
@@ -267,11 +267,11 @@ fn delve_demo_replays_deterministically() {
     assert_eq!(game.state()["kills"], 8);
 }
 
-/// Physics (games/tumble): the same recording gives the same world
+/// Physics (examples/games/tumble): the same recording gives the same world
 /// twice, and time travel restores the world along with the state.
 #[test]
 fn tumble_physics_replays_and_restores() {
-    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games/tumble");
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/tumble");
     let rec = std::fs::read_to_string(dir.join("demo.jsonl")).unwrap();
     let mut lines = rec.lines();
     let head: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
@@ -315,7 +315,7 @@ fn tumble_physics_replays_and_restores() {
 /// again ends in the same state.
 #[test]
 fn restore_then_replay_matches() {
-    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games/delve");
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/delve");
     let rec = std::fs::read_to_string(dir.join("demo.jsonl")).unwrap();
     let mut lines = rec.lines();
     let head: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
@@ -522,27 +522,27 @@ mod snapshot_props {
         #![proptest_config(ProptestConfig::with_cases(24))]
         #[test]
         fn going_back_and_replaying_matches_a_straight_run_on_delve(t in ticks(), a in any::<usize>(), b in any::<usize>()) {
-            check("games/delve", 0.0, &t, a, b)?;
+            check("examples/games/delve", 0.0, &t, a, b)?;
         }
 
         #[test]
         fn going_back_and_replaying_matches_a_straight_run_with_physics(t in ticks(), a in any::<usize>(), b in any::<usize>()) {
-            check("games/tumble", 1.0 / 60.0, &t, a, b)?;
+            check("examples/games/tumble", 1.0 / 60.0, &t, a, b)?;
         }
 
         #[test]
         fn rolling_back_a_wrong_guess_matches_a_straight_run_on_delve(t in ticks(), a in any::<usize>()) {
-            check_rollback("games/delve", 0.0, &t, a)?;
+            check_rollback("examples/games/delve", 0.0, &t, a)?;
         }
 
         #[test]
         fn rolling_back_a_wrong_guess_matches_a_straight_run_with_physics(t in ticks(), a in any::<usize>()) {
-            check_rollback("games/tumble", 1.0 / 60.0, &t, a)?;
+            check_rollback("examples/games/tumble", 1.0 / 60.0, &t, a)?;
         }
 
         #[test]
         fn rolling_back_a_wrong_guess_matches_a_straight_run_in_3d(t in ticks(), a in any::<usize>()) {
-            check_rollback("games/dominoes", 1.0 / 60.0, &t, a)?;
+            check_rollback("examples/games/dominoes", 1.0 / 60.0, &t, a)?;
         }
     }
 }

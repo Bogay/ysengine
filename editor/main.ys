@@ -1,6 +1,6 @@
 !ys-0
 
-# The scene editor, built into the engine: `gay edit games/tumble`.
+# The scene editor, built into the engine: `gay edit examples/games/tumble`.
 # It is a GAY Engine game itself (dogfooding): the game being edited runs
 # beside it in its own process (88-host.ys) and shows in the middle; the
 # scene files are read and written with fs effects (87-fs.ys); the panels

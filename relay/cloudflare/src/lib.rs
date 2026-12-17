@@ -86,8 +86,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     if !upgrade.eq_ignore_ascii_case("websocket") {
         return Response::ok(
             "GAY Engine relay. Players connect with a WebSocket to wss://<this host>/<room>, \
-             for example: gay run games/pong --net wss://<this host>/pong-1, \
-             or pick a room in its lobby: gay run games/pong --relay wss://<this host>\n",
+             for example: gay run examples/games/pong --net wss://<this host>/pong-1, \
+             or pick a room in its lobby: gay run examples/games/pong --relay wss://<this host>\n",
         );
     }
     let room = relay::room_of_path(&req.path());

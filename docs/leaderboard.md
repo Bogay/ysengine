@@ -23,20 +23,20 @@ POST /boards/<board>/scores      {"name": "ann", "score": 42}
 - A refused request answers a 4xx status with `{"error": "why"}`, which the game
   sees as `http-error(in id)` (`"HTTP 422"`) and in the answer's `body`.
 
-`games/leaderboard` is a game that uses it, and the same API is what
+`examples/games/leaderboard` is a game that uses it, and the same API is what
 `scripts/mock-leaderboard.py` answers, so a game can be written against the mock
 and moved to the real one by changing its URL. The project website runs one
-for `games/leaderboard` (its Servers page).
+for `examples/games/leaderboard` (its Servers page).
 
 ## Try it on your machine
 
 ```bash
 cargo build --release -p gay-server
 BOARDS='{"mash": {"max": 500}}' target/release/gay-server run examples/server/server-leaderboard
-gay run games/leaderboard       # in another terminal
+gay run examples/games/leaderboard       # in another terminal
 ```
 
-`games/leaderboard` posts to `http://localhost:8787/boards/mash` (its config
+`examples/games/leaderboard` posts to `http://localhost:8787/boards/mash` (its config
 `servers: {leaderboard: ...}` names the address), the port in the app's `app.yaml`.
 Mash space, type a name and press enter, and the score shows on the board. Or by hand:
 
@@ -69,7 +69,7 @@ create server-leaderboard` and put its id in `dist/wrangler.toml`, or delete the
 `scripts/website-servers.sh` deploys it this way for the project website.
 
 It prints the Worker's address, such as `https://server-leaderboard.<you>.workers.dev`.
-Point the game there without changing it: `gay run games/leaderboard --server
+Point the game there without changing it: `gay run examples/games/leaderboard --server
 leaderboard=https://server-leaderboard.<you>.workers.dev`, or `?server.leaderboard=...` on its
 web page. To make it the default, put it in `config()`, which also allows requests to it:
 
@@ -98,7 +98,7 @@ instead of opening a new board.
 }
 ```
 
-Here `mash` is `games/leaderboard`'s board, `speedrun` takes times in milliseconds
+Here `mash` is `examples/games/leaderboard`'s board, `speedrun` takes times in milliseconds
 (lower is better), and `"*"` gives the rules for every other board.
 
 | Setting | Default | Meaning |

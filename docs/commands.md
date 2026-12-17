@@ -27,7 +27,7 @@ browser, and what happens when a game fails. The game API itself is in [game-api
 | `gay lint <dir\|script.ys>... [-D\|-W\|-A RULE] [--max-line N] [--no-layout] [--strict] [--json]` | Check games' YS without running them, with the same checks as the editor and `lsp` plus layout ones (trailing whitespace, line ends, the final newline, lines over `--max-line`), at the levels in the game's `lint.yaml`. One line per problem; exits 1 on an error (on any problem with `--strict`), for CI. `--rules` lists the rules, `--explain RULE` describes one. See [lint.md](lint.md). |
 | `gay lsp` | Run a Language Server Protocol server on stdin and stdout, so VS Code, Neovim, Helix and other editors check YS as you type, complete names, go to definitions and find references. See [lsp.md](lsp.md). |
 | `gay doc [<dir>\|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]` | Write an HTML reference, like rustdoc, for the prelude, the built-in and native plugins, and the given game or plugin folders (default `out/doc/index.html`), from the `#` comments above each definition and each plugin's `plugin.yaml` and README.md. See [doc-comments.md](doc-comments.md). |
-| `gay bench [--only NAME,..] [--update]` | Headless: time every game in `games/` and compare with `perf/baseline-ysc.json`; exits non-zero on a slowdown. `just perf` builds and runs it. See [performance.md](performance.md#regression-check). |
+| `gay bench [--only NAME,..] [--update]` | Headless: time every game in `examples/games/` and compare with `perf/baseline-ysc.json`; exits non-zero on a slowdown. `just perf` builds and runs it. See [performance.md](performance.md#regression-check). |
 | `gay bench --rollback [--games DIR] [--input FILE] [--only NAME,..]` | What a [rollback](performance.md#what-rollback-costs-bench---rollback) costs: time every game folder in DIR (default `games`; a single game folder works too), on `--input FILE` or the game's `bench.jsonl`/`demo.jsonl`. No baseline. |
 | `gay sbom <game-dir>\|--engine [--web] [--out FILE]` | A CycloneDX SBOM of a game (its plugins, with purls and hashes, and the engine's parts) or of the engine alone. Bundles carry the game's as `sbom.cdx.json`. See [SBOM](plugins.md#sbom). |
 | `gay licenses [--self \| --web] [--yaml]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](notices.md#third-party-notices). |
@@ -60,9 +60,9 @@ to that state, and in `replay` the inputs after it are played again. Save slots 
 
 ```bash
 gay serve                                         # the relay, on port 7878
-gay run games/pong --net ws://localhost:7878/pong # on each player's machine
+gay run examples/games/pong --net ws://localhost:7878/pong # on each player's machine
 # or in a browser: web/play.html?net=ws://localhost:7878/pong#pong
-gay run games/pong --relay ws://localhost:7878     # or pick a room in the lobby
+gay run examples/games/pong --relay ws://localhost:7878     # or pick a room in the lobby
 # in a browser: web/play.html?relay=ws://localhost:7878#pong
 ```
 
@@ -73,7 +73,7 @@ Messages are YAML documents. Native and browser players can share a room.
 The [net](prelude/net.md) prelude module reads it all, and the same game
 still runs alone. With `--relay` (or `relay:` in `config()`), the game starts in
 the relay's lobby instead: the [lobby](prelude/lobby.md) prelude module has a
-ready-made room browser built with the ui widgets, and `games/pong` uses it.
+ready-made room browser built with the ui widgets, and `examples/games/pong` uses it.
 A player who drops out mid-match (lost network, closed window or tab) has 30
 seconds to come back: the engine reconnects by itself, and starting it again
 with the same `--net` URL (or reloading the page) takes the seat back and

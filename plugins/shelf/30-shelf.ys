@@ -11,7 +11,7 @@
 # "updated"}]}, newest first, each url relative to the shelf
 # (carts/<n>.gay). Its title is the app's SHELF_TITLE env, if set. A
 # private shelf (for one player, say) is the same under /s/<code>/: its
-# address is the shelf's base, so games/cartshell plays it with
+# address is the shelf's base, so examples/games/cartshell plays it with
 # `--server carts=https://host/s/<code>`.
 #
 # An app adds SHELF-ROUTES to its own:

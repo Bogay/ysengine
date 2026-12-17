@@ -275,7 +275,7 @@ defn view(s):
   vector: tilemap-view(s.map {"sheet" "tiles" "tile" 16 "size" 32 "tiles" TILES})
 ```
 
-`games/delve` uses this module for its levels and map, and `games/maze`
+`examples/games/delve` uses this module for its levels and map, and `examples/games/maze`
 shows wall sliding with `tilemap-move`, two ghosts that share one flow field
 (`tilemap-flow`) where mud costs 3, and a smoothed `scene-path` to the cell you
 click, on a grid read from a scene file's tilemap layer (`scene-tilemaps`, see

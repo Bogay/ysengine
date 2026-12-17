@@ -5,7 +5,7 @@ multi-select, trees, thumbnail grids, context menus, modal dialogs, tooltips,
 toasts, drag and drop between widgets, an undo history and keyboard shortcut
 tables. Everything works like the widgets in `78-ui.ys`: immediate mode, pure,
 the `ui` map carries the state, and every widget is
-`(ui id rect value opts) -> ui`. `games/outliner` uses all of it.
+`(ui id rect value opts) -> ui`. `examples/games/outliner` uses all of it.
 
 ## Lists, trees and grids
 

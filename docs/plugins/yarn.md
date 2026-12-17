@@ -18,7 +18,7 @@ It comes in two halves with the same name, both loaded by `requires: [yarn]`:
 This is a clean-room implementation of the language, not Yarn Spinner's own
 code. It runs Yarn Spinner's own test scripts (MIT, in
 [`crates/gay-yarn/tests/yarn-spinner/`](../../crates/gay-yarn/tests/yarn-spinner/))
-and plays their test plans line for line. `games/dialogue` shows it.
+and plays their test plans line for line. `examples/games/dialogue` shows it.
 
 ## Using it
 
@@ -83,7 +83,7 @@ and `dlg-update`:
   is `{"command" "shake" "args" [0.4] "text" "shake 0.4"}`.
 - A command without a handler is queued as the event `"dlg.<name>"`, the same
   map with a `"name"`, for [`events-run`](../prelude/events.md) the next update.
-  `games/dialogue` shakes its box that way.
+  `examples/games/dialogue` shakes its box that way.
 - `"functions"`: `{name fn(s args)}` for `{my_function(1)}` in the script. Its
   argument and return types are inferred from how the script uses it.
 - `<<wait 2>>` is built in: the status is `"wait"`, `dlg-update` counts it down.

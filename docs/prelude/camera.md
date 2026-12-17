@@ -6,7 +6,7 @@ inside the level, shakes and snaps to whole pixels. It is the same camera map
 `camera-follow`, `camera-to-world` and `camera-to-screen` keep working on it;
 this module adds the settings and the step. Everything is pure and
 deterministic (the shake noise comes from the camera's own clock), so the same
-steps give the same camera in replays and online games. `games/maze` shows it.
+steps give the same camera in replays and online games. `examples/games/maze` shows it.
 
 ## The camera map
 
@@ -128,13 +128,13 @@ Notes:
 
 - Write the followed entity's `pos` when it moves (or give it a body, or a
   timeline clip): the camera follows the entity, not a separate player map.
-  `games/maze` writes its player's centre into `s["entities"]["player"]["pos"]`.
+  `examples/games/maze` writes its player's centre into `s["entities"]["player"]["pos"]`.
 - Picking works through the camera as it is: picks follow `group` transforms,
   so `pick-mouse` finds what is under the mouse in the world. Use
   `camera-mouse` for the world point itself (to click a tile, say).
 - A live edit of the scene file doesn't change a running camera. Call
   `scene-camera-init` again from your `scene-edited` to pick up new settings
-  (`games/maze` restarts the level, which does that).
+  (`examples/games/maze` restarts the level, which does that).
 - Limits ignore `rot`; a turned view can show past them.
 - Snap rounds `x * zoom - w / 2` to a whole number. It only lines pixels up
   while `rot` is 0, and the shake still moves by whole pixels.

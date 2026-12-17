@@ -5,7 +5,7 @@ columns, split panes with draggable dividers, panels with title bars, tabs,
 scroll views, zoomed canvases (transforms) and a status bar. They use the same
 `ui` map as the widgets, with `ui-begin` / `ui-end` around them, and are just
 as pure: the scene editor is built from them, and so can a game's inventory or
-options screen. The Layout page of `games/widgets` uses all of them but
+options screen. The Layout page of `examples/games/widgets` uses all of them but
 transforms.
 
 ```yaml
