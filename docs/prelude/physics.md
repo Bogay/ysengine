@@ -2,7 +2,7 @@
 
 Rigid-body physics with [Rapier](https://rapier.rs), in 2D and 3D: bodies with
 box, ball, capsule, polygon and line shapes, joints, ray casts, area queries and
-a character mover for platformers. `games/tumble` (2D) and `games/dominoes` (3D)
+a character mover for platformers. `examples/games/tumble` (2D) and `examples/games/dominoes` (3D)
 show all of it.
 
 ## How it fits the engine
@@ -221,7 +221,7 @@ For drawing 2D bodies: `phys-rect(b w h)` is a `rect` command centred on the
 body and turned with it, `phys-circle(b r)` a circle, and `phys-spoke(b r)` a
 line from the centre that shows a ball rolling. Merge in `"color"` and the rest.
 The engine does not tell you a body's shape: keep what you need to draw it in
-your state when you add it. `games/tumble` keeps each body's `look` on its
+your state when you add it. `examples/games/tumble` keeps each body's `look` on its
 entity (from its scene file, or added when a crate is dropped); `scene-draw`
 draws looks like these for you.
 

@@ -1,0 +1,125 @@
+!ys-0
+
+# The docs search, in the browser: public/search.js loads search.json (made
+# by main.ys's /docs/search.json route) and this file into a small wasm
+# module with only the YS runtime (web/search), calls search-load once with
+# the entries and search on each keystroke.
+#
+# Matching is fzf-style: each word of the query must be in an entry's
+# heading, page title or text, as one piece or as its letters in order
+# (`mdpg` finds "md-page"). Letters next to each other, at the start of a
+# word and early in the field score more; gaps score less. A heading
+# counts three times, a page title twice, the text once. Case and
+# full-width forms are folded as md-search folds them (crates/gay-markdown/
+# src/search.rs): `ＣＡＭＥＲＡ` finds "camera", and Chinese or Japanese
+# needs no spaces.
+#
+# Speed: the interpreter is ~20 times slower than JS at loops, so the
+# letters are found by native code (clojure::string/index-of and one regex
+# per word), never one character at a time in YS, and scoring is one loop
+# with nothing called inside it (issue #849).
+
+# Full-width ASCII and the ideographic space.
+FULL-WIDTH =: re-pattern('[\x{FF01}-\x{FF5E}\x{3000}]')
+
+# A text folded for matching: lower case, full-width ASCII as ASCII, the
+# ideographic space as a space. One character stays one character.
+defn fold(s):
+  clojure::string/lower-case:
+    clojure::string/replace str(s) FULL-WIDTH:
+      fn(m):
+        c =: int(first(m))
+        =>: if((c == 12288) ' ' str(char(c - 65248)))
+
+# Characters after which a word starts.
+BOUNDARY =: set(seq(" \t-_/.:,;()[]{}<>`'#*|=+!?\""))
+
+# The loaded entries, each {h p b} folded, in search.json's order.
+ENTRIES =: atom([])
+
+# Load search.json's entries ({p page title, h heading, b text, u url});
+# the number loaded.
+defn search-load(entries):
+  reset! ENTRIES:
+    mapv _ entries:
+      fn(e): hash-map('h' fold(e.h) 'p' fold(e.p) 'b' fold(e.b))
+  =>: count(deref(ENTRIES))
+
+# A term's letters in order with at most 6 other characters between two,
+# as a regex: `mdpg` is m(.{0,6}?)d(.{0,6}?)p(.{0,6}?)g. Each character is
+# written as \x{..}, so no character of a query means anything to the regex.
+defn hex-char(c): str('\x{' format('%x' int(c)) '}')
+
+defn pattern(t):
+  re-pattern: clojure::string/join('(.{0,6}?)' map(hex-char t))
+
+# Where term t's characters are in field f, in order, as a vector of
+# positions, or nil. The whole term in one piece first; else the leftmost
+# match of its pattern re (one native regex search, not a loop in YS). A
+# match wider than 3 per character + 2 is none: in a long text any few
+# letters are somewhere in order.
+defn positions(f t re):
+  at =: clojure::string/index-of(f t)
+  if at:
+    then:
+      vec: range(at (at + count(t)))
+    else:
+      m =: when((count(t) > 1) re-find(re f))
+      when m:
+        start =: clojure::string/index-of(f first(m))
+        ps =:
+          reduce _ vector(start) rest(m):
+            fn(ps gap): conj(ps ((peek(ps) + 1) + count(gap)))
+        when ((peek(ps) - start) < ((3 * count(t)) + 2)): ps
+
+# The score of a match at positions ps in field f: 16 a character, +12 when
+# it follows the one before, +8 at the start of a word; -3 for a gap and -1
+# for each more character in it (at most -12); minus a quarter of where it
+# starts (at most -5) and an eighth of the field's length (at most -5).
+defn score(f ps):
+  n =: count(ps)
+  start =: first(ps)
+  base =: (0 - min(quot(start 4) 5)) - min(quot(count(f) 8) 5)
+  loop [k 0 s base prev -9]:
+    if (k == n):
+      then: s
+      else:
+        p =: nth(ps k)
+        word =: if((p == 0) 8 if(contains?(BOUNDARY nth(f (p - 1))) 8 0))
+        near =: if((p == (prev + 1)) 12 if((k == 0) 0 (0 - min(((p - prev) + 1) 12))))
+        recur: (k + 1) (((s + 16) + word) + near) p
+
+WORD =: re-pattern('"[^"]+"|[^\s"]+')
+
+# The query's words, folded: split at spaces, `"quoted words"` as one.
+defn terms(q):
+  words =: map(\(clojure::string/replace(_ '"' '')) re-seq(WORD fold(q)))
+  =>: distinct(remove(empty? words))
+
+# The best `limit` entries for query q, best first: each
+# {"i" index "s" score "h" [heading positions] "b" text position or nil}.
+# An entry is in when every word matches its heading, page title or text.
+defn search(q limit):
+  ts =: vec(terms(q))
+  res =: mapv(pattern ts)
+  when-not empty?(ts):
+    found =:
+      keep-indexed _ deref(ENTRIES):
+        fn(i e):
+          loop [k 0 total 0 hs [] b nil]:
+            if (k == count(ts)):
+              then: hash-map('i' i 's' total 'h' vec(sort(distinct(hs))) 'b' b)
+              else:
+                t re =: vector(nth(ts k) nth(res k))
+                ph =: positions(e.h t re)
+                pp =: positions(e.p t re)
+                pb =: positions(e.b t re)
+                sh =: if(ph (3 * score(e.h ph)) 0)
+                sp =: if(pp (2 * score(e.p pp)) 0)
+                sb =: if(pb score(e.b pb) 0)
+                best =: max(sh sp sb)
+                when (ph || pp || pb):
+                  recur((k + 1) (total + max(best 1)) if(ph into(hs ph) hs) or(b if(pb first(pb) nil)))
+    vec:
+      take limit:
+        sort-by(\(0 - get(_ 's')) found)

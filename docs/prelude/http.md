@@ -4,7 +4,7 @@ GET and POST JSON to a backend the game's author runs: a leaderboard, a daily
 seed, news, playtest stats. This is a plain client. The engine hosts nothing;
 the game calls whatever server its author already uses (a Cloudflare Worker,
 Supabase, a small server of your own). For a leaderboard, the repository has a
-[template to deploy yourself](../leaderboard.md). `games/leaderboard` is a full example.
+[template to deploy yourself](../leaderboard.md). `examples/games/leaderboard` is a full example.
 
 ```yaml
 defn config()::
@@ -270,9 +270,11 @@ fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
   game package that a game this one launched still runs from is kept: forget
   it once that game ended.
 - In the browser the package is kept in the page's memory, not on disk, so
-  it lasts until the page closes: the download is up to 32 MB (`max-pack`),
-  comes with no `http-progress`, and `"kept" true` answers only a package
-  this page downloaded already. The signer's DID document is fetched with
+  it lasts until the page closes. A game package download is up to 64 MiB
+  there (the most a package may unpack to; 512 MiB on the desktop, which
+  keeps it on disk). Progress is reported in `input.http-progress` as bytes arrive;
+  `size` is nil when the response has no usable Content-Length. `"kept" true`
+  answers only a package this page downloaded already. The signer's DID document is fetched with
   the page's `fetch`, so its server must allow the page's origin (CORS);
   when it doesn't, the verdict is `"verified" false` and says why. Open it
   with [`host-open-pack`](host.md#games-from-game-packages); there is no
@@ -454,7 +456,7 @@ memory and sends CORS headers:
 
 ```bash
 scripts/mock-leaderboard.py &             # http://localhost:8787
-gay run games/leaderboard
+gay run examples/games/leaderboard
 ```
 
 It answers `GET /boards/<board>?limit=N` with the best scores and

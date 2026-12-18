@@ -14,6 +14,37 @@ import { pickedFile } from './picked.js';
 
 export const isHttpEffect = (e) => typeof e?.http === 'string';
 
+async function readPack(resp, max, progress) {
+  if (!resp.body?.getReader) {
+    const bytes = new Uint8Array(await resp.arrayBuffer());
+    if (bytes.length > max) throw new Error(`reading the response: more than ${max} bytes`);
+    progress?.(bytes.length);
+    return bytes;
+  }
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) {
+        await reader.cancel();
+        throw new Error(`reading the response: more than ${max} bytes`);
+      }
+      chunks.push(value);
+      progress?.(size);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
 /** Send one checked request (the engine's httpCheck) with fetch: its answer.
  *  `m` is the engine's module. An `"as" "image"` request's bytes go to
  *  `image(status, name, bytes)` (the renderer's addImage), which decodes
@@ -21,10 +52,10 @@ export const isHttpEffect = (e) => typeof e?.http === 'string';
  *  "pack"` request's bytes go to `pack(status, name, hash, bytes, game)`,
  *  which checks and mounts (or, for `"game" true`, keeps) the `.gay` and
  *  gives the answer as JSON text. */
-export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack = null) {
+export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack = null, progress = null) {
   const failed = (msg) => JSON.parse(m.httpFailed(msg));
   const limits = JSON.parse(m.httpLimits());
-  const max = r.image ? limits['max-image'] : r.pack ? limits['max-pack'] : limits['max-response'];
+  const max = r.image ? limits['max-image'] : r.pack?.game ? limits['max-game-pack'] : r.pack ? limits['max-pack'] : limits['max-response'];
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), r.timeout * 1000);
   try {
@@ -56,8 +87,8 @@ export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack 
       return JSON.parse(image(resp.status, r.image, bytes));
     }
     if (r.pack) {
-      const bytes = new Uint8Array(await resp.arrayBuffer());
-      if (bytes.length > max) return failed(`reading the response: more than ${max} bytes`);
+      const size = Number.isFinite(len) && len > 0 ? len : null;
+      const bytes = await readPack(resp, max, (got) => progress?.({ got, size }));
       return JSON.parse(await pack(resp.status, r.pack.name, r.pack.hash ?? undefined, bytes, !!r.pack.game));
     }
     const text = await resp.text();
@@ -65,6 +96,7 @@ export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack 
     return JSON.parse(m.httpAnswer(resp.status, text));
   } catch (err) {
     if (ctl.signal.aborted) return failed(`timed out after ${r.timeout} s`);
+    if (err.message?.startsWith('reading the response: more than ')) return failed(err.message);
     // fetch says little on purpose (CORS, refused, offline all look alike).
     return failed(`${err.message ?? err} (is the server up, and does it allow this page's origin with CORS?)`);
   } finally {
@@ -116,6 +148,7 @@ export class Http {
     this.keptGame = null;
     this.now = {};    // answers that needed no network, for the next input
     this.ready = {};  // answers that came back, for the next input
+    this.progress = {}; // latest download progress per request
     this.out = 0;
     this.generation = 0;
     this.config = undefined;  // config `http` as JSON, and its hosts
@@ -127,6 +160,7 @@ export class Http {
     this.generation++;
     this.now = {};
     this.ready = {};
+    this.progress = {};
   }
 
   /** Check an http effect against config `http` and send it (or note its
@@ -181,21 +215,24 @@ export class Http {
     }
     this.out++;
     // The picture is kept now; a restart meanwhile still drops the answer.
-    const a = await send(m, request, this.fetchFn ?? globalThis.fetch.bind(globalThis), this.image, this.pack);
+    const a = await send(m, request, this.fetchFn ?? globalThis.fetch.bind(globalThis), this.image, this.pack,
+      (p) => { if (gen === this.generation) this.progress[request.id] = p; });
     this.out--;
     if (gen === this.generation) this.ready[request.id] = a;
   }
 
   /** Is an answer waiting for the next input? */
   waiting() {
-    return Object.keys(this.now).length > 0 || Object.keys(this.ready).length > 0;
+    return Object.keys(this.now).length > 0 || Object.keys(this.ready).length > 0 || Object.keys(this.progress).length > 0;
   }
 
   /** Put the answers into input.http. */
   answer(input) {
     if (!this.waiting()) return;
-    input.http = { ...this.now, ...this.ready };
+    if (Object.keys(this.now).length || Object.keys(this.ready).length) input.http = { ...this.now, ...this.ready };
+    if (Object.keys(this.progress).length) input['http-progress'] = this.progress;
     this.now = {};
     this.ready = {};
+    this.progress = {};
   }
 }

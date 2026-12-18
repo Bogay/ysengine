@@ -3,7 +3,7 @@
 Screen shake, flash, hitstop and slow-mo, plus a camera. Everything is pure:
 the juice timers live in your state under `"juice"` (created on first use),
 and the screen moves through the engine's `group` draw command. The
-`games/juice` sample uses all of it.
+`examples/games/juice` sample uses all of it.
 
 ## Wiring it up
 

@@ -273,7 +273,7 @@ fn fallback_fonts_draw_what_a_font_lacks() {
     let dir = std::env::temp_dir().join(format!("gay-engine-font-fallback-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-    std::fs::copy(root.join("games/typeset/assets/outfit.ttf"), dir.join("outfit.ttf")).unwrap();
+    std::fs::copy(root.join("examples/games/typeset/assets/outfit.ttf"), dir.join("outfit.ttf")).unwrap();
     std::fs::copy(root.join("tests/fonts/cjk-test.ttf"), dir.join("cjk.ttf")).unwrap();
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {

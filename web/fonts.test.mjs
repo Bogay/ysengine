@@ -1,7 +1,7 @@
 // node web/fonts.test.mjs: font metrics from the engine's module
 // (crates/gay-render/src/fonts.rs through web/engine/pkg, what the page hands the prelude as
 // engine-fonts) for tests/fonts/cjk-test.ttf (more than 1024 characters, so
-// its advances come as runs) and games/typeset's outfit.ttf, the same cases
+// its advances come as runs) and examples/games/typeset's outfit.ttf, the same cases
 // as crates/gay-render/src/fonts.rs. Skipped when web/engine/pkg is not built (scripts/build-web.sh).
 import { existsSync, readFileSync } from 'node:fs';
 
@@ -29,7 +29,7 @@ check('runs as crates/gay-render/src/fonts.rs lists them', JSON.stringify(m.runs
 ]));
 check('blocks as crates/gay-render/src/fonts.rs lists them', m.blocks.length === 0x55 && [0, 48, 49, 78, 79, 84].map((k) => m.blocks[k]).join() === '0,0,2,2,4,4');
 
-const o = load('../games/typeset/assets/outfit.ttf');
+const o = load('../examples/games/typeset/assets/outfit.ttf');
 check('a small font has no runs', o.runs === undefined && o.adv.i < o.adv.m);
 
 let err = '';

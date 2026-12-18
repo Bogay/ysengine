@@ -156,7 +156,7 @@ defn update(s in):
     else: fx(assoc(s "settings" st2) set-volume(st2) save-effect(st2 "settings"))
 ```
 
-`games/delve` does this with M (music on or off) and V (volume); a settings
+`examples/games/delve` does this with M (music on or off) and V (volume); a settings
 page can use `ui-slider` from the [ui](ui.md) module instead. Muted runs, `shot`
 and `replay` print `[volume] master 1 music 0 sound 1` when the levels change.
 

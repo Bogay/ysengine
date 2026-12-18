@@ -119,7 +119,7 @@ impl Checker {
 fn game_systems() -> Vec<(String, Library)> {
     let mut out = Vec::new();
     for g in ["sparks", "juice"] {
-        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games").join(g);
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games").join(g);
         let game = crate::game::Game::open(&dir, 1, crate::save::Saves::default()).unwrap();
         let mut lib = Library::new();
         lib.set(&game.particles);
@@ -278,7 +278,7 @@ fn the_shader_works_out_what_the_cpu_does() {
 fn gpu_and_cpu_draw_the_same_pictures() {
     let instance = crate::gpu::instance();
     for (g, lib) in game_systems() {
-        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games").join(&g);
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games").join(&g);
         let Ok((mut gpu, _)) = pollster::block_on(crate::gpu::Gpu::new(&instance, None, None, dir.join("assets"))) else {
             eprintln!("no GPU adapter: skipped");
             return;
@@ -330,7 +330,7 @@ fn gpu_and_cpu_draw_the_same_pictures() {
 #[test]
 #[ignore]
 fn frame_times() {
-    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games/sparks");
+    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/sparks");
     let instance = crate::gpu::instance();
     let (mut gpu, adapter) = pollster::block_on(crate::gpu::Gpu::new(&instance, None, None, dir.join("assets"))).unwrap();
     eprintln!("adapter: {:?}", adapter.get_info().name);

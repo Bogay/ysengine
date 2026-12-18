@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn game_update_input_matches_update_json() {
     let _g = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../games/pong"));
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/games/pong"));
     let mut g_ysc = Game::open_net(dir, 1, Saves::default(), Value::Null).unwrap();
     let mut g_json = Game::open_net(dir, 1, Saves::default(), Value::Null).unwrap();
     assert!(g_ysc.error.is_none(), "{:?}", g_ysc.error);
@@ -40,7 +40,7 @@ fn game_update_input_matches_update_json() {
 
 #[test]
 fn profile_names_game_and_prelude_places() {
-    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games/pong");
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/pong");
     let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
     game.profile(true);
     for _ in 0..3 {

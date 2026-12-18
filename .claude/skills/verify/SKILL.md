@@ -7,7 +7,7 @@ description: Check a GAY Engine change before a push, PR or merge. Runs cargo xt
 
 Use this after changing the engine, the prelude, a game, the editor or `web/`, before you
 push, open a PR, or say a change works. Arguments: `--full` for the full check (use it in
-review threads and before a merge), or a game folder to look at, such as `games/pong`.
+review threads and before a merge), or a game folder to look at, such as `examples/games/pong`.
 
 ## 1. Setup (once per container)
 
@@ -64,7 +64,7 @@ Tests passing isn't the same as the feature working. Pick what fits the change:
 | Change | How to see it |
 |---|---|
 | Game logic, prelude | Add or extend a test in `<game>/tests/*.ys` (see `docs/testing.md`) and run `gay test <game>`. |
-| Drawing, shaders, 3D, UI kit | `./target/release/gay shot games/<g> --out out/<g>.png --ticks 30` (add `--input FILE` for recorded input) and look at the PNG. |
+| Drawing, shaders, 3D, UI kit | `./target/release/gay shot examples/games/<g> --out out/<g>.png --ticks 30` (add `--input FILE` for recorded input) and look at the PNG. |
 | Input, window, hot reload, audio | Run in a window under Xvfb and drive it with `xdotool`, capture with `import` (the commands are in CLAUDE.md). |
 | Scene editor | `gay edit <game> --cmd '...'` with a `{cmd: shot, out: out/x.png}` at the end (see `docs/editor.md`), or Xvfb for mouse work. |
 | Browser (`web/`) | Build what the browser needs with `scripts/build-web.sh`, serve with `python3 web/serve.py`, and drive the page with the preinstalled Playwright Chromium. Check WebGL2 (and WebGPU by readback) when drawing changed. |

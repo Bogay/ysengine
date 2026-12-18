@@ -25,7 +25,7 @@ Run it with the Worker's settings as environment variables:
 BOARDS='{"mash": {"max": 500}}' target/release/gay-server run examples/server/server-leaderboard
 ```
 
-`games/leaderboard` works against it unchanged (port 8787). `BOARDS`, `SCORE_KEY`,
+`examples/games/leaderboard` works against it unchanged (port 8787). `BOARDS`, `SCORE_KEY`,
 `JWT_KEY`, `JWT_ISSUER`, `JWT_AUDIENCE` and `ALLOW_ORIGIN` are described in
 docs/leaderboard.md; the scores go to `.data/leaderboard.sqlite` (`app.yaml` `db:`, or `--db FILE`).
 

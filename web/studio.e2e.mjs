@@ -72,7 +72,7 @@ try {
   // The game list.
   await page.click('#open-games');
   const items = await page.$$eval('#game-list .game-item', (bs) => bs.map((b) => b.innerText));
-  const games = readdirSync(new URL('../games/', import.meta.url)).filter((n) => existsSync(new URL(`../games/${n}/main.ys`, import.meta.url)));
+  const games = readdirSync(new URL('../examples/games/', import.meta.url)).filter((n) => existsSync(new URL(`../examples/games/${n}/main.ys`, import.meta.url)));
   check(`the list has every game (${games.length})`, items.length === games.length, `${items.length}`);
   check('each entry has its about', items.every((t) => t.split('\n').length >= 2 && t.split('\n').at(-1).length > 20), JSON.stringify(items.slice(0, 3)));
   await page.fill('#game-filter', 'parallax');
@@ -322,7 +322,7 @@ try {
   await page.evaluate(() => window.studio.project.revertAll());
 
   // Open a folder by URL.
-  const folder = new URL('../games/pong/', base).href;
+  const folder = new URL('../examples/games/pong/', base).href;
   await page.goto(`${base}index.html?open=${encodeURIComponent(folder)}`);
   await page.waitForFunction((u) => window.studio.project?.name === `url:${u}` && window.game?.hasState, folder, { timeout: 120000 });
   check('a folder opens by URL', await page.evaluate(() => !window.game.error && window.studio.project.paths().includes('main.ys')));
@@ -332,7 +332,7 @@ try {
   // Open a .zip: the engine's archive reader, every file the project's own.
   const walk = (dir, pre = '') => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory()
     ? walk(`${dir}/${e.name}`, `${pre}${e.name}/`) : [[`sprites/${pre}${e.name}`, readFileSync(`${dir}/${e.name}`)]]));
-  const zipped = zipFiles(walk(`${root}games/sprites`).map(([p, b]) => [p, new Uint8Array(b)]));
+  const zipped = zipFiles(walk(`${root}examples/games/sprites`).map(([p, b]) => [p, new Uint8Array(b)]));
   await page.click('#open-games');
   await page.setInputFiles('#open-zip', { name: 'sprites.zip', mimeType: 'application/zip', buffer: Buffer.from(zipped) });
   await page.waitForFunction(() => window.studio.project?.name?.startsWith('copy/sprites') && (window.game?.hasState || window.game?.error), null, { timeout: 120000 });

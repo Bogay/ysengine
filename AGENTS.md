@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Notes for coding agents working on this repo. GAY Engine runs games written in YAMLScript
-(`games/<name>/main.ys`) with a Rust engine (winit + wgpu). README.md is the short overview for
+(`examples/games/<name>/main.ys`) with a Rust engine (winit + wgpu). README.md is the short overview for
 people; the details live in `docs/`. CONTRIBUTING.md has the repo layout and the rules for a change.
 
 ## Where things are documented
@@ -64,14 +64,14 @@ The container has no GPU and no display:
 Headless rendering (no display needed) is the quickest way to check pixels:
 
 ```bash
-./target/release/gay shot games/pong --out out/pong.png --ticks 30
+./target/release/gay shot examples/games/pong --out out/pong.png --ticks 30
 ```
 
 To run a game in a window, start it under Xvfb. You can drive it with `xdotool` and capture it with ImageMagick's `import`:
 
 ```bash
 xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
-  timeout 10 ./target/release/gay run games/delve &
+  timeout 10 ./target/release/gay run examples/games/delve &
   sleep 5
   xdotool key Right; sleep 1
   import -window root out/delve.png

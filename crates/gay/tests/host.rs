@@ -1,4 +1,4 @@
-//! Hosted games end to end: `gay shot games/studio` runs Studio,
+//! Hosted games end to end: `gay shot examples/games/studio` runs Studio,
 //! which hosts Tumble, Sprites and Picking in `gay host` processes.
 
 use serde_json::{json, Value};
@@ -20,7 +20,7 @@ fn studio(name: &str, inputs: &[Value]) -> Value {
     std::fs::write(dir.join("in.jsonl"), rec).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
-        .args(["shot", "games/studio", "--out"])
+        .args(["shot", "examples/games/studio", "--out"])
         .arg(dir.join("shot.png"))
         .arg("--input")
         .arg(dir.join("in.jsonl"))
@@ -74,7 +74,7 @@ fn state_paths_answer_only_those_parts() {
     let game = r#"!ys-0
 defn init(env):
   paths =: hash-map("id" ["entities" "crate1" "id"] "pos" ["entities" "crate1" "pos"] "nope" ["nothing" "here"])
-  fx: hash-map("got" nil) host-open("g" "games/tumble") host-step("g") host-state("g" paths)
+  fx: hash-map("got" nil) host-open("g" "examples/games/tumble") host-step("g") host-state("g" paths)
 defn update(s in):
   st =: host-state-of(in "g")
   if st: assoc(s "got" st) s
@@ -412,7 +412,7 @@ fn a_restart_gives_init_env_edit_and_input() {
     assert_eq!(state["got"]["input"], json!({"jump": ["x"]}), "{state} {err}");
 }
 
-/// Waypost (games/waypost) on these inputs: its last state.
+/// Waypost (examples/games/waypost) on these inputs: its last state.
 fn waypost(name: &str, inputs: &[Value]) -> Value {
     let dir = temp(&format!("waypost-{name}"));
     let mut rec = json!({"seed": 1}).to_string() + "\n";
@@ -422,7 +422,7 @@ fn waypost(name: &str, inputs: &[Value]) -> Value {
     std::fs::write(dir.join("in.jsonl"), rec).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
-        .args(["shot", "games/waypost", "--out"])
+        .args(["shot", "examples/games/waypost", "--out"])
         .arg(dir.join("shot.png"))
         .arg("--input")
         .arg(dir.join("in.jsonl"))

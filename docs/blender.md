@@ -121,7 +121,7 @@ The editor's `--cmd` mode has the same steps for agents and scripts:
 Each command may say `blender: /path/to/blender` to use that program.
 
 ```bash
-gay edit games/mygame --cmd '{cmd: blender-import, file: blender/robot.blend}'
+gay edit examples/games/mygame --cmd '{cmd: blender-import, file: blender/robot.blend}'
 ```
 
 Warnings say what the engine won't show: no mesh objects; an armature with no

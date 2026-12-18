@@ -4,7 +4,7 @@
 lists, text, borders) with [ratatui](https://ratatui.rs)'s widgets and layouts, on the desktop
 and in the browser. There is no terminal: ratatui draws into a grid of cells through the
 engine's own ratatui backend, and the plugin turns the grid into ordinary draw commands.
-`games/terminal` is a dashboard made with it.
+`examples/games/terminal` is a dashboard made with it.
 
 ```yaml
 defn config():
@@ -187,9 +187,9 @@ A grid has at least 1 and at most 1000 cells each way, and at most 250,000 in al
   background's, or a bar or underline.
 
 The bitmap font is centred in cells taller than it (`cell: [8, 12]` at size 1 leaves a line
-of space between rows, as `games/terminal` does). A TTF's line starts at the top of its cell.
+of space between rows, as `examples/games/terminal` does). A TTF's line starts at the top of its cell.
 
-**Speed**: `games/terminal` (80 x 30 cells, a dozen widgets, before its chart and gauges) takes about 0.3 ms to lay out
+**Speed**: `examples/games/terminal` (80 x 30 cells, a dozen widgets, before its chart and gauges) takes about 0.3 ms to lay out
 and draw into the grid and 0.3 ms to turn into its ~70 commands on a desktop release build:
 call `tui` once a frame, in `view`.
 
@@ -234,7 +234,7 @@ defn update(s in):
   longer than its box, it scrolls just enough to keep the cursor in view, counting cells, so
   wide (CJK) characters count twice and are never cut in half.
 
-`games/terminal` does all of these: click, double click, the wheel, and a note field in a
+`examples/games/terminal` does all of these: click, double click, the wheel, and a note field in a
 popup. Calling `tui` in both `update` and `view` costs about 0.6 ms a tick for its 80 x 30
 cells.
 

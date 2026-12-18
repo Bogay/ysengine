@@ -31,7 +31,7 @@ along the mesh's longest side it works at, default 64; more is finer and slower)
 slow one, tens of milliseconds for a mesh of a few thousand triangles, so call it once per cut,
 not every tick.
 
-`games/cleave` cuts a block over and over. A piece keeps its mesh around its centre, so the
+`examples/games/cleave` cuts a block over and over. A piece keeps its mesh around its centre, so the
 body's position and rotation draw it; a cut turns the world plane into the piece's own frame,
 and each half becomes a new piece where its centre is:
 
@@ -53,7 +53,7 @@ halves =: mesh-slice(get(s.pieces id) [0 0 0] quat-rotate(quat-conj(b.rot) n) {"
   across a hollow pipe fills its hollow too: the inner loop's cap lies over the outer one's.
 - Everything is computed afresh from the arguments, with the same answer on every machine,
   so a cut in a lockstep or rollback game happens alike for every player.
-- `games/cleave` shows it: space cuts the biggest piece along a new slanted plane, and the
+- `examples/games/cleave` shows it: space cuts the biggest piece along a new slanted plane, and the
   halves fall apart as physics bodies.
 
 ## Terrain: cutting a hillside
@@ -78,4 +78,4 @@ slabs =: mapcat(\(slice-piece-fx(_1 _2 {"density" 1.5 "friction" 0.1})) ids c.fa
 A slab slides only when its cut comes out through the side of the solid, above its bottom (else
 it rests on whatever is under it), and the slope (`pi/2 - tilt`) is steeper than its friction
 allows: a tilt near 1 with a low-friction slab, cut just under the top, slides well.
-`games/landslip` cuts a round hill five times; each slab slides off down its cut.
+`examples/games/landslip` cuts a round hill five times; each slab slides off down its cut.

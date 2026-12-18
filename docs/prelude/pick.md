@@ -19,7 +19,7 @@ defn view(s):
     {"sprite" "hero" "x" s.x "y" s.y "id" "hero"})
 ```
 
-`games/picking` shows every kind of command, 3D meshes included.
+`examples/games/picking` shows every kind of command, 3D meshes included.
 
 ## Helpers
 

@@ -4,17 +4,17 @@
 [`gay lsp`](lsp.md) do, from the command line, for CI and scripts:
 
 ```bash
-gay lint games/pong games/delve      # one line per problem; exit 1 on an error
-gay lint games/pong --strict         # warnings fail too
-gay lint games/pong -D suspicious    # this run: the suspicious group is an error
-gay lint games/pong -A unused-local  # ...and this rule is off
-gay lint games/pong --max-line 120   # also flag lines longer than 120 characters
-gay lint games/pong --json           # {"dir": ..., "problems": [...]} per game
+gay lint examples/games/pong examples/games/delve      # one line per problem; exit 1 on an error
+gay lint examples/games/pong --strict         # warnings fail too
+gay lint examples/games/pong -D suspicious    # this run: the suspicious group is an error
+gay lint examples/games/pong -A unused-local  # ...and this rule is off
+gay lint examples/games/pong --max-line 120   # also flag lines longer than 120 characters
+gay lint examples/games/pong --json           # {"dir": ..., "problems": [...]} per game
 gay lint --rules                     # every rule and group, with its default level
 gay lint --explain unused-local      # what a rule checks and why
 ```
 
-Each line reads `games/pong/main.ys:12:5: error unknown-name: unknown name foo`: the file, line and
+Each line reads `examples/games/pong/main.ys:12:5: error unknown-name: unknown name foo`: the file, line and
 column, the level, the rule and the message. It checks a game's `main.ys`, `src/*.ys` and
 `plugins/<name>/*.ys`. A gay-server app (a folder with `app.yaml`) is checked as
 `gay-server lint` checks it ([server.md](server.md#lint)): its program, against the server

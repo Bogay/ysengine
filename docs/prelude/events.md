@@ -60,4 +60,4 @@ Call `events-run` once per update, usually near the end, after the step helpers
 Because everything runs inside `update` in a fixed order, the same inputs always run the
 same handlers in the same order: replays, rollback and online games stay in step.
 
-`games/juice` sends its tween and effect events through `events-run`.
+`examples/games/juice` sends its tween and effect events through `events-run`.

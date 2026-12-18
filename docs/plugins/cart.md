@@ -4,7 +4,7 @@ Play a [cartridge](../cartridges.md) that the game loads from a URL while it
 runs: a scene, packed with everything it uses by the editor's cartridge tool.
 `http` with `"as" "pack"` fetches and checks the `.gay`
 ([Asset packs](../prelude/http.md#asset-packs)); this plugin turns its answer
-into a scene file for `scene-spawn`. `games/cartshell` is a console built on
+into a scene file for `scene-spawn`. `examples/games/cartshell` is a console built on
 it: a list of cartridges from a server, and the one you pick playing.
 
 ```yaml

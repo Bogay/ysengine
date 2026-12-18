@@ -6,7 +6,7 @@
 // reports. This file only stores files, in three kinds of folder:
 //
 // - ServerFolder: the game's folder through `python3 web/serve.py`, which
-//   serves GET/PUT/POST /fs/<path> under the repo's games/ (local only).
+//   serves GET/PUT/POST /fs/<path> under the repo's examples/games/ (local only).
 // - HandleFolder: a folder the player picked with the File System Access API
 //   (Chrome, Edge), or the page's private storage (navigator.storage).
 // - MemoryFolder: the game's own files as the page knows them, kept in
@@ -403,10 +403,10 @@ export class ServerFolder extends Folder {
   mkdir(parts) { return this.post(parts, { op: 'mkdir' }); }
 
   /** The /fs/ folder of a game served by serve.py, or null when the page
-   *  is not served by it (or the game is not under games/). */
+   *  is not served by it (or the game is not under examples/games/). */
   static async probe(gameUrl) {
     const u = new URL(gameUrl);
-    const m = u.pathname.match(/^\/games\/([\w-]+)\/$/);
+    const m = u.pathname.match(/^\/examples\/games\/([\w-]+)\/$/);
     if (!m) return null;
     const base = new URL(`/fs/${m[1]}/`, u);
     const json = (r) => r.ok && (r.headers.get('content-type') ?? '').includes('json');
@@ -414,7 +414,7 @@ export class ServerFolder extends Folder {
       const r = await fetch(new URL('?list', base));
       if (json(r)) return new ServerFolder(base);
       // A game folder that isn't there yet (the editor's "Create game
-      // here" makes it): the server is there if it lists games/ itself.
+      // here" makes it): the server is there if it lists examples/games/ itself.
       if (r.status === 404 && json(await fetch(new URL('/fs/?list', u)))) return new ServerFolder(base);
     } catch {}
     return null;

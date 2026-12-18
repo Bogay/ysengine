@@ -298,7 +298,7 @@ mod tests {
     use super::*;
 
     fn outfit() -> FontArc {
-        load_with(&Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games/typeset/assets/outfit.ttf"), |p| std::fs::read(p)).unwrap()
+        load_with(&Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/typeset/assets/outfit.ttf"), |p| std::fs::read(p)).unwrap()
     }
 
     #[test]
@@ -406,7 +406,7 @@ mod tests {
 
     #[test]
     fn finds_fonts() {
-        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("games/typeset/assets");
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/typeset/assets");
         let names: Vec<String> = find(&dir).into_iter().map(|(n, _)| n).collect();
         assert_eq!(names, ["outfit"]);
     }

@@ -2,11 +2,11 @@
 
 Run another game beside this one and show it in a rect: the scene editor's
 viewport, a launcher with live previews, a level select that plays the level.
-`games/studio` hosts three games at once.
+`examples/games/studio` hosts three games at once.
 
 ```yaml
 defn init(env):
-  fx({} host-open("edit" "games/tumble") host-play("edit"))
+  fx({} host-open("edit" "examples/games/tumble") host-play("edit"))
 
 defn update(s in):
   assoc: s "status" host-status(in "edit")
@@ -175,7 +175,7 @@ defn update(s in):
     else: s2
 ```
 
-`games/waypost` is a whole hub with two worlds built this way.
+`examples/games/waypost` is a whole hub with two worlds built this way.
 
 Messages are part of the input on both sides, so recordings and replays
 keep them.

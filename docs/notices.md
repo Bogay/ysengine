@@ -46,5 +46,5 @@ pull in are listed with the rest; so does the browser module (`scripts/build-web
   and the editor's Aa menu has the same view (**Third-party notices**).
 
 A game's own assets (fonts, images, sounds) are the game author's to credit. The sample games
-credit theirs next to them: the Outfit font (`outfit-OFL.txt`) and, for `games/ldtk-demo`, LDtk's
-sample level and tileset (MIT, `games/ldtk-demo/assets/LDtk-LICENSE.txt`).
+credit theirs next to them: the Outfit font (`outfit-OFL.txt`) and, for `examples/games/ldtk-demo`, LDtk's
+sample level and tileset (MIT, `examples/games/ldtk-demo/assets/LDtk-LICENSE.txt`).

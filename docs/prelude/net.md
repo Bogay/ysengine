@@ -95,7 +95,7 @@ defn update(before in):
   assoc: s "sparks" sparks
 ```
 
-`games/campfire` is the whole example. `net-count` is every seat the room may
+`examples/games/campfire` is the whole example. `net-count` is every seat the room may
 have, and `net-inputs` gives an empty seat the idle input; count
 `net-seated(in)` for the players there now.
 

@@ -14,11 +14,17 @@ fn parse(what: &str, text: &str) -> Result<Value, JsError> {
     serde_json::from_str(text).map_err(|e| JsError::new(&format!("{what}: {e}")))
 }
 
+/// A game package (`"as" "pack" "game" true`) larger than this fails in the
+/// browser. The page keeps it in memory, not on disk as the desktop does
+/// (`MAX_GAME_PACK`), and unpacks at most `MAX_TOTAL` (64 MiB) of it anyway.
+const MAX_WEB_GAME_PACK: u64 = gay_formats::load_archive::MAX_TOTAL;
+
 /// The limits the page keeps to while a request is out:
-/// `{"max-in-flight" n "max-response" bytes "max-image" bytes "max-pack" bytes}`.
+/// `{"max-in-flight" n "max-response" bytes "max-image" bytes "max-pack" bytes
+/// "max-game-pack" bytes "max-upload" bytes}`.
 #[wasm_bindgen(js_name = httpLimits)]
 pub fn http_limits() -> String {
-    json!({"max-in-flight": http::MAX_IN_FLIGHT, "max-response": http::MAX_RESPONSE, "max-image": http::MAX_IMAGE, "max-pack": http::MAX_PACK, "max-upload": http::MAX_UPLOAD}).to_string()
+    json!({"max-in-flight": http::MAX_IN_FLIGHT, "max-response": http::MAX_RESPONSE, "max-image": http::MAX_IMAGE, "max-pack": http::MAX_PACK, "max-game-pack": MAX_WEB_GAME_PACK, "max-upload": http::MAX_UPLOAD}).to_string()
 }
 
 /// config `http` (JSON text; `null` when it has none): `{"hosts" [..]

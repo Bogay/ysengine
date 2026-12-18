@@ -27,7 +27,7 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
 
 - **Studio** (`index.html`, `web/studio.js`). The game's files in a tree, open in tabs
   in a code editor (CodeMirror 6, `web/vendor/codemirror.mjs`), the game beside them and
-  the REPL below. **Games** lists every game in `games/`, from `games.json`: each game's
+  the REPL below. **Games** lists every game in `examples/games/`, from `games.json`: each game's
   `title` and `about` from its `config()` (`web/sources.py` games_list; `serve.py` serves
   it, `build-artifact.sh` writes it).
 
@@ -153,7 +153,7 @@ using it load.
 - The view reaches the wgpu renderer as packed bytes (`crates/gay-render/src/packed.rs`) that it reads in
   place; editors that read the view in JS (hosted games' viewports) get JSON instead.
 - `fs` effects (`fs.js`, see `docs/prelude/fs.md`) work in the game's folder through
-  `serve.py`'s `/fs/` endpoints (GET, PUT and POST under `games/`, on 127.0.0.1 only),
+  `serve.py`'s `/fs/` endpoints (GET, PUT and POST under `examples/games/`, on 127.0.0.1 only),
   in a folder picked with the File System Access API (`game.useFolder(...)`), or in
   memory when neither is there. What they do is decided by the desktop's own code,
   `crates/gay/src/data/fs_check.rs` compiled into `web/engine` (`web/engine/src/fs.rs`: path checks,
@@ -225,7 +225,7 @@ so the page draws at the game's size there and lets the browser scale it up.
 loads it the first time a game returns a `physics` effect, steps it before each
 update and applies the effects after, as `crates/gay/src/game/` does. Rapier runs with
 enhanced-determinism, so a game gives the same bodies in the browser as on the
-desktop: `games/tumble` ends 120 ticks bit for bit equal to `gay shot`.
+desktop: `examples/games/tumble` ends 120 ticks bit for bit equal to `gay shot`.
 The build is 3.1 MB (about 1 MB gzipped). Without it, a game that uses physics
 stops with an error.
 
@@ -245,7 +245,7 @@ its host's input (keys, the mouse in its own canvas, touches, input gathered
 while it was busy) is the desktop's code, `crates/gay-render/src/draw/` and `crates/gay-render/src/host_input.rs`,
 in the engine's module (`web/engine/src/host.rs`); it reads a packed view as it
 is. Folders in
-`open` effects start at the folder that holds `games/`. `games/studio` is the
+`open` effects start at the folder that holds `examples/games/`. `examples/games/studio` is the
 sample.
 
 ## Not done yet

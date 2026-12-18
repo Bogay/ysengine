@@ -21,7 +21,7 @@ fn bundled_game_saves_in_the_user_data_folder() {
     let out = tmp("bundle");
     let made = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
-        .args(["bundle", "games/hello", "--out"])
+        .args(["bundle", "examples/games/hello", "--out"])
         .arg(&out)
         .output()
         .unwrap();
@@ -71,7 +71,7 @@ fn shot_fails_when_the_game_fails_but_keeps_the_picture() {
     // A working game still passes.
     let ok = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
-        .args(["shot", "games/hello", "--out"])
+        .args(["shot", "examples/games/hello", "--out"])
         .arg(dir.join("hello.png"))
         .args(["--ticks", "3"])
         .output()
@@ -82,7 +82,7 @@ fn shot_fails_when_the_game_fails_but_keeps_the_picture() {
     // --scale draws the picture that many times as big.
     let big = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
-        .args(["shot", "games/hello", "--scale", "2", "--out"])
+        .args(["shot", "examples/games/hello", "--scale", "2", "--out"])
         .arg(dir.join("hello-2x.png"))
         .args(["--ticks", "3"])
         .output()
@@ -91,7 +91,7 @@ fn shot_fails_when_the_game_fails_but_keeps_the_picture() {
     assert_eq!(image::image_dimensions(dir.join("hello-2x.png")).unwrap(), (small.0 * 2, small.1 * 2));
     let bad = Command::new(env!("CARGO_BIN_EXE_gay"))
         .current_dir(root())
-        .args(["shot", "games/hello", "--scale", "0", "--out"])
+        .args(["shot", "examples/games/hello", "--scale", "0", "--out"])
         .arg(dir.join("hello-0.png"))
         .output()
         .unwrap();
@@ -107,7 +107,7 @@ fn movie_writes_frames_a_gif_and_a_video() {
     let movie = |out: &Path, more: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_gay"))
             .current_dir(root())
-            .args(["movie", "games/tumble", "--input", "games/tumble/demo.jsonl", "--out"])
+            .args(["movie", "examples/games/tumble", "--input", "examples/games/tumble/demo.jsonl", "--out"])
             .arg(out)
             .args(more)
             .output()
@@ -176,7 +176,7 @@ fn movie_mixes_the_sound_in() {
     let movie = |out: &Path, more: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_gay"))
             .current_dir(root())
-            .args(["movie", "games/pong", "--input"])
+            .args(["movie", "examples/games/pong", "--input"])
             .arg(dir.join("serve.jsonl"))
             .arg("--out")
             .arg(out)

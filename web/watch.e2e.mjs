@@ -1,7 +1,7 @@
 // node web/watch.e2e.mjs [--relay ws://HOST:PORT] [--netcode lockstep] [--out DIR]
 //
 // Spectators (#485, docs/multiplayer.md#spectators) across the desktop and
-// the browser, with games/pong (fixed seats, rollback by default):
+// the browser, with examples/games/pong (fixed seats, rollback by default):
 //   1. Ann opens the room on the desktop (gay run --net) and waits.
 //   2. Wes starts watching it on the desktop (--watch) before it starts.
 //   3. Bob joins from a browser page: the room starts, Ann and Bob play.
@@ -92,7 +92,7 @@ const env = { ...process.env, DISPLAY: display, GAY_NET_SYNC_LOG: '1' };
 /** A desktop machine: what its log says about the game. */
 function desktop(name, extra) {
   const m = { synced: 0, go: false, watching: false, heard: [], error: null };
-  const proc = start(bin, ['run', 'games/pong', '--net', room, '--name', name, '--mute', ...netcode, ...extra], { env });
+  const proc = start(bin, ['run', 'examples/games/pong', '--net', room, '--name', name, '--mute', ...netcode, ...extra], { env });
   const seen = (t) => {
     let x;
     if ((x = /\[net\] in sync at tick (\d+)/.exec(t))) { m.synced = Number(x[1]); return; }

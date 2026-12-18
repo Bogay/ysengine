@@ -1,0 +1,46 @@
+# Cartshell tests: run with `gay test examples/games/cartshell`. The shelf and the
+# cartridge come as http answers (input.http), so a test hands them in: the
+# cartridge as http "as" "pack" answers it, its YAML files as data.
+
+shelf =:: {"format": "gay-shelf/1", "games": [{"kind": "assets", "name": "note", "url": "note.gay", "title": "A note", "author": "Bo"}, {"kind": "game", "name": "hop", "url": "hop.gay"}, {"kind": "assets", "name": "far", "url": "https://x.org/far.gay", "hash": "sha256-x"}]}
+cart =::
+  ok: true
+  status: 200
+  pack: note
+  hash: sha256-n
+  files: [cart.yaml, plugin.yaml, scenes/note.yaml, assets/paper.png]
+  data:
+    cart.yaml: {format: 1, scene: note, title: A note, author: Bo}
+    plugin.yaml: {name: note, version: 1.0.0, kind: assets}
+    scenes/note.yaml:
+      entities:
+      - {id: paper, pos: [100, 80], look: {sprite: paper}}
+      - {id: words, pos: [100, 120], look: {text: Dear Ann, size: 2}}
+
+s0 =: test-init(1)
+listed =: test-step(s0 {"http" {"shelf" {"ok" true "status" 200 "body" shelf}}})
+old =: test-step(s0 {"http" {"shelf" {"ok" true "status" 200 "body" {"carts" [{"name" "note"}]}}}})
+down =: test-step(s0 {"http" {"shelf" {"ok" false "status" 0 "error" "connection refused"}}})
+asked =: test-update(listed {"pressed" ["enter"]})
+far =: test-update(test-step(listed {"pressed" ["down"]}) {"pressed" ["enter"]})
+playing =: test-step(asked.0 {"http" {"cart" cart}})
+missing =: test-step(asked.0 {"http" {"cart" {"ok" false "status" 404}}})
+not-cart =: test-step(asked.0 {"http" {"cart" assoc(cart "data" dissoc(cart.data "cart.yaml"))}})
+back =: test-step(playing {"pressed" ["escape"]})
+sprites =: filter(\(map?(_) && contains?(_ "sprite")) tree-seq(coll? seq test-view(playing)))
+
+=>: check(
+  expect("init asks for the shelf" engine-split(init(engine-env)).1 [{"http" "get" "id" "shelf" "url" "http://localhost:8765/shelf.json"}])
+  expect("the shelf lists its cartridges, not whole games" mapv(\(get(_ "name")) listed.carts) ["note" "far"])
+  expect("a shelf in no gay-shelf/1 format is empty" old.carts [])
+  truthy("a missing shelf says where" \(clojure::string/includes?(_ "localhost:8765/shelf.json")) down.status)
+  expect("enter loads the cartridge, next to the shelf" asked.1 [{"http" "get" "id" "cart" "url" "http://localhost:8765/note.gay" "as" "pack" "name" "note"}])
+  expect("a full url, pinned" far.1 [{"http" "get" "id" "cart" "url" "https://x.org/far.gay" "as" "pack" "name" "far" "hash" "sha256-x"}])
+  expect("waits while loading" asked.0.mode "loading")
+  expect("plays it" playing.mode "play")
+  expect("its entities" sort(keys(playing.entities)) ["paper" "words"])
+  expect("its sprite is the pack's" mapv(\(get(_ "sprite")) sprites) ["pack://note/paper"])
+  expect("a 404 goes back to the shelf" [missing.mode missing.status] ["shelf" str("could not load it" ":" " 404")])
+  truthy("an asset pack that isn't a cartridge" \(clojure::string/includes?(_ "is not a cartridge")) not-cart.status)
+  expect("esc goes back" back.mode "shelf")
+  expect("and takes the scene out" back.entities {}))

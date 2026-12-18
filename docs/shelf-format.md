@@ -1,7 +1,7 @@
 # Shelf format: gay-shelf/1
 
 A shelf is a list of game packages and cartridges a launcher (or a shell game such as
-`games/cartshell`) can browse, download and run: one JSON file, served from anywhere (the
+`examples/games/cartshell`) can browse, download and run: one JSON file, served from anywhere (the
 [shelf](plugins/shelf.md) gay-server package, a static file host, a server of your own). Any
 launcher can read any shelf in this format, so there is no central store: a player adds the shelf
 addresses they trust.
@@ -26,7 +26,7 @@ addresses they trust.
     "engine": "0.5",
     "forked-from": "bogay.dev/x",
     "requires": ["http", "net"],
-    "url": "games/fernreach-1.2.0.gay",
+    "url": "examples/games/fernreach-1.2.0.gay",
     "hash": "sha256-...",
     "size": 4812345,
     "cover": "covers/fernreach.png",

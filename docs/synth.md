@@ -6,7 +6,7 @@ from a few parameters), notes for instruments (oscillators, unison, FM, an ADSR 
 resonant filter, glide, vibrato), and mixes and echoes them. Each function gives back samples
 from -1 to 1, which [`make-sound`](prelude/sound.md#sounds-from-samples) turns into a sound that
 `play-sound` plays like a file, as a one-shot or a voice, on the desktop and in the browser.
-`games/sfxlab` uses it: effects on number keys, mutations, and a little tune, with no sound files.
+`examples/games/sfxlab` uses it: effects on number keys, mutations, and a little tune, with no sound files.
 
 ```yaml
 ZAP =:: {wave: saw, freq: 1200, slide: -6, sustain: 0.05, decay: 0.15}
@@ -129,7 +129,7 @@ defn init(env):
 A sequencer can make one note per instrument and play it at other pitches with `play-sound`'s
 `"pitch"` (`2^(semitones/12)`), or make each note it needs: a few hundred milliseconds of
 samples take well under a millisecond to render. For a whole loop, render the notes and drums
-and add them up with `synth-mix`, then play the result with `"loop" true`, as `games/sfxlab` does:
+and add them up with `synth-mix`, then play the result with `"loop" true`, as `examples/games/sfxlab` does:
 
 ```yaml
 defn tune():

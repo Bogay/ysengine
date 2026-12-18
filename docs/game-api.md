@@ -204,7 +204,7 @@ game with `window-moves: true` in its config runs through X11 (XWayland) on a Wa
 that has it, so it can place windows. A window move, resize, focus change or close wakes a
 turn-based game. The window data is part of the recorded input, so replays and online play
 see the same windows; `shot` opens no other windows (its input has no `windows`).
-`games/portholes` shows one small world through three windows, with the
+`examples/games/portholes` shows one small world through three windows, with the
 [windows](plugins/windows.md) package's helpers.
 
 In a browser each window is a popup when the browser lets the page open one (most do only
@@ -245,7 +245,7 @@ On the desktop transparency needs a compositor: macOS and Windows have one, and 
 Wayland does, as do X11 desktops that run one. On Windows the engine presents through
 DirectComposition on DX12 for it; a driver that can only draw opaque windows gives a one-line
 warning and an opaque window. In the browser the canvas is see-through on WebGPU, so the page
-shows behind it; WebGL2 canvases are opaque (a one-line note in the log). `shot` of a transparent game saves a PNG with alpha. `games/pebble` is a desktop pet
+shows behind it; WebGL2 canvases are opaque (a one-line note in the log). `shot` of a transparent game saves a PNG with alpha. `examples/games/pebble` is a desktop pet
 built this way.
 
 ## `init(env)`
@@ -375,7 +375,7 @@ In the browser games see every F key, but F5, F11 and F12 also keep their browse
   coming at the window's edge. Any other `cursor` effect lets it go. On the desktop it
   is let go while another window has the focus; in the browser it takes hold only after
   a click (the next click on the canvas, if the effect came at another time), and
-  Escape lets it go until the next click. `games/cubes` has mouse look on right click.
+  Escape lets it go until the next click. `examples/games/cubes` has mouse look on right click.
 - **Text.** `text` holds the characters typed since the last update, after the
   keyboard layout and shift are applied. Backspace and enter stay keys; when a key
   is held down its repeats show up in `repeated` (and in `text`).
@@ -487,7 +487,7 @@ show its own "leave site?" prompt instead.
 | `{"image-drop" "tile-5-3-12"}` | forget an image fetched with `"as" "image"` (a tile cache stays bounded). See [http](prelude/http.md#images) |
 | `{"source" "sysstat" "call" "sample" "id" "cpu"}` | asks a plugin's source (one the game `requires:`) to read the outside world; a later input gets `input.sources` = `{"cpu" {"ok" true "value" data}}`. `"open"` instead of `"call"` starts a stream whose events come in each input that has some, until `{"source" nil "close" "cpu"}`. Recorded, so replays, `shot` and `test` never call it; off online. A hosted game calls it in a live `run` (see [host](prelude/host.md#what-a-hosted-game-may-do)). See [source](prelude/source.md) and [plugins.md](plugins.md#sources) |
 | `{"secret" "set" "name" "github" "value" v}` | keep an API token the player gave out of the state, saves and recordings (the player's data folder on the desktop, page storage in the browser; nil forgets it), for `http` headers to name. Only an interactive run keeps it. See [http](prelude/http.md#secrets-api-tokens) |
-| `{"game" "open" "id" "edit" "dir" "games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, send, close); `"pack" hash` opens a downloaded game package, sandboxed with `"allow"`, in a viewport or with `"display" "window"` in a window of its own (`launch`, [Launching games](sharing.md#launching-games)); the next update gets `input.games`. See [host](prelude/host.md) |
+| `{"game" "open" "id" "edit" "dir" "examples/games/tumble"}` | run another game beside this one (open, restart, play, pause, step, keep, recall, state, send, close); `"pack" hash` opens a downloaded game package, sandboxed with `"allow"`, in a viewport or with `"display" "window"` in a window of its own (`launch`, [Launching games](sharing.md#launching-games)); the next update gets `input.games`. See [host](prelude/host.md) |
 | `{"to-host" {"got" "key"}}` | a hosted game's message to the game that hosts it, which gets it in `input.games` (`host-messages-of`); messages the other way come as `input.from-host`. A game that runs on its own drops it. See [host](prelude/host.md#messages-and-shared-state) |
 | `{"ime" {"x" 10 "y" 20 "w" 2 "h" 16}}` | allow the IME (input method) while a text box has the focus, its candidate window by the caret at that canvas rect; `false` turns it off. See input.preedit. `ui-text-field` and `ui-text-area` send it themselves |
 | `{"screen-keyboard" true}` | open the system's on-screen keyboard; `false` closes it. Only Steam's is wired up: under Steam's gamepad UI (Steam Deck Game Mode) the desktop engine opens `steam://open/keyboard`, which needs no Steamworks; elsewhere it does nothing. `GAY_ENGINE_SCREEN_KEYBOARD=steam` forces it on (desktop Big Picture), `off` turns it off. `ui-text-field` and `ui-text-area` send it themselves when tapped or pressed with pad-a (not when the focus only moves to them), and false when they lose the focus |

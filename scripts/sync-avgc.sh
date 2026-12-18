@@ -15,7 +15,7 @@
 #     the engine's map order everywhere);
 #   - the scenarios and the IRs they play into crates/gay-avg/tests/avgc,
 #     for the parity test (crates/gay-avg/tests/scenarios.rs);
-#   - the tutorial's IR into games/avg-tutorial/story.
+#   - the tutorial's IR into examples/games/avg-tutorial/story.
 #
 # Building the IRs needs Typst 0.15 (cargo install --locked typst-cli
 # --version 0.15.0) and runs avgc's own `make` targets, which also play every
@@ -58,8 +58,8 @@ cp "$SRC"/scenarios/*.json "$T/scenarios/heist/"
 cp "$SRC/LICENSE" "$T/LICENSE"
 echo "$FULL" > "$T/UPSTREAM"
 
-mkdir -p games/avg-tutorial/story
-cp "$SRC/build/tutorial.ir.json" games/avg-tutorial/story/tutorial.ir.json
+mkdir -p examples/games/avg-tutorial/story
+cp "$SRC/build/tutorial.ir.json" examples/games/avg-tutorial/story/tutorial.ir.json
 
 echo "synced avgc $FULL"
 echo "now: cargo test -p gay-avg"

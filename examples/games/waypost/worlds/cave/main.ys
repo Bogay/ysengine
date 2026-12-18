@@ -1,0 +1,66 @@
+!ys-0
+
+# Cave: one of Waypost's worlds (examples/games/waypost). The chest opens only for
+# a player who carries the key, which is found in another world, the
+# Meadow: the key is in the globals Waypost shares. Opening it asks the
+# host for {"take" "gem"}; the door on the left asks for {"go" "meadow"}.
+
+W =: 640
+H =: 360
+SPEED =: 180
+CHEST =: vector(420 180)
+
+defn config()::
+  title: Cave
+  about: 'A Waypost world: the chest needs the key from the Meadow; the door on the left goes back.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#1c1a24'
+
+defn init(env)::
+  x: 80
+  y: 170
+  globals:: hash-map("items" [])
+
+defn cw-has?(s item): boolean(some(fn([i] (i == item)) get(s.globals "items" [])))
+
+defn cw-near?(s): ((abs(((s.x + 10) - first(CHEST))) < 36) && (abs(((s.y + 10) - second(CHEST))) < 36))
+
+defn cw-heard(s in):
+  reduce:
+    fn([s m] if((map?(m) && get(m "globals")) assoc(s "globals" m.globals) s))
+    s
+    from-host(in)
+
+defn update(s in):
+  s1 =: cw-heard(s in)
+  dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
+  dy =: if(in.keys.down 1 0) - if(in.keys.up 1 0)
+  nx =: clamp((s1.x + (dx * SPEED * in.dt)) 0 (W - 20))
+  ny =: clamp((s1.y + (dy * SPEED * in.dt)) 0 (H - 20))
+  s2 =: assoc(s1 "x" nx "y" ny)
+  open =: (cw-near?(s2) && cw-has?(s2 "key") && not(cw-has?(s2 "gem")))
+  door =: (s2.x < 16)
+  s3 =: if(open update-in(s2 ["globals" "items"] fn([xs] conj(vec(xs) "gem"))) s2)
+  s4 =: if(door assoc(s3 "x" 60) s3)
+  effects =:
+    concat:
+      if(open vector(to-host({"take" "gem"})) vector())
+      if(door vector(to-host({"go" "meadow"})) vector())
+  apply fx: s4 effects
+
+defn cw-note(s):
+  cond:
+    cw-has?(s "gem"): "The chest is open, you carry the gem."
+    not(cw-near?(s)): "A chest sits in the dark."
+    cw-has?(s "key"): "The key turns..."
+    else: "Locked. The key must be somewhere else."
+
+defn view(s):
+  vector:
+    hash-map("rect" [0 140 12 80] "color" "#5a3a1e")
+    hash-map("text" "Meadow" "x" 16 "y" 116 "size" 1.5 "color" "#c8c0e0")
+    hash-map("rect" [(first(CHEST) - 20) (second(CHEST) - 14) 40 28] "color" if(cw-has?(s "gem") "#6a5a40" "#a07030"))
+    hash-map("rect" [s.x s.y 20 20] "color" "#e8f0ff")
+    hash-map("text" cw-note(s) "x" 12 "y" (H - 28) "size" 1.5 "color" "#d8d0f0")

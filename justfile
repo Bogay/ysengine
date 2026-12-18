@@ -30,19 +30,19 @@ file-sizes *args:
 
 # Play a game in a window: just run pong
 run game *args: build
-    {{bin}} run games/{{game}} {{args}}
+    {{bin}} run examples/games/{{game}} {{args}}
 
 # Render a game headlessly to out/<game>.png: just shot pong --ticks 30
 shot game *args: build
-    {{bin}} shot games/{{game}} --out out/{{game}}.png {{args}}
+    {{bin}} shot examples/games/{{game}} --out out/{{game}}.png {{args}}
 
-# Run a game's tests (games/<game>/tests), or the editor's: just game-test editor
+# Run a game's tests (examples/games/<game>/tests), or the editor's: just game-test editor
 game-test dir *args: build
-    {{bin}} test {{ if path_exists(dir) == "true" { dir } else { "games/" + dir } }} {{args}}
+    {{bin}} test {{ if path_exists(dir) == "true" { dir } else { "examples/games/" + dir } }} {{args}}
 
 # Open the scene editor on a game: just edit maze
 edit game *args: build
-    {{bin}} edit games/{{game}} {{args}}
+    {{bin}} edit examples/games/{{game}} {{args}}
 
 # --- browser --------------------------------------------------------------------
 

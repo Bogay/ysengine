@@ -112,7 +112,7 @@ the script ends is stopped.
 
 ```yaml
 asks:
-  game =: ask(spawn([ge "run" "games/sprout"] {"out" "out/sprout.log"}))
+  game =: ask(spawn([ge "run" "examples/games/sprout"] {"out" "out/sprout.log"}))
   ask: sleep(60000)
   rss =: ask(read-file("/proc/$(game.pid)/status"))
   ask: kill(game)

@@ -37,7 +37,7 @@ defn on-task(s e):
 Keep `#` comments out of the lines of a `vector:` block of steps: the lines
 are read as one YAML value, and a comment between them breaks it.
 
-`games/leaderboard` sends its score with a task.
+`examples/games/leaderboard` sends its score with a task.
 
 ## Compared with promises
 

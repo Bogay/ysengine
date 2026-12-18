@@ -4,7 +4,8 @@
 # It builds gay-server, the browser REPL (web/build-artifact.sh --site) and the
 # example games and apps of Bogay/gay-engine-examples (its tools/gallery.ys --site,
 # with the engine built here), then exports the site to website/dist/site
-# (static files only; exporting fails on a broken link), which draws /examples/ and
+# (static files only; exporting fails on a broken link) with the docs search's wasm
+# module at /search/ (scripts/build-web.sh search), which draws /examples/ and
 # /apps/ from the galleries' gallery.json, and puts the REPL at /repl/ (in place of
 # the note the export copies there from public/repl/). It deploys the multiplayer relay (relay/cloudflare, its own
 # Worker) and writes its wss:// address into the site's /servers.json, where the
@@ -88,9 +89,10 @@ env:
     target
     web/engine/target
     web/physics/target
+    web/search/target
     crates/gay-server/workers/wasm/target
     relay/cloudflare/target
-  # The site's leaderboard takes one board, the one games/leaderboard posts to:
+  # The site's leaderboard takes one board, the one examples/games/leaderboard posts to:
   # five seconds of mashing, each name's best score, at most 1,000 rows.
   BOARDS: '{"mash": {"max": 1000, "keep": "best", "rows": 1000}}'
 
@@ -136,8 +138,13 @@ jobs:
       - name: Build gay-server
         run: cargo build --release --locked -p gay-server
 
+      # The docs search's wasm module (only the YS runtime, about 0.7 MB
+      # gzipped), which the export step puts at /search/ for public/search.js.
+      - name: Build the docs search
+        run: scripts/build-web.sh search
+
       # Installs the wasm32 target and wasm-bindgen-cli, builds the engine's
-      # wasm module and the physics, and bundles the REPL with every games/ game.
+      # wasm module and the physics, and bundles the REPL with every examples/games/ game.
       - name: Build the browser REPL
         if: inputs.repl
         run: |
@@ -255,6 +262,8 @@ jobs:
             (cd "$g" && find . -type f -size +16000000c -exec cp --parents {} "$OLDPWD/out/big/$k/" \;)
           done
           target/release/gay-server export website
+          mkdir -p website/dist/site/search
+          cp web/search/pkg/gay_search_web.js web/search/pkg/gay_search_web_bg.wasm website/dist/site/search/
           if [ -d out/big ]; then cp -r out/big/. website/dist/site/; fi
           if [ -d out/site-repl ]; then
             rm -rf website/dist/site/repl
@@ -300,7 +309,7 @@ jobs:
 
       # The example server apps: from this repo cloud-saves, the examples/server/ demos the
       # site's /servers/ page lists (live-board, htmx-todo, the leaderboard that
-      # games/leaderboard in the REPL posts to), and from gay-engine-examples,
+      # examples/games/leaderboard in the REPL posts to), and from gay-engine-examples,
       # when the galleries are built, the online examples' servers. Each is a Worker of its
       # own, with its D1 database (and R2 bucket) made on its first deploy, and
       # KEEP_DAYS=1 (a nightly clean-up). Their addresses join the relay's in
@@ -374,7 +383,7 @@ jobs:
       - name: Trim the Rust cache
         if: ${{ !cancelled() && steps.rust-cache.outputs.cache-hit != 'true' }}
         run: |
-          for ws in . web/engine web/physics crates/gay-server/workers/wasm relay/cloudflare; do
+          for ws in . web/engine web/physics web/search crates/gay-server/workers/wasm relay/cloudflare; do
             [ -d "$ws/target" ] || continue
             # This workspace's crates and the root's (path dependencies of the wasm ones).
             names=$(for m in Cargo.toml "$ws/Cargo.toml"; do

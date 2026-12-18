@@ -34,7 +34,7 @@ const save = process.argv.includes('--save');
 const gi = process.argv.indexOf('--games');
 const games = gi > 0
   ? process.argv[gi + 1].split(',')
-  : (await import('node:fs')).readdirSync(`${root}/games`).filter((g) => !SKIP.has(g) && !g.startsWith('.')).sort();
+  : (await import('node:fs')).readdirSync(`${root}/examples/games`).filter((g) => !SKIP.has(g) && !g.startsWith('.')).sort();
 
 const freePort = () => new Promise((ok) => {
   const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });

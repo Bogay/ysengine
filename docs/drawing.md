@@ -52,7 +52,7 @@ optional `pivot` and an optional `slice` (see below). Draw one with `region:`:
   hot-reloads. The browser keeps the ones it loaded until the game is reopened.
 - The prelude's [sprite](prelude/sprite.md) module plays frame animations
   over regions, written in code or kept as clip files (`animations/<name>.yaml`)
-  that scene entities can play from their `look`. `games/sprites` shows all of this.
+  that scene entities can play from their `look`. `examples/games/sprites` shows all of this.
 - The scene editor's Assets tool slices a sheet into regions and sets their
   pivots (grid or hand-drawn), and `gay edit <dir> --cmd` has the same
   as the `slice` command: see [editor.md](editor.md#slicing-a-sprite-sheet).
@@ -61,7 +61,7 @@ optional `pivot` and an optional `slice` (see below). Draw one with `region:`:
 
 A `canvas` command draws other commands into an image at run time, which any command that
 takes an image name can then use: paint a skin and see it on a model, draw a minimap once and
-show it as a sprite, build a tileset in code. `games/easel` paints one and shows it as a
+show it as a sprite, build a tileset in code. `examples/games/easel` paints one and shows it as a
 sprite, as a tilemap's sheet and on a turning cube.
 
 ```yaml
@@ -132,7 +132,7 @@ across its box instead of stretching:
   may draw at most 16384 pieces (a 1 px image repeated over a big box is an error).
 - The ui kit's theme can draw panels and buttons this way (`"panel-sprite"` and
   `"button-sprite"`, see [prelude/ui.md](prelude/ui.md#theme)).
-  `games/skyline` shows all of this.
+  `examples/games/skyline` shows all of this.
 
 ## Tilemaps
 
@@ -264,7 +264,7 @@ and lamps light up their surroundings. Draw the HUD after the group and it stays
   lights, so many big lights over a full screen cost GPU time; WebGPU, WebGL2 and the desktop
   draw them the same.
 - Scene files light their entities with light looks and a scene `ambient`: see
-  [scene](prelude/scene.md#lights). `games/lantern` is a lit cellar.
+  [scene](prelude/scene.md#lights). `examples/games/lantern` is a lit cellar.
 
 ### Normal maps
 
@@ -306,7 +306,7 @@ bricks from the side they shine from, and the shading turns as the light moves.
   and each normal-mapped pixel reads one more texel and does one more dot product per
   light. WebGPU, WebGL2 and the desktop draw them the same.
 - Scene files take `normal` on sprite looks, image layers and tilemap layers, and
-  `height` on light looks ([scene](prelude/scene.md#lights)). `games/relief` is a
+  `height` on light looks ([scene](prelude/scene.md#lights)). `examples/games/relief` is a
   brick hall with two shields and a lamp you carry.
 
 ### Shadows
@@ -352,7 +352,7 @@ block).
   WebGPU, WebGL2 and the desktop draw them the same.
 - Scene files take `occluder: true` on rect, circle, poly, polyline, line and sprite looks
   and on tilemap layers, and `shadows` and `penumbra` on light looks
-  ([scene](prelude/scene.md#lights)). `games/umbra` is a crypt full of shadows.
+  ([scene](prelude/scene.md#lights)). `examples/games/umbra` is a crypt full of shadows.
 
 ## Shaders: `defshader`
 
@@ -542,7 +542,7 @@ The engine draws the view into an offscreen texture at the canvas's on-screen si
 draws one canvas-sized quad with the shader, where `sample(uv)` reads the frame and `uv`
 runs 0..1 across it. `post` commands can appear anywhere in the view; they run after
 everything else is drawn, in view order, each one reading the previous one's output. The F1
-overlay and error messages are drawn after them. See `games/pixels` for a CRT effect. In the
+overlay and error messages are drawn after them. See `examples/games/pixels` for a CRT effect. In the
 browser the wgpu renderer runs `post` too.
 
 #### Post on part of the frame
@@ -641,7 +641,7 @@ defn view(s)::
 #### Render recipes
 
 `hdr`, groups with posts, `into` and `image` are the parts the engine's own steps are made
-of, so a game can put a step together its own way. `games/kiln` shows the first two
+of, so a game can put a step together its own way. `examples/games/kiln` shows the first two
 recipes below in one scene, each behind a key.
 
 **Bloom on chosen things.** `post: bloom` over the frame makes everything bright glow,
@@ -885,5 +885,5 @@ defn view(s)::
 - **Errors.** A shader that doesn't parse or validate is reported on the console with its
   line in the source you wrote, and its draw commands fall back to the built-in shader.
 
-`games/shadertoy` draws a Shadertoy-style shader over the screen, into a canvas on a
+`examples/games/shadertoy` draws a Shadertoy-style shader over the screen, into a canvas on a
 turning cube, and as a post over the scene.

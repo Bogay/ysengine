@@ -15,7 +15,7 @@ import { zipFiles } from './zip.js';
 import { loadEngine } from './wasm.js';
 
 const $ = (id) => document.getElementById(id);
-// Where games/ and src/ live, relative to this file: the repo root when served
+// Where examples/games/ and src/ live, relative to this file: the repo root when served
 // from web/, the page's own folder when published as one bundle.
 const ROOT = new URL(document.querySelector('meta[name="ysweb-root"]')?.content ?? '../', import.meta.url);
 const params = new URLSearchParams(location.search);
@@ -763,7 +763,7 @@ $('log-clear').onclick = () => panels.clearLog();
 const copies = new Copies();
 
 /**
- * What a reference opens, or null: a game's name (games/<name>/), copy/<id>
+ * What a reference opens, or null: a game's name (examples/games/<name>/), copy/<id>
  * (one of the studio's copies: its game's folder, edits of its own) or
  * url:<folder URL> (any folder served with files.json or sources.json).
  * {id: the project's (and its kept edits'), url, title, about, name: the
@@ -780,7 +780,7 @@ function resolve(ref) {
         about: `Opened from ${c.zip}: its files are kept in this browser.` };
     }
     const of = c && games.find((g) => g.name === c.from);
-    return c && { id: ref, url: new URL(`games/${c.from}/`, ROOT), title: c.title, from: c.from, name: `copy-${c.id}`,
+    return c && { id: ref, url: new URL(`examples/games/${c.from}/`, ROOT), title: c.title, from: c.from, name: `copy-${c.id}`,
       about: `Your copy of ${of?.title ?? c.from}: its edits are its own. ${of?.about ?? ''}` };
   }
   if (ref.startsWith('url:')) {
@@ -795,7 +795,7 @@ function resolve(ref) {
     return { id: `url:${url.href}`, url, title, name, about: `From ${url.href}` };
   }
   const g = games.find((x) => x.name === ref);
-  return g && { id: g.name, url: new URL(`games/${g.name}/`, ROOT), title: g.title ?? g.name, about: g.about ?? '', name: g.name };
+  return g && { id: g.name, url: new URL(`examples/games/${g.name}/`, ROOT), title: g.title ?? g.name, about: g.about ?? '', name: g.name };
 }
 
 async function openGame(ref) {

@@ -4,7 +4,7 @@ One-line tweens: "move this entity's field to that value over this long",
 decided while the game runs. Slide a door open, pop a score, fade a banner
 in, shake it when it lands, slide it out again. Running tweens live in
 `s["tweens"]` as plain data, so they save, replay, show in the state
-inspector and come out the same on every machine. `games/juice` moves its
+inspector and come out the same on every machine. `examples/games/juice` moves its
 HUD with them.
 
 ```yaml

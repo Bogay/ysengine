@@ -13,7 +13,7 @@ You only need a text editor and a terminal. If something in the first step fails
 ```bash
 git clone https://github.com/Bogay/ysengine && cd ysengine
 cargo build --release              # a few minutes the first time
-./target/release/gay run games/hello
+./target/release/gay run examples/games/hello
 ```
 
 A window opens with a blue square that the arrow keys move. Close it.
@@ -24,14 +24,14 @@ start](../README.md#quick-start)). The rest of this guide writes `gay` for
 
 ## 2. The smallest game: a paddle
 
-A game is a folder with a `main.ys` in it. Put it in the repo's `games/` folder, so the
+A game is a folder with a `main.ys` in it. Put it in the repo's `examples/games/` folder, so the
 browser pages can find it later (the desktop engine runs a game from any folder):
 
 ```bash
-mkdir games/catch
+mkdir examples/games/catch
 ```
 
-Save this as `games/catch/main.ys`:
+Save this as `examples/games/catch/main.ys`:
 
 ```yaml
 !ys-0
@@ -60,7 +60,7 @@ defn view(s)::
 Then run it:
 
 ```bash
-gay run games/catch
+gay run examples/games/catch
 ```
 
 What each part does:
@@ -242,8 +242,8 @@ Games ask the engine to do things (play a sound, save, quit) by returning **effe
 next to the new state. Copy a sound into the game's `assets/` folder:
 
 ```bash
-mkdir games/catch/assets
-cp games/delve/assets/coin.wav games/catch/assets/
+mkdir examples/games/catch/assets
+cp examples/games/delve/assets/coin.wav examples/games/catch/assets/
 ```
 
 and make `collect` return the state with a `sound` effect when it caught something:
@@ -268,7 +268,7 @@ module has helpers for volume, pitch and music. Other effects are listed under
 writes the final state:
 
 ```bash
-gay shot games/catch --out out/catch.png --ticks 400 --at 100 --state out/catch.json
+gay shot examples/games/catch --out out/catch.png --ticks 400 --at 100 --state out/catch.json
 ```
 
 It prints `[sound] coin` for each sound instead of playing it, and saves
@@ -279,7 +279,7 @@ so with the default seed it still catches a couple of coins.
 
 Tests are YS files in the game's `tests/` folder. They can call the game's functions, and
 `test-init`, `test-step` and friends run `init` and `update` for you. Save this as
-`games/catch/tests/catch.ys`:
+`examples/games/catch/tests/catch.ys`:
 
 ```yaml
 !ys-0
@@ -295,7 +295,7 @@ coin =: hash-map("x" (s0.x + 10) "y" (H - 30))
 ```
 
 ```bash
-gay test games/catch
+gay test examples/games/catch
 ```
 
 prints `ok    tests/catch.ys`. [testing.md](testing.md) lists every helper.
@@ -310,7 +310,7 @@ python3 web/serve.py
 ```
 
 and open <http://localhost:8000/web/play.html#catch> to play it. A game in another folder
-under `games/` works the same way, by its folder name after the `#`.
+under `examples/games/` works the same way, by its folder name after the `#`.
 
 <http://localhost:8000/web/edit.html#catch> opens it in the [scene editor](editor.md),
 whose Code tool edits `main.ys` while the game runs. The studio,
@@ -321,8 +321,8 @@ REPL runs YS inside the running game, so typing `S` shows the state and `:set as
 ## 10. Share it
 
 ```bash
-gay bundle games/catch --out catch.zip          # for desktop players
-gay bundle games/catch --web --out catch-web    # a static website
+gay bundle examples/games/catch --out catch.zip          # for desktop players
+gay bundle examples/games/catch --web --out catch-web    # a static website
 ```
 
 The desktop bundle holds the engine and the game: unzip it and run `gay` in it (it
@@ -368,8 +368,8 @@ it from. `GAY_ENGINE_WEB_URL` points the download at a mirror folder holding the
   tilemaps, particles, UI widgets, saves and more. Its page lists them by task, so look
   there before writing a helper of your own. `gay doc` writes a searchable
   reference of all of them to `out/doc/index.html`.
-- [The scene editor](editor.md) (`gay edit games/catch`) places entities in scene
+- [The scene editor](editor.md) (`gay edit examples/games/catch`) places entities in scene
   files instead of code.
 - [lsp.md](lsp.md) sets up completion and error checking in VS Code and other editors.
-- The sample games in `games/` are small and commented: `hello`, `snake` and `pong` are good
+- The sample games in `examples/games/` are small and commented: `hello`, `snake` and `pong` are good
   ones to read next.

@@ -1,6 +1,6 @@
 // The scene editor in a browser: web/edit.html#<game> runs the editor game
 // (editor/ in the repo, the same YAMLScript as `gay edit`) with the
-// game in games/<game>/ as the folder it edits. The edited game runs beside
+// game in examples/games/<game>/ as the folder it edits. The edited game runs beside
 // it in its own ysc instance (host.js), and saves go through serve.py's /fs/
 // endpoints, or stay in this tab (with a download button) on a static host.
 import { openYs } from './ys.js';
@@ -14,7 +14,7 @@ const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content;
 const status = $('status');
 const say = (text, err = false) => { status.textContent = text; status.classList.toggle('err', err); };
 
-// Where src/ (prelude and driver), editor/ and games/ live, relative to this file.
+// Where src/ (prelude and driver), editor/ and examples/games/ live, relative to this file.
 const root = new URL(meta('ysweb-root') ?? '../', import.meta.url);
 const name = (location.hash.slice(1) || new URLSearchParams(location.search).get('game') || 'tumble')
   .replace(/[^\w-]/g, '');
@@ -23,7 +23,7 @@ const name = (location.hash.slice(1) || new URLSearchParams(location.search).get
 // wherever its folder is.
 const studio = new URLSearchParams(location.search).has('studio') ? window.parent?.studio ?? null : null;
 const project = studio?.project ?? null;
-const editedUrl = project ? new URL(project.gameUrl) : new URL(`games/${name}/`, root);
+const editedUrl = project ? new URL(project.gameUrl) : new URL(`examples/games/${name}/`, root);
 
 let ys;
 try {
@@ -52,7 +52,7 @@ try {
 const { renderer, canvas, note } = made;
 console.log(`[gay-engine] drawing with ${note}`);
 
-/** The edited game's folder: games/<name>/ through serve.py, else its code
+/** The edited game's folder: examples/games/<name>/ through serve.py, else its code
  *  (main.ys and what sources.json lists) and scene files in memory, as a
  *  static host (web/build-artifact.sh) serves them. */
 async function folderFor(url) {
@@ -125,15 +125,15 @@ try {
     return r.text();
   });
   await Promise.all([game.init(), ys.ready]);
-  say(`opening games/${name}…`);
+  say(`opening examples/games/${name}…`);
   await game.load(await src, { keepState: false });
   document.title = `${name} - GAY Engine editor`;
   fit();
   if (game.error) say(game.error, true);
   else if (project) say(`editing ${name} in the studio: Save keeps scene files with the studio's edits`);
   else say(game.folder.kind === 'server'
-    ? `editing games/${name}: Save writes its scene files`
-    : `editing games/${name}: saves stay in this tab; Download saved files keeps them`);
+    ? `editing examples/games/${name}: Save writes its scene files`
+    : `editing examples/games/${name}: saves stay in this tab; Download saved files keeps them`);
   game.run();
   canvas.focus();
 } catch (e) {

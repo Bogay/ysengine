@@ -19,7 +19,7 @@ It comes in two halves with the same name, both loaded by `requires: [avg]`:
   it: a stage of backgrounds and characters, a typewriter text box with avgc's rich
   text, choice and dispatch menus and an ending screen (`avg-update`, `avg-view`).
 
-`games/avg-tutorial` plays avgc's own tutorial, "The Workshop", with a dice roll as
+`examples/games/avg-tutorial` plays avgc's own tutorial, "The Workshop", with a dice roll as
 the game's own mode.
 
 The VM is avgc's crate `avg-vm`, copied into
@@ -68,7 +68,7 @@ the rest of a game's files, and reload while the game runs (below).
 | `"next"` | the keys that go on (Space, Enter, Z, the gamepad's A) |
 
 `avg-view-stage(s opts)` and `avg-view-ui(s opts)` are its two layers, for a game that
-draws between them (`games/avg-tutorial` draws Ada there). Rich text comes from the
+draws between them (`examples/games/avg-tutorial` draws Ada there). Rich text comes from the
 story as spans and is drawn with [rich text](../prelude/rich.md): bold, italic, code (a
 tint), `#shake` as `[shake]`, `#whisper` dimmed, any other `#fx` kind as the rich tag
 of that name (define it in `rich-tags`).
@@ -157,7 +157,7 @@ for avgc's 230 KB stress story, only on a player action, never every tick.
   It also edits the tutorial's IR at a few hundred places and checks that every broken
   IR is an error, never a panic (`AVG_MUTATIONS=N` for more).
 - `story/*.ir.json` is an outside input (`InputKind::Story`, fuzz target `story`).
-- `games/avg-tutorial/tests` plays the tutorial through the package's views.
+- `examples/games/avg-tutorial/tests` plays the tutorial through the package's views.
 
 ## Not built yet
 
