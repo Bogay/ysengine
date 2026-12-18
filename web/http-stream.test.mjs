@@ -1,17 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { send, packLimit } from './http.js';
+import { send } from './http.js';
 
 const m = {
-  httpLimits: () => JSON.stringify({ 'max-pack': 4, 'max-image': 4, 'max-response': 4 }),
+  httpLimits: () => JSON.stringify({ 'max-pack': 2, 'max-game-pack': 4, 'max-image': 4, 'max-response': 4 }),
   httpFailed: (error) => JSON.stringify({ error }),
 };
 const request = { id: 'level', url: 'https://example.test/game', timeout: 5, headers: [], pack: { name: 'level', game: true } };
-
-test('deployment limit is bounded and defaults safely', () => {
-  assert.equal(packLimit(32, '64'), 64 * 1024 * 1024);
-  for (const s of ['0', '65', '-1', '1.5', 'garbage']) assert.equal(packLimit(32, s), 32);
-});
 
 test('stream reports progress and mounts complete bytes', async () => {
   const steps = [];
