@@ -1,0 +1,69 @@
+
+# ---- scene physics and script fields (45-scene.ys calls these) ----
+#
+# The scene file's top-level physics: world, scale-body colliders, and
+# the shape checks for script/signals/scale-body entity fields.
+
+# The physics world a scene file asks for: its top-level physics: map
+# (dim, gravity, unit, iterations), with defaults from the entities (a
+# 3D pos means dim 3 and gravity [0 -9.8 0]; else dim 2, [0 900], unit
+# 32). A phys-world effect; send it before scene-spawn's effects. The
+# editor's physics preview uses the same defaults.
+defn scene-physics(file):
+  opts =: get(file "physics" {})
+  dim =: get(opts "dim" if(some(\(and(vector?(get(_ "pos")) (count(get(_ "pos")) == 3))) scene-entities(file)) 3 2))
+  base =: if((dim == 3) hash-map("dim" 3 "gravity" [0 -9.8 0]) hash-map("dim" 2 "gravity" [0 900] "unit" 32))
+  =>: phys-world(merge(base opts))
+
+
+# script: is a name, signals: a map of signal to entity ids, scale-body:
+# a boolean (docs/prelude/script.md, docs/prelude/scene.md). Whether the
+# script exists is the game's registry's business (script-check).
+defn scene-impl-check-script(file e):
+  where =: scene-impl-where(file e)
+  when (some?(get(e "script")) && not(string?(get(e "script")))):
+    throw: ex-info(str(where " has a script that is not a name") {})
+  sig =: get(e "signals")
+  when some?(sig):
+    when-not map?(sig):
+      throw: ex-info(str(where " has signals that are not a map of signal to entity ids") {})
+    dorun: map(partial(scene-impl-check-signal where sig) keys(sig))
+  when (some?(get(e "scale-body")) && not(boolean?(get(e "scale-body")))):
+    throw: ex-info(str(where " has a scale-body that is not true or false") {})
+
+defn scene-impl-check-signal(where sig k):
+  when-not (sequential?(get(sig k)) && every?(string? get(sig k))):
+    throw: ex-info(str(where " connects signal " pr-str(k) " to something that is not a list of entity ids") {})
+
+
+# With scale-body: true, the entity's scale resizes its body too (the
+# editor's Scale gizmo then keeps the collider on the look; without it,
+# scale does not resize bodies and body keeps its own size). Sizes scale
+# per axis; a radius and a box's round corner by the x scale, a height
+# by y, points, flat positions and offsets per axis. Face indices do
+# not change: they name the same points, moved.
+defn scene-impl-body-scaled(e):
+  b =: get(e "body")
+  if (b && get(e "scale-body")):
+    then: scene-impl-scale-shape(b get(e "scale" 1))
+    else: b
+
+defn scene-impl-scale-shape(b scale):
+  s =: if(number?(scale) [scale scale scale] scale)
+  at =: partial(scene-impl-scale-vec s)
+  b =: if(sequential?(get(b "size")) assoc(b "size" at(get(b "size"))) b)
+  b =: if(number?(get(b "radius")) assoc(b "radius" (get(b "radius") * s.0)) b)
+  b =: if(number?(get(b "height")) assoc(b "height" (get(b "height") * nth(s 1 1))) b)
+  b =: if(number?(get(b "round")) assoc(b "round" (get(b "round") * s.0)) b)
+  b =: if(sequential?(get(b "points")) assoc(b "points" mapv(at get(b "points"))) b)
+  b =: if(sequential?(get(b "positions")) assoc(b "positions" scene-impl-scale-flat(s get(b "positions"))) b)
+  b =: if(sequential?(get(b "offset")) assoc(b "offset" at(get(b "offset"))) b)
+  =>: if(sequential?(get(b "shapes")) assoc(b "shapes" mapv(\(scene-impl-scale-shape(_ scale)) get(b "shapes"))) b)
+
+defn scene-impl-scale-vec(s v):
+  mapv: fn([i] (nth(v i) * nth(s i 1))) range(count(v))
+
+
+# Flat x y z positions scaled per axis (a hull or trimesh body).
+defn scene-impl-scale-flat(s pos):
+  mapv: fn([i] (nth(pos i) * nth(s mod(i 3) 1))) range(count(pos))

@@ -1,0 +1,79 @@
+# Portals level 1: First steps. Edit freely in the Scene Editor -
+# every wall, panel, cube, button, door and script prop is scene data.
+physics: {dim: 3, gravity: [0, -9.8, 0]}
+entities:
+- id: floor
+  pos: [0, -0.5, 0]
+  scale: [12, 1, 14]
+  look: {mesh: cube, color: '#5b6478'}
+  body: {type: fixed, shape: box, size: [12, 1, 14], friction: 0.8}
+  tags: [floor]
+- id: wall-north
+  pos: [0, 2.5, -7.25]
+  scale: [13, 5, 0.5]
+  look: {mesh: cube, color: '#39415a'}
+  body: {type: fixed, shape: box, size: [13, 5, 0.5], friction: 0.8}
+  tags: [wall]
+- id: wall-south
+  pos: [0, 2.5, 7.25]
+  scale: [13, 5, 0.5]
+  look: {mesh: cube, color: '#39415a'}
+  body: {type: fixed, shape: box, size: [13, 5, 0.5], friction: 0.8}
+  tags: [wall]
+- id: wall-west
+  pos: [-6.25, 2.5, 0]
+  scale: [0.5, 5, 14]
+  look: {mesh: cube, color: '#454f6b'}
+  body: {type: fixed, shape: box, size: [0.5, 5, 14], friction: 0.8}
+  tags: [wall]
+- id: wall-east
+  pos: [6.25, 2.5, 0]
+  scale: [0.5, 5, 14]
+  look: {mesh: cube, color: '#454f6b'}
+  body: {type: fixed, shape: box, size: [0.5, 5, 14], friction: 0.8}
+  tags: [wall]
+- id: ceiling
+  pos: [0, 5.25, 0]
+  scale: [13, 0.5, 15]
+  look: {mesh: cube, color: '#2c3348'}
+  body: {type: fixed, shape: box, size: [13, 0.5, 15], friction: 0.8}
+  tags: [ceiling]
+- id: player
+  prefab: player
+  pos: [0, 0.95, 5]
+  props: {yaw: 0}
+- id: exit
+  prefab: exit
+  pos: [0, 1.25, -5.8]
+- id: exit-frame
+  pos: [0, 1.45, -5.98]
+  scale: [1.7, 2.7, 0.15]
+  look: {mesh: cube, color: '#1f9d66'}
+  tags: [exit-frame]
+- id: step1
+  pos: [-2, 0.25, 1]
+  scale: [2, 0.5, 2]
+  look: {mesh: cube, color: '#7c8db5'}
+  body: {type: fixed, shape: box, size: [2, 0.5, 2], friction: 0.8}
+- id: step2
+  pos: [-2, 0.75, -1]
+  scale: [2, 1.5, 2]
+  look: {mesh: cube, color: '#7c8db5'}
+  body: {type: fixed, shape: box, size: [2, 1.5, 2], friction: 0.8}
+- id: crate-a
+  pos: [3, 0.5, 0]
+  scale: [1, 1, 1]
+  look: {mesh: cube, color: '#b07a45'}
+  body: {type: fixed, shape: box, size: [1, 1, 1], friction: 0.8}
+- id: crate-b
+  pos: [3, 1.5, 0]
+  scale: [1, 1, 1]
+  look: {mesh: cube, color: '#c08a52'}
+  body: {type: fixed, shape: box, size: [1, 1, 1], friction: 0.8}
+- id: sign1
+  pos: [0, 2.6, 6.7]
+  scale: [2.4, 0.7, 0.12]
+  look: {mesh: cube, color: '#ffd166'}
+  tags: [sign]
+  script: sign
+  props: {text: WASD move - Space jump - reach the exit}

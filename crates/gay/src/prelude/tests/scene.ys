@@ -299,6 +299,11 @@ lt-plain =: scene-draw(engine-split(scene-spawn({} dissoc(lt-file "ambient"))).0
 lt-none =: scene-draw(engine-split(scene-spawn({} {"name" "dark" "entities" [{"id" "a" "pos" [0 0] "look" {"rect" [1 1]}}]})).0)
 lt-cam =: scene-camera-view({"camera" {"x" 100 "y" 0 "zoom" 1 "home" [0 0]}} 100 100 lt-draw)
 
+# scale-body scales every shape spelling, flat positions and round too.
+sb-mesh =: scene-impl-scale-shape({"shape" "mesh" "positions" [1 2 3 4 5 6] "indices" [0 1 2]} [2 3 4])
+sb-box =: scene-impl-scale-shape({"shape" "box" "size" [2 2 2] "round" 0.5 "offset" [1 1 1]} [2 3 4])
+sb-parts =: scene-impl-scale-shape({"shapes" [{"shape" "hull" "positions" [1 1 1]}]} 2)
+
 =>: check(
   expect("image layers draw in file order, hidden left out" mapv(\(get(_ "id")) px-draw) ["sky" "the-sun" "far" "cloud"])
   expect("a repeating image covers the scene's size" select-keys(first(px-draw) ["sprite" "x" "y" "w" "repeat" "offset" "parallax"]) {"sprite" "sky" "x" 0 "y" 5 "w" 100 "repeat" "x" "offset" [3 0] "parallax" 0.2})
@@ -344,6 +349,10 @@ lt-cam =: scene-camera-view({"camera" {"x" 100 "y" 0 "zoom" 1 "home" [0 0]}} 100
   expect("state answers scene-file" scene-file(sf-s "level1") sf-file)
   expect("spawn effects" sf-spawned.1 [{"physics" "add" "id" "crate1" "shape" "box" "size" [20 10] "pos" [100 50]} {"physics" "add" "id" "crate2" "shape" "box" "size" [20 10] "pos" [130 50]} {"physics" "joint" "id" "j1" "a" "crate1" "b" "crate2" "kind" "fixed"}])
   expect("scene-entity" get(scene-entity(sf-s "hero") "scale") 2)
+  expect("scale-body scales flat positions per axis" get(sb-mesh "positions") [2 6 12 8 15 24])
+  expect("scale-body leaves face indices" get(sb-mesh "indices") [0 1 2])
+  expect("scale-body scales a box round corner" get(sb-box "round") 1.0)
+  expect("scale-body scales parts' positions" get-in(sb-parts ["shapes" 0 "positions"]) [2 2 2])
   expect("scene-find" map(\(get(_ "id")) scene-find(sf-s "pushable")) ["crate1" "hero"])
   expect("scene-find none" scene-find(sf-s "nothing") [])
   expect("tilemap grid" get(sf-tm "grid") [["wall" nil "wall"] ["wall" "wall"]])

@@ -1,0 +1,646 @@
+!ys-0
+
+# PORTALS: a 10-level first-person portal game, and a complex scene
+# for validating the Godot-style scene editor. Every level is an
+# editable scene (scenes/level01.yaml .. level10.yaml): walls, white
+# portal panels, cubes, buttons, doors, exits, hazards, moving
+# platforms and turrets are entities with colliders, physics bodies,
+# attached scripts (registry below), props and signal connections.
+# Open it in the editor, move a panel or retune a turret, then play.
+#
+#   mouse drag       look around (left/right turn, up/down pitch);
+#                    a click also asks the browser to lock the mouse,
+#                    and while locked plain mouse motion looks
+#   left / right     click (not drag) to place the blue / orange
+#                    portal on a white panel; works locked or not
+#   WASD, space      move, jump        E   pick up / drop a cube
+#   R                reset level       N/P next / previous level
+#   1..0             jump to a level   arrows turn if not mouse-locked
+#
+# Portals are see-through: each disc is drawn with a screen-space
+# shader sampling a group rendered into an image from a virtual
+# camera at the linked portal (docs/drawing.md, "Draw a group into
+# an image"). Momentum is preserved and rotated through the pair,
+# for the player and for cubes.
+
+W =: 960
+H =: 540
+LEVELS =: vector("First steps" "Through the blue" "Place your own" "Momentum" "Cube and button" "Cube through" "Moving platform" "Turret timing" "Two rooms" "Finale")
+OBJECTIVES =: vector("Reach the green exit. WASD + space."
+  "Walk through the blue portal."
+  "Left click blue, right click orange - white panels only."
+  "Fall into a floor portal and fling across."
+  "Put the cube on the button to open the door."
+  "Get the cube to the button beyond the wall."
+  "Ride the platform over the hazard - or portal past it."
+  "Cube on the button, under turret fire. Use cover."
+  "Two doors, two cubes, one platform, one turret."
+  "Fling, cube, platform and turrets. Everything at once.")
+
+defn config()::
+  title: Portals
+  about: 'A 10-level first-person portal game built from editable scenes: place blue and orange portals, fling with momentum, carry cubes onto buttons, dodge turrets.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#10141f'
+
+# ---- small vector helpers (plain data, deterministic)
+
+defn vadd(a b): vector((a.0 + b.0) (a.1 + b.1) (a.2 + b.2))
+defn vsub(a b): vector((a.0 - b.0) (a.1 - b.1) (a.2 - b.2))
+defn vscale(a k): vector((a.0 * k) (a.1 * k) (a.2 * k))
+defn vdot(a b): (a.0 * b.0) + (a.1 * b.1) + (a.2 * b.2)
+defn vcross(a b):
+  vector(((a.1 * b.2) - (a.2 * b.1)) ((a.2 * b.0) - (a.0 * b.2)) ((a.0 * b.1) - (a.1 * b.0)))
+defn vlen(a): clojure::math/sqrt(vdot(a a))
+defn vnorm(a):
+  n =: vlen(a)
+  =>: if((n > 0.0001) vscale(a (1 / n)) [0 0 0])
+defn clampv(v lo hi): max(lo min(hi v))
+
+# A portal frame from its outward normal: [right up normal].
+defn portal-basis(n):
+  n =: vnorm(n)
+  ref =: if((abs(n.1) > 0.9) [0 0 1] [0 1 0])
+  right =: vnorm(vcross(ref n))
+  up =: vcross(n right)
+  =>: vector(right up n)
+
+# A direction/velocity carried from portal `from` out of portal `to`:
+# into the entry (-normal) becomes out of the exit (+normal), up is
+# kept, right flips - the classic portal transform, speed preserved.
+defn portal-transform-vec(from to v):
+  bf =: portal-basis(get(from "normal"))
+  bt =: portal-basis(get(to "normal"))
+  lx =: vdot(v bf.0)
+  ly =: vdot(v bf.1)
+  lz =: vdot(v bf.2)
+  =>: vadd(vadd(vscale(bt.0 (0 - lx)) vscale(bt.1 ly)) vscale(bt.2 (0 - lz)))
+
+defn portal-transform-point(from to p):
+  rel =: vsub(p get(from "pos"))
+  =>: vadd(get(to "pos") portal-transform-vec(from to rel))
+
+defn forward-of(yaw pitch):
+  cp =: clojure::math/cos(pitch)
+  =>: vector((clojure::math/sin(yaw) * cp) clojure::math/sin(pitch) (0 - (clojure::math/cos(yaw) * cp)))
+
+defn yaw-pitch-of(f):
+  yaw =: clojure::math/atan2(f.0 (0 - f.2))
+  pitch =: clojure::math/asin(clampv(f.1 -1 1))
+  =>: vector(yaw pitch)
+
+# ---- attached scripts (the registry the editor reads)
+
+defn door-spawn(s e in):
+  assoc-in: s ["doors" e.id] hash-map("open" false "y" e.pos.1 "home" e.pos.1)
+defn door-update(s e in):
+  d =: get-in(s ["doors" e.id])
+  if d:
+    then:
+      lift =: script-prop(e "lift")
+      target =: get(d "home") + if(get(d "open") lift 0)
+      step =: in.dt * script-prop(e "speed")
+      y =: if((get(d "y") < target) min(target (get(d "y") + step)) max(target (get(d "y") - step)))
+      pos =: vector(e.pos.0 y e.pos.2)
+      s =: assoc-in(s ["doors" e.id "y"] y)
+      s =: assoc-in(s ["entities" e.id "pos"] pos)
+      =>: fx(s phys-set(e.id hash-map("pos" pos)))
+    else: s
+defn door-open(s e ev in): assoc-in(s ["doors" e.id "open"] true)
+defn door-close(s e ev in): assoc-in(s ["doors" e.id "open"] false)
+
+# A button is pressed by the player or any cube standing on it; it
+# emits opened/closed, connected in the scene to its door(s).
+defn button-pressed?(s e):
+  r =: script-prop(e "radius")
+  near =: fn([p] (p && ((abs(p.0 - e.pos.0) < r) && (abs(p.2 - e.pos.2) < r) && (abs(p.1 - e.pos.1) < 1.4))))
+  cubes =: map(fn([c] get(phys-body(s c.id) "pos")) scene-find(s "cube"))
+  =>: boolean(near(get(s "player-pos")) || some(near cubes))
+defn button-update(s e in):
+  pressed =: button-pressed?(s e)
+  was =: boolean(get-in(s ["buttons" e.id]))
+  s =: assoc-in(s ["buttons" e.id] pressed)
+  =>: if((pressed == was) s script-emit(s e.id if(pressed "opened" "closed")))
+
+defn mover-spawn(s e in): assoc-in(s ["movers" e.id] hash-map("home" e.pos "t" script-prop(e "phase")))
+defn mover-update(s e in):
+  m =: get-in(s ["movers" e.id])
+  if m:
+    then:
+      t =: get(m "t") + (in.dt * script-prop(e "speed"))
+      axis =: vnorm(script-prop(e "axis"))
+      span =: script-prop(e "span")
+      off =: det-sin(t) * span
+      vel =: vscale(axis ((det-cos(t) * span) * script-prop(e "speed")))
+      pos =: vadd(get(m "home") vscale(axis off))
+      s =: assoc-in(s ["movers" e.id "t"] t)
+      s =: assoc-in(s ["entities" e.id "pos"] pos)
+      =>: fx(s phys-set(e.id hash-map("pos" pos "vel" vel)))
+    else: s
+
+# A turret shoots the player on sight, on its period. Cover and
+# portals are the defence; there is no line-of-sight test (documented
+# limit), range and period are props to tune in the inspector.
+defn turret-update(s e in):
+  cool =: max(0 (get-in(s ["turrets" e.id] 0) - in.dt))
+  p =: get(s "player-pos")
+  dist =: if(p vlen(vsub(p e.pos)) 999)
+  fires =: (p && (dist < script-prop(e "range")) && (cool <= 0) && (get(s "health") > 0))
+  s =: assoc-in(s ["turrets" e.id] if(fires script-prop(e "period") cool))
+  if fires:
+    then:
+      s =: assoc(s "health" (get(s "health") - script-prop(e "damage")) "message" "Turret hit!" "shot" hash-map("from" vadd(e.pos [0 0.5 0]) "to" p "t" 0.12))
+      =>: s
+    else: s
+
+defn hazard-update(s e in):
+  p =: get(s "player-pos")
+  size =: get(e "scale" [1 1 1])
+  inside =: (p && (abs(p.0 - e.pos.0) < (size.0 / 2)) && (abs(p.2 - e.pos.2) < (size.2 / 2)) && (abs(p.1 - e.pos.1) < 1.2))
+  =>: if(inside assoc(s "health" (get(s "health") - script-prop(e "damage")) "message" "Hazard!") s)
+
+entity-scripts =: hash-map(
+  "player" hash-map("props" hash-map(
+    "yaw" hash-map("type" "number" "default" 0 "min" -3.2 "max" 3.2 "step" 0.1)
+    "speed" hash-map("type" "number" "default" 4.6 "min" 1 "max" 10 "step" 0.1)
+    "jump" hash-map("type" "number" "default" 6.2 "min" 1 "max" 12 "step" 0.1)))
+  "portal-surface" hash-map("props" hash-map(
+    "label" hash-map("type" "string" "default" "Panel")
+    "normal" hash-map("type" "vector" "default" [0 0 1])))
+  "portal" hash-map("props" hash-map(
+    "color" hash-map("type" "string" "default" "blue" "options" ["blue" "orange"])
+    "normal" hash-map("type" "vector" "default" [0 0 1])))
+  "cube" hash-map("props" hash-map("label" hash-map("type" "string" "default" "Cube")))
+  "button" hash-map(
+    "props" hash-map(
+      "label" hash-map("type" "string" "default" "Button")
+      "radius" hash-map("type" "number" "default" 0.95 "min" 0.3 "max" 2 "step" 0.05))
+    "signals" ["opened" "closed"]
+    "update" button-update)
+  "door" hash-map(
+    "props" hash-map(
+      "label" hash-map("type" "string" "default" "Door")
+      "speed" hash-map("type" "number" "default" 2.2 "min" 0.2 "max" 6 "step" 0.1)
+      "lift" hash-map("type" "number" "default" 2.45 "min" 0.5 "max" 5 "step" 0.05))
+    "spawn" door-spawn "update" door-update
+    "on" hash-map("opened" door-open "closed" door-close))
+  "exit" hash-map("props" hash-map("label" hash-map("type" "string" "default" "Exit")))
+  "mover" hash-map(
+    "props" hash-map(
+      "label" hash-map("type" "string" "default" "Platform")
+      "axis" hash-map("type" "vector" "default" [0 0 1])
+      "span" hash-map("type" "number" "default" 3 "min" 0 "max" 10 "step" 0.25)
+      "speed" hash-map("type" "number" "default" 0.6 "min" 0.05 "max" 3 "step" 0.05)
+      "phase" hash-map("type" "number" "default" 0 "min" 0 "max" 6.3 "step" 0.1))
+    "spawn" mover-spawn "update" mover-update)
+  "turret" hash-map(
+    "props" hash-map(
+      "label" hash-map("type" "string" "default" "Turret")
+      "range" hash-map("type" "number" "default" 12 "min" 2 "max" 30 "step" 0.5)
+      "period" hash-map("type" "number" "default" 1.2 "min" 0.3 "max" 5 "step" 0.1)
+      "damage" hash-map("type" "number" "default" 34 "min" 1 "max" 100 "step" 1))
+    "update" turret-update)
+  "hazard" hash-map(
+    "props" hash-map("damage" hash-map("type" "number" "default" 100 "min" 1 "max" 100 "step" 1))
+    "update" hazard-update)
+  "sign" hash-map("props" hash-map("text" hash-map("type" "string" "default" ""))))
+
+# ---- level loading
+
+defn level-name(n): str("level" if((n < 10) "0" "") n)
+
+defn scene-portals(s):
+  ps =: scene-find(s "portal")
+  one =: fn([color] first(filter(fn([e] (script-prop(e "color") == color)) ps)))
+  mk =: fn([e] if(e hash-map("pos" e.pos "normal" vnorm(script-prop(e "normal"))) nil))
+  =>: hash-map("blue" mk(one("blue")) "orange" mk(one("orange")))
+
+defn start-level(s n):
+  n =: clampv(n 1 10)
+  name =: level-name(n)
+  old =: if(get(s "scene-name") engine-split(scene-despawn(s get(s "scene-name"))) vector(s vector()))
+  file =: scene-file(old.0 name)
+  spawned =: engine-split(scene-spawn(old.0 file))
+  synced =: engine-split(script-sync(script-init(spawned.0)))
+  player =: scene-entity(synced.0 "player")
+  yaw =: if(player script-prop(player "yaw") 0)
+  s2 =: assoc(synced.0
+    "level" n "scene-name" name "yaw" yaw "pitch" 0 "vel" [0 0 0]
+    "health" 100 "held" nil "portals" scene-portals(synced.0)
+    "doors" {} "buttons" {} "movers" {} "turrets" {} "cool" {}
+    "message" "" "won" false "player-pos" if(player player.pos [0 1 0])
+    "t" get(s "t" 0))
+  # Movers/doors spawn state is (re)built by script-sync above; the
+  # resets here must not wipe it, so restore what sync produced.
+  s2 =: assoc(s2 "doors" get(synced.0 "doors" {}) "movers" get(synced.0 "movers" {}))
+  =>: apply(fx s2 scene-physics(file) concat(old.1 spawned.1 synced.1))
+
+defn edit-level(env):
+  path =: str(get-in(env ["edit" "scene"] ""))
+  hit =: first(filter(fn([n] clojure::string/includes?(path level-name(n))) range(1 11)))
+  =>: (hit || 1)
+
+defn init(env):
+  s =: hash-map("scenes" env.scenes "prefabs" env.prefabs
+    "animations" env.animations "tilesets" env.tilesets "t" 0 "level" 1)
+  start-level: s edit-level(env)
+
+# ---- portal placement
+
+defn entity-size(e):
+  body =: get(e "body")
+  =>: (get(body "size") || get(e "scale") || [1 1 1])
+
+defn solid?(e):
+  body =: get(e "body")
+  =>: boolean(body && not(get(body "sensor")) && not(some(fn([t] ((t == "player") || (t == "cube"))) get(e "tags" []))))
+
+defn ray-hit(s origin dir):
+  ray =: ray3(origin dir)
+  hits =: for([e vals(get(s "entities" {})) :when solid?(e)
+               :let [t ray3-box(ray box3(e.pos entity-size(e)))] :when (t && (t > 0.2))]
+            hash-map("t" t "e" e "point" ray3-at(ray t)))
+  =>: first(sort-by(fn([h] get(h "t")) hits))
+
+defn extent-along(size axis):
+  =>: ((abs(axis.0) * size.0) + (abs(axis.1) * size.1) + (abs(axis.2) * size.2)) / 2
+
+# Place a portal of `color` where the player looks. Only white
+# portalable panels take one; anything else in the way blocks it.
+defn try-place-portal(s color):
+  eye =: vadd(get(s "player-pos") [0 0.65 0])
+  dir =: forward-of(get(s "yaw") get(s "pitch"))
+  hit =: ray-hit(s eye dir)
+  if not(hit):
+    then: assoc(s "message" "No surface in range" "flash" hash-map("ok" false "t" 0.4))
+    else:
+      e =: get(hit "e")
+      if not(some(fn([t] (t == "portalable")) get(e "tags" []))):
+        then: assoc(s "message" "That surface cannot hold a portal" "flash" hash-map("ok" false "t" 0.4))
+        else:
+          n =: vnorm(script-prop(e "normal"))
+          basis =: portal-basis(n)
+          size =: entity-size(e)
+          rel =: vsub(get(hit "point") e.pos)
+          max-r =: max(0 (extent-along(size basis.0) - 0.58))
+          max-u =: max(0 (extent-along(size basis.1) - 1.02))
+          cr =: clampv(vdot(rel basis.0) (0 - max-r) max-r)
+          cu =: clampv(vdot(rel basis.1) (0 - max-u) max-u)
+          pos =: vadd(e.pos vadd(vscale(basis.0 cr) vadd(vscale(basis.1 cu) vscale(n ((extent-along size n) + 0.07)))))
+          other =: get-in(s ["portals" if((color == "blue") "orange" "blue")])
+          if (other && (vlen(vsub(pos get(other "pos"))) < 1.3)):
+            then: assoc(s "message" "Too close to the other portal" "flash" hash-map("ok" false "t" 0.4))
+            else: assoc-in(assoc(s "message" "" "flash" hash-map("ok" true "t" 0.4)) ["portals" color] hash-map("pos" pos "normal" n))
+
+# ---- teleporting
+
+defn through-portal?(p v portal):
+  basis =: portal-basis(get(portal "normal"))
+  rel =: vsub(p get(portal "pos"))
+  ex =: vdot(rel basis.0) / 0.62
+  ey =: vdot(rel basis.1) / 1.05
+  plane =: vdot(rel basis.2)
+  =>: boolean((((ex * ex) + (ey * ey)) < 1) && (plane > -0.15) && (plane < 0.5) && (vdot(v basis.2) < -0.4))
+
+defn exit-velocity(from to v):
+  out =: portal-transform-vec(from to v)
+  n =: get(to "normal")
+  along =: vdot(out n)
+  =>: if((along < 2.6) vadd(out vscale(n (2.6 - along))) out)
+
+# Returns [state effects] after checking one body (player or cube).
+defn teleport-body(s id p v):
+  blue =: get-in(s ["portals" "blue"])
+  orange =: get-in(s ["portals" "orange"])
+  cool =: get-in(s ["cool" id] 0)
+  if (blue && orange && (cool <= 0)):
+    then:
+      pair =: if(through-portal?(p v blue) vector(blue orange)
+        if(through-portal?(p v orange) vector(orange blue) nil))
+      if pair:
+        then:
+          from =: pair.0
+          to =: pair.1
+          landed =: vadd(portal-transform-point(from to p) vscale(get(to "normal") 0.55))
+          vel =: exit-velocity(from to v)
+          s =: assoc-in(s ["cool" id] 0.35)
+          if (id == "player"):
+            then:
+              yp =: yaw-pitch-of(portal-transform-vec(from to forward-of(get(s "yaw") get(s "pitch"))))
+              s =: assoc(s "yaw" yp.0 "pitch" yp.1 "vel" vel "player-pos" landed)
+              =>: vector(s vector(phys-set("player" hash-map("pos" landed))))
+            else:
+              =>: vector(s vector(phys-set(id hash-map("pos" landed "vel" vel "spin" [0 0 0]))))
+        else: vector(s vector())
+    else: vector(s vector())
+
+defn teleport-all(s):
+  p =: get(s "player-pos")
+  r =: teleport-body(s "player" p get(s "vel"))
+  s =: r.0
+  fxlist =: r.1
+  cubes =: scene-find(s "cube")
+  =>: reduce(teleport-cube-step vector(s fxlist) cubes)
+
+defn teleport-cube-step(acc c):
+  b =: phys-body(acc.0 c.id)
+  if (b && not((get(acc.0 "held") == c.id))):
+    then:
+      rr =: teleport-body(acc.0 c.id get(b "pos") get(b "vel"))
+      =>: vector(rr.0 vec(concat(acc.1 rr.1)))
+    else: acc
+
+# ---- player
+
+defn axis(in neg pos):
+  k =: get(in "keys")
+  =>: (if(get(k pos) 1 0) - if(get(k neg) 1 0))
+
+defn player-step(s in):
+  player =: scene-entity(s "player")
+  speed =: if(player script-prop(player "speed") 4.6)
+  jump =: if(player script-prop(player "jump") 6.2)
+  ground =: phys-grounded?(s "player")
+  yaw =: get(s "yaw")
+  fwd =: vector(clojure::math/sin(yaw) 0 (0 - clojure::math/cos(yaw)))
+  right =: vector(clojure::math/cos(yaw) 0 clojure::math/sin(yaw))
+  wish =: vnorm(vadd(vscale(fwd axis(in "s" "w")) vscale(right axis(in "a" "d"))))
+  vel =: get(s "vel")
+  horiz =: vector(vel.0 0 vel.2)
+  horiz =: if(ground
+    vscale(wish speed)
+    vadd(horiz vscale(wish ((speed * 0.55) * in.dt))))
+  # Air drag only above walking speed, so flings keep their momentum.
+  hs =: vlen(horiz)
+  horiz =: if(((not ground) && (hs > speed) && ((vlen wish) < 0.1)) vscale(horiz max(0.985 (1 - (0.12 * in.dt)))) horiz)
+  vy =: vel.1 - (12.5 * in.dt)
+  vy =: if((ground && (vy < 0)) -1.2 vy)
+  vy =: if((ground && get-in(in ["pressed" "space"])) jump vy)
+  vel =: vector(horiz.0 vy horiz.2)
+  s =: assoc(s "vel" vel)
+  =>: vector(s vector(phys-move("player" vscale(vel in.dt) hash-map("push" 2 "ride" true))))
+
+defn pickup-step(s in):
+  if not(get-in(in ["pressed" "e"])):
+    then: vector(s vector())
+    else:
+      held =: get(s "held")
+      if held:
+        then:
+          dir =: forward-of(get(s "yaw") get(s "pitch"))
+          =>: vector(assoc(s "held" nil "message" "")
+            vector(phys-set(held hash-map("vel" vadd(vscale(dir 2.2) [0 1 0]) "gravity-scale" 1))))
+        else:
+          p =: get(s "player-pos")
+          near =: first(sort-by(fn([c] vlen(vsub(get(phys-body(s c.id) "pos" [0 -99 0]) p)))
+            filter(fn([c] (phys-body(s c.id) && (vlen(vsub(get(phys-body(s c.id) "pos") p)) < 2.4))) scene-find(s "cube"))))
+          if near:
+            then: vector(assoc(s "held" near.id "message" "Cube held - E drops it")
+              vector(phys-set(near.id hash-map("gravity-scale" 0 "vel" [0 0 0] "spin" [0 0 0]))))
+            else: vector(s vector())
+
+defn held-step(s):
+  held =: get(s "held")
+  if held:
+    then:
+      eye =: vadd(get(s "player-pos") [0 0.65 0])
+      at =: vadd(eye vscale(forward-of(get(s "yaw") get(s "pitch")) 1.5))
+      =>: vector(s vector(phys-set(held hash-map("pos" at "vel" [0 0 0] "spin" [0 0 0]))))
+    else: vector(s vector())
+
+defn exit-reached?(s):
+  exit =: scene-entity(s "exit")
+  p =: get(s "player-pos")
+  =>: boolean(exit && p && (vlen(vsub(p exit.pos)) < 1.15))
+
+defn level-key(in):
+  hit =: first(filter(fn([n] get-in(in ["pressed" str(mod(n 10))])) range(1 11)))
+  =>: hit
+
+# Mouse look + portal firing, with or without pointer lock.
+# Locked: motion looks, clicks fire at once. Unlocked (lock refused
+# or not yet granted): press starts a drag and asks for the lock;
+# dragging past a few pixels looks around, releasing without
+# dragging is a click and fires. Returns [state effects fire-color].
+defn mouse-step(s in):
+  delta =: mouse-delta(in)
+  locked =: mouse-locked?(in)
+  pressed-color =: if(get-in(in ["pressed" "mouse-left"]) "blue"
+    if(get-in(in ["pressed" "mouse-right"]) "orange" nil))
+  drag =: if((not(locked) && pressed-color)
+    hash-map("button" if((pressed-color == "blue") "mouse-left" "mouse-right")
+      "color" pressed-color "moved" 0)
+    get(s "drag"))
+  effects =: if((not(locked) && pressed-color) vector(input-cursor("lock")) vector())
+  moved =: if(drag ((get(drag "moved") + abs(delta.0)) + abs(delta.1)) 0)
+  drag =: if(drag assoc(drag "moved" moved) nil)
+  looking =: boolean(locked || (drag && (moved > 6)))
+  look =: if(looking delta [0 0])
+  yaw =: (get(s "yaw") + (look.0 * 0.0026)) + (axis(in "left" "right") * 1.9 * in.dt)
+  pitch =: clampv(((get(s "pitch") - (look.1 * 0.0026)) + (axis(in "down" "up") * 1.4 * in.dt)) -1.45 1.45)
+  s =: assoc(s "yaw" yaw "pitch" pitch "drag" drag)
+  released =: boolean(drag && (get-in(in ["released" get(drag "button")])
+    || not(get-in(in ["keys" get(drag "button")]))))
+  fire =: if((locked && get-in(in ["pressed" "mouse-left"])) "blue"
+    if((locked && get-in(in ["pressed" "mouse-right"])) "orange"
+      if((released && (get(drag "moved") <= 6)) get(drag "color") nil)))
+  s =: if(released assoc(s "drag" nil) s)
+  =>: vector(s effects fire)
+
+defn update(s in):
+  s =: phys-sync(s in)
+  s =: assoc(s "t" (get(s "t" 0) + in.dt))
+  body =: phys-body(s "player")
+  s =: if((body && get(body "pos")) assoc(s "player-pos" get(body "pos")) s)
+  shot =: get(s "shot")
+  s =: if(shot assoc(s "shot" if((get(shot "t") > in.dt) assoc(shot "t" (get(shot "t") - in.dt)) nil)) s)
+  flash =: get(s "flash")
+  s =: if(flash assoc(s "flash" if((get(flash "t") > in.dt) assoc(flash "t" (get(flash "t") - in.dt)) nil)) s)
+  s =: assoc(s "cool" into({} map(fn([kv] vector(kv.0 max(0 (kv.1 - in.dt)))) get(s "cool" {}))))
+  # Level controls first: they replace the whole scene.
+  lk =: level-key(in)
+  if (lk || get-in(in ["pressed" "r"]) || get-in(in ["pressed" "n"]) || get-in(in ["pressed" "p"])):
+    then:
+      target =: if(lk lk
+        if(get-in(in ["pressed" "n"]) min(10 (get(s "level") + 1))
+          if(get-in(in ["pressed" "p"]) max(1 (get(s "level") - 1)) get(s "level"))))
+      start-level: s target
+    else:
+      # Mouse look + firing (locked or drag/click fallback).
+      ms =: mouse-step(s in)
+      s =: ms.0
+      effects =: ms.1
+      s =: if(ms.2 try-place-portal(s ms.2) s)
+      s =: if(get-in(in ["pressed" "f"]) try-place-portal(s "blue") s)
+      s =: if(get-in(in ["pressed" "g"]) try-place-portal(s "orange") s)
+      s =: if(get-in(in ["pressed" "v"])
+        assoc(s "portal-debug" not(get(s "portal-debug"))) s)
+      # Scripts (buttons, doors, movers, turrets, hazards), then the
+      # player, pickups, portals - effects accumulate in order.
+      stepped =: engine-split(script-step(s in))
+      s =: stepped.0
+      effects =: vec(concat(effects stepped.1))
+      r =: pickup-step(s in)
+      s =: r.0
+      effects =: vec(concat(effects r.1))
+      r =: teleport-all(s)
+      s =: r.0
+      effects =: vec(concat(effects r.1))
+      r =: player-step(s in)
+      s =: r.0
+      effects =: vec(concat(effects r.1))
+      r =: held-step(s)
+      s =: r.0
+      effects =: vec(concat(effects r.1))
+      if (get(s "health") <= 0):
+        then:
+          =>: start-level(assoc(s "message" "You died - level reset") get(s "level"))
+        else:
+          if exit-reached?(s):
+            then:
+              if (get(s "level") >= 10):
+                then: apply(fx assoc(s "won" true "message" "All 10 levels complete!") effects)
+                else:
+                  loaded =: engine-split(start-level(s (get(s "level") + 1)))
+                  =>: apply(fx loaded.0 concat(effects loaded.1))
+            else: apply(fx s effects)
+
+# ---- view
+
+# Screen-space sample of the other portal's rendered view. The
+# group image is clear (alpha 0) where the virtual camera saw no
+# geometry, so mix over an opaque sky colour and force alpha 1:
+# without this the disc is see-through to the wall behind it and
+# the portal looks like a flat tinted hole, not a window.
+defshader portal-view(uv color):
+  c =: sample(xy / size)
+  sky =: vec3(0.35 0.55 0.75)
+  =>: vec4(mix(sky (c.rgb / max(c.a 0.001)) c.a) 1)
+
+defn eye-of(s): vadd(get(s "player-pos" [0 1 0]) [0 0.65 0])
+defn cam-of(s):
+  eye =: eye-of(s)
+  =>: assoc(cam3(eye vadd(eye forward-of(get(s "yaw") get(s "pitch")))) "fov" 72)
+
+defn world-commands(s):
+  drawn =: filter(fn([c] not((get(c "id") == "player"))) scene-draw(s))
+  =>: vec(concat(vector(hash-map("light3d" hash-map("dir" [0.35 -1 0.25] "ambient" 0.5))) drawn))
+
+defn portal-matrix(portal w h lift):
+  basis =: portal-basis(get(portal "normal"))
+  pos =: vadd(get(portal "pos") vscale(basis.2 lift))
+  col =: fn([v] vector(v.0 v.1 v.2 0))
+  =>: vec(concat(col(vscale(basis.0 w)) col(vscale(basis.2 0.08)) col(vscale(basis.1 h)) vector(pos.0 pos.1 pos.2 1)))
+
+defn portal-disc(s color):
+  portal =: get-in(s ["portals" color])
+  other =: get-in(s ["portals" if((color == "blue") "orange" "blue")])
+  if not(portal):
+    then: vector()
+    else:
+      frame =: hash-map("mesh" "cylinder" "matrix" portal-matrix(portal 1.24 2.14 0)
+        "color" if((color == "blue") "#35a7ff" "#ff8c2e") "unlit" true)
+      inner =: if(other
+        hash-map("mesh" "cylinder" "matrix" portal-matrix(portal 1.08 1.98 0.05)
+          "texture" str("portalview-" color) "shader" "portal-view" "unlit" true)
+        hash-map("mesh" "cylinder" "matrix" portal-matrix(portal 1.08 1.98 0.05)
+          "color" "#101820" "unlit" true))
+      =>: vector(frame inner)
+
+# A flat (non-recursive) disc: frame + solid inner, no texture.
+# Inside a portal view the linked portal is drawn this way
+# (recursion depth 1); drawing the textured disc there referenced
+# the other view image before it was rendered that frame.
+defn portal-disc-flat(s color):
+  portal =: get-in(s ["portals" color])
+  if not(portal):
+    then: vector()
+    else: vector(
+      hash-map("mesh" "cylinder" "matrix" portal-matrix(portal 1.24 2.14 0)
+        "color" if((color == "blue") "#35a7ff" "#ff8c2e") "unlit" true)
+      hash-map("mesh" "cylinder" "matrix" portal-matrix(portal 1.08 1.98 0.05)
+        "color" if((color == "blue") "#0d2f4d" "#4d2708") "unlit" true))
+
+# The virtual camera for looking through `color`: the player's eye
+# and facing carried through the pair, up carried too so floor /
+# ceiling exits roll correctly. Near plane is tight so the exit
+# wall does not clip into the view when the eye is close.
+defn portal-view-cam(s color):
+  from =: get-in(s ["portals" color])
+  to =: get-in(s ["portals" if((color == "blue") "orange" "blue")])
+  if (from && to):
+    then:
+      veye =: portal-transform-point(from to eye-of(s))
+      vfwd =: portal-transform-vec(from to forward-of(get(s "yaw") get(s "pitch")))
+      vup =: portal-transform-vec(from to [0 1 0])
+      =>: assoc(cam3(veye vadd(veye vfwd)) "fov" 72 "near" 0.05 "up" vup)
+    else: nil
+
+# The view through `color`: the world rendered from the virtual
+# camera at the other portal, into an image the disc shader
+# samples screen-space, so parallax is exact as the player moves.
+# The camera command goes BEFORE the group (docs/drawing.md: a
+# group into an image uses the 3D camera given before it); the
+# main camera command after both groups restores the player's.
+# An opaque sky rect behind the 3D commands keeps the image
+# opaque where no geometry is (see the shader note).
+defn portal-view-group(s color):
+  vcam =: portal-view-cam(s color)
+  if vcam:
+    then:
+      sky =: hash-map("rect" [0 0 W H] "color" "#598cbf")
+      cmds =: vec(concat(vector(sky) world-commands(s)
+        portal-disc-flat(s if((color == "blue") "orange" "blue"))))
+      =>: vector(vcam hash-map("group" cmds "into" str("portalview-" color)))
+    else: vector()
+
+defn shot-view(s):
+  shot =: get(s "shot")
+  if shot:
+    then:
+      mid =: vscale(vadd(get(shot "from") get(shot "to")) 0.5)
+      len =: vlen(vsub(get(shot "to") get(shot "from")))
+      =>: vector(hash-map("mesh" "sphere" "pos" mid "scale" vector(0.05 0.05 len)
+        "color" "#ff4040" "unlit" true "blend" "add"))
+    else: vector()
+
+defn hud(s):
+  title =: str("Level " get(s "level") "/10 - " nth(LEVELS (get(s "level") - 1))
+    "    health " max(0 int(get(s "health"))))
+  objective =: nth(OBJECTIVES (get(s "level") - 1))
+  controls =: "drag mouse look - click L blue / R orange portal - WASD/space - E cube - R reset - N/P level"
+  flash =: get(s "flash")
+  cross-color =: if(flash if(get(flash "ok") "#37e08b" "#ff4040") "#ffffffd0")
+  cross =: hash-map("circle" vector((W / 2) (H / 2) 5) "fill" false "line" 2 "color" cross-color)
+  lines =: vector(
+    hash-map("text" title "x" 16 "y" 14 "size" 2.2 "color" "#ffffff")
+    hash-map("text" objective "x" 16 "y" 42 "size" 1.5 "color" "#bcd2ff")
+    hash-map("text" controls "x" 16 "y" (H - 26) "size" 1.3 "color" "#8fa3c8")
+    cross)
+  msg =: get(s "message" "")
+  lines =: if((count(msg) > 0)
+    conj(lines hash-map("text" msg "x" (W / 2) "y" (H - 64) "size" 1.8 "align" "center" "color" "#ffd166"))
+    lines)
+  lines =: if(get(s "portal-debug")
+    conj(lines hash-map("text" str("portal view blue cam " get(portal-view-cam(s "blue") "camera3d")
+      " -> " get(portal-view-cam(s "blue") "target") " (V hides)")
+      "x" 16 "y" 70 "size" 1.3 "color" "#37e08b"))
+    lines)
+  lines =: if(get(s "won")
+    conj(lines hash-map("text" "ALL 10 LEVELS COMPLETE - R restarts, 1..0 picks a level"
+      "x" (W / 2) "y" (H / 2) "size" 2.6 "align" "center" "color" "#37e08b"))
+    lines)
+  =>: lines
+
+defn view(s):
+  vec: concat(
+    portal-view-group(s "blue")
+    portal-view-group(s "orange")
+    vector(cam-of(s))
+    world-commands(s)
+    portal-disc(s "blue")
+    portal-disc(s "orange")
+    shot-view(s)
+    hud(s))

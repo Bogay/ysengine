@@ -1,0 +1,44 @@
+!ys-0
+# Selecting a scripted entity renders one inspector control per exported
+# prop (src/58-script.ys). Regression: a number prop's row used to crash
+# with "can't call a int (90)" - a parenthesised (if ...) before a map
+# literal is read as calling the if's value with the map.
+
+doc =::
+  entities:
+  - id: mover1
+    pos: [320, 200]
+    script: mover
+    props: {speed: 90, count: 3, on: true, label: Go, tint: '#ff0000', offset: [1, 2], mode: swing}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+schema =::
+  speed: {type: number, default: 60, min: 0, max: 300, step: 5}
+  count: {type: integer, default: 1, min: 0, max: 10, step: 1}
+  on: {type: boolean, default: false}
+  label: {type: string, default: Door}
+  tint: {type: color, default: '#ffffff'}
+  offset: {type: vector, default: [0, 0]}
+  mode: {type: string, default: slide, options: [slide, swing]}
+
+info =: hash-map("names" ["mover"] "schemas" hash-map("mover" schema) "signals" hash-map("mover" ["opened"]))
+
+s0 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+sel =: merge(s0 {"sel" "mover1" "sels" ["mover1"] "scripts-info" info})
+# A whole update and a view with the mover selected.
+stepped =: test-step(sel {})
+e =: ed-entity(sel.scene ed-doc(sel) "mover1")
+rows =: ed-script-rows(sel e)
+# Every inspector field row rendered into a fresh ui (the panel scrolls,
+# so the full view's texts don't show them all).
+fields-ui =: ed-fields(ui-new(hash-map()) sel e [900 0 280 1200])
+texts =: set(keep(\(get(_ "text")) flatten(ui-view(fields-ui))))
+
+=>: check(
+  expect("the script section has a row per prop" count(filter(\(first(_) == "sprop") rows)) 7)
+  expect("the inspector shows Script" contains?(texts "Script") true)
+  expect("and every prop's label" every?(\(contains?(texts _)) ["speed" "count" "on" "label" "tint" "offset" "mode"]) true)
+  expect("the number prop shows its value" boolean(some(\(clojure::string/includes?(str(_) "90")) texts)) true)
+  expect("the options prop shows its menu value" contains?(texts "swing") true)
+  expect("selecting it still renders the whole editor" boolean(seq(test-view(stepped))) true))

@@ -195,26 +195,41 @@ defn ed-kid-owner(s id):
 
 # The list's nodes: the doc's entities by parent, each prefab instance
 # with its children as rows that can't be dragged (their label says
-# "from <prefab>"). The filter on shows the matches flat.
+# "from <prefab>"). With the filter on, the matches keep their place in
+# the tree: their ancestors show as context and their descendants with
+# them (a matched prefab instance shows its children too), and the kind
+# marks stay.
 defn ed-tree-nodes(s ids):
   doc =: ed-doc(s)
   q =: get(s "ent-filter" "")
-  if (not(blank?(q)) || nil?(doc)):
+  if nil?(doc):
     then: mapv(\(hash-map("id" _)) ids)
     else:
       ents =: ed-entries(s.scene doc)
       pm =: ed-parents(s.scene doc)
-      items =: mapcat(fn([p] cons(hash-map("id" first(p) "parent" get(pm first(p))) map(\(assoc(_ "kid" get(second(p) "prefab"))) ed-prefab-kids(s s.scene first(p) second(p))))) ents)
+      filtering? =: not(blank?(q))
+      matches =: set(ids)
+      keep =:
+        if filtering?:
+          then: set(concat(ids ed-with-kids(s.scene doc ids) mapcat(\(ed-up(pm _)) ids)))
+          else: set(map(first ents))
+      shown =: filter(\(contains?(keep first(_))) ents)
+      items =: mapcat(partial(ed-tree-items s pm filtering? matches) shown)
       all =: set(map(\(get(_ "id")) items))
       by =: group-by(\(get(_ "parent")) items)
       # A root: no parent, or one not in the list; a cycle shows flat too.
       root? =: fn([it] (nil?(get(it "parent")) || not(contains?(all get(it "parent"))) || some(\(_ == get(it "id")) ed-up(pm get(it "id")))))
       =>: mapv(partial(ed-tree-node by 0) filter(root? items))
 
+# One entity's list item, with its prefab children when they show.
+defn ed-tree-items(s pm filtering? matches p):
+  kids =: if((not(filtering?) || contains?(matches first(p))) ed-prefab-kids(s s.scene first(p) second(p)) vector())
+  =>: cons(hash-map("id" first(p) "parent" get(pm first(p)) "kind" ed-tree-kind(ed-merged(get(s "prefabs" {}) second(p)))) map(\(assoc(_ "kid" get(second(p) "prefab"))) kids))
+
 defn ed-tree-node(by depth it):
   id =: get(it "id")
   kids =: if((depth < 64) get(by id []) [])
-  label =: if(get(it "kid") str(last(clojure::string/split(id /\//)) "  (" get(it "kid") ")") id)
+  label =: if(get(it "kid") str(last(clojure::string/split(id /\//)) "  (" get(it "kid") ")") str(id get(it "kind" "")))
   node =: hash-map("id" id "label" label)
   =>: if(seq(kids) assoc(node "children" mapv(partial(ed-tree-node by inc(depth)) remove(\(get(_ "id") == id) kids))) node)
 
@@ -260,3 +275,9 @@ defn ed-tree-rows(s ui):
 defn ed-tree-select(s ids):
   own =: mapv(\(ed-kid-owner(s _) || _) ids)
   =>: ed-list-select(s vec(distinct(own)))
+
+# The row's kind marks: 3D, a body, a script (Godot's node icons, as text).
+defn ed-tree-kind(e):
+  marks =: vector(if(ed-pos3?(get(e "pos")) "3D" nil) if(get(e "body") "body" nil) if(get(e "script") str("script:" get(e "script")) nil))
+  marks =: filter(identity marks)
+  =>: if(seq(marks) str("  [" clojure::string/join(" " marks) "]") "")

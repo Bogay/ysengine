@@ -270,6 +270,10 @@ pub fn mesh_info_of(rig: Option<&crate::mesh::rig::Rig>, bounds: ([f32; 3], [f32
 /// find meshes by their rest bounds. `read` gives `assets/<file>`.
 pub struct MeshFiles<'a> {
     read: Box<AssetRead<'a>>,
+    /// Hosted games' folders by id: a scoped name (`scope_prefix(id)` +
+    /// name, what a `host-asset` mesh question becomes) reads from that
+    /// game's `assets/`, as the GPU renderer's mounts do.
+    mounts: Vec<(String, std::path::PathBuf)>,
     meshes: Vec<(String, Result<MeshFile, String>)>,
 }
 
@@ -280,7 +284,15 @@ pub(super) type MeshFile = (([f32; 3], [f32; 3]), Option<crate::mesh::rig::Rig>)
 
 impl<'a> MeshFiles<'a> {
     pub fn new(read: impl FnMut(&str) -> Result<Option<Vec<u8>>, String> + 'a) -> MeshFiles<'a> {
-        MeshFiles { read: Box::new(read), meshes: Vec::new() }
+        MeshFiles { read: Box::new(read), mounts: Vec::new(), meshes: Vec::new() }
+    }
+
+    /// The meshes of the game in folder `dir`, from its `assets/`, plus
+    /// the hosted games in `mounts` (id, folder) for scoped names.
+    pub fn of_dir_with_mounts(dir: &std::path::Path, mounts: Vec<(String, std::path::PathBuf)>) -> MeshFiles<'static> {
+        let mut files = MeshFiles::of_dir(dir);
+        files.mounts = mounts;
+        files
     }
 
     /// The meshes of the game in folder `dir`, from its `assets/`.
@@ -290,6 +302,24 @@ impl<'a> MeshFiles<'a> {
             let path = assets.join(f);
             std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
         })
+    }
+
+    /// The mesh named `name`, scoped or not, loaded from its game's files.
+    fn load(&mut self, name: &str) -> Result<(crate::mesh::MeshData, Option<crate::mesh::rig::Rig>), String> {
+        use super::mesh_geometry::{load_message, load_named};
+        match super::unscope(name) {
+            Some((id, bare)) => match self.mounts.iter().find(|(m, _)| m == id).map(|(_, d)| d.join("assets")) {
+                Some(assets) => load_named(bare, &mut |f: &str| {
+                    let path = assets.join(f);
+                    std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
+                })
+                .map_err(load_message),
+                // Not mounted: a built-in mesh still answers; a file mesh
+                // says whose it is instead of reading the wrong folder.
+                None => load_named(bare, &mut |_: &str| Err(format!("no hosted game {id:?} here to read mesh {bare:?} from"))).map_err(load_message),
+            },
+            None => load_named(name, &mut |f: &str| (self.read)(f)).map_err(load_message),
+        }
     }
 
     fn loaded(&self, mesh: u32) -> Result<&MeshFile, String> {
@@ -308,8 +338,7 @@ impl Textures for MeshFiles<'_> {
         if let Some(i) = self.meshes.iter().position(|m| m.0 == name) {
             return self.meshes[i].1.as_ref().map(|_| i as u32).map_err(Clone::clone);
         }
-        let r = super::mesh_geometry::load_named(name, &mut |f: &str| (self.read)(f)).map(|(m, rig)| (m.bounds(), rig));
-        let r = r.map_err(super::mesh_geometry::load_message);
+        let r = self.load(name).map(|(m, rig)| (m.bounds(), rig));
         self.meshes.push((name.to_string(), r));
         let i = self.meshes.len() - 1;
         self.meshes[i].1.as_ref().map(|_| i as u32).map_err(Clone::clone)
@@ -336,10 +365,16 @@ impl Textures for MeshFiles<'_> {
     fn mesh_info(&mut self, ask: &Value) -> Result<Value, String> {
         let name = ask.get("mesh").and_then(Value::as_str).ok_or("pick mesh needs mesh: name")?;
         let id = self.mesh(name)?;
+        // The geometry reloads the mesh by name (scoped names included),
+        // when the ask wants it; `add` decides whether to use it (an
+        // animated ask poses from the rig instead).
+        let rest = match ask.get("geometry") {
+            Some(Value::Bool(true)) => Some(self.load(name).map(|m| m.0)),
+            _ => None,
+        };
         let (bounds, rig) = self.meshes[id as usize].1.as_ref().map_err(Clone::clone)?;
         let mut out = mesh_info_of(rig.as_ref(), *bounds, ask)?;
-        let (read, g) = (&mut self.read, super::mesh_geometry::load_named);
-        super::mesh_geometry::add(&mut out, ask, rig.as_ref(), || g(name, &mut |f: &str| read(f)).map(|m| m.0).map_err(super::mesh_geometry::load_message))?;
+        super::mesh_geometry::add(&mut out, ask, rig.as_ref(), || rest.expect("geometry asked, mesh loaded"))?;
         Ok(out)
     }
 }

@@ -1,0 +1,8 @@
+# First-person player start. Move it in the editor to change spawn;
+# props yaw is the facing in radians (0 looks toward -z).
+scale: [0.7, 1.7, 0.7]
+look: {mesh: capsule, color: '#ff8c42'}
+body: {type: character, shape: capsule, radius: 0.35, height: 1.7}
+script: player
+props: {yaw: 0, speed: 4.6, jump: 6.2}
+tags: [player]

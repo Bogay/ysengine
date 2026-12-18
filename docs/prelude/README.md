@@ -77,6 +77,7 @@ client.
 | chase, flee, arrive, keep apart, wander | `steer-seek`, `steer-flee`, `steer-arrive`, `steer-separate`, `steer-wander` | [move](move.md) |
 | move along a curve or a path by distance | `curve-*` | [curve](curve.md) |
 | rigid bodies and a platformer character | `phys-*` | [physics](physics.md) |
+| attach behaviour to scene entities (Godot-style scripts) | `entity-scripts`, `script-step`, `script-emit` | [script](script.md) |
 | a 2D camera that follows, stays in bounds and shakes | `camera-step`, `camera-shake`, `camera-mouse` | [camera](camera.md) |
 | pan and zoom a canvas, map or editor with the mouse | `camera-pan-zoom`, `camera-zoom-at` | [camera](camera.md#pan-and-zoom) |
 | a 3D camera, vectors and collision | `cam3`, `v3-*` | [3d](3d.md) |
@@ -156,7 +157,7 @@ client.
 [core](core.md) · [coll](coll.md) · [math](math.md) · [det](det.md) · [ease](ease.md) ·
 [fmt](fmt.md) · [collide](collide.md) · [geom](geom.md) · [curve](curve.md) · [rng](rng.md) ·
 [noise](noise.md) · [move](move.md) · [input](input.md) · [pick](pick.md) ·
-[physics](physics.md) · [timer](timer.md) · [events](events.md) · [fsm](fsm.md) ·
+[physics](physics.md) · [script](script.md) · [timer](timer.md) · [events](events.md) · [fsm](fsm.md) ·
 [scene](scene.md) · [ik](ik.md) · [color](color.md) · [particle](particle.md) ·
 [particle-file](particle-file.md) · [juice](juice.md) · [grid](grid.md) ·
 [tilemap](tilemap.md) (and path) · [terrain](terrain.md) · [3d](3d.md) ·

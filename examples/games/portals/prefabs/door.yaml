@@ -1,0 +1,6 @@
+scale: [1.7, 2.6, 0.25]
+look: {mesh: cube, color: '#3a6ea5'}
+body: {type: kinematic, shape: box, size: [1.7, 2.6, 0.25]}
+script: door
+props: {label: Door, speed: 2.2, lift: 2.45}
+tags: [door]

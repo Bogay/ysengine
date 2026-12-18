@@ -1,0 +1,238 @@
+!ys-0
+# Several selected in the 3D tool (src/52-3d.ys): the gizmo at their
+# centroid moves, turns and scales them all about it, a selected child
+# of a selected parent is not transformed twice, and each drag is one
+# undo step. Also: turning a parented entity (the ring about its
+# parent's up, quaternion rings under a turned parent), the asset drag
+# ghost's actual mesh/sprite commands, fly ticking, snap persistence,
+# and the entity filter keeping the tree's shape.
+
+doc =::
+  entities:
+  - {id: a, pos: [0, 0.5, 0], look: {mesh: cube}, rot: 0}
+  - {id: b, pos: [2, 0.5, 0], look: {mesh: cube}, rot: 0.5}
+  - {id: c, pos: [8, 0.5, 0], look: {mesh: cube}}
+
+fam =::
+  entities:
+  - {id: p, pos: [0, 0, 0], look: {mesh: cube}}
+  - {id: kid, parent: p, pos: [2, 0, 0], look: {mesh: cube}}
+  - {id: other, pos: [6, 0, 0], look: {mesh: cube}}
+
+cart-doc =::
+  entities:
+  - {id: cart, pos: [10, 0, 5], rot: 1.5707963267948966, look: {mesh: cube}}
+  - {id: lamp, parent: cart, pos: [1, 2, 0], rot: 0, look: {mesh: cube}}
+
+mast-doc =::
+  entities:
+  - {id: mast, pos: [0, 0, 0], rot: [0, 0, 1.5707963267948966], look: {mesh: cube}}
+  - {id: flag, parent: mast, pos: [0, 1, 0], look: {mesh: cube}}
+  - {id: tag, parent: mast, pos: [0, 2, 0], inherit: [pos], look: {mesh: cube}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+defn open(d): assoc(test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" d}}}) "tool" "3d")
+
+s0 =: open(doc)
+lay =: ed-layout(s0.screen.0 s0.screen.1)
+r =: lay.view
+defn at(s p): ed-3d-screen(ed-3d-proj(s r) p)
+defn ent(s id): ed-entity(s.scene ed-doc(s) id)
+defn pos(s id): get(ent(s id) "pos")
+defn near-v(a b): every?(fn([i] (abs(nth(a i) - nth(b i)) < 0.01)) range(count(a)))
+
+# ---- move: the x arrow drags both, offsets kept, one undo step
+sel =: merge(s0 {"sel" "b" "sels" ["a" "b"]})
+pivot =: ed-3d-pivot(sel)
+len =: ed-3d-gizmo-len(sel pivot)
+tip =: at(sel v3-add(pivot vector(len 0 0)))
+half-len =: len / 2
+mid =: at(sel v3-add(pivot vector(half-len 0 0)))
+grab =: first(ed-3d-press(sel r mid false))
+delta =: vector((tip.0 - at(sel pivot).0) (tip.1 - at(sel pivot).1))
+moved =: ed-3d-drag(grab r vector((mid.0 + delta.0) (mid.1 + delta.1)))
+moved2 =: ed-3d-drag(moved r vector((mid.0 + (2 * delta.0)) (mid.1 + (2 * delta.1))))
+undone =: assoc(moved2 "hist" undo-undo(moved2.hist))
+
+# ---- ground drag: pressing one of several keeps the selection
+ground0 =: first(ed-3d-press(sel r at(sel [0 0.5 0]) false))
+ground =: ed-3d-drag(ground0 r at(sel [2 0.5 2]))
+
+# ---- plain yaw ring: both turn about the pivot, rot stays a number
+pi =: clojure::math/PI
+rad =: len * 0.8
+defn ringat(phi):
+  x =: rad * clojure::math/cos(phi)
+  z =: rad * clojure::math/sin(phi)
+  =>: at(sel v3-add(pivot vector(x 0 z)))
+turn0 =: first(ed-3d-press(sel r ringat(pi * 0.75) false))
+turn1 =: ed-3d-drag(turn0 r ringat(pi))
+turn2 =: ed-3d-drag(turn1 r ringat(pi * 1.25))
+
+# ---- rotate ring (x): quaternion rot, positions orbit the pivot
+rotsel =: ed-3d-view-set(sel {"mode" "rotate"})
+x0 =: first(ed-3d-press(rotsel r at(rotsel v3-add(pivot vector(0 0 rad))) false))
+x1 =: ed-3d-drag(x0 r at(rotsel v3-add(pivot vector(0 0 rad))))
+neg-rad =: 0 - rad
+x2 =: ed-3d-drag(x1 r at(rotsel v3-add(pivot vector(0 neg-rad 0))))
+
+# ---- scale: centre cube scales offsets and scales; axis cube one axis
+scalesel =: ed-3d-view-set(sel {"mode" "scale"})
+uni0 =: first(ed-3d-press(scalesel r at(scalesel pivot) false))
+uni =: ed-3d-drag(uni0 r vector((at(scalesel pivot).0 + 100) at(scalesel pivot).1))
+axis0 =: first(ed-3d-press(scalesel r mid false))
+axis-scaled =: ed-3d-drag(axis0 r vector((mid.0 + delta.0) (mid.1 + delta.1)))
+
+# ---- parent and child both selected: only the parent transforms
+fam0 =: open(fam)
+famsel =: merge(fam0 {"sel" "other" "sels" ["p" "kid" "other"]})
+fampivot =: ed-3d-pivot(famsel)
+famlen =: ed-3d-gizmo-len(famsel fampivot)
+famhalf =: famlen / 2
+fammid =: at(famsel v3-add(fampivot vector(famhalf 0 0)))
+famtip =: at(famsel v3-add(fampivot vector(famlen 0 0)))
+famgrab =: first(ed-3d-press(famsel r fammid false))
+fammoved =: ed-3d-drag(famgrab r vector((fammid.0 + (famtip.0 - at(famsel fampivot).0)) (fammid.1 + (famtip.1 - at(famsel fampivot).1))))
+
+# ---- parented rotation: yaw ring about the parent's up
+cart0 =: open(cart-doc)
+cartsel =: merge(cart0 {"sel" "lamp" "sels" ["lamp"]})
+lamp-pos =: get(second(ed-3d-sel(cartsel)) "pos")
+lamplen =: ed-3d-gizmo-len(cartsel lamp-pos)
+lampframe =: ed-3d-frame(cartsel "lamp")
+defn lampring(phi):
+  x =: lamplen * 0.8 * clojure::math/cos(phi)
+  z =: lamplen * 0.8 * clojure::math/sin(phi)
+  =>: at(cartsel v3-add(lamp-pos quat-rotate(lampframe vector(x 0 z))))
+lamp0 =: first(ed-3d-press(cartsel r lampring(pi * 0.75) false))
+lamp1 =: ed-3d-drag(lamp0 r lampring(pi))
+lamp2 =: ed-3d-drag(lamp1 r lampring(pi * 1.25))
+
+# ---- a rolled parent: the drawn ring is the ring the mouse meets
+mast0 =: open(mast-doc)
+mastsel =: merge(mast0 {"sel" "flag" "sels" ["flag"]})
+flag-pos =: get(second(ed-3d-sel(mastsel)) "pos")
+flagframe =: ed-3d-frame(mastsel "flag")
+flaglen =: ed-3d-gizmo-len(mastsel flag-pos)
+defn flagring(phi):
+  x =: flaglen * 0.8 * clojure::math/cos(phi)
+  z =: flaglen * 0.8 * clojure::math/sin(phi)
+  =>: at(mastsel v3-add(flag-pos quat-rotate(flagframe vector(x 0 z))))
+flag-handle =: ed-3d-handle-at(mastsel r flagring(pi / 4))
+flag0 =: first(ed-3d-press(mastsel r flagring(pi / 4) false))
+flag1 =: ed-3d-drag(flag0 r flagring(pi / 2))
+flag2 =: ed-3d-drag(flag1 r flagring(pi * 0.75))
+tagsel =: merge(mast0 {"sel" "tag" "sels" ["tag"]})
+
+# ---- quaternion ring under a yawed parent
+cartrot =: ed-3d-view-set(cartsel {"mode" "rotate"})
+cx0 =: first(ed-3d-press(cartrot r at(cartrot v3-add(lamp-pos vector(0 0 (lamplen * 0.8)))) false))
+cx1 =: ed-3d-drag(cx0 r at(cartrot v3-add(lamp-pos vector(0 0 (lamplen * 0.8)))))
+neg-lamp-rad =: 0 - (lamplen * 0.8)
+cx2 =: ed-3d-drag(cx1 r at(cartrot v3-add(lamp-pos vector(0 neg-lamp-rad 0))))
+cx-want =: quat-norm(quat-mul(quat-mul(scene-impl-quat-conj(lampframe) quat-axis-angle([1 0 0] (pi / 2))) scene-impl-quat(get(second(ed-3d-sel(cartsel)) "rot"))))
+
+# ---- the ghost: actual mesh / billboard commands, prefab children too
+ghost-s =: merge(s0 {"tool" "assets" "prefabs" {"tank" {"look" {"mesh" "hull"} "children" {"turret" {"pos" [0 1 0] "look" {"mesh" "turret"}}}}}})
+mesh-ghost =: hash-map("pos" [1 0 2] "label" "tank" "entity" hash-map("id" "tank" "prefab" "tank" "pos" [0 0 0]))
+mesh-cmds =: ed-assets-ghost-cmds(ghost-s mesh-ghost)
+sprite-ghost =: hash-map("pos" [1 0.5 2] "label" "hero" "entity" hash-map("id" "hero" "pos" [0 0 0] "look" hash-map("sprite" "hero" "pivot" [0.5 0.5])))
+sprite-cmds =: ed-assets-ghost-cmds(ghost-s sprite-ghost)
+rect-ghost =: hash-map("pos" [1 0 2] "label" "box" "entity" hash-map("id" "box" "pos" [0 0 0] "look" hash-map("rect" [1 1])))
+overlay-s =: assoc-in(ghost-s ["tools" "assets" "ghost"] mesh-ghost)
+overlay =: ed-assets-overlay(overlay-s r)
+sprite-placed =: ed-assets-place(s0 r at(s0 [3 0 3]) fn([i] [9 9]) 0 get(sprite-ghost "entity"))
+
+# ---- fly: ticking while keys are held, shift boost, wheel speed
+fly0 =: ed-3d-fly(s0 {"keys" {"w" true} "dt" 0.016})
+fly-shift =: ed-3d-fly(s0 {"keys" {"w" true "shift" true} "dt" 0.016})
+fly-stop =: ed-3d-fly(fly0 {"keys" {} "dt" 0.016})
+fly-dist =: fn([s] v3-dist(get(ed-3d-orbit(s) "target") get(ed-3d-orbit(s0) "target")))
+fly-wheel =: ed-3d-fly-wheel(s0 -1)
+
+# ---- snap persistence
+snap-s =: assoc(s0 "prefs" {"snap3d" {"move" 0.25 "angle" 30}})
+snap-set =: ed-3d-view-set(snap-s {"snap-scale" 0.2})
+defn view3d(s c): test-update(s {"cmd" merge({"cmd" "view-3d"} c)})
+cmd-snap =: view3d(s0 {"snap-move" 0.25 "mode" "rotate"})
+cmd-bad =: view3d(s0 {"snap-move" -1})
+cmd-reply =: get(first(filter(\(get(_ "cmd-reply")) cmd-snap.1)) "cmd-reply")
+
+# ---- the filter keeps the tree's shape
+tree-doc =::
+  entities:
+  - {id: base, pos: [0, 0, 0], look: {mesh: cube}}
+  - {id: arm, parent: base, pos: [1, 0, 0]}
+  - {id: hand, parent: arm, pos: [1, 0, 0]}
+  - {id: tag, pos: [5, 5]}
+tree0 =: merge(open(tree-doc) {"tool" "select"})
+defn nodes-for(q): ed-tree-nodes(assoc(tree0 "ent-filter" q) ed-filtered-ids(assoc(tree0 "ent-filter" q) ed-entries(tree0.scene ed-doc(tree0))))
+hand-nodes =: nodes-for("hand")
+base-nodes =: nodes-for("base")
+
+len2 =: len + 2
+famlen2 =: famlen + 2
+famlen6 =: famlen + 6
+uni-x =: 1 - get(ent(uni "a") "scale")
+neg-half-pi =: 0 - (pi / 2)
+b-rot-want =: 0.5 - (pi / 2)
+
+=>: check(
+  expect("the pivot is the centroid" pivot [1.0 0.5 0.0])
+  expect("the arrow grab is the x axis" get(grab.drag "axis") 0)
+  truthy("both move along x" \(near-v(_ vector(len 0.5 0))) pos(moved "a"))
+  truthy("keeping their offset" \(near-v(_ vector(len2 0.5 0))) pos(moved "b"))
+  expect("the unselected one stays" pos(moved "c") [8 0.5 0])
+  expect("two drag steps are one undo step" count(get(moved2.hist "past")) 1)
+  expect("undo puts both back" vector(pos(undone "a") pos(undone "b")) [[0 0.5 0] [2 0.5 0]])
+  expect("ground press keeps the selection" ed-sels(ground0) ["a" "b"])
+  truthy("ground drag moves both" \(near-v(_ [2 0.5 2])) pos(ground "a"))
+  truthy("by the same delta" \(near-v(_ [4 0.5 2])) pos(ground "b"))
+  truthy("yaw ring orbits a about the pivot" \(near-v(_ [1 0.5 -1])) pos(turn2 "a"))
+  truthy("and b the other way" \(near-v(_ [1 0.5 1])) pos(turn2 "b"))
+  truthy("a's rot stays a number, turned" \(near-v(vector(_) vector(neg-half-pi))) get(ent(turn2 "a") "rot"))
+  truthy("b's rot turns by the same" \(near-v(vector(_) vector(b-rot-want))) get(ent(turn2 "b") "rot"))
+  truthy("x ring writes a quaternion" \(near-v(_ vector(0.7071 0 0 0.7071))) get(ent(x2 "a") "rot"))
+  truthy("x ring keeps a in place (offset along x)" \(near-v(_ [0 0.5 0])) pos(x2 "a"))
+  truthy("uniform scale grows the offset" \(near-v(_ vector(uni-x 0.5 0))) pos(uni "a"))
+  expect("uniform scale is one number for both" get(ent(uni "a") "scale") get(ent(uni "b") "scale"))
+  truthy("axis scale doubles a's offset" \(near-v(_ [-1 0.5 0])) pos(axis-scaled "a"))
+  truthy("and b's" \(near-v(_ [3 0.5 0])) pos(axis-scaled "b"))
+  expect("axis scale writes [x y z]" get(ent(axis-scaled "a") "scale") [2 1 1])
+  expect("the family pivot skips the child" fampivot [3.0 0.0 0.0])
+  truthy("the parent moves" \(near-v(_ vector(famlen 0 0))) pos(fammoved "p"))
+  expect("the child's local pos is untouched" pos(fammoved "kid") [2 0 0])
+  truthy("so the child moves once, with the parent" \(near-v(_ vector(famlen2 0 0))) get(ed-world(fammoved ent(fammoved "kid")) "pos"))
+  truthy("the other moves too" \(near-v(_ vector(famlen6 0 0))) pos(fammoved "other"))
+  truthy("a yawed parent's child turns its own yaw" \(near-v(vector(_) vector(neg-half-pi))) get(ent(lamp2 "lamp") "rot"))
+  expect("and keeps its local pos" pos(lamp2 "lamp") [1 2 0])
+  expect("the rolled parent's ring is hit where drawn" flag-handle {"ring" 1})
+  truthy("and turns the child's yaw" \(near-v(vector(_) vector(neg-half-pi))) get(ent(flag2 "flag") "rot"))
+  expect("keeping its local pos" pos(flag2 "flag") [0 1 0])
+  expect("inherit without rot, the frame is flat" ed-3d-frame(tagsel "tag") [0 0 0 1])
+  truthy("quaternion ring under a yawed parent" \(near-v(_ cx-want)) get(ent(cx2 "lamp") "rot"))
+  expect("and keeps its local pos" pos(cx2 "lamp") [1 2 0])
+  expect("the ghost is the prefab's meshes" mapv(\(get(_ "mesh")) mesh-cmds) ["game:hull" "game:turret"])
+  expect("translucent" mapv(\(get(_ "color")) mesh-cmds) [ED-GHOST-COLOR ED-GHOST-COLOR])
+  expect("the child ghost sits on the parent" get(second(mesh-cmds) "pos") [1 1 2])
+  expect("a sprite ghost is a billboard" get(first(sprite-cmds) "billboard") "game:hero")
+  expect("a rect look has no ghost command" ed-assets-ghost-cmds(ghost-s rect-ghost) [])
+  expect("the overlay draws the ghost mesh" boolean(clojure::string/includes?(str(overlay) "game:hull")) true)
+  expect("through the orbit camera" boolean(clojure::string/includes?(str(overlay) "camera3d")) true)
+  truthy("a sprite drop lands in the 3D scene" \(near-v(_ [3 0.5 3])) get(sprite-placed "pos"))
+  expect("fly ticks while a key is held" ed-3d-ticking?(fly0) true)
+  expect("and stops when let go" ed-3d-ticking?(fly-stop) false)
+  truthy("shift flies four times as fast" \(near-v(vector(_) vector(4 * fly-dist(fly0)))) fly-dist(fly-shift))
+  expect("the wheel sets fly speed" get(ed-tool-state(fly-wheel) "fly-speed") 1.25)
+  expect("snap steps come from the prefs" vector(get(ed-3d-view(snap-s) "snap-move") get(ed-3d-view(snap-s) "snap-angle")) [0.25 30])
+  expect("setting one writes the prefs" get-in(snap-set ["prefs" "snap3d"]) {"move" 0.25 "angle" 30 "scale" 0.2})
+  expect("grid prefs default" vector(ed-prefs-snap({}) ed-prefs-grid({}) ed-prefs-grid({"grid" 16})) [false 8 16])
+  expect("prefs save when they change" ed-prefs-save-fx({} {"snap" true} []) [{"save" {"snap" true} "slot" "editor"}])
+  expect("view-3d sets snap and mode" vector(get(cmd-reply "snap-move") get(cmd-reply "mode")) [0.25 "rotate"])
+  expect("and saves the prefs" boolean(some(\(get(_ "slot") == "editor") cmd-snap.1)) true)
+  expect("a bad snap step is refused" get(get(first(filter(\(get(_ "cmd-reply")) cmd-bad.1)) "cmd-reply") "ok") false)
+  expect("filtering a leaf keeps its ancestors" mapv(\(get(_ "id")) hand-nodes) ["base"])
+  expect("nested as in the tree" get-in(first(hand-nodes) ["children" 0 "children" 0 "id"]) "hand")
+  expect("filtering a parent keeps its subtree" get-in(first(base-nodes) ["children" 0 "children" 0 "id"]) "hand")
+  expect("kind marks stay while filtering" get(first(base-nodes) "label") "base  [3D]"))

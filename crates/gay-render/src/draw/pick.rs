@@ -262,7 +262,7 @@ pub fn pick_view_with<'v, N: Node<'v>>(
     let (asks, picks): (Vec<&Value>, Vec<&Value>) = picks.iter().partition(|e| is_particle_ask(e) || is_mesh_ask(e));
     let mut asked = serde_json::Map::new();
     for e in asks {
-        let answer = if is_mesh_ask(e) { mesh_answer(textures, e) } else { particle_answer(textures, e, hosted) };
+        let answer = if is_mesh_ask(e) { mesh_answer(textures, e, hosted) } else { particle_answer(textures, e, hosted) };
         asked.insert(pick_tag(e), answer);
     }
     let (through, plain): (Vec<&Value>, Vec<&Value>) =
@@ -355,10 +355,19 @@ pub fn is_mesh_ask(e: &Value) -> bool {
 }
 
 /// The answer to a mesh question, or `{"error" why}` (also while the file
-/// is still loading in the browser: ask again).
-pub(super) fn mesh_answer(textures: &mut dyn Textures, e: &Value) -> Value {
-    let r = match e.get("mesh").and_then(Value::as_str) {
-        Some(_) => textures.mesh_info(e),
+/// is still loading in the browser: ask again). `"id:name"` names hosted
+/// game id's mesh, as `host-asset` does (the editor asks about the edited
+/// game's meshes that way): it becomes the scoped name the textures know,
+/// exactly as a particle question's name does.
+pub(super) fn mesh_answer(textures: &mut dyn Textures, e: &Value, hosted: &Hosted) -> Value {
+    let mut ask = e.clone();
+    if let Some(name) = ask.get("mesh").and_then(Value::as_str).map(str::to_string)
+        && let Some((id, bare)) = name.split_once(':')
+        && hosted.contains_key(id) {
+        ask["mesh"] = Value::String(format!("{}{bare}", scope_prefix(id)));
+    }
+    let r = match ask.get("mesh").and_then(Value::as_str) {
+        Some(_) => textures.mesh_info(&ask),
         None => Err("pick mesh needs mesh: name".into()),
     };
     r.unwrap_or_else(|why| serde_json::json!({"error": why}))

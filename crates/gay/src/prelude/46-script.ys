@@ -1,0 +1,327 @@
+# ---- script: behaviour attached to scene entities (docs/prelude/script.md) ----
+# A scene entity names its behaviour with `script: door`; the game keeps a
+# registry of function groups under the name `entity-scripts`, and this
+# module runs them. It is the Godot shape (attach a script, export
+# properties, signals) in this engine's data model: the entity stays a
+# plain map in s["entities"], the functions stay in code, and everything
+# the module remembers (who has spawned, queued signals, the schemas the
+# editor reads) is plain data in s["scripts"], so saves, replays, hot
+# reload and rollback need nothing new.
+#
+#   entity-scripts =: hash-map(
+#     "door" {"props" {"open" {"type" "boolean" "default" false}
+#                      "speed" {"type" "number" "default" 1 "min" 0 "max" 4}}
+#             "signals" ["opened"]
+#             "spawn" door-spawn "update" door-update
+#             "on" {"switch-on" door-on-switch}})
+#
+# A hook is fn(s e in): the state, the entity as it is now, and the input.
+# It returns the new state, fx(state effect...) for effects, or nil to keep
+# the state. "contact" and signal handlers are fn(s e ev in).
+#
+#   defn init(env):
+#     s =: script-init(hash-map("seed" env.seed))
+#     r =: fx-split(scene-spawn(s scene-file(env "level1")))
+#     apply fx: r.0 phys-world({"dim" 3 "gravity" [0 -9.8 0]}) r.1
+#   defn update(s in):
+#     s =: phys-sync(s in)
+#     =>: script-step(s in)   # spawn/despawn, contact, input, update, signals
+#
+# Order is fixed, so every machine agrees: parents before children, then
+# by id (despawn the other way round). Signals queue as data and are
+# delivered at the end of script-step, oldest first.
+
+# The registry: the game's `entity-scripts` map, or an error naming what
+# to define. A game with no scripts never calls this.
+defn script-registry():
+  v =: resolve(symbol("entity-scripts"))
+  r =: v && deref(v)
+  when-not map?(r):
+    throw: ex-info("no entity-scripts registry - define entity-scripts as a map of name to function group (docs/prelude/script.md)" {})
+  =>: r
+
+# The script names in the registry, sorted.
+defn script-names(): vec(sort(keys(script-registry())))
+
+# One script's function group, or an error listing the known names.
+defn script-of(name):
+  g =: get(script-registry() name)
+  when-not map?(g):
+    throw: ex-info(str("no script " pr-str(name) "; scripts are " pr-str(script-names())) {})
+  =>: g
+
+# A script's exported-property schema: {field {"type" "default" ...}}.
+# A bare value in the schema is a default with no type.
+defn script-schema(name): get(script-of(name) "props" {})
+
+# The signal names a script may emit (its "signals" list).
+defn script-signals(name): vec(get(script-of(name) "signals" []))
+
+# Put the registry's names, schemas and signals into the state as data
+# (s["scripts"]), which is what the editor reads to offer attach menus and
+# property controls. A script that declares no "signals" list gets nil
+# there (not []), so a check can tell "emits undeclared signals" from
+# "declared, and emits none of these". Spawned ids and queued signals
+# already there are kept.
+# Call it in init. script-step refreshes it every tick (spawned ids and
+# the queue kept), so a hot-reloaded registry - a renamed script, a new
+# prop, changed signals - shows in the editor without a restart and
+# without losing state.
+defn script-init(s):
+  reg =: script-registry()
+  old =: get(s "scripts" {})
+  info =: hash-map(
+    "names" vec(sort(keys(reg)))
+    "schemas" into({} map(\(vector(_ get(get(reg _) "props" {}))) keys(reg)))
+    "signals" into({} map(\(vector(_ when(contains?(get(reg _) "signals") vec(get(get(reg _) "signals"))))) keys(reg)))
+    "spawned" get(old "spawned" [])
+    "queue" get(old "queue" []))
+  =>: assoc(s "scripts" info)
+
+# script-init again when a registry exists, the state as it is when
+# none does (a game may call script-step with nothing scripted).
+defn script-impl-refresh(s):
+  v =: resolve(symbol("entity-scripts"))
+  r =: v && deref(v)
+  =>: if(map?(r) script-init(s) s)
+
+defn script-impl-state(s): get(s "scripts" {})
+
+defn script-impl-put(s k v): assoc(s "scripts" assoc(script-impl-state(s) k v))
+
+# The ids of entities with a script, in run order: parents before
+# children (by depth in the entity tree), then by id.
+defn script-order(s):
+  ents =: get(s "entities" {})
+  ids =: filter(\(string?(get(get(ents _) "script"))) keys(ents))
+  =>: vec(sort-by(\(vector(script-impl-depth(ents _ 0) _)) ids))
+
+defn script-impl-depth(ents id n):
+  p =: get(get(ents id {}) "parent")
+  if (p && contains?(ents p) && (n < 1000)): script-impl-depth(ents p (n + 1)) n
+
+# An entity's props with its script's defaults filled in (and numbers
+# clamped to the schema's range). The stored props are not changed; spawn
+# writes the filled props back once.
+defn script-props(e):
+  name =: get(e "script")
+  schema =: if(string?(name) script-schema(name) {})
+  props =: get(e "props" {})
+  filled =: reduce(fn([acc field] assoc(acc field script-impl-prop-value(get(schema field) get(props field) contains?(props field)))) props keys(schema))
+  =>: filled
+
+# One exported property of an entity, default and all.
+defn script-prop(e field): get(script-props(e) field)
+
+defn script-impl-prop-value(spec v present?):
+  spec =: if(map?(spec) spec hash-map("default" spec))
+  v =: if(present? v get(spec "default"))
+  cond:
+    (number?(v) && number?(get(spec "min")) && (v < get(spec "min"))): get(spec "min")
+    (number?(v) && number?(get(spec "max")) && (v > get(spec "max"))): get(spec "max")
+    else: v
+
+# Problems with the scripted entities in the state, as strings: unknown
+# scripts, props of the wrong type or outside their options, and signal
+# connections that are unknown (not in the script's declared "signals",
+# when it declares them), dangling (to an entity that is not there),
+# duplicated, to the emitter itself, or to nobody. Connections are
+# checked even on an entity with no (or an unknown) script. Empty when
+# all is well. The editor shows these; script-spawn throws on an unknown
+# script.
+defn script-check(s):
+  ents =: get(s "entities" {})
+  reg =: script-registry()
+  vec: mapcat(\(script-impl-check-one(ents reg _)) sort(keys(ents)))
+
+defn script-impl-check-one(ents reg id):
+  e =: get(ents id)
+  name =: get(e "script")
+  known? =: string?(name) && boolean(contains?(reg name))
+  probs =: vector()
+  probs =: if((some?(name) && not(string?(name))) vector(str("entity " pr-str(id) " - script must be a name, not " pr-str(name))) probs)
+  probs =: if((string?(name) && not(known?)) vector(str("entity " pr-str(id) " - no script " pr-str(name) "; scripts are " pr-str(vec(sort(keys(reg)))))) probs)
+  probs =: if(known? vec(concat(probs script-impl-check-props(id get(get(reg name) "props" {}) get(e "props" {})))) probs)
+  probs =: if(known? vec(concat(probs script-impl-check-group(id name get(reg name)))) probs)
+  declared =: when((known? && boolean(contains?(get(reg name) "signals"))) vec(get(get(reg name) "signals")))
+  =>: vec(concat(probs script-impl-check-signals(ents id declared get(e "signals"))))
+
+# A registry group of the wrong shape, named instead of failing later
+# inside a hook call: props/signals/on of the wrong kind, a hook that
+# is not a function.
+defn script-impl-check-group(id name g):
+  probs =: vector()
+  probs =: if((contains?(g "props") && not(map?(get(g "props")))) conj(probs str("entity " pr-str(id) " - script " pr-str(name) " props must be a map of field to schema")) probs)
+  probs =: if((contains?(g "signals") && not(sequential?(get(g "signals")) && every?(string? get(g "signals")))) conj(probs str("entity " pr-str(id) " - script " pr-str(name) " signals must be a list of names")) probs)
+  probs =: vec(concat(probs keep(fn([hook] when((contains?(g hook) && not(fn?(get(g hook)))) str("entity " pr-str(id) " - script " pr-str(name) " hook " pr-str(hook) " is not a function"))) ["spawn" "update" "input" "despawn" "contact"])))
+  on =: get(g "on")
+  probs =: if((contains?(g "on") && not(map?(on))) conj(probs str("entity " pr-str(id) " - script " pr-str(name) " on must be a map of signal to function")) probs)
+  =>: if(map?(on) vec(concat(probs keep(fn([sig] when-not(fn?(get(on sig)) str("entity " pr-str(id) " - script " pr-str(name) " handler for " pr-str(sig) " is not a function"))) sort(keys(on))))) probs)
+
+defn script-impl-check-props(id schema props):
+  if map?(props):
+    then: vec(keep(\(script-impl-check-prop(id _ get(schema _) get(props _))) filter(\(contains?(props _)) keys(schema))))
+    else: vector(str("entity " pr-str(id) " - props must be a map, not " pr-str(props)))
+
+defn script-impl-check-signals(ents id declared conns):
+  if nil?(conns):
+    then: vector()
+    else:
+      if not(map?(conns)):
+        then: vector(str("entity " pr-str(id) " - signals must be a map of signal to entity ids"))
+        else: vec(mapcat(fn([sig] script-impl-check-conn(ents id declared sig get(conns sig))) sort(keys(conns))))
+
+defn script-impl-check-conn(ents id declared sig targets):
+  probs =: if((boolean(declared) && not(some(\(_ == sig) declared))) vector(str("entity " pr-str(id) " - signal " pr-str(sig) " is not declared by its script (declared " pr-str(declared) ")")) vector())
+  if not(sequential?(targets)):
+    then: conj(probs str("entity " pr-str(id) " - signal " pr-str(sig) " must connect to a list of entity ids, not " pr-str(targets)))
+    else:
+      probs =: if(empty?(targets) conj(probs str("entity " pr-str(id) " - signal " pr-str(sig) " connects to nobody (remove it to broadcast)")) probs)
+      probs =: vec(concat(probs keep(fn([t] when-not(contains?(ents t) str("entity " pr-str(id) " - signal " pr-str(sig) " connects to missing entity " pr-str(t)))) distinct(targets))))
+      probs =: vec(concat(probs keep(fn([t] when((count(filter(\(_ == t) targets)) > 1) str("entity " pr-str(id) " - signal " pr-str(sig) " connects to " pr-str(t) " more than once"))) distinct(targets))))
+      =>: if(some(\(_ == id) targets) conj(probs str("entity " pr-str(id) " - signal " pr-str(sig) " connects to itself")) probs)
+
+defn script-impl-check-prop(id field spec v):
+  spec =: if(map?(spec) spec hash-map("default" spec))
+  type =: get(spec "type")
+  options =: get(spec "options")
+  cond:
+    (options && not(some(\(_ == v) options))): str("entity " pr-str(id) " - prop " pr-str(field) " is " pr-str(v) ", not one of " pr-str(vec(options)))
+    (type == "number") && not(number?(v)): str("entity " pr-str(id) " - prop " pr-str(field) " must be a number, not " pr-str(v))
+    (type == "integer") && not(integer?(v)): str("entity " pr-str(id) " - prop " pr-str(field) " must be an integer, not " pr-str(v))
+    (type == "boolean") && not(boolean?(v)): str("entity " pr-str(id) " - prop " pr-str(field) " must be true or false, not " pr-str(v))
+    (type == "string") && not(string?(v)): str("entity " pr-str(id) " - prop " pr-str(field) " must be a string, not " pr-str(v))
+    (type == "color") && not(string?(v)): str("entity " pr-str(id) " - prop " pr-str(field) " must be a colour string, not " pr-str(v))
+    (type == "vector") && not(sequential?(v) && every?(number? v)): str("entity " pr-str(id) " - prop " pr-str(field) " must be a list of numbers, not " pr-str(v))
+    else: nil
+
+# Queue a signal from entity `from`: {"name" "from" "data"}. Delivered at
+# the end of the next script-step (the same one, when emitted from a hook):
+# to the entities the emitter's `signals:` map connects it to, in the
+# order written, or, with no connection written, to every other scripted
+# entity whose script handles it (run order).
+defn script-emit:
+  (s from name): script-emit(s from name nil)
+  (s from name data):
+    ev =: hash-map("name" name "from" from "data" data)
+    =>: script-impl-put(s "queue" conj(vec(get(script-impl-state(s) "queue" [])) ev))
+
+# The queued signals, oldest first.
+defn script-queue(s): vec(get(script-impl-state(s) "queue" []))
+
+# Run one hook, folding its state and effects into [s effects]. A nil
+# return keeps the state.
+defn script-impl-call(acc f args):
+  s effects =: acc
+  out =: apply(f args) || s
+  parts =: fx-split(out)
+  vector: parts.0 vec(concat(effects parts.1))
+
+defn script-impl-finish(acc):
+  s effects =: acc
+  if empty?(effects): s apply(fx s effects)
+
+defn script-impl-hook(acc s-id hook in):
+  e =: get-in(acc.0 ["entities" s-id])
+  f =: e && get(script-of(get(e "script")) hook)
+  if f: script-impl-call(acc f vector(acc.0 e in)) acc
+
+# Spawn the scripted entities that have not spawned (filling their props
+# with the schema defaults first), and despawn the ones that are gone or
+# whose script changed (children first). Returns the state, or fx(state
+# effect...) when hooks sent effects. script-step calls this; call it
+# yourself after scene-spawn when scripts must run before the first update.
+defn script-sync:
+  (s): script-sync(s {})
+  (s in):
+    ents =: get(s "entities" {})
+    spawned =: vec(get(script-impl-state(s) "spawned" []))
+    alive =: into({} map(\(vector(_ get(get(ents _) "script"))) script-order(s)))
+    gone =: filter(fn([[id name]] (get(alive id) != name)) spawned)
+    fresh =: filter(\(not(some(fn([[id name]] ((id == _) && (name == get(alive _)))) spawned))) script-order(s))
+    acc =: reduce(fn([acc pair] script-impl-despawn-one(acc pair in)) vector(s []) reverse(gone))
+    acc =: reduce(fn([acc id] script-impl-spawn-one(acc id in)) acc fresh)
+    kept =: vec(concat(filter(fn([[id name]] (get(alive id) == name)) spawned) map(\(vector(_ get(alive _))) fresh)))
+    =>: script-impl-finish(vector(script-impl-put(acc.0 "spawned" kept) acc.1))
+
+defn script-impl-spawn-one(acc id in):
+  s =: acc.0
+  e =: get-in(s ["entities" id])
+  e =: assoc(e "props" script-props(e))
+  s =: assoc-in(s ["entities" id] e)
+  f =: get(script-of(get(e "script")) "spawn")
+  if f: script-impl-call(vector(s acc.1) f vector(s e in)) vector(s acc.1)
+
+defn script-impl-despawn-one(acc pair in):
+  id name =: pair
+  e =: get-in(acc.0 ["entities" id]) || hash-map("id" id "script" name)
+  f =: get(script-of(name) "despawn")
+  if f: script-impl-call(acc f vector(acc.0 e in)) acc
+
+# One tick of attached behaviour, in fixed order:
+#   1. spawn/despawn (script-sync)
+#   2. contact: "contact" hooks for bodies that started/stopped touching
+#      (phys-touched/phys-parted; sensors count), ev {"name" "contact"
+#      "phase" "begin"|"end" "other" id}
+#   3. "input" hooks, then "update" hooks (Godot's _input, then _process)
+#   4. queued signals, oldest first; signals a handler emits join the
+#      queue and run in the same step (at most 1000, the rest wait)
+# Every phase runs parents before children, then by id. Returns the state
+# or fx(state effect...). Call phys-sync before it when bodies move.
+defn script-step:
+  (s): script-step(s {})
+  (s in):
+    r =: fx-split(script-sync(script-impl-refresh(s) in))
+    acc =: vector(r.0 r.1)
+    acc =: reduce(fn([acc id] script-impl-contacts(acc id in)) acc script-order(acc.0))
+    acc =: reduce(fn([acc id] script-impl-hook(acc id "input" in)) acc script-order(acc.0))
+    acc =: reduce(fn([acc id] script-impl-hook(acc id "update" in)) acc script-order(acc.0))
+    acc =: script-impl-deliver(acc in)
+    =>: script-impl-finish(acc)
+
+defn script-impl-contacts(acc id in):
+  e =: get-in(acc.0 ["entities" id])
+  f =: e && get(script-of(get(e "script")) "contact")
+  if f:
+    then:
+      begins =: map(\(hash-map("name" "contact" "phase" "begin" "other" _)) sort(phys-touched(acc.0 id)))
+      ends =: map(\(hash-map("name" "contact" "phase" "end" "other" _)) sort(phys-parted(acc.0 id)))
+      =>: reduce(fn([acc ev] script-impl-call(acc f vector(acc.0 get-in(acc.0 ["entities" id]) ev in))) acc concat(begins ends))
+    else: acc
+
+defn script-impl-deliver(acc in):
+  s effects =: acc
+  start =: vector(assoc(s "scripts" assoc(script-impl-state(s) "queue" [])) script-queue(s) effects)
+  r =: reduce(partial(script-impl-deliver-one in) start range(1000))
+  s2 todo effects2 =: r
+  vector: script-impl-put(s2 "queue" vec(concat(todo script-queue(s2)))) effects2
+
+defn script-impl-deliver-one(in acc _):
+  s todo effects =: acc
+  if empty?(todo):
+    then: reduced(acc)
+    else:
+      ev =: first(todo)
+      targets =: script-impl-targets(s ev)
+      acc2 =: reduce(fn([acc id] script-impl-signal-one(acc id ev in)) vector(s effects) targets)
+      vector: assoc(acc2.0 "scripts" assoc(script-impl-state(acc2.0) "queue" [])) into(subvec(todo 1) script-queue(acc2.0)) acc2.1
+
+# Who a signal goes to: the emitter's written connections, else every
+# other scripted entity that handles it.
+defn script-impl-targets(s ev):
+  from =: get(ev "from")
+  conns =: get-in(s ["entities" from "signals"])
+  if (map?(conns) && contains?(conns get(ev "name"))):
+    then: vec(distinct(get(conns get(ev "name"))))
+    else: filterv(fn([id] ((id != from) && script-impl-handles?(s id get(ev "name")))) script-order(s))
+
+defn script-impl-handles?(s id name):
+  e =: get-in(s ["entities" id])
+  on =: e && get(script-of(get(e "script")) "on")
+  =>: map?(on) && boolean(get(on name) || get(on "*"))
+
+defn script-impl-signal-one(acc id ev in):
+  e =: get-in(acc.0 ["entities" id])
+  on =: e && get(script-of(get(e "script")) "on")
+  f =: map?(on) && (get(on get(ev "name")) || get(on "*"))
+  if f: script-impl-call(acc f vector(acc.0 e ev in)) acc

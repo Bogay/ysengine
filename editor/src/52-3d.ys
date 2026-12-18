@@ -1,15 +1,28 @@
 !ys-0
 
 # The 3D tool (tool "3d"): edit a scene whose entities have [x y z] positions
-# (games/cubes). It shows the hosted game through an orbit camera of its own
+# (examples/games/cubes). It shows the hosted game through an orbit camera of its own
 # (the viewport's camera3d), with a ground grid, a dot on every entity, and
 # gizmos on the selected one:
 #   right drag    orbit           middle drag   pan
 #   wheel         zoom            click         select (and drag to move it
 #                                               over its ground plane)
+#   W / E / R     move / rotate / scale gizmo (the panel's Mode row too)
 #   drag an arrow move along x (red), y (green) or z (blue)
-#   drag the ring turn around y (rot)
-# With Grid on, moves go in steps of half a unit and turns in 15 degrees.
+#   drag a ring   turn around that axis (rot, written as a quaternion
+#                 unless it stays a plain yaw)
+#   drag a cube   scale along that axis; the centre cube scales all three
+#   F             focus the selection    7 / 1 / 3   top / front / side
+#   5             orthographic on/off    shift-click add to the selection
+#   drag empty    box select             right drag + WASDQE fly
+# With several selected the gizmo sits at their centroid and a drag
+# moves, turns or scales them all about it, keeping their offsets (a
+# selected child of a selected parent goes along with the parent, not
+# twice), as one undo step. Dragging one of several selected over the
+# ground moves them all too.
+# The panel's Gizmo row sets local/world axes and the snap steps; with
+# Grid on, moves, turns and scales snap to them. The snap steps (and
+# Grid on/off and its 2D size) are kept in the editor's prefs.
 # In a scene without 3D entities it leaves the view to the editor.
 #
 # For an indoor level, the panel's View row (above the inspector) has
@@ -21,11 +34,11 @@
 ED-3D-FOV =: 60
 ED-3D-SNAP =: 0.5
 ED-3D-TURN =: clojure::math/PI / 12
+ED-BOX-CORNERS =:: [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]]
+ED-BOX-EDGES =:: [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]]
 ED-3D-AXES =:: [[[1, 0, 0], '#ff5a5a'], [[0, 1, 0], '#6ee06e'], [[0, 0, 1], '#5a9bff']]
 # Where Cut above y cuts until it is moved: a storey above the grid.
 ED-3D-CUT-Y =: 2
-
-defn ed-pos3?(p): vector?(p) && (count(p) == 3) && every?(number? p)
 
 # [id entity] for each entity with an [x y z] pos, a child's pos, rot and
 # scale where it is in the world (43-tree.ys): the tool shows and moves
@@ -38,17 +51,34 @@ defn ed-3d-entries(s):
 defn ed-3d-placed(s e):
   if contains?(e "parent"): merge(e select-keys(ed-world(s e) ["pos" "rot" "scale"])) e
 
-defn ed-3d-scene?(s): boolean(seq(ed-3d-entries(s)))
-
 # ---- the view options (Cut above y, Full bright)
 
 # {"cut" bool "cut-y" height "bright" bool}, kept in s.tools.3d whichever
 # tool is on (the view-3d command sets them too).
 defn ed-3d-view(s):
   st =: get-in(s ["tools" "3d"] {})
-  =>: hash-map("cut" boolean(get(st "cut")) "cut-y" get(st "cut-y" ED-3D-CUT-Y) "bright" boolean(get(st "bright")))
+  # The snap steps are the user's, kept in the prefs (31-prefs.ys) so
+  # they survive a restart; this session's panel edits win.
+  saved =: get-in(s ["prefs" "snap3d"] {})
+  saved =: if(map?(saved) saved {})
+  =>: hash-map("cut" boolean(get(st "cut")) "cut-y" get(st "cut-y" ED-3D-CUT-Y) "bright" boolean(get(st "bright"))
+    "mode" get(st "mode" "move") "space" get(st "space" "world") "ortho" boolean(get(st "ortho"))
+    "snap-move" ed-3d-snap-step(get(st "snap-move" get(saved "move")) ED-3D-SNAP)
+    "snap-angle" ed-3d-snap-step(get(st "snap-angle" get(saved "angle")) 15)
+    "snap-scale" ed-3d-snap-step(get(st "snap-scale" get(saved "scale")) 0.1))
 
-defn ed-3d-view-set(s m): assoc-in(s ["tools" "3d"] merge(get-in(s ["tools" "3d"] {}) m))
+defn ed-3d-snap-step(v fallback):
+  if (number?(v) && (v > 0)): v fallback
+
+defn ed-3d-view-set(s m):
+  s =: assoc-in(s ["tools" "3d"] merge(get-in(s ["tools" "3d"] {}) m))
+  # Snap steps also go to the prefs; main.ys saves them when they change.
+  saved =: get-in(s ["prefs" "snap3d"] {})
+  saved =: if(map?(saved) saved {})
+  saved =: if(contains?(m "snap-move") assoc(saved "move" get(m "snap-move")) saved)
+  saved =: if(contains?(m "snap-angle") assoc(saved "angle" get(m "snap-angle")) saved)
+  saved =: if(contains?(m "snap-scale") assoc(saved "scale" get(m "snap-scale")) saved)
+  =>: if((saved == get-in(s ["prefs" "snap3d"] {})) s assoc-in(s ["prefs" "snap3d"] saved))
 
 # The height things above are cut at, or nil.
 defn ed-3d-cut(s):
@@ -84,7 +114,10 @@ defn ed-3d-keep(s):
 # The camera3d command the view shows the game through.
 defn ed-3d-cam(s):
   o =: ed-3d-orbit(s)
-  =>: assoc(cam3-orbit(get(o "target") get(o "yaw") get(o "pitch") get(o "dist")) "fov" ED-3D-FOV)
+  cam =: assoc(cam3-orbit(get(o "target") get(o "yaw") get(o "pitch") get(o "dist")) "fov" ED-3D-FOV)
+  if get(ed-3d-view(s) "ortho"):
+    then: assoc(cam "ortho" max(0.1 (* 2 (get(o "dist") * clojure::math/tan(((ED-3D-FOV * (clojure::math/PI / 180)) / 2))))))
+    else: cam
 
 defn ed-3d-size(s):
   c =: get(s "game-config" {})
@@ -103,7 +136,7 @@ defn ed-3d-viewport(s r):
     =>: merge(hash-map("camera3d" ed-3d-cam(s)) if(cut {"cut-y" cut} {}) if(bright {"full-bright" true} {}))
 
 # The right panel: the View row over the inspector (the live one in Play).
-ED-3D-VIEW-H =: 100
+ED-3D-VIEW-H =: 238
 
 defn ed-3d-panel(ui s r):
   cond:
@@ -114,22 +147,61 @@ defn ed-3d-panel(ui s r):
       ui =: ed-3d-view-panel(ui s parts.0)
       =>: ed-inspector(ui s parts.1)
 
+ED-3D-MODES =:: [move, rotate, scale]
+
 defn ed-3d-view-panel(ui s r):
   v =: ed-3d-view(s)
   ui =: ui-panel(ui "3d-view-panel" r "View")
   b =: ui-inset(ui-body(ui "3d-view-panel") 8)
-  ui =: ui-toggle(ui "3d-cut" vector(b.0 b.1 130 28) "Cut above y" get(v "cut"))
-  ui =: ui-tooltip(ui "3d-cut-tip" vector(b.0 b.1 130 28) "Hide what is above this height (a ceiling), in the editor only")
-  ui =: ui-number(ui "3d-cut-y" vector((b.0 + 138) b.1 80 28) get(v "cut-y") {"step" 0.25 "decimals" 2})
-  ui =: ui-toggle(ui "3d-bright" vector(b.0 (b.1 + 34) 130 28) "Full bright" get(v "bright"))
-  =>: ui-tooltip(ui "3d-bright-tip" vector(b.0 (b.1 + 34) 130 28) "Plain light (no color tints, lamps or fog), in the editor only")
+  y =: \(b.1 + (_ * 34))
+  ui =: ui-toggle(ui "3d-cut" vector(b.0 y(0) 130 28) "Cut above y" get(v "cut"))
+  ui =: ui-tooltip(ui "3d-cut-tip" vector(b.0 y(0) 130 28) "Hide what is above this height (a ceiling), in the editor only")
+  ui =: ui-number(ui "3d-cut-y" vector((b.0 + 138) y(0) 80 28) get(v "cut-y") {"step" 0.25 "decimals" 2})
+  ui =: ui-toggle(ui "3d-bright" vector(b.0 y(1) 130 28) "Full bright" get(v "bright"))
+  ui =: ui-tooltip(ui "3d-bright-tip" vector(b.0 y(1) 130 28) "Plain light (no color tints, lamps or fog), in the editor only")
+  ui =: ui-toggle(ui "3d-ortho" vector((b.0 + 138) y(1) 110 28) "Ortho (5)" get(v "ortho"))
+  ui =: ed-field-label(ui "Gizmo" b.0 y(2))
+  ui =: ed-gizmo-btns(ui s (+ b.0 LABELW) y(2) "gizmo2-")
+  ui =: ui-toggle(ui "3d-local" vector((+ b.0 LABELW 116) y(2) 100 28) "Local" (get(v "space") == "local"))
+  ui =: ed-field-label(ui "Snap" b.0 y(3))
+  ui =: ui-number(ui "3d-snap-move" vector((b.0 + LABELW) y(3) 70 28) get(v "snap-move") {"label" "move" "step" 0.25 "min" 0.01 "decimals" 2})
+  ui =: ui-number(ui "3d-snap-angle" vector((b.0 + LABELW + 78) y(3) 70 28) get(v "snap-angle") {"label" "deg" "step" 5 "min" 1 "max" 180 "decimals" 0})
+  ui =: ui-number(ui "3d-snap-scale" vector((b.0 + LABELW + 156) y(3) 70 28) get(v "snap-scale") {"label" "scale" "step" 0.05 "min" 0.01 "decimals" 2})
+  ui =: ed-field-label(ui "Camera" b.0 y(4))
+  ui =: ui-button(ui "3d-focus" vector((b.0 + LABELW) y(4) 70 28) "Focus F")
+  ui =: ui-button(ui "3d-top" vector((b.0 + LABELW + 78) y(4) 60 28) "Top 7")
+  ui =: ui-button(ui "3d-front" vector((b.0 + LABELW + 146) y(4) 70 28) "Front 1")
+  =>: ui-button(ui "3d-side" vector((b.0 + LABELW + 224) y(4) 60 28) "Side 3")
 
 # Moving the height turns the cut on.
 defn ed-3d-edits(s ui in lay):
   s =: if(ui-changed?(ui "3d-cut") ed-3d-view-set(s {"cut" boolean(ui-value(ui "3d-cut" false))}) s)
   s =: if(ui-changed?(ui "3d-cut-y") ed-3d-view-set(s {"cut" true "cut-y" double(ui-value(ui "3d-cut-y" ED-3D-CUT-Y))}) s)
   s =: if(ui-changed?(ui "3d-bright") ed-3d-view-set(s {"bright" boolean(ui-value(ui "3d-bright" false))}) s)
+  s =: if(ui-changed?(ui "3d-ortho") ed-3d-view-set(s {"ortho" boolean(ui-value(ui "3d-ortho" false))}) s)
+  s =: if(ui-changed?(ui "3d-local") ed-3d-view-set(s {"space" if(ui-value(ui "3d-local" false) "local" "world")}) s)
+  s =: if(ui-changed?(ui "3d-snap-move") ed-3d-view-set(s {"snap-move" double(ui-value(ui "3d-snap-move" ED-3D-SNAP))}) s)
+  s =: if(ui-changed?(ui "3d-snap-angle") ed-3d-view-set(s {"snap-angle" double(ui-value(ui "3d-snap-angle" 15))}) s)
+  s =: if(ui-changed?(ui "3d-snap-scale") ed-3d-view-set(s {"snap-scale" double(ui-value(ui "3d-snap-scale" 0.1))}) s)
+  s =: if(ui-clicked?(ui "3d-focus") ed-3d-focus(s) s)
+  s =: if(ui-clicked?(ui "3d-top") ed-3d-viewpoint(s "top") s)
+  s =: if(ui-clicked?(ui "3d-front") ed-3d-viewpoint(s "front") s)
+  s =: if(ui-clicked?(ui "3d-side") ed-3d-viewpoint(s "side") s)
   =>: vector(s [])
+
+# Focus the selection (or the scene's middle): the orbit target moves to
+# its centroid, the distance stays.
+defn ed-3d-focus(s):
+  pivot =: ed-3d-pivot(s)
+  target =: if(pivot pivot get(ed-3d-home(s) "target"))
+  =>: ed-tool-set(s merge(ed-tool-state(s) ed-3d-orbit(s) {"scene" s.scene "target" target}))
+
+# Godot's numpad views: top looks down -y, front along +z, side along -x.
+defn ed-3d-viewpoint(s which):
+  o =: ed-3d-orbit(s)
+  half-pi =: clojure::math/PI / 2
+  yp =: get({"top" [0 1.5] "front" [0 0] "side" [half-pi 0]} which [0 0])
+  =>: ed-tool-set(s merge(ed-tool-state(s) o {"scene" s.scene "yaw" yp.0 "pitch" yp.1}))
 
 # ---- projection: world -> the editor's screen
 
@@ -207,10 +279,77 @@ defn ed-3d-frame(s id):
   pw =: e && ed-parent-world-in(s doc e)
   =>: scene-impl-quat(pw && get(scene-impl-parent-for(pw ed-merged(get(s "prefabs" {}) e)) "rot"))
 
+# The selected 3D entities a gizmo drag transforms: the topmost of the
+# selection (a selected child of a selected parent goes along with the
+# parent, never twice), as [id placed-entity] in file order.
+defn ed-3d-tops(s):
+  doc =: ed-doc(s)
+  if doc:
+    then:
+      ids =: filter(\(ed-pos3?(get(ed-entity(s.scene doc _) "pos"))) ed-sels(s))
+      =>: mapv(\(vector(_ ed-3d-placed(s ed-entity(s.scene doc _)))) ed-tops(s.scene doc ids))
+    else: vector()
+
+# The gizmo's pivot: the centroid of the transformed selection, or nil.
+defn ed-3d-pivot(s):
+  tops =: ed-3d-tops(s)
+  when seq(tops):
+    ps =: mapv(\(get(second(_) "pos")) tops)
+    =>: if((count(ps) == 1) first(ps) v3-scale(reduce(v3-add [0 0 0] ps) (1.0 / count(ps))))
+
+# A drag's snapshot of the transformed selection: where each one is in
+# the world, its own rot and merged scale, the frame its rot turns in
+# (ed-3d-frame) and its world rot as a quaternion. Every drag step is
+# worked out from this, so offsets are kept exactly.
+defn ed-3d-group(s):
+  doc =: ed-doc(s)
+  mapv: partial(ed-3d-group-one s doc) ed-3d-tops(s)
+
+defn ed-3d-group-one(s doc pair):
+  id =: first(pair)
+  placed =: second(pair)
+  own =: ed-entity(s.scene doc id)
+  merged =: ed-merged(get(s "prefabs" {}) own)
+  =>: hash-map("id" id "pos" get(placed "pos") "rot" get(own "rot")
+    "scale" get(merged "scale" 1) "frame" ed-3d-frame(s id)
+    "world-rot" scene-impl-quat(get(placed "rot")) "turnable" ed-3d-turnable?(s id))
+
+# The snapshot a drag carries, or the current selection's (a drag made
+# before this snapshot existed, in a test).
+defn ed-3d-drag-group(s d):
+  group =: get(d "group")
+  if seq(group): group ed-3d-group(s)
+
+# One undo step for a group transform: "Move a" / "Move 3 entities",
+# joining the drag's steps under one merge key.
+defn ed-3d-group-edit(s d doc label key):
+  group =: ed-3d-drag-group(s d)
+  ids =: mapv(\(get(_ "id")) group)
+  text =: if((count(ids) == 1) str(label " " first(ids)) str(label " " count(ids) " entities"))
+  =>: ed-edit(s doc text str(key ":" clojure::string/join(" " ids)))
+
 # The ring around the frame's up (q, ed-3d-frame) for turning, as world points.
 defn ed-3d-ring(s p q):
   rad =: ed-3d-gizmo-len(s p) * 0.8
   =>: map(\(v3-add(p quat-rotate(q vector((rad * clojure::math/cos(_)) 0 (rad * clojure::math/sin(_)))))) map(\(_ * (clojure::math/PI / 16)) range(33)))
+
+# The gizmo's axes in the world: the world axes, or the selected entity's
+# own (local) when the panel's Local is on. [[axis colour] ...] like
+# ED-3D-AXES.
+defn ed-3d-axes(s):
+  if (get(ed-3d-view(s) "space") == "local"):
+    then:
+      sel =: ed-3d-sel(s)
+      q =: if(sel scene-impl-quat(get(second(sel) "rot")) [0 0 0 1])
+      =>: mapv(fn([[axis color]] vector(v3-norm(quat-rotate(q axis)) color)) ED-3D-AXES)
+    else: ED-3D-AXES
+
+# A ring around world axis a through p, as world points.
+defn ed-3d-axis-ring(s p a):
+  rad =: ed-3d-gizmo-len(s p) * 0.8
+  u =: v3-norm(v3-cross(a if((abs(a.1) < 0.9) [0 1 0] [1 0 0])))
+  v =: v3-cross(a u)
+  =>: map(fn([t] v3-add(p v3-add(v3-scale(u (rad * clojure::math/cos(t))) v3-scale(v (rad * clojure::math/sin(t)))))) map(\(_ * (clojure::math/PI / 16)) range(33)))
 
 defn ed-3d-seg-dist(m l):
   dx =: l.2 - l.0
@@ -221,20 +360,31 @@ defn ed-3d-seg-dist(m l):
   y =: (l.1 + (t * dy)) - m.1
   =>: clojure::math/sqrt(((x * x) + (y * y)))
 
-# The handle under the mouse: {"axis" i} or {"ring" true}, or nil.
+# The handle under the mouse, by gizmo mode: {"axis" i} (move/scale),
+# {"ring" i} (rotate around axis i; the plain yaw ring in move mode), or
+# {"uniform" true} (scale's centre cube), or nil.
 defn ed-3d-handle-at(s r m):
   sel =: ed-3d-sel(s)
-  when sel:
+  pivot =: ed-3d-pivot(s)
+  when (sel && pivot):
     pr =: ed-3d-proj(s r)
-    p =: get(second(sel) "pos")
+    p =: pivot
     len =: ed-3d-gizmo-len(s p)
+    mode =: get(ed-3d-view(s) "mode")
     near =: fn([l] (l && (ed-3d-seg-dist(m l) <= 6)))
-    axis =: first(keep-indexed(fn([i a] when(near(ed-3d-segment(pr p v3-add(p v3-scale(first(a) len)))) i)) ED-3D-AXES))
-    pts =: ed-3d-turnable?(s first(sel)) && ed-3d-ring(s p ed-3d-frame(s first(sel)))
-    ring =: pts && some(near map(\(ed-3d-segment(pr _1 _2)) pts rest(pts)))
+    axes =: ed-3d-axes(s)
+    axis =: first(keep-indexed(fn([i a] when(near(ed-3d-segment(pr p v3-add(p v3-scale(first(a) len)))) i)) axes))
+    ring-hit? =: fn([pts] some(near map(\(ed-3d-segment(pr _1 _2)) pts rest(pts))))
+    ring-at =: fn([i] ring-hit?(ed-3d-axis-ring(s p first(nth(axes i)))))
+    # Move mode's yaw ring is drawn around the main selection's frame up
+    # (tilted with its parent), so that is the ring the mouse must meet.
+    yaw-ring? =: ring-hit?(ed-3d-ring(s p ed-3d-frame(s first(sel))))
+    c =: ed-3d-screen(pr p)
     cond:
+      (mode == "rotate"): when-let([i first(filter(ring-at [0 1 2]))] hash-map("ring" i))
+      (mode == "scale") && c && (ed-ph-len(ed-ph-sub(m c)) <= 8): hash-map("uniform" true)
       axis: hash-map("axis" axis)
-      ring: hash-map("ring" true)
+      (mode == "move") && ed-3d-turnable?(s first(sel)) && yaw-ring?: hash-map("ring" 1)
       else: nil
 
 # The entity the mouse ray meets first (each as a box of its scale).
@@ -289,26 +439,52 @@ defn ed-3d-zoom(s wheel):
   d =: clamp(if((wheel < 0) (get(o "dist") / 1.2) (get(o "dist") * 1.2)) 0.5 500)
   =>: ed-tool-set(s merge(ed-tool-state(s) o {"dist" d}))
 
-# A left press: a gizmo handle of the selected entity, else the entity the
-# ray meets (dragging it over its ground plane), else nothing; the engine's
-# pick (by draw id, with the real mesh bounds) answers next update.
-defn ed-3d-press(s r m):
+# A left press: a gizmo handle of the selection, else the entity the
+# ray meets (dragging it - and the rest of the selection, when it is one
+# of several - over its ground plane; shift adds it to the selection),
+# else a box select. The engine's pick (by draw id, with the real mesh
+# bounds) answers next update.
+defn ed-3d-press(s r m shift):
   h =: ed-3d-handle-at(s r m)
   sel =: ed-3d-sel(s)
   if h:
     then:
-      e =: second(sel)
       own =: ed-entity(s.scene ed-doc(s) first(sel))
+      merged =: ed-merged(get(s "prefabs" {}) own)
       q =: ed-3d-frame(s first(sel))
-      d =: merge(h {"tool" "3d" "id" first(sel) "start" get(e "pos") "rot" get(own "rot" 0) "at" m "frame" q "a0" ed-3d-turn-at(s r m get(e "pos") q)})
+      axes =: ed-3d-axes(s)
+      pivot =: ed-3d-pivot(s)
+      mode =: get(ed-3d-view(s) "mode")
+      # The axis a ring turns about, or an arrow/cube drags along. Move
+      # mode's yaw ring turns about the main selection's frame up, as drawn.
+      axis-vec =:
+        cond:
+          (mode == "move") && (get(h "ring") == 1): quat-rotate(q [0 1 0])
+          number?(get(h "ring")): first(nth(axes get(h "ring")))
+          number?(get(h "axis")): first(nth(axes get(h "axis")))
+          else: nil
+      d =: merge(h {"tool" "3d" "id" first(sel) "start" pivot "pivot" pivot
+        "group" ed-3d-group(s) "rot" get(own "rot" 0)
+        "scale" get(merged "scale" 1) "at" m "frame" q
+        "axis-vec" axis-vec
+        "a0" ed-3d-turn-at(s r m pivot q)})
       =>: vector(assoc(s "drag" d) [])
     else:
       id =: ed-3d-hit(s r m)
-      e =: id && ed-entity(s.scene ed-doc(s) id)
-      e =: e && ed-3d-placed(s e)
-      d =: e && hash-map("tool" "3d" "id" id "start" get(e "pos") "at" m "ground" true)
-      s2 =: merge(s {"sel" id "drag" d "id-draft" nil "tags-draft" nil})
-      =>: vector(s2 vector(host-pick-at(GAME m.0 m.1 "sel")))
+      cond:
+        (id && shift): vector(ed-toggle(s id) [])
+        id:
+          # One of several selected: the selection stands and they all
+          # drag; otherwise this one alone is selected.
+          keep? =: some(\(_ == id) ed-sels(s)) && (count(ed-sels(s)) > 1)
+          s2 =: merge(s {"sel" id "sels" if(keep? ed-sels(s) vector(id)) "id-draft" nil "tags-draft" nil})
+          pivot =: ed-3d-pivot(s2)
+          d =: hash-map("tool" "3d" "id" id "start" pivot "pivot" pivot
+            "group" ed-3d-group(s2) "at" m "ground" true)
+          =>: vector(assoc(s2 "drag" d) vector(host-pick-at(GAME m.0 m.1 "sel")))
+        else:
+          d =: hash-map("tool" "3d" "box" m "at" m "shift" boolean(shift))
+          =>: vector(assoc(s "drag" d) [])
 
 # Where the mouse ray meets the ground plane through p (nil: it doesn't).
 defn ed-3d-on-plane(s r m p):
@@ -328,31 +504,32 @@ defn ed-3d-move(s id pos label key):
   doc =: ed-set-world-pos(s ed-doc(s) id pos)
   =>: ed-edit(s doc str(label " " id) str(key ":" id))
 
+# Move the drag's whole group by delta in the world, offsets kept.
+defn ed-3d-group-move(s d delta):
+  doc =: reduce(fn([doc item] ed-set-world-pos(s doc get(item "id") ed-tidy(v3-add(get(item "pos") delta)))) ed-doc(s) ed-3d-drag-group(s d))
+  =>: ed-3d-group-edit(s d doc "Move" "move")
+
 defn ed-3d-drag(s r m):
   d =: s.drag
   p0 =: get(d "start")
   cond:
-    get(d "ring"):
-      a =: ed-3d-turn-at(s r m p0 (get(d "frame") || scene-impl-quat(nil)))
-      if (a && get(d "a0")):
-        then:
-          turned =: get(d "turned" 0) + ed-3d-wrap((a - get(d "a0")))
-          rot =: ed-3d-snap(s ED-3D-TURN (get(d "rot") + turned))
-          s2 =: assoc(s "drag" merge(d {"a0" a "turned" turned}))
-          =>: ed-edit(s2 ed-set(s.scene ed-doc(s) get(d "id") "rot" rot) str("Turn " get(d "id")) str("rot:" get(d "id")))
-        else: s
+    get(d "box"): assoc(s "drag" assoc(d "at" m))
+    get(d "uniform"): ed-3d-drag-scale(s d m nil)
+    (number?(get(d "axis")) && (get(ed-3d-view(s) "mode") == "scale")): ed-3d-drag-scale(s d m get(d "axis"))
+    number?(get(d "ring")): ed-3d-drag-ring(s r m d)
     get(d "ground"):
       a =: ed-3d-on-plane(s r get(d "at") p0)
       b =: ed-3d-on-plane(s r m p0)
       if (a && b):
         then:
-          pos =: vector(ed-3d-snap(s ED-3D-SNAP (p0.0 + (b.0 - a.0))) p0.1 ed-3d-snap(s ED-3D-SNAP (p0.2 + (b.2 - a.2))))
-          =>: if((pos == p0) s ed-3d-move(s get(d "id") pos "Move" "move"))
+          step =: get(ed-3d-view(s) "snap-move")
+          pos =: vector(ed-3d-snap(s step (p0.0 + (b.0 - a.0))) p0.1 ed-3d-snap(s step (p0.2 + (b.2 - a.2))))
+          =>: if((pos == p0) s ed-3d-group-move(s d v3-sub(pos p0)))
         else: s
     else:
       i =: get(d "axis")
       pr =: ed-3d-proj(s r)
-      axis =: first(nth(ED-3D-AXES i))
+      axis =: get(d "axis-vec") || first(nth(ed-3d-axes(s) i))
       len =: ed-3d-gizmo-len(s p0)
       l =: ed-3d-segment(pr p0 v3-add(p0 v3-scale(axis len)))
       if l:
@@ -361,10 +538,189 @@ defn ed-3d-drag(s r m):
           n2 =: (sd.0 * sd.0) + (sd.1 * sd.1)
           at =: get(d "at")
           t =: if((n2 > 0.0001) ((((m.0 - at.0) * sd.0) + ((m.1 - at.1) * sd.1)) / n2) 0)
-          v =: ed-3d-snap(s ED-3D-SNAP (nth(p0 i) + t))
-          pos =: assoc(p0 i v)
-          =>: if((pos == p0) s ed-3d-move(s get(d "id") pos "Move" "move"))
+          t =: ed-3d-snap(s get(ed-3d-view(s) "snap-move") t)
+          =>: if(zero?(t) s ed-3d-group-move(s d v3-scale(axis t)))
         else: s
+
+# A frame that only yaws (its up is the world up): a plain yaw stays a
+# number under it.
+defn ed-3d-yaw-frame?(q):
+  frame =: q || scene-impl-quat(nil)
+  =>: (abs(frame.0) < 0.000001) && (abs(frame.2) < 0.000001)
+
+# Can this ring drag keep every rot a plain yaw number? The yaw ring in
+# world space, every entity turnable, every frame yaw-only (a tilted
+# parent's child turns about the parent's up instead, as a quaternion
+# when several are turned together; alone it keeps its number below).
+defn ed-3d-plain-yaw?(s d group):
+  =>: boolean((get(d "ring") == 1) && (get(ed-3d-view(s) "space") == "world")
+    && every?(\(get(_ "turnable")) group)
+    && ((count(group) == 1) || every?(\(ed-3d-yaw-frame?(get(_ "frame"))) group)))
+
+# Turn the drag's whole group by angle about axis through the pivot:
+# positions orbit the pivot and each world rot is premultiplied, then
+# written back as a local rot under its (unmoved) parent. Plain yaw
+# keeps rot a number.
+defn ed-3d-group-turn(s d angle plain?):
+  pivot =: get(d "pivot") || get(d "start")
+  axis =: get(d "axis-vec") || [0 1 0]
+  q =: quat-axis-angle(axis angle)
+  doc =: reduce(partial(ed-3d-turn-one s pivot q angle plain?) ed-doc(s) ed-3d-drag-group(s d))
+  =>: ed-3d-group-edit(s d doc "Turn" "rot")
+
+defn ed-3d-turn-one(s pivot q angle plain? doc item):
+  pos =: v3-add(pivot quat-rotate(q v3-sub(get(item "pos") pivot)))
+  doc =: ed-set-world-pos(s doc get(item "id") ed-tidy(pos))
+  rot =:
+    if plain?:
+      then: ed-tidy((get(item "rot") || 0) + angle)
+      else: ed-tidy(quat-norm(quat-mul(quat-mul(scene-impl-quat-conj(get(item "frame")) q) get(item "world-rot"))))
+  =>: ed-set(s.scene doc get(item "id") "rot" rot)
+
+# Turning: the plain yaw ring keeps rot a number; any other ring writes a
+# quaternion [x y z w] (the scene format's 3D rot). The angle is measured
+# on the ring's plane and accumulated, so a turn can pass half a circle.
+defn ed-3d-drag-ring(s r m d):
+  p0 =: get(d "start")
+  group =: ed-3d-drag-group(s d)
+  if ed-3d-plain-yaw?(s d group):
+    then:
+      a =: ed-3d-turn-at(s r m p0 (get(d "frame") || scene-impl-quat(nil)))
+      if (a && get(d "a0")):
+        then:
+          turned =: get(d "turned" 0) + ed-3d-wrap((a - get(d "a0")))
+          step =: get(ed-3d-view(s) "snap-angle") * (clojure::math/PI / 180)
+          # One entity: its rot snaps, as before. Several: the turn snaps.
+          angle =:
+            if (count(group) == 1):
+              then: ed-3d-snap(s step (get(d "rot" 0) + turned)) - get(d "rot" 0)
+              else: ed-3d-snap(s step turned)
+          s2 =: assoc(s "drag" merge(d {"a0" a "turned" turned}))
+          =>: ed-3d-group-turn(s2 d angle true)
+        else: s
+    else:
+      axis =: get(d "axis-vec")
+      ray =: ed-3d-ray(s r m)
+      t =: ray3-plane(ray p0 axis)
+      v =: t && v3-sub(ray3-at(ray t) p0)
+      last =: get(d "last-v")
+      if (v && (v3-len(v) > 0.0001)):
+        then:
+          delta =: if(last clojure::math/atan2(v3-dot(v3-cross(last v) axis) v3-dot(last v)) 0)
+          turned =: get(d "turned" 0) + delta
+          step =: get(ed-3d-view(s) "snap-angle") * (clojure::math/PI / 180)
+          angle =: ed-3d-snap(s step turned)
+          s2 =: assoc(s "drag" merge(d {"last-v" v "turned" turned}))
+          =>: ed-3d-group-turn(s2 d angle false)
+        else: s
+
+# Scaling: drag along an axis cube (or anywhere for the centre cube);
+# the factor is the drag's length in gizmo lengths. A number scale stays
+# a number for the centre cube; an axis cube writes [x y z]. With
+# several selected their offsets from the pivot scale too.
+defn ed-3d-drag-scale(s d m axis):
+  p0 =: get(d "start")
+  at =: get(d "at")
+  len =: ed-3d-gizmo-len(s p0)
+  pr =: ed-3d-proj(s ed-lay(s).view)
+  axis-vec =: get(d "axis-vec") || when(number?(axis) first(nth(ed-3d-axes(s) axis)))
+  t =:
+    if number?(axis):
+      then:
+        l =: ed-3d-segment(pr p0 v3-add(p0 v3-scale(axis-vec len)))
+        if l:
+          then:
+            sd =: vector(((l.2 - l.0) / len) ((l.3 - l.1) / len))
+            n2 =: (sd.0 * sd.0) + (sd.1 * sd.1)
+            =>: if((n2 > 0.0001) ((((m.0 - at.0) * sd.0) + ((m.1 - at.1) * sd.1)) / n2) 0)
+          else: 0
+      else: (m.0 - at.0) / 100.0
+  factor =: max(0.01 (1 + (t / max(len 0.001))))
+  step =: get(ed-3d-view(s) "snap-scale")
+  doc =: reduce(partial(ed-3d-scale-one s p0 axis axis-vec factor step) ed-doc(s) ed-3d-drag-group(s d))
+  =>: ed-3d-group-edit(s d doc "Scale" "scale")
+
+defn ed-3d-scale-one(s p0 axis axis-vec factor step doc item):
+  start =: get(item "scale" 1)
+  base =: if(number?(start) vector(start start start) start)
+  scaled =: mapv(fn([i] ed-3d-snap(s step (nth(base i) * if((nil?(axis) || (axis == i)) factor 1)))) [0 1 2])
+  value =: if((nil?(axis) && number?(start)) first(scaled) ed-tidy(scaled))
+  off =: v3-sub(get(item "pos") p0)
+  off =:
+    if number?(axis):
+      then: v3-add(off v3-scale(axis-vec (v3-dot(off axis-vec) * (factor - 1))))
+      else: v3-scale(off factor)
+  doc =: ed-set-world-pos(s doc get(item "id") ed-tidy(v3-add(p0 off)))
+  =>: ed-set(s.scene doc get(item "id") "scale" value)
+
+# Letting go of a box select: entities whose dot is in the box (shift adds).
+defn ed-3d-box-end(s r):
+  d =: s.drag
+  a =: get(d "box")
+  b =: get(d "at")
+  pr =: ed-3d-proj(s r)
+  inside =: fn([[id e]] when-let([p ed-3d-screen(pr get(e "pos"))] ((p.0 >= min(a.0 b.0)) && (p.0 <= max(a.0 b.0)) && (p.1 >= min(a.1 b.1)) && (p.1 <= max(a.1 b.1)))))
+  ids =: mapv(first filter(inside ed-3d-shown(s)))
+  ids =: if(get(d "shift") vec(distinct(concat(ed-sels(s) ids))) ids)
+  s =: assoc(s "drag" nil)
+  if seq(ids): ed-select(s ids last(ids)) merge(s {"sel" nil "sels" []})
+
+# Keys in the view: W/E/R gizmo mode, F focus, 7/1/3 views, 5 ortho.
+# Only while the mouse is over the view, so typing in a field is safe.
+defn ed-3d-keys(s in):
+  p =: get(in "pressed" {})
+  cond:
+    get(p "w"): ed-3d-view-set(s {"mode" "move"})
+    get(p "e"): ed-3d-view-set(s {"mode" "rotate"})
+    get(p "r"): ed-3d-view-set(s {"mode" "scale"})
+    get(p "f"): ed-3d-focus(s)
+    get(p "7"): ed-3d-viewpoint(s "top")
+    get(p "1"): ed-3d-viewpoint(s "front")
+    get(p "3"): ed-3d-viewpoint(s "side")
+    get(p "5"): ed-3d-view-set(s {"ortho" not(get(ed-3d-view(s) "ortho"))})
+    else: s
+
+# Fly: while orbiting (right button held), WASDQE moves the target through
+# the scene (Godot's fly mode), at a speed tied to the orbit distance.
+# Shift is four times as fast; the wheel while flying sets the speed
+# (kept for the session). While flying the editor ticks at 60 a second
+# (ed-3d-ticking?), so holding a key flies smoothly with the mouse still
+# instead of waiting for key repeats.
+defn ed-3d-fly-move(in):
+  held =: get(in "keys" {})
+  =>: vector(
+    (if(get(held "d") 1 0) - if(get(held "a") 1 0))
+    (if(get(held "e") 1 0) - if(get(held "q") 1 0))
+    (if(get(held "s") 1 0) - if(get(held "w") 1 0)))
+
+defn ed-3d-ticking?(s): boolean(get(ed-tool-state(s) "flying"))
+
+defn ed-3d-fly(s in):
+  held =: get(in "keys" {})
+  move =: ed-3d-fly-move(in)
+  st =: ed-tool-state(s)
+  if (move == [0 0 0]):
+    then: ed-tool-set(s assoc(st "flying" false))
+    else:
+      o =: ed-3d-orbit(s)
+      cam =: ed-3d-cam(s)
+      dt =: get(in "dt" 0)
+      dt =: min(0.1 if((dt > 0) dt (/ 1 60.0)))
+      boost =: if((get(held "shift") || get(held "shift-left") || get(held "shift-right")) 4 1)
+      speed =: get(st "fly-speed" 1)
+      speed =: if((number?(speed) && (speed > 0)) speed 1)
+      k =: (get(o "dist") * 1.5) * dt * boost * speed
+      delta =: v3-add(v3-add(v3-scale(cam3-right(cam) (move.0 * k)) v3-scale([0 1 0] (move.1 * k))) v3-scale(cam3-forward(cam) ((0 - move.2) * k)))
+      from =: get(st "from" o)
+      =>: ed-tool-set(s merge(st {"flying" true "target" v3-add(get(o "target") delta) "from" assoc(from "target" v3-add(get(from "target") delta))}))
+
+# The wheel while orbiting: fly faster or slower, not zoom.
+defn ed-3d-fly-wheel(s wheel):
+  st =: ed-tool-state(s)
+  speed =: get(st "fly-speed" 1)
+  speed =: if((number?(speed) && (speed > 0)) speed 1)
+  speed =: clamp(if((wheel < 0) (speed * 1.25) (speed / 1.25)) 0.1 10)
+  =>: ed-tool-set(s assoc(st "fly-speed" speed))
 
 defn ed-3d-view-input(s ui r in):
   m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
@@ -377,15 +733,19 @@ defn ed-3d-view-input(s ui r in):
   cd =: get(st "cam-drag")
   cond:
     not(ed-3d-scene?(s)): vector(s [])
-    ((cd == "orbit") && get(held "mouse-right")): vector(ed-3d-cam-drag(s r m) [])
+    ((cd == "orbit") && get(held "mouse-right")):
+      s =: if(zero?(wheel) s ed-3d-fly-wheel(s wheel))
+      =>: vector(ed-3d-fly(ed-3d-cam-drag(s r m) in) [])
     ((cd == "pan") && get(held "mouse-middle")): vector(ed-3d-cam-drag(s r m) [])
-    cd: vector(ed-tool-set(s dissoc(st "cam-drag" "at" "from")) [])
+    cd: vector(ed-tool-set(s dissoc(st "cam-drag" "at" "from" "flying")) [])
     (inside && get(p "mouse-right")): vector(ed-3d-start(s r m "orbit") [])
     (inside && get(p "mouse-middle")): vector(ed-3d-start(s r m "pan") [])
     (inside && not(zero?(wheel))): vector(ed-3d-zoom(s wheel) [])
     (s.drag && get-in(in ["mouse" "down"])): vector(ed-3d-drag(s r m) [])
+    (s.drag && get-in(s ["drag" "box"])): vector(merge(ed-3d-box-end(s r) {"hist" undo-seal(s.hist)}) [])
     s.drag: vector(merge(s {"drag" nil "hist" undo-seal(s.hist)}) [])
-    (inside && get-in(in ["mouse" "pressed"])): ed-3d-press(s r m)
+    (inside && get-in(in ["mouse" "pressed"])): ed-3d-press(s r m (get(held "shift") || get(held "shift-left") || get(held "shift-right")))
+    inside: vector(ed-3d-keys(ed-tool-set(s assoc(ed-tool-state(s) "hover" ed-3d-hit(s r m))) in) [])
     else: vector(s [])
 
 # ---- overlay
@@ -407,24 +767,58 @@ defn ed-3d-grid(s pr):
 defn ed-3d-dots(s pr):
   keep: \(when-let([p ed-3d-screen(pr get(second(_) "pos"))] hash-map("circle" [p.0 p.1 3] "color" "#ffffffa0"))) ed-3d-shown(s)
 
+# A wire box around an entity (its scale box, turned with it): the
+# selection outline, and the hover hint.
+defn ed-3d-outline(s pr id e color width):
+  p =: get(e "pos")
+  q =: scene-impl-quat(get(e "rot"))
+  sc =: get(e "scale" 1)
+  half =: mapv(\(_ / 2.0) if(number?(sc) [sc sc sc] sc))
+  corner =: fn([sx sy sz] v3-add(p quat-rotate(q vector((sx * half.0) (sy * half.1) (sz * half.2)))))
+  pts =: mapv(\(apply(corner _)) ED-BOX-CORNERS)
+  edges =: ED-BOX-EDGES
+  =>: keep(fn([[a b]] when-let([l ed-3d-segment(pr nth(pts a) nth(pts b))] ed-3d-line(l color width))) edges)
+
 defn ed-3d-gizmo(s pr):
   sel =: ed-3d-sel(s)
-  when sel:
+  pivot =: ed-3d-pivot(s)
+  when (sel && pivot):
     id =: first(sel)
-    e =: second(sel)
-    p =: get(e "pos")
+    p =: pivot
+    n =: count(ed-sels(s))
     c =: ed-3d-screen(pr p)
     len =: ed-3d-gizmo-len(s p)
-    ring =: ed-3d-ring(s p ed-3d-frame(s id))
-    turn =: if(ed-3d-turnable?(s id) keep(\(when-let([l ed-3d-segment(pr first(_) second(_))] ed-3d-line(l "#ffd23d" 2))) partition(2 1 ring)) [])
-    arrow =: fn([[axis color]] when-let([l ed-3d-segment(pr p v3-add(p v3-scale(axis len)))] vector(ed-3d-line(l color 3) hash-map("circle" [l.2 l.3 5] "color" color))))
-    label =: if(c vector(hash-map("text" id "x" (c.0 + 12) "y" (c.1 - 22) "size" 1.5 "color" "#ffd23d")) [])
-    ring0 =: if(c vector(hash-map("circle" [c.0 c.1 7] "fill" false "line" 2 "color" "#ffd23d")) [])
-    =>: concat(turn mapcat(arrow ED-3D-AXES) ring0 label)
+    mode =: get(ed-3d-view(s) "mode")
+    axes =: ed-3d-axes(s)
+    rings =:
+      cond:
+        (mode == "rotate"): mapcat(fn([i] keep(\(when-let([l ed-3d-segment(pr first(_) second(_))] ed-3d-line(l second(nth(axes i)) 2))) partition(2 1 ed-3d-axis-ring(s p first(nth(axes i)))))) range(3))
+        (mode == "move") && ed-3d-turnable?(s id): keep(\(when-let([l ed-3d-segment(pr first(_) second(_))] ed-3d-line(l "#ffd23d" 2))) partition(2 1 ed-3d-ring(s p ed-3d-frame(s id))))
+        else: vector()
+    arrow =: fn([[axis color]] when-let([l ed-3d-segment(pr p v3-add(p v3-scale(axis len)))] vector(ed-3d-line(l color 3) if((mode == "scale") hash-map("rect" vector((l.2 - 5) (l.3 - 5) 10 10) "color" color) hash-map("circle" [l.2 l.3 5] "color" color)))))
+    arrows =: if((mode == "rotate") [] mapcat(arrow axes))
+    label-text =: if((n > 1) str(n " entities") id)
+    label =: if(c vector(hash-map("text" label-text "x" (c.0 + 12) "y" (c.1 - 22) "size" 1.5 "color" "#ffd23d")) [])
+    centre =: if(c vector(hash-map("rect" vector((c.0 - 6) (c.1 - 6) 12 12) "fill" false "line" 2 "color" if((mode == "scale") "#ffffff" "#ffd23d"))) [])
+    =>: concat(rings arrows centre label)
+
+defn ed-3d-sel-outline(s pr doc id):
+  e =: doc && ed-entity(s.scene doc id)
+  when (e && ed-pos3?(get(e "pos"))): ed-3d-outline(s pr id ed-3d-placed(s e) "#ffd23d" 2)
 
 defn ed-3d-overlay(s r):
   if ed-3d-scene?(s):
     then:
       pr =: ed-3d-proj(s r)
-      =>: vector(hash-map("group" vec(concat(ed-3d-grid(s pr) ed-3d-dots(s pr) ed-3d-gizmo(s pr))) "clip" r))
+      doc =: ed-doc(s)
+      sels =: keep(partial(ed-3d-sel-outline s pr doc) ed-sels(s))
+      hover =: get(ed-tool-state(s) "hover")
+      he =: hover && doc && not(some(\(_ == hover) ed-sels(s))) && ed-entity(s.scene doc hover)
+      hover-cmds =: if((he && ed-pos3?(get(he "pos"))) ed-3d-outline(s pr hover ed-3d-placed(s he) "#ffffff90" 1) [])
+      d =: s.drag
+      box =: if((d && get(d "box"))
+        vector(hash-map("rect" vector(min(get(d "box").0 get(d "at").0) min(get(d "box").1 get(d "at").1) abs(get(d "at").0 - get(d "box").0) abs(get(d "at").1 - get(d "box").1)) "fill" false "line" 1 "color" "#ffd23d"))
+        [])
+      hint =: hash-map("text" "right-drag orbit   middle-drag pan   wheel zoom   W/E/R gizmo   F focus" "x" (r.0 + 8) "y" ((r.1 + r.3) - 20) "size" 1.5 "color" "#ffffff60")
+      =>: vector(hash-map("group" vec(concat(ed-3d-grid(s pr) ed-3d-dots(s pr) mapcat(identity sels) hover-cmds ed-3d-gizmo(s pr) box vector(hint))) "clip" r))
     else: vector()

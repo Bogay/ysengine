@@ -1,7 +1,8 @@
 !ys-0
 
 # The editor's own settings: zoom (the content-scale effect, so the text and
-# the panels grow together), a high-contrast theme and the CJK font: the
+# the panels grow together), a high-contrast theme, the CJK font, and the
+# snap settings (Grid on/off and its size, the 3D tool's snap steps): the
 # style of the installed font that draws CJK text the editor's fonts lack
 # (the font-fallback effect; Han characters look different in Chinese,
 # Japanese and Korean). The Aa button at the
@@ -32,15 +33,30 @@ defn ed-cjk-next(c):
 
 defn ed-prefs(s): get(s "prefs") || {}
 
+# The snap settings as saved, with the defaults when nothing (or junk)
+# was saved: Grid on/off, its 2D cell size. The 3D steps are read in
+# 52-3d.ys (ed-3d-view) from prefs "snap3d".
+defn ed-prefs-snap(prefs): boolean(get(prefs "snap"))
+
+defn ed-prefs-grid(prefs):
+  g =: get(prefs "grid")
+  =>: if((number?(g) && (g >= 1)) long(g) 8)
+
+# The save effect for prefs, when they changed and nothing saved them yet.
+defn ed-prefs-save-fx(was now fx):
+  saved =: filter(\(contains?(_ "save")) filter(\(get(_ "slot") == "editor") fx))
+  if ((was != now) && empty?(saved)):
+    then: vector(hash-map("save" now "slot" "editor"))
+    else: vector()
+
 defn ed-ui-zoom(prefs): get(prefs "zoom") || 1
 
-# The ui theme for prefs. "faint" is the editor's own grey for values that
-# come from a prefab.
+# The ui theme for prefs: the daisyUI-style tokens (26-ui.ys), dark by
+# default, light when prefs "theme" is "light"; high contrast overrides.
 defn ed-theme(prefs):
-  base =:: {font: outfit, size: 15, faint: '#5f667a'}
   if get(prefs "contrast"):
-    then: merge(ui-theme-high-contrast base {"faint" "#a8a8a8"})
-    else: base
+    then: merge(ed-ui-theme(prefs) ui-theme-high-contrast {"font" "outfit" "size" 15 "faint" "#a8a8a8"})
+    else: ed-ui-theme(prefs)
 
 # The content-scale effect for prefs, as a list (empty at 100%).
 defn ed-ui-zoom-fx(prefs):
@@ -56,6 +72,7 @@ defn ed-prefs-items(prefs):
     ed-prefs-item("Zoom out" ed-ui-zoom-step(z -1) z)
     ed-prefs-item("Actual size" 1 z)
     "-"
+    hash-map("label" "Theme" "hint" if((get(prefs "theme") == "light") "light" "dark"))
     hash-map("label" "High contrast" "hint" if(get(prefs "contrast") "on" "off"))
     "-"
     hash-map("label" "CJK font" "hint" get(ED-CJK-NAMES ed-cjk(prefs)))
@@ -75,8 +92,7 @@ defn ed-prefs-button(ui s r):
   b =: vector(((r.0 + r.2) - 52) (r.1 + 6) 44 28)
   ui =: ui-draw(ui hash-map("rect" vector((b.0 - 8) r.1 (b.2 + 16) r.3) "color" ui-impl-color(ui "field")))
   ui =: ui-block(ui "prefs" b)
-  ui =: ui-button(ui "prefs" b "Aa")
-  ui =: ui-tooltip(ui "prefs/tip" b "Zoom, high contrast and CJK font")
+  ui =: ed-icon-btn(ui "prefs" b "theme" "Theme, zoom, high contrast and CJK font (Aa)" false false)
   ui =: if(ui-clicked?(ui "prefs") ui-open-menu(ui "prefs-menu" ((b.0 + b.2) - 200) (b.1 + b.3 + 4)) ui)
   =>: ui-context-menu(ui "prefs-menu" nil ed-prefs-items(ed-prefs(s)) {"width" 200})
 
@@ -90,7 +106,7 @@ defn ed-ui-zoom-step(z dir):
 # the notices dialog opened. Returns [s effects].
 defn ed-prefs-commands(s ui):
   c =: ui-chosen(ui "prefs-menu")
-  if (c == 8):
+  if (c == 9):
     then: vector(assoc(s "notices-open" true) [])
     else: ed-prefs-apply(s c)
 
@@ -102,8 +118,9 @@ defn ed-prefs-apply(s c):
       (c == 0): assoc(p "zoom" ed-ui-zoom-step(z 1))
       (c == 1): assoc(p "zoom" ed-ui-zoom-step(z -1))
       (c == 2): assoc(p "zoom" 1)
-      (c == 4): assoc(p "contrast" not(get(p "contrast")))
-      (c == 6): assoc(p "cjk" ed-cjk-next(ed-cjk(p)))
+      (c == 4): assoc(p "theme" if((get(p "theme") == "light") "dark" "light"))
+      (c == 5): assoc(p "contrast" not(get(p "contrast")))
+      (c == 7): assoc(p "cjk" ed-cjk-next(ed-cjk(p)))
       else: p
   if (np == p):
     then: vector(s [])

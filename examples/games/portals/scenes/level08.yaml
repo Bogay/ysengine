@@ -1,0 +1,112 @@
+# Portals level 8: Turret timing. Edit freely in the Scene Editor -
+# every wall, panel, cube, button, door and script prop is scene data.
+physics: {dim: 3, gravity: [0, -9.8, 0]}
+entities:
+- id: floor
+  pos: [0, -0.5, 0]
+  scale: [16, 1, 18]
+  look: {mesh: cube, color: '#5b6478'}
+  body: {type: fixed, shape: box, size: [16, 1, 18], friction: 0.8}
+  tags: [floor]
+- id: wall-north
+  pos: [0, 3, -9.25]
+  scale: [17, 6, 0.5]
+  look: {mesh: cube, color: '#39415a'}
+  body: {type: fixed, shape: box, size: [17, 6, 0.5], friction: 0.8}
+  tags: [wall]
+- id: wall-south
+  pos: [0, 3, 9.25]
+  scale: [17, 6, 0.5]
+  look: {mesh: cube, color: '#39415a'}
+  body: {type: fixed, shape: box, size: [17, 6, 0.5], friction: 0.8}
+  tags: [wall]
+- id: wall-west
+  pos: [-8.25, 3, 0]
+  scale: [0.5, 6, 18]
+  look: {mesh: cube, color: '#454f6b'}
+  body: {type: fixed, shape: box, size: [0.5, 6, 18], friction: 0.8}
+  tags: [wall]
+- id: wall-east
+  pos: [8.25, 3, 0]
+  scale: [0.5, 6, 18]
+  look: {mesh: cube, color: '#454f6b'}
+  body: {type: fixed, shape: box, size: [0.5, 6, 18], friction: 0.8}
+  tags: [wall]
+- id: ceiling
+  pos: [0, 6.25, 0]
+  scale: [17, 0.5, 19]
+  look: {mesh: cube, color: '#2c3348'}
+  body: {type: fixed, shape: box, size: [17, 0.5, 19], friction: 0.8}
+  tags: [ceiling]
+- id: player
+  prefab: player
+  pos: [0, 0.95, 7.5]
+  props: {yaw: 0}
+- id: exit
+  prefab: exit
+  pos: [0, 1.25, -7.8]
+- id: exit-frame
+  pos: [0, 1.45, -7.98]
+  scale: [1.7, 2.7, 0.15]
+  look: {mesh: cube, color: '#1f9d66'}
+  tags: [exit-frame]
+- id: door1
+  prefab: door
+  pos: [0, 1.25, -7.35]
+- id: cube1
+  prefab: cube
+  pos: [-5, 0.55, 5]
+- id: button1
+  prefab: button
+  pos: [5, 0.18, 5]
+  signals: {opened: [door1], closed: [door1]}
+- id: cover1
+  pos: [-4, 0.75, 1.5]
+  scale: [2.4, 1.5, 0.6]
+  look: {mesh: cube, color: '#7c8db5'}
+  body: {type: fixed, shape: box, size: [2.4, 1.5, 0.6], friction: 0.8}
+- id: turret1
+  prefab: turret
+  pos: [-4, 1.1, -5.5]
+  props: {range: 13, period: 1.1, damage: 34}
+- id: cover2
+  pos: [0, 0.75, -1.5]
+  scale: [2.4, 1.5, 0.6]
+  look: {mesh: cube, color: '#7c8db5'}
+  body: {type: fixed, shape: box, size: [2.4, 1.5, 0.6], friction: 0.8}
+- id: turret2
+  prefab: turret
+  pos: [0, 1.1, -5.5]
+  props: {range: 13, period: 1.35, damage: 34}
+- id: cover3
+  pos: [4, 0.75, 1.5]
+  scale: [2.4, 1.5, 0.6]
+  look: {mesh: cube, color: '#7c8db5'}
+  body: {type: fixed, shape: box, size: [2.4, 1.5, 0.6], friction: 0.8}
+- id: turret3
+  prefab: turret
+  pos: [4, 1.1, -5.5]
+  props: {range: 13, period: 1.6, damage: 34}
+- id: panel-west
+  pos: [-7.82, 1.6, 6]
+  scale: [0.14, 3.2, 2.6]
+  look: {mesh: cube, color: '#eef2f8'}
+  body: {type: fixed, shape: box, size: [0.14, 3.2, 2.6], friction: 0.8}
+  tags: [portalable, panel]
+  script: portal-surface
+  props: {normal: [1, 0, 0], label: panel-west}
+- id: panel-east-north
+  pos: [7.82, 1.6, -6]
+  scale: [0.14, 3.2, 2.6]
+  look: {mesh: cube, color: '#eef2f8'}
+  body: {type: fixed, shape: box, size: [0.14, 3.2, 2.6], friction: 0.8}
+  tags: [portalable, panel]
+  script: portal-surface
+  props: {normal: [-1, 0, 0], label: panel-east-north}
+- id: sign1
+  pos: [0, 3, 8.7]
+  scale: [2.4, 0.7, 0.12]
+  look: {mesh: cube, color: '#ffd166'}
+  tags: [sign]
+  script: sign
+  props: {text: Turrets shoot on sight - use cover and portals}
