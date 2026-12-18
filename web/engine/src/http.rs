@@ -16,9 +16,8 @@ fn parse(what: &str, text: &str) -> Result<Value, JsError> {
 
 /// A game package (`"as" "pack" "game" true`) larger than this fails in the
 /// browser. The page keeps it in memory, not on disk as the desktop does
-/// (`MAX_GAME_PACK`), and unpacks at most 64 MiB of it anyway
-/// (gay-formats load_archive `MAX_TOTAL`).
-const MAX_WEB_GAME_PACK: u64 = 64 << 20;
+/// (`MAX_GAME_PACK`), and unpacks at most `MAX_TOTAL` (64 MiB) of it anyway.
+const MAX_WEB_GAME_PACK: u64 = gay_formats::load_archive::MAX_TOTAL;
 
 /// The limits the page keeps to while a request is out:
 /// `{"max-in-flight" n "max-response" bytes "max-image" bytes "max-pack" bytes
