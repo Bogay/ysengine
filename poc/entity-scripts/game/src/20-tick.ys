@@ -1,0 +1,48 @@
+!ys-0
+
+# PoC of the per-tick pipeline: a list of named stages in code, each
+# fn(s in) -> s or fx(s effect...). Events go through emit / events-add and
+# stay in s["events"] until an events stage runs them.
+
+defn tick-stages(& stages): vec(stages)
+
+# Run the stages in order; the effects of all of them, in order.
+defn tick-run(s in pipeline):
+  r =:
+    reduce _ vector(s []) pipeline:
+      fn(acc stage):
+        f =: nth(stage 1)
+        parts =: fx-split(f(nth(acc 0) in))
+        vector: nth(parts 0) vec(concat(nth(acc 1) nth(parts 1)))
+  apply fx: nth(r 0) nth(r 1)
+
+defn tick-impl-index(pipeline name):
+  first: keep-indexed(fn([i st] when((nth(st 0) == name) i)) pipeline)
+
+# A pipeline with stage put before (or after) the stage called name.
+defn tick-before(pipeline name stage):
+  i =: tick-impl-index(pipeline name)
+  vec: concat(subvec(pipeline 0 i) vector(stage) subvec(pipeline i))
+
+defn tick-after(pipeline name stage):
+  i =: tick-impl-index(pipeline name) + 1
+  vec: concat(subvec(pipeline 0 i) vector(stage) subvec(pipeline i))
+
+defn tick-without(pipeline name): vec(remove(fn([st] (nth(st 0) == name)) pipeline))
+
+# Stage: step the scripts. gather(s in) builds the shared context.
+defn tick-scripts(scripts gather):
+  fn(s in):
+    r =: scripts-step(s in scripts gather(s in))
+    apply fx: events-add(nth(r 0) nth(r 1)) nth(r 2)
+
+# Stage: "to" events reach their entity's "on" hook, then events-run.
+defn tick-events(scripts handlers):
+  fn(s in):
+    r =: events-run(scripts-deliver(s scripts hash-map()) handlers)
+    apply fx: nth(r 0) nth(r 1)
+
+# Stage: tweens, as an example of wrapping an existing step helper.
+defn tick-tweens(s in):
+  r =: tweens-step(s get(in "dt" 0))
+  events-add: nth(r 0) nth(r 1) "tween"

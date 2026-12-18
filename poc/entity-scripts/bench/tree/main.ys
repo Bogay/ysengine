@@ -1,0 +1,38 @@
+!ys-0
+
+W =: 640
+H =: 360
+N =: 1000
+SPEED =: 30
+
+defn config()::
+  title: bench
+  width:: W
+  height:: H
+  tick-rate: 60
+
+defn dot(k)::
+  id:: str("d" (10000 + k))
+  script: dot
+  pos:: vector(((k * 7919) % W) ((k * 104729) % H))
+  vel:: vector((SPEED * clojure::math/cos(k * 2.399963)) (SPEED * clojure::math/sin(k * 2.399963)))
+
+defn init(env):
+  =>: hash-map("entities" reduce(fn([m e] assoc(m get(e "id") e)) hash-map() map(dot range(N))))
+
+defn move(e dt):
+  x =: e.pos.0 + (e.vel.0 * dt)
+  y =: e.pos.1 + (e.vel.1 * dt)
+  vx =: if(((x < 0) || (x > W)) (0 - e.vel.0) e.vel.0)
+  vy =: if(((y < 0) || (y > H)) (0 - e.vel.1) e.vel.1)
+  assoc: e "pos" vector(clamp(x 0 W) clamp(y 0 H)) "vel" vector(vx vy)
+
+defn view(s): vector()
+
+defn dot-step(e ctx in): move(e in.dt)
+scripts =: hash-map("dot" dot-step)
+
+defn gather(s in): hash-map()
+defn update(s in):
+  r =: scripts-step-tree(s in scripts gather)
+  apply fx: events-add(r.0 r.1) r.2

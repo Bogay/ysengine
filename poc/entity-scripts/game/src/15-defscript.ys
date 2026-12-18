@@ -1,0 +1,52 @@
+!ys-0
+
+# PoC of option B: a script declared in one place, data and logic together.
+#
+#   defscript chaser:
+#     props::
+#       speed: {type: number, default: 60, min: 0}
+#     emits:: [hit]            # or {hit: {damage: {type: int}}}
+#     defn step(e ctx in): ...
+#     defn on-hit(e ev ctx): ...
+#     defn draw(e ctx): ...
+#
+# props is plain YAML (a tool reads it without running anything). The defns
+# become the hooks: step, spawn and draw by name, on-NAME for the event NAME.
+# The script goes into a table by its name; scripts-table() gives it.
+
+defn scripts-table(): deref(engine-scripts)
+
+defn script-define(name spec):
+  swap!: engine-scripts assoc name spec
+  =>: name
+
+# The props a script declares, {name {"type" .. "default" ..}}.
+defn script-schema(name): get(get(scripts-table() name) "props" hash-map())
+
+# An entity with the declared defaults under its own props.
+defn script-with-defaults(e):
+  defaults =: reduce-kv(fn([m k v] if(contains?(v "default") assoc(m k get(v "default")) m)) hash-map() script-schema(get(e "script")))
+  assoc: e "props" merge(defaults get(e "props" hash-map()))
+
+defn script-impl-fn-form(script f):
+  hook =: str(nth(f 1))
+  apply: list quote(fn) symbol(str(script "-" hook)) drop(2 f)
+
+defn script-impl-expand(script body):
+  props =: first(filter(fn([f] (first(f) == quote(props))) body))
+  defs =: filter(fn([f] (first(f) == quote(defn))) body)
+  emits =: first(filter(fn([f] (first(f) == quote(emits))) body))
+  odd =: remove(fn([f] contains?(set([quote(props) quote(emits) quote(defn)]) first(f))) body)
+  when seq(odd):
+    die: str("defscript " script " holds something that is not props, emits or a defn (" pr-str(first(odd)) ")")
+  plain =: remove(fn([f] clojure::string/starts-with?(str(nth(f 1)) "on-")) defs)
+  ons =: filter(fn([f] clojure::string/starts-with?(str(nth(f 1)) "on-")) defs)
+  bad =: remove(fn([f] contains?(set(["step" "spawn" "draw"]) str(nth(f 1)))) plain)
+  when seq(bad):
+    die: str("defscript " script " has no hook called " nth(first(bad) 1) " (hooks are step, spawn, draw and on-EVENT)")
+  hooks =: mapcat(fn([f] list(str(nth(f 1)) script-impl-fn-form(script f))) plain)
+  on =: mapcat(fn([f] list(subs(str(nth(f 1)) 3) script-impl-fn-form(script f))) ons)
+  apply: list quote(hash-map) "props" if(props nth(props 1) hash-map()) "emits" when(emits nth(emits 1)) "on" apply(list quote(hash-map) on) hooks
+
+defmacro defscript [name & body]:
+  =>: list(quote(script-define) str(name) script-impl-expand(str(name) body))

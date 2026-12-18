@@ -1,0 +1,136 @@
+!ys-0
+
+# ENTITY SCRIPT PoC: checks the design on the page "Entity script API".
+#  - chasers: a map-style script. Each reads the frozen state (the hero) and
+#    a shared context built once a tick (a spatial grid of last tick's
+#    chasers) and returns only itself.
+#  - a chaser that touches the hero emits "hit" to the hero; the hero's "on"
+#    hook takes the damage, and a global handler counts hits.
+#  - the row of lamps is a scan: 1D error diffusion (dither), left to right.
+#  - update is tick-run over a named stage list.
+# Move the mouse: the hero follows it.
+
+W =: 640
+H =: 360
+N =: 60
+R =: 14
+
+defn config()::
+  title: Entity script PoC
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#10121a'
+  engine: "0.4"
+  requires: [spatial]
+
+defn chaser(k)::
+  id:: str("c" (1000 + k))
+  script: chaser
+  pos:: vector(((k * 7919) % W) ((k * 104729) % H))
+  props:: hash-map("speed" (30 + ((k % 5) * 8)))
+
+defn lamp(k)::
+  id:: str("lamp" (10 + k))
+  tags: [lamp]
+  pos:: vector((20 + (k * 20)) 340)
+  props:: hash-map("level" 0 "on" false)
+
+defn init(env):
+  ents =: concat(map(chaser range(N)) map(lamp range(31)) vector(hash-map("id" "hero" "script" "hero" "pos" [320 180])))
+  =>: hash-map("entities" reduce(fn([m e] assoc(m get(e "id") script-with-defaults(e))) hash-map() ents) "hits" 0 "tick" 0)
+
+#---------------------------------------------------------------------- scripts
+
+defn toward(a b d):
+  dx =: b.0 - a.0
+  dy =: b.1 - a.1
+  len =: sqrt((dx * dx) + (dy * dy))
+  if (len <= d):
+    then: b
+    else: vector((a.0 + ((dx / len) * d)) (a.1 + ((dy / len) * d)))
+
+# Away from the chasers standing on me (as they were last tick).
+defn push(e ctx):
+  mates =: grid-near(ctx.grid e.pos.0 e.pos.1 R)
+  reduce _ [0 0] mates:
+    fn(acc i):
+      o =: get(ctx.chasers i)
+      if (o.id == e.id):
+        then: acc
+        else: vector((acc.0 + sign(e.pos.0 - o.pos.0)) (acc.1 + sign(e.pos.1 - o.pos.1)))
+
+defscript chaser:
+  props::
+    speed: {type: number, default: 60, min: 0, max: 200}
+    reach: {type: number, default: 6}
+  emits:: [hit]
+  defn step(e ctx in):
+    hero =: get(ctx.s.entities "hero")
+    p =: toward(e.pos hero.pos (e.props.speed * in.dt))
+    a =: push(e ctx)
+    e2 =: assoc(e "pos" vector((p.0 + (a.0 * 0.5)) (p.1 + (a.1 * 0.5))))
+    near? =: (abs(p.0 - hero.pos.0) + abs(p.1 - hero.pos.1)) < e.props.reach
+    =>: if(near? emit(e2 "hit" {"to" "hero" "damage" 1}) e2)
+  defn draw(e ctx): vector(hash-map("rect" vector((e.pos.0 - 3) (e.pos.1 - 3) 6 6) "color" "#e0556a"))
+
+defscript hero:
+  props::
+    hp: {type: int, default: 100, min: 0}
+  emits::
+    dead: {}
+  defn step(e ctx in):
+    m =: get(in "mouse")
+    =>: if(m assoc(e "pos" toward(e.pos vector(m.x m.y) (120 * in.dt))) e)
+  defn on-hit(e ev ctx):
+    hp =: max(0 (e.props.hp - ev.damage))
+    e2 =: assoc-in(e ["props" "hp"] hp)
+    =>: if(((hp == 0) && (e.props.hp > 0)) emit(e2 "dead") e2)
+  defn draw(e ctx): vector(hash-map("rect" vector((e.pos.0 - 5) (e.pos.1 - 5) 10 10) "color" "#7fd4ff"))
+
+scripts =: scripts-table()
+
+# Built once a tick, shared by every script, never changed during the step.
+defn gather(s in):
+  chasers =: vec(sort-by(\(get(_ "id")) filter(\(get(_ "script") == "chaser") vals(s.entities))))
+  =>: hash-map("chasers" chasers "grid" spatial-grid(chasers R))
+
+#---------------------------------------------------------------------- stages
+
+defn lamp-ids(s): mapv(\(get(_ "id")) sort-by(\(get(_ "pos")) scene-find(s "lamp")))
+
+# Each lamp wants a brightness that falls off with its distance from the hero.
+defn lamps-level(s in):
+  hx =: get-in(s ["entities" "hero" "pos" 0])
+  reduce _ s lamp-ids(s):
+    fn(acc id):
+      x =: get-in(acc ["entities" id "pos" 0])
+      assoc-in: acc ["entities" id "props" "level"] max(0 (1 - (abs(x - hx) / 300)))
+
+# 1D error diffusion: a lamp is on or off, the rounding error goes right.
+defn dither-lamp(err e):
+  want =: e.props.level + err
+  on =: want >= 0.5
+  vector: (want - if(on 1 0)) assoc-in(e ["props" "on"] on)
+
+defn lamps-dither(s in): first(scene-scan(s lamp-ids(s) 0 dither-lamp))
+
+defn on-hit(s ev): fx(update-in(s ["hits"] inc) {"log" str("hit by " ev.from)})
+defn on-dead(s ev): assoc(s "over" true)
+handlers =: hash-map("hit" on-hit "dead" on-dead)
+
+defn count-tick(s in): update-in(s ["tick"] inc)
+
+pipeline =:
+  tick-stages:
+    vector("scripts" tick-scripts(scripts gather))
+    vector("events" tick-events(scripts handlers))
+    vector("lamps" lamps-level)
+    vector("dither" lamps-dither)
+    vector("count" count-tick)
+
+defn update(s in): if(get(s "over") s tick-run(s in pipeline))
+
+defn view(s):
+  lamps =: map(\(hash-map("rect" vector((get(_ "pos").0 - 8) 332 16 16) "color" if(get-in(_ ["props" "on"]) "#ffe08a" "#2a2d3a"))) scene-find(s "lamp"))
+  vec: concat(lamps scripts-draw(s scripts))

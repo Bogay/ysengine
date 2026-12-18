@@ -1,0 +1,198 @@
+!ys-0
+
+# What the design promises, checked: run with `gay test <this game>`.
+
+defn near-turned(origin p rot): vector((nth(origin 0) + ((nth(p 0) * det-cos(rot)) - (nth(p 1) * det-sin(rot)))) (nth(origin 1) + ((nth(p 0) * det-sin(rot)) + (nth(p 1) * det-cos(rot)))))
+defn world(ents): hash-map("entities" reduce(fn([m e] assoc(m get(e "id") e)) hash-map() ents))
+defn ent(s id): get-in(s ["entities" id])
+
+# ---- 1. scripts read the frozen state: two entities swap values ----
+# (a fold over the running state would give b the value a just took)
+defn swap-step(e ctx in): assoc(e "v" get-in(ctx ["s" "entities" e.other "v"]))
+t-scripts =: hash-map("swap" swap-step)
+sw =: world([{"id" "a" "script" "swap" "other" "b" "v" 1} {"id" "b" "script" "swap" "other" "a" "v" 2}])
+sw1 =: scripts-step(sw {} t-scripts).0
+
+# ---- 2. ids don't matter: the same pair named the other way round ----
+sw-z =: world([{"id" "z" "script" "swap" "other" "y" "v" 1} {"id" "y" "script" "swap" "other" "z" "v" 2}])
+sw-z1 =: scripts-step(sw-z {} t-scripts).0
+
+# ---- 3. Game of Life needs exactly this: a blinker turns and turns back ----
+defn cell-id(x y): str(x "," y)
+defn life-step(e ctx in):
+  ns =: for([dx [-1 0 1] dy [-1 0 1] :when not((dx == 0) && (dy == 0))] get-in(ctx ["s" "entities" cell-id((e.x + dx) (e.y + dy)) "alive"]))
+  n =: count(filter(identity ns))
+  assoc: e "alive" if(e.alive ((n == 2) || (n == 3)) (n == 3))
+defn life-cell(x y): hash-map("id" cell-id(x y) "script" "life" "x" x "y" y "alive" ((y == 2) && (x >= 1) && (x <= 3)))
+life0 =: world(for([x range(5) y range(5)] life-cell(x y)))
+life-scripts =: hash-map("life" life-step)
+defn alive(s): vec(sort(map(\(get(_ "id")) filter(\(get(_ "alive")) vals(s.entities)))))
+life1 =: scripts-step(life0 {} life-scripts).0
+life2 =: scripts-step(life1 {} life-scripts).0
+
+# ---- 4. evaluation order doesn't matter (the door to running in parallel) ----
+g0 =: test-init(1)
+in1 =: hash-map("dt" (1 / 60) "mouse" hash-map("x" 100 "y" 80))
+fwd =: scripts-step(g0 in1 scripts gather(g0 in1))
+defn flipped(s): assoc(s "entities" into(hash-map() reverse(seq(s.entities))))
+rev =: scripts-step(flipped(g0) in1 scripts gather(g0 in1))
+life-rev =: scripts-step(flipped(life0) {} life-scripts).0
+
+# ---- 5. events: stamped with "from", merged in id order, reach the "on" hook ----
+defn poke-step(e ctx in): emit(e "poke" {"to" "target" "n" e.n})
+defn target-poke(e ev ctx): assoc(e "got" conj(get(e "got" []) ev.from))
+defn spawn-hook(e ctx): assoc(e "born-at" get-in(ctx ["s" "now"]))
+ev-scripts =: hash-map("poke" poke-step "target" hash-map("on" hash-map("poke" target-poke) "spawn" spawn-hook))
+ev0 =: assoc(world([{"id" "p2" "script" "poke" "n" 2} {"id" "p1" "script" "poke" "n" 1} {"id" "target" "script" "target"}]) "now" 7)
+ev-r =: scripts-step(ev0 {} ev-scripts)
+ev-s =: scripts-deliver(events-add(ev-r.0 ev-r.1) ev-scripts hash-map())
+ev-again =: scripts-step(assoc(ev-s "now" 8) {} ev-scripts).0
+
+# ---- 6. fx from a script, nil keeps the entity ----
+defn loud-step(e ctx in): fx(assoc(e "n" 1) {"sound" "beep"})
+defn idle-step(e ctx in): when(false e)
+fx-r =: scripts-step(world([{"id" "a" "script" "loud"} {"id" "b" "script" "idle" "keep" 1}]) {} hash-map("loud" loud-step "idle" idle-step))
+
+# ---- 7. scan: 1D error diffusion, in the order given ----
+defn lamp-at(x level): hash-map("id" str("l" x) "pos" vector(x 0) "props" hash-map("level" level))
+lamps =: world(mapv(\(lamp-at(_ 0.25)) range(8)))
+scan-r =: scene-scan(lamps mapv(\(str("l" _)) range(8)) 0 dither-lamp)
+scan-back =: scene-scan(lamps mapv(\(str("l" _)) reverse(range(8))) 0 dither-lamp)
+defn lit(s): mapv(\(get-in(s ["entities" str("l" _) "props" "on"])) range(8))
+
+# ---- 8. the pipeline: stages by name, effects in stage order ----
+defn st-a(s in): fx(assoc(s "log" conj(get(s "log" []) "a")) {"log" "a"})
+defn st-b(s in): assoc(s "log" conj(get(s "log" []) "b"))
+defn st-c(s in): fx(assoc(s "log" conj(get(s "log" []) "c")) {"log" "c"})
+p0 =: tick-stages(vector("a" st-a) vector("c" st-c))
+p1 =: tick-after(p0 "a" vector("b" st-b))
+p2 =: tick-without(tick-before(p0 "a" vector("b" st-b)) "c")
+run1 =: fx-split(tick-run({} {} p1))
+run2 =: fx-split(tick-run({} {} p2))
+
+# ---- 9. the whole game is deterministic and the hero takes hits ----
+ins =: repeat(300 hash-map("dt" (1 / 60) "mouse" hash-map("x" 320 "y" 180)))
+end-a =: test-run(test-init(1) ins)
+end-b =: test-run(test-init(1) ins)
+
+# ---- 10. signals: wiring is data on the emitter, the script names no one ----
+defn door-step(e ctx in): emit(e "opened")
+defn lamp-opened(e ev ctx): assoc(e "lit" true)
+defn bell-ring(e ev ctx): assoc(e "rang" ev.from)
+sig-scripts =: hash-map("door" door-step "lamp" hash-map("on" hash-map("opened" lamp-opened)) "bell" hash-map("on" hash-map("ring" bell-ring)))
+sig0 =: world([{"id" "door" "script" "door" "signals" {"opened" ["lamp1" {"to" "bell" "as" "ring"} "gone"]}} {"id" "lamp1" "script" "lamp"} {"id" "lamp2" "script" "lamp"} {"id" "bell" "script" "bell"} {"id" "door2" "script" "door"}])
+sig-r =: scripts-step(sig0 {} sig-scripts)
+sig-s =: scripts-deliver(events-add(sig-r.0 sig-r.1) sig-scripts hash-map())
+
+# ---- 11. defscript: schema and hooks declared together ----
+defscript liar:
+  emits:: [fine]
+  defn step(e ctx in): emit(e "other")
+lie =: try(scripts-step(world([{"id" "x" "script" "liar"}]) {} scripts-table()) catch(Exception e ex-message(e)))
+# ---- 12. hierarchy: local values stored, relative addresses, removal ----
+defscript tank:
+  emits:: [alarm]
+  defn step(e ctx in):
+    e2 =: assoc(e "pos" vector((e.pos.0 + 10) e.pos.1))
+    =>: if(get(e "panic") emit(e2 "alarm" {"to" "*"}) e2)
+  defn on-fired(e ev ctx): assoc(e "heard" ev.from)
+defscript turret:
+  emits:: [fired, flash]
+  defn step(e ctx in):
+    seen =: get-in(ctx ["world" e.id "pos"])
+    e2 =: assoc(e "rot" (get(e "rot" 0) + 1) "saw" seen)
+    =>: emit(emit(e2 "fired" {"to" ".."}) "flash" {"to" "muzzle"})
+  defn on-alarm(e ev ctx): assoc(e "alarmed" true)
+defscript muzzle:
+  defn on-flash(e ev ctx): assoc(e "flashed" ev.from)
+  defn on-alarm(e ev ctx): assoc(e "alarmed" true)
+defn tank-parts(id x): vector(hash-map("id" id "script" "tank" "pos" vector(x 300)) hash-map("id" str(id "/turret") "parent" id "script" "turret" "pos" [0 -16]) hash-map("id" str(id "/muzzle") "parent" str(id "/turret") "script" "muzzle" "pos" [30 0]))
+h0 =: world(concat(tank-parts("t1" 200) tank-parts("t2" 500) vector(hash-map("id" "muzzle" "script" "muzzle" "pos" [0 0]))))
+defn h-gather(s): hash-map("world" scene-world-all(s))
+defn h-tick(s):
+  r =: scripts-step(s {} scripts-table() h-gather(s))
+  =>: scripts-deliver(events-add(nth(r 0) nth(r 1)) scripts-table() hash-map())
+h1 =: h-tick(h0)
+h2 =: h-tick(assoc-in(h1 ["entities" "t1" "panic"] true))
+gone =: fx-split(scene-remove(emit(h1 "flash" {"to" "t1/muzzle"}) "t1")).0
+gone2 =: scripts-deliver(gone scripts-table() hash-map())
+# a pass down the tree where each child sees its parent's result of this tick
+defn depth-of(carry e): vector(assoc(carry e.id (get(carry get(e "parent") 0) + 1)) assoc(e "depth" (get(carry get(e "parent") 0) + 1)))
+tree =: nth(scene-scan(h0 vec(cons("t1" scene-descendants(h0 "t1"))) hash-map() depth-of) 0)
+
+# ---- 13. tree order: a turret aims in world space with the tank's pose of this tick ----
+defscript mover:
+  defn step(e ctx in): assoc(e "pos" vector((e.pos.0 + 10) e.pos.1) "rot" (get(e "rot" 0) + 0.5))
+defscript aimer:
+  defn step(e ctx in):
+    me =: get-in(ctx ["world" e.id])
+    up =: get-in(ctx ["world" e.parent])
+    d =: v-sub(ctx.target me.pos)
+    assoc: e "rot" (det-atan2(d.1 d.0) - up.rot) "from" me.pos
+aim0 =: world([{"id" "tank" "script" "mover" "pos" [200 300] "rot" 0} {"id" "tank/turret" "parent" "tank" "script" "aimer" "pos" [0 0] "rot" 0}])
+defn aim-gather(s in): hash-map("world" scene-world-all(s) "target" [210 400])
+aim-flat =: nth(scripts-step(aim0 {} scripts-table() aim-gather(aim0 {})) 0)
+aim-tree =: nth(scripts-step-tree(aim0 {} scripts-table() aim-gather) 0)
+
+bad-hook =: try(eval(read-string("(defscript oops (defn stop [e] e))")) catch(Exception e ex-message(e)))
+
+=>: check(
+  expect("the schema is data" script-schema("chaser") {"speed" {"type" "number" "default" 60 "min" 0 "max" 200} "reach" {"type" "number" "default" 6}})
+  expect("hooks by name" vec(sort(keys(get(scripts "hero")))) ["draw" "emits" "on" "props" "step"])
+  expect("on-hit became the hit hook" vec(keys(get-in(scripts ["hero" "on"]))) ["hit"])
+  expect("defaults fill in what the entity leaves out" ent(g0 "hero").props.hp 100)
+  expect("the entity's own props win" ent(g0 "c1003").props {"speed" 54 "reach" 6})
+  expect("emits as a list" script-emits("chaser") set(["hit"]))
+  expect("emits as a map of payloads" script-emits("hero") set(["dead"]))
+  expect("a script without emits is not checked" script-emits("door") nil)
+  truthy("an undeclared event is refused" \(clojure::string/includes?(str(_) "emits list") ) lie)
+  expect("a child rides its parent with no lag" scene-posed(h1 "t1/turret").pos [210 284])
+  expect("and the grandchild too" scene-posed(h1 "t1/muzzle").pos near-turned([210 284] [30 0] 1))
+  expect("the stored pos stays local" ent(h1 "t1/turret").pos [0 -16])
+  expect("a world pose read in a step is last tick's" ent(h1 "t1/turret").saw [200 284])
+  expect("to .. reaches the parent" ent(h1 "t1").heard "t1/turret")
+  expect("each tank heard its own turret" ent(h1 "t2").heard "t2/turret")
+  expect("a bare name is the one in the same instance" vector(ent(h1 "t1/muzzle").flashed ent(h1 "t2/muzzle").flashed) ["t1/turret" "t2/turret"])
+  expect("the plain entity of that name heard nothing" get(ent(h1 "muzzle") "flashed") nil)
+  expect("to * reaches the children only" vector(get(ent(h2 "t1/turret") "alarmed") get(ent(h2 "t1/muzzle") "alarmed") get(ent(h2 "t2/turret") "alarmed")) [true nil nil])
+  expect("removing a parent takes its scripted children" vec(sort(keys(gone.entities))) ["muzzle" "t2" "t2/muzzle" "t2/turret"])
+  expect("an event to a removed entity is dropped quietly" gone2.entities gone.entities)
+  expect("a scan in tree order sees the parent first" vector(ent(tree "t1").depth ent(tree "t1/turret").depth ent(tree "t1/muzzle").depth) [1 2 3])
+  expect("depths" scripts-depths(h0) {"t1" 0 "t1/turret" 1 "t1/muzzle" 2 "t2" 0 "t2/turret" 1 "t2/muzzle" 2 "muzzle" 0})
+  expect("flat, the turret worked from where the tank was" ent(aim-flat "tank/turret").from [200 300])
+  near("tree, from where the tank is now" ent(aim-tree "tank/turret").from [210 300])
+  near("tree, it points straight at the target" scene-posed(aim-tree "tank/turret").rot det-atan2(100 0))
+  truthy("flat, it is off by the tank's turn and move" \(abs(_ - det-atan2(100 0)) > 0.4) scene-posed(aim-flat "tank/turret").rot)
+  expect("tree and flat agree when nothing reads its parent" nth(scripts-step-tree(g0 in1 scripts gather) 0) fwd.0)
+  truthy("a wrong hook name is refused" string? bad-hook)
+  expect("wired events, one per target, in list order" mapv(\(vector(get(_ "from") get(_ "name") get(_ "to"))) sig-r.1) [["door" "opened" "lamp1"] ["door" "ring" "bell"] ["door" "opened" "gone"] ["door2" "opened" nil]])
+  expect("the wired lamp lit" ent(sig-s "lamp1").lit true)
+  expect("the other lamp did not" get(ent(sig-s "lamp2") "lit") nil)
+  expect("a target can hear it under another name" ent(sig-s "bell").rang "door")
+  expect("swap, a took b's old value" ent(sw1 "a").v 2)
+  expect("swap, b took a's old value" ent(sw1 "b").v 1)
+  expect("renamed ids swap the same way" vector(ent(sw-z1 "z").v ent(sw-z1 "y").v) [2 1])
+  expect("blinker starts flat" alive(life0) ["1,2" "2,2" "3,2"])
+  expect("blinker turns" alive(life1) ["2,1" "2,2" "2,3"])
+  expect("blinker turns back" alive(life2) ["1,2" "2,2" "3,2"])
+  expect("the entities really are walked backwards" first(keys(flipped(g0).entities)) last(keys(g0.entities)))
+  expect("reverse evaluation, same state" rev.0 fwd.0)
+  expect("reverse evaluation, same events" rev.1 fwd.1)
+  expect("reverse evaluation, same life" life-rev life1)
+  expect("events carry from, in id order" ev-r.1 [{"name" "poke" "to" "target" "n" 1 "from" "p1"} {"name" "poke" "to" "target" "n" 2 "from" "p2"}])
+  expect("no events left on the entities" contains?(ent(ev-r.0 "p1") "events") false)
+  expect("the on hook got both, in order" ent(ev-s "target").got ["p1" "p2"])
+  expect("delivered events stay queued for events-run" count(events(ev-s)) 2)
+  expect("spawn hook ran once" get(ent(ev-again "target") "born-at") 7)
+  expect("fx from a script" fx-r.2 [{"sound" "beep"}])
+  expect("nil keeps the entity" ent(fx-r.0 "b").keep 1)
+  expect("dither left to right" lit(nth(scan-r 0)) [false true false false false true false false])
+  near("no error left over" nth(scan-r 1) 0)
+  expect("a quarter of the lamps are lit" count(filter(identity lit(nth(scan-r 0)))) 2)
+  expect("the order is part of the answer" (lit(nth(scan-back 0)) == lit(nth(scan-r 0))) false)
+  expect("stages run in list order" run1.0.log ["a" "b" "c"])
+  expect("effects in stage order" run1.1 [{"log" "a"} {"log" "c"}])
+  expect("before and without" run2.0.log ["b" "a"])
+  expect("same inputs, same game" end-a end-b)
+  truthy("chasers reached the hero" pos? end-a.hits)
+  expect("every hit took one hp" get-in(end-a ["entities" "hero" "props" "hp"]) max(0 (100 - end-a.hits))))
