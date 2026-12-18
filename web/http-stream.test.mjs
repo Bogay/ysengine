@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { send } from './http.js';
 
 const m = {
-  httpLimits: () => JSON.stringify({ 'max-pack': 4, 'max-image': 4, 'max-response': 4 }),
+  httpLimits: () => JSON.stringify({ 'max-pack': 2, 'max-game-pack': 4, 'max-image': 4, 'max-response': 4 }),
   httpFailed: (error) => JSON.stringify({ error }),
 };
 const request = { id: 'level', url: 'https://example.test/game', timeout: 5, headers: [], pack: { name: 'level', game: true } };

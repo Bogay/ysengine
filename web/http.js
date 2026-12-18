@@ -55,7 +55,7 @@ async function readPack(resp, max, progress) {
 export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack = null, progress = null) {
   const failed = (msg) => JSON.parse(m.httpFailed(msg));
   const limits = JSON.parse(m.httpLimits());
-  const max = r.image ? limits['max-image'] : r.pack ? limits['max-pack'] : limits['max-response'];
+  const max = r.image ? limits['max-image'] : r.pack?.game ? limits['max-game-pack'] : r.pack ? limits['max-pack'] : limits['max-response'];
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), r.timeout * 1000);
   try {

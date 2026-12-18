@@ -270,8 +270,9 @@ fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
   game package that a game this one launched still runs from is kept: forget
   it once that game ended.
 - In the browser the package is kept in the page's memory, not on disk, so
-  it lasts until the page closes. The download is up to 32 MiB
-  (`max-pack`, as on the desktop). Progress is reported in `input.http-progress` as bytes arrive;
+  it lasts until the page closes. A game package
+  download is up to 64 MiB (the most a package may unpack to; 512 MiB on
+  the desktop, which keeps it on disk). Progress is reported in `input.http-progress` as bytes arrive;
   `size` is nil when the response has no usable Content-Length. `"kept" true`
   answers only a package this page downloaded already. The signer's DID document is fetched with
   the page's `fetch`, so its server must allow the page's origin (CORS);
