@@ -1,0 +1,79 @@
+# Tests for 46-script.ys: registry, lifecycle order, props, signals.
+
+defn sc-log(s text): assoc(s "log" conj(get(s "log" []) text))
+
+defn sc-door-spawn(s e in): sc-log(s str("spawn " e.id " open=" get(e.props "open")))
+defn sc-door-update(s e in): sc-log(s str("update " e.id))
+defn sc-door-despawn(s e in): sc-log(s str("despawn " e.id))
+defn sc-door-on(s e ev in): sc-log(s str(e.id " heard " ev.name " from " ev.from))
+defn sc-switch-update(s e in): script-emit(sc-log(s str("update " e.id)) e.id "switched" {"on" true})
+defn sc-child-spawn(s e in): sc-log(s str("spawn " e.id))
+defn sc-child-despawn(s e in): sc-log(s str("despawn " e.id))
+
+entity-scripts =: hash-map(
+  "door" {"props" {"open" {"type" "boolean" "default" false}
+                   "speed" {"type" "number" "default" 1 "min" 0 "max" 4}
+                   "mode" {"type" "string" "default" "slide" "options" ["slide" "swing"]}
+                   "offset" {"type" "vector" "default" [0 0]}}
+          "signals" ["opened"]
+          "spawn" sc-door-spawn "update" sc-door-update "despawn" sc-door-despawn
+          "on" {"switched" sc-door-on}}
+  "switch" {"signals" ["switched"] "update" sc-switch-update}
+  "child" {"spawn" sc-child-spawn "despawn" sc-child-despawn})
+
+sc-s0 =:: {"seed": 1, "log": [],
+  "entities": {
+    "door1": {"id": "door1", "script": "door", "props": {"speed": 99}},
+    "door2": {"id": "door2", "script": "door"},
+    "sw1": {"id": "sw1", "script": "switch", "signals": {"switched": ["door2"]}},
+    "kid": {"id": "kid", "script": "child", "parent": "door1"},
+    "plain": {"id": "plain"}}}
+
+sc-init =: script-init(sc-s0)
+sc-step1 =: script-step(sc-init {})
+sc-step2 =: script-step(sc-step1 {})
+# Remove door1 and its child: despawn runs children first.
+sc-gone =: script-step(assoc(sc-step2 "entities" dissoc(sc-step2.entities "door1" "kid")) {})
+sc-bad =: assoc(sc-s0 "entities" assoc(sc-s0.entities "door1" {"id" "door1" "script" "nope"}))
+sc-bad-props =: assoc(sc-s0 "entities" {"d" {"id" "d" "script" "door" "props" {"open" "yes" "mode" "spin"}}})
+sc-bad-conn =: assoc(sc-s0 "entities" {"s" {"id" "s" "script" "switch" "signals" {"switched" ["ghost"]}}})
+sc-unknown-sig =: assoc(sc-s0 "entities" {"s" {"id" "s" "script" "switch" "signals" {"bogus" ["door1"]}} "door1" {"id" "door1" "script" "door"}})
+sc-undeclared =: assoc(sc-s0 "entities" {"k" {"id" "k" "script" "child" "signals" {"anything" ["door1"]}} "door1" {"id" "door1" "script" "door"}})
+sc-dup-self =: assoc(sc-s0 "entities" {"s" {"id" "s" "script" "switch" "signals" {"switched" ["s" "s" "ghost"]}}})
+sc-empty-conn =: assoc(sc-s0 "entities" {"s" {"id" "s" "script" "switch" "signals" {"switched" []}}})
+sc-plain-conn =: assoc(sc-s0 "entities" {"p" {"id" "p" "signals" {"x" ["ghost"]}}})
+sc-bad-vector =: assoc(sc-s0 "entities" {"d" {"id" "d" "script" "door" "props" {"offset" "no"}}})
+
+# Hot reload: the registry gains a script (and a broken one); the next
+# step refreshes s["scripts"] and keeps who has spawned.
+sc-names-before =: script-names()
+entity-scripts =: assoc(entity-scripts "extra" {} "broken" {"props" [] "signals" "x" "update" 3 "on" {"go" 4}})
+sc-hot =: script-step(sc-step2 {})
+sc-broken =: assoc(sc-s0 "entities" {"b" {"id" "b" "script" "broken"}})
+
+=>: check(
+  expect("names" sc-names-before ["child" "door" "switch"])
+  expect("hot reload refreshes the registry in state" get-in(sc-hot ["scripts" "names"]) ["broken" "child" "door" "extra" "switch"])
+  expect("hot reload keeps spawned" count(get-in(sc-hot ["scripts" "spawned"])) count(get-in(sc-step2 ["scripts" "spawned"])))
+  expect("hot reload does not respawn" count(filter(\(clojure::string/starts-with?(_ "spawn")) sc-hot.log)) 3)
+  expect("check names a broken registry group" count(script-check(sc-broken)) 4)
+  expect("init puts schemas in state" get-in(sc-init ["scripts" "schemas" "door" "speed" "max"]) 4)
+  expect("order parents first then id" script-order(sc-s0) ["door1" "door2" "sw1" "kid"])
+  expect("props defaults and clamp" script-props(get(sc-s0.entities "door1")) {"speed" 4 "open" false "mode" "slide" "offset" [0 0]})
+  expect("spawn then update, signal only to connected" sc-step1.log
+    ["spawn door1 open=false" "spawn door2 open=false" "spawn kid"
+     "update door1" "update door2" "update sw1" "door2 heard switched from sw1"])
+  expect("no respawn on later steps" count(filter(\(clojure::string/starts-with?(_ "spawn")) sc-step2.log)) 3)
+  expect("despawn children first" filter(\(clojure::string/starts-with?(_ "despawn")) sc-gone.log) ["despawn kid" "despawn door1"])
+  expect("check unknown script" count(script-check(sc-bad)) 1)
+  expect("check bad props" count(script-check(sc-bad-props)) 2)
+  expect("check bad connection" count(script-check(sc-bad-conn)) 1)
+  expect("check unknown signal" count(script-check(sc-unknown-sig)) 1)
+  expect("undeclared signals are not unknown" script-check(sc-undeclared) [])
+  expect("init marks undeclared signals nil" get-in(sc-init ["scripts" "signals" "child"]) nil)
+  expect("init keeps declared signals" get-in(sc-init ["scripts" "signals" "door"]) ["opened"])
+  expect("check duplicate, self and dangling" count(script-check(sc-dup-self)) 3)
+  expect("check empty connection" count(script-check(sc-empty-conn)) 1)
+  expect("check connections without a script" count(script-check(sc-plain-conn)) 1)
+  expect("check bad vector prop" count(script-check(sc-bad-vector)) 1)
+  expect("check clean" script-check(sc-s0) []))

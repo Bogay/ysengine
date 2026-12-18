@@ -108,7 +108,9 @@ clicks the button below it.
 - **Tooltip.** `ui-tooltip(ui id r text opts?)`, called after the widget it
   explains with the same rect, shows `text` next to the mouse once it has rested
   there for `"delay"` seconds (0.5) without pressing. `"width"` wraps it (240).
-  The delay counts update time, so a turn-based game sees it on its next update.
+  The delay counts update time; a turn-based game (dt 0, update on input)
+  gets a `wake-in` after the delay and the tip shows on that timer update
+  if the mouse is still there.
 - **Toasts.** `ui-toast(ui text opts?)` queues a message for `"time"` seconds
   (2.5), in `"color"`; call it whenever something happens, even after `ui-end`.
   `ui-toasts(ui x y opts?)` draws the live ones stacked up from `x, y` (their

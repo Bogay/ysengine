@@ -664,7 +664,7 @@ defn ed-tl-row(ui s r clip tracks scroll k i):
 
 defn ed-tl-edits(s ui):
   tl =: ed-tl(s)
-  s =: if(ui-changed?(ui "tl-open") ed-tl-merge(s {"open" ui-value(ui "tl-open" false) "playing" false}) s)
+  s =: if(ui-clicked?(ui "tl-open") ed-tl-merge(s {"open" not(boolean(get(ed-tl(s) "open"))) "playing" false}) s)
   s =: if(ui-clicked?(ui "tl-close") ed-tl-merge(s {"open" false "playing" false}) s)
   cue =: ed-cue-id(s)
   cond:

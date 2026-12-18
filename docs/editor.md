@@ -48,8 +48,23 @@ with the command's reply.
 
 ## Using it
 
-- **Aa** (the toolbar's right end): zoom the whole editor (100% to 200%) and switch
-  to a high-contrast theme. The choice is yours, not the folder's: it is kept in the
+- **Toolbar**: flat icon buttons (Lucide icons, ISC; see
+  `editor/THIRD-PARTY-ICONS.md`), one click per tool and gizmo mode
+  (move/rotate/scale), active highlighted; hover for the name and
+  shortcut. The design language follows daisyUI: semantic tokens
+  (base-100/200/300, primary, accent, neutral, info/success/warning/
+  error), one spacing scale, dark by default with a light theme.
+- **Panels** (Scenes, Entities, Inspector): the header's icon buttons
+  collapse the panel (edge panels fold to a slim rail, widening the
+  view), pin it (pinned panels stay open and refuse to collapse), and
+  lock it (locked panels are read-only: no edits or selection changes
+  from them, and their fold/pin state is frozen). The state is kept in
+  the editor's save slot. Drag a panel's inner edge to resize it (the
+  left column, the Inspector, and the Scenes/Entities split);
+  double-click the edge to reset that size. Sizes persist, a collapsed
+  panel keeps its size, and a locked panel refuses resizing.
+- **Palette** (the toolbar's right end): theme (dark/light), zoom the
+  whole editor (100% to 200%) and switch to a high-contrast theme. The choice is yours, not the folder's: it is kept in the
   editor's own save slot and comes back next time (see
   [accessibility](accessibility.md#in-the-editor)). Its **Third-party notices** lists
   everything the engine ships (its plugins, crates and fonts) with their licences and
@@ -66,7 +81,10 @@ with the command's reply.
   ctrl-click adds or removes one, shift-click selects a range. A prefab
   instance shows its prefab's children too (`turret  (tank)`): they are edited
   in the prefab, so clicking one selects the instance. Dragging rows
-  reparents them (**Parents** below).
+  reparents them (**Parents** below). The filter above the tree (ctrl+f)
+  matches id, prefab, tags, kind, script, mesh or sprite, and parent; the
+  tree keeps each match's ancestors and descendants, Enter selects the
+  first match and Escape clears.
 - **The view** (middle): the game, paused, as the scene sets it up. A dot marks
   each entity. Click anything an entity draws to select it, and drag to move
   it: where things overlap, the one drawn on top wins (by the engine's pick,
@@ -111,7 +129,13 @@ with the command's reply.
 - **Arrow keys** move the selection one pixel (shift: 10), or a grid cell
   with the grid on (shift: 10 cells). Each press is one undo step. A text
   field, a number field or a list with the focus keeps the arrows.
-- **Inspector** (right): the selected entity's id, prefab, position, rotation,
+- **Inspector** (right): the filter at its top fuzzy-matches property
+  rows (field, label, section, script prop and body field names;
+  exact/prefix beats substring beats subsequence, case-insensitive),
+  hiding the rest; section heads stay while they contain a match.
+  Esc or the x clears it, ctrl+shift+f (cmd+shift+f) focuses it, and
+  the text stays while you select other entities. Below it, the
+  selected entity's id, prefab, position, rotation,
   scale and tags; its look's shape (none, rect, circle or light), size and colour
   (a light's radius, plus its cone width, energy, height, penumbra and **Casts shadows**; a sprite's [normal map](drawing.md#normal-maps), typed and set with Enter;
   **Occluder** on a rect, circle, poly, polyline, line or sprite look, which makes it cast [shadows](drawing.md#shadows));
@@ -123,7 +147,16 @@ with the command's reply.
   and words; the last row adds one (key, value, Enter or **+**), and **×**
   removes one. Other look shapes (sprite, text, mesh...) and map-valued props
   show as text: edit those in the YAML. The body shows as a summary (the
-  physics tool edits it). The panel scrolls when it doesn't fit.
+  physics tool edits it). The **Script** section attaches a
+  [YS script](prelude/script.md): a menu of the game's registered scripts
+  (read from the running game, so hot reloads show), one control per
+  exported prop from the script's schema, the signal connections as text
+  (`opened>door1,door2; closed>door1`) with unknown, dangling, duplicate,
+  self and empty connections in red under **Signals** (and named in the
+  message when the text is edited), who connects to it on a **From**
+  row, **Open code** to jump to the script in the Code tool, and **Check
+  scripts** for unknown scripts, bad props and bad connections. The panel scrolls when it
+  doesn't fit.
 - **Toolbar**: Play runs the game with your keys and mouse (with the scene as
   edited, saved or not), and Stop goes back to the scene. **Movie** (while it
   plays) renders what you played since Play into `movies/<scene>-<n>.mp4` in
@@ -171,14 +204,32 @@ with the command's reply.
   tools line up wherever the camera is. A camera the game keeps elsewhere, or
   a turned one, still shows as the game draws it. Play shows the game through
   its own camera.
-- **3D tool** (Tool menu: `3d`), for scenes whose entities have `[x y z]`
-  positions (examples/games/cubes): the view shows the game through an orbit camera of
-  the editor's own, over a ground grid with a dot on each entity. Right drag
-  orbits, middle drag pans, the wheel zooms. Click an entity to select it
-  (the mesh under the mouse, by its draw id) and drag it to move it over its
-  ground plane. The selected one gets arrows (drag to move along x, y or z)
-  and a ring (drag to turn it around y, its `rot`). With Grid on, moves go in
-  half units and turns in 15 degrees. Play shows the game's own camera again.
+- **3D tool** (toolbar icon: `3d`), for scenes whose entities have `[x y z]`
+  positions (examples/games/cubes, examples/games/portals): opening such a scene turns it
+  on by itself, with the first 3D entity selected and its gizmo showing.
+  The view shows the game through
+  an orbit camera of the editor's own, over a ground grid with a dot on each
+  entity. Right drag orbits (hold it and WASDQE flies - Shift for speed, the
+  wheel while held sets how fast), middle drag pans,
+  the wheel zooms, F focuses the selection, 7/1/3 are top/front/side views
+  and 5 toggles ortho. Click an entity to select it (the mesh under the
+  mouse, by its draw id) and drag it to move it over its ground plane;
+  shift-click adds to the selection, dragging empty space box-selects, and
+  the hovered entity is outlined. With several selected the gizmo sits at
+  their centre and moves, turns or scales them all together, keeping their
+  offsets (a child selected with its parent rides along once); pressing one
+  of the selection to drag it keeps the rest selected. The gizmo has three
+  modes - **W** move
+  (arrows, plus a yaw ring), **E** rotate (a ring per axis; a plain yaw
+  stays a number, other turns write a quaternion `rot`), **R** scale (axis
+  cubes and a centre cube for uniform) - in world or the entity's local
+  axes (**Local** in the View row). With Grid on, moves, turns and scales
+  snap to the View row's amounts; the amounts and Grid itself are remembered
+  between sessions. Dragging a mesh, sprite or prefab from Assets shows a
+  translucent ghost of the thing itself (a prefab's children too) where it
+  will land - on the ground, or on top of the entity under the cursor - and
+  Escape cancels. Play shows the game's own camera
+  again.
   For an indoor level the right panel has a **View** row above the
   inspector: **Cut above y** hides everything above the height beside it
   (default 2; dragging or typing a height turns it on), cutting through
@@ -195,7 +246,7 @@ with the command's reply.
 
 ## Assets and prefabs
 
-Pick **assets** in the toolbar's Tool menu. The right panel then shows the
+Pick **assets** in the toolbar. The right panel then shows the
 game's files in place of the inspector (clicking and dragging in the view
 still selects and moves things):
 
@@ -459,7 +510,7 @@ leaving or reloading the page with unsaved work shows the browser's own
 
 ### Tiles
 
-Pick **tiles** in the toolbar's Tool menu to paint the scene's tilemap layers
+Pick **tiles** in the toolbar to paint the scene's tilemap layers
 (`layers` entries with `tilemap:`, see [scene files](prelude/scene.md)); the
 right panel becomes the tile panel:
 
@@ -534,16 +585,23 @@ before it is saved.
 
 ### Physics tool
 
-Pick **physics** in the Tool menu (the toolbar's right end) to see and edit
+Pick **physics** in the toolbar (the toolbar's right end) to see and edit
 colliders and joints. Every entity's collider (its `body`, merged with its
 prefab's) is drawn over the view: blue for dynamic, grey for fixed, purple for
 kinematic, green for character bodies, faint for sensors. Orange dots and lines
 are the joints' anchors. Click a body to select it (the smallest collider
 under the mouse wins) and drag it to move it, empty space to deselect.
 
-- **Body** tab: the selected entity's body type, shape (box, ball, capsule,
-  poly), size or radius and height, density, friction, bounce and sensor. Add
-  body gives an entity without one a collider shaped like its look; a new
+- **Body** tab: every `phys-add` option of the selected entity's body -
+  type, shape (box, ball, capsule, poly, line), size or radius and height,
+  density, mass, friction, bounce, gravity scale, damping, sensor, CCD,
+  can-sleep, lock-rotation, one-way, **Scale body** (`scale-body`), starting
+  vel and spin, the shape's offset, angle and round corner, pack, and the 32
+  collision layers and mask as toggles (the panel scrolls; `pos` and `rot`
+  are the entity's inspector fields). Add
+  body gives an entity without one a collider shaped like its look, and
+  **Collider from look** refits an existing one the same way, keeping its
+  type and material; a new
   shape keeps the old one's size. White squares on the selected collider
   resize it: box corners (around its pos), the radius of a ball or capsule,
   the height of a capsule, each point of a poly. A look of the same size as
@@ -558,10 +616,53 @@ under the mouse wins) and drag it to move it, empty space to deselect.
   when near one. Pick a joint in the list or click one of its anchors to edit
   its kind (hinge, fixed, slider, rope, spring), anchors, whether A and B
   collide, and the slider's axis, rope or spring length, spring stiffness and
-  damping. Delete removes it. Escape stops a new joint.
+  damping, hinge and slider limits and motor (speed, target, stiffness,
+  damping, force), and break force and torque. Delete removes it. Escape
+  stops a new joint.
 
 Note that the Delete key still deletes the selected entity (and its joints)
 in this tool; delete a joint with its Delete button.
+
+In 2D, Add body also sizes a collider from a sprite or atlas region look,
+a polygon's edge midpoints add a point when clicked (alt-click a point
+removes it), and **One-way up** marks a platform things jump through from
+below (chevrons on its top edge).
+
+**Preview** (2D and 3D) runs the scene in a second hosted copy of the
+game - Play, Pause, Step, Reset - so entity scripts run with the bodies:
+spawn, update, contact and signal hooks, and characters a script moves
+with `phys-move`, exactly as in Play but paused, with no input, a fixed
+seed and the scene as written (unsaved edits included; if the scene
+changes under it, the panel says so and Reset previews the new one).
+Stepping is one fixed-dt game tick at a time, so it is deterministic and
+Reset (a restart of the copy) restores it exactly; stopping closes the
+copy. The collider wireframes and joint anchors draw at the preview's
+poses; the sprites and meshes in the view stay at their edit poses. The
+scene file is never changed and the copy's save slots are in memory, so
+nothing is saved. Two limits: there is no input, so a script or character
+that waits for a key only moves as its script drives it; and the game
+must load the edited scene (`env.edit` names it, as portals' `init`
+does) for the preview's scripts to be the edited scene's.
+
+In a **3D scene** the physics tool works in the orbit view: collider
+wireframes coloured by body type (box, ball, capsule, cylinder, cone,
+and the actual edges of a hull or trimesh - a hull's outline is worked
+out from at most 32 of its points and a trimesh draws at most 1200
+triangle edges, sampled evenly over the mesh; the Body tab says when an
+outline is sampled, and the collider itself is never sampled), white
+squares resize the selected one, and the Body
+tab has the whole body - every `phys-add` option, as in 2D: type, shape,
+size/radius/height, density, mass, friction, bounce, gravity scale,
+damping, sensor, CCD, can-sleep, lock rotation, one-way, starting vel
+and spin, offset, angle, round, pack, the 32 collision layers and mask
+as toggles, and **Scale resizes body** (`scale-body`). **From its mesh** generates a
+collider from the mesh itself: Box, Ball or Capsule from its bounds,
+Hull from its triangles, Trimesh as the triangles (fixed level geometry).
+The Joints tab edits 3D joints (hinge, fixed, slider, rope, spring, ball)
+with vector anchors and axis, limits, length, stiffness, damping, the
+whole motor (speed, target, stiffness, damping, force) and break
+force/torque; anchors drag in the view. **Preview** is the same
+hosted-copy preview as in 2D, scripts included.
 
 ## Timeline
 
@@ -631,7 +732,7 @@ Timeline panel shows that effect's cues in place of a clip ([VFX](vfx.md)):
 
 ## Code
 
-Pick **code** in the Tool menu to edit the game's YAMLScript: `main.ys` and
+Pick **code** in the toolbar to edit the game's YAMLScript: `main.ys` and
 `src/*.ys`. The view keeps the top of the window and the code takes the rest,
 in a mono text area with line numbers (shift+wheel scrolls long lines
 sideways). The right panel lists the files (switching asks you to
@@ -747,7 +848,7 @@ The Profile tab has four views:
 
 ## Input
 
-Pick **input** in the Tool menu to edit the game's input actions file,
+Pick **input** in the toolbar to edit the game's input actions file,
 `input.yaml` at its root (see [input actions](prelude/input.md#the-input-actions-file)).
 The right panel lists every action the game gets from `input-binds`: the
 file's, and the `default-actions` it doesn't change, marked **(default)**.
@@ -780,7 +881,7 @@ kept as they are; the tool doesn't place them yet.
 
 ## Packages
 
-Pick **packages** in the Tool menu to see the game's plugins: each one's
+Pick **packages** in the toolbar to see the game's plugins: each one's
 version, where it came from and whether its files were changed since
 [`gay pkg`](plugins.md#packages) installed it (a folder you made
 yourself says so). **Update** fetches a package's newest version from its
@@ -798,7 +899,7 @@ add --editor`: see [Editor tools](plugins.md#editor-tools).
 
 ## Cartridge
 
-Pick **cartridge** in the Tool menu to export the open scene and every file
+Pick **cartridge** in the toolbar to export the open scene and every file
 it uses as one [cartridge](cartridges.md) (`carts/<name>.gay`), for a shell
 game to list and play: give it a title, an author and a line about it, press
 **Export cartridge**, then **Save a copy...** to put the file elsewhere. It
@@ -890,7 +991,12 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: input-save}` / `{cmd: input-revert}` | write `input.yaml` (replies once it is written); go back to the file |
 | `{cmd: undo}` / `{cmd: redo}` | one step (the last clip edit when that was the last edit, as ctrl+z); replies what it undid or redid |
 | `{cmd: scene-set, path: camera.zoom, value: 2}` | set a scene-level value (the twin of `set`): `camera.*`, `size` or any key but `entities`, `layers` and `joints`. `set: {camera.follow: hero, size: [320, 180]}` sets several in one undo step; a null value drops one (and a map left empty). Replies `values` (each path as it is now) and `camera`, the camera as the game starts it (with `limits: tilemap` as numbers, and `target`) |
-| `{cmd: view-3d, cut: true, cut-y: 2.5, bright: true}` | the 3D tool's View row: Cut above y (`cut`, at `cut-y`) and Full bright (`bright`), each optional, for this session; a `shot` with the `3d` tool on shows them. Replies `cut`, `cut-y` and `bright` |
+| `{cmd: view-3d, cut: true, cut-y: 2.5, bright: true}` | the 3D tool's view: Cut above y (`cut`, at `cut-y`), Full bright (`bright`), gizmo `mode` (move/rotate/scale), `space` (world/local), `ortho`, and the snap steps `snap-move`/`snap-angle`/`snap-scale` (remembered between sessions), each optional; a `shot` with the `3d` tool on shows them. Replies the whole view |
+| `{cmd: attach-script, id: door1, script: door}` | attach a script (null detaches), filling prop defaults; replies `id` and `script` |
+| `{cmd: scripts}` | the game's registered scripts, schemas and signals, as the editor last heard |
+| `{cmd: script-check}` | replies `problems`: unknown scripts, bad props, and unknown, dangling, duplicate, self or empty signal connections |
+| `{cmd: auto-collider, id: crate1, kind: hull}` | generate a collider from the entity's mesh (box, ball, capsule, hull, mesh) |
+| `{cmd: physics-preview, action: step}` | the physics preview (2D and 3D, scripts included): on, off, play, pause, step, reset; replies the preview state without its poses |
 | `{cmd: preview-camera}` | the view shows what the scene camera shows at the start, as Preview camera does (so a `shot` after shows it); `home: true` goes back. Replies `view` |
 | `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
 | `{cmd: lint}` | check the game's YS without running it, as the Code tool does (its unsaved text included): `problems`, each with `file`, `line`, `col`, `end`, `severity` (`error` or `warning`), `kind` (`syntax`, `unknown`, `arity`, `unused`, `shadow`, `duplicate`, `layout`), `rule` (the rule's id, such as `unknown-name`), `group` (see [docs/lint.md](lint.md)) and `msg`. `only: [main.ys]` checks only those files (`prelude.ys` checks the prelude); `layout: true` adds `layout` warnings (trailing whitespace, line ends, the final newline, and lines over `max-line: N`), as `gay lint` does; `defs: true` adds the files' definitions (`defs`: `name`, `kind`, `file`, `line`, `sig`, `doc`) |
@@ -1017,14 +1123,15 @@ any edit.
 
 - The Timeline panel has no curve editor yet. Saving a clip drops the
   comments in its file, as saving a scene does.
-- The 3D tool turns around y only (a child's ring turns about its parent's
-  up, tilted with a tilted parent); other rotations are edited as numbers.
+- The 3D gizmo transforms the primary selection; a multi-selection moves
+  one entity at a time (box and shift select still work for delete,
+  duplicate and the tree).
+- Signal connections are edited as text; there is no visual signal
+  editor yet.
 - Prefabs can't be renamed or deleted from the editor, and only their
   rotation, scale, colour and tags are fields (edit the rest of
   `prefabs/*.yaml` by hand; a running game picks the change up).
 - No cameras from the editor, and no layers besides tilemaps.
-  Joint limits and motors (`limits`, `motor-speed`, ...) are kept but edited
-  in the YAML.
 
 ## Working on the editor
 
@@ -1057,7 +1164,10 @@ name order before `main.ys`:
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
 | `50-terrain.ys` | Tilesets (read, edited by `tileset-*`, saved) and the Tiles tool's terrain brush. |
 | `50-tiles.ys` | The Tiles tool: paint tilemap layers, preview paths. |
-| `52-3d.ys` | The 3D tool: orbit camera, grid, gizmos, the View row (cut above y, full bright). |
+| `51-physics.ys` | The physics tool in 2D: colliders, joints, one-way platforms. |
+| `52-3d.ys` | The 3D tool: orbit camera, grid, move/rotate/scale gizmos, the View row. |
+| `58-script.ys` | The inspector's Script section: attach, prop controls, signals. |
+| `59-physics3d.ys` | The physics tool in 3D: wireframes, mesh colliders, joints, preview. |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
 | `53-assets-terrain.ys` | The Assets tool's terrain setup (and the `terrain-bits` command's helpers). |

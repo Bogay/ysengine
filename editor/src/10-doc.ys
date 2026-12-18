@@ -284,6 +284,8 @@ defn ed-snap(grid v):
 # The entity nearest a game point among those with a 2D pos, within r.
 defn ed-pos2?(p): vector?(p) && (count(p) == 2) && every?(number? p)
 
+defn ed-pos3?(p): vector?(p) && (count(p) == 3) && every?(number? p)
+
 defn ed-nearest(scene doc x y r):
   d2 =: fn([p] (((p.0 - x) * (p.0 - x)) + ((p.1 - y) * (p.1 - y))))
   pos =: \(get(second(_) "pos"))

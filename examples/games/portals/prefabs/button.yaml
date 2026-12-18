@@ -1,0 +1,6 @@
+scale: [1.4, 0.22, 1.4]
+look: {mesh: cylinder, color: '#e5484d'}
+body: {type: fixed, shape: box, size: [1.4, 0.4, 1.4], sensor: true}
+script: button
+props: {label: Button, radius: 0.95}
+tags: [button]

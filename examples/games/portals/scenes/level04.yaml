@@ -1,0 +1,90 @@
+# Portals level 4: Momentum. Edit freely in the Scene Editor -
+# every wall, panel, cube, button, door and script prop is scene data.
+physics: {dim: 3, gravity: [0, -9.8, 0]}
+entities:
+- id: floor
+  pos: [0, -0.5, 0]
+  scale: [14, 1, 20]
+  look: {mesh: cube, color: '#5b6478'}
+  body: {type: fixed, shape: box, size: [14, 1, 20], friction: 0.8}
+  tags: [floor]
+- id: wall-north
+  pos: [0, 4.5, -10.25]
+  scale: [15, 9, 0.5]
+  look: {mesh: cube, color: '#39415a'}
+  body: {type: fixed, shape: box, size: [15, 9, 0.5], friction: 0.8}
+  tags: [wall]
+- id: wall-south
+  pos: [0, 4.5, 10.25]
+  scale: [15, 9, 0.5]
+  look: {mesh: cube, color: '#39415a'}
+  body: {type: fixed, shape: box, size: [15, 9, 0.5], friction: 0.8}
+  tags: [wall]
+- id: wall-west
+  pos: [-7.25, 4.5, 0]
+  scale: [0.5, 9, 20]
+  look: {mesh: cube, color: '#454f6b'}
+  body: {type: fixed, shape: box, size: [0.5, 9, 20], friction: 0.8}
+  tags: [wall]
+- id: wall-east
+  pos: [7.25, 4.5, 0]
+  scale: [0.5, 9, 20]
+  look: {mesh: cube, color: '#454f6b'}
+  body: {type: fixed, shape: box, size: [0.5, 9, 20], friction: 0.8}
+  tags: [wall]
+- id: ceiling
+  pos: [0, 9.25, 0]
+  scale: [15, 0.5, 21]
+  look: {mesh: cube, color: '#2c3348'}
+  body: {type: fixed, shape: box, size: [15, 0.5, 21], friction: 0.8}
+  tags: [ceiling]
+- id: start-platform
+  pos: [0, 3.5, 7]
+  scale: [8, 1, 5]
+  look: {mesh: cube, color: '#7c8db5'}
+  body: {type: fixed, shape: box, size: [8, 1, 5], friction: 0.8}
+- id: ledge
+  pos: [0, 3.5, -7.5]
+  scale: [10, 1, 4]
+  look: {mesh: cube, color: '#7c8db5'}
+  body: {type: fixed, shape: box, size: [10, 1, 4], friction: 0.8}
+- id: pit-wall-south
+  pos: [0, 1.5, 4.4]
+  scale: [14, 3, 0.5]
+  look: {mesh: cube, color: '#6b7694'}
+  body: {type: fixed, shape: box, size: [14, 3, 0.5], friction: 0.8}
+- id: panel-floor
+  pos: [0, 0.08, 1.5]
+  scale: [3, 0.16, 3]
+  look: {mesh: cube, color: '#eef2f8'}
+  body: {type: fixed, shape: box, size: [3, 0.16, 3], friction: 0.8}
+  tags: [portalable, panel]
+  script: portal-surface
+  props: {normal: [0, 1, 0], label: panel-floor}
+- id: panel-fling
+  pos: [0, 1.8, 4.05]
+  scale: [3, 3.2, 0.14]
+  look: {mesh: cube, color: '#eef2f8'}
+  body: {type: fixed, shape: box, size: [3, 3.2, 0.14], friction: 0.8}
+  tags: [portalable, panel]
+  script: portal-surface
+  props: {normal: [0, 0, -1], label: panel-fling}
+- id: player
+  prefab: player
+  pos: [0, 4.95, 8]
+  props: {yaw: 0}
+- id: exit
+  prefab: exit
+  pos: [0, 5.25, -8.8]
+- id: exit-frame
+  pos: [0, 5.45, -8.98]
+  scale: [1.7, 2.7, 0.15]
+  look: {mesh: cube, color: '#1f9d66'}
+  tags: [exit-frame]
+- id: sign1
+  pos: [0, 6.4, 9.7]
+  scale: [2.4, 0.7, 0.12]
+  look: {mesh: cube, color: '#ffd166'}
+  tags: [sign]
+  script: sign
+  props: {text: Orange on the south pit wall - blue on the pit floor - fall in}

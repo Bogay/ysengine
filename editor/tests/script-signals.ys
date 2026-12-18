@@ -1,0 +1,47 @@
+!ys-0
+# Signal connection validation (src/58-script.ys): unknown signal names
+# (against the script's declared signals), dangling targets, duplicates,
+# self connections and empty lists are problems in Check scripts, in
+# red in the inspector, and in the message an edit leaves; who connects
+# to the selected entity shows as a From row.
+
+doc =::
+  entities:
+  - {id: sw1, pos: [0, 0], script: switch, signals: {switched: [door1, door1, sw1, ghost], bogus: [door1]}}
+  - {id: sw2, pos: [10, 0], script: switch, signals: {switched: []}}
+  - {id: door1, pos: [20, 0], script: door}
+  - {id: plain, pos: [30, 0], signals: {x: [ghost]}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+info =: hash-map("names" ["door" "switch"] "schemas" hash-map() "signals" hash-map("door" ["opened"] "switch" ["switched"]))
+
+s0 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+s =: assoc(s0 "scripts-info" info)
+problems =: ed-script-problems(s)
+sel =: merge(s {"sel" "sw1" "sels" ["sw1"]})
+sw1 =: ed-entity(sel.scene ed-doc(sel) "sw1")
+door1 =: ed-entity(sel.scene ed-doc(sel) "door1")
+fields-ui =: ed-fields(ui-new(hash-map()) sel sw1 [900 0 280 1200])
+red =: filter(\(get(_ "color") == "#ff8a8a") flatten(ui-view(fields-ui)))
+
+# Editing the signals text validates it and says so in the message.
+defn edited(text): first(ed-script-edits(sel ui-impl-emit(ui-impl-set(ui-new({}) "f-signals" text) "f-signals" "change" text)))
+bad-edit =: edited("bogus>ghost; switched>door1,door1")
+good-edit =: edited("switched>door1")
+malformed =: edited("switched; closed>")
+
+=>: check(
+  expect("unknown, dangling, duplicate, self, empty and unscripted all count" count(problems) 6)
+  truthy("unknown signal named" fn([ok] ok) boolean(some(\(clojure::string/includes?(_ "signal bogus is not declared")) problems)))
+  truthy("dangling target named" fn([ok] ok) boolean(some(\(clojure::string/includes?(_ "goes to ghost")) problems)))
+  truthy("duplicate named" fn([ok] ok) boolean(some(\(clojure::string/includes?(_ "connects to door1 more than once")) problems)))
+  truthy("self named" fn([ok] ok) boolean(some(\(clojure::string/includes?(_ "connects to itself")) problems)))
+  truthy("empty named" fn([ok] ok) boolean(some(\(clojure::string/includes?(_ "connects to nobody")) problems)))
+  expect("the inspector gets a problems row" boolean(some(\(first(_) == "signal-problems") ed-script-rows(sel sw1))) true)
+  expect("and a From row on the target" boolean(some(\(first(_) == "signal-in") ed-script-rows(sel door1))) true)
+  expect("incoming names the emitter and signals" ed-script-incoming(sel "door1") [str("sw1" ":" " bogus, switched")])
+  truthy("problems draw in red" fn([n] (n >= 2)) count(red))
+  truthy("a bad edit says why" fn([m] (clojure::string/includes?(m "bogus") && clojure::string/includes?(m "ghost"))) get(bad-edit "msg"))
+  expect("a good edit says so" get(good-edit "msg") "signals of sw1 look fine")
+  truthy("malformed text is named, not dropped" fn([m] clojure::string/includes?(m "is not signal>id,id")) get(malformed "msg"))
+  expect("a repeated signal merges its targets" ed-script-parse-signals("opened>a; opened>b,a") {"opened" ["a" "b" "a"]}))

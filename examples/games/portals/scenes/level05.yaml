@@ -1,0 +1,95 @@
+# Portals level 5: Cube and button. Edit freely in the Scene Editor -
+# every wall, panel, cube, button, door and script prop is scene data.
+physics: {dim: 3, gravity: [0, -9.8, 0]}
+entities:
+- id: floor
+  pos: [0, -0.5, 0]
+  scale: [14, 1, 16]
+  look: {mesh: cube, color: '#5b6478'}
+  body: {type: fixed, shape: box, size: [14, 1, 16], friction: 0.8}
+  tags: [floor]
+- id: wall-north
+  pos: [0, 2.5, -8.25]
+  scale: [15, 5, 0.5]
+  look: {mesh: cube, color: '#39415a'}
+  body: {type: fixed, shape: box, size: [15, 5, 0.5], friction: 0.8}
+  tags: [wall]
+- id: wall-south
+  pos: [0, 2.5, 8.25]
+  scale: [15, 5, 0.5]
+  look: {mesh: cube, color: '#39415a'}
+  body: {type: fixed, shape: box, size: [15, 5, 0.5], friction: 0.8}
+  tags: [wall]
+- id: wall-west
+  pos: [-7.25, 2.5, 0]
+  scale: [0.5, 5, 16]
+  look: {mesh: cube, color: '#454f6b'}
+  body: {type: fixed, shape: box, size: [0.5, 5, 16], friction: 0.8}
+  tags: [wall]
+- id: wall-east
+  pos: [7.25, 2.5, 0]
+  scale: [0.5, 5, 16]
+  look: {mesh: cube, color: '#454f6b'}
+  body: {type: fixed, shape: box, size: [0.5, 5, 16], friction: 0.8}
+  tags: [wall]
+- id: ceiling
+  pos: [0, 5.25, 0]
+  scale: [15, 0.5, 17]
+  look: {mesh: cube, color: '#2c3348'}
+  body: {type: fixed, shape: box, size: [15, 0.5, 17], friction: 0.8}
+  tags: [ceiling]
+- id: divider-west
+  pos: [-3.95, 2.5, -2]
+  scale: [6.1, 5, 0.5]
+  look: {mesh: cube, color: '#6b7694'}
+  body: {type: fixed, shape: box, size: [6.1, 5, 0.5], friction: 0.8}
+  tags: [wall]
+- id: divider-east
+  pos: [3.95, 2.5, -2]
+  scale: [6.1, 5, 0.5]
+  look: {mesh: cube, color: '#6b7694'}
+  body: {type: fixed, shape: box, size: [6.1, 5, 0.5], friction: 0.8}
+  tags: [wall]
+- id: divider-top
+  pos: [0, 3.8, -2]
+  scale: [1.8, 2.4, 0.5]
+  look: {mesh: cube, color: '#6b7694'}
+  body: {type: fixed, shape: box, size: [1.8, 2.4, 0.5], friction: 0.8}
+  tags: [wall]
+- id: player
+  prefab: player
+  pos: [-4, 0.95, 6]
+  props: {yaw: 0}
+- id: exit
+  prefab: exit
+  pos: [0, 1.25, -6.8]
+- id: exit-frame
+  pos: [0, 1.45, -6.98]
+  scale: [1.7, 2.7, 0.15]
+  look: {mesh: cube, color: '#1f9d66'}
+  tags: [exit-frame]
+- id: door1
+  prefab: door
+  pos: [0, 1.25, -2]
+- id: cube1
+  prefab: cube
+  pos: [4, 0.55, 4]
+- id: button1
+  prefab: button
+  pos: [-4, 0.18, 0]
+  signals: {opened: [door1], closed: [door1]}
+- id: panel-west
+  pos: [-6.82, 1.6, -5]
+  scale: [0.14, 3.2, 2.6]
+  look: {mesh: cube, color: '#eef2f8'}
+  body: {type: fixed, shape: box, size: [0.14, 3.2, 2.6], friction: 0.8}
+  tags: [portalable, panel]
+  script: portal-surface
+  props: {normal: [1, 0, 0], label: panel-west}
+- id: sign1
+  pos: [0, 2.8, 7.7]
+  scale: [2.4, 0.7, 0.12]
+  look: {mesh: cube, color: '#ffd166'}
+  tags: [sign]
+  script: sign
+  props: {text: E picks up the cube - put it on the button}

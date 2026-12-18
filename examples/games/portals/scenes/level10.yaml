@@ -1,0 +1,159 @@
+# Portals level 10: Finale. Edit freely in the Scene Editor -
+# every wall, panel, cube, button, door and script prop is scene data.
+physics: {dim: 3, gravity: [0, -9.8, 0]}
+entities:
+- id: floor
+  pos: [0, -0.5, 0]
+  scale: [18, 1, 26]
+  look: {mesh: cube, color: '#5b6478'}
+  body: {type: fixed, shape: box, size: [18, 1, 26], friction: 0.8}
+  tags: [floor]
+- id: wall-north
+  pos: [0, 5, -13.25]
+  scale: [19, 10, 0.5]
+  look: {mesh: cube, color: '#39415a'}
+  body: {type: fixed, shape: box, size: [19, 10, 0.5], friction: 0.8}
+  tags: [wall]
+- id: wall-south
+  pos: [0, 5, 13.25]
+  scale: [19, 10, 0.5]
+  look: {mesh: cube, color: '#39415a'}
+  body: {type: fixed, shape: box, size: [19, 10, 0.5], friction: 0.8}
+  tags: [wall]
+- id: wall-west
+  pos: [-9.25, 5, 0]
+  scale: [0.5, 10, 26]
+  look: {mesh: cube, color: '#454f6b'}
+  body: {type: fixed, shape: box, size: [0.5, 10, 26], friction: 0.8}
+  tags: [wall]
+- id: wall-east
+  pos: [9.25, 5, 0]
+  scale: [0.5, 10, 26]
+  look: {mesh: cube, color: '#454f6b'}
+  body: {type: fixed, shape: box, size: [0.5, 10, 26], friction: 0.8}
+  tags: [wall]
+- id: ceiling
+  pos: [0, 10.25, 0]
+  scale: [19, 0.5, 27]
+  look: {mesh: cube, color: '#2c3348'}
+  body: {type: fixed, shape: box, size: [19, 0.5, 27], friction: 0.8}
+  tags: [ceiling]
+- id: start-platform
+  pos: [0, 3.5, 10]
+  scale: [10, 1, 5]
+  look: {mesh: cube, color: '#7c8db5'}
+  body: {type: fixed, shape: box, size: [10, 1, 5], friction: 0.8}
+- id: mid-ledge
+  pos: [0, 3.5, -1]
+  scale: [12, 1, 5]
+  look: {mesh: cube, color: '#7c8db5'}
+  body: {type: fixed, shape: box, size: [12, 1, 5], friction: 0.8}
+- id: end-ledge
+  pos: [0, 0.5, -10]
+  scale: [18, 1, 5]
+  look: {mesh: cube, color: '#7c8db5'}
+  body: {type: fixed, shape: box, size: [18, 1, 5], friction: 0.8}
+- id: panel-floor
+  pos: [0, 0.08, 5.5]
+  scale: [3, 0.16, 3]
+  look: {mesh: cube, color: '#eef2f8'}
+  body: {type: fixed, shape: box, size: [3, 0.16, 3], friction: 0.8}
+  tags: [portalable, panel]
+  script: portal-surface
+  props: {normal: [0, 1, 0], label: panel-floor}
+- id: panel-fling
+  pos: [0, 1.8, 7.2]
+  scale: [3, 3.2, 0.14]
+  look: {mesh: cube, color: '#eef2f8'}
+  body: {type: fixed, shape: box, size: [3, 3.2, 0.14], friction: 0.8}
+  tags: [portalable, panel]
+  script: portal-surface
+  props: {normal: [0, 0, -1], label: panel-fling}
+- id: pit-wall
+  pos: [0, 1.5, 7.55]
+  scale: [18, 3, 0.5]
+  look: {mesh: cube, color: '#6b7694'}
+  body: {type: fixed, shape: box, size: [18, 3, 0.5], friction: 0.8}
+- id: cube1
+  prefab: cube
+  pos: [-4, 4.55, 0]
+- id: button1
+  prefab: button
+  pos: [4, 4.18, 0]
+  signals: {opened: [door1], closed: [door1]}
+- id: door1
+  prefab: door
+  pos: [0, 5.25, -3.2]
+- id: door-wall-west
+  pos: [-4.5, 6, -3.2]
+  scale: [9, 4, 0.5]
+  look: {mesh: cube, color: '#6b7694'}
+  body: {type: fixed, shape: box, size: [9, 4, 0.5], friction: 0.8}
+- id: door-wall-east
+  pos: [4.5, 6, -3.2]
+  scale: [9, 4, 0.5]
+  look: {mesh: cube, color: '#6b7694'}
+  body: {type: fixed, shape: box, size: [9, 4, 0.5], friction: 0.8}
+- id: platform1
+  prefab: platform
+  pos: [0, 3.2, -6]
+  props: {axis: [0, 0, 1], span: 2.2, speed: 0.6}
+- id: hazard-pit
+  pos: [0, 0.06, -6]
+  scale: [17, 0.12, 4.5]
+  look: {mesh: cube, color: '#e5484d'}
+  body: {type: fixed, shape: box, size: [17, 0.12, 4.5], friction: 0.8, sensor: true}
+  tags: [hazard]
+  script: hazard
+  props: {damage: 100}
+- id: turret1
+  prefab: turret
+  pos: [-6, 2.1, -11]
+  props: {range: 15, period: 1.2, damage: 34}
+- id: turret2
+  prefab: turret
+  pos: [6, 2.1, -11]
+  props: {range: 15, period: 1.5, damage: 34}
+- id: panel-west
+  pos: [-8.82, 5, 10]
+  scale: [0.14, 3.2, 2.6]
+  look: {mesh: cube, color: '#eef2f8'}
+  body: {type: fixed, shape: box, size: [0.14, 3.2, 2.6], friction: 0.8}
+  tags: [portalable, panel]
+  script: portal-surface
+  props: {normal: [1, 0, 0], label: panel-west}
+- id: panel-east-mid
+  pos: [8.82, 5, -1]
+  scale: [0.14, 3.2, 2.6]
+  look: {mesh: cube, color: '#eef2f8'}
+  body: {type: fixed, shape: box, size: [0.14, 3.2, 2.6], friction: 0.8}
+  tags: [portalable, panel]
+  script: portal-surface
+  props: {normal: [-1, 0, 0], label: panel-east-mid}
+- id: panel-west-end
+  pos: [-8.82, 2.2, -10]
+  scale: [0.14, 3.2, 2.6]
+  look: {mesh: cube, color: '#eef2f8'}
+  body: {type: fixed, shape: box, size: [0.14, 3.2, 2.6], friction: 0.8}
+  tags: [portalable, panel]
+  script: portal-surface
+  props: {normal: [1, 0, 0], label: panel-west-end}
+- id: player
+  prefab: player
+  pos: [0, 4.95, 11]
+  props: {yaw: 0}
+- id: exit
+  prefab: exit
+  pos: [0, 2.25, -11.8]
+- id: exit-frame
+  pos: [0, 2.45, -11.98]
+  scale: [1.7, 2.7, 0.15]
+  look: {mesh: cube, color: '#1f9d66'}
+  tags: [exit-frame]
+- id: sign1
+  pos: [0, 6.6, 12.7]
+  scale: [2.4, 0.7, 0.12]
+  look: {mesh: cube, color: '#ffd166'}
+  tags: [sign]
+  script: sign
+  props: {text: Fling, cube, platform, turrets - everything}

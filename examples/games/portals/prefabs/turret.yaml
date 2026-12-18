@@ -1,0 +1,6 @@
+scale: [0.7, 1.3, 0.7]
+look: {mesh: capsule, color: '#f2f2f2'}
+body: {type: fixed, shape: capsule, radius: 0.35, height: 1.3}
+script: turret
+props: {label: Turret, range: 12, period: 1.2, damage: 34}
+tags: [turret]

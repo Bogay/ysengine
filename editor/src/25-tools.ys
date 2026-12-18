@@ -106,3 +106,7 @@ defn ed-tool-index(s):
 defn ed-pick-tool(s i):
   t =: nth(ed-tools-for(s) i "select")
   =>: merge(s {"tool" t "drag" nil "pan" nil "msg" str("tool - " t)})
+
+defn ed-pick-tool-name(s t):
+  i =: first(keep-indexed(fn([i x] when((x == t) i)) ed-tools-for(s)))
+  =>: if(nil?(i) s ed-pick-tool(s i))

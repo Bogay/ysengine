@@ -133,7 +133,8 @@
 - **`examples/games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
   bodies' positions and quaternions; space tips the first one, a click throws a ball, T
   stops time (every body freezes, then thaws as it was) and B rewinds the last 2 seconds.
-- **`examples/games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
+- **`examples/games/portals`**: a 10-level first-person portal game built from editable scenes - place blue/orange portals on white panels (see-through discs, momentum preserved), carry cubes onto buttons that signal doors open, ride moving platforms and dodge turrets; every level is a scene file for the editor, with prefabs and attached scripts.
+- **`games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
   collecting gems, with a drone of six meshes posed by nested 3D `group`s, a following orbit camera, a HUD label projected over the nearest gem,
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
 - **`examples/games/mesh-terrain`**: a 3D mesh made at run time. A heightfield becomes a `mesh-make` effect

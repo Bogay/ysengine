@@ -783,25 +783,38 @@ defn ui-cancelled?(ui id): boolean(ui-event(ui id "cancel"))
 
 # Show text next to the mouse once it has rested in rect r for opts "delay"
 # seconds (0.5) without pressing. Call it after the widget it explains, with
-# the same rect. opts: "width" (wrap width, 240).
+# the same rect. opts: "width" (wrap width, 240). A turn-based game (dt 0,
+# update only on input, like the editor) never advances ui time and gets no
+# update while the mouse rests, so a pending tooltip asks for a wake-in
+# after the delay and shows on that timer update if still hovered.
 defn ui-tooltip:
   (ui id r text): ui-tooltip(ui id r text {})
   (ui id r text opts):
     m =: ui-impl-mouse(ui)
     over =: ui-impl-inside?(r get(m "x") get(m "y")) && not(ui-impl-blocked?(ui id get(m "x") get(m "y")))
     t =: get(ui "t" 0)
+    delay =: get(opts "delay" 0.5)
     since =: get-in(ui ["mem" id "since"])
     pressed =: get(m "pressed") || get(m "down")
     since =:
       cond:
         not(over): nil
         pressed: -1
-        since: since
+        some?(since): since
         else: t
+    # The timer wake that a pending tooltip asked for: the delay has
+    # passed in wall time even though ui time (dt) may not have moved.
+    woken =: over && not(pressed) && some?(since) && (since >= 0) &&
+      (get(ui-impl-in(ui) "woke") == "timer")
+    shown =: boolean(over && not(pressed) &&
+      (get-in(ui ["mem" id "shown"]) || woken))
     ui =: assoc-in(ui ["mem" id "since"] since)
-    show =: since && (since >= 0) && ((t - since) >= get(opts "delay" 0.5))
-    if show:
-      then: ui-impl-lists-bubble(ui text get(m "x") get(m "y") opts)
+    ui =: assoc-in(ui ["mem" id "shown"] shown)
+    show =: shown || (some?(since) && (since >= 0) && ((t - since) >= delay))
+    cond:
+      show: ui-impl-lists-bubble(ui text get(m "x") get(m "y") opts)
+      (over && not(pressed) && some?(since) && (since >= 0)):
+        ui-effect(ui hash-map("wake-in" max(0.01 (- delay (- t since)))))
       else: ui
 
 defn ui-impl-lists-bubble(ui text mx my opts):

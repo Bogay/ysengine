@@ -1,0 +1,869 @@
+!ys-0
+
+# The physics tool in a 3D scene (51-physics.ys branches here): collider
+# wireframes coloured by body type, resize handles on the selected one,
+# auto-generated colliders from a mesh's bounds or triangles, the full
+# body inspector (material, layers and mask, CCD, sensor, damping,
+# gravity scale, lock rotation, one-way), 3D joints with anchors and
+# axes, and a physics preview (play, pause, step, reset) that runs the
+# scene in a second hosted copy of the game, so entity scripts -
+# spawn, update, contact and signal hooks, phys-move characters
+# included - step with the bodies, exactly as in Play but paused,
+# inputless and from the scene as written (unsaved edits included).
+# The script functions live in the game, not the editor, so this is
+# the only way they can run; the preview copy is seeded fixed and
+# stepped with host-step (no input, fixed dt), so it is deterministic
+# and Reset (a restart from the same scene) restores it exactly. Its
+# save slots are in memory (a folder game), the scene file is never
+# touched, and stopping closes the copy. Wireframes draw at the
+# preview's poses; the meshes in the view stay at their edit poses.
+
+ED-PH3-SHAPES =:: [box, ball, capsule, cylinder, cone, hull, mesh]
+ED-PH3-KINDS =:: [hinge, fixed, slider, rope, spring, ball]
+# Wireframe caps, so a big mesh collider stays cheap to draw: a hull's
+# edges are worked out from at most this many of its points (the axis
+# extremes, then an even stride through the rest), and a trimesh draws
+# at most this many triangle edges (an even stride through its faces).
+# The collider itself is unchanged; only its outline is sampled.
+ED-PH3-HULL-POINTS =: 32
+ED-PH3-MAX-EDGES =: 1200
+
+defn ed-ph3-sel(s):
+  doc =: ed-doc(s)
+  e =: s.sel && doc && ed-entity(s.scene doc s.sel)
+  when (e && ed-pos3?(get(e "pos"))): vector(s.sel e ed-ph-body(s e))
+
+defn ed-ph3-entries(s):
+  doc =: ed-doc(s)
+  if doc: filter(\(ed-pos3?(get(second(_) "pos"))) ed-entries(s.scene doc)) []
+
+defn ed-ph3-placed(s e): ed-3d-placed(s e)
+
+# A part's frame: offset and angle inside the body.
+defn ed-ph3-part-frame(part):
+  q =: scene-impl-quat(get(part "angle"))
+  off =: get(part "offset" [0 0 0])
+  =>: hash-map("q" q "off" if(ed-pos3?(off) off [0 0 0]))
+
+defn ed-ph3-to-world(e part p):
+  f =: ed-ph3-part-frame(part)
+  local =: v3-add(get(f "off") quat-rotate(get(f "q") p))
+  q =: scene-impl-quat(get(e "rot"))
+  =>: v3-add(get(e "pos") quat-rotate(q local))
+
+defn ed-ph3-size(b):
+  sz =: get(b "size")
+  if ed-pos3?(sz): sz [1 1 1]
+
+defn ed-ph3-radius(b): ed-ph-num(b "radius" 0.5)
+
+defn ed-ph3-height(b): ed-ph-num(b "height" 1)
+
+# Outline segments of one collider part, in its own frame: pairs of points.
+defn ed-ph3-segs(part):
+  sh =: ed-ph-shape(part)
+  cond:
+    (sh == "ball"): ed-ph3-ball-segs(ed-ph3-radius(part))
+    (sh == "capsule"): ed-ph3-capsule-segs(part)
+    (sh == "cylinder"): ed-ph3-cylinder-segs(part false)
+    (sh == "cone"): ed-ph3-cylinder-segs(part true)
+    (sh == "hull"): ed-ph3-hull-segs(part)
+    (sh == "mesh"): ed-ph3-mesh-segs(part)
+    else: ed-ph3-box-segs(ed-ph3-size(part))
+
+defn ed-ph3-box-segs(sz):
+  h =: mapv(\(_ / 2.0) sz)
+  corner =: fn([sx sy sz2] vector((sx * h.0) (sy * h.1) (sz2 * h.2)))
+  pts =: mapv(\(apply(corner _)) ED-BOX-CORNERS)
+  edges =: ED-BOX-EDGES
+  =>: mapv(fn([[a b]] vector(nth(pts a) nth(pts b))) edges)
+
+defn ed-ph3-circle-segs(r y):
+  pts =: mapv(fn([i] vector((r * clojure::math/cos(i * (clojure::math/PI / 8))) y (r * clojure::math/sin(i * (clojure::math/PI / 8))))) range(16))
+  =>: ed-ph3-ring-segs(pts)
+
+defn ed-ph3-ring-segs(pts):
+  mapv: partial(ed-ph3-ring-seg pts) range(count(pts))
+
+defn ed-ph3-ring-seg(pts i):
+  vector: nth(pts i) nth(pts mod((i + 1) count(pts)))
+
+defn ed-ph3-ball-segs(r):
+  xy =: mapv(fn([i] vector((r * clojure::math/cos(i * (clojure::math/PI / 8))) (r * clojure::math/sin(i * (clojure::math/PI / 8))) 0)) range(16))
+  zy =: mapv(fn([i] vector(0 (r * clojure::math/sin(i * (clojure::math/PI / 8))) (r * clojure::math/cos(i * (clojure::math/PI / 8))))) range(16))
+  =>: vec(concat(ed-ph3-circle-segs(r 0) ed-ph3-ring-segs(xy) ed-ph3-ring-segs(zy)))
+
+defn ed-ph3-capsule-segs(part):
+  r =: ed-ph3-radius(part)
+  h =: max(0 ((ed-ph3-height(part) / 2.0) - r))
+  sides =: mapv(fn([a] vector(vector((r * clojure::math/cos(a)) (0 - h) (r * clojure::math/sin(a))) vector((r * clojure::math/cos(a)) h (r * clojure::math/sin(a))))) [0, 1.57, 3.14, 4.71])
+  =>: vec(concat(ed-ph3-circle-segs(r h) ed-ph3-circle-segs(r (0 - h)) sides))
+
+defn ed-ph3-cylinder-segs(part cone?):
+  r =: ed-ph3-radius(part)
+  h =: ed-ph3-height(part) / 2.0
+  top-r =: if(cone? 0 r)
+  sides =: mapv(fn([a] vector(vector((r * clojure::math/cos(a)) (0 - h) (r * clojure::math/sin(a))) vector((top-r * clojure::math/cos(a)) h (top-r * clojure::math/sin(a))))) [0, 1.57, 3.14, 4.71])
+  =>: vec(concat(ed-ph3-circle-segs(r (0 - h)) if(cone? [] ed-ph3-circle-segs(r h)) sides))
+
+# Hull and mesh colliders draw their actual edges: the convex hull's
+# faces (a coplanar face draws its diagonals too, as the triangulated
+# hull Rapier builds does), or the trimesh's triangle edges, deduped.
+# Both are capped (ED-PH3-HULL-POINTS, ED-PH3-MAX-EDGES above); a part
+# with no usable points or faces falls back to a unit box, as before.
+
+# A part's points: "points" [[x y z] ...], or flat "positions".
+defn ed-ph3-part-points(part):
+  pts =: get(part "points")
+  pos =: get(part "positions")
+  cond:
+    seq(pts): vec(filter(ed-pos3? pts))
+    seq(pos): mapv(partial(ed-ph3-tri-point pos) range(quot(count(pos) 3)))
+    else: vector()
+
+defn ed-ph3-tri-point(pos i):
+  vector: nth(pos (* i 3)) nth(pos (( * i 3) + 1)) nth(pos (( * i 3) + 2))
+
+# A mesh part's faces: "faces" [[i j k] ...], or flat "indices".
+defn ed-ph3-part-faces(part):
+  faces =: get(part "faces")
+  idx =: get(part "indices")
+  cond:
+    seq(faces): vec(filter(ed-ph3-face? faces))
+    seq(idx): mapv(partial(ed-ph3-tri-point idx) range(quot(count(idx) 3)))
+    else: vector()
+
+defn ed-ph3-face?(f): ((sequential?(f) && (count(f) == 3)) && every?(integer? f))
+
+# [a b] with a before b, for deduping edges.
+defn ed-ph3-edge(a b): if((a < b) vector(a b) vector(b a))
+
+defn ed-ph3-edge-segs(pts edges):
+  mapv: fn([[a b]] vector(nth(pts a) nth(pts b))) edges
+
+# ---- trimesh edges
+
+defn ed-ph3-mesh-segs(part):
+  pts =: ed-ph3-part-points(part)
+  faces =: filter(partial(ed-ph3-face-in? count(pts)) ed-ph3-part-faces(part))
+  if seq(faces):
+    then:
+      # An even stride through the faces keeps the outline spread over
+      # the whole mesh when there are too many edges to draw.
+      stride =: max(1 long(clojure::math/ceil(count(faces) / (ED-PH3-MAX-EDGES / 3))))
+      faces =: mapv(\(nth(faces _)) range(0 count(faces) stride))
+      edges =: vec(take(ED-PH3-MAX-EDGES distinct(mapcat(ed-ph3-face-edges faces))))
+      =>: ed-ph3-edge-segs(pts edges)
+    else: ed-ph3-box-segs([1 1 1])
+
+defn ed-ph3-face-in?(n f): every?(fn([i] ((i >= 0) && (i < n))) f)
+
+defn ed-ph3-face-edges(f):
+  vector: ed-ph3-edge(f.0 f.1) ed-ph3-edge(f.1 f.2) ed-ph3-edge(f.2 f.0)
+
+# ---- hull edges
+
+# Hull edges cost a pass over point triples, so they are cached by the
+# points themselves (a pure result; the cache is bounded and holds no
+# scene state, so saves and determinism are untouched).
+ed-ph3-hull-cache =: atom({})
+
+defn ed-ph3-hull-segs(part):
+  pts =: ed-ph3-hull-points(ed-ph3-part-points(part))
+  cond:
+    (count(pts) < 2): ed-ph3-box-segs([1 1 1])
+    (count(pts) == 2): vector(vector(first(pts) second(pts)))
+    (count(pts) == 3): ed-ph3-edge-segs(pts ed-ph3-face-edges([0 1 2]))
+    else:
+      hit =: get(deref(ed-ph3-hull-cache) pts)
+      if hit:
+        then: hit
+        else:
+          segs =: ed-ph3-hull-edges(pts)
+          swap!: ed-ph3-hull-cache fn([c] assoc(if((count(c) >= 32) {} c) pts segs))
+          =>: segs
+
+# The points a hull outline is worked out from: duplicates dropped, and
+# past the cap the axis extremes plus an even stride through the rest.
+defn ed-ph3-hull-points(pts):
+  pts =: vec(distinct(pts))
+  if (count(pts) <= ED-PH3-HULL-POINTS):
+    then: pts
+    else:
+      extremes =: mapcat(partial(ed-ph3-axis-extremes pts) [0 1 2])
+      stride =: long(clojure::math/ceil(count(pts) / ED-PH3-HULL-POINTS))
+      sampled =: mapv(\(nth(pts _)) range(0 count(pts) stride))
+      =>: vec(take(ED-PH3-HULL-POINTS distinct(concat(extremes sampled))))
+
+defn ed-ph3-axis-extremes(pts axis):
+  lo =: first(sort-by(\(nth(_ axis)) pts))
+  hi =: last(sort-by(\(nth(_ axis)) pts))
+  =>: vector(lo hi)
+
+# The hull's edges: a triple of points is a hull face when every point
+# lies on one side of its plane (within a scale-relative epsilon, so
+# coplanar points count as on it); the faces' edges, deduped, are the
+# outline. Interior points form no face, so they draw nothing.
+defn ed-ph3-hull-edges(pts):
+  n =: count(pts)
+  eps =: 0.000001 * max(1 ed-ph3-points-span(pts))
+  triples =: mapcat(fn([i] mapcat(fn([j] map(\(vector(i j _)) range((j + 1) n))) range((i + 1) n))) range(n))
+  faces =: filter(partial(ed-ph3-hull-face? pts eps) triples)
+  edges =: vec(distinct(mapcat(ed-ph3-face-edges faces)))
+  if seq(edges):
+    then: ed-ph3-edge-segs(pts edges)
+    else: ed-ph3-box-segs([1 1 1])
+
+defn ed-ph3-points-span(pts):
+  spans =: mapv(fn([axis] (apply(max map(\(nth(_ axis)) pts)) - apply(min map(\(nth(_ axis)) pts)))) [0 1 2])
+  =>: v3-len(spans)
+
+defn ed-ph3-hull-face?(pts eps f):
+  a =: nth(pts f.0)
+  normal =: v3-cross(v3-sub(nth(pts f.1) a) v3-sub(nth(pts f.2) a))
+  len =: v3-len(normal)
+  if (len <= (eps * eps)):
+    then: false
+    else:
+      ds =: map(\(v3-dot(normal v3-sub(_ a))) pts)
+      tol =: eps * len
+      =>: every?(\(_ >= (0 - tol)) ds) || every?(\(_ <= tol) ds)
+
+# What the panel says about a hull or mesh part, cap included.
+defn ed-ph3-wire-note(part):
+  sh =: ed-ph-shape(part)
+  pts =: count(vec(distinct(ed-ph3-part-points(part))))
+  cond:
+    (sh == "hull"): str("hull - " pts " points" if((pts > ED-PH3-HULL-POINTS) str(", outline from " ED-PH3-HULL-POINTS) ""))
+    (sh == "mesh"):
+      faces =: count(ed-ph3-part-faces(part))
+      =>: str("mesh - " faces " triangles" if(((faces * 3) > ED-PH3-MAX-EDGES) ", outline sampled" ""))
+    else: sh
+
+# ---- overlay
+
+defn ed-ph3-draw-body(s pr pair pose):
+  e0 =: second(pair)
+  e =: ed-ph3-placed(s e0)
+  e =: if(pose merge(e pose) e)
+  b =: ed-ph-body(s e0)
+  if b:
+    then:
+      sel? =: (first(pair) == s.sel)
+      alpha =: if(sel? "ff" if(get(b "sensor") "60" "c0"))
+      color =: str(get(ED-PH-COLOR ed-ph-type(b) "#9aa3b8") alpha)
+      width =: if(sel? 2 1)
+      seg =: fn([part ab] when-let([l ed-3d-segment(pr ed-ph3-to-world(e part first(ab)) ed-ph3-to-world(e part second(ab)))] ed-3d-line(l color width)))
+      =>: mapcat(fn([part] keep(partial(seg part) ed-ph3-segs(part))) ed-ph-parts(b))
+    else: vector()
+
+defn ed-ph3-handles(s):
+  sel =: ed-ph3-sel(s)
+  if (sel && sel.2 && not(ed-ph-several?(sel.2))):
+    then:
+      b =: sel.2
+      sh =: ed-ph-shape(b)
+      sz =: ed-ph3-size(b)
+      r =: ed-ph3-radius(b)
+      h =: ed-ph3-height(b) / 2.0
+      pts =:
+        cond:
+          (sh == "ball"): vector(vector("radius" vector(r 0 0)))
+          some(\(_ == sh) ["capsule" "cylinder" "cone"]): vector(vector("radius" vector(r 0 0)) vector("height" vector(0 h 0)))
+          (sh == "box"): vector(vector(0 vector((sz.0 / 2.0) 0 0)) vector(1 vector(0 (sz.1 / 2.0) 0)) vector(2 vector(0 0 (sz.2 / 2.0))))
+          else: vector()
+      e =: ed-ph3-placed(s sel.1)
+      =>: mapv(fn([[kind p]] hash-map("kind" kind "at" ed-ph3-to-world(e b p))) pts)
+    else: vector()
+
+defn ed-ph3-anchor(s doc j side):
+  e =: ed-ph-posed(s get(j side) ed-entity(s.scene doc get(j side)))
+  when (e && ed-pos3?(get(e "pos"))):
+    placed =: ed-ph3-placed(s e)
+    a =: get(j str("anchor-" side) [0 0 0])
+    =>: ed-ph3-to-world(placed {} if(ed-pos3?(a) a [0 0 0]))
+
+defn ed-ph3-draw-joint(s pr doc sel-j i j):
+  pa =: ed-ph3-anchor(s doc j "a")
+  pb =: ed-ph3-anchor(s doc j "b")
+  if (pa && pb):
+    then:
+      on? =: (i == sel-j)
+      c =: str(ED-PH-JOINT if(on? "ff" "90"))
+      w =: if(on? 2 1)
+      axis =: get(j "axis" [0 1 0])
+      axis =: if(ed-pos3?(axis) axis [0 1 0])
+      mid =: v3-scale(v3-add(pa pb) 0.5)
+      cmds =: keep(identity vector(
+        when-let([l ed-3d-segment(pr pa pb)] ed-3d-line(l c w))
+        when-let([l ed-3d-segment(pr mid v3-add(mid v3-scale(v3-norm(axis) 0.6)))] ed-3d-line(l "#ffffff" w))))
+      dots =: keep(fn([p] when-let([sc ed-3d-screen(pr p)] hash-map("circle" vector(sc.0 sc.1 if(on? 6 4)) "fill" false "line" w "color" c))) [pa pb])
+      label =: when(on? when-let([sc ed-3d-screen(pr pb)] vector(hash-map("text" str(ed-ph-jid(s j i) " " get(j "kind" "hinge")) "x" (sc.0 + 8) "y" (sc.1 + 6) "size" 1.5 "color" c))))
+      =>: vec(concat(cmds dots (label || [])))
+    else: vector()
+
+defn ed-physics3d-overlay(s r):
+  doc =: ed-doc(s)
+  if doc:
+    then:
+      pr =: ed-3d-proj(s r)
+      preview =: get-in(s ["tools" "physics" "preview"])
+      bodies =: mapcat(fn([pair] ed-ph3-draw-body(s pr pair when(preview get-in(preview ["poses" first(pair)])))) ed-ph3-entries(s))
+      joints =: apply(concat map-indexed(partial(ed-ph3-draw-joint s pr doc ed-ph-sel-joint(s)) ed-ph-joints(doc)))
+      handles =: mapcat(fn([h] when-let([p ed-3d-screen(pr get(h "at"))] ed-ph-square(p "#ffffff"))) ed-ph3-handles(s))
+      =>: vec(concat(ed-3d-grid(s pr) bodies joints handles))
+    else: vector()
+
+# ---- panel
+
+defn ed-ph3-panel(ui s r):
+  ui =: ui-panel(ui "ph-panel" r "Physics 3D")
+  b =: ui-inset(ui-body(ui "ph-panel") 8)
+  ui =: ui-tabs(ui "ph-tab" vector(b.0 b.1 b.2 28) ["Body" "Joints"] ed-ph-tab(s))
+  page =: vector(b.0 (b.1 + 40) b.2 (b.3 - 40))
+  cond:
+    not(s.hist): ed-ph-hint(ui "Loading..." page.0 page.1)
+    else:
+      ui =: ed-ph3-preview-row(ui s page page.1)
+      rest =: vector(page.0 (page.1 + 68) page.2 (page.3 - 68))
+      =>: if((ed-ph-tab(s) == 1) ed-ph-scroll(ui s rest 820 fn([ui b] ed-ph3-joint-panel(ui s b))) ed-ph-scroll(ui s rest 1280 fn([ui b] ed-ph3-body-panel(ui s b))))
+
+defn ed-ph3-preview-note(s preview):
+  cond:
+    nil?(preview): nil
+    get(preview "error"): str("preview error - " get(preview "error"))
+    (get(preview "doc-hash") != hash(ed-doc(s))): "scene changed - Reset previews it"
+    else: str("tick " get(preview "tick" 0) " - scripts + physics, scene unchanged")
+
+defn ed-ph3-preview-row(ui s b y):
+  preview =: get-in(s ["tools" "physics" "preview"])
+  ui =: ui-toggle(ui "ph3-preview" vector(b.0 y 88 28) "Preview" boolean(preview))
+  ui =: ui-button(ui "ph3-play" vector((b.0 + 96) y 60 28) if(get(preview "playing") "Pause" "Play") {"disabled" nil?(preview)})
+  ui =: ui-button(ui "ph3-step" vector((b.0 + 164) y 52 28) "Step" {"disabled" nil?(preview)})
+  ui =: ui-button(ui "ph3-reset" vector((b.0 + 224) y 60 28) "Reset" {"disabled" nil?(preview)})
+  note =: ed-ph3-preview-note(s preview)
+  =>: if(note ed-ph-hint(ui note b.0 (y + 32)) ui)
+
+defn ed-ph3-body-panel(ui s b):
+  sel =: ed-ph3-sel(s)
+  cond:
+    nil?(sel): ed-ph-hint(ui "Click a thing in the view to edit\nits collider." b.0 b.1)
+    nil?(sel.2): ed-ph3-no-body(ui s sel b)
+    else: ed-ph3-body-fields(ui s sel b)
+
+defn ed-ph3-no-body(ui s sel b):
+  ui =: ui-label(ui str(sel.0 " has no body.") b.0 b.1)
+  ui =: ui-button(ui "ph3-add-body" vector(b.0 (b.1 + 28) 120 28) "Add body")
+  =>: ed-ph3-auto-row(ui s sel vector(b.0 (b.1 + 64) b.2 (b.3 - 64)))
+
+defn ed-ph3-auto-row(ui s sel b):
+  ui =: ed-ph-hint(ui "From its mesh:" b.0 b.1)
+  kinds =: vector(vector("box" "Box") vector("ball" "Ball") vector("capsule" "Capsule") vector("hull" "Hull") vector("mesh" "Trimesh"))
+  ui =: reduce(fn([ui i] ui-button(ui str("ph3-auto-" first(nth(kinds i))) vector((b.0 + (* mod(i 3) 96)) (b.1 + 20 + (* quot(i 3) 34)) 92 28) second(nth(kinds i)))) ui range(count(kinds)))
+  pending =: get-in(s ["tools" "physics" "auto"])
+  =>: if(pending ed-ph-hint(ui str("asking the engine about " get(pending "mesh") "...") b.0 (b.1 + 92)) ui)
+
+defn ed-ph3-num(ui b x y label id v opts):
+  ui-number: ed-field-label(ui label x y) id ed-row(b (/ (- y b.1) ROWH)) v opts
+
+defn ed-ph3-body-fields(ui s sel b):
+  bd =: sel.2
+  x =: b.0
+  y =: \(b.1 + (_ * ROWH))
+  ui =: ui-label(ui sel.0 x (y(0) + 6) {"color" "#ffd23d"})
+  ui =: ed-field-label(ui "Type" x y(1))
+  ui =: ui-dropdown(ui "ph3-type" ed-row(b 1) ED-PH-TYPES ed-ph-index(ED-PH-TYPES ed-ph-type(bd)))
+  ui =: ed-field-label(ui "Shape" x y(2))
+  ui =: if(ed-ph-several?(bd) ed-ph-hint(ui "several shapes - edit the YAML" (x + LABELW) (y(2) + 8)) ui-dropdown(ui "ph3-shape" ed-row(b 2) ED-PH3-SHAPES ed-ph-index(ED-PH3-SHAPES ed-ph-shape(bd))))
+  ui =: ed-ph3-size-fields(ui bd b x y)
+  n =: 5
+  ui =: ed-ph3-num(ui b x y(n) "Density" "ph3-density" ed-ph-num(bd "density" 1) {"step" 0.1 "min" 0 "decimals" 3})
+  ui =: ed-ph3-num(ui b x y((n + 1)) "Mass" "ph3-mass" ed-ph-num(bd "mass" 0) {"step" 0.1 "min" 0 "decimals" 3})
+  ui =: ed-ph3-num(ui b x y((n + 2)) "Friction" "ph3-friction" ed-ph-num(bd "friction" 0.5) {"step" 0.05 "min" 0 "decimals" 2})
+  ui =: ed-ph3-num(ui b x y((n + 3)) "Bounce" "ph3-bounce" ed-ph-num(bd "restitution" ed-ph-num(bd "bounce" 0)) {"step" 0.05 "min" 0 "decimals" 2})
+  ui =: ed-ph3-num(ui b x y((n + 4)) "Gravity x" "ph3-gravity" ed-ph-num(bd "gravity-scale" 1) {"step" 0.1 "decimals" 2})
+  ui =: ed-ph3-num(ui b x y((n + 5)) "Damping" "ph3-damping" ed-ph-num(bd "damping" 0) {"step" 0.05 "min" 0 "decimals" 2})
+  ui =: ed-ph3-num(ui b x y((n + 6)) "Ang damp" "ph3-angdamp" ed-ph-num(bd "angular-damping" 0) {"step" 0.05 "min" 0 "decimals" 2})
+  ui =: ui-toggle(ui "ph3-sensor" vector((x + LABELW) y((n + 7)) 100 28) "Sensor" boolean(get(bd "sensor")))
+  ui =: ui-toggle(ui "ph3-ccd" vector((x + LABELW + 108) y((n + 7)) 90 28) "CCD" boolean(get(bd "ccd")))
+  ui =: ui-toggle(ui "ph3-sleep" vector((x + LABELW) y((n + 8)) 110 28) "Can sleep" (get(bd "can-sleep") != false))
+  ui =: ui-toggle(ui "ph3-lockrot" vector((x + LABELW + 118) y((n + 8)) 100 28) "Lock rot" boolean(get(bd "lock-rotation")))
+  ui =: ed-field-label(ui "One-way" x y((n + 9)))
+  ui =: ui-dropdown(ui "ph3-oneway" ed-row(b (n + 9)) ["(none)" "up"] if((get(bd "one-way") == "up") 1 0))
+  ui =: ui-toggle(ui "ph3-scale-body" vector((x + LABELW) y((n + 10)) 190 28) "Scale resizes body" boolean(get(sel.1 "scale-body")))
+  ui =: ed-ph-vec-field(ui b x y((n + 11)) "Vel" "ph3-vel" if(ed-pos3?(get(bd "vel")) get(bd "vel") [0 0 0]) {"step" 0.5 "decimals" 2 "labels" ["x" "y" "z"]})
+  ui =: ed-ph-vec-field(ui b x y((n + 12)) "Spin" "ph3-spin" if(ed-pos3?(get(bd "spin")) get(bd "spin") [0 0 0]) {"step" 0.1 "decimals" 2 "labels" ["x" "y" "z"]})
+  ui =: ed-ph-vec-field(ui b x y((n + 13)) "Offset" "ph3-offset" if(ed-pos3?(get(bd "offset")) get(bd "offset") [0 0 0]) {"step" 0.1 "decimals" 2 "labels" ["x" "y" "z"]})
+  ui =: ed-ph-vec-field(ui b x y((n + 14)) "Angle" "ph3-angle" ed-ph3-angle-vec(bd) {"step" 0.1 "decimals" 2 "labels" ["x" "y" "z"]})
+  ui =: ed-ph3-num(ui b x y((n + 15)) "Round" "ph3-round" ed-ph-num(bd "round" 0) {"step" 0.05 "min" 0 "decimals" 2})
+  ui =: ed-ph-pack-field(ui b x y((n + 16)) "ph3-pack" bd)
+  ui =: ed-ph-layers(ui bd b x y((n + 17)) "ph3")
+  after =: y((n + 17)) + 256
+  ui =: ed-ph3-auto-row(ui s sel vector(b.0 after b.2 110))
+  =>: ui-button(ui "ph3-remove-body" vector(x (after + 118) 120 28) "Remove body" {"disabled" ed-ph-prefab-body?(s sel.1)})
+
+# A shape's angle as euler [x y z] for the field: a yaw number shows as
+# [0 yaw 0]; a quaternion shows as zeros (editing writes euler back).
+defn ed-ph3-angle-vec(bd):
+  a =: get(bd "angle")
+  cond:
+    ed-pos3?(a): a
+    number?(a): vector(0 a 0)
+    else: vector(0 0 0)
+
+defn ed-ph3-size-fields(ui bd b x y):
+  sh =: ed-ph-shape(bd)
+  cond:
+    ed-ph-several?(bd): ui
+    (sh == "ball"): ed-ph3-num(ui b x y(3) "Radius" "ph3-radius" ed-ph3-radius(bd) {"step" 0.1 "min" 0.01 "decimals" 2})
+    some(\(_ == sh) ["capsule" "cylinder" "cone"]):
+      ui =: ed-ph3-num(ui b x y(3) "Radius" "ph3-radius" ed-ph3-radius(bd) {"step" 0.1 "min" 0.01 "decimals" 2})
+      =>: ed-ph3-num(ui b x y(4) "Height" "ph3-height" ed-ph3-height(bd) {"step" 0.1 "min" 0.01 "decimals" 2})
+    some(\(_ == sh) ["hull" "mesh"]): ed-field-label(ui str(ed-ph3-wire-note(bd) " (below)") x y(3))
+    else: ui-vector(ed-field-label(ui "Size" x y(3)) "ph3-size" ed-row(b 3) ed-ph3-size(bd) {"step" 0.1 "min" 0.01 "decimals" 2 "labels" ["x" "y" "z"]})
+
+defn ed-ph3-joint-panel(ui s b):
+  js =: ed-ph-joints(ed-doc(s))
+  i =: ed-ph-sel-joint(s)
+  link =: get(ed-tool-state(s) "link")
+  items =: vec(map-indexed(\(hash-map("id" ed-ph-jid(s _2 _1) "label" ed-ph-joint-label(s _2 _1))) js))
+  ui =: ui-list(ui "ph-joints" vector(b.0 b.1 b.2 130) items if(i vector(ed-ph-jid(s nth(js i) i)) vector()))
+  ui =: ui-button(ui "ph-new-joint" vector(b.0 (b.1 + 138) 110 28) if(link "Cancel" "New joint"))
+  ui =: ui-button(ui "ph-del-joint" vector((b.0 + 118) (b.1 + 138) 80 28) "Delete" {"disabled" nil?(i)})
+  f =: vector(b.0 (b.1 + 180) b.2 (b.3 - 180))
+  cond:
+    link: ed-ph-hint(ui ed-ph-link-text(link) f.0 f.1)
+    i: ed-ph3-joint-fields(ui nth(js i) f)
+    else: ed-ph-hint(ui "Pick a joint here or click an orange\ndot in the view. New joint joins\ntwo bodies." f.0 f.1)
+
+defn ed-ph3-joint-fields(ui j b):
+  x =: b.0
+  y =: \(b.1 + (_ * ROWH))
+  kind =: ed-ph-alias(get(j "kind" "hinge"))
+  ui =: ed-field-label(ui "Kind" x y(0))
+  ui =: ui-dropdown(ui "ph3-kind" ed-row(b 0) ED-PH3-KINDS ed-ph-index(ED-PH3-KINDS kind))
+  ui =: ui-vector(ed-field-label(ui "On A" x y(1)) "ph3-anchor-a" ed-row(b 1) if(ed-pos3?(get(j "anchor-a")) get(j "anchor-a") [0 0 0]) {"step" 0.1 "decimals" 2})
+  ui =: ui-vector(ed-field-label(ui "On B" x y(2)) "ph3-anchor-b" ed-row(b 2) if(ed-pos3?(get(j "anchor-b")) get(j "anchor-b") [0 0 0]) {"step" 0.1 "decimals" 2})
+  ui =: ui-vector(ed-field-label(ui "Axis" x y(3)) "ph3-axis" ed-row(b 3) if(ed-pos3?(get(j "axis")) get(j "axis") [0 1 0]) {"step" 0.1 "decimals" 2})
+  ui =: ui-toggle(ui "ph3-collide" vector((x + LABELW) y(4) (b.2 - LABELW) 28) "A and B collide" boolean(get(j "collide")))
+  ui =: ed-ph3-num(ui b x y(5) "Limit lo" "ph3-limit-lo" ed-ph-num(j "limit-lo" first(get(j "limits" [0 0]))) {"step" 0.1 "decimals" 2})
+  ui =: ed-ph3-num(ui b x y(6) "Limit hi" "ph3-limit-hi" ed-ph-num(j "limit-hi" second(get(j "limits" [0 0]))) {"step" 0.1 "decimals" 2})
+  ui =: ed-ph3-num(ui b x y(7) "Length" "ph3-length" ed-ph-num(j "length" 1) {"step" 0.1 "min" 0 "decimals" 2})
+  ui =: ed-ph3-num(ui b x y(8) "Stiff" "ph3-stiffness" ed-ph-num(j "stiffness" 100) {"step" 1 "min" 0 "decimals" 1})
+  ui =: ed-ph3-num(ui b x y(9) "Damping" "ph3-jdamping" ed-ph-num(j "damping" 1) {"step" 0.1 "min" 0 "decimals" 2})
+  ui =: ed-ph3-num(ui b x y(10) "Motor spd" "ph3-motor-speed" ed-ph-num(j "motor-speed" 0) {"step" 0.1 "decimals" 2})
+  ui =: ed-ph3-num(ui b x y(11) "Motor tgt" "ph3-motor-target" ed-ph-num(j "motor-target" 0) {"step" 0.1 "decimals" 2})
+  ui =: ed-ph3-num(ui b x y(12) "Motor stiff" "ph3-motor-stiffness" ed-ph-num(j "motor-stiffness" 100) {"step" 1 "min" 0 "decimals" 1})
+  ui =: ed-ph3-num(ui b x y(13) "Motor damp" "ph3-motor-damping" ed-ph-num(j "motor-damping" 1) {"step" 0.1 "min" 0 "decimals" 2})
+  ui =: ed-ph3-num(ui b x y(14) "Motor force" "ph3-motor-force" ed-ph-num(j "motor-force" 0) {"step" 1 "min" 0 "decimals" 1})
+  ui =: ed-ph3-num(ui b x y(15) "Break F" "ph3-break-force" ed-ph-num(j "break-force" 0) {"step" 1 "min" 0 "decimals" 1})
+  =>: ed-ph3-num(ui b x y(16) "Break T" "ph3-break-torque" ed-ph-num(j "break-torque" 0) {"step" 1 "min" 0 "decimals" 1})
+
+# ---- edits
+
+defn ed-ph3-field(s ui wid k d id label):
+  if ui-changed?(ui wid):
+    then: ed-ph-body-set(s id hash-map(k ui-value(ui wid d)) label str("ph3-" k ":" id))
+    else: s
+
+defn ed-ph3-body-edits(s ui):
+  sel =: ed-ph3-sel(s)
+  id =: sel && sel.0
+  cond:
+    nil?(id): s
+    ui-clicked?(ui "ph3-add-body"): ed-ph3-add-body(s id)
+    ui-clicked?(ui "ph3-remove-body"): ed-ph-remove-body(s id)
+    ui-changed?(ui "ph3-type"): ed-ph-body-set(s id hash-map("type" nth(ED-PH-TYPES ui-value(ui "ph3-type" 0))) "Body type" nil)
+    ui-changed?(ui "ph3-shape"): ed-ph3-reshape(s id nth(ED-PH3-SHAPES ui-value(ui "ph3-shape" 0)))
+    ui-changed?(ui "ph3-oneway"): ed-ph-body-set(s id hash-map("one-way" when((ui-value(ui "ph3-oneway" 0) == 1) "up")) "One-way" nil)
+    ui-changed?(ui "ph3-scale-body"): ed-edit(s ed-set(s.scene ed-doc(s) id "scale-body" when(ui-value(ui "ph3-scale-body" false) true)) str("Scale body " id) nil)
+    else:
+      s =: ed-ph3-field(s ui "ph3-size" "size" [1 1 1] id "Resize")
+      s =: ed-ph3-field(s ui "ph3-radius" "radius" 0.5 id "Resize")
+      s =: ed-ph3-field(s ui "ph3-height" "height" 1 id "Resize")
+      s =: ed-ph3-field(s ui "ph3-density" "density" 1 id "Density")
+      s =: ed-ph3-field(s ui "ph3-mass" "mass" 0 id "Mass")
+      s =: ed-ph3-field(s ui "ph3-friction" "friction" 0.5 id "Friction")
+      s =: ed-ph3-field(s ui "ph3-bounce" "restitution" 0 id "Bounce")
+      s =: ed-ph3-field(s ui "ph3-gravity" "gravity-scale" 1 id "Gravity scale")
+      s =: ed-ph3-field(s ui "ph3-damping" "damping" 0 id "Damping")
+      s =: ed-ph3-field(s ui "ph3-angdamp" "angular-damping" 0 id "Angular damping")
+      s =: ed-ph3-field(s ui "ph3-sensor" "sensor" false id "Sensor")
+      s =: ed-ph3-field(s ui "ph3-ccd" "ccd" false id "CCD")
+      s =: ed-ph3-field(s ui "ph3-sleep" "can-sleep" true id "Can sleep")
+      s =: ed-ph3-field(s ui "ph3-lockrot" "lock-rotation" false id "Lock rotation")
+      s =: ed-ph3-field(s ui "ph3-vel" "vel" [0 0 0] id "Velocity")
+      s =: ed-ph3-field(s ui "ph3-spin" "spin" [0 0 0] id "Spin")
+      s =: ed-ph3-field(s ui "ph3-offset" "offset" [0 0 0] id "Offset")
+      s =: ed-ph3-field(s ui "ph3-angle" "angle" [0 0 0] id "Angle")
+      s =: ed-ph3-field(s ui "ph3-round" "round" 0 id "Round")
+      s =: ed-ph-pack-edit(s ui "ph3-pack" id)
+      =>: ed-ph-layer-edits(s ui id "ph3")
+
+defn ed-ph3-add-body(s id):
+  e =: ed-entity(s.scene ed-doc(s) id)
+  =>: ed-edit(s ed-set(s.scene ed-doc(s) id "body" ed-ph3-new-body(s e)) str("Add body to " id) nil)
+
+# A new 3D body, sized like the entity's scale (its mesh bounds when known).
+defn ed-ph3-new-body(s e):
+  look =: get(ed-merged(get(s "prefabs" {}) e) "look")
+  bounds =: map?(look) && get-in(s ["mesh-bounds" get(look "mesh")])
+  if bounds:
+    then: ed-ph3-body-from-bounds(bounds "box" get(e "scale" 1))
+    else:
+      sc =: get(e "scale" 1)
+      =>: hash-map("shape" "box" "size" if(number?(sc) [sc sc sc] sc))
+
+defn ed-ph3-reshape(s id sh):
+  doc =: ed-doc(s)
+  e =: ed-entity(s.scene doc id)
+  bd =: ed-ph-body(s e) || {}
+  sz =: ed-ph3-size(bd)
+  r =: ed-ph3-radius(bd)
+  kvs =:
+    cond:
+      (sh == "ball"): hash-map("radius" max(r (apply(max sz) / 2.0)))
+      some(\(_ == sh) ["capsule" "cylinder" "cone"]): hash-map("radius" r "height" max(ed-ph3-height(bd) sz.1))
+      some(\(_ == sh) ["hull" "mesh"]): hash-map()
+      else: hash-map("size" sz)
+  own =: apply(dissoc (get(e "body") || {}) ED-PH-DIMS)
+  =>: ed-edit(s ed-set(s.scene doc id "body" merge(own kvs {"shape" sh})) str("Shape " id) nil)
+
+# A body from mesh bounds [[lo] [hi]] in mesh space, scaled by the
+# entity's scale: box, ball or capsule, centred where the bounds are
+# (the offset keeps it on the mesh).
+defn ed-ph3-body-from-bounds(bounds kind scale):
+  lo =: first(bounds)
+  hi =: second(bounds)
+  sc =: if(number?(scale) [scale scale scale] scale)
+  size =: mapv(partial(ed-ph3-bounds-size lo hi sc) [0 1 2])
+  centre =: mapv(partial(ed-ph3-bounds-centre lo hi sc) [0 1 2])
+  body =:
+    cond:
+      (kind == "ball"): hash-map("shape" "ball" "radius" (apply(max size) / 2.0))
+      (kind == "capsule"): hash-map("shape" "capsule" "radius" (min(size.0 size.2) / 2.0) "height" size.1)
+      else: hash-map("shape" "box" "size" ed-tidy(size))
+  =>: if((centre == [0 0 0]) body assoc(body "offset" ed-tidy(centre)))
+
+defn ed-ph3-bounds-size(lo hi sc i): ((nth(hi i) - nth(lo i)) * nth(sc i 1))
+
+defn ed-ph3-bounds-centre(lo hi sc i): (((nth(hi i) + nth(lo i)) / 2.0) * nth(sc i 1))
+
+# Ask the engine about a mesh (bounds, and triangles for hull/trimesh);
+# the answer lands in input.picks and ed-ph3-take-picks applies it.
+defn ed-ph3-auto(s id kind):
+  e =: ed-entity(s.scene ed-doc(s) id)
+  look =: get(ed-merged(get(s "prefabs" {}) e) "look")
+  mesh =: map?(look) && get(look "mesh")
+  if mesh:
+    then:
+      st =: assoc(ed-tool-state(s) "auto" hash-map("id" id "kind" kind "mesh" mesh))
+      ask =: hash-map("pick" "mesh" "mesh" host-asset(GAME mesh) "tag" str("mesh-info/" mesh) "geometry" boolean(some(\(_ == kind) ["hull" "mesh"])))
+      =>: vector(ed-tool-set(s st) vector(ask))
+    else: vector(assoc(s "msg" str(id " has no mesh look to make a collider from")) [])
+
+defn ed-ph3-take-picks(s in):
+  picks =: filter(\(clojure::string/starts-with?(str(key(_)) "mesh-info/")) get(in "picks" {}))
+  reduce: ed-ph3-take-pick s picks
+
+defn ed-ph3-take-pick(s kv):
+  mesh =: subs(key(kv) 10)
+  ans =: val(kv)
+  s =: if(get(ans "bounds") assoc-in(s ["mesh-bounds" mesh] get(ans "bounds")) s)
+  auto =: get-in(s ["tools" "physics" "auto"])
+  if (auto && (get(auto "mesh") == mesh)):
+    then:
+      s =: assoc-in(s ["tools" "physics" "auto"] nil)
+      =>: ed-ph3-apply-auto(s auto ans)
+    else: s
+
+defn ed-ph3-apply-auto(s auto ans):
+  id =: get(auto "id")
+  kind =: get(auto "kind")
+  e =: ed-entity(s.scene ed-doc(s) id)
+  cond:
+    nil?(e): s
+    get(ans "error"): assoc(s "msg" str("mesh " get(auto "mesh") " - " get(ans "error")))
+    some(\(_ == kind) ["hull" "mesh"]): ed-ph3-apply-geometry(s id kind e get(ans "geometry"))
+    get(ans "bounds"):
+      body =: merge(apply(dissoc (get(e "body") || {}) ED-PH-DIMS) ed-ph3-body-from-bounds(get(ans "bounds") kind get(e "scale" 1)))
+      =>: ed-edit(s ed-set(s.scene ed-doc(s) id "body" body) str("Collider from mesh " id) nil)
+    else: assoc(s "msg" str("the engine said nothing about mesh " get(auto "mesh")))
+
+defn ed-ph3-apply-geometry(s id kind e geo):
+  pos =: get(geo "positions")
+  idx =: get(geo "indices")
+  sc =: get(e "scale" 1)
+  sc =: if(number?(sc) [sc sc sc] sc)
+  scaled =: when(seq(pos) mapv(partial(ed-ph3-scale-coord pos sc) range(count(pos))))
+  cond:
+    not(seq(pos)): assoc(s "msg" "the mesh gave no triangles")
+    (kind == "mesh"):
+      body =: merge(apply(dissoc (get(e "body") || {}) ED-PH-DIMS) hash-map("shape" "mesh" "type" "fixed" "positions" ed-tidy(scaled) "indices" idx))
+      s =: ed-edit(s ed-set(s.scene ed-doc(s) id "body" body) str("Trimesh collider " id) nil)
+      =>: assoc(s "msg" "trimesh colliders are for fixed level geometry; a moving body wants Hull")
+    else:
+      pts =: vec(distinct(mapv(\(ed-tidy(ed-ph3-tri-point(scaled _))) range(quot(count(scaled) 3)))))
+      body =: merge(apply(dissoc (get(e "body") || {}) ED-PH-DIMS) hash-map("shape" "hull" "points" pts))
+      =>: ed-edit(s ed-set(s.scene ed-doc(s) id "body" body) str("Hull collider " id) nil)
+
+defn ed-ph3-scale-coord(pos sc i): (nth(pos i) * nth(sc mod(i 3) 1))
+
+defn ed-ph3-joint-edits(s ui in):
+  js =: ed-ph-joints(ed-doc(s))
+  i =: ed-ph-sel-joint(s)
+  cancel =: get(ui-shortcuts(ui in ui-shortcut-defaults) "cancel")
+  cond:
+    ui-changed?(ui "ph-joints"): ed-ph-set(s "joint" ed-ph-joint-index(s js first(ui-value(ui "ph-joints" []))))
+    ui-clicked?(ui "ph-new-joint"): ed-ph-toggle-link(s)
+    (cancel && get(ed-tool-state(s) "link")): assoc(ed-ph-set(s "link" nil) "msg" "no new joint")
+    nil?(i): s
+    ui-clicked?(ui "ph-del-joint"): ed-ph-del-joint(s i)
+    ui-changed?(ui "ph3-kind"): ed-ph3-set-kind(s i nth(ED-PH3-KINDS ui-value(ui "ph3-kind" 0)))
+    else:
+      s =: ed-ph-jfield(s ui i "ph3-anchor-a" "anchor-a" [0 0 0] "Move anchor of")
+      s =: ed-ph-jfield(s ui i "ph3-anchor-b" "anchor-b" [0 0 0] "Move anchor of")
+      s =: ed-ph-jfield(s ui i "ph3-axis" "axis" [0 1 0] "Axis of")
+      s =: ed-ph-jfield(s ui i "ph3-collide" "collide" false "Collide")
+      s =: ed-ph-limit-edits(s ui i "ph3")
+      s =: ed-ph-jfield(s ui i "ph3-length" "length" 1 "Length of")
+      s =: ed-ph-jfield(s ui i "ph3-stiffness" "stiffness" 100 "Stiffness of")
+      s =: ed-ph-jfield(s ui i "ph3-jdamping" "damping" 1 "Damping of")
+      s =: ed-ph-jfield(s ui i "ph3-motor-speed" "motor-speed" 0 "Motor of")
+      s =: ed-ph-jfield(s ui i "ph3-motor-target" "motor-target" 0 "Motor of")
+      s =: ed-ph-jfield(s ui i "ph3-motor-stiffness" "motor-stiffness" 100 "Motor of")
+      s =: ed-ph-jfield(s ui i "ph3-motor-damping" "motor-damping" 1 "Motor of")
+      s =: ed-ph-jfield(s ui i "ph3-motor-force" "motor-force" 0 "Motor of")
+      s =: ed-ph-jfield(s ui i "ph3-break-force" "break-force" 0 "Break force of")
+      =>: ed-ph-jfield(s ui i "ph3-break-torque" "break-torque" 0 "Break torque of")
+
+defn ed-ph3-set-kind(s i kind):
+  doc =: ed-doc(s)
+  j =: nth(ed-ph-joints(doc) i)
+  pa =: ed-ph3-anchor(s doc j "a")
+  pb =: ed-ph3-anchor(s doc j "b")
+  len =: if((pa && pb) max(0.1 (v3-dist(pa pb))) 1)
+  extra =:
+    cond:
+      some(\(_ == kind) ["rope" "spring"]): if(number?(get(j "length")) hash-map() hash-map("length" len))
+      some(\(_ == kind) ["hinge" "slider"]): if(ed-pos3?(get(j "axis")) hash-map() hash-map("axis" if((kind == "slider") [1 0 0] [0 1 0])))
+      else: hash-map()
+  =>: ed-ph-jset(s i merge(extra {"kind" kind}) "Joint kind" nil)
+
+# ---- the preview: a second hosted copy of the game (see the header)
+
+ED-PH-PREVIEW =: "preview"
+
+defn ed-ph3-preview-opts(s): merge(ed-host-opts(s) {"seed" 1})
+
+defn ed-ph3-preview-ask(): host-state(ED-PH-PREVIEW {"entities" ["entities"] "physics" ["physics"]})
+
+defn ed-ph3-preview-state(s):
+  hash-map("playing" false "tick" 0 "acc" 0 "poses" {} "waiting" true "doc-hash" hash(ed-doc(s)))
+
+defn ed-ph3-preview-start(s):
+  s =: assoc-in(s ["tools" "physics" "preview"] ed-ph3-preview-state(s))
+  =>: vector(s vector(host-open(ED-PH-PREVIEW "." ed-ph3-preview-opts(s)) ed-ph3-preview-ask()))
+
+defn ed-ph3-preview-reset(s):
+  if get-in(s ["tools" "physics" "preview"]):
+    then:
+      s =: assoc-in(s ["tools" "physics" "preview"] ed-ph3-preview-state(s))
+      =>: vector(s vector(host-restart(ED-PH-PREVIEW ed-ph3-preview-opts(s)) ed-ph3-preview-ask()))
+    else: ed-ph3-preview-start(s)
+
+defn ed-ph3-preview-stop(s):
+  =>: vector(assoc-in(s ["tools" "physics" "preview"] nil) vector(host-close(ED-PH-PREVIEW)))
+
+defn ed-ph3-preview-step(s n):
+  preview =: get-in(s ["tools" "physics" "preview"])
+  preview =: merge(preview {"tick" (get(preview "tick" 0) + n) "waiting" true})
+  s =: assoc-in(s ["tools" "physics" "preview"] preview)
+  =>: vector(s vector(host-step(ED-PH-PREVIEW n) ed-ph3-preview-ask()))
+
+defn ed-ph3-pose-map(pos rot):
+  if nil?(rot): hash-map("pos" pos) hash-map("pos" pos "rot" rot)
+
+# Poses from the preview copy's answer: a body's pose where physics
+# has one, else the entity's own pos/rot (a script may move either).
+defn ed-ph3-preview-poses(ans):
+  ents =: get(ans "entities" {})
+  bodies =: get-in(ans ["physics" "bodies"] {})
+  ids =: vec(distinct(concat(keys(ents) keys(bodies))))
+  reduce: partial(ed-ph3-preview-pose ents bodies) {} ids
+
+defn ed-ph3-preview-pose(ents bodies poses id):
+  b =: get(bodies id)
+  e =: get(ents id)
+  pose =:
+    cond:
+      (b && ed-pos3?(get(b "pos"))): ed-ph3-pose-map(get(b "pos") get(b "rot"))
+      (b && number?(get(b "x"))): ed-ph3-pose-map(vector(get(b "x") get(b "y")) get(b "rot" 0))
+      (e && sequential?(get(e "pos"))): ed-ph3-pose-map(get(e "pos") get(e "rot"))
+      else: nil
+  =>: if(pose assoc(poses id pose) poses)
+
+# Take the preview copy's answer (and its error, if it stopped).
+defn ed-ph3-preview-take(s in):
+  preview =: get-in(s ["tools" "physics" "preview"])
+  if preview:
+    then:
+      ans =: host-state-of(in ED-PH-PREVIEW)
+      preview =: if(ans merge(preview {"poses" ed-ph3-preview-poses(ans) "waiting" false}) preview)
+      preview =: assoc(preview "error" host-error(in ED-PH-PREVIEW))
+      =>: assoc-in(s ["tools" "physics" "preview"] preview)
+    else: s
+
+defn ed-physics3d-preview-row(ui s b y): ed-ph3-preview-row(ui s b y)
+
+defn ed-physics3d-preview-edits(s ui in): ed-ph3-preview-edits(s ui in)
+
+defn ed-ph3-preview-edits(s ui in):
+  s =: ed-ph3-preview-take(s in)
+  preview =: get-in(s ["tools" "physics" "preview"])
+  cond:
+    (ui-changed?(ui "ph3-preview") && ui-value(ui "ph3-preview" false)): ed-ph3-preview-start(s)
+    (ui-changed?(ui "ph3-preview") && not(ui-value(ui "ph3-preview" false))): ed-ph3-preview-stop(s)
+    nil?(preview): vector(s [])
+    ui-clicked?(ui "ph3-reset"): ed-ph3-preview-reset(s)
+    ui-clicked?(ui "ph3-play"):
+      s =: assoc-in(s ["tools" "physics" "preview"] merge(preview {"playing" not(get(preview "playing")) "acc" 0}))
+      =>: vector(s [])
+    ui-clicked?(ui "ph3-step"):
+      s =: assoc-in(s ["tools" "physics" "preview"] assoc(preview "playing" false))
+      =>: ed-ph3-preview-step(s 1)
+    get(preview "playing"): ed-ph3-preview-play(s in)
+    else: vector(s [])
+
+# Playing: step the preview copy at the game's own tick rate, however
+# fast the editor ticks; at most four steps a frame, the rest dropped
+# (each step is still one fixed-dt, inputless game tick).
+defn ed-ph3-preview-play(s in):
+  preview =: get-in(s ["tools" "physics" "preview"])
+  rate =: get(get(s "game-config" {}) "tick-rate" 60)
+  rate =: if((number?(rate) && (rate > 0)) rate 60)
+  acc =: get(preview "acc" 0) + get(in "dt" (/ 1 60.0))
+  steps =: min(4 long(clojure::math/floor(acc * rate)))
+  if (steps > 0):
+    then:
+      s =: assoc-in(s ["tools" "physics" "preview"] assoc(preview "acc" min((acc - (steps / rate)) (/ 4.0 rate))))
+      =>: ed-ph3-preview-step(s steps)
+    else: vector(assoc-in(s ["tools" "physics" "preview"] assoc(preview "acc" acc)) [])
+
+defn ed-physics3d-edits(s ui in lay):
+  s =: if(ui-changed?(ui "ph-scroll") ed-ph-set(s "scroll" ui-value(ui "ph-scroll" [0 0])) s)
+  s =: ed-ph3-take-picks(s in)
+  s =: if(ui-changed?(ui "ph-tab") ed-ph-set(s "tab" ui-value(ui "ph-tab" 0)) s)
+  auto-kind =: first(filter(\(ui-clicked?(ui str("ph3-auto-" _))) ["box" "ball" "capsule" "hull" "mesh"]))
+  a =: if((auto-kind && s.sel) ed-ph3-auto(s s.sel auto-kind) vector(s []))
+  s =: ed-ph3-body-edits(a.0 ui)
+  s =: ed-ph3-joint-edits(s ui in)
+  p =: ed-ph3-preview-edits(s ui in)
+  =>: vector(p.0 vec(concat(a.1 p.1)))
+
+defn ed-physics-viewport(s r): ed-3d-viewport(s r)
+
+defn ed-physics-camera?(s): not(ed-3d-scene?(s))
+
+defn ed-physics-markers?(s): not(ed-3d-scene?(s))
+
+defn ed-physics-ticking?(s): boolean(get-in(s ["tools" "physics" "preview" "playing"]) || get-in(s ["tools" "physics" "preview" "waiting"]) || get-in(s ["tools" "physics" "auto"]))
+
+# ---- the mouse
+
+defn ed-ph3-handle-at(s r m):
+  pr =: ed-3d-proj(s r)
+  first: filter(fn([h] when-let([p ed-3d-screen(pr get(h "at"))] ed-ph-near?(p m))) ed-ph3-handles(s))
+
+defn ed-ph3-drag-handle(s r d m):
+  id =: get(d "id")
+  e =: ed-entity(s.scene ed-doc(s) id)
+  b =: e && ed-ph-body(s e)
+  if b:
+    then:
+      placed =: ed-ph3-placed(s e)
+      ray =: ed-3d-ray(s r m)
+      q =: scene-impl-quat(get(placed "rot"))
+      axis =: quat-rotate(q nth(vector([1 0 0] [0 1 0] [0 0 1]) if(number?(get(d "kind")) get(d "kind") 0)))
+      t =: ray3-plane(ray get(placed "pos") v3-norm(v3-cross(axis cam3-forward(ed-3d-cam(s)))))
+      p =: t && ray3-at(ray t)
+      if p:
+        then:
+          local =: quat-rotate(scene-impl-quat-conj(q) v3-sub(p get(placed "pos")))
+          kind =: get(d "kind")
+          kvs =:
+            cond:
+              (kind == "radius"): hash-map("radius" max(0.01 (v3-len(vector(local.0 0 local.2)))))
+              (kind == "height"): hash-map("height" max(0.02 (* 2 (abs(local.1)))))
+              else: hash-map("size" assoc(ed-ph3-size(b) kind max(0.02 (* 2 (abs(nth(local kind)))))))
+          =>: ed-ph-body-set(s id kvs "Resize" str("ph3-size:" id))
+        else: s
+    else: s
+
+defn ed-ph3-anchor-at(s r m):
+  doc =: ed-doc(s)
+  js =: ed-ph-joints(doc)
+  pr =: ed-3d-proj(s r)
+  cands =: mapcat(fn([i] vector(vector(i "b") vector(i "a"))) range(count(js)))
+  hit =: fn([c] when-let([p ed-ph3-anchor(s doc nth(js c.0) c.1)] when-let([sc ed-3d-screen(pr p)] ed-ph-near?(sc m))))
+  =>: first(filter(hit cands))
+
+defn ed-ph3-drag-anchor(s r d m):
+  doc =: ed-doc(s)
+  js =: ed-ph-joints(doc)
+  i =: get(d "joint")
+  j =: get(js i)
+  side =: get(d "anchor")
+  e =: j && ed-entity(s.scene doc get(j side))
+  if e:
+    then:
+      placed =: ed-ph3-placed(s e)
+      p =: ed-3d-on-plane(s r m get(placed "pos"))
+      if p:
+        then:
+          q =: scene-impl-quat(get(placed "rot"))
+          local =: ed-tidy(quat-rotate(scene-impl-quat-conj(q) v3-sub(p get(placed "pos"))))
+          =>: ed-edit(s assoc(doc "joints" assoc(js i assoc(j str("anchor-" side) local))) str("Move anchor of " ed-ph-jid(s j i)) str("ph3-anchor:" i side))
+        else: s
+    else: s
+
+defn ed-ph3-make-joint(s a b):
+  doc =: ed-doc(s)
+  js =: ed-ph-joints(doc)
+  used =: set(map(\(get(_ "id")) js))
+  id =: first(remove(\(contains?(used _)) cons("joint" map(\(str("joint" _)) iterate(inc 2)))))
+  s =: ed-edit(s assoc(doc "joints" conj(js hash-map("id" id "a" a "b" b "kind" "hinge" "axis" [0 1 0]))) str("Add joint " id) nil)
+  s =: ed-tool-set(s merge(ed-tool-state(s) {"link" nil "joint" count(js) "tab" 1}))
+  =>: assoc(s "msg" str("added " id " - set its anchors and axis in the panel"))
+
+defn ed-ph3-link-click(s r m):
+  link =: get(ed-tool-state(s) "link")
+  id =: ed-3d-hit(s r m)
+  a =: get(link "a")
+  cond:
+    nil?(id): assoc(s "msg" "click a thing with a body (escape cancels)")
+    nil?(get(ed-ph-body(s ed-entity(s.scene ed-doc(s) id)) "shape")) && nil?(ed-ph-body(s ed-entity(s.scene ed-doc(s) id))): assoc(s "msg" str(id " has no body"))
+    nil?(a): assoc(ed-ph-set(s "link" hash-map("a" id "mouse" m)) "msg" str("joint from " id " - now click the other body"))
+    (id == a): assoc(s "msg" "pick another body for the other end")
+    else: ed-ph3-make-joint(s a id)
+
+defn ed-physics3d-view-input(s ui r in):
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  st =: ed-tool-state(s)
+  d =: get(st "drag")
+  cond:
+    (d && get-in(in ["mouse" "down"])):
+      s2 =: if(get(d "handle") ed-ph3-drag-handle(s r d m) ed-ph3-drag-anchor(s r d m))
+      =>: vector(s2 [])
+    d: vector(ed-ph-set(s "drag" nil) [])
+    not(ed-in-view?(ui r m)): vector(s [])
+    get-in(in ["mouse" "pressed"]):
+      link =: get(st "link")
+      h =: when(not(link) ed-ph3-handle-at(s r m))
+      an =: when(not((link || h)) ed-ph3-anchor-at(s r m))
+      cond:
+        link: vector(ed-ph3-link-click(s r m) [])
+        h: vector(ed-ph-set(s "drag" hash-map("handle" get(h "kind") "id" s.sel "from" m)) [])
+        an: vector(ed-tool-set(s merge(st {"tab" 1 "joint" an.0 "drag" hash-map("joint" an.0 "anchor" an.1 "from" m)})) [])
+        else: ed-3d-press(s r m false)
+    else: vector(ed-tool-set(s assoc(st "hover" ed-3d-hit(s r m))) [])

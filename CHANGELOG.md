@@ -2291,3 +2291,4 @@ numbers; from here on, changes are listed one by one.
 - **Online play:** lockstep through a relay (native or Cloudflare Workers), lobby,
   player accounts, rejoin after a drop, desync check. Relay protocol version 1.
 - **Browser:** the REPL, play and editor pages, with a wgpu or Canvas 2D renderer.
+

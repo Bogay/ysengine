@@ -1,0 +1,6 @@
+scale: [0.9, 0.9, 0.9]
+look: {mesh: cube, color: '#c9d4e8'}
+body: {shape: box, size: [0.9, 0.9, 0.9], density: 0.8, friction: 0.7}
+script: cube
+props: {label: Weighted cube}
+tags: [cube]

@@ -602,10 +602,10 @@ defn scene-impl-check-bone(where e):
       throw: ex-info(str(where " has bone " pr-str(b) " but no parent (the bone is a node of the parent's mesh)") {})
 
 defn scene-impl-check-looks(file anims e):
+  scene-impl-check-script: file e
   scene-impl-check-player: file anims e
   dorun: map(partial(scene-impl-check-anim file anims e) scene-impl-looks(e))
   dorun: map(partial(scene-impl-check-fx-look file e) filter(vfx-look? scene-impl-looks(e)))
-
 # An effect look names a file the scene's game has (when the file carries
 # the game's vfx and particles, see scene-file), and the file is right.
 defn scene-impl-check-fx-look(file e look):
@@ -1367,7 +1367,7 @@ defn scene-impl-div-scale(a b):
 defn scene-impl-add-fx(e):
   b =: get(e "body")
   when b:
-    phys-add: get(e "id") merge(b scene-impl-place(e))
+    phys-add: get(e "id") merge(scene-impl-body-scaled(e) scene-impl-place(e))
 
 defn scene-impl-joint-fx(j):
   phys-joint: get(j "id") get(j "a") get(j "b") dissoc(j "id" "a" "b")

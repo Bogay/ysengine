@@ -217,7 +217,7 @@ defn ed-assets-entity(item pos):
   cond:
     (kind == "image"): hash-map("id" ed-assets-short(stem) "pos" pos "look" merge(centre {"sprite" stem}))
     (kind == "region"): hash-map("id" get(item "region") "pos" pos "look" merge(if(get(item "pivot") {} centre) {"sprite" stem "region" get(item "region")}))
-    (kind == "mesh"): hash-map("id" ed-assets-short(stem) "pos" [0 0 0] "look" {"mesh" stem})
+    (kind == "mesh"): hash-map("id" ed-assets-short(stem) "pos" if(ed-pos3?(pos) pos [0 0 0]) "look" {"mesh" stem})
     (kind == "font"): hash-map("id" "text" "pos" pos "look" {"text" "Text" "font" stem "size" 24 "color" "#ffffff"})
     else: nil
 
@@ -450,6 +450,7 @@ defn ed-assets-edits(s ui in lay):
   lt =: if((get(ed-tool-state(fc.0) "tab" 0) == 3) ed-lt-edits(fc.0 ui) vector(fc.0 []))
   fxe =: if((get(ed-tool-state(lt.0) "tab" 0) == 4) ed-fx-edits(lt.0 ui in) vector(lt.0 []))
   s =: fxe.0
+  s =: ed-assets-ghost(s ui in lay)
   d =: ed-assets-drop(s ui lay)
   n =: ed-assets-new-clicked(d.0 ui in)
   sv =: ed-assets-save(n.0 ui)
@@ -521,6 +522,11 @@ defn ed-assets-view-input(s ui r in):
 
 defn ed-assets-camera?(s): not(ed-assets-sheet?(s))
 
+# In a 3D scene the view shows through the 3D tool's orbit camera, so a
+# mesh drops where the mouse is (ed-assets-drop) with a ghost preview.
+defn ed-assets-viewport(s r):
+  when not(ed-assets-sheet?(s)): ed-3d-viewport(s r)
+
 defn ed-assets-markers?(s): not(ed-assets-sheet?(s))
 
 defn ed-assets-overlay(s r):
@@ -528,6 +534,26 @@ defn ed-assets-overlay(s r):
   cond:
     get(st "slice"): ed-slice-overlay(s r)
     get(st "terrain"): ed-tset-overlay(s r)
+    (get(st "ghost") && ed-3d-scene?(s)):
+      pr =: ed-3d-proj(s r)
+      g =: get(st "ghost")
+      pos =: get(g "pos")
+      c =: ed-3d-screen(pr pos)
+      # The ghost itself: the actual mesh (or sprite) translucent at the
+      # drop position, in a clipped 3D group over the fitted game canvas
+      # so it lines up with the hosted view. A look with no mesh or
+      # sprite keeps the wire box.
+      ghost =: ed-assets-ghost-cmds(s g)
+      box =: if(seq(ghost) [] ed-3d-outline(s pr get(g "label") hash-map("pos" pos "scale" 1) "#ffd23d" 2))
+      ring =: keep(\(when-let([l ed-3d-segment(pr first(_) second(_))] ed-3d-line(l "#ffd23da0" 1))) partition(2 1 map(fn([a] vector((pos.0 + (0.7 * clojure::math/cos(a))) pos.1 (pos.2 + (0.7 * clojure::math/sin(a))))) map(\(_ * (clojure::math/PI / 8)) range(17)))))
+      label =: if(c vector(hash-map("text" str(get(g "label") "  " ed-value-text(ed-tidy(pos))) "x" (c.0 + 12) "y" (c.1 - 22) "size" 1.5 "color" "#ffd23d")) [])
+      flat =: hash-map("group" vec(concat(box ring label)) "clip" r)
+      if seq(ghost):
+        then:
+          fitted =: ed-assets-fitted-rect(s r)
+          inner =: hash-map("group" vec(cons(ed-3d-cam(s) ghost)) "clip" fitted)
+          =>: vector(hash-map("group" vector(inner) "clip" r) flat)
+        else: vector(flat)
     else: vector()
 
 # The listing, the atlases, and saved prefabs. Returns [s effects].
@@ -643,7 +669,8 @@ defn ed-assets-drop(s ui lay):
           (get(d "from") == "as-clips"): keep(partial(ed-fc-entity s st) get(d "items"))
           (get(d "from") == "as-fx"): keep(partial(ed-fx-entity s) get(d "items"))
           else: keep(\(ed-assets-entity(_ [0 0])) keep(partial(ed-assets-item st) get(d "items")))
-      placed =: map-indexed(\(if(ed-pos2?(get(_2 "pos")) assoc(_2 "pos" at(_1)) _2)) ents)
+      m =: vector(get(d "x") get(d "y"))
+      placed =: map-indexed(partial(ed-assets-place s lay.view m at) ents)
       res =: reduce(fn([acc e] ed-add(s.scene acc.0 e)) vector(ed-doc(s) nil) placed)
       =>: vector(if(res.1 assoc(ed-edit(s res.0 str("Add " res.1) nil) "sel" res.1) s) [])
     else: vector(s [])
@@ -702,3 +729,141 @@ defn ed-assets-follow-disk(s old):
   if (name && (get(st "draft") == get(old name)) && (new != get(old name)) && some?(new)):
     then: assoc-in(s ["tools" "assets" "draft"] new)
     else: s
+
+# ---- dropping into a 3D scene
+
+# Is this dropped entity a 3D one (a mesh look, or a prefab whose merged
+# pos is [x y z]) in a 3D scene?
+defn ed-assets-3d-entity?(s e):
+  m =: ed-merged(get(s "prefabs" {}) e)
+  look =: get(m "look")
+  look =: if(sequential?(look) first(look) look)
+  =>: boolean(ed-3d-scene?(s) && (ed-pos3?(get(m "pos")) || (map?(look) && get(look "mesh"))))
+
+# Where a dropped 3D entity lands: on top of the entity under the mouse,
+# else on the ground plane (y = 0, lifted by the mesh's known bounds so
+# it rests on the ground), snapped with Grid on.
+defn ed-assets-drop-pos(s r m e):
+  ray =: ed-3d-ray(s r m)
+  hit =: first(sort-by(first keep(fn([[id ent]] when-let([t ray3-box(ray box3(get(ent "pos") get(ent "scale" 1)))] vector(t id ent))) ed-3d-shown(s))))
+  step =: get(ed-3d-view(s) "snap-move")
+  snap =: \(ed-3d-snap(s step _))
+  if hit:
+    then:
+      ent =: nth(hit 2)
+      p =: ray3-at(ray first(hit))
+      sc =: get(ent "scale" 1)
+      top =: (get(ent "pos").1 + (if(number?(sc) sc nth(sc 1)) / 2.0))
+      =>: vector(snap(p.0) top snap(p.2))
+    else:
+      p =: ed-3d-on-plane(s r m [0 0 0]) || [0 0 0]
+      look =: get(ed-merged(get(s "prefabs" {}) e) "look")
+      look =: if(sequential?(look) first(look) look)
+      bounds =: map?(look) && get(look "mesh") && get-in(s ["mesh-bounds" get(look "mesh")])
+      lift =: cond(bounds (0 - get(bounds 0).1) (map?(look) && get(look "sprite")) 0.5 true 0)
+      =>: vector(snap(p.0) lift snap(p.2))
+
+# Does this dropped entity land in the 3D scene (at the ghost's pos)?
+# A mesh, a 3D prefab, or a sprite (which stands there as a billboard
+# ghost and keeps its [x y z] pos).
+defn ed-assets-drop-3d?(s e):
+  m =: ed-merged(get(s "prefabs" {}) e)
+  look =: get(m "look")
+  look =: if(sequential?(look) first(look) look)
+  =>: boolean(ed-3d-scene?(s) && (ed-pos3?(get(m "pos")) || (map?(look) && (get(look "mesh") || get(look "sprite")))))
+
+# While a mesh, sprite or prefab is dragged over the view of a 3D scene,
+# remember where it would land and what it is; the overlay draws the
+# ghost. Escape cancels the drag itself (the ui kit), which clears this.
+defn ed-assets-ghost(s ui in lay):
+  drag =: ui-dragging(ui)
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  st =: ed-tool-state(s)
+  item =: drag && (get(drag "from") == "as-grid") && ed-assets-item(st first(get(drag "items" [])))
+  e =:
+    cond:
+      (item && some(\(_ == get(item "kind")) ["mesh" "image" "region"])): ed-assets-entity(item [0 0 0])
+      (drag && (get(drag "from") == "as-prefabs")): hash-map("id" first(get(drag "items" [])) "prefab" first(get(drag "items" [])) "pos" [0 0 0])
+      else: nil
+  ghost =: when((e && ed-assets-drop-3d?(s e) && ed-in-view?(ui lay.view m))
+    hash-map("pos" ed-assets-drop-pos(s lay.view m e) "label" get(e "id") "entity" e))
+  if (ghost == get(st "ghost")): s ed-tool-set(s assoc(st "ghost" ghost))
+
+defn ed-assets-place(s r m at i e):
+  look =: get(ed-merged(get(s "prefabs" {}) e) "look")
+  look =: if(sequential?(look) first(look) look)
+  cond:
+    ed-assets-drop-3d?(s e): assoc(e "pos" ed-tidy(v3-add(ed-assets-drop-pos(s r m e) vector(i 0 0))))
+    (ed-pos2?(get(e "pos")) || (map?(look) && get(look "sprite"))): assoc(e "pos" at(i))
+    else: e
+
+# ---- the ghost's draw commands
+
+ED-GHOST-COLOR =: "#ffd23d99"
+
+# The game canvas as fitted in the view rect r, on the editor's screen:
+# a clipped 3D group there projects exactly like the hosted view.
+defn ed-assets-fitted-rect(s r):
+  sz =: ed-3d-size(s)
+  a =: ed-from-game(s r [0 0])
+  b =: ed-from-game(s r sz)
+  =>: vector(a.0 a.1 (b.0 - a.0) (b.1 - a.1))
+
+# The ghost entity and its prefab children, each placed in the world at
+# the drop position.
+defn ed-assets-ghost-ents(s g):
+  e =: get(g "entity")
+  if e:
+    then:
+      pf =: get(s "prefabs" {})
+      m =: assoc(ed-merged(pf e) "pos" get(g "pos") "id" get(e "id" "ghost"))
+      ents =: try(vec(scene-impl-expand(s.scene pf m 0)) catch(Exception x vector(m)))
+      by-id =: into({} map(\(vector(get(_ "id") _)) ents))
+      =>: mapv(partial(ed-assets-ghost-world by-id 0) ents)
+    else: vector()
+
+defn ed-assets-ghost-world(by-id depth e):
+  parent =: (depth < 32) && get(by-id get(e "parent"))
+  if parent:
+    then: scene-impl-compose-all(scene-impl-parent-for(ed-assets-ghost-world(by-id inc(depth) parent) e) e)
+    else: e
+
+# Translucent mesh / billboard commands for the ghost, or [] when its
+# look is neither (the overlay then draws the wire box).
+defn ed-assets-ghost-cmds(s g):
+  vec: mapcat(partial(ed-assets-ghost-ent-cmds s) ed-assets-ghost-ents(s g))
+
+defn ed-assets-ghost-ent-cmds(s e):
+  look =: get(e "look")
+  looks =: if(sequential?(look) look if(look vector(look) vector()))
+  =>: keep(partial(ed-assets-ghost-look-cmd s e) looks)
+
+defn ed-assets-ghost-look-cmd(s e look):
+  pos =: get(e "pos")
+  cond:
+    not(ed-pos3?(pos)): nil
+    (map?(look) && get(look "mesh")):
+      cmd =: hash-map("mesh" host-asset(GAME get(look "mesh")) "pos" pos
+        "rot" get(e "rot" 0) "scale" get(e "scale" 1)
+        "color" ED-GHOST-COLOR "unlit" true)
+      cmd =: if(get(look "texture") assoc(cmd "texture" host-asset(GAME get(look "texture"))) cmd)
+      =>: merge(cmd select-keys(look ["region" "filter" "repeat" "offset"]))
+    (map?(look) && get(look "sprite")):
+      size =: ed-assets-ghost-sprite-size(s look)
+      cmd =: hash-map("billboard" host-asset(GAME get(look "sprite")) "pos" pos
+        "w" size.0 "h" size.1 "color" ED-GHOST-COLOR "unlit" true)
+      cmd =: if(ed-pos2?(get(look "pivot")) assoc(cmd "pivot" get(look "pivot")) cmd)
+      =>: merge(cmd select-keys(look ["region" "filter" "repeat" "offset" "flip-x"]))
+    else: nil
+
+# A sprite ghost's size in world units: its w/h when they already look
+# like world units, else one unit tall with the image's shape.
+defn ed-assets-ghost-sprite-size(s look):
+  w =: get(look "w")
+  h =: get(look "h")
+  region =: ed-region-size(s get(look "sprite") get(look "region"))
+  cond:
+    (number?(w) && number?(h) && (w > 0) && (h > 0) && (max(w h) <= 8)): vector(w h)
+    (region && (region.1 > 0)): vector((region.0 / region.1) 1)
+    (number?(w) && number?(h) && (h > 0)): vector((w / h) 1)
+    else: vector(1 1)

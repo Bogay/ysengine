@@ -1,0 +1,6 @@
+scale: [1.5, 2.5, 0.2]
+look: {mesh: cube, color: '#37e08b'}
+body: {type: fixed, shape: box, size: [1.5, 2.5, 0.6], sensor: true}
+script: exit
+props: {label: Exit}
+tags: [exit]

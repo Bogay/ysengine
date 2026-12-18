@@ -1,0 +1,129 @@
+# Portals tests: run with `gay test examples/games/portals`.
+# Covers the portal transform (momentum), placement validity, the
+# button -> signal -> door chain, cube teleport, level progression
+# and that all 10 editable scenes load with a clean script-check.
+
+s0 =: test-init(7)
+
+# Every level loads, has a player and an exit, scripts check clean.
+loaded =: mapv(fn([n] engine-split(start-level(s0 n)).0) range(1 11))
+counts =: mapv(fn([s] count(get(s "entities"))) loaded)
+checks =: mapv(script-check loaded)
+has-player =: mapv(fn([s] boolean(scene-entity(s "player"))) loaded)
+has-exit =: mapv(fn([s] boolean(scene-entity(s "exit"))) loaded)
+
+# Momentum: falling down into a floor portal exits a wall portal
+# horizontally at the same speed; walking into a wall portal exits
+# the opposite wall still walking forward.
+floor-portal =: hash-map("pos" [0 0 0] "normal" [0 1 0])
+wall-portal =: hash-map("pos" [0 2 5] "normal" [0 0 -1])
+fling =: portal-transform-vec(floor-portal wall-portal [0 -9 0])
+south =: hash-map("pos" [0 1.6 0.4] "normal" [0 0 1])
+north =: hash-map("pos" [0 1.6 -0.4] "normal" [0 0 -1])
+walk =: portal-transform-vec(south north [0 0 -3])
+point =: portal-transform-point(south north [0.3 1.8 0.4])
+
+# Placement: level 3, look north at the divider's white panel.
+l3 =: nth(loaded 2)
+aimed =: assoc(l3 "player-pos" [3.5 0.95 5] "yaw" 0 "pitch" -0.05)
+placed =: try-place-portal(aimed "blue")
+# Aiming at a plain wall (west wall, yaw -90deg) is refused.
+walled =: try-place-portal(assoc(l3 "player-pos" [0 0.95 5] "yaw" 3.14 "pitch" 0) "blue")
+
+# Teleport: level 2's pre-placed pair carries the player through.
+l2 =: nth(loaded 1)
+entering =: assoc(l2 "player-pos" [-3 1.6 0.8] "vel" [0 0 -3] "cool" {})
+through =: teleport-all(entering)
+
+# Cube teleport: a cube falling at the blue portal exits orange.
+cube-in =: assoc(l2 "player-pos" [0 0.95 6] "vel" [0 0 0] "cool" {})
+cube-fx =: teleport-body(cube-in "cube1" [-3 1.6 0.8] [0 0 -4])
+
+# Button -> signal -> door on level 5: stand the player on the button.
+l5 =: nth(loaded 4)
+on-button =: assoc(l5 "player-pos" [-4 0.95 0])
+pressed =: test-run(on-button repeat(5 {}))
+opened =: test-run(pressed repeat(120 {}))
+
+# Exit advances the level; level 10's exit wins.
+at-exit =: assoc(s0 "player-pos" get(scene-entity(s0 "exit") "pos"))
+advanced =: test-step(at-exit {})
+l10 =: nth(loaded 9)
+at-final =: assoc(l10 "player-pos" get(scene-entity(l10 "exit") "pos"))
+won =: test-step(at-final {})
+
+# Level keys jump straight to a level for testing.
+jumped =: test-step(s0 {"pressed" ["7"]})
+
+# Mouse: firing and look work with or without pointer lock.
+# Unlocked click (press + release, no drag) fires blue / orange.
+click-blue =: test-run(aimed [{"pressed" ["mouse-left"]} {"released" ["mouse-left"]}])
+click-orange =: test-run(aimed [{"pressed" ["mouse-right"]} {"released" ["mouse-right"]}])
+# Locked click fires at once; locked motion turns.
+locked-blue =: test-step(aimed {"pressed" ["mouse-left"] "mouse" {"locked" true}})
+locked-turn =: test-step(aimed {"mouse" {"locked" true "dx" 100 "dy" 40}})
+# Unlocked drag looks around and does not fire.
+dragged =: test-run(aimed [{"pressed" ["mouse-left"]}
+  {"keys" ["mouse-left"] "mouse" {"dx" 100 "dy" 40}}
+  {"released" ["mouse-left"]}])
+# Clicking a plain wall gives visible feedback, no portal.
+bad-click =: test-run(assoc(l3 "player-pos" [0 0.95 5] "yaw" 3.14 "pitch" 0)
+  [{"pressed" ["mouse-left"]} {"released" ["mouse-left"]}])
+
+# See-through view: level 2 has a pre-placed pair. The view must
+# emit, per portal, a virtual camera command BEFORE its group
+# into portalview-<color>, an opaque sky rect inside the group,
+# and no textured disc inside (recursion is flat, depth 1).
+l2-view =: view(l2)
+into-groups =: filter(fn([c] get(c "into")) l2-view)
+blue-group =: first(filter(fn([c] (get(c "into") == "portalview-blue")) l2-view))
+blue-idx =: first(filter(fn([i] (get(nth(l2-view i) "into") == "portalview-blue"))
+  range(0 count(l2-view))))
+cam-before-blue =: nth(l2-view (blue-idx - 1))
+group-textures =: mapv(fn([c] get(c "texture")) get(blue-group "group"))
+group-rects =: filter(fn([c] get(c "rect")) get(blue-group "group"))
+# Virtual camera transform: eye in front of south portal looking
+# north exits north portal still looking north, mirrored point.
+vcam-state =: assoc(l2 "player-pos" [-3 0.95 3] "yaw" 0 "pitch" 0)
+vcam-blue =: portal-view-cam(vcam-state "blue")
+
+
+=>: check(
+  expect("the registry is in the state for the editor"
+    get-in(s0 ["scripts" "names"])
+    ["button" "cube" "door" "exit" "hazard" "mover" "player" "portal" "portal-surface" "sign" "turret"])
+  expect("entity counts" counts [14 15 15 15 17 17 16 21 25 28])
+  expect("script-check is clean on every level" checks repeat(10 []))
+  expect("every level has a player" has-player repeat(10 true))
+  expect("every level has an exit" has-exit repeat(10 true))
+  near("fling" fling [0 0 -9])
+  near("walk" walk [0 0 -3])
+  near("point" point [0.3 1.8 -0.4])
+  near("blue portal z" get-in(placed ["portals" "blue" "pos" 2]) 0.46)
+  expect("plain wall refuses a portal" get-in(walled ["portals" "blue"]) nil)
+  expect("teleported north" (get-in(through.0 ["player-pos" 2]) < -0.5) true)
+  expect("momentum kept" (get-in(through.0 ["vel" 2]) < -2.5) true)
+  expect("cube teleport fx" count(cube-fx.1) 1)
+  expect("button press opens the door" get-in(pressed ["doors" "door1" "open"]) true)
+  expect("door slides up" (get-in(opened ["entities" "door1" "pos" 1]) > 2.8) true)
+  expect("exit advances to level 2" advanced.level 2)
+  expect("final exit wins" won.won true)
+  expect("number keys jump levels" jumped.level 7)
+  truthy("unlocked click fires blue" fn([v] boolean(v)) get-in(click-blue ["portals" "blue"]))
+  truthy("unlocked right click fires orange" fn([v] boolean(v)) get-in(click-orange ["portals" "orange"]))
+  truthy("locked click fires blue" fn([v] boolean(v)) get-in(locked-blue ["portals" "blue"]))
+  truthy("locked motion turns yaw" fn([v] (v > 0.2)) get(locked-turn "yaw"))
+  truthy("drag turns yaw" fn([v] (v > 0.2)) get(dragged "yaw"))
+  truthy("drag pitches" fn([v] (v < -0.05)) get(dragged "pitch"))
+  expect("drag does not fire" get-in(dragged ["portals" "blue"]) nil)
+  expect("invalid surface feedback" get(bad-click "message") "That surface cannot hold a portal")
+  expect("invalid surface flash" get-in(bad-click ["flash" "ok"]) false)
+  expect("both portal views render" count(into-groups) 2)
+  truthy("virtual camera precedes blue group" fn([v] boolean(v)) get(cam-before-blue "camera3d"))
+  expect("portal view has opaque sky" count(group-rects) 1)
+  expect("no recursive texture in portal view"
+    boolean(some(fn([t] (t == "portalview-orange")) group-textures)) false)
+  near("virtual eye behind orange portal x" nth(get(vcam-blue "camera3d") 0) 3)
+  truthy("virtual eye behind orange portal z" fn([v] (v > 0)) nth(get(vcam-blue "camera3d") 2))
+  truthy("virtual camera looks north" fn([v] (v < nth(get(vcam-blue "camera3d") 2)))
+    nth(get(vcam-blue "target") 2)))
