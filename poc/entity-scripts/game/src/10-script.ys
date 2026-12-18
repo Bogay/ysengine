@@ -35,24 +35,13 @@ defn script-impl-out(e r):
   evs =: vec(mapcat(partial(script-impl-wire e id) get(e2 "events" [])))
   vector: dissoc(e2 "events") evs parts.1
 
-# Signals: an event sent without "to" goes to the targets the entity's
-# "signals" data lists for its name, one copy each, in list order. A target
-# is an id, or {"to" id "as" name} to arrive under another name. An event
-# with a "to", or with no wiring, goes out as it is.
+# Stamp an event with its sender, after checking it against the script's
+# emits list.
 defn script-impl-wire(e id ev):
   declared =: script-emits(get(e "script"))
   when (declared && not(contains?(declared get(ev "name")))):
     die: str("script " get(e "script") " emitted " pr-str(get(ev "name")) ", which its emits list does not name (" pr-str(vec(sort(declared))) ")")
-  stamped =: assoc(ev "from" id)
-  targets =: when-not(contains?(ev "to") get-in(e ["signals" get(ev "name")]))
-  if empty?(targets):
-    then: vector(stamped)
-    else: mapv(partial(script-impl-aim stamped) targets)
-
-defn script-impl-aim(ev t):
-  if map?(t):
-    then: assoc(ev "to" get(t "to") "name" get(t "as" get(ev "name")))
-    else: assoc(ev "to" t)
+  vector: assoc(ev "from" id)
 
 # Step one entity whose script has hooks: [entity events effects]. An
 # entity seen for the first time runs "spawn" first.
@@ -156,7 +145,7 @@ defn scripts-step-tree(s in scripts gather):
       vector: nth(r 0) vec(concat(nth(acc 1) nth(r 1))) vec(concat(nth(acc 2) nth(r 2)))
 
 # ---- subscriptions ----
-# An entity hears an event NAME in its "on" hook for NAME when
+# An entity hears an event NAME in its on-NAME hook when
 #   - the event's "to" is the entity, or
 #   - the event has no "to" and the entity listens to its sender.
 # Who an entity listens to is data on it, by event name:
@@ -166,6 +155,9 @@ defn scripts-step-tree(s in scripts gather):
 # give a default "listens" for its entities; the entity's own adds to it
 # (per event name, the senders of both). An entity cannot take a default
 # sender away: its on-NAME hook can ignore the event instead.
+# An entry {from: door2, as: ring} sends that sender's events to the on-ring
+# hook instead (the event itself keeps its name): the way to pick a handler
+# for one connection, or to hear an event the script has no hook for.
 # To subscribe or unsubscribe while the game runs, a hook changes its own
 # entity's "listens".
 
@@ -174,11 +166,15 @@ defn scripts-step-tree(s in scripts gather):
 # "listens", so it is saved and rolled back with it. A subscription made in
 # spawn or step counts for the events of this same tick, since they are
 # handed out after the step.
-defn listen(e name sender):
-  update-in: e ["listens" name] fn([v] vec(distinct(conj(script-impl-list(v) sender))))
+defn listen:
+  (e name sender):
+    update-in: e ["listens" name] fn([v] vec(distinct(conj(script-impl-list(v) sender))))
+  (e name sender as): listen(e name hash-map("from" sender "as" as))
 
 defn unlisten(e name sender):
-  update-in: e ["listens" name] fn([v] vec(remove(fn([x] (x == sender)) script-impl-list(v))))
+  update-in: e ["listens" name] fn([v] vec(remove(fn([x] (script-impl-from(x) == sender)) script-impl-list(v))))
+
+defn script-impl-from(spec): if(map?(spec) get(spec "from") spec)
 
 defn script-impl-list(v): cond(nil?(v) [] sequential?(v) vec(v) :else vector(v))
 
@@ -188,31 +184,34 @@ defn script-impl-listens(scripts e):
     or(get(e "listens") {})
 
 # The sender ids one listens entry names for entity e ("all" stays "all").
-defn script-impl-senders(ents e spec):
+defn script-impl-senders(ents e spec0):
+  spec =: script-impl-from(spec0)
   cond:
     (spec == "all"): vector("all")
     (spec == ".."): if(get(e "parent") vector(get(e "parent")) [])
     (spec == "*"): mapv(fn([x] get(x "id")) filter(fn([x] (get(x "parent") == get(e "id"))) vals(ents)))
     else: vector(script-impl-nearest(ents get(e "id") spec))
 
-# {name {sender [listener ids]}} for every entity that listens to something.
+# {name {sender [[listener id, hook name]]}} for every entity that listens to something.
 defn script-impl-subs(s scripts):
   ents =: get(s "entities" {})
   reduce _ hash-map() vals(ents):
     fn(m e):
       reduce-kv _ m script-impl-listens(scripts e):
         fn(m2 name specs):
-          senders =: mapcat(partial(script-impl-senders ents e) if(sequential?(specs) specs vector(specs)))
-          =>: reduce(fn([m3 from] update-in(m3 [name from] fn([v] conj(if(v v []) get(e "id"))))) m2 senders)
+          reduce _ m2 script-impl-list(specs):
+            fn(m3 spec):
+              hook =: if(map?(spec) get(spec "as" name) name)
+              =>: reduce(fn([m4 from] update-in(m4 [name from] fn([v] conj(if(v v []) vector(get(e "id") hook))))) m3 script-impl-senders(ents e spec))
 
-# Who hears ev, in id order.
+# Who hears ev, as [id, hook name], in id order.
 defn script-impl-hearers(subs ev):
   if contains?(ev "to"):
-    then: vector(get(ev "to"))
+    then: vector(vector(get(ev "to") get(ev "name")))
     else:
       by-sender =: get(subs get(ev "name"))
       heard =: concat(get(by-sender get(ev "from")) get(by-sender "all"))
-      vec: sort(distinct(remove(fn([id] (id == get(ev "from"))) heard)))
+      vec: sort-by(first distinct(remove(fn([h] (first(h) == get(ev "from"))) heard)))
 
 # Hand each queued event to the "on" hooks of the entities that hear it (in
 # queue order, hearers in id order; a hook changes only its own entity).
@@ -227,9 +226,10 @@ defn scripts-deliver(s scripts ctx0):
     fn(acc ev):
       reduce(partial(script-impl-hear scripts ctx ev) acc script-impl-hearers(subs ev))
 
-defn script-impl-hear(scripts ctx ev acc id):
+defn script-impl-hear(scripts ctx ev acc h):
+  id =: first(h)
   e =: get-in(acc ["entities" id])
-  f =: when(e get(get(script-impl-of(scripts e) "on" {}) get(ev "name")))
+  f =: when(e get(get(script-impl-of(scripts e) "on" {}) nth(h 1)))
   if f:
     then:
       out =: script-impl-out(e f(e ev ctx))

@@ -8,7 +8,7 @@
 
 ```bash
 cargo build --release
-target/release/gay test poc/entity-scripts/game     # 72 個檢查
+target/release/gay test poc/entity-scripts/game     # 74 個檢查
 target/release/gay run  poc/entity-scripts/game     # 滑鼠移動 hero
 poc/entity-scripts/bench.sh                         # 1000 個 entity 的每 tick 成本
 python3 poc/entity-scripts/extract.py poc/entity-scripts/game/main.ys   # 不執行遊戲讀出 schema
@@ -16,7 +16,7 @@ python3 poc/entity-scripts/extract.py poc/entity-scripts/game/main.ys   # 不執
 
 | 檔案 | 內容 |
 |---|---|
-| `game/src/10-script.ys` | `scripts-step`、`scripts-step-tree`、`scripts-deliver`、`scripts-draw`、`scene-scan`、signals 與相對位址 |
+| `game/src/10-script.ys` | `scripts-step`、`scripts-step-tree`、`scripts-deliver`、`scripts-draw`、`scene-scan`、訂閱（listens）與相對位址 |
 | `game/src/15-defscript.ys` | `defscript` macro（props schema、emits、hook 寫在同一個區塊） |
 | `game/src/20-tick.ys` | `tick-run` 與具名 stage 列表 |
 | `game/main.ys` | 示範遊戲：60 個 chaser、一個 hero、一排用 dither 點亮的燈 |
@@ -67,7 +67,7 @@ Entity 用名字指定它：`{id: c1, script: chaser, props: {speed: 80}}`。狀
 - `ctx` 在整個 step 期間不變。`ctx.s` 是凍結的狀態，其餘是遊戲在 gather 函數裡每 tick 算一次、所有 script 共用的唯讀資料（空間索引、world pose、彙總值）。
 - 有寫 `emits` 的 script 發出沒列的事件會在執行時報錯。
 
-## 事件、signals、相對位址
+## 事件、訂閱、相對位址
 
 Script 在自己身上 `emit`，`scripts-step` 收走並加上 `"from"`，依 id 排序。帶 `"to"` 的事件先到目標的 `on-NAME` hook，之後仍交給現有的 `events-run` 全域 handler。
 
@@ -113,7 +113,17 @@ defscript lamp:
   在 `spawn` 或 `step` 裡訂閱，同一個 tick 發出的事件就收得到，因為事件是在 step 之後才分送。因為是合併，`listen` 不會讓 script 的預設消失；`unlisten` 只能拿掉 entity 自己加的。
 - 「誰聽誰」的索引只在當 tick 有未指定對象的事件時才建。
 
-> PoC 裡還留著較早的另一種做法 `signals`（接線寫在發送者身上：`signals: {opened: [lamp1, {to: bell, as: ring}]}`）。討論後傾向只留 `listens`，因為新增接收者不該需要改發送者。
+**handler 名稱**維持 `on-NAME` 的慣例（`on-X` 就是處理 X 的 handler），這樣 state 只存名字、工具不用執行遊戲就能列出 script 能接什麼、打錯名字在載入時就報錯。要重用邏輯時，把它寫成一般的 `defn`，讓兩個 hook 各呼叫一次。要讓某一條接線進別的 handler 時，在 `listens` 那一筆加 `as`：
+
+```yaml
+- id: bell
+  script: bell
+  listens: {opened: [door1, {from: door2, as: ring}]}
+```
+
+`door1` 的 `opened` 進 `on-opened`，`door2` 的進 `on-ring`（事件本身的 `name` 不變）。hook 裡的寫法是 `listen(e "opened" "door2" "ring")`。
+
+> 較早的另一種做法 `signals`（接線寫在發送者身上）已經從 PoC 拿掉，因為新增接收者不該需要改發送者；它的 `as` 改由上面這個寫法接手。
 
 **相對位址**讓寫在 prefab 裡的 script 和接線在每個實例都有效：
 
@@ -188,4 +198,4 @@ defn update(s in): tick-run(s in pipeline)
 
 - `on-NAME` hook 同一個 tick 可能被呼叫很多次（hero 同時被多個 chaser 打到），要寫成能承受。
 - Script 不能共用 `s.seed` 取亂數（那是循序的），要用 entity id 加 tick 推出自己的種子。
-- Signal 的目標 id 不存在時，事件會被靜靜丟掉，需要 `scene-check` 和 editor 檢查。
+- `listens` 裡的發送者 id 不存在時，那一筆就靜靜地沒作用，需要 `scene-check` 和 editor 檢查。
