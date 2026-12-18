@@ -163,7 +163,9 @@ defn scripts-step-tree(s in scripts gather):
 #   listens: {opened: [door1, door2], alarm: [..], died: all}
 # A sender is an id (the nearest of that name, as for "to"), ".." (the
 # parent), "*" (the children) or "all" (anyone but itself). A script can
-# give a default "listens" for its entities; the entity's own wins per name.
+# give a default "listens" for its entities; the entity's own adds to it
+# (per event name, the senders of both). An entity cannot take a default
+# sender away: its on-NAME hook can ignore the event instead.
 # To subscribe or unsubscribe while the game runs, a hook changes its own
 # entity's "listens".
 
@@ -181,7 +183,9 @@ defn unlisten(e name sender):
 defn script-impl-list(v): cond(nil?(v) [] sequential?(v) vec(v) :else vector(v))
 
 defn script-impl-listens(scripts e):
-  merge: get(script-impl-of(scripts e) "listens") get(e "listens")
+  merge-with: fn([a b] vec(distinct(concat(script-impl-list(a) script-impl-list(b)))))
+    or(get(script-impl-of(scripts e) "listens") {})
+    or(get(e "listens") {})
 
 # The sender ids one listens entry names for entity e ("all" stays "all").
 defn script-impl-senders(ents e spec):

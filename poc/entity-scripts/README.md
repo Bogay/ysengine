@@ -8,7 +8,7 @@
 
 ```bash
 cargo build --release
-target/release/gay test poc/entity-scripts/game     # 71 個檢查
+target/release/gay test poc/entity-scripts/game     # 72 個檢查
 target/release/gay run  poc/entity-scripts/game     # 滑鼠移動 hero
 poc/entity-scripts/bench.sh                         # 1000 個 entity 的每 tick 成本
 python3 poc/entity-scripts/extract.py poc/entity-scripts/game/main.ys   # 不執行遊戲讀出 schema
@@ -96,7 +96,7 @@ defscript lamp:
 
 `listens` 依事件名稱列出要聽的發送者：一個 id、`..`（parent）、`*`（children）或 `all`（任何人）。
 
-- `defscript` 裡可以寫 `listens::` 當作這個 script 所有 entity 的預設（例如零件預設聽 `..`），entity 上的設定依事件名稱蓋過它。
+- `defscript` 裡可以寫 `listens::` 當作這個 script 所有 entity 的預設（例如零件預設聽 `..`），entity 上的設定會和它合併（同一個事件名稱，兩邊列的發送者都聽）。entity 不能拿掉預設的發送者；真的需要例外時，在 `on-NAME` 裡看 `ev.from` 或自己的 prop 決定要不要理。
 - 動態訂閱：hook 改掉自己 entity 的 `listens` 就是訂閱或取消訂閱，會跟著存檔和 rollback。有兩個小 helper，`listen(e name sender)` 和 `unlisten(e name sender)`，都只是回傳改過 `listens` 的 entity：
 
   ```yaml
@@ -110,7 +110,7 @@ defscript lamp:
     defn on-opened(e ev ctx): assoc(e "heard" conj(get(e "heard" []) ev.from))
   ```
 
-  在 `spawn` 或 `step` 裡訂閱，同一個 tick 發出的事件就收得到，因為事件是在 step 之後才分送。entity 上一旦有某個事件名稱的 `listens`，就蓋過 script 對那個名稱的預設。
+  在 `spawn` 或 `step` 裡訂閱，同一個 tick 發出的事件就收得到，因為事件是在 step 之後才分送。因為是合併，`listen` 不會讓 script 的預設消失；`unlisten` 只能拿掉 entity 自己加的。
 - 「誰聽誰」的索引只在當 tick 有未指定對象的事件時才建。
 
 > PoC 裡還留著較早的另一種做法 `signals`（接線寫在發送者身上：`signals: {opened: [lamp1, {to: bell, as: ring}]}`）。討論後傾向只留 `listens`，因為新增接收者不該需要改發送者。

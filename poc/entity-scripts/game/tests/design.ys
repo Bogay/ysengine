@@ -141,7 +141,7 @@ defscript bulb:
   defn on-opened(e ev ctx): assoc(e "lit" conj(get(e "lit" []) ev.from))
 defscript part:
   listens:: {opened: [..]}
-  defn on-opened(e ev ctx): assoc(e "shook" true)
+  defn on-opened(e ev ctx): assoc(e "shook" true "by" conj(get(e "by" []) ev.from))
 defscript tally:
   listens:: {opened: all}
   defn on-opened(e ev ctx): assoc(e "n" inc(get(e "n" 0)))
@@ -158,7 +158,7 @@ defscript seeker:
 defn sub-tick(s):
   r =: scripts-step(s {} scripts-table())
   =>: scripts-deliver(events-add(assoc(nth(r 0) "events" []) nth(r 1)) scripts-table() hash-map())
-sub0 =: world([{"id" "g1" "script" "gate" "open" true} {"id" "g2" "script" "gate" "open" true} {"id" "g3" "script" "gate"} {"id" "g1/hinge" "parent" "g1" "script" "part"} {"id" "g2/hinge" "parent" "g2" "script" "part" "listens" {"opened" []}} {"id" "b1" "script" "bulb" "listens" {"opened" ["g1" "g2"]}} {"id" "b2" "script" "bulb" "listens" {"opened" "g3"}} {"id" "b3" "script" "bulb"} {"id" "count" "script" "tally"} {"id" "once" "script" "fickle" "listens" {"opened" ["g1"]}} {"id" "seek" "script" "seeker"}])
+sub0 =: world([{"id" "g1" "script" "gate" "open" true} {"id" "g2" "script" "gate" "open" true} {"id" "g3" "script" "gate"} {"id" "g1/hinge" "parent" "g1" "script" "part"} {"id" "g2/hinge" "parent" "g2" "script" "part" "listens" {"opened" ["g1"]}} {"id" "b1" "script" "bulb" "listens" {"opened" ["g1" "g2"]}} {"id" "b2" "script" "bulb" "listens" {"opened" "g3"}} {"id" "b3" "script" "bulb"} {"id" "count" "script" "tally"} {"id" "once" "script" "fickle" "listens" {"opened" ["g1"]}} {"id" "seek" "script" "seeker"}])
 sub1 =: sub-tick(sub0)
 sub2 =: sub-tick(assoc-in(sub1 ["entities" "seek" "want"] "g2"))
 sub3 =: sub-tick(assoc-in(sub2 ["entities" "seek" "drop"] "g1"))
@@ -197,7 +197,8 @@ bad-hook =: try(eval(read-string("(defscript oops (defn stop [e] e))")) catch(Ex
   expect("not a sender that sent nothing" get(ent(sub1 "b2") "lit") nil)
   expect("a hook alone hears nothing untargeted" get(ent(sub1 "b3") "lit") nil)
   expect("a script's default, a child hears its parent" get(ent(sub1 "g1/hinge") "shook") true)
-  expect("the entity's own listens wins over the default" get(ent(sub1 "g2/hinge") "shook") nil)
+  expect("the entity's own listens adds to the default" ent(sub1 "g2/hinge").by ["g1" "g2"])
+  expect("the default alone" ent(sub1 "g1/hinge").by ["g1"])
   expect("all hears everyone" ent(sub1 "count").n 2)
   expect("a hook can unsubscribe itself" vector(ent(sub1 "once").n ent(sub2 "once").n) [1 1])
   expect("the others keep hearing" ent(sub2 "count").n 4)
