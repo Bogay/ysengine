@@ -71,7 +71,11 @@ Entity 用名字指定它：`{id: c1, script: chaser, props: {speed: 80}}`。狀
 
 Script 在自己身上 `emit`，`scripts-step` 收走並加上 `"from"`，依 id 排序。帶 `"to"` 的事件先到目標的 `on-NAME` hook，之後仍交給現有的 `events-run` 全域 handler。
 
-**Signals** 讓接線變成資料，script 不用知道誰在聽：
+模型只有一種機制：**有 `on-NAME` hook 就是訂閱 `NAME` 事件**。事件上的 `to` 不是「命令某個 entity」，而是縮小範圍用的路由鍵，讓引擎不必把每個事件問過每個訂閱者。PoC 目前只實作了最窄的一種：`on-NAME` 只收 `to` 是自己的事件。
+
+很多互動其實不需要事件：受影響的一方可以在自己的 step 裡直接讀凍結狀態（例如 hero 自己數有幾個 chaser 貼著它）。事件留給「瞬間發生、只該處理一次」的事。
+
+**Signals**（討論中，v1 可能不做）讓接線變成資料，script 不用知道誰在聽。目前 PoC 把接線放在發送者身上；討論後傾向之後改成接收者訂閱（接收者上寫它要聽誰），這樣新增接收者不用改發送者：
 
 ```yaml
 - id: door
