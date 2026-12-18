@@ -8,7 +8,7 @@
 
 ```bash
 cargo build --release
-target/release/gay test poc/entity-scripts/game     # 59 個檢查
+target/release/gay test poc/entity-scripts/game     # 71 個檢查
 target/release/gay run  poc/entity-scripts/game     # 滑鼠移動 hero
 poc/entity-scripts/bench.sh                         # 1000 個 entity 的每 tick 成本
 python3 poc/entity-scripts/extract.py poc/entity-scripts/game/main.ys   # 不執行遊戲讀出 schema
@@ -71,20 +71,49 @@ Entity 用名字指定它：`{id: c1, script: chaser, props: {speed: 80}}`。狀
 
 Script 在自己身上 `emit`，`scripts-step` 收走並加上 `"from"`，依 id 排序。帶 `"to"` 的事件先到目標的 `on-NAME` hook，之後仍交給現有的 `events-run` 全域 handler。
 
-模型只有一種機制：**有 `on-NAME` hook 就是訂閱 `NAME` 事件**。事件上的 `to` 不是「命令某個 entity」，而是縮小範圍用的路由鍵，讓引擎不必把每個事件問過每個訂閱者。PoC 目前只實作了最窄的一種：`on-NAME` 只收 `to` 是自己的事件。
+模型只有一種機制：**有 `on-NAME` hook 的 entity 可以收到 `NAME` 事件**，收到哪些由兩個條件決定：
+
+1. 事件的 `to` 是自己：不用宣告就會收到。`to` 不是「命令某個 entity」，而是縮小範圍用的路由鍵。
+2. 事件沒有 `to`，而且發送者列在自己的 `listens` 裡。
 
 很多互動其實不需要事件：受影響的一方可以在自己的 step 裡直接讀凍結狀態（例如 hero 自己數有幾個 chaser 貼著它）。事件留給「瞬間發生、只該處理一次」的事。
 
-**Signals**（討論中，v1 可能不做）讓接線變成資料，script 不用知道誰在聽。目前 PoC 把接線放在發送者身上；討論後傾向之後改成接收者訂閱（接收者上寫它要聽誰），這樣新增接收者不用改發送者：
+**訂閱是接收者身上的資料**，不是函數呼叫：
 
 ```yaml
-- id: door
-  script: door            # 只做 emit(e "opened")
-  signals:
-    opened: [lamp1, {to: bell, as: ring}]
+defscript door:
+  defn step(e ctx in): if(get(e "open") emit(e "opened") e)   # 不寫 to，不知道誰在聽
+
+defscript lamp:
+  defn on-opened(e ev ctx): assoc-in(e ["props" "on"] true)
 ```
 
-沒有 `"to"` 的事件會依發送者的 `signals` 為每個目標複製一份。`as` 讓接收者用自己的事件名稱收到。
+```yaml
+- id: lamp1
+  script: lamp
+  listens: {opened: [door1, door2]}
+```
+
+`listens` 依事件名稱列出要聽的發送者：一個 id、`..`（parent）、`*`（children）或 `all`（任何人）。
+
+- `defscript` 裡可以寫 `listens::` 當作這個 script 所有 entity 的預設（例如零件預設聽 `..`），entity 上的設定依事件名稱蓋過它。
+- 動態訂閱：hook 改掉自己 entity 的 `listens` 就是訂閱或取消訂閱，會跟著存檔和 rollback。有兩個小 helper，`listen(e name sender)` 和 `unlisten(e name sender)`，都只是回傳改過 `listens` 的 entity：
+
+  ```yaml
+  defscript seeker:
+    defn spawn(e ctx): listen(e "opened" "g1")
+    defn step(e ctx in):
+      cond:
+        get(e "want"): listen(dissoc(e "want") "opened" get(e "want"))
+        get(e "drop"): unlisten(dissoc(e "drop") "opened" get(e "drop"))
+        else: e
+    defn on-opened(e ev ctx): assoc(e "heard" conj(get(e "heard" []) ev.from))
+  ```
+
+  在 `spawn` 或 `step` 裡訂閱，同一個 tick 發出的事件就收得到，因為事件是在 step 之後才分送。entity 上一旦有某個事件名稱的 `listens`，就蓋過 script 對那個名稱的預設。
+- 「誰聽誰」的索引只在當 tick 有未指定對象的事件時才建。
+
+> PoC 裡還留著較早的另一種做法 `signals`（接線寫在發送者身上：`signals: {opened: [lamp1, {to: bell, as: ring}]}`）。討論後傾向只留 `listens`，因為新增接收者不該需要改發送者。
 
 **相對位址**讓寫在 prefab 裡的 script 和接線在每個實例都有效：
 
