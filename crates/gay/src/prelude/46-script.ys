@@ -1,0 +1,401 @@
+# ---- script: per-entity scripts, run as a map over a frozen state ----
+# An entity names its script ("script": "chaser"); the script itself is code,
+# declared with defscript (or a plain table name -> fn), never state:
+#   defscript chaser:
+#     props::
+#       speed: {type: number, default: 60, min: 0}
+#     emits:: [hit]
+#     defn step(e ctx in): assoc(e "pos" toward(e.pos hero-pos(ctx) e.props.speed))
+#     defn on-hit(e ev ctx): update-in(e ["props" "hp"] dec)
+#   defn update(s in):
+#     r =: scripts-step(s in scripts-table())     # [s events effects]
+#     d =: scripts-deliver(events-add(r.0 r.1) scripts-table() {})   # [s effects]
+#     ran =: events-run(d.0 handlers)
+#     =>: apply(fx ran.0 concat(r.2 d.1 ran.1))
+# Every hook reads ctx (ctx.s is the state the step started from, the same
+# for every entity) and returns only its own entity: nil keeps it as it was,
+# fx(e effect...) adds effects, emit(e name data) sends an event. So the
+# scripts can run in any order and give the same result. Events can name
+# their receiver with "to" (an id, ".." the parent, "*" the children), or
+# reach whoever listens to the sender (an entity's "listens").
+# tick-run runs update as a list of named stages. docs/prelude/script.md.
+
+# The scripts defscript declared, by name.
+engine-scripts =: atom({})
+
+# The table defscript fills, name -> script: pass it to scripts-step.
+defn scripts-table(): deref(engine-scripts)
+
+# Adds the script spec under name to scripts-table (defscript does this).
+defn script-define(name spec):
+  swap!: engine-scripts assoc name spec
+  =>: name
+
+# The props a declared script lists, {name {"type" .. "default" ..}}.
+defn script-schema(name): get(get(scripts-table() name) "props" hash-map())
+
+# The event names a declared script says it emits (from a list, or the keys
+# of a map of name -> payload), as a set; nil when it declares none.
+defn script-emits(name): script-impl-emits(get(scripts-table() name))
+
+# The entity with its script's prop defaults under "props" (its own win).
+defn script-with-defaults(e):
+  defaults =: reduce-kv(fn([m k v] if(contains?(v "default") assoc(m k get(v "default")) m)) hash-map() script-schema(get(e "script")))
+  assoc: e "props" merge(defaults get(e "props" hash-map()))
+
+defn script-impl-emits(hooks):
+  d =: get(hooks "emits")
+  cond:
+    nil?(d): nil
+    map?(d): set(keys(d))
+    else: set(d)
+
+# A table entry as a map of hooks: a bare fn is a step hook.
+defn script-impl-hooks(x): if(fn?(x) hash-map("step" x) if(map?(x) x hash-map()))
+
+defn script-impl-of(scripts e): script-impl-hooks(get(scripts get(e "script")))
+
+# ---- defscript ----
+
+defn script-impl-fn-form(script f):
+  hook =: str(nth(f 1))
+  apply: list quote(fn) symbol(str(script "-" hook)) drop(2 f)
+
+defn script-impl-expand(script body):
+  forms =: set([quote(props) quote(emits) quote(listens) quote(defn)])
+  odd =: remove(fn([f] (seq?(f) && contains?(forms first(f)))) body)
+  when seq(odd):
+    die: str("defscript " script " holds something that is not props, emits, listens or a defn (" pr-str(first(odd)) ")")
+  data =: fn([k] first(filter(fn([f] (first(f) == k)) body)))
+  defs =: filter(fn([f] (first(f) == quote(defn))) body)
+  on? =: fn([f] clojure::string/starts-with?(str(nth(f 1)) "on-"))
+  plain =: remove(on? defs)
+  bad =: remove(fn([f] contains?(set(["step" "spawn" "draw"]) str(nth(f 1)))) plain)
+  when seq(bad):
+    die: str("defscript " script " has no hook called " nth(first(bad) 1) " (hooks are step, spawn, draw and on-EVENT)")
+  hooks =: mapcat(fn([f] list(str(nth(f 1)) script-impl-fn-form(script f))) plain)
+  on =: mapcat(fn([f] list(subs(str(nth(f 1)) 3) script-impl-fn-form(script f))) filter(on? defs))
+  props =: data(quote(props))
+  emits =: data(quote(emits))
+  listens =: data(quote(listens))
+  apply: list quote(hash-map) "props" if(props nth(props 1) hash-map()) "emits" when(emits nth(emits 1)) "listens" when(listens nth(listens 1)) "on" apply(list quote(hash-map) on) hooks
+
+# defscript name: declares a script, data and hooks together, and adds it to
+# scripts-table. props:: (plain YAML, so tools read it without running the
+# game), emits:: and listens:: are optional; the hooks are defns called
+# step(e ctx in), spawn(e ctx), draw(e ctx) and on-EVENT(e ev ctx). Any
+# other name stops the game at load.
+defmacro defscript [name & body]:
+  =>: list(quote(script-define) str(name) script-impl-expand(str(name) body))
+
+# ---- stepping ----
+
+# One hook's answer as [entity events effects]: the events come off the
+# entity, stamped with "from" and checked against the script's emits.
+defn script-impl-out(hooks e r):
+  parts =: fx-split(if(nil?(r) e r))
+  e2 =: parts.0
+  declared =: script-impl-emits(hooks)
+  evs =: mapv(partial(script-impl-wire declared e) get(e2 "events" []))
+  vector: dissoc(e2 "events") evs parts.1
+
+defn script-impl-wire(declared e ev):
+  when (declared && not(contains?(declared get(ev "name")))):
+    die: str("script " get(e "script") " emitted " pr-str(get(ev "name")) ", which its emits list does not name (" pr-str(vec(sort(declared))) ")")
+  =>: assoc(ev "from" get(e "id"))
+
+# One entity whose script has hooks: [entity events effects]. An entity
+# seen for the first time runs "spawn" first and is marked "spawned".
+defn script-impl-one(hooks ctx in e):
+  spawn =: get(hooks "spawn")
+  born =: if((spawn && not(get(e "spawned"))) script-impl-out(hooks e spawn(e ctx)) vector(e [] []))
+  e1 =: if(spawn assoc(nth(born 0) "spawned" true) nth(born 0))
+  step =: get(hooks "step")
+  out =: if(step script-impl-out(hooks e1 step(e1 ctx in)) vector(e1 [] []))
+  vector: nth(out 0) vec(concat(nth(born 1) nth(out 1))) vec(concat(nth(born 2) nth(out 2)))
+
+# Pass 1, a plain map (the part that could run in parallel): each entity
+# becomes what its step returned, one call in the usual case. Anything
+# else (a spawn hook not yet run, no step, nil) is marked for pass 2.
+defn script-impl-map(table only ctx in e):
+  hooks =: when((nil?(only) || contains?(only get(e "id"))) get(table get(e "script")))
+  if nil?(hooks):
+    then: e
+    else:
+      step =: get(hooks "step")
+      r =: when((step && not(get(hooks "spawn") && not(get(e "spawned")))) step(e ctx in))
+      =>: if(r r hash-map("__raw" e "__state" 0))
+
+defn script-impl-noisy?(r): contains?(r "__state") || contains?(r "events")
+
+# Pass 2, only over the entities that sent something or were marked, in id
+# order.
+defn script-impl-settle(table ctx in old acc kv):
+  id =: nth(kv 0)
+  r =: nth(kv 1)
+  e =: get(old id)
+  hooks =: get(table get(e "script"))
+  o =: if(contains?(r "__raw") script-impl-one(hooks ctx in e) script-impl-out(hooks e r))
+  evs =: vec(mapcat(partial(script-impl-address old e) nth(o 1)))
+  vector: assoc(nth(acc 0) id nth(o 0)) conj(nth(acc 1) vector(id evs nth(o 2)))
+
+# Who an event's "to" means, looked up in the frozen entities: ".." the
+# sender's parent (none: the event is dropped), "*" each of its children in
+# id order (one copy each), a name the nearest entity of that name.
+defn script-impl-address(ents e ev):
+  to =: get(ev "to")
+  cond:
+    nil?(to): vector(ev)
+    (to == ".."): if(get(e "parent") vector(assoc(ev "to" get(e "parent"))) [])
+    (to == "*"): mapv(fn([c] assoc(ev "to" c)) script-impl-children(ents get(e "id")))
+    else: vector(assoc(ev "to" script-impl-nearest(ents get(e "id") to)))
+
+defn script-impl-children(ents id):
+  vec: sort(map(fn([x] get(x "id")) filter(fn([x] (get(x "parent") == id)) vals(ents))))
+
+# The nearest entity called name, seen from id: id's own child
+# "<id>/<name>", then "<prefix>/<name>" for each shorter prefix of id (a
+# sibling in the same prefab instance), then the plain name. So names
+# written in a prefab work in every instance, as timeline targets do.
+defn script-impl-nearest(ents id name):
+  parts =: clojure::string/split(id re-pattern("/"))
+  prefixes =: map(fn([n] clojure::string/join("/" take(n parts))) range(count(parts) 0 -1))
+  found =: first(filter(fn([c] contains?(ents c)) map(fn([p] str(p "/" name)) prefixes)))
+  =>: if(found found name)
+
+# Steps every scripted entity: [s events effects]. Each hook reads ctx,
+# which is ctx0 (shared read-only data for this tick, such as a spatial
+# index; optional) plus "s", the state as it was. The events come back in
+# the senders' id order, stamped with "from", their "to" resolved. With
+# only (a set of ids), only those entities step.
+defn scripts-step:
+  (s in scripts): scripts-step(s in scripts hash-map() nil)
+  (s in scripts ctx0): scripts-step(s in scripts ctx0 nil)
+  (s in scripts ctx0 only):
+    ctx =: assoc(ctx0 "s" s)
+    table =: update-vals(scripts script-impl-hooks)
+    old =: get(s "entities" {})
+    mapped =: update-vals(old partial(script-impl-map table only ctx in))
+    noisy =: sort-by(first filter(fn([kv] script-impl-noisy?(nth(kv 1))) mapped))
+    r =: reduce(partial(script-impl-settle table ctx in old) vector(mapped []) noisy)
+    outs =: nth(r 1)
+    vector: assoc(s "entities" nth(r 0)) vec(mapcat(fn([o] nth(o 1)) outs)) vec(mapcat(fn([o] nth(o 2)) outs))
+
+# How deep each entity is in the parent tree, {id depth}; roots are 0.
+defn scripts-depths(s):
+  ents =: get(s "entities" {})
+  =>: reduce(fn([m id] assoc(m id script-impl-depth(ents id 0))) hash-map() keys(ents))
+
+defn script-impl-depth(ents id n):
+  p =: get-in(ents [id "parent"])
+  if (p && contains?(ents p) && (n < 1000)):
+    then: script-impl-depth(ents p inc(n))
+    else: n
+
+# scripts-step one level of the tree at a time, parents first: [s events
+# effects]. gather(s in) builds ctx0 again for each level, so a child sees
+# what its parent did this tick (its new world pose); entities of one
+# level still don't see each other.
+defn scripts-step-tree(s in scripts gather):
+  depths =: scripts-depths(s)
+  levels =: group-by(fn([id] get(depths id)) keys(depths))
+  reduce _ vector(s [] []) sort(keys(levels)):
+    fn(acc d):
+      s1 =: nth(acc 0)
+      r =: scripts-step(s1 in scripts gather(s1 in) set(get(levels d)))
+      vector: nth(r 0) vec(concat(nth(acc 1) nth(r 1))) vec(concat(nth(acc 2) nth(r 2)))
+
+# ---- listening ----
+# An entity's on-NAME hook gets an event called NAME when the event's "to"
+# is the entity, or when the event has no "to" and the entity listens to
+# its sender. "listens" is data on the entity, by event name:
+#   listens: {opened: [door1, {from: door2, as: ring}], alarm: [..], died: all}
+# A sender is an id (the nearest of that name), ".." (the parent), "*" (the
+# children) or "all" (anyone but itself). {from, as} hands that sender's
+# events to on-ring instead (the event keeps its name). A script's
+# listens:: is a default its entities add to.
+
+# The entity, now also listening to sender for event name (with as, to its
+# on-AS hook). A subscription made in spawn or step counts this same tick.
+defn listen:
+  (e name sender):
+    update-in: e ["listens" name] fn([v] vec(distinct(conj(script-impl-list(v) sender))))
+  (e name sender as): listen(e name hash-map("from" sender "as" as))
+
+# The entity, no longer listening to sender for event name (only its own
+# "listens" changes, not its script's default).
+defn unlisten(e name sender):
+  update-in: e ["listens" name] fn([v] vec(remove(fn([x] (script-impl-from(x) == sender)) script-impl-list(v))))
+
+defn script-impl-from(spec): if(map?(spec) get(spec "from") spec)
+
+defn script-impl-list(v): cond(nil?(v) [] sequential?(v) vec(v) :else vector(v))
+
+defn script-impl-listens(scripts e):
+  merge-with: fn([a b] vec(distinct(concat(script-impl-list(a) script-impl-list(b)))))
+    or(get(script-impl-of(scripts e) "listens") {})
+    or(get(e "listens") {})
+
+# The sender ids one listens entry names for entity e ("all" stays "all").
+defn script-impl-senders(ents e spec0):
+  spec =: script-impl-from(spec0)
+  cond:
+    (spec == "all"): vector("all")
+    (spec == ".."): if(get(e "parent") vector(get(e "parent")) [])
+    (spec == "*"): script-impl-children(ents get(e "id"))
+    else: vector(script-impl-nearest(ents get(e "id") spec))
+
+# {name {sender [[listener id, hook name]]}} for every entity that listens.
+defn script-impl-subs(s scripts):
+  ents =: get(s "entities" {})
+  reduce _ hash-map() vals(ents):
+    fn(m e):
+      reduce-kv _ m script-impl-listens(scripts e):
+        fn(m2 name specs):
+          reduce _ m2 script-impl-list(specs):
+            fn(m3 spec):
+              hook =: if(map?(spec) get(spec "as" name) name)
+              =>: reduce(fn([m4 from] update-in(m4 [name from] fn([v] conj(if(v v []) vector(get(e "id") hook))))) m3 script-impl-senders(ents e spec))
+
+# Who hears ev, as [id, hook name], in id order.
+defn script-impl-hearers(subs ev):
+  if contains?(ev "to"):
+    then: vector(vector(get(ev "to") get(ev "name")))
+    else:
+      by-sender =: get(subs get(ev "name"))
+      heard =: concat(get(by-sender get(ev "from")) get(by-sender "all"))
+      vec: sort-by(first distinct(remove(fn([h] (first(h) == get(ev "from"))) heard)))
+
+# Hands each queued event to the on-NAME hooks of the entities that hear
+# it: events in queue order, hearers in id order, each hook changing only
+# its own entity. The events stay queued for events-run; what the hooks
+# emit joins the queue (its "to" resolved) and is handed out too, at most
+# 1000 events in one call. An event to an entity that is gone is dropped.
+# Returns [s effects], the hooks' effects in the order they ran.
+defn scripts-deliver(s scripts ctx0):
+  ctx =: assoc(ctx0 "s" s)
+  r =: reduce(partial(script-impl-deliver-one scripts ctx) vector(s 0 [] nil) range(1000))
+  vector: nth(r 0) nth(r 2)
+
+# One queued event: acc is [s next-index effects subs]; subs (who listens
+# to whom) is built the first time an event without "to" needs it.
+defn script-impl-deliver-one(scripts ctx acc _):
+  s =: nth(acc 0)
+  i =: nth(acc 1)
+  evs =: events(s)
+  if (i >= count(evs)):
+    then: reduced(acc)
+    else:
+      ev =: nth(evs i)
+      subs =: if((nth(acc 3) || contains?(ev "to")) nth(acc 3) script-impl-subs(s scripts))
+      r =: reduce(partial(script-impl-hear scripts ctx ev) vector(s nth(acc 2)) script-impl-hearers(subs ev))
+      vector: nth(r 0) inc(i) nth(r 1) subs
+
+defn script-impl-hear(scripts ctx ev acc h):
+  id =: first(h)
+  s =: nth(acc 0)
+  e =: get-in(s ["entities" id])
+  hooks =: when(e script-impl-of(scripts e))
+  f =: when(e get(get(hooks "on" {}) nth(h 1)))
+  if f:
+    then:
+      out =: script-impl-out(hooks e f(e ev ctx))
+      s2 =: assoc-in(s ["entities" id] assoc(nth(out 0) "id" id))
+      evs =: vec(mapcat(partial(script-impl-address get(s2 "entities") e) nth(out 1)))
+      vector: events-add(s2 evs) vec(concat(nth(acc 1) nth(out 2)))
+    else: acc
+
+# The draw commands of every scripted entity with a draw hook, in id order.
+defn scripts-draw(s scripts):
+  ctx =: hash-map("s" s)
+  ents =: get(s "entities" {})
+  ids =: sort(filter(fn([id] get(get(ents id) "script")) keys(ents)))
+  vec:
+    mapcat _ ids:
+      fn(id):
+        f =: get(script-impl-of(scripts get(ents id)) "draw")
+        =>: if(f f(get(ents id) ctx) [])
+
+# Problems with the scripts in s, as strings: an entity whose script is
+# not in scripts, or that listens to a sender id that isn't there.
+defn scripts-check(s scripts):
+  ents =: get(s "entities" {})
+  vec:
+    mapcat _ sort(keys(ents)):
+      fn(id):
+        e =: get(ents id)
+        name =: get(e "script")
+        undefined =: name && not(contains?(scripts name))
+        missing =: if(undefined vector(str("entity " pr-str(id) " has script " pr-str(name) ", which isn't defined")) [])
+        senders =: mapcat(partial(script-impl-check-listens ents id) get(e "listens" {}))
+        =>: concat(missing senders)
+
+defn script-impl-check-listens(ents id kv):
+  froms =: map(script-impl-from script-impl-list(nth(kv 1)))
+  bad =: remove(fn([f] (contains?(set(["all" ".." "*"]) f) || contains?(ents script-impl-nearest(ents id f)))) froms)
+  mapv _ bad:
+    fn(f): str("entity " pr-str(id) " listens to " pr-str(f) " for " pr-str(nth(kv 0)) ", which isn't there")
+
+# A pass over the entities ids in that order, carrying a value from one to
+# the next: f(carry e) -> [carry e']. For the algorithms that need what the
+# entity before did this tick (error diffusion, a chain). Returns [s carry].
+defn scene-scan(s ids init f):
+  reduce _ vector(s init) ids:
+    fn(acc id):
+      r =: f(nth(acc 1) get(get(nth(acc 0) "entities") id))
+      vector: assoc-in(nth(acc 0) ["entities" id] nth(r 1)) nth(r 0)
+
+# ---- tick pipeline ----
+# update as a list of named stages, each fn(s in) -> s or fx(s effect...):
+#   pipeline =: tick-stages(["scripts" tick-scripts(scripts-table() gather)]
+#                           ["events" tick-events(scripts-table() handlers)])
+#   defn update(s in): tick-run(s in tick-after(pipeline "scripts" ["tweens" my-tweens]))
+# Events go through emit / events-add and wait in the queue until a stage
+# runs them.
+
+# The stages as a pipeline: each a vector [name fn].
+defn tick-stages(& stages): vec(stages)
+
+# Runs the stages in order: fx(s effects), the effects in stage order.
+defn tick-run(s in pipeline):
+  r =:
+    reduce _ vector(s []) pipeline:
+      fn(acc stage):
+        f =: nth(stage 1)
+        parts =: fx-split(f(nth(acc 0) in))
+        vector: nth(parts 0) vec(concat(nth(acc 1) nth(parts 1)))
+  apply fx: nth(r 0) nth(r 1)
+
+defn script-impl-stage(pipeline name):
+  i =: first(keep-indexed(fn([i st] when((nth(st 0) == name) i)) pipeline))
+  when nil?(i):
+    die: str("the pipeline has no stage called " pr-str(name) " (it has " pr-str(mapv(first pipeline)) ")")
+  =>: i
+
+# The pipeline with stage put before the stage called name.
+defn tick-before(pipeline name stage):
+  i =: script-impl-stage(pipeline name)
+  vec: concat(subvec(pipeline 0 i) vector(stage) subvec(pipeline i))
+
+# The pipeline with stage put after the stage called name.
+defn tick-after(pipeline name stage):
+  i =: script-impl-stage(pipeline name) + 1
+  vec: concat(subvec(pipeline 0 i) vector(stage) subvec(pipeline i))
+
+# The pipeline without the stage called name.
+defn tick-without(pipeline name): vec(remove(fn([st] (nth(st 0) == name)) pipeline))
+
+# A stage that steps the scripts (scripts-step) and queues their events;
+# gather(s in) builds the shared ctx for the tick (nil: none).
+defn tick-scripts(scripts gather):
+  fn(s in):
+    r =: scripts-step(s in scripts if(gather gather(s in) hash-map()))
+    apply fx: events-add(nth(r 0) nth(r 1)) nth(r 2)
+
+# A stage that hands the queued events to the scripts' on hooks
+# (scripts-deliver), then runs them with events-run.
+defn tick-events(scripts handlers):
+  fn(s in):
+    d =: scripts-deliver(s scripts hash-map())
+    r =: events-run(nth(d 0) handlers)
+    apply fx: nth(r 0) vec(concat(nth(d 1) nth(r 1)))

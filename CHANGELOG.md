@@ -15,6 +15,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   goes in call order. A widget's `opts` `"nav"` (`{"down" id ...}`) names a neighbour by hand.
   Sliders, toggles, fields, dropdowns, tabs, panels and menus keep left / right while focused.
   Left / right used to do nothing on other widgets; up / down used to follow call order only.
+- **Entity scripts (prelude `script`).** An entity names its script (`script: chaser`) and
+  `defscript chaser:` declares it in one place: `props::` (types and defaults, plain YAML a tool can
+  read), `emits::`, `listens::` and `step`, `spawn`, `draw` and `on-EVENT` hooks. `scripts-step` runs
+  every step hook over the state as the tick began, each returning only its own entity, so order
+  doesn't matter; events go by `to` (an id, `..`, `*`, the nearest name) or to whoever lists the sender
+  in its `listens` (`{from, as}` picks the hook). Also `scripts-step-tree` (parents first),
+  `scripts-deliver`, `scripts-draw`, `scripts-check`, `scene-scan` and `tick-run` for `update` as named
+  stages (`tick-tweens` is the tween module's stage). `gay lint` and the LSP check hook bodies. docs/prelude/script.md.
 - **Editor physics tool: Trace sprite.** Makes a 2D collider from a sprite look's opaque pixels:
   the outline is simplified to a tolerance in pixels and cut into convex `poly` parts (`shapes` when
   there are several), placed where the sprite is drawn. Also the `trace-collider` command. An `fs`
