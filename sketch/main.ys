@@ -10,7 +10,7 @@
 # starts it afresh from the code. With Live on, a pause in typing loads the
 # changed code into the running game (host-eval), keeping its state, as
 # `gay run` does when a file changes; after an error it starts afresh.
-# The code is kept in the "sketch" save slot. Click the game to play it
+# The code is kept in the "sketch" save slot after a pause in typing. Click the game to play it
 # (it gets the keys), the code to type again. Export saves main.ys where
 # you choose; Share (in the browser) puts the code in the address and
 # copies the link: the page (web/sketch.js) does it on a to-host ask and
@@ -150,7 +150,8 @@ defn update(s in):
   s =: sk-answers(assoc(s "ui" ui) in)
   r =: sk-commands(s ui in run-key)
   l =: sk-live(r.0 in)
-  apply fx: l.0 concat(ui-effects(ui) r.1 l.1)
+  k =: sk-keep-idle(l.0)
+  apply fx: k.0 concat(ui-effects(ui) r.1 l.1 k.1)
 
 # A click on the game gives it the keys; one on the code takes them back.
 defn sk-focus(s in):
@@ -164,10 +165,16 @@ defn sk-focus(s in):
     else: s
 
 defn sk-run(s):
-  vector: merge(dissoc(s "live-code" "error") {"ran" s.code "playing" true "note" "started afresh"})
+  vector: merge(dissoc(s "live-code" "error") {"ran" s.code "kept" s.code "playing" true "note" "started afresh"})
     vector(host-restart(GAME hash-map("files" sk-files(s.code))) host-play(GAME) sk-keep(s))
 
 defn sk-keep(s): save-effect(hash-map("code" s.code) "sketch")
+
+# A pause in typing keeps the code in the save slot, Live on or off.
+defn sk-keep-idle(s):
+  if (((s.t - s.edited) >= LIVE-AFTER) && (s.code != get(s "kept" s.ran))):
+    then: vector(assoc(s "kept" s.code) vector(sk-keep(s)))
+    else: vector(s [])
 
 defn sk-commands(s ui in run-key):
   cond:
@@ -190,7 +197,7 @@ defn sk-live(s in):
     else:
       n =: get(s "eval-n" 0) + 1
       =>: vector(merge(s {"live-code" s.code "eval-n" n "note" "loaded as you typed"})
-        vector(host-eval(GAME sk-eval-code(s.code) {"n" n}) sk-keep(s)))
+        vector(host-eval(GAME sk-eval-code(s.code) {"n" n})))
 
 # The game's answers: an eval's error, the export, the page's notes.
 defn sk-answers(s in):

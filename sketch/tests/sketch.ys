@@ -18,6 +18,7 @@ bad =: sk-answers(late.0 {"games" {"play" {"eval" {"n" 1 "error" "unknown symbol
 good =: sk-answers(bad {"games" {"play" {"eval" {"n" 1 "value" nil}}}})
 shared =: sk-answers(s1 {"from-host" [{"sketch" "note" "text" "link copied"}]})
 fresh =: test-init(1)
+kept =: sk-keep-idle(merge(s1 {"t" 1 "live" false}))
 
 =>: check(
   expect("it starts with the starter game" get(fresh "code") STARTER)
@@ -33,6 +34,8 @@ fresh =: test-init(1)
   expect("not after a run of the same code" second(after-run) [])
   expect("a game stopped by an error starts afresh" get(first(second(broke)) "game") "restart")
   expect("live off loads nothing" second(off) [])
+  expect("but a pause in typing still keeps the code" second(kept) [save-effect({"code" code2} "sketch")])
+  expect("once" second(sk-keep-idle(first(kept))) [])
   expect("an eval error shows" get(bad "error") "unknown symbol x")
   expect("a good eval clears it" get(good "error") nil)
   expect("the page's note shows" get(shared "note") "link copied")

@@ -12,7 +12,9 @@ const say = (text, err = false) => { $('status').textContent = text; $('status')
 // Where src/ (prelude and driver) and sketch/ live, relative to this file.
 const root = new URL(document.querySelector('meta[name="ysweb-root"]')?.content ?? '../', import.meta.url);
 
-const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+// In pieces: spreading a long code's bytes into one call overflows the stack.
+const binary = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return s; };
+const b64url = (bytes) => btoa(binary(bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64url = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 
