@@ -38,7 +38,9 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
 - **The sketch** (`sketch.html`, `web/sketch.js`): `sketch/main.ys`, a YS app that edits one
   `main.ys` beside the running game. The page only starts it, passes the code from a
   `#code=` link (deflate-raw, base64url) as `env.sketch.code`, and on its Share ask
-  (`to-host {"sketch" "share"}`) writes the address and copies the link.
+  (`to-host {"sketch" "share"}`) writes the address and copies the link. Its files (assets the
+  player adds, `play/assets/`) are a siteless Project kept in IndexedDB (`ProjectFolder`), and
+  the hosted game finds them as blob: URLs (`hostFileUrls`).
 - **Classic studio** (`index.html`, `web/studio.js`), kept for one release (on the website
   at `/repl/classic/`). The game's files in a tree, open in tabs
   in a code editor (CodeMirror 6, `web/vendor/codemirror.mjs`), the game beside them and

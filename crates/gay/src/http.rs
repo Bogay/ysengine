@@ -793,7 +793,7 @@ pub static PICKED: std::sync::OnceLock<fn(&str) -> Option<std::path::PathBuf>> =
 
 /// A picked file's bytes and name ([`PICKED`]).
 #[cfg(not(target_arch = "wasm32"))]
-fn picked_bytes(handle: &str) -> Result<(Vec<u8>, String), String> {
+pub(crate) fn picked_bytes(handle: &str) -> Result<(Vec<u8>, String), String> {
     let path = PICKED.get().and_then(|find| find(handle)).ok_or_else(|| format!("no picked file {handle:?} (handles last until the game closes; pick it again with open-file \"as\" \"file\")"))?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let size = std::fs::metadata(&path).map_err(|e| format!("the picked file {name}: {e}"))?.len();

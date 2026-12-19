@@ -5,6 +5,8 @@
 import { openYs } from './ys.js';
 import { Game, attachInput } from './engine.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
+import { Project, IdbStore, MemoryStore } from './project.js';
+import { ProjectFolder } from './project-folder.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -51,14 +53,32 @@ try {
 }
 const { renderer, canvas } = made;
 
+// The sketch's files (the assets added to its game, play/assets/) stay in
+// this browser (IndexedDB), as the studio keeps a game's edits.
+const sketchUrl = new URL('sketch/', root);
+const playUrl = new URL('play/', sketchUrl);
+let project = await new Project('sketch-page', sketchUrl, new IdbStore(), undefined, { siteless: true }).open();
+if (project.storeProblem) {
+  console.warn(`the sketch's files last only while this tab is open (${project.storeProblem})`);
+  project = await new Project('sketch-page', sketchUrl, new MemoryStore(), undefined, { siteless: true }).open();
+}
+
 const game = new Game({
   ys, canvas, name: 'sketch', renderer,
-  gameUrl: new URL('sketch/', root), srcUrl: new URL('src/', root),
+  gameUrl: sketchUrl, srcUrl: new URL('src/', root),
+  folder: new ProjectFolder(project),
   pageEnv: { sketch: code == null ? {} : { code } },
   res: params.get('res') ?? 'auto',
   log: (t) => console.log(`[sketch] ${t}`),
 });
 window.game = game;
+// The game it hosts (play/) finds its added assets as blob: URLs.
+game.hostFileUrls = (url) => {
+  if (url.href !== playUrl.href) return null;
+  const out = new Map();
+  for (const [p, u] of project.fileUrls()) if (p.startsWith('play/')) out.set(p.slice('play/'.length), u);
+  return out;
+};
 
 // Share: the code into the address, and the link onto the clipboard.
 game.onToHost = async (msg) => {

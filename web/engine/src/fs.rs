@@ -40,6 +40,7 @@ pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
         Op::WriteCanvas { canvas } => ("write-canvas", json!({ "canvas": canvas })),
         Op::Rename { to, clash } => ("rename", json!({ "to": target(to), "clash": clash })),
         Op::Copy { to, clash } => ("copy", json!({ "to": target(to), "clash": clash })),
+        Op::Import { file, clash } => ("import", json!({ "file": file, "clash": clash })),
         Op::Delete => ("delete", json!({})),
         Op::Mkdir => ("mkdir", json!({})),
         Op::Watch { paths } => ("watch", json!({ "paths": paths })),

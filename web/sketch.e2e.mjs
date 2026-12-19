@@ -4,7 +4,9 @@
 //   - the page opens the starter game beside its code, playing;
 //   - typing with Live on loads the change into the running game (host-eval),
 //     and F5 starts it afresh;
-//   - Share puts the code in the address, and that link opens the same code.
+//   - Share puts the code in the address, and that link opens the same code;
+//   - Assets copies a picked image into the game's assets/ (play/assets/),
+//     the game finds it, and it is still there after a reload.
 // Needs web/engine/pkg (scripts/build-web.sh).
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -76,6 +78,18 @@ try {
   await q.goto(url);
   await ready(q);
   check('the link opens the same code', (await get(q, 'code')) === code);
+
+  // Assets: a 1x1 PNG picked in the file chooser.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
+  const [chooser] = await Promise.all([q.waitForEvent('filechooser'), q.mouse.click(1044, 22)]);
+  await chooser.setFiles({ name: 'hero.png', mimeType: 'image/png', buffer: png });
+  await q.waitForTimeout(2000);
+  check('Assets adds the picked file', /^added to assets/.test(await get(q, 'note')) && (await get(q, 'assets'))?.includes('hero.png'), `${await get(q, 'note')} ${await get(q, 'assets')}`);
+  const hosted = () => q.evaluate(() => [...(window.game.hosts.games.get('play')?.game?.fileUrls?.keys() ?? [])]);
+  check('and the game finds it by name', (await hosted()).includes('assets/hero.png'), String(await hosted()));
+  await q.reload();
+  await ready(q);
+  check('it is kept in the browser', (await get(q, 'assets'))?.includes('hero.png') && (await hosted()).includes('assets/hero.png'), `${await get(q, 'assets')} ${await hosted()}`);
   check('no uncaught page errors', errors.length === 0, errors.join('; '));
 } finally {
   await browser.close();

@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Assets in the sketch, and fs copy of a picked file (studio PR 9).** The sketch's **Assets**
+  button adds an image or a sound you pick to the game's `assets/`, which the game then draws or
+  plays by name; the browser keeps them with the code. Games can do the same: `fs` `copy` takes
+  `"file"`, a handle from `open-file` `"as" "file"`, in place of `"path"`, and copies the picked
+  file's bytes to `"to"` without passing them through the game (`fs-copy-picked(id file to)`).
+
 - **The sketch (studio PR 8).** `web/sketch.html` (and `gay run sketch`): one `main.ys` with the
   game running beside it, like pyxel's web editor. Run starts it afresh, Live loads changes as you
   type and keeps the game's state, Share puts the code in a link, Export saves `main.ys`. It is a
