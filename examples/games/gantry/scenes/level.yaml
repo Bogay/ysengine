@@ -38,10 +38,12 @@ entities:
 - id: lift-track
   path:
     nodes:
-    - out: [70, -90]
-      pos: [0, 0]
-    - in: [-70, -90]
-      pos: [215, 0]
+    - [0, 0]
+    - pos: [40, 0]
+      out: [50, -90]
+    - in: [-50, -90]
+      pos: [175, 0]
+    - [215, 0]
   pos: [210, 337]
 - id: lift
   body:
