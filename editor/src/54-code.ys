@@ -1,7 +1,7 @@
 !ys-0
 
-# The Code tool: the game's YAMLScript (main.ys and src/*.ys), and its
-# dialogue/*.yarn scripts, in a text area under the view. Saving writes the file; the game in the view hot
+# The Code tool: the game's files (its YAMLScript, scenes, data, Yarn
+# scripts, notes: any text file) in tabs, in a text area under the view. Saving writes the file; the game in the view hot
 # reloads it and keeps its state, as `gay run` does, and its YS
 # error shows in the panel until the file is fixed. Pointed at editor/
 # (`gay edit editor`), it edits the editor itself. Ctrl+f finds in
@@ -10,8 +10,11 @@
 # button, or shift+alt+f in the code) lays the file out as `gay fmt`
 # does; the result is unsaved until you save.
 #
-# State (s.tools.code): files (paths), file (the one shown), text (as
-# edited), saved (as on disk), opening and saving (requests on their way),
+# State (s.tools.code): files (the game's YS: main.ys and src/*.ys), file
+# (the one shown), text (as edited), saved (as on disk), tabs (the open
+# files' paths, in order), bufs ({path {"text" "saved"}}: the other tabs),
+# tree ({dir entries}: the folders listed, "" the game's own), ls (folders
+# being listed), opening, saving and saving-file (requests on their way),
 # listed (the src/ listing was asked for), err (the game's error), msg,
 # find ({"open" "q" "i" "from"}: the find bar, ctrl+f), goto ({"n" "a" "b"}
 # or {"n" "line"}: select that range or line, once per n) and goto-after
@@ -21,6 +24,35 @@
 
 CODE-OPTS =:: {font: mono, size: 14, line-numbers: true, comment: "#", brackets: true, syntax: ys}
 
+TAB-H =: 28
+
+# Files shown, not edited: a note (and a picture of an image under assets/).
+CODE-BINARY =:: [png, jpg, jpeg, gif, webp, bmp, ogg, wav, mp3, flac, ttf, otf, woff, woff2, glb, zip, gay, bin, ase, aseprite, wasm]
+
+BINARY-NOTE =: ": shown here, not edited."
+
+CODE-IMAGES =:: [png, jpg, jpeg, gif, webp, bmp]
+
+defn ed-code-ext(path):
+  n =: last(clojure::string/split(str(path) /\//))
+  =>: if(clojure::string/includes?(n ".") clojure::string/lower-case(last(clojure::string/split(n /\./))) "")
+
+defn ed-code-ys-path?(path): (ed-code-ext(path) == "ys")
+
+defn ed-code-binary?(path): boolean(some(\(_ == ed-code-ext(path)) CODE-BINARY))
+
+# The text area's opts for a file: colours and comments by its extension.
+defn ed-code-opts(path):
+  e =: ed-code-ext(path)
+  cond:
+    (e == "ys"): CODE-OPTS
+    (e == "yarn"): merge(CODE-OPTS {"comment" "//" "syntax" nil})
+    ((e == "yaml") || (e == "yml")): assoc(CODE-OPTS "syntax" "yaml")
+    (e == "json"): merge(CODE-OPTS {"syntax" "yaml" "comment" nil})
+    (e == "md"): merge(CODE-OPTS {"syntax" "md" "comment" nil "wrap" true})
+    (e == "txt"): merge(CODE-OPTS {"syntax" nil "comment" nil "wrap" true})
+    else: merge(CODE-OPTS {"syntax" nil "comment" nil})
+
 # The view keeps the top 40%; the code gets the rest.
 defn ed-code-layout(s lay):
   r =: lay.view
@@ -29,54 +61,161 @@ defn ed-code-layout(s lay):
 
 defn ed-code-dirty?(st): boolean(get(st "file") && (get(st "text") != get(st "saved")))
 
-defn ed-code-src?(e): clojure::string/ends-with?(get(e "name" "") ".ys") && not(get(e "dir"))
+defn ed-code-tabs(st): get(st "tabs") || if(get(st "file") vector(get(st "file")) [])
 
-defn ed-code-yarn?(e): clojure::string/ends-with?(get(e "name" "") ".yarn") && not(get(e "dir"))
+defn ed-code-buf-dirty?(b): boolean(b && (get(b "text") != get(b "saved")))
+
+defn ed-code-tab-dirty?(st path):
+  if (path == get(st "file")): ed-code-dirty?(st) ed-code-buf-dirty?(get-in(st ["bufs" path]))
+
+defn ed-code-tab-text(st path):
+  if (path == get(st "file")): get(st "text") get-in(st ["bufs" path "text"])
+
+# Every tab with unsaved text, in tab order: [[path text] ...].
+defn ed-code-dirty-files(st):
+  mapv: \(vector(_ ed-code-tab-text(st _))) filter(partial(ed-code-tab-dirty? st) ed-code-tabs(st))
+
+# Put the shown file's text in bufs (before another is shown).
+defn ed-code-stash(st):
+  f =: get(st "file")
+  if f:
+    then: assoc-in(st ["bufs" f] hash-map("text" get(st "text") "saved" get(st "saved")))
+    else: st
+
+# Show path (a tab, added when new) with its text; the shown one goes to bufs.
+defn ed-code-show(st path text saved):
+  st =: ed-code-stash(st)
+  tabs =: ed-code-tabs(st)
+  tabs =: if(some(\(_ == path) tabs) tabs conj(tabs path))
+  st =: assoc(st "bufs" dissoc(get(st "bufs" {}) path))
+  =>: merge(st hash-map("file" path "text" text "saved" saved "tabs" tabs "opening" nil "msg" nil "close-armed" nil))
+
+# After a file is shown: go where goto-after says, if it is this file.
+defn ed-code-after-show(st):
+  ga =: get(st "goto-after")
+  if (ga && (get(ga "file") == get(st "file"))):
+    then: assoc(ed-code-go(dissoc(st "goto-after") dissoc(ga "file")) "focus-code" true)
+    else: dissoc(st "goto-after")
+
+# The tree's entry for path (from its folder's listing), or nil.
+defn ed-code-entry(st path):
+  parts =: clojure::string/split(str(path) /\//)
+  dir =: clojure::string/join("" map(\(str(_ "/")) butlast(parts)))
+  =>: first(filter(\(get(_ "name") == last(parts)) get-in(st ["tree" dir] [])))
+
+# What a binary file's tab says.
+defn ed-code-binary-note(st path):
+  size =: get(ed-code-entry(st path) "size")
+  =>: str(path "\n\nnot a text file" if(size str(" (" size " bytes)") "") BINARY-NOTE)
+
+defn ed-code-src?(e): clojure::string/ends-with?(get(e "name" "") ".ys") && not(get(e "dir"))
 
 # The files: main.ys, then src/*.ys in the order they load.
 defn ed-code-files(entries):
   vec: cons("main.ys" sort(map(\(str("src/" get(_ "name"))) filter(ed-code-src? (entries || [])))))
 
-# dialogue/*.yarn: Yarn scripts (docs/plugins/yarn.md), after the code.
-defn ed-code-dialogue(entries):
-  vec: sort(map(\(str("dialogue/" get(_ "name"))) filter(ed-code-yarn? (entries || []))))
+# Is the shown file YS? Code intelligence is for YS only.
+defn ed-code-ys-file?(st): ed-code-ys-path?(get(st "file"))
 
-# Is the shown file a Yarn script? Code intelligence is for YS only.
-defn ed-code-yarn-file?(st): clojure::string/ends-with?(str(get(st "file")) ".yarn")
-
-# Ask for a file, unless the shown one has unsaved changes. Returns [st fx].
+# Show path: its tab when it has one in bufs, else ask for the file. The
+# shown file keeps its unsaved text in its tab. Returns [st fx].
 defn ed-code-open(st path):
+  b =: get-in(st ["bufs" path])
   cond:
-    (path == get(st "file")): vector(st [])
-    ed-code-dirty?(st): vector(assoc(st "msg" str("save " get(st "file") " first (ctrl+s)")) [])
+    (path == get(st "file")): vector(ed-code-after-show(st) [])
+    b: vector(ed-code-after-show(ed-code-show(st path get(b "text") get(b "saved"))) [])
     (path == ED-CI-PRELUDE): ed-ci-open-prelude(st)
+    ed-code-binary?(path):
+      t =: ed-code-binary-note(st path)
+      =>: vector(ed-code-show(st path t t) [])
     else: vector(merge(st {"opening" path "msg" str("opening " path)}) vector(fs-read("code-open" path "text")))
 
-# The src/ listing (a game without src/ answers with an error: only main.ys).
+# Close the tab of path: with unsaved text only when asked twice. The next
+# tab is shown when it was the shown one. Returns [st fx].
+defn ed-code-close(st path):
+  tabs =: ed-code-tabs(st)
+  i =: first(keep-indexed(\(when((_2 == path) _1)) tabs)) || 0
+  rest =: vec(remove(\(_ == path) tabs))
+  cond:
+    (ed-code-tab-dirty?(st path) && (get(st "close-armed") != path)): vector(merge(st {"close-armed" path "msg" str(path " has unsaved changes - close it again to drop them")}) [])
+    (path != get(st "file")): vector(merge(st {"tabs" rest "bufs" dissoc(get(st "bufs" {}) path) "close-armed" nil "msg" nil}) [])
+    else:
+      st =: merge(st {"tabs" rest "file" nil "text" nil "saved" nil "close-armed" nil "msg" nil})
+      =>: if(seq(rest) ed-code-open(st nth(rest min(i (count(rest) - 1)))) vector(st []))
+
+# ---- the file tree (the Files tab)
+
+defn ed-code-hidden?(e): clojure::string/starts-with?(str(get(e "name")) ".")
+
+defn ed-code-entry-key(e): str(if(get(e "dir") "0" "1") get(e "name"))
+
+# The tree's nodes for folder dir ("" or "src/"): folders first. A folder
+# not listed yet has one "..." child, so it can be opened.
+defn ed-code-nodes(tree dir):
+  mapv: partial(ed-code-node tree dir) sort-by(ed-code-entry-key remove(ed-code-hidden? get(tree dir [])))
+
+defn ed-code-node(tree dir e):
+  path =: str(dir get(e "name"))
+  if get(e "dir"):
+    then:
+      d =: str(path "/")
+      kids =: if(contains?(tree d) ed-code-nodes(tree d) vector(hash-map("id" str(d "...") "label" "...")))
+      =>: hash-map("id" d "label" str(get(e "name") "/") "children" kids)
+    else: hash-map("id" path "label" get(e "name"))
+
+defn ed-code-ls-id(dir): str("code-ls:" dir)
+
+defn ed-code-ls(dir): fs-list(ed-code-ls-id(dir) clojure::string/replace(dir /\/$/ ""))
+
+# List the game's folder and every folder opened before (again after a
+# change on disk). Returns [st fx].
+defn ed-code-tree-asks(st):
+  if get(st "tree-ok"):
+    then: vector(st [])
+    else:
+      dirs =: vec(distinct(cons("" keys(get(st "tree" {})))))
+      =>: vector(assoc(st "tree-ok" true "ls" into({} map(\(vector(_ true)) dirs))) mapv(ed-code-ls dirs))
+
+defn ed-code-on-ls(in st dir):
+  id =: ed-code-ls-id(dir)
+  cond:
+    fs-answer(in id): merge(st {"tree" assoc(get(st "tree" {}) dir fs-entries(in id)) "ls" dissoc(get(st "ls") dir)})
+    fs-error(in id): merge(st {"tree" assoc(get(st "tree" {}) dir []) "ls" dissoc(get(st "ls") dir)})
+    else: st
+
+# A folder opened in the tree is listed the first time. Returns [st fx].
+defn ed-code-tree-edits(st ui in):
+  st =: reduce(partial(ed-code-on-ls in) st keys(get(st "ls" {})))
+  ev =: get(ui-event(ui "code-files" "toggle") "value")
+  d =: get(ev "id")
+  if (get(ev "open") && clojure::string/ends-with?(str(d) "/") && not(contains?(get(st "tree" {}) d)) && not(contains?(get(st "ls" {}) d))):
+    then: vector(assoc-in(st ["ls" d] true) vector(ed-code-ls(d)))
+    else: vector(st [])
+
+# The src/ listing (a game without src/ answers with an error: only
+# main.ys). main.ys opens when no file is open yet.
 defn ed-code-on-list(st in):
-  st =: if(fs-answer(in "code-dlg") assoc(st "dialogue" ed-code-dialogue(fs-entries(in "code-dlg")) "files" vec(concat(get(st "files" ["main.ys"]) ed-code-dialogue(fs-entries(in "code-dlg"))))) st)
   if fs-answer(in "code-src"):
     then:
-      st =: assoc(st "files" vec(concat(ed-code-files(fs-entries(in "code-src")) get(st "dialogue" []))))
-      =>: if(get(st "file") vector(st []) ed-code-open(st "main.ys"))
+      st =: assoc(st "files" ed-code-files(fs-entries(in "code-src")))
+      =>: if((get(st "file") || seq(ed-code-tabs(st)) || get(st "opening")) vector(st []) ed-code-open(st "main.ys"))
     else: vector(st [])
 
 defn ed-code-on-open(st in):
   cond:
     fs-error(in "code-open"): merge(dissoc(st "goto-after") {"opening" nil "msg" fs-error(in "code-open")})
-    fs-answer(in "code-open"):
+    (fs-answer(in "code-open") && get(st "opening")):
       t =: fs-text(in "code-open") || ""
-      st =: merge(st {"file" get(st "opening") "opening" nil "text" t "saved" t "msg" nil})
-      ga =: get(st "goto-after")
-      if (ga && (get(ga "file") == get(st "file"))):
-        then: assoc(ed-code-go(dissoc(st "goto-after") dissoc(ga "file")) "focus-code" true)
-        else: dissoc(st "goto-after")
+      =>: ed-code-after-show(ed-code-show(st get(st "opening") t t))
     else: st
 
 defn ed-code-on-save(st in):
   cond:
     fs-error(in "code-save"): merge(st {"saving" nil "msg" str("not saved - " fs-error(in "code-save"))})
-    fs-ok?(in "code-save"): merge(st {"saved" get(st "saving") "saving" nil "msg" str("saved " get(st "file") " - the game reloads it")})
+    fs-ok?(in "code-save"):
+      f =: get(st "saving-file") || get(st "file")
+      st =: if((f == get(st "file")) assoc(st "saved" get(st "saving")) assoc-in(st ["bufs" f "saved"] get(st "saving")))
+      =>: merge(st {"saving" nil "saving-file" nil "msg" str("saved " f " - the game reloads it")})
     else: st
 
 # After a save: a playing game reloads the code by itself (its files are
@@ -91,7 +230,7 @@ defn ed-code-reload(s):
 
 defn ed-code-save(st):
   if ed-code-dirty?(st):
-    then: vector(assoc(st "saving" get(st "text")) vector(fs-write("code-save" get(st "file") get(st "text"))))
+    then: vector(assoc(st "saving" get(st "text") "saving-file" get(st "file")) vector(fs-write("code-save" get(st "file") get(st "text"))))
     else: vector(st [])
 
 defn ed-code-text-id(st): str("code:" get(st "file"))
@@ -127,16 +266,31 @@ defn ed-code-on-fmt(st in):
 # Every update while the tool is on: answers, then the widgets.
 defn ed-code-edits(s ui in lay):
   st =: ed-tool-state(s)
-  ask =: if(get(st "listed") [] vector(fs-list("code-dlg" "dialogue") fs-list("code-src" "src")))
+  ask =: if(get(st "listed") [] vector(fs-list("code-src" "src")))
   st =: assoc(st "listed" true "err" host-error(in GAME))
-  l =: ed-code-on-list(st in)
+  ta =: ed-code-tree-asks(st)
+  te =: ed-code-tree-edits(ta.0 ui in)
+  l0 =: ed-code-on-list(te.0 in)
+  # A file changed on disk while the tool was off is read again now.
+  re =: get(l0.0 "reopen")
+  l1 =: if((re && not(get(l0.0 "file")) && not(get(l0.0 "opening"))) ed-code-open(dissoc(l0.0 "reopen") re) vector(l0.0 []))
+  l =: vector(l1.0 vec(concat(ta.1 te.1 l0.1 l1.1)))
   st =: ed-code-on-fmt(ed-code-on-save(ed-code-on-open(l.0 in) in) in)
   id =: ed-code-text-id(st)
   # shift+alt+f also types an F (or another letter) into the code: drop it.
   fmt-key =: ui-impl-lists-combo-on?(in "shift+alt+f") && ui-focused?(ui id)
   st =: if((get(st "file") && ui-changed?(ui id) && not(fmt-key)) assoc(st "text" ui-value(ui id get(st "text"))) st)
-  pick =: if(ui-changed?(ui "code-files") first(ui-value(ui "code-files" [])) nil)
-  o =: if(pick ed-code-open(st pick) vector(st []))
+  pick0 =: if(ui-changed?(ui "code-files") first(ui-value(ui "code-files" [])) nil)
+  pick1 =: when((pick0 && not(clojure::string/ends-with?(pick0 "/")) && not(clojure::string/ends-with?(pick0 "..."))) pick0)
+  tabs =: ed-code-tabs(st)
+  tab-pick =: when(ui-changed?(ui "code-tab-bar") get(tabs ui-value(ui "code-tab-bar" 0)))
+  pick =: pick1 || tab-pick
+  closing =: when(ui-event(ui "code-tab-bar" "close") get(tabs get(ui-event(ui "code-tab-bar" "close") "value")))
+  o =:
+    cond:
+      closing: ed-code-close(st closing)
+      pick: ed-code-open(st pick)
+      else: vector(st [])
   keys =: ui-shortcuts(ui in ui-shortcut-defaults)
   sv0 =: if((ui-clicked?(ui "code-save") || get(keys "save")) ed-code-save(o.0) vector(o.0 []))
   fa =: if((ui-clicked?(ui "code-fmt") || fmt-key) ed-code-fmt-ask(sv0.0 ui if(fmt-key count(typed-text(in)) 0)) vector(sv0.0 []))
@@ -171,9 +325,8 @@ defn ed-code-panel(ui s r):
 
 # The Files tab: the files, Save, the problems and the game's error.
 defn ed-code-files-panel(ui st b):
-  files =: get(st "files" [])
-  lh =: min(220 (34 + (24 * count(files))))
-  ui =: ui-list(ui "code-files" [b.0 b.1 b.2 lh] files if(get(st "file") vector(get(st "file")) []))
+  lh =: min(260 max(120 int((b.3 * 0.4))))
+  ui =: ui-tree(ui "code-files" [b.0 b.1 b.2 lh] ed-code-nodes(get(st "tree" {}) "") if(get(st "file") vector(get(st "file")) []) {"closed" true})
   y =: b.1 + lh + 8
   dirty =: ed-code-dirty?(st)
   ui =: ui-button(ui "code-save" [b.0 y 120 28] if(dirty "Save code*" "Save code") {"disabled" not(dirty)})
@@ -196,28 +349,49 @@ defn ed-code-error(ui err b y):
 
 FIND-H =: 34
 
-# The text area's rect: below the find bar while it is open.
+# The text area's rect: below the tabs, and the find bar while it is open.
 defn ed-code-area-rect(st r):
+  r =: vector(r.0 (r.1 + TAB-H) r.2 (r.3 - TAB-H))
   if get-in(st ["find" "open"]):
     then: vector(r.0 (r.1 + FIND-H) r.2 (r.3 - FIND-H))
     else: r
 
+# The open files' tabs along the top of the code part ("*": unsaved).
+defn ed-code-tab-bar(ui st r):
+  tabs =: ed-code-tabs(st)
+  labels =: mapv(\(str(last(clojure::string/split(_ /\//)) if(ed-code-tab-dirty?(st _) "*" ""))) tabs)
+  i =: first(keep-indexed(\(when((_2 == get(st "file")) _1)) tabs)) || 0
+  =>: ui-tabs(ui "code-tab-bar" vector(r.0 r.1 r.2 TAB-H) labels i {"size" 13 "closable" true "pad" 10})
+
+# A file shown, not edited: its note, and an image under assets/ drawn.
+defn ed-code-binary-view(ui st r):
+  f =: get(st "file")
+  ui =: ui-label(ui text-wrap(get(st "text" "") (r.2 - 24) {"font" "outfit" "size" 14}) (r.0 + 12) (r.1 + 12) {"color" "dim"})
+  img =: some(\(_ == ed-code-ext(f)) CODE-IMAGES) && clojure::string/starts-with?(f "assets/")
+  stem =: clojure::string/replace(subs(f 7) /\.[^.\/]*$/ "")
+  side =: min((r.2 - 24) (r.3 - 96))
+  =>: if((img && (side > 16)) ui-draw(ui hash-map("sprite" host-asset(GAME stem) "x" (r.0 + 12) "y" (r.1 + 84) "w" side "h" side "fit" true)) ui)
+
 # The text area, with the strip of 55-code-intel.ys under it.
 defn ed-code-area(ui st r):
-  if get(st "file"):
-    then:
-      ui =: if(get-in(st ["find" "open"]) ed-code-find-bar(ui st r) ui)
+  ui =: if(seq(ed-code-tabs(st)) ed-code-tab-bar(ui st r) ui)
+  r1 =: vector(r.0 (r.1 + TAB-H) r.2 (r.3 - TAB-H))
+  cond:
+    (get(st "file") && ed-code-binary?(get(st "file"))): ed-code-binary-view(ui st r1)
+    get(st "file"):
+      ui =: if(get-in(st ["find" "open"]) ed-code-find-bar(ui st r1) ui)
       r0 =: ed-code-area-rect(st r)
       ar =: vector(r0.0 r0.1 r0.2 (r0.3 - ED-CI-STRIP))
       ui =: ed-code-apply-goto(ui st ar)
-      opts =: if(ed-code-yarn-file?(st) merge(CODE-OPTS {"comment" "//" "syntax" nil}) CODE-OPTS)
+      opts =: ed-code-opts(get(st "file"))
       opts =: if(ed-ci-prelude?(st) assoc(opts "read-only" true) opts)
       ui =: ui-text-area(ui ed-code-text-id(st) ar get(st "text" "") opts)
       ui =: ed-ci-markers(ui st ar)
       ui =: ed-dbg-markers(ui st ar)
       ui =: ed-ci-strip(ui st vector(ar.0 (ar.1 + ar.3) ar.2 ED-CI-STRIP) ed-ci-cursor(ui st))
       ed-ci-popup: ui st ar
-    else: ui-label(ui "Loading..." (r.0 + 12) (r.1 + 12) {"color" "dim"})
+    get(st "opening"): ui-label(ui "Loading..." (r1.0 + 12) (r1.1 + 12) {"color" "dim"})
+    else: ui-label(ui "No file open - pick one in the Files tab." (r1.0 + 12) (r1.1 + 12) {"color" "dim"})
 
 # ---- find (ctrl+f) and going to a line
 
@@ -359,22 +533,33 @@ defn ed-code-error-edits(st ui):
     not((at && ui-clicked?(ui "code-err-go"))): vector(st [])
     (get(at "file") == get(st "file")): vector(assoc(ed-code-go(st {"line" get(at "line")}) "focus-code" true) [])
     not(some(\(_ == get(at "file")) get(st "files" []))): vector(assoc(st "msg" str(get(at "file") " is not one of the game's files")) [])
-    ed-code-dirty?(st): ed-code-open(st get(at "file"))
     else: ed-code-open(assoc(st "goto-after" at) get(at "file"))
 
-# A watched file changed (21-disk.ys). The src/ list is asked for again.
-# The shown file reloads when it has no changes here (with the tool off,
-# the tool just starts afresh next time); with changes, it says so.
-# Returns [s fx].
+# A watched file changed (21-disk.ys). The folders are listed again. A
+# tab without changes here reads its file again: the shown one now (or
+# when the tool is next on), the others when they are next shown. With
+# changes, it says so. Returns [s fx].
 defn ed-code-on-disk(s in):
   changed =: fs-changed(in "disk") || []
   st =: get-in(s ["tools" "code"] {})
   f =: get(st "file")
   st =: if(some(\(clojure::string/starts-with?(_ "src/")) changed) dissoc(st "listed") st)
   # Another file may define or drop names: the problems are asked again.
-  st =: if(seq(changed) assoc(st "lint" dissoc(get(st "lint" {}) "key")) st)
+  st =: if(seq(changed) merge(st hash-map("lint" dissoc(get(st "lint" {}) "key") "tree-ok" false)) st)
+  st =: assoc(st "bufs" reduce(ed-code-drop-clean get(st "bufs" {}) changed))
   cond:
     not(f && some(\(_ == f) changed)): vector(assoc-in(s ["tools" "code"] st) [])
     ed-code-dirty?(st): vector(assoc-in(s ["tools" "code"] assoc(st "msg" str(f " changed on disk - Save writes yours over it"))) [])
-    (get(s "tool") != "code"): vector(assoc-in(s ["tools" "code"] {}) [])
+    (get(s "tool") != "code"): vector(assoc-in(s ["tools" "code"] merge(st {"file" nil "text" nil "saved" nil "reopen" f})) [])
     else: vector(assoc-in(s ["tools" "code"] merge(st {"opening" f "msg" str(f " changed on disk - reloaded")})) vector(fs-read("code-open" f "text")))
+
+# A tab the close dialog saved ([path text]) counts as saved.
+defn ed-code-close-saved(in st pt):
+  cond:
+    not(fs-ok?(in str("close-code:" first(pt)))): st
+    (first(pt) == get(st "file")): assoc(st "saved" second(pt))
+    else: assoc-in(st ["bufs" first(pt) "saved"] second(pt))
+
+# Drop path's tab text when it has no changes, so showing it reads it again.
+defn ed-code-drop-clean(bufs path):
+  if (contains?(bufs path) && not(ed-code-buf-dirty?(get(bufs path)))): dissoc(bufs path) bufs

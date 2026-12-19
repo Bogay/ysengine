@@ -32,17 +32,15 @@ ED-CI-STRIP =: 24
 
 defn ed-ci-req(id op m): merge(hash-map("fs" "code" "id" id "op" op) m)
 
-# The shown file's unsaved text, for requests.
+# The open YS files' unsaved texts ({path text}), for requests.
 defn ed-ci-files(st):
-  if (ed-code-dirty?(st) && not(ed-ci-off?(st))):
-    then: hash-map(get(st "file") get(st "text"))
-    else: hash-map()
+  into: hash-map() filter(\(ed-code-ys-path?(first(_)) && (first(_) != ED-CI-PRELUDE)) ed-code-dirty-files(st))
 
 defn ed-ci-prelude?(st): (get(st "file") == ED-CI-PRELUDE)
 
 # No problems, completions or definitions: the prelude (read only) and
-# Yarn scripts, which aren't YS.
-defn ed-ci-off?(st): ed-ci-prelude?(st) || ed-code-yarn-file?(st)
+# files that aren't YS.
+defn ed-ci-off?(st): ed-ci-prelude?(st) || not(ed-code-ys-file?(st))
 
 defn ed-ci-name-char?(c): boolean(re-matches(/[A-Za-z0-9_?!*+<>'$%&-]/ str(c)))
 
@@ -141,11 +139,8 @@ defn ed-ci-answers(st in):
 # Show prelude.ys (asked for, or kept from before).
 defn ed-ci-show-prelude(st):
   t =: get(st "prelude-text" "")
-  st =: merge(st {"file" ED-CI-PRELUDE "opening" nil "text" t "saved" t "msg" "prelude.ys - the engine's prelude, read only (alt+left goes back)"})
-  ga =: get(st "goto-after")
-  if (ga && (get(ga "file") == ED-CI-PRELUDE)):
-    then: assoc(ed-code-go(dissoc(st "goto-after") ga) "focus-code" true)
-    else: dissoc(st "goto-after")
+  st =: assoc(ed-code-show(st ED-CI-PRELUDE t t) "msg" "prelude.ys - the engine's prelude, read only (alt+left goes back)")
+  =>: ed-code-after-show(st)
 
 # Open prelude.ys: from memory, or ask for it. Returns [st fx].
 defn ed-ci-open-prelude(st):
@@ -288,7 +283,6 @@ defn ed-ci-fix-edits(st ui in):
 defn ed-ci-goto-file(st path line & [at]):
   st =: assoc(st "goto-after" merge(hash-map("file" path "line" line) at))
   cond:
-    (path == ED-CI-PRELUDE): if(ed-code-dirty?(st) ed-code-open(st path) ed-ci-open-prelude(st))
     else: ed-code-open(st path)
 
 # Underlines under this file's problems in the shown rows of the area at r.
@@ -423,7 +417,7 @@ defn ed-ci-hint-name(st cur):
 # Ask about the name the cursor is at, when that changed. Returns [st fx].
 defn ed-ci-hint-ask(st ui):
   cur =: ed-ci-cursor(ui st)
-  name =: when((get(st "file") && not(get(st "opening")) && not(ed-code-yarn-file?(st))) ed-ci-hint-name(st cur))
+  name =: when((get(st "file") && not(get(st "opening")) && ed-code-ys-file?(st)) ed-ci-hint-name(st cur))
   ln =: first(ed-ci-line-of(get(st "text" "") cur))
   k =: vector(get(st "file") name)
   cond:
@@ -457,7 +451,7 @@ defn ed-ci-def-ask(st ui):
   t =: get(st "text" "")
   w =: ed-ci-word-at(t cur)
   # A number is not a name: nothing to go to.
-  name =: when(((w.1 > w.0) && not(ed-code-yarn-file?(st)) && not(re-find(/^[0-9]/ subs(t w.0 w.1)))) subs(t w.0 w.1))
+  name =: when(((w.1 > w.0) && ed-code-ys-file?(st) && not(re-find(/^[0-9]/ subs(t w.0 w.1)))) subs(t w.0 w.1))
   if name:
     then: vector(assoc(st "def-from" vector(get(st "file") first(ed-ci-line-of(t cur)))) vector(ed-ci-req("code-def" "def-of" {"name" name "file" get(st "file") "line" first(ed-ci-line-of(t cur)) "files" ed-ci-files(st)})))
     else: vector(st [])

@@ -6,7 +6,8 @@ doc =::
   - {id: a, pos: [10, 20]}
 
 listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
-dlg =:: {fs: {code-dlg: {entries: [{name: intro.yarn, dir: false}, {name: notes.txt, dir: false}]}}}
+root =:: {fs: {"code-ls:": {entries: [{name: main.ys, dir: false}, {name: src, dir: true}, {name: .git, dir: true}, {name: notes.md, dir: false}, {name: dialogue, dir: true}]}}}
+dlg =:: {fs: {"code-ls:dialogue/": {entries: [{name: intro.yarn, dir: false}, {name: art.png, dir: false, size: 120}]}}}
 src =:: {fs: {code-src: {entries: [{name: 20-b.ys, dir: false}, {name: 10-a.ys, dir: false}, {name: notes.txt, dir: false}, {name: old, dir: true}]}}}
 
 texts =::
@@ -23,9 +24,12 @@ s2 =: test-step(s1 {"fs" {"open" {"data" doc}}})
 code =: assoc(s2 "tool" "code")
 asks =: fs-of(test-effects(code {}) "list")
 c1 =: test-update(test-step(code {}) src)
-y1 =: test-update(test-step(test-step(code {}) dlg) src)
-y2 =: test-step(y1.0 {"fs" {"code-open" {"text" "x"}}})
+y1 =: test-step(test-step(code {}) root)
+tree1 =: ed-code-nodes(get-in(y1 ["tools" "code" "tree"]) "")
+y2 =: test-step(y1 {"fs" {"code-open" {"text" "x"}}})
 yarn-st =: ed-code-open(get-in(y2 ["tools" "code"]) "dialogue/intro.yarn")
+dlg-st =: get-in(test-step(assoc-in(y1 ["tools" "code" "ls"] {"dialogue/" true}) dlg) ["tools" "code"])
+bin =: ed-code-open(dlg-st "dialogue/art.png")
 c2 =: test-step(c1.0 {"fs" {"code-open" {"text" texts.v1}}})
 st2 =: get-in(c2 ["tools" "code"])
 typed =: assoc-in(c2 ["tools" "code" "text"] texts.v2)
@@ -33,6 +37,11 @@ save =: test-update(typed {"pressed" ["s"] "keys" ["ctrl"]})
 saved-u =: test-update(save.0 {"fs" {"code-save" {}}})
 saved =: saved-u.0
 switch =: ed-code-open(get-in(typed ["tools" "code"]) "src/10-a.ys")
+# Tabs: main.ys edited, then src/10-a.ys opened beside it.
+t-a =: ed-code-on-open(assoc(get-in(typed ["tools" "code"]) "opening" "src/10-a.ys") {"fs" {"code-open" {"text" "a"}}})
+t-back =: ed-code-open(t-a "main.ys")
+t-close1 =: ed-code-close(t-back.0 "main.ys")
+t-close2 =: ed-code-close(t-close1.0 "main.ys")
 err =: test-step(c2 {"games" {"game" {"status" "error" "error" "main.ys line 2 - oops"}}})
 lay =: ed-lay(code)
 # Typing f or Home in the code doesn't move the view (F / Home are the view's).
@@ -48,9 +57,13 @@ fmt-late =: test-step(assoc-in(fmt-ask.0 ["tools" "code" "text"] "typed") {"fs" 
 fmt-err =: test-step(fmt-ask.0 {"fs" {"code-fmt" {"error" "not formatted - no"}}})
 
 =>: check(
-  expect("asks for dialogue/ and src/ when the tool opens" map(\(get(_ "path")) asks) ["dialogue" "src"])
-  expect("dialogue/*.yarn after the code" get-in(y1.0 ["tools" "code"  "files"]) ["main.ys" "src/10-a.ys" "src/20-b.ys" "dialogue/intro.yarn"])
+  expect("asks for src/ and the game's folder when the tool opens" map(\(get(_ "path")) asks) ["src" ""])
+  expect("the tree has folders first and no dot files" map(\(get(_ "id")) tree1) ["dialogue/" "src/" "main.ys" "notes.md"])
+  expect("a folder not listed yet can be opened" get(first(tree1) "children") [{"id" "dialogue/..." "label" "..."}])
   expect("opens a .yarn file as text" map(\(get(_ "path")) second(yarn-st)) ["dialogue/intro.yarn"])
+  expect("a listed folder's files" map(\(get(_ "id")) get(first(ed-code-nodes(get(dlg-st "tree") "")) "children")) ["dialogue/art.png" "dialogue/intro.yarn"])
+  expect("a binary file isn't read, it is shown" [second(bin) get(first(bin) "file") clojure::string/includes?(get(first(bin) "text") "120 bytes")] [[] "dialogue/art.png" true])
+  expect("colours by extension" map(\(get(ed-code-opts(_) "syntax")) ["a.ys" "b.yaml" "c.md" "d.yarn" "e.txt"]) ["ys" "yaml" "md" nil nil])
   expect("main.ys first, then src/*.ys in load order" get-in(c1.0 ["tools" "code" "files"]) ["main.ys" "src/10-a.ys" "src/20-b.ys"])
   expect("opens main.ys" map(\(get(_ "path")) fs-of(c1.1 "read")) ["main.ys"])
   expect("shows it" get(st2 "file") "main.ys")
@@ -59,7 +72,13 @@ fmt-err =: test-step(fmt-ask.0 {"fs" {"code-fmt" {"error" "not formatted - no"}}
   expect("and not the scene" count(fs-of(save.1 "write")) 1)
   expect("clean once saved" ed-code-dirty?(get-in(saved ["tools" "code"])) false)
   expect("a paused game restarts with the new code" keep(\(get(_ "game")) saved-u.1) ["restart" "step"])
-  expect("no switching away from unsaved code" switch.1 [])
+  expect("switching away from unsaved code reads the other file" map(\(get(_ "path")) switch.1) ["src/10-a.ys"])
+  expect("both files have tabs" get(t-a "tabs") ["main.ys" "src/10-a.ys"])
+  expect("the edited one keeps its text" get-in(t-a ["bufs" "main.ys" "text"]) texts.v2)
+  expect("and is unsaved" ed-code-dirty-files(t-a) [["main.ys" texts.v2]])
+  expect("its tab comes back without a read" [get(t-back.0 "file") get(t-back.0 "text") t-back.1] ["main.ys" texts.v2 []])
+  expect("closing an unsaved tab asks once" [get(t-close1.0 "tabs") get(t-close1.0 "close-armed")] [["main.ys" "src/10-a.ys"] "main.ys"])
+  expect("then closes it, showing the next" [get(t-close2.0 "tabs") get(t-close2.0 "file") get(t-close2.0 "text")] [["src/10-a.ys"] "src/10-a.ys" "a"])
   expect("the game's error is kept for the panel" get-in(err ["tools" "code" "err"]) "main.ys line 2 - oops")
   expect("the view gets the top" (lay.view.3 < ed-layout(1200 720).view.3) true)
   expect("f and Home in the code leave the view" typed-f.cam c2.cam)

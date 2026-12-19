@@ -515,7 +515,7 @@ duplicates (the copy is numbered: `coin` gives `coin2`, `coin2` gives
 resets the view. While playing, only ctrl+s works: the other keys go to the
 game and leave the scene alone.
 
-Closing the window with unsaved work (the scene, the Code tool's file, the
+Closing the window with unsaved work (the scene, the Code tool's files, the
 open prefab, the regions being sliced) asks first: **Save** writes them all and closes, **Discard**
 closes without saving, **Cancel** (or escape) keeps editing. In the browser,
 leaving or reloading the page with unsaved work shows the browser's own
@@ -797,16 +797,23 @@ Timeline panel shows that effect's cues in place of a clip ([VFX](vfx.md)):
 
 ## Code
 
-Pick **code** in the toolbar to edit the game's YAMLScript: `main.ys` and
-`src/*.ys`. The view keeps the top of the window and the code takes the rest,
+Pick **code** in the toolbar to edit the game's files: its YAMLScript
+(`main.ys`, `src/*.ys`) and any other text file (scenes, data, Yarn scripts,
+notes). The view keeps the top of the window and the code takes the rest,
 in a mono text area with line numbers (shift+wheel scrolls long lines
 sideways). ctrl+z / ctrl+shift+z undo and redo in the code (not in the
 scene), tab and shift+tab indent and outdent selected lines, ctrl+/
 comments lines out or back in (`#`, `//` in Yarn scripts), and the bracket
-at the cursor and its match are boxed. YS code is coloured (comments,
-strings, numbers, keys, keywords, the names being defined), in colours that
-follow the light or dark theme. The right panel lists the files (switching asks you to
-save first); **Save code** or ctrl+s writes the file shown (in this tool,
+at the cursor and its match are boxed. YS, YAML (and JSON) and Markdown
+are coloured (comments, strings, numbers, keys, keywords, the names being
+defined), in colours that follow the light or dark theme; Markdown and
+`.txt` files wrap. The Files tab is the game's folder as a tree (folders
+open with their arrow; dot files are left out): picking a file opens it in
+a tab along the top of the code. Each tab keeps its own unsaved text,
+cursor and undo, and `*` marks one with unsaved changes; its × closes it
+(a tab with unsaved changes asks you to click it again). A binary file
+(an image, a sound, a font) opens as a note instead of text, with the
+picture of an image under `assets/`. **Save code** or ctrl+s writes the file shown (in this tool,
 ctrl+s saves the code, not the scene). The game then reloads it: while it
 plays it keeps its state, as under `gay run`; in edit mode it starts
 again from the scene with the new code. A YS error in the saved code shows
@@ -853,8 +860,8 @@ prelude and clojure.core define:
 - **Go to definition**: ctrl+click a name, or put the cursor on it and press
   mod+b. A local or a name in another file of the game opens there; a
   prelude function opens `prelude.ys`, the engine's prelude, read only.
-  alt+left goes back. As with picking a file, going to another one asks you
-  to save first.
+  alt+left goes back. Going to another file opens it in its tab; the file
+  you left keeps its unsaved text in its own.
 
 In the browser this works under `serve.py`. On a static host the saves stay
 in the tab, and the game keeps running the code it was served.
@@ -1240,7 +1247,7 @@ name order before `main.ys`:
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
 | `53-assets-terrain.ys` | The Assets tool's terrain setup (and the `terrain-bits` command's helpers). |
 | `53-assets-override.ys` | The Assets tool's Override: a package's file copied into the game and mapped in config()'s `assets: override:`. |
-| `54-code.ys` | The Code tool: the game's YAMLScript, saved and hot reloaded. |
+| `54-code.ys` | The Code tool: the game's files in tabs (YAMLScript saved and hot reloaded), and its file tree. |
 | `55-code-intel.ys` | The Code tool's problems, completions, signatures and go to definition (and the `lint`, `def-of` and `complete` commands' requests). |
 | `56-input.ys` | The Input tool: `input.yaml`'s actions and keys (and the `input-*`, `bind` and `unbind` commands). |
 | `57-debug.ys` | The Code tool's Debug and Profile tabs (and the `debug` and `profile` commands). |
