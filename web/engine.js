@@ -2017,10 +2017,10 @@ export class Game {
     const code = reqs.some((r, i) => r.fs === 'write' && /\.ys$/.test(String(r.path))
       && !input.fs?.[ids[i]]?.error);
     if (code && this.hosts.used) this.hosts.sourcesChanged();
-    // An asset written (the editor sliced a sheet): the renderer loads
-    // sprites and atlases again, as the desktop's renderer forgets them.
-    const assets = reqs.some((r, i) => ['write', 'rename', 'delete'].includes(r.fs)
-      && [r.path, r.to].some((p) => typeof p === 'string' && p.startsWith('assets/'))
+    // An asset written (the editor sliced a sheet), its own or a hosted game's (play/assets/): the
+    // renderer loads sprites and atlases again, as the desktop's renderer forgets them.
+    const assets = reqs.some((r, i) => ['write', 'rename', 'delete', 'copy'].includes(r.fs)
+      && [r.path, r.to].some((p) => typeof p === 'string' && /(^|\/)assets\//.test(p))
       && !input.fs?.[ids[i]]?.error);
     if (assets) this.assetsChanged();
   }

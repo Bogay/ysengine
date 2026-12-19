@@ -1,0 +1,395 @@
+!ys-0
+
+# ---- pixel: a small pixel art editor, as a ui widget ----
+# docs/plugins/pixel.md. A picture is a map (a "doc") the game keeps in its
+# state: its size, a palette of up to 16 colours (0 is clear), one or more
+# frames of cells, and what the editor is doing (the tool, the ink, its
+# undo). pixel-editor draws it with tools, the palette, the frames and an
+# animated preview, and gives the changed doc back as the widget's value:
+#   ui =: pixel-editor(ui "art" [20 20 560 420] s.art)
+#   art =: ui-value(ui "art" s.art)
+# Its frames side by side are one canvas image, pixel-sheet(id), that
+# sprites can draw while it is open (a region per frame) and that
+# pixel-save writes as a PNG; pixel-data is the doc as a file keeps it
+# (frames as rows of hex digits), and pixel-from-data reads one back.
+
+PIXEL-PALETTE =:: ['#00000000', '#1b1c2a', '#5b2a46', '#2b4a7a', '#2f7d4a', '#8a4b2a', '#626a7a', '#c8ccd8', '#f0605a', '#f5a33b', '#f4e45a', '#5ad05a', '#4ab0f0', '#8a6ad8', '#f08ac0', '#ffffff']
+PIXEL-DIGITS =: "0123456789abcdef"
+PIXEL-DIGIT-OF =: zipmap(map(str PIXEL-DIGITS) range(16))
+PIXEL-UNDO =: 50
+PIXEL-MAX-FRAMES =: 16
+PIXEL-MAX-SIDE =: 64
+PIXEL-TOOLS =:: [[pen, Pen, p], [erase, Erase, e], [fill, Fill, f], [pick, Pick, i]]
+PIXEL-CHECK =:: ['#3a3e4e', '#2c2f3c']
+# The picked tool's button.
+PIXEL-ON =: "#3f5d9a"
+
+# A clear picture w x h (each 1 to 64) with one frame. opts may give a
+# "palette" (up to 16 colours, the first one clear) and "fps" (the
+# preview's speed, default 8).
+defn pixel-new:
+  (w h): pixel-new(w h {})
+  (w h opts):
+    w =: clamp(int(w) 1 PIXEL-MAX-SIDE)
+    h =: clamp(int(h) 1 PIXEL-MAX-SIDE)
+    pal =: vec(take(16 get(opts "palette" PIXEL-PALETTE)))
+    =>: hash-map("size" vector(w h) "palette" pal "frames" vector(vec(repeat((w * h) 0)))
+      "frame" 0 "ink" min(1 (count(pal) - 1)) "tool" "pen" "fps" get(opts "fps" 8) "undo" [] "redo" [] "v" 0)
+
+defn pixel-w(doc): first(get(doc "size"))
+defn pixel-h(doc): second(get(doc "size"))
+
+# The doc as a file keeps it: {"size" "fps" "palette" "frames"}, each
+# frame a list of rows, one hex digit (a palette index) per pixel.
+defn pixel-data(doc):
+  w =: pixel-w(doc)
+  =>: hash-map("size" get(doc "size") "fps" get(doc "fps" 8) "palette" get(doc "palette")
+    "frames" mapv(\(pixel-impl-rows(_ w)) get(doc "frames")))
+
+defn pixel-impl-digit(c): subs(PIXEL-DIGITS c (c + 1))
+
+defn pixel-impl-rows(cells w): mapv(\(apply(str map(pixel-impl-digit _))) partition(w cells))
+
+# A doc from pixel-data's map (a file read back). Missing or odd parts
+# come out as a clear 16 x 16 picture would have them.
+defn pixel-from-data(data):
+  sz =: get(data "size")
+  ok =: sequential?(sz) && (count(sz) == 2) && every?(number? sz)
+  w =: if(ok clamp(int(first(sz)) 1 PIXEL-MAX-SIDE) 16)
+  h =: if(ok clamp(int(second(sz)) 1 PIXEL-MAX-SIDE) 16)
+  pal =: get(data "palette")
+  pal =: if((sequential?(pal) && seq(pal) && every?(string? pal)) vec(take(16 pal)) PIXEL-PALETTE)
+  fs =: get(data "frames")
+  fs =: if((sequential?(fs) && seq(fs)) vec(take(PIXEL-MAX-FRAMES fs)) [[]])
+  fps =: get(data "fps")
+  doc =: pixel-new(w h hash-map("palette" pal "fps" if(number?(fps) fps 8)))
+  =>: assoc(doc "frames" mapv(\(pixel-impl-cells(_ w h count(pal))) fs))
+
+defn pixel-impl-cells(rows w h n):
+  rows =: if(sequential?(rows) vec(rows) [])
+  vec:
+    for [j range(h) i range(w)]:
+      row =: str(get(rows j ""))
+      d =: if((i < count(row)) get(PIXEL-DIGIT-OF clojure::string/lower-case(subs(row i (i + 1))) 0) 0)
+      =>: if((d < n) d 0)
+
+# The canvas images of a pixel-editor id, drawn while it is: its frames
+# side by side (what pixel-save writes), and frame k alone.
+defn pixel-sheet(id): str("pixel-" id)
+defn pixel-frame-image(id k): str("pixel-" id "-" k)
+
+# The fs effect that writes the sheet to path as a PNG (frames side by
+# side, each pixel-w wide). The sheet is drawn while the editor is.
+defn pixel-save(fx-id path id): fs-write-canvas(fx-id path pixel-sheet(id))
+
+# Where a picture is kept beside its PNG: <name>.pixel.yaml.
+PIXEL-EXT =: ".pixel.yaml"
+
+# Every file of picture name in folder dir, as fs effects with ids
+# <fx-id>-png, -yaml and -atlas: the PNG (pixel-save), the picture to open
+# again (pixel-data as YAML) and, with more than one frame, an atlas naming
+# them <name>-1, <name>-2 ... for a sprite's region. id is the
+# pixel-editor's, which must be drawn that frame.
+defn pixel-files(fx-id dir name id doc):
+  path =: str(dir "/" name)
+  fx =: vector(pixel-save(str(fx-id "-png") str(path ".png") id)
+    fs-write-yaml(str(fx-id "-yaml") str(path PIXEL-EXT) pixel-data(doc)))
+  =>: if((count(get(doc "frames")) > 1) conj(fx fs-write-json(str(fx-id "-atlas") str(path ".atlas.json") pixel-atlas(doc name))) fx)
+
+# {"regions" {"<name>-1" [x y w h] ...}}: the frames in the PNG.
+defn pixel-atlas(doc name):
+  w =: pixel-w(doc)
+  n =: count(get(doc "frames"))
+  =>: hash-map("regions" zipmap(map(\(str(name "-" (_ + 1))) range(n)) map(\(vector((_ * w) 0 w pixel-h(doc))) range(n))))
+
+# The pictures among file names (an fs-list's): the names of the
+# <name>.pixel.yaml ones, sorted.
+defn pixel-pictures(names):
+  ps =: filterv(\(clojure::string/ends-with?(_ PIXEL-EXT)) names)
+  =>: sort(mapv(\(subs(_ 0 (count(_) - count(PIXEL-EXT)))) ps))
+
+# A name a file can have: letters, digits, - and _ (else "sprite").
+defn pixel-clean-name(name):
+  n =: clojure::string/replace(str(name) /[^A-Za-z0-9_-]/ "")
+  =>: if(seq(n) n "sprite")
+
+# ---- changing a doc (each change bumps "v", so the sheet is drawn again)
+
+defn pixel-impl-frames(doc fs): merge(doc hash-map("frames" fs "v" (get(doc "v" 0) + 1)))
+
+# Remember the frames before a change, for undo.
+defn pixel-impl-push(doc):
+  u =: conj(get(doc "undo" []) vector(get(doc "frames") get(doc "frame")))
+  merge doc:
+    hash-map("undo" vec(take-last(PIXEL-UNDO u)) "redo" [])
+
+defn pixel-undo(doc):
+  u =: get(doc "undo" [])
+  if seq(u):
+    then:
+      step =: peek(u)
+      doc =: merge(doc hash-map("undo" pop(u) "redo" conj(get(doc "redo" []) vector(get(doc "frames") get(doc "frame"))) "frame" second(step)))
+      =>: pixel-impl-frames(doc first(step))
+    else: doc
+
+defn pixel-redo(doc):
+  r =: get(doc "redo" [])
+  if seq(r):
+    then:
+      step =: peek(r)
+      doc =: merge(doc hash-map("redo" pop(r) "undo" conj(get(doc "undo" []) vector(get(doc "frames") get(doc "frame"))) "frame" second(step)))
+      =>: pixel-impl-frames(doc first(step))
+    else: doc
+
+defn pixel-can-undo?(doc): boolean(seq(get(doc "undo")))
+defn pixel-can-redo?(doc): boolean(seq(get(doc "redo")))
+
+defn pixel-cells(doc): nth(get(doc "frames") get(doc "frame" 0))
+
+# Set cells ks of the current frame to colour c.
+defn pixel-impl-paint(doc ks c):
+  f =: get(doc "frame" 0)
+  cells =: reduce(\(assoc(_1 _2 c)) pixel-cells(doc) ks)
+  =>: pixel-impl-frames(doc assoc(get(doc "frames") f cells))
+
+# The cells from a to b (cell indexes) in a line, so a fast stroke has no gaps.
+defn pixel-impl-line(doc a b):
+  w =: pixel-w(doc)
+  ax =: rem(a w)
+  ay =: quot(a w)
+  dx =: rem(b w) - ax
+  dy =: quot(b w) - ay
+  n =: max(abs(dx) abs(dy))
+  if (n == 0):
+    then: vector(b)
+    else: mapv(\(((ay + clojure::math/round(double(((dy * _) / n)))) * w) + (ax + clojure::math/round(double(((dx * _) / n))))) range(n + 1))
+
+# The cells of k's colour joined to it (4 ways), for Fill.
+defn pixel-impl-region(doc k):
+  w =: pixel-w(doc)
+  h =: pixel-h(doc)
+  cells =: pixel-cells(doc)
+  c =: nth(cells k)
+  loop [todo vector(k) seen hash-set(k)]:
+    if empty?(todo):
+      then: seen
+      else:
+        q =: peek(todo)
+        x =: rem(q w)
+        y =: quot(q w)
+        nb =: filterv(\(not(contains?(seen _)) && (nth(cells _) == c))
+          keep(identity vector(when((x > 0) (q - 1)) when((x < (w - 1)) (q + 1)) when((y > 0) (q - w)) when((y < (h - 1)) (q + w)))))
+        recur: into(pop(todo) nb) into(seen nb)
+
+defn pixel-fill(doc k): pixel-impl-paint(doc vec(pixel-impl-region(doc k)) get(doc "ink"))
+
+# Frames: add (a copy of the current one, after it), remove, move to.
+defn pixel-add-frame(doc):
+  fs =: get(doc "frames")
+  f =: get(doc "frame" 0)
+  if (count(fs) >= PIXEL-MAX-FRAMES):
+    then: doc
+    else:
+      fs2 =: vec(concat(subvec(fs 0 (f + 1)) vector(nth(fs f)) subvec(fs (f + 1))))
+      =>: assoc(pixel-impl-frames(pixel-impl-push(doc) fs2) "frame" (f + 1))
+
+defn pixel-remove-frame(doc):
+  fs =: get(doc "frames")
+  f =: get(doc "frame" 0)
+  if (count(fs) <= 1):
+    then: doc
+    else:
+      fs2 =: vec(concat(subvec(fs 0 f) subvec(fs (f + 1))))
+      =>: assoc(pixel-impl-frames(pixel-impl-push(doc) fs2) "frame" min(f (count(fs2) - 1)))
+
+defn pixel-go-frame(doc k): assoc(doc "frame" mod(k count(get(doc "frames"))))
+
+# ---- drawing
+
+# The canvases: one per frame (pixel-frame-image), then the sheet of them
+# side by side, made again only when the frames change (doc "v"); kept in
+# the doc under "sheet".
+defn pixel-impl-sheet(doc id):
+  if (get-in(doc ["sheet" "v"]) == get(doc "v")):
+    then: doc
+    else:
+      w =: pixel-w(doc)
+      h =: pixel-h(doc)
+      pal =: get(doc "palette")
+      fs =: get(doc "frames")
+      frame =: \(pixel-impl-frame-canvas(pixel-frame-image(id _1) w h pal _2))
+      parts =: map-indexed(frame fs)
+      sheet =: hash-map("canvas" pixel-sheet(id) "size" vector((w * count(fs)) h)
+        "draw" mapv(\(hash-map("sprite" pixel-frame-image(id _) "x" (_ * w) "y" 0)) range(count(fs))))
+      =>: assoc(doc "sheet" hash-map("v" get(doc "v") "cmds" conj(vec(parts) sheet)))
+
+defn pixel-impl-frame-canvas(name w h pal cells):
+  ks =: filterv(\(nth(cells _) > 0) range(w * h))
+  =>: hash-map("canvas" name "size" vector(w h)
+    "draw" vector(hash-map("rects" vec(mapcat(\(vector(rem(_ w) quot(_ w) 1 1)) ks)) "colors" mapv(\(get(pal nth(cells _) "#ff00ff")) ks))))
+
+# The checks behind clear pixels, as one canvas per size.
+defn pixel-impl-checker(w h):
+  ks =: filterv(\(odd?((rem(_ w) + quot(_ w)))) range(w * h))
+  =>: hash-map("canvas" str("pixel-check-" w "x" h) "size" vector(w h) "background" first(PIXEL-CHECK)
+    "draw" vector(hash-map("rects" vec(mapcat(\(vector(rem(_ w) quot(_ w) 1 1)) ks)) "color" second(PIXEL-CHECK))))
+
+# Where the parts go in r: "bar" (tools and frames), "canvas" (the picture,
+# whole cells), "cell" (its pixel size), "palette" and "preview".
+defn pixel-layout(r doc):
+  w =: pixel-w(doc)
+  h =: pixel-h(doc)
+  side =: 72
+  area =: vector(r.0 (r.1 + 40) max(1 ((r.2 - side) - 12)) max(1 (r.3 - 40)))
+  cell =: max(1 int(min((area.2 / w) (area.3 / h))))
+  cw =: cell * w
+  ch =: cell * h
+  =>: hash-map("bar" vector(r.0 r.1 r.2 32) "cell" cell
+    "canvas" vector((area.0 + quot((area.2 - cw) 2)) (area.1 + quot((area.3 - ch) 2)) cw ch)
+    "palette" vector(((r.0 + r.2) - side) (r.1 + 40) side 256)
+    "preview" vector(((r.0 + r.2) - side) (r.1 + 304) side side))
+
+# The widget. opts: "keys" (default true: p e f i pick a tool, ctrl+z and
+# ctrl+shift+z or ctrl+y undo and redo, while the mouse is over it and no
+# text field has the keys; false leaves them to the game, which can call
+# pixel-undo / pixel-redo itself).
+defn pixel-editor:
+  (ui id r doc): pixel-editor(ui id r doc {})
+  (ui id r doc opts):
+    doc0 =: doc
+    lay =: pixel-layout(r doc)
+    rb =: pixel-impl-bar(ui id lay.bar doc)
+    ui =: rb.0
+    doc =: rb.1
+    rp =: pixel-impl-palette(ui id lay.palette doc)
+    ui =: rp.0
+    doc =: rp.1
+    rc =: pixel-impl-canvas(ui id lay doc)
+    ui =: rc.0
+    doc =: pixel-impl-keys(ui r rc.1 opts)
+    doc =: pixel-impl-sheet(doc id)
+    ui =: pixel-impl-draw(ui id lay doc)
+    ui =: ui-impl-set(ui id doc)
+    if pixel-impl-changed?(doc0 doc):
+      then: ui-impl-emit(ui id "change" doc)
+      else: ui
+
+# Did the picture, its frame, the ink, the tool or a stroke change?
+defn pixel-impl-changed?(a b):
+  not: every?(\(get(a _) == get(b _)) ["v" "frame" "ink" "tool" "last"])
+
+# Tools, undo and redo, and the frames, in a row.
+defn pixel-impl-bar(ui id r doc):
+  tool =: get(doc "tool")
+  step =: \(vector((r.0 + _) r.1 50 r.3))
+  ui =:
+    reduce _ ui range(count(PIXEL-TOOLS)):
+      fn(u k):
+        t =: nth(PIXEL-TOOLS k)
+        =>: ui-button(u str(id "/" first(t)) step((k * 54)) second(t) if((tool == first(t)) {"color" PIXEL-ON} {}))
+  ui =: ui-button(ui str(id "/undo") step(228) "Undo" if(pixel-can-undo?(doc) {} {"disabled" true}))
+  ui =: ui-button(ui str(id "/redo") step(282) "Redo" if(pixel-can-redo?(doc) {} {"disabled" true}))
+  n =: count(get(doc "frames"))
+  fx =: r.0 + 348
+  ui =: ui-button(ui str(id "/prev") vector(fx r.1 28 r.3) "<")
+  ui =: ui-label(ui str((get(doc "frame") + 1) "/" n) (fx + 52) (r.1 + 6) {"align" "center"})
+  ui =: ui-button(ui str(id "/next") vector((fx + 76) r.1 28 r.3) ">")
+  ui =: ui-button(ui str(id "/add") vector((fx + 110) r.1 28 r.3) "+" if((n < PIXEL-MAX-FRAMES) {} {"disabled" true}))
+  ui =: ui-button(ui str(id "/remove") vector((fx + 142) r.1 28 r.3) "-" if((n > 1) {} {"disabled" true}))
+  picked =: first(filter(\(ui-clicked?(ui str(id "/" first(_)))) PIXEL-TOOLS))
+  doc =: if(picked assoc(doc "tool" first(picked)) doc)
+  f =: get(doc "frame")
+  doc =:
+    cond:
+      ui-clicked?(ui str(id "/undo")): pixel-undo(doc)
+      ui-clicked?(ui str(id "/redo")): pixel-redo(doc)
+      ui-clicked?(ui str(id "/prev")): pixel-go-frame(doc (f - 1))
+      ui-clicked?(ui str(id "/next")): pixel-go-frame(doc (f + 1))
+      ui-clicked?(ui str(id "/add")): pixel-add-frame(doc)
+      ui-clicked?(ui str(id "/remove")): pixel-remove-frame(doc)
+      else: doc
+  =>: vector(ui doc)
+
+# The palette: two columns of swatches; a click picks the ink (and Pen,
+# after Erase or Pick).
+defn pixel-impl-palette(ui id r doc):
+  pal =: get(doc "palette")
+  reduce _ vector(ui doc) range(count(pal)):
+    fn(acc k):
+      u d =: acc
+      sw =: vector((r.0 + (rem(k 2) * 36)) (r.1 + (quot(k 2) * 32)) 32 28)
+      res =: ui-impl-widget(u str(id "/ink-" k) "button" sw {})
+      u =: res.0
+      ink =: (get(d "ink") == k)
+      u =: ui-impl-draw(u ui-impl-rect(sw first(PIXEL-CHECK)) ui-impl-rect(ui-inset(sw 2) nth(pal k)))
+      u =: if(ink ui-impl-draw(u hash-map("rect" sw "color" ui-impl-color(u "accent") "fill" false "line" 2)) u)
+      u =: ui-impl-focus-ring(u sw res.1)
+      picked =: get(res.1 "click") || (get(res.1 "keys") && ui-impl-hit?(u "confirm"))
+      tool =: get(d "tool")
+      =>: vector(u if(picked merge(d hash-map("ink" k "tool" if(contains?(set(["erase" "pick"]) tool) "pen" tool))) d))
+
+# Painting: a press starts a stroke (one undo step), a drag goes on with
+# it; Fill and Pick act on the press.
+defn pixel-impl-canvas(ui id lay doc):
+  c =: lay.canvas
+  cell =: lay.cell
+  res =: ui-impl-widget(ui str(id "/canvas") "pixel" c {})
+  ui =: res.0
+  w =: res.1
+  m =: ui-impl-mouse(ui)
+  mx =: get(m "x")
+  my =: get(m "y")
+  inside =: ui-impl-inside?(c mx my)
+  k =: when(inside ((int(((my - c.1) / cell)) * pixel-w(doc)) + int(((mx - c.0) / cell))))
+  pressed =: get(w "over") && get(m "pressed")
+  tool =: get(doc "tool")
+  ink =: if((tool == "erase") 0 get(doc "ink"))
+  ui =: if(get(w "over") ui-cursor(ui "crosshair") ui)
+  doc =:
+    cond:
+      (pressed && k && (tool == "pick")): merge(doc hash-map("ink" nth(pixel-cells(doc) k) "tool" "pen"))
+      (pressed && k && (tool == "fill")): pixel-fill(pixel-impl-push(doc) k)
+      (pressed && k): assoc(pixel-impl-paint(pixel-impl-push(doc) [k] ink) "last" k)
+      (get(w "held") && k && get(doc "last") && contains?(set(["pen" "erase"]) tool)):
+        assoc(pixel-impl-paint(doc pixel-impl-line(doc get(doc "last") k) ink) "last" k)
+      get(w "held"): doc
+      else: dissoc(doc "last")
+  =>: vector(ui assoc(doc "hover" k))
+
+defn pixel-impl-keys(ui r doc opts):
+  in =: ui-impl-in(ui)
+  p =: get(in "pressed" {})
+  held =: get(in "keys" {})
+  m =: ui-impl-mouse(ui)
+  ctl =: get(held "ctrl") || get(held "meta")
+  on =: (get(opts "keys") != false) && not(ui-typing?(ui)) && ui-impl-inside?(r get(m "x") get(m "y"))
+  t =: when((on && not(ctl)) first(filter(\(get(p nth(_ 2))) PIXEL-TOOLS)))
+  cond:
+    not(on): doc
+    t: assoc(doc "tool" first(t))
+    (ctl && (get(p "y") || (get(p "z") && get(held "shift")))): pixel-redo(doc)
+    (ctl && get(p "z")): pixel-undo(doc)
+    else: doc
+
+defn pixel-impl-draw(ui id lay doc):
+  c =: lay.canvas
+  cell =: lay.cell
+  w =: pixel-w(doc)
+  h =: pixel-h(doc)
+  check =: pixel-impl-checker(w h)
+  pv =: lay.preview
+  n =: count(get(doc "frames"))
+  shown =: mod(int((get(ui "t" 0) * get(doc "fps" 8))) n)
+  k =: get(doc "hover")
+  hover =: when(k vector((c.0 + (rem(k w) * cell)) (c.1 + (quot(k w) * cell)) cell cell))
+  ps =: min((pv.2 / w) (pv.3 / h))
+  ui =: apply(ui-impl-draw ui check get-in(doc ["sheet" "cmds"]))
+  ui =: ui-impl-draw(ui
+    hash-map("sprite" get(check "canvas") "x" c.0 "y" c.1 "w" c.2 "h" c.3)
+    hash-map("sprite" pixel-frame-image(id get(doc "frame")) "x" c.0 "y" c.1 "w" c.2 "h" c.3)
+    hash-map("rect" vector((c.0 - 1) (c.1 - 1) (c.2 + 2) (c.3 + 2)) "color" ui-impl-color(ui "dim") "fill" false "line" 1)
+    hash-map("sprite" get(check "canvas") "x" pv.0 "y" pv.1 "w" (w * ps) "h" (h * ps))
+    hash-map("sprite" pixel-frame-image(id shown) "x" pv.0 "y" pv.1 "w" (w * ps) "h" (h * ps)))
+  if hover:
+    then: ui-impl-draw(ui hash-map("rect" hover "color" "#ffffff" "fill" false "line" 1))
+    else: ui

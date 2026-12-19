@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Pixel art in the sketch and the editor (studio PR 10).** A new built-in plugin, `pixel`
+  (`requires: [pixel]`, [docs/plugins/pixel.md](docs/plugins/pixel.md)): a pixel art editor as a ui
+  widget (Pen, Erase, Fill, Pick, a 16-colour palette, frames with a preview, undo) that saves PNG
+  sprite sheets with an atlas and keeps the picture as `<name>.pixel.yaml`. The sketch's **Draw** and
+  the editor's new **Pixel art** tool use it. A file written into a hosted game's `assets/` (the
+  sketch's `play/assets/`, the edited game's) now shows in that game at once, on the desktop and in
+  the browser, instead of after a restart.
+
 - **Assets in the sketch, and fs copy of a picked file (studio PR 9).** The sketch's **Assets**
   button adds an image or a sound you pick to the game's `assets/`, which the game then draws or
   plays by name; the browser keeps them with the code. Games can do the same: `fs` `copy` takes

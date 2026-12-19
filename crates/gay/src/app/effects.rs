@@ -211,6 +211,47 @@ pub(crate) fn answer_picks(game: &Game, gpu: Option<&mut gpu::Gpu>, logical: (u3
     };
 }
 
+/// The files a game wrote (paths in its folder, `root`) that the renderer may
+/// have loaded: its own `assets/...`, and those in a hosted game's
+/// `assets/` as that game's scoped names, so a picture written for a game
+/// in a viewport (the sketch's Draw, the editor's Pixel tool) shows instead
+/// of the old one, or of none.
+pub(crate) fn written_assets(hosts: &host::Hosts, root: &std::path::Path, written: &[String]) -> Vec<String> {
+    let dirs: Vec<(String, std::path::PathBuf)> = hosts.dirs().map(|(id, d)| (id.clone(), d.clone())).collect();
+    written_into(&dirs, root, written)
+}
+
+/// written_assets over hosted games' (id, folder).
+fn written_into(dirs: &[(String, std::path::PathBuf)], root: &std::path::Path, written: &[String]) -> Vec<String> {
+    let real = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let dirs: Vec<(&String, std::path::PathBuf)> = dirs.iter().map(|(id, d)| (id, real(&d.join("assets")))).collect();
+    let mut out = Vec::new();
+    for p in written {
+        if p.starts_with("assets/") {
+            out.push(p.clone());
+        }
+        let full = real(&root.join(p));
+        for (id, assets) in &dirs {
+            if let Ok(rest) = full.strip_prefix(assets) {
+                out.push(format!("assets/{}{}", draw::scope_prefix(id), rest.to_string_lossy().replace('\\', "/")));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[test]
+fn writes_into_a_hosted_games_assets_name_its_sprites() {
+    let tmp = std::env::temp_dir().join(format!("gay-written-{}", std::process::id()));
+    std::fs::create_dir_all(tmp.join("play/assets")).unwrap();
+    std::fs::write(tmp.join("play/assets/hero.png"), b"x").unwrap();
+    let dirs = vec![("play".to_string(), tmp.join("play")), ("other".to_string(), tmp.join("other"))];
+    let got = written_into(&dirs, &tmp, &["play/assets/hero.png".into(), "assets/own.png".into(), "notes.txt".into()]);
+    assert_eq!(got, vec![format!("assets/{}hero.png", draw::scope_prefix("play")), "assets/own.png".to_string()]);
+    std::fs::remove_dir_all(&tmp).unwrap();
+}
+
 /// Before an update of a game that hosts games (src/host.rs): give the
 /// renderer their views, put input.games in the input (a replayed input
 /// keeps its own), and return where the view on screen shows each game.

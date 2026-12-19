@@ -271,7 +271,7 @@ impl Game {
             };
             for r in &reqs {
                 if fs.get(&crate::files::request_id(r)).is_some_and(|a| a.get("error").is_none()) {
-                    self.assets_written.extend(crate::files::written_paths(r).into_iter().filter(|p| p.starts_with("assets/")));
+                    self.assets_written.extend(crate::files::written_paths(r));
                 }
             }
             fs.extend(failed);

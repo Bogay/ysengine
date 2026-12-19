@@ -7,7 +7,7 @@ use super::*;
 
 mod args;
 mod editor;
-mod effects;
+pub(crate) mod effects;
 mod events;
 mod headless;
 mod netplay;

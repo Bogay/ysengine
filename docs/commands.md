@@ -119,7 +119,10 @@ the code to type again. The code is kept in the browser; **Share** puts it in th
 `main.ys` where you choose. **Assets** adds an image (`.png`) or a sound (`.wav`, `.ogg`, `.mp3`)
 you pick to the game's `assets/`, and the game uses it by name (`sprite: hero`,
 `{"sound" "zap"}`); a file of the same name is replaced. In the browser they are kept with the
-code (IndexedDB); on the desktop they go in `sketch/play/assets/`. It is a GAY Engine game itself (it hosts the game with its code in
+code (IndexedDB); on the desktop they go in `sketch/play/assets/`. **Draw** puts a pixel art editor
+where the code was (the [pixel plugin](plugins/pixel.md), as the editor's Pixel art tool): Save writes
+`assets/<name>.png` (the frames side by side, with an `.atlas.json` naming them `<name>-1` ...) and
+`<name>.pixel.yaml` to open again, and the game draws the new picture at once. It is a GAY Engine game itself (it hosts the game with its code in
 memory: [host](prelude/host.md)), so `gay run sketch` runs it on the desktop too, keeping the
 code in its save slot.
 
