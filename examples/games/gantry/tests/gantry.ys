@@ -1,0 +1,20 @@
+# Gantry tests: run with `gay test examples/games/gantry`. Movement needs
+# the physics world, which tests don't have: demo.jsonl plays the level
+# through (gay shot examples/games/gantry --input examples/games/gantry/demo.jsonl).
+
+s0 =: test-init(1)
+level =: get(get(engine-env "scenes") "level")
+idx =: \(first(keep-indexed(fn([i e] when((get(e "id") == _) i)) get(level "entities"))))
+# Saving the file with the lift's track moved: the lift follows the new one.
+moved =: test-edit-update(s0 {"scenes" {"level" assoc-in(level ["entities" idx("lift-track") "pos"] [210 300])}} {})
+
+=>: check(
+  expect("the movers are the entities with a track" movers(s0) ["crawler" "drone" "lift"])
+  near("the lift starts at its track's start" get(s0 "along") {"crawler" 0 "drone" 0 "lift" 0})
+  near("the lift's track is its path in the world" first(get(track(s0 "lift") "points")) [210 337])
+  truthy("an arc is longer than its chord" \(_ > 215) curve-length(track(s0 "lift")))
+  expect("the drone's loop is closed" closed-track?(s0 "drone") true)
+  near("open tracks go back and forth" ping-pong(130 100 false) 70)
+  near("closed ones go round" ping-pong(130 100 true) 30)
+  near("a live edit moves the track" first(get(track(moved.0 "lift") "points")) [210 300])
+  expect("the goal is not reached at the start" s0.won false))

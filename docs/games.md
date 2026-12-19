@@ -99,6 +99,11 @@
   a bridge of hinged planks under a pendulum, aims a ray at the mouse, drops crates and balls
   with a click and blasts them with a right click (an area query).
   `gay replay examples/games/tumble examples/games/tumble/demo.jsonl` plays a recording.
+- **`examples/games/gantry`**: a platformer level made only in the scene editor (`gay edit --cmd`), whose
+  lift, crawler and drone follow paths drawn with the [Path tool](editor.md#path-tool): an entity with
+  `props: {track: <path entity>, speed: n}` rides that path (`scene-curve`, `curve-at`), back and forth,
+  or round a closed one. Edit a path while it runs and the mover follows it.
+  `gay replay examples/games/gantry examples/games/gantry/demo.jsonl` plays the level through.
 - **`examples/games/rig`**: parent and child entities. A tank (a physics body) carries a turret that
   aims at the mouse, a muzzle that fires, wheels, a plow that pushes crates (a kinematic child
   body) and a name tag that follows without turning; click a gem to attach it to the turret,

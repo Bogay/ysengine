@@ -1,0 +1,3 @@
+# A fixed girder; size the body and look together (Scale resizes body).
+body: {type: fixed, shape: box, size: [96, 12]}
+look: {rect: [96, 12], color: '#7a8299'}
