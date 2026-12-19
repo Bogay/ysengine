@@ -109,8 +109,9 @@ in a frame are not on screen and can't be focused.
 - **ui-draw** adds your own draw commands between widgets, for panels or icons.
 
 Every widget's `opts` may also set `"disabled"` (drawn dim, ignores input and is
-skipped by the focus), `"font"` and `"size"` (over the theme), `"color"` (the fill)
-and `"pad"` (the text's inside margin, 8).
+skipped by the focus), `"font"` and `"size"` (over the theme), `"color"` (the fill),
+`"pad"` (the text's inside margin, 8) and `"nav"` (the widget the arrows go to,
+per side; see [Focus and keys](#focus-and-keys)).
 
 ## Reading what happened
 
@@ -135,18 +136,34 @@ outline. `ui-binds` names the keys, in the same form as `default-actions`:
 
 | Action | Keys | Does |
 |---|---|---|
-| `next` / `prev` | down / up, the d-pad, the left stick | move the focus to the next / previous widget, in call order, wrapping |
-| `left` / `right` | arrows, the d-pad, the left stick | move a slider, flip a toggle |
+| `next` / `prev` | down / up, the d-pad, the left stick | move the focus to the nearest widget below / above |
+| `left` / `right` | arrows, the d-pad, the left stick | move a slider, flip a toggle; on other widgets, move the focus left / right |
 | `confirm` | enter, space, `pad-a` | press a button, flip a toggle, choose in a menu |
 | `cancel` | escape, `pad-b` | close a popup menu, dropdown, colour picker or modal, drop a drag, stop typing a number |
 
-Tab moves the focus forward and shift-tab back, always. A focused menu keeps
-up / down for its rows, so tab leaves it (so do an open dropdown and a text area
-from [ui fields](ui-fields.md): any widget registered with the kind `"menu"`). With no focus, the first `next` focuses
-the first widget and the first `prev` the last one. Clicking a widget focuses it;
+The arrows (and the d-pad and left stick) move the focus by position: to the
+nearest widget in that direction, by the rects of the previous frame. A widget
+that overlaps the focused one across the move wins over a closer one off to
+the side. When nothing is that way, down / up go to the next / previous widget
+in call order, wrapping, and left / right leave the focus where it is. To pick
+a neighbour yourself, give a widget `"nav"` in its `opts`, for example
+`{"nav" {"down" "quit" "right" "volume"}}`: that side goes to the named widget
+while it is on screen and enabled (the rest still go by position).
+
+Widgets that use left / right themselves keep them while they have the focus:
+sliders, toggles, text and number fields, dropdowns, tabs, collapsing panels,
+and menus, lists and trees. Reach the widget beside them with tab, or with
+up / down first.
+
+Tab moves the focus forward and shift-tab back in call order, wrapping, always.
+A focused menu keeps up / down for its rows, so tab leaves it (so do an open
+dropdown and a text area from [ui fields](ui-fields.md): any widget registered
+with the kind `"menu"`). With no focus, the first `next` focuses the first
+widget and the first `prev` the last one; left / right do nothing. Clicking a widget focuses it;
 clicking outside every widget keeps the focus, except on a text field or text area, which loses it (so typing stops). The key press that moves the focus
-is not also given to the widget that receives it. The focus order is the call
-order of the previous frame, so it follows your layout without any setup.
+is not also given to the widget that receives it. Both the tab order (the call
+order) and the arrow moves (the rects) come from the previous frame, so they
+follow your layout without any setup.
 
 To change keys, pass `"binds"` to `ui-new`:
 `ui-new({"binds" {"confirm" ["enter" "pad-a"]}})` takes space off confirm.

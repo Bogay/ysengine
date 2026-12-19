@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **UI kit: arrows and the d-pad move the focus by position (#913).** Up / down / left / right go
+  to the nearest widget that way, by last frame's rects, so grids and rows of buttons work with a
+  gamepad; with nothing below or above, up / down still step in call order and wrap, and tab still
+  goes in call order. A widget's `opts` `"nav"` (`{"down" id ...}`) names a neighbour by hand.
+  Sliders, toggles, fields, dropdowns, tabs, panels and menus keep left / right while focused.
+  Left / right used to do nothing on other widgets; up / down used to follow call order only.
 - **Entity scripts (prelude `script`).** An entity names its script (`script: chaser`) and
   `defscript chaser:` declares it in one place: `props::` (types and defaults, plain YAML a tool can
   read), `emits::`, `listens::` and `step`, `spawn`, `draw` and `on-EVENT` hooks. `scripts-step` runs
