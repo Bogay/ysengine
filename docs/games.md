@@ -106,6 +106,12 @@
   X plays a clip whose `target:` tracks swing the arm and ram the plow, and a shot that hits the
   rival flashes its `tint`, children and all. A second tank comes from `prefabs/tank.yaml` with
   its children.
+- **`examples/games/portals`**: a 10-level first-person portal puzzle made of scene files, to edit
+  in the [editor](editor.md). Place blue and orange portals on white panels, fling through them
+  with your momentum, carry cubes onto buttons, ride platforms and dodge turrets. Buttons, doors,
+  platforms, turrets and hazards are [entity scripts](prelude/script.md) (`defscript`), with props
+  in the Inspector; a door `listens` to its button in the scene file. Each portal shows the view
+  from the other one, drawn into an image from a camera there.
 - **`examples/games/cleave`**: mesh cutting with the [slice](slice.md) plugin. Space cuts the biggest
   piece of a stone block along a new slanted plane; each half gets a capped cut face and falls
   as a physics body made of convex hulls.

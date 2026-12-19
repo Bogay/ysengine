@@ -1,0 +1,6 @@
+scale: [2.6, 0.3, 2.6]
+look: {mesh: cube, color: '#ffd166'}
+body: {type: kinematic, shape: box, size: [2.6, 0.3, 2.6], friction: 0.9}
+script: mover
+props: {label: Platform, axis: [0, 0, 1], span: 3, speed: 0.6, phase: 0}
+tags: [platform]
