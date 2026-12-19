@@ -714,8 +714,20 @@ defn ed-cmd-anim-scrub-on(s c name clip):
     (id && nil?(e)): ed-cmd-fail(s c str("no entity " pr-str(id) " in " s.scene))
     else:
       s =: ed-tl-merge(ed-cmd-tl-show(merge(s hash-map("sel" id "id-draft" nil "tags-draft" nil)) name) hash-map("t" ed-tl-num(min(t ed-tl-len(clip))) "follow" id))
+      s =: if(contains?(c "curves") ed-tl-merge(s {"curves" boolean(get(c "curves"))}) s)
+      s =: if(contains?(c "path") ed-cmd-tl-pick(s clip ed-cmd-tl-path(get(c "path" "")) get(ed-tl(s) "t")) s)
       posed =: when(e ed-posed(s ed-merged(get(s "prefabs" {}) e)))
       =>: ed-cmd-ok(s c hash-map("clip" name "t" get(ed-tl(s) "t") "id" id "posed" posed))
+
+# Select the track for path, or its key at t when it has one there (so a
+# shot with curves on shows that key's handles).
+defn ed-cmd-tl-pick(s clip path t):
+  i =: ed-tl-track-index(clip path)
+  j =: when(i first(keep-indexed(\(when((abs((get(_2 "t" 0) - t)) < 0.0005) _1)) get(nth(ed-tl-tracks(clip) i) "keys"))))
+  cond:
+    nil?(i): s
+    j: ed-tl-merge(s {"ksel" {"kind" "key" "track" i "key" j}})
+    else: ed-tl-merge(s {"ksel" {"kind" "track" "track" i}})
 
 defn ed-cmd-anim-scrub(s c): ed-cmd-with-clip(s c ed-cmd-anim-scrub-on)
 

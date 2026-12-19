@@ -1,0 +1,289 @@
+!ys-0
+
+# Curves in the Timeline panel (45-timeline.ys). With the Curves toggle on
+# and a number track picked (click its name or one of its keys), the rows
+# give way to a graph of that track's value over time, one line per item of
+# a list value (x red, y green, then blue, yellow). The track names stay on
+# the left, so a click there picks another track.
+#
+# - Keys sit on the lines: click one to select it, drag it in time and
+#   value (shift snaps time to 0.1 s).
+# - The selected key shows its in and out handles (docs/prelude/timeline.md;
+#   where the curve puts them when the key has none). Drag one to shape the
+#   curve: the other turns to stay in line, so the key stays smooth; alt
+#   moves one alone.
+# - Smooth gives the selected key handles along the line between its
+#   neighbours (level at the clip's first and last key); Corner drops them.
+#
+# The value range fits the curve and its keys, and holds still while
+# something is dragged (the drag keeps it). The panel is taller with Curves
+# on, when the view has room (ed-tl-layout).
+
+ED-TLC-COLORS =: vector("#ff6b6b" "#6bdc8a" "#6ba8ff" "#ffd36b")
+ED-TLC-HANDLE =: '#d8dce8'
+ED-TLC-H =: 320
+
+defn ed-tlc-on?(s): boolean(get(ed-tl(s) "curves"))
+
+# How many lines a track draws: 1 when its keys hold numbers, n for lists
+# of n numbers, nil for anything else (or no keys).
+defn ed-tlc-n(tr):
+  vs =: map(\(get(_ "v")) get(tr "keys" []))
+  n =: when((seq(vs) && sequential?(first(vs))) count(first(vs)))
+  cond:
+    empty?(vs): nil
+    every?(number? vs): 1
+    (n && (n > 0) && every?(\(tl-impl-nums?(_) && (count(_) == n)) vs)): n
+    else: nil
+
+# The track the graph shows: the selected key's or track's, while Curves is
+# on and its keys hold numbers; else nil.
+defn ed-tlc-track(s clip):
+  k =: get(ed-tl(s) "ksel")
+  i =: when(contains?(set(["key" "track"]) get(k "kind")) get(k "track"))
+  tr =: when((i && clip) get(ed-tl-tracks(clip) i))
+  when (ed-tlc-on?(s) && tr && ed-tlc-n(tr)): i
+
+defn ed-tlc-keys(clip i): vec(get(get(ed-tl-tracks(clip) i) "keys" []))
+
+# Item c of a value (a number is its own item 0).
+defn ed-tlc-c(v c): if(number?(v) v nth(v c))
+
+defn ed-tlc-items(v): if(number?(v) vector(v) v)
+
+defn ed-tlc-mul(a k): if(number?(a) (a * k) mapv(\(_ * k) a))
+
+# v with item c set to x.
+defn ed-tlc-put(v c x): if(number?(v) x assoc(vec(v) c x))
+
+# ---- where things go
+
+# The graph: [x y w h], right of the track names, under the ruler.
+defn ed-tlc-graph(r):
+  a =: ed-tl-area(r)
+  sp =: ed-tl-span(r)
+  y0 =: (a.1 + ED-TL-RULER) + 8
+  =>: vector(sp.0 y0 sp.1 max(10 (((a.1 + a.3) - y0) - 8)))
+
+defn ed-tlc-y(g rg v): (g.1 + g.3) - (((v - rg.0) / (rg.1 - rg.0)) * g.3)
+
+defn ed-tlc-v-at(g rg y): rg.0 + ((((g.1 + g.3) - y) / g.3) * (rg.1 - rg.0))
+
+# Clip time at x, not held in the clip (handles may reach past its end).
+defn ed-tlc-t-at(r clip x):
+  sp =: ed-tl-span(r)
+  =>: ((x - sp.0) / sp.1) * ed-tl-len(clip)
+
+# The track's value at t, as the game samples it.
+defn ed-tlc-sample(clip tr t):
+  one =: hash-map("length" ed-tl-len(clip) "tracks" vector(assoc(dissoc(tr "target") "path" "rot")))
+  get: tl-sample(one t) "rot"
+
+# [lo hi] of the graph: the track's values with some room; the drag's own
+# range while dragging.
+defn ed-tlc-range(s clip tr):
+  held =: get-in(ed-tl(s) ["drag" "range"])
+  if held: held ed-tlc-fit(clip tr)
+
+defn ed-tlc-fit(clip tr):
+  len =: ed-tl-len(clip)
+  vs =: concat(mapcat(\(ed-tlc-items(ed-tlc-sample(clip tr ((len * _) / 48)))) range(49)) mapcat(ed-tlc-key-vals get(tr "keys" [])))
+  lo =: apply(min vs)
+  hi =: apply(max vs)
+  pad =: if(((hi - lo) < 0.000001) 1 ((hi - lo) * 0.12))
+  =>: vector((lo - pad) (hi + pad))
+
+# A key's values and the ends of its own handles, so a handle stays in view
+# (and can be grabbed) when it reaches past the curve.
+defn ed-tlc-key-vals(k):
+  v =: get(k "v")
+  ends =: keep(\(when((tl-impl-handle?(get(k _)) && tl-impl-dv-fits?(second(get(k _)) v)) ed-tlc-items(ed-tl-minus(v ed-tlc-mul(second(get(k _)) -1))))) ["in" "out"])
+  =>: concat(ed-tlc-items(v) apply(concat ends))
+
+# Key j's handle on side "in" or "out" as the curve uses it: its own, else
+# a third of the way to the next key that side; nil with no key that side.
+defn ed-tlc-handle(ks j side):
+  k =: nth(ks j)
+  nb =: get(ks if((side == "in") (j - 1) (j + 1)))
+  cond:
+    nil?(nb): nil
+    contains?(k side): get(k side)
+    else: vector(((get(nb "t" 0) - get(k "t" 0)) / 3) ed-tlc-mul(ed-tl-minus(get(nb "v") get(k "v")) (1 / 3)))
+
+defn ed-tlc-other(side): if((side == "in") "out" "in")
+
+# ---- drawing
+
+defn ed-tlc-rows(ui s r tl clip i):
+  a =: ed-tl-area(r)
+  tracks =: ed-tl-tracks(clip)
+  tr =: nth(tracks i)
+  g =: ed-tlc-graph(r)
+  rg =: ed-tlc-range(s clip tr)
+  fit =: ed-tl-fit(r)
+  scroll =: clamp(get(tl "scroll" 0) 0 max(0 (count(tracks) - fit)))
+  ui =: ui-draw(ui hash-map("rect" a "color" "#0f1118"))
+  ui =: ui-draw(ui hash-map("group" vec(ed-tl-ruler(r clip)) "clip" a))
+  ui =: reduce(\(ed-tlc-label(_1 r tracks scroll i _2)) ui range(scroll min(count(tracks) (scroll + fit))))
+  ui =: ui-draw(ui hash-map("group" ed-tlc-marks(s r clip i g rg) "clip" vector(g.0 a.1 g.2 a.3)))
+  ui =: ui-label(ui ed-tl-text(ed-tl-num(rg.1)) (g.0 + 4) g.1 {"color" GREY "size" 11})
+  ui =: ui-label(ui ed-tl-text(ed-tl-num(rg.0)) (g.0 + 4) ((g.1 + g.3) - 14) {"color" GREY "size" 11})
+  hx =: ed-tl-x(r clip clamp(get(tl "t" 0) 0 ed-tl-len(clip)))
+  =>: ui-draw(ui hash-map("rect" vector((hx - 1) a.1 2 a.3) "color" ED-TL-HEAD) hash-map("poly" vector(vector((hx - 6) a.1) vector((hx + 6) a.1) vector(hx (a.1 + 8))) "color" ED-TL-HEAD))
+
+# Track j's name in the left column (i: the track shown).
+defn ed-tlc-label(ui r tracks scroll i j):
+  a =: ed-tl-area(r)
+  y =: ed-tl-row-y(r j scroll)
+  tr =: nth(tracks j)
+  on =: (j == i)
+  curvy =: boolean(ed-tlc-n(tr))
+  ui =: ui-draw(ui hash-map("rect" vector(a.0 y ED-TL-LABELW (ED-TL-ROWH - 1)) "color" if(on "#262c3d" if(even?(j) "#151923" "#12151d"))))
+  =>: ui-label(ui ed-clip(str(get(tr "path")) 18) (a.0 + 8) (y + 2) {"color" if(on "#ffffff" if(curvy "#c8cddb" GREY)) "size" 13})
+
+# The zero line, a line per item, the keys and the selected key's handles.
+defn ed-tlc-marks(s r clip i g rg):
+  tr =: get(ed-tl-tracks(clip) i)
+  n =: ed-tlc-n(tr)
+  ks =: ed-tlc-keys(clip i)
+  len =: ed-tl-len(clip)
+  steps =: max(8 quot(int(g.2) 5))
+  ts =: map(\((len * _) / steps) range((steps + 1)))
+  vs =: mapv(\(ed-tlc-sample(clip tr _)) ts)
+  zy =: ed-tlc-y(g rg 0)
+  zero =: if(((rg.0 < 0) && (rg.1 > 0)) vector(hash-map("line" vector(g.0 zy (g.0 + g.2) zy) "color" "#2a2f3d" "width" 1)) [])
+  line =: \(ed-tlc-line(r clip g rg ts vs _))
+  k =: get(ed-tl(s) "ksel")
+  sel =: when(((get(k "kind") == "key") && (get(k "track") == i)) get(k "key"))
+  dots =: for([j range(count(ks)) c range(n)] ed-tlc-key-mark(r clip g rg nth(ks j) c (j == sel)))
+  hs =: if((sel && (sel < count(ks))) ed-tlc-handle-marks(r clip g rg ks sel n) [])
+  =>: vec(concat(zero map(line range(n)) hs dots))
+
+defn ed-tlc-line(r clip g rg ts vs c):
+  pts =: mapv(fn([t v] vector(ed-tl-x(r clip t) ed-tlc-y(g rg ed-tlc-c(v c)))) ts vs)
+  =>: hash-map("polyline" pts "fill" false "line" 1.6 "color" nth(ED-TLC-COLORS rem(c 4)))
+
+defn ed-tlc-key-mark(r clip g rg key c on):
+  =>: ed-tl-diamond(ed-tl-x(r clip get(key "t" 0)) ed-tlc-y(g rg ed-tlc-c(get(key "v") c)) if(on 6 5) if(on ED-SEL-COLOR nth(ED-TLC-COLORS rem(c 4))))
+
+# [handle point, key point] pairs of key j for item c, side by side.
+defn ed-tlc-handle-pts(r clip g rg ks j c):
+  key =: nth(ks j)
+  at =: vector(ed-tl-x(r clip get(key "t" 0)) ed-tlc-y(g rg ed-tlc-c(get(key "v") c)))
+  pt =: \(when(_ vector(ed-tl-x(r clip (get(key "t" 0) + first(_))) ed-tlc-y(g rg (ed-tlc-c(get(key "v") c) + ed-tlc-c(second(_) c))))))
+  =>: keep(\(when(pt(ed-tlc-handle(ks j _)) vector(_ pt(ed-tlc-handle(ks j _)) at))) ["in" "out"])
+
+defn ed-tlc-handle-marks(r clip g rg ks j n):
+  key =: nth(ks j)
+  own =: \(contains?(key _))
+  one =: \(vector(hash-map("line" vector(_.2.0 _.2.1 _.1.0 _.1.1) "color" ED-TLC-HANDLE "width" 1) hash-map("circle" vector(_.1.0 _.1.1 4) "color" if(own(_.0) ED-TLC-HANDLE "#6a7086"))))
+  =>: mapcat(\(mapcat(one ed-tlc-handle-pts(r clip g rg ks j _))) range(n))
+
+# ---- the mouse. Returns s.
+
+defn ed-tlc-near?(p m): (abs((p.0 - m.0)) <= 7) && (abs((p.1 - m.1)) <= 7)
+
+# What is at m in the graph: {"kind" "handle" "side" "c"} of the selected
+# key, {"kind" "key" "key" j "c"}, or nil.
+defn ed-tlc-hit(s r clip i m):
+  tr =: get(ed-tl-tracks(clip) i)
+  n =: ed-tlc-n(tr)
+  ks =: ed-tlc-keys(clip i)
+  g =: ed-tlc-graph(r)
+  rg =: ed-tlc-range(s clip tr)
+  k =: get(ed-tl(s) "ksel")
+  sel =: when(((get(k "kind") == "key") && (get(k "track") == i) && (get(k "key") < count(ks))) get(k "key"))
+  hs =: if(sel for([c range(n) h ed-tlc-handle-pts(r clip g rg ks sel c)] hash-map("kind" "handle" "side" h.0 "c" c "pt" h.1)) [])
+  kp =: for([j range(count(ks)) c range(n)] hash-map("kind" "key" "key" j "c" c "pt" vector(ed-tl-x(r clip get(nth(ks j) "t" 0)) ed-tlc-y(g rg ed-tlc-c(get(nth(ks j) "v") c)))))
+  =>: first(filter(\(ed-tlc-near?(get(_ "pt") m)) concat(hs kp)))
+
+defn ed-tlc-press(s r clip i m):
+  hit =: ed-tlc-hit(s r clip i m)
+  tl =: ed-tl(s)
+  tr =: get(ed-tl-tracks(clip) i)
+  rg =: ed-tlc-fit(clip tr)
+  lab =: ed-tl-hit-label(r clip get(tl "scroll" 0) m)
+  cond:
+    (get(hit "kind") == "handle"):
+      ed-tl-merge: s hash-map("drag" hash-map("kind" "chandle" "side" get(hit "side") "c" get(hit "c") "at" m "range" ed-tlc-range(s clip tr)) "playing" false)
+    hit:
+      key =: nth(ed-tlc-keys(clip i) get(hit "key"))
+      ed-tl-merge: s hash-map("ksel" hash-map("kind" "key" "track" i "key" get(hit "key")) "drag" hash-map("kind" "ckey" "c" get(hit "c") "at" m "range" rg) "t" get(key "t" 0) "playing" false)
+    lab: ed-tl-merge(s hash-map("ksel" hash-map("kind" "track" "track" lab) "drag" nil))
+    (m.0 >= (r.0 + ED-TL-LABELW)): ed-tl-merge(s hash-map("drag" hash-map("kind" "scrub") "t" ed-tl-scrub-t(r clip m.0 {}) "playing" false))
+    else: s
+
+defn ed-tlc-drag(s r clip d m in):
+  k =: get(ed-tl(s) "ksel")
+  moved =: get(d "moved") || (abs((m.0 - d.at.0)) >= ED-MOVE) || (abs((m.1 - d.at.1)) >= ED-MOVE)
+  if (moved && (get(k "kind") == "key")):
+    then:
+      f =: if((get(d "kind") == "ckey") \(ed-tlc-move-key(_ r d k m in)) \(ed-tlc-move-handle(_ r d k m in)))
+      s =: ed-tl-edit(s f if((get(d "kind") == "ckey") "Move key" "Curve handle") "tl-curve")
+      key =: ed-tl-key(ed-tl-clip-of(s get(ed-tl(s) "clip")) get(k "track") get(k "key"))
+      ed-tl-merge: s hash-map("drag" assoc(d "moved" true) "t" if((get(d "kind") == "ckey") get(key "t" 0) get(ed-tl(s) "t" 0)))
+    else: s
+
+# The selected key dragged to m: its time (held in the clip) and item c.
+defn ed-tlc-move-key(clip r d k m in):
+  i =: get(k "track")
+  j =: get(k "key")
+  key =: ed-tl-key(clip i j)
+  g =: ed-tlc-graph(r)
+  t =: ed-tl-snap(ed-tl-t-at(r clip m.0) in)
+  v =: ed-tl-num(ed-tlc-v-at(g get(d "range") m.1))
+  =>: assoc-in(clip vector("tracks" i "keys" j) assoc(key "t" t "v" ed-tlc-put(get(key "v") get(d "c") v)))
+
+# A handle of the selected key dragged to m. Unless alt is held, the other
+# handle (when there is a key that side) turns to the same slope for item c.
+defn ed-tlc-move-handle(clip r d k m in):
+  i =: get(k "track")
+  j =: get(k "key")
+  ks =: ed-tlc-keys(clip i)
+  key =: nth(ks j)
+  side =: get(d "side")
+  c =: get(d "c")
+  g =: ed-tlc-graph(r)
+  dt0 =: ed-tlc-t-at(r clip m.0) - get(key "t" 0)
+  dt =: if((side == "in") min(0 dt0) max(0 dt0))
+  dv =: ed-tlc-v-at(g get(d "range") m.1) - ed-tlc-c(get(key "v") c)
+  h =: ed-tlc-handle(ks j side)
+  clip =: ed-tl-set-handle(clip i j side vector(dt ed-tlc-put(second(h) c dv)))
+  o =: ed-tlc-other(side)
+  oh =: ed-tlc-handle(ed-tlc-keys(clip i) j o)
+  alt =: get-in(in ["keys" "alt"])
+  if (oh && not(alt) && not(zero?(dt))):
+    then: ed-tl-set-handle(clip i j o vector(first(oh) ed-tlc-put(second(oh) c ((dv / dt) * first(oh)))))
+    else: clip
+
+# ---- Smooth and Corner
+
+# Handles along the line between key j's neighbours (level at the first
+# and last key), a third of the way to each.
+defn ed-tlc-smooth(clip i j):
+  ks =: ed-tlc-keys(clip i)
+  key =: nth(ks j)
+  p =: get(ks (j - 1))
+  nx =: get(ks (j + 1))
+  span =: when((p && nx) (get(nx "t" 0) - get(p "t" 0)))
+  slope =: if((span && (span > 0)) ed-tlc-mul(ed-tl-minus(get(nx "v") get(p "v")) (1 / span)) ed-tlc-mul(get(key "v") 0))
+  h =: \(when(_ vector(ed-tl-num(((get(_ "t" 0) - get(key "t" 0)) / 3)) ed-tl-tidy(ed-tlc-mul(slope ((get(_ "t" 0) - get(key "t" 0)) / 3))))))
+  clip =: ed-tl-set-handle(ed-tl-set-handle(clip i j "in" h(p)) i j "out" h(nx))
+  =>: clip
+
+defn ed-tlc-corner(clip i j):
+  ed-tl-set-handle: ed-tl-set-handle(clip i j "in" nil) i j "out" nil
+
+defn ed-tlc-buttons(ui x y):
+  ui =: ui-button(ui "tl-smooth" vector(x y 64 26) "Smooth")
+  ui =: ui-tooltip(ui "tl-smooth-tip" vector(x y 64 26) "Handles along the line between the neighbouring keys")
+  ui =: ui-button(ui "tl-corner" vector((x + 68) y 64 26) "Corner")
+  =>: ui-tooltip(ui "tl-corner-tip" vector((x + 68) y 64 26) "Drop the key's handles")
+
+defn ed-tlc-edits(s ui):
+  k =: get(ed-tl(s) "ksel")
+  i =: get(k "track")
+  j =: get(k "key")
+  key? =: (get(k "kind") == "key")
+  s =: if((ui-clicked?(ui "tl-smooth") && key?) ed-tl-edit(s \(ed-tlc-smooth(_ i j)) "Smooth key" nil) s)
+  =>: if((ui-clicked?(ui "tl-corner") && key?) ed-tl-edit(s \(ed-tlc-corner(_ i j)) "Corner key" nil) s)

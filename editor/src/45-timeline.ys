@@ -15,6 +15,8 @@
 #   it an ease or delete it (Del, or the delete key; selecting another
 #   entity drops the key's selection). Click a track's name to select the track (its
 #   add toggle, or delete it). + Event adds an event at the playhead.
+# - Curves (45-timeline-curves.ys): the picked number track as a graph,
+#   with keys and the selected key's in/out handles to drag.
 # - Rec: with the playhead at t, moving the selected entity in the view (or
 #   with the arrows) or changing a field in the inspector adds or updates a
 #   key at t on that path (a track is made when needed) instead of changing
@@ -35,7 +37,8 @@
 # selected key {"kind" "key" "track" "key"}, event {"kind" "event" "event"}
 # or track {"kind" "track" "track"}), drag (the mouse in the rows), scroll
 # (rows scrolled), name-draft, follow (the selection last seen), last (the
-# last edit was the timeline's), saving ([name clip]).
+# last edit was the timeline's), saving ([name clip]), curves (the Curves
+# toggle).
 
 ED-TL-H =: 214
 ED-TL-LABELW =: 130
@@ -184,10 +187,12 @@ defn ed-host-opts(s):
 
 # ---- the panel's place: a strip across the bottom of the view
 
+# Taller with Curves on (when the view has room), for the graph.
 defn ed-tl-layout(s lay):
   r =: lay.view
-  if (get(ed-tl(s) "open") && (r.3 > (ED-TL-H + 120))):
-    then: merge(lay hash-map("view" vector(r.0 r.1 r.2 (r.3 - ED-TL-H)) "tl" vector(r.0 ((r.1 + r.3) - ED-TL-H) r.2 ED-TL-H)))
+  h =: if((ed-tlc-on?(s) && (r.3 > (ED-TLC-H + 240))) ED-TLC-H ED-TL-H)
+  if (get(ed-tl(s) "open") && (r.3 > (h + 120))):
+    then: merge(lay hash-map("view" vector(r.0 r.1 r.2 (r.3 - h)) "tl" vector(r.0 ((r.1 + r.3) - h) r.2 h)))
     else: lay
 
 # The rows: [x y w h] under the two rows of buttons.
@@ -543,9 +548,16 @@ defn ed-tl-clip-panel(ui s r):
   ui =: ui-draw(ui hash-map("rect" r "color" "#141720") hash-map("rect" vector(r.0 r.1 r.2 2) "color" if(rec ED-TL-HEAD "#2a2f3d")))
   ui =: ed-tl-row1(ui s r tl name clip off)
   ui =: ed-tl-row2(ui s r tl name clip off)
-  if clip:
-    then: ed-tl-rows(ui s r tl clip)
+  cv =: clip && ed-tlc-track(s clip)
+  cond:
+    cv: ed-tlc-rows(ui s r tl clip cv)
+    clip: ed-tl-curve-hint(ed-tl-rows(ui s r tl clip) s r)
     else: ui-label(ui if(off "Stop the game to edit clips." "No clip - New makes one (animations/<name>.yaml).") (r.0 + 12) (r.1 + 80) {"color" DIM})
+
+# With Curves on and no number track picked, say how to pick one.
+defn ed-tl-curve-hint(ui s r):
+  a =: ed-tl-area(r)
+  if ed-tlc-on?(s): ui-label(ui "Curves - pick a number track (its name or a key)" (a.0 + ED-TL-LABELW + 12) (a.1 + 2) {"color" GREY "size" 11}) ui
 
 defn ed-tl-row1(ui s r tl name clip off):
   x =: r.0 + 6
@@ -562,6 +574,8 @@ defn ed-tl-row1(ui s r tl name clip off):
   dirty =: boolean(name && ed-tl-dirty?(s name))
   ui =: ui-button(ui "tl-save" [(x + 392) y 56 26] if(dirty "Save*" "Save") {"disabled" (off || not(dirty))})
   ui =: ui-button(ui "tl-revert" [(x + 452) y 62 26] "Revert" {"disabled" (off || not(dirty))})
+  ui =: ui-toggle(ui "tl-curves" [(x + 520) y 72 26] "Curves" ed-tlc-on?(s) {"disabled" (off || nil?(clip))})
+  ui =: ui-tooltip(ui "tl-curves-tip" [(x + 520) y 72 26] "Show the picked number track as curves, with handles on its keys")
   =>: ui-button(ui "tl-close" [((r.0 + r.2) - 32) y 26 26] "×" {"size" 14})
 
 defn ed-tl-row2(ui s r tl name clip off):
@@ -593,7 +607,11 @@ defn ed-tl-sel-row(ui s x y w tl clip off):
       ui =: ui-dropdown(ui "tl-ease" vector(x y 120 26) eases (i || 0))
       ui =: ui-tooltip(ui "tl-ease-tip" vector(x y 120 26) "The ease of the segment that ends at this key")
       ui =: ui-button(ui "tl-del" vector((x + 124) y 52 26) "Del")
-      ui-label: ui ed-clip(ed-tl-text(get(key "v")) 18) (x + 182) (y + 5) {"color" DIM "size" 13}
+      cv =: ed-tlc-track(s clip)
+      ui =: if(cv ed-tlc-buttons(ui (x + 180) y) ui)
+      lx =: if(cv 316 182)
+      room =: quot(int((w - lx)) 8)
+      if (room >= 4): ui-label(ui ed-clip(ed-tl-text(get(key "v")) min(18 room)) (x + lx) (y + 5) {"color" DIM "size" 13}) ui
     (kind == "event"):
       ev =: get(ed-tl-events(clip) get(k "event"))
       ui =: ui-text-field(ui "tl-ev-name" vector(x y 120 26) (get(tl "ev-draft") || get(ev "name" "")) {"max" 40 "placeholder" "event name"})
@@ -697,6 +715,8 @@ defn ed-tl-panel-edits(s ui):
   s =: if(ui-changed?(ui "tl-len") ed-tl-edit(s \(assoc(_ "length" ed-tl-num(max(0.05 ui-value(ui "tl-len" 1))))) "Clip length" "tl-len") s)
   s =: if(ui-changed?(ui "tl-loop") ed-tl-edit(s \(assoc(_ "loop" ui-value(ui "tl-loop" false))) "Clip loop" nil) s)
   s =: if(ui-clicked?(ui "tl-ev-add") ed-tl-add-event(s) s)
+  s =: if(ui-changed?(ui "tl-curves") ed-tl-merge(s {"curves" ui-value(ui "tl-curves" false)}) s)
+  s =: ed-tlc-edits(s ui)
   =>: vector(ed-tl-sel-edits(s ui) vec(concat(rn.1 sv.1)))
 
 # A new clip (a copy of clip) named base, base2, ...; it is shown.
@@ -793,6 +813,10 @@ defn ed-tl-mouse(s ui r in):
     else: s
 
 defn ed-tl-press(s r clip m):
+  cv =: ed-tlc-track(s clip)
+  if cv: ed-tlc-press(s r clip cv m) ed-tl-press-rows(s r clip m)
+
+defn ed-tl-press-rows(s r clip m):
   tl =: ed-tl(s)
   scroll =: get(tl "scroll" 0)
   hit =: ed-tl-hit-key(r clip scroll m)
@@ -824,8 +848,10 @@ defn ed-tl-scrub-t(r clip x in):
 
 defn ed-tl-drag(s r clip d m in):
   tl =: ed-tl(s)
-  if (get(d "kind") == "scrub"):
-    then: ed-tl-merge(s {"t" ed-tl-scrub-t(r clip m.0 in)})
+  kind =: get(d "kind")
+  cond:
+    (kind == "scrub"): ed-tl-merge(s {"t" ed-tl-scrub-t(r clip m.0 in)})
+    ((kind == "ckey") || (kind == "chandle")): ed-tlc-drag(s r clip d m in)
     else:
       sp =: ed-tl-span(r)
       dt =: ((m.0 - d.at.0) / sp.1) * ed-tl-len(clip)

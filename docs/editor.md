@@ -745,6 +745,18 @@ tool.
   goes back to deleting entities). Click a track's name to select the track: **Add** makes
   it add to the entity's own value; **Del** removes it. **+ Event** adds an
   event called `event` at the playhead; select it to rename it.
+- **Curves**: the toggle next to **Revert** turns the rows into a graph of
+  the picked track (click its name, or one of its keys) when its keys hold
+  numbers or number lists: value up, time across, one line per item of a
+  list (x red, y green, then blue and yellow). The panel grows taller while
+  it is on. Drag a key in time and value (shift snaps time to 0.1 s). The
+  selected key shows its `in` and `out` handles ([timeline](prelude/timeline.md);
+  dimmed where the key has none yet and the curve is straight): drag one to
+  bend the curve, and the other turns to stay in line so the key stays
+  smooth; alt-drag moves one alone. **Smooth** gives the key handles along
+  the line between its neighbours (level at the first and last key),
+  **Corner** drops them. The value range fits the curve and holds still
+  while you drag.
 - **The preview**: the selected entity plays the clip shown, held at the
   playhead, in the game in the view. The scene isn't changed by this: the
   game gets the entity with `anim: {clip, t, paused: true}`. Entities that
@@ -1029,7 +1041,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: anim-event, t: 0.5, name: step, data: {...}}` | add an event (`data` optional). `remove: true` removes the events at `t` (only those called `name`, when given) |
 | `{cmd: anim-save}` | write `animations/<clip>.yaml` (replies once it is written) |
 | `{cmd: anim-revert}` / `{cmd: anim-rename, to: d}` | go back to the file (an unsaved clip goes away); rename the clip, its file and the `anim` of entities in the open scene that play it |
-| `{cmd: anim-scrub, t: 0.5, id: x}` | move the playhead: the panel shows the clip at `t`, and entity `id` (or the selected one) previews it there, so a `shot` after shows it. Replies `posed`, the entity as drawn at `t` |
+| `{cmd: anim-scrub, t: 0.5, id: x}` | move the playhead: the panel shows the clip at `t`, and entity `id` (or the selected one) previews it there, so a `shot` after shows it. Replies `posed`, the entity as drawn at `t`. `curves: true` (or false) sets the panel's Curves toggle and `path: pos` picks that track (its key at `t`, when it has one there, so a shot shows the key's handles) |
 | `{cmd: vfx-show, vfx: particles/fire, t: 0.4}` | show a particle system (`particles/<name>`) or an effect (`vfx/<name>`) in the Assets tool's Effects tab, its preview paused at `t` (so a `shot` after shows it). `bg: checker` (dark, light, checker, scene), `zoom: 4` (1, 2, 4) and `gizmos: false` change the preview. Replies its `length` (the ruler's), `problems` and `stats`, the engine's last counts (`live`, `peak`, `ms`): a `vfx-show` two commands later has the ones for this `t`, once the game has loaded |
 | `{cmd: vfx-new, vfx: particles/boom, preset: fire}` | a new particle system from a preset (`burst` unless given; the presets of **New**), or `{vfx: vfx/pop, length: 1}` a new effect with no cues; unsaved until `vfx-save` |
 | `{cmd: vfx-block, vfx: particles/fire, stage: update, add: drag, value: 2}` | change a system's blocks: `add` one to `stage` (`value` its argument), or block `index` of `stage`: `value` sets its argument (with `key`, one key of it; `null` removes that key), `delete: true`, `move: -1` / `1`, `off: true` / `false` |
@@ -1178,8 +1190,8 @@ any edit.
 
 ## Not yet
 
-- The Timeline panel has no curve editor yet. Saving a clip drops the
-  comments in its file, as saving a scene does.
+- Saving a timeline clip drops the comments in its file, as saving a scene
+  does. The Timeline's Curves graph shows one track at a time.
 - Prefabs can't be renamed or deleted from the editor, and only their
   rotation, scale, colour and tags are fields (edit the rest of
   `prefabs/*.yaml` by hand; a running game picks the change up).

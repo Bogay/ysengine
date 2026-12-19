@@ -57,6 +57,8 @@ tc-curved =: tc-runs(tc-made.0 [{"cmd" "anim-key" "path" "rot" "keys" [{"t" 0 "v
                                 {"cmd" "anim-key" "path" "rot" "t" 1 "v" 2 "in" nil}])
 tc-rot =: first(filter(\(get(_ "path") == "rot") get(ed-tl-draft(tc-curved.0 "flash") "tracks")))
 tc-bad-handle =: tc-reply(tc-made.0 {"cmd" "anim-key" "path" "rot" "t" 0 "v" 1 "out" [-1 0]})
+# anim-scrub can turn Curves on and pick a track's key at t.
+tc-scrubbed =: tc-run(tc-s1 {"cmd" "anim-scrub" "clip" "bob" "t" 1 "curves" true "path" "pos"}).0
 tc-taken =: tc-reply(tc-made.0 {"cmd" "anim-new" "clip" "bob"})
 
 # Unkey, remove an event, drop a track.
@@ -128,4 +130,5 @@ tc-del-ent =: test-step(tc-other {"pressed" ["delete"]})
   expect("selecting another entity drops the key's selection" get(ed-tl(tc-other) "ksel") nil)
   expect("anim-key sets handles, keeps them on a new value, null drops one" get(tc-rot "keys") [{"t" 0 "v" 1 "out" [0.25 0]} {"t" 1 "v" 2}])
   expect("a bad handle is refused" [get(tc-bad-handle "ok") boolean(clojure::string/includes?(str(get(tc-bad-handle "error")) "out must be"))] [false true])
+  expect("anim-scrub sets Curves and picks the key at t" [get(ed-tl(tc-scrubbed) "curves") get(ed-tl(tc-scrubbed) "ksel")] [true {"kind" "key" "track" 0 "key" 1}])
   expect("then delete deletes the entity" boolean(ed-entity("level" ed-doc(tc-del-ent) "box")) false))
