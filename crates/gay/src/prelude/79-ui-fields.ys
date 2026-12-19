@@ -994,13 +994,14 @@ ui-impl-fields-undo-max =: 200
 ui-impl-fields-undo-chars =: 4000000
 
 defn ui-impl-fields-undo-trim(h):
-  big =: (count(h) > 1) && (reduce(+ 0 map(\(count(first(_))) h)) > ui-impl-fields-undo-chars)
+  big =: (count(h) > 1) && (reduce(+ 0 map(\(nth(_ 3)) h)) > ui-impl-fields-undo-chars)
   if ((count(h) > ui-impl-fields-undo-max) || big):
     then: ui-impl-fields-undo-trim(subvec(h 1))
     else: h
 
-# A step of st's undo: [text cur anc].
-defn ui-impl-fields-snap(st): vector(st.text st.cur st.anc)
+# A step of st's undo: [text cur anc length] (the length kept so trimming
+# never counts every kept text again).
+defn ui-impl-fields-snap(st): vector(st.text st.cur st.anc count(st.text))
 
 # Go back to the last step (undo) or forward again (redo): the current text
 # goes on the other list.
@@ -1161,7 +1162,9 @@ defn ui-impl-fields-undo-note(st0 st ui):
     get(st "undone"): dissoc(st "undone")
     (st.text == st0.text): if((st.cur != st0.cur) assoc(st "grp" nil) st)
     else:
-      typed =: not(empty?(typed-text(in))) && empty?(str(get(in "paste") ""))
+      # As the keys read it: no typing under ctrl (ctrl+/ may come with a
+      # "/") and no control characters (tab may come with a "\t").
+      typed =: not(ui-impl-fields-ctrl?(ui)) && some(fn([c] ((int(c) >= 32) && (int(c) != 127))) typed-text(in)) && empty?(str(get(in "paste") ""))
       kind =:
         cond:
           (typed && not(ui-impl-key?(ui "enter"))): "type"
@@ -1185,7 +1188,7 @@ defn ui-impl-fields-area-step(ui id r value opts w):
   # A text changed from outside (the game's own edit, a format) is an undo
   # step too, and the redo list no longer applies.
   outside =: get(mem "t") && (get(mem "t") != value)
-  undo0 =: if(outside ui-impl-fields-undo-trim(conj(vec(get(mem "undo" [])) vector(get(mem "t") clamp(get(mem "cur" 0) 0 count(get(mem "t"))) clamp(get(mem "anc" 0) 0 count(get(mem "t")))))) get(mem "undo" []))
+  undo0 =: if(outside ui-impl-fields-undo-trim(conj(vec(get(mem "undo" [])) vector(get(mem "t") clamp(get(mem "cur" 0) 0 get(mem "n")) clamp(get(mem "anc" 0) 0 get(mem "n")) get(mem "n")))) get(mem "undo" []))
   st =: hash-map("text" value "cur" cur "anc" clamp(get(mem "anc" cur) 0 n) "undo" undo0 "redo" if(outside [] get(mem "redo" [])) "grp" if(outside nil get(mem "grp")))
   st =: if((get(mem "eol") == cur) assoc(st "eol" cur) st)
   st =: ui-impl-fields-area-mouse(st ui mem rows g top sx w)

@@ -117,6 +117,10 @@ uf-u-moved =: uf-ta-run("ab" [{"text" "c"}, uf-key("left"), {"text" "d"}, uf-ctr
 uf-u-new =: uf-ta-run("a" concat(uf-u-typed [uf-ctrl("z"), {"text" "x"}, uf-cs("z")]))
 uf-u-out1 =: uf-frame(ui-new({"focus" "ta"}) {} uf-ta("x"))
 uf-u-out =: uf-frame(uf-frame(uf-u-out1 {} uf-ta("y")) uf-ctrl("z") uf-ta("y"))
+# Keys that also bring text (ctrl+/ with "/", tab with "\t") are steps of
+# their own, not more typing.
+uf-u-cmt =: uf-ta-o({"comment" "#"} "a" [{"text" "b"}, hash-map("pressed" {"/" true} "keys" {"ctrl" true "/" true} "text" "/"), uf-ctrl("z")])
+uf-u-tabt =: uf-ta-o({"tab" "  "} "a" [{"text" "b"}, hash-map("pressed" {"tab" true} "text" "\t"), uf-ctrl("z")])
 uf-u-ro =: uf-run(ui-new({"focus" "ta"}) [{}, uf-ctrl("z")] fn([u] ui-text-area(u "ta" [0 0 200 100] "ab" {"read-only" true})))
 # Tab / shift+tab on selected lines, ctrl+/ comments.
 uf-l-in =: uf-ta-o2({} "a\nb" [uf-ctrl("a"), {}, uf-key("tab")])
@@ -323,6 +327,8 @@ uf-r-4 =: uf-frame(ui-new() {} fn([u] ui-text-area(u "ta" [0 0 80 100] uf-w-text
   expect("redo ctrl+y" ui-value(uf-u-4 "ta") "abc d")
   expect("undo erasing at once" ui-value(uf-u-erase "ta") "abcd")
   expect("a cursor move starts a step" ui-value(uf-u-moved "ta") "abc")
+  expect("undo a comment after typing" ui-value(uf-u-cmt "ta") "ab")
+  expect("undo a tab after typing" ui-value(uf-u-tabt "ta") "ab")
   expect("an edit drops redo" ui-value(uf-u-new "ta") "abc x")
   expect("undo an outside change" ui-value(uf-u-out "ta") "x")
   expect("no undo read-only" ui-value(uf-u-ro "ta") "ab")
