@@ -232,6 +232,7 @@ defn sk-assets(s in):
       =>: if(some(\(_ == name) get(s "assets" []))
         vector(assoc(s "adding" add) vector(fs-delete("asset-del" to)))
         vector(s vector(fs-copy-picked("asset-add" get(picked "file") to))))
+    fs-error(in "asset-del"): vector(assoc(dissoc(s "adding") "note" str("not added - " fs-error(in "asset-del"))) [])
     (fs-answer(in "asset-del") && get(s "adding")):
       add =: get(s "adding")
       =>: vector(dissoc(s "adding") vector(fs-copy-picked("asset-add" get(add "file") get(add "to"))))
