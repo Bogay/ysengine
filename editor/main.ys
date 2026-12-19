@@ -323,16 +323,19 @@ defn ed-commands(s ui in lay):
   s =: if(ui-changed?(ui "grid-size") ed-set-grid(s max(1 clojure::math/round(double(ui-value(ui "grid-size" 8))))) s)
   s =: if(ui-changed?(ui "add-what") assoc(s "add" ui-value(ui "add-what" 0)) s)
   s =: if((ui-clicked?(ui "add") && s.hist) ed-add-entity(s lay) s)
-  s =: if((sel? && (ui-clicked?(ui "dup") || get(keys "duplicate"))) ed-duplicate-sels(s) s)
+  # A locked Inspector's Duplicate/Delete buttons do nothing (the keys
+  # still work: they don't come from the panel).
+  insp-btns? =: not(ed-panel-locked?(s "right"))
+  s =: if((sel? && ((insp-btns? && ui-clicked?(ui "dup")) || get(keys "duplicate"))) ed-duplicate-sels(s) s)
   # With a timeline key, event or track selected, delete deletes that.
   tl-del? =: boolean(get(keys "delete") && get(ed-tl(s) "open") && get(ed-tl(s) "ksel") && not(ed-tl-off?(s)))
   s =: if(tl-del? ed-tl-delete(s) s)
-  s =: if((sel? && (ui-clicked?(ui "del") || (get(keys "delete") && not(tl-del?)))) ed-delete-sels(s) s)
+  s =: if((sel? && ((insp-btns? && ui-clicked?(ui "del")) || (get(keys "delete") && not(tl-del?)))) ed-delete-sels(s) s)
   s =: if(get(keys "cancel") merge(s {"sel" nil "id-draft" nil "tags-draft" nil}) s)
   s =: ed-insp-filter-edits(ed-filter-edits(s ui in) ui in)
   s =: if((ui-changed?(ui "ent-list") && not(ed-panel-locked?(s "entities"))) ed-tree-select(s ui-value(ui "ent-list" [])) s)
   drop =: ui-dropped(ui "ent-list")
-  s =: if(drop ed-tree-drop(s ui drop) s)
+  s =: if((drop && not(ed-panel-locked?(s "entities"))) ed-tree-drop(s ui drop) s)
   picks =: ed-select-commands(s ui in keys)
   s =: picks.0
   s =: if((get-in(in ["mouse" "released"]) && s.hist) ed-tl-seal(assoc(s "hist" undo-seal(s.hist))) s)

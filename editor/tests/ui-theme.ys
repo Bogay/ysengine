@@ -23,6 +23,12 @@ lock-refuses-pin =: ed-panel-set(locked "entities" "pin" true)
 unlocked =: ed-panel-set(locked "entities" "lock" false)
 both-left =: ed-panel-set(ed-panel-set(s1 "scenes" "open" false) "entities" "open" false)
 
+# A locked Scenes panel's New button does nothing.
+listed =:: {fs: {root: {entries: [{name: main.ys, dir: false}]}, scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+g1 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" {"entities" []}}}})
+scene-new =: click(g1 40 210)
+scene-new-locked =: click(ed-panel-set(g1 "scenes" "lock" true) 40 210)
+
 lay-open =: ed-layout-for(s1)
 # A folded panel draws its rail (expand, pin and lock stacked).
 rail-drawn =: test-step(collapsed {})
@@ -61,6 +67,8 @@ texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
 
 =>: check(
   expect("every tool has an icon" filter(fn([t] not(get(ED-ICONS ed-tool-icon(t)))) ed-tools-for(s1)) [] )
+  expect("no two tools share an icon" (count(set(map(ed-tool-icon ed-tools-for(s1)))) == count(ed-tools-for(s1))) true)
+  expect("no tool reuses the Save or Play icon" filter(\(contains?(set(["save" "play" "stop"]) ed-tool-icon(_))) ed-tools-for(s1)) [])
   expect("every gizmo mode has an icon" every?(\(get(ED-ICONS second(_))) ED-GIZMO-ICONS) true)
   expect("tooltips name the shortcut" ed-tool-tip("3d") "3D tool - gizmo and orbit camera")
   expect("gizmo tooltip" nth(nth(ED-GIZMO-ICONS 1) 2) "Rotate gizmo (E)")
@@ -82,6 +90,8 @@ texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
   expect("pin refuses collapse" ed-panel-open?(pin-refuses "right") true)
   expect("lock refuses collapse" ed-panel-open?(lock-refuses "entities") true)
   expect("lock refuses pin" get(ed-panel(lock-refuses-pin "entities") "pin") false)
+  expect("New scene works unlocked" get-in(scene-new ["scene-op" "op"]) "new")
+  expect("a locked Scenes panel refuses New" get(scene-new-locked "scene-op") nil)
   expect("unlock works" ed-panel-locked?(unlocked "entities") false)
   expect("collapsed right is a rail" lay-right.right.2 RAIL)
   expect("the rails draw" vector(contains?(texts(rail-drawn) "Inspector") contains?(texts(rail-left) "Entities")) [false false])
