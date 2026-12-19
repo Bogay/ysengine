@@ -138,13 +138,20 @@ defn ed-add-entity(s lay):
   what =: nth(ed-add-items(s) get(s "add" 0))
   grid =: ed-grid(s) || 8
   pos =: vector(ed-snap(grid c.0) ed-snap(grid c.1))
+  # Plugins' entries (25-tools.ys) come after the light, then the prefabs.
+  k =: get(s "add" 0)
+  extra =: ed-plugin-add-items(s)
+  item =: when(((k >= 2) && ((k - 2) < count(extra))) nth(extra (k - 2)))
   e =:
-    case get(s "add" 0):
-      0: hash-map("id" "box" "pos" pos "look" {"rect" [32 32] "color" "#8fb6ff"})
-      1: hash-map("id" "light" "pos" pos "look" {"light" 120 "color" "#ffd9a0"})
+    cond:
+      (k == 0): hash-map("id" "box" "pos" pos "look" {"rect" [32 32] "color" "#8fb6ff"})
+      (k == 1): hash-map("id" "light" "pos" pos "look" {"light" 120 "color" "#ffd9a0"})
+      item: assoc(get(item "entity") "pos" pos)
       else: ed-sized(get(s "prefabs" {}) hash-map("id" what "prefab" what "pos" pos))
   res =: ed-add(s.scene ed-doc(s) e)
-  =>: ed-select(ed-edit(s res.0 str("Add " res.1) nil) [res.1] res.1)
+  s =: ed-select(ed-edit(s res.0 str("Add " res.1) nil) [res.1] res.1)
+  tool =: item && get(item "plugin")
+  =>: if((tool && ed-plugin-tool?(tool)) ed-pick-tool-name(s tool) s)
 
 defn ed-rename-sel(s new):
   res =: ed-rename(s.scene ed-doc(s) s.sel clojure::string/trim(new))
@@ -180,6 +187,7 @@ defn ed-inspector-edits-1(s ui):
 defn ed-field-edits(s ui id doc):
   sc =: s.scene
   pf =: get(s "prefabs" {})
+  s =: ed-plugin-insp-edits(s ui id)
   s =: if(ui-changed?(ui "insp-scroll") assoc(s "insp-scroll" ui-value(ui "insp-scroll" [0 0])) s)
   s =: if(ui-changed?(ui "f-pos") ed-edit(s ed-set(sc doc id "pos" ui-value(ui "f-pos" nil)) str("Move " id) str("pos:" id)) s)
   s =: if(ui-changed?(ui "f-rot") ed-edit(s ed-set(sc ed-doc(s) id "rot" ui-value(ui "f-rot" 0)) str("Turn " id) str("rot:" id)) s)
@@ -332,7 +340,12 @@ defn ed-commands(s ui in lay):
   # With a timeline key, event or track selected, delete deletes that.
   tl-del? =: boolean(get(keys "delete") && get(ed-tl(s) "open") && get(ed-tl(s) "ksel") && not(ed-tl-off?(s)))
   s =: if(tl-del? ed-tl-delete(s) s)
-  s =: if((sel? && ((insp-btns? && ui-clicked?(ui "del")) || (get(keys "delete") && not(tl-del?)))) ed-delete-sels(s) s)
+  # A tool with a delete hook takes the key first (the Path tool removes a
+  # node, 25-tools.ys).
+  del-key? =: boolean(get(keys "delete") && not(tl-del?))
+  tool-del =: if(del-key? ed-tool-call(s "delete-key" [s] nil) nil)
+  s =: if(tool-del tool-del s)
+  s =: if((sel? && ((insp-btns? && ui-clicked?(ui "del")) || (get(keys "delete") && not(tl-del?) && not(tool-del)))) ed-delete-sels(s) s)
   s =: if(get(keys "cancel") merge(s {"sel" nil "id-draft" nil "tags-draft" nil}) s)
   s =: ed-insp-filter-edits(ed-filter-edits(s ui in) ui in)
   s =: if((ui-changed?(ui "ent-list") && not(ed-panel-locked?(s "entities"))) ed-tree-select(s ui-value(ui "ent-list" [])) s)

@@ -690,6 +690,32 @@ whole motor (speed, target, stiffness, damping, force) and break
 force/torque; anchors drag in the view. **Preview** is the same
 hosted-copy preview as in 2D.
 
+### Path tool
+
+The **Path** tool (the curve icon; an editor plugin, `editor/plugins/path/`)
+draws an entity's `path:`, the curve a patrol, a moving platform or a camera
+rail follows ([scene paths](prelude/scene.md#paths); game code reads it with
+`scene-curve`). **Add** has **path**, which makes an entity with an empty path
+and switches to the tool; an entity without one gets one with **Add path** in
+the panel. With a path entity selected:
+
+- Click empty space to add a node after the selected one; drag before letting
+  go to pull its handles out, for a smooth node. Click the line to put a node there.
+- Drag a node to move it; shift-drag pulls its handles out. The selected node's
+  handles show as small dots: drag one and the other mirrors it, alt-drag moves
+  one alone.
+- Click the first node while the last one is selected to close the path
+  (**Closed** in the panel does the same).
+- Alt-click a node, the **Delete** key or **Remove node** removes the selected
+  node. In this tool Delete never deletes the entity.
+- The panel shows the node count and the length in the world, and the selected
+  node's pos and handles as numbers (in the entity's own space).
+
+Clicking another path's line selects that entity; other paths draw faint.
+Positions snap to the grid when snap is on, and each drag is one undo step.
+The Inspector has a **Path** row (node count, closed, length) with **Edit**,
+which switches to the tool. Paths are 2D for now.
+
 ## Timeline
 
 The **Timeline** toggle in the toolbar shows the Timeline panel along the
@@ -1037,6 +1063,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: blender-info, file: blender/robot.blend}` / `{cmd: blender-import, file: ..., dry-run: true}` | Blender `.blend` files exported to glTF (`assets/<name>.glb`) by running Blender, from the `blender-import` plugin: see [Blender](blender.md#commands) |
 | `{cmd: debug, break: [main.ys:92], run: 30}` | the debugger, as the Code tool's Debug tab: `break` puts breakpoints (`file:line`, or `{file, line}`), `unbreak` takes them off, `clear: true` takes all off, `run: n` plays n ticks (it stops at a breakpoint), `step: over` (`into`, `out`, `back`, `continue`, `pause`) moves through the paused tick, `value: s` (with `path: [player, pos]`) gives a local's whole value, `off: true` turns it off. They apply in that order. Replies `breakpoints`, `tick`, `value` and `debug`: `on`, `paused`, its `breakpoints` with `at` (the line each stops on: the next line with code for one on a comment or blank line, null when none follows) and the `stop` (`file`, `line`, `func`, `locals`, `stack`, `index` and `count` in the recording) |
 | `{cmd: profile, ticks: 120}` | play that many ticks with the profiler on and reply `profile`, the rows by self time (`name`, `file`, `line`, `calls`, `total-ms`, `self-ms`; up to `limit`, 30), and `frames`, each of those ticks' times with a summary and the spikes ([performance.md, For agents](performance.md#for-agents)), and `memory`, the game's memory (state, heap and history bytes, the state's largest parts, a growth warning; [the keys](performance.md#for-agents-the-memory-section)). The Profile tab shows the rows. `view: flame` (`table`, `frames`, `memory`) shows that view of the Profile tab, for a `shot`. `report: true` also replies `report`, every function, the call tree, `frames` and `memory`, as `run --profile-out` writes it ([performance](performance.md#the-report-for-tools-and-agents)) |
+| `{cmd: path-add, id: patrol, at: [120, 40]}` | add a node to an entity's path (the Path tool's click), at the end or before `index`; `at` is a world point, `local` one in the entity's own space; `in` and `out` are handles (`[dx, dy]`, local). An entity without a path gets one. `{cmd: path-move, id, node: 1, at: [130, 40]}` moves node 1 (counted from 0) or changes its `in`/`out`, `{cmd: path-remove, id, node}` removes it, `{cmd: path-close, id, closed: true}` closes the path (3 nodes or more). Each replies the entity, its `path` and `length` in the world, and selects the node, so a `shot` after shows its handles. See [Path tool](#path-tool) |
 | `{cmd: shot, out: FILE.png, size: [w, h]}` | render the editor window (default 1200x720) to a PNG; it waits for the hosted game to catch up first. Needs a GPU, or lavapipe as in the cloud containers |
 
 The `anim-*` commands edit timeline clips (`animations/<name>.yaml`, see

@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor: the Path tool (#905, part 2).** An editor plugin (`editor/plugins/path/`) that draws
+  an entity's `path:` in the 2D view: click to add nodes (drag to pull handles), click the line to
+  insert, drag nodes and handles (alt moves one handle alone), click the first node to close,
+  alt-click or Delete removes a node (Delete never deletes the entity here). **Add > path** makes a
+  path entity, the Inspector shows a Path row with **Edit**, and `--cmd` has `path-add`,
+  `path-move`, `path-remove` and `path-close`. Plugins can now add Add-menu entries
+  (`ed-<p>-add-item`), Inspector rows (`ed-<p>-insp?`, `-insp-row`, `-insp-edits`) and take the
+  Delete key (`ed-<t>-delete-key`).
 - **Paths on scene entities (#905, part 1).** An entity's `path: {nodes: [...], closed: bool}`
   holds a 2D curve in the curve prelude's Bézier node format (`[x y]` or `{pos, in, out}`), in the
   entity's own space. `scene-curve(s id)` bakes it in world space (pos, rot, scale and parents

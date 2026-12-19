@@ -60,7 +60,7 @@ defn ed-lay(s):
   lay =: ed-tl-layout(s ed-layout-for(s))
   =>: ed-tool-call(s "layout" [s lay] lay)
 
-defn ed-add-items(s): vec(concat(["plain box" "light"] get(s "prefab-names" [])))
+defn ed-add-items(s): vec(concat(["plain box" "light"] map(\(get(_ "label")) ed-plugin-add-items(s)) get(s "prefab-names" [])))
 
 defn ed-toolbar-play(ui s x y):
   hist =: get(s "play-hist" [0 0])
@@ -385,6 +385,7 @@ defn ed-field-rows(s e):
       map(\(vector("prop" _)) pkeys)
       vector(vector("new-prop"))
       ed-script-listen-rows(s m)
+      ed-plugin-insp-rows(s m)
       vector(vector("head" "Body") vector("body") vector("buttons"))
 
 # ---- inspector fuzzy filter ----
@@ -461,6 +462,7 @@ defn ed-row-search(s e row):
   base =: get(ED-ROW-SEARCH kind kind)
   cond:
     (kind == "prop"): str(base " props " second(row))
+    (kind == "plugin"): str(second(row))
     ((kind == "listen") || (kind == "listen-default")): str(base " " second(row))
     (kind == "body"):
       body =: get(ed-merged(get(s "prefabs" {}) e) "body")
@@ -642,6 +644,7 @@ defn ed-field-row(ctx ui i row):
       body =: get(m "body")
       text =: if(map?(body) ed-clip(clojure::string/join(", " map(\(str(key(_) " " ed-value-text(val(_)))) sort-by(key body))) 40) "none (the physics tool adds one)")
       ui-label: ui text x (y + 8) {"color" DIM "size" 13}
+    (kind == "plugin"): ed-plugin-insp-row(ui s e vector(x y b.2 ROWH) second(row))
     (kind == "buttons"):
       ui =: ui-button(ui "dup" [x (y + 4) 100 28] "Duplicate")
       ui-button: ui "del" [(x + 108) (y + 4) 80 28] "Delete"

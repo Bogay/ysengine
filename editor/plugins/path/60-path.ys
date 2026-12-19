@@ -1,0 +1,362 @@
+!ys-0
+
+# ---- path: an editor tool that draws an entity's path in the 2D view ----
+# A path is an entity's `path: {nodes: [...], closed: bool}` (docs/prelude/
+# scene.md, "Paths"): curve-bezier-points nodes, [x y] or {pos, in, out},
+# in the entity's own space. Game code bakes it with scene-curve.
+#
+# With an entity that has a path selected:
+# - click empty space: a node after the selected one; drag before letting
+#   go to pull its handles out (a smooth node)
+# - click the line: a node there
+# - drag a node to move it; shift-drag pulls its handles out
+# - drag a handle (the small dots of the selected node); the other handle
+#   mirrors it, alt-drag moves one alone
+# - click the first node with the last one selected: closes the path
+# - alt-click a node, or the Delete key: removes the selected node (in this
+#   tool Delete never deletes the entity)
+# Clicking another path's line selects that entity. Positions snap to the
+# grid when Snap is on. Each drag is one undo step. --cmd commands are in
+# 91-path-cmd.ys.
+
+PTH-COLOR =: "#ffb454"
+PTH-OTHER =: "#ffb45466"
+PTH-HANDLE =: "#5ce1e6"
+# How near (screen px) a press must be to grab a node, a handle or a line.
+PTH-NEAR =: 9
+
+# ---- nodes (values as the file has them)
+
+defn pth-nodes(path): if(map?(path) vec(get(path "nodes" [])) [])
+
+defn pth-closed?(path): map?(path) && (get(path "closed") == true)
+
+defn pth-node-pos(n): if(map?(n) vec(get(n "pos" [0 0])) vec(n))
+
+defn pth-node-in(n): if(map?(n) vec(get(n "in" [0 0])) [0 0])
+
+defn pth-node-out(n): if(map?(n) vec(get(n "out" [0 0])) [0 0])
+
+defn pth-zero?(v): every?(zero? v)
+
+# A node as the file keeps it: [x y] without handles, else a map with the
+# handles it has.
+defn pth-node(pos in out):
+  p =: ed-tidy(vec(pos))
+  i =: ed-tidy(vec(in))
+  o =: ed-tidy(vec(out))
+  if (pth-zero?(i) && pth-zero?(o)):
+    then: p
+    else: into(hash-map("pos" p) concat(if(pth-zero?(i) [] [["in" i]]) if(pth-zero?(o) [] [["out" o]])))
+
+defn pth-with-nodes(path nodes): assoc(if(map?(path) path {}) "nodes" vec(nodes))
+
+defn pth-insert(path i node):
+  ns =: pth-nodes(path)
+  k =: clamp(i 0 count(ns))
+  pth-with-nodes: path concat(take(k ns) vector(node) drop(k ns))
+
+defn pth-remove(path i):
+  ns =: pth-nodes(path)
+  p =: pth-with-nodes(path keep-indexed(fn([j n] when((j != i) n)) ns))
+  # A loop of fewer than three nodes is not one.
+  if ((count(pth-nodes(p)) < 3) && pth-closed?(p)): dissoc(p "closed") p
+
+defn pth-set-node(path i node): pth-with-nodes(path assoc(pth-nodes(path) i node))
+
+defn pth-set-closed(path closed):
+  if closed: assoc(path "closed" true) dissoc(path "closed")
+
+# ---- the selected entity's path, and where things are
+
+# The entity's path as merged with its prefab, or nil.
+defn pth-path(s e): get(ed-merged(get(s "prefabs" {}) e) "path")
+
+defn pth-2d?(e): not(vector?(get(e "pos")) && (count(get(e "pos")) == 3))
+
+# [id entity world path] of the selected entity (path may be nil), or nil.
+defn pth-sel(s):
+  id =: s.sel
+  e =: s.hist && id && ed-entity(s.scene ed-doc(s) id)
+  when (e && pth-2d?(e)):
+    vector: id e ed-world(s e) pth-path(s e)
+
+defn pth-node-index(s path):
+  i =: get(ed-tool-state(s) "node")
+  n =: count(pth-nodes(path))
+  when (number?(i) && (i >= 0) && (i < n)): i
+
+defn pth-to-world(w p): get(scene-impl-compose-all(w hash-map("pos" p)) "pos")
+
+defn pth-to-local(w g): ed-tidy(scene-impl-to-local-2d(w g))
+
+defn pth-screen(s r w p): ed-from-game(s r pth-to-world(w p))
+
+# The local point under screen point m, snapped to the grid in the world.
+defn pth-local-at(s r w m):
+  g =: ed-to-game(s r m)
+  grid =: ed-grid(s)
+  =>: pth-to-local(w if(grid vector(ed-snap(grid g.0) ed-snap(grid g.1)) g))
+
+# The local point under m, not snapped (handles).
+defn pth-local-free(s r w m): pth-to-local(w ed-to-game(s r m))
+
+# Segment i's points (from node i to the next), on screen.
+defn pth-seg-screen(s r w path i):
+  ns =: pth-nodes(path)
+  a =: get(ns i)
+  b =: get(ns mod((i + 1) count(ns)))
+  =>: mapv(partial(pth-screen s r w) curve-bezier-points(vector(a b) {"n" 12}))
+
+defn pth-seg-count(path):
+  n =: count(pth-nodes(path))
+  cond:
+    (pth-closed?(path) && (n >= 3)): n
+    else: max(0 (n - 1))
+
+# The whole path on screen, as points.
+defn pth-screen-points(s r w path):
+  pts =: curve-bezier-points(pth-nodes(path) hash-map("n" 12 "closed" (pth-closed?(path) && (count(pth-nodes(path)) >= 3))))
+  mapv: partial(pth-screen s r w) pts
+
+defn pth-near?(p m): (ed-dist(p m) <= PTH-NEAR)
+
+# ---- what a press hits
+
+# Handle kind ("in" or "out") of the selected node under m, or nil.
+defn pth-handle-at(s r w path m):
+  i =: pth-node-index(s path)
+  n =: i && get(pth-nodes(path) i)
+  when n:
+    pos =: pth-node-pos(n)
+    hit =: \(when((not(pth-zero?(_2)) && pth-near?(pth-screen(s r w v-add(pos _2)) m)) _1))
+    =>: hit("out" pth-node-out(n)) || hit("in" pth-node-in(n))
+
+# The index of the node under m (the selected one first), or nil.
+defn pth-node-at(s r w path m):
+  ns =: pth-nodes(path)
+  hits =: filter(\(pth-near?(pth-screen(s r w pth-node-pos(get(ns _))) m)) range(count(ns)))
+  i =: pth-node-index(s path)
+  =>: if(some(\(_ == i) hits) i first(hits))
+
+# [segment-index gap] of the line nearest m, or nil when none is near.
+defn pth-seg-at(s r w path m):
+  best =: first(sort-by(second map(\(vector(_ get(curve-nearest(curve-bake(pth-seg-screen(s r w path _)) m) "gap"))) range(pth-seg-count(path)))))
+  when (best && (best.1 <= PTH-NEAR)): best
+
+# Another entity whose path line is under m, or nil.
+defn pth-other-at(s r m sel-id):
+  doc =: ed-doc(s)
+  ents =: filter(\(pth-2d?(second(_)) && (first(_) != sel-id) && map?(pth-path(s second(_)))) ed-entries(s.scene doc))
+  near =: \(curve-nearest(curve-bake(pth-screen-points(s r ed-world(s second(_)) pth-path(s second(_)))) m))
+  hits =: filter(\(get(near(_) "gap") <= PTH-NEAR) filter(\(seq(pth-nodes(pth-path(s second(_))))) ents))
+  =>: first(map(first hits))
+
+# ---- edits
+
+# Write entity id's path, one undo step (mkey joins a drag's steps).
+defn pth-write(s id path label mkey):
+  ed-edit: s ed-set(s.scene ed-doc(s) id "path" path) str(label " " id) mkey
+
+defn pth-set-st(s m): ed-tool-set(s merge(ed-tool-state(s) m))
+
+# Remove node i of the selected path (the Delete key, alt-click, Remove).
+defn pth-remove-node(s id path i):
+  s =: pth-write(s id pth-remove(path i) "Remove path node" nil)
+  n =: count(pth-nodes(path)) - 1
+  =>: pth-set-st(s hash-map("node" when((n > 0) min(i (n - 1))) "drag" nil))
+
+# The Delete key in this tool: the selected node goes; never the entity.
+defn ed-path-delete-key(s):
+  sel =: pth-sel(s)
+  i =: sel && map?(sel.3) && pth-node-index(s sel.3)
+  if (sel && i): pth-remove-node(s sel.0 sel.3 i) assoc(s "msg" "Delete removes the selected path node here")
+
+defn pth-press(s r m in):
+  sel =: pth-sel(s)
+  alt =: boolean(get-in(in ["keys" "alt"]))
+  shift =: boolean(get-in(in ["keys" "shift"]))
+  path =: sel && sel.3
+  w =: sel && sel.2
+  id =: sel && sel.0
+  has =: map?(path)
+  handle =: has && pth-handle-at(s r w path m)
+  node =: has && not(handle) && pth-node-at(s r w path m)
+  seg =: has && not(handle) && not(node) && pth-seg-at(s r w path m)
+  other =: not(handle) && not(node) && not(seg) && pth-other-at(s r m id)
+  ns =: pth-nodes(path)
+  cur =: has && pth-node-index(s path)
+  closable =: (node == 0) && not(pth-closed?(path)) && (count(ns) >= 3) && (cur == (count(ns) - 1))
+  drag =: \(hash-map("kind" _1 "i" _2 "id" id "from" m))
+  cond:
+    handle: pth-set-st(s hash-map("drag" drag(handle cur)))
+    (node && alt): pth-remove-node(s id path node)
+    closable: pth-set-st(pth-write(s id pth-set-closed(path true) "Close path" nil) hash-map("node" 0))
+    node: pth-set-st(s hash-map("node" node "drag" drag(if(shift "pull" "node") node)))
+    seg:
+      i =: inc(seg.0)
+      p2 =: pth-insert(path i pth-local-at(s r w m))
+      =>: pth-set-st(pth-write(s id p2 "Add path node" str("path:" id)) hash-map("node" i "drag" drag("node" i)))
+    other: pth-set-st(ed-select(s [other] other) hash-map("node" nil "drag" nil))
+    has:
+      i =: if(cur inc(cur) count(ns))
+      p2 =: pth-insert(path i pth-local-at(s r w m))
+      =>: pth-set-st(pth-write(s id p2 "Add path node" str("path:" id)) hash-map("node" i "drag" drag("pull" i)))
+    sel: assoc(s "msg" str(id " has no path - Add path in the panel"))
+    else: assoc(s "msg" "Select a path entity, or Add a path")
+
+# One step of a drag: the node, a handle, or pulling both handles out.
+defn pth-drag(s r m in d):
+  sel =: pth-sel(s)
+  path =: sel && sel.3
+  n =: map?(path) && (get(d "id") == sel.0) && get(pth-nodes(path) get(d "i"))
+  if n: pth-drag-node(s r m in d sel n) pth-set-st(s hash-map("drag" nil))
+
+defn pth-drag-node(s r m in d sel n):
+  w =: sel.2
+  pos =: pth-node-pos(n)
+  kind =: get(d "kind")
+  rel =: v-sub(pth-local-free(s r w m) pos)
+  alone =: boolean(get-in(in ["keys" "alt"]))
+  # A pull shorter than a few pixels leaves a corner.
+  pull =: if((ed-dist(get(d "from") m) < 4) [0 0] rel)
+  node =:
+    cond:
+      (kind == "node"): pth-node(pth-local-at(s r w m) pth-node-in(n) pth-node-out(n))
+      (kind == "pull"): pth-node(pos v-scale(pull -1) pull)
+      (kind == "out"): pth-node(pos if(alone pth-node-in(n) v-scale(rel -1)) rel)
+      else: pth-node(pos rel if(alone pth-node-out(n) v-scale(rel -1)))
+  if (node == n): s pth-write(s sel.0 pth-set-node(sel.3 get(d "i") node) "Edit path" str("path:" sel.0))
+
+defn ed-path-view-input(s ui r in):
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  d =: get(ed-tool-state(s) "drag")
+  cond:
+    (get-in(in ["mouse" "pressed"]) && ed-in-view?(ui r m)): vector(pth-press(s r m in) [])
+    (d && get-in(in ["mouse" "down"])): vector(pth-drag(s r m in d) [])
+    d: vector(pth-set-st(s hash-map("drag" nil)) [])
+    else: vector(s [])
+
+# ---- the overlay
+
+defn pth-lines(pts color width):
+  =>: mapv(\(hash-map("line" vector(_.0.0 _.0.1 _.1.0 _.1.1) "color" color "width" width)) partition(2 1 pts))
+
+defn pth-square(p color size):
+  h =: size / 2
+  =>: hash-map("rect" vector((p.0 - h) (p.1 - h) size size) "color" color)
+
+defn pth-draw-other(s r e):
+  path =: pth-path(s e)
+  when (map?(path) && seq(pth-nodes(path))):
+    pth-lines: pth-screen-points(s r ed-world(s e) path) PTH-OTHER 1
+
+defn pth-draw-sel(s r w path):
+  ns =: pth-nodes(path)
+  cur =: pth-node-index(s path)
+  line =: pth-lines(pth-screen-points(s r w path) PTH-COLOR 2)
+  dots =: map-indexed(\(pth-square(pth-screen(s r w pth-node-pos(_2)) if((_1 == cur) "#ffffff" PTH-COLOR) if((_1 == 0) 10 8))) ns)
+  n =: cur && get(ns cur)
+  handles =: if(n pth-draw-handles(s r w n) [])
+  vec: concat(line handles dots)
+
+# The selected node's handles: a line from the node and a dot at the end.
+defn pth-draw-handles(s r w n):
+  pos =: pth-node-pos(n)
+  at =: pth-screen(s r w pos)
+  hs =: filter(\(not(pth-zero?(_))) vector(pth-node-in(n) pth-node-out(n)))
+  =>: mapcat(partial(pth-draw-handle s r w pos at) hs)
+
+defn pth-draw-handle(s r w pos at h):
+  q =: pth-screen(s r w v-add(pos h))
+  =>: vector(hash-map("line" vector(at.0 at.1 q.0 q.1) "color" PTH-HANDLE "width" 1) hash-map("circle" vector(q.0 q.1 4) "color" PTH-HANDLE))
+
+defn ed-path-overlay(s r):
+  doc =: ed-doc(s)
+  if doc:
+    then:
+      sel =: pth-sel(s)
+      others =: mapcat(\(pth-draw-other(s r second(_))) filter(\(pth-2d?(second(_)) && (first(_) != (sel && sel.0))) ed-entries(s.scene doc)))
+      mine =: if((sel && map?(sel.3)) pth-draw-sel(s r sel.2 sel.3) [])
+      vec: concat(others mine)
+    else: vector()
+
+# ---- the panel
+
+defn pth-hint(ui text x y): ui-label(ui text x y {"color" "dim" "size" 13})
+
+PTH-HELP =: "Click: add a node. Drag: pull handles.\nClick the line: a node there.\nShift-drag a node: smooth it.\nAlt-drag a handle: move it alone.\nClick the first node: close.\nAlt-click or Delete: remove node."
+
+defn ed-path-panel(ui s r):
+  ui =: ui-panel(ui "path-panel" r "Path")
+  b =: ui-inset(ui-body(ui "path-panel") 10)
+  sel =: pth-sel(s)
+  cond:
+    not(s.hist): pth-hint(ui "Loading..." b.0 b.1)
+    nil?(sel): pth-hint(ui "Select an entity with a path,\nor Add > path in the toolbar." b.0 b.1)
+    not(map?(sel.3)):
+      ui =: ui-label(ui str(sel.0 " has no path.") b.0 b.1)
+      ui-button: ui "path-new" vector(b.0 (b.1 + 28) 120 28) "Add path"
+    else: pth-fields(ui s sel b)
+
+defn pth-fields(ui s sel b):
+  path =: sel.3
+  ns =: pth-nodes(path)
+  len =: curve-length(pth-world-curve(sel.2 path))
+  ui =: ui-label(ui sel.0 b.0 b.1)
+  ui =: pth-hint(ui str(count(ns) " nodes, length " clojure::math/round(double(len))) b.0 (b.1 + 24))
+  ui =: ui-toggle(ui "path-closed" vector(b.0 (b.1 + 48) b.2 28) "Closed" pth-closed?(path) {"disabled" (count(ns) < 3)})
+  i =: pth-node-index(s path)
+  y =: b.1 + 92
+  ui =:
+    if i:
+      then:
+        n =: get(ns i)
+        ui =: ui-label(ui str("Node " inc(i)) b.0 y)
+        ui =: ui-vector(ed-field-label(ui "Pos" b.0 (y + 24)) "path-pos" vector((b.0 + 48) (y + 24) (b.2 - 48) 28) pth-node-pos(n) {"decimals" 1})
+        ui =: ui-vector(ed-field-label(ui "In" b.0 (y + 58)) "path-in" vector((b.0 + 48) (y + 58) (b.2 - 48) 28) pth-node-in(n) {"decimals" 1})
+        ui =: ui-vector(ed-field-label(ui "Out" b.0 (y + 92)) "path-out" vector((b.0 + 48) (y + 92) (b.2 - 48) 28) pth-node-out(n) {"decimals" 1})
+        ui-button: ui "path-remove" vector(b.0 (y + 128) 120 28) "Remove node"
+      else: pth-hint(ui "Click a node to edit it." b.0 y)
+  pth-hint: ui PTH-HELP b.0 (y + 172)
+
+# The path's points in the world (for its length).
+defn pth-world-curve(w path):
+  curve-bake: mapv(partial(pth-to-world w) curve-bezier-points(pth-nodes(path) hash-map("closed" (pth-closed?(path) && (count(pth-nodes(path)) >= 3)))))
+
+defn ed-path-edits(s ui in lay):
+  sel =: pth-sel(s)
+  path =: sel && sel.3
+  id =: sel && sel.0
+  i =: map?(path) && pth-node-index(s path)
+  n =: i && get(pth-nodes(path) i)
+  s =:
+    cond:
+      (sel && ui-clicked?(ui "path-new")): pth-set-st(pth-write(s id {"nodes" []} "Add path" nil) hash-map("node" nil))
+      (map?(path) && ui-changed?(ui "path-closed")): pth-write(s id pth-set-closed(path ui-value(ui "path-closed" false)) "Close path" nil)
+      (n && ui-clicked?(ui "path-remove")): pth-remove-node(s id path i)
+      (n && ui-changed?(ui "path-pos")): pth-write(s id pth-set-node(path i pth-node(ui-value(ui "path-pos" [0 0]) pth-node-in(n) pth-node-out(n))) "Edit path" str("path-pos:" id))
+      (n && ui-changed?(ui "path-in")): pth-write(s id pth-set-node(path i pth-node(pth-node-pos(n) ui-value(ui "path-in" [0 0]) pth-node-out(n))) "Edit path" str("path-in:" id))
+      (n && ui-changed?(ui "path-out")): pth-write(s id pth-set-node(path i pth-node(pth-node-pos(n) pth-node-in(n) ui-value(ui "path-out" [0 0]))) "Edit path" str("path-out:" id))
+      else: s
+  =>: vector(s [])
+
+# ---- the rest of the editor: the Add menu and an Inspector row (25-tools.ys)
+
+defn ed-path-add-item(s): hash-map("label" "path" "entity" {"id" "path" "path" {"nodes" []}})
+
+defn ed-path-insp?(s m): map?(get(m "path"))
+
+# "3 nodes, closed, length 120": the entity's path in a few words.
+defn pth-summary(s e):
+  path =: pth-path(s e)
+  len =: curve-length(pth-world-curve(ed-world(s e) path))
+  =>: str(count(pth-nodes(path)) " nodes" if(pth-closed?(path) ", closed" "") ", length " clojure::math/round(double(len)))
+
+defn ed-path-insp-row(ui s e r):
+  ui =: ed-field-label(ui "Path" r.0 r.1)
+  ui =: ui-label(ui pth-summary(s e) (r.0 + 64) (r.1 + 8) {"color" "dim" "size" 13})
+  ui-button: ui "path-insp-edit" vector(((r.0 + r.2) - 60) (r.1 + 2) 60 28) "Edit"
+
+defn ed-path-insp-edits(s ui id):
+  if ui-clicked?(ui "path-insp-edit"): ed-pick-tool-name(s "path") s
