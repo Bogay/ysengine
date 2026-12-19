@@ -63,7 +63,7 @@ check('read yaml', a.y, { data: { id: 'x', pos: [1, 2.5] } });
 check('read text', a.t, { text: 'hi' });
 check('read json', a.j, { data: { a: [true], b: 1 } });
 check('not found', a.gone, { error: 'read nope.txt: not found' });
-check('unknown as', a.as, { error: 'read: unknown "as" "toml" (use text, yaml, json or image)' });
+check('unknown as', a.as, { error: 'read: unknown "as" "toml" (use text, yaml, json, image or alpha)' });
 check('not a PNG', a.img, { error: 'read notes.txt: not a PNG image' });
 check('a number id, a path out', /no empty, \. or \.\./.test(a['7'].error), true);
 a = await f.answer([

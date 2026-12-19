@@ -52,7 +52,7 @@ const ECHO = 'defn init(env):\n  hash-map("n" 0)\n\ndefn echo(m):\n  to-host(has
 made.push(hosting('zzh-msg', `host-open("b" "echo" hash-map("files" ${ysFiles({ 'main.ys': ECHO })})) host-send("b" "ping") host-send("b" hash-map("n" 2))`,
   'assoc(s "got" concat(get(s "got" []) host-messages-of(in "b")))'));
 made.push(hosting('zzh-old', 'host-open("b" "examples/games/tumble")'));
-made.push(hosting('zzh-out', 'host-open("b" "../../../etc")'));
+made.push(hosting('zzh-out', 'host-open("b" "../../../../etc")'));
 made.push(hosting('zzh-rootp', 'host-open("b" "root://games/tumble")'));
 const hostOf = (p, id) => p.evaluate((id) => { const h = window.game.hosts?.games.get(id); return h ? { err: h.problem, tick: h.tick, url: h.game?.gameUrl?.href, busy: h.busy } : null; }, id);
 try {
