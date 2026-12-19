@@ -82,12 +82,14 @@ pub fn memory_used() -> f64 {
 /// The prelude modules (crates/gay/src/prelude/*.ys) this module was built with, in
 /// load order, as JSON text: `[["00-core.ys", lines], ...]`. The page loads
 /// them joined into one program; a profile place `prelude:LINE` names its
-/// module with this (web/profile.js preludePlace).
+/// module with this (crate::profiling's preludePlace) when the lines add up.
 #[wasm_bindgen]
 pub fn prelude_modules() -> String {
-    const MODULES: &[(&str, usize)] = include!(concat!(env!("OUT_DIR"), "/prelude_modules.rs"));
-    serde_json::to_string(MODULES).unwrap()
+    serde_json::to_string(PRELUDE_MODULES).unwrap()
 }
+
+/// The prelude modules and their lines, in load order.
+pub(crate) const PRELUDE_MODULES: &[(&str, usize)] = include!(concat!(env!("OUT_DIR"), "/prelude_modules.rs"));
 
 /// The most the page's runtimes held since the last
 /// [`memory_reset_peak`] (the profile report's `heap-peak-bytes`).
@@ -340,8 +342,11 @@ impl YsInstance {
 
     /// The state's size, counts and `top` largest parts as JSON text
     /// (gay_ys_host::Instance::state_memory).
-    pub fn state_memory(&self, top: u32, depth: u32) -> String {
-        self.inner.state_memory(top as usize, depth as usize).to_string()
+    /// `top` and `depth` default to the profile report's (20 parts, 8 deep).
+    pub fn state_memory(&self, top: Option<u32>, depth: Option<u32>) -> String {
+        let top = top.map_or(gay_ys_host::memory::LARGEST, |t| t as usize);
+        let depth = depth.map_or(gay_ys_host::memory::DEPTH, |d| d as usize);
+        self.inner.state_memory(top, depth).to_string()
     }
 
     /// Turn the debugger on, change it or turn it off; answers its state as

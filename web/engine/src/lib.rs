@@ -14,7 +14,9 @@
 //!   them with fetch);
 //! - [`audio`]: the rules of the sound and music effects (crates/gay-formats/src/audio_rules.rs),
 //!   which web/audio.js plays with Web Audio;
-//! - [`net`]: the multiplayer protocol (crates/gay-formats/src/netcode.rs) for web/net.js.
+//! - [`net`]: the multiplayer protocol (crates/gay-formats/src/netcode.rs) for web/net.js;
+//! - [`profiling`]: each tick's times, the memory profiler and the profile
+//!   files (crates/gay-ys-host), for engine.js and the studio's panels.
 //!
 //! The engine's own code: the gay-formats and gay-render crates, and a few
 //! files still compiled from src/ as they are, so the browser runs the same
@@ -73,6 +75,7 @@ mod http;
 #[path = "../../../crates/gay/src/packages/plugin_sources.rs"]
 mod engine_sources;
 mod source;
+mod profiling;
 mod render;
 mod rules;
 mod runtime;

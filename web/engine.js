@@ -17,9 +17,6 @@ import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
 import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
 import { rememberWebGpuLost } from './gpu.js';
-import { FrameHistory } from './frames.js';
-import { makeProfile, makeReport, folded, traceJson, preludePlace, TRACE_CALLS } from './profile.js';
-import { MemoryWatch, LARGEST, DEPTH } from './memory.js';
 import { Desk, MAIN as MAIN_WINDOW } from './desk.js';
 
 /** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
@@ -474,9 +471,10 @@ export class Game {
     this.touchIds = new Map(); // pointerId -> small touch id
     this.running = false;
     this.lock = Promise.resolve();
-    // frames: each kept tick's times (web/frames.js, docs/performance.md#spikes-each-ticks-time).
-    this.stats = { lastMs: 0, frames: new FrameHistory() };
-    this.mem = new MemoryWatch();   // the memory profiler's samples (web/memory.js)
+    // frames: each kept tick's times (the engine module's FrameHistory, crates/gay-ys-host/src/frames.rs,
+    // docs/performance.md#spikes-each-ticks-time), made once the module is loaded (see timedTick).
+    this.stats = { lastMs: 0, frames: null };
+    this.mem = null;          // the memory profiler's samples (the engine module's MemoryWatch), once it is on
     this.physics = null;      // the Rapier world, once the game uses physics
     this.physicsFx = [];      // physics effects not applied yet
     this.screen = null;       // logical size for resizable games (see layout)
@@ -2099,10 +2097,18 @@ export class Game {
     this.timedTick(t0);
   }
 
-  /** The update that started at t0 is done: keep its times (web/frames.js). */
+  /** The update that started at t0 is done: keep its times
+   *  (FrameHistory, crates/gay-ys-host/src/frames.rs). */
   timedTick(t0) {
-    this.stats.frames.setRate(this.config['tick-rate']);
-    this.stats.frames.tick(this.tick, performance.now() - t0, this.stats.lastMs);
+    this.frameHistory()?.tick(this.tick, performance.now() - t0, this.stats.lastMs);
+  }
+
+  /** `stats.frames`, made once the engine module is loaded (null before). */
+  frameHistory() {
+    const m = this.stats.frames ? null : loadedEngine();
+    if (m) this.stats.frames = new m.FrameHistory();
+    this.stats.frames?.setRate(this.config['tick-rate'] || 0);
+    return this.stats.frames;
   }
 
   /** Before an update (main.rs host_before): carry out init's game
@@ -2171,8 +2177,9 @@ export class Game {
   /** While the profiler is on, a memory sample once a game second (every
    *  tick-rate ticks), as crates/gay/src/tools/memprof.rs sample does on the desktop. */
   async watchMemory() {
-    if (!this.mem.on || this.error || this.tick % Math.max(1, this.config['tick-rate'] || 0)) return;
-    this.mem.push(await this.memorySample());
+    if (!this.mem?.on || this.error || this.tick % Math.max(1, this.config['tick-rate'] || 0)) return;
+    const s = await this.memorySample();
+    this.mem.push(s.tick, s.stateBytes, s.heapBytes);
   }
 
   /** The state's size and the page's wasm memory now. */
@@ -2181,47 +2188,61 @@ export class Game {
     return { tick: this.tick, stateBytes: b.data ?? 0, heapBytes: m.used };
   }
 
-  /** The report's `memory` section (web/memory.js): a sample taken now,
-   *  the samples so far, the state's largest parts and the growth check. */
+  /** The memory profiler's samples (MemoryWatch, crates/gay-ys-host/src/memory.rs). */
+  memoryWatch() {
+    return (this.mem ??= new (loadedEngine().MemoryWatch)());
+  }
+
+  /** The report's `memory` section: a sample taken now, the samples so
+   *  far, the state's largest parts and the growth check. */
   async memorySection() {
     const now = await this.memorySample();
-    const state = (await this.ys.stateMemory(LARGEST, DEPTH)).data;
-    const m = await this.ys.memory();
-    return this.mem.section({ now, state, peak: m.peak, limit: m.limit, rate: this.config['tick-rate'] });
+    const state = (await this.ys.stateMemory()).data;
+    const json = this.memoryWatch().section(now.tick, now.stateBytes, now.heapBytes, JSON.stringify(state ?? null), this.config['tick-rate'] || 0);
+    return JSON.parse(json);
   }
 
   /** ysc's profiler: {on} turns it on or off, {take} answers the rows
    *  (places in the game's files), frames, each update's times since it
-   *  was turned on (web/frames.js), and memory (web/memory.js); with {report: true} also the report
-   *  (call tree too, web/profile.js), and with {trace} it records (or
-   *  stops recording) a timeline. */
+   *  was turned on, and memory; with {report: true} also the report (call
+   *  tree too) and its files (folded stacks, trace events), and with
+   *  {trace} it records (or stops recording) a timeline. The numbers and
+   *  files come from the engine module (crates/gay-ys-host: frames.rs,
+   *  memory.rs, profile.rs), as on the desktop. */
   async profileRequest({ on, take, report, trace } = {}) {
-    const frames = take ? this.stats.frames.report() : undefined;
-    if (on === true) { this.stats.frames.clear(); this.profileTick = this.tick; }
+    const history = this.frameHistory();
+    const frames = take && history ? JSON.parse(history.report()) : undefined;
+    if (on === true) { history?.clear(); this.profileTick = this.tick; }
     if (!this.ys.profile) return { problem: 'the profiler needs the ysc runtime', frames };
-    let profile;
+    const m = loadedEngine();
+    let files;
     let memory;
     if (take) {
       if (this.ys.stateMemory) memory = await this.memorySection();
       const all = this.ys.profileTakeAll
         ? (await this.ys.profileTakeAll()).data
         : { functions: (await this.ys.profileTake()).data };
-      profile = makeProfile(all, (file, line) => this.profilePlace({ file, line }));
-      profile.ticks = Math.max(0, this.tick - (this.profileTick ?? 0));
+      const ticks = Math.max(0, this.tick - (this.profileTick ?? 0));
       this.profileTick = this.tick;
+      const title = this.config.title ?? 'GAY Engine';
+      files = JSON.parse(m.profileFiles(JSON.stringify(all ?? null), (file, line) => this.profilePlace({ file, line }),
+        ticks, !!report, this.stats.gpuMs ?? undefined, title));
     }
     if (typeof on === 'boolean') {
       await this.ys.profile(on);
-      if (this.ys.stateBytes && this.mem.set(on)) await this.ys.memory({ resetPeak: true });
+      if (this.ys.stateBytes) this.memoryWatch().set(on);
     }
     if (typeof trace === 'boolean' && this.ys.profileTrace) {
-      this.profileTracing = !!(await this.ys.profileTrace(trace ? TRACE_CALLS : 0)).data;
+      this.profileTracing = !!(await this.ys.profileTrace(trace ? m.traceCalls() : 0)).data;
     }
     if (on === false) this.profileTracing = false;
-    const out = { rows: profile?.rows, frames, memory, profile };
-    if (take && report) {
-      const gpu = this.stats.gpuMs != null ? { timed: true, 'ms-per-frame': this.stats.gpuMs } : null;
-      out.report = makeReport({ runtime: 'ysc (browser)', profile, gpu, frames, memory });
+    const out = { rows: files?.rows, frames, memory };
+    if (files?.report) {
+      // The report's keys as on the desktop, frames and memory after the sums.
+      const { functions, stacks, gpu, ...sums } = files.report;
+      out.report = { ...sums, frames, memory, gpu, functions, stacks };
+      out.folded = files.folded;
+      out.trace = files.trace;
     }
     return out;
   }
@@ -2236,11 +2257,10 @@ export class Game {
   async profileStop() {
     const r = await this.profileRequest({ take: true, report: true, on: false });
     if (r.problem) return r;
-    const title = this.config.title ?? 'GAY Engine';
-    return { report: r.report, folded: folded(r.profile), trace: traceJson(r.profile, title) };
+    return { report: r.report, folded: r.folded, trace: r.trace };
   }
 
-  /** A profile row with its place in the game's files (crates/gay/src/tools/profiler.rs). */
+  /** A profile row with its place in the game's files (crates/gay/src/game/debug.rs profile_take_all). */
   profilePlace(r) {
     if (r.file === 'ys') {
       const m = JSON.parse(this.sourceMap?.mapLine(r.line) ?? 'null');
@@ -2250,7 +2270,7 @@ export class Game {
     if (r.file !== 'prelude') return this.loadedFiles?.has(r.file) || this.sources?.some((f) => f.name === r.file) ? r : { ...r, file: 'engine', line: 0 };
     const modules = this.preludeModules();
     if (!modules) return r;   // prelude:LINE
-    const p = preludePlace(modules, r.line);
+    const p = loadedEngine().preludePlace(r.line);
     return p ? { ...r, ...p } : { ...r, file: 'engine', line: 0 };
   }
 
@@ -2806,7 +2826,7 @@ export class Game {
     const res = await this.ys.call('engine-advance', input);
     this.stats.lastMs = performance.now() - t0;
     await this.traceTick(t0, 'advance');
-    this.stats.frames.tick(this.tick + 1, this.stats.lastMs, this.stats.lastMs);
+    this.frameHistory()?.tick(this.tick + 1, this.stats.lastMs, this.stats.lastMs);
     if (res.error) {
       this.error = `update(): ${this.sourceMap ? this.sourceMap.fixSites(res.error) : res.error}`;
       return;
@@ -3001,7 +3021,7 @@ export class Game {
         if (ran) {
           due += period;
           this.stats.fps = 1000 / Math.max(1, performance.now() - last);
-          this.stats.frames.frame(performance.now() - last);
+          this.stats.frames?.frame(performance.now() - last);
           last = performance.now();
         }
         if (ran || this.netProblem()) this.render();
@@ -3079,7 +3099,7 @@ export class Game {
       await new Promise((r) => setTimeout(r, wait));
       if (steps || rate === 0 || this.paused) {
         this.stats.fps = 1000 / (performance.now() - last);
-        if (steps) this.stats.frames.frame(performance.now() - last);
+        if (steps) this.stats.frames?.frame(performance.now() - last);
         last = performance.now();
       }
     }
@@ -3329,7 +3349,7 @@ export class Game {
       // GPU ms per frame (timestamp queries; WebGPU only), smoothed.
       const gpu = renderer.gpuMs;
       if (gpu != null) this.stats.gpuMs = this.stats.gpuMs == null ? gpu : this.stats.gpuMs * 0.9 + gpu * 0.1;
-      if (gpu != null) this.stats.frames.gpu(gpu);
+      if (gpu != null) this.stats.frames?.gpu(gpu);
     } catch (e) {
       problems = [String(e?.message ?? e)];
       // A panic in the renderer (a wasm trap) leaves it unusable.

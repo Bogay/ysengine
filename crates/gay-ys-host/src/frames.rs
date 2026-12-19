@@ -1,7 +1,8 @@
-//! Per-tick timing history: what each of the last HISTORY ticks cost, for
+//! Per-tick timing history: what each of the last [`KEEP`] ticks cost, for
 //! the F1 frame-time graph, F2's jump to the previous/next spike, the
-//! hosted game's `{cmd: profile}` and the `frames` section of the profile
-//! report (docs/performance.md, "For agents").
+//! hosted game's `{cmd: profile}`, the studio's Frames pane and the `frames`
+//! section of the profile report (docs/performance.md, "For agents"). The
+//! desktop and the browser (web/engine) keep the same history.
 //!
 //! A sample is one tick: its whole update (`tick-ms`), the YS part of it
 //! (`ys-ms`), and, when a window showed it, the longest frame interval and
@@ -11,8 +12,9 @@
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
 
-/// Ticks kept: the time-travel window, so every state F2 can show has its numbers.
-pub const KEEP: usize = crate::devtools::HISTORY;
+/// Ticks kept: the desktop's time-travel window (crates/gay/src/tools/devtools.rs
+/// HISTORY), so every state F2 can show has its numbers.
+pub const KEEP: usize = 600;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sample {

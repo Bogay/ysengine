@@ -76,7 +76,7 @@ fn plugin_docs(root: &Path, guides: bool) {
 /// Each prelude module's file name and line count, in file-name order, as
 /// `prelude_modules.rs`: `&[("00-core.ys", 120), ...]`. The browser, which
 /// loads the modules joined into one prelude.ys, names a prelude line's
-/// module with it (web/profile.js preludePlace), as crates/gay/src/tools/profiler.rs
+/// module with it (web/engine/src/profiling.rs preludePlace), as crates/gay/src/tools/profiler.rs
 /// prelude_place does on the desktop.
 pub fn modules(root: &Path) {
     let dir = root.join("crates/gay/src/prelude");

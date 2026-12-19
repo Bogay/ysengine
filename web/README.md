@@ -92,8 +92,8 @@ are all the project's own, kept in IndexedDB; the game gets its binary files as 
     first, with links to their lines (the report `gay run --profile-out` writes);
     **Save files** downloads `profile.json`, `flame.folded` and `trace.json`.
   - **Memory**: the state's size and the page's heap twice a second while it shows, as a chart;
-    **Largest parts** lists the state's biggest parts by path (`web/memory.js`).
-  - **Frames**: each of the last 600 ticks' time (`web/frames.js`) as bars, spikes in red, the
+    **Largest parts** lists the state's biggest parts by path.
+  - **Frames**: each of the last 600 ticks' time (the desktop's frame history, `crates/gay-ys-host/src/frames.rs`) as bars, spikes in red, the
     tick budget dashed, the frame time as a line, and p50/p95/max; a click on the chart
     shows that tick's times.
 - **REPL.** It runs in the same YS runtime as the game, so `main.ys` and prelude

@@ -170,6 +170,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        # The engine's other YS files (driver.ys ...) live in crates/gay/src/ too.
+        m = re.fullmatch(r'/src/([\w-]+\.ys)', self.path.split('?')[0])
+        if m and os.path.isfile(os.path.join('crates/gay/src', m.group(1))):
+            body = open(os.path.join('crates/gay/src', m.group(1)), 'rb').read()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         # data/*.json of a game (its .yaml files go as text in scenes.json), joined into {name: data} the way
         # crates/gay/src/data/save.rs reads them (the browser can't list a folder), and
         # scenes/ + prefabs/ + animations/ + tilesets/ + particles/ + vfx/ + lang/ as scenes.json (see game_scenes).

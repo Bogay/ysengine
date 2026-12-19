@@ -515,7 +515,7 @@ In the browser, the REPL's `:profile` starts the profiler with a timeline and `:
 saves `profile.json` (the report, with `runtime: "ysc (browser)"`; its `memory` section is the page's, see
 [the browser](#in-the-browser)),
 `flame.folded` and `trace.json`; `game.profileStart()` and `game.profileStop()` do the same from
-script ([web/profile.js](../web/profile.js)). As on the desktop, places in the prelude name their
+script (the desktop's code, [crates/gay-ys-host/src/profile.rs](../crates/gay-ys-host/src/profile.rs), in the engine module). As on the desktop, places in the prelude name their
 module (`prelude/30-input.ys`), and the timeline has a `tick N` slice around each update's calls
 (`advance N` online). A page whose `crates/gay/src/prelude/` changed after its engine module was built keeps
 `prelude:LINE`, since the module's list of prelude files no longer matches.
@@ -565,7 +565,7 @@ F1 in a `run` window adds `mem state 2.8 MB  heap 521 MB  history 63.9 MB`.
 ### In the browser
 
 The browser's profiler (the REPL's `:profile`, the editor's Profile tab in `edit.html`,
-`game.profileRequest`) watches the memory the same way ([web/memory.js](../web/memory.js))
+`game.profileRequest`) watches the memory the same way, with the desktop's code ([crates/gay-ys-host/src/memory.rs](../crates/gay-ys-host/src/memory.rs))
 and its report has the same `memory` section, with `runtime: "ysc (browser)"`. Two
 numbers differ: **heap** is the page's wasm memory, which every runtime on the page shares
 (the editor's and each hosted game's), and **history** is always 0, as the browser keeps

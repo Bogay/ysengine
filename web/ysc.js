@@ -130,8 +130,8 @@ export class Ysc {
     return this.run((i) => `{"ok":${i.state_bytes()}}`);
   }
 
-  /** The state's size, counts and largest parts
-   *  (gay_ys_host::Instance::state_memory). */
+  /** The state's size, counts and `top` largest parts, `depth` deep
+   *  (gay_ys_host::Instance::state_memory; left out: the report's 20 and 8). */
   stateMemory(top, depth) {
     return this.run((i) => `{"ok":${i.state_memory(top, depth)}}`);
   }

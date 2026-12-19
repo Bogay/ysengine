@@ -3,7 +3,7 @@
 //!   F1  toggles an overlay: FPS, tick time, YS call time, GPU time per
 //!       frame (where the GPU has timestamp queries), draw-command
 //!       count, memory (state, heap and history bytes, src/tools/memprof.rs), a
-//!       graph of the last HISTORY ticks' times (src/tools/frames.rs: budget line,
+//!       graph of the last HISTORY ticks' times (crates/gay-ys-host/src/frames.rs: budget line,
 //!       spikes in red), and the current state pretty-printed (PgUp/PgDn
 //!       scroll it).
 //!   F2  pauses. The engine keeps the last HISTORY states; while paused,
@@ -28,6 +28,8 @@ use winit::keyboard::KeyCode;
 
 /// States kept for time travel (10 seconds at 60 ticks per second).
 pub const HISTORY: usize = 600;
+// The frame history keeps a sample for each state F2 can show.
+const _: () = assert!(HISTORY == crate::frames::KEEP);
 /// Maximum retained bytes for kept states on ysc (64 MiB).
 pub const HISTORY_BYTES: usize = 64 << 20;
 
@@ -454,7 +456,7 @@ impl App {
                     self.dev.overlay = !self.dev.overlay;
                     // The overlay's memory line samples while it shows.
                     let on = self.dev.overlay || self.game.profiling();
-                    self.game.mem.set(on);
+                    crate::memprof::set(&mut self.game.mem, on);
                 }
                 return true;
             }
