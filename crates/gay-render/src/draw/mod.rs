@@ -40,6 +40,7 @@
 //!   {light3d: [dx dy dz], color, ambient, shadows}  (a sun shining along [dx dy dz])
 //!   {light3d: true, pos: [x y z], color, range: 5, energy: 1}  (a point light)
 //!   camera3d's `fog: {color, near, far}`: linear fog by distance
+//!   camera3d's `sky: {top, horizon, bottom}` or `sky: {image, turn}`: drawn behind the meshes
 //!   {mesh: "name", pos: [x y z], rot, scale, color, unlit: true, matrix}
 //!     3D, see crates/gay-render/src/mesh.rs. 2D commands before the first 3D command draw
 //!     behind the 3D scene; the ones after it draw on top (a HUD).
@@ -398,11 +399,11 @@ pub fn font_atlas() -> Vec<u8> {
     px
 }
 
-/// Parse a color (sRGB, as written by the game) into linear RGBA for the GPU.
 /// A `camera3d` command's `fog: {color near far}` (linear RGB; `near`
-/// default 0, `far` default the camera's `far`, `color` default black).
+/// default 0, `far` default the camera's `far`, `color` default the
+/// camera's sky when it has one (`color: sky` too), else black).
 /// Absent, nil or false: no fog.
-fn parse_fog<'a, N: Node<'a>>(cmd: N, cam_far: f32) -> Result<Option<crate::mesh::Fog>, String> {
+fn parse_fog<'a, N: Node<'a>>(cmd: N, cam_far: f32, has_sky: bool) -> Result<Option<crate::mesh::Fog>, String> {
     let Some(f) = cmd.get("fog") else { return Ok(None) };
     if f.is_null() || f.as_bool() == Some(false) {
         return Ok(None);
@@ -418,13 +419,20 @@ fn parse_fog<'a, N: Node<'a>>(cmd: N, cam_far: f32) -> Result<Option<crate::mesh
     if !(near >= 0.0 && far > near) {
         return Err("camera3d fog needs 0 <= near < far".into());
     }
-    let color = match f.get("color") {
-        None => [0.0; 3],
-        Some(v) => parse_color(v).map(|c| [c[0], c[1], c[2]]).ok_or(format!("camera3d fog: bad color {}", v.to_json()))?,
+    let (color, sky) = match f.get("color") {
+        None => ([0.0; 3], has_sky),
+        Some(v) if v.as_str() == Some("sky") => {
+            if !has_sky {
+                return Err("camera3d fog color sky needs a sky on the camera".into());
+            }
+            ([0.0; 3], true)
+        }
+        Some(v) => (parse_color(v).map(|c| [c[0], c[1], c[2]]).ok_or(format!("camera3d fog: bad color {}", v.to_json()))?, false),
     };
-    Ok(Some(crate::mesh::Fog { color, near, far }))
+    Ok(Some(crate::mesh::Fog { color, near, far, sky }))
 }
 
+/// Parse a color (sRGB, as written by the game) into linear RGBA for the GPU.
 pub fn parse_color<'a, N: Node<'a>>(v: N) -> Option<[f32; 4]> {
     let lin = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
     parse_srgb(v).map(|[r, g, b, a]| [lin(r), lin(g), lin(b), a])

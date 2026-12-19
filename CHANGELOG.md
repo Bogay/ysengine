@@ -16,6 +16,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   the sender doesn't emit) show in amber and **Check scripts** checks the whole scene. **Listens**
   edits who the entity listens to and shows who listens to it. Also `{cmd: scripts}`,
   `{cmd: check-scripts}` and the fs `code` request's `scripts` op.
+- **3D sky.** `sky` on `camera3d` draws a gradient (`top`, `horizon`, `bottom`) or an
+  equirectangular image (`sky: name`, or `{image: name, turn: degrees}`) behind the meshes. `fog`
+  with no `color` fades into the sky behind each pixel, and the sun's `ambient: sky` (or `{sky: k}`)
+  lights surfaces with the sky's colour the way they face. Scenes without `sky` draw as before.
+  `examples/games/mesh-terrain` has an evening sky.
+- **UI kit: arrows and the d-pad move the focus by position (#913).** Up / down / left / right go
+  to the nearest widget that way, by last frame's rects, so grids and rows of buttons work with a
+  gamepad; with nothing below or above, up / down still step in call order and wrap, and tab still
+  goes in call order. A widget's `opts` `"nav"` (`{"down" id ...}`) names a neighbour by hand.
+  Sliders, toggles, fields, dropdowns, tabs, panels and menus keep left / right while focused.
+  Left / right used to do nothing on other widgets; up / down used to follow call order only.
 - **Entity scripts (prelude `script`).** An entity names its script (`script: chaser`) and
   `defscript chaser:` declares it in one place: `props::` (types and defaults, plain YAML a tool can
   read), `emits::`, `listens::` and `step`, `spawn`, `draw` and `on-EVENT` hooks. `scripts-step` runs
@@ -204,6 +215,27 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   HTTP and in a browser are `tests/server/<app>.e2e.mjs`. Each example keeps its own `test/`.
   **Breaking** for scripts and Dockerfiles that name `backend/<app>`: use `examples/server/<app>`
   (the Dockerfile's default `APP` is now `examples/server/hello`).
+
+- **`pick mesh` can answer a mesh's triangles**: `{"pick" "mesh" "mesh" name "geometry" true}`
+  adds `"geometry"` in the map `mesh-make` takes (`positions`, `indices`, `normals`, `uvs`,
+  `colors`), as drawn or, with `anim`/`time`/`loop`/`morph`, in that skinned and morphed pose.
+- **Faster game loads**: the prelude is compiled once at build time instead of on every load, hot
+  reload and lint, and the load-time lint runs on its own thread beside the load (`shot` and
+  `test` still print its lines before they finish); a hello-world `shot` went from about 1.05 s to
+  0.25 s, and the browser's load from 0.85 s to 0.30 s.
+- **Browser downloads stream**: `http` `"as" "pack"` reads the body in bounded chunks and reports
+  `input.http-progress` in the browser too. A game package there may unpack to 64 MiB (asset packs
+  stay at 32 MiB); the desktop keeps 512 MiB, streamed to disk.
+- **Website docs search**: the website's docs have a fuzzy search box over every page and section,
+  with the matching written in YS (`website/public/search.ys`, index at `/docs/search.json`).
+- **Repo layout and tooling** (for contributors; no change for games): the engine is split into
+  crates (`crates/gay` for the `gay` binary, `gay-render`, `gay-physics`, `gay-formats`, and
+  `src/` grouped into folders first); `scripts/check.sh`, `file-sizes.sh`, `release.sh` and
+  `fuzz.sh` became `cargo xtask check`, `file-sizes`, `release` and `fuzz` (`just check` etc. are
+  unchanged), and one-line scripts became justfile recipes. Code files may not pass 1500 lines
+  (big existing files may not grow). `cargo xtask check` runs in GitHub Actions on pull requests
+  and pushes to main, with `--full` nightly. The browser profiler's frames, memory and profile
+  views use the desktop's Rust code through web/engine.
 
 ## 0.4.0 (2026-12-12)
 

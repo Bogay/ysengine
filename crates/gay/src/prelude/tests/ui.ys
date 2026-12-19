@@ -32,6 +32,30 @@ ui-t-kgo =: ui-t-frame(ui-t-k2 {"pressed" {"pad-a" true}} ui-t-two)
 defn ui-t-three(u): ui-t-two(ui-button(u "x" [0 60 50 20] "X" {"disabled" true}))
 ui-t-kdis =: ui-t-frame(ui-t-frame(ui-new() {} ui-t-three) ui-t-key("up") ui-t-three)
 
+# Directional focus: a 2x2 grid called column by column (a c b d), so the
+# arrows follow the rects, not the call order.
+defn ui-t-grid(u):
+  u =: ui-button(u "a" [0 0 50 20] "A" {"nav" {"up" "d" "left" "gone"}})
+  u =: ui-button(u "c" [0 30 50 20] "C")
+  u =: ui-button(u "b" [60 0 50 20] "B")
+  ui-button: u "d" [60 30 50 20] "D"
+defn ui-t-g(f k): ui-t-frame(ui-t-frame(ui-new({"focus" f}) {} ui-t-grid) ui-t-key(k) ui-t-grid)
+ui-t-gr =: ui-t-g("a" "right")
+ui-t-gd =: ui-t-g("a" "down")
+ui-t-gbd =: ui-t-g("b" "down")
+ui-t-gdl =: ui-t-g("d" "left")
+ui-t-gbr =: ui-t-g("b" "right")
+ui-t-gcd =: ui-t-g("c" "down")
+ui-t-gau =: ui-t-g("a" "up")
+ui-t-gal =: ui-t-g("a" "left")
+ui-t-gpad =: ui-t-g("c" "pad-right")
+# A focused slider keeps left / right; a button beside it doesn't.
+defn ui-t-row(u):
+  u =: ui-slider(u "s" [0 0 100 20] 0.5)
+  ui-button: u "go" [120 0 50 20] "Go"
+ui-t-srow =: ui-t-frame(ui-t-frame(ui-new({"focus" "s"}) {} ui-t-row) ui-t-key("right") ui-t-row)
+ui-t-brow =: ui-t-frame(ui-t-frame(ui-new({"focus" "go"}) {} ui-t-row) ui-t-key("left") ui-t-row)
+
 # Toggle.
 defn ui-t-tog(v): fn([u] ui-toggle(u "t" ui-t-r "Sound" v))
 ui-t-tg =: ui-t-frame(ui-new() ui-t-mouse(30 30 "pressed" "released") ui-t-tog(false))
@@ -179,6 +203,18 @@ ui-t-reth =: ui-set-theme(ui-t-big {"border" "red"})
   expect("confirm presses the focused" ui-clicked?(ui-t-kgo "b") true)
   expect("confirm leaves the others" ui-clicked?(ui-t-kgo "a") false)
   expect("disabled is skipped" ui-t-kdis.focus "b")
+  expect("right goes to the widget on the right" ui-t-gr.focus "b")
+  expect("down goes below" ui-t-gd.focus "c")
+  expect("down from b goes below it" ui-t-gbd.focus "d")
+  expect("left from d" ui-t-gdl.focus "c")
+  expect("nothing to the right stays" ui-t-gbr.focus "b")
+  expect("nothing below wraps in call order" ui-t-gcd.focus "b")
+  expect("nav names the neighbour" ui-t-gau.focus "d")
+  expect("nav to a missing id finds none" ui-t-gal.focus "a")
+  expect("the d-pad moves too" ui-t-gpad.focus "d")
+  expect("moving does not press" ui-clicked?(ui-t-gr "b") false)
+  expect("slider keeps right" [ui-t-srow.focus ui-value(ui-t-srow "s")] ["s" 0.55])
+  expect("left from the button reaches the slider" [ui-t-brow.focus ui-changed?(ui-t-brow "s")] ["s" false])
   expect("ui-focus" ui-focused?(ui-focus(ui-t-k0 "b") "b") true)
   expect("toggle click" ui-value(ui-t-tg "t") true)
   expect("toggle change" ui-changed?(ui-t-tg "t") true)

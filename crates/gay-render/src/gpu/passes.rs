@@ -161,7 +161,7 @@ impl Gpu {
     /// anything, and whether that scene's depth is kept for them (only when
     /// one reads it). Returns the texture post passes bind as their depth.
     pub(super) fn begin_posts(&mut self, posts: &[draw::Post], scenes3d: &[draw::Scene3d], logical: (u32, u32)) -> u32 {
-        let first = scenes3d.iter().position(|s| !s.draws.is_empty());
+        let first = scenes3d.iter().position(|s| !s.draws.is_empty() || s.camera.sky.is_some());
         self.post_cam = match first {
             Some(k) => post_cam(&scenes3d[k].camera, &scenes3d[k].view_proj(logical)),
             None => default_post_cam(),

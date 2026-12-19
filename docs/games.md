@@ -137,7 +137,7 @@
   collecting gems, with a drone of six meshes posed by nested 3D `group`s, a following orbit camera, a HUD label projected over the nearest gem,
   and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
 - **`examples/games/mesh-terrain`**: a 3D mesh made at run time. A heightfield becomes a `mesh-make` effect
-  (`mesh-heightfield`), drawn by name with a grass texture under an orbiting camera, with
+  (`mesh-heightfield`), drawn by name with a grass texture under an orbiting camera and an evening `sky:` the far hills fade into, with
   `billboard` trees standing on it; space raises a hill and makes the same name again, which
   replaces the mesh.
 - **`examples/games/lamps`**: 3D point lights and fog. A dark hall lit by four flickering lamps on posts
