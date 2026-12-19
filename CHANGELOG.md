@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Mesh parts by material (#922, toon gap 2).** `parts: {material: {shader params color unlit
+  hide}}` on a `mesh` draws each named glTF material its own way (a character's face, hair and
+  eyes each with their own shader or params) and the rest as the command says. Works with
+  `anim`, `morph`, `attach` and sun shadows. Unknown names are reported with the names the file
+  has.
+
 - **Mesh shaders read images by name (#922, toon gap 1).** `image("name" uv)` now works in a
   `defshader` drawn on a `mesh`, `billboard`, `meshes`, `billboards` or `ribbon`, as it does in
   2D shapes and posts: an asset, a canvas or a group drawn `into` the name. A toon ramp, a matcap

@@ -140,7 +140,7 @@ mod tests {
     #[test]
     fn too_many_vertices_is_an_error() {
         let v = crate::mesh::Vertex3 { pos: [0.0; 3], normal: [0.0, 1.0, 0.0], color: [1.0; 4], uv: [0.0; 2] };
-        let m = MeshData { verts: vec![v; MAX_VERTS + 1], indices: Vec::new(), texture: None };
+        let m = MeshData { verts: vec![v; MAX_VERTS + 1], indices: Vec::new(), texture: None, parts: Vec::new() };
         assert!(geometry(&m).unwrap_err().contains("at most"));
     }
 

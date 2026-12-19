@@ -39,6 +39,33 @@ pub struct MeshData {
     pub indices: Vec<u32>,
     /// The images a glTF file's materials colour it with, when it has any.
     pub texture: Option<MeshImages>,
+    /// Runs of `indices` by the glTF material they are drawn with, in
+    /// order (a material may have several runs): what a `mesh` command's
+    /// `parts` names. Empty for a file without named materials.
+    pub parts: Vec<MeshPart>,
+}
+
+/// A run of a mesh's indices drawn with one material (`MeshData::parts`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MeshPart {
+    /// The material's name, `material-<index>` when it has none, empty
+    /// for triangles with no material.
+    pub name: String,
+    pub first: u32,
+    pub count: u32,
+}
+
+/// Note that `indices[first..]` were just added for material `name`: a
+/// new run, or the last one made longer when it is the same material.
+pub(crate) fn note_part(parts: &mut Vec<MeshPart>, name: String, first: usize, end: usize) {
+    let (first, count) = (first as u32, (end - first) as u32);
+    if count == 0 {
+        return;
+    }
+    match parts.last_mut() {
+        Some(p) if p.name == name && p.first + p.count == first => p.count += count,
+        _ => parts.push(MeshPart { name, first, count }),
+    }
 }
 
 /// A glTF file's base colour images, still encoded (PNG or JPEG bytes:
@@ -977,6 +1004,18 @@ impl Gltf {
     /// normals when it has them, colour (material base colour times
     /// COLOR_0) and uv per vertex, the indices, and JOINTS_0/WEIGHTS_0 when
     /// skinned. None for points and lines, which are not drawn.
+    /// The name of the material primitive `p` is drawn with (see
+    /// `MeshPart::name`).
+    pub(crate) fn material_name(&self, p: &Value) -> String {
+        match p.get("material").and_then(Value::as_u64) {
+            None => String::new(),
+            Some(m) => match self.arr("materials").get(m as usize).and_then(|v| v.get("name")).and_then(Value::as_str) {
+                Some(n) if !n.is_empty() => n.to_string(),
+                _ => format!("material-{m}"),
+            },
+        }
+    }
+
     fn prim(&self, p: &Value) -> Result<Option<Prim>, String> {
         if p.get("mode").and_then(Value::as_u64).unwrap_or(4) != 4 {
             return Ok(None); // points and lines are not drawn
@@ -1066,8 +1105,9 @@ impl Gltf {
         let mesh = self.arr("meshes").get(mi).ok_or(format!("no mesh {mi}"))?;
         let nm = normal_matrix(xf);
         let prims = mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], |a| a);
-        for p in prims {
-            let Some(p) = self.prim(p)? else { continue };
+        for json in prims {
+            let Some(p) = self.prim(json)? else { continue };
+            let first = out.indices.len();
             let world = |i: usize| transform_point(xf, p.positions[i]);
             match &p.normals {
                 Some(ns) => {
@@ -1087,6 +1127,7 @@ impl Gltf {
                     out.push_flat(&tris);
                 }
             }
+            note_part(&mut out.parts, self.material_name(json), first, out.indices.len());
         }
         Ok(())
     }

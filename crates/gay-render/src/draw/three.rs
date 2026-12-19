@@ -109,8 +109,7 @@ impl<'a> Builder<'a> {
             let t = self.mesh_texture3d(cmd, "mesh", base)?;
             let blend = self.blend3(cmd)?;
             let (shader, shader_problem) = self.shader3(cmd);
-            let (scene, pass) = self.scene3d();
-            scene.draws.push(Draw3d {
+            let draw = Draw3d {
                 mesh: id,
                 model,
                 tint,
@@ -125,7 +124,14 @@ impl<'a> Builder<'a> {
                 blend,
                 ribbon: None,
                 shader: shader.clone(),
-            });
+                range: None,
+            };
+            let (draws, parts_problem) = match cmd.get("parts") {
+                Some(parts) => self.mesh_parts(cmd, parts, draw),
+                None => (vec![draw], Ok(())),
+            };
+            let (scene, pass) = self.scene3d();
+            scene.draws.extend(draws);
             let layer = scene.order;
             if let (Some(ids), Some(name), false) = (&mut self.ids, cmd.get("id").and_then(N::as_str), self.no_ids) {
                 self.id_meshes.push((ids.len(), id, model, pass));
@@ -135,7 +141,7 @@ impl<'a> Builder<'a> {
             if let Some(attach) = cmd.get("attach") {
                 self.attach(attach, base, layers.as_deref(), looping, model)?;
             }
-            return shader_problem.and(t.problem.map_or(Ok(()), Err));
+            return shader_problem.and(parts_problem).and(t.problem.map_or(Ok(()), Err));
         } else if cmd.get("billboard").is_some() {
             let t = self.texture3d(cmd, "billboard", "billboard")?;
             let (texture, mut uv_rect, [rw, rh]) = (t.texture, t.uv_rect, t.size);
@@ -162,7 +168,7 @@ impl<'a> Builder<'a> {
             let model = crate::mesh::IDENTITY;
             let blend = self.blend3(cmd)?;
             let (shader, shader_problem) = self.shader3(cmd);
-            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None, shader });
+            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None, shader, range: None });
             return shader_problem.and(t.problem.map_or(Ok(()), Err));
         }
         Ok(())
@@ -179,6 +185,91 @@ impl<'a> Builder<'a> {
         let out = (self.shader != 0).then(|| Box::new((self.shader, self.params, self.shader_images())));
         (self.shader, self.params) = saved;
         (out, r)
+    }
+
+    /// A mesh's `parts: {material: {shader params color unlit hide}}`: `draw`
+    /// split into one draw per run of the mesh's indices by material
+    /// (`MeshData::parts`), each named part drawn its own way and the rest
+    /// as the command says. `shader: null` draws a part with the built-in
+    /// shader; `params` alone keeps the command's shader with new params.
+    /// Problems (a name the mesh has no material for, a bad shader) are
+    /// reported and the rest still drawn.
+    fn mesh_parts<'v, N: Node<'v>>(&mut self, cmd: N, parts: N, draw: Draw3d) -> (Vec<Draw3d>, Result<(), String>) {
+        let Some(entries) = parts.entries() else {
+            return (vec![draw], Err(format!("mesh parts is a map of material name to {{shader params color unlit hide}}, not {}", parts.to_json())));
+        };
+        // Without a GPU there are no meshes to split: drawn whole.
+        let Some(runs) = self.textures.mesh_parts(draw.mesh) else { return (vec![draw], Ok(())) };
+        if runs.is_empty() {
+            return (vec![draw], Err("mesh parts: the mesh has no materials to name (parts come from a glTF file's materials)".to_string()));
+        }
+        let mut problems = Vec::new();
+        let mut looks: Vec<(String, Option<Draw3d>)> = Vec::new();
+        for (name, part) in entries {
+            if !runs.iter().any(|r| r.name == name) {
+                let mut names: Vec<&str> = runs.iter().map(|r| r.name.as_str()).filter(|n| !n.is_empty()).collect();
+                names.sort_unstable();
+                names.dedup();
+                problems.push(match names.is_empty() {
+                    true => format!("mesh parts: the mesh has no named materials, so no part {name:?}"),
+                    false => format!("mesh parts: no material {name:?} (it has {})", names.join(", ")),
+                });
+                continue;
+            }
+            if !part.is_map() {
+                problems.push(format!("mesh parts {name}: give {{shader params color unlit hide}}, not {}", part.to_json()));
+                continue;
+            }
+            if part.get("hide").and_then(N::as_bool) == Some(true) {
+                looks.push((name.to_string(), None));
+                continue;
+            }
+            let mut d = draw.clone();
+            if let Some(c) = part.get("color") {
+                match parse_color(c) {
+                    Some(c) => d.tint = c,
+                    None => problems.push(format!("mesh parts {name}: color needs a colour, not {}", c.to_json())),
+                }
+            }
+            if let Some(u) = part.get("unlit").and_then(N::as_bool) {
+                d.unlit = u;
+            }
+            match part.get("shader") {
+                Some(s) if s.is_null() => d.shader = None,
+                Some(_) => {
+                    let (sh, r) = self.shader3(part);
+                    d.shader = sh;
+                    if let Err(e) = r {
+                        problems.push(format!("mesh parts {name}: {e}"));
+                    }
+                }
+                None if part.get("params").is_some() => match cmd.get("shader").and_then(N::as_str) {
+                    Some(s) => {
+                        let saved = (self.shader, self.params);
+                        (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+                        let r = self.use_shader(s, part, true);
+                        d.shader = (self.shader != 0).then(|| Box::new((self.shader, self.params, self.shader_images())));
+                        (self.shader, self.params) = saved;
+                        if let Err(e) = r {
+                            problems.push(format!("mesh parts {name}: {e}"));
+                        }
+                    }
+                    None => problems.push(format!("mesh parts {name}: params without a shader (give the part or the mesh one)")),
+                },
+                None => {}
+            }
+            looks.push((name.to_string(), Some(d)));
+        }
+        let mut out = Vec::new();
+        for r in runs.iter() {
+            let range = Some([r.first, r.count]);
+            match looks.iter().find(|(n, _)| *n == r.name) {
+                Some((_, None)) => {}
+                Some((_, Some(d))) => out.push(Draw3d { range, ..d.clone() }),
+                None => out.push(Draw3d { range, ..draw.clone() }),
+            }
+        }
+        (out, if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) })
     }
 
     /// A 3D draw's blend: its own `blend:`, else its group's.
@@ -295,6 +386,7 @@ impl<'a> Builder<'a> {
                 blend,
                 ribbon: None,
                 shader: shader.clone(),
+                range: None,
             });
             if pick.is_some() {
                 models.push(model);
@@ -393,6 +485,7 @@ impl<'a> Builder<'a> {
                 blend,
                 ribbon: None,
                 shader: shader.clone(),
+                range: None,
             });
         }
         self.scene3d().0.draws.extend(items);
@@ -468,6 +561,7 @@ impl<'a> Builder<'a> {
             blend,
             ribbon,
             shader,
+            range: None,
         });
         shader_problem.and(t.problem.map_or(Ok(()), Err))
     }

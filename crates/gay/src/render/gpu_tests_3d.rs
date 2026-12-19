@@ -126,6 +126,61 @@ fn defshader_on_meshes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `parts:` on a mesh draws each material its own way: its own shader and
+/// params, colour, unlit, or hidden; the rest as the command says, on plain
+/// and skinned (posed) meshes. Unknown names are reported, the rest drawn.
+#[test]
+fn mesh_parts_by_material() {
+    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-mesh-parts-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(dir.join("assets/sq.glb"), crate::mesh::rig::two_parts(false)).unwrap();
+    std::fs::write(dir.join("assets/sqr.glb"), crate::mesh::rig::two_parts(true)).unwrap();
+    let src = "!ys-0\ndefshader solid(uv color):\n  =>: vec4(r g 0 1)\n\
+               defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    assert!(gpu.set_shaders(&game.shaders).is_empty());
+    use serde_json::json;
+    // Left half (Skin) and right half (Hair) of the square, at x 4 and 12.
+    let row = |gpu: &mut Gpu, cmd: serde_json::Value| {
+        let view = json!([{"camera3d": [0, 0, 2.4]}, cmd]);
+        let img = gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        (img.get_pixel(4, 8).0, img.get_pixel(12, 8).0)
+    };
+    for mesh in ["sq", "sqr"] {
+        let base = json!({"mesh": mesh, "unlit": true, "shader": "solid", "params": {"r": 1, "g": 0}});
+        assert_eq!(row(&mut gpu, base.clone()), ([255, 0, 0, 255], [255, 0, 0, 255]), "{mesh}: one shader for all");
+        let mut c = base.clone();
+        c["parts"] = json!({"Hair": {"params": {"r": 0, "g": 1}}});
+        assert_eq!(row(&mut gpu, c), ([255, 0, 0, 255], [0, 255, 0, 255]), "{mesh}: params alone keep the shader");
+        let mut c = base.clone();
+        c["parts"] = json!({"Skin": {"shader": null, "color": [0, 0, 1, 1]}, "Hair": {"hide": true}});
+        assert_eq!(row(&mut gpu, c), ([0, 0, 255, 255], [0, 0, 0, 255]), "{mesh}: built-in shader, colour; hidden");
+    }
+    // Posed (anim on a skinned mesh) keeps its parts.
+    let posed = json!({"mesh": "sqr", "unlit": true, "anim": "idle", "time": 0.5, "shader": "solid", "params": {"r": 1, "g": 0}, "parts": {"Skin": {"hide": true}}});
+    assert_eq!(row(&mut gpu, posed), ([0, 0, 0, 255], [255, 0, 0, 255]));
+    // Unknown names and bad parts: reported, the rest drawn.
+    let mut b = crate::draw::Builder::new(&mut gpu);
+    b.logical = Some((16, 16));
+    let e = b.command(&json!({"mesh": "sq", "parts": {"Hat": {"hide": true}}})).unwrap_err();
+    assert!(e.contains("no material \"Hat\" (it has Hair, Skin)"), "{e}");
+    let e = b.command(&json!({"mesh": "cube", "parts": {"Hat": {"hide": true}}})).unwrap_err();
+    assert!(e.contains("no materials"), "{e}");
+    let e = b.command(&json!({"mesh": "sq", "parts": {"Hair": {"params": {"r": 1}}}})).unwrap_err();
+    assert!(e.contains("params without a shader"), "{e}");
+    let e = b.command(&json!({"mesh": "sq", "parts": [1]})).unwrap_err();
+    assert!(e.contains("map of material name"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `defshader-vertex`: a mesh shader's vertex part moves vertices
 /// before they are drawn, shares the shader's params, and its draws are
 /// never culled (their bounds say nothing). Alone, it draws the mesh's

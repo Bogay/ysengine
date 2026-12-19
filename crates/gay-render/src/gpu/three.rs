@@ -380,7 +380,7 @@ impl Gpu {
         let state = |k: usize| {
             let d = &scene.draws[plan[k].0];
             let one = if d.ribbon.is_some() { k } else { usize::MAX };
-            (d.mesh, d.texture, d.linear, wrap_index(d.linear, d.repeat), d.blend, one, d.shader.as_deref())
+            (d.mesh, d.range, d.texture, d.linear, wrap_index(d.linear, d.repeat), d.blend, one, d.shader.as_deref())
         };
         let mut runs = Vec::new();
         let mut start = 0;
@@ -481,7 +481,7 @@ impl Gpu {
             if let Some((vb, ib)) = &m.buffers {
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..m.count, 0, start as u32..end as u32);
+                pass.draw_indexed(index_range(d.range, m.count), 0, start as u32..end as u32);
             }
         }
     }
@@ -490,7 +490,9 @@ impl Gpu {
     /// billboards, ribbons, glows, see-through or vertex-moving ones) that reach the
     /// map's view, all of them, not only those the camera sees.
     pub(super) fn draw_shadow(&self, enc: &mut wgpu::CommandEncoder, three: &Three, map: &wgpu::TextureView, lvp: &crate::mesh::Mat4, scene: &draw::Scene3d, warps: &dyn Fn(&draw::Draw3d) -> bool) {
-        let mut casters: Vec<(u32, Instance)> = Vec::new();
+        // (mesh, part), and where it is drawn.
+        type Caster = ((u32, Option<[u32; 2]>), Instance);
+        let mut casters: Vec<Caster> = Vec::new();
         for d in &scene.draws {
             if d.billboard.is_some() || d.ribbon.is_some() || d.blend != draw::Blend::Alpha || d.unlit || warps(d) || self.see_through(d) {
                 continue;
@@ -499,7 +501,7 @@ impl Gpu {
             if crate::mesh::outside_view(&crate::mesh::mul(lvp, &d.model), m.bounds.0, m.bounds.1) {
                 continue;
             }
-            casters.push((d.mesh, Instance { model: d.model, normal: [[0.0; 4]; 3], tint: [0.0; 4], uv_rect: [0.0; 4] }));
+            casters.push(((d.mesh, d.range), Instance { model: d.model, normal: [[0.0; 4]; 3], tint: [0.0; 4], uv_rect: [0.0; 4] }));
         }
         // Same meshes next to each other, so each mesh is one instanced call.
         casters.sort_by_key(|c| c.0);
@@ -529,15 +531,16 @@ impl Gpu {
         pass.set_vertex_buffer(1, ibuf.slice(..));
         let mut start = 0;
         while start < casters.len() {
-            let mesh = casters[start].0;
+            let (mesh, range) = casters[start].0;
             let mut end = start + 1;
-            while end < casters.len() && casters[end].0 == mesh {
+            while end < casters.len() && casters[end].0 == (mesh, range) {
                 end += 1;
             }
-            if let Some((vb, ib)) = &self.meshes[mesh as usize].buffers {
+            let m = &self.meshes[mesh as usize];
+            if let Some((vb, ib)) = &m.buffers {
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..self.meshes[mesh as usize].count, 0, start as u32..end as u32);
+                pass.draw_indexed(index_range(range, m.count), 0, start as u32..end as u32);
             }
             start = end;
         }
@@ -673,6 +676,15 @@ pub(super) fn mesh_image(mesh: &str, t: &crate::mesh::MeshImages) -> Option<imag
 
 /// The 3D pass's pipelines for one shader module, one per blend
 /// (`draw::Blend::index`).
+/// The indices a draw of a mesh with `count` of them takes: its part's
+/// (`Draw3d::range`, cut to the mesh), else all.
+fn index_range(range: Option<[u32; 2]>, count: u32) -> std::ops::Range<u32> {
+    match range {
+        Some([first, n]) => first.min(count)..first.saturating_add(n).min(count),
+        None => 0..count,
+    }
+}
+
 pub(super) fn pipelines_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, format: wgpu::TextureFormat) -> [wgpu::RenderPipeline; 2] {
     // One pipeline per blend (`draw::Blend::index`): `add` tests
     // depth but doesn't write it, so glows never hide each other.

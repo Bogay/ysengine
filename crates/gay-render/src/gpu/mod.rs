@@ -581,11 +581,13 @@ struct GpuMesh {
     bounds: ([f32; 3], [f32; 3]),
     /// A vertex colour has alpha under 1: it blends with what is behind.
     see_through: bool,
+    /// Its index runs by material (`MeshData::parts`), for `parts:`.
+    parts: Arc<[crate::mesh::MeshPart]>,
 }
 
 impl GpuMesh {
     fn empty() -> GpuMesh {
-        GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]), see_through: false }
+        GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]), see_through: false, parts: Arc::from([]) }
     }
 }
 
