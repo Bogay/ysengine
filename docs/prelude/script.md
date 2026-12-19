@@ -43,9 +43,9 @@ The same `update` without the pipeline:
 ```yaml
 defn update(s in):
   r =: scripts-step(s in scripts-table())                  # [s events effects]
-  s =: scripts-deliver(events-add(r.0 r.1) scripts-table() {})
-  ev =: events-run(s handlers)
-  =>: apply(fx ev.0 concat(r.2 ev.1))
+  d =: scripts-deliver(events-add(r.0 r.1) scripts-table() {})   # [s effects]
+  ev =: events-run(d.0 handlers)
+  =>: apply(fx ev.0 concat(r.2 d.1 ev.1))
 ```
 
 ## defscript
@@ -99,7 +99,7 @@ step hook) or `hash-map("door" hash-map("step" f "on" hash-map("opened" g)))`.
 | `scripts-step(s in scripts)`, `(s in scripts ctx)`, `(s in scripts ctx only)` | Step every scripted entity. Returns `[s events effects]`: the events in the senders' id order, with `"from"` and their `"to"` resolved. `ctx` is data shared by every hook this tick (a spatial grid, totals); `"s"` is added to it. With `only` (a set of ids) only those entities step. |
 | `scripts-step-tree(s in scripts gather)` | `scripts-step` one level of the parent tree at a time, parents first. `gather(s in)` builds `ctx` again for each level, so a child sees its parent's new pose this tick. |
 | `scripts-depths(s)` | `{id depth}` in the parent tree, roots 0. |
-| `scripts-deliver(s scripts ctx)` | Hand each queued event to the `on-NAME` hooks of the entities that hear it (below). The events stay queued for `events-run`; what the hooks emit joins the queue and is handed out too. Returns `s`. |
+| `scripts-deliver(s scripts ctx)` | Hand each queued event to the `on-NAME` hooks of the entities that hear it (below). The events stay queued for `events-run`; what the hooks emit joins the queue (its `"to"` resolved) and is handed out too, at most 1000 events in one call. Returns `[s effects]`, the effects the hooks sent. |
 | `scripts-draw(s scripts)` | The draw commands of every `draw` hook, in id order. |
 | `scene-scan(s ids init f)` | A pass over `ids` in that order, carrying a value: `f(carry e)` returns `[carry e2]`. Returns `[s carry]`. |
 
@@ -195,6 +195,6 @@ pipeline =: tick-after(pipeline "scripts" vector("tweens" tweens-stage))
 - The state holds only script names; the functions stay in code. So a script's state
   saves, replays and rolls back like the rest, and changing a hook needs no migration.
 - A step-only script returning a plain entity costs one call per entity. Entities that
-  sent events or effects, or have a `spawn` hook, take a second, cheaper pass.
+  sent events or effects, or whose `spawn` hook hasn't run yet, take a second, cheaper pass.
 - Seeds: a hook that rolls dice should not share `s.seed` (the order would matter). Derive
   one from the entity's id and the tick instead.

@@ -69,7 +69,7 @@ defn spawn-hook(e ctx): assoc(e "born-at" get-in(ctx ["s" "now"]))
 ev-scripts =: hash-map("poke" poke-step "target" hash-map("on" hash-map("poke" target-poke) "spawn" spawn-hook))
 ev0 =: assoc(sc-world([{"id" "p2" "script" "poke" "n" 2} {"id" "p1" "script" "poke" "n" 1} {"id" "target" "script" "target"}]) "now" 7)
 ev-r =: scripts-step(ev0 {} ev-scripts)
-ev-s =: scripts-deliver(events-add(ev-r.0 ev-r.1) ev-scripts hash-map())
+ev-s =: scripts-deliver(events-add(ev-r.0 ev-r.1) ev-scripts hash-map()).0
 ev-again =: scripts-step(assoc(ev-s "now" 8) {} ev-scripts).0
 
 # ---- fx from a script, nil keeps the entity ----
@@ -104,7 +104,7 @@ defn bell-ring(e ev ctx): assoc(e "rang" ev.from)
 sig-scripts =: hash-map("door" door-step "lamp" hash-map("on" hash-map("opened" lamp-opened)) "bell" hash-map("on" hash-map("ring" bell-ring)))
 sig0 =: sc-world([{"id" "door" "script" "door"} {"id" "lamp1" "script" "lamp" "listens" {"opened" ["door" "gone"]}} {"id" "lamp2" "script" "lamp"} {"id" "bell" "script" "bell" "listens" {"opened" [{"from" "door" "as" "ring"}]}} {"id" "door2" "script" "door"}])
 sig-r =: scripts-step(sig0 {} sig-scripts)
-sig-s =: scripts-deliver(events-add(sig-r.0 sig-r.1) sig-scripts hash-map())
+sig-s =: scripts-deliver(events-add(sig-r.0 sig-r.1) sig-scripts hash-map()).0
 
 # ---- defscript checks ----
 defscript sc-liar:
@@ -135,11 +135,11 @@ defn tank-parts(id x): vector(hash-map("id" id "script" "sc-tank" "pos" vector(x
 h0 =: sc-world(concat(tank-parts("t1" 200) tank-parts("t2" 500) vector(hash-map("id" "muzzle" "script" "sc-muzzle" "pos" [0 0]))))
 defn h-tick(s):
   r =: scripts-step(s {} scripts-table() hash-map("world" scene-world-all(s)))
-  =>: scripts-deliver(events-add(nth(r 0) nth(r 1)) scripts-table() hash-map())
+  =>: nth(scripts-deliver(events-add(nth(r 0) nth(r 1)) scripts-table() hash-map()) 0)
 h1 =: h-tick(h0)
 h2 =: h-tick(assoc-in(h1 ["entities" "t1" "panic"] true))
 gone =: fx-split(scene-remove(emit(h1 "flash" {"to" "t1/muzzle"}) "t1")).0
-gone2 =: scripts-deliver(gone scripts-table() hash-map())
+gone2 =: nth(scripts-deliver(gone scripts-table() hash-map()) 0)
 defn depth-of(carry e): vector(assoc(carry e.id (get(carry get(e "parent") 0) + 1)) assoc(e "depth" (get(carry get(e "parent") 0) + 1)))
 tree =: nth(scene-scan(h0 vec(cons("t1" scene-descendants(h0 "t1"))) hash-map() depth-of) 0)
 
@@ -181,11 +181,25 @@ defscript sc-seeker:
   defn on-opened(e ev ctx): assoc(e "heard" conj(get(e "heard" []) ev.from))
 defn sub-tick(s):
   r =: scripts-step(s {} scripts-table())
-  =>: scripts-deliver(events-add(assoc(nth(r 0) "events" []) nth(r 1)) scripts-table() hash-map())
+  =>: nth(scripts-deliver(events-add(assoc(nth(r 0) "events" []) nth(r 1)) scripts-table() hash-map()) 0)
 sub0 =: sc-world([{"id" "g1" "script" "sc-gate" "open" true} {"id" "g2" "script" "sc-gate" "open" true} {"id" "g3" "script" "sc-gate"} {"id" "g1/hinge" "parent" "g1" "script" "sc-part"} {"id" "g2/hinge" "parent" "g2" "script" "sc-part" "listens" {"opened" ["g1"]}} {"id" "b1" "script" "sc-bulb" "listens" {"opened" ["g1" "g2"]}} {"id" "b2" "script" "sc-bulb" "listens" {"opened" "g3"}} {"id" "b3" "script" "sc-bulb"} {"id" "count" "script" "sc-tally"} {"id" "once" "script" "sc-fickle" "listens" {"opened" ["g1"]}} {"id" "seek" "script" "sc-seeker"}])
 sub1 =: sub-tick(sub0)
 sub2 =: sub-tick(assoc-in(sub1 ["entities" "seek" "want"] "g2"))
 sub3 =: sub-tick(assoc-in(sub2 ["entities" "seek" "drop"] "g1"))
+
+# ---- an on hook's events are handed out too, and its effects come back ----
+defscript sc-relay:
+  defn on-ping(e ev ctx): fx(emit(e "pong" {"to" ".."}) {"sound" "relay"})
+defscript sc-base:
+  defn on-pong(e ev ctx): assoc(e "ponged" ev.from)
+relay-r =: scripts-deliver(emit({"entities" {"base" {"id" "base" "script" "sc-base"} "base/r" {"id" "base/r" "parent" "base" "script" "sc-relay"}}} "ping" {"to" "base/r"}) scripts-table() hash-map())
+
+# ---- a spawned entity's step goes back to the one-pass map ----
+defscript sc-born:
+  defn spawn(e ctx): assoc(e "born" true)
+  defn step(e ctx in): assoc(e "n" inc(get(e "n" 0)))
+born1 =: scripts-step(sc-world([{"id" "k" "script" "sc-born"}]) {} scripts-table()).0
+born2 =: scripts-step(born1 {} scripts-table()).0
 
 checked =: scripts-check(sc-world([{"id" "a" "script" "sc-bulb" "listens" {"opened" ["g9" ".." {"from" "b" "as" "x"}]}} {"id" "b" "script" "nope"} {"id" "c"}]) scripts-table())
 
@@ -265,5 +279,9 @@ checked =: scripts-check(sc-world([{"id" "a" "script" "sc-bulb" "listens" {"open
   expect("subscribed in step, heard the same tick" sc-ent(sub2 "seek").heard ["g1" "g1" "g2"])
   expect("unsubscribed in step" sc-ent(sub3 "seek").heard ["g1" "g1" "g2" "g2"])
   expect("it is plain data on the entity" sc-ent(sub3 "seek").listens {"opened" ["g2"]})
+  expect("an on hook's event goes on to its target, to resolved" sc-ent(relay-r.0 "base").ponged "base/r")
+  expect("an on hook's effects come back" relay-r.1 [{"sound" "relay"}])
+  expect("spawn then step on the first tick" vector(sc-ent(born1 "k").born sc-ent(born1 "k").n sc-ent(born1 "k").spawned) [true 1 true])
+  expect("later ticks only step" vector(sc-ent(born2 "k").n) [2])
   expect("draw hooks in id order" count(scripts-draw(g0 scripts-table())) 12)
   expect("scripts-check names unknown scripts and missing senders" checked ["entity \"a\" listens to \"g9\" for \"opened\", which isn't there" "entity \"b\" has script \"nope\", which isn't defined"]))

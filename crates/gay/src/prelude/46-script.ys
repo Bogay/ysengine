@@ -9,8 +9,9 @@
 #     defn on-hit(e ev ctx): update-in(e ["props" "hp"] dec)
 #   defn update(s in):
 #     r =: scripts-step(s in scripts-table())     # [s events effects]
-#     s =: scripts-deliver(events-add(r.0 r.1) scripts-table() {})
-#     =>: apply(fx events-run(s handlers))
+#     d =: scripts-deliver(events-add(r.0 r.1) scripts-table() {})   # [s effects]
+#     ran =: events-run(d.0 handlers)
+#     =>: apply(fx ran.0 concat(r.2 d.1 ran.1))
 # Every hook reads ctx (ctx.s is the state the step started from, the same
 # for every entity) and returns only its own entity: nil keeps it as it was,
 # fx(e effect...) adds effects, emit(e name data) sends an event. So the
@@ -115,14 +116,14 @@ defn script-impl-one(hooks ctx in e):
 
 # Pass 1, a plain map (the part that could run in parallel): each entity
 # becomes what its step returned, one call in the usual case. Anything
-# else (a spawn hook, no step, nil) is marked for pass 2.
+# else (a spawn hook not yet run, no step, nil) is marked for pass 2.
 defn script-impl-map(table only ctx in e):
   hooks =: when((nil?(only) || contains?(only get(e "id"))) get(table get(e "script")))
   if nil?(hooks):
     then: e
     else:
       step =: get(hooks "step")
-      r =: when((step && not(get(hooks "spawn"))) step(e ctx in))
+      r =: when((step && not(get(hooks "spawn") && not(get(e "spawned")))) step(e ctx in))
       =>: if(r r hash-map("__raw" e "__state" 0))
 
 defn script-impl-noisy?(r): contains?(r "__state") || contains?(r "events")
@@ -268,26 +269,40 @@ defn script-impl-hearers(subs ev):
 # Hands each queued event to the on-NAME hooks of the entities that hear
 # it: events in queue order, hearers in id order, each hook changing only
 # its own entity. The events stay queued for events-run; what the hooks
-# emit joins the queue (and is handed out too). An event to an entity that
-# is gone is dropped. Returns s.
+# emit joins the queue (its "to" resolved) and is handed out too, at most
+# 1000 events in one call. An event to an entity that is gone is dropped.
+# Returns [s effects], the hooks' effects in the order they ran.
 defn scripts-deliver(s scripts ctx0):
   ctx =: assoc(ctx0 "s" s)
+  r =: reduce(partial(script-impl-deliver-one scripts ctx) vector(s 0 [] nil) range(1000))
+  vector: nth(r 0) nth(r 2)
+
+# One queued event: acc is [s next-index effects subs]; subs (who listens
+# to whom) is built the first time an event without "to" needs it.
+defn script-impl-deliver-one(scripts ctx acc _):
+  s =: nth(acc 0)
+  i =: nth(acc 1)
   evs =: events(s)
-  subs =: when(some(fn([ev] not(contains?(ev "to"))) evs) script-impl-subs(s scripts))
-  reduce _ s evs:
-    fn(acc ev):
-      reduce(partial(script-impl-hear scripts ctx ev) acc script-impl-hearers(subs ev))
+  if (i >= count(evs)):
+    then: reduced(acc)
+    else:
+      ev =: nth(evs i)
+      subs =: if((nth(acc 3) || contains?(ev "to")) nth(acc 3) script-impl-subs(s scripts))
+      r =: reduce(partial(script-impl-hear scripts ctx ev) vector(s nth(acc 2)) script-impl-hearers(subs ev))
+      vector: nth(r 0) inc(i) nth(r 1) subs
 
 defn script-impl-hear(scripts ctx ev acc h):
   id =: first(h)
-  e =: get-in(acc ["entities" id])
+  s =: nth(acc 0)
+  e =: get-in(s ["entities" id])
   hooks =: when(e script-impl-of(scripts e))
   f =: when(e get(get(hooks "on" {}) nth(h 1)))
   if f:
     then:
       out =: script-impl-out(hooks e f(e ev ctx))
-      s2 =: assoc-in(acc ["entities" id] assoc(nth(out 0) "id" id))
-      events-add: s2 nth(out 1)
+      s2 =: assoc-in(s ["entities" id] assoc(nth(out 0) "id" id))
+      evs =: vec(mapcat(partial(script-impl-address get(s2 "entities") e) nth(out 1)))
+      vector: events-add(s2 evs) vec(concat(nth(acc 1) nth(out 2)))
     else: acc
 
 # The draw commands of every scripted entity with a draw hook, in id order.
@@ -381,5 +396,6 @@ defn tick-scripts(scripts gather):
 # (scripts-deliver), then runs them with events-run.
 defn tick-events(scripts handlers):
   fn(s in):
-    r =: events-run(scripts-deliver(s scripts hash-map()) handlers)
-    apply fx: nth(r 0) nth(r 1)
+    d =: scripts-deliver(s scripts hash-map())
+    r =: events-run(nth(d 0) handlers)
+    apply fx: nth(r 0) vec(concat(nth(d 1) nth(r 1)))

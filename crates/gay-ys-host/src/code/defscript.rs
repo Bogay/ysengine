@@ -45,7 +45,7 @@ mod tests {
 
     #[test]
     fn defscript_hooks_are_checked() {
-        let pre = format!("defn clamp(x lo hi): max(lo min(hi x))\ndefmacro defscript [name & body]: nil\n");
+        let pre = "defn clamp(x lo hi): max(lo min(hi x))\ndefmacro defscript [name & body]: nil\n".to_string();
         let main = "!ys-0\ndefscript chaser:\n  props::\n    speed: {type: number, default: 60}\n  emits:: [hit]\n  listens:: {alarm: [..]}\n  defn step(e ctx in):\n    nosuch(e ctx.s in)\n  defn on-hit(e ev ctx): clamp(ev.damage 0 9)\n  defn stop(e): e\nx =: step(1)\n";
         let src = vec![("main.ys".to_string(), main.to_string())];
         let ps = request(&json!({"op": "lint", "only": ["main.ys"]}), &src, &pre).unwrap()["problems"].as_array().unwrap().clone();
