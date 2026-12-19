@@ -47,6 +47,7 @@ defn ed-reread-fx(s changed):
       if(ed-any?(\(ed-under?("tilesets" _)) changed) vector(ed-ts-list()) [])
       if(ed-any?(\(ed-under?("lang" _)) changed) vector(ed-lang-list()) [])
       if(ed-any?(\(_ == "input.yaml") changed) vector(ed-input-read("input-disk")) [])
+      if(ed-any?(\(clojure::string/ends-with?(_ ".ys") && not(ed-under?("plugins" _))) changed) vector(ed-scripts-ask()) [])
       if((get(s "no-game") && ed-any?(\(_ == "main.ys") changed)) vector(fs-list("root") host-open(GAME ".")) [])
 
 defn ed-keep-sel(s):

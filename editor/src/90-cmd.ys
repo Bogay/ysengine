@@ -954,6 +954,8 @@ ED-CMDS =::
   def-of:: vector(ed-cmd-def-of nil)
   refs:: vector(ed-cmd-refs nil)
   complete:: vector(ed-cmd-complete nil)
+  scripts:: vector(ed-cmd-scripts nil)
+  check-scripts:: vector(ed-cmd-check-scripts "scene")
   debug:: vector(ed-cmd-debug nil)
   profile:: vector(ed-cmd-profile nil)
 

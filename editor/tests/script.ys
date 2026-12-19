@@ -1,0 +1,60 @@
+!ys-0
+# The inspector's Script section (32-script.ys): `gay test editor`.
+
+sc-doc =::
+  entities:
+  - {id: door1, script: door, pos: [0, 0], props: {open-speed: 3, key: key1}}
+  - {id: key1, pos: [10, 0]}
+  - {id: lamp1, script: lamp, pos: [20, 0], listens: {opened: [door1]}}
+  - {id: lamp1/bulb, parent: lamp1, script: lamp, pos: [0, 4]}
+  - {id: bell, script: bell, pos: [30, 0], listens: {opened: [{from: door1, as: ring}], closed: [door9]}}
+  - {id: ghost, script: wisp, pos: [40, 0]}
+  - {id: bad, script: door, pos: [50, 0], props: {open-speed: fast, locked: 1, key: nobody, style: glass}}
+sc-scripts =::
+  door: {file: main.ys, line: 8, props: {open-speed: {type: number, default: 2, min: 0}, locked: {type: bool, default: false}, key: {type: entity}, style: {type: string, options: [wood, iron]}}, emits: [opened, closed], hooks: [step]}
+  lamp: {file: main.ys, line: 17, props: {brightness: {type: int, default: 3}}, listens: {alarm: [..]}, hooks: [on-opened, on-alarm]}
+  bell: {file: main.ys, line: 24, props: {}, hooks: [on-ring]}
+
+defn sc-ui(s evs vals): merge(s.ui {"events" evs "values" vals})
+sc-s =: merge(test-init(1) {"scene" "lvl" "sel" "door1" "hist" undo-new(sc-doc) "scripts" sc-scripts})
+defn sc-at(s id): assoc(s "sel" id)
+defn sc-m(s id): ed-script-ent(s id)
+defn sc-edit(s id evs vals): ed-field-edits(sc-at(s id) sc-ui(s evs vals) id ed-doc(s))
+defn sc-ent(s id): ed-entity("lvl" ed-doc(s) id)
+
+sc-rows =: ed-field-rows(sc-s sc-ent(sc-s "door1"))
+sc-picked =: sc-edit(sc-s "key1" [{"id" "f-script" "type" "change"}] {"f-script" 3})
+sc-unpicked =: sc-edit(sc-s "door1" [{"id" "f-script" "type" "change"}] {"f-script" 0})
+sc-num =: sc-edit(sc-s "door1" [{"id" "p-num/open-speed" "type" "change"}] {"p-num/open-speed" 5})
+sc-bool =: sc-edit(sc-s "door1" [{"id" "p-bool/locked" "type" "change"}] {"p-bool/locked" true})
+sc-opt =: sc-edit(sc-s "door1" [{"id" "p-opt/style" "type" "change"}] {"p-opt/style" 1})
+sc-listen0 =: sc-edit(sc-s "bell" [{"id" "l-from" "type" "change"}] {"l-from" 1})
+sc-listen1 =: sc-edit(sc-listen0 "bell" [{"id" "l-ev" "type" "change"}] {"l-ev" 2})
+sc-listen2 =: sc-edit(sc-listen1 "bell" [{"id" "l-add" "type" "click"}] {})
+sc-open =: sc-edit(sc-s "door1" [{"id" "s-open" "type" "click"}] {})
+sc-check =: sc-edit(sc-s "door1" [{"id" "s-check" "type" "click"}] {})
+sc-checked =: ed-script-answers(sc-check {"fs" {"scripts" {"ok" true "data" {"scripts" sc-scripts}}}})
+sc-unlisten =: sc-edit(sc-s "bell" [{"id" "l-x/closed/0" "type" "click"}] {})
+
+=>: check(
+  expect("the Script section comes before Props" take(3 drop-while(\(not((first(_) == "head") && (second(_) == "Script"))) sc-rows)) [["head" "Script"] ["script"] ["script-btns"]])
+  expect("the schema's props first, set or not" mapv(second filter(\(first(_) == "prop") sc-rows)) ["open-speed" "locked" "key" "style"])
+  expect("a door listens to no one" filter(\(first(_) == "listen") sc-rows) [])
+  expect("who listens to door1" ed-script-heard-by(sc-s "door1") ["lamp1 (opened)" "bell (opened as ring)"])
+  expect("a child hears its parent by the script's default" ed-script-heard-by(sc-s "lamp1") ["lamp1/bulb (alarm)"])
+  expect("listen rows - the script default, then its own" filter(\(contains?(set(["listen" "listen-default"]) first(_))) ed-field-rows(sc-at(sc-s "lamp1") sc-ent(sc-s "lamp1"))) [["listen-default" "alarm" ".."] ["listen" "opened" 0 "door1"]])
+  expect("problems - no hook, missing sender" ed-script-problems(sc-s "bell" sc-m(sc-s "bell")) ["bell - listens to closed but its script has no on-closed hook" "bell - listens to \"door9\" for closed, which isn't in this scene"])
+  expect("an undefined script" ed-script-problems(sc-s "ghost" sc-m(sc-s "ghost")) ["ghost - script \"wisp\" isn't defined (no defscript wisp in the code)"])
+  expect("props of the wrong type" ed-script-problems(sc-s "bad" sc-m(sc-s "bad")) ["bad - prop open-speed is \"fast\", not a number" "bad - prop locked is 1, not a bool" "bad - prop key is \"nobody\", not an entity in this scene" "bad - prop style is \"glass\", not one of [\"wood\" \"iron\"]"])
+  expect("the scene's problems" count(ed-scripts-problems(sc-s)) 7)
+  expect("pick a script" get(sc-ent(sc-picked "key1") "script") "lamp")
+  expect("(none) takes it off" contains?(sc-ent(sc-unpicked "door1") "script") false)
+  expect("a number prop" get-in(sc-ent(sc-num "door1") ["props" "open-speed"]) 5)
+  expect("a bool prop" get-in(sc-ent(sc-bool "door1") ["props" "locked"]) true)
+  expect("an options prop" get-in(sc-ent(sc-opt "door1") ["props" "style"]) "iron")
+  expect("the new Listens row offers the sender's emits" ed-script-events(sc-at(sc-listen0 "bell") "door1") ["opened" "closed"])
+  expect("add a listen" get(sc-ent(sc-listen2 "bell") "listens") {"opened" [{"from" "door1" "as" "ring"}] "closed" ["door9" "door1"]})
+  expect("Open code goes to the Code tool" vector(get(sc-open "tool") get(sc-open "fx-out")) ["code" [{"fs" "read" "id" "code-open" "path" "main.ys" "as" "text"}]])
+  expect("Check scripts asks for the scripts again" get(sc-check "fx-out") [{"fs" "code" "id" "scripts" "op" "scripts"}])
+  truthy("and its answer says what it found" \(clojure::string/starts-with?(_ "7 script problems - ")) get(sc-checked "msg"))
+  expect("remove one (the last of its event takes the key)" get(sc-ent(sc-unlisten "bell") "listens") {"opened" [{"from" "door1" "as" "ring"}]}))
