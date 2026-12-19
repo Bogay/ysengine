@@ -179,6 +179,11 @@ builds everything without tagging; `draft` makes the release a draft.
 - The **Checks** workflow (`.github/workflows/ci.yml`) runs `cargo xtask check` on every pull
   request and push to main, and `cargo xtask check --full` every night (and from Actions >
   Checks > Run workflow). Its summary page has the step times; on a failure the logs are
-  kept as the `check-logs` artifact.
+  kept as the `check-logs` artifact. The nightly and hand-started runs, and a pull request
+  with the `examples` label, also check every game and app of
+  [gay-engine-examples](https://github.com/Bogay/gay-engine-examples) against the change
+  (`scripts/examples-check.py`, `just examples-check`: `gay test`, `gay lint` and a headless
+  shot each). A failure there may mean the example needs updating to a changed API, not
+  that the engine broke; the summary names the game and the check.
 - By contributing you agree that your work is released under the project's
   [MIT License](LICENSE).
