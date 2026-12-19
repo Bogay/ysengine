@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Entity scripts (prelude `script`).** An entity names its script (`script: chaser`) and
+  `defscript chaser:` declares it in one place: `props::` (types and defaults, plain YAML a tool can
+  read), `emits::`, `listens::` and `step`, `spawn`, `draw` and `on-EVENT` hooks. `scripts-step` runs
+  every step hook over the state as the tick began, each returning only its own entity, so order
+  doesn't matter; events go by `to` (an id, `..`, `*`, the nearest name) or to whoever lists the sender
+  in its `listens` (`{from, as}` picks the hook). Also `scripts-step-tree` (parents first),
+  `scripts-deliver`, `scripts-draw`, `scripts-check`, `scene-scan` and `tick-run` for `update` as named
+  stages. `gay lint` and the LSP check hook bodies. docs/prelude/script.md.
 - The editor has a hidden colour theme. (Hint: it lives in the palette menu, and you have to ask for it by name.)
 - **Editor: icon toolbar, panels that fold, pin, lock and resize, a light theme.** The toolbar is
   icon buttons with tooltips (Lucide icons, ISC, in the notices), one per tool in place of the Tool
