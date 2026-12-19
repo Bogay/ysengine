@@ -10,11 +10,11 @@
 //!   pitch, roll), a single number (yaw about +Y), or a quaternion [x y z w].
 
 use bytemuck::{Pod, Zeroable};
+use crate::node::{fixed, nums, Node};
+use serde_json::Value;
 
 mod sky;
 pub use sky::{Fog, Sky};
-use crate::node::{fixed, nums, Node};
-use serde_json::Value;
 
 #[path = "rig.rs"]
 pub mod rig;

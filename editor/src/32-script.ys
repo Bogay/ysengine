@@ -98,7 +98,7 @@ defn ed-script-prop-problem(id ids props kv):
       (ty == "string"): not(string?(v))
       (ty == "entity"): not((string?(v) && contains?(ids v)))
       else: false
-  when bad: str(id " - prop " k " is " pr-str(v) ", not " if(get(t "options") str("one of " pr-str(get(t "options"))) if((ty == "entity") "an entity in this scene" str("a " ty))))
+  when bad: str(id " - prop " k " is " pr-str(v) ", not " if(get(t "options") str("one of " pr-str(get(t "options"))) if((ty == "entity") "an entity in this scene" str(if(some(\(clojure::string/starts-with?(str(ty) _)) ["a" "e" "i" "o" "u"]) "an " "a ") ty))))
 
 defn ed-script-listen-problems(s id ids ents spec hooks kv):
   ev =: first(kv)
