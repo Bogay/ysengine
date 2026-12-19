@@ -1,0 +1,44 @@
+# Tests for 79-ui-code.ys: the syntax spans text areas colour.
+
+defn uc-kinds(lang line): mapv(fn([s] vector(subs(line s.0 s.1) get(s 2))) ui-syntax-spans(lang line))
+
+uc-ys =: "defn update(s in): # step"
+uc-def =: "  speed =: 3.5"
+uc-str =: "  say: \"hi # there\" 'x'"
+uc-yaml =: "- name: crate1  # a box"
+uc-yaml2 =: "  solid: true"
+uc-open =: "  title: \"no end"
+
+defn uc-dummy(line): vector(vector(0 1 "keyword"))
+
+uc-b-text =: "defn f(x): 1"
+defn uc-b0(opts): ui-end(ui-text-area(ui-begin(ui-new() {}) "ta" [0 0 300 100] uc-b-text opts))
+uc-b-plain =: uc-b0({})
+uc-b-syn =: uc-b0({"syntax" "ys"})
+uc-hi =: "\"hi # there\""
+uc-x3 =: "x =: 3"
+uc-pal =: hash-map("keyword" "#111111" "number" "#222222")
+uc-segs =: ui-impl-fields-segs(uc-pal "#ffffff" ui-syntax-spans("ys" uc-x3) 6)
+uc-syn1 =: ui-impl-fields-syn(nil "ys" uc-pal "#fff" "a\nb" [[0 1 0] [2 3 1]] [0 1])
+uc-syn2 =: ui-impl-fields-syn(assoc-in(uc-syn1 ["lines" "a"] ["kept"]) "ys" uc-pal "#fff" "a\nb" [[0 1 0] [2 3 1]] [0])
+uc-syn3 =: ui-impl-fields-syn(assoc-in(uc-syn1 ["lines" "a"] ["kept"]) "ys" {} "#fff" "a\nb" [[0 1 0] [2 3 1]] [0])
+
+=>: check(
+  expect("ys keyword, name, punct, comment" uc-kinds("ys" uc-ys) [["defn" "keyword"] ["update" "name"] ["(" "punct"] [")" "punct"] [":" "punct"] ["# step" "comment"]])
+  expect("ys def and a number" uc-kinds("ys" uc-def) [["=:" "keyword"] ["3.5" "number"]])
+  expect("no comment inside a string" uc-kinds("ys" uc-str) [["say" "key"] [":" "punct"] [uc-hi "string"] ["'x'" "string"]])
+  expect("yaml key, comment" uc-kinds("yaml" uc-yaml) [["-" "punct"] ["name" "key"] [":" "punct"] ["# a box" "comment"]])
+  expect("yaml true" uc-kinds("yaml" uc-yaml2) [["solid" "key"] [":" "punct"] ["true" "keyword"]])
+  expect("an unclosed string runs to the end" last(uc-kinds("yaml" uc-open)) ["\"no end" "string"])
+  expect("md heading" uc-kinds("md" "## Title") [["## Title" "heading"]])
+  expect("md list, code, link" uc-kinds("md" "- run `gay` see [docs](a.md)") [["- " "punct"] ["`gay`" "code"] ["[docs](a.md)" "link"]])
+  expect("md fence" uc-kinds("md" "```ys") [["```ys" "code"]])
+  expect("a function" ui-syntax-spans(uc-dummy "abc") [[0 1 "keyword"]])
+  expect("no language" ui-syntax-spans("nope" "abc") [])
+  expect("colours from the theme or dark" [ui-impl-code-color(ui-new() {} "string") ui-impl-code-color(ui-new({"theme" {"syntax" ui-syntax-light}}) {} "string")] [get(ui-syntax-dark "string") get(ui-syntax-light "string")])
+  expect("the docs' example" ui-syntax-spans("ys" uc-x3) [[2 4 "keyword"] [5 6 "number"]])
+  expect("pieces in colour, gaps in the text colour" uc-segs [[0 2 "#ffffff"] [2 4 "#111111"] [4 5 "#ffffff"] [5 6 "#222222"]])
+  expect("the cache holds the rows in view" keys(get(uc-syn1 "lines")) ["a" "b"])
+  expect("a line in the cache is kept" get(uc-syn2 "lines") {"a" ["kept"]})
+  expect("new colours start again" get-in(uc-syn3 ["lines" "a"]) [[0 1 "#fff"]])
+  expect("a coloured area draws more pieces" (count(ui-view(uc-b-syn)) > count(ui-view(uc-b-plain))) true))

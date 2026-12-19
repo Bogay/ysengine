@@ -803,7 +803,9 @@ in a mono text area with line numbers (shift+wheel scrolls long lines
 sideways). ctrl+z / ctrl+shift+z undo and redo in the code (not in the
 scene), tab and shift+tab indent and outdent selected lines, ctrl+/
 comments lines out or back in (`#`, `//` in Yarn scripts), and the bracket
-at the cursor and its match are boxed. The right panel lists the files (switching asks you to
+at the cursor and its match are boxed. YS code is coloured (comments,
+strings, numbers, keys, keywords, the names being defined), in colours that
+follow the light or dark theme. The right panel lists the files (switching asks you to
 save first); **Save code** or ctrl+s writes the file shown (in this tool,
 ctrl+s saves the code, not the scene). The game then reloads it: while it
 plays it keeps its state, as under `gay run`; in edit mode it starts
