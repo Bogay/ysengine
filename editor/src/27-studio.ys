@@ -1,0 +1,164 @@
+!ys-0
+# The browser studio's Games dialog (web/edit.html, the editor as a whole
+# page): the games the site has, the studio's copies of them, a folder by
+# URL and zips. env.edit.studio is what the page gives (web/edit.js
+# studioInfo): {"ref" "title" "kind" "saves" "games" [{name title about}]
+# "copies" [{id title from zip}]}. The page does what only it can (open
+# another game, keep a copy, read and write zips) when the editor asks with
+# to-host {"studio" op ...}, and answers with from-host {"studio" "note"
+# "text"} or {"studio" "copies" "copies"}. Outside the studio (gay edit,
+# the classic studio's Scene mode) there is no env.edit.studio and no dialog.
+
+# The page's info, or nil outside the studio.
+defn ed-studio(s): get(s "studio")
+
+ED-STUDIO-UNSAVED =: "Save first - opening another game here drops unsaved changes"
+
+# One list row per copy, then per game, those the filter q matches; the
+# game open now says so. Each is {"id" ref "label" "find"}.
+defn ed-studio-items(st q):
+  q =: clojure::string/lower-case(clojure::string/trim(str(q)))
+  cur =: get(st "ref")
+  cs =: map(\(ed-studio-copy-item(_ cur)) get(st "copies" []))
+  gs =: map(\(ed-studio-game-item(_ cur)) get(st "games" []))
+  filterv: \(blank?(q) || clojure::string/includes?(get(_ "find") q)) concat(cs gs)
+
+defn ed-studio-open-mark(ref cur): if((ref == cur) "   (open)" "")
+
+defn ed-studio-game-item(g cur):
+  ref =: get(g "name")
+  title =: get(g "title") || ref
+  about =: str(get(g "about") || "")
+  label =: str(title if(blank?(about) "" str(" - " about)) ed-studio-open-mark(ref cur))
+  =>: hash-map("id" ref "label" label "find" clojure::string/lower-case(str(ref " " title " " about)))
+
+defn ed-studio-copy-item(c cur):
+  ref =: str("copy/" get(c "id"))
+  from =: if(get(c "zip") str("from " get(c "zip")) str("copy of " get(c "from")))
+  label =: str("Copy - " get(c "title") " (" from ")" ed-studio-open-mark(ref cur))
+  =>: hash-map("id" ref "label" label "find" clojure::string/lower-case(str(get(c "title") " " from)))
+
+# ---- the toolbar button and the dialog
+
+# A Games button left of the Aa button, in the studio only.
+defn ed-studio-button(ui s r):
+  if ed-studio(s):
+    then:
+      b =: vector(((r.0 + r.2) - 136) (r.1 + 8) 76 28)
+      ui =: ui-draw(ui hash-map("rect" vector((b.0 - 8) r.1 (b.2 + 8) r.3) "color" ui-impl-color(ui "field")))
+      ui =: ui-button(ui "studio-btn" b "Games")
+      =>: ui-tooltip(ui "studio-btn-tip" b "Open another game, a copy, a folder by URL or a zip; download this one as a zip" {"delay" 0.4})
+    else: ui
+
+defn ed-studio-dialog(ui s):
+  st =: ed-studio(s)
+  sc =: s.screen
+  w =: min((sc.0 - 80) 760)
+  h =: min((sc.1 - 80) 600)
+  r =: vector(quot((sc.0 - w) 2) quot((sc.1 - h) 2) w h)
+  ui =: ui-modal(ui "studio" r hash-map("title" str("Games - " get(st "title")) "buttons" ["Open" "Close"]))
+  ui-on-top: ui partial(ed-studio-body s r)
+
+defn ed-studio-body(s r ui):
+  st =: ed-studio(s)
+  x =: r.0 + 12
+  w =: r.2 - 24
+  y =: r.1 + 44
+  # The rows below the list end above the dialog's own buttons.
+  bottom =: ((r.1 + r.3) - 58)
+  lh =: max(60 ((bottom - (3 * 36)) - (y + 36)))
+  q =: get(s "studio-filter" "")
+  pick =: get(s "studio-pick")
+  url =: get(s "studio-url" "")
+  is-copy =: boolean(pick && clojure::string/starts-with?(pick "copy/"))
+  ui =: ui-text-field(ui "studio/filter" vector(x y w 28) q {"placeholder" "filter the games" "max" 60})
+  ui =: ui-list(ui "studio/list" vector(x (y + 36) w lh) ed-studio-items(st q) if(pick vector(pick) []))
+  ry =: (y + 36 + lh + 8)
+  ui =: ui-text-field(ui "studio/copy-name" vector(x ry (w - 150) 28) get(s "studio-copy-name" "")
+    {"placeholder" str(get(st "title") " copy") "max" 40})
+  ui =: ui-button(ui "studio/copy" vector(((x + w) - 140) ry 140 28) "Make a copy"
+    {"disabled" (get(st "kind") == "url")})
+  ui =: ui-tooltip(ui "studio/copy-tip" vector(((x + w) - 140) ry 140 28)
+    "A copy of this game, with its saved edits, kept in this browser; then it opens")
+  ui =: ui-text-field(ui "studio/url" vector(x (ry + 36) (w - 150) 28) url
+    {"placeholder" "https://... a game's folder (with files.json or sources.json)"})
+  ui =: ui-button(ui "studio/open-url" vector(((x + w) - 140) (ry + 36) 140 28) "Open URL" {"disabled" blank?(url)})
+  by =: (ry + 72)
+  ui =: ui-button(ui "studio/zip" vector(x by 140 28) "Download zip")
+  ui =: ui-tooltip(ui "studio/zip-tip" vector(x by 140 28) "This game's files, with its saved edits, as a zip")
+  ui =: ui-button(ui "studio/open-zip" vector((x + 148) by 140 28) "Open zip...")
+  ui =: ui-tooltip(ui "studio/open-zip-tip" vector((x + 148) by 140 28) "A zip, .gay or .tgz of a game's folder, as a copy kept in this browser")
+  ui =: ui-button(ui "studio/remove" vector((x + 296) by 140 28) "Remove copy" {"disabled" not(is-copy)})
+  ui =: ui-tooltip(ui "studio/remove-tip" vector((x + 296) by 140 28) "Forget the chosen copy and its edits")
+  note =: get(s "studio-note") || ed-studio-saves-note(st)
+  =>: ui-label(ui note x (bottom + 22) {"color" "dim"})
+
+defn ed-studio-saves-note(st):
+  if (get(st "saves") == "disk"):
+    then: "Save writes the game's files on disk (serve.py)"
+    else: "Saves stay in this browser - Download zip keeps them"
+
+# ---- the dialog's choices and the page's answers
+
+# The Games button, the dialog's fields and buttons: [s effects].
+defn ed-studio-take(s ui):
+  cond:
+    not(ed-studio(s)): vector(s [])
+    ui-clicked?(ui "studio-btn"):
+      vector(merge(s {"studio-open" true "studio-pick" get(ed-studio(s) "ref") "studio-note" nil}) [])
+    not(get(s "studio-open")): vector(s [])
+    else: ed-studio-choice(ed-studio-fields(s ui) ui)
+
+defn ed-studio-fields(s ui):
+  picked =: get(ui-event(ui "studio/list" "change") "value")
+  s =: assoc(s "studio-filter" ui-value(ui "studio/filter" get(s "studio-filter" "")))
+  s =: assoc(s "studio-url" ui-value(ui "studio/url" get(s "studio-url" "")))
+  s =: assoc(s "studio-copy-name" ui-value(ui "studio/copy-name" get(s "studio-copy-name" "")))
+  =>: if(picked assoc(s "studio-pick" first(picked)) s)
+
+defn ed-studio-choice(s ui):
+  c =: ui-modal-choice(ui "studio")
+  act =: get(ui-event(ui "studio/list" "activate") "value")
+  url =: clojure::string/trim(get(s "studio-url" ""))
+  cond:
+    ((c == 1) || ui-cancelled?(ui "studio")): vector(dissoc(s "studio-open" "studio-note") [])
+    act: ed-studio-open(s act)
+    (c == 0): ed-studio-open(s get(s "studio-pick"))
+    (ui-clicked?(ui "studio/open-url") || (ui-submitted?(ui "studio/url") && not(blank?(url)))):
+      ed-studio-open(s str("url:" url))
+    ui-clicked?(ui "studio/copy"):
+      ed-studio-ask(s {"studio" "copy" "title" clojure::string/trim(get(s "studio-copy-name" ""))} true "making a copy...")
+    ui-clicked?(ui "studio/zip"): ed-studio-ask(s {"studio" "download-zip"} false "zipping the files...")
+    ui-clicked?(ui "studio/open-zip"): ed-studio-ask(s {"studio" "open-zip"} true "pick a zip...")
+    ui-clicked?(ui "studio/remove"): ed-studio-remove(s get(s "studio-pick"))
+    else: vector(s [])
+
+# Open ref (a game's name, copy/<id> or url:<folder>): the page opens it in
+# place of this one. The one open now just closes the dialog.
+defn ed-studio-open(s ref):
+  cond:
+    not(ref): vector(assoc(s "studio-note" "choose a game first") [])
+    (ref == get(ed-studio(s) "ref")): vector(dissoc(s "studio-open" "studio-note") [])
+    else: ed-studio-ask(s {"studio" "open" "ref" ref} true str("opening " ref "..."))
+
+# Removing the copy open now opens its game, so it waits for a save too.
+defn ed-studio-remove(s ref):
+  if ref && clojure::string/starts-with?(ref "copy/"):
+    then: ed-studio-ask(s {"studio" "remove-copy" "id" subs(ref 5)} (ref == get(ed-studio(s) "ref")) "removing the copy...")
+    else: vector(s [])
+
+# Ask the page; leaving (leaves? true) waits until nothing is unsaved.
+defn ed-studio-ask(s msg leaves? note):
+  if (leaves? && seq(ed-unsaved(s))):
+    then: vector(assoc(s "studio-note" ED-STUDIO-UNSAVED) [])
+    else: vector(assoc(s "studio-note" note) vector(to-host(msg)))
+
+# The page's answers (input.from-host): a note for the dialog and the
+# status line, or the copies after one was removed.
+defn ed-studio-answers(s in):
+  reduce: ed-studio-answer s filter(\(map?(_) && get(_ "studio")) from-host(in))
+
+defn ed-studio-answer(s m):
+  s =: if((get(m "studio") == "copies") assoc-in(s ["studio" "copies"] vec(get(m "copies" []))) s)
+  t =: get(m "text")
+  if t: merge(s {"studio-note" t "msg" t}) s

@@ -7,9 +7,10 @@
 # wrap it in their own document skeleton.
 #
 #   web/build-artifact.sh          # out/artifact/, the page as a fragment
-#   web/build-artifact.sh --site   # out/site-repl/, a whole page whose title links to
-#                                  # the site's home: the project website's /repl/
-#                                  # (the Website workflow copies it there)
+#   web/build-artifact.sh --site   # out/site-repl/: the studio (edit.html) as its
+#                                  # index.html, the classic studio in classic/ (its
+#                                  # title links to the site's home): the project
+#                                  # website's /repl/ (the Website workflow copies it there)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 site=0
@@ -73,13 +74,16 @@ python3 - "$out/index.html" "$site" <<'PY'
 import re, sys
 html = open('web/index.html').read()
 if sys.argv[2] == '1':
-    # A whole page on the website: the root is its own folder, and the
-    # header's name goes back to the site's home.
-    for a, b in [('</title>', '</title>\n<meta name="ysweb-root" content="./">'),
+    # A whole page on the website, in classic/ (the studio itself, edit.html,
+    # is the folder's index.html, below): its links and scripts are the
+    # folder's, and the header's name goes back to the site's home.
+    for a, b in [('</title>', '</title>\n<base href="../">\n<meta name="ysweb-root" content="./">'),
                  ('<strong>GAY Engine</strong>', '<a href="/" class="home"><strong>GAY Engine</strong></a>')]:
         assert a in html, f'web/index.html has no {a}'
         html = html.replace(a, b, 1)
-    open(sys.argv[1], 'w').write(html)
+    import os
+    os.makedirs(os.path.join(os.path.dirname(sys.argv[1]), 'classic'), exist_ok=True)
+    open(os.path.join(os.path.dirname(sys.argv[1]), 'classic', 'index.html'), 'w').write(html)
     sys.exit()
 head = re.search(r'<head>(.*)</head>', html, re.S).group(1)
 body = re.search(r'<body>(.*)</body>', html, re.S).group(1)
@@ -88,11 +92,19 @@ head = '\n'.join(l for l in head.strip().splitlines()
 head += '\n<meta name="claude:viewport-fit-sides" content="cover">\n<meta name="ysweb-root" content="./">'
 open(sys.argv[1], 'w').write(head + '\n' + body.strip() + '\n')
 PY
-# The scene editor page (edit.html#tumble), a whole page of its own.
-python3 - "$out/edit.html" <<'PY'
-import sys
+# The studio (edit.html#tumble: the scene editor as a whole page), and the
+# classic studio's Scene mode (edit.html?studio). On the website it is also
+# the folder's index.html, with the classic studio in classic/ for one
+# release (docs/commands.md).
+python3 - "$out/edit.html" "$site" <<'PY'
+import os, sys
 html = open('web/edit.html').read()
 html = html.replace('</title>', '</title>\n<meta name="ysweb-root" content="./">', 1)
+if sys.argv[2] == '1':
+    a = 'id="classic" href="index.html"'
+    assert a in html, f'web/edit.html has no {a}'
+    html = html.replace(a, 'id="classic" href="classic/"', 1)
+    open(os.path.join(os.path.dirname(sys.argv[1]), 'index.html'), 'w').write(html)
 open(sys.argv[1], 'w').write(html)
 PY
 find "$out" -type f | sort

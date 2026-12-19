@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The browser studio is the scene editor (studio PR 6).** `web/edit.html` (the website's
+  `/repl/`) is the studio now: the YS scene editor as a whole page, with its Code tool (tabs, any
+  text file, syntax colours), Console and Log, and a toolbar **Games** dialog that opens the other
+  games, your copies of them (kept in the browser), a folder by URL or a zip, and downloads the open
+  game as a zip. The CodeMirror studio stays one release as the classic studio (`web/index.html`,
+  `/repl/classic/`). The page and the editor talk with `to-host` / `input.from-host`, as a hosted
+  game and its host do.
+
 - **Editor: the Tiles tool on isometric and staggered layers (#912, part 2).** The mouse picks
   the diamond it is over, the view draws diamond outlines, grid lines and the brush as the game
   draws the tile, growing past the left or top edge keeps the old cells where they were (layer

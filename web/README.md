@@ -8,11 +8,13 @@ beside them, and poke at the running game from a REPL. The same engine plays exp
 scripts/build-web.sh          # both below, installing the wasm tools when missing
 scripts/build-web.sh engine   # the engine's module (web/engine): YS runtime, wgpu renderer, particles
 scripts/build-web.sh physics  # needed by games that use physics (tumble, dominoes)
-python3 web/serve.py          # then open http://localhost:8000/web/#pong
+python3 web/serve.py          # then open http://localhost:8000/web/edit.html#pong
 web/build-artifact.sh         # bundles everything into out/artifact/ for static hosting
-web/build-artifact.sh --site  # the same as a whole page in out/site-repl/: the project website's /repl/
+web/build-artifact.sh --site  # out/site-repl/, the project website's /repl/: the studio
+                              # (edit.html) as its index.html, the classic studio in classic/
+# http://localhost:8000/web/edit.html#pong is the studio: the scene editor as a whole page (docs/editor.md)
 # http://localhost:8000/web/play.html#pong is the player alone, the page `gay bundle --web` ships
-# http://localhost:8000/web/edit.html#tumble is the scene editor (docs/editor.md)
+# http://localhost:8000/web/#pong is the classic studio (below), kept for one release
 ```
 
 The pages run on ysc, the engine's own YS runtime (`web/ysc.js`): the prelude loads in
@@ -25,7 +27,15 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
 
 ## What you get
 
-- **Studio** (`index.html`, `web/studio.js`). The game's files in a tree, open in tabs
+- **The studio** (`edit.html`, `web/edit.js`): the scene editor game (`editor/`, the same
+  YS as `gay edit`) as a whole page, with its Code tool, Console, Log and a **Games**
+  dialog (`editor/src/27-studio.ys`). The page only finds the game's files (serve.py's
+  `/fs/`, else a `web/project.js` Project with edits in IndexedDB), and does what only it
+  can when the editor asks with `to-host` (open another game, copies, zips, the file
+  picker), answering in `input.from-host` (`Game.onToHost`, `Game.toPage`). See
+  [the editor's docs](../docs/editor.md#in-a-browser).
+- **Classic studio** (`index.html`, `web/studio.js`), kept for one release (on the website
+  at `/repl/classic/`). The game's files in a tree, open in tabs
   in a code editor (CodeMirror 6, `web/vendor/codemirror.mjs`), the game beside them and
   the REPL below. **Games** lists every game in `examples/games/`, from `games.json`: each game's
   `title` and `about` from its `config()` (`web/sources.py` games_list; `serve.py` serves

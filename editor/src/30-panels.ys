@@ -89,7 +89,9 @@ defn ed-movie-note(mv):
 # The toolbar, with the Aa button (zoom and high contrast, 31-prefs.ys) over
 # its right end, so it stays in reach in a narrow (or zoomed) window.
 defn ed-toolbar(ui s r):
-  ed-prefs-button: ed-toolbar-items(ui s r) s r
+  ui =: ed-prefs-button(ed-toolbar-items(ui s r) s r)
+  # The browser studio's Games button (27-studio.ys).
+  ed-studio-button: ui s r
 
 # Flat icon toolbar: one click per tool/mode, icon + tooltip (name and
 # shortcut), active in primary. Groups separated by a divider.
