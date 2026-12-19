@@ -87,11 +87,18 @@ defn ed-tlc-range(s clip tr):
 
 defn ed-tlc-fit(clip tr):
   len =: ed-tl-len(clip)
-  vs =: concat(mapcat(\(ed-tlc-items(ed-tlc-sample(clip tr ((len * _) / 48)))) range(49)) mapcat(\(ed-tlc-items(get(_ "v"))) get(tr "keys" [])))
+  vs =: concat(mapcat(\(ed-tlc-items(ed-tlc-sample(clip tr ((len * _) / 48)))) range(49)) mapcat(ed-tlc-key-vals get(tr "keys" [])))
   lo =: apply(min vs)
   hi =: apply(max vs)
   pad =: if(((hi - lo) < 0.000001) 1 ((hi - lo) * 0.12))
   =>: vector((lo - pad) (hi + pad))
+
+# A key's values and the ends of its own handles, so a handle stays in view
+# (and can be grabbed) when it reaches past the curve.
+defn ed-tlc-key-vals(k):
+  v =: get(k "v")
+  ends =: keep(\(when((tl-impl-handle?(get(k _)) && tl-impl-dv-fits?(second(get(k _)) v)) ed-tlc-items(ed-tl-minus(v ed-tlc-mul(second(get(k _)) -1))))) ["in" "out"])
+  =>: concat(ed-tlc-items(v) apply(concat ends))
 
 # Key j's handle on side "in" or "out" as the curve uses it: its own, else
 # a third of the way to the next key that side; nil with no key that side.

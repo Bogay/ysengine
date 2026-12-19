@@ -63,6 +63,7 @@ defn cv-texts(s): set(keep(\(when(map?(_) get(_ "text"))) tree-seq(coll? seq tes
   expect("colours don't curve" ed-tlc-n(second(get(cv-clip "tracks"))) nil)
   expect("the graph is for the picked number track" [ed-tlc-track(cv-on cv-clip) ed-tlc-track(cv-color cv-clip) ed-tlc-track(ed-tl-merge(cv-on {"curves" false}) cv-clip)] [0 nil nil])
   truthy("the range fits the values" \((_.0 < -20) && (_.1 > 0)) cv-rg)
+  truthy("and a handle that reaches past them" \(_.1 > 50) ed-tlc-fit(cv-clip {"keys" [{"t" 0 "v" 0 "out" [0.2 50]} {"t" 1 "v" 1}]}))
   expect("a key under the mouse is hit, item 1" select-keys(ed-tlc-hit(cv-on cv-r cv-clip 0 cv-from) ["kind" "key" "c"]) {"kind" "key" "key" 1 "c" 1})
   expect("the selected key's out handle is hit" select-keys(ed-tlc-hit(cv-on cv-r cv-clip 0 cv-out) ["kind" "side" "c"]) {"kind" "handle" "side" "out" "c" 1})
   near("dragging a key moves it in time and item 1" cv-round([get(cv-k1 "t") second(get(cv-k1 "v"))]) [1.2 -30])
