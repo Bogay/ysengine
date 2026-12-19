@@ -92,6 +92,7 @@ block isn't valid YAML, so name the inner steps first, as above.)
 | `tween-to(s target path to dur [ease-or-opts])` | One line: `tween-run` of one `tween-prop`. The options map takes the options of both. Its name is `"<target> <path>"` unless you pass `"name"`, so a new `tween-to` on the same value replaces the old one. |
 | `tween-run(s name step [opts])` | Start `step` as the tween called `name`. A running tween with the same name is replaced. |
 | `tweens-step(s dt)` | Advance every tween by `dt` (usually `in.dt`) and write their values. Returns `[s events]`. Call it once per update. |
+| `tick-tweens` | `tweens-step` as a [tick-run](script.md#the-tick-pipeline) stage: its events are queued as `tween.NAME`. |
 | `tween-running?(s name)` | True while the tween called `name` runs. |
 | `tween-stop(s name)` | Stop it where it is (no `done` event). |
 | `tween-stop-target(s target)` | Stop every tween that moves anything of `target` (an entity id or a state path, as given to `tween-prop`). |

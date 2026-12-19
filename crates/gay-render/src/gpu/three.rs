@@ -710,7 +710,6 @@ pub(super) fn pipelines_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, mod
     }))
 }
 
-/// A square depth texture for the sun's shadow map, `size` texels a side.
 /// The pipeline that draws a camera's sky (`SKY_3D`): one triangle over the
 /// viewport, behind everything (it neither tests nor writes depth).
 pub(super) fn sky_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
@@ -740,6 +739,7 @@ pub(super) fn sky_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout
     })
 }
 
+/// A square depth texture for the sun's shadow map, `size` texels a side.
 pub(super) fn shadow_texture(device: &wgpu::Device, size: u32) -> wgpu::TextureView {
     let size = size.clamp(1, device.limits().max_texture_dimension_2d);
     device
