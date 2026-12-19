@@ -400,7 +400,8 @@ export class Game {
     this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder
     // holding examples/games/, like the desktop's current directory.
-    this.rootUrl = rootUrl ?? new URL('../../', gameUrl);
+    // examples/games/<name>/ is three folders below it.
+    this.rootUrl = rootUrl ?? new URL('../../../', gameUrl);
     this.hosts = new Hosts(this);   // games this one hosts (web/host.js)
     this.gameFx = [];               // game effects not carried out yet
     this.sceneOverrides = null;     // a hosted game's scenes from its editor

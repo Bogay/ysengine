@@ -57,6 +57,7 @@ fn invert4_inverts() {
 #[test]
 fn transparent_frames_keep_alpha() {
     let instance = instance_for(true);
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -91,6 +92,7 @@ fn canvases_draw_once_and_show_as_sprites() {
     let dir = std::env::temp_dir().join(format!("gay-engine-canvas-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -162,6 +164,7 @@ fn http_images_draw_by_name_until_dropped() {
     let dir = std::env::temp_dir().join(format!("gay-engine-netimg-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -245,6 +248,7 @@ fn linear_filter_smooths_sprites() {
     img.put_pixel(1, 0, image::Rgba([255, 255, 255, 255]));
     img.save(dir.join("bw.png")).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -276,6 +280,7 @@ fn fallback_fonts_draw_what_a_font_lacks() {
     std::fs::copy(root.join("examples/games/typeset/assets/outfit.ttf"), dir.join("outfit.ttf")).unwrap();
     std::fs::copy(root.join("tests/fonts/cjk-test.ttf"), dir.join("cjk.ttf")).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -310,6 +315,7 @@ fn fallback_fonts_draw_what_a_font_lacks() {
 #[test]
 fn gpu_timing_counts_frames() {
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -349,6 +355,7 @@ fn normal_maps_2d() {
     fill("right", [255, 128, 128, 255]);
     fill("flat", [128, 128, 255, 255]);
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -409,6 +416,7 @@ fn invalidating_written_assets_reloads_only_those() {
     std::fs::write(dir.join("a.obj"), quad(1.0)).unwrap();
     std::fs::write(dir.join("b.obj"), quad(1.0)).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;

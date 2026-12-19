@@ -67,6 +67,13 @@ async function frameOf(game, renderer) {
       const g = window.game;
       if (!g.renderer) return { backend: 'none' };   // can't happen: no renderer, no game
       g.paused = true;
+      // The same room on both renderers: a resizable game's size follows its
+      // pane (studio.js fit), and the page's layout around it may differ by a
+      // line between runs (231x294 vs 231x307 once), so pin it here.
+      if (g.config.resizable) {
+        g.layout(1100, 700);
+        g.layout = () => {};
+      }
       await g.start(1);
       // Two ticks with no input (some games lay out on their first update).
       const rate = g.config['tick-rate'];

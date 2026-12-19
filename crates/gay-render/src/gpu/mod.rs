@@ -889,6 +889,16 @@ impl Gpu {
     }
 }
 
+/// The renderer's tests make one GPU device at a time: many devices made and
+/// dropped at once on Mesa's software Vulkan (lavapipe) crashed the test
+/// binary with SIGSEGV on CI runners once these tests had a binary of their
+/// own (crates/gay-render, #890), where nothing else runs between them.
+#[cfg(test)]
+fn gpu_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

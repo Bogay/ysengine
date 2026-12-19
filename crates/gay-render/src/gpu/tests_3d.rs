@@ -7,6 +7,7 @@ fn render_to_image_at_draws_bigger() {
     let dir = std::env::temp_dir().join(format!("gay-engine-scaled-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -38,6 +39,7 @@ fn meshes_depth_and_layers() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("quad.obj"), "v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nf 1 2 3 4\n").unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -80,6 +82,7 @@ fn made_meshes_draw_by_name_and_replace() {
     let dir = std::env::temp_dir().join(format!("gay-engine-made-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -134,6 +137,7 @@ fn animated_meshes_pose_per_frame_and_reuse_slots() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("arm.glb"), crate::mesh::rig::rigged()).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -207,6 +211,7 @@ fn morph_targets_pose_by_name_and_clip() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("face.glb"), crate::mesh::rig::morphed()).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -240,6 +245,7 @@ fn textured_meshes_and_billboards() {
     img.put_pixel(1, 0, image::Rgba([0, 0, 255, 255]));
     img.save(dir.join("rb.png")).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -307,6 +313,7 @@ fn mesh_texture_repeat_and_offset() {
     img.put_pixel(1, 0, image::Rgba([0, 0, 255, 255]));
     img.save(dir.join("rb.png")).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -398,6 +405,7 @@ fn gltf_textures_draw_on_their_mesh() {
     std::fs::write(dir.join("one.gltf"), gltf(vec![prim(0, 0)]).to_string()).unwrap();
     std::fs::write(dir.join("two.gltf"), gltf(vec![prim(0, 0), prim(1, 1)]).to_string()).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -431,6 +439,7 @@ fn sun_shadows_fall_on_what_is_behind() {
     let dir = std::env::temp_dir().join(format!("gay-engine-shadows-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -469,6 +478,7 @@ fn point_lights_and_fog() {
     img.put_pixel(0, 0, image::Rgba([255, 255, 255, 255]));
     img.save(dir.join("white.png")).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -548,6 +558,7 @@ fn viewport_cut_y_and_full_bright() {
     let dir = std::env::temp_dir().join(format!("gay-engine-view3d-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -609,6 +620,7 @@ fn shader_3d_light_array_size() {
 #[test]
 fn additive_3d_draws() {
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -644,6 +656,7 @@ fn additive_3d_draws() {
 #[test]
 fn ribbons_draw() {
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -671,6 +684,7 @@ fn ribbons_draw() {
 #[test]
 fn group_clips_and_clipped_3d() {
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -715,6 +729,7 @@ fn mesh_and_billboard_batches_draw_like_single_commands() {
     soft.put_pixel(1, 0, image::Rgba([30, 200, 30, 128]));
     soft.save(dir.join("soft.png")).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -764,6 +779,7 @@ fn sky_gradient_image_fog_and_ambient() {
     }
     img.save(dir.join("sky.png")).unwrap();
     let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
         eprintln!("no GPU adapter; skipping");
         return;
