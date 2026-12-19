@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor physics tool: Trace sprite.** Makes a 2D collider from a sprite look's opaque pixels:
+  the outline is simplified to a tolerance in pixels and cut into convex `poly` parts (`shapes` when
+  there are several), placed where the sprite is drawn. Also the `trace-collider` command. An `fs`
+  read `as: alpha` gives a PNG's alpha, one hex digit per pixel.
 - The editor has a hidden colour theme. (Hint: it lives in the palette menu, and you have to ask for it by name.)
 - **Editor: icon toolbar, panels that fold, pin, lock and resize, a light theme.** The toolbar is
   icon buttons with tooltips (Lucide icons, ISC, in the notices), one per tool in place of the Tool

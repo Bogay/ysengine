@@ -6,7 +6,8 @@
 //!
 //! - `list` path → `{"entries" [{"name" n "dir" bool "size" n} ...]}`
 //! - `read` path `as` text|yaml|json → `{"text" s}` or `{"data" d}`; `as`
-//!   image reads a PNG's size: `{"data" {"size" [w h]}}`
+//!   image reads a PNG's size: `{"data" {"size" [w h]}}`; `as` alpha its
+//!   alpha, a hex digit per pixel: `{"data" {"size" [w h] "alpha" ["0f" ...]}}`
 //! - `write` path with `text` s, `yaml` data or `json` data → `{"ok" true}`
 //! - `rename` path `to` q, `delete` path, `mkdir` path → `{"ok" true}`
 //! - `code` `op` lint|complete|def-of|prelude (`files` {path text}: unsaved
@@ -742,6 +743,23 @@ mod tests {
         ]));
         assert_eq!(a["ok"], json!({"data": {"size": [48, 20]}}));
         assert_eq!(a["bad"], json!({"error": "read bad.png: not a PNG image"}));
+    }
+
+    #[test]
+    fn read_a_png_alpha() {
+        let root = tmp("alpha");
+        let mut f = Files::new(&root, Access::Read);
+        let mut img = image::RgbaImage::new(3, 2);
+        img.put_pixel(1, 0, image::Rgba([9, 9, 9, 255]));
+        img.put_pixel(2, 1, image::Rgba([9, 9, 9, 0x7f]));
+        img.save(root.join("ship.png")).unwrap();
+        image::RgbaImage::new(2048, 1024).save(root.join("huge.png")).unwrap();
+        let a = ask(&mut f, json!([
+            {"fs": "read", "id": "ok", "path": "ship.png", "as": "alpha"},
+            {"fs": "read", "id": "huge", "path": "huge.png", "as": "alpha"},
+        ]));
+        assert_eq!(a["ok"], json!({"data": {"size": [3, 2], "alpha": ["0f0", "007"]}}));
+        assert_eq!(a["huge"], json!({"error": "read huge.png: 2048x1024 is too big to read as alpha (at most 1048576 pixels)"}));
     }
 
     #[test]

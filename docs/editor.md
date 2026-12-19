@@ -621,6 +621,20 @@ under the mouse wins) and drag it to move it, empty space to deselect.
 Note that the Delete key still deletes the selected entity (and its joints)
 in this tool; delete a joint with its Delete button.
 
+**Trace sprite** (2D) outlines the selected entity's sprite look (its atlas
+region, or the whole image) and makes the collider from it: the pixels whose
+alpha reaches the **alpha cut** (0.5 by default) are followed around their
+outside edge, the outline is simplified to within the **tolerance** in pixels
+(1 by default; raise it for fewer points), and cut into convex `poly` parts,
+since a physics poly is a convex hull: one part becomes `shape: poly`, more
+become `shapes`. Holes are filled, specks of under 4 pixels are left out,
+and separate blobs each get their own parts. The parts sit where the sprite
+is drawn (its `w`/`h`, `pivot` and flips, but not the entity's `scale`:
+turn on **Scale body** for that, as for Add body); the body keeps its type and
+material, and the trace is one undo step. Regions over 128 pixels a side are
+sampled every few pixels, so a trace stays quick. The editor
+reads the image with an `fs` read `as: alpha` ([fs](prelude/fs.md)).
+
 In 2D, Add body also sizes a collider from a sprite or atlas region look,
 a polygon's edge midpoints add a point when clicked (alt-click a point
 removes it), and **One-way up** marks a platform things jump through from
@@ -989,6 +1003,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: scene-set, path: camera.zoom, value: 2}` | set a scene-level value (the twin of `set`): `camera.*`, `size` or any key but `entities`, `layers` and `joints`. `set: {camera.follow: hero, size: [320, 180]}` sets several in one undo step; a null value drops one (and a map left empty). Replies `values` (each path as it is now) and `camera`, the camera as the game starts it (with `limits: tilemap` as numbers, and `target`) |
 | `{cmd: view-3d, cut: true, cut-y: 2.5, bright: true}` | the 3D tool's view: Cut above y (`cut`, at `cut-y`), Full bright (`bright`), gizmo `mode` (move/rotate/scale), `space` (world/local), `ortho`, and the snap steps `snap-move`/`snap-angle`/`snap-scale` (remembered between sessions), each optional; a `shot` with the `3d` tool on shows them. Replies the whole view |
 | `{cmd: auto-collider, id: crate1, kind: hull}` | generate a collider from the entity's mesh (box, ball, capsule, hull, mesh) |
+| `{cmd: trace-collider, id: ship, tolerance: 1, cut: 0.5}` | trace the entity's sprite look into convex `poly` parts, as the physics tool's Trace sprite does (`tolerance` in pixels, default 1; `cut`, the alpha a pixel needs, between 0 and 1, default 0.5); one undo step. Replies `parts`, `points` and the `body` once the image is read |
 | `{cmd: physics-preview, action: step}` | the physics preview (2D and 3D): on, off, play, pause, step, reset; replies the preview state without its poses |
 | `{cmd: preview-camera}` | the view shows what the scene camera shows at the start, as Preview camera does (so a `shot` after shows it); `home: true` goes back. Replies `view` |
 | `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
@@ -1154,6 +1169,7 @@ name order before `main.ys`:
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
 | `50-terrain.ys` | Tilesets (read, edited by `tileset-*`, saved) and the Tiles tool's terrain brush. |
 | `50-tiles.ys` | The Tiles tool: paint tilemap layers, preview paths. |
+| `51-physics-trace.ys` | Tracing a sprite's alpha into convex collider parts (Trace sprite, `trace-collider`). |
 | `51-physics.ys` | The physics tool in 2D: colliders, joints, one-way platforms. |
 | `52-3d.ys` | The 3D tool: orbit camera, grid, move/rotate/scale gizmos, the View row (cut above y, full bright). |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |

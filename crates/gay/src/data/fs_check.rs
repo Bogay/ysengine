@@ -177,7 +177,7 @@ pub fn rewrite_over(r: &Value, old: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
     List,
-    /// `as`: text (also when missing), yaml, json or image; checked when
+    /// `as`: text (also when missing), yaml, json, image or alpha; checked when
     /// the bytes are there (`read_answer`). `ordered`: yaml and json maps
     /// keep the file's key order (#494).
     Read { as_: Option<String>, ordered: bool },
@@ -860,7 +860,7 @@ mod tests {
         let bundle = Rules { root_read_only: true, ..ALL };
         assert!(err(json!({"fs": "write", "path": "a", "text": ""}), &bundle).contains("write under user://"));
         assert!(check(&json!({"fs": "write", "path": "user://a", "text": ""}), &bundle).is_ok());
-        assert_eq!(read_answer(b"a: [1".to_vec(), Some("toml"), "x", false).unwrap_err(), "read: unknown \"as\" \"toml\" (use text, yaml, json or image)");
+        assert_eq!(read_answer(b"a: [1".to_vec(), Some("toml"), "x", false).unwrap_err(), "read: unknown \"as\" \"toml\" (use text, yaml, json, image or alpha)");
         assert_eq!(read_answer(b"nope".to_vec(), Some("image"), "a.png", false).unwrap_err(), "read a.png: not a PNG image");
         assert_eq!(io_error("read", "user://a.json", true, ""), "read user://a.json: not found");
     }

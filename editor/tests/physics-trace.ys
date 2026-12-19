@@ -1,0 +1,80 @@
+!ys-0
+# Tracing a sprite's alpha into a collider (src/51-physics-trace.ys).
+
+# An L: 8x8, opaque on the left two columns and the bottom two rows.
+ell =:: {size: [8, 8], alpha: [ff000000, ff000000, ff000000, ff000000, ff000000, ff000000, ffffffff, ffffffff]}
+# A ring: its hole is filled.
+ring =:: {size: [6, 6], alpha: [ffffff, ffffff, ff00ff, ff00ff, ffffff, ffffff]}
+# Two blobs and a speck; faint pixels (alpha 7) don't count at the default cut.
+two =:: {size: [8, 4], alpha: [ff0077ff, ff0077ff, 000000ff, f00000ff]}
+blank =:: {size: [2, 2], alpha: ['00', '00']}
+
+# A five-pointed star, 160 pixels across (the mask samples every other
+# pixel): a handful of parts, close to its area.
+defn star-px(x y):
+  dx =: x - 80
+  dy =: y - 80
+  rad =: clojure::math/sqrt(double(((dx * dx) + (dy * dy))))
+  =>: if((rad < (50 + (20 * clojure::math/sin((5 * clojure::math/atan2(dy dx)))))) "f" "0")
+star =: hash-map("size" [160 160] "alpha" mapv(fn([y] apply(str map(\(star-px(_ y)) range(160)))) range(160)))
+defn opaque-count(row): count(remove(\(_ == first("0")) seq(row)))
+star-pixels =: reduce(+ 0 map(opaque-count get(star "alpha")))
+
+# The physics tool and the trace-collider command, on a scene.
+doc =::
+  entities:
+  - {id: ship, pos: [100, 100], look: {sprite: ell, pivot: [0.5, 0.5]}, body: {type: fixed, shape: box, size: [8, 8], friction: 0.2}}
+  - {id: flag, pos: [50, 50], look: {sprite: ell, w: 16, h: 16, flip-x: true}}
+  - {id: box, pos: [10, 10], look: {rect: [8, 8]}}
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}}}
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc}}})
+ph =: assoc(s2 "tool" "physics")
+body =: \(get(ed-entity("level" ed-doc(_1) _2) "body"))
+started =: ed-ph-trace-start(ph "ship")
+traced =: ed-ph-trace-answer(started.0 {"fs" {"ph-trace" {"data" ell}}})
+undone =: test-step(traced {"pressed" ["z"] "keys" ["ctrl"]})
+flag =: ed-ph-trace-answer(ed-ph-trace-start(ph "flag").0 {"fs" {"ph-trace" {"data" ell}}})
+no-sprite =: ed-ph-trace-start(ph "box")
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+asked =: test-update(s2 {"cmd" {"cmd" "trace-collider" "id" "ship" "tolerance" 0}})
+answered =: test-update(asked.0 {"fs" {"ph-trace-cmd" {"data" ell}}})
+cmd-bad =: first(replies(test-effects(s2 {"cmd" {"cmd" "trace-collider" "id" "box"}})))
+cmd-cut =: first(replies(test-effects(s2 {"cmd" {"cmd" "trace-collider" "id" "ship" "cut" 2}})))
+
+area =: \(abs(ed-tr-area2(_)) / 2)
+total =: \(reduce(+ 0 map(area get(_ "parts"))))
+l =: ed-tr-trace(ell nil {})
+r =: ed-tr-trace(ring nil {})
+t =: ed-tr-trace(two nil {})
+t-faint =: ed-tr-trace(two nil {"cut" 0.4})
+sub =: ed-tr-trace(ell [0 6 4 2] {})
+st =: ed-tr-trace(star nil {})
+
+=>: check(
+  expect("an L is two convex parts" count(get(l "parts")) 2)
+  expect("covering its 28 pixels" total(l) 28)
+  truthy("each part is convex" fn([ps] every?(ed-tr-convex? ps)) get(l "parts"))
+  expect("a ring's hole is filled" [count(get(r "parts")) total(r)] [1 36])
+  expect("two blobs, the speck left out" [count(get(t "parts")) total(t)] [2 12])
+  expect("a lower cut takes the faint pixels" total(t-faint) 16)
+  truthy("a star is a handful of parts" \(<= 5 count(_) 16) get(st "parts"))
+  truthy("all convex" fn([ps] every?(ed-tr-convex? ps)) get(st "parts"))
+  truthy("within a tenth of its area" \(< abs((_ - star-pixels)) (star-pixels / 10)) total(st))
+  expect("Trace sprite reads the image's alpha" started.1 [{"fs" "read" "id" "ph-trace" "path" "assets/ell.png" "as" "alpha"}])
+  expect("the answer makes poly parts around the pivot, keeping the material" body(traced "ship") {"type" "fixed" "friction" 0.2 "shapes" [{"shape" "poly" "points" [[-4 4] [-2 2] [4 2] [4 4]]} {"shape" "poly" "points" [[-4 -4] [-2 -4] [-2 2] [-4 4]]}]})
+  expect("and says what it made" get-in(traced ["tools" "physics" "trace-note"]) "traced 2 parts, 8 points")
+  expect("one undo step" body(undone "ship") get(first(get(doc "entities")) "body"))
+  expect("a sized flipped sprite gets scaled mirrored parts" get(body(flag "flag") "shapes") [{"shape" "poly" "points" [[0 16] [0 12] [12 12] [16 16]]} {"shape" "poly" "points" [[16 16] [12 12] [12 0] [16 0]]}])
+  expect("a look with no sprite says so" get-in(no-sprite.0 ["tools" "physics" "trace-note"]) "box has no sprite look to trace")
+  expect("the command reads the alpha" asked.1 [{"fs" "read" "id" "ph-trace-cmd" "path" "assets/ell.png" "as" "alpha"}])
+  expect("and replies with the parts once read" select-keys(first(replies(answered.1)) ["ok" "id" "parts" "points"]) {"ok" true "id" "ship" "parts" 2 "points" 8})
+  expect("the body is set" get(body(answered.0 "ship") "shapes") get(body(traced "ship") "shapes"))
+  expect("no sprite, no trace" cmd-bad {"ok" false "cmd" "trace-collider" "scene" "level" "dirty" false "error" "box has no sprite look to trace"})
+  expect("cut is checked" get(cmd-cut "error") "cut is a number between 0 and 1")
+  expect("nothing opaque is an error" ed-tr-trace(blank nil {}) {"error" "no opaque pixels to trace"})
+  expect("a region traces only its pixels" map(sort get(sub "parts")) [[[0 0] [0 2] [4 0] [4 2]]])
+  expect("parts placed around a centred pivot" ed-tr-place([[[0 0] [4 0] [4 2]]] [4 2] [-4 -2 4 2] false false) [[[-4 -2] [4 -2] [4 2]]])
+  expect("a flip mirrors them, still clockwise" ed-tr-place([[[0 0] [4 0] [4 2]]] [4 2] [-4 -2 4 2] true false) [[[-4 2] [-4 -2] [4 -2]]])
+  )
