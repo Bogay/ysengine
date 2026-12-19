@@ -71,14 +71,14 @@ defn ed-con-history(con ui in):
       i =: (get(con "hpos") || count(hist)) + 1
       =>: if((i >= count(hist)) assoc(con "hpos" nil "text" "") assoc(con "hpos" i "text" nth(hist i)))
 
-# The log lines that came, kept (the last LOG-MAX), and opening a line's place.
+# The log lines that came, kept (the last LOG-MAX).
 defn ed-con-logs(st in):
   new =: host-logs-of(in GAME)
   =>: if(seq(new) assoc(st "logs" vec(take-last(LOG-MAX concat(get(st "logs" []) new)))) st)
 
-# Every update while the Code tool is on. Returns [st fx].
+# Every update while the Code tool is on (the log lines are kept on every
+# update, in main.ys). Returns [st fx].
 defn ed-con-edits(st ui in):
-  st =: ed-con-logs(st in)
   con =: ed-con(st)
   con =: ed-con-answer(con host-eval-of(in GAME))
   con =: if(ui-changed?(ui "con-in") assoc(con "text" ui-value(ui "con-in" "")) con)
