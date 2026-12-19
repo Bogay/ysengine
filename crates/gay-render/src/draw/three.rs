@@ -170,13 +170,13 @@ impl<'a> Builder<'a> {
 
     /// A 3D draw's `shader:` with its `params:` (None: the built-in), and
     /// what was wrong with them (drawn with the built-in shader then).
-    pub(super) fn shader3<'v, N: Node<'v>>(&mut self, cmd: N) -> (Option<Box<(u32, [f32; MAX_PARAMS])>>, Result<(), String>) {
+    pub(super) fn shader3<'v, N: Node<'v>>(&mut self, cmd: N) -> (Option<Box<Post>>, Result<(), String>) {
         let Some(name) = cmd.get("shader").filter(|v| !v.is_null()) else { return (None, Ok(())) };
         let Some(name) = name.as_str() else { return (None, Err(format!("shader needs a name, not {}", name.to_json()))) };
         let saved = (self.shader, self.params);
         (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
         let r = self.use_shader(name, cmd, true);
-        let out = (self.shader != 0).then(|| Box::new((self.shader, self.params)));
+        let out = (self.shader != 0).then(|| Box::new((self.shader, self.params, self.shader_images())));
         (self.shader, self.params) = saved;
         (out, r)
     }

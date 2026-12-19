@@ -253,8 +253,9 @@ pub(super) fn shader_module_source_3d(body: &str, vertex: Option<&str>, fields: 
         Some(v) => format!("fn ys_vertex(ys_wpos: vec3<f32>) -> vec3<f32> {{\n{v}}}\n{VS_3D_WARP}"),
         None => VS_3D.to_string(),
     };
+    let images = if body.contains("ys_img") { IMAGES } else { "" };
     format!(
-        "{COMMON_3D}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
+        "{COMMON_3D}{images}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
          @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
          {vs}{FINISH_3D}\
          fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\

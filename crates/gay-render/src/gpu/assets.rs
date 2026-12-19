@@ -65,7 +65,7 @@ impl Gpu {
             if sh.reads_depth {
                 self.depth_shaders.insert(id);
             }
-            if !sh.images.is_empty() && sh.wgsl.is_ok() {
+            if !sh.images.is_empty() && (sh.wgsl.is_ok() || sh.wgsl3d.is_ok()) {
                 self.shader_images.insert(id, sh.images);
             }
             if sh.warps {
