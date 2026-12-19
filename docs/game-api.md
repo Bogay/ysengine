@@ -56,6 +56,7 @@ Yarn Spinner's script language from a game's `dialogue/*.yarn` files, and
 (both also in gay-server apps), [gesture](plugins/gesture.md) names the shape of a stroke
 drawn with the mouse or a finger (circle, star, zigzag, or shapes of your own), and [sdf](plugins/sdf.md) draws 2D shapes kept as data
 (signed distance fields, smoothly joined) and measures them for hit tests, and
+[pixel](plugins/pixel.md) is a small pixel art editor as a ui widget (the sketch's Draw and the editor's Pixel art tool), and
 [credits](plugins/credits.md) is a credits screen listing every third-party part the
 game ships with and its licence, and [windows](plugins/windows.md) has helpers for games with several windows (boxes on the desktop, overlaps, shrinking windows), and [cloud-save](plugins/cloud-save.md) keeps save slots
 on a server too (the gay-server app `examples/server/cloud-saves`), so progress follows the player to

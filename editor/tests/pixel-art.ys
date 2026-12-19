@@ -1,0 +1,36 @@
+!ys-0
+# The pixel-art plugin (plugins/pixel-art/): the pixel plugin's editor as a
+# tool, saving pictures to assets/.
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+pics =:: {fs: {pa-ls: {entries: [{name: hero.png, dir: false, size: 9}, {name: hero.pixel.yaml, dir: false, size: 9}, {name: hit.wav, dir: false, size: 9}]}}}
+hero =:: {size: [2, 2], palette: ['#00000000', '#ff0000'], frames: [['10', '01'], ['01', '10']]}
+
+s2 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+i =: first(keep-indexed(fn([i x] when((x == "pixel-art") i)) ed-tools()))
+on =: test-step(ed-pick-tool(s2 i) {})
+asked =: test-update(on {})
+st =: \(get-in(_ ["tools" "pixel-art"]))
+seen =: test-step(on pics)
+opened =: test-step(assoc-in(seen ["tools" "pixel-art" "opening"] "hero") {"fs" {"pa-open" {"data" hero}}})
+p =: get(ed-lay(on) "pixel")
+painted =: pa-set(opened assoc(st(opened) "doc" pixel-impl-paint(pixel-impl-push(get(st(opened) "doc")) [3] 1)))
+undone =: ed-pixel-art-take-back(painted false)
+saved =: pixel-files("pa" "assets" "hero" "pa-art" get(st(opened) "doc"))
+
+=>: check(
+  expect("the editor has the pixel-art plugin" plugin?("pixel-art") true)
+  expect("it is a tool" some(\(_ == "pixel-art") ed-tools()) true)
+  expect("it splits the view" [(get(ed-lay(on) "view").3 < get(ed-lay(s2) "view").3) (p.3 > 0)] [true true])
+  expect("it lists assets/ only once" filterv(\(get(_ "fs")) second(asked)) [])
+  expect("it lists the pictures in assets/" get(st(seen) "pics") ["hero"])
+  expect("one opens" [get(st(opened) "name") get-in(st(opened) ["doc" "size"]) count(get-in(st(opened) ["doc" "frames"]))] ["hero" [2 2] 2])
+  expect("undo takes back a stroke" pixel-cells(get(st(undone) "doc")) [1 0 0 1])
+  expect("with nothing to take back the scene undoes" ed-pixel-art-take-back(on false) nil)
+  expect("save writes the PNG, the picture and the atlas" mapv(\(get(_ "path")) saved) ["assets/hero.png" "assets/hero.pixel.yaml" "assets/hero.atlas.json"])
+  expect("the atlas names the frames" get-in(last(saved) ["json" "regions"]) {"hero-1" [0 0 2 2] "hero-2" [2 0 2 2]})
+  )

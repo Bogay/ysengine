@@ -99,6 +99,7 @@ client.
 | who is near whom, for many entities | `spatial-grid`, `grid-near` (config `requires: [spatial]`) | [docs/spatial.md](../spatial.md) |
 | keep a crowd apart and move units along flow fields | `grid-separate` (spatial), `nav-move` (nav) | [docs/spatial.md](../spatial.md#keeping-a-crowd-apart), [docs/pathfinding.md](../pathfinding.md) |
 | hex grids | `hex-*` (config `requires: [hex]`) | [docs/plugins/hex.md](../plugins/hex.md) |
+| pixel art editor | `pixel-*` (config `requires: [pixel]`) | [docs/plugins/pixel.md](../plugins/pixel.md) |
 | generated caves, rooms and scattered points | `procgen-*` (config `requires: [procgen]`) | [docs/plugins/procgen.md](../plugins/procgen.md) |
 | name a drawn stroke (a sigil, a swipe) | `gesture-*` (config `requires: [gesture]`) | [docs/plugins/gesture.md](../plugins/gesture.md) |
 | smooth 2D shapes (signed distance fields) and hit tests on them | `sdf-*` (config `requires: [sdf]`) | [docs/plugins/sdf.md](../plugins/sdf.md) |

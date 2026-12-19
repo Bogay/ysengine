@@ -16,7 +16,11 @@
 # copies the link: the page (web/sketch.js) does it on a to-host ask and
 # answers in input.from-host. Assets adds an image or a sound the player
 # picks to the game's assets/ (play/assets/ here; in the browser the page
-# keeps them), which the game then uses by name.
+# keeps them), which the game then uses by name. Draw puts a pixel art
+# editor (the pixel plugin) where the code was: Save writes the picture to
+# assets/<name>.png (its frames side by side, with an .atlas.json naming
+# them <name>-1, <name>-2 ...) and keeps it as <name>.pixel.yaml, which
+# Open reads back.
 # Fonts: Outfit (SIL Open Font License, see assets/outfit-OFL.txt) and
 # JetBrains Mono (OFL-1.1, see assets/mono-LICENSE.txt).
 
@@ -29,6 +33,8 @@ defn config()::
   tick-rate: 60
   background: '#101218'
   fonts: [outfit, mono]
+  engine: '0.5'
+  requires: [pixel]
 
 GAME =: "play"
 BAR =: 44
@@ -157,9 +163,10 @@ defn update(s in):
   s =: sk-answers(assoc(s "ui" ui) in)
   r =: sk-commands(s ui in run-key)
   a =: sk-assets(r.0 in)
-  l =: sk-live(a.0 in)
+  d =: sk-draw(a.0 ui in)
+  l =: sk-live(d.0 in)
   k =: sk-keep-idle(l.0)
-  apply fx: k.0 concat(ui-effects(ui) r.1 a.1 l.1 k.1)
+  apply fx: k.0 concat(ui-effects(ui) r.1 a.1 d.1 l.1 k.1)
 
 # A click on the game gives it the keys; one on the code takes them back.
 defn sk-focus(s in):
@@ -237,16 +244,72 @@ defn sk-assets(s in):
       add =: get(s "adding")
       =>: vector(dissoc(s "adding") vector(fs-copy-picked("asset-add" get(add "file") get(add "to"))))
     fs-error(in "asset-add"): vector(assoc(s "note" str("not added - " fs-error(in "asset-add"))) [])
-    fs-ok?(in "asset-add"): sk-reopen(s)
+    fs-ok?(in "asset-add"): sk-reopen(s SK-ADDED)
     else: vector(s [])
 
 defn sk-asset-names(entries): sort(mapv(\(get(_ "name")) filterv(\(not(get(_ "dir"))) (entries || []))))
 
 # After an asset came in: the game opened again from the code (so it looks
 # for its files afresh), and the folder listed again.
-defn sk-reopen(s):
-  vector: merge(dissoc(s "live-code" "error") {"ran" s.code "kept" s.code "playing" true "note" SK-ADDED})
+defn sk-reopen(s note):
+  vector: merge(dissoc(s "live-code" "error") {"ran" s.code "kept" s.code "playing" true "note" note})
     vector(sk-open(s.code) host-play(GAME) sk-keep(s) fs-list("asset-ls" ASSET-DIR))
+
+# ---- Draw: pixel art for the game's assets/ (the pixel plugin)
+
+# The pictures kept in assets/ (<name>.pixel.yaml), by name.
+defn sk-pictures(s): pixel-pictures(get(s "assets" []))
+
+defn sk-free-name(s):
+  taken =: set(concat(sk-pictures(s) map(\(first(clojure::string/split(_ /\./))) get(s "assets" []))))
+  =>: first(filter(\(not(contains?(taken _))) map(\(str("sprite" _)) range(1 1000))))
+
+defn sk-new-picture(s n): hash-map("name" sk-free-name(s) "doc" pixel-new(n n))
+
+# Save: the PNG, the picture as YAML and, with frames, their atlas (pixel-files).
+defn sk-save-picture(s):
+  d =: get(s "draw")
+  name =: pixel-clean-name(get(d "name"))
+  =>: vector(merge(s hash-map("draw" assoc(d "name" name) "note" "saving...")) pixel-files("pixel" ASSET-DIR name "art" get(d "doc")))
+
+defn sk-draw(s ui in):
+  d =: get(s "draw")
+  d =: when(d merge(d hash-map("doc" ui-value(ui "art" get(d "doc")) "name" ui-value(ui "draw-name" get(d "name")))))
+  s =: if(d assoc(s "draw" d) s)
+  size =: first(filter(\(ui-clicked?(ui str("draw-new-" _))) [8 16 32]))
+  pick =: ui-chosen(ui "draw-open")
+  opened =: get(fs-answer(in "pixel-open") "data")
+  cond:
+    ui-clicked?(ui "draw"): vector(if(d dissoc(s "draw") assoc(s "draw" sk-new-picture(s 16))) [])
+    fs-ok?(in "pixel-png"): sk-reopen(s str("saved " get(d "name" "it") ".png - the game draws it as sprite " get(d "name" "")))
+    fs-error(in "pixel-png"): vector(assoc(s "note" str("not saved - " fs-error(in "pixel-png"))) [])
+    not(d): vector(s [])
+    ui-clicked?(ui "draw-close"): vector(dissoc(s "draw") [])
+    size: vector(assoc(s "draw" sk-new-picture(s size)) [])
+    (pick && (pick > 0)):
+      name =: nth(sk-pictures(s) (pick - 1))
+      =>: vector(assoc-in(s ["draw" "opening"] name) vector(fs-read("pixel-open" str(ASSET-DIR "/" name PIXEL-EXT) "yaml")))
+    (opened && get(d "opening")):
+      =>: vector(assoc(s "draw" hash-map("name" get(d "opening") "doc" pixel-from-data(opened))) [])
+    ui-clicked?(ui "draw-save"): sk-save-picture(s)
+    else: vector(s [])
+
+# The Draw pane, where the code was: name, Open, New sizes, Save and the editor.
+defn sk-draw-pane(ui s r):
+  d =: get(s "draw")
+  x =: r.0 + 8
+  y =: r.1 + 8
+  ui =: ui-draw(ui hash-map("rect" r "color" "#12141c"))
+  ui =: ui-text-field(ui "draw-name" vector(x y 120 30) get(d "name") {"max" 40})
+  ui =: ui-dropdown(ui "draw-open" vector((x + 128) y 120 30) vec(cons("Open..." sk-pictures(s))) 0)
+  ui =: ui-button(ui "draw-new-8" vector((x + 256) y 40 30) "8")
+  ui =: ui-button(ui "draw-new-16" vector((x + 300) y 40 30) "16")
+  ui =: ui-button(ui "draw-new-32" vector((x + 344) y 40 30) "32")
+  ui =: ui-tooltip(ui "draw-new-tip" vector((x + 256) y 128 30) "A new clear picture, 8, 16 or 32 pixels a side")
+  ui =: ui-button(ui "draw-save" vector((x + 392) y 70 30) "Save")
+  ui =: ui-tooltip(ui "draw-save-tip" vector((x + 392) y 70 30) "Save it to the game's assets/ as a PNG")
+  ui =: ui-button(ui "draw-close" vector((x + 468) y 70 30) "Close")
+  =>: pixel-editor(ui "art" vector(x (y + 40) (r.2 - 16) (r.3 - 56)) get(d "doc"))
 
 # ---- drawing
 
@@ -268,7 +331,9 @@ defn sk-frame(ui s lay in):
   ui =: ui-tooltip(ui "assets-tip" vector(((b.0 + b.2) - 206) 6 100 32) sk-assets-tip(s))
   ui =: ui-button(ui "starter" vector(((b.0 + b.2) - 100) 6 90 32) "Starter")
   ui =: ui-tooltip(ui "starter-tip" vector(((b.0 + b.2) - 100) 6 90 32) "Put the starter game in the code (ctrl+z takes it back)")
-  ui =: ui-text-area(ui "code" lay.code s.code CODE-OPTS)
+  ui =: if(get(s "draw") sk-draw-pane(ui s lay.code) ui-text-area(ui "code" lay.code s.code CODE-OPTS))
+  ui =: ui-button(ui "draw" vector(626 6 80 32) if(get(s "draw") "Code" "Draw"))
+  ui =: ui-tooltip(ui "draw-tip" vector(626 6 80 32) if(get(s "draw") "Back to the code" "Draw pixel art for the game's assets/"))
   ui =: if((s.focus == "game") ui-draw(ui ui-impl-outline(get(s "game-rect") "#7cc4ff")) ui)
   =>: sk-strip(ui s lay.strip in)
 

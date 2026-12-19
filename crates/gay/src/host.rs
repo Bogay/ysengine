@@ -1319,6 +1319,9 @@ impl Hosts {
         Value::Object(all)
     }
 
+    /// Each hosted game's id and folder.
+    pub fn dirs(&self) -> impl Iterator<Item = (&String, &PathBuf)> { self.games.iter().map(|(id, h)| (id, &h.dir)) }
+
     /// Does a hosted game run from this folder (a kept game package,
     /// which `pack-forget` keeps till it closes)?
     pub fn runs_from(&mut self, dir: &Path) -> bool {

@@ -6,12 +6,15 @@
 //     and F5 starts it afresh;
 //   - Share puts the code in the address, and that link opens the same code;
 //   - Assets copies a picked image into the game's assets/ (play/assets/),
-//     the game finds it, and it is still there after a reload.
+//     the game finds it, and it is still there after a reload;
+//   - Draw paints pixel art, Save puts it in play/assets/ (PNG and
+//     .pixel.yaml) and the running game draws it at once.
 // Needs web/engine/pkg (scripts/build-web.sh).
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { deflateRawSync } from 'node:zlib';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -90,6 +93,46 @@ try {
   await q.reload();
   await ready(q);
   check('it is kept in the browser', (await get(q, 'assets'))?.includes('hero.png') && (await hosted()).includes('assets/hero.png'), `${await get(q, 'assets')} ${await hosted()}`);
+
+  // Draw: a game that draws sprite1, then a picture of that name saved.
+  const drawCode = ['!ys-0', 'defn config()::', '  title: Draw check', '  width: 320', '  height: 240', "  background: '#1d2b53'",
+    'defn init(env): hash-map()', 'defn update(s in): s', 'defn view(s)::', '- sprite: sprite1', '  x: 100', '  y: 60', '  w: 128', '  h: 128', ''].join('\n');
+  await p.close();
+  await q.close();   // one page at a time from here: a third renderer may not start
+  const link = deflateRawSync(Buffer.from(drawCode)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const d = await ctx.newPage();
+  d.on('pageerror', (e) => errors.push(e.message));
+  d.on('console', (m) => { if (/error|fail/i.test(m.text()) && !/404|GL Driver/.test(m.text())) console.log(`  [page] ${m.text().slice(0, 200)}`); });
+  await d.goto(`${base}sketch.html#code=${link}`);
+  await ready(d);
+  const reddish = () => d.evaluate(async () => {
+    window.game.renderer.capture();
+    window.game.render();
+    const px = await window.game.renderer.takePixels();
+    let n = 0;
+    for (let y = 0; y < px.height; y++) for (let x = Math.floor(px.width / 2); x < px.width; x++) {
+      const i = (y * px.width + x) * 4;
+      if (Math.abs(px.data[i] - 240) < 12 && Math.abs(px.data[i + 1] - 96) < 12 && Math.abs(px.data[i + 2] - 90) < 12) n++;
+    }
+    return n;
+  });
+  const before = await reddish();
+  await d.mouse.click(666, 22);   // Draw
+  await d.waitForTimeout(600);
+  check('Draw shows the pixel editor', (await get(d, 'draw')) != null);
+  await d.mouse.click(536, 274);  // the red ink
+  await d.mouse.move(100, 300);
+  await d.mouse.down();
+  for (let i = 0; i <= 20; i++) await d.mouse.move(100 + i * 15, 300 + i * 10);
+  await d.mouse.up();
+  await d.waitForTimeout(300);
+  await d.mouse.click(435, 67);   // Save
+  await d.waitForTimeout(2500);
+  check('Save says where it went', /^saved sprite1\.png/.test(await get(d, 'note')), await get(d, 'note'));
+  const kept = await d.evaluate(() => ['play/assets/sprite1.png', 'play/assets/sprite1.pixel.yaml'].map((p) => window.game.folder.project.has(p)));
+  check('the PNG and the picture are kept', kept.every(Boolean), String(kept));
+  const after = await reddish();
+  check('and the game draws it at once', before === 0 && after > 100, `${before} -> ${after}`);
   check('no uncaught page errors', errors.length === 0, errors.join('; '));
 } finally {
   await browser.close();

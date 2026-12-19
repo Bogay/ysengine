@@ -1,0 +1,8 @@
+# A built-in plugin (docs/plugins/pixel.md): a pixel art editor as a ui
+# widget, shared by the sketch (sketch/) and the editor's Pixel tool
+# (editor/plugins/pixel-art/). `requires: [pixel]` loads it.
+name: pixel
+version: "1.0"
+engine: "0.5"
+kind: ys
+description: A small pixel art editor widget - tools, a 16-colour palette, frames with a preview, undo - that saves PNG sprite sheets and keeps the picture as YAML.

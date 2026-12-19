@@ -74,6 +74,7 @@ impl App {
         self.game.answer_sources(&mut input);
         self.game.answer_notify(&mut input);
         let written = std::mem::take(&mut self.game.assets_written);
+        let written = if written.is_empty() { written } else { crate::app::effects::written_assets(&self.hosts, &self.game.files.root, &written) };
         if let Some(w) = self.win.as_mut().filter(|_| !written.is_empty()) {
             w.gpu.invalidate_assets(&written);
         }

@@ -561,7 +561,8 @@ pub struct Game {
     fs_events: Map<String, Value>,
     /// An answered `fs` request changed a file under assets/ (the editor
     /// sliced a sheet, a game wrote a mesh): the renderer should reload
-    /// these (`assets/...` paths).
+    /// these (paths in its folder: its own `assets/...`, and a hosted
+    /// game's, app/effects.rs `written_assets`).
     pub assets_written: Vec<String>,
     /// The game's `http` requests (src/http.rs): sent only when `http.live`
     /// (an interactive run), answered in a later input as input.http.
