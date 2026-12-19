@@ -19,8 +19,10 @@
 # The REPL and the galleries run on the engine of a GitHub Release (input `engine`:
 # the latest one by default, or a tag): the run downloads its Linux binary and browser
 # wasm packages and builds the REPL from that tag's files, so only the site itself
-# (website/, docs/) comes from `ref`. `engine: source` builds the engine from `ref`
-# instead (about 10 more minutes), for a preview of what isn't released yet.
+# (website/, docs/, examples/server/) comes from `ref`. gay-server comes from that
+# release too, when it has one (from 0.5.1 on). `engine: source` builds the engine and
+# gay-server from `ref` instead (about 12 more minutes), for a preview of what isn't
+# released yet, such as a site change that needs a new gay-server feature.
 #
 # Needs two repository secrets (Settings > Secrets and variables > Actions):
 #   CLOUDFLARE_API_TOKEN   an API token with the "Edit Cloudflare Workers" template;
@@ -146,8 +148,40 @@ jobs:
             rust-${{ runner.os }}-${{ steps.rust-key.outputs.rustc }}-${{ hashFiles('Cargo.lock', '*/**/Cargo.lock') }}-
             rust-${{ runner.os }}-${{ steps.rust-key.outputs.rustc }}-
 
-      - name: Build gay-server
-        run: cargo build --release --locked -p gay-server
+      # The release `engine` names (see the top of this file), in TAG.
+      - name: Find the release
+        if: inputs.engine != 'source'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: ${{ inputs.engine }}
+        run: |
+          if [ "$WANT" = latest ]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          else
+            tag=$WANT
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::engine must be latest, source or a release tag like v0.5.0 (got $tag)"; exit 1; }
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+
+      # The release's gay-server when it has one (releases before 0.5.1 don't), else built from ref.
+      - name: Get gay-server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "${TAG:-}" ]; then
+            v=${TAG#v}; n=gay-server-$v-linux-x86_64; dl="$RUNNER_TEMP/server"
+            # A pattern that matches nothing isn't an error while another matches, so look for the file.
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dl" -p "$n.tar.gz" -p SHA256SUMS 2>/dev/null || true
+            if [ -f "$dl/$n.tar.gz" ]; then
+              (cd "$dl" && grep -E " $n\.tar\.gz$" SHA256SUMS | sha256sum -c -)
+              tar xzf "$dl/$n.tar.gz" -C "$dl"
+              mkdir -p target/release && cp "$dl/$n/gay-server" target/release/gay-server
+              echo "gay-server: release $TAG ($(target/release/gay-server --version))." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "$TAG has no $n.tar.gz; building gay-server from ref."
+          fi
+          cargo build --release --locked -p gay-server
 
       # The docs search's wasm module (only the YS runtime, about 0.7 MB
       # gzipped), which the export step puts at /search/ for public/search.js.
@@ -163,14 +197,8 @@ jobs:
         if: (inputs.repl || inputs.galleries) && inputs.engine != 'source'
         env:
           GH_TOKEN: ${{ github.token }}
-          WANT: ${{ inputs.engine }}
         run: |
-          if [ "$WANT" = latest ]; then
-            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          else
-            tag=$WANT
-          fi
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::engine must be latest, source or a release tag like v0.5.0 (got $tag)"; exit 1; }
+          tag=$TAG
           v=${tag#v}
           eng="$RUNNER_TEMP/engine"
           git worktree add -q --detach "$eng" "$tag"
