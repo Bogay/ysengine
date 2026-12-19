@@ -95,8 +95,9 @@ defn ed-toolbar(ui s r):
 # shortcut), active in primary. Groups separated by a divider.
 defn ed-tool-btn(ui s x y i):
   t =: nth(ed-tools-for(s) i)
+  tint =: when(ui-impl-color(ui "rainbow") nth(ED-RAINBOW rem(i count(ED-RAINBOW))))
   =>: ed-icon-btn(ui str("tool-" t) vector((+ x (* i 36)) y 32 32)
-    ed-tool-icon(t) ed-tool-tip(t) (get(s "tool" "select") == t) false)
+    ed-tool-icon(t) ed-tool-tip(t) (get(s "tool" "select") == t) false tint)
 
 defn ed-tool-btns(ui s x y):
   reduce: fn([u i] ed-tool-btn(u s x y i)) ui range(count(ed-tools-for(s)))

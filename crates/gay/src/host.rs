@@ -165,7 +165,7 @@ struct Child_ {
     scrubbed_kept: Option<u64>,
     next_keep: u64,
     last_reload_check: std::time::Instant,
-    /// Each update's times since the profiler was turned on (src/tools/frames.rs).
+    /// Each update's times since the profiler was turned on (crates/gay-ys-host/src/frames.rs).
     frames: crate::frames::FrameHistory,
     /// The in-memory files an open or restart gave, laid over the folder.
     files: Overlay<crate::platform::Native>,
@@ -783,7 +783,7 @@ struct Host {
     profile_report: Option<Value>,
     /// The memory section that came with the profile rows (src/tools/memprof.rs).
     memory: Option<Value>,
-    /// The per-tick times that came with the profile take (src/tools/frames.rs).
+    /// The per-tick times that came with the profile take (crates/gay-ys-host/src/frames.rs).
     frames: Option<Value>,
     /// Its profiler is on: its status carries the GPU's frame time.
     profiling: bool,

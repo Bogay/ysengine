@@ -1,0 +1,31 @@
+!ys-0
+# The rainbow theme, an easter egg (src/26-ui.ys, src/31-prefs.ys): type
+# "rainbow" while the palette menu is open; again to go back.
+
+s0 =: test-init(1)
+s1 =: test-step(s0 {})
+lay =: ed-layout(s1.screen.0 s1.screen.1)
+b =: vector(((lay.top.0 + lay.top.2) - 52) (lay.top.1 + 6) 44 28)
+click =: hash-map("mouse" {"x" (b.0 + 10) "y" (b.1 + 10) "pressed" true "released" true})
+opened =: test-step(s1 click)
+half =: test-step(opened {"text" "Rain"})
+on =: test-update(half {"text" "bow"})
+reopened =: test-step(on.0 click)
+off =: test-step(test-step(reopened {"text" "rainbo"}) {"text" "w"})
+# With the menu shut the letters do nothing.
+shut =: test-step(test-step(s1 {"text" "rainbow"}) {})
+# Wrong letters in between start the word over.
+wrong =: test-step(test-step(opened {"text" "rainxbow"}) {})
+
+colors =: \(set(keep(\(get(_ "color")) flatten(test-view(_)))))
+
+=>: check(
+  expect("the word switches to rainbow" get-in(on.0 ["prefs" "theme"]) "rainbow")
+  expect("and saves it" boolean(some(\(get(_ "slot") == "editor") on.1)) true)
+  expect("the ui takes the rainbow tokens" get-in(on.0 ["ui" "theme" "panel"]) "#241640")
+  expect("tool icons get the rainbow's hues" every?(\(contains?(colors(on.0) _)) take(4 ED-RAINBOW)) true)
+  expect("typing it again goes back to dark" get-in(off ["prefs" "theme"]) nil)
+  expect("not with the menu shut" get-in(shut ["prefs" "theme"]) nil)
+  expect("a wrong letter starts over" get-in(wrong ["prefs" "theme"]) nil)
+  expect("the Light theme item says rainbow" get(nth(ed-prefs-items({"theme" "rainbow"}) 4) "hint") "rainbow")
+  expect("other themes have no tint" get(ed-ui-theme({}) "rainbow") false))

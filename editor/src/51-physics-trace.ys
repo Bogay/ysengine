@@ -1,7 +1,7 @@
 !ys-0
 
-# Tracing a sprite's alpha into a collider (the physics tool's Trace from
-# sprite button and the trace-collider command; issue #907). The engine
+# Tracing a sprite's alpha into a collider (the physics tool's Trace sprite
+# button and the trace-collider command; issue #907). The engine
 # reads the PNG with fs read `as: alpha` (one hex digit of alpha per
 # pixel); here the opaque pixels of the look's region become a mask, each
 # group of touching pixels is followed around its outside edge, the
