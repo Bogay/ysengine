@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The sketch (studio PR 8).** `web/sketch.html` (and `gay run sketch`): one `main.ys` with the
+  game running beside it, like pyxel's web editor. Run starts it afresh, Live loads changes as you
+  type and keeps the game's state, Share puts the code in a link, Export saves `main.ys`. It is a
+  YS app (`sketch/`) that hosts the game with its code in memory. Pages can pass env keys of their
+  own to a game (`Game({pageEnv})`, `env.sketch` here).
+
 - **The browser studio is the scene editor (studio PR 6).** `web/edit.html` (the website's
   `/repl/`) is the studio now: the YS scene editor as a whole page, with its Code tool (tabs, any
   text file, syntax colours), Console and Log, and a toolbar **Games** dialog that opens the other

@@ -1,0 +1,39 @@
+!ys-0
+# The sketch (main.ys): run, live loading, sharing and answers.
+
+code2 =: "!ys-0\nW =: 100\n"
+loaded =: "W =: 100\n\n=>: nil\n"
+s0 =: test-init(1)
+s1 =: assoc(s0 "code" code2 "edited" 0)
+key-in =:: {pressed: {f5: true}, keys: {}}
+ctl-in =:: {pressed: {enter: true}, keys: {ctrl: true}}
+ran =: sk-run(s1)
+early =: sk-live(assoc(s1 "t" 0.2) {})
+late =: sk-live(assoc(s1 "t" 1) {})
+broke =: sk-live(assoc(s1 "t" 1) {"games" {"play" {"error" "main.ys:2 - oops"}}})
+again =: sk-live(late.0 {})
+after-run =: sk-live(assoc(ran.0 "t" 5) {})
+off =: sk-live(merge(s1 {"t" 1 "live" false}) {})
+bad =: sk-answers(late.0 {"games" {"play" {"eval" {"n" 1 "error" "unknown symbol x"}}}})
+good =: sk-answers(bad {"games" {"play" {"eval" {"n" 1 "value" nil}}}})
+shared =: sk-answers(s1 {"from-host" [{"sketch" "note" "text" "link copied"}]})
+fresh =: test-init(1)
+
+=>: check(
+  expect("it starts with the starter game" get(fresh "code") STARTER)
+  expect("and opens it with its code in memory" get(fresh "ran") STARTER)
+  expect("f5 runs" sk-run-key?(key-in) true)
+  expect("ctrl+enter runs" sk-run-key?(ctl-in) true)
+  expect("a run restarts with the code" first(second(ran)) host-restart(GAME {"files" {"main.ys" code2}}))
+  expect("and keeps it" last(second(ran)) save-effect({"code" code2} "sketch"))
+  expect("live waits for a pause in typing" second(early) [])
+  expect("then loads the code without the header" get(first(second(late)) "code") loaded)
+  expect("as an eval of the game" get(first(second(late)) "game") "eval")
+  expect("only once" second(again) [])
+  expect("not after a run of the same code" second(after-run) [])
+  expect("a game stopped by an error starts afresh" get(first(second(broke)) "game") "restart")
+  expect("live off loads nothing" second(off) [])
+  expect("an eval error shows" get(bad "error") "unknown symbol x")
+  expect("a good eval clears it" get(good "error") nil)
+  expect("the page's note shows" get(shared "note") "link copied")
+  )

@@ -1,0 +1,3 @@
+{
+  "code": "!ys-0\n\n# A sketch: arrow keys move the square. Change SPEED or the colour:\n# with Live on, the game picks it up as you type.\n\nW =: 3200\nH =: 240\nSPEED =: 1200\n\ndefn config()::\n  title: My sketch\n  width:: W\n  height:: H\n  tick-rate: 60\n  background: '#1d2b53'\n\ndefn init(env)::\n  x: 140\n  y: 100\n\ndefn update(s in):\n  dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)\n  dy =: if(in.keys.down 1 0) - if(in.keys.up 1 0)\n  merge s::\n    x:: clamp((s.x + (dx * SPEED * in.dt)) 0 (W - 40))\n    y:: clamp((s.y + (dy * SPEED * in.dt)) 0 (H - 40))\n\ndefn view(s)::\n- rect:: vector(s.x s.y 40 40)\n  color: '#ff77a8'\n- text: arrow keys move me\n  x:: W / 2\n  y:: H - 24\n  align: center\n  color: '#c2c3c7'\n"
+}
