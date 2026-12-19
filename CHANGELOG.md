@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Curved timeline keys (#914, part 1).** A timeline key may have Bézier handles, `in: [dt, dv]`
+  and `out: [dt, dv]`, relative to the key, as path nodes do. A segment between number keys (or
+  number lists, `dv` then a list) with a handle at either end follows a cubic curve in time and
+  value (a missing handle is a third of the straight line), for overshoots and hand-shaped motion;
+  the curve wins over the key's `ease`. Old clips play as before. `tl-check` reports bad handles,
+  and the editor's `anim-key` command takes `in` and `out` (`null` drops one).
+
 ## 0.5.0 (2026-12-19)
 
 - **Gantry example (#905, part 3).** `examples/games/gantry`: a small platformer level built only

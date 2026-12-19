@@ -38,6 +38,12 @@ tl-t-ent =::
   rot: 0.5
   look: {rect: [8, 8], color: red}
 
+# Track rot from 0 at t 0 to 10 at t 1, the two keys merged with a and b,
+# sampled at t.
+defn tl-t-curve(a b t):
+  ks =: vector(merge({"t" 0 "v" 0} a) merge({"t" 1 "v" 10} b))
+  get: tl-sample({"tracks" [{"path" "rot" "keys" ks}]} t) "rot"
+
 tl-t-a =: tl-apply(tl-t-ent tl-t-loop 0.05)
 tl-t-b =: tl-apply(tl-t-ent tl-t-once 0.75)
 
@@ -110,4 +116,16 @@ tl-t-bad =::
   expect("tl-clip? tells timelines from frame clips" map(tl-clip? [tl-t-loop {"frames" ["a"]} nil]) [true false false])
   expect("good clips check clean" vector(tl-check(tl-t-loop) tl-check(tl-t-once)) [[] []])
   expect("tl-check says what is wrong" tl-check(tl-t-bad) ["length must be a number above 0" "loop must be true or false" "track 1 (pos) has an unknown ease \"wobble\"" "track 1 (pos) add must be true or false" "track 2 path \"look\" is not one of pos, rot, scale, look.<field>, props.<field>" "track 2 (look) keys must be a list of {t, v} with t a number" "track 3 must be a map with path and keys" "event 1 must have a number t and a name"])
-  expect("a clip needs tracks" vector(tl-check({}) tl-check(3)) [["tracks must be a list"] ["a clip must be a map with tracks"]]))
+  expect("a clip needs tracks" vector(tl-check({}) tl-check(3)) [["tracks must be a list"] ["a clip must be a map with tracks"]])
+  near("a handle a third along the line is linear" tl-t-curve({"out" [(1 / 3) (10 / 3)]} {} 0.25) 2.5)
+  near("flat handles meet in the middle" tl-t-curve({"out" [0.5 0]} {"in" [-0.5 0]} 0.5) 5)
+  truthy("flat handles start slow" \(_ < 0.5) tl-t-curve({"out" [0.5 0]} {"in" [-0.5 0]} 0.1))
+  truthy("and end slow" \(_ > 9.5) tl-t-curve({"out" [0.5 0]} {"in" [-0.5 0]} 0.9))
+  truthy("a tall handle overshoots" \(_ > 10) tl-t-curve({} {"in" [-0.3 8]} 0.85))
+  near("ends at the keys" vector(tl-t-curve({"out" [0.5 30]} {} 0) tl-t-curve({"out" [0.5 30]} {} 1)) [0 10])
+  near("handles reach at most to the other key" tl-t-curve({"out" [5 0]} {"in" [-0.5 0]} 0.37) tl-t-curve({"out" [1 0]} {"in" [-0.5 0]} 0.37))
+  near("the curve wins over ease" tl-t-curve({"out" [0.5 0]} {"in" [-0.5 0] "ease" "step"} 0.5) 5)
+  near("lists curve item by item" get(tl-sample({"tracks" [{"path" "pos" "keys" [{"t" 0 "v" [0 0] "out" [0.5 [0 0]]} {"t" 1 "v" [10 20] "in" [-0.5 [0 0]]}]}]} 0.5) "pos") [5 10])
+  near("a handle that doesn't fit is left out" tl-t-curve({"out" [0.5 [1 2]]} {} 0.25) 2.5)
+  expect("curves check clean" tl-check({"tracks" [{"path" "rot" "keys" [{"t" 0 "v" 0 "out" [0.2 1]} {"t" 1 "v" 2 "in" [-0.2 0]}]}]}) [])
+  expect("tl-check checks handles" tl-check({"tracks" [{"path" "rot" "keys" [{"t" 0 "v" 0 "out" [-0.2 1]}]} {"path" "pos" "keys" [{"t" 0 "v" [0 0] "in" [0 1]}]} {"path" "look.color" "keys" [{"t" 0 "v" "red" "out" [1 1]}]}]}) ["track 1 (rot) key at t 0 out must be [dt, dv] with dt 0 or more and dv a number" "track 2 (pos) key at t 0 in must be [dt, dv] with dt 0 or less and dv a list as long as v" "track 3 (look.color) key at t 0 has handles but only numbers and number lists curve"]))

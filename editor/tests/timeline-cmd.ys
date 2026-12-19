@@ -50,6 +50,13 @@ tc-bad-path =: tc-reply(tc-made.0 {"cmd" "anim-key" "path" "body.vel" "t" 0 "v" 
 tc-past =: tc-reply(tc-made.0 {"cmd" "anim-key" "path" "rot" "t" 3 "v" 1})
 tc-bad-ease =: tc-reply(tc-made.0 {"cmd" "anim-key" "path" "rot" "t" 0 "v" 1 "ease" "wobble"})
 tc-no-clip =: tc-reply(tc-made.0 {"cmd" "anim-key" "clip" "nope" "path" "rot" "t" 0 "v" 1})
+# Handles: set on a key, kept when its value changes, dropped with null;
+# a bad handle is refused (tl-check).
+tc-curved =: tc-runs(tc-made.0 [{"cmd" "anim-key" "path" "rot" "keys" [{"t" 0 "v" 0 "out" [0.25 0]} {"t" 1 "v" 2 "in" [-0.25 1.0001]}]}
+                                {"cmd" "anim-key" "path" "rot" "t" 0 "v" 1}
+                                {"cmd" "anim-key" "path" "rot" "t" 1 "v" 2 "in" nil}])
+tc-rot =: first(filter(\(get(_ "path") == "rot") get(ed-tl-draft(tc-curved.0 "flash") "tracks")))
+tc-bad-handle =: tc-reply(tc-made.0 {"cmd" "anim-key" "path" "rot" "t" 0 "v" 1 "out" [-1 0]})
 tc-taken =: tc-reply(tc-made.0 {"cmd" "anim-new" "clip" "bob"})
 
 # Unkey, remove an event, drop a track.
@@ -119,4 +126,6 @@ tc-del-ent =: test-step(tc-other {"pressed" ["delete"]})
   expect("scenes lists unsaved clips" tc-unsaved ["animations/flash.yaml"])
   expect("delete with a key selected deletes the key" [count(get(first(get(ed-tl-draft(tc-del-key "bob") "tracks")) "keys")) boolean(ed-entity("level" ed-doc(tc-del-key) "coin"))] [1 true])
   expect("selecting another entity drops the key's selection" get(ed-tl(tc-other) "ksel") nil)
+  expect("anim-key sets handles, keeps them on a new value, null drops one" get(tc-rot "keys") [{"t" 0 "v" 1 "out" [0.25 0]} {"t" 1 "v" 2}])
+  expect("a bad handle is refused" [get(tc-bad-handle "ok") boolean(clojure::string/includes?(str(get(tc-bad-handle "error")) "out must be"))] [false true])
   expect("then delete deletes the entity" boolean(ed-entity("level" ed-doc(tc-del-ent) "box")) false))

@@ -292,6 +292,12 @@ defn ed-tl-set-ease(clip i j ease):
   k2 =: if((ease == "linear") dissoc(k "ease") assoc(k "ease" ease))
   =>: assoc-in(clip vector("tracks" i "keys" j) k2)
 
+# A key's "in" or "out" handle [dt dv] (tidied), or none for nil.
+defn ed-tl-set-handle(clip i j side h):
+  k =: ed-tl-key(clip i j)
+  k2 =: if(nil?(h) dissoc(k side) assoc(k side if(sequential?(h) mapv(ed-tl-tidy h) h)))
+  =>: assoc-in(clip vector("tracks" i "keys" j) k2)
+
 defn ed-tl-eases(): vec(concat(["linear"] sort(remove(\(_ == "linear") keys(ease-curves))) ["step"]))
 
 # ---- recording

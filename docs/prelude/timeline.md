@@ -49,6 +49,24 @@ events:
 - **`ease`** on a key shapes the segment that *ends* at that key. Any curve
   name from the [ease](ease.md) module (`in-out-sine`, `out-quad`, ...), or
   `step` to hold the previous value until the key. Default `linear`.
+- **`in` and `out`** on a key are Bézier handles, as on the nodes of a
+  [path](scene.md#paths): `out: [dt, dv]` shapes the segment after the key
+  and `in: [dt, dv]` the one before it, relative to the key (`dt` in clip
+  time, `in`'s 0 or less and `out`'s 0 or more; `dv` in the value's units,
+  a list as long as the value for a list, one curve per item). A segment
+  between two numbers (or two number lists as long) with a handle at either
+  end is a cubic curve in time and value; a missing handle is a third of
+  the straight line, so a segment with no handles is linear, and a handle
+  reaches at most to the other key in time. The curve wins over the key's
+  `ease`. `{t: 0, v: 0, out: [0.4, 0]}` then `{t: 1, v: 10, in: [-0.4, 0]}`
+  starts and stops slowly; a tall `dv` overshoots.
+
+  ```yaml
+  - path: rot
+    keys:
+    - {t: 0, v: 0, out: [0.3, 0]}
+    - {t: 0.8, v: 1.6, in: [-0.2, 0.6]}   # comes in from above: overshoots, then settles
+  ```
 - **`add: true`** adds the track's value to the entity's own value instead of
   replacing it. `pos` defaults to `[0 0]`, `rot` to 0 and `scale` to 1 when the
   entity doesn't set them; a number added to a list is added to each item.
