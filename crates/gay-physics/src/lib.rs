@@ -1090,3 +1090,5 @@ mod tests {
         assert_eq!(row, "[0,0,0.000001,0.000002,-0.5,0,0]");
     }
 }
+#[cfg(test)]
+mod world_tests;
