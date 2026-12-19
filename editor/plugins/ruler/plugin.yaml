@@ -6,3 +6,4 @@ engine: "0.4"
 kind: ys
 prefix: [ruler, ed-ruler]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that measures distances in the view, in game units.
+editor: {icon: ruler, tip: "Ruler - measure distances"}   # its toolbar button (editor/src/26-ui.ys)

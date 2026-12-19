@@ -176,7 +176,7 @@ defn ed-cmd-select(s c):
   id =: get(c "id")
   ed-cmd-ok: merge(s hash-map("sel" when(id str(id)) "id-draft" nil "tags-draft" nil)) c hash-map()
 
-# Pick a tool, as the toolbar's Tool menu does (a shot then shows its panel).
+# Pick a tool, as its toolbar icon does (a shot then shows its panel).
 defn ed-cmd-tool(s c):
   t =: str(get(c "tool" ""))
   i =: first(keep-indexed(\(when((_2 == t) _1)) ed-tools-for(s)))

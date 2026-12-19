@@ -48,8 +48,27 @@ with the command's reply.
 
 ## Using it
 
-- **Aa** (the toolbar's right end): zoom the whole editor (100% to 200%) and switch
-  to a high-contrast theme. The choice is yours, not the folder's: it is kept in the
+- **Toolbar**: icon buttons (from [Lucide](https://lucide.dev), ISC; listed in
+  the Third-party notices) for Play, Save, Undo, Redo, then one per tool, then,
+  in a 3D scene, the 3D gizmo's modes (move, rotate, scale), then Grid (with its
+  cell size), Add, Timeline and the Camera overlay. The current tool and the
+  toggles that are on show in the theme's primary colour; hover one for its
+  name. An editor plugin that is a tool names its icon in its `plugin.yaml`
+  ([Editor tools](plugins.md#editor-tools)).
+- **Panels** (Scenes, Entities, Inspector): the icons in a panel's header
+  collapse it (the left column or the Inspector folds to a slim rail and the
+  view takes the room), pin it (a pinned panel stays open: collapsing is
+  refused) and lock it (a locked panel takes no edits, picks no scene or
+  selection, and its fold, pin and size stay put). Drag a panel's inner edge
+  to resize it (the left column, the Inspector, and the line between Scenes
+  and Entities); double-click the edge to go back to the default size. All of
+  it is kept in the editor's save slot, and a collapsed panel keeps its size
+  for when it opens again.
+- **The palette icon** (the toolbar's right end): zoom the whole editor (100% to
+  200%), switch to the light theme (dark is the default) or to a high-contrast
+  one. The colours are named tokens after daisyUI's dark and light themes (base
+  surfaces, primary, accent, info, success, warning, error), which the tools'
+  overlays use too. The choice is yours, not the folder's: it is kept in the
   editor's own save slot and comes back next time (see
   [accessibility](accessibility.md#in-the-editor)). Its **Third-party notices** lists
   everything the engine ships (its plugins, crates and fonts) with their licences and
@@ -66,7 +85,11 @@ with the command's reply.
   ctrl-click adds or removes one, shift-click selects a range. A prefab
   instance shows its prefab's children too (`turret  (tank)`): they are edited
   in the prefab, so clicking one selects the instance. Dragging rows
-  reparents them (**Parents** below).
+  reparents them (**Parents** below). Rows mark `[3D]` and `[body]`. The
+  filter above the tree (ctrl+f) matches the id, prefab and tags, and also
+  words for what an entity is (`3d`, `2d`, `body`, `mesh <name>`,
+  `sprite <name>`, `parent <id>`); the tree keeps each match's ancestors and
+  descendants in place. Enter selects the first match and Escape clears it.
 - **The view** (middle): the game, paused, as the scene sets it up. A dot marks
   each entity. Click anything an entity draws to select it, and drag to move
   it: where things overlap, the one drawn on top wins (by the engine's pick,
@@ -123,7 +146,14 @@ with the command's reply.
   and words; the last row adds one (key, value, Enter or **+**), and **×**
   removes one. Other look shapes (sprite, text, mesh...) and map-valued props
   show as text: edit those in the YAML. The body shows as a summary (the
-  physics tool edits it). The panel scrolls when it doesn't fit.
+  physics tool edits it). The panel scrolls when it doesn't fit. The filter at
+  its top keeps only the rows that match what you type, loosely (`fric` finds
+  the body's friction, `ps` finds pos): a whole word beats the start of one,
+  which beats a piece of one, which beats letters in order, ignoring case. A
+  section's heading stays while a row under it matches, and typing a heading
+  (`look`) keeps its whole section. Escape or the x clears it, ctrl+shift+f
+  (cmd+shift+f) gives it the focus, and it stays while you select other
+  entities.
 - **Toolbar**: Play runs the game with your keys and mouse (with the scene as
   edited, saved or not), and Stop goes back to the scene. **Movie** (while it
   plays) renders what you played since Play into `movies/<scene>-<n>.mp4` in
@@ -171,7 +201,7 @@ with the command's reply.
   tools line up wherever the camera is. A camera the game keeps elsewhere, or
   a turned one, still shows as the game draws it. Play shows the game through
   its own camera.
-- **3D tool** (Tool menu: `3d`), for scenes whose entities have `[x y z]`
+- **3D tool** (toolbar: the cube), for scenes whose entities have `[x y z]`
   positions (examples/games/cubes): opening such a scene turns it
   on by itself, with the first 3D entity selected and its gizmo showing.
   The view shows the game through
@@ -186,7 +216,7 @@ with the command's reply.
   their centre and moves, turns or scales them all together, keeping their
   offsets (a child selected with its parent rides along once); pressing one
   of the selection to drag it keeps the rest selected. The gizmo has three
-  modes (the panel's **Gizmo** row, or the keys) - **W** move
+  modes (the panel's **Gizmo** row, the toolbar's gizmo icons, or the keys) - **W** move
   (arrows, plus a yaw ring), **E** rotate (a ring per axis; a plain yaw
   stays a number, other turns write a quaternion `rot`), **R** scale (axis
   cubes and a centre cube for uniform) - in world or the entity's local
@@ -213,7 +243,7 @@ with the command's reply.
 
 ## Assets and prefabs
 
-Pick **assets** in the toolbar's Tool menu. The right panel then shows the
+Pick **assets** in the toolbar. The right panel then shows the
 game's files in place of the inspector (clicking and dragging in the view
 still selects and moves things):
 
@@ -477,7 +507,7 @@ leaving or reloading the page with unsaved work shows the browser's own
 
 ### Tiles
 
-Pick **tiles** in the toolbar's Tool menu to paint the scene's tilemap layers
+Pick **tiles** in the toolbar to paint the scene's tilemap layers
 (`layers` entries with `tilemap:`, see [scene files](prelude/scene.md)); the
 right panel becomes the tile panel:
 
@@ -552,10 +582,11 @@ before it is saved.
 
 ### Physics tool
 
-Pick **physics** in the Tool menu (the toolbar's right end) to see and edit
+Pick **physics** in the toolbar to see and edit
 colliders and joints. Every entity's collider (its `body`, merged with its
 prefab's) is drawn over the view: blue for dynamic, grey for fixed, purple for
-kinematic, green for character bodies, faint for sensors. Orange dots and lines
+kinematic, green for character bodies, faint for sensors (the theme's info,
+dim, primary and success colours). Teal dots and lines
 are the joints' anchors. Click a body to select it (the smallest collider
 under the mouse wins) and drag it to move it, empty space to deselect.
 
@@ -697,7 +728,7 @@ Timeline panel shows that effect's cues in place of a clip ([VFX](vfx.md)):
 
 ## Code
 
-Pick **code** in the Tool menu to edit the game's YAMLScript: `main.ys` and
+Pick **code** in the toolbar to edit the game's YAMLScript: `main.ys` and
 `src/*.ys`. The view keeps the top of the window and the code takes the rest,
 in a mono text area with line numbers (shift+wheel scrolls long lines
 sideways). The right panel lists the files (switching asks you to
@@ -813,7 +844,7 @@ The Profile tab has four views:
 
 ## Input
 
-Pick **input** in the Tool menu to edit the game's input actions file,
+Pick **input** in the toolbar to edit the game's input actions file,
 `input.yaml` at its root (see [input actions](prelude/input.md#the-input-actions-file)).
 The right panel lists every action the game gets from `input-binds`: the
 file's, and the `default-actions` it doesn't change, marked **(default)**.
@@ -846,7 +877,7 @@ kept as they are; the tool doesn't place them yet.
 
 ## Packages
 
-Pick **packages** in the Tool menu to see the game's plugins: each one's
+Pick **packages** in the toolbar to see the game's plugins: each one's
 version, where it came from and whether its files were changed since
 [`gay pkg`](plugins.md#packages) installed it (a folder you made
 yourself says so). **Update** fetches a package's newest version from its
@@ -864,7 +895,7 @@ add --editor`: see [Editor tools](plugins.md#editor-tools).
 
 ## Cartridge
 
-Pick **cartridge** in the Tool menu to export the open scene and every file
+Pick **cartridge** in the toolbar to export the open scene and every file
 it uses as one [cartridge](cartridges.md) (`carts/<name>.gay`), for a shell
 game to list and play: give it a title, an author and a line about it, press
 **Export cartridge**, then **Save a copy...** to put the file elsewhere. It
@@ -926,7 +957,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: tileset-get}` / `{cmd: tileset-get, tileset: t}` / `{cmd: tileset-get, layer: ground}` | the tilesets (`tilesets`) and the unsaved ones (`unsaved`); with `tileset`, that tileset as edited (`data`), its `terrains` and `problems` (what [`tileset-check`](prelude/terrain.md#functions) finds); with `layer`, that layer's tileset and its cells as drawn (`drawn`: the tile each cell resolves to), to check edges without a shot |
 | `{cmd: tileset-set, tileset: t, path: terrains.grass.at, value: [0, 1]}` | change a tileset (`path` as for `set`; `set: {path: value, ...}` changes several, `data: {...}` replaces all of it). A null value removes the key. A tileset that isn't there yet is made. A change that makes the tileset wrong is refused. The view draws with the change at once; nothing is written until `tileset-save` |
 | `{cmd: tileset-save, tileset: t}` / `{cmd: tileset-revert, tileset: t}` | write `tilesets/t.yaml` (replies once it is written); go back to the file (an unsaved new tileset goes away). `tileset` can be left out when there is only one |
-| `{cmd: tool, tool: tiles}` | pick a tool, as the Tool menu does, so a `shot` shows its panel |
+| `{cmd: tool, tool: tiles}` | pick a tool, as its toolbar icon does, so a `shot` shows its panel |
 | `{cmd: slice, image: hero, grid: {cell: [16, 16], name: run}, pivot: [0.5, 1]}` | slice `assets/hero.png` as the Assets tool's slicer does and write `assets/hero.atlas.json`. `grid`: `cell` (needed), `offset`, `gap`, `name` (the image's by default); `pivot` goes on the grid's cells. `regions: {name: [x, y, w, h], other: {pivot: [0.5, 1]}, old: null}` sets a rect, merges into a region, or removes one; `clear: true` drops the regions there first. With none of these it only reads the atlas. Replies `path`, `size` (the image's) and `regions` as written |
 | `{cmd: terrain-bits, tileset: ground, terrain: grass, tile: [3, 2], mask: n e}` | a terrain's tiles and their masks, as terrain setup shows them: replies `terrain`, `mode`, `layout`, `at` and `tiles` (`[{tile: [col, row], mask: n e}, ...]`, by row) with the tileset as `tileset-get` gives it. With `tile` and `mask` (`n e`, `full`, `none`; `null` takes the tile out of the terrain) that tile of the sheet gets the mask first, as clicking its parts does (a draft, like `tileset-set`). `tileset` and `terrain` can be left out when there is only one |
 | `{cmd: terrain-setup, image: tiles, tileset: ground, terrain: grass, tile: [0, 1]}` | open the Assets tool's terrain setup on `assets/tiles.png` (replies once the image is read), so a `shot` after shows it. `tileset` (one drawn from that sheet), `terrain` and `tile` (selected) are optional |
@@ -1116,8 +1147,10 @@ name order before `main.ys`:
 |---|---|
 | `10-doc.ys` | Pure edits on the scene data: set, add, duplicate, delete, rename. |
 | `20-files.ys` | The scene list, open, save, prefabs, and keeping the hosted game in step. |
+| `24-icons.ys` | The toolbar's icons (Lucide, sampled to polylines). |
 | `25-tools.ys` | Tools: the hooks a tool may define (below). |
-| `30-panels.ys` | Toolbar, lists, inspector, status bar. |
+| `26-ui.ys` | The colour tokens, icon buttons, panel fold/pin/lock and pane sizes. |
+| `30-panels.ys` | Toolbar, lists, inspector (and its filter), splitters, status bar. |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
 | `50-terrain.ys` | Tilesets (read, edited by `tileset-*`, saved) and the Tiles tool's terrain brush. |
 | `50-tiles.ys` | The Tiles tool: paint tilemap layers, preview paths. |
@@ -1164,8 +1197,9 @@ merge key until the mouse is let go. `ed-to-game(s r [x y])` and
 
 A tool can also live outside `editor/src`, as a [plugin](plugins.md#editor-tools):
 a folder `editor/plugins/t/` whose files define the hooks for `t`. It needs no
-entry in `ED-TOOLS`; the Tool menu lists it after the built-in tools
-(`ed-tools()`). `editor/plugins/ruler/` is the example.
+entry in `ED-TOOLS`; the toolbar shows it after the built-in tools
+(`ed-tools()`), with the icon its `plugin.yaml` names (`editor: {icon: ruler,
+tip: "Ruler - measure distances"}`, an icon from `editor/src/24-icons.ys`). `editor/plugins/ruler/` is the example.
 
 A plugin `p` can add [commands](#commands-for-agents-and-scripts) too:
 `ed-p-cmds()` returns a map like `ED-CMDS` (`90-cmd.ys`), `{name [f need]}`,

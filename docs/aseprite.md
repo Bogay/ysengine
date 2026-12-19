@@ -54,7 +54,7 @@ under `assets/` work: `assets/chars/hero.png` is the sprite `chars/hero`.
 
 ## The editor panel
 
-Pick **aseprite-import** in the editor's Tool menu. The panel finds the
+Pick **aseprite-import** (the picture icon) in the editor's toolbar. The panel finds the
 sprite-sheet exports (`.json` files with `frames` and `meta`) in the game's
 folder and in its folders (one level down), picks the first, and checks it: it
 lists what an import would write (`+` new files, `~` changed ones, how many are

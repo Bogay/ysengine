@@ -5,11 +5,12 @@
 # inspector and the status bar. Each takes and returns the ui; what the
 # widgets reported is read after ui-end (see main.ys).
 
-TOP =: 40
-LEFT =: 220
-RIGHT =: 300
-BOTTOM =: 26
-ROWH =: 34
+TOP =: 48
+LEFT =: 232
+RIGHT =: 312
+RAIL =: 44
+BOTTOM =: 28
+ROWH =: 36
 LABELW =: 64
 # The inspector's reset buttons. DIM (labels) and GREY (values from a
 # prefab) name theme colors, so they follow the high-contrast theme.
@@ -25,9 +26,38 @@ defn ed-layout(w h)::
   status:: vector(0 (h - BOTTOM) w BOTTOM)
   view:: vector(LEFT TOP (w - LEFT - RIGHT) (h - TOP - BOTTOM))
 
+# Pane size limits for the draggable splitters (ed-splitters below).
+LEFT-MIN =: 160
+LEFT-MAX =: 520
+RIGHT-MIN =: 200
+RIGHT-MAX =: 620
+SCENES-MIN =: 80
+SCENES-DEFAULT =: 184
+VIEW-MIN =: 280
+
+# The layout for s: collapsed edge panels fold to a rail (26-ui.ys),
+# giving the view the room; pinned panels never fold. Open panels use
+# the user's dragged widths from prefs, clamped so the view keeps
+# VIEW-MIN where the window allows.
+defn ed-layout-for(s):
+  w =: s.screen.0
+  h =: s.screen.1
+  rw =: if(ed-panel-open?(s "right")
+         clamp(ed-layout-pref(s "right" RIGHT) RIGHT-MIN min(RIGHT-MAX max(RIGHT-MIN (- w LEFT-MIN VIEW-MIN))))
+         RAIL)
+  lw =: if((ed-panel-open?(s "scenes") || ed-panel-open?(s "entities"))
+         clamp(ed-layout-pref(s "left" LEFT) LEFT-MIN min(LEFT-MAX max(LEFT-MIN (- w rw VIEW-MIN))))
+         RAIL)
+  =>: hash-map(
+    "top" vector(0 0 w TOP)
+    "left" vector(0 TOP lw (- h TOP BOTTOM))
+    "right" vector((- w rw) TOP rw (- h TOP BOTTOM))
+    "status" vector(0 (- h BOTTOM) w BOTTOM)
+    "view" vector(lw TOP (- w lw rw) (- h TOP BOTTOM)))
+
 # The layout as the current tool has it (its layout hook may split the view).
 defn ed-lay(s):
-  lay =: ed-tl-layout(s ed-layout(s.screen.0 s.screen.1))
+  lay =: ed-tl-layout(s ed-layout-for(s))
   =>: ed-tool-call(s "layout" [s lay] lay)
 
 defn ed-add-items(s): vec(concat(["plain box" "light"] get(s "prefab-names" [])))
@@ -61,60 +91,183 @@ defn ed-movie-note(mv):
 defn ed-toolbar(ui s r):
   ed-prefs-button: ed-toolbar-items(ui s r) s r
 
+# Flat icon toolbar: one click per tool/mode, icon + tooltip (name and
+# shortcut), active in primary. Groups separated by a divider.
+defn ed-tool-btn(ui s x y i):
+  t =: nth(ed-tools-for(s) i)
+  =>: ed-icon-btn(ui str("tool-" t) vector((+ x (* i 36)) y 32 32)
+    ed-tool-icon(t) ed-tool-tip(t) (get(s "tool" "select") == t) false)
+
+defn ed-tool-btns(ui s x y):
+  reduce: fn([u i] ed-tool-btn(u s x y i)) ui range(count(ed-tools-for(s)))
+
+# The 3D gizmo's modes, in a 3D scene only (52-3d.ys); a click picks the
+# 3D tool too (main.ys).
+defn ed-bar-gizmo-btn(ui s x y i):
+  g =: nth(ED-GIZMO-ICONS i)
+  mode =: get(ed-3d-view(s) "mode" "move")
+  =>: ed-icon-btn(ui str("gizmo-" first(g)) vector((+ x (* i 36)) y 32 32)
+    second(g) nth(g 2) ((mode == first(g)) && (get(s "tool") == "3d")) false)
+
+defn ed-bar-gizmo-btns(ui s x y):
+  reduce: fn([u i] ed-bar-gizmo-btn(u s x y i)) ui range(3)
+
+defn ed-divider(ui x y):
+  ui-draw(ui hash-map("rect" vector(x (+ y 4) 1 24) "color" ui-impl-color(ui "divider")))
+
 defn ed-toolbar-items(ui s r):
-  x =: r.0 + 8
-  y =: r.1 + 6
+  x =: (+ r.0 ED-SPACE.md)
+  y =: (+ r.1 8)
   dirty =: s.hist && undo-dirty?(s.hist)
-  # A gay-server app has no game to play here (gay-server dev runs it).
-  ui =: ui-button(ui "play" [x y 70 28] if((s.mode == "play") "Stop" "Play") {"disabled" boolean(get(s "server-app"))})
+  ui =: ui-draw(ui hash-map("rect" r "color" ui-impl-color(ui "panel")))
+  ui =: ed-icon-btn(ui "play" vector(x y 32 32)
+    if((s.mode == "play") "stop" "play")
+    if((s.mode == "play") "Stop" "Play") (s.mode == "play") boolean(get(s "server-app")))
   if (s.mode == "play"):
-    then: ed-toolbar-play(ui s x y)
+    then: ed-toolbar-play(ui s x (- y 2))
     else:
-      ui =: ui-button(ui "save" [(x + 78) y 70 28] if(dirty "Save*" "Save"))
-      # Undo and Redo also take back timeline edits (45-timeline.ys), and a
-      # tool's own (its take-back hook, 25-tools.ys).
-      ui =: ui-button(ui "undo" [(x + 156) y 64 28] "Undo" {"disabled" not((s.hist && undo-can-undo?(s.hist)) || ed-tl-can-undo?(s) || ed-input-can-undo?(s) || ed-tool-can-take-back?(s false))})
-      ui =: ui-button(ui "redo" [(x + 228) y 64 28] "Redo" {"disabled" not((s.hist && undo-can-redo?(s.hist)) || ed-tl-can-redo?(s) || ed-input-can-redo?(s) || ed-tool-can-take-back?(s true))})
-      # The grid: shown, and moves snap to it, while on; its cell size.
-      ui =: ui-toggle(ui "snap" [(x + 300) y 70 28] "Grid" boolean(s.snap))
-      ui =: ui-tooltip(ui "snap-tip" [(x + 300) y 70 28] "Show the grid; moves snap to it")
-      ui =: ui-number(ui "grid-size" [(x + 374) y 64 28] get(s "grid" 8) {"min" 1 "step" 1 "decimals" 0})
-      ui =: ui-dropdown(ui "add-what" [(x + 446) y 150 28] ed-add-items(s) get(s "add" 0))
-      ui =: ui-button(ui "add" [(x + 604) y 60 28] "Add" {"disabled" nil?(s.hist)})
-      # The Tool menu, once there is more than the Select tool (25-tools.ys).
-      ui =: if((count(ed-tools-for(s)) > 1) ui-dropdown(ui "tool" [(x + 676) y 130 28] ed-tools-for(s) ed-tool-index(s)) ui)
-      # The Timeline panel along the bottom (45-timeline.ys).
-      ui =: ui-toggle(ui "tl-open" [(x + 814) y 100 28] "Timeline" boolean(get(ed-tl(s) "open")))
-      ui =: ui-tooltip(ui "tl-open-tip" [(x + 814) y 100 28] "Animate entities with timeline clips (animations/)")
-      # The scene camera's overlay over the view (41-camera.ys).
-      ui =: ui-toggle(ui "cam-overlay" [(x + 922) y 96 28] "Camera" boolean(get(s "cam-overlay" true)))
-      =>: ui-tooltip(ui "cam-overlay-tip" [(x + 922) y 96 28] "Show the scene camera (its view, drag zone and limits)")
+      ui =: ed-icon-btn(ui "save" vector((+ x 40) y 32 32) "save"
+        if(dirty "Save (unsaved changes)" "Save") dirty false)
+      ui =: ed-icon-btn(ui "undo" vector((+ x 76) y 32 32) "undo" "Undo (ctrl+z)" false
+        not((s.hist && undo-can-undo?(s.hist)) || ed-tl-can-undo?(s) || ed-input-can-undo?(s) || ed-tool-can-take-back?(s false)))
+      ui =: ed-icon-btn(ui "redo" vector((+ x 112) y 32 32) "redo" "Redo (ctrl+shift+z)" false
+        not((s.hist && undo-can-redo?(s.hist)) || ed-tl-can-redo?(s) || ed-input-can-redo?(s) || ed-tool-can-take-back?(s true)))
+      ui =: ed-divider(ui (+ x 152) y)
+      ui =: ed-tool-btns(ui s (+ x 160) y)
+      gx =: (+ x 168 (* count(ed-tools-for(s)) 36))
+      ui =: ed-divider(ui (- gx 8) y)
+      three =: ed-3d-scene?(s)
+      ui =: if(three ed-bar-gizmo-btns(ui s gx y) ui)
+      ax =: if(three (+ gx 116) gx)
+      ui =: if(three ed-divider(ui (- ax 8) y) ui)
+      ui =: ed-icon-btn(ui "snap" vector(ax y 32 32) "grid"
+        "Grid snap - show the grid; moves snap to it" boolean(s.snap) false)
+      ui =: ui-number(ui "grid-size" vector((+ ax 36) (+ y 2) 56 28) get(s "grid" 8) {"min" 1 "step" 1 "decimals" 0})
+      ui =: ui-dropdown(ui "add-what" vector((+ ax 100) (+ y 2) 130 28) ed-add-items(s) get(s "add" 0))
+      ui =: ed-icon-btn(ui "add" vector((+ ax 234) y 32 32) "add" "Add entity" false nil?(s.hist))
+      ui =: ed-icon-btn(ui "tl-open" vector((+ ax 274) y 32 32) "timeline"
+        "Timeline - animate entities with clips" boolean(get(ed-tl(s) "open")) false)
+      =>: ed-icon-btn(ui "cam-overlay" vector((+ ax 310) y 32 32) "camera"
+        "Camera overlay - scene camera view and limits" boolean(get(s "cam-overlay" true)) false)
 
 defn ed-left(ui s r):
-  halves =: ui-cut(r "top" 184)
-  ui =: ui-panel(ui "scenes-panel" halves.0 "Scenes")
-  names =: mapv(\(get(_ "name")) s.scenes)
-  shown =: if((s.scene && not(some(\(_ == s.scene) names))) conj(names s.scene) names)
-  body =: ui-inset(ui-body(ui "scenes-panel") 4)
-  parts =: ui-cut(body "bottom" 30)
-  ui =: ui-list(ui "scene-list" parts.1 shown if(s.scene vector(s.scene) []))
-  ui =: ed-scene-row(ui s vector(parts.0.0 (parts.0.1 + 4) parts.0.2 26))
+  if not((ed-panel-open?(s "scenes") || ed-panel-open?(s "entities"))):
+    then: ed-panel-rail(ui s "entities" r "Entities")
+    else:
+      sh =:
+        cond:
+          not(ed-panel-open?(s "scenes")): ED-BAR
+          not(ed-panel-open?(s "entities")): (- r.3 ED-BAR)
+          else: ed-scenes-h(s r)
+      halves =: ui-cut(r "top" sh)
+      ui =: ed-scenes-panel(ui s halves.0)
+      =>: ed-entities-panel(ui s halves.1)
+
+# ---- draggable splitters: resize the panes, double-click resets ----
+# Sizes persist in prefs "layout" (26-ui.ys); a collapsed panel keeps
+# its size, so expanding restores the user's width. A locked panel
+# refuses resizing, like it refuses folding.
+
+# The Scenes panel's height in the left column rect r.
+defn ed-scenes-h(s r):
+  clamp: ed-layout-pref(s "scenes" SCENES-DEFAULT) SCENES-MIN max(SCENES-MIN (- r.3 140))
+
+# The splitter hit rects for lay, as {id rect}: left/right panel edges
+# (when open) and the Scenes/Entities split (when both are open).
+defn ed-split-rects(s lay):
+  l =: lay.left
+  r =: lay.right
+  rects =: hash-map()
+  rects =: if((l.2 > RAIL) assoc(rects "left" vector((- (+ l.0 l.2) 6) l.1 6 l.3)) rects)
+  rects =: if((r.2 > RAIL) assoc(rects "right" vector(r.0 r.1 6 r.3)) rects)
+  both =: ed-panel-open?(s "scenes") && ed-panel-open?(s "entities") && (l.2 > RAIL)
+  =>: if(both assoc(rects "scenes" vector(l.0 (- (+ l.1 ed-scenes-h(s l)) 6) l.2 6)) rects)
+
+defn ed-split-locked?(s id):
+  cond:
+    (id == "left"): ed-panel-locked?(s "scenes") || ed-panel-locked?(s "entities")
+    (id == "scenes"): ed-panel-locked?(s "scenes")
+    else: ed-panel-locked?(s "right")
+
+# Draw the splitters over the panels: a divider line, primary while
+# hovered or dragged, resize cursor, and a tooltip.
+defn ed-splitter-draw(ui s m rects id):
+  r =: get(rects id)
+  hot =: (get(s "split") == id) || ui-impl-inside?(r get(m "x") get(m "y"))
+  horiz =: (id == "scenes")
+  line =: if(horiz vector(r.0 (+ r.1 4) r.2 2) vector((+ r.0 4) r.1 2 r.3))
+  ui =: ui-draw(ui hash-map("rect" line "color" ui-impl-color(ui if(hot "primary" "divider"))))
+  ui =: if(hot ui-cursor(ui if(horiz "ns-resize" "ew-resize")) ui)
+  =>: ui-tooltip(ui str("split-" id "-tip") r
+        "Drag to resize the pane - double-click resets" {"delay" 0.4})
+
+defn ed-splitters(ui s lay):
+  m =: ui-impl-mouse(ui)
+  rects =: ed-split-rects(s lay)
+  reduce: fn([u id] ed-splitter-draw(u s m rects id)) ui keys(rects)
+
+# One update of splitter dragging. Sets s "split" while dragging (the
+# view input is skipped then, main.ys) and "split-eat" for the press
+# frame of a double-click reset.
+defn ed-split-input(s in lay):
+  m =: get(in "mouse" {})
+  x =: get(m "x" 0)
+  y =: get(m "y" 0)
+  drag =: get(s "split")
+  cond:
+    (drag && get(m "down")):
+      v =:
+        cond:
+          (drag == "left"): clamp(x LEFT-MIN LEFT-MAX)
+          (drag == "right"): clamp((- s.screen.0 x) RIGHT-MIN RIGHT-MAX)
+          else: clamp((- y TOP) SCENES-MIN max(SCENES-MIN (- lay.left.3 140)))
+      =>: ed-layout-set(s drag v)
+    drag: dissoc(s "split")
+    get(m "pressed"):
+      rects =: ed-split-rects(s lay)
+      id =: first(filter(\(ui-impl-inside?(get(rects _) x y)) keys(rects)))
+      cond:
+        (nil?(id) || ed-split-locked?(s id)): s
+        (>= get(m "clicks" 0) 2): assoc(ed-layout-set(s id nil) "split-eat" true)
+        else: assoc(s "split" id)
+    else: s
+
+defn ed-scenes-panel(ui s r):
+  res =: ed-panel-chrome(ui s "scenes" r "Scenes")
+  ui =: res.0
+  body =: res.1
+  if body:
+    then:
+      names =: mapv(\(get(_ "name")) s.scenes)
+      shown =: if((s.scene && not(some(\(_ == s.scene) names))) conj(names s.scene) names)
+      parts =: ui-cut(ui-inset(body ED-SPACE.sm) "bottom" 30)
+      ui =: ui-list(ui "scene-list" parts.1 shown if(s.scene vector(s.scene) []))
+      =>: ed-scene-row(ui s vector(parts.0.0 (+ parts.0.1 4) parts.0.2 26))
+    else: ui
+
+defn ed-entities-panel(ui s r):
   all =: if(s.hist ed-entries(s.scene ed-doc(s)) [])
   ids =: ed-filtered-ids(s all)
   q =: get(s "ent-filter" "")
   title =: if(blank?(q) "Entities" str("Entities (" count(ids) " of " count(all) ")"))
-  ui =: ui-panel(ui "ents-panel" halves.1 title)
-  parts =: ui-cut(ui-inset(ui-body(ui "ents-panel") 4) "top" 32)
-  ui =: ui-text-field(ui "ent-filter" vector(parts.0.0 parts.0.1 parts.0.2 28) q {"placeholder" "filter (ctrl+f)" "max" 60})
-  # A tree by parent (43-tree.ys): drag rows onto another to reparent.
-  =>: ui-tree(ui "ent-list" parts.1 ed-tree-nodes(s ids) ed-sels(s) {"multi" true "drag" true "drop" true})
+  res =: ed-panel-chrome(ui s "entities" r title)
+  ui =: res.0
+  body =: res.1
+  if body:
+    then:
+      parts =: ui-cut(ui-inset(body ED-SPACE.sm) "top" 32)
+      ui =: ui-text-field(ui "ent-filter" vector(parts.0.0 parts.0.1 parts.0.2 28) q {"placeholder" "filter (ctrl+f)" "max" 60})
+      # A tree by parent (43-tree.ys): drag rows onto another to reparent.
+      =>: ui-tree(ui "ent-list" parts.1 ed-tree-nodes(s ids) ed-sels(s) {"multi" true "drag" true "drop" true})
+    else: ui
 
 # ---- the entity filter
 
 # Does entity e (id id) match the filter q? Every word of q must be in its
 # id, prefab or tags, ignoring case.
 defn ed-ent-match?(q id e):
-  hay =: clojure::string/lower-case(clojure::string/join(" " concat(vector(id get(e "prefab" "")) ed-tag-list(e))))
+  kinds =: vector(if(ed-pos3?(get(e "pos")) "3d" "2d") if(get(e "body") "body collider physics" "") if(get-in(e ["look" "mesh"]) str("mesh " get-in(e ["look" "mesh"])) "") if(get-in(e ["look" "sprite"]) str("sprite " get-in(e ["look" "sprite"])) "") if(get(e "parent") str("parent " get(e "parent")) ""))
+  hay =: clojure::string/lower-case(clojure::string/join(" " concat(vector(id get(e "prefab" "")) kinds ed-tag-list(e))))
   words =: clojure::string/split(clojure::string/lower-case(clojure::string/trim(str(q))) /\s+/)
   every?: \(clojure::string/includes?(hay _)) words
 
@@ -146,6 +299,16 @@ defn ed-filter-edits(s ui in):
   find =: ed-find-key?(in) && (get(s "tool") != "code") && (s.mode != "play")
   =>: if(find assoc(s "ed-focus" "ent-filter") s)
 
+# The inspector property filter: typing fuzzy-filters the rows, Esc or
+# the x button clears, ctrl+shift+f (cmd+shift+f) focuses it (ctrl+f
+# stays the entity filter). The text stays across selections.
+defn ed-insp-filter-edits(s ui in):
+  s =: if(ui-changed?(ui "insp-filter") assoc(s "insp-filter" ui-value(ui "insp-filter" "")) s)
+  esc =: ui-focused?(ui "insp-filter") && get-in(in ["pressed" "escape"])
+  s =: if((esc || ui-clicked?(ui "insp-filter-clear")) assoc(s "insp-filter" "") s)
+  find =: ui-impl-lists-combo-on?(in "mod+shift+f") && (get(s "tool") != "code") && (s.mode != "play")
+  =>: if(find assoc(s "ed-focus" "insp-filter") s)
+
 defn ed-field-label(ui text x y):
   ui-label: ui text x (y + 8) {"color" "dim"}
 
@@ -159,18 +322,33 @@ defn ed-hint(s):
 # The inspector for the selected entity, in a scroll view: the content is
 # laid out from [0 0] (ed-fields) and scrolls when it is taller than the panel.
 defn ed-inspector(ui s r):
-  ui =: ui-panel(ui "insp-panel" r "Inspector")
-  b =: ui-inset(ui-body(ui "insp-panel") 8)
+  res =: ed-panel-chrome(ui s "right" r "Inspector")
+  ui =: res.0
+  b =: ui-inset(res.1 ED-SPACE.md)
   e =: s.hist && s.sel && ed-entity(s.scene ed-doc(s) s.sel)
   # Recording, it shows the entity as posed at the playhead.
   e =: e && ed-tl-insp-entity(s e)
   cond:
     e:
-      h =: ed-fields-height(s e)
-      ui =: ui-scroll-begin(ui "insp-scroll" b get(s "insp-scroll" [0 0]) {"content" h})
-      vis =: ui-body(ui "insp-scroll")
-      ui =: ed-fields(ui s e vector(0 0 (vis.2 - 2) h))
-      ui-scroll-end: ui
+      # Fuzzy filter over the property rows (ed-filter-rows); the text
+      # stays while selecting other entities. Esc or x clears it.
+      q =: get(s "insp-filter" "")
+      ui =: ui-text-field(ui "insp-filter" vector(b.0 b.1 (- b.2 34) 28) q
+             {"placeholder" "filter properties (fuzzy)" "max" 60})
+      ui =: ui-tooltip(ui "insp-filter-tip" vector(b.0 b.1 (- b.2 34) 28)
+             "Fuzzy filter - type part of a property name (pos, friction, a prop); only matching rows show. Esc clears.")
+      ui =: if(blank?(q) ui ed-icon-btn(ui "insp-filter-clear" vector((+ b.0 b.2 -30) b.1 28 28)
+             "close" "Clear the property filter" false false))
+      rows-b =: vector(b.0 (+ b.1 36) b.2 max(0 (- b.3 36)))
+      if (blank?(q) || seq(ed-shown-rows(s e))):
+        then:
+          h =: ed-fields-height(s e)
+          ui =: ui-scroll-begin(ui "insp-scroll" rows-b get(s "insp-scroll" [0 0]) {"content" h})
+          vis =: ui-body(ui "insp-scroll")
+          ui =: ed-fields(ui s e vector(0 0 (vis.2 - 2) h))
+          ui-scroll-end: ui
+        else: ui-label(ui str("No properties match \"" q "\"\nEsc clears the filter.")
+                rows-b.0 (+ rows-b.1 6) {"color" "dim"})
     # Nothing selected: the scene's own fields (41-camera.ys).
     (s.hist && nil?(s.sel)): ed-scene-inspector(ui s b)
     else: ui-label(ui ed-hint(s) b.0 (b.1 + 6) {"color" "dim"})
@@ -206,11 +384,115 @@ defn ed-field-rows(s e):
       map(\(vector("prop" _)) pkeys)
       vector(vector("new-prop") vector("head" "Body") vector("body") vector("buttons"))
 
-defn ed-fields-height(s e): (count(ed-field-rows(s e)) * ROWH) + 8
+# ---- inspector fuzzy filter ----
+# Typing in the filter at the inspector's top keeps only matching
+# property rows: exact/prefix beats substring beats subsequence,
+# case-insensitive, every word must match. Section heads stay when
+# they contain a match (or match themselves, keeping the section).
+
+defn ed-fuzzy-subseq?(q text):
+  cond:
+    blank?(q): true
+    blank?(text): false
+    (subs(q 0 1) == subs(text 0 1)): ed-fuzzy-subseq?(subs(q 1) subs(text 1))
+    else: ed-fuzzy-subseq?(q subs(text 1))
+
+# Score for q against text, nil for no match. Higher is better.
+defn ed-fuzzy-score(q text):
+  q =: clojure::string/lower-case(clojure::string/trim(str(q)))
+  text =: clojure::string/lower-case(str(text))
+  gap =: count(text) - count(q)
+  cond:
+    blank?(q): 0
+    (q == text): 100
+    clojure::string/starts-with?(text q): 80
+    clojure::string/includes?(text q): 60
+    ed-fuzzy-subseq?(q text): max(1 (40 - gap))
+    else: nil
+
+# Every word of q must fuzzy-match the haystack; the score is the sum.
+defn ed-fuzzy-word-score(word tokens):
+  scores =: keep(\(ed-fuzzy-score(word _)) tokens)
+  =>: if(seq(scores) apply(max scores) nil)
+
+defn ed-fuzzy-match(q hay):
+  words =: filter(\(not(blank?(_))) clojure::string/split(clojure::string/trim(str(q)) /\s+/))
+  tokens =: filter(\(not(blank?(_))) clojure::string/split(str(hay) /\s+/))
+  scores =: map(\(ed-fuzzy-word-score(_ tokens)) words)
+  =>: if(every?(some? scores) reduce(+ 0 scores) nil)
+
+# What a row is searched by: its label, kind, section aliases, prop
+# name and body field names.
+ED-ROW-SEARCH =::
+  id: "id name"
+  prefab: "prefab"
+  parent: "parent"
+  world: "world position"
+  pos: "pos position"
+  rot: "rot rotation angle"
+  scale: "scale size"
+  tags: "tags"
+  shape: "shape look"
+  size: "size look"
+  color: "colour color look"
+  cone: "cone light look"
+  energy: "energy light look"
+  height: "height light look"
+  penumbra: "penumbra light look"
+  shadows: "shadows light look"
+  occluder: "occluder light look"
+  normal: "normal map sprite look"
+  new-prop: "new prop add props"
+  body: "body collider physics shape size radius height density mass friction bounce sensor layer mask damping gravity"
+  buttons: "duplicate delete"
+
+defn ed-row-search(s e row):
+  kind =: first(row)
+  base =: get(ED-ROW-SEARCH kind kind)
+  cond:
+    (kind == "prop"): str(base " props " second(row))
+    (kind == "body"):
+      body =: get(ed-merged(get(s "prefabs" {}) e) "body")
+      =>: str(base " " if(map?(body) clojure::string/join(" " map(str keys(body))) ""))
+    else: base
+
+# The rows q keeps, section by section: a head stays when a row under
+# it matches, and a matching head keeps its whole section. Rows sort
+# by score inside their section (stable for ties).
+defn ed-filter-step(s e q acc row):
+  if (first(row) == "head"):
+    then:
+      matched =: some?(ed-fuzzy-match(q second(row)))
+      =>: vector(conj(acc.0 acc.1) vector(row [] matched))
+    else:
+      score =: ed-fuzzy-match(q ed-row-search(s e row))
+      cur =: acc.1
+      =>: vector(acc.0 vector(cur.0
+            if((score || cur.2) conj(cur.1 vector((score || 0) row)) cur.1)
+            cur.2))
+
+defn ed-filter-section(sec):
+  kept =: sort-by(\(- first(_)) second(sec))
+  =>: if(empty?(kept) []
+        concat(if(first(sec) [first(sec)] []) map(second kept)))
+
+defn ed-filter-rows(s e rows q):
+  if blank?(q):
+    then: rows
+    else:
+      done =: reduce(fn([acc row] ed-filter-step(s e q acc row))
+                vector([] vector(nil [] false)) rows)
+      =>: vec(mapcat(ed-filter-section conj(done.0 done.1)))
+
+# The rows the inspector actually shows for s (filter applied).
+defn ed-shown-rows(s e):
+  ed-filter-rows(s e ed-field-rows(s e) get(s "insp-filter" ""))
+
+defn ed-fields-height(s e): (count(ed-shown-rows(s e)) * ROWH) + 8
 
 defn ed-fields(ui s e b):
   ctx =: hash-map("s" s "e" e "b" b "prefabs" get(s "prefabs" {}) "m" ed-merged(get(s "prefabs" {}) e))
-  rows =: ed-field-rows(s e)
+  rows =: ed-shown-rows(s e)
   reduce: \(ed-field-row(ctx _1 _2 nth(rows _2))) ui range(count(rows))
 
 defn ed-field-label(ui text x y):
@@ -280,18 +562,24 @@ defn ed-field-row(ctx ui i row):
     (kind == "rot"):
       rot =: get(m "rot")
       o =: ed-origin(pf e ["rot"])
-      if (nil?(rot) || number?(rot)):
-        then:
+      cond:
+        (nil?(rot) || number?(rot)):
           ui =: ed-label-from(ui ctx "Rot" i o "f-rot")
           ed-greyed: ui (get(o "from") == "prefab") "f-rot" \(ui-number(_ "f-rot" ed-row-r(b i) (rot || 0) {"step" 0.05 "decimals" 2}))
+        (vector?(rot) && every?(number? rot)):
+          ui =: ed-label-from(ui ctx "Rot" i o "f-rot")
+          ed-greyed: ui (get(o "from") == "prefab") "f-rot" \(ui-vector(_ "f-rot" ed-row-r(b i) rot {"step" 0.05 "decimals" 3}))
         else: ed-field-label(ui "Rot -" x y)
     (kind == "scale"):
       sc =: get(m "scale")
       o =: ed-origin(pf e ["scale"])
-      if (nil?(sc) || number?(sc)):
-        then:
+      cond:
+        (nil?(sc) || number?(sc)):
           ui =: ed-label-from(ui ctx "Scale" i o "f-scale")
           ed-greyed: ui (get(o "from") == "prefab") "f-scale" \(ui-number(_ "f-scale" ed-row-r(b i) (sc || 1) {"step" 0.05 "min" 0 "decimals" 2}))
+        (vector?(sc) && every?(number? sc)):
+          ui =: ed-label-from(ui ctx "Scale" i o "f-scale")
+          ed-greyed: ui (get(o "from") == "prefab") "f-scale" \(ui-vector(_ "f-scale" ed-row-r(b i) sc {"step" 0.05 "min" 0 "decimals" 3}))
         else: ed-field-label(ui "Scale -" x y)
     (kind == "tags"):
       o =: ed-origin(pf e ["tags"])

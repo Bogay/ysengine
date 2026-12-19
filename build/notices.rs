@@ -189,7 +189,7 @@ fn generate(root: &Path) -> Value {
     let native = entries(&mut texts, "", crates(&root.join("crates/gay/Cargo.toml"), &target, Some(&features)));
     let native_texts = text_list(std::mem::take(&mut texts));
     let mut native_other = fonts(root);
-    native_other.extend(other(root, &[GPUI]));
+    native_other.extend(other(root, &[LUCIDE, GPUI]));
 
     // A web export: the wasm crates, then js-yaml.
     let wasm = "wasm32-unknown-unknown";
@@ -465,6 +465,13 @@ const JS_YAML: Extra = Extra {
     name: "js-yaml (vendor/js-yaml.mjs)",
     about: "MIT License; https://github.com/nodeca/js-yaml",
     file: Some("web/vendor/js-yaml.LICENSE"),
+};
+
+/// The editor's toolbar and panel icons (editor/src/24-icons.ys) are sampled from Lucide's SVGs.
+const LUCIDE: Extra = Extra {
+    name: "Lucide icons (editor/src/24-icons.ys, sampled)",
+    about: "ISC License; Copyright (c) Lucide Contributors 2022, portions Cole Bemis 2013-2022 (Feather, MIT); https://lucide.dev",
+    file: Some("editor/assets/lucide-LICENSE.txt"),
 };
 
 /// crates/gay/src/desktop/notify/win.rs and crates/gay/src/desktop/notify/mac.rs adapt gpui's notification code.

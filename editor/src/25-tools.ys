@@ -4,7 +4,7 @@
 # Select tool (the default) is the rest of the editor: select, drag, the
 # inspector. Each other tool lives in a file of its own (editor/src/5x-*.ys)
 # and is listed in ED-TOOLS, or comes as a plugin (ed-tools() below); the
-# toolbar's Tool menu picks one (s.tool).
+# toolbar's tool icons pick one (s.tool).
 #
 # A tool named t may define any of these; whatever it leaves out stays as
 # the Select tool has it (they are looked up by name, so the files can come
@@ -70,7 +70,7 @@ defn ed-plugin-updates(s in):
 defn ed-plugin-tool?(t):
   boolean: some(\(ed-tool-fn(t _1)) ED-HOOKS)
 
-# Every tool, in the Tool menu's order.
+# Every tool, in the toolbar's order.
 defn ed-tools():
   extra =: filter(\(not(contains?(set(ED-TOOLS) _1)) && ed-plugin-tool?(_1)) plugins())
   =>: vec(concat(ED-TOOLS extra))
@@ -106,3 +106,7 @@ defn ed-tool-index(s):
 defn ed-pick-tool(s i):
   t =: nth(ed-tools-for(s) i "select")
   =>: merge(s {"tool" t "drag" nil "pan" nil "msg" str("tool - " t)})
+
+defn ed-pick-tool-name(s t):
+  i =: first(keep-indexed(fn([i x] when((x == t) i)) ed-tools-for(s)))
+  =>: if(nil?(i) s ed-pick-tool(s i))

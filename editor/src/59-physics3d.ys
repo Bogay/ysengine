@@ -250,7 +250,7 @@ defn ed-ph3-draw-body(s pr pair pose):
     then:
       sel? =: (first(pair) == s.sel)
       alpha =: if(sel? "ff" if(get(b "sensor") "60" "c0"))
-      color =: str(get(ED-PH-COLOR ed-ph-type(b) "#9aa3b8") alpha)
+      color =: ed-theme-color(s get(ED-PH-COLOR ed-ph-type(b) "dim") alpha)
       width =: if(sel? 2 1)
       seg =: fn([part ab] when-let([l ed-3d-segment(pr ed-ph3-to-world(e part first(ab)) ed-ph3-to-world(e part second(ab)))] ed-3d-line(l color width)))
       =>: mapcat(fn([part] keep(partial(seg part) ed-ph3-segs(part))) ed-ph-parts(b))
@@ -288,14 +288,14 @@ defn ed-ph3-draw-joint(s pr doc sel-j i j):
   if (pa && pb):
     then:
       on? =: (i == sel-j)
-      c =: str(ED-PH-JOINT if(on? "ff" "90"))
+      c =: ed-theme-color(s ED-PH-JOINT if(on? "ff" "90"))
       w =: if(on? 2 1)
       axis =: get(j "axis" [0 1 0])
       axis =: if(ed-pos3?(axis) axis [0 1 0])
       mid =: v3-scale(v3-add(pa pb) 0.5)
       cmds =: keep(identity vector(
         when-let([l ed-3d-segment(pr pa pb)] ed-3d-line(l c w))
-        when-let([l ed-3d-segment(pr mid v3-add(mid v3-scale(v3-norm(axis) 0.6)))] ed-3d-line(l "#ffffff" w))))
+        when-let([l ed-3d-segment(pr mid v3-add(mid v3-scale(v3-norm(axis) 0.6)))] ed-3d-line(l ed-theme-color(s "primary-content") w))))
       dots =: keep(fn([p] when-let([sc ed-3d-screen(pr p)] hash-map("circle" vector(sc.0 sc.1 if(on? 6 4)) "fill" false "line" w "color" c))) [pa pb])
       label =: when(on? when-let([sc ed-3d-screen(pr pb)] vector(hash-map("text" str(ed-ph-jid(s j i) " " get(j "kind" "hinge")) "x" (sc.0 + 8) "y" (sc.1 + 6) "size" 1.5 "color" c))))
       =>: vec(concat(cmds dots (label || [])))
@@ -309,7 +309,7 @@ defn ed-physics3d-overlay(s r):
       preview =: get-in(s ["tools" "physics" "preview"])
       bodies =: mapcat(fn([pair] ed-ph3-draw-body(s pr pair when(preview get-in(preview ["poses" first(pair)])))) ed-ph3-entries(s))
       joints =: apply(concat map-indexed(partial(ed-ph3-draw-joint s pr doc ed-ph-sel-joint(s)) ed-ph-joints(doc)))
-      handles =: mapcat(fn([h] when-let([p ed-3d-screen(pr get(h "at"))] ed-ph-square(p "#ffffff"))) ed-ph3-handles(s))
+      handles =: mapcat(fn([h] when-let([p ed-3d-screen(pr get(h "at"))] ed-ph-square(s p))) ed-ph3-handles(s))
       =>: vec(concat(ed-3d-grid(s pr) bodies joints handles))
     else: vector()
 
@@ -372,7 +372,7 @@ defn ed-ph3-body-fields(ui s sel b):
   bd =: sel.2
   x =: b.0
   y =: \(b.1 + (_ * ROWH))
-  ui =: ui-label(ui sel.0 x (y(0) + 6) {"color" "#ffd23d"})
+  ui =: ui-label(ui sel.0 x (y(0) + 6) {"color" "warning"})
   ui =: ed-field-label(ui "Type" x y(1))
   ui =: ui-dropdown(ui "ph3-type" ed-row(b 1) ED-PH-TYPES ed-ph-index(ED-PH-TYPES ed-ph-type(bd)))
   ui =: ed-field-label(ui "Shape" x y(2))

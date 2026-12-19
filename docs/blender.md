@@ -17,7 +17,7 @@ last one. The game only knows the `.glb`, so it runs everywhere meshes do
    along.
 2. Save the `.blend` in the game's folder, outside `assets/` (say
    `blender/robot.blend`), so bundles don't ship it.
-3. In the editor, pick **blender-import** in the Tool menu. It finds the
+3. In the editor, pick **blender-import** (the cube icon after the built-in tools) in the toolbar. It finds the
    `.blend` files and Blender, and checks the first: what it holds and where it
    will export.
 4. **Import**, and turn on **Watch**: from then on, saving in Blender exports

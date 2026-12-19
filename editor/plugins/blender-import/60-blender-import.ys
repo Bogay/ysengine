@@ -1,7 +1,7 @@
 !ys-0
 
 # ---- blender-import: the editor tool (docs/blender.md) ----
-# "blender-import" in the Tool menu: pick a .blend in the folder, see what it
+# "blender-import" in the toolbar: pick a .blend in the folder, see what it
 # holds and where it exports (Check), Import (Blender exports it to a .glb
 # in assets/), and Watch: export again each time Blender saves it. The game
 # reloads the .glb, in Play too.

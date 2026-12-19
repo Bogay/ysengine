@@ -2,7 +2,7 @@
 
 # ---- ruler: an editor tool that measures distances in the view ----
 # The example editor plugin (docs/plugins.md): a folder in editor/plugins/
-# whose ed-ruler-* hooks make it a tool in the Tool menu. Drag in the view to
+# whose ed-ruler-* hooks make it a tool in the toolbar. Drag in the view to
 # measure, in game units; the panel shows the last measurement. The file is
 # numbered 60 so it loads after the editor's helpers (editor/src/40-view.ys).
 

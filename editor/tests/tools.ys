@@ -38,7 +38,7 @@ port =: \(first(filter(\(get(_ "viewport")) test-view(_))))
 
 =>: check(
   expect("select is the first tool" first(ED-TOOLS) "select")
-  expect("the Tool menu shows select" ed-tool-index(s2) 0)
+  expect("the toolbar shows select" ed-tool-index(s2) 0)
   expect("a tool not listed shows as select" ed-tool-index(assoc(s2 "tool" "qq")) 0)
   expect("picking from the menu" ed-pick-tool(s2 0).tool "select")
   expect("the tool's overlay is drawn" contains?(texts(zz) "zz") true)

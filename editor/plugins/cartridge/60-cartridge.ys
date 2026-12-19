@@ -1,7 +1,7 @@
 !ys-0
 
 # ---- cartridge: export the open scene as one cartridge file ----
-# "cartridge" in the Tool menu packs the scene being edited and every file it
+# "cartridge" in the toolbar packs the scene being edited and every file it
 # uses (prefabs, clips, tilesets, effects, pictures, sounds, meshes) into one
 # kind: assets .gay with a cart.yaml (docs/cartridges.md). A shell game can
 # then list and play it.

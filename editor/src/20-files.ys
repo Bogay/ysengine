@@ -28,7 +28,7 @@ defn ed-doc(s): if(s.hist undo-doc(s.hist) nil)
 # the new one; a new scene starts in the newest format.
 # A 3D scene opens in the 3D tool with its first 3D entity selected, as
 # Godot's 3D viewport does: the gizmo and the orbit camera are there at
-# once, without hunting the Tool menu. A tool the user chose for other
+# once, without hunting the toolbar. A tool the user chose for other
 # work (physics, assets, code...) is kept; opening a 2D scene leaves
 # the 3D tool for Select, which is the tool that can edit it.
 defn ed-start-scene(s name doc):

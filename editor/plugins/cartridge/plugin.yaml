@@ -6,3 +6,4 @@ engine: "0.4"
 kind: ys
 prefix: [cart, ed-cartridge]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that exports the open scene and what it uses as one cartridge file (docs/cartridges.md).
+editor: {icon: cassette, tip: "Cartridge - export the scene as one file"}   # its toolbar button (editor/src/26-ui.ys)
