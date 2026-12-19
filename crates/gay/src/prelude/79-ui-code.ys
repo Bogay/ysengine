@@ -6,7 +6,8 @@
 # line works too, giving that line's spans as ui-syntax-spans does. Only the
 # lines in view are worked out, so a big file costs no more than a small one.
 # Each line is coloured on its own: a string or a Markdown code block that
-# runs over several lines is only coloured on its first.
+# runs over several lines is only coloured on its first. With "wrap", each
+# row of a wrapped line is coloured on its own too.
 #
 # The colours are the theme's "syntax" map ({kind colour}), else the
 # area's "syntax-colors" option, else ui-syntax-dark. Kinds: comment,

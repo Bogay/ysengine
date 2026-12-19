@@ -1253,10 +1253,10 @@ defn ui-impl-fields-area-row(t rows g a b top sx opts selc tc u rn):
     get(opts "syntax"): reduce(partial(ui-impl-fields-seg-draw line xs (in.0 - sx) y opts c0 c1) u (get(get(opts "syn-of") line) || ui-impl-fields-segs(ui-impl-code-palette(u opts) tc ui-syntax-spans(get(opts "syntax") line) count(line))))
     else: ui-impl-draw(u ui-impl-text(u subs(line c0 c1) ((in.0 + nth(xs c0)) - sx) y opts tc "left"))
 
-# {"key" [palette tc] "lines" {row text: coloured pieces}} for the rows in
-# view, reusing old's lines while the colours stay the same.
+# {"key" [lang palette tc] "lines" {row text: coloured pieces}} for the rows
+# in view, reusing old's lines while the language and colours stay the same.
 defn ui-impl-fields-syn(old lang pal tc t rows shown):
-  key =: vector(pal tc)
+  key =: vector(lang pal tc)
   lines =: if((get(old "key") == key) get(old "lines") {})
   =>: hash-map("key" key "lines" into({} map(partial(ui-impl-fields-syn-line lines lang pal tc) map(partial(ui-impl-fields-row-text t rows) shown))))
 

@@ -22,7 +22,7 @@ ui =: ui-text-area(ui "code" [0 0 640 360] s.code {"font" "mono" "syntax" "ys"})
 Only the rows in view are coloured, and the area keeps each line's colours
 until its text or the colours change, so a big file costs about what a small
 one does. Each line is coloured on its own: a string or a Markdown code block
-that runs over several lines is only coloured on its first line.
+that runs over several lines is only coloured on its first line. With `"wrap"`, each row of a wrapped line is coloured on its own too.
 
 The editor's Code tool uses it for YS files and sets the theme's `"syntax"`
 map to follow its light or dark theme.
