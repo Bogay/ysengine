@@ -1063,4 +1063,30 @@ mod tests {
         // A turn of 0.5 about y: the quaternion's y is sin(0.25).
         assert!(last.is_null() || (last[5].as_f64().unwrap() - 0.25f64.sin()).abs() < 1e-3, "kept its turn: {last}");
     }
+
+    #[test]
+    fn clear_and_reset_drop_the_world() {
+        let mut p = world2();
+        assert!(p.apply(&[json!({"physics": "clear"})]).is_empty());
+        assert!(p.tick(1.0 / 60.0).is_none(), "no world after clear");
+        let mut p = world2();
+        p.reset();
+        assert!(p.tick(1.0 / 60.0).is_none(), "no world after reset");
+    }
+
+    #[test]
+    fn only_physics_effects_with_an_op_are_applied() {
+        assert!(Physics::is_effect(&json!({"physics": "add"})));
+        assert!(!Physics::is_effect(&json!({"physics": 1})));
+        assert!(!Physics::is_effect(&json!({"sound": "add"})));
+        let mut p = Physics::default();
+        assert!(p.apply(&[json!({"physics": true, "id": 1})]).is_empty());
+        assert!(p.tick(0.0).is_none(), "not a physics effect, so no world was made");
+    }
+
+    #[test]
+    fn rows_write_tiny_and_non_finite_numbers_as_zero() {
+        let row = Out::row(|o| o.nums(&[1e-7, -1e-7, 1e-6, 2e-6, -0.5, f32::NAN, f32::INFINITY]));
+        assert_eq!(row, "[0,0,0.000001,0.000002,-0.5,0,0]");
+    }
 }

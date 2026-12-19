@@ -1,11 +1,11 @@
-// The physics world, shared by dim2.rs and dim3.rs: each includes this file
-// after `use rapier2d as rapier` (or rapier3d) and its own `mod dim`, so the
-// same code builds against both crates. See crates/gay-physics/src/lib.rs for the
+// The physics world, shared by dim2.rs and dim3.rs: each loads it as its `world`
+// module (`#[path]`, which cargo-mutants follows, unlike `include!`) beside
+// `use rapier2d as rapier` (or rapier3d) and its own `mod dim`, so the same code builds against both crates. See crates/gay-physics/src/lib.rs for the
 // effect format and the order things happen in.
 
-use self::rapier::parry::query::ShapeCastOptions;
-use self::rapier::prelude::*;
-use super::{arr, id_key, num, Out};
+use super::rapier::parry::query::ShapeCastOptions;
+use super::{dim, rapier::prelude::*};
+use super::super::{arr, id_key, num, Out};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;

@@ -107,6 +107,81 @@ mod dim {
     pub fn ball_joint() -> Option<GenericJoint> {
         None
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use serde_json::json;
+
+        fn m(v: Value) -> Map<String, Value> {
+            v.as_object().unwrap().clone()
+        }
+
+        fn row(f: impl FnOnce(&mut Out)) -> String {
+            Out::row(f)
+        }
+
+        #[test]
+        fn rotations_spins_and_the_way_round() {
+            assert!((rot(&json!(1.0)).unwrap().angle() - 1.0).abs() < 1e-6);
+            assert!(rot(&json!("x")).is_none());
+            assert_eq!(ang(&json!(2.5)), Some(2.5));
+            assert_eq!(ang(&json!([1, 2])), None);
+            assert_eq!(around(Vector::new(9.0, 9.0), Vector::new(2.0, 3.0)), Vector::new(-3.0, 2.0));
+        }
+
+        #[test]
+        fn bodies_write_position_rotation_and_velocity() {
+            let rb = RigidBodyBuilder::dynamic().translation(Vector::new(1.5, -2.0)).rotation(0.5).linvel(Vector::new(3.0, 4.0)).angvel(-1.25).build();
+            assert_eq!(row(|o| write_pos(o, &rb)), "[1.5,-2]");
+            assert_eq!(row(|o| write_rot(o, &rb)), "[0.5]");
+            assert_eq!(row(|o| write_body(o, &rb)), "[1.5,-2,0.5,3,4,-1.25]");
+            assert_eq!(row(|o| write_vec(o, Vector::new(7.0, -8.0))), "[7,-8]");
+        }
+
+        #[test]
+        fn shapes_take_full_sizes() {
+            let b = shape(&m(json!({"shape": "box", "size": [10, 20]}))).unwrap();
+            assert_eq!(b.as_cuboid().unwrap().half_extents, Vector::new(5.0, 10.0));
+            assert_eq!(shape(&m(json!({"size": [4, 6]}))).unwrap().as_cuboid().unwrap().half_extents, Vector::new(2.0, 3.0));
+            let r = shape(&m(json!({"shape": "box", "size": [10, 20], "round": 2}))).unwrap();
+            let r = r.as_round_cuboid().unwrap();
+            assert_eq!((r.inner_shape.half_extents, r.border_radius), (Vector::new(3.0, 8.0), 2.0));
+            // round 0 is a plain box
+            assert!(shape(&m(json!({"shape": "box", "size": [10, 20], "round": 0}))).unwrap().as_cuboid().is_some());
+            let c = shape(&m(json!({"shape": "capsule", "radius": 2, "height": 10}))).unwrap();
+            let c = c.as_capsule().unwrap();
+            assert_eq!((c.half_height(), c.radius), (3.0, 2.0));
+            let short = shape(&m(json!({"shape": "capsule", "radius": 4, "height": 2}))).unwrap();
+            assert_eq!(short.as_capsule().unwrap().half_height(), 0.0);
+            assert_eq!(shape(&m(json!({"shape": "circle", "radius": 3}))).unwrap().as_ball().unwrap().radius, 3.0);
+        }
+
+        #[test]
+        fn polygons_and_lines() {
+            let tri = shape(&m(json!({"shape": "poly", "points": [[0, 0], [4, 0], [0, 3]]}))).unwrap();
+            assert_eq!(tri.as_convex_polygon().unwrap().points().len(), 3);
+            assert!(shape(&m(json!({"shape": "poly", "points": [[0, 0], "x"]}))).unwrap_err().contains("bad point"));
+            let open = shape(&m(json!({"shape": "line", "points": [[0, 0], [4, 0], [4, 4]]}))).unwrap();
+            assert_eq!(open.as_polyline().unwrap().vertices().len(), 3);
+            let closed = shape(&m(json!({"shape": "chain", "points": [[0, 0], [4, 0], [4, 4]], "loop": true}))).unwrap();
+            let v = closed.as_polyline().unwrap().vertices();
+            assert_eq!((v.len(), v[3]), (4, v[0]));
+            assert!(shape(&m(json!({"shape": "line", "points": [[0, 0]]}))).unwrap_err().contains("at least 2"));
+        }
+
+        #[test]
+        fn sliders_move_along_their_axis_and_there_is_no_ball_joint() {
+            let j = slider(Vector::new(0.0, 1.0));
+            assert_eq!(j.local_axis1(), Vector::new(0.0, 1.0));
+            assert!(j.as_prismatic().is_some());
+            assert!(ball_joint().is_none());
+        }
+    }
 }
 
-include!("world.rs");
+// Each dimension builds its own copy of world.rs against its rapier crate.
+#[allow(clippy::duplicate_mod)]
+#[path = "world.rs"]
+mod world;
+pub use world::World;
