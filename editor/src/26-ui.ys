@@ -72,8 +72,43 @@ ED-THEME-LIGHT =::
   faint: '#9aa1ad'
   divider: '#d1d5db'
 
+# The rainbow theme, a hidden one: type "rainbow" while the palette menu
+# is open (31-prefs.ys), again to go back. Deep violet surfaces, light
+# text (at least 9.8:1 on every surface and button, faint at least 4.7:1
+# on the surfaces, the icon hues and primary at least 5.6:1), and the
+# toolbar's tool icons each in a hue of ED-RAINBOW.
+ED-THEME-RAINBOW =::
+  base-100: '#2d1b4e'
+  base-200: '#241640'
+  base-300: '#1b1031'
+  base-content: '#fff4fa'
+  primary: '#ff5fa2'
+  primary-content: '#1b1031'
+  secondary: '#9b5de5'
+  accent: '#00d1b2'
+  neutral: '#3a2563'
+  neutral-content: '#fff4fa'
+  info: '#4cc9f0'
+  success: '#80ed99'
+  warning: '#ffd166'
+  error: '#ff6b6b'
+  btn: '#3a2563'
+  btn-hover: '#4a2f7d'
+  btn-press: '#1b1031'
+  field: '#1b1031'
+  dim: '#c3b3dd'
+  faint: '#9a87bd'
+  divider: '#3a2563'
+  rainbow: true
+
+# Red to violet, for the toolbar's tool icons in the rainbow theme.
+ED-RAINBOW =:: ['#ff6b6b', '#ff9f43', '#ffd166', '#80ed99', '#4cc9f0', '#7b8cff', '#c77dff']
+
 defn ed-tokens(prefs):
-  if (get(prefs "theme") == "light"): ED-THEME-LIGHT ED-THEME-DARK
+  cond:
+    (get(prefs "theme") == "light"): ED-THEME-LIGHT
+    (get(prefs "theme") == "rainbow"): ED-THEME-RAINBOW
+    else: ED-THEME-DARK
 
 # A semantic token's color for prefs.
 defn ed-token(prefs k): get(ed-tokens(prefs) k)
@@ -94,7 +129,8 @@ defn ed-ui-theme(prefs):
     "panel" get(t "base-200") "primary" get(t "primary")
     "primary-content" get(t "primary-content") "secondary" get(t "secondary")
     "accent-2" get(t "accent") "success" get(t "success")
-    "warning" get(t "warning") "error" get(t "error") "info" get(t "info"))
+    "warning" get(t "warning") "error" get(t "error") "info" get(t "info")
+    "rainbow" get(t "rainbow" false))
 
 # A theme colour by its ui key for s, for draw lists built without a ui
 # (a tool's overlay); alpha, a two-digit hex suffix, makes it see-through.
@@ -108,13 +144,20 @@ defn ed-theme-color:
 # A flat icon button in rect r: icon name, tooltip tip (name + shortcut),
 # active filled with primary, the rest flat on the panel, disabled dimmed.
 # Emits click on id.
-defn ed-icon-btn(ui id r icon tip active disabled):
+defn ed-icon-btn:
+  (ui id r icon tip active disabled): ed-icon-btn(ui id r icon tip active disabled nil)
+  (ui id r icon tip active disabled tint): ed-icon-btn-1(ui id r icon tip active disabled tint)
+
+# tint, when given, colours the icon while it is neither active nor
+# disabled (the rainbow theme's toolbar).
+defn ed-icon-btn-1(ui id r icon tip active disabled tint):
   opts =: hash-map("disabled" boolean(disabled) "color" if(active ui-impl-color(ui "primary") ui-impl-color(ui "panel")))
   ui =: ui-button(ui id r "" opts)
   col =:
     cond:
       disabled: ui-impl-color(ui "dim")
       active: ui-impl-color(ui "primary-content")
+      tint: tint
       else: ui-impl-color(ui "text")
   ui =: ed-icon(ui icon ui-inset(r 5) col)
   =>: ui-tooltip(ui str(id "-tip") r tip {"delay" 0.4})
