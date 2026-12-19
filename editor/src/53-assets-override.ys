@@ -129,7 +129,7 @@ defn ed-assets-override-click(s ui):
     not(ui-clicked?(ui "as-override")): vector(s [])
     nil?(plan): vector(s [])
     get(st "override"): vector(s [])
-    ((get(code "file") == "main.ys") && ed-code-dirty?(code)): vector(assoc(s "msg" "save main.ys in the Code tool first (ctrl+s)") [])
+    ed-code-tab-dirty?(code "main.ys"): vector(assoc(s "msg" "save main.ys in the Code tool first (ctrl+s)") [])
     else:
       ids =: vec(map-indexed(\(str("as-ov-copy/" _1)) get(plan "files")))
       fx =: vec(map-indexed(\(fs-copy(str("as-ov-copy/" _1) first(_2) second(_2))) get(plan "files")))
@@ -152,7 +152,7 @@ defn ed-assets-override-answers(s in):
           s =: assoc(done(s) "msg" str(get(ov "addr") " now reads the game's assets/" get(ov "target") " - change that copy"))
           # The editor's own write isn't reported by the disk watch: the Code
           # tool reads main.ys afresh rather than keep (and later save) the old text.
-          s =: if((get-in(s ["tools" "code" "file"]) == "main.ys") assoc-in(s ["tools" "code"] {}) s)
+          s =: if(some(\(_ == "main.ys") ed-code-tabs(get-in(s ["tools" "code"] {}))) assoc-in(s ["tools" "code"] {}) s)
           =>: vector(s ed-code-reload(s))
         else: vector(s [])
     not(every?(\(fs-answer(in _)) conj(get(ov "copies") "as-ov-main"))): vector(s [])

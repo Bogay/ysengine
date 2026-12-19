@@ -75,7 +75,6 @@ defn ed-dbg-follow(st):
     (nil?(at) || (at == get(st "dbg-at"))): vector(st [])
     (get(stop "file") == get(st "file")): vector(assoc(ed-code-go(st {"line" get(stop "line")}) "dbg-at" at) [])
     not(ed-dbg-game-file?(st get(stop "file"))): vector(assoc(st "dbg-at" at) [])
-    ed-code-dirty?(st): vector(assoc(st "dbg-at" at "msg" str("paused in " get(stop "file") " - save " get(st "file") " to go there")) [])
     else: ed-code-open(assoc(st "dbg-at" at "goto-after" hash-map("file" get(stop "file") "line" get(stop "line"))) get(stop "file"))
 
 # The profile's rows so far ({key row}), with new rows (host-profile-of)
