@@ -306,20 +306,7 @@ impl<'a> MeshFiles<'a> {
 
     /// The mesh named `name`, scoped or not, loaded from its game's files.
     fn load(&mut self, name: &str) -> Result<(crate::mesh::MeshData, Option<crate::mesh::rig::Rig>), String> {
-        use super::mesh_geometry::{load_message, load_named};
-        match super::unscope(name) {
-            Some((id, bare)) => match self.mounts.iter().find(|(m, _)| m == id).map(|(_, d)| d.join("assets")) {
-                Some(assets) => load_named(bare, &mut |f: &str| {
-                    let path = assets.join(f);
-                    std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
-                })
-                .map_err(load_message),
-                // Not mounted: a built-in mesh still answers; a file mesh
-                // says whose it is instead of reading the wrong folder.
-                None => load_named(bare, &mut |_: &str| Err(format!("no hosted game {id:?} here to read mesh {bare:?} from"))).map_err(load_message),
-            },
-            None => load_named(name, &mut |f: &str| (self.read)(f)).map_err(load_message),
-        }
+        load_mesh(&mut self.read, &self.mounts, name)
     }
 
     fn loaded(&self, mesh: u32) -> Result<&MeshFile, String> {
@@ -327,6 +314,25 @@ impl<'a> MeshFiles<'a> {
             Some((_, r)) => r.as_ref().map_err(Clone::clone),
             None => Err("no such mesh".into()),
         }
+    }
+}
+
+/// The mesh named `name`, scoped (a hosted game's, read from its folder in
+/// `mounts`) or not (read by `read`), loaded from its game's files.
+fn load_mesh(read: &mut Box<AssetRead<'_>>, mounts: &[(String, std::path::PathBuf)], name: &str) -> Result<(crate::mesh::MeshData, Option<crate::mesh::rig::Rig>), String> {
+    use super::mesh_geometry::{load_message, load_named};
+    match super::unscope(name) {
+        Some((id, bare)) => match mounts.iter().find(|(m, _)| m == id).map(|(_, d)| d.join("assets")) {
+            Some(assets) => load_named(bare, &mut |f: &str| {
+                let path = assets.join(f);
+                std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
+            })
+            .map_err(load_message),
+            // Not mounted: a built-in mesh still answers; a file mesh
+            // says whose it is instead of reading the wrong folder.
+            None => load_named(bare, &mut |_: &str| Err(format!("no hosted game {id:?} here to read mesh {bare:?} from"))).map_err(load_message),
+        },
+        None => load_named(name, &mut |f: &str| read(f)).map_err(load_message),
     }
 }
 
@@ -365,16 +371,13 @@ impl Textures for MeshFiles<'_> {
     fn mesh_info(&mut self, ask: &Value) -> Result<Value, String> {
         let name = ask.get("mesh").and_then(Value::as_str).ok_or("pick mesh needs mesh: name")?;
         let id = self.mesh(name)?;
-        // The geometry reloads the mesh by name (scoped names included),
-        // when the ask wants it; `add` decides whether to use it (an
-        // animated ask poses from the rig instead).
-        let rest = match ask.get("geometry") {
-            Some(Value::Bool(true)) => Some(self.load(name).map(|m| m.0)),
-            _ => None,
-        };
-        let (bounds, rig) = self.meshes[id as usize].1.as_ref().map_err(Clone::clone)?;
+        // The rest geometry reloads the mesh by name (scoped names
+        // included), only when `add` needs it: an animated ask poses from
+        // the rig instead.
+        let MeshFiles { read, mounts, meshes } = self;
+        let (bounds, rig) = meshes[id as usize].1.as_ref().map_err(Clone::clone)?;
         let mut out = mesh_info_of(rig.as_ref(), *bounds, ask)?;
-        super::mesh_geometry::add(&mut out, ask, rig.as_ref(), || rest.expect("geometry asked, mesh loaded"))?;
+        super::mesh_geometry::add(&mut out, ask, rig.as_ref(), || load_mesh(read, mounts, name).map(|m| m.0))?;
         Ok(out)
     }
 }
