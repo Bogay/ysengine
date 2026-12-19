@@ -804,7 +804,7 @@ ones you trust. Each `gay edit` says on the terminal which of them
 A plugin that defines any of the tool hooks for its own name (the list is at
 the top of `editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`,
 `-overlay`, `-edits`, `-camera?`, `-markers?`, `-viewport`, `-layout`,
-`-take-back`, `-ticking?`) is a tool: it gets a button in the editor's toolbar
+`-take-back`, `-ticking?`, `-delete-key`) is a tool: it gets a button in the editor's toolbar
 after the built-in ones. Its `plugin.yaml` picks the button's icon and tooltip
 with `editor: {icon: ruler, tip: "Ruler - measure distances"}` (an icon name
 from `editor/src/24-icons.ys`); without one it gets a generic icon and its
@@ -815,7 +815,9 @@ ones, each a tool with commands for agents: `editor/plugins/ldtk-import/`
 and `editor/plugins/blender-import/` ([Blender](blender.md), which runs
 Blender through the `blender` native plugin's source).
 `editor/plugins/vfx-graph/` ([VFX Graph](editor.md#vfx-graph)) splits the
-view for a node canvas and has its own undo.
+view for a node canvas and has its own undo. `editor/plugins/path/`
+([Path tool](editor.md#path-tool)) edits an entity's `path:` and shows the
+hooks below.
 
 ```yaml
 !ys-0
@@ -829,6 +831,19 @@ A plugin can also define `ed-<name>-update(s in)`, returning `[s effects]`:
 it runs on every update whichever tool is picked (the `ldtk-import` plugin's
 Watch uses it to keep importing while you use other tools). On its own it
 doesn't make the plugin a tool.
+
+A plugin can add to the rest of the editor too (these don't make it a tool either):
+
+- `ed-<name>-add-item(s)` returns `{"label" "path" "entity" {...}}`: an entry in
+  the toolbar's Add menu, after "light". Picking it adds the entity at the view's
+  centre and, when the plugin is a tool, switches to it.
+- `ed-<name>-insp?(s m)` (m is the selected entity merged with its prefab) puts a
+  row in the Inspector, before Body; `ed-<name>-insp-row(ui s e r)` draws it in
+  the row rect `r` and `ed-<name>-insp-edits(s ui id)` reads its widgets.
+- `ed-<name>-cmds()` adds `--cmd` commands: `{name [handler needs]}`, as in
+  `editor/src/90-cmd.ys`.
+- A tool's `ed-<name>-delete-key(s)` takes the Delete key: returning a state
+  keeps it from deleting the selected entities (the Path tool removes a node).
 
 Test editor plugins like the rest of the editor: `editor/tests/ruler.ys`,
 run with `gay test editor ruler`.

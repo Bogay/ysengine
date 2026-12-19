@@ -1,0 +1,97 @@
+!ys-0
+# The path plugin (plugins/path/): the Path tool, its commands, the Add menu
+# entry and the Inspector row.
+
+doc =::
+  entities:
+  - {id: rail, pos: [100, 50], path: {nodes: [[0, 0], [40, 0]]}}
+  - {id: base, pos: [300, 100], rot: 1.5707963267948966}
+  - {id: arm, parent: base, pos: [10, 0], path: {nodes: [[0, 0], [10, 0], [10, 10]]}}
+  - {id: box, pos: [10, 10], look: {rect: [8, 8]}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn reply(s c): first(replies(test-effects(s {"cmd" c})))
+defn run(s c): test-step(s {"cmd" c})
+defn path-of(s id): get(ed-entity(s.scene ed-doc(s) id) "path")
+defn mouse(p m): hash-map("mouse" merge(hash-map("x" p.0 "y" p.1) m))
+
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc}}})
+lay =: ed-layout(s2.screen.0 s2.screen.1)
+v =: lay.view
+at =: \(ed-from-game(s2 v _))
+texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
+
+tool =: ed-pick-tool-name(assoc(s2 "sel" "rail") "path")
+# Click empty space: a node appended (after none selected: at the end).
+p1 =: test-step(test-step(tool mouse(at([180 50]) {"pressed" true "down" true})) mouse(at([180 50]) {}))
+# Drag before letting go pulls the handles out.
+pull-a =: test-step(tool mouse(at([180 90]) {"pressed" true "down" true}))
+pull-b =: test-step(pull-a mouse(at([200 90]) {"down" true}))
+pulled =: test-step(pull-b mouse(at([200 90]) {}))
+# Drag node 1 (at 140,50) to 140,70.
+mv-a =: test-step(tool mouse(at([140 50]) {"pressed" true "down" true}))
+mv-b =: test-step(mv-a mouse(at([140 70]) {"down" true}))
+moved =: test-step(mv-b mouse(at([140 70]) {}))
+# Click the line between the nodes: a node there.
+on-line =: test-step(test-step(tool mouse(at([120 50]) {"pressed" true "down" true})) mouse(at([120 50]) {}))
+# Alt-click node 0 removes it; Delete removes the selected node, not the entity.
+alt-rm =: test-step(test-step(tool merge(mouse(at([100 50]) {"pressed" true "down" true}) {"keys" {"alt" true}})) mouse(at([100 50]) {}))
+del =: ed-path-delete-key(assoc-in(tool ["tools" "path" "node"] 1))
+# Close: three nodes, the last selected, click the first.
+three =: run(tool {"cmd" "path-add" "id" "rail" "local" [40 40]})
+closing =: test-step(test-step(assoc-in(three ["tools" "path" "node"] 2) mouse(at([100 50]) {"pressed" true "down" true})) mouse(at([100 50]) {}))
+# A child's path: a click lands in its own space (under base's turn).
+kid =: ed-pick-tool-name(assoc(s2 "sel" "arm") "path")
+kid-add =: test-step(test-step(kid mouse(at([300 170]) {"pressed" true "down" true})) mouse(at([300 170]) {}))
+# Another path's line selects that entity.
+other =: test-step(test-step(tool mouse(at([300 115]) {"pressed" true "down" true})) mouse(at([300 115]) {}))
+
+add-r =: reply(s2 {"cmd" "path-add" "id" "rail" "at" [100 90] "index" 1 "in" [-5 0] "out" [5 0]})
+move-r =: reply(s2 {"cmd" "path-move" "id" "rail" "node" 1 "local" [50 0]})
+handle-r =: reply(s2 {"cmd" "path-move" "id" "rail" "node" 0 "out" [10 0]})
+rm-r =: reply(s2 {"cmd" "path-remove" "id" "rail" "node" 0})
+close-bad =: reply(s2 {"cmd" "path-close" "id" "rail"})
+new-r =: reply(s2 {"cmd" "path-add" "id" "box" "at" [20 10]})
+bad-node =: reply(s2 {"cmd" "path-move" "id" "rail" "node" 5 "at" [0 0]})
+no-path =: reply(s2 {"cmd" "path-remove" "id" "box" "node" 0})
+
+add-items =: ed-add-items(s2)
+k =: first(keep-indexed(fn([i x] when((x == "path") i)) add-items))
+added =: ed-add-entity(assoc(s2 "add" k) lay)
+added-e =: ed-entity(added.scene ed-doc(added) added.sel)
+
+=>: check(
+  expect("the path plugin is a tool" some(\(_ == "path") ed-tools()) true)
+  expect("its panel without a selection" contains?(texts(test-step(ed-pick-tool-name(s2 "path") {})) "Select an entity with a path,\nor Add > path in the toolbar.") true)
+  expect("click appends a node" path-of(p1 "rail") {"nodes" [[0 0] [40 0] [80 0]]})
+  expect("the new node is selected" get-in(p1 ["tools" "path" "node"]) 2)
+  expect("a drag pulls its handles" path-of(pulled "rail") {"nodes" [[0 0] [40 0] {"pos" [80 40] "in" [-20 0] "out" [20 0]}]})
+  expect("adding and pulling is one undo step" path-of(test-step(pulled {"cmd" {"cmd" "undo"}}) "rail") {"nodes" [[0 0] [40 0]]})
+  expect("drag a node" path-of(moved "rail") {"nodes" [[0 0] [40 20]]})
+  expect("click the line adds a node there" path-of(on-line "rail") {"nodes" [[0 0] [20 0] [40 0]]})
+  expect("alt-click removes a node" path-of(alt-rm "rail") {"nodes" [[40 0]]})
+  expect("Delete removes the selected node" path-of(del "rail") {"nodes" [[0 0]]})
+  expect("Delete keeps the entity" boolean(ed-entity(del.scene ed-doc(del) "rail")) true)
+  expect("click the first node closes" path-of(closing "rail") {"nodes" [[0 0] [40 0] [40 40]] "closed" true})
+  expect("a child's node is in its own space" last(get(path-of(kid-add "arm") "nodes")) [60 0])
+  expect("another path's line selects it" other.sel "arm")
+  expect("path-add at a world point, with handles" get(add-r "path") {"nodes" [[0 0] {"pos" [0 40] "in" [-5 0] "out" [5 0]} [40 0]]})
+  truthy("path-add replies the world length" \((_ > 96) && (_ < 100)) get(add-r "length"))
+  expect("path-move local" get(move-r "path") {"nodes" [[0 0] [50 0]]})
+  expect("path-move a handle" get(handle-r "path") {"nodes" [{"pos" [0 0] "out" [10 0]} [40 0]]})
+  expect("path-remove" get(rm-r "path") {"nodes" [[40 0]]})
+  expect("path-close needs three nodes" get(close-bad "error") "a closed path needs 3 nodes or more")
+  expect("path-add gives an entity its first path" get(new-r "path") {"nodes" [[10 0]]})
+  expect("a node that isn't there" get(bad-node "error") "no node 5 (the path has 2)")
+  expect("remove on an entity without a path" get(no-path "error") "box has no path")
+  expect("the Add menu lists path after light" take(3 add-items) ["plain box" "light" "path"])
+  expect("Add > path makes an empty path" get(added-e "path") {"nodes" []})
+  expect("and switches to the Path tool" added.tool "path")
+  expect("the inspector has a Path row" some(\(_ == ["plugin" "path"]) ed-field-rows(s2 ed-entity("level" ed-doc(s2) "rail"))) true)
+  expect("it shows the nodes and length" pth-summary(s2 ed-entity("level" ed-doc(s2) "rail")) "2 nodes, length 40")
+  expect("its Edit button picks the tool" ed-path-insp-edits(s2 {} "rail") s2)
+  )

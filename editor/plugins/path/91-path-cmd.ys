@@ -1,0 +1,117 @@
+!ys-0
+
+# ---- path: commands for agents and scripts (`gay edit <dir> --cmd`) ----
+# The same edits the Path tool's mouse makes (60-path.ys), one undo step
+# each, through ed-path-cmds (90-cmd.ys). Nodes count from 0. A point is
+# "at" [x y] in the world (where a click puts it), or "local" [x y] in the
+# entity's own space (as the file keeps it); handles "in" and "out" are
+# [dx dy] relative to the node, in the entity's space. Each reply carries
+# the entity's "path" and its "length" in the world.
+#   {cmd: path-add, id: patrol, at: [120, 40]}            # appended
+#   {cmd: path-add, id: patrol, local: [60, 0], index: 1, in: [-20, 0], out: [20, 0]}
+#   {cmd: path-move, id: patrol, node: 1, at: [130, 40]}
+#   {cmd: path-remove, id: patrol, node: 0}
+#   {cmd: path-close, id: patrol, closed: true}
+
+defn pth-cmd-xy?(v): sequential?(v) && (count(v) == 2) && every?(number? v)
+
+# [s e w path] for the command's entity, or a reason it can't be edited.
+defn pth-cmd-target(s c):
+  id =: str(get(c "id"))
+  e =: ed-entity(s.scene ed-doc(s) id)
+  cond:
+    not(pth-2d?(e)): str(id " has a 3D pos; paths are 2D for now")
+    else: vector(id e ed-world(s e) pth-path(s e))
+
+# The local point a command names, nil without one, or a reason.
+defn pth-cmd-point(c w):
+  cond:
+    contains?(c "local"): if(pth-cmd-xy?(get(c "local")) ed-tidy(vec(get(c "local"))) "local is [x y]")
+    contains?(c "at"): if(pth-cmd-xy?(get(c "at")) pth-to-local(w vec(get(c "at"))) "at is [x y]")
+    else: nil
+
+defn pth-cmd-handle(c k old):
+  v =: get(c k)
+  cond:
+    not(contains?(c k)): old
+    (nil?(v) || pth-cmd-xy?(v)): vec(v || [0 0])
+    else: str(k " is [dx dy]")
+
+# The reply; node (or nil) becomes the Path tool's selected node, so a shot
+# after shows its handles.
+defn pth-cmd-reply(s c id node):
+  s =: assoc-in(s ["tools" "path" "node"] node)
+  e =: ed-entity(s.scene ed-doc(s) id)
+  path =: pth-path(s e)
+  ed-cmd-ok: s c hash-map("entity" e "path" path "length" curve-length(pth-world-curve(ed-world(s e) path)))
+
+defn pth-cmd-node(c path):
+  i =: get(c "node")
+  n =: count(pth-nodes(path))
+  cond:
+    not(integer?(i)): "node is a node index, counted from 0"
+    ((i < 0) || (i >= n)): str("no node " i " (the path has " n ")")
+    else: i
+
+defn pth-cmd-add(s c):
+  t =: pth-cmd-target(s c)
+  p =: vector?(t) && pth-cmd-point(c t.2)
+  path =: vector?(t) && if(map?(t.3) t.3 {"nodes" []})
+  hin =: pth-cmd-handle(c "in" [0 0])
+  hout =: pth-cmd-handle(c "out" [0 0])
+  n =: count(pth-nodes(path))
+  i =: get(c "index" n)
+  cond:
+    string?(t): ed-cmd-fail(s c t)
+    nil?(p): ed-cmd-fail(s c "path-add needs at [x y] (world) or local [x y]")
+    string?(p): ed-cmd-fail(s c p)
+    string?(hin): ed-cmd-fail(s c hin)
+    string?(hout): ed-cmd-fail(s c hout)
+    (not(integer?(i)) || (i < 0) || (i > n)): ed-cmd-fail(s c str("index is 0 to " n))
+    else:
+      s =: pth-write(s t.0 pth-insert(path i pth-node(p hin hout)) "Add path node" nil)
+      =>: pth-cmd-reply(s c t.0 i)
+
+defn pth-cmd-move(s c):
+  t =: pth-cmd-target(s c)
+  path =: vector?(t) && t.3
+  i =: vector?(t) && pth-cmd-node(c path)
+  n =: integer?(i) && get(pth-nodes(path) i)
+  p =: n && pth-cmd-point(c t.2)
+  hin =: n && pth-cmd-handle(c "in" pth-node-in(n))
+  hout =: n && pth-cmd-handle(c "out" pth-node-out(n))
+  cond:
+    string?(t): ed-cmd-fail(s c t)
+    not(map?(path)): ed-cmd-fail(s c str(t.0 " has no path"))
+    string?(i): ed-cmd-fail(s c i)
+    string?(p): ed-cmd-fail(s c p)
+    string?(hin): ed-cmd-fail(s c hin)
+    string?(hout): ed-cmd-fail(s c hout)
+    (nil?(p) && not(contains?(c "in")) && not(contains?(c "out"))): ed-cmd-fail(s c "path-move needs at, local, in or out")
+    else:
+      s =: pth-write(s t.0 pth-set-node(path i pth-node((p || pth-node-pos(n)) hin hout)) "Edit path" nil)
+      =>: pth-cmd-reply(s c t.0 i)
+
+defn pth-cmd-remove(s c):
+  t =: pth-cmd-target(s c)
+  path =: vector?(t) && t.3
+  i =: vector?(t) && pth-cmd-node(c path)
+  cond:
+    string?(t): ed-cmd-fail(s c t)
+    not(map?(path)): ed-cmd-fail(s c str(t.0 " has no path"))
+    string?(i): ed-cmd-fail(s c i)
+    else: pth-cmd-reply(pth-write(s t.0 pth-remove(path i) "Remove path node" nil) c t.0 nil)
+
+defn pth-cmd-close(s c):
+  t =: pth-cmd-target(s c)
+  path =: vector?(t) && t.3
+  closed =: get(c "closed" true)
+  cond:
+    string?(t): ed-cmd-fail(s c t)
+    not(map?(path)): ed-cmd-fail(s c str(t.0 " has no path"))
+    not(boolean?(closed)): ed-cmd-fail(s c "closed is true or false")
+    (closed && (count(pth-nodes(path)) < 3)): ed-cmd-fail(s c "a closed path needs 3 nodes or more")
+    else: pth-cmd-reply(pth-write(s t.0 pth-set-closed(path closed) "Close path" nil) c t.0 nil)
+
+defn ed-path-cmds():
+  =>: hash-map("path-add" vector(pth-cmd-add "entity") "path-move" vector(pth-cmd-move "entity") "path-remove" vector(pth-cmd-remove "entity") "path-close" vector(pth-cmd-close "entity"))
