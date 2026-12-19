@@ -53,7 +53,9 @@ events:
 A timeline track writes one `path` of the entity: `pos`, `rot`, `scale`,
 `look.<field>` or `props.<field>`. Numbers and number lists interpolate,
 colours blend, everything else steps. A key's `ease` shapes the segment that
-ends at it (any [ease](prelude/ease.md) curve, or `step`). A `look.anim`
+ends at it (any [ease](prelude/ease.md) curve, or `step`); `in` and `out`
+handles (`[dt, dv]`) on number keys make the segment a Bézier curve
+instead, for overshoots and hand-shaped motion. A `look.anim`
 track can start a frame clip, so one timeline can switch a sprite from
 `idle` to `run` and move it at the same time. The [timeline](prelude/timeline.md)
 page has the full format.
@@ -178,7 +180,8 @@ makes or changes one and writes it ([editor](editor.md#commands-for-agents-and-s
 
 ## Not yet
 
-- No curve editor with Bézier handles: eases cover most needs.
+- The Timeline panel shows no curves yet: give keys `in`/`out` handles in
+  the clip file or with the `anim-key` command.
 - No blending between clips, and one clip per entity at a time.
 - No skeletal animation.
 - Clips don't move physics bodies: animating `pos` of an entity with a body

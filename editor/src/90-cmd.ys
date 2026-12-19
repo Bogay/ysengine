@@ -603,14 +603,15 @@ defn ed-cmd-anim-set-on(s c name clip):
 
 defn ed-cmd-anim-set(s c): ed-cmd-with-clip(s c ed-cmd-anim-set-on)
 
-# One key {t v ease} on the track for path (a key there keeps its ease
-# unless ease is given).
+# One key {t v ease in out} on the track for path (a key there keeps its
+# ease and handles unless given; a null handle drops it).
 defn ed-cmd-tl-key(clip path k):
   t =: ed-tl-num(get(k "t"))
   clip =: ed-tl-set-key(clip path t ed-tl-tidy(get(k "v")))
   i =: ed-tl-track-index(clip path)
   j =: first(keep-indexed(\(when((abs((get(_2 "t" 0) - t)) < 0.0005) _1)) get(nth(ed-tl-tracks(clip) i) "keys")))
-  =>: if(contains?(k "ease") ed-tl-set-ease(clip i j get(k "ease")) clip)
+  clip =: if(contains?(k "ease") ed-tl-set-ease(clip i j get(k "ease")) clip)
+  =>: reduce(\(if(contains?(k _2) ed-tl-set-handle(_1 i j _2 get(k _2)) _1)) clip ["in" "out"])
 
 # Keys on the track for path: {"path" "t" "v" "ease"}, or {"path" "keys"
 # [{t v ease} ...]}; "add" true/false sets the track's add (alone too, on a
@@ -618,13 +619,13 @@ defn ed-cmd-tl-key(clip path k):
 # when there is none. A new key's ease is linear unless given.
 defn ed-cmd-anim-key-on(s c name clip):
   path =: ed-cmd-tl-path(get(c "path" ""))
-  ks =: if(contains?(c "keys") get(c "keys") when(contains?(c "t") vector(select-keys(c ["t" "v" "ease"]))))
+  ks =: if(contains?(c "keys") get(c "keys") when(contains?(c "t") vector(select-keys(c ["t" "v" "ease" "in" "out"]))))
   len =: get(clip "length")
   past =: when(sequential?(ks) first(filter(\(number?(len) && number?(get(_ "t")) && (get(_ "t") > len)) ks)))
   i =: ed-tl-track-index(clip path)
   cond:
     blank?(path): ed-cmd-fail(s c "anim-key needs path (pos, rot, scale, look.<field>, props.<field>)")
-    (nil?(ks) && not(contains?(c "add"))): ed-cmd-fail(s c "anim-key needs t and v, or keys [{t, v, ease}], or add")
+    (nil?(ks) && not(contains?(c "add"))): ed-cmd-fail(s c "anim-key needs t and v, or keys [{t, v, ease, in, out}], or add")
     (nil?(ks) && nil?(i)): ed-cmd-fail(s c str("no track " pr-str(path) " - give it keys first"))
     (ks && not(sequential?(ks) && every?(\(map?(_) && ed-cmd-time?(get(_ "t")) && contains?(_ "v")) ks))): ed-cmd-fail(s c "each key needs t (a number, 0 or more) and v")
     (ks && some(\(contains?(_ "ease") && not(string?(get(_ "ease")))) ks)): ed-cmd-fail(s c str("ease is one of " ed-cmd-names(ed-tl-eases())))
