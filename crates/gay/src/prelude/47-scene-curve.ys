@@ -1,0 +1,65 @@
+# ---- scene paths: an entity's path: key (45-scene.ys calls the check) ----
+#
+# A scene entity can carry a path drawn in the editor's Path tool (a
+# patrol route, a platform's track, a camera rail):
+#   - id: patrol
+#     pos: [200, 300]
+#     path: {nodes: [[0, 0], {pos: [120, 0], in: [-40, 0], out: [40, 0]}, [240, 60]], closed: false}
+# The nodes are curve-bezier-points nodes, in the entity's own space, so the
+# path moves, turns and scales with the entity and its parents. Game code
+# reads it with scene-curve, a baked curve in the world, and measures it with
+# curve-at, curve-length, curve-nearest and path-follow. 2D only for now.
+
+# Entity id's path as a baked curve in world space (its pos, rot, scale and
+# parents applied), or nil for an unknown id or an entity without a path.
+# opts: "n" points per Bezier segment (default 16; straight segments are
+# straight whatever n is).   curve-at(scene-curve(s "patrol") 50)
+defn scene-curve:
+  (s id): scene-curve(s id {})
+  (s id opts):
+    w =: scene-posed(s id)
+    path =: get(w "path")
+    when (w && map?(path)):
+      pts =: curve-bezier-points(get(path "nodes" []) hash-map("n" get(opts "n" 16) "closed" get(path "closed" false)))
+      curve-bake: mapv(\(get(scene-impl-compose-all(w hash-map("pos" _)) "pos")) pts)
+
+# What is wrong with a path: value, as strings (empty when it is right).
+# A path is {"nodes" [...] "closed" bool}; a node is [x y], or {"pos" [x y]
+# "in" [dx dy] "out" [dx dy]} with the handles optional. Fewer than two
+# nodes is fine (a path just made in the editor).
+defn scene-curve-check(path):
+  cond:
+    not(map?(path)): vector("path is not a map with nodes")
+    else:
+      nodes =: get(path "nodes" [])
+      extra =: remove(\(contains?(set(["nodes" "closed"]) _)) sort(keys(path)))
+      vec:
+        concat:
+          map(\(str("path has key " pr-str(_) ", which a path doesn't read (nodes, closed)")) extra)
+          when(not(boolean?(get(path "closed" false))) vector("path closed is not true or false"))
+          if(sequential?(nodes) keep-indexed(scene-impl-curve-node-problem nodes) vector("path nodes is not a list"))
+
+defn scene-impl-curve-xy?(v):
+  sequential?(v) && (count(v) == 2) && every?(number? v)
+
+# Node i's problem (counted from 1 in the message), or nil.
+defn scene-impl-curve-node-problem(i node):
+  where =: str("path node " inc(i))
+  cond:
+    map?(node):
+      extra =: remove(\(contains?(set(["pos" "in" "out"]) _)) sort(keys(node)))
+      cond:
+        not(scene-impl-curve-xy?(get(node "pos"))): str(where " has no pos [x y]")
+        seq(extra): str(where " has key " pr-str(first(extra)) ", which a node doesn't read (pos, in, out)")
+        not(scene-impl-curve-xy?(get(node "in" [0 0]))): str(where " has an in handle that is not [dx dy]")
+        not(scene-impl-curve-xy?(get(node "out" [0 0]))): str(where " has an out handle that is not [dx dy]")
+        else: nil
+    scene-impl-curve-xy?(node): nil
+    else: str(where " is not [x y] or a map with pos")
+
+# A scene file entity's path is right (scene-file stops on a wrong one).
+defn scene-impl-check-path-field(file e):
+  when contains?(e "path"):
+    bad =: scene-curve-check(get(e "path"))
+    when seq(bad):
+      throw: ex-info(str(scene-impl-where(file e) " has a wrong path (" apply(str interpose("; " bad)) ")") {})

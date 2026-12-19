@@ -154,3 +154,31 @@ defn curve-impl-find(ds d):
           lo
           (let [mid (quot (+ lo hi 1) 2)]
             (if (<= (ds mid) d) (recur mid hi) (recur lo (dec mid))))))
+
+# The point on a baked curve closest to p: {"pos" [x y] "d" distance along
+# the curve "gap" distance from p "angle" radians}, or nil for an empty
+# curve. With "d", curve-at(curve d) gives the same point, so a mover can
+# step onto the curve where it is nearest.
+defn curve-nearest(curve p):
+  pts =: get(curve "points")
+  ds =: get(curve "dists")
+  k =: count(pts)
+  cond:
+    (k == 0): nil
+    (k == 1): hash-map("pos" pts.0 "d" 0 "gap" v-dist(p pts.0) "angle" 0)
+    else:
+      reduce: partial(curve-impl-nearer pts ds p) nil range(k - 1)
+
+# acc, or segment i's closest point to p when that is closer (the first
+# segment wins a tie, so a point on a corner gives the smaller d).
+defn curve-impl-nearer(pts ds p acc i):
+  a =: get(pts i)
+  b =: get(pts (i + 1))
+  ab =: v-sub(b a)
+  l2 =: v-dot(ab ab)
+  t =: if(zero?(l2) 0 clamp((v-dot(v-sub(p a) ab) / l2) 0 1))
+  q =: v-lerp(a b t)
+  gap =: v-dist(p q)
+  if (nil?(acc) || (gap < get(acc "gap"))):
+    then: hash-map("pos" q "d" (get(ds i) + (t * (get(ds (i + 1)) - get(ds i)))) "gap" gap "angle" det-atan2(ab.1 ab.0))
+    else: acc

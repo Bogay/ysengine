@@ -603,6 +603,7 @@ defn scene-impl-check-bone(where e):
 
 defn scene-impl-check-looks(file anims e):
   scene-impl-check-physics-fields: file e
+  scene-impl-check-path-field: file e
   scene-impl-check-player: file anims e
   dorun: map(partial(scene-impl-check-anim file anims e) scene-impl-looks(e))
   dorun: map(partial(scene-impl-check-fx-look file e) filter(vfx-look? scene-impl-looks(e)))
