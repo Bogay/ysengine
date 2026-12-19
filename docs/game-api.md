@@ -694,7 +694,7 @@ a timer as text, steering) before you write your own:
 - [ease](prelude/ease.md): easing curves (`ease`, `ease-out-quad`, ...) and tweens kept in the state
 - [collide](prelude/collide.md): point, rect and circle overlap
 - [geom](prelude/geom.md): segments, rays and polygons: `seg-hit`, `seg-closest`, `ray-seg`, `ray-rect`, `ray-circle`, `point-in-poly?`, `poly-area`, `poly-transform`, `convex-hull`, `polys-hit?`, `polys-push`, and `v-dot`, `v-cross`, `v-rotate`
-- [curve](prelude/curve.md): Bézier and Catmull-Rom curves measured by distance (`curve-bezier-points`, `curve-catmull-points`, `curve-bake`, `curve-at`, `curve-length`); `path-follow` walks a baked curve
+- [curve](prelude/curve.md): Bézier and Catmull-Rom curves measured by distance (`curve-bezier-points`, `curve-catmull-points`, `curve-bake`, `curve-at`, `curve-length`, `curve-nearest`); `path-follow` walks a baked curve; a scene entity's `path:` is baked by `scene-curve`
 - [move](prelude/move.md): smooth followers and springs (`smooth-damp`, `spring-step`), angles (`angle-diff`, `angle-approach`, `angle-to`) and steering (`steer-seek`, `steer-arrive`, `steer-separate`, `steer-wander`, `v-steer`)
 - [noise](prelude/noise.md): smooth random values for terrain, caves, clouds and wobble (`noise1`, `noise2`, `noise3`, `noise-fbm`, `noise-grid`), the same bits on every machine
 - [rng](prelude/rng.md): `roll-int`, `roll-range`, `roll-pick`, `roll-chance?`, `roll-shuffle`, `roll-weighted`, `roll-normal`, `roll-dice`, `roll-in-circle`, `roll-in-rect`, shuffle bags (`bag-draw`, `bag-left`) and separate streams (`roll-on`)

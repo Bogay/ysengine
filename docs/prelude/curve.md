@@ -30,6 +30,10 @@ joins the end back to the start. The last point is always included.
 - `curve-at(curve d [opts])`: the point at distance `d` along a baked curve, and the
   direction it heads there: `{"pos" [x y] "angle" radians}`. `d` is clamped to the
   curve; `{"loop" true}` wraps it instead, for closed curves. `nil` for an empty curve.
+- `curve-nearest(curve [x y])`: the point on a baked curve closest to a spot:
+  `{"pos" [x y] "d" distance-along "gap" distance-from-the-spot "angle" radians}`.
+  `curve-at(curve d)` with its `d` is the same point, so a mover can step onto the
+  curve where it is nearest. `nil` for an empty curve.
 - `path-follow(pos path speed dt)` (in [tilemap](tilemap.md#following-a-path)) also takes
   a baked curve, and walks its points.
 
@@ -62,3 +66,6 @@ defn curve-lines(track):
 ```
 
 `rot` turns a rect around its centre, so the car faces the way the curve heads.
+
+A path drawn in the scene editor is an entity's `path:`, in the same node format;
+`scene-curve(s id)` bakes it in world space ([scene](scene.md#paths)).
