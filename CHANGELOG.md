@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Portals example** (`examples/games/portals`, from SSStand's #917). A 10-level first-person
+  portal puzzle built from scene files: see-through portals, momentum through the pair, cubes,
+  buttons, doors, moving platforms, turrets and hazards. Its objects are entity scripts
+  (`defscript`) with props for the Inspector, doors `listens` to their buttons, and `update` is a
+  `tick-run` pipeline.
 - **Editor: the Inspector's Script section.** Pick an entity's script from the game's `defscript`s
   (read from the code without running it); its `props::` give each prop a typed field (number with
   min/max, checkbox, entity menu, options menu) and a grey default; **Open code** shows the

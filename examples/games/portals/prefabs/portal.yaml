@@ -1,0 +1,6 @@
+# A pre-placed portal. props normal points out of the surface.
+scale: [1.1, 2, 0.1]
+look: {mesh: cylinder, color: '#35a7ff'}
+script: portal
+props: {color: blue, normal: [0, 0, 1]}
+tags: [portal]
