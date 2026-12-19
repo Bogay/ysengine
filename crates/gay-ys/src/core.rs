@@ -231,8 +231,8 @@ pub fn get3(m: &Value, k: &Value, d: Value) -> Value {
             _ => d,
         },
         Value::Str(s) => match k {
-            Value::Int(i) if *i >= 0 && s.is_ascii() => s
-                .get(*i as usize..*i as usize + 1)
+            Value::Int(i) if *i >= 0 && s.is_ascii() => usize::try_from(*i).ok()
+                .and_then(|i| s.get(i..i.checked_add(1)?))
                 .map(Value::str)
                 .unwrap_or(d),
             Value::Int(i) if *i >= 0 => s
