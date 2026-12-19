@@ -1,0 +1,79 @@
+!ys-0
+# Curves in the Timeline panel (src/45-timeline-curves.ys): the graph of a
+# number track, dragging keys and handles, Smooth and Corner, and drawing.
+
+cv-doc =::
+  entities:
+  - {id: coin, pos: [100, 50], anim: {clip: bob}, look: {rect: [10, 10], color: '#ffd23f'}}
+
+cv-bob =::
+  length: 2
+  loop: true
+  tracks:
+  - path: pos
+    add: true
+    keys: [{t: 0, v: [0, 0]}, {t: 1, v: [0, -20]}, {t: 2, v: [0, 0]}]
+  - path: look.color
+    keys: [{t: 0, v: '#ffffff'}, {t: 1, v: '#ff0000'}]
+
+cv-listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}, tl-list: {entries: [{name: bob.yaml, dir: false, size: 10}]}}}
+
+cv-s0 =: test-update(test-init(1) cv-listed)
+cv-s1 =: test-step(test-step(cv-s0.0 {"fs" {"open" {"data" cv-doc}}}) {"fs" {"tl:bob" {"data" cv-bob}}})
+cv-sel =: test-step(assoc(cv-s1 "sel" "coin") {})
+cv-r =: get(ed-lay(cv-sel) "tl")
+cv-g =: ed-tlc-graph(cv-r)
+
+# Curves on, key 1 of pos picked.
+cv-on =: ed-tl-merge(cv-sel {"curves" true "ksel" {"kind" "key" "track" 0 "key" 1}})
+cv-clip =: ed-tl-clip-of(cv-on "bob")
+cv-rg =: ed-tlc-range(cv-on cv-clip first(get(cv-clip "tracks")))
+cv-pt =: \(vector(ed-tl-x(cv-r cv-clip _1) ed-tlc-y(cv-g cv-rg _2)))
+defn cv-mouse(s m down pressed more): ed-tl-mouse(s {} cv-r merge({"mouse" {"x" m.0 "y" m.1 "down" down "pressed" pressed}} more))
+defn cv-drag(s from to more):
+  s =: cv-mouse(s from true true {})
+  s =: cv-mouse(s to true false more)
+  =>: cv-mouse(s to false false {})
+defn cv-keys(s): get(first(get(ed-tl-draft(s "bob") "tracks")) "keys")
+
+# Drag key 1's y (item 1) from -20 up to about -30, and a bit later.
+cv-from =: cv-pt(1 -20)
+cv-moved =: cv-drag(cv-on cv-from vector((ed-tl-x(cv-r cv-clip 1.2) + 0.2) ed-tlc-y(cv-g cv-rg -30)) {})
+cv-k1 =: nth(cv-keys(cv-moved) 1)
+# Drag its out handle (default: a third to key 2, [1/3 [0 20/3]]) flat.
+cv-out =: cv-pt((1 + (1 / 3)) (-20 + (20 / 3)))
+cv-flat =: cv-drag(cv-on cv-out cv-pt(1.4 -20) {})
+cv-alt =: cv-drag(cv-on cv-out cv-pt(1.4 -20) {"keys" {"alt" true}})
+# Smooth and Corner on key 1 (neighbours at the same value: level).
+cv-smooth =: ed-tlc-smooth(cv-clip 0 1)
+cv-ends =: ed-tlc-smooth(cv-clip 0 0)
+cv-corner =: ed-tlc-corner(cv-smooth 0 1)
+# The colour track has no curve: the rows stay, with a hint.
+cv-color =: ed-tl-merge(cv-on {"ksel" {"kind" "track" "track" 1}})
+# Numbers (in lists too) to 2 decimals, for values from the mouse.
+defn cv-round(v):
+  cond:
+    number?(v): clojure::math/round(double((v * 100))) / 100.0
+    sequential?(v): mapv(cv-round v)
+    else: v
+defn cv-texts(s): set(keep(\(when(map?(_) get(_ "text"))) tree-seq(coll? seq test-view(s))))
+
+=>: check(
+  expect("pos curves as two lines" ed-tlc-n(first(get(cv-clip "tracks"))) 2)
+  expect("colours don't curve" ed-tlc-n(second(get(cv-clip "tracks"))) nil)
+  expect("the graph is for the picked number track" [ed-tlc-track(cv-on cv-clip) ed-tlc-track(cv-color cv-clip) ed-tlc-track(ed-tl-merge(cv-on {"curves" false}) cv-clip)] [0 nil nil])
+  truthy("the range fits the values" \((_.0 < -20) && (_.1 > 0)) cv-rg)
+  expect("a key under the mouse is hit, item 1" select-keys(ed-tlc-hit(cv-on cv-r cv-clip 0 cv-from) ["kind" "key" "c"]) {"kind" "key" "key" 1 "c" 1})
+  expect("the selected key's out handle is hit" select-keys(ed-tlc-hit(cv-on cv-r cv-clip 0 cv-out) ["kind" "side" "c"]) {"kind" "handle" "side" "out" "c" 1})
+  near("dragging a key moves it in time and item 1" cv-round([get(cv-k1 "t") second(get(cv-k1 "v"))]) [1.2 -30])
+  expect("and leaves item 0" first(get(cv-k1 "v")) 0)
+  near("dragging the out handle sets it" cv-round(get(nth(cv-keys(cv-flat) 1) "out")) [0.4 [0 0]])
+  near("and turns the in handle in line (flat)" cv-round(get(nth(cv-keys(cv-flat) 1) "in")) [-0.33 [0 0]])
+  expect("alt moves one alone" contains?(nth(cv-keys(cv-alt) 1) "in") false)
+  expect("keys stay in time order" mapv(\(get(_ "t")) cv-keys(cv-flat)) [0 1 2])
+  near("Smooth - level between equal neighbours" mapv(\(get(nth(get(first(get(cv-smooth "tracks")) "keys") 1) _)) ["in" "out"]) [[-0.333 [0 0]] [0.333 [0 0]]])
+  expect("at the first key only out" select-keys(first(get(first(get(cv-ends "tracks")) "keys")) ["in" "out"]) {"out" [0.333 [0 0]]})
+  expect("Corner drops them" nth(get(first(get(cv-corner "tracks")) "keys") 1) {"t" 1 "v" [0 -20]})
+  expect("curves check clean" tl-check(cv-smooth) [])
+  expect("the panel shows Smooth and Corner" [contains?(cv-texts(test-step(cv-on {})) "Smooth") contains?(cv-texts(test-step(cv-on {})) "Corner")] [true true])
+  expect("a non-number track shows a hint" contains?(cv-texts(test-step(cv-color {})) "Curves - pick a number track (its name or a key)") true))

@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor: timeline curves (#914, part 2).** The Timeline panel's **Curves** toggle shows the
+  picked number track as a graph (one line per item of a list value): drag keys in time and value,
+  drag the selected key's `in`/`out` handles (the other turns to stay in line; alt moves one alone),
+  and **Smooth** or **Corner** a key. `anim-scrub` takes `curves` and `path`, so a `shot` can show
+  the graph.
+
 - **Curved timeline keys (#914, part 1).** A timeline key may have Bézier handles, `in: [dt, dv]`
   and `out: [dt, dv]`, relative to the key, as path nodes do. A segment between number keys (or
   number lists, `dv` then a list) with a handle at either end follows a cubic curve in time and

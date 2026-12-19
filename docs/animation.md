@@ -127,6 +127,10 @@ timeline clip opens the panel on that clip; **New** makes one.
 - Click a key to drag it in time, give it an ease, or delete it (its
   **Del** button, or the delete key while the key is selected). **+ Event**
   adds an event at the playhead.
+- **Curves** shows a number track as a graph: drag keys up and down, and
+  drag the selected key's handles to bend the motion (an overshoot, a slow
+  start) beyond what an ease gives. **Smooth** and **Corner** set or drop a
+  key's handles.
 - **Save** writes `animations/<name>.yaml`; to make an entity play the clip,
   give it `anim: {clip: <name>}` (Rec does that for you).
 
@@ -180,8 +184,6 @@ makes or changes one and writes it ([editor](editor.md#commands-for-agents-and-s
 
 ## Not yet
 
-- The Timeline panel shows no curves yet: give keys `in`/`out` handles in
-  the clip file or with the `anim-key` command.
 - No blending between clips, and one clip per entity at a time.
 - No skeletal animation.
 - Clips don't move physics bodies: animating `pos` of an entity with a body
