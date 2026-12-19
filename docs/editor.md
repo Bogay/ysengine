@@ -575,6 +575,17 @@ The view shows the layer's grid, the cell under the mouse with the brush on
 it, the rectangle being dragged and the path. `examples/games/maze` is a scene to try
 it on: its tileset makes walls solid and mud cost 3, as the ghosts see them.
 
+A layer with `shape: isometric` or `shape: staggered` (see
+[Tilemaps](drawing.md#tilemaps)) works the same way on its diamonds: the
+mouse picks the diamond it is over, the view outlines diamonds (a dragged
+rectangle of an isometric layer is the block of cells between its corners)
+and the brush stands on the cell as the game draws it. Growing past the left
+or top edge moves the layer's `x`/`y` so the old cells stay put, and **+ / -
+top** adds or removes rows in pairs on a staggered layer, so odd rows stay
+odd. The path follows the shape's neighbours. The terrain preview around
+the brush and LDtk import are for square layers only. `examples/games/hamlet`
+has an isometric layer to try.
+
 #### Terrains
 
 A layer with a `tileset:` ([terrains](prelude/terrain.md)) keeps terrain

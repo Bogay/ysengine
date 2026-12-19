@@ -34,6 +34,19 @@ defn ed-tile-size(layer):
   z =: get(layer "size" get(layer "tile" 16))
   if number?(z): vector(z z) vec(z)
 
+# A layer's shape: "square", "isometric" or "staggered" (docs/drawing.md).
+defn ed-tile-shape(layer): get(layer "shape") || "square"
+
+# Where cells end up in the world when their indices move by d [dx dy]:
+# what the layer's x / y move by to keep them still, and what entities on
+# them move by. A staggered map moves by whole pairs of rows (d.1 even).
+defn ed-tile-cell-shift(layer d):
+  w h =: ed-tile-size(layer)
+  case ed-tile-shape(layer):
+    "isometric": vector(((d.0 - d.1) * (w / 2)) ((d.0 + d.1) * (h / 2)))
+    "staggered": vector((d.0 * w) (d.1 * (h / 2)))
+    else: vector((d.0 * w) (d.1 * h))
+
 # Rows as a grid of keys: a text row is one key per character.
 defn ed-tile-rows(layer):
   rows =: get(layer "rows" [])
@@ -54,11 +67,9 @@ defn ed-tile-text-row(row): apply(str map(fn([k] or(k " ")) row))
 defn ed-tile-cols(grid): reduce(max 0 map(count grid))
 
 # The cell [cx cy] under game point g.
+# A diamond layer's cell is the diamond the point is in.
 defn ed-tile-cell(layer g):
-  sz =: ed-tile-size(layer)
-  x0 =: get(layer "x" 0)
-  y0 =: get(layer "y" 0)
-  =>: vector(int(clojure::math/floor((g.0 - x0) / sz.0)) int(clojure::math/floor((g.1 - y0) / sz.1)))
+  world-to-cell: g.0 g.1 ed-tile-size(layer) assoc(layer "shape" ed-tile-shape(layer))
 
 # The key that draws nothing: a legend key for null, else " " (for text
 # rows) or null (for list rows), which ed-tile-with-empty puts in the legend.
@@ -139,7 +150,8 @@ defn ed-tile-grow(layer cells):
   rows =: count(grid)
   cs =: filter(partial(ed-tile-reach? cols rows) cells)
   left =: max(0 (0 - reduce(min 0 map(first cs))))
-  top =: max(0 (0 - reduce(min 0 map(second cs))))
+  top0 =: max(0 (0 - reduce(min 0 map(second cs))))
+  top =: if(((ed-tile-shape(layer) == "staggered") && odd?(top0)) inc(top0) top0)
   w =: max(cols reduce(max 0 map(\(_.0 + 1) cs))) + left
   h =: max(rows reduce(max 0 map(\(_.1 + 1) cs))) + top
   if ((w == cols) && (h == rows)):
@@ -149,9 +161,9 @@ defn ed-tile-grow(layer cells):
       e =: ed-tile-empty-key(l)
       blank =: vec(repeat(w e))
       grid2 =: vec(concat(repeat(top blank) map(\(ed-tile-pad(vec(concat(repeat(left e) _)) w e)) grid) repeat(((h - top) - rows) blank)))
-      sz =: ed-tile-size(layer)
-      l =: if((left > 0) assoc(l "x" (get(layer "x" 0) - (left * sz.0))) l)
-      l =: if((top > 0) assoc(l "y" (get(layer "y" 0) - (top * sz.1))) l)
+      d =: ed-tile-cell-shift(layer vector(left top))
+      l =: if((d.0 == 0) l assoc(l "x" (get(layer "x" 0) - d.0)))
+      l =: if((d.1 == 0) l assoc(l "y" (get(layer "y" 0) - d.1)))
       =>: vector(ed-tile-put(l grid2) vector(left top))
 
 # Resize the grid to cols x rows (at least 1 x 1), at the right and bottom.
@@ -190,9 +202,12 @@ defn ed-tile-edge(layer edge n):
   e =: ed-tile-empty-key(ed-tile-with-empty(layer))
   l =: if((n > 0) ed-tile-with-empty(layer) layer)
   blank =: vec(repeat(cols e))
+  # A staggered map adds or drops rows at the top in pairs, so odd rows stay odd.
+  k =: if(((edge == "top") && (ed-tile-shape(layer) == "staggered")) 2 1)
+  n =: n * k
   grid2 =:
     case edge:
-      "top": if((n > 0) vec(cons(blank grid)) vec(rest(grid)))
+      "top": if((n > 0) vec(concat(repeat(n blank) grid)) vec(drop(k grid)))
       "bottom": if((n > 0) conj(grid blank) vec(butlast(grid)))
       "left": mapv(\(if((n > 0) vec(cons(e _)) vec(rest(_)))) grid)
       else: mapv(\(if((n > 0) conj(ed-tile-pad(_ cols e) e) vec(take(max(0 (cols - 1)) _)))) grid)
@@ -211,7 +226,7 @@ defn ed-tile-shift-entities(doc d):
 defn ed-tile-new-layer(doc like sheet wh):
   names =: set(map(\(get(second(_) "tilemap")) ed-tile-layers(doc)))
   lname =: first(remove(\(contains?(names _)) cons("layer" map(\(str("layer" _)) iterate(inc 2)))))
-  base =: if(like select-keys(like ["sheet" "tile" "size" "x" "y"]) hash-map("sheet" sheet "tile" 16))
+  base =: if(like select-keys(like ["sheet" "tile" "size" "x" "y" "shape"]) hash-map("sheet" sheet "tile" 16))
   l =: merge(hash-map("tilemap" lname "legend" {" " nil}) base)
   sz =: ed-tile-size(l)
   n =: \(max(1 min(ED-TILE-MAX int(clojure::math/ceil((double((_1 - _2)) / _3))))))
@@ -255,11 +270,14 @@ defn ed-tile-inside?(grid c):
   (c.0 >= 0) && (c.1 >= 0) && (c.1 < count(grid)) && (c.0 < count(nth(grid c.1)))
 
 # What stepping from cell a into cell b costs: b's cost, times the square
-# root of 2 for a diagonal step (as tilemap-path counts it).
-defn ed-tile-step-cost(grid costs ab):
+# root of 2 for a diagonal step (as tilemap-path counts it). On a
+# staggered layer (stag true) the steps between diamonds that touch at a
+# corner are the diagonal ones: along a row, or two rows up or down.
+defn ed-tile-step-cost(grid costs stag ab):
   a b =: ab
   k =: get(costs str(tile-at(grid b.0 b.1)) 1)
-  =>: if(((a.0 != b.0) && (a.1 != b.1)) (k * clojure::math/sqrt(2)) k)
+  diag =: if(stag (abs(b.1 - a.1) != 1) ((a.0 != b.0) && (a.1 != b.1)))
+  =>: if(diag (k * clojure::math/sqrt(2)) k)
 
 # The cheapest path on layer from cell `from` to cell `to`. opts: "solid"
 # (a list of values, as text, that block), "cost" ({value-text cost}, others
@@ -279,9 +297,10 @@ defn ed-tile-path(layer from to opts):
       else: nil
   pass =: fn([v] not(contains?(solid str(v))))
   cost =: fn([v] get(costs str(v) 1))
-  cells =: when(not(why) tilemap-path(grid vec(from) vec(to) pass hash-map("diagonal" boolean(get(opts "diagonal")) "cost" cost)))
+  shape =: ed-tile-shape(layer)
+  cells =: when(not(why) tilemap-path(grid vec(from) vec(to) pass hash-map("diagonal" boolean(get(opts "diagonal")) "cost" cost "shape" shape)))
   if cells:
-    then: hash-map("found" true "cells" cells "steps" (count(cells) - 1) "cost" reduce(+ 0 map(partial(ed-tile-step-cost grid costs) partition(2 1 cells))))
+    then: hash-map("found" true "cells" cells "steps" (count(cells) - 1) "cost" reduce(+ 0 map(partial(ed-tile-step-cost grid costs (shape == "staggered")) partition(2 1 cells))))
     else: hash-map("found" false "cells" nil "why" or(why "no path - the goal can't be reached from the start"))
 
 # A cost as text: whole numbers without a point, others to 2 places.
@@ -304,8 +323,7 @@ defn ed-tiles-current(s):
 defn ed-tiles-commit(s layer label key d):
   cur =: ed-tiles-current(s)
   doc =: ed-doc(s)
-  sz =: ed-tile-size(layer)
-  d2 =: vector((d.0 * sz.0) (d.1 * sz.1))
+  d2 =: ed-tile-cell-shift(layer d)
   doc2 =: ed-tile-shift-entities(assoc-in(doc ["layers" cur.0] layer) d2)
   if (doc2 == doc): s ed-edit(s doc2 label key)
 
@@ -626,6 +644,32 @@ defn ed-tiles-screen-rect(s r layer a b):
   q =: ed-from-game(s r vector((x0 + ((max(a.0 b.0) + 1) * sz.0)) (y0 + ((max(a.1 b.1) + 1) * sz.1))))
   =>: vector(p.0 p.1 (q.0 - p.0) (q.1 - p.1))
 
+# Cell c of a diamond layer as its 4 screen corners (top, right, bottom,
+# left), and the centre of any layer's cell on screen.
+defn ed-tiles-diamond(s r layer c):
+  w h =: ed-tile-size(layer)
+  p =: cell-to-world(c.0 c.1 [w h] assoc(layer "shape" ed-tile-shape(layer)))
+  mapv: \(ed-from-game(s r _)) vector(vector((p.0 + (w / 2)) p.1) vector((p.0 + w) (p.1 + (h / 2))) vector((p.0 + (w / 2)) (p.1 + h)) vector(p.0 (p.1 + (h / 2))))
+
+defn ed-tiles-centre(s r layer c):
+  ed-from-game: s r cell-center(c.0 c.1 ed-tile-size(layer) assoc(layer "shape" ed-tile-shape(layer)))
+
+defn ed-tiles-poly(pts color width):
+  vector: hash-map("polyline" pts "closed" true "color" color "width" width)
+
+# The outline of cells a to b (a rectangle of cells): a rect on a square
+# layer, the diamond-sided block on an isometric one, each cell's diamond
+# on a staggered one (up to 200 of them).
+defn ed-tiles-cells-outline(s r layer a b color width):
+  lo =: vector(min(a.0 b.0) min(a.1 b.1))
+  hi =: vector(max(a.0 b.0) max(a.1 b.1))
+  case ed-tile-shape(layer):
+    "isometric":
+      pts =: vector(ed-tiles-diamond(s r layer lo).0 ed-tiles-diamond(s r layer vector(hi.0 lo.1)).1 ed-tiles-diamond(s r layer hi).2 ed-tiles-diamond(s r layer vector(lo.0 hi.1)).3)
+      ed-tiles-poly: pts color width
+    "staggered": vec(mapcat(\(ed-tiles-poly(ed-tiles-diamond(s r layer _) color width)) take(200 ed-tile-rect-cells(lo hi))))
+    else: ed-tiles-outline(ed-tiles-screen-rect(s r layer lo hi) color width)
+
 defn ed-tiles-outline(rc color width):
   x =: rc.0
   y =: rc.1
@@ -638,6 +682,26 @@ defn ed-tiles-outline(rc color width):
     hash-map("line" [x y2 x y] "color" color "width" width))
 
 defn ed-tiles-grid-lines(s r layer):
+  case ed-tile-shape(layer):
+    "square": ed-tiles-square-lines(s r layer)
+    "isometric": ed-tiles-iso-lines(s r layer)
+    else: ed-tiles-cells-outline(s r layer [0 0] vector((ed-tile-cols(ed-tile-rows(layer)) - 1) (count(ed-tile-rows(layer)) - 1)) "#ffffff30" 1)
+
+# An isometric layer's grid: a line along each column and row boundary
+# (grid-to-world), then its outline.
+defn ed-tiles-iso-lines(s r layer):
+  grid =: ed-tile-rows(layer)
+  cols =: ed-tile-cols(grid)
+  rows =: count(grid)
+  at =: \(ed-from-game(s r grid-to-world(_1 _2 ed-tile-size(layer) assoc(layer "shape" "isometric"))))
+  ln =: \(hash-map("line" vec(concat(_1 _2)) "color" "#ffffff18" "width" 1))
+  lines =:
+    if ((cols + rows) <= 200):
+      then: concat(map(\(ln(at(_ 0) at(_ rows))) range(1 cols)) map(\(ln(at(0 _) at(cols _))) range(1 rows)))
+      else: vector()
+  =>: vec(concat(lines ed-tiles-cells-outline(s r layer [0 0] vector((cols - 1) (rows - 1)) "#ffffff60" 1)))
+
+defn ed-tiles-square-lines(s r layer):
   grid =: ed-tile-rows(layer)
   cols =: ed-tile-cols(grid)
   rows =: count(grid)
@@ -666,14 +730,25 @@ defn ed-tiles-overlay(s r):
       on =: inside || grows
       cell =: if(on ed-tiles-screen-rect(s r layer hover hover) nil)
       look =: ed-terrain-look(s layer)
-      around =: if((inside && v && not(from)) ed-tiles-terrain-preview(s r look hover v) [])
-      brush =: if((cell && v && not(from) && empty?(around)) vector(assoc(ed-tiles-swatch(look v cell.0 cell.1 cell.2) "color" "#ffffffa0")) around)
-      box =: if(cell ed-tiles-outline(cell "#ffd23d" 2) [])
-      fill =: if((from && hover) ed-tiles-outline(ed-tiles-screen-rect(s r layer from hover) if(v "#5fd3ff" "#ff6b8a") 2) [])
+      square =: ed-tile-shape(layer) == "square"
+      around =: if((inside && v && not(from) && square) ed-tiles-terrain-preview(s r look hover v) [])
+      brush =: if((cell && v && not(from) && empty?(around)) vector(ed-tiles-brush(s r look v hover cell)) around)
+      box =: if(cell ed-tiles-cells-outline(s r layer hover hover "#ffd23d" 2) [])
+      fill =: if((from && hover) ed-tiles-cells-outline(s r layer from hover if(v "#5fd3ff" "#ff6b8a") 2) [])
       path =: ed-tiles-path-view(s r layer)
       hidden =: ed-tiles-hidden-view(s r look)
       =>: vector(hash-map("group" vec(concat(hidden ed-tiles-grid-lines(s r layer) path brush box fill)) "clip" r))
     else: vector()
+
+# The brush under the mouse: value v drawn on cell c (screen box cell), as
+# the layer draws it (a diamond layer's tile stands on the cell's diamond).
+defn ed-tiles-brush(s r look v c cell):
+  sw =: ed-tiles-swatch(look v cell.0 cell.1 cell.2)
+  if (ed-tile-shape(look) == "square"):
+    then: assoc(sw "color" "#ffffffa0")
+    else:
+      p =: ed-from-game(s r cell-to-world(c.0 c.1 ed-tile-size(look) assoc(look "shape" ed-tile-shape(look))))
+      assoc: sw "color" "#ffffffa0" "shape" ed-tile-shape(look) "x" p.0 "y" p.1 "size" vector(cell.2 cell.3)
 
 # A layer with "hidden": true draws nothing in the game (scene-draw), so
 # while it is the Tiles tool's layer it is drawn here, dimmed, over the view.
@@ -695,12 +770,12 @@ defn ed-tiles-hidden-view(s r look):
 defn ed-tiles-path-view(s r layer):
   p =: get(ed-tiles-st(s) "path")
   res =: ed-tiles-path-now(s)
-  centre =: fn([c] (let [rc (ed-tiles-screen-rect s r layer c c)] [(+ (rc 0) (/ (rc 2) 2)) (+ (rc 1) (/ (rc 3) 2))]))
+  centre =: partial(ed-tiles-centre s r layer)
   pts =: mapv(centre get(res "cells" []))
   dot =: max(2 (ed-tiles-screen-rect(s r layer [0 0] [0 0]).2 / 8))
   line =: mapv(fn([ab] hash-map("line" vec(concat(first(ab) second(ab))) "color" "#7dffa0" "width" 3)) partition(2 1 pts))
   dots =: if(seq(pts) vector(hash-map("circles" vec(mapcat(\(vector(_.0 _.1 dot)) pts)) "color" "#7dffa0")) [])
-  mark =: fn([c color] if(c ed-tiles-outline(ed-tiles-screen-rect(s r layer c c) color 3) []))
+  mark =: fn([c color] if(c ed-tiles-cells-outline(s r layer c c color 3) []))
   bad =: res && not(get(res "found"))
   =>: vec(concat(line dots mark(get(p "from") "#5fff8a") mark(get(p "to") if(bad "#ff4d6d" "#ff8a5f"))))
 
