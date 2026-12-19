@@ -785,7 +785,7 @@ function resolve(ref) {
   }
   if (ref.startsWith('url:')) {
     let url;
-    try { url = new URL(ref.slice(4), location.href); } catch { return null; }
+    try { url = new URL(ref.slice(4), document.baseURI); } catch { return null; }
     if (!/^https?:$/.test(url.protocol)) return null;
     if (!url.pathname.endsWith('/')) url.pathname += '/';
     const title = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() ?? url.host);
@@ -978,7 +978,7 @@ function setMode(m) {
       sceneFrame = document.createElement('iframe');
       sceneFrame.title = 'Scene editor';
       sceneFrame.allow = 'clipboard-read; clipboard-write; fullscreen';
-      sceneFrame.src = new URL(`edit.html?studio#${encodeURIComponent(project.spec.name)}`, location.href).href;
+      sceneFrame.src = new URL(`edit.html?studio#${encodeURIComponent(project.spec.name)}`, document.baseURI).href;
       sceneFrame.onload = focusScene;
       $('scene').append(sceneFrame);
     }

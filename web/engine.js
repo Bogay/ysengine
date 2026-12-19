@@ -1334,8 +1334,8 @@ export class Game {
       else if ('secret' in fx) this.secretEffect(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
       else if ('pack-forget' in fx) { if (!this.headless) this.keptGames.forget(fx['pack-forget']); }
-      // A hosted game's messages to its host (web/host.js); on its own, none.
-      else if ('to-host' in fx) { if (this.headless && what === 'update') (this.toHost ??= []).push(fx['to-host']); }
+      // A hosted game's messages to its host (web/host.js), else to a page that listens (the studio's onToHost).
+      else if ('to-host' in fx) { if (what === 'update') { if (this.headless) (this.toHost ??= []).push(fx['to-host']); else this.onToHost?.(fx['to-host']); } }
       else this.effect(fx);
     }
   }
@@ -1439,6 +1439,9 @@ export class Game {
   command(c) {
     return new Promise((resolve) => { this.cmds.push({ c, resolve }); });
   }
+
+  /** A message from the page (the studio, web/edit.js) in the next update's input.from-host. */
+  toPage(msg) { (this.pageInbox ??= []).push(msg); }
 
   effect(fx) {
     if ('log' in fx) this.log(typeof fx.log === 'string' ? fx.log : JSON.stringify(fx.log));
@@ -2074,6 +2077,7 @@ export class Game {
       this.sceneEditPending = null;
       await this.noteParticleEdit(input['scene-edit']);
     }
+    if (this.pageInbox?.length) { input['from-host'] = this.pageInbox; this.pageInbox = []; }
     if (this.cmds.length && !this.cmdSent) {
       input.cmd = this.cmds[0].c;
       this.cmdSent = true;
@@ -3057,7 +3061,7 @@ export class Game {
         }
         if (steps === MAX_CATCH_UP) acc = 0;   // falling behind: drop time rather than spiral
         if (steps) this.render();
-      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || (this.cmds.length && !this.cmdSent) || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()) || this.againDue(now) || this.timerDue(now))) {
+      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || (this.cmds.length && !this.cmdSent) || this.pageInbox?.length || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()) || this.againDue(now) || this.timerDue(now))) {
         // update-again (at most about 60 a second in a row) and wake-in say why in input.woke.
         const again = this.againDue(now), timer = this.timerDue(now);
         this.woke = again ? 'again' : timer ? 'timer' : null;

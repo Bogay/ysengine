@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GAY Engine editor</title>
+<title>GAY Engine studio</title>
 <style>
 :root { color-scheme: dark; --bg: #0b0c10; --fg: #d8dce6; --dim: #8a91a3; --err: #ff8a8a; }
 html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
@@ -12,12 +12,12 @@ canvas { background: #000; outline: none; }
 #bar { align-self: stretch; display: flex; gap: 12px; align-items: center; padding: 4px 10px; min-height: 26px; }
 #status { color: var(--dim); flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #status.err { color: var(--err); white-space: pre-wrap; font-family: ui-monospace, Menlo, Consolas, monospace; }
-#download { display: none; background: #262b3a; color: var(--fg); border: 1px solid #3a4157; border-radius: 4px; padding: 2px 10px; font: inherit; cursor: pointer; }
+#bar a { color: var(--dim); white-space: nowrap; }
 </style>
 </head>
 <body>
 <canvas id="screen" tabindex="0" width="1200" height="720"></canvas>
-<div id="bar"><span id="status">loading…</span><button id="download" title="Download the scene files saved in this tab">Download saved files</button></div>
+<div id="bar"><span id="status">loading…</span><a id="classic" href="index.html" title="The studio as it was (CodeMirror), for one more release">classic studio</a></div>
 <script type="module" src="edit.js"></script>
 </body>
 </html>

@@ -333,7 +333,9 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-secrets", node(&["web/secrets.e2e.mjs"]));
     // The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
     s.run("web-render", node(&["web/render.e2e.mjs"]));
-    // The studio (web/index.html): game list, edits kept in the page and sent to the running game.
+    // The studio (web/edit.html): the Games dialog, copies and zips.
+    s.run("web-edit", node(&["web/edit.e2e.mjs"]));
+    // The classic studio (web/index.html): game list, edits kept in the page and sent to the running game.
     s.run("web-studio", node(&["web/studio.e2e.mjs"]));
     // Hosted games: files in memory, the time limit and game-relative folders.
     s.run("web-host", node(&["web/host.e2e.mjs"]));

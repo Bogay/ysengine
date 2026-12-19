@@ -31,15 +31,34 @@ the same for a `examples/games/<name>/` that isn't there yet.
 python3 web/serve.py   # then open http://localhost:8000/web/edit.html#tumble
 ```
 
-`web/edit.html#<game>` runs the same editor on `examples/games/<game>/`: the editor in
-one worker, the game in a second (see [host](prelude/host.md)). Under
-`serve.py`, Save writes the game's scene files through its `/fs/` endpoints.
-On a static host (`web/build-artifact.sh` puts `edit.html` in the bundle) the
-saves stay in the tab, and **Download saved files** keeps them. Games that use
+`web/edit.html#<game>` is the browser studio: the same editor, as a whole page, on
+`examples/games/<game>/`, the editor in one ysc instance and the game in a second (see
+[host](prelude/host.md)), with every tool, the Code tool, Console and Log included. Under
+`serve.py`, Save writes the game's files through its `/fs/` endpoints. On a static host
+(the website's `/repl/`, which `web/build-artifact.sh --site` makes with `edit.html` as its
+`index.html`) saves stay in the browser (IndexedDB), and come back after a reload.
+
+The toolbar's **Games** button (only in the studio) opens a dialog with the games the site
+has (`games.json`) and your copies of them:
+- **Open** (or a double click) opens the chosen game in place of this one: the page
+  reloads with `#<name>`, `#copy/<id>` or `#url:<folder URL>`. With unsaved changes it
+  asks you to save first.
+- **Make a copy** keeps a copy of the open game, with its saved edits, in this browser,
+  and opens it. A copy runs on its game's folder with edits of its own.
+- **Open URL** opens any game folder served with `files.json` or `sources.json`
+  (another site must allow it: CORS).
+- **Download zip** downloads the open game's files, with its saved edits, as a zip.
+  **Open zip...** opens a zip, `.gay` or `.tgz` of a game's folder as a copy of its own.
+- **Remove copy** forgets the chosen copy and its edits.
+
+The editor asks the page for these with `to-host` messages (`{"studio" "open" "ref"
+..}`, `"copy"`, `"remove-copy"`, `"download-zip"`, `"open-zip"`), and the page answers in
+`input.from-host` (`{"studio" "note" "text" ..}`, `{"studio" "copies" ..}`): see
+`editor/src/27-studio.ys` and `web/edit.js`. `env.edit.studio` has the list. Games that use
 physics need `scripts/build-web.sh physics`, and 3D games and shaders need the
 wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as they do on the other pages.
 
-The browser studio (`web/index.html`) has the same editor as its **Scene** mode, on the
+The classic studio (`web/index.html`) has the same editor as its **Scene** mode, on the
 studio's own copy of the files: it sees the code editor's edits, and its saves stay in the
 browser with them (see [web/README.md](../web/README.md)). There `env.edit.embedded` is true,
 and the editor leaves out its Code tool. A page sends the editor

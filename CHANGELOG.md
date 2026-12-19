@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The browser studio is the scene editor (studio PR 6).** `web/edit.html` (the website's
+  `/repl/`) is the studio now: the YS scene editor as a whole page, with its Code tool (tabs, any
+  text file, syntax colours), Console and Log, and a toolbar **Games** dialog that opens the other
+  games, your copies of them (kept in the browser), a folder by URL or a zip, and downloads the open
+  game as a zip. The CodeMirror studio stays one release as the classic studio (`web/index.html`,
+  `/repl/classic/`). The page and the editor talk with `to-host` / `input.from-host`, as a hosted
+  game and its host do.
+
 - **Mesh shaders read images by name (#922, toon gap 1).** `image("name" uv)` now works in a
   `defshader` drawn on a `mesh`, `billboard`, `meshes`, `billboards` or `ribbon`, as it does in
   2D shapes and posts: an asset, a canvas or a group drawn `into` the name. A toon ramp, a matcap

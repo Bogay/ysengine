@@ -1,0 +1,65 @@
+!ys-0
+# The browser studio's Games dialog (src/27-studio.ys).
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+info =::
+  ref: pong
+  title: Pong
+  kind: game
+  saves: browser
+  games:
+  - {name: pong, title: Pong, about: Two paddles}
+  - {name: snake, title: Snake, about: ''}
+  copies:
+  - {id: my-pong, title: My pong, from: pong, zip: null}
+  - {id: jam, title: Jam, from: '', zip: jam.zip}
+
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: assoc(test-step(s1 {"fs" {"open" {"data" doc}}}) "studio" info)
+dirty =: ed-edit(s2 assoc(ed-doc(s2) "entities" []) "clear" nil)
+
+defn ev(id type value): hash-map("events" vector(hash-map("id" id "type" type "value" value)) "values" hash-map())
+defn click(id): ev(id "click" true)
+
+items =: ed-studio-items(info "")
+opened =: ed-studio-take(s2 click("studio-btn"))
+d =: opened.0
+pick =: ed-studio-take(d ev("studio/list" "change" ["snake"]))
+go =: ed-studio-take(pick.0 ev("studio" "choose" 0))
+here =: ed-studio-take(d ev("studio" "choose" 0))
+act =: ed-studio-take(d ev("studio/list" "activate" "copy/jam"))
+held =: ed-studio-take(assoc(dirty "studio-open" true "studio-pick" "snake") ev("studio" "choose" 0))
+zip =: ed-studio-take(assoc(dirty "studio-open" true) click("studio/zip"))
+url =: ed-studio-take(assoc(d "studio-url" " https://x.test/g/ ") click("studio/open-url"))
+copy =: ed-studio-take(assoc(d "studio-copy-name" "Mine") click("studio/copy"))
+rm =: ed-studio-take(assoc(d "studio-pick" "copy/my-pong") click("studio/remove"))
+shut =: ed-studio-take(d ev("studio" "cancel" true))
+zipped =: "pong.zip: 3 files, 2 KB"
+note =: ed-studio-answers(d {"from-host" [{"studio" "note" "text" zipped}]})
+gone =: ed-studio-answers(d {"from-host" [{"studio" "copies" "copies" [] "text" "removed Jam"}]})
+
+=>: check(
+  expect("copies come first, then the games" map(\(get(_ "id")) items) ["copy/my-pong" "copy/jam" "pong" "snake"])
+  expect("the game open now says so" get(nth(items 2) "label") "Pong - Two paddles   (open)")
+  expect("a zip's copy says where it came from" get(nth(items 1) "label") "Copy - Jam (from jam.zip)")
+  expect("the filter matches titles and about" map(\(get(_ "id")) ed-studio-items(info "PADDLE")) ["pong"])
+  expect("outside the studio there is no button" ed-studio-take(dissoc(s2 "studio") click("studio-btn")) [dissoc(s2 "studio") []])
+  expect("the button opens the dialog on this game" [get(d "studio-open") get(d "studio-pick")] [true "pong"])
+  expect("open asks the page for the chosen game" go.1 [{"to-host" {"studio" "open" "ref" "snake"}}])
+  expect("the game open now just closes it" [get(here.0 "studio-open") here.1] [nil []])
+  expect("a double click opens" act.1 [{"to-host" {"studio" "open" "ref" "copy/jam"}}])
+  expect("unsaved changes hold it back" [held.1 get(held.0 "studio-note")] [[] ED-STUDIO-UNSAVED])
+  expect("a zip downloads even so" zip.1 [{"to-host" {"studio" "download-zip"}}])
+  expect("a URL opens as url:" url.1 [{"to-host" {"studio" "open" "ref" "url:https://x.test/g/"}}])
+  expect("a copy takes its name" copy.1 [{"to-host" {"studio" "copy" "title" "Mine"}}])
+  expect("remove names the copy" rm.1 [{"to-host" {"studio" "remove-copy" "id" "my-pong"}}])
+  expect("escape closes it" get(shut.0 "studio-open") nil)
+  expect("the page's note shows" [get(note "studio-note") get(note "msg")] [zipped zipped])
+  expect("the copies follow a removal" get-in(gone ["studio" "copies"]) [])
+  )
