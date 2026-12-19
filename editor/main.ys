@@ -89,7 +89,7 @@ defn init(env):
   app =: get-in(env ["edit" "server-app"])
   cond:
     app: ed-server-app-init(s get(app "main" "main.ys") prefs)
-    get(env "edit"): apply(fx s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") ed-tl-list() ed-ts-list() ed-lang-list() fs-list("fx-plist" "particles") fs-list("fx-vlist" "vfx") host-open(GAME ".") ed-watch() ed-input-read("input-file") concat(ed-ui-zoom-fx(prefs) ed-cjk-fx(prefs)))
+    get(env "edit"): apply(fx s fs-list("root") fs-list("scenes" "scenes") fs-list("prefabs" "prefabs") ed-tl-list() ed-ts-list() ed-lang-list() fs-list("fx-plist" "particles") fs-list("fx-vlist" "vfx") ed-scripts-ask() host-open(GAME ".") ed-watch() ed-input-read("input-file") concat(ed-ui-zoom-fx(prefs) ed-cjk-fx(prefs)))
     else: apply(fx merge(s {"msg" "preview - no folder or game here (not under gay edit)" "preview" true}) concat(ed-ui-zoom-fx(prefs) ed-cjk-fx(prefs)))
 
 # A gay-server app (an app.yaml in the folder, docs/server.md): no game to
@@ -204,6 +204,8 @@ defn ed-field-edits(s ui id doc):
   s =: if(ui-changed?(ui "f-tags") assoc(s "tags-draft" ui-value(ui "f-tags" "")) s)
   s =: ed-reset-edits(s ui id)
   s =: ed-prop-edits(s ui id)
+  # The Script section and Listens (32-script.ys).
+  s =: ed-script-edits(s ui id)
   s =: if(ui-changed?(ui "f-id") assoc(s "id-draft" ui-value(ui "f-id" "")) s)
   =>: if(ui-submitted?(ui "f-id") ed-rename-sel(s ui-value(ui "f-id" "")) s)
 
@@ -255,8 +257,8 @@ defn ed-reset-edits(s ui id):
 defn ed-prop-edits(s ui id):
   sc =: s.scene
   e =: ed-entity(sc ed-doc(s) id)
-  props =: e && get(ed-merged(get(s "prefabs" {}) e) "props")
-  ks =: if(map?(props) keys(props) [])
+  # The script's schema props too, set or not (32-script.ys).
+  ks =: if(e ed-script-prop-keys(s ed-merged(get(s "prefabs" {}) e)) [])
   d =: ed-prop-drafts(s)
   d =: if(seq(d) d hash-map("id" id))
   d =: reduce(\(if(ui-changed?(ui str("p-val/" _2)) assoc-in(_1 ["vals" _2] ui-value(ui str("p-val/" _2) "")) _1)) d ks)
@@ -435,6 +437,9 @@ defn update(s in):
   h0 =: s.hist
   # While playing, the inspector is read only: it shows the game (35-live.ys).
   s =: assoc(if((s.mode == "play") s ed-inspector-edits(s ui)) "ui" ui)
+  # Requests an inspector button made (Check scripts, Open code).
+  ifx =: vec(get(s "fx-out" []))
+  s =: dissoc(s "fx-out")
   # While the close dialog is up, it takes the keys and the mouse.
   asking =: get(s "closing")
   # A key the Input tool takes for a binding (56-input.ys) doesn't also reach
@@ -476,7 +481,7 @@ defn update(s in):
   s =: live.0
   sync =: ed-sync(s shown)
   isync =: ed-input-sync(s in0 boolean(seq(sync)))
-  out =: vec(concat(a.1 b.1 d.1 e.1 t.1 q.1 c.1 v.1 w.1 x.1 pu.1 k.1 live.1 sync isync ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
+  out =: vec(concat(a.1 b.1 d.1 e.1 t.1 q.1 ifx c.1 v.1 w.1 x.1 pu.1 k.1 live.1 sync isync ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
   # Settings kept in the prefs (snap, the 3D snap steps) save when they
   # change, whichever panel or command changed them.
   out =: vec(concat(out ed-prefs-save-fx(prefs0 ed-prefs(s) out)))

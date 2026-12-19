@@ -151,6 +151,8 @@ struct FileInfo {
     /// file (offset to line and column), for lint.yaml's custom rules.
     clj: String,
     places: HashMap<usize, (u32, u32)>,
+    /// Its `defscript`s, for the `scripts` op (code/defscript.rs).
+    scripts: Vec<Json>,
 }
 
 // ---- reading one file
@@ -1314,11 +1316,14 @@ pub enum CodeError {
 ///   out by [`crate::format::format`] (`gay fmt`); an error when it
 ///   can't be checked (a syntax error) or would change the code
 /// - `prelude` → `{"text" prelude}` (what `prelude.ys` lines refer to)
+/// - `scripts` → `{"scripts" {name {file line props emits listens hooks}}}`:
+///   the game's `defscript`s, read without running it
 pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Result<Json, CodeError> {
     let op = req.get("op").and_then(Json::as_str).unwrap_or("lint");
     let s = |k: &str| req.get(k).and_then(Json::as_str);
     match op {
         "prelude" => Ok(json!({ "text": prelude })),
+        "scripts" => Ok(defscript::scripts(sources, prelude)),
         "rules" => Ok(crate::rules::rules_json()),
         "format" => {
             let text = s("text").unwrap_or("");

@@ -1,0 +1,390 @@
+!ys-0
+
+# The inspector's Script section: an entity's script (docs/prelude/script.md),
+# its props by the script's schema, who it listens to and who listens to
+# it. The scripts are the game's defscripts, read from its code without
+# running it (an fs "code" request, op "scripts": crates/gay-ys-host/src/code/defscript.rs),
+# asked when the editor opens and when a .ys file changes. The schema is
+# read only here; Open code goes to the defscript to change it.
+#
+# State: s.scripts ({name {"file" "line" "props" "emits" "listens" "hooks"}},
+# nil before the first answer), s.listen-draft ({"id" "from" "ev"}: the new
+# Listens row being filled in), s.script-check (true while Check scripts
+# waits for the fresh table).
+
+defn ed-scripts-ask(): ed-ci-req("scripts" "scripts" {})
+
+# The answer to ed-scripts-ask: the table, and after Check scripts the
+# scene's problems in the status line. Returns s.
+defn ed-script-answers(s in):
+  cond:
+    fs-error(in "scripts"): merge(s {"script-check" nil "msg" str("scripts not read - " fs-error(in "scripts"))})
+    fs-answer(in "scripts"):
+      s =: assoc(s "scripts" get(fs-answer(in "scripts") "scripts" {}))
+      =>: if(get(s "script-check") ed-script-check-msg(dissoc(s "script-check")) s)
+    else: s
+
+defn ed-script-check-msg(s):
+  ps =: ed-scripts-problems(s)
+  assoc s "msg":
+    if empty?(ps):
+      then: str("scripts ok - " count(keys(get(s "scripts" {}))) " defined")
+      else: str(count(ps) " script problem" if((count(ps) == 1) "" "s") " - " first(ps))
+
+defn ed-script-table(s): get(s "scripts" {})
+
+# The script spec of name, or nil.
+defn ed-script-spec(s name): when(name get(ed-script-table(s) name))
+
+defn ed-script-names(s): vec(sort(keys(ed-script-table(s))))
+
+# The merged entity (its prefab under it) of id.
+defn ed-script-ent(s id):
+  e =: ed-entity(s.scene ed-doc(s) id)
+  when e: ed-merged(get(s "prefabs" {}) e)
+
+# Every [id merged-entity] of the open scene.
+defn ed-script-ents(s):
+  pf =: get(s "prefabs" {})
+  mapv: \(vector(first(_) ed-merged(pf second(_)))) ed-entries(s.scene ed-doc(s))
+
+# The nearest entity called name seen from id, as scripts-step finds it:
+# id's child "<id>/<name>", a sibling in the same prefab instance, then the
+# plain name.
+defn ed-script-nearest(ids id name):
+  parts =: clojure::string/split(str(id) /\//)
+  prefixes =: map(\(clojure::string/join("/" take(_ parts))) range(count(parts) 0 -1))
+  found =: first(filter(\(contains?(ids _)) map(\(str(_ "/" name)) prefixes)))
+  =>: found || name
+
+defn ed-script-list(v): cond(nil?(v) [] sequential?(v) vec(v) :else vector(v))
+
+defn ed-script-from(spec): if(map?(spec) get(spec "from") spec)
+
+# The entity's listens with its script's default: {event [spec ...]}.
+defn ed-script-listens(s m):
+  dflt =: get(ed-script-spec(s get(m "script")) "listens")
+  own =: get(m "listens")
+  =>: merge-with(ed-script-union if(map?(dflt) dflt {}) if(map?(own) own {}))
+
+defn ed-script-union(a b): vec(distinct(concat(ed-script-list(a) ed-script-list(b))))
+
+# ---- problems ----
+
+# What is wrong with one entity's script, props and listens, as strings.
+defn ed-script-problems(s id m):
+  name =: get(m "script")
+  spec =: ed-script-spec(s name)
+  ents =: ed-script-ents(s)
+  ids =: set(map(first ents))
+  missing =: when((name && get(s "scripts") && nil?(spec)) str(id " - script " pr-str(name) " isn't defined (no defscript " name " in the code)"))
+  props =: when(spec keep(partial(ed-script-prop-problem id ids get(m "props" {})) get(spec "props" {})))
+  hooks =: set(get(spec "hooks" []))
+  listens =: mapcat(partial(ed-script-listen-problems s id ids ents spec hooks) ed-script-listens(s m))
+  =>: vec(remove(nil? concat(vector(missing) props listens)))
+
+defn ed-script-prop-problem(id ids props kv):
+  k =: first(kv)
+  t =: second(kv)
+  v =: get(props k)
+  ty =: get(t "type")
+  bad =:
+    cond:
+      nil?(v): false
+      get(t "options"): not(some(\(_ == v) get(t "options")))
+      ((ty == "number") || (ty == "float")): not(number?(v))
+      (ty == "int"): not(integer?(v))
+      (ty == "bool"): not(boolean?(v))
+      (ty == "string"): not(string?(v))
+      (ty == "entity"): not((string?(v) && contains?(ids v)))
+      else: false
+  when bad: str(id " - prop " k " is " pr-str(v) ", not " if(get(t "options") str("one of " pr-str(get(t "options"))) if((ty == "entity") "an entity in this scene" str("a " ty))))
+
+defn ed-script-listen-problems(s id ids ents spec hooks kv):
+  ev =: first(kv)
+  =>: mapcat(partial(ed-script-listen-problem s id ids ents spec hooks ev) ed-script-list(second(kv)))
+
+defn ed-script-listen-problem(s id ids ents spec hooks ev x):
+  from =: ed-script-from(x)
+  hook =: if(map?(x) get(x "as" ev) ev)
+  near =: ed-script-nearest(ids id from)
+  sender =: when(contains?(ids near) get(into({} ents) near))
+  emits =: sender && get(ed-script-spec(s get(sender "script")) "emits")
+  emits =: if(map?(emits) vec(keys(emits)) emits)
+  vec:
+    remove nil?:
+      vector:
+        when((spec && not(contains?(hooks str("on-" hook)))) str(id " - listens to " ev " but its script has no on-" hook " hook"))
+        when((not(contains?(set(["all" ".." "*"]) from)) && nil?(sender)) str(id " - listens to " pr-str(from) " for " ev ", which isn't in this scene"))
+        when((emits && not(some(\(_ == ev) emits))) str(id " - " near " doesn't emit " ev " (its script emits " clojure::string/join(", " emits) ")"))
+
+# Every scripted entity's problems in the open scene.
+defn ed-scripts-problems(s):
+  vec: mapcat(\(ed-script-problems(s first(_) second(_))) ed-script-ents(s))
+
+# Who listens to id: ["lamp1 (opened)" ...], from their own listens and
+# their scripts' defaults.
+defn ed-script-heard-by(s id):
+  ents =: ed-script-ents(s)
+  ids =: set(map(first ents))
+  me =: get(into({} ents) id)
+  vec: mapcat(partial(ed-script-heard-from s ids id me) remove(\(first(_) == id) ents))
+
+defn ed-script-heard-from(s ids id me om):
+  oid =: first(om)
+  m =: second(om)
+  hears? =:
+    fn(x):
+      from =: ed-script-from(x)
+      =>: (from == "all") || ((from == "..") && (get(m "parent") == id)) || ((from == "*") && (get(me "parent") == oid)) || (ed-script-nearest(ids oid from) == id)
+  label =: fn([ev x] str(oid " (" ev if((map?(x) && get(x "as")) str(" as " get(x "as")) "") ")"))
+  mapcat _ ed-script-listens(s m):
+    fn(kv): map(partial(label first(kv)) filter(hears? ed-script-list(second(kv))))
+
+# ---- rows ----
+
+# The Script section's rows: the script, its buttons and its problems.
+# The props rows list the schema's first; Listens rows go after Props.
+defn ed-script-rows(s e m):
+  spec =: ed-script-spec(s get(m "script"))
+  ps =: ed-script-problems(s s.sel m)
+  vec:
+    concat:
+      vector(vector("head" "Script") vector("script"))
+      if(spec vector(vector("script-btns")) [])
+      map(\(vector("script-problem" _)) ps)
+
+# The prop keys in order: the schema's first, then the rest sorted.
+defn ed-script-prop-keys(s m):
+  schema =: get(ed-script-spec(s get(m "script")) "props" {})
+  props =: get(m "props")
+  own =: if(map?(props) sort(keys(props)) [])
+  =>: vec(distinct(concat(keys(schema) own)))
+
+defn ed-script-listen-rows(s m):
+  ls =: if(map?(get(m "listens")) get(m "listens") {})
+  own =: mapcat(\(map-indexed(partial(ed-script-listen-row first(_)) ed-script-list(second(_)))) sort-by(first ls))
+  dflt =: get(ed-script-spec(s get(m "script")) "listens")
+  dflts =: if(map?(dflt) mapcat(\(map(partial(vector "listen-default" first(_)) ed-script-list(second(_)))) sort-by(first dflt)) [])
+  heard =: ed-script-heard-by(s s.sel)
+  when (get(m "script") || seq(ls)):
+    vec:
+      concat:
+        vector(vector("head" "Listens"))
+        dflts
+        own
+        vector(vector("new-listen"))
+        if(seq(heard) vector(vector("heard-by")) [])
+
+defn ed-script-listen-row(ev i x): vector("listen" ev i x)
+
+defn ed-script-spec-text(x):
+  if map?(x): str(get(x "from") " as on-" get(x "as")) str(x)
+
+# The row kinds this file draws (30-panels.ys ed-field-row calls it).
+defn ed-script-row(ctx ui i row):
+  s =: get(ctx "s")
+  b =: get(ctx "b")
+  m =: get(ctx "m")
+  x =: b.0
+  y =: b.1 + (i * ROWH)
+  kind =: first(row)
+  cond:
+    (kind == "script"):
+      names =: ed-script-names(s)
+      cur =: get(m "script")
+      items =: vec(concat(["(none)"] names if((cur && not(some(\(_ == cur) names))) vector(cur) [])))
+      idx =: first(keep-indexed(\(when((_2 == cur) _1)) items)) || 0
+      ui =: ed-field-label(ui "Script" x y)
+      ui =: ui-dropdown(ui "f-script" ed-row(b i) items idx)
+      ui-tooltip: ui "f-script-tip" ed-row(b i) if(get(s "scripts") "The game's defscripts; scripts-step runs its hooks every tick" "The game's scripts are being read")
+    (kind == "script-btns"):
+      ui =: ui-button(ui "s-open" vector(x (y + 4) 110 28) "Open code")
+      ui =: ui-tooltip(ui "s-open-tip" vector(x (y + 4) 110 28) "Show the script's defscript in the Code tool (its props block is the schema)")
+      ui =: ui-button(ui "s-check" vector((x + 118) (y + 4) 120 28) "Check scripts")
+      ui-tooltip: ui "s-check-tip" vector((x + 118) (y + 4) 120 28) "Read the scripts again and check every entity of this scene"
+    (kind == "script-problem"):
+      # The entity's own id is the inspector's heading already.
+      text =: second(row)
+      short =: if(clojure::string/starts-with?(text str(s.sel " - ")) subs(text (count(str(s.sel)) + 3)) text)
+      ui =: ui-label(ui ed-clip(short 44) x (y + 8) {"color" "warning" "size" 13})
+      ui-tooltip: ui str("s-problem/" i) vector(x y b.2 28) short
+    (kind == "listen"):
+      ev =: second(row)
+      ui =: ui-label(ui ed-clip(ev 12) x (y + 8) {"color" DIM})
+      ui =: ui-label(ui ed-clip(ed-script-spec-text(nth(row 3)) 26) (x + LABELW) (y + 8) {"color" "text" "size" 13})
+      ed-reset: ui str("l-x/" ev "/" nth(row 2)) vector(((b.0 + b.2) - (RESETW - 4)) y (RESETW - 4) 28) "Stop listening"
+    (kind == "listen-default"):
+      ui =: ui-label(ui ed-clip(second(row) 12) x (y + 8) {"color" GREY})
+      ui =: ui-label(ui ed-clip(ed-script-spec-text(nth(row 2)) 26) (x + LABELW) (y + 8) {"color" GREY "size" 13})
+      ui-tooltip: ui str("l-dflt/" second(row) "/" pr-str(nth(row 2))) vector(x y b.2 28) "From the script's default listens (the entity's own add to it)"
+    (kind == "new-listen"): ed-script-new-listen-row(s ui b i)
+    (kind == "heard-by"):
+      ui-label: ui ed-clip(str("heard by " clojure::string/join(", " ed-script-heard-by(s s.sel))) 46) x (y + 8) {"color" DIM "size" 13}
+    else: ui
+
+# The senders the new Listens row offers: this scene's other entities,
+# then .., * and all.
+defn ed-script-senders(s):
+  vec: concat(remove(\(_ == s.sel) map(first ed-entries(s.scene ed-doc(s)))) ["..", "*", "all"])
+
+defn ed-listen-draft(s):
+  d =: get(s "listen-draft")
+  if (d && (get(d "id") == s.sel)): d hash-map("id" s.sel)
+
+# The events the new row offers for its sender: the sender script's
+# emits, else this script's on-* hooks.
+defn ed-script-events(s from):
+  ids =: set(map(first ed-entries(s.scene ed-doc(s))))
+  sender =: when(from ed-script-ent(s ed-script-nearest(ids s.sel from)))
+  emits =: sender && get(ed-script-spec(s get(sender "script")) "emits")
+  me =: ed-script-ent(s s.sel)
+  ons =: keep(\(when(clojure::string/starts-with?(_ "on-") subs(_ 3))) get(ed-script-spec(s get(me "script")) "hooks" []))
+  =>: vec(if(emits if(map?(emits) sort(keys(emits)) emits) ons))
+
+defn ed-script-new-listen-row(s ui b i):
+  y =: b.1 + (i * ROWH)
+  d =: ed-listen-draft(s)
+  senders =: ed-script-senders(s)
+  fi =: first(keep-indexed(\(when((_2 == get(d "from")) _1)) senders))
+  half =: quot((b.2 - RESETW) 2)
+  ui =: ui-dropdown(ui "l-from" vector(b.0 y (half - 4) 28) vec(cons("(sender)" senders)) if(fi (fi + 1) 0))
+  evs =: ed-script-events(s get(d "from"))
+  r =: vector((b.0 + half) y (half - 4) 28)
+  ui =:
+    if seq(evs):
+      then:
+        ei =: first(keep-indexed(\(when((_2 == get(d "ev")) _1)) evs))
+        =>: ui-dropdown(ui "l-ev" r vec(cons("(event)" evs)) if(ei (ei + 1) 0))
+      else: ui-text-field(ui "l-ev-text" r get(d "ev" "") {"placeholder" "event" "max" 40})
+  ok =: get(d "from") && not(blank?(get(d "ev" "")))
+  ui =: ui-button(ui "l-add" vector(((b.0 + b.2) - (RESETW - 4)) y (RESETW - 4) 28) "+" {"disabled" not(ok)})
+  ui-tooltip: ui "l-add-tip" vector(b.0 y b.2 28) "Listen to a sender's event - its on-EVENT hook gets it"
+
+# A schema-typed prop field, or nil when the prop has no type here (the
+# text field then). r is the field's rect, v the value (or the default).
+defn ed-script-prop-field(ui s m k r v grey):
+  t =: get(get(ed-script-spec(s get(m "script")) "props" {}) k)
+  ty =: get(t "type")
+  num =: (ty == "number") || (ty == "float") || (ty == "int")
+  cond:
+    nil?(t): nil
+    get(t "options"):
+      opts =: mapv(str get(t "options"))
+      idx =: first(keep-indexed(\(when((_2 == str(v)) _1)) opts))
+      =>: ed-greyed(ui grey str("p-opt/" k) \(ui-dropdown(_ str("p-opt/" k) r opts (idx || 0))))
+    (num && (nil?(v) || number?(v))):
+      o =: hash-map("step" get(t "step" if((ty == "int") 1 0.1)) "decimals" if((ty == "int") 0 2))
+      o =: merge(o select-keys(t ["min" "max"]))
+      =>: ed-greyed(ui grey str("p-num/" k) \(ui-number(_ str("p-num/" k) r (v || 0) o)))
+    ((ty == "bool") && (nil?(v) || boolean?(v))): ui-toggle(ui str("p-bool/" k) r "" boolean(v))
+    (ty == "entity"):
+      ids =: remove(\(_ == s.sel) map(first ed-entries(s.scene ed-doc(s))))
+      items =: vec(cons("(none)" if((v && not(some(\(_ == v) ids))) concat(ids vector(v)) ids)))
+      idx =: first(keep-indexed(\(when((_2 == v) _1)) items))
+      =>: ui-dropdown(ui str("p-ent/" k) r items (idx || 0))
+    else: nil
+
+# The prop's tooltip: its type, range and doc from the schema.
+defn ed-script-prop-tip(s m k):
+  t =: get(get(ed-script-spec(s get(m "script")) "props" {}) k)
+  when t:
+    str: k " - " get(t "type" "any") if(get(t "options") str(" " pr-str(get(t "options"))) "") if(contains?(t "default") str(", default " pr-str(get(t "default"))) "") if(get(t "doc") str(" - " get(t "doc")) "")
+
+# ---- edits ----
+
+defn ed-script-edits(s ui id):
+  m =: ed-script-ent(s id)
+  s =: if(ui-changed?(ui "f-script") ed-script-pick(s id ui-value(ui "f-script" 0)) s)
+  schema =: get(ed-script-spec(s get(m "script")) "props" {})
+  s =: reduce(partial(ed-script-prop-edits ui id) s keys(schema))
+  s =: ed-listen-edits(s ui id m)
+  s =: if(ui-clicked?(ui "s-check") ed-script-check(s) s)
+  =>: if(ui-clicked?(ui "s-open") ed-script-open(s get(m "script")) s)
+
+defn ed-script-pick(s id i):
+  names =: ed-script-names(s)
+  name =: when(((i > 0) && (i <= count(names))) nth(names (i - 1)))
+  e =: ed-entity(s.scene ed-doc(s) id)
+  doc =: if(name ed-set-in(s.scene ed-doc(s) id ["script"] name) ed-unset(s.scene ed-doc(s) id ["script"]))
+  =>: if((get(e "script") == name) s ed-edit(s doc str("Script " id) nil))
+
+defn ed-script-prop-edits(ui id s k):
+  sc =: s.scene
+  set =: \(ed-edit(s ed-set-in(sc ed-doc(s) id vector("props" k) _1) str("Prop " k) _2))
+  t =: get(get(ed-script-spec(s get(ed-script-ent(s id) "script")) "props" {}) k)
+  cond:
+    ui-changed?(ui str("p-num/" k)): set(ui-value(ui str("p-num/" k) 0) str("prop:" id "/" k))
+    ui-changed?(ui str("p-bool/" k)): set(ui-value(ui str("p-bool/" k) false) nil)
+    ui-changed?(ui str("p-opt/" k)): set(nth(get(t "options") ui-value(ui str("p-opt/" k) 0)) nil)
+    ui-changed?(ui str("p-ent/" k)):
+      i =: ui-value(ui str("p-ent/" k) 0)
+      ids =: vec(remove(\(_ == id) map(first ed-entries(sc ed-doc(s)))))
+      =>: if((i > 0) set(get(ids (i - 1)) nil) ed-edit(s ed-unset(sc ed-doc(s) id vector("props" k)) str("Prop " k) nil))
+    else: s
+
+defn ed-listen-edits(s ui id m):
+  sc =: s.scene
+  d =: ed-listen-draft(s)
+  senders =: ed-script-senders(s)
+  fi =: ui-value(ui "l-from" 0)
+  d =: if(ui-changed?(ui "l-from") assoc(d "from" when((fi > 0) nth(senders (fi - 1))) "ev" nil) d)
+  evs =: ed-script-events(s get(d "from"))
+  ei =: ui-value(ui "l-ev" 0)
+  d =: if(ui-changed?(ui "l-ev") assoc(d "ev" when(((ei > 0) && (ei <= count(evs))) nth(evs (ei - 1)))) d)
+  d =: if(ui-changed?(ui "l-ev-text") assoc(d "ev" clojure::string/trim(ui-value(ui "l-ev-text" ""))) d)
+  s =: assoc(s "listen-draft" d)
+  add? =: (ui-clicked?(ui "l-add") || ui-submitted?(ui "l-ev-text")) && get(d "from") && not(blank?(get(d "ev" "")))
+  s =: if(add? assoc(ed-listen-add(s id get(d "ev") get(d "from")) "listen-draft" hash-map("id" id)) s)
+  ls =: if(map?(get(ed-entity(sc ed-doc(s) id) "listens")) get(ed-entity(sc ed-doc(s) id) "listens") {})
+  clicks =: mapcat(\(keep(partial(ed-listen-clicked ui first(_)) range(count(ed-script-list(second(_)))))) ls)
+  =>: if(seq(clicks) ed-listen-remove(s id first(first(clicks)) second(first(clicks))) s)
+
+defn ed-listen-clicked(ui ev i): when(ui-clicked?(ui str("l-x/" ev "/" i)) vector(ev i))
+
+# Listen to from for ev (on the entity's own listens).
+defn ed-listen-add(s id ev from):
+  e =: ed-entity(s.scene ed-doc(s) id)
+  cur =: ed-script-list(get-in(e ["listens" ev]))
+  if some(\(ed-script-from(_) == from) cur):
+    then: assoc(s "msg" str(id " already listens to " from " for " ev))
+    else: ed-edit(s ed-set-in(s.scene ed-doc(s) id vector("listens" ev) conj(cur from)) str("Listen " id) nil)
+
+defn ed-listen-remove(s id ev i):
+  e =: ed-entity(s.scene ed-doc(s) id)
+  cur =: ed-script-list(get-in(e ["listens" ev]))
+  left =: vec(concat(subvec(cur 0 i) subvec(cur (i + 1))))
+  doc =: if(empty?(left) ed-unset(s.scene ed-doc(s) id vector("listens" ev)) ed-set-in(s.scene ed-doc(s) id vector("listens" ev) left))
+  =>: ed-edit(s doc str("Stop listening " id) nil)
+
+# Check scripts: read them again; the answer puts the problems in the
+# status line.
+defn ed-script-check(s):
+  merge: s {"script-check" true "msg" "checking scripts..." "fx-out" conj(vec(get(s "fx-out" [])) ed-scripts-ask())}
+
+# Open code: the Code tool at the script's defscript.
+defn ed-script-open(s name):
+  spec =: ed-script-spec(s name)
+  if spec:
+    then:
+      s =: ed-pick-tool-name(s "code")
+      at =: hash-map("file" get(spec "file") "line" get(spec "line" 1))
+      st =: get-in(s ["tools" "code"] {})
+      r =: if((get(st "file") == get(at "file")) vector(assoc(ed-code-go(st at) "focus-code" true) []) ed-code-open(assoc(st "goto-after" at) get(at "file")))
+      =>: merge(assoc-in(s ["tools" "code"] r.0) {"fx-out" vec(concat(get(s "fx-out" []) r.1))})
+    else: assoc(s "msg" str("no defscript " name " in the code"))
+
+# ---- commands (90-cmd.ys) ----
+
+# {cmd: scripts}: the game's defscripts, read from its code now (the same
+# table the inspector uses): {"scripts" {name {file line props emits
+# listens hooks}}}.
+defn ed-cmd-scripts(s c): ed-cmd-code(s c "scripts" [])
+
+# {cmd: check-scripts}: what Check scripts finds in the open scene: an
+# undefined script, a prop of the wrong type, a listens sender that isn't
+# there, an event with no on- hook or that its sender doesn't emit.
+defn ed-cmd-check-scripts(s c):
+  if get(s "scripts"):
+    then: ed-cmd-ok(s c hash-map("problems" ed-scripts-problems(s) "scripts" ed-script-names(s)))
+    else: ed-cmd-fail(s c "the game's scripts haven't been read yet")
