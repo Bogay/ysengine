@@ -2,8 +2,8 @@
 # (Actions > Website > Run workflow). It runs only when started by hand, like Release: prepare.
 #
 # It builds gay-server, the browser REPL (web/build-artifact.sh --site) and the
-# example games and apps of Bogay/gay-engine-examples (its tools/gallery.ys --site,
-# with the engine built here), then exports the site to website/dist/site
+# example games and apps of Bogay/gay-engine-examples (its tools/gallery.ys --site),
+# then exports the site to website/dist/site
 # (static files only; exporting fails on a broken link) with the docs search's wasm
 # module at /search/ (scripts/build-web.sh search), which draws /examples/ and
 # /apps/ from the galleries' gallery.json, and puts the REPL at /repl/ (in place of
@@ -15,6 +15,12 @@
 # /servers.json, where the galleries pass them to games as ?server.NAME=URL, and runs `wrangler deploy`
 # with website/wrangler.toml, which puts that folder on Cloudflare as static
 # assets, with no Worker script.
+#
+# The REPL and the galleries run on the engine of a GitHub Release (input `engine`:
+# the latest one by default, or a tag): the run downloads its Linux binary and browser
+# wasm packages and builds the REPL from that tag's files, so only the site itself
+# (website/, docs/) comes from `ref`. `engine: source` builds the engine from `ref`
+# instead (about 10 more minutes), for a preview of what isn't released yet.
 #
 # Needs two repository secrets (Settings > Secrets and variables > Actions):
 #   CLOUDFLARE_API_TOKEN   an API token with the "Edit Cloudflare Workers" template;
@@ -42,6 +48,10 @@ on:
         description: "The branch, tag or commit to deploy"
         type: string
         default: main
+      engine:
+        description: "Engine for the REPL and galleries: latest (the newest release), a release tag (v0.5.0), or source (build it from ref)"
+        type: string
+        default: latest
       repl:
         description: "Build the browser REPL into /repl/ (about 10 minutes; off leaves the note)"
         type: boolean
@@ -73,7 +83,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: read  # also lets `gh release download` fetch the release's files
 
 env:
   CARGO_TERM_COLOR: always
@@ -105,8 +115,8 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-          # Gaugeloft's engine is an older rev of this repo (a worktree, below).
-          fetch-depth: ${{ inputs.galleries && '0' || '1' }}
+          # Gaugeloft's engine and a release's engine are other revs of this repo (worktrees, below).
+          fetch-depth: ${{ (inputs.galleries || inputs.repl) && '0' || '1' }}
 
       - name: Install Rust
         run: |
@@ -123,7 +133,8 @@ jobs:
         id: rust-key
         run: |
           echo "rustc=$(rustc -V | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
-          echo "parts=g${{ inputs.galleries }}-r${{ inputs.repl }}" >> "$GITHUB_OUTPUT"
+          src=${{ inputs.engine == 'source' }}
+          echo "parts=g${{ inputs.galleries }}-r${{ inputs.repl }}-s$src" >> "$GITHUB_OUTPUT"
 
       - name: Restore the Rust cache
         id: rust-cache
@@ -143,12 +154,55 @@ jobs:
       - name: Build the docs search
         run: scripts/build-web.sh search
 
-      # Installs the wasm32 target and wasm-bindgen-cli, builds the engine's
-      # wasm module and the physics, and bundles the REPL with every examples/games/ game.
+      # Where the REPL and the galleries get the engine (ENGINE, a checkout of this
+      # repo with target/release/gay and web/{engine,physics}/pkg in it). For a
+      # release: a worktree at its tag, with the release's Linux binary and wasm
+      # packages put where a build would leave them. For source: this checkout,
+      # built from ref below.
+      - name: Get the engine of a release
+        if: (inputs.repl || inputs.galleries) && inputs.engine != 'source'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: ${{ inputs.engine }}
+        run: |
+          if [ "$WANT" = latest ]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          else
+            tag=$WANT
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::engine must be latest, source or a release tag like v0.5.0 (got $tag)"; exit 1; }
+          v=${tag#v}
+          eng="$RUNNER_TEMP/engine"
+          git worktree add -q --detach "$eng" "$tag"
+          dl="$RUNNER_TEMP/release"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dl" \
+            -p "gay-engine-$v-linux-x86_64.tar.gz" -p "gay-engine-web-pkg-$v.tar.gz" -p SHA256SUMS
+          (cd "$dl" && grep -E " (gay-engine-$v-linux-x86_64|gay-engine-web-pkg-$v)\.tar\.gz$" SHA256SUMS | sha256sum -c -)
+          mkdir -p "$eng/target/release"
+          tar xzf "$dl/gay-engine-$v-linux-x86_64.tar.gz" -C "$dl"
+          cp "$dl/gay-engine-$v-linux-x86_64/gay" "$eng/target/release/gay"
+          tar xzf "$dl/gay-engine-web-pkg-$v.tar.gz" -C "$eng"   # web/engine/pkg, web/physics/pkg
+          # web/build-artifact.sh starts with scripts/build-web.sh; the packages are
+          # in place, so in this throwaway worktree that build is skipped.
+          printf '#!/bin/sh\nexit 0\n' > "$eng/scripts/build-web.sh"
+          ver=$("$eng/target/release/gay" --version)   # fails the step if it doesn't run here
+          echo "ENGINE=$eng" >> "$GITHUB_ENV"
+          echo "Engine: release $tag ($ver)." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Use the engine from ref
+        if: (inputs.repl || inputs.galleries) && inputs.engine == 'source'
+        run: |
+          echo "ENGINE=$PWD" >> "$GITHUB_ENV"
+          echo "Engine: built from $(git rev-parse --short HEAD)." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Bundles the REPL with every examples/games/ game of the engine's rev. From
+      # source this also installs the wasm32 target and wasm-bindgen-cli and builds
+      # the engine's wasm module and the physics.
       - name: Build the browser REPL
         if: inputs.repl
         run: |
-          web/build-artifact.sh --site > /dev/null
+          (cd "$ENGINE" && web/build-artifact.sh --site > /dev/null)
+          if [ "$ENGINE" != "$PWD" ]; then rm -rf out/site-repl && mkdir -p out && mv "$ENGINE/out/site-repl" out/; fi
           echo "REPL: $(find out/site-repl -type f | wc -l) files, $(du -sh out/site-repl | cut -f1)." \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -162,7 +216,7 @@ jobs:
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --user pyyaml
 
       - name: Build gay-engine and the browser's wasm
-        if: inputs.galleries
+        if: inputs.galleries && inputs.engine == 'source'
         run: |
           cargo build --release --locked -p gay-engine
           scripts/build-web.sh
@@ -223,7 +277,7 @@ jobs:
         if: inputs.galleries
         run: |
           rm -rf out/galleries
-          export GE=$PWD/target/release/gay
+          export GE=$ENGINE/target/release/gay
           set -o pipefail
           # tools/gallery.ys runs from the examples' top folder (older examples
           # revs only have tools/gallery.py), so --out is an absolute path.
