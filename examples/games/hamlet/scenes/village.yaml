@@ -1,0 +1,30 @@
+# The village: an isometric ground layer (64 x 32 diamonds drawn from
+# 32 px tiles) and its folk. y-sort draws the looks by their feet, so the
+# walker passes in front of a tree below it and behind one above it.
+y-sort: true
+layers:
+- tilemap: ground
+  sheet: iso
+  size: [64, 32]
+  shape: isometric
+  x: 320
+  y: 60
+  legend: {'#': stone, '.': grass, ':': path, '~': water}
+  rows:
+  - '##########'
+  - '#...:.....'
+  - '#...:..~~.'
+  - '#...:..~~.'
+  - '#...::::..'
+  - '#......:..'
+  - '#.~~...:..'
+  - '#.~~...:..'
+  - '#......:..'
+  - '#......:..'
+entities:
+- {id: walker, pos: [384, 220], look: {sprite: folk, region: walker, w: 32, h: 56}}
+- {id: tree1, pos: [352, 140], tags: [tree], look: {sprite: folk, region: tree, w: 64, h: 96}}
+- {id: tree2, pos: [320, 252], tags: [tree], look: {sprite: folk, region: tree, w: 64, h: 96}}
+- {id: tree3, pos: [352, 332], tags: [tree], look: {sprite: folk, region: tree, w: 64, h: 96}}
+- {id: tree4, pos: [480, 268], tags: [tree], look: {sprite: folk, region: tree, w: 64, h: 96}}
+- {id: tree5, pos: [160, 236], tags: [tree], look: {sprite: folk, region: tree, w: 64, h: 96}}

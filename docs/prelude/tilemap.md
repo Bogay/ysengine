@@ -21,7 +21,8 @@ World positions assume the grid's top-left corner is at world `(0, 0)`. When
 it isn't (a scene tilemap layer drawn at `x` / `y`), pass an **origin** as the
 optional last argument of `world-to-cell`, `cell-to-world`, `cell-center`,
 `tilemap-hit?` and `tilemap-move`: either `[x y]` or an options map holding
-`"origin" [x y]`. Calls without it work as before.
+`"origin" [x y]`. Calls without it work as before. The options map can also
+hold `"shape"` (see [Diamond maps](#diamond-maps-isometric-and-staggered)).
 
 ## Grids
 
@@ -61,6 +62,46 @@ defn init(env):
 # A layer drawn at x 100, y 40 with 16 px cells.
 world-to-cell(130 50 16 [100 40])          # [1 0]
 cell-center(1 0 16 {"origin" [100 40]})    # [124 48]
+```
+
+## Diamond maps (isometric and staggered)
+
+A grid drawn with `shape: isometric` or `shape: staggered` (see
+[Tilemaps](../drawing.md#tilemaps)) has diamond cells. Pass the shape in the
+options map, `{"origin" [x y] "shape" "isometric"}` (a scene tilemap layer is
+such a map already), and `world-to-cell` finds the diamond a point is in,
+while `cell-to-world` and `cell-center` give its box's top left and its
+centre. `size` is the diamond's width and height.
+
+- **isometric**: a square grid turned 45°. Cell `[cx cy]`'s box is at
+  `(cx - cy) * w/2`, `(cx + cy) * h/2`, so columns run down-right and rows
+  down-left from `[0 0]` at the top. Neighbours are the same cells as on a
+  square grid, so `tilemap-path`, `tilemap-flow` and smoothing work as they
+  are.
+- **staggered**: rows of diamonds `h/2` apart, odd rows half a cell to the
+  right, which makes a rectangular map. A cell's four edge neighbours are
+  different from a square grid's: `tilemap-path`, `tilemap-flow`,
+  `tilemap-path-points` and `scene-path` step between them when their
+  options hold `"shape" "staggered"` (with `"diagonal" true`, also to the
+  diamonds that touch at a corner). `"smooth"` is ignored there.
+- `cell-neighbors(cx cy [opts])`: the edge neighbours of a cell: up, right,
+  down, left on a square or isometric map (on screen an isometric "up" is
+  up-right), up-right, down-right, down-left, up-left on a staggered one.
+  `"diagonal" true` adds the corners. They may be outside the grid.
+- `grid-to-world(gx gy size [origin])` and `world-to-grid(x y size [origin])`:
+  between world points and grid space, where cell `[cx cy]` covers `cx` to
+  `cx + 1` and `cy` to `cy + 1`. Square and isometric maps only (a
+  staggered map has no straight grid space, and these throw there).
+
+`tilemap-hit?`, `tilemap-move` and `tilemap-colliders` work on square cells
+and throw for another shape. On an isometric map keep a walker's position in
+grid space and collide there, then draw it where `grid-to-world` puts it:
+
+```yaml
+# p is {"x" "y" "w" "h"} in cells; the map's diamonds are 64 x 32 at [320 40].
+p =: tilemap-move(p (dx * dt) (dy * dt) grid 1 "#")
+at =: grid-to-world((p.x + (p.w / 2)) (p.y + p.h) [64 32] {"origin" [320 40] "shape" "isometric"})
+# draw the hero's feet at `at`, in a y-sorted group with the trees
 ```
 
 ## Collision

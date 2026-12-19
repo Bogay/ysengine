@@ -227,9 +227,12 @@ defn scene-draw(s):
   zlayers =: map-indexed(\(vector(get(_2 "z") 0 _1 _2)) filter(scene-impl-layer-z layers))
   clips =: scene-clips(s)
   v =: when(contains?(s "vfx") vfx-impl-of(s))
-  ents =: map-indexed(\(vector(nth(_2 1) 1 _1 nth(_2 0))) scene-impl-tree(s clips files))
-  fxs =: if(v map-indexed(\(vector(get(_2 "z" 0) 2 _1 _2)) filter(\(get(_ "layer") == "world") get(v "playing"))) [])
-  items =: sort-by(\(vector(nth(_ 0) nth(_ 1) nth(_ 2))) concat(zlayers ents fxs))
+  ysort =: boolean(some(\(get(_ "y-sort")) files))
+  feet =: if(ysort scene-impl-feet constantly(0))
+  ents =: map-indexed(\(vector(nth(_2 1) 1 _1 nth(_2 0) feet(nth(_2 0)))) scene-impl-tree(s clips files))
+  fxs =: if(v map-indexed(\(vector(get(_2 "z" 0) 2 _1 _2 0)) filter(\(get(_ "layer") == "world") get(v "playing"))) [])
+  zl =: map(\(conj(_ 0)) zlayers)
+  items =: sort-by(\(vector(nth(_ 0) nth(_ 1) nth(_ 4) nth(_ 2))) concat(zl ents fxs))
   scene-impl-lit: files vec(concat(under mapcat(partial(scene-impl-draw-item s clips v) items)))
 
 # A scene with an "ambient" colour, or with light looks, draws as one lit
@@ -924,7 +927,7 @@ defn scene-impl-tilemap-layer(name tilesets layer):
     then: scene-impl-terrain-layer(name tilesets layer grid)
     else:
       size =: get(layer "size" get(layer "tile"))
-      opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles" "filter" "normal" "occluder"])
+      opts =: select-keys(layer ["sheet" "tile" "size" "x" "y" "color" "tiles" "filter" "normal" "occluder" "shape"])
       cmd =: scene-impl-parallax-of(layer assoc(tilemap-view(grid opts) "id" get(layer "tilemap")))
       =>: assoc(layer "grid" grid "size" size "draw" cmd)
 
@@ -943,7 +946,7 @@ defn scene-impl-terrain-layer(name tilesets layer grid):
   tile =: get(layer "tile" get(ts "tile"))
   size =: get(layer "size" tile)
   base =: hash-map("tilemap" drawn "sheet" sheet "tile" tile "size" size "id" get(layer "tilemap"))
-  cmd =: merge(base select-keys(layer ["x" "y" "color" "filter" "parallax" "normal" "occluder"]))
+  cmd =: merge(base select-keys(layer ["x" "y" "color" "filter" "parallax" "normal" "occluder" "shape"]))
   assoc: layer "grid" grid "drawn" drawn "size" size "draw" cmd
 
 # cmd with the layer's or look's "parallax", when it has one.
@@ -1394,6 +1397,13 @@ defn scene-impl-draw-order(s files):
 defn scene-impl-z(e):
   look =: get(e "look")
   if map?(look): get(look "z" 0) 0
+
+# Where an entity's feet are, for a file with "y-sort": true: its "pos" y,
+# plus its look's "feet" (a y offset, for an entity whose pos is its middle).
+defn scene-impl-feet(e):
+  look =: get(e "look")
+  y =: get(get(e "pos") 1 0)
+  =>: y + if(map?(look) get(look "feet" 0) 0)
 
 # A tilemap layer's "z", or nil when it has none (drawn under every look).
 defn scene-impl-layer-z(layer):

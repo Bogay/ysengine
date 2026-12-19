@@ -708,6 +708,37 @@ layers:
   meant to be seen. The editor's Tiles tool still shows the layer, dimmed,
   while it is the selected layer, and marks it "(hidden)" in the layer list.
 
+### Isometric layers and y-sorting
+
+A tilemap layer with `shape: isometric` or `shape: staggered` draws its cells as
+diamonds (see [Tilemaps](../drawing.md#tilemaps)); `size` (or `tile`) is the
+diamond's width and height. The layer map holds its `shape` with `x` and `y`,
+so the layer itself (from `scene-tilemaps` or `scene-path-layer`) works as the
+origin argument of `world-to-cell` and `cell-center`, and `scene-path` follows
+the shape on its own. `tilemap-move` stays square: move in grid space and draw
+at `grid-to-world` (see [Diamond maps](tilemap.md#diamond-maps-isometric-and-staggered)).
+
+`y-sort: true` at the top of a scene file draws its entities' looks sorted by
+where their feet are, within each `z`: the entity's `pos` y, plus the look's
+`feet` (a y offset, for an entity whose `pos` is its middle, such as a physics
+body). Looks with the same feet keep file order. Layers and effects are not
+sorted by y.
+
+```yaml
+y-sort: true
+layers:
+- tilemap: ground
+  sheet: iso
+  tile: [32, 32]
+  size: [32, 16]
+  shape: isometric
+  x: 160
+  rows: ['....', '....']
+entities:
+- {id: tree, pos: [180, 60], look: {sprite: tree, pivot: [0.5, 1]}}
+- {id: hero, pos: [170, 70], look: {sprite: hero, pivot: [0.5, 1]}}
+```
+
 ### Parallax and image layers
 
 Tilemap layers and looks may scroll slower or faster than the world, and a
