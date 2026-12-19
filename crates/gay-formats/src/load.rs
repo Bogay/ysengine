@@ -1619,11 +1619,8 @@ pub fn percent_decode(s: &str, plus: bool) -> String {
 }
 
 /// What an `fs` read hands the game: `{"text": ...}`, `{"data": ...}` for
-/// `as: yaml` or `as: json`, `{"data": {"size": [w h]}}` for `as: image`
-/// (a PNG's size from its header), or `{"data": {"size" [w h] "alpha" rows}}`
-/// for `as: alpha` (a PNG decoded: each row a string with one hex digit per
-/// pixel, its alpha over 16, for the editor's collider tracing). `shown`
-/// names the file in errors.
+/// `as: yaml` or `as: json`, `{"data": {"size": [w h]}}` for `as: image` (a PNG's
+/// size from its header), or its alpha for `as: alpha` (load_media). `shown` names the file in errors.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FsRead(pub Value);
 
@@ -1645,8 +1642,9 @@ impl Fuzzable for FsRead {
             let (w, h) = png_size(&bytes).ok_or_else(|| LoadError(format!("read {shown}: not a PNG image")))?;
             return Ok(FsRead(json!({ "data": { "size": [w, h] } })));
         }
+        #[cfg(feature = "media")]
         if as_ == Some("alpha") {
-            return alpha_rows(&bytes, shown);
+            return crate::load_media::alpha_rows(&bytes, shown).map(FsRead);
         }
         let text = String::from_utf8(bytes).map_err(|_| LoadError(format!("read {shown}: not UTF-8 text")))?;
         match as_.unwrap_or("text") {
@@ -1670,28 +1668,6 @@ impl Fuzzable for FsRead {
             other => Err(LoadError(format!("read: unknown \"as\" {other:?} (use text, yaml, json, image or alpha)"))),
         }
     }
-}
-
-/// The most pixels (width times height) an `as: alpha` read decodes.
-pub const MAX_ALPHA_PIXELS: u64 = 1 << 20;
-
-/// `as: alpha`: the PNG's alpha, one string per row, one hex digit (alpha
-/// over 16) per pixel. Its header's size is checked before decoding.
-#[cfg(feature = "media")]
-fn alpha_rows(bytes: &[u8], shown: &str) -> Result<FsRead, LoadError> {
-    let (w, h) = png_size(bytes).ok_or_else(|| LoadError(format!("read {shown}: not a PNG image")))?;
-    if u64::from(w) * u64::from(h) > MAX_ALPHA_PIXELS {
-        return Err(LoadError(format!("read {shown}: {w}x{h} is too big to read as alpha (at most {MAX_ALPHA_PIXELS} pixels)")));
-    }
-    let crate::load_media::Png(img) = load::<crate::load_media::Png>(bytes).map_err(|e| LoadError(format!("read {shown}: {}", e.0)))?;
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let rows: Vec<Value> = img.rows().map(|r| Value::String(r.map(|p| HEX[usize::from(p[3] >> 4)] as char).collect())).collect();
-    Ok(FsRead(json!({ "data": { "size": [img.width(), img.height()], "alpha": rows } })))
-}
-
-#[cfg(not(feature = "media"))]
-fn alpha_rows(_: &[u8], shown: &str) -> Result<FsRead, LoadError> {
-    Err(LoadError(format!("read {shown}: as alpha needs image decoding (the media feature)")))
 }
 
 /// A PNG's width and height from its header, without decoding it.

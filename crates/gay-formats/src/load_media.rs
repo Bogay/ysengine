@@ -20,6 +20,23 @@ impl Fuzzable for Png {
     }
 }
 
+/// The most pixels (width times height) an `fs` read `as: alpha` decodes.
+pub const MAX_ALPHA_PIXELS: u64 = 1 << 20;
+
+/// An `fs` read `as: alpha` (load.rs `FsRead`): `{"data" {"size" [w h]
+/// "alpha" rows}}`, the PNG's alpha, one string per row, one hex digit
+/// (alpha over 16) per pixel. Its header's size is checked before decoding.
+pub fn alpha_rows(bytes: &[u8], shown: &str) -> Result<serde_json::Value, LoadError> {
+    let (w, h) = crate::load::png_size(bytes).ok_or_else(|| LoadError(format!("read {shown}: not a PNG image")))?;
+    if u64::from(w) * u64::from(h) > MAX_ALPHA_PIXELS {
+        return Err(LoadError(format!("read {shown}: {w}x{h} is too big to read as alpha (at most {MAX_ALPHA_PIXELS} pixels)")));
+    }
+    let Png(img) = crate::load::load::<Png>(bytes).map_err(|e| LoadError(format!("read {shown}: {}", e.0)))?;
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let rows: Vec<serde_json::Value> = img.rows().map(|r| serde_json::Value::String(r.map(|p| HEX[usize::from(p[3] >> 4)] as char).collect())).collect();
+    Ok(serde_json::json!({ "data": { "size": [img.width(), img.height()], "alpha": rows } }))
+}
+
 /// An image fetched over http (`"as" "image"`): a PNG or a JPEG, told
 /// apart by its first bytes, decoded to RGBA pixels within the same limits.
 pub struct NetImage(pub image::RgbaImage);
