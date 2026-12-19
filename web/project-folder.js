@@ -1,9 +1,9 @@
 // The studio's project as a folder for fs effects (web/fs.js): the scene
 // editor in Scene mode (web/edit.js?studio) reads and saves the game's files
 // through it, so it sees the studio's edits and its saves become edits too.
-// The project keeps text only: images and other bytes it reads from the site
-// and refuses to write; the site's own files can't be renamed or removed
-// here, but files made in the studio can.
+// The project keeps text, and bytes of its own (an image or a sound added
+// with fs copy, a zip's files); the site's own files can't be renamed or
+// removed here, but files made in the studio can.
 import { Folder } from './fs.js';
 import { fileKind } from './project.js';
 
@@ -72,7 +72,7 @@ export class ProjectFolder extends Folder {
   async write(parts, text) {
     const path = parts.join('/');
     if (this.isDir(path)) throw new Error('is a folder');
-    if (typeof text !== 'string') throw new Error('the studio keeps text files only: change images and other files in the desktop editor (gay edit)');
+    if (typeof text !== 'string' && !(text instanceof Uint8Array)) throw new Error('write: text or bytes');
     await this.project.write(path, text);
     this.changed([path]);
   }

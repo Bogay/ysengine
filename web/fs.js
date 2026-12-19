@@ -18,7 +18,7 @@
 // (OPFS), the game's user/ folder through serve.py, or memory.
 
 import { loadEngine } from './wasm.js';
-import { pick } from './picked.js';
+import { pick, pickedFile } from './picked.js';
 
 class NotFound extends Error {}
 
@@ -148,6 +148,15 @@ export class Folder {
         if (await f.exists(req.to.parts)) throw new Error(req.clash);
         const bytes = await io('copy', () => f.readBytes(parts));
         await io('copy', () => f.write(req.to.parts, bytes));
+        return { ok: true };
+      }
+      case 'import': {
+        // A file the player picked (open-file "as" "file"), its bytes as they are.
+        if (await f.exists(parts)) throw new Error(req.clash);
+        const file = pickedFile(req.file);
+        if (!file) throw new Error(`copy: no picked file ${JSON.stringify(req.file)} (handles last until the page closes; pick it again with open-file "as" "file")`);
+        if (file.size > MAX_OPEN) throw new Error(`copy: the picked file ${file.name} is ${file.size} bytes, more than the ${MAX_OPEN} a copy takes`);
+        await io('copy', async () => f.write(parts, new Uint8Array(await file.arrayBuffer())));
         return { ok: true };
       }
       case 'delete':

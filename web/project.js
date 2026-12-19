@@ -173,9 +173,9 @@ export class Project {
   /** A file's text as the studio has it now. */
   async read(path) { return this.edits.has(path) ? this.edits.get(path) : this.original(path); }
 
-  /** Keep text as the file's: an edit, or none when it is the site's text again. */
+  /** Keep text (or bytes) as the file's: an edit, or none when it is the site's text again. */
   async write(path, text) {
-    if (this.base.has(path) && text === await this.original(path)) return this.revert(path);
+    if (typeof text === 'string' && this.base.has(path) && fileKind(path) !== 'binary' && text === await this.original(path)) return this.revert(path);
     this.edits.set(path, text);
     await this.keep(() => this.store.put(this.name, path, text));
   }

@@ -290,6 +290,20 @@ impl Files {
                 write_atomic(&at, text.as_bytes()).map_err(|e| io("write", e))?;
                 Ok(json!({ "ok": true }))
             }
+            Op::Import { file, clash } => {
+                if at.exists() {
+                    return Err(clash.clone());
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                let bytes = crate::http::picked_bytes(file).map_err(|e| format!("copy: {e}"))?.0;
+                #[cfg(target_arch = "wasm32")]
+                let bytes: Vec<u8> = return Err(format!("copy: the page copies picked files (web/fs.js), not {file}"));
+                if let Some(up) = at.parent() {
+                    std::fs::create_dir_all(up).map_err(|e| io("copy", e))?;
+                }
+                write_atomic(&at, &bytes).map_err(|e| io("copy", e))?;
+                Ok(json!({ "ok": true }))
+            }
             Op::WriteCanvas { canvas } => {
                 let png = canvases(canvas).map_err(|e| format!("write {}: {e}", req.shown))?;
                 write_atomic(&at, &png).map_err(|e| io("write", e))?;
@@ -836,6 +850,22 @@ mod tests {
         assert_eq!(a["again"], json!({"error": "copy: assets/ui/pic.png already exists"}));
         assert_eq!(a["none"], json!({"error": "copy nope.png: not found"}));
         assert!(a["dir"]["error"].as_str().is_some_and(|e| e.contains("not a file")), "{}", a["dir"]);
+        // copy of a picked file (open-file "as" "file"): its bytes, by its handle.
+        let _ = crate::http::PICKED.set(crate::dialogs::picked);
+        let outside = std::env::temp_dir().join(format!("gay-files-picked-{}.wav", std::process::id()));
+        std::fs::write(&outside, [82u8, 73, 70, 70, 1]).unwrap();
+        let handle = crate::dialogs::pick(&outside);
+        let a = ask(&mut f, json!([
+            {"fs": "copy", "id": "p", "file": handle, "to": "assets/beep.wav"},
+            {"fs": "copy", "id": "p2", "file": handle, "to": "assets/beep.wav"},
+            {"fs": "copy", "id": "gone", "file": "file-0-00000000", "to": "assets/x.wav"},
+        ]));
+        assert_eq!(a["p"], json!({"ok": true}));
+        assert_eq!(std::fs::read(root.join("assets/beep.wav")).unwrap(), vec![82u8, 73, 70, 70, 1]);
+        assert_eq!(a["p2"], json!({"error": "copy: assets/beep.wav already exists"}));
+        assert!(a["gone"]["error"].as_str().is_some_and(|e| e.contains("no picked file")), "{}", a["gone"]);
+        assert!(!root.join("assets/x.wav").exists());
+        std::fs::remove_file(&outside).unwrap();
         // No temp files left behind.
         let left: Vec<_> = std::fs::read_dir(root.join("scenes")).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, vec!["one.yaml"]);

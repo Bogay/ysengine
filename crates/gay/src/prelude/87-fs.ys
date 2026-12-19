@@ -60,6 +60,11 @@ defn fs-rename(id path to): hash-map("fs" "rename" "id" id "path" path "to" to)
 # Copy a file's bytes (an image, a sound, anything) to a new path in the
 # same folder; refused when `to` exists.
 defn fs-copy(id path to): hash-map("fs" "copy" "id" id "path" path "to" to)
+# Copy a file the player picked (fs-open-file's "as" "file" answer: its
+# "file" handle) to path: an image or a sound they bring, its bytes as they
+# are, never through the game. Answers like fs-copy.
+#   fx(s fs-copy-picked("add" get(fs-answer(in "pick") "file") "assets/hero.png"))
+defn fs-copy-picked(id file to): hash-map("fs" "copy" "id" id "file" file "to" to)
 # Delete a file or an empty folder.
 defn fs-delete(id path): hash-map("fs" "delete" "id" id "path" path)
 # Make a folder (and its parents); fine if it is there already.

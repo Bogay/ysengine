@@ -14,7 +14,9 @@
 # (it gets the keys), the code to type again. Export saves main.ys where
 # you choose; Share (in the browser) puts the code in the address and
 # copies the link: the page (web/sketch.js) does it on a to-host ask and
-# answers in input.from-host.
+# answers in input.from-host. Assets adds an image or a sound the player
+# picks to the game's assets/ (play/assets/ here; in the browser the page
+# keeps them), which the game then uses by name.
 # Fonts: Outfit (SIL Open Font License, see assets/outfit-OFL.txt) and
 # JetBrains Mono (OFL-1.1, see assets/mono-LICENSE.txt).
 
@@ -37,6 +39,11 @@ CODE-OPTS =:: {font: mono, size: 14, line-numbers: true, comment: "#", brackets:
 SK-THEME =:: {font: outfit, size: 15}
 SK-HINT =: "F5 or ctrl+enter runs it - Live loads changes as you type - click the game to play"
 EVAL-TAIL =: "\n=>: nil\n"
+SK-ADDED =: "added to assets/ - the game draws or plays it by name (sprite or sound, no extension)"
+# What Assets offers, and where they go (the hosted game's assets/).
+ASSET-TYPES =:: ['.png', '.wav', '.ogg', '.mp3']
+ASSET-DIR =: "play/assets"
+ASSET-TIP =: "Add an image (.png) or a sound (.wav .ogg .mp3) to the game's assets/, then use it by name"
 
 STARTER =:: |
   !ys-0
@@ -149,9 +156,10 @@ defn update(s in):
   s =: if((text != s.code) merge(s {"code" text "edited" s.t}) s)
   s =: sk-answers(assoc(s "ui" ui) in)
   r =: sk-commands(s ui in run-key)
-  l =: sk-live(r.0 in)
+  a =: sk-assets(r.0 in)
+  l =: sk-live(a.0 in)
   k =: sk-keep-idle(l.0)
-  apply fx: k.0 concat(ui-effects(ui) r.1 l.1 k.1)
+  apply fx: k.0 concat(ui-effects(ui) r.1 a.1 l.1 k.1)
 
 # A click on the game gives it the keys; one on the code takes them back.
 defn sk-focus(s in):
@@ -185,6 +193,7 @@ defn sk-commands(s ui in run-key):
     ui-clicked?(ui "export"): vector(s vector(fs-save-as("export" "main.ys" s.code)))
     ui-clicked?(ui "share"): vector(assoc(s "note" "making the link...") vector(to-host(hash-map("sketch" "share" "code" s.code))))
     ui-clicked?(ui "starter"): vector(merge(s {"code" STARTER "edited" s.t}) [])
+    ui-clicked?(ui "assets"): vector(s vector(fs-open-file("asset-pick" ASSET-TYPES "file")))
     else: vector(s [])
 
 # Live: once typing stops, the changed code goes into the running game; a
@@ -207,6 +216,38 @@ defn sk-answers(s in):
   s =: if(get(fs-answer(in "export") "ok") assoc(s "note" str("saved " get(fs-answer(in "export") "name"))) s)
   =>: reduce(\(if(get(_2 "text") assoc(_1 "note" get(_2 "text")) _1)) s filter(map? from-host(in)))
 
+# Assets: the folder's list (asked for once), a picked file copied in
+# (a file of the same name goes first), and the game opened again so it
+# finds it.
+defn sk-assets(s in):
+  picked =: fs-answer(in "asset-pick")
+  name =: get(picked "name")
+  to =: str(ASSET-DIR "/" name)
+  listed =: fs-answer(in "asset-ls")
+  s =: if(listed assoc(s "assets" sk-asset-names(fs-entries(in "asset-ls"))) s)
+  cond:
+    not(get(s "listed")): vector(assoc(s "listed" true) vector(fs-list("asset-ls" ASSET-DIR)))
+    get(picked "file"):
+      add =: hash-map("file" get(picked "file") "to" to "name" name)
+      =>: if(some(\(_ == name) get(s "assets" []))
+        vector(assoc(s "adding" add) vector(fs-delete("asset-del" to)))
+        vector(s vector(fs-copy-picked("asset-add" get(picked "file") to))))
+    fs-error(in "asset-del"): vector(assoc(dissoc(s "adding") "note" str("not added - " fs-error(in "asset-del"))) [])
+    (fs-answer(in "asset-del") && get(s "adding")):
+      add =: get(s "adding")
+      =>: vector(dissoc(s "adding") vector(fs-copy-picked("asset-add" get(add "file") get(add "to"))))
+    fs-error(in "asset-add"): vector(assoc(s "note" str("not added - " fs-error(in "asset-add"))) [])
+    fs-ok?(in "asset-add"): sk-reopen(s)
+    else: vector(s [])
+
+defn sk-asset-names(entries): sort(mapv(\(get(_ "name")) filterv(\(not(get(_ "dir"))) (entries || []))))
+
+# After an asset came in: the game opened again from the code (so it looks
+# for its files afresh), and the folder listed again.
+defn sk-reopen(s):
+  vector: merge(dissoc(s "live-code" "error") {"ran" s.code "kept" s.code "playing" true "note" SK-ADDED})
+    vector(sk-open(s.code) host-play(GAME) sk-keep(s) fs-list("asset-ls" ASSET-DIR))
+
 # ---- drawing
 
 defn sk-frame(ui s lay in):
@@ -223,11 +264,21 @@ defn sk-frame(ui s lay in):
   ui =: ui-tooltip(ui "export-tip" vector(442 6 90 32) "Save main.ys where you choose")
   ui =: if(s.page ui-button(ui "share" vector(538 6 80 32) "Share") ui)
   ui =: if(s.page ui-tooltip(ui "share-tip" vector(538 6 80 32) "Put the code in the address and copy the link") ui)
+  ui =: ui-button(ui "assets" vector(((b.0 + b.2) - 206) 6 100 32) sk-assets-label(s))
+  ui =: ui-tooltip(ui "assets-tip" vector(((b.0 + b.2) - 206) 6 100 32) sk-assets-tip(s))
   ui =: ui-button(ui "starter" vector(((b.0 + b.2) - 100) 6 90 32) "Starter")
   ui =: ui-tooltip(ui "starter-tip" vector(((b.0 + b.2) - 100) 6 90 32) "Put the starter game in the code (ctrl+z takes it back)")
   ui =: ui-text-area(ui "code" lay.code s.code CODE-OPTS)
   ui =: if((s.focus == "game") ui-draw(ui ui-impl-outline(get(s "game-rect") "#7cc4ff")) ui)
   =>: sk-strip(ui s lay.strip in)
+
+defn sk-assets-label(s):
+  n =: count(get(s "assets" []))
+  =>: if((n > 0) str("Assets (" n ")") "Assets")
+
+defn sk-assets-tip(s):
+  names =: get(s "assets" [])
+  =>: if(seq(names) str(ASSET-TIP "\n" clojure::string/join(", " names)) ASSET-TIP)
 
 # The line under it all: an error (red), else what happened last, else how
 # it works.

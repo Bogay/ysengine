@@ -116,7 +116,10 @@ starts it afresh from the code; with **Live** on, a pause in typing loads the ch
 running game, keeping its state (after an error it starts afresh). Click the game to play it,
 the code to type again. The code is kept in the browser; **Share** puts it in the address
 (`#code=`, compressed) and copies the link, which opens the same code. **Export** saves
-`main.ys` where you choose. It is a GAY Engine game itself (it hosts the game with its code in
+`main.ys` where you choose. **Assets** adds an image (`.png`) or a sound (`.wav`, `.ogg`, `.mp3`)
+you pick to the game's `assets/`, and the game uses it by name (`sprite: hero`,
+`{"sound" "zap"}`); a file of the same name is replaced. In the browser they are kept with the
+code (IndexedDB); on the desktop they go in `sketch/play/assets/`. It is a GAY Engine game itself (it hosts the game with its code in
 memory: [host](prelude/host.md)), so `gay run sketch` runs it on the desktop too, keeping the
 code in its save slot.
 
