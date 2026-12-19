@@ -231,6 +231,10 @@ pub fn get3(m: &Value, k: &Value, d: Value) -> Value {
             _ => d,
         },
         Value::Str(s) => match k {
+            Value::Int(i) if *i >= 0 && s.is_ascii() => s
+                .get(*i as usize..*i as usize + 1)
+                .map(Value::str)
+                .unwrap_or(d),
             Value::Int(i) if *i >= 0 => s
                 .chars()
                 .nth(*i as usize)
@@ -249,6 +253,19 @@ fn contains(m: &Value, k: &Value) -> bool {
         Value::Vec(v) => matches!(k, Value::Int(i) if *i >= 0 && (*i as usize) < v.len()),
         Value::Str(s) => matches!(k, Value::Int(i) if *i >= 0 && (*i as usize) < s.chars().count()),
         _ => false,
+    }
+}
+
+/// The byte offset of character `i` of `s` (`s.len()` for `i` == its
+/// character count), or None past the end. ASCII text (most code and data)
+/// is indexed directly; other text is walked only up to `i`, never copied.
+pub(crate) fn char_byte(s: &str, i: usize) -> Option<usize> {
+    if s.is_ascii() {
+        return (i <= s.len()).then_some(i);
+    }
+    match s.char_indices().nth(i) {
+        Some((b, _)) => Some(b),
+        None => (s.chars().count() == i).then_some(s.len()),
     }
 }
 
@@ -2911,17 +2928,21 @@ pub fn install() {
         let Value::Str(s) = &a[0] else {
             return err("subs takes a string");
         };
-        let chars: Vec<char> = s.chars().collect();
-        let st = int(&a[1])? as usize;
-        let e = if a.len() > 2 {
-            int(&a[2])? as usize
-        } else {
-            chars.len()
+        // Byte offsets of the two characters: no copy of the whole string,
+        // which made a text area's per-row subs cost the size of the text.
+        let (st, e) = (int(&a[1])?, if a.len() > 2 { Some(int(&a[2])?) } else { None });
+        let range = || -> Option<(usize, usize)> {
+            let bs = char_byte(s, usize::try_from(st).ok()?)?;
+            let be = match e {
+                Some(e) => bs + char_byte(&s[bs..], usize::try_from(e).ok()?.checked_sub(st as usize)?)?,
+                None => s.len(),
+            };
+            Some((bs, be))
         };
-        if st > e || e > chars.len() {
-            return err("subs index out of range");
+        match range() {
+            Some((bs, be)) => Ok(Value::str(&s[bs..be])),
+            None => err("subs index out of range"),
         }
-        Ok(Value::str(&chars[st..e].iter().collect::<String>()))
     });
     native!("name", |a| Ok(match &a[0] {
         Value::Str(s) | Value::Kw(s) | Value::Sym(s) =>
@@ -3053,11 +3074,7 @@ pub fn install() {
         } else {
             0
         };
-        let Some((start, _)) = s
-            .char_indices()
-            .nth(from)
-            .or((from == s.chars().count()).then_some((s.len(), ' ')))
-        else {
+        let Some(start) = char_byte(&s, from) else {
             return Ok(Value::Nil);
         };
         Ok(s[start..]

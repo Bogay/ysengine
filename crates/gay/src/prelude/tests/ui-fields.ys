@@ -160,6 +160,12 @@ uf-w-click =: uf-frame(ui-new() uf-mouse(58 31 "pressed" "released") fn([u] ui-t
 uf-w-nums =: uf-frame(ui-new() {} fn([u] ui-text-area(u "ta" [0 0 260 100] str(uf-w-text "\nx") {"wrap" true "line-numbers" true})))
 uf-w-num-texts =: filterv(\(re-matches(/\d+/ str(get(_ "text")))) ui-view(uf-w-nums))
 uf-w-drawn =: uf-frame(ui-new() {} fn([u] ui-text-area(u "ta" [0 0 200 100] uf-w-text {"wrap" true})))
+# Rows are kept between frames, wrapped or not, and worked out again when
+# the text or the wrap changes.
+uf-r-1 =: uf-frame(ui-new() {} uf-ta("ab\ncd"))
+uf-r-2 =: uf-frame(uf-r-1 {} uf-ta("ab\ncd\nef"))
+uf-r-3 =: uf-frame(uf-r-2 {} fn([u] ui-text-area(u "ta" [0 0 80 100] "ab\ncd\nef" {"wrap" true})))
+uf-r-4 =: uf-frame(ui-new() {} fn([u] ui-text-area(u "ta" [0 0 80 100] uf-w-text {"wrap" true})))
 
 =>: check(
   expect("format whole" ui-format-number(3) "3")
@@ -283,4 +289,8 @@ uf-w-drawn =: uf-frame(ui-new() {} fn([u] ui-text-area(u "ta" [0 0 200 100] uf-w
   expect("wrap, typing at a row's end" ui-value(uf-w-end-type "ta") "hello world Xagain")
   expect("wrap, click on the second row" get(ui-impl-fields-mem(uf-w-click "ta") "cur") 15)
   expect("wrap, a number per line, not per row" mapv(\(get(_ "text")) uf-w-num-texts) ["1" "2"])
-  expect("wrap, point on a wrapped row" ui-text-area-point(uf-w-drawn "ta" [0 0 200 100] 14) [38 26]))
+  expect("wrap, point on a wrapped row" ui-text-area-point(uf-w-drawn "ta" [0 0 200 100] 14) [38 26])
+  expect("rows kept without wrap" get(ui-impl-fields-mem(uf-r-1 "ta") "rows") [[0 2 0] [3 5 1]])
+  expect("rows follow a new text" count(get(ui-impl-fields-mem(uf-r-2 "ta") "rows")) 3)
+  expect("rows follow wrap" get(ui-impl-fields-mem(uf-r-3 "ta") "rows") [[0 2 0] [3 5 1] [6 8 2]])
+  expect("wrapped rows kept" (count(get(ui-impl-fields-mem(uf-r-4 "ta") "rows")) > 1) true))
