@@ -170,7 +170,9 @@ jobs:
         run: |
           if [ -n "${TAG:-}" ]; then
             v=${TAG#v}; n=gay-server-$v-linux-x86_64; dl="$RUNNER_TEMP/server"
-            if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dl" -p "$n.tar.gz" -p SHA256SUMS 2>/dev/null; then
+            # A pattern that matches nothing isn't an error while another matches, so look for the file.
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dl" -p "$n.tar.gz" -p SHA256SUMS 2>/dev/null || true
+            if [ -f "$dl/$n.tar.gz" ]; then
               (cd "$dl" && grep -E " $n\.tar\.gz$" SHA256SUMS | sha256sum -c -)
               tar xzf "$dl/$n.tar.gz" -C "$dl"
               mkdir -p target/release && cp "$dl/$n/gay-server" target/release/gay-server
