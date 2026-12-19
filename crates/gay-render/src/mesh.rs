@@ -1000,10 +1000,6 @@ impl Gltf {
         compose(t, &r, s)
     }
 
-    /// The triangles of primitive `p` in its mesh's own space: positions,
-    /// normals when it has them, colour (material base colour times
-    /// COLOR_0) and uv per vertex, the indices, and JOINTS_0/WEIGHTS_0 when
-    /// skinned. None for points and lines, which are not drawn.
     /// The name of the material primitive `p` is drawn with (see
     /// `MeshPart::name`).
     pub(crate) fn material_name(&self, p: &Value) -> String {
@@ -1016,6 +1012,10 @@ impl Gltf {
         }
     }
 
+    /// The triangles of primitive `p` in its mesh's own space: positions,
+    /// normals when it has them, colour (material base colour times
+    /// COLOR_0) and uv per vertex, the indices, and JOINTS_0/WEIGHTS_0 when
+    /// skinned. None for points and lines, which are not drawn.
     fn prim(&self, p: &Value) -> Result<Option<Prim>, String> {
         if p.get("mode").and_then(Value::as_u64).unwrap_or(4) != 4 {
             return Ok(None); // points and lines are not drawn

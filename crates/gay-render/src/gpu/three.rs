@@ -674,8 +674,6 @@ pub(super) fn mesh_image(mesh: &str, t: &crate::mesh::MeshImages) -> Option<imag
     Some(atlas)
 }
 
-/// The 3D pass's pipelines for one shader module, one per blend
-/// (`draw::Blend::index`).
 /// The indices a draw of a mesh with `count` of them takes: its part's
 /// (`Draw3d::range`, cut to the mesh), else all.
 fn index_range(range: Option<[u32; 2]>, count: u32) -> std::ops::Range<u32> {
@@ -685,6 +683,8 @@ fn index_range(range: Option<[u32; 2]>, count: u32) -> std::ops::Range<u32> {
     }
 }
 
+/// The 3D pass's pipelines for one shader module, one per blend
+/// (`draw::Blend::index`).
 pub(super) fn pipelines_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, format: wgpu::TextureFormat) -> [wgpu::RenderPipeline; 2] {
     // One pipeline per blend (`draw::Blend::index`): `add` tests
     // depth but doesn't write it, so glows never hide each other.
