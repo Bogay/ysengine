@@ -179,13 +179,15 @@ fn package_name(toml: &str) -> Option<String> {
 }
 
 /// Which game folders to test: all with --full. Otherwise only the games changed since the
-/// base, or all of them when the engine side (src/, editor/, the build) changed.
+/// base, or all of them when the engine side (src/, editor/, sketch/, the build) changed.
 fn suites(o: &Options) -> Vec<String> {
     let all = || -> Vec<String> {
         let mut dirs: Vec<String> =
             subdirs("examples/games").iter().filter(|d| d.join("tests").is_dir()).map(|d| crate::util::slash(d)).collect();
-        if Path::new("editor/tests").is_dir() {
-            dirs.push("editor".into());
+        for d in ["editor", "sketch"] {
+            if Path::new(d).join("tests").is_dir() {
+                dirs.push(d.into());
+            }
         }
         dirs
     };
@@ -205,7 +207,7 @@ fn suites(o: &Options) -> Vec<String> {
         let args: Vec<&str> = args.iter().map(|a| a.as_ref()).collect();
         changed.extend(output("git", &args).unwrap_or_default().lines().map(String::from));
     }
-    let engine = ["crates/", "build/", "editor/", "Cargo."];
+    let engine = ["crates/", "build/", "editor/", "sketch/", "Cargo."];
     if changed.iter().any(|f| engine.iter().any(|p| f.starts_with(p))) {
         return all();
     }
@@ -335,6 +337,8 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-render", node(&["web/render.e2e.mjs"]));
     // The studio (web/edit.html): the Games dialog, copies and zips.
     s.run("web-edit", node(&["web/edit.e2e.mjs"]));
+    // The sketch (web/sketch.html): Live, Run and a shared link.
+    s.run("web-sketch", node(&["web/sketch.e2e.mjs"]));
     // The classic studio (web/index.html): game list, edits kept in the page and sent to the running game.
     s.run("web-studio", node(&["web/studio.e2e.mjs"]));
     // Hosted games: files in memory, the time limit and game-relative folders.

@@ -1,0 +1,103 @@
+// The sketch (web/sketch.html): sketch/ in the repo, a YS app that edits one
+// main.ys with the game running beside it (sketch/main.ys). This page only
+// starts it, and keeps the code in the address when it asks (Share):
+// #code=<the code, deflate-raw, base64url>. A link with one opens that code.
+import { openYs } from './ys.js';
+import { Game, attachInput } from './engine.js';
+import { makeRenderer, showNoRenderer } from './gpu.js';
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const say = (text, err = false) => { $('status').textContent = text; $('status').classList.toggle('err', err); };
+// Where src/ (prelude and driver) and sketch/ live, relative to this file.
+const root = new URL(document.querySelector('meta[name="ysweb-root"]')?.content ?? '../', import.meta.url);
+
+// In pieces: spreading a long code's bytes into one call overflows the stack.
+const binary = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return s; };
+const b64url = (bytes) => btoa(binary(bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64url = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+
+/** The code as the address keeps it, and back. */
+export async function packCode(code) { return b64url(await pipe(new TextEncoder().encode(code), new CompressionStream('deflate-raw'))); }
+export async function unpackCode(s) { return new TextDecoder().decode(await pipe(unb64url(s), new DecompressionStream('deflate-raw'))); }
+
+let code = null;
+const packed = new URLSearchParams(location.hash.slice(1)).get('code');
+if (packed) {
+  try {
+    code = await unpackCode(packed);
+  } catch (e) {
+    console.warn(`the link's code: ${e.message ?? e}`);
+  }
+}
+
+let ys;
+try {
+  ys = openYs();
+} catch (e) {
+  say(e.message, true);
+  throw e;
+}
+ys.onStderr = (t) => console.error(t);
+
+let made;
+try {
+  made = await makeRenderer($('screen'), params.get('renderer') || 'auto');
+} catch (e) {
+  say(e.message, true);
+  showNoRenderer($('screen'), e);
+  throw e;
+}
+const { renderer, canvas } = made;
+
+const game = new Game({
+  ys, canvas, name: 'sketch', renderer,
+  gameUrl: new URL('sketch/', root), srcUrl: new URL('src/', root),
+  pageEnv: { sketch: code == null ? {} : { code } },
+  res: params.get('res') ?? 'auto',
+  log: (t) => console.log(`[sketch] ${t}`),
+});
+window.game = game;
+
+// Share: the code into the address, and the link onto the clipboard.
+game.onToHost = async (msg) => {
+  if (msg?.sketch !== 'share' || typeof msg.code !== 'string') return;
+  let text;
+  try {
+    history.replaceState(null, '', `${location.pathname}${location.search}#code=${await packCode(msg.code)}`);
+    try {
+      await navigator.clipboard.writeText(location.href);
+      text = `link copied (${location.href.length} characters)`;
+    } catch {
+      text = 'the link is in the address bar';
+    }
+  } catch (e) {
+    text = `share: ${e.message ?? e}`;
+  }
+  game.toPage({ sketch: 'note', text });
+};
+
+function fit() {
+  game.layout(innerWidth, innerHeight - $('bar').offsetHeight);
+}
+addEventListener('resize', fit);
+fit();
+attachInput(canvas, () => game);
+
+try {
+  const src = fetch(new URL('sketch/main.ys', root)).then((r) => {
+    if (!r.ok) throw new Error(`sketch/main.ys: HTTP ${r.status}`);
+    return r.text();
+  });
+  await Promise.all([game.init(), ys.ready]);
+  await game.load(await src, { keepState: false });
+  fit();
+  if (game.error) say(game.error, true);
+  else say(code == null ? 'your code stays in this browser; Share puts it in a link' : 'the code from the link');
+  game.run();
+  canvas.focus();
+} catch (e) {
+  say(String(e.message ?? e), true);
+  throw e;
+}

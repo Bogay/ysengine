@@ -33,8 +33,8 @@ mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
 # Same as build.rs: the prelude modules joined in file-name order.
 for f in crates/gay/src/prelude/*.ys; do cat "$f"; [ -z "$(tail -c1 "$f")" ] || echo; done > "$out/src/prelude.ys"
 cp crates/gay/src/driver.ys "$out/src/"
-# editor/ is the scene editor game, for edit.html#<game>.
-for g in examples/games/*/ editor/; do
+# editor/ is the scene editor game, for edit.html#<game>; sketch/ the sketch, for sketch.html.
+for g in examples/games/*/ editor/ sketch/; do
   mkdir -p "$out/$g"
   cp "$g/main.ys" "$out/$g"
   # src/*.ys and plugins/<name>/*.ys load before main.ys, in the order
@@ -106,5 +106,11 @@ if sys.argv[2] == '1':
     html = html.replace(a, 'id="classic" href="classic/"', 1)
     open(os.path.join(os.path.dirname(sys.argv[1]), 'index.html'), 'w').write(html)
 open(sys.argv[1], 'w').write(html)
+PY
+# The sketch (sketch.html, sketch/main.ys): one main.ys beside its running game.
+python3 - "$out/sketch.html" <<'PY'
+import sys
+html = open('web/sketch.html').read()
+open(sys.argv[1], 'w').write(html.replace('</title>', '</title>\n<meta name="ysweb-root" content="./">', 1))
 PY
 find "$out" -type f | sort
