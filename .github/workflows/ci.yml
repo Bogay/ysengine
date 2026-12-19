@@ -2,6 +2,9 @@
 # check agents and people run before a push (build, file sizes, Rust tests, web unit
 # tests, the tests of the games a change touches). Every night, and when started by hand
 # from the Actions tab, cargo xtask check --full instead (about an hour on a runner).
+# Every night, when started by hand, and on a pull request labelled `examples`, it also
+# checks every game and app of Bogay/gay-engine-examples against this engine
+# (scripts/examples-check.py: gay test, gay lint and a headless shot each, about 2 minutes).
 #
 # Free: the repository is public, and standard GitHub-hosted runners cost nothing there.
 # Pull requests from forks run with a read-only token and no secrets.
@@ -9,6 +12,8 @@ name: Checks
 
 on:
   pull_request:
+    # labeled: adding the `examples` label runs the check again, with the examples.
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
   schedule:
@@ -19,6 +24,9 @@ on:
         description: "cargo xtask check --full (every game, clippy, fuzzing, proofs, browser e2e)"
         type: boolean
         default: true
+      examples_ref:
+        description: "The gay-engine-examples branch, tag or commit to check"
+        default: main
 
 # A newer push to the same pull request or branch stops the older run (the nightly and
 # hand-started full runs have groups of their own, so a push to main doesn't stop them).
@@ -95,6 +103,21 @@ jobs:
           fi
           cargo xtask check "${args[@]}"
 
+      - name: Check the examples repo's games
+        # Even when xtask check failed: the examples' results are worth having either way.
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'examples')) }}
+        env:
+          REF: ${{ inputs.examples_ref || 'main' }}
+        run: |
+          cargo build --release -p gay-engine -p gay-server
+          scripts/examples-check.py --ref "$REF"
+
+      - name: Examples results on the summary page
+        if: ${{ always() }}
+        run: |
+          [ -s out/examples-check/summary.md ] || exit 0
+          cat out/examples-check/summary.md >>"$GITHUB_STEP_SUMMARY"
+
       - name: Step times on the summary page
         if: ${{ always() }}
         run: |
@@ -112,7 +135,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: check-logs
-          path: out/check/
+          path: |
+            out/check/
+            out/examples-check/*/*.log
+            out/examples-check/summary.md
           if-no-files-found: ignore
 
       - name: Save the cargo cache
