@@ -44,7 +44,8 @@ mod desktop;
 pub(crate) use desktop::{window_looks, windowfx, desk, dialogs, clipboard, opener, screen_keyboard, gamepad, notify, keys, audio, crash, platform};
 mod tools;
 #[allow(unused_imports)]
-pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, profiler, memprof, frames, script};
+pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, profiler, memprof, script};
+pub(crate) use gay_ys_host::frames;
 #[allow(unused_imports)]
 pub(crate) use gay_formats::{load, load_media, load_archive, version, wire, auth, relay, netcode, slots, pack_exports, plugin_manifest, package, config_keys, sources, save_slot, yaml_out, audio_rules};
 mod app;

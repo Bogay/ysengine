@@ -1,0 +1,354 @@
+!ys-0
+
+# Tracing a sprite's alpha into a collider (the physics tool's Trace sprite
+# button and the trace-collider command; issue #907). The engine
+# reads the PNG with fs read `as: alpha` (one hex digit of alpha per
+# pixel); here the opaque pixels of the look's region become a mask, each
+# group of touching pixels is followed around its outside edge, the
+# outline is simplified (Douglas-Peucker, tolerance in pixels) and cut into
+# convex parts (from its deepest inward corners; ear clipping and merging
+# the triangles back, Hertel-Mehlhorn, when that finds no cut), since
+# Rapier's poly is a convex hull. Holes
+# inside a shape are filled. Everything here is on whole pixel corners
+# until ed-tr-place turns the parts into body units. The tool and command
+# that use it are in 51-physics.ys.
+
+# The mask is at most this many cells a side: a bigger region is sampled
+# every few pixels, so tracing stays quick in YS.
+ED-TR-MAX-CELLS =: 128
+ED-TR-HEX =: "0123456789abcdef"
+# Groups of fewer cells than this are specks and are left out.
+ED-TR-MIN-CELLS =: 4
+
+# The alpha digit (1..15) a pixel needs to count, from a cut of 0..1.
+defn ed-tr-digit(cut):
+  c =: if(number?(cut) cut 0.5)
+  =>: max(1 min(15 int(clojure::math/round(double((c * 16))))))
+
+# The pixels a mask cell stands for, a side.
+defn ed-tr-step(rect): max(1 int(clojure::math/ceil(double((max(rect.2 rect.3) / ED-TR-MAX-CELLS)))))
+
+# rows: the alpha rows; rect [x y w h] of the region in the image; digit:
+# the least alpha that counts. A grid (64-grid.ys) of booleans, one cell
+# per step x step pixels (its top left pixel decides).
+defn ed-tr-mask(rows rect digit step):
+  solid =: set(subs(ED-TR-HEX digit))
+  cols =: int(clojure::math/ceil(double((rect.2 / step))))
+  lines =: int(clojure::math/ceil(double((rect.3 / step))))
+  =>: mapv(fn([cy] mapv(\(ed-tr-solid?(rows solid (rect.0 + (_ * step)) (rect.1 + (cy * step)))) range(cols))) range(lines))
+
+defn ed-tr-solid?(rows solid px py):
+  row =: get(rows py)
+  =>: boolean((string?(row) && (px < count(row)) && contains?(solid nth(row px))))
+
+# Heading east, south, west, north (y down), and for each the pixels ahead
+# of a corner on the right and on the left of the way.
+ED-TR-DIRS =:: [[1, 0], [0, 1], [-1, 0], [0, -1]]
+ED-TR-RIGHT =:: [[0, 0], [-1, 0], [-1, -1], [0, -1]]
+ED-TR-LEFT =:: [[0, -1], [0, 0], [-1, 0], [-1, -1]]
+
+defn ed-tr-off(c o): vector((c.0 + o.0) (c.1 + o.1))
+
+# The outside edge of a group of cells (a set of [cx cy]) as the corners
+# where it turns, clockwise on screen, starting at the top left corner of
+# its first cell in reading order. The group stays on the right of the
+# walk; it turns right first, so cells that only touch at a corner are not
+# joined (grid-regions groups by sides too).
+defn ed-tr-outline(cells):
+  start =: first(sort-by(\(vector(_.1 _.0)) cells))
+  limit =: (4 * count(cells)) + 8
+  loop [c ed-tr-off(start [1 0]) d 0 pts vector(start) n 0]:
+    if ((c == start) || (n > limit)):
+      then: pts
+      else:
+        r? =: contains?(cells ed-tr-off(c nth(ED-TR-RIGHT d)))
+        l? =: contains?(cells ed-tr-off(c nth(ED-TR-LEFT d)))
+        nd =:
+          cond:
+            not(r?): mod((d + 1) 4)
+            l?: mod((d + 3) 4)
+            else: d
+        recur: ed-tr-off(c nth(ED-TR-DIRS nd)) nd if((nd == d) pts conj(pts c)) (n + 1)
+
+# How far p is from the line through a and b (from a, when they meet).
+defn ed-tr-dist(p a b):
+  dx =: b.0 - a.0
+  dy =: b.1 - a.1
+  len =: clojure::math/sqrt(double(((dx * dx) + (dy * dy))))
+  if (len > 0):
+    then: abs(((dx * (a.1 - p.1)) - ((a.0 - p.0) * dy))) / len
+    else: clojure::math/sqrt(double((((p.0 - a.0) * (p.0 - a.0)) + ((p.1 - a.1) * (p.1 - a.1)))))
+
+# Douglas-Peucker on an open run of points, ends kept: the indices kept.
+defn ed-tr-dp-keep(pts tol):
+  last-i =: count(pts) - 1
+  loop [todo vector(vector(0 last-i)) keep hash-set(0 last-i)]:
+    if empty?(todo):
+      then: sort(keep)
+      else:
+        span =: peek(todo)
+        todo =: pop(todo)
+        i0 =: span.0
+        i1 =: span.1
+        far =: when((i1 > (i0 + 1)) apply(max-key \(ed-tr-dist(nth(pts _) nth(pts i0) nth(pts i1))) range((i0 + 1) i1)))
+        if (far && (ed-tr-dist(nth(pts far) nth(pts i0) nth(pts i1)) > tol)):
+          then: recur(conj(todo vector(i0 far) vector(far i1)) conj(keep far))
+          else: recur(todo keep)
+
+# Simplify a closed outline: cut it at its first point and the point
+# farthest from it, and simplify both halves.
+defn ed-tr-simplify(pts tol):
+  if (count(pts) <= 3):
+    then: pts
+    else:
+      far =: apply(max-key \(ed-tr-dist(nth(pts _) first(pts) first(pts))) range(1 count(pts)))
+      a =: subvec(pts 0 (far + 1))
+      b =: conj(subvec(pts far) first(pts))
+      ka =: mapv(\(nth(a _)) ed-tr-dp-keep(a tol))
+      kb =: mapv(\(nth(b _)) ed-tr-dp-keep(b tol))
+      =>: ed-tr-tidy(vec(concat(ka subvec(kb 1 (count(kb) - 1)))))
+
+# Simplify, with half the tolerance (at most tries times) while that loses
+# more than a tenth of the area: small shapes keep their corners.
+defn ed-tr-simplify-kept(pts tol tries):
+  out =: ed-tr-simplify(pts tol)
+  whole =: abs(ed-tr-area2(pts))
+  lost? =: (count(out) < 3) || (abs((whole - abs(ed-tr-area2(out)))) > (whole / 10))
+  if (lost? && (tries > 0)): ed-tr-simplify-kept(pts (tol / 2) (tries - 1)) out
+
+# Drop repeated points and points on a straight line between their
+# neighbours.
+defn ed-tr-tidy(pts):
+  n =: count(pts)
+  if (n < 3):
+    then: pts
+    else:
+      kept =: mapv(\(nth(pts _)) filter(fn([i] ed-tr-turns?(nth(pts mod((i + (n - 1)) n)) nth(pts i) nth(pts mod((i + 1) n)))) range(n)))
+      =>: if((count(kept) < n) ed-tr-tidy(kept) pts)
+
+defn ed-tr-cross(o a b): ((a.0 - o.0) * (b.1 - o.1)) - ((a.1 - o.1) * (b.0 - o.0))
+
+defn ed-tr-turns?(a b c): not(zero?(ed-tr-cross(a b c))) && (a != b) && (b != c)
+
+# Twice the signed area: positive for clockwise on screen (y down).
+defn ed-tr-area2(pts):
+  n =: count(pts)
+  =>: reduce(+ 0 map(\(ed-tr-cross([0 0] nth(pts _) nth(pts mod((_ + 1) n)))) range(n)))
+
+# ---- convex parts
+
+# Is p inside triangle a b c (clockwise, edges included)?
+defn ed-tr-in-tri?(p a b c): (ed-tr-cross(a b p) >= 0) && (ed-tr-cross(b c p) >= 0) && (ed-tr-cross(c a p) >= 0)
+
+# Is the corner at i of the clockwise polygon an ear: it turns right and
+# no other corner is in its triangle.
+defn ed-tr-ear?(pts i):
+  n =: count(pts)
+  a =: nth(pts mod((i + (n - 1)) n))
+  b =: nth(pts i)
+  c =: nth(pts mod((i + 1) n))
+  others =: remove(\((_ == a) || (_ == b) || (_ == c)) pts)
+  =>: (ed-tr-cross(a b c) > 0) && not(some(\(ed-tr-in-tri?(_ a b c)) others))
+
+# Ear clipping: [triangles diagonals] (each diagonal [p q] is an edge two
+# triangles share), or nil when the outline crosses itself.
+defn ed-tr-triangulate(pts):
+  loop [pts pts tris vector() diags vector()]:
+    n =: count(pts)
+    flat =: when((n > 3) first(filter(\(zero?(ed-tr-cross(nth(pts mod((_ + (n - 1)) n)) nth(pts _) nth(pts mod((_ + 1) n))))) range(n))))
+    cond:
+      (n < 3): nil
+      (n == 3): vector(conj(tris pts) diags)
+      # A corner on a straight line: drop it, no triangle.
+      flat: recur(vec(concat(subvec(pts 0 flat) subvec(pts (flat + 1)))) tris diags)
+      else:
+        i =: first(filter(\(ed-tr-ear?(pts _)) range(n)))
+        if nil?(i):
+          then: nil
+          else:
+            a =: nth(pts mod((i + (n - 1)) n))
+            c =: nth(pts mod((i + 1) n))
+            rest =: vec(concat(subvec(pts 0 i) subvec(pts (i + 1))))
+            recur: rest conj(tris vector(a nth(pts i) c)) conj(diags vector(c a))
+
+# The polygon's edges [p q], each with the part's id.
+defn ed-tr-edges(poly id):
+  n =: count(poly)
+  =>: into({} map(\(vector(vector(nth(poly _) nth(poly mod((_ + 1) n))) id)) range(n)))
+
+# Join two clockwise polygons along their shared edge: a has p then q, b
+# has q then p.
+defn ed-tr-join(a b p q):
+  ra =: ed-tr-from(a q)
+  rb =: ed-tr-from(b p)
+  =>: vec(concat(ra subvec(rb 1 (count(rb) - 1))))
+
+# The polygon turned so that it starts at point p.
+defn ed-tr-from(poly p):
+  i =: first(keep-indexed(fn([i x] when((x == p) i)) poly))
+  =>: vec(concat(subvec(poly i) subvec(poly 0 i)))
+
+defn ed-tr-convex?(poly):
+  n =: count(poly)
+  =>: every?(\(ed-tr-cross(nth(poly _) nth(poly mod((_ + 1) n)) nth(poly mod((_ + 2) n))) >= 0) range(n))
+
+# Convex enough: Rapier takes a part's convex hull, so a part may be a
+# little concave (the outline's pixel wiggles) when its hull adds no more
+# than half the tolerance along its edge, on average.
+defn ed-tr-nearly-convex?(poly tol):
+  hull =: convex-hull(poly)
+  extra =: (abs(ed-tr-area2(hull)) - abs(ed-tr-area2(poly))) / 2
+  =>: ed-tr-convex?(poly) || (extra <= ((tol * ed-tr-perimeter(hull)) / 2))
+
+defn ed-tr-perimeter(poly):
+  n =: count(poly)
+  =>: reduce(+ 0 map(\(ed-tr-dist(nth(poly _) nth(poly mod((_ + 1) n)) nth(poly mod((_ + 1) n)))) range(n)))
+
+# Hertel-Mehlhorn: merge triangles across each diagonal while the result
+# stays (nearly) convex. Returns the parts, each its convex hull.
+defn ed-tr-convex-parts(pts tol):
+  t =: ed-tr-triangulate(pts)
+  when t:
+    tris diags =: t
+    parts =: into({} map-indexed(\(vector(_1 _2)) tris))
+    edges =: apply(merge map-indexed(\(ed-tr-edges(_2 _1)) tris))
+    out =:
+      reduce _ vector(parts edges) diags:
+        fn(acc dg):
+          parts edges =: acc
+          p q =: dg
+          ia =: get(edges vector(p q))
+          ib =: get(edges vector(q p))
+          joined =: when((ia && ib && (ia != ib)) ed-tr-join(get(parts ia) get(parts ib) p q))
+          if (joined && ed-tr-nearly-convex?(joined tol)):
+            then:
+              edges =: merge(apply(dissoc edges keys(ed-tr-edges(get(parts ib) ib))) ed-tr-edges(joined ia))
+              =>: vector(assoc(dissoc(parts ib) ia joined) apply(dissoc edges vector(vector(p q) vector(q p))))
+            else: acc
+    =>: mapv(\(ed-tr-tidy(convex-hull(_))) vals(first(out)))
+
+# Cut the outline into nearly convex parts: while a part is too concave,
+# cut it from its deepest inward corner to the corner it sees that best
+# halves that corner's angle (in the spirit of Bayazit's decomposition:
+# fewer parts than triangles merged back). Ear clipping and merging is the
+# fallback when no cut is found. Returns the parts, each its convex hull.
+defn ed-tr-split(poly tol):
+  n =: count(poly)
+  if ((n <= 3) || ed-tr-nearly-convex?(poly tol)):
+    then: vector(ed-tr-tidy(convex-hull(poly)))
+    else:
+      i =: ed-tr-deepest(poly)
+      j =: i && ed-tr-cut-to(poly i)
+      if j:
+        then:
+          a =: ed-tr-span(poly i j)
+          b =: ed-tr-span(poly j i)
+          =>: vec(concat(ed-tr-split(a tol) ed-tr-split(b tol)))
+        else: ed-tr-convex-parts(poly tol) || vector(ed-tr-tidy(convex-hull(poly)))
+
+# The corners from i to j, both included, going round.
+defn ed-tr-span(poly i j):
+  n =: count(poly)
+  stop =: if((j < i) (j + n) j) + 1
+  =>: mapv(\(nth(poly mod(_ n))) range(i stop))
+
+defn ed-tr-prev(poly i): nth(poly mod((i + (count(poly) - 1)) count(poly)))
+
+defn ed-tr-next(poly i): nth(poly mod((i + 1) count(poly)))
+
+# The inward (left-turning) corner farthest from the line through its
+# neighbours, or nil.
+defn ed-tr-deepest(poly):
+  inward =: filter(\(ed-tr-cross(ed-tr-prev(poly _) nth(poly _) ed-tr-next(poly _)) < 0) range(count(poly)))
+  when seq(inward):
+    apply max-key: \(ed-tr-dist(nth(poly _) ed-tr-prev(poly _) ed-tr-next(poly _))) inward
+
+defn ed-tr-unit(v):
+  len =: clojure::math/sqrt(double(((v.0 * v.0) + (v.1 * v.1))))
+  =>: if((len > 0) vector((v.0 / len) (v.1 / len)) [0 0])
+
+# The corner j that corner i cuts to: inside the polygon, crossing no edge,
+# closest to the middle of i's angle (shorter cuts win ties).
+defn ed-tr-cut-to(poly i):
+  n =: count(poly)
+  p =: nth(poly i)
+  u1 =: ed-tr-unit(ed-tr-sub(ed-tr-prev(poly i) p))
+  u2 =: ed-tr-unit(ed-tr-sub(ed-tr-next(poly i) p))
+  mid =: ed-tr-unit(vector((0 - (u1.0 + u2.0)) (0 - (u1.1 + u2.1))))
+  far =: (n - 1)
+  ok =: filter(\(ed-tr-cut-ok?(poly i _)) map(\(mod((i + _) n)) range(2 far)))
+  when seq(ok):
+    apply max-key: \(ed-tr-cut-score(p mid nth(poly _))) ok
+
+defn ed-tr-sub(a b): vector((a.0 - b.0) (a.1 - b.1))
+
+defn ed-tr-cut-score(p mid q):
+  d =: ed-tr-sub(q p)
+  len =: clojure::math/sqrt(double(((d.0 * d.0) + (d.1 * d.1))))
+  =>: (((d.0 * mid.0) + (d.1 * mid.1)) / max(len 0.000001)) - (len * 0.0001)
+
+# Is i-j a cut inside the polygon: it starts into the polygon at i, crosses
+# no edge that doesn't end at i or j, and its middle is inside.
+defn ed-tr-cut-ok?(poly i j):
+  n =: count(poly)
+  a =: nth(poly i)
+  b =: nth(poly j)
+  m =: vector(((a.0 + b.0) / 2.0) ((a.1 + b.1) / 2.0))
+  edge-ok =: \(ed-tr-edge-clear?(poly a b i j _))
+  =>: (a != b) && every?(edge-ok range(n)) && point-in-poly?(m poly)
+
+defn ed-tr-edge-clear?(poly a b i j k):
+  n =: count(poly)
+  k2 =: mod((k + 1) n)
+  if ((k == i) || (k == j) || (k2 == i) || (k2 == j)): true not(seg-hit?(a b nth(poly k) nth(poly k2)))
+
+# ---- all of it
+
+# Trace data (an `as: alpha` answer) inside rect [x y w h], or the whole
+# image when rect is nil. opts: "cut" (0..1, default 0.5), "tolerance"
+# (pixels, default 1). Returns {"parts" [[[x y] ...] ...] "step" n} in
+# pixels from the rect's top left, or {"error" text}.
+defn ed-tr-trace(data rect opts):
+  size =: get(data "size")
+  rows =: get(data "alpha")
+  rect =: if((sequential?(rect) && (count(rect) == 4)) mapv(int rect) vector(0 0 get(size 0 0) get(size 1 0)))
+  tol =: get(opts "tolerance")
+  tol =: if((number?(tol) && (tol >= 0)) tol 1)
+  step =: ed-tr-step(rect)
+  cond:
+    not(sequential?(rows)): hash-map("error" "the engine sent no alpha")
+    ((rect.2 <= 0) || (rect.3 <= 0)): hash-map("error" "the region is empty")
+    else:
+      mask =: ed-tr-mask(rows rect ed-tr-digit(get(opts "cut")) step)
+      groups =: filter(\(count(_) >= ED-TR-MIN-CELLS) grid-regions(mask identity))
+      outlines =: map(\(ed-tr-outline(set(_))) groups)
+      # The tolerance in cells; a sampled mask's stairs are a cell high, so
+      # at least that.
+      tc =: if((step > 1) max(1 (tol / step)) tol)
+      polys =: map(\(ed-tr-simplify-kept(vec(_) tc 4)) outlines)
+      polys =: filter(\((count(_) >= 3) && (ed-tr-area2(_) > 0)) polys)
+      parts =: mapcat(\(ed-tr-split(_ tc)) polys)
+      parts =: filterv(\(count(_) >= 3) parts)
+      if empty?(parts):
+        then: hash-map("error" "no opaque pixels to trace")
+        else: hash-map("parts" mapv(fn([poly] mapv(\(vector(min(rect.2 (_.0 * step)) min(rect.3 (_.1 * step)))) poly)) parts) "step" step)
+
+# Parts in pixels of a w x h region to the body's frame: the sprite drawn
+# from x0 y0 at size dw x dh, flipped when fx / fy.
+defn ed-tr-place(parts region box fx fy):
+  rw rh =: region
+  sx =: (box.2 - box.0) / rw
+  sy =: (box.3 - box.1) / rh
+  at =: \(ed-tr-at(_ region box vector(sx sy) fx fy))
+  # A flip mirrors the parts: turn them back to clockwise.
+  =>: mapv(\(if((fx != fy) vec(reverse(mapv(at _))) mapv(at _))) parts)
+
+defn ed-tr-at(p region box sc fx fy):
+  px =: if(fx (region.0 - p.0) p.0)
+  py =: if(fy (region.1 - p.1) p.1)
+  =>: vector(ed-tr-num((box.0 + (px * sc.0))) ed-tr-num((box.1 + (py * sc.1))))
+
+# Whole numbers stay whole; others keep two decimals.
+defn ed-tr-num(v):
+  r =: clojure::math/round(double((v * 100)))
+  =>: if(zero?(mod(r 100)) int(quot(r 100)) (r / 100.0))

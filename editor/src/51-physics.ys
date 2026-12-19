@@ -7,6 +7,8 @@
 #   friction, bounce and sensor. White squares on the selected collider
 #   resize it (box corners, ball and capsule radius, capsule height, poly
 #   points). A look of the same size as the collider is resized with it.
+#   Trace sprite outlines the sprite look's opaque pixels as poly parts
+#   (51-physics-trace.ys), with a tolerance in pixels and an alpha cut.
 # - Joints tab: the scene's joints. New joint, then click two bodies: they
 #   are joined where the second click was. Drag an anchor (the orange dots)
 #   to move it; it snaps to the body's centre, corners and edge middles.
@@ -374,18 +376,29 @@ defn ed-physics-panel(ui s r):
         else:
           ui =: ed-ph3-call("preview-row" [ui s page page.1])
           rest =: vector(page.0 (page.1 + 68) page.2 (page.3 - 68))
-          =>: if((ed-ph-tab(s) == 1) ed-ph-scroll(ui s rest 820 fn([ui b] ed-ph-joint-panel(ui s b))) ed-ph-scroll(ui s rest 1180 fn([ui b] ed-ph-body-panel(ui s b))))
+          =>: if((ed-ph-tab(s) == 1) ed-ph-scroll(ui s rest 820 fn([ui b] ed-ph-joint-panel(ui s b))) ed-ph-scroll(ui s rest 1260 fn([ui b] ed-ph-body-panel(ui s b))))
+
+# Trace sprite, its tolerance (pixels) and alpha cut, and a line on what
+# they are or what the last trace made.
+defn ed-ph-trace-row(ui s b y):
+  st =: ed-tool-state(s)
+  ui =: ui-button(ui "ph-trace" vector(b.0 y 112 28) "Trace sprite")
+  ui =: ui-number(ui "ph-trace-tol" vector((b.0 + 118) y 72 28) ed-ph-num(st "trace-tol" 1) {"step" 0.5 "min" 0 "decimals" 1})
+  ui =: ui-number(ui "ph-trace-cut" vector((b.0 + 196) y 72 28) ed-ph-num(st "trace-cut" 0.5) {"step" 0.05 "min" 0.05 "max" 0.95 "decimals" 2})
+  note =: get(st "trace-note") || "outline tolerance (px), alpha cut"
+  =>: ed-ph-hint(ui note b.0 (y + 34))
 
 defn ed-ph-body-panel(ui s b):
   sel =: ed-ph-sel(s)
   cond:
     nil?(sel): ed-ph-hint(ui "Click a thing in the view to edit\nits collider." b.0 b.1)
-    nil?(sel.2): ed-ph-no-body(ui sel b)
+    nil?(sel.2): ed-ph-no-body(ui s sel b)
     else: ed-ph-body-fields(ui s sel b)
 
-defn ed-ph-no-body(ui sel b):
+defn ed-ph-no-body(ui s sel b):
   ui =: ui-label(ui str(sel.0 " has no body.") b.0 b.1)
-  =>: ui-button(ui "ph-add-body" vector(b.0 (b.1 + 28) 120 28) "Add body")
+  ui =: ui-button(ui "ph-add-body" vector(b.0 (b.1 + 28) 120 28) "Add body")
+  =>: ed-ph-trace-row(ui s b (b.1 + 64))
 
 # The step for a number field over v: a tenth of its leading digit.
 defn ed-ph-step(v):
@@ -442,8 +455,9 @@ defn ed-ph-body-fields(ui s sel b):
   after =: y((n + 16)) + 256
   ui =: ui-button(ui "ph-from-look" vector(x after 130 28) "Collider from look")
   ui =: ui-button(ui "ph-remove-body" vector((x + 138) after 120 28) "Remove body" {"disabled" ed-ph-prefab-body?(s sel.1)})
+  ui =: ed-ph-trace-row(ui s b (after + 36))
   hint =: if(ed-ph-prefab-body?(s sel.1) str("Its prefab " get(sel.1 "prefab") " gives it a body.\n") "")
-  =>: ed-ph-hint(ui str(hint "Drag the white squares in the view\nto resize. On a polygon, click an\nedge's small square to add a point,\nalt-click a point to remove it.\nRound is a box's corner radius.") x (after + 36))
+  =>: ed-ph-hint(ui str(hint "Drag the white squares in the view\nto resize. On a polygon, click an\nedge's small square to add a point,\nalt-click a point to remove it.\nRound is a box's corner radius.") x (after + 108))
 
 defn ed-ph-size-fields(ui bd b x y):
   sh =: ed-ph-shape(bd)
@@ -697,6 +711,86 @@ defn ed-ph-from-look(s id):
   body =: merge(own ed-ph-new-body(s e))
   =>: ed-edit(s ed-set(s.scene ed-doc(s) id "body" body) str("Collider from look " id) nil)
 
+# ---- Trace sprite (the tracing itself is 51-physics-trace.ys)
+
+# The sprite look a trace reads (the first one, when it has several).
+defn ed-ph-sprite-look(s e):
+  look =: get(ed-merged(get(s "prefabs" {}) e) "look")
+  looks =: if(sequential?(look) look vector(look))
+  =>: first(filter(\(map?(_) && string?(get(_ "sprite"))) looks))
+
+defn ed-ph-region-rect(s sheet region):
+  rg =: get-in(s ["tools" "assets" "atlases" str(sheet) "regions" region])
+  rc =: if(map?(rg) get(rg "rect") rg)
+  when (sequential?(rc) && (count(rc) == 4)): vec(rc)
+
+# What tracing id's collider reads: {"id" "path" (the PNG) "rect" (its
+# region, nil for the whole image) "look"}, or {"error" text}.
+defn ed-ph-trace-plan(s id):
+  e =: ed-entity(s.scene ed-doc(s) id)
+  look =: e && ed-ph-sprite-look(s e)
+  sheet =: look && get(look "sprite")
+  rg =: look && get(look "region")
+  rect =: when(rg ed-ph-region-rect(s sheet rg))
+  cond:
+    nil?(e): hash-map("error" str("no entity " id))
+    nil?(look): hash-map("error" str(id " has no sprite look to trace"))
+    clojure::string/includes?(sheet ":"): hash-map("error" str("only the game's own assets/ images can be traced, not " sheet))
+    (rg && nil?(rect)): hash-map("error" str("region " rg " is not in assets/" sheet ".atlas.json"))
+    else: hash-map("id" id "path" str("assets/" sheet ".png") "rect" rect "look" look)
+
+# The body a trace makes (data: the `as: alpha` answer; opts "tolerance"
+# and "cut"): {"body" "parts" "points"} or {"error" text}. The parts are in
+# the body's frame, where the sprite is drawn (its size, pivot and flips).
+defn ed-ph-traced(s plan data opts e):
+  t =: ed-tr-trace(data get(plan "rect") opts)
+  size =: get(data "size")
+  rect =: get(plan "rect") || vector(0 0 get(size 0 0) get(size 1 0))
+  look =: get(plan "look")
+  box =: ed-sprite-box(s merge(hash-map("w" rect.2 "h" rect.3) look) 1 1)
+  if get(t "error"):
+    then: t
+    else:
+      parts =: ed-tr-place(get(t "parts") vector(rect.2 rect.3) box boolean(get(look "flip-x")) boolean(get(look "flip-y")))
+      own =: apply(dissoc (get(e "body") || {}) concat(ED-PH-DIMS ["shape" "shapes" "offset" "angle"]))
+      shape =: \(hash-map("shape" "poly" "points" _))
+      body =: if((count(parts) == 1) merge(own shape(first(parts))) assoc(own "shapes" mapv(shape parts)))
+      =>: hash-map("body" body "parts" count(parts) "points" reduce(+ 0 map(count parts)))
+
+defn ed-ph-trace-opts(s): hash-map("tolerance" ed-ph-num(ed-tool-state(s) "trace-tol" 1) "cut" ed-ph-num(ed-tool-state(s) "trace-cut" 0.5))
+
+# Trace sprite pressed: read the image's alpha. Returns [s effects].
+defn ed-ph-trace-start(s id):
+  plan =: ed-ph-trace-plan(s id)
+  if get(plan "error"):
+    then: vector(ed-ph-set(s "trace-note" get(plan "error")) [])
+    else:
+      s =: ed-ph-set(ed-ph-set(s "trace" plan) "trace-note" str("reading " get(plan "path") "..."))
+      =>: vector(s vector(fs-read("ph-trace" get(plan "path") "alpha")))
+
+# The image's alpha answered: the collider, as one undo step.
+defn ed-ph-trace-answer(s in):
+  plan =: get(ed-tool-state(s) "trace")
+  cond:
+    nil?(plan): s
+    fs-error(in "ph-trace"): ed-ph-set(ed-ph-set(s "trace" nil) "trace-note" fs-error(in "ph-trace"))
+    fs-answer(in "ph-trace"):
+      s =: ed-ph-set(s "trace" nil)
+      r =: ed-ph-trace-apply(s plan fs-data(in "ph-trace") ed-ph-trace-opts(s))
+      =>: ed-ph-set(r.0 "trace-note" r.1)
+    else: s
+
+# [s note]: the traced body put on the entity, or s and the error.
+defn ed-ph-trace-apply(s plan data opts):
+  id =: get(plan "id")
+  e =: ed-entity(s.scene ed-doc(s) id)
+  t =: if(e ed-ph-traced(s plan data opts e) hash-map("error" str("no entity " id)))
+  if get(t "error"):
+    then: vector(s get(t "error"))
+    else:
+      s =: ed-edit(s ed-set(s.scene ed-doc(s) id "body" get(t "body")) str("Trace collider " id) nil)
+      =>: vector(s str("traced " get(t "parts") " part" if((get(t "parts") == 1) "" "s") ", " get(t "points") " points"))
+
 # Take the entity's body away, and the joints that hold it (a joint needs a
 # body at both ends), as one undo step.
 defn ed-ph-remove-body(s id):
@@ -859,10 +953,15 @@ defn ed-physics-edits(s ui in lay):
 defn ed-ph-edits-2d(s ui in lay):
   s =: if(ui-changed?(ui "ph-scroll") ed-ph-set(s "scroll" ui-value(ui "ph-scroll" [0 0])) s)
   s =: if(ui-changed?(ui "ph-tab") ed-ph-set(s "tab" ui-value(ui "ph-tab" 0)) s)
-  s =: ed-ph-body-edits(s ui)
+  s =: ed-ph-trace-answer(s in)
+  s =: if(ui-changed?(ui "ph-trace-tol") ed-ph-set(s "trace-tol" ui-value(ui "ph-trace-tol" 1)) s)
+  s =: if(ui-changed?(ui "ph-trace-cut") ed-ph-set(s "trace-cut" ui-value(ui "ph-trace-cut" 0.5)) s)
+  t =: if((ui-clicked?(ui "ph-trace") && s.sel) ed-ph-trace-start(s s.sel) vector(s []))
+  s =: ed-ph-body-edits(t.0 ui)
   s =: ed-ph-joint-edits(s ui in)
   p =: ed-ph3-call("preview-edits" [s ui in])
-  =>: if(p p vector(s []))
+  p =: if(p p vector(s []))
+  =>: vector(p.0 vec(concat(t.1 p.1)))
 
 # ---- the mouse in the view
 

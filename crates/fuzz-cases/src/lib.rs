@@ -321,7 +321,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             // The first byte picks how the game asked for the file, and
             // whether its maps keep their order.
             let Some((&k, rest)) = data.split_first() else { return Ok(()) };
-            let as_ = [None, Some("text"), Some("yaml"), Some("json"), Some("image"), Some("bogus")][k as usize % 6];
+            let as_ = [None, Some("text"), Some("yaml"), Some("json"), Some("image"), Some("alpha"), Some("bogus")][k as usize % 7];
             let answer = match load::<FsRead>(FsInput { bytes: rest.to_vec(), as_, shown: "f", ordered: k & 0x80 != 0 }) {
                 Ok(FsRead(v)) => v,
                 Err(e) => json!({"error": e.0}),

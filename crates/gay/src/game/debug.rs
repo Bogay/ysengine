@@ -30,7 +30,7 @@ impl Game {
         self.hist_total = Duration::ZERO;
         self.ys.ysc().profile(on);
         self.profiling = on;
-        self.mem.set(on);
+        crate::memprof::set(&mut self.mem, on);
     }
 
     /// Turn ysc's debugger on, change it, or turn it off, and answer its

@@ -15,5 +15,4 @@ pub(crate) mod editcmd;
 pub(crate) mod devtools;
 pub(crate) mod profiler;
 pub(crate) mod memprof;
-pub(crate) mod frames;
 pub(crate) mod script;
