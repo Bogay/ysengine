@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Paths on scene entities (#905, part 1).** An entity's `path: {nodes: [...], closed: bool}`
+  holds a 2D curve in the curve prelude's Bézier node format (`[x y]` or `{pos, in, out}`), in the
+  entity's own space. `scene-curve(s id)` bakes it in world space (pos, rot, scale and parents
+  applied) for `curve-at`, `curve-length` and `path-follow`; the new `curve-nearest(curve [x y])`
+  gives the closest point and its distance along. `scene-file` names an entity with a wrong path
+  (`scene-curve-check`). The editor's Path tool comes next.
 - **Portals example** (`examples/games/portals`, from SSStand's #917). A 10-level first-person
   portal puzzle built from scene files: see-through portals, momentum through the pair, cubes,
   buttons, doors, moving platforms, turrets and hazards. Its objects are entity scripts

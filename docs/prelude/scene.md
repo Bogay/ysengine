@@ -624,6 +624,59 @@ entities:
 - From code, `scene-instance(s "tank" "t2" [300 200])` adds a tank and its
   children, with `phys-add` effects for the bodies.
 
+### Paths
+
+An entity with a `path:` carries a curve drawn in the scene editor: a patrol
+route, a moving platform's track, a camera rail, a race line. It is the
+[curve](curve.md) prelude's Bézier node list, in the entity's own space, so the
+path moves, turns and scales with the entity and its parents. 2D only for now.
+
+```yaml
+# scenes/level1.yaml
+entities:
+- id: patrol
+  pos: [200, 300]
+  path:
+    nodes:
+    - [0, 0]                                         # a corner
+    - {pos: [120, 0], in: [-40, 0], out: [40, 0]}    # a smooth node: handles relative to pos
+    - [240, 60]
+    closed: false                                    # true joins the last node to the first
+```
+
+A node is `[x y]`, or `{pos: [x y], in: [dx dy], out: [dx dy]}` with either
+handle left out; a segment with no handle at either end is straight.
+`scene-file` stops with the entity's name on a wrong path (a node that isn't
+a point, a handle that isn't `[dx dy]`, a key a path doesn't read such as
+`close:`). An empty `nodes: []` is fine. The engine doesn't draw a path; give
+the entity a look if the game should show it.
+
+Game code reads it as a baked curve in the world and measures it with the
+curve helpers:
+
+```yaml
+defn init(env):
+  r =: fx-split(scene-spawn(hash-map("seed" env.seed) scene-file(env "level1")))
+  s =: assoc(r.0 "track" scene-curve(r.0 "patrol") "d" 0)
+  apply fx: s r.1
+
+defn update(s in):
+  assoc: s "d" (s.d + (60 * in.dt))
+
+defn view(s):
+  at =: curve-at(s.track s.d {"loop" true})
+  =>: vector(hash-map("circle" vector(at.pos.0 at.pos.1 6) "color" "#fc4"))
+```
+
+Bake it again (`scene-curve`) when the entity or its parent moves, and on a
+live edit. `curve-nearest(curve [x y])` gives the distance along it of the
+point closest to a spot, so a mover can join the path where it stands.
+
+| Helper | What |
+|---|---|
+| `scene-curve(s id [opts])` | The entity's path as a baked curve in world space (`curve-at`, `curve-length`, `curve-nearest`, `path-follow` take it), or `nil` for an unknown id or an entity without a path. opts: `"n"` points per curved segment (default 16). |
+| `scene-curve-check(path)` | What is wrong with a `path:` value, as strings (`[]` when it is right). |
+
 ### Layer order and hidden layers
 
 By default `scene-draw` draws every tilemap layer first, in file order, and

@@ -1,0 +1,57 @@
+# Tests for scene paths (47-scene-curve.ys).
+
+sc-env =::
+  seed: 1
+  scenes:
+    yard:
+      entities:
+      - id: rail
+        pos: [100, 50]
+        path: {nodes: [[0, 0], [10, 0], [10, 20]]}
+      - id: loop
+        pos: [0, 0]
+        path:
+          closed: true
+          nodes: [[0, 0], {pos: [10, 0], in: [0, 0]}, [10, 10]]
+      - id: base
+        pos: [200, 0]
+        rot: 1.5707963267948966
+      - id: arm
+        parent: base
+        pos: [10, 0]
+        scale: 2
+        path: {nodes: [[0, 0], [5, 0]]}
+      - id: bent
+        path: {nodes: [{pos: [0, 0], out: [0, 10]}, {pos: [10, 0], in: [0, 10]}]}
+      - id: empty
+        path: {nodes: []}
+      - id: plain
+        pos: [1, 1]
+    bad-node:
+      entities:
+      - {id: p, path: {nodes: [[0, 0], [1]]}}
+    bad-key:
+      entities:
+      - {id: p, path: {nodes: [[0, 0]], close: true}}
+
+sc-s =: engine-split(scene-spawn({"seed" 1} scene-file(sc-env "yard"))).0
+sc-err =: \(try(scene-file(sc-env _) catch(Exception e ex-message(e))))
+
+=>: check(
+  near("rail in the world" get(scene-curve(sc-s "rail" {"n" 1}) "points") [[100 50] [110 50] [110 70]])
+  near("rail length" curve-length(scene-curve(sc-s "rail")) 30)
+  near("closed path comes back" last(get(scene-curve(sc-s "loop") "points")) [0 0])
+  near("closed path length" curve-length(scene-curve(sc-s "loop")) (20 + clojure::math/sqrt(200)))
+  near("a child's path takes its parent's turn and its own scale" get(scene-curve(sc-s "arm" {"n" 1}) "points") [[200 10] [200 20]])
+  near("handles bend it in the world" get(curve-at(scene-curve(sc-s "bent" {"n" 2}) 0) "pos") [0 0])
+  expect("n sets points per segment" count(get(scene-curve(sc-s "bent" {"n" 4}) "points")) 5)
+  expect("empty path is an empty curve" curve-at(scene-curve(sc-s "empty") 3) nil)
+  expect("no path is nil" scene-curve(sc-s "plain") nil)
+  expect("unknown id is nil" scene-curve(sc-s "nobody") nil)
+  near("nearest on a scene path" get(curve-nearest(scene-curve(sc-s "rail") [104 40]) "d") 4)
+  expect("a right path" scene-curve-check({"nodes" [[0 0] {"pos" [1 2] "out" [3 4]}] "closed" true}) [])
+  expect("path problems" scene-curve-check({"nodes" [[0 0] [1] {"pos" [1 2] "in" 3} {"at" [1 1]} {"pos" [0 0] "hand" 1}] "closed" "yes" "nodez" 1}) ["path has key \"nodez\", which a path doesn't read (nodes, closed)" "path closed is not true or false" "path node 2 is not [x y] or a map with pos" "path node 3 has an in handle that is not [dx dy]" "path node 4 has no pos [x y]" "path node 5 has key \"hand\", which a node doesn't read (pos, in, out)"])
+  expect("not a map" scene-curve-check([[0 0]]) ["path is not a map with nodes"])
+  expect("nodes not a list" scene-curve-check({"nodes" 3}) ["path nodes is not a list"])
+  expect("scene-file names a bad node" sc-err("bad-node") "scene \"bad-node\" entity \"p\" has a wrong path (path node 2 is not [x y] or a map with pos)")
+  expect("scene-file names a bad key" sc-err("bad-key") "scene \"bad-key\" entity \"p\" has a wrong path (path has key \"close\", which a path doesn't read (nodes, closed))"))
