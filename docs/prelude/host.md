@@ -140,7 +140,10 @@ them with messages: any value, both ways.
   msg}`) from `update`. The host's next input after that update has them in
   `input.games`, as `host-messages-of(in id)`, oldest first; a turn-based
   host updates when one comes. A game that runs on its own (not hosted) drops
-  them, so a world can be played by itself too.
+  them, so a world can be played by itself too. (The browser studio's page,
+  `web/edit.html`, is the scene editor's host in this sense: it takes the
+  editor's `to-host` asks and answers in `input.from-host`; see
+  [the editor](../editor.md#in-a-browser).)
 
 The host keeps the shared state in its own state (and its saves: a hosted
 folder's saves stay in memory; a [game package](#games-from-game-packages)
