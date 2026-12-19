@@ -65,9 +65,10 @@ with the command's reply.
   it is kept in the editor's save slot, and a collapsed panel keeps its size
   for when it opens again.
 - **The palette icon** (the toolbar's right end): zoom the whole editor (100% to
-  200%) and switch to a high-contrast theme. The colours are named tokens after
-  daisyUI's (base surfaces, primary, accent, info, success, warning, error),
-  which the tools' overlays use too. The choice is yours, not the folder's: it is kept in the
+  200%), switch to the light theme (dark is the default) or to a high-contrast
+  one. The colours are named tokens after daisyUI's dark and light themes (base
+  surfaces, primary, accent, info, success, warning, error), which the tools'
+  overlays use too. The choice is yours, not the folder's: it is kept in the
   editor's own save slot and comes back next time (see
   [accessibility](accessibility.md#in-the-editor)). Its **Third-party notices** lists
   everything the engine ships (its plugins, crates and fonts) with their licences and

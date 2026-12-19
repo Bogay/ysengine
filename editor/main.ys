@@ -107,6 +107,9 @@ defn ed-screen(s in):
 
 defn ed-frame(ui s in lay):
   ui =: ui-begin(ui in)
+  # The panels' ground, so the window's own (dark) background shows only
+  # around the game in the view.
+  ui =: reduce(fn([u r] ui-draw(u hash-map("rect" r "color" ui-impl-color(u "panel")))) ui [lay.left lay.right lay.status])
   ui =: ed-toolbar(ui s lay.top)
   ui =: ed-left(ui s lay.left)
   ui =:

@@ -13,12 +13,12 @@ defn choose(s i):
   ss =: reduce(fn([st _] test-step(st {"pressed" ["down"]})) s range((i + 1)))
   =>: test-update(ss {"pressed" ["enter"]})
 zin =: choose(opened 0)
-hc =: choose(test-step(zin.0 click) 3)
+hc =: choose(test-step(zin.0 click) 4)
 # Past High contrast and the second separator: CJK font.
-cj =: choose(test-step(hc.0 click) 4)
+cj =: choose(test-step(hc.0 click) 5)
 # Past CJK font and the third separator: Third-party notices, a dialog with
 # the credits package's view, which asks for the engine's notices.
-nt =: choose(test-step(cj.0 click) 5)
+nt =: choose(test-step(cj.0 click) 6)
 notices =:: {"native": {"crates": [{"name": "ab_glyph", "version": "0.2.32", "license": "Apache-2.0", "files": []}], "texts": [], "other": []}, "engine": {"name": "GAY Engine", "license": "MIT", "text": "MIT License"}, "plugins": []}
 nt-fx =: test-effects(nt.0 {})
 listed =: test-step(nt.0 {"fs" {"credits/notices" {"data" notices}}})
