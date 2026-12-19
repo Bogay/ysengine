@@ -181,13 +181,16 @@ in one place and a stage can be added or removed by name. A stage is `fn(s in)` 
 | `tick-scripts(scripts gather)` | A stage: `scripts-step`, its events queued. `gather(s in)` builds `ctx` (nil: none). |
 | `tick-events(scripts handlers)` | A stage: `scripts-deliver`, then `events-run(s handlers)`. |
 
-Other step helpers become stages with a line of glue:
+A module's own stage adapter lives next to its step helper: `tick-tweens` (in
+[tween](tween.md)) runs `tweens-step` and queues its events as `tween.NAME`. Any other step
+helper becomes a stage with a line of glue:
 
 ```yaml
-defn tweens-stage(s in):
-  r =: tweens-step(s in.dt)
-  =>: events-add(r.0 r.1 "tween")
-pipeline =: tick-after(pipeline "scripts" vector("tweens" tweens-stage))
+defn vfx-stage(s in):
+  r =: vfx-step(s in.dt)                 # [s events effects]
+  =>: apply(fx events-add(r.0 r.1 "vfx") r.2)
+pipeline =: tick-after(pipeline "scripts" vector("tweens" tick-tweens))
+pipeline =: tick-after(pipeline "tweens" vector("vfx" vfx-stage))
 ```
 
 ## Notes

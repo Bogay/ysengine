@@ -16,7 +16,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   doesn't matter; events go by `to` (an id, `..`, `*`, the nearest name) or to whoever lists the sender
   in its `listens` (`{from, as}` picks the hook). Also `scripts-step-tree` (parents first),
   `scripts-deliver`, `scripts-draw`, `scripts-check`, `scene-scan` and `tick-run` for `update` as named
-  stages. `gay lint` and the LSP check hook bodies. docs/prelude/script.md.
+  stages (`tick-tweens` is the tween module's stage). `gay lint` and the LSP check hook bodies. docs/prelude/script.md.
 - **Editor physics tool: Trace sprite.** Makes a 2D collider from a sprite look's opaque pixels:
   the outline is simplified to a tolerance in pixels and cut into convex `poly` parts (`shapes` when
   there are several), placed where the sprite is drawn. Also the `trace-collider` command. An `fs`

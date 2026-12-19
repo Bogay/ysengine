@@ -95,6 +95,8 @@ defn st-c(s in): fx(assoc(s "log" conj(get(s "log" []) "c")) {"log" "c"})
 p0 =: tick-stages(vector("a" st-a) vector("c" st-c))
 run1 =: fx-split(tick-run({} {} tick-after(p0 "a" vector("b" st-b))))
 run2 =: fx-split(tick-run({} {} tick-without(tick-before(p0 "a" vector("b" st-b)) "c")))
+tw0 =: tween-to({"hud" {"a" 0}} ["hud"] "a" 10 0.5)
+tw1 =: fx-split(tick-run(tw0 {"dt" 1} tick-stages(vector("tweens" tick-tweens)))).0
 no-stage =: try(tick-after(p0 "x" vector("b" st-b)) catch(Exception e ex-message(e)))
 
 # ---- listening: by event name, with as ----
@@ -242,6 +244,7 @@ checked =: scripts-check(sc-world([{"id" "a" "script" "sc-bulb" "listens" {"open
   expect("stages run in list order" run1.0.log ["a" "b" "c"])
   expect("effects in stage order" run1.1 [{"log" "a"} {"log" "c"}])
   expect("before and without" run2.0.log ["b" "a"])
+  expect("tick-tweens is a stage" vector(tw1.hud.a mapv(\(get(_ "name")) events(tw1))) [10 ["tween.done"]])
   truthy("a missing stage name is an error" \(clojure::string/includes?(str(_) "no stage called")) no-stage)
   expect("events go out once, naming no one" mapv(\(vector(get(_ "from") get(_ "name") get(_ "to"))) sig-r.1) [["door" "opened" nil] ["door2" "opened" nil]])
   expect("the listening lamp lit" sc-ent(sig-s "lamp1").lit true)
