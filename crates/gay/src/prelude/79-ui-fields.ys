@@ -787,7 +787,12 @@ defn ui-impl-fields-color-sl(r h):
 # sideways scroll), "tab" (a string Tab inserts, "  " for two spaces, instead
 # of moving the focus), "auto-indent" (Enter keeps the line's indent),
 # "indent-after" (with "auto-indent": a string, ":" for YS, that a line can
-# end in to indent the next one a "tab" step more). ui-text-area-cursor /
+# end in to indent the next one a "tab" step more), "comment" (a line comment
+# prefix, "#" for YS and YAML: ctrl+/ comments the selected lines out, or
+# back in), "brackets" (boxes the bracket at the cursor and its match).
+# ctrl+z / ctrl+shift+z (or ctrl+y) undo and redo, typing a word at a time;
+# tab with a selection over several lines indents them, shift+tab with a
+# selection outdents them (by "tab", or two spaces). ui-text-area-cursor /
 # -select / -point read and set the cursor from game code. Emits "change"
 # with the new text.
 defn ui-text-area:
@@ -806,6 +811,12 @@ defn ui-text-area:
     # A click outside drops its focus, like a text field's (see ui-end).
     ui =: if(w.focused assoc(ui "typing" true) ui)
     ui-impl-fields-area-draw: ui id r v opts w
+
+# Has a text field or a text area the focus? Keys such as delete or a
+# game's own ctrl+z then belong to the text, not the game.
+defn ui-typing?(ui):
+  f =: get(ui "focus")
+  boolean: f && ((ui-impl-focus-kind(ui) == "text") || some?(get(ui-impl-fields-mem(ui f) "t")))
 
 defn ui-impl-fields-area-geom(ui r opts):
   to =: ui-impl-text-opts(ui opts)
@@ -975,6 +986,128 @@ defn ui-impl-fields-type-part(opts st ip):
   st =: if(pos?(ip.0) ui-impl-fields-put(st ui-impl-fields-newline(st opts)) st)
   =>: if(empty?(ip.1) st ui-impl-fields-put(st ip.1))
 
+# ---- text area: undo, line indent, comments, brackets
+
+# Undo keeps at most this many steps, and drops the oldest while their texts
+# add up to more characters than this (a big file's steps are whole texts).
+ui-impl-fields-undo-max =: 200
+ui-impl-fields-undo-chars =: 4000000
+
+defn ui-impl-fields-undo-trim(h):
+  big =: (count(h) > 1) && (reduce(+ 0 map(\(count(first(_))) h)) > ui-impl-fields-undo-chars)
+  if ((count(h) > ui-impl-fields-undo-max) || big):
+    then: ui-impl-fields-undo-trim(subvec(h 1))
+    else: h
+
+# A step of st's undo: [text cur anc].
+defn ui-impl-fields-snap(st): vector(st.text st.cur st.anc)
+
+# Go back to the last step (undo) or forward again (redo): the current text
+# goes on the other list.
+defn ui-impl-fields-undo-go(st from to):
+  h =: get(st from [])
+  if empty?(h):
+    then: st
+    else:
+      s =: peek(h)
+      st =: assoc(st from pop(h) to ui-impl-fields-undo-trim(conj(vec(get(st to [])) ui-impl-fields-snap(st))))
+      =>: dissoc(assoc(st "text" s.0 "cur" s.1 "anc" s.2 "grp" nil "undone" true) "eol")
+
+# The whole lines the selection (or the cursor) touches: [start end], end
+# before the last line's "\n". A selection that ends just after a "\n"
+# leaves that next line out.
+defn ui-impl-fields-line-span(t a b):
+  li =: when(pos?(a) clojure::string/last-index-of(t "\n" (a - 1)))
+  s0 =: if(li inc(li) 0)
+  b1 =: if(((b > a) && (subs(t (b - 1) b) == "\n")) (b - 1) b)
+  =>: vector(s0 (clojure::string/index-of(t "\n" b1) || count(t)))
+
+# Replace the lines the selection touches with f(lines). A selection then
+# covers the new lines; a cursor moves with its line's change.
+defn ui-impl-fields-lines-op(st f):
+  t =: st.text
+  ab =: ui-impl-fields-sel(st)
+  sp =: ui-impl-fields-line-span(t ab.0 ab.1)
+  old =: subs(t sp.0 sp.1)
+  new =: clojure::string/join("\n" f(clojure::string/split(old /\n/ -1)))
+  t2 =: str(subs(t 0 sp.0) new subs(t sp.1))
+  e2 =: sp.0 + count(new)
+  st =: dissoc(assoc(st "text" t2) "eol")
+  cond:
+    (ab.0 == ab.1):
+      c =: clamp((st.cur + (count(new) - count(old))) sp.0 e2)
+      assoc: st "cur" c "anc" c
+    (st.cur >= st.anc): assoc(st "anc" sp.0 "cur" e2)
+    else: assoc(st "anc" e2 "cur" sp.0)
+
+# One line, a step less indented: up to a tab's width of spaces, or a "\t".
+defn ui-impl-fields-outdent-line(tab l):
+  sp =: count(take(max(1 count(tab)) take-while(\(_ == " ") l)))
+  cond:
+    pos?(sp): subs(l sp)
+    clojure::string/starts-with?(l "\t"): subs(l 1)
+    else: l
+
+defn ui-impl-fields-indent(st tab back):
+  f =: if(back partial(ui-impl-fields-outdent-line tab) fn([l] if(empty?(l) l str(tab l))))
+  ui-impl-fields-lines-op: st partial(mapv f)
+
+defn ui-impl-fields-lead(l): count(re-find(/^[ \t]*/ l))
+
+# Comment out the lines with prefix p (at their least indent), or take the
+# comments off when every non-blank line already has one.
+defn ui-impl-fields-comment-lines(p lines):
+  body =: remove(clojure::string/blank? lines)
+  off =: seq(body) && every?(\(clojure::string/starts-with?(subs(_ ui-impl-fields-lead(_)) p)) body)
+  mi =: if(seq(body) reduce(min map(ui-impl-fields-lead body)) 0)
+  =>: mapv(partial(ui-impl-fields-comment-line p off mi) lines)
+
+defn ui-impl-fields-comment-line(p off mi l):
+  cond:
+    clojure::string/blank?(l): l
+    off:
+      i =: ui-impl-fields-lead(l)
+      r =: subs(l (i + count(p)))
+      str: subs(l 0 i) if(clojure::string/starts-with?(r " ") subs(r 1) r)
+    else: str(subs(l 0 mi) p " " subs(l mi))
+
+# The bracket that matches the one at index i of t ("([{" ")]}"), looked for
+# at most 3000 characters away; nil when there is none.
+ui-impl-fields-opens =: "([{"
+ui-impl-fields-closes =: ")]}"
+
+defn ui-impl-fields-bracket-at(t i):
+  c =: when(((i >= 0) && (i < count(t))) subs(t i (i + 1)))
+  o =: when(c clojure::string/index-of(ui-impl-fields-opens c))
+  k =: when(c clojure::string/index-of(ui-impl-fields-closes c))
+  cond:
+    o:
+      n =: ui-impl-fields-scan(seq(subs(t (i + 1) min(count(t) (i + 3001)))) c subs(ui-impl-fields-closes o (o + 1)))
+      when n: (i + 1) + n
+    k:
+      a =: max(0 (i - 3000))
+      n =: ui-impl-fields-scan(reverse(subs(t a i)) c subs(ui-impl-fields-opens k (k + 1)))
+      when n: (i - 1) - n
+    else: nil
+
+# How far into cs the bracket `close` balancing `open` (just before cs) is.
+defn ui-impl-fields-scan(cs open close):
+  loop [s seq(cs) d 1 n 0]:
+    when s:
+      c =: first(s)
+      d2 =: if((c == open) (d + 1) if((c == close) (d - 1) d))
+      if zero?(d2): n recur(next(s) d2 (n + 1))
+
+# The pair [i j] of brackets at the cursor (the one after it, else the one
+# before it), or nil.
+defn ui-impl-fields-bracket-pair(t cur):
+  m1 =: ui-impl-fields-bracket-at(t cur)
+  m0 =: when(not(m1) ui-impl-fields-bracket-at(t (cur - 1)))
+  cond:
+    m1: vector(cur m1)
+    m0: vector((cur - 1) m0)
+    else: nil
+
 # The keys of one update, in a fixed order (inputs that arrive together
 # between two updates all apply).
 defn ui-impl-fields-area-keys(st ui g opts):
@@ -986,13 +1119,28 @@ defn ui-impl-fields-area-keys(st ui g opts):
   raw =: clojure::string/replace(typed-text(in) /\r\n?/ "\n")
   typed =: if(ctrl "" apply(str remove(fn([c] (((int(c) < 32) && (int(c) != 10)) || (int(c) == 127))) raw)))
   paste =: str(get(in "paste") "")
+  multi =: clojure::string/includes?(apply(subs st.text ui-impl-fields-sel(st)) "\n")
+  tab =: if(string?(get(opts "tab")) get(opts "tab") "  ")
+  st =: if((ed && ctrl && key("z") && not(shift)) ui-impl-fields-undo-go(st "undo" "redo") st)
+  st =: if((ed && ctrl && ((key("z") && shift) || key("y"))) ui-impl-fields-undo-go(st "redo" "undo") st)
+  st =: if((ed && ctrl && key("/") && string?(get(opts "comment"))) ui-impl-fields-lines-op(st partial(ui-impl-fields-comment-lines get(opts "comment"))) st)
   st =: if((ctrl && key("a")) assoc(st "anc" 0 "cur" count(st.text)) st)
   st =: if((ctrl && key("c")) ui-impl-fields-copy(st) st)
   st =: if((ctrl && key("x")) if(ed ui-impl-fields-cut(st) ui-impl-fields-copy(st)) st)
   st =: if((ed && not(empty?(paste))) ui-impl-fields-put(st paste) st)
   st =: if((ed && not(empty?(typed))) ui-impl-fields-type(st typed opts) st)
   st =: if((ed && key("enter") && not(clojure::string/includes?(typed "\n"))) ui-impl-fields-put(st ui-impl-fields-newline(st opts)) st)
-  st =: if((ed && key("tab") && not(shift) && string?(get(opts "tab"))) ui-impl-fields-put(st get(opts "tab")) st)
+  # Tab with a selection over several lines indents them; shift+tab with a
+  # selection outdents its lines (without one it still leaves the area).
+  sel =: st.cur != st.anc
+  st =:
+    cond:
+      not(ed && key("tab")): st
+      (shift && sel): ui-impl-fields-indent(st tab true)
+      shift: st
+      multi: ui-impl-fields-indent(st tab false)
+      string?(get(opts "tab")): ui-impl-fields-put(st get(opts "tab"))
+      else: st
   st =: if((ed && key("backspace")) ui-impl-fields-erase(st true) st)
   st =: if((ed && key("delete")) ui-impl-fields-erase(st false) st)
   st =: if(key("left") ui-impl-fields-step(st -1 shift ctrl) st)
@@ -1001,6 +1149,29 @@ defn ui-impl-fields-area-keys(st ui g opts):
   st =: if(key("down") ui-impl-fields-line-move(st g 1 shift) st)
   st =: if(key("home") ui-impl-fields-line-move(st g if(ctrl "start" "home") shift) st)
   =>: if(key("end") ui-impl-fields-line-move(st g if(ctrl "finish" "end") shift) st)
+
+# Record an edit of this update in st's undo list. Typing joins the step
+# before it until a new word starts (after a space or a new line), erasing
+# joins erasing, and anything else (paste, cut, enter, indent, a cursor
+# moved in between) is a step of its own. Undo and redo themselves record
+# nothing here.
+defn ui-impl-fields-undo-note(st0 st ui):
+  in =: ui-impl-in(ui)
+  cond:
+    get(st "undone"): dissoc(st "undone")
+    (st.text == st0.text): if((st.cur != st0.cur) assoc(st "grp" nil) st)
+    else:
+      typed =: not(empty?(typed-text(in))) && empty?(str(get(in "paste") ""))
+      kind =:
+        cond:
+          (typed && not(ui-impl-key?(ui "enter"))): "type"
+          ((ui-impl-key?(ui "backspace") || ui-impl-key?(ui "delete")) && (count(st.text) < count(st0.text))): "erase"
+          else: "other"
+      before =: when(pos?(st0.cur) subs(st0.text (st0.cur - 1) st0.cur))
+      word =: (kind == "type") && ((before == " ") || (before == "\n") || (before == "\t"))
+      join =: (kind != "other") && (get(st "grp") == kind) && not(word)
+      st =: if(join st assoc(st "undo" ui-impl-fields-undo-trim(conj(vec(get(st "undo" [])) ui-impl-fields-snap(st0)))))
+      =>: assoc(st "grp" kind "redo" [])
 
 defn ui-impl-fields-area-step(ui id r value opts w):
   m =: ui-impl-mouse(ui)
@@ -1011,10 +1182,16 @@ defn ui-impl-fields-area-step(ui id r value opts w):
   top =: get(mem "top" 0)
   sx =: if(g.wrap 0 get(mem "sx" 0))
   rows =: ui-impl-fields-area-rows(mem value g)
-  st =: hash-map("text" value "cur" cur "anc" clamp(get(mem "anc" cur) 0 n))
+  # A text changed from outside (the game's own edit, a format) is an undo
+  # step too, and the redo list no longer applies.
+  outside =: get(mem "t") && (get(mem "t") != value)
+  undo0 =: if(outside ui-impl-fields-undo-trim(conj(vec(get(mem "undo" [])) vector(get(mem "t") clamp(get(mem "cur" 0) 0 count(get(mem "t"))) clamp(get(mem "anc" 0) 0 count(get(mem "t")))))) get(mem "undo" []))
+  st =: hash-map("text" value "cur" cur "anc" clamp(get(mem "anc" cur) 0 n) "undo" undo0 "redo" if(outside [] get(mem "redo" [])) "grp" if(outside nil get(mem "grp")))
   st =: if((get(mem "eol") == cur) assoc(st "eol" cur) st)
   st =: ui-impl-fields-area-mouse(st ui mem rows g top sx w)
+  st0 =: st
   st =: if(w.keys ui-impl-fields-area-keys(st ui g opts) st)
+  st =: ui-impl-fields-undo-note(st0 st ui)
   ui =: if(get(st "copy") ui-effect(ui hash-map("copy" get(st "copy"))) ui)
   t2 =: st.text
   rows2 =: if((t2 == value) rows ui-impl-fields-area-rows(mem t2 g))
@@ -1039,7 +1216,12 @@ defn ui-impl-fields-area-step(ui id r value opts w):
       (cx > ((sx + iw) - 2)): (cx - iw) + (iw / 4)
       else: sx
   mem2 =: hash-map("cur" st.cur "anc" st.anc "eol" when(eol st.cur) "top" top "sx" sx "drag" boolean(get(st "drag")) "t" t2 "n" count(t2) "opts" opts "tab" (string?(get(opts "tab")) && not(get(opts "read-only"))))
-  mem2 =: assoc(mem2 "rows-key" ui-impl-fields-rows-key(t2 g) "rows" rows2)
+  mem2 =: assoc(mem2 "rows-key" ui-impl-fields-rows-key(t2 g) "rows" rows2 "undo" get(st "undo") "redo" get(st "redo") "grp" get(st "grp"))
+  # Tab keeps the focus while a selection spans lines (it indents them), and
+  # shift+tab while there is a selection (it outdents).
+  sel =: (st.cur != st.anc) && not(get(opts "read-only"))
+  lines =: sel && clojure::string/includes?(apply(subs t2 ui-impl-fields-sel(st)) "\n")
+  mem2 =: assoc(mem2 "tab" (get(mem2 "tab") || lines) "shift-tab" sel)
   ui-impl-fields-keep: ui id if((t2 != value) assoc(mem2 "text" t2) mem2)
 
 defn ui-impl-fields-area-row(t rows g a b top sx opts selc tc u rn):
@@ -1069,6 +1251,20 @@ defn ui-impl-fields-area-num(rows g top opts u rn):
     then: ui-impl-draw(u ui-impl-text(u str((row.2 + 1)) (g.inner.0 - 8) (g.inner.1 + ((rn - top) * g.lh)) opts ui-impl-color(u "dim") "right"))
     else: u
 
+# Boxes on the bracket at the cursor and the one that matches it (the
+# "brackets" option), where they are in view.
+defn ui-impl-fields-area-brackets(ui v rows g top sx cur):
+  pair =: ui-impl-fields-bracket-pair(v cur)
+  =>: if(pair reduce(partial(ui-impl-fields-bracket-box v rows g top sx) ui pair) ui)
+
+defn ui-impl-fields-bracket-box(v rows g top sx u i):
+  rx =: ui-impl-fields-row-x(v rows g.to i false)
+  x =: (g.inner.0 + rx.1) - sx
+  y =: g.inner.1 + ((rx.0 - top) * g.lh)
+  w =: text-width(subs(v i (i + 1)) g.to)
+  seen =: (top <= rx.0) && (rx.0 < (top + g.rows)) && (x >= g.inner.0) && ((x + w) <= (g.inner.0 + g.inner.2))
+  =>: if(seen ui-impl-draw(u ui-impl-rect(vector(x y w g.lh) color-alpha(ui-impl-color(u "focus") 0.3))) u)
+
 defn ui-impl-fields-area-draw(ui id r v opts w):
   mem =: ui-impl-fields-mem(ui id)
   g =: ui-impl-fields-area-geom(ui r opts)
@@ -1088,6 +1284,7 @@ defn ui-impl-fields-area-draw(ui id r v opts w):
   shown-rows =: range(top min(count(rows) (top + g.rows)))
   ui =: reduce(row ui shown-rows)
   ui =: if((g.gutter > 0) reduce(partial(ui-impl-fields-area-num rows g top opts) ui shown-rows) ui)
+  ui =: if((w.focused && get(opts "brackets")) ui-impl-fields-area-brackets(ui v rows g top sx cur) ui)
   rx =: ui-impl-fields-row-x(v rows g.to cur (get(mem "eol") == cur))
   cx =: if(g.wrap min((rx.1 - sx) in.2) (rx.1 - sx))
   ry =: rx.0

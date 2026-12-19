@@ -195,7 +195,8 @@ ui-impl-lr-kinds =:: [toggle, slider, text, number, dropdown, tabs, panel, menu]
 # nothing that way, next / prev fall back to call order, wrapping, and left /
 # right stay. A focused widget of kind "menu" (menus, open dropdowns, text
 # areas) keeps up and down for itself, so only tab leaves it (not from a text
-# area whose "tab" option inserts a string; shift-tab still does).
+# area whose "tab" option inserts a string; shift-tab still does, unless the
+# area has a selection, which tab and shift+tab indent and outdent).
 defn ui-impl-navigate(ui):
   order =: get(ui "order")
   f =: get(ui "focus")
@@ -217,7 +218,7 @@ defn ui-impl-navigate(ui):
   spot =: when((side && entry) ui-impl-nav-target(order entry side))
   dir =:
     cond:
-      (tab && get-in(ui ["mem" f "tab"]) && not(shift)): 0
+      (tab && get-in(ui ["mem" f if(shift "shift-tab" "tab")])): 0
       tab: if(shift -1 1)
       spot: 0
       (side == "down"): 1

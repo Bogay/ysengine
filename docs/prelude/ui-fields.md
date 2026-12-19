@@ -105,6 +105,14 @@ Several lines of text, with a cursor, a selection and scrolling.
   `{"copy" text}` effect (see `ui-effects`), and pasted text (`input.paste`) is
   inserted. Up / down stay in the area; tab leaves it. The view follows the
   cursor.
+- **Undo:** ctrl+z undoes and ctrl+shift+z (or ctrl+y) redoes. Typing joins
+  one step until a new word starts (after a space or a new line), erasing joins
+  erasing, and a paste, cut, Enter or a cursor moved in between starts a new
+  step. A text the game changes itself (a format, a completion taken) is an
+  undo step too. The history keeps 200 steps at most, fewer for big texts.
+- **Lines:** tab with a selection over several lines indents them (by
+  `"tab"`, two spaces without it); shift+tab with a selection outdents its
+  lines. Without a selection they behave as above.
 - `opts`: `"read-only"` (select and copy only), `"placeholder"`, `"pad"` (6),
   `"line-numbers"` (a gutter with each line's number, as the editor's Code
   tool has), `"tab"` (a string, `"  "` for two spaces, that Tab inserts
@@ -112,7 +120,14 @@ Several lines of text, with a cursor, a selection and scrolling.
   (Enter keeps the indent of the cursor's line) and `"indent-after"` (with
   `"auto-indent"`: a string such as `":"`; when the text before the cursor
   ends with it, Enter indents one more `"tab"` step, two spaces by default).
-  Nothing is language-specific unless the game sets `"indent-after"`.
+  `"comment"` (a line-comment prefix, `"#"` for YS and YAML): ctrl+/ comments
+  the selected lines (or the cursor's) out at their least indent, or takes the
+  comments off when every non-blank one has one. `"brackets" true` boxes the
+  bracket next to the cursor and the one that matches it (within 3000
+  characters). Nothing is language-specific unless the game sets
+  `"indent-after"` or `"comment"`.
+- `ui-typing?(ui)` is true while a text field or text area has the focus: a
+  game's own keys (delete, its ctrl+z) should then leave the text alone.
 - `"wrap" true` soft-wraps long lines at the box's width, for prose: at spaces,
   and between Chinese and Japanese characters as `text-wrap` does (a word too
   long for a row breaks where it must). Up / down and home / end then go by row,

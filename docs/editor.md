@@ -788,7 +788,10 @@ Timeline panel shows that effect's cues in place of a clip ([VFX](vfx.md)):
 Pick **code** in the toolbar to edit the game's YAMLScript: `main.ys` and
 `src/*.ys`. The view keeps the top of the window and the code takes the rest,
 in a mono text area with line numbers (shift+wheel scrolls long lines
-sideways). The right panel lists the files (switching asks you to
+sideways). ctrl+z / ctrl+shift+z undo and redo in the code (not in the
+scene), tab and shift+tab indent and outdent selected lines, ctrl+/
+comments lines out or back in (`#`, `//` in Yarn scripts), and the bracket
+at the cursor and its match are boxed. The right panel lists the files (switching asks you to
 save first); **Save code** or ctrl+s writes the file shown (in this tool,
 ctrl+s saves the code, not the scene). The game then reloads it: while it
 plays it keeps its state, as under `gay run`; in edit mode it starts
