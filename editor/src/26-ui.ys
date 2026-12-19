@@ -74,9 +74,9 @@ ED-THEME-LIGHT =::
 
 # The rainbow theme, a hidden one: type "rainbow" while the palette menu
 # is open (31-prefs.ys), again to go back. Deep violet surfaces, light
-# text (at least 9.8:1 on every surface and button; the icon hues and
-# primary at least 5.6:1), and the toolbar's tool icons each in
-# a hue of ED-RAINBOW.
+# text (at least 9.8:1 on every surface and button, faint at least 4.7:1
+# on the surfaces, the icon hues and primary at least 5.6:1), and the
+# toolbar's tool icons each in a hue of ED-RAINBOW.
 ED-THEME-RAINBOW =::
   base-100: '#2d1b4e'
   base-200: '#241640'
@@ -97,7 +97,7 @@ ED-THEME-RAINBOW =::
   btn-press: '#1b1031'
   field: '#1b1031'
   dim: '#c3b3dd'
-  faint: '#8f7bb3'
+  faint: '#9a87bd'
   divider: '#3a2563'
   rainbow: true
 
