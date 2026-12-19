@@ -15,7 +15,7 @@ fn arg(a: &[Value], i: usize) -> Value {
     a.get(i).cloned().unwrap_or(Value::Nil)
 }
 
-fn int(v: &Value) -> R<i64> {
+pub(crate) fn int(v: &Value) -> R<i64> {
     match v {
         Value::Int(i) => Ok(*i),
         Value::Float(f) => Ok(*f as i64),
@@ -231,6 +231,10 @@ pub fn get3(m: &Value, k: &Value, d: Value) -> Value {
             _ => d,
         },
         Value::Str(s) => match k {
+            Value::Int(i) if *i >= 0 && s.is_ascii() => usize::try_from(*i).ok()
+                .and_then(|i| s.get(i..i.checked_add(1)?))
+                .map(Value::str)
+                .unwrap_or(d),
             Value::Int(i) if *i >= 0 => s
                 .chars()
                 .nth(*i as usize)
@@ -2907,22 +2911,7 @@ pub fn install() {
         Value::Str(f) => format_str(f, &a[1..]),
         _ => err("format takes a string"),
     });
-    native!("subs", |a| {
-        let Value::Str(s) = &a[0] else {
-            return err("subs takes a string");
-        };
-        let chars: Vec<char> = s.chars().collect();
-        let st = int(&a[1])? as usize;
-        let e = if a.len() > 2 {
-            int(&a[2])? as usize
-        } else {
-            chars.len()
-        };
-        if st > e || e > chars.len() {
-            return err("subs index out of range");
-        }
-        Ok(Value::str(&chars[st..e].iter().collect::<String>()))
-    });
+    native!("subs", |a| crate::chars::subs(a));
     native!("name", |a| Ok(match &a[0] {
         Value::Str(s) | Value::Kw(s) | Value::Sym(s) =>
             Value::Str(Rc::from(s.rsplit('/').next().unwrap_or(s))),
@@ -3053,11 +3042,7 @@ pub fn install() {
         } else {
             0
         };
-        let Some((start, _)) = s
-            .char_indices()
-            .nth(from)
-            .or((from == s.chars().count()).then_some((s.len(), ' ')))
-        else {
+        let Some(start) = crate::chars::char_byte(&s, from) else {
             return Ok(Value::Nil);
         };
         Ok(s[start..]

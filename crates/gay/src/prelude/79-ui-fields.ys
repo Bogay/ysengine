@@ -865,10 +865,13 @@ defn ui-impl-fields-rows(t g):
   starts =: ui-impl-fields-starts(lines)
   vec: mapcat(partial(ui-impl-fields-line-rows g lines starts) range(count(lines)))
 
-# The rows of t, from the area's mem when it wrapped this text at this
-# width last time.
+# The rows of t, from the area's mem when it laid out this text (at this
+# width and wrap) last time: working them out walks the whole text, which a
+# big file can't afford on every frame it only shows.
+defn ui-impl-fields-rows-key(t g): vector(t g.wrap g.inner.2 g.to)
+
 defn ui-impl-fields-area-rows(mem t g):
-  if (g.wrap && (get(mem "rows-key") == vector(t g.inner.2 g.to))):
+  if (get(mem "rows-key") == ui-impl-fields-rows-key(t g)):
     then: get(mem "rows")
     else: ui-impl-fields-rows(t g)
 
@@ -1036,7 +1039,7 @@ defn ui-impl-fields-area-step(ui id r value opts w):
       (cx > ((sx + iw) - 2)): (cx - iw) + (iw / 4)
       else: sx
   mem2 =: hash-map("cur" st.cur "anc" st.anc "eol" when(eol st.cur) "top" top "sx" sx "drag" boolean(get(st "drag")) "t" t2 "n" count(t2) "opts" opts "tab" (string?(get(opts "tab")) && not(get(opts "read-only"))))
-  mem2 =: if(g.wrap assoc(mem2 "rows-key" vector(t2 g.inner.2 g.to) "rows" rows2) mem2)
+  mem2 =: assoc(mem2 "rows-key" ui-impl-fields-rows-key(t2 g) "rows" rows2)
   ui-impl-fields-keep: ui id if((t2 != value) assoc(mem2 "text" t2) mem2)
 
 defn ui-impl-fields-area-row(t rows g a b top sx opts selc tc u rn):
