@@ -161,8 +161,11 @@ defn ed-gizmo-btns(ui s x y prefix):
 
 defn ed-gizmo-btn(ui prefix x y i mode):
   m =: nth(ED-3D-MODES i)
-  opts =: if((m == mode) hash-map("color" ui-impl-color(ui "press")) {})
-  =>: ui-button(ui str(prefix m) vector((x + (i * 72)) y 68 28) get(ED-3D-MODE-LABELS m) opts)
+  r =: vector((x + (i * 72)) y 68 28)
+  ui =: ui-button(ui str(prefix m) r get(ED-3D-MODE-LABELS m))
+  # The current mode gets an accent bar under it (a "press" fill is how
+  # a disabled button looks).
+  =>: if((m == mode) ui-draw(ui hash-map("rect" vector(r.0 ((r.1 + r.3) - 3) r.2 3) "color" ui-impl-color(ui "accent"))) ui)
 
 defn ed-3d-view-panel(ui s r):
   v =: ed-3d-view(s)
@@ -686,10 +689,16 @@ defn ed-3d-box-end(s r):
   if seq(ids): ed-select(s ids last(ids)) merge(s {"sel" nil "sels" []})
 
 # Keys in the view: W/E/R gizmo mode, F focus, 7/1/3 views, 5 ortho.
-# Only while the mouse is over the view, so typing in a field is safe.
-defn ed-3d-keys(s in):
+# Only while the mouse is over the view, and (as ed-view-keys) not while
+# a text field, the code or an open menu has the keys, nor with ctrl,
+# alt or meta held.
+defn ed-3d-keys(s ui in):
   p =: get(in "pressed" {})
+  held =: get(in "keys" {})
+  kind =: ui-impl-focus-kind(ui)
+  busy =: (kind == "text") || (kind == "menu") || get(held "ctrl") || get(held "alt") || get(held "meta")
   cond:
+    busy: s
     get(p "w"): ed-3d-view-set(s {"mode" "move"})
     get(p "e"): ed-3d-view-set(s {"mode" "rotate"})
     get(p "r"): ed-3d-view-set(s {"mode" "scale"})
@@ -765,7 +774,7 @@ defn ed-3d-view-input(s ui r in):
     (s.drag && get-in(s ["drag" "box"])): vector(merge(ed-3d-box-end(s r) {"hist" undo-seal(s.hist)}) [])
     s.drag: vector(merge(s {"drag" nil "hist" undo-seal(s.hist)}) [])
     (inside && get-in(in ["mouse" "pressed"])): ed-3d-press(s r m (get(held "shift") || get(held "shift-left") || get(held "shift-right")))
-    inside: vector(ed-3d-keys(ed-tool-set(s assoc(ed-tool-state(s) "hover" ed-3d-hit(s r m))) in) [])
+    inside: vector(ed-3d-keys(ed-tool-set(s assoc(ed-tool-state(s) "hover" ed-3d-hit(s r m))) ui in) [])
     else: vector(s [])
 
 # ---- overlay
@@ -839,6 +848,6 @@ defn ed-3d-overlay(s r):
       box =: if((d && get(d "box"))
         vector(hash-map("rect" vector(min(get(d "box").0 get(d "at").0) min(get(d "box").1 get(d "at").1) abs(get(d "at").0 - get(d "box").0) abs(get(d "at").1 - get(d "box").1)) "fill" false "line" 1 "color" "#ffd23d"))
         [])
-      hint =: hash-map("text" "right-drag orbit   middle-drag pan   wheel zoom   W/E/R gizmo   F focus" "x" (r.0 + 8) "y" ((r.1 + r.3) - 20) "size" 1.5 "color" "#ffffff60")
+      hint =: hash-map("text" "RMB orbit  MMB pan  wheel zoom  W/E/R gizmo  F focus" "x" (r.0 + 8) "y" ((r.1 + r.3) - 20) "size" 1.5 "color" "#ffffff60")
       =>: vector(hash-map("group" vec(concat(ed-3d-grid(s pr) ed-3d-dots(s pr) mapcat(identity sels) hover-cmds ed-3d-gizmo(s pr) box vector(hint))) "clip" r))
     else: vector()

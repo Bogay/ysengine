@@ -150,6 +150,11 @@ fly-stop =: ed-3d-fly(fly0 {"keys" {} "dt" 0.016})
 fly-dist =: fn([s] v3-dist(get(ed-3d-orbit(s) "target") get(ed-3d-orbit(s0) "target")))
 fly-wheel =: ed-3d-fly-wheel(s0 -1)
 
+# ---- keys: W/E/R switch modes, but not while a text field has the keys
+key-e =: ed-3d-keys(s0 {} {"pressed" {"e" true}})
+key-ctrl =: ed-3d-keys(s0 {} {"pressed" {"e" true} "keys" {"ctrl" true}})
+key-typing =: ed-3d-keys(s0 {"focus" "x" "order" [["x" "text"]]} {"pressed" {"e" true}})
+
 # ---- snap persistence
 snap-s =: assoc(s0 "prefs" {"snap3d" {"move" 0.25 "angle" 30}})
 snap-set =: ed-3d-view-set(snap-s {"snap-scale" 0.2})
@@ -212,6 +217,9 @@ b-rot-want =: 0.5 - (pi / 2)
   expect("and stops when let go" ed-3d-ticking?(fly-stop) false)
   truthy("shift flies four times as fast" \(near-v(vector(_) vector(4 * fly-dist(fly0)))) fly-dist(fly-shift))
   expect("the wheel sets fly speed" get(ed-tool-state(fly-wheel) "fly-speed") 1.25)
+  expect("E picks the rotate gizmo" get(ed-3d-view(key-e) "mode") "rotate")
+  expect("not with ctrl held" get(ed-3d-view(key-ctrl) "mode") "move")
+  expect("nor while typing in a field" get(ed-3d-view(key-typing) "mode") "move")
   expect("snap steps come from the prefs" vector(get(ed-3d-view(snap-s) "snap-move") get(ed-3d-view(snap-s) "snap-angle")) [0.25 30])
   expect("setting one writes the prefs" get-in(snap-set ["prefs" "snap3d"]) {"move" 0.25 "angle" 30 "scale" 0.2})
   expect("grid prefs default" vector(ed-prefs-snap({}) ed-prefs-grid({}) ed-prefs-grid({"grid" 16})) [false 8 16])
