@@ -1,0 +1,132 @@
+!ys-0
+
+# GANTRY: a small platformer level made in the scene editor, where the
+# moving parts follow paths drawn with the Path tool (docs/editor.md, Path
+# tool). The level is all in scenes/level.yaml: the hero, the girders, the
+# lift and the crawler, and the two paths they ride. An entity with
+# props {track: <path entity>, speed: n} moves along that entity's path
+# (scene-curve), back and forth, or round and round when the path is
+# closed. Edit a path while the game runs and the lift follows the new one.
+# Arrows/WASD: run, space/up: jump, R: start over.
+
+W =: 640
+H =: 360
+HELP =:: 'arrows: run   space: jump   r: start over'
+
+defn config()::
+  title: Gantry
+  about: 'A platformer level whose lift and crawler follow paths drawn in the editor.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#161a24'
+
+defn level(seed src):
+  world =: phys-world({"gravity" [0 900] "unit" 32})
+  r =: engine-split(scene-spawn(hash-map("seed" seed "vy" 0 "falls" 0 "won" false) scene-file(src "level")))
+  s =: r.0
+  s =: assoc(s "start" get(scene-entity(s "hero") "pos") "along" into({} map(\(vector(_ start-along(s _))) movers(s))))
+  apply fx: s world r.1
+
+defn init(env): level(env.seed env)
+
+# --- movers: entities with props.track ride that entity's path
+
+defn movers(s): vec(sort(keep(\(when(get-in(second(_) ["props" "track"]) first(_))) get(s "entities" {}))))
+
+defn track(s id): scene-curve(s get-in(scene-entity(s id) ["props" "track"]))
+
+# Where on its track a mover starts: the point nearest where it stands.
+defn start-along(s id):
+  c =: track(s id)
+  near =: c && curve-nearest(c get(scene-entity(s id) "pos"))
+  =>: if(near get(near "d") 0)
+
+# Distance d along a track of length len: round a closed track, back and
+# forth along an open one.
+defn ping-pong(d len closed):
+  cond:
+    (len <= 0): 0
+    closed: mod(d len)
+    else:
+      m =: mod(d (2 * len))
+      =>: if((m <= len) m ((2 * len) - m))
+
+defn closed-track?(s id):
+  get-in: scene-entity(s get-in(scene-entity(s id) ["props" "track"])) ["path" "closed"]
+
+# The velocity that takes mover id to its next spot on the track this tick.
+defn mover-step(s dt acc id):
+  c =: track(s id)
+  b =: phys-body(s id)
+  if (c && b && (dt > 0) && (curve-length(c) > 0)):
+    then:
+      d =: get(acc.0 id 0) + (get-in(scene-entity(s id) ["props" "speed"] 60) * dt)
+      at =: get(curve-at(c ping-pong(d curve-length(c) closed-track?(s id))) "pos")
+      vel =: vector(((at.0 - b.x) / dt) ((at.1 - b.y) / dt))
+      =>: vector(assoc(acc.0 id d) conj(acc.1 phys-set(id {"vel" vel})))
+    else: acc
+
+# --- the hero
+
+defn key?(in & ks): boolean(some(\(get(in.keys _1)) ks))
+
+defn press?(in & ks): boolean(some(\(get(in.pressed _1)) ks))
+
+defn hero-move(s in):
+  dir =: if(key?(in "right" "d") 1 0) - if(key?(in "left" "a") 1 0)
+  ground =: phys-grounded?(s "hero")
+  vy =: if((ground && (s.vy > 0)) 60 s.vy)
+  vy =: if((ground && press?(in "space" "up" "w")) -430 vy)
+  vy =: min((vy + (900 * in.dt)) 700)
+  step =: vector((dir * 150 * in.dt) (vy * in.dt))
+  =>: vector(assoc(s "vy" vy) phys-move("hero" step {"ride" true}))
+
+# Do two boxes (centres and sizes) overlap?
+defn overlap?(a asize b bsize):
+  (abs(a.0 - b.0) < ((asize.0 + bsize.0) / 2)) && (abs(a.1 - b.1) < ((asize.1 + bsize.1) / 2))
+
+# [centre size] of an entity: where its body is, or its pos without one.
+defn box-of(s id):
+  b =: phys-body(s id)
+  e =: scene-entity(s id)
+  at =: if(b vector(b.x b.y) get(e "pos"))
+  =>: when(at vector(at get-in(e ["look" "rect"] [16 16])))
+
+# Hit by a crawler, or fallen off the bottom: back to the start.
+defn hurt?(s):
+  h =: box-of(s "hero")
+  bad =: keep(\(box-of(s get(_ "id"))) scene-find(s "crawler"))
+  =>: boolean(h && ((h.0.1 > (H + 40)) || some(\(overlap?(h.0 h.1 _.0 _.1)) bad)))
+
+defn at-goal?(s):
+  h =: box-of(s "hero")
+  g =: first(keep(\(box-of(s get(_ "id"))) scene-find(s "goal")))
+  =>: boolean(h && g && overlap?(h.0 h.1 g.0 g.1))
+
+defn play(s in):
+  hm =: hero-move(s in)
+  s =: hm.0
+  mv =: reduce(partial(mover-step s in.dt) vector(get(s "along" {}) []) movers(s))
+  s =: assoc(s "along" mv.0 "won" (s.won || at-goal?(s)))
+  back =: hurt?(s)
+  s =: if(back merge(s {"falls" inc(s.falls) "vy" 0}) s)
+  reset =: when(back phys-set("hero" {"pos" s.start "vel" [0 0]}))
+  =>: apply(fx s remove(nil? concat([hm.1 reset] mv.1)))
+
+defn update(s in):
+  s =: phys-sync(s in)
+  if press?(in "r"): level(s.seed s) play(s in)
+
+# --- view
+
+# The tracks, faint, so you can see where things go.
+defn track-lines(s):
+  ids =: keep(\(when(get(second(_) "path") first(_))) sort-by(first get(s "entities" {})))
+  pts =: \(get(scene-curve(s _) "points"))
+  =>: mapcat(\(map(fn([p] hash-map("line" vector(p.0.0 p.0.1 p.1.0 p.1.1) "color" "#3a4258" "width" 2)) partition(2 1 pts(_)))) ids)
+
+defn view(s):
+  hud =: hash-map("text" str(if(s.won "You made it!   " "") "falls " s.falls) "x" 16 "y" 12 "size" 1.5 "color" if(s.won "#ffd23d" "#8a91a3"))
+  help =: hash-map("text" HELP "x" 16 "y" 34 "size" 1 "color" "#8a91a3")
+  =>: concat(track-lines(s) scene-draw(s) [hud help])

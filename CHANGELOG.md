@@ -11,6 +11,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## 0.5.0 (2026-12-19)
 
+- **Gantry example (#905, part 3).** `examples/games/gantry`: a small platformer level built only
+  with the scene editor's commands, whose lift, crawler and drone ride paths drawn with the Path
+  tool (`props: {track, speed}`, `scene-curve`, `curve-nearest` for the start). `demo.jsonl` plays
+  it through.
 - **Editor: the Path tool (#905, part 2).** An editor plugin (`editor/plugins/path/`) that draws
   an entity's `path:` in the 2D view: click to add nodes (drag to pull handles), click the line to
   insert, drag nodes and handles (alt moves one handle alone), click the first node to close,
