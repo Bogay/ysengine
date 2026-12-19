@@ -6,3 +6,4 @@ engine: "0.4"
 kind: ys
 prefix: [pkg, ed-packages]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that lists the game's packages and adds, updates and removes them (gay pkg).
+editor: {icon: package, tip: "Packages - the game's plugins"}   # its toolbar button (editor/src/26-ui.ys)

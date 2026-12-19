@@ -4,7 +4,8 @@
 # of a selected parent is not transformed twice, and each drag is one
 # undo step. Also: turning a parented entity (the ring about its
 # parent's up, quaternion rings under a turned parent), the asset drag
-# ghost's actual mesh/sprite commands, fly ticking and snap persistence.
+# ghost's actual mesh/sprite commands, fly ticking, snap persistence,
+# and the entity filter keeping the tree's shape.
 
 doc =::
   entities:
@@ -163,6 +164,18 @@ cmd-snap =: view3d(s0 {"snap-move" 0.25 "mode" "rotate"})
 cmd-bad =: view3d(s0 {"snap-move" -1})
 cmd-reply =: get(first(filter(\(get(_ "cmd-reply")) cmd-snap.1)) "cmd-reply")
 
+# ---- the filter keeps the tree's shape
+tree-doc =::
+  entities:
+  - {id: base, pos: [0, 0, 0], look: {mesh: cube}}
+  - {id: arm, parent: base, pos: [1, 0, 0]}
+  - {id: hand, parent: arm, pos: [1, 0, 0]}
+  - {id: tag, pos: [5, 5]}
+tree0 =: merge(open(tree-doc) {"tool" "select"})
+defn nodes-for(q): ed-tree-nodes(assoc(tree0 "ent-filter" q) ed-filtered-ids(assoc(tree0 "ent-filter" q) ed-entries(tree0.scene ed-doc(tree0))))
+hand-nodes =: nodes-for("hand")
+base-nodes =: nodes-for("base")
+
 len2 =: len + 2
 famlen2 =: famlen + 2
 famlen6 =: famlen + 6
@@ -226,4 +239,8 @@ b-rot-want =: 0.5 - (pi / 2)
   expect("prefs save when they change" ed-prefs-save-fx({} {"snap" true} []) [{"save" {"snap" true} "slot" "editor"}])
   expect("view-3d sets snap and mode" vector(get(cmd-reply "snap-move") get(cmd-reply "mode")) [0.25 "rotate"])
   expect("and saves the prefs" boolean(some(\(get(_ "slot") == "editor") cmd-snap.1)) true)
-  expect("a bad snap step is refused" get(get(first(filter(\(get(_ "cmd-reply")) cmd-bad.1)) "cmd-reply") "ok") false))
+  expect("a bad snap step is refused" get(get(first(filter(\(get(_ "cmd-reply")) cmd-bad.1)) "cmd-reply") "ok") false)
+  expect("filtering a leaf keeps its ancestors" mapv(\(get(_ "id")) hand-nodes) ["base"])
+  expect("nested as in the tree" get-in(first(hand-nodes) ["children" 0 "children" 0 "id"]) "hand")
+  expect("filtering a parent keeps its subtree" get-in(first(base-nodes) ["children" 0 "children" 0 "id"]) "hand")
+  expect("kind marks stay while filtering" get(first(base-nodes) "label") "base  [3D]"))

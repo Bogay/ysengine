@@ -6,3 +6,4 @@ engine: "0.4"
 kind: ys
 prefix: [ase, aseprite, ed-aseprite-import]   # its own names, and its editor hooks (ed-<tool>-...)
 description: Imports Aseprite sprite-sheet exports (JSON) as an atlas, anim clips and nine-slice regions.
+editor: {icon: image, tip: "Aseprite import - sprite sheets as atlases and clips"}   # its toolbar button (editor/src/26-ui.ys)

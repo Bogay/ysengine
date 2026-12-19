@@ -39,7 +39,7 @@ editor's tools, path preview).
 
 ## The editor panel
 
-Pick **ldtk-import** in the editor's Tool menu. The panel finds the `.ldtk`
+Pick **ldtk-import** (the map icon) in the editor's toolbar. The panel finds the `.ldtk`
 projects in the game's folder and in its folders (one level down), picks the
 first, and checks it: it lists what an import would write (`+` new files, `~`
 changed ones, how many are unchanged), the generated files that were edited by

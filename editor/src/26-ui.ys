@@ -1,0 +1,207 @@
+!ys-0
+
+# The editor's design language, after daisyUI: semantic color tokens
+# (base-100/200/300 surfaces, base-content text, primary/secondary/
+# accent, neutral, info/success/warning/error), one spacing scale and
+# one radius, mapped onto the ui kit's theme keys (31-prefs.ys) so every
+# widget, panel and dialog follows. Flat icon buttons (24-icons.ys,
+# Lucide) with tooltips replace the old text lists for tools and modes.
+# Panels collapse, pin and lock (state in prefs, so it persists):
+#   collapse  the panel folds to its header (or a slim rail at the
+#             window edge), giving the view the room
+#   pin       the panel stays open: collapse is refused while pinned,
+#             so it survives tool switches and other panels folding
+#   lock      the panel's contents are read-only (no edits, no scene or
+#             selection changes from it) and its fold/pin state is
+#             frozen; the lock button itself still works
+
+# Spacing scale (padding/margin) and corner radius token. The draw
+# commands have no rounded rect, so radius is the visual token the
+# chrome approximates with borders and insets.
+ED-SPACE =:: {xs: 4, sm: 8, md: 12, lg: 16, xl: 24}
+ED-RADIUS =: 8
+ED-BAR =: 34
+
+# daisyUI "dark" tokens.
+ED-THEME-DARK =::
+  base-100: '#1d232a'
+  base-200: '#191e24'
+  base-300: '#15191e'
+  base-content: '#a6adbb'
+  primary: '#793ef9'
+  primary-content: '#ffffff'
+  secondary: '#f000b8'
+  accent: '#37cdbe'
+  neutral: '#2a323c'
+  neutral-content: '#a6adbb'
+  info: '#3abff8'
+  success: '#36d399'
+  warning: '#fbbd23'
+  error: '#f87272'
+
+# The tokens for prefs: dark only for now (a light set needs the window
+# background and every hard-coded colour to follow it first).
+defn ed-tokens(prefs): ED-THEME-DARK
+
+# A semantic token's color for prefs.
+defn ed-token(prefs k): get(ed-tokens(prefs) k)
+
+# The ui kit theme from the tokens: surfaces step base-300 (window) ->
+# base-200 (panel) -> base-100 (raised/field is base-300 inset),
+# primary is the active/accent color, focus ring is info. No "border":
+# widgets are flat, as before the tokens (high contrast adds one).
+defn ed-ui-theme(prefs):
+  t =: ed-tokens(prefs)
+  =>: hash-map(
+    "font" "outfit" "size" 15
+    "text" get(t "base-content") "dim" get(t "neutral-content")
+    "bg" get(t "neutral") "hover" get(t "base-100") "press" get(t "base-300")
+    "accent" get(t "primary") "focus" get(t "info")
+    "field" get(t "base-300")
+    "divider" get(t "base-300") "faint" get(t "neutral-content")
+    "panel" get(t "base-200") "primary" get(t "primary")
+    "primary-content" get(t "primary-content") "secondary" get(t "secondary")
+    "accent-2" get(t "accent") "success" get(t "success")
+    "warning" get(t "warning") "error" get(t "error") "info" get(t "info"))
+
+# A theme colour by its ui key for s, for draw lists built without a ui
+# (a tool's overlay); alpha, a two-digit hex suffix, makes it see-through.
+# Every theme colour is #rrggbb, so the suffix always fits.
+defn ed-theme-color:
+  (s k): get(ed-theme(ed-prefs(s)) k)
+  (s k alpha): str(ed-theme-color(s k) alpha)
+
+# ---- flat icon buttons ----
+
+# A flat icon button in rect r: icon name, tooltip tip (name + shortcut),
+# active highlighted in primary, disabled dimmed. Emits click on id.
+defn ed-icon-btn(ui id r icon tip active disabled):
+  opts =: hash-map("disabled" boolean(disabled) "color" if(active ui-impl-color(ui "primary") ui-impl-color(ui "press")))
+  ui =: ui-button(ui id r "" opts)
+  col =:
+    cond:
+      disabled: ui-impl-color(ui "dim")
+      active: ui-impl-color(ui "primary-content")
+      else: ui-impl-color(ui "text")
+  ui =: ed-icon(ui icon ui-inset(r 5) col)
+  =>: ui-tooltip(ui str(id "-tip") r tip {"delay" 0.4})
+
+# The built-in tools' toolbar icons and tooltips: [icon tip]. An editor
+# plugin that is a tool names its own in its plugin.yaml:
+#   editor: {icon: ruler, tip: "Ruler - measure distances"}
+# (icon is an ED-ICONS name, 24-icons.ys); without one it gets the layers
+# icon and its name as the tip.
+ED-TOOL-ICONS =::
+  select: ["select", "Select tool"]
+  tiles: ["tiles", "Tiles tool"]
+  physics: ["physics", "Physics tool - colliders and joints"]
+  3d: ["box", "3D tool - gizmo and orbit camera"]
+  assets: ["assets", "Assets tool"]
+  code: ["code", "Code tool"]
+  input: ["input", "Input tool - key bindings"]
+
+# A tool's [icon tip]: built in, else its plugin's manifest, else the
+# fallback.
+defn ed-tool-look(t):
+  ed =: get((plugin-info(t) || {}) "editor")
+  icon =: when(map?(ed) get(ed "icon"))
+  tip =: when(map?(ed) get(ed "tip"))
+  cond:
+    get(ED-TOOL-ICONS t): get(ED-TOOL-ICONS t)
+    else: vector(if(get(ED-ICONS icon) icon "layers") (tip || t))
+
+defn ed-tool-icon(t): first(ed-tool-look(t))
+defn ed-tool-tip(t): second(ed-tool-look(t))
+
+# Gizmo modes in toolbar order: [mode icon tip].
+ED-GIZMO-ICONS =:: [["move", "move", "Move gizmo (W)"], ["rotate", "rotate", "Rotate gizmo (E)"], ["scale", "scale", "Scale gizmo (R)"]]
+
+# ---- panel state (collapse / pin / lock), persisted in prefs ----
+
+# Panel ids: scenes, entities (left column), right (inspector or the
+# current tool's panel).
+defn ed-panel(s id):
+  p =: get-in(ed-prefs(s) ["panels" id]) || {}
+  =>: hash-map("open" get(p "open" true) "pin" boolean(get(p "pin")) "lock" boolean(get(p "lock")))
+
+defn ed-panel-open?(s id):
+  p =: ed-panel(s id)
+  =>: boolean(get(p "open") || get(p "pin"))
+
+defn ed-panel-locked?(s id): boolean(get(ed-panel(s id) "lock"))
+
+# Set one panel flag. A locked panel refuses open/pin changes; a pinned
+# panel refuses to close. Returns s (prefs change saves itself).
+defn ed-panel-set(s id k v):
+  p =: ed-panel(s id)
+  cond:
+    ((k != "lock") && get(p "lock")): s
+    ((k == "open") && not(v) && get(p "pin")): s
+    else: assoc-in(s ["prefs" "panels" id] assoc(p k boolean(v)))
+
+defn ed-panel-toggle(s id k):
+  ed-panel-set(s id k not(get(ed-panel(s id) k)))
+
+# The panel header chrome over rect r (the whole panel): title bar with
+# collapse/pin/lock icon buttons at the right. Returns [ui body-rect];
+# body is nil when collapsed. Button ids: panel-<id>-collapse/-pin/-lock,
+# read in ed-panel-commands (main.ys).
+defn ed-panel-chrome(ui s id r title):
+  p =: ed-panel(s id)
+  open =: ed-panel-open?(s id)
+  bar =: vector(r.0 r.1 r.2 ED-BAR)
+  ui =: ui-draw(ui hash-map("rect" bar "color" ui-impl-color(ui "panel")))
+  ui =: ui-draw(ui hash-map("rect" vector(r.0 (+ r.1 ED-BAR -1) r.2 1) "color" ui-impl-color(ui "divider")))
+  ui =: ui-label(ui title (+ r.0 ED-SPACE.md) (+ r.1 9) {"color" "text"})
+  bw =: 26
+  x =: (+ r.0 r.2 (- (* bw 3)) (- ED-SPACE.sm))
+  ui =: ed-icon-btn(ui str("panel-" id "-collapse") vector(x (+ r.1 4) bw bw)
+    if(open "chevron-down" "chevron-right")
+    str(if(open "Collapse " "Expand ") title) false (get(p "pin") || get(p "lock")))
+  ui =: ed-icon-btn(ui str("panel-" id "-pin") vector((+ x bw) (+ r.1 4) bw bw)
+    if(get(p "pin") "pin" "pin-off")
+    str(if(get(p "pin") "Unpin " "Pin ") title " - pinned panels stay open")
+    get(p "pin") get(p "lock"))
+  ui =: ed-icon-btn(ui str("panel-" id "-lock") vector((+ x (* bw 2)) (+ r.1 4) bw bw)
+    if(get(p "lock") "lock" "unlock")
+    str(if(get(p "lock") "Unlock " "Lock ") title " - locked panels are read-only")
+    get(p "lock") false)
+  body =: when(open vector(r.0 (+ r.1 ED-BAR) r.2 max(0 (- r.3 ED-BAR))))
+  =>: vector(ui body)
+
+# A collapsed edge rail: expand/pin/lock stacked vertically in rect r.
+defn ed-panel-rail(ui s id r title):
+  p =: ed-panel(s id)
+  ui =: ui-draw(ui hash-map("rect" r "color" ui-impl-color(ui "panel")))
+  bw =: 28
+  x =: (+ r.0 (quot (- r.2 bw) 2))
+  ui =: ed-icon-btn(ui str("panel-" id "-collapse") vector(x (+ r.1 6) bw bw)
+    "chevron-right" str("Expand " title) false (get(p "pin") || get(p "lock")))
+  ui =: ed-icon-btn(ui str("panel-" id "-pin") vector(x (+ r.1 6 bw 4) bw bw)
+    if(get(p "pin") "pin" "pin-off") str("Pin " title) get(p "pin") get(p "lock"))
+  =>: ed-icon-btn(ui str("panel-" id "-lock") vector(x (+ r.1 6 (* (+ bw 4) 2)) bw bw)
+    if(get(p "lock") "lock" "unlock") str("Lock " title " - read-only") get(p "lock") false)
+
+# Panel button clicks -> new s. Called from ed-commands (main.ys).
+defn ed-panel-command-1(s ui id):
+  s =: if(ui-clicked?(ui str("panel-" id "-collapse")) ed-panel-toggle(s id "open") s)
+  s =: if(ui-clicked?(ui str("panel-" id "-pin")) ed-panel-toggle(s id "pin") s)
+  =>: if(ui-clicked?(ui str("panel-" id "-lock")) ed-panel-toggle(s id "lock") s)
+
+defn ed-panel-commands(s ui):
+  reduce: fn([st id] ed-panel-command-1(st ui id)) s ["scenes" "entities" "right"]
+
+# ---- adjustable pane layout (draggable splitters, 30-panels.ys) ----
+# Sizes live in prefs "layout": "left"/"right" panel widths and
+# "scenes" (the Scenes panel's height in the left column). Absent =
+# the default size; collapsing a panel keeps its size for re-expand.
+
+defn ed-layout-pref(s k default):
+  v =: get-in(ed-prefs(s) ["layout" k])
+  =>: if(number?(v) v default)
+
+# Set (or, with nil, reset) one layout size. Returns s; prefs save
+# themselves (ed-prefs-save-fx in main.ys).
+defn ed-layout-set(s k v):
+  lay =: get(ed-prefs(s) "layout") || hash-map()
+  =>: assoc-in(s ["prefs" "layout"] if(nil?(v) dissoc(lay k) assoc(lay k v)))

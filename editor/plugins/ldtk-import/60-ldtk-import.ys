@@ -1,7 +1,7 @@
 !ys-0
 
 # ---- ldtk-import: the editor tool (docs/ldtk.md) ----
-# "ldtk-import" in the Tool menu: pick an LDtk project in the folder, see
+# "ldtk-import" in the toolbar: pick an LDtk project in the folder, see
 # what an import would write (a dry run: new, changed and unchanged files,
 # files edited by hand since the last import, warnings), Import, and Watch:
 # import again each time the project, one of its external levels or

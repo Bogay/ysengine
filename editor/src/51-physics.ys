@@ -1,6 +1,6 @@
 !ys-0
 
-# The physics tool (Tool menu: physics). It draws every entity's collider
+# The physics tool (toolbar: physics). It draws every entity's collider
 # (its body, merged with its prefab's: box, ball, capsule, poly, line, or a
 # list of "shapes") and the scene's joints over the view, and edits them.
 # - Body tab: the selected entity's body type, shape, size, density,
@@ -17,9 +17,10 @@ ED-PH-TYPES =:: [dynamic, fixed, kinematic, character]
 ED-PH-SHAPES =:: [box, ball, capsule, poly, line]
 ED-PH-KINDS =:: [hinge, fixed, slider, rope, spring]
 ED-PH-ALIAS =:: {circle: ball, rect: box, polygon: poly, chain: line, static: fixed, revolute: hinge, weld: fixed, prismatic: slider}
-ED-PH-COLOR =:: {dynamic: '#5ab0e0', fixed: '#9aa3b8', kinematic: '#c08aff', character: '#5ae0a0'}
+# Body types and joints by theme colour (26-ui.ys): blue, grey, purple, green.
+ED-PH-COLOR =:: {dynamic: info, fixed: dim, kinematic: primary, character: success}
 ED-PH-DIMS =:: [size, radius, height, points, round, loop, positions, indices, faces]
-ED-PH-JOINT =: "#ff9e5a"
+ED-PH-JOINT =: "accent-2"
 ED-PH-DIM =: "dim"
 # How near (screen px) a press must be to grab a handle or an anchor.
 ED-PH-NEAR =: 7
@@ -409,7 +410,7 @@ defn ed-ph-body-fields(ui s sel b):
   y =: \(b.1 + (_ * ROWH))
   n =: 3 + ed-ph-size-rows(bd)
   dens =: ed-ph-num(bd "density" 1)
-  ui =: ui-label(ui sel.0 x (y(0) + 6) {"color" "#ffd23d"})
+  ui =: ui-label(ui sel.0 x (y(0) + 6) {"color" "warning"})
   ui =: ed-field-label(ui "Type" x y(1))
   ui =: ui-dropdown(ui "ph-type" ed-row(b 1) ED-PH-TYPES ed-ph-index(ED-PH-TYPES ed-ph-type(bd)))
   ui =: ed-field-label(ui "Shape" x y(2))
@@ -549,7 +550,7 @@ defn ed-ph-draw-entity(s r k pair):
     then:
       sel? =: (first(pair) == s.sel)
       alpha =: if(sel? "ff" if(get(b "sensor") "60" "c0"))
-      color =: str(get(ED-PH-COLOR ed-ph-type(b) "#9aa3b8") alpha)
+      color =: ed-theme-color(s get(ED-PH-COLOR ed-ph-type(b) "dim") alpha)
       to-screen =: fn([part p] ed-from-game(s r ed-ph-to-world(e ed-ph-from-part(part p))))
       marks =: if((get(b "one-way") == "up") ed-ph-oneway-marks(to-screen b color) vector())
       =>: vec(concat(mapcat(partial(ed-ph-draw-part to-screen k color if(sel? 2 1)) ed-ph-parts(b)) marks))
@@ -570,8 +571,9 @@ defn ed-ph-oneway-chevron(to-screen part top color cx):
   c =: to-screen(part vector((cx + 6) (top + 2)))
   =>: vector(hash-map("line" vec(concat(a tip)) "color" color "width" 2) hash-map("line" vec(concat(tip c)) "color" color "width" 2))
 
-defn ed-ph-square(p color):
-  vector: hash-map("rect" vector((p.0 - 4) (p.1 - 4) 8 8) "color" "#101218") hash-map("rect" vector((p.0 - 3) (p.1 - 3) 6 6) "color" color)
+# A handle: a primary-content square with a dark rim.
+defn ed-ph-square(s p):
+  vector: hash-map("rect" vector((p.0 - 4) (p.1 - 4) 8 8) "color" ed-theme-color(s "bg")) hash-map("rect" vector((p.0 - 3) (p.1 - 3) 6 6) "color" ed-theme-color(s "primary-content"))
 
 defn ed-ph-draw-joint(s r doc sel-j i j):
   pa =: ed-ph-anchor(s doc j "a")
@@ -579,7 +581,7 @@ defn ed-ph-draw-joint(s r doc sel-j i j):
   if (pa && pb):
     then:
       on? =: (i == sel-j)
-      c =: str(ED-PH-JOINT if(on? "ff" "90"))
+      c =: ed-theme-color(s ED-PH-JOINT if(on? "ff" "90"))
       w =: if(on? 2 1)
       ca =: ed-from-game(s r get(ed-ph-posed(s get(j "a") ed-entity(s.scene doc get(j "a"))) "pos"))
       cb =: ed-from-game(s r get(ed-ph-posed(s get(j "b") ed-entity(s.scene doc get(j "b"))) "pos"))
@@ -602,7 +604,8 @@ defn ed-ph-draw-link(s r doc):
   if (e && m):
     then:
       p =: ed-from-game(s r get(e "pos"))
-      =>: vector(hash-map("line" vec(concat(p m)) "color" ED-PH-JOINT "width" 1) hash-map("circle" vector(p.0 p.1 9) "fill" false "line" 2 "color" ED-PH-JOINT))
+      c =: ed-theme-color(s ED-PH-JOINT)
+      =>: vector(hash-map("line" vec(concat(p m)) "color" c "width" 1) hash-map("circle" vector(p.0 p.1 9) "fill" false "line" 2 "color" c))
     else: vector()
 
 defn ed-physics-overlay(s r):
@@ -619,7 +622,7 @@ defn ed-ph-overlay-2d(s r):
       sel-j =: ed-ph-sel-joint(s)
       bodies =: mapcat(partial(ed-ph-draw-entity s r k) ents)
       joints =: apply(concat map-indexed(partial(ed-ph-draw-joint s r doc sel-j) ed-ph-joints(doc)))
-      handles =: mapcat(\(ed-ph-square(second(_) "#ffffff")) ed-ph-handle-points(s r))
+      handles =: mapcat(\(ed-ph-square(s second(_))) ed-ph-handle-points(s r))
       =>: vec(concat(bodies joints handles ed-ph-draw-link(s r doc)))
     else: vector()
 

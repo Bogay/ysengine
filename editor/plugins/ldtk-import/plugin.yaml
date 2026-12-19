@@ -6,3 +6,4 @@ engine: "0.4"
 kind: ys
 prefix: [ldtk, ed-ldtk-import]   # its own names, and its editor hooks (ed-<tool>-...)
 description: Imports LDtk projects as scenes, tilesets and entities (docs/ldtk.md).
+editor: {icon: map, tip: "LDtk import - levels as scenes"}   # its toolbar button (editor/src/26-ui.ys)

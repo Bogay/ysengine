@@ -804,8 +804,11 @@ ones you trust. Each `gay edit` says on the terminal which of them
 A plugin that defines any of the tool hooks for its own name (the list is at
 the top of `editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`,
 `-overlay`, `-edits`, `-camera?`, `-markers?`, `-viewport`, `-layout`,
-`-take-back`, `-ticking?`) is a tool: it shows in the Tool menu after the
-built-in ones. `editor/plugins/ruler/` is the example (with a manifest): drag
+`-take-back`, `-ticking?`) is a tool: it gets a button in the editor's toolbar
+after the built-in ones. Its `plugin.yaml` picks the button's icon and tooltip
+with `editor: {icon: ruler, tip: "Ruler - measure distances"}` (an icon name
+from `editor/src/24-icons.ys`); without one it gets a generic icon and its
+name. `editor/plugins/ruler/` is the example (with a manifest): drag
 in the view to measure a distance in game units. The importers are bigger
 ones, each a tool with commands for agents: `editor/plugins/ldtk-import/`
 ([LDtk](ldtk.md)), `editor/plugins/aseprite-import/` ([Aseprite](aseprite.md))

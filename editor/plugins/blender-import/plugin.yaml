@@ -6,3 +6,4 @@ engine: "0.4"
 kind: ys
 prefix: [bl, ed-blender-import]   # its own names, and its editor hooks (ed-<tool>-...)
 description: Exports .blend files to glTF (.glb) by running Blender in the background, again on each save with Watch.
+editor: {icon: box, tip: "Blender import - .blend files to glTF"}   # its toolbar button (editor/src/26-ui.ys)

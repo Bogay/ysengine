@@ -121,6 +121,13 @@ ul-p1 =: ul-frame(ul-p0 merge(ul-mouse(10 10) {"dt" 0.3}) ul-tip)
 ul-p2 =: ul-frame(ul-p1 merge(ul-mouse(10 10) {"dt" 0.3}) ul-tip)
 ul-p3 =: ul-frame(ul-p2 merge(ul-mouse(100 10) {"dt" 0.3}) ul-tip)
 
+# Turn-based (dt 0, the editor): hovering asks for a wake-in, and the
+# timer update shows the tip even though ui time never moved.
+ul-tip-t0 =: ul-frame(ui-new() merge(ul-mouse(10 10) {"dt" 0}) ul-tip)
+ul-tip-t1 =: ul-frame(ul-tip-t0 merge(ul-mouse(10 10) {"dt" 0 "woke" "timer"}) ul-tip)
+ul-tip-t2 =: ul-frame(ul-tip-t1 merge(ul-mouse(10 10) {"dt" 0}) ul-tip)
+ul-tip-t3 =: ul-frame(ul-tip-t2 merge(ul-mouse(100 10) {"dt" 0}) ul-tip)
+
 # Toasts expire.
 ul-to =: ui-toast(ui-new() "Saved" {"time" 1})
 ul-to1 =: ul-frame(ul-to {"dt" 0.5} fn([u] ui-toasts(u 300 300)))
@@ -207,6 +214,10 @@ ul-sv =: undo-mark-saved(ul-u1)
   expect("no tip yet" count(get(ul-p1 "overlay")) 0)
   expect("tip after a rest" count(get(ul-p2 "overlay")) 3)
   expect("tip hides" count(get(ul-p3 "overlay")) 0)
+  expect("turn-based hover asks to wake" boolean(some(\(contains?(_ "wake-in")) ui-effects(ul-tip-t0))) true)
+  expect("turn-based tip on the timer wake" count(get(ul-tip-t1 "overlay")) 3)
+  expect("turn-based tip stays while hovered" count(get(ul-tip-t2 "overlay")) 3)
+  expect("turn-based tip hides on leave" count(get(ul-tip-t3 "overlay")) 0)
   expect("toast shows" count(get(ul-to1 "overlay")) 3)
   expect("toast expires" [count(get(ul-to2 "overlay")) get(ul-to2 "toasts")] [0 []])
   expect("ctrl+z undoes" ul-sc({"pressed" {"z" true} "keys" {"ctrl" true}}) {"undo" true})

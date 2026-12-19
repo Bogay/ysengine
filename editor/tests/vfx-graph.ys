@@ -59,7 +59,7 @@ zoomed =: test-step(g0 hash-map("mouse" {"x" mid.0 "y" mid.1 "wheel" -1}))
 under =: \(vg-to-canvas(vg-state(_1) c _2))
 # Picking another system in the list picks it in the Effects tab.
 flat-picked =: ed-vfx-graph-edits(g0 ui-impl-emit(ui-impl-set(get(g0 "ui") "vg-files" ["flat"]) "vg-files" "change" ["flat"]) {} lay)
-# The update the Tool menu picks it, the layout is still the Select tool's.
+# The update the toolbar picks it, the layout is still the Select tool's.
 first-update =: ed-vfx-graph-edits(g0 get(g0 "ui") {"mouse" {"x" 300 "y" 300 "pressed" true}} ed-layout(1200 720))
 texts =: \(set(keep(\(when(map?(_) get(_ "text"))) tree-seq(coll? seq test-view(_)))))
 

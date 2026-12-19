@@ -1,0 +1,111 @@
+!ys-0
+# Flat icon toolbar, daisyUI-style theme tokens, and panel
+# collapse/pin/lock (src/24-icons.ys, src/26-ui.ys).
+
+s0 =: test-init(1)
+s1 =: test-step(s0 {})
+
+defn click(s x y):
+  test-step(s {"mouse" {"x" x "y" y "pressed" true "released" true}})
+
+# Toolbar geometry: x starts at 12, tools at 172 (36 apart); the gizmo
+# buttons follow only in a 3D scene.
+physics =: click(s1 260 24)
+select =: click(physics 188 24)
+
+# Panel state transitions.
+collapsed =: ed-panel-set(s1 "right" "open" false)
+pinned =: ed-panel-set(collapsed "right" "pin" true)
+pin-refuses =: ed-panel-set(pinned "right" "open" false)
+locked =: ed-panel-set(s1 "entities" "lock" true)
+lock-refuses =: ed-panel-set(locked "entities" "open" false)
+lock-refuses-pin =: ed-panel-set(locked "entities" "pin" true)
+unlocked =: ed-panel-set(locked "entities" "lock" false)
+both-left =: ed-panel-set(ed-panel-set(s1 "scenes" "open" false) "entities" "open" false)
+
+lay-open =: ed-layout-for(s1)
+# A folded panel draws its rail (expand, pin and lock stacked).
+rail-drawn =: test-step(collapsed {})
+rail-left =: test-step(both-left {})
+lay-right =: ed-layout-for(collapsed)
+lay-left =: ed-layout-for(both-left)
+
+# Tooltip: hover rests (turn-based: dt 0), the timer wake shows it.
+hover =: test-step(s1 {"mouse" {"x" 260 "y" 24}})
+hovered =: test-step(hover {"mouse" {"x" 260 "y" 24} "woke" "timer"})
+unhover =: test-step(hovered {"mouse" {"x" 600 "y" 400}})
+
+# Splitters: drag the left edge 232 -> 332, the right edge in, the
+# Scenes/Entities split down; clamp, double-click reset, collapse
+# keeps the dragged width.
+defn drag(s x0 y0 x1 y1):
+  test-step(test-step(test-step(s {"mouse" {"x" x0 "y" y0 "pressed" true "down" true}})
+    {"mouse" {"x" x1 "y" y1 "down" true}}) {"mouse" {"x" x1 "y" y1 "released" true}})
+drag-left =: drag(s1 (- LEFT 2) 300 332 300)
+drag-right =: drag(s1 (- 1200 RIGHT) 300 788 300)
+drag-scenes =: drag(s1 100 (- (+ TOP SCENES-DEFAULT) 2) 100 300)
+drag-far =: drag(s1 (- LEFT 2) 300 5000 300)
+reset-left =: test-step(drag-left {"mouse" {"x" 330 "y" 300 "pressed" true "down" true "clicks" 2}})
+collapsed-left =: ed-panel-set(ed-panel-set(drag-left "scenes" "open" false) "entities" "open" false)
+reopened-left =: ed-panel-set(collapsed-left "entities" "open" true)
+
+# Inspector fuzzy filter.
+fuzzy-e =: hash-map("id" "a" "pos" [0 0] "props" {"hp" 3 "speed" 2} "body" {"shape" "box" "friction" 0.5})
+fuzzy-rows =: vector(["id"] ["pos"] ["head" "Look"] ["shape"] ["color"] ["head" "Props"] ["prop" "hp"] ["prop" "speed"] ["head" "Body"] ["body"])
+fuzzy-fric =: ed-filter-rows(s1 fuzzy-e fuzzy-rows "fric")
+fuzzy-pos =: ed-filter-rows(s1 fuzzy-e fuzzy-rows "ps")
+fuzzy-look =: ed-filter-rows(s1 fuzzy-e fuzzy-rows "look")
+fuzzy-none =: ed-filter-rows(s1 fuzzy-e fuzzy-rows "zzzz")
+
+texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
+
+=>: check(
+  expect("every tool has an icon" filter(fn([t] not(get(ED-ICONS ed-tool-icon(t)))) ed-tools-for(s1)) [] )
+  expect("every gizmo mode has an icon" every?(\(get(ED-ICONS second(_))) ED-GIZMO-ICONS) true)
+  expect("tooltips name the shortcut" ed-tool-tip("3d") "3D tool - gizmo and orbit camera")
+  expect("gizmo tooltip" nth(nth(ED-GIZMO-ICONS 1) 2) "Rotate gizmo (E)")
+  expect("clicking the physics icon picks the tool" physics.tool "physics")
+  expect("clicking select picks it back" select.tool "select")
+  expect("no gizmo buttons in a 2D scene" ed-3d-scene?(s1) false)
+  expect("a plugin tool's icon comes from its plugin.yaml" vector(ed-tool-icon("ruler") ed-tool-tip("ruler")) ["ruler" "Ruler - measure distances"])
+  expect("a tool with none gets the fallback" vector(ed-tool-icon("nope") ed-tool-tip("nope")) ["layers" "nope"])
+  expect("no tool dropdown text" contains?(texts(s1) "physics") false)
+  expect("dark tokens" vector(ed-token({} "base-100") ed-token({} "primary") ed-token({} "accent")) ["#1d232a" "#793ef9" "#37cdbe"])
+  expect("high contrast's primary is its yellow" get(ed-theme({"contrast" true}) "primary") "#ffe600")
+  expect("overlays take theme colours" vector(ed-theme-color(s1 "warning") ed-theme-color(s1 "info" "c0")) ["#fbbd23" "#3abff8c0"])
+  expect("theme maps tokens to ui keys" vector(get(ed-ui-theme({}) "accent") get(ed-ui-theme({}) "field") get(ed-ui-theme({}) "panel")) ["#793ef9" "#15191e" "#191e24"])
+  expect("spacing scale" vector(ED-SPACE.xs ED-SPACE.md ED-SPACE.xl) [4 12 24])
+  expect("collapse closes" ed-panel-open?(collapsed "right") false)
+  expect("collapse persists in prefs" get-in(collapsed ["prefs" "panels" "right" "open"]) false)
+  expect("pin reopens" ed-panel-open?(pinned "right") true)
+  expect("pin refuses collapse" ed-panel-open?(pin-refuses "right") true)
+  expect("lock refuses collapse" ed-panel-open?(lock-refuses "entities") true)
+  expect("lock refuses pin" get(ed-panel(lock-refuses-pin "entities") "pin") false)
+  expect("unlock works" ed-panel-locked?(unlocked "entities") false)
+  expect("collapsed right is a rail" lay-right.right.2 RAIL)
+  expect("the rails draw" vector(contains?(texts(rail-drawn) "Inspector") contains?(texts(rail-left) "Entities")) [false false])
+  expect("collapsed right widens the view" (> lay-right.view.2 lay-open.view.2) true)
+  expect("both left collapsed is a rail" lay-left.left.2 RAIL)
+  expect("hover shows the icon tooltip" contains?(texts(hovered) "Physics tool - colliders and joints") true)
+  expect("tooltip hides on leave" contains?(texts(unhover) "Physics tool - colliders and joints") false)
+  expect("drag left splitter resizes" get-in(drag-left ["prefs" "layout" "left"]) 332)
+  expect("dragged left width in layout" ed-layout-for(drag-left).left.2 332)
+  expect("dragged left shrinks the view" (< ed-layout-for(drag-left).view.2 lay-open.view.2) true)
+  expect("drag right splitter resizes" get-in(drag-right ["prefs" "layout" "right"]) 412)
+  expect("drag scenes split resizes" get-in(drag-scenes ["prefs" "layout" "scenes"]) 252)
+  expect("splitter clamps to max" get-in(drag-far ["prefs" "layout" "left"]) LEFT-MAX)
+  expect("double-click resets the pane" get-in(reset-left ["prefs" "layout" "left"]) nil)
+  expect("collapse is a rail despite dragged width" ed-layout-for(collapsed-left).left.2 RAIL)
+  expect("expand restores dragged width" ed-layout-for(reopened-left).left.2 332)
+  expect("fuzzy exact beats prefix" (> ed-fuzzy-score("pos" "pos") ed-fuzzy-score("pos" "position")) true)
+  expect("fuzzy prefix beats substring" (> ed-fuzzy-score("pos" "position") ed-fuzzy-score("pos" "expose")) true)
+  expect("fuzzy substring beats subsequence" (> ed-fuzzy-score("pos" "expose") ed-fuzzy-score("ps" "position")) true)
+  expect("fuzzy subsequence matches" some?(ed-fuzzy-score("ps" "position")) true)
+  expect("fuzzy no match" ed-fuzzy-score("zz" "position") nil)
+  expect("fuzzy case-insensitive" some?(ed-fuzzy-score("POS" "position")) true)
+  expect("fuzzy chinese label" some?(ed-fuzzy-score("摩擦" "摩擦力 friction")) true)
+  expect("filter keeps body row and its head" fuzzy-fric vector(["head" "Body"] ["body"]))
+  expect("filter subsequence keeps pos" contains?(set(map(first fuzzy-pos)) "pos") true)
+  expect("filter matching head keeps section" fuzzy-look vector(["head" "Look"] ["shape"] ["color"]))
+  expect("filter no match is empty" fuzzy-none [])
+  expect("empty filter shows all" ed-filter-rows(s1 fuzzy-e fuzzy-rows "") fuzzy-rows))

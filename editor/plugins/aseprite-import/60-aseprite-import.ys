@@ -1,7 +1,7 @@
 !ys-0
 
 # ---- aseprite-import: the editor tool (docs/aseprite.md) ----
-# "aseprite-import" in the Tool menu: pick a sprite-sheet export (the JSON
+# "aseprite-import" in the toolbar: pick a sprite-sheet export (the JSON
 # Aseprite writes beside the sheet) in the folder, see what an import would
 # write (a dry run: new, changed and unchanged files, files edited by hand
 # since the last import, warnings), Import, and Watch: import again each

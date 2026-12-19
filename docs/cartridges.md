@@ -90,7 +90,7 @@ it is, with a warning that a game playing the cartridge needs that package.
 
 ## Packing one
 
-Pick **cartridge** in the editor's Tool menu. The panel packs the open
+Pick **cartridge** (the disk icon) in the editor's toolbar. The panel packs the open
 scene: fill in **Title** (the scene's name when empty), **Author** and
 **About**, and press **Export cartridge**. It writes `carts/<name>.gay` in the
 game folder and says how many files went in; **Save a copy...** then offers

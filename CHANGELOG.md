@@ -9,6 +9,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor: icon toolbar, panels that fold, pin, lock and resize, colour tokens.** The toolbar is
+  icon buttons with tooltips (Lucide icons, ISC, in the notices), one per tool in place of the Tool
+  menu, plus the 3D gizmo's modes in a 3D scene; an editor plugin names its icon in `plugin.yaml`
+  (`editor: {icon: ruler, tip: "..."}`). Scenes, Entities and the Inspector collapse to a rail, pin
+  open, lock read-only and resize by dragging their edges (double-click resets), all remembered. The
+  colours are daisyUI-style tokens, which the physics tool's overlays use too. The Inspector has a fuzzy property filter (ctrl+shift+f), the
+  Entities filter keeps the tree's shape and matches what an entity is (`3d`, `body`, `mesh ...`),
+  and a 3D entity's vector `rot` and `scale` are fields.
+- `ui-tooltip` in a turn-based game (dt 0, like the editor) asks for a `wake-in` after its delay, so
+  the tip shows without the mouse moving again.
 - **Editor physics tool: every body field, 3D colliders and a preview.** The Body tab edits every
   `phys-add` option (mass, gravity scale, damping, CCD, sleep, lock rotation, one-way, vel/spin,
   offset, angle, round, pack, the 32 collision layers and mask), joints get limits, the whole motor
