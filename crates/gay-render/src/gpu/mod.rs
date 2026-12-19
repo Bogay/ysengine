@@ -541,6 +541,9 @@ struct Three {
     /// params (group 2, as in 2D), and each shader's pipelines (by its id),
     /// made the first time a frame draws with it.
     shader_layout: wgpu::PipelineLayout,
+    /// The same for shaders that read images by name: group 3 holds them
+    /// (`Gpu::image_layout`, as in 2D).
+    image_shader_layout: wgpu::PipelineLayout,
     shaders: HashMap<u32, [wgpu::RenderPipeline; 2]>,
     /// Each scene gets its own uniforms (camera and light), since a frame
     /// may draw several.

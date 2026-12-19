@@ -17,6 +17,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `/repl/classic/`). The page and the editor talk with `to-host` / `input.from-host`, as a hosted
   game and its host do.
 
+- **Mesh shaders read images by name (#922, toon gap 1).** `image("name" uv)` now works in a
+  `defshader` drawn on a `mesh`, `billboard`, `meshes`, `billboards` or `ribbon`, as it does in
+  2D shapes and posts: an asset, a canvas or a group drawn `into` the name. A toon ramp, a matcap
+  or a shadow mask goes beside the mesh's own `texture`. Before, such a shader couldn't draw
+  meshes.
+
 - **Editor: the Tiles tool on isometric and staggered layers (#912, part 2).** The mouse picks
   the diamond it is over, the view draws diamond outlines, grid lines and the brush as the game
   draws the tile, growing past the left or top edge keeps the old cells where they were (layer

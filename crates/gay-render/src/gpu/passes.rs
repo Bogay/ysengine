@@ -490,10 +490,11 @@ impl Gpu {
     /// `ensure_wrap` makes it before the frame is drawn).
     /// Group 3 for a batch whose shader reads images by name: its normal
     /// map (or a post's depth) and its images (`Batch::images`).
-    pub(super) fn image_bind(&self, b: &Batch) -> wgpu::BindGroup {
+    /// A mesh's shader has no normal map there (`normal` None).
+    pub(super) fn image_bind(&self, normal: Option<u32>, images: &[u32; draw::IMAGE_SLOTS]) -> wgpu::BindGroup {
         let view = |id: u32| self.tex_view(id).unwrap_or_else(|| self.clear_view.clone());
-        let normal = view(b.normal.unwrap_or(0));
-        let images = b.images.map(|id| if id == 0 { self.clear_view.clone() } else { view(id) });
+        let normal = view(normal.unwrap_or(0));
+        let images = images.map(|id| if id == 0 { self.clear_view.clone() } else { view(id) });
         let mut entries = vec![
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&normal) },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },

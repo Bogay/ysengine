@@ -144,12 +144,18 @@ impl Gpu {
                 bind_group_layouts: &[Some(&layout), Some(&self.tex_layout), Some(&self.params_layout)],
                 ..Default::default()
             });
+            let image_shader_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("3d shaders with images"),
+                bind_group_layouts: &[Some(&layout), Some(&self.tex_layout), Some(&self.params_layout), Some(&self.image_layout)],
+                ..Default::default()
+            });
             let sky_pipe = sky_pipeline(device, &layout, self.draw_format);
             self.three = Some(Three {
                 pipelines,
                 layout,
                 depth: None,
                 shader_layout,
+                image_shader_layout,
                 shaders: HashMap::new(),
                 shadow: None,
                 no_shadow,
@@ -170,17 +176,17 @@ impl Gpu {
     pub(super) fn prepare_3d(&mut self, target_size: (u32, u32), shadow_size: Option<u32>) {
         let device = self.device.clone();
         let format = self.draw_format;
-        let mut sources: Vec<(u32, String)> = self
+        let mut sources: Vec<(u32, String, bool)> = self
             .shaders3d
             .iter()
             .filter(|(id, _)| self.three.as_ref().is_none_or(|t| !t.shaders.contains_key(*id)))
-            .filter_map(|(id, (_, src))| Some((*id, src.as_ref().ok()?.clone())))
+            .filter_map(|(id, (_, src))| Some((*id, src.as_ref().ok()?.clone(), self.shader_images.contains_key(id))))
             .collect();
-        sources.sort_unstable_by_key(|(id, _)| *id);
+        sources.sort_unstable_by_key(|(id, _, _)| *id);
         let three = self.three();
-        for (id, src) in sources {
+        for (id, src, images) in sources {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("3d shader"), source: wgpu::ShaderSource::Wgsl(src.into()) });
-            let pipes = pipelines_3d(&device, &three.shader_layout, &module, format);
+            let pipes = pipelines_3d(&device, if images { &three.image_shader_layout } else { &three.shader_layout }, &module, format);
             three.shaders.insert(id, pipes);
         }
         if three.depth.as_ref().map(|d| d.1) != Some(target_size) {
@@ -409,6 +415,14 @@ impl Gpu {
                 }],
             })
         });
+        // Group 3 for runs whose shader reads images by name.
+        let ibinds: Vec<Option<wgpu::BindGroup>> = runs
+            .iter()
+            .map(|r| {
+                let sh = scene.draws[plan[r.0].0].shader.as_deref()?;
+                self.shader_images.contains_key(&sh.0).then(|| self.image_bind(None, &sh.2))
+            })
+            .collect();
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("3d"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -452,6 +466,9 @@ impl Gpu {
             }
             if let (Some(_), Some(pb)) = (key.0, &pbind) {
                 pass.set_bind_group(2, pb, &[slot_of[i]]);
+            }
+            if let Some(ib) = &ibinds[i] {
+                pass.set_bind_group(3, ib, &[]);
             }
             pass.set_bind_group(1, self.tex_bind3d(d), &[]);
             if let (Some((first, count)), Some((vb, ib))) = (strips[start], &ribbon_bufs) {

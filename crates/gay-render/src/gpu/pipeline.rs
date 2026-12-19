@@ -186,6 +186,11 @@ pub(super) fn place_layers(batches: &mut [Batch], scenes3d: &mut [draw::Scene3d]
     }
     for d in scenes3d.iter_mut().flat_map(|s| s.draws.iter_mut()) {
         place(&mut d.texture);
+        if let Some(sh) = &mut d.shader {
+            for t in &mut sh.2 {
+                place(t);
+            }
+        }
     }
 }
 

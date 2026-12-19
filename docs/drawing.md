@@ -483,6 +483,29 @@ says so). It is a fragment shader: the mesh keeps its shape (a [vertex part](#mo
 `params`. Draws with a shader are drawn with the see-through meshes (after the opaque ones,
 in command order), since a shader may make any pixel see-through.
 
+A mesh shader can read [other images by name](#shaders-that-read-other-images) with
+`image("name" uv)`, as a 2D one does: an asset, a canvas, or a group drawn `into` the name
+earlier in the frame. With the mesh's own `texture` that makes two images a draw, which is
+what toon looks are built from: a ramp image that turns the light into bands, a matcap read
+by the normal, a mask that says where the shadow goes.
+
+```yaml
+# Cel shading: the light on the surface picks a colour from a ramp image
+# (assets/ramp.png, light to dark across), times the mesh's own texture.
+defshader cel(uv color):
+  sun =: param(vec3)   # the way to the sun
+  lit =: (dot(world-normal sun) * 0.5) + 0.5
+  band =: image("ramp" vec2(lit 0.5))
+  =>: vec4((sample(uv).rgb * color.rgb * band.rgb) 1)
+
+defn view(s)::
+- camera3d: [0, 1, 4]
+- mesh: hero
+  unlit: true          # the ramp is the light
+  shader: cel
+  params: {sun: [0.4, 0.8, 0.4]}
+```
+
 Every shader's mesh pipelines are built the first frame the game draws in 3D (about 10 ms a
 shader on a software renderer), not when a draw first uses it, so a spell's first cast doesn't
 stall the frame it appears in.
@@ -678,7 +701,8 @@ defn view(s)::
   command says so.
 - An image drawn `into` is premultiplied (its colour already times its alpha), as
   `sample(uv)` is inside a group with posts.
-- It works in post passes and on 2D shapes; a shader that reads images can't draw meshes.
+- It works in post passes, on 2D shapes and on meshes, billboards and ribbons (not in a
+  [vertex part](#moving-vertices-defshader-vertex)).
 
 #### Render recipes
 
