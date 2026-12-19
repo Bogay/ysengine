@@ -471,10 +471,9 @@ export class Game {
     this.touchIds = new Map(); // pointerId -> small touch id
     this.running = false;
     this.lock = Promise.resolve();
-    // frames: each kept tick's times (the engine module's FrameHistory, crates/gay-ys-host/src/frames.rs,
-    // docs/performance.md#spikes-each-ticks-time), made once the module is loaded (see timedTick).
+    // frames: each kept tick's times (frameHistory(), docs/performance.md#spikes-each-ticks-time).
     this.stats = { lastMs: 0, frames: null };
-    this.mem = null;          // the memory profiler's samples (the engine module's MemoryWatch), once it is on
+    this.mem = null;          // the memory profiler's samples (memoryWatch())
     this.physics = null;      // the Rapier world, once the game uses physics
     this.physicsFx = [];      // physics effects not applied yet
     this.screen = null;       // logical size for resizable games (see layout)
@@ -2097,16 +2096,14 @@ export class Game {
     this.timedTick(t0);
   }
 
-  /** The update that started at t0 is done: keep its times
-   *  (FrameHistory, crates/gay-ys-host/src/frames.rs). */
+  /** The update that started at t0 is done: keep its times. */
   timedTick(t0) {
     this.frameHistory()?.tick(this.tick, performance.now() - t0, this.stats.lastMs);
   }
 
-  /** `stats.frames`, made once the engine module is loaded (null before). */
+  /** `stats.frames` (crates/gay-ys-host/src/frames.rs), once the engine module is loaded. */
   frameHistory() {
-    const m = this.stats.frames ? null : loadedEngine();
-    if (m) this.stats.frames = new m.FrameHistory();
+    if (!this.stats.frames && loadedEngine()) this.stats.frames = new (loadedEngine().FrameHistory)();
     this.stats.frames?.setRate(this.config['tick-rate'] || 0);
     return this.stats.frames;
   }
@@ -2188,45 +2185,36 @@ export class Game {
     return { tick: this.tick, stateBytes: b.data ?? 0, heapBytes: m.used };
   }
 
-  /** The memory profiler's samples (MemoryWatch, crates/gay-ys-host/src/memory.rs). */
-  memoryWatch() {
-    return (this.mem ??= new (loadedEngine().MemoryWatch)());
-  }
+  /** The memory profiler's samples (crates/gay-ys-host/src/memory.rs). */
+  memoryWatch() { return (this.mem ??= new (loadedEngine().MemoryWatch)()); }
 
   /** The report's `memory` section: a sample taken now, the samples so
    *  far, the state's largest parts and the growth check. */
   async memorySection() {
-    const now = await this.memorySample();
-    const state = (await this.ys.stateMemory()).data;
-    const json = this.memoryWatch().section(now.tick, now.stateBytes, now.heapBytes, JSON.stringify(state ?? null), this.config['tick-rate'] || 0);
-    return JSON.parse(json);
+    const n = await this.memorySample();
+    const state = JSON.stringify((await this.ys.stateMemory()).data ?? null);
+    return JSON.parse(this.memoryWatch().section(n.tick, n.stateBytes, n.heapBytes, state, this.config['tick-rate'] || 0));
   }
 
   /** ysc's profiler: {on} turns it on or off, {take} answers the rows
    *  (places in the game's files), frames, each update's times since it
    *  was turned on, and memory; with {report: true} also the report (call
-   *  tree too) and its files (folded stacks, trace events), and with
-   *  {trace} it records (or stops recording) a timeline. The numbers and
-   *  files come from the engine module (crates/gay-ys-host: frames.rs,
-   *  memory.rs, profile.rs), as on the desktop. */
+   *  tree too, its keys in the desktop's order), folded stacks and trace events
+   *  (crates/gay-ys-host/src/profile.rs), and with {trace} it records a timeline (or stops). */
   async profileRequest({ on, take, report, trace } = {}) {
-    const history = this.frameHistory();
-    const frames = take && history ? JSON.parse(history.report()) : undefined;
-    if (on === true) { history?.clear(); this.profileTick = this.tick; }
+    const frames = take && this.frameHistory() ? JSON.parse(this.stats.frames.report()) : undefined;
+    if (on === true) { this.frameHistory()?.clear(); this.profileTick = this.tick; }
     if (!this.ys.profile) return { problem: 'the profiler needs the ysc runtime', frames };
     const m = loadedEngine();
-    let files;
-    let memory;
+    let files, memory;
     if (take) {
       if (this.ys.stateMemory) memory = await this.memorySection();
       const all = this.ys.profileTakeAll
         ? (await this.ys.profileTakeAll()).data
         : { functions: (await this.ys.profileTake()).data };
-      const ticks = Math.max(0, this.tick - (this.profileTick ?? 0));
-      this.profileTick = this.tick;
-      const title = this.config.title ?? 'GAY Engine';
       files = JSON.parse(m.profileFiles(JSON.stringify(all ?? null), (file, line) => this.profilePlace({ file, line }),
-        ticks, !!report, this.stats.gpuMs ?? undefined, title));
+        Math.max(0, this.tick - (this.profileTick ?? 0)), !!report, this.stats.gpuMs ?? undefined, this.config.title ?? 'GAY Engine'));
+      this.profileTick = this.tick;
     }
     if (typeof on === 'boolean') {
       await this.ys.profile(on);
@@ -2236,15 +2224,9 @@ export class Game {
       this.profileTracing = !!(await this.ys.profileTrace(trace ? m.traceCalls() : 0)).data;
     }
     if (on === false) this.profileTracing = false;
-    const out = { rows: files?.rows, frames, memory };
-    if (files?.report) {
-      // The report's keys as on the desktop, frames and memory after the sums.
-      const { functions, stacks, gpu, ...sums } = files.report;
-      out.report = { ...sums, frames, memory, gpu, functions, stacks };
-      out.folded = files.folded;
-      out.trace = files.trace;
-    }
-    return out;
+    if (!files?.report) return { rows: files?.rows, frames, memory };
+    const { functions, stacks, gpu, ...sums } = files.report;
+    return { ...files, frames, memory, report: { ...sums, frames, memory, gpu, functions, stacks } };
   }
 
   /** Start the profiler, with a timeline (the REPL's :profile). */
@@ -2256,8 +2238,7 @@ export class Game {
    *  x.folded and --trace write them: {report, folded, trace}. */
   async profileStop() {
     const r = await this.profileRequest({ take: true, report: true, on: false });
-    if (r.problem) return r;
-    return { report: r.report, folded: r.folded, trace: r.trace };
+    return r.problem ? r : { report: r.report, folded: r.folded, trace: r.trace };
   }
 
   /** A profile row with its place in the game's files (crates/gay/src/game/debug.rs profile_take_all). */
@@ -2268,8 +2249,7 @@ export class Game {
     }
     // A hot reload compiles each changed file under its own name: the place is the file's already.
     if (r.file !== 'prelude') return this.loadedFiles?.has(r.file) || this.sources?.some((f) => f.name === r.file) ? r : { ...r, file: 'engine', line: 0 };
-    const modules = this.preludeModules();
-    if (!modules) return r;   // prelude:LINE
+    if (!this.preludeModules()) return r;   // prelude:LINE
     const p = loadedEngine().preludePlace(r.line);
     return p ? { ...r, ...p } : { ...r, file: 'engine', line: 0 };
   }
