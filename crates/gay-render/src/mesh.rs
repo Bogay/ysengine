@@ -10,6 +10,9 @@
 //!   pitch, roll), a single number (yaw about +Y), or a quaternion [x y z w].
 
 use bytemuck::{Pod, Zeroable};
+
+mod sky;
+pub use sky::{Fog, Sky};
 use crate::node::{fixed, nums, Node};
 use serde_json::Value;
 
@@ -379,32 +382,6 @@ pub struct Camera {
     pub fog: Option<Fog>,
     /// `sky:` drawn behind the meshes (parsed by crates/gay-render/src/draw/).
     pub sky: Option<Sky>,
-}
-
-/// A `camera3d` command's `sky`: what shows where no mesh covers the 3D
-/// view. A gradient from `bottom` through `horizon` to `top` (linear RGB),
-/// or an equirectangular `image` (a texture id) turned `turn` radians
-/// around the y axis. Fog without a colour fades into it, and `light3d`'s
-/// `ambient: sky` takes its light from it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Sky {
-    pub top: [f32; 3],
-    pub horizon: [f32; 3],
-    pub bottom: [f32; 3],
-    pub image: Option<u32>,
-    pub turn: f32,
-}
-
-/// Linear fog by distance from the camera: none up to `near`, all `color`
-/// (linear RGB) from `far` on.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Fog {
-    pub color: [f32; 3],
-    pub near: f32,
-    pub far: f32,
-    /// Fade into the camera's sky (the sky's colour behind each pixel) in
-    /// place of `color`.
-    pub sky: bool,
 }
 
 impl Default for Camera {
