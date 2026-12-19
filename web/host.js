@@ -160,6 +160,7 @@ class HostedGame {
     this.sceneEdit = null;
     this.inbox = [];           // host-send messages for its next update's from-host
     this.messages = [];        // its to-host messages, for the host's next input
+    this.logs = [];            // its log lines ({tick, text}), for the host's next input
     this.kept = new Map();     // name -> {id, tick, physics}
     this.version = 0;          // bumps when the view changes
     // Requests run one after another in this chain, and the host doesn't
@@ -255,7 +256,7 @@ class HostedGame {
     ys.onStderr = (t) => console.warn(`[ys ${this.id}]`, t);
     this.game = new Game({
       ys, canvas: null, gameUrl, srcUrl: parent.srcUrl, headless: true,
-      name: `${parent.name}:${this.id}`, log: (t) => parent.log(`[${this.id}] ${t}`),
+      name: `${parent.name}:${this.id}`, log: (t) => { parent.log(`[${this.id}] ${t}`); this.addLog(t); },
     });
     // `requires:` checks the renderer that draws it: the page's, through any
     // hosts in between.
@@ -331,6 +332,12 @@ class HostedGame {
     this.changed();
   }
 
+  /** A log line for the hosting game (at most 1000 kept between its inputs). */
+  addLog(text) {
+    this.logs.push({ tick: this.tick ?? 0, text: String(text) });
+    if (this.logs.length > 1000) this.logs.splice(0, this.logs.length - 1000);
+  }
+
   status() {
     const problem = this.problem;
     const s = { status: problem ? 'error' : this.playing ? 'playing' : 'paused', tick: this.tick, config: this.config };
@@ -340,11 +347,13 @@ class HostedGame {
     if (this.state !== undefined) { s.state = this.state; this.state = undefined; }
     if (this.debug) s.debug = this.debug;
     if (this.debugValue !== undefined) { s['debug-value'] = this.debugValue; this.debugValue = undefined; }
+    if (this.evalAnswer !== undefined) { s.eval = this.evalAnswer; this.evalAnswer = undefined; }
     if (this.profile !== undefined) { s.profile = this.profile; this.profile = undefined; }
     if (this.frames !== undefined) { s.frames = this.frames; this.frames = undefined; }
     if (this.memory !== undefined) { s.memory = this.memory; this.memory = undefined; }
     if (this.profileReport !== undefined) { s['profile-report'] = this.profileReport; this.profileReport = undefined; }
     if (this.messages.length) { s.messages = this.messages; this.messages = []; }
+    if (this.logs.length) { s.logs = this.logs; this.logs = []; }
     if (this.profiling) {
       const gpu = this.hosts.parent.gpuMs?.();
       if (gpu !== undefined) s['gpu-ms'] = gpu;
@@ -574,6 +583,19 @@ export class Hosts {
       case 'set-state':
         if (g) await g.step('engine-set-state', [e.state ?? null], 'view');
         break;
+      case 'eval': {
+        // The Console (crates/gay/src/host.rs, game/state.rs `console`):
+        // YS in the game's runtime with S bound to its state.
+        const n = e.n ?? null;
+        if (!g) { h.evalAnswer = { n, error: 'the game is not running' }; break; }
+        const bind = g.hasState ? 'S =: engine-get-state()\n' : '';
+        const code = e.set ? `=>: engine-set-state(${e.code})` : String(e.code ?? '');
+        const r = await g.ys.eval(`!ys-0\n${bind}${code}\n`);
+        if (r.error) h.evalAnswer = { n, error: r.error };
+        else if (e.set) { g.take(r, 'view'); h.evalAnswer = { n, value: null }; }
+        else h.evalAnswer = { n, value: r.data ?? null };
+        break;
+      }
       case 'debug': {
         if (!g) break;
         const { game: _g, id: _i, ...req } = e;

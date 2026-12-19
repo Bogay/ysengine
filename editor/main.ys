@@ -428,6 +428,8 @@ defn update(s in):
   # Files changed elsewhere (21-disk.ys).
   d =: ed-disk-answers(b.0 in)
   e =: ed-code-on-disk(d.0 in)
+  # The game's log lines are kept whichever tool is on (58-console.ys).
+  e =: vector(assoc-in(e.0 ["tools" "code"] ed-con-logs(get-in(e.0 ["tools" "code"] {}) in)) e.1)
   t0 =: ed-tl-answers(e.0 in)
   # Tilesets (50-terrain.ys).
   t1 =: ed-ts-answers(t0.0 in)

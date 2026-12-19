@@ -344,6 +344,30 @@ game can't host games itself.
   draw gizmos over the game's things. Both assume the viewport is not inside a
   moved group.
 
+## Console and log
+
+A host can run YS in the game it hosts, as a REPL, and read its log lines.
+The scene editor's Code tool has a Console and a Log tab built on these.
+
+- `host-eval(id code opts)` runs `code` in its runtime: a program body (the
+  lines after `!ys-0`) with `S` bound to its state, so `"=>: S.score"`
+  answers its score and a `defn` replaces its own (until its code reloads).
+  opts: `"set" true` (code is an expression whose value becomes its state,
+  as `host-set-state` would), `"n"` (any value; the answer carries it back,
+  to match answers to asks).
+- `host-eval-of(in id)` is the answer, in the one input that brings it:
+  `{"n" n "value" v}` or `{"n" n "error" msg}` (a `set` answers nil).
+- `host-logs-of(in id)` is its log lines since the last input: `[{"tick" t
+  "text" s} ...]`, from its `{"log" ...}` effects (and in the browser the
+  engine's warnings about it), at most 1000 between inputs. They still print
+  as before.
+
+```yaml
+ui =: ui-text-field(ui "repl" [8 500 400 28] s.typed)
+fx =: if(ui-submitted?(ui "repl") [host-eval("g" s.typed {"n" s.asks})] [])
+s =: if(host-eval-of(in "g") assoc(s "answer" host-eval-of(in "g")) s)
+```
+
 ## Debugger and profiler (ysc)
 
 A host can debug and profile the game it hosts.

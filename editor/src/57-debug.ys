@@ -23,7 +23,7 @@
 # ("self-ms", "total-ms" or "calls"), prof-view (0 table, 1 flame, 2
 # frames, 3 memory).
 
-DBG-TABS =:: [Files, Debug, Profile]
+DBG-TABS =:: [Files, Debug, Profile, Console, Log]
 
 DBG-STEPS =:: [[dbg-over, Over, over], [dbg-into, Into, into], [dbg-out, Out, out], [dbg-back, Back, back]]
 
