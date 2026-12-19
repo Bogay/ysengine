@@ -1,10 +1,13 @@
 // The studio's bottom panel (web/studio.js): beside the Console (the REPL)
 // and Problems, the game's Log (errors link to their lines), the Profiler
 // (ysc's profiler, as `:profile` and the desktop's --profile-out), Memory
-// (the state's size over time and its largest parts, web/memory.js) and
-// Frames (each tick's time, web/frames.js). Each pane draws only while it
-// shows.
-import { size, LARGEST, DEPTH } from './memory.js';
+// (the state's size over time and its largest parts) and Frames (each
+// tick's time, the engine module's FrameHistory). Each pane draws only
+// while it shows.
+import { loadedEngine } from './wasm.js';
+
+/** Bytes for people: `812 B`, `14.2 KB` (crates/gay-ys-host/src/memory.rs size). */
+const size = (b) => loadedEngine().memorySize(b);
 
 /** Where a line of text names a place in a game file: [{from, to, path,
  *  line, col}] for each `path.ys:LINE(:COL)` (also .yaml, .yml, .json,
@@ -204,7 +207,7 @@ export class Panels {
   async largest() {
     const g = this.game();
     if (!g?.hasState || !g.ys.stateMemory) return;
-    const got = (await g.exclusive(() => g.ys.stateMemory(LARGEST, DEPTH))).data;
+    const got = (await g.exclusive(() => g.ys.stateMemory())).data;
     const list = this.$('memory-parts');
     list.replaceChildren();
     for (const p of got?.largest ?? []) {
@@ -222,9 +225,9 @@ export class Panels {
     const g = this.game();
     const f = g?.stats?.frames;
     if (!f) return;
-    const samples = f.samples;
-    const budget = f.budgetMs();
-    const r = f.report();
+    const r = JSON.parse(f.report());
+    const samples = r.ticks;
+    const budget = r['budget-ms'];
     const t = r.summary['tick-ms'];
     const fr = r.summary['frame-ms'];
     this.$('frames-note').textContent = !samples.length ? 'No ticks yet (a turn-based game ticks when something happens).'
@@ -232,11 +235,11 @@ export class Panels {
         (fr ? ` · frame p50 ${ms(fr.p50)} ms, max ${ms(fr.max)}` : '') +
         ` · budget ${ms(budget)} ms · ${r.spikes.length} spike${r.spikes.length === 1 ? '' : 's'}`;
     this.frameRows = samples;
-    const limit = f.frameLimit();
-    chart(this.$('frames-chart'), samples.map((s) => s.tickMs), {
+    const spikes = new Set(r.spikes.map((s) => s.tick));
+    chart(this.$('frames-chart'), samples.map((s) => s['tick-ms']), {
       color: '#9be39b', line: budget, bars: true,
-      hot: samples.map((s) => f.why(s, limit) != null),
-      second: samples.map((s) => s.frameMs ?? null),
+      hot: samples.map((s) => spikes.has(s.tick)),
+      second: samples.map((s) => s['frame-ms']),
       cap: Math.max(2 * budget, 1.5 * (t?.p95 ?? 0), 1.5 * (fr?.p95 ?? 0)),
     });
   }
@@ -247,8 +250,8 @@ export class Panels {
     const c = e.currentTarget;
     const i = Math.min(rows.length - 1, Math.max(0, Math.floor((e.offsetX / c.clientWidth) * rows.length)));
     const s = rows[i];
-    this.$('frames-pick').textContent = `tick ${s.tick}: ${ms(s.tickMs)} ms (YS ${ms(s.ysMs)})` +
-      (s.frameMs != null ? `, frame ${ms(s.frameMs)} ms` : '') + (s.gpuMs != null ? `, GPU ${ms(s.gpuMs)} ms` : '');
+    this.$('frames-pick').textContent = `tick ${s.tick}: ${ms(s['tick-ms'])} ms (YS ${ms(s['ys-ms'])})` +
+      (s['frame-ms'] != null ? `, frame ${ms(s['frame-ms'])} ms` : '') + (s['gpu-ms'] != null ? `, GPU ${ms(s['gpu-ms'])} ms` : '');
   }
 }
 
