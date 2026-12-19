@@ -6,10 +6,12 @@
 //!   cargo xtask file-sizes [--update]         no code file over its line limit
 //!   cargo xtask release VERSION [options]     prepare a release commit (never tags or pushes)
 //!   cargo xtask fuzz [TARGET [SECS] | --all [SECS] ...]   cargo-fuzz on every kind of outside input
+//!   cargo xtask mutants [--since WHEN | --base REF] [--weekly] [--engine N]   cargo-mutants report
 
 mod check;
 mod file_sizes;
 mod fuzz;
+mod mutants;
 mod parse_guard;
 mod release;
 mod release_edits;
@@ -21,7 +23,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuzz)
+cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuzz, just mutants)
 
   check [--full] [--base REF]
       Check the repo before a push or a merge: build, run the tests, and print one
@@ -68,6 +70,16 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
       stays in fuzz/artifacts/<target>/, and with --all is copied to
       fuzz/regressions/<target>/ (commit it once fixed: cargo test -p gay-fuzz-cases
       keeps it fixed). Logs in out/fuzz/. Installs nightly and cargo-fuzz when missing.
+
+  mutants [--since WHEN | --base REF] [--weekly] [--engine N] [--jobs N]
+      Mutation testing (cargo-mutants) of gay-ys and gay-physics, as a report: the
+      lines changed in crates/ since WHEN (a git date, default 24 hours ago) or
+      REF, with the crates' own tests. --weekly adds all of gay-physics and one
+      twentieth of gay-ys (another each week). --engine N runs up to N mutants the
+      crate tests missed again against gay-engine's tests (about 4 minutes each).
+      Results in out/mutants/<run>/mutants.out, missed mutants in
+      out/mutants/summary.md. Fails only when cargo-mutants can't run. Installs
+      cargo-mutants when missing. Nightly in .github/workflows/mutants.yml.
 ";
 
 fn main() -> ExitCode {
@@ -87,6 +99,7 @@ fn main() -> ExitCode {
         "file-sizes" => file_sizes::run(rest),
         "release" => release::run(rest),
         "fuzz" => fuzz::run_task(rest),
+        "mutants" => mutants::run_task(rest),
         "help" | "-h" | "--help" => {
             print!("{USAGE}");
             Ok(true)
