@@ -23,6 +23,9 @@ impl Gpu {
                 self.ensure_smooth(n);
             }
         }
+        for id in scenes3d.iter().filter_map(|s| s.camera.sky?.image) {
+            self.ensure_smooth(id);
+        }
         for d in scenes3d.iter().flat_map(|s| &s.draws) {
             if d.linear {
                 self.ensure_smooth(d.texture);
@@ -106,9 +109,10 @@ impl Gpu {
         let progs = self.particle_programs(batches);
         // Each 3D scene draws between the 2D batches before and after its
         // split: 2D behind it, the scene, 2D on top (up to the next scene).
+        // A scene with a sky draws it even with no meshes.
         let mut scenes: Vec<(usize, &draw::Scene3d)> = scenes3d
             .iter()
-            .filter(|s| !s.draws.is_empty())
+            .filter(|s| !s.draws.is_empty() || s.camera.sky.is_some())
             .filter_map(|s| s.split.map(|k| (k.min(batches.len()), s)))
             .collect();
         scenes.sort_by_key(|&(k, s)| (k, s.order));

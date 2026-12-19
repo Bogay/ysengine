@@ -377,6 +377,22 @@ pub struct Camera {
     pub ortho: Option<f32>,
     /// `fog: {color near far}` (parsed by crates/gay-render/src/draw/, which reads colours).
     pub fog: Option<Fog>,
+    /// `sky:` drawn behind the meshes (parsed by crates/gay-render/src/draw/).
+    pub sky: Option<Sky>,
+}
+
+/// A `camera3d` command's `sky`: what shows where no mesh covers the 3D
+/// view. A gradient from `bottom` through `horizon` to `top` (linear RGB),
+/// or an equirectangular `image` (a texture id) turned `turn` radians
+/// around the y axis. Fog without a colour fades into it, and `light3d`'s
+/// `ambient: sky` takes its light from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sky {
+    pub top: [f32; 3],
+    pub horizon: [f32; 3],
+    pub bottom: [f32; 3],
+    pub image: Option<u32>,
+    pub turn: f32,
 }
 
 /// Linear fog by distance from the camera: none up to `near`, all `color`
@@ -386,11 +402,14 @@ pub struct Fog {
     pub color: [f32; 3],
     pub near: f32,
     pub far: f32,
+    /// Fade into the camera's sky (the sky's colour behind each pixel) in
+    /// place of `color`.
+    pub sky: bool,
 }
 
 impl Default for Camera {
     fn default() -> Self {
-        Camera { pos: [0.0, 2.0, 6.0], target: [0.0; 3], up: [0.0, 1.0, 0.0], fov: 60.0, near: 0.1, far: 1000.0, ortho: None, fog: None }
+        Camera { pos: [0.0, 2.0, 6.0], target: [0.0; 3], up: [0.0, 1.0, 0.0], fov: 60.0, near: 0.1, far: 1000.0, ortho: None, fog: None, sky: None }
     }
 }
 
@@ -415,6 +434,7 @@ impl Camera {
             far: num("far", d.far),
             ortho: cmd.get("ortho").and_then(N::as_f64).map(|x| x as f32),
             fog: None,
+            sky: None,
         };
         if !(c.near > 0.0 && c.far > c.near) {
             return Err("camera3d needs 0 < near < far".into());
@@ -439,13 +459,17 @@ pub struct Light {
     pub dir: [f32; 3],
     pub color: [f32; 3],
     pub ambient: [f32; 3],
+    /// `ambient: sky` (1) or `{sky: k}`: ambient light from the camera's
+    /// sky, the colour it shows in each surface's direction, times k
+    /// (`ambient` stands in when the scene has no sky).
+    pub ambient_sky: Option<f32>,
     /// `shadows`: the sun casts shadows, from a map fitted to what the camera sees.
     pub shadows: Option<Shadows>,
 }
 
 impl Default for Light {
     fn default() -> Self {
-        Light { dir: normalize([-0.4, -1.0, -0.3]), color: [1.0; 3], ambient: [0.25; 3], shadows: None }
+        Light { dir: normalize([-0.4, -1.0, -0.3]), color: [1.0; 3], ambient: [0.25; 3], ambient_sky: None, shadows: None }
     }
 }
 

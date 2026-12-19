@@ -101,6 +101,22 @@ impl Gpu {
                         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                         count: None,
                     },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 4,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
                 ],
             });
             let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("shadow"), entries: &[uniform] });
@@ -128,6 +144,7 @@ impl Gpu {
                 bind_group_layouts: &[Some(&layout), Some(&self.tex_layout), Some(&self.params_layout)],
                 ..Default::default()
             });
+            let sky_pipe = sky_pipeline(device, &layout, self.draw_format);
             self.three = Some(Three {
                 pipelines,
                 layout,
@@ -139,6 +156,7 @@ impl Gpu {
                 shadow_samp,
                 shadow_pipe,
                 shadow_layout,
+                sky_pipe,
             });
         }
         self.three.as_mut().unwrap()
@@ -229,7 +247,36 @@ impl Gpu {
             u[at + 3] = p.range;
             u[at + 4..at + 7].copy_from_slice(&p.color);
         }
-        let at = U3_FLOATS - U3_SHADOW - 4;
+        let sky = scene.camera.sky;
+        if let Some(f) = scene.camera.fog
+            && f.sky
+            && sky.is_some()
+        {
+            u[U3_FLOATS - U3_SKY + 16 + 4 + 3] = 1.0;
+        }
+        // The sky's image: its smooth copy (made by `draw_batches`) when it
+        // has one, so `ambient: sky` can read a blurred mip level.
+        let mut sky_view = None;
+        if let Some(sk) = sky {
+            let at = U3_FLOATS - U3_SKY;
+            u[at..at + 16].copy_from_slice(&invert4(&vp).unwrap_or(crate::mesh::IDENTITY));
+            u[at + 16..at + 19].copy_from_slice(&sk.top);
+            u[at + 19] = 1.0;
+            u[at + 20..at + 23].copy_from_slice(&sk.horizon);
+            u[at + 24..at + 27].copy_from_slice(&sk.bottom);
+            if let (Some(k), false) = (l.ambient_sky, scene.face_shade) {
+                u[at + 27] = k;
+            }
+            if let Some(id) = sk.image {
+                let smooth = self.textures.get(id as usize).and_then(|t| Some((t.smooth.as_ref()?.as_ref()?.1.clone(), t.w.max(t.h))));
+                let levels = smooth.as_ref().map_or(1.0, |(_, side)| side.max(1.0).log2().floor() + 1.0);
+                if let Some(view) = smooth.map(|s| s.0).or_else(|| self.tex_view(id)) {
+                    sky_view = Some(view);
+                    u[at + 28..at + 31].copy_from_slice(&[1.0, levels, sk.turn]);
+                }
+            }
+        }
+        let at = U3_FLOATS - U3_SKY - U3_SHADOW - 4;
         u[at] = logical.0 as f32;
         u[at + 1] = logical.1 as f32;
         u[at + 2] = self.time;
@@ -242,7 +289,7 @@ impl Gpu {
             bounds: self.meshes.get(d.mesh as usize).filter(|m| m.buffers.is_some() && !warps(d)).map(|m| m.bounds),
             see_through: self.see_through(d),
         });
-        if plan.is_empty() {
+        if plan.is_empty() && sky.is_none() {
             return;
         }
         let instances: Vec<Instance> = plan
@@ -295,7 +342,7 @@ impl Gpu {
         if let (Some(sh), Some((map, size)), false) = (l.shadows, &three.shadow, scene.face_shade) {
             let sh = crate::mesh::Shadows { size: *size, ..sh };
             let (lvp, texel, range) = crate::mesh::sun_shadow_view(&scene.camera, scene.aspect(logical), l.dir, &sh);
-            let at = U3_FLOATS - U3_SHADOW;
+            let at = U3_FLOATS - U3_SKY - U3_SHADOW;
             u[at..at + 16].copy_from_slice(&lvp);
             // Depth bias and normal offset of a texel and a half: no acne on lit faces,
             // and shadows that still meet what casts them.
@@ -316,6 +363,9 @@ impl Gpu {
                 wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(sun_map) },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&three.shadow_samp) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(sky_view.as_ref().unwrap_or(&self.clear_view)) },
+                // Linear, repeating across (`wrap_index(true, [true, false])`).
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.wrap_samplers[3]) },
             ],
         });
         // A run of draws of one mesh with one image, sampler, blend and
@@ -379,7 +429,13 @@ impl Gpu {
         pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
         pass.set_scissor_rect(sx, sy, sw, sh);
         pass.set_bind_group(0, &bind, &[]);
-        pass.set_vertex_buffer(1, ibuf.slice(..));
+        if sky.is_some() {
+            pass.set_pipeline(&three.sky_pipe);
+            pass.draw(0..3, 0..1);
+        }
+        if !plan.is_empty() {
+            pass.set_vertex_buffer(1, ibuf.slice(..));
+        }
         let mut pipeline = None;
         for (i, &(start, end)) in runs.iter().enumerate() {
             let d = &scene.draws[plan[start].0];
@@ -652,6 +708,35 @@ pub(super) fn pipelines_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, mod
         multiview_mask: None,
         cache: None,
     }))
+}
+
+/// The pipeline that draws a camera's sky (`SKY_3D`): one triangle over the
+/// viewport, behind everything (it neither tests nor writes depth).
+pub(super) fn sky_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sky"), source: wgpu::ShaderSource::Wgsl(format!("{COMMON_3D}{SKY_3D}").into()) });
+    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("sky"), bind_group_layouts: &[Some(layout)], ..Default::default() });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("sky"),
+        layout: Some(&pl),
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_sky"), compilation_options: Default::default(), buffers: &[] },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs_sky"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 /// A square depth texture for the sun's shadow map, `size` texels a side.

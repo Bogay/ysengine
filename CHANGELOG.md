@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **3D sky.** `sky` on `camera3d` draws a gradient (`top`, `horizon`, `bottom`) or an
+  equirectangular image (`sky: name`, or `{image: name, turn: degrees}`) behind the meshes. `fog`
+  with no `color` fades into the sky behind each pixel, and the sun's `ambient: sky` (or `{sky: k}`)
+  lights surfaces with the sky's colour the way they face. Scenes without `sky` draw as before.
+  `examples/games/mesh-terrain` has an evening sky.
 - **UI kit: arrows and the d-pad move the focus by position (#913).** Up / down / left / right go
   to the nearest widget that way, by last frame's rects, so grids and rows of buttons work with a
   gamepad; with nothing below or above, up / down still step in call order and wrap, and tab still

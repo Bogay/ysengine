@@ -14,10 +14,20 @@ struct U3 {
     // depth bias; shadow2: (x) how far a point moves along its normal before
     // the lookup, in world units.
     light_vp: mat4x4<f32>, shadow: vec4<f32>, shadow2: vec4<f32>,
+    // The camera's sky (mesh::Sky): inv_vp: clip space -> world; the
+    // gradient's colours, with sky_top.w 1 when there is a sky, sky_horizon.w
+    // 1 when fog fades into it, sky_bottom.w the `ambient: sky` strength
+    // (0: the plain ambient); sky_info: (x) 1 with an image, (y) its mip
+    // levels, (z) its turn around y in radians.
+    inv_vp: mat4x4<f32>, sky_top: vec4<f32>, sky_horizon: vec4<f32>, sky_bottom: vec4<f32>, sky_info: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: U3;
 @group(0) @binding(1) var shadow_map: texture_depth_2d;
 @group(0) @binding(2) var shadow_samp: sampler_comparison;
+// The sky's image (equirectangular, mipmapped when it can be), repeating
+// across.
+@group(0) @binding(3) var sky_tex: texture_2d<f32>;
+@group(0) @binding(4) var sky_samp: sampler;
 @group(1) @binding(0) var tex: texture_2d<f32>;
 @group(1) @binding(1) var samp: sampler;
 
@@ -28,4 +38,22 @@ struct VOut { @builtin(position) pos: vec4<f32>, @location(0) normal: vec3<f32>,
 fn ys_xy(clip: vec4<f32>) -> vec2<f32> {
     let ndc = clip.xy / clip.w;
     return vec2<f32>((ndc.x * 0.5 + 0.5) * u.size.x, (0.5 - ndc.y * 0.5) * u.size.y);
+}
+
+// The sky's colour (linear) seen along the unit direction `d`: its image
+// at mip `level`, else the gradient: horizon at y 0, top straight up,
+// bottom straight down.
+fn ys_sky(d: vec3<f32>, level: f32) -> vec3<f32> {
+    if (u.sky_info.x > 0.5) {
+        let c = cos(u.sky_info.z);
+        let s = sin(u.sky_info.z);
+        let r = vec3<f32>(c * d.x + s * d.z, d.y, c * d.z - s * d.x);
+        // Straight ahead (-z) is the image's middle, +x to its right, up its top.
+        let uv = vec2<f32>(atan2(r.x, -r.z) * 0.15915494 + 0.5, acos(clamp(r.y, -1.0, 1.0)) * 0.31830989);
+        return textureSampleLevel(sky_tex, sky_samp, uv, level).rgb;
+    }
+    if (d.y >= 0.0) {
+        return mix(u.sky_horizon.rgb, u.sky_top.rgb, sqrt(d.y));
+    }
+    return mix(u.sky_horizon.rgb, u.sky_bottom.rgb, sqrt(-d.y));
 }

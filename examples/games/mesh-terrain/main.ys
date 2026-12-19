@@ -8,7 +8,8 @@
 #   space   raise a hill at a random spot
 # The terrain is textured (assets/grass.png, from the uvs mesh-heightfield
 # makes) and the trees are billboards: images at 3D points that face the
-# camera, hidden behind hills by the depth buffer.
+# camera, hidden behind hills by the depth buffer. The evening sky and the
+# fog the far hills fade into are camera3d's `sky:` and `fog:`.
 # Uses mesh-heightfield (68-3d.ys).
 
 W =: 640
@@ -53,11 +54,17 @@ defn update(s in):
 defn camera(s):
   mid =: (N * CELL) / 2
   a =: s.t * 0.4
-  =>: hash-map("camera3d" vector((mid + (9 * clojure::math/sin(a))) 5 (mid + (9 * clojure::math/cos(a)))) "target" vector(mid 0 mid))
+  =>: hash-map("camera3d" vector((mid + (9 * clojure::math/sin(a))) 5 (mid + (9 * clojure::math/cos(a)))) "target" vector(mid 0 mid)
+                "sky" SKY "fog" FOG)
 
-defn sky-view()::
-  rect: [0, 0, 640, 360]
-  color: '#1d2b4a'
+# An evening sky behind the terrain; the far hills fade into it.
+SKY =::
+  top: '#1d2b4a'
+  horizon: '#c98a6b'
+  bottom: '#2a2430'
+FOG =::
+  near: 11
+  far: 26
 
 # Cells (i j) the trees stand in.
 TREES =: vector(vector(3 4) vector(8 15) vector(14 7) vector(18 18) vector(20 5))
@@ -80,4 +87,4 @@ defn world-view(s)::
   color: '#ffffff'
 
 defn view(s):
-  vec: concat(vector(sky-view() camera(s)) world-view(s) map(fn([c] tree(s c)) TREES))
+  vec: concat(vector(camera(s)) world-view(s) map(fn([c] tree(s c)) TREES))

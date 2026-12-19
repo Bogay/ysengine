@@ -600,7 +600,7 @@ fn viewport_cut_y_and_full_bright() {
 #[test]
 fn shader_3d_light_array_size() {
     assert!(COMMON_3D.contains(&format!("array<PointLight, {}>", crate::mesh::MAX_POINT_LIGHTS)));
-    assert_eq!(U3_FLOATS * 4, 528);
+    assert_eq!(U3_FLOATS * 4, 656);
 }
 
 /// `blend: add` on 3D draws adds their colour (times alpha) over what is
@@ -744,5 +744,59 @@ fn mesh_and_billboard_batches_draw_like_single_commands() {
     reversed.extend_from_slice(&singles[pos.len()..]);
     assert_eq!(one, shot(&mut gpu, reversed), "opaque order doesn't change pixels");
     assert_ne!(one, shot(&mut gpu, vec![]), "something was drawn");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// camera3d's `sky`: a gradient (top up, horizon ahead, bottom down) or an
+/// equirectangular image (its middle straight ahead, `turn` moves it)
+/// covers the 2D behind the scene; fog without a colour fades into it, and
+/// `ambient: sky` lights with it.
+#[test]
+fn sky_gradient_image_fog_and_ambient() {
+    let dir = std::env::temp_dir().join(format!("gay-engine-sky-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // 8 x 4: the middle quarter (straight ahead) red, the rest blue.
+    let mut img = image::RgbaImage::from_pixel(8, 4, image::Rgba([0, 0, 255, 255]));
+    for y in 0..4 {
+        for x in 3..5 {
+            img.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));
+        }
+    }
+    img.save(dir.join("sky.png")).unwrap();
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    let mut shoot = |cmds: serde_json::Value| {
+        let mut view = vec![serde_json::json!({"rect": [0, 0, 32, 32], "color": "white"})];
+        view.extend(cmds.as_array().unwrap().iter().cloned());
+        gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], &view, None).unwrap()
+    };
+    let cam = |sky: serde_json::Value| serde_json::json!({"camera3d": [0, 0, 0], "target": [0, 0, -1], "fov": 90, "sky": sky});
+    // The gradient, with nothing else in the scene.
+    let img = shoot(serde_json::json!([cam(serde_json::json!({"top": [0, 0, 1, 1], "horizon": [0, 1, 0, 1], "bottom": [1, 0, 0, 1]}))]));
+    let [r, g, b, _] = img.get_pixel(16, 0).0;
+    assert!(b > g && r == 0, "up is toward the top: {:?}", [r, g, b]);
+    let [r, g, b, _] = img.get_pixel(16, 31).0;
+    assert!(r > g && b == 0, "down is toward the bottom: {:?}", [r, g, b]);
+    let [r, g, b, _] = img.get_pixel(0, 16).0;
+    assert!(g > 200 && r < 120 && b < 120, "ahead at the edge is the horizon: {:?}", [r, g, b]);
+    // The image: red ahead; turned half round, blue.
+    assert_eq!(shoot(serde_json::json!([cam(serde_json::json!("sky"))])).get_pixel(16, 16).0, [255, 0, 0, 255]);
+    assert_eq!(shoot(serde_json::json!([cam(serde_json::json!({"image": "sky", "turn": 180}))])).get_pixel(16, 16).0, [0, 0, 255, 255]);
+    // Fog without a colour: a white cube past the fog's far is the sky's colour.
+    let green = serde_json::json!({"top": [0, 1, 0, 1], "horizon": [0, 1, 0, 1], "bottom": [0, 1, 0, 1]});
+    let mut fogged = cam(green.clone());
+    fogged["fog"] = serde_json::json!({"near": 0, "far": 1});
+    let cube = serde_json::json!({"mesh": "cube", "pos": [0, 0, -5], "unlit": true});
+    assert_eq!(shoot(serde_json::json!([fogged, cube])).get_pixel(16, 16).0, [0, 255, 0, 255]);
+    // `ambient: sky` (no sun): a white plane facing the camera takes the sky's green.
+    let plane = serde_json::json!({"mesh": "plane", "pos": [0, 0, -2], "scale": 4, "rot": [1.5707964, 0, 0]});
+    let lit = |ambient: serde_json::Value| {
+        serde_json::json!([cam(serde_json::json!({"top": [0, 1, 0, 1], "horizon": [0, 1, 0, 1], "bottom": [0, 0, 0, 1]})), {"light3d": [0, 0, -1], "color": "black", "ambient": ambient}, plane])
+    };
+    assert_eq!(shoot(lit(serde_json::json!("sky"))).get_pixel(16, 16).0, [0, 255, 0, 255]);
+    assert_eq!(shoot(lit(serde_json::json!("black"))).get_pixel(16, 16).0, [0, 0, 0, 255]);
     let _ = std::fs::remove_dir_all(&dir);
 }
