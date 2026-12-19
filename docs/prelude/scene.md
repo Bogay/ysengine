@@ -129,6 +129,7 @@ defn view(s): scene-draw(s)
 |---|---|
 | `scene-file(src name)` | The scene `name` with prefabs merged into its entities. `src` is `env`, or a state: a spawned file (`s["scene-files"]`), else the `"scenes"`, `"prefabs"`, `"animations"` and `"tilesets"` the state kept (copy them from `env` to load later levels), and the effect and particle files `vfx-init` kept in `s["vfx"]`. An effect look naming a file that isn't there is an error too. An unknown scene or prefab, a look or `anim` that plays a clip that is missing or wrong (`anim-check`, `tl-check`), or a tilemap layer whose tileset is missing or wrong (`tileset-check`), is an error that names it. |
 | `scene-entities(file)` | The file's entities, prefabs merged, in file order. |
+| `scene-physics(file)` | The `phys-world` effect for the file's top-level `physics:` map, with defaults from its entities. Send it before `scene-spawn`'s effects. |
 | `scene-spawn(s file)` | Adds the entities to `s["entities"]` (`{id: entity}`), keeps the file in `s["scene-files"]` by name, adds its effect and particle files to `s["vfx"]` (ones `vfx-init` kept win), and returns `fx(s ...)` with a `phys-add` for each entity with a `body` and a `phys-joint` for each joint. |
 | `scene-despawn(s name)` | Takes a spawned file's entities out again, with `phys-remove` and `phys-unjoint` effects. Entities from elsewhere that were attached to them become roots where they are. |
 | `scene-entity(s id)` | The entity with this id, or nil. |
@@ -160,7 +161,17 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   gets `"<scene>/<index>"`; a joint without one gets `"<scene>/joint/<index>"`.
 - **Bodies** are added at the entity's `pos` and `rot` with the `body` map as
   the `phys-add` options. `scale` does not resize bodies; give `body` its own
-  size. Start the world (`phys-world`) before the spawn effects.
+  size - or set `scale-body: true` on the entity, and the body's size,
+  radius, height, round corner, points, flat `positions` (hull and
+  trimesh) and offset are scaled by `scale` when it spawns
+  (the editor's Scale gizmo then keeps the collider on the look). Start the
+  world (`phys-world`, or `scene-physics` below) before the spawn effects.
+- **The world.** A top-level `physics: {dim: 3, gravity: [0, -9.8, 0]}`
+  (or `{dim: 2, gravity: [0, 900], unit: 32}`) is the scene's physics
+  world; `scene-physics(file)` turns it into the `phys-world` effect,
+  defaulting from the entities (an `[x y z]` pos means 3D) when the file
+  says nothing. The editor's physics preview runs the game itself in a
+  second hosted copy, so it uses the game's own world.
 - **Looks.** `pos` is the entity's centre and `rot`/`scale` turn and size the
   look around it. A look is one map (or a list of them) with one of:
   `rect: [w h]` (centred), `circle: r`, `poly: [[x y] ...]`,

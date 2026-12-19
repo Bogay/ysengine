@@ -559,9 +559,16 @@ kinematic, green for character bodies, faint for sensors. Orange dots and lines
 are the joints' anchors. Click a body to select it (the smallest collider
 under the mouse wins) and drag it to move it, empty space to deselect.
 
-- **Body** tab: the selected entity's body type, shape (box, ball, capsule,
-  poly), size or radius and height, density, friction, bounce and sensor. Add
-  body gives an entity without one a collider shaped like its look; a new
+- **Body** tab: every `phys-add` option of the selected entity's body -
+  type, shape (box, ball, capsule, poly, line), size or radius and height,
+  density, mass, friction, bounce, gravity scale, damping, sensor, CCD,
+  can-sleep, lock-rotation, one-way, **Scale body** (`scale-body`), starting
+  vel and spin, the shape's offset, angle and round corner, pack, and the 32
+  collision layers and mask as toggles (the panel scrolls; `pos` and `rot`
+  are the entity's inspector fields). Add
+  body gives an entity without one a collider shaped like its look, and
+  **Collider from look** refits an existing one the same way, keeping its
+  type and material; a new
   shape keeps the old one's size. White squares on the selected collider
   resize it: box corners (around its pos), the radius of a ball or capsule,
   the height of a capsule, each point of a poly. A look of the same size as
@@ -576,10 +583,51 @@ under the mouse wins) and drag it to move it, empty space to deselect.
   when near one. Pick a joint in the list or click one of its anchors to edit
   its kind (hinge, fixed, slider, rope, spring), anchors, whether A and B
   collide, and the slider's axis, rope or spring length, spring stiffness and
-  damping. Delete removes it. Escape stops a new joint.
+  damping, hinge and slider limits and motor (speed, target, stiffness,
+  damping, force), and break force and torque. Delete removes it. Escape
+  stops a new joint.
 
 Note that the Delete key still deletes the selected entity (and its joints)
 in this tool; delete a joint with its Delete button.
+
+In 2D, Add body also sizes a collider from a sprite or atlas region look,
+a polygon's edge midpoints add a point when clicked (alt-click a point
+removes it), and **One-way up** marks a platform things jump through from
+below (chevrons on its top edge).
+
+**Preview** (2D and 3D) runs the scene in a second hosted copy of the
+game - Play, Pause, Step, Reset - so the game's own update runs with the
+bodies (characters it moves with `phys-move` included), exactly as in Play but paused, with no input, a fixed
+seed and the scene as written (unsaved edits included; if the scene
+changes under it, the panel says so and Reset previews the new one).
+Stepping is one fixed-dt game tick at a time, so it is deterministic and
+Reset (a restart of the copy) restores it exactly; stopping closes the
+copy. The collider wireframes and joint anchors draw at the preview's
+poses; the sprites and meshes in the view stay at their edit poses. The
+scene file is never changed and the copy's save slots are in memory, so
+nothing is saved. Two limits: there is no input, so a character that
+waits for a key doesn't move; and the game must load the edited scene
+(`env.edit` names it) for the preview to show the edited scene.
+
+In a **3D scene** the physics tool works in the orbit view: collider
+wireframes coloured by body type (box, ball, capsule, cylinder, cone,
+and the actual edges of a hull or trimesh - a hull's outline is worked
+out from at most 32 of its points and a trimesh draws at most 1200
+triangle edges, sampled evenly over the mesh; the Body tab says when an
+outline is sampled, and the collider itself is never sampled), white
+squares resize the selected one, and the Body
+tab has the whole body - every `phys-add` option, as in 2D: type, shape,
+size/radius/height, density, mass, friction, bounce, gravity scale,
+damping, sensor, CCD, can-sleep, lock rotation, one-way, starting vel
+and spin, offset, angle, round, pack, the 32 collision layers and mask
+as toggles, and **Scale resizes body** (`scale-body`). **From its mesh** generates a
+collider from the mesh itself: Box, Ball or Capsule from its bounds,
+Hull from its triangles, Trimesh as the triangles (fixed level geometry).
+The Joints tab edits 3D joints (hinge, fixed, slider, rope, spring, ball)
+with vector anchors and axis, limits, length, stiffness, damping, the
+whole motor (speed, target, stiffness, damping, force) and break
+force/torque; anchors drag in the view. **Preview** is the same
+hosted-copy preview as in 2D.
 
 ## Timeline
 
@@ -909,6 +957,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: undo}` / `{cmd: redo}` | one step (the last clip edit when that was the last edit, as ctrl+z); replies what it undid or redid |
 | `{cmd: scene-set, path: camera.zoom, value: 2}` | set a scene-level value (the twin of `set`): `camera.*`, `size` or any key but `entities`, `layers` and `joints`. `set: {camera.follow: hero, size: [320, 180]}` sets several in one undo step; a null value drops one (and a map left empty). Replies `values` (each path as it is now) and `camera`, the camera as the game starts it (with `limits: tilemap` as numbers, and `target`) |
 | `{cmd: view-3d, cut: true, cut-y: 2.5, bright: true}` | the 3D tool's view: Cut above y (`cut`, at `cut-y`), Full bright (`bright`), gizmo `mode` (move/rotate/scale), `space` (world/local), `ortho`, and the snap steps `snap-move`/`snap-angle`/`snap-scale` (remembered between sessions), each optional; a `shot` with the `3d` tool on shows them. Replies the whole view |
+| `{cmd: auto-collider, id: crate1, kind: hull}` | generate a collider from the entity's mesh (box, ball, capsule, hull, mesh) |
+| `{cmd: physics-preview, action: step}` | the physics preview (2D and 3D): on, off, play, pause, step, reset; replies the preview state without its poses |
 | `{cmd: preview-camera}` | the view shows what the scene camera shows at the start, as Preview camera does (so a `shot` after shows it); `home: true` goes back. Replies `view` |
 | `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
 | `{cmd: lint}` | check the game's YS without running it, as the Code tool does (its unsaved text included): `problems`, each with `file`, `line`, `col`, `end`, `severity` (`error` or `warning`), `kind` (`syntax`, `unknown`, `arity`, `unused`, `shadow`, `duplicate`, `layout`), `rule` (the rule's id, such as `unknown-name`), `group` (see [docs/lint.md](lint.md)) and `msg`. `only: [main.ys]` checks only those files (`prelude.ys` checks the prelude); `layout: true` adds `layout` warnings (trailing whitespace, line ends, the final newline, and lines over `max-line: N`), as `gay lint` does; `defs: true` adds the files' definitions (`defs`: `name`, `kind`, `file`, `line`, `sig`, `doc`) |
@@ -1039,8 +1089,6 @@ any edit.
   rotation, scale, colour and tags are fields (edit the rest of
   `prefabs/*.yaml` by hand; a running game picks the change up).
 - No cameras from the editor, and no layers besides tilemaps.
-  Joint limits and motors (`limits`, `motor-speed`, ...) are kept but edited
-  in the YAML.
 
 ## Working on the editor
 
@@ -1073,6 +1121,7 @@ name order before `main.ys`:
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
 | `50-terrain.ys` | Tilesets (read, edited by `tileset-*`, saved) and the Tiles tool's terrain brush. |
 | `50-tiles.ys` | The Tiles tool: paint tilemap layers, preview paths. |
+| `51-physics.ys` | The physics tool in 2D: colliders, joints, one-way platforms. |
 | `52-3d.ys` | The 3D tool: orbit camera, grid, move/rotate/scale gizmos, the View row (cut above y, full bright). |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
@@ -1082,6 +1131,7 @@ name order before `main.ys`:
 | `55-code-intel.ys` | The Code tool's problems, completions, signatures and go to definition (and the `lint`, `def-of` and `complete` commands' requests). |
 | `56-input.ys` | The Input tool: `input.yaml`'s actions and keys (and the `input-*`, `bind` and `unbind` commands). |
 | `57-debug.ys` | The Code tool's Debug and Profile tabs (and the `debug` and `profile` commands). |
+| `59-physics3d.ys` | The physics tool in 3D: wireframes, colliders from meshes, joints, the preview. |
 | `5x-<tool>.ys` | One file per tool. |
 
 ### Writing a tool
