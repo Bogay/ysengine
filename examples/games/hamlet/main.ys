@@ -141,4 +141,5 @@ defn hud(s):
   b =: s.box
   c =: vector(int(clojure::math/floor((b.x + (b.w / 2)))) int(clojure::math/floor((b.y + (b.h / 2)))))
   vector:
-    hash-map("text" str("cell " c.0 " " c.1 "   arrows walk, a click goes there, R restarts") "x" 12 "y" 12 "color" "#e8e8e8")
+    hash-map("text" str("cell " c.0 " " c.1) "x" 12 "y" 12 "color" "#e8e8e8")
+    hash-map("text" "arrows walk, a click goes there, R restarts" "x" 12 "y" (H - 28) "color" "#9aa4b2")
