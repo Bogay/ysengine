@@ -1,0 +1,156 @@
+!ys-0
+# The Godot-style scene editor: 3D gizmo modes, mesh drop, the 3D
+
+doc =::
+  entities:
+  - {id: a, pos: [0, 0.5, 0], look: {mesh: cube}, body: {shape: box, size: [1, 1, 1]}}
+  - {id: b, pos: [3, 0.5, -2], look: {mesh: cube}, rot: 0, body: {shape: ball, radius: 0.5, sensor: true}}
+  joints:
+  - {id: j1, a: a, b: b, kind: hinge, axis: [0, 1, 0]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+defn open(d): assoc(test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" d}}}) "tool" "3d")
+
+s0 =: open(doc)
+lay =: ed-layout(s0.screen.0 s0.screen.1)
+r =: lay.view
+sel =: assoc(s0 "sel" "b")
+
+# Gizmo modes and view options live in the tool state.
+rotate =: ed-3d-view-set(sel {"mode" "rotate"})
+scale =: ed-3d-view-set(sel {"mode" "scale" "space" "local" "ortho" true})
+focused =: ed-3d-focus(sel)
+top =: ed-3d-viewpoint(sel "top")
+
+# A mesh drop lands on the ground, or on top of the entity under it.
+pr =: ed-3d-proj(s0 r)
+centre =: ed-3d-screen(pr [0 0.5 0])
+drop-on-a =: ed-assets-drop-pos(s0 r centre hash-map("id" "new" "look" hash-map("mesh" "cube")))
+far =: ed-3d-screen(pr [6 0 6])
+drop-ground =: ed-assets-drop-pos(s0 r far hash-map("id" "new" "look" hash-map("mesh" "cube")))
+
+# Colliders from mesh bounds.
+bounds =:: [[-1, 0, -0.5], [1, 2, 0.5]]
+box-body =: ed-ph3-body-from-bounds(bounds "box" 1)
+ball-body =: ed-ph3-body-from-bounds(bounds "ball" 2)
+capsule-body =: ed-ph3-body-from-bounds(bounds "capsule" 1)
+
+# Wireframe segments per shape.
+box-segs =: ed-ph3-segs(hash-map("shape" "box" "size" [1 1 1]))
+ball-segs =: ed-ph3-segs(hash-map("shape" "ball" "radius" 1))
+cone-segs =: ed-ph3-segs(hash-map("shape" "cone" "radius" 1 "height" 2))
+
+# Hull wireframes are the hull's actual edges: a cube's 12 edges plus a
+# diagonal on each of its 6 coplanar faces, and an interior point (or a
+# duplicate) adds nothing. Not the points' bounding box (12 edges).
+cube-pts =:: [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]
+hull-segs =: ed-ph3-segs(hash-map("shape" "hull" "points" cube-pts))
+hull-inner =: ed-ph3-segs(hash-map("shape" "hull" "points" conj(cube-pts [0.5, 0.5, 0.5] [0, 0, 0])))
+hull-flat =: ed-ph3-segs(hash-map("shape" "hull" "positions" vec(mapcat(identity cube-pts))))
+# A tetrahedron has exactly its 6 edges.
+tetra-segs =: ed-ph3-segs(hash-map("shape" "hull" "points" [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]]))
+# Past the point cap the outline is sampled, deterministically.
+grid-pts =: vec(mapcat(fn([x] mapcat(fn([y] map(\(vector(x y _)) range(5))) range(5))) range(5)))
+hull-big =: ed-ph3-segs(hash-map("shape" "hull" "points" grid-pts))
+hull-big-again =: ed-ph3-segs(hash-map("shape" "hull" "points" grid-pts))
+
+# Trimesh wireframes are the triangle edges, deduped: a quad of two
+# triangles has 5 edges, in either spelling (points/faces or flat).
+quad-pts =:: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]]
+mesh-segs =: ed-ph3-segs(hash-map("shape" "mesh" "points" quad-pts "faces" [[0, 1, 2], [0, 2, 3]]))
+mesh-flat =: ed-ph3-segs(hash-map("shape" "mesh" "positions" vec(mapcat(identity quad-pts)) "indices" [0, 1, 2, 0, 2, 3]))
+# A large trimesh is stride-sampled to the edge cap, deterministically.
+many-tris =: hash-map("shape" "mesh"
+  "positions" vec(mapcat(fn([i] vector(i 0 0 (i + 1) 0 0 i 1 0)) range(2000)))
+  "indices" vec(mapcat(fn([i] vector((* i 3) (+ (* i 3) 1) (+ (* i 3) 2))) range(2000))))
+mesh-big =: ed-ph3-segs(many-tris)
+mesh-big-again =: ed-ph3-segs(many-tris)
+
+# The preview is a second hosted copy of the game (its own update runs
+# there), seeded fixed, stepped inputless, reset by restarting it,
+# stopped by closing it; the doc is never touched.
+doc-before =: ed-doc(s0)
+preview-on =: ed-ph3-preview-start(assoc(s0 "tool" "physics"))
+preview-fx =: preview-on.1
+preview-step =: ed-ph3-preview-step(preview-on.0 3)
+preview-ans =: hash-map("games" hash-map("preview" hash-map("state" hash-map("entities" hash-map("a" hash-map("pos" [9, 9, 9])) "physics" hash-map("bodies" hash-map("a" hash-map("pos" [1, 2, 3], "rot" [0, 0, 0, 1]) "b" hash-map("x" 4, "y" 5, "rot" 0.5)))))))
+preview-took =: ed-ph3-preview-take(preview-step.0 preview-ans)
+preview-reset =: ed-ph3-preview-reset(preview-took)
+preview-off =: ed-ph3-preview-stop(preview-reset.0)
+preview-play =: ed-ph3-preview-play(assoc-in(preview-on.0 ["tools" "physics" "preview" "playing"] true) {"dt" 0.05})
+
+# The 3D inspector shows the remaining phys-add fields and joint motor.
+ph3 =: assoc(assoc(s0 "tool" "physics") "sel" "a")
+ph3-texts =: map(\(get(_ "text")) ui-view(ed-ph3-body-fields(ph3.ui ph3 ed-ph3-sel(ph3) [0, 0, 284, 1400])))
+# The physics tool's own panel and viewport hooks reach the 3D ones.
+ph3-panel-texts =: map(\(get(_ "text")) ui-view(ed-physics-panel(ph3.ui ph3 lay.right)))
+ph3-joint-texts =: map(\(get(_ "text")) ui-view(ed-ph3-joint-fields(ph3.ui first(ed-ph-joints(ed-doc(ph3))) [0, 0, 284, 800])))
+
+# Applying a mesh answer (the engine's pick) writes the collider.
+auto-box =: ed-ph3-apply-auto(s0 hash-map("id" "a" "kind" "box" "mesh" "cube") hash-map("bounds" bounds))
+auto-hull =: ed-ph3-apply-auto(s0 hash-map("id" "a" "kind" "hull" "mesh" "cube") hash-map("geometry" hash-map("positions" [0 0 0 1 0 0 0 1 0 0 0 0] "indices" [0 1 2])))
+auto-mesh =: ed-ph3-apply-auto(auto-hull hash-map("id" "a" "kind" "mesh" "mesh" "cube") hash-map("geometry" hash-map("positions" [0 0 0 1 0 0 0 1 0] "indices" [0 1 2])))
+auto-box-again =: ed-ph3-apply-auto(auto-mesh hash-map("id" "a" "kind" "box" "mesh" "cube") hash-map("bounds" bounds))
+
+# 2D completion: sprite collider, polygon midpoints, one-way marks.
+sprite-body =: ed-sprite-body(s0 hash-map("sprite" "hero" "w" 40 "h" 20 "pivot" [0.5 0.5]))
+poly-body =:: {"shape": "poly", "points": [[0, 0], [10, 0], [10, 10]]}
+mids =: ed-ph-midpoints(poly-body)
+
+=>: check(
+  expect("rotate mode sticks" get(ed-3d-view(rotate) "mode") "rotate")
+  expect("local space sticks" get(ed-3d-view(scale) "space") "local")
+  expect("ortho sticks" get(ed-3d-view(scale) "ortho") true)
+  expect("ortho camera says so" contains?(ed-3d-cam(scale) "ortho") true)
+  expect("focus targets the selection" get(ed-3d-orbit(focused) "target") [3 0.5 -2])
+  expect("top view looks down" get(ed-3d-orbit(top) "pitch") 1.5)
+  truthy("drop on a lands on top of it" fn([y] (y >= 1)) drop-on-a.1)
+  expect("drop on the ground is y 0" drop-ground.1 0)
+  expect("box from bounds" get(box-body "size") [2 2 1])
+  expect("box offset centres it" get(box-body "offset") [0 1 0])
+  expect("ball from bounds, scaled" get(ball-body "radius") 2.0)
+  expect("capsule from bounds" [get(capsule-body "radius") get(capsule-body "height")] [0.5 2])
+  expect("box wireframe has 12 edges" count(box-segs) 12)
+  truthy("ball wireframe is rings" fn([n] (n >= 48)) count(ball-segs))
+  truthy("cone wireframe has sides" fn([n] (n >= 20)) count(cone-segs))
+  expect("cube hull draws its edges and face diagonals" count(hull-segs) 24)
+  truthy("cube hull draws a real edge" fn([segs] boolean(some(\(_ == [[0, 0, 0], [1, 0, 0]]) segs))) hull-segs)
+  expect("an interior point adds no hull edges" count(hull-inner) 24)
+  expect("flat positions hull the same" count(hull-flat) 24)
+  expect("tetrahedron hull has 6 edges" count(tetra-segs) 6)
+  truthy("big hull outline is capped" fn([n] ((n > 0) && (n <= 500))) count(hull-big))
+  expect("big hull outline is deterministic" hull-big hull-big-again)
+  expect("quad trimesh has 5 edges" count(mesh-segs) 5)
+  expect("flat trimesh has 5 edges" count(mesh-flat) 5)
+  truthy("big trimesh outline is capped" fn([n] ((n > 0) && (n <= ED-PH3-MAX-EDGES))) count(mesh-big))
+  expect("big trimesh outline is deterministic" mesh-big mesh-big-again)
+  expect("hull panel note counts points" ed-ph3-wire-note(hash-map("shape" "hull" "points" cube-pts)) "hull - 8 points")
+  truthy("mesh panel note names the cap" fn([t] clojure::string/includes?(t "sampled")) ed-ph3-wire-note(many-tris))
+  expect("preview opens a second copy of the game" select-keys(first(preview-fx) ["game" "id" "dir" "seed"]) {"game" "open", "id" "preview", "dir" ".", "seed" 1})
+  truthy("preview gets the unsaved scene" fn([d] boolean(d)) get-in(first(preview-fx) ["scenes" "level"]))
+  expect("preview asks for entities and physics" select-keys(second(preview-fx) ["game" "id"]) {"game" "state", "id" "preview"})
+  expect("preview does not touch the doc" ed-doc(preview-on.0) doc-before)
+  expect("stepping steps the copy inputless" select-keys(first(preview-step.1) ["game" "id" "ticks"]) {"game" "step", "id" "preview", "ticks" 3})
+  expect("and counts its ticks" get-in(preview-step.0 ["tools" "physics" "preview" "tick"]) 3)
+  expect("a body pose wins over the entity's" get-in(preview-took ["tools" "physics" "preview" "poses" "a" "pos"]) [1, 2, 3])
+  expect("a 2D body pose reads as pos" get-in(preview-took ["tools" "physics" "preview" "poses" "b" "pos"]) [4, 5])
+  expect("taking the answer stops waiting" get-in(preview-took ["tools" "physics" "preview" "waiting"]) false)
+  expect("reset restarts the copy" get(first(preview-reset.1) "game") "restart")
+  expect("reset restores tick and poses" [get-in(preview-reset.0 ["tools" "physics" "preview" "tick"]) get-in(preview-reset.0 ["tools" "physics" "preview" "poses"])] [0, {}])
+  expect("stopping closes the copy" first(preview-off.1) {"game" "close", "id" "preview"})
+  expect("and forgets the preview" get-in(preview-off.0 ["tools" "physics" "preview"]) nil)
+  expect("playing steps at the game tick rate" get(first(preview-play.1) "ticks") 3)
+  expect("sprite collider from its size" get(sprite-body "size") [40.0 20.0])
+  expect("polygon edges get midpoints" count(mids) 3)
+  expect("midpoint handle names its edge" first(first(mids)) ["mid" 0])
+  expect("auto box lands on the entity" get-in(ed-entity(auto-box.scene ed-doc(auto-box) "a") ["body" "size"]) [2 2 1])
+  expect("auto hull lands deduped points" count(get-in(ed-entity(auto-hull.scene ed-doc(auto-hull) "a") ["body" "points"])) 3)
+  expect("auto hull drops the old size" get-in(ed-entity(auto-hull.scene ed-doc(auto-hull) "a") ["body" "size"]) nil)
+  expect("auto trimesh drops hull points" get-in(ed-entity(auto-mesh.scene ed-doc(auto-mesh) "a") ["body" "points"]) nil)
+  expect("auto box drops trimesh geometry" get-in(ed-entity(auto-box-again.scene ed-doc(auto-box-again) "a") ["body" "positions"]) nil)
+  truthy("the 3D inspector shows vel/spin/offset/angle/round/pack" fn([ok] ok) every?(fn([label] boolean(some(\(_ == label) ph3-texts))) ["Vel" "Spin" "Offset" "Angle" "Round" "Pack" "Layers" "Mask"]))
+  truthy("the 3D joint inspector shows the whole motor" fn([ok] ok) every?(fn([label] boolean(some(\(_ == label) ph3-joint-texts))) ["Motor spd" "Motor tgt" "Motor stiff" "Motor damp" "Motor force" "Break F"]))
+  truthy("the physics tool shows the 3D panel" fn([ts] boolean(some(\(_ == "Physics 3D") ts))) ph3-panel-texts)
+  truthy("the physics tool views through the orbit camera" fn([v] contains?(v "camera3d")) ed-physics-viewport(ph3 lay.view))
+  expect("a yaw angle shows as euler" ed-ph3-angle-vec(hash-map("angle" 1.5)) [0 1.5 0]))

@@ -1615,6 +1615,13 @@ impl Hosts {
         gpu.hosted = self.views().clone();
     }
 
+    /// The hosted games' folders by id, for answering mesh questions
+    /// without a GPU (`draw::MeshFiles::of_dir_with_mounts`): a question
+    /// about `host-asset(id name)` reads that game's `assets/`.
+    pub fn mesh_mounts(&self) -> Vec<(String, PathBuf)> {
+        self.games.iter().map(|(id, h)| (id.clone(), h.dir.clone())).collect()
+    }
+
     /// The hosted games' views, by id.
     pub fn views(&mut self) -> &draw::Hosted {
         if std::mem::take(&mut self.dirty) {

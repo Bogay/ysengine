@@ -9,6 +9,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor physics tool: every body field, 3D colliders and a preview.** The Body tab edits every
+  `phys-add` option (mass, gravity scale, damping, CCD, sleep, lock rotation, one-way, vel/spin,
+  offset, angle, round, pack, the 32 collision layers and mask), joints get limits, the whole motor
+  and break force/torque, and **Collider from look** refits a collider. In a 3D scene the tool shows
+  collider wireframes (hulls and trimeshes by their real edges) with resize handles, makes a box,
+  ball, capsule, hull or trimesh collider from an entity's mesh, and edits 3D joints. **Preview**
+  (2D and 3D) runs the scene in a second hosted copy of the game, paused, with Play, Pause, Step and
+  Reset. New commands `auto-collider` and `physics-preview`.
+- **`scale-body: true`** on a scene entity makes its `scale` resize its body too, and a scene file's
+  top-level `physics:` map becomes the world through the new `scene-physics(file)`.
+- A `pick` mesh question can name a hosted game's mesh by its `host-asset` name, with or without
+  a GPU.
 - **Editor 3D tool: move, rotate and scale gizmos.** W/E/R (or the panel's Gizmo row) switch modes;
   rotate has a ring per axis and writes a quaternion `rot` unless the turn stays a plain yaw; scale
   has axis cubes and a centre cube. Local or world axes, snap steps for move/turn/scale (kept between

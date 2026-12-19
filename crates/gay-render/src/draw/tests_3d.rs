@@ -921,3 +921,34 @@ fn camera3d_fog_parses() {
     assert!(err(json!({"camera3d": [0, 0, 5], "fog": {"far": "x"}})).contains("fog far needs a number"));
     assert!(err(json!({"camera3d": [0, 0, 5], "fog": {"color": "nope"}})).contains("fog: bad color"));
 }
+
+/// A mesh question about a hosted game's mesh by its `host-asset` name
+/// (`"g:crate"` here, `"game:crate"` in the editor) answers from that
+/// game's files: bounds and triangles of the real `examples/games/cubes`
+/// crate, headless through `MeshFiles` mounts. A built-in mesh of the
+/// hosted game answers too, and an unhosted `id:name` stays an error
+/// naming the mesh, not a read of the wrong folder.
+#[test]
+fn mesh_questions_about_a_hosted_games_mesh() {
+    let scriptyard = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/games/cubes");
+    let hosted = hosted_one(json!([]));
+    let mut files = MeshFiles::of_dir_with_mounts(&scriptyard.join("no-such-editor"), vec![("g".to_string(), scriptyard.clone())]);
+    let view: Vec<Value> = Vec::new();
+    let picks = [
+        json!({"pick": "mesh", "mesh": "g:crate", "tag": "crate", "geometry": true}),
+        json!({"pick": "mesh", "mesh": "g:cube", "tag": "cube"}),
+        json!({"pick": "mesh", "mesh": "other:crate", "tag": "lost"}),
+    ];
+    let a = pick_view_with(&mut files, &view, 1.0, (100, 100), &picks, &hosted);
+    // crate.obj: a unit box with slats reaching x/z +-0.52, y +-0.5.
+    let lo = a["crate"]["bounds"][0].as_array().unwrap();
+    let hi = a["crate"]["bounds"][1].as_array().unwrap();
+    assert!((lo[0].as_f64().unwrap() + 0.52).abs() < 0.001 && lo[1] == json!(-0.5) && (hi[0].as_f64().unwrap() - 0.52).abs() < 0.001, "{}", a["crate"]["bounds"]);
+    let positions = a["crate"]["geometry"]["positions"].as_array().unwrap();
+    let indices = a["crate"]["geometry"]["indices"].as_array().unwrap();
+    assert!(!positions.is_empty() && positions.len() % 3 == 0, "{} positions", positions.len());
+    assert!(!indices.is_empty() && indices.len() % 3 == 0, "{} indices", indices.len());
+    assert!(indices.iter().all(|i| (i.as_u64().unwrap() as usize) < positions.len() / 3));
+    assert_eq!(a["cube"]["bounds"], json!([[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]]), "{}", a["cube"]);
+    assert!(a["lost"]["error"].as_str().unwrap().contains("other:crate"), "{}", a["lost"]);
+}

@@ -433,7 +433,9 @@ defn update(s in):
   w =: ed-tl-input(ed-tl-record(v.0 h0) ui lay vin)
   x =: ed-cmd(w.0 in)
   # Plugins that keep working whichever tool is on (25-tools.ys).
-  pu =: ed-plugin-updates(x.0 in)
+  # The engine's answers to the physics tool's mesh questions (59-physics3d.ys).
+  pk =: ed-ph3-take-picks(x.0 in)
+  pu =: ed-plugin-updates(pk in)
   s =: ed-sels-fix(pu.0)
   # A button that opens a text field (New, Rename) gives it the focus.
   ui =: if(get(s "ed-focus") ui-focus(ui get(s "ed-focus")) ui)
