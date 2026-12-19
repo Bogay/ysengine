@@ -102,7 +102,7 @@ defn ed-on-save(s in):
 defn ed-answers(s in):
   r1 =: ed-on-scenes(s in)
   r2 =: ed-on-prefabs(r1.0 in)
-  s =: ed-on-save(ed-on-open(ed-on-prefab-data(r2.0 in) in) in)
+  s =: ed-script-answers(ed-on-save(ed-on-open(ed-on-prefab-data(r2.0 in) in) in) in)
   =>: vector(s vec(concat(r1.1 r2.1)))
 
 # Save reads the file first: ed-on-save-check (21-disk.ys) merges what

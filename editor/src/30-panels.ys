@@ -368,8 +368,7 @@ defn ed-prefab-index(s e):
 defn ed-field-rows(s e):
   m =: ed-merged(get(s "prefabs" {}) e)
   shape =: ed-shape(get(m "look"))
-  props =: get(m "props")
-  pkeys =: if(map?(props) sort(keys(props)) [])
+  pkeys =: ed-script-prop-keys(s m)
   world =: if(ed-parent-world-in(s ed-doc(s) e) [["world"]] [])
   top =: vec(concat([["id"] ["prefab"] ["parent"] ["pos"]] world [["rot"] ["scale"] ["tags"]]))
   vec:
@@ -381,9 +380,12 @@ defn ed-field-rows(s e):
       if((shape == "light") [["cone"] ["energy"] ["height"] ["penumbra"] ["shadows"]] [])
       if((shape == "sprite") [["normal"]] [])
       if(some(\(_ == shape) ED-OCCLUDER-SHAPES) [["occluder"]] [])
+      ed-script-rows(s e m)
       vector(vector("head" "Props"))
       map(\(vector("prop" _)) pkeys)
-      vector(vector("new-prop") vector("head" "Body") vector("body") vector("buttons"))
+      vector(vector("new-prop"))
+      ed-script-listen-rows(s m)
+      vector(vector("head" "Body") vector("body") vector("buttons"))
 
 # ---- inspector fuzzy filter ----
 # Typing in the filter at the inspector's top keeps only matching
@@ -445,6 +447,13 @@ ED-ROW-SEARCH =::
   normal: "normal map sprite look"
   new-prop: "new prop add props"
   body: "body collider physics shape size radius height density mass friction bounce sensor layer mask damping gravity"
+  script: "script defscript"
+  script-btns: "script open code check"
+  script-problem: "script problem check"
+  listen: "listens listen events subscribe"
+  listen-default: "listens listen events subscribe default"
+  new-listen: "listens listen new add events subscribe"
+  heard-by: "listens heard by listeners"
   buttons: "duplicate delete"
 
 defn ed-row-search(s e row):
@@ -452,6 +461,7 @@ defn ed-row-search(s e row):
   base =: get(ED-ROW-SEARCH kind kind)
   cond:
     (kind == "prop"): str(base " props " second(row))
+    ((kind == "listen") || (kind == "listen-default")): str(base " " second(row))
     (kind == "body"):
       body =: get(ed-merged(get(s "prefabs" {}) e) "body")
       =>: str(base " " if(map?(body) clojure::string/join(" " map(str keys(body))) ""))
@@ -635,7 +645,7 @@ defn ed-field-row(ctx ui i row):
     (kind == "buttons"):
       ui =: ui-button(ui "dup" [x (y + 4) 100 28] "Duplicate")
       ui-button: ui "del" [(x + 108) (y + 4) 80 28] "Delete"
-    else: ui
+    else: ed-script-row(ctx ui i row)
 
 # The Parent menu: (none), then every entity that can be e's parent (not
 # itself or one in its subtree), and the one it names if that is missing.
@@ -711,13 +721,22 @@ defn ed-prop-row(ctx ui i k):
   o =: ed-origin(get(ctx "prefabs") get(ctx "e") ["props" k])
   from =: get(o "from")
   kw =: LABELW + 36
-  ui =: ui-label(ui ed-clip(str(k) 12) b.0 (y + 8) {"color" if((from == "prefab") GREY DIM)})
-  ui =: ui-tooltip(ui str("p-tip/" k) vector(b.0 y (kw - 4) 28) if((from == "prefab") str(k " - from the prefab " get(get(ctx "e") "prefab")) str(k)))
+  m =: get(ctx "m")
+  # A prop the entity leaves out shows its script's default, grey.
+  dflt =: get-in(ed-script-spec(s get(m "script")) ["props" k "default"])
+  v =: if(nil?(from) dflt v)
+  grey =: (from == "prefab") || nil?(from)
+  ui =: ui-label(ui ed-clip(str(k) 12) b.0 (y + 8) {"color" if(grey GREY DIM)})
+  tip =: ed-script-prop-tip(s m k) || str(k)
+  ui =: ui-tooltip(ui str("p-tip/" k) vector(b.0 y (kw - 4) 28) if((from == "prefab") str(tip " - from the prefab " get(get(ctx "e") "prefab")) tip))
   r =: vector((b.0 + kw) y ((b.2 - kw) - RESETW) 28)
   draft =: get-in(ed-prop-drafts(s) ["vals" k])
+  typed =: ed-script-prop-field(ui s m k r v grey)
   ui =:
-    if ed-plain-value?(v):
-      then: ed-greyed(ui ((from == "prefab") && not(draft)) str("p-val/" k) \(ui-text-field(_ str("p-val/" k) r (draft || ed-value-text(v)) {})))
+    cond:
+      typed: typed
+      (nil?(from) && nil?(v)): ui-text-field(ui str("p-val/" k) r (draft || "") {"placeholder" "(not set)"})
+      ed-plain-value?(v): ed-greyed(ui (grey && not(draft)) str("p-val/" k) \(ui-text-field(_ str("p-val/" k) r (draft || ed-value-text(v)) {})))
       else: ui-label(ui ed-clip(pr-str(v) 24) (r.0 + 8) (y + 8) {"color" DIM "size" 13})
   br =: vector(((b.0 + b.2) - (RESETW - 4)) y (RESETW - 4) 28)
   cond:

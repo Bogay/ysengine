@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor: the Inspector's Script section.** Pick an entity's script from the game's `defscript`s
+  (read from the code without running it); its `props::` give each prop a typed field (number with
+  min/max, checkbox, entity menu, options menu) and a grey default; **Open code** shows the
+  `defscript`; problems (undefined script, wrong prop type, missing sender, no `on-` hook, an event
+  the sender doesn't emit) show in amber and **Check scripts** checks the whole scene. **Listens**
+  edits who the entity listens to and shows who listens to it. Also `{cmd: scripts}`,
+  `{cmd: check-scripts}` and the fs `code` request's `scripts` op.
 - **3D sky.** `sky` on `camera3d` draws a gradient (`top`, `horizon`, `bottom`) or an
   equirectangular image (`sky: name`, or `{image: name, turn: degrees}`) behind the meshes. `fog`
   with no `color` fades into the sky behind each pixel, and the sun's `ambient: sky` (or `{sky: k}`)

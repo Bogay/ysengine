@@ -10,7 +10,7 @@
 //!   alpha, a hex digit per pixel: `{"data" {"size" [w h] "alpha" ["0f" ...]}}`
 //! - `write` path with `text` s, `yaml` data or `json` data → `{"ok" true}`
 //! - `rename` path `to` q, `delete` path, `mkdir` path → `{"ok" true}`
-//! - `code` `op` lint|complete|def-of|prelude (`files` {path text}: unsaved
+//! - `code` `op` lint|complete|def-of|refs|prelude|scripts (`files` {path text}: unsaved
 //!   edits) → what crates/gay-ys-host/src/code.rs answers: the game's YS
 //!   checked, completed and searched without running it (the editor's Code
 //!   tool)

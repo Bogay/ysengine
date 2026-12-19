@@ -62,7 +62,10 @@ defscript NAME:
 ```
 
 `props::`, `emits::` and `listens::` are plain YAML data, so a tool (the editor, `gay
-lint`) reads them without running the game. The hooks are named by what they do; any
+lint`) reads them without running the game. The editor's Inspector picks an entity's script
+from them, gives each prop a field by its type and edits `listens` ([editor](../editor.md)).
+Prop types it knows: `number` (or `float`), `int`, `bool`, `string`, `entity` (an id in the
+scene), and any type with `options: [...]`; `min`, `max`, `step` and `doc` are shown too. The hooks are named by what they do; any
 other name, or anything that is not one of these forms, stops the game at load with a
 message saying so. `gay lint` and the LSP check the hooks' bodies like any other code, and
 report a wrong hook name too.

@@ -154,6 +154,22 @@ with the command's reply.
   (`look`) keeps its whole section. Escape or the x clears it, ctrl+shift+f
   (cmd+shift+f) gives it the focus, and it stays while you select other
   entities.
+- **Script** (in the Inspector): the entity's [script](prelude/script.md), picked from the
+  game's `defscript`s, which the editor reads from the code without running it (again whenever a
+  `.ys` file changes). With a script, its `props::` drive the Props rows: they come first, set or
+  not (a prop left out shows the script's default, grey), and each gets a field by its type: a
+  number (with the schema's `min`, `max` and `step`), a checkbox (`bool`), a menu of the scene's
+  entities (`entity`) or of its `options`; the tooltip shows the type, default and `doc`.
+  **Open code** shows the `defscript` in the Code tool (the schema is changed there, not in the
+  Inspector). Under the buttons, in amber, is what is wrong with the entity: a script that isn't
+  defined, a prop of the wrong type, a sender that isn't in the scene, an event its script has no
+  `on-` hook for, or one the sender's `emits::` doesn't list. **Check scripts** reads the scripts
+  again and says how many problems the whole scene has.
+  **Listens** lists who the entity listens to, by event: the script's `listens::` default grey,
+  the entity's own with a **×**. The last row adds one: a sender (another entity, `..`, `*` or
+  `all`) and an event, offered from the sender script's `emits::` (or the entity's own `on-`
+  hooks), then **+**. A `{from, as}` entry shows as `door1 as on-ring`; write those in the YAML.
+  **heard by** at the end lists the entities that listen to this one.
 - **Toolbar**: Play runs the game with your keys and mouse (with the scene as
   edited, saved or not), and Stop goes back to the scene. **Movie** (while it
   plays) renders what you played since Play into `movies/<scene>-<n>.mp4` in
@@ -1010,6 +1026,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: lint}` | check the game's YS without running it, as the Code tool does (its unsaved text included): `problems`, each with `file`, `line`, `col`, `end`, `severity` (`error` or `warning`), `kind` (`syntax`, `unknown`, `arity`, `unused`, `shadow`, `duplicate`, `layout`), `rule` (the rule's id, such as `unknown-name`), `group` (see [docs/lint.md](lint.md)) and `msg`. `only: [main.ys]` checks only those files (`prelude.ys` checks the prelude); `layout: true` adds `layout` warnings (trailing whitespace, line ends, the final newline, and lines over `max-line: N`), as `gay lint` does; `defs: true` adds the files' definitions (`defs`: `name`, `kind`, `file`, `line`, `sig`, `doc`) |
 | `{cmd: def-of, name: clamp}` | where a name is defined: `file` (`prelude.ys` for the prelude's), `line`, `col`, `kind` (`defn`, `def`, `macro`, `local`, `core`), `sig` and `doc`. With `file` and `line`, a local in scope there comes first |
 | `{cmd: refs, name: clamp}` | where what a name means is used: `refs`, each with `file`, `line`, `col`, `end` and `decl` (true at the definition itself). With `file` and `line`, a local in scope there is the one looked for; the prelude is searched too for a prelude definition. `decl: false` leaves the definition out. `col` (1-based) picks the name on a line like `x =: x + 1`. Not in strings, comments or `.key`s (a `.name(` call counts) |
+| `{cmd: scripts}` | the game's `defscript`s, read from its code now: `scripts` maps each name to its `file`, `line`, `props` (the schema), `emits`, `listens` and `hooks` |
+| `{cmd: check-scripts}` | what the Inspector's **Check scripts** finds in the open scene, as `problems` (strings), with the defined `scripts` |
 | `{cmd: complete, prefix: cla, file: main.ys, line: 12}` | the names that start with `prefix` (`items`: `name`, `kind`, `sig`, `doc`), as the Code tool's list: the locals at `file` and `line` first, then the game's, the prelude's and clojure.core's (up to `limit`, 40). A `prefix` starting `pack:` gives the game's package addresses (`kind: address`) |
 | `{cmd: ldtk-info, file: ldtk/world.ldtk}` / `{cmd: ldtk-import, file: ..., dry-run: true}` / `{cmd: ldtk-init, file: ...}` | LDtk projects to scenes, from the `ldtk-import` plugin: see [LDtk](ldtk.md#commands) |
 | `{cmd: aseprite-info, file: aseprite/hero.json}` / `{cmd: aseprite-import, file: ..., dry-run: true}` | Aseprite sprite-sheet exports to an atlas and clips, from the `aseprite-import` plugin: see [Aseprite](aseprite.md#commands) |
@@ -1166,6 +1184,7 @@ name order before `main.ys`:
 | `25-tools.ys` | Tools: the hooks a tool may define (below). |
 | `26-ui.ys` | The colour tokens, icon buttons, panel fold/pin/lock and pane sizes. |
 | `30-panels.ys` | Toolbar, lists, inspector (and its filter), splitters, status bar. |
+| `32-script.ys` | The Inspector's Script section and Listens rows, and the `scripts` and `check-scripts` commands. |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
 | `50-terrain.ys` | Tilesets (read, edited by `tileset-*`, saved) and the Tiles tool's terrain brush. |
 | `50-tiles.ys` | The Tiles tool: paint tilemap layers, preview paths. |

@@ -142,6 +142,7 @@ without running anything:
 | `"complete"` `"prefix"` (`"file"` `"line"`, `"limit"`) | `{"items" [{"name" "kind" "sig" "doc"} ...]}` |
 | `"def-of"` `"name"` (`"file"` `"line"`) | `{"name" "kind" "file" "line" "col" "sig" "doc"}` |
 | `"prelude"` | `{"text" s}`, the prelude `"prelude.ys"` lines refer to |
+| `"scripts"` | `{"scripts" {name {"file" "line" "props" "emits" "listens" "hooks"}}}`: the game's `defscript`s ([script](script.md)) |
 
 `"root"` (a folder of the game, or `user://...`) checks that folder instead of the game's own,
 for a hosted game, a mod or a player's program: its `main.ys`, `src/*.ys` and `plugins/` are the
