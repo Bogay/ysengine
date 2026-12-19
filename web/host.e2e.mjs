@@ -10,6 +10,8 @@
 //   - a dir out of the root, or with a prefix such as root://, is refused;
 //   - host-send reaches the hosted game as from-host, and its to-host
 //     messages come back as host-messages-of.
+//   - host-eval runs YS in the hosted game (S is its state; "set" replaces
+//     it), and its log lines come back as host-logs-of.
 // It writes its games under examples/games/zzh-*/ and removes them after.
 // Needs web/engine/pkg and web/physics/pkg (scripts/build-web.sh).
 import { spawn } from 'node:child_process';
@@ -51,6 +53,19 @@ fs.writeFileSync(`${nest}/inner/src/10-bump.ys`, 'defn bump(n):\n  n + 1\n');
 const ECHO = 'defn init(env):\n  hash-map("n" 0)\n\ndefn echo(m):\n  to-host(hash-map("echo" m))\n\ndefn update(s in):\n  apply(fx s map(echo from-host(in)))\n\ndefn view(s):\n  vector:\n    hash-map("rect" [0 0 4 4] "color" "#fff")\n';
 made.push(hosting('zzh-msg', `host-open("b" "echo" hash-map("files" ${ysFiles({ 'main.ys': ECHO })})) host-send("b" "ping") host-send("b" hash-map("n" 2))`,
   'assoc(s "got" concat(get(s "got" []) host-messages-of(in "b")))'));
+{
+  // The Console's effect: host-eval, then its answers and the log lines.
+  const d = `${root}examples/games/zzh-eval`;
+  fs.mkdirSync(d, { recursive: true });
+  const child = 'defn init(env):\n  hash-map("n" 2)\n\ndefn update(s in):\n  fx(s hash-map("log" "hello"))\n\ndefn view(s):\n  vector()\n';
+  fs.writeFileSync(`${d}/main.ys`, `EV =: "=>: S.n + 40"\nSET =: "assoc(S \\"n\\" 7)"\n\n` +
+    `defn init(env):\n  fx({} host-open("b" "c" hash-map("files" ${ysFiles({ 'main.ys': child })})) host-play("b"))\n\n` +
+    'defn ask(t):\n  cond:\n    (t == 30): vector(host-eval("b" EV {"n" 1}))\n    (t == 60): vector(host-eval("b" SET {"n" 2 "set" true}))\n    (t == 90): vector(host-eval("b" EV {"n" 3}))\n    else: vector()\n\n' +
+    'defn update(s in):\n  t =: get(s "t" 0)\n  a =: host-eval-of(in "b")\n' +
+    '  s2 =: assoc(s "t" (t + 1) "evals" if(a conj(get(s "evals" []) a) get(s "evals" [])) "logs" (get(s "logs" 0) + count(host-logs-of(in "b"))))\n' +
+    '  =>: apply(fx s2 ask(t))\n\ndefn view(s):\n  vector()\n');
+  made.push(d);
+}
 made.push(hosting('zzh-old', 'host-open("b" "examples/games/tumble")'));
 made.push(hosting('zzh-out', 'host-open("b" "../../../../etc")'));
 made.push(hosting('zzh-rootp', 'host-open("b" "root://games/tumble")'));
@@ -109,6 +124,18 @@ try {
       if (got?.length >= 2) break;
     }
     check('messages: host-send in, to-host out', JSON.stringify(got) === JSON.stringify([{ echo: 'ping' }, { echo: { n: 2 } }]), JSON.stringify(got));
+    await p.close();
+  }
+  {
+    const [p] = await open('zzh-eval');
+    let st;
+    for (let t = Date.now(); Date.now() - t < 60000; await new Promise((r) => setTimeout(r, 200))) {
+      st = await p.evaluate(async () => await window.game.getState());
+      if (st?.evals?.length >= 3) break;
+    }
+    check('eval: S is the state', JSON.stringify(st?.evals?.[0]) === '{"n":1,"value":42}', JSON.stringify(st?.evals));
+    check('eval: set replaces it', JSON.stringify(st?.evals?.[2]) === '{"n":3,"value":47}', JSON.stringify(st?.evals));
+    check('logs: its log lines come back', st?.logs > 0, JSON.stringify(st?.logs));
     await p.close();
   }
   {

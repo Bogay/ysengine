@@ -146,6 +146,24 @@ defn host-debug-paused?(in id): boolean(get(host-debug-of(in id) "paused"))
 
 defn host-debug-value-of(in id): get(host-status(in id) "debug-value")
 
+# ---- console (docs/prelude/host.md) ----
+
+# Run YS in its runtime, as a REPL: code is a program body (lines after
+# !ys-0) with S bound to its state, so "=>: S.score" answers the score and
+# a defn replaces the game's own. "set" true: code is an expression whose
+# value becomes the state. host-eval-of has the answer in a later input,
+# tagged with "n" (any value, to match answers to asks).
+defn host-eval(id code opts={}):
+  merge: opts hash-map("game" "eval" "id" id "code" code)
+
+# The answer to the last host-eval: {"n" "value"} or {"n" "error"}, in the
+# one input that brings it.
+defn host-eval-of(in id): get(host-status(in id) "eval")
+
+# Its log lines since the last input: [{"tick" t "text" s} ...], from its
+# {"log" ...} effects (and, in the browser, the engine's warnings about it).
+defn host-logs-of(in id): get(host-status(in id) "logs" [])
+
 # Turn its profiler on (counting from zero) or off.
 defn host-profile(id on=true): hash-map("game" "profile" "id" id "on" on)
 

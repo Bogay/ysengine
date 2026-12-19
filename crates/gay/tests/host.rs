@@ -191,6 +191,71 @@ fn hosted_game_debugger_and_profiler() {
     assert!(frames["spikes"].is_array());
 }
 
+const EVAL_HOST: &str = "!ys-0
+defn init(env): fx(hash-map(\"evals\" vector()) host-open(\"g\" \"child\"))
+defn on(p k e): if(get(p k) vector(e) vector())
+A =: \"=>: S.n + 40\"
+B =: \"assoc(S \\\"n\\\" 7)\"
+D =: \"=>: nope(1)\"
+E =: \"defn twice(x): x * 2\\n=>: twice(S.n)\"
+defn update(s in):
+  p =: get(in \"pressed\" {})
+  a =: host-eval-of(in \"g\")
+  s2 =: assoc(s \"evals\" if(a conj(get(s \"evals\") a) get(s \"evals\")) \"st\" or(host-state-of(in \"g\") get(s \"st\")))
+  s2 =: assoc(s2 \"logs\" concat(get(s \"logs\" []) host-logs-of(in \"g\")))
+  effects =:
+    concat:
+      on(p \"p\" host-play(\"g\"))
+      on(p \"a\" host-eval(\"g\" A {\"n\" 1}))
+      on(p \"b\" host-eval(\"g\" B {\"set\" true \"n\" 2}))
+      on(p \"c\" host-state(\"g\"))
+      on(p \"d\" host-eval(\"g\" D {\"n\" 3}))
+      on(p \"e\" host-eval(\"g\" E {\"n\" 4}))
+  apply: fx s2 effects
+defn view(s): vector()
+";
+
+/// The Console: host-eval runs YS in the hosted game with S bound to its
+/// state, replaces the state with "set", and reports errors.
+#[test]
+fn hosted_game_eval_answers_and_sets_the_state() {
+    let dir = std::env::temp_dir().join(format!("gay-host-eval-{}", std::process::id()));
+    let child = "!ys-0\ndefn init(env): hash-map(\"n\" 2)\ndefn update(s in): fx(s hash-map(\"log\" \"hello\"))\ndefn view(s): vector()\n";
+    for (path, text) in [("host/main.ys", EVAL_HOST), ("child/main.ys", child)] {
+        std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(path), text).unwrap();
+    }
+    let none = json!({});
+    let inputs = [none.clone(), press("a"), none.clone(), press("b"), none.clone(), press("c"), none.clone(),
+        press("d"), none.clone(), press("e"), none.clone(), press("p"), none.clone(), none];
+    let mut rec = json!({"seed": 1}).to_string() + "\n";
+    for i in &inputs {
+        rec += &format!("{i}\n");
+    }
+    std::fs::write(dir.join("in.jsonl"), rec).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
+        .current_dir(&dir)
+        .args(["shot", "host", "--out", "shot.png", "--input", "in.jsonl", "--state", "state.json"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("state.json")).unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let evals = state["evals"].as_array().unwrap();
+    assert_eq!(evals[0], json!({"n": 1, "value": 42}), "{state}");
+    assert_eq!(evals[1], json!({"n": 2, "value": null}), "{state}");
+    assert_eq!(state["st"]["n"], 7, "{state}");
+    assert_eq!(evals[2]["n"], 3);
+    assert!(evals[2]["error"].as_str().unwrap().contains("nope"), "{}", evals[2]);
+    assert_eq!(evals[3], json!({"n": 4, "value": 14}), "{state}");
+    // Its log effects, once it plays.
+    let logs = state["logs"].as_array().unwrap();
+    assert!(!logs.is_empty(), "{state}");
+    assert_eq!(logs[0]["text"], "hello");
+    assert!(logs[0]["tick"].as_u64().is_some(), "{}", logs[0]);
+}
+
 /// A hosted game whose code fails to load: host-error has the real error and
 /// the host does not try to keep a state that was never made.
 #[test]

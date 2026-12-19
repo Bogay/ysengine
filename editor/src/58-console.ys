@@ -1,0 +1,143 @@
+!ys-0
+
+# The Code tool's Console and Log tabs. The Console runs YS in the game
+# (host-eval, crates/gay/src/host.rs): its functions and the prelude are in
+# scope, S is its state, a defn replaces the game's own from the next frame,
+# and `:set EXPR` makes EXPR the state. The Log lists the game's log lines
+# (host-logs-of) with their ticks; a line that names a file and line (as YS
+# errors do) opens there.
+#
+# State (s.tools.code "con"): lines ([{"kind" "q"|"out"|"err"|"note" "text"}]),
+# text (the input as typed), hist (inputs run, oldest first), hpos (where up /
+# down is in hist), n (asks so far), wait (the n of the ask on its way) and
+# setting (that ask is a :set).
+# "logs" ([{"tick" "text"}]) is the Log.
+
+CON-MAX =: 400
+
+CON-RET =: "=>: "
+LOG-MAX =: 500
+CON-H =: 30
+
+CON-HELP =: "Type YS and press enter: it runs in the game, with its functions and the prelude in scope.\n  S            the game's state\n  :set EXPR    make EXPR the new state, as in  :set assoc(S \"hp\" 99)\n  :clear       clear the console\n  up / down    the inputs run before"
+
+defn ed-con(st): get(st "con") || {"lines" [] "text" "" "hist" [] "n" 0}
+
+defn ed-con-add(con kind text):
+  lines =: conj(get(con "lines" []) hash-map("kind" kind "text" str(text)))
+  =>: assoc(con "lines" vec(take-last(CON-MAX lines)))
+
+# One line of input with no YAML "key: value" in it is an expression: it
+# runs as `=>: text`. Anything else runs as the body of a program.
+defn ed-con-code(text):
+  bare =: not(clojure::string/includes?(text "\n")) && not(re-find(/(^|[^:]):(\s|$)/ text)) && not(re-find(/^\s*#/ text))
+  =>: if(bare str(CON-RET text) text)
+
+# Run the input. Returns [con fx].
+defn ed-con-run(con text):
+  t =: clojure::string/trim(text)
+  con =: merge(con hash-map("text" "" "hist" vec(take-last(100 conj(get(con "hist" []) text))) "hpos" nil))
+  con =: ed-con-add(con "q" text)
+  n =: get(con "n" 0) + 1
+  set =: clojure::string/starts-with?(t ":set ")
+  cond:
+    (t == ":help"): vector(ed-con-add(con "note" CON-HELP) [])
+    (t == ":clear"): vector(assoc(con "lines" []) [])
+    set: vector(assoc(con "n" n "wait" n "setting" true) vector(host-eval(GAME subs(t 5) {"n" n "set" true})))
+    else: vector(assoc(con "n" n "wait" n) vector(host-eval(GAME ed-con-code(text) {"n" n})))
+
+# How an answer's value shows: strings in quotes, at most 4000 characters.
+defn ed-con-show(v): ed-clip(pr-str(v) 4000)
+
+defn ed-con-answer(con a):
+  cond:
+    not((a && (get(a "n") == get(con "wait")))): con
+    contains?(a "error"): ed-con-add(dissoc(con "wait" "setting") "err" get(a "error"))
+    get(con "setting"): ed-con-add(dissoc(con "wait" "setting") "note" "state replaced")
+    (get(a "value") == nil): ed-con-add(dissoc(con "wait") "out" "nil")
+    else: ed-con-add(dissoc(con "wait") "out" ed-con-show(get(a "value")))
+
+# Up / down in the input go through the inputs run before.
+defn ed-con-history(con ui in):
+  hist =: get(con "hist" [])
+  up =: get-in(in ["pressed" "up"])
+  down =: get-in(in ["pressed" "down"])
+  cond:
+    not((ui-focused?(ui "con-in") && (up || down) && seq(hist))): con
+    up:
+      i =: max(0 ((get(con "hpos") || count(hist)) - 1))
+      =>: assoc(con "hpos" i "text" nth(hist i))
+    else:
+      i =: (get(con "hpos") || count(hist)) + 1
+      =>: if((i >= count(hist)) assoc(con "hpos" nil "text" "") assoc(con "hpos" i "text" nth(hist i)))
+
+# The log lines that came, kept (the last LOG-MAX), and opening a line's place.
+defn ed-con-logs(st in):
+  new =: host-logs-of(in GAME)
+  =>: if(seq(new) assoc(st "logs" vec(take-last(LOG-MAX concat(get(st "logs" []) new)))) st)
+
+# Every update while the Code tool is on. Returns [st fx].
+defn ed-con-edits(st ui in):
+  st =: ed-con-logs(st in)
+  con =: ed-con(st)
+  con =: ed-con-answer(con host-eval-of(in GAME))
+  con =: if(ui-changed?(ui "con-in") assoc(con "text" ui-value(ui "con-in" "")) con)
+  con =: ed-con-history(con ui in)
+  text =: get(con "text" "")
+  r =: if((ui-submitted?(ui "con-in") && not(blank?(text))) ed-con-run(con text) vector(con []))
+  r =: if(ui-clicked?(ui "con-clear") vector(assoc(r.0 "lines" []) r.1) r)
+  st =: assoc(st "con" r.0)
+  st =: if(ui-clicked?(ui "log-clear") assoc(st "logs" []) st)
+  pick =: get(ui-event(ui "log-list" "activate") "value")
+  at =: when(pick ed-code-error-at(get(nth(get(st "logs" []) pick nil) "text")))
+  =>: if(at ed-code-open-at(st r.1 at) vector(st r.1))
+
+# Open the file and line a log line names (one of the game's files).
+defn ed-code-open-at(st fx at):
+  o =: if((get(at "file") == get(st "file")) vector(assoc(ed-code-go(st {"line" get(at "line")}) "focus-code" true) []) ed-code-open(assoc(st "goto-after" at) get(at "file")))
+  =>: vector(o.0 vec(concat(fx o.1)))
+
+LOG-EMPTY =: "No log lines yet: the game's {\"log\" ...} effects show here."
+
+LOG-HINT =: "Double click a line that names a file and line to go there."
+
+CON-COLORS =:: {q: "#8ab8f8", out: text, err: "#ff8a8a", note: dim}
+
+# A console line as wrapped rows ([text colour]), "> " before an input.
+defn ed-con-rows(w line):
+  k =: get(line "kind")
+  t =: if((k == "q") str("> " get(line "text")) get(line "text"))
+  c =: get(CON-COLORS k "text")
+  =>: map(\(vector(_ c)) clojure::string/split-lines(text-wrap(t w {"font" "mono" "size" 12})))
+
+# The Console tab: the newest output that fits over the input field.
+defn ed-con-panel(ui st r):
+  con =: ed-con(st)
+  lh =: 16
+  oh =: r.3 - CON-H - 44
+  rows =: mapcat(partial(ed-con-rows (r.2 - 8)) get(con "lines" []))
+  shown =: take-last(max(0 quot(oh lh)) rows)
+  ui =: ui-draw(ui hash-map("rect" vector(r.0 r.1 r.2 oh) "color" "#12151c"))
+  ui =: reduce(\(ed-con-row(_1 r lh _2)) ui map-indexed(vector shown))
+  ui =: if(empty?(rows) ui-label(ui "Type YS below and press enter (:help)." (r.0 + 4) (r.1 + 4) {"color" "dim" "size" 12}) ui)
+  y =: r.1 + oh + 6
+  ui =: ui-text-field(ui "con-in" vector(r.0 y r.2 CON-H) get(con "text" "") {"placeholder" if(get(con "wait") "running..." "YS - enter runs it") "font" "mono"})
+  =>: ui-button(ui "con-clear" vector(r.0 (y + CON-H + 6) 70 24) "Clear" {"size" 12})
+
+defn ed-con-row(ui r lh ir):
+  i =: first(ir)
+  row =: second(ir)
+  c =: second(row)
+  =>: ui-label(ui first(row) (r.0 + 4) (r.1 + 4 + (i * lh)) {"font" "mono" "size" 12 "color" c})
+
+# The Log tab: the game's log lines, newest last; enter or a double click on
+# one that names a place opens it.
+defn ed-log-panel(ui st r):
+  logs =: get(st "logs" [])
+  items =: vec(range(count(logs)))
+  labels =: zipmap(items map(\(ed-clip(str("[" get(_ "tick") "] " get(_ "text")) 120)) logs))
+  ui =: ui-list(ui "log-list" vector(r.0 r.1 r.2 (r.3 - 64)) items [] {"labels" labels})
+  y =: (r.1 + r.3) - 56
+  ui =: ui-button(ui "log-clear" vector(r.0 y 70 24) "Clear" {"size" 12})
+  note =: if(empty?(logs) LOG-EMPTY LOG-HINT)
+  =>: ui-label(ui text-wrap(note r.2 {"font" "outfit" "size" 12}) r.0 (y + 30) {"color" "dim" "size" 12})

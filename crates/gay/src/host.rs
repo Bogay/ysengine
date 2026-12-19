@@ -12,13 +12,16 @@
 //!   {"game" "step" "id" id "ticks" n}
 //!   {"game" "keep"|"recall" "id" id "as" k}
 //!   {"game" "state" "id" id}, {"game" "set-state" "id" id "state" s}
+//!   {"game" "eval" "id" id "code" ys "set" b "n" k}
 //!   {"game" "scene-edit" "id" id "edit" {...}}
 //!   {"game" "movie" "id" id "out" "movies/take.mp4" "fps" n "scale" n "mute" b}
 //!
 //! and tells it about them in the next input, as `input.games` = `{id:
 //! {"status" "paused"|"playing"|"error" "tick" n "config" {...} "error" msg
-//! "state" s "movie" {...}}}`. The hosted game's draw commands never reach the hosting
-//! game's YS: the renderer gets them directly (`Hosts::sync`).
+//! "state" s "movie" {...} "eval" {"n" k "value" v | "error" msg} "logs"
+//! [{"tick" t "text" s} ...]}}` (logs: its `log` effects since the last input).
+//! The hosted game's draw commands never reach the hosting game's YS: the
+//! renderer gets them directly (`Hosts::sync`).
 //!
 //! Hosted games advance inside the hosting game's updates, by its `dt`, so
 //! a recording of the hosting game replays them too: every update that
@@ -181,9 +184,14 @@ struct Child_ {
     movie: Option<Arc<std::sync::Mutex<Value>>>,
     /// Its `to-host` messages since the last reply.
     outbox: Vec<Value>,
+    /// Its `log` effects since the last reply: `{"tick" "text"}`.
+    logs: Vec<Value>,
     /// Its requests go out (src/host_answers.rs).
     live: bool,
 }
+
+/// The most log lines kept for the hosting game between its inputs.
+const MAX_LOGS: usize = 1000;
 
 /// The longest take a movie renders: an hour at 60 updates a second.
 const MAX_TAKE: usize = 60 * 60 * 60;
@@ -222,6 +230,7 @@ impl Child_ {
             take_from: 0,
             movie: None,
             outbox: Vec::new(),
+            logs: Vec::new(),
             live: false,
         }
     }
@@ -437,6 +446,13 @@ impl Child_ {
                         .filter(|e| e.get("game").is_none())
                         .partition(|e| e.get("to-host").is_some());
                     self.outbox.extend(to_host.into_iter().map(|mut e| e["to-host"].take()));
+                    for m in fx.iter().filter_map(|e| e.get("log")) {
+                        let text = m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string());
+                        self.logs.push(json!({"tick": g.tick, "text": text}));
+                    }
+                    if self.logs.len() > MAX_LOGS {
+                        self.logs.drain(..self.logs.len() - MAX_LOGS);
+                    }
                     // Sounds and logs here; a hosted game can't quit its host.
                     self.audio.game_started(g.starts);
                     let rate = g.config.tick_rate;
@@ -529,6 +545,16 @@ impl Child_ {
                 if let Err(e) = g.set_state(&s) {
                     g.error = Some(e.0);
                 }
+            }
+            "eval" => {
+                let g = self.game.as_mut().unwrap();
+                let code = req.get("code").and_then(Value::as_str).unwrap_or("");
+                let set = req.get("set").and_then(Value::as_bool) == Some(true);
+                let n = req.get("n").cloned().unwrap_or(Value::Null);
+                extra.insert("eval".into(), match g.console(code, set) {
+                    Ok(v) => json!({"n": n, "value": v}),
+                    Err(e) => json!({"n": n, "error": e}),
+                });
             }
             "debug" => {
                 // Settings first, then a step, then a value (the reply has
@@ -626,6 +652,9 @@ impl Child_ {
     fn reply(&mut self, mut extra: Map<String, Value>) -> Value {
         if !self.outbox.is_empty() {
             extra.insert("messages".into(), Value::Array(std::mem::take(&mut self.outbox)));
+        }
+        if !self.logs.is_empty() {
+            extra.insert("logs".into(), Value::Array(std::mem::take(&mut self.logs)));
         }
         if let Some(m) = self.movie.as_ref().and_then(|m| m.lock().ok().map(|v| v.clone())) {
             extra.insert("movie".into(), m);
@@ -779,6 +808,8 @@ struct Host {
     /// Answers to a `debug` value request and a `profile` take, for the
     /// next input.
     debug_value: Option<Value>,
+    /// The answer to an `eval` (the Console), for the next input.
+    eval: Option<Value>,
     profile: Option<Value>,
     profile_report: Option<Value>,
     /// The memory section that came with the profile rows (src/tools/memprof.rs).
@@ -802,6 +833,8 @@ struct Host {
     inbox: Vec<Value>,
     /// Its `to-host` messages, for the hosting game's next input.
     messages: Vec<Value>,
+    /// Its log lines, for the hosting game's next input.
+    logs: Vec<Value>,
     /// Answers to its requests: for the hosting game's next input, and
     /// (from that input) for its own next update (src/host_answers.rs).
     answers: Value,
@@ -915,6 +948,7 @@ impl Host {
             state: None,
             debug: None,
             debug_value: None,
+            eval: None,
             profile: None,
             profile_report: None,
             memory: None,
@@ -928,6 +962,7 @@ impl Host {
             scene_edit: None,
             inbox: Vec::new(),
             messages: Vec::new(),
+            logs: Vec::new(),
             answers: Value::Null,
             deliver: Value::Null,
             reloaded: false,
@@ -1022,6 +1057,9 @@ impl Host {
                             if let Some(d) = v.get("debug-value") {
                                 self.debug_value = Some(d.clone());
                             }
+                            if let Some(a) = v.get("eval") {
+                                self.eval = Some(a.clone());
+                            }
                             if let Some(p) = v.get("profile") {
                                 self.profile = Some(p.clone());
                             }
@@ -1098,6 +1136,12 @@ impl Host {
             self.movie = Some(m.clone());
         }
         self.slow = 0;
+        if let Some(Value::Array(l)) = r.get("logs") {
+            self.logs.extend(l.iter().cloned());
+            if self.logs.len() > MAX_LOGS {
+                self.logs.drain(..self.logs.len() - MAX_LOGS);
+            }
+        }
         if let Some(Value::Array(m)) = r.get("messages")
             && !m.is_empty()
         {
@@ -1179,6 +1223,9 @@ impl Host {
         if let Some(v) = self.debug_value.take() {
             s["debug-value"] = v;
         }
+        if let Some(v) = self.eval.take() {
+            s["eval"] = v;
+        }
         if let Some(p) = self.profile.take() {
             s["profile"] = p;
         }
@@ -1193,6 +1240,9 @@ impl Host {
         }
         if let Some(m) = &self.movie {
             s["movie"] = m.clone();
+        }
+        if !self.logs.is_empty() {
+            s["logs"] = Value::Array(std::mem::take(&mut self.logs));
         }
         if !self.messages.is_empty() {
             s["messages"] = Value::Array(std::mem::take(&mut self.messages));
@@ -1380,7 +1430,7 @@ impl Hosts {
             "set-state" => {
                 h.send(json!({"op": "set-state", "state": e.get("state").cloned().unwrap_or(Value::Null)}));
             }
-            "debug" | "profile" => {
+            "debug" | "profile" | "eval" => {
                 if what == "profile"
                     && let Some(on) = e.get("on").and_then(Value::as_bool)
                 {
@@ -1713,161 +1763,4 @@ fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool, sandbox: Option<&cr
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A movie of the take renders the updates played, from the files in
-    /// memory (not the folder's), and a scrub back or a recall cuts or ends it.
-    #[test]
-    fn a_movie_renders_the_take() {
-        let dir = std::env::temp_dir().join(format!("gay-host-movie-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        // On disk: a game that only draws black. In memory: one that goes white each 30th update.
-        std::fs::write(dir.join("main.ys"), "!ys-0\ndefn config():: {width: 32, height: 18, tick-rate: 60}\ndefn init(env):: {t: 0}\ndefn update(s in): s\ndefn view(s): []\n").unwrap();
-        let code = "!ys-0\ndefn config():: {width: 32, height: 18, tick-rate: 60, background: '#000000'}\ndefn init(env):: {t: 0}\ndefn update(s in): assoc(s \"t\" (s.t + 1))\ndefn view(s)::\n- rect:: vector(0 0 if(((s.t % 30) == 0) 32 1) 18)\n  color: '#ffffff'\n";
-        let mut c = Child_::new(dir.clone(), 1, true);
-        c.handle(&json!({"op": "open", "files": {"main.ys": code}}));
-        let r = c.handle(&json!({"op": "movie", "out": "movies/none"}));
-        assert!(r["problem"].as_str().unwrap().contains("nothing to render"), "{r}");
-        let inputs: Vec<Value> = (0..30).map(|_| json!({"dt": 1.0 / 60.0})).collect();
-        c.handle(&json!({"op": "update", "inputs": inputs}));
-        assert_eq!(c.take.as_ref().map(Vec::len), Some(30));
-        let r = c.handle(&json!({"op": "movie", "out": "../out"}));
-        assert!(r["problem"].as_str().unwrap().contains("inside the game's folder"), "{r}");
-        let r = c.handle(&json!({"op": "movie", "out": "movies/take"}));
-        assert_eq!(r["movie"]["status"], "rendering", "{r}");
-        // A second one waits for the first, which keeps its progress.
-        let r = c.handle(&json!({"op": "movie", "out": "movies/again"}));
-        assert!(r["problem"].as_str().unwrap().contains("still rendering"), "{r}");
-        let t = Instant::now();
-        let done = loop {
-            let r = c.handle(&json!({"op": "movie"}));
-            if r["movie"]["status"] != "rendering" || t.elapsed() > Duration::from_secs(120) {
-                break r["movie"].clone();
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        };
-        assert_eq!(done["status"], "done", "{done}");
-        assert_eq!(done["frames"], 31);
-        let px = |k: u32| *image::open(dir.join(format!("movies/take/frame-{k:05}.png"))).unwrap().to_rgba8().get_pixel(20, 9);
-        assert_eq!(px(30), image::Rgba([255, 255, 255, 255]), "update 30 goes white, as in memory");
-        assert_eq!(px(29), image::Rgba([0, 0, 0, 255]));
-        // A second movie to the same name keeps the first.
-        c.handle(&json!({"op": "movie", "out": "movies/take"}));
-        let t = Instant::now();
-        let again = loop {
-            let r = c.handle(&json!({"op": "movie"}));
-            if r["movie"]["status"] != "rendering" || t.elapsed() > Duration::from_secs(120) {
-                break r["movie"].clone();
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        };
-        assert_eq!(again["status"], "done", "{again}");
-        assert_eq!(again["out"], "movies/take-2");
-        assert!(dir.join("movies/take/frame-00030.png").exists() && dir.join("movies/take-2/frame-00030.png").exists());
-        // A recall can't be replayed from the start.
-        c.handle(&json!({"op": "keep", "as": "k"}));
-        c.handle(&json!({"op": "recall", "as": "k"}));
-        assert!(c.take.is_none());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_process_that_ends_while_paused_is_reaped() {
-        let child = Command::new("true").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        let mut hosts = Hosts::new(1);
-        let mut h = Host::new(PathBuf::from("."), false, json!({}));
-        h.proc = Some(Proc::new(child).unwrap());
-        for _ in 0..200 {
-            if let Some(Some(c)) = h.proc.as_mut().map(|p| p.child.as_mut())
-                && c.try_wait().ok().flatten().is_some() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        hosts.games.insert("g".into(), h);
-        let st = hosts.status();
-        assert_eq!(st["g"]["status"], "error");
-        assert!(hosts.games["g"].proc.is_none());
-        assert!(hosts.views()["g"].error.is_some());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_stuck_game_never_blocks_and_says_so() {
-        // `sleep` reads nothing and answers nothing: a game stuck in a loop.
-        let child = Command::new("sleep").arg("30").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        let mut hosts = Hosts::new(1);
-        let mut h = Host::new(PathBuf::from("."), false, json!({}));
-        h.proc = Some(Proc::new(child).unwrap());
-        h.playing = true;
-        hosts.games.insert("g".into(), h);
-        let t = Instant::now();
-        hosts.effect(&json!({"game": "step", "id": "g", "ticks": 3}));
-        hosts.advance(&json!({"pressed": {"a": true}}), 1.0 / 60.0, &[], &mut |_, _| json!([]));
-        assert!(t.elapsed() < Duration::from_millis(500));
-        assert_eq!(hosts.status()["g"]["busy"], true);
-        // Its update waits, holding the input, until the step is answered.
-        assert!(hosts.games["g"].held.is_some());
-        hosts.games.get_mut("g").unwrap().sent[0].1 -= SLOW;
-        hosts.status();
-        let note = hosts.views()["g"].error.clone().unwrap_or_default();
-        assert!(note.contains("not answering"), "{note}");
-        let t = Instant::now();
-        hosts.effect(&json!({"game": "close", "id": "g"}));
-        assert!(t.elapsed() < Duration::from_millis(100));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_answer_is_taken_while_another_is_pending() {
-        // Answers the first request (by echoing it) and then nothing.
-        let child = Command::new("sh")
-            .args(["-c", "read l; echo \"$l\"; sleep 30"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut hosts = Hosts::new(1);
-        let mut h = Host::new(PathBuf::from("."), false, json!({}));
-        h.proc = Some(Proc::new(child).unwrap());
-        hosts.games.insert("g".into(), h);
-        hosts.effect(&json!({"game": "state", "id": "g"}));
-        hosts.effect(&json!({"game": "step", "id": "g"}));
-        hosts.status();
-        hosts.views();
-        let t = Instant::now();
-        while !hosts.answered() && t.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        // The state's answer came: a turn-based host updates to see it, and
-        // the view is handed on even though the step is still pending.
-        assert!(hosts.dirty);
-        let st = hosts.status();
-        assert_eq!(st["g"]["busy"], true);
-        assert!(st["g"].get("state").is_some());
-        assert!(!hosts.answered());
-    }
-
-    /// env.edit (the scene file the editor has open) is kept like input.yaml.
-    #[test]
-    fn edit_override_is_kept_until_replaced() {
-        let with = overrides(&json!({"edit": {"scene": "scenes/level2.yaml"}}), &Value::Null);
-        assert_eq!(with["edit"], json!({"scene": "scenes/level2.yaml"}));
-        assert_eq!(overrides(&json!({"scenes": {}}), &with)["edit"], with["edit"]);
-        assert_eq!(overrides(&json!({"edit": {"scene": "scenes/b.yaml"}}), &with)["edit"], json!({"scene": "scenes/b.yaml"}));
-        assert!(overrides(&json!({}), &Value::Null).get("edit").is_none());
-    }
-
-    #[test]
-    fn scene_overrides() {
-        let old = json!({"scenes": {"a": 1}, "prefabs": {"p": 2}});
-        assert_eq!(overrides(&json!({"scenes": {"b": 3}}), &old), json!({"scenes": {"b": 3}, "prefabs": {"p": 2}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}}));
-        assert_eq!(overrides(&json!({}), &Value::Null), json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}}));
-        let with_input = overrides(&json!({"input": {"actions": {"jump": ["k"]}}}), &old);
-        assert_eq!(with_input["input"]["actions"]["jump"], json!(["k"]));
-        assert_eq!(overrides(&json!({"scenes": {}}), &with_input)["input"], with_input["input"]);
-    }
-}
+mod tests;

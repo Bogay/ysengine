@@ -882,8 +882,22 @@ through `gay lsp`; see [docs/lsp.md](lsp.md).
 
 ### Debug and profile
 
-The Code tool's right panel has three tabs: **Files**, **Debug** and
-**Profile**. Both are off until used, and cost nothing while off.
+The Code tool's right panel has five tabs: **Files**, **Debug**, **Profile**,
+**Console** and **Log**. The debugger and the profiler are off until used, and
+cost nothing while off.
+
+**Console.** Type YS and press enter: it runs in the game, as the browser
+REPL does, with the game's functions and the prelude in scope and `S` bound
+to its state (`S.snake.count()`). A line with no `key: value` in it is an
+expression; anything else runs as the body of a program, so a `defn` replaces
+the game's own from its next frame (until the code is saved and reloaded).
+`:set EXPR` makes EXPR the game's state (`:set assoc(S "hp" 99)`), `:clear`
+clears the console, `:help` lists these, and up / down bring back the inputs
+run before. Errors show in red.
+
+**Log.** The game's `{"log" ...}` lines, with the tick of each (the last 500).
+Double click a line that names a file and line, as a YS error does, to go
+there; **Clear** empties it.
 
 **Debug.** Click in the line numbers to put a breakpoint on a line (a red
 dot); click again to take it off. A breakpoint on a line without code (a
@@ -1261,6 +1275,7 @@ name order before `main.ys`:
 | `54-code.ys` | The Code tool: the game's files in tabs (YAMLScript saved and hot reloaded), and its file tree. |
 | `55-code-intel.ys` | The Code tool's problems, completions, signatures and go to definition (and the `lint`, `def-of` and `complete` commands' requests). |
 | `56-input.ys` | The Input tool: `input.yaml`'s actions and keys (and the `input-*`, `bind` and `unbind` commands). |
+| `58-console.ys` | The Code tool's Console (YS run in the game: `host-eval`) and Log (`host-logs-of`) tabs. |
 | `57-debug.ys` | The Code tool's Debug and Profile tabs (and the `debug` and `profile` commands). |
 | `59-physics3d.ys` | The physics tool in 3D: wireframes, colliders from meshes, joints, the preview. |
 | `5x-<tool>.ys` | One file per tool. |

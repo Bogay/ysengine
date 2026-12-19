@@ -29,6 +29,21 @@ impl Game {
         self.ys.eval_named(name, src)
     }
 
+    /// The editor's Console (a hosted game's `eval`, src/host.rs): run YS in
+    /// the game's runtime with `S` bound to the state, as the browser REPL
+    /// does. A definition stays, as a hot reload's would. `set`: code is an
+    /// expression whose value becomes the state (nil comes back).
+    pub fn console(&mut self, code: &str, set: bool) -> Result<Value, String> {
+        let bind = if self.has_state { "S =: engine-get-state()\n" } else { "" };
+        if set {
+            let src = format!("!ys-0\n{bind}=>: engine-set-state({code})\n");
+            self.run_step(&src, "view").map(|_| Value::Null).map_err(|e| e.0)
+        } else {
+            let src = format!("!ys-0\n{bind}{code}\n");
+            self.ys.eval(&src).map_err(|e| self.source_map.fix_sites(&e.0))
+        }
+    }
+
     /// A ysc error's places in the game's joined source, as its files and lines.
     pub fn fix_sites(&self, msg: &str) -> String {
         self.source_map.fix_sites(msg)

@@ -1,0 +1,50 @@
+!ys-0
+# The Code tool's Console and Log tabs (src/58-console.ys).
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+ret-sn =: "=>: S.n"
+def-x =: "x =: 3"
+set-in =: ":set assoc(S \"n\" 7)"
+logs-in =:: {games: {game: {status: paused, tick: 3, logs: [{tick: 2, text: hello}, {tick: 3, text: "main.ys:4 - something"}]}}}
+
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc}}})
+code =: assoc(s2 "tool" "code")
+con0 =: ed-con({})
+r1 =: ed-con-run(con0 "S.n")
+r2 =: ed-con-run(r1.0 set-in)
+help =: ed-con-run(con0 ":help")
+ans =: ed-con-answer(r1.0 {"n" 1 "value" {"n" 2}})
+late =: ed-con-answer(r2.0 {"n" 1 "value" 5})
+set-done =: ed-con-answer(r2.0 {"n" 2 "value" nil})
+err =: ed-con-answer(r1.0 {"n" 1 "error" "unknown symbol nope"})
+up1 =: ed-con-history(merge(r2.0 {"text" ""}) {"focus" "con-in"} {"pressed" {"up" true}})
+up2 =: ed-con-history(up1 {"focus" "con-in"} {"pressed" {"up" true}})
+down =: ed-con-history(up2 {"focus" "con-in"} {"pressed" {"down" true}})
+logged =: test-step(code logs-in)
+logs =: get-in(logged ["tools" "code" "logs"])
+opened =: ed-con-edits(get-in(logged ["tools" "code"]) {"events" [{"id" "log-list" "type" "activate" "value" 1}]} {})
+
+=>: check(
+  expect("one line with no key is an expression" ed-con-code("S.n") ret-sn)
+  expect("a def runs as it is" ed-con-code(def-x) def-x)
+  expect("the input asks the game" second(r1) [{"game" "eval" "id" "game" "code" ret-sn "n" 1}])
+  expect("and shows in the console" last(get(r1.0 "lines")) {"kind" "q" "text" "S.n"})
+  expect("set replaces the state" second(r2) [{"game" "eval" "id" "game" "code" "assoc(S \"n\" 7)" "n" 2 "set" true}])
+  expect("help is the editor's own" [second(help) get(last(get(help.0 "lines")) "kind")] [[] "note"])
+  expect("the answer shows" last(get(ans "lines")) {"kind" "out" "text" "{\"n\" 2}"})
+  expect("an old answer is left out" count(get(late "lines")) count(get(r2.0 "lines")))
+  expect("a set says so" last(get(set-done "lines")) {"kind" "note" "text" "state replaced"})
+  expect("an error shows red" get(last(get(err "lines")) "kind") "err")
+  expect("up recalls the last input" get(up1 "text") set-in)
+  expect("and the one before" get(up2 "text") "S.n")
+  expect("down goes forward" get(down "text") set-in)
+  expect("the game's log lines are kept" map(\(get(_ "text")) logs) ["hello" "main.ys:4 - something"])
+  expect("a line with a place opens there" [get(opened.0 "goto-after") map(\(get(_ "path")) filter(\(get(_ "fs")) opened.1))] [{"file" "main.ys" "line" 4} ["main.ys"]])
+  )

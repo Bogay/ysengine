@@ -305,7 +305,8 @@ defn ed-code-edits(s ui in lay):
   g0 =: ed-code-error-edits(f.0 ui)
   g1 =: ed-ci-edits(g0.0 ui in)
   d =: ed-dbg-edits(g1.0 ui in lay)
-  g =: vector(d.0 vec(concat(g1.1 d.1)))
+  cn =: ed-con-edits(d.0 ui in)
+  g =: vector(cn.0 vec(concat(g1.1 d.1 cn.1)))
   st =: dissoc(g.0 "focus-code")
   focus =: if(get(g.0 "focus-code") ed-code-text-id(st) f.1)
   s =: if(focus assoc(s "ed-focus" focus) s)
@@ -325,6 +326,8 @@ defn ed-code-panel(ui s r):
     case tab:
       1: ed-dbg-panel(ui st b)
       2: ed-prof-panel(ui st b)
+      3: ed-con-panel(ui st b)
+      4: ed-log-panel(ui st b)
       else: ed-code-files-panel(ui st b)
   =>: if(get(s "no-game") ui-label(ui "No main.ys yet - Create game here (in the view) writes one." (lay.code.0 + 12) (lay.code.1 + 12) {"color" "dim"}) ed-code-area(ui st lay.code))
 
