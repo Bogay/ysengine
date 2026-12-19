@@ -134,9 +134,9 @@ impl Steps {
 /// The checks that failed (a long log's tail may not show them), then the log's last 20
 /// lines. Cargo names a failing test as `test NAME ... FAILED`, says where it panicked and
 /// starts a compile error with `error[E`; a test binary that crashed (a signal, a stack
-/// overflow) shows as `process didn't exit successfully`. CI colours cargo's output
+/// overflow) shows as `process didn't exit successfully`. The game tests, the e2e scripts and
+/// crate-tests start a failure's line with `FAIL `. CI colours cargo's output
 /// (CARGO_TERM_COLOR), so the lines are matched without their colour codes.
-/// the game tests and the e2e scripts start a failure's line with `FAIL `.
 fn print_failure(log: &Path) {
     let lines: Vec<String> = match File::open(log) {
         Ok(f) => BufReader::new(f).lines().map_while(Result::ok).map(|l| plain(&l)).collect(),
