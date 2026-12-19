@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor: the Tiles tool on isometric and staggered layers (#912, part 2).** The mouse picks
+  the diamond it is over, the view draws diamond outlines, grid lines and the brush as the game
+  draws the tile, growing past the left or top edge keeps the old cells where they were (layer
+  `x`/`y` and entities move by the diamond offsets), a staggered layer's **+ / - top** works in
+  row pairs, and the path preview steps between the shape's neighbours. New layers copy the
+  shape of the layer they are made like. The terrain preview stays square-only.
+
 - **Isometric and staggered tilemaps, y-sort (#912).** The `tilemap` command and scene tilemap
   layers take `shape: isometric` (a turned grid of diamonds) or `shape: staggered` (rows of
   diamonds, odd rows half a cell right); tiles taller than the diamond stand up out of it, drawn
@@ -19,7 +26,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `tilemap-colliders` stay square: on a diamond map they throw, and moving in grid space is the
   way. A group with `y-sort: true` draws its children by their feet (`feet`, else `y`), and a
   scene file with `y-sort: true` does the same for its entities' looks within a `z` (a look's
-  `feet` offsets its entity's `pos`). The editor's Tiles tool and LDtk import stay square for now.
+  `feet` offsets its entity's `pos`). LDtk import stays square for now.
 - **Editor: timeline curves (#914, part 2).** The Timeline panel's **Curves** toggle shows the
   picked number track as a graph (one line per item of a list value): drag keys in time and value,
   drag the selected key's `in`/`out` handles (the other turns to stay in line; alt moves one alone),
