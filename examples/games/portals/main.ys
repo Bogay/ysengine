@@ -549,8 +549,11 @@ defn cam-of(s):
   eye =: eye-of(s)
   =>: assoc(cam3(eye vadd(eye forward-of(get(s "yaw") get(s "pitch")))) "fov" 72)
 
+# The scene's looks without the player and the pre-placed portal
+# entities: portal-disc draws every portal, placed or pre-placed.
 defn world-commands(s):
-  drawn =: filter(fn([c] not((get(c "id") == "player"))) scene-draw(s))
+  hidden =: set(conj(map(fn([e] e.id) scene-find(s "portal")) "player"))
+  drawn =: filter(fn([c] not(contains?(hidden get(c "id")))) scene-draw(s))
   =>: vec(concat(vector(hash-map("light3d" [0.35 -1 0.25] "ambient" [0.5 0.5 0.5])) drawn))
 
 defn portal-matrix(portal w h lift):
@@ -635,7 +638,7 @@ defn hud(s):
   title =: str("Level " get(s "level") "/10 - " nth(LEVELS (get(s "level") - 1))
     "    health " max(0 int(get(s "health"))))
   objective =: nth(OBJECTIVES (get(s "level") - 1))
-  controls =: "drag mouse look - click L blue / R orange portal - WASD/space - E cube - R reset - N/P level"
+  controls =: "mouse look - L/R click blue/orange portal - WASD/space - E cube - R reset - N/P level"
   flash =: get(s "flash")
   cross-color =: if(flash if(get(flash "ok") "#37e08b" "#ff4040") "#ffffffd0")
   cross =: hash-map("circle" vector((W / 2) (H / 2) 5) "fill" false "line" 2 "color" cross-color)
