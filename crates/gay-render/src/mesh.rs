@@ -13,7 +13,10 @@ use bytemuck::{Pod, Zeroable};
 use crate::node::{fixed, nums, Node};
 use serde_json::Value;
 
+mod parts;
 mod sky;
+pub(crate) use parts::note_part;
+pub use parts::MeshPart;
 pub use sky::{Fog, Sky};
 
 #[path = "rig.rs"]
@@ -39,33 +42,8 @@ pub struct MeshData {
     pub indices: Vec<u32>,
     /// The images a glTF file's materials colour it with, when it has any.
     pub texture: Option<MeshImages>,
-    /// Runs of `indices` by the glTF material they are drawn with, in
-    /// order (a material may have several runs): what a `mesh` command's
-    /// `parts` names. Empty for a file without named materials.
+    /// Runs of `indices` by glTF material (mesh/parts.rs); empty for OBJ and built-ins.
     pub parts: Vec<MeshPart>,
-}
-
-/// A run of a mesh's indices drawn with one material (`MeshData::parts`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct MeshPart {
-    /// The material's name, `material-<index>` when it has none, empty
-    /// for triangles with no material.
-    pub name: String,
-    pub first: u32,
-    pub count: u32,
-}
-
-/// Note that `indices[first..]` were just added for material `name`: a
-/// new run, or the last one made longer when it is the same material.
-pub(crate) fn note_part(parts: &mut Vec<MeshPart>, name: String, first: usize, end: usize) {
-    let (first, count) = (first as u32, (end - first) as u32);
-    if count == 0 {
-        return;
-    }
-    match parts.last_mut() {
-        Some(p) if p.name == name && p.first + p.count == first => p.count += count,
-        _ => parts.push(MeshPart { name, first, count }),
-    }
 }
 
 /// A glTF file's base colour images, still encoded (PNG or JPEG bytes:
@@ -998,18 +976,6 @@ impl Gltf {
             _ => IDENTITY,
         };
         compose(t, &r, s)
-    }
-
-    /// The name of the material primitive `p` is drawn with (see
-    /// `MeshPart::name`).
-    pub(crate) fn material_name(&self, p: &Value) -> String {
-        match p.get("material").and_then(Value::as_u64) {
-            None => String::new(),
-            Some(m) => match self.arr("materials").get(m as usize).and_then(|v| v.get("name")).and_then(Value::as_str) {
-                Some(n) if !n.is_empty() => n.to_string(),
-                _ => format!("material-{m}"),
-            },
-        }
     }
 
     /// The triangles of primitive `p` in its mesh's own space: positions,
