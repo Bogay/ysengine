@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **UI kit: arrows and the d-pad move the focus by position (#913).** Up / down / left / right go
+  to the nearest widget that way, by last frame's rects, so grids and rows of buttons work with a
+  gamepad; with nothing below or above, up / down still step in call order and wrap, and tab still
+  goes in call order. A widget's `opts` `"nav"` (`{"down" id ...}`) names a neighbour by hand.
+  Sliders, toggles, fields, dropdowns, tabs, panels and menus keep left / right while focused.
+  Left / right used to do nothing on other widgets; up / down used to follow call order only.
 - **Editor physics tool: Trace sprite.** Makes a 2D collider from a sprite look's opaque pixels:
   the outline is simplified to a tolerance in pixels and cut into convex `poly` parts (`shapes` when
   there are several), placed where the sprite is drawn. Also the `trace-collider` command. An `fs`

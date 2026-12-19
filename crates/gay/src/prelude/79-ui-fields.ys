@@ -39,7 +39,7 @@ defn ui-impl-fields-owns-focus?(ui id):
 defn ui-impl-fields-rekind(ui id kind):
   o =: get(ui "next-order")
   if (seq(o) && (first(peek(o)) == id)):
-    then: assoc(ui "next-order" conj(pop(o) vector(id kind)))
+    then: assoc(ui "next-order" conj(pop(o) assoc(peek(o) 1 kind)))
     else: ui
 
 # Run f on ui and move the draw commands it adds to the overlay.

@@ -8,7 +8,8 @@
 #   ui =: ui-end(ui)
 #   ui-clicked?(ui "play")   ui-value(ui "vol" s.vol)
 # view draws it with ui-view(s.ui). Mouse, keyboard and gamepad all work:
-# up/down and tab move the focus, enter/space/pad-a press, left/right adjust.
+# arrows / d-pad move the focus to the nearest widget that way, tab in call
+# order, enter/space/pad-a press, left/right adjust sliders and toggles.
 
 # Colors and text settings. "font" nil means the bitmap font, "size" is the
 # text draw command's size. A theme may also set "button-sprite" and
@@ -182,24 +183,56 @@ defn ui-impl-focus-kind(ui):
   f =: get(ui "focus")
   second: first(filter(fn([w] (first(w) == f)) get(ui "order")))
 
-# Move the focus with tab / shift-tab or the next / prev actions. A focused
-# widget of kind "menu" (menus, open dropdowns, text areas) keeps up and down
-# for itself, so only tab leaves it (not from a text area whose "tab" option
-# inserts a string; shift-tab still does).
+# Kinds that keep left / right for themselves while they have the focus
+# (sliders, toggles, text and number fields, dropdowns, tabs, panels, and
+# menus, lists and trees), so those keys move the focus only from others.
+ui-impl-lr-kinds =:: [toggle, slider, text, number, dropdown, tabs, panel, menu]
+
+# Move the focus with tab / shift-tab (call order, wrapping) or the next /
+# prev / left / right actions: these go to the nearest widget in that
+# direction by last frame's rects, or to the id the focused widget's opts
+# "nav" name for that side ({"up" id "down" id "left" id "right" id}). With
+# nothing that way, next / prev fall back to call order, wrapping, and left /
+# right stay. A focused widget of kind "menu" (menus, open dropdowns, text
+# areas) keeps up and down for itself, so only tab leaves it (not from a text
+# area whose "tab" option inserts a string; shift-tab still does).
 defn ui-impl-navigate(ui):
-  ids =: mapv(first get(ui "order"))
-  kind =: ui-impl-focus-kind(ui)
+  order =: get(ui "order")
+  f =: get(ui "focus")
+  entry =: first(filter(fn([e] (first(e) == f)) order))
+  kind =: second(entry)
   shift =: get-in(ui-impl-in(ui) ["keys" "shift"])
+  tab =: ui-impl-key?(ui "tab")
+  lr =: boolean(some(fn([k] (k == kind)) ui-impl-lr-kinds))
+  side =:
+    cond:
+      tab: nil
+      (kind == "menu"): nil
+      ui-impl-hit?(ui "next"): "down"
+      ui-impl-hit?(ui "prev"): "up"
+      lr: nil
+      ui-impl-hit?(ui "left"): "left"
+      ui-impl-hit?(ui "right"): "right"
+      else: nil
+  spot =: when((side && entry) ui-impl-nav-target(order entry side))
   dir =:
     cond:
-      (ui-impl-key?(ui "tab") && get-in(ui ["mem" get(ui "focus") "tab"]) && not(shift)): 0
-      ui-impl-key?(ui "tab"): if(shift -1 1)
-      (kind == "menu"): 0
-      ui-impl-hit?(ui "next"): 1
-      ui-impl-hit?(ui "prev"): -1
+      (tab && get-in(ui ["mem" f "tab"]) && not(shift)): 0
+      tab: if(shift -1 1)
+      spot: 0
+      (side == "down"): 1
+      (side == "up"): -1
       else: 0
+  cond:
+    spot: assoc(ui "focus" spot "navved" true)
+    zero?(dir): ui
+    else: ui-impl-nav-step(ui mapv(first order) dir)
+
+# Move the focus dir places in call order, wrapping; with no focus, forward
+# goes to the first widget and back to the last.
+defn ui-impl-nav-step(ui ids dir):
   n =: count(ids)
-  if (zero?(dir) || zero?(n)):
+  if zero?(n):
     then: ui
     else:
       i =: first(keep-indexed(fn([i x] (when (x == get(ui "focus")) i)) ids))
@@ -208,6 +241,48 @@ defn ui-impl-navigate(ui):
           then: mod((i + dir) n)
           else: if((dir > 0) 0 (n - 1))
       assoc: ui "focus" nth(ids j) "navved" true
+
+# The id the focus goes to from entry ([id kind rect nav]) on side: the one
+# its "nav" names, while that widget is on screen and enabled, else the
+# nearest one that way.
+defn ui-impl-nav-target(order entry side):
+  want =: get(get(entry 3) side)
+  named =: when(want some(fn([e] (when (first(e) == want) want)) order))
+  or: named ui-impl-nav-near(order entry side)
+
+defn ui-impl-nav-near(order entry side):
+  r =: get(entry 2)
+  scored =: if(r keep(partial(ui-impl-nav-cost r side first(entry)) order) vector())
+  second: first(sort-by(first scored))
+
+# [cost id] for moving from rect r to entry e on side, or nil when e is not
+# that way (its centre must be past r's). The cost is the gap along the way,
+# plus four times the gap across it (0 when they overlap), plus half the
+# offset between the centres across it; ties go to the earlier widget.
+defn ui-impl-nav-cost(r side self e):
+  c =: get(e 2)
+  if (c && (first(e) != self)):
+    then: ui-impl-nav-cost-rect(r side c first(e))
+    else: nil
+
+defn ui-impl-nav-cost-rect(r side c id):
+  h =: ((side == "left") || (side == "right"))
+  sg =: if(((side == "right") || (side == "down")) 1 -1)
+  a =: if(h 0 1)
+  b =: if(h 1 0)
+  r0 =: nth(r a)
+  r1 =: (r0 + nth(r (a + 2)))
+  c0 =: nth(c a)
+  c1 =: (c0 + nth(c (a + 2)))
+  ahead =: ((sg * ((c0 + c1) - (r0 + r1))) > 0)
+  gap =: max(0 if((sg > 0) (c0 - r1) (r0 - c1)))
+  s0 =: nth(r b)
+  s1 =: (s0 + nth(r (b + 2)))
+  t0 =: nth(c b)
+  t1 =: (t0 + nth(c (b + 2)))
+  cross =: max(0 (t0 - s1) (s0 - t1))
+  off =: abs(((t0 + t1) - (s0 + s1)))
+  when ahead: vector((((2 * gap) + (8 * cross)) + off) id)
 
 defn ui-impl-inside?(r x y):
   (number?(x) && number?(y)) &&
@@ -222,7 +297,7 @@ defn ui-impl-widget(ui id kind r opts):
   off =: get(opts "disabled")
   over =: not(off) && ui-impl-inside?(r get(m "x") get(m "y")) && not(ui-impl-blocked?(ui id get(m "x") get(m "y")))
   press =: over && get(m "pressed")
-  ui =: if(off ui update-in(ui ["next-order"] conj vector(id kind)))
+  ui =: if(off ui update-in(ui ["next-order"] conj vector(id kind r get(opts "nav"))))
   ui =: if(press assoc(ui "active" id "focus" id "claimed" true) ui)
   ui =: if(over assoc(ui "over" true) ui)
   active =: not(off) && (get(ui "active") == id)
