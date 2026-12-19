@@ -1,7 +1,7 @@
 //! Character indexes into strings (subs, get / nth, index-of): ASCII and
 //! non-ASCII text give the same answers by character, and out-of-range
 //! indexes fail as before. These no longer copy the whole string
-//! (core.rs char_byte), which made a text area's per-row subs cost the size
+//! (src/chars.rs), which made a text area's per-row subs cost the size
 //! of the whole text.
 
 use gay_ys::Runtime;

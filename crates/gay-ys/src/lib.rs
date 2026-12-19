@@ -22,6 +22,7 @@ pub use imbl;
 pub use vector::Vector;
 pub mod core;
 pub mod census;
+mod chars;
 pub mod debug;
 pub mod eval;
 pub mod macros;
