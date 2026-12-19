@@ -152,6 +152,105 @@ mod dim {
         assert!(shape(&m(serde_json::json!({"shape": "hull", "positions": cube}))).is_ok());
         assert!(shape(&m(serde_json::json!({"shape": "hull", "positions": [0, 1]}))).is_err());
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use serde_json::json;
+
+        fn m(v: Value) -> Map<String, Value> {
+            v.as_object().unwrap().clone()
+        }
+
+        fn close(a: Rotation, b: Rotation) -> bool {
+            a.dot(b).abs() > 1.0 - 1e-6
+        }
+
+        #[test]
+        fn rotations_are_yaw_euler_or_quaternion() {
+            assert!(close(rot(&json!(0.7)).unwrap(), Rotation::from_rotation_y(0.7)));
+            let (x, y, z) = (0.3, 0.5, -0.2);
+            let want = Rotation::from_rotation_y(y) * Rotation::from_rotation_x(x) * Rotation::from_rotation_z(z);
+            assert!(close(rot(&json!([x, y, z])).unwrap(), want));
+            assert!(!close(rot(&json!([x, y, z])).unwrap(), Rotation::from_rotation_x(x) * Rotation::from_rotation_y(y) * Rotation::from_rotation_z(z)));
+            let q = rot(&json!([0, 0, 2, 2])).unwrap();
+            assert!(close(q, Rotation::from_rotation_z(std::f32::consts::FRAC_PI_2)), "quaternions are normalized: {q:?}");
+            assert!(rot(&json!([1, 2])).is_none());
+            assert!(rot(&json!([1, "a", 3])).is_none());
+            assert_eq!(ang(&json!([1, 2, 3])), Some(Vector::new(1.0, 2.0, 3.0)));
+            assert_eq!(ang(&json!(1)), None);
+            assert_eq!(around(Vector::Y, Vector::X), Vector::new(0.0, 0.0, -1.0));
+        }
+
+        #[test]
+        fn bodies_write_position_rotation_and_velocity() {
+            let q = Rotation::from_rotation_y(std::f32::consts::FRAC_PI_2);
+            let rb = RigidBodyBuilder::dynamic()
+                .translation(Vector::new(1.0, 2.0, -3.0))
+                .rotation(q.to_scaled_axis())
+                .linvel(Vector::new(4.0, 5.0, 6.0))
+                .angvel(Vector::new(0.5, -0.5, 0.25))
+                .build();
+            assert_eq!(Out::row(|o| write_pos(o, &rb)), "[1,2,-3]");
+            let r = rb.rotation();
+            assert!(close(*r, q));
+            let rot_row = Out::row(|o| write_rot(o, &rb));
+            assert_eq!(rot_row, Out::row(|o| o.nums(&[r.x, r.y, r.z, r.w])));
+            assert!(rot_row.ends_with(&format!(",{}]", r.w)) && r.y > 0.7, "{rot_row}");
+            assert_eq!(Out::row(|o| write_body(o, &rb)), format!("[1,2,-3,{},4,5,6,0.5,-0.5,0.25]", &rot_row[1..rot_row.len() - 1]));
+            assert_eq!(Out::row(|o| write_vec(o, Vector::new(7.0, 8.0, -9.0))), "[7,8,-9]");
+        }
+
+        #[test]
+        fn shapes_take_full_sizes() {
+            let b = shape(&m(json!({"shape": "cube", "size": [2, 4, 6]}))).unwrap();
+            assert_eq!(b.as_cuboid().unwrap().half_extents, Vector::new(1.0, 2.0, 3.0));
+            let r = shape(&m(json!({"shape": "box", "size": [10, 20, 30], "round": 1}))).unwrap();
+            let r = r.as_round_cuboid().unwrap();
+            assert_eq!((r.inner_shape.half_extents, r.border_radius), (Vector::new(4.0, 9.0, 14.0), 1.0));
+            let c = shape(&m(json!({"shape": "capsule", "radius": 1, "height": 6}))).unwrap();
+            let c = c.as_capsule().unwrap();
+            assert_eq!((c.half_height(), c.radius), (2.0, 1.0));
+            assert_eq!(shape(&m(json!({"shape": "capsule", "radius": 3, "height": 2}))).unwrap().as_capsule().unwrap().half_height(), 0.0);
+            let cy = shape(&m(json!({"shape": "cylinder", "radius": 2, "height": 8}))).unwrap();
+            let cy = cy.as_cylinder().unwrap();
+            assert_eq!((cy.half_height, cy.radius), (4.0, 2.0));
+            let co = shape(&m(json!({"shape": "cone", "radius": 3, "height": 4}))).unwrap();
+            let co = co.as_cone().unwrap();
+            assert_eq!((co.half_height, co.radius), (2.0, 3.0));
+            assert_eq!(shape(&m(json!({"shape": "sphere", "radius": 5}))).unwrap().as_ball().unwrap().radius, 5.0);
+            assert!(shape(&m(json!({"shape": "cone", "radius": 3}))).unwrap_err().contains("needs height"));
+            assert!(shape(&m(json!({"shape": "blob"}))).unwrap_err().contains("unknown 3D shape"));
+        }
+
+        #[test]
+        fn meshes_check_their_faces() {
+            let pts = json!([[0, 0, 0], [1, 0, 0], [1, 0, 1]]);
+            assert!(shape(&m(json!({"shape": "mesh", "points": pts, "faces": [[0, 1, 3]]}))).unwrap_err().contains("past the last point"));
+            assert!(shape(&m(json!({"shape": "mesh", "points": pts, "faces": [[0, 1, 2]]}))).is_ok());
+            assert!(shape(&m(json!({"shape": "mesh", "positions": [0, 0, 0, 1], "indices": [0, 0, 0]}))).unwrap_err().contains("three per point"));
+        }
+
+        fn axis(j: &GenericJoint, want: Vector) {
+            assert!((j.local_axis1() - want).length() < 1e-5, "{} != {want}", j.local_axis1());
+        }
+
+        #[test]
+        fn joints_turn_around_their_axis() {
+            axis(&hinge(&m(json!({"axis": [2, 0, 0]}))), Vector::X);
+            axis(&hinge(&m(json!({}))), Vector::Y);
+            axis(&hinge(&m(json!({"axis": [0, 0, 0]}))), Vector::Y);
+            let s = slider(Vector::Z);
+            assert!(s.as_prismatic().is_some());
+            axis(&s, Vector::Z);
+            let b = ball_joint().unwrap();
+            assert!(b.as_spherical().is_some());
+        }
+    }
 }
 
-include!("world.rs");
+// Each dimension builds its own copy of world.rs against its rapier crate.
+#[allow(clippy::duplicate_mod)]
+#[path = "world.rs"]
+mod world;
+pub use world::World;
