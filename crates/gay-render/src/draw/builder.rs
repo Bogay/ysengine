@@ -384,7 +384,13 @@ impl<'a> Builder<'a> {
     /// cells, left to right, top to bottom), the name of an atlas region,
     /// or nil / a negative number / "" for an empty cell. `[col row flip]`
     /// and `{region: name, flip: n}` mirror the cell: bit 1 in X, bit 2 in Y
-    /// (LDtk's `f` bits).
+    /// (LDtk's `f` bits). `shape: isometric` lays the cells out as diamonds
+    /// (cell (c, r)'s box at x + (c - r) * w / 2, y + (c + r) * h / 2) and
+    /// `shape: staggered` as diamonds in rows, odd rows half a cell to the
+    /// right (x + c * w + w / 2 on odd rows, y + r * h / 2). Their tiles keep
+    /// the image's aspect at the cell's width, bottoms on the cell's bottom,
+    /// so a tile taller than the diamond (a wall, a block) stands up out of
+    /// it; reading order draws back to front.
     pub(super) fn tilemap<'v, N: Node<'v>>(&mut self, cmd: N, grid: N, color: [f32; 4]) -> Result<(), String> {
         let (Some(nrows), Some(rows)) = (grid.len(), grid.items()) else { return Err("tilemap needs a list of rows".into()) };
         let Some(name) = cmd.get("sheet").and_then(N::as_str) else {
@@ -407,9 +413,10 @@ impl<'a> Builder<'a> {
         let [cw, ch] = pair("size")?.or(tile).ok_or("tilemap needs tile: [w h] or size: [w h]")?;
         let cols = tile.map(|[tw, _]| (sw / tw).floor().max(1.0) as i64);
         let (x0, y0) = (num(cmd, "x", 0.0), num(cmd, "y", 0.0));
+        let shape = TileShape::of(cmd)?;
         // Its id covers the whole grid, empty cells too.
         let cols_drawn = grid.items().into_iter().flatten().filter_map(N::len).max().unwrap_or(0);
-        self.measured([x0, y0, cols_drawn as f32 * cw, nrows as f32 * ch]);
+        self.measured(shape.bounds([x0, y0], [cw, ch], cols_drawn, nrows));
         let mut problem = Ok(());
         for (r, row) in rows.enumerate() {
             let Some(row) = row.items() else {
@@ -483,7 +490,14 @@ impl<'a> Builder<'a> {
                     None
                 };
                 let Some([rx, ry, rw, rh]) = src else { continue };
-                let (x, y) = (x0 + c as f32 * cw, y0 + r as f32 * ch);
+                let ([x, y], qh) = match shape {
+                    TileShape::Square => ([x0 + c as f32 * cw, y0 + r as f32 * ch], ch),
+                    _ => {
+                        let [x, y] = shape.cell([x0, y0], [cw, ch], c, r);
+                        let qh = if rw > 0.0 { rh * cw / rw } else { ch };
+                        ([x, y + ch - qh], qh)
+                    }
+                };
                 let (mut u0, mut v0, mut u1, mut v1) = (rx / sw, ry / sh, (rx + rw) / sw, (ry + rh) / sh);
                 if flip & 1 != 0 {
                     (u0, u1) = (u1, u0);
@@ -493,7 +507,7 @@ impl<'a> Builder<'a> {
                 }
                 self.quad_filtered(
                     tex,
-                    [[x, y], [x + cw, y], [x + cw, y + ch], [x, y + ch]],
+                    [[x, y], [x + cw, y], [x + cw, y + qh], [x, y + qh]],
                     [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
                     color,
                     linear,
@@ -501,5 +515,49 @@ impl<'a> Builder<'a> {
             }
         }
         problem
+    }
+}
+
+/// How a tilemap lays out its cells: `shape:` square (the default),
+/// isometric or staggered.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum TileShape {
+    Square,
+    Isometric,
+    Staggered,
+}
+
+impl TileShape {
+    pub(super) fn of<'v, N: Node<'v>>(cmd: N) -> Result<Self, String> {
+        match cmd.get("shape").filter(|v| !v.is_null()) {
+            None => Ok(Self::Square),
+            Some(v) => match v.as_str() {
+                Some("square") => Ok(Self::Square),
+                Some("isometric") => Ok(Self::Isometric),
+                Some("staggered") => Ok(Self::Staggered),
+                _ => Err(format!("tilemap shape: {} is not square, isometric or staggered", v.to_json())),
+            },
+        }
+    }
+
+    /// The top-left corner of cell (c, r)'s box.
+    pub(super) fn cell(self, [x0, y0]: [f32; 2], [w, h]: [f32; 2], c: usize, r: usize) -> [f32; 2] {
+        let (c, r) = (c as f32, r as f32);
+        match self {
+            Self::Square => [x0 + c * w, y0 + r * h],
+            Self::Isometric => [x0 + (c - r) * w / 2.0, y0 + (c + r) * h / 2.0],
+            Self::Staggered => [x0 + c * w + if r as usize % 2 == 1 { w / 2.0 } else { 0.0 }, y0 + r * h / 2.0],
+        }
+    }
+
+    /// The box [x y w h] that cols x rows cells cover.
+    pub(super) fn bounds(self, [x0, y0]: [f32; 2], [w, h]: [f32; 2], cols: usize, rows: usize) -> [f32; 4] {
+        let (c, r) = (cols as f32, rows as f32);
+        match self {
+            Self::Square => [x0, y0, c * w, r * h],
+            _ if cols == 0 || rows == 0 => [x0, y0, 0.0, 0.0],
+            Self::Isometric => [x0 - (r - 1.0) * w / 2.0, y0, (c + r) * w / 2.0, (c + r) * h / 2.0],
+            Self::Staggered => [x0, y0, c * w + if rows > 1 { w / 2.0 } else { 0.0 }, (r + 1.0) * h / 2.0],
+        }
     }
 }

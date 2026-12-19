@@ -1,0 +1,11 @@
+# ---- scene y-sort: scene-draw's draw order by where entities stand ----
+
+# Where entity e's feet are when a spawned file has "y-sort": true: its
+# "pos" y, plus its look's "feet" (a y offset, for an entity whose pos is
+# its middle); 0 otherwise, so looks keep file order within a z.
+defn scene-impl-feet(files e):
+  if some(\(get(_ "y-sort")) files):
+    then:
+      look =: get(e "look")
+      =>: get(get(e "pos") 1 0) + if(map?(look) get(look "feet" 0) 0)
+    else: 0

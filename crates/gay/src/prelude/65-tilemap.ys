@@ -7,6 +7,13 @@
 # (a scene layer drawn at "x" / "y"): the functions that take world
 # positions accept it as an optional last argument, either [x y] or an
 # options map holding "origin".
+# A grid can be laid out as diamonds: "shape" "isometric" (a turned square
+# grid: cell (cx cy)'s box at (cx - cy) * w/2, (cx + cy) * h/2) or
+# "staggered" (rows of diamonds h/2 apart, odd rows half a cell right).
+# The functions that take an origin read "shape" from an options map, so
+# {"origin" [x y] "shape" "isometric"} works, and so does a scene tilemap
+# layer (scene-tilemaps), whose "x" "y" are its origin; cell boxes are w x h, the
+# diamond's width and height.
 # `solid` and `passable` arguments say which tile values count: a function
 # of the tile value, a set or map, a list of values, or one value.
 # Weighted paths, flow fields, smoothing and following are in 67-path.ys.
@@ -40,29 +47,91 @@ defn tilemap-find(grid want):
       [cx cy])
 
 # The cell containing world point (x, y). origin (optional): where the
-# grid's top-left corner is, [x y] or {"origin" [x y]}.
+# grid's top-left corner is, [x y] or {"origin" [x y]}; a map can hold
+# "shape" too (see the top), and then the point's diamond is its cell.
 defn world-to-cell:
   (x y size): world-to-cell(x y size nil)
   (x y size origin):
     w h =: tilemap-impl-size(size)
     ox oy =: tilemap-impl-origin(origin)
-    vector: int(clojure::math/floor((x - ox) / w)) int(clojure::math/floor((y - oy) / h))
+    px =: x - ox
+    py =: y - oy
+    if (tilemap-impl-shape(origin) == "square"):
+      then: vector(int(clojure::math/floor(px / w)) int(clojure::math/floor(py / h)))
+      else:
+        # Diamond centres sit on a turned square lattice: a and b count
+        # steps down-right and down-left from cell 0's centre.
+        u =: (px - (w / 2)) / (w / 2)
+        v =: (py - (h / 2)) / (h / 2)
+        a =: int(clojure::math/floor(((u + v) / 2) + 0.5))
+        b =: int(clojure::math/floor(((v - u) / 2) + 0.5))
+        if (tilemap-impl-shape(origin) == "isometric"):
+          then: vector(a b)
+          else:
+            r =: a + b
+            vector: int(clojure::math/floor(((a - b) - mod(r 2)) / 2)) r
 
-# The world position of a cell's top-left corner, and of its center
-# (origin as for world-to-cell).
+# The world position of a cell's top-left corner (of its box, for a
+# diamond), and of its center (origin as for world-to-cell).
 defn cell-to-world:
   (cx cy size): cell-to-world(cx cy size nil)
   (cx cy size origin):
     w h =: tilemap-impl-size(size)
     ox oy =: tilemap-impl-origin(origin)
-    vector: (ox + (cx * w)) (oy + (cy * h))
+    case tilemap-impl-shape(origin):
+      "square": vector((ox + (cx * w)) (oy + (cy * h)))
+      "isometric": vector((ox + ((cx - cy) * (w / 2))) (oy + ((cx + cy) * (h / 2))))
+      "staggered": vector((ox + (cx * w) + if((mod(cy 2) == 1) (w / 2) 0)) (oy + (cy * (h / 2))))
 
 defn cell-center:
   (cx cy size): cell-center(cx cy size nil)
   (cx cy size origin):
     w h =: tilemap-impl-size(size)
+    p =: cell-to-world(cx cy size origin)
+    vector: (p.0 + (w / 2)) (p.1 + (h / 2))
+
+# A point in grid space (gx gy: cell units, cell (cx cy) covering cx to
+# cx + 1 and cy to cy + 1) as a world point, and back. On an isometric map,
+# keep positions in grid space (move with tilemap-move and a size of 1, or
+# [1 1]) and draw them where grid-to-world puts them. Square and isometric
+# only: a staggered map has no straight grid space (throws).
+defn grid-to-world:
+  (gx gy size): grid-to-world(gx gy size nil)
+  (gx gy size origin):
+    w h =: tilemap-impl-size(size)
     ox oy =: tilemap-impl-origin(origin)
-    vector: (ox + ((cx + 0.5) * w)) (oy + ((cy + 0.5) * h))
+    case tilemap-impl-shape(origin):
+      "square": vector((ox + (gx * w)) (oy + (gy * h)))
+      "isometric": vector((ox + ((gx - gy) * (w / 2)) + (w / 2)) (oy + ((gx + gy) * (h / 2))))
+      "staggered": tilemap-impl-no-grid-space("grid-to-world")
+
+defn world-to-grid:
+  (x y size): world-to-grid(x y size nil)
+  (x y size origin):
+    w h =: tilemap-impl-size(size)
+    ox oy =: tilemap-impl-origin(origin)
+    px =: x - ox
+    py =: y - oy
+    case tilemap-impl-shape(origin):
+      "square": vector((px / w) (py / h))
+      "isometric":
+        a =: (px - (w / 2)) / (w / 2)
+        b =: py / (h / 2)
+        vector: ((a + b) / 2) ((b - a) / 2)
+      "staggered": tilemap-impl-no-grid-space("world-to-grid")
+
+# The cells that share an edge with cell (cx cy): up, right, down, left on
+# a square or isometric map (on screen, an isometric "up" is up-right), and
+# the four diamonds touching it on a staggered map (up-right, down-right,
+# down-left, up-left). opts (optional): "shape" (or an origin map that
+# holds it) and "diagonal" true, which adds the cells that touch only at a
+# corner. They may be outside the grid.
+defn cell-neighbors:
+  (cx cy): cell-neighbors(cx cy {})
+  (cx cy opts):
+    stag =: map?(opts) && (get(opts "shape") == "staggered")
+    diag =: map?(opts) && get(opts "diagonal")
+    vec: map(\(tilemap-impl-iso-cell(_ stag)) tilemap-impl-iso-steps(tilemap-impl-iso-of(vector(cx cy) stag) diag))
 
 # Is the cell solid? Cells outside the grid are solid, so nothing walks off.
 defn tile-solid?(grid cx cy solid):
@@ -71,10 +140,12 @@ defn tile-solid?(grid cx cy solid):
     else: true
 
 # Does rect r ({"x" "y" "w" "h"} in world pixels) overlap a solid tile?
-# Edges that only touch don't count, like hit?. origin as for world-to-cell.
+# Edges that only touch don't count, like hit?. origin as for world-to-cell
+# (square cells only: a "shape" other than square throws).
 defn tilemap-hit?:
   (r grid size solid): tilemap-hit?(r grid size solid nil)
   (r grid size solid origin):
+    tilemap-impl-square-only: origin "tilemap-hit?"
     w h =: tilemap-impl-size(size)
     ox oy =: tilemap-impl-origin(origin)
     c0 c1 r0 r1 =: tilemap-impl-span(r w h ox oy)
@@ -92,6 +163,7 @@ defn tilemap-hit?:
 defn tilemap-move:
   (r dx dy grid size solid): tilemap-move(r dx dy grid size solid nil)
   (r dx dy grid size solid origin):
+    tilemap-impl-square-only: origin "tilemap-move"
     w h =: tilemap-impl-size(size)
     o =: tilemap-impl-origin(origin)
     mx =: tilemap-impl-axis(r "x" "w" w dx grid size solid o o.0)
@@ -116,7 +188,7 @@ defn tilemap-path:
   (grid from to passable): tilemap-path(grid from to passable {})
   (grid from to passable opts):
     costs =: tilemap-impl-costs(grid passable get(opts "cost"))
-    tilemap-impl-astar: costs vec(from) vec(to) get(opts "blocked" []) get(opts "diagonal" false) get(opts "max" 10000)
+    tilemap-impl-astar: costs vec(from) vec(to) get(opts "blocked" []) tilemap-impl-steps(opts) get(opts "max" 10000)
 
 # A draw command for a grid of sheet indices or region names. Options:
 # "sheet" (required), "tile" (source tile size in the sheet, needed for
@@ -140,6 +212,7 @@ defn tilemap-view(grid opts):
 defn tilemap-colliders:
   (grid size solid): tilemap-colliders(grid size solid {})
   (grid size solid opts):
+    tilemap-impl-square-only: opts "tilemap-colliders"
     w h =: tilemap-impl-size(size)
     ox oy =: tilemap-impl-origin(get(opts "origin"))
     ok =: tilemap-impl-pred(solid)
@@ -161,14 +234,65 @@ defn tilemap-colliders:
 defn tilemap-impl-row(legend line):
   vec: map(\(get(legend _ _)) map(str trim(line)))
 
+# How searches step, from the options: a map's "diagonal" (true / false),
+# or on a staggered map "staggered" / "staggered-diagonal".
+defn tilemap-impl-steps(opts):
+  d =: boolean(get(opts "diagonal" false))
+  if (tilemap-impl-shape(opts) == "staggered"):
+    then: if(d "staggered-diagonal" "staggered")
+    else: d
+
+# A shape: "square" without an options map holding "shape".
+defn tilemap-impl-shape(o):
+  sh =: if(map?(o) get(o "shape") nil)
+  cond:
+    nil?(sh) || (sh == "square"): "square"
+    (sh == "isometric") || (sh == "staggered"): sh
+    else: throw(ex-info(str("tilemap shape " pr-str(sh) " is not square, isometric or staggered") {}))
+
+# Rect collision works on square cells: on a diamond map, keep positions
+# in grid space (grid-to-world) and collide there without the shape.
+defn tilemap-impl-square-only(o f):
+  when-not (tilemap-impl-shape(o) == "square"):
+    throw: ex-info(str(f " works on square cells; on a " tilemap-impl-shape(o) " map, move in grid space (size 1, no shape) and draw at grid-to-world") {})
+
+defn tilemap-impl-no-grid-space(f):
+  throw: ex-info(str(f ":" " a staggered map has no straight grid space; use world-to-cell and cell-center") {})
+
+# A staggered cell [cx cy] in the turned-square coordinates [a b] of its
+# diamond (each edge neighbour is one step in a or b), and back; a square
+# or isometric cell is its own [a b].
+defn tilemap-impl-iso-of(c stag):
+  if stag:
+    then:
+      u =: (2 * c.0) + mod(c.1 2)
+      vector: quot((u + c.1) 2) quot((c.1 - u) 2)
+    else: c
+
+defn tilemap-impl-iso-cell(ab stag):
+  if stag:
+    then:
+      r =: ab.0 + ab.1
+      vector: quot(((ab.0 - ab.1) - mod(r 2)) 2) r
+    else: ab
+
+# Up, right, down, left from [a b], then the corners when diag (as
+# grid-neighbors).
+defn tilemap-impl-iso-steps(ab diag):
+  steps =: if(diag [[0 -1] [1 0] [0 1] [-1 0] [1 -1] [1 1] [-1 1] [-1 -1]] [[0 -1] [1 0] [0 1] [-1 0]])
+  map: \(vector((ab.0 + _.0) (ab.1 + _.1))) steps
+
 defn tilemap-impl-size(size):
   if number?(size): vector(size size) vec(size)
 
-# origin: nil, [x y] or a map holding "origin" -> [x y].
+# origin: nil, [x y] or a map holding "origin" -> [x y]; a scene tilemap
+# layer (a map with "tilemap") is at its "x" "y".
 defn tilemap-impl-origin(o):
   cond:
     nil?(o): vector(0 0)
-    map?(o): vec(get(o "origin" [0 0]))
+    map?(o) && contains?(o "origin"): vec(get(o "origin"))
+    map?(o) && contains?(o "tilemap"): vector(get(o "x" 0) get(o "y" 0))
+    map?(o): vector(0 0)
     else: vec(o)
 
 # Tile cost spec (fn or map of tile value) -> fn of tile value, or nil for
@@ -259,7 +383,36 @@ defn tilemap-impl-costs(grid passable cost):
 
 # Neighbours of index u as [v length]: up, right, down, left, then the
 # diagonals when asked (only when both cells beside the corner are open).
+# diagonal "staggered" / "staggered-diagonal": a staggered map's (see
+# tilemap-impl-stag-near).
 defn tilemap-impl-near(u w h open? diagonal):
+  if string?(diagonal):
+    then: tilemap-impl-stag-near(u w h open? (diagonal == "staggered-diagonal"))
+    else: tilemap-impl-near4(u w h open? diagonal)
+
+# The same over a staggered map's diamonds, stepping in their turned-square
+# coordinates (tilemap-impl-iso-of).
+defn tilemap-impl-stag-near(u w h open? diagonal):
+  ab =: tilemap-impl-iso-of(vector(quot(u h) rem(u h)) true)
+  idx =:
+    fn(d):
+      c =: tilemap-impl-iso-cell(vector((ab.0 + d.0) (ab.1 + d.1)) true)
+      i =: tilemap-impl-index(c w h)
+      when i && open?(i): i
+  up =: idx([0 -1])
+  rt =: idx([1 0])
+  dn =: idx([0 1])
+  lf =: idx([-1 0])
+  r2 =: clojure::math/sqrt(2)
+  sides =: keep(\(when(_ vector(_ 1))) [up rt dn lf])
+  corner =: fn([d] (when-let [i (idx d)] [i r2]))
+  corners =: (if diagonal
+    (keep identity [(when (and up rt) (corner [1 -1])) (when (and dn rt) (corner [1 1]))
+                    (when (and dn lf) (corner [-1 1])) (when (and up lf) (corner [-1 -1]))])
+    [])
+  vec: concat(sides corners)
+
+defn tilemap-impl-near4(u w h open? diagonal):
   x =: quot(u h)
   y =: rem(u h)
   =>: (let [up (and (> y 0) (open? (dec u))) rt (and (< x (dec w)) (open? (+ u h)))
@@ -325,12 +478,17 @@ defn tilemap-impl-astar(costs start goal blocked diagonal limit):
     if empty?(bl):
       then: cv
       else: fn([v] (and (cv v) (or (== v gi) (not (contains? bl v)))))
-  gx gy =: goal
+  stag =: string?(diagonal)
+  gx gy =: tilemap-impl-iso-of(goal stag)
   k =: clojure::math/sqrt(2) - 1
+  at =:
+    if stag:
+      then: fn([v] (tilemap-impl-iso-of [(quot v h) (rem v h)] true))
+      else: fn([v] [(quot v h) (rem v h)])
   hf =:
-    if diagonal:
-      then: fn([v] (let [dx (abs (- (quot v h) gx)) dy (abs (- (rem v h) gy))] (+ (max dx dy) (* k (min dx dy)))))
-      else: fn([v] (+ (abs (- (quot v h) gx)) (abs (- (rem v h) gy))))
+    if (diagonal == true) || (diagonal == "staggered-diagonal"):
+      then: fn([v] (let [p (at v) dx (abs (- (p 0) gx)) dy (abs (- (p 1) gy))] (+ (max dx dy) (* k (min dx dy)))))
+      else: fn([v] (let [p (at v)] (+ (abs (- (p 0) gx)) (abs (- (p 1) gy)))))
   cond:
     start == goal: vector(vec(start))
     nil?(si) || nil?(gi) || not(open?(gi)): nil

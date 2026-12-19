@@ -10,6 +10,20 @@ tc-grid =: tilemap-parse(str("##..\n" "##..\n" "##=-\n" "#####"))
 tc =: tilemap-colliders(tc-grid 10 "#" {"top" {"=" 2 "-" 2} "friction" 0 "origin" [100 0]})
 tc-plain =: tilemap-colliders([["#" "." "#"]] [8 4] "#")
 
+# Diamond maps: 32 x 16 cells.
+tt-iso =:: {"shape": "isometric"}
+tt-stag =:: {"shape": "staggered"}
+tt-round =:
+  fn(o):
+    every? _ (for [cx (range -2 4) cy (range -2 4)] [cx cy]):
+      fn(c):
+        p =: cell-center(c.0 c.1 [32 16] o)
+        =>: world-to-cell(p.0 p.1 [32 16] o) == c
+tt-open =: tilemap-parse("...\n...\n...\n...\n")
+defn tt-err(f):
+  try f():
+    catch e: ex-message(e)
+
 =>: check(
   expect("parse rows" tilemap-rows(tilemap-t-g) 5)
   expect("parse cols" tilemap-cols(tilemap-t-g) 5)
@@ -68,4 +82,28 @@ tc-plain =: tilemap-colliders([["#" "." "#"]] [8 4] "#")
     {"physics" "add" "id" "tile-0-0" "type" "fixed" "shape" "box" "pos" [110 15] "size" [20 30] "friction" 0})
   expect("colliders - planks sit at the top" select-keys(second(tc) ["id" "pos" "size"]) {"id" "tile-2-2" "pos" [130 21] "size" [20 2]})
   expect("colliders - the floor" select-keys(nth(tc 2) ["id" "pos" "size"]) {"id" "tile-0-3" "pos" [125 35] "size" [50 10]})
+  expect("iso cell-to-world" cell-to-world(2 1 [32 16] tt-iso) [16 24])
+  expect("iso cell-center with origin" cell-center(2 1 [32 16] {"origin" [100 0] "shape" "isometric"}) [132 32])
+  expect("iso world-to-cell inside the left corner" world-to-cell(17 32 [32 16] tt-iso) [2 1])
+  expect("iso world-to-cell across the edge" world-to-cell(15 32 [32 16] tt-iso) [1 2])
+  expect("iso round trip" tt-round(tt-iso) true)
+  expect("a scene layer is its own origin" world-to-cell(132 32 [32 16] {"tilemap" "g" "x" 100 "shape" "isometric"}) [2 1])
+  expect("staggered cell-to-world, odd row" cell-to-world(1 1 [32 16] tt-stag) [48 8])
+  expect("staggered round trip" tt-round(tt-stag) true)
+  expect("staggered between rows" world-to-cell(32 9 [32 16] tt-stag) [0 1])
+  near("iso grid-to-world" grid-to-world(2.5 1.5 [32 16] tt-iso) [32 32])
+  near("iso world-to-grid" world-to-grid(32 32 [32 16] tt-iso) [2.5 1.5])
+  near("square grid-to-world" grid-to-world(2 1 10 [5 5]) [25 15])
+  expect("staggered has no grid space" subs(tt-err(\(grid-to-world(0 0 16 tt-stag))) 14 39) " a staggered map has no s")
+  expect("neighbours" cell-neighbors(1 1) [[1 0] [2 1] [1 2] [0 1]])
+  expect("staggered neighbours, even row" cell-neighbors(1 2 tt-stag) [[1 1] [1 3] [0 3] [0 1]])
+  expect("staggered neighbours, odd row" cell-neighbors(1 1 tt-stag) [[2 0] [2 2] [1 2] [1 0]])
+  expect("staggered corners" count(cell-neighbors(1 1 {"shape" "staggered" "diagonal" true})) 8)
+  expect("staggered path steps diamond to diamond" tilemap-path(tt-open [0 0] [1 0] tilemap-t-walk tt-stag) [[0 0] [0 1] [1 0]])
+  expect("square path for comparison" tilemap-path(tt-open [0 0] [1 0] tilemap-t-walk) [[0 0] [1 0]])
+  expect("staggered diagonal path" tilemap-path(tt-open [0 1] [1 1] tilemap-t-walk {"shape" "staggered" "diagonal" true}) [[0 1] [1 1]])
+  expect("staggered flow" get-in(tilemap-flow(tt-open [1 0] tilemap-t-walk tt-stag) ["dist" 0 0]) 2)
+  expect("staggered path points" tilemap-path-points(tt-open [16 8] [48 8] [32 16] tilemap-t-walk tt-stag) [[16 8] [32 16] [48 8]])
+  expect("move refuses diamonds" subs(tt-err(\(tilemap-move({"x" 0 "y" 0 "w" 1 "h" 1} 1 0 tt-open 16 "#" tt-iso))) 0 41) "tilemap-move works on square cells; on a ")
+  expect("bad shape" tt-err(\(world-to-cell(0 0 16 {"shape" "hex"}))) "tilemap shape \"hex\" is not square, isometric or staggered")
   expect("colliders - runs split at gaps" mapv(\(get(_ "pos")) tc-plain) [[4 2] [20 2]]))

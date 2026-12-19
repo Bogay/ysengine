@@ -79,6 +79,12 @@
   the cheapest smoothed path (`scene-path`). The level is a scene file with a tilemap layer:
   paint it with `gay edit examples/games/maze` (the Tiles tool). Its grass is a terrain of
   `tilesets/ground.yaml`, so each grass cell draws the edge or corner tile that fits its neighbours.
+- **`examples/games/hamlet`**: an isometric village: a scene tilemap layer with `shape: isometric`
+  (stone tiles stand up out of their diamonds) and `y-sort: true`, so the walker passes in front
+  of a tree below it and behind one above it. The walker moves in grid space with `tilemap-move`
+  and is drawn at `grid-to-world`; the mouse outlines the diamond under it (`world-to-cell` with
+  the layer as origin), and a click walks there along `scene-path`. Its art comes from
+  `tools/make-art.py`.
 - **`examples/games/ldtk-demo`**: a top-down world of three rooms made in [LDtk](https://ldtk.io) (its
   "Typical TopDown" sample) and imported with the editor's `ldtk-import` tool: IntGrid walls for
   `tilemap-move`, doors that need a key or a button (LDtk fields and entity references), items,

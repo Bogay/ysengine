@@ -1,0 +1,145 @@
+!ys-0
+
+# HAMLET: walk around an isometric village.
+#
+# Shows isometric tilemaps and y-sorting. scenes/village.yaml has a tilemap
+# layer with `shape: isometric` (diamond cells; the stone tiles are taller
+# than their diamond and stand up out of it) and `y-sort: true`, so the
+# walker and the trees are drawn by where their feet are: walk below a tree
+# and you cover it, walk above it and it covers you.
+# The walker moves in grid space (cells as units, so tilemap-move slides it
+# along water, stone and tree trunks as on a square map) and is drawn where
+# grid-to-world puts its feet. The mouse picks the diamond under it with
+# world-to-cell, given the layer as its origin (the layer holds x, y and
+# shape). Click a cell to walk there along scene-path.
+# Arrow keys or WASD walk (up is up the screen); R starts over.
+
+W =: 720
+H =: 440
+CELL =:: [64, 32]
+SPEED =: 3        # cells per second
+FOOT =: 0.3       # the walker's box, in cells
+BLOCK =:: ["stone", "water", "tree"]
+
+defn config()::
+  title: Hamlet (isometric tilemap + y-sort)
+  about: 'Isometric tilemaps: walk around a village of diamond tiles. The walker passes in front of and behind trees (y-sort). Click a cell to walk there.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#1d2530'
+
+# The ground layer as spawned: "grid", "size", "x", "y", "shape".
+defn ground(s): first(scene-tilemaps(scene-file(s "village")))
+
+defn trees(s): scene-find(s "tree")
+
+defn cell-at(s p): world-to-cell(p.0 p.1 CELL ground(s))
+
+# The grid with tree cells marked "tree", for walking.
+defn walk-grid(s):
+  reduce _ get(ground(s) "grid") trees(s):
+    fn(g t):
+      c =: cell-at(s get(t "pos"))
+      tile-set: g c.0 c.1 "tree"
+
+defn init(env): start(env)
+
+defn start(src):
+  s0 =: hash-map("scenes" get(src "scenes") "prefabs" get(src "prefabs"))
+  s =: first(engine-split(scene-spawn(s0 scene-file(s0 "village"))))
+  p =: get(scene-entity(s "walker") "pos")
+  g =: world-to-grid(p.0 p.1 CELL ground(s))
+  place: assoc(s "box" hash-map("x" (g.0 - (FOOT / 2)) "y" (g.1 - (FOOT / 2)) "w" FOOT "h" FOOT) "route" [])
+
+defn scene-edited(s edit):
+  start: assoc(s "scenes" merge(s.scenes get(edit "scenes" {})))
+
+# Put the walker entity where its box's middle is.
+defn place(s):
+  b =: s.box
+  p =: grid-to-world((b.x + (b.w / 2)) (b.y + (b.h / 2)) CELL ground(s))
+  assoc-in: s ["entities" "walker" "pos"] p
+
+#---------------------------------------------------------------------- update
+
+defn update(s in):
+  cond:
+    in.pressed.r: start(s)
+    else: place(follow(click(walk(look(s in) in) in) in))
+
+# Where the mouse is, for the hover outline.
+defn look(s in):
+  m =: in.mouse
+  if (m && m.x): assoc(s "mouse" vector(m.x m.y)) s
+
+# Screen directions in grid space: up the screen is -x -y, right is +x -y.
+defn keys-dir(k):
+  sx =: if((k.right || k.d) 1 0) - if((k.left || k.a) 1 0)
+  sy =: if((k.down || k.s) 1 0) - if((k.up || k.w) 1 0)
+  =>: vector((sx + sy) (sy - sx))
+
+defn step(s d dt):
+  n =: clojure::math/sqrt(((d.0 * d.0) + (d.1 * d.1)))
+  if (n > 0):
+    then:
+      v =: (SPEED * dt) / n
+      assoc: s "box" tilemap-move(s.box (d.0 * v) (d.1 * v) walk-grid(s) 1 BLOCK)
+    else: s
+
+defn walk(s in):
+  d =: keys-dir(in.keys)
+  if ((d.0 != 0) || (d.1 != 0)):
+    then: step(assoc(s "route" []) d in.dt)
+    else: s
+
+# A click on a cell walks there along the cheapest path (scene-path takes
+# the layer's shape from the layer).
+defn click(s in):
+  m =: in.mouse || {}
+  if m.pressed:
+    then:
+      from =: get(scene-entity(s "walker") "pos")
+      route =: scene-path(s "ground" from vector(m.x m.y) {"solid" BLOCK "blocked" map(\(cell-at(s get(_ "pos"))) trees(s))})
+      assoc: s "route" vec(rest(route || []))
+    else: s
+
+# Walk toward the next point of the route (world points), in grid space.
+defn follow(s in):
+  r =: s.route
+  if seq(r):
+    then:
+      b =: s.box
+      g =: world-to-grid(r.0.0 r.0.1 CELL ground(s))
+      d =: vector((g.0 - (b.x + (b.w / 2))) (g.1 - (b.y + (b.h / 2))))
+      far =: clojure::math/sqrt(((d.0 * d.0) + (d.1 * d.1)))
+      if (far < 0.05):
+        then: assoc(s "route" vec(rest(r)))
+        else: step(s d min(in.dt (far / SPEED)))
+    else: s
+
+#------------------------------------------------------------------------ view
+
+defn view(s):
+  concat:
+    scene-draw(s)
+    hover(s)
+    hud(s)
+
+# The diamond under the mouse, outlined.
+defn hover(s):
+  m =: get(s "mouse")
+  when m:
+    c =: cell-at(s m)
+    p =: cell-to-world(c.0 c.1 CELL ground(s))
+    w h =: CELL
+    vector:
+      hash-map("polyline" vector(vector((p.0 + (w / 2)) p.1) vector((p.0 + w) (p.1 + (h / 2))) vector((p.0 + (w / 2)) (p.1 + h)) vector(p.0 (p.1 + (h / 2))))
+        "closed" true "color" "#ffffffaa" "width" 2)
+
+defn hud(s):
+  b =: s.box
+  c =: vector(int(clojure::math/floor((b.x + (b.w / 2)))) int(clojure::math/floor((b.y + (b.h / 2)))))
+  vector:
+    hash-map("text" str("cell " c.0 " " c.1) "x" 12 "y" 12 "color" "#e8e8e8")
+    hash-map("text" "arrows walk, a click goes there, R restarts" "x" 12 "y" (H - 28) "color" "#9aa4b2")

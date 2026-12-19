@@ -280,6 +280,55 @@ fn tilemap_batches_indices_and_regions() {
 }
 
 #[test]
+fn tilemap_isometric_and_staggered_layouts() {
+    // Cells of 32 x 16 (diamonds), tiles 16 x 16 in the sheet: a square
+    // tile drawn 32 wide is 32 high, standing up out of its diamond.
+    let tm = |shape: &str| json!({"tilemap": [[0, 0], [0, 0]], "sheet": "hero", "tile": 16, "size": [32, 16], "x": 100, "y": 50, "shape": shape});
+    let tl = |cmd: Value| quads_of(cmd).into_iter().map(|(p, _)| (p[0], p[2])).collect::<Vec<_>>();
+    // Isometric: (c, r)'s box at x + (c - r) * 16, y + (c + r) * 8, bottom on the box's bottom.
+    assert_eq!(tl(tm("isometric")), vec![
+        ([100.0, 34.0], [132.0, 66.0]),
+        ([116.0, 42.0], [148.0, 74.0]),
+        ([84.0, 42.0], [116.0, 74.0]),
+        ([100.0, 50.0], [132.0, 82.0]),
+    ]);
+    // Staggered: odd rows half a cell right, rows 8 apart.
+    assert_eq!(tl(tm("staggered")), vec![
+        ([100.0, 34.0], [132.0, 66.0]),
+        ([132.0, 34.0], [164.0, 66.0]),
+        ([116.0, 42.0], [148.0, 74.0]),
+        ([148.0, 42.0], [180.0, 74.0]),
+    ]);
+    // Square stays stretched to the cell.
+    assert_eq!(tl(tm("square"))[3], ([132.0, 66.0], [164.0, 82.0]));
+    let mut t = Sheet;
+    let mut b = Builder::new(&mut t);
+    let e = b.command(&tm("hex")).unwrap_err();
+    assert!(e.contains("not square, isometric or staggered"), "{e}");
+    assert_eq!(TileShape::Isometric.bounds([0.0, 0.0], [32.0, 16.0], 3, 2), [-16.0, 0.0, 80.0, 40.0]);
+    assert_eq!(TileShape::Staggered.bounds([0.0, 0.0], [32.0, 16.0], 3, 2), [0.0, 0.0, 112.0, 24.0]);
+}
+
+#[test]
+fn group_y_sort_draws_by_feet() {
+    let mut t = NoTextures;
+    let mut b = Builder::new(&mut t);
+    let kids = json!([
+        {"rect": [0, 30, 1, 1], "color": "#ff0000", "y": 30},
+        {"rect": [0, 10, 1, 1], "color": "#00ff00", "feet": 10},
+        {"group": [{"rect": [0, 0, 1, 1], "color": "#0000ff"}], "y": 20},
+        {"rect": [0, 0, 1, 1], "color": "#ffffff"}
+    ]);
+    b.command(&json!({"group": kids, "y-sort": true})).unwrap();
+    // White (no feet: 0), green (10), blue (20), red (30).
+    let firsts: Vec<f32> = b.batches.iter().flat_map(|bt| bt.verts.chunks(6).map(|q| q[0].color[1] + 2.0 * q[0].color[2] + 4.0 * q[0].color[0])).collect();
+    assert_eq!(firsts, vec![7.0, 1.0, 2.0, 4.0]);
+    let mut b = Builder::new(&mut t);
+    let e = b.command(&json!({"group": [], "y-sort": "yes"})).unwrap_err();
+    assert!(e.contains("y-sort"), "{e}");
+}
+
+#[test]
 fn tilemap_cells_by_col_and_row() {
     let mut t = Sheet;
     let mut b = Builder::new(&mut t);

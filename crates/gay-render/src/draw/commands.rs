@@ -51,6 +51,7 @@ impl<'a> Builder<'a> {
         }
         if let Some(g) = cmd.get("group") {
             let Some(children) = g.items() else { return Err("group needs a list of commands".into()) };
+            let children = y_sorted(cmd, children)?;
             let own = self.group_clip(cmd)?;
             // A group's blend is its children's, unless they name their own.
             let blend = Blend::of(cmd)?;
@@ -94,13 +95,13 @@ impl<'a> Builder<'a> {
                     problem = if self.logical.is_none() || !self.scope.is_empty() {
                         Err(format!("group into {name}: a hosted game's view can't draw into an image"))
                     } else {
-                        let (k, problem) = self.layer_frame(children, size);
+                        let (k, problem) = self.layer_frame(children.iter().copied(), size);
                         self.targets.insert(name, LAYER_TEXTURE + k);
                         problem
                     };
                 }
             } else if layered {
-                problem = self.layer(children);
+                problem = self.layer(children.iter().copied());
             } else {
                 for c in children {
                     if let Err(e) = self.command(c)
@@ -336,4 +337,26 @@ impl<'a> Builder<'a> {
             }
         }
     }
+}
+
+/// A group's children in draw order: as listed, or with `y-sort: true`
+/// sorted by their feet, lowest on screen last, so what stands nearer the
+/// viewer covers what stands behind. A child's feet are its `feet` (a y),
+/// else its `y` (a sprite with `pivot: [0.5, 1]` has its feet there, and a
+/// group its origin); children without either count as y 0. Children with
+/// the same feet keep their order.
+pub(super) fn y_sorted<'v, N: Node<'v>>(cmd: N, children: impl Iterator<Item = N>) -> Result<Vec<N>, String> {
+    let mut out: Vec<N> = children.collect();
+    match cmd.get("y-sort").filter(|v| !v.is_null()) {
+        None => {}
+        Some(v) => match v.as_bool() {
+            Some(false) => {}
+            Some(true) => {
+                let feet = |c: N| c.get("feet").or_else(|| c.get("y")).and_then(N::as_f64).unwrap_or(0.0);
+                out.sort_by(|a, b| feet(*a).total_cmp(&feet(*b)));
+            }
+            None => return Err(format!("group y-sort: {} is not true or false", v.to_json())),
+        },
+    }
+    Ok(out)
 }

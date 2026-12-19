@@ -1,0 +1,25 @@
+# Hamlet tests: run with `gay test examples/games/hamlet`.
+
+s0 =: test-init(1)
+ids =: \(map(\(get(_ "id")) filter(\(contains?(set(["walker" "tree2"]) get(_ "id"))) view(_))))
+cell =: \(cell-at(_ get(scene-entity(_ "walker") "pos")))
+down =: repeat(40 {"keys" {"down" true}})
+up =: repeat(40 {"keys" {"up" true}})
+below =: test-run(s0 down)
+above =: test-run(s0 up)
+# Walk left into the trunk of tree2 (cell 5 6 is a tree): the walker stops.
+left =: test-run(s0 repeat(120 {"keys" {"left" true}}))
+# Click the cell at the bottom of the map: the walker gets there along a path.
+goal =: cell-center(6 9 CELL ground(s0))
+clicked =: test-run(s0 cons({"mouse" {"x" goal.0 "y" goal.1 "pressed" true}} repeat(300 {})))
+
+=>: check(
+  expect("starts on its cell" cell(s0) [5 4])
+  expect("the ground is isometric" get(ground(s0) "shape") "isometric")
+  expect("down the screen is +x +y" ((cell(below).0 > 5) && (cell(below).1 > 4)) true)
+  expect("up the screen is -x -y" ((cell(above).0 < 5) && (cell(above).1 < 4)) true)
+  expect("below a tree, the walker covers it" ids(below) ["tree2" "walker"])
+  expect("above it, the tree covers the walker" ids(s0) ["walker" "tree2"])
+  expect("trees block" contains?(set([[5 6]]) cell(left)) false)
+  expect("a click walks there" cell(clicked) [6 9])
+  expect("the hover outline follows the mouse" count(hover(test-run(s0 [{"mouse" {"x" 400 "y" 200}}]))) 1))

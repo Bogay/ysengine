@@ -9,6 +9,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Isometric and staggered tilemaps, y-sort (#912).** The `tilemap` command and scene tilemap
+  layers take `shape: isometric` (a turned grid of diamonds) or `shape: staggered` (rows of
+  diamonds, odd rows half a cell right); tiles taller than the diamond stand up out of it, drawn
+  back to front. `world-to-cell`, `cell-to-world`, `cell-center`, `tilemap-path`, `tilemap-flow`,
+  `tilemap-path-points` and `scene-path` follow a `"shape"` in their options (a scene layer holds
+  one), and the new `grid-to-world` / `world-to-grid` (square and isometric) and
+  `cell-neighbors` help move things on a diamond map. `tilemap-move`, `tilemap-hit?` and
+  `tilemap-colliders` stay square: on a diamond map they throw, and moving in grid space is the
+  way. A group with `y-sort: true` draws its children by their feet (`feet`, else `y`), and a
+  scene file with `y-sort: true` does the same for its entities' looks within a `z` (a look's
+  `feet` offsets its entity's `pos`). The editor's Tiles tool and LDtk import stay square for now.
 - **Editor: timeline curves (#914, part 2).** The Timeline panel's **Curves** toggle shows the
   picked number track as a graph (one line per item of a list value): drag keys in time and value,
   drag the selected key's `in`/`out` handles (the other turns to stay in line; alt moves one alone),

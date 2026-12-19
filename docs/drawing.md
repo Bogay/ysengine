@@ -156,10 +156,52 @@ batch, which is much cheaper than a sprite per cell:
   0 (none), 1 (in X), 2 (in Y) or 3 (both), the same bits as LDtk's `f`.
 - `filter: linear` (or `nearest`) samples the sheet smoothly or not, as for a
   sprite; the default is the game's `config` filter.
+- `shape: isometric` lays the cells out as diamonds, `size` wide and high
+  (`[64, 32]` for the usual 2:1 diamond): cell `(c, r)`'s box is at
+  `x + (c - r) * w/2`, `y + (c + r) * h/2`, so columns run down-right and rows
+  down-left from cell `[0 0]` at the top. `shape: staggered` lays diamonds in
+  rows `h/2` apart with odd rows half a cell to the right (a rectangular map
+  of diamonds). On both, a tile keeps its image's aspect at the cell's width
+  and stands on the cell's bottom, so a tile taller than the diamond (a wall,
+  a block, a tree) rises out of it, and cells are drawn back to front. The
+  default is `shape: square`.
+
+```yaml
+- tilemap: [[0, 0, 1], [0, 2, 0]]
+  sheet: iso-tiles   # 32x32 tiles: a 32x16 diamond at the bottom, room above
+  tile: 32
+  size: [32, 16]
+  shape: isometric
+  x: 160
+  y: 40
+```
+
 - The [tilemap](prelude/tilemap.md) prelude module parses text grids into
-  rows, builds this command with `tilemap-view`, and does tile collision and A*
+  rows, builds this command with `tilemap-view`, converts between world points
+  and cells for every shape, and does tile collision and A*
   pathfinding. The [terrain](prelude/terrain.md) module picks edge and
   corner tiles for terrains (autotiling) from a tileset file.
+
+## Y-sorting
+
+`y-sort: true` on a group draws its children sorted by their feet, lowest on
+the screen last, so a character walking below a tree covers it and one walking
+above it is covered. A child's feet are its `feet` if it has one, else its `y`:
+give sprites `pivot: [0.5, 1]` so `y` is where they stand, and a group (a
+character made of several commands) its position. Children with the same feet
+keep their order; a child with neither counts as `y` 0. The sort runs every
+frame, and only among the group's own children.
+
+```yaml
+- group:
+  - {sprite: tree, x: 120, y: 90, pivot: [0.5, 1]}
+  - {sprite: hero, x:: s.x, y:: s.y, pivot: [0.5, 1]}
+  - {group: [{sprite: cart}, {sprite: wheel, x: 4, y: 20}], x: 60, y: 70, feet: 94}
+  y-sort: true
+```
+
+Scene files have their own switch: `y-sort: true` at the top of a scene file
+sorts its entities' looks the same way (see [scene](prelude/scene.md)).
 
 ## Text and fonts
 
