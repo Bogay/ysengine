@@ -9,6 +9,8 @@
 //     the game finds it, and it is still there after a reload;
 //   - Draw paints pixel art, Save puts it in play/assets/ (PNG and
 //     .pixel.yaml) and the running game draws it at once.
+//   - Sound makes an effect, Save keeps it in play/data/sfx.yaml and the
+//     game, opened again, reads it in env.data.
 // Needs web/engine/pkg (scripts/build-web.sh).
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -96,7 +98,7 @@ try {
 
   // Draw: a game that draws sprite1, then a picture of that name saved.
   const drawCode = ['!ys-0', 'defn config()::', '  title: Draw check', '  width: 320', '  height: 240', "  background: '#1d2b53'",
-    'defn init(env): hash-map()', 'defn update(s in): s', 'defn view(s)::', '- sprite: sprite1', '  x: 100', '  y: 60', '  w: 128', '  h: 128', ''].join('\n');
+    'defn init(env): hash-map("sfx" vec(sort(keys(get-in(env ["data" "sfx"] {})))))', 'defn update(s in): s', 'defn view(s)::', '- sprite: sprite1', '  x: 100', '  y: 60', '  w: 128', '  h: 128', ''].join('\n');
   await p.close();
   await q.close();   // one page at a time from here: a third renderer may not start
   const link = deflateRawSync(Buffer.from(drawCode)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -133,6 +135,21 @@ try {
   check('the PNG and the picture are kept', kept.every(Boolean), String(kept));
   const after = await reddish();
   check('and the game draws it at once', before === 0 && after > 100, `${before} -> ${after}`);
+
+  // Sound: an effect made from a preset and saved to data/sfx.yaml, which
+  // the game (opened again) finds in env.data.
+  await d.mouse.click(752, 22);   // Sound
+  await d.waitForTimeout(800);
+  check('Sound shows the sound effect editor', (await get(d, 'sound')) != null && (await get(d, 'draw')) == null);
+  await d.mouse.click(229, 107);  // New: coin
+  await d.waitForTimeout(500);
+  await d.mouse.click(173, 67);   // Save
+  await d.waitForTimeout(2500);
+  check('Save says where it went', /^saved data\/sfx\.yaml/.test(await get(d, 'note')), await get(d, 'note'));
+  const yaml = await d.evaluate(() => window.game.folder.project.overlay()['play/data/sfx.yaml'] ?? '');
+  check('the effects are kept as numbers', /^coin1:\n\s+arp: /m.test(yaml), yaml.slice(0, 200));
+  const heard = await d.evaluate(async () => (await window.game.hosts.games.get('play').game.ys.eval('!ys-0\n=>: get(engine-get-state() "sfx")\n')).data);
+  check('and the game finds them in env.data', JSON.stringify(heard) === '["coin1"]', JSON.stringify(heard));
   check('no uncaught page errors', errors.length === 0, errors.join('; '));
 } finally {
   await browser.close();

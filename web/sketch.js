@@ -80,6 +80,14 @@ game.hostFileUrls = (url) => {
   return out;
 };
 
+// And its text files (data/sfx.yaml from Sound): env.data reads them.
+game.hostOverlay = (url) => {
+  if (url.href !== playUrl.href) return null;
+  const out = {};
+  for (const [p, t] of Object.entries(project.overlay())) if (p.startsWith('play/')) out[p.slice('play/'.length)] = t;
+  return out;
+};
+
 // Share: the code into the address, and the link onto the clipboard.
 game.onToHost = async (msg) => {
   if (msg?.sketch !== 'share' || typeof msg.code !== 'string') return;

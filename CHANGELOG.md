@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Sound effects in the sketch and the editor (studio PR 11).** A new built-in plugin, `sfx`
+  (`requires: [sfx, synth]`, [docs/plugins/sfx.md](docs/plugins/sfx.md)): a game keeps its sound
+  effects as numbers in `data/sfx.yaml` and makes them into sounds with `sfx-sounds(env)`, and
+  `sfx-editor` is a ui widget that makes and tunes them (presets, sliders, mutate, a waveform), grown
+  out of sfxlab. The sketch's **Sound** and the editor's new **Sound effects** tool use it. In the
+  browser the sketch's game now also sees its text files (`data/sfx.yaml`).
+
 - **Pixel art in the sketch and the editor (studio PR 10).** A new built-in plugin, `pixel`
   (`requires: [pixel]`, [docs/plugins/pixel.md](docs/plugins/pixel.md)): a pixel art editor as a ui
   widget (Pen, Erase, Fill, Pick, a 16-colour palette, frames with a preview, undo) that saves PNG

@@ -1,0 +1,80 @@
+!ys-0
+
+# ---- sound-fx: sound effects for the game's data/sfx.yaml ----
+# docs/editor.md, "Sound effects". The sfx plugin's editor (plugins/sfx/,
+# the one the sketch's Sound uses) where the view was: the game above, the
+# effects below. Save writes them, as numbers, to data/sfx.yaml; a game
+# makes them into sounds with sfx-sounds(env) in init and plays one by
+# name. Undo and redo (ctrl+z, the toolbar's) take back its changes.
+#
+# State (s.tools.sound-fx): "doc" (the effects, sfx-new's), "past" and
+# "future" (earlier and undone effects maps), "read" (asked for the file)
+# and "msg".
+
+SX-FILE =: "data/sfx.yaml"
+SX-ID =: "sx-sfx"
+SX-HEADER =: "Sound effects (the sfx plugin): make them into sounds with sfx-sounds(env)\nin init, then play one by name: {\"sound\" \"coin1\"}"
+
+defn sx-state(s): get-in(s ["tools" "sound-fx"] {})
+defn sx-set(s st): assoc-in(s ["tools" "sound-fx"] st)
+defn sx-doc(s): get(sx-state(s) "doc") || sfx-new({})
+
+# The view splits: the game above, the effects below.
+defn ed-sound-fx-layout(s lay):
+  r =: lay.view
+  gh =: max(100 int((r.3 * 0.3)))
+  =>: merge(lay hash-map("view" vector(r.0 r.1 r.2 gh) "sound-fx" vector(r.0 (r.1 + gh) r.2 (r.3 - gh))))
+
+defn ed-sound-fx-panel(ui s r):
+  st =: sx-state(s)
+  p =: get(ed-lay(s) "sound-fx")
+  ui =: ui-draw(ui hash-map("rect" p "color" "#14161f"))
+  ui =: sfx-editor(ui SX-ID ui-inset(p 8) sx-doc(s))
+  ui =: ui-panel(ui "sx-panel" r "Sound effects")
+  b =: ui-inset(ui-body(ui "sx-panel") 10)
+  x =: b.0
+  w =: b.2
+  ui =: ui-label(ui SX-FILE x (b.1 + 4) {"color" "dim"})
+  y =: b.1 + 30
+  ui =: ui-button(ui "sx-save" vector(x y w 30) "Save" if(get(st "loaded") {} {"disabled" true}))
+  y =: y + 40
+  ui =: if(get(st "msg") ui-label(ui get(st "msg") x y {"color" "dim"}) ui)
+  =>: ui-label(ui "sfx-sounds(env) in init makes them sounds" x (y + 30) {"color" "dim"})
+
+defn ed-sound-fx-edits(s ui in lay):
+  st =: sx-state(s)
+  old =: sx-doc(s)
+  # Only a change: the editor's undo (take-back) ran before this update's
+  # edits, and the widget's value is the effects from before it.
+  changed =: ui-changed?(ui SX-ID)
+  doc =: if(changed ui-value(ui SX-ID) old)
+  st =: assoc(st "doc" doc)
+  st =: if((changed && (get(doc "sounds") != get(old "sounds")))
+    merge(st hash-map("past" vec(take-last(50 conj(get(st "past" []) get(old "sounds")))) "future" vector() "msg" nil))
+    st)
+  read =: fs-answer(in "sx-read")
+  cond:
+    not(get(st "read")): vector(sx-set(s assoc(st "read" true)) vector(fs-read("sx-read" SX-FILE "yaml")))
+    read:
+      ok =: fs-ok?(in "sx-read")
+      doc =: if(ok sfx-new(get(read "data")) sfx-new({}))
+      msg =: if(ok nil str("no " SX-FILE " yet - New makes one"))
+      =>: vector(sx-set(s merge(st hash-map("doc" doc "loaded" true "msg" msg "past" vector() "future" vector()))) [])
+    ui-clicked?(ui "sx-save"):
+      vector(sx-set(s assoc(st "msg" "saving...")) vector(fs-write-yaml("sx-save" SX-FILE sfx-data(doc) SX-HEADER)))
+    fs-ok?(in "sx-save"): vector(sx-set(s assoc(st "msg" str("saved " SX-FILE))) [])
+    fs-error(in "sx-save"): vector(sx-set(s assoc(st "msg" str("not saved - " fs-error(in "sx-save")))) [])
+    else: vector(sx-set(s st) [])
+
+# Undo and redo: the effects as they were before each change.
+defn ed-sound-fx-take-back(s redo):
+  st =: sx-state(s)
+  from =: if(redo get(st "future" []) get(st "past" []))
+  when seq(from):
+    doc =: sx-doc(s)
+    back =: peek(from)
+    to =: if(redo "past" "future")
+    names =: keys(back)
+    name =: if(contains?(back get(doc "name")) get(doc "name") first(sort(names)))
+    doc =: merge(doc hash-map("sounds" back "name" name "v" (get(doc "v" 0) + 1)))
+    =>: sx-set(s merge(st hash-map("doc" doc if(redo "future" "past") pop(from) to conj(get(st to []) get(sx-doc(s) "sounds")))))
