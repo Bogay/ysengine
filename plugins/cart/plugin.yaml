@@ -3,7 +3,7 @@
 # A game turns it on with `requires: [cart]`.
 name: cart
 version: "0.1.0"
-engine: "0.4"
+engine: "0.5"
 kind: ys
 prefix: cart
 description: Play cartridges - the http effect that loads one from a URL, its cart.yaml, and its scene with every name turned into the pack's own address, ready for scene-spawn.

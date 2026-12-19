@@ -9,6 +9,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+## 0.5.0 (2026-12-19)
+
 - **Portals example** (`examples/games/portals`, from SSStand's #917). A 10-level first-person
   portal puzzle built from scene files: see-through portals, momentum through the pair, cubes,
   buttons, doors, moving platforms, turrets and hazards. Its objects are entity scripts

@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 description = "The repo's own checks as a Rust program: `cargo xtask check` (build, tests, lints, e2e; logs in out/check/) and `cargo xtask file-sizes`. The justfile calls it (just check). Only the standard library, so it builds in seconds."
 license = "MIT"

@@ -2,7 +2,7 @@
 # into the binary with the rest of the editor.
 name: cartridge
 version: "1.0"
-engine: "0.4"
+engine: "0.5"
 kind: ys
 prefix: [cart, ed-cartridge]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that exports the open scene and what it uses as one cartridge file (docs/cartridges.md).

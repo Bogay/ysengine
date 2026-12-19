@@ -81,14 +81,14 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "gay-extra"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "gay-plugin",
 ]
 
 [[package]]
 name = "gay-plugin"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "gay-ys",
  "serde_json",
@@ -96,7 +96,7 @@ dependencies = [
 
 [[package]]
 name = "gay-search-web"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "gay-ys-host",
  "serde_json",
@@ -105,7 +105,7 @@ dependencies = [
 
 [[package]]
 name = "gay-ys"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "imbl",
  "indexmap",
@@ -119,7 +119,7 @@ dependencies = [
 
 [[package]]
 name = "gay-ys-front"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "regex",
  "thiserror",
@@ -127,7 +127,7 @@ dependencies = [
 
 [[package]]
 name = "gay-ys-host"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "gay-extra",
  "gay-plugin",
