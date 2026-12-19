@@ -20,6 +20,9 @@ client.
 | fade between screens | `scene-fade-to`, `scene-fade-pop` | [scene](scene.md) |
 | keep a state machine (idle, run, jump) as data | `fsm-new`, `fsm-send`, `fsm-tick`, `fsm-in?` | [fsm](fsm.md) |
 | queue named events and handle them in one place | `emit`, `events-run` | [events](events.md) |
+| give an entity a script with props and hooks | `defscript`, `scripts-step`, `scripts-draw` | [script](script.md) |
+| let entities hear each other's events (a door and its lamps) | `listens`, `scripts-deliver`, `listen` | [script](script.md#events-between-entities) |
+| write `update` as named stages | `tick-stages`, `tick-run`, `tick-after` | [script](script.md#the-tick-pipeline) |
 | run steps that wait across ticks (a cutscene, "wait 2 s, then...") | `task-seq`, `task-wait`, `task-run`, `tasks-step` | [task](task.md) |
 | count down, repeat, or limit how often something happens | `timer-start`, `timer-every`, `timers-tick`, `cooldown-try` | [timer](timer.md) |
 | allow a jump a few ticks after leaving a ledge (coyote time) | `grace-tick`, `grace?` | [timer](timer.md) |
@@ -157,7 +160,7 @@ client.
 [fmt](fmt.md) · [collide](collide.md) · [geom](geom.md) · [curve](curve.md) · [rng](rng.md) ·
 [noise](noise.md) · [move](move.md) · [input](input.md) · [pick](pick.md) ·
 [physics](physics.md) · [timer](timer.md) · [events](events.md) · [fsm](fsm.md) ·
-[scene](scene.md) · [ik](ik.md) · [color](color.md) · [particle](particle.md) ·
+[scene](scene.md) · [script](script.md) · [ik](ik.md) · [color](color.md) · [particle](particle.md) ·
 [particle-file](particle-file.md) · [juice](juice.md) · [grid](grid.md) ·
 [tilemap](tilemap.md) (and path) · [terrain](terrain.md) · [3d](3d.md) ·
 [sprite](sprite.md) · [timeline](timeline.md) · [camera](camera.md) · [tween](tween.md) ·

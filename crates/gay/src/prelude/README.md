@@ -9,8 +9,8 @@ from a module with a lower number. User docs live in `docs/prelude/<name>.md`.
 `90-shader.ys` holds `defshader`. Numbers 10–80 are free for new modules.
 Conventions:
 
-- **Pure functions only.** No clock, no I/O, no atoms (except `defshader`'s
-  load-time registry). Anything that changes over time takes and returns the
+- **Pure functions only.** No clock, no I/O, no atoms (except the load-time
+  registries of `defshader` and `defscript`). Anything that changes over time takes and returns the
   state, like `roll` does with `seed`.
 - **Everything shares one namespace with `main.ys`.** A game that defines a
   function with the same name replaces the prelude's, including for prelude

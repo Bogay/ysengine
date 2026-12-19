@@ -37,6 +37,8 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use gay_ys::value::Value;
 
+mod defscript;
+
 /// The path the prelude goes by in answers (its text is `prelude`'s answer).
 pub const PRELUDE_FILE: &str = "prelude.ys";
 
@@ -439,6 +441,7 @@ impl Walker<'_> {
             "let*" | "loop*" => return self.let_form(f),
             "fn*" => return self.fn_form(f),
             "try" => return self.try_form(f),
+            "defscript" => return self.defscript(f),
             _ => {}
         }
         if MACROS.contains(&name.as_str()) {
