@@ -53,7 +53,9 @@ events:
 A timeline track writes one `path` of the entity: `pos`, `rot`, `scale`,
 `look.<field>` or `props.<field>`. Numbers and number lists interpolate,
 colours blend, everything else steps. A key's `ease` shapes the segment that
-ends at it (any [ease](prelude/ease.md) curve, or `step`). A `look.anim`
+ends at it (any [ease](prelude/ease.md) curve, or `step`); `in` and `out`
+handles (`[dt, dv]`) on number keys make the segment a Bézier curve
+instead, for overshoots and hand-shaped motion. A `look.anim`
 track can start a frame clip, so one timeline can switch a sprite from
 `idle` to `run` and move it at the same time. The [timeline](prelude/timeline.md)
 page has the full format.
@@ -125,6 +127,10 @@ timeline clip opens the panel on that clip; **New** makes one.
 - Click a key to drag it in time, give it an ease, or delete it (its
   **Del** button, or the delete key while the key is selected). **+ Event**
   adds an event at the playhead.
+- **Curves** shows a number track as a graph: drag keys up and down, and
+  drag the selected key's handles to bend the motion (an overshoot, a slow
+  start) beyond what an ease gives. **Smooth** and **Corner** set or drop a
+  key's handles.
 - **Save** writes `animations/<name>.yaml`; to make an entity play the clip,
   give it `anim: {clip: <name>}` (Rec does that for you).
 
@@ -178,7 +184,6 @@ makes or changes one and writes it ([editor](editor.md#commands-for-agents-and-s
 
 ## Not yet
 
-- No curve editor with Bézier handles: eases cover most needs.
 - No blending between clips, and one clip per entity at a time.
 - No skeletal animation.
 - Clips don't move physics bodies: animating `pos` of an entity with a body

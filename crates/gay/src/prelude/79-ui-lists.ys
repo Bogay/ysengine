@@ -917,11 +917,11 @@ defn ui-impl-lists-chord?(combo):
   boolean: some(\(contains?(ms _1)) ["ctrl" "alt" "meta" "mod"])
 
 # The actions of table whose combos were pressed (or auto-repeated) in this
-# input, as {"undo" true}. While a text widget (kind "text") of ui has the
-# focus, combos without ctrl, alt or meta are left to it, so backspace and
+# input, as {"undo" true}. While a text field or area of ui has the focus
+# (ui-typing?), combos without ctrl, alt or meta are left to it, so backspace and
 # letters still type. ui may be nil.
 defn ui-shortcuts(ui in table):
-  typing =: ui && (ui-impl-focus-kind(ui) == "text")
+  typing =: ui && ui-typing?(ui)
   into {}:
     for [a combos] table :when ui-impl-lists-any-on?(in combos typing):
       vector: a true

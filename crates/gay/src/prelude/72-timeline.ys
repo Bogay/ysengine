@@ -73,6 +73,7 @@ defn tl-impl-value(track t):
     empty?(ks): nil
     nil?(before): get(first(ks) "v")
     nil?(after): get(before "v")
+    tl-impl-curve?(before after): tl-impl-curve-value(before after t)
     else:
       t0 =: get(before "t" 0)
       span =: get(after "t" 0) - t0
@@ -80,6 +81,74 @@ defn tl-impl-value(track t):
       kind =: get(after "ease") || "linear"
       k =: if((kind == "step") 0 ease(kind ((t - t0) / span)))
       if zero?(k): get(before "v") tl-impl-mix(get(before "v") get(after "v") k)
+
+# ---- curves: keys with "in" and "out" handles
+# A key may have handles, as the nodes of a path do: "out" [dt dv] shapes
+# the segment after it and "in" [dt dv] the one before it, relative to the
+# key (dt in clip time, dv in the value's units; for a list value dv is a
+# list as long, one curve per item). A segment between two number keys (or
+# two number lists as long) with a handle at either end is a cubic Bezier
+# in time and value: a missing handle is a third of the straight line, so
+# with none the segment is linear. Handles reach at most to the other key
+# in time, so the curve never turns back on itself; the curve wins over the
+# key's ease.
+
+# Two values a curve can join: numbers, or number lists as long.
+defn tl-impl-curvable?(a b):
+  (number?(a) && number?(b)) || (tl-impl-nums?(a) && tl-impl-nums?(b) && (count(a) == count(b)))
+
+# A handle's dv fits value v: a number for a number, a list as long for a list.
+defn tl-impl-dv-fits?(dv v):
+  (number?(v) && number?(dv)) || (tl-impl-nums?(v) && tl-impl-nums?(dv) && (count(v) == count(dv)))
+
+defn tl-impl-handle?(h):
+  sequential?(h) && (count(h) == 2) && number?(first(h))
+
+# Is the segment from key a to key b a curve? Only handles that fit the
+# values count (tl-check reports the others).
+defn tl-impl-curve?(a b):
+  ha =: get(a "out")
+  hb =: get(b "in")
+  va =: get(a "v")
+  vb =: get(b "v")
+  ok =: \(tl-impl-handle?(_) && tl-impl-dv-fits?(second(_) va))
+  =>: (some?(ha) || some?(hb)) && tl-impl-curvable?(va vb) && ((nil?(ha) || ok(ha)) && (nil?(hb) || ok(hb)))
+
+defn tl-impl-bez(p0 p1 p2 p3 u):
+  w =: 1 - u
+  =>: ((w * w * w * p0) + (3 * w * w * u * p1)) + ((3 * w * u * u * p2) + (u * u * u * p3))
+
+# u (0..1) where the time Bezier 0, x1, x2, span reaches x: halving, as x1
+# and x2 lie in 0..span so time only grows along the curve.
+defn tl-impl-solve-u(x1 x2 span x):
+  loop [lo 0.0 hi 1.0 i 0]:
+    mid =: (lo + hi) * 0.5
+    cond:
+      (i >= 40): mid
+      (tl-impl-bez(0 x1 x2 span mid) < x): recur(mid hi (i + 1))
+      else: recur(lo mid (i + 1))
+
+# The control values of a segment: [a-out b-in] as value offsets, the
+# missing ones a third of the way along the straight line.
+defn tl-impl-dv(h d sign):
+  if h: second(h) (sign * d)
+
+defn tl-impl-curve-value(a b t):
+  t0 =: get(a "t" 0)
+  span =: get(b "t" 0) - t0
+  ha =: get(a "out")
+  hb =: get(b "in")
+  x1 =: if(ha clamp(first(ha) 0 span) (span / 3))
+  x2 =: span + if(hb clamp(first(hb) (- span) 0) ((- span) / 3))
+  u =: tl-impl-solve-u(x1 x2 span (t - t0))
+  va =: get(a "v")
+  vb =: get(b "v")
+  one =: fn([p0 p3 da db] tl-impl-bez(p0 (p0 + tl-impl-dv(da ((p3 - p0) / 3) 1)) (p3 + tl-impl-dv(db ((p3 - p0) / 3) -1)) p3 u))
+  if number?(va):
+    then: one(va vb ha hb)
+    else:
+      pick =: \(when(_1 vector(first(_1) nth(second(_1) _2))))
+      mapv: \(one(nth(va _) nth(vb _) pick(ha _) pick(hb _))) range(count(va))
 
 # {path value} for every track of the clip at time t. Tracks without keys
 # are left out.
@@ -245,7 +314,26 @@ defn tl-impl-check-track(i tr):
             str(where " (" path ") add must be true or false")
           when (contains?(tr "target") && not(string?(get(tr "target")) && seq(get(tr "target")))):
             str(where " (" path ") target must be an entity id or a prefab child's name")
+          when sequential?(ks):
+            first: keep(\(tl-impl-check-handles(where path _)) filter(map? ks))
     else: vector(str(where " must be a map with path and keys"))
+
+# What is wrong with a key's "in" and "out" handles, or nil.
+defn tl-impl-check-handles(where path k):
+  v =: get(k "v")
+  at =: str(where " (" path ") key at t " get(k "t"))
+  cond:
+    not(contains?(k "in") || contains?(k "out")): nil
+    not(number?(v) || tl-impl-nums?(v)): str(at " has handles but only numbers and number lists curve")
+    else: tl-impl-check-handle(at k "in" -1) || tl-impl-check-handle(at k "out" 1)
+
+# Handle name ("in": sign -1, dt 0 or less; "out": sign 1) of key k, if bad.
+defn tl-impl-check-handle(at k name sign):
+  h =: get(k name)
+  v =: get(k "v")
+  ok =: tl-impl-handle?(h) && ((first(h) * sign) >= 0) && tl-impl-dv-fits?(second(h) v)
+  when (contains?(k name) && not(ok)):
+    str: at " " name " must be [dt, dv] with dt " if((sign < 0) "0 or less" "0 or more") " and dv " if(number?(v) "a number" "a list as long as v")
 
 # An event may also play an effect at its entity (scene-animate): vfx is
 # the name of a file in vfx/, or {name, at: [dx dy], params: {...}, z,

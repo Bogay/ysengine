@@ -133,7 +133,8 @@ act =: ui-shortcuts(ui in keys)        # {"undo" true} when ctrl+z was pressed
   `copy`, `paste`, `duplicate` (mod+d), `select-all`, `save` (mod+s), `delete`
   (delete) and `cancel` (escape).
 - `ui-shortcuts(ui in table)` returns the actions whose combos were pressed (or
-  auto-repeated) in this input. While a text field has the focus, combos
+  auto-repeated) in this input. While a text field or area has the focus
+  (`ui-typing?`), combos
   without ctrl, alt, meta or mod are left to it, so delete and plain letters
   still type. `ui` may be nil.
 - `ui-shortcut-text(table action)` is the first combo as menu text, such as

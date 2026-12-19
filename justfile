@@ -86,6 +86,11 @@ perf *args: build
 net-physics *args:
     scripts/net-physics.sh {{args}}
 
+# Every game and app of gay-engine-examples against this engine (test, lint, a headless shot)
+examples-check *args: (build)
+    cargo build --release -p gay-server
+    scripts/examples-check.py {{args}}
+
 # About an hour: games and the relay keep running and their memory stays flat
 soak *args:
     scripts/soak.py {{args}}

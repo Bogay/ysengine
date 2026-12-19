@@ -146,7 +146,8 @@ jobs:
         if: runner.os == 'Linux'
         run: just notices-check
       - name: cargo build --release --locked
-        run: cargo build --release --locked
+        # gay-server only for Linux, where server apps and the Website workflow run.
+        run: cargo build --release --locked -p gay-engine ${{ runner.os == 'Linux' && '-p gay-server' || '' }}
       - name: Check the version
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -167,6 +168,18 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then 7z a -bd "$NAME.zip" "$NAME" >/dev/null; else tar czf "$NAME.tar.gz" "$NAME"; fi
           rm -rf "$NAME"
           ls -l
+      # gay-server on its own, for hosting server apps (docs/commands.md) and for the
+      # Website workflow, which takes it from here instead of building it. Linux only.
+      - name: Package gay-server
+        if: runner.os == 'Linux'
+        env:
+          NAME: gay-server-${{ needs.plan.outputs.version }}-${{ matrix.target }}
+        run: |
+          mkdir -p "dist/$NAME"
+          cp target/release/gay-server README.md CHANGELOG.md LICENSE "dist/$NAME/"
+          cp -r licenses "dist/$NAME/"
+          tar czf "dist/$NAME.tar.gz" -C dist "$NAME"
+          rm -rf "dist/$NAME"
       - name: SBOM of the engine (CycloneDX)
         if: runner.os == 'Linux'
         env:
@@ -256,7 +269,8 @@ jobs:
           Downloads: the engine for Linux (x86_64), macOS (Apple silicon) and Windows (x86_64), each with
           the example games, and the browser REPL bundle (\`-web\`, as web/build-artifact.sh makes it; its server
           must send the COOP/COEP headers that web/serve.py sends), and the browser wasm packages
-          (\`-web-pkg-\`, which \`gay bundle --web\` downloads and checks by itself). Checksums are in SHA256SUMS.
+          (\`-web-pkg-\`, which \`gay bundle --web\` downloads and checks by itself). \`gay-server-\` is the server
+          for server apps, for Linux (x86_64). Checksums are in SHA256SUMS.
           \`gay-engine-$VERSION.cdx.json\` and \`-web.cdx.json\` are CycloneDX SBOMs of what the engine and the browser
           module are built from.
           EOF
