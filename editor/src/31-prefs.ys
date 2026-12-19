@@ -73,7 +73,7 @@ defn ed-prefs-items(prefs):
     ed-prefs-item("Zoom out" ed-ui-zoom-step(z -1) z)
     ed-prefs-item("Actual size" 1 z)
     "-"
-    hash-map("label" "Light theme" "hint" if((get(prefs "theme") == "light") "on" "off"))
+    hash-map("label" "Light theme" "hint" get({"light" "on" "rainbow" "rainbow"} get(prefs "theme") "off"))
     hash-map("label" "High contrast" "hint" if(get(prefs "contrast") "on" "off"))
     "-"
     hash-map("label" "CJK font" "hint" get(ED-CJK-NAMES ed-cjk(prefs)))
@@ -151,3 +151,23 @@ defn ed-notices-take(s ui):
     not(get(s "notices-open")): s
     ((ui-modal-choice(ui "notices") == 0) || ui-cancelled?(ui "notices")): dissoc(s "notices-open" "notices")
     else: assoc(s "notices" ui-value(ui "notices/credits" get(s "notices")))
+
+# ---- the rainbow theme (an easter egg)
+# Typing "rainbow" while the palette menu is open switches to the rainbow
+# theme (26-ui.ys), or back to dark from it. The letters go nowhere else:
+# the menu has the keyboard. Returns [s effects]; the prefs save as usual.
+ED-RAINBOW-WORD =: "rainbow"
+
+defn ed-rainbow-keys(s ui in):
+  if ui-menu-open?(ui "prefs-menu"):
+    then:
+      typed =: str(get(s "rainbow-keys" "") clojure::string/lower-case(typed-text(in)))
+      n =: count(ED-RAINBOW-WORD)
+      typed =: if((count(typed) > n) subs(typed (count(typed) - n)) typed)
+      if (typed == ED-RAINBOW-WORD):
+        then:
+          on =: (get(ed-prefs(s) "theme") != "rainbow")
+          p =: if(on assoc(ed-prefs(s) "theme" "rainbow") dissoc(ed-prefs(s) "theme"))
+          =>: vector(merge(s {"prefs" p "rainbow-keys" "" "msg" if(on "rainbow theme - type it again to leave" "dark theme")}) [{"update-again" true}])
+        else: vector(assoc(s "rainbow-keys" typed) [])
+    else: vector(if(get(s "rainbow-keys") dissoc(s "rainbow-keys") s) [])

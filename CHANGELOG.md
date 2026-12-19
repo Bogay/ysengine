@@ -9,6 +9,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- The editor has a hidden colour theme. (Hint: it lives in the palette menu, and you have to ask for it by name.)
 - **Editor: icon toolbar, panels that fold, pin, lock and resize, a light theme.** The toolbar is
   icon buttons with tooltips (Lucide icons, ISC, in the notices), one per tool in place of the Tool
   menu, plus the 3D gizmo's modes in a 3D scene; an editor plugin names its icon in `plugin.yaml`
