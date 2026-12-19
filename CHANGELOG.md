@@ -9,6 +9,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+## 0.5.0 (2026-12-19)
+
 - **Gantry example (#905, part 3).** `examples/games/gantry`: a small platformer level built only
   with the scene editor's commands, whose lift, crawler and drone ride paths drawn with the Path
   tool (`props: {track, speed}`, `scene-curve`, `curve-nearest` for the start). `demo.jsonl` plays
@@ -26,7 +28,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   entity's own space. `scene-curve(s id)` bakes it in world space (pos, rot, scale and parents
   applied) for `curve-at`, `curve-length` and `path-follow`; the new `curve-nearest(curve [x y])`
   gives the closest point and its distance along. `scene-file` names an entity with a wrong path
-  (`scene-curve-check`). The editor's Path tool comes next.
+  (`scene-curve-check`). The editor's Path tool draws them.
 - **Portals example** (`examples/games/portals`, from SSStand's #917). A 10-level first-person
   portal puzzle built from scene files: see-through portals, momentum through the pair, cubes,
   buttons, doors, moving platforms, turrets and hazards. Its objects are entity scripts

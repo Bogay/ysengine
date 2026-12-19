@@ -114,9 +114,9 @@ const fn start_only(k: Key) -> Key {
 pub const KEYS: &[Key] = &[
     key("title", Type::Text, "0.1.0", "the window title; online, players of the same title meet"),
     key("about", Type::Text, "0.4.0", "a sentence or two on the game, for game lists (the browser studio's)"),
-    key("id", Type::Text, UNRELEASED, "<domain>/<name>, such as bogay.dev/farm: the game's full name, which signs its game package; app-id is made from it"),
-    key("version", Type::Text, UNRELEASED, "the game's own version, such as 1.2.0, for game packages"),
-    key("app-id", Type::Text, UNRELEASED, "a reverse-DNS name like dev.example.farm: the system's name for the game, which its notifications come from"),
+    key("id", Type::Text, "0.5.0", "<domain>/<name>, such as bogay.dev/farm: the game's full name, which signs its game package; app-id is made from it"),
+    key("version", Type::Text, "0.5.0", "the game's own version, such as 1.2.0, for game packages"),
+    key("app-id", Type::Text, "0.5.0", "a reverse-DNS name like dev.example.farm: the system's name for the game, which its notifications come from"),
     key("width", Type::Whole, "0.1.0", "logical canvas width (800)"),
     key("height", Type::Whole, "0.1.0", "logical canvas height (600)"),
     key("tick-rate", Type::Whole, "0.1.0", "updates per second (60); 0 is turn-based"),
