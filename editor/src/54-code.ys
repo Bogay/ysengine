@@ -19,7 +19,7 @@
 # format asked for, with the text and cursor then). Problems, completions,
 # hints and going to definitions are in 55-code-intel.ys.
 
-CODE-OPTS =:: {font: mono, size: 14, line-numbers: true}
+CODE-OPTS =:: {font: mono, size: 14, line-numbers: true, comment: "#", brackets: true}
 
 # The view keeps the top 40%; the code gets the rest.
 defn ed-code-layout(s lay):
@@ -210,7 +210,8 @@ defn ed-code-area(ui st r):
       r0 =: ed-code-area-rect(st r)
       ar =: vector(r0.0 r0.1 r0.2 (r0.3 - ED-CI-STRIP))
       ui =: ed-code-apply-goto(ui st ar)
-      opts =: if(ed-ci-prelude?(st) assoc(CODE-OPTS "read-only" true) CODE-OPTS)
+      opts =: if(ed-code-yarn-file?(st) assoc(CODE-OPTS "comment" "//") CODE-OPTS)
+      opts =: if(ed-ci-prelude?(st) assoc(opts "read-only" true) opts)
       ui =: ui-text-area(ui ed-code-text-id(st) ar get(st "text" "") opts)
       ui =: ed-ci-markers(ui st ar)
       ui =: ed-dbg-markers(ui st ar)
