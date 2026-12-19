@@ -132,22 +132,54 @@ impl Steps {
 }
 
 /// The checks that failed (a long log's tail may not show them), then the log's last 20
-/// lines. Cargo names a failing test as `test NAME ... FAILED` and says where it panicked;
+/// lines. Cargo names a failing test as `test NAME ... FAILED`, says where it panicked and
+/// starts a compile error with `error[E`; a test binary that crashed (a signal, a stack
+/// overflow) shows as `process didn't exit successfully`. CI colours cargo's output
+/// (CARGO_TERM_COLOR), so the lines are matched without their colour codes.
 /// the game tests and the e2e scripts start a failure's line with `FAIL `.
 fn print_failure(log: &Path) {
     let lines: Vec<String> = match File::open(log) {
-        Ok(f) => BufReader::new(f).lines().map_while(Result::ok).collect(),
+        Ok(f) => BufReader::new(f).lines().map_while(Result::ok).map(|l| plain(&l)).collect(),
         Err(_) => return,
     };
     let failing = lines.iter().filter(|l| {
         l.trim_start().starts_with("FAIL ")
             || (l.starts_with("test ") && l.ends_with(" FAILED"))
             || l.contains("panicked at")
+            || l.contains("error[E")
+            || l.contains("process didn't exit successfully")
     });
     for l in failing.take(10) {
         println!("    {}", l.trim_start());
     }
     for l in &lines[lines.len().saturating_sub(20)..] {
         println!("    {l}");
+    }
+}
+
+/// LINE without ANSI colour codes (`ESC [ ... letter`).
+fn plain(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn plain_drops_colour_codes() {
+        assert_eq!(super::plain("test a ... \u{1b}[31mFAILED\u{1b}[0m"), "test a ... FAILED");
+        assert_eq!(super::plain("\u{1b}[1m\u{1b}[91merror\u{1b}[0m: 1 target failed:"), "error: 1 target failed:");
     }
 }

@@ -146,7 +146,7 @@ fn with(mut c: Command, args: &[&str]) -> Command {
 /// Each crate in crates/ on its own (crates/game-core is its own workspace, built for wasm32
 /// only: core-wasm).
 fn crate_tests(log: &mut Log, profile: &[&str]) -> bool {
-    let mut ok = true;
+    let mut failed = Vec::new();
     for dir in subdirs("crates") {
         let Ok(toml) = fs::read_to_string(dir.join("Cargo.toml")) else { continue };
         let Some(name) = package_name(&toml) else { continue };
@@ -159,9 +159,15 @@ fn crate_tests(log: &mut Log, profile: &[&str]) -> bool {
         if name == "gay-ys" {
             c.args(["--features", "cli"]);
         }
-        ok &= log.run(&mut c);
+        if !log.run(&mut c) {
+            failed.push(name);
+        }
     }
-    ok
+    // Name the crates that failed last: the log's tail is the last crate, which may have passed.
+    for name in &failed {
+        log.line(&format!("FAIL cargo test -p {name}"));
+    }
+    failed.is_empty()
 }
 
 /// The first `name = "..."` line of a Cargo.toml.
