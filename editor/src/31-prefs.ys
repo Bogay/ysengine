@@ -1,7 +1,8 @@
 !ys-0
 
 # The editor's own settings: zoom (the content-scale effect, so the text and
-# the panels grow together), a high-contrast theme and the CJK font: the
+# the panels grow together), a high-contrast theme, the CJK font, and the
+# snap settings (Grid on/off and its size, the 3D tool's snap steps): the
 # style of the installed font that draws CJK text the editor's fonts lack
 # (the font-fallback effect; Han characters look different in Chinese,
 # Japanese and Korean). The Aa button at the
@@ -31,6 +32,22 @@ defn ed-cjk-next(c):
   =>: first(next(drop-while(\(_ != c) ED-CJK))) || first(ED-CJK)
 
 defn ed-prefs(s): get(s "prefs") || {}
+
+# The snap settings as saved, with the defaults when nothing (or junk)
+# was saved: Grid on/off, its 2D cell size. The 3D steps are read in
+# 52-3d.ys (ed-3d-view) from prefs "snap3d".
+defn ed-prefs-snap(prefs): boolean(get(prefs "snap"))
+
+defn ed-prefs-grid(prefs):
+  g =: get(prefs "grid")
+  =>: if((number?(g) && (g >= 1)) long(g) 8)
+
+# The save effect for prefs, when they changed and nothing saved them yet.
+defn ed-prefs-save-fx(was now fx):
+  saved =: filter(\(contains?(_ "save")) filter(\(get(_ "slot") == "editor") fx))
+  if ((was != now) && empty?(saved)):
+    then: vector(hash-map("save" now "slot" "editor"))
+    else: vector()
 
 defn ed-ui-zoom(prefs): get(prefs "zoom") || 1
 

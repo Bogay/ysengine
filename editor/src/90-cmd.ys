@@ -796,18 +796,25 @@ defn ed-cmd-lang-add(s c):
     (empty?(str(get(c "key" ""))) || empty?(str(get(c "text" "")))): ed-cmd-fail(s c "lang-add needs key and text")
     else: ed-cmd-wait(ed-lang-add(s code str(get(c "key")) str(get(c "text"))) c "lang-save" hash-map("path" ed-lang-path(code)))
 
-# The 3D tool's view of an indoor level (52-3d.ys): {"cut" bool "cut-y"
-# height "bright" bool}, each optional; replies all three. Cut above y hides
-# what is above cut-y and Full bright draws in plain light, in the editor's
-# view only and for this session; a shot shows them with the 3d tool on.
+# The 3D tool's view (52-3d.ys): {"cut" bool "cut-y" height "bright"
+# bool "mode" move|rotate|scale "space" world|local "ortho" bool
+# "snap-move" n "snap-angle" n "snap-scale" n}, each optional; replies
+# the whole view. Cut above y hides what is above cut-y and Full bright
+# draws in plain light, in the editor's view only and for this session;
+# a shot shows them with the 3d tool on. The snap steps are kept in the
+# editor's prefs, as the panel's are.
 defn ed-cmd-view-3d(s c):
-  bools =: filter(\(contains?(c _)) ["cut" "bright"])
+  bools =: filter(\(contains?(c _)) ["cut" "bright" "ortho"])
+  nums =: filter(\(contains?(c _)) ["cut-y" "snap-move" "snap-angle" "snap-scale"])
   cond:
-    (contains?(c "cut-y") && not(number?(get(c "cut-y")))): ed-cmd-fail(s c "cut-y needs a number")
-    some(\(not(boolean?(get(c _)))) bools): ed-cmd-fail(s c "cut and bright need true or false")
+    some(\(not(number?(get(c _)))) nums): ed-cmd-fail(s c "cut-y and the snap steps need numbers")
+    some(\((get(c _) <= 0)) remove(\(_ == "cut-y") nums)): ed-cmd-fail(s c "the snap steps need to be over 0")
+    some(\(not(boolean?(get(c _)))) bools): ed-cmd-fail(s c "cut, bright and ortho need true or false")
+    (contains?(c "mode") && not(some(\(_ == get(c "mode")) ED-3D-MODES))): ed-cmd-fail(s c "mode is move, rotate or scale")
+    (contains?(c "space") && not(some(\(_ == get(c "space")) ["world" "local"]))): ed-cmd-fail(s c "space is world or local")
     else:
-      m =: select-keys(c ["cut" "cut-y" "bright"])
-      m =: if(contains?(m "cut-y") update-in(m ["cut-y"] double) m)
+      m =: select-keys(c ["cut" "cut-y" "bright" "mode" "space" "ortho" "snap-move" "snap-angle" "snap-scale"])
+      m =: reduce(fn([m k] if(contains?(m k) update-in(m vector(k) double) m)) m nums)
       s2 =: ed-3d-view-set(s m)
       =>: ed-cmd-ok(s2 c ed-3d-view(s2))
 
