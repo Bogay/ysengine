@@ -168,7 +168,7 @@ impl Gpu {
                 // Batches without a normal map never read it: any texture.
                 // (A post pass's is the 3D depth: lit is None there.)
                 if self.shader_images.contains_key(&b.shader) {
-                    pass.set_bind_group(3, &self.image_bind(b), &[]);
+                    pass.set_bind_group(3, &self.image_bind(b.normal, &b.images), &[]);
                 } else {
                     pass.set_bind_group(3, self.tex_bind(b.normal.unwrap_or(0), b.linear), &[]);
                 }

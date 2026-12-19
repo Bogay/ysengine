@@ -198,7 +198,8 @@ pub struct Batch {
 /// Most images one shader reads by name (`image("name" uv)`).
 pub const IMAGE_SLOTS: usize = 4;
 
-/// A `post` pass: its shader, params and the images it reads (see `Batch`).
+/// A `post` pass, or a 3D draw's `defshader`: its shader, params and the
+/// images it reads (see `Batch`).
 pub type Post = (u32, [f32; MAX_PARAMS], [u32; IMAGE_SLOTS]);
 
 /// Most `light2d` lights one frame can have: the size of the renderer's
@@ -653,8 +654,9 @@ pub struct Draw3d {
     /// A `ribbon`: its strip is built from the camera when drawn (`mesh`
     /// is `RIBBON_MESH`, `model` the identity).
     pub ribbon: Option<Box<crate::mesh::Ribbon>>,
-    /// A `defshader` shader's id and its params, None for the built-in one.
-    pub shader: Option<Box<(u32, [f32; MAX_PARAMS])>>,
+    /// A `defshader` shader's id, its params and the images it reads by
+    /// name (`image("ramp" uv)`, by slot), None for the built-in one.
+    pub shader: Option<Box<Post>>,
 }
 
 /// The `Draw3d::mesh` of a ribbon: no stored mesh.

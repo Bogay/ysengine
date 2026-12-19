@@ -318,6 +318,7 @@ fn shaders_read_images_by_name() {
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader compose(uv color):\n  base =: sample(uv)\n  g =: image(\"glow\" uv)\n  =>: vec4((base.rgb + (g.rgb * k)) 1)\n\
                defshader pic(uv color):\n  =>: image(\"pic\" uv) * color\n\
+               defshader npic(uv color):\n  =>: image(\"pic\" uv) * abs(dot(world-normal view-dir))\n\
                defshader two(uv color):\n  =>: image(\"a\" uv) + image(\"b\" uv) + image(\"a\" uv)\n\
                defshader five(uv color):\n  =>: image(\"a\" uv) + image(\"b\" uv) + image(\"c\" uv) + image(\"d\" uv) + image(\"e\" uv)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
@@ -365,8 +366,27 @@ fn shaders_read_images_by_name() {
     assert_eq!(b.posts.len(), 1, "it still runs");
     let row = shot(&mut gpu, json!([{"rect": [0, 0, 8, 8], "color": [1, 0, 0, 1]}, {"post": "compose", "params": {"k": 1}}]));
     assert_eq!((row[2], row[12]), ([255, 0, 0, 255], [0, 0, 0, 255]));
-    // Meshes can't read images by name.
-    assert!(gpu.shader_works(gpu.shader_names["pic"].0, true).is_err());
+    // Meshes read images by name too: a canvas, and a group drawn `into`
+    // an image earlier in the frame (a toon ramp, a matcap).
+    assert!(gpu.shader_works(gpu.shader_names["pic"].0, true).is_ok());
+    let mesh = |gpu: &mut Gpu, first: serde_json::Value| {
+        let view = json!([first, {"camera3d": [0, 0, 3]}, {"mesh": "cube", "unlit": true, "shader": "pic", "params": {}}]);
+        gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap().get_pixel(8, 8).0
+    };
+    let canvas = json!({"canvas": "pic", "size": [2, 2], "draw": [{"rect": [0, 0, 2, 2], "color": [0, 1, 0, 1]}]});
+    assert_eq!(mesh(&mut gpu, canvas), [0, 255, 0, 255]);
+    // A mesh-only shader (it reads world-normal) reads images as well.
+    let view = json!([{"canvas": "pic", "size": [2, 2], "draw": [{"rect": [0, 0, 2, 2], "color": [0, 1, 0, 1]}]},
+        {"camera3d": [0, 0, 3]}, {"mesh": "cube", "unlit": true, "shader": "npic", "params": {}}]);
+    let img = gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+    assert_eq!(img.get_pixel(8, 8).0, [0, 255, 0, 255]);
+    let into = json!({"group": [{"rect": [0, 0, 16, 16], "color": [0, 0, 1, 1]}], "into": "pic"});
+    assert_eq!(mesh(&mut gpu, into), [0, 0, 255, 255]);
+    // With no such image the mesh reads clear, and the command says so.
+    let mut b = crate::draw::Builder::new(&mut gpu);
+    b.logical = Some((16, 16));
+    let e = b.command(&json!({"mesh": "cube", "shader": "pic", "params": {}})).unwrap_err();
+    assert!(e.contains("no image pic"), "{e}");
 }
 
 /// `defshader-glsl`: GLSL in a Shadertoy-style wrapper becomes a 2D
