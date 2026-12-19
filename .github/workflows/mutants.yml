@@ -1,0 +1,80 @@
+# Mutation testing every night, as a report: cargo xtask mutants (crates/xtask/src/mutants.rs)
+# runs cargo-mutants on the gay-ys and gay-physics lines changed in the last day, and the
+# missed ones again against gay-engine's tests (up to 10). On Sundays it also runs all of
+# gay-physics and one twentieth of gay-ys. Missed mutants are findings for the summary page,
+# not a failure: the run fails only when cargo-mutants can't run.
+name: Mutants
+
+on:
+  schedule:
+    - cron: "0 20 * * *"   # 04:00 in Taipei, after the 02:00 checks
+  workflow_dispatch:
+    inputs:
+      weekly:
+        description: "Also all of gay-physics and this week's twentieth of gay-ys"
+        type: boolean
+        default: false
+      since:
+        description: "Changes since (a git date)"
+        default: "24 hours ago"
+
+concurrency:
+  group: mutants
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Make room on the runner
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the day's changes
+          persist-credentials: false
+
+      - name: Install build packages
+        # gay-engine's tests (--engine) need audio, gamepad and the headless renderer.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev mesa-vulkan-drivers xvfb libxkbcommon-x11-0
+
+      - name: Install Rust and cargo-mutants
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo install cargo-mutants --locked
+
+      - name: cargo xtask mutants
+        env:
+          EVENT: ${{ github.event_name }}
+          WEEKLY: ${{ inputs.weekly }}
+          SINCE: ${{ inputs.since || '24 hours ago' }}
+        run: |
+          args=(--since "$SINCE" --engine 10 --jobs 4)
+          # On the schedule: Sundays (UTC). By hand: when asked.
+          if { [ "$EVENT" = schedule ] && [ "$(date -u +%u)" = 7 ]; } || [ "$WEEKLY" = true ]; then
+            args+=(--weekly)
+          fi
+          cargo xtask mutants "${args[@]}"
+
+      - name: Missed mutants on the summary page
+        if: ${{ always() }}
+        run: |
+          [ -s out/mutants/summary.md ] && cat out/mutants/summary.md >>"$GITHUB_STEP_SUMMARY" || true
+
+      - name: Keep the mutants.out folders
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants
+          path: out/mutants/
+          if-no-files-found: ignore

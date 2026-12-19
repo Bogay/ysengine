@@ -103,6 +103,10 @@ soak-server *args:
 fuzz *args:
     cargo xtask fuzz {{args}}
 
+# Mutation testing report (cargo-mutants) of gay-ys and gay-physics: just mutants [--since WHEN] [--weekly] [--engine N]
+mutants *args:
+    cargo xtask mutants {{args}}
+
 # Kani proofs beside the code (`#[cfg(kani)] mod proofs`, fuzz/README.md "Proofs"): just kani [crate] [harness]
 kani crate="gay-ys" harness="": kani-setup
     cargo kani -p {{crate}} --lib {{ if harness == "" { "" } else { "--harness " + harness } }} --output-format terse
