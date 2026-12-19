@@ -715,6 +715,7 @@ Clicking another path's line selects that entity; other paths draw faint.
 Positions snap to the grid when snap is on, and each drag is one undo step.
 The Inspector has a **Path** row (node count, closed, length) with **Edit**,
 which switches to the tool. Paths are 2D for now.
+`examples/games/gantry` is a level whose lift and hazards ride paths made this way.
 
 ## Timeline
 
