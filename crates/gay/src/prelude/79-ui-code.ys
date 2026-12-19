@@ -1,0 +1,131 @@
+# ---- ui code: syntax colours for text areas ----
+#
+# ui-text-area's "syntax" option colours the text it shows, a line at a time:
+#   ui-text-area(ui "code" r text {"font" "mono" "syntax" "ys"})
+# "ys" (YAMLScript), "yaml" and "md" (Markdown) are built in; a function of a
+# line works too, giving that line's spans as ui-syntax-spans does. Only the
+# lines in view are worked out, so a big file costs no more than a small one.
+# Each line is coloured on its own: a string or a Markdown code block that
+# runs over several lines is only coloured on its first.
+#
+# The colours are the theme's "syntax" map ({kind colour}), else the
+# area's "syntax-colors" option, else ui-syntax-dark. Kinds: comment,
+# string, number, key, keyword, name (a name being defined), punct,
+# heading, code (Markdown), link (Markdown).
+
+ui-syntax-dark =::
+  comment: '#7f8aa3'
+  string: '#a8d8a0'
+  number: '#f4c07a'
+  key: '#8ab8f8'
+  keyword: '#c9a7ee'
+  name: '#f5c2c7'
+  punct: '#98a2b8'
+  heading: '#8ab8f8'
+  code: '#a8d8a0'
+  link: '#7dcfff'
+
+# For light grounds: each at least 4.5:1 on white.
+ui-syntax-light =::
+  comment: '#5f6b7e'
+  string: '#2e7d32'
+  number: '#a2560b'
+  key: '#1c5fbf'
+  keyword: '#7b3fb8'
+  name: '#b0306a'
+  punct: '#59617a'
+  heading: '#1c5fbf'
+  code: '#2e7d32'
+  link: '#0b6e99'
+
+# The words YS colours as keywords.
+ui-impl-code-ys-words =: set(["defn" "defn-" "defmacro" "def" "fn" "if" "cond" "when" "when-not" "if-not" "let" "loop" "recur" "do" "else" "then" "and" "or" "not" "nil" "true" "false" "case" "for" "doseq" "dotimes" "try" "catch" "finally" "throw" "defscript"])
+ui-impl-code-defs =: set(["defn" "defn-" "defmacro" "def" "defscript"])
+ui-impl-code-yaml-words =: set(["true" "false" "null" "~" "yes" "no"])
+
+# One line in tokens that cover it all: strings (an unclosed one runs to the
+# end), runs of spaces, comments, numbers, words, YS's =: and =>:, anchors and
+# tags, and any other single character.
+ui-impl-code-tok =: /"(?:[^"\\]|\\.)*"?|'(?:[^']|'')*'?|\s+|#.*|-?\d+(?:\.\d+)?|[&*!][\w.-]+|[A-Za-z_][\w?!*+<>=\/.-]*|=>:|=:|::|./
+
+ui-impl-code-letters =: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+ui-impl-code-digits =: "0123456789"
+ui-impl-code-puncts =: "()[]{}:,-"
+
+defn ui-impl-code-in?(chars c): boolean(clojure::string/index-of(chars c))
+
+defn ui-impl-code-space?(tk): (subs(tk 0 1) == " ") || (subs(tk 0 1) == "\t")
+
+# The kind of token tk (nil: plain text) in YS or YAML, from the token
+# before it, the last one before it that isn't spaces, and the next one.
+defn ui-impl-code-kind(lang tk prev before nxt):
+  c =: subs(tk 0 1)
+  cond:
+    ((c == "#") && (nil?(prev) || ui-impl-code-space?(prev))): "comment"
+    ((c == "\"") || (c == "'")): "string"
+    (ui-impl-code-in?(ui-impl-code-digits c) || ((c == "-") && (count(tk) > 1))): "number"
+    ((c == "&") || (c == "*") || (c == "!")): if((count(tk) > 1) "keyword" "punct")
+    ui-impl-code-in?(ui-impl-code-letters c):
+      cond:
+        ((nxt == ":") || (nxt == "::")): "key"
+        (lang == "yaml"): if(contains?(ui-impl-code-yaml-words tk) "keyword" nil)
+        contains?(ui-impl-code-defs before): "name"
+        contains?(ui-impl-code-ys-words tk): "keyword"
+        else: nil
+    ((tk == "=:") || (tk == "=>:") || (tk == "::")): "keyword"
+    ((count(tk) == 1) && ui-impl-code-in?(ui-impl-code-puncts c)): "punct"
+    else: nil
+
+# One pass over a line's tokens: acc is [spans at prev before].
+defn ui-impl-code-step(lang acc tn):
+  tk =: tn.0
+  at =: acc.1
+  k =: ui-impl-code-kind(lang tk acc.2 acc.3 tn.1)
+  out =: if(k conj(acc.0 vector(at (at + count(tk)) k)) acc.0)
+  =>: vector(out (at + count(tk)) tk if(ui-impl-code-space?(tk) acc.3 tk))
+
+defn ui-impl-code-line(lang line):
+  toks =: re-seq(ui-impl-code-tok line)
+  =>: first(reduce(partial(ui-impl-code-step lang) vector(vector() 0 nil nil) map(vector toks concat(rest(toks) [nil]))))
+
+# The coloured spans of a Markdown line: a heading, a fence, a list mark,
+# `code` and [links](...).
+defn ui-impl-code-md(line):
+  n =: count(line)
+  cond:
+    re-find(/^#{1,6}\s/ line): vector(vector(0 n "heading"))
+    re-find(/^\s*```/ line): vector(vector(0 n "code"))
+    else:
+      mark =: re-find(/^\s*(?:[-*+]|\d+\.)\s/ line)
+      spans =: if(mark vector(vector(0 count(mark) "punct")) vector())
+      toks =: vec(re-seq(/`[^`]*`?|\[[^\]]*\]\([^)]*\)?|[^`\[]+|./ line))
+      at =: reductions(+ 0 map(count toks))
+      =>: into(spans keep(ui-impl-code-md-span map(vector toks at)))
+
+defn ui-impl-code-md-span(ta):
+  tk =: ta.0
+  k =:
+    cond:
+      clojure::string/starts-with?(tk "`"): "code"
+      re-matches(/\[.*\]\(.*/ tk): "link"
+      else: nil
+  =>: when(k vector(ta.1 (ta.1 + count(tk)) k))
+
+# The coloured spans of line in lang ("ys", "yaml", "md", or a function of
+# the line): [[start end kind] ...], indexes into the line, in order, plain
+# text left out.
+defn ui-syntax-spans(lang line):
+  cond:
+    fn?(lang): vec(lang(line))
+    (lang == "md"): ui-impl-code-md(line)
+    ((lang == "ys") || (lang == "yaml")): ui-impl-code-line(lang line)
+    else: vector()
+
+# The syntax colours for ui (and the area's opts): the theme's, else the
+# opts' "syntax-colors", else ui-syntax-dark.
+defn ui-impl-code-palette(ui opts):
+  get(get(ui "theme") "syntax") || get(opts "syntax-colors") || ui-syntax-dark
+
+# The colour of kind for ui (and the area's opts).
+defn ui-impl-code-color(ui opts kind):
+  get(ui-impl-code-palette(ui opts) kind)

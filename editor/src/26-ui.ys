@@ -130,7 +130,8 @@ defn ed-ui-theme(prefs):
     "primary-content" get(t "primary-content") "secondary" get(t "secondary")
     "accent-2" get(t "accent") "success" get(t "success")
     "warning" get(t "warning") "error" get(t "error") "info" get(t "info")
-    "rainbow" get(t "rainbow" false))
+    "rainbow" get(t "rainbow" false)
+    "syntax" if((get(prefs "theme") == "light") ui-syntax-light ui-syntax-dark))
 
 # A theme colour by its ui key for s, for draw lists built without a ui
 # (a tool's overlay); alpha, a two-digit hex suffix, makes it see-through.

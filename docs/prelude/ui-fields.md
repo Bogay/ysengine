@@ -124,8 +124,10 @@ Several lines of text, with a cursor, a selection and scrolling.
   the selected lines (or the cursor's) out at their least indent, or takes the
   comments off when every non-blank one has one. `"brackets" true` boxes the
   bracket next to the cursor and the one that matches it (within 3000
-  characters). Nothing is language-specific unless the game sets
-  `"indent-after"` or `"comment"`.
+  characters). `"syntax"` (`"ys"`, `"yaml"`, `"md"` or a function of a
+  line) colours the text: see [ui-code](ui-code.md). Nothing is
+  language-specific unless the game sets `"indent-after"`, `"comment"` or
+  `"syntax"`.
 - `ui-typing?(ui)` is true while a text field or text area has the focus: a
   game's own keys (delete, its ctrl+z) should then leave the text alone.
 - `"wrap" true` soft-wraps long lines at the box's width, for prose: at spaces,
