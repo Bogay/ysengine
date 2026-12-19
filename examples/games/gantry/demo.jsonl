@@ -1,0 +1,835 @@
+{"seed": 1}
+{"dt": 0.016666666666666666, "tick": 0, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 1, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 2, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 3, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 4, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 5, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 6, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 7, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 8, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 9, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 10, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 11, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 12, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 13, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 14, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 15, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 16, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 17, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 18, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 19, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 20, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 21, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 22, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 23, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 24, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 25, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 26, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 27, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 28, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 29, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 30, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 31, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 32, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 33, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 34, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 35, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 36, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 37, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 38, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 39, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 40, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 41, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 42, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 43, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 44, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 45, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 46, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 47, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 48, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 49, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 50, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 51, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 52, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 53, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 54, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 55, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 56, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 57, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 58, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 59, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 60, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 61, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 62, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 63, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 64, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 65, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 66, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 67, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 68, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 69, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 70, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 71, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 72, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 73, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 74, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 75, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 76, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 77, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 78, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 79, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 80, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 81, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 82, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 83, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 84, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 85, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 86, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 87, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 88, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 89, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 90, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 91, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 92, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 93, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 94, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 95, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 96, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 97, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 98, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 99, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 100, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 101, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 102, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 103, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 104, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 105, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 106, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 107, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 108, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 109, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 110, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 111, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 112, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 113, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 114, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 115, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 116, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 117, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 118, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 119, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 120, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 121, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 122, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 123, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 124, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 125, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 126, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 127, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 128, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 129, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 130, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 131, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 132, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 133, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 134, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 135, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 136, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 137, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 138, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 139, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 140, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 141, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 142, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 143, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 144, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 145, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 146, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 147, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 148, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 149, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 150, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 151, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 152, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 153, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 154, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 155, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 156, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 157, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 158, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 159, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 160, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 161, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 162, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 163, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 164, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 165, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 166, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 167, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 168, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 169, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 170, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 171, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 172, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 173, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 174, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 175, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 176, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 177, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 178, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 179, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 180, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 181, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 182, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 183, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 184, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 185, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 186, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 187, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 188, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 189, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 190, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 191, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 192, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 193, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 194, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 195, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 196, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 197, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 198, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 199, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 200, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 201, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 202, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 203, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 204, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 205, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 206, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 207, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 208, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 209, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 210, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 211, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 212, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 213, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 214, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 215, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 216, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 217, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 218, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 219, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 220, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 221, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 222, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 223, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 224, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 225, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 226, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 227, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 228, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 229, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 230, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 231, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 232, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 233, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 234, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 235, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 236, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 237, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 238, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 239, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 240, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 241, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 242, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 243, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 244, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 245, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 246, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 247, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 248, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 249, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 250, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 251, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 252, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 253, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 254, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 255, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 256, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 257, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 258, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 259, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 260, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 261, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 262, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 263, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 264, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 265, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 266, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 267, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 268, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 269, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 270, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 271, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 272, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 273, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 274, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 275, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 276, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 277, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 278, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 279, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 280, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 281, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 282, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 283, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 284, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 285, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 286, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 287, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 288, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 289, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 290, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 291, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 292, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 293, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 294, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 295, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 296, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 297, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 298, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 299, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 300, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 301, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 302, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 303, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 304, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 305, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 306, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 307, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 308, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 309, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 310, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 311, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 312, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 313, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 314, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 315, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 316, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 317, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 318, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 319, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 320, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 321, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 322, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 323, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 324, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 325, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 326, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 327, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 328, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 329, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 330, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 331, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 332, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 333, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 334, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 335, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 336, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 337, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 338, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 339, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 340, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 341, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 342, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 343, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 344, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 345, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 346, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 347, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 348, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 349, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 350, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 351, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 352, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 353, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 354, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 355, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 356, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 357, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 358, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 359, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 360, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 361, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 362, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 363, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 364, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 365, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 366, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 367, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 368, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 369, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 370, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 371, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 372, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 373, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 374, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 375, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 376, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 377, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 378, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 379, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 380, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 381, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 382, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 383, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 384, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 385, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 386, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 387, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 388, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 389, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 390, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 391, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 392, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 393, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 394, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 395, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 396, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 397, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 398, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 399, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 400, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 401, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 402, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 403, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 404, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 405, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 406, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 407, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 408, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 409, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 410, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 411, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 412, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 413, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 414, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 415, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 416, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 417, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 418, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 419, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 420, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 421, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 422, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 423, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 424, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 425, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 426, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 427, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 428, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 429, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 430, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 431, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 432, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 433, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 434, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 435, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 436, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 437, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 438, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 439, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 440, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 441, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 442, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 443, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 444, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 445, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 446, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 447, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 448, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 449, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 450, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 451, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 452, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 453, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 454, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 455, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 456, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 457, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 458, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 459, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 460, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 461, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 462, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 463, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 464, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 465, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 466, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 467, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 468, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 469, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 470, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 471, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 472, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 473, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 474, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 475, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 476, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 477, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 478, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 479, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 480, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 481, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 482, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 483, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 484, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 485, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 486, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 487, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 488, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 489, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 490, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 491, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 492, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 493, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 494, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 495, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 496, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 497, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 498, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 499, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 500, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 501, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 502, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 503, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 504, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 505, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 506, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 507, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 508, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 509, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 510, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 511, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 512, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 513, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 514, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 515, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 516, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 517, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 518, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 519, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 520, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 521, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 522, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 523, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 524, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 525, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 526, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 527, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 528, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 529, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 530, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 531, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 532, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 533, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 534, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 535, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 536, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 537, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 538, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 539, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 540, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 541, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 542, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 543, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 544, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 545, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 546, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 547, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 548, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 549, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 550, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 551, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 552, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 553, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 554, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 555, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 556, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 557, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 558, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 559, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 560, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 561, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 562, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 563, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 564, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 565, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 566, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 567, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 568, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 569, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 570, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 571, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 572, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 573, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 574, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 575, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 576, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 577, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 578, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 579, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 580, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 581, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 582, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 583, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 584, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 585, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 586, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 587, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 588, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 589, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 590, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 591, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 592, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 593, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 594, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 595, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 596, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 597, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 598, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 599, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 600, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 601, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 602, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 603, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 604, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 605, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 606, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 607, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 608, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 609, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 610, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 611, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 612, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 613, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 614, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 615, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 616, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 617, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 618, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 619, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 620, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 621, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 622, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 623, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 624, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 625, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 626, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 627, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 628, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 629, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 630, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 631, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 632, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 633, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 634, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 635, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 636, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 637, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 638, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 639, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 640, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 641, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 642, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 643, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 644, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 645, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 646, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 647, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 648, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 649, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 650, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 651, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 652, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 653, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 654, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 655, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 656, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 657, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 658, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 659, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 660, "keys": {"right": true, "space": true}, "pressed": {"space": true}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 661, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 662, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 663, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 664, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 665, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 666, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 667, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 668, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 669, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 670, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 671, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 672, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 673, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 674, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 675, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 676, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 677, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 678, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 679, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 680, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 681, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 682, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 683, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 684, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 685, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 686, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 687, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 688, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 689, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 690, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 691, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 692, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 693, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 694, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 695, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 696, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 697, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 698, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 699, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 700, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 701, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 702, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 703, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 704, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 705, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 706, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 707, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 708, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 709, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 710, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 711, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 712, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 713, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 714, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 715, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 716, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 717, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 718, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 719, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 720, "keys": {"right": true, "space": true}, "pressed": {"space": true}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 721, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 722, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 723, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 724, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 725, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 726, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 727, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 728, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 729, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 730, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 731, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 732, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 733, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 734, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 735, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 736, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 737, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 738, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 739, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 740, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 741, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 742, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 743, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 744, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 745, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 746, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 747, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 748, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 749, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 750, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 751, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 752, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 753, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 754, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 755, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 756, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 757, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 758, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 759, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 760, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 761, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 762, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 763, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 764, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 765, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 766, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 767, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 768, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 769, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 770, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 771, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 772, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 773, "keys": {"right": true}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 774, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 775, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 776, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 777, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 778, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 779, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 780, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 781, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 782, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 783, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 784, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 785, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 786, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 787, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 788, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 789, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 790, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 791, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 792, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 793, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 794, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 795, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 796, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 797, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 798, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 799, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 800, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 801, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 802, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 803, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 804, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 805, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 806, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 807, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 808, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 809, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 810, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 811, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 812, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 813, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 814, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 815, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 816, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 817, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 818, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 819, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 820, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 821, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 822, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 823, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 824, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 825, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 826, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 827, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 828, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 829, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 830, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 831, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 832, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}
+{"dt": 0.016666666666666666, "tick": 833, "keys": {}, "pressed": {}, "released": {}, "mouse": {"x": 320, "y": 60, "down": false, "pressed": false, "released": false, "wheel": 0, "wheel-x": 0}}

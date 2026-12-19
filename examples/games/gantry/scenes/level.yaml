@@ -1,0 +1,99 @@
+entities:
+- id: hero
+  body:
+    shape: box
+    size: [16, 28]
+    type: character
+  look:
+    color: '#f0e6d2'
+    rect: [16, 28]
+  pos: [60, 310]
+- id: floor-a
+  body:
+    size: [180, 20]
+  look:
+    rect: [180, 20]
+  pos: [90, 340]
+  prefab: girder
+- id: floor-b
+  body:
+    size: [180, 20]
+  look:
+    rect: [180, 20]
+  pos: [550, 340]
+  prefab: girder
+- id: ledge
+  body:
+    size: [80, 12]
+  look:
+    rect: [80, 12]
+  pos: [600, 256]
+  prefab: girder
+- id: goal
+  look:
+    color: '#ffd23d'
+    rect: [14, 32]
+  pos: [624, 234]
+  tags: [goal]
+- id: lift-track
+  path:
+    nodes:
+    - out: [70, -90]
+      pos: [0, 0]
+    - in: [-70, -90]
+      pos: [215, 0]
+  pos: [210, 337]
+- id: lift
+  body:
+    shape: box
+    size: [64, 10]
+    type: kinematic
+  look:
+    color: '#c99a3e'
+    rect: [64, 10]
+  pos: [210, 337]
+  props: {speed: 70, track: lift-track}
+- id: crawl-path
+  path:
+    nodes:
+    - [0, 0]
+    - [110, 0]
+  pos: [490, 320]
+- id: crawler
+  body:
+    sensor: true
+    shape: box
+    size: [20, 16]
+    type: kinematic
+  look:
+    color: '#e0565b'
+    rect: [20, 16]
+  pos: [490, 320]
+  props: {speed: 45, track: crawl-path}
+  tags: [crawler]
+- id: drone-loop
+  path:
+    closed: true
+    nodes:
+    - in: [0, 34]
+      out: [0, -34]
+      pos: [-60, 0]
+    - in: [-34, 0]
+      out: [34, 0]
+      pos: [0, -50]
+    - in: [0, -34]
+      out: [0, 34]
+      pos: [60, 0]
+    - in: [34, 0]
+      out: [-34, 0]
+      pos: [0, 50]
+  pos: [320, 170]
+- id: drone
+  body: {radius: 8, sensor: true, shape: ball, type: kinematic}
+  look:
+    color: '#e0565b'
+    rect: [16, 16]
+  pos: [260, 170]
+  props: {speed: 80, track: drone-loop}
+  tags: [crawler]
+format: 2

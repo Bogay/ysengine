@@ -1,0 +1,3 @@
+# Files left out of `gay bundle` (see README, "Sharing a game").
+tests/
+demo.jsonl
