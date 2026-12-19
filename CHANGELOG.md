@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor 3D tool: move, rotate and scale gizmos.** W/E/R (or the panel's Gizmo row) switch modes;
+  rotate has a ring per axis and writes a quaternion `rot` unless the turn stays a plain yaw; scale
+  has axis cubes and a centre cube. Local or world axes, snap steps for move/turn/scale (kept between
+  sessions, as Grid on/off and its size now are), F to focus, 7/1/3 top/front/side views, 5 for an
+  orthographic view, fly with WASDQE while right-dragging, shift-click and box select, and several
+  selected entities transform together about their centre. A 3D scene opens in the 3D tool, and
+  dragging a mesh, sprite or prefab from Assets shows a ghost where it will land. `{cmd: view-3d}`
+  takes `mode`, `space`, `ortho` and the snap steps.
 - **The sample games moved to `examples/games/`**, next to the server apps in `examples/server/`:
   `gay run examples/games/pong` (`just run pong` is unchanged). In the browser REPL a game's
   address is `/examples/games/<name>/` now.

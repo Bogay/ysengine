@@ -22,13 +22,27 @@ defn ed-scene-path(s name):
 
 defn ed-doc(s): if(s.hist undo-doc(s.hist) nil)
 
-# Start editing a scene: a fresh history, nothing selected. doc is the
-# file's (s.disk, 21-disk.ys), or nil for a scene not on disk yet.
-# A scene file read in an older format is upgraded (scene-upgrade), and
-# Save writes it in the new one; a new scene starts in the newest format.
+# Start editing a scene: a fresh history. doc is the file's (s.disk,
+# 21-disk.ys), or nil for a scene not on disk yet. A scene file read in
+# an older format is upgraded (scene-upgrade), and Save writes it in
+# the new one; a new scene starts in the newest format.
+# A 3D scene opens in the 3D tool with its first 3D entity selected, as
+# Godot's 3D viewport does: the gizmo and the orbit camera are there at
+# once, without hunting the Tool menu. A tool the user chose for other
+# work (physics, assets, code...) is kept; opening a 2D scene leaves
+# the 3D tool for Select, which is the tool that can edit it.
 defn ed-start-scene(s name doc):
   d =: if(map?(doc) scene-upgrade(doc) hash-map("format" scene-format "entities" []))
-  =>: merge(s {"scene" name "hist" undo-new(d) "disk" if(map?(doc) d nil) "sel" nil "drag" nil "loading" nil "id-draft" nil "tags-draft" nil})
+  first3d =: first(filter(\(ed-pos3?(get(second(_) "pos"))) ed-entries(name d)))
+  tool =: get(s "tool" "select")
+  tool =:
+    cond:
+      (first3d && ((tool == "select") || (tool == "3d"))): "3d"
+      (not(first3d) && (tool == "3d")): "select"
+      else: tool
+  sel =: if((first3d && (tool == "3d")) first(first3d) nil)
+  =>: merge(s {"scene" name "hist" undo-new(d) "disk" if(map?(doc) d nil) "tool" tool
+    "sel" sel "sels" if(sel vector(sel) []) "drag" nil "pan" nil "loading" nil "id-draft" nil "tags-draft" nil})
 
 defn ed-open-scene(s name):
   vector: assoc(s "loading" name "msg" str("opening " name)) vector(fs-read("open" ed-scene-path(s name)))

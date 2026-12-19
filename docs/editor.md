@@ -172,13 +172,31 @@ with the command's reply.
   a turned one, still shows as the game draws it. Play shows the game through
   its own camera.
 - **3D tool** (Tool menu: `3d`), for scenes whose entities have `[x y z]`
-  positions (examples/games/cubes): the view shows the game through an orbit camera of
-  the editor's own, over a ground grid with a dot on each entity. Right drag
-  orbits, middle drag pans, the wheel zooms. Click an entity to select it
-  (the mesh under the mouse, by its draw id) and drag it to move it over its
-  ground plane. The selected one gets arrows (drag to move along x, y or z)
-  and a ring (drag to turn it around y, its `rot`). With Grid on, moves go in
-  half units and turns in 15 degrees. Play shows the game's own camera again.
+  positions (examples/games/cubes): opening such a scene turns it
+  on by itself, with the first 3D entity selected and its gizmo showing.
+  The view shows the game through
+  an orbit camera of the editor's own, over a ground grid with a dot on each
+  entity. Right drag orbits (hold it and WASDQE flies - Shift for speed, the
+  wheel while held sets how fast), middle drag pans,
+  the wheel zooms, F focuses the selection, 7/1/3 are top/front/side views
+  and 5 toggles ortho. Click an entity to select it (the mesh under the
+  mouse, by its draw id) and drag it to move it over its ground plane;
+  shift-click adds to the selection, dragging empty space box-selects, and
+  the hovered entity is outlined. With several selected the gizmo sits at
+  their centre and moves, turns or scales them all together, keeping their
+  offsets (a child selected with its parent rides along once); pressing one
+  of the selection to drag it keeps the rest selected. The gizmo has three
+  modes (the panel's **Gizmo** row, or the keys) - **W** move
+  (arrows, plus a yaw ring), **E** rotate (a ring per axis; a plain yaw
+  stays a number, other turns write a quaternion `rot`), **R** scale (axis
+  cubes and a centre cube for uniform) - in world or the entity's local
+  axes (**Local axes** in the panel). With Grid on, moves, turns and scales
+  snap to the panel's **Snap** amounts; the amounts and Grid itself are remembered
+  between sessions. Dragging a mesh, sprite or prefab from Assets shows a
+  translucent ghost of the thing itself (a prefab's children too) where it
+  will land - on the ground, or on top of the entity under the cursor - and
+  Escape cancels. Play shows the game's own camera
+  again.
   For an indoor level the right panel has a **View** row above the
   inspector: **Cut above y** hides everything above the height beside it
   (default 2; dragging or typing a height turns it on), cutting through
@@ -890,7 +908,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: input-save}` / `{cmd: input-revert}` | write `input.yaml` (replies once it is written); go back to the file |
 | `{cmd: undo}` / `{cmd: redo}` | one step (the last clip edit when that was the last edit, as ctrl+z); replies what it undid or redid |
 | `{cmd: scene-set, path: camera.zoom, value: 2}` | set a scene-level value (the twin of `set`): `camera.*`, `size` or any key but `entities`, `layers` and `joints`. `set: {camera.follow: hero, size: [320, 180]}` sets several in one undo step; a null value drops one (and a map left empty). Replies `values` (each path as it is now) and `camera`, the camera as the game starts it (with `limits: tilemap` as numbers, and `target`) |
-| `{cmd: view-3d, cut: true, cut-y: 2.5, bright: true}` | the 3D tool's View row: Cut above y (`cut`, at `cut-y`) and Full bright (`bright`), each optional, for this session; a `shot` with the `3d` tool on shows them. Replies `cut`, `cut-y` and `bright` |
+| `{cmd: view-3d, cut: true, cut-y: 2.5, bright: true}` | the 3D tool's view: Cut above y (`cut`, at `cut-y`), Full bright (`bright`), gizmo `mode` (move/rotate/scale), `space` (world/local), `ortho`, and the snap steps `snap-move`/`snap-angle`/`snap-scale` (remembered between sessions), each optional; a `shot` with the `3d` tool on shows them. Replies the whole view |
 | `{cmd: preview-camera}` | the view shows what the scene camera shows at the start, as Preview camera does (so a `shot` after shows it); `home: true` goes back. Replies `view` |
 | `{cmd: save}` | write the open scene, merged with changes made to the file since (replies once it is written; an error when the same thing changed on both sides) |
 | `{cmd: lint}` | check the game's YS without running it, as the Code tool does (its unsaved text included): `problems`, each with `file`, `line`, `col`, `end`, `severity` (`error` or `warning`), `kind` (`syntax`, `unknown`, `arity`, `unused`, `shadow`, `duplicate`, `layout`), `rule` (the rule's id, such as `unknown-name`), `group` (see [docs/lint.md](lint.md)) and `msg`. `only: [main.ys]` checks only those files (`prelude.ys` checks the prelude); `layout: true` adds `layout` warnings (trailing whitespace, line ends, the final newline, and lines over `max-line: N`), as `gay lint` does; `defs: true` adds the files' definitions (`defs`: `name`, `kind`, `file`, `line`, `sig`, `doc`) |
@@ -1017,8 +1035,6 @@ any edit.
 
 - The Timeline panel has no curve editor yet. Saving a clip drops the
   comments in its file, as saving a scene does.
-- The 3D tool turns around y only (a child's ring turns about its parent's
-  up, tilted with a tilted parent); other rotations are edited as numbers.
 - Prefabs can't be renamed or deleted from the editor, and only their
   rotation, scale, colour and tags are fields (edit the rest of
   `prefabs/*.yaml` by hand; a running game picks the change up).
@@ -1057,7 +1073,7 @@ name order before `main.ys`:
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
 | `50-terrain.ys` | Tilesets (read, edited by `tileset-*`, saved) and the Tiles tool's terrain brush. |
 | `50-tiles.ys` | The Tiles tool: paint tilemap layers, preview paths. |
-| `52-3d.ys` | The 3D tool: orbit camera, grid, gizmos, the View row (cut above y, full bright). |
+| `52-3d.ys` | The 3D tool: orbit camera, grid, move/rotate/scale gizmos, the View row (cut above y, full bright). |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
 | `53-assets-terrain.ys` | The Assets tool's terrain setup (and the `terrain-bits` command's helpers). |

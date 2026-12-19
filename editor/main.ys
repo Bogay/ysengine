@@ -72,8 +72,8 @@ defn init(env):
     cam: {x: 0, y: 0, zoom: 1}
     drag: null
     pan: null
-    snap: false
-    grid: 8
+    snap:: ed-prefs-snap(prefs)
+    grid:: ed-prefs-grid(prefs)
     add: 0
     msg: loading...
     game-config: {}
@@ -153,6 +153,9 @@ defn ed-pick-scene(s name):
     (nil?(name) || (name == s.scene)): vector(s [])
     (s.hist && undo-dirty?(s.hist)): vector(merge(s {"scene-op" {"op" "switch" "to" name} "msg" str("save the changes to " s.scene " first?")}) [])
     else: ed-open-scene(s name)
+
+# The 2D grid size, kept in the prefs too.
+defn ed-set-grid(s g): merge(s {"grid" g "prefs" assoc(ed-prefs(s) "grid" g)})
 
 # What the inspector's fields reported. Each field's changes while the
 # mouse is held (a drag) are one undo step.
@@ -301,9 +304,9 @@ defn ed-commands(s ui in lay):
       (redo? && ed-tl-can-redo?(s)): ed-tl-redo(s)
       (redo? && s.hist): assoc(s "hist" undo-redo(s.hist))
       else: s
-  s =: if(ui-changed?(ui "snap") assoc(s "snap" ui-value(ui "snap" false)) s)
+  s =: if(ui-changed?(ui "snap") merge(s {"snap" boolean(ui-value(ui "snap" false)) "prefs" assoc(ed-prefs(s) "snap" boolean(ui-value(ui "snap" false)))}) s)
   s =: if(ui-changed?(ui "cam-overlay") assoc(s "cam-overlay" ui-value(ui "cam-overlay" true)) s)
-  s =: if(ui-changed?(ui "grid-size") assoc(s "grid" max(1 clojure::math/round(double(ui-value(ui "grid-size" 8))))) s)
+  s =: if(ui-changed?(ui "grid-size") ed-set-grid(s max(1 clojure::math/round(double(ui-value(ui "grid-size" 8))))) s)
   s =: if(ui-changed?(ui "add-what") assoc(s "add" ui-value(ui "add-what" 0)) s)
   s =: if(ui-changed?(ui "tool") ed-pick-tool(s ui-value(ui "tool" 0)) s)
   s =: if((ui-clicked?(ui "add") && s.hist) ed-add-entity(s lay) s)
@@ -377,6 +380,7 @@ defn ed-redraw(s ui in lay):
       assoc: ed-frame(ui s quiet lay) "ed-shown" select-keys(s ED-SHOWN)
 
 defn update(s in):
+  prefs0 =: ed-prefs(s)
   before =: ed-doc(s)
   shown =: ed-shown(s)
   msg0 =: s.msg
@@ -448,6 +452,9 @@ defn update(s in):
   sync =: ed-sync(s shown)
   isync =: ed-input-sync(s in0 boolean(seq(sync)))
   out =: vec(concat(a.1 b.1 d.1 e.1 t.1 q.1 c.1 v.1 w.1 x.1 pu.1 k.1 live.1 sync isync ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
+  # Settings kept in the prefs (snap, the 3D snap steps) save when they
+  # change, whichever panel or command changed them.
+  out =: vec(concat(out ed-prefs-save-fx(prefs0 ed-prefs(s) out)))
   # Ask the game for its camera once these effects have restarted it
   # (41-camera.ys).
   g =: ed-gcam-poll(s in out)
