@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **3D sky.** `sky` on `camera3d` draws a gradient (`top`, `horizon`, `bottom`) or an
+  equirectangular image (`sky: name`, or `{image: name, turn: degrees}`) behind the meshes. `fog`
+  with no `color` fades into the sky behind each pixel, and the sun's `ambient: sky` (or `{sky: k}`)
+  lights surfaces with the sky's colour the way they face. Scenes without `sky` draw as before.
+  `examples/games/mesh-terrain` has an evening sky.
 - **Editor physics tool: Trace sprite.** Makes a 2D collider from a sprite look's opaque pixels:
   the outline is simplified to a tolerance in pixels and cut into convex `poly` parts (`shapes` when
   there are several), placed where the sprite is drawn. Also the `trace-collider` command. An `fs`

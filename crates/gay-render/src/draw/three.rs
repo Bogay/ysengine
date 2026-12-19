@@ -8,7 +8,8 @@ impl<'a> Builder<'a> {
         use crate::mesh;
         if cmd.get("camera3d").is_some() {
             let mut camera = mesh::Camera::parse(cmd)?;
-            camera.fog = parse_fog(cmd, camera.far)?;
+            camera.sky = self.sky(cmd)?;
+            camera.fog = parse_fog(cmd, camera.far, camera.sky.is_some())?;
             self.scene3d().0.camera = camera;
         } else if let Some(dir) = cmd.get("light3d") {
             let d = mesh::Light::default();
@@ -71,7 +72,18 @@ impl<'a> Builder<'a> {
                 }
                 Some(v) => return Err(format!("light3d shadows is true or {{size distance soft}}, not {}", v.to_json())),
             };
-            let light = mesh::Light { dir, color: lin3(cmd.get("color"), d.color)?, ambient: lin3(cmd.get("ambient"), d.ambient)?, shadows };
+            // `ambient: sky` or `{sky: k}`: from the camera's sky.
+            let ambient = cmd.get("ambient");
+            let ambient_sky = match ambient {
+                Some(v) if v.as_str() == Some("sky") => Some(1.0),
+                Some(v) if v.is_map() => match v.get("sky").and_then(N::as_f64) {
+                    Some(k) if k >= 0.0 && k.is_finite() => Some(k as f32),
+                    _ => return Err(format!("light3d ambient is a color, sky or {{sky: k}} (k 0 or more), not {}", v.to_json())),
+                },
+                _ => None,
+            };
+            let ambient = if ambient_sky.is_some() { d.ambient } else { lin3(ambient, d.ambient)? };
+            let light = mesh::Light { dir, color: lin3(cmd.get("color"), d.color)?, ambient, ambient_sky, shadows };
             self.scene3d().0.light = light;
         } else if let Some(list) = cmd.get("meshes") {
             return self.meshes(cmd, list);
@@ -458,6 +470,50 @@ impl<'a> Builder<'a> {
             shader,
         });
         shader_problem.and(t.problem.map_or(Ok(()), Err))
+    }
+
+    /// A `camera3d` command's `sky`: `{top horizon bottom}` colours (a
+    /// gradient), `{image turn}` (an equirectangular image, `turn` degrees
+    /// around the y axis) or an image's name. Absent, nil or false: none.
+    pub(super) fn sky<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<Option<crate::mesh::Sky>, String> {
+        let Some(v) = cmd.get("sky").filter(|v| !v.is_null() && v.as_bool() != Some(false)) else { return Ok(None) };
+        // A colour key, else its default (sRGB 0-255).
+        let color = |k: &str, d: [u8; 3]| -> Result<[f32; 3], String> {
+            let lin = |c: u8| {
+                let c = c as f32 / 255.0;
+                if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+            };
+            match v.get(k).filter(|_| v.is_map()) {
+                Some(c) => parse_color(c).map(|c| [c[0], c[1], c[2]]).ok_or(format!("camera3d sky {k}: bad color {}", c.to_json())),
+                None => Ok(d.map(lin)),
+            }
+        };
+        let name = match v.as_str() {
+            Some(n) => Some(n),
+            None if v.is_map() => match v.get("image") {
+                None => None,
+                Some(n) => Some(n.as_str().ok_or(format!("camera3d sky image needs an image name, not {}", n.to_json()))?),
+            },
+            None => return Err(format!("camera3d sky is {{top horizon bottom}}, {{image turn}} or an image name, not {}", v.to_json())),
+        };
+        let image = match name {
+            None => None,
+            Some(n) => match self.image(&self.sc(n)) {
+                Some((id, _, _)) => Some(id),
+                None => return Err(format!("no sprite {}", asset_file(n, "png"))),
+            },
+        };
+        let turn = match v.get("turn").filter(|_| v.is_map()) {
+            None => 0.0,
+            Some(t) => t.as_f64().filter(|x| x.is_finite()).ok_or(format!("camera3d sky turn needs degrees, not {}", t.to_json()))? as f32,
+        };
+        Ok(Some(crate::mesh::Sky {
+            top: color("top", [0x3d, 0x6f, 0xbf])?,
+            horizon: color("horizon", [0xbc, 0xd3, 0xe8])?,
+            bottom: color("bottom", [0x4d, 0x4f, 0x55])?,
+            image,
+            turn: turn.to_radians(),
+        }))
     }
 
     /// The image a 3D draw names under `key` (with the command's `region` and

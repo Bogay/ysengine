@@ -554,6 +554,8 @@ struct Three {
     shadow_samp: wgpu::Sampler,
     shadow_pipe: wgpu::RenderPipeline,
     shadow_layout: wgpu::BindGroupLayout,
+    /// Draws a camera's `sky` behind everything, depth untouched.
+    sky_pipe: wgpu::RenderPipeline,
 }
 
 /// A mesh slot holding a rig's pose (`Gpu::posed_mesh`).
@@ -602,9 +604,11 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 
 /// Floats in the 3D shader's uniforms (`U3`): a mat4, six vec4s,
 /// `MAX_POINT_LIGHTS` lights of two vec4s each, the size and time, then the
-/// sun's shadow map: its matrix and two vec4s (528 bytes).
-pub const U3_FLOATS: usize = 16 + 6 * 4 + crate::mesh::MAX_POINT_LIGHTS * 8 + 4 + U3_SHADOW;
+/// sun's shadow map: its matrix and two vec4s, then the sky: the inverse
+/// view-projection and four vec4s (656 bytes).
+pub const U3_FLOATS: usize = 16 + 6 * 4 + crate::mesh::MAX_POINT_LIGHTS * 8 + 4 + U3_SHADOW + U3_SKY;
 const U3_SHADOW: usize = 16 + 8;
+const U3_SKY: usize = 16 + 16;
 
 /// The sun's shadow map: depth only, drawn from the sun.
 const SHADOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -628,6 +632,9 @@ const VS_3D_WARP: &str = include_str!("shaders/vs-3d-warp.wgsl");
 const FINISH_3D: &str = include_str!("shaders/finish-3d.wgsl");
 
 const DEFAULT_FS_3D: &str = include_str!("shaders/default-fs-3d.wgsl");
+
+/// The camera's sky, drawn first in the 3D pass (after `COMMON_3D`).
+const SKY_3D: &str = include_str!("shaders/sky-3d.wgsl");
 
 /// Texture ids from here on name `post_targets`, not `textures`.
 const POST_TEXTURE: u32 = 0xFFFF_0000;

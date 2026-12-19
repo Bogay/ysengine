@@ -910,10 +910,10 @@ fn camera3d_fog_parses() {
     assert_eq!(cam(json!({"camera3d": [0, 0, 5], "fog": false})), Ok(None));
     assert_eq!(
         cam(json!({"camera3d": [0, 0, 5], "fog": {"color": "white", "near": 2, "far": 9}})),
-        Ok(Some(Fog { color: [1.0; 3], near: 2.0, far: 9.0 }))
+        Ok(Some(Fog { color: [1.0; 3], near: 2.0, far: 9.0, sky: false }))
     );
     // Defaults: black, from the camera, to its far.
-    assert_eq!(cam(json!({"camera3d": [0, 0, 5], "far": 40, "fog": {}})), Ok(Some(Fog { color: [0.0; 3], near: 0.0, far: 40.0 })));
+    assert_eq!(cam(json!({"camera3d": [0, 0, 5], "far": 40, "fog": {}})), Ok(Some(Fog { color: [0.0; 3], near: 0.0, far: 40.0, sky: false })));
     let err = |c: Value| cam(c).unwrap_err();
     assert!(err(json!({"camera3d": [0, 0, 5], "fog": [1, 2]})).contains("fog needs {color near far}"));
     assert!(err(json!({"camera3d": [0, 0, 5], "fog": {"near": 5, "far": 5}})).contains("0 <= near < far"));
@@ -951,4 +951,32 @@ fn mesh_questions_about_a_hosted_games_mesh() {
     assert!(indices.iter().all(|i| (i.as_u64().unwrap() as usize) < positions.len() / 3));
     assert_eq!(a["cube"]["bounds"], json!([[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]]), "{}", a["cube"]);
     assert!(a["lost"]["error"].as_str().unwrap().contains("other:crate"), "{}", a["lost"]);
+}
+
+/// camera3d's `sky` and light3d's `ambient: sky` parse; fog takes the sky
+/// when it names no colour.
+#[test]
+fn camera3d_sky_parses() {
+    let parse = |c: Value| {
+        let mut t = CubeAndImage;
+        let mut b = Builder::new(&mut t);
+        b.command(&c).map(|_| (b.scene.camera.sky, b.scene.camera.fog.map(|f| f.sky), b.scene.light.ambient_sky))
+    };
+    assert_eq!(parse(json!({"camera3d": [0, 0, 5], "sky": false})), Ok((None, None, None)));
+    let (sky, fog, _) = parse(json!({"camera3d": [0, 0, 5], "sky": {"top": "white"}, "fog": {}})).unwrap();
+    let sky = sky.unwrap();
+    assert_eq!((sky.top, sky.image), ([1.0; 3], None));
+    assert_eq!(fog, Some(true), "fog with no colour fades into the sky");
+    let (_, fog, _) = parse(json!({"camera3d": [0, 0, 5], "sky": {}, "fog": {"color": "red"}})).unwrap();
+    assert_eq!(fog, Some(false));
+    let (_, fog, _) = parse(json!({"camera3d": [0, 0, 5], "fog": {}})).unwrap();
+    assert_eq!(fog, Some(false), "no sky: black fog as before");
+    assert_eq!(parse(json!({"light3d": [0, -1, 0], "ambient": "sky"})).unwrap().2, Some(1.0));
+    assert_eq!(parse(json!({"light3d": [0, -1, 0], "ambient": {"sky": 0.5}})).unwrap().2, Some(0.5));
+    let err = |c: Value| parse(c).unwrap_err();
+    assert!(err(json!({"camera3d": [0, 0, 5], "sky": 3})).contains("camera3d sky is"));
+    assert!(err(json!({"camera3d": [0, 0, 5], "sky": {"top": "nope"}})).contains("sky top: bad color"));
+    assert!(err(json!({"camera3d": [0, 0, 5], "sky": {"turn": "x"}})).contains("sky turn needs degrees"));
+    assert!(err(json!({"camera3d": [0, 0, 5], "fog": {"color": "sky"}})).contains("needs a sky"));
+    assert!(err(json!({"light3d": [0, -1, 0], "ambient": {"sky": -1}})).contains("light3d ambient is"));
 }
