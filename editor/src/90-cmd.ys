@@ -5,7 +5,7 @@
 # stdin; docs/editor.md). The engine puts one command in input.cmd, and the
 # editor answers it with one {"cmd-reply" {...}} effect: at once, or after
 # the file it wrote or read is answered (save, open, new-scene,
-# prefab-from, create-game, anim-save, input-save, lang-add, terrain-setup, lint, def-of, refs,
+# prefab-from, create-game, anim-save, input-save, lang-add, terrain-setup, trace-collider, lint, def-of, refs,
 # complete). The engine sends the
 # next command only after
 # the reply.
@@ -828,6 +828,40 @@ defn ed-cmd-auto-collider(s c):
       =>: vector(r.0 vec(concat(r.1 vector(ed-cmd-reply(r.0 c hash-map("id" str(get(c "id")) "kind" kind))))))
     else: ed-cmd-fail(s c "kind needs box, ball, capsule, hull or mesh")
 
+# trace-collider id ("tolerance" in pixels, default 1; "cut", the alpha a
+# pixel needs, 0..1, default 0.5): trace the entity's sprite look into poly
+# parts, as the physics tool's Trace sprite does (51-physics-trace.ys).
+# Replies "parts", "points" and the "body" once the image is read.
+defn ed-cmd-trace-collider(s c):
+  id =: str(get(c "id"))
+  plan =: ed-ph-trace-plan(s id)
+  tol =: get(c "tolerance" 1)
+  cut =: get(c "cut" 0.5)
+  cond:
+    get(plan "error"): ed-cmd-fail(s c get(plan "error"))
+    not(number?(tol) && (tol >= 0)): ed-cmd-fail(s c "tolerance is a number of pixels, 0 or more")
+    not(number?(cut) && (cut > 0) && (cut < 1)): ed-cmd-fail(s c "cut is a number between 0 and 1")
+    else: vector(assoc(s "cmd-wait" hash-map("trace" plan "cmd" c)) vector(fs-read("ph-trace-cmd" get(plan "path") "alpha")))
+
+# The trace command's image read answered. Returns [s effects].
+defn ed-cmd-trace-step(s in):
+  w =: get(s "cmd-wait")
+  plan =: get(w "trace")
+  c =: get(w "cmd")
+  cond:
+    not(plan && fs-answer(in "ph-trace-cmd")): vector(s [])
+    fs-error(in "ph-trace-cmd"): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c fs-error(in "ph-trace-cmd"))))
+    else:
+      s =: dissoc(s "cmd-wait")
+      id =: get(plan "id")
+      e =: ed-entity(s.scene ed-doc(s) id)
+      t =: if(e ed-ph-traced(s plan fs-data(in "ph-trace-cmd") select-keys(c ["tolerance" "cut"]) e) hash-map("error" str("no entity " id)))
+      if get(t "error"):
+        then: vector(s vector(ed-cmd-error(s c get(t "error"))))
+        else:
+          s =: ed-edit(s ed-set(s.scene ed-doc(s) id "body" get(t "body")) str("Trace collider " id) nil)
+          =>: ed-cmd-ok(s c hash-map("id" id "parts" get(t "parts") "points" get(t "points") "body" get(t "body")))
+
 # physics-preview on/off/play/pause/step/reset: the physics tool's
 # preview as a command (2D and 3D scenes; a second hosted copy of the
 # game, so its own update runs with the bodies - 59-physics3d.ys).
@@ -914,6 +948,7 @@ ED-CMDS =::
   preview-camera:: vector(ed-cmd-view "scene")
   view-3d:: vector(ed-cmd-view-3d nil)
   auto-collider:: vector(ed-cmd-auto-collider "entity")
+  trace-collider:: vector(ed-cmd-trace-collider "entity")
   physics-preview:: vector(ed-cmd-physics-preview "scene")
   lint:: vector(ed-cmd-lint nil)
   def-of:: vector(ed-cmd-def-of nil)
@@ -954,7 +989,9 @@ defn ed-cmd-run(s c):
 # This update's command (input.cmd) and the reply to a waiting one.
 # Returns [s effects].
 defn ed-cmd(s in):
-  sl =: ed-cmd-slice-step(s in)
+  sl0 =: ed-cmd-slice-step(s in)
+  tr =: ed-cmd-trace-step(sl0.0 in)
+  sl =: vector(tr.0 vec(concat(sl0.1 tr.1)))
   pl =: ed-cmd-plugin-step(sl.0 in)
   hw =: ed-cmd-host-step(pl.0 in)
   w0 =: ed-cmd-waited(hw.0 in)

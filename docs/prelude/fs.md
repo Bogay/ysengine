@@ -93,6 +93,7 @@ for files: many of them, YAML or text, listed, read when the game wants them.
 | `{"fs" "read" "id" i "path" p "as" "yaml"}` (or `"json"`) | `{"data" d}` |
 | `{"fs" "read" "id" i "path" p "as" "json" "ordered" true}` (or `"yaml"`) | `{"data" d}`, its maps' keys in the file's order |
 | `{"fs" "read" "id" i "path" p "as" "image"}` (a PNG) | `{"data" {"size" [w h]}}` |
+| `{"fs" "read" "id" i "path" p "as" "alpha"}` (a PNG, at most 1048576 pixels) | `{"data" {"size" [w h] "alpha" ["00f8..." ...]}}`: one string per row, one hex digit per pixel (its alpha over 16, `f` opaque); the editor traces colliders from it |
 | `{"fs" "write" "id" i "path" p "text" s}` | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d}` (or `"json" d`) | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d "header" h}` | `{"ok" true}`; the file starts with each line of `h` as a `# ` comment |
