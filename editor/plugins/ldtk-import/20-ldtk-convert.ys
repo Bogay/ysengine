@@ -53,13 +53,13 @@ defn ldtk-dir(path):
   if i: subs(path 0 i) ""
 
 defn ldtk-stem(path):
-  base =: last(clojure::string/split(str(path) /\//))
+  base =: last(clojure::string/split(str(path) /\// -1))
   =>: clojure::string/replace(base /\.[^.]*$/ "")
 
 # rel (a path relative to dir, with .. and .) as a path from the game
 # folder; it starts with .. when it leaves the folder.
 defn ldtk-join(dir rel):
-  parts =: concat(if(empty?(dir) [] clojure::string/split(dir /\//)) clojure::string/split(str(rel) /\//))
+  parts =: concat(if(empty?(dir) [] clojure::string/split(dir /\// -1)) clojure::string/split(str(rel) /\// -1))
   =>: clojure::string/join("/" reduce(ldtk-path-step vector() parts))
 
 defn ldtk-path-step(acc p):

@@ -19,6 +19,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   one page each with the live shader and its sliders, the shader's code and where the technique
   came from (its PROVENANCE.md). The Website workflow builds it when the examples rev has them.
 
+- **`split` and `split-lines` drop trailing empty strings (#465).** As in Clojure and libys,
+  `split("a\nb\n\n" /\n/)` and `clojure.string/split-lines("a\nb\n\n")` give `["a" "b"]`. A
+  negative limit (`clojure.string/split s re -1`) keeps them. `lines` and `words` are unchanged.
+
 - **toon package (#922).** `requires: [toon]` brings cel-shading shaders for 3D meshes (`toon`,
   `toon-hair`, `toon-face`, `toon-ramp`, `toon-outline`) and `toon-mesh(name opts)`, which draws a
   model toon-shaded with an inverted-hull outline and a look per glTF material (`"parts"
