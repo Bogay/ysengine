@@ -247,7 +247,7 @@ defn hex-impl-reach(start budget cost stop?):
                       (let [c (cost v)]
                         (cond
                           (nil? c) acc
-                          (not (pos? c)) (throw (ex-info (str "hex-reach's \"cost\" gave " (pr-str c) " for " (pr-str v) "; a cost is above 0, or nil to block the hex") (hash-map)))
+                          (not (and (number? c) (pos? c))) (throw (ex-info (str "hex-reach's \"cost\" gave " (pr-str c) " for " (pr-str v) "; a cost is above 0, or nil to block the hex") (hash-map)))
                           :else
                           (let [cv (+ cu c) old (get (acc 1) v)]
                             (if (or (> cv budget) (and old (>= cv (old 0))))

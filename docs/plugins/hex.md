@@ -145,7 +145,7 @@ cheapest way to it costs at most that. The start is always in it, as
 
 | Option | Default | What it does |
 |---|---|---|
-| `"cost"` | 1 for every hex | a function of the hex being entered: its cost, above 0 (fractions are fine), or `nil` to block it (water, rock). A cost of 0 or less is an error: the search could go on for ever |
+| `"cost"` | 1 for every hex | a function of the hex being entered: its cost, above 0, or `nil` to block it (water, rock). A cost of 0 or less is an error: the search could go on for ever. Halves and quarters add up exactly; for tenths, scale costs and budget to whole numbers |
 | `"stop"` | no hex stops | a function of the hex: true where a walk may end but not go on (a zone of control). The start hex never stops, so a unit that begins next to an enemy can still walk away |
 
 It is Dijkstra, and ties between equally cheap ways are broken the same way
