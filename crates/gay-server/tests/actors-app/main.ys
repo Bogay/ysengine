@@ -1,0 +1,34 @@
+!ys-0
+# The actors test app (tests/actors.rs).
+
+routes =::
+- [GET, /, home]
+
+defn home(req): text('a chat actor at /c/<key>')
+
+defn on-message(state event):
+  d =: event.data
+  cond:
+    d.type == "say": hash-map("send" vector(hash-map("to" "others" "text" event.text)))
+    d.type == "replay": hash-map("send" vector(hash-map("to" event.socket "replay" d.from)))
+    d.type == "alarm": hash-map("alarm" 50)
+    d.type == "tell": hash-map("tell" vector(hash-map("key" d.key "data" d.text)))
+    d.type == "kick": hash-map("close" vector(hash-map("socket" event.socket "code" 4000 "reason" "bye")))
+    d.type == "boom": die("boom")
+    else: nil
+
+defn on-open(state event):
+  n =: get(state "joined" 0) + 1
+  hi =: hash-map("type" "hi" "you" event.socket "key" event.key "q" event.query "joined" n)
+  log =: vector(hash-map("at" 1 "text" "one") hash-map("at" 2 "text" "two") "note")
+  =>: hash-map("state" hash-map("joined" n) "send" vector(hash-map("to" event.socket "json" hi)) "log" log)
+
+defn actor(state event now):
+  t =: event.type
+  cond:
+    t == "open": on-open(state event)
+    t == "message": on-message(state event)
+    t == "alarm": hash-map("send" vector(hash-map("to" "all" "text" "ding")))
+    t == "tell": hash-map("send" vector(hash-map("to" "all" "json" hash-map("told" event.data "from" get(event.from "key")))))
+    t == "close": hash-map("state" when(seq(event.sockets) state))
+    else: nil

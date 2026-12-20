@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **gay-server actors: WebSockets with state.** app.yaml `actors:` names kinds of actor, each at a
+  WebSocket path (`/room/:name`). Every key is one actor whose events (a socket joining, a message,
+  a socket leaving, an alarm, a note from another actor) run one at a time through main.ys's
+  `actor(state event now)`, which gives back the new state and what to send, close, log or tell.
+  gay-server checks each frame against the kind's `limits` and `messages:` schemas before YS sees
+  it. Natively only for now; Workers come next. See docs/server.md "Actors" and
+  `examples/server/chat-actors`.
+
 - **schema plugin (#537).** `requires: [schema]` checks data a game or app didn't write itself (a
   save from an older version, a data file, an `http` answer, a message from another player) against
   a schema written as plain data: `schema-check(schema value)` gives the problems back as data

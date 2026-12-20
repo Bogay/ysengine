@@ -10,6 +10,8 @@ publish = false
 gay-ys = { path = "../gay-ys", default-features = false }
 gay-ys-host = { path = "../gay-ys-host" }
 gay-formats = { path = "../gay-formats", features = ["archive"] }
+# app.yaml actors.<kind>.messages: each message type's schema (#537).
+gay-schema = { path = "../gay-schema" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # crates/gay-formats/src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
 serde = "1"

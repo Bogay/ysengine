@@ -1,0 +1,4 @@
+# gay-server test examples/server/chat-actors (the chat itself: crates/gay-server/tests/actors.rs)
+- name: health
+  request: {path: /health}
+  reply: {status: 200, json: {ok: true}}

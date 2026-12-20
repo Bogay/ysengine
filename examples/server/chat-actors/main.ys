@@ -1,0 +1,45 @@
+!ys-0
+# A chat room per key, as an actor (docs/server.md "Actors"). The state is
+# who is here: socket number -> name. What was said is kept in the actor's
+# log (up to app.yaml limits.log-mb) and replayed to whoever comes in.
+
+routes =::
+- [GET, /health, health]
+
+defn health(req): json({"ok" true})
+
+defn line(state id text):
+  name =: get(state str(id) "someone")
+  =>: json/dump(hash-map("type" "line" "from" name "text" text))
+
+defn actor(state event now):
+  t =: event.type
+  id =: event.socket
+  cond:
+    t == "open": on-open(state event)
+    t == "message": on-message(state event)
+    t == "close":
+      left =: dissoc(state str(id))
+      =>: hash-map("state" when(seq(left) left) "send" vector(hash-map("to" "all" "text" line(state id "left"))))
+    else: nil
+
+defn on-open(state event):
+  id =: event.socket
+  name =: get(event.query "name" "guest-$id")
+  state =: assoc(or(state hash-map()) str(id) name)
+  hello =: line(state id "joined")
+  =>: hash-map("state" state
+               "send" vector(hash-map("to" id "replay" 0) hash-map("to" "all" "text" hello)))
+
+defn on-message(state event):
+  id =: event.socket
+  d =: event.data
+  cond:
+    d.type == "say":
+      text =: line(state id d.text)
+      =>: hash-map("send" vector(hash-map("to" "all" "text" text))
+                   "log" vector(text))
+    d.type == "nick":
+      =>: hash-map("state" assoc(state str(id) d.name)
+                   "send" vector(hash-map("to" "all" "text" line(state id "is now $(d.name)"))))
+    else: nil

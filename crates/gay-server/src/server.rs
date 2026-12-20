@@ -15,6 +15,7 @@
 //! workers (a *generation*); new requests go to it, and the old workers
 //! stop once their requests are done.
 
+use crate::actors::{Host, Registry};
 use crate::asks::{has_channel, perform, perform_all, Ctx};
 use crate::blobs::Uploads;
 use gay_server_core::blobs::reply_head;
@@ -84,6 +85,8 @@ enum Job {
     /// A scheduled run (app.yaml cron): main.ys's `scheduled(event)`.
     Scheduled { event: Map<String, Json>, reply: oneshot::Sender<Answer> },
     Answer { id: u64, answer: Json },
+    /// One event of an actor (app.yaml `actors`): `actor(state event now)`.
+    Actor { kind: String, state: Json, event: Json, now: u64, reply: oneshot::Sender<Result<Json, String>> },
     Stop,
 }
 
@@ -224,6 +227,18 @@ impl Pool {
         self.send(|reply| Job::Scheduled { event, reply })
     }
 
+    /// Hand an actor's event to the least busy worker.
+    fn dispatch_actor(&self, kind: &str, state: Json, event: Json, now: u64) -> oneshot::Receiver<Result<Json, String>> {
+        let (tx, rx) = oneshot::channel();
+        let w = self.workers.iter().min_by_key(|w| w.load.load(Ordering::Relaxed)).expect("a pool has workers");
+        w.load.fetch_add(1, Ordering::Relaxed);
+        if let Err(mpsc::SendError(Job::Actor { reply, .. })) = w.tx.send(Job::Actor { kind: kind.to_string(), state, event, now, reply: tx }) {
+            w.load.fetch_sub(1, Ordering::Relaxed);
+            let _ = reply.send(Err("the server is restarting".into()));
+        }
+        rx
+    }
+
     fn send(&self, job: impl FnOnce(oneshot::Sender<Answer>) -> Job) -> oneshot::Receiver<Answer> {
         let (tx, rx) = oneshot::channel();
         let w = self.workers.iter().min_by_key(|w| w.load.load(Ordering::Relaxed)).expect("a pool has workers");
@@ -303,6 +318,26 @@ fn worker(
         let (step, out, asks, deadline, id, sub, up) = match job {
             Job::Stop => {
                 stopping = true;
+                continue;
+            }
+            Job::Actor { kind, state, event, now, reply } => {
+                let r = catch_unwind(AssertUnwindSafe(|| iso.actor(&kind, &state, &event, now)));
+                for line in iso.take_log() {
+                    eprintln!("[{}] {line}", app.main_name);
+                }
+                let panicked = r.is_err();
+                let _ = reply.send(r.unwrap_or_else(|_| Err("the runtime panicked".into())));
+                done(&load);
+                if panicked {
+                    ctx.metrics.isolate_restarted();
+                    match catch_unwind(|| Isolate::load(&app)) {
+                        Ok(Ok(i)) => iso = i,
+                        _ => {
+                            crate::log::server(&format!("{}: reloading the isolate failed; this worker stops", app.main_name));
+                            return;
+                        }
+                    }
+                }
                 continue;
             }
             Job::Request { req, up, reply } => {
@@ -512,6 +547,29 @@ struct State {
     metrics: Arc<Metrics>,
     /// Pub/sub channels, kept across reloads.
     hub: Arc<Hub>,
+    /// Live actors (app.yaml `actors`), kept across reloads.
+    actors: Arc<Registry>,
+}
+
+impl Host for State {
+    fn config(&self, kind: &str) -> Option<gay_server_core::config::ActorConfig> {
+        self.config.read().unwrap().actors.iter().find(|(k, _)| k == kind).map(|(_, a)| a.clone())
+    }
+
+    fn run(&self, kind: &str, state: Json, event: Json, now: u64) -> oneshot::Receiver<Result<Json, String>> {
+        match self.pool.read().unwrap().clone() {
+            Some(pool) => pool.dispatch_actor(kind, state, event, now),
+            None => {
+                let (tx, rx) = oneshot::channel();
+                let _ = tx.send(Err("the app doesn't load".into()));
+                rx
+            }
+        }
+    }
+
+    fn app(&self) -> String {
+        self.pool.read().unwrap().as_ref().map(|p| p.app.main_name.clone()).unwrap_or_else(|| "app".into())
+    }
 }
 
 /// A running server; dropping it stops it at once.
@@ -586,6 +644,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())?;
     let metrics = Arc::new(Metrics::default());
     let hub = Hub::new();
+    let actors = Registry::new();
     let (pool, broken, config) = match App::read(dir) {
         Ok(mut app) => {
             app.config.fetch.extend(opts.fetch_also.iter().cloned());
@@ -615,7 +674,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         .map_err(|e| format!("listening on {host}:{port}: {e}"))?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
     let metrics_addr = match opts.metrics.clone().or(config.metrics.clone()) {
-        Some(a) => Some(rt.block_on(serve_metrics(&a, metrics.clone(), hub.clone()))?),
+        Some(a) => Some(rt.block_on(serve_metrics(&a, metrics.clone(), hub.clone(), actors.clone()))?),
         None => None,
     };
     let state = Arc::new(State {
@@ -628,6 +687,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         started: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         metrics,
         hub,
+        actors: actors.clone(),
     });
     let (stop, mut stopping) = watch::channel(false);
     let (drained_tx, drained) = oneshot::channel();
@@ -655,18 +715,20 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
                 b.http2().timer(TokioTimer::new()).keep_alive_interval(Duration::from_secs(30));
                 match tls {
                     None => {
-                        let _ = watcher.watch(b.serve_connection(TokioIo::new(stream), svc).into_owned()).await;
+                        let _ = watcher.watch(b.serve_connection_with_upgrades(TokioIo::new(stream), svc).into_owned()).await;
                     }
                     Some(acceptor) => {
                         let Ok(Ok(stream)) = tokio::time::timeout(HEADER_TIMEOUT, acceptor.accept(stream)).await else { return };
-                        let _ = watcher.watch(b.serve_connection(TokioIo::new(stream), svc).into_owned()).await;
+                        let _ = watcher.watch(b.serve_connection_with_upgrades(TokioIo::new(stream), svc).into_owned()).await;
                     }
                 }
             });
         }
         drop(listener);
-        // Streams waiting on a channel get `"closing" true` and can end.
+        // Streams waiting on a channel get `"closing" true` and can end;
+        // actors close their sockets (1001).
         st.hub.close();
+        st.actors.close();
         let drain = Duration::from_millis(st.config.read().unwrap().drain_ms);
         // Requests in flight, then the work they left with `later`.
         let all = tokio::time::timeout(drain, async {
@@ -894,7 +956,7 @@ fn respond(a: Answer, head: bool) -> Response<Body> {
 }
 
 /// Serve `/metrics` on `addr`; the address it got.
-async fn serve_metrics(addr: &str, metrics: Arc<Metrics>, hub: Arc<Hub>) -> Result<SocketAddr, String> {
+async fn serve_metrics(addr: &str, metrics: Arc<Metrics>, hub: Arc<Hub>, actors: Arc<Registry>) -> Result<SocketAddr, String> {
     let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| format!("metrics on {addr}: {e}"))?;
     let at = listener.local_addr().map_err(|e| e.to_string())?;
     tokio::spawn(async move {
@@ -904,13 +966,13 @@ async fn serve_metrics(addr: &str, metrics: Arc<Metrics>, hub: Arc<Hub>) -> Resu
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 continue;
             };
-            let (m, h) = (metrics.clone(), hub.clone());
+            let (m, h, a) = (metrics.clone(), hub.clone(), actors.clone());
             tokio::spawn(async move {
                 let svc = service_fn(move |req: Request<Incoming_>| {
-                    let (m, h) = (m.clone(), h.clone());
+                    let (m, h, a) = (m.clone(), h.clone(), a.clone());
                     async move {
                         let r = if req.uri().path() == "/metrics" {
-                            Response::builder().header("content-type", "text/plain; version=0.0.4").body(Full::new(Bytes::from(m.render(h.counts()))))
+                            Response::builder().header("content-type", "text/plain; version=0.0.4").body(Full::new(Bytes::from(m.render(h.counts(), a.counts()))))
                         } else {
                             Response::builder().status(404).body(Full::new(Bytes::from_static(b"metrics are at /metrics\n")))
                         };
@@ -924,7 +986,59 @@ async fn serve_metrics(addr: &str, metrics: Arc<Metrics>, hub: Arc<Hub>) -> Resu
     Ok(at)
 }
 
-async fn handle(req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr) -> Result<Response<Body>, std::convert::Infallible> {
+/// A WebSocket to an actor's path (app.yaml `actors`): let it in, within
+/// its kind's limits, and answer 101; None: not an actor's path.
+fn upgrade(req: &mut Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, key: &str) -> Option<Reply> {
+    let (actors, trust_proxy) = {
+        let c = st.config.read().unwrap();
+        (c.actors.clone(), c.trust_proxy)
+    };
+    let path = req.uri().path().to_string();
+    let (kind, cfg, akey) = actors.into_iter().find_map(|(kind, a)| {
+        let k = gay_server_core::actors::key_of(&path, a.prefix(), a.index.as_deref())?;
+        Some((kind, a, k))
+    })?;
+    let forwarded = req.headers().get_all("x-forwarded-for").iter().next_back().and_then(|v| v.to_str().ok()).map(|v| v.rsplit(',').next().unwrap_or("").trim().to_string());
+    let ip = match forwarded {
+        Some(f) if trust_proxy => f.parse().unwrap_or(peer.ip()),
+        _ => peer.ip(),
+    };
+    let host: Arc<dyn Host> = st.clone();
+    let joined = match st.actors.join(&host, &kind, &akey, ip, &cfg) {
+        Ok(j) => j,
+        Err((status, e)) => return Some(Reply::error(status, json!({"error": e}))),
+    };
+    let query = gay_server_core::actors::query_map(req.uri().query().unwrap_or(""));
+    let on = hyper::upgrade::on(req);
+    tokio::spawn(async move {
+        match on.await {
+            Ok(io) => crate::actors::serve(io, joined, query, cfg).await,
+            Err(_) => joined.abandon(),
+        }
+    });
+    Some(Reply {
+        status: 101,
+        headers: vec![("upgrade".into(), "websocket".into()), ("connection".into(), "Upgrade".into()), ("sec-websocket-accept".into(), crate::actors::accept(key))],
+        body: Vec::new(),
+        data: Json::Null,
+    })
+}
+
+async fn handle(mut req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr) -> Result<Response<Body>, std::convert::Infallible> {
+    if let Some(key) = crate::actors::handshake_key(&req)
+        && let Some(r) = upgrade(&mut req, &st, peer, &key)
+    {
+        let t0 = Instant::now();
+        let id = format!("{:x}-{:x}", st.started, st.next_id.fetch_add(1, Ordering::Relaxed));
+        let target = req.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_default();
+        let done = crate::log::Done { id: &id, method: "GET", target: &target, status: r.status, ms: t0.elapsed().as_secs_f64() * 1000.0, asks: 0, bytes: Some(r.body.len()), log: Vec::new() };
+        crate::log::request(done, st.opts.quiet);
+        let mut b = Response::builder().status(r.status);
+        for (k, v) in &r.headers {
+            b = b.header(k.as_str(), v.as_str());
+        }
+        return Ok(b.body(whole(Bytes::from(r.body))).expect("a plain response"));
+    }
     let t0 = Instant::now();
     let method = req.method().as_str().to_string();
     let target = req.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());

@@ -1,0 +1,13 @@
+# The actors test app (tests/actors.rs): a chat actor per key.
+actors:
+  chat:
+    path: /c/:name
+    index: lobby
+    limits: {sockets: 3, message-bytes: 200, per-ip: 0}
+    messages:
+      say: {type: map, keys: {type: string, text: {type: string, max: 50}}}
+      replay: {type: map, keys: {type: string, from: int}}
+      alarm: map
+      tell: {type: map, keys: {type: string, key: string, text: string}}
+      kick: map
+      boom: map

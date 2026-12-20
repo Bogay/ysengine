@@ -1,0 +1,509 @@
+//! Actors (app.yaml `actors`, docs/server.md "Actors"): WebSockets joined
+//! by key, each actor a task that runs its events one at a time through
+//! main.ys's reducer on the isolates.
+//!
+//! ```text
+//!   socket task ──frames──▶ actor task (one per kind + key) ──Job::Actor──▶ isolate
+//!        ▲                        │ reply: send, close, alarm, log, tell
+//!        └────────text────────────┘
+//! ```
+//!
+//! A socket's frames are checked first (crates/gay-server-core/src/actors.rs
+//! `check_frame`: size, rate, `messages:` schemas), so the reducer only sees
+//! frames that pass. The actor's state lives here as JSON between events, so
+//! a reload (dev save, SIGHUP) runs the next event on the new code with the
+//! same state, as a Durable Object's storage does on Workers. The registry
+//! lives in the server's State, across reloads.
+
+use futures_util::{SinkExt, StreamExt};
+use gay_server_core::actors::{self as rules, Alarm, LogInfo, To, What, check_frame, error_frame, Frame, Rate};
+use gay_server_core::config::ActorConfig;
+use serde_json::{json, Map, Value as Json};
+use std::collections::{BTreeMap, HashMap};
+use std::net::IpAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::{mpsc, oneshot};
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role, WebSocketConfig};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::WebSocketStream;
+
+/// What the actors need from the server: the current settings and a way
+/// to run a reducer (on the current generation of isolates).
+pub trait Host: Send + Sync + 'static {
+    /// app.yaml `actors.<kind>` as it is now (None: gone after a reload).
+    fn config(&self, kind: &str) -> Option<ActorConfig>;
+    /// Run `actor(state event now)` for `kind`: its reply, or an error.
+    fn run(&self, kind: &str, state: Json, event: Json, now: u64) -> oneshot::Receiver<Result<Json, String>>;
+    /// The app's name, for log lines.
+    fn app(&self) -> String;
+}
+
+/// How often a socket is pinged, so proxies keep it and a dead peer shows.
+const PING: Duration = Duration::from_secs(30);
+/// How long a closed socket waits for the client's close frame.
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
+/// Bytes waiting to go to one socket before it counts as too slow, past
+/// the log's own size (a replay sends the whole log).
+const SLACK: usize = 16 << 20;
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// What goes out to one socket.
+enum Out {
+    Text(String),
+    Close(u16, String),
+}
+
+/// One socket as its actor holds it.
+struct Sock {
+    tx: mpsc::UnboundedSender<Out>,
+    queued: Arc<AtomicUsize>,
+    ip: IpAddr,
+}
+
+impl Sock {
+    /// Queue `text`; false when the socket is gone or too far behind.
+    fn send(&self, text: String, max: usize) -> bool {
+        let n = self.queued.fetch_add(text.len(), Ordering::Relaxed) + text.len();
+        if n > max {
+            let _ = self.tx.send(Out::Close(1008, "too slow: messages piled up".into()));
+            return false;
+        }
+        self.tx.send(Out::Text(text)).is_ok()
+    }
+}
+
+enum Ev {
+    Open { id: u64, sock: Sock, query: Json },
+    Message { id: u64, text: String, data: Option<Json> },
+    Close { id: u64, code: u16 },
+    Tell { from: (String, String), data: Json },
+    /// A socket let in never became one (its upgrade failed).
+    Gone { ip: IpAddr },
+    /// The actor's alarm went off (made by its own task, never sent).
+    Alarm,
+    /// The server is stopping: close every socket (1001) and end.
+    Stop,
+}
+
+struct Entry {
+    tx: mpsc::UnboundedSender<Ev>,
+    /// Sockets joined (counted when they join, before their open runs).
+    sockets: usize,
+    next_id: u64,
+}
+
+#[derive(Default)]
+struct Inner {
+    actors: HashMap<(String, String), Entry>,
+    per_ip: HashMap<(String, IpAddr), usize>,
+    stopping: bool,
+}
+
+/// Every live actor, by kind and key.
+#[derive(Default)]
+pub struct Registry {
+    inner: Mutex<Inner>,
+}
+
+/// A socket let in, before its WebSocket is up.
+pub struct Joined {
+    id: u64,
+    ip: IpAddr,
+    tx: mpsc::UnboundedSender<Ev>,
+}
+
+impl Joined {
+    /// The upgrade never happened: count the socket out again.
+    pub fn abandon(self) {
+        let _ = self.tx.send(Ev::Gone { ip: self.ip });
+    }
+}
+
+/// Why a socket isn't let in: an HTTP status and a message.
+pub type Refused = (u16, String);
+
+impl Registry {
+    pub fn new() -> Arc<Registry> {
+        Arc::new(Registry::default())
+    }
+
+    /// Actors alive and sockets open, for /metrics.
+    pub fn counts(&self) -> (usize, usize) {
+        let i = self.inner.lock().unwrap();
+        (i.actors.len(), i.actors.values().map(|e| e.sockets).sum())
+    }
+
+    fn kind_count(i: &Inner, kind: &str) -> usize {
+        i.actors.keys().filter(|(k, _)| k == kind).count()
+    }
+
+    /// The actor, started if it isn't running yet (None: too many).
+    fn entry<'a>(i: &'a mut Inner, host: &Arc<dyn Host>, reg: &Arc<Registry>, kind: &str, key: &str, max: usize) -> Option<&'a mut Entry> {
+        let k = (kind.to_string(), key.to_string());
+        if !i.actors.contains_key(&k) {
+            if Registry::kind_count(i, kind) >= max {
+                return None;
+            }
+            let (tx, rx) = mpsc::unbounded_channel();
+            tokio::spawn(run(reg.clone(), host.clone(), kind.to_string(), key.to_string(), rx));
+            i.actors.insert(k.clone(), Entry { tx, sockets: 0, next_id: 1 });
+        }
+        i.actors.get_mut(&k)
+    }
+
+    /// Let a socket from `ip` into actor `kind`/`key`, within its limits.
+    pub fn join(self: &Arc<Registry>, host: &Arc<dyn Host>, kind: &str, key: &str, ip: IpAddr, cfg: &ActorConfig) -> Result<Joined, Refused> {
+        let l = &cfg.limits;
+        let mut i = self.inner.lock().unwrap();
+        if i.stopping {
+            return Err((503, "the server is stopping".into()));
+        }
+        if l.per_ip > 0 && i.per_ip.get(&(kind.to_string(), ip)).copied().unwrap_or(0) >= l.per_ip {
+            return Err((429, format!("more than {} sockets from one address (app.yaml actors.{kind}.limits.per-ip)", l.per_ip)));
+        }
+        let Some(e) = Registry::entry(&mut i, host, self, kind, key, l.actors) else {
+            return Err((503, format!("more than {} actors (app.yaml actors.{kind}.limits.actors)", l.actors)));
+        };
+        if e.sockets >= l.sockets {
+            return Err((503, format!("{key} is full: {} sockets (app.yaml actors.{kind}.limits.sockets)", l.sockets)));
+        }
+        e.sockets += 1;
+        let id = e.next_id;
+        e.next_id += 1;
+        let tx = e.tx.clone();
+        *i.per_ip.entry((kind.to_string(), ip)).or_default() += 1;
+        Ok(Joined { id, ip, tx })
+    }
+
+    /// A socket's close ran: count it out.
+    fn left(&self, kind: &str, key: &str, ip: IpAddr) {
+        let mut i = self.inner.lock().unwrap();
+        if let Some(e) = i.actors.get_mut(&(kind.to_string(), key.to_string())) {
+            e.sockets = e.sockets.saturating_sub(1);
+        }
+        let k = (kind.to_string(), ip);
+        if let Some(n) = i.per_ip.get_mut(&k) {
+            *n -= 1;
+            if *n == 0 {
+                i.per_ip.remove(&k);
+            }
+        }
+    }
+
+    /// Hand a tell to actor `kind`/`key`, started if need be.
+    fn tell(self: &Arc<Registry>, host: &Arc<dyn Host>, kind: &str, key: &str, from: (String, String), data: Json) -> Result<(), String> {
+        let cfg = host.config(kind).ok_or(format!("no actors.{kind} in app.yaml"))?;
+        let mut i = self.inner.lock().unwrap();
+        if i.stopping {
+            return Ok(());
+        }
+        let e = Registry::entry(&mut i, host, self, kind, key, cfg.limits.actors).ok_or(format!("more than {} actors of {kind}", cfg.limits.actors))?;
+        let _ = e.tx.send(Ev::Tell { from, data });
+        Ok(())
+    }
+
+    /// The actor may end (no state, no sockets): it does if nothing joined
+    /// or was sent to it meanwhile. True: it ended.
+    fn end(&self, kind: &str, key: &str, rx: &mpsc::UnboundedReceiver<Ev>) -> bool {
+        let mut i = self.inner.lock().unwrap();
+        let k = (kind.to_string(), key.to_string());
+        match i.actors.get(&k) {
+            Some(e) if e.sockets == 0 && rx.is_empty() => {
+                i.actors.remove(&k);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The server is stopping: every actor closes its sockets and ends.
+    pub fn close(&self) {
+        let mut i = self.inner.lock().unwrap();
+        i.stopping = true;
+        for e in i.actors.values() {
+            let _ = e.tx.send(Ev::Stop);
+        }
+    }
+}
+
+/// The room's log (`log` in replies), for replays.
+#[derive(Default)]
+struct Log {
+    entries: Vec<(Option<u64>, String)>,
+    bytes: usize,
+    full: bool,
+}
+
+impl Log {
+    fn info(&self) -> LogInfo {
+        LogInfo { entries: self.entries.len(), bytes: self.bytes, full: self.full }
+    }
+}
+
+fn line(app: &str, kind: &str, key: &str, e: &str) {
+    crate::log::server(&format!("{app}: actor {kind}/{key}: {e}"));
+}
+
+/// One actor: its events, one at a time, until it ends.
+async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String, mut rx: mpsc::UnboundedReceiver<Ev>) {
+    let mut state = Json::Null;
+    let mut socks: BTreeMap<u64, Sock> = BTreeMap::new();
+    let mut log = Log::default();
+    let mut alarm: Option<Instant> = None;
+    let app = host.app();
+    loop {
+        let ev = match alarm {
+            Some(at) => tokio::select! {
+                ev = rx.recv() => ev,
+                _ = tokio::time::sleep_until(at.into()) => {
+                    alarm = None;
+                    Some(Ev::Alarm)
+                }
+            },
+            None => rx.recv().await,
+        };
+        let Some(ev) = ev else { return };
+        let Some(cfg) = host.config(&kind) else {
+            // The kind left app.yaml in a reload: close up.
+            for (_, s) in std::mem::take(&mut socks) {
+                let _ = s.tx.send(Out::Close(1001, "gone from app.yaml".into()));
+                reg.left(&kind, &key, s.ip);
+            }
+            if reg.end(&kind, &key, &rx) {
+                return;
+            }
+            continue;
+        };
+        let max_queue = cfg.limits.log_mb * (1 << 20) + SLACK;
+        let mut extra = Map::new();
+        let (type_, me) = match ev {
+            Ev::Stop => {
+                for (_, s) in std::mem::take(&mut socks) {
+                    let _ = s.tx.send(Out::Close(1001, "the server is stopping".into()));
+                }
+                return;
+            }
+            Ev::Open { id, sock, query } => {
+                extra.insert("socket".into(), json!(id));
+                extra.insert("ip".into(), json!(sock.ip.to_string()));
+                extra.insert("query".into(), query);
+                socks.insert(id, sock);
+                ("open", Some(id))
+            }
+            Ev::Alarm => ("alarm", None),
+            Ev::Gone { ip } => {
+                reg.left(&kind, &key, ip);
+                if state.is_null() && socks.is_empty() && alarm.is_none() && reg.end(&kind, &key, &rx) {
+                    return;
+                }
+                continue;
+            }
+            Ev::Message { id, text, data } => {
+                if !socks.contains_key(&id) {
+                    continue;
+                }
+                extra.insert("socket".into(), json!(id));
+                extra.insert("text".into(), json!(text));
+                if let Some(d) = data {
+                    extra.insert("data".into(), d);
+                }
+                ("message", Some(id))
+            }
+            Ev::Close { id, code } => {
+                let Some(s) = socks.remove(&id) else { continue };
+                reg.left(&kind, &key, s.ip);
+                extra.insert("socket".into(), json!(id));
+                extra.insert("code".into(), json!(code));
+                ("close", Some(id))
+            }
+            Ev::Tell { from, data } => {
+                extra.insert("from".into(), json!({"actor": from.0, "key": from.1}));
+                extra.insert("data".into(), data);
+                ("tell", None)
+            }
+        };
+        let ids: Vec<u64> = socks.keys().copied().collect();
+        let event = rules::event(type_, &kind, &key, &ids, log.info(), extra);
+        let now = now_ms();
+        let answer = match host.run(&kind, state.clone(), event, now).await {
+            Ok(r) => r,
+            Err(_) => Err("the isolate stopped".into()),
+        };
+        let reply = answer.and_then(|v| rules::reply(&v));
+        let r = match reply {
+            Ok(r) => r,
+            Err(e) => {
+                line(&app, &kind, &key, &format!("{type_}: {e}"));
+                // A socket whose open failed isn't in.
+                if type_ == "open"
+                    && let Some(id) = me
+                    && let Some(s) = socks.get(&id)
+                {
+                    let _ = s.tx.send(Out::Close(1011, "the actor failed".into()));
+                }
+                continue;
+            }
+        };
+        if let Some(s) = r.state {
+            state = s;
+        }
+        if r.log_reset {
+            log = Log::default();
+        }
+        for e in r.log {
+            if log.full {
+                break;
+            }
+            log.bytes += e.text.len();
+            if log.bytes > cfg.limits.log_mb << 20 {
+                log = Log { full: true, ..Log::default() };
+                break;
+            }
+            log.entries.push((e.at, e.text));
+        }
+        for s in r.send {
+            let to: Vec<u64> = match s.to {
+                To::All => ids.clone(),
+                To::Others => ids.iter().copied().filter(|i| Some(*i) != me).collect(),
+                To::Sockets(list) => list,
+            };
+            for id in to {
+                let Some(sock) = socks.get(&id) else { continue };
+                match &s.what {
+                    What::Text(t) => {
+                        sock.send(t.clone(), max_queue);
+                    }
+                    What::Replay(from) => {
+                        for (at, t) in &log.entries {
+                            if at.is_none_or(|a| a >= *from) && !sock.send(t.clone(), max_queue) {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for c in r.close {
+            if let Some(s) = socks.get(&c.socket) {
+                let _ = s.tx.send(Out::Close(c.code, c.reason));
+            }
+        }
+        match r.alarm {
+            Alarm::Keep => {}
+            Alarm::Clear => alarm = None,
+            Alarm::In(ms) => alarm = Some(Instant::now() + Duration::from_millis(ms)),
+        }
+        for t in r.tell {
+            let to_kind = t.actor.unwrap_or_else(|| kind.clone());
+            if let Err(e) = reg.tell(&host, &to_kind, &t.key, (kind.clone(), key.clone()), t.data) {
+                line(&app, &kind, &key, &format!("tell {to_kind}/{}: {e}", t.key));
+            }
+        }
+        if state.is_null() && socks.is_empty() && alarm.is_none() && reg.end(&kind, &key, &rx) {
+            return;
+        }
+    }
+}
+
+/// Serve one socket once its connection is a WebSocket: frames in (checked,
+/// then to the actor), text and closes out, a ping every 30 s.
+pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cfg: ActorConfig) {
+    let ws_cfg = WebSocketConfig::default().max_message_size(Some(cfg.limits.message_bytes + 1024)).max_frame_size(Some(cfg.limits.message_bytes + 1024));
+    let mut ws = WebSocketStream::from_raw_socket(hyper_util::rt::TokioIo::new(io), Role::Server, Some(ws_cfg)).await;
+    let Joined { id, ip, tx: actor, .. } = joined;
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel();
+    let queued = Arc::new(AtomicUsize::new(0));
+    let sock = Sock { tx: out_tx.clone(), queued: queued.clone(), ip };
+    if actor.send(Ev::Open { id, sock, query }).is_err() {
+        return;
+    }
+    let mut rate = Rate::new(&cfg.limits, now_ms());
+    let mut ping = tokio::time::interval(PING);
+    ping.tick().await;
+    let mut closing: Option<Instant> = None;
+    let mut code = 1006u16;
+    loop {
+        let wait = closing.map(|t| t + CLOSE_WAIT);
+        tokio::select! {
+            m = ws.next() => match m {
+                Some(Ok(Message::Text(t))) if closing.is_none() => {
+                    let text = t.as_str().to_string();
+                    match check_frame(&cfg, &mut rate, now_ms(), &text) {
+                        Frame::Pass(data) => {
+                            let _ = actor.send(Ev::Message { id, text, data });
+                        }
+                        Frame::Refuse(e) => {
+                            let _ = ws.send(Message::text(error_frame(&e))).await;
+                        }
+                        Frame::Close(c, why) => {
+                            let _ = ws.send(Message::text(error_frame(&why))).await;
+                            let _ = ws.close(Some(CloseFrame { code: CloseCode::from(c), reason: why.into() })).await;
+                            code = c;
+                            closing = Some(Instant::now());
+                        }
+                    }
+                }
+                Some(Ok(Message::Binary(_))) if closing.is_none() => {
+                    let _ = ws.close(Some(CloseFrame { code: CloseCode::Unsupported, reason: "text frames only".into() })).await;
+                    code = 1003;
+                    closing = Some(Instant::now());
+                }
+                Some(Ok(Message::Close(f))) => {
+                    if closing.is_none() {
+                        code = f.as_ref().map(|f| u16::from(f.code)).unwrap_or(1005);
+                    }
+                    break;
+                }
+                Some(Ok(_)) => {}
+                Some(Err(tokio_tungstenite::tungstenite::Error::Capacity(_))) => {
+                    code = 1009;
+                    break;
+                }
+                Some(Err(_)) | None => break,
+            },
+            o = out_rx.recv(), if closing.is_none() => match o {
+                Some(Out::Text(t)) => {
+                    queued.fetch_sub(t.len(), Ordering::Relaxed);
+                    if ws.send(Message::text(t)).await.is_err() {
+                        break;
+                    }
+                }
+                Some(Out::Close(c, why)) => {
+                    let _ = ws.close(Some(CloseFrame { code: CloseCode::from(c), reason: why.into() })).await;
+                    code = c;
+                    closing = Some(Instant::now());
+                }
+                None => break,
+            },
+            _ = ping.tick(), if closing.is_none() => {
+                if ws.send(Message::Ping(Vec::new().into())).await.is_err() {
+                    break;
+                }
+            }
+            _ = async { tokio::time::sleep_until(wait.unwrap().into()).await }, if wait.is_some() => break,
+        }
+    }
+    let _ = actor.send(Ev::Close { id, code });
+}
+
+/// Is this request a WebSocket handshake? Its `sec-websocket-key` if so.
+pub fn handshake_key(req: &hyper::Request<hyper::body::Incoming>) -> Option<String> {
+    let h = req.headers();
+    let has = |name: &str, word: &str| h.get_all(name).iter().any(|v| v.to_str().unwrap_or("").split(',').any(|p| p.trim().eq_ignore_ascii_case(word)));
+    let ok = req.method() == hyper::Method::GET && has("upgrade", "websocket") && has("connection", "upgrade") && h.get("sec-websocket-version").and_then(|v| v.to_str().ok()) == Some("13");
+    if !ok {
+        return None;
+    }
+    h.get("sec-websocket-key").and_then(|v| v.to_str().ok()).map(str::to_string)
+}
+
+/// The `sec-websocket-accept` for a handshake's key.
+pub fn accept(key: &str) -> String {
+    tokio_tungstenite::tungstenite::handshake::derive_accept_key(key.as_bytes())
+}
