@@ -23,7 +23,11 @@ params: {speed: 0, grounded: true}   # names a condition may read, with defaults
 lengths: {Jump: 0.71, Punch: 0.54}   # glTF clip seconds (see "Clip lengths")
 states:
   idle: {clip: Idle}
-  move: {clip: Walking, speed: speed}     # the clock runs at props.speed
+  move:                       # a 1D blend space on props.speed
+    blend: speed
+    clips: [[0.5, Walking], [4, Running]]
+    sync: true                # both clips share one phase, so feet line up
+    events: [{at: 0.25, name: step, vfx: dust}, {at: 0.75, name: step, vfx: dust}]
   jump: {clip: Jump, loop: false}
   punch: {clip: Punch, loop: false, then: idle, fade: 0.05}
   death: {clip: Death, loop: false}
@@ -40,7 +44,10 @@ States:
 
 | Key | Meaning |
 |---|---|
-| `clip` | The clip the state plays: a frame or timeline clip in `animations/`, or a clip of the entity's glTF file. |
+| `clip` | The clip the state plays: a frame or timeline clip in `animations/`, or a clip of the entity's glTF file. A state has one of `clip`, `blend` and `by`. |
+| `blend: param`, `clips` | A 1D blend space: `clips` is `[[value clip] ...]`, values rising. The two clips either side of the param's value share the weight; at or past an end, that end's clip plays alone. `sync: true` runs them on one phase (a pass is their lengths mixed by weight), for walk and run cycles of different lengths. |
+| `by: param`, `clips` | Picks one clip by the param's value: `clips: {n: walk-n, e: walk-e, s: walk-s, w: walk-w}` (a value is looked up as it is, then as a string, so `{true: jump, false: fall}` works for a boolean; an unknown value plays the first clip by key). Changing the value keeps the state's time, so a sprite turns mid-stride without restarting. The 2D answer to directional blend trees. |
+| `events` | Notifies the state owns: `[{at, name, ...}]`, `at` a fraction (0 to 1) of a pass. They give glTF clips footsteps and hit frames, which the files can't carry. They come only from the current state, and in a blend without `sync` they follow its heaviest clip, so a blend never steps twice. A `vfx` key plays an effect at the entity under `ag-animate`, as a [timeline](../prelude/timeline.md) event's does. |
 | `loop` | Overrides the clip's loop. |
 | `speed` | How fast the state's clock runs: a number, or the name of a param. |
 | `then: state` | Short for a transition to that state at the clip's end. |
@@ -151,13 +158,13 @@ defn view(s)::
 | Function | What it does |
 |---|---|
 | `ag-new(graph)` | A player in the `start` state (with `follow` and no start, the follow param's default). |
-| `ag-step(graph player params dt)` | `[player events]`. `params` is any map (an entity's `props`), over the graph's `params` defaults. Events: `{"name" "end" "state" s}` when a state that doesn't loop reaches its clip's end, and on a switch `{"name" "leave" "state" s}` then `{"name" "enter" "state" s "from" p}`. |
+| `ag-step(graph player params dt)` | `[player events]`. `params` is any map (an entity's `props`), over the graph's `params` defaults. Events: the state's own `events` the clock passed (each with `"state"`), `{"name" "end" "state" s}` when a state that doesn't loop reaches its clip's end, and on a switch `{"name" "leave" "state" s}` then `{"name" "enter" "state" s "from" p}`. |
 | `ag-fire(player name)` | Sets a trigger for the next step. |
 | `ag-go(graph player state)`, `(... opts)` | Switches to `state` on the next step, whatever the transitions say (even during a fade that holds), with the target's or the file's fade, or `opts` (`fade`, `ease`, `sync`, `hold`). The way out for anything conditions can't say. |
 | `ag-layers(graph player params)` | `[[clip time weight loop] ...]`, heaviest first. `loop` is there only when the state sets one. |
 | `ag-state(player)`, `ag-time(player)`, `ag-in?(player state ...)`, `ag-fading?(player)` | Reads for game logic. |
 | `ag-compile(graph)`, `(graph clips)`, `(graph clips lengths)` | The graph ready to step, with the lengths and loops of its clips from `clips` (the game's animations) and `lengths`. Kept by identity, so calling it every tick with the same maps costs a lookup. The other functions take a raw graph too. |
-| `ag-check(graph)` | What is wrong with a graph, as messages: unknown states, a `to` with no state, conditions on params the graph doesn't declare, states nothing reaches, and keys with the wrong kind of value. |
+| `ag-check(graph)`, `(graph clips)` | What is wrong with a graph, as messages: unknown states, a `to` with no state, params the graph doesn't declare, blends whose values don't rise, events outside 0..1, states nothing reaches, and keys with the wrong kind of value. With `clips` (the game's animations) also clips that are graphs, and states that need a clip's length (a one-shot, `then`, `at`, `events`, `sync`) when the clip is neither in `clips` nor in `lengths`. `ag-animate` stops the game on a graph with problems, naming the file (but not for states nothing reaches: `ag-go` may reach them). |
 | `ag-trace(graph player steps)` | The players after each of `steps`, `[[dt params trigger] ...]` (trigger optional), for tests. |
 | `ag-animate(s dt)` | For scene games, in place of `scene-animate`: `[s events]`, the graphs' events (each with `"id"`) then `scene-animate`'s. |
 | `ag-scene-fire(s id name)`, `ag-scene-go(s id state)`, `ag-scene-state(s id)` | The same by entity id. |
@@ -181,7 +188,8 @@ peers might not get the answer on the same tick, so write them into the graph's
 
 ## Cost
 
-Stepping a player and working out its layers takes about 15 µs per entity per tick
-(release build, a 4-core cloud container, 200 and 1,000 players with fades always
-running): about 0.8 ms for 50 characters and 3 ms for 200 at 60 Hz. Fine for a cast of
-characters, heavy for a crowd of hundreds.
+Stepping a player and working out its layers takes about 15 µs per entity per tick for clip
+states, and about 27 µs for a graph with a synced blend space and footstep events (release
+build, a 4-core cloud container, 200 and 1,000 players with fades always running): about 1.5 ms
+for 50 characters and 5 to 6 ms for 200 at 60 Hz. Fine for a cast of characters, heavy for a
+crowd of hundreds.

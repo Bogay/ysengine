@@ -16,6 +16,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `web/lobby.e2e.mjs` now takes `--relay`). To make it possible, an actor's reducer may ask
   `crypto` and `random`, its events carry the app's `env`, and when two kinds' paths both fit a
   WebSocket the longer fixed prefix wins.
+- **anim-graph: blend spaces, picks and state events.** A graph state may be `blend: param` with
+  `clips: [[value clip] ...]` (1D, `sync: true` for one phase) or `by: param` with
+  `clips: {value: clip}` (keeps its time when the value changes), and carry `events` at fractions
+  of a pass (with `vfx` under `ag-animate`). `ag-check(graph clips)` names clips that are graphs and
+  states missing a clip length; `ag-animate` stops on a graph with problems, naming its file.
 - **anim-graph package** (`requires: [anim-graph]`, [docs/plugins/anim-graph.md](docs/plugins/anim-graph.md)):
   animation state machines as files in `animations/` (a file with `states`). Transitions on
   triggers (`ag-fire`, with `buffer`), conditions on params, `after`, `at: end` or an exit time,
