@@ -213,7 +213,7 @@ process, so none of the costs above apply in the same way:
   with time travel on) directly with the input as a value (`Ys::call`), so the floor is
   about 0.02 ms instead of 3 to 4 ms.
 - **No JSON for the view.** The renderer (crates/gay-render/src/draw/) reads draw commands through a
-  small `Node` trait (crates/gay-render/src/node.rs), which ysc's own values implement (crates/gay/src/render/view.rs), so
+  small `Node` trait (crates/gay-render/src/node.rs), which ysc's own values implement (crates/gay-core/src/view.rs), so
   the view goes from `view` to triangles without becoming JSON on the desktop. Before
   this, turning the view into JSON and reading it back was about a third of the
   frame's view work: with 1000 rects, 0.30-0.38 ms `to_json` plus 0.23-0.38 ms
@@ -822,7 +822,7 @@ allocator the same way. Driving the editor on `maze` with clicks
 and drags for 8 minutes now levels off at about 300 MB (about 215 kept states)
 instead of about 600 MB; idle, or with no history, it stays near 205 MB.
 
-The libys leak workarounds (`FORGET_STREAM` and `NO_CHUNKS` in `crates/gay/src/ys.rs`,
+The libys leak workarounds (`FORGET_STREAM` and `NO_CHUNKS` in `crates/gay-core/src/ys.rs`,
 `ysweb-nochunks` and `GOMEMLIMIT` in `web/ys-worker.js`) went with libys in 0.3.0.
 
 #### An hour, desktop and browser

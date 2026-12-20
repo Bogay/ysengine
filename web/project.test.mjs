@@ -124,7 +124,7 @@ check('overlayYaml', overlayYaml(yaml, {
 });
 check('overlayYaml leaves its input as it was', yaml.scenes.level, 'old');
 
-// What a scene edit sends (crates/gay/src/scenes.rs diff).
+// What a scene edit sends (crates/gay-core/src/scenes.rs diff).
 const a = { scenes: { level: { n: 1 }, gone: {} }, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, dialogue: {}, story: {} };
 const b = { ...a, scenes: { level: { n: 2 }, added: { m: 1 } }, input: { actions: {} }, dialogue: { intro: 'x' } };
 check('sceneDiff', sceneDiff(a, b), {

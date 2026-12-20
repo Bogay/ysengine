@@ -53,7 +53,7 @@ impl std::fmt::Display for Finding {
     }
 }
 
-// Game code runs under the engine's memory limit (crates/gay/src/game/
+// Game code runs under the engine's memory limit (crates/gay-core/src/game/
 // set_memory_limit), which needs the counting allocator the engine has: a
 // runaway program stops with an error instead of taking all memory.
 #[global_allocator]
@@ -111,7 +111,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             }
         }
         InputKind::Scene => {
-            // A save over a scene file reads its key order first (crates/gay/src/data/fs_check.rs rewrite_over).
+            // A save over a scene file reads its key order first (crates/gay-core/src/fs_check.rs rewrite_over).
             let _ = std::str::from_utf8(data).ok().and_then(load::yaml_order);
             let Some(d) = yaml(data) else { return Ok(()) };
             let _ = ys_call("fuzz-scene", &[game_env("scenes", d), json!("f")]);
@@ -529,7 +529,7 @@ pub fn seed_inputs(kind: InputKind) -> Vec<(String, Vec<u8>)> {
 //------------------------------------------------------------------ helpers
 
 fn big_stack<R>(f: impl FnOnce() -> R) -> R {
-    // ysc recurses on the native stack (crates/gay/src/ysc_backend.rs does the same).
+    // ysc recurses on the native stack (crates/gay-core/src/ysc_backend.rs does the same).
     stacker::grow(32 << 20, f)
 }
 
@@ -815,7 +815,7 @@ fn lang(table: Value) {
     };
     let arg = json!({"files": {"en": table, "xx": {"a": "b"}}, "want": ["en"], "fallback": "en"});
     with_ys(|ys| {
-        // As crates/gay/src/game/ apply_lang does.
+        // As crates/gay-core/src/game/ apply_lang does.
         let set = format!("!ys-0\nengine-lang-in =:: {arg}\nengine-lang =: lang-impl-load(engine-lang-in)\n=>: nil\n");
         if ys.eval(&set).is_ok() {
             let _ = ys.call("fuzz-lang", &[json!(keys)]);

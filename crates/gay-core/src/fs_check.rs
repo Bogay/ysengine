@@ -1,6 +1,6 @@
 //! What `fs` effects decide, without touching a file: path checks, `user://`
 //! routing, the text a write puts down, request ids, answers and error
-//! texts, and what `watch` reports. src/data/files.rs does the desktop's IO with
+//! texts, and what `watch` reports. crates/gay-core/src/files.rs does the desktop's IO with
 //! it, and the browser compiles this file unchanged into web/engine
 //! (web/engine/src/fs.rs), whose folders (web/fs.js) only store files. So the
 //! two answer alike, and the property tests on `parse_path` and the checks
@@ -69,7 +69,7 @@ pub fn with_plugins(base: &str, plugins: &[Value]) -> String {
         "version": crate::version::VERSION,
         "license": "MIT",
         "repository": "https://github.com/Bogay/ysengine",
-        "text": include_str!("../../../../LICENSE").trim_end(),
+        "text": include_str!("../../../LICENSE").trim_end(),
     });
     format!("{}\n{}", base.trim_end(), crate::yaml_out::to_yaml(&json!({ "engine": engine, "plugins": plugins })))
 }

@@ -99,7 +99,7 @@ impl Scenes {
         }
         let packs = crate::packs::all(disk, game_dir);
         // A package's data files join under their pack:// address
-        // (src/packages/packs.rs), so they never clash with the game's own names.
+        // (crates/gay-core/src/packs.rs), so they never clash with the game's own names.
         for (pack, dir) in &packs {
             for kind in KINDS {
                 let Some(Value::Object(m)) = out.get_mut(kind) else { continue };

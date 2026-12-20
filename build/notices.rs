@@ -17,11 +17,11 @@
 //! `GAY_PLUGINS`, scripts/plugins.sh) ships crates the checked-in file
 //! doesn't list. scripts/plugins.sh also sets `GAY_PLUGINS_DIR` (cargo's
 //! `[env]`) to that `gay-extra` crate's folder, and then each build that
-//! embeds the notices (this crate, web/engine, crates/game-core) makes its
+//! embeds the notices (the engine, crates/gay-core) makes its
 //! section again here from the lockfile it is building with, the app's
 //! crates included ([`write_yaml`]). The native plugins themselves (name,
 //! version, licence, notice) are added when the engine runs, from
-//! `gay_ys_host::plugins` (crates/gay/src/data/fs_check.rs `engine_notices`).
+//! `gay_ys_host::plugins` (crates/gay-core/src/fs_check.rs `engine_notices`).
 
 use serde_json::{json, Value};
 use std::{
@@ -68,7 +68,7 @@ pub enum Section {
     Web,
 }
 
-/// Write `OUT_DIR/notices.yaml`, which crates/gay/src/data/fs_check.rs and crates/gay/src/packages/licenses.rs
+/// Write `OUT_DIR/notices.yaml`, which crates/gay-core/src/fs_check.rs and crates/gay/src/packages/licenses.rs
 /// embed, and give its data: the checked-in notices.yaml, or, when
 /// `GAY_PLUGINS_DIR` names an app's `gay-extra` crate, that file with
 /// `section` made again from this build's lockfile, so the app's plugin

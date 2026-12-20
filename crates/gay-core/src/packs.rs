@@ -107,7 +107,7 @@ type Wanted = (Vec<String>, Vec<String>);
 static WANTED: std::sync::Mutex<Vec<(PathBuf, Wanted)>> = std::sync::Mutex::new(Vec::new());
 
 /// Each game's override map (config `assets: {override: ...}`,
-/// src/packages/pack_override.rs), by game folder. Game::load sets it from config().
+/// crates/gay-core/src/pack_override.rs), by game folder. Game::load sets it from config().
 static OVERRIDES: std::sync::Mutex<Vec<(PathBuf, crate::pack_override::Overrides)>> = std::sync::Mutex::new(Vec::new());
 
 /// The override map of the game in `game_dir`, from its config.
@@ -174,7 +174,7 @@ pub fn all(disk: &dyn Disk, game_dir: &Path) -> Vec<(String, PathBuf)> {
 /// The file `file` names under a game's `assets/` folder (`assets` is that
 /// folder): `assets/<file>`, or for an address, the file under its pack's
 /// `assets/`. An address the game's config overrides reads the
-/// replacement's file (src/packages/pack_override.rs).
+/// replacement's file (crates/gay-core/src/pack_override.rs).
 pub fn asset_path(assets: &Path, file: &str) -> Result<PathBuf, String> {
     let game = assets.parent().unwrap_or(Path::new("."));
     let o = overrides(game);

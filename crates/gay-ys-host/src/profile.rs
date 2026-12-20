@@ -1,7 +1,7 @@
 //! ysc's profile as the engine shows it: the rows and call tree of
 //! `profile_take_all` with places in the game's files, the report
 //! (`--profile-out`, the browser's profile.json), collapsed stacks, a flame
-//! graph (SVG) and Chrome trace events. The desktop (crates/gay/src/tools/profiler.rs,
+//! graph (SVG) and Chrome trace events. The desktop (crates/gay-core/src/profiler.rs,
 //! which writes the files) and the browser (web/engine) use the same code.
 
 use serde_json::{json, Map, Value};

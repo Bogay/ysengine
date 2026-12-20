@@ -1514,6 +1514,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-core"
+version = "0.5.0"
+dependencies = [
+ "ab_glyph",
+ "anyhow",
+ "bytemuck",
+ "font8x8",
+ "gay-formats",
+ "gay-http",
+ "gay-particles",
+ "gay-physics",
+ "gay-render",
+ "gay-ys-front",
+ "gay-ys-host",
+ "image",
+ "proptest",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.10.9",
+ "stacker",
+ "thiserror 2.0.21",
+ "ttf-parser",
+ "url",
+ "wat",
+]
+
+[[package]]
 name = "gay-engine"
 version = "0.5.0"
 dependencies = [
@@ -1527,13 +1555,13 @@ dependencies = [
  "ed25519-dalek",
  "flate2",
  "font8x8",
+ "gay-core",
  "gay-formats",
  "gay-http",
  "gay-particles",
  "gay-physics",
  "gay-render",
  "gay-server-core",
- "gay-ys-front",
  "gay-ys-host",
  "getrandom 0.3.4",
  "gilrs",

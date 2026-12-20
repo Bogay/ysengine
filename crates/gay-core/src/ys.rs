@@ -73,7 +73,7 @@ impl Ys {
 /// Tests that load games or the prelude, or set process-wide things such
 /// as environment variables, hold this lock so cargo's parallel tests don't
 /// trip over each other.
-#[cfg(test)]
+#[doc(hidden)]
 pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// An error raised by YS code (compile or runtime): the engine's message

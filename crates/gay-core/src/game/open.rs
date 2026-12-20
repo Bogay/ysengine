@@ -56,7 +56,7 @@ impl Game {
     /// Open the editor game in `dir` for `gay edit <root>`: its `fs`
     /// effects work in `root` (writable), and init sees env.edit. On
     /// `platform`: the shell's own, for its dialogs; `editor` answers the
-    /// requests only the editor may send (src/data/files.rs `EditorFs`).
+    /// requests only the editor may send (crates/gay-core/src/files.rs `EditorFs`).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open_edit(platform: Box<dyn Platform>, editor: &'static dyn crate::files::EditorFs, dir: &Path, root: &Path, seed: u64, saves: Saves) -> Result<Game> {
         let mut game = Game::new(platform, dir, seed, saves, Value::Null)?;

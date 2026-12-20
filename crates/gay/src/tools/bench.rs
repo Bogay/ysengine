@@ -210,7 +210,7 @@ fn run_boundary(n: usize, with_view: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     crate::fill_input(&mut input, 1.0 / 60.0, 0);
     let mut ticks = Vec::new();
     // As Game::update calls it: on ysc with the input as a ysc value, and
-    // the view kept as one (the renderer reads it in place, src/render/view.rs).
+    // the view kept as one (the renderer reads it in place, crates/gay-core/src/view.rs).
     let ysc_input = gay_ys_host::gay_ys::value::from_json(&input);
     for i in 0..o.warmup + o.ticks.min(60) {
         let t = Instant::now();

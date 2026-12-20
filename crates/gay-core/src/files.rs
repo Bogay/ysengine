@@ -112,7 +112,7 @@ impl Files {
         self
     }
 
-    /// What this place allows (src/data/fs_check.rs checks requests with it).
+    /// What this place allows (crates/gay-core/src/fs_check.rs checks requests with it).
     fn rules(&self) -> Rules {
         Rules { user: self.user.is_some(), read_only: self.access == Access::Read, root_read_only: self.root_read_only }
     }
@@ -120,7 +120,6 @@ impl Files {
     /// Answer requests, as the value of input.fs: `{id: answer}`. A later
     /// request with the same id wins, as they run in order. With no
     /// renderer, a write of a canvas fails (see `answer_with`).
-    #[cfg(test)]
     pub fn answer(&mut self, requests: &[Value]) -> Value {
         self.answer_with(requests, &mut no_canvases)
     }
@@ -536,7 +535,7 @@ pub fn code_paths(root: &Path) -> Vec<String> {
 }
 
 /// A `complete` request for a package address (`pack://...`) with the
-/// game's addresses in it (`addresses`, src/data/fs_check.rs `pack_completions`):
+/// game's addresses in it (`addresses`, crates/gay-core/src/fs_check.rs `pack_completions`):
 /// its plugins' files under `root` and the built-in plugins `texts` (its
 /// sources) require.
 pub fn with_addresses(r: &Value, root: &Path, texts: &[(String, String)]) -> Value {
@@ -862,10 +861,14 @@ mod tests {
         assert_eq!(a["none"], json!({"error": "copy nope.png: not found"}));
         assert!(a["dir"]["error"].as_str().is_some_and(|e| e.contains("not a file")), "{}", a["dir"]);
         // copy of a picked file (open-file "as" "file"): its bytes, by its handle.
-        let _ = crate::http::PICKED.set(crate::file_dialogs::picked);
-        let outside = std::env::temp_dir().join(format!("gay-files-picked-{}.wav", std::process::id()));
+        // The player's pick, as the desktop's file dialogs keep it.
+        fn picked(handle: &str) -> Option<PathBuf> {
+            (handle == "file-1-beep").then(|| std::env::temp_dir().join(format!("gay-files-picked-{}.wav", std::process::id())))
+        }
+        let _ = crate::http::PICKED.set(picked);
+        let handle = "file-1-beep";
+        let outside = picked(handle).unwrap();
         std::fs::write(&outside, [82u8, 73, 70, 70, 1]).unwrap();
-        let handle = crate::file_dialogs::pick(&outside);
         let a = ask(&mut f, json!([
             {"fs": "copy", "id": "p", "file": handle, "to": "assets/beep.wav"},
             {"fs": "copy", "id": "p2", "file": handle, "to": "assets/beep.wav"},

@@ -64,7 +64,7 @@ input_kinds! {
     /// (crates/gay-ys-host/src/rules.rs checks it).
     LintConfig = "lint-config",
 
-    // ---- Game files (crates/gay/src/scenes.rs, crates/gay/src/data/save.rs and the assets)
+    // ---- Game files (crates/gay-core/src/scenes.rs, crates/gay-core/src/save.rs and the assets)
     /// `scenes/<name>.yaml`, read and spawned by the scene prelude.
     Scene = "scene",
     /// `prefabs/<name>.yaml`, merged under a scene's entities.
@@ -195,7 +195,7 @@ input_kinds! {
 }
 
 /// The data-file folders, in the order they appear in env and in edits
-/// (crates/gay/src/scenes.rs `KINDS`).
+/// (crates/gay-core/src/scenes.rs `KINDS`).
 pub const DATA_FOLDERS: [(InputKind, &str); 6] = [
     (InputKind::Scene, "scenes"),
     (InputKind::Prefab, "prefabs"),

@@ -1,19 +1,13 @@
-//! Concatenates the prelude modules in `crates/gay/src/prelude/*.ys` (in file-name
-//! order) into one `prelude.ys` that `src/game/` embeds (`build/prelude.rs`,
-//! shared with crates/game-core), and lists the
-//! editor game's files (`editor/main.ys`, `editor/src/*.ys`, `editor/assets/`) for
+//! Lists the editor game's files (`editor/main.ys`, `editor/src/*.ys`, `editor/assets/`) for
 //! `gay edit` to embed (`editor_files.rs`). It also writes the
-//! third-party notices for this build (`notices.txt`, see `build/notices.rs`),
-//! and the prelude compiled ahead of time (`build/precompile.rs`).
+//! third-party notices for this build (`notices.txt`, see `build/notices.rs`).
+//! The prelude is crates/gay-core's (its build.rs).
 
 use std::{env, fs, path::Path};
 
 fn main() {
     // The repo's root: the prelude, plugins, docs and editor are found from it.
     let root = std::path::PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..");
-    prelude::write(&root, true);
-    let out = std::path::PathBuf::from(env::var("OUT_DIR").unwrap());
-    precompile::write(&fs::read_to_string(out.join("prelude.ys")).unwrap(), true);
     editor_files();
     notices::write();
     git_rev(&root);
@@ -52,10 +46,6 @@ fn git_rev(root: &Path) {
 
 #[path = "../../build/notices.rs"]
 mod notices;
-#[path = "../../build/precompile.rs"]
-mod precompile;
-#[path = "../../build/prelude.rs"]
-mod prelude;
 
 /// `&[("main.ys", include_bytes!(...).as_slice()), ("src/10-doc.ys", ...), ...]`.
 fn editor_files() {

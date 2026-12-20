@@ -13,6 +13,7 @@
 //! Windows are made only with the event loop at hand, so `window` effects
 //! wait in [`Desk::queue`] until [`Desk::flush`] runs in `about_to_wait`.
 
+use crate::windowfx::WindowLooks;
 use crate::windowfx::Looks;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;

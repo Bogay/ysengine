@@ -2,7 +2,7 @@
 //! "pack" "name" n}` (crates/gay-http). The response is a `.gay` asset pack
 //! (`kind: assets`, so no code); once checked here its files are kept in the
 //! user's data folder, by hash, and used by `pack://<n>/...` addresses like
-//! an installed package's (src/packages/packs.rs `mount`): sprites, sounds, meshes and
+//! an installed package's (crates/gay-core/src/packs.rs `mount`): sprites, sounds, meshes and
 //! fonts load as they always do. Its YAML files come in the answer as data,
 //! so a game can read a scene from it, and a replay has them too.
 //!
@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 const CACHE: &str = "GAY Engine packs";
 
 /// Check an `"as" "pack"` response (crates/gay-http `PACK_CHECK`): see
-/// src/packages/pack_check.rs, which the browser's engine module uses too.
+/// crates/gay-core/src/pack_check.rs, which the browser's engine module uses too.
 pub fn check(p: crate::http::PackBytes) -> Result<(crate::http::CheckedPack, Value), String> {
     crate::pack_check::check(p.name, p.hash, p.status, p.bytes)
 }

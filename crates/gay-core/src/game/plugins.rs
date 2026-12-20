@@ -374,7 +374,7 @@ pub fn package_exports(manifests: &[(String, String)]) -> Vec<(String, Vec<Strin
             let v = crate::plugin_manifest::parse(n, t).ok()?;
             let mut ex = crate::pack_exports::exports_of(n, v.get("exports")).ok()??;
             // An old address in `renamed:` already warns when it's read
-            // (src/packages/pack_override.rs), with the new address to use instead.
+            // (crates/gay-core/src/pack_override.rs), with the new address to use instead.
             ex.extend(crate::plugin_manifest::renamed_of(n, v.get("renamed")).unwrap_or_default().into_iter().map(|(old, _)| old));
             Some((n.clone(), ex))
         })

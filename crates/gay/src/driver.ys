@@ -30,7 +30,7 @@ defn engine-tick(input):
       then: engine-edited(edit input)
       else: update(deref(engine-current) input)
 
-# Scene files changed (input.scene-edit, see crates/gay/src/scenes.rs): scene-edited
+# Scene files changed (input.scene-edit, see crates/gay-core/src/scenes.rs): scene-edited
 # (the scene prelude module's, or the game's own) takes the edit first, then
 # update runs as usual. The effects of both are kept, in that order. Without
 # a scene-edited, the state stays as it is.

@@ -1,6 +1,7 @@
 //! Opening the window, crash screens, and winit's window and device events.
 
 #[allow(unused_imports)]
+use crate::windowfx::WindowLooks;
 use super::*;
 
 impl App {

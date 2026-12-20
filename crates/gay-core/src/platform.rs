@@ -5,11 +5,11 @@
 //! `http` request. In the browser (web-unify G2) it is the page: files the
 //! page fetched, `performance.now()`, `fetch`, its own storage for saves.
 //! The core reads its game and the clock only through here and starts no
-//! threads, so it builds for `wasm32-unknown-unknown` (crates/game-core
+//! threads, so it builds for `wasm32-unknown-unknown` (`cargo xtask check`
 //! checks that it does) and runs there without hitting what panics there
 //! (`Instant::now`, `thread::spawn`).
 //!
-//! Not here yet: a game's `fs` effects (src/data/files.rs) still use `std::fs`,
+//! Not here yet: a game's `fs` effects (crates/gay-core/src/files.rs) still use `std::fs`,
 //! which on wasm32 answers each request with an error rather than
 //! panicking; web-unify L1 splits their checks from their storage, and the
 //! storage then joins this trait. A desktop `Saves` with a folder writes it
@@ -38,7 +38,7 @@ pub struct Meta {
 
 /// The game's own folder, read-only: sources, data/, scenes and the other
 /// data folders, lang/ and the fonts in assets/. (A game's `fs` effects
-/// and save slots are written elsewhere: src/data/files.rs, src/data/save.rs.)
+/// and save slots are written elsewhere: crates/gay-core/src/files.rs, crates/gay-core/src/save.rs.)
 pub trait Disk {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
 

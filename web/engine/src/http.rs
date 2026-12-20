@@ -230,7 +230,7 @@ impl HttpDownload {
 
 /// An `"as" "pack"` response (its status, the name and pinned hash the
 /// game gave, and its bytes), checked as the desktop checks it
-/// (crates/gay/src/packages/pack_check.rs): `{answer, files}`, the game's answer as JSON text
+/// (crates/gay-core/src/pack_check.rs): `{answer, files}`, the game's answer as JSON text
 /// and, when it passed, the pack's files as `[[path, bytes] ..]` for the
 /// page to serve as `pack://<name>/...` (web/engine.js mountPack).
 #[wasm_bindgen(js_name = httpPack)]
@@ -259,7 +259,7 @@ pub fn http_pack(status: u16, name: String, hash: Option<String>, bytes: Vec<u8>
 }
 
 /// A game package's response (`"as" "pack" "game" true`), checked as the
-/// desktop checks it (src/packages/pack_check.rs check_game): `{answer,
+/// desktop checks it (crates/gay-core/src/pack_check.rs check_game): `{answer,
 /// files, signature}`, the game's answer as JSON text without the
 /// signature's verdict (web/engine.js adds it, see [`game_signature_did`]),
 /// and when it passed the package's files as `[[path, bytes] ..]` and its

@@ -56,7 +56,7 @@ impl FrameHistory {
 }
 
 /// The memory profiler's samples (`game.mem`): one a game second while
-/// the profiler is on (crates/gay/src/tools/memprof.rs on the desktop).
+/// the profiler is on (crates/gay-core/src/memprof.rs on the desktop).
 /// The page keeps no time-travel history, so its history bytes are 0;
 /// every runtime on a page shares one wasm memory, so the heap is the page's.
 #[wasm_bindgen]

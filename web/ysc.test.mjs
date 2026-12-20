@@ -27,7 +27,7 @@ check('call', JSON.parse(ys.call('plus', '[1, 2.5]')), { ok: 3.5 });
 // a desktop and a browser peer desynced in tumble at tick 60.
 check('floats round-trip', JSON.parse(ys.call('plus', '[179.85015368852459, 0]')), { ok: 179.85015368852459 });
 // The desync check's hash (driver.ys engine-hash): the same number as
-// crates/gay/src/game/ state_hashes_for_the_desync_check pins for the desktop.
+// crates/gay-core/src/game/ state_hashes_for_the_desync_check pins for the desktop.
 const state = JSON.stringify(JSON.stringify({ seed: 1, n: 2, x: 0.1, v: [1, 2] }));
 check('desync hash', ev(`=>: hash(ys::v0::json/load(${state}))\n`), { ok: 626086485 });
 check('errors', 'err' in ev('=>: nope()\n'), true);

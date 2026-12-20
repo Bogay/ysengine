@@ -1,5 +1,5 @@
 //! The prelude for a build script: `crates/gay/src/prelude/*.ys` (in file-name order)
-//! as one `prelude.ys` in OUT_DIR, which crates/gay/src/game/ embeds, and
+//! as one `prelude.ys` in OUT_DIR, which crates/gay-core/src/game/ embeds, and
 //! `prelude_docs.rs`: each module's file name, source and, with `guides`, its
 //! user guide (`docs/prelude/<name>.md`, if there is one) for `gay doc`.
 //! It also lists the built-in plugins (`plugins/<name>/`) as `packages.rs`,
@@ -8,7 +8,7 @@
 //! `prelude_modules.rs` lists each module's file name and line count.
 //! `plugin_docs.rs` has each built-in plugin's README.md and, with
 //! `guides`, its guide (`docs/plugins/<name>.md`) for `gay doc`.
-//! The engine's build.rs and crates/game-core's both call [`write`];
+//! crates/gay-core's build.rs calls [`write`];
 //! web/engine's calls only [`packages`] and [`modules`].
 
 use std::{env, fs, path::Path};
@@ -76,7 +76,7 @@ fn plugin_docs(root: &Path, guides: bool) {
 /// Each prelude module's file name and line count, in file-name order, as
 /// `prelude_modules.rs`: `&[("00-core.ys", 120), ...]`. The browser, which
 /// loads the modules joined into one prelude.ys, names a prelude line's
-/// module with it (web/engine/src/profiling.rs preludePlace), as crates/gay/src/tools/profiler.rs
+/// module with it (web/engine/src/profiling.rs preludePlace), as crates/gay-core/src/profiler.rs
 /// prelude_place does on the desktop.
 pub fn modules(root: &Path) {
     let dir = root.join("crates/gay/src/prelude");
@@ -100,7 +100,7 @@ pub fn modules(root: &Path) {
 /// The built-in plugins (`plugins/<name>/`): each one's top-level `.ys`
 /// files and `plugin.yaml`, as `packages.rs`: `&[("hex", "05-hex.ys",
 /// include_str!(...)), ...]`, by package then file name. A game loads one
-/// when its config's `requires:` names it (crates/gay/src/game/).
+/// when its config's `requires:` names it (crates/gay-core/src/game/).
 pub fn packages(root: &Path) {
     let dir = root.join("plugins");
     println!("cargo:rerun-if-changed={}", dir.display());
@@ -158,7 +158,7 @@ fn packages_lint(dir: &Path) {
 }
 
 /// What the editor's Assets tool shows of each built-in plugin
-/// (`engine://packages.yaml`, crates/gay/src/data/fs_check.rs): `builtin_packs.rs`,
+/// (`engine://packages.yaml`, crates/gay-core/src/fs_check.rs): `builtin_packs.rs`,
 /// `&[(name, plugin.yaml text, &[(path under assets/, size, atlas text)])]`,
 /// by package then path. Only the asset kinds the engine reads are listed;
 /// an `.atlas.json`'s text is included (the editor shows its regions).

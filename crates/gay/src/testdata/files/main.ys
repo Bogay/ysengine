@@ -1,7 +1,7 @@
 !ys-0
 
 # A game that lists its folder at init and writes a scene on update: for
-# the fs tests in crates/gay/src/game/.
+# the fs tests in crates/gay-core/src/game/.
 
 defn config():: {tick-rate: 0}
 

@@ -108,7 +108,7 @@ pub fn from_id(id: &str) -> Option<String> {
     valid_app_id(&a).then_some(a)
 }
 
-pub(crate) fn valid_app_id(s: &str) -> bool {
+pub fn valid_app_id(s: &str) -> bool {
     s.len() <= MAX_APP_ID
         && s.contains('.')
         && s.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))

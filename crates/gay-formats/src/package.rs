@@ -914,7 +914,7 @@ pub struct Lock {
 }
 
 /// The [`Lock::id`] of the game in `dir` (its plugins.lock) over the
-/// packages it loads (`loaded`, crates/gay/src/game/ `wanted_plugins`), or None when
+/// packages it loads (`loaded`, crates/gay-core/src/game/ `wanted_plugins`), or None when
 /// it loads none or has no lock that reads.
 pub fn game_packs(dir: &std::path::Path, loaded: &[String]) -> Option<String> {
     let text = std::fs::read_to_string(dir.join(LOCK_FILE)).ok()?;
@@ -1009,7 +1009,7 @@ impl Lock {
     }
 
     /// [`Lock::id`] over only the packages in `loaded` (the plugins the
-    /// game turns on, crates/gay/src/game/ `wanted_plugins`), when given: one in
+    /// game turns on, crates/gay-core/src/game/ `wanted_plugins`), when given: one in
     /// plugins/ that `requires:` leaves off doesn't change it.
     pub fn id_of(&self, loaded: Option<&[String]>) -> Option<String> {
         let packages: Vec<(&String, &Entry)> = self.packages.iter().filter(|(n, _)| loaded.is_none_or(|l| l.contains(n))).collect();

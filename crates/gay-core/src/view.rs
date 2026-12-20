@@ -390,7 +390,7 @@ mod tests {
         }
         // web/packed.test.mjs unpacks the same bytes in JS
         // (GAY_ENGINE_WRITE_TESTDATA=1 rewrites them).
-        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/testdata/packed"));
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../gay/src/testdata/packed"));
         if std::env::var_os("GAY_ENGINE_WRITE_TESTDATA").is_some() {
             std::fs::create_dir_all(dir).unwrap();
             std::fs::write(dir.join("view.bin"), &bytes).unwrap();

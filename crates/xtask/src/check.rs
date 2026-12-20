@@ -59,13 +59,13 @@ pub fn run(args: &[String]) -> Result<bool, String> {
 
     s.step("server-apps", server::apps);
 
-    // The game core (crates/gay/src/game/ and the modules it needs) builds for the browser (web-unify G1).
+    // The game core (crates/gay-core/src/game/ and the modules it needs) builds for the browser (web-unify G1).
     let wasm32 = output("rustup", &["target", "list", "--installed"])
         .is_some_and(|t| t.lines().any(|l| l.trim() == "wasm32-unknown-unknown"));
     if wasm32 {
         s.run(
             "core-wasm",
-            cmd(&["cargo", "check", "--manifest-path", "crates/game-core/Cargo.toml", "--target", "wasm32-unknown-unknown"]),
+            cmd(&["cargo", "check", "-p", "gay-core", "--target", "wasm32-unknown-unknown"]),
         );
     } else {
         s.skip("core-wasm", "no wasm32 target (rustup target add wasm32-unknown-unknown)");
@@ -143,16 +143,12 @@ fn with(mut c: Command, args: &[&str]) -> Command {
     c
 }
 
-/// Each crate in crates/ on its own (crates/game-core is its own workspace, built for wasm32
-/// only: core-wasm).
+/// Each crate in crates/ on its own.
 fn crate_tests(log: &mut Log, profile: &[&str]) -> bool {
     let mut failed = Vec::new();
     for dir in subdirs("crates") {
         let Ok(toml) = fs::read_to_string(dir.join("Cargo.toml")) else { continue };
         let Some(name) = package_name(&toml) else { continue };
-        if name == "gay-game-core" {
-            continue;
-        }
         log.line(&format!("== {name}"));
         let mut c = with(cmd(&["cargo", "test"]), profile);
         c.args(["-p", &name]);

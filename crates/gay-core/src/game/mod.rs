@@ -59,12 +59,12 @@ pub fn register_precompiled_prelude() {
 /// text) for each one's `.ys` files and `plugin.yaml`. A game loads one when
 /// its config's `requires:` names it (docs/plugins.md, "Built-in plugins").
 pub const PACKAGES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages.rs"));
-pub const DRIVER: &str = include_str!("../driver.ys");
+pub const DRIVER: &str = include_str!("../../../gay/src/driver.ys");
 /// (file name, source, guide) for each prelude module, in file-name order
 /// (build/prelude.rs; `gay doc` shows the guides).
 pub const PRELUDE_DOCS: &[(&str, &str, Option<&str>)] = include!(concat!(env!("OUT_DIR"), "/prelude_docs.rs"));
 /// expect/near/check, for `gay test` and the prelude tests.
-pub const TEST_ASSERT: &str = include_str!("../test-assert.ys");
+pub const TEST_ASSERT: &str = include_str!("../../../gay/src/test-assert.ys");
 
 /// What a rollback frame keeps of the engine's side of a tick: everything
 /// besides the YS state that the next update depends on (see `Game::snap`).
@@ -400,7 +400,7 @@ pub fn tick_rate_effect(e: &Value) -> Option<Option<u32>> {
 pub struct Game {
     ys: Ys,
     /// The machine's side: the game's files, the clock, how `http` requests
-    /// go out, where saves go (src/desktop/platform.rs). The core reads no files
+    /// go out, where saves go (crates/gay-core/src/platform.rs). The core reads no files
     /// and reads no clock itself.
     platform: Box<dyn Platform>,
     ysc_keys: YscKeyCache,
@@ -410,7 +410,7 @@ pub struct Game {
     /// The built-in plugins the game loaded (`requires:`), from the last load.
     packages: Vec<String>,
     /// Config `assets: {override: ...}`: package files the game replaces
-    /// (src/packages/pack_override.rs), from the last config().
+    /// (crates/gay-core/src/pack_override.rs), from the last config().
     pack_overrides: crate::pack_override::Overrides,
     /// The game's source files and plugin manifests and their modification
     /// times when last loaded (see `watched`), to notice edits for hot reload.
@@ -452,7 +452,7 @@ pub struct Game {
     pub history: usize,
     /// Optional byte budget for `engine-kept` on ysc (0: no byte cap).
     pub history_bytes: usize,
-    /// The memory profiler's samples (src/tools/memprof.rs), taken after updates
+    /// The memory profiler's samples (crates/gay-core/src/memprof.rs), taken after updates
     /// while it is on.
     pub mem: crate::memprof::Watch,
     /// Ids of the kept states, oldest first.
@@ -547,7 +547,7 @@ pub struct Game {
     locale_choice: Option<String>,
     /// engine-lang was set since the prelude last loaded.
     lang_set: bool,
-    /// The folder `fs` effects work in (see src/data/files.rs). Read-only until
+    /// The folder `fs` effects work in (see crates/gay-core/src/files.rs). Read-only until
     /// `run` or `edit` makes it writable.
     pub files: crate::files::Files,
     /// The last update's (or init's) `fs` effects, answered in the next
@@ -567,7 +567,7 @@ pub struct Game {
     /// The game's `http` requests (crates/gay-http): sent only when `http.live`
     /// (an interactive run), answered in a later input as input.http.
     pub http: crate::http::Http,
-    /// The game's `source` effects (src/packages/plugin_sources.rs, #490): called
+    /// The game's `source` effects (crates/gay-core/src/plugin_sources.rs, #490): called
     /// only when `sources.mode` is live (an interactive run), answered in a
     /// later input as input.sources.
     pub sources: crate::plugin_sources::Sources,

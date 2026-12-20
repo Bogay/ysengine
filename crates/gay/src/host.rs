@@ -812,7 +812,7 @@ struct Host {
     eval: Option<Value>,
     profile: Option<Value>,
     profile_report: Option<Value>,
-    /// The memory section that came with the profile rows (src/tools/memprof.rs).
+    /// The memory section that came with the profile rows (crates/gay-core/src/memprof.rs).
     memory: Option<Value>,
     /// The per-tick times that came with the profile take (crates/gay-ys-host/src/frames.rs).
     frames: Option<Value>,

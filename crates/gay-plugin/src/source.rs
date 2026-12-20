@@ -5,7 +5,7 @@
 //! `source` effect, and the answer comes in a later input's `sources`, as an
 //! `http` answer does: `--record` writes it, and `replay`, `shot`, `movie`
 //! and `test` never call a source (docs/plugins.md, "Sources"). The engine
-//! (crates/gay/src/packages/plugin_sources.rs) runs the effects; a plugin only implements
+//! (crates/gay-core/src/plugin_sources.rs) runs the effects; a plugin only implements
 //! [`SourceBackend`], which is the same whatever provides it: a compiled-in
 //! crate ([`crate::NativePlugin::source`]), a program that answers JSON lines,
 //! or later a WebAssembly component.

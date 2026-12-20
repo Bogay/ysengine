@@ -2,7 +2,7 @@
 //!
 //!   F1  toggles an overlay: FPS, tick time, YS call time, GPU time per
 //!       frame (where the GPU has timestamp queries), draw-command
-//!       count, memory (state, heap and history bytes, src/tools/memprof.rs), a
+//!       count, memory (state, heap and history bytes, crates/gay-core/src/memprof.rs), a
 //!       graph of the last HISTORY ticks' times (crates/gay-ys-host/src/frames.rs: budget line,
 //!       spikes in red), and the current state pretty-printed (PgUp/PgDn
 //!       scroll it).
@@ -74,7 +74,7 @@ pub struct Devtools {
     restores: u64,
     /// A line about online play (rollback's numbers), shown under the stats.
     pub net: Option<String>,
-    /// The memory profiler's lines (src/tools/memprof.rs `overlay`).
+    /// The memory profiler's lines (crates/gay-core/src/memprof.rs `overlay`).
     pub mem: Vec<String>,
     /// Each kept tick's times, for the graph, spike jumps and the report.
     pub frames: FrameHistory,

@@ -70,7 +70,7 @@ impl Game {
         if settled { self.send_online_http(fx) } else { fx }
     }
 
-    /// Take the `source` effects among fx (src/packages/plugin_sources.rs); returns
+    /// Take the `source` effects among fx (crates/gay-core/src/plugin_sources.rs); returns
     /// the rest. Online games don't call sources (each machine would get its
     /// own answer at its own tick): they are dropped.
     pub(super) fn take_sources(&mut self, fx: Vec<Value>) -> Vec<Value> {

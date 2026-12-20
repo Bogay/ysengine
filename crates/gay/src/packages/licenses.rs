@@ -25,7 +25,7 @@ pub fn web_notices() -> String {
 }
 
 /// The notices as data (notices.yaml): the native build and the web export,
-/// and `plugins:`. Games read it as `engine://notices.yaml` (src/data/fs_check.rs).
+/// and `plugins:`. Games read it as `engine://notices.yaml` (crates/gay-core/src/fs_check.rs).
 pub fn notices_yaml() -> String {
     crate::fs_check::engine_notices().to_string()
 }

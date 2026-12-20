@@ -414,7 +414,7 @@ impl Game {
     }
 
     /// Counts of the current state's values and its `top` largest parts
-    /// (src/tools/memprof.rs).
+    /// (crates/gay-core/src/memprof.rs).
     pub fn state_census(&self, top: usize, depth: usize) -> gay_ys_host::gay_ys::census::Census {
         self.ys.ysc().global_census("engine-current", top, depth).unwrap_or_default()
     }

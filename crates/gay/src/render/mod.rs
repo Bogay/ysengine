@@ -4,7 +4,7 @@
 //! so the rest of the engine names them `crate::gpu`, `crate::draw` as before.
 
 pub(crate) mod sysfont;
-pub(crate) mod view;
+pub(crate) use gay_core::view;
 #[cfg(test)]
 mod gpu_tests;
 #[cfg(test)]

@@ -1,8 +1,8 @@
 // node web/fs.test.mjs: the browser's fs folders (web/fs.js) with the engine's
-// module deciding (crates/gay/src/data/fs_check.rs through web/engine/src/fs.rs). The checks
+// module deciding (crates/gay-core/src/fs_check.rs through web/engine/src/fs.rs). The checks
 // themselves are tested in Rust (cargo test fs_check, files, sandbox); this
 // runs the page's side, an in-memory folder, through them, with the cases of
-// crates/gay/src/data/files.rs's desktop tests. Skipped when web/engine/pkg is not built
+// crates/gay-core/src/files.rs's desktop tests. Skipped when web/engine/pkg is not built
 // (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -33,7 +33,7 @@ const check = (what, got, want) => {
   console.log(`FAIL ${what}\n  got  ${JSON.stringify(got)}\n  want ${JSON.stringify(want)}`);
 };
 
-// list, read, write, rename, delete (crates/gay/src/data/files.rs list_read_write_rename_delete).
+// list, read, write, rename, delete (crates/gay-core/src/files.rs list_read_write_rename_delete).
 const f = new MemoryFolder({});
 check('writes', await f.answer([
   { fs: 'write', id: 'w', path: 'scenes/one.yaml', yaml: { id: 'x', pos: [1.0, 2.5] } },
@@ -181,7 +181,7 @@ check('own user writes not reported', await uw.poll(game), null);
 
 // code requests: "root" picks the folder whose YS files reach the analysis,
 // and "files" outside main.ys, src/*.ys, plugins/<name>/*.ys are refused
-// (crates/gay/src/data/files.rs code_root_checks_another_folder_and_refuses_unchecked_files).
+// (crates/gay-core/src/files.rs code_root_checks_another_folder_and_refuses_unchecked_files).
 const code = new MemoryFolder({ 'main.ys': 'own', 'machine/main.ys': 'm', 'machine/src/h.ys': 'h', 'machine/notes.txt': 'n' });
 code.user = new MemoryFolder({ 'prog/main.ys': 'u' });
 code.codeIntel = (r, files) => ({ files: Object.keys(files).sort() });
@@ -228,7 +228,7 @@ check('shipped bytes', [...(await shipped.readBytes(['b.bin']))], [0xff, 0, 1]);
 a = await shipped.answer([{ fs: 'read', id: 'g', path: 'gone.txt' }]);
 check('shipped missing', /gone\.txt: 404/.test(a.g.error), true);
 
-// save-as, offer and open-file (crates/gay/src/dialogs.rs on the desktop), with a fake page.
+// save-as, offer and open-file (crates/gay-core/src/dialogs.rs on the desktop), with a fake page.
 {
   const m = await loadEngine();
   const saved = [];

@@ -76,7 +76,7 @@ use std::path::{Path, PathBuf};
 /// The file for a sound name: `assets/<name>.wav`, `.ogg` or `.mp3`, or the
 /// name itself when it already has one of those extensions. A
 /// `pack://<pack>/<path>` name looks in that package's assets/
-/// (src/packages/packs.rs). Err says why there is none.
+/// (crates/gay-core/src/packs.rs). Err says why there is none.
 pub fn find_file(assets: &Path, name: &str, what: &str) -> Result<PathBuf, String> {
     let files = file_names(name).ok_or_else(|| missing_note(what, name))?;
     let mut paths = Vec::new();

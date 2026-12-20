@@ -39,7 +39,7 @@ pub(crate) struct Args {
     /// (src/tools/editcmd.rs); "-" reads them from stdin.
     pub(crate) cmds: Option<String>,
     /// `run --profile` / `shot --profile`: count calls and time per YS
-    /// function (ysc) and print the table at the end (src/tools/profiler.rs).
+    /// function (ysc) and print the table at the end (crates/gay-core/src/profiler.rs).
     pub(crate) profile: bool,
     /// `--profile-out`, `--flame`, `--trace`: profile files written at the
     /// end (each turns `profile` on).

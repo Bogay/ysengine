@@ -243,7 +243,7 @@ pub fn packages_json(game: &Path) -> Result<Value> {
 }
 
 /// An editor request `{"fs": "pkg", "op": ..}` on the folder being edited
-/// (src/data/files.rs): "list" answers `{"packages": [...]}` (packages_json);
+/// (crates/gay-core/src/files.rs): "list" answers `{"packages": [...]}` (packages_json);
 /// "add" (`source`, and `subdir` / `name` optionally), "update" (`name`, or
 /// every package), "install" and "remove" (`name`) do what `gay pkg`
 /// does and answer with the new list. They run while the editor waits, so a
