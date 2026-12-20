@@ -63,6 +63,11 @@ pub trait Textures {
     fn mesh_bounds(&mut self, _mesh: u32) -> Option<([f32; 3], [f32; 3])> {
         None
     }
+    /// Mesh `mesh`'s index runs by material (`MeshData::parts`), which a
+    /// draw's `parts` names; None where meshes aren't drawn.
+    fn mesh_parts(&mut self, _mesh: u32) -> Option<std::sync::Arc<[crate::mesh::MeshPart]>> {
+        None
+    }
     /// The image mesh `mesh` (from `mesh()`) brings from its file (its
     /// materials' base colour textures), drawn when a draw names no
     /// `texture`: (image name for `sprite`, whether it may repeat).

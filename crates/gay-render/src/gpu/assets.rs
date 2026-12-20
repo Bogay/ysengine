@@ -172,7 +172,7 @@ impl Gpu {
             )
         });
         let see_through = m.verts.iter().any(|v| v.color[3] < 1.0);
-        GpuMesh { buffers, count: m.indices.len() as u32, bounds: m.bounds(), see_through }
+        GpuMesh { buffers, count: m.indices.len() as u32, bounds: m.bounds(), see_through, parts: m.parts.clone().into() }
     }
 
     /// Put `m` under `name`: in the slot the name already has (its draws

@@ -140,6 +140,10 @@ impl Textures for Gpu {
         self.meshes.get(mesh as usize).map(|m| m.bounds)
     }
 
+    fn mesh_parts(&mut self, mesh: u32) -> Option<Arc<[crate::mesh::MeshPart]>> {
+        self.meshes.get(mesh as usize).map(|m| m.parts.clone())
+    }
+
     fn mesh_texture(&mut self, mesh: u32) -> Option<(String, bool)> {
         self.mesh_textures.get(&mesh).cloned()
     }

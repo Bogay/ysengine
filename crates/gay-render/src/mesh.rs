@@ -13,7 +13,10 @@ use bytemuck::{Pod, Zeroable};
 use crate::node::{fixed, nums, Node};
 use serde_json::Value;
 
+mod parts;
 mod sky;
+pub(crate) use parts::note_part;
+pub use parts::MeshPart;
 pub use sky::{Fog, Sky};
 
 #[path = "rig.rs"]
@@ -39,6 +42,8 @@ pub struct MeshData {
     pub indices: Vec<u32>,
     /// The images a glTF file's materials colour it with, when it has any.
     pub texture: Option<MeshImages>,
+    /// Runs of `indices` by glTF material (mesh/parts.rs); empty for OBJ and built-ins.
+    pub parts: Vec<MeshPart>,
 }
 
 /// A glTF file's base colour images, still encoded (PNG or JPEG bytes:
@@ -1066,8 +1071,9 @@ impl Gltf {
         let mesh = self.arr("meshes").get(mi).ok_or(format!("no mesh {mi}"))?;
         let nm = normal_matrix(xf);
         let prims = mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], |a| a);
-        for p in prims {
-            let Some(p) = self.prim(p)? else { continue };
+        for json in prims {
+            let Some(p) = self.prim(json)? else { continue };
+            let first = out.indices.len();
             let world = |i: usize| transform_point(xf, p.positions[i]);
             match &p.normals {
                 Some(ns) => {
@@ -1087,6 +1093,7 @@ impl Gltf {
                     out.push_flat(&tris);
                 }
             }
+            note_part(&mut out.parts, self.material_name(json), first, out.indices.len());
         }
         Ok(())
     }

@@ -255,6 +255,8 @@ pub struct Rig {
     verts: Vec<Vertex3>,
     binds: Vec<Bind>,
     indices: Vec<u32>,
+    /// `indices` by material, as `MeshData::parts`.
+    parts: Vec<crate::mesh::MeshPart>,
 }
 
 impl Rig {
@@ -417,7 +419,7 @@ impl Rig {
                 Vertex3 { pos, normal: normalize(normal), ..*v }
             })
             .collect();
-        MeshData { verts, indices: self.indices.clone(), texture: None }
+        MeshData { verts, indices: self.indices.clone(), texture: None, parts: self.parts.clone() }
     }
 
     /// Each node's local matrix for `layers`.
@@ -600,7 +602,7 @@ pub(super) fn build(g: &Gltf, roots: &[usize]) -> Result<Option<Rig>, String> {
         clips.push(Clip { name, duration, channels, weights });
     }
     let names = nodes.iter().enumerate().map(|(i, n)| n.get("name").and_then(Value::as_str).map_or_else(|| format!("node-{i}"), str::to_string)).collect();
-    let mut rig = Rig { names, parents, rest, order, skins, clips, morphs: Vec::new(), verts: Vec::new(), binds: Vec::new(), indices: Vec::new() };
+    let mut rig = Rig { names, parents, rest, order, skins, clips, morphs: Vec::new(), verts: Vec::new(), binds: Vec::new(), indices: Vec::new(), parts: Vec::new() };
     let mut seen = vec![false; nodes.len()];
     let mut stack: Vec<usize> = roots.iter().rev().copied().collect();
     while let Some(n) = stack.pop() {
@@ -631,9 +633,10 @@ pub(super) fn build(g: &Gltf, roots: &[usize]) -> Result<Option<Rig>, String> {
 fn add_mesh(g: &Gltf, rig: &mut Rig, mi: usize, node: usize, skin: Option<usize>) -> Result<(), String> {
     let mesh = g.arr("meshes").get(mi).ok_or(format!("no mesh {mi}"))?;
     let mut morph: Option<Morph> = None;
-    for p in mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], |a| a) {
-        let Some(p) = g.prim(p)? else { continue };
+    for json in mesh.get("primitives").and_then(Value::as_array).map_or(&[][..], |a| a) {
+        let Some(p) = g.prim(json)? else { continue };
         let first = rig.verts.len();
+        let first_index = rig.indices.len();
         let bind = |i: usize| -> Result<Bind, String> {
             match (skin, &p.skin) {
                 (Some(s), Some(js)) => {
@@ -670,6 +673,7 @@ fn add_mesh(g: &Gltf, rig: &mut Rig, mi: usize, node: usize, skin: Option<usize>
                 }
             }
         }
+        crate::mesh::note_part(&mut rig.parts, g.material_name(json), first_index, rig.indices.len());
         if !p.targets.is_empty() {
             let nt = p.targets.len();
             let m = morph.get_or_insert_with(|| {
@@ -798,6 +802,64 @@ pub fn morphed() -> Vec<u8> {
     glb(&json, bin)
 }
 
+/// For tests: a .glb of a 2 x 2 square facing +z, its left half drawn with
+/// material "Skin" and its right half with "Hair" (two primitives, white).
+/// `rigged` makes it a skinned mesh on one joint, which takes the rig's path,
+/// with a clip "idle" that keeps it still.
+#[cfg(any(test, feature = "test-support"))]
+pub fn two_parts(rigged: bool) -> Vec<u8> {
+    use serde_json::json;
+    let mut bin = Vec::new();
+    let f = |bin: &mut Vec<u8>, xs: &[f32]| xs.iter().for_each(|x| bin.extend(x.to_le_bytes()));
+    // 0: positions (8) at 0..96; 1: normals at 96..192; 2, 3: u16 indices at 192..204, 204..216
+    f(&mut bin, &[-1.0, -1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, -1.0, 1.0, 0.0, 0.0, -1.0, 0.0, 1.0, -1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0]);
+    f(&mut bin, &[0.0, 0.0, 1.0].repeat(8));
+    for i in [0u16, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7] {
+        bin.extend(i.to_le_bytes());
+    }
+    // 4: joints at 216..248 (all joint 0); 5: weights at 248..376; 6: inverse bind at 376..440
+    bin.extend([0u8; 32]);
+    f(&mut bin, &[1.0, 0.0, 0.0, 0.0].repeat(8));
+    f(&mut bin, &IDENTITY);
+    // 7: times [0 1] at 440..448; 8: the root's translations (still) at 448..472
+    f(&mut bin, &[0.0, 1.0]);
+    f(&mut bin, &[0.0; 6]);
+    let view = |off: usize, len: usize| json!({"buffer": 0, "byteOffset": off, "byteLength": len});
+    let mut attrs = json!({"POSITION": 0, "NORMAL": 1});
+    if rigged {
+        attrs["JOINTS_0"] = json!(4);
+        attrs["WEIGHTS_0"] = json!(5);
+    }
+    let mut json = json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": attrs, "indices": 2, "material": 0}, {"attributes": attrs, "indices": 3, "material": 1}]}],
+        "materials": [{"name": "Skin"}, {"name": "Hair"}],
+        "bufferViews": [view(0, 96), view(96, 96), view(192, 12), view(204, 12), view(216, 32), view(248, 128), view(376, 64), view(440, 8), view(448, 24)],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 8, "type": "VEC3", "min": [-1, -1, 0], "max": [1, 1, 0]},
+            {"bufferView": 1, "componentType": 5126, "count": 8, "type": "VEC3"},
+            {"bufferView": 2, "componentType": 5123, "count": 6, "type": "SCALAR"},
+            {"bufferView": 3, "componentType": 5123, "count": 6, "type": "SCALAR"},
+            {"bufferView": 4, "componentType": 5121, "count": 8, "type": "VEC4"},
+            {"bufferView": 5, "componentType": 5126, "count": 8, "type": "VEC4"},
+            {"bufferView": 6, "componentType": 5126, "count": 1, "type": "MAT4"},
+            {"bufferView": 7, "componentType": 5126, "count": 2, "type": "SCALAR"},
+            {"bufferView": 8, "componentType": 5126, "count": 2, "type": "VEC3"}
+        ],
+        "buffers": [{"byteLength": bin.len()}]
+    });
+    if rigged {
+        json["nodes"] = json!([{"mesh": 0, "skin": 0}, {"name": "root"}]);
+        json["scenes"] = json!([{"nodes": [0, 1]}]);
+        json["skins"] = json!([{"joints": [1], "inverseBindMatrices": 6}]);
+        json["animations"] = json!([{"name": "idle", "samplers": [{"input": 7, "output": 8}], "channels": [{"sampler": 0, "target": {"node": 1, "path": "translation"}}]}]);
+    }
+    glb(&json, bin)
+}
+
 /// A .glb file of `json` and the binary chunk `bin`.
 #[cfg(any(test, feature = "test-support"))]
 fn glb(json: &serde_json::Value, bin: Vec<u8>) -> Vec<u8> {
@@ -832,6 +894,29 @@ mod tests {
     fn rig() -> (MeshData, Rig) {
         let (m, r) = super::super::parse_gltf_rigged(&rigged(), "", &mut |f: &str| Err(f.to_string())).unwrap();
         (m, r.unwrap())
+    }
+
+    /// Each primitive's indices are a part named by its material, on the
+    /// plain path and the rig's; same-material runs next to each other merge.
+    #[test]
+    fn parts_by_material() {
+        let none = &mut |f: &str| Err(f.to_string());
+        for rigged in [false, true] {
+            let (m, r) = super::super::parse_gltf_rigged(&two_parts(rigged), "", none).unwrap();
+            assert_eq!(r.is_some(), rigged);
+            let names: Vec<(&str, u32, u32)> = m.parts.iter().map(|p| (p.name.as_str(), p.first, p.count)).collect();
+            assert_eq!(names, [("Skin", 0, 6), ("Hair", 6, 6)], "rigged {rigged}");
+            if let Some(r) = r {
+                assert_eq!(r.pose(&[]).parts, m.parts, "a posed mesh keeps them");
+            }
+        }
+        let (m, _) = rig();
+        assert_eq!(m.parts, [crate::mesh::MeshPart { name: String::new(), first: 0, count: 3 }], "no material: one unnamed part");
+        let mut parts = Vec::new();
+        crate::mesh::note_part(&mut parts, "a".into(), 0, 3);
+        crate::mesh::note_part(&mut parts, "a".into(), 3, 6);
+        crate::mesh::note_part(&mut parts, "b".into(), 6, 6);
+        assert_eq!(parts, [crate::mesh::MeshPart { name: "a".into(), first: 0, count: 6 }]);
     }
 
     #[test]

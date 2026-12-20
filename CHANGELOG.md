@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Mesh parts by material (#922, toon gap 2).** `parts: {material: {shader params color unlit
+  hide}}` on a `mesh` draws each named glTF material its own way (a character's face, hair and
+  eyes each with their own shader or params) and the rest as the command says. Works with
+  `anim`, `morph`, `attach` and sun shadows. Unknown names are reported with the names the file
+  has.
+
 - **Sound effects in the sketch and the editor (studio PR 11).** A new built-in plugin, `sfx`
   (`requires: [sfx, synth]`, [docs/plugins/sfx.md](docs/plugins/sfx.md)): a game keeps its sound
   effects as numbers in `data/sfx.yaml` and makes them into sounds with `sfx-sounds(env)`, and

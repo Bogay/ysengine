@@ -657,6 +657,9 @@ pub struct Draw3d {
     /// A `defshader` shader's id, its params and the images it reads by
     /// name (`image("ramp" uv)`, by slot), None for the built-in one.
     pub shader: Option<Box<Post>>,
+    /// Draw only these of the mesh's indices (first, count): one part of
+    /// a mesh whose `parts` are drawn differently. None: all of them.
+    pub range: Option<[u32; 2]>,
 }
 
 /// The `Draw3d::mesh` of a ribbon: no stored mesh.
