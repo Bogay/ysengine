@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The relay in YS.** `examples/server/relay` is the multiplayer relay as a gay-server app on
+  actors: lobby, rooms, seeds, rejoin with the input log, open seats, spectators, tokens and
+  accounts, in YS. Run it with `gay-server run examples/server/relay` or build it for Cloudflare
+  Workers; the engine plays through it unchanged (`tests/server/relay.e2e.mjs`, and
+  `web/lobby.e2e.mjs` now takes `--relay`). To make it possible, an actor's reducer may ask
+  `crypto` and `random`, its events carry the app's `env`, and when two kinds' paths both fit a
+  WebSocket the longer fixed prefix wins.
 - **Breaking: multiplayer messages are KYAML (protocol version 2).** Each message is one KYAML
   map, the strict flow-style subset of YAML (`{type: "input", tick: 3, input: {..}}`): double-quoted
   strings, bare or quoted keys, JSON numbers, no block style, anchors, aliases, tags or `---`. JSON

@@ -321,7 +321,7 @@ fn worker(
                 continue;
             }
             Job::Actor { kind, state, event, now, reply } => {
-                let r = catch_unwind(AssertUnwindSafe(|| iso.actor(&kind, &state, &event, now)));
+                let r = catch_unwind(AssertUnwindSafe(|| iso.actor(&kind, &state, &event, now, &mut crate::asks::fill)));
                 for line in iso.take_log() {
                     eprintln!("[{}] {line}", app.main_name);
                 }
@@ -556,7 +556,11 @@ impl Host for State {
         self.config.read().unwrap().actors.iter().find(|(k, _)| k == kind).map(|(_, a)| a.clone())
     }
 
-    fn run(&self, kind: &str, state: Json, event: Json, now: u64) -> oneshot::Receiver<Result<Json, String>> {
+    fn run(&self, kind: &str, state: Json, mut event: Json, now: u64) -> oneshot::Receiver<Result<Json, String>> {
+        // The app's env (app.yaml `env`), as a request's req.env.
+        if let Json::Object(m) = &mut event {
+            m.insert("env".into(), Json::Object(self.env.read().unwrap().clone()));
+        }
         match self.pool.read().unwrap().clone() {
             Some(pool) => pool.dispatch_actor(kind, state, event, now),
             None => {
@@ -994,10 +998,7 @@ fn upgrade(req: &mut Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, key:
         (c.actors.clone(), c.trust_proxy)
     };
     let path = req.uri().path().to_string();
-    let (kind, cfg, akey) = actors.into_iter().find_map(|(kind, a)| {
-        let k = gay_server_core::actors::key_of(&path, a.prefix(), a.index.as_deref())?;
-        Some((kind, a, k))
-    })?;
+    let (kind, cfg, akey) = gay_server_core::actors::route(&actors, &path).map(|(k, a, key)| (k.clone(), a.clone(), key))?;
     let forwarded = req.headers().get_all("x-forwarded-for").iter().next_back().and_then(|v| v.to_str().ok()).map(|v| v.rsplit(',').next().unwrap_or("").trim().to_string());
     let ip = match forwarded {
         Some(f) if trust_proxy => f.parse().unwrap_or(peer.ip()),

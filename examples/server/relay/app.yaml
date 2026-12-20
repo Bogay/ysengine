@@ -1,0 +1,62 @@
+# The multiplayer relay as a gay-server app (docs/multiplayer.md, "Hosting a
+# relay"): a room per URL path, as an actor, and the lobby at /_rooms. The
+# limits are the relay's (crates/gay-formats/src/relay.rs had them as consts):
+# a seated player's frames are checked here, in Rust, before main.ys sees them.
+port: 7878
+env:
+- RELAY_TOKEN      # a shared password every client sends as `token`
+- JWT_KEY          # accounts: the keys that check login tokens (gay token keygen)
+- JWT_ISSUER
+- JWT_AUDIENCE
+- REJOIN_TIMEOUT   # seconds a started room holds a dropped player's seat (30)
+
+actors:
+  lobby:
+    path: /_rooms/:name
+    index: all
+    limits: {sockets: 1024, per-ip: 32, message-bytes: 65536}
+    messages:
+      list:
+        type: map
+        keys:
+          type: string
+          version: int
+          game: {type: string, max: 200, optional: true}
+          token: {type: string, optional: true}
+          login: {type: string, optional: true}
+          runtime: {type: string, max: 200, optional: true}
+          packs: {type: string, optional: true}
+          watch: {type: bool, optional: true}
+  room:
+    path: /:name
+    index: lobby
+    # 16 seats and 32 spectators, and some room for sockets still saying hello.
+    limits: {sockets: 64, per-ip: 32, actors: 1000, log-mb: 64}
+    messages:
+      hello:
+        type: map
+        keys:
+          type: string
+          version: int
+          room: {type: string, max: 200, optional: true}
+          players: {type: int, optional: true}
+          delay: {type: int, optional: true}
+          game: {type: string, max: 200, optional: true}
+          private: {type: bool, optional: true}
+          password: {type: string, max: 200, optional: true}
+          rejoin: {any-of: [string, {type: list, items: string, max: 16}], optional: true}
+          from: {type: int, min: 0, optional: true}
+          token: {type: string, optional: true}
+          login: {type: string, optional: true}
+          meta: {type: map, optional: true}
+          runtime: {type: string, max: 200, optional: true}
+          netcode: {type: string, max: 64, optional: true}
+          packs: {type: string, optional: true}
+          seats: {type: string, optional: true}
+          max: {type: int, optional: true}
+          watch: {type: bool, optional: true}
+      list: map
+      input: {type: map, keys: {type: string, tick: {type: int, min: 0}}}
+      hash: map
+      state: map
+      leave: map

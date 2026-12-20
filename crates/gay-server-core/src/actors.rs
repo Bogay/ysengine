@@ -389,6 +389,16 @@ pub fn key_of(path: &str, prefix: &str, index: Option<&str>) -> Option<String> {
     crate::config::actor_key_ok(name).then(|| name.to_string())
 }
 
+/// The actor a WebSocket at `path` joins: its kind, config and key. When
+/// paths of several kinds fit (`/_rooms` under both `/_rooms/:name` and
+/// `/:name`), the longest prefix wins, whatever their order in app.yaml.
+pub fn route<'a>(actors: &'a [(String, ActorConfig)], path: &str) -> Option<(&'a String, &'a ActorConfig, String)> {
+    actors
+        .iter()
+        .filter_map(|(kind, a)| Some((kind, a, key_of(path, a.prefix(), a.index.as_deref())?)))
+        .max_by_key(|(_, a, _)| a.prefix().len())
+}
+
 /// A WebSocket URL's query as the `open` event's `query`: a map of text
 /// (a name given twice keeps the last).
 pub fn query_map(q: &str) -> Json {
@@ -562,6 +572,12 @@ mod tests {
 
     #[test]
     fn keys_from_paths() {
+        let cfg = crate::config::config_from_text_for_test("actors:\n  room:\n    path: /:name\n    index: lobby\n  list:\n    path: /_rooms/:name\n    index: all\n");
+        let r = |p: &str| route(&cfg.actors, p).map(|(k, _, key)| format!("{k}/{key}"));
+        assert_eq!(r("/_rooms").as_deref(), Some("list/all"));
+        assert_eq!(r("/_rooms/x").as_deref(), Some("list/x"));
+        assert_eq!(r("/pong-1").as_deref(), Some("room/pong-1"));
+        assert_eq!(r("/").as_deref(), Some("room/lobby"));
         assert_eq!(key_of("/pong-1", "/", Some("lobby")).as_deref(), Some("pong-1"));
         assert_eq!(key_of("/", "/", Some("lobby")).as_deref(), Some("lobby"));
         assert_eq!(key_of("/", "/", None), None);

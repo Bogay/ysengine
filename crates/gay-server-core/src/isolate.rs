@@ -230,6 +230,9 @@ fn route_options(v: &Json) -> Result<bool, String> {
     Ok(upload)
 }
 
+/// How many asks (crypto, random) one actor event may make.
+pub const MAX_ACTOR_ASKS: usize = 64;
+
 pub struct Isolate {
     inst: Instance,
     routes: Vec<Route>,
@@ -508,16 +511,41 @@ impl Isolate {
     /// Run actor kind `kind`'s reducer (app.yaml `actors`) on one event:
     /// `actor(state event now)`, under the app's CPU and memory limits.
     /// What it gives back is read by [`crate::actors::reply`].
-    pub fn actor(&mut self, kind: &str, state: &Json, event: &Json, now: u64) -> Result<Json, String> {
+    pub fn actor(&mut self, kind: &str, state: &Json, event: &Json, now: u64, fill: &mut dyn FnMut(&mut [u8]) -> Result<(), String>) -> Result<Json, String> {
         let f = self.actors.get(kind).cloned().ok_or(format!("app.yaml has no actors.{kind}"))?;
         let cpu = self.cpu_ms;
         gay_ys::mem::set_thread_budget(Some(self.memory_mb << 20));
         let inst = &mut self.inst;
-        let v = gay_ys::eval::with_time_limit(cpu, || inst.call_values("call", &[f, from_json(state), from_json(event), from_json(&Json::from(now))])).map_err(|e| e.to_string())?;
+        let mut v = gay_ys::eval::with_time_limit(cpu, || inst.call_values("call", &[f, from_json(state), from_json(event), from_json(&Json::from(now))])).map_err(|e| e.to_string())?;
+        // A reducer may ask for what needs no I/O (crypto, random): those
+        // are answered here and the reducer goes on, as a handler's would.
+        for _ in 0..MAX_ACTOR_ASKS {
+            let Value::Map(m) = &v else { break };
+            let Some(effect) = m.get(&Value::str("ask")) else { break };
+            let then = m.get(&Value::str("then")).cloned().unwrap_or(Value::Nil);
+            if !matches!(then, Value::Fn(_) | Value::Var(_)) {
+                return Err(format!("an ask's then is a function, not {}", to_json(&then)));
+            }
+            let all = m.get(&Value::str("all")).is_some_and(Value::truthy);
+            let effect = to_json(effect);
+            let one = |e: &Json, fill: &mut dyn FnMut(&mut [u8]) -> Result<(), String>| -> Result<Json, String> {
+                match crate::asks::sort(e, &AppConfig::default(), 0.0, now) {
+                    crate::asks::Sorted::Done(a) => Ok(a),
+                    crate::asks::Sorted::Random(body) => Ok(crate::crypto::random(&body, |b| fill(b))),
+                    _ => Err(format!("an actor's reducer can only ask for crypto and random (no I/O: no sql, fetch, ..), not {e}")),
+                }
+            };
+            let answer = if all {
+                Json::Array(effect.as_array().cloned().unwrap_or_default().iter().map(|e| one(e, fill)).collect::<Result<_, _>>()?)
+            } else {
+                one(&effect, fill)?
+            };
+            v = self.call(then, from_json(&answer))?;
+        }
         if let Value::Map(m) = &v
             && m.get(&Value::str("ask")).is_some()
         {
-            return Err("an actor's reducer can't ask (no sql, fetch, ..): it gives back {state send close alarm log tell}".into());
+            return Err(format!("an actor's reducer asked more than {MAX_ACTOR_ASKS} times for one event"));
         }
         Ok(to_json(&v))
     }

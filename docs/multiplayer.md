@@ -743,6 +743,17 @@ players on the same machine (handy for testing).
 - **Cloudflare.** `relay/cloudflare` is the same relay as a Cloudflare Worker,
   one Durable Object per room, and Cloudflare Pages can host the `bundle --web`
   export. See [Hosting online games on Cloudflare](cloudflare.md).
+- **The relay as a gay-server app.** `examples/server/relay` is the same relay written in YS
+  on gay-server's actors: the lobby is one actor, each room another, and the seating,
+  rejoin, open seats, spectators, tokens and accounts are YS in its main.ys
+  (`gay-server run examples/server/relay`, port 7878, or `gay-server build --target workers`
+  for Cloudflare). Its settings are `env:` values: `RELAY_TOKEN`, `JWT_KEY` (with
+  `JWT_ISSUER`, `JWT_AUDIENCE`) and `REJOIN_TIMEOUT` (seconds, 30 by default); its limits
+  are in its app.yaml. `tests/server/relay.e2e.mjs` checks it on gay-server and as a Worker,
+  and `web/open-seats.e2e.mjs`, `web/watch.e2e.mjs` and `web/lobby.e2e.mjs` play through it with
+  `--relay ws://127.0.0.1:7878`. Not there yet: WebTransport, `serve --lag` and the 512 MiB cap
+  on all rooms' logs together (each room's log still stops at 64 MiB); a message the app.yaml schema refuses gets
+  the schema's wording in its `error`. It is to replace `gay serve` and `relay/cloudflare`.
 - **Both relays share their rules** (`crates/gay-formats/src/relay.rs`: seating, refusals, what is
   forwarded). `cargo test` checks `serve` against them, and the same checks run
   against any other relay with

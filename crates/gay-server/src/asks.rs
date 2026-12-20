@@ -37,7 +37,7 @@ impl Ctx {
     }
 }
 
-fn fill(b: &mut [u8]) -> Result<(), String> {
+pub(crate) fn fill(b: &mut [u8]) -> Result<(), String> {
     getrandom::fill(b).map_err(|e| e.to_string())
 }
 

@@ -1,7 +1,8 @@
 // node web/lobby.e2e.mjs: two browser pages meet in a
 // relay's lobby (play.html?relay=..., pong's lobby screen) and play, and a
 // third finds their game in the lobby and watches it (#485).
-// Needs target/release/gay (it starts `gay serve`),
+// Needs target/release/gay (it starts `gay serve`; --relay ws://HOST:PORT
+// uses a relay already running instead, such as examples/server/relay),
 // web/engine/pkg (scripts/build-web.sh) and Playwright with Chromium
 // (NODE_PATH=$(npm root -g)).
 //
@@ -30,9 +31,12 @@ const freePort = () => new Promise((ok) => {
   const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const at = process.argv.indexOf('--relay');
+const given = at > 0 ? process.argv[at + 1].replace(/\/$/, '') : '';
 const relayPort = await freePort();
 const webPort = await freePort();
-const relay = spawn(bin, ['serve', '--port', String(relayPort), '--host', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
+const relayUrl = given || `ws://127.0.0.1:${relayPort}`;
+const relay = given ? null : spawn(bin, ['serve', '--port', String(relayPort), '--host', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
 const web = spawn('python3', ['web/serve.py', String(webPort)], { cwd: root, stdio: 'ignore' });
 const base = `http://localhost:${webPort}/web/`;
 for (let i = 0; i < 100; i++) {
@@ -52,7 +56,7 @@ try {
   for (let i = 0; i < 2; i++) {
     const page = await browser.newPage();
     page.on('pageerror', (e) => console.log(`  [p${i}] ${e.message}`));
-    await page.goto(`${base}play.html?wt=0&relay=${encodeURIComponent(`ws://127.0.0.1:${relayPort}`)}#pong`);
+    await page.goto(`${base}play.html?wt=0&relay=${encodeURIComponent(relayUrl)}#pong`);
     await page.waitForFunction(() => window.game?.hasState && window.game.lobby, null, { timeout: 180000 });
     pages.push(page);
   }
@@ -62,7 +66,7 @@ try {
   // Chromium may run no animation frames for it (the default polling).
   const fan = await browser.newPage();
   fan.on('pageerror', (e) => console.log(`  [fan] ${e.message}`));
-  await fan.goto(`${base}play.html?wt=0&relay=${encodeURIComponent(`ws://127.0.0.1:${relayPort}`)}#pong`);
+  await fan.goto(`${base}play.html?wt=0&relay=${encodeURIComponent(relayUrl)}#pong`);
   await fan.waitForFunction(() => window.game?.hasState && window.game.lobby, null, { timeout: 180000, polling: 250 })
     .catch(async (e) => {
       const seen = await fan.evaluate(() => ({ game: !!window.game, state: !!window.game?.hasState, lobby: !!window.game?.lobby,
@@ -123,7 +127,7 @@ try {
   check('the players play on', players.every((s) => s.tick > target && !s.error), JSON.stringify(players));
 } finally {
   await browser.close();
-  relay.kill();
+  relay?.kill();
   web.kill();
 }
 console.log(`${cases - failed}/${cases} passed`);

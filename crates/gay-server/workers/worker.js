@@ -1180,7 +1180,7 @@ export class Actor {
     const got = await st.get(['state', 'log']);
     let state = got.get('state') ?? null;
     let log = got.get('log') ?? { entries: 0, bytes: 0, full: false, next: 0 };
-    const out = core.actor({ kind, key, type, sockets: ids, log, extra, state, now: Date.now() });
+    const out = core.actor({ kind, key, type, sockets: ids, log, extra, state, now: Date.now(), env: plainEnv(this.env) });
     const where = `[${app.main}] actor ${kind}/${key}`;
     for (const line of out.print || []) console.log(`${where}: ${line}`);
     const byId = (id) => socks.find((s) => s.a.id === id);
