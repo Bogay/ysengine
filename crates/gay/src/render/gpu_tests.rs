@@ -25,9 +25,11 @@ fn defshader_cases() {
             "booleans",
             "branch-let",
             "equality",
+            "hash-noise",
             "helper-fn",
             "hyphen-param",
             "if-in-args",
+            "loop-capped",
             "loop-early",
             "loop-sum",
             "misc",
@@ -39,7 +41,7 @@ fn defshader_cases() {
         ],
         "problems: {problems:#?}"
     );
-    assert_eq!(problems.len(), 15, "{problems:#?}");
+    assert_eq!(problems.len(), 19, "{problems:#?}");
     for (bad, msg) in [
         ("bad-two-arg-if", "needs a then and an else"),
         ("bad-string", "strings are not allowed"),
@@ -51,6 +53,10 @@ fn defshader_cases() {
         ("bad-helper-arity", "shader fn sq takes 1 argument(s), not 2"),
         ("bad-loop-count", "loops over range(n) or range(a b), with whole numbers"),
         ("bad-loop-long", "at most 1024 times"),
+        ("bad-range-max-cap", "a cap that is a whole number"),
+        ("bad-range-max-long", "at most 1024 times"),
+        ("bad-capped-deriv", "derivative"),
+        ("bad-early-deriv", "derivative"),
         ("bad-reduced-outside", "reduced is allowed only"),
         ("bad-param-type", "param takes a type"),
         ("bad-whole-array", "pts is an array param"),
@@ -64,6 +70,24 @@ fn defshader_cases() {
     for call in ["clamp(v_v, vec3<f32>(0.0), vec3<f32>(1.0))", "max(vec3<f32>(0.1), in.uv.xyx)", "mix(vec3<f32>(0.0), v_v, 0.5)", "mix(vec3<f32>(0.0), vec3<f32>(1.0), v_v)", "clamp(in.uv.x, 0.0, 1.0)", "pow(v_v, vec3<f32>((1.0 / 2.2)))"] {
         assert!(sb.contains(call), "{call} in {sb}");
     }
+    // A capped loop runs to its cap and breaks at the bound, worked out once.
+    let wgsl = |n: &str| ok.iter().find(|s| s.name == n).unwrap().wgsl.as_ref().unwrap().as_str();
+    let lc = wgsl("loop-capped");
+    assert!(lc.contains("let v_ys_n") && lc.contains("= i32(ys_params.p_steps);"), "{lc}");
+    assert!(lc.contains("for (var v_ys_k") && lc.contains("= 0i; v_ys_k") && lc.contains("< 32i;"), "{lc}");
+    assert!(lc.contains(">= v_ys_n") && lc.contains("{ break; }"), "{lc}");
+    assert!(lc.contains("< 8i;") && lc.contains("i32((ys_params.p_steps * 2.0))"), "{lc}");
+    // A constant range has no bound and no guard.
+    assert!(!wgsl("loop-early").contains("{ break; }") && !wgsl("loop-early").contains("let v_ys_n") && !wgsl("loop-sum").contains("let v_ys_n"));
+    // Hash and noise helpers come with the shaders that call them, once each.
+    let hn = wgsl("hash-noise");
+    for f in ["ys_hash1(", "ys_hash2(", "ys_hash3(", "ys_noise1(", "ys_noise2(", "ys_noise3("] {
+        assert!(hn.contains(&format!("fn {f}")), "{f}");
+        assert!(hn.contains(&format!("= {f}")) || hn.contains(&format!("+ {f}")), "{f} called: {hn}");
+    }
+    assert_eq!(hn.matches("fn ys_pcg(").count(), 1);
+    assert!(hn.contains("fn ys_noise3(p: vec3<f32>) -> f32"));
+    assert!(!wgsl("loop-sum").contains("ys_pcg"), "helpers only when used");
     let hp = ok.iter().find(|s| s.name == "hyphen-param").unwrap();
     assert_eq!(hp.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["glow-amt"]);
     // Biggest alignment first: the arrays' vec4s, then vectors, then floats.
@@ -103,6 +127,38 @@ fn shader_loops_and_array_params() {
     let img = gpu.render_to_image((4, 4), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
     let [r, g, b, _] = img.get_pixel(1, 1).0;
     assert!(r.abs_diff(187) <= 2 && g.abs_diff(137) <= 2 && b == 0, "{:?}", img.get_pixel(1, 1).0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A capped loop runs as many times as its param says, and hash and noise
+/// stay in 0..1 and give the same number for the same input.
+#[test]
+fn shader_capped_loop_and_noise() {
+    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-shader-capped-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = "!ys-0\ndefshader capped(uv color):\n  s =:\n    reduce _ 0 range-max(steps 8):\n      fn(acc i): acc + 0.1\n  \
+               h =: hash2(vec2(3 4)) - hash2(vec2(3 4))\n  n =: noise3(vec3(2.5 1.5 0.5))\n  m =: noise2(vec2(2 5)) - hash2(vec2(2 5))\n  \
+               ok =: if(((n >= 0) && (n <= 1)) 1 0)\n  =>: vec4(s (ok + h + m) 0 1)\n\
+               defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
+    // 5 steps of 0.1 is 0.5 (187 in sRGB), 2 steps 0.2 (124), and a bound
+    // past the cap stops at the cap: 8 steps, 0.8 (231). Noise at a lattice
+    // point is its hash, so g is 1 (255) everywhere.
+    for (steps, red) in [(5, 187u8), (2, 124), (20, 231)] {
+        let view = serde_json::json!([{"rect": [0, 0, 4, 4], "shader": "capped", "params": {"steps": steps}}]);
+        let img = gpu.render_to_image((4, 4), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        let [r, g, _, _] = img.get_pixel(1, 1).0;
+        assert!(r.abs_diff(red) <= 2 && g == 255, "{steps}: {:?}", img.get_pixel(1, 1).0);
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -16,6 +16,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `crates/gay-formats/src/kyaml.rs` (through `NetMessage`, fuzzed). Engines and relays must be
   updated together: a version 1 client gets "version" refused. `actors.<kind>.messages:` frames
   are read the same way. tests/net/rollback-vectors.yaml is KYAML now.
+- **defshader: `range-max`, `hash` and `noise` (#970).** `reduce _ start range-max(steps 32)`
+  loops `steps` times (a param or any number), at most 32: the WGSL loop runs to the cap and breaks
+  at the count, so a slider's steps cost the steps and not the slider's max. A loop that may stop
+  early (`range-max`, or `reduced`) with `fwidth`, `dpdx` or `dpdy` in it is now an error when the
+  shader loads (WGSL forbids it; naga does not catch it). New built-ins: `hash`, `hash2`,
+  `hash3` (a PCG integer hash, 0..1, the same on every GPU) and `noise`, `noise2`, `noise3`
+  (smooth value noise, 0..1). See docs/drawing.md "Shaders: defshader".
 - **Actors on Cloudflare Workers.** `gay-server build --target workers` now builds apps with
   `actors:`: each actor is a Durable Object (`ACTORS`, class `Actor`) that holds its sockets with the
   hibernation API and keeps its state, log and alarm in storage; frames and replies are checked by

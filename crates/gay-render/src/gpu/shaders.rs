@@ -53,9 +53,59 @@ pub(super) fn shader_module_source(body: &str, fields: &str) -> String {
          fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\
          @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n    return ys_light(ys_shader(in), in.xy, in.uv);\n}}\n",
         common(),
-        if body.contains("ys_img") { IMAGES } else { "" }
+        format!("{}{}", if body.contains("ys_img") { IMAGES } else { "" }, noise_for(&[body]))
     )
 }
+
+/// The hash and noise built-ins (`hash`, `hash2`, `hash3`, `noise`, `noise2`,
+/// `noise3` in a `defshader`), for a shader that calls any of them.
+pub(super) fn noise_for(parts: &[&str]) -> &'static str {
+    if parts.iter().any(|b| b.contains("ys_hash") || b.contains("ys_noise")) { NOISE } else { "" }
+}
+
+/// A PCG hash of the bits of the input, so every GPU gives the same
+/// numbers (no `sin` of a big number, no float tricks): `ys_hashN` gives
+/// 0..1 (24 bits, so exact in an f32) and `ys_noiseN` is value noise: the
+/// hash at the whole-number points, blended smoothly (quintic) between.
+/// WGSL has no overloads, hence a name per input type.
+pub(super) const NOISE: &str = "fn ys_pcg(v: u32) -> u32 {\n\
+    let s = v * 747796405u + 2891336453u;\n\
+    let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;\n\
+    return (w >> 22u) ^ w;\n\
+}\n\
+fn ys_u01(h: u32) -> f32 { return f32(h >> 8u) / 16777216.0; }\n\
+fn ys_hash1(p: f32) -> f32 { return ys_u01(ys_pcg(bitcast<u32>(p))); }\n\
+fn ys_hash2(p: vec2<f32>) -> f32 {\n\
+    let u = bitcast<vec2<u32>>(p);\n\
+    return ys_u01(ys_pcg(u.x + ys_pcg(u.y)));\n\
+}\n\
+fn ys_hash3(p: vec3<f32>) -> f32 {\n\
+    let u = bitcast<vec3<u32>>(p);\n\
+    return ys_u01(ys_pcg(u.x + ys_pcg(u.y + ys_pcg(u.z))));\n\
+}\n\
+fn ys_fade(f: f32) -> f32 { return f * f * f * (f * (f * 6.0 - 15.0) + 10.0); }\n\
+fn ys_noise1(p: f32) -> f32 {\n\
+    let i = floor(p);\n\
+    return mix(ys_hash1(i), ys_hash1(i + 1.0), ys_fade(p - i));\n\
+}\n\
+fn ys_noise2(p: vec2<f32>) -> f32 {\n\
+    let i = floor(p);\n\
+    let f = p - i;\n\
+    let w = vec2<f32>(ys_fade(f.x), ys_fade(f.y));\n\
+    let a = ys_hash2(i);\n\
+    let b = ys_hash2(i + vec2<f32>(1.0, 0.0));\n\
+    let c = ys_hash2(i + vec2<f32>(0.0, 1.0));\n\
+    let d = ys_hash2(i + vec2<f32>(1.0, 1.0));\n\
+    return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);\n\
+}\n\
+fn ys_noise3(p: vec3<f32>) -> f32 {\n\
+    let i = floor(p);\n\
+    let f = p - i;\n\
+    let w = vec3<f32>(ys_fade(f.x), ys_fade(f.y), ys_fade(f.z));\n\
+    let a = mix(mix(ys_hash3(i), ys_hash3(i + vec3<f32>(1.0, 0.0, 0.0)), w.x), mix(ys_hash3(i + vec3<f32>(0.0, 1.0, 0.0)), ys_hash3(i + vec3<f32>(1.0, 1.0, 0.0)), w.x), w.y);\n\
+    let b = mix(mix(ys_hash3(i + vec3<f32>(0.0, 0.0, 1.0)), ys_hash3(i + vec3<f32>(1.0, 0.0, 1.0)), w.x), mix(ys_hash3(i + vec3<f32>(0.0, 1.0, 1.0)), ys_hash3(i + vec3<f32>(1.0, 1.0, 1.0)), w.x), w.y);\n\
+    return mix(a, b, w.z);\n\
+}\n";
 
 /// A shader that reads images by name (`image("glow" uv)`) gets them in
 /// group 3 after the normal map (`Gpu::image_layout`), sampled smoothly.
@@ -259,8 +309,9 @@ pub(super) fn shader_module_source_3d(body: &str, vertex: Option<&str>, fields: 
         None => VS_3D.to_string(),
     };
     let images = if body.contains("ys_img") { IMAGES } else { "" };
+    let noise = noise_for(&[&body, vertex.unwrap_or("")]);
     format!(
-        "{COMMON_3D}{images}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
+        "{COMMON_3D}{images}{noise}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
          @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
          {vs}{FINISH_3D}\
          fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\
