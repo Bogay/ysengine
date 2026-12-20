@@ -23,9 +23,7 @@ pub mod pack_exports;
 #[cfg(feature = "archive")]
 pub mod package;
 pub mod plugin_manifest;
-pub mod relay;
 pub mod save_slot;
-pub mod slots;
 pub mod sources;
 pub mod version;
 pub mod wire;

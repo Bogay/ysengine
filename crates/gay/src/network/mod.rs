@@ -5,4 +5,5 @@
 
 pub(crate) mod net;
 pub(crate) mod wt;
+pub(crate) mod token;
 pub(crate) mod rollplay;

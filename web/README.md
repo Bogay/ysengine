@@ -124,7 +124,7 @@ are all the project's own, kept in IndexedDB; the game gets its binary files as 
   by the desktop's rules (`crates/gay-formats/src/audio_rules.rs`, in the engine's wasm module).
   Browsers only allow audio after a click or key press on the page, so sounds
   before that are dropped, and music and loops start on the first press.
-- **Online play.** The player page joins a room on a `gay serve` relay with
+- **Online play.** The player page joins a room on a relay (`gay-server run examples/server/relay`) with
   `play.html?net=ws://HOST:7878/ROOM#pong` (`&players=N&delay=N` for the first player in the room; `&netcode=rollback` plays rollback whatever the
   game's `netcode` config says, for tests).
   The protocol is the desktop's own code: `crates/gay-formats/src/netcode.rs` and `crates/gay-formats/src/wire.rs`, compiled into the

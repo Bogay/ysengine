@@ -32,7 +32,7 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
       since REF (origin/main). --full adds every game's and the editor's tests, Rust
       tests with debug assertions on (the `checked` profile), each crate on its own,
       clippy, the parse guard, 30 s of fuzzing per input kind (FUZZ_SECS), Kani, Miri,
-      loom, the keychain, the browser e2e tests and a short desktop + browser physics
+      the keychain, the browser e2e tests and a short desktop + browser physics
       match. Steps that need something missing (node, Playwright, wrangler, nightly)
       are reported as `skip`, not as a failure. Logs go to out/check/<step>.log, step
       times to out/check/timings.tsv.

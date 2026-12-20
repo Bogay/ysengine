@@ -15,7 +15,7 @@
 //! editor's own child process) goes through [`trusted_json`], which says so
 //! and is not fuzzed.
 //!
-//! This file depends only on serde_json and serde_yaml_ng, so relay/cloudflare
+//! This file depends only on serde_json and serde_yaml_ng, so gay-server
 //! uses it without the media and archive features.
 #![allow(clippy::disallowed_methods)]
 
@@ -656,7 +656,7 @@ mod mesh_verts_tests {
 /// A relay message: one KYAML map (crates/gay-formats/src/kyaml.rs: strict
 /// flow-style YAML, so JSON works too). Whole-number floats become integers,
 /// as they are in JavaScript, so every machine hands YS exactly the same input
-/// (crates/gay-formats/src/relay.rs `canon`).
+/// (crates/gay-formats/src/wire.rs `canon`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NetMessage(pub Value);
 

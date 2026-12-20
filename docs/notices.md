@@ -1,7 +1,7 @@
 # Licenses and third-party notices
 
-GAY Engine is released under the [MIT License](../LICENSE). The four Rust crates (`gay-engine`,
-`web/physics`, `web/engine`, `relay/cloudflare`) declare `license = "MIT"` in their `Cargo.toml`.
+GAY Engine is released under the [MIT License](../LICENSE). The engine's Rust crates (`gay-engine`,
+`web/physics`, `web/engine` and most of `crates/`) declare `license = "MIT"` in their `Cargo.toml`.
 
 Third-party code keeps its own license:
 

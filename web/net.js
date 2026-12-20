@@ -63,7 +63,7 @@ export function setLogin(token) { defaultLogin = token || null; }
 
 /** What this player tells the others in every hello (env.net.meta, #486):
  *  a flat map such as {name: 'Ann'} (the play page's &name= and &meta=).
- *  The relay checks its shape (crates/gay-formats/src/relay.rs check_meta). */
+ *  The relay checks its shape (meta-problem in examples/server/relay/main.ys). */
 let defaultMeta = {};
 export function setMeta(meta) { defaultMeta = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}; }
 /** A hello with `meta` over the default one; none when both are empty. */
@@ -75,8 +75,8 @@ export function withMeta(msg, meta = null) {
 
 // The YS runtime this page runs games on, for the relay's runtime gate:
 // players on different runtimes (ysc versions, or an old libys client) can't
-// share a room, since their states would drift apart (crates/gay-formats/src/relay.rs
-// Hello::runtime).
+// share a room, since their states would drift apart (runtime-of in
+// examples/server/relay/main.ys).
 let runtimeOf = () => 'ysc';
 
 /** Say which runtime games here run on: a function returning
@@ -93,7 +93,7 @@ const rollback = () => netcodeOf() === 'rollback';
 
 // The id of this page's game's package files (crates/gay-formats/src/package.rs Lock::id), or
 // null for a game without packages, which sends nothing. The relay keeps
-// players with other package files out of the room (crates/gay-formats/src/relay.rs Hello::packs).
+// players with other package files out of the room (other-packs? in examples/server/relay/main.ys).
 let packsOf = () => null;
 export function setPacks(f) { packsOf = f; }
 

@@ -121,7 +121,7 @@ pub struct ActorLimits {
 }
 
 impl Default for ActorLimits {
-    /// The relay's numbers (crates/gay-formats/src/relay.rs).
+    /// The numbers the old Rust relay had (`gay serve`, before 0.6.0).
     fn default() -> Self {
         ActorLimits { message_bytes: 1 << 20, messages_per_sec: 1200.0, burst: 2400.0, bytes_per_sec: (4u64 << 20) as f64, sockets: 64, per_ip: 32, actors: 1000, log_mb: 64, logs_mb: 512 }
     }

@@ -761,7 +761,7 @@ scripts/soak.py --no-windows    # the relay and its bot rooms only
 It is not part of `cargo xtask check`: it takes an hour. It runs, under a private
 Xvfb display:
 
-- a relay (`gay serve --stats 10`), with bot rooms (Python WebSocket clients,
+- the relay (`gay-server run examples/server/relay`, with `--metrics`), with bot rooms (Python WebSocket clients,
   no game) that play, end and start again, drop out and rejoin, drop out for good
   (the seat expires) or give up before the room starts, and a lobby that lists rooms
   every few seconds;
@@ -770,7 +770,7 @@ Xvfb display:
   about once a minute.
 
 Every 10 seconds it samples each process's RSS, threads and open files into
-`out/soak/samples.csv`, with the relay's `stats` line (rooms, seats, input-log bytes).
+`out/soak/samples.csv`, with the relay's actors, sockets and input-log bytes from its `/metrics`.
 After a warm-up it compares the first and last tenth of the samples and fails a
 process whose RSS grew more than `--budget-mb` (and `--budget-pct` of where it
 started), or that died. The relay's input logs are meant to grow up to their cap

@@ -7,8 +7,8 @@
 # (static files only; exporting fails on a broken link) with the docs search's wasm
 # module at /search/ (scripts/build-web.sh search), which draws /examples/ and
 # /apps/ (and /shaders/) from the galleries' gallery.json, and puts the REPL at /repl/ (in place of
-# the note the export copies there from public/repl/). It deploys the multiplayer relay (relay/cloudflare, its own
-# Worker) and writes its wss:// address into the site's /servers.json, where the
+# the note the export copies there from public/repl/). It deploys the multiplayer relay (examples/server/relay, built
+# by gay-server as its own Worker, gay-relay) and writes its wss:// address into the site's /servers.json, where the
 # galleries find it for games with `online: relay`, deploys the example server apps
 # (cloud-saves and the examples' gloamwell-hall, quillmoot-server and fernreach-post,
 # each its own Worker, by scripts/website-servers.sh) and adds their addresses to
@@ -20,7 +20,7 @@
 # the latest one by default, or a tag): the run downloads its Linux binary and browser
 # wasm packages and builds the REPL from that tag's files, so only the site itself
 # (website/, docs/, examples/server/) comes from `ref`. gay-server comes from that
-# release too, when it has one (from 0.5.1 on). `engine: source` builds the engine and
+# release too, when it has one (from 0.5.1 on; from 0.6.0 on with `relay`, which needs actors). `engine: source` builds the engine and
 # gay-server from `ref` instead (about 12 more minutes), for a preview of what isn't
 # released yet, such as a site change that needs a new gay-server feature.
 #
@@ -67,7 +67,7 @@ on:
         type: string
         default: main
       relay:
-        description: "Deploy the multiplayer relay Worker (relay/cloudflare) and point the galleries' online games at it"
+        description: "Deploy the multiplayer relay Worker (examples/server/relay, needs gay-server 0.6.0+ or engine: source) and point the galleries' online games at it"
         type: boolean
         default: true
       servers:
@@ -103,7 +103,6 @@ env:
     web/physics/target
     web/search/target
     crates/gay-server/workers/wasm/target
-    relay/cloudflare/target
   # The site's leaderboard takes one board, the one examples/games/leaderboard posts to:
   # five seconds of mashing, each name's best score, at most 1,000 rows.
   BOARDS: '{"mash": {"max": 1000, "keep": "best", "rows": 1000}}'
@@ -164,10 +163,16 @@ jobs:
           echo "TAG=$tag" >> "$GITHUB_ENV"
 
       # The release's gay-server when it has one (releases before 0.5.1 don't), else built from ref.
+      # The relay needs actors, which came in 0.6.0: an older release's gay-server is built from ref then.
       - name: Get gay-server
         env:
           GH_TOKEN: ${{ github.token }}
+          RELAY: ${{ inputs.relay }}
         run: |
+          if [ -n "${TAG:-}" ] && [ "$RELAY" = true ] && [ "$(printf '%s\n' "${TAG#v}" 0.6.0 | sort -V | head -1)" != 0.6.0 ]; then
+            echo "$TAG's gay-server has no actors, which the relay needs; building gay-server from ref."
+            TAG=
+          fi
           if [ -n "${TAG:-}" ]; then
             v=${TAG#v}; n=gay-server-$v-linux-x86_64; dl="$RUNNER_TEMP/server"
             # A pattern that matches nothing isn't an error while another matches, so look for the file.
@@ -366,18 +371,38 @@ jobs:
         with:
           node-version: 22
 
-      # The relay is a Worker of its own (gay-relay, a Durable Object per room); the
-      # site only learns its address. Dry runs build it without deploying.
-      - name: Relay - wrangler deploy --dry-run
-        if: inputs.relay && inputs.dry_run
-        working-directory: relay/cloudflare
+      # The relay is a Worker of its own (gay-relay: examples/server/relay built by
+      # gay-server, a Durable Object per room and one for the lobby); the site only
+      # learns its address. Dry runs build it without deploying. gay-relay was the
+      # workers-rs relay before 0.6.0, whose Durable Object classes Room and Lobby
+      # (migrations v1 and v2) a deploy must delete: the migrations below say so first
+      # (it drops the old relay's rooms, which only last a game anyway).
+      - name: Relay - build the Worker
+        if: inputs.relay
         run: |
           rustup target add wasm32-unknown-unknown
-          npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/relay"
+          rm -rf "$RUNNER_TEMP/relay"
+          target/release/gay-server build examples/server/relay --target workers --out "$RUNNER_TEMP/relay"
+          python3 - "$RUNNER_TEMP/relay/wrangler.toml" <<'EOF'
+          import re, sys
+          p = sys.argv[1]
+          s = open(p).read()
+          s = re.sub(r'(?m)^name = .*$', 'name = "gay-relay"', s, count=1)
+          old = ('[[migrations]]\ntag = "v1"\nnew_sqlite_classes = ["Room"]\n\n'
+                 '[[migrations]]\ntag = "v2"\nnew_sqlite_classes = ["Lobby"]\n\n'
+                 '[[migrations]]\ntag = "ys-v1"\ndeleted_classes = ["Room", "Lobby"]\n\n')
+          i = s.index('[[migrations]]')
+          open(p, 'w').write(s[:i] + old + s[i:])
+          EOF
+
+      - name: Relay - wrangler deploy --dry-run
+        if: inputs.relay && inputs.dry_run
+        working-directory: ${{ runner.temp }}/relay
+        run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/relay-dry"
 
       - name: Relay - wrangler deploy
         if: inputs.relay && !inputs.dry_run
-        working-directory: relay/cloudflare
+        working-directory: ${{ runner.temp }}/relay
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -386,7 +411,6 @@ jobs:
             echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets first (see the top of .github/workflows/website.yml)."
             exit 1
           fi
-          rustup target add wasm32-unknown-unknown
           set -o pipefail
           npx --yes wrangler@4 deploy 2>&1 | tee "$RUNNER_TEMP/relay.log"
           host=$(grep -oE 'https://[^ ]+\.workers\.dev' "$RUNNER_TEMP/relay.log" | head -1 | sed 's|^https://||')
@@ -394,7 +418,7 @@ jobs:
             echo "::warning::The relay deployed, but its workers.dev address wasn't in wrangler's output, so /servers.json has no relay."
             exit 0
           fi
-          printf '{"relay": "wss://%s"}\n' "$host" > ../../website/dist/site/servers.json
+          printf '{"relay": "wss://%s"}\n' "$host" > "$GITHUB_WORKSPACE/website/dist/site/servers.json"
           echo "Relay: wss://$host" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # The example server apps: from this repo cloud-saves, the examples/server/ demos the
@@ -473,7 +497,7 @@ jobs:
       - name: Trim the Rust cache
         if: ${{ !cancelled() && steps.rust-cache.outputs.cache-hit != 'true' }}
         run: |
-          for ws in . web/engine web/physics web/search crates/gay-server/workers/wasm relay/cloudflare; do
+          for ws in . web/engine web/physics web/search crates/gay-server/workers/wasm; do
             [ -d "$ws/target" ] || continue
             # This workspace's crates and the root's (path dependencies of the wasm ones).
             names=$(for m in Cargo.toml "$ws/Cargo.toml"; do

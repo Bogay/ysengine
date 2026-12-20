@@ -19,10 +19,10 @@
 //! delay: 4
 //! game: YS Pong        # every client in a room must run the same game
 //! version: 2
-//! token: secret        # only when the relay runs with --token
+//! token: secret        # only when the relay asks for one (RELAY_TOKEN)
 //! login: eyJhbGci...   # a login token, only on a relay with accounts
 //! meta: {name: Ann}    # optional: what the player says about themselves
-//!                      # (a flat map, relay::check_meta), untrusted
+//!                      # (a flat map, wire::check_meta), untrusted
 //! ---
 //! type: input          # my input for a tick
 //! tick: 120
@@ -82,7 +82,7 @@
 //! back: the relay answers `welcome` with `rejoined: true` and `resume` (the
 //! first tick it needs our input for), then `start`, then every input it
 //! logged from the hello's `from` tick on, and tells the others `back`. See
-//! `relay::Room::seat` and `relay::Log`.
+//! `seat` in examples/server/relay/main.ys.
 //!
 //! A `hello` may also say `private: true` (the room is not listed) and
 //! `password: ...` (set by the first player, required from the rest). The
@@ -99,16 +99,16 @@
 //! account: {id: github:42, name: Ann}   # with accounts: who asked
 //! ```
 //!
-//! A relay with accounts (`serve --jwt-key`) seats only players whose
+//! A relay with accounts (`JWT_KEY` in its environment) seats only players whose
 //! `login` it can verify (crates/gay-formats/src/auth.rs), and adds the accounts above; a
 //! listed room then also has `names`, the names of the players waiting in
 //! it. Without accounts, none of these appear.
 //!
 //! A game started with a relay but no room plays through `Lobby` (below).
 //!
-//! `gay serve` runs the relay; its rules (seating, refusals, what is
-//! forwarded) are in crates/gay-formats/src/relay.rs, which the Cloudflare Worker relay
-//! (relay/cloudflare) shares. The client side is `Client` (a
+//! The relay is a gay-server app, examples/server/relay (seating, refusals,
+//! what is forwarded); `gay-server run` hosts it, and `gay-server build
+//! --target workers` makes a Cloudflare Worker of it. The client side is `Client` (a
 //! background thread holding the socket) and `Lockstep` (which inputs are
 //! here, and which tick may run next). `Rollback` is the bookkeeping for
 //! games that run ahead on predicted inputs instead of waiting.
@@ -117,36 +117,30 @@
 //! inputs as datagrams too, so a lost packet does not stall the game. That
 //! is all inside `Client` (see src/network/wt.rs).
 
-use crate::auth::{self, Account};
-use crate::relay::{self, Gate, Hello};
+use crate::auth::Account;
+use crate::wire;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
 use std::io::ErrorKind;
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tungstenite::{Message, WebSocket};
-use crate::wt::{WtClient, WtRelay};
+use crate::wt::WtClient;
 
-pub use crate::relay::{encode, DEFAULT_DELAY};
+pub use crate::wire::{encode, DEFAULT_DELAY};
 // The client's bookkeeping (Lockstep, Rollback, the desync check, message
 // helpers) is crates/gay-formats/src/netcode.rs, which the browser shares; this file adds the
-// sockets, the lobby and the relay.
+// sockets and the lobby.
 pub use crate::netcode::*;
-/// The default relay port.
-pub const DEFAULT_PORT: u16 = 7878;
-/// How often the relay pings a quiet player (one that says nothing for a
-/// minute is taken for gone).
-const PING_EVERY: Duration = Duration::from_secs(15);
 
 //------------------------------------------------------------------ messages
 
-/// Parse a message (YAML, so JSON works too); see `relay::decode`.
+/// Parse a message (YAML, so JSON works too); see `wire::decode`.
 pub fn decode(text: &str) -> Result<Value> {
-    Ok(relay::decode(text)?)
+    Ok(wire::decode(text)?)
 }
 
 /// The login token to send when the relay URL has none (`login_param`):
@@ -741,7 +735,7 @@ impl Lobby {
                     return;
                 }
                 let mut meta = self.meta.clone();
-                match relay::check_meta(e.get("meta")) {
+                match wire::check_meta(e.get("meta")) {
                     Ok(m) => meta.extend(m),
                     Err(m) => {
                         self.error = Some(m);
@@ -757,7 +751,7 @@ impl Lobby {
                 let private = e.get("private").and_then(Value::as_bool).unwrap_or(false);
                 let delay = n("delay", if self.rollback { ROLLBACK_DELAY } else { DEFAULT_DELAY });
                 let mut meta = self.meta.clone();
-                match relay::check_meta(e.get("meta")) {
+                match wire::check_meta(e.get("meta")) {
                     Ok(m) => meta.extend(m),
                     Err(m) => {
                         eprintln!("[lobby] join: {m}");
@@ -765,7 +759,7 @@ impl Lobby {
                         return;
                     }
                 }
-                if let Err(m) = relay::check_meta(Some(&Value::Object(meta.clone()))) {
+                if let Err(m) = wire::check_meta(Some(&Value::Object(meta.clone()))) {
                     eprintln!("[lobby] join: {m}");
                     self.error = Some(m);
                     return;
@@ -782,7 +776,8 @@ impl Lobby {
     fn made_up_name(&mut self) -> String {
         self.made += 1;
         let slug = clean_room(&self.game.to_lowercase());
-        let n = (seed() ^ self.made.wrapping_mul(0x9e37_79b9_7f4a_7c15)) % 10000;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
+        let n = (now ^ self.made.wrapping_mul(0x9e37_79b9_7f4a_7c15)) % 10000;
         format!("{}-{n:04}", if slug.is_empty() { "room" } else { &slug })
     }
 
@@ -794,7 +789,7 @@ impl Lobby {
 
     /// `list`; `watch`: rooms to watch too.
     pub fn list_for(&mut self, watch: bool) {
-        let lister = self.lister.get_or_insert_with(|| Client::open(&room_url(&self.relay, relay::LOBBY_PATH)));
+        let lister = self.lister.get_or_insert_with(|| Client::open(&room_url(&self.relay, wire::LOBBY_PATH)));
         let mut msg = with_packs(list_message(&self.game, &self.relay, &crate::ys::runtime_id(), env_login().as_deref()), packs().as_deref());
         if watch {
             msg["watch"] = json!(true);
@@ -966,843 +961,10 @@ fn hello(room: &str, game: &str, players: usize, delay: u64, url: &str) -> Value
     with_seats(h, seats())
 }
 
-//--------------------------------------------------------------------- relay
-
-/// A room on this relay: the shared rules (`relay::Room`), each seat's
-/// connection by player number (None while they are away or gone), and the
-/// input log for players who come back.
-struct Room {
-    state: relay::Room,
-    members: Vec<Option<Member>>,
-    log: relay::Log,
-    /// By seat, for WebTransport (see `heard`): the newest tick whose input
-    /// came over the WebSocket, and the ticks after it already passed on
-    /// because their datagram came first.
-    ws_tick: Vec<Option<u64>>,
-    ahead: Vec<std::collections::BTreeSet<u64>>,
-    /// Spectators (`relay::Room::watch`): they hear everything the players
-    /// hear, and nobody hears of them.
-    watchers: Vec<Member>,
-}
-
-/// A seated player's connection: its number among all connections (so a
-/// connection that was replaced does not free the seat when it ends) and
-/// its outbox.
-struct Member {
-    conn: u64,
-    tx: Sender<String>,
-}
-
-/// How much memory the input logs of all rooms on this relay may take
-/// together. Past it, a room that would grow its log drops it instead (a
-/// player who drops out of that game cannot come back), so many busy rooms,
-/// or one client opening room after room, cannot exhaust the relay.
-const MAX_LOGS_BYTES: usize = 512 << 20;
-
-/// What the input logs of every room on this relay take, in bytes.
-static LOGS_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-impl Room {
-    /// Log a forwarded input, within the relay's budget for logs.
-    fn record(&mut self, me: usize, tick: u64, text: String) {
-        use std::sync::atomic::Ordering::Relaxed;
-        let before = self.log.bytes();
-        if LOGS_BYTES.load(Relaxed) + text.len() > MAX_LOGS_BYTES {
-            if !self.log.full {
-                eprintln!("[relay] input logs are over {} MiB: a room stops keeping one", MAX_LOGS_BYTES >> 20);
-            }
-            self.log.give_up();
-        } else {
-            self.log.record(me, tick, text);
-        }
-        let after = self.log.bytes();
-        if after >= before {
-            LOGS_BYTES.fetch_add(after - before, Relaxed);
-        } else {
-            LOGS_BYTES.fetch_sub(before - after, Relaxed);
-        }
-    }
-
-    /// A seated player's input for `tick`, over the WebSocket or (`datagram`)
-    /// as a WebTransport datagram: pass it on over everyone's WebSocket and
-    /// log it, the first time only. Every player then gets each input over
-    /// the WebSocket even when it came by datagram alone (a player whose
-    /// connection died just after sending it), so they all run the same
-    /// ticks, and a rejoining player resumes after it.
-    fn heard(&mut self, me: usize, conn: u64, tick: u64, text: String, datagram: bool) {
-        // A stale connection (replaced by a newer one) is not heard.
-        if !self.members.get(me).and_then(Option::as_ref).is_some_and(|m| m.conn == conn) {
-            return;
-        }
-        if self.ws_tick.len() <= me {
-            self.ws_tick.resize(me + 1, None);
-            self.ahead.resize_with(me + 1, Default::default);
-        }
-        let ahead = &mut self.ahead[me];
-        let new = if datagram {
-            self.ws_tick[me].is_none_or(|t| tick > t) && ahead.insert(tick)
-        } else {
-            // A player's WebSocket inputs come in tick order.
-            self.ws_tick[me] = Some(tick);
-            let new = !ahead.remove(&tick);
-            ahead.retain(|&t| t > tick);
-            new
-        };
-        if new {
-            // An open room sends each input back to its sender too: it
-            // counts there only once the relay has it (netcode::Roster).
-            self.tell_others(if self.state.open.is_some() { None } else { Some(me) }, &text);
-            self.record(me, tick, text);
-        }
-    }
-
-    /// Send a message to every connected player but `except`, and to
-    /// every spectator.
-    fn tell_others(&self, except: Option<usize>, text: &str) {
-        for (i, m) in self.members.iter().enumerate() {
-            if let (false, Some(m)) = (Some(i) == except, m) {
-                let _ = m.tx.send(text.to_string());
-            }
-        }
-        for w in &self.watchers {
-            let _ = w.tx.send(text.to_string());
-        }
-    }
-}
-
-impl Drop for Room {
-    fn drop(&mut self) {
-        LOGS_BYTES.fetch_sub(self.log.bytes(), std::sync::atomic::Ordering::Relaxed);
-    }
-}
-
-type Rooms = Arc<Mutex<HashMap<String, Room>>>;
-
-/// How much one relay takes on at once (`serve --max-rooms`,
-/// `--max-connections`, `--max-per-ip`; 0 for no limit). The defaults are
-/// `relay::MAX_ROOMS`, `MAX_CONNECTIONS` and `MAX_PER_IP`. Message size and
-/// rate limits are fixed (`relay::check_message`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Limits {
-    pub rooms: usize,
-    pub connections: usize,
-    pub per_ip: usize,
-}
-
-impl Default for Limits {
-    fn default() -> Self {
-        Limits { rooms: relay::MAX_ROOMS, connections: relay::MAX_CONNECTIONS, per_ip: relay::MAX_PER_IP }
-    }
-}
-
-use crate::slots::{Open, Slot};
-
-/// How long a new connection has for its WebSocket handshake.
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long sending to a player may block before the relay gives up on
-/// them (a client that stopped reading would otherwise pile up its outbox).
-const SEND_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// What every connection shares: the rooms, who may come in, and how long
-/// a dropped player's seat is held.
-#[derive(Clone)]
-struct Relay {
-    rooms: Rooms,
-    gate: Arc<Gate>,
-    grace: Duration,
-    conns: Arc<std::sync::atomic::AtomicU64>,
-    /// The WebTransport side, when the relay offers it (see src/network/wt.rs).
-    wt: Option<WtRelay>,
-    limits: Limits,
-    open: Arc<Mutex<Open>>,
-    /// Test lag on what each player is sent (`serve --lag`; off by default).
-    lag: relay::Lag,
-}
-
-const SERVE_USAGE: &str = "usage: gay serve [--port N] [--host ADDR] [--token T] \
-    [--jwt-key KEY|FILE [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] \
-    [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats SECONDS] \
-    [--max-rooms N] [--max-connections N] [--max-per-ip N] [--lag MS [--jitter MS] [--lag-seed N]]";
-
-/// A key list given on the command line: the text itself, or a file that
-/// holds it.
-pub fn read_keys(arg: &str) -> Result<String> {
-    if !arg.contains(':') || std::path::Path::new(arg).is_file() {
-        return std::fs::read_to_string(arg).with_context(|| format!("reading the key file {arg}"));
-    }
-    Ok(arg.to_string())
-}
-
-/// `gay serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY]
-/// [--rejoin-timeout S] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S]`:
-/// the relay. It pairs players into rooms and forwards each one's inputs
-/// to the others; it never runs a game. With `--token`, only clients that
-/// send that token in their hello (`?token=T` in their URL) get a seat.
-/// With `--jwt-key`, only players with a login token signed by that key
-/// do, and every player in a room learns the others' accounts (see
-/// crates/gay-formats/src/auth.rs). A player who drops out of a started game has
-/// `--rejoin-timeout` seconds (30 by default, 0 for none) to come back.
-/// It also offers WebTransport on UDP (the same port number by default),
-/// with a self-signed certificate unless `--cert` and `--key` give one;
-/// see src/network/wt.rs. `--stats S` prints what it holds every S seconds.
-/// `--max-rooms`, `--max-connections` and `--max-per-ip` cap what it takes
-/// on at once (see `Limits`; 0 for no limit). `--lag MS --jitter MS` holds
-/// what each player is sent for MS give or take the jitter, to test netcode
-/// on a slow network (see `relay::Lag`; `--lag-seed N` repeats the jitter).
-pub fn serve(args: impl Iterator<Item = String>) -> Result<()> {
-    let mut port = DEFAULT_PORT;
-    let mut host = "0.0.0.0".to_string();
-    let env = |k: &str| std::env::var(k).ok().filter(|t| !t.is_empty());
-    let mut token = env("GAY_RELAY_TOKEN");
-    let (mut keys, mut issuer, mut audience) = (env("GAY_JWT_KEY"), env("GAY_JWT_ISSUER"), env("GAY_JWT_AUDIENCE"));
-    let (mut wt_port, mut cert, mut key, mut no_wt) = (None, None, None, false);
-    let mut grace = relay::DEFAULT_REJOIN_TIMEOUT;
-    let mut stats = None;
-    let mut limits = Limits::default();
-    let mut lag = relay::Lag { seed: seed(), ..Default::default() };
-    let mut it = args;
-    while let Some(a) = it.next() {
-        let mut val = || it.next().with_context(|| format!("{a} needs a value\n{SERVE_USAGE}"));
-        match a.as_str() {
-            "--port" => port = val()?.parse()?,
-            "--host" => host = val()?,
-            "--token" => token = Some(val()?),
-            "--jwt-key" => keys = Some(val()?),
-            "--jwt-issuer" => issuer = Some(val()?),
-            "--jwt-audience" => audience = Some(val()?),
-            "--wt-port" => wt_port = Some(val()?.parse::<u16>()?),
-            "--cert" => cert = Some(val()?),
-            "--key" => key = Some(val()?),
-            "--no-wt" => no_wt = true,
-            "--rejoin-timeout" => grace = val()?.parse()?,
-            "--stats" => stats = Some(Duration::from_secs_f64(val()?.parse()?)),
-            "--max-rooms" => limits.rooms = val()?.parse()?,
-            "--max-connections" => limits.connections = val()?.parse()?,
-            "--max-per-ip" => limits.per_ip = val()?.parse()?,
-            "--lag" => lag.ms = val()?.parse()?,
-            "--jitter" => lag.jitter = val()?.parse()?,
-            "--lag-seed" => lag.seed = val()?.parse()?,
-            other => bail!("unknown argument {other}\n{SERVE_USAGE}"),
-        }
-    }
-    if lag.ms > relay::MAX_LAG_MS || lag.jitter > relay::MAX_LAG_MS {
-        bail!("--lag and --jitter are each at most {} ms (a test option)\n{SERVE_USAGE}", relay::MAX_LAG_MS);
-    }
-    let accounts = match keys {
-        Some(k) => Some(auth::Verifier::new(&read_keys(&k)?, issuer, audience)?),
-        None if issuer.is_some() || audience.is_some() => bail!("--jwt-issuer and --jwt-audience need --jwt-key"),
-        None => None,
-    };
-    let cert = match (cert, key) {
-        (Some(c), Some(k)) => crate::wt::Cert::Files(c, k),
-        (None, None) => crate::wt::Cert::SelfSigned,
-        _ => bail!("--cert and --key go together\n{SERVE_USAGE}"),
-    };
-    let listener = TcpListener::bind((host.as_str(), port)).with_context(|| format!("listening on {host}:{port}"))?;
-    let mut query = vec![];
-    if token.is_some() {
-        query.push("token=<token>");
-    }
-    if accounts.is_some() {
-        query.push("login=<login token>");
-    }
-    let query = if query.is_empty() { String::new() } else { format!("?{}", query.join("&")) };
-    println!("GAY Engine relay on ws://{host}:{port}/<room>{query}");
-    if let Some(v) = &accounts {
-        let kinds: Vec<&str> = v.keys.iter().map(auth::Key::alg).collect();
-        println!("[relay] accounts: login tokens signed with {} key(s) ({})", kinds.len(), kinds.join(", "));
-    }
-    if let Some(w) = open_relay_warning(&host, token.is_some() || accounts.is_some()) {
-        eprintln!("{w}");
-    }
-    let wt = if no_wt {
-        None
-    } else {
-        // Without UDP, the relay still works: clients use the WebSocket.
-        let self_signed = matches!(cert, crate::wt::Cert::SelfSigned);
-        match WtRelay::start(&host, wt_port.unwrap_or(port), cert) {
-            Ok(w) => {
-                let how = if self_signed { "a self-signed certificate, trusted by its hash" } else { "your certificate" };
-                println!("WebTransport on UDP port {} ({how})", w.port());
-                Some(w)
-            }
-            Err(e) => {
-                eprintln!("[relay] no WebTransport: {e:#}; clients use the WebSocket");
-                None
-            }
-        }
-    };
-    if !lag.is_off() {
-        println!("[relay] test lag: {} ms ± {} ms on everything sent to players (--lag-seed {})", lag.ms, lag.jitter, lag.seed);
-    }
-    serve_lagged(listener, Gate { token, accounts }, Duration::from_secs(grace), wt, stats, limits, lag)
-}
-
-/// The warning `serve` prints when it listens beyond this machine and
-/// anyone who can reach the port gets a seat: no `--token` and no
-/// `--jwt-key`. `None` on a loopback host or with either check on.
-fn open_relay_warning(host: &str, gated: bool) -> Option<String> {
-    let host_ip = host.trim_start_matches('[').trim_end_matches(']');
-    let ip = host_ip.parse::<std::net::IpAddr>().ok();
-    let local = host_ip.eq_ignore_ascii_case("localhost") || ip.is_some_and(|ip| ip.is_loopback());
-    if gated || local {
-        return None;
-    }
-    let reach = if ip.is_some_and(|ip| ip.is_unspecified()) { "every network interface" } else { host };
-    Some(format!(
-        "[relay] warning: listening on {reach} with no --token or --jwt-key, so anyone who can reach this port \
-         can join any room. Fine on a trusted LAN; otherwise add --token T (or GAY_RELAY_TOKEN), \
-         or --host 127.0.0.1 to accept only this machine."
-    ))
-}
-
-const TOKEN_USAGE: &str = "usage:
-  gay token keygen [--hs256]
-  gay token new --id ID [--name NAME] [--hours N] [--key KEY|FILE] [--issuer ISS] [--audience AUD]
-  gay token check TOKEN [--key KEY|FILE] [--issuer ISS] [--audience AUD]
-(--key defaults to GAY_JWT_KEY)";
-
-/// `gay token`: make signing keys and login tokens, for testing a
-/// relay with accounts or running one yourself (see crates/gay-formats/src/auth.rs). A login
-/// service would do the same as `new` once a player has signed in.
-pub fn token(args: impl Iterator<Item = String>) -> Result<()> {
-    let mut it = args;
-    let cmd = it.next().context(TOKEN_USAGE)?;
-    let mut opt: HashMap<String, String> = HashMap::new();
-    let mut hs256 = false;
-    let mut positional = vec![];
-    while let Some(a) = it.next() {
-        match a.as_str() {
-            "--hs256" => hs256 = true,
-            "--key" | "--id" | "--name" | "--hours" | "--issuer" | "--audience" => {
-                let v = it.next().with_context(|| format!("{a} needs a value\n{TOKEN_USAGE}"))?;
-                opt.insert(a[2..].to_string(), v);
-            }
-            other if !other.starts_with("--") => positional.push(other.to_string()),
-            other => bail!("unknown argument {other}\n{TOKEN_USAGE}"),
-        }
-    }
-    let key = || -> Result<String> {
-        let k = opt.get("key").cloned().or_else(|| std::env::var("GAY_JWT_KEY").ok().filter(|k| !k.is_empty()));
-        read_keys(&k.context("give the signing key with --key KEY|FILE or GAY_JWT_KEY (gay token keygen makes one)")?)
-    };
-    match cmd.as_str() {
-        "keygen" => {
-            let mut bytes = [0u8; 32];
-            getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
-            use base64::Engine;
-            let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-            let secret = if hs256 { format!("hs256:{b64}") } else { format!("ed25519-secret:{b64}") };
-            let public = auth::Key::parse(&secret)?.public_text();
-            println!("# Signs login tokens (gay token new --key, or a login service). Keep it secret.");
-            println!("{secret}");
-            if hs256 {
-                println!("# An hs256 secret also checks tokens: the relay needs this same text as --jwt-key.");
-            } else {
-                println!("# Checks login tokens: give this to the relay (serve --jwt-key, or the Worker's JWT_KEY).");
-                println!("{public}");
-            }
-        }
-        "new" => {
-            let keys = auth::parse_keys(&key()?)?;
-            let id = opt.get("id").context("give the account id with --id (unique per player, such as test:ann)")?;
-            let name = opt.get("name").cloned().unwrap_or_else(|| id.clone());
-            let hours: f64 = opt.get("hours").map_or(Ok(24.0), |h| h.parse())?;
-            let account = Account { id: id.clone(), name: auth::clean_name(&name) };
-            let claims = auth::claims(
-                &account,
-                now_secs(),
-                (hours * 3600.0) as u64,
-                opt.get("issuer").map(String::as_str),
-                opt.get("audience").map(String::as_str),
-            );
-            println!("{}", auth::issue(&keys[0], &claims)?);
-        }
-        "check" => {
-            let token = positional.first().context(TOKEN_USAGE)?;
-            let v = auth::Verifier::new(&key()?, opt.get("issuer").cloned(), opt.get("audience").cloned())?;
-            let a = v.verify(token, now_secs())?;
-            println!("ok: account {:?}, name {:?}", a.id, a.name);
-        }
-        other => bail!("unknown token command {other}\n{TOKEN_USAGE}"),
-    }
-    Ok(())
-}
-
-/// Accept connections forever (tests start this on a thread).
-#[allow(dead_code)]
-pub fn serve_on(listener: TcpListener, gate: Gate) -> Result<()> {
-    serve_with(listener, gate, Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), None, None)
-}
-
-/// `serve_on` with a rejoin timeout, offering WebTransport too, and
-/// printing a `stats` line every `stats` (see `stats_line`).
-pub fn serve_with(listener: TcpListener, gate: Gate, grace: Duration, wt: Option<WtRelay>, stats: Option<Duration>) -> Result<()> {
-    serve_limited(listener, gate, grace, wt, stats, Limits::default())
-}
-
-/// `serve_with` with `limits` on what the relay takes on at once.
-pub fn serve_limited(
-    listener: TcpListener,
-    gate: Gate,
-    grace: Duration,
-    wt: Option<WtRelay>,
-    stats: Option<Duration>,
-    limits: Limits,
-) -> Result<()> {
-    serve_lagged(listener, gate, grace, wt, stats, limits, relay::Lag::default())
-}
-
-/// `serve_limited` with test `lag` on what each player is sent: WebSocket
-/// messages in order (see `relay::Delayed`), datagrams each on its own.
-pub fn serve_lagged(
-    listener: TcpListener,
-    gate: Gate,
-    grace: Duration,
-    wt: Option<WtRelay>,
-    stats: Option<Duration>,
-    limits: Limits,
-    lag: relay::Lag,
-) -> Result<()> {
-    if let Some(wt) = &wt {
-        wt.set_lag(lag);
-    }
-    let relay = Relay { rooms: Arc::default(), gate: Arc::new(gate), grace, conns: Arc::default(), wt, limits, open: Arc::default(), lag };
-    if let Some(every) = stats {
-        let relay = relay.clone();
-        std::thread::spawn(move || loop {
-            std::thread::sleep(every);
-            println!("{}", stats_line(&relay));
-        });
-    }
-    if let Some(wt) = &relay.wt {
-        // Inputs that come as datagrams first also go to everyone over
-        // their WebSockets, and into the log (see Room::heard).
-        let rooms = relay.rooms.clone();
-        wt.on_inputs(move |room, me, conn, inputs| {
-            let mut rooms = rooms.lock().unwrap();
-            if let Some(r) = rooms.get_mut(room) {
-                for (tick, input) in inputs.iter().rev() {
-                    let text = encode(&json!({"type": "input", "player": me, "tick": tick, "input": input}));
-                    r.heard(me, conn, *tick, text, true);
-                }
-            }
-        });
-    }
-    for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
-        let Ok(peer) = stream.peer_addr() else { continue };
-        // Over a limit: answer with a plain HTTP error on this thread (it
-        // fits the socket's buffer) and hang up, before any thread starts.
-        let slot = match Slot::take(&relay.open, peer.ip(), relay.limits.connections, relay.limits.per_ip) {
-            Ok(s) => s,
-            Err(why) => {
-                use std::io::Write;
-                let _ = stream.set_write_timeout(Some(Duration::from_millis(100)));
-                let _ = write!(stream, "HTTP/1.1 {why}\n");
-                continue;
-            }
-        };
-        let relay = relay.clone();
-        std::thread::spawn(move || {
-            if let Err(e) = connection(stream, relay) {
-                eprintln!("[relay] {e:#}");
-            }
-            drop(slot);
-        });
-    }
-    Ok(())
-}
-
-/// What the relay holds right now, as one line for `serve --stats`:
-/// `[relay] stats: rooms 3 seats 6 connected 5 logs 123456 connections 42`
-/// (`logs` is the input logs' size in bytes, `connections` counts every
-/// seated connection since the start). scripts/soak.py reads it.
-fn stats_line(relay: &Relay) -> String {
-    let rooms = relay.rooms.lock().unwrap();
-    let seats: usize = rooms.values().map(|r| r.state.seats.iter().filter(|s| s.taken()).count()).sum();
-    let connected: usize = rooms.values().map(|r| r.members.iter().flatten().count()).sum();
-    format!(
-        "[relay] stats: rooms {} seats {seats} connected {connected} logs {} connections {}",
-        rooms.len(),
-        LOGS_BYTES.load(std::sync::atomic::Ordering::Relaxed),
-        relay.conns.load(std::sync::atomic::Ordering::Relaxed),
-    )
-}
-
-fn send_text(ws: &mut WebSocket<TcpStream>, v: &Value) -> Result<()> {
-    ws.send(Message::text(encode(v)))?;
-    Ok(())
-}
-
-/// The relay's clock for held seats, in milliseconds.
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
-/// A rejoin secret: 128 random bits, as hex. `RandomState` is seeded from
-/// the operating system's randomness.
-fn secret() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let half = || {
-        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u64(seed());
-        h.finish()
-    };
-    format!("{:016x}{:016x}", half(), half())
-}
-
-/// One player's connection: read their hello, seat them in a room, then
-/// forward their inputs and deliver everyone else's.
-fn connection(stream: TcpStream, relay: Relay) -> Result<()> {
-    let rooms = relay.rooms.clone();
-    stream.set_nodelay(true)?;
-    let peer = stream.peer_addr().map(|a| a.to_string()).unwrap_or_default();
-    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
-    stream.set_write_timeout(Some(SEND_TIMEOUT))?;
-    let config = tungstenite::protocol::WebSocketConfig::default()
-        .max_message_size(Some(relay::MAX_MESSAGE_BYTES))
-        .max_frame_size(Some(relay::MAX_MESSAGE_BYTES));
-    let mut ws = match tungstenite::accept_with_config(stream, Some(config)) {
-        Ok(ws) => ws,
-        // A port scan, or a client that never finished: nothing to report.
-        Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Io(e)))
-            if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::UnexpectedEof) =>
-        {
-            return Ok(());
-        }
-        Err(e) => return Err(anyhow::anyhow!("WebSocket handshake with {peer}: {e}")),
-    };
-    let mut rate = relay::Rate::default();
-    // The hello comes first, so a blocking read is fine here. A lobby
-    // (a `list` instead) may ask again and again, then goes quiet or away.
-    ws.get_mut().set_read_timeout(Some(Duration::from_secs(30)))?;
-    let hello = loop {
-        let msg = match ws.read() {
-            Ok(Message::Text(t)) => {
-                if let Err(refusal) = relay::check_message(&mut rate, now_ms(), t.len()) {
-                    return send_text(&mut ws, &refusal);
-                }
-                decode(&t)?
-            }
-            Ok(Message::Close(_)) => return Ok(()),
-            Ok(_) => continue,
-            Err(e) if would_block(&e) || gone(&e) => return Ok(()),
-            Err(e) if too_big(&e) => return send_text(&mut ws, &relay::error(format!("message too big (the relay takes at most {} bytes)", relay::MAX_MESSAGE_BYTES))),
-            Err(e) => return Err(e.into()),
-        };
-        if msg.get("type").and_then(Value::as_str) != Some("list") {
-            break msg;
-        }
-        let answer = match relay::check_list(&msg, &relay.gate, now_secs()) {
-            Ok(list) => {
-                let rooms = rooms.lock().unwrap();
-                relay::rooms_message(rooms.iter().filter_map(|(name, r)| r.state.listing(name)), &list)
-            }
-            Err(refusal) => return send_text(&mut ws, &refusal),
-        };
-        send_text(&mut ws, &answer)?;
-    };
-    let hello: Hello = match relay::check_hello(&hello, &relay.gate, now_secs()) {
-        Ok(h) => h,
-        Err(refusal) => return send_text(&mut ws, &refusal),
-    };
-    let room_name = hello.room.clone();
-    let (tx, outbox) = channel::<String>();
-    let conn = relay.conns.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-
-    if hello.watch {
-        return watch(ws, relay, &hello, &peer, conn, tx, outbox, rate);
-    }
-
-    // Take a seat, or explain why not. Everything a player who comes back
-    // must get (welcome, start, the log) goes into their outbox while the
-    // room is locked, so no live input can slip in between.
-    let (me, rejoined) = {
-        let mut rooms = rooms.lock().unwrap();
-        if relay.limits.rooms > 0 && rooms.len() >= relay.limits.rooms && !rooms.contains_key(&room_name) {
-            drop(rooms);
-            eprintln!("[relay] {peer}: refused room {room_name}: already {} rooms", relay.limits.rooms);
-            return send_text(&mut ws, &relay::too_many_rooms(relay.limits.rooms));
-        }
-        let room = rooms
-            .entry(room_name.clone())
-            .or_insert_with(|| Room { state: relay::Room::new(&hello), members: Vec::new(), log: relay::Log::default(), ws_tick: vec![], ahead: vec![], watchers: vec![] });
-        let seated = match room.state.seat_logged(&room_name, &hello, &mut room.log, seed, secret) {
-            Ok(s) => s,
-            Err(refusal) => {
-                // A room made just for this refused hello goes again.
-                if room.state.is_empty() {
-                    rooms.remove(&room_name);
-                }
-                drop(rooms);
-                return send_text(&mut ws, &refusal);
-            }
-        };
-        let me = seated.me;
-        room.members.resize_with(room.state.seats.len(), || None);
-        // A replaced connection's outbox closes (this is its only sender),
-        // which ends it.
-        room.members[me] = Some(Member { conn, tx });
-        let tx = &room.members[me].as_ref().unwrap().tx;
-        let mut welcome = seated.welcome;
-        // Open rooms play over the WebSocket alone: a datagram could
-        // overtake a `joined` or `left` (see `relay::Room::stamp`).
-        if let Some(wt) = relay.wt.as_ref().filter(|_| room.state.open.is_none()) {
-            welcome["webtransport"] = wt.seat(&room_name, me, conn);
-        }
-        let _ = tx.send(encode(&welcome));
-        if let Some(start) = seated.start {
-            room.tell_others(None, &encode(&start));
-            println!("[relay] room {room_name} started ({} players)", room.state.players);
-        }
-        if let Some(r) = &seated.rejoined {
-            let _ = tx.send(encode(&r.start));
-            for text in room.log.replay(r.from) {
-                let _ = tx.send(text.to_string());
-            }
-            if let Some(back) = &r.back {
-                room.tell_others(Some(me), &encode(back));
-            }
-        }
-        (me, seated.rejoined.as_ref().map(|r| r.joined))
-    };
-    let verb = match rejoined {
-        Some(true) => "joined the game as",
-        Some(false) => "is back as",
-        None => "is",
-    };
-    let who = hello.account.as_ref().map(|a| format!(" ({} {:?})", a.id, a.name)).unwrap_or_default();
-    println!("[relay] {peer}{who} {verb} player {} in room {room_name}", me + 1);
-
-    ws.get_mut().set_read_timeout(Some(Duration::from_millis(2)))?;
-    let lag = (!relay.lag.is_off()).then(|| (relay.lag.rng(conn), relay::Delayed::default()));
-    let result = relay_loop(&mut ws, &outbox, &rooms, &room_name, Some(me), conn, &mut rate, lag);
-    // A player who said `leave` is gone for good: no seat is held.
-    let said_leave = matches!(result, Ok(true));
-    let result = result.map(|_| ());
-
-    // Gone: hold the seat (`away`) or free it (`leave`), tell the others,
-    // and drop the room once nobody is left or coming back. A connection
-    // replaced by a newer one for the same seat leaves it alone.
-    let mut rooms = rooms.lock().unwrap();
-    if let Some(room) = rooms.get_mut(&room_name)
-        && room.members.get(me).and_then(Option::as_ref).is_some_and(|m| m.conn == conn) {
-        room.members[me] = None;
-        if let Some(wt) = &relay.wt {
-            wt.unseat(&room_name, me);
-        }
-        let grace = if room.log.full || said_leave { 0 } else { relay.grace.as_millis() as u64 };
-        if let Some(mut msg) = room.state.disconnect(me, now_ms(), grace) {
-            room.state.stamp(&mut room.log, &mut msg);
-            room.tell_others(Some(me), &encode(&msg));
-            if msg["type"] == "away" {
-                println!("[relay] room {room_name}: holding player {}'s seat for {} s", me + 1, relay.grace.as_secs());
-                let (rooms, name) = (relay.rooms.clone(), room_name.clone());
-                std::thread::spawn(move || {
-                    std::thread::sleep(relay.grace + Duration::from_millis(20));
-                    expire(&rooms, &name);
-                });
-            }
-        }
-        if room.state.is_empty() {
-            rooms.remove(&room_name);
-            println!("[relay] room {room_name} closed");
-        }
-    }
-    result
-}
-
-/// A spectator's connection (`hello` says `watch: true`): let them in,
-/// send them what they missed, then pass on what the players are sent
-/// until they go. They take no seat, and what they send is dropped.
-#[allow(clippy::too_many_arguments)]
-fn watch(
-    mut ws: WebSocket<TcpStream>,
-    relay: Relay,
-    hello: &Hello,
-    peer: &str,
-    conn: u64,
-    tx: Sender<String>,
-    outbox: Receiver<String>,
-    mut rate: relay::Rate,
-) -> Result<()> {
-    let room_name = hello.room.clone();
-    {
-        let mut rooms = relay.rooms.lock().unwrap();
-        let Some(room) = rooms.get_mut(&room_name) else {
-            drop(rooms);
-            return send_text(&mut ws, &relay::error(format!("room {room_name} has no game to watch")));
-        };
-        let watching = match room.state.watch(&room_name, hello, &room.log, room.watchers.len()) {
-            Ok(w) => w,
-            Err(refusal) => {
-                drop(rooms);
-                return send_text(&mut ws, &refusal);
-            }
-        };
-        // All of it while the room is locked, so no live message slips in
-        // before the log ends.
-        let _ = tx.send(encode(&watching.welcome));
-        if let Some(start) = &watching.start {
-            let _ = tx.send(encode(start));
-            for text in room.log.replay(watching.from) {
-                let _ = tx.send(text.to_string());
-            }
-        }
-        room.watchers.push(Member { conn, tx });
-    }
-    let who = hello.account.as_ref().map(|a| format!(" ({} {:?})", a.id, a.name)).unwrap_or_default();
-    println!("[relay] {peer}{who} watches room {room_name}");
-    ws.get_mut().set_read_timeout(Some(Duration::from_millis(2)))?;
-    let lag = (!relay.lag.is_off()).then(|| (relay.lag.rng(conn), relay::Delayed::default()));
-    let result = relay_loop(&mut ws, &outbox, &relay.rooms, &room_name, None, conn, &mut rate, lag);
-    if let Some(room) = relay.rooms.lock().unwrap().get_mut(&room_name) {
-        room.watchers.retain(|w| w.conn != conn);
-    }
-    result.map(|_| ())
-}
-
-/// Give up on the players of a room who did not come back in time.
-fn expire(rooms: &Rooms, name: &str) {
-    let mut rooms = rooms.lock().unwrap();
-    let Some(room) = rooms.get_mut(name) else { return };
-    for mut leave in room.state.expire(now_ms()) {
-        room.state.stamp(&mut room.log, &mut leave);
-        room.tell_others(None, &encode(&leave));
-    }
-    if room.state.is_empty() {
-        rooms.remove(name);
-        println!("[relay] room {name} closed");
-    }
-}
-
-/// Pass a seated player's messages on and deliver what the others send them,
-/// until their connection ends. `Ok(true)`: they said `leave`. A spectator
-/// (`me` None) only gets: what they send is dropped.
-#[allow(clippy::too_many_arguments)]
-fn relay_loop(
-    ws: &mut WebSocket<TcpStream>,
-    outbox: &Receiver<String>,
-    rooms: &Rooms,
-    room: &str,
-    me: Option<usize>,
-    conn: u64,
-    rate: &mut relay::Rate,
-    mut lag: Option<(relay::LagRng, relay::Delayed<String>)>,
-) -> Result<bool> {
-    let mut last_heard = Instant::now();
-    let mut last_ping = Instant::now();
-    loop {
-        // A player waiting in the lobby for others sends nothing, so ping
-        // them: their pong says they are still there.
-        if last_ping.elapsed() > PING_EVERY {
-            last_ping = Instant::now();
-            ws.send(Message::Ping(Default::default()))?;
-        }
-        loop {
-            match outbox.try_recv() {
-                Ok(text) => match &mut lag {
-                    Some((rng, held)) => held.push(now_ms(), rng.delay(), text),
-                    None => ws.send(Message::text(text))?,
-                },
-                Err(TryRecvError::Empty) => {
-                    if let Some((_, held)) = &mut lag {
-                        let now = now_ms();
-                        while let Some(text) = held.pop_due(now) {
-                            ws.send(Message::text(text))?;
-                        }
-                    }
-                    break;
-                }
-                // The player came back over another connection.
-                Err(TryRecvError::Disconnected) => {
-                    let _ = ws.close(None);
-                    let _ = ws.flush();
-                    return Ok(false);
-                }
-            }
-        }
-        match ws.read() {
-            Ok(Message::Text(t)) => {
-                last_heard = Instant::now();
-                if let Err(refusal) = relay::check_message(rate, now_ms(), t.len()) {
-                    eprintln!("[relay] room {room}: {}: {}", who(me), refusal["message"].as_str().unwrap_or(""));
-                    let _ = send_text(ws, &refusal);
-                    return Ok(false);
-                }
-                if relay::says_leave(&t) {
-                    let _ = ws.close(None);
-                    let _ = ws.flush();
-                    return Ok(true);
-                }
-                let Some(me) = me else { continue };
-                let Some(fwd) = relay::forward(&t, me) else { continue };
-                let mut rooms = rooms.lock().unwrap();
-                if let Some(r) = rooms.get_mut(room) {
-                    // A stale connection (replaced by a newer one) is not heard.
-                    if !r.members.get(me).and_then(Option::as_ref).is_some_and(|m| m.conn == conn) {
-                        continue;
-                    }
-                    match fwd.input_tick {
-                        Some(tick) => r.heard(me, conn, tick, fwd.text, false),
-                        None => r.tell_others(Some(me), &fwd.text),
-                    }
-                }
-            }
-            Ok(Message::Close(_)) => return Ok(false),
-            Ok(_) => last_heard = Instant::now(),
-            Err(e) if would_block(&e) => {
-                // A player that says nothing for a minute is gone (a game
-                // in progress sends input every tick).
-                if last_heard.elapsed() > Duration::from_secs(60) {
-                    return Ok(false);
-                }
-            }
-            Err(e) if gone(&e) => return Ok(false),
-            Err(e) if too_big(&e) => {
-                let why = format!("message too big (the relay takes at most {} bytes)", relay::MAX_MESSAGE_BYTES);
-                eprintln!("[relay] room {room}: {}: {why}", who(me));
-                let _ = send_text(ws, &relay::error(why));
-                return Ok(false);
-            }
-            Err(e) => return Err(e.into()),
-        }
-    }
-}
-
-/// "player 2", or "a spectator", for the relay's log.
-fn who(me: Option<usize>) -> String {
-    me.map_or("a spectator".into(), |p| format!("player {}", p + 1))
-}
-
-/// A message over `relay::MAX_MESSAGE_BYTES` (tungstenite stops reading it).
-fn too_big(e: &tungstenite::Error) -> bool {
-    matches!(e, tungstenite::Error::Capacity(_))
-}
-
-/// The player went away without saying goodbye (closed the window, lost
-/// the network): a normal way to leave, not worth an error.
-fn gone(e: &tungstenite::Error) -> bool {
-    use tungstenite::error::ProtocolError;
-    match e {
-        tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed => true,
-        tungstenite::Error::Protocol(ProtocolError::ResetWithoutClosingHandshake) => true,
-        tungstenite::Error::Io(io) => {
-            matches!(io.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe)
-        }
-        _ => false,
-    }
-}
-
-/// A seed for a new room: the relay picks it so every player starts the same.
-fn seed() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth;
     use gay_formats::wire::VERSION;
 
     /// Every effect the engine knows has a place in rollback (plan D4/D5).
@@ -1853,31 +1015,6 @@ mod tests {
         for (e, want) in cases {
             assert_eq!(fx_class(&e), want, "{e}");
         }
-    }
-
-    #[test]
-    fn open_relay_warns_only_when_reachable_and_ungated() {
-        let w = open_relay_warning("0.0.0.0", false).expect("0.0.0.0 with no token warns");
-        assert!(w.contains("every network interface") && w.contains("--token") && w.contains("--host 127.0.0.1"), "{w}");
-        assert!(open_relay_warning("192.168.1.5", false).unwrap().contains("192.168.1.5"));
-        for any in ["::", "[::]", "0:0:0:0:0:0:0:0"] {
-            assert!(open_relay_warning(any, false).unwrap().contains("every network interface"), "{any}");
-        }
-        for local in ["127.0.0.1", "::1", "[::1]", "localhost", "127.0.0.2"] {
-            assert_eq!(open_relay_warning(local, false), None, "{local}");
-        }
-        assert_eq!(open_relay_warning("0.0.0.0", true), None);
-    }
-
-    #[test]
-    fn tokens_come_from_the_query_and_are_checked() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        std::thread::spawn(move || serve_on(listener, Gate::token(Some("sesame"))));
-        let refused = join(&format!("ws://{addr}/r"), "Test", 1, 2);
-        assert!(refused.is_err_and(|e| e.to_string().contains("token")));
-        let Joined { client: _c, start, me, .. } = join(&format!("ws://{addr}/r?token=sesame"), "Test", 1, 2).unwrap();
-        assert_eq!((me, start["players"].as_u64()), (0, Some(1)));
     }
 
     /// Wait for a message of type `ty`, skipping others.
@@ -2138,9 +1275,9 @@ mod tests {
         // A spectator who floods the relay is cut off, as a player is.
         let flood = raw_until_error(url, |ws| {
             ws.send(Message::text(encode(&watch_hello(url, "Test", 0, false, &Map::new())))).unwrap();
-            // Plenty past the burst: a Durable Object takes them slower than
-            // serve does, and the bucket refills meanwhile.
-            for t in 0..(relay::MESSAGE_BURST as u64 * 5) {
+            // Plenty past the burst (2400, the relay's limits.burst): a Durable Object takes them slower than
+            // a native relay does, and the bucket refills meanwhile.
+            for t in 0..(2400u64 * 5) {
                 if ws.send(Message::text(format!("{{type: \"hash\", tick: {t}, hash: 1}}"))).is_err() {
                     break;
                 }
@@ -2355,80 +1492,6 @@ mod tests {
         }
     }
 
-    /// The relay's limits: rooms, connections per address, message size
-    /// and rate. A normal game is under all of them.
-    #[test]
-    fn the_relay_has_limits() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("ws://{}", listener.local_addr().unwrap());
-        let limits = Limits { rooms: 2, connections: 0, per_ip: 4 };
-        std::thread::spawn(move || serve_limited(listener, Gate::default(), Duration::from_secs(5), None, None, limits));
-        std::thread::sleep(Duration::from_millis(100));
-        let url = |room: &str| format!("{base}/{room}");
-        let sit = |room: &str| {
-            let c = Client::connect(&url(room)).unwrap();
-            c.send(hello(room, "Test", 2, 3, &url(room)));
-            expect(&c, "welcome");
-            c
-        };
-
-        // Two rooms fit; a third is refused, but joining one that exists works.
-        let a = sit("one");
-        let b = sit("two");
-        let c = Client::connect(&url("three")).unwrap();
-        c.send(hello("three", "Test", 2, 3, &url("three")));
-        assert!(expect(&c, "error")["message"].as_str().unwrap().contains("2 rooms"));
-        drop(c);
-        let a2 = sit("one");
-        expect(&a2, "start");
-
-        // Four connections from one address (a, b, a2 and this one); the
-        // fifth is turned away before its handshake.
-        let d = Client::connect(&url("two")).unwrap();
-        std::thread::sleep(Duration::from_millis(100));
-        let refused = Client::connect(&url("two")).err().expect("a fifth connection from one address is refused");
-        assert!(format!("{refused:#}").contains("429"), "{refused:#}");
-        drop((d, b));
-        std::thread::sleep(Duration::from_millis(200));
-
-        // A message over the size limit, and a flood of small ones, each
-        // close the connection with an error saying why.
-        let big = raw_until_error(&url("big"), |ws| {
-            let _ = ws.send(Message::text("x".repeat(relay::MAX_MESSAGE_BYTES + 1)));
-        });
-        assert!(big.contains("too big"), "{big}");
-        let flood = raw_until_error(&url("flood"), |ws| {
-            ws.send(Message::text(encode(&hello("flood", "Test", 2, 3, &url("flood"))))).unwrap();
-            for t in 0..(relay::MESSAGE_BURST as u64 + 1000) {
-                if ws.send(Message::text(format!("{{type: \"input\", tick: {t}, input: {{}}}}"))).is_err() {
-                    break;
-                }
-            }
-        });
-        assert!(flood.contains("too many messages"), "{flood}");
-        drop((a, a2));
-    }
-
-    #[test]
-    fn a_held_seat_runs_out() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("ws://{}/short", listener.local_addr().unwrap());
-        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_millis(300), None, None));
-        let u = url.clone();
-        let second = std::thread::spawn(move || join(&u, "Test", 2, 3).unwrap());
-        std::thread::sleep(Duration::from_millis(200));
-        let a = join(&url, "Test", 2, 3).unwrap();
-        let b = second.join().unwrap();
-        let secret = a.secret().unwrap();
-        drop(a);
-        assert_eq!(expect(&b.client, "away")["seconds"], json!(1));
-        let started = Instant::now();
-        assert_eq!(expect(&b.client, "leave")["player"], json!(1 - b.me));
-        assert!(started.elapsed() < Duration::from_secs(2));
-        // Too late: the seat is gone.
-        assert!(join_with(&url, "Test", 2, 3, false, &[secret], &Map::new()).is_err_and(|e| e.to_string().contains("full")));
-    }
-
     #[test]
     fn secrets_are_kept_per_room() {
         let s = Secrets::for_room("ws://h:1/secrets-test?token=x", "G");
@@ -2447,29 +1510,6 @@ mod tests {
         let mut l = Lobby::new("ws://h:1?token=t", "YS Pong");
         assert_eq!(l.shown_relay(), "ws://h:1");
         assert!(l.made_up_name().starts_with("ys-pong-"));
-    }
-
-    #[test]
-    fn the_relay_follows_the_protocol() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("ws://{}", listener.local_addr().unwrap());
-        std::thread::spawn(move || serve_on(listener, Gate::default()));
-        relay_conformance(&base, None, "native");
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("ws://{}", listener.local_addr().unwrap());
-        std::thread::spawn(move || serve_on(listener, Gate::token(Some("sesame"))));
-        relay_conformance(&base, Some("sesame"), "native-token");
-    }
-
-    /// A relay on 127.0.0.1 with WebTransport: its WebSocket URL, and its
-    /// WebTransport side.
-    fn wt_relay(port: u16) -> (String, WtRelay) {
-        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
-        let base = format!("ws://{}", listener.local_addr().unwrap());
-        let wt = WtRelay::start("127.0.0.1", port, crate::wt::Cert::SelfSigned).unwrap();
-        let w = wt.clone();
-        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), Some(w), None));
-        (base, wt)
     }
 
     /// Seat `how`-clients in a new room and wait for the start (and for
@@ -2518,34 +1558,6 @@ mod tests {
         seen
     }
 
-    #[test]
-    fn webtransport_carries_inputs_and_mixes_with_websockets() {
-        let (base, wt) = wt_relay(0);
-        // Everything else works as before with WebTransport on.
-        relay_conformance(&base, None, "wt");
-        let dg = Transports { webtransport: true, ws_inputs: false };
-
-        // Inputs sent as datagrams alone get through, repeated.
-        let url = format!("{base}/datagrams");
-        let pair = seat_all(&url, &[dg, dg]);
-        assert_eq!(wt.attached("datagrams"), 2);
-        for t in 2..40 {
-            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        let seen = inputs_from(&pair[1].0, 0, 2..40);
-        assert!(seen > 38, "each datagram repeats the last inputs ({seen} messages)");
-        // Leaving closes the session too.
-        drop(pair);
-        let t = Instant::now();
-        while wt.attached("datagrams") > 0 {
-            assert!(t.elapsed() < Duration::from_secs(5));
-            std::thread::sleep(Duration::from_millis(20));
-        }
-
-        wt_mixes(&base, "");
-    }
-
     /// WebTransport beside WebSockets in one room, against any relay that
     /// offers it: a datagram-and-WebSocket client with a WebSocket-only
     /// one, and inputs that only went out as datagrams.
@@ -2577,97 +1589,19 @@ mod tests {
     }
 
     #[test]
-    fn test_lag_holds_what_players_are_sent_and_keeps_it_in_order() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let base = format!("ws://127.0.0.1:{port}");
-        let wt = WtRelay::start("127.0.0.1", port, crate::wt::Cert::SelfSigned).unwrap();
-        let w = wt.clone();
-        let lag = relay::Lag { ms: 80, jitter: 40, seed: 3 };
-        std::thread::spawn(move || serve_lagged(listener, Gate::default(), Duration::from_secs(5), Some(w), None, Limits::default(), lag));
-        // Everything else works as before, only later.
-        relay_conformance(&base, None, "lagged");
-
-        // Over the WebSocket: no input before the lag's least, all in order.
-        let ws = Transports { webtransport: false, ws_inputs: true };
-        let pair = seat_all(&format!("{base}/lagged-ws"), &[ws, ws]);
-        let sent = Instant::now();
-        for t in 2..30 {
-            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
-            pair[0].0.send(json!({"type": "hash", "tick": t, "hash": "h"}));
-        }
-        let (mut ticks, mut first) = (vec![], None);
-        while ticks.len() < 28 {
-            assert!(sent.elapsed() < Duration::from_secs(5), "inputs never came: {ticks:?}");
-            match pair[1].0.poll() {
-                Some(Event::Message(m)) if m["type"] == "input" => {
-                    first.get_or_insert(sent.elapsed());
-                    ticks.push(m["tick"].as_u64().unwrap());
-                }
-                Some(Event::Closed(why)) => panic!("closed: {why}"),
-                Some(_) => {}
-                None => std::thread::sleep(Duration::from_millis(1)),
-            }
-        }
-        assert!(first.unwrap() >= Duration::from_millis(40), "came after {:?}", first.unwrap());
-        assert_eq!(ticks, (2..30).collect::<Vec<_>>(), "in the order sent");
-
-        // As datagrams (which may come in any order): all of them get there.
-        let dg = Transports { webtransport: true, ws_inputs: false };
-        let pair = seat_all(&format!("{base}/lagged-dg"), &[dg, dg]);
-        for t in 2..40 {
-            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        inputs_from(&pair[1].0, 0, 2..40);
-    }
-
-    #[test]
     fn a_failed_webtransport_falls_back_to_the_websocket() {
-        let (_, wt) = wt_relay(0);
-        // A wrong key is refused, and a port nobody answers on times out:
-        // both leave the client on its WebSocket.
+        // A port nobody answers on times out and leaves the client on its
+        // WebSocket (a relay whose UDP is blocked, say).
         let (inbox, _rx) = channel();
-        let mut welcome = json!({"type": "welcome", "player": 0, "players": 2, "room": "r",
-            "webtransport": wt.seat("r", 0, 0)});
-        welcome["webtransport"]["key"] = json!("wrong");
-        let refused = Arc::new(AtomicBool::new(false));
-        let ip = Some("127.0.0.1".parse().unwrap());
-        WtClient::open(&welcome, ip, "127.0.0.1", inbox.clone(), refused.clone()).unwrap();
         let silent = UdpSocketHold::new();
-        welcome["webtransport"]["port"] = json!(silent.port());
+        let welcome = json!({"type": "welcome", "player": 0, "players": 2, "room": "r",
+            "webtransport": {"port": silent.port(), "key": "k", "hashes": ["00".repeat(32)]}});
         let timed_out = Arc::new(AtomicBool::new(false));
+        let ip = Some("127.0.0.1".parse().unwrap());
         let w = WtClient::open(&welcome, ip, "127.0.0.1", inbox, timed_out.clone()).unwrap();
         std::thread::sleep(Duration::from_millis(5500));
-        assert!(!refused.load(Ordering::Relaxed) && !timed_out.load(Ordering::Relaxed));
+        assert!(!timed_out.load(Ordering::Relaxed));
         assert!(!w.send(1, json!({})), "the session is gone");
-        assert_eq!(wt.attached("r"), 0);
-
-        // A relay whose WebTransport nobody can reach (UDP blocked, say):
-        // its clients play over the WebSocket, even one set to send inputs
-        // as datagrams only once they flow.
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("ws://{}", listener.local_addr().unwrap());
-        let blocked = wt.offering(silent.port());
-        std::thread::spawn(move || serve_with(listener, Gate::default(), Duration::from_secs(relay::DEFAULT_REJOIN_TIMEOUT), Some(blocked), None));
-        let url = format!("{base}/fallback");
-        let a = Client::connect_with(&url, Transports { webtransport: true, ws_inputs: false }).unwrap();
-        let b = Client::connect(&url).unwrap();
-        a.send(hello("fallback", "Test", 2, 2, &url));
-        assert!(expect(&a, "welcome").get("webtransport").is_some(), "the relay offers WebTransport");
-        b.send(hello("fallback", "Test", 2, 2, &url));
-        expect(&a, "start");
-        expect(&b, "start");
-        for t in 2..10 {
-            a.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
-            b.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
-        }
-        inputs_from(&b, 0, 2..10);
-        inputs_from(&a, 1, 2..10);
-        std::thread::sleep(Duration::from_millis(5500));
-        assert!(!a.datagrams() && !b.datagrams());
-        a.send(json!({"type": "input", "tick": 10, "input": {"n": 10}}));
-        inputs_from(&b, 0, 10..11);
     }
 
     /// A UDP port that takes packets and never answers.
@@ -2686,19 +1620,19 @@ mod tests {
     /// to and from the relay's port first, for example 5% of them:
     ///
     /// ```sh
+    /// gay-server run examples/server/relay --port 7979 &
     /// for d in --dport --sport; do for p in tcp udp; do
     ///   iptables -A INPUT -i lo -p $p $d 7979 -m statistic --mode random --probability 0.05 -j DROP
     /// done; done
-    /// GAY_LOSS_SECS=60 cargo test --release -- --ignored --nocapture stalls_under_loss
+    /// GAY_RELAY_URL=ws://127.0.0.1:7979 GAY_LOSS_SECS=60 cargo test --release -- --ignored --nocapture stalls_under_loss
     /// iptables -F INPUT
     /// ```
     #[test]
     #[ignore = "a measurement; see its comment"]
     fn stalls_under_loss() {
         let secs: u64 = std::env::var("GAY_LOSS_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(20);
-        let port: u16 = std::env::var("GAY_LOSS_PORT").ok().and_then(|s| s.parse().ok()).unwrap_or(7979);
         let delay: u64 = std::env::var("GAY_LOSS_DELAY").ok().and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_DELAY);
-        let (base, _wt) = wt_relay(port);
+        let base = std::env::var("GAY_RELAY_URL").unwrap_or_else(|_| "ws://127.0.0.1:7979".into());
         for (name, webtransport) in [("WebSocket", false), ("WebTransport", true)] {
             let how = Transports { webtransport, ws_inputs: true };
             let url = format!("{base}/loss-{name}");
@@ -2782,27 +1716,23 @@ mod tests {
     /// 2, an 8-tick window): how often guesses were wrong, how many ticks
     /// ran again, and how long the game stalled at the window's edge, over
     /// WebSockets alone and then with WebTransport. Drop packets as for
-    /// `stalls_under_loss` (port 7980 here); `GAY_LOSS_LAG` (ms, default 30)
-    /// and `GAY_LOSS_JITTER` (default 10) set the relay's test lag, so
-    /// inputs arrive after their tick and guesses are made.
+    /// `stalls_under_loss` (port 7980 here). Start the relay with a lag, so
+    /// inputs arrive after their tick and guesses are made, and tell the
+    /// test that lag in `GAY_LOSS_LAG` (ms, default 30):
     ///
     /// ```sh
-    /// GAY_LOSS_SECS=60 cargo test --release -- --ignored --nocapture rollback_under_loss
+    /// gay-server run examples/server/relay --port 7980 --lag 30 --jitter 10 &
+    /// GAY_RELAY_URL=ws://127.0.0.1:7980 GAY_LOSS_SECS=60 cargo test --release -- --ignored --nocapture rollback_under_loss
     /// ```
     #[test]
     #[ignore = "a measurement; see its comment"]
     fn rollback_under_loss() {
         let env = |k: &str, d: u64| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
         let secs = env("GAY_LOSS_SECS", 20);
-        let port = env("GAY_LOSS_PORT", 7980) as u16;
-        let lag = relay::Lag { ms: env("GAY_LOSS_LAG", 30), jitter: env("GAY_LOSS_JITTER", 10), seed: 1 };
-        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
-        let base = format!("ws://{}", listener.local_addr().unwrap());
-        let wt = WtRelay::start("127.0.0.1", port, crate::wt::Cert::SelfSigned).unwrap();
-        let w = wt.clone();
-        std::thread::spawn(move || serve_lagged(listener, Gate::default(), Duration::from_secs(5), Some(w), None, Limits::default(), lag));
+        let lag_ms = env("GAY_LOSS_LAG", 30);
+        let base = std::env::var("GAY_RELAY_URL").unwrap_or_else(|_| "ws://127.0.0.1:7980".into());
         // Both ways through the relay's lag, in ticks.
-        let rtt = (2 * lag.ms) as f64 * 60.0 / 1000.0;
+        let rtt = (2 * lag_ms) as f64 * 60.0 / 1000.0;
         let delay = crate::netcode::ROLLBACK_DELAY;
         for (name, webtransport) in [("WebSocket", false), ("WebTransport", true)] {
             let how = Transports { webtransport, ws_inputs: true };
@@ -2960,15 +1890,9 @@ mod tests {
     }
 
     #[test]
-    fn logins_come_from_the_url_and_reach_every_player() {
+    fn logins_come_from_the_url() {
         assert_eq!(login_param("ws://h:1/room?token=t&login=abc.def.ghi").as_deref(), Some("abc.def.ghi"));
         assert_eq!(net_env(0, 2, &json!({"type": "start"})), json!({"me": 0, "players": 2}));
-        let key = auth::Key::parse("hs256:a-test-secret-that-is-long-enough!").unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("ws://{}", listener.local_addr().unwrap());
-        let gate = Gate { token: None, accounts: Some(auth::Verifier::new(&key.public_text(), None, None).unwrap()) };
-        std::thread::spawn(move || serve_on(listener, gate));
-        accounts_conformance(&base, &key, "native");
     }
 
     /// `external_relay_follows_the_protocol` for a relay with accounts:
@@ -2982,8 +1906,8 @@ mod tests {
         accounts_conformance(base.trim_end_matches('/'), &key, &tag);
     }
 
-    /// The same checks against another relay, such as the Cloudflare Worker
-    /// under `wrangler dev` (relay/cloudflare):
+    /// The protocol checks against a running relay: examples/server/relay
+    /// under `gay-server run`, or its Worker under `wrangler dev`:
     /// `GAY_RELAY_URL=ws://127.0.0.1:8787 [GAY_RELAY_TOKEN=T] cargo test -- --ignored external_relay`
     #[test]
     #[ignore = "needs a running relay in GAY_RELAY_URL"]
