@@ -581,6 +581,8 @@ pub struct Running {
     pub addr: SocketAddr,
     /// Where metrics are served, when they are.
     pub metrics_addr: Option<SocketAddr>,
+    /// The UDP port WebTransport sessions come in on, when a kind of actor wants them.
+    pub webtransport: Option<u16>,
     /// Serving HTTPS (`--tls`).
     pub https: bool,
     rt: Option<tokio::runtime::Runtime>,
@@ -693,6 +695,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         hub,
         actors: actors.clone(),
     });
+    let webtransport = start_webtransport(&rt, &state, &host, addr.port(), tls_files.clone())?;
     let (stop, mut stopping) = watch::channel(false);
     let (drained_tx, drained) = oneshot::channel();
     let st = state.clone();
@@ -768,8 +771,11 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     if let Some(m) = metrics_addr {
         crate::log::server(&format!("metrics on http://{m}/metrics"));
     }
+    if let Some(p) = webtransport {
+        crate::log::server(&format!("webtransport on UDP port {p}"));
+    }
     let https = tls_files.is_some();
-    Ok(Running { addr, metrics_addr, https, rt: Some(rt), stop, drained: Some(drained) })
+    Ok(Running { addr, metrics_addr, webtransport, https, rt: Some(rt), stop, drained: Some(drained) })
 }
 
 /// Run app.yaml's cron schedules: wake at each minute, and start a
@@ -988,6 +994,37 @@ async fn serve_metrics(addr: &str, metrics: Arc<Metrics>, hub: Arc<Hub>, actors:
         }
     });
     Ok(at)
+}
+
+/// WebTransport for kinds with `webtransport: true` (src/wt.rs), on UDP
+/// app.yaml `webtransport.port` or the HTTP port's number: the port, or
+/// None when no kind wants it (a reload that adds one needs a restart).
+#[cfg(feature = "webtransport")]
+fn start_webtransport(rt: &tokio::runtime::Runtime, st: &Arc<State>, host: &str, http_port: u16, cert: Option<(PathBuf, PathBuf)>) -> Result<Option<u16>, String> {
+    let port = {
+        let c = st.config.read().unwrap();
+        if !c.actors.iter().any(|(_, a)| a.webtransport) {
+            return Ok(None);
+        }
+        c.webtransport_port.unwrap_or(http_port)
+    };
+    let s = st.clone();
+    let join: crate::wt::Join = Arc::new(move |path: &str, ip: std::net::IpAddr| {
+        let actors = s.config.read().unwrap().actors.clone();
+        let (kind, cfg, key) = gay_server_core::actors::route(&actors, path).filter(|(_, a, _)| a.webtransport).map(|(k, a, key)| (k.clone(), a.clone(), key))?;
+        let host: Arc<dyn Host> = s.clone();
+        Some(s.actors.join(&host, &kind, &key, ip, &cfg).map(|j| (j, cfg)))
+    });
+    let _guard = rt.enter();
+    rt.block_on(crate::wt::start(host, port, cert, st.actors.clone(), join)).map(Some)
+}
+
+#[cfg(not(feature = "webtransport"))]
+fn start_webtransport(_: &tokio::runtime::Runtime, st: &Arc<State>, _: &str, _: u16, _: Option<(PathBuf, PathBuf)>) -> Result<Option<u16>, String> {
+    if st.config.read().unwrap().actors.iter().any(|(_, a)| a.webtransport) {
+        crate::log::server("webtransport: this gay-server was built without it; WebSockets only");
+    }
+    Ok(None)
 }
 
 /// A WebSocket to an actor's path (app.yaml `actors`): let it in, within

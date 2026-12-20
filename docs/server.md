@@ -498,8 +498,8 @@ and, by type:
 
 | type | also |
 | --- | --- |
-| `open` | `socket` (a number, from 1, never reused in the actor), `ip`, `query` (the URL's query as a map) |
-| `message` | `socket`, `text` (the frame as sent), and `data` (the message read and checked) when the kind has `messages:` |
+| `open` | `socket` (a number, from 1, never reused in the actor), `ip`, `query` (the URL's query as a map), `transport` (`"websocket"` or `"webtransport"`) |
+| `message` | `socket`, `text` (the frame as sent), and `data` (the message read and checked) when the kind has `messages:`; `datagram` true when it came as a WebTransport datagram |
 | `close` | `socket`, `code`: a name (`"normal"`, `"going-away"`, `"unsupported"`, `"no-status"`, `"abnormal"` when the connection just broke, `"policy"`, `"too-big"`, `"error"`) or the number for any other code |
 | `alarm` | the alarm set by an earlier reply went off |
 | `tell` | `from` `{"actor" "key"}`, `data` |
@@ -509,7 +509,7 @@ and, by type:
 | key | does |
 | --- | --- |
 | `state` | the actor's new state (left out: unchanged) |
-| `send` | `[{"to" 3 "text" ..}]` in order; `to` is a socket, a list of them, `"all"` or `"others"` (all but the event's socket); `json` in place of `text` sends a value as JSON; `"replay" n` sends the log's entries whose `at` is n or more, and those with no `at` |
+| `send` | `[{"to" 3 "text" ..}]` in order; `to` is a socket, a list of them, `"all"` or `"others"` (all but the event's socket); `json` in place of `text` sends a value as JSON; `"datagram" true` sends it to a WebTransport socket as a datagram (see below); `"replay" n` sends the log's entries whose `at` is n or more, and those with no `at` |
 | `close` | sockets to close, `[3]` or `[{"socket" 3 "code" 4000 "reason" ".."}]`, after the sends; `code` is `"normal"` (the default), `"going-away"`, `"policy"`, `"error"` or an app's own number from 3000 to 4999 |
 | `alarm` | an `alarm` event in this many ms (replaces the one set before); nil: none |
 | `log` | entries to keep, `["text" {"at" 12 "text" ".."}]`, for replays (a game's inputs, a chat's lines) |
@@ -544,6 +544,31 @@ limits:
 
 `/metrics` counts `gay_server_actors` and `gay_server_actor_sockets`. On Cloudflare Workers
 each actor is a Durable Object (see "On Cloudflare Workers").
+
+#### WebTransport
+
+A kind with `webtransport: true` also takes WebTransport sessions (HTTP/3 over UDP) to its path,
+for messages that may be lost but must not wait, such as a game's inputs:
+
+```yaml
+webtransport: {port: 7878}  # UDP; the default is the HTTP port's number
+actors:
+  room: {path: /:name, webtransport: true}
+```
+
+A session joins the actor as one more socket, under the same `limits` and `messages:`, with
+`transport: "webtransport"` in its `open`. Each datagram is a `message` with `datagram` true,
+and each bidirectional stream the client opens and finishes is one `message`. A `send` to the
+session goes on the stream of its last message (and finishes it), or on a new stream the server
+opens; with `"datagram" true` it goes as a datagram, dropped if it doesn't fit in one (about
+1,200 bytes). A frame refused by `messages:` is answered on its stream; a refused datagram is
+dropped. The events of such a kind carry `webtransport`: `{"port" 7878 "hashes" [..]}`, for the
+app to hand its clients. Without `--tls` (or app.yaml `tls`) the certificate is self-signed and
+renewed every 12 days; browsers take it by the SHA-256 in `hashes`
+(`serverCertificateHashes`). With a certificate, `hashes` is left out and clients check it by
+name. WebTransport is native only (the `webtransport` cargo feature, on by default): on Workers
+these kinds take WebSockets alone. `examples/server/relay` offers it to fixed rooms, as the
+engine's relay did; `tests/webtransport.rs` shows a client.
 
 ### Middleware
 
@@ -685,7 +710,8 @@ static: public        # a folder served as it is, before the routes
 static-cache: "public, max-age=0, must-revalidate"   # the static files' cache-control
 static-headers: {access-control-allow-origin: "*"}  # more headers on the static files
 workers: {name: my-api, d1: <database id>, r2: my-files, vars: {MODE: demo}, logs: true}  # build --target workers only (see "On Cloudflare Workers")
-actors: {room: {path: /room/:name, limits: {sockets: 32}, messages: {..}}}  # WebSockets with state (see "Actors")
+actors: {room: {path: /room/:name, limits: {sockets: 32}, messages: {..}, webtransport: true}}  # WebSockets with state (see "Actors")
+webtransport: {port: 7878}   # UDP port for kinds with webtransport: true (default: port's number)
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
   memory-mb: 128      # memory one call into YS may allocate and keep

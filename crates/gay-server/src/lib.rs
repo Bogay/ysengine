@@ -30,3 +30,5 @@ pub mod storage;
 pub mod testrun;
 pub mod tls;
 pub mod workers;
+#[cfg(feature = "webtransport")]
+pub mod wt;

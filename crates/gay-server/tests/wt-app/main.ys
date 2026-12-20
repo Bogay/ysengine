@@ -1,0 +1,22 @@
+!ys-0
+# Says hi (with how the socket came and the WebTransport offer), answers a
+# message with "got" + it, and a datagram with a datagram.
+
+routes =::
+- [GET, /health, health]
+
+defn health(req): json({"ok" true})
+
+defn actor(state event now):
+  t =: event.type
+  id =: event.socket
+  cond:
+    t == "open":
+      hi =: hash-map("type" "hi" "transport" event.transport "offer" event.webtransport)
+      =>: hash-map("state" hash-map() "send" vector(hash-map("to" id "json" hi)))
+    (t == "message") && event.datagram:
+      hash-map("send" vector(hash-map("to" id "text" str("echo " event.text) "datagram" true)))
+    t == "message":
+      hash-map("send" vector(hash-map("to" id "text" str("got " event.text))))
+    t == "close": hash-map("state" when(seq(remove(\(_ == id) event.sockets)) hash-map()))
+    else: nil
