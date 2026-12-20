@@ -296,7 +296,7 @@ mod tests {
     fn exports_are_read_and_checked() {
         assert_eq!(exports_of("f", None).unwrap(), None);
         assert_eq!(exports_of("f", Some(&json!(["buttons/**", "click"]))).unwrap(), Some(vec!["buttons/**".into(), "click".into()]));
-        assert!(exports_of("f", Some(&json!("x"))).unwrap_err().contains("exports: invalid type: string \"x\", expected a sequence"));
+        assert!(exports_of("f", Some(&json!("x"))).unwrap_err().contains("exports: invalid type: text \"x\", expected a list, like [a, b]"));
         assert!(exports_of("f", Some(&json!(["../x"]))).unwrap_err().contains("a path in the package"));
         assert!(exports_of("f", Some(&json!([3]))).is_err());
         let ex = vec!["buttons/**".to_string(), "prefabs/button".to_string()];

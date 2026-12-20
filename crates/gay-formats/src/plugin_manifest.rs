@@ -186,8 +186,18 @@ fn read<T: DeserializeOwned>(file: &str, at: &str, v: &Value) -> Result<T, Strin
         let path = if path == "." { "" } else { path.as_str() };
         let place = format!("{at}{sep}{path}");
         let place = if place.is_empty() { String::new() } else { format!("{place}: ") };
-        format!("{file}: {place}{}", e.into_inner())
+        format!("{file}: {place}{}", serde_words(&e.into_inner().to_string()))
     })
+}
+
+/// serde's words for YAML's shapes in the words the docs use: a sequence
+/// is a list (with an example), a string is text.
+fn serde_words(msg: &str) -> String {
+    msg.replace("expected a sequence", "expected a list, like [a, b]")
+        .replace("invalid type: sequence", "invalid type: a list")
+        .replace("expected a string", "expected text")
+        .replace("invalid type: string ", "invalid type: text ")
+        .replace("invalid type: map", "invalid type: a map")
 }
 
 /// The key `at` of a manifest as a `T`; None when it is absent or `null`.
@@ -1119,12 +1129,12 @@ mod tests {
         assert!(e("[1, 2]").contains("must be a map"), "{}", e("[1, 2]"));
         assert!(e("name: other").contains("plugins/trail"));
         assert!(e("version: 1.2").contains("in quotes"));
-        assert!(e("license: 3").contains("license: invalid type: integer `3`, expected a string"));
+        assert!(e("license: 3").contains("license: invalid type: integer `3`, expected text"));
         for bad in ["license_file: ../LICENSE", "license_file: /etc/passwd", "license_file: a//b", "license_file: \"C:x\""] {
             assert!(e(bad).contains("license_file should be a file in the plugin's folder"), "{bad}: {}", e(bad));
         }
-        assert!(e("license_file: [LICENSE]").contains("license_file: invalid type: sequence, expected a string"));
-        assert!(e("requires: trail").contains("requires: invalid type: string \"trail\", expected a sequence"));
+        assert!(e("license_file: [LICENSE]").contains("license_file: invalid type: a list, expected text"));
+        assert!(e("requires: trail").contains("requires: invalid type: text \"trail\", expected a list, like [a, b]"));
         assert!(e("requires: [\"a/b\"]").contains("plugin names"));
         assert!(e("format: 99").contains("format 99"));
         assert!(e("engine: \"99.0\"").contains("plugin trail needs GAY Engine 99.0"));
@@ -1134,7 +1144,7 @@ mod tests {
         assert_eq!(check("trail", &yaml("kind: assets")).unwrap().0["kind"], "assets");
         let u = e("kind: native");
         assert!(u.contains("\"native\"") && u.contains("newer engine"), "{u}");
-        assert!(e("kind: 3").contains("kind: invalid type: integer `3`, expected a string"));
+        assert!(e("kind: 3").contains("kind: invalid type: integer `3`, expected text"));
     }
 
     #[test]
@@ -1159,7 +1169,7 @@ mod tests {
         assert!(src("run: []").unwrap_err().contains("names no program"));
         assert!(src("run: 3").unwrap_err().contains("run: expected text, a list of text, or a map from platform"));
         assert!(src("run: x\nops: {a: {kind: poll}}").unwrap_err().contains("call or stream"));
-        assert!(src("run: x\nops: [a]").unwrap_err().contains("ops: invalid type: sequence, expected a map"));
+        assert!(src("run: x\nops: [a]").unwrap_err().contains("ops: invalid type: a list, expected a map"));
         // check() takes kind: source and checks run:; other kinds warn about one.
         assert_eq!(check("tail", &yaml("kind: source\nrun: x")).unwrap().0["kind"], "source");
         assert!(check("tail", &yaml("kind: source")).unwrap_err().contains("needs run:"));
@@ -1325,7 +1335,7 @@ mod tests {
     #[test]
     fn exports_must_be_paths() {
         assert!(check("ui", &yaml("exports: [buttons/**, click]\n")).is_ok());
-        assert!(check("ui", &yaml("exports: buttons\n")).unwrap_err().contains("exports: invalid type: string \"buttons\", expected a sequence"));
+        assert!(check("ui", &yaml("exports: buttons\n")).unwrap_err().contains("exports: invalid type: text \"buttons\", expected a list, like [a, b]"));
     }
 
     #[test]
@@ -1333,7 +1343,7 @@ mod tests {
         let (m, _) = check("ui", &yaml("renamed: {buttons/blue: ui/blue}\n")).unwrap();
         assert_eq!(m["renamed"], json!({"buttons/blue": "ui/blue"}));
         let e = |s: &str| check("ui", &yaml(s)).unwrap_err();
-        assert!(e("renamed: [a]").contains("renamed: invalid type: sequence, expected a map"), "{}", e("renamed: [a]"));
+        assert!(e("renamed: [a]").contains("renamed: invalid type: a list, expected a map"), "{}", e("renamed: [a]"));
         assert!(e("renamed: {a: ../b}").contains("inside the package"));
         assert!(e("renamed: {a: 3}").contains("inside the package"));
         assert!(e("renamed: {a: a}").contains("inside the package"));
@@ -1397,14 +1407,14 @@ mod tests {
         let f = "plugins/trail/plugin.yaml";
         let req = "expected a plugin name like trail, or a map like {name: trail, version: \"1.2\"} (the version in quotes)";
         let prefix = "expected a name like trail, or a list of names";
-        assert_eq!(e("name: 5"), format!("{f}: name: invalid type: integer `5`, expected a string"));
+        assert_eq!(e("name: 5"), format!("{f}: name: invalid type: integer `5`, expected text"));
         assert_eq!(e("name: other"), format!("{f}: name is \"other\", but the plugin's folder is plugins/trail: the two must match"));
-        assert_eq!(e("id: [a]"), format!("{f}: id: invalid type: sequence, expected a string"));
+        assert_eq!(e("id: [a]"), format!("{f}: id: invalid type: a list, expected text"));
         assert_eq!(e("id: bogay.dev/other"), format!("{f}: id is bogay.dev/other, but the plugin's folder is plugins/trail: the part after / is the folder's name"));
         assert_eq!(e("version: 1.2"), format!("{f}: version: invalid type: floating point `1.2`, expected text in quotes, like \"1.0\""));
-        assert_eq!(e("description: {a: 1}"), format!("{f}: description: invalid type: map, expected a string"));
-        assert_eq!(e("kind: [ys]"), format!("{f}: kind: invalid type: sequence, expected a string"));
-        assert_eq!(e("requires: {a: 1}"), format!("{f}: requires: invalid type: map, expected a sequence"));
+        assert_eq!(e("description: {a: 1}"), format!("{f}: description: invalid type: a map, expected text"));
+        assert_eq!(e("kind: [ys]"), format!("{f}: kind: invalid type: a list, expected text"));
+        assert_eq!(e("requires: {a: 1}"), format!("{f}: requires: invalid type: a map, expected a list, like [a, b]"));
         assert_eq!(e("requires: [[a]]"), format!("{f}: requires[0]: {req}"));
         assert_eq!(e("requires: [3]"), format!("{f}: requires[0]: {req}"));
         assert_eq!(e("requires: [{name: a, version: 1.2}]"), format!("{f}: requires[0]: {req}"));
@@ -1414,16 +1424,16 @@ mod tests {
         assert_eq!(e("prefix: 3"), format!("{f}: prefix: {prefix}"));
         assert_eq!(e("prefix: [a, 3]"), format!("{f}: prefix: {prefix}"));
         assert_eq!(e("prefix: []"), format!("{f}: prefix should be a name or a list of names, like prefix: trail, got []"));
-        assert_eq!(e("license_file: [x]"), format!("{f}: license_file: invalid type: sequence, expected a string"));
-        assert_eq!(e("exports: [3]"), format!("{f}: exports[0]: invalid type: integer `3`, expected a string"));
+        assert_eq!(e("license_file: [x]"), format!("{f}: license_file: invalid type: a list, expected text"));
+        assert_eq!(e("exports: [3]"), format!("{f}: exports[0]: invalid type: integer `3`, expected text"));
         // A list is not a map, though serde reads a struct from either.
         assert_eq!(e("requires: [[a, \"1.0\"]]"), format!("{f}: requires[0]: {req}"));
         assert_eq!(e("kind: source\nrun: x\nops: {a: [call]}"), format!("{f}: ops: a wants a map like {{kind: call, args: \"repo\", doc: \"...\"}}"));
         assert_eq!(e("kind: source\nrun: x\nops: {a: [call]}"), e("kind: source\nrun: x\nops: {a: x}"));
-        assert_eq!(e("kind: source\nrun: x\nops: {a: {kind: 3}}"), format!("{f}: ops.a.kind: invalid type: integer `3`, expected a string"));
+        assert_eq!(e("kind: source\nrun: x\nops: {a: {kind: 3}}"), format!("{f}: ops.a.kind: invalid type: integer `3`, expected text"));
         assert_eq!(e("kind: source\nrun: x\nops: {a: {kind: poll}}"), format!("{f}: ops: a: kind is call or stream, not \"poll\""));
         assert_eq!(e("kind: source\nrun: {linux: [x, 3]}"), format!("{f}: run.linux: expected text, or a list of text, like [python3, tail.py]"));
-        assert_eq!(e("kind: wasm\nmodule: 3\nfunctions: [a]"), format!("{f}: module: invalid type: integer `3`, expected a string"));
+        assert_eq!(e("kind: wasm\nmodule: 3\nfunctions: [a]"), format!("{f}: module: invalid type: integer `3`, expected text"));
         assert_eq!(e("kind: wasm\nfunctions: 3"), format!("{f}: functions: expected a list of names, like [fbm], or a map from name to {{args, doc}}"));
         assert_eq!(e("kind: wasm\nfunctions: [3]"), format!("{f}: functions: expected a list of names, like [fbm], or a map from name to {{args, doc}}"));
         assert_eq!(e("kind: wasm\nfunctions: {a: 3}"), format!("{f}: functions: a wants a map like {{args: \"x y\", doc: \"...\"}}, got 3"));
