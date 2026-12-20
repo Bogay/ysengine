@@ -60,6 +60,27 @@ try {
   const hash = () => p.evaluate(() => decodeURIComponent(location.hash));
   const click = (xy) => p.mouse.click(...xy);
   const reloads = (fn) => Promise.all([p.waitForEvent('load', { timeout: 60000 }), fn()]);
+  // The editor's state, and waiting on it: a slow runner draws the dialog (and takes typed keys)
+  // a few frames late, so fixed sleeps clicked and typed into nothing.
+  const state = (key) => p.evaluate(async (k) => (await window.game.ys.eval(`!ys-0\n=>: get(engine-get-state() ${JSON.stringify(k)})\n`)).data, key);
+  const until = async (what, fn, ms = 30000) => {
+    const start = Date.now();
+    while (!(await fn())) {
+      if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}`);
+      await p.waitForTimeout(100);
+    }
+  };
+  const openGames = async () => {
+    await click(GAMES);
+    await until('the Games dialog', async () => (await state('studio-open')) === true);
+    await p.waitForTimeout(200);
+  };
+  const typeInto = async (xy, key, text) => {
+    await click(xy);
+    await p.waitForTimeout(100);
+    await p.keyboard.type(text);
+    await until(`${key} to read ${JSON.stringify(text)}`, async () => (await state(key)) === text);
+  };
 
   await p.goto(`${base}edit.html#snake`);
   await ready();
@@ -69,10 +90,8 @@ try {
   check('the Code tool is there', code === true, JSON.stringify(code));
   check('the page lists the games', info.games.some((g) => g.name === 'pong') && info.ref === 'snake' && info.saves === 'disk', JSON.stringify(info).slice(0, 200));
 
-  await click(GAMES);
-  await p.waitForTimeout(400);
-  await click(COPY_NAME);
-  await p.keyboard.type('My snake');
+  await openGames();
+  await typeInto(COPY_NAME, 'studio-copy-name', 'My snake');
   await reloads(() => click(COPY));
   await ready();
   check('Make a copy opens the copy', await hash() === '#copy/my-snake', await hash());
@@ -80,8 +99,7 @@ try {
   const copies = await p.evaluate(() => JSON.parse(localStorage.getItem('gay-engine-studio-copies')));
   check('the copy is listed', copies.length === 1 && copies[0].from === 'snake' && copies[0].title === 'My snake', JSON.stringify(copies));
 
-  await click(GAMES);
-  await p.waitForTimeout(400);
+  await openGames();
   const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), click(ZIP)]);
   const zipPath = join(mkdtempSync(join(tmpdir(), 'gay-edit-e2e-')), 'my-snake.zip');
   await dl.saveAs(zipPath);
@@ -99,13 +117,11 @@ try {
   const zcopy = await p.evaluate(() => JSON.parse(localStorage.getItem('gay-engine-studio-copies')).find((c) => c.zip));
   check('which says where it came from', zcopy?.zip === 'my-snake.zip', JSON.stringify(zcopy));
 
-  await click(GAMES);
-  await p.waitForTimeout(400);
-  await click(FILTER);
-  await p.keyboard.type('from my-snake.zip');
+  await openGames();
+  await typeInto(FILTER, 'studio-filter', 'from my-snake.zip');
   await p.waitForTimeout(300);
   await click(ROW1);
-  await p.waitForTimeout(300);
+  await until('a copy picked in the list', async () => String(await state('studio-pick')).startsWith('copy/'));
   await reloads(() => click(REMOVE));
   await ready();
   const left = await p.evaluate(() => JSON.parse(localStorage.getItem('gay-engine-studio-copies')).map((c) => c.id));
