@@ -52,6 +52,9 @@ use serde_json::{json, Map, Value};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Duration;
 
+pub mod download;
+pub use download::{Done, Download, Failure, Kind, Limits, Step};
+
 /// Pictures an `"as" "image"` request reads (crates/gay-formats/src/load_media.rs).
 #[cfg(feature = "images")]
 pub use gay_formats::load_media;
@@ -326,6 +329,7 @@ pub const MAX_GAME_TIMEOUT: f64 = 3600.0;
 
 /// An `"as" "pack"` response that came back with a 2xx status, before
 /// [`PACK_CHECK`] looks inside it.
+#[derive(Debug)]
 pub struct PackBytes {
     pub name: String,
     pub hash: Option<String>,
@@ -1062,36 +1066,32 @@ pub fn send(req: &Request) -> Answer {
     match result {
         Ok(mut resp) => {
             let status = resp.status().as_u16();
-            if let Some(ask) = req.pack.as_ref().filter(|a| a.game) {
-                if !(200..300).contains(&status) {
-                    return match resp.body_mut().with_config().limit(MAX_RESPONSE).read_to_vec() {
-                        Ok(bytes) => answer(status, &String::from_utf8_lossy(&bytes)).into(),
-                        Err(err) => failed(format!("reading the response: {err}")).into(),
-                    };
-                }
-                let Some(keep) = GAME_PACK.get() else { return failed("game packages can't be loaded here").into() };
-                let size = resp.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
-                ask.progress.0.1.store(size, std::sync::atomic::Ordering::Relaxed);
-                let mut body = resp.body_mut().with_config().limit(MAX_GAME_PACK).reader();
-                return keep(&mut body, ask, status).into();
+            let length = resp.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+            let mut dl = Download::new(req, &Limits::DESKTOP);
+            let game = req.pack.as_ref().filter(|a| a.game && (200..300).contains(&status));
+            let keep = match game {
+                Some(_) => match GAME_PACK.get() {
+                    Some(keep) => Some(keep),
+                    None => return failed("game packages can't be loaded here").into(),
+                },
+                None => None,
+            };
+            if keep.is_some() {
+                // The keeper writes the package to disk itself, as it reads it.
+                dl = dl.spool(Box::new(std::io::sink()));
             }
-            if let Some(PackAsk { name, hash, .. }) = &req.pack {
-                return match resp.body_mut().with_config().limit(MAX_PACK).read_to_vec() {
-                    Ok(bytes) if (200..300).contains(&status) => Answer { value: Value::Null, image: None, pack: Some(PackBytes { name: name.clone(), hash: hash.clone(), status, bytes }) },
-                    Ok(bytes) => answer(status, &String::from_utf8_lossy(&bytes)).into(),
-                    Err(err) => failed(format!("reading the response: {err}")).into(),
-                };
+            if dl.head(status, length) == Step::Stop {
+                return dl.finish().answer();
             }
-            if let Some(name) = &req.image {
-                return match resp.body_mut().with_config().limit(MAX_IMAGE).read_to_vec() {
-                    Ok(bytes) => image_response(status, name, &bytes),
-                    Err(err) => failed(format!("reading the response: {err}")).into(),
-                };
+            let mut body = download::Metered { body: resp.body_mut().as_reader(), dl, progress: game.map(|a| a.progress.clone()) };
+            if let (Some(keep), Some(ask)) = (keep, game) {
+                body.show();
+                let v = keep(&mut body, ask, status);
+                return if body.dl.failed() { body.dl.finish().answer() } else { v.into() };
             }
-            match resp.body_mut().with_config().limit(MAX_RESPONSE).read_to_string() {
-                Ok(text) => answer(status, &text).into(),
-                Err(err) => failed(format!("reading the response: {err}")).into(),
-            }
+            let mut buf = vec![0u8; 64 << 10];
+            while std::io::Read::read(&mut body, &mut buf).is_ok_and(|n| n > 0) {}
+            body.dl.finish().answer()
         }
         Err(err) => failed(explain(err.to_string())).into(),
     }
@@ -1864,6 +1864,29 @@ mod tests {
         server.join().unwrap();
         assert_eq!(a["status"], 302, "{a}");
         assert_eq!(a["ok"], false, "{a}");
+    }
+
+    #[cfg(feature = "ureq")]
+    #[test]
+    fn a_body_past_its_limit_fails_as_in_the_browser() {
+        let big = "x".repeat(MAX_RESPONSE as usize + 1);
+        let want = format!("http: reading the response: more than {MAX_RESPONSE} bytes");
+        // By its header, before the body; and by its bytes, with no header.
+        for head in [format!("Content-Length: {}\r\n", big.len()), String::new()] {
+            let (port, server) = serve_bytes(format!("HTTP/1.1 200 OK\r\n{head}Connection: close\r\n\r\n{big}").into_bytes());
+            let r = ok(json!({"http": "get", "url": format!("http://127.0.0.1:{port}/big"), "timeout": 5}), &[&format!("127.0.0.1:{port}")]);
+            let a = send(&r).value;
+            // The server may find the connection closed under it.
+            let _ = server.join();
+            assert_eq!(a["error"], want.as_str(), "{a}");
+        }
+        // Under the limit, the body is the answer.
+        let (port, server) = serve_once("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n{\"why\": \"gone\"}");
+        let r = ok(json!({"http": "get", "url": format!("http://127.0.0.1:{port}/x"), "timeout": 5}), &[&format!("127.0.0.1:{port}")]);
+        let a = send(&r).value;
+        server.join().unwrap();
+        assert_eq!(a["status"], 404, "{a}");
+        assert_eq!(a["body"]["why"], "gone", "{a}");
     }
 
     #[cfg(feature = "ureq")]

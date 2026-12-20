@@ -24,6 +24,8 @@ gay-ys-host = { path = "../gay-ys-host" }
 gay-particles = { path = "../gay-particles" }
 gay-formats = { path = "../gay-formats", features = ["media", "archive"] }
 gay-render = { path = "../gay-render" }
+# Downloads (the http case): the same machine the engine reads responses with.
+gay-http = { path = "../gay-http" }
 # kind: wasm plugins (wasm-module, wasm-answer): the module loader, its byte
 # format and the value conversion, as gay-ys-host uses them; wasmi to list a
 # module's exports.
