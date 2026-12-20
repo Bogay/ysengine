@@ -1,0 +1,165 @@
+!ys-0
+# ---- toon: cel-shaded meshes ----
+# An optional package (docs/plugins/toon.md). Mesh shaders that light an
+# `unlit: true` mesh themselves from the scene's sun (sun-dir, sun-color,
+# ambient, sunlit), and toon-mesh, which draws a model with them:
+#   toon-mesh("hero" {"pos" [0 0 0] "outline" 0.002
+#                     "parts" {"Hair" "hair" "Face" "face" "Eyes" "plain"}})
+# gives the mesh command and its outline (the same mesh again, pushed out
+# along its normals, front faces left out). Every look's params have
+# defaults (toon-defaults); pass any of them in the options to change them.
+
+# The light a toon surface takes: 0 in shade, 1 lit, `soft` wide around
+# `edge` on n . sun, times the shadows that fall on it.
+defshader-fn toon-lit(n edge soft shadow):
+  =>: smoothstep((edge - soft) (edge + soft) n) * shadow
+
+# Rim light: a band along the edge as the camera sees it, on the lit side.
+defshader-fn toon-rim(n-view lit rim):
+  =>: (rim.rgb * (rim.a * smoothstep(0.62 0.7 (1 - max(n-view 0))) * (0.35 + (0.65 * lit))))
+
+# Skin, cloth, anything: two tones (shade multiplies the colour where the
+# sun doesn't reach), a soft edge, the shadows of others, a rim.
+defshader toon(uv color):
+  shade =: param(vec3)
+  rim =: param(vec4)
+  base =: sample(uv) * color
+  lit =: toon-lit(dot(world-normal sun-dir) edge soft sunlit)
+  light =: mix((shade * (sun-color + ambient)) (sun-color + ambient) lit)
+  =>: vec4(((base.rgb * light) + toon-rim(dot(world-normal view-dir) lit rim)) base.a)
+
+# Hair: toon, plus a highlight band where the surface turns between the
+# sun and the camera (an "angel ring"), shine strong, gloss its sharpness.
+defshader toon-hair(uv color):
+  shade =: param(vec3)
+  rim =: param(vec4)
+  base =: sample(uv) * color
+  lit =: toon-lit(dot(world-normal sun-dir) edge soft sunlit)
+  light =: mix((shade * (sun-color + ambient)) (sun-color + ambient) lit)
+  h =: normalize(sun-dir + view-dir)
+  band =: smoothstep(gloss (gloss + 0.02) dot(world-normal h)) * shine * lit
+  =>: vec4(((base.rgb * light) + (sun-color * band) + toon-rim(dot(world-normal view-dir) lit rim)) base.a)
+
+# Faces: no shadows of its own (a nose's or a fringe's look dirty on a
+# toon face), a wider, softer edge, and the face's normals bent toward a
+# ball around `center` (world units, `round` 0..1 of the way), so the
+# light moves across it as one shape.
+defshader toon-face(uv color):
+  shade =: param(vec3)
+  center =: param(vec3)
+  base =: sample(uv) * color
+  n =: normalize(mix(world-normal normalize(world-pos - center) round))
+  lit =: toon-lit(dot(n sun-dir) edge soft 1)
+  light =: mix((shade * (sun-color + ambient)) (sun-color + ambient) lit)
+  =>: vec4((base.rgb * light) base.a)
+
+# A ramp image instead of two tones: the light across the image picks
+# the colour (dark on the left, lit on the right), times the mesh's own.
+# The image is toon-ramp: an asset assets/toon-ramp.png, a group drawn
+# into toon-ramp, or the canvas toon-ramp-canvas makes, drawn first.
+defshader toon-ramp(uv color):
+  rim =: param(vec4)
+  base =: sample(uv) * color
+  lit =: clamp((((dot(world-normal sun-dir) * 0.5) + 0.5) * mix(0.5 1 sunlit)) 0.02 0.98)
+  band =: image("toon-ramp" vec2(lit 0.5)).rgb
+  =>: vec4(((base.rgb * band * (sun-color + ambient)) + toon-rim(dot(world-normal view-dir) lit rim)) base.a)
+
+# The outline: the mesh pushed out along its normals by `width` (a share
+# of the distance to the camera, so the line keeps its width on screen;
+# times the vertex colour's alpha, so a model can thin it), drawn in `ink`
+# with its front faces left out (cull: front).
+defshader-vertex toon-outline(pos):
+  =>: pos + (world-normal * width * length(pos - cam-pos) * color.a)
+
+defshader toon-outline(uv color):
+  ink =: param(vec3)
+  =>: vec4(ink 1)
+
+# Each look's params, as toon-mesh fills them in. Colours are linear.
+toon-defaults =::
+  edge: 0.02
+  soft: 0.04
+  shade: [0.55, 0.5, 0.72]
+  rim: [1, 0.95, 0.9, 0.18]
+  shine: 0.35
+  gloss: 0.94
+  center: [0, 1.45, 0]
+  round: 0.6
+  width: 0.0025
+  ink: [0.04, 0.03, 0.06]
+
+# The params each shader takes.
+toon-impl-takes =::
+  toon: [edge, soft, shade, rim]
+  toon-hair: [edge, soft, shade, rim, shine, gloss]
+  toon-face: [edge, soft, shade, center, round]
+  toon-ramp: [rim]
+  toon-outline: [width, ink]
+
+# A look's name to its shader: skin and cloth are the plain toon.
+toon-impl-shader =::
+  toon: toon
+  skin: toon
+  cloth: toon
+  hair: toon-hair
+  face: toon-face
+  ramp: toon-ramp
+
+# The params `shader` takes, from the defaults and then `opts`.
+defn toon-params(shader opts):
+  vals =: merge(toon-defaults select-keys(opts keys(toon-defaults)))
+  =>: select-keys(vals get(toon-impl-takes shader))
+
+# A canvas command for the toon-ramp image: `colors` (sRGB, as a rect's)
+# in equal steps from dark to lit, each a hard band. Draw it before the
+# meshes that use the ramp look.
+defn toon-ramp-canvas(colors):
+  n =: count(colors)
+  w =: 16
+  =>::
+    canvas: toon-ramp
+    size:: vector((n * w) 1)
+    draw:: map-indexed(fn([i c] {"rect" [(i * w) 0 w 1] "color" c}) colors)
+
+# How a part (or the whole mesh) is drawn: a look name (toon, skin, cloth,
+# hair, face, ramp, plain: the built-in shader, hide), or a map of params
+# for the mesh's own look ({"shade" [...]}), or a map with "look" and params.
+defn toon-impl-look(look opts):
+  m =:
+    cond:
+      string?(look): hash-map("look" look)
+      keyword?(look): hash-map("look" name(look))
+      map?(look): look
+      else: throw(ex-info(str("toon-mesh - a look is a name or a map, not " pr-str(look)) {}))
+  kind =: get(m "look" get(opts "look" "toon"))
+  shader =: get(toon-impl-shader kind)
+  cond:
+    (kind == "hide"): hash-map("hide" true)
+    (kind == "plain"): hash-map("shader" nil)
+    shader: hash-map("shader" shader "params" toon-params(shader merge(opts m)))
+    else: throw(ex-info(str("toon-mesh - no look " pr-str(kind) " (toon, skin, cloth, hair, face, ramp, plain or hide)") {}))
+
+# The commands that draw mesh `name` toon-shaded: the mesh (unlit, its
+# light worked out by the shader) and, unless "outline" is 0 or false, its
+# outline. opts: the mesh command's own keys (pos, rot, scale, matrix,
+# color, anim, time, loop, morph, attach, id, ...), "look" (the whole
+# mesh's look, default toon), "parts" {material look}, "outline" (its
+# width, default toon-defaults' width), "ink", and any default's name.
+defn toon-mesh(name opts=nil):
+  opts =: opts || {}
+  own =: apply(dissoc opts "look" "parts" "outline" keys(toon-defaults))
+  whole =: toon-impl-look(get(opts "look" "toon") opts)
+  parts =: reduce-kv(fn([acc k v] assoc(acc k toon-impl-look(v opts))) {} get(opts "parts" {}))
+  body =: merge(own {"mesh" name "unlit" true} dissoc(whole "hide")
+                when(seq(parts) {"parts" parts}))
+  width =: get(opts "outline" get(toon-defaults "width"))
+  hidden =: map(first filter(fn([kv] get(second(kv) "hide")) parts))
+  line =: merge(select-keys(own ["pos" "rot" "scale" "matrix" "anim" "time" "loop" "morph"])
+                {"mesh" name "unlit" true "cull" "front" "shader" "toon-outline"
+                 "params" toon-params("toon-outline" merge(opts {"width" width}))}
+                when(seq(hidden) {"parts" zipmap(hidden repeat({"hide" true}))}))
+  =>:
+    cond:
+      get(whole "hide"): vector()
+      (width && (width > 0)): vector(body line)
+      else: vector(body)

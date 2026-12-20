@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **toon package (#922).** `requires: [toon]` brings cel-shading shaders for 3D meshes (`toon`,
+  `toon-hair`, `toon-face`, `toon-ramp`, `toon-outline`) and `toon-mesh(name opts)`, which draws a
+  model toon-shaded with an inverted-hull outline and a look per glTF material (`"parts"
+  {"Hair" "hair" "Face" "face"}`). See docs/plugins/toon.md.
+
 - **Mesh shaders read the sun (#922, toon gap 4).** A `defshader` on meshes reads `sun-dir` (the
   way to the sun), `sun-color`, `ambient` and `sunlit` (1 in the sun, 0 in shadow), so a toon
   shader lights an `unlit` mesh itself and still takes shadows. An `unlit` mesh whose shader
