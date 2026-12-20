@@ -18,10 +18,10 @@
 
 mod geom;
 
-use gay_plugin::{NativeFunction, NativePlugin};
+use gay_plugin::{NativeFunction, NativePlugin, finite as num};
 use gay_ys::eval::{R, err};
 use gay_ys::map::Map;
-use gay_ys::value::{Value, pr_str};
+use gay_ys::value::Value;
 pub use geom::{CapLook, Mesh, Plane};
 
 /// The plugin, as `gay_ys_host::plugins` lists it.
@@ -81,18 +81,6 @@ impl NativePlugin for Slice {
 }
 
 // ---------------------------------------------------------------- YS values
-
-fn num(what: impl Fn() -> String, v: &Value) -> R<f64> {
-    let f = match v {
-        Value::Int(i) => *i as f64,
-        Value::Float(f) => *f,
-        other => return err(format!("{}: want a number, got {} ({})", what(), other.type_name(), pr_str(other))),
-    };
-    if !f.is_finite() {
-        return err(format!("{}: want a finite number, got {f}", what()));
-    }
-    Ok(f)
-}
 
 fn items(v: &Value) -> Option<Vec<&Value>> {
     match v {

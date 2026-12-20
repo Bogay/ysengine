@@ -12,7 +12,7 @@
 use crate::load::load;
 use crate::load_archive::Files;
 use anyhow::{Context, Result, anyhow, bail};
-use sha2::{Digest, Sha256};
+use crate::package::sha256_hex;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -70,13 +70,6 @@ pub fn cached(cache: &Path, version: &str) -> Option<Pkgs> {
 pub fn parse_sha256(text: &str) -> Option<String> {
     let h = text.split_whitespace().next()?.to_ascii_lowercase();
     (h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())).then_some(h)
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 /// Check `archive` against `expected` (hex SHA-256), unpack it into

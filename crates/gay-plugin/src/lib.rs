@@ -212,3 +212,17 @@ pub fn lint_get<'a>(pairs: &'a [(Value, Value)], key: &str) -> Option<&'a Value>
         .find(|(k, _)| matches!(k, Value::Str(s) | Value::Kw(s) if &**s == key))
         .map(|(_, v)| v)
 }
+
+/// A finite number argument as f64, or an error naming it: `what()` says
+/// which (`"nav-path: from"`), and is only called when the value is wrong.
+pub fn finite(what: impl Fn() -> String, v: &Value) -> gay_ys::eval::R<f64> {
+    let f = match v {
+        Value::Int(i) => *i as f64,
+        Value::Float(f) => *f,
+        other => return gay_ys::eval::err(format!("{}: want a number, got {} ({})", what(), other.type_name(), gay_ys::value::pr_str(other))),
+    };
+    if !f.is_finite() {
+        return gay_ys::eval::err(format!("{}: want a finite number, got {f}", what()));
+    }
+    Ok(f)
+}
