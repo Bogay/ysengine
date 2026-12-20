@@ -39,6 +39,7 @@ pub mod config;
 pub mod crypto;
 pub mod files;
 pub mod isolate;
+pub mod lag;
 pub mod oidc;
 pub mod packages;
 pub mod gaypkg;

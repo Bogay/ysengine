@@ -540,10 +540,18 @@ limits:
   per-ip: 32        # sockets from one address across the kind (0: no limit); then 429
   actors: 1000      # of this kind alive at once; then 503
   log-mb: 64        # past this the log is dropped and the event's log.full is true
+  logs-mb: 512      # all the kind's logs together: past it, a log that would grow is dropped
 ```
 
-`/metrics` counts `gay_server_actors` and `gay_server_actor_sockets`. On Cloudflare Workers
-each actor is a Durable Object (see "On Cloudflare Workers").
+`/metrics` counts `gay_server_actors`, `gay_server_actor_sockets` and
+`gay_server_actor_log_bytes`. On Cloudflare Workers each actor is a Durable Object (see "On
+Cloudflare Workers"), which keeps its log in its own storage, so `logs-mb` is native only.
+
+To try a client on a slow network from one machine, `gay-server run` (or `dev`) takes
+`--lag MS --jitter MS [--lag-seed N]`: everything an actor's sockets are sent waits `MS`
+milliseconds, give or take up to the jitter (at most 10,000 each). Text and closes keep their
+order, as on a real connection; WebTransport datagrams each wait on their own, so jitter can
+reorder them. Off by default; a test option only.
 
 #### WebTransport
 

@@ -67,6 +67,9 @@ pub struct Options {
     /// More hosts the app may fetch, besides app.yaml `fetch:` (for a fake
     /// OAuth provider on localhost in dev and tests).
     pub fetch_also: Vec<String>,
+    /// Test lag on what actors' sockets are sent (`--lag MS --jitter MS
+    /// --lag-seed N`); off by default.
+    pub lag: gay_server_core::lag::Lag,
 }
 
 /// How long a client may take to send a request's headers (slowloris).
@@ -651,6 +654,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     let metrics = Arc::new(Metrics::default());
     let hub = Hub::new();
     let actors = Registry::new();
+    actors.set_lag(opts.lag);
     let (pool, broken, config) = match App::read(dir) {
         Ok(mut app) => {
             app.config.fetch.extend(opts.fetch_also.iter().cloned());

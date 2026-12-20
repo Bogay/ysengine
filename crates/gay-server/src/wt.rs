@@ -218,8 +218,8 @@ fn reply_on(mut s: SendStream, text: String) {
 /// A session as one socket of its actor: datagrams and streams in
 /// (checked, then to the actor), text, datagrams and closes out.
 async fn serve(conn: Connection, joined: Joined, query: Json, cfg: ActorConfig) {
-    let Joined { id, ip, tx: actor } = joined;
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel();
+    let Joined { id, ip, tx: actor, lag } = joined;
+    let (out_tx, mut out_rx) = crate::actors::outbox(lag, id);
     let queued = Arc::new(AtomicUsize::new(0));
     if actor.send(Ev::Open { id, sock: Sock { tx: out_tx, queued: queued.clone(), ip }, query, transport: "webtransport" }).is_err() {
         conn.close(0u32.into(), b"gone");

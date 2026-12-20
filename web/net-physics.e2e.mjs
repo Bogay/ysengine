@@ -6,11 +6,11 @@
 // players' state hashes every 60 network ticks, and this waits until every
 // peer has seen the others' hash match its own past --ticks, failing on the
 // first mismatch. scripts/net-physics.sh runs the usual combinations.
-// --lag and --jitter start the relay with test lag (serve --lag MS --jitter
+// --lag and --jitter start the relay with test lag (gay-server --lag MS --jitter
 // MS): lockstep plays slower, and the machines still agree. Any game works,
 // for example `--game pong --peers dd --lag 100 --jitter 30`. --relay plays
 // through a relay already running (the Worker under `wrangler dev`, say)
-// instead of starting `gay serve`.
+// instead of starting examples/server/relay on gay-server (web/relay.mjs).
 // --netcode rollback|lockstep plays that way whatever the game's config
 // says (`run --netcode`, play.html?netcode=), and fails
 // if a peer plays the other way. By rollback the machines guess late inputs,
@@ -37,6 +37,7 @@ import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { relayArgs, relayBin } from './relay.mjs';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -83,7 +84,7 @@ const lines = (stream, f) => {
 };
 
 const bin = `${root}target/release/gay`;
-const needs = [[bin, 'cargo build --release']];
+const needs = [[bin, 'cargo build --release'], [relayBin, 'cargo build --release -p gay-server']];
 if (opts.peers.includes('b')) {
   needs.push([`${root}web/engine/pkg`, 'scripts/build-web.sh engine']);
   needs.push([`${root}web/physics/pkg`, 'scripts/build-web.sh physics']);
@@ -96,7 +97,7 @@ const relayPort = await freePort();
 const webPort = await freePort();
 const lag = opts.lag || opts.jitter ? ['--lag', String(opts.lag), '--jitter', String(opts.jitter), '--lag-seed', String(opts.seed)] : [];
 if (!opts.relay) {
-  const relay = start(bin, ['serve', '--port', String(relayPort), '--host', '127.0.0.1', ...lag]);
+  const relay = start(relayBin, relayArgs(relayPort, lag));
   lines(relay.stderr, () => {});
   lines(relay.stdout, () => {});
 } else if (lag.length) {

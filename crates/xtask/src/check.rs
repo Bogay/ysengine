@@ -58,6 +58,8 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     }
 
     s.step("server-apps", server::apps);
+    // The engine's relay checks against examples/server/relay (server-apps built gay-server).
+    s.step("relay-conformance", |log| server::relay_conformance(log, profile));
 
     // The game core (crates/gay-core/src/game/ and the modules it needs) builds for the browser (web-unify G1).
     let wasm32 = output("rustup", &["target", "list", "--installed"])
