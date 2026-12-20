@@ -27,7 +27,14 @@ use std::path::{Path, PathBuf};
 #[cfg(not(test))]
 const CACHE: &str = "GAY Engine packs";
 
-/// Check an `"as" "pack"` response (crates/gay-http `PACK_CHECK`): see
+/// What the desktop binary brings to http: its pack checks and the player's
+/// picked files. Handed to `os::Desktop::with_hooks`, so each game gets them
+/// from its platform.
+pub fn http_hooks() -> crate::http::HttpHooks {
+    crate::http::HttpHooks { pack_check: Some(check), game_pack: Some(keep_game), game_kept: Some(kept_answer), picked: Some(crate::file_dialogs::picked) }
+}
+
+/// Check an `"as" "pack"` response (crates/gay-http `HttpHooks::pack_check`): see
 /// crates/gay-core/src/pack_check.rs, which the browser's engine module uses too.
 pub fn check(p: crate::http::PackBytes) -> Result<(crate::http::CheckedPack, Value), String> {
     crate::pack_check::check(p.name, p.hash, p.status, p.bytes)
@@ -67,7 +74,7 @@ const MAX_META: u64 = 1 << 20;
 /// Where a kept game package's signature verdict is (beside its index).
 pub const VERDICT: &str = ".gay/verdict.json";
 
-/// Keep a game package (crates/gay-http `GAME_PACK`): write the response to
+/// Keep a game package (crates/gay-http `HttpHooks::game_pack`): write the response to
 /// disk, unpack it, check it is a whole game whose files match its index
 /// (and the hash the game asked for), verify its signature, keep it by
 /// hash, and give the game's answer: `{"ok" true "status" s "pack" name
@@ -197,7 +204,7 @@ fn keep_game_at(body: &mut dyn std::io::Read, ask: &crate::http::PackAsk, status
 }
 
 /// A game package with the hash it asks for, kept here already (crates/gay-http
-/// `GAME_KEPT`): answered from the kept copy, with no download, once its
+/// `HttpHooks::game_kept`): answered from the kept copy, with no download, once its
 /// files are checked against its hash again. Its signature verdict is the
 /// one kept when it was downloaded (verifying again would fetch the DID
 /// document). The answer is the download's, with `"kept" true` and no

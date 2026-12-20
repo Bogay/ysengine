@@ -71,6 +71,15 @@ pub trait Platform: Disk {
     /// go out fail with an answer that says so.
     fn http_transport(&self) -> Option<Box<dyn crate::http::Transport>>;
 
+    /// What the program around the engine brings to http: its pack checks and
+    /// its picked files (crates/gay-http `HttpHooks`). The default brings
+    /// none: such requests fail with an answer that says so. A platform whose
+    /// [`Platform::http_transport`] sends natively gives that transport the
+    /// same hooks.
+    fn http_hooks(&self) -> crate::http::HttpHooks {
+        crate::http::HttpHooks::default()
+    }
+
     /// A `save` effect changed `slot` (None: deleted). Natively `Saves`
     /// writes its own folder; a platform that keeps slots elsewhere (the
     /// browser's storage) writes them here.
@@ -147,7 +156,7 @@ impl Platform for Native {
     }
 
     fn http_transport(&self) -> Option<Box<dyn crate::http::Transport>> {
-        Some(Box::new(crate::http::Threads))
+        Some(Box::new(crate::http::Threads::default()))
     }
 }
 
@@ -284,6 +293,10 @@ impl<P: Platform> Platform for Overlay<P> {
 
     fn http_transport(&self) -> Option<Box<dyn crate::http::Transport>> {
         self.inner.http_transport()
+    }
+
+    fn http_hooks(&self) -> crate::http::HttpHooks {
+        self.inner.http_hooks()
     }
 
     fn saved(&self, slot: &str, data: Option<&Value>) {

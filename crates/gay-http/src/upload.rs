@@ -120,14 +120,10 @@ pub fn guess_type(name: &str) -> &'static str {
     }
 }
 
-/// Where a picked file is, by its handle (crates/gay-desktop/src/file_dialogs.rs `picked`, set by
-/// the desktop binary). Unset, uploads fail.
-pub static PICKED: std::sync::OnceLock<fn(&str) -> Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-
-/// A picked file's bytes and name ([`PICKED`]).
+/// A picked file's bytes and name, found by `find` ([`HttpHooks::picked`]; None: uploads fail).
 #[cfg(not(target_arch = "wasm32"))]
-pub fn picked_bytes(handle: &str) -> Result<(Vec<u8>, String), String> {
-    let path = PICKED.get().and_then(|find| find(handle)).ok_or_else(|| format!("no picked file {handle:?} (handles last until the game closes; pick it again with open-file \"as\" \"file\")"))?;
+pub fn picked_bytes(find: Option<Picked>, handle: &str) -> Result<(Vec<u8>, String), String> {
+    let path = find.and_then(|find| find(handle)).ok_or_else(|| format!("no picked file {handle:?} (handles last until the game closes; pick it again with open-file \"as\" \"file\")"))?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let size = std::fs::metadata(&path).map_err(|e| format!("the picked file {name}: {e}"))?.len();
     if size > MAX_UPLOAD {

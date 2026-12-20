@@ -176,14 +176,14 @@ fn a_live_upload_sends_the_picked_file() {
     fn picked(handle: &str) -> Option<std::path::PathBuf> {
         (handle == "file-1-cat").then(|| std::env::temp_dir().join(format!("gay-upload-{}", std::process::id())).join("cat.png"))
     }
-    let _ = PICKED.set(picked);
     let dir = std::env::temp_dir().join(format!("gay-upload-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let at = dir.join("cat.png");
     std::fs::write(&at, [0x89, b'P', b'N', b'G', 0, 1, 2]).unwrap();
     let handle = "file-1-cat";
     let (port, server) = serve_once("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"id\": 42 }");
-    let mut h = Http { live: true, ..Http::default() };
+    let hooks = HttpHooks { picked: Some(picked), ..HttpHooks::default() };
+    let mut h = Http { live: true, transport: Some(Box::new(Threads::new(hooks))), hooks, ..Http::default() };
     let host = format!("127.0.0.1:{port}");
     let url = format!("http://{host}/media");
     h.take(vec![json!({"http": "post", "id": "up", "url": url, "file": handle}), json!({"http": "post", "id": "gone", "url": url, "file": "file-0-00000000"})], &allow(&[&host]));
@@ -467,7 +467,7 @@ fn a_redirect_comes_back_as_it_is() {
     // would leave the allowed hosts.
     let (port, server) = serve_once("HTTP/1.1 302 Found\r\nLocation: http://elsewhere.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     let r = ok(json!({"http": "get", "url": format!("http://127.0.0.1:{port}/top"), "timeout": 5}), &[&format!("127.0.0.1:{port}")]);
-    let a = send(&r).value;
+    let a = send(&r, &HttpHooks::default()).value;
     server.join().unwrap();
     assert_eq!(a["status"], 302, "{a}");
     assert_eq!(a["ok"], false, "{a}");
@@ -482,7 +482,7 @@ fn a_body_past_its_limit_fails_as_in_the_browser() {
     for head in [format!("Content-Length: {}\r\n", big.len()), String::new()] {
         let (port, server) = serve_bytes(format!("HTTP/1.1 200 OK\r\n{head}Connection: close\r\n\r\n{big}").into_bytes());
         let r = ok(json!({"http": "get", "url": format!("http://127.0.0.1:{port}/big"), "timeout": 5}), &[&format!("127.0.0.1:{port}")]);
-        let a = send(&r).value;
+        let a = send(&r, &HttpHooks::default()).value;
         // The server may find the connection closed under it.
         let _ = server.join();
         assert_eq!(a["error"], want.as_str(), "{a}");
@@ -490,7 +490,7 @@ fn a_body_past_its_limit_fails_as_in_the_browser() {
     // Under the limit, the body is the answer.
     let (port, server) = serve_once("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n{\"why\": \"gone\"}");
     let r = ok(json!({"http": "get", "url": format!("http://127.0.0.1:{port}/x"), "timeout": 5}), &[&format!("127.0.0.1:{port}")]);
-    let a = send(&r).value;
+    let a = send(&r, &HttpHooks::default()).value;
     server.join().unwrap();
     assert_eq!(a["status"], 404, "{a}");
     assert_eq!(a["body"]["why"], "gone", "{a}");
@@ -515,6 +515,7 @@ fn an_untrusted_certificate_says_what_to_do() {
 }
 
 #[test]
+#[cfg(feature = "ureq")]
 fn a_game_package_is_asked_for_and_counted_as_it_comes() {
     let a = allow(&["127.0.0.1"]);
     let get = |extra: Value| {
@@ -537,10 +538,10 @@ fn a_game_package_is_asked_for_and_counted_as_it_comes() {
         ask.progress.0.0.store(b.len() as u64, std::sync::atomic::Ordering::Relaxed);
         json!({"ok": true, "status": status, "pack": ask.name, "got": String::from_utf8_lossy(&b)})
     }
-    let _ = GAME_PACK.set(keep);
     let body = "PKgame";
     let (port, server) = serve_bytes(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).into_bytes());
-    let mut h = Http { live: true, ..Http::default() };
+    let hooks = HttpHooks { game_pack: Some(keep), ..HttpHooks::default() };
+    let mut h = Http { live: true, transport: Some(Box::new(Threads::new(hooks))), hooks, ..Http::default() };
     h.take(vec![get(json!({"game": true, "url": format!("http://127.0.0.1:{port}/farm.gay")}))], &a);
     let start = std::time::Instant::now();
     let mut i = json!({});
@@ -583,10 +584,10 @@ fn a_sandboxed_game_reaches_no_local_address() {
     // A name, or anything else, that resolves to one: not sent there.
     let mut r = check(&json!({"http": "get", "id": "x", "url": url}), &allow(&["127.0.0.1"])).unwrap();
     r.public_only = true;
-    let a = send(&r).value;
+    let a = send(&r, &HttpHooks::default()).value;
     assert_eq!(a["ok"], false, "{a}");
     r.public_only = false;
-    assert_eq!(send(&r).value["ok"], true);
+    assert_eq!(send(&r, &HttpHooks::default()).value["ok"], true);
 }
 
 #[test]
@@ -606,4 +607,36 @@ fn an_unreachable_host_answers_an_error() {
     assert_eq!(i["http"]["x"]["status"], 0);
     assert_eq!(i["http"]["x"]["ok"], false);
     assert!(i["http"]["x"]["error"].is_string());
+}
+
+/// Hooks belong to one `Http`: two with different pack checks (or none) each
+/// answer a pack response their own way.
+#[test]
+fn hooks_are_per_instance() {
+    fn checks(p: PackBytes) -> Result<(CheckedPack, Value), String> {
+        Ok(((p.name.clone(), vec![], "h".into()), json!({"ok": true, "status": p.status, "pack": p.name})))
+    }
+    fn refuses(_: PackBytes) -> Result<(CheckedPack, Value), String> {
+        Err("no".into())
+    }
+    let answer = |hooks: HttpHooks| {
+        let mut h = Http { hooks, ..Http::default() };
+        let pack = PackBytes { name: "farm".into(), hash: None, status: 200, bytes: vec![] };
+        h.tx.send((h.generation, "p".into(), Answer { value: Value::Null, image: None, pack: Some(pack) })).unwrap();
+        h.pump();
+        (h.ready["p"].clone(), h.packs.len())
+    };
+    let (a, n) = answer(HttpHooks { pack_check: Some(checks), ..HttpHooks::default() });
+    assert_eq!((a["ok"].clone(), n), (json!(true), 1), "{a}");
+    let (b, n) = answer(HttpHooks { pack_check: Some(refuses), ..HttpHooks::default() });
+    assert_eq!(b["error"], "http: the pack: no", "{b}");
+    assert_eq!(n, 0);
+    let (c, _) = answer(HttpHooks::default());
+    assert_eq!(c["error"], "http: asset packs can't be loaded here", "{c}");
+    // Picked files too: only the instance that was told where they are finds them.
+    fn picked(_: &str) -> Option<std::path::PathBuf> {
+        None
+    }
+    assert!(picked_bytes(Some(picked), "x").unwrap_err().contains("no picked file"));
+    assert!(picked_bytes(None, "x").unwrap_err().contains("no picked file"));
 }

@@ -279,7 +279,7 @@ fn fetch(body: &Value) -> Value {
     let host = e.get("url").and_then(Value::as_str).and_then(|u| url::Url::parse(u).ok()).and_then(|u| u.host_str().map(str::to_string));
     let allow: Vec<String> = host.into_iter().collect();
     match crate::http::check(&e, &allow) {
-        Ok(req) => gay_server_core::asks::reword(crate::http::send(&req).value),
+        Ok(req) => gay_server_core::asks::reword(crate::http::send(&req, &crate::http::HttpHooks::default()).value),
         Err(a) => gay_server_core::asks::reword(a),
     }
 }

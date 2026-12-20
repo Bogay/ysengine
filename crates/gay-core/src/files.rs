@@ -84,6 +84,9 @@ pub struct Files {
     /// The `watch` requests in force (see `poll_watches`): each watched
     /// file's modification time and size.
     watches: fs_check::Watches<(Option<SystemTime>, u64)>,
+    /// Where the files the player picked are (`copy` of an `open-file` `"as"
+    /// "file"` handle): the platform's, crates/gay-http `HttpHooks::picked`.
+    pub picked: Option<crate::http::Picked>,
 }
 
 type Stamp = fs_check::Stamp<(Option<SystemTime>, u64)>;
@@ -103,7 +106,7 @@ pub trait EditorFs: Sync + std::fmt::Debug {
 
 impl Files {
     pub fn new(root: &Path, access: Access) -> Files {
-        Files { root: root.to_path_buf(), access, user: None, root_read_only: false, editor: None, watches: Default::default() }
+        Files { root: root.to_path_buf(), access, user: None, root_read_only: false, editor: None, watches: Default::default(), picked: None }
     }
 
     /// The same, with `user://` paths in `user`.
@@ -314,7 +317,7 @@ impl Files {
                     return Err(clash.clone());
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                let bytes = crate::http::picked_bytes(file).map_err(|e| format!("copy: {e}"))?.0;
+                let bytes = crate::http::picked_bytes(self.picked, file).map_err(|e| format!("copy: {e}"))?.0;
                 #[cfg(target_arch = "wasm32")]
                 let bytes: Vec<u8> = return Err(format!("copy: the page copies picked files (web/fs.js), not {file}"));
                 if let Some(up) = at.parent() {
@@ -867,7 +870,7 @@ mod tests {
         fn picked(handle: &str) -> Option<PathBuf> {
             (handle == "file-1-beep").then(|| std::env::temp_dir().join(format!("gay-files-picked-{}.wav", std::process::id())))
         }
-        let _ = crate::http::PICKED.set(picked);
+        f.picked = Some(picked);
         let handle = "file-1-beep";
         let outside = picked(handle).unwrap();
         std::fs::write(&outside, [82u8, 73, 70, 70, 1]).unwrap();

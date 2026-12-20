@@ -86,10 +86,6 @@ pub(crate) use app::*;
 
 fn main() -> Result<()> {
     // A game a launcher started ends with it (src/launch.rs).
-    let _ = http::PACK_CHECK.set(runtime_packs::check);
-    let _ = http::GAME_PACK.set(runtime_packs::keep_game);
-    let _ = http::GAME_KEPT.set(runtime_packs::kept_answer);
-    let _ = http::PICKED.set(file_dialogs::picked);
     // Every command that compiles the prelude (load, lint, LSP, doc) skips it.
     game::register_precompiled_prelude();
     // A script's arguments are its own: nothing here reads them.
@@ -165,7 +161,7 @@ fn main() -> Result<()> {
     }
     let args = parse_args()?;
     game::set_mode(&args.cmd);
-    http::set_server_overrides(args.servers.clone());
+    game::set_server_overrides(args.servers.clone());
     // A recording plays back in the languages it was made in, since `tr`
     // text can reach the state. shot, movie, test and dump stay on the game's
     // default-locale unless told, so their output doesn't depend on the
