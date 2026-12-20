@@ -171,7 +171,7 @@ struct Child_ {
     /// Each update's times since the profiler was turned on (crates/gay-ys-host/src/frames.rs).
     frames: crate::frames::FrameHistory,
     /// The in-memory files an open or restart gave, laid over the folder.
-    files: Overlay<crate::platform::Native>,
+    files: Overlay<crate::os::Desktop>,
     /// How long one update may run (ms), as the open effect said.
     time_limit: f64,
     /// The files in memory, as the last open or restart gave them.
@@ -210,7 +210,7 @@ fn time_limit_of(e: &Value) -> Option<f64> {
 impl Child_ {
     fn new(dir: PathBuf, seed: u64, mute: bool) -> Child_ {
         let audio = if mute { crate::audio::Audio::silent() } else { crate::audio::Audio::open(dir.join("assets")) };
-        let files = Overlay::new(crate::platform::Native, &dir);
+        let files = Overlay::new(crate::os::Desktop, &dir);
         Child_ {
             files,
             time_limit: TIME_LIMIT_MS,

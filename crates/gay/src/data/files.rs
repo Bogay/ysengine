@@ -22,7 +22,7 @@
 //!   replaces it; `paths` [] stops it.
 //! - `save-as` `name` with `text`, `yaml` or `json`, `offer` path, and
 //!   `open-file` `accept` `as`: ask the player for a file of their own
-//!   (src/desktop/dialogs.rs, which `Game::answer_fs` hands them to); answered in a
+//!   (src/dialogs.rs, which `Game::answer_fs` hands them to); answered in a
 //!   later input
 //! - any failure → `{"error" "message"}`
 //!
@@ -213,7 +213,7 @@ impl Files {
 
     /// What a `save-as`, `offer` or `open-file` asks the player for, with
     /// an offered file's bytes read now. The game opens the dialog
-    /// (src/desktop/dialogs.rs); only a live run may (`Access::Write`).
+    /// (src/dialogs.rs); only a live run may (`Access::Write`).
     pub fn dialog_job(&self, r: &Value, canvases: &mut CanvasPng<'_>) -> Result<crate::dialogs::Job, String> {
         let req = fs_check::check(r, &self.rules())?;
         if self.access == Access::Read {
@@ -851,10 +851,10 @@ mod tests {
         assert_eq!(a["none"], json!({"error": "copy nope.png: not found"}));
         assert!(a["dir"]["error"].as_str().is_some_and(|e| e.contains("not a file")), "{}", a["dir"]);
         // copy of a picked file (open-file "as" "file"): its bytes, by its handle.
-        let _ = crate::http::PICKED.set(crate::dialogs::picked);
+        let _ = crate::http::PICKED.set(crate::file_dialogs::picked);
         let outside = std::env::temp_dir().join(format!("gay-files-picked-{}.wav", std::process::id()));
         std::fs::write(&outside, [82u8, 73, 70, 70, 1]).unwrap();
-        let handle = crate::dialogs::pick(&outside);
+        let handle = crate::file_dialogs::pick(&outside);
         let a = ask(&mut f, json!([
             {"fs": "copy", "id": "p", "file": handle, "to": "assets/beep.wav"},
             {"fs": "copy", "id": "p2", "file": handle, "to": "assets/beep.wav"},

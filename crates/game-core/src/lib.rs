@@ -10,13 +10,11 @@
 #![allow(dead_code, unused_imports)]
 
 use gay_render::atlas;
-#[path = "../../gay/src/desktop/audio.rs"]
-mod audio;
 use gay_formats::audio_rules;
 #[path = "../../gay/src/capabilities.rs"]
 mod capabilities;
 use gay_formats::config_keys;
-#[path = "../../gay/src/desktop/dialogs.rs"]
+#[path = "../../gay/src/dialogs.rs"]
 mod dialogs;
 use gay_render::draw;
 #[path = "../../gay/src/data/files.rs"]
@@ -36,7 +34,7 @@ use gay_formats::load_media;
 mod memprof;
 use gay_render::mesh;
 use gay_render::node;
-#[path = "../../gay/src/desktop/notify/mod.rs"]
+#[path = "../../gay/src/notify.rs"]
 mod notify;
 use gay_formats::pack_exports;
 #[path = "../../gay/src/packages/pack_override.rs"]

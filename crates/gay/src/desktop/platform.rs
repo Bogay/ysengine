@@ -17,7 +17,9 @@
 //!
 //! What stays outside the core: the window, audio, online play and hosted
 //! games. The core hands those out as effects, and the shell (main.rs,
-//! host.rs; in the browser, the page) carries them out.
+//! host.rs; in the browser, the page) carries them out. The system's
+//! notifications and file dialogs are the platform's too, but [`Native`]
+//! has none: the shell's `Desktop` (src/desktop/os.rs) adds them.
 
 use serde_json::Value;
 use std::io;
@@ -72,6 +74,22 @@ pub trait Platform: Disk {
     /// writes its own folder; a platform that keeps slots elsewhere (the
     /// browser's storage) writes them here.
     fn saved(&self, _slot: &str, _data: Option<&Value>) {}
+
+    /// The system's notifications, for the `notify` effect (src/notify.rs).
+    /// None (the default): this platform has none, and `ask` answers
+    /// `allowed: false`.
+    fn notifier(&self) -> Option<Box<dyn crate::notify::Notifier>> {
+        None
+    }
+
+    /// Ask the player for a file of their own (`fs` `save-as`, `offer`,
+    /// `open-file`; src/dialogs.rs), carry `job` out on it and hand `done`
+    /// the answer once they chose. The default has no dialogs and answers
+    /// at once with an error.
+    fn dialog(&self, job: crate::dialogs::Job, done: crate::dialogs::Done) {
+        let _ = job;
+        done(serde_json::json!({ "error": "file dialogs aren't supported here" }));
+    }
 }
 
 /// The desktop: files, the clock and threads of the machine the engine runs on.
@@ -256,6 +274,14 @@ impl<P: Platform> Platform for Overlay<P> {
 
     fn saved(&self, slot: &str, data: Option<&Value>) {
         self.inner.saved(slot, data)
+    }
+
+    fn notifier(&self) -> Option<Box<dyn crate::notify::Notifier>> {
+        self.inner.notifier()
+    }
+
+    fn dialog(&self, job: crate::dialogs::Job, done: crate::dialogs::Done) {
+        self.inner.dialog(job, done)
     }
 }
 

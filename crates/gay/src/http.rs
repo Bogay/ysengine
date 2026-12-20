@@ -202,7 +202,7 @@ pub struct Request {
 /// A POST body from files the player picked with `fs` `open-file` `"as"
 /// "file"`, named by the handle its answer gave (`"file-1-…"`). The bytes
 /// never pass through the game: the platform reads them as the request
-/// leaves (natively src/desktop/dialogs.rs `picked`, in the browser web/picked.js).
+/// leaves (natively src/desktop/file_dialogs.rs `picked`, in the browser web/picked.js).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Upload {
     /// `"file" handle`: the file is the whole body, sent as `kind` (the
@@ -787,7 +787,7 @@ pub fn guess_type(name: &str) -> &'static str {
     }
 }
 
-/// Where a picked file is, by its handle (src/desktop/dialogs.rs `picked`, set by
+/// Where a picked file is, by its handle (src/desktop/file_dialogs.rs `picked`, set by
 /// the desktop binary). Unset, uploads fail.
 pub static PICKED: std::sync::OnceLock<fn(&str) -> Option<std::path::PathBuf>> = std::sync::OnceLock::new();
 
@@ -1530,12 +1530,12 @@ mod tests {
     #[test]
     #[cfg(not(server_core))]
     fn a_live_upload_sends_the_picked_file() {
-        let _ = PICKED.set(crate::dialogs::picked);
+        let _ = PICKED.set(crate::file_dialogs::picked);
         let dir = std::env::temp_dir().join(format!("gay-upload-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let at = dir.join("cat.png");
         std::fs::write(&at, [0x89, b'P', b'N', b'G', 0, 1, 2]).unwrap();
-        let handle = crate::dialogs::pick(&at);
+        let handle = crate::file_dialogs::pick(&at);
         let (port, server) = serve_once("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"id\": 42 }");
         let mut h = Http { live: true, ..Http::default() };
         let host = format!("127.0.0.1:{port}");

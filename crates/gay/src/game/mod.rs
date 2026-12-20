@@ -88,7 +88,7 @@ pub const MAX_ROLLBACK_WINDOW: u64 = 60;
 pub struct Config {
     pub title: String,
     /// The system's name for the game (`app-id`, or one made from the
-    /// title): its notifications' sender on Windows (src/desktop/notify/).
+    /// title): its notifications' sender on Windows (src/notify.rs).
     pub app_id: String,
     /// `id`: the game's full name, `<domain>/<name>` (a game package's
     /// signer and name to launchers; docs/sharing.md, "Game packages").
@@ -571,12 +571,12 @@ pub struct Game {
     /// only when `sources.mode` is live (an interactive run), answered in a
     /// later input as input.sources.
     pub sources: crate::plugin_sources::Sources,
-    /// The game's `notify` effects (src/desktop/notify/): system notifications,
+    /// The game's `notify` effects (src/notify.rs): system notifications,
     /// shown only when `notify.mode` is live; `ask` is answered in a later
     /// input as input.notify.
     pub notify: crate::notify::Notify,
     /// The save and open dialogs of `fs` `save-as`, `offer` and `open-file`
-    /// (src/desktop/dialogs.rs), whose answers come in a later input's fs.
+    /// (src/dialogs.rs), whose answers come in a later input's fs.
     dialogs: crate::dialogs::Dialogs,
     /// An interactive run with no data folder: its secrets last until the
     /// game closes (said once, at the first `secret` effect).
