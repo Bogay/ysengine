@@ -11,7 +11,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 - **hex: movement ranges with costs and a stop rule (#754).** The hex package (now 1.1) has
   `hex-reach(center budget opts)`: every hex a walk can end on with `budget` move points, as
-  `{hex [cost from]}`, with a `"cost"` function per hex entered (`nil` blocks it) and a `"stop"`
+  `{hex [cost from]}`, with a `"cost"` function per hex entered (above 0; `nil` blocks it) and a `"stop"`
   function for hexes a walk may enter but not leave, such as next to an enemy (a zone of control).
   `hex-reach-path(reach to)` gives the way there, start first. Ties break the same way every time.
 - **An error from a replaced prelude function names your definition.** When a game defines a

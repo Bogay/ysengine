@@ -220,10 +220,11 @@ defn hex-impl-trace(came goal):
 # {hex [cost from]} with every hex it can reach, center included as
 # [0 nil]. cost is the cheapest total to get there and from is the hex the
 # walk came from (hex-reach-path follows them back). Options: "cost" (a
-# function of the hex being entered: its cost, or nil to block it; default
-# 1 for every hex; keep costs at 1 or more) and "stop" (a function of the
-# hex: true where a walk may end but not go on, such as next to an enemy;
-# center never stops). Dijkstra, with ties broken the same way every time.
+# function of the hex being entered: its cost, above 0 (fractions are
+# fine), or nil to block it; default 1 for every hex) and "stop" (a
+# function of the hex: true where a walk may end but not go on, such as
+# next to an enemy; center never stops). Dijkstra, with ties broken the
+# same way every time.
 #   hex-reach(u.hex 5 {"cost" \(terrain-cost(g _)) "stop" \(next-to-enemy?(g _))})
 defn hex-reach:
   (center budget): hex-reach(center budget hash-map())
@@ -244,8 +245,10 @@ defn hex-impl-reach(start budget cost stop?):
           (let [r (reduce
                     (fn [acc v]
                       (let [c (cost v)]
-                        (if (nil? c)
-                          acc
+                        (cond
+                          (nil? c) acc
+                          (not (pos? c)) (throw (ex-info (str "hex-reach's \"cost\" gave " (pr-str c) " for " (pr-str v) "; a cost is above 0, or nil to block the hex") (hash-map)))
+                          :else
                           (let [cv (+ cu c) old (get (acc 1) v)]
                             (if (or (> cv budget) (and old (>= cv (old 0))))
                               acc
