@@ -691,6 +691,7 @@ defn scene-impl-check-player(file anims e):
       (contains?(a "speed") && not(number?(get(a "speed")))): "anim speed must be a number"
       (contains?(a "paused") && not(boolean?(get(a "paused")))): "anim paused must be true or false"
       (contains?(a "clip") && not(string?(get(a "clip")))): "anim clip must be the name of a clip in animations/"
+      (contains?(a "layers") && not(sequential?(get(a "layers")) && every?(scene-impl-layer-ok? get(a "layers")))): "anim layers must be a list of [clip, time, weight] or [clip, time, weight, loop]"
       else: nil
   when bad:
     throw: ex-info(str(where " has a wrong anim (" bad ")") {})
@@ -1429,7 +1430,7 @@ defn scene-impl-look-draws(s clips e):
 # effect store (vfx-impl-of) effect looks draw from; without one they draw
 # nothing.
 defn scene-impl-world-draws(clips p v=nil):
-  looks0 =: map(partial(scene-impl-anim-look clips p) scene-impl-looks(p))
+  looks0 =: mapcat(partial(scene-impl-anim-looks clips p) scene-impl-looks(p))
   looks =: if(contains?(p "bone-kids") scene-impl-attach-kids(clips p v looks0) looks0)
   px =: get(p "parallax-from-parent")
   pl =: if(some?(px) \(assoc(_1 "parallax" px)) identity)
@@ -1453,6 +1454,7 @@ defn scene-impl-attach-kids(clips p v looks):
   assoc: vec(looks) i assoc(lk "attach" attach)
 
 # ---- players: entity "anim" {"clip" name "t" seconds "speed" k "paused" b}
+# A player may hold "layers" instead: see 47-scene-layers.ys.
 
 defn scene-impl-player(e):
   a =: get(e "anim")
@@ -1476,8 +1478,7 @@ defn scene-impl-timeline(clips e):
 defn scene-impl-posed(s clips e):
   pose =: scene-impl-pose(s e)
   placed =: if(phys-body(s get(e "id")) assoc(e "pos" pose.0 "rot" pose.1) e)
-  tl =: scene-impl-timeline(clips e)
-  own =: if(tl tl-apply(placed tl get(scene-impl-player(e) "t" 0)) placed)
+  own =: scene-impl-own-pose(clips e placed)
   if get(e "parent"): scene-impl-targeted(s clips e own) own
 
 # ---- timeline targets: a track with "target": id in a clip played on an
@@ -1492,9 +1493,11 @@ defn scene-impl-targeted(s clips e posed):
   reduce _ posed reverse(steps):
     fn(acc step):
       a =: step.0
+      ls =: scene-impl-layers(scene-impl-player(a))
       tl =: scene-impl-timeline(clips a)
-      if (tl && tl-targets?(tl)):
-        then: tl-apply-target(acc tl get(scene-impl-player(a) "t" 0) step.1)
+      cond:
+        ls: tl-mix-target(acc ls clips step.1)
+        (tl && tl-targets?(tl)): tl-apply-target(acc tl get(scene-impl-player(a) "t" 0) step.1)
         else: acc
 
 # The names id answers to in the clip of the first of above (its ancestor
@@ -1525,8 +1528,9 @@ defn scene-impl-animate-one(clips lengths dt acc id):
   ents evs =: acc
   e =: get(ents id)
   player =: scene-impl-player(e)
-  if get(player "paused" false):
-    then: acc
+  cond:
+    get(player "paused" false): acc
+    scene-impl-layers(player): vector(assoc-in(ents [id "anim"] scene-impl-step-vfx-t(e player dt)) evs)
     else:
       name =: scene-impl-player-clip(player) || scene-impl-look-clip(e)
       t0 =: get(player "t")
@@ -1535,8 +1539,13 @@ defn scene-impl-animate-one(clips lengths dt acc id):
       # A timeline clip on the player keeps its own events (and its end).
       fired =: if((mesh && not(contains?(clips name))) scene-impl-mesh-end(id mesh t0 t1) scene-impl-step-events(id name get(clips name) t0 t1))
       player =: assoc(player "t" t1)
-      player =: if(some(vfx-look? scene-impl-looks(e)) assoc(player "vfx-t" (get(player "vfx-t" 0) + (dt * get(player "speed" 1)))) player)
-      =>: vector(assoc-in(ents [id "anim"] player) into(evs fired))
+      =>: vector(assoc-in(ents [id "anim"] scene-impl-step-vfx-t(e player dt)) into(evs fired))
+
+# The player with "vfx-t", the time of the entity's effect looks, moved on.
+defn scene-impl-step-vfx-t(e player dt):
+  if some(vfx-look? scene-impl-looks(e)):
+    assoc(player "vfx-t" (get(player "vfx-t" 0) + (dt * get(player "speed" 1))))
+    player
 
 # [clip seconds] for an entity whose mesh look plays a glTF clip once
 # ("loop": false) when the clip's length is known (scene-take-picks keeps
@@ -1566,16 +1575,21 @@ defn scene-impl-step-events(id name clip t0 t1):
   vec: concat(tagged end)
 
 defn scene-impl-animated?(e):
-  some?(scene-impl-player-clip(scene-impl-player(e))) || boolean(some(\((map?(_) && some?(get(_ "anim"))) || vfx-look?(_)) scene-impl-looks(e)))
+  some?(scene-impl-player-clip(scene-impl-player(e))) || some?(scene-impl-layers(scene-impl-player(e))) || boolean(some(\((map?(_) && some?(get(_ "anim"))) || vfx-look?(_)) scene-impl-looks(e)))
 
 # An animated look as the sprite it shows now: the clip's frame as its
 # region, the clip's sheet when the look names no sprite. A player playing
 # a frame clip replaces the look's clip; one playing a timeline doesn't.
 # A mesh look plays a clip of its glTF file instead (scene-impl-mesh-anim).
-defn scene-impl-anim-look(clips e look):
+# A player's frame-clip layers replace an animated look's clip in the same
+# way: the heaviest one's frame shows, or with "dissolve": true the two
+# heaviest, the heavier on top, each with its share of their weight as
+# alpha. So this gives a list of looks.
+defn scene-impl-anim-looks(clips e look):
   cond:
-    (map?(look) && some?(get(look "mesh"))): scene-impl-mesh-anim(clips e look)
-    else: scene-impl-sprite-anim(clips e look)
+    (map?(look) && some?(get(look "mesh"))): vector(scene-impl-mesh-anim(clips e look))
+    (map?(look) && some?(get(look "anim"))): scene-impl-sprite-looks(clips e look)
+    else: vector(look)
 
 defn scene-impl-sprite-anim(clips e look):
   if (map?(look) && some?(get(look "anim"))):
@@ -1586,10 +1600,7 @@ defn scene-impl-sprite-anim(clips e look):
       clip =: anim-clip(clips frame-name)
       when tl-clip?(clip):
         throw: ex-info(str("entity " pr-str(get(e "id")) " has a look that plays timeline clip " pr-str(frame-name) "; a look's anim takes frame clips") {})
-      sheet =: get(look "sprite") || get(clip "sheet")
-      when-not sheet:
-        throw: ex-info(str("entity " pr-str(get(e "id")) " plays a clip with no sheet; give the look a sprite or the clip a sheet") {})
-      =>: merge(dissoc(look "anim") hash-map("sprite" sheet "region" anim-frame(clip get(player "t" 0))))
+      =>: scene-impl-frame-of(e look clip get(player "t" 0))
     else: look
 
 # ---- mesh looks: {mesh: robot, anim: Idle, fade: 0.2} play the glTF file's clips
@@ -1604,21 +1615,15 @@ defn scene-impl-mesh-clip(clips e look):
 # "time" the entity's player time. With "fade": seconds, a clip switched to
 # by scene-anim-play blends in from the one before (the player's "from")
 # over that time. An "anim" that is a blend list goes to the engine as it is.
+# A player with layers draws their glTF clips (names not in animations/)
+# as the blend list, at most the 8 heaviest.
 defn scene-impl-mesh-anim(clips e look):
   name =: scene-impl-mesh-clip(clips e look)
   base =: dissoc(look "fade")
-  if string?(name):
-    then:
-      player =: scene-impl-player(e)
-      t =: get(player "t" 0)
-      fade =: get(look "fade" 0)
-      from =: get(player "from")
-      if (map?(from) && number?(fade) && (fade > 0) && (t < fade)):
-        then:
-          w =: t / fade
-          old =: vector(get(from "clip") (get(from "t" 0) + t) (1 - w))
-          assoc: dissoc(base "time") "anim" vector(old vector(name t w))
-        else: assoc(base "anim" name "time" t)
+  ls =: scene-impl-mesh-layers(clips e look name)
+  cond:
+    ls: assoc(dissoc(base "time") "anim" ls)
+    string?(name): assoc(base "anim" name "time" get(scene-impl-player(e) "t" 0))
     else: base
 
 # The player for a switch to clip name: fresh, and, for an entity with a

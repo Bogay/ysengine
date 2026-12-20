@@ -184,8 +184,9 @@ makes or changes one and writes it ([editor](editor.md#commands-for-agents-and-s
 
 ## Not yet
 
-- No blending between clips, and one clip per entity at a time.
-- No skeletal animation.
+- No rules for when to switch clips: the game decides (an animation graph package is planned).
+  Clips do mix by weight once something gives the weights: `tl-mix` and players with `layers`
+  ([timeline](prelude/timeline.md#mixing-clips), [scene](prelude/scene.md)).
 - Clips don't move physics bodies: animating `pos` of an entity with a body
   moves only its look.
 - The camera and tilemap layers can't be animated.
