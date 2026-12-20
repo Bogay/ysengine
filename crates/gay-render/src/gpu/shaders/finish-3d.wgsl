@@ -19,6 +19,16 @@ fn ys_sunlit(world: vec3<f32>, n: vec3<f32>) -> f32 {
     return mix(sum / 9.0, 1.0, smoothstep(0.85, 1.0, edge));
 }
 
+// The ambient light on a surface facing `n`: the light3d's `ambient`, or
+// with `ambient: sky` the sky's colour that way, blurred (an image's mip
+// level 16 x 8 or so).
+fn ys_ambient_at(n: vec3<f32>) -> vec3<f32> {
+    if (u.sky_bottom.w > 0.0) {
+        return ys_sky(n, max(u.sky_info.y - 5.0, 0.0)) * u.sky_bottom.w;
+    }
+    return u.ambient.rgb;
+}
+
 // Light, cut out and fog the surface colour `c` (vertex colour times tint
 // times texture, or what a shader made of them).
 fn ys_finish3(i: VOut, c: vec4<f32>) -> vec4<f32> {
@@ -26,13 +36,7 @@ fn ys_finish3(i: VOut, c: vec4<f32>) -> vec4<f32> {
     if (u.fog_range.w > 0.5 && i.world.y > u.fog_range.z) { discard; }
     let n = normalize(i.normal);
     let facing = max(dot(n, -u.sun_dir.xyz), 0.0);
-    // `ambient: sky`: the sky's colour the way the surface faces, blurred
-    // (an image's mip level 16 x 8 or so).
-    var ambient = u.ambient.rgb;
-    if (u.sky_bottom.w > 0.0) {
-        ambient = ys_sky(n, max(u.sky_info.y - 5.0, 0.0)) * u.sky_bottom.w;
-    }
-    var lit = ambient + u.sun_color.rgb * facing * select(1.0, ys_sunlit(i.world, n), facing > 0.0);
+    var lit = ys_ambient_at(n) + u.sun_color.rgb * facing * select(1.0, ys_sunlit(i.world, n), facing > 0.0);
     if (u.sun_dir.w > 0.5) {
         // An editor's full bright (draw::View3d): a grey for each way a face
         // turns (up lightest, then x, z, down), so a box's sides differ, and

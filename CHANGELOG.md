@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Mesh shaders read the sun (#922, toon gap 4).** A `defshader` on meshes reads `sun-dir` (the
+  way to the sun), `sun-color`, `ambient` and `sunlit` (1 in the sun, 0 in shadow), so a toon
+  shader lights an `unlit` mesh itself and still takes shadows. An `unlit` mesh whose shader
+  reads them casts the sun's shadow. `sun-dir` and `sun-color` also work in a vertex part.
+
 - **Mesh cull and vertex inputs (#922, toon gap 3).** `cull: back | front` on `mesh` and `meshes`
   leaves faces out (both sides are still drawn by default; a mirroring scale keeps the same
   faces). A `defshader-vertex` part now reads its vertex's `world-normal`, `color` and `uv`. Together

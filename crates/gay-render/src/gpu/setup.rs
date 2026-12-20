@@ -278,6 +278,7 @@ impl Gpu {
             depth_copy: None,
             depth_copy_pipe: None,
             depth_shaders: Default::default(),
+            sun_shaders: Default::default(),
             builtin: Vec::new(),
             bloom_targets: Vec::new(),
             bloom_sizes: Vec::new(),

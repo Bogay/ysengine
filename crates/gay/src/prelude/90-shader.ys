@@ -6,7 +6,9 @@
 # scope: xy (canvas pixel), time, size; in post passes depth(uv),
 # world-at(uv), screen-pos(p) and cam-pos. image("glow" uv) reads the
 # image of that name (a group drawn into it, a canvas or an asset; up to 4
-# names a shader) on 2D shapes and in post passes. Any other free name (here
+# names a shader) on 2D shapes, meshes and in post passes. On meshes also
+# world-pos, world-normal, view-dir, sun-dir, sun-color, ambient and sunlit.
+# Any other free name (here
 # `intensity`) is a parameter, set per draw command with params: {...}.
 # `name =: param(vec2)` or `param(vec3 8)` declares a vector or array one.
 # defshader-fn defines a helper that shaders call (inlined at each call);
@@ -26,6 +28,13 @@ sh-builtins =::
   world-pos: in.world
   world-normal: normalize(in.normal)
   view-dir: normalize(u.eye.xyz - in.world)
+  # The scene's light, on meshes only: the way to the sun (unit length),
+  # its colour, the ambient light the surface takes, and how much sun
+  # reaches the pixel past shadows (1 lit, 0 in shadow; 1 without them).
+  sun-dir: (-u.sun_dir.xyz)
+  sun-color: u.sun_color.rgb
+  ambient: ys_ambient_at(normalize(in.normal))
+  sunlit: ys_sunlit(in.world, normalize(in.normal))
   # In post passes: the camera of the 3D the post covers.
   cam-pos: u.cam_pos.xyz
 
@@ -473,7 +482,7 @@ defn sh-vertex-build(f typed):
     sh-fail: "a vertex part can't read images"
   body =: str(apply(str map(fn([l] str(l "\n")) get(st "stmts"))) "  return " ret ";\n")
   when re-find(/\bin\./ body):
-    sh-fail: "a vertex part can't read xy, world-pos or view-dir (they are the fragment's); it has its position, world-normal, color, uv, time, size, cam-pos and parameters"
+    sh-fail: "a vertex part can't read xy, world-pos, view-dir, ambient or sunlit (they are the fragment's); it has its position, world-normal, color, uv, sun-dir, sun-color, time, size, cam-pos and parameters"
   =>::
     wgsl:: body
     params:: sh-param-list(st)

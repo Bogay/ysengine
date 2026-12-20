@@ -454,11 +454,32 @@ A shader already written in GLSL (Shadertoy style) can be used as it is: see
 and `ribbon`. The shader's colour takes the place of the texture's (its `color` argument is
 the mesh's vertex colour times `color`, and `sample(uv)` reads its `texture`); the scene's
 light and fog then apply as usual, so add `unlit: true` for an emissive look and
-`blend: add` for a glow. Three more inputs exist on meshes only:
+`blend: add` for a glow. More inputs exist on meshes only:
 
 - `world-pos`: where the pixel is, in world units.
 - `world-normal`: which way the surface faces there (unit length).
 - `view-dir`: the way to the camera (unit length).
+- `sun-dir`: the way to the scene's sun (unit length: the opposite of the way `light3d`
+  says it shines), and `sun-color`, its colour (linear).
+- `ambient`: the ambient light on the surface (the `light3d`'s `ambient`, or the sky's with
+  `ambient: sky`).
+- `sunlit`: how much of the sun reaches the pixel past [sun shadows](3d.md#sun-shadows): 1
+  in the sun, 0 in shadow, softened between; 1 when the sun casts no shadows.
+
+These let a shader light the mesh its own way, as a toon shader does: draw it `unlit: true`
+and work out the light from them. An `unlit` mesh whose shader reads any of them still casts
+the sun's shadow (a plain `unlit` mesh casts none).
+
+```yaml
+# Two tones: lit or shaded, the line between them a little soft, and the
+# shadows of other things (and its own) falling on it as shade.
+defshader toon(uv color):
+  shade =: param(vec3)       # the shaded colour's tint, linear
+  n =: dot(world-normal sun-dir)
+  lit =: smoothstep(0 0.05 n) * sunlit
+  base =: sample(uv).rgb * color.rgb
+  =>: vec4((base * mix(shade (sun-color + ambient) lit)) 1)
+```
 
 ```yaml
 defshader rim(uv color):

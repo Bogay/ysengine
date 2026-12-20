@@ -280,6 +280,10 @@ pub struct Gpu {
     depth_copy_pipe: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
     /// The `defshader` shaders that read depth (`depth` or `world-at`).
     pub depth_shaders: std::collections::HashSet<u32>,
+    /// Shaders that read the scene's sun (`sun-dir`, `sunlit`, ...): an
+    /// `unlit` mesh drawn with one still casts the sun's shadow, since its
+    /// shader lights it.
+    sun_shaders: std::collections::HashSet<u32>,
     /// The 3D pipeline, made the first time a view draws a mesh.
     three: Option<Three>,
     /// Uploaded meshes, and the id (or why not) for each name asked for.
