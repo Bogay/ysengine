@@ -95,6 +95,22 @@ fn group_alpha_fades_the_group_as_one_layer() {
     near(img.get_pixel(4, 6).0, [0, 0, 255], "rotated, outside");
     // blend: add adds the faded layer.
     let g = json!({"group": [rect(0, 0, 8, 8, red)], "alpha": 0.5, "blend": "add"});
-    near(shot(&mut gpu, vec![bg, g]).get_pixel(2, 4).0, [half, 0, 255], "add");
+    near(shot(&mut gpu, vec![bg.clone(), g]).get_pixel(2, 4).0, [half, 0, 255], "add");
+
+    // (f) `into` ignores alpha, even 0: the image is made and drawn at full strength.
+    let into = json!({"group": [rect(0, 0, 8, 8, red)], "into": "img", "alpha": 0});
+    let img = shot(&mut gpu, vec![bg.clone(), into, json!({"sprite": "img", "x": 8, "y": 0})]);
+    near(img.get_pixel(2, 4).0, [0, 0, 255], "into draws nothing where it stands");
+    near(img.get_pixel(10, 4).0, [255, 0, 0], "into at alpha 0");
+
+    // (g) An unlit alpha group in a lit group keeps its light: the lit rect is lit.
+    let lamp = json!({"group": [{"light2d": [4, 4], "radius": 20}], "unlit": true, "alpha": 0.5});
+    let lit = json!({"group": [lamp, {"rect": [0, 0, 8, 8], "color": [1, 1, 1, 1]}], "ambient": "black"});
+    let img = shot(&mut gpu, vec![lit]);
+    assert!(img.get_pixel(4, 4).0[0] > 100, "lit by the lamp: {:?}", img.get_pixel(4, 4));
+
+    // (h) One plain shape fades the same as a layer would.
+    let g = json!({"group": [rect(0, 0, 8, 8, red)], "alpha": 0.5});
+    near(shot(&mut gpu, vec![bg, g]).get_pixel(2, 4).0, [half, 0, half], "one rect");
     let _ = std::fs::remove_dir_all(&dir);
 }

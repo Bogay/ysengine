@@ -1183,7 +1183,7 @@ fn group_alpha_is_a_layer() {
         let r = b.command(&cmd);
         (b.layers.len(), b.batches.iter().map(|x| (x.texture, x.verts.iter().map(|v| v.color[3]).collect::<Vec<_>>())).collect::<Vec<_>>(), r)
     };
-    let (layers, batches, r) = build(json!({"group": [rect], "alpha": 0.5}), true);
+    let (layers, batches, r) = build(json!({"group": [rect, rect], "alpha": 0.5}), true);
     assert!(r.is_ok());
     assert_eq!(layers, 1);
     assert_eq!(batches.len(), 1);
@@ -1201,7 +1201,7 @@ fn group_alpha_is_a_layer() {
         assert!(r.is_ok() && layers == 0 && batches.is_empty());
     }
     // Nested: the inner is a layer inside the outer's.
-    let (layers, batches, _) = build(json!({"group": [{"group": [rect], "alpha": 0.5}], "alpha": 0.5}), true);
+    let (layers, batches, _) = build(json!({"group": [{"group": [rect, rect], "alpha": 0.5}], "alpha": 0.5}), true);
     assert_eq!((layers, batches.len()), (2, 1));
     // With a post it is one layer, the alpha applied to its result.
     let (layers, batches, _) = build(json!({"group": [rect, {"post": "x"}], "alpha": 0.25}), true);
@@ -1230,4 +1230,105 @@ fn group_alpha_is_a_layer() {
     b.record_ids();
     b.command(&json!({"group": [{"rect": [0, 0, 4, 4], "id": "r"}], "alpha": 0})).unwrap();
     assert_eq!(b.take_ids((16, 8)).len(), 1);
+}
+
+/// Builds `cmd` as a logical-canvas view: (layers, batch alphas, 3D tint alphas, result).
+fn build_alpha(cmd: Value) -> (usize, Vec<f32>, Vec<f32>, Result<(), String>) {
+    let mut t = Cube;
+    let mut b = Builder::new(&mut t);
+    b.logical = Some((16, 8));
+    let r = b.command(&cmd);
+    let alphas = b.batches.iter().flat_map(|x| x.verts.iter().map(|v| v.color[3])).collect();
+    (b.layers.len(), alphas, b.scene.draws.iter().map(|d| d.tint[3]).collect(), r)
+}
+
+/// A group holding 3D of the outer scene (at any depth) isn't layered: a
+/// layer has no depth or sky of it. Its 3D tints carry the alpha instead.
+#[test]
+fn group_alpha_with_3d_is_not_layered() {
+    let ghost = json!({"mesh": "cube"});
+    let rect = json!({"rect": [0, 0, 4, 4], "color": [1, 0, 0, 1]});
+    let scene = |g: Value| vec![json!({"camera3d": [0, 0, 5], "sky": {"top": "red"}}), json!({"mesh": "cube"}), g];
+    for inner in [
+        json!({"group": [ghost, rect, rect], "alpha": 0.5}),
+        json!({"group": [rect, rect, {"group": [{"group": [ghost]}]}], "alpha": 0.5}),
+        json!({"group": [rect, rect, {"billboard": "cube", "pos": [0, 0, 0]}], "alpha": 0.5}),
+        json!({"group": [rect, rect, {"light3d": [0, -1, 0]}], "alpha": 0.5}),
+    ] {
+        let (layers, alphas, tints, r) = build_alpha(json!({"group": scene(inner.clone())}));
+        // (The test textures have no sprite for a billboard; that is no matter here.)
+        assert!(r.is_ok() || r.as_ref().is_err_and(|e| e.contains("no sprite")), "{inner}: {r:?}");
+        assert_eq!(layers, 0, "{inner}");
+        assert!(alphas.iter().all(|&a| a == 0.5), "{inner}: {alphas:?}");
+        assert!(!tints.is_empty());
+    }
+    // The mesh's tint is faded; the one outside the group is not.
+    let (layers, _, tints, _) = build_alpha(json!({"group": scene(json!({"group": [ghost], "alpha": 0.5}))}));
+    assert_eq!(layers, 0);
+    assert_eq!(tints.iter().filter(|&&a| a == 0.5).count(), 1, "{tints:?}");
+    assert!(tints.iter().any(|&a| a == 1.0));
+    // 3D inside a `canvas` or an `into` group has a scene of its own: still a layer.
+    let canvas = json!({"canvas": "c", "size": [4, 4], "draw": [ghost]});
+    let (layers, ..) = build_alpha(json!({"group": [canvas, rect, rect], "alpha": 0.5}));
+    assert_eq!(layers, 1);
+    let into = json!({"group": [ghost], "into": "img"});
+    let (layers, ..) = build_alpha(json!({"group": [into, rect, rect], "alpha": 0.5}));
+    assert_eq!(layers, 2, "the into group's own image, and the faded layer");
+}
+
+/// A group of one plain rect or circle fades its colour; anything with more
+/// to overlap (a shader, two shapes) is a layer.
+#[test]
+fn group_alpha_of_one_plain_shape_fades_the_colour() {
+    for shape in [json!({"rect": [0, 0, 4, 4]}), json!({"circle": [4, 4, 3]})] {
+        let (layers, alphas, ..) = build_alpha(json!({"group": [shape], "alpha": 0.5}));
+        assert_eq!(layers, 0);
+        assert!(!alphas.is_empty() && alphas.iter().all(|&a| a == 0.5), "{alphas:?}");
+    }
+    let (layers, ..) = build_alpha(json!({"group": [{"rect": [0, 0, 4, 4], "fill": false}], "alpha": 0.5}));
+    assert_eq!(layers, 1);
+    let (layers, ..) = build_alpha(json!({"group": [{"rect": [0, 0, 4, 4], "shader": "x"}], "alpha": 0.5}));
+    assert_eq!(layers, 1);
+    let (layers, ..) = build_alpha(json!({"group": [{"text": "hi", "outline": 1}], "alpha": 0.5}));
+    assert_eq!(layers, 1);
+}
+
+/// `into` ignores `alpha`, even 0 or a bad value; a hidden group still reports
+/// its broken keys.
+#[test]
+fn group_alpha_with_into_and_errors() {
+    let rect = json!({"rect": [0, 0, 4, 4]});
+    for a in [json!(0), json!(0.5), json!("bad")] {
+        let (layers, _, _, r) = build_alpha(json!({"group": [rect], "into": "img", "alpha": a}));
+        assert!(r.is_ok(), "{a}: {r:?}");
+        assert_eq!(layers, 1, "{a}: the image is made");
+    }
+    for bad in [json!({"blend": "nope"}), json!({"ambient": "nope"}), json!({"sky": 3}), json!({"into": 5})] {
+        let mut cmd = json!({"group": [rect], "alpha": 0});
+        cmd.as_object_mut().unwrap().extend(bad.as_object().unwrap().clone());
+        let (layers, alphas, _, r) = build_alpha(cmd.clone());
+        assert!(r.is_err(), "{cmd}");
+        assert_eq!(layers, 0);
+        assert!(alphas.is_empty());
+    }
+    // A hidden group still draws nothing, and leaves the state as it was.
+    let (layers, alphas, _, r) = build_alpha(json!({"group": [{"group": [rect, rect], "alpha": 0, "x": 5, "ambient": "black"}, rect]}));
+    assert!(r.is_ok() && layers == 0);
+    assert_eq!(alphas.len(), 6, "only the plain rect after it");
+}
+
+/// An `unlit` alpha group inside a lit group isn't layered: its lights and
+/// occluders still belong to the lit group.
+#[test]
+fn group_alpha_unlit_in_a_lit_group_keeps_its_lights() {
+    let inner = json!({"group": [{"circle": [4, 4, 3], "occluder": true}, {"light2d": [4, 4]}, {"rect": [0, 0, 2, 2]}], "unlit": true, "alpha": 0.5});
+    let mut t = NoTex;
+    let mut b = Builder::new(&mut t);
+    b.logical = Some((16, 8));
+    let r = b.command(&json!({"group": [inner], "ambient": "black"}));
+    assert!(r.is_ok(), "{r:?}");
+    assert_eq!(b.layers.len(), 0);
+    assert_eq!(b.lights.len(), 1);
+    assert_eq!(b.lights[0].lights.len(), 1, "the light is drawn");
+    assert!(!b.lights[0].edges.is_empty(), "the occluder casts");
 }

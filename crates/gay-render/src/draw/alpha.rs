@@ -15,6 +15,32 @@ pub fn group_alpha<'v, N: Node<'v>>(cmd: N) -> Result<f32, String> {
     }
 }
 
+/// Whether `cmds` hold 3D commands of the scene they are drawn in, anywhere
+/// inside (nested groups too), not inside a `canvas` or an `into` group: those
+/// have scenes of their own. A faded layer has no depth or sky of this scene.
+pub fn holds_3d<'v, N: Node<'v>>(cmds: &[N]) -> bool {
+    cmds.iter().any(|c| {
+        if ["camera3d", "light3d", "mesh", "meshes", "billboard", "billboards", "ribbon"].iter().any(|k| c.get(k).is_some()) {
+            return true;
+        }
+        if c.get("canvas").is_some() || c.get("into").is_some_and(|v| !v.is_null()) {
+            return false;
+        }
+        c.get("group").and_then(|g| g.items()).is_some_and(|cs| holds_3d(&cs.collect::<Vec<_>>()))
+    })
+}
+
+/// A group of one plain `rect` or `circle` (no shader, outline, shadow, or
+/// `fill`/`line` stroke): one shape can't overlap itself, so fading its colour
+/// is the same picture as fading a layer.
+pub fn is_one_plain_shape<'v, N: Node<'v>>(cmds: &[N]) -> bool {
+    let [c] = cmds else { return false };
+    (c.get("rect").is_some() || c.get("circle").is_some())
+        && ["shader", "outline", "shadow", "fill", "line", "post", "normal", "group", "light2d", "canvas", "particles", "viewport"]
+            .iter()
+            .all(|k| c.get(k).is_none())
+}
+
 /// How much a builder held when a group began: what its `alpha` reaches
 /// when it is drawn in place.
 pub struct FadeMark {

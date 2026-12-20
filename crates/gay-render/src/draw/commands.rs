@@ -53,12 +53,6 @@ impl<'a> Builder<'a> {
             let Some(children) = g.items() else { return Err("group needs a list of commands".into()) };
             let children = y_sorted(cmd, children)?;
             let own = self.group_clip(cmd)?;
-            let alpha = group_alpha(cmd)?;
-            if alpha <= 0.0 && self.ids.is_none() {
-                // Fully see-through: nothing of it is drawn. Picking still
-                // walks it, so its `id` hit areas stay (as a hidden shape's do).
-                return Ok(());
-            }
             // A group's blend is its children's, unless they name their own.
             let blend = Blend::of(cmd)?;
             let ambient = match cmd.get("ambient").filter(|a| !a.is_null()) {
@@ -99,17 +93,28 @@ impl<'a> Builder<'a> {
                 None => None,
                 Some(v) => Some(into_target(v)?),
             };
+            // An `into` group ignores `alpha` (even a bad one).
+            let alpha = if into.is_some() { 1.0 } else { group_alpha(cmd)? };
+            // Fully see-through: nothing of it is drawn. Picking still walks it,
+            // so its `id` hit areas stay (as a hidden shape's do).
+            let hidden = alpha <= 0.0 && self.ids.is_none();
             // Picking and hosted games draw it in place (their posts don't run).
-            // A group with `alpha` below 1 is one too, except in a lit group (its
-            // lights don't reach into a layer).
+            // A group with `alpha` below 1 is one too, unless a frame of its own
+            // would be wrong: inside a lit group (its lights don't reach into a
+            // layer), holding 3D of this scene (the layer has no depth or sky of
+            // it), or a single plain shape (nothing to overlap).
             let can_layer = self.logical.is_some() && self.ids.is_none() && self.scope.is_empty();
             let fading = alpha < 1.0 && self.ids.is_none() && into.is_none();
+            let lit_here = self.lit.is_some() || self.light_set.is_some();
             let layered = can_layer
-                && (g.items().is_some_and(|mut cs| cs.any(|c| c.get("post").is_some())) || (fading && self.lit.is_none()));
+                && (g.items().is_some_and(|mut cs| cs.any(|c| c.get("post").is_some()))
+                    || (fading && !lit_here && !holds_3d(&children) && !is_one_plain_shape(&children)));
             // No layers here (or a lit group): the alpha goes into the colours.
-            let mark = (fading && !layered).then(|| self.fade_mark());
+            let mark = (fading && !layered && !hidden).then(|| self.fade_mark());
             let mut problem = Ok(());
-            if let Some((name, size)) = into {
+            if hidden {
+                // Nothing to draw.
+            } else if let Some((name, size)) = into {
                 // Drawn into an image, not here: nothing of it is on screen to pick.
                 if self.ids.is_none() {
                     problem = if self.logical.is_none() || !self.scope.is_empty() {

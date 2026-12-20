@@ -660,8 +660,8 @@ linear light, so a stack of dim adds is a little brighter than the same adds don
 A `group` may carry `alpha: 0.5` (a number from 0, clear, to 1, the default; a larger or smaller
 number is clamped, anything else is an error). The group is drawn into a frame of its own, as a
 group with a `post` is, and that frame is shown at the alpha: shapes inside don't show through
-each other, and shapes, text, sprites (tinted or not), outlines, shadows, shaders, nested groups,
-viewports and 3D all fade as one picture. Nested alphas multiply (`0.5` in `0.5` is `0.25`). How it
+each other, and shapes, text, sprites (tinted or not), outlines, shadows, shaders, nested groups
+and viewports all fade as one picture. (3D does not: see the fallback below.) Nested alphas multiply (`0.5` in `0.5` is `0.25`). How it
 meets the group's other keys:
 
 - `alpha: 1`, or none, draws in place, with no frame. `alpha: 0` (or less) draws nothing and skips
@@ -670,11 +670,20 @@ meets the group's other keys:
 - `x`, `y`, `scale`, `rot` and `origin` move what is inside, as always. `clip` cuts the faded
   frame. `blend: add` adds the faded frame instead of covering with it.
 - With a `post`, the posts run on the frame first, then the alpha applies.
-- With `into: name` the alpha is ignored: the image is drawn at full strength, and a command that
-  draws it can fade it with its own `color` alpha.
-- Where there is no frame to draw into (a hosted game's view, or a lit group, as lights don't reach
-  into a frame), the alpha is multiplied into the colours of what is inside instead, so shapes
-  that overlap do show through each other. GPU particles keep their own alpha.
+- With `into: name` the alpha is ignored altogether (even a bad one): the image is drawn at full
+  strength, and a command that draws it can fade it with its own `color` alpha.
+- Where a frame would be wrong or isn't there, the alpha is multiplied into the colours of what is
+  inside instead (the fallback), so shapes that overlap do show through each other. That is the
+  case in a hosted game's view; in or under a lit group (lights don't reach into a frame, and
+  `unlit: true` doesn't change that); in a group that holds `mesh`, `meshes`, `billboard`,
+  `billboards`, `ribbon`, `camera3d` or `light3d` of its own scene, at any depth in nested groups
+  (a frame has none of the scene's depth or sky; a `canvas` or an `into` group inside has a scene
+  of its own and doesn't count); and in a group of one plain `rect` or `circle` (no `shader`,
+  `fill` or `line`), where one shape has nothing to overlap. The fallback scales the alpha of
+  vertex colours and 3D tints: a `defshader` shape whose shader ignores `color` doesn't fade, and
+  GPU particles keep their own alpha.
+- Cost: each faded group in a frame is a full-canvas frame and a full-screen composite, so many
+  at once add up. To fade one shape, give it a `color` alpha instead; that costs nothing extra.
 
 Any command may also carry `id: "name"`. Drawing ignores it; the `pick` effect
 uses it to say what is under a point (see [pick](prelude/pick.md)). On a
