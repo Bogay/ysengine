@@ -1,6 +1,5 @@
 //! Input recordings: writing them while playing and reading them for replays.
 
-#[allow(unused_imports)]
 use super::*;
 use gay_core::{game, platform};
 

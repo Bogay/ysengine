@@ -1,6 +1,5 @@
 //! 3D: particle programs, meshes, the 3D pass, shadows, and rendering to an image.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Gpu {

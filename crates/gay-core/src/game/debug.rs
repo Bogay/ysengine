@@ -1,6 +1,5 @@
 //! Profiling, tracing and the debugger.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Game {

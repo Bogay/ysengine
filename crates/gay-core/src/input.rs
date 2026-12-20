@@ -209,8 +209,6 @@ pub struct Pad {
     pub axes: [f32; 6],
 }
 
-// press, release and set_axis are only called by gilrs (the `gamepad` feature).
-#[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
 impl Pad {
     /// Stick directions held, as key names: `lstick-left` ... `rstick-down`.
     fn stick_keys(&self) -> impl Iterator<Item = &'static str> + '_ {

@@ -1,6 +1,5 @@
 //! Running without a window: `gay shot`, test steps and profiles.
 
-#[allow(unused_imports)]
 use super::*;
 use gay_core::{memprof, packs, profiler};
 

@@ -1,6 +1,5 @@
 //! Pipelines, blending, canvas copies and the small helpers the passes share.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// A canvas on its way out of the GPU (`Gpu::canvas_copy`).

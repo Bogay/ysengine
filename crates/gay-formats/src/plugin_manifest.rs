@@ -64,15 +64,17 @@ fn shown(name: &str) -> String {
 /// `deny_unknown_fields`. `engine` is read by [`crate::version`].
 // `version` and the other text keys are read only to check their type.
 #[derive(Deserialize)]
-#[allow(dead_code)]
 struct Manifest {
     name: Option<String>,
     id: Option<String>,
-    #[serde(default, deserialize_with = "quoted")]
-    version: Option<String>,
-    description: Option<String>,
-    license: Option<String>,
-    repository: Option<String>,
+    #[serde(default, deserialize_with = "quoted", rename = "version")]
+    _version: Option<String>,
+    #[serde(rename = "description")]
+    _description: Option<String>,
+    #[serde(rename = "license")]
+    _license: Option<String>,
+    #[serde(rename = "repository")]
+    _repository: Option<String>,
     kind: Option<String>,
 }
 

@@ -1,6 +1,5 @@
 //! The builder's basics: output, triangles and quads, lines and polygons, text, tilemaps.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl<'a> Builder<'a> {

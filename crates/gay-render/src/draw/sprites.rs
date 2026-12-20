@@ -1,6 +1,5 @@
 //! Text effects and sprite pieces: nine-slice, repeat, regions, pivots.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// A text command's `outline: [width color]` and `shadow: [dx dy color]`,

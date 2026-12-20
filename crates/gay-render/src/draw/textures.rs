@@ -1,6 +1,5 @@
 //! What the builder asks the renderer for (`Textures`), animation layers on rigs, mesh files without a GPU.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Looks up (texture id, width, height) for a sprite name.

@@ -1,6 +1,5 @@
 //! WGSL sources: the built-in shaders (in shaders/*.wgsl) and turning a game's defshaders into modules.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Shader ids from here up name built-in passes (`Gpu::builtin`), not

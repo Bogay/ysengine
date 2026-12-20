@@ -1,6 +1,5 @@
 //! The command line: arguments, usage and runtime flags.
 
-#[allow(unused_imports)]
 use super::*;
 use gay_core::{game, platform, profiler, sandbox, ys};
 

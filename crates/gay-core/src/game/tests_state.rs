@@ -2,7 +2,6 @@
 
 use super::*;
 
-#[allow(unused_imports)]
 use super::tests::*;
 
 /// The desync check's hash: the same for equal states however they were

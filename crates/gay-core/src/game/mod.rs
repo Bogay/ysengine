@@ -37,8 +37,7 @@ mod shadow_hint;
 mod requests;
 mod state;
 mod tick;
-#[allow(unused_imports)]
-pub use self::{debug::*, open::*, plugins::*, reload::*, requests::*, state::*, tick::*};
+pub use self::plugins::*;
 
 /// `prelude/*.ys`, joined in file-name order by build.rs.
 pub const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));

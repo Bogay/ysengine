@@ -1,6 +1,5 @@
 //! Online play: the connection, lockstep and rollback sync, desync reports.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// An online game in progress (`run --net`).

@@ -1,6 +1,5 @@
 //! Evaluating YS, the game state and its hashes, and the time-travel history.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Game {
@@ -83,7 +82,6 @@ impl Game {
 
     /// Replace the state (and redraw it with view()), e.g. to resume from a
     /// saved or earlier state.
-    #[allow(dead_code)] // for tools that load states; time travel uses kept states
     pub fn set_state(&mut self, state: &Value) -> Result<(), YsError> {
         // json/load reads a big state about 3x faster than a YS literal.
         let text = serde_json::to_string(&state.to_string()).expect("a string serializes");

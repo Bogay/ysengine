@@ -76,12 +76,6 @@ pub fn plugin_capabilities(manifests_json: &str, loaded_json: &str) -> Result<St
     Ok(serde_json::to_string(&plugin_manifest::capabilities_of(&ms, &loaded, capabilities::ALL)).unwrap_or_default())
 }
 
-/// The native plugins in this module (`gay_ys_host::plugins`), by name.
-#[wasm_bindgen(js_name = nativePlugins)]
-pub fn native_plugins() -> Vec<String> {
-    gay_ys_host::plugins::names().into_iter().map(str::to_string).collect()
-}
-
 /// The slot a `save` or `_save` effect (as JSON) writes, `{"key", "slot"}`
 /// as JSON, or the error that says why it writes none.
 #[wasm_bindgen(js_name = saveTarget)]
