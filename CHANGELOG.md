@@ -240,6 +240,19 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   the curve wins over the key's `ease`. Old clips play as before. `tl-check` reports bad handles,
   and the editor's `anim-key` command takes `in` and `out` (`null` drops one).
 
+- **Text areas: undo, indent, comment toggle and bracket match (studio PR 2).** `ui-text-area`
+  takes ctrl+z / ctrl+shift+z (or ctrl+y) to undo and redo, a word of typing or an erase at a
+  time (a text the game sets itself is a step too). Tab / shift+tab with a selection indent and
+  outdent its lines. The `comment` option makes ctrl+/ comment lines out or back in, and
+  `brackets` boxes the bracket at the cursor and its match. `ui-typing?` says a text field or area
+  has the focus; with it, ctrl+z in the editor's Code tool no longer undoes the scene.
+- **Faster string indexing (studio PR 1).** `subs`, `get`/`nth` on a string and `index-of` with
+  `from` no longer copy the whole text on each call, and text areas keep their rows between
+  frames: a text area over a 4,644-line file went from 14.6 to 1.6 ms a frame idle.
+- **gay-server on the GitHub Release.** A release now carries `gay-server-X.Y.Z-<target>` for
+  Linux beside the engine, and the Website workflow uses it (and the release's engine and wasm
+  for the REPL and galleries, `engine: latest` by default; `engine: source` builds from ref).
+
 ## 0.5.0 (2026-12-19)
 
 - **Gantry example (#905, part 3).** `examples/games/gantry`: a small platformer level built only
