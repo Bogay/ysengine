@@ -91,10 +91,10 @@ scripts/build-web.sh && python3 web/serve.py   # open http://localhost:8000/web/
 The browser engine runs the same games, on ysc built to wasm, in any current browser: it
 draws with the engine's own wgpu renderer on WebGPU or WebGL2 (a browser with neither
 gets a message saying so instead of the game), plays sound with WebAudio, saves to `localStorage` and plays
-online with desktop players. Three pages: `web/edit.html` (the studio: the
+online with desktop players. Four pages: `web/edit.html` (the studio: the
 [scene editor](editor.md) as a whole page, with its Code tool, Console and Log, and a
 **Games** dialog that opens the other games, your copies of them, a folder by URL or a zip,
-and downloads the open one as a zip), `web/play.html` (the player alone, what `bundle --web`
+and downloads the open one as a zip), `web/sketch.html` (the sketch, below), `web/play.html` (the player alone, what `bundle --web`
 ships) and `web/index.html` (the classic studio: CodeMirror tabs, the scene editor as its Scene
 mode, a REPL, log, profiler, memory and frame times; it stays for one release, and the
 website has it at `/repl/classic/`). A game's other windows open as
@@ -109,6 +109,25 @@ first run takes a few minutes; later runs only rebuild what changed.
 
 Open the pages through `serve.py` or another web server, not as `file://`. See
 [web/README.md](../web/README.md) for the studio and how the pages work.
+
+**The sketch** (`web/sketch.html`, `sketch/main.ys`) is the small way in, like pyxel's web
+editor: one `main.ys` on the left, the game running on the right. **Run** (F5 or ctrl+enter)
+starts it afresh from the code; with **Live** on, a pause in typing loads the change into the
+running game, keeping its state (after an error it starts afresh). Click the game to play it,
+the code to type again. The code is kept in the browser; **Share** puts it in the address
+(`#code=`, compressed) and copies the link, which opens the same code. **Export** saves
+`main.ys` where you choose. **Assets** adds an image (`.png`) or a sound (`.wav`, `.ogg`, `.mp3`)
+you pick to the game's `assets/`, and the game uses it by name (`sprite: hero`,
+`{"sound" "zap"}`); a file of the same name is replaced. In the browser they are kept with the
+code (IndexedDB); on the desktop they go in `sketch/play/assets/`. **Draw** puts a pixel art editor
+where the code was (the [pixel plugin](plugins/pixel.md), as the editor's Pixel art tool): Save writes
+`assets/<name>.png` (the frames side by side, with an `.atlas.json` naming them `<name>-1` ...) and
+`<name>.pixel.yaml` to open again, and the game draws the new picture at once. **Sound** puts a sound
+effect editor there (the [sfx plugin](plugins/sfx.md), as the editor's Sound effects tool): Save writes
+the effects as numbers to the game's `data/sfx.yaml`, and a game with `requires: [sfx, synth]` makes
+them into sounds with `sfx-sounds(env)` in `init` and plays one by name. It is a GAY Engine game itself (it hosts the game with its code in
+memory: [host](prelude/host.md)), so `gay run sketch` runs it on the desktop too, keeping the
+code in its save slot.
 
 ## When something goes wrong
 

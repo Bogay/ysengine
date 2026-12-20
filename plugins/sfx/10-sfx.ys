@@ -1,0 +1,211 @@
+!ys-0
+
+# ---- sfx: sound effects as numbers, and an editor for them ----
+# docs/plugins/sfx.md. A game keeps its effects in data/sfx.yaml, one
+# synth-sfx parameter map per name (docs/synth.md), and makes them into
+# sounds when it starts:
+#   defn init(env): fx(hash-map() sfx-sounds(env))   then {"sound" "coin1"}
+# sfx-editor is the widget that edits such a map of effects (a "doc"):
+#   ui =: sfx-editor(ui "sfx" [20 20 600 400] s.sfx)
+#   sfx =: ui-value(ui "sfx" s.sfx)
+# and sfx-data(doc) is what goes in the file.
+
+SFX-KINDS =:: [coin, laser, explosion, powerup, hit, jump, blip, kick, snare, hat, random]
+SFX-WAVES =:: [square, saw, sine, triangle, noise]
+# The sliders: [key label min max step], freq on a log2 scale, 0 is off
+# for the filters.
+SFX-SLIDERS =:: [[freq, pitch, 5.3, 12, 0.05], [slide, slide, -8, 8, 0.1], [vibrato, vibrato, 0, 2, 0.05], [arp, arp, 0.5, 3, 0.05], [duty, duty, 0, 1, 0.05], [attack, attack, 0, 0.5, 0.01], [sustain, sustain, 0, 1, 0.01], [decay, decay, 0, 2, 0.02], [punch, punch, 0, 1, 0.05], [lowpass, lowpass, 0, 8000, 100], [highpass, highpass, 0, 4000, 50], [repeat, repeat, 0, 1, 0.02], [volume, volume, 0, 1, 0.05]]
+SFX-WAVE-COLOR =: "#7cc4ff"
+
+# The effects in a game's data/sfx.yaml (env.data.sfx) as make-sound
+# effects, one per name: return them from init (or any update).
+defn sfx-sounds(env):
+  sounds =: get-in(env ["data" "sfx"]) || {}
+  =>: mapv(\(make-sound(str(key(_)) synth-sfx(val(_)))) filter(\(map?(val(_))) sounds))
+
+# An editor doc over effects {name params} (a data/sfx.yaml's map).
+defn sfx-new(sounds):
+  sounds =: if(map?(sounds) into({} filter(\(map?(val(_))) sounds)) {})
+  =>: hash-map("sounds" sounds "name" first(sort(keys(sounds))) "n" count(sounds) "v" 0)
+
+# What data/sfx.yaml keeps: {name params}, numbers to 3 decimals.
+defn sfx-data(doc):
+  r =: \(if(float?(_) (clojure::math/round((_ * 1000.0)) / 1000.0) _))
+  =>: into({} map(\(vector(key(_) into({} map(\(vector(key(_) r(val(_)))) val(_))))) get(doc "sounds")))
+
+defn sfx-params(doc): get-in(doc ["sounds" get(doc "name")])
+
+defn sfx-impl-put(doc name p):
+  merge doc:
+    hash-map("sounds" assoc(get(doc "sounds") name p) "name" name "v" (get(doc "v" 0) + 1) "play" true)
+
+# A new effect of a kind (a synth-preset), named <kind><n> with n free.
+defn sfx-add(doc kind):
+  n =: get(doc "n" 0) + 1
+  taken =: get(doc "sounds")
+  name =: first(filter(\(not(contains?(taken _))) map(\(str(kind _)) range(n (n + 1000)))))
+  =>: assoc(sfx-impl-put(doc name synth-preset(kind n)) "n" n)
+
+defn sfx-mutate(doc):
+  p =: sfx-params(doc)
+  n =: get(doc "n" 0) + 1
+  if p:
+    then: assoc(sfx-impl-put(doc get(doc "name") synth-mutate(p 0.15 n)) "n" n)
+    else: doc
+
+defn sfx-remove(doc):
+  sounds =: dissoc(get(doc "sounds") get(doc "name"))
+  =>: merge(doc hash-map("sounds" sounds "name" first(sort(keys(sounds))) "v" (get(doc "v" 0) + 1)))
+
+# Rename the current effect (to a name not taken).
+defn sfx-rename(doc to):
+  from =: get(doc "name")
+  ok =: from && seq(to) && (to != from) && not(contains?(get(doc "sounds") to))
+  if ok:
+    then: merge(doc hash-map("sounds" assoc(dissoc(get(doc "sounds") from) to get-in(doc ["sounds" from])) "name" to "v" (get(doc "v" 0) + 1)))
+    else: doc
+
+# A slider's value for param key k, and back.
+defn sfx-impl-slider-value(p k):
+  v =: get(p k)
+  cond:
+    (k == "freq"): clojure::math/log(double(max(1 (v || 440)))) / clojure::math/log(2.0)
+    contains?(set(["lowpass" "highpass"]) k): v || 0
+    else: v || 0
+
+defn sfx-impl-param(p k x):
+  cond:
+    (k == "freq"): assoc(p k clojure::math/round(clojure::math/pow(2.0 double(x))))
+    (contains?(set(["lowpass" "highpass"]) k) && (x <= 0)): dissoc(p k)
+    else: assoc(p k x)
+
+# The waveform's outline as one polygon in box b, from the samples.
+defn sfx-impl-shape(samples b):
+  cols =: 120
+  k =: max(1 quot((count(samples) + (cols - 1)) cols))
+  peaks =: mapv(\(reduce(max 0 map(abs _))) partition-all(k samples))
+  dx =: b.2 / max(1 count(peaks))
+  mid =: b.1 + (b.3 / 2)
+  half =: b.3 / 2
+  top =: map-indexed(\(vector((b.0 + (_1 * dx)) (mid - (_2 * half)))) peaks)
+  bot =: map-indexed(\(vector((b.0 + (_1 * dx)) (mid + (_2 * half)))) peaks)
+  =>: vec(concat(top reverse(bot)))
+
+# The widget: the effects on the left, New (a kind), Play, Mutate, the wave,
+# the name, the waveform and the sliders. A change plays the effect once
+# the mouse is let go (as a sound named sfx-<id>). The value (ui-value) is
+# the doc; a change emits "change".
+defn sfx-editor:
+  (ui id r doc): sfx-editor(ui id r doc {})
+  (ui id r doc opts):
+    doc0 =: doc
+    tw =: \(text-width(_ ui-impl-text-opts(ui {})))
+    th =: text-height("Ag" ui-impl-text-opts(ui {}))
+    bh =: th + 12
+    names =: sort(keys(get(doc "sounds")))
+    lw =: min(quot(r.2 4) max(120 (tw("powerup12") + 24)))
+    list =: vector(r.0 r.1 lw r.3)
+    ui =: ui-impl-draw(ui hash-map("rect" list "color" ui-impl-color(ui "field")) hash-map("rect" list "color" ui-impl-color(ui "dim") "fill" false "line" 1))
+    rows =: max(0 quot((list.3 - (bh + 12)) (bh + 2)))
+    ui =: reduce(\(ui-button(_1 str(id "/s:" _2) vector((list.0 + 4) ((list.1 + 4) + (sfx-impl-index(names _2) * (bh + 2))) (lw - 8) bh) _2
+      if((_2 == get(doc "name")) {"color" "#3f5d9a"} {}))) ui take(rows names))
+    ui =: ui-button(ui str(id "/remove") vector((list.0 + 4) ((list.1 + list.3) - (bh + 4)) (lw - 8) bh) "Delete" if(seq(names) {} {"disabled" true}))
+    picked =: first(filter(\(ui-clicked?(ui str(id "/s:" _))) names))
+    doc =: if(picked assoc(doc "name" picked "play" true) doc)
+    doc =: if(ui-clicked?(ui str(id "/remove")) sfx-remove(doc) doc)
+    x =: (r.0 + lw) + 10
+    w =: r.2 - (lw + 10)
+    nw =: tw("New") + 12
+    bw =: tw("explosion") + 20
+    cols =: max(1 quot((w - nw) bw))
+    bw =: quot((w - nw) cols)
+    ui =: ui-label(ui "New" x (r.1 + 6) {"color" "dim"})
+    ui =: reduce(\(ui-button(_1 str(id "/new:" nth(SFX-KINDS _2)) vector(((x + nw) + (rem(_2 cols) * bw)) (r.1 + (quot(_2 cols) * (bh + 4))) (bw - 4) bh) nth(SFX-KINDS _2))) ui range(count(SFX-KINDS)))
+    kind =: first(filter(\(ui-clicked?(ui str(id "/new:" _))) SFX-KINDS))
+    doc =: if(kind sfx-add(doc kind) doc)
+    y =: (r.1 + (quot((count(SFX-KINDS) + (cols - 1)) cols) * (bh + 4))) + 6
+    p =: sfx-params(doc)
+    off =: if(p {} {"disabled" true})
+    pw =: tw("Play") + 24
+    mw =: tw("Mutate") + 24
+    ww =: tw("triangle") + 40
+    ui =: ui-button(ui str(id "/play") vector(x y pw bh) "Play" off)
+    ui =: ui-button(ui str(id "/mutate") vector(((x + pw) + 6) y mw bh) "Mutate" off)
+    waves =: SFX-WAVES
+    wx =: ((x + pw) + mw) + 12
+    ui =: ui-dropdown(ui str(id "/wave") vector(wx y ww bh) waves sfx-impl-index(waves get(p "wave" "square")) off)
+    fx =: (wx + ww) + 6
+    ui =: ui-text-field(ui str(id "/name") vector(fx y ((x + w) - fx) bh) (get(doc "typed") || get(doc "name" "")) merge(off {"max" 40}))
+    doc =: if(ui-clicked?(ui str(id "/play")) assoc(doc "play" true) doc)
+    doc =: if(ui-clicked?(ui str(id "/mutate")) sfx-mutate(doc) doc)
+    doc =: if(ui-changed?(ui str(id "/wave")) sfx-impl-put(doc get(doc "name") assoc(p "wave" nth(waves ui-value(ui str(id "/wave"))))) doc)
+    doc =: if(ui-changed?(ui str(id "/name")) assoc(doc "typed" ui-value(ui str(id "/name"))) doc)
+    doc =: if(ui-submitted?(ui str(id "/name")) dissoc(sfx-rename(doc clojure::string/trim(ui-value(ui str(id "/name")))) "typed") doc)
+    doc =: if((get(doc "name") != get(doc0 "name")) dissoc(doc "typed") doc)
+    box =: vector(x ((y + bh) + 8) w max(40 quot(r.3 6)))
+    sy =: (box.1 + box.3) + 10
+    rs =: sfx-impl-sliders(ui id vector(x sy w ((r.1 + r.3) - sy)) doc th)
+    ui =: rs.0
+    doc =: sfx-impl-cache(rs.1 box)
+    ui =: ui-impl-draw(ui hash-map("rect" box "color" "#1d2130"))
+    poly =: get-in(doc ["shape" "poly"])
+    ui =: if(seq(poly) ui-impl-draw(ui hash-map("poly" poly "color" SFX-WAVE-COLOR)) ui)
+    ui =: if(p ui ui-label(ui "New makes a sound effect of that kind" (box.0 + (box.2 / 2)) ((box.1 + (box.3 / 2)) - (th / 2)) {"align" "center" "color" "dim"}))
+    secs =: get-in(doc ["shape" "secs"])
+    ui =: if(secs ui-label(ui format("%.2f s" double(secs)) ((box.0 + box.2) - 6) (box.1 + 4) {"align" "right" "color" "dim"}) ui)
+    held =: get(ui-impl-mouse(ui) "down")
+    play =: get(doc "play") && not(held) && sfx-params(doc)
+    ui =: if(play sfx-impl-play(ui id get-in(doc ["shape" "samples"])) ui)
+    doc =: if(play dissoc(doc "play") doc)
+    ui =: ui-impl-set(ui id doc)
+    if (get(doc0 "v") != get(doc "v")) || (get(doc0 "name") != get(doc "name")):
+      then: ui-impl-emit(ui id "change" doc)
+      else: ui
+
+defn sfx-impl-play(ui id samples):
+  if seq(samples):
+    then: ui-effect(ui-effect(ui make-sound(str("sfx-" id) samples)) play-sound(str("sfx-" id)))
+    else: ui
+
+# The samples and the outline, made again only when the effect changes.
+defn sfx-impl-cache(doc box):
+  key =: vector(get(doc "v") get(doc "name") box)
+  p =: sfx-params(doc)
+  cond:
+    (get-in(doc ["shape" "key"]) == key): doc
+    not(p): assoc(doc "shape" hash-map("key" key))
+    else:
+      samples =: synth-sfx(p)
+      =>: assoc(doc "shape" hash-map("key" key "samples" samples "poly" sfx-impl-shape(samples box) "secs" (count(samples) / 44100.0)))
+
+defn sfx-impl-index(xs x): first(keep-indexed(\(when((_2 == x) _1)) xs)) || 0
+
+defn sfx-impl-shown(p k v):
+  filter? =: contains?(set(["lowpass" "highpass"]) k)
+  cond:
+    (k == "freq"): str(clojure::math/round(double(get(p "freq" 440))))
+    (filter? && not(get(p k))): "off"
+    else: if((v >= 100) str(clojure::math/round(double(v))) format("%.2f" double(v)))
+
+# The sliders in two columns, each with its name and value (th: text height).
+defn sfx-impl-sliders(ui id r doc th):
+  p =: sfx-params(doc)
+  to =: ui-impl-text-opts(ui {})
+  lw =: text-width("highpass" to) + 10
+  vw =: text-width("88888" to) + 10
+  cols =: if((((r.2 / 2) - (lw + vw)) >= 90) 2 1)
+  cw =: quot(r.2 cols)
+  rh =: max(th 16) + 10
+  reduce _ vector(ui doc) range(count(SFX-SLIDERS)):
+    fn(acc i):
+      u d =: acc
+      sl =: nth(SFX-SLIDERS i)
+      k =: first(sl)
+      cx =: r.0 + (rem(i cols) * cw)
+      cy =: r.1 + (quot(i cols) * rh)
+      sid =: str(id "/p:" k)
+      v =: sfx-impl-slider-value(p k)
+      u =: ui-label(u nth(sl 1) cx cy {"color" "dim"})
+      u =: ui-label(u sfx-impl-shown(p k v) ((cx + lw) + (vw - 8)) cy {"align" "right"})
+      u =: ui-slider(u sid vector(((cx + lw) + vw) cy (cw - ((lw + vw) + 14)) max(th 16)) v {"min" nth(sl 2) "max" nth(sl 3) "step" nth(sl 4) "disabled" not(p)})
+      =>: vector(u if((p && ui-changed?(u sid)) sfx-impl-put(d get(d "name") sfx-impl-param(p k ui-value(u sid))) d))

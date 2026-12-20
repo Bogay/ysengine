@@ -14,6 +14,34 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   eyes each with their own shader or params) and the rest as the command says. Works with
   `anim`, `morph`, `attach` and sun shadows. Unknown names are reported with the names the file
   has.
+
+- **Sound effects in the sketch and the editor (studio PR 11).** A new built-in plugin, `sfx`
+  (`requires: [sfx, synth]`, [docs/plugins/sfx.md](docs/plugins/sfx.md)): a game keeps its sound
+  effects as numbers in `data/sfx.yaml` and makes them into sounds with `sfx-sounds(env)`, and
+  `sfx-editor` is a ui widget that makes and tunes them (presets, sliders, mutate, a waveform), grown
+  out of sfxlab. The sketch's **Sound** and the editor's new **Sound effects** tool use it. In the
+  browser the sketch's game now also sees its text files (`data/sfx.yaml`).
+
+- **Pixel art in the sketch and the editor (studio PR 10).** A new built-in plugin, `pixel`
+  (`requires: [pixel]`, [docs/plugins/pixel.md](docs/plugins/pixel.md)): a pixel art editor as a ui
+  widget (Pen, Erase, Fill, Pick, a 16-colour palette, frames with a preview, undo) that saves PNG
+  sprite sheets with an atlas and keeps the picture as `<name>.pixel.yaml`. The sketch's **Draw** and
+  the editor's new **Pixel art** tool use it. A file written into a hosted game's `assets/` (the
+  sketch's `play/assets/`, the edited game's) now shows in that game at once, on the desktop and in
+  the browser, instead of after a restart.
+
+- **Assets in the sketch, and fs copy of a picked file (studio PR 9).** The sketch's **Assets**
+  button adds an image or a sound you pick to the game's `assets/`, which the game then draws or
+  plays by name; the browser keeps them with the code. Games can do the same: `fs` `copy` takes
+  `"file"`, a handle from `open-file` `"as" "file"`, in place of `"path"`, and copies the picked
+  file's bytes to `"to"` without passing them through the game (`fs-copy-picked(id file to)`).
+
+- **The sketch (studio PR 8).** `web/sketch.html` (and `gay run sketch`): one `main.ys` with the
+  game running beside it, like pyxel's web editor. Run starts it afresh, Live loads changes as you
+  type and keeps the game's state, Share puts the code in a link, Export saves `main.ys`. It is a
+  YS app (`sketch/`) that hosts the game with its code in memory. Pages can pass env keys of their
+  own to a game (`Game({pageEnv})`, `env.sketch` here).
+
 - **The browser studio is the scene editor (studio PR 6).** `web/edit.html` (the website's
   `/repl/`) is the studio now: the YS scene editor as a whole page, with its Code tool (tabs, any
   text file, syntax colours), Console and Log, and a toolbar **Games** dialog that opens the other

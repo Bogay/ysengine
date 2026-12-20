@@ -13,6 +13,7 @@ web/build-artifact.sh         # bundles everything into out/artifact/ for static
 web/build-artifact.sh --site  # out/site-repl/, the project website's /repl/: the studio
                               # (edit.html) as its index.html, the classic studio in classic/
 # http://localhost:8000/web/edit.html#pong is the studio: the scene editor as a whole page (docs/editor.md)
+# http://localhost:8000/web/sketch.html is the sketch: one main.ys beside its game (docs/commands.md)
 # http://localhost:8000/web/play.html#pong is the player alone, the page `gay bundle --web` ships
 # http://localhost:8000/web/#pong is the classic studio (below), kept for one release
 ```
@@ -34,6 +35,12 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
   can when the editor asks with `to-host` (open another game, copies, zips, the file
   picker), answering in `input.from-host` (`Game.onToHost`, `Game.toPage`). See
   [the editor's docs](../docs/editor.md#in-a-browser).
+- **The sketch** (`sketch.html`, `web/sketch.js`): `sketch/main.ys`, a YS app that edits one
+  `main.ys` beside the running game. The page only starts it, passes the code from a
+  `#code=` link (deflate-raw, base64url) as `env.sketch.code`, and on its Share ask
+  (`to-host {"sketch" "share"}`) writes the address and copies the link. Its files (assets the
+  player adds, `play/assets/`) are a siteless Project kept in IndexedDB (`ProjectFolder`), and
+  the hosted game finds them as blob: URLs (`hostFileUrls`).
 - **Classic studio** (`index.html`, `web/studio.js`), kept for one release (on the website
   at `/repl/classic/`). The game's files in a tree, open in tabs
   in a code editor (CodeMirror 6, `web/vendor/codemirror.mjs`), the game beside them and

@@ -100,6 +100,7 @@ for files: many of them, YAML or text, listed, read when the game wants them.
 | `{"fs" "write" "id" i "path" "user://board.png" "canvas" c}` | `{"ok" true}`: canvas `c` as a PNG (see [Saving a canvas](#saving-a-canvas)) |
 | `{"fs" "rename" "id" i "path" p "to" q}` | `{"ok" true}` |
 | `{"fs" "copy" "id" i "path" p "to" q}` | `{"ok" true}`: a file's bytes as they are (an image, a sound), to a new path |
+| `{"fs" "copy" "id" i "file" handle "to" q}` | `{"ok" true}`: a file the player picked (open-file `"as" "file"`), its bytes as they are, to a new path; they never pass through the game (at most 64 MB) |
 | `{"fs" "delete" "id" i "path" p}` | `{"ok" true}` (files, and empty folders only) |
 | `{"fs" "mkdir" "id" i "path" p}` | `{"ok" true}` (parents too; fine if it exists) |
 | `{"fs" "watch" "id" i "paths" [p ...]}` | `{"ok" true}`, then `{"changed" [path ...]}` whenever watched files change (see below) |
@@ -259,12 +260,14 @@ order (a JSON file's own order is not kept).
 
 - `fs-list(id [path])`, `fs-read(id path [as])`, `fs-read-ordered(id path [as])`, `fs-write(id path data)`,
   `fs-write-yaml(id path data [header])`, `fs-write-json`, `fs-write-text`, `fs-rename(id path to)`,
-  `fs-copy(id path to)`, `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)`, `fs-save-as(id name data)`,
+  `fs-copy(id path to)`, `fs-copy-picked(id file to)`, `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)`, `fs-save-as(id name data)`,
   `fs-write-canvas(id path canvas)`, `fs-save-canvas(id name canvas)`, `fs-offer(id path [name])` and `fs-open-file(id [accept] [as])` make the effects. `fs-read` reads
   `.yaml`/`.yml` as yaml, `.json` as json, `.png` as image (its size) and anything else as text unless `as`
   says otherwise; `fs-write` writes a string as it is, and other data as JSON for
   a `.json` path, else as YAML.
 - `fs-file(in id)` is the handle of a file picked with `fs-open-file(id accept "file")`, or `nil`.
+  `fs-copy-picked(id handle "assets/hero.png")` puts that file in the game's folder (or `user://`):
+  how a player brings their own image or sound.
 - `fs-answer(in id)` is the whole answer, or `nil` when this input answers no
   request with that id. `fs-ok?(in id)` is true, false, or `nil` (unanswered);
   `fs-error`, `fs-data`, `fs-text` and `fs-entries` pick out one part (`nil` when

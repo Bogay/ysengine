@@ -100,7 +100,8 @@ check('pathTree', pathTree(['main.ys', 'src/a.ys', 'src/b.ys', 'assets/x/y.png']
   check('read: the site\'s text', await f.read(['scenes', 'level.yaml']), 'a: 1\n');
   await f.write(['scenes', 'level.yaml'], 'a: 2\n');
   check('a write is an edit, and the studio hears of it', [await f.project.read('scenes/level.yaml'), told], ['a: 2\n', ['scenes/level.yaml']]);
-  check('bytes are refused', await f.write(['assets', 'b.png'], new Uint8Array(1)).then(() => 'wrote', (e) => /text files only/.test(e.message)), true);
+  await f.write(['assets', 'b.png'], new Uint8Array([137, 80, 78]));
+  check('bytes are written as bytes (an imported asset)', [f.project.size('assets/b.png'), (await f.project.read('assets/b.png')) instanceof Uint8Array], [3, true]);
   check('a missing file is not found', await f.read(['nope.yaml']).then(() => 'read', (e) => e.name), 'NotFoundError');
   await f.mkdir(['scenes', 'more']);
   check('mkdir makes an empty folder', names(await f.list(['scenes'])), ['level.yaml', 'more/']);

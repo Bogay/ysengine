@@ -747,6 +747,35 @@ The Inspector has a **Path** row (node count, closed, length) with **Edit**,
 which switches to the tool. Paths are 2D for now.
 `examples/games/gantry` is a level whose lift and hazards ride paths made this way.
 
+### Pixel art
+
+The **Pixel art** tool (the pencil icon; an editor plugin,
+`editor/plugins/pixel-art/`) draws sprites for the game's `assets/` with the
+[pixel plugin](plugins/pixel.md)'s editor, the one the sketch's Draw uses. The
+view splits: the game above, the picture below, with Pen, Erase, Fill and
+Pick, a 16-colour palette, frames (`+` adds a copy of the current one) and an
+animated preview. The panel names the picture, makes a new one 8, 16 or 32
+pixels a side, and lists the pictures already in `assets/` to open.
+
+**Save to assets/** writes `assets/<name>.png` (the frames side by side), an
+`assets/<name>.atlas.json` naming the frames `<name>-1`, `<name>-2` ... when
+there are several, and `assets/<name>.pixel.yaml`, the picture to open again.
+The game above draws the new PNG at once (`sprite: <name>`). Undo and redo
+(ctrl+z, ctrl+shift+z, the toolbar's) take back its strokes.
+
+### Sound effects
+
+The **Sound effects** tool (the speaker icon; an editor plugin,
+`editor/plugins/sound-fx/`) makes sound effects for the game's `data/sfx.yaml`
+with the [sfx plugin](plugins/sfx.md)'s editor, the one the sketch's Sound
+uses. The view splits: the game above, the effects below, with **New**
+buttons for each kind (coin, laser, explosion ...), Play, Mutate, the wave,
+the name, the waveform and the sliders; a change plays the effect. **Save**
+writes them all, as numbers, to `data/sfx.yaml`; a game with
+`requires: [sfx, synth]` makes them into sounds with `sfx-sounds(env)` in
+`init`. Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its
+changes.
+
 ## Timeline
 
 The **Timeline** toggle in the toolbar shows the Timeline panel along the

@@ -1,0 +1,407 @@
+!ys-0
+
+# GAY Engine sketch: write a small game in one main.ys, with the game running
+# beside it, like pyxel's web editor. A page of its own in the browser
+# (web/sketch.html, the code can travel in the link) and a game on the
+# desktop (gay run sketch).
+#
+# The game is hosted (docs/prelude/host.md): host-open with its main.ys in
+# memory ("files"), so nothing is written anywhere. Run (F5 or ctrl+enter)
+# starts it afresh from the code. With Live on, a pause in typing loads the
+# changed code into the running game (host-eval), keeping its state, as
+# `gay run` does when a file changes; after an error it starts afresh.
+# The code is kept in the "sketch" save slot after a pause in typing. Click the game to play it
+# (it gets the keys), the code to type again. Export saves main.ys where
+# you choose; Share (in the browser) puts the code in the address and
+# copies the link: the page (web/sketch.js) does it on a to-host ask and
+# answers in input.from-host. Assets adds an image or a sound the player
+# picks to the game's assets/ (play/assets/ here; in the browser the page
+# keeps them), which the game then uses by name. Draw puts a pixel art
+# editor (the pixel plugin) where the code was: Save writes the picture to
+# assets/<name>.png (its frames side by side, with an .atlas.json naming
+# them <name>-1, <name>-2 ...) and keeps it as <name>.pixel.yaml, which
+# Open reads back. Sound puts a sound effect editor (the sfx plugin) there:
+# Save writes the effects as numbers to data/sfx.yaml, which the game makes
+# into sounds with sfx-sounds(env) in its init.
+# Fonts: Outfit (SIL Open Font License, see assets/outfit-OFL.txt) and
+# JetBrains Mono (OFL-1.1, see assets/mono-LICENSE.txt).
+
+defn config()::
+  title: GAY Engine sketch
+  about: 'Write a small game in one main.ys with the game running beside it: Run, or Live as you type, and share it as a link.'
+  width: 1200
+  height: 720
+  resizable: true
+  tick-rate: 60
+  background: '#101218'
+  fonts: [outfit, mono]
+  engine: '0.5'
+  requires: [pixel, sfx, synth]
+
+GAME =: "play"
+BAR =: 44
+STRIP =: 26
+# Seconds of no typing before Live loads the code.
+LIVE-AFTER =: 0.6
+CODE-OPTS =:: {font: mono, size: 14, line-numbers: true, comment: "#", brackets: true, syntax: ys, tab: "  ", auto-indent: true, indent-after: ":"}
+SK-THEME =:: {font: outfit, size: 15}
+SK-HINT =: "F5 or ctrl+enter runs it - Live loads changes as you type - click the game to play"
+EVAL-TAIL =: "\n=>: nil\n"
+SK-ADDED =: "added to assets/ - the game draws or plays it by name (sprite or sound, no extension)"
+# What Assets offers, and where they go (the hosted game's assets/).
+ASSET-TYPES =:: ['.png', '.wav', '.ogg', '.mp3']
+ASSET-DIR =: "play/assets"
+SFX-FILE =: "play/data/sfx.yaml"
+SFX-HEADER =: "Sound effects (the sfx plugin): make them into sounds with sfx-sounds(env)\nin init, then play one by name: {\"sound\" \"coin1\"}"
+ASSET-TIP =: "Add an image (.png) or a sound (.wav .ogg .mp3) to the game's assets/, then use it by name"
+
+STARTER =:: |
+  !ys-0
+
+  # A sketch: arrow keys move the square. Change SPEED or the colour:
+  # with Live on, the game picks it up as you type.
+
+  W =: 320
+  H =: 240
+  SPEED =: 120
+
+  defn config()::
+    title: My sketch
+    width:: W
+    height:: H
+    tick-rate: 60
+    background: '#1d2b53'
+
+  defn init(env)::
+    x: 140
+    y: 100
+
+  defn update(s in):
+    dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
+    dy =: if(in.keys.down 1 0) - if(in.keys.up 1 0)
+    merge s::
+      x:: clamp((s.x + (dx * SPEED * in.dt)) 0 (W - 40))
+      y:: clamp((s.y + (dy * SPEED * in.dt)) 0 (H - 40))
+
+  defn view(s)::
+  - rect:: vector(s.x s.y 40 40)
+    color: '#ff77a8'
+  - text: arrow keys move me
+    x:: W / 2
+    y:: H - 24
+    align: center
+    color: '#c2c3c7'
+
+defn init(env):
+  code =: get-in(env ["sketch" "code"]) || get-in(env ["saves" "sketch" "code"]) || STARTER
+  s =::
+    ui:: ui-new({"theme" SK-THEME})
+    code:: code
+    ran:: code
+    live: true
+    focus: code
+    playing: true
+    t: 0
+    edited: 0
+    screen: [1200, 720]
+    page:: boolean(get(env "sketch"))
+  fx: s sk-open(code) host-play(GAME)
+
+defn sk-files(code): hash-map("main.ys" code)
+
+defn sk-open(code): host-open(GAME GAME hash-map("files" sk-files(code)))
+
+# The code as one host-eval: its definitions go over the running game's.
+defn sk-eval-code(code):
+  str: clojure::string/replace(code /^\s*!ys-0[^\n]*\n/ "") EVAL-TAIL
+
+# ---- layout
+
+# {"bar" "code" "strip" "game"}: the code on the left, the game on the right.
+defn sk-layout(s):
+  sc =: s.screen
+  w =: sc.0
+  h =: sc.1
+  cw =: max(360 min((w - 320) int((w * 0.5))))
+  =>: hash-map("bar" vector(0 0 w BAR) "code" vector(0 BAR cw ((h - BAR) - STRIP))
+    "strip" vector(0 (h - STRIP) w STRIP) "pane" vector(cw BAR (w - cw) ((h - BAR) - STRIP)))
+
+# Where the game shows in the pane: its own size, scaled to fit (whole
+# steps when it is smaller than the pane), centred.
+defn sk-game-rect(s in):
+  p =: get(sk-layout(s) "pane")
+  cfg =: host-config(in GAME)
+  gw =: get(cfg "width" 320)
+  gh =: get(cfg "height" 240)
+  fit =: min(((p.2 - 24) / gw) ((p.3 - 24) / gh))
+  k =: if((fit >= 1) clojure::math/floor(double(fit)) fit)
+  w =: int((gw * k))
+  h =: int((gh * k))
+  =>: vector((p.0 + quot((p.2 - w) 2)) (p.1 + quot((p.3 - h) 2)) w h)
+
+defn sk-inside?(r x y): boolean(x && y && (x >= r.0) && (y >= r.1) && (x < (r.0 + r.2)) && (y < (r.1 + r.3)))
+
+# ---- update
+
+defn sk-mod?(in): boolean(in.keys.ctrl || get(in.keys "meta"))
+
+defn sk-run-key?(in):
+  p =: get(in "pressed" {})
+  =>: boolean(get(p "f5") || (get(p "enter") && sk-mod?(in)))
+
+defn update(s in):
+  sc =: get(in "screen")
+  s =: if(sc assoc(s "screen" vector(get(sc "width") get(sc "height"))) s)
+  s =: assoc(s "t" (s.t + get(in "dt" 0)))
+  run-key =: sk-run-key?(in)
+  # ctrl+enter runs: the text area doesn't get that enter.
+  uin =: if(run-key update-in(in ["pressed"] dissoc "enter") in)
+  s =: sk-focus(s in)
+  s =: assoc(s "game-rect" sk-game-rect(s in))
+  lay =: sk-layout(s)
+  ui =: sk-frame(ui-begin(s.ui uin) s lay in)
+  ui =: ui-end(ui)
+  ui =: if((s.focus == "game") ui-focus(ui nil) ui)
+  text =: ui-value(ui "code" s.code)
+  s =: if((text != s.code) merge(s {"code" text "edited" s.t}) s)
+  s =: sk-answers(assoc(s "ui" ui) in)
+  r =: sk-commands(s ui in run-key)
+  a =: sk-assets(r.0 in)
+  d =: sk-draw(a.0 ui in)
+  o =: sk-sound(d.0 ui in)
+  l =: sk-live(o.0 in)
+  k =: sk-keep-idle(l.0)
+  apply fx: k.0 concat(ui-effects(ui) r.1 a.1 d.1 o.1 l.1 k.1)
+
+# A click on the game gives it the keys; one on the code takes them back.
+defn sk-focus(s in):
+  m =: get(in "mouse" {})
+  down =: get(get(in "pressed" {}) "mouse-left")
+  lay =: sk-layout(s)
+  cond:
+    not(down): s
+    sk-inside?(lay.pane get(m "x") get(m "y")): assoc(s "focus" "game")
+    sk-inside?(lay.code get(m "x") get(m "y")): assoc(s "focus" "code")
+    else: s
+
+defn sk-run(s):
+  vector: merge(dissoc(s "live-code" "error") {"ran" s.code "kept" s.code "playing" true "note" "started afresh"})
+    vector(host-restart(GAME hash-map("files" sk-files(s.code))) host-play(GAME) sk-keep(s))
+
+defn sk-keep(s): save-effect(hash-map("code" s.code) "sketch")
+
+# A pause in typing keeps the code in the save slot, Live on or off.
+defn sk-keep-idle(s):
+  if (((s.t - s.edited) >= LIVE-AFTER) && (s.code != get(s "kept" s.ran))):
+    then: vector(assoc(s "kept" s.code) vector(sk-keep(s)))
+    else: vector(s [])
+
+defn sk-commands(s ui in run-key):
+  cond:
+    (run-key || ui-clicked?(ui "run")): sk-run(s)
+    ui-clicked?(ui "pause"):
+      vector(assoc(s "playing" not(s.playing)) vector(if(s.playing host-pause(GAME) host-play(GAME))))
+    ui-changed?(ui "live"): vector(assoc(s "live" ui-value(ui "live")) [])
+    ui-clicked?(ui "export"): vector(s vector(fs-save-as("export" "main.ys" s.code)))
+    ui-clicked?(ui "share"): vector(assoc(s "note" "making the link...") vector(to-host(hash-map("sketch" "share" "code" s.code))))
+    ui-clicked?(ui "starter"): vector(merge(s {"code" STARTER "edited" s.t}) [])
+    ui-clicked?(ui "assets"): vector(s vector(fs-open-file("asset-pick" ASSET-TYPES "file")))
+    else: vector(s [])
+
+# Live: once typing stops, the changed code goes into the running game; a
+# game stopped by an error starts afresh instead.
+defn sk-live(s in):
+  due =: s.live && (s.code != get(s "live-code" s.ran)) && ((s.t - s.edited) >= LIVE-AFTER)
+  cond:
+    not(due): vector(s [])
+    host-error(in GAME): sk-run(assoc(s "note" nil))
+    else:
+      n =: get(s "eval-n" 0) + 1
+      =>: vector(merge(s {"live-code" s.code "eval-n" n "note" "loaded as you typed"})
+        vector(host-eval(GAME sk-eval-code(s.code) {"n" n})))
+
+# The game's answers: an eval's error, the export, the page's notes.
+defn sk-answers(s in):
+  ev =: host-eval-of(in GAME)
+  s =: if((ev && (get(ev "n") == get(s "eval-n")) && get(ev "error")) assoc(s "error" get(ev "error")) s)
+  s =: if((ev && (get(ev "n") == get(s "eval-n")) && not(get(ev "error"))) dissoc(s "error") s)
+  s =: if(get(fs-answer(in "export") "ok") assoc(s "note" str("saved " get(fs-answer(in "export") "name"))) s)
+  =>: reduce(\(if(get(_2 "text") assoc(_1 "note" get(_2 "text")) _1)) s filter(map? from-host(in)))
+
+# Assets: the folder's list (asked for once), a picked file copied in
+# (a file of the same name goes first), and the game opened again so it
+# finds it.
+defn sk-assets(s in):
+  picked =: fs-answer(in "asset-pick")
+  name =: get(picked "name")
+  to =: str(ASSET-DIR "/" name)
+  listed =: fs-answer(in "asset-ls")
+  s =: if(listed assoc(s "assets" sk-asset-names(fs-entries(in "asset-ls"))) s)
+  cond:
+    not(get(s "listed")): vector(assoc(s "listed" true) vector(fs-list("asset-ls" ASSET-DIR)))
+    get(picked "file"):
+      add =: hash-map("file" get(picked "file") "to" to "name" name)
+      =>: if(some(\(_ == name) get(s "assets" []))
+        vector(assoc(s "adding" add) vector(fs-delete("asset-del" to)))
+        vector(s vector(fs-copy-picked("asset-add" get(picked "file") to))))
+    fs-error(in "asset-del"): vector(assoc(dissoc(s "adding") "note" str("not added - " fs-error(in "asset-del"))) [])
+    (fs-answer(in "asset-del") && get(s "adding")):
+      add =: get(s "adding")
+      =>: vector(dissoc(s "adding") vector(fs-copy-picked("asset-add" get(add "file") get(add "to"))))
+    fs-error(in "asset-add"): vector(assoc(s "note" str("not added - " fs-error(in "asset-add"))) [])
+    fs-ok?(in "asset-add"): sk-reopen(s SK-ADDED)
+    else: vector(s [])
+
+defn sk-asset-names(entries): sort(mapv(\(get(_ "name")) filterv(\(not(get(_ "dir"))) (entries || []))))
+
+# After an asset came in: the game opened again from the code (so it looks
+# for its files afresh), and the folder listed again.
+defn sk-reopen(s note):
+  vector: merge(dissoc(s "live-code" "error") {"ran" s.code "kept" s.code "playing" true "note" note})
+    vector(sk-open(s.code) host-play(GAME) sk-keep(s) fs-list("asset-ls" ASSET-DIR))
+
+# ---- Draw: pixel art for the game's assets/ (the pixel plugin)
+
+# The pictures kept in assets/ (<name>.pixel.yaml), by name.
+defn sk-pictures(s): pixel-pictures(get(s "assets" []))
+
+defn sk-free-name(s):
+  taken =: set(concat(sk-pictures(s) map(\(first(clojure::string/split(_ /\./))) get(s "assets" []))))
+  =>: first(filter(\(not(contains?(taken _))) map(\(str("sprite" _)) range(1 1000))))
+
+defn sk-new-picture(s n): hash-map("name" sk-free-name(s) "doc" pixel-new(n n))
+
+# Save: the PNG, the picture as YAML and, with frames, their atlas (pixel-files).
+defn sk-save-picture(s):
+  d =: get(s "draw")
+  name =: pixel-clean-name(get(d "name"))
+  =>: vector(merge(s hash-map("draw" assoc(d "name" name) "note" "saving...")) pixel-files("pixel" ASSET-DIR name "art" get(d "doc")))
+
+defn sk-draw(s ui in):
+  d =: get(s "draw")
+  d =: when(d merge(d hash-map("doc" ui-value(ui "art" get(d "doc")) "name" ui-value(ui "draw-name" get(d "name")))))
+  s =: if(d assoc(s "draw" d) s)
+  size =: first(filter(\(ui-clicked?(ui str("draw-new-" _))) [8 16 32]))
+  pick =: ui-chosen(ui "draw-open")
+  opened =: get(fs-answer(in "pixel-open") "data")
+  cond:
+    ui-clicked?(ui "draw"): vector(if(d dissoc(s "draw") assoc(dissoc(s "sound") "draw" sk-new-picture(s 16))) [])
+    fs-ok?(in "pixel-png"): sk-reopen(s str("saved " get(d "name" "it") ".png - the game draws it as sprite " get(d "name" "")))
+    fs-error(in "pixel-png"): vector(assoc(s "note" str("not saved - " fs-error(in "pixel-png"))) [])
+    not(d): vector(s [])
+    ui-clicked?(ui "draw-close"): vector(dissoc(s "draw") [])
+    size: vector(assoc(s "draw" sk-new-picture(s size)) [])
+    (pick && (pick > 0)):
+      name =: nth(sk-pictures(s) (pick - 1))
+      =>: vector(assoc-in(s ["draw" "opening"] name) vector(fs-read("pixel-open" str(ASSET-DIR "/" name PIXEL-EXT) "yaml")))
+    (opened && get(d "opening")):
+      =>: vector(assoc(s "draw" hash-map("name" get(d "opening") "doc" pixel-from-data(opened))) [])
+    ui-clicked?(ui "draw-save"): sk-save-picture(s)
+    else: vector(s [])
+
+# The Draw pane, where the code was: name, Open, New sizes, Save and the editor.
+defn sk-draw-pane(ui s r):
+  d =: get(s "draw")
+  x =: r.0 + 8
+  y =: r.1 + 8
+  ui =: ui-draw(ui hash-map("rect" r "color" "#12141c"))
+  ui =: ui-text-field(ui "draw-name" vector(x y 120 30) get(d "name") {"max" 40})
+  ui =: ui-dropdown(ui "draw-open" vector((x + 128) y 120 30) vec(cons("Open..." sk-pictures(s))) 0)
+  ui =: ui-button(ui "draw-new-8" vector((x + 256) y 40 30) "8")
+  ui =: ui-button(ui "draw-new-16" vector((x + 300) y 40 30) "16")
+  ui =: ui-button(ui "draw-new-32" vector((x + 344) y 40 30) "32")
+  ui =: ui-tooltip(ui "draw-new-tip" vector((x + 256) y 128 30) "A new clear picture, 8, 16 or 32 pixels a side")
+  ui =: ui-button(ui "draw-save" vector((x + 392) y 70 30) "Save")
+  ui =: ui-tooltip(ui "draw-save-tip" vector((x + 392) y 70 30) "Save it to the game's assets/ as a PNG")
+  ui =: ui-button(ui "draw-close" vector((x + 468) y 70 30) "Close")
+  =>: pixel-editor(ui "art" vector(x (y + 40) (r.2 - 16) (r.3 - 56)) get(d "doc"))
+
+# ---- Sound: sound effects for the game's data/sfx.yaml (the sfx plugin)
+
+defn sk-sound(s ui in):
+  o =: get(s "sound")
+  o =: when(o assoc(o "doc" ui-value(ui "sfx" get(o "doc"))))
+  s =: if(o assoc(s "sound" o) s)
+  read =: fs-answer(in "sfx-open")
+  cond:
+    ui-clicked?(ui "sound"):
+      if o:
+        then: vector(dissoc(s "sound") [])
+        else: vector(assoc(dissoc(s "draw") "sound" hash-map("doc" sfx-new({}) "loading" true)) vector(fs-read("sfx-open" SFX-FILE "yaml")))
+    (read && o):
+      doc =: if(fs-ok?(in "sfx-open") sfx-new(get(read "data")) get(o "doc"))
+      =>: vector(assoc(s "sound" dissoc(assoc(o "doc" doc) "loading")) [])
+    ui-clicked?(ui "sound-close"): vector(dissoc(s "sound") [])
+    ui-clicked?(ui "sound-save"):
+      vector(assoc(s "note" "saving...") vector(fs-write-yaml("sfx-save" SFX-FILE sfx-data(get(o "doc")) SFX-HEADER)))
+    fs-error(in "sfx-save"): vector(assoc(s "note" str("not saved - " fs-error(in "sfx-save"))) [])
+    fs-ok?(in "sfx-save"): sk-reopen(s "saved data/sfx.yaml - sfx-sounds(env) in init makes them sounds, then {\"sound\" name} plays one")
+    else: vector(s [])
+
+# The Sound pane, where the code was: Save, Close and the editor.
+defn sk-sound-pane(ui s r):
+  o =: get(s "sound")
+  x =: r.0 + 8
+  y =: r.1 + 8
+  ui =: ui-draw(ui hash-map("rect" r "color" "#12141c"))
+  ui =: ui-label(ui "data/sfx.yaml" x (y + 6) {"color" "#8a91a3"})
+  ui =: ui-button(ui "sound-save" vector((x + 130) y 70 30) "Save" if(get(o "loading") {"disabled" true} {}))
+  ui =: ui-tooltip(ui "sound-save-tip" vector((x + 130) y 70 30) "Save the effects to the game's data/sfx.yaml (numbers, no sound files)")
+  ui =: ui-button(ui "sound-close" vector((x + 206) y 70 30) "Close")
+  =>: sfx-editor(ui "sfx" vector(x (y + 40) (r.2 - 16) (r.3 - 56)) get(o "doc"))
+
+# ---- drawing
+
+defn sk-frame(ui s lay in):
+  b =: lay.bar
+  ui =: ui-draw(ui hash-map("rect" b "color" "#181b24"))
+  ui =: ui-draw(ui hash-map("rect" lay.pane "color" "#0b0c10"))
+  ui =: ui-label(ui "GAY Engine sketch" 14 12 {"color" "#8a91a3"})
+  ui =: ui-button(ui "run" vector(180 6 80 32) "Run")
+  ui =: ui-tooltip(ui "run-tip" vector(180 6 80 32) "Start the game afresh from the code (F5, ctrl+enter)")
+  ui =: ui-button(ui "pause" vector(266 6 80 32) if(s.playing "Pause" "Play"))
+  ui =: ui-toggle(ui "live" vector(354 6 80 32) "Live" s.live)
+  ui =: ui-tooltip(ui "live-tip" vector(354 6 80 32) "Load changes into the running game as you type, keeping its state")
+  ui =: ui-button(ui "export" vector(442 6 90 32) "Export")
+  ui =: ui-tooltip(ui "export-tip" vector(442 6 90 32) "Save main.ys where you choose")
+  ui =: if(s.page ui-button(ui "share" vector(538 6 80 32) "Share") ui)
+  ui =: if(s.page ui-tooltip(ui "share-tip" vector(538 6 80 32) "Put the code in the address and copy the link") ui)
+  ui =: ui-button(ui "assets" vector(((b.0 + b.2) - 206) 6 100 32) sk-assets-label(s))
+  ui =: ui-tooltip(ui "assets-tip" vector(((b.0 + b.2) - 206) 6 100 32) sk-assets-tip(s))
+  ui =: ui-button(ui "starter" vector(((b.0 + b.2) - 100) 6 90 32) "Starter")
+  ui =: ui-tooltip(ui "starter-tip" vector(((b.0 + b.2) - 100) 6 90 32) "Put the starter game in the code (ctrl+z takes it back)")
+  ui =:
+    cond:
+      get(s "draw"): sk-draw-pane(ui s lay.code)
+      get(s "sound"): sk-sound-pane(ui s lay.code)
+      else: ui-text-area(ui "code" lay.code s.code CODE-OPTS)
+  ui =: ui-button(ui "draw" vector(626 6 80 32) if(get(s "draw") "Code" "Draw"))
+  ui =: ui-tooltip(ui "draw-tip" vector(626 6 80 32) if(get(s "draw") "Back to the code" "Draw pixel art for the game's assets/"))
+  ui =: ui-button(ui "sound" vector(712 6 80 32) if(get(s "sound") "Code" "Sound"))
+  ui =: ui-tooltip(ui "sound-tip" vector(712 6 80 32) if(get(s "sound") "Back to the code" "Make sound effects for the game's data/sfx.yaml"))
+  ui =: if((s.focus == "game") ui-draw(ui ui-impl-outline(get(s "game-rect") "#7cc4ff")) ui)
+  =>: sk-strip(ui s lay.strip in)
+
+defn sk-assets-label(s):
+  n =: count(get(s "assets" []))
+  =>: if((n > 0) str("Assets (" n ")") "Assets")
+
+defn sk-assets-tip(s):
+  names =: get(s "assets" [])
+  =>: if(seq(names) str(ASSET-TIP "\n" clojure::string/join(", " names)) ASSET-TIP)
+
+# The line under it all: an error (red), else what happened last, else how
+# it works.
+defn sk-strip(ui s r in):
+  err =: host-error(in GAME) || get(s "error")
+  st =: host-status(in GAME)
+  ui =: ui-draw(ui hash-map("rect" r "color" "#181b24"))
+  text =: if(err first(clojure::string/split-lines(str(err))) (get(s "note") || SK-HINT))
+  ui =: ui-label(ui text (r.0 + 12) (r.1 + 4) {"color" if(err "#ff8a8a" "#8a91a3") "font" if(err "mono" "outfit") "size" 13})
+  tick =: str(get(st "status" "-") ", tick " get(st "tick" 0))
+  =>: ui-label(ui tick ((r.0 + r.2) - 12) (r.1 + 4) {"color" "#8a91a3" "align" "right" "size" 13})
+
+defn view(s):
+  # The game's viewport, from the input the last update saw (its size).
+  r =: get(s "game-rect") || get(sk-layout(s) "pane")
+  =>: conj(ui-view(s.ui) host-viewport(GAME r hash-map("input" (s.focus == "game"))))

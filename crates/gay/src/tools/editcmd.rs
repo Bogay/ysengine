@@ -56,6 +56,7 @@ impl Runner {
         self.game.answer_sources(&mut input);
         self.game.answer_notify(&mut input);
         let written = std::mem::take(&mut self.game.assets_written);
+        let written = if written.is_empty() { written } else { crate::app::effects::written_assets(&self.hosts, &self.game.files.root, &written) };
         if let Some(g) = self.gpu.as_mut().filter(|_| !written.is_empty()) {
             g.invalidate_assets(&written);
         }

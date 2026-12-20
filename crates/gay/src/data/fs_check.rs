@@ -194,6 +194,10 @@ pub enum Op {
     /// Copy a file's bytes to `to`, in the same folder (both under
     /// `user://` or neither). Fails with `clash` when `to` exists.
     Copy { to: Target, clash: String },
+    /// A `copy` of a file the player picked (`"file"`, open-file's
+    /// handle) to the request's path: its bytes go in as they are, without
+    /// passing through the game. Fails with `clash` when the path exists.
+    Import { file: String, clash: String },
     Delete,
     Mkdir,
     /// The watched paths, each checked.
@@ -308,6 +312,22 @@ pub fn picked_answer(name: &str, handle: &str, size: u64) -> Value {
     json!({ "name": name, "file": handle, "size": size })
 }
 
+/// A `copy` from a picked file: `"file"` (open-file `"as" "file"`'s handle) to `"to"`,
+/// which becomes the request's path.
+fn import(r: &Value, rules: &Rules) -> Result<Request, String> {
+    let file = r.get("file").and_then(Value::as_str).ok_or("copy: \"file\" is a handle from open-file \"as\" \"file\"")?;
+    if r.get("path").is_some_and(|p| !p.is_null()) {
+        return Err("copy: a \"path\" or a picked \"file\", not both".into());
+    }
+    let to = r.get("to").and_then(Value::as_str).ok_or("copy needs \"to\"")?;
+    writable(to, rules)?;
+    let at = target(to, rules)?;
+    if at.is_root() {
+        return Err("copy needs a file to copy to".into());
+    }
+    Ok(Request { op: Op::Import { file: file.into(), clash: format!("copy: {to} already exists") }, path: to.into(), at, shown: to.into() })
+}
+
 /// A checked request: what to do, and where.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
@@ -365,6 +385,9 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
     }
     if DIALOG_OPS.contains(&op) {
         return dialog(op, path, r, rules);
+    }
+    if op == "copy" && r.get("file").is_some() {
+        return import(r, rules);
     }
     if path.starts_with(ENGINE) {
         if op != "read" {
@@ -582,7 +605,7 @@ pub fn written_paths(r: &Value) -> Vec<String> {
     match r.get("fs").and_then(Value::as_str) {
         Some("write" | "delete") => s("path").into_iter().collect(),
         Some("rename") => s("path").into_iter().chain(s("to")).collect(),
-        Some("copy") => s("to").into_iter().collect(),
+        Some("copy") => s("to").into_iter().collect(),   // from a path or a picked file
         _ => Vec::new(),
     }
 }
@@ -848,6 +871,13 @@ mod tests {
         assert_eq!(err(json!({"fs": "copy", "path": "a"}), &ALL), "copy needs \"to\"");
         assert!(err(json!({"fs": "copy", "path": "a", "to": "b"}), &Rules { read_only: true, ..ALL }).contains("read-only"));
         assert_eq!(check(&json!({"fs": "copy", "path": "plugins/ui/assets/b.png", "to": "assets/ui/b.png"}), &ALL).unwrap().op, Op::Copy { to: target("assets/ui/b.png", &ALL).unwrap(), clash: "copy: assets/ui/b.png already exists".into() });
+        // From a picked file: "to" is where it goes, and the rules hold for it.
+        let imp = check(&json!({"fs": "copy", "file": "file-1-ab", "to": "assets/a.png"}), &ALL).unwrap();
+        assert_eq!((imp.op, imp.path, imp.at), (Op::Import { file: "file-1-ab".into(), clash: "copy: assets/a.png already exists".into() }, "assets/a.png".to_string(), target("assets/a.png", &ALL).unwrap()));
+        assert!(err(json!({"fs": "copy", "file": "file-1-ab", "path": "a.png", "to": "b.png"}), &ALL).contains("not both"));
+        assert!(err(json!({"fs": "copy", "file": "file-1-ab", "to": "../a.png"}), &ALL).contains(".."));
+        assert!(err(json!({"fs": "copy", "file": 3, "to": "a.png"}), &ALL).contains("handle"));
+        assert!(check(&json!({"fs": "copy", "file": "file-1-ab", "to": "a.png"}), &Rules { root_read_only: true, ..ALL }).is_err());
         assert_eq!(written_paths(&json!({"fs": "copy", "path": "a", "to": "b"})), vec!["b".to_string()]);
         assert_eq!(err(json!({"fs": "delete", "path": "user://"}), &ALL), "delete can't remove the folder itself");
         assert_eq!(err(json!({"fs": "list", "path": 3}), &ALL), "path must be a string, got 3");
@@ -924,7 +954,7 @@ mod tests {
             prop_assert!(plain(&req.at));
             prop_assert_eq!(req.at.user, p.starts_with(USER) && !matches!(req.op, Op::Watch { .. }));
             prop_assert!(user || !req.at.user);
-            let writes = matches!(req.op, Op::Write { .. } | Op::WriteCanvas { .. } | Op::Rename { .. } | Op::Copy { .. } | Op::Delete | Op::Mkdir);
+            let writes = matches!(req.op, Op::Write { .. } | Op::WriteCanvas { .. } | Op::Rename { .. } | Op::Copy { .. } | Op::Import { .. } | Op::Delete | Op::Mkdir);
             prop_assert!(!(writes && ro));
             prop_assert!(!(writes && bundle && !req.at.user));
             if let Op::Rename { to: dest, .. } | Op::Copy { to: dest, .. } = &req.op {

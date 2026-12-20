@@ -385,7 +385,7 @@ const SAVE_PREFIX = 'gay-engine:';
 // (web/secrets.js), never in the state or a save.
 
 export class Game {
-  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null }) {
+  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null, pageEnv = null }) {
     // The relay keeps players on other YS runtimes out of the room (web/net.js).
     if (!headless) net.setRuntime(() => ys.version ?? 'ysc');
     // A game with `netcode: rollback` asks rooms for it (crates/gay/src/network/net.rs, D7).
@@ -398,6 +398,7 @@ export class Game {
     if (!headless && typeof addEventListener === 'function') addEventListener('pagehide', () => { this.netLeave(); this.desk?.closeAll(); });
     Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer, headless });
     this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
+    this.pageEnv = pageEnv;   // more env keys from the page: env.sketch (web/sketch.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder holding
     // examples/games/ (three up from the game), like the desktop's cwd.
     this.rootUrl = rootUrl ?? new URL('../../../', gameUrl);
@@ -1210,6 +1211,7 @@ export class Game {
     if (Object.keys(this.scenes.story ?? {}).length) env.story = this.scenes.story;
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
+    if (this.pageEnv) Object.assign(env, this.pageEnv);
     if (this.edit) env.edit = this.edit;
     else if (this.sceneOverrides?.edit) env.edit = this.sceneOverrides.edit;   // a hosted game under the scene editor
     return env;
@@ -2015,10 +2017,10 @@ export class Game {
     const code = reqs.some((r, i) => r.fs === 'write' && /\.ys$/.test(String(r.path))
       && !input.fs?.[ids[i]]?.error);
     if (code && this.hosts.used) this.hosts.sourcesChanged();
-    // An asset written (the editor sliced a sheet): the renderer loads
-    // sprites and atlases again, as the desktop's renderer forgets them.
-    const assets = reqs.some((r, i) => ['write', 'rename', 'delete'].includes(r.fs)
-      && [r.path, r.to].some((p) => typeof p === 'string' && p.startsWith('assets/'))
+    // An asset written (the editor sliced a sheet), its own or a hosted game's (play/assets/): the
+    // renderer loads sprites and atlases again, as the desktop's renderer forgets them.
+    const assets = reqs.some((r, i) => ['write', 'rename', 'delete', 'copy'].includes(r.fs)
+      && [r.path, r.to].some((p) => typeof p === 'string' && /(^|\/)assets\//.test(p))
       && !input.fs?.[ids[i]]?.error);
     if (assets) this.assetsChanged();
   }
