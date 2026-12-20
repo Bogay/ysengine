@@ -37,7 +37,7 @@ pub fn http_hooks() -> crate::http::HttpHooks {
 /// Check an `"as" "pack"` response (crates/gay-http `HttpHooks::pack_check`): see
 /// crates/gay-core/src/pack_check.rs, which the browser's engine module uses too.
 pub fn check(p: crate::http::PackBytes) -> Result<(crate::http::CheckedPack, Value), String> {
-    crate::pack_check::check(p.name, p.hash, p.status, p.bytes)
+    gay_core::pack_check::check(p.name, p.hash, p.status, p.bytes)
 }
 
 #[cfg(test)]
@@ -48,7 +48,7 @@ pub(crate) fn base() -> Option<PathBuf> {
     #[cfg(test)]
     return TEST_BASE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     #[cfg(not(test))]
-    return Some(crate::save::user_dir(CACHE)?.parent()?.to_path_buf());
+    return Some(gay_core::save::user_dir(CACHE)?.parent()?.to_path_buf());
 }
 
 /// Is `dir` a pack the engine keeps (downloaded, checked, its verdict
@@ -253,8 +253,8 @@ fn tree_hash_on_disk(root: &Path, paths: &[String]) -> Result<String, String> {
 /// files with `hash`: it must sign that hash, and its owner's DID document
 /// (fetched now) must list the key it was made with.
 fn verify(bytes: &[u8], hash: &str) -> Value {
-    match crate::pack_check::read_signature(bytes) {
-        Ok(s) => crate::pack_check::verdict(&s, hash, did_document(&s.did)),
+    match gay_core::pack_check::read_signature(bytes) {
+        Ok(s) => gay_core::pack_check::verdict(&s, hash, did_document(&s.did)),
         Err(v) => v,
     }
 }
@@ -274,7 +274,7 @@ pub fn forget(game_dir: &Path, e: &Value) {
         return;
     };
     let Some(dir) = kept(hash) else { return };
-    let others = crate::packs::unmount_dir(game_dir, &dir);
+    let others = gay_core::packs::unmount_dir(game_dir, &dir);
     if others > 0 {
         println!("[pack-forget] {hash}: kept, {others} other game(s) here still use it");
     } else if dir.is_dir() {
@@ -288,7 +288,7 @@ pub fn forget(game_dir: &Path, e: &Value) {
 /// Keep a checked pack's files (once per hash) and mount it for the game
 /// in `game_dir`. A name the game already has a package of is refused.
 pub fn mount(game_dir: &Path, (name, files, hash): &crate::http::CheckedPack) -> Result<(), String> {
-    if crate::packs::mounted(game_dir, name).is_none() && crate::packs::all(&crate::platform::Native, game_dir).iter().any(|(n, _)| n == name) {
+    if gay_core::packs::mounted(game_dir, name).is_none() && gay_core::packs::all(&gay_core::platform::Native, game_dir).iter().any(|(n, _)| n == name) {
         return Err(format!("pack://{name}/ is already one of the game's packages: load the pack by another name"));
     }
     let dir = kept(hash).ok_or("no user data folder (HOME is not set)")?;
@@ -308,7 +308,7 @@ pub fn mount(game_dir: &Path, (name, files, hash): &crate::http::CheckedPack) ->
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::rename(&tmp, &dir).map_err(|e| format!("keeping the pack: {e}"))?;
     }
-    crate::packs::mount(game_dir, name, &dir);
+    gay_core::packs::mount(game_dir, name, &dir);
     Ok(())
 }
 
@@ -329,7 +329,7 @@ pub fn answer_packs(game_dir: &Path, packs: Vec<crate::http::CheckedPack>, input
             continue;
         }
         match kept(hash) {
-            Some(dir) if dir.join(package::INDEX).is_file() => crate::packs::mount(game_dir, name, &dir),
+            Some(dir) if dir.join(package::INDEX).is_file() => gay_core::packs::mount(game_dir, name, &dir),
             _ => eprintln!("http: the pack {name} ({hash}) was never loaded on this machine, so its files are missing"),
         }
     }
@@ -483,19 +483,19 @@ mod tests {
         let sign = |hash: &str| crate::pkg::signature_for("farm", Some(&json!({"id": "example.org/farm"})), Some("1.2.0"), hash).unwrap();
         let (b, hash) = game_gay(&[("main.ys", b"!ys-0\n# in memory\n"), ("assets/a.png", b"\x89PNG")], Some(&sign));
         let disk = keep_game(&mut b.as_slice(), &ask(None), 200);
-        let g = crate::pack_check::check_game("farm".into(), Some(hash.clone()), 200, b.clone()).unwrap();
+        let g = gay_core::pack_check::check_game("farm".into(), Some(hash.clone()), 200, b.clone()).unwrap();
         let mut mem = g.answer.clone();
-        let s = crate::pack_check::read_signature(g.signature.as_deref().unwrap()).unwrap();
-        mem["signature"] = crate::pack_check::verdict(&s, &g.hash, did_document(&s.did));
+        let s = gay_core::pack_check::read_signature(g.signature.as_deref().unwrap()).unwrap();
+        mem["signature"] = gay_core::pack_check::verdict(&s, &g.hash, did_document(&s.did));
         assert_eq!(mem, disk);
         assert_eq!(g.files.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["assets/a.png", "main.ys"]);
-        assert_eq!(crate::pack_check::did_url(&s.did).unwrap(), "https://example.org/.well-known/did.json");
-        assert_eq!(crate::pack_check::verdict(&s, &g.hash, Err("offline".into()))["why"], "offline");
+        assert_eq!(gay_core::pack_check::did_url(&s.did).unwrap(), "https://example.org/.well-known/did.json");
+        assert_eq!(gay_core::pack_check::verdict(&s, &g.hash, Err("offline".into()))["why"], "offline");
         // The same refusals.
-        assert!(crate::pack_check::check_game("farm".into(), Some("sha256-x".into()), 200, b).unwrap_err().contains("not sha256-x"));
+        assert!(gay_core::pack_check::check_game("farm".into(), Some("sha256-x".into()), 200, b).unwrap_err().contains("not sha256-x"));
         let assets = gay(&[("assets/a.png", b"x")], "assets");
-        assert!(crate::pack_check::check_game("farm".into(), None, 200, assets).unwrap_err().contains("kind: game"));
-        assert!(crate::pack_check::read_signature(b"{}").unwrap_err()["why"].as_str().unwrap().contains("format"));
+        assert!(gay_core::pack_check::check_game("farm".into(), None, 200, assets).unwrap_err().contains("kind: game"));
+        assert!(gay_core::pack_check::read_signature(b"{}").unwrap_err()["why"].as_str().unwrap().contains("format"));
     }
 
     #[test]
@@ -508,9 +508,9 @@ mod tests {
         let dir = kept(&hash).unwrap();
         answer_packs(&game, Vec::new(), &json!({"http": {"farm": a}}));
         answer_packs(&other, Vec::new(), &json!({"http": {"farm": a}}));
-        assert_eq!(crate::packs::mounted(&game, "farm"), Some(dir.clone()));
+        assert_eq!(gay_core::packs::mounted(&game, "farm"), Some(dir.clone()));
         forget(&game, &json!({"pack-forget": hash}));
-        assert!(crate::packs::mounted(&game, "farm").is_none());
+        assert!(gay_core::packs::mounted(&game, "farm").is_none());
         assert!(dir.is_dir(), "the other game still uses it");
         forget(&other, &json!({"pack-forget": hash}));
         assert!(!dir.exists());
@@ -524,12 +524,12 @@ mod tests {
         let b = gay(&[("assets/hero.png", b"\x89PNG")], "assets");
         let (pack, a) = check(bytes(b, None)).unwrap();
         answer_packs(&game, vec![pack], &Value::Null);
-        let dir = crate::packs::mounted(&game, "letter").unwrap();
+        let dir = gay_core::packs::mounted(&game, "letter").unwrap();
         assert_eq!(std::fs::read(dir.join("assets/hero.png")).unwrap(), b"\x89PNG");
-        assert_eq!(crate::packs::asset_path(&game.join("assets"), "pack://letter/hero.png").unwrap(), dir.join("assets/hero.png"));
+        assert_eq!(gay_core::packs::asset_path(&game.join("assets"), "pack://letter/hero.png").unwrap(), dir.join("assets/hero.png"));
         // A replay: the answer alone mounts the kept copy.
         let other = home.join("other");
         answer_packs(&other, Vec::new(), &json!({"http": {"c": a}}));
-        assert_eq!(crate::packs::mounted(&other, "letter"), Some(dir));
+        assert_eq!(gay_core::packs::mounted(&other, "letter"), Some(dir));
     }
 }

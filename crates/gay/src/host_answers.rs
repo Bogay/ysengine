@@ -11,7 +11,7 @@
 //! replay gives the hosted game the same answers at the same update, with
 //! nothing sent.
 
-use crate::game::Game;
+use gay_core::game::Game;
 use serde_json::{json, Value};
 
 /// The input keys the answers come in.
@@ -20,9 +20,9 @@ const KEYS: [&str; 3] = ["http", "sources", "notify"];
 /// Make a hosted game's requests go out (`live`), or not.
 pub fn set_live(g: &mut Game, live: bool) {
     g.http.live = live;
-    g.sources.mode = if live { crate::plugin_sources::Mode::Live } else { crate::plugin_sources::Mode::Quiet };
-    if live && !crate::sandbox::denies("notify") {
-        g.notify.mode = crate::notify::Mode::Live;
+    g.sources.mode = if live { gay_core::plugin_sources::Mode::Live } else { gay_core::plugin_sources::Mode::Quiet };
+    if live && !gay_core::sandbox::denies("notify") {
+        g.notify.mode = gay_core::notify::Mode::Live;
     }
 }
 

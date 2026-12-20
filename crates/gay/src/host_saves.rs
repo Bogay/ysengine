@@ -13,7 +13,7 @@
 //! or written: the package's process starts one update later, from the
 //! slots that input gives (none: no slots).
 
-use crate::save::Saves;
+use gay_core::save::Saves;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

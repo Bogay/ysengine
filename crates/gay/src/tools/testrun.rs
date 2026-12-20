@@ -5,8 +5,8 @@
 //! (crates/gay-core/src/test-assert.ys) and game helpers (`src/test-game.ys`) are loaded
 //! first. A file ends with `=>: check(...)`, which returns its failures.
 
-use crate::game::{Game, TEST_ASSERT};
-use crate::save::Saves;
+use gay_core::game::{Game, TEST_ASSERT};
+use gay_core::save::Saves;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -113,7 +113,7 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
         Ok(_) => {
             // A file without a `!ys` header gets one, a line above its own.
             let text = body.trim_start_matches('\u{feff}');
-            let headerless = crate::game::strip_header(text).len() == text.len();
+            let headerless = gay_core::game::strip_header(text).len() == text.len();
             let src = if headerless { format!("!ys-0\n{text}") } else { text.to_string() };
             game.eval_named(&name, &src).map_err(|e| {
                 let msg = place_ysc_error(&game, &e.0);

@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use gay_core::save;
 
 /// The editor game's folder for `gay edit`: `--editor DIR`, or the
 /// editor built into the binary, written out to a temp folder named by a

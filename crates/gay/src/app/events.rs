@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use crate::windowfx::WindowLooks;
 use super::*;
+use gay_core::{packs, platform};
 
 impl App {
     /// Open the window and set up the GPU, with readable errors.

@@ -29,36 +29,28 @@ pub(crate) use gay_render::{draw, fonts, gpu, host_input, node};
 mod network;
 pub(crate) use network::{net, wt, rollplay};
 mod packages;
-pub(crate) use packages::{pkg, packs, pack_check, runtime_packs, registry, plugin_sources, web_pkgs, sbom, licenses, bundle};
+pub(crate) use packages::{pkg, runtime_packs, registry, web_pkgs, sbom, licenses, bundle};
 mod data;
-pub(crate) use data::{fs_check, files, editor_fs, save, secrets, cache, yaml_fns};
+pub(crate) use data::{editor_fs, secrets, cache};
 mod desktop;
-pub(crate) use desktop::{windowfx, desk, file_dialogs, clipboard, opener, screen_keyboard, gamepad, notify_os, keys, audio, crash, platform, os};
+pub(crate) use desktop::{windowfx, desk, file_dialogs, clipboard, opener, screen_keyboard, gamepad, notify_os, keys, audio, crash, os};
 mod tools;
-pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, profiler, memprof, script, yarn};
+pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, script, yarn};
 pub(crate) use gay_ys_host::frames;
 pub(crate) use gay_formats::{load, load_archive, version, auth, wire, netcode, pack_exports, plugin_manifest, package, yaml_out};
 mod app;
-use gay_core::capabilities;
-use gay_core::game;
 mod host;
 mod host_answers;
 mod host_pack;
 mod host_saves;
 // The http effect's rules and sending (crates/gay-http).
 pub(crate) use gay_http as http;
-use gay_core::input;
 mod launch;
-use gay_core::notify;
 mod window_link;
-use gay_core::sandbox;
 mod sandbox_storage;
 use gay_physics as physics;
 #[cfg(test)]
 mod sandbox_tests;
-use gay_core::scenes;
-use gay_core::ys;
-use gay_core::ysc_backend;
 
 /// Counts the heap in use, for the memory limit of game code (`gay_ys::mem`,
 /// `game::set_memory_limit`).
@@ -66,11 +58,12 @@ use gay_core::ysc_backend;
 static GLOBAL: gay_ys_host::gay_ys::mem::Counting<mimalloc::MiMalloc> = gay_ys_host::gay_ys::mem::Counting(mimalloc::MiMalloc);
 
 use anyhow::{bail, Context, Result};
+use gay_core::{files, game};
 use audio::Audio;
-use game::Game;
+use gay_core::game::Game;
 pub(crate) use host_input::fill_input;
-use input::Input;
-use save::Saves;
+use gay_core::input::Input;
+use gay_core::save::Saves;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::io::{Seek, Write};

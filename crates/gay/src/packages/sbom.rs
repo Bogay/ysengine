@@ -82,9 +82,9 @@ pub fn game_sbom(dir: &Path, web: bool, notices: Option<&str>) -> Result<Value> 
     if !dir.join("main.ys").is_file() {
         bail!("{}: no main.ys, so not a game folder", dir.display());
     }
-    let disk = crate::platform::Native;
+    let disk = gay_core::platform::Native;
     let main = std::fs::read_to_string(dir.join("main.ys"))?;
-    let r = crate::game::resolved_plugins(&disk, dir);
+    let r = gay_core::game::resolved_plugins(&disk, dir);
     let lock = match std::fs::read_to_string(dir.join(package::LOCK_FILE)) {
         Ok(t) => package::parse_lock(&t).map_err(|e| anyhow!("{e}"))?,
         Err(_) => package::Lock::default(),
@@ -100,10 +100,10 @@ pub fn game_sbom(dir: &Path, web: bool, notices: Option<&str>) -> Result<Value> 
         plugins.push((n.clone(), m, c));
     }
     for n in &r.builtin {
-        let m = crate::game::PACKAGES.iter().find(|(p, f, _)| p == n && *f == pm::FILE).map(|(_, _, t)| t.to_string());
+        let m = gay_core::game::PACKAGES.iter().find(|(p, f, _)| p == n && *f == pm::FILE).map(|(_, _, t)| t.to_string());
         let v = m.as_deref().and_then(|t| pm::parse(n, t).ok());
         let mut c = plugin_component(n, v.as_ref(), "built-in");
-        c["purl"] = crate::fs_check::builtin_purl(n, str_of(v.as_ref(), "version")).into();
+        c["purl"] = gay_core::fs_check::builtin_purl(n, str_of(v.as_ref(), "version")).into();
         plugins.push((n.clone(), m, c));
     }
     let natives = gay_ys_host::plugins::all();
@@ -111,7 +111,7 @@ pub fn game_sbom(dir: &Path, web: bool, notices: Option<&str>) -> Result<Value> 
         if let Some(p) = natives.iter().find(|p| p.name() == n) {
             let info = gay_ys_host::plugins::info(*p);
             let mut c = plugin_component(&n, Some(&info), "native");
-            c["purl"] = crate::fs_check::builtin_purl(&n, str_of(Some(&info), "version")).into();
+            c["purl"] = gay_core::fs_check::builtin_purl(&n, str_of(Some(&info), "version")).into();
             if !plugins.iter().any(|(p, _, _)| *p == n) {
                 plugins.push((n.clone(), None, c));
             }
@@ -235,7 +235,7 @@ fn hex_of(hash: &str) -> String {
 /// its components (notices.yaml: this binary's, or with `web` the browser
 /// module's), or those of `notices` (a notices.yaml text) when given.
 fn engine_component(web: bool, notices: Option<&str>) -> Value {
-    let notices = crate::load::load::<crate::load::Yaml>(notices.unwrap_or(crate::fs_check::NOTICES_BASE)).map(|y| y.0).unwrap_or(Value::Null);
+    let notices = crate::load::load::<crate::load::Yaml>(notices.unwrap_or(gay_core::fs_check::NOTICES_BASE)).map(|y| y.0).unwrap_or(Value::Null);
     let section = &notices[if web { "web" } else { "native" }];
     let mut parts: Vec<Value> = Vec::new();
     for c in section["crates"].as_array().into_iter().flatten() {

@@ -190,7 +190,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
 /// editor`, beside its saves): `plugins/` there holds editor plugins that
 /// every `gay edit` loads, with their `plugins.lock`.
 pub fn editor_root() -> Option<PathBuf> {
-    crate::save::user_dir(EDITOR_DATA)?.parent().map(Path::to_path_buf)
+    gay_core::save::user_dir(EDITOR_DATA)?.parent().map(Path::to_path_buf)
 }
 
 /// The name of the editor's data folder (src/app/ `editor_saves`).
@@ -706,7 +706,7 @@ fn same_owner(name: &str, old: &Entry, new: &Entry) -> Result<()> {
 /// The DID document of `did` (`did:web:<domain>`): `https://<domain>/.well-known/did.json`.
 /// `GAY_DID_WEB` names another server to ask, as `<it>/<domain>/did.json` (tests, mirrors).
 pub(crate) fn did_document(did: &str) -> Result<Value> {
-    let default = crate::pack_check::did_url(did).map_err(|e| anyhow!(e))?;
+    let default = gay_core::pack_check::did_url(did).map_err(|e| anyhow!(e))?;
     let domain = &did["did:web:".len()..];
     let url = match std::env::var("GAY_DID_WEB") {
         Ok(base) if !base.is_empty() => format!("{}/{domain}/did.json", base.trim_end_matches('/')),
@@ -844,7 +844,7 @@ fn manifest(files: &Files, name_hint: Option<&str>, given: Option<&str>) -> Resu
 /// Whether `r`, a name a plugin requires, needs no folder: a built-in
 /// plugin, a capability or a native plugin.
 fn needs_no_folder(r: &str) -> bool {
-    crate::game::builtin_names().contains(&r) || crate::capabilities::ALL.contains(&r) || gay_ys_host::plugins::names().contains(&r)
+    gay_core::game::builtin_names().contains(&r) || gay_core::capabilities::ALL.contains(&r) || gay_ys_host::plugins::names().contains(&r)
 }
 
 /// Fetch what the plugin `name`, just added from `src` (`subdir` in it),
@@ -1257,7 +1257,7 @@ fn internal_uses(game: &Path) -> Vec<String> {
             manifests.push((e.file_name().to_string_lossy().into_owned(), t));
         }
     }
-    let exports = crate::game::package_exports(&manifests);
+    let exports = gay_core::game::package_exports(&manifests);
     if exports.is_empty() {
         return vec![];
     }
@@ -1345,7 +1345,7 @@ fn list(game: &Path) -> Result<()> {
         println!("no plugins");
     }
     // Why each loads: config's requires: or the plugins that require it.
-    let r = crate::game::resolved_plugins(&crate::platform::Native, game);
+    let r = gay_core::game::resolved_plugins(&gay_core::platform::Native, game);
     let why = |name: &str| match r.by.iter().find(|(p, _)| p == name) {
         None => "  (off: not in requires:)".to_string(),
         Some((_, by)) if by.iter().all(|b| b == plugin_manifest::BY_GAME) => String::new(),
@@ -1899,7 +1899,7 @@ pub(crate) mod tests {
 
     #[test]
     fn game_packs_the_whole_game_unsigned() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let g = game();
         fs::write(g.0.join("main.ys"), "!ys-0\ndefn config()::\n  title: Hop\n  id: example.org/hop\n  version: \"2.0.0\"\n").unwrap();
         fs::create_dir_all(g.0.join("saves")).unwrap();
@@ -2010,7 +2010,7 @@ pub(crate) mod tests {
         assert!(!g.0.join("plugins/hex").exists());
         // Only trail is named in requires:; the rest come with it.
         assert!(fs::read_to_string(g.0.join("main.ys")).unwrap().contains("requires: [trail]"));
-        let r = crate::game::resolved_plugins(&crate::platform::Native, &g.0);
+        let r = gay_core::game::resolved_plugins(&gay_core::platform::Native, &g.0);
         assert_eq!(r.local, ["geom", "trail", "vec"]);
         assert_eq!(r.by.iter().find(|(n, _)| n == "vec").unwrap().1, ["geom"]);
     }

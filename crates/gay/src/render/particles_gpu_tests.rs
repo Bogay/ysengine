@@ -120,7 +120,7 @@ fn game_systems() -> Vec<(String, Library)> {
     let mut out = Vec::new();
     for g in ["sparks", "juice"] {
         let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games").join(g);
-        let game = crate::game::Game::open(&dir, 1, crate::save::Saves::default()).unwrap();
+        let game = gay_core::game::Game::open(&dir, 1, gay_core::save::Saves::default()).unwrap();
         let mut lib = Library::new();
         lib.set(&game.particles);
         out.push((g.to_string(), lib));
@@ -283,7 +283,7 @@ fn gpu_and_cpu_draw_the_same_pictures() {
             eprintln!("no GPU adapter: skipped");
             return;
         };
-        let game = crate::game::Game::open(&dir, 1, crate::save::Saves::default()).unwrap();
+        let game = gay_core::game::Game::open(&dir, 1, gay_core::save::Saves::default()).unwrap();
         gpu.set_particles(&game.particles);
         let mut cells = Vec::new();
         for (i, name) in lib.names().iter().enumerate() {

@@ -122,8 +122,8 @@ fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: 
         if !overrides.is_empty() {
             req["overrides"] = Value::Object(overrides.clone());
         }
-        let req = crate::files::with_lint_config(&req, root_of(dir));
-        let a = crate::ysc_backend::on_big_stack(|| gay_server_core::code::script_answer(&req, &name, Some(&text))).map_err(anyhow::Error::msg)?;
+        let req = gay_core::files::with_lint_config(&req, root_of(dir));
+        let a = gay_core::ysc_backend::on_big_stack(|| gay_server_core::code::script_answer(&req, &name, Some(&text))).map_err(anyhow::Error::msg)?;
         return Ok(a["problems"].as_array().cloned().unwrap_or_default());
     }
     // A gay-server app (app.yaml here) is checked as `gay-server lint` does:
@@ -131,7 +131,7 @@ fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: 
     let only = match crate::editor_fs::server_app(dir) {
         Some(app) if dir.join(&app.main).is_file() => vec![app.main],
         Some(app) => bail!("{}: no {} here, the program app.yaml names", dir.display(), app.main),
-        None if dir.join("main.ys").is_file() => crate::files::code_paths(dir),
+        None if dir.join("main.ys").is_file() => gay_core::files::code_paths(dir),
         None => bail!("{}: no main.ys here, so it is not a game folder (or a script file)", dir.display()),
     };
     let mut req = json!({"fs": "code", "op": "lint", "only": only, "layout": layout});
@@ -141,7 +141,7 @@ fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: 
     if !overrides.is_empty() {
         req["overrides"] = Value::Object(overrides.clone());
     }
-    let a = crate::files::code_answer(dir, &req, Some(&crate::editor_fs::EDITOR)).map_err(anyhow::Error::msg)?;
+    let a = gay_core::files::code_answer(dir, &req, Some(&crate::editor_fs::EDITOR)).map_err(anyhow::Error::msg)?;
     Ok(a["problems"].as_array().cloned().unwrap_or_default())
 }
 

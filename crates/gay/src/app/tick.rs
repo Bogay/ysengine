@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use crate::windowfx::WindowLooks;
 use super::*;
+use gay_core::{game, memprof, platform, sandbox};
 
 impl App {
     /// The logical canvas size: the configured one, or for a resizable game

@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use gay_core::{files, game, notify, platform, plugin_sources, sandbox};
 
 /// `run`, `replay`, `edit`, or a bundled game (`bundled`) in a window.
 pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {

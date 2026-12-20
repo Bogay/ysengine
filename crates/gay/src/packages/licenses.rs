@@ -58,7 +58,7 @@ pub fn web_notices() -> String {
 /// The notices as data (notices.yaml): the native build and the web export,
 /// and `plugins:`. Games read it as `engine://notices.yaml` (crates/gay-core/src/fs_check.rs).
 pub fn notices_yaml() -> String {
-    crate::fs_check::engine_notices().to_string()
+    gay_core::fs_check::engine_notices().to_string()
 }
 
 /// [`notices_yaml`] for the binary for a release `target`: its own list,
@@ -67,7 +67,7 @@ pub fn notices_yaml_for(target: &str) -> String {
     match TARGET_FILES.iter().find(|f| f.0 == target && !f.2.is_empty()) {
         Some((_, _, native)) => {
             let web: String = WEB_NOTICES_BASE.lines().filter(|l| !l.starts_with('#')).map(|l| format!("{l}\n")).collect();
-            crate::fs_check::with_plugins(&format!("{native}{web}"), &crate::fs_check::plugin_notices())
+            gay_core::fs_check::with_plugins(&format!("{native}{web}"), &gay_core::fs_check::plugin_notices())
         }
         None => notices_yaml(),
     }
@@ -75,12 +75,12 @@ pub fn notices_yaml_for(target: &str) -> String {
 
 /// The web export's part of notices.yaml, with `plugins:`.
 pub fn web_notices_yaml() -> String {
-    crate::fs_check::with_plugins(WEB_NOTICES_BASE, &crate::fs_check::plugin_notices())
+    gay_core::fs_check::with_plugins(WEB_NOTICES_BASE, &gay_core::fs_check::plugin_notices())
 }
 
 /// The native plugins as the text notices end: a table, then each notice.
 fn plugins_text() -> String {
-    let plugins = crate::fs_check::plugin_notices();
+    let plugins = gay_core::fs_check::plugin_notices();
     let s = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap_or("").to_string();
     let mut out = format!("\n\n######## Native plugins compiled in\n\n{} plugins:\n\n", plugins.len());
     let w = plugins.iter().map(|p| s(p, "name").len() + s(p, "version").len() + 1).max().unwrap_or(0);

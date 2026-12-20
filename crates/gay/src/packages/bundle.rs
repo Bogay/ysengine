@@ -233,7 +233,7 @@ fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut 
     copy_tree(&o.game, &format!("{inside}game"), sink, &ships, Some((ignore, Path::new(""))))?;
     // The built-in plugins it requires: their code is in the binary, their
     // assets and data files go beside the game (crates/gay-core/src/packs.rs looks there).
-    for (name, dir) in crate::packs::all(&crate::platform::Native, &o.game) {
+    for (name, dir) in gay_core::packs::all(&gay_core::platform::Native, &o.game) {
         if !dir.starts_with(&o.game) {
             copy_tree(&dir, &format!("{inside}game/builtin-plugins/{name}"), sink, &|rel| !rel.starts_with("tests"), None)?;
         }
@@ -292,7 +292,7 @@ fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut 
 /// A macOS bundle's identifier and name: the game's `app-id` and title, from
 /// its config; a made one (as the engine makes it) when that can't be read.
 fn mac_identity(game: &Path, name: &str, notes: &mut Vec<String>) -> (String, String) {
-    match crate::game::Game::read_config(game) {
+    match gay_core::game::Game::read_config(game) {
         Ok(c) => {
             notes.push(format!(
                 "  macOS: {name}.app is {} to the system (the game's app-id): its notifications come from it, \
@@ -302,7 +302,7 @@ fn mac_identity(game: &Path, name: &str, notes: &mut Vec<String>) -> (String, St
             (c.app_id, c.title)
         }
         Err(e) => {
-            let id = crate::notify::app_id(None, None, name, &mut |_| {});
+            let id = gay_core::notify::app_id(None, None, name, &mut |_| {});
             notes.push(format!("  macOS: the game's config could not be read ({e:#}), so {name}.app is {id} to the system"));
             (id, name.to_string())
         }
@@ -553,7 +553,7 @@ const PREVIEW_KEYS: &[&str] = &["id", "title", "about", "version", "engine", "re
 /// whether it plays online through a `relay`. A preview like the rest: the
 /// sandbox enforces what the launcher allows, whatever this says. None for
 /// a game that wants neither.
-fn wants(config: &crate::game::Config) -> Option<serde_json::Value> {
+fn wants(config: &gay_core::game::Config) -> Option<serde_json::Value> {
     let mut w = serde_json::Map::new();
     if !config.http.is_empty() {
         w.insert("http".into(), serde_json::json!(config.http));
@@ -596,14 +596,14 @@ pub struct GamePackage {
 /// `name` is the package's name when the game has no id. The editor's
 /// `{"fs" "pkg" "op" "game"}` packs with it too (src/packages/pkg.rs).
 pub fn game_package(game: &Path, out: &Path, name: &str, sign: bool) -> Result<GamePackage> {
-    let (config, raw) = crate::game::Game::read_raw_config(game).context("reading the game's config")?;
+    let (config, raw) = gay_core::game::Game::read_raw_config(game).context("reading the game's config")?;
     let mut ignore = Ignore::load(game);
     if ignore.matches(Path::new("main.ys"), false).is_some() {
         bail!("{IGNORE_FILE} leaves out main.ys, so the package could not start");
     }
     let staged = Staged::new(game, out, &mut ignore)?;
     let mut files = crate::pkg::read_tree(&staged.0)?;
-    for (plugin, dir) in crate::packs::all(&crate::platform::Native, game) {
+    for (plugin, dir) in gay_core::packs::all(&gay_core::platform::Native, game) {
         if !dir.starts_with(game) {
             for (p, b) in crate::pkg::read_tree(&dir)? {
                 if !p.starts_with("tests/") {
@@ -696,7 +696,7 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
             Err(e) => bail!("web/engine/pkg is not built: run scripts/build-web.sh (every web export needs it to draw)\n{e:#}"),
         },
     };
-    let scenes = crate::scenes::Scenes::read(&crate::platform::Native, game)?;
+    let scenes = gay_core::scenes::Scenes::read(&gay_core::platform::Native, game)?;
     let uses = Uses::of(game, &scenes)?;
     check_packages(name, &uses, physics_pkg.is_some(), o.allow_missing)?;
 
@@ -730,8 +730,8 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
     for (file, text) in WEB_FILES {
         sink.file(file, text.as_bytes(), false)?;
     }
-    sink.file("src/prelude.ys", crate::game::PRELUDE.as_bytes(), false)?;
-    sink.file("src/driver.ys", crate::game::DRIVER.as_bytes(), false)?;
+    sink.file("src/prelude.ys", gay_core::game::PRELUDE.as_bytes(), false)?;
+    sink.file("src/driver.ys", gay_core::game::DRIVER.as_bytes(), false)?;
 
     sink.file("game/main.ys", &fs::read(game.join("main.ys"))?, false)?;
     // src/*.ys and plugins/<name>/*.ys load before main.ys; the browser
@@ -741,18 +741,18 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
     // among them as plugins/<name>/<file>, their manifests after the
     // plugins'.
     let mut names = Vec::new();
-    let (texts, packages) = crate::game::game_texts(&crate::platform::Native, game)?;
+    let (texts, packages) = gay_core::game::game_texts(&gay_core::platform::Native, game)?;
     for (name, text) in texts.iter().filter(|(n, _)| n != "main.ys") {
         sink.file(&format!("game/{name}"), text.as_bytes(), false)?;
         names.push(name.clone());
     }
-    for p in crate::game::plugin_manifests(&crate::platform::Native, game) {
+    for p in gay_core::game::plugin_manifests(&gay_core::platform::Native, game) {
         let rel = p.strip_prefix(game).unwrap_or(&p);
         let name = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
         sink.file(&format!("game/{name}"), &fs::read(&p)?, false)?;
         names.push(name);
     }
-    for (p, f, t) in crate::game::PACKAGES {
+    for (p, f, t) in gay_core::game::PACKAGES {
         if *f == crate::plugin_manifest::FILE && packages.iter().any(|w| w == p) {
             let name = format!("plugins/{p}/{f}");
             sink.file(&format!("game/{name}"), t.as_bytes(), false)?;
@@ -765,7 +765,7 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
     }
     // Each package's assets/, where the page looks for pack://<name>/<path>
     // (web/engine.js assetUrl); their data files are in scenes.json.
-    for (name, dir) in crate::packs::all(&crate::platform::Native, game) {
+    for (name, dir) in gay_core::packs::all(&gay_core::platform::Native, game) {
         let rel = format!("plugins/{name}");
         if dir.join("assets").is_dir() {
             copy_tree(&dir.join("assets"), &format!("game/{rel}/assets"), sink, &|_| true, None)?;
@@ -773,7 +773,7 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
     }
     // The browser can't list a folder, so data/*.json and data/*.yaml go as one data.json,
     // the way web/serve.py serves it.
-    let data = crate::save::read_data(&crate::platform::Native, game)?;
+    let data = gay_core::save::read_data(&gay_core::platform::Native, game)?;
     sink.file("game/data.json", serde_json::to_string(&data)?.as_bytes(), false)?;
     // scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and input.yaml go the same way, already parsed, as one scenes.json.
     // Always, `{}` when there are none, so the page never asks for a missing file (#502).
@@ -836,9 +836,9 @@ struct Uses {
 }
 
 impl Uses {
-    fn of(game: &Path, scenes: &crate::scenes::Scenes) -> Result<Uses> {
+    fn of(game: &Path, scenes: &gay_core::scenes::Scenes) -> Result<Uses> {
         let mut u = Uses::default();
-        for p in crate::game::sources(&crate::platform::Native, game) {
+        for p in gay_core::game::sources(&gay_core::platform::Native, game) {
             let text = fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
             for line in text.lines() {
                 let code = strip_comment(line);
@@ -1287,7 +1287,7 @@ mod tests {
 
     #[test]
     fn web_export_to_folder() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let g = sample_game("web");
         fs::create_dir_all(g.join("decks")).unwrap();
         fs::write(g.join("decks/talk.md"), "# Hi\n").unwrap();
@@ -1398,7 +1398,7 @@ mod tests {
     #[test]
     fn what_a_game_uses() {
         let g = sample_game("uses");
-        let scenes = |g: &Path| crate::scenes::Scenes::read(&crate::platform::Native, g).unwrap();
+        let scenes = |g: &Path| gay_core::scenes::Scenes::read(&gay_core::platform::Native, g).unwrap();
         assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses::default());
         // Comments and longer names don't count.
         fs::write(g.join("main.ys"), "!YS-v0\n# phys-world and \"physics\"\ndefn my-phys-x(): 1 # phys-world\n").unwrap();
@@ -1479,7 +1479,7 @@ mod tests {
     /// with its id's key; `pkg add` refuses it.
     #[test]
     fn game_packages() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let g = sample_game("gay");
         fs::write(g.join("main.ys"), "!ys-0\ndefn config()::\n  title: Farm\n  about: Grow things.\n  id: bogay.dev/farm\n  version: \"1.2.0\"\n  requires: [trail]\n  http: [api.example.com]\n  servers: {hall: \"http://localhost:8787\"}\n  relay: wss://relay.example.org\n").unwrap();
         fs::write(g.join(IGNORE_FILE), "data/\n").unwrap();
@@ -1743,7 +1743,7 @@ mod tests {
 
     #[test]
     fn web_export_honours_bundle_ignore() {
-        let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if find_engine_pkg().is_none() {
             eprintln!("web/engine/pkg not built; skipping");
             return;

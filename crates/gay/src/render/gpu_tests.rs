@@ -9,11 +9,11 @@ use crate::gpu::*;
 /// bad-* ones are reported without stopping the game from loading.
 #[test]
 fn defshader_cases() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-shaders-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.ys"), include_str!("../testdata/shaders.ys")).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let (ok, problems) = compile_shaders(&game.shaders);
     let mut good: Vec<&str> = ok.iter().map(|s| s.name.as_str()).collect();
@@ -104,7 +104,7 @@ fn defshader_cases() {
 /// what the CPU works out from the same values.
 #[test]
 fn shader_loops_and_array_params() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-shader-arrays-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader-fn half(x): x * 0.5\n\
@@ -112,7 +112,7 @@ fn shader_loops_and_array_params() {
                fn(acc i):\n        if (i > 3):\n          reduced: acc\n          else: acc + vs.$i\n  =>: vec4((c * half(s)) 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -134,7 +134,7 @@ fn shader_loops_and_array_params() {
 /// stay in 0..1 and give the same number for the same input.
 #[test]
 fn shader_capped_loop_and_noise() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-shader-capped-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader capped(uv color):\n  s =:\n    reduce _ 0 range-max(steps 8):\n      fn(acc i): acc + 0.1\n  \
@@ -142,7 +142,7 @@ fn shader_capped_loop_and_noise() {
                ok =: if(((n >= 0) && (n <= 1)) 1 0)\n  =>: vec4(s (ok + h + m) 0 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -168,7 +168,7 @@ fn shader_capped_loop_and_noise() {
 /// with other numbers through the same shader.
 #[test]
 fn sdf_package_gpu_matches_cpu() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-sdf-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // (shader name, shape, the same structure with other numbers)
@@ -190,7 +190,7 @@ fn sdf_package_gpu_matches_cpu() {
     }
     src += "defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -229,14 +229,14 @@ fn sdf_package_gpu_matches_cpu() {
 /// `post` runs a shader over the finished frame; two chain in order.
 #[test]
 fn post_passes() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-post-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader invert(uv color):\n  c =: sample(uv)\n  =>: vec4((1 - c.rgb) 1)\n\
                defshader left(uv color):\n  c =: sample(uv)\n  =>: if((uv.x < 0.5) c vec4(0 0 1 1))\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -265,7 +265,7 @@ fn post_passes() {
 /// apart), look the same otherwise, and canvases still copy out.
 #[test]
 fn hdr_frame_keeps_colours_past_white() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
         eprintln!("no GPU adapter; skipping");
@@ -318,13 +318,13 @@ fn hdr_frame_keeps_colours_past_white() {
 /// own posts run over it, at a share of the size if asked.
 #[test]
 fn group_into_draws_a_named_image() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-into-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader invert(uv color):\n  c =: sample(uv)\n  =>: vec4((vec3(c.a c.a c.a) - c.rgb) c.a)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -376,7 +376,7 @@ fn group_into_draws_a_named_image() {
 /// image reads clear and says so.
 #[test]
 fn shaders_read_images_by_name() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-images-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader compose(uv color):\n  base =: sample(uv)\n  g =: image(\"glow\" uv)\n  =>: vec4((base.rgb + (g.rgb * k)) 1)\n\
@@ -386,7 +386,7 @@ fn shaders_read_images_by_name() {
                defshader five(uv color):\n  =>: image(\"a\" uv) + image(\"b\" uv) + image(\"c\" uv) + image(\"d\" uv) + image(\"e\" uv)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let (ok, problems) = compile_shaders(&game.shaders);
     assert_eq!(ok.iter().find(|s| s.name == "two").unwrap().images, ["a", "b"], "one slot a name");
@@ -457,11 +457,11 @@ fn shaders_read_images_by_name() {
 /// game's own line numbers.
 #[test]
 fn glsl_shaders() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-glsl-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.ys"), include_str!("../testdata/glsl.ys")).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let (ok, problems) = compile_shaders(&game.shaders);
     let mut good: Vec<&str> = ok.iter().map(|s| s.name.as_str()).collect();
@@ -543,7 +543,7 @@ fn glsl_shaders() {
 
 #[test]
 fn post_in_group_covers_the_group() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-layer-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader shift(uv color):\n  =>: sample(uv - vec2((4 / size.x) 0))\n\
@@ -551,7 +551,7 @@ fn post_in_group_covers_the_group() {
                defshader invert(uv color):\n  c =: sample(uv)\n  =>: vec4((vec3(c.a c.a c.a) - c.rgb) c.a)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -626,7 +626,7 @@ fn post_in_group_covers_the_group() {
 /// other passes and gives way to a game's own defshader of that name.
 #[test]
 fn bloom_post() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let instance = instance();
     let dir = std::env::temp_dir().join(format!("gay-engine-bloom-{}", std::process::id()));
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -670,7 +670,7 @@ fn bloom_post() {
     let src = "!ys-0\ndefshader bloom(uv color):\n  =>: vec4(0 1 0 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert!(gpu.set_shaders(&game.shaders).is_empty());
     assert_eq!(shot(&mut gpu, serde_json::json!([white, bloom])).get_pixel(1, 1).0, [0, 255, 0, 255]);
     let _ = std::fs::remove_dir_all(&dir);
@@ -678,13 +678,13 @@ fn bloom_post() {
 
 #[test]
 fn additive_blend_with_built_in_and_defshader() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-blend-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader blue(uv color):\n  =>: vec4(0 0 1 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -724,11 +724,11 @@ fn additive_blend_with_built_in_and_defshader() {
 /// 2D outside it, `unlit` commands and `defshader` shaders as expected.
 #[test]
 fn lights_2d() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-lights-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env): 0\ndefn update(s i): s\ndefn view(s): vector()\ndefshader flat(uv color): vec4(1.0 1.0 1.0 1.0)\n").unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
@@ -775,7 +775,7 @@ fn lights_2d() {
 /// is soft.
 #[test]
 fn occluder_shadows() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-shadows-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env): 0\ndefn update(s i): s\ndefn view(s): vector()\n").unwrap();

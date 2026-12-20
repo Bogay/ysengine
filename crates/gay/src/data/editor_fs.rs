@@ -5,14 +5,14 @@
 //! reaches them only through [`EDITOR`], which `gay edit` and `gay lint` hand
 //! it.
 
-use crate::files::EditorFs;
+use gay_core::files::EditorFs;
 use serde_json::Value;
 use std::path::Path;
 
 #[derive(Debug)]
 pub struct Editor;
 
-/// The editor's requests, for [`crate::files::Files::editor`].
+/// The editor's requests, for [`gay_core::files::Files::editor`].
 pub static EDITOR: Editor = Editor;
 
 impl EditorFs for Editor {
@@ -39,7 +39,7 @@ pub fn server_app(dir: &Path) -> Option<gay_server_core::config::AppConfig> {
 
 #[cfg(test)]
 mod tests {
-    use crate::files::{Access, Files};
+    use gay_core::files::{Access, Files};
     use serde_json::json;
 
     #[test]

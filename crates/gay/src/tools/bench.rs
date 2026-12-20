@@ -15,10 +15,10 @@
 //! and not counted, and a case that looks slower is measured again before it
 //! counts as a regression.
 
-use crate::game::{Game, DRIVER, PRELUDE};
-use crate::save::Saves;
+use gay_core::game::{Game, DRIVER, PRELUDE};
+use gay_core::save::Saves;
 use crate::Recording;
-use crate::ys::Ys;
+use gay_core::ys::Ys;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, VecDeque};
@@ -114,7 +114,7 @@ fn ms_since(t: Instant) -> f64 {
 }
 
 /// Samples of the floor: one trivial eval each.
-fn floor_samples(ys: &dyn Fn(&str) -> Result<Value, crate::ys::YsError>, n: usize, into: &mut Vec<f64>) -> Result<()> {
+fn floor_samples(ys: &dyn Fn(&str) -> Result<Value, gay_core::ys::YsError>, n: usize, into: &mut Vec<f64>) -> Result<()> {
     for _ in 0..n {
         let t = Instant::now();
         ys("!ys-0\n=>: 1\n").map_err(|e| anyhow::anyhow!("floor: {e}"))?;
@@ -165,7 +165,7 @@ fn run_game(dir: &Path, o: &Opts, floor: &mut Vec<f64>) -> Result<(f64, f64)> {
     }
     floor_samples(&|s| game.eval(s), 10, floor)?;
     let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
-    let idle = crate::input::Input::default();
+    let idle = gay_core::input::Input::default();
     let mut ticks = Vec::with_capacity(o.ticks as usize);
     for i in 0..o.warmup + o.ticks {
         let el = if let Some(mut input) = inputs.pop_front() {
@@ -590,7 +590,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
 
     let unit = if o.absolute { "ms" } else { "x floor" };
-    println!("runtime {}; floor (one trivial eval): {floor_ms:.3} ms", crate::ys::runtime_id());
+    println!("runtime {}; floor (one trivial eval): {floor_ms:.3} ms", gay_core::ys::runtime_id());
     println!("{:<32} {:>9} {:>9} {:>9} {:>8}", "case", "ms", "x floor", "baseline", "change");
     let mut slower = Vec::new();
     for (name, m) in &measured {
@@ -638,7 +638,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             json!({
                 "floor_ms": round(floor_ms, 3),
                 "os": format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
-                "runtime": crate::ys::runtime_id(),
+                "runtime": gay_core::ys::runtime_id(),
                 "runs": o.runs, "ticks": o.ticks, "warmup": o.warmup,
             }),
         );
@@ -742,7 +742,7 @@ fn rollback_game(dir: &Path, o: &Opts) -> Result<RollbackCost> {
     let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
     let inputs: Vec<Value> = inputs.into_iter().collect();
     let input_at = |i: usize, tick: u64| {
-        let mut input = inputs.get(i).cloned().unwrap_or_else(|| crate::input::Input::default().to_json(dt, tick));
+        let mut input = inputs.get(i).cloned().unwrap_or_else(|| gay_core::input::Input::default().to_json(dt, tick));
         crate::fill_input(&mut input, dt, tick);
         input
     };

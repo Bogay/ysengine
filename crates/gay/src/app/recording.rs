@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use gay_core::{game, platform};
 
 /// Recording format (JSON lines): first line {"format": 1, "engine":
 /// "0.1.0", "seed": N, "saves": {...}, "scenes": "hash"}, then one input per

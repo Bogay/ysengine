@@ -16,8 +16,8 @@
 //! (`{cmd: shot, out: FILE.png, size: [w, h]}`), once the hosted game has
 //! caught up.
 
-use crate::game::Game;
-use crate::save::Saves;
+use gay_core::game::Game;
+use gay_core::save::Saves;
 use crate::{fill_input, gpu, host, host_after, host_before, answer_picks};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -151,7 +151,7 @@ impl Runner {
             self.size = (w, h);
         }
         if self.gpu.is_none() {
-            let (g, _) = pollster::block_on(gpu::Gpu::new(&self.instance, None, None, crate::packs::GameAssets(self.assets.clone())))?;
+            let (g, _) = pollster::block_on(gpu::Gpu::new(&self.instance, None, None, gay_core::packs::GameAssets(self.assets.clone())))?;
             self.gpu = Some(g);
         }
         // The hosted game shows the scene as it is now: let it finish what
@@ -201,7 +201,7 @@ impl Runner {
 
 /// The commands in CMDS: one map, or a list of them.
 fn parse_commands(text: &str) -> Result<Vec<Value>> {
-    match crate::scenes::parse_yaml(text).context("--cmd: not YAML")? {
+    match gay_core::scenes::parse_yaml(text).context("--cmd: not YAML")? {
         Value::Array(a) => Ok(a),
         v @ Value::Object(_) => Ok(vec![v]),
         other => bail!("--cmd: a command map or a list of them, not {other}"),
@@ -214,7 +214,7 @@ pub fn run(mut args: crate::Args, cmds: String, root: PathBuf) -> Result<()> {
     args.dir = crate::editor_dir(&args)?;
     let mut game = Game::open_edit(Box::new(crate::os::Desktop::HEADLESS.with_hooks(crate::runtime_packs::http_hooks())), &crate::editor_fs::EDITOR, &args.dir, &root, seed, Saves::default())?;
     // Sources answer here as in the window (the Blender import runs Blender).
-    game.sources.mode = crate::plugin_sources::Mode::Live;
+    game.sources.mode = gay_core::plugin_sources::Mode::Live;
     if let Some(e) = &game.error {
         bail!("the editor does not load: {e}");
     }
@@ -249,7 +249,7 @@ pub fn run(mut args: crate::Args, cmds: String, root: PathBuf) -> Result<()> {
                 if line.trim().is_empty() {
                     continue;
                 }
-                match crate::scenes::parse_yaml(&line) {
+                match gay_core::scenes::parse_yaml(&line) {
                     Ok(c) => failed |= !answer(&mut r, &c)?,
                     Err(e) => {
                         failed = true;

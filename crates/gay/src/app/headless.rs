@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use gay_core::{memprof, packs, profiler};
 
 /// A game running headless on recorded (or empty) input, for `shot` and
 /// `movie`: one update per `step`, pixels on demand from `render`.
