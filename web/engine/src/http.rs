@@ -14,17 +14,15 @@ fn parse(what: &str, text: &str) -> Result<Value, JsError> {
     serde_json::from_str(text).map_err(|e| JsError::new(&format!("{what}: {e}")))
 }
 
-/// A game package (`"as" "pack" "game" true`) larger than this fails in the
-/// browser. The page keeps it in memory, not on disk as the desktop does
-/// (`MAX_GAME_PACK`), and unpacks at most `MAX_TOTAL` (64 MiB) of it anyway.
-const MAX_WEB_GAME_PACK: u64 = gay_formats::load_archive::MAX_TOTAL;
+// The browser keeps a game package in memory and unpacks at most
+// MAX_TOTAL of it, so a larger download is cut off at that size.
+const _: () = assert!(http::Limits::BROWSER.game_pack == gay_formats::load_archive::MAX_TOTAL);
 
-/// The limits the page keeps to while a request is out:
-/// `{"max-in-flight" n "max-response" bytes "max-image" bytes "max-pack" bytes
-/// "max-game-pack" bytes "max-upload" bytes}`.
+/// The limits the page keeps to while requests go out (a body's own are
+/// [`HttpDownload`]'s): `{"max-in-flight" n "max-upload" bytes}`.
 #[wasm_bindgen(js_name = httpLimits)]
 pub fn http_limits() -> String {
-    json!({"max-in-flight": http::MAX_IN_FLIGHT, "max-response": http::MAX_RESPONSE, "max-image": http::MAX_IMAGE, "max-pack": http::MAX_PACK, "max-game-pack": MAX_WEB_GAME_PACK, "max-upload": http::MAX_UPLOAD}).to_string()
+    json!({"max-in-flight": http::MAX_IN_FLIGHT, "max-upload": http::MAX_UPLOAD}).to_string()
 }
 
 /// config `http` (JSON text; `null` when it has none): `{"hosts" [..]
@@ -136,6 +134,98 @@ pub fn http_answer(status: u16, text: &str) -> String {
 #[wasm_bindgen(js_name = httpFailed)]
 pub fn http_failed(msg: &str) -> String {
     http::failed(msg).to_string()
+}
+
+/// One response body as fetch reads it (crates/gay-http/src/download.rs,
+/// the desktop's own machine): web/http.js hands over the status and size,
+/// then each chunk, and stops when told to; the limits, progress and every
+/// error's wording are the desktop's.
+#[wasm_bindgen(js_name = HttpDownload)]
+pub struct HttpDownload(Option<http::Download>);
+
+#[wasm_bindgen(js_class = HttpDownload)]
+impl HttpDownload {
+    /// For a checked request (JSON text, from [`http_check`]). `limits`
+    /// (JSON text of `{response image pack game_pack}`, for tests) replaces
+    /// the browser's own.
+    #[wasm_bindgen(constructor)]
+    pub fn new(request: &str, limits: Option<String>) -> Result<HttpDownload, JsError> {
+        let r = parse("http request", request)?;
+        let kind = match (r["image"].as_str(), r["pack"].as_object()) {
+            (Some(name), _) => http::Kind::Image(name.to_string()),
+            (None, Some(p)) => http::Kind::Pack {
+                name: p.get("name").and_then(Value::as_str).unwrap_or_default().to_string(),
+                hash: p.get("hash").and_then(Value::as_str).map(str::to_string),
+                game: p.get("game").and_then(Value::as_bool).unwrap_or(false),
+            },
+            (None, None) => http::Kind::Text,
+        };
+        let limits = match limits {
+            Some(text) => {
+                let v = parse("download limits", &text)?;
+                let n = |k: &str| v[k].as_u64().ok_or_else(|| JsError::new(&format!("download limits: no {k}")));
+                http::Limits { response: n("response")?, image: n("image")?, pack: n("pack")?, game_pack: n("game_pack")? }
+            }
+            None => http::Limits::BROWSER,
+        };
+        let timeout = std::time::Duration::from_secs_f64(r["timeout"].as_f64().unwrap_or(0.0).clamp(0.0, 1e9));
+        Ok(HttpDownload(Some(http::Download::of(kind, timeout, &limits))))
+    }
+
+    /// The status and the `content-length` (when the server gave one):
+    /// true to read the body, false to cancel it and finish.
+    pub fn head(&mut self, status: u16, length: Option<f64>) -> bool {
+        let length = length.filter(|n| n.is_finite() && *n >= 0.0).map(|n| n as u64);
+        self.0.as_mut().is_some_and(|d| d.head(status, length) == http::Step::More)
+    }
+
+    /// The next bytes: true to read on, false to cancel and finish.
+    pub fn chunk(&mut self, bytes: &[u8]) -> bool {
+        self.0.as_mut().is_some_and(|d| d.chunk(bytes) == http::Step::More)
+    }
+
+    /// The read failed: it timed out, or fetch said why (`text`).
+    pub fn fail(&mut self, timeout: bool, text: &str) {
+        if let Some(d) = self.0.as_mut() {
+            d.fail(if timeout { http::Failure::Timeout } else { http::Failure::Transport(text.to_string()) });
+        }
+    }
+
+    /// `{got, size}` (size null when the server gave none): what
+    /// `input.http-progress` shows.
+    pub fn progress(&self) -> String {
+        let (got, size) = self.0.as_ref().map_or((0, None), |d| d.progress());
+        json!({"got": got, "size": size}).to_string()
+    }
+
+    /// What came: `{answer}` (JSON text) to give the game as it is,
+    /// `{status, image, bytes}` for the renderer to decode, or `{status,
+    /// pack: {name, hash, game}, bytes}` for the page to check and mount.
+    pub fn finish(&mut self) -> js_sys::Object {
+        let out = js_sys::Object::new();
+        let set = |k: &str, v: &JsValue| {
+            let _ = js_sys::Reflect::set(&out, &k.into(), v);
+        };
+        match self.0.take().map(http::Download::finish) {
+            None => set("answer", &http::failed("the download was finished already").to_string().into()),
+            Some(http::Done::Answer(v)) => set("answer", &v.to_string().into()),
+            Some(http::Done::Image { status, name, bytes }) => {
+                set("status", &status.into());
+                set("image", &name.into());
+                set("bytes", &js_sys::Uint8Array::from(&bytes[..]));
+            }
+            Some(http::Done::Pack(p)) => {
+                set("status", &p.status.into());
+                let pack = js_sys::Object::new();
+                let _ = js_sys::Reflect::set(&pack, &"name".into(), &p.name.into());
+                let _ = js_sys::Reflect::set(&pack, &"hash".into(), &p.hash.map_or(JsValue::NULL, Into::into));
+                set("pack", &pack);
+                set("bytes", &js_sys::Uint8Array::from(&p.bytes[..]));
+            }
+            Some(http::Done::Spooled { .. }) => set("answer", &http::failed("the page keeps no spooled downloads").to_string().into()),
+        }
+        out
+    }
 }
 
 /// An `"as" "pack"` response (its status, the name and pinned hash the

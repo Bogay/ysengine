@@ -14,35 +14,31 @@ import { pickedFile } from './picked.js';
 
 export const isHttpEffect = (e) => typeof e?.http === 'string';
 
-async function readPack(resp, max, progress) {
+/** Read a response's body into `d` (the engine's HttpDownload) a chunk
+ *  at a time, until it ends or `d` says to stop; `progress(d)` after each. */
+async function readBody(resp, d, progress) {
   if (!resp.body?.getReader) {
-    const bytes = new Uint8Array(await resp.arrayBuffer());
-    if (bytes.length > max) throw new Error(`reading the response: more than ${max} bytes`);
-    progress?.(bytes.length);
-    return bytes;
+    // A response without a stream (a test's fake): its bytes at once.
+    const bytes = resp.arrayBuffer ? new Uint8Array(await resp.arrayBuffer()) : new TextEncoder().encode(await resp.text());
+    if (bytes.length) d.chunk(bytes);
+    progress(d);
+    return;
   }
   const reader = resp.body.getReader();
-  const chunks = [];
-  let size = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      size += value.byteLength;
-      if (size > max) {
+      const more = d.chunk(value);
+      progress(d);
+      if (!more) {
         await reader.cancel();
-        throw new Error(`reading the response: more than ${max} bytes`);
+        break;
       }
-      chunks.push(value);
-      progress?.(size);
     }
   } finally {
     reader.releaseLock();
   }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  return bytes;
 }
 
 /** Send one checked request (the engine's httpCheck) with fetch: its answer.
@@ -55,12 +51,14 @@ async function readPack(resp, max, progress) {
 export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack = null, progress = null) {
   const failed = (msg) => JSON.parse(m.httpFailed(msg));
   const limits = JSON.parse(m.httpLimits());
-  const max = r.image ? limits['max-image'] : r.pack?.game ? limits['max-game-pack'] : r.pack ? limits['max-pack'] : limits['max-response'];
+  if (r.image && !image) return failed('this page draws no images (no renderer)');
+  if (r.pack && !pack) return failed('this page loads no packs');
+  // The body's limits, progress and answer are the engine's (crates/gay-http
+  // download.rs, as on the desktop); this only reads the bytes.
+  const d = new m.HttpDownload(JSON.stringify(r));
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), r.timeout * 1000);
   try {
-    if (r.image && !image) return failed('this page draws no images (no renderer)');
-    if (r.pack && !pack) return failed('this page loads no packs');
     const accept = r.image ? 'image/png,image/jpeg' : r.pack ? 'application/zip,application/octet-stream' : 'application/json';
     const headers = { accept, ...Object.fromEntries(r.headers) };
     let body = r.post ? r.body : undefined;
@@ -74,33 +72,37 @@ export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack 
     } else if (r.post) {
       headers['content-type'] = r.form ? 'application/x-www-form-urlencoded' : 'application/json';
     }
-    // No cookies, and no redirects: a request never leaves the allowed hosts.
-    const resp = await fetchFn(r.url, {
-      method: r.post ? 'POST' : 'GET', headers, body,
-      credentials: 'omit', redirect: 'error', signal: ctl.signal, cache: 'no-store',
-    });
-    const len = Number(resp.headers?.get?.('content-length'));
-    if (len > max) return failed(`reading the response: more than ${max} bytes`);
-    if (r.image) {
-      const bytes = new Uint8Array(await resp.arrayBuffer());
-      if (bytes.length > max) return failed(`reading the response: more than ${max} bytes`);
-      return JSON.parse(image(resp.status, r.image, bytes));
+    let resp;
+    try {
+      // No cookies, and no redirects: a request never leaves the allowed hosts.
+      resp = await fetchFn(r.url, {
+        method: r.post ? 'POST' : 'GET', headers, body,
+        credentials: 'omit', redirect: 'error', signal: ctl.signal, cache: 'no-store',
+      });
+    } catch (err) {
+      if (ctl.signal.aborted) return failed(`timed out after ${r.timeout} s`);
+      // fetch says little on purpose (CORS, refused, offline all look alike).
+      return failed(`${err.message ?? err} (is the server up, and does it allow this page's origin with CORS?)`);
     }
-    if (r.pack) {
-      const size = Number.isFinite(len) && len > 0 ? len : null;
-      const bytes = await readPack(resp, max, (got) => progress?.({ got, size }));
-      return JSON.parse(await pack(resp.status, r.pack.name, r.pack.hash ?? undefined, bytes, !!r.pack.game));
+    const len = Number(resp.headers?.get?.('content-length') ?? NaN);
+    const shown = r.pack ? (dl) => progress?.(JSON.parse(dl.progress())) : () => {};
+    if (d.head(resp.status, Number.isFinite(len) ? len : undefined)) {
+      try {
+        await readBody(resp, d, shown);
+      } catch (err) {
+        d.fail(ctl.signal.aborted, `${err.message ?? err}`);
+      }
+    } else {
+      // Too large by its header (or no body wanted): don't read it.
+      resp.body?.cancel?.().catch(() => {});
     }
-    const text = await resp.text();
-    if (text.length > max) return failed(`reading the response: more than ${max} bytes`);
-    return JSON.parse(m.httpAnswer(resp.status, text));
-  } catch (err) {
-    if (ctl.signal.aborted) return failed(`timed out after ${r.timeout} s`);
-    if (err.message?.startsWith('reading the response: more than ')) return failed(err.message);
-    // fetch says little on purpose (CORS, refused, offline all look alike).
-    return failed(`${err.message ?? err} (is the server up, and does it allow this page's origin with CORS?)`);
+    const done = d.finish();
+    if (done.answer !== undefined) return JSON.parse(done.answer);
+    if (done.image !== undefined) return JSON.parse(image(done.status, done.image, done.bytes));
+    return JSON.parse(await pack(done.status, done.pack.name, done.pack.hash ?? undefined, done.bytes, !!r.pack.game));
   } finally {
     clearTimeout(timer);
+    d.free?.();
   }
 }
 

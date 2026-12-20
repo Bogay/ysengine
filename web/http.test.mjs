@@ -56,6 +56,35 @@ check('refused', checked({ http: 'get', id: 7, url: 'https://x.dev/' }, ['h.dev'
 check('config hosts', JSON.parse(m.httpHosts(JSON.stringify(['a.dev', ' b.dev:80 ', 3]))).hosts, ['a.dev', 'b.dev:80']);
 check('answer', JSON.parse(m.httpAnswer(404, 'nope')), { body: null, ok: false, status: 404, text: 'nope' });
 
+// The download machine (crates/gay-http/src/download.rs), the rows of its
+// case table there, through the module: what the page gets is the desktop's.
+{
+  const SMALL = JSON.stringify({ response: 8, image: 16, pack: 32, game_pack: 64 });
+  const run = (req, status, length, body) => {
+    const d = new m.HttpDownload(JSON.stringify({ timeout: 10, image: null, pack: null, ...req }), SMALL);
+    if (d.head(status, length)) d.chunk(new TextEncoder().encode(body));
+    const done = d.finish();
+    d.free();
+    return done.answer !== undefined ? JSON.parse(done.answer) : { status: done.status, image: done.image, pack: done.pack, bytes: [...done.bytes] };
+  };
+  const more = 'http: reading the response: more than';
+  check('download text', run({}, 200, undefined, '{"a":1}'), { body: { a: 1 }, ok: true, status: 200 });
+  check('download error status', run({}, 404, undefined, 'gone'), { body: null, ok: false, status: 404, text: 'gone' });
+  has('download text limit', run({}, 200, undefined, '123456789').error, `${more} 8 bytes`);
+  has('download length header', run({}, 200, 9, '').error, `${more} 8 bytes`);
+  check('download image', run({ image: 'tile' }, 200, undefined, 'abc'), { status: 200, image: 'tile', bytes: [97, 98, 99] });
+  has('download image error body', run({ image: 'tile' }, 500, undefined, '0123456789').error, `${more} 8 bytes`);
+  check('download pack', run({ pack: { name: 'farm', hash: 'h', game: false } }, 200, 3, 'abc'), { status: 200, pack: { name: 'farm', hash: 'h' }, bytes: [97, 98, 99] });
+  has('download game pack limit', run({ pack: { name: 'farm', hash: null, game: true } }, 200, 65, '').error, `${more} 64 bytes`);
+  const d = new m.HttpDownload(JSON.stringify({ timeout: 2.5, image: null, pack: null }));
+  d.head(200, undefined);
+  d.fail(true, '');
+  check('download timeout', JSON.parse(d.finish().answer).error, 'http: timed out after 2.5 s');
+  const g = new m.HttpDownload(JSON.stringify({ timeout: 1, image: null, pack: { name: 'g', hash: null, game: true } }));
+  g.head(200, (64 << 20) + 1);
+  has('the browser keeps game packages to 64 MiB', JSON.parse(g.finish().answer).error, `${more} ${64 << 20} bytes`);
+}
+
 // A fake fetch: what was asked, and a canned response.
 const asked = [];
 const fakeFetch = (reply) => async (url, init) => {
