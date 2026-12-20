@@ -100,3 +100,6 @@ notify = ["gay-desktop/notify", "gay-core/notify"]
 remote = []
 # `echo`, a source for tests (#490, gay_plugin::source::echo): echo, fail, count.
 echo-source = ["gay-ys-host/echo"]
+# The video plugin (#908, crates/gay-video): AV1 video in WebM for the `video`
+# effect. Off by default; rav1d's x86 assembly needs nasm to build.
+video = ["gay-ys-host/video"]

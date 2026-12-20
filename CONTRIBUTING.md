@@ -7,10 +7,13 @@ with [docs/getting-started.md](docs/getting-started.md) instead.
 ## Setting up
 
 ```bash
-sudo apt-get install -y libasound2-dev libudev-dev   # Debian/Ubuntu; see docs/troubleshooting.md for others
+sudo apt-get install -y libasound2-dev libudev-dev nasm   # Debian/Ubuntu; see docs/troubleshooting.md for others
 cargo build --release
 scripts/build-web.sh            # optional: the browser's wasm packages (a few minutes the first time)
 ```
+
+`nasm` builds the video plugin's AV1 decoder (crates/gay-video), which `cargo xtask check`
+tests; the engine itself builds without it ([docs/video.md](docs/video.md#builds)).
 
 The [`justfile`](justfile) lists the development commands (`just` prints them). A short job
 is the recipe's own command (copy it to run it without [just](https://github.com/casey/just));

@@ -19,6 +19,18 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   debugger stopped at a breakpoint, as a hosted game was held. The editor's panel for it and the
   browser come next (docs/commands.md, "Remote debugging"; docs/prelude/host.md, "Games on another
   device").
+- **Videos: the `video` effect and the video plugin (#908).** `{"video" "intro" "file"
+  "videos/intro.webm"}` plays an AV1 video in WebM from `assets/` on the game's tick clock, so
+  replays, `shot`, `movie` and rollback show the same frames; `"pause"`, `"seek"` and `"stop"`
+  control it, `"loop" true` starts over at the end, and a sound file beside it
+  (`videos/intro.ogg`) plays with it. Its id names its picture, so `sprite: intro` (or a
+  texture, a canvas image) draws the current frame, and `input.videos.intro` has its `time`,
+  `length`, `playing`, `ended` and size. The new prelude module `video` has `play-video`,
+  `pause-video`, `seek-video`, `stop-video`, `video-state`, `video-time`, `video-ended?` and
+  `video-fit` (letterboxed in a box). The frames come from the `video` native plugin
+  (`requires: [video]`), which decodes with rav1d; it is off by default: build with
+  `--features video` (nasm needed on x86). Native plugins can draw with the new
+  `NativePlugin::pictures` hook. The browser doesn't play videos yet. See docs/video.md.
 - **`alpha` on a `group` (#462).** `{"group" [...] "alpha" 0.5}` draws the group as one layer at that
   opacity, so overlapping shapes inside don't show through each other and a fade or crossfade is one
   key, not a rewrite of every command's colour. Nested alphas multiply, `0` draws nothing, and it

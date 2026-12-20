@@ -87,6 +87,8 @@ impl Game {
         self.http.reset();
         self.sources.reset();
         self.notify.reset();
+        self.videos.reset();
+        self.videos_history.clear();
         let started = self.platform.now();
         let r = self.ys.call("engine-start-env", &[self.env()]);
         self.ys_time = self.platform.now().saturating_sub(started);
@@ -112,6 +114,7 @@ impl Game {
                 let fx = self.take_load(fx);
                 let fx = self.take_http(fx, true);
                 let fx = self.take_sources(fx);
+                let fx = self.take_videos(fx);
                 let fx = self.take_notify(fx);
                 let fx = self.take_secrets(fx);
                 let fx = self.apply_saves(fx);
@@ -235,6 +238,13 @@ impl Game {
                 .unwrap_or(YscValue::Nil);
             std::rc::Rc::make_mut(m).insert(self.ysc_keys.physics.clone(), phys_val);
         }
+        self.videos.tick(dt);
+        if let Some(v) = self.videos.input()
+            && let YscValue::Map(m) = &mut input
+        {
+            let v = from_json_interned(&v, &mut self.ysc_keys);
+            std::rc::Rc::make_mut(m).insert(self.ysc_keys.videos.clone(), v);
+        }
         let forget = self.forget_id().map_or(YscValue::Nil, |k| {
             i64::try_from(k).map(YscValue::Int).unwrap_or(YscValue::Float(k as f64))
         });
@@ -274,6 +284,7 @@ impl Game {
                 let fx = self.take_load(fx);
                 let fx = self.take_http(fx, true);
                 let fx = self.take_sources(fx);
+                let fx = self.take_videos(fx);
                 let fx = self.take_notify(fx);
                 let fx = self.take_secrets(fx);
                 let fx = self.apply_saves(fx);
@@ -289,14 +300,18 @@ impl Game {
                     let t0 = self.platform.now();
                     self.kept_now(id);
                     self.physics_history.keep(id, &self.physics, Some((dt, pfx)));
+                    self.videos_history.insert(id, self.videos.snapshot());
                     self.trim_history_to_bytes();
                     self.hist_time = self.platform.now().saturating_sub(t0);
                     self.hist_total += self.hist_time;
                     if let Some(&oldest) = self.kept.front() {
                         self.physics_history.trim(oldest);
+                        self.videos_history.retain(|&k, _| k >= oldest);
                     }
                 }
-                fx.into_iter().filter(|e| !Physics::is_effect(e)).collect()
+                let mut fx: Vec<Value> = fx.into_iter().filter(|e| !Physics::is_effect(e)).collect();
+                fx.extend(self.videos.take_out());
+                fx
             }
             Err(e) => {
                 self.error = Some(e.0);

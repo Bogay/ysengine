@@ -197,6 +197,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "video"
+path = "fuzz_targets/video.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "ldtk"
 path = "fuzz_targets/ldtk.rs"
 test = false

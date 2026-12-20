@@ -1,0 +1,62 @@
+# ---- video: playing videos (docs/prelude/video.md) ----
+#
+# The engine plays AV1 videos in WebM (assets/<file>.webm) on the game's tick
+# clock, with the video plugin: config requires: [video]. These build the
+# video effect, read input.videos, and draw a video:
+#   fx(s play-video("intro"))    and in view:  video-fit("intro" 640 360)
+
+# Play a video under id, from its start. Its picture is then drawn by that
+# name, like a sprite's (video-fit, or sprite: id). Options come as key-value
+# pairs: "file" (under assets/; the id and .webm by default), "loop" true,
+# "volume" (of the sound beside it, 1 as recorded), "sound" false (leave
+# that sound out), "pause" true (start paused).
+#   play-video("intro")   play-video("tv" "file" "videos/news.webm" "loop" true)
+defn play-video(id & opts):
+  merge: apply(hash-map opts) hash-map("video" id)
+
+# Pause a video, or with paused false play it on.
+#   pause-video("intro")   pause-video("intro" false)
+defn pause-video(id paused=true):
+  hash-map("video" id "pause" paused)
+
+# Jump to secs into a video.
+#   seek-video("intro" 0)
+defn seek-video(id secs):
+  hash-map("video" id "seek" secs)
+
+# Stop a video and forget it (its picture too).
+#   stop-video("intro")
+defn stop-video(id):
+  hash-map("video" id "stop" true)
+
+# A video's state in an input: {"time" "length" "playing" "paused" "ended"
+# "loop" "size"}, or nil when no video of that id is playing.
+#   video-state(in "intro")
+defn video-state(in id):
+  get-in: in ["videos" id]
+
+# Seconds into a video (0 when none of that id is playing).
+#   video-time(in "intro")
+defn video-time(in id):
+  get-in: in ["videos" id "time"] 0
+
+# Has the video reached its end? (A looping one never does.)
+#   when video-ended?(in "intro"): ...
+defn video-ended?(in id):
+  true?: get-in(in ["videos" id "ended"])
+
+# Draw video id as large as fits in a w x h box, keeping its shape and
+# centred, over bars of colour "bars" (black; nil for none). Options:
+# "x" and "y", the box's top left (0 0).
+#   video-fit("intro" 640 360)   video-fit("tv" 120 80 "x" 40 "y" 20 "bars" nil)
+defn video-fit(id w h & opts):
+  o =: apply(hash-map opts)
+  x =: get(o "x" 0)
+  y =: get(o "y" 0)
+  bars =: get(o "bars" "#000000")
+  pic =: hash-map("sprite" id "x" x "y" y "w" w "h" h "fit" true)
+  items =:
+    if bars:
+      then: vector(hash-map("rect" vector(x y w h) "color" bars) pic)
+      else: vector(pic)
+  =>: hash-map("group" items)

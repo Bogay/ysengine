@@ -106,6 +106,9 @@ input_kinds! {
     Font = "font",
     /// WAV, OGG and MP3 sounds.
     Sound = "sound",
+    /// AV1 video in WebM, demuxed and decoded (the video native plugin,
+    /// crates/gay-video, #908).
+    Video = "video",
     /// An LDtk project through the editor's ldtk-import plugin.
     Ldtk = "ldtk",
     /// An Aseprite (or TexturePacker) sprite-sheet export through the

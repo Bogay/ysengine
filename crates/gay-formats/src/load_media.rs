@@ -146,3 +146,364 @@ impl<R: std::io::Read + std::io::Seek + Send + Sync + 'static> Fuzzable for Loop
         })
     }
 }
+
+#[cfg(feature = "video")]
+pub use video::{Av1, MAX_VIDEO_BYTES, MAX_VIDEO_SIDE, Packet, Picture, Video};
+
+/// AV1 video in WebM (#908): [`Video`] demuxes a file into its packets, and
+/// [`Av1`] decodes them into RGBA pictures. The video native plugin
+/// (crates/gay-video) plays them; nothing else may open the demuxer or the
+/// decoder (clippy.toml).
+#[cfg(feature = "video")]
+mod video {
+    use crate::load::{Fuzzable, InputKind, LoadError};
+    use rav1d::include::dav1d::data::Dav1dData;
+    use rav1d::include::dav1d::dav1d::{Dav1dContext, Dav1dSettings};
+    use rav1d::include::dav1d::headers::{self as hdr, Dav1dSequenceHeader};
+    use rav1d::include::dav1d::picture::Dav1dPicture;
+    use rav1d::src::lib as dav1d;
+    use std::mem::MaybeUninit;
+    use std::ptr::NonNull;
+
+    /// The largest video file read, in bytes: the whole file is kept in memory.
+    pub const MAX_VIDEO_BYTES: usize = 1 << 30;
+    /// The widest or tallest picture decoded.
+    pub const MAX_VIDEO_SIDE: u32 = 8192;
+    /// dav1d's "try again" answer: -EAGAIN on every platform it supports.
+    const EAGAIN: i32 = -11;
+
+    /// One packet of the video track: a temporal unit, shown at `time` seconds.
+    #[derive(Debug, Clone)]
+    pub struct Packet {
+        pub time: f64,
+        /// A keyframe: decoding can start here.
+        pub key: bool,
+        pub data: Vec<u8>,
+    }
+
+    /// A WebM file's AV1 track, demuxed: its size, its length in seconds
+    /// and its packets in order.
+    #[derive(Debug, Clone)]
+    pub struct Video {
+        pub width: u32,
+        pub height: u32,
+        pub length: f64,
+        pub packets: Vec<Packet>,
+    }
+
+    impl Fuzzable for Video {
+        const KINDS: &'static [InputKind] = &[InputKind::Video];
+        type Input<'a> = &'a [u8];
+        fn parse(bytes: &[u8]) -> Result<Video, LoadError> {
+            if bytes.len() > MAX_VIDEO_BYTES {
+                return Err(LoadError(format!("a video is at most {} MB", MAX_VIDEO_BYTES >> 20)));
+            }
+            crate::load::catching("video", || demux(bytes))
+        }
+    }
+
+    fn demux(bytes: &[u8]) -> Result<Video, LoadError> {
+        use matroska_demuxer::{Frame, MatroskaFile, TrackType};
+        let err = |e: matroska_demuxer::DemuxError| LoadError(format!("not a WebM video: {e}"));
+        let mut mkv = MatroskaFile::open(std::io::Cursor::new(bytes)).map_err(err)?;
+        let track = mkv
+            .tracks()
+            .iter()
+            .find(|t| t.track_type() == TrackType::Video)
+            .ok_or_else(|| LoadError("the file has no video track".into()))?;
+        if track.codec_id() != "V_AV1" {
+            return Err(LoadError(format!("only AV1 video is played, not {}", track.codec_id())));
+        }
+        let size = track.video().map(|v| (v.pixel_width().get(), v.pixel_height().get())).unwrap_or((0, 0));
+        let side = u64::from(MAX_VIDEO_SIDE);
+        if size.0 == 0 || size.1 == 0 || size.0 > side || size.1 > side {
+            return Err(LoadError(format!("a video is at most {MAX_VIDEO_SIDE} pixels a side, not {}x{}", size.0, size.1)));
+        }
+        let number = track.track_number().get();
+        let frame_secs = track.default_duration().map(|d| d.get() as f64 / 1e9);
+        // Block timestamps count in the segment's timestamp scale (nanoseconds per unit).
+        let scale = mkv.info().timestamp_scale().get() as f64 / 1e9;
+        let duration = mkv.info().duration().map(|d| d * scale);
+        let mut packets: Vec<Packet> = Vec::new();
+        let mut frame = Frame::default();
+        while mkv.next_frame(&mut frame).map_err(err)? {
+            if frame.track != number || frame.data.is_empty() {
+                continue;
+            }
+            let time = frame.timestamp as f64 * scale;
+            // Simple blocks say whether they are keyframes; a block group
+            // doesn't, so only the first packet counts as one there.
+            let key = frame.is_keyframe.unwrap_or(packets.is_empty());
+            packets.push(Packet { time, key, data: std::mem::take(&mut frame.data) });
+        }
+        if packets.is_empty() {
+            return Err(LoadError("the video track has no frames".into()));
+        }
+        // Decoding has to start somewhere.
+        packets[0].key = true;
+        packets.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let last = packets.last().map_or(0.0, |p| p.time + frame_secs.unwrap_or(0.0));
+        let length = duration.filter(|d| d.is_finite()).unwrap_or(0.0).max(last);
+        Ok(Video { width: size.0 as u32, height: size.1 as u32, length, packets })
+    }
+
+    /// One decoded picture, as RGBA rows, and the index of its packet in
+    /// [`Video::packets`].
+    #[derive(Clone, PartialEq)]
+    pub struct Picture {
+        pub packet: usize,
+        pub width: u32,
+        pub height: u32,
+        pub rgba: Vec<u8>,
+    }
+
+    impl std::fmt::Debug for Picture {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "Picture({} {}x{})", self.packet, self.width, self.height)
+        }
+    }
+
+    /// An AV1 decoder (rav1d): packets in, pictures out, in the order shown.
+    pub struct Av1 {
+        ctx: Option<Dav1dContext>,
+    }
+
+    // SAFETY: a dav1d context may be used from any thread, one call at a time;
+    // `&mut self` on every method makes the calls one at a time.
+    unsafe impl Send for Av1 {}
+
+    impl Av1 {
+        /// A decoder using up to `threads` threads (0: as many as the machine has).
+        pub fn new(threads: u32) -> Result<Av1, LoadError> {
+            let mut s = MaybeUninit::<Dav1dSettings>::uninit();
+            // SAFETY: dav1d_default_settings writes every field of `s`.
+            let mut s = unsafe {
+                dav1d::dav1d_default_settings(NonNull::new(s.as_mut_ptr()).expect("a stack pointer"));
+                s.assume_init()
+            };
+            s.n_threads = threads.min(64) as i32;
+            s.frame_size_limit = MAX_VIDEO_SIDE * MAX_VIDEO_SIDE;
+            let mut ctx: Option<Dav1dContext> = None;
+            // SAFETY: both pointers are to live locals; `s` was filled above.
+            let r = unsafe { dav1d::dav1d_open(NonNull::new(&mut ctx), NonNull::new(&mut s)) };
+            match (r.0, ctx) {
+                (0, Some(c)) => Ok(Av1 { ctx: Some(c) }),
+                (e, _) => Err(LoadError(format!("the AV1 decoder didn't start ({e})"))),
+            }
+        }
+
+        /// Decode packet number `index`: the pictures that came out go to
+        /// `out` (none, one or, when it caught up, more).
+        pub fn decode(&mut self, index: usize, packet: &Packet, out: &mut Vec<Picture>) -> Result<(), LoadError> {
+            crate::load::catching("video", || self.send(index, packet, out))
+        }
+
+        fn send(&mut self, index: usize, packet: &Packet, out: &mut Vec<Picture>) -> Result<(), LoadError> {
+            let mut data: Dav1dData = Dav1dData::default();
+            // SAFETY: dav1d_data_create gives `data` a buffer of the packet's size.
+            let buf = unsafe { dav1d::dav1d_data_create(NonNull::new(&mut data), packet.data.len()) };
+            if buf.is_null() {
+                return Err(LoadError("the AV1 decoder ran out of memory".into()));
+            }
+            // SAFETY: `buf` has room for the packet's bytes, and they don't overlap.
+            unsafe { std::ptr::copy_nonoverlapping(packet.data.as_ptr(), buf, packet.data.len()) };
+            data.m.timestamp = index as i64;
+            let result = loop {
+                // SAFETY: the context is open, and `data` is a live, filled Dav1dData.
+                let r = unsafe { dav1d::dav1d_send_data(self.ctx, NonNull::new(&mut data)) }.0;
+                if r != 0 && r != EAGAIN {
+                    break Err(LoadError(format!("bad AV1 data in packet {index} ({r})")));
+                }
+                if let Err(e) = self.take(out) {
+                    break Err(e);
+                }
+                if data.sz == 0 {
+                    break Ok(());
+                }
+            };
+            if data.sz != 0 {
+                // SAFETY: `data` still holds the buffer dav1d_data_create made.
+                unsafe { dav1d::dav1d_data_unref(NonNull::new(&mut data)) };
+            }
+            result
+        }
+
+        /// The pictures still inside the decoder, at the end of the video.
+        pub fn drain(&mut self, out: &mut Vec<Picture>) -> Result<(), LoadError> {
+            crate::load::catching("video", || self.take(out))
+        }
+
+        /// Forget everything sent so far, to start again at a keyframe (a seek).
+        pub fn flush(&mut self) {
+            // SAFETY: the context is open.
+            unsafe { dav1d::dav1d_flush(self.ctx.expect("an open decoder")) };
+        }
+
+        /// Every picture that is ready.
+        fn take(&mut self, out: &mut Vec<Picture>) -> Result<(), LoadError> {
+            loop {
+                let mut pic = Dav1dPicture::default();
+                // SAFETY: the context is open, and `pic` is a picture to write to.
+                let r = unsafe { dav1d::dav1d_get_picture(self.ctx, NonNull::new(&mut pic)) }.0;
+                if r == EAGAIN {
+                    return Ok(());
+                }
+                if r != 0 {
+                    return Err(LoadError(format!("the AV1 decoder failed ({r})")));
+                }
+                let got = rgba(&pic);
+                // SAFETY: `pic` came from dav1d_get_picture and is let go once.
+                unsafe { dav1d::dav1d_picture_unref(NonNull::new(&mut pic)) };
+                out.push(got);
+            }
+        }
+    }
+
+    impl Drop for Av1 {
+        fn drop(&mut self) {
+            // SAFETY: the context came from dav1d_open and is closed once.
+            unsafe { dav1d::dav1d_close(NonNull::new(&mut self.ctx)) };
+        }
+    }
+
+    /// The colour matrix of a picture: Kr and Kb of its Y'CbCr, and whether it
+    /// uses the full range of values (else 16-235 for luma).
+    fn matrix(seq: Option<&Dav1dSequenceHeader>) -> (f32, f32, bool) {
+        let Some(s) = seq else { return (0.2126, 0.0722, false) };
+        let (kr, kb) = match s.mtrx {
+            hdr::DAV1D_MC_BT470BG | hdr::DAV1D_MC_BT601 => (0.299, 0.114),
+            hdr::DAV1D_MC_FCC => (0.30, 0.11),
+            hdr::DAV1D_MC_SMPTE240 => (0.212, 0.087),
+            hdr::DAV1D_MC_BT2020_NCL | hdr::DAV1D_MC_BT2020_CL => (0.2627, 0.0593),
+            _ => (0.2126, 0.0722),
+        };
+        (kr, kb, s.color_range != 0)
+    }
+
+    /// A decoded picture as RGBA, whatever its layout (4:0:0, 4:2:0, 4:2:2 or
+    /// 4:4:4) and depth (8, 10 or 12 bits).
+    fn rgba(pic: &Dav1dPicture) -> Picture {
+        let (w, h) = (pic.p.w.max(0) as usize, pic.p.h.max(0) as usize);
+        let packet = pic.m.timestamp.max(0) as usize;
+        let mut out = vec![255u8; w * h * 4];
+        // SAFETY: a picture from dav1d_get_picture has its sequence header.
+        let seq = pic.seq_hdr.map(|p| unsafe { p.as_ref() });
+        let (kr, kb, full) = matrix(seq);
+        let shift = (pic.p.bpc - 8).clamp(0, 8) as u32;
+        let (sx, sy) = match pic.p.layout {
+            hdr::DAV1D_PIXEL_LAYOUT_I420 => (1, 1),
+            hdr::DAV1D_PIXEL_LAYOUT_I422 => (1, 0),
+            _ => (0, 0),
+        };
+        let gray = pic.p.layout == hdr::DAV1D_PIXEL_LAYOUT_I400;
+        // Fixed point, 1 << 16: luma and chroma scales, then the four chroma terms.
+        let (ys, cs) = if full { (1.0, 1.0) } else { (255.0 / 219.0, 255.0 / 224.0) };
+        let k = |f: f32| (f * 65536.0).round() as i32;
+        let kg = 1.0 - kr - kb;
+        let (yk, rv, gu, gv, bu) = (k(ys), k(2.0 * (1.0 - kr) * cs), k(-2.0 * kb * (1.0 - kb) / kg * cs), k(-2.0 * kr * (1.0 - kr) / kg * cs), k(2.0 * (1.0 - kb) * cs));
+        let yoff = if full { 0 } else { 16 };
+        let wide = pic.p.bpc > 8;
+        let (ystride, cstride) = (pic.stride[0], pic.stride[1]);
+        let sample = |plane: usize, stride: isize, x: usize, y: usize| -> i32 {
+            let Some(base) = pic.data[plane] else { return 128 };
+            // SAFETY: (x, y) is inside the plane, whose rows are `stride` bytes apart.
+            unsafe {
+                if wide {
+                    let p = (base.as_ptr() as *const u8).offset(y as isize * stride) as *const u16;
+                    i32::from(*p.add(x)) >> shift
+                } else {
+                    i32::from(*(base.as_ptr() as *const u8).offset(y as isize * stride).add(x))
+                }
+            }
+        };
+        let clamp = |v: i32| ((v + 32768) >> 16).clamp(0, 255) as u8;
+        for y in 0..h {
+            let row = &mut out[y * w * 4..(y + 1) * w * 4];
+            for x in 0..w {
+                let l = (sample(0, ystride, x, y) - yoff) * yk;
+                let (u, v) = if gray { (0, 0) } else { (sample(1, cstride, x >> sx, y >> sy) - 128, sample(2, cstride, x >> sx, y >> sy) - 128) };
+                let px = &mut row[x * 4..x * 4 + 3];
+                px[0] = clamp(l + rv * v);
+                px[1] = clamp(l + gu * u + gv * v);
+                px[2] = clamp(l + bu * u);
+            }
+        }
+        Picture { packet, width: w as u32, height: h as u32, rgba: out }
+    }
+}
+
+#[cfg(all(test, feature = "video"))]
+mod video_tests {
+    use super::{Av1, Picture, Video};
+    use crate::load::load;
+
+    /// tests/video/steps.webm: 64x48, 2 s at 10 fps, a keyframe every 5
+    /// frames; frame n is grey with luma 16 + 20n (mod 220).
+    fn steps() -> Video {
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/video/steps.webm")).unwrap();
+        load::<Video>(&bytes).unwrap()
+    }
+
+    #[test]
+    fn a_webm_demuxes_into_its_packets() {
+        let v = steps();
+        assert_eq!((v.width, v.height), (64, 48));
+        assert!((v.length - 2.0).abs() < 1e-6, "{}", v.length);
+        assert_eq!(v.packets.len(), 20);
+        let keys: Vec<usize> = v.packets.iter().enumerate().filter(|(_, p)| p.key).map(|(i, _)| i).collect();
+        assert_eq!(keys, vec![0, 5, 10, 15]);
+        assert!((v.packets[7].time - 0.7).abs() < 1e-9);
+    }
+
+    fn decode_all(v: &Video, from: usize) -> Vec<Picture> {
+        let mut dec = Av1::new(1).unwrap();
+        let mut out = Vec::new();
+        for (i, p) in v.packets.iter().enumerate().skip(from) {
+            dec.decode(i, p, &mut out).unwrap();
+        }
+        dec.drain(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn every_packet_decodes_to_its_picture() {
+        let v = steps();
+        let pics = decode_all(&v, 0);
+        assert_eq!(pics.iter().map(|p| p.packet).collect::<Vec<_>>(), (0..20).collect::<Vec<_>>());
+        for p in &pics {
+            assert_eq!((p.width, p.height, p.rgba.len()), (64, 48, 64 * 48 * 4));
+            let luma = 16 + (p.packet as i32 * 20) % 220;
+            let want = ((luma - 16) as f32 * 255.0 / 219.0).round() as i32;
+            let mid = &p.rgba[(24 * 64 + 32) * 4..][..4];
+            for c in &mid[..3] {
+                assert!((i32::from(*c) - want).abs() <= 8, "packet {}: {:?}, want about {want}", p.packet, mid);
+            }
+            assert_eq!(mid[3], 255);
+        }
+    }
+
+    #[test]
+    fn decoding_from_a_keyframe_gives_the_same_pictures() {
+        let v = steps();
+        let all = decode_all(&v, 0);
+        let mut dec = Av1::new(2).unwrap();
+        let mut out = Vec::new();
+        // A seek: two packets in, flush, start again at keyframe 10.
+        dec.decode(0, &v.packets[0], &mut out).unwrap();
+        dec.decode(1, &v.packets[1], &mut out).unwrap();
+        dec.flush();
+        out.clear();
+        for i in 10..20 {
+            dec.decode(i, &v.packets[i], &mut out).unwrap();
+        }
+        dec.drain(&mut out).unwrap();
+        assert_eq!(out, all[10..]);
+    }
+
+    #[test]
+    fn not_a_video_is_an_error() {
+        for bad in [&b""[..], b"\x1a\x45\xdf\xa3 not really", b"RIFF....WAVE"] {
+            assert!(load::<Video>(bad).is_err());
+        }
+    }
+}

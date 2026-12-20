@@ -136,6 +136,7 @@ impl Game {
             Ok(_) => {
                 self.kept_now(id);
                 self.physics_history.keep(id, &self.physics, None);
+                self.videos_history.insert(id, self.videos.snapshot());
                 Some(id)
             }
             Err(e) => {
@@ -176,6 +177,7 @@ impl Game {
         let gone: Vec<String> = self.kept.drain(pos + 1..).map(|k| k.to_string()).collect();
         self.kept_growth.truncate(pos + 1);
         self.physics_history.forget_after(id);
+        self.videos_history.retain(|&k, _| k <= id);
         if !gone.is_empty() {
             let src = format!("!ys-0\n=>: engine-forget([{}])\n", gone.join(" "));
             if let Err(e) = self.ys.eval(&src) {
@@ -191,6 +193,7 @@ impl Game {
         self.kept_base = 0;
         self.last_kept = None;
         self.physics_history = physics::History::default();
+        self.videos_history.clear();
         if !gone.is_empty() {
             let src = format!("!ys-0\n=>: engine-forget([{}])\n", gone.join(" "));
             if let Err(e) = self.ys.eval(&src) {
@@ -211,6 +214,9 @@ impl Game {
         self.notify.reset();
         if let Some(p) = self.physics_history.restore(kept) {
             self.physics = p;
+        }
+        if let Some(v) = self.videos_history.get(&kept) {
+            self.videos.restore(v.clone());
         }
         if let Err(e) = self.run_step(&format!("!ys-0\n=>: engine-recall({kept})\n"), "view") {
             self.error = Some(e.0);
@@ -497,6 +503,7 @@ impl Game {
         }
         if let Some(&oldest) = self.kept.front() {
             self.physics_history.trim(oldest);
+            self.videos_history.retain(|&k, _| k >= oldest);
         }
     }
 }

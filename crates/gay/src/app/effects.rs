@@ -44,6 +44,20 @@ pub(crate) fn answer_images(game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: 
     }
 }
 
+/// The playing videos' new frames (#908) go to the renderer, each as an
+/// image named by its video's id. `exact`: wait for each frame (`shot`,
+/// `movie`); a window draws the newest one ready, dropping frames on a slow
+/// machine rather than holding the game back.
+pub(crate) fn video_pictures(game: &mut Game, gpu: Option<&mut gpu::Gpu>, exact: bool) {
+    let Some(g) = gpu else { return };
+    for (id, p) in game.video_pictures(exact) {
+        match image::RgbaImage::from_raw(p.width, p.height, p.rgba) {
+            Some(img) => g.add_image(&id, img),
+            None => eprintln!("[video] {id}: a picture of the wrong size"),
+        }
+    }
+}
+
 /// Perform effects returned by update. Returns false if the game asked to
 /// quit. Only a `live` window (not a replay) opens an `open` effect's
 /// address; without a clipboard (shot, replays) `copy` does nothing; without a

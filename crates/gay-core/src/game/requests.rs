@@ -84,6 +84,27 @@ impl Game {
         rest
     }
 
+    /// Take the `video` effects among fx (crates/gay-core/src/videos.rs) and play
+    /// them; returns the rest. Every machine of an online game plays them
+    /// alike, on the shared tick clock.
+    pub(super) fn take_videos(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        if !fx.iter().any(crate::videos::is_effect) {
+            return fx;
+        }
+        let assets = GameAssets { platform: self.platform.as_ref(), dir: &self.dir };
+        self.videos.take(fx, &assets)
+    }
+
+    /// The pictures of the playing videos to draw now (their frames, when
+    /// they changed), by video id: the renderer takes each as an image of
+    /// that name. `exact`: wait for each frame (`shot`, `movie`); a window
+    /// draws the newest one ready.
+    pub fn video_pictures(&mut self, exact: bool) -> Vec<(String, gay_ys_host::plugins::picture::Picture)> {
+        let assets = GameAssets { platform: self.platform.as_ref(), dir: &self.dir };
+        self.videos.reopen(&assets);
+        self.videos.pictures(exact)
+    }
+
     /// Take the `notify` effects among fx (src/notify.rs); returns the rest.
     /// Online games drop them: every machine runs every player's update.
     pub(super) fn take_notify(&mut self, fx: Vec<Value>) -> Vec<Value> {
@@ -303,5 +324,20 @@ impl Game {
             eprintln!("{p}");
         }
         pfx
+    }
+}
+
+/// A game's assets/ folder, for the `video` effect.
+struct GameAssets<'a> {
+    platform: &'a dyn crate::platform::Platform,
+    dir: &'a std::path::Path,
+}
+
+impl crate::videos::Assets for GameAssets<'_> {
+    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+        self.platform.read(&self.dir.join("assets").join(name))
+    }
+    fn has(&self, name: &str) -> bool {
+        self.platform.is_file(&self.dir.join("assets").join(name))
     }
 }

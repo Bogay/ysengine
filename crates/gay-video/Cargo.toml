@@ -1,0 +1,13 @@
+[package]
+name = "gay-video"
+version = "0.5.0"
+edition = "2024"
+description = "GAY Engine's video plugin (#908): plays AV1 video in WebM for the engine's `video` effect, decoded with rav1d on a thread of its own."
+license = "MIT"
+publish = false
+
+[dependencies]
+gay-plugin = { path = "../gay-plugin" }
+# The demuxer and decoder, behind the loader (load_media's Video and Av1).
+# rav1d's x86 assembly needs nasm to build.
+gay-formats = { path = "../gay-formats", features = ["video"] }

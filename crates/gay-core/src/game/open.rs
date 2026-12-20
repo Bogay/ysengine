@@ -141,6 +141,8 @@ impl Game {
             lobby: Value::Null,
             physics: Physics::default(),
             physics_history: physics::History::default(),
+            videos: crate::videos::Videos::default(),
+            videos_history: std::collections::BTreeMap::new(),
             frames: HashMap::new(),
             picks: Vec::new(),
             rate_override: None,
@@ -363,6 +365,9 @@ impl Game {
                     }
                 }
                 self.sources.allowed = crate::plugin_sources::required(&v);
+                if self.videos.backend.is_none() {
+                    self.videos.backend = gay_ys_host::plugins::picture_backend(&self.sources.allowed);
+                }
                 // The game's own plugins/<name>/ of kind: source run as
                 // programs (crates/gay-desktop/src/process_source.rs), before a compiled-in
                 // plugin of the same name.

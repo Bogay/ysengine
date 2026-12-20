@@ -28,6 +28,7 @@ gay-table = { path = "../gay-table", optional = true }
 gay-markdown = { path = "../gay-markdown", optional = true }
 gay-avg = { path = "../gay-avg", optional = true }
 gay-blender = { path = "../gay-blender", optional = true }
+gay-video = { path = "../gay-video", optional = true }
 gay-synth = { path = "../gay-synth", optional = true }
 gay-schema = { path = "../gay-schema", optional = true }
 # WebAssembly plugins (#489, plugin.yaml `kind: wasm`): modules a game
@@ -60,6 +61,9 @@ synth = ["dep:gay-synth"]
 schema = ["dep:gay-schema"]
 # `kind: wasm` plugins: WebAssembly modules in a game's plugins/ (#489).
 wasm = ["dep:gay-guest", "dep:gay-wasm"]
+# AV1 video in WebM for the `video` effect (#908): decoded with rav1d, whose
+# x86 assembly needs nasm. Off by default (about 3 MB of code).
+video = ["dep:gay-video"]
 # `echo`, a source for tests (#490, gay_plugin::source::echo). Off by default.
 echo = ["gay-plugin/echo"]
 

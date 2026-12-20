@@ -46,10 +46,11 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     let profile: &[&str] = if o.full { &["--profile", "checked"] } else { &["--release"] };
     // Every package in the workspace in one cargo call: one build with all their features
     // together, so the engine's tests also run with gay-server's json-order (#714): tests must
-    // not lean on key order. ysc with its `cli` feature, as its tests always have.
+    // not lean on key order. ysc with its `cli` feature, as its tests always have, and the
+    // engine with the video plugin (off by default), so its drawn frames are tested too.
     s.run(
         "rust-tests",
-        with(cmd(&["cargo", "test"]), profile).args(["--workspace", "--features", "gay-ys/cli", "--no-fail-fast"]),
+        with(cmd(&["cargo", "test"]), profile).args(["--workspace", "--features", "gay-ys/cli,gay-engine/video", "--no-fail-fast"]),
     );
     // With --full, each crate once more on its own, so no crate's features leak into another's
     // build (about 10 minutes of building).

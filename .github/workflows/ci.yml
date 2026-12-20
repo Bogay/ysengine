@@ -94,9 +94,9 @@ jobs:
       - name: Install build and test packages
         run: |
           sudo apt-get update
-          # audio (rodio) and gamepad (gilrs) need the first two; the rest let the headless
+          # audio (rodio) and gamepad (gilrs) need the first two, the video plugin's decoder nasm; the rest let the headless
           # renderer, Xvfb and xdotool tests run, as in release-prepare.yml.
-          sudo apt-get install -y libasound2-dev libudev-dev mesa-vulkan-drivers xvfb xdotool imagemagick \
+          sudo apt-get install -y libasound2-dev libudev-dev nasm mesa-vulkan-drivers xvfb xdotool imagemagick \
             libxkbcommon-x11-0 gnome-keyring libsecret-tools dbus
 
       - name: Install Rust

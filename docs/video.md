@@ -1,0 +1,106 @@
+# Video
+
+Games can play video files: an intro logo, a cutscene, a visual novel scene,
+a picture on an in-world TV. A video plays on the game's tick clock, so a
+replay, `shot`, `movie` and rollback show the same frames as the run they
+came from, and a paused game pauses its videos.
+
+```yaml
+defn config()::
+  title: Intro
+  requires: [video]
+
+defn init(env):
+  fx({"scene" "intro"} play-video("intro" "file" "videos/intro.webm"))
+
+defn update(s in):
+  cond:
+    video-ended?(in "intro"): fx(assoc(s "scene" "menu") stop-video("intro"))
+    in.pressed.space: fx(s seek-video("intro" 0))
+    else: s
+
+defn view(s):
+  vector: video-fit("intro" 640 360)
+```
+
+## Files
+
+Videos are **AV1 in WebM**, in the game's `assets/` folder. AV1 is free of
+royalties, its files are small, and every browser plays it. To make one from
+any video with ffmpeg:
+
+```bash
+ffmpeg -i cutscene.mp4 -c:v libsvtav1 -crf 35 -preset 6 -an assets/videos/cutscene.webm
+ffmpeg -i cutscene.mp4 -vn -c:a libvorbis assets/videos/cutscene.ogg
+```
+
+The second line keeps the sound as a file beside the video (`.ogg`, `.wav`
+or `.mp3` of the same name), which plays with it. Sound inside the WebM is
+not played yet. A lower `-crf` gives a better picture and a bigger file;
+`-g 60` puts a keyframe every 60 frames, which makes seeking faster.
+
+The whole file is read into memory when it starts (up to 1 GB), and each
+video decodes on a thread of its own, a few frames ahead.
+
+## Playing
+
+The `video` effect (see [game-api.md](game-api.md)) plays, pauses, seeks and
+stops a video under an id; the [video prelude module](prelude/video.md) builds
+it:
+
+| Effect | Helper | What it does |
+| --- | --- | --- |
+| `{"video" "intro" "file" "videos/intro.webm"}` | `play-video("intro" "file" "videos/intro.webm")` | play from the start (`"loop" true` starts over at the end; `"volume"`; `"sound" false` leaves the sound file out; `"pause" true` starts paused) |
+| `{"video" "intro" "pause" true}` | `pause-video("intro")` | pause; `false` plays on |
+| `{"video" "intro" "seek" 4.5}` | `seek-video("intro" 4.5)` | jump to 4.5 s |
+| `{"video" "intro" "stop" true}` | `stop-video("intro")` | stop it and forget it, picture and all |
+
+Without `"file"` the file is the id and `.webm` (`assets/intro.webm`).
+
+Each update's input has the state of every video playing, paused or ended:
+
+```json
+"videos": {"intro": {"time": 1.5, "length": 12.0, "playing": true, "paused": false,
+                     "ended": false, "loop": false, "size": [1920, 1080]}}
+```
+
+`time` moves by each update's `dt`, so a turn-based game (tick rate 0) sees
+its videos stand still. A video that doesn't loop stops at its end with
+`ended` true; seek it, or play it again, to go on.
+
+## Drawing
+
+The id names the video's picture, like an image file's name: `sprite: intro`
+draws the frame for its time, and so do a tilemap's `sheet`, a mesh's
+`texture`, a `billboard` or a canvas. `video-fit("intro" w h)` draws it as
+large as fits in a `w` x `h` box, keeping its shape, over black bars.
+
+A window shows the newest frame ready at the video's time, so a machine that
+can't keep up drops frames instead of slowing the game. `shot` and `movie`
+wait for the exact frame of each tick.
+
+## Sound
+
+The sound file beside a video plays as the voice `video:ID` when the video
+starts, and again each time it loops or is played or sought back to 0. A
+pause stops it. After a resume or a seek to the middle it stays silent until
+the video starts over: a sound can't start part-way through yet.
+
+## Builds
+
+The pictures come from the `video` native plugin (crates/gay-video), which
+decodes AV1 with [rav1d](https://github.com/memorysafety/rav1d), the Rust port
+of dav1d. It is off by default, as it adds about 3 MB to the engine:
+
+```bash
+cargo build --release --features video
+```
+
+On x86 rav1d's assembly needs [nasm](https://www.nasm.us/) to build
+(`apt install nasm`, `brew install nasm`, `winget install nasm`); without it
+decoding would be several times slower. A game names the plugin in
+`requires: [video]`, so an engine without it says so before the game
+starts. In a build without a plugin that draws, the play state still runs,
+with no length and no picture.
+
+The browser doesn't play videos yet: it will use its own `<video>` element.
