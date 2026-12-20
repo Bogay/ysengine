@@ -323,7 +323,7 @@ impl Game {
             // ysc names the line of each function an error passed through,
             // as a line of the loaded source: name the game file and its own
             // line.
-            YsError(format!("{what}(): {}", self.source_map.fix_sites(&e.0)))
+            YsError(format!("{what}(): {}", self.fix_error(&e.0)))
         })?;
         self.state_cache = None;
         self.has_state = true;
@@ -339,7 +339,7 @@ impl Game {
     }
 
     pub(super) fn take_step_ysc(&mut self, r: Result<YscValue, YsError>, what: &str) -> Result<Vec<Value>, YsError> {
-        let r = r.map_err(|e| YsError(format!("{what}(): {}", self.source_map.fix_sites(&e.0))))?;
+        let r = r.map_err(|e| YsError(format!("{what}(): {}", self.fix_error(&e.0))))?;
         self.state_cache = None;
         self.has_state = true;
         let YscValue::Map(m) = &r else {

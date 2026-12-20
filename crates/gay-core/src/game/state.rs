@@ -40,13 +40,15 @@ impl Game {
             self.run_step(&src, "view").map(|_| Value::Null).map_err(|e| e.0)
         } else {
             let src = format!("!ys-0\n{bind}{code}\n");
-            self.ys.eval(&src).map_err(|e| self.source_map.fix_sites(&e.0))
+            self.ys.eval(&src).map_err(|e| self.fix_error(&e.0))
         }
     }
 
     /// A ysc error's places in the game's joined source, as its files and lines.
+    /// It ends with a line for each game definition that replaced a prelude or clojure.core one the
+    /// prelude called (shadow_hint.rs).
     pub fn fix_sites(&self, msg: &str) -> String {
-        self.source_map.fix_sites(msg)
+        self.fix_error(msg)
     }
 
     /// The current game state. It lives in YS, so this costs a JSON round
@@ -330,7 +332,7 @@ impl Game {
                 std::rc::Rc::make_mut(m).insert(self.ysc_keys.physics.clone(), v);
             }
             self.ys.ysc().call_values("engine-advance", &[yin])
-                .map_err(|e| YsError(format!("update(): {}", self.source_map.fix_sites(&e.0))))
+                .map_err(|e| YsError(format!("update(): {}", self.fix_error(&e.0))))
                 .map(|r| match &r {
                     YscValue::Map(m) => match m.get(&self.ysc_keys.fx).map(ysc_to_json) {
                         Some(Value::Array(a)) => a,

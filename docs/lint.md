@@ -257,7 +257,9 @@ defn update(s in):
 ```
 
 `# shadow-ok` in the comment above a definition still silences its `shadow-core` and
-`shadow-prelude` warnings.
+`shadow-prelude` warnings. If the replacement does break a prelude function (it is called with
+other arguments, or fails inside), the runtime error gets one more line, such as `` `cell-center`
+here is the game's (src/20-grid.ys:12), not the prelude's ``, with or without `# shadow-ok`.
 
 ## For the editor and agents
 
