@@ -54,12 +54,14 @@ fn ys_finish3(i: VOut, c: vec4<f32>) -> vec4<f32> {
         let fall = max(1.0 - d / p.pos_range.w, 0.0);
         lit = lit + p.color.rgb * (fall * fall * max(dot(n, to / max(d, 1e-6)), 0.0));
     }
-    let light = mix(lit, vec3<f32>(1.0), i.unlit);
+    // `unlit` carries the draw's flags: 1 unlit, plus 2 for `fog: false`.
+    let no_fog = i.unlit > 1.5;
+    let light = mix(lit, vec3<f32>(1.0), select(i.unlit, i.unlit - 2.0, no_fog));
     // Cut out clear texels so they leave the depth buffer alone.
     if (c.a < 0.01) { discard; }
     var rgb = c.rgb * light;
     // Fog by distance from the camera, over lit and unlit alike.
-    if (u.fog_color.w > 0.5) {
+    if (u.fog_color.w > 0.5 && !no_fog) {
         let f = clamp((distance(i.world, u.eye.xyz) - u.fog_range.x) / (u.fog_range.y - u.fog_range.x), 0.0, 1.0);
         // Into the sky behind the pixel, when the fog takes its colour.
         var fog = u.fog_color.rgb;

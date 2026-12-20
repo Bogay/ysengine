@@ -10,6 +10,9 @@ impl<'a> Builder<'a> {
             let mut camera = mesh::Camera::parse(cmd)?;
             camera.sky = self.sky(cmd)?;
             camera.fog = parse_fog(cmd, camera.far, camera.sky.is_some())?;
+            if self.no_sky {
+                camera.sky = None;
+            }
             self.scene3d().0.camera = camera;
         } else if let Some(dir) = cmd.get("light3d") {
             let d = mesh::Light::default();
@@ -109,6 +112,7 @@ impl<'a> Builder<'a> {
             let t = self.mesh_texture3d(cmd, "mesh", base)?;
             let blend = self.blend3(cmd)?;
             let cull = Cull::of(cmd)?;
+            let fog = self.fog3(cmd)?;
             let (shader, shader_problem) = self.shader3(cmd);
             let draw = Draw3d {
                 mesh: id,
@@ -127,6 +131,7 @@ impl<'a> Builder<'a> {
                 shader: shader.clone(),
                 range: None,
                 cull,
+                fog,
             };
             let (draws, parts_problem) = match cmd.get("parts") {
                 Some(parts) => self.mesh_parts(cmd, parts, draw),
@@ -169,8 +174,9 @@ impl<'a> Builder<'a> {
             let (linear, repeat, uv_offset) = (t.linear, t.repeat, t.uv_offset);
             let model = crate::mesh::IDENTITY;
             let blend = self.blend3(cmd)?;
+            let fog = self.fog3(cmd)?;
             let (shader, shader_problem) = self.shader3(cmd);
-            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None, shader, range: None, cull: Cull::None });
+            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None, shader, range: None, cull: Cull::None, fog });
             return shader_problem.and(t.problem.map_or(Ok(()), Err));
         }
         Ok(())
@@ -274,6 +280,16 @@ impl<'a> Builder<'a> {
         (out, if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) })
     }
 
+    /// Whether a 3D draw is fogged: its own `fog: false` or `fog: true`,
+    /// else its group's.
+    pub(super) fn fog3<'v, N: Node<'v>>(&self, cmd: N) -> Result<bool, String> {
+        match cmd.get("fog") {
+            None => Ok(self.fog),
+            Some(v) if v.is_null() => Ok(self.fog),
+            Some(v) => v.as_bool().ok_or(format!("fog on a mesh or group is true or false, not {}", v.to_json())),
+        }
+    }
+
     /// A 3D draw's blend: its own `blend:`, else its group's.
     pub(super) fn blend3<'v, N: Node<'v>>(&self, cmd: N) -> Result<Blend, String> {
         Ok(Blend::of(cmd)?.unwrap_or(self.blend))
@@ -357,6 +373,7 @@ impl<'a> Builder<'a> {
         let id = self.textures.mesh(&self.sc(name))?;
         let t = self.mesh_texture3d(cmd, "meshes", id)?;
         let blend = self.blend3(cmd)?;
+        let fog = self.fog3(cmd)?;
         let cull = Cull::of(cmd)?;
         let (shader, shader_problem) = self.shader3(cmd);
         self.batch3d += 1;
@@ -391,6 +408,7 @@ impl<'a> Builder<'a> {
                 shader: shader.clone(),
                 range: None,
                 cull,
+                fog,
             });
             if pick.is_some() {
                 models.push(model);
@@ -455,6 +473,7 @@ impl<'a> Builder<'a> {
         let unlit = unlit(cmd);
         let id = self.textures.mesh("billboard")?;
         let blend = self.blend3(cmd)?;
+        let fog = self.fog3(cmd)?;
         let (shader, shader_problem) = self.shader3(cmd);
         self.batch3d += 1;
         let batch = self.batch3d;
@@ -491,6 +510,7 @@ impl<'a> Builder<'a> {
                 shader: shader.clone(),
                 range: None,
                 cull: Cull::None,
+                fog,
             });
         }
         self.scene3d().0.draws.extend(items);
@@ -549,6 +569,7 @@ impl<'a> Builder<'a> {
         let t = self.texture3d(cmd, "ribbon", "texture")?;
         let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
         let blend = self.blend3(cmd)?;
+        let fog = self.fog3(cmd)?;
         let (shader, shader_problem) = self.shader3(cmd);
         let ribbon = Some(Box::new(mesh::Ribbon { points, widths, colors, facing, uv_length }));
         self.scene3d().0.draws.push(Draw3d {
@@ -568,6 +589,7 @@ impl<'a> Builder<'a> {
             shader,
             range: None,
             cull: Cull::None,
+            fog,
         });
         shader_problem.and(t.problem.map_or(Ok(()), Err))
     }

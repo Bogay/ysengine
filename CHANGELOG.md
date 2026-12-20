@@ -16,6 +16,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   certificate hash). The YS relay (`examples/server/relay`) uses it to offer datagrams to fixed
   rooms, as `gay serve` does, and now passes the engine's relay checks
   (`external_relay`, `external_relay_webtransport`, `external_relay_accounts`). Native only.
+- **`fog: false` and `sky: false` per draw or group.** `fog: false` on a `mesh`, `billboard`,
+  `meshes`, `billboards`, `ribbon` or group leaves the camera's fog off that draw (a command's own
+  value wins over its group's), so a normals pass keeps far meshes' colours. `sky: false` on a group
+  keeps the camera's sky out of it: a group drawn `into` an image is clear where no mesh is.
+  Games that don't use them draw as before (#970).
 - **The relay in YS.** `examples/server/relay` is the multiplayer relay as a gay-server app on
   actors: lobby, rooms, seeds, rejoin with the input log, open seats, spectators, tokens and
   accounts, in YS. Run it with `gay-server run examples/server/relay` or build it for Cloudflare

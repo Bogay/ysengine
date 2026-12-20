@@ -604,7 +604,7 @@ impl GpuMesh {
 }
 
 /// Per-mesh-draw data, read as instance attributes: the model matrix, the
-/// normal matrix (w of its first column: unlit; of the second and third:
+/// normal matrix (w of its first column: 1 unlit plus 2 for `fog: false`; of the second and third:
 /// the uv offset, so no attribute is added for it: WebGL2 allows 16), and
 /// the tint.
 #[repr(C)]

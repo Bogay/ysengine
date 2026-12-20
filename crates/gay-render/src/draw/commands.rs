@@ -60,6 +60,16 @@ impl<'a> Builder<'a> {
                 Some(a) => Some(parse_color(a).ok_or_else(|| format!("group ambient: bad color {}", a.to_json()))?),
             };
             let own3 = if group_is_3d(cmd) { Some(group_matrix(cmd)?) } else { None };
+            // `fog: false` and `sky: false`: its 3D draws skip the fog, its cameras draw no sky.
+            let fog = self.fog3(cmd)?;
+            let no_sky = match cmd.get("sky") {
+                None => self.no_sky,
+                Some(v) if v.is_null() => self.no_sky,
+                Some(v) if v.as_bool() == Some(false) => true,
+                Some(v) => return Err(format!("group sky is false (no sky), not {}", v.to_json())),
+            };
+            let (outer_fog, outer_no_sky) = (self.fog, self.no_sky);
+            (self.fog, self.no_sky) = (fog, no_sky);
             let (outer, outer_clip, outer_rect, outer_pass, outer_blend) = (self.xf, self.clip, self.rect, self.pass, self.blend);
             let (outer_lit, outer_set, outer3) = (self.lit, self.light_set, self.xf3);
             self.blend = blend.unwrap_or(outer_blend);
@@ -112,6 +122,7 @@ impl<'a> Builder<'a> {
             }
             (self.xf, self.clip, self.rect, self.pass, self.blend) = (outer, outer_clip, outer_rect, outer_pass, outer_blend);
             (self.lit, self.light_set, self.xf3) = (outer_lit, outer_set, outer3);
+            (self.fog, self.no_sky) = (outer_fog, outer_no_sky);
             return problem;
         }
         if let Some(p) = cmd.get("light2d") {
@@ -201,12 +212,15 @@ impl<'a> Builder<'a> {
     /// screen: its index in `layers`, and the first problem.
     pub(super) fn layer_frame<'v, N: Node<'v>>(&mut self, children: impl Iterator<Item = N>, size: f32) -> (u32, Result<(), String>) {
         let logical = self.logical.unwrap_or((1, 1));
-        let scene = Scene3d {
+        let mut scene = Scene3d {
             camera: self.scene.camera.clone(),
             light: self.scene.light.clone(),
             points: self.scene.points.clone(),
             ..Default::default()
         };
+        if self.no_sky {
+            scene.camera.sky = None;
+        }
         let (scale, xf, xf3, clip, rect, linear, blend, batch3d) = (self.scale, self.xf, self.xf3, self.clip, self.rect, self.linear, self.blend, self.batch3d);
         // In a clipped group its 3D gets a clipped scene of its own.
         let pass = self.pass.map(|_| None);
@@ -214,6 +228,7 @@ impl<'a> Builder<'a> {
         let mut problem = Ok(());
         let mut b = Builder::new(&mut *self.textures);
         (b.scale, b.xf, b.xf3, b.clip, b.rect, b.pass, b.linear, b.blend) = (scale, xf, xf3, clip, rect, pass, linear, blend);
+        (b.fog, b.no_sky) = (self.fog, self.no_sky);
         (b.hosted, b.layers, b.targets, b.logical, b.batch3d, b.scene) = (hosted, layers, targets, Some(logical), batch3d, scene);
         for c in children {
             if let Err(e) = b.command(c)

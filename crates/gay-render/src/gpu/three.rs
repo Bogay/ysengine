@@ -357,7 +357,7 @@ impl Gpu {
                 let col = |i: usize, w: f32| [n[i][0], n[i][1], n[i][2], w];
                 Instance {
                     model,
-                    normal: [col(0, if d.unlit { 1.0 } else { 0.0 }), col(1, d.uv_offset[0]), col(2, d.uv_offset[1])],
+                    normal: [col(0, if d.unlit { 1.0 } else { 0.0 } + if d.fog { 0.0 } else { 2.0 }), col(1, d.uv_offset[0]), col(2, d.uv_offset[1])],
                     tint: d.tint,
                     uv_rect: d.uv_rect,
                 }
