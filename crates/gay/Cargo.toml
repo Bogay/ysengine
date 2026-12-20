@@ -12,25 +12,16 @@ name = "gay"
 path = "src/main.rs"
 
 [dependencies]
-ab_glyph = "0.2"
-ttf-parser = "0.25"
 anyhow = "1"
-thiserror = "2"
-# Player accounts: login tokens (JWTs) signed with HS256 or Ed25519 (crates/gay-formats/src/auth.rs,
-# shared with the Cloudflare relay, so pure Rust that builds for wasm32).
+# Player accounts: login tokens (JWTs) signed with HS256 or Ed25519 (crates/gay-formats/src/auth.rs).
 base64 = "0.22"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
-hmac = "0.12"
 sha2 = "0.10"
 # Random signing keys for `gay token keygen`.
 getrandom = "0.3"
-bytemuck = { version = "1", features = ["derive"] }
-font8x8 = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "gif", "jpeg"] }
 pollster = "1"
 serde_json = { version = "1", features = ["float_roundtrip"] }
-# crates/gay-formats/src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
-serde = "1"
 # Online multiplayer messages are YAML documents (see src/network/net.rs).
 serde_yaml_ng = "0.10"
 # WebSocket transport for online multiplayer (the client).
@@ -46,13 +37,8 @@ wtransport = "0.7"
 # effects (http::roots); both are in the tree already, through tungstenite's TLS.
 rustls-native-certs = "0.8"
 webpki-roots = "1"
-# For the self-signed certificate's dates.
-time = "0.3"
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 wgpu = "30"
-# wgpu's naga, with the GLSL front end and the WGSL back end for
-# defshader-glsl (crates/gay-render/src/shader_glsl.rs).
-naga = { version = "30", features = ["glsl-in", "wgsl-out"] }
 # The engine's own YS runtime (ysc): the Rust YS front end
 # compiles YS to Clojure and ysc runs it (see crates/gay-ys/README.md).
 gay-ys-host = { path = "../gay-ys-host" }
@@ -73,8 +59,6 @@ gay-formats = { path = "../gay-formats", features = ["media", "archive"] }
 gay-http = { path = "../gay-http", features = ["images", "ureq"] }
 gay-physics = { path = "../gay-physics" }
 gay-render = { path = "../gay-render" }
-# ysc recurses on the native stack: each call gets a big one (src/ysc_backend.rs).
-stacker = "0.1"
 # The allocator: ysc allocates and frees many small values per tick, and
 # glibc's malloc was about a fifth of a tick (just perf, swarm).
 mimalloc = { version = "0.1", default-features = false }
@@ -85,11 +69,6 @@ zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # Checking an `http` effect's URL against the allow-list.
 url = "2"
-# `gay pkg` (src/packages/pkg.rs): packages come as .zip (the zip crate above)
-# or .tgz archives, read in crates/gay-formats/src/load_archive.rs.
-tar = { version = "0.4", default-features = false }
-flate2 = "1"
-ring = "0.17"
 
 [build-dependencies]
 # build/notices.rs renders notices.yaml, and regenerates it from cargo metadata output.
@@ -97,6 +76,10 @@ serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml_ng = "0.10"
 
 [dev-dependencies]
+# Tests: the particle GPU readback, and building a .tgz for web_pkgs.
+bytemuck = { version = "1", features = ["derive"] }
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
 # The renderer's test helpers, for its tests that open a game (src/render/).
 gay-render = { path = "../gay-render", features = ["test-support"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
@@ -114,6 +97,3 @@ keychain = ["gay-desktop/keychain"]
 notify = ["gay-desktop/notify", "gay-core/notify"]
 # `echo`, a source for tests (#490, gay_plugin::source::echo): echo, fail, count.
 echo-source = ["gay-ys-host/echo"]
-
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
