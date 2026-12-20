@@ -19,7 +19,7 @@
 //! Only serde_json and crates/gay-formats/src/plugin_manifest.rs are used, so web/engine can
 //! include this file as it is (it includes that one too).
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// What an address starts with (crates/gay-core/src/packs.rs `SCHEME`).
 const SCHEME: &str = "pack://";
@@ -40,21 +40,13 @@ const KIND_DIRS: &[&str] = &["assets", "scenes", "prefabs", "animations", "tiles
 /// A manifest's `exports:`: None when it has none (everything public), else
 /// its patterns. A bad one is the error, naming `file`.
 pub fn exports_of(file: &str, v: Option<&Value>) -> Result<Option<Vec<String>>, String> {
-    let a = match v {
-        None | Some(Value::Null) => return Ok(None),
-        Some(Value::Array(a)) => a,
-        Some(other) => return Err(format!("{file}: exports should be a list of paths, like [buttons/**, click], got {other}")),
-    };
-    let mut out = Vec::new();
-    for p in a {
-        match p.as_str() {
-            Some(s) if !s.is_empty() && !s.starts_with('/') && !s.contains(['\\', ':']) && s.split('/').all(|c| !c.is_empty() && c != "." && c != "..") => {
-                out.push(s.to_string())
-            }
-            _ => return Err(format!("{file}: exports: {p} should be a path in the package, like buttons/** or click")),
+    let Some(a) = crate::plugin_manifest::key::<Vec<String>>(file, "exports", v)? else { return Ok(None) };
+    for s in &a {
+        if s.is_empty() || s.starts_with('/') || s.contains(['\\', ':']) || s.split('/').any(|c| c.is_empty() || c == "." || c == "..") {
+            return Err(format!("{file}: exports: {} should be a path in the package, like buttons/** or click", json!(s)));
         }
     }
-    Ok(Some(out))
+    Ok(Some(a))
 }
 
 /// Does the glob `pat` match `path`: `*` is any part of one folder or file
@@ -304,7 +296,7 @@ mod tests {
     fn exports_are_read_and_checked() {
         assert_eq!(exports_of("f", None).unwrap(), None);
         assert_eq!(exports_of("f", Some(&json!(["buttons/**", "click"]))).unwrap(), Some(vec!["buttons/**".into(), "click".into()]));
-        assert!(exports_of("f", Some(&json!("x"))).unwrap_err().contains("list of paths"));
+        assert!(exports_of("f", Some(&json!("x"))).unwrap_err().contains("exports: invalid type: string \"x\", expected a sequence"));
         assert!(exports_of("f", Some(&json!(["../x"]))).unwrap_err().contains("a path in the package"));
         assert!(exports_of("f", Some(&json!([3]))).is_err());
         let ex = vec!["buttons/**".to_string(), "prefabs/button".to_string()];

@@ -19,7 +19,7 @@ anyhow = "1"
 base64 = "0.22"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
 hmac = "0.12"
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_yaml_ng = "0.10"
 sha2 = "0.10"
@@ -32,6 +32,7 @@ rodio = { version = "0.23", optional = true, default-features = false, features 
 tar = { version = "0.4", optional = true, default-features = false }
 ttf-parser = { version = "0.25", optional = true }
 zip = { version = "9.5.1", optional = true, default-features = false, features = ["deflate"] }
+serde_path_to_error = "0.1"
 
 [target.'cfg(loom)'.dependencies]
 loom = "0.7"
