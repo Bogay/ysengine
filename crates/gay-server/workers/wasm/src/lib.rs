@@ -10,6 +10,9 @@
 //!   gs_resume(k, answers) -> 0 | 1         [[i answer] ..] for the jobs of ask k
 //!   gs_drop(k)                             forget ask k (its request timed out)
 //!   gs_fetch_also(hosts) -> 0              more hosts to fetch, comma-separated (GAY_FETCH_ALSO)
+//!   gs_actor_route(path) -> 0              {"kind" "key"} of the actor a WebSocket at path joins, or null
+//!   gs_frame(input) -> 0                   {"kind" "rate" "now" "text"}: a socket's frame, checked (below)
+//!   gs_actor(input) -> 0 | 1               {"kind" "key" "type" "sockets" "log" "extra" "state" "now"}: one event
 //!   gs_out_ptr(), gs_out_len()             the last answer; the error's text on 1
 //!
 //! A step's answer is one line of JSON, then (for a reply) a newline and the
@@ -50,7 +53,7 @@ use gay_server_core::request::{build, Incoming};
 use gay_server_core::router::is_upload;
 use gay_server_core::load::{PasswordAlg, PasswordHash};
 use gay_server_core::password::{self, Own};
-use gay_server_core::{crypto, http};
+use gay_server_core::{actors, crypto, http};
 use gay_ys::value::Value;
 
 #[link(wasm_import_module = "env")]
@@ -162,6 +165,12 @@ pub extern "C" fn gs_load(ptr: *mut u8, len: usize) -> u32 {
             "deadline-ms": config.deadline_ms,
             "trust-proxy": config.trust_proxy,
             "cron": config.cron.iter().map(|c| c.expr.clone()).collect::<Vec<_>>(),
+            "actors": config.actors.iter().map(|(kind, a)| (kind.clone(), json!({
+                "sockets": a.limits.sockets,
+                "per-ip": a.limits.per_ip,
+                "message-bytes": a.limits.message_bytes,
+                "log-bytes": a.limits.log_mb << 20,
+            }))).collect::<Map<String, Json>>(),
         });
         ST.with(|s| *s.borrow_mut() = Some(State { iso, config, pending: HashMap::new(), next: 0, later_log: Vec::new() }));
         Ok(out.to_string().into_bytes())
@@ -181,6 +190,77 @@ pub extern "C" fn gs_fetch_also(ptr: *mut u8, len: usize) -> u32 {
             }
         }
         Ok(Vec::new())
+    }))
+}
+
+/// The actor a WebSocket upgrade at `path` joins (app.yaml `actors`).
+#[unsafe(no_mangle)]
+pub extern "C" fn gs_actor_route(ptr: *mut u8, len: usize) -> u32 {
+    let input = take(ptr, len);
+    put(with_state(|st| {
+        let path = String::from_utf8_lossy(&input);
+        let hit = st.config.actors.iter().find_map(|(kind, a)| Some((kind, actors::key_of(&path, a.prefix(), a.index.as_deref())?)));
+        Ok(match hit {
+            Some((kind, key)) => json!({"kind": kind, "key": key}),
+            None => Json::Null,
+        }
+        .to_string()
+        .into_bytes())
+    }))
+}
+
+/// A socket's frame through its kind's limits and `messages:`
+/// (actors::check_frame), with the socket's rate as it was: answers
+/// `{"rate" r "pass" true "data"?}`, `{"rate" r "refuse" message}` (send the
+/// socket an error frame, keep it) or `{"rate" r "close" code "reason"}`.
+#[unsafe(no_mangle)]
+pub extern "C" fn gs_frame(ptr: *mut u8, len: usize) -> u32 {
+    let input = take(ptr, len);
+    put(with_state(|st| {
+        let m = json_in(&input, "a frame")?;
+        let kind = text(m.get("kind"));
+        let a = st.config.actors.iter().find(|(k, _)| k == kind).map(|(_, a)| a).ok_or_else(|| format!("no actor kind {kind:?}"))?;
+        let now = m.get("now").and_then(Json::as_u64).unwrap_or(0);
+        let mut rate = actors::Rate::from_json(m.get("rate").unwrap_or(&Json::Null), &a.limits, now);
+        let out = match actors::check_frame(a, &mut rate, now, text(m.get("text"))) {
+            actors::Frame::Pass(None) => json!({"pass": true}),
+            actors::Frame::Pass(Some(d)) => json!({"pass": true, "data": d}),
+            actors::Frame::Refuse(e) => json!({"refuse": actors::error_frame(&e)}),
+            actors::Frame::Close(c, why) => json!({"close": c.number(), "reason": why, "error": actors::error_frame(&why)}),
+        };
+        let mut out = out;
+        out["rate"] = rate.to_json();
+        Ok(out.to_string().into_bytes())
+    }))
+}
+
+/// One event for an actor: its reducer's reply, checked
+/// ([`actors::RoomReply::to_json`]), with `"log"` lines under `"print"`.
+/// A close event's `code` comes as the number on the wire.
+#[unsafe(no_mangle)]
+pub extern "C" fn gs_actor(ptr: *mut u8, len: usize) -> u32 {
+    let input = take(ptr, len);
+    put(with_state(|st| {
+        let m = json_in(&input, "an actor event")?;
+        let kind = text(m.get("kind")).to_string();
+        let key = text(m.get("key"));
+        let type_ = text(m.get("type"));
+        let sockets: Vec<u64> = m.get("sockets").and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_u64).collect()).unwrap_or_default();
+        let lg = m.get("log");
+        let num = |k: &str| lg.and_then(|l| l.get(k)).and_then(Json::as_u64).unwrap_or(0) as usize;
+        let info = actors::LogInfo { entries: num("entries"), bytes: num("bytes"), full: lg.and_then(|l| l.get("full")).and_then(Json::as_bool).unwrap_or(false) };
+        let mut extra = m.get("extra").and_then(Json::as_object).cloned().unwrap_or_default();
+        if let Some(c) = extra.get("code").and_then(Json::as_u64) {
+            extra.insert("code".into(), actors::CloseCode::from_number(c.min(u16::MAX as u64) as u16).to_json());
+        }
+        let event = actors::event(type_, &kind, key, &sockets, info, extra);
+        let now = m.get("now").and_then(Json::as_u64).unwrap_or(0);
+        let state = m.get("state").cloned().unwrap_or(Json::Null);
+        let r = st.iso.actor(&kind, &state, &event, now).and_then(|v| actors::reply(&v));
+        let print = log(st);
+        let mut out = r?.to_json();
+        out["print"] = json!(print);
+        Ok(out.to_string().into_bytes())
     }))
 }
 
