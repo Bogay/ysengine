@@ -80,6 +80,47 @@ Draw it before the meshes:
 toon-ramp-canvas(["#6a5a8a" "#c8b8d8" "#ffffff"])
 ```
 
+## Inner lines
+
+The outline only shows where nothing of the mesh is behind it, so it leaves out the
+lines inside the shape: where a sleeve ends over an arm, both sit at about the same
+depth and the outline's rim is hidden behind the arm. `toon-edges` finds those lines
+in the drawn picture instead, the way many toon games do it: a post pass inks the
+pixels where the depth jumps, the surface turns sharply, or one part meets another.
+
+```yaml
+defn view(s):
+  cam =: hash-map("camera3d" [0.5 1.35 1.6] "fov" 30 "target" [0 1.3 0] "sky" SKY)
+  hero =: hash-map("rot" [0 3.14159 0] "parts" {"Hair" "hair" "Face" "face" "Eyes" "plain"
+                                                "Body" "skin" "Shirt" "cloth"})
+  =>: concat(
+    [cam {"light3d" [0.6 -0.5 -0.6] "shadows" true}]
+    toon-mesh("hero" hero)
+    toon-edges(cam [["hero" hero]] {"reach" 2})
+    hud-view(s))
+```
+
+`toon-edges(camera meshes opts)` returns two commands: a group that draws the meshes
+once more into the image `toon-gbuf` (each pixel's normal and which part it shows),
+and the post pass `toon-edges` that reads it with the frame's depth. Put them after
+the meshes and before 2D drawn on top.
+
+- `camera` is the scene's `camera3d` command (its sky and fog are left out), `meshes`
+  a list of `[name opts]` with the same options as `toon-mesh` (the pose keys and
+  `parts` matter).
+- Parts meet with a line where their looks differ. Give each look a part of its own
+  to get its line (in the example `Body` and `Shirt` are both lit as `toon`, but
+  `skin` and `cloth` keep them apart); `"group"` in a look map
+  (`{"look" "cloth" "group" "skirt"}`) splits a look, or joins two. Parts drawn
+  `plain` (eyes, brows and mouths painted on the face) make no part or normal lines.
+- opts: `"ink"` (default the outline's), `"reach"` (2: whole pixels to each side,
+  so the line is about twice that wide), `"tags"` (1, 0 for no part lines),
+  `"normals"` (0.45: how sharp a turn makes a line, 0 for none) and `"depths"`
+  (0.04: how big a jump, a share of the distance; 0 for none).
+- The line keeps its width in pixels: lower `reach` when the character is far away.
+- It costs one more draw of the meshes (no shadows, no outline) and a post pass that
+  reads the image and the depth five times a pixel.
+
 ## Using the shaders yourself
 
 The shaders are ordinary `defshader`s, so a mesh command can name them directly

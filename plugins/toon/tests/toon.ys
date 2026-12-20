@@ -9,9 +9,18 @@ tn-full =: toon-mesh("hero" {"pos" [1 0 2] "anim" "Run" "time" 0.5 "id" "hero" "
 tn-body =: first(tn-full)
 tn-line =: second(tn-full)
 tn-ramp =: toon-ramp-canvas(["#000" "#888" "#fff"])
+tn-cam =: hash-map("camera3d" [0 1 3] "target" [0 1 0] "sky" {"top" "#000"} "fog" {"near" 1 "far" 9})
+tn-edges =: toon-edges(tn-cam [["hero" {"pos" [1 0 2] "anim" "Run" "time" 0.5 "id" "hero"
+                                         "parts" {"Hair" "hair" "Face" {"look" "face" "group" "skin"} "Arm" "skin"
+                                                  "Eyes" "plain" "Hat" "hide"}}]
+                                ["rock" {"look" "ramp"}]]
+                       {"ink" [1 0 0] "reach" 3})
+tn-gbuf =: second(get(first(tn-edges) "group"))
+tn-rock =: nth(get(first(tn-edges) "group") 2)
+tn-tag =: \(get-in(tn-gbuf ["parts" _ "params" "tag"]))
 
 =>: check(
-  expect("every shader compiles" mapv(\(get(tn-sh(_) "error")) ["toon" "toon-hair" "toon-face" "toon-ramp" "toon-outline"]) [nil nil nil nil nil])
+  expect("every shader compiles" mapv(\(get(tn-sh(_) "error")) ["toon" "toon-hair" "toon-face" "toon-ramp" "toon-outline" "toon-gbuf" "toon-edges"]) [nil nil nil nil nil nil nil])
   expect("the outline has a vertex part" (get(tn-sh("toon-outline") "vertex") != nil) true)
   expect("a mesh and its outline" mapv(\(get(_ "shader")) tn-plain) ["toon" "toon-outline"])
   expect("both unlit, the outline culls its front" [get(first(tn-plain) "unlit") get(second(tn-plain) "unlit") get(second(tn-plain) "cull")] [true true "front"])
@@ -31,4 +40,12 @@ tn-ramp =: toon-ramp-canvas(["#000" "#888" "#fff"])
   expect("the whole mesh in another look" get(first(toon-mesh("hero" {"look" "ramp"})) "shader") "toon-ramp")
   expect("the ramp canvas" [get(tn-ramp "canvas") get(tn-ramp "size") count(get(tn-ramp "draw"))] ["toon-ramp" [48 1] 3])
   truthy("an unknown look" \(re-find(/no look "shiny"/ _)) tn-err(\(toon-mesh("hero" {"look" "shiny"}))))
-  truthy("a look that is neither" \(re-find(/a look is a name or a map/ _)) tn-err(\(toon-mesh("hero" {"parts" {"Hair" 3}})))))
+  truthy("a look that is neither" \(re-find(/a look is a name or a map/ _)) tn-err(\(toon-mesh("hero" {"parts" {"Hair" 3}}))))
+  expect("edges - the meshes into toon-gbuf, then the post" [get(first(tn-edges) "into") get(second(tn-edges) "post")] ["toon-gbuf" "toon-edges"])
+  expect("the group's camera has no sky or fog" first(get(first(tn-edges) "group")) {"camera3d" [0 1 3] "target" [0 1 0]})
+  expect("the mesh keeps its pose, not its id" mapv(\(get(tn-gbuf _)) ["mesh" "pos" "anim" "time" "id" "shader" "unlit"]) ["hero" [1 0 2] "Run" 0.5 nil "toon-gbuf" true])
+  truthy("each look gets a tag of its own" \(count(distinct(_)) == 4) [tn-tag("Hair") tn-tag("Arm") get-in(tn-gbuf ["params" "tag"]) get-in(tn-rock ["params" "tag"])])
+  expect("group picks the tag" tn-tag("Face") tn-tag("Arm"))
+  expect("plain parts have tag 0" tn-tag("Eyes") 0)
+  expect("hidden parts stay hidden" get-in(tn-gbuf ["parts" "Hat"]) {"hide" true})
+  expect("the post's params" get(second(tn-edges) "params") merge(toon-edge-defaults {"ink" [1 0 0] "reach" 3})))

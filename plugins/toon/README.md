@@ -2,7 +2,8 @@
 
 Toon (cel) shading for GAY Engine's 3D meshes: two tones with a soft edge and a
 tinted shade, rim light, a highlight band on hair, a gentler face, ramp images,
-and outlines drawn as an inverted hull. The shaders are `defshader`s that light an
+outlines drawn as an inverted hull, and inner lines (`toon-edges`) found in
+the drawn frame from depth, normals and parts. The shaders are `defshader`s that light an
 `unlit` mesh themselves from the scene's sun, so the sun's shadows still fall on
 it; `toon-mesh` draws a model with them, a look per glTF material.
 
