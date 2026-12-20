@@ -1,4 +1,4 @@
-# fmt (`crates/gay/src/prelude/16-fmt.ys`)
+# fmt (`crates/gay-core/prelude/16-fmt.ys`)
 
 Numbers and times as text, for HUDs, menus and score screens. They use plain arithmetic
 rather than `format`, so the same number gives the same text on every machine.

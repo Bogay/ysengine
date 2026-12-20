@@ -12,7 +12,7 @@ use gay_ys_host::gay_ys::value::{Value, from_json, pr_str};
 /// helpers that call the YS versions the way the plugin is called.
 fn runtime() -> Instance {
     let mut i = Instance::new();
-    let mut files: Vec<_> = std::fs::read_dir("../gay/src/prelude")
+    let mut files: Vec<_> = std::fs::read_dir("../gay-core/prelude")
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|e| e == "ys"))

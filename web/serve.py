@@ -158,10 +158,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith('/fs/'):
             return self.fs('GET')
-        # The prelude lives in crates/gay/src/prelude/*.ys; serve them joined in
+        # The prelude lives in crates/gay-core/prelude/*.ys; serve them joined in
         # file-name order, the same way build.rs does for the native engine.
         if self.path.split('?')[0] == '/src/prelude.ys':
-            d = 'crates/gay/src/prelude'
+            d = 'crates/gay-core/prelude'
             body = ''.join(open(os.path.join(d, f)).read().rstrip('\n') + '\n'
                            for f in sorted(os.listdir(d)) if f.endswith('.ys')).encode()
             self.send_response(200)
@@ -170,10 +170,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        # The engine's other YS files (driver.ys ...) live in crates/gay/src/ too.
+        # The engine's other YS files (driver.ys ...) live in crates/gay-core/src/.
         m = re.fullmatch(r'/src/([\w-]+\.ys)', self.path.split('?')[0])
-        if m and os.path.isfile(os.path.join('crates/gay/src', m.group(1))):
-            body = open(os.path.join('crates/gay/src', m.group(1)), 'rb').read()
+        if m and os.path.isfile(os.path.join('crates/gay-core/src', m.group(1))):
+            body = open(os.path.join('crates/gay-core/src', m.group(1)), 'rb').read()
             self.send_response(200)
             self.send_header('Content-Type', 'text/plain; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))

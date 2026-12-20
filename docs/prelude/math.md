@@ -1,4 +1,4 @@
-# math (`crates/gay/src/prelude/10-math.ys`)
+# math (`crates/gay-core/prelude/10-math.ys`)
 
 Scalar helpers and 2D vectors. YS already has `round`, `floor`, `abs`,
 `sqrt` and `pow`; use `clojure::math/sin`, `clojure::math/cos`, `clojure::math/atan2`

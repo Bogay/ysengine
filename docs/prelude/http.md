@@ -1,4 +1,4 @@
-# http (`crates/gay/src/prelude/89-http.ys`)
+# http (`crates/gay-core/prelude/89-http.ys`)
 
 GET and POST JSON to a backend the game's author runs: a leaderboard, a daily
 seed, news, playtest stats. This is a plain client. The engine hosts nothing;

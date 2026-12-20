@@ -83,7 +83,7 @@ impl Gpu {
         problems
     }
 
-    /// Take the game's particle systems (crates/gay/src/prelude/56-particle-file.ys
+    /// Take the game's particle systems (crates/gay-core/prelude/56-particle-file.ys
     /// `particle-registry`: `{name system-or-{"error" why}}`).
     pub fn set_particles(&mut self, systems: &serde_json::Value) {
         self.particles.set(systems);

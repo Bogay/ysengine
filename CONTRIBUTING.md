@@ -31,7 +31,7 @@ Where things are:
 | `crates/gay/src/desktop/` | Re-exports gay-desktop's modules at their old `crate::` paths |
 | `crates/gay/src/tools/` | Developer commands: lint, LSP, fmt, doc, bench, movie, `gay test`, editor commands, profilers |
 | `crates/gay/src/*.rs` | The effects host, launcher, sandbox storage |
-| `crates/gay/src/prelude/*.ys` | The prelude every game gets, in name order; `crates/gay/src/driver.ys` runs the game |
+| `crates/gay-core/prelude/*.ys` | The prelude every game gets, in name order; `crates/gay-core/src/driver.ys` runs the game |
 | `crates/gay-ys-front` | The YS front end: YS to Clojure (a port of YAMLScript's compiler) |
 | `crates/gay-ys` | The YS runtime games run on, native and wasm |
 | `crates/gay-ys-host` | The engine-facing side of ysc (values, packing the view) |

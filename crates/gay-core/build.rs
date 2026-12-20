@@ -1,4 +1,4 @@
-//! The prelude for src/game/ (build/prelude.rs: crates/gay/src/prelude/*.ys
+//! The prelude for src/game/ (build/prelude.rs: crates/gay-core/prelude/*.ys
 //! joined, its guides for `gay doc`, the built-in packages), compiled ahead
 //! of time (build/precompile.rs), and the third-party notices src/fs_check.rs
 //! embeds (build/notices.rs: notices.yaml, its section made again for an

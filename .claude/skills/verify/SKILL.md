@@ -29,7 +29,7 @@ cargo xtask check --full    # also every game and the editor, debug-checked Rust
 - The first step, `file-sizes`, fails when a code file goes over 1500 lines or a file in
   `scripts/file-sizes.txt` grows past its number. Usually the answer is to move the new
   code, or the part of the file it belongs with, into a file of its own (a folder module
-  such as `crates/gay-render/src/gpu/` in Rust, another numbered file in `crates/gay/src/prelude/`), then run
+  such as `crates/gay-render/src/gpu/` in Rust, another numbered file in `crates/gay-core/prelude/`), then run
   `cargo xtask file-sizes --update` so the list shrinks. A file that is one thing and reads
   better whole (a parser's state machine) can be an exception instead: its line in the
   list has a reason (`LINES PATH  # why`), and its number may go up when the pull request
@@ -54,8 +54,8 @@ cargo xtask check --full    # also every game and the editor, debug-checked Rust
   install them. A failed proof prints its failed checks in `out/check/kani.log`.
 - The browser e2e step needs `web/engine/pkg` (`scripts/build-web.sh engine`) and Playwright;
   it is reported as `skip` without them. Build the package when the change touches `web/`.
-- When the change is on a hot path (`crates/gay-core/src/game/`, `crates/gay/src/driver.ys`, `crates/gay-render/src/draw/`,
-  `crates/gay/src/prelude/`, `web/engine.js`), also run `just perf` and report any slowdown.
+- When the change is on a hot path (`crates/gay-core/src/game/`, `crates/gay-core/src/driver.ys`, `crates/gay-render/src/draw/`,
+  `crates/gay-core/prelude/`, `web/engine.js`), also run `just perf` and report any slowdown.
 
 ## 3. See the change working
 

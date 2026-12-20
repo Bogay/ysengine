@@ -1,4 +1,4 @@
-# text (`crates/gay/src/prelude/75-text.ys`)
+# text (`crates/gay-core/prelude/75-text.ys`)
 
 Measure and wrap text the way the engine draws it, for the built-in 8px font
 and for TTF fonts (see [Text and fonts](../drawing.md#text-and-fonts)).

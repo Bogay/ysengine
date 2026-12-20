@@ -74,7 +74,7 @@ fn repo_ys() -> Vec<PathBuf> {
         add(g);
         add(&g.join("src"));
     }
-    for d in ["crates/gay/src/prelude", "editor/src", "src", "crates/gay-ys-front/tests"] {
+    for d in ["crates/gay-core/prelude", "editor/src", "src", "crates/gay-ys-front/tests"] {
         add(Path::new(d));
     }
     files

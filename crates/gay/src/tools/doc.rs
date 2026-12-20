@@ -185,7 +185,7 @@ pub struct Package {
 pub struct Module {
     /// Url slug: "sprite" for 70-sprite.ys, "main", "10-doc" for src/10-doc.ys.
     pub key: String,
-    /// Path to show: "src/prelude/70-sprite.ys", "examples/games/snake/main.ys".
+    /// Path to show: "crates/gay-core/prelude/70-sprite.ys", "examples/games/snake/main.ys".
     pub file: String,
     /// One line: from the `# ---- name: summary ----` header, or the doc's first sentence.
     pub summary: String,
@@ -252,7 +252,7 @@ fn prelude_package() -> Package {
     let modules = PRELUDE_DOCS
         .iter()
         .map(|(file, src, guide)| {
-            let mut m = parse_module(module_key(file), &format!("crates/gay/src/prelude/{file}"), src);
+            let mut m = parse_module(module_key(file), &format!("crates/gay-core/prelude/{file}"), src);
             m.guide = guide.map(str::to_string);
             m
         })
@@ -1352,7 +1352,7 @@ impl Site {
         let root = "../";
         let p = &self.pkgs[pi];
         let mut b = match p.kind {
-            Kind::Prelude => "<h1>Prelude</h1><p>Helpers every game gets. Each module is one file in <code>crates/gay/src/prelude/</code>; \
+            Kind::Prelude => "<h1>Prelude</h1><p>Helpers every game gets. Each module is one file in <code>crates/gay-core/prelude/</code>; \
                  they share one namespace with the game.</p>"
                 .to_string(),
             _ => format!("<h1>{} <span class=\"mod\">{}</span></h1>", self.kind_word(pi), esc(&p.name)),

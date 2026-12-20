@@ -1,4 +1,4 @@
-# grid (`crates/gay/src/prelude/64-grid.ys`)
+# grid (`crates/gay-core/prelude/64-grid.ys`)
 
 Neighbours, flood fills, lines, matches, turns and field of view on cell grids: the grid
 chores of puzzle games and roguelikes. A grid is the same as in the

@@ -1,4 +1,4 @@
-# lobby (`crates/gay/src/prelude/86-lobby.ys`)
+# lobby (`crates/gay-core/prelude/86-lobby.ys`)
 
 The relay's room browser. A game started with a relay but no room
 (`gay run --relay ws://host:7878`, `play.html?relay=...`, or `relay:` in

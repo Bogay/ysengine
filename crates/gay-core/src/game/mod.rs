@@ -39,7 +39,7 @@ mod tick;
 #[allow(unused_imports)]
 pub use self::{debug::*, open::*, plugins::*, reload::*, requests::*, state::*, tick::*};
 
-/// `src/prelude/*.ys`, joined in file-name order by build.rs.
+/// `prelude/*.ys`, joined in file-name order by build.rs.
 pub const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
 
 /// The prelude as build/precompile.rs compiled it, for the two sources the
@@ -59,12 +59,12 @@ pub fn register_precompiled_prelude() {
 /// text) for each one's `.ys` files and `plugin.yaml`. A game loads one when
 /// its config's `requires:` names it (docs/plugins.md, "Built-in plugins").
 pub const PACKAGES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages.rs"));
-pub const DRIVER: &str = include_str!("../../../gay/src/driver.ys");
+pub const DRIVER: &str = include_str!("../driver.ys");
 /// (file name, source, guide) for each prelude module, in file-name order
 /// (build/prelude.rs; `gay doc` shows the guides).
 pub const PRELUDE_DOCS: &[(&str, &str, Option<&str>)] = include!(concat!(env!("OUT_DIR"), "/prelude_docs.rs"));
 /// expect/near/check, for `gay test` and the prelude tests.
-pub const TEST_ASSERT: &str = include_str!("../../../gay/src/test-assert.ys");
+pub const TEST_ASSERT: &str = include_str!("../test-assert.ys");
 
 /// What a rollback frame keeps of the engine's side of a tick: everything
 /// besides the YS state that the next update depends on (see `Game::snap`).

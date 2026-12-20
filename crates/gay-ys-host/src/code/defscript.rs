@@ -1,4 +1,4 @@
-//! The prelude's `defscript` (crates/gay/src/prelude/46-script.ys) for the
+//! The prelude's `defscript` (crates/gay-core/prelude/46-script.ys) for the
 //! analysis: its hooks are checked like fns, and the `scripts` op reads
 //! each script's props::, emits::, listens:: and hook names without running
 //! the game (the editor's inspector, crates/gay-ys-host/src/code.rs `request`).

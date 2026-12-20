@@ -1,4 +1,4 @@
-# ui (`crates/gay/src/prelude/78-ui.ys`)
+# ui (`crates/gay-core/prelude/78-ui.ys`)
 
 Immediate-mode widgets: buttons, toggles, sliders, menus and text fields that
 work with the mouse, the keyboard and a gamepad. You keep one `ui` map in your

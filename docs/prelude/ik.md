@@ -1,4 +1,4 @@
-# ik (`crates/gay/src/prelude/47-ik.ys`)
+# ik (`crates/gay-core/prelude/47-ik.ys`)
 
 Inverse kinematics in 2D: say where the end of an arm, a leg, a tail or a crane
 should be, and get the angles of its bones. Two-bone IK solves an arm or a leg

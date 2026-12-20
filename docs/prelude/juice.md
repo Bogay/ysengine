@@ -1,4 +1,4 @@
-# juice (`crates/gay/src/prelude/60-juice.ys`)
+# juice (`crates/gay-core/prelude/60-juice.ys`)
 
 Screen shake, flash, hitstop and slow-mo, plus a camera. Everything is pure:
 the juice timers live in your state under `"juice"` (created on first use),

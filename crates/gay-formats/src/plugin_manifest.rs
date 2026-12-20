@@ -15,7 +15,7 @@
 //!
 //! [`check`] reads one manifest, [`check_all`] a game's and checks that
 //! the plugins each one requires are there, and [`line`] is what the game
-//! sees: `plugins()` and `plugin-info(name)` (crates/gay/src/prelude/00-core.ys).
+//! sees: `plugins()` and `plugin-info(name)` (crates/gay-core/prelude/00-core.ys).
 //! [`setup`] puts them together; the browser calls it through
 //! web/engine/src/rules.rs.
 //!

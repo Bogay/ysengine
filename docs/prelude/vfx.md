@@ -1,4 +1,4 @@
-# vfx (`crates/gay/src/prelude/84-vfx.ys`)
+# vfx (`crates/gay-core/prelude/84-vfx.ys`)
 
 Effect files: `vfx/<name>.yaml` in the game folder. An effect is a short
 timeline of **cues** (particles, a flipbook sprite, a nested effect, a sound, a

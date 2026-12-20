@@ -79,7 +79,7 @@ pub fn memory_used() -> f64 {
     gay_ys::mem::live() as f64
 }
 
-/// The prelude modules (crates/gay/src/prelude/*.ys) this module was built with, in
+/// The prelude modules (crates/gay-core/prelude/*.ys) this module was built with, in
 /// load order, as JSON text: `[["00-core.ys", lines], ...]`. The page loads
 /// them joined into one program; a profile place `prelude:LINE` names its
 /// module with this (crate::profiling's preludePlace) when the lines add up.

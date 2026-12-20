@@ -1,4 +1,4 @@
-# move (`crates/gay/src/prelude/27-move.ys`)
+# move (`crates/gay-core/prelude/27-move.ys`)
 
 Motion helpers for cameras, UI, enemies and crowds: smooth followers, springs, angles
 and steering. The ones that move something take its velocity and return the next value

@@ -1,4 +1,4 @@
-# timer (`crates/gay/src/prelude/40-timer.ys`)
+# timer (`crates/gay-core/prelude/40-timer.ys`)
 
 Countdowns and cooldowns kept in the game state, so they replay and save like
 everything else. Timers live under the `"timers"` key, by name.

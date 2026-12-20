@@ -683,7 +683,7 @@ commands gets its own 3D view: see [3D](3d.md#3d).
 
 ## Prelude helpers
 
-Every game gets the prelude modules in `crates/gay/src/prelude/` (see its README for how
+Every game gets the prelude modules in `crates/gay-core/prelude/` (see its README for how
 modules are put together). Each module has a page in [`docs/prelude/`](prelude/), and
 [the prelude by task](prelude/README.md) lists what to use for common jobs (a toast, undo,
 a timer as text, steering) before you write your own:

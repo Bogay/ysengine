@@ -1,4 +1,4 @@
-# curve (`crates/gay/src/prelude/23-curve.ys`)
+# curve (`crates/gay-core/prelude/23-curve.ys`)
 
 Smooth paths for things that move along a curve: moving platforms, enemy waves in a
 shooter, a camera on rails, a car on a track. A curve becomes a list of points once,

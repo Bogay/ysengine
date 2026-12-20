@@ -112,7 +112,7 @@ pub fn add_fallbacks(metrics: &mut Value, fallbacks: &Fallbacks) -> Vec<String> 
 /// halfwidth katakana and Hangul; None for any other character, which
 /// measures as the font's missing glyph. A fallback font draws these
 /// (`Gpu::set_font_fallback`) in a cell of this width, so what text-width
-/// says doesn't hang on which font that is. crates/gay/src/prelude/75-text.ys
+/// says doesn't hang on which font that is. crates/gay-core/prelude/75-text.ys
 /// `text-impl-cell` has the same table.
 pub fn cell_advance(c: char) -> Option<f32> {
     let n = c as u32;

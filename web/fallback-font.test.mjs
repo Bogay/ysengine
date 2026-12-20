@@ -1,6 +1,6 @@
 // node web/fallback-font.test.mjs: the font-fallback effect's styles and the
 // CJK cell table (web/fallback-font.js), which must match crates/gay-render/src/fonts.rs
-// cell_advance and crates/gay/src/prelude/75-text.ys text-impl-cell.
+// cell_advance and crates/gay-core/prelude/75-text.ys text-impl-cell.
 import { cellAdvance, fallbackStyle, styleOfLocale } from './fallback-font.js';
 
 let failed = 0, cases = 0;

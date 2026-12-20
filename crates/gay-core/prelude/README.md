@@ -35,4 +35,4 @@ Conventions:
   (see `docs/doc-comments.md`). `# ---- heading` blocks start sections.
 - **Tests** go in `tests/<name>.ys` and run with `cargo test prelude_tests`.
   A test file ends with `=>: check(expect(label got want) near(label got want) ...)`
-  (see `tests/core.ys`; the helpers are in `crates/gay/src/test-assert.ys`).
+  (see `tests/core.ys`; the helpers are in `crates/gay-core/src/test-assert.ys`).

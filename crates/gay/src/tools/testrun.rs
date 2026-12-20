@@ -2,7 +2,7 @@
 //!
 //! Each test file is plain YS evaluated after the game's `main.ys` and the
 //! prelude, so it can call the game's functions directly. The assertions
-//! (`src/test-assert.ys`) and game helpers (`src/test-game.ys`) are loaded
+//! (crates/gay-core/src/test-assert.ys) and game helpers (`src/test-game.ys`) are loaded
 //! first. A file ends with `=>: check(...)`, which returns its failures.
 
 use crate::game::{Game, TEST_ASSERT};

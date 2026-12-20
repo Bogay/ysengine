@@ -23,13 +23,13 @@ use gay_ys_host::Instance;
 /// machines; docs/prelude/), then the server's own answers, asks and
 /// middleware.
 pub const PRELUDE: &[(&str, &str)] = &[
-    ("00-core.ys", include_str!("../../gay/src/prelude/00-core.ys")),
-    ("05-coll.ys", include_str!("../../gay/src/prelude/05-coll.ys")),
-    ("10-math.ys", include_str!("../../gay/src/prelude/10-math.ys")),
-    ("12-det.ys", include_str!("../../gay/src/prelude/12-det.ys")),
-    ("25-rng.ys", include_str!("../../gay/src/prelude/25-rng.ys")),
-    ("41-events.ys", include_str!("../../gay/src/prelude/41-events.ys")),
-    ("42-fsm.ys", include_str!("../../gay/src/prelude/42-fsm.ys")),
+    ("00-core.ys", include_str!("../../gay-core/prelude/00-core.ys")),
+    ("05-coll.ys", include_str!("../../gay-core/prelude/05-coll.ys")),
+    ("10-math.ys", include_str!("../../gay-core/prelude/10-math.ys")),
+    ("12-det.ys", include_str!("../../gay-core/prelude/12-det.ys")),
+    ("25-rng.ys", include_str!("../../gay-core/prelude/25-rng.ys")),
+    ("41-events.ys", include_str!("../../gay-core/prelude/41-events.ys")),
+    ("42-fsm.ys", include_str!("../../gay-core/prelude/42-fsm.ys")),
 ];
 pub const SERVER_PRELUDE: &str = include_str!("prelude.ys");
 

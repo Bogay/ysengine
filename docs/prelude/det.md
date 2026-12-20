@@ -1,4 +1,4 @@
-# det (`crates/gay/src/prelude/12-det.ys`)
+# det (`crates/gay-core/prelude/12-det.ys`)
 
 Math that gives exactly the same result, to the last bit, on every machine:
 `det-sin`, `det-cos`, `det-tan`, `det-atan`, `det-atan2(y x)`, `det-exp`,

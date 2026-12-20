@@ -1,4 +1,4 @@
-# script (`crates/gay/src/prelude/46-script.ys`)
+# script (`crates/gay-core/prelude/46-script.ys`)
 
 Scripts that belong to an entity, the way other engines attach a script to a node. An
 entity names its script (`"script": "chaser"`); the script is code, declared once with
