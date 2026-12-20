@@ -8,6 +8,8 @@
 //! #   input.videos.intro = {time, length, playing, paused, ended, loop, size}
 //! ```
 //!
+//! - `pause` or `seek` with no video of that id playing starts one there
+//!   (paused, or at that time).
 //! - The id names the picture too: `sprite: intro` (or a texture, a canvas
 //!   image, anything drawn by name) draws the video's current frame.
 //! - `file` is under `assets/` (default: the id and `.webm`). `loop: true`
@@ -93,7 +95,8 @@ pub struct Videos {
     /// stopped, or another file took the id, after it was kept).
     reopen: std::collections::BTreeSet<String>,
     /// Pictures of videos that stopped, for the renderer to forget at once
-    /// (time travel has no update to carry the `image-drop`).
+    /// (no effect: time travel has no update to carry one, and online one
+    /// would wait for its tick to settle).
     dropped: Vec<String>,
 }
 
@@ -145,8 +148,10 @@ impl Videos {
         if let Some(b) = &mut self.backend {
             b.close(id);
         }
+        // The renderer forgets its picture at once (Game::video_drops), not
+        // through an effect, which online would wait for its tick to settle
+        // and could then remove the picture of a video started again since.
         self.dropped.push(id.to_string());
-        self.out.push(json!({"image-drop": id}));
         self.out.push(json!({"sound-stop": format!("video:{id}")}));
     }
 
@@ -186,7 +191,7 @@ impl Videos {
         // with a file, or when none plays, it starts one.
         let control = e.get("pause").is_some() || e.get("seek").is_some();
         if control && e.get("file").is_none() && self.clips.contains_key(&id) {
-            let clip = self.clips.get_mut(&id).ok_or_else(|| format!("{id}: no video of that id is playing"))?;
+            let Some(clip) = self.clips.get_mut(&id) else { return Ok(()) };
             let mut restart = false;
             if let Some(p) = e.get("pause") {
                 let p = p.as_bool().ok_or_else(|| format!("{id}: pause wants true or false, not {p}"))?;
@@ -248,9 +253,12 @@ impl Videos {
             }
             None => {}
         }
-        let paused = clip.paused;
+        if let Some(t) = e.get("seek").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > 0.0) {
+            clip.time = clip.length.map_or(t, |l| t.min(l));
+        }
+        let quiet = clip.paused || clip.time > 0.0;
         self.clips.insert(id.clone(), clip);
-        if !paused {
+        if !quiet {
             self.sound_from_start(&id);
         }
         problem.map_or(Ok(()), Err)

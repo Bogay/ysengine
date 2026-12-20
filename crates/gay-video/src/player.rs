@@ -119,11 +119,12 @@ impl Clip {
         let due = self.due(time);
         let behind = due < self.start || self.have.is_some_and(|h| due < h);
         // Far ahead: a keyframe lies between what is decoded and what is due.
-        // Before the round's first picture, only `exact` seeks again: a slow
-        // machine would otherwise seek at every keyframe and show nothing.
+        // Before a round's first picture only `exact`, or the first round (a
+        // video opened part-way in), seeks again: a slow machine would
+        // otherwise seek at every keyframe and show nothing.
         let ahead = match self.have {
             Some(h) => self.key_before(due) > h + 1,
-            None => exact && self.key_before(due) > self.start,
+            None => (exact || self.round == 0) && self.key_before(due) > self.start,
         };
         if behind || ahead {
             self.seek(due);

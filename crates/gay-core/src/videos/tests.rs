@@ -84,7 +84,8 @@ fn pause_seek_loop_and_stop() {
     assert!((state(&v, "q")["time"].as_f64().unwrap() - 0.25).abs() < 1e-9, "looped: {}", state(&v, "q"));
     v.take(vec![json!({"video": "q", "stop": true})], &Files);
     assert_eq!(v.input(), None);
-    assert_eq!(v.take_out(), vec![json!({"image-drop": "q"}), json!({"sound-stop": "video:q"})]);
+    assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:q"})]);
+    assert_eq!(v.take_dropped(), vec!["q".to_string()]);
     assert!(fake.0.lock().unwrap().contains(&"close q".to_string()));
 }
 
@@ -128,7 +129,8 @@ fn restoring_a_kept_state_brings_back_its_videos() {
     v.restore(kept);
     assert_eq!(state(&v, "intro")["time"], json!(1.0));
     assert_eq!(v.input().unwrap().as_object().unwrap().len(), 1);
-    assert_eq!(v.take_out(), vec![json!({"image-drop": "q"}), json!({"sound-stop": "video:q"})]);
+    assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:q"})]);
+    assert_eq!(v.take_dropped(), vec!["q".to_string()]);
 }
 
 #[test]
@@ -153,4 +155,8 @@ fn pause_or_seek_with_no_video_playing_starts_one() {
     assert_eq!(state(&v, "intro")["time"], json!(0.0));
     v.take(vec![json!({"video": "intro", "stop": true})], &Files);
     assert_eq!(v.take_dropped(), vec!["intro".to_string()]);
+    v.take_out();
+    v.take(vec![json!({"video": "intro", "seek": 1.5})], &Files);
+    assert_eq!((state(&v, "intro")["time"].clone(), state(&v, "intro")["playing"].clone()), (json!(1.5), json!(true)));
+    assert_eq!(v.take_out(), Vec::<Value>::new(), "no sound from the middle");
 }
