@@ -27,17 +27,35 @@ routes =::
 - [GET, /apps/:name,     app-page]
 - [GET, /shaders/,       shaders-page]
 - [GET, /shaders/:name,  shader-page]
+- [GET, /servers/,       servers-page]
 
-# The templates, parsed once: content/views/layout.html is "layout".
+# The views, parsed once: content/views/layout.yaml is "layout". A .yaml
+# view is an html-package tree (docs/plugins/html.md), a .html one template
+# text; either can extend the other.
 views =:
-  template-parse-all:
-    into {}:
-      for [path content-paths("content/views/")]:
-        name =: clojure::string/replace(subs(path 14) '.html' '')
-        =>: vector(name content-file(path))
+  into {}:
+    for [path content-paths("content/views/")]:
+      file =: subs(path 14)
+      name =: clojure::string/replace(file /\.(html|yaml)$/ '')
+      text =: content-file(path)
+      =>: vector(name if(clojure::string/ends-with?(file '.yaml') html-parse(yaml/load(text) name) template-parse(text name)))
+
+# The top bar's links. A view's `here` marks its own.
+TABS =::
+- [docs, /docs/, Docs]
+- [api, /docs/game-api, Game API]
+- [games, /examples/, Games]
+- [apps, /apps/, Apps]
+- [shaders, /shaders/, Shaders]
+- [servers, /servers/, Servers]
+- [repl, /repl/, REPL]
+- [github, 'https://github.com/Bogay/ysengine', GitHub]
 
 defn view(name data):
-  html-render: get(views name) data {"partials" views}
+  tabs =:
+    for [[id href text] TABS]:
+      hash-map('href' href 'text' text 'current' (id == get(data 'here')))
+  html-render: get(views name) assoc(data 'tabs' tabs) {"partials" views}
 
 # --- Which repo file is which page ---------------------------------------
 
@@ -252,7 +270,7 @@ defn gallery(kind):
 defn gallery-view(req kind):
   k =: get(KINDS kind)
   g =: gallery(kind)
-  html: view('gallery' hash-map(k.nav true 'kind' k 'gallery' g 'count' count(g.games) 'repo' EXAMPLES-REPO))
+  html: view('gallery' hash-map('here' k.nav 'kind' k 'gallery' g 'count' count(g.games) 'repo' EXAMPLES-REPO))
 
 defn gallery-pages(kind):
   map: \(get(_ 'page')) gallery(kind).games
@@ -270,7 +288,7 @@ defn play-html(kind games i):
   friction =:
     when card.friction && has-content?(path):
       friction-links card: get(md-page(content-file(path)) 'html')
-  html: view('play' hash-map(k.nav true 'kind' k 'root' str('/' kind '/') 'game' card 'friction' friction
+  html: view('play' hash-map('here' k.nav 'kind' k 'root' str('/' kind '/') 'game' card 'friction' friction
                              'prev' nth(games mod((i - 1) n)) 'next' nth(games mod((i + 1) n))))
 
 defn play-view(req kind):
@@ -281,6 +299,60 @@ defn play-view(req kind):
 defn game-page(req): play-view(req 'examples')
 defn app-page(req): play-view(req 'apps')
 defn shader-page(req): play-view(req 'shaders')
+
+# --- The servers -------------------------------------------------------------
+
+# The gay-server examples the Website workflow runs as Workers. It lists
+# their addresses in /servers.json; public/servers.js shows the cards of the
+# ones it names and puts the address in their links: `{url}` in a link is
+# the server's address, `{url-query}` the same encoded for a query string.
+# Those links are data-href until then, so the export doesn't crawl them.
+SERVERS =::
+- name: live-board
+  title: Live board
+  about: 'A shared whiteboard over channels: open it in two windows and draw.'
+  links: [[Open, '{url}/']]
+- name: htmx-todo
+  title: htmx todo
+  about: A todo list whose pages are HTML from the html package, updated in place by htmx.
+  links: [[Open, '{url}/']]
+- name: leaderboard
+  title: Leaderboard
+  about: The leaderboard template (examples/server/server-leaderboard). The Leaderboard game in the REPL posts to it.
+  links: [[Play Leaderboard, '/repl/?server.leaderboard={url-query}#leaderboard'], [Top scores, '{url}/boards/mash?limit=10']]
+- name: github-sign-in
+  title: Sign in with GitHub
+  about: 'Accounts from the auth package: sign in with your GitHub account (OAuth with state and PKCE) and see what the server keeps.'
+  links: [[Sign in, '{url}/']]
+- name: gloamwell-hall
+  title: Gloamwell's hall
+  about: The finished runs of Gloamwell, the co-op dungeon crawler.
+  links: [[Play Gloamwell, /examples/]]
+- name: quillmoot-server
+  title: Quillmoot's boards
+  about: 'Shared boards for Quillmoot, the whiteboard app: everyone on a board sees the same drawing.'
+  links: [[Open Quillmoot, /apps/]]
+- name: fernreach-post
+  title: Fernreach's post
+  about: Accounts and matches played by turns for Fernreach, the hex tactics game.
+  links: [[Play Fernreach, /examples/]]
+- name: cloud-saves
+  title: Cloud saves
+  about: Save slots that follow a player to another device (the cloud-save package). Fernreach keeps its record there.
+  links: [[Play Fernreach, /examples/]]
+- name: relay
+  title: Relay
+  about: 'The multiplayer relay: the lobby and live rooms of the online examples.'
+  links: [[Play online, /examples/]]
+
+servers =:
+  for [s SERVERS]:
+    assoc s 'links':
+      for [[text href] s.links]:
+        hash-map('text' text 'href' href 'live' clojure::string/includes?(href '{url'))
+
+defn servers-page(req):
+  html: view('servers' hash-map('here' 'servers' 'servers' servers))
 
 # --- The search index --------------------------------------------------------
 
@@ -334,16 +406,16 @@ defn search-json(req): json(search-entries)
 # --- Handlers -------------------------------------------------------------
 
 defn home(req):
-  html: view('home' hash-map('groups' nav(nil) 'home' true))
+  html: view('home' hash-map('groups' nav(nil) 'here' 'home'))
 
 defn docs-index(req):
-  html: view('docs' hash-map('groups' nav(nil) 'docs' true))
+  html: view('docs' hash-map('groups' nav(nil) 'here' 'docs'))
 
 defn doc(req):
   name =: clojure::string/replace(get(req.params '*') re-pattern('/$') '')
   page =: get(pages name)
   if page:
-    html: view('page' hash-map('page' page 'groups' nav(name) 'toc' filterv(\(_.level == 2) page.outline) 'docs' true))
+    html: view('page' hash-map('page' page 'groups' nav(name) 'toc' filterv(\(_.level == 2) page.outline) 'here' 'docs'))
     =>: not-found(req)
 
 defn not-found(req):
@@ -353,7 +425,7 @@ defn not-found(req):
 # /404.html is the page static hosts send for a path they don't have.
 defn export-paths():
   concat:
-    vector('/' '/docs/' '/docs/search.json' '/404.html' '/examples/' '/apps/' '/shaders/')
+    vector('/' '/docs/' '/docs/search.json' '/404.html' '/examples/' '/apps/' '/shaders/' '/servers/')
     map(\(_.url) vals(pages))
     gallery-pages('examples')
     gallery-pages('apps')
