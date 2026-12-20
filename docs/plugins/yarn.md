@@ -110,6 +110,32 @@ A line with a `#line:<id>` tag is looked up in the game's
 `dialogue/intro.yarn`'s `#line:welcome` is `dialogue.intro.welcome` in
 `lang/es.yaml`. Its `{0}`, `{1}` are the line's `{expressions}` in order. A
 line without one, or a key missing from the table, shows the script's own text.
+A `#line:` id must be unique across the whole game, not only in its file: two lines
+with the same id are a compile error, whichever files they are in. Keep `.` out of
+ids: string table keys split on it, so `#line:a.b` nests one level deeper.
+
+Two commands do the bookkeeping:
+
+```bash
+gay yarn tag mygame              # dialogue/intro.yarn: 12 ids added
+gay yarn tag mygame --check      # changes nothing; exits 1 if a line has no id (for CI)
+gay yarn strings mygame > /tmp/dialogue.yaml
+```
+
+`gay yarn tag` adds ` #line:<file>_<n>` (`intro_1`, `intro_2`, ...) to every line and
+option in `dialogue/*.yarn` that has neither a `#line:` nor a `#shadow:` tag, editing the
+files in place. The tag goes after the line's condition and other `#tags` and before a
+`//` comment; everything else in the file stays as it was, CRLF line ends included. The
+numbers count up from 1, skipping any id the game already uses, so the same files always
+get the same ids, and a second run changes nothing. Ids are not renumbered when you add a
+line later: the new line takes the next free number, so translations keep matching.
+
+`gay yarn strings` prints the `dialogue:` section of a string table: one
+`dialogue.<file>.<id>` key per line, nested as in `lang/*.yaml`, with the line's text as
+the script has it (`{0}` for its `{expressions}`, quoted when YAML needs it). Paste it
+into `lang/<default>.yaml` as the starting point for each translation. Lines without an
+id are left out, with a note on stderr that suggests `gay yarn tag`; a `#shadow:` line
+shares its source's key and has none of its own.
 
 A translated line replaces the whole line, speaker included, so repeat the
 `Name: ` in it or the line has no speaker (`dlg-line` gives `"speaker" nil` and

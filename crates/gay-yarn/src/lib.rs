@@ -22,6 +22,7 @@
 
 pub mod compile;
 pub mod expr;
+pub mod ids;
 pub mod lint;
 pub mod parse;
 pub mod text;

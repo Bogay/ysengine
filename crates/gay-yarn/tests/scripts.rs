@@ -58,3 +58,35 @@ fn every_parse_failure_is_refused() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// Tagging every script still compiles, gives every line an id and a second
+/// run changes nothing (only the tags are added: the text minus them is the old text).
+#[test]
+fn every_script_can_be_tagged() {
+    let mut bad = Vec::new();
+    for p in scripts("") {
+        let name = p.file_stem().unwrap().to_string_lossy().to_string();
+        if name == "DuplicateLineTags" {
+            continue;
+        }
+        let text = std::fs::read_to_string(&p).unwrap();
+        let files = [(name.clone(), text.clone())];
+        let done = gay_yarn::ids::tag(&files).unwrap_or_else(|e| panic!("{}", gay_yarn::report(&e)));
+        let again = gay_yarn::ids::tag(&[(name.clone(), done[0].text.clone())]).unwrap();
+        if again[0].added != 0 {
+            bad.push(format!("{name}: {} lines still without an id", again[0].added));
+        }
+        if gay_yarn::compile(&[(name.clone(), done[0].text.clone())]).is_err() {
+            bad.push(format!("{name}: does not compile once tagged"));
+        }
+        // Remove the added tags and the text is the old text.
+        let mut stripped = done[0].text.clone();
+        for n in 1..=done[0].added {
+            stripped = stripped.replacen(&format!(" #line:{}_{n}", name.replace(|c: char| !c.is_alphanumeric() && c != '_', "_")), "", 1);
+        }
+        if stripped != text {
+            bad.push(format!("{name}: tagging changed more than the tags"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

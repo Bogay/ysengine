@@ -371,6 +371,30 @@ fn scan(cs: &[char], line: usize, line_mode: bool) -> Result<Scan, Error> {
     Ok(Scan { template: t, exprs, stop: None })
 }
 
+/// Where a source line's text, condition and tags end, as a byte offset:
+/// before a trailing `//` comment and the spaces in front of it. A new
+/// `#tag` goes here (`crate::ids`).
+pub(crate) fn content_end(raw: &str) -> usize {
+    let cs: Vec<(usize, char)> = raw.char_indices().collect();
+    let chars: Vec<char> = cs.iter().map(|&(_, c)| c).collect();
+    let mut i = 0;
+    let mut end = raw.len();
+    while i < cs.len() {
+        match chars[i] {
+            '\\' => i += 1,
+            '{' => i = close_of_brace(&chars, i + 1).unwrap_or(i),
+            '<' if chars.get(i + 1) == Some(&'<') => i = close_of_command(&chars, i + 2).map_or(i, |e| e + 1),
+            '/' if chars.get(i + 1) == Some(&'/') => {
+                end = cs[i].0;
+                break;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    raw[..end].trim_end().len()
+}
+
 /// A line's text after `->`, `=>` or none: text, then optionally a
 /// condition, then #tags, then a comment.
 fn text(s: &str, line: usize) -> Result<Text, Error> {

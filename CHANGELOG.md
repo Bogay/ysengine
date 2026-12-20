@@ -25,6 +25,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   loop, which lets a synth soundtrack rendered in `init` drive the game's clock. Volume, fades and stop
   work as for file music. Making the sound again leaves the playing track alone; the new samples are used
   the next time the music starts.
+- **`gay yarn tag` and `gay yarn strings`: line ids and string tables by hand.** `gay yarn tag <dir>` adds a
+  `#line:<file>_<n>` tag to every line and option in `dialogue/*.yarn` that has no `#line:` or `#shadow:`
+  tag, editing the files in place and keeping everything else as it was (comments, other tags, CRLF); a
+  second run changes nothing, and `--check` changes nothing and exits 1 when a line lacks an id, for CI.
+  `gay yarn strings <dir>` prints the `dialogue:` section of a string table, with the lines' text under
+  their `dialogue.<file>.<id>` keys, to paste into `lang/<default>.yaml`. Ids must be unique across the
+  whole game (docs/plugins/yarn.md, "Translations").
 - **Clearer errors in plugin.yaml, app.yaml, config() and relay messages.** These are read as typed
   structures now, and each error names the file and the key path in the docs' words, like
   `app.yaml: limits: unknown key "cpu" (known: cpu-ms, ...)` or
