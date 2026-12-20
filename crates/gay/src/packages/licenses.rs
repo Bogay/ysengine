@@ -222,6 +222,7 @@ mod tests {
         let (win, warning) = narrow(&two_targets(), "x86_64-pc-windows-msvc");
         assert!(warning.is_none());
         assert_eq!(win["target"], "x86_64-pc-windows-msvc");
+        assert!(win.get("list-for").is_none());
         let names: Vec<&str> = win["crates"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["windows-sys", "shared"]);
         // Texts 1 and 2 are now 0 and 1.
@@ -236,14 +237,17 @@ mod tests {
     fn narrowing_an_unlisted_target_falls_back_by_os_then_to_linux() {
         use build_notices::narrow;
         let (v, w) = narrow(&two_targets(), "aarch64-unknown-linux-gnu");
-        assert_eq!(v["target"], "x86_64-unknown-linux-gnu");
+        assert_eq!(v["target"], "aarch64-unknown-linux-gnu");
+        assert_eq!(v["list-for"], "x86_64-unknown-linux-gnu");
         assert!(w.unwrap().contains("aarch64-unknown-linux-gnu"));
         let (v, w) = narrow(&two_targets(), "aarch64-pc-windows-msvc");
-        assert_eq!(v["target"], "x86_64-pc-windows-msvc");
+        assert_eq!(v["target"], "aarch64-pc-windows-msvc");
+        assert_eq!(v["list-for"], "x86_64-pc-windows-msvc");
         assert!(w.is_some());
         // No listed target for macOS or wasm: the Linux one.
         for t in ["aarch64-apple-darwin", "wasm32-unknown-unknown"] {
-            assert_eq!(narrow(&two_targets(), t).0["target"], "x86_64-unknown-linux-gnu", "{t}");
+            let v = narrow(&two_targets(), t).0;
+            assert_eq!((v["target"].as_str(), v["list-for"].as_str()), (Some(t), Some("x86_64-unknown-linux-gnu")));
         }
     }
 
@@ -270,6 +274,8 @@ mod tests {
         let text = notices_for(win);
         if include_str!("../../../../notices.yaml").contains("\n  targets:\n") {
             assert!(listed.contains(&"windows-sys") && !listed.contains(&"zbus"), "Windows lists its own crates");
+            assert_eq!(yaml["native"]["target"], win);
+            assert!(yaml["native"].get("list-for").is_none());
             assert!(text.contains("windows-sys") && !text.contains("zbus "));
             let mac: Value = serde_yaml_ng::from_str(&notices_yaml_for(build_notices::RELEASE_TARGETS[1])).unwrap();
             let mac: Vec<&str> = mac["native"]["crates"].as_sequence().unwrap().iter().filter_map(|c| c["name"].as_str()).collect();

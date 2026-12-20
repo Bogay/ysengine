@@ -28,10 +28,12 @@ list is a web export's: the `web/engine` and `web/physics` wasm crates and js-ya
 generated at release time (`just notices`, run by `cargo xtask release`; `just notices-check` fails when it
 is stale), so `cargo install --git` needs no `cargo metadata`. Every build renders the text lists
 from it (`build/notices.rs`) and embeds the list for its own target, as `native: {target, features,
-crates, texts, other}` (`gay licenses --yaml` and `engine://notices.yaml` show that shape). A
-target that isn't listed (aarch64 Linux, say) gets the first listed target with the same OS,
-else the Linux list, with a `cargo:warning`. The engine also carries the other two targets' lists
-(about 2.5 MB more in the binary: each as text and as YAML), for `gay bundle --engine`.
+crates, texts, other}` (`gay licenses --yaml` and `engine://notices.yaml` show that shape), `target`
+being the build's own. A target that isn't listed (aarch64 Linux, say) gets the first listed target
+with the same OS, else the Linux list, with a `cargo:warning`, and a `list-for: <triple>` key naming
+the target whose crate list that is (the key is absent when the list is the target's own). The
+engine also carries the other two targets' lists (about 2.5 MB more in the binary: each as text
+and as YAML), for `gay bundle --engine`.
 
 The native plugins compiled in are listed too, under `plugins:` (and "Native plugins compiled in"
 in the text), each with its version, SPDX licence and any notice it ships (`NativePlugin`'s

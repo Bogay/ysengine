@@ -251,10 +251,13 @@ fn generate(root: &Path) -> Value {
 }
 
 /// `native` (as notices.yaml has it) for one `target`, in the shape the
-/// consumers read: `{target, features, crates, texts, other}`, `target` being
-/// the one whose list it is, and `texts` only the ones its crates use
-/// (renumbered). A target that is not listed gets the first listed one with
-/// the same OS, else the Linux one. The warning says when that was needed, or
+/// consumers read: `{target, [list-for,] features, crates, texts, other}`,
+/// `target` being the one asked for (a build's own TARGET, or a release
+/// target) and `texts` only the ones its crates use (renumbered). A target
+/// that is not listed gets the first listed one with the same OS, else the
+/// Linux one; `list-for` then names that target, whose crate list it is (the
+/// key is left out when the list is the target's own). The warning says when
+/// that was needed, or
 /// when `native` has the older shape (one list, kept as it is).
 pub fn narrow(native: &Value, target: &str) -> (Value, Option<String>) {
     let Some(targets) = native["targets"].as_object() else {
@@ -287,7 +290,10 @@ pub fn narrow(native: &Value, target: &str) -> (Value, Option<String>) {
         }
     }
     let texts: Vec<Value> = ids.iter().map(|(old, new)| json!({"id": new, "text": native["texts"][*old as usize]["text"]})).collect();
-    let value = json!({"target": used, "features": section["features"], "crates": crates, "texts": texts, "other": native["other"]});
+    let mut value = json!({"target": target, "features": section["features"], "crates": crates, "texts": texts, "other": native["other"]});
+    if used != target {
+        value["list-for"] = json!(used);
+    }
     (value, warning)
 }
 

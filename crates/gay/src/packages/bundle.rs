@@ -285,7 +285,7 @@ fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut 
     let (txt, yaml) = target.map_or_else(|| (crate::licenses::notices(), crate::licenses::notices_yaml()), |t| (crate::licenses::notices_for(t), crate::licenses::notices_yaml_for(t)));
     sink.file("THIRD_PARTY_NOTICES.txt", txt.as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.yaml", yaml.as_bytes(), false)?;
-    sink.file("sbom.cdx.json", crate::sbom::text(&crate::sbom::game_sbom(&o.game, false)?).as_bytes(), false)?;
+    sink.file("sbom.cdx.json", crate::sbom::text(&crate::sbom::game_sbom(&o.game, false, Some(&yaml))?).as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
 }
 
@@ -819,7 +819,7 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
          from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml); sbom.cdx.json lists the game's plugins and the\n         engine's parts as a CycloneDX SBOM.\n"
     );
     sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
-    sink.file("sbom.cdx.json", crate::sbom::text(&crate::sbom::game_sbom(game, true)?).as_bytes(), false)?;
+    sink.file("sbom.cdx.json", crate::sbom::text(&crate::sbom::game_sbom(game, true, None)?).as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::web_notices().as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::web_notices_yaml().as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
@@ -1611,6 +1611,12 @@ mod tests {
             // Its notices are Windows's, not this binary's.
             assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::notices_for("x86_64-pc-windows-msvc"));
             assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::notices_yaml_for("x86_64-pc-windows-msvc"));
+            // And so is its SBOM: the same target and crates.
+            let bom: serde_json::Value = serde_json::from_str(&fs::read_to_string(out.join("sbom.cdx.json")).unwrap()).unwrap();
+            let engine = &bom["components"][0];
+            assert_eq!(engine["properties"][0], serde_json::json!({"name": "gay:target", "value": "x86_64-pc-windows-msvc"}));
+            let names: Vec<&str> = engine["components"].as_array().unwrap().iter().filter_map(|c| c["name"].as_str()).collect();
+            assert!(names.contains(&"windows-sys") && !names.contains(&"zbus"), "{names:?}");
             let _ = fs::remove_dir_all(&out);
 
             // A macOS engine: an app bundle named after the game, with the
@@ -1634,6 +1640,10 @@ mod tests {
             }
             assert!(out.join("README.txt").is_file() && out.join("LICENSE.txt").is_file() && !out.join("gay").exists());
             assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::notices_for("aarch64-apple-darwin"));
+            let bom: serde_json::Value = serde_json::from_str(&fs::read_to_string(out.join("sbom.cdx.json")).unwrap()).unwrap();
+            assert_eq!(bom["components"][0]["properties"][0]["value"], "aarch64-apple-darwin");
+            let names: Vec<&str> = bom["components"][0]["components"].as_array().unwrap().iter().filter_map(|c| c["name"].as_str()).collect();
+            assert!(names.contains(&"objc2") && !names.contains(&"zbus"), "{names:?}");
             let readme = fs::read_to_string(out.join("README.txt")).unwrap();
             assert!(readme.contains(&format!("Open {}.app", g.file_name().unwrap().to_str().unwrap())) && readme.contains("Application Support"), "{readme}");
             let _ = fs::remove_dir_all(&out);
