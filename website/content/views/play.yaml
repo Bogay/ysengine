@@ -1,0 +1,64 @@
+# A game's (or app's, or shader's) page: its frame, controls and links, then
+# its shader code, provenance and friction log (main.ys, play-html).
+extends layout:
+- block title: '{{game.title}} · {{kind.heading}} · GAY Engine'
+- block description: '{{game.blurb}}'
+- block body:
+  - main.play:
+    - nav.crumbs:
+      - a(href="{{root}}"): '← {{kind.title}}'
+      - span.step:
+        - a(href="{{prev.page}}" title="{{prev.title}}"): '‹ {{prev.title}}'
+        - ' · '
+        - a(href="{{next.page}}" title="{{next.title}}"): '{{next.title}} ›'
+    - h1:
+      - '{{game.title}}'
+      - if game.genre:
+        - ' '
+        - span.chip: '{{game.genre}}'
+    - if game.blurb:
+      - p.lede: '{{game.blurb}}'
+    - if game.broken:
+      - p.note: "Not playable on this build of the engine: it didn't start in the gallery's check."
+    - else:
+      # A game with an online mode starts once gallery.js has the servers (data-src).
+      - .frame:
+        - if game.live:
+          - iframe#game(title="{{game.title}}" data-src="{{game.play}}" data-online="{{game.online}}" data-servers="{{game.online_servers}}" allow="fullscreen; gamepad; autoplay"):
+        - else:
+          - iframe#game(title="{{game.title}}" src="{{game.play}}" data-online="{{game.online}}" data-servers="{{game.online_servers}}" allow="fullscreen; gamepad; autoplay"):
+      - p.bar:
+        - if game.controls:
+          - span.controls: '{{game.controls}}'
+        - button.button#full(type=button): Fullscreen
+        - a.button#tab(href="{{game.play}}" target=_blank rel=noopener data-online="{{game.online}}" data-servers="{{game.online_servers}}"): New tab
+        - if game.studio_url:
+          - a.button(href="{{game.studio_url}}" title="Its code and files in the browser studio, to read and change as it runs"): Open in studio
+        - if game.source:
+          - a.button(href="{{game.source}}"): Source
+      - p.tests.online(data-online="{{game.online}}" data-servers="{{game.online_servers}}" hidden):
+    - if game.tests:
+      - p.tests:
+        - b: 'Tests:'
+        - ' {{game.tests}}'
+    - if game.code:
+      - section.md.shader-code:
+        - h2: The shader
+        - pre:
+          - code: '{{game.code}}'
+        - if game.source:
+          - p.edit:
+            - a(href="{{game.source}}/main.ys"): The whole game on GitHub
+    - if game.provenance_html:
+      - section.md.provenance:
+        - raw: '{{{game.provenance_html}}}'
+        - if game.source:
+          - p.edit:
+            - a(href="{{game.source}}/PROVENANCE.md"): PROVENANCE.md on GitHub
+    - if friction:
+      - section.md.friction:
+        - raw: '{{{friction}}}'
+        - if game.friction_url:
+          - p.edit:
+            - a(href="{{game.friction_url}}"): FRICTION.md on GitHub
+  - script(src=/gallery.js defer):

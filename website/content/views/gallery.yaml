@@ -1,0 +1,60 @@
+# /examples/, /apps/ and /shaders/: a gallery's cards (main.ys, gallery).
+extends layout:
+- block title: '{{kind.heading}} · GAY Engine'
+- block description: '{{kind.intro}}'
+- block body:
+  - main.gallery:
+    - h1: '{{kind.heading}}'
+    - p.lede: '{{kind.intro}}'
+    - if gallery:
+      - ul.shots:
+        - each g in gallery.games:
+          - li:
+            - a.pic(href="{{g.page}}" aria-label="{{g.title}}"):
+              - if g.shot:
+                - img(src="{{g.shot}}" alt="" loading=lazy):
+              - else:
+                - span: no screenshot
+            - .body:
+              - h2:
+                - a(href="{{g.page}}"): '{{g.title}}'
+                - if g.genre:
+                  - ' '
+                  - span.chip: '{{g.genre}}'
+              - if g.blurb:
+                - p: '{{g.blurb}}'
+              - if g.tests:
+                - p.tests:
+                  - b: 'Tests:'
+                  - ' {{g.tests}}'
+              - p.tests.online(data-online="{{g.online}}" data-servers="{{g.online_servers}}" hidden):
+              - p.actions:
+                - unless g.broken:
+                  - a.button.primary(href="{{g.page}}"):
+                    - if kind.nav | eq "apps": Run
+                    - else if kind.nav | eq "shaders": Try
+                    - else: Play
+                  - if g.studio_url:
+                    - a.button(href="{{g.studio_url}}" title="Its code and files in the browser studio, to read and change as it runs"): Open in studio
+                - if g.source:
+                  - a.button(href="{{g.source}}"): Source
+              - if g.broken:
+                - p.note: "Not playable on this build of the engine: it didn't start in the gallery's check."
+      - p.built:
+        - '{{count}} {{kind.nav}}'
+        - if gallery.engine: ' · built with {{gallery.engine}}'
+        - if gallery.examples:
+          - ' · '
+          - a(href="{{repo}}"): gay-engine-examples
+          - ' at {{gallery.examples}}'
+        - else:
+          - ' · source in '
+          - a(href="{{repo}}"): gay-engine-examples
+    - else:
+      - p:
+        - "They aren't in this build. The deployed site has them: the Website workflow builds them from "
+        - a(href="{{repo}}"): Bogay/gay-engine-examples
+        - ' with its '
+        - code: tools/gallery.ys --site
+        - ' before it exports the site.'
+  - script(src=/gallery.js defer):
