@@ -12,7 +12,7 @@
 //!   gs_fetch_also(hosts) -> 0              more hosts to fetch, comma-separated (GAY_FETCH_ALSO)
 //!   gs_actor_route(path) -> 0              {"kind" "key"} of the actor a WebSocket at path joins, or null
 //!   gs_frame(input) -> 0                   {"kind" "rate" "now" "text"}: a socket's frame, checked (below)
-//!   gs_actor(input) -> 0 | 1               {"kind" "key" "type" "sockets" "log" "extra" "state" "now"}: one event
+//!   gs_actor(input) -> 0 | 1               {"kind" "key" "type" "sockets" "log" "extra" "state" "now" "env"}: one event
 //!   gs_out_ptr(), gs_out_len()             the last answer; the error's text on 1
 //!
 //! A step's answer is one line of JSON, then (for a reply) a newline and the
@@ -199,9 +199,8 @@ pub extern "C" fn gs_actor_route(ptr: *mut u8, len: usize) -> u32 {
     let input = take(ptr, len);
     put(with_state(|st| {
         let path = String::from_utf8_lossy(&input);
-        let hit = st.config.actors.iter().find_map(|(kind, a)| Some((kind, actors::key_of(&path, a.prefix(), a.index.as_deref())?)));
-        Ok(match hit {
-            Some((kind, key)) => json!({"kind": kind, "key": key}),
+        Ok(match actors::route(&st.config.actors, &path) {
+            Some((kind, _, key)) => json!({"kind": kind, "key": key}),
             None => Json::Null,
         }
         .to_string()
@@ -253,10 +252,17 @@ pub extern "C" fn gs_actor(ptr: *mut u8, len: usize) -> u32 {
         if let Some(c) = extra.get("code").and_then(Json::as_u64) {
             extra.insert("code".into(), actors::CloseCode::from_number(c.min(u16::MAX as u64) as u16).to_json());
         }
-        let event = actors::event(type_, &kind, key, &sockets, info, extra);
+        let mut event = actors::event(type_, &kind, key, &sockets, info, extra);
+        // The app's env (app.yaml `env`), as a request's req.env.
+        event["env"] = m.get("env").cloned().unwrap_or_else(|| json!({}));
         let now = m.get("now").and_then(Json::as_u64).unwrap_or(0);
         let state = m.get("state").cloned().unwrap_or(Json::Null);
-        let r = st.iso.actor(&kind, &state, &event, now).and_then(|v| actors::reply(&v));
+        let mut fill = |b: &mut [u8]| {
+            // SAFETY: gs_random fills exactly b.len() bytes of b.
+            unsafe { gs_random(b.as_mut_ptr(), b.len()) };
+            Ok(())
+        };
+        let r = st.iso.actor(&kind, &state, &event, now, &mut fill).and_then(|v| actors::reply(&v));
         let print = log(st);
         let mut out = r?.to_json();
         out["print"] = json!(print);

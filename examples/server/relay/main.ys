@@ -1,0 +1,557 @@
+!ys-0
+# The multiplayer relay (docs/multiplayer.md) as two kinds of actor
+# (docs/server.md "Actors"): a room per URL path, which seats players,
+# starts the game, passes inputs on and keeps them for players who come
+# back, and the lobby at /_rooms, which lists the rooms the rooms tell it of.
+# gay-server checks each frame's size, rate and shape (app.yaml messages)
+# before main.ys sees it, and keeps each room's input log (replay).
+#
+# A room's state:
+#   room   the settings of the player who opened it (nil: no game)
+#   seats  by player number: {connected secret away account meta socket}
+#   socks  socket id -> {role: new | player | watcher, seat}
+#   next   by seat: one past the tick of their last logged input
+#   notes  how many joined/left notes the log has
+#   told   the listing the lobby has of this room
+
+routes =::
+- [GET, /health, health]
+
+defn health(req): json({"ok" true})
+
+protocol-version =: 2
+default-delay =: 4
+max-seats =: 16
+max-watchers =: 32
+max-listed =: 100
+max-meta-keys =: 16
+max-meta-bytes =: 256
+
+defn actor(state event now):
+  cond:
+    event.actor == "lobby": lobby(state event)
+    else: room-event(state event now)
+
+#------------------------------------------------------------------ replies
+
+defn err(message): hash-map("type" "error" "message" message)
+
+# A reply being built: the state, and what to send, close, log and tell.
+defn start-reply(state):
+  hash-map("state" state "send" vector() "close" vector() "log" vector() "tell" vector())
+
+defn send-to(r to msg):
+  if (sequential?(to) && empty?(to)): r update-in(r ["send"] conj hash-map("to" to "json" msg))
+
+defn shut(r id):
+  r =: update-in(r ["close"] conj hash-map("socket" id))
+  =>: update-in(r ["state" "socks"] dissoc str(id))
+
+# Say why not, and hang up.
+defn refuse(r id message): shut(send-to(r id err(message)) id)
+
+defn st(r k): get-in(r ["state" k])
+defn rm(r k): get-in(r ["state" "room" k])
+defn put-st(r k v): assoc-in(r ["state" k] v)
+
+#-------------------------------------------------------------------- gate
+
+defn blank-str?(x): empty?(str(x))
+
+needs-token =: "this relay needs a token: add ?token=... to the relay URL"
+needs-account =: "this relay needs an account: add ?login=<login token> to the relay URL (or set GAY_LOGIN)"
+login-refused =: "login refused: "
+
+# Who may come in: a token (RELAY_TOKEN) and accounts (JWT_KEY), both,
+# either or neither. {"ok" true "account" a} or {"ok" false "error" ..}; an
+# ask when a login token needs checking.
+defn gate(msg env):
+  token =: get(env "RELAY_TOKEN")
+  keys =: get(env "JWT_KEY")
+  login =: str(get(msg "login"))
+  cond:
+    not(blank-str?(token)) && (str(token) != str(get(msg "token"))):
+      hash-map("ok" false "error" needs-token)
+    blank-str?(keys): hash-map("ok" true "account" nil)
+    blank-str?(login):
+      hash-map("ok" false "error" needs-account)
+    else:
+      opts =: into(hash-map() filter(\(not(blank-str?(second(_)))) {"issuer" get(env "JWT_ISSUER") "audience" get(env "JWT_AUDIENCE")}))
+      ask verify-jwt(keys login opts):
+        fn(v):
+          if v.ok:
+            hash-map("ok" true "account" v.account)
+            hash-map("ok" false "error" str(login-refused v.error))
+
+#------------------------------------------------------------------- lobby
+
+# The lobby (/_rooms): the rooms tell it their listings; a `list` gets the
+# ones that fit it.
+defn lobby(state event):
+  t =: event.type
+  cond:
+    t == "tell":
+      d =: event.data
+      rooms =: get(state "rooms" hash-map())
+      rooms =: if(nil?(d.listing) dissoc(rooms d.room) assoc(rooms d.room d.listing))
+      =>: hash-map("state" when(seq(rooms) hash-map("rooms" rooms)))
+    t == "message": lobby-list(state event)
+    else: nil
+
+defn lobby-list(state event):
+  id =: event.socket
+  m =: event.data
+  cond:
+    m.type != "list": refuse(start-reply(state) id "the lobby only answers list messages")
+    m.version != protocol-version:
+      refuse(start-reply(state) id "this relay speaks protocol version $protocol-version; update the engine")
+    else:
+      asks:
+        g =: gate(m event.env)
+        =>: lobby-answer(state id m g)
+
+defn lobby-answer(state id m g):
+  if g.ok:
+    send-to(start-reply(state) id rooms-message(vals(get(state "rooms" hash-map())) m g.account))
+    refuse(start-reply(state) id g.error)
+
+defn runtime-of(m): if(blank-str?(get(m "runtime")) "libys" get(m "runtime"))
+defn netcode-of(m): if(blank-str?(get(m "netcode")) "lockstep" get(m "netcode"))
+defn packs-of(m): apply(str take(64 str(get(m "packs"))))
+
+defn fits-list?(l m):
+  game =: str(get(m "game"))
+  packs =: packs-of(m)
+  lp =: str(get(l "packs"))
+  =>: (blank-str?(game) || (get(l "game") == game)) &&
+      (runtime-of(l) == runtime-of(m)) &&
+      (blank-str?(lp) || blank-str?(packs) || (lp == packs)) &&
+      (boolean(get(m "watch")) || (get(l "full") != true))
+
+# The `rooms` answer to a list: its game's rooms (every game's for ""), on
+# its runtime, with packages it can join with, rooms to watch only when it
+# asks for them; by name, at most max-listed.
+defn rooms-message(listed m account):
+  rooms =: vec(take(max-listed sort-by(\(get(_ "room")) filter(\(fits-list?(_ m)) listed))))
+  msg =: hash-map("type" "rooms" "rooms" rooms)
+  =>: if(account assoc(msg "account" account) msg)
+
+#-------------------------------------------------------------------- room
+
+defn room-event(state event now):
+  state =: or(state hash-map("room" nil "seats" vector() "socks" hash-map() "next" vector() "notes" 0))
+  t =: event.type
+  id =: event.socket
+  r =: start-reply(state)
+  r =:
+    cond:
+      t == "open": assoc-in(r ["state" "socks" str(id)] hash-map("role" "new" "id" id))
+      t == "message": on-message(r event now)
+      t == "close": on-close(r id event now)
+      t == "alarm": expire(r event now)
+      else: r
+  =>: finish(r event)
+
+# After every event: tell the lobby when the listing changed, forget a room
+# nobody is in or coming back to, and end once no socket is left.
+defn finish(r event):
+  cond:
+    server-impl-ask?(r): server-impl-bind(r \(finish(_ event)))
+    else:
+      r =: if((nil?(st(r "room")) || some(taken? st(r "seats"))) r empty-room(r))
+      l =: listing(r event.key)
+      r =:
+        if l == st(r "told"):
+          =>: r
+          =>: put-st(update-in(r ["tell"] conj hash-map("actor" "lobby" "key" "all" "data" hash-map("room" event.key "listing" l))) "told" l)
+      =>: if((nil?(st(r "room")) && empty?(st(r "socks"))) assoc(r "state" nil) r)
+
+# Nobody sits or is coming back: the game is over. Spectators go too.
+defn empty-room(r):
+  r =: reduce(\(shut(_1 _2)) r watchers(r))
+  r =: put-st(put-st(put-st(put-st(r "room" nil) "seats" vector()) "next" vector()) "notes" 0)
+  =>: assoc(assoc(r "log-reset" true) "alarm" nil)
+
+defn on-message(r event now):
+  id =: event.socket
+  sock =: get(st(r "socks") str(id))
+  m =: event.data
+  role =: get(sock "role")
+  cond:
+    nil?(sock): r
+    role == "new":
+      cond:
+        m.type == "hello": on-hello(r id m event now)
+        m.type == "list": refuse(r id "the lobby is at /_rooms; this is a room")
+        else: refuse(r id "say hello first")
+    m.type == "leave":
+      r =: shut(r id)
+      =>: if((role == "player") gone(r sock.seat now 0) r)
+    role == "watcher": r
+    m.type == "input": heard(r sock.seat m)
+    (m.type == "hash") || (m.type == "state"): tell-others(r sock.seat assoc(m "player" sock.seat))
+    else: r
+
+defn on-close(r id event now):
+  sock =: get(st(r "socks") str(id))
+  r =: update-in(r ["state" "socks"] dissoc str(id))
+  cond:
+    nil?(sock) || (sock.role != "player"): r
+    else:
+      grace =: if(get(event.log "full") 0 grace-ms(event.env))
+      =>: gone(r sock.seat now grace)
+
+defn grace-ms(env):
+  s =: str(get(env "REJOIN_TIMEOUT"))
+  n =: parse-long(s)
+  =>: 1000 * if((some?(n) && (n >= 0)) n 30)
+
+#---------------------------------------------------------------- forward
+
+# A seated player's input: to everyone else (and back to its sender in an
+# open room, where it counts only once the relay has it), and into the log.
+defn heard(r me m):
+  tick =: m.tick
+  msg =: assoc(m "player" me)
+  r =: if(rm(r "open") send-to(r everyone(r nil) msg) tell-others(r me msg))
+  r =: update-in(r ["log"] conj hash-map("at" tick "json" msg))
+  =>: bump(r me (tick + 1))
+
+defn bump(r me n):
+  next =: st(r "next")
+  next =: into(next repeat(((me + 1) - count(next)) 0))
+  =>: put-st(r "next" assoc(next me max(get(next me) n)))
+
+# Sockets to tell: every connected player but `except`, and every spectator.
+defn everyone(r except):
+  players =: keep-indexed(\(when((get(_2 "connected") && (_1 != except)) get(_2 "socket"))) st(r "seats"))
+  =>: vec(concat(players watchers(r)))
+
+defn watchers(r): keep(\(when((get(second(_) "role") == "watcher") get(second(_) "id"))) st(r "socks"))
+
+defn tell-others(r except msg): send-to(r everyone(r except) msg)
+
+#------------------------------------------------------------------- seats
+
+defn blank-seat():
+  hash-map("connected" false "secret" "" "away" nil "account" nil "meta" hash-map() "socket" nil)
+
+defn taken?(seat): get(seat "connected") || some?(get(seat "away"))
+
+defn resume(r p): max(get(st(r "next") p 0) rm(r "delay"))
+
+defn seated(r): count(filter(\(get(_ "connected")) st(r "seats")))
+
+# A fixed room that started and lost a player for good can't go on.
+defn over?(r): nil?(rm(r "open")) && rm(r "started") && boolean(some(\(not(taken?(_))) st(r "seats")))
+
+# A `joined` or `left` in a started open room: the tick it takes effect on,
+# its number, and into the log, so a player who joins later replays it.
+defn stamped(r msg):
+  p =: msg.player
+  others =: keep-indexed(\(when(((_1 != p) && taken?(_2)) resume(r _1))) st(r "seats"))
+  tick =:
+    if msg.type == "left":
+      =>: resume(r p)
+      =>: max(if(seq(others) apply(min others) 0) resume(r p))
+  =>: assoc(assoc(msg "tick" tick) "n" st(r "notes"))
+
+# Log a stamped note: its seat's inputs count from its tick on.
+defn note(r msg):
+  r =: update-in(r ["log"] conj hash-map("json" msg))
+  r =: bump(r msg.player msg.tick)
+  =>: put-st(r "notes" (st(r "notes") + 1))
+
+defn accounts-json(r):
+  seats =: st(r "seats")
+  when some(\(some?(get(_ "account"))) seats): mapv(\(get(_ "account")) seats)
+
+defn metas-json(r):
+  seats =: st(r "seats")
+  when some(\(seq(get(_ "meta"))) seats): mapv(\(or(get(_ "meta") hash-map())) seats)
+
+defn start-message(r):
+  if rm(r "start"):
+    =>: rm(r "start")
+    =>:
+      m =: hash-map("type" "start" "seed" rm(r "seed") "players" rm(r "players") "delay" rm(r "delay"))
+      m =:
+        if rm(r "open"):
+          =>: merge(m hash-map("players" rm(r "open") "seats" "open"
+                     "seated" vec(keep-indexed(\(when(taken?(_2) _1)) st(r "seats")))))
+          =>: m
+      a =: accounts-json(r)
+      mt =: metas-json(r)
+      m =: if(a assoc(m "accounts" a) m)
+      m =: if(mt assoc(m "meta" mt) m)
+      =>: if((rm(r "netcode") != "lockstep") assoc(m "netcode" rm(r "netcode")) m)
+
+# A player's connection closed (or they said leave, grace 0). In a started
+# game that can still go on, the seat is held for `grace` ms and the others
+# hear `away`; otherwise they left.
+defn gone(r me now grace):
+  seat =: get(st(r "seats") me)
+  hold =: rm(r "started") && (grace > 0) && not(over?(r))
+  cond:
+    not(get(seat "connected")): r
+    not(hold): leave(r me)
+    else:
+      r =: assoc-in(r ["state" "seats" me] merge(seat hash-map("connected" false "away" (now + grace) "socket" nil)))
+      r =: tell-others(r me hash-map("type" "away" "player" me "seconds" quot((grace + 999) 1000)))
+      =>: alarm(r now)
+
+defn alarm(r now):
+  next =: seq(keep(\(get(_ "away")) st(r "seats")))
+  =>: assoc(r "alarm" when(next max(0 (apply(min next) - now))))
+
+# A player left: free the seat and tell the others `leave` (a fixed room's
+# game ends) or, in a started open room, `left` with its tick (they play on).
+defn leave(r me):
+  seat =: get(st(r "seats") me)
+  open =: rm(r "started") && some?(rm(r "open"))
+  forget =: not(rm(r "started")) || open
+  seat =: merge(blank-seat() if(forget hash-map() select-keys(seat ["account" "meta"])))
+  r =: assoc-in(r ["state" "seats" me] seat)
+  cond:
+    open:
+      msg =: stamped(r hash-map("type" "left" "player" me))
+      =>: tell-others(note(r msg) me msg)
+    else: tell-others(r me hash-map("type" "leave" "player" me))
+
+# Give up on players who didn't come back in time. In a fixed room, once one
+# is gone the game is over, so every other away seat goes too.
+defn expire(r event now):
+  seats =: st(r "seats")
+  due =: keep-indexed(\(when((some?(get(_2 "away")) && (get(_2 "away") <= (now + 5))) _1)) seats)
+  r =: reduce(leave r due)
+  r =:
+    if seq(due) && nil?(rm(r "open")):
+      =>: reduce(leave r keep-indexed(\(when(some?(get(_2 "away")) _1)) st(r "seats")))
+      =>: r
+  =>: alarm(r now)
+
+#------------------------------------------------------------------- hello
+
+# A hello, checked as the relay always did; a hello the shape is wrong for
+# never gets here (app.yaml messages).
+defn on-hello(r id m event now):
+  cond:
+    m.version != protocol-version:
+      refuse(r id "this relay speaks protocol version $protocol-version; update the engine")
+    else:
+      asks:
+        g =: gate(m event.env)
+        rand =: ask(random-hex(24))
+        =>: hello-gated(r id m g rand event now)
+
+defn hello-gated(r id m g rand event now):
+  room =: event.key
+  meta =: get(m "meta")
+  players =: max(1 min(max-seats or(get(m "players") 2)))
+  seats =: str(get(m "seats"))
+  bad-meta =: meta-problem(meta)
+  cond:
+    not(g.ok): refuse(r id g.error)
+    bad-meta: refuse(r id bad-meta)
+    not(contains?(set(["" "open" "fixed"]) seats)): refuse(r id "seats is open or fixed, not $(pr-str(seats))")
+    else:
+      rejoin =: get(m "rejoin")
+      h =: hash-map(
+        "room" room "players" players
+        "delay" max(0 min(60 or(get(m "delay") default-delay)))
+        "game" str(get(m "game")) "private" boolean(get(m "private"))
+        "password" str(get(m "password"))
+        "rejoin" if(string?(rejoin) vector(rejoin) vec(rejoin))
+        "from" or(get(m "from") 0) "account" g.account "meta" or(meta hash-map())
+        "runtime" runtime-of(m) "netcode" netcode-of(m) "packs" packs-of(m)
+        "open" when((seats == "open") max(players min(max-seats or(get(m "max") max-seats))))
+        "watch" boolean(get(m "watch")) "secret" subs(rand 0 32) "seed" seed-of(subs(rand 32)))
+      =>: if(h.watch watch(r id h event) seat(r id h event))
+
+defn meta-problem(meta):
+  cond:
+    nil?(meta): nil
+    count(meta) > max-meta-keys: "meta can have at most $max-meta-keys keys, not $(count(meta))"
+    some(\(coll?(second(_))) meta):
+      k =: first(first(filter(\(coll?(second(_))) meta)))
+      =>: "meta is a flat map: $(pr-str(k)) holds a list or a map"
+    count(json/dump(meta)) > max-meta-bytes:
+      =>: "meta can be at most $max-meta-bytes bytes as JSON, not $(count(json/dump(meta)))"
+    else: nil
+
+# A room's seed from random hex: below 2^31, as the relay always made them.
+defn seed-of(hex):
+  digits =: take(8 hex)
+  n =: reduce(\((_1 * 16) + clojure::string/index-of("0123456789abcdef" str(_2))) 0 digits)
+  =>: rem(n 2147483648)
+
+defn quoted(s): pr-str(str(s))
+
+defn refusal(r h):
+  name =: h.room
+  cond:
+    rm(r "game") != h.game: "room $name is playing $(quoted(rm(r 'game'))), not $(quoted(h.game))"
+    rm(r "runtime") != h.runtime:
+      str("room " name " plays on the " rm(r "runtime") " YS runtime and your engine runs " h.runtime
+          "; everyone in a room needs the same one (the same gay-engine version)")
+    rm(r "netcode") != h.netcode:
+      str("room " name " plays with " rm(r "netcode") " netcode and your game uses " h.netcode
+          "; everyone in a room needs the same version of the game")
+    other-packs?(r h):
+      str("room " name " plays with packages " rm(r "packs") " and your game has " h.packs
+          "; everyone in a room needs the same plugins.lock and plugins/ (gay pkg install, or the same version of the game)")
+    some?(rm(r "open")) != some?(h.open):
+      ours =: if(rm(r "open") "open" "fixed")
+      theirs =: if(rm(r "open") "fixed" "open")
+      =>: "room $name has $ours seats and your game has $theirs ones; everyone in a room needs the same version of the game"
+    rm(r "password") != h.password:
+      =>: str("room " name " " if(blank-str?(h.password) "needs a password" "has another password"))
+    else: nil
+
+defn other-packs?(r h): not(blank-str?(rm(r "packs"))) && not(blank-str?(h.packs)) && (rm(r "packs") != h.packs)
+
+defn new-room(h):
+  hash-map("players" h.players "delay" h.delay "game" h.game "started" false
+           "private" h.private "password" h.password "seed" nil "runtime" h.runtime
+           "netcode" h.netcode "packs" h.packs "open" h.open "start" nil)
+
+defn claims?(r seat i h):
+  a =: get(seat "account")
+  by-account =: some?(a) && some?(h.account) && (get(a "id") == get(h.account "id"))
+  by-secret =: not(blank-str?(get(seat "secret"))) && boolean(some(\(_ == get(seat "secret")) h.rejoin))
+  =>: taken?(seat) && (by-account || by-secret)
+
+# The seat this hello may take back: one held for its player (away), or one
+# whose connection still looks open.
+defn claimed(r h away):
+  first: keep-indexed(\(when((claims?(r _2 _1 h) && (some?(get(_2 "away")) == away)) _1)) st(r "seats"))
+
+# Seat a player (relay.rs Room::seat, seat_logged).
+defn seat(r id h event):
+  r =: if(nil?(st(r "room")) put-st(r "room" new-room(h)) r)
+  name =: h.room
+  rejoining =: seq(h.rejoin)
+  seats =: st(r "seats")
+  takeover =: nil?(rm(r "open")) || (h.from > 0)
+  back =:
+    when rm(r "started") && not(over?(r)) && (rm(r "game") == h.game):
+      or(claimed(r h true) when(takeover claimed(r h false)))
+  free =: first(keep-indexed(\(when(not(taken?(_2)) _1)) seats))
+  joining =: rm(r "started") && some?(rm(r "open"))
+  size =: if(joining rm(r "open") rm(r "players"))
+  early =:
+    cond:
+      rejoining && (rm(r "runtime") != h.runtime): refusal(r h)
+      rejoining && (rm(r "netcode") != h.netcode): refusal(r h)
+      rejoining && other-packs?(r h): refusal(r h)
+      some?(rm(r "open")) != some?(h.open): refusal(r h)
+      else: nil
+  cond:
+    early: refuse(r id early)
+    some?(back): reclaim(r id back h)
+    not(rm(r "started")) && (h.from > 0) && rejoining:
+      refuse(r id "room $name has no game to go back to; your seat there is gone")
+    rm(r "started") && rejoining && (not(joining) || (h.from > 0)):
+      refuse(r id "room $name is full or already playing, and your seat there is gone")
+    joining && nil?(free) && (count(seats) >= size):
+      refuse(r id "room $name is full ($size players); pick another room name")
+    (rm(r "started") && not(joining)) || (nil?(free) && (count(seats) >= size)):
+      refuse(r id "room $name is full or already playing; pick another room name")
+    refusal(r h): refuse(r id refusal(r h))
+    some?(h.account) && some(\(get(_ "connected") && (get-in(_ ["account" "id"]) == get(h.account "id"))) seats):
+      refuse(r id "$(get(h.account 'name')) is already in room $name")
+    else: sit(r id h free joining event)
+
+defn sit(r id h free joining event):
+  me =: or(free count(st(r "seats")))
+  seat =: merge(blank-seat() hash-map("connected" true "secret" h.secret "account" h.account "meta" h.meta "socket" id))
+  r =: put-st(r "seats" assoc(st(r "seats") me seat))
+  r =: assoc-in(r ["state" "socks" str(id)] hash-map("role" "player" "seat" me "id" id))
+  welcome =: hash-map("type" "welcome" "player" me "players" rm(r "players") "room" h.room "rejoin" h.secret)
+  welcome =: if(h.account assoc(welcome "account" h.account) welcome)
+  cond:
+    joining:
+      joined =: hash-map("type" "joined" "player" me)
+      joined =: if(seq(h.meta) assoc(joined "meta" h.meta) joined)
+      joined =: if(h.account assoc(joined "account" h.account) joined)
+      joined =: stamped(r joined)
+      r =: note(r joined)
+      welcome =: assoc(assoc(welcome "joined" true) "resume" resume(r me))
+      r =: send-to(r id welcome)
+      r =: send-to(r id start-message(r))
+      r =: update-in(r ["send"] conj hash-map("to" id "replay" 0))
+      =>: tell-others(r me joined)
+    (seated(r) == rm(r "players")):
+      r =: assoc-in(r ["state" "room" "started"] true)
+      r =: assoc-in(r ["state" "room" "seed"] h.seed)
+      start =: start-message(r)
+      r =: if(rm(r "open") assoc-in(r ["state" "room" "start"] start) r)
+      r =: send-to(r id welcome)
+      =>: tell-others(r nil start)
+    else: send-to(r id welcome)
+
+# A player takes their seat back: welcome, start, the log from `from` on;
+# the others hear `back` (unless they never heard it was away). A seat whose
+# old connection still looks open is taken over: that one is closed.
+defn reclaim(r id me h):
+  seat =: get(st(r "seats") me)
+  took-over =: get(seat "connected")
+  old =: get(seat "socket")
+  r =: if((took-over && some?(old)) shut(r old) r)
+  r =: assoc-in(r ["state" "seats" me] merge(seat hash-map("connected" true "away" nil "socket" id)))
+  r =: assoc-in(r ["state" "socks" str(id)] hash-map("role" "player" "seat" me "id" id))
+  welcome =: hash-map("type" "welcome" "player" me "players" rm(r "players") "room" h.room
+                      "rejoin" get(seat "secret") "rejoined" true "resume" resume(r me))
+  welcome =: if(get(seat "account") assoc(welcome "account" get(seat "account")) welcome)
+  r =: send-to(r id welcome)
+  r =: send-to(r id start-message(r))
+  r =: update-in(r ["send"] conj hash-map("to" id "replay" h.from))
+  r =: if(took-over r tell-others(r me hash-map("type" "back" "player" me)))
+  =>: alarm(r 0)
+
+# A spectator (relay.rs Room::watch).
+defn watch(r id h event):
+  name =: h.room
+  n-watching =: count(watchers(r))
+  cond:
+    nil?(st(r "room")) || not(some(taken? st(r "seats"))): refuse(r id "room $name has no game to watch")
+    refusal(r h): refuse(r id refusal(r h))
+    n-watching >= max-watchers: refuse(r id "room $name has as many spectators as it takes ($max-watchers)")
+    rm(r "started") && get(event.log "full"):
+      refuse(r id "room $name has played too long for anyone to watch it now")
+    else:
+      r =: assoc-in(r ["state" "socks" str(id)] hash-map("role" "watcher" "id" id))
+      welcome =: hash-map("type" "welcome" "watching" true "players" rm(r "players") "room" name)
+      welcome =: if(h.account assoc(welcome "account" h.account) welcome)
+      cond:
+        not(rm(r "started")): send-to(r id welcome)
+        else:
+          r =: send-to(r id assoc(welcome "resume" frontier(r)))
+          r =: send-to(r id start-message(r))
+          =>: update-in(r ["send"] conj hash-map("to" id "replay" h.from))
+
+# The first tick some seated player's input hasn't reached the relay for.
+defn frontier(r):
+  ticks =: keep-indexed(\(when(taken?(_2) resume(r _1))) st(r "seats"))
+  =>: if(seq(ticks) apply(min ticks) resume(r 0))
+
+#----------------------------------------------------------------- listing
+
+# The room as the lobby lists it (nil: private, or nobody in it).
+defn listing(r name):
+  rmap =: st(r "room")
+  seats =: st(r "seats")
+  cond:
+    nil?(rmap) || rm(r "private") || (seated(r) == 0): nil
+    else:
+      open =: rm(r "open")
+      started =: rm(r "started")
+      full =: (some?(open) && (count(filter(taken? seats)) >= open)) || (started && nil?(open))
+      l =: hash-map("room" name "game" rm(r "game") "players" rm(r "players") "seated" seated(r)
+                    "delay" rm(r "delay") "locked" not(blank-str?(rm(r "password"))) "runtime" rm(r "runtime"))
+      l =: if(blank-str?(rm(r "packs")) l assoc(l "packs" rm(r "packs")))
+      l =: if(open merge(l hash-map("open" true "max" open "started" started)) l)
+      l =: if((started && nil?(open)) assoc(l "started" true) l)
+      l =: if(full assoc(l "full" true) l)
+      names =: vec(keep(\(when(get(_ "connected") get-in(_ ["account" "name"]))) seats))
+      =>: if(seq(names) assoc(l "names" names) l)

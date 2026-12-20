@@ -22,7 +22,7 @@ fn app_tests() -> Vec<PathBuf> {
 /// and the e2e scripts against a running gay-server: the leaderboard's 42 HTTP checks, the
 /// cloud-saves flows, channels over real streams, signing in with the fake GitHub (also in
 /// a browser: level-hub, github-sign-in), a package registry with gay pkg, a cartridge
-/// shelf, the website's docs search on its wasm module, and every kind of ask as a Cloudflare Worker (with wrangler on PATH or in WRANGLER).
+/// shelf, the YS relay, the website's docs search on its wasm module, and every kind of ask as a Cloudflare Worker (with wrangler on PATH or in WRANGLER).
 pub fn apps(log: &mut Log) -> bool {
     if !log.run(&mut cmd(&["cargo", "build", "--release", "--quiet", "-p", "gay-server"])) {
         return false;
@@ -49,6 +49,7 @@ pub fn apps(log: &mut Log) -> bool {
             ("tests/server/docs-search.e2e.mjs", &[]),
             ("crates/gay-server/workers/e2e.mjs", &[]),
             ("crates/gay-server/tests/actors-e2e.mjs", &[]),
+            ("tests/server/relay.e2e.mjs", &[("GAY_SERVER", server)]),
         ];
         for (script, env) in e2e {
             log.line(&format!("== {script}"));

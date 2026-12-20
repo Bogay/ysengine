@@ -459,7 +459,8 @@ An **actor** holds state for one key (a room, a match, a document) and gets its 
 time: a WebSocket joining, a message, a socket leaving, its alarm, a note from another actor.
 Its rules are one pure function in main.ys, `actor(state event now)`, which gives back the new
 state and what to do. gay-server owns the sockets, the order of events, the timer and a log;
-YS only decides. `examples/server/chat-actors` is a chat room per key.
+YS only decides. `examples/server/chat-actors` is a chat room per key, and
+`examples/server/relay` is the multiplayer relay (lobby, rooms, rejoin, open seats, spectators).
 
 ```yaml
 # app.yaml
@@ -472,6 +473,9 @@ actors:
     messages:               # each message type a socket may send, and its schema
       say: {type: map, extra: false, keys: {type: string, text: {type: string, max: 500}}}
 ```
+
+When the paths of two kinds both fit a WebSocket's path (`/:name` and `/_rooms/:name` both fit
+`/_rooms`), the kind with the longer fixed part before the key wins.
 
 ```yaml
 # main.ys
@@ -488,7 +492,8 @@ defn actor(state event now):
     else: nil
 ```
 
-The event is `{"type" "actor" "key" "sockets" [ids open now] "log" {"entries" "bytes" "full"}}`
+The event is `{"type" "actor" "key" "sockets" [ids open now] "log" {"entries" "bytes" "full"} "env"}`
+(`env` is the app's `env:` values, as handlers see them)
 and, by type:
 
 | type | also |
@@ -514,8 +519,9 @@ and, by type:
 An actor starts with nil state on its first socket (or tell), and ends once its state is nil, it
 has no sockets and no alarm. Between events its state is kept as JSON, so a reload (a save in
 dev, SIGHUP) runs the next event on the new code with the same state. Events of one actor never
-run at once; different actors run on all the isolates. A reducer can't ask (no sql, fetch, ..),
-and an error in it is logged and changes nothing (a failed `open` closes that socket with `"error"`, 1011).
+run at once; different actors run on all the isolates. A reducer can ask only for what needs no
+I/O: `crypto` (hashes, HMAC, JWT checks, ..) and `random` (with `all`), up to 64 asks an event; sql,
+kv, fetch and the rest are refused, as they would hold the actor's queue. An error in it is logged and changes nothing (a failed `open` closes that socket with `"error"`, 1011).
 
 Before the reducer sees a frame, gay-server checks it against the kind's `limits` and
 `messages:`. A frame over `message-bytes`, or faster than `messages-per-sec` (with `burst`) or
