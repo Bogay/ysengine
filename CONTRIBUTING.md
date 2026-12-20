@@ -179,7 +179,7 @@ Pick the style by who reads the error.
   whose only job is to say what is wrong with the input, as in `gay-formats`.
 - **A CLI user** (the `gay` binary, `xtask`, and set-up code such as GPU or window start-up
   that only Rust sees): `anyhow`, with `.context("what was being done")`
-  (`crates/gay/src`, `crates/gay-render/src/gpu/setup.rs`). A new public function of a
+  (`crates/gay/src`, `Gpu::new` in `crates/gay-render/src/gpu/mod.rs`). A new public function of a
   library crate does not return `anyhow::Result` unless it is start-up or file work that
   only the binary calls.
 
