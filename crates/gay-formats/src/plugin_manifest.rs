@@ -28,6 +28,7 @@
 //! (crates/fuzz-cases fuzzes it).
 
 use crate::load::{load, Yaml};
+use crate::serde_read::read;
 use serde::de::{DeserializeOwned, Deserializer, Visitor};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -175,29 +176,6 @@ fn quoted<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
         }
     }
     d.deserialize_option(V)
-}
-
-/// Read `v` as a `T`. An error names `file`, the key (`at`) and where in
-/// it: `plugins/trail/plugin.yaml: requires[1].version: invalid type: ...`.
-fn read<T: DeserializeOwned>(file: &str, at: &str, v: &Value) -> Result<T, String> {
-    serde_path_to_error::deserialize(v).map_err(|e| {
-        let path = e.path().to_string();
-        let sep = if at.is_empty() || path == "." || path.starts_with('[') { "" } else { "." };
-        let path = if path == "." { "" } else { path.as_str() };
-        let place = format!("{at}{sep}{path}");
-        let place = if place.is_empty() { String::new() } else { format!("{place}: ") };
-        format!("{file}: {place}{}", serde_words(&e.into_inner().to_string()))
-    })
-}
-
-/// serde's words for YAML's shapes in the words the docs use: a sequence
-/// is a list (with an example), a string is text.
-fn serde_words(msg: &str) -> String {
-    msg.replace("expected a sequence", "expected a list, like [a, b]")
-        .replace("invalid type: sequence", "invalid type: a list")
-        .replace("expected a string", "expected text")
-        .replace("invalid type: string ", "invalid type: text ")
-        .replace("invalid type: map", "invalid type: a map")
 }
 
 /// The key `at` of a manifest as a `T`; None when it is absent or `null`.

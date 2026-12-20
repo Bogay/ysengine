@@ -24,6 +24,7 @@ pub mod pack_exports;
 pub mod package;
 pub mod plugin_manifest;
 pub mod save_slot;
+pub mod serde_read;
 pub mod sources;
 pub mod version;
 pub mod wire;
