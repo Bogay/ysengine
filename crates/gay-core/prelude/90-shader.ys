@@ -3,8 +3,9 @@
 #     d =: distance(uv [0.5 0.5])
 #     =>: vec4(color.rgb (intensity * (1 - d)))
 # The arguments name the texture coordinate and the vertex color. Also in
-# scope: xy (canvas pixel), time, size; in post passes depth(uv),
-# world-at(uv), screen-pos(p) and cam-pos. image("glow" uv) reads the
+# scope: xy (canvas pixel), time, size; in post passes and on meshes depth(uv),
+# world-at(uv), screen-pos(p) (on meshes: the opaque meshes' depth, uv is xy / size)
+# and cam-pos. image("glow" uv) reads the
 # image of that name (a group drawn into it, a canvas or an asset; up to 4
 # names a shader) on 2D shapes, meshes and in post passes. On meshes also
 # world-pos, world-normal, view-dir, sun-dir, sun-color, ambient and sunlit.

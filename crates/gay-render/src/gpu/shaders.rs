@@ -310,8 +310,9 @@ pub(super) fn shader_module_source_3d(body: &str, vertex: Option<&str>, fields: 
     };
     let images = if body.contains("ys_img") { IMAGES } else { "" };
     let noise = noise_for(&[&body, vertex.unwrap_or("")]);
+    let depth = if ["ys_depth(", "ys_world_at(", "ys_screen_pos("].iter().any(|k| body.contains(k)) { DEPTH_3D } else { "" };
     format!(
-        "{COMMON_3D}{images}{noise}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
+        "{COMMON_3D}{images}{noise}{depth}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
          @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
          {vs}{FINISH_3D}\
          fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\

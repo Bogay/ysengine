@@ -20,6 +20,10 @@ struct U3 {
     // (0: the plain ambient); sky_info: (x) 1 with an image, (y) its mip
     // levels, (z) its turn around y in radians.
     inv_vp: mat4x4<f32>, sky_top: vec4<f32>, sky_horizon: vec4<f32>, sky_bottom: vec4<f32>, sky_info: vec4<f32>,
+    // For shaders that read the opaque meshes' depth (shaders/depth-3d.wgsl):
+    // depth_view: the viewport in target pixels (x, y, width, height);
+    // depth_fwd: the way the camera looks and (w) its far distance.
+    depth_view: vec4<f32>, depth_fwd: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: U3;
 @group(0) @binding(1) var shadow_map: texture_depth_2d;

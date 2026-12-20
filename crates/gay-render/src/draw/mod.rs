@@ -664,6 +664,15 @@ pub struct Draw3d {
     pub cull: Cull,
 }
 
+impl Draw3d {
+    /// Is this a plain opaque mesh, drawn in the first part of `Scene3d::plan`
+    /// (before anything see-through, a billboard, a ribbon, a glow or a
+    /// shader's)? `see_through`: its mesh or image blends (`DrawInfo::see_through`).
+    pub fn is_opaque(&self, see_through: bool) -> bool {
+        self.billboard.is_none() && self.blend != Blend::Add && !(see_through || self.tint[3] < 1.0 || self.ribbon.is_some() || self.shader.is_some())
+    }
+}
+
 /// A mesh's `cull`: the faces not drawn. A face is a front one when its
 /// corners go counter-clockwise as the camera sees them (glTF's way).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -912,7 +921,7 @@ impl Scene3d {
                 _ if d.blend == Blend::Add => glow.push((i, model)),
                 Some(b) => boards.push((dist(b.pos), i, model)),
                 // A shader may make any pixel see-through.
-                None if inf.see_through || d.tint[3] < 1.0 || d.ribbon.is_some() || d.shader.is_some() => clear.push((i, model)),
+                None if !d.is_opaque(inf.see_through) => clear.push((i, model)),
                 // A single mesh is a unit of its own; a batch's items share one.
                 None => opaque.push((0.0, if d.batch > 0 { d.batch as u64 } else { (1 << 32) + i as u64 }, dist(centre), i, model)),
             }

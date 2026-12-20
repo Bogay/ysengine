@@ -380,3 +380,48 @@ fn shader_images_are_mipmapped() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `depth(uv)` in a mesh shader reads the opaque meshes' depth (not the
+/// shader's own meshes'), so a shield plane glows where it cuts into a cube
+/// and stays dark elsewhere. `uv` is the screen's, `xy / size`; a shader
+/// drawn with no opaque mesh behind it reads the camera's far distance.
+#[test]
+fn mesh_shader_reads_opaque_depth() {
+    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-mesh-depth-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = "!ys-0\n\
+               defshader shield(uv color):\n  p =: screen-pos(world-pos)\n  d =: abs((depth((xy / size)) - p.z))\n  g =: (1 - clamp((d / 0.3) 0 1))\n  =>: vec4(g g g 1)\n\
+               defshader far(uv color):\n  =>: vec4((depth((xy / size)) / 1000) 0 0 1)\n\
+               defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    assert!(gpu.set_shaders(&game.shaders).is_empty());
+    let shot = |gpu: &mut Gpu, view: serde_json::Value| gpu.render_to_image((64, 64), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+    use serde_json::json;
+    let cam = json!({"camera3d": [0, 3, 5], "target": [0, 0, 0]});
+    let cube = json!({"mesh": "cube", "unlit": true, "tint": [0, 0, 1, 1]});
+    let shield = json!({"mesh": "plane", "scale": 4, "unlit": true, "shader": "shield", "params": {}});
+    let img = shot(&mut gpu, json!([cam, cube, shield]));
+    // The plane cuts the cube at mid-height. In front of the cube it shows
+    // just below the cube's front edge, where the cube's face is close behind it.
+    let glow = (30..45).map(|y| img.get_pixel(32, y).0[0]).max().unwrap();
+    assert!(glow > 100, "the plane glows where it meets the cube: {glow}");
+    assert_eq!(img.get_pixel(32, 42).0, [0, 0, 0, 255], "dark where the opaque depth is far from the plane");
+    assert_eq!(img.get_pixel(32, 30).0, [255, 255, 255, 255], "the cube is drawn as before");
+    // Depth is the cube's front face (about 5 away) in front of it, the far
+    // distance (1000) with nothing opaque there; the plane's own is not seen.
+    let seen = shot(&mut gpu, json!([cam, cube, {"mesh": "plane", "scale": 4, "unlit": true, "shader": "far", "params": {}}]));
+    let red = |y: u32| seen.get_pixel(32, y).0[0];
+    assert!(red(37) < 40 && red(42) == 255, "{} {}", red(37), red(42));
+    // No opaque mesh at all: far everywhere, so no glow.
+    let alone = shot(&mut gpu, json!([cam, shield]));
+    assert!((0..64).all(|y| alone.get_pixel(32, y).0 == [0, 0, 0, 255]));
+    let _ = std::fs::remove_dir_all(&dir);
+}

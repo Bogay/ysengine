@@ -611,7 +611,7 @@ fn viewport_cut_y_and_full_bright() {
 #[test]
 fn shader_3d_light_array_size() {
     assert!(COMMON_3D.contains(&format!("array<PointLight, {}>", crate::mesh::MAX_POINT_LIGHTS)));
-    assert_eq!(U3_FLOATS * 4, 656);
+    assert_eq!(U3_FLOATS * 4, 688);
 }
 
 /// `blend: add` on 3D draws adds their colour (times alpha) over what is
