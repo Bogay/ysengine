@@ -484,7 +484,8 @@ pub fn check_https(url: &str) -> Result<()> {
     if url.starts_with("https://") {
         return Ok(());
     }
-    let authority = url.strip_prefix("http://").and_then(|r| r.split(['/', '?', '#']).next()).unwrap_or("");
+    // No user info: the host follows the last `@` (`http://localhost:80@evil.com` is evil.com).
+    let authority = url.strip_prefix("http://").and_then(|r| r.split(['/', '?', '#']).next()).filter(|a| !a.contains('@')).unwrap_or("");
     let host = match authority.strip_prefix('[') {
         Some(r) => match r.split_once(']') {
             Some((_, rest)) if rest.is_empty() || rest.starts_with(':') => &authority[..authority.len() - rest.len()],
@@ -2160,7 +2161,7 @@ pub(crate) mod tests {
 
     #[test]
     fn check_https_compares_the_whole_host() {
-        for bad in ["http://localhost.evil.com/x", "http://127.0.0.1.evil.com/x", "http://user@localhost/x", "ftp://example.org/x", "http://localhost@evil.com/x", "http://[::1].evil.com/x"] {
+        for bad in ["http://localhost.evil.com/x", "http://127.0.0.1.evil.com/x", "http://user@localhost/x", "ftp://example.org/x", "http://localhost@evil.com/x", "http://[::1].evil.com/x", "http://localhost:80@evil.com/x", "http://127.0.0.1:1@evil.com/x", "http://[::1]:1@evil.com/x"] {
             assert!(check_https(bad).is_err(), "{bad}");
         }
         for ok in ["https://example.org/x", "http://localhost:8080/x", "http://127.0.0.1/x", "http://[::1]:9/x", "http://localhost"] {
