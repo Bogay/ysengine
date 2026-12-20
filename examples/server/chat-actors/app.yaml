@@ -1,0 +1,13 @@
+# gay-server settings (docs/server.md). A chat room per key: open
+# http://127.0.0.1:8790/ in two tabs, or connect to ws://127.0.0.1:8790/room/<name>.
+port: 8790
+static: public
+actors:
+  room:
+    path: /room/:name
+    index: lobby
+    limits: {sockets: 32, message-bytes: 2048, messages-per-sec: 10, burst: 20, log-mb: 1}
+    # Checked before main.ys's actor runs; anything else is answered with an error.
+    messages:
+      say: {type: map, extra: false, keys: {type: string, text: {type: string, min: 1, max: 500}}}
+      nick: {type: map, extra: false, keys: {type: string, name: {type: string, min: 1, max: 24}}}

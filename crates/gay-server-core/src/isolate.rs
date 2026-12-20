@@ -240,6 +240,8 @@ pub struct Isolate {
     not_allowed: Value,
     /// main.ys's `scheduled(event)`, for app.yaml `cron`.
     scheduled: Option<Value>,
+    /// main.ys's actor reducers, by kind (app.yaml `actors`).
+    actors: std::collections::HashMap<String, Value>,
     cpu_ms: f64,
     memory_mb: usize,
 }
@@ -354,6 +356,7 @@ impl Isolate {
             not_found: Value::Nil,
             not_allowed: Value::Nil,
             scheduled: None,
+            actors: Default::default(),
             cpu_ms: app.config.cpu_ms,
             memory_mb: app.config.memory_mb,
         };
@@ -411,6 +414,11 @@ impl Isolate {
             }
             Some(other) => return Err(format!("{m}: scheduled is a function of the event, not {}", to_json(&other))),
         };
+        for (kind, a) in &app.config.actors {
+            let (f, _) = resolve(&iso.inst, &Value::str(&a.handler), "app.yaml actors handler")
+                .map_err(|_| format!("app.yaml has actors.{kind}, but {m} defines no {}(state event now) for it", a.handler))?;
+            iso.actors.insert(kind.clone(), f);
+        }
         Ok(iso)
     }
 
@@ -495,6 +503,28 @@ impl Isolate {
     /// Does main.ys define `scheduled(event)`?
     pub fn has_scheduled(&self) -> bool {
         self.scheduled.is_some()
+    }
+
+    /// Run actor kind `kind`'s reducer (app.yaml `actors`) on one event:
+    /// `actor(state event now)`, under the app's CPU and memory limits.
+    /// What it gives back is read by [`crate::actors::reply`].
+    pub fn actor(&mut self, kind: &str, state: &Json, event: &Json, now: u64) -> Result<Json, String> {
+        let f = self.actors.get(kind).cloned().ok_or(format!("app.yaml has no actors.{kind}"))?;
+        let cpu = self.cpu_ms;
+        gay_ys::mem::set_thread_budget(Some(self.memory_mb << 20));
+        let inst = &mut self.inst;
+        let v = gay_ys::eval::with_time_limit(cpu, || inst.call_values("call", &[f, from_json(state), from_json(event), from_json(&Json::from(now))])).map_err(|e| e.to_string())?;
+        if let Value::Map(m) = &v
+            && m.get(&Value::str("ask")).is_some()
+        {
+            return Err("an actor's reducer can't ask (no sql, fetch, ..): it gives back {state send close alarm log tell}".into());
+        }
+        Ok(to_json(&v))
+    }
+
+    /// Does app.yaml have actors (and main.ys their reducers)?
+    pub fn has_actors(&self) -> bool {
+        !self.actors.is_empty()
     }
 
     /// Hand an ask's answer to its continuation.

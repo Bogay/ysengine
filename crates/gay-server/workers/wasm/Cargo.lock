@@ -645,6 +645,7 @@ dependencies = [
  "flate2",
  "gay-formats",
  "gay-http",
+ "gay-schema",
  "gay-ys",
  "gay-ys-host",
  "hmac",

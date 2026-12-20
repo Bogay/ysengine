@@ -16,6 +16,7 @@
 
 pub use gay_server_core::{auth, config, crypto, http, isolate, load, request, router};
 
+pub mod actors;
 pub mod asks;
 pub mod blobs;
 pub mod bundle;

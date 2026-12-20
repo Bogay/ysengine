@@ -2,7 +2,7 @@
 //! checked: what they mean, or an error naming the key that is wrong.
 //!
 //! Both arrive as JSON values from the loader (crates/gay-formats/src/load.rs `Yaml`); this file
-//! only depends on serde_json, so crates/fuzz-cases includes it with `#[path]`
+//! only depends on serde_json and gay-schema, so crates/fuzz-cases includes it with `#[path]`
 //! and fuzzes the checks too.
 
 use serde_json::{Map, Value};
@@ -62,6 +62,170 @@ pub struct AppConfig {
     /// `gay-server build --target workers` only: the Worker's name and the
     /// Cloudflare resources it binds as they are (app.yaml `workers`).
     pub workers: WorkersConfig,
+    /// app.yaml `actors`: WebSockets that join an actor by key, each actor
+    /// a pure YS reducer run one event at a time
+    /// (crates/gay-server-core/src/actors.rs), by kind name in file order.
+    pub actors: Vec<(String, ActorConfig)>,
+}
+
+/// One kind of actor under app.yaml `actors`: where its WebSockets come in
+/// and how each actor runs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActorConfig {
+    /// A WebSocket path with the key last: `/room/:name` (`/room/pong-1`
+    /// joins the actor keyed pong-1).
+    pub path: String,
+    /// The key a WebSocket to the path without one joins (`/room/`); none:
+    /// it is refused.
+    pub index: Option<String>,
+    /// main.ys's reducer: `actor(state event now)`.
+    pub handler: String,
+    /// What one socket and one actor may do (`limits:`).
+    pub limits: ActorLimits,
+    /// `messages:`: each message `type` a socket may send and its schema
+    /// (crates/gay-schema). Empty: frames reach the reducer unchecked, as text.
+    pub messages: Vec<(String, gay_schema::Shape)>,
+}
+
+/// `actors.<kind>.limits`, enforced by gay-server before the reducer runs
+/// (crates/gay-server-core/src/actors.rs `Rate`, the same on Workers).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActorLimits {
+    /// The biggest frame a socket may send.
+    pub message_bytes: usize,
+    /// Frames a second one socket may send, on average ...
+    pub messages_per_sec: f64,
+    /// ... and at once, after a quiet spell.
+    pub burst: f64,
+    /// Bytes a second one socket may send (bursts of 2 frames' worth).
+    pub bytes_per_sec: f64,
+    /// Sockets one actor takes at once.
+    pub sockets: usize,
+    /// Sockets one address may have open across this kind's actors (0: no limit).
+    pub per_ip: usize,
+    /// Actors of this kind alive at once.
+    pub actors: usize,
+    /// An actor's log (`log` in its replies) is dropped past this, in MB.
+    pub log_mb: usize,
+}
+
+impl Default for ActorLimits {
+    /// The relay's numbers (crates/gay-formats/src/relay.rs).
+    fn default() -> Self {
+        ActorLimits { message_bytes: 1 << 20, messages_per_sec: 1200.0, burst: 2400.0, bytes_per_sec: (4u64 << 20) as f64, sockets: 64, per_ip: 32, actors: 1000, log_mb: 64 }
+    }
+}
+
+const ACTOR_LIMIT_KEYS: &[&str] = &["message-bytes", "messages-per-sec", "burst", "bytes-per-sec", "sockets", "per-ip", "actors", "log-mb"];
+
+fn actor_limits(kind: &str, v: &Value) -> Result<ActorLimits, String> {
+    let Value::Object(m) = v else { return Err(format!("app.yaml: actors.{kind}.limits wants a map like {{sockets: 16}}, not {v}")) };
+    let mut l = ActorLimits::default();
+    for (k, v) in m {
+        let key = format!("actors.{kind}.limits.{k}");
+        match k.as_str() {
+            "message-bytes" => l.message_bytes = whole(v, &key, 16, 64 << 20)? as usize,
+            "messages-per-sec" => l.messages_per_sec = whole(v, &key, 1, 1_000_000)? as f64,
+            "burst" => l.burst = whole(v, &key, 1, 1_000_000)? as f64,
+            "bytes-per-sec" => l.bytes_per_sec = whole(v, &key, 1, 1 << 34)? as f64,
+            "sockets" => l.sockets = whole(v, &key, 1, 100_000)? as usize,
+            "per-ip" => l.per_ip = whole(v, &key, 0, 100_000)? as usize,
+            "actors" => l.actors = whole(v, &key, 1, 10_000_000)? as usize,
+            "log-mb" => l.log_mb = whole(v, &key, 0, 4096)? as usize,
+            k => return Err(unknown(&format!("app.yaml actors.{kind}.limits"), k, ACTOR_LIMIT_KEYS)),
+        }
+    }
+    Ok(l)
+}
+
+fn actor_messages(kind: &str, v: &Value) -> Result<Vec<(String, gay_schema::Shape)>, String> {
+    let m = match v {
+        Value::Null => return Ok(Vec::new()),
+        Value::Object(m) => m,
+        _ => return Err(format!("app.yaml: actors.{kind}.messages wants a map of message type to schema, like {{chat: {{type: map, keys: {{text: string}}}}}}, not {v}")),
+    };
+    m.iter()
+        .map(|(t, schema)| gay_schema::Shape::read(schema).map(|s| (t.clone(), s)).map_err(|e| format!("app.yaml: actors.{kind}.messages.{t}: {e}")))
+        .collect()
+}
+
+impl ActorConfig {
+    /// The path before the key: `/room/` for `/room/:name`.
+    pub fn prefix(&self) -> &str {
+        self.path.rsplit_once(':').map(|(p, _)| p).unwrap_or(&self.path)
+    }
+}
+
+impl Default for ActorConfig {
+    fn default() -> Self {
+        ActorConfig { path: "/:name".into(), index: None, handler: "actor".into(), limits: ActorLimits::default(), messages: Vec::new() }
+    }
+}
+
+const ACTOR_KEYS: &[&str] = &["path", "index", "handler", "limits", "messages"];
+
+/// The longest actor key, in bytes.
+pub const MAX_ACTOR_KEY: usize = 200;
+
+/// An actor's key as a client gives it: 1 to 200 bytes, no control
+/// characters.
+pub fn actor_key_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= MAX_ACTOR_KEY && !s.chars().any(char::is_control)
+}
+
+/// An actor kind's name: letters, digits and -.
+fn actor_kind_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 63 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+fn actor_config(kind: &str, v: &Value) -> Result<ActorConfig, String> {
+    let Value::Object(m) = v else { return Err(format!("app.yaml: actors.{kind} wants a map like {{path: /room/:name, handler: actor}}, not {v}")) };
+    let mut a = ActorConfig::default();
+    for (k, v) in m {
+        let key = format!("actors.{kind}.{k}");
+        match k.as_str() {
+            "path" => {
+                let p = v.as_str().unwrap_or("");
+                let ok = p.starts_with('/') && !p.contains(['?', '#', '*']) && !p.contains(char::is_whitespace) && p.matches(':').count() == 1 && p.rsplit_once('/').is_some_and(|(_, last)| last.len() > 1 && last.starts_with(':'));
+                if !ok {
+                    return Err(format!("app.yaml: {key} wants a path with the key last, like /room/:name, not {v}"));
+                }
+                a.path = p.into();
+            }
+            "index" => {
+                a.index = match v {
+                    Value::Null => None,
+                    Value::String(s) if actor_key_ok(s) && !s.contains('/') => Some(s.clone()),
+                    _ => return Err(format!("app.yaml: {key} wants a key like lobby, not {v}")),
+                }
+            }
+            "handler" => a.handler = v.as_str().filter(|s| !s.trim().is_empty()).ok_or(format!("app.yaml: {key} wants a function's name, not {v}"))?.trim().into(),
+            "limits" => a.limits = actor_limits(kind, v)?,
+            "messages" => a.messages = actor_messages(kind, v)?,
+            k => return Err(unknown(&format!("app.yaml actors.{kind}"), k, ACTOR_KEYS)),
+        }
+    }
+    Ok(a)
+}
+
+fn actors_config(v: &Value) -> Result<Vec<(String, ActorConfig)>, String> {
+    let m = match v {
+        Value::Null => return Ok(Vec::new()),
+        Value::Object(m) => m,
+        _ => return Err(format!("app.yaml: actors wants a map of kinds, like {{relay: {{path: /room/:name}}}}, not {v}")),
+    };
+    let mut out: Vec<(String, ActorConfig)> = Vec::new();
+    for (kind, v) in m {
+        if !actor_kind_ok(kind) {
+            return Err(format!("app.yaml: actors: {kind:?} isn't a kind name (letters, digits and -)"));
+        }
+        let a = actor_config(kind, v)?;
+        if let Some((other, _)) = out.iter().find(|(_, o)| o.prefix() == a.prefix()) {
+            return Err(format!("app.yaml: actors.{kind} and actors.{other} have the same path"));
+        }
+        out.push((kind.clone(), a));
+    }
+    Ok(out)
 }
 
 /// app.yaml `workers`: what `gay-server build --target workers` writes into a
@@ -191,12 +355,13 @@ impl Default for AppConfig {
             static_cache: None,
             static_headers: Vec::new(),
             workers: WorkersConfig::default(),
+            actors: Vec::new(),
         }
     }
 }
 
 /// The keys `app.yaml` may have, for the error on one it doesn't know.
-pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "blobs", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers", "workers"];
+pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "blobs", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers", "workers", "actors"];
 const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "upload-mb", "deadline-ms", "asks", "memory-mb", "drain-ms", "hashes"];
 
 /// The headers the static files get, set by the server itself, which
@@ -330,6 +495,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
             }
             "static-headers" => c.static_headers = static_headers(v)?,
             "workers" => c.workers = workers_config(v)?,
+            "actors" => c.actors = actors_config(v)?,
             "blobs" => c.blobs = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: blobs wants a folder, like .data/blobs")?.into(),
             "db" => c.db = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: db wants a file name, like .data/app.sqlite")?.into(),
             "tls" => {
@@ -875,6 +1041,13 @@ pub fn same(a: &Value, b: &Value) -> bool {
         (Value::Object(a), Value::Object(b)) => a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|x| same(v, x))),
         _ => a == b,
     }
+}
+
+/// app.yaml's text, read with the engine's loader, for tests elsewhere in
+/// the crate.
+#[cfg(test)]
+pub(crate) fn config_from_text_for_test(text: &str) -> AppConfig {
+    crate::isolate::config_from_text(text).unwrap()
 }
 
 #[cfg(test)]

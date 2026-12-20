@@ -453,6 +453,92 @@ listeners against a real server and, with wrangler, against the Worker.
 Anything room-shaped (a maximum, an owner, a lobby listing) belongs in a package on top:
 `channel-list` and `channel-members` give what it needs to know.
 
+### Actors: WebSockets with state
+
+An **actor** holds state for one key (a room, a match, a document) and gets its events one at a
+time: a WebSocket joining, a message, a socket leaving, its alarm, a note from another actor.
+Its rules are one pure function in main.ys, `actor(state event now)`, which gives back the new
+state and what to do. gay-server owns the sockets, the order of events, the timer and a log;
+YS only decides. `examples/server/chat-actors` is a chat room per key.
+
+```yaml
+# app.yaml
+actors:
+  room:                     # the kind's name
+    path: /room/:name       # a WebSocket to /room/tea joins the actor keyed "tea"
+    index: lobby            # /room/ itself joins "lobby" (none: refused)
+    handler: actor          # main.ys's function (the default)
+    limits: {sockets: 32, message-bytes: 2048, messages-per-sec: 10, burst: 20}
+    messages:               # each message type a socket may send, and its schema
+      say: {type: map, extra: false, keys: {type: string, text: {type: string, max: 500}}}
+```
+
+```yaml
+# main.ys
+defn actor(state event now):
+  cond:
+    event.type == "open":
+      =>: hash-map("state" assoc(or(state hash-map()) str(event.socket) "guest")
+                   "send" vector(hash-map("to" event.socket "text" "welcome")))
+    event.type == "message":
+      =>: hash-map("send" vector(hash-map("to" "others" "text" event.text)))
+    event.type == "close":
+      left =: dissoc(state str(event.socket))
+      =>: hash-map("state" when(seq(left) left))
+    else: nil
+```
+
+The event is `{"type" "actor" "key" "sockets" [ids open now] "log" {"entries" "bytes" "full"}}`
+and, by type:
+
+| type | also |
+| --- | --- |
+| `open` | `socket` (a number, from 1, never reused in the actor), `ip`, `query` (the URL's query as a map) |
+| `message` | `socket`, `text` (the frame as sent), and `data` (the message read and checked) when the kind has `messages:` |
+| `close` | `socket`, `code`: a name (`"normal"`, `"going-away"`, `"unsupported"`, `"no-status"`, `"abnormal"` when the connection just broke, `"policy"`, `"too-big"`, `"error"`) or the number for any other code |
+| `alarm` | the alarm set by an earlier reply went off |
+| `tell` | `from` `{"actor" "key"}`, `data` |
+
+`now` is the time in ms. The reply is a map (nil: do nothing), every key optional:
+
+| key | does |
+| --- | --- |
+| `state` | the actor's new state (left out: unchanged) |
+| `send` | `[{"to" 3 "text" ..}]` in order; `to` is a socket, a list of them, `"all"` or `"others"` (all but the event's socket); `json` in place of `text` sends a value as JSON; `"replay" n` sends the log's entries whose `at` is n or more, and those with no `at` |
+| `close` | sockets to close, `[3]` or `[{"socket" 3 "code" 4000 "reason" ".."}]`, after the sends; `code` is `"normal"` (the default), `"going-away"`, `"policy"`, `"error"` or an app's own number from 3000 to 4999 |
+| `alarm` | an `alarm` event in this many ms (replaces the one set before); nil: none |
+| `log` | entries to keep, `["text" {"at" 12 "text" ".."}]`, for replays (a game's inputs, a chat's lines) |
+| `log-reset` | true: empty the log first |
+| `tell` | `[{"key" "lobby" "data" ..}]`: a `tell` event for another actor (`"actor" kind` for another kind) |
+
+An actor starts with nil state on its first socket (or tell), and ends once its state is nil, it
+has no sockets and no alarm. Between events its state is kept as JSON, so a reload (a save in
+dev, SIGHUP) runs the next event on the new code with the same state. Events of one actor never
+run at once; different actors run on all the isolates. A reducer can't ask (no sql, fetch, ..),
+and an error in it is logged and changes nothing (a failed `open` closes that socket with `"error"`, 1011).
+
+Before the reducer sees a frame, gay-server checks it against the kind's `limits` and
+`messages:`. A frame over `message-bytes`, or faster than `messages-per-sec` (with `burst`) or
+`bytes-per-sec`, closes the socket (`"too-big"` 1009, `"policy"` 1008). With `messages:`, a frame is read as a map (YAML
+or JSON) whose `type` names its schema ([schema.md](schema.md)); one that doesn't fit is
+answered with `{"type": "error", "message": ".."}` and goes no further. Only text frames are
+taken; the server pings each socket every 30 s. `limits`, with their defaults (the relay's):
+
+```yaml
+limits:
+  message-bytes: 1048576
+  messages-per-sec: 1200
+  burst: 2400
+  bytes-per-sec: 4194304
+  sockets: 64       # per actor; more get a 503 before the WebSocket opens
+  per-ip: 32        # sockets from one address across the kind (0: no limit); then 429
+  actors: 1000      # of this kind alive at once; then 503
+  log-mb: 64        # past this the log is dropped and the event's log.full is true
+```
+
+`/metrics` counts `gay_server_actors` and `gay_server_actor_sockets`. Actors don't run on
+Cloudflare Workers yet (`build --target workers` refuses an app with them).
+
 ### Middleware
 
 Middleware is a function from a handler to a handler:
@@ -593,6 +679,7 @@ static: public        # a folder served as it is, before the routes
 static-cache: "public, max-age=0, must-revalidate"   # the static files' cache-control
 static-headers: {access-control-allow-origin: "*"}  # more headers on the static files
 workers: {name: my-api, d1: <database id>, r2: my-files, vars: {MODE: demo}, logs: true}  # build --target workers only (see "On Cloudflare Workers")
+actors: {room: {path: /room/:name, limits: {sockets: 32}, messages: {..}}}  # WebSockets with state (see "Actors")
 limits:
   cpu-ms: 100         # CPU time of one call into YS (a handler or an ask's function)
   memory-mb: 128      # memory one call into YS may allocate and keep
@@ -962,5 +1049,5 @@ leaderboard's 42 checks as a Worker too (`docs/leaderboard.md`).
 
 ## Not yet
 
-Request bodies arrive whole (up to `body-kb`, or `upload-mb` for uploads); only replies stream. WebSockets wait for
-issue #248.
+Request bodies arrive whole (up to `body-kb`, or `upload-mb` for uploads); only replies stream.
+WebSockets are only for actors (see "Actors"), and only natively for now.

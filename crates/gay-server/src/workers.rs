@@ -220,6 +220,9 @@ fn build_wasm() -> Result<PathBuf, String> {
 /// app.yaml `workers.vars`.
 pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> Result<(), String> {
     let app = App::read(dir)?;
+    if let Some((kind, _)) = app.config.actors.first() {
+        return Err(format!("app.yaml actors.{kind}: actors don't run on Workers yet (only `gay-server run`)"));
+    }
     // Fail here, not on the first request: the app must load.
     Isolate::load(&app)?;
     let migs: Vec<_> = migrations(dir, &app.config.requires)?.into_iter().map(|(name, sql)| json!([name, split_sql(&sql)])).collect();
