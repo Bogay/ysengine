@@ -1846,7 +1846,7 @@ def demo-d: vector(1 2)
         let files = site.render();
         let index = page(&files, "hex/index.html");
         assert!(index.contains("Built-in plugin <span class=\"mod\">hex</span>"));
-        assert!(index.contains("<th>version</th><td><code>1.0</code></td>"), "the manifest's facts");
+        assert!(index.contains("<th>version</th><td><code>1.1</code></td>"), "the manifest's facts");
         assert!(index.contains("requires: [hex]"));
         assert!(index.contains("<h2>README</h2>"));
         // The README's link to docs/plugins/hex.md goes to the guide page here.
