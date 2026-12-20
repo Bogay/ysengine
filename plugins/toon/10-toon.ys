@@ -163,3 +163,99 @@ defn toon-mesh(name opts=nil):
       get(whole "hide"): vector()
       (width && (width > 0)): vector(body line)
       else: vector(body)
+
+# ---- Inner lines: edges found after drawing ----
+# The outline above only shows where nothing is behind the mesh. Where a
+# sleeve ends over an arm, both are at about the same depth and its line
+# is hidden. toon-edges finds those lines in the drawn frame instead: the
+# meshes are drawn once more into the image toon-gbuf (each pixel's normal
+# and the look of the part it shows), and a post pass inks the pixels where
+# the depth jumps, the normal turns sharply, or the part's look changes.
+
+# What toon-gbuf holds: the normal's x and y (0..1) and the part's tag
+# (0: no tag or normal line where it meets other parts, such as eyes
+# painted on a face).
+defshader toon-gbuf(uv color):
+  n =: (world-normal * 0.5) + 0.5
+  =>: vec4(n.x n.y (tag / 64) 1)
+
+# The tag change, normal change and depth jump (a share of the depth)
+# between this pixel and its neighbours `reach` pixels away, each over its
+# cut, times its mix, inked.
+defshader-fn toon-tagged(a b):
+  =>: step(0.001 a) * step(0.001 b)
+
+defshader-fn toon-tag-step(a b):
+  =>: step(0.006 abs(a - b)) * toon-tagged(a b)
+
+defshader toon-edges(uv color):
+  ink =: param(vec3)
+  c =: sample(uv)
+  r =: max(1 floor(reach + 0.5))
+  dx =: vec2((r / size.x) 0)
+  dy =: vec2(0 (r / size.y))
+  g0 =: image("toon-gbuf" uv)
+  gl =: image("toon-gbuf" (uv - dx))
+  gr =: image("toon-gbuf" (uv + dx))
+  gu =: image("toon-gbuf" (uv - dy))
+  gd =: image("toon-gbuf" (uv + dy))
+  te =: max(max(toon-tag-step(gl.z gr.z) toon-tag-step(gu.z gd.z)) max(toon-tag-step(g0.z gr.z) toon-tag-step(g0.z gd.z)))
+  nv =: max((length(gl.xy - gr.xy) * toon-tagged(gl.z gr.z)) (length(gu.xy - gd.xy) * toon-tagged(gu.z gd.z)))
+  ne =: smoothstep(normals (normals + 0.1) nv)
+  d0 =: depth(uv)
+  dv =: max(abs(depth(uv - dx) - depth(uv + dx)) abs(depth(uv - dy) - depth(uv + dy))) / d0
+  de =: smoothstep(depths (depths * 2) dv)
+  on =: max(max(gl.a gr.a) max(gu.a gd.a))
+  e =: max(max((te * tags) (ne * step(0.001 normals))) (de * step(0.001 depths))) * on
+  =>: vec4(mix(c.rgb ink e) c.a)
+
+toon-edge-defaults =::
+  reach: 2
+  tags: 1
+  normals: 0.45
+  depths: 0.04
+
+# A look as a map ({"look" ...}), and the key its tag comes from.
+defn toon-impl-look-map(look):
+  =>: if(map?(look) look hash-map("look" if(keyword?(look) name(look) look)))
+
+defn toon-impl-edge-key(look):
+  m =: toon-impl-look-map(look)
+  =>: get(m "group" get(m "look" "toon"))
+
+# Every key one [name opts] uses: the whole mesh's and its parts'.
+defn toon-impl-edge-keys(nm-opts):
+  o =: second(nm-opts) || {}
+  =>: cons(toon-impl-edge-key(get(o "look" "toon")) map(toon-impl-edge-key vals(get(o "parts" {}))))
+
+# How a part is drawn into toon-gbuf: its tag, 0 for plain, hidden if hidden.
+defn toon-impl-gbuf-part(look tags):
+  m =: toon-impl-look-map(look)
+  =>: if((get(m "look") == "hide") hash-map("hide" true) hash-map("params" hash-map("tag" get(tags toon-impl-edge-key(m) 0))))
+
+defn toon-impl-gbuf(nm-opts tags):
+  o =: second(nm-opts) || {}
+  own =: select-keys(o ["pos" "rot" "scale" "matrix" "anim" "time" "loop" "morph"])
+  ps =: reduce-kv(fn([acc k v] assoc(acc k toon-impl-gbuf-part(v tags))) {} get(o "parts" {}))
+  whole =: toon-impl-gbuf-part(get(o "look" "toon") tags)
+  =>: merge(own hash-map("mesh" first(nm-opts) "unlit" true "shader" "toon-gbuf")
+            dissoc(whole "hide") when(seq(ps) hash-map("parts" ps)))
+
+# The commands that ink inner lines over meshes drawn with toon-mesh:
+# `camera` is the scene's camera3d command (its sky left out), `meshes` a
+# list of [name opts] as toon-mesh takes them. Each part's tag comes from
+# its look ("group" in a look map picks another), and parts drawn `plain`
+# (eyes and the like) make no lines where they meet others. opts: "ink",
+# "reach" (whole pixels each side: the line is about twice as wide), "tags" (0 or 1), "normals" (how sharp a turn
+# makes a line, 0 for none), "depths" (how big a jump, a share of the
+# depth; 0 for none). Put them after the meshes and before 2D on top.
+defn toon-edges(camera meshes opts=nil):
+  opts =: opts || {}
+  ks =: distinct(remove(\(_ == "plain") mapcat(toon-impl-edge-keys meshes)))
+  tags =: zipmap(ks map(inc range()))
+  bodies =: mapv(\(toon-impl-gbuf(_ tags)) meshes)
+  params =: merge(toon-edge-defaults hash-map("ink" get(toon-defaults "ink"))
+                  select-keys(opts ["ink" "reach" "tags" "normals" "depths"]))
+  =>: vector(
+    hash-map("group" vec(cons(dissoc(camera "sky" "fog") bodies)) "into" "toon-gbuf")
+    hash-map("post" "toon-edges" "params" params))

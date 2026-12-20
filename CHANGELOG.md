@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **toon: inner lines (`toon-edges`).** The outline leaves out lines inside a shape (a
+  sleeve over an arm). `toon-edges(camera meshes opts)` draws the meshes into an image of
+  normals and part tags and inks, in a post pass, where the depth jumps, the surface turns
+  sharply or two looks meet. Painted-on `plain` parts make no lines.
+
 - **Website shader gallery.** The site has a `/shaders/` page next to `/examples/` and `/apps/`:
   the `shader-*` examples of gay-engine-examples (its `tools/gallery.ys --kind shader --site`),
   one page each with the live shader and its sliders, the shader's code and where the technique
