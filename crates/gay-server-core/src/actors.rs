@@ -12,7 +12,7 @@
 //! - {to: 3, text: "hi"}      # to: a socket, a list of them, all, or others
 //! - {to: all, json: {a: 1}}  # json: sent as its JSON text
 //! - {to: 3, replay: 120}     # the log's entries at 120 or later, and those with no `at`
-//! close: [3, {socket: 4, code: 4000, reason: "full"}]
+//! close: [3, {socket: 4, code: 4000, reason: "full"}]   # code: normal, going-away, policy, error or 3000-4999
 //! alarm: 30000               # an alarm event in 30 s (nil: no alarm; left out: unchanged)
 //! log: ["text", {at: 12, text: "..."}]   # append to the actor's log
 //! log-reset: true            # empty the log first
@@ -26,26 +26,79 @@
 use crate::config::{ActorConfig, ActorLimits};
 use serde_json::{Map, Value as Json};
 
-/// WebSocket close codes (RFC 6455 section 7.4), named once for the host
-/// and for the codes a reply's `close` may use.
-pub mod code {
-    pub const NORMAL: u16 = 1000;
-    pub const GOING_AWAY: u16 = 1001;
+/// A WebSocket close code (RFC 6455 section 7.4). YS sees and writes the
+/// named ones as names (`"policy"`) and an app's own as its number (3000
+/// to 4999); only the host turns them into numbers on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseCode {
+    Normal,
+    GoingAway,
+    /// A frame of a kind the server doesn't take (binary).
+    Unsupported,
     /// The peer's close frame had no code.
-    pub const NO_STATUS: u16 = 1005;
+    NoStatus,
     /// The connection ended with no close frame.
-    pub const ABNORMAL: u16 = 1006;
-    pub const POLICY: u16 = 1008;
-    pub const TOO_BIG: u16 = 1009;
-    pub const ERROR: u16 = 1011;
-    /// The range RFC 6455 leaves to applications.
-    pub const APP: std::ops::RangeInclusive<u16> = 3000..=4999;
+    Abnormal,
+    Policy,
+    TooBig,
+    Error,
+    /// An app's own code, 3000 to 4999.
+    App(u16),
+    /// Any other code a peer sent.
+    Other(u16),
+}
 
-    /// Whether an actor's `close` may send this code: the meanings an app
-    /// can claim (normal, going away, policy, error) or an app code. The
-    /// others are the protocol's own or never sent.
-    pub fn sendable(c: u16) -> bool {
-        matches!(c, NORMAL | GOING_AWAY | POLICY | ERROR) || APP.contains(&c)
+const NAMES: [(CloseCode, &str, u16); 8] = [
+    (CloseCode::Normal, "normal", 1000),
+    (CloseCode::GoingAway, "going-away", 1001),
+    (CloseCode::Unsupported, "unsupported", 1003),
+    (CloseCode::NoStatus, "no-status", 1005),
+    (CloseCode::Abnormal, "abnormal", 1006),
+    (CloseCode::Policy, "policy", 1008),
+    (CloseCode::TooBig, "too-big", 1009),
+    (CloseCode::Error, "error", 1011),
+];
+
+/// The names a reply's `close` may use; the others are only the host's.
+const SENDABLE: [CloseCode; 4] = [CloseCode::Normal, CloseCode::GoingAway, CloseCode::Policy, CloseCode::Error];
+
+impl CloseCode {
+    /// The number on the wire.
+    pub fn number(self) -> u16 {
+        match self {
+            CloseCode::App(n) | CloseCode::Other(n) => n,
+            c => NAMES.iter().find(|(k, ..)| *k == c).map(|(.., n)| *n).unwrap_or(1011),
+        }
+    }
+
+    /// A code read off the wire.
+    pub fn from_number(n: u16) -> CloseCode {
+        match NAMES.iter().find(|(.., k)| *k == n) {
+            Some((c, ..)) => *c,
+            None if (3000..=4999).contains(&n) => CloseCode::App(n),
+            None => CloseCode::Other(n),
+        }
+    }
+
+    /// As a close event shows it: the name, or the number.
+    pub fn to_json(self) -> Json {
+        match NAMES.iter().find(|(k, ..)| *k == self) {
+            Some((_, name, _)) => Json::from(*name),
+            None => Json::from(self.number()),
+        }
+    }
+
+    /// A reply's `close` code: a name an app may send, or 3000 to 4999.
+    fn read(v: &Json) -> Result<CloseCode, String> {
+        let named = NAMES.iter().find(|(c, name, _)| SENDABLE.contains(c) && v.as_str() == Some(*name));
+        match (named, v.as_u64()) {
+            (Some((c, ..)), _) => Ok(*c),
+            (None, Some(n @ 3000..=4999)) => Ok(CloseCode::App(n as u16)),
+            _ => {
+                let names: Vec<_> = NAMES.iter().filter(|(c, ..)| SENDABLE.contains(c)).map(|(_, name, _)| *name).collect();
+                Err(format!("actor: close's code is {} or a number from 3000 to 4999, not {v}", names.join(", ")))
+            }
+        }
     }
 }
 
@@ -76,7 +129,7 @@ pub struct Send {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Close {
     pub socket: u64,
-    pub code: u16,
+    pub code: CloseCode,
     pub reason: String,
 }
 
@@ -179,21 +232,8 @@ fn close(v: &Json) -> Result<Close, String> {
         Json::Object(m) => {
             let socket = socket(m.get("socket").unwrap_or(&Json::Null), "actor: close's socket")?;
             let code = match m.get("code") {
-                None | Some(Json::Null) => code::NORMAL,
-                Some(c) => match c.as_u64().and_then(|c| u16::try_from(c).ok()) {
-                    Some(c) if code::sendable(c) => c,
-                    _ => {
-                        return Err(format!(
-                            "actor: close's code is {}, {}, {}, {} or {} to {}, not {c}",
-                            code::NORMAL,
-                            code::GOING_AWAY,
-                            code::POLICY,
-                            code::ERROR,
-                            code::APP.start(),
-                            code::APP.end()
-                        ))
-                    }
-                },
+                None | Some(Json::Null) => CloseCode::Normal,
+                Some(c) => CloseCode::read(c)?,
             };
             let reason = m.get("reason").map(text).unwrap_or_default();
             // A close frame's reason is at most 123 bytes.
@@ -203,7 +243,7 @@ fn close(v: &Json) -> Result<Close, String> {
             }
             Ok(Close { socket, code, reason: reason[..cut].to_string() })
         }
-        n => Ok(Close { socket: socket(n, "actor: close")?, code: code::NORMAL, reason: String::new() }),
+        n => Ok(Close { socket: socket(n, "actor: close")?, code: CloseCode::Normal, reason: String::new() }),
     }
 }
 
@@ -356,7 +396,7 @@ pub enum Frame {
     /// "message": ..}`) and keep it open.
     Refuse(String),
     /// Close the socket with this code and reason.
-    Close(u16, String),
+    Close(CloseCode, String),
 }
 
 /// The `{"type" "error" "message" ..}` frame a refused message gets.
@@ -368,10 +408,10 @@ pub fn error_frame(message: &str) -> String {
 pub fn check_frame(a: &ActorConfig, rate: &mut Rate, now: u64, text: &str) -> Frame {
     let l = &a.limits;
     if text.len() > l.message_bytes {
-        return Frame::Close(code::TOO_BIG, format!("a message over {} bytes", l.message_bytes));
+        return Frame::Close(CloseCode::TooBig, format!("a message over {} bytes", l.message_bytes));
     }
     if !rate.take(l, now, text.len()) {
-        return Frame::Close(code::POLICY, "too many messages".into());
+        return Frame::Close(CloseCode::Policy, "too many messages".into());
     }
     if a.messages.is_empty() {
         return Frame::Pass(None);
@@ -414,7 +454,12 @@ mod tests {
         assert_eq!(r.send[0], Send { to: To::Sockets(vec![3]), what: What::Text("hi".into()) });
         assert_eq!(r.send[1], Send { to: To::Others, what: What::Text("{\"a\":1}".into()) });
         assert_eq!(r.send[2], Send { to: To::Sockets(vec![1, 2]), what: What::Replay(5) });
-        assert_eq!(r.close[1], Close { socket: 5, code: 4000, reason: "full".into() });
+        assert_eq!(r.close[1], Close { socket: 5, code: CloseCode::App(4000), reason: "full".into() });
+        let p = reply(&json!({"close": [{"socket": 1, "code": "policy"}]})).unwrap();
+        assert_eq!(p.close[0].code.number(), 1008);
+        assert_eq!(CloseCode::from_number(1006).to_json(), json!("abnormal"));
+        assert_eq!(CloseCode::from_number(4001).to_json(), json!(4001));
+        assert_eq!(CloseCode::from_number(1002), CloseCode::Other(1002));
         assert_eq!(r.alarm, Alarm::In(30000));
         assert_eq!(r.log, vec![Entry { at: None, text: "note".into() }, Entry { at: Some(2), text: "x".into() }]);
         assert_eq!(r.tell, vec![Tell { actor: None, key: "lobby".into(), data: json!([1]) }]);
@@ -426,7 +471,7 @@ mod tests {
 
     #[test]
     fn refuses_bad_replies() {
-        for bad in [json!(3), json!({"sent": []}), json!({"send": [{"to": "me", "text": "x"}]}), json!({"send": [{"to": 1}]}), json!({"close": [{"socket": 1, "code": 1006}]}), json!({"alarm": -1}), json!({"tell": {"data": 1}})] {
+        for bad in [json!(3), json!({"sent": []}), json!({"send": [{"to": "me", "text": "x"}]}), json!({"send": [{"to": 1}]}), json!({"close": [{"socket": 1, "code": 1006}]}), json!({"close": [{"socket": 1, "code": "abnormal"}]}), json!({"alarm": -1}), json!({"tell": {"data": 1}})] {
             assert!(reply(&bad).is_err(), "{bad}");
         }
     }
@@ -442,9 +487,9 @@ mod tests {
         assert!(matches!(check_frame(a, &mut r, 0, r#"{"type": "say", "text": "far too long"}"#), Frame::Refuse(e) if e.contains("text: wants at most 10")));
         assert!(matches!(check_frame(a, &mut r, 0, r#"{"type": "shout"}"#), Frame::Refuse(e) if e.contains("no message type")));
         // Three at once was the burst; a fourth is too fast, half a second later one more fits.
-        assert!(matches!(check_frame(a, &mut r, 0, "{}"), Frame::Close(1008, _)));
+        assert!(matches!(check_frame(a, &mut r, 0, "{}"), Frame::Close(CloseCode::Policy, _)));
         assert!(matches!(check_frame(a, &mut r, 500, "{\"type\": \"say\"}"), Frame::Refuse(e) if e.contains("text: is missing")));
-        assert!(matches!(check_frame(a, &mut r, 10_000, &"x".repeat(65)), Frame::Close(1009, _)));
+        assert!(matches!(check_frame(a, &mut r, 10_000, &"x".repeat(65)), Frame::Close(CloseCode::TooBig, _)));
     }
 
     #[test]

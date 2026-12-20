@@ -495,7 +495,7 @@ and, by type:
 | --- | --- |
 | `open` | `socket` (a number, from 1, never reused in the actor), `ip`, `query` (the URL's query as a map) |
 | `message` | `socket`, `text` (the frame as sent), and `data` (the message read and checked) when the kind has `messages:` |
-| `close` | `socket`, `code` (the close code; 1006 when the connection just broke) |
+| `close` | `socket`, `code`: a name (`"normal"`, `"going-away"`, `"unsupported"`, `"no-status"`, `"abnormal"` when the connection just broke, `"policy"`, `"too-big"`, `"error"`) or the number for any other code |
 | `alarm` | the alarm set by an earlier reply went off |
 | `tell` | `from` `{"actor" "key"}`, `data` |
 
@@ -505,7 +505,7 @@ and, by type:
 | --- | --- |
 | `state` | the actor's new state (left out: unchanged) |
 | `send` | `[{"to" 3 "text" ..}]` in order; `to` is a socket, a list of them, `"all"` or `"others"` (all but the event's socket); `json` in place of `text` sends a value as JSON; `"replay" n` sends the log's entries whose `at` is n or more, and those with no `at` |
-| `close` | sockets to close, `[3]` or `[{"socket" 3 "code" 4000 "reason" ".."}]`, after the sends |
+| `close` | sockets to close, `[3]` or `[{"socket" 3 "code" 4000 "reason" ".."}]`, after the sends; `code` is `"normal"` (the default), `"going-away"`, `"policy"`, `"error"` or an app's own number from 3000 to 4999 |
 | `alarm` | an `alarm` event in this many ms (replaces the one set before); nil: none |
 | `log` | entries to keep, `["text" {"at" 12 "text" ".."}]`, for replays (a game's inputs, a chat's lines) |
 | `log-reset` | true: empty the log first |
@@ -515,11 +515,11 @@ An actor starts with nil state on its first socket (or tell), and ends once its 
 has no sockets and no alarm. Between events its state is kept as JSON, so a reload (a save in
 dev, SIGHUP) runs the next event on the new code with the same state. Events of one actor never
 run at once; different actors run on all the isolates. A reducer can't ask (no sql, fetch, ..),
-and an error in it is logged and changes nothing (a failed `open` closes that socket with 1011).
+and an error in it is logged and changes nothing (a failed `open` closes that socket with `"error"`, 1011).
 
 Before the reducer sees a frame, gay-server checks it against the kind's `limits` and
 `messages:`. A frame over `message-bytes`, or faster than `messages-per-sec` (with `burst`) or
-`bytes-per-sec`, closes the socket (1009, 1008). With `messages:`, a frame is read as a map (YAML
+`bytes-per-sec`, closes the socket (`"too-big"` 1009, `"policy"` 1008). With `messages:`, a frame is read as a map (YAML
 or JSON) whose `type` names its schema ([schema.md](schema.md)); one that doesn't fit is
 answered with `{"type": "error", "message": ".."}` and goes no further. Only text frames are
 taken; the server pings each socket every 30 s. `limits`, with their defaults (the relay's):
