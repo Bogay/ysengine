@@ -653,22 +653,23 @@ mod mesh_verts_tests {
     }
 }
 
-/// A relay message: one YAML document (so JSON works too) holding a map.
-/// Whole-number floats become integers, as they are in JavaScript, so every
-/// machine hands YS exactly the same input (crates/gay-formats/src/relay.rs `canon`).
+/// A relay message: one KYAML map (crates/gay-formats/src/kyaml.rs: strict
+/// flow-style YAML, so JSON works too). Whole-number floats become integers,
+/// as they are in JavaScript, so every machine hands YS exactly the same input
+/// (crates/gay-formats/src/relay.rs `canon`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NetMessage(pub Value);
 
 /// Why a relay message could not be read.
 #[derive(Debug)]
 pub enum NetMessageError {
-    Yaml(serde_yaml_ng::Error),
+    Kyaml(crate::kyaml::Error),
     NotAMap,
 }
 
 impl NetMessage {
     pub fn decode(text: &str) -> Result<NetMessage, NetMessageError> {
-        let v: Value = serde_yaml_ng::from_str(text).map_err(NetMessageError::Yaml)?;
+        let v = crate::kyaml::read(text).map_err(NetMessageError::Kyaml)?;
         if !v.is_object() {
             return Err(NetMessageError::NotAMap);
         }
@@ -681,7 +682,7 @@ impl Fuzzable for NetMessage {
     type Input<'a> = &'a str;
     fn parse(text: &str) -> Result<NetMessage, LoadError> {
         NetMessage::decode(text).map_err(|e| match e {
-            NetMessageError::Yaml(e) => LoadError(format!("bad YAML message: {e}")),
+            NetMessageError::Kyaml(e) => LoadError(format!("bad message: {e}")),
             NetMessageError::NotAMap => LoadError("a message must be a map".into()),
         })
     }

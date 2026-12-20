@@ -519,8 +519,8 @@ and an error in it is logged and changes nothing (a failed `open` closes that so
 
 Before the reducer sees a frame, gay-server checks it against the kind's `limits` and
 `messages:`. A frame over `message-bytes`, or faster than `messages-per-sec` (with `burst`) or
-`bytes-per-sec`, closes the socket (`"too-big"` 1009, `"policy"` 1008). With `messages:`, a frame is read as a map (YAML
-or JSON) whose `type` names its schema ([schema.md](schema.md)); one that doesn't fit is
+`bytes-per-sec`, closes the socket (`"too-big"` 1009, `"policy"` 1008). With `messages:`, a frame is read as a map (KYAML,
+the multiplayer wire's strict flow-style YAML, so JSON too: [multiplayer.md](multiplayer.md#messages)) whose `type` names its schema ([schema.md](schema.md)); one that doesn't fit is
 answered with `{"type": "error", "message": ".."}` and goes no further. Only text frames are
 taken; the server pings each socket every 30 s. `limits`, with their defaults (the relay's):
 

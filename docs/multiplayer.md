@@ -502,10 +502,24 @@ gay run examples/games/pong --net ws://localhost:7878/pong-1 --watch
 
 ## Messages
 
-Each WebSocket text frame holds one YAML document. YAML is a superset of JSON, so
-a client that sends JSON works too. The desktop engine and the browser both use
-`serde_yaml_ng`, through the same code (`crates/gay-formats/src/wire.rs`; the browser compiles it
-into its wasm module), as do the relays.
+Each WebSocket text frame holds one message: a KYAML map, the strict flow-style
+subset of YAML (protocol version 2; version 1 took any YAML). On the wire a message
+is one line such as `{type: "input", tick: 120, input: {keys: {up: true}}}`:
+
+- maps `{..}` and lists `[..]` only, never block style; a trailing comma, line
+  breaks between items and `#` comments are fine
+- strings in double quotes with JSON's escapes; no unquoted or single-quoted ones
+- a key is a string in double quotes or a bare name (`[A-Za-z_][A-Za-z0-9_-]*`,
+  but not true, false or null), followed by `: `
+- numbers as JSON writes them, `true`, `false`, `null`
+- no anchors, aliases, tags, document markers (`---`), or more than one document
+
+Every JSON text is KYAML, so a client that sends JSON works too, and any YAML
+library reads what the relay sends. The desktop engine, the browser and the relays
+all read and write it with the same code (`crates/gay-formats/src/wire.rs` and
+`kyaml.rs`; the browser compiles them into its wasm module), and a message that
+isn't KYAML is refused. Below, each message's fields are shown as YAML for reading,
+one message per `---`:
 
 ```yaml
 # client -> relay
@@ -514,7 +528,7 @@ room: pong-1
 players: 2             # used by the first player in the room
 delay: 4
 game: YS Pong          # config().title; all players in a room must match
-version: 1             # protocol version
+version: 2             # protocol version
 runtime: ysc 0.1.0     # the YS runtime: "ysc <version>" ("libys" from 0.1 and 0.2
                        # clients; left out means libys). Everyone in a room must match.
 token: secret          # only for relays started with --token
@@ -625,7 +639,7 @@ name). It answers each `list` with `rooms`, and stays open for the next one:
 # client -> relay
 type: list
 game: YS Pong          # only this game's rooms ("" or none: every game's)
-version: 1
+version: 2
 token: secret          # only for relays started with --token
 login: eyJhbGciOi...   # only for relays with accounts
 packs: 3e684cd5f77a5727 # only from a game with packages, as in hello: rooms that
@@ -645,7 +659,7 @@ account: {id: test:ann, name: Ann}   # with accounts: who asked
 
 On a relay with accounts, a listed room also has `names`: the names of the
 players waiting in it. A relay without accounts sends none of `account`,
-`accounts` or `names`, exactly as before, so the protocol version stays 1.
+`accounts` or `names`; accounts didn't change the protocol version.
 
 The relay pings players waiting in a room every 15 seconds, so a long wait in the
 lobby does not look like a player who went away. All of this is new and optional:
@@ -666,7 +680,7 @@ key: 5c1d...
 type: attached         # relay -> client (or an error, and the session closes)
 ```
 
-From then on each input also goes out as one datagram (one YAML document)
+From then on each input also goes out as one datagram (one KYAML map)
 that repeats the last inputs, newest first, as many as fit (at most 8, in
 about 1,150 bytes). Only the newest is whole; each older one holds just the
 top-level fields that differ from the one after it (`changed`), or nothing

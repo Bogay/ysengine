@@ -26,13 +26,17 @@ const m = await import(new URL('gay_engine_web.js', pkg).href);
 await m.default({ module_or_path: await readFile(new URL('gay_engine_web_bg.wasm', pkg)) });
 await net.ready(m);
 
-// Messages: YAML out, YAML or JSON in, canonical.
+let threw = false;
+// Messages: KYAML out, KYAML or JSON in, canonical.
 const msg = { type: 'input', tick: 3, input: { mouse: { y: 0.5, x: 12 }, keys: { up: true } } };
 const text = net.encode(msg);
-check('messages are YAML', text.includes('type: input'));
+check('messages are KYAML', text.startsWith('{') && text.includes('type: "input"') && !text.includes('\n'));
 check('and read back', same(net.decode(text), { input: { keys: { up: true }, mouse: { x: 12, y: 0.5 } }, tick: 3, type: 'input' }));
-check('JSON is YAML too', net.decode('{"type": "leave", "player": 1}').player === 1);
-let threw = false;
+threw = false;
+try { net.decode('type: input'); } catch { threw = true; }
+check('block YAML is refused', threw);
+check('JSON is KYAML too', net.decode('{"type": "leave", "player": 1}').player === 1);
+threw = false;
 try { net.decode('- not a map'); } catch { threw = true; }
 check('a message is a map', threw);
 check('floats survive the trip', net.decode(net.encode({ x: 0.1 + 0.2 })).x === 0.1 + 0.2);

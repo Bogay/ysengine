@@ -5,7 +5,7 @@
 //! threads with tungstenite, and the Cloudflare Worker in `relay/cloudflare`
 //! runs it in a Durable Object. Keeping the
 //! rules here keeps the two relays speaking exactly the same protocol, so it
-//! only depends on serde_json and serde_yaml_ng (both build for wasm32).
+//! only depends on serde_json (it builds for wasm32).
 //!
 //! The messages themselves are listed at the top of crates/gay/src/network/net.rs.
 //!
@@ -1649,14 +1649,14 @@ mod tests {
 
     #[test]
     fn only_player_messages_are_forwarded() {
-        let out = forward("{type: input, tick: 3, player: 9, input: {x: 1.0}}", 1).unwrap();
+        let out = forward(r#"{type: "input", tick: 3, player: 9, input: {x: 1.0}}"#, 1).unwrap();
         assert_eq!(out.input_tick, Some(3));
         assert_eq!(decode(&out.text).unwrap(), json!({"type": "input", "tick": 3, "player": 1, "input": {"x": 1}}));
-        let out = forward("{type: hash, tick: 60, hash: 2113240371}", 0).unwrap();
+        let out = forward(r#"{type: "hash", tick: 60, hash: 2113240371}"#, 0).unwrap();
         assert_eq!(out.input_tick, None);
         assert_eq!(decode(&out.text).unwrap(), json!({"type": "hash", "tick": 60, "hash": 2113240371u64, "player": 0}));
-        assert!(forward("{type: state, tick: 60, state: {a: 1}}", 0).is_some());
-        assert_eq!(forward("{type: hello}", 1), None);
+        assert!(forward(r#"{type: "state", tick: 60, state: {a: 1}}"#, 0).is_some());
+        assert_eq!(forward(r#"{type: "hello"}"#, 1), None);
         assert_eq!(forward("not: [yaml", 1), None);
     }
 

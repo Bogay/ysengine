@@ -56,8 +56,8 @@ fn sockets_join_an_actor_by_key_and_talk() {
     let hi = json(&next(&mut b));
     // Same actor: its state counted the first socket.
     assert_eq!((hi["you"].as_u64(), hi["joined"].as_u64()), (Some(2), Some(2)));
-    say(&mut a, r#"{type: say, text: "hello"}"#);
-    assert_eq!(next(&mut b), r#"{type: say, text: "hello"}"#);
+    say(&mut a, r#"{type: "say", text: "hello"}"#);
+    assert_eq!(next(&mut b), r#"{type: "say", text: "hello"}"#);
     // Another key is another actor.
     let mut c = connect(&s, "/c/r2").unwrap();
     assert_eq!(json(&next(&mut c))["joined"].as_u64(), Some(1));

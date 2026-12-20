@@ -1,6 +1,6 @@
 // Online multiplayer in the browser. The protocol is the desktop's own:
 // crates/gay-formats/src/netcode.rs (lockstep, rollback, the desync check, messages, rejoin
-// secrets, datagram packing) and crates/gay-formats/src/wire.rs (YAML messages), compiled
+// secrets, datagram packing) and crates/gay-formats/src/wire.rs (KYAML messages), compiled
 // into the engine's wasm module (web/engine/src/net.rs). This file only does
 // the browser's IO: the WebSocket, WebTransport datagrams (when the relay
 // offers them; see crates/gay/src/network/wt.rs) and localStorage. See crates/gay/src/network/net.rs for the
@@ -39,10 +39,10 @@ export async function ready(module = null) {
 const json = (v) => JSON.stringify(v);
 const parse = (text) => (text == null ? null : JSON.parse(text));
 
-/** A message as one YAML document. */
+/** A message as one KYAML map (wire.rs, kyaml.rs). */
 export const encode = (v) => wasm.netEncode(json(v));
 
-/** Parse a message (YAML, so JSON works too), canonical: keys sorted, as
+/** Parse a message (KYAML, so JSON works too), canonical: keys sorted, as
  *  the desktop engine's maps are. Throws on anything but a map. */
 export const decode = (text) => JSON.parse(wasm.netDecode(text));
 

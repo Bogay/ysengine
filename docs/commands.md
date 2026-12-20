@@ -69,7 +69,7 @@ gay run examples/games/pong --relay ws://localhost:7878     # or pick a room in 
 Every machine runs the same game on the same inputs (lockstep): `update` gets
 `input.players`, every player's input in player order, and `init` gets `env.net`
 (`{"me" 0 "players" 2}`). The relay only forwards inputs; it never runs a game.
-Messages are YAML documents. Native and browser players can share a room.
+Messages are KYAML maps (strict flow-style YAML; JSON works too, see multiplayer.md). Native and browser players can share a room.
 The [net](prelude/net.md) prelude module reads it all, and the same game
 still runs alone. With `--relay` (or `relay:` in `config()`), the game starts in
 the relay's lobby instead: the [lobby](prelude/lobby.md) prelude module has a

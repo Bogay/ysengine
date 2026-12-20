@@ -7,8 +7,9 @@
 //! Nothing is ever rolled back, so a tick runs exactly once (ticks cost
 //! milliseconds in YS, too much to re-run several of them every frame).
 //!
-//! Messages are YAML documents, one per WebSocket text frame (YAML is a
-//! superset of JSON, so a JSON message is accepted as well):
+//! Messages are KYAML maps, one per WebSocket text frame (strict flow-style
+//! YAML, crates/gay-formats/src/kyaml.rs: `{type: "input", tick: 120, ..}`;
+//! JSON is KYAML too). Below, each message's fields are shown as YAML:
 //!
 //! ```yaml
 //! # client -> relay
@@ -17,7 +18,7 @@
 //! players: 2
 //! delay: 4
 //! game: YS Pong        # every client in a room must run the same game
-//! version: 1
+//! version: 2
 //! token: secret        # only when the relay runs with --token
 //! login: eyJhbGci...   # a login token, only on a relay with accounts
 //! meta: {name: Ann}    # optional: what the player says about themselves
@@ -91,7 +92,7 @@
 //! ```yaml
 //! type: list           # client -> relay
 //! game: YS Pong        # this game's rooms only
-//! version: 1
+//! version: 2
 //! ---
 //! type: rooms          # relay -> client
 //! rooms: [{room: pong-1, game: YS Pong, players: 2, seated: 1, delay: 4, locked: false}]
@@ -2399,7 +2400,7 @@ mod tests {
         let flood = raw_until_error(&url("flood"), |ws| {
             ws.send(Message::text(encode(&hello("flood", "Test", 2, 3, &url("flood"))))).unwrap();
             for t in 0..(relay::MESSAGE_BURST as u64 + 1000) {
-                if ws.send(Message::text(format!("{{type: input, tick: {t}, input: {{}}}}"))).is_err() {
+                if ws.send(Message::text(format!("{{type: \"input\", tick: {t}, input: {{}}}}"))).is_err() {
                     break;
                 }
             }

@@ -152,8 +152,8 @@ async function checks(base) {
   check('a message outside its schema is refused', json(await b.next()).type, 'error');
   b.send({ type: 'nope' });
   check('an unknown type is refused', json(await b.next()).type, 'error');
-  b.send('{type: say, text: "yaml"}');
-  check('the socket stays, YAML is read', json(await a.next()), '{type: say, text: "yaml"}');
+  b.send('{type: "say", text: "yaml"}');
+  check('the socket stays, KYAML is read', json(await a.next()), '{type: "say", text: "yaml"}');
   b.send({ type: 'replay', from: 2 });
   // Each open logged one (at 1), two (at 2) and note (no at).
   check('replay from 2', [await b.next(), await b.next(), await b.next(), await b.next()], ['two', 'note', 'two', 'note']);
