@@ -127,9 +127,10 @@ engine`, to build only that), installing
 the wasm32 target and the matching `wasm-bindgen-cli` when they are missing. The
 first run takes a few minutes; later runs only rebuild what changed.
 
-`web/play.html?remote=ws://PC:7781/?token=...#game` (or a bundle's `index.html` with
-`?remote=`) links the game to an editor for [remote debugging](#remote-debugging), as `gay
-run --remote` does; the editor serves such a page itself for phones.
+`web/play.html?remote=ws://PC:7781/?token=...#game` links the game to an editor for
+[remote debugging](#remote-debugging), as `gay run --remote` does; the editor serves such a
+page itself for phones. A web bundle leaves the link out, so a published game's page can't be
+linked.
 
 Open the pages through `serve.py` or another web server, not as `file://`. See
 [web/README.md](../web/README.md) for the studio and how the pages work.
