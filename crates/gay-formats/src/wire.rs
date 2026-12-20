@@ -1,40 +1,42 @@
-//! The multiplayer wire format: one YAML document per message, the protocol
+//! The multiplayer wire format: one KYAML map per message (strict flow-style
+//! YAML, crates/gay-formats/src/kyaml.rs; JSON is KYAML too), the protocol
 //! version, and how a URL path names a room. Everything that speaks the
 //! protocol uses this file: the relays (crates/gay-formats/src/relay.rs, so also the
 //! Cloudflare Worker), the engine's client (crates/gay-formats/src/netcode.rs, crates/gay/src/network/net.rs) and
-//! the browser's (web/engine). It only depends on serde_json, serde_yaml_ng
-//! and the loader, so it builds for wasm32.
+//! the browser's (web/engine). It only depends on serde_json and the loader,
+//! so it builds for wasm32.
 //!
 //! The messages themselves are listed at the top of crates/gay/src/network/net.rs.
 
 use serde_json::Value;
 
 /// The protocol version in `hello`; the relay refuses other versions.
-pub const VERSION: u64 = 1;
+/// 2: messages are KYAML (1 was any YAML).
+pub const VERSION: u64 = 2;
 /// Ticks of input delay when the command line does not choose.
 pub const DEFAULT_DELAY: u64 = 4;
 
-/// A message as one YAML document.
+/// A message as KYAML on one line: `{type: "input", tick: 3, input: {..}}`.
 pub fn encode(v: &Value) -> String {
-    serde_yaml_ng::to_string(v).unwrap_or_else(|_| v.to_string())
+    crate::kyaml::write(v)
 }
 
 /// Why a message could not be read.
 #[derive(Debug, thiserror::Error)]
 pub enum DecodeError {
-    #[error("bad YAML message: {0}")]
-    Yaml(#[from] serde_yaml_ng::Error),
+    #[error("bad message: {0}")]
+    Kyaml(#[from] crate::kyaml::Error),
     #[error("a message must be a map")]
     NotAMap,
 }
 
-/// Parse a message (YAML, so JSON works too). Whole-number floats become
+/// Parse a message (KYAML, so JSON works too). Whole-number floats become
 /// integers (see `canon`). The parsing itself is crates/gay-formats/src/load.rs's
 /// [`NetMessage`](crate::load::NetMessage), so it is fuzzed.
 pub fn decode(text: &str) -> Result<Value, DecodeError> {
     match crate::load::NetMessage::decode(text) {
         Ok(m) => Ok(m.0),
-        Err(crate::load::NetMessageError::Yaml(e)) => Err(DecodeError::Yaml(e)),
+        Err(crate::load::NetMessageError::Kyaml(e)) => Err(DecodeError::Kyaml(e)),
         Err(crate::load::NetMessageError::NotAMap) => Err(DecodeError::NotAMap),
     }
 }

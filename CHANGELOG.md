@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Breaking: multiplayer messages are KYAML (protocol version 2).** Each message is one KYAML
+  map, the strict flow-style subset of YAML (`{type: "input", tick: 3, input: {..}}`): double-quoted
+  strings, bare or quoted keys, JSON numbers, no block style, anchors, aliases, tags or `---`. JSON
+  is KYAML, so JSON clients still work; block-style YAML messages are refused. The reader is
+  `crates/gay-formats/src/kyaml.rs` (through `NetMessage`, fuzzed). Engines and relays must be
+  updated together: a version 1 client gets "version" refused. `actors.<kind>.messages:` frames
+  are read the same way. tests/net/rollback-vectors.yaml is KYAML now.
 - **Actors on Cloudflare Workers.** `gay-server build --target workers` now builds apps with
   `actors:`: each actor is a Durable Object (`ACTORS`, class `Actor`) that holds its sockets with the
   hibernation API and keeps its state, log and alarm in storage; frames and replies are checked by

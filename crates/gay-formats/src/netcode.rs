@@ -1229,10 +1229,11 @@ mod tests {
     }
 
     #[test]
-    fn messages_are_yaml_and_json_is_accepted() {
+    fn messages_are_kyaml_and_json_is_accepted() {
         let m = json!({"type": "input", "tick": 3, "input": {"keys": {"up": true}, "mouse": {"x": 12.0, "y": 0.5}}});
         let text = encode(&m);
-        assert!(text.contains("type: input"), "not block YAML: {text}");
+        assert!(text.contains("type: \"input\"") && text.starts_with('{') && !text.contains('\n'), "not KYAML: {text}");
+        assert!(decode("type: input\ntick: 3").is_err(), "block YAML is version 1");
         let back = decode(&text).unwrap();
         assert_eq!(back["input"]["mouse"]["x"], json!(12), "whole floats become integers");
         assert_eq!(back["input"]["mouse"]["y"], json!(0.5));

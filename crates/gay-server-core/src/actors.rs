@@ -479,7 +479,7 @@ pub fn check_frame(a: &ActorConfig, rate: &mut Rate, now: u64, text: &str) -> Fr
     }
     let data = match gay_formats::load::NetMessage::decode(text) {
         Ok(m) => m.0,
-        Err(gay_formats::load::NetMessageError::Yaml(e)) => return Frame::Refuse(format!("a message that doesn't read: {e}")),
+        Err(gay_formats::load::NetMessageError::Kyaml(e)) => return Frame::Refuse(format!("a message that doesn't read: {e}")),
         Err(gay_formats::load::NetMessageError::NotAMap) => return Frame::Refuse("a message is a map with a type".into()),
     };
     let Some(t) = data.get("type").and_then(Json::as_str) else {
