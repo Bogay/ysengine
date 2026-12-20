@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The pull request's head commit, not the merge commit GitHub makes for the check.
           ref: ${{ github.event.pull_request.head.sha }}
@@ -82,7 +82,7 @@ jobs:
         # target/ grows past the runner's free disk with xtask check --full.
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # xtask check compares with origin/main to pick the games to test
           persist-credentials: false
@@ -102,7 +102,7 @@ jobs:
           rustup target add wasm32-unknown-unknown
 
       - name: Restore the cargo cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -163,7 +163,7 @@ jobs:
 
       - name: Keep xtask check's logs
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: check-logs
           path: |
@@ -175,7 +175,7 @@ jobs:
       - name: Save the cargo cache
         # Only from main, so pull requests share one cache instead of filling the 10 GB with copies.
         if: ${{ always() && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cargo/registry/index

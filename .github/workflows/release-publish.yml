@@ -66,7 +66,7 @@ jobs:
       # The whole history, then the ref: actions/checkout's own `ref` takes a branch, a tag
       # or a full 40-character SHA, but not a short one like bb68809.
       # main, not the event's own ref: a merged pull request's refs/pull/N/merge may be gone.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
@@ -133,7 +133,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
@@ -189,7 +189,7 @@ jobs:
           # `gay sbom --engine` writes them: one file each, attached to the release.
           target/release/gay sbom --engine --out "dist/gay-engine-$VERSION.cdx.json"
           target/release/gay sbom --engine --web --out "dist/gay-engine-$VERSION-web.cdx.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: build-${{ matrix.target }}
           path: dist/*
@@ -200,7 +200,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
@@ -228,7 +228,7 @@ jobs:
           done
           tar czf "dist/$NAME" web/engine/pkg web/physics/pkg
           (cd dist && sha256sum "$NAME" > "$NAME.sha256" && cat "$NAME.sha256")
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: build-web
           path: dist/*
@@ -241,11 +241,11 @@ jobs:
     permissions:
       contents: write  # push the tag and make the release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: build-*
           path: dist
