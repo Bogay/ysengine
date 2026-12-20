@@ -138,6 +138,7 @@ footer p { margin: 0; }
 .play .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
 .play .bar .controls { flex: 1; min-width: 220px; color: var(--soft); font-size: 14px; }
 .play button.button { font: inherit; font-size: 15px; cursor: pointer; }
-.friction { max-width: 52em; margin-top: 32px; }
-.friction { border-top: 1px solid var(--line); padding-top: 8px; }
+.friction, .shader-code, .provenance { max-width: 52em; margin-top: 32px; }
+.friction, .shader-code, .provenance { border-top: 1px solid var(--line); padding-top: 8px; }
+.provenance h1 { font-size: 22px; }
 .friction h1 { font-size: 28px; letter-spacing: -0.01em; }

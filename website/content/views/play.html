@@ -21,6 +21,19 @@
 <p class="tests online" data-online="{{game.online}}" data-servers="{{game.online_servers}}" hidden></p>
 {{/if}}
 {{#if game.tests}}<p class="tests"><b>Tests:</b> {{game.tests}}</p>{{/if}}
+{{#if game.code}}
+<section class="md shader-code">
+<h2>The shader</h2>
+<pre><code>{{game.code}}</code></pre>
+{{#if game.source}}<p class="edit"><a href="{{game.source}}/main.ys">The whole game on GitHub</a></p>{{/if}}
+</section>
+{{/if}}
+{{#if game.provenance_html}}
+<section class="md provenance">
+{{{game.provenance_html}}}
+{{#if game.source}}<p class="edit"><a href="{{game.source}}/PROVENANCE.md">PROVENANCE.md on GitHub</a></p>{{/if}}
+</section>
+{{/if}}
 {{#if friction}}
 <section class="md friction">
 {{{friction}}}

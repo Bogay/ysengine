@@ -65,6 +65,14 @@
   request: {path: /apps/}
   reply: {status: 200}
 
+- name: the shaders (a note when the shader gallery isn't in content/gallery/)
+  request: {path: /shaders/}
+  reply: {status: 200}
+
+- name: a shader the gallery doesn't have is the 404 page
+  request: {path: /shaders/nope}
+  reply: {status: 404}
+
 - name: the servers page (it lists what /servers.json names)
   request: {path: /servers/}
   reply: {status: 200}
