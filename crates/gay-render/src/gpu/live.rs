@@ -48,7 +48,17 @@ impl Gpu {
             self.textures.pop();
             id = slot;
         }
-        self.textures[id as usize].name = Some(name.to_string());
+        // Drawn smoothly (`filter: linear`) through the texture itself, with
+        // no mip chain: a copy made once (`ensure_smooth`) would keep the first
+        // picture, or a PNG of the same name. Its alpha is unknown until a
+        // picture is written from memory (the page may copy a video with alpha).
+        let t = &mut self.textures[id as usize];
+        t.name = Some(name.to_string());
+        t.alpha = Alpha::Soft;
+        if let Some(view) = t.view.clone() {
+            let smooth = self.bind_texture_with(&view, &self.linear_sampler);
+            self.textures[id as usize].smooth = Some(Some((smooth, view)));
+        }
         self.by_name.insert(name.to_string(), Some(id));
         self.live.insert(name.to_string(), Live { id, size: (w, h), texture: texture.clone(), kept: None });
         self.live_versions.insert(name.to_string(), version);
@@ -70,6 +80,8 @@ impl Gpu {
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
         if let Some(l) = self.live.get_mut(name) {
+            let id = l.id as usize;
+            self.textures[id].alpha = Alpha::of(&rgba);
             l.kept = Some(rgba);
         }
         true
@@ -108,12 +120,14 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use crate::gpu::{Gpu, instance};
+    use crate::gpu::gpu_test_lock;
 
     /// A live image draws like any image, takes new pictures in place, and
     /// goes with drop_image.
     #[test]
     fn a_live_image_draws_by_name_and_changes_in_place() {
         let dir = std::env::temp_dir().join(format!("gay-live-{}", std::process::id()));
+        let _one_at_a_time = gpu_test_lock();
         let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance(), None, None, dir)) else {
             eprintln!("no GPU adapter; skipping");
             return;
@@ -133,5 +147,32 @@ mod tests {
         gpu.drop_image("tv");
         assert!(!gpu.has_live("tv"));
         assert_eq!(pixel(&mut gpu), [0, 0, 255, 255], "gone");
+    }
+
+    /// `filter: linear` draws the live picture as it is now, smoothed: not
+    /// the first one, and not a PNG of the same name.
+    #[test]
+    fn a_live_image_draws_smoothly_as_it_is_now() {
+        let dir = std::env::temp_dir().join(format!("gay-live-smooth-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        image::RgbaImage::from_pixel(2, 1, image::Rgba([255, 0, 0, 255])).save(dir.join("bw.png")).unwrap();
+        let _one_at_a_time = gpu_test_lock();
+        let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance(), None, None, dir.clone())) else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let row = |gpu: &mut Gpu| {
+            let view = serde_json::json!([{"sprite": "bw", "x": 0, "y": 0, "w": 32, "h": 4, "filter": "linear"}]);
+            let img = gpu.render_to_image((32, 4), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+            (0..32).map(|x| img.get_pixel(x, 2).0).collect::<Vec<[u8; 4]>>()
+        };
+        assert!(gpu.write_live("bw", 2, 1, [[0, 0, 0, 255], [255, 255, 255, 255]].concat()));
+        let up = row(&mut gpu);
+        assert!(up.iter().all(|p| p[0] == p[1]), "grey, not the PNG's red {up:?}");
+        assert!(up.windows(2).all(|w| w[0][0] <= w[1][0]) && up.iter().any(|p| p[0] > 20 && p[0] < 235), "a ramp up {up:?}");
+        assert!(gpu.write_live("bw", 2, 1, [[255, 255, 255, 255], [0, 0, 0, 255]].concat()));
+        let down = row(&mut gpu);
+        assert!(down.windows(2).all(|w| w[0][0] >= w[1][0]) && down[0][0] > down[31][0], "the new picture: a ramp down {down:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

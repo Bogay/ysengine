@@ -74,13 +74,13 @@ impl VideoSet {
 
     /// Every video, as a JSON list of `{id, file, time, playing}`.
     pub fn clips(&self) -> String {
-        let list: Vec<Value> = self.0.clips.iter().map(|(id, c)| json!({"id": id, "file": c.file, "time": c.time, "playing": !c.paused && !c.ended})).collect();
+        let list: Vec<Value> = self.0.clips.iter().map(|(id, c)| json!({"id": id, "file": c.file, "time": c.time, "playing": !c.paused && !c.ended, "loop": c.looping, "known": c.length.is_some()})).collect();
         Value::Array(list).to_string()
     }
 
-    /// The page read video `id`'s file: its size and length in seconds.
-    pub fn opened(&mut self, id: &str, width: u32, height: u32, length: f64) {
-        self.0.opened(id, Opened { width, height, length });
+    /// The page read video `id`'s `file`: its size and length in seconds.
+    pub fn opened(&mut self, id: &str, file: &str, width: u32, height: u32, length: f64) {
+        self.0.opened(id, file, Opened { width, height, length });
     }
 
     /// A restart: every video stops.

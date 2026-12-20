@@ -56,7 +56,7 @@ pub(crate) fn video_pictures(game: &mut Game, gpu: Option<&mut gpu::Gpu>, exact:
     for (id, p) in game.video_pictures(exact) {
         let (w, h) = (p.width, p.height);
         if !g.write_live(&id, w, h, p.rgba) {
-            eprintln!("[video] {id}: a {w}x{h} picture this GPU can't hold");
+            eprintln!("[video] {id}: a {w}x{h} picture this GPU can't hold, or the wrong number of bytes for it");
         }
     }
 }

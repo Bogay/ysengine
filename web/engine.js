@@ -1475,7 +1475,7 @@ export class Game {
     if (typeof fx['image-drop'] === 'string') this.renderer?.dropImage(fx['image-drop']);
     if ('title' in fx) document.title = fx.title;
     if ('save' in fx || '_save' in fx) this.save(fx);
-    if ('quit' in fx) { this.running = false; this.log('quit'); }
+    if ('quit' in fx) { this.running = false; this.videos?.pause(); this.log('quit'); }
     if ('ask-close' in fx) this.askClose(fx['ask-close'] === true);
     if ('fullscreen' in fx) this.setFullscreen(fx.fullscreen);
     if ('lobby' in fx) this.lobbyEffect(fx);
@@ -2936,7 +2936,7 @@ export class Game {
   /** Forget every frame (the online game is over). */
   async rollbackForget() {
     const r = this.net.rollback;
-    for (const f of r.frames.values()) f.physics?.free?.();
+    for (const f of r.frames.values()) { f.physics?.free?.(); f.videos?.free?.(); }
     const ids = [...r.frames.keys()];
     r.frames.clear();
     if (ids.length) await this.ys.call('engine-drop-frames', ids);
@@ -3094,6 +3094,7 @@ export class Game {
         this.render();
       }
       if (rate === 0 || this.paused) acc = 0;
+      if (this.paused) this.videos?.pause();
       // Until the next tick is due (the time left of a frame, turn-based).
       const wait = rate > 0 && !this.paused
         ? Math.max(0, (1 / rate - acc) * 1000 - (performance.now() - now))

@@ -5,7 +5,7 @@
 // Skipped when web/engine/pkg is not built (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { PageVideos, sync, DRIFT, gameVideoEffect, gameVideoTick } from './video.js';
+import { PageVideos, sync, DRIFT, STILL_MS, gameVideoEffect, gameVideoTick } from './video.js';
 import { loadEngine } from './wasm.js';
 
 if (!existsSync(new URL('engine/pkg/gay_engine_web_bg.wasm', import.meta.url))) {
@@ -31,7 +31,7 @@ const eq = (label, got, want) => {
 /** A <video> element enough for video.js. */
 class FakeVideo {
   constructor() {
-    Object.assign(this, { paused: true, currentTime: 0, readyState: 0, videoWidth: 0, videoHeight: 0, duration: NaN, src: '', on: {}, plays: 0 });
+    Object.assign(this, { paused: true, loop: false, seeking: false, currentTime: 0, readyState: 0, videoWidth: 0, videoHeight: 0, duration: NaN, src: '', on: {}, plays: 0 });
   }
   addEventListener(name, f) { this.on[name] = f; }
   play() { this.paused = false; this.plays++; return Promise.resolve(); }
@@ -42,13 +42,17 @@ class FakeVideo {
   arrive(w, h, secs) {
     Object.assign(this, { videoWidth: w, videoHeight: h, duration: secs, readyState: 4 });
     this.on.loadedmetadata?.();
+    this.on.durationchange?.();
   }
 }
 
 const els = [];
 const logs = [];
+let ms = 0;
+const clock = () => ms;
 const v = new PageVideos({
   module,
+  clock,
   assetUrl: (file) => new URL(`assets/${file}`, 'https://game.example/'),
   log: (m) => logs.push(m),
   element: () => { const e = new FakeVideo(); els.push(e); return e; },
@@ -71,7 +75,9 @@ eq('one element, at its file', [els.length, el.src], [1, 'https://game.example/a
 eq('it plays, moved to the time', [el.paused, el.currentTime], [false, 0.5]);
 eq('no frame before the file came', copied, []);
 el.arrive(64, 48, 2);
-eq('its size and length', v.input().intro.length === 2 && JSON.stringify(v.input().intro.size), '[64,48]');
+eq('read, but not in the state between ticks', v.input().intro.length, null);
+v.tick(0);
+eq('its size and length from the next tick', v.input().intro.length === 2 && JSON.stringify(v.input().intro.size), '[64,48]');
 v.draw(renderer);
 eq('the frame is copied', copied, [['intro', 0.5]]);
 v.draw(renderer);
@@ -94,12 +100,82 @@ const frame = v.snapshot();
 v.tick(0.5);
 v.restore(frame);
 eq('restored', v.input().intro.time, 0.25);
+frame.free();
 // Stop: the picture and the element go.
 v.effect({ video: 'intro', stop: true });
 eq('stopped', v.input(), undefined);
 v.draw(renderer);
 eq('dropped', [dropped, el.src], [['intro'], '']);
 eq('no problems said', logs, []);
+
+// Rollback across a video's start, and a frame from before its length was read.
+const els2 = els.length;
+v.effect({ video: 'r', file: 'r.webm', loop: true });
+const early = v.snapshot();          // before the length: none
+v.draw(renderer);
+const rel = els[els.length - 1];
+rel.arrive(64, 48, 2);
+v.tick(1.5);
+eq('loop length in', v.input().r.length, 2);
+const before = v.snapshot();
+v.restore(early);
+v.tick(0);
+eq('the length comes back after a restore', v.input().r.length, 2);
+v.tick(2.75);
+eq('and it loops again', v.input().r.time, 0.75);
+// Back to before it started, and the same tick starts it again.
+const none = new module.VideoSet().snapshot();
+v.restore(none);
+v.effect({ video: 'r', file: 'r.webm', loop: true });
+dropped.length = 0;
+v.draw(renderer);
+eq('same file again: element and picture kept', [els.length - els2, dropped], [1, []]);
+eq('the element loops as the video does', rel.loop, true);
+for (const f of [early, before, none]) f.free();
+// Another file under the same id: the old element's late size is ignored.
+v.effect({ video: 'r', file: 'other.webm' });
+rel.on.loadedmetadata();
+v.tick(0);
+eq('a late read of the old file: ignored', v.input().r.length, null);
+v.effect({ video: 'r', stop: true });
+v.draw(renderer);
+
+// A length the browser learns later (durationchange).
+v.effect({ video: 'live', file: 'live.webm' });
+v.draw(renderer);
+const lel = els[els.length - 1];
+lel.arrive(64, 48, Infinity);
+v.tick(0);
+eq('no length yet', v.input().live.length, null);
+lel.duration = 3;
+lel.on.durationchange();
+v.tick(0);
+eq('then its length', v.input().live.length, 3);
+
+// The element plays only while the tick clock moves.
+ms = 1000;
+v.tick(0.1);
+v.draw(renderer);
+eq('moving: plays', lel.paused, false);
+ms = 1000 + STILL_MS + 1;
+v.draw(renderer);
+eq('still (no tick since): paused', lel.paused, true);
+v.tick(0.1);
+v.draw(renderer);
+eq('moving again: plays', lel.paused, false);
+v.pause();
+eq('pause(): every element stops', lel.paused, true);
+
+// A hosted game's pictures go under its scope.
+copied.length = 0;
+renderer.live.clear();
+v.draw(renderer, '\u0001h\u0001');
+eq('scoped name', copied.map((c) => c[0]), ['\u0001h\u0001live']);
+v.effect({ video: 'live', stop: true });
+dropped.length = 0;
+v.draw(renderer, '\u0001h\u0001');
+eq('dropped under its scope', dropped, ['\u0001h\u0001live']);
+eq('still no problems said', logs, []);
 
 // What web/engine.js's Game calls.
 const game = { logs: [], fx: [], log(m) { this.logs.push(m); }, effect(f) { this.fx.push(f); }, assetUrl: (f) => f };

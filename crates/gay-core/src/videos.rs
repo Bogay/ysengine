@@ -303,14 +303,16 @@ impl Videos {
     }
 
     /// What the page found a video's file to be, once it read it (the
-    /// browser): its size and length from now on.
-    pub fn opened(&mut self, id: &str, o: gay_ys_host::plugins::picture::Opened) {
-        let Some(c) = self.clips.get_mut(id) else { return };
+    /// browser): its size and length from now on. Ignored for a clip that
+    /// plays another file now (an element read late).
+    pub fn opened(&mut self, id: &str, file: &str, o: gay_ys_host::plugins::picture::Opened) {
+        let Some(c) = self.clips.get_mut(id).filter(|c| c.file == file) else { return };
         if !(o.length.is_finite() && o.length >= 0.0) {
             return;
         }
         c.length = Some(o.length);
         c.size = Some((o.width, o.height));
+        c.ended = false;
         if c.time >= o.length {
             if c.looping && o.length > 0.0 {
                 c.time %= o.length;
