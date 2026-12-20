@@ -105,6 +105,7 @@ client.
 | name a drawn stroke (a sigil, a swipe) | `gesture-*` (config `requires: [gesture]`) | [docs/plugins/gesture.md](../plugins/gesture.md) |
 | smooth 2D shapes (signed distance fields) and hit tests on them | `sdf-*` (config `requires: [sdf]`) | [docs/plugins/sdf.md](../plugins/sdf.md) |
 | boxes, overlaps and the mouse across a game's windows on the desktop | `window-*` (config `requires: [windows]`) | [docs/plugins/windows.md](../plugins/windows.md) |
+| cel-shaded (anime) 3D models with outlines | `toon-mesh`, `toon-*` shaders (config `requires: [toon]`) | [docs/plugins/toon.md](../plugins/toon.md) |
 
 ### Looks and feel
 

@@ -1,0 +1,34 @@
+!ys-0
+# Tests for the toon package: run with scripts/test-packages.sh toon.
+
+tn-err =: \(try(do(_() nil) catch(Exception e ex-message(e))))
+tn-sh =: \(get(deref(engine-shaders) _))
+tn-plain =: toon-mesh("hero")
+tn-full =: toon-mesh("hero" {"pos" [1 0 2] "anim" "Run" "time" 0.5 "id" "hero" "shade" [0.5 0.5 0.9] "ink" [0 0 0]
+                             "parts" {"Hair" "hair" "Face" {"look" "face" "round" 0.2} "Eyes" "plain" "Hat" "hide" "Coat" {"shade" [1 0 0]}}})
+tn-body =: first(tn-full)
+tn-line =: second(tn-full)
+tn-ramp =: toon-ramp-canvas(["#000" "#888" "#fff"])
+
+=>: check(
+  expect("every shader compiles" mapv(\(get(tn-sh(_) "error")) ["toon" "toon-hair" "toon-face" "toon-ramp" "toon-outline"]) [nil nil nil nil nil])
+  expect("the outline has a vertex part" (get(tn-sh("toon-outline") "vertex") != nil) true)
+  expect("a mesh and its outline" mapv(\(get(_ "shader")) tn-plain) ["toon" "toon-outline"])
+  expect("both unlit, the outline culls its front" [get(first(tn-plain) "unlit") get(second(tn-plain) "unlit") get(second(tn-plain) "cull")] [true true "front"])
+  expect("the defaults fill the params" get-in(first(tn-plain) ["params" "soft"]) get(toon-defaults "soft"))
+  expect("toon takes only its params" set(keys(get(first(tn-plain) "params"))) set(["edge" "soft" "shade" "rim"]))
+  expect("the mesh keeps its own keys" mapv(\(get(tn-body _)) ["mesh" "pos" "anim" "time" "id"]) ["hero" [1 0 2] "Run" 0.5 "hero"])
+  expect("options change the params" get-in(tn-body ["params" "shade"]) [0.5 0.5 0.9])
+  expect("the outline follows the pose, not the id" mapv(\(get(tn-line _)) ["pos" "anim" "time" "id"]) [[1 0 2] "Run" 0.5 nil])
+  expect("ink" get-in(tn-line ["params" "ink"]) [0 0 0])
+  expect("a hair part" get-in(tn-body ["parts" "Hair" "shader"]) "toon-hair")
+  expect("a face part with its own round" mapv(\(get-in(tn-body concat(["parts" "Face"] _))) [["shader"] ["params" "round"]]) ["toon-face" 0.2])
+  expect("plain is the built-in shader" (contains?(get-in(tn-body ["parts" "Eyes"]) "shader") && (get-in(tn-body ["parts" "Eyes" "shader"]) == nil)) true)
+  expect("params alone keep the mesh's look" mapv(\(get-in(tn-body concat(["parts" "Coat"] _))) [["shader"] ["params" "shade"]]) ["toon" [1 0 0]])
+  expect("hide" get-in(tn-body ["parts" "Hat"]) {"hide" true})
+  expect("a hidden part has no outline" get(tn-line "parts") {"Hat" {"hide" true}})
+  expect("outline 0 draws none" count(toon-mesh("hero" {"outline" 0})) 1)
+  expect("the whole mesh in another look" get(first(toon-mesh("hero" {"look" "ramp"})) "shader") "toon-ramp")
+  expect("the ramp canvas" [get(tn-ramp "canvas") get(tn-ramp "size") count(get(tn-ramp "draw"))] ["toon-ramp" [48 1] 3])
+  truthy("an unknown look" \(re-find(/no look "shiny"/ _)) tn-err(\(toon-mesh("hero" {"look" "shiny"}))))
+  truthy("a look that is neither" \(re-find(/a look is a name or a map/ _)) tn-err(\(toon-mesh("hero" {"parts" {"Hair" 3}})))))
