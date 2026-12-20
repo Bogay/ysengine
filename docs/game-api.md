@@ -644,7 +644,7 @@ at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few nam
 | `sprites: [x y w h ...]` | many copies of one image in one command (4 numbers each, placed like a plain `sprite`): `sprite` (the image name), `color` or `colors` (one per sprite), `rot` or `rots`, `region` or `regions`, and shared `pivot`, `flip-x`, `flip-y`, `filter`, `normal`. No `fit`, `slice` or `repeat`. For particles, bullets, crowds |
 | `particles: name` | a [particle file](prelude/particle-file.md#drawing-a-system) system worked out at `t` seconds: `seed`, `x`, `y`, `rot`, `scale`, `with` (params), `burst`, `rate`, `until`, `path`. Draws as one batch per output block. Effect files (`vfx-view`) make these for you |
 | `tilemap: [[cell ...] ...]` | rows of cells from one sheet, drawn as one batch: `sheet`, `tile` (tile size in the sheet), `size` (drawn cell size, default `tile`), `x`, `y`, `color`, `filter`, `shape` (`square`, `isometric` or `staggered` diamonds); cells can be flipped (see [Tilemaps](drawing.md#tilemaps)) |
-| `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. `y-sort: true` draws its children sorted by their `feet` (else `y`), so nearer things cover farther ones (see [Y-sorting](drawing.md#y-sorting)). With `into: name` it is drawn into an image that later commands draw by that name instead (see [Draw a group into an image](drawing.md#draw-a-group-into-an-image)); shaders read such images with `image("name" uv)`. A group with `pos: [x y z]`, `matrix`, a `scale` of three numbers or a `rot` list is a 3D group, which moves the meshes and billboards inside it instead: see [3D groups](3d.md#3d-groups). |
+| `group: [cmd ...]` | draws its commands moved by `x`, `y`, scaled by `scale` (a number or `[sx sy]`) and rotated by `rot` around `origin: [ox oy]` (default `[0 0]`), and cut to `clip: [x y w h]` if given (see below). Groups nest. `y-sort: true` draws its children sorted by their `feet` (else `y`), so nearer things cover farther ones (see [Y-sorting](drawing.md#y-sorting)). With `into: name` it is drawn into an image that later commands draw by that name instead (see [Draw a group into an image](drawing.md#draw-a-group-into-an-image)); shaders read such images with `image("name" uv)`. A group with `pos: [x y z]`, `matrix`, a `scale` of three numbers or a `rot` list is a 3D group, which moves the meshes and billboards inside it instead: see [3D groups](3d.md#3d-groups). `alpha: 0..1` (default 1) fades the whole group as one layer (see below). |
 | `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2), `height` (how far above the canvas it is, for [normal maps](drawing.md#normal-maps); default a quarter of `radius`), `shadows: false` (ignore the group's occluders), `penumbra` (how wide the lamp is, in pixels: wider casts softer [shadows](drawing.md#shadows); default 0). See [2D lights](drawing.md#2d-lights) |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` (or a point light, with `pos`) | 3D, see [3d.md](3d.md) |
 | `canvas: name` | draws `draw: [cmd ...]` into an image of `size: [w h]` pixels over `background` (default clear) that later commands name like a PNG: `sprite`, `sprites`, a tilemap `sheet`, a `mesh` `texture`, a `billboard`. Draws nothing where it stands. See [Canvases](drawing.md#canvases) |
@@ -656,6 +656,25 @@ default. On a `group` it is the blend of every command inside that doesn't name 
 Shapes, text, sprites, tilemaps and `defshader` shaders all take it. The renderer adds in
 linear light, so a stack of dim adds is a little brighter than the same adds done in sRGB
 (as CSS's `lighter` does).
+
+A `group` may carry `alpha: 0.5` (a number from 0, clear, to 1, the default; a larger or smaller
+number is clamped, anything else is an error). The group is drawn into a frame of its own, as a
+group with a `post` is, and that frame is shown at the alpha: shapes inside don't show through
+each other, and shapes, text, sprites (tinted or not), outlines, shadows, shaders, nested groups,
+viewports and 3D all fade as one picture. Nested alphas multiply (`0.5` in `0.5` is `0.25`). How it
+meets the group's other keys:
+
+- `alpha: 1`, or none, draws in place, with no frame. `alpha: 0` (or less) draws nothing and skips
+  the group's commands, so a `canvas` or `light2d` inside it is not made either. Picking still
+  sees its `id` areas, as it does a shape drawn clear.
+- `x`, `y`, `scale`, `rot` and `origin` move what is inside, as always. `clip` cuts the faded
+  frame. `blend: add` adds the faded frame instead of covering with it.
+- With a `post`, the posts run on the frame first, then the alpha applies.
+- With `into: name` the alpha is ignored: the image is drawn at full strength, and a command that
+  draws it can fade it with its own `color` alpha.
+- Where there is no frame to draw into (a hosted game's view, or a lit group, as lights don't reach
+  into a frame), the alpha is multiplied into the colours of what is inside instead, so shapes
+  that overlap do show through each other. GPU particles keep their own alpha.
 
 Any command may also carry `id: "name"`. Drawing ignores it; the `pick` effect
 uses it to say what is under a point (see [pick](prelude/pick.md)). On a

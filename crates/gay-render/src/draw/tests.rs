@@ -1170,3 +1170,64 @@ impl Textures for Cube {
         Some(([-0.5; 3], [0.5; 3]))
     }
 }
+
+/// A group with `alpha` below 1 is one layer shown at that opacity; 1 or none
+/// stays in place; 0 draws nothing; without layers the colours carry it.
+#[test]
+fn group_alpha_is_a_layer() {
+    let rect = json!({"rect": [0, 0, 4, 4], "color": [1, 0, 0, 1]});
+    let build = |cmd: Value, logical: bool| {
+        let mut t = NoTex;
+        let mut b = Builder::new(&mut t);
+        b.logical = logical.then_some((16, 8));
+        let r = b.command(&cmd);
+        (b.layers.len(), b.batches.iter().map(|x| (x.texture, x.verts.iter().map(|v| v.color[3]).collect::<Vec<_>>())).collect::<Vec<_>>(), r)
+    };
+    let (layers, batches, r) = build(json!({"group": [rect], "alpha": 0.5}), true);
+    assert!(r.is_ok());
+    assert_eq!(layers, 1);
+    assert_eq!(batches.len(), 1);
+    assert!(batches[0].0 >= LAYER_TEXTURE);
+    assert!(batches[0].1.iter().all(|&a| a == 0.5), "the frame is shown at the alpha");
+    for cmd in [json!({"group": [rect], "alpha": 1}), json!({"group": [rect], "alpha": 1.5}), json!({"group": [rect]}), json!({"group": [rect], "alpha": null})] {
+        let (layers, batches, r) = build(cmd.clone(), true);
+        assert!(r.is_ok());
+        assert_eq!((layers, batches.len()), (0, 1), "{cmd}");
+        assert!(batches[0].0 < LAYER_TEXTURE);
+    }
+    // 0 (or less) draws nothing at all.
+    for a in [0.0, -1.0] {
+        let (layers, batches, r) = build(json!({"group": [rect], "alpha": a}), true);
+        assert!(r.is_ok() && layers == 0 && batches.is_empty());
+    }
+    // Nested: the inner is a layer inside the outer's.
+    let (layers, batches, _) = build(json!({"group": [{"group": [rect], "alpha": 0.5}], "alpha": 0.5}), true);
+    assert_eq!((layers, batches.len()), (2, 1));
+    // With a post it is one layer, the alpha applied to its result.
+    let (layers, batches, _) = build(json!({"group": [rect, {"post": "x"}], "alpha": 0.25}), true);
+    assert_eq!(layers, 1);
+    assert!(batches[0].1.iter().all(|&a| a == 0.25));
+    // Without layers the alpha goes into the colours inside, nested ones multiplied.
+    let (layers, batches, _) = build(json!({"group": [{"group": [rect], "alpha": 0.5}, rect], "alpha": 0.5}), false);
+    assert_eq!(layers, 0);
+    assert!(batches.iter().flat_map(|b| &b.1).any(|&a| a == 0.25));
+    assert!(batches.iter().flat_map(|b| &b.1).any(|&a| a == 0.5));
+    // ...also when the group's first shape joins the batch drawn before it.
+    let (_, batches, _) = build(json!({"group": [rect, {"group": [rect], "alpha": 0.5}]}), false);
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].1[..6], [1.0; 6]);
+    assert!(batches[0].1[6..].iter().all(|&a| a == 0.5), "{:?}", batches[0].1);
+    // A bad alpha is an error; a number past the range is clamped.
+    for bad in [json!("half"), json!(true), json!([1])] {
+        let e = build(json!({"group": [rect], "alpha": bad}), true).2.unwrap_err();
+        assert!(e.contains("group alpha should be a number"), "{e}");
+    }
+    let (layers, _, r) = build(json!({"group": [rect], "alpha": 9}), true);
+    assert!(r.is_ok() && layers == 0);
+    // Picking walks a hidden group, so its ids stay.
+    let mut t = NoTex;
+    let mut b = Builder::new(&mut t);
+    b.record_ids();
+    b.command(&json!({"group": [{"rect": [0, 0, 4, 4], "id": "r"}], "alpha": 0})).unwrap();
+    assert_eq!(b.take_ids((16, 8)).len(), 1);
+}

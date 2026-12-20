@@ -9,4 +9,6 @@ mod gpu_tests;
 #[cfg(test)]
 mod gpu_tests_3d;
 #[cfg(test)]
+mod gpu_tests_alpha;
+#[cfg(test)]
 mod particles_gpu_tests;

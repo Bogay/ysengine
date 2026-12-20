@@ -408,4 +408,15 @@ mod tests {
         assert_eq!(View::Ysc(YscValue::Nil).len(), 0);
         assert_eq!(View::Ysc(YscValue::Int(1)).to_json(), vec![json!(1)]);
     }
+
+    #[test]
+    fn packed_group_keeps_its_alpha() {
+        let ys = crate::ysc_backend::Ysc::new();
+        let v = ys.eval_value("!ys-0\n=>: !clj |\n  [{\"group\" [{\"rect\" [0 0 4 4]}] \"alpha\" 0.5}]\n").unwrap();
+        let mut bytes = Vec::new();
+        gay_ys_host::pack::pack(&v, &mut bytes);
+        let cmd = crate::packed::commands(&bytes).next().unwrap();
+        assert_eq!(cmd.get("alpha").and_then(Node::as_f64), Some(0.5));
+        assert_eq!(crate::draw::group_alpha(cmd), Ok(0.5));
+    }
 }
