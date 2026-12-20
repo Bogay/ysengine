@@ -1,0 +1,31 @@
+!ys-0
+# The sfx plugin: effects as data, the editor doc's changes, and sounds.
+
+d0 =: sfx-new({})
+d1 =: sfx-add(d0 "coin")
+d2 =: sfx-add(d1 "laser")
+mut =: sfx-mutate(d2)
+gone =: sfx-remove(d2)
+named =: sfx-rename(d1 "pickup")
+clash =: sfx-rename(d2 "coin1")
+data =: sfx-data(d2)
+env =: hash-map("data" hash-map("sfx" hash-map("zap" synth-preset("laser" 3) "bad" 3)))
+made =: sfx-sounds(env)
+cached =: sfx-impl-cache(d1 [0 0 120 60])
+
+=>: check(
+  expect("an empty doc" [get(d0 "sounds") get(d0 "name")] [{} nil])
+  expect("a new effect is a preset, named by kind" [get(d1 "name") sfx-params(d1)] ["coin1" synth-preset("coin" 1)])
+  expect("names stay free" sort(keys(get(d2 "sounds"))) ["coin1" "laser2"])
+  expect("mutate makes a cousin" [(sfx-params(mut) != sfx-params(d2)) get(get(mut "sounds") "coin1")] [true synth-preset("coin" 1)])
+  expect("delete picks another" [keys(get(gone "sounds")) get(gone "name")] [["coin1"] "coin1"])
+  expect("rename" [keys(get(named "sounds")) get(named "name")] [["pickup"] "pickup"])
+  expect("a name taken is refused" clash d2)
+  expect("a file keeps 3 decimals" get-in(data ["coin1" "freq"]) (clojure::math/round((get(synth-preset("coin" 1) "freq") * 1000.0)) / 1000.0))
+  expect("sfx-sounds makes the file's effects" mapv(\(get(_ "sound-make")) made) ["zap"])
+  expect("with the synth's samples" count(get(first(made) "samples")) count(synth-sfx(synth-preset("laser" 3))))
+  expect("a doc reads a file back" sort(keys(get(sfx-new(data) "sounds"))) ["coin1" "laser2"])
+  truthy("the waveform is drawn from the samples" \(> _ 0) count(get-in(cached ["shape" "poly"])))
+  expect("the slider for pitch is log2" sfx-impl-param({"freq" 1} "freq" 10) {"freq" 1024})
+  expect("a filter at 0 is off" sfx-impl-param({"lowpass" 300} "lowpass" 0) {})
+  )

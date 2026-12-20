@@ -1,0 +1,37 @@
+!ys-0
+# The sound-fx plugin (editor/plugins/sound-fx/): the sfx plugin's editor as
+# a tool, saving the effects to data/sfx.yaml.
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+zap =:: {wave: saw, freq: 880, decay: 0.3, volume: 0.5}
+
+s2 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+i =: first(keep-indexed(fn([i x] when((x == "sound-fx") i)) ed-tools()))
+on =: test-step(ed-pick-tool(s2 i) {})
+asked =: test-update(on {})
+st =: \(get-in(_ ["tools" "sound-fx"]))
+read =: test-step(on {"fs" {"sx-read" {"data" {"zap" zap}}}})
+none =: test-step(on {"fs" {"sx-read" {"error" "not found"}}})
+d0 =: get(st(read) "doc")
+d1 =: sfx-add(d0 "coin")
+# A change as the widget makes it, then undo and redo.
+changed =: sx-set(read merge(st(read) hash-map("doc" d1 "past" [get(d0 "sounds")])))
+undone =: ed-sound-fx-take-back(changed false)
+redone =: ed-sound-fx-take-back(undone true)
+
+=>: check(
+  expect("the editor has the sound-fx plugin" plugin?("sound-fx") true)
+  expect("it is a tool" some(\(_ == "sound-fx") ed-tools()) true)
+  expect("it splits the view" [(get(ed-lay(on) "view").3 < get(ed-lay(s2) "view").3) (get(ed-lay(on) "sound-fx").3 > 0)] [true true])
+  expect("it reads data/sfx.yaml once" filterv(\(get(_ "fs")) second(asked)) [])
+  expect("it reads the effects" [keys(get(d0 "sounds")) get(d0 "name") get(st(read) "loaded")] [["zap"] "zap" true])
+  expect("no file yet is an empty doc" [get-in(st(none) ["doc" "sounds"]) get(st(none) "loaded")] [{} true])
+  expect("undo takes back a change" sort(keys(get-in(st(undone) ["doc" "sounds"]))) ["zap"])
+  expect("redo puts it back" sort(keys(get-in(st(redone) ["doc" "sounds"]))) ["coin2" "zap"])
+  expect("with nothing to take back the scene undoes" ed-sound-fx-take-back(on false) nil)
+  expect("the file keeps the numbers" get(sfx-data(d1) "zap") zap)
+  )

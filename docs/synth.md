@@ -7,6 +7,8 @@ resonant filter, glide, vibrato), and mixes and echoes them. Each function gives
 from -1 to 1, which [`make-sound`](prelude/sound.md#sounds-from-samples) turns into a sound that
 `play-sound` plays like a file, as a one-shot or a voice, on the desktop and in the browser.
 `examples/games/sfxlab` uses it: effects on number keys, mutations, and a little tune, with no sound files.
+The [sfx plugin](plugins/sfx.md) keeps effects in `data/sfx.yaml` and has an editor for them
+(the sketch's Sound, the editor's Sound effects tool).
 
 ```yaml
 ZAP =:: {wave: saw, freq: 1200, slide: -6, sustain: 0.05, decay: 0.15}

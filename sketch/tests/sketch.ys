@@ -32,6 +32,12 @@ saving =: sk-save-picture(assoc-in(drawing ["draw" "name"] "my hero!"))
 refused =: sk-assets(first-ask.0 {"fs" {"asset-add" {"error" "no room"}}})
 del-failed =: sk-assets(same-pick.0 {"fs" {"asset-del" {"error" "busy"}}})
 
+zap =:: {wave: saw, freq: 880, decay: 0.3, volume: 0.5}
+sounding =: assoc(s1 "sound" hash-map("doc" sfx-new({}) "loading" true))
+heard =: first(sk-sound(sounding ui-new() {"fs" {"sfx-open" {"data" {"zap" zap}}}}))
+no-file =: first(sk-sound(sounding ui-new() {"fs" {"sfx-open" {"error" "no such file"}}}))
+sound-saved =: sk-sound(heard ui-new() {"fs" {"sfx-save" {}}})
+
 =>: check(
   expect("it starts with the starter game" get(fresh "code") STARTER)
   expect("and opens it with its code in memory" get(fresh "ran") STARTER)
@@ -64,5 +70,8 @@ del-failed =: sk-assets(same-pick.0 {"fs" {"asset-del" {"error" "busy"}}})
   expect("of the size asked" get-in(drawing ["draw" "doc" "size"]) [8 8])
   expect("save cleans the name" get-in(first(saving) ["draw" "name"]) "myhero")
   expect("and writes the PNG and the picture" mapv(\(get(_ "path")) second(saving)) ["play/assets/myhero.png" "play/assets/myhero.pixel.yaml"])
+  expect("Sound reads data/sfx.yaml" [keys(get-in(heard ["sound" "doc" "sounds"])) get-in(heard ["sound" "loading"])] [["zap"] nil])
+  expect("with no file it starts empty" [get-in(no-file ["sound" "doc" "sounds"]) get-in(no-file ["sound" "loading"])] [{} nil])
+  expect("once saved, the game opens again" first(second(sound-saved)) sk-open(get(s1 "code")))
   expect("a refusal is the note" get(first(refused) "note") "not added - no room")
   )

@@ -122,7 +122,10 @@ you pick to the game's `assets/`, and the game uses it by name (`sprite: hero`,
 code (IndexedDB); on the desktop they go in `sketch/play/assets/`. **Draw** puts a pixel art editor
 where the code was (the [pixel plugin](plugins/pixel.md), as the editor's Pixel art tool): Save writes
 `assets/<name>.png` (the frames side by side, with an `.atlas.json` naming them `<name>-1` ...) and
-`<name>.pixel.yaml` to open again, and the game draws the new picture at once. It is a GAY Engine game itself (it hosts the game with its code in
+`<name>.pixel.yaml` to open again, and the game draws the new picture at once. **Sound** puts a sound
+effect editor there (the [sfx plugin](plugins/sfx.md), as the editor's Sound effects tool): Save writes
+the effects as numbers to the game's `data/sfx.yaml`, and a game with `requires: [sfx, synth]` makes
+them into sounds with `sfx-sounds(env)` in `init` and plays one by name. It is a GAY Engine game itself (it hosts the game with its code in
 memory: [host](prelude/host.md)), so `gay run sketch` runs it on the desktop too, keeping the
 code in its save slot.
 

@@ -763,6 +763,19 @@ there are several, and `assets/<name>.pixel.yaml`, the picture to open again.
 The game above draws the new PNG at once (`sprite: <name>`). Undo and redo
 (ctrl+z, ctrl+shift+z, the toolbar's) take back its strokes.
 
+### Sound effects
+
+The **Sound effects** tool (the speaker icon; an editor plugin,
+`editor/plugins/sound-fx/`) makes sound effects for the game's `data/sfx.yaml`
+with the [sfx plugin](plugins/sfx.md)'s editor, the one the sketch's Sound
+uses. The view splits: the game above, the effects below, with **New**
+buttons for each kind (coin, laser, explosion ...), Play, Mutate, the wave,
+the name, the waveform and the sliders; a change plays the effect. **Save**
+writes them all, as numbers, to `data/sfx.yaml`; a game with
+`requires: [sfx, synth]` makes them into sounds with `sfx-sounds(env)` in
+`init`. Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its
+changes.
+
 ## Timeline
 
 The **Timeline** toggle in the toolbar shows the Timeline panel along the
