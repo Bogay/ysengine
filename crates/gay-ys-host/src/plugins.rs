@@ -36,6 +36,8 @@ fn built_in() -> &'static [&'static dyn NativePlugin] {
         &gay_blender::Blender,
         #[cfg(feature = "synth")]
         &gay_synth::Synth,
+        #[cfg(feature = "schema")]
+        &gay_schema::Schema,
         #[cfg(feature = "echo")]
         &gay_plugin::source::echo::Echo,
     ]

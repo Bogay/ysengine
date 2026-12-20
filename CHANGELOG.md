@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **schema plugin (#537).** `requires: [schema]` checks data a game or app didn't write itself (a
+  save from an older version, a data file, an `http` answer, a message from another player) against
+  a schema written as plain data: `schema-check(schema value)` gives the problems back as data
+  (`[{"path" ["tags" 2] "message" "wants a string, not 3"}]`, `[]` when it fits) and
+  `schema-fill(schema value)` puts in the defaults of missing keys. The checker is Rust, in
+  gay-server apps too. See docs/schema.md.
+
 - **toon: inner lines (`toon-edges`).** The outline leaves out lines inside a shape (a
   sleeve over an arm). `toon-edges(camera meshes opts)` draws the meshes into an image of
   normals and part tags and inks, in a post pass, where the depth jumps, the surface turns

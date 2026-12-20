@@ -1012,6 +1012,7 @@ This engine has these:
 | `synth` | `synth-sfx(params)`, `synth-preset(kind seed)`, `synth-mutate(params amount seed)`, `synth-tone(opts)`, `synth-mix(parts opts)`, `synth-echo(samples opts)`, `synth-freq(note)` | [synth.md](synth.md) |
 | `avg` | `avg-story(ir)`, `avg-start(ir)`, `avg-step(ir state answer opts)` | [plugins/avg.md](plugins/avg.md) |
 | `blender` | none: a source (`find`, `inspect`, `export`) that runs Blender to export `.blend` files to glTF, for the editor's Blender import | [blender.md](blender.md) |
+| `schema` | `schema-check(schema value)`, `schema-fill(schema value)` | [schema.md](schema.md) |
 | `markdown` | `md-parse(text)`, `md-search(notes query opts)`, `md-outline(text)`, `md-plain(text)`, `md-html(text)`, `md-page(text opts?)`, `md-words(text)` | [markdown.md](markdown.md) |
 
 A native plugin can come with a built-in plugin of the same name, its YS half:

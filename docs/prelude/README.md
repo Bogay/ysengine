@@ -96,6 +96,7 @@ client.
 | autotiling (edges and corners from terrain names) | `terrain-*` | [terrain](terrain.md) |
 | a path, a flow field, a waypoint graph | `tilemap-path`, `path-*`, `graph-path` | [tilemap](tilemap.md) (and path) |
 | fast paths and flow fields for many units | `nav-*` (config `requires: [nav]`) | [docs/pathfinding.md](../pathfinding.md) |
+| check data you didn't write (a save, a data file, a message) has the shape you expect | `schema-check`, `schema-fill` (config `requires: [schema]`) | [docs/schema.md](../schema.md) |
 | who is near whom, for many entities | `spatial-grid`, `grid-near` (config `requires: [spatial]`) | [docs/spatial.md](../spatial.md) |
 | keep a crowd apart and move units along flow fields | `grid-separate` (spatial), `nav-move` (nav) | [docs/spatial.md](../spatial.md#keeping-a-crowd-apart), [docs/pathfinding.md](../pathfinding.md) |
 | hex grids | `hex-*` (config `requires: [hex]`) | [docs/plugins/hex.md](../plugins/hex.md) |

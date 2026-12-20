@@ -3,7 +3,7 @@
 # file, a small fix may raise the number by a few lines (said in the pull request), and
 # cargo xtask file-sizes --update lowers it after a split. `LINES PATH  # why` is an exception,
 # one thing that reads better whole: its number may go up in a pull request that says why.
-1789 crates/gay-formats/src/load.rs
+1794 crates/gay-formats/src/load.rs
 1595 crates/gay-formats/src/netcode.rs
 1995 crates/gay-formats/src/relay.rs
 2003 crates/gay-http/src/lib.rs

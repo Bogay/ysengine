@@ -386,6 +386,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "schema"
+path = "fuzz_targets/schema.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "tls-pem"
 path = "fuzz_targets/tls-pem.rs"
 test = false

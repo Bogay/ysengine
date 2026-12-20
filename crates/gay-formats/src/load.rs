@@ -183,6 +183,11 @@ input_kinds! {
     /// An OpenID Connect provider's signing keys (a JWK Set, from its
     /// `jwks_uri`), that `id-token` checks ID tokens against.
     Jwks = "jwks",
+    /// A schema written as data (`schema-check`, gay-server's actor
+    /// `messages:`; crates/gay-schema), read, then a value checked and
+    /// filled against it. YAML: `{schema: .., value: ..}`, or a schema
+    /// alone, which is then checked against itself.
+    Schema = "schema",
     /// The certificate and key files of `gay-server --tls` (PEM).
     TlsPem = "tls-pem",
     /// An app appended to a gay-server binary (`gay-server build`): its files.
