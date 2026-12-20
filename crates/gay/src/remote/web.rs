@@ -10,6 +10,10 @@ use std::net::TcpStream;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
+/// The page's side of the link. A bundle doesn't ship it (play.js says so on
+/// `?remote=`), so only this page, made for debugging, links.
+const REMOTE_JS: &str = include_str!("../../../../web/remote.js");
+
 /// The game's web export, made the first time a browser asks for it.
 pub(super) struct Web {
     game: PathBuf,
@@ -30,7 +34,10 @@ impl Web {
         }
         let out = std::env::temp_dir().join(format!("gay-remote-web-{}-{}", std::process::id(), super::wire::token()));
         let args = [self.game.to_string_lossy().into_owned(), "--web".into(), "--out".into(), out.to_string_lossy().into_owned()];
-        let made = crate::bundle::run(args.into_iter()).map(|()| out).map_err(|e| format!("the web export failed: {e:#}"));
+        let made = crate::bundle::run(args.into_iter())
+            .and_then(|()| Ok(std::fs::write(out.join("remote.js"), REMOTE_JS)?))
+            .map(|()| out)
+            .map_err(|e| format!("the web export failed: {e:#}"));
         // A failure is tried again on the next request (the packages may be built by then).
         if made.is_ok() {
             *built = Some(made.clone());

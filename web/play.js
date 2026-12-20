@@ -187,8 +187,10 @@ try {
   // machine for debugging (web/remote.js, docs/commands.md "Remote debugging").
   const remote = params.get('remote');
   if (remote && !relay) {
-    const { RemoteLink } = await import('./remote.js');
-    new RemoteLink(game, remote, { say: (t) => { console.log(`[remote] ${t}`); say(t); } }).start();
+    // A bundle ships no remote.js: only the editor's page for a phone has it (crates/gay/src/remote/web.rs).
+    const mod = await import('./remote.js').catch(() => null);
+    if (mod) new mod.RemoteLink(game, remote, { say: (t) => { console.log(`[remote] ${t}`); say(t); } }).start();
+    else say('this build has no remote debugging', true);
   }
   game.run().catch((e) => {
     say(String(e?.message ?? e), true);

@@ -1679,7 +1679,7 @@ mod tests {
 
     /// Every module a shipped file imports by a relative path ships too
     /// (frames.js was left out once, and every web export stopped at
-    /// "loading…"). The wasm packages come from their own folders.
+    /// "loading…"). Not the wasm packages, nor remote.js (remote/web.rs adds it).
     #[test]
     fn web_files_ship_what_they_import() {
         let shipped: Vec<&str> = WEB_FILES.iter().map(|(n, _)| *n).collect();
@@ -1690,7 +1690,7 @@ mod tests {
                         let rest = &text[i + pat.len()..];
                         let Some(end) = rest.find(quote) else { continue };
                         let dep = &rest[..end];
-                        if dep.contains("/pkg/") { continue }
+                        if dep.contains("/pkg/") || dep == "remote.js" { continue }
                         assert!(shipped.contains(&dep), "{file} imports ./{dep}, which WEB_FILES doesn't ship");
                     }
                 }
