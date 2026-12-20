@@ -1518,26 +1518,21 @@ dependencies = [
 name = "gay-core"
 version = "0.5.0"
 dependencies = [
- "ab_glyph",
  "anyhow",
  "bytemuck",
- "font8x8",
  "gay-formats",
  "gay-http",
- "gay-particles",
  "gay-physics",
  "gay-render",
  "gay-ys-front",
  "gay-ys-host",
  "image",
  "proptest",
- "serde",
  "serde_json",
  "serde_yaml_ng",
  "sha2 0.10.9",
  "stacker",
  "thiserror 2.0.21",
- "ttf-parser",
  "url",
  "wat",
 ]
@@ -1582,13 +1577,11 @@ dependencies = [
 name = "gay-engine"
 version = "0.5.0"
 dependencies = [
- "ab_glyph",
  "anyhow",
  "base64 0.22.1",
  "bytemuck",
  "ed25519-dalek",
  "flate2",
- "font8x8",
  "gay-core",
  "gay-desktop",
  "gay-formats",
@@ -1600,25 +1593,17 @@ dependencies = [
  "gay-yarn",
  "gay-ys-host",
  "getrandom 0.3.4",
- "hmac",
  "image",
  "mimalloc",
- "naga",
  "pollster",
  "proptest",
- "ring",
  "rustls",
  "rustls-native-certs",
- "serde",
  "serde_json",
  "serde_yaml_ng",
  "sha2 0.10.9",
- "stacker",
  "tar",
- "thiserror 2.0.21",
- "time",
  "tokio",
- "ttf-parser",
  "tungstenite 0.30.0",
  "ureq",
  "url",
@@ -1793,7 +1778,6 @@ dependencies = [
 name = "gay-server"
 version = "0.5.0"
 dependencies = [
- "anyhow",
  "base64 0.22.1",
  "bytes",
  "futures-util",
@@ -1822,11 +1806,9 @@ dependencies = [
 name = "gay-server-core"
 version = "0.5.0"
 dependencies = [
- "anyhow",
  "argon2",
  "base64 0.22.1",
  "ed25519-dalek",
- "flate2",
  "gay-formats",
  "gay-http",
  "gay-schema",
@@ -1839,11 +1821,8 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "sha2 0.10.9",
- "tar",
- "thiserror 2.0.21",
  "unicode-normalization",
  "url",
- "zip",
 ]
 
 [[package]]

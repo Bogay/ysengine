@@ -14,7 +14,6 @@ name = "gay-server"
 path = "src/main.rs"
 
 [dependencies]
-anyhow = "1"
 # json-order: JSON objects keep the order YS built them in (as in a browser).
 # Built alone (one package per cargo call), so the engine never sees it.
 gay-ys = { path = "../gay-ys", default-features = false, features = ["json-order"] }

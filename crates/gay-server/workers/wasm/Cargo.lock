@@ -638,11 +638,9 @@ dependencies = [
 name = "gay-server-core"
 version = "0.5.0"
 dependencies = [
- "anyhow",
  "argon2",
  "base64 0.22.1",
  "ed25519-dalek",
- "flate2",
  "gay-formats",
  "gay-http",
  "gay-schema",
@@ -653,13 +651,9 @@ dependencies = [
  "rsa",
  "serde",
  "serde_json",
- "serde_yaml_ng",
  "sha2",
- "tar",
- "thiserror",
  "unicode-normalization",
  "url",
- "zip",
 ]
 
 [[package]]

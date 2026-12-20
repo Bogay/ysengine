@@ -13,10 +13,7 @@ gay-formats = { path = "../gay-formats", features = ["archive"] }
 # app.yaml actors.<kind>.messages: each message type's schema (#537).
 gay-schema = { path = "../gay-schema" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-# crates/gay-formats/src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
 serde = { version = "1", features = ["derive"] }
-# crates/gay-formats/src/load.rs reads app.yaml and test files.
-serde_yaml_ng = "0.10"
 # The fetch ask's checks (allow-list, headers) and answers: the engine's http rules.
 gay-http = { path = "../gay-http" }
 # isolate.rs: form-urlencoding.
@@ -26,7 +23,6 @@ base64 = "0.22"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
 hmac = "0.12"
 sha2 = "0.10"
-thiserror = "2"
 # password-hash / password-check: argon2id natively (and verifying it on
 # Workers), PBKDF2-SHA256 built on hmac + sha2; passwords NFC first.
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
@@ -35,12 +31,6 @@ unicode-normalization = "0.1"
 # Rust so the Workers module has them too.
 rsa = { version = "0.9", default-features = false, features = ["sha2"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
-# The package-check ask reads a .gay (a zip) with crates/gay-formats/src/load_archive.rs and
-# crates/gay-formats/src/package.rs, as gay pkg does (the registry app checks uploads).
-zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
-tar = { version = "0.4", default-features = false }
-flate2 = "1"
-anyhow = "1"
 
 [features]
 # JSON objects keep the order YS built them in (ysc's json-order, which is
@@ -55,3 +45,7 @@ json-order = ["gay-ys/json-order"]
 # system's certificates, as the engine does.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 gay-http = { path = "../gay-http", features = ["ureq"] }
+
+[dev-dependencies]
+# packages.rs tests read each plugin.yaml.
+serde_yaml_ng = "0.10"

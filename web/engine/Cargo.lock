@@ -658,25 +658,20 @@ dependencies = [
 name = "gay-core"
 version = "0.5.0"
 dependencies = [
- "ab_glyph",
  "anyhow",
  "bytemuck",
- "font8x8",
  "gay-formats",
  "gay-http",
- "gay-particles",
  "gay-physics",
  "gay-render",
  "gay-ys-front",
  "gay-ys-host",
  "image",
- "serde",
  "serde_json",
  "serde_yaml_ng",
  "sha2",
  "stacker",
  "thiserror",
- "ttf-parser",
  "url",
 ]
 
