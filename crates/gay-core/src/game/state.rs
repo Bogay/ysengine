@@ -227,7 +227,9 @@ impl Game {
     /// history (a hosted game's Play/Stop); `recall` goes back to it. The
     /// caller keeps the physics world and tick that go with it.
     pub fn keep_as(&mut self, id: u64) -> Result<(), YsError> {
-        self.ys.eval(&format!("!ys-0\n=>: engine-keep({id} nil nil)\n")).map(|_| ())
+        self.ys.eval(&format!("!ys-0\n=>: engine-keep({id} nil nil)\n"))?;
+        self.videos_kept_as.insert(id, self.videos.snapshot());
+        Ok(())
     }
 
     /// Make the state kept with `keep_as(id)` current again, with the
@@ -236,6 +238,9 @@ impl Game {
         self.tick = tick;
         self.picks.clear();
         self.physics = physics;
+        if let Some(v) = self.videos_kept_as.get(&id) {
+            self.videos.restore(v.clone());
+        }
         if let Err(e) = self.run_step(&format!("!ys-0\n=>: engine-recall({id})\n"), "view") {
             self.error = Some(e.0);
         }
@@ -247,7 +252,7 @@ impl Game {
     /// usually the network tick): the YS state (in driver.ys
     /// `engine-frames`, sharing structure with the states around it) and
     /// the engine-side state the next update depends on: the tick, the
-    /// physics world, a `tick-rate` change and a `locale` choice. A frame
+    /// physics world, a `tick-rate` change, a `locale` choice and the videos. A frame
     /// kept under an id that is already taken replaces it.
     pub fn snap(&mut self, id: u64) -> Result<(), YsError> {
         self.call_id("engine-snap", id)?;
@@ -259,6 +264,7 @@ impl Game {
                 rate_override: self.rate_override,
                 tick_rate: self.config.tick_rate,
                 locale_choice: self.locale_choice.clone(),
+                videos: self.videos.snapshot(),
             },
         );
         Ok(())
@@ -276,6 +282,7 @@ impl Game {
         self.physics = f.physics;
         self.rate_override = f.rate_override;
         self.config.tick_rate = f.tick_rate;
+        self.videos.restore(f.videos);
         if f.locale_choice != self.locale_choice {
             self.locale_choice = f.locale_choice;
             self.apply_lang();
@@ -337,6 +344,13 @@ impl Game {
                     .unwrap_or(YscValue::Nil);
                 std::rc::Rc::make_mut(m).insert(self.ysc_keys.physics.clone(), v);
             }
+            self.videos.tick(dt);
+            if let Some(v) = self.videos.input()
+                && let YscValue::Map(m) = &mut yin
+            {
+                let v = from_json_interned(&v, &mut self.ysc_keys);
+                std::rc::Rc::make_mut(m).insert(self.ysc_keys.videos.clone(), v);
+            }
             self.ys.ysc().call_values("engine-advance", &[yin])
                 .map_err(|e| YsError(format!("update(): {}", self.fix_error(&e.0))))
                 .map(|r| match &r {
@@ -359,6 +373,7 @@ impl Game {
                 let fx = self.take_fs(fx);
                 let fx = self.take_http(fx, false);
                 let fx = self.take_sources(fx);
+                let fx = self.take_videos(fx);
                 self.notify.settle();
                 let fx = self.take_notify(fx);
                 let fx = self.take_secrets(fx);
@@ -370,7 +385,9 @@ impl Game {
                 } else {
                     std::mem::take(&mut self.init_volume).into_iter().chain(fx).collect()
                 };
-                fx.into_iter().filter(|e| !Physics::is_effect(e)).collect()
+                let mut fx: Vec<Value> = fx.into_iter().filter(|e| !Physics::is_effect(e)).collect();
+                fx.extend(self.videos.take_out());
+                fx
             }
             Err(e) => {
                 self.error = Some(e.0);

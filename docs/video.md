@@ -51,7 +51,7 @@ it:
 | Effect | Helper | What it does |
 | --- | --- | --- |
 | `{"video" "intro" "file" "videos/intro.webm"}` | `play-video("intro" "file" "videos/intro.webm")` | play from the start (`"loop" true` starts over at the end; `"volume"`; `"sound" false` leaves the sound file out; `"pause" true` starts paused) |
-| `{"video" "intro" "pause" true}` | `pause-video("intro")` | pause; `false` plays on |
+| `{"video" "intro" "pause" true}` | `pause-video("intro")` | pause; `false` plays on (with no video of that id playing, this starts one, paused) |
 | `{"video" "intro" "seek" 4.5}` | `seek-video("intro" 4.5)` | jump to 4.5 s |
 | `{"video" "intro" "stop" true}` | `stop-video("intro")` | stop it and forget it, picture and all |
 
@@ -84,7 +84,8 @@ wait for the exact frame of each tick.
 The sound file beside a video plays as the voice `video:ID` when the video
 starts, and again each time it loops or is played or sought back to 0. A
 pause stops it. After a resume or a seek to the middle it stays silent until
-the video starts over: a sound can't start part-way through yet.
+the video starts over: a sound can't start part-way through yet. Rollback
+and time travel bring back a video's time and picture, not its sound.
 
 ## Builds
 

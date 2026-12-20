@@ -50,6 +50,9 @@ pub(crate) fn answer_images(game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: 
 /// machine rather than holding the game back.
 pub(crate) fn video_pictures(game: &mut Game, gpu: Option<&mut gpu::Gpu>, exact: bool) {
     let Some(g) = gpu else { return };
+    for id in game.video_drops() {
+        g.drop_image(&id);
+    }
     for (id, p) in game.video_pictures(exact) {
         match image::RgbaImage::from_raw(p.width, p.height, p.rgba) {
             Some(img) => g.add_image(&id, img),

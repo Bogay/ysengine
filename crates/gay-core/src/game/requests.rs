@@ -105,6 +105,13 @@ impl Game {
         self.videos.pictures(exact)
     }
 
+    /// The pictures of videos that stopped since the last call (a stop, a
+    /// restart, time travel back to before they played): the renderer
+    /// forgets them.
+    pub fn video_drops(&mut self) -> Vec<String> {
+        self.videos.take_dropped()
+    }
+
     /// Take the `notify` effects among fx (src/notify.rs); returns the rest.
     /// Online games drop them: every machine runs every player's update.
     pub(super) fn take_notify(&mut self, fx: Vec<Value>) -> Vec<Value> {

@@ -1048,3 +1048,38 @@ fn online_http_is_sent_once_by_one_player_when_settled() {
     game.http_waiting(); // pumps: offline requests go out from here
     assert_eq!(sent.lock().unwrap().len(), 1);
 }
+
+/// A rollback frame keeps the videos (#908): loading it puts back their
+/// time, and undoes a video started after it.
+#[test]
+fn rollback_frames_keep_the_videos() {
+    let dir = std::env::temp_dir().join(format!("gay-rollback-videos-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("main.ys"),
+        "!ys-0\n\
+         defn init(env): fx(hash-map(\"n\" 0) hash-map(\"video\" \"a\"))\n\
+         defn update(s in):\n  s2 =: assoc(s \"n\" inc(s.n) \"t\" get-in(in [\"videos\" \"a\" \"time\"]))\n  \
+           if (s2.n == 2): fx(s2 hash-map(\"video\" \"b\")) s2\n\
+         defn view(s): vector()\n",
+    )
+    .unwrap();
+    let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+    assert!(game.error.is_none(), "{:?}", game.error);
+    let input = |t: u64| json!({"dt": 0.5, "tick": t});
+    game.update(&input(0));
+    game.snap(1).unwrap();
+    for t in 1..4 {
+        game.advance(&input(t));
+    }
+    assert!(game.error.is_none(), "{:?}", game.error);
+    assert_eq!(game.videos.clips["a"].time, 2.0);
+    assert!(game.videos.clips.contains_key("b"));
+    game.load(1).unwrap();
+    assert_eq!(game.videos.clips["a"].time, 0.5);
+    assert!(!game.videos.clips.contains_key("b"), "started after the frame");
+    game.advance(&input(1));
+    assert_eq!(game.state()["t"], json!(1.0), "the re-run tick sees the frame's time");
+    let _ = std::fs::remove_dir_all(&dir);
+}

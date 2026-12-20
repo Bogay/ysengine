@@ -99,7 +99,7 @@ impl Game {
     pub(super) fn finish_start(&mut self, r: Result<Value, YsError>) {
         match self.take_step(r, "init") {
             // Only save, physics, fs, pick, game, locale, volume, content-scale,
-            // font-fallback, mesh, sound-make, update-again and wake-in effects are honoured from init (the web build applies all of
+            // font-fallback, mesh, sound-make, video, update-again and wake-in effects are honoured from init (the web build applies all of
             // them; saves and physics must match so both keep the same slots
             // and the same world). fs requests are answered in the first
             // update's input, and volume, content-scale, font-fallback, mesh and sound-make effects come

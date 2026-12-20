@@ -143,6 +143,7 @@ impl Game {
             physics_history: physics::History::default(),
             videos: crate::videos::Videos::default(),
             videos_history: std::collections::BTreeMap::new(),
+            videos_kept_as: HashMap::new(),
             frames: HashMap::new(),
             picks: Vec::new(),
             rate_override: None,

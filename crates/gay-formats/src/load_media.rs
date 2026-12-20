@@ -239,9 +239,9 @@ mod video {
         if packets.is_empty() {
             return Err(LoadError("the video track has no frames".into()));
         }
+        packets.sort_by(|a, b| a.time.total_cmp(&b.time));
         // Decoding has to start somewhere.
         packets[0].key = true;
-        packets.sort_by(|a, b| a.time.total_cmp(&b.time));
         let last = packets.last().map_or(0.0, |p| p.time + frame_secs.unwrap_or(0.0));
         let length = duration.filter(|d| d.is_finite()).unwrap_or(0.0).max(last);
         Ok(Video { width: size.0 as u32, height: size.1 as u32, length, packets })
@@ -351,11 +351,19 @@ mod video {
                 if r != 0 {
                     return Err(LoadError(format!("the AV1 decoder failed ({r})")));
                 }
-                let got = rgba(&pic);
-                // SAFETY: `pic` came from dav1d_get_picture and is let go once.
-                unsafe { dav1d::dav1d_picture_unref(NonNull::new(&mut pic)) };
-                out.push(got);
+                let pic = Held(pic);
+                out.push(rgba(&pic.0));
             }
+        }
+    }
+
+    /// A picture from dav1d_get_picture, let go when dropped (even by a panic).
+    struct Held(Dav1dPicture);
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            // SAFETY: the picture came from dav1d_get_picture and is let go once, here.
+            unsafe { dav1d::dav1d_picture_unref(NonNull::new(&mut self.0)) };
         }
     }
 

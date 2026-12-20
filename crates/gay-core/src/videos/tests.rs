@@ -108,7 +108,7 @@ fn the_sound_restarts_when_the_video_does() {
 #[test]
 fn mistakes_are_said_and_change_nothing() {
     let (mut v, _) = videos();
-    v.take(vec![json!({"video": "x", "file": "../secret.webm"}), json!({"video": "y", "pause": true}), json!({"video": 3})], &Files);
+    v.take(vec![json!({"video": "x", "file": "../secret.webm"}), json!({"video": 3}), json!({"video": "x", "stop": false})], &Files);
     assert_eq!(v.input(), None);
     // A file that isn't there: the state runs, with no length or picture.
     v.take(vec![json!({"video": "gone"})], &Files);
@@ -141,4 +141,16 @@ fn a_restored_video_that_stopped_since_is_opened_again() {
     v.reopen(&Files);
     let log = fake.0.lock().unwrap().clone();
     assert_eq!(log, vec!["open intro", "close intro", "open intro"]);
+}
+
+#[test]
+fn pause_or_seek_with_no_video_playing_starts_one() {
+    let (mut v, _) = videos();
+    v.take(vec![json!({"video": "intro", "pause": true})], &Files);
+    assert_eq!((state(&v, "intro")["paused"].clone(), state(&v, "intro")["length"].clone()), (json!(true), json!(2.0)));
+    assert_eq!(v.take_out(), Vec::<Value>::new(), "no sound while paused");
+    v.tick(1.0);
+    assert_eq!(state(&v, "intro")["time"], json!(0.0));
+    v.take(vec![json!({"video": "intro", "stop": true})], &Files);
+    assert_eq!(v.take_dropped(), vec!["intro".to_string()]);
 }

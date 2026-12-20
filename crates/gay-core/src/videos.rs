@@ -26,7 +26,8 @@
 //! - The sound follows the video from its start and each time it loops or
 //!   is played or sought back to 0. A pause stops it, and it stays off after
 //!   a resume or a seek to the middle until then (a sound can't start
-//!   part-way through yet).
+//!   part-way through yet). Time travel and rollback bring back the play
+//!   state and pictures, not the sound.
 
 use gay_ys_host::plugins::picture::{Picture, PictureBackend};
 use serde_json::{Map, Value, json};
@@ -91,6 +92,9 @@ pub struct Videos {
     /// Videos a restored state has that the plugin doesn't have open (they
     /// stopped, or another file took the id, after it was kept).
     reopen: std::collections::BTreeSet<String>,
+    /// Pictures of videos that stopped, for the renderer to forget at once
+    /// (time travel has no update to carry the `image-drop`).
+    dropped: Vec<String>,
 }
 
 /// What [`Videos::take`] reads files with: the bytes of a file under the
@@ -141,6 +145,7 @@ impl Videos {
         if let Some(b) = &mut self.backend {
             b.close(id);
         }
+        self.dropped.push(id.to_string());
         self.out.push(json!({"image-drop": id}));
         self.out.push(json!({"sound-stop": format!("video:{id}")}));
     }
@@ -171,14 +176,16 @@ impl Videos {
             Some(Value::String(s)) if !s.is_empty() => s.clone(),
             other => return Err(format!("a video effect names its video: {{\"video\" \"intro\" ...}}, not {}", other.unwrap_or(&Value::Null))),
         };
-        if e.get("stop").is_some_and(|v| v.as_bool() != Some(false)) {
-            if self.clips.remove(&id).is_some() {
+        if let Some(stop) = e.get("stop") {
+            if stop.as_bool() != Some(false) && self.clips.remove(&id).is_some() {
                 self.forget(&id);
             }
             return Ok(());
         }
+        // pause or seek without a file steers the video playing under the id;
+        // with a file, or when none plays, it starts one.
         let control = e.get("pause").is_some() || e.get("seek").is_some();
-        if control && e.get("file").is_none() {
+        if control && e.get("file").is_none() && self.clips.contains_key(&id) {
             let clip = self.clips.get_mut(&id).ok_or_else(|| format!("{id}: no video of that id is playing"))?;
             let mut restart = false;
             if let Some(p) = e.get("pause") {
@@ -297,6 +304,11 @@ impl Videos {
                 eprintln!("[video] {id}: assets/{}: {m}", c.file);
             }
         }
+    }
+
+    /// The pictures of videos that stopped since the last call.
+    pub fn take_dropped(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.dropped)
     }
 
     /// The pictures to draw now, by video id: each video's frame at its
