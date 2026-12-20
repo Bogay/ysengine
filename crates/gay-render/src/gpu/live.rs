@@ -50,11 +50,12 @@ impl Gpu {
         }
         // Drawn smoothly (`filter: linear`) through the texture itself, with
         // no mip chain: a copy made once (`ensure_smooth`) would keep the first
-        // picture, or a PNG of the same name. Its alpha is unknown until a
-        // picture is written from memory (the page may copy a video with alpha).
+        // picture, or a PNG of the same name. Opaque for 3D sorting (a
+        // video's usual case; the page's copies stay so) until a picture
+        // written from memory says otherwise.
         let t = &mut self.textures[id as usize];
         t.name = Some(name.to_string());
-        t.alpha = Alpha::Soft;
+        t.alpha = Alpha::Opaque;
         if let Some(view) = t.view.clone() {
             let smooth = self.bind_texture_with(&view, &self.linear_sampler);
             self.textures[id as usize].smooth = Some(Some((smooth, view)));
@@ -80,8 +81,10 @@ impl Gpu {
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
         if let Some(l) = self.live.get_mut(name) {
-            let id = l.id as usize;
-            self.textures[id].alpha = Alpha::of(&rgba);
+            // Its alpha from its first picture (not every frame's pixels).
+            if l.kept.is_none() {
+                self.textures[l.id as usize].alpha = Alpha::of(&rgba);
+            }
             l.kept = Some(rgba);
         }
         true

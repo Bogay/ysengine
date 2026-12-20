@@ -165,6 +165,15 @@ v.draw(renderer);
 eq('moving again: plays', lel.paused, false);
 v.pause();
 eq('pause(): every element stops', lel.paused, true);
+// Ticks further apart than STILL_MS (a slow hosted game): the element stops
+// where it got to, not back at the tick's time.
+ms = 5000;
+v.tick(0.1);
+v.draw(renderer);
+lel.currentTime += 0.2;              // it played on
+ms = 5000 + STILL_MS + 1;
+v.draw(renderer);
+eq('still: stopped where it got to', [lel.paused, Math.round((lel.currentTime - v.input().live.time) * 10) / 10], [true, 0.2]);
 
 // A hosted game's pictures go under its scope.
 copied.length = 0;
@@ -176,6 +185,19 @@ dropped.length = 0;
 v.draw(renderer, '\u0001h\u0001');
 eq('dropped under its scope', dropped, ['\u0001h\u0001live']);
 eq('still no problems said', logs, []);
+
+// Close: elements and pictures go, and later calls do nothing.
+const c = new PageVideos({ module, assetUrl: (f) => f, log: () => {}, element: () => new FakeVideo(), clock });
+c.effect({ video: 'x', file: 'x.webm' });
+c.draw(renderer, 'p/');
+dropped.length = 0;
+c.close(renderer, 'p/');
+c.close(renderer, 'p/');
+eq('closed: its picture dropped once', dropped, ['p/x']);
+eq('closed: calls do nothing', [c.effect({ video: 'y', file: 'y.webm' }), c.tick(1), c.input(), c.snapshot()], [[], [], undefined, null]);
+c.draw(renderer);
+c.restore(null);
+c.reset();
 
 // What web/engine.js's Game calls.
 const game = { logs: [], fx: [], log(m) { this.logs.push(m); }, effect(f) { this.fx.push(f); }, assetUrl: (f) => f };
@@ -199,6 +221,11 @@ sync(e, 3, true);
 eq('sync lets a little drift be', e.currentTime, 3 + DRIFT / 2);
 sync(e, 1, false);
 eq('sync pauses at the time', [e.paused, e.currentTime], [true, 1]);
+// Round a loop: 0.05 is near 1.95 in a 2 s loop, so it isn't moved.
+e.duration = 2;
+e.currentTime = 0.05;
+sync(e, 1.95, true, true);
+eq('loop distance goes round', [e.currentTime, e.loop], [0.05, true]);
 
 console.log(failed ? `${failed} of ${cases} failed` : `all ${cases} passed`);
 process.exit(failed ? 1 : 0);

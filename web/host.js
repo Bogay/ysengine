@@ -383,7 +383,7 @@ class HostedGame {
     g.ys.stop('hosted game closed');
     g.audio?.close();
     g.physics?.free?.();
-    g.videos?.close();
+    g.videos?.close(this.hosts.parent.renderer, scopePrefix(this.id));
     for (const k of this.kept.values()) { k.physics?.free?.(); k.videos?.free?.(); }
     this.kept.clear();
   }

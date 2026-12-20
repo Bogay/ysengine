@@ -50,10 +50,12 @@ export class PageVideos {
     this.clock = clock;
     this.els = new Map();   // id -> {el, file, fresh, shown, time, movedAt}
     this.meta = new Map();  // file -> {w, h, length}: what this page read of it
+    this.closed = false;    // close(): the wasm state is freed, and every call does nothing
   }
 
   /** One `video` effect; returns the effects it made (sounds). */
   effect(fx) {
+    if (this.closed) return [];
     this.set.take(JSON.stringify(fx));
     return this.takeOut();
   }
@@ -62,6 +64,7 @@ export class PageVideos {
    *  ticks, never during one), then the videos move on by dt; returns the
    *  effects that made (a loop starts its sound again). */
   tick(dt) {
+    if (this.closed) return [];
     for (const c of JSON.parse(this.set.clips())) {
       const m = !c.known && this.meta.get(c.file);
       if (m) this.set.opened(c.id, c.file, m.w, m.h, m.length);
@@ -72,6 +75,7 @@ export class PageVideos {
 
   /** input.videos, or undefined with none. */
   input() {
+    if (this.closed) return undefined;
     const v = this.set.input();
     return v === undefined ? undefined : JSON.parse(v);
   }
@@ -79,19 +83,20 @@ export class PageVideos {
   takeOut() { return JSON.parse(this.set.takeOut()); }
 
   /** A restart: every video stops. */
-  reset() { this.set.reset(); }
+  reset() { if (!this.closed) this.set.reset(); }
 
   /** The videos now, for a rollback frame (free() it when dropped). */
-  snapshot() { return this.set.snapshot(); }
+  snapshot() { return this.closed ? null : this.set.snapshot(); }
 
   /** Back to a rollback frame's videos. A length that frame lacked comes
    *  back at the next tick, from what the page read. */
-  restore(frame) { this.set.restore(frame); }
+  restore(frame) { if (!this.closed) this.set.restore(frame); }
 
   /** Before a frame is drawn: forget stopped videos, keep each element at
    *  its video's time, and copy new frames into `renderer` (null: none),
    *  named `prefix` + the video's id (a hosted game's scope, web/host.js). */
   draw(renderer, prefix = '') {
+    if (this.closed) return;
     const clips = JSON.parse(this.set.clips());
     const now = new Map(clips.map((c) => [c.id, c]));
     for (const id of JSON.parse(this.set.takeDropped())) {
@@ -113,7 +118,8 @@ export class PageVideos {
       // The element plays only while the tick clock moves (not in a
       // turn-based game between updates, nor when updates stop).
       if (v.time !== time) { v.time = time; v.movedAt = ms; }
-      sync(v.el, time, playing && ms - v.movedAt < STILL_MS, loop);
+      const still = ms - v.movedAt >= STILL_MS;
+      sync(v.el, time, playing && !still, loop, still);
       const name = prefix + id;
       if (renderer && v.el.readyState >= 2 && !v.el.seeking && (v.fresh || v.shown !== v.el.currentTime || !renderer.hasLiveImage(name))) {
         if (renderer.videoFrame(name, v.el)) {
@@ -176,21 +182,35 @@ export class PageVideos {
     for (const v of this.els.values()) if (!v.el.paused) v.el.pause();
   }
 
-  /** The game is gone: stop every element. */
-  close() {
-    for (const id of [...this.els.keys()]) this.forget(id);
+  /** The game is gone: stop every element, and drop its pictures from
+   *  `renderer` (named `prefix` + id, as draw named them). Later calls do
+   *  nothing. */
+  close(renderer = null, prefix = '') {
+    if (this.closed) return;
+    this.closed = true;
+    for (const id of [...this.els.keys()]) {
+      renderer?.dropImage(prefix + id);
+      this.forget(id);
+    }
     this.set.free?.();
+    this.set = null;
   }
 }
 
-/** Keep element `el` at `time` seconds, playing or not, looping or not. */
-export function sync(el, time, playing, loop = false) {
+/** Keep element `el` at `time` seconds, playing or not, looping or not.
+ *  `still`: the tick clock stopped, so it stops where it is, moved only
+ *  when it is more than DRIFT off (as a playing one). A looping element's
+ *  distance counts round the loop. */
+export function sync(el, time, playing, loop = false, still = false) {
   if (el.loop !== loop) el.loop = loop;
+  const length = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : undefined;
+  let off = Math.abs(el.currentTime - time);
+  if (loop && length) off = Math.min(off, length - off);
   if (playing) {
     if (el.paused) el.play()?.catch?.(() => {});
-    if (Math.abs(el.currentTime - time) > DRIFT) el.currentTime = time;
+    if (off > DRIFT) el.currentTime = time;
   } else {
     if (!el.paused) el.pause();
-    if (Math.abs(el.currentTime - time) > 1e-3) el.currentTime = time;
+    if (off > (still ? DRIFT : 1e-3)) el.currentTime = time;
   }
 }
