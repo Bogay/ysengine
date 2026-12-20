@@ -110,10 +110,10 @@ footer p { margin: 0; }
 }
 @media (max-width: 520px) { .top { flex-wrap: wrap; row-gap: 4px; } .links { gap: 14px; font-size: 14px; } .search { order: 3; flex: 1 1 100%; } .search kbd { display: none; } .search ul { width: 100%; } .hero { padding-top: 40px !important; } .side { columns: 1; } }
 
-/* The example galleries (/examples/, /apps/) and a game's page. */
-.gallery, .play { max-width: 1180px; margin: 0 auto; padding: 32px 24px 48px; }
-.gallery h1, .play h1 { margin: 8px 0 8px; font-size: clamp(30px, 4vw, 40px); line-height: 1.15; letter-spacing: -0.02em; }
-.gallery .lede, .play .lede { font-size: 17px; margin: 0 0 24px; }
+/* The example galleries (/examples/, /apps/), a game's page and other wide pages (/servers/). */
+.gallery, .play, .wide { max-width: 1180px; margin: 0 auto; padding: 32px 24px 48px; }
+.gallery h1, .play h1, .wide h1 { margin: 8px 0 8px; font-size: clamp(30px, 4vw, 40px); line-height: 1.15; letter-spacing: -0.02em; }
+.gallery .lede, .play .lede, .wide .lede { font-size: 17px; margin: 0 0 24px; }
 .shots { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
 .shots li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
 .shots .pic { display: block; aspect-ratio: 16 / 9; background: var(--dark); border-bottom: 1px solid var(--line); }

@@ -1,0 +1,52 @@
+# Every page's frame: head, top bar, the docs' side nav (unless a page puts
+# its own `body` in), and footer. An html-package tree (docs/plugins/html.md):
+# a page extends it with `extends layout:` (or {{#extends layout}} in a .html
+# view) and fills its blocks: title, description, body, or content (beside
+# the side nav). main.ys passes `tabs` (the top bar's links, the current one
+# marked) and `groups` (the side nav's) to every view.
+- doctype: html
+- html(lang=en):
+  - head:
+    - meta(charset=utf-8):
+    - meta(name=viewport content="width=device-width, initial-scale=1"):
+    - title:
+      - block title: GAY Engine
+    # Quoted: the default text has ': ' in it.
+    - 'meta(name=description content="{{#block description}}GAY Engine (Great Animated Yaml Engine): write 2D and 3D games in YAMLScript, as pure functions, and run them on the desktop and in the browser.{{/block}}")':
+    - link(rel=icon href=/icon.svg type=image/svg+xml):
+    - link(rel=stylesheet href=/style.css):
+    - script(type=module src=/search.js):
+  - body:
+    - header.top:
+      - a.brand(href=/):
+        - img(src=/icon.svg alt="" width=28 height=28):
+        - ' GAY Engine'
+      - .search(role=search):
+        - input#search(type=search placeholder="Search the docs" autocomplete=off spellcheck=false aria-label="Search the docs (press /)" aria-controls=search-results aria-expanded=false aria-autocomplete=list):
+        - kbd(aria-hidden=true): /
+        - ul#search-results(role=listbox aria-label="Search results" hidden):
+      - nav.links:
+        - each l in tabs:
+          - if l.current:
+            - a(href="{{l.href}}" aria-current=page): '{{l.text}}'
+          - else:
+            - a(href="{{l.href}}"): '{{l.text}}'
+    - block body:
+      - .cols:
+        - nav.side(aria-label=Documentation):
+          - each g in groups:
+            - h2: '{{g.title}}'
+            - ul:
+              - each p in g.pages:
+                - li:
+                  - if p.current:
+                    - a(href="{{p.url}}" aria-current=page): '{{p.title}}'
+                  - else:
+                    - a(href="{{p.url}}"): '{{p.title}}'
+        - main.doc:
+          - block content:
+    - footer:
+      - p:
+        - 'GAY Engine is released under the '
+        - a(href=https://github.com/Bogay/ysengine/blob/main/LICENSE): MIT License
+        - . This site is built with gay-server from the docs in the repo.

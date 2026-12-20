@@ -1,0 +1,39 @@
+# /servers/: the gay-server examples this site runs as Workers (main.ys,
+# SERVERS). Every card starts hidden; public/servers.js shows the ones that
+# /servers.json names and fills in their addresses.
+extends layout:
+- block title: Servers · GAY Engine
+- block description: >-
+    The gay-server example apps this site runs on Cloudflare Workers: a shared
+    whiteboard, an htmx todo list, a leaderboard, sign-in with GitHub and the
+    servers behind the online examples.
+- block body:
+  - main.wide:
+    - h1: Servers
+    - p.lede:
+      - 'gay-server runs HTTP apps written in YS, on its own or as Cloudflare Workers ('
+      - a(href=/docs/server): docs
+      - >-
+        ). This site runs these examples as Workers. They are public demos: use
+        any name, and don't leave anything you want to keep. The live board
+        keeps nothing, the todo list and the online examples' servers are
+        emptied every night, the GitHub sign-in demo forgets accounts after a
+        day, and the leaderboard keeps only the best 1,000 names.
+    - ul.cards.two#servers:
+      - each s in servers:
+        - li(data-server="{{s.name}}" hidden):
+          - b: '{{s.title}}'
+          - p: '{{s.about}}'
+          - p:
+            - each l in s.links:
+              - unless @first:
+                - ' · '
+              - if l.live:
+                - a(data-href="{{l.href}}"): '{{l.text}}'
+              - else:
+                - a(href="{{l.href}}"): '{{l.text}}'
+    - p#none(hidden):
+      - 'This build of the site runs no servers: the Website workflow deploys them and lists them in '
+      - a(href=/servers.json): /servers.json
+      - .
+  - script(src=/servers.js defer):

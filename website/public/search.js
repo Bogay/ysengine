@@ -1,4 +1,4 @@
-// The docs search box in the top bar (content/views/layout.html).
+// The docs search box in the top bar (content/views/layout.yaml).
 //
 // The matching is YS (search.ys beside this file), run by a wasm module with
 // only the YS runtime (web/search, built by `scripts/build-web.sh search`;
