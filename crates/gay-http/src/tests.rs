@@ -309,7 +309,20 @@ fn serve_bytes(reply: Vec<u8>) -> (u16, std::thread::JoinHandle<String>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let h = std::thread::spawn(move || {
-        let (mut s, _) = l.accept().unwrap();
+        // Fail instead of waiting forever when nothing connects (a test sending without a transport).
+        l.set_nonblocking(true).unwrap();
+        let start = std::time::Instant::now();
+        let (mut s, _) = loop {
+            match l.accept() {
+                Ok(c) => break c,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(start.elapsed() < Duration::from_secs(30), "nothing connected to the test server");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(e) => panic!("{e}"),
+            }
+        };
+        s.set_nonblocking(false).unwrap();
         let mut got = Vec::new();
         let mut buf = [0u8; 4096];
         // Read the head, then the body by its length.
@@ -381,7 +394,7 @@ fn image_requests_are_checked_and_decoded() {
     assert!(a.value["error"].as_str().unwrap().contains("a side"), "{}", a.value);
 }
 
-#[cfg(feature = "images")]
+#[cfg(all(feature = "images", feature = "ureq"))]
 #[test]
 fn a_live_image_comes_with_its_answer() {
     let body = png(2, 2);
@@ -409,6 +422,7 @@ fn a_live_image_comes_with_its_answer() {
     assert!(h.images.is_empty());
 }
 
+#[cfg(feature = "ureq")]
 #[test]
 fn a_live_request_is_answered_in_a_later_input() {
     let (port, server) = serve_once("HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"rank\": 3 }");
