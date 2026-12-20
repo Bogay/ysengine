@@ -108,6 +108,7 @@ impl<'a> Builder<'a> {
             }
             let t = self.mesh_texture3d(cmd, "mesh", base)?;
             let blend = self.blend3(cmd)?;
+            let cull = Cull::of(cmd)?;
             let (shader, shader_problem) = self.shader3(cmd);
             let draw = Draw3d {
                 mesh: id,
@@ -125,6 +126,7 @@ impl<'a> Builder<'a> {
                 ribbon: None,
                 shader: shader.clone(),
                 range: None,
+                cull,
             };
             let (draws, parts_problem) = match cmd.get("parts") {
                 Some(parts) => self.mesh_parts(cmd, parts, draw),
@@ -168,7 +170,7 @@ impl<'a> Builder<'a> {
             let model = crate::mesh::IDENTITY;
             let blend = self.blend3(cmd)?;
             let (shader, shader_problem) = self.shader3(cmd);
-            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None, shader, range: None });
+            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None, shader, range: None, cull: Cull::None });
             return shader_problem.and(t.problem.map_or(Ok(()), Err));
         }
         Ok(())
@@ -355,6 +357,7 @@ impl<'a> Builder<'a> {
         let id = self.textures.mesh(&self.sc(name))?;
         let t = self.mesh_texture3d(cmd, "meshes", id)?;
         let blend = self.blend3(cmd)?;
+        let cull = Cull::of(cmd)?;
         let (shader, shader_problem) = self.shader3(cmd);
         self.batch3d += 1;
         let (batch, xf3) = (self.batch3d, self.xf3);
@@ -387,6 +390,7 @@ impl<'a> Builder<'a> {
                 ribbon: None,
                 shader: shader.clone(),
                 range: None,
+                cull,
             });
             if pick.is_some() {
                 models.push(model);
@@ -486,6 +490,7 @@ impl<'a> Builder<'a> {
                 ribbon: None,
                 shader: shader.clone(),
                 range: None,
+                cull: Cull::None,
             });
         }
         self.scene3d().0.draws.extend(items);
@@ -562,6 +567,7 @@ impl<'a> Builder<'a> {
             ribbon,
             shader,
             range: None,
+            cull: Cull::None,
         });
         shader_problem.and(t.problem.map_or(Ok(()), Err))
     }

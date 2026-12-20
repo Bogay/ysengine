@@ -139,6 +139,7 @@ impl Gpu {
                 source: wgpu::ShaderSource::Wgsl(format!("{COMMON_3D}{VS_3D}{FINISH_3D}{DEFAULT_FS_3D}").into()),
             });
             let pipelines = pipelines_3d(device, &pl, &module, self.draw_format);
+            let default_layout = pl;
             let shader_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("3d shaders"),
                 bind_group_layouts: &[Some(&layout), Some(&self.tex_layout), Some(&self.params_layout)],
@@ -157,6 +158,10 @@ impl Gpu {
                 shader_layout,
                 image_shader_layout,
                 shaders: HashMap::new(),
+                modules: HashMap::new(),
+                default_module: module,
+                default_layout,
+                culled: HashMap::new(),
                 shadow: None,
                 no_shadow,
                 shadow_samp,
@@ -173,7 +178,9 @@ impl Gpu {
     /// all built the first time a frame draws in 3D (and again after the
     /// shaders change), not when a draw first uses one, so a shader's first
     /// draw later on doesn't stall the frame it appears in.
-    pub(super) fn prepare_3d(&mut self, target_size: (u32, u32), shadow_size: Option<u32>) {
+    /// `culled` lists the (shader, blend index, cull) of the frame's draws
+    /// that leave faces out: their pipelines are made here, once.
+    pub(super) fn prepare_3d(&mut self, target_size: (u32, u32), shadow_size: Option<u32>, culled: &[(Option<u32>, usize, draw::Cull)]) {
         let device = self.device.clone();
         let format = self.draw_format;
         let mut sources: Vec<(u32, String, bool)> = self
@@ -188,6 +195,22 @@ impl Gpu {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("3d shader"), source: wgpu::ShaderSource::Wgsl(src.into()) });
             let pipes = pipelines_3d(&device, if images { &three.image_shader_layout } else { &three.shader_layout }, &module, format);
             three.shaders.insert(id, pipes);
+            three.modules.insert(id, (module, images));
+        }
+        for &key in culled {
+            if three.culled.contains_key(&key) {
+                continue;
+            }
+            let (module, layout) = match key.0 {
+                None => (&three.default_module, &three.default_layout),
+                Some(id) => match three.modules.get(&id) {
+                    Some((m, images)) => (m, if *images { &three.image_shader_layout } else { &three.shader_layout }),
+                    // A shader without a mesh module: refused when parsed.
+                    None => continue,
+                },
+            };
+            let pipe = pipeline_3d(&device, layout, module, format, draw::Blend::ALL[key.1], key.2);
+            three.culled.insert(key, pipe);
         }
         if three.depth.as_ref().map(|d| d.1) != Some(target_size) {
             let tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -380,7 +403,7 @@ impl Gpu {
         let state = |k: usize| {
             let d = &scene.draws[plan[k].0];
             let one = if d.ribbon.is_some() { k } else { usize::MAX };
-            (d.mesh, d.range, d.texture, d.linear, wrap_index(d.linear, d.repeat), d.blend, one, d.shader.as_deref())
+            (d.mesh, d.range, d.cull.under(&plan[k].1), d.texture, d.linear, wrap_index(d.linear, d.repeat), d.blend, one, d.shader.as_deref())
         };
         let mut runs = Vec::new();
         let mut start = 0;
@@ -453,11 +476,13 @@ impl Gpu {
         let mut pipeline = None;
         for (i, &(start, end)) in runs.iter().enumerate() {
             let d = &scene.draws[plan[start].0];
-            let key = (d.shader.as_ref().map(|b| b.0), d.blend);
+            let cull = d.cull.under(&plan[start].1);
+            let key = (d.shader.as_ref().map(|b| b.0), d.blend, cull);
             if pipeline != Some(key) {
-                let pipe = match key.0 {
-                    None => Some(&three.pipelines[d.blend.index()]),
-                    Some(id) => three.shaders.get(&id).map(|p| &p[d.blend.index()]),
+                let pipe = match (key.0, cull) {
+                    (_, draw::Cull::Back | draw::Cull::Front) => three.culled.get(&(key.0, d.blend.index(), cull)),
+                    (None, _) => Some(&three.pipelines[d.blend.index()]),
+                    (Some(id), _) => three.shaders.get(&id).map(|p| &p[d.blend.index()]),
                 };
                 // A shader without a mesh module was refused when parsed.
                 let Some(pipe) = pipe else { continue };
@@ -686,9 +711,14 @@ fn index_range(range: Option<[u32; 2]>, count: u32) -> std::ops::Range<u32> {
 /// The 3D pass's pipelines for one shader module, one per blend
 /// (`draw::Blend::index`).
 pub(super) fn pipelines_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, format: wgpu::TextureFormat) -> [wgpu::RenderPipeline; 2] {
-    // One pipeline per blend (`draw::Blend::index`): `add` tests
-    // depth but doesn't write it, so glows never hide each other.
-    draw::Blend::ALL.map(|blend| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    // One pipeline per blend (`draw::Blend::index`), both sides drawn.
+    draw::Blend::ALL.map(|blend| pipeline_3d(device, pl, module, format, blend, draw::Cull::None))
+}
+
+/// A 3D pipeline: `add` tests depth but doesn't write it, so glows never
+/// hide each other; `cull` leaves faces out.
+pub(super) fn pipeline_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, format: wgpu::TextureFormat, blend: draw::Blend, cull: draw::Cull) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("3d"),
         layout: Some(pl),
         vertex: wgpu::VertexState {
@@ -724,8 +754,15 @@ pub(super) fn pipelines_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, mod
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
-        // No culling: open meshes and mirrored scales still show.
-        primitive: wgpu::PrimitiveState::default(),
+        // Counter-clockwise faces are the front ones (glTF's way).
+        primitive: wgpu::PrimitiveState {
+            cull_mode: match cull {
+                draw::Cull::None => None,
+                draw::Cull::Back => Some(wgpu::Face::Back),
+                draw::Cull::Front => Some(wgpu::Face::Front),
+            },
+            ..Default::default()
+        },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: Some(blend == draw::Blend::Alpha),
@@ -736,7 +773,7 @@ pub(super) fn pipelines_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, mod
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
         cache: None,
-    }))
+    })
 }
 
 /// The pipeline that draws a camera's sky (`SKY_3D`): one triangle over the

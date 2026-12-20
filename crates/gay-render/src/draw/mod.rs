@@ -660,6 +660,49 @@ pub struct Draw3d {
     /// Draw only these of the mesh's indices (first, count): one part of
     /// a mesh whose `parts` are drawn differently. None: all of them.
     pub range: Option<[u32; 2]>,
+    /// `cull`: which faces are left out (none: both sides drawn).
+    pub cull: Cull,
+}
+
+/// A mesh's `cull`: the faces not drawn. A face is a front one when its
+/// corners go counter-clockwise as the camera sees them (glTF's way).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Cull {
+    /// Both sides drawn (the default: open meshes and mirrored scales show).
+    #[default]
+    None,
+    /// Faces turned away from the camera left out.
+    Back,
+    /// Faces turned to the camera left out: an inverted-hull outline.
+    Front,
+}
+
+impl Cull {
+    /// A command's `cull`: back, front or none (the default).
+    pub fn of<'a, N: Node<'a>>(cmd: N) -> Result<Cull, String> {
+        match cmd.get("cull") {
+            None => Ok(Cull::None),
+            Some(v) if v.is_null() || v.as_bool() == Some(false) => Ok(Cull::None),
+            Some(v) => match v.as_str() {
+                Some("none") => Ok(Cull::None),
+                Some("back") => Ok(Cull::Back),
+                Some("front") => Ok(Cull::Front),
+                _ => Err(format!("cull is back, front or none, not {}", v.to_json())),
+            },
+        }
+    }
+
+    /// What it leaves out drawn with `model`: a mirroring matrix (one
+    /// that turns the mesh inside out) swaps front and back.
+    pub fn under(self, model: &crate::mesh::Mat4) -> Cull {
+        let m = model;
+        let det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]);
+        match (self, det < 0.0) {
+            (Cull::Back, true) => Cull::Front,
+            (Cull::Front, true) => Cull::Back,
+            (c, _) => c,
+        }
+    }
 }
 
 /// The `Draw3d::mesh` of a ribbon: no stored mesh.

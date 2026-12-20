@@ -118,7 +118,15 @@ impl Gpu {
         scenes.sort_by_key(|&(k, s)| (k, s.order));
         if !scenes.is_empty() {
             let shadow = scenes.iter().filter_map(|(_, s)| s.light.shadows.map(|sh| sh.size)).max();
-            self.prepare_3d(target_size, shadow);
+            let mut culled: Vec<(Option<u32>, usize, draw::Cull)> = scenes
+                .iter()
+                .flat_map(|(_, s)| s.draws.iter())
+                .filter(|d| d.cull != draw::Cull::None)
+                .map(|d| (d.shader.as_ref().map(|s| s.0), d.blend.index(), d.cull.under(&d.model)))
+                .collect();
+            culled.sort_unstable();
+            culled.dedup();
+            self.prepare_3d(target_size, shadow, &culled);
         }
         let [vx, vy, vw, vh] = viewport(target_size, logical, self.scaling);
         let scissor = clip_scissor(target_size, logical, [vx, vy, vw, vh]);

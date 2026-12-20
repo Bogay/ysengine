@@ -181,6 +181,65 @@ fn mesh_parts_by_material() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `cull: back | front` leaves faces out (a mirroring scale swaps which),
+/// and a vertex part reads its vertex's world-normal, color and uv: with
+/// both, a mesh drawn again pushed out along its normals with its front
+/// faces left out is an outline around it (an inverted hull).
+#[test]
+fn mesh_cull_and_vertex_inputs() {
+    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-mesh-cull-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = "!ys-0\ndefshader side(uv color):\n  =>: vec4((1 - step(0 dot(world-normal view-dir))) step(0 dot(world-normal view-dir)) 0 1)\n\
+               defshader-vertex hull(p):\n  =>: p + (world-normal * w)\n\
+               defshader hull(uv color):\n  =>: vec4(0 1 0 1)\n\
+               defshader-vertex by-color(p):\n  =>: p + vec3((color.r * dx) (uv.x * 0) 0)\n\
+               defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    let problems = gpu.set_shaders(&game.shaders);
+    assert!(problems.is_empty(), "{problems:?}");
+    use serde_json::json;
+    let shot = |gpu: &mut Gpu, cmds: serde_json::Value| {
+        let mut view = vec![json!({"camera3d": [0, 0, 3]})];
+        view.extend(cmds.as_array().unwrap().iter().cloned());
+        gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], &view, None).unwrap()
+    };
+    // Green where a front face shows, red where a back face does.
+    let cube = |cull: &str, scale: [f32; 3]| json!([{"mesh": "cube", "unlit": true, "shader": "side", "params": {}, "cull": cull, "scale": scale}]);
+    let mid = |gpu: &mut Gpu, cmds| shot(gpu, cmds).get_pixel(16, 16).0;
+    assert_eq!(mid(&mut gpu, cube("none", [1.0; 3])), [0, 255, 0, 255]);
+    assert_eq!(mid(&mut gpu, cube("back", [1.0; 3])), [0, 255, 0, 255]);
+    assert_eq!(mid(&mut gpu, cube("front", [1.0; 3])), [255, 0, 0, 255], "the far side, from inside");
+    assert_eq!(mid(&mut gpu, cube("back", [-1.0, 1.0, 1.0])), [0, 255, 0, 255], "mirrored: still the near side");
+    assert_eq!(mid(&mut gpu, cube("front", [-1.0, 1.0, 1.0])), [255, 0, 0, 255]);
+    // An outline: the sphere, then the same sphere pushed out along its
+    // normals with its front faces left out. The middle is the sphere, a
+    // ring around it the hull.
+    let ball = json!({"mesh": "sphere", "unlit": true, "color": [0, 0, 1, 1]});
+    let hull = |cull: &str| json!({"mesh": "sphere", "unlit": true, "shader": "hull", "params": {"w": 0.15}, "cull": cull});
+    let img = shot(&mut gpu, json!([ball, hull("front")]));
+    assert_eq!(img.get_pixel(16, 16).0, [0, 0, 255, 255], "the sphere shows through");
+    let ring = (0..32).map(|x| img.get_pixel(x, 16).0).filter(|p| *p == [0, 255, 0, 255]).count();
+    assert!(ring >= 2, "a ring of hull on both sides: {ring}");
+    assert_eq!(shot(&mut gpu, json!([ball, hull("none")])).get_pixel(16, 16).0, [0, 255, 0, 255], "uncut, the hull covers it");
+    // The vertex colour (times the draw's) reaches the vertex part: red 1
+    // moves it back from 40 to the left.
+    let img = shot(&mut gpu, json!([{"mesh": "cube", "pos": [-40, 0, 0], "unlit": true, "color": [1, 0, 0, 1], "shader": "by-color", "params": {"dx": 40}}]));
+    assert_eq!(img.get_pixel(16, 16).0, [255, 0, 0, 255]);
+    // A bad cull is refused.
+    let mut b = crate::draw::Builder::new(&mut gpu);
+    let e = b.command(&json!({"mesh": "cube", "cull": "sideways"})).unwrap_err();
+    assert!(e.contains("cull is back, front or none"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `defshader-vertex`: a mesh shader's vertex part moves vertices
 /// before they are drawn, shares the shader's params, and its draws are
 /// never culled (their bounds say nothing). Alone, it draws the mesh's
@@ -193,7 +252,7 @@ fn defshader_vertex_part() {
     let src = "!ys-0\ndefshader-vertex shift(p):\n  =>: p + vec3(dx 0 0)\n\
                defshader shift(uv color):\n  =>: vec4(r step(0 world-pos.x) 0 1)\n\
                defshader-vertex bare(p):\n  =>: p + vec3(dx 0 0)\n\
-               defshader-vertex bad(p):\n  =>: p + vec3(uv.x 0 0)\n\
+               defshader-vertex bad(p):\n  =>: p + vec3(view-dir.x 0 0)\n\
                defshader-vertex tiled(p):\n  =>: p + vec3(get(tile 1).x 0 0)\n\
                defshader tiled(uv color):\n  tile =: param(vec4 2)\n  =>: get(tile 0)\n\
                defshader back(uv color):\n  =>: vec4(get(off 0) 0 0 1)\n\
@@ -208,7 +267,7 @@ fn defshader_vertex_part() {
         return;
     };
     let problems = gpu.set_shaders(&game.shaders);
-    assert!(problems.len() == 1 && problems[0].contains("shader bad: vertex part") && problems[0].contains("uv"), "{problems:?}");
+    assert!(problems.len() == 1 && problems[0].contains("shader bad: vertex part") && problems[0].contains("view-dir"), "{problems:?}");
     let shot = |gpu: &mut Gpu, cmd: serde_json::Value| {
         let view = vec![serde_json::json!({"camera3d": [0, 0, 3]}), cmd];
         gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], &view, None).unwrap()
