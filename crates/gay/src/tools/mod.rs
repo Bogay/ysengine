@@ -16,3 +16,4 @@ pub(crate) mod devtools;
 pub(crate) use gay_core::profiler;
 pub(crate) use gay_core::memprof;
 pub(crate) mod script;
+pub(crate) mod yarn;

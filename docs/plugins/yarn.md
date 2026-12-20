@@ -110,6 +110,40 @@ A line with a `#line:<id>` tag is looked up in the game's
 `dialogue/intro.yarn`'s `#line:welcome` is `dialogue.intro.welcome` in
 `lang/es.yaml`. Its `{0}`, `{1}` are the line's `{expressions}` in order. A
 line without one, or a key missing from the table, shows the script's own text.
+A `#line:` id must be unique across the whole game, not only in its file: two lines
+with the same id are a compile error, whichever files they are in. Keep `.` out of
+ids: string table keys split on it, so `#line:a.b` nests one level deeper.
+
+Two commands do the bookkeeping:
+
+```bash
+gay yarn tag mygame              # dialogue/intro.yarn: 12 ids added
+gay yarn tag mygame --check      # changes nothing; exits 1 if a line has no id (for CI)
+gay yarn strings mygame > /tmp/dialogue.yaml
+```
+
+`gay yarn tag` adds ` #line:<file>_<n>` (`intro_1`, `intro_2`, ...) to every line and
+option in `dialogue/*.yarn` that has neither a `#line:` nor a `#shadow:` tag, editing the
+files in place. The tag goes after the line's condition and other `#tags` and before a
+`//` comment; everything else in the file stays as it was, CRLF line ends included.
+The number is one past the highest `<file>_<n>` any file in the game already uses (1 if none),
+so the same files always get the same ids, and a second run changes nothing. Ids are never
+renumbered, and a number freed by deleting a line is not reused (with `intro_1` and
+`intro_3` left, a new line gets `intro_4`, not `intro_2`), so a translation under an old
+key never lands on a new line. Only the highest number can come back, if you delete that
+line and tag again before anything else. A line whose text ends in a lone `\` is skipped
+with a note on stderr, because a tag after it would change what the `\` escapes; add the
+`#line:` tag yourself or write `\\`. A `//` starts a comment only where the parser reads
+one, so a tag like `#see://x` is left alone (write `\//` in the text for a URL).
+
+`gay yarn strings` prints the `dialogue:` section of a string table: one
+`dialogue.<file>.<id>` key per line, nested as in `lang/*.yaml`, with the line's text as
+the script has it (`{0}` for its `{expressions}`, quoted when YAML needs it). Paste it
+into `lang/<default>.yaml` as the starting point for each translation. Lines without an
+id are left out, with a note on stderr that suggests `gay yarn tag`. A `#shadow:` line in
+the same file as its source shares the source's key and has none of its own. The game
+looks a shadow line up under its own file's name, so one whose source is in another file
+gets `dialogue.<its file>.<id>` too, with the source's text.
 
 A translated line replaces the whole line, speaker included, so repeat the
 `Name: ` in it or the line has no speaker (`dlg-line` gives `"speaker" nil` and

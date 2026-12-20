@@ -371,6 +371,47 @@ fn scan(cs: &[char], line: usize, line_mode: bool) -> Result<Scan, Error> {
     Ok(Scan { template: t, exprs, stop: None })
 }
 
+/// Where a new `#tag` goes in a source line, as a byte offset: after the
+/// text, condition and tags, before a trailing `//` comment and the spaces in
+/// front of it (`crate::ids`). It splits the line the way `text` does, so a
+/// `//` inside a `#tag` (`#see://x`), in `{...}` or after a `\` is not a
+/// comment. `None` when a tag cannot be added safely: the text ends in a lone
+/// `\`, which would escape the space in front of the tag.
+pub(crate) fn content_end(raw: &str) -> Option<usize> {
+    let cs: Vec<char> = raw.chars().collect();
+    let mut offs: Vec<usize> = raw.char_indices().map(|(b, _)| b).collect();
+    offs.push(raw.len());
+    let sc = scan(&cs, 0, true).ok()?;
+    let mut last = sc.stop.unwrap_or(cs.len());
+    let mut i = last;
+    let mut consumed = false;
+    while sc.stop.is_some() {
+        while i < cs.len() && cs[i].is_whitespace() {
+            i += 1;
+        }
+        if i >= cs.len() || (cs[i] == '/' && cs.get(i + 1) == Some(&'/')) {
+            break;
+        }
+        if cs[i] == '<' && cs.get(i + 1) == Some(&'<') {
+            i = close_of_command(&cs, i + 2)? + 2;
+        } else if cs[i] == '#' {
+            while i < cs.len() && !cs[i].is_whitespace() {
+                i += 1;
+            }
+        } else {
+            return None;
+        }
+        consumed = true;
+        last = i;
+    }
+    let head = raw[..offs[last]].trim_end();
+    let slashes = head.len() - head.trim_end_matches('\\').len();
+    if !consumed && slashes % 2 == 1 {
+        return None;
+    }
+    Some(head.len())
+}
+
 /// A line's text after `->`, `=>` or none: text, then optionally a
 /// condition, then #tags, then a comment.
 fn text(s: &str, line: usize) -> Result<Text, Error> {

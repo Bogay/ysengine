@@ -56,6 +56,8 @@ naga = { version = "30", features = ["glsl-in", "wgsl-out"] }
 # The engine's own YS runtime (ysc): the Rust YS front end
 # compiles YS to Clojure and ysc runs it (see crates/gay-ys/README.md).
 gay-ys-host = { path = "../gay-ys-host" }
+# `gay yarn tag` and `gay yarn strings` (crates/gay-yarn/src/ids.rs).
+gay-yarn = { path = "../gay-yarn" }
 # The game core (crates/gay-core): the Game, its tick and view, the platform seam.
 gay-core = { path = "../gay-core" }
 # What owns an OS handle: audio, gamepads, the clipboard, dialogs, the

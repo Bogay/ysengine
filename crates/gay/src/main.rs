@@ -14,6 +14,7 @@
 //!   gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]
 //!   gay bench [--only NAME,..] [--update] [--tolerance PCT] ...
 //!   gay fmt <game-dir|file.ys>... [--check]   (src/tools/fmt.rs)
+//!   gay yarn tag <game-dir> [--check] | strings <game-dir>   (line ids and the string table by hand; src/tools/yarn.rs)
 //!   gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (src/tools/lint.rs)
 //!   gay lsp [--stdio]   (a language server for editors; src/tools/lsp.rs)
 //!   gay licenses [--self | --web] [--yaml]   (src/packages/licenses.rs)
@@ -34,7 +35,7 @@ pub(crate) use data::{fs_check, files, editor_fs, save, secrets, cache, yaml_fns
 mod desktop;
 pub(crate) use desktop::{windowfx, desk, file_dialogs, clipboard, opener, screen_keyboard, gamepad, notify_os, keys, audio, crash, platform, os};
 mod tools;
-pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, profiler, memprof, script};
+pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, profiler, memprof, script, yarn};
 pub(crate) use gay_ys_host::frames;
 pub(crate) use gay_formats::{load, load_archive, version, auth, wire, netcode, pack_exports, plugin_manifest, package, yaml_out};
 mod app;
@@ -128,6 +129,9 @@ fn main() -> Result<()> {
     }
     if cli_args().nth(1).as_deref() == Some("fmt") {
         return fmt::run(cli_args().skip(2));
+    }
+    if cli_args().nth(1).as_deref() == Some("yarn") {
+        return yarn::run(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("lint") {
         return lint::run(cli_args().skip(2));

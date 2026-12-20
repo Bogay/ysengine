@@ -405,7 +405,7 @@ impl<'a> Checker<'a> {
 }
 
 /// Every statement, nested ones too.
-fn walk<'a>(body: &'a [Stmt], f: &mut impl FnMut(&'a Stmt)) {
+pub(crate) fn walk<'a>(body: &'a [Stmt], f: &mut impl FnMut(&'a Stmt)) {
     for s in body {
         f(s);
         match s {
