@@ -59,8 +59,8 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     let mut game = match &edit_root {
         // The desktop's own platform: notifications, file dialogs and the
         // game's programs.
-        Some(root) => Game::open_edit(Box::new(os::Desktop::PLAYER), &editor_fs::EDITOR, &args.dir, root, seed, saves)?,
-        None => Game::open_on(Box::new(os::Desktop::PLAYER), &args.dir, seed, saves, net_env, Value::Null)?,
+        Some(root) => Game::open_edit(Box::new(os::Desktop::PLAYER.with_hooks(runtime_packs::http_hooks())), &editor_fs::EDITOR, &args.dir, root, seed, saves)?,
+        None => Game::open_on(Box::new(os::Desktop::PLAYER.with_hooks(runtime_packs::http_hooks())), &args.dir, seed, saves, net_env, Value::Null)?,
     };
     if let Some(r) = &recording {
         r.check_scenes(&game);

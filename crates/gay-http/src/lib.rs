@@ -208,18 +208,6 @@ pub fn server_hosts(servers: &Map<String, Value>) -> Vec<String> {
     hosts
 }
 
-static SERVER_OVERRIDES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
-
-/// The `--server NAME=URL` flags of this process, for every game it opens.
-pub fn set_server_overrides(o: Vec<(String, String)>) {
-    let _ = SERVER_OVERRIDES.set(o);
-}
-
-/// The overrides set by [`set_server_overrides`] (none by default).
-pub fn server_overrides() -> &'static [(String, String)] {
-    SERVER_OVERRIDES.get().map(Vec::as_slice).unwrap_or(&[])
-}
-
 /// A checked request, ready to send.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
@@ -290,7 +278,7 @@ pub struct PackAsk {
     /// The hash it must have, if the game gave one.
     pub hash: Option<String>,
     /// `"game" true`: a whole game package (`gay bundle --out FILE.gay`),
-    /// kept on disk by [`GAME_PACK`] rather than checked in memory.
+    /// kept on disk by [`HttpHooks::game_pack`] rather than checked in memory.
     pub game: bool,
     /// How much of a game package has come (`input.http-progress`).
     pub progress: Progress,
@@ -316,22 +304,41 @@ impl PartialEq for Progress {
     }
 }
 
-/// How a game package (`"as" "pack" "game" true`) is kept: given the
-/// response's body, the request and its status, it writes the package to
-/// disk (counting into the request's [`PackAsk::progress`]), checks it,
-/// verifies its signature and gives the game's answer
-/// (src/packages/runtime_packs.rs `keep_game`, set by the desktop binary). It runs
-/// on the request's own thread. Unset, such requests fail.
-pub static GAME_PACK: std::sync::OnceLock<GamePack> = std::sync::OnceLock::new();
-
-/// A [`GAME_PACK`] function.
+/// A game package keeper: given the response's body, the request and its
+/// status, it writes the package to disk (counting into the request's
+/// [`PackAsk::progress`]), checks it, verifies its signature and gives the
+/// game's answer (src/packages/runtime_packs.rs `keep_game`). It runs on the
+/// request's own thread. See [`HttpHooks::game_pack`].
 pub type GamePack = fn(&mut dyn std::io::Read, &PackAsk, u16) -> Value;
 
-/// The answer for a game package with the hash it asks for that is kept
-/// on this machine already, without downloading it again
-/// (src/packages/runtime_packs.rs `kept_answer`, set by the desktop binary): None
-/// sends the request as usual.
-pub static GAME_KEPT: std::sync::OnceLock<fn(&PackAsk) -> Option<Value>> = std::sync::OnceLock::new();
+/// The answer for a game package with the hash it asks for that is kept on
+/// this machine already, without downloading it again (src/packages/runtime_packs.rs
+/// `kept_answer`): None sends the request as usual. See [`HttpHooks::game_kept`].
+pub type GameKept = fn(&PackAsk) -> Option<Value>;
+
+/// Where a picked file is, by its handle (crates/gay-desktop/src/file_dialogs.rs
+/// `picked`). See [`HttpHooks::picked`].
+pub type Picked = fn(&str) -> Option<std::path::PathBuf>;
+
+/// What the program around the engine brings to http: the parts that look
+/// inside packs and files, which this crate does not. The platform hands them
+/// to each game (gay-core's `Platform::http_hooks`, which the desktop's
+/// `Desktop` keeps), and the game puts them in its [`Http::hooks`]; the
+/// platform's transport ([`Threads`], natively) gets its own copy. Each is `None` by default, and then the
+/// requests that need it fail with an answer that says so.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HttpHooks {
+    /// Checks an `"as" "pack"` response (src/packages/runtime_packs.rs
+    /// `check`): the archive opened, its index, kind and hash checked, and the
+    /// answer the game gets.
+    pub pack_check: Option<PackCheck>,
+    /// Keeps a game package (`"game" true`) as it arrives.
+    pub game_pack: Option<GamePack>,
+    /// Answers a game package already kept, with no download.
+    pub game_kept: Option<GameKept>,
+    /// Finds the files the player picked, for uploads and `fs` `copy`.
+    pub picked: Option<Picked>,
+}
 
 /// A game package response larger than this fails.
 pub const MAX_GAME_PACK: u64 = 512 << 20;
@@ -339,7 +346,7 @@ pub const MAX_GAME_PACK: u64 = 512 << 20;
 pub const MAX_GAME_TIMEOUT: f64 = 3600.0;
 
 /// An `"as" "pack"` response that came back with a 2xx status, before
-/// [`PACK_CHECK`] looks inside it.
+/// [`HttpHooks::pack_check`] looks inside it.
 #[derive(Debug)]
 pub struct PackBytes {
     pub name: String,
@@ -351,12 +358,8 @@ pub struct PackBytes {
 /// An asset pack, checked: its name, its files (no `.gay/`) and its hash.
 pub type CheckedPack = (String, Vec<(String, Vec<u8>)>, String);
 
-/// How an `"as" "pack"` response is checked: the archive opened, its index,
-/// kind and hash checked, and the answer the game gets (src/packages/runtime_packs.rs
-/// `check`, set by the desktop binary). Unset, such responses fail.
-pub static PACK_CHECK: std::sync::OnceLock<PackCheck> = std::sync::OnceLock::new();
-
-/// A [`PACK_CHECK`] function: the pack and the game's answer, or why not.
+/// How an `"as" "pack"` response is checked: the pack and the game's answer,
+/// or why not. See [`HttpHooks::pack_check`].
 pub type PackCheck = fn(PackBytes) -> Result<(CheckedPack, Value), String>;
 
 /// What a request got: the answer the game sees, and with `"as" "image"`
@@ -365,7 +368,7 @@ pub struct Answer {
     pub value: Value,
     pub image: Option<(String, crate::load_media::NetImage)>,
     /// With `"as" "pack"`: the archive's bytes, checked when the answer
-    /// reaches the game ([`PACK_CHECK`]).
+    /// reaches the game ([`HttpHooks::pack_check`]).
     pub pack: Option<PackBytes>,
 }
 
@@ -642,7 +645,7 @@ pub trait Transport {
 
 fn default_transport() -> Option<Box<dyn Transport>> {
     #[cfg(feature = "ureq")]
-    return Some(Box::new(Threads));
+    return Some(Box::new(Threads::default()));
     #[cfg(not(feature = "ureq"))]
     return None;
 }

@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 /// as crates/gay-http `CheckedPack`).
 pub type Checked = (String, Vec<(String, Vec<u8>)>, String);
 
-/// Check an `"as" "pack"` response (crates/gay-http `PACK_CHECK`): a `.gay`
+/// Check an `"as" "pack"` response (crates/gay-http `HttpHooks::pack_check`): a `.gay`
 /// whose files match its index, `kind: assets`, no `.ys`, and the hash the
 /// game asked for. The answer: `{"ok" true "status" s "pack" name "hash" h
 /// "files" [paths] "data" {path data}}`, with every `.yaml`/`.yml` file's

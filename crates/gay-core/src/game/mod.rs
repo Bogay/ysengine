@@ -170,7 +170,7 @@ impl Config {
     /// key's value. Unknown keys and wrong types are `config_keys::check`'s.
     fn read(v: &Value, warn: &mut Vec<String>) -> Config {
         let num = |k: &str, d: u64| v.get(k).and_then(Value::as_u64).unwrap_or(d);
-        let servers = crate::http::servers(v.get("servers"), crate::http::server_overrides(), &mut |w| warn.push(w));
+        let servers = crate::http::servers(v.get("servers"), server_overrides(), &mut |w| warn.push(w));
         let mut http = crate::http::host_list(v.get("http"), &mut |w| warn.push(w));
         http.extend(crate::http::server_hosts(&servers));
         let title = v.get("title").and_then(Value::as_str).unwrap_or("GAY Engine");
@@ -335,6 +335,22 @@ pub fn set_player_locales(locales: Vec<String>) {
 
 pub fn player_locales() -> Vec<String> {
     PLAYER_LOCALES.get().cloned().unwrap_or_default()
+}
+
+static SERVER_OVERRIDES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+
+/// The `--server NAME=URL` flags of this process, for every game it opens
+/// (any command that opens a game takes them). A process-wide setting like
+/// the mode and the locales above: it is read where config() is, which has
+/// no platform or http to carry it, and the tools that open games on
+/// [`Native`](crate::platform::Native) (a unit struct) honour it too.
+pub fn set_server_overrides(o: Vec<(String, String)>) {
+    let _ = SERVER_OVERRIDES.set(o);
+}
+
+/// The overrides set by [`set_server_overrides`] (none by default).
+pub fn server_overrides() -> &'static [(String, String)] {
+    SERVER_OVERRIDES.get().map(Vec::as_slice).unwrap_or(&[])
 }
 
 /// The system's languages, best first, as BCP 47 codes ("zh-TW"): LANGUAGE

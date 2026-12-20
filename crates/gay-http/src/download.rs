@@ -79,7 +79,7 @@ pub enum Done {
     /// A 2xx image response's bytes, to decode ([`crate::image_response`]
     /// natively, the renderer's `addImage` in the browser).
     Image { status: u16, name: String, bytes: Vec<u8> },
-    /// A 2xx pack response's bytes, to check ([`crate::PACK_CHECK`], or a
+    /// A 2xx pack response's bytes, to check ([`crate::HttpHooks::pack_check`], or a
     /// game package's keeper).
     Pack(PackBytes),
     /// A 2xx body that went to the spool, whole: its size.

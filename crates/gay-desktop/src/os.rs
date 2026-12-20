@@ -19,12 +19,21 @@ use std::time::Duration;
 pub struct Desktop {
     /// A player sees it: notifications and file dialogs too.
     pub player: bool,
+    /// The program's pack checks and picked files for http (see
+    /// [`Platform::http_hooks`]). `PLAYER` and `HEADLESS` bring none; the
+    /// binary adds its own with [`Desktop::with_hooks`].
+    pub hooks: crate::http::HttpHooks,
 }
 
 impl Desktop {
-    pub const PLAYER: Desktop = Desktop { player: true };
+    pub const PLAYER: Desktop = Desktop { player: true, hooks: crate::http::HttpHooks { pack_check: None, game_pack: None, game_kept: None, picked: None } };
     /// For a tool with no player (`gay edit --cmd`): the game's programs only.
-    pub const HEADLESS: Desktop = Desktop { player: false };
+    pub const HEADLESS: Desktop = Desktop { player: false, ..Desktop::PLAYER };
+
+    /// The same, with these http hooks.
+    pub const fn with_hooks(self, hooks: crate::http::HttpHooks) -> Desktop {
+        Desktop { hooks, ..self }
+    }
 }
 
 impl Disk for Desktop {
@@ -51,7 +60,11 @@ impl Platform for Desktop {
     }
 
     fn http_transport(&self) -> Option<Box<dyn crate::http::Transport>> {
-        Native.http_transport()
+        Some(Box::new(crate::http::Threads::new(self.hooks)))
+    }
+
+    fn http_hooks(&self) -> crate::http::HttpHooks {
+        self.hooks
     }
 
     fn notifier(&self) -> Option<Box<dyn crate::notify::Notifier>> {

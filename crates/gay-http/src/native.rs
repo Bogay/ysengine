@@ -3,12 +3,23 @@
 
 use super::*;
 
-/// Each request on its own thread, through ureq.
-pub struct Threads;
+/// Each request on its own thread, through ureq. Its [`HttpHooks`] keep game
+/// packages and read picked files.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Threads {
+    pub hooks: HttpHooks,
+}
+
+impl Threads {
+    pub fn new(hooks: HttpHooks) -> Threads {
+        Threads { hooks }
+    }
+}
 
 impl Transport for Threads {
     fn send(&self, req: Request, reply: Box<dyn FnOnce(Answer) + Send>) {
-        std::thread::spawn(move || reply(send(&req)));
+        let hooks = self.hooks;
+        std::thread::spawn(move || reply(send(&req, &hooks)));
     }
 }
 
@@ -38,9 +49,9 @@ pub(crate) fn system_roots<'a>(certs: impl Iterator<Item = &'a [u8]>) -> ureq::t
 
 /// Send one request and wait for its answer (on a request's own thread,
 /// which also decodes an image).
-pub fn send(req: &Request) -> Answer {
+pub fn send(req: &Request, hooks: &HttpHooks) -> Answer {
     if let Some(ask) = req.pack.as_ref().filter(|a| a.game && a.hash.is_some())
-        && let Some(v) = GAME_KEPT.get().and_then(|kept| kept(ask))
+        && let Some(v) = hooks.game_kept.and_then(|kept| kept(ask))
     {
         return v.into();
     }
@@ -58,7 +69,7 @@ pub fn send(req: &Request) -> Answer {
     };
     let result = if req.post {
         let upload = match &req.upload {
-            Some(u) => match upload_body(u, &picked_bytes) {
+            Some(u) => match upload_body(u, &|handle| picked_bytes(hooks.picked, handle)) {
                 Ok(b) => Some(b),
                 Err(e) => return failed(e).into(),
             },
@@ -94,7 +105,7 @@ pub fn send(req: &Request) -> Answer {
             let mut dl = Download::new(req, &Limits::DESKTOP);
             let game = req.pack.as_ref().filter(|a| a.game && (200..300).contains(&status));
             let keep = match game {
-                Some(_) => match GAME_PACK.get() {
+                Some(_) => match hooks.game_pack {
                     Some(keep) => Some(keep),
                     None => return failed("game packages can't be loaded here").into(),
                 },

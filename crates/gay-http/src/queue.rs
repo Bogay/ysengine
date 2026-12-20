@@ -26,7 +26,7 @@ pub struct Http {
     /// renderer (`Game::take_http_images`), by name.
     pub images: Vec<(String, crate::load_media::NetImage)>,
     /// Asset packs that came back for `"as" "pack"` requests and passed
-    /// [`PACK_CHECK`], to mount (src/packages/runtime_packs.rs).
+    /// [`HttpHooks::pack_check`], to mount (src/packages/runtime_packs.rs).
     pub packs: Vec<CheckedPack>,
     /// How requests go out (None: they fail).
     pub transport: Option<Box<dyn Transport>>,
@@ -41,12 +41,14 @@ pub struct Http {
     /// network, by name ([`local_name`]) or as resolved ([`local_ip`]). A
     /// sandboxed game's (src/sandbox.rs).
     pub public_only: bool,
+    /// The program's pack check (the transport has its own copy of the rest).
+    pub hooks: HttpHooks,
 }
 
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), packs: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default(), downloads: Vec::new(), public_only: false }
+        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), packs: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default(), downloads: Vec::new(), public_only: false, hooks: HttpHooks::default() }
     }
 }
 
@@ -193,7 +195,7 @@ impl Http {
                 let value = match a.pack {
                     Some(p) => {
                         let status = p.status;
-                        match PACK_CHECK.get().map(|check| check(p)) {
+                        match self.hooks.pack_check.map(|check| check(p)) {
                             Some(Ok((pack, value))) => {
                                 self.packs.push(pack);
                                 value

@@ -75,7 +75,7 @@ pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option
     match sort(&effect, &ctx.config, left.as_secs_f64() * 1000.0, now_ms()) {
         Sorted::Done(a) => a,
         Sorted::Random(body) => random(&body),
-        Sorted::Fetch(req) => match tokio::task::spawn_blocking(move || http::send(&req)).await {
+        Sorted::Fetch(req) => match tokio::task::spawn_blocking(move || http::send(&req, &http::HttpHooks::default())).await {
             Ok(a) => reword(a.value),
             Err(e) => failed(format!("fetch: {e}")),
         },

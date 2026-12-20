@@ -63,6 +63,7 @@ impl Game {
         // The editor game has no player folder of its own: user:// paths fail.
         game.files = crate::files::Files::new(root, crate::files::Access::Write);
         game.files.editor = Some(editor);
+        game.files.picked = game.platform.http_hooks().picked;
         game.edit = json!({ "dir": root.to_string_lossy() });
         // A gay-server app: the editor shows its program, not a game.
         if let Some(main) = editor.server_main(root) {
@@ -79,7 +80,10 @@ impl Game {
         let ys = Ys::open()?;
         let mut http = crate::http::Http::default();
         http.transport = platform.http_transport();
+        http.hooks = platform.http_hooks();
         let notifier = platform.notifier();
+        let mut files = crate::files::Files::new(dir, crate::files::Access::Read).with_user(dir.join("user"));
+        files.picked = http.hooks.picked;
         let game = Game {
             ys,
             platform,
@@ -147,7 +151,7 @@ impl Game {
             starts: 0,
             locale_choice: None,
             lang_set: false,
-            files: crate::files::Files::new(dir, crate::files::Access::Read).with_user(dir.join("user")),
+            files,
             fs_requests: Vec::new(),
             load_requests: Vec::new(),
             http,
