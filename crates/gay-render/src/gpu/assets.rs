@@ -166,7 +166,7 @@ impl Gpu {
             (
                 self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("mesh"),
-                    contents: bytemuck::cast_slice(&m.verts),
+                    contents: bytemuck::cast_slice(&crate::mesh::gpu_verts(&m.verts)),
                     // COPY_DST: a posed mesh's slot is written in place.
                     usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 }),

@@ -6,7 +6,7 @@
 #   toon-mesh("hero" {"pos" [0 0 0] "outline" 0.002
 #                     "parts" {"Hair" "hair" "Face" "face" "Eyes" "plain"}})
 # gives the mesh command and its outline (the same mesh again, pushed out
-# along its normals, front faces left out). Every look's params have
+# along its smoothed normals, front faces left out). Every look's params have
 # defaults (toon-defaults); pass any of them in the options to change them.
 
 # The light a toon surface takes: 0 in shade, 1 lit, `soft` wide around
@@ -64,12 +64,13 @@ defshader toon-ramp(uv color):
   band =: image("toon-ramp" vec2(lit 0.5)).rgb
   =>: vec4(((base.rgb * band * (sun-color + ambient)) + toon-rim(dot(world-normal view-dir) lit rim)) base.a)
 
-# The outline: the mesh pushed out along its normals by `width` (a share
+# The outline: the mesh pushed out along its smooth-normal (the normals
+# averaged at each position, so a cube's faces stay joined) by `width` (a share
 # of the distance to the camera, so the line keeps its width on screen;
 # times the vertex colour's alpha, so a model can thin it), drawn in `ink`
 # with its front faces left out (cull: front).
 defshader-vertex toon-outline(pos):
-  =>: pos + (world-normal * width * length(pos - cam-pos) * color.a)
+  =>: pos + (smooth-normal * width * length(pos - cam-pos) * color.a)
 
 defshader toon-outline(uv color):
   ink =: param(vec3)

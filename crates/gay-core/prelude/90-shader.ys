@@ -112,6 +112,7 @@ sh-value-types =::
   'u.cam_pos.xyz': vec3
   'u.eye.xyz': vec3
   'ys_vnormal': vec3
+  'ys_vsmooth': vec3
   'ys_vcolor': vec4
   'ys_vuv': vec2
   'ys_wpos': vec3
@@ -632,13 +633,16 @@ defn sh-build(f typed):
 # The vertex part of a mesh shader (defshader-vertex): one argument, the
 # vertex's world position, and the world position to draw it at. It sees
 # time, size, cam-pos, the shader's parameters and the vertex's own
-# world-normal (unit length), color (times the draw's) and uv, not the
-# fragment's xy, world-pos or view-dir.
+# world-normal (unit length), smooth-normal (the average of the normals of
+# all vertices at its position, so one direction at a hard edge: push a hull
+# out along it), color (times the draw's) and uv, not the fragment's xy,
+# world-pos or view-dir.
 sh-vertex-builtins =::
   time: u.time
   size: u.size
   cam-pos: u.eye.xyz
   world-normal: ys_vnormal
+  smooth-normal: ys_vsmooth
   color: ys_vcolor
   uv: ys_vuv
 
@@ -654,7 +658,7 @@ defn sh-vertex-build(f typed):
     sh-fail: "a vertex part can't read images"
   body =: str(apply(str map(fn([l] str(l "\n")) get(st "stmts"))) "  return " ret ";\n")
   when re-find(/\bin\./ body):
-    sh-fail: "a vertex part can't read xy, world-pos, view-dir, ambient or sunlit (they are the fragment's); it has its position, world-normal, color, uv, sun-dir, sun-color, time, size, cam-pos and parameters"
+    sh-fail: "a vertex part can't read xy, world-pos, view-dir, ambient or sunlit (they are the fragment's); it has its position, world-normal, smooth-normal, color, uv, sun-dir, sun-color, time, size, cam-pos and parameters"
   =>::
     wgsl:: body
     params:: sh-param-list(st)

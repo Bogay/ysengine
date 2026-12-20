@@ -163,7 +163,8 @@ impl Textures for Gpu {
             return Ok(p.id);
         }
         let m = rig.pose_morphed(&resolved, &weights);
-        let bytes: &[u8] = bytemuck::cast_slice(&m.verts);
+        let gverts = crate::mesh::gpu_verts(&m.verts);
+        let bytes: &[u8] = bytemuck::cast_slice(&gverts);
         // A slot of this mesh not drawn yet this frame: write it in place.
         let reuse = self.posed.iter().position(|p| {
             !p.used && p.base == Some(mesh) && self.meshes[p.id as usize].buffers.as_ref().is_some_and(|b| b.0.size() == bytes.len() as u64)

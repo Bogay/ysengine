@@ -571,8 +571,8 @@ defn view(s)::
 
 - It sees `time`, `size`, `cam-pos` and parameters, which it shares with the fragment part
   (a name used in both is one parameter, declared the same way in both), and its own vertex's
-  `world-normal` (unit length), `color` (the mesh's colour times the draw's) and `uv`. It
-  can't read `xy`, `world-pos` or `view-dir`, or images.
+  `world-normal` (unit length), `smooth-normal` (see below), `color` (the mesh's colour times
+  the draw's) and `uv`. It can't read `xy`, `world-pos` or `view-dir`, or images.
 - The fragment part's `world-pos` is where the vertex part put the pixel. `world-normal` is
   the mesh's normal before the move, so a shader that bends a mesh a lot works out its own
   light (`unlit: true`), or skips light.
@@ -583,15 +583,21 @@ defn view(s)::
   left out for being outside the camera's view, and picking (`id`) still sees the mesh where
   it was before the move.
 
+`smooth-normal` is the average of the normals of all the vertices at the same position
+(unit length), worked out when the mesh is uploaded, for built-in and loaded meshes alike. On
+a mesh with hard edges, like the built-in `cube` (one normal per face), `world-normal` pushes
+each face its own way and gaps open between them; `smooth-normal` points one way at a corner
+and keeps them joined. On a smooth mesh the two are the same. It costs 12 bytes a vertex.
+
 An outline drawn as an inverted hull: the mesh drawn a second time, pushed out along its
-normals, with its front faces left out (`cull: front`, docs/3d.md), so only the rim behind the
+smooth normals, with its front faces left out (`cull: front`, docs/3d.md), so only the rim behind the
 mesh shows. Scaling the push by the distance to the camera keeps the line the same width on
 screen; a vertex colour channel can thin it where the artist wants:
 
 ```yaml
 defshader-vertex outline(pos):
   far =: length(pos - cam-pos)
-  =>: pos + (world-normal * width * far * color.a)
+  =>: pos + (smooth-normal * width * far * color.a)
 
 defshader outline(uv color):
   ink =: param(vec3)
