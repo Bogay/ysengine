@@ -1,0 +1,16 @@
+# A doc: its Markdown as HTML (main.ys, pages), with its ## headings beside it.
+extends layout:
+- block title: '{{page.title}} · GAY Engine'
+- block description: '{{page.summary}}'
+- block content:
+  - if toc:
+    - aside.toc:
+      - b: On this page
+      - ul:
+        - each h in toc:
+          - li:
+            - a(href="#{{h.id}}"): '{{h.text}}'
+  - article.md:
+    - raw: '{{{page.html}}}'
+  - p.edit:
+    - a(href="https://github.com/Bogay/ysengine/blob/main/{{page.repo}}"): '{{page.repo}} on GitHub'
