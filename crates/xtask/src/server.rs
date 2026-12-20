@@ -74,3 +74,67 @@ pub fn leaderboard_workers(log: &mut Log) -> bool {
         cmd(&["node", "tests/server/server-leaderboard.e2e.mjs"]).env("LEADERBOARD_DIR", "out/leaderboard-worker"),
     )
 }
+
+/// One examples/server/relay on a free port, stopped when dropped.
+struct Relay {
+    child: std::process::Child,
+    url: String,
+}
+
+impl Drop for Relay {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn start_relay(env: &[(&str, &str)]) -> Result<Relay, String> {
+    let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| e.to_string())?.port();
+    let db = std::env::temp_dir().join(format!("gay-relay-check-{port}.sqlite"));
+    let child = std::process::Command::new("target/release/gay-server")
+        .args(["run", "examples/server/relay", "--host", "127.0.0.1", "--port", &port.to_string(), "--quiet", "--db"])
+        .arg(&db)
+        .envs(env.iter().copied())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("starting the relay: {e}"))?;
+    let relay = Relay { child, url: format!("ws://127.0.0.1:{port}") };
+    for _ in 0..100 {
+        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            return Ok(relay);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("the relay didn't start".into())
+}
+
+/// The engine's relay checks (crates/gay/src/network/net.rs, `external_relay*`) against
+/// examples/server/relay on gay-server: the protocol, WebTransport, and accounts (on a
+/// second relay with a JWT key). `profile` is the Rust tests' (their build is reused).
+pub fn relay_conformance(log: &mut Log, profile: &[&str]) -> bool {
+    let test = |url: &str, filters: &[&str], env: &[(&str, &str)]| {
+        let mut c = cmd(&["cargo", "test"]);
+        c.args(profile).args(["--workspace", "--features", "gay-ys/cli", "--bins", "--", "--ignored", "--exact"]);
+        c.args(filters.iter().map(|f| format!("network::net::tests::{f}")));
+        c.env("GAY_RELAY_URL", url).envs(env.iter().copied());
+        c
+    };
+    let open = match start_relay(&[("RELAY_TOKEN", ""), ("JWT_KEY", "")]) {
+        Ok(r) => r,
+        Err(e) => {
+            log.line(&e);
+            return false;
+        }
+    };
+    let mut ok = log.run(&mut test(&open.url, &["external_relay_follows_the_protocol", "external_relay_webtransport"], &[]));
+    drop(open);
+    let key = "hs256:the-relay-check-secret-is-long-enough";
+    match start_relay(&[("RELAY_TOKEN", ""), ("JWT_KEY", key)]) {
+        Ok(accounts) => ok &= log.run(&mut test(&accounts.url, &["external_relay_accounts"], &[("GAY_JWT_KEY", key)])),
+        Err(e) => {
+            log.line(&e);
+            ok = false;
+        }
+    }
+    ok
+}

@@ -18,6 +18,7 @@
 use futures_util::{SinkExt, StreamExt};
 use gay_server_core::actors::{self as rules, Alarm, CloseCode as Code, LogInfo, To, What, check_frame, error_frame, Frame, Rate};
 use gay_server_core::config::ActorConfig;
+use gay_server_core::lag::{Delayed, Lag};
 use serde_json::{json, Map, Value as Json};
 use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
@@ -116,6 +117,10 @@ pub struct Registry {
     /// What kinds with `webtransport: true` see as the event's
     /// `webtransport` (`{port, hashes}`), once its endpoint is up.
     offer: Mutex<Option<Json>>,
+    /// Test lag on what sockets are sent (`--lag`; off by default).
+    lag: Mutex<Lag>,
+    /// The bytes of every log of a kind, against its `limits.logs-mb`.
+    logs: Mutex<HashMap<String, Arc<AtomicUsize>>>,
 }
 
 /// A socket let in, before its WebSocket is up.
@@ -123,6 +128,7 @@ pub struct Joined {
     pub(crate) id: u64,
     pub(crate) ip: IpAddr,
     pub(crate) tx: mpsc::UnboundedSender<Ev>,
+    pub(crate) lag: Lag,
 }
 
 impl Joined {
@@ -145,10 +151,27 @@ impl Registry {
         *self.offer.lock().unwrap() = offer;
     }
 
-    /// Actors alive and sockets open, for /metrics.
-    pub fn counts(&self) -> (usize, usize) {
+    /// Hold what every socket is sent for `lag` (`--lag`, to try netcode on
+    /// a bad network from one machine).
+    pub fn set_lag(&self, lag: Lag) {
+        *self.lag.lock().unwrap() = lag;
+    }
+
+    /// The bytes of a kind's logs, all its actors together.
+    fn logs_of(&self, kind: &str) -> Arc<AtomicUsize> {
+        self.logs.lock().unwrap().entry(kind.to_string()).or_default().clone()
+    }
+
+    /// Bytes in all the logs of a kind now (for tests and metrics).
+    pub fn log_bytes(&self, kind: &str) -> usize {
+        self.logs_of(kind).load(Ordering::Relaxed)
+    }
+
+    /// Actors alive, sockets open and their logs' bytes, for /metrics.
+    pub fn counts(&self) -> (usize, usize, usize) {
+        let logs = self.logs.lock().unwrap().values().map(|n| n.load(Ordering::Relaxed)).sum();
         let i = self.inner.lock().unwrap();
-        (i.actors.len(), i.actors.values().map(|e| e.sockets).sum())
+        (i.actors.len(), i.actors.values().map(|e| e.sockets).sum(), logs)
     }
 
     fn kind_count(i: &Inner, kind: &str) -> usize {
@@ -190,7 +213,7 @@ impl Registry {
         e.next_id += 1;
         let tx = e.tx.clone();
         *i.per_ip.entry((kind.to_string(), ip)).or_default() += 1;
-        Ok(Joined { id, ip, tx })
+        Ok(Joined { id, ip, tx, lag: *self.lag.lock().unwrap() })
     }
 
     /// A socket's close ran: count it out.
@@ -244,17 +267,44 @@ impl Registry {
     }
 }
 
-/// The room's log (`log` in replies), for replays.
-#[derive(Default)]
+/// The room's log (`log` in replies), for replays. Its bytes count in
+/// `total`, the kind's logs together, until it is dropped.
 struct Log {
     entries: Vec<(Option<u64>, String)>,
     bytes: usize,
     full: bool,
+    total: Arc<AtomicUsize>,
 }
 
 impl Log {
+    fn new(total: Arc<AtomicUsize>, full: bool) -> Log {
+        Log { entries: Vec::new(), bytes: 0, full, total }
+    }
+
     fn info(&self) -> LogInfo {
         LogInfo { entries: self.entries.len(), bytes: self.bytes, full: self.full }
+    }
+
+    /// Keep an entry, unless it takes this log past `max` or the kind's
+    /// logs past `all` (bytes): then the log is dropped, for good.
+    fn push(&mut self, at: Option<u64>, text: String, max: usize, all: usize) {
+        if self.full {
+            return;
+        }
+        let n = text.len();
+        if self.bytes + n > max || self.total.load(Ordering::Relaxed) + n > all {
+            *self = Log::new(self.total.clone(), true);
+            return;
+        }
+        self.total.fetch_add(n, Ordering::Relaxed);
+        self.bytes += n;
+        self.entries.push((at, text));
+    }
+}
+
+impl Drop for Log {
+    fn drop(&mut self) {
+        self.total.fetch_sub(self.bytes, Ordering::Relaxed);
     }
 }
 
@@ -266,7 +316,7 @@ fn line(app: &str, kind: &str, key: &str, e: &str) {
 async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String, mut rx: mpsc::UnboundedReceiver<Ev>) {
     let mut state = Json::Null;
     let mut socks: BTreeMap<u64, Sock> = BTreeMap::new();
-    let mut log = Log::default();
+    let mut log = Log::new(reg.logs_of(&kind), false);
     let mut alarm: Option<Instant> = None;
     let app = host.app();
     loop {
@@ -375,18 +425,10 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
             state = s;
         }
         if r.log_reset {
-            log = Log::default();
+            log = Log::new(log.total.clone(), false);
         }
         for e in r.log {
-            if log.full {
-                break;
-            }
-            log.bytes += e.text.len();
-            if log.bytes > cfg.limits.log_mb << 20 {
-                log = Log { full: true, ..Log::default() };
-                break;
-            }
-            log.entries.push((e.at, e.text));
+            log.push(e.at, e.text, cfg.limits.log_mb << 20, cfg.limits.logs_mb << 20);
         }
         for s in r.send {
             let to: Vec<u64> = match s.to {
@@ -432,15 +474,62 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
     }
 }
 
+/// A socket's outbox: what its actor sends it, held for the test `lag`
+/// when there is one. Text and closes keep their order (as on a real
+/// connection, jitter only bunches them up); datagrams go each on its own.
+pub(crate) fn outbox(lag: Lag, id: u64) -> (mpsc::UnboundedSender<Out>, mpsc::UnboundedReceiver<Out>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    if lag.is_off() {
+        return (tx, rx);
+    }
+    let (out_tx, out_rx) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let mut rx = rx;
+        let mut rng = lag.rng(id);
+        let mut held: Delayed<Out> = Delayed::default();
+        let mut open = true;
+        while open || !held.is_empty() {
+            let due = held.next_due();
+            let wait = async {
+                match due {
+                    Some(d) => tokio::time::sleep(Duration::from_millis(d.saturating_sub(now_ms()))).await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                o = rx.recv(), if open => match o {
+                    Some(Out::Datagram(t)) => {
+                        let (out, d) = (out_tx.clone(), rng.delay());
+                        tokio::spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(d)).await;
+                            let _ = out.send(Out::Datagram(t));
+                        });
+                    }
+                    Some(o) => held.push(now_ms(), rng.delay(), o),
+                    None => open = false,
+                },
+                _ = wait => {
+                    while let Some(o) = held.pop_due(now_ms()) {
+                        if out_tx.send(o).is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    });
+    (tx, out_rx)
+}
+
 /// Serve one socket once its connection is a WebSocket: frames in (checked,
 /// then to the actor), text and closes out, a ping every 30 s.
 pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cfg: ActorConfig) {
     let ws_cfg = WebSocketConfig::default().max_message_size(Some(cfg.limits.message_bytes + 1024)).max_frame_size(Some(cfg.limits.message_bytes + 1024));
     let mut ws = WebSocketStream::from_raw_socket(hyper_util::rt::TokioIo::new(io), Role::Server, Some(ws_cfg)).await;
-    let Joined { id, ip, tx: actor, .. } = joined;
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel();
+    let Joined { id, ip, tx: actor, lag } = joined;
+    let (out_tx, mut out_rx) = outbox(lag, id);
     let queued = Arc::new(AtomicUsize::new(0));
-    let sock = Sock { tx: out_tx.clone(), queued: queued.clone(), ip };
+    let sock = Sock { tx: out_tx, queued: queued.clone(), ip };
     if actor.send(Ev::Open { id, sock, query, transport: "websocket" }).is_err() {
         return;
     }
@@ -527,4 +616,31 @@ pub fn handshake_key(req: &hyper::Request<hyper::body::Incoming>) -> Option<Stri
 /// The `sec-websocket-accept` for a handshake's key.
 pub fn accept(key: &str) -> String {
     tokio_tungstenite::tungstenite::handshake::derive_accept_key(key.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logs_count_against_their_kind_and_give_back_when_dropped() {
+        let total = Arc::new(AtomicUsize::new(0));
+        let mut a = Log::new(total.clone(), false);
+        let mut b = Log::new(total.clone(), false);
+        a.push(Some(1), "x".repeat(60), 100, 100);
+        assert_eq!((a.bytes, total.load(Ordering::Relaxed)), (60, 60));
+        // b would take the kind past 100 bytes: b's log is dropped, a's stays.
+        b.push(None, "y".repeat(50), 100, 100);
+        assert!(b.full && b.entries.is_empty() && !a.full);
+        b.push(None, "z".into(), 100, 100);
+        assert!(b.entries.is_empty(), "a dropped log stays dropped");
+        // Past its own cap, a log is dropped too, and gives its bytes back.
+        a.push(Some(2), "x".repeat(50), 100, 1000);
+        assert!(a.full && total.load(Ordering::Relaxed) == 0);
+        let mut c = Log::new(total.clone(), false);
+        c.push(None, "abc".into(), 100, 100);
+        assert_eq!(total.load(Ordering::Relaxed), 3);
+        drop(c);
+        assert_eq!(total.load(Ordering::Relaxed), 0);
+    }
 }

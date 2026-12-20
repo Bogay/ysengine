@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **gay-server: test lag and a cap on actors' logs together.** `gay-server run|dev --lag MS
+  --jitter MS [--lag-seed N]` holds what actors' sockets are sent, as `gay serve --lag` does;
+  `actors.<kind>.limits.logs-mb` (512) caps all of a kind's logs together, and /metrics has
+  `gay_server_actor_log_bytes`. The YS relay now does all `gay serve` did, and the browser e2e
+  tests, `scripts/soak.py` (fixed for protocol version 2) and a new `cargo xtask check` step,
+  relay-conformance (the engine's `external_relay*` checks), run against it.
 - **gay-server: WebTransport for actors.** `actors.<kind>.webtransport: true` lets WebTransport
   sessions (UDP, app.yaml `webtransport: {port}`) join that kind's actors beside its WebSockets:
   datagrams and streams arrive as `message` events (`datagram` true for a datagram), a `send` with

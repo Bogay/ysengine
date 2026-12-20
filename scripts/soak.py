@@ -7,7 +7,7 @@ memory stays flat. Not part of cargo xtask check: a run takes an hour.
     scripts/soak.py --no-windows     # the relay and its bot rooms only
 
 What runs (under a private Xvfb display, rendering with lavapipe):
-  * a relay (`gay serve --stats`),
+  * the relay (examples/server/relay on gay-server, with --metrics),
   * an online game (pong by default): two windowed clients in one room for
     the whole run, fed random keys with xdotool,
   * a solo game (tumble by default, Rapier physics): random keys and clicks,
@@ -22,14 +22,14 @@ What runs (under a private Xvfb display, rendering with lavapipe):
     room starts, and a lobby that lists rooms every few seconds.
 
 Every --every seconds it samples each process's RSS, threads and open files
-into out/soak/samples.csv, and the relay's `stats` line (rooms, seats, input
-log bytes). After a warm-up (the first 10% of the run, at least 2 minutes;
+into out/soak/samples.csv, and the relay's /metrics (actors, sockets, log
+bytes). After a warm-up (the first 10% of the run, at least 2 minutes;
 for the editor 20 minutes, while its time-travel history fills up, or the
 first third of a shorter run) it compares the median of the first and last
 tenth of the samples. A process fails if its RSS grew by more than
 --budget-mb (and more than --budget-pct of where it started), or if it died. For the relay, the input logs are by
-design: their largest size so far is subtracted first (they are capped,
-see relay::Log).
+design: their largest size so far is subtracted first (they are capped by
+the relay's app.yaml limits).
 
 --fuzz N also fuzzes every kind of outside input (cargo xtask fuzz --all,
 N targets at a time) for the length of the run, a longer pass than the
@@ -58,7 +58,8 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "target", "release", "gay")
-VERSION = 1  # relay::VERSION
+SERVER = os.path.join(ROOT, "target", "release", "gay-server")
+VERSION = 2  # the wire's protocol version (docs/multiplayer.md, Messages)
 stop = threading.Event()
 counts = {"rooms": 0, "rejoins": 0, "abandoned": 0, "lonely": 0, "lists": 0, "errors": 0}
 counts_lock = threading.Lock()
@@ -169,13 +170,12 @@ class WS:
 
 
 def parse(text):
-    """A relay message: YAML, but these are simple enough for a few cases."""
-    m = {}
-    for line in text.splitlines():
-        k, _, v = line.partition(":")
-        if k and not k.startswith(" ") and v:
-            m[k.strip()] = v.strip().strip("'\"")
-    return m
+    """A relay message: KYAML, which the YS relay writes as JSON."""
+    try:
+        m = json.loads(text)
+    except ValueError:
+        return {}
+    return m if isinstance(m, dict) else {}
 
 
 # -------------------------------------------------------------------- bots
@@ -319,6 +319,27 @@ def lobby(port, every):
 # ---------------------------------------------------------------- processes
 
 
+def relay_stats(relay, metrics, every):
+    """The relay's actors (its rooms and the lobby), sockets and log bytes,
+    from gay-server's /metrics, into relay.stats."""
+    names = {"gay_server_actors": "rooms", "gay_server_actor_sockets": "connections", "gay_server_actor_log_bytes": "logs"}
+    while not stop.wait(every / 2):
+        try:
+            with socket.create_connection(tuple([metrics.split(":")[0], int(metrics.split(":")[1])]), timeout=2) as c:
+                c.sendall(b"GET /metrics HTTP/1.0\r\nHost: relay\r\n\r\n")
+                data = b""
+                while chunk := c.recv(65536):
+                    data += chunk
+        except OSError:
+            continue
+        stats = {}
+        for line in data.decode(errors="replace").splitlines():
+            k, _, v = line.partition(" ")
+            if k in names and v.strip().isdigit():
+                stats[names[k]] = int(v)
+        relay.stats = stats
+
+
 class Proc:
     def __init__(self, name, args, out, env=None, with_children=False):
         self.name = name
@@ -335,10 +356,6 @@ class Proc:
             self.lines += 1
             self.log.write(line)
             self.log.flush()
-            m = re.match(r"\[relay\] stats: (.*)", line)
-            if m:
-                w = m.group(1).split()
-                self.stats = {w[i]: int(w[i + 1]) for i in range(0, len(w) - 1, 2)}
 
     def sample(self):
         pid = self.p.pid
@@ -502,8 +519,9 @@ def main():
         if not shutil.which(tool):
             sys.exit(f"{tool} is missing (apt-get install xvfb xdotool), or use --no-windows")
     if not args.no_build:
-        if subprocess.run(["cargo", "build", "--release", "--quiet"], cwd=ROOT).returncode:
-            sys.exit(2)
+        for build in (["cargo", "build", "--release", "--quiet"], ["cargo", "build", "--release", "--quiet", "-p", "gay-server"]):
+            if subprocess.run(build, cwd=ROOT).returncode:
+                sys.exit(2)
     os.makedirs(args.out, exist_ok=True)
     port = args.port
     if not port:
@@ -516,8 +534,14 @@ def main():
     fuzz = None
     print(f"[soak] {args.minutes:g} minutes, seed {seed}, relay on port {port}, logs in {args.out}", flush=True)
     try:
-        relay = Proc("relay", [BIN, "serve", "--host", "127.0.0.1", "--port", str(port), "--stats", str(args.every),
-                               "--rejoin-timeout", str(rejoin_timeout)], args.out)
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            metrics = f"127.0.0.1:{s.getsockname()[1]}"
+        env_relay = dict(os.environ, REJOIN_TIMEOUT=str(rejoin_timeout), RELAY_TOKEN="")
+        relay = Proc("relay", [SERVER, "run", "examples/server/relay", "--host", "127.0.0.1", "--port", str(port),
+                               "--metrics", metrics, "--db", os.path.join(args.out, "relay.sqlite"), "--quiet"],
+                     args.out, env_relay)
+        threading.Thread(target=relay_stats, args=(relay, metrics, args.every), daemon=True).start()
         procs.append(relay)
         time.sleep(1)
         targets = []
@@ -575,7 +599,7 @@ def main():
         t0 = time.time()
         end = t0 + args.minutes * 60
         csv_path = os.path.join(args.out, "samples.csv")
-        fields = ["t"] + [f"{n}_{k}" for n in names for k in ("rss", "mem", "threads", "fds")] + ["rooms", "seats", "logs_mb", "connections"]
+        fields = ["t"] + [f"{n}_{k}" for n in names for k in ("rss", "mem", "threads", "fds")] + ["rooms", "logs_mb", "connections"]
         with open(csv_path, "w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=fields)
             w.writeheader()
@@ -586,8 +610,8 @@ def main():
                 row = {"t": round(time.time() - t0, 1)}
                 logs_mb = relay.stats.get("logs", 0) / (1 << 20)
                 logs_peak = max(logs_peak, logs_mb)
-                row.update(rooms=relay.stats.get("rooms"), seats=relay.stats.get("seats"),
-                           logs_mb=round(logs_mb, 2), connections=relay.stats.get("connections"))
+                row.update(rooms=relay.stats.get("rooms"), logs_mb=round(logs_mb, 2),
+                           connections=relay.stats.get("connections"))
                 for p in procs:
                     s = p.sample() if p.p.poll() is None else None
                     if s is None:

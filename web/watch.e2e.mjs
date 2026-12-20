@@ -11,8 +11,8 @@
 // on ticks past Vi's arrival, Ann must never hear of them, and their views
 // say WATCHING. Screenshots of the desktop (Ann and Wes) and Vi's page go to
 // --out (out/ by default). --relay plays through a relay already running
-// (the Worker under `wrangler dev`, say) instead of starting `gay-engine
-// serve`. --netcode lockstep plays pong lockstep everywhere.
+// (the Worker under `wrangler dev`, say) instead of starting
+// examples/server/relay on gay-server (web/relay.mjs). --netcode lockstep plays pong lockstep everywhere.
 //
 // Needs target/release/gay, web/engine/pkg (scripts/build-web.sh
 // engine), Playwright with Chromium, Xvfb and ImageMagick's import.
@@ -21,6 +21,7 @@ import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { relayArgs, relayBin } from './relay.mjs';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -33,7 +34,7 @@ for (let a = process.argv.slice(2); a.length;) {
 if (!['', 'lockstep', 'rollback'].includes(opts.netcode)) { console.error(`--netcode ${opts.netcode}: use lockstep or rollback`); process.exit(2); }
 const netcode = opts.netcode ? ['--netcode', opts.netcode] : [];
 const bin = `${root}target/release/gay`;
-for (const [need, what] of [[bin, 'cargo build --release'], [`${root}web/engine/pkg`, 'scripts/build-web.sh engine']]) {
+for (const [need, what] of [[bin, 'cargo build --release'], [relayBin, 'cargo build --release -p gay-server'], [`${root}web/engine/pkg`, 'scripts/build-web.sh engine']]) {
   if (!existsSync(need)) { console.error(`missing ${need} (${what})`); process.exit(2); }
 }
 
@@ -69,7 +70,7 @@ async function until(what, f) {
 const relayPort = await freePort();
 const webPort = await freePort();
 if (!opts.relay) {
-  const relay = start(bin, ['serve', '--port', String(relayPort), '--host', '127.0.0.1']);
+  const relay = start(relayBin, relayArgs(relayPort));
   lines(relay.stdout, (t) => console.log(`  [relay] ${t}`));
   lines(relay.stderr, () => {});
 }

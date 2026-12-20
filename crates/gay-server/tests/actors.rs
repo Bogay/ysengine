@@ -171,3 +171,25 @@ fn the_chat_example() {
     b.close(None).unwrap();
     assert_eq!(json(&next(&mut a)), serde_json::json!({"type": "line", "from": "bo", "text": "left"}));
 }
+
+#[test]
+fn test_lag_holds_what_sockets_are_sent() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/actors-app");
+    let lag = gay_server_core::lag::Lag { ms: 150, jitter: 0, seed: 1 };
+    let s = start(&dir, Options { port: Some(0), isolates: Some(2), quiet: true, lag, ..Options::default() }).unwrap();
+    let t = std::time::Instant::now();
+    let mut a = connect(&s, "/c/lagged").unwrap();
+    assert_eq!(json(&next(&mut a))["type"].as_str(), Some("hi"));
+    assert!(t.elapsed() >= Duration::from_millis(150), "hi after {:?}", t.elapsed());
+    let mut b = connect(&s, "/c/lagged").unwrap();
+    next(&mut b);
+    // In order, each held.
+    let t = std::time::Instant::now();
+    for i in 0..5 {
+        say(&mut a, &format!(r#"{{"type": "say", "text": "m{i}"}}"#));
+    }
+    for i in 0..5 {
+        assert!(next(&mut b).contains(&format!("m{i}")));
+    }
+    assert!(t.elapsed() >= Duration::from_millis(150), "said after {:?}", t.elapsed());
+}

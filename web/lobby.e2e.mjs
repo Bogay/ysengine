@@ -1,8 +1,9 @@
 // node web/lobby.e2e.mjs: two browser pages meet in a
 // relay's lobby (play.html?relay=..., pong's lobby screen) and play, and a
 // third finds their game in the lobby and watches it (#485).
-// Needs target/release/gay (it starts `gay serve`; --relay ws://HOST:PORT
-// uses a relay already running instead, such as examples/server/relay),
+// Needs target/release/gay and target/release/gay-server (it starts
+// examples/server/relay, web/relay.mjs; --relay ws://HOST:PORT uses a relay
+// already running instead),
 // web/engine/pkg (scripts/build-web.sh) and Playwright with Chromium
 // (NODE_PATH=$(npm root -g)).
 //
@@ -20,12 +21,14 @@ import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { relayArgs, relayBin } from './relay.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
 const bin = `${root}target/release/gay`;
 if (!existsSync(bin)) { console.error(`missing ${bin} (cargo build --release)`); process.exit(2); }
+if (!existsSync(relayBin)) { console.error(`missing ${relayBin} (cargo build --release -p gay-server)`); process.exit(2); }
 
 const freePort = () => new Promise((ok) => {
   const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
@@ -36,7 +39,7 @@ const given = at > 0 ? process.argv[at + 1].replace(/\/$/, '') : '';
 const relayPort = await freePort();
 const webPort = await freePort();
 const relayUrl = given || `ws://127.0.0.1:${relayPort}`;
-const relay = given ? null : spawn(bin, ['serve', '--port', String(relayPort), '--host', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
+const relay = given ? null : spawn(relayBin, relayArgs(relayPort), { cwd: root, stdio: 'ignore' });
 const web = spawn('python3', ['web/serve.py', String(webPort)], { cwd: root, stdio: 'ignore' });
 const base = `http://localhost:${webPort}/web/`;
 for (let i = 0; i < 100; i++) {

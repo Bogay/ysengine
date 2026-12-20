@@ -118,8 +118,8 @@ impl Metrics {
 
     /// The Prometheus text format; `channels`: channels and their
     /// subscribers now ([`crate::channels::Hub::counts`]).
-    /// `actors`: actors alive and their sockets ([`crate::actors::Registry::counts`]).
-    pub fn render(&self, channels: (usize, usize), actors: (usize, usize)) -> String {
+    /// `actors`: actors alive, their sockets and their logs' bytes ([`crate::actors::Registry::counts`]).
+    pub fn render(&self, channels: (usize, usize), actors: (usize, usize, usize)) -> String {
         let mut o = String::new();
         let mut counter = |name: &str, help: &str, kind: &str, rows: &[(String, String)]| {
             let _ = writeln!(o, "# HELP {name} {help}\n# TYPE {name} {kind}");
@@ -149,6 +149,7 @@ impl Metrics {
         counter("gay_server_channel_subscribers", "Requests subscribed to a channel.", "gauge", &[(String::new(), channels.1.to_string())]);
         counter("gay_server_actors", "Actors alive (app.yaml actors).", "gauge", &[(String::new(), actors.0.to_string())]);
         counter("gay_server_actor_sockets", "WebSockets joined to an actor.", "gauge", &[(String::new(), actors.1.to_string())]);
+        counter("gay_server_actor_log_bytes", "Bytes in actors' logs (replies' log), every kind together.", "gauge", &[(String::new(), actors.2.to_string())]);
         counter("gay_server_memory_bytes", "Memory allocated and not freed, the whole process.", "gauge", &[(String::new(), gay_ys::mem::live().to_string())]);
         o
     }
@@ -190,14 +191,14 @@ mod tests {
         m.asked(&json!([{"sql": {}}, {"fetch": {}}, {"nope": 1}]), true);
         m.ran_scheduled(204);
         m.ran_scheduled(500);
-        let t = m.render((2, 3), (4, 5));
+        let t = m.render((2, 3), (4, 5, 6));
         assert!(t.contains("gay_server_requests_total{class=\"2xx\"} 1\n"), "{t}");
         assert!(t.contains("gay_server_requests_in_flight 1\n"), "{t}");
         assert!(t.contains("gay_server_request_seconds_bucket{le=\"0.0025\"} 0\n"), "{t}");
         assert!(t.contains("gay_server_request_seconds_bucket{le=\"0.005\"} 1\n"), "{t}");
         assert!(t.contains("gay_server_scheduled_total 2\n") && t.contains("gay_server_scheduled_failures_total 1\n"), "{t}");
         assert!(t.contains("gay_server_channels 2\n") && t.contains("gay_server_channel_subscribers 3\n"), "{t}");
-        assert!(t.contains("gay_server_actors 4\n") && t.contains("gay_server_actor_sockets 5\n"), "{t}");
+        assert!(t.contains("gay_server_actors 4\n") && t.contains("gay_server_actor_sockets 5\n") && t.contains("gay_server_actor_log_bytes 6\n"), "{t}");
         assert!(t.contains("gay_server_asks_total{kind=\"sql\"} 1\n") && t.contains("gay_server_asks_total{kind=\"unknown\"} 1\n"), "{t}");
     }
 }

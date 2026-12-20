@@ -114,16 +114,20 @@ pub struct ActorLimits {
     pub actors: usize,
     /// An actor's log (`log` in its replies) is dropped past this, in MB.
     pub log_mb: usize,
+    /// All the logs of the kind's actors together, in MB: past it, an actor
+    /// whose log would grow drops it instead (native only: on Workers each
+    /// actor keeps its log in its own storage).
+    pub logs_mb: usize,
 }
 
 impl Default for ActorLimits {
     /// The relay's numbers (crates/gay-formats/src/relay.rs).
     fn default() -> Self {
-        ActorLimits { message_bytes: 1 << 20, messages_per_sec: 1200.0, burst: 2400.0, bytes_per_sec: (4u64 << 20) as f64, sockets: 64, per_ip: 32, actors: 1000, log_mb: 64 }
+        ActorLimits { message_bytes: 1 << 20, messages_per_sec: 1200.0, burst: 2400.0, bytes_per_sec: (4u64 << 20) as f64, sockets: 64, per_ip: 32, actors: 1000, log_mb: 64, logs_mb: 512 }
     }
 }
 
-const ACTOR_LIMIT_KEYS: &[&str] = &["message-bytes", "messages-per-sec", "burst", "bytes-per-sec", "sockets", "per-ip", "actors", "log-mb"];
+const ACTOR_LIMIT_KEYS: &[&str] = &["message-bytes", "messages-per-sec", "burst", "bytes-per-sec", "sockets", "per-ip", "actors", "log-mb", "logs-mb"];
 
 fn actor_limits(kind: &str, v: &Value) -> Result<ActorLimits, String> {
     let Value::Object(m) = v else { return Err(format!("app.yaml: actors.{kind}.limits wants a map like {{sockets: 16}}, not {v}")) };
@@ -139,6 +143,7 @@ fn actor_limits(kind: &str, v: &Value) -> Result<ActorLimits, String> {
             "per-ip" => l.per_ip = whole(v, &key, 0, 100_000)? as usize,
             "actors" => l.actors = whole(v, &key, 1, 10_000_000)? as usize,
             "log-mb" => l.log_mb = whole(v, &key, 0, 4096)? as usize,
+            "logs-mb" => l.logs_mb = whole(v, &key, 0, 1 << 20)? as usize,
             k => return Err(unknown(&format!("app.yaml actors.{kind}.limits"), k, ACTOR_LIMIT_KEYS)),
         }
     }
