@@ -24,6 +24,15 @@ Tests read some docs, so keep them in step with the code:
 - docs/game-api.md and docs/stability.md name every capability in `crates/gay-core/src/capabilities.rs`.
 - docs/lint.md has a row for every lint rule.
 
+## Code rules
+
+- Keep the engine core thin. A new feature goes in a YS package or a plugin (docs/plugins.md) when it
+  can; change the core only for what those can't do.
+- Before each minor release, and after a big refactor merges (a crate split, a replaced subsystem),
+  review code quality: duplicate helpers, stale comments, oversized files, inconsistent patterns.
+  Fix what it finds in small pull requests before the release is prepared (CONTRIBUTING.md,
+  "Making a release").
+
 ## Setup
 
 - Games run on ysc, the engine's own YS runtime (crates/gay-ys), and nothing else (0.3.0 removed libys;
