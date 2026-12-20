@@ -20,11 +20,20 @@ Third-party code keeps its own license:
 The engine carries its own notices, in `notices.yaml` at the repo root: one entry per crate or
 asset with its name, version, SPDX license, repository and the license files the crate ships (each
 text once, in `texts`). Crates that ship no license file get the standard text from `licenses/`.
-The `native` list is the binary's crates and the editor's fonts; the `web` list is a web
-export's: the `web/engine` and `web/physics` wasm crates and js-yaml. The file is
+The `native` section is the binary's crates and the editor's fonts, with one crate list for each
+release target (`native.targets.<triple>`: Linux `x86_64-unknown-linux-gnu`, macOS
+`aarch64-apple-darwin`, Windows `x86_64-pc-windows-msvc`), as the crates differ by system (zbus
+on Linux, the `windows` crates on Windows, objc2 on macOS); the license `texts` are shared. The `web`
+list is a web export's: the `web/engine` and `web/physics` wasm crates and js-yaml. The file is
 generated at release time (`just notices`, run by `cargo xtask release`; `just notices-check` fails when it
 is stale), so `cargo install --git` needs no `cargo metadata`. Every build renders the text lists
-from it (`build/notices.rs`).
+from it (`build/notices.rs`) and embeds the list for its own target, as `native: {target, features,
+crates, texts, other}` (`gay licenses --yaml` and `engine://notices.yaml` show that shape), `target`
+being the build's own. A target that isn't listed (aarch64 Linux, say) gets the first listed target
+with the same OS, else the Linux list, with a `cargo:warning`, and a `list-for: <triple>` key naming
+the target whose crate list that is (the key is absent when the list is the target's own). The
+engine also carries the other two targets' lists (about 2.5 MB more in the binary: each as text
+and as YAML), for `gay bundle --engine`.
 
 The native plugins compiled in are listed too, under `plugins:` (and "Native plugins compiled in"
 in the text), each with its version, SPDX licence and any notice it ships (`NativePlugin`'s
@@ -38,7 +47,9 @@ pull in are listed with the rest; so does the browser module (`scripts/build-web
   and `--self` GAY Engine's own license. `--yaml` prints `notices.yaml` (with `--web`, only the
   web export's part).
 - `gay bundle` puts `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` and `THIRD_PARTY_NOTICES.yaml`
-  in every bundle, desktop or web, and `sbom.cdx.json`, the same crates as a CycloneDX SBOM with
+  in every bundle, desktop or web (with `--engine FILE`, the list for the system that file is
+  for: Linux, macOS or Windows, not this binary's; the crates of an app's own plugins
+  are in this binary's list only), and `sbom.cdx.json`, the same crates as a CycloneDX SBOM with
   the game's plugins (`gay sbom`, [plugins.md](plugins.md#sbom)).
 - A game can read the data with `{"fs" "read" "path" "engine://notices.yaml" "as" "yaml"}`, in
   `run`, bundles and the browser (see [fs](prelude/fs.md#the-engines-own-files-engine)).

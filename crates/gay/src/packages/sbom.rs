@@ -49,7 +49,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
     let bom = match (engine, dir) {
         (true, None) => engine_sbom(web),
-        (false, Some(d)) => game_sbom(Path::new(&d), web)?,
+        (false, Some(d)) => game_sbom(Path::new(&d), web, None)?,
         (true, Some(_)) => bail!("--engine is the engine alone: no game folder\n{USAGE}"),
         (false, None) => bail!("{USAGE}"),
     };
@@ -68,15 +68,17 @@ pub fn text(bom: &Value) -> String {
 
 /// The engine alone: GAY Engine and what it is built from.
 pub fn engine_sbom(web: bool) -> Value {
-    let mut engine = engine_component(web);
+    let mut engine = engine_component(web, None);
     let crates = engine.as_object_mut().and_then(|m| m.remove("components")).unwrap_or(Value::Array(vec![]));
     let refs: Vec<Value> = crates.as_array().into_iter().flatten().filter_map(|c| c.get("bom-ref").cloned()).collect();
     finish(engine, crates.as_array().cloned().unwrap_or_default(), vec![json!({"ref": ENGINE_REF, "dependsOn": refs})])
 }
 
 /// The game in `dir`: the plugins it loads and the engine (`web`: the
-/// browser module's crates).
-pub fn game_sbom(dir: &Path, web: bool) -> Result<Value> {
+/// browser module's crates). `notices` is the notices.yaml text to take the
+/// engine's crates from (a bundle's, for the system its engine is for); None
+/// is this binary's own.
+pub fn game_sbom(dir: &Path, web: bool, notices: Option<&str>) -> Result<Value> {
     if !dir.join("main.ys").is_file() {
         bail!("{}: no main.ys, so not a game folder", dir.display());
     }
@@ -88,7 +90,7 @@ pub fn game_sbom(dir: &Path, web: bool) -> Result<Value> {
         Err(_) => package::Lock::default(),
     };
     let name = dir.canonicalize().ok().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "game".into());
-    let mut components = vec![engine_component(web)];
+    let mut components = vec![engine_component(web, notices)];
     let mut deps: Vec<Value> = Vec::new();
     let mut game_deps = vec![Value::from(ENGINE_REF)];
     // Every plugin it loads, with what each requires.
@@ -231,9 +233,9 @@ fn hex_of(hash: &str) -> String {
 
 /// GAY Engine, with the third-party crates and files it is built from as
 /// its components (notices.yaml: this binary's, or with `web` the browser
-/// module's).
-fn engine_component(web: bool) -> Value {
-    let notices = crate::load::load::<crate::load::Yaml>(crate::fs_check::NOTICES_BASE).map(|y| y.0).unwrap_or(Value::Null);
+/// module's), or those of `notices` (a notices.yaml text) when given.
+fn engine_component(web: bool, notices: Option<&str>) -> Value {
+    let notices = crate::load::load::<crate::load::Yaml>(notices.unwrap_or(crate::fs_check::NOTICES_BASE)).map(|y| y.0).unwrap_or(Value::Null);
     let section = &notices[if web { "web" } else { "native" }];
     let mut parts: Vec<Value> = Vec::new();
     for c in section["crates"].as_array().into_iter().flatten() {
@@ -261,6 +263,10 @@ fn engine_component(web: bool) -> Value {
         parts.push(json!({"type": "file", "bom-ref": format!("file:{n}"), "name": n, "description": o["about"].as_str().unwrap_or("")}));
     }
     let target = section["target"].as_str().unwrap_or("");
+    let mut props = vec![json!({"name": "gay:target", "value": target})];
+    if let Some(l) = section["list-for"].as_str() {
+        props.push(json!({"name": "gay:list-for", "value": l}));
+    }
     json!({
         "type": "framework",
         "bom-ref": ENGINE_REF,
@@ -269,7 +275,7 @@ fn engine_component(web: bool) -> Value {
         "licenses": [{"license": {"id": "MIT"}}],
         "purl": package::purl_text("github", &["bogay".into()], "ysengine", Some(&format!("v{}", crate::version::VERSION)), &[], ""),
         "externalReferences": [{"type": "vcs", "url": "https://github.com/Bogay/ysengine"}],
-        "properties": [{"name": "gay:target", "value": target}],
+        "properties": props,
         "components": parts,
     })
 }
@@ -332,7 +338,7 @@ mod tests {
         std::fs::write(g.join("plugins/geom/plugin.yaml"), "kind: wasm\nmodule: geom.wasm\nfunctions: [area]\n").unwrap();
         std::fs::write(g.join("plugins/geom/geom.wasm"), b"\0asm\x01\0\0\0").unwrap();
         std::fs::write(g.join("plugins/spare/plugin.yaml"), "version: \"1.0\"\n").unwrap();
-        let b = game_sbom(&g, false).unwrap();
+        let b = game_sbom(&g, false, None).unwrap();
         let names: Vec<&str> = b["components"].as_array().unwrap().iter().filter_map(|c| c["name"].as_str()).collect();
         assert_eq!(names, ["GAY Engine", "geom", "trail", "hex", "spatial"]);
         let c = |n: &str| b["components"].as_array().unwrap().iter().find(|c| c["name"] == n).unwrap().clone();
@@ -349,7 +355,7 @@ mod tests {
         let game = b["metadata"]["component"]["bom-ref"].as_str().unwrap().to_string();
         assert_eq!(dep(&game), json!(["gay-engine", "plugin:trail", "plugin:spatial"]));
         assert_eq!(dep("plugin:trail"), json!(["plugin:geom", "plugin:hex"]));
-        assert_eq!(game_sbom(&g, false).unwrap(), b);
+        assert_eq!(game_sbom(&g, false, None).unwrap(), b);
         std::fs::remove_dir_all(&g).unwrap();
     }
 }

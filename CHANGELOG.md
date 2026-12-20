@@ -42,6 +42,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `gay yarn strings <dir>` prints the `dialogue:` section of a string table, with the lines' text under
   their `dialogue.<file>.<id>` keys, to paste into `lang/<default>.yaml`. Ids must be unique across the
   whole game (docs/plugins/yarn.md, "Translations").
+- **Fixed: third-party notices list the crates of the system the binary is for.** `notices.yaml` was
+  made for the Linux build and every release binary shipped that list, so the Windows and macOS
+  ones named Linux-only crates (zbus, ...) and left out their own (`windows-sys`, objc2, ...). It
+  now has a crate list for each release target; a build embeds its own (`gay licenses`,
+  `engine://notices.yaml`), and `gay bundle --engine FILE` ships the list of the system `FILE` is
+  for. `just notices-check` still fails when any target's list is stale.
 - **Clearer errors in plugin.yaml, app.yaml, config() and relay messages.** These are read as typed
   structures now, and each error names the file and the key path in the docs' words, like
   `app.yaml: limits: unknown key "cpu" (known: cpu-ms, ...)` or
