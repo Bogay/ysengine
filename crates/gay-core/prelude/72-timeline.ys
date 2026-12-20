@@ -221,6 +221,86 @@ defn tl-impl-apply(entity clip t pick):
 defn tl-targets?(clip):
   boolean: some(\(some?(get(_ "target"))) get(clip "tracks" []))
 
+# ---- mixing: several clips at once, by weight (crossfades)
+# layers is [[clip time weight loop] ...], the list an animation graph's
+# ag-layers gives and a mesh's blend list takes: clip names a clip in clips
+# (the game's animations; names that aren't timeline clips are left out,
+# such as a mesh's own glTF clips), time is that clip's time, weight its
+# share (shares are of their sum) and loop, optional, overrides the
+# clip's. The entity is posed by each clip on its own (tl-apply), then the
+# poses mix: numbers, number lists and colours by weight, anything else
+# (strings, booleans, maps) from the heaviest layer whose clip has the
+# track. A layer whose clip has no track for a path gives the entity's
+# own value there, so a track only some clips have mixes with it; when
+# the entity has no value there, only the clips that have the track count.
+# Ties go to the earlier layer. One layer is tl-apply.
+
+defn tl-mix(entity layers clips):
+  tl-impl-mix-by: entity layers clips \(nil?(get(_ "target")))
+
+# tl-mix with only the tracks whose "target" is one of names, as
+# tl-apply-target.
+defn tl-mix-target(entity layers clips names):
+  tl-impl-mix-by: entity layers clips \(contains?(names get(_ "target")))
+
+# The layer's clip with its loop override, or nil when it isn't a timeline
+# clip of clips.
+defn tl-impl-layer-clip(clips l):
+  clip =: get(clips first(l))
+  lp =: get(l 3)
+  when tl-clip?(clip):
+    if boolean?(lp): assoc(clip "loop" lp) clip
+
+defn tl-impl-layer-w(l):
+  w =: get(l 2)
+  if number?(w): w 0
+
+defn tl-impl-mix-by(entity layers clips pick):
+  ls =: filter(\(tl-impl-layer-w(_) > 0) filter(\(tl-impl-layer-clip(clips _)) layers))
+  cond:
+    empty?(ls): entity
+    (count(ls) == 1): tl-impl-apply(entity tl-impl-layer-clip(clips first(ls)) get(first(ls) 1 0) pick)
+    else:
+      items =: mapv(partial(tl-impl-mix-item entity clips pick) ls)
+      paths =: sort(distinct(mapcat(\(sort(get(_ 2))) items)))
+      reduce _ entity paths:
+        fn(e path):
+          ks =: tl-path(path)
+          assoc-in: e ks tl-impl-mix-path(get-in(entity ks) ks path items)
+
+# [posed entity, weight, set of the paths the clip's tracks write].
+defn tl-impl-mix-item(entity clips pick l):
+  clip =: tl-impl-layer-clip(clips l)
+  tracks =: filter(\(seq(get(_ "keys")) && pick(_)) get(clip "tracks" []))
+  vector: tl-impl-apply(entity clip get(l 1 0) pick) tl-impl-layer-w(l) set(map(\(get(_ "path")) tracks))
+
+# Can a and b mix by weight?
+defn tl-impl-blends?(a b):
+  cond:
+    (number?(a) && number?(b)): true
+    (tl-impl-nums?(a) && tl-impl-nums?(b)): count(a) == count(b)
+    else: tl-impl-colorish?(a) && tl-impl-colorish?(b)
+
+defn tl-impl-mix-path(own ks path items):
+  has =: filter(\(contains?(get(_ 2) path)) items)
+  use =: if(nil?(own) has items)
+  vws =: map(\(vector(get-in(first(_) ks) second(_))) use)
+  v0 =: first(first(vws))
+  if every?(\(tl-impl-blends?(v0 first(_))) vws):
+    then:
+      # A running weighted mean: each value pulls the mix by its share of
+      # the weight so far.
+      r =: reduce(tl-impl-mean-step vector(v0 second(first(vws))) rest(vws))
+      =>: r.0
+    else:
+      top =: reduce(fn([a b] if((second(b) > second(a)) b a)) has)
+      =>: get-in(first(top) ks)
+
+# acc is [mix weight-so-far]; vw is [value weight].
+defn tl-impl-mean-step(acc vw):
+  w =: acc.1 + second(vw)
+  vector: tl-impl-mix(acc.0 first(vw) (second(vw) / w)) w
+
 # ---- events
 
 defn tl-impl-in?(lo hi at):

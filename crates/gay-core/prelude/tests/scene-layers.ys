@@ -1,0 +1,63 @@
+# Tests for players with "layers" (45-scene.ys): several clips at once by
+# weight, as an animation graph writes them.
+
+ly-clips =::
+  idle:
+    length: 1
+    loop: true
+    tracks:
+    - {path: pos, add: true, keys: [{t: 0, v: [0, 0]}, {t: 1, v: [0, 10]}]}
+  walk:
+    length: 1
+    loop: true
+    tracks:
+    - {path: pos, add: true, keys: [{t: 0, v: [20, 0]}]}
+    - {path: rot, target: arm, keys: [{t: 0, v: 1}]}
+  glow:
+    tracks:
+    - {path: look.color, keys: [{t: 0, v: '#ff0000'}]}
+  stand: {frames: [s1, s2], fps: 2}
+  run: {frames: [r1, r2, r3], fps: 10}
+
+ly-s =::
+  animations:: ly-clips
+  entities:
+    rig: {id: rig, pos: [100, 0], anim: {layers: [[idle, 0.5, 0.5], [walk, 0, 0.5]]}, look: {rect: [4, 4]}}
+    arm: {id: arm, parent: rig, pos: [10, 0], rot: 0, look: {rect: [2, 2]}}
+    bot: {id: bot, pos: [0, 0, 0], anim: {layers: [[Idle, 0.2, 0.25], [Walking, 0.4, 0.75, false], [glow, 0, 1]]}, look: {mesh: robot, anim: Idle, fade: 0.2}}
+    many: {id: many, pos: [0, 0, 0], anim: {layers: [[A, 0, 1], [B, 0, 2], [C, 0, 3], [D, 0, 4], [E, 0, 5], [F, 0, 6], [G, 0, 7], [H, 0, 8], [I, 0, 9]]}, look: {mesh: robot}}
+    fox: {id: fox, pos: [0, 0], anim: {layers: [[stand, 0.6, 0.3], [run, 0.15, 0.7]]}, look: {sprite: fox, anim: stand}}
+    soft: {id: soft, pos: [0, 0], anim: {layers: [[stand, 0.6, 0.25], [run, 0.15, 0.75]]}, look: {sprite: fox, anim: stand, dissolve: true, color: '#ffffff80'}}
+
+ly-draws =: into({} map(\(vector(get(_ "id") _)) scene-draw(ly-s)))
+ly-soft =: filter(\(get(_ "id") == "soft") scene-draw(ly-s))
+ly-stepped =: scene-animate(ly-s 0.25)
+
+ly-file-env =::
+  scenes:
+    bad:
+      entities:
+      - {id: b, anim: {layers: [[idle, 0]]}, look: {circle: 1}}
+    good:
+      entities:
+      - {id: g, anim: {layers: [[idle, 0, 1, true]]}, look: {circle: 1}}
+  prefabs: {}
+  animations:: ly-clips
+
+ly-err =: try(scene-file(ly-file-env "bad") catch(Exception e ex-message(e)))
+
+=>: check(
+  near("timeline layers mix the pose" get(scene-posed(ly-s "rig") "pos") [110 2.5])
+  near("and the tracks they aim at children" get(scene-posed(ly-s "arm") "rot") 0.5)
+  near("a mesh look draws the glTF layers as its blend list, heaviest first" get(ly-draws.bot "anim") [["Walking" 0.4 0.75 false] ["Idle" 0.2 0.25]])
+  expect("with no time" contains?(ly-draws.bot "time") false)
+  expect("its timeline layers still pose it" get(ly-draws.bot "color") "#ff0000")
+  expect("at most the 8 heaviest" mapv(first get(ly-draws.many "anim")) ["I" "H" "G" "F" "E" "D" "C" "B"])
+  expect("a frame look shows the heaviest layer's frame" get(ly-draws.fox "region") "r2")
+  expect("dissolve draws the two heaviest, the heavier on top" mapv(\(get(_ "region")) ly-soft) ["s2" "r2"])
+  expect("each with its share as alpha" mapv(\(get(_ "color")) ly-soft) [color-alpha("#ffffff" 0.125) color-alpha("#ffffff" 0.375)])
+  expect("dissolve doesn't reach the draw command" some(\(contains?(_ "dissolve")) ly-soft) nil)
+  expect("scene-animate leaves layer times alone" get-in(ly-stepped.0 ["entities" "rig" "anim"]) get-in(ly-s ["entities" "rig" "anim"]))
+  expect("and fires no clip events for them" ly-stepped.1 [])
+  truthy("scene files check layers" \(clojure::string/includes?(_ "anim layers must be a list")) ly-err)
+  expect("good layers pass" count(get(scene-file(ly-file-env "good") "entities")) 1))

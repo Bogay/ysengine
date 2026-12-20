@@ -276,6 +276,25 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   (a fresh entity, or after `scene-anim-play` or `scene-anim-restart`). A
   body is not moved by its clip: the look is drawn posed from where physics
   has the body.
+- **Several clips at once.** A player may hold `layers`,
+  `[[clip time weight loop] ...]` (`loop` optional), in place of `clip`:
+  clips mixed by weight, as an animation graph writes them. Whoever writes
+  the layers moves their times; `scene-animate` leaves them alone and fires
+  no clip events for them. `scene-draw` and `scene-posed` mix them by kind:
+  timeline clips with [`tl-mix`](timeline.md#mixing-clips) (their tracks
+  that target children too), a mesh look's glTF clips (names not in
+  `animations/`) as its blend list, at most the 8 heaviest, and frame clips
+  on a look with `anim` by showing the heaviest layer's frame. Pixels don't
+  blend into a useful pose, so that is a cut; `dissolve: true` on the look
+  draws the two heaviest frames instead, the heavier on top, each with its
+  share of their weight as alpha. A mesh look's `fade` is the same thing
+  with two layers, the clip it came from and the new one.
+
+  ```yaml
+  - id: hero
+    anim: {layers: [[idle, 0.4, 0.25], [walk, 0.1, 0.75]]}
+    look: {sprite: hero, anim: idle, dissolve: true}
+  ```
 - **Effect looks.** A look `{vfx: torch}` draws the effect
   `vfx/torch.yaml` at the entity, posed with it (a child's at its world
   pose), and `{particles: fire}` draws one particle system as a one-cue

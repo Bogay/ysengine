@@ -91,6 +91,8 @@ events:
 | `tl-apply(entity clip t)` | The entity with the sampled values written in (honours `add`). Tracks with a `target` are left out. |
 | `tl-apply-target(entity clip t names)` | The entity with only the tracks whose `target` is in the set `names` written in. The scene module uses it to pose children. |
 | `tl-targets?(clip)` | True when some track has a `target`. |
+| `tl-mix(entity layers clips)` | The entity posed by several clips at once, by weight (a crossfade). `layers` is `[[clip time weight loop] ...]` (`loop` optional, it overrides the clip's), the list an animation graph gives; `clips` the game's animations. See "Mixing clips" below. |
+| `tl-mix-target(entity layers clips names)` | `tl-mix` with only the tracks whose `target` is in `names`, as `tl-apply-target`. |
 | `tl-events(clip t0 t1)` | Events with `t0 < t <= t1`, in time order, each with `"at"`, the time it happened. A looping clip fires them on every pass (at most 1000 passes per call). Pass `nil` as `t0` when the clip starts so events at `t: 0` fire too. |
 | `tl-done?(clip t)` | True once a non-looping clip has finished (`t >= length`). |
 | `tl-length(clip)` | Seconds for one pass. |
@@ -128,6 +130,28 @@ defn view(s):
 
 To play a one-shot clip again, set its time back to 0; `tl-done?` says when it
 has finished.
+
+## Mixing clips
+
+`tl-mix` crossfades timeline clips, for example a cutout rig from idle to walk:
+
+```yaml
+rig =: tl-mix(RIG [["idle" s.t 0.25] ["walk" s.t 0.75]] env.animations)
+```
+
+It poses the entity with each clip on its own (`tl-apply`, so `add` tracks work as usual), then
+mixes the poses:
+
+- Numbers, number lists and colours mix by weight. Weights are shares of their sum.
+- Strings, booleans and maps come from the heaviest layer whose clip has the track (the earlier
+  layer on a tie).
+- A clip with no track for a path gives the entity's own value there, so a track only some
+  clips have mixes with it. When the entity has no value there, only the clips with the track
+  count.
+- Layers whose clip isn't a timeline clip of `clips` (a mesh's glTF clips, frame clips) and
+  layers of weight 0 are left out. With one layer left, it is `tl-apply`.
+
+Scene entities get this from a player with `layers` ([scene](scene.md), "Several clips at once").
 
 ## Determinism
 

@@ -63,6 +63,31 @@ tl-t-bad =::
   events:
   - {t: 1}
 
+# ---- tl-mix
+tl-t-clips =::
+  idle:
+    length: 1
+    loop: true
+    tracks:
+    - {path: pos, add: true, keys: [{t: 0, v: [0, 0]}, {t: 1, v: [0, 10]}]}
+    - {path: look.color, keys: [{t: 0, v: '#000000'}]}
+    - {path: look.region, keys: [{t: 0, v: idle}]}
+  walk:
+    length: 1
+    tracks:
+    - {path: pos, add: true, keys: [{t: 0, v: [20, 0]}]}
+    - {path: rot, keys: [{t: 0, v: 1}]}
+    - {path: look.color, keys: [{t: 0, v: '#ffffff'}]}
+    - {path: look.region, keys: [{t: 0, v: walk}]}
+    - {path: props.mood, keys: [{t: 0, v: 4}]}
+  wave:
+    length: 1
+    tracks:
+    - {path: rot, keys: [{t: 0, v: 0}, {t: 1, v: 2}], target: arm}
+
+tl-t-mix =: tl-mix(tl-t-ent [["idle" 0.5 0.25] ["walk" 0 0.75]] tl-t-clips)
+tl-t-mix-one =: tl-mix(tl-t-ent [["idle" 0.5 1]] tl-t-clips)
+
 
 =>: check(
   near("length given" tl-length(tl-t-loop) 2.0)
@@ -128,4 +153,15 @@ tl-t-bad =::
   near("lists curve item by item" get(tl-sample({"tracks" [{"path" "pos" "keys" [{"t" 0 "v" [0 0] "out" [0.5 [0 0]]} {"t" 1 "v" [10 20] "in" [-0.5 [0 0]]}]}]} 0.5) "pos") [5 10])
   near("a handle that doesn't fit is left out" tl-t-curve({"out" [0.5 [1 2]]} {} 0.25) 2.5)
   expect("curves check clean" tl-check({"tracks" [{"path" "rot" "keys" [{"t" 0 "v" 0 "out" [0.2 1]} {"t" 1 "v" 2 "in" [-0.2 0]}]}]}) [])
-  expect("tl-check checks handles" tl-check({"tracks" [{"path" "rot" "keys" [{"t" 0 "v" 0 "out" [-0.2 1]}]} {"path" "pos" "keys" [{"t" 0 "v" [0 0] "in" [0 1]}]} {"path" "look.color" "keys" [{"t" 0 "v" "red" "out" [1 1]}]}]}) ["track 1 (rot) key at t 0 out must be [dt, dv] with dt 0 or more and dv a number" "track 2 (pos) key at t 0 in must be [dt, dv] with dt 0 or less and dv a list as long as v" "track 3 (look.color) key at t 0 has handles but only numbers and number lists curve"]))
+  expect("tl-check checks handles" tl-check({"tracks" [{"path" "rot" "keys" [{"t" 0 "v" 0 "out" [-0.2 1]}]} {"path" "pos" "keys" [{"t" 0 "v" [0 0] "in" [0 1]}]} {"path" "look.color" "keys" [{"t" 0 "v" "red" "out" [1 1]}]}]}) ["track 1 (rot) key at t 0 out must be [dt, dv] with dt 0 or more and dv a number" "track 2 (pos) key at t 0 in must be [dt, dv] with dt 0 or less and dv a list as long as v" "track 3 (look.color) key at t 0 has handles but only numbers and number lists curve"])
+  near("tl-mix mixes numbers by weight" get(tl-t-mix "pos") [(10 + 15) (20 + 1.25)])
+  near("a track one clip lacks mixes with the entity's own value" get(tl-t-mix "rot") ((0.25 * 0.5) + (0.75 * 1)))
+  expect("colours mix" get-in(tl-t-mix ["look" "color"]) color-mix("#000000" "#ffffff" 0.75))
+  expect("strings come from the heaviest clip that has the track" get-in(tl-t-mix ["look" "region"]) "walk")
+  near("with no value of its own only the clips with the track count" get-in(tl-t-mix ["props" "mood"]) 4)
+  expect("one layer is tl-apply" tl-t-mix-one tl-apply(tl-t-ent get(tl-t-clips "idle") 0.5))
+  expect("names that aren't timeline clips and weight 0 are left out" tl-mix(tl-t-ent [["Idle" 0 1] ["walk" 0 0]] tl-t-clips) tl-t-ent)
+  near("a layer's loop overrides the clip's" get(tl-mix(tl-t-ent [["idle" 1.5 1 false]] tl-t-clips) "pos") [10 30])
+  near("shares are of their sum" get(tl-mix(tl-t-ent [["idle" 0 2] ["walk" 0 2]] tl-t-clips) "pos") [20 20])
+  near("tl-mix skips targeted tracks" get(tl-mix(tl-t-ent [["wave" 0.5 0.5] ["walk" 0 0.5]] tl-t-clips) "rot") 0.75)
+  near("tl-mix-target mixes only them" get(tl-mix-target(tl-t-ent [["wave" 0.5 0.5] ["idle" 0 0.5]] tl-t-clips set(["arm"])) "rot") 0.75))
