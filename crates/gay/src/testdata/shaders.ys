@@ -99,6 +99,26 @@ defshader array-params(uv color):
   d =: nearest(pts n uv)
   =>: vec4(d (ws.0 + ws.$n + count(ws)) pts.3.x 1)
 
+# A number beside a vector in clamp, min, max, pow, step, smoothstep and mix
+# (its first two) is made the vector's type, as WGSL wants.
+defshader splat-bounds(uv color):
+  tint =: param(vec3)
+  v =: color.rgb * 2
+  a =: clamp(v 0 1) + min(tint 0.5) + max(0.1 uv.xyx) + smoothstep(0 1 v) + step(0.5 v)
+  b =: mix(0 v 0.5) + mix(v tint 0.25) + mix(0 1 v) + clamp([uv.x 2 3] 0 1)
+  c =: clamp(sample(uv) 0 1).rgb + clamp((v * 3) 0 1) + max(v 0.2 0.3) + clamp(sq(v) vec3(0 0 0) 1)
+  d =: pow(v (1 / 2.2)) + pow(2 v)
+  =>: vec4((a + b + c + d) clamp(uv.x 0 1))
+
+defshader if-in-args(uv color):
+  i =: uv.x * 4
+  a =: vec2(1 if((i < 3) 1 -1))
+  s =: reduce(fn([acc k] (acc + vec2(k if((k < 2) 1 -1)))) vec2(0 0) range(4))
+  =>: vec4(a.y sq(if((uv.y < 0.5) 0.2 0.8)) min(s.y if((i > 1) 1 0)) 1)
+
+defshader bad-ys-fn(uv color):
+  =>: vec4(det-sin(uv.x) 0 0 1)
+
 defshader bad-two-arg-if(uv color):
   =>: vec4(if((uv.x > 0.5) 1) 0 0 1)
 

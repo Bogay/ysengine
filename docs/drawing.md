@@ -216,6 +216,11 @@ Text uses the built-in 8px bitmap font unless the command names a font:
   align: center
 ```
 
+- `size` means two things. With a `font`, it is the em size in pixels (default 16). With
+  the built-in bitmap font, it is a scale: each font pixel is `size` pixels, so letters are
+  `8 * size` pixels tall (default 2, 16 px; `size: 16` draws them 128 px tall). The
+  prelude's text helpers take `size` the same way.
+
 - Any TTF or OTF file in the game's `assets/` folder is a font, named by its file name.
   A CJK character the font lacks takes one em and draws as the missing glyph, or with an
   installed font after a `font-fallback` effect (see Effects).
@@ -429,7 +434,7 @@ defn view(s)::
   - Arithmetic and comparisons: `+ - * /` (also unary), `== != < > <= >=` (chains like `0 < x < 1` work), `&& || not`, `%`, `mod`, `inc`, `dec`.
   - Vectors: `[a b]` literals (2–4 values) and swizzles like `c.rgb` or `v.0`.
   - Local bindings with `=:` (a name can be rebound).
-  - `if(c a b)` and `cond` with an `else`.
+  - `if(c a b)` and `cond` with an `else`, also inside another call's arguments: `vec2(1 if((i < 3) 1 -1))`.
   - `sample(uv)` reads the draw's texture. On plain shapes it returns white.
   - `image("glow" uv)` reads the image of that name, smoothly: a group drawn
     [into it](#draw-a-group-into-an-image), a canvas or `assets/glow.png` (see
@@ -443,6 +448,8 @@ defn view(s)::
   - Strings (other than an `image` name), maps and recursion are not supported.
   - WGSL's derivative functions (`fwidth`, `dpdx`, `dpdy`) can't run inside a loop that may stop early.
   - Inside call arguments, parenthesize infix expressions: `vec4((a * b) 1)`.
+  - A number given to `clamp`, `min`, `max`, `pow`, `step`, `smoothstep` or `mix` (its first two arguments) beside a vector is made that vector's type, so `clamp(c.rgb 0 1)` works. This needs the vector's type, which the compiler knows for inputs, parameters, `[a b]` and `vec3(...)` literals, swizzles, bindings, arithmetic and the built-ins that keep their argument's type; for anything else (a `defshader-fn`'s result, say) write the vector out, `clamp(f(x) vec3(0 0 0) vec3(1 1 1))`, or use `saturate`.
+  - Only WGSL built-ins, the forms above, `Math/` names and `defshader-fn` helpers can be called; a YS function such as `det-sin` is reported when the shader loads, and by `gay lint` (`unknown-shader-fn`).
 - **Errors.** A shader that fails to convert or to validate (with naga) is reported on the console, and its draw commands fall back to the built-in shader.
 
 A shader already written in GLSL (Shadertoy style) can be used as it is: see
@@ -654,7 +661,10 @@ A `post` command runs a shader over the whole finished frame:
 
 The engine draws the view into an offscreen texture at the canvas's on-screen size, then
 draws one canvas-sized quad with the shader, where `sample(uv)` reads the frame and `uv`
-runs 0..1 across it. `post` commands can appear anywhere in the view; they run after
+runs 0..1 across it. `sample(uv)` there reads linear light, not the sRGB values the screen
+shows, so a filter that judges tones (a threshold, posterize, a dither or a luminance curve)
+should convert first, `pow(c.rgb (1 / 2.2))`, and back with `pow(x 2.2)` before it returns.
+`post` commands can appear anywhere in the view; they run after
 everything else is drawn, in view order, each one reading the previous one's output. The F1
 overlay and error messages are drawn after them. See `examples/games/pixels` for a CRT effect. In the
 browser the wgpu renderer runs `post` too.
