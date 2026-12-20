@@ -13,9 +13,40 @@ const WEB_NOTICES_TEXT: &str = include_str!(concat!(env!("OUT_DIR"), "/notices-w
 /// The web export's part of notices.yaml, as a document of its own.
 const WEB_NOTICES_BASE: &str = include_str!(concat!(env!("OUT_DIR"), "/notices-web.yaml"));
 
+/// The other release targets' native notices, for `gay bundle --engine`: for each
+/// target (build/notices.rs `RELEASE_TARGETS`) its text and its `native:` YAML, both
+/// empty for this binary's own (it has [`NOTICES_TEXT`] and the YAML of fs_check).
+macro_rules! target_files {
+    ($($t:literal),*) => {
+        &[$(($t,
+            include_str!(concat!(env!("OUT_DIR"), "/notices-", $t, ".txt")),
+            include_str!(concat!(env!("OUT_DIR"), "/notices-native-", $t, ".yaml")))),*]
+    };
+}
+const TARGET_FILES: &[(&str, &str, &str)] = target_files!("x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-pc-windows-msvc");
+
+/// The release target whose notices a binary for `os` ships: "linux", "macos" or "windows".
+pub fn target_of(os: &str) -> &'static str {
+    TARGET_FILES[match os {
+        "macos" => 1,
+        "windows" => 2,
+        _ => 0,
+    }]
+    .0
+}
+
 /// This binary's notices as text, with the native plugins compiled in.
 pub fn notices() -> String {
     format!("{NOTICES_TEXT}{}", plugins_text())
+}
+
+/// The notices as text of the binary for a release `target` (see [`target_of`]),
+/// as [`notices`] when that is this binary's own.
+pub fn notices_for(target: &str) -> String {
+    match TARGET_FILES.iter().find(|f| f.0 == target && !f.1.is_empty()) {
+        Some((_, text, _)) => format!("{text}{}", plugins_text()),
+        None => notices(),
+    }
 }
 
 /// A web export's notices as text, with the same plugins (the web module is
@@ -28,6 +59,18 @@ pub fn web_notices() -> String {
 /// and `plugins:`. Games read it as `engine://notices.yaml` (crates/gay-core/src/fs_check.rs).
 pub fn notices_yaml() -> String {
     crate::fs_check::engine_notices().to_string()
+}
+
+/// [`notices_yaml`] for the binary for a release `target`: its own list,
+/// the web export's, and the same `plugins:`.
+pub fn notices_yaml_for(target: &str) -> String {
+    match TARGET_FILES.iter().find(|f| f.0 == target && !f.2.is_empty()) {
+        Some((_, _, native)) => {
+            let web: String = WEB_NOTICES_BASE.lines().filter(|l| !l.starts_with('#')).map(|l| format!("{l}\n")).collect();
+            crate::fs_check::with_plugins(&format!("{native}{web}"), &crate::fs_check::plugin_notices())
+        }
+        None => notices_yaml(),
+    }
 }
 
 /// The web export's part of notices.yaml, with `plugins:`.
@@ -85,6 +128,12 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let _ = std::io::Write::write_all(&mut std::io::stdout().lock(), text.as_bytes());
     Ok(())
 }
+
+// The build script's code, to test it: it is not a crate of its own.
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../../../build/notices.rs"]
+mod build_notices;
 
 #[cfg(test)]
 mod tests {
@@ -149,5 +198,85 @@ mod tests {
         assert_eq!(web["plugins"], all["plugins"]);
         assert!(web.get("native").is_none());
         assert!(run(["--yaml".to_string(), "--self".to_string()].into_iter()).is_err());
+    }
+
+    /// A notices.yaml `native` section with a list for each of two targets.
+    fn two_targets() -> serde_json::Value {
+        let c = |name: &str, texts: &[u64]| {
+            serde_json::json!({"name": name, "version": "1.0.0", "license": "MIT", "repository": "",
+                "files": texts.iter().map(|t| serde_json::json!({"file": "LICENSE", "text": t})).collect::<Vec<_>>()})
+        };
+        serde_json::json!({
+            "targets": {
+                "x86_64-unknown-linux-gnu": {"features": ["audio"], "crates": [c("zbus", &[0]), c("shared", &[2])]},
+                "x86_64-pc-windows-msvc": {"features": ["audio"], "crates": [c("windows-sys", &[1]), c("shared", &[2])]},
+            },
+            "texts": [{"id": 0, "text": "zbus text"}, {"id": 1, "text": "win text"}, {"id": 2, "text": "shared text"}],
+            "other": [{"name": "font", "about": "", "text": "ofl"}],
+        })
+    }
+
+    #[test]
+    fn narrowing_keeps_one_targets_crates_and_the_texts_they_use() {
+        use build_notices::narrow;
+        let (win, warning) = narrow(&two_targets(), "x86_64-pc-windows-msvc");
+        assert!(warning.is_none());
+        assert_eq!(win["target"], "x86_64-pc-windows-msvc");
+        let names: Vec<&str> = win["crates"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["windows-sys", "shared"]);
+        // Texts 1 and 2 are now 0 and 1.
+        assert_eq!(win["texts"], serde_json::json!([{"id": 0, "text": "win text"}, {"id": 1, "text": "shared text"}]));
+        assert_eq!(win["crates"][0]["files"][0]["text"], 0);
+        assert_eq!(win["crates"][1]["files"][0]["text"], 1);
+        assert_eq!(win["other"], two_targets()["other"]);
+        assert!(win.get("targets").is_none());
+    }
+
+    #[test]
+    fn narrowing_an_unlisted_target_falls_back_by_os_then_to_linux() {
+        use build_notices::narrow;
+        let (v, w) = narrow(&two_targets(), "aarch64-unknown-linux-gnu");
+        assert_eq!(v["target"], "x86_64-unknown-linux-gnu");
+        assert!(w.unwrap().contains("aarch64-unknown-linux-gnu"));
+        let (v, w) = narrow(&two_targets(), "aarch64-pc-windows-msvc");
+        assert_eq!(v["target"], "x86_64-pc-windows-msvc");
+        assert!(w.is_some());
+        // No listed target for macOS or wasm: the Linux one.
+        for t in ["aarch64-apple-darwin", "wasm32-unknown-unknown"] {
+            assert_eq!(narrow(&two_targets(), t).0["target"], "x86_64-unknown-linux-gnu", "{t}");
+        }
+    }
+
+    #[test]
+    fn narrowing_the_older_shape_keeps_it_for_every_target() {
+        let old = serde_json::json!({"target": "x86_64-unknown-linux-gnu", "features": [], "crates": [], "texts": [], "other": []});
+        let (v, w) = build_notices::narrow(&old, "x86_64-pc-windows-msvc");
+        assert_eq!(v, old);
+        assert!(w.unwrap().contains("just notices"));
+    }
+
+    #[test]
+    fn each_release_target_has_its_notices() {
+        for t in build_notices::RELEASE_TARGETS {
+            let yaml: Value = serde_yaml_ng::from_str(&notices_yaml_for(t)).unwrap();
+            assert!(!yaml["native"]["crates"].as_sequence().unwrap().is_empty(), "{t}");
+            assert!(yaml["web"]["crates"].as_sequence().is_some() && yaml["plugins"].as_sequence().is_some(), "{t}");
+            assert!(notices_for(t).contains("######## Native plugins compiled in"), "{t}");
+        }
+        // The same crates as the data says, for a target that is not this binary's too.
+        let win = build_notices::RELEASE_TARGETS[2];
+        let yaml: Value = serde_yaml_ng::from_str(&notices_yaml_for(win)).unwrap();
+        let listed: Vec<&str> = yaml["native"]["crates"].as_sequence().unwrap().iter().filter_map(|c| c["name"].as_str()).collect();
+        let text = notices_for(win);
+        if include_str!("../../../../notices.yaml").contains("\n  targets:\n") {
+            assert!(listed.contains(&"windows-sys") && !listed.contains(&"zbus"), "Windows lists its own crates");
+            assert!(text.contains("windows-sys") && !text.contains("zbus "));
+            let mac: Value = serde_yaml_ng::from_str(&notices_yaml_for(build_notices::RELEASE_TARGETS[1])).unwrap();
+            let mac: Vec<&str> = mac["native"]["crates"].as_sequence().unwrap().iter().filter_map(|c| c["name"].as_str()).collect();
+            assert!(mac.contains(&"objc2") && !mac.contains(&"windows-sys"));
+        }
+        assert_eq!(target_of("windows"), win);
+        assert_eq!(target_of("macos"), build_notices::RELEASE_TARGETS[1]);
+        assert_eq!(target_of("linux"), build_notices::RELEASE_TARGETS[0]);
     }
 }

@@ -280,8 +280,11 @@ fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut 
          from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml); sbom.cdx.json lists the game's plugins and the\n         engine's parts as a CycloneDX SBOM.\n"
     );
     sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
-    sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::notices().as_bytes(), false)?;
-    sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::notices_yaml().as_bytes(), false)?;
+    // This binary's own, or the list of the system a given engine file is for.
+    let target = (!engine.own).then(|| crate::licenses::target_of(match engine.os { Os::Mac => "macos", Os::Windows => "windows", Os::Linux => "linux" }));
+    let (txt, yaml) = target.map_or_else(|| (crate::licenses::notices(), crate::licenses::notices_yaml()), |t| (crate::licenses::notices_for(t), crate::licenses::notices_yaml_for(t)));
+    sink.file("THIRD_PARTY_NOTICES.txt", txt.as_bytes(), false)?;
+    sink.file("THIRD_PARTY_NOTICES.yaml", yaml.as_bytes(), false)?;
     sink.file("sbom.cdx.json", crate::sbom::text(&crate::sbom::game_sbom(&o.game, false)?).as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
 }
@@ -430,6 +433,8 @@ struct Engine {
     file_name: String,
     bytes: Vec<u8>,
     os: Os,
+    /// This binary itself, not `--engine FILE`: its notices are this build's own.
+    own: bool,
     /// Why its version could not be checked (it does not run here).
     unchecked: Option<String>,
 }
@@ -439,7 +444,7 @@ impl Engine {
         let exe = std::env::current_exe().context("finding the gay-engine binary")?;
         let bytes = fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?;
         let file_name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("gay").to_string();
-        Ok(Engine { file_name, bytes, os: Os::this(), unchecked: None })
+        Ok(Engine { file_name, bytes, os: Os::this(), own: true, unchecked: None })
     }
 
     /// `--engine FILE`: a gay-engine binary of this version, for any system.
@@ -459,7 +464,7 @@ impl Engine {
             Ok(out) => bail!("--engine: {} --version failed: {}", path.display(), String::from_utf8_lossy(&out.stderr).trim()),
             Err(e) => Some(e.to_string()),
         };
-        Ok(Engine { file_name, bytes, os, unchecked })
+        Ok(Engine { file_name, bytes, os, own: false, unchecked })
     }
 
     /// What to tell whoever bundles about the binary shipped.
@@ -1603,6 +1608,9 @@ mod tests {
             run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", win.to_str().unwrap()])).unwrap();
             let readme = fs::read_to_string(out.join("README.txt")).unwrap();
             assert!(readme.contains("%APPDATA%") && readme.contains("Start gay.exe"), "{readme}");
+            // Its notices are Windows's, not this binary's.
+            assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::notices_for("x86_64-pc-windows-msvc"));
+            assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::notices_yaml_for("x86_64-pc-windows-msvc"));
             let _ = fs::remove_dir_all(&out);
 
             // A macOS engine: an app bundle named after the game, with the
@@ -1625,6 +1633,7 @@ mod tests {
                 assert!(plist.contains(want), "{want} in {plist}");
             }
             assert!(out.join("README.txt").is_file() && out.join("LICENSE.txt").is_file() && !out.join("gay").exists());
+            assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::notices_for("aarch64-apple-darwin"));
             let readme = fs::read_to_string(out.join("README.txt")).unwrap();
             assert!(readme.contains(&format!("Open {}.app", g.file_name().unwrap().to_str().unwrap())) && readme.contains("Application Support"), "{readme}");
             let _ = fs::remove_dir_all(&out);
