@@ -664,7 +664,7 @@ defn ag-impl-animate-one(clips mesh dt acc id):
     then: acc
     else:
       g =: ag-impl-scene-graph(clips mesh e)
-      p0 =: if(get(player "state") player merge(player ag-new(g)))
+      p0 =: if(get(player "state") player merge(ag-new(g) player))
       params =: merge(get(g "params" {}) get(e "props" {}))
       r =: ag-step(g p0 params (dt * get(player "speed" 1)))
       p1 =: assoc(r.0 "layers" ag-layers(g r.0 params))

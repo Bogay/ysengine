@@ -1,0 +1,83 @@
+!ys-0
+
+# LEDGE: a sprite platformer whose hero is animated by a graph,
+# animations/hero.yaml (the anim-graph plugin, docs/plugins/anim-graph.md).
+# The game keeps its own state, as most platformers do: it moves the hero,
+# lands it on the ledges and writes its mode (idle, run or air) and whether
+# it is rising into the hero's props. The graph follows that mode
+# (`follow: mode`), picks the jump or fall frame by `rising` (`by`), lets a
+# stop finish the stride, and sends a `step` event on each footfall, which
+# puffs dust. ag-animate steps it with the scene, and the hero's look shows
+# the frame. Open the editor's Graphs tool to watch it while playing.
+# Left/right run, space jumps.
+
+W =: 480
+H =: 270
+SPEED =: 150
+JUMP =: -380
+GRAVITY =: 1000
+
+defn config()::
+  title: Ledge
+  about: 'A sprite platformer animated by a graph: left/right run, space jumps. The game sets the mode, the graph picks the frames and sends footsteps.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#1b2030'
+  engine: "0.5"
+  requires: [anim-graph]
+
+defn init(env):
+  s0 =: hash-map("scenes" env.scenes "prefabs" env.prefabs "animations" env.animations "vy" 0 "ground" true "dust" [] "steps" 0)
+  =>: engine-split(scene-spawn(s0 scene-file(s0 "main"))).0
+
+# The ledges as [left top width height].
+defn rects(s):
+  ps =: scene-find(s "platform")
+  =>: mapv(\(vector((_.pos.0 - (_.look.rect.0 / 2)) (_.pos.1 - (_.look.rect.1 / 2)) _.look.rect.0 _.look.rect.1)) ps)
+
+# The top of a ledge the feet crossed going from y0 down to y1 at x, or nil.
+defn crossed(x y0 y1 r):
+  when ((y0 <= r.1) && (y1 >= r.1) && (x >= (r.0 - 6)) && (x <= ((r.0 + r.2) + 6))): r.1
+
+# Move the hero: run, jump from the ground, fall and land on the highest
+# ledge the feet crossed. The game's own state: vy and ground.
+defn move(s in):
+  e =: scene-entity(s "hero")
+  x0 =: e.pos.0
+  y0 =: e.pos.1
+  dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
+  vy =: if((s.ground && in.pressed.space) JUMP (s.vy + (GRAVITY * in.dt)))
+  x =: clamp((x0 + ((dx * SPEED) * in.dt)) 12 (W - 12))
+  y =: y0 + (vy * in.dt)
+  tops =: if((vy >= 0) keep(partial(crossed x y0 y) rects(s)) [])
+  ground =: boolean(seq(tops))
+  y =: if(ground apply(min tops) y)
+  vy =: if(ground 0 vy)
+  mode =: if(ground if((dx != 0) "run" "idle") "air")
+  look =: assoc(e.look "flip-x" if((dx == 0) get(e.look "flip-x" false) (dx < 0)))
+  e2 =: merge(e hash-map("pos" vector(x y) "look" look "props" merge(e.props hash-map("mode" mode "rising" (vy < 0)))))
+  =>: merge(s hash-map("vy" vy "ground" ground "entities" assoc(s.entities "hero" e2)))
+
+# A puff of dust at the hero's feet for each step event.
+defn puff(s ev):
+  e =: scene-entity(s get(ev "id"))
+  d =: hash-map("x" e.pos.0 "y" e.pos.1 "t" 0)
+  =>: merge(s hash-map("dust" conj(s.dust d) "steps" (s.steps + 1)))
+
+defn age(dt d): assoc(d "t" (d.t + dt))
+
+defn update(s in):
+  r =: ag-animate(move(s in) in.dt)
+  s2 =: reduce(puff r.0 filter(\(get(_ "name") == "step") r.1))
+  =>: assoc(s2 "dust" filterv(\(_.t < 0.3) mapv(partial(age in.dt) s2.dust)))
+
+defn dust-view(d):
+  k =: d.t / 0.3
+  =>: hash-map("circle" vector(d.x (d.y - 2) (2 + (k * 4))) "color" str("#c8d0e8" format("%02x" int((200 * (1 - k))))))
+
+defn view(s):
+  hint =: hash-map("text" "arrows run, space jumps" "x" (W / 2) "y" 16 "size" 1 "align" "center" "color" "#8a93b0")
+  e =: scene-entity(s "hero")
+  state =: hash-map("text" str("mode " get(e.props "mode") "  graph " get(e.anim "state") "  steps " s.steps) "x" 8 "y" 254 "size" 1 "color" "#8a93b0")
+  =>: vec(concat(scene-draw(s) mapv(dust-view s.dust) vector(hint state)))

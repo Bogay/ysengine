@@ -114,9 +114,16 @@
   aims at the mouse, a muzzle that fires, wheels, a plow that pushes crates (a kinematic child
   body) and a name tag that follows without turning; click a gem to attach it to the turret,
   right click to drop them all. An arm reaches for the gem with inverse kinematics (`scene-ik`),
-  X plays a clip whose `target:` tracks swing the arm and ram the plow, and a shot that hits the
-  rival flashes its `tint`, children and all. A second tank comes from `prefabs/tank.yaml` with
-  its children.
+  X bashes: a clip whose `target:` tracks swing the arm and ram the plow. The tank's idle, drive
+  and bash clips are an [animation graph](plugins/anim-graph.md) (`animations/tank.yaml`): the game
+  sets the tank's `speed` and fires `bash`, and `ag-animate` crossfades the timeline clips. A shot
+  that hits the rival flashes its `tint`, children and all. A second tank comes from
+  `prefabs/tank.yaml` with its children.
+- **`examples/games/ledge`**: a sprite platformer whose hero is animated by an
+  [animation graph](plugins/anim-graph.md) (`animations/hero.yaml`). The game keeps its own mode
+  (idle, run, air) in the hero's props and the graph follows it (`follow: mode`), picks the jump
+  or fall frame by `rising` (`by`), finishes the stride before stopping (`at: 0.5`), and sends a
+  `step` event on each footfall, which puffs dust.
 - **`examples/games/portals`**: a 10-level first-person portal puzzle made of scene files, to edit
   in the [editor](editor.md). Place blue and orange portals on white panels, fling through them
   with your momentum, carry cubes onto buttons, ride platforms and dodge turrets. Buttons, doors,

@@ -74,6 +74,8 @@ yard =::
 sc1 =: ag-animate(yard 0.1)
 sc2 =: ag-animate(assoc-in(sc1.0 ["entities" "bot" "props" "speed"] 2) 0.1)
 sc3 =: ag-animate(sc2.0 0.1)
+# A trigger fired before the first step still counts.
+early =: ag-animate(ag-scene-fire(assoc-in(yard ["animations" "hero" "go"] [{"from" "idle" "to" "move" "on" "kick"}]) "bot" "kick") 0.1)
 draw =: \(first(filter(fn([c] get(c "id") == "bot") scene-draw(_))))
 
 # Blend and pick states, and state events.
@@ -189,4 +191,5 @@ dust-r =: ag-animate(ag-animate(dusty 0.3).0 0.3)
   expect("a one-shot needs its clip's length" ag-check({"start" "a" "states" {"a" {"clip" "Hit" "loop" false} "b" {"clip" "Idle"}} "go" [{"to" "b" "at" "end"}]} {}) ["state \"a\" needs the length of \"Hit\" -- add it to lengths (a glTF clip's seconds)" "state \"b\" needs the length of \"Idle\" -- add it to lengths (a glTF clip's seconds)"])
   expect("ag-clips names the clips a graph plays" ag-clips(hero) ["Idle" "Jump" "Punch" "Walking"])
   expect("ag-weights is each state's share of the pose" ag-weights({"state" "move" "fade" {"t" 0.1 "len" 0.2} "from" [{"state" "idle" "w" 0.5} {"state" "punch" "w" 0.5}]}) {"move" 0.5 "idle" 0.25 "punch" 0.25})
-  expect("a player not fading is all its state" ag-weights(p0) {"idle" 1.0}))
+  expect("a player not fading is all its state" ag-weights(p0) {"idle" 1.0})
+  expect("a trigger before the first step is kept" ag-scene-state(early.0 "bot") "move"))

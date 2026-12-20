@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Examples: animation graphs.** `examples/games/rig`'s tank plays idle, drive and bash from a graph
+  (timeline clips crossfaded), and the new `examples/games/ledge` is a sprite platformer whose hero
+  follows the game's mode, picks frames by `by` and puffs dust on footstep events. Fixed: a trigger
+  fired on a scene entity before its graph's first step was dropped.
 - **gay-server: test lag and a cap on actors' logs together.** `gay-server run|dev --lag MS
   --jitter MS [--lag-seed N]` holds what actors' sockets are sent, as `gay serve --lag` does;
   `actors.<kind>.limits.logs-mb` (512) caps all of a kind's logs together, and /metrics has

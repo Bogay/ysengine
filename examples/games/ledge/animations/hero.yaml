@@ -1,0 +1,22 @@
+# The hero's animation graph (the anim-graph plugin, docs/plugins/anim-graph.md).
+# The game keeps its own state in the hero's props: mode is idle, run or
+# air, and rising says which way it moves in the air. `follow: mode` puts
+# the graph in the state mode names, so the game decides when; the graph
+# decides which frames, and the go rules only say how a pair changes.
+follow: mode
+fade: 0.1
+params: {mode: idle, rising: false}
+states:
+  idle: {clip: idle}
+  # Footsteps on the frames whose foot is down: events at fractions of a
+  # pass (the game puffs dust on each).
+  run:
+    clip: run
+    events: [{at: 0.05, name: step}, {at: 0.55, name: step}]
+  # by: one clip for each value of rising, keeping the state's time.
+  air:
+    by: rising
+    clips: {true: jump, false: fall}
+go:
+# Stopping finishes the stride (half a pass of four frames) first.
+- {from: run, to: idle, at: 0.5}
