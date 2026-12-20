@@ -662,6 +662,9 @@ pub struct Draw3d {
     pub range: Option<[u32; 2]>,
     /// `cull`: which faces are left out (none: both sides drawn).
     pub cull: Cull,
+    /// `fog: false` (its own, or its group's) leaves the camera's fog off
+    /// this draw (true: fogged, the default).
+    pub fog: bool,
 }
 
 impl Draw3d {
@@ -1034,6 +1037,11 @@ pub struct Builder<'a> {
     normal: Option<u32>,
     /// `meshes` and `billboards` commands drawn so far (`Draw3d::batch`).
     batch3d: u32,
+    /// A group's `fog: false` (false) for the 3D draws inside it: they skip the camera's fog.
+    fog: bool,
+    /// A group's `sky: false`: the cameras in it, and the one an `into` group
+    /// starts with, draw no sky.
+    no_sky: bool,
     /// Groups drawn into frames of their own (`Layer`), inner ones first.
     pub layers: Vec<Layer>,
     /// The images groups were drawn `into` so far this frame, by name: the

@@ -35,6 +35,8 @@ impl<'a> Builder<'a> {
             light_set: None,
             normal: None,
             batch3d: 0,
+            fog: true,
+            no_sky: false,
             layers: Vec::new(),
             targets: HashMap::new(),
             shader_imgs: HashMap::new(),

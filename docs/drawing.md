@@ -777,6 +777,10 @@ Commands after it draw the image by name, as they would a canvas or `assets/<nam
 - Draw the group before what uses the name. A frame that draws no group into that name
   has no such image, and the name means an asset again. Inside a canvas the name is the
   canvas's own; a hosted game can't draw into an image.
+- The 3D camera given before the group brings its `fog` and `sky` along. For a data pass (world
+  normals, ids) put `sky: false` on the group, so the image is clear where no mesh is, and
+  `fog: false` on it (or on each mesh) so far meshes keep their colour instead of fading into
+  the fog (docs/3d.md, "Point lights and fog" and "Sky").
 - Nothing in the group is picked, since it isn't on screen where it stands.
 - Each image costs one frame-sized image on the GPU (a quarter of that at `size: 0.5`).
 

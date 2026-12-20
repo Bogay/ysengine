@@ -425,3 +425,70 @@ fn mesh_shader_reads_opaque_depth() {
     assert!((0..64).all(|y| alone.get_pixel(32, y).0 == [0, 0, 0, 255]));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `fog: false` on a mesh or group leaves the camera's fog off that draw
+/// (a mesh's own value wins over its group's); `sky: false` on a group
+/// drawn `into` an image leaves the sky out of it, so it is clear where no
+/// mesh is.
+#[test]
+fn fog_and_sky_off_per_draw_or_group() {
+    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-fog-off-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    use serde_json::json;
+    let shot = |gpu: &mut Gpu, view: serde_json::Value| gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+    let (red, green) = ([255, 0, 0, 255], [0, 255, 0, 255]);
+    // Cubes 14 away, past the fog's far end (10): on the left, right, and
+    // (in the second row of cases) far apart in height.
+    let cam = json!({"camera3d": [0, 0, 5], "target": [0, 0, 0], "fog": {"near": 1, "far": 10, "color": [1, 0, 0, 1]}});
+    let cube = |x: f32, extra: serde_json::Value| {
+        let mut c = json!({"mesh": "cube", "pos": [x, 0, -9], "scale": 3, "unlit": true, "color": [0, 1, 0, 1]});
+        c.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        c
+    };
+    let img = shot(&mut gpu, json!([cam, cube(-3.0, json!({})), cube(3.0, json!({"fog": false}))]));
+    assert_eq!(img.get_pixel(10, 16).0, red, "fogged: faded into the fog colour");
+    assert_eq!(img.get_pixel(22, 16).0, green, "fog: false keeps its colour");
+    // A group's fog: false reaches its meshes; a mesh's own fog: true wins.
+    let img = shot(&mut gpu, json!([cam, {"group": [cube(-3.0, json!({"fog": true})), cube(3.0, json!({}))], "fog": false}]));
+    assert_eq!(img.get_pixel(10, 16).0, red, "its own fog: true wins");
+    assert_eq!(img.get_pixel(22, 16).0, green, "the group's fog: false");
+    // Instanced: one `meshes` command, fog: false for all.
+    let meshes = |extra: serde_json::Value| {
+        let mut c = json!({"meshes": [-3, 0, -9, 3, 0, -9], "mesh": "cube", "scale": 3, "unlit": true, "color": [0, 1, 0, 1]});
+        c.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        c
+    };
+    let img = shot(&mut gpu, json!([cam, meshes(json!({}))]));
+    assert_eq!((img.get_pixel(10, 16).0, img.get_pixel(22, 16).0), (red, red));
+    let img = shot(&mut gpu, json!([cam, meshes(json!({"fog": false}))]));
+    assert_eq!((img.get_pixel(10, 16).0, img.get_pixel(22, 16).0), (green, green));
+    // A bad value is refused.
+    let mut b = crate::draw::Builder::new(&mut gpu);
+    let e = b.command(&json!({"mesh": "cube", "fog": "no"})).unwrap_err();
+    assert!(e.contains("fog on a mesh or group"), "{e}");
+    let e = b.command(&json!({"group": [], "sky": true})).unwrap_err();
+    assert!(e.contains("group sky is false"), "{e}");
+    drop(b);
+
+    // A group into an image: its camera's sky fills the image, unless the group says sky: false.
+    let sky = json!({"camera3d": [0, 0, 5], "target": [0, 0, 0], "sky": {"top": [1, 0, 0, 1], "horizon": [1, 0, 0, 1], "bottom": [1, 0, 0, 1]}});
+    let tiny = json!({"mesh": "cube", "scale": 0.5, "unlit": true, "color": [0, 1, 0, 1]});
+    let mut into = |extra: serde_json::Value| {
+        let mut g = json!({"group": [sky, tiny], "into": "data"});
+        g.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        shot(&mut gpu, json!([g, {"sprite": "data"}]))
+    };
+    let with_sky = into(json!({}));
+    assert_eq!(with_sky.get_pixel(2, 2).0, red, "the sky is in the image");
+    assert_eq!(with_sky.get_pixel(16, 16).0, green);
+    let no_sky = into(json!({"sky": false}));
+    assert_eq!(no_sky.get_pixel(2, 2).0, [0, 0, 0, 255], "clear where no mesh is");
+    assert_eq!(no_sky.get_pixel(16, 16).0, green, "the mesh still draws");
+    let _ = std::fs::remove_dir_all(&dir);
+}
