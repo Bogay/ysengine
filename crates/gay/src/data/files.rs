@@ -75,10 +75,12 @@ pub struct Files {
     /// The root itself takes no writes (a bundle's game folder, which may be
     /// read-only or replaced by an update); `user://` paths still do.
     pub root_read_only: bool,
-    /// This is the editor game's folder (`gay edit`): only there do
-    /// `{"fs" "pkg"}` requests run, since they fetch with git and HTTP and
-    /// write code into plugins/. A game under `run` can't send them.
-    pub editing: bool,
+    /// This is the editor game's folder (`gay edit`), and these are the
+    /// requests only it answers, which the shell brings (src/data/editor_fs.rs):
+    /// `{"fs" "pkg"}`, which fetches with git and HTTP and writes code into
+    /// plugins/, and `code` on a gay-server app. A game under `run` can't
+    /// send `pkg`, and its `code` checks every folder as a game's.
+    pub editor: Option<&'static dyn EditorFs>,
     /// The `watch` requests in force (see `poll_watches`): each watched
     /// file's modification time and size.
     watches: fs_check::Watches<(Option<SystemTime>, u64)>,
@@ -86,9 +88,22 @@ pub struct Files {
 
 type Stamp = fs_check::Stamp<(Option<SystemTime>, u64)>;
 
+/// What only the editor's folder answers ([`Files::editor`]): the shell's,
+/// since it needs the package manager and gay-server-core.
+pub trait EditorFs: Sync + std::fmt::Debug {
+    /// Answer a `pkg` request about the game in `root`.
+    fn pkg(&self, root: &Path, r: &Value) -> Result<Value, String>;
+    /// When `dir` is a gay-server app (app.yaml there): the program it
+    /// names (`/` path under dir).
+    fn server_main(&self, dir: &Path) -> Option<String>;
+    /// Answer a `code` request about the gay-server app in `dir`, whose
+    /// program reads as `main` (None: it doesn't read).
+    fn server_code(&self, dir: &Path, r: &Value, main: Option<&str>) -> Result<Value, String>;
+}
+
 impl Files {
     pub fn new(root: &Path, access: Access) -> Files {
-        Files { root: root.to_path_buf(), access, user: None, root_read_only: false, editing: false, watches: Default::default() }
+        Files { root: root.to_path_buf(), access, user: None, root_read_only: false, editor: None, watches: Default::default() }
     }
 
     /// The same, with `user://` paths in `user`.
@@ -243,12 +258,15 @@ impl Files {
         let at = match &req.op {
             Op::Code => return self.code(r),
             Op::Engine { as_ } => return fs_check::engine_answer(as_.as_deref(), &req.shown),
-            // pkg fetches with git and HTTP: the desktop's (the browser's
-            // game core has neither).
+            // pkg fetches with git and HTTP: the desktop editor's (the
+            // browser's game core has neither).
             #[cfg(not(target_arch = "wasm32"))]
-            Op::Pkg if !self.editing => return Err("pkg: packages change only in the editor (gay edit) or with gay pkg".into()),
-            #[cfg(not(target_arch = "wasm32"))]
-            Op::Pkg => return crate::pkg::answer(&self.root, r),
+            Op::Pkg => {
+                return match self.editor {
+                    Some(e) => e.pkg(&self.root, r),
+                    None => Err("pkg: packages change only in the editor (gay edit) or with gay pkg".into()),
+                };
+            }
             #[cfg(target_arch = "wasm32")]
             Op::Pkg => return Err("pkg: packages change in the desktop editor".into()),
             Op::Watch { paths } => {
@@ -378,15 +396,16 @@ impl Files {
         if !dir.is_dir() {
             return Err(format!("code: root {:?} is not a folder", req.shown));
         }
-        // A gay-server app (app.yaml here): its one program, with the server
-        // prelude and the packages app.yaml requires (gay-server-core code.rs).
-        // Desktop only: the browser's game core has no gay-server-core.
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(config) = server_app(&dir) {
-            let at = Target { user: req.at.user, parts: req.at.parts.iter().cloned().chain(config.main.split('/').map(str::to_string)).collect() };
-            let main = self.place(&config.main, &at).ok().and_then(|p| std::fs::read_to_string(p).ok());
+        // A gay-server app (app.yaml here), in the editor: its one program,
+        // with the server prelude and the packages app.yaml requires
+        // (gay-server-core code.rs, through the shell's EditorFs).
+        if let Some(editor) = self.editor
+            && let Some(main_path) = editor.server_main(&dir)
+        {
+            let at = Target { user: req.at.user, parts: req.at.parts.iter().cloned().chain(main_path.split('/').map(str::to_string)).collect() };
+            let main = self.place(&main_path, &at).ok().and_then(|p| std::fs::read_to_string(p).ok());
             let r = with_lint_config(r, &dir);
-            return crate::ysc_backend::on_big_stack(|| gay_server_core::code::answer(&r, &config, main.as_deref()));
+            return crate::ysc_backend::on_big_stack(|| editor.server_code(&dir, &r, main.as_deref()));
         }
         let mut disk: Vec<(String, String)> = code_paths(&dir)
             .into_iter()
@@ -401,15 +420,6 @@ impl Files {
         let r = with_addresses(&r, &dir, &disk);
         crate::ysc_backend::on_big_stack(|| gay_ys_host::code::answer(&r, &disk, crate::game::PRELUDE)).map_err(|e| e.to_string())
     }
-}
-
-/// The app.yaml of the gay-server app in dir (docs/server.md), when dir is
-/// one; an app.yaml that doesn't parse reads as the default settings, so
-/// the code is still checked as the app's.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn server_app(dir: &Path) -> Option<gay_server_core::config::AppConfig> {
-    let text = std::fs::read_to_string(dir.join("app.yaml")).ok()?;
-    Some(gay_server_core::isolate::config_from_text(&text).unwrap_or_default())
 }
 
 /// A lint request with the game's lint.yaml in it (`config`), when root has
@@ -477,9 +487,10 @@ fn rule_files(dir: &Path, shown: &str) -> Value {
 }
 
 /// Answer a `code` request (crates/gay-ys-host/src/code.rs) about the game in
-/// root from its files on disk, for `gay lint`.
-pub fn code_answer(root: &Path, r: &Value) -> Result<Value, String> {
-    Files::new(root, Access::Read).code(r)
+/// root from its files on disk, for `gay lint` (with `editor`, a gay-server
+/// app's too).
+pub fn code_answer(root: &Path, r: &Value, editor: Option<&'static dyn EditorFs>) -> Result<Value, String> {
+    Files { editor, ..Files::new(root, Access::Read) }.code(r)
 }
 
 /// What the lint finds at load for `run`, `test` and `shot` to print, one
@@ -880,10 +891,23 @@ mod tests {
         let mut game = Files::new(&root, Access::Write);
         let a = ask(&mut game, json!([{"fs": "pkg", "id": "p", "op": "add", "source": "path:/"}]));
         assert!(a["p"]["error"].as_str().unwrap().contains("only in the editor"), "{a}");
+        #[derive(Debug)]
+        struct Packages;
+        impl EditorFs for Packages {
+            fn pkg(&self, _: &Path, r: &Value) -> Result<Value, String> {
+                Ok(json!({ "op": r["op"] }))
+            }
+            fn server_main(&self, _: &Path) -> Option<String> {
+                None
+            }
+            fn server_code(&self, _: &Path, _: &Value, _: Option<&str>) -> Result<Value, String> {
+                Err("no server app".into())
+            }
+        }
         let mut ed = Files::new(&root, Access::Write);
-        ed.editing = true;
+        ed.editor = Some(&Packages);
         let a = ask(&mut ed, json!([{"fs": "pkg", "id": "p", "op": "list"}]));
-        assert_eq!(a["p"], json!({"packages": []}));
+        assert_eq!(a["p"], json!({"op": "list"}));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

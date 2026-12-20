@@ -1,19 +1,31 @@
-//! The desktop platform of an interactive game: [`Native`]'s files, clock
-//! and http, plus what the core's platform leaves out because it owns an OS
-//! handle: the system's notifications (src/desktop/notify_os/) and its save
-//! and open dialogs (src/desktop/file_dialogs.rs).
+//! The desktop platform of a game the engine runs for real: [`Native`]'s
+//! files, clock and http, plus what the core's platform leaves out because
+//! it reaches the system: the game's own programs (`kind: source` plugins,
+//! src/packages/process_source.rs) and, for a player, the system's
+//! notifications (src/desktop/notify_os/) and its save and open dialogs
+//! (src/desktop/file_dialogs.rs).
 //!
-//! `run`, `edit` and hosted games use it; the tools, tests, `shot` and
-//! replays open games on [`Native`], which shows no notification and opens
-//! no dialog (they ask for neither).
+//! `run`, `edit` and hosted games use [`Desktop::PLAYER`], `gay edit --cmd`
+//! [`Desktop::HEADLESS`]; the tools, tests, `shot` and replays open games on
+//! [`Native`], which runs no program, shows no notification and opens no
+//! dialog (they ask for none).
 
 use crate::platform::{Disk, Meta, Native, Platform};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Desktop;
+#[derive(Clone, Copy, Debug)]
+pub struct Desktop {
+    /// A player sees it: notifications and file dialogs too.
+    pub player: bool,
+}
+
+impl Desktop {
+    pub const PLAYER: Desktop = Desktop { player: true };
+    /// For a tool with no player (`gay edit --cmd`): the game's programs only.
+    pub const HEADLESS: Desktop = Desktop { player: false };
+}
 
 impl Disk for Desktop {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
@@ -43,10 +55,24 @@ impl Platform for Desktop {
     }
 
     fn notifier(&self) -> Option<Box<dyn crate::notify::Notifier>> {
+        if !self.player {
+            return None;
+        }
         Some(Box::new(crate::notify_os::Thread::new()))
     }
 
     fn dialog(&self, job: crate::dialogs::Job, done: crate::dialogs::Done) {
+        if !self.player {
+            return Native.dialog(job, done);
+        }
         crate::file_dialogs::start(job, done)
+    }
+
+    fn process_sources(&self, game: &Path, plugins: &[String], manifests: &[(String, String)]) -> crate::platform::ProcessSources {
+        let specs = crate::process_source::specs(game, plugins, manifests);
+        Box::new(move |name| {
+            let spec = specs.get(name)?;
+            Some(Box::new(crate::process_source::ProcessSource::new(spec.clone())) as Box<dyn gay_ys_host::plugins::source::SourceBackend>)
+        })
     }
 }

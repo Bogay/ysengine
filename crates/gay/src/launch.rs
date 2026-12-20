@@ -10,7 +10,7 @@
 //!   engine's signature verdict, and mounted by this game), never a path.
 //! - `"allow"` is a list of `--allow` words (`"net"`, `"notify"`,
 //!   `"http=api.example.com"`, ...) or `"all"` (no limits; the storage stays
-//!   the sandbox's, src/sandbox.rs `Storage`).
+//!   the sandbox's, src/sandbox_storage.rs `Storage`).
 //! - One at a time per game (its signer and id, else its hash): opening one
 //!   that runs in another window answers `"already"` with that window's id.
 //! - It keeps its own window, clock and input. The game that opened it
@@ -48,7 +48,7 @@ pub fn opens_window(e: &Value) -> bool {
 
 /// One game in a window, by its id.
 struct Window {
-    /// Who it is (src/sandbox.rs `Storage` key): one window per game.
+    /// Who it is (src/sandbox_storage.rs `Storage` key): one window per game.
     who: String,
     /// The kept package it runs from.
     dir: PathBuf,
@@ -187,7 +187,7 @@ impl Launches {
             return Err(format!("{hash} is not one of this game's packs: load it with http \"as\" \"pack\" \"game\" true first"));
         }
         let a = crate::sandbox::Allow::from_effect(e.get("allow"))?;
-        let who = crate::sandbox::Storage::key_of(&dir);
+        let who = crate::sandbox_storage::Storage::key_of(&dir);
         if let Some((other, _)) = self.windows.iter().find(|(_, w)| w.running() && w.who == who) {
             let mut w = Window::failed(format!("{id}: it runs already, as {other:?}"));
             w.status = "running";

@@ -49,6 +49,8 @@ use gay_formats::plugin_manifest;
 mod plugin_sources;
 #[path = "../../gay/src/tools/profiler.rs"]
 mod profiler;
+#[path = "../../gay/src/sandbox.rs"]
+mod sandbox;
 #[path = "../../gay/src/data/save.rs"]
 mod save;
 use gay_formats::save_slot;

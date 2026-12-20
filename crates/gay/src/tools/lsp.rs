@@ -259,7 +259,7 @@ impl Server {
         for dir in path.ancestors().skip(1) {
             // A server app's folder: its program is the app's; any other
             // .ys there is in no game (an app loads only its program).
-            if let Some(config) = crate::files::server_app(dir) {
+            if let Some(config) = crate::editor_fs::server_app(dir) {
                 if let Ok(rel) = path.strip_prefix(dir) {
                     let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
                     if rel == config.main {
@@ -322,7 +322,7 @@ impl Server {
         }
         let place = self.place(path);
         if place.app {
-            let config = place.root.as_deref().and_then(crate::files::server_app).unwrap_or_default();
+            let config = place.root.as_deref().and_then(crate::editor_fs::server_app).unwrap_or_default();
             let main = place.root.as_ref().and_then(|r| std::fs::read_to_string(r.join(&config.main)).ok());
             if let Some(root) = &place.root {
                 if let Some(d) = self.docs.get(path) {

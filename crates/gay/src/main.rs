@@ -38,7 +38,7 @@ mod packages;
 pub(crate) use packages::{pkg, packs, pack_check, pack_override, runtime_packs, registry, plugin_sources, process_source, web_pkgs, sbom, licenses, bundle};
 mod data;
 #[allow(unused_imports)]
-pub(crate) use data::{fs_check, files, save, secrets, cache, yaml_fns};
+pub(crate) use data::{fs_check, files, editor_fs, save, secrets, cache, yaml_fns};
 mod desktop;
 #[allow(unused_imports)]
 pub(crate) use desktop::{window_looks, windowfx, desk, file_dialogs, clipboard, opener, screen_keyboard, gamepad, notify_os, keys, audio, crash, platform, os};
@@ -62,6 +62,7 @@ mod launch;
 mod notify;
 mod window_link;
 mod sandbox;
+mod sandbox_storage;
 use gay_physics as physics;
 #[cfg(test)]
 mod sandbox_tests;

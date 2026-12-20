@@ -1069,7 +1069,20 @@ fn fs_requests_are_answered_in_the_next_input() {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("scenes")).unwrap();
     std::fs::write(root.join("notes.txt"), "x").unwrap();
-    let mut game = Game::open_edit(Box::new(crate::platform::Native), &src, &root, 1, Saves::default()).unwrap();
+    #[derive(Debug)]
+    struct NoEditor;
+    impl crate::files::EditorFs for NoEditor {
+        fn pkg(&self, _: &Path, _: &Value) -> Result<Value, String> {
+            Err("no pkg here".into())
+        }
+        fn server_main(&self, _: &Path) -> Option<String> {
+            None
+        }
+        fn server_code(&self, _: &Path, _: &Value, _: Option<&str>) -> Result<Value, String> {
+            Err("no server apps here".into())
+        }
+    }
+    let mut game = Game::open_edit(Box::new(crate::platform::Native), &NoEditor, &src, &root, 1, Saves::default()).unwrap();
     assert!(game.error.is_none(), "{:?}", game.error);
     assert_eq!(game.state()["edit"], json!({"dir": root.to_string_lossy()}));
     assert!(game.has_fs_requests(), "init's fs-list waits");
