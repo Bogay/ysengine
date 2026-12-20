@@ -26,6 +26,29 @@
 use crate::config::{ActorConfig, ActorLimits};
 use serde_json::{Map, Value as Json};
 
+/// WebSocket close codes (RFC 6455 section 7.4), named once for the host
+/// and for the codes a reply's `close` may use.
+pub mod code {
+    pub const NORMAL: u16 = 1000;
+    pub const GOING_AWAY: u16 = 1001;
+    /// The peer's close frame had no code.
+    pub const NO_STATUS: u16 = 1005;
+    /// The connection ended with no close frame.
+    pub const ABNORMAL: u16 = 1006;
+    pub const POLICY: u16 = 1008;
+    pub const TOO_BIG: u16 = 1009;
+    pub const ERROR: u16 = 1011;
+    /// The range RFC 6455 leaves to applications.
+    pub const APP: std::ops::RangeInclusive<u16> = 3000..=4999;
+
+    /// Whether an actor's `close` may send this code: the meanings an app
+    /// can claim (normal, going away, policy, error) or an app code. The
+    /// others are the protocol's own or never sent.
+    pub fn sendable(c: u16) -> bool {
+        matches!(c, NORMAL | GOING_AWAY | POLICY | ERROR) || APP.contains(&c)
+    }
+}
+
 /// Who a `send` goes to.
 #[derive(Debug, Clone, PartialEq)]
 pub enum To {
@@ -156,10 +179,20 @@ fn close(v: &Json) -> Result<Close, String> {
         Json::Object(m) => {
             let socket = socket(m.get("socket").unwrap_or(&Json::Null), "actor: close's socket")?;
             let code = match m.get("code") {
-                None | Some(Json::Null) => 1000,
-                Some(c) => match c.as_u64() {
-                    Some(c @ (1000 | 1001 | 1008 | 1011 | 3000..=4999)) => c as u16,
-                    _ => return Err(format!("actor: close's code is 1000, 1001, 1008, 1011 or 3000 to 4999, not {c}")),
+                None | Some(Json::Null) => code::NORMAL,
+                Some(c) => match c.as_u64().and_then(|c| u16::try_from(c).ok()) {
+                    Some(c) if code::sendable(c) => c,
+                    _ => {
+                        return Err(format!(
+                            "actor: close's code is {}, {}, {}, {} or {} to {}, not {c}",
+                            code::NORMAL,
+                            code::GOING_AWAY,
+                            code::POLICY,
+                            code::ERROR,
+                            code::APP.start(),
+                            code::APP.end()
+                        ))
+                    }
                 },
             };
             let reason = m.get("reason").map(text).unwrap_or_default();
@@ -170,7 +203,7 @@ fn close(v: &Json) -> Result<Close, String> {
             }
             Ok(Close { socket, code, reason: reason[..cut].to_string() })
         }
-        n => Ok(Close { socket: socket(n, "actor: close")?, code: 1000, reason: String::new() }),
+        n => Ok(Close { socket: socket(n, "actor: close")?, code: code::NORMAL, reason: String::new() }),
     }
 }
 
@@ -335,10 +368,10 @@ pub fn error_frame(message: &str) -> String {
 pub fn check_frame(a: &ActorConfig, rate: &mut Rate, now: u64, text: &str) -> Frame {
     let l = &a.limits;
     if text.len() > l.message_bytes {
-        return Frame::Close(1009, format!("a message over {} bytes", l.message_bytes));
+        return Frame::Close(code::TOO_BIG, format!("a message over {} bytes", l.message_bytes));
     }
     if !rate.take(l, now, text.len()) {
-        return Frame::Close(1008, "too many messages".into());
+        return Frame::Close(code::POLICY, "too many messages".into());
     }
     if a.messages.is_empty() {
         return Frame::Pass(None);

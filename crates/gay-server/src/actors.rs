@@ -16,7 +16,7 @@
 //! lives in the server's State, across reloads.
 
 use futures_util::{SinkExt, StreamExt};
-use gay_server_core::actors::{self as rules, Alarm, LogInfo, To, What, check_frame, error_frame, Frame, Rate};
+use gay_server_core::actors::{self as rules, code, Alarm, LogInfo, To, What, check_frame, error_frame, Frame, Rate};
 use gay_server_core::config::ActorConfig;
 use serde_json::{json, Map, Value as Json};
 use std::collections::{BTreeMap, HashMap};
@@ -71,7 +71,7 @@ impl Sock {
     fn send(&self, text: String, max: usize) -> bool {
         let n = self.queued.fetch_add(text.len(), Ordering::Relaxed) + text.len();
         if n > max {
-            let _ = self.tx.send(Out::Close(1008, "too slow: messages piled up".into()));
+            let _ = self.tx.send(Out::Close(code::POLICY, "too slow: messages piled up".into()));
             return false;
         }
         self.tx.send(Out::Text(text)).is_ok()
@@ -87,7 +87,7 @@ enum Ev {
     Gone { ip: IpAddr },
     /// The actor's alarm went off (made by its own task, never sent).
     Alarm,
-    /// The server is stopping: close every socket (1001) and end.
+    /// The server is stopping: close every socket (going away) and end.
     Stop,
 }
 
@@ -272,7 +272,7 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
         let Some(cfg) = host.config(&kind) else {
             // The kind left app.yaml in a reload: close up.
             for (_, s) in std::mem::take(&mut socks) {
-                let _ = s.tx.send(Out::Close(1001, "gone from app.yaml".into()));
+                let _ = s.tx.send(Out::Close(code::GOING_AWAY, "gone from app.yaml".into()));
                 reg.left(&kind, &key, s.ip);
             }
             if reg.end(&kind, &key, &rx) {
@@ -285,7 +285,7 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
         let (type_, me) = match ev {
             Ev::Stop => {
                 for (_, s) in std::mem::take(&mut socks) {
-                    let _ = s.tx.send(Out::Close(1001, "the server is stopping".into()));
+                    let _ = s.tx.send(Out::Close(code::GOING_AWAY, "the server is stopping".into()));
                 }
                 return;
             }
@@ -345,7 +345,7 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
                     && let Some(id) = me
                     && let Some(s) = socks.get(&id)
                 {
-                    let _ = s.tx.send(Out::Close(1011, "the actor failed".into()));
+                    let _ = s.tx.send(Out::Close(code::ERROR, "the actor failed".into()));
                 }
                 continue;
             }
@@ -427,7 +427,7 @@ pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cf
     let mut ping = tokio::time::interval(PING);
     ping.tick().await;
     let mut closing: Option<Instant> = None;
-    let mut code = 1006u16;
+    let mut code = code::ABNORMAL;
     loop {
         let wait = closing.map(|t| t + CLOSE_WAIT);
         tokio::select! {
@@ -456,13 +456,13 @@ pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cf
                 }
                 Some(Ok(Message::Close(f))) => {
                     if closing.is_none() {
-                        code = f.as_ref().map(|f| u16::from(f.code)).unwrap_or(1005);
+                        code = f.as_ref().map(|f| u16::from(f.code)).unwrap_or(code::NO_STATUS);
                     }
                     break;
                 }
                 Some(Ok(_)) => {}
                 Some(Err(tokio_tungstenite::tungstenite::Error::Capacity(_))) => {
-                    code = 1009;
+                    code = code::TOO_BIG;
                     break;
                 }
                 Some(Err(_)) | None => break,
