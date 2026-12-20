@@ -41,6 +41,37 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # A pull request's own commits must hold no merge commit: bring a branch up to date with
+  # its base by rebasing onto it, not by merging the base in (main keeps a linear history).
+  no-merge-commits:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The pull request's head commit, not the merge commit GitHub makes for the check.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: No merge commits in the pull request
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          merges=$(git log --merges --format='%h %s' "origin/$BASE_REF..$HEAD_SHA")
+          if [ -n "$merges" ]; then
+            echo "::error title=Merge commits in this pull request::Rebase onto $BASE_REF instead of merging it in."
+            echo "This pull request has merge commits:"
+            echo "$merges"
+            echo
+            echo "Rebase the branch onto $BASE_REF and force-push it, for example:"
+            echo "  git fetch origin $BASE_REF && git rebase origin/$BASE_REF && git push --force-with-lease"
+            exit 1
+          fi
+          echo "No merge commits in origin/$BASE_REF..$HEAD_SHA."
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.full) && 240 || 90 }}
