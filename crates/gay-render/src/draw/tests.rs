@@ -1274,6 +1274,11 @@ fn group_alpha_with_3d_is_not_layered() {
     let into = json!({"group": [ghost], "into": "img"});
     let (layers, ..) = build_alpha(json!({"group": [into, rect, rect], "alpha": 0.5}));
     assert_eq!(layers, 2, "the into group's own image, and the faded layer");
+    // A 3D particle system (played with `pos`) draws into the scene; a 2D one doesn't.
+    let fire3d = json!({"particles": "flame", "t": 1, "pos": [0, 0, 0]});
+    let fire2d = json!({"particles": "flame", "t": 1, "x": 4, "y": 4});
+    assert!(holds_3d(&[&json!({"group": [fire3d]})]));
+    assert!(!holds_3d(&[&fire2d]));
 }
 
 /// A group of one plain rect or circle fades its colour; anything with more
@@ -1290,6 +1295,9 @@ fn group_alpha_of_one_plain_shape_fades_the_colour() {
     let (layers, ..) = build_alpha(json!({"group": [{"rect": [0, 0, 4, 4], "shader": "x"}], "alpha": 0.5}));
     assert_eq!(layers, 1);
     let (layers, ..) = build_alpha(json!({"group": [{"text": "hi", "outline": 1}], "alpha": 0.5}));
+    assert_eq!(layers, 1);
+    // A shape's own blend composites differently from a layer: keep the layer.
+    let (layers, ..) = build_alpha(json!({"group": [{"rect": [0, 0, 4, 4], "blend": "add"}], "alpha": 0.5}));
     assert_eq!(layers, 1);
 }
 

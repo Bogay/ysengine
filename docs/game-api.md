@@ -676,10 +676,11 @@ meets the group's other keys:
   inside instead (the fallback), so shapes that overlap do show through each other. That is the
   case in a hosted game's view; in or under a lit group (lights don't reach into a frame, and
   `unlit: true` doesn't change that); in a group that holds `mesh`, `meshes`, `billboard`,
-  `billboards`, `ribbon`, `camera3d` or `light3d` of its own scene, at any depth in nested groups
+  `billboards`, `ribbon`, `camera3d`, `light3d` or a 3D `particles` system (one played with `pos`)
+  of its own scene, at any depth in nested groups
   (a frame has none of the scene's depth or sky; a `canvas` or an `into` group inside has a scene
-  of its own and doesn't count); and in a group of one plain `rect` or `circle` (no `shader`,
-  `fill` or `line`), where one shape has nothing to overlap. The fallback scales the alpha of
+  of its own and doesn't count); and in a group of one plain `rect` or `circle` with none of
+  `shader`, `blend`, `fill`, `line` and the like), where one shape has nothing to overlap. The fallback scales the alpha of
   vertex colours and 3D tints: a `defshader` shape whose shader ignores `color` doesn't fade, and
   GPU particles keep their own alpha.
 - Cost: each faded group in a frame is a full-canvas frame and a full-screen composite, so many

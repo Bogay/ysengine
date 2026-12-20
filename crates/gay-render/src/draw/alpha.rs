@@ -23,6 +23,11 @@ pub fn holds_3d<'v, N: Node<'v>>(cmds: &[N]) -> bool {
         if ["camera3d", "light3d", "mesh", "meshes", "billboard", "billboards", "ribbon"].iter().any(|k| c.get(k).is_some()) {
             return true;
         }
+        // A 3D particle system (played with `pos`, not `x`/`y`) draws meshes,
+        // billboards and ribbons into the scene.
+        if c.get("particles").is_some() && c.get("pos").is_some_and(|p| !p.is_null()) {
+            return true;
+        }
         if c.get("canvas").is_some() || c.get("into").is_some_and(|v| !v.is_null()) {
             return false;
         }
@@ -30,13 +35,13 @@ pub fn holds_3d<'v, N: Node<'v>>(cmds: &[N]) -> bool {
     })
 }
 
-/// A group of one plain `rect` or `circle` (no shader, outline, shadow, or
-/// `fill`/`line` stroke): one shape can't overlap itself, so fading its colour
+/// A group of one plain `rect` or `circle` (no shader, own `blend`, outline,
+/// shadow, or `fill`/`line` stroke): one shape can't overlap itself, so fading its colour
 /// is the same picture as fading a layer.
 pub fn is_one_plain_shape<'v, N: Node<'v>>(cmds: &[N]) -> bool {
     let [c] = cmds else { return false };
     (c.get("rect").is_some() || c.get("circle").is_some())
-        && ["shader", "outline", "shadow", "fill", "line", "post", "normal", "group", "light2d", "canvas", "particles", "viewport"]
+        && ["shader", "blend", "outline", "shadow", "fill", "line", "post", "normal", "group", "light2d", "canvas", "particles", "viewport"]
             .iter()
             .all(|k| c.get(k).is_none())
 }
