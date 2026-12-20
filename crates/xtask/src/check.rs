@@ -260,7 +260,7 @@ fn game_tests(log: &mut Log, suites: &[String]) -> bool {
     failures.is_empty()
 }
 
-/// The steps only --full runs after the game tests: fuzzing, proofs, Miri, loom, the
+/// The steps only --full runs after the game tests: fuzzing, proofs, Miri, the
 /// keychain and the browser e2e tests.
 fn full_only(s: &mut Steps) {
     // Every kind of outside input (crates/gay-formats/src/load.rs InputKind) for FUZZ_SECS (30) s, a target per
@@ -284,11 +284,6 @@ fn full_only(s: &mut Steps) {
     } else {
         s.skip("miri", "needs nightly with miri (just miri installs it)");
     }
-    // The relay's connection count under every thread interleaving (loom, a few seconds
-    // after its first build in target/loom).
-    let mut loom = cmd(&["cargo", "test", "--release", "-p", "gay-loom-tests"]);
-    loom.env("RUSTFLAGS", "--cfg loom").env("CARGO_TARGET_DIR", "target/loom");
-    s.run("loom", loom);
     // The secret effect's keychain on a real Secret Service (gnome-keyring in a private
     // D-Bus session): no bus, locked, unlocked (about 30 s).
     if has("gnome-keyring-daemon") && has("secret-tool") {

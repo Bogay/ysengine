@@ -1,11 +1,11 @@
 # One workspace for the engine and its Rust YS runtime: one Cargo.lock and
-# one target/. web/* and relay/cloudflare stay their own workspaces (wasm32
+# one target/. web/* stay their own workspaces (wasm32
 # crates with their own release profiles and wasm-bindgen pins).
 # The engine is crates/gay; commands at the root build and test it alone
 # (default-members); name a crate with -p (or --workspace) for the others.
 [workspace]
 resolver = "3"
-members = ["crates/gay", "crates/gay-core", "crates/gay-desktop", "crates/avg-vm", "crates/fuzz-cases", "crates/gay-avg", "crates/gay-blender", "crates/gay-particles", "crates/gay-formats", "crates/gay-http", "crates/gay-physics", "crates/gay-render", "crates/gay-nav", "crates/gay-plugin", "crates/gay-slice", "crates/gay-schema", "crates/gay-spatial", "crates/gay-synth", "crates/gay-table", "crates/gay-tui", "crates/gay-yarn", "crates/gay-markdown", "crates/gay-server", "crates/loom-tests", "crates/gay-ys-front", "crates/gay-server-core", "crates/gay-ys", "crates/gay-ys-host", "crates/gay-guest", "crates/gay-guest-abi", "crates/gay-wasm", "crates/xtask"]
+members = ["crates/gay", "crates/gay-core", "crates/gay-desktop", "crates/avg-vm", "crates/fuzz-cases", "crates/gay-avg", "crates/gay-blender", "crates/gay-particles", "crates/gay-formats", "crates/gay-http", "crates/gay-physics", "crates/gay-render", "crates/gay-nav", "crates/gay-plugin", "crates/gay-slice", "crates/gay-schema", "crates/gay-spatial", "crates/gay-synth", "crates/gay-table", "crates/gay-tui", "crates/gay-yarn", "crates/gay-markdown", "crates/gay-server", "crates/gay-ys-front", "crates/gay-server-core", "crates/gay-ys", "crates/gay-ys-host", "crates/gay-guest", "crates/gay-guest-abi", "crates/gay-wasm", "crates/xtask"]
 default-members = ["crates/gay"]
 # fuzz/ is its own workspace (cargo fuzz, nightly): cargo xtask fuzz.
 # crates/gay-extra stays out, so an app's own crate of that name can take its

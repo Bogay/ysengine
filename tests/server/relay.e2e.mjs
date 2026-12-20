@@ -255,7 +255,9 @@ async function checks(base) {
   check('a spectator: watching, no seat', [vw.watching, vw.player, vw.resume], [true, undefined, 2]);
   check('then start and the log', [(await v.next()).type, (await v.next()).tick], ['start', 2]);
   q1.send({ type: 'input', tick: 2, input: {} });
-  check('then what the players hear', (await v.next()).player, 1);
+  // Every message, so a failure shows what came instead.
+  const heard = await v.next();
+  check(`then what the players hear (${JSON.stringify(heard)})`, [heard?.type, heard?.player, heard?.tick], ['input', 1, 2]);
   await q0.until('input');
   v.send({ type: 'input', tick: 9, input: {} });
   check('what a spectator sends goes nowhere', await q0.quiet(), true);

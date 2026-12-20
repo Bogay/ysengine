@@ -2,7 +2,6 @@
 //!
 //!   gay run  <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--history N] [--mute] [--net URL [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay URL] [--name N] [--meta JSON] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL]
 //!   gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]
-//!   gay serve [--port N] [--host ADDR] [--token T] [--jwt-key KEY [--jwt-issuer ISS] [--jwt-audience AUD]] [--rejoin-timeout SECONDS] [--stats SECONDS] [--max-rooms N] [--max-connections N] [--max-per-ip N] [--lag MS [--jitter MS] [--lag-seed N]]
 //!   gay token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay replay <game-dir> <FILE>
 //!   gay bundle <game-dir> --out DIR|FILE.zip [--web]
@@ -37,7 +36,7 @@ pub(crate) use desktop::{windowfx, desk, file_dialogs, clipboard, opener, screen
 mod tools;
 pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, profiler, memprof, script};
 pub(crate) use gay_ys_host::frames;
-pub(crate) use gay_formats::{load, load_archive, version, auth, relay, netcode, slots, pack_exports, plugin_manifest, package, yaml_out};
+pub(crate) use gay_formats::{load, load_archive, version, auth, wire, netcode, pack_exports, plugin_manifest, package, yaml_out};
 mod app;
 use gay_core::capabilities;
 use gay_core::game;
@@ -116,10 +115,10 @@ fn main() -> Result<()> {
         return pkg::run(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("serve") {
-        return net::serve(cli_args().skip(2));
+        anyhow::bail!("gay serve is gone: the relay is a gay-server app now (gay-server run examples/server/relay; see docs/multiplayer.md, \"Hosting a relay\")");
     }
     if cli_args().nth(1).as_deref() == Some("token") {
-        return net::token(cli_args().skip(2));
+        return network::token::token(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("host") {
         return host::serve_child(cli_args().skip(2));

@@ -33,13 +33,13 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 serde = "1"
 # Online multiplayer messages are YAML documents (see src/network/net.rs).
 serde_yaml_ng = "0.10"
-# WebSocket transport for online multiplayer (client and `serve` relay).
+# WebSocket transport for online multiplayer (the client).
 # `wss://` relays (TLS) trust both the system's certificates and Mozilla's.
 tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
 # The TLS crypto for `wss://`: ring, which builds without cmake.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-# WebTransport for online multiplayer (the `serve` relay and the desktop
-# client): inputs as QUIC datagrams, so a lost packet stalls nobody.
+# WebTransport for online multiplayer (the desktop
+# client; the relay's side is gay-server's): inputs as QUIC datagrams, so a lost packet stalls nobody.
 # Its default features use ring and can make self-signed certificates.
 wtransport = "0.7"
 # The roots for a relay's real certificate (see wt::roots) and for `http`

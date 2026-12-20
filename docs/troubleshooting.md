@@ -156,9 +156,10 @@ don't draw, and physics games stop with an error).
 
 ## Online play
 
-**Players can't connect to `gay serve`**
+**Players can't connect to the relay**
 
-The relay listens on TCP port 7878 (WebSocket) and, for WebTransport, a UDP port. Check the
+`gay-server run examples/server/relay` listens on 127.0.0.1 unless `--host 0.0.0.0` says
+otherwise. It takes TCP port 7878 (WebSocket) and, for WebTransport, UDP port 7878. Check the
 firewall, and use the relay machine's LAN address in `--net ws://HOST:7878/ROOM`, not
 `localhost`. A browser page served over `https://` can only connect to `wss://` relays; see
 [multiplayer.md](multiplayer.md) and [cloudflare.md](cloudflare.md).

@@ -20,7 +20,7 @@ use gay_render::atlas;
 use gay_render::mesh;
 use gay_render::fonts;
 use gay_formats::auth;
-use gay_formats::relay;
+use gay_formats::wire;
 use gay_formats::version;
 pub use gay_formats::pack_exports;
 use gay_formats::plugin_manifest;
@@ -398,12 +398,12 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             if let Ok(NetMessage(m)) = load::<NetMessage>(t) {
                 // Every machine runs its own input through encode/decode too,
                 // so a decoded message must come back the same.
-                let again = relay::decode(&relay::encode(&m)).map_err(|e| Finding(format!("encode/decode of {m}: {e}")))?;
+                let again = wire::decode(&wire::encode(&m)).map_err(|e| Finding(format!("encode/decode of {m}: {e}")))?;
                 if again != m {
                     return Err(Finding(format!("encode/decode changed {m} into {again}")));
                 }
             }
-            let _ = relay::decode(t);
+            let _ = wire::decode(t);
         }
         InputKind::Token => token(data),
         InputKind::RejoinSeats => {

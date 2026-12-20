@@ -20,11 +20,11 @@ Where things are:
 
 | Path | What |
 |---|---|
-| `crates/gay/` | The desktop engine, the `gay` binary (window, input, audio, effects, relay, CLI) |
+| `crates/gay/` | The desktop engine, the `gay` binary (window, input, audio, effects, online play, CLI) |
 | `crates/gay-core/` | The game core, with no IO of its own (the `Platform`'s): one game's open, tick, requests and reload (`src/game/`), YS, input, scenes, the view tree, `fs` rules, saves, packs, capabilities, sandbox, notify and dialog queues; builds for wasm32 too |
 | `crates/gay/src/app/` | The window and event loop (`gay run`, online play, recording) |
 | `crates/gay/src/render/` | The renderer tests that open a game |
-| `crates/gay/src/network/` | Online play over WebSocket/WebTransport, `gay serve`, rollback (its rules are in gay-formats) |
+| `crates/gay/src/network/` | Online play over WebSocket/WebTransport (the client), rollback, `gay token` (the wire format and netcode are in gay-formats) |
 | `crates/gay/src/packages/` | Packages and plugins: `gay pkg`, packs, sources, the registry, bundles, licences |
 | `crates/gay/src/data/` | The editor's `fs` operations, caches |
 | `crates/gay-desktop/` | What owns an OS handle, behind the core's `Platform` (`os::Desktop`): window looks and cursors, the desk, audio, gamepads, keys, file dialogs, clipboard, notifications, crash reports, system fonts, the keychain, process sources; the cargo features audio/gamepad/clipboard/dialogs/keychain/notify are its |
@@ -35,17 +35,16 @@ Where things are:
 | `crates/gay-ys-front` | The YS front end: YS to Clojure (a port of YAMLScript's compiler) |
 | `crates/gay-ys` | The YS runtime games run on, native and wasm |
 | `crates/gay-ys-host` | The engine-facing side of ysc (values, packing the view) |
-| `crates/gay-formats` | Rules and formats with no I/O: the outside-input parsers (`load*.rs`, each fuzzed), versions, config keys, plugin and package manifests, the wire format, the relay, netcode, sign-in tokens, save slots, YAML out |
+| `crates/gay-formats` | Rules and formats with no I/O: the outside-input parsers (`load*.rs`, each fuzzed), versions, config keys, plugin and package manifests, the wire format, netcode, sign-in tokens, save slots, YAML out |
 | `crates/gay-http` | The `http` effect: request checks, allow-lists, secrets, uploads, limits, answers and the request queue; sending with ureq is its `ureq` feature (the engine, web/engine and gay-server's `fetch` use it) |
 | `crates/gay-render` | The renderer: draw commands (`draw/`) to wgpu (`gpu/`, WGSL in `gpu/shaders/`), meshes and rigs, fonts, atlases, GPU particles, hosted games' input |
 | `crates/gay-physics` | Rigid-body physics (Rapier 2D and 3D), the same code on the desktop and in the browser (web/physics) |
 | `editor/` | The scene editor, itself a GAY Engine game |
 | `sketch/` | The sketch: one main.ys beside its running game (web/sketch.html), also a GAY Engine game |
 | `web/` | The browser engine, editor and REPL pages ([web/README.md](web/README.md)) |
-| `relay/cloudflare` | The relay as a Cloudflare Worker |
 | `examples/games/` | Sample games, which double as tests |
 | `crates/gay-server` | gay-server, which runs YS apps that answer HTTP ([docs/server.md](docs/server.md)) |
-| `examples/server/` | Example gay-server apps, each with its own `test/`; some are deployed as public demos |
+| `examples/server/` | Example gay-server apps, each with its own `test/`; some are deployed as public demos; `relay` is the multiplayer relay |
 | `website/` | The project website, a gay-server app exported as static files |
 | `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `release` |
 | `crates/gay/tests/` | The engine's Rust integration tests (their files are in `tests/`) |

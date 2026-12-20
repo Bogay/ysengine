@@ -68,7 +68,7 @@ pub fn net_env(me: usize, players: usize, start: &Value) -> Value {
     env
 }
 
-/// A hello with what the player says about themselves (`relay::check_meta`;
+/// A hello with what the player says about themselves (`wire::check_meta`;
 /// nothing when it is empty, as before meta).
 pub fn with_meta(mut hello: Value, meta: &serde_json::Map<String, Value>) -> Value {
     if !meta.is_empty() {
@@ -316,7 +316,7 @@ pub fn state_diff(a: &Value, b: &Value, max: usize) -> Vec<String> {
 
 /// Who sits in which seat on each tick. In a room with fixed seats that is
 /// everyone, always. In an open room (#485) players come and go: the relay
-/// says so with a `joined` or `left` for a tick (relay::Room::stamp), which
+/// says so with a `joined` or `left` for a tick (`stamped` in examples/server/relay/main.ys), which
 /// no machine has run yet, so every machine runs that tick with the new
 /// seats. A seat nobody sits in sends no input, and nobody waits for it;
 /// its input in `input.players` is null.

@@ -72,7 +72,6 @@ to list them.
 | `gay shot <dir> --out F.png` | Run headless and save frames |
 | `gay test <dir>` | Run the game's `tests/*.ys` ([docs/testing.md](docs/testing.md)) |
 | `gay bundle <dir> --out F.zip [--web]` | Package a game to share ([docs/sharing.md](docs/sharing.md)) |
-| `gay serve` | Run the multiplayer relay ([docs/multiplayer.md](docs/multiplayer.md)) |
 | `gay lint`, `fmt`, `lsp`, `doc` | Check, format, editor support, HTML reference |
 
 Every command, its options and the dev tools are in [docs/commands.md](docs/commands.md).

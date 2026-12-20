@@ -1,6 +1,6 @@
 # The multiplayer relay as a gay-server app (docs/multiplayer.md, "Hosting a
 # relay"): a room per URL path, as an actor, and the lobby at /_rooms. The
-# limits are the relay's (crates/gay-formats/src/relay.rs had them as consts):
+# limits are the old Rust relay's (`gay serve` had them as consts):
 # a seated player's frames are checked here, in Rust, before main.ys sees them.
 port: 7878
 env:

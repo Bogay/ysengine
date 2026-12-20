@@ -1,6 +1,6 @@
 //! The loader for binary assets: PNG images, fonts and sounds. The other
-//! half of load.rs (see there), behind the `media` feature so the relay
-//! (relay/cloudflare) doesn't need image, font or sound decoders. Sounds need
+//! half of load.rs (see there), behind the `media` feature so gay-server
+//! (and its Workers build) doesn't need image, font or sound decoders. Sounds need
 //! the `audio` feature too; web/engine leaves it off.
 #![allow(clippy::disallowed_methods)]
 

@@ -4,8 +4,8 @@
 //! The WebSocket stays the main connection. It carries `hello`, `welcome`,
 //! `start`, `leave`, `error`, the desync check, and a copy of every input,
 //! so a client or a relay without WebTransport works exactly as before. On
-//! top of that, a relay started with WebTransport (the default for `serve`)
-//! offers it in `welcome`:
+//! top of that, a relay with WebTransport (examples/server/relay run by
+//! `gay-server run`; a Worker has none) offers it in `welcome`:
 //!
 //! ```yaml
 //! type: welcome
@@ -14,7 +14,7 @@
 //! room: pong-1
 //! webtransport:
 //!   port: 7878           # UDP, usually the same number as the WebSocket's TCP port
-//!   hashes: [9f3a...]    # SHA-256 of a self-signed certificate (none with --cert)
+//!   hashes: [9f3a...]    # SHA-256 of a self-signed certificate (none with --tls)
 //!   key: 5c1d...         # proves the session belongs to this seat
 //! ```
 //!
@@ -52,31 +52,25 @@
 //! using the WebSocket. One room can mix both kinds of client.
 
 use crate::net::Event;
-use crate::relay::{decode, encode};
+use crate::wire::{decode, encode};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
-use std::hash::{BuildHasher, Hasher};
+use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
-use wtransport::endpoint::IncomingSession;
 use wtransport::tls::Sha256Digest;
-use wtransport::{ClientConfig, Connection, Endpoint, Identity, ServerConfig};
+use wtransport::{ClientConfig, Connection, Endpoint};
 
 // The datagrams themselves (packing inputs, reading them back) are
 // crates/gay-formats/src/netcode.rs's, which the browser shares.
-pub use crate::netcode::{entries, pack, unpack, DATAGRAM_BYTES, REPEAT};
+pub use crate::netcode::{pack, unpack, DATAGRAM_BYTES, REPEAT};
 
 /// How long opening a session and attaching may take.
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(5);
-/// A self-signed certificate is valid for 14 days (the most browsers take
-/// with `serverCertificateHashes`); the relay makes a new one this often.
-const RENEW_EVERY: Duration = Duration::from_secs(12 * 24 * 3600);
-
 /// The inputs a client sent last, newest first: each datagram repeats them.
 #[derive(Default)]
 pub struct Recent(VecDeque<(u64, Value)>);
@@ -90,344 +84,12 @@ impl Recent {
     }
 }
 
-/// A random key for a seat (OS-seeded SipHash, so no extra dependency).
-fn random_key() -> String {
-    let word = || std::collections::hash_map::RandomState::new().build_hasher().finish();
-    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u64(word());
-    format!("{:016x}{:016x}", word(), h.finish())
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 fn digest(hex: &str) -> Option<Sha256Digest> {
     let bytes: Vec<u8> = (0..hex.len())
         .step_by(2)
         .map(|i| hex.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()))
         .collect::<Option<_>>()?;
     Some(Sha256Digest::new(bytes.try_into().ok()?))
-}
-
-//---------------------------------------------------------------------- relay
-
-/// Seats with a WebTransport offer, by room and player number.
-struct Seat {
-    key: String,
-    /// The seat's WebSocket connection, by the relay's count.
-    ws: u64,
-    conn: Option<Connection>,
-}
-
-type Seats = Arc<Mutex<HashMap<String, HashMap<usize, Seat>>>>;
-
-/// What the relay does with the inputs of a datagram: room, player, their
-/// WebSocket connection, and the inputs (tick and input, newest first).
-type OnInputs = Arc<Mutex<Option<Arc<dyn Fn(&str, usize, u64, &[(u64, Value)]) + Send + Sync>>>>;
-
-/// The relay's WebTransport side, next to its WebSockets (see `net::serve`).
-/// It knows each seat's key, and forwards `inputs` datagrams between the
-/// seats of a room that attached a session.
-#[derive(Clone)]
-pub struct WtRelay {
-    seats: Seats,
-    on_inputs: OnInputs,
-    /// The UDP port, as offered in `welcome`.
-    port: u16,
-    /// The self-signed certificate's hash (empty with a real certificate).
-    hashes: Arc<Mutex<Vec<String>>>,
-    /// Listening on IPv6 and IPv4 together.
-    dual: bool,
-    /// Test lag on forwarded datagrams (`serve --lag`; off by default).
-    lag: Lag,
-}
-
-type Lag = Arc<Mutex<crate::relay::Lag>>;
-
-/// Where the relay's certificate comes from.
-pub enum Cert {
-    /// Make a self-signed one (and a new one every 12 days); clients trust
-    /// it by its hash, which `welcome` carries.
-    SelfSigned,
-    /// PEM files, for a certificate clients trust by its name.
-    Files(String, String),
-}
-
-impl WtRelay {
-    /// Listen for WebTransport on UDP `host:port`. Returns once the socket is
-    /// bound; the sessions run on a thread of their own.
-    pub fn start(host: &str, port: u16, cert: Cert) -> Result<WtRelay> {
-        let (ready_tx, ready) = std::sync::mpsc::channel::<Result<WtRelay>>();
-        let host = host.to_string();
-        std::thread::Builder::new().name("webtransport".into()).spawn(move || {
-            let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-                Ok(rt) => rt,
-                Err(e) => {
-                    let _ = ready_tx.send(Err(e.into()));
-                    return;
-                }
-            };
-            rt.block_on(async move {
-                let (endpoint, relay) = match listen(&host, port, &cert).await {
-                    Ok(v) => v,
-                    Err(e) => {
-                        let _ = ready_tx.send(Err(e));
-                        return;
-                    }
-                };
-                let _ = ready_tx.send(Ok(relay.clone()));
-                let mut renew = tokio::time::interval(RENEW_EVERY);
-                renew.tick().await;
-                loop {
-                    tokio::select! {
-                        incoming = endpoint.accept() => {
-                            let (seats, on_inputs, lag) = (relay.seats.clone(), relay.on_inputs.clone(), *relay.lag.lock().unwrap());
-                            tokio::spawn(async move {
-                                if let Err(e) = session(incoming, seats, on_inputs, lag).await {
-                                    eprintln!("[relay] WebTransport: {e:#}");
-                                }
-                            });
-                        }
-                        _ = renew.tick(), if matches!(cert, Cert::SelfSigned) => {
-                            match self_signed(&host).and_then(|id| Ok((server_config(&host, relay.port, id.clone_identity(), relay.dual)?, id))) {
-                                Ok((config, id)) => match endpoint.reload_config(config, false) {
-                                    Ok(()) => *relay.hashes.lock().unwrap() = vec![hex(id.certificate_chain().as_slice()[0].hash().as_ref())],
-                                    Err(e) => eprintln!("[relay] could not renew the certificate: {e}"),
-                                },
-                                Err(e) => eprintln!("[relay] could not renew the certificate: {e:#}"),
-                            }
-                        }
-                    }
-                }
-            });
-        })?;
-        ready.recv().context("the WebTransport thread stopped")?
-    }
-
-    /// The UDP port sessions open on.
-    pub fn port(&self) -> u16 {
-        self.port
-    }
-
-    /// Hold each forwarded datagram for `lag` (each on its own, so jitter
-    /// may reorder them, as on a real network).
-    pub fn set_lag(&self, lag: crate::relay::Lag) {
-        *self.lag.lock().unwrap() = lag;
-    }
-
-    /// Hand the inputs of every datagram to `f` too (the relay passes them
-    /// on over the WebSockets when they came by datagram first).
-    pub fn on_inputs(&self, f: impl Fn(&str, usize, u64, &[(u64, Value)]) + Send + Sync + 'static) {
-        *self.on_inputs.lock().unwrap() = Some(Arc::new(f));
-    }
-
-    /// A player sat down (over WebSocket connection `ws`): the
-    /// `webtransport` offer for their `welcome`.
-    pub fn seat(&self, room: &str, me: usize, ws: u64) -> Value {
-        let key = random_key();
-        let mut seats = self.seats.lock().unwrap();
-        let old = seats.entry(room.into()).or_default().insert(me, Seat { key: key.clone(), ws, conn: None });
-        if let Some(Seat { conn: Some(c), .. }) = old {
-            c.close(0u32.into(), b"seat taken");
-        }
-        let hashes = self.hashes.lock().unwrap().clone();
-        let mut offer = json!({"port": self.port, "key": key});
-        if !hashes.is_empty() {
-            offer["hashes"] = json!(hashes);
-        }
-        offer
-    }
-
-    /// A player left: close their session, if they had one.
-    pub fn unseat(&self, room: &str, me: usize) {
-        let mut seats = self.seats.lock().unwrap();
-        if let Some(r) = seats.get_mut(room) {
-            if let Some(Seat { conn: Some(c), .. }) = r.remove(&me) {
-                c.close(0u32.into(), b"left");
-            }
-            if r.is_empty() {
-                seats.remove(room);
-            }
-        }
-    }
-
-    /// The same relay, offering another port (for tests: one nobody answers on).
-    #[cfg(test)]
-    pub fn offering(&self, port: u16) -> WtRelay {
-        WtRelay { port, ..self.clone() }
-    }
-
-    /// How many seats of a room have a session (for tests).
-    #[cfg(test)]
-    pub fn attached(&self, room: &str) -> usize {
-        let seats = self.seats.lock().unwrap();
-        seats.get(room).map_or(0, |r| r.values().filter(|s| s.conn.is_some()).count())
-    }
-}
-
-fn self_signed(host: &str) -> Result<Identity> {
-    let mut names = vec!["localhost".to_string(), "127.0.0.1".into(), "::1".into()];
-    if !host.is_empty() && host != "0.0.0.0" && host != "::" {
-        names.push(host.into());
-    }
-    // Valid from an hour ago, so a client whose clock is a little behind
-    // still takes it; 14 days in all, the most browsers allow.
-    let now = time::OffsetDateTime::now_utc();
-    Identity::self_signed_builder()
-        .subject_alt_names(&names)
-        .validity_period(now - time::Duration::hours(1), now + time::Duration::days(14) - time::Duration::hours(1))
-        .build()
-        .context("making a self-signed certificate")
-}
-
-/// `dual`: listen on IPv6 and IPv4 together (for host 0.0.0.0, as browsers
-/// may reach `localhost` on ::1).
-fn server_config(host: &str, port: u16, identity: Identity, dual: bool) -> Result<ServerConfig> {
-    let builder = ServerConfig::builder();
-    let builder = if dual {
-        builder.with_bind_default(port)
-    } else {
-        let ip: IpAddr = host.parse().with_context(|| format!("{host} is not an IP address"))?;
-        builder.with_bind_address(SocketAddr::new(ip, port))
-    };
-    Ok(builder
-        .with_identity(identity)
-        .keep_alive_interval(Some(Duration::from_secs(5)))
-        .max_idle_timeout(Some(Duration::from_secs(60)))?
-        .build())
-}
-
-async fn listen(host: &str, port: u16, cert: &Cert) -> Result<(Endpoint<wtransport::endpoint::endpoint_side::Server>, WtRelay)> {
-    let identity = match cert {
-        Cert::SelfSigned => self_signed(host)?,
-        Cert::Files(c, k) => Identity::load_pemfiles(c, k).await.with_context(|| format!("loading {c} and {k}"))?,
-    };
-    let hashes = match cert {
-        Cert::SelfSigned => vec![hex(identity.certificate_chain().as_slice()[0].hash().as_ref())],
-        Cert::Files(..) => vec![],
-    };
-    // On 0.0.0.0, take IPv6 too where the machine has it.
-    let wildcard = host == "0.0.0.0" || host == "::";
-    let dual = match wildcard {
-        true => Endpoint::server(server_config(host, port, identity.clone_identity(), true)?).ok(),
-        false => None,
-    };
-    let endpoint = match dual {
-        Some(e) => e,
-        None => Endpoint::server(server_config(host, port, identity, false)?)
-            .with_context(|| format!("listening on UDP {host}:{port}"))?,
-    };
-    let dual = wildcard && endpoint.local_addr()?.is_ipv6();
-    let port = endpoint.local_addr()?.port();
-    Ok((endpoint, WtRelay { seats: Arc::default(), on_inputs: Arc::default(), port, hashes: Arc::new(Mutex::new(hashes)), dual, lag: Arc::default() }))
-}
-
-/// One WebTransport session: check its `attach`, then forward its datagrams
-/// to the room's other sessions.
-async fn session(incoming: IncomingSession, seats: Seats, on_inputs: OnInputs, lag: crate::relay::Lag) -> Result<()> {
-    let request = incoming.await?;
-    let conn = request.accept().await?;
-    let (room, me) = match tokio::time::timeout(ATTACH_TIMEOUT, attach_seat(&conn, &seats)).await {
-        Ok(Ok(seat)) => seat,
-        Ok(Err(e)) => {
-            conn.close(1u32.into(), e.to_string().as_bytes());
-            return Ok(());
-        }
-        Err(_) => {
-            conn.close(1u32.into(), b"attach first");
-            return Ok(());
-        }
-    };
-    let id = conn.stable_id();
-    let mut jitter = (!lag.is_off()).then(|| lag.rng(id as u64 ^ 0x5741_4954));
-    let mut rate = crate::relay::Rate::default();
-    loop {
-        let datagram = match conn.receive_datagram().await {
-            Ok(d) => d,
-            Err(_) => break,
-        };
-        // The same flood limit as the WebSocket's (datagrams are small).
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-        if !rate.allow(now, datagram.len()) {
-            eprintln!("[relay] WebTransport: room {room}: player {} sent too many datagrams", me + 1);
-            conn.close(1u32.into(), b"too many datagrams");
-            break;
-        }
-        let Some(msg) = std::str::from_utf8(&datagram).ok().and_then(|t| decode(t).ok()) else { continue };
-        if msg.get("type").and_then(Value::as_str) != Some("inputs") {
-            continue;
-        }
-        let inputs = entries(&msg);
-        let ws = {
-            let seats = seats.lock().unwrap();
-            let Some(r) = seats.get(&room) else { break };
-            // Only while this session still holds the seat.
-            let Some(seat) = r.get(&me).filter(|s| s.conn.as_ref().is_some_and(|c| c.stable_id() == id)) else { break };
-            let others: Vec<&Connection> = r.iter().filter(|&(&p, _)| p != me).filter_map(|(_, s)| s.conn.as_ref()).collect();
-            let max = others.iter().filter_map(|c| c.max_datagram_size()).min().unwrap_or(DATAGRAM_BYTES);
-            if let Some(out) = pack(&inputs, Some(me), max) {
-                match &mut jitter {
-                    Some(rng) => {
-                        let (wait, others) = (rng.delay(), others.into_iter().cloned().collect::<Vec<Connection>>());
-                        tokio::spawn(async move {
-                            tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
-                            for c in others {
-                                let _ = c.send_datagram(out.as_bytes());
-                            }
-                        });
-                    }
-                    None => {
-                        for c in others {
-                            let _ = c.send_datagram(out.as_bytes());
-                        }
-                    }
-                }
-            }
-            seat.ws
-        };
-        // Not under the seats' lock: the relay takes its rooms' lock first.
-        let f = on_inputs.lock().unwrap().clone();
-        if let Some(f) = f {
-            f(&room, me, ws, &inputs);
-        }
-    }
-    Ok(())
-}
-
-/// Read the session's `attach` and give it its seat.
-async fn attach_seat(conn: &Connection, seats: &Seats) -> Result<(String, usize)> {
-    let (mut send, mut recv) = conn.accept_bi().await?;
-    let mut text = Vec::new();
-    let mut buf = [0u8; 1024];
-    while let Some(n) = recv.read(&mut buf).await? {
-        text.extend_from_slice(&buf[..n]);
-        if text.len() > 4096 {
-            bail!("attach is too long");
-        }
-    }
-    let msg = decode(std::str::from_utf8(&text)?)?;
-    let s = |k: &str| msg.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let me = msg.get("player").and_then(Value::as_u64).unwrap_or(u64::MAX) as usize;
-    let room = s("room");
-    let answer = {
-        let mut seats = seats.lock().unwrap();
-        match seats.get_mut(&room).and_then(|r| r.get_mut(&me)) {
-            Some(seat) if s("type") == "attach" && !seat.key.is_empty() && seat.key == s("key") => {
-                if let Some(old) = seat.conn.replace(conn.clone()) {
-                    old.close(0u32.into(), b"attached again");
-                }
-                json!({"type": "attached"})
-            }
-            _ => crate::relay::error("no such seat, or the wrong key"),
-        }
-    };
-    send.write_all(encode(&answer).as_bytes()).await?;
-    send.finish().await?;
-    if answer["type"] != "attached" {
-        bail!("refused an attach for room {room:?}");
-    }
-    Ok((room, me))
 }
 
 //--------------------------------------------------------------------- client
@@ -526,7 +188,7 @@ impl WtClient {
     }
 }
 
-/// The certificates a relay's own certificate (`serve --cert`) may chain
+/// The certificates a relay's own certificate (`gay-server run --tls`) may chain
 /// to: the system's (SSL_CERT_FILE and SSL_CERT_DIR count, as for `wss://`)
 /// and the Mozilla roots. Loaded here rather than with wtransport's
 /// `with_native_certs`, which ignores those variables by unsetting them for
@@ -592,7 +254,7 @@ mod tests {
                 continue;
             }
             for _ in 0..copies {
-                let relayed = pack(&entries(&decode(&d).unwrap()), Some(0), DATAGRAM_BYTES).unwrap();
+                let relayed = pack(&crate::netcode::entries(&decode(&d).unwrap()), Some(0), DATAGRAM_BYTES).unwrap();
                 for m in unpack(&decode(&relayed).unwrap()) {
                     them.receive(0, m["tick"].as_u64().unwrap(), m["input"].clone());
                 }
@@ -629,7 +291,7 @@ mod tests {
         let entries: Vec<(u64, Value)> = (0..8).rev().map(|t| (t, big(t))).collect();
         let d = pack(&entries, Some(1), 1150).unwrap();
         assert!(d.len() <= 1150);
-        let got = super::entries(&decode(&d).unwrap());
+        let got = crate::netcode::entries(&decode(&d).unwrap());
         assert!((2..8).contains(&got.len()), "{} inputs fit", got.len());
         assert_eq!(got[0], (7, big(7)), "the newest input goes first");
         // One that never fits goes over the WebSocket only.
@@ -640,15 +302,12 @@ mod tests {
             "wheel": 0, "wheel-x": 0}, "text": "", "pads": []});
         let entries: Vec<(u64, Value)> = (100..108).rev().map(|t| (t, pong.clone())).collect();
         let d = pack(&entries, Some(15), 1150).unwrap();
-        assert_eq!(super::entries(&decode(&d).unwrap()).len(), REPEAT, "{} bytes", d.len());
+        assert_eq!(crate::netcode::entries(&decode(&d).unwrap()).len(), REPEAT, "{} bytes", d.len());
     }
 
     #[test]
-    fn keys_and_digests() {
-        let (a, b) = (random_key(), random_key());
-        assert_eq!(a.len(), 32);
-        assert_ne!(a, b);
-        let h = hex(&[0xab; 32]);
+    fn digests() {
+        let h = "ab".repeat(32);
         assert_eq!(digest(&h).unwrap().as_ref(), &[0xab; 32]);
         assert!(digest("abc").is_none());
     }

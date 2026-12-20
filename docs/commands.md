@@ -13,8 +13,7 @@ browser, and what happens when a game fails. The game API itself is in [game-api
 | `gay run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](multiplayer.md#the-lobby). |
 | `gay run <dir> --server NAME=URL` | Point one of the game's [servers](prelude/http.md#servers) (config `servers`) at another address, such as a deployed copy: `env.servers` has it, and `http` may reach it. Repeat for more. Any command that opens a game takes it. In the browser: `?server.NAME=URL`. |
 | `gay run <dir> --sandboxed [--allow all,net,notify,open,secrets,http-local,http=HOST]` | Run a game someone else made (a [game package](sharing.md#game-packages) a launcher downloaded) with nothing it wasn't given: no sources, a read-only folder, its saves and `user://` files in a folder of its own, `http` only to the `http=` hosts and never to this machine or its network, and `open`, `notify`, the OS keychain and online play only when allowed. See [Sandboxed runs](sharing.md#sandboxed-runs). |
-| `gay serve [--port 7878] [--host ADDR] [--token T] [--jwt-key KEY] [--rejoin-timeout 30] [--wt-port N] [--cert PEM --key PEM] [--no-wt] [--stats S] [--max-rooms 1000] [--max-connections 1024] [--max-per-ip 32] [--lag MS --jitter MS]` | Run the relay that online players connect to (WebSocket on TCP, WebTransport on UDP). It listens on every interface; with no `--token` or `--jwt-key` it warns that anyone who can reach it can join (`--host 127.0.0.1` for this machine only). `--jwt-key` turns on [player accounts](multiplayer.md#player-accounts). `--rejoin-timeout` is how long a dropped player's seat is held. `--stats S` prints its rooms, seats and input-log size every S seconds. The `--max-*` options cap what it takes on at once ([limits](multiplayer.md#hosting-a-relay)). `--lag` and `--jitter` delay what it sends, to [test on a slow network](multiplayer.md#testing-on-a-slow-network). |
-| `gay token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. |
+| `gay token keygen \| new --id ID --name NAME --key KEY \| check TOKEN` | Make signing keys and login tokens for a relay with accounts. The relay itself is a gay-server app: `gay-server run examples/server/relay` ([hosting a relay](multiplayer.md#hosting-a-relay)). |
 | `gay edit <dir> [--editor DIR] [--cmd CMDS\|-]` | Open the [scene editor](editor.md) on the game in `<dir>`. `--editor` runs the editor game from DIR instead of the built-in one (to work on the editor itself). `--cmd CMDS` (or `--cmd -` for stdin) runs [editor commands](editor.md#commands-for-agents-and-scripts) without a window, for agents and scripts. |
 | `gay vfx-strip <dir> <system> --out F.png [--times 0,0.5,1] [--seed N] [--with JSON] [--burst N]` | Headless: a contact sheet of a [particle file](prelude/particle-file.md#contact-sheets) at several ages, each cell with its age and live particle count. |
 | `gay replay <dir> <FILE>` | Play back a recording in a window. |
@@ -59,7 +58,7 @@ to that state, and in `replay` the inputs after it are played again. Save slots 
 ## Online multiplayer
 
 ```bash
-gay serve                                         # the relay, on port 7878
+gay-server run examples/server/relay              # the relay, on port 7878
 gay run examples/games/pong --net ws://localhost:7878/pong # on each player's machine
 # or in a browser: web/play.html?net=ws://localhost:7878/pong#pong
 gay run examples/games/pong --relay ws://localhost:7878     # or pick a room in the lobby

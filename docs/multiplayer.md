@@ -1,7 +1,7 @@
 # Online multiplayer
 
 ```bash
-gay serve                                            # a relay, on port 7878
+gay-server run examples/server/relay                 # a relay, on port 7878
 gay run examples/games/pong --net ws://localhost:7878/pong    # player 1
 gay run examples/games/pong --net ws://localhost:7878/pong    # player 2, on any machine
 ```
@@ -82,7 +82,7 @@ In lockstep nothing is ever rolled back, so each tick runs exactly once, and
 everyone plays at the pace of the slowest machine. A real-time game on ysc can
 opt into [rollback](#rollback) instead.
 
-The relay (`gay serve`) pairs players into rooms and forwards inputs. It
+The relay (`examples/server/relay`, a [gay-server](server.md) app) pairs players into rooms and forwards inputs. It
 never runs the game, so one small relay serves any number of games and rooms.
 
 | | |
@@ -168,7 +168,7 @@ as lockstep does. `--delay` and the lobby's `delay` still choose another delay.
   lockstep as an example of the default; `--netcode rollback` plays it by
   rollback too.
 
-Under `serve --lag 80 --jitter 30`, pong between two desktops runs at about 58
+Under a relay lag of 80 ± 30 ms (`--lag 80 --jitter 30`), pong between two desktops runs at about 58
 ticks a second by rollback (lockstep: about 44) and tumble stays in sync with its
 physics world past tick 3,000, rolling back a few times a second while both
 players press keys. In game tests, `test-net-guess(opts)` builds the guess
@@ -271,8 +271,8 @@ A dropped Wi-Fi connection, a crashed engine or a closed browser tab no longer
 ends the match:
 
 1. **The relay holds the seat.** When a player of a started game disconnects,
-   the relay keeps their seat for 30 seconds (`serve --rejoin-timeout S`, or
-   `REJOIN_TIMEOUT` on Cloudflare; 0 turns rejoining off) and tells the others
+   the relay keeps their seat for 30 seconds (`REJOIN_TIMEOUT` seconds in its
+   environment; 0 turns rejoining off) and tells the others
    `away`. Their games wait, as for a late input, and say "waiting for player 2
    to come back". If the player is not back in time, the others hear `leave`
    and the game ends as before.
@@ -302,9 +302,10 @@ The log costs the relay memory (about 150 bytes an input, so roughly 1 MB a
 minute for two players at 60 ticks a second), and replaying costs the returning
 player time (a YS tick is a few milliseconds, so ten minutes of play takes a
 minute or two to replay). Past 64 MiB the relay drops a room's log, and from
-then on a disconnect ends that game as before. `gay serve` also caps the
+then on a disconnect ends that game as before. A native relay also caps the
 logs of all its rooms together at 512 MiB: past that, a room that would grow its
-log drops it instead. (A Cloudflare room keeps its log in its own storage.)
+log drops it instead. (A Cloudflare room keeps its log in its own storage.) Both
+numbers are app.yaml `limits` (`log-mb`, `logs-mb`).
 
 A player reconnecting mid-game to a relay that no longer has the game (it
 restarted, losing its rooms) is told "has no game to go back to" rather than
@@ -314,7 +315,7 @@ On a relay with [player accounts](#player-accounts), the account a seat was
 played with also takes it back, without the secret: logging in with the same
 account (`?login=` or `GAY_LOGIN`) on another machine or browser works too. The
 secret stays as the way back on relays without accounts. Both checks are in
-`Seat::claimed_by` (`crates/gay-formats/src/relay.rs`).
+`claims?` (`examples/server/relay/main.ys`).
 
 ### Recording, replays and tests
 
@@ -335,7 +336,7 @@ state hashes past tick 5,000.
 | `tumble` (2D: a character, joints, rays, areas, crates from both players) | in sync | in sync | in sync |
 | `dominoes` (3D: balls thrown along the camera ray) | in sync | in sync | in sync |
 
-By rollback, through `serve --lag 80 --jitter 30` (`scripts/net-physics.sh --netcode
+By rollback, through a relay lag of 80 ± 30 ms (`scripts/net-physics.sh --netcode
 rollback --lag 80 --jitter 30`), every match stayed in sync past tick 5,000 (pong past
 3,000), with rollbacks on both sides:
 
@@ -359,8 +360,7 @@ which is what makes those differ. Run it yourself with
 
 ### Testing on a slow network
 
-`gay serve --lag MS --jitter MS`, or the same options on the YS relay
-(`gay-server run examples/server/relay --lag MS --jitter MS`), make a local relay act like a slow one: everything
+`gay-server run examples/server/relay --lag MS --jitter MS` makes a local relay act like a slow one: everything
 it sends a player waits `MS` milliseconds, give or take up to the jitter
 (`--lag-seed N` repeats the same delays). WebSocket messages keep their order, as
 on a real connection, so a message with a short delay waits for the one before
@@ -370,7 +370,7 @@ between two players grows by about twice it. It is off by default and is a test
 option only.
 
 ```bash
-gay serve --host 127.0.0.1 --lag 100 --jitter 30
+gay-server run examples/server/relay --lag 100 --jitter 30
 gay run examples/games/pong --net ws://127.0.0.1:7878/pong   # twice
 # or the same, scripted, with the desync check on both machines:
 node web/net-physics.e2e.mjs --game pong --peers dd --lag 100 --jitter 30 --ticks 1200
@@ -378,8 +378,7 @@ node web/net-physics.e2e.mjs --game pong --peers dd --lag 100 --jitter 30 --tick
 
 Lockstep stays in sync under lag; it just plays slower, since every tick waits
 for the others' input (pong through 100 ± 30 ms runs at about 35 ticks a
-second instead of 60). The Cloudflare Worker takes the same setting as
-variables under `wrangler dev`; see [Trying it locally](cloudflare.md#trying-it-locally).
+second instead of 60). The lag is a native option only; a Worker has none.
 
 While online, F2 (pause and time travel) is off, since rewinding one machine would
 put it out of step. F1 still shows the overlay. Hot reload still works, but only
@@ -401,7 +400,7 @@ defn config()::
 ```
 
 ```bash
-gay serve
+gay-server run examples/server/relay
 gay run examples/games/campfire --net ws://localhost:7878/fire --name Ann
 gay run examples/games/campfire --net ws://localhost:7878/fire --name Bob   # any time later
 # or in a browser: web/play.html?net=ws://localhost:7878/fire&name=Cy#campfire
@@ -464,8 +463,8 @@ run it:
 
 `web/open-seats.e2e.mjs` checks it with a desktop and browsers: Ann plays alone,
 Bob drops in from a page and matches her state hash, leaves, and Cy takes his seat
-on a later tick and matches again. It passes on `gay serve` and on the
-Worker under `wrangler dev`.
+on a later tick and matches again. It runs against the relay on gay-server
+(web/relay.mjs starts it).
 
 ## Spectators
 
@@ -576,7 +575,7 @@ players: 2
 room: pong-1
 webtransport:          # only from a relay with WebTransport (see below)
   port: 7878           # its UDP port
-  hashes: [9f3a...]    # SHA-256 of its self-signed certificate (none with --cert)
+  hashes: [9f3a...]    # SHA-256 of its self-signed certificate (none with --tls)
   key: 5c1d...         # proves a WebTransport session belongs to this seat
 rejoin: 9f2c...        # the secret that takes this seat back after a disconnect
 account: {id: test:ann, name: Ann}   # with accounts: who the relay says you are
@@ -709,75 +708,75 @@ whether the players are on the desktop or in a browser.
 
 ## Hosting a relay
 
-`gay serve` listens on every interface (`--host 0.0.0.0`, the default), so
-players on other machines can connect with `ws://<relay's address>:7878/<room>`.
-Without `--token` or `--jwt-key`, anyone who can reach that port can join any room,
-and `serve` prints a warning saying so. That is fine on a LAN you trust. On a
-network you don't, add a token (below), or use `--host 127.0.0.1` to accept only
-players on the same machine (handy for testing).
+The relay is a [gay-server](server.md) app, `examples/server/relay`: the lobby is one
+actor, each room another, and its rules (seating, rejoining, open seats, spectators,
+tokens, accounts) are YS in its `main.ys`. Rust reads and checks the messages
+(app.yaml `messages:` and `limits`) before the YS sees them.
 
-- **Tokens.** `serve --token T` (or the `GAY_RELAY_TOKEN` environment variable)
-  only seats players who send that token: `ws://host:7878/room?token=T`. This is
-  a shared password for a private relay, not user accounts; for those, see
-  [Player accounts](#player-accounts). A relay can use both.
-- **WebTransport** is on by default (see below); `--no-wt` turns it off.
-- **Limits.** So one bad client can't use up the relay's threads or memory, it
-  caps what it takes on. No normal game comes near any of them.
+```bash
+gay-server run examples/server/relay                  # ws://127.0.0.1:7878, this machine only
+gay-server run examples/server/relay --host 0.0.0.0   # every interface: players on other machines
+gay-server build examples/server/relay                # one file to copy to a server
+gay-server build examples/server/relay --target workers   # a Cloudflare Worker (cloudflare.md)
+```
+
+It listens on 127.0.0.1 unless `--host` (or app.yaml `host`) says otherwise. With
+`--host 0.0.0.0`, players on other machines connect with
+`ws://<relay's address>:7878/<room>`, and anyone who can reach that port can join any
+room, unless it takes a token or accounts. That is fine on a LAN you trust; on a network
+you don't, add a token.
+
+- **Settings** are environment variables (app.yaml `env:`): `RELAY_TOKEN`, `JWT_KEY`
+  (with `JWT_ISSUER` and `JWT_AUDIENCE`, see [Player accounts](#player-accounts)) and
+  `REJOIN_TIMEOUT` (seconds, 30 by default).
+- **Tokens.** With `RELAY_TOKEN=T`, it only seats players who send that token:
+  `ws://host:7878/room?token=T`. This is a shared password for a private relay, not user
+  accounts; for those, see [Player accounts](#player-accounts). A relay can use both.
+- **WebTransport** is on for fixed rooms, on the same port number over UDP (see below).
+- **Limits.** So one bad client can't use up the relay's memory, it caps what it takes
+  on. No normal game comes near any of them. They are app.yaml `limits` (see
+  [server.md](server.md)), checked in Rust before the YS sees a message:
 
   | | |
   |---|---|
-  | rooms at once | 1000 (`--max-rooms N`); a new room past it is refused with "this relay is full", joining an existing one still works |
-  | connections at once | 1024 (`--max-connections N`), 32 from one IP address (`--max-per-ip N`); past either, a new connection gets HTTP 503 or 429 and no WebSocket |
-  | message size | 1 MiB (a desync check's `state`, the biggest message, is at most 512 KiB) |
-  | messages from one connection | about 1200 a second and 4 MiB a second on average, with bursts of 2400 messages or 2 MiB; WebTransport datagrams the same |
+  | rooms at once | 1000; a new room past it is refused, joining an existing one still works |
+  | sockets | 64 a room (16 seats, 32 spectators and some still saying hello), 1024 on the lobby, 32 from one IP address |
+  | message size | 1 MiB (a desync check's `state`, the biggest message, is at most 512 KiB); 64 KiB on the lobby |
+  | messages from one connection | about 1200 a second and 4 MiB a second on average, with bursts of 2400 messages or 2 MiB |
   | room names, game titles | 200 bytes |
-  | WebSocket handshake | 10 s; a player the relay can't send to for 10 s is dropped |
+  | input logs | 64 MiB a room, 512 MiB together |
 
-  `0` turns a `--max-*` limit off (behind a proxy every player shares the
-  proxy's address, so `--max-per-ip 0` there). A client over the size or
-  message limit gets an `error` saying which and is disconnected (in a started
-  game, as a player who dropped out). The numbers are in `crates/gay-formats/src/relay.rs`.
-- **Pages served over HTTPS** can only open `wss://` sockets. Put the relay behind a
-  TLS proxy (Caddy, nginx, a Cloudflare tunnel) and use `wss://host/room`. The
-  desktop engine speaks `wss://` too; it checks the relay's certificate against
-  the system's store and Mozilla's roots (`SSL_CERT_FILE` adds a CA for testing).
-- **Cloudflare.** `relay/cloudflare` is the same relay as a Cloudflare Worker,
-  one Durable Object per room, and Cloudflare Pages can host the `bundle --web`
+  A client over the size or message limit is disconnected (in a started game, as a
+  player who dropped out); a message the schema refuses gets an `error` in the schema's
+  words.
+- **Pages served over HTTPS** can only open `wss://` sockets. Give the relay a certificate
+  (`--tls CERT KEY`) or put it behind a TLS proxy (Caddy, nginx, a Cloudflare tunnel) and
+  use `wss://host/room`. The desktop engine speaks `wss://` too; it checks the relay's
+  certificate against the system's store and Mozilla's roots (`SSL_CERT_FILE` adds a CA
+  for testing).
+- **Cloudflare.** `gay-server build --target workers` makes the same relay a Cloudflare
+  Worker, one Durable Object per room, and Cloudflare Pages can host the `bundle --web`
   export. See [Hosting online games on Cloudflare](cloudflare.md).
-- **The relay as a gay-server app.** `examples/server/relay` is the same relay written in YS
-  on gay-server's actors: the lobby is one actor, each room another, and the seating,
-  rejoin, open seats, spectators, tokens and accounts are YS in its main.ys
-  (`gay-server run examples/server/relay`, port 7878, or `gay-server build --target workers`
-  for Cloudflare). Its settings are `env:` values: `RELAY_TOKEN`, `JWT_KEY` (with
-  `JWT_ISSUER`, `JWT_AUDIENCE`) and `REJOIN_TIMEOUT` (seconds, 30 by default); its limits
-  are in its app.yaml. `tests/server/relay.e2e.mjs` checks it on gay-server and as a Worker, the engine's relay
-  checks pass against it (`GAY_RELAY_URL=ws://127.0.0.1:7878 cargo test -- --ignored external_relay`,
-  with `external_relay_webtransport` and, given `GAY_JWT_KEY`, `external_relay_accounts`; the
-  relay-conformance step of `cargo xtask check` runs them), and the browser e2e tests
-  (`web/open-seats.e2e.mjs`, `web/watch.e2e.mjs`, `web/lobby.e2e.mjs`, `web/net-physics.e2e.mjs`)
-  and `scripts/soak.py` start it rather than `gay serve` (web/relay.mjs). It offers WebTransport to fixed rooms as `serve` does
-  (gay-server's `webtransport`, on the same port number over UDP). Its rooms' logs stop at 64 MiB each and 512 MiB together
-  (app.yaml `limits`), and `--lag` works as for `serve`. A message the app.yaml schema refuses gets
-  the schema's wording in its `error`. It is to replace `gay serve` and `relay/cloudflare`.
-- **Both relays share their rules** (`crates/gay-formats/src/relay.rs`: seating, refusals, what is
-  forwarded). `cargo test` checks `serve` against them, and the same checks run
-  against any other relay with
-  `GAY_RELAY_URL=ws://host:port cargo test -- --ignored external_relay`.
+- **Testing a relay.** `GAY_RELAY_URL=ws://host:port cargo test -- --ignored external_relay`
+  runs the engine's protocol checks against any relay (`external_relay_webtransport` and,
+  given `GAY_JWT_KEY`, `external_relay_accounts` too); the relay-conformance step of
+  `cargo xtask check` runs them against `gay-server run examples/server/relay`.
+  `tests/server/relay.e2e.mjs` checks it on gay-server and as a Worker, and the browser
+  e2e tests (`web/open-seats.e2e.mjs`, `web/watch.e2e.mjs`, `web/lobby.e2e.mjs`,
+  `web/net-physics.e2e.mjs`) and `scripts/soak.py` start it (web/relay.mjs).
 
 ## WebTransport
 
 WebSockets run on TCP, so when one packet is lost, everything behind it waits
 until it is resent. In lockstep that is every player freezing for a moment,
-which shows on Wi-Fi and phone networks. So `gay serve` also speaks
+which shows on Wi-Fi and phone networks. So the relay also speaks
 WebTransport (HTTP/3 over QUIC, on UDP), and sends inputs as datagrams that
 nobody waits for: each one repeats the last few inputs, so a lost datagram
 is covered by the next.
 
 ```bash
-gay serve                     # WebSocket on TCP 7878, WebTransport on UDP 7878
-gay serve --wt-port 4433      # WebTransport on another UDP port
-gay serve --cert cert.pem --key key.pem   # with a real certificate
-gay serve --no-wt             # WebSocket only
+gay-server run examples/server/relay   # WebSocket on TCP 7878, WebTransport on UDP 7878
+gay-server run examples/server/relay --tls cert.pem key.pem   # with a real certificate
 ```
 
 Players change nothing: they still connect with `ws://host:7878/room` (or
@@ -797,7 +796,7 @@ datagrams`.
 - **Fallback.** A client that can't open WebTransport in 5 seconds (UDP
   blocked by a firewall, a browser without it) just goes on over the
   WebSocket, and so does every client of a relay that offers none (the
-  Cloudflare relay, a relay from before this, `--no-wt`). One room can mix
+  relay as a Cloudflare Worker, an open-seat room). One room can mix
   both kinds of player. `GAY_NO_WEBTRANSPORT=1` (desktop) or `&wt=0` (browser
   page) turns it off on one client, to compare.
 - **Certificates.** WebTransport always uses TLS. By default the relay makes a
@@ -805,15 +804,15 @@ datagrams`.
   trust exactly that certificate (browsers do this with
   `serverCertificateHashes`), so local and LAN games need no setup. Browsers
   take such a certificate for at most 14 days, so the relay makes a new one
-  every 12 days; games already running keep theirs. With `--cert` and `--key`
+  every 12 days; games already running keep theirs. With `--tls CERT KEY`
   (PEM files, such as Let's Encrypt's `fullchain.pem` and `privkey.pem`),
   clients check the certificate against the relay's host name instead, so
   players must connect by that name.
-- **Ports.** Open the UDP port (7878, or `--wt-port`) as well as the TCP one.
+- **Ports.** Open the UDP port (7878, or app.yaml `webtransport: {port: N}`) as well as the TCP one.
   Clients reach WebTransport at the host of the relay URL they were given, so
   a relay behind a TLS proxy for `wss://` needs that UDP port forwarded to the
-  relay on the proxy's host. The relay listens on IPv6 too, where the
-  machine has it.
+  relay on the proxy's host. With `--host 0.0.0.0` the relay listens on IPv6 too,
+  where the machine has it.
 - **Recordings and `replay`** are the same whichever way the inputs came:
   they hold the merged inputs, which are identical either way.
 
@@ -847,7 +846,7 @@ grep '^ed25519:' keys.txt > relay.key
 grep '^ed25519-secret:' keys.txt > signing.key
 
 # The relay: only players with a login token signed by that key get a seat.
-gay serve --jwt-key relay.key
+JWT_KEY="$(cat relay.key)" gay-server run examples/server/relay
 
 # A login token for each player (24 hours unless --hours says otherwise).
 gay token new --key signing.key --id test:ann --name Ann
@@ -856,12 +855,12 @@ GAY_LOGIN=<Bob's token> gay run examples/games/pong --relay ws://localhost:7878
 # in a browser: web/play.html?login=<token>&net=ws://localhost:7878/pong#pong
 ```
 
-- **Keys.** `--jwt-key` (or `GAY_JWT_KEY`) takes a key, or a file holding one:
-  `ed25519:<public key>` (from `keygen`), or `hs256:<secret>`, a shared secret of
-  at least 32 characters that both signs and checks (`keygen --hs256`). Several keys,
-  separated by commas or new lines, let a relay trust several issuers or roll a key
-  over. `--jwt-issuer ISS` and `--jwt-audience AUD` (`GAY_JWT_ISSUER`,
-  `GAY_JWT_AUDIENCE`) also require tokens to name that `iss` and `aud`.
+- **Keys.** The relay's `JWT_KEY` takes `ed25519:<public key>` (from `keygen`), or
+  `hs256:<secret>`, a shared secret of at least 32 characters that both signs and
+  checks (`keygen --hs256`). Several keys, separated by commas or new lines, let a relay
+  trust several issuers or roll a key over. `JWT_ISSUER` and `JWT_AUDIENCE` also require
+  tokens to name that `iss` and `aud`. (`gay token`'s `--key` takes a key or a file
+  holding one, or `GAY_JWT_KEY`.)
 - **What is checked.** The signature (`alg` HS256 or EdDSA, matching the key;
   `none` never works), `exp` (required, with a minute's leeway for clocks), `nbf`
   if present, and `iss` and `aud` when the relay sets them. A refused player gets
@@ -882,7 +881,7 @@ GAY_LOGIN=<Bob's token> gay run examples/games/pong --relay ws://localhost:7878
   works too. Clients send the login token (and `token`) in `hello`, never in the
   WebSocket URL, so it stays out of hosts' and proxies' request logs. A client hands
   its login token to whichever relay it joins, so when one issuer serves several
-  relays, give each relay its own `--jwt-audience` and the token that relay's `aud`.
+  relays, give each relay its own `JWT_AUDIENCE` and the token that relay's `aud`.
 - **Cloudflare.** The Worker reads the same keys from its `JWT_KEY` secret (and the
   `JWT_ISSUER`, `JWT_AUDIENCE` variables); see [cloudflare.md](cloudflare.md#accounts-optional).
 - **Testing a relay.** `GAY_RELAY_URL=ws://host:port GAY_JWT_KEY=<its signing key>

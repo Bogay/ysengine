@@ -173,7 +173,7 @@ A POST then needs `Authorization: Bearer <login token>`. The board takes the
 player's name from the token (its `name` claim) and ignores the one in the body,
 and a `"keep": "best"` board keeps one score per account (`sub`). `JWT_ISSUER`
 and `JWT_AUDIENCE`, as variables or secrets, also require an issuer or audience.
-`JWT_KEY` takes the same text as `gay serve --jwt-key`: `ed25519:` public
+`JWT_KEY` takes the same text as the relay's `JWT_KEY`: `ed25519:` public
 keys and `hs256:` shared secrets, several separated by commas. A `JWT_KEY` that
 doesn't parse refuses every score (500) rather than letting everyone in. When
 `JWT_KEY` is set, `SCORE_KEY` isn't used.

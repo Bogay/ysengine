@@ -163,7 +163,7 @@ const joined = lobby.poll();
 check('the lobby hands over the started room', joined?.me === 1 && joined.start.seed === 7);
 check('the input after start stays for the game', same(client.drain(), [{ type: 'input', player: 0, tick: 4, input: {} }]));
 // The lobby's list carries the package id, so the relay leaves out rooms
-// with other packages (crates/gay-formats/src/relay.rs rooms_message).
+// with other packages (fits-list? in examples/server/relay/main.ys).
 const listed = [];
 lobby.lister = new net.NetClient({ readyState: 1, send(s) { listed.push(s); }, close() {} });
 lobby.list();

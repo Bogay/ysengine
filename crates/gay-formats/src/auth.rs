@@ -9,8 +9,8 @@
 //! The relay does not care which: any issuer whose key it trusts will do, so
 //! a login provider plugs in without touching the relay.
 //!
-//! Like relay.rs, the Cloudflare Worker relay (relay/cloudflare) uses it too,
-//! so it does no I/O and reads no clock: callers pass the time in.
+//! gay-server (the relay's accounts, on a Worker too) uses it as well, so it
+//! does no I/O and reads no clock: callers pass the time in.
 //!
 //! Keys are written as text, one or more separated by commas or whitespace:
 //!

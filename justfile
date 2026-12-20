@@ -116,11 +116,6 @@ kani crate="gay-ys" harness="": kani-setup
 kani-setup:
     @cargo kani --version >/dev/null 2>&1 || { cargo install --locked kani-verifier && cargo kani setup; }
 
-# Builds in target/loom, so --cfg loom doesn't rebuild the main target.
-# loom: the relay's shared state (crates/loom-tests) under every thread interleaving
-loom *args:
-    RUSTFLAGS="--cfg loom" CARGO_TARGET_DIR=target/loom cargo test --release -p gay-loom-tests {{args}}
-
 # crates/gay-ys/tests/miri.rs: ysc's allocator, the VM's register stack and a small program.
 # Miri (nightly): undefined behaviour in ysc's unsafe code (a few minutes)
 miri: miri-setup

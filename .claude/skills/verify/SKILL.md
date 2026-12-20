@@ -68,7 +68,7 @@ Tests passing isn't the same as the feature working. Pick what fits the change:
 | Input, window, hot reload, audio | Run in a window under Xvfb and drive it with `xdotool`, capture with `import` (the commands are in CLAUDE.md). |
 | Scene editor | `gay edit <game> --cmd '...'` with a `{cmd: shot, out: out/x.png}` at the end (see `docs/editor.md`), or Xvfb for mouse work. |
 | Browser (`web/`) | Build what the browser needs with `scripts/build-web.sh`, serve with `python3 web/serve.py`, and drive the page with the preinstalled Playwright Chromium. Check WebGL2 (and WebGPU by readback) when drawing changed. |
-| Multiplayer | `gay serve` plus two clients (two desktop `run --net`, or desktop and a browser page), and compare their states. |
+| Multiplayer | `gay-server run examples/server/relay` plus two clients (two desktop `run --net`, or desktop and a browser page), and compare their states. |
 
 Look at every screenshot you take before you describe it. Screenshots for the person go
 in `/mnt/project-files/<topic>/`, at device scale 2; scratch ones in `out/`.

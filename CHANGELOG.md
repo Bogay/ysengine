@@ -13,6 +13,20 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (timeline clips crossfaded), and the new `examples/games/ledge` is a sprite platformer whose hero
   follows the game's mode, picks frames by `by` and puffs dust on footstep events. Fixed: a trigger
   fired on a scene entity before its graph's first step was dropped.
+- **Breaking: `gay serve` is gone; the relay is a gay-server app.** Run
+  `gay-server run examples/server/relay` (port 7878, on 127.0.0.1 unless `--host 0.0.0.0`), or
+  build it as a Cloudflare Worker with `gay-server build examples/server/relay --target workers`
+  (docs/multiplayer.md, "Hosting a relay"; docs/cloudflare.md). Its settings are environment
+  variables: `--token` is `RELAY_TOKEN`, `--jwt-key`/`--jwt-issuer`/`--jwt-audience` are
+  `JWT_KEY`/`JWT_ISSUER`/`JWT_AUDIENCE` (the key text itself, not a file), `--rejoin-timeout` is
+  `REJOIN_TIMEOUT`; `--cert`/`--key` is `--tls CERT KEY`, the `--max-*` caps are app.yaml
+  `limits`, and `--lag`/`--jitter` work as before. `--stats` is gone (use `--metrics`), and so
+  are `--wt-port` (app.yaml `webtransport: {port}`) and `--no-wt`. `relay/cloudflare` (the
+  workers-rs relay) is removed. The Website workflow deploys the new relay as the same Worker,
+  `gay-relay` (a migration deletes the old Room and Lobby classes), and needs a gay-server with
+  actors: 0.6.0 or `engine: source`. In the engine, crates/gay-formats/src/relay.rs (the room
+  rules) and slots.rs (with the loom test crate) are removed; `check_meta` moved to wire.rs.
+  `gay token` and every client are unchanged.
 - **gay-server: test lag and a cap on actors' logs together.** `gay-server run|dev --lag MS
   --jitter MS [--lag-seed N]` holds what actors' sockets are sent, as `gay serve --lag` does;
   `actors.<kind>.limits.logs-mb` (512) caps all of a kind's logs together, and /metrics has
