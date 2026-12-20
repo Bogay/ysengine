@@ -622,8 +622,10 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 /// Floats in the 3D shader's uniforms (`U3`): a mat4, six vec4s,
 /// `MAX_POINT_LIGHTS` lights of two vec4s each, the size and time, then the
 /// sun's shadow map: its matrix and two vec4s, then the sky: the inverse
-/// view-projection and four vec4s (656 bytes).
-pub const U3_FLOATS: usize = 16 + 6 * 4 + crate::mesh::MAX_POINT_LIGHTS * 8 + 4 + U3_SHADOW + U3_SKY;
+/// view-projection and four vec4s, then two vec4s for the depth shaders read
+/// (688 bytes).
+pub const U3_FLOATS: usize = 16 + 6 * 4 + crate::mesh::MAX_POINT_LIGHTS * 8 + 4 + U3_SHADOW + U3_SKY + U3_DEPTH;
+const U3_DEPTH: usize = 8;
 const U3_SHADOW: usize = 16 + 8;
 const U3_SKY: usize = 16 + 16;
 
@@ -637,6 +639,10 @@ const SHADOW_3D: &str = include_str!("shaders/shadow-3d.wgsl");
 /// built-in fragment shader (`SHADER_3D`) and `defshader` ones on meshes
 /// (`shader_module_source_3d`).
 pub const COMMON_3D: &str = include_str!("shaders/common-3d.wgsl");
+
+/// What a mesh shader that reads `depth`, `world-at` or `screen-pos` adds to
+/// its module: the opaque meshes' depth, bound in group 0 (`Gpu::draw_3d`).
+const DEPTH_3D: &str = include_str!("shaders/depth-3d.wgsl");
 
 /// The 3D pass's vertex shader.
 const VS_3D: &str = include_str!("shaders/vs-3d.wgsl");

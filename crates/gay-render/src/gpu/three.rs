@@ -117,6 +117,17 @@ impl Gpu {
                         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                         count: None,
                     },
+                    // The opaque meshes' packed depth (`depth_copy`), for shaders that read it.
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 5,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
                 ],
             });
             let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("shadow"), entries: &[uniform] });
@@ -281,13 +292,13 @@ impl Gpu {
             && f.sky
             && sky.is_some()
         {
-            u[U3_FLOATS - U3_SKY + 16 + 4 + 3] = 1.0;
+            u[U3_FLOATS - U3_DEPTH - U3_SKY + 16 + 4 + 3] = 1.0;
         }
         // The sky's image: its smooth copy (made by `draw_batches`) when it
         // has one, so `ambient: sky` can read a blurred mip level.
         let mut sky_view = None;
         if let Some(sk) = sky {
-            let at = U3_FLOATS - U3_SKY;
+            let at = U3_FLOATS - U3_DEPTH - U3_SKY;
             u[at..at + 16].copy_from_slice(&invert4(&vp).unwrap_or(crate::mesh::IDENTITY));
             u[at + 16..at + 19].copy_from_slice(&sk.top);
             u[at + 19] = 1.0;
@@ -305,7 +316,7 @@ impl Gpu {
                 }
             }
         }
-        let at = U3_FLOATS - U3_SKY - U3_SHADOW - 4;
+        let at = U3_FLOATS - U3_DEPTH - U3_SKY - U3_SHADOW - 4;
         u[at] = logical.0 as f32;
         u[at + 1] = logical.1 as f32;
         u[at + 2] = self.time;
@@ -320,6 +331,23 @@ impl Gpu {
         });
         if plan.is_empty() && sky.is_none() {
             return;
+        }
+        // Shaders that read the opaque meshes' depth: the frame is drawn in
+        // two passes, the plan's opaque meshes (and the sky) first, then
+        // everything with a shader, see-through or billboards, which sees
+        // the first pass's depth, packed by `copy_depth` in between. Only
+        // when a drawn shader reads it (`reads_opaque_depth`).
+        let reads = |d: &draw::Draw3d| d.shader.as_ref().is_some_and(|s| self.depth_shaders.contains(&s.0));
+        let two_pass = self.depth_copy.is_some() && plan.iter().any(|&(i, _)| reads(&scene.draws[i]));
+        // Every draw with a shader is after the opaque ones (`Draw3d::is_opaque`).
+        let split = if two_pass { plan.iter().position(|&(i, _)| !scene.draws[i].is_opaque(self.see_through(&scene.draws[i]))).unwrap_or(plan.len()) } else { plan.len() };
+        if two_pass {
+            let at = U3_FLOATS - U3_DEPTH - U3_SKY;
+            u[at..at + 16].copy_from_slice(&invert4(&vp).unwrap_or(crate::mesh::IDENTITY));
+            let at = U3_FLOATS - U3_DEPTH;
+            u[at..at + 4].copy_from_slice(&[vx, vy, vw, vh]);
+            let f = post_cam(&scene.camera, &vp);
+            u[at + 4..at + 8].copy_from_slice(&f[36..40]);
         }
         let instances: Vec<Instance> = plan
             .iter()
@@ -371,7 +399,7 @@ impl Gpu {
         if let (Some(sh), Some((map, size)), false) = (l.shadows, &three.shadow, scene.face_shade) {
             let sh = crate::mesh::Shadows { size: *size, ..sh };
             let (lvp, texel, range) = crate::mesh::sun_shadow_view(&scene.camera, scene.aspect(logical), l.dir, &sh);
-            let at = U3_FLOATS - U3_SKY - U3_SHADOW;
+            let at = U3_FLOATS - U3_DEPTH - U3_SKY - U3_SHADOW;
             u[at..at + 16].copy_from_slice(&lvp);
             // Depth bias and normal offset of a texel and a half: no acne on lit faces,
             // and shadows that still meet what casts them.
@@ -385,7 +413,10 @@ impl Gpu {
             contents: bytemuck::cast_slice(&u),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        // Group 0 for the first pass (and the only one without a shader that
+        // reads depth): binding 5 is a white texel, so depth reads as far.
+        let white = self.tex_view(draw::WHITE_TEXTURE);
+        let make_bind = |depth: &wgpu::TextureView| self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("3d"),
             layout: &three.layout,
             entries: &[
@@ -395,15 +426,18 @@ impl Gpu {
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(sky_view.as_ref().unwrap_or(&self.clear_view)) },
                 // Linear, repeating across (`wrap_index(true, [true, false])`).
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.wrap_samplers[3]) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(depth) },
             ],
         });
+        let bind = make_bind(white.as_ref().unwrap_or(&self.clear_view));
+        let depth_bind = if two_pass { self.depth_copy.as_ref().and_then(|t| t.view.as_ref()).map(&make_bind) } else { None };
         // A run of draws of one mesh with one image, sampler, blend and
         // shader is one instanced call: a batch's items, or single commands
         // that sort next to each other. A ribbon is a call of its own.
         let state = |k: usize| {
             let d = &scene.draws[plan[k].0];
             let one = if d.ribbon.is_some() { k } else { usize::MAX };
-            (d.mesh, d.range, d.cull.under(&plan[k].1), d.texture, d.linear, wrap_index(d.linear, d.repeat), d.blend, one, d.shader.as_deref())
+            (d.mesh, d.range, d.cull.under(&plan[k].1), d.texture, d.linear, wrap_index(d.linear, d.repeat), d.blend, one, d.shader.as_deref(), k >= split)
         };
         let mut runs = Vec::new();
         let mut start = 0;
@@ -446,69 +480,94 @@ impl Gpu {
                 self.shader_images.contains_key(&sh.0).then(|| self.image_bind(None, &sh.2))
             })
             .collect();
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("3d"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &three.depth.as_ref().unwrap().0,
-                // Kept for `copy_depth` when a post reads it.
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: if keep_depth { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard } }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: self.pass_timing(),
-            ..Default::default()
-        });
-        pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
-        pass.set_scissor_rect(sx, sy, sw, sh);
-        pass.set_bind_group(0, &bind, &[]);
-        if sky.is_some() {
-            pass.set_pipeline(&three.sky_pipe);
-            pass.draw(0..3, 0..1);
+        let stages = if two_pass && depth_bind.is_some() { 2 } else { 1 };
+        let first_late = runs.iter().position(|r| r.0 >= split).unwrap_or(runs.len());
+        for stage in 0..stages {
+            let (first, last) = (stage == 0, stage + 1 == stages);
+            let run_range = match (stages, first) {
+                (1, _) => 0..runs.len(),
+                (_, true) => 0..first_late,
+                (_, false) => first_late..runs.len(),
+            };
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("3d"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &three.depth.as_ref().unwrap().0,
+                    // Kept for `copy_depth` when a post reads it.
+                    depth_ops: Some(wgpu::Operations {
+                        load: if first { wgpu::LoadOp::Clear(1.0) } else { wgpu::LoadOp::Load },
+                        store: if keep_depth || !last { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard },
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: self.pass_timing(),
+                ..Default::default()
+            });
+            pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
+            pass.set_scissor_rect(sx, sy, sw, sh);
+            pass.set_bind_group(0, if first { &bind } else { depth_bind.as_ref().unwrap() }, &[]);
+            if sky.is_some() && first {
+                pass.set_pipeline(&three.sky_pipe);
+                pass.draw(0..3, 0..1);
+            }
+            if !plan.is_empty() {
+                pass.set_vertex_buffer(1, ibuf.slice(..));
+            }
+            let mut pipeline = None;
+            for i in run_range {
+                let (start, end) = runs[i];
+                let d = &scene.draws[plan[start].0];
+                let cull = d.cull.under(&plan[start].1);
+                let key = (d.shader.as_ref().map(|b| b.0), d.blend, cull);
+                if pipeline != Some(key) {
+                    let pipe = match (key.0, cull) {
+                        (_, draw::Cull::Back | draw::Cull::Front) => three.culled.get(&(key.0, d.blend.index(), cull)),
+                        (None, _) => Some(&three.pipelines[d.blend.index()]),
+                        (Some(id), _) => three.shaders.get(&id).map(|p| &p[d.blend.index()]),
+                    };
+                    // A shader without a mesh module was refused when parsed.
+                    let Some(pipe) = pipe else { continue };
+                    pass.set_pipeline(pipe);
+                    pipeline = Some(key);
+                }
+                if let (Some(_), Some(pb)) = (key.0, &pbind) {
+                    pass.set_bind_group(2, pb, &[slot_of[i]]);
+                }
+                if let Some(ib) = &ibinds[i] {
+                    pass.set_bind_group(3, ib, &[]);
+                }
+                pass.set_bind_group(1, self.tex_bind3d(d), &[]);
+                if let (Some((first, count)), Some((vb, ib))) = (strips[start], &ribbon_bufs) {
+                    pass.set_vertex_buffer(0, vb.slice(..));
+                    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(first..first + count, 0, start as u32..end as u32);
+                    continue;
+                }
+                let Some(m) = self.meshes.get(d.mesh as usize) else { continue };
+                if let Some((vb, ib)) = &m.buffers {
+                    pass.set_vertex_buffer(0, vb.slice(..));
+                    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(index_range(d.range, m.count), 0, start as u32..end as u32);
+                }
+            }
+            drop(pass);
+            if first && stages == 2 {
+                self.copy_depth(enc);
+            }
         }
-        if !plan.is_empty() {
-            pass.set_vertex_buffer(1, ibuf.slice(..));
-        }
-        let mut pipeline = None;
-        for (i, &(start, end)) in runs.iter().enumerate() {
-            let d = &scene.draws[plan[start].0];
-            let cull = d.cull.under(&plan[start].1);
-            let key = (d.shader.as_ref().map(|b| b.0), d.blend, cull);
-            if pipeline != Some(key) {
-                let pipe = match (key.0, cull) {
-                    (_, draw::Cull::Back | draw::Cull::Front) => three.culled.get(&(key.0, d.blend.index(), cull)),
-                    (None, _) => Some(&three.pipelines[d.blend.index()]),
-                    (Some(id), _) => three.shaders.get(&id).map(|p| &p[d.blend.index()]),
-                };
-                // A shader without a mesh module was refused when parsed.
-                let Some(pipe) = pipe else { continue };
-                pass.set_pipeline(pipe);
-                pipeline = Some(key);
-            }
-            if let (Some(_), Some(pb)) = (key.0, &pbind) {
-                pass.set_bind_group(2, pb, &[slot_of[i]]);
-            }
-            if let Some(ib) = &ibinds[i] {
-                pass.set_bind_group(3, ib, &[]);
-            }
-            pass.set_bind_group(1, self.tex_bind3d(d), &[]);
-            if let (Some((first, count)), Some((vb, ib))) = (strips[start], &ribbon_bufs) {
-                pass.set_vertex_buffer(0, vb.slice(..));
-                pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(first..first + count, 0, start as u32..end as u32);
-                continue;
-            }
-            let Some(m) = self.meshes.get(d.mesh as usize) else { continue };
-            if let Some((vb, ib)) = &m.buffers {
-                pass.set_vertex_buffer(0, vb.slice(..));
-                pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(index_range(d.range, m.count), 0, start as u32..end as u32);
-            }
-        }
+    }
+
+    /// Does a mesh shader drawn in `scene` read the opaque meshes' depth
+    /// (`depth`, `world-at`, `screen-pos`)? Then `draw_3d` draws in two passes
+    /// and the frame needs the depth pack's texture (`prepare_depth_copy`).
+    pub(super) fn reads_opaque_depth(&self, scene: &draw::Scene3d) -> bool {
+        !self.depth_shaders.is_empty() && scene.draws.iter().any(|d| d.shader.as_ref().is_some_and(|s| self.depth_shaders.contains(&s.0)))
     }
 
     /// Draw what casts the sun's shadow into its map: the opaque, lit meshes (not

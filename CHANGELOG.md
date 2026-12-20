@@ -44,6 +44,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   averages to grey instead of aliasing into noise. The image takes about a third more memory,
   once, when a shader first reads it. Sprites and meshes are unchanged (nearest, or mipmapped with
   `filter: linear`). No new shader names: `image-lod` is not added yet.
+- **`depth(uv)`, `world-at(uv)` and `screen-pos(p)` in mesh shaders (#970).** A `defshader` on a
+  mesh, billboard or ribbon reads the opaque meshes' depth, so a shield can glow where it cuts
+  into the scene: `abs(depth(xy / size) - screen-pos(world-pos).z)` is its distance to what is
+  behind it (`far` where nothing opaque is). The frame's 3D is drawn in two passes, with a depth
+  pack between, only when a drawn shader reads depth. See docs/drawing.md, "Depth in mesh shaders".
 - **Breaking: multiplayer messages are KYAML (protocol version 2).** Each message is one KYAML
   map, the strict flow-style subset of YAML (`{type: "input", tick: 3, input: {..}}`): double-quoted
   strings, bare or quoted keys, JSON numbers, no block style, anchors, aliases, tags or `---`. JSON

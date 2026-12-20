@@ -48,7 +48,7 @@ impl Gpu {
         u[..4].copy_from_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]);
         u[4..].copy_from_slice(&self.post_cam);
         self.queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&u));
-        if self.keep_depth.is_some() {
+        if self.keep_depth.is_some() || scenes3d.iter().any(|s| self.reads_opaque_depth(s)) {
             self.prepare_depth_copy(target_size);
         }
         let all: Vec<Vertex> = batches.iter().flat_map(|b| b.verts.iter().copied()).collect();

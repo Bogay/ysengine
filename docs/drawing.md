@@ -922,8 +922,38 @@ defshader marker(uv color):
 
 Only a frame or group whose posts read `depth` or `world-at` keeps its depth for them (one
 small extra pass); `screen-pos` and `cam-pos` cost nothing. `depth`, `world-at` and
-`screen-pos` work in post passes only: on a shape or a mesh they read nothing useful.
-`cam-pos` also works in a mesh's shader, where it is the scene's camera.
+`screen-pos` read 3D in post passes and in mesh shaders (below); on a 2D shape they read nothing
+useful. `cam-pos` also works in a mesh's shader, where it is the scene's camera.
+
+#### Depth in mesh shaders
+
+`depth(uv)`, `world-at(uv)` and `screen-pos(p)` work in a `defshader` that draws meshes,
+billboards or ribbons too, for an intersection glow: a shield that lights up where it cuts into
+the scene.
+
+- What they see is the **opaque meshes' depth**: the plain meshes (and what the sky leaves
+  empty). Every draw with a `shader:` is drawn after them, so none of those, the shield
+  itself included, is in it; nor is any see-through mesh.
+- `uv` is the place on the screen, `0..1` from the top left of the camera's view: `xy / size`
+  is the pixel's own, and `screen-pos(p).xy` is where a world point shows.
+- The value is as in posts: the distance in front of the camera along its way, in world
+  units, and the camera's `far` where no opaque mesh was drawn. `screen-pos(p).z` is the same
+  measure, so `abs(depth(xy / size) - screen-pos(world-pos).z)` is how far the shield is from
+  what is behind it at each pixel.
+- A draw that is not drawn after the opaque meshes (there is none with a shader) would read
+  `far`.
+
+```yaml
+defshader shield(uv color):
+  p =: screen-pos(world-pos)
+  d =: abs((depth((xy / size)) - p.z))
+  g =: (1 - clamp((d / 0.3) 0 1))
+  =>: vec4([0.2 0.7 1] * g (g * 0.8))
+```
+
+The cost is one extra pass (the depth packed, as for posts) and the 3D pass split in two, only
+in a frame where a drawn mesh shader reads depth. Frames without one draw as before.
+A shader that reads depth can still be used as a post, and the other way round.
 
 #### Bloom
 
