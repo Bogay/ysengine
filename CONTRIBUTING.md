@@ -163,6 +163,39 @@ version is the release's. Use it to retry a publish that failed (a rerun keeps a
 tag on the same commit), to tag a release commit made another way, or with `dry_run`, which
 builds everything without tagging; `draft` makes the release a draft.
 
+## Errors
+
+Pick the style by who reads the error.
+
+- **A game author or player, in YS** (a bad draw command, config key, scene file or effect
+  request): a `Result<_, String>` inside the crate, and a message in the answer. An effect
+  that can fail answers `{"ok" false "error" "..."}` instead of raising, so the game can
+  branch on it (`crates/gay-core/src/plugin_sources.rs`, `crates/gay-http`). Draw commands and
+  config parsing return `Err(String)` and the engine shows the text
+  (`crates/gay-render/src/draw/shapes.rs`, `crates/gay-formats/src/package.rs`).
+- **A Rust caller in another crate** (a library's public API): a `thiserror` enum or struct
+  that callers can match on (`crates/gay-ys/src/lib.rs`, `crates/gay-formats/src/wire.rs`).
+  Use it when the caller does more than print the error. A plain `String` is fine for a parser
+  whose only job is to say what is wrong with the input, as in `gay-formats`.
+- **A CLI user** (the `gay` binary, `xtask`, and set-up code such as GPU or window start-up
+  that only Rust sees): `anyhow`, with `.context("what was being done")`
+  (`crates/gay/src`, `crates/gay-render/src/gpu/setup.rs`). A new public function of a
+  library crate does not return `anyhow::Result` unless it is start-up or file work that
+  only the binary calls.
+
+Errors change type at the boundary where the reader changes. A `thiserror` error becomes its
+`Display` text (a `String`) where it enters YS, and becomes `anyhow` with `?` where a binary
+calls it. Do not turn a `String` back into a typed error.
+
+A message says what was asked and why it failed, and names the file, key or command:
+`exports: {p} should be a path in the package, like buttons/** or click`. Start with the
+name of the thing (a file, key or command) or a lowercase phrase, with no full stop. Where a
+fix is short, give it. Input from a game, a save, a package or the network never panics:
+return the error, and use `unwrap` or `expect` only for what the code itself guarantees.
+
+Existing code moves to this convention only when you touch it for another reason. Do not
+send a pull request that only renames error types.
+
 ## Docs
 
 - A new prelude function gets a `#` comment above its definition (`gay doc` turns
