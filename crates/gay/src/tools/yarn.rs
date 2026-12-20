@@ -11,8 +11,9 @@ const USAGE: &str = "usage: gay yarn tag <game-dir> [--check]
            or #shadow: tag, in place; the ids (<file>_<n>) are unique across the game's files.
            --check  change nothing; list the files that lack ids and exit 1 if any
   strings  print the dialogue: section of a string table (lang/<locale>.yaml) from the lines'
-           ids: dialogue.<file>.<id> keys with the text as the script has it. Lines with no id
-           are left out (a note on stderr).";
+           ids: dialogue.<file>.<id> keys with the text as the script has it (a #shadow: line from
+           another file gets a key under its own file). Lines with no id are left out (a note
+           on stderr).";
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let (mut sub, mut dir, mut check) = (None, None, false);
@@ -63,11 +64,33 @@ fn texts(files: &[(String, PathBuf, String)]) -> Vec<(String, String)> {
     files.iter().map(|(n, _, t)| (n.clone(), t.clone())).collect()
 }
 
+/// Write `text` to a temp file next to `path`, then rename it over `path`, so
+/// a crash or a full disk never leaves a half-written script.
+fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = path.with_file_name(format!(".{name}.tmp{}", std::process::id()));
+    let result = (|| {
+        std::fs::write(&tmp, text)?;
+        if let Ok(meta) = std::fs::metadata(path) {
+            std::fs::set_permissions(&tmp, meta.permissions())?;
+        }
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
 fn tag(dir: &Path, check: bool) -> Result<()> {
     let files = read_files(dir)?;
     let done = gay_yarn::ids::tag(&texts(&files)).map_err(|e| anyhow::anyhow!(gay_yarn::report(&e)))?;
     let mut total = 0;
     for ((name, path, old), t) in files.iter().zip(&done) {
+        if !t.skipped.is_empty() {
+            let list: Vec<String> = t.skipped.iter().map(|l| l.to_string()).collect();
+            eprintln!("{}: no id for line {}: its text ends in a lone \\, so a tag after it would change it (write \\\\ or move the \\)", gay_yarn::file_label(name), list.join(", "));
+        }
         if t.added == 0 {
             continue;
         }
@@ -77,7 +100,7 @@ fn tag(dir: &Path, check: bool) -> Result<()> {
             println!("{label}: {} line{} without an id", t.added, if t.added == 1 { "" } else { "s" });
         } else {
             debug_assert_ne!(&t.text, old);
-            std::fs::write(path, &t.text).with_context(|| format!("writing {}", path.display()))?;
+            write_atomic(path, &t.text).with_context(|| format!("writing {}", path.display()))?;
             println!("{label}: {} id{} added", t.added, if t.added == 1 { "" } else { "s" });
         }
     }
@@ -120,6 +143,8 @@ mod tests {
         tag(&dir, false).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("dialogue/a.yarn")).unwrap(), "title: A\n---\nHi #line:a_1\n===\n");
         assert_eq!(gay_yarn::ids::missing("a", &std::fs::read_to_string(dir.join("dialogue/a.yarn")).unwrap()).unwrap(), 0);
+        // No temp file is left behind.
+        assert_eq!(std::fs::read_dir(dir.join("dialogue")).unwrap().count(), 2);
         assert!(read_files(&dir.join("nowhere")).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }

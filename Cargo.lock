@@ -1913,6 +1913,7 @@ dependencies = [
  "gay-plugin",
  "gay-ys",
  "serde_json",
+ "serde_yaml_ng",
 ]
 
 [[package]]

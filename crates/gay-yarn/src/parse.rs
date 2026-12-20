@@ -371,28 +371,45 @@ fn scan(cs: &[char], line: usize, line_mode: bool) -> Result<Scan, Error> {
     Ok(Scan { template: t, exprs, stop: None })
 }
 
-/// Where a source line's text, condition and tags end, as a byte offset:
-/// before a trailing `//` comment and the spaces in front of it. A new
-/// `#tag` goes here (`crate::ids`).
-pub(crate) fn content_end(raw: &str) -> usize {
-    let cs: Vec<(usize, char)> = raw.char_indices().collect();
-    let chars: Vec<char> = cs.iter().map(|&(_, c)| c).collect();
-    let mut i = 0;
-    let mut end = raw.len();
-    while i < cs.len() {
-        match chars[i] {
-            '\\' => i += 1,
-            '{' => i = close_of_brace(&chars, i + 1).unwrap_or(i),
-            '<' if chars.get(i + 1) == Some(&'<') => i = close_of_command(&chars, i + 2).map_or(i, |e| e + 1),
-            '/' if chars.get(i + 1) == Some(&'/') => {
-                end = cs[i].0;
-                break;
-            }
-            _ => {}
+/// Where a new `#tag` goes in a source line, as a byte offset: after the
+/// text, condition and tags, before a trailing `//` comment and the spaces in
+/// front of it (`crate::ids`). It splits the line the way `text` does, so a
+/// `//` inside a `#tag` (`#see://x`), in `{...}` or after a `\` is not a
+/// comment. `None` when a tag cannot be added safely: the text ends in a lone
+/// `\`, which would escape the space in front of the tag.
+pub(crate) fn content_end(raw: &str) -> Option<usize> {
+    let cs: Vec<char> = raw.chars().collect();
+    let mut offs: Vec<usize> = raw.char_indices().map(|(b, _)| b).collect();
+    offs.push(raw.len());
+    let sc = scan(&cs, 0, true).ok()?;
+    let mut last = sc.stop.unwrap_or(cs.len());
+    let mut i = last;
+    let mut consumed = false;
+    while sc.stop.is_some() {
+        while i < cs.len() && cs[i].is_whitespace() {
+            i += 1;
         }
-        i += 1;
+        if i >= cs.len() || (cs[i] == '/' && cs.get(i + 1) == Some(&'/')) {
+            break;
+        }
+        if cs[i] == '<' && cs.get(i + 1) == Some(&'<') {
+            i = close_of_command(&cs, i + 2)? + 2;
+        } else if cs[i] == '#' {
+            while i < cs.len() && !cs[i].is_whitespace() {
+                i += 1;
+            }
+        } else {
+            return None;
+        }
+        consumed = true;
+        last = i;
     }
-    raw[..end].trim_end().len()
+    let head = raw[..offs[last]].trim_end();
+    let slashes = head.len() - head.trim_end_matches('\\').len();
+    if !consumed && slashes % 2 == 1 {
+        return None;
+    }
+    Some(head.len())
 }
 
 /// A line's text after `->`, `=>` or none: text, then optionally a

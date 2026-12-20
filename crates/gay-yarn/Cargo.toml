@@ -10,3 +10,6 @@ publish = false
 gay-plugin = { path = "../gay-plugin" }
 gay-ys = { path = "../gay-ys", default-features = false }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+serde_yaml_ng = "0.10"

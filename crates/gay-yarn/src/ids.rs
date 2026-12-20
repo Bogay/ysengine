@@ -9,7 +9,7 @@
 //! across the whole game (`compile` reports a repeat), which `tag` keeps by
 //! never reusing an id any file has.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::compile::walk;
 use crate::parse::{self, Stmt, Text};
@@ -22,6 +22,8 @@ pub struct Tagged {
     pub text: String,
     /// How many ids were added.
     pub added: usize,
+    /// Source lines (1-based) left untagged because their text ends in a lone `\`.
+    pub skipped: Vec<usize>,
 }
 
 /// The lines and options of a file as the parser sees them: `(line number
@@ -68,32 +70,59 @@ pub fn missing(name: &str, text: &str) -> Result<usize, Error> {
 }
 
 /// Add ` #line:<id>` to every line and option with no `#line:` or `#shadow:`
-/// tag, in every file. The ids are `<file>_<n>`, counting up from 1 past any
-/// id already in use in any file, so the same files always get the same ids.
-/// The text is kept byte for byte but for the added tags (the tag goes before a
-/// trailing `//` comment); files with nothing to add come back unchanged.
+/// tag, in every file. The ids are `<file>_<n>`, where `n` starts one past the
+/// highest `<file>_<n>` already in use in any file (1 if none), so a number
+/// freed by deleting a line in the middle is never reused, and the same files
+/// always get the same ids. The text is kept byte for byte but for the added
+/// tags (the tag goes before a trailing `//` comment); files with nothing to
+/// add come back unchanged. A line whose text ends in a lone `\` is left
+/// without an id (a tag after it would change its meaning) and is listed in
+/// `Tagged::skipped`.
 pub fn tag(files: &[(String, String)]) -> Result<Vec<Tagged>, Vec<Error>> {
     let parsed = parse_all(files)?;
-    let mut used: HashSet<String> = parsed.iter().flatten().filter_map(|t| t.tag("line:").map(String::from)).collect();
+    // The highest number in use per file stem, over every `#line:` id.
+    let mut top: HashMap<String, u64> = HashMap::new();
+    for id in parsed.iter().flatten().filter_map(|t| t.tag("line:")) {
+        if let Some((base, n)) = id.rsplit_once('_')
+            && let Ok(n) = n.parse::<u64>()
+        {
+            let e = top.entry(base.to_string()).or_insert(0);
+            *e = (*e).max(n);
+        }
+    }
     let mut out = Vec::new();
     for ((name, text), found) in files.iter().zip(&parsed) {
         let wanted: Vec<usize> = found.iter().filter(|t| untagged(t)).map(|t| t.line).collect();
         let base = stem(name);
-        let mut n = 0;
-        let mut ids = Vec::new();
-        for _ in &wanted {
-            let id = loop {
-                n += 1;
-                let id = format!("{base}_{n}");
-                if used.insert(id.clone()) {
-                    break id;
-                }
-            };
-            ids.push(id);
+        let (mut lines, mut ids, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+        for &l in &wanted {
+            if !can_tag(text, l) {
+                skipped.push(l);
+                continue;
+            }
+            let n = top.entry(base.clone()).or_insert(0);
+            *n += 1;
+            lines.push(l);
+            ids.push(format!("{base}_{n}"));
         }
-        out.push(Tagged { name: name.clone(), text: insert(text, &wanted, &ids), added: wanted.len() });
+        out.push(Tagged { name: name.clone(), text: insert(text, &lines, &ids), added: lines.len(), skipped });
     }
     Ok(out)
+}
+
+/// The content of source line `n` (1-based) without its line end.
+fn content(text: &str, n: usize) -> &str {
+    text.split_inclusive('\n').nth(n - 1).unwrap_or("").trim_end_matches(['\n', '\r'])
+}
+
+/// A BOM before the first line is not part of its content.
+fn bom(n: usize, content: &str) -> usize {
+    if n == 1 && content.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 }
+}
+
+fn can_tag(text: &str, n: usize) -> bool {
+    let c = content(text, n);
+    parse::content_end(&c[bom(n, c)..]).is_some()
 }
 
 /// `text` with ` #line:<id>` added to each source line number in `lines`
@@ -108,9 +137,8 @@ fn insert(text: &str, lines: &[usize], ids: &[String]) -> String {
         let content = raw.trim_end_matches(['\n', '\r']);
         match next.peek() {
             Some(&(&l, id)) if l == i + 1 => {
-                // A BOM before the first line is not part of its content.
-                let bom = if i == 0 && content.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 };
-                let at = bom + parse::content_end(&content[bom..]);
+                let bom = bom(i + 1, content);
+                let at = bom + parse::content_end(&content[bom..]).unwrap_or(content.len() - bom);
                 out.push_str(&content[..at]);
                 out.push_str(" #line:");
                 out.push_str(id);
@@ -165,23 +193,47 @@ fn put(map: &mut Vec<(String, Tree)>, path: &[&str], value: &str) -> bool {
 
 /// The `dialogue:` section of a string table: every line with a `#line:` id,
 /// as `dialogue.<file>.<id>` nested the way lang tables nest, its text as the
-/// script writes it (`{0}` for its `{expressions}`). A `#shadow:` line shares
-/// its source's key, so it has none of its own.
+/// script writes it (`{0}` for its `{expressions}`). A `#shadow:` line in the
+/// same file as its source shares the source's key, so it has none of its
+/// own. `compile` looks a shadow line up under its own file's name, so one
+/// whose source is in another file gets `dialogue.<its file>.<id>` too, with
+/// the source's text.
 pub fn strings(files: &[(String, String)]) -> Result<Strings, Vec<Error>> {
     let parsed = parse_all(files)?;
     let mut root: Vec<(String, Tree)> = Vec::new();
     let (mut skipped, mut clashes) = (Vec::new(), Vec::new());
+    // Every `#line:` id with its file and text, for shadow lines.
+    let mut sources: HashMap<&str, (&str, &str)> = HashMap::new();
     for ((name, _), found) in files.iter().zip(&parsed) {
         for t in found {
-            let Some(id) = t.tag("line:") else {
-                if untagged(t) {
-                    skipped.push((file_label(name), t.line));
+            if let Some(id) = t.tag("line:") {
+                sources.entry(id).or_insert((name, &t.template));
+            }
+        }
+    }
+    let mut shadows: HashSet<String> = HashSet::new();
+    for ((name, _), found) in files.iter().zip(&parsed) {
+        for t in found {
+            let (key, template): (String, &str) = if let Some(id) = t.tag("line:") {
+                (format!("{name}.{id}"), t.template.as_str())
+            } else if let Some(src) = t.tag("shadow:") {
+                match sources.get(src) {
+                    // Another file's line: `compile` asks for this file's key.
+                    Some(&(file, template)) if file != name => {
+                        let key = format!("{name}.{src}");
+                        if !shadows.insert(key.clone()) {
+                            continue;
+                        }
+                        (key, template)
+                    }
+                    _ => continue,
                 }
+            } else {
+                skipped.push((file_label(name), t.line));
                 continue;
             };
-            let key = format!("{name}.{id}");
             let path: Vec<&str> = key.split('.').collect();
-            if path.iter().any(|p| p.is_empty()) || !put(&mut root, &path, &t.template) {
+            if path.iter().any(|p| p.is_empty()) || !put(&mut root, &path, template) {
                 clashes.push(format!("{}:{}: dialogue.{key} clashes with another key and is left out", file_label(name), t.line));
             }
         }
@@ -212,11 +264,34 @@ fn emit(map: &[(String, Tree)], depth: usize, out: &mut String) {
     }
 }
 
+/// Is `c` safe to write as it is inside a quoted YAML string? Not control
+/// characters (DEL, C1 including U+0085), line separators (U+2028, U+2029), the
+/// BOM or U+FFFE/U+FFFF, which YAML does not allow or reads as a line break.
+fn printable(c: char) -> bool {
+    matches!(c, ' '..='~' | '\u{a0}'..='\u{2027}' | '\u{202a}'..='\u{fefe}' | '\u{ff00}'..='\u{fffd}' | '\u{10000}'..)
+}
+
 /// A YAML string: plain when that reads back as the same text, else in
-/// single quotes (or double, for control characters).
+/// single quotes, or in double quotes with escapes when it has a character
+/// that is not printable.
 fn scalar(s: &str) -> String {
-    if s.chars().any(char::is_control) {
-        return serde_json::to_string(s).unwrap_or_default();
+    if !s.chars().all(printable) {
+        let mut out = String::from("\"");
+        for c in s.chars() {
+            match c {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if printable(c) => out.push(c),
+                c if (c as u32) < 0x100 => out.push_str(&format!("\\x{:02X}", c as u32)),
+                c if (c as u32) < 0x10000 => out.push_str(&format!("\\u{:04X}", c as u32)),
+                c => out.push_str(&format!("\\U{:08X}", c as u32)),
+            }
+        }
+        out.push('"');
+        return out;
     }
     let lower = s.to_ascii_lowercase();
     let reserved = matches!(lower.as_str(), "true" | "false" | "null" | "yes" | "no" | "on" | "off" | "y" | "n");
@@ -283,6 +358,43 @@ mod tests {
     }
 
     #[test]
+    fn a_freed_id_is_not_reused() {
+        // a_2 was deleted: the new line gets a_4, past the highest, not a_2.
+        let a = "title: A\n---\nOne #line:a_1\nNew\nThree #line:a_3\n===\n";
+        let out = tag(&[f("a", a)]).unwrap();
+        assert!(out[0].text.contains("New #line:a_4"), "{}", out[0].text);
+        // The highest id may be in another file.
+        let b = "title: B\n---\nX #line:a_7\nY\n===\n";
+        let out = tag(&[f("a", a), f("b", b)]).unwrap();
+        assert!(out[0].text.contains("New #line:a_8"), "{}", out[0].text);
+        assert!(out[1].text.contains("Y #line:b_1"), "{}", out[1].text);
+    }
+
+    #[test]
+    fn slashes_in_tags_and_text_are_not_comments() {
+        let src = "title: A\n---\nHi #see://x\nGo to http:\\//x.org {\"http://y\"} now\n-> Opt #a //c\nTag <<if true>> #u://v //c\n===\n";
+        let out = tag(&[f("a", src)]).unwrap();
+        assert_eq!(
+            out[0].text,
+            "title: A\n---\nHi #see://x #line:a_1\nGo to http:\\//x.org {\"http://y\"} now #line:a_2\n-> Opt #a #line:a_3 //c\nTag <<if true>> #u://v #line:a_4 //c\n===\n"
+        );
+        let all = [(out[0].name.clone(), out[0].text.clone())];
+        assert_eq!(missing("a", &all[0].1).unwrap(), 0);
+        let got = texts("a", &all[0].1).unwrap();
+        assert_eq!(got[0].tag("see:"), Some("//x"));
+        assert_eq!(got[0].tag("line:"), Some("a_1"));
+    }
+
+    #[test]
+    fn a_lone_trailing_backslash_is_skipped() {
+        let src = "title: A\n---\nHo \\\nKept \\\\\nNext\n===\n";
+        let out = tag(&[f("a", src)]).unwrap();
+        assert_eq!(out[0].skipped, [3]);
+        assert_eq!(out[0].added, 2);
+        assert_eq!(out[0].text, "title: A\n---\nHo \\\nKept \\\\ #line:a_1\nNext #line:a_2\n===\n");
+    }
+
+    #[test]
     fn errors_change_nothing() {
         let e = tag(&[f("a", "title: A\n---\nHi\n===\n"), f("b", "title: B\n---\nnever ends\n")]).unwrap_err();
         assert_eq!(e.len(), 1);
@@ -296,6 +408,31 @@ mod tests {
         assert_eq!(s.yaml, "dialogue:\n  intro:\n    hi: 'Mae: Hi {0}!'\n    five: It's 5\n    a:\n      b: 'A: b'\n");
         assert_eq!(s.skipped, [("dialogue/intro.yarn".to_string(), 5)]);
         assert!(s.clashes.is_empty());
+    }
+
+    #[test]
+    fn shadow_in_another_file_gets_its_own_files_key() {
+        let a = "title: A\n---\nHello #line:hi\n===\n";
+        let b = "title: B\n---\nHello #shadow:hi\nHello #shadow:hi\n===\n";
+        let s = strings(&[f("a", a), f("b", b)]).unwrap();
+        assert_eq!(s.yaml, "dialogue:\n  a:\n    hi: Hello\n  b:\n    hi: Hello\n");
+        assert!(s.skipped.is_empty() && s.clashes.is_empty());
+        // The key the compiler asks for exists.
+        let c = crate::compile(&[f("a", a), f("b", b)]).unwrap();
+        assert!(c.to_string().contains("dialogue.b.hi"));
+    }
+
+    #[test]
+    fn odd_characters_read_back() {
+        for text in ["a\u{85}b", "a\u{7f}b", "a\u{2028}b", "a\u{2029}b", "a\u{feff}b", "a\u{1}b\n\"q\" \\", "x\u{fffe}", "emoji \u{1F600} ok", "it's #1"] {
+            let y = format!("k: {}\n", scalar(text));
+            // The test's own output read back, not outside input.
+            #[allow(clippy::disallowed_methods)]
+            let v: std::collections::BTreeMap<String, String> = serde_yaml_ng::from_str(&y).unwrap_or_else(|e| panic!("{y:?}: {e}"));
+            assert_eq!(v["k"], text, "{y:?}");
+        }
+        assert_eq!(scalar("a\u{85}b"), "\"a\\x85b\"");
+        assert_eq!(scalar("a\u{2028}b"), "\"a\\u2028b\"");
     }
 
     #[test]
