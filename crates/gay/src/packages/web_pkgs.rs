@@ -163,18 +163,7 @@ pub fn fetch(version: &str) -> Result<Pkgs> {
 
 #[cfg(not(test))]
 fn download(url: &str, limit: u64) -> Result<Vec<u8>> {
-    if !url.starts_with("https://")
-        && !url.starts_with("http://127.0.0.1")
-        && !url.starts_with("http://localhost")
-    {
-        bail!("{url}: downloads are https only");
-    }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(300)))
-        .user_agent(format!("gay-engine/{}", crate::version::VERSION))
-        .https_only(url.starts_with("https://"))
-        .build()
-        .into();
+    let agent = crate::pkg::agent(url, 300, true)?;
     let mut resp = agent
         .get(url)
         .call()
@@ -189,12 +178,23 @@ fn download(url: &str, limit: u64) -> Result<Vec<u8>> {
 /// Tests never touch the network.
 #[cfg(test)]
 fn download(url: &str, _limit: u64) -> Result<Vec<u8>> {
+    crate::pkg::check_https(url)?;
     bail!("{url}: no network in tests")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn download_refuses_hosts_that_only_start_with_localhost() {
+        for url in ["http://localhost.evil.com/x", "http://127.0.0.1.evil.com/x", "http://example.org/x"] {
+            let e = download(url, 10).unwrap_err().to_string();
+            assert!(e.contains("https:// only"), "{url}: {e}");
+        }
+        let e = download("http://localhost:8080/x", 10).unwrap_err().to_string();
+        assert!(e.contains("no network in tests"), "{e}");
+    }
 
     fn tgz(files: &[(&str, &[u8])]) -> Vec<u8> {
         let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());

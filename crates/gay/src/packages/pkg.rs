@@ -484,22 +484,37 @@ pub fn check_https(url: &str) -> Result<()> {
     if url.starts_with("https://") {
         return Ok(());
     }
-    let host = url.strip_prefix("http://").and_then(|r| r.split(['/', ':']).next()).unwrap_or("");
+    // No user info: the host follows the last `@` (`http://localhost:80@evil.com` is evil.com).
+    let authority = url.strip_prefix("http://").and_then(|r| r.split(['/', '?', '#']).next()).filter(|a| !a.contains('@')).unwrap_or("");
+    let host = match authority.strip_prefix('[') {
+        Some(r) => match r.split_once(']') {
+            Some((_, rest)) if rest.is_empty() || rest.starts_with(':') => &authority[..authority.len() - rest.len()],
+            _ => "",
+        },
+        None => authority.split(':').next().unwrap_or(""),
+    };
     if matches!(host, "127.0.0.1" | "localhost" | "[::1]") {
         return Ok(());
     }
     bail!("{url}: packages download over https:// only (http:// only from this machine)")
 }
 
-fn fetch_archive(url: &str) -> Result<Files> {
+/// The agent for one download of `url`: checks [`check_https`] first, so every
+/// download refuses a host the rule does not allow.
+pub(crate) fn agent(url: &str, timeout_secs: u64, status_as_error: bool) -> Result<ureq::Agent> {
     check_https(url)?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(300)))
+    Ok(ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(timeout_secs)))
         .user_agent(format!("gay-engine/{}", crate::version::VERSION))
         // An https download never follows a redirect to plain http.
         .https_only(url.starts_with("https://"))
+        .http_status_as_error(status_as_error)
         .build()
-        .into();
+        .into())
+}
+
+fn fetch_archive(url: &str) -> Result<Files> {
+    let agent = agent(url, 300, true)?;
     let mut resp = agent.get(url).call().map_err(|e| anyhow!("downloading {url}: {e}"))?;
     let bytes = resp
         .body_mut()
@@ -524,14 +539,7 @@ fn github_asset(owner: &str, repo: &str, tag: Option<&str>) -> Result<String> {
         Some(t) => format!("{api}/repos/{owner}/{repo}/releases/tags/{t}"),
         None => format!("{api}/repos/{owner}/{repo}/releases/latest"),
     };
-    check_https(&url)?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(60)))
-        .user_agent(format!("gay-engine/{}", crate::version::VERSION))
-        .https_only(url.starts_with("https://"))
-        .http_status_as_error(false)
-        .build()
-        .into();
+    let agent = agent(&url, 60, false)?;
     let mut req = agent.get(&url).header("Accept", "application/vnd.github+json");
     if let Ok(t) = std::env::var("GITHUB_TOKEN")
         && !t.is_empty()
@@ -704,14 +712,7 @@ pub(crate) fn did_document(did: &str) -> Result<Value> {
         Ok(base) if !base.is_empty() => format!("{}/{domain}/did.json", base.trim_end_matches('/')),
         _ => default,
     };
-    check_https(&url)?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(60)))
-        .user_agent(format!("gay-engine/{}", crate::version::VERSION))
-        .https_only(url.starts_with("https://"))
-        .http_status_as_error(false)
-        .build()
-        .into();
+    let agent = agent(&url, 60, false)?;
     let mut resp = agent.get(&url).call().map_err(|e| anyhow!("{did}'s DID document ({url}): {e}"))?;
     let status = resp.status().as_u16();
     let body = resp.body_mut().with_config().limit(1 << 20).read_to_vec().map_err(|e| anyhow!("{url}: {e}"))?;
@@ -2156,6 +2157,16 @@ pub(crate) mod tests {
         assert!(g.0.join("plugins/trail/05-trail.ys").is_file());
         assert_eq!(read_lock(&g.0).unwrap().packages["trail"].version.as_deref(), Some("1.2"));
         assert!(check_https("http://example.org/x.zip").is_err());
+    }
+
+    #[test]
+    fn check_https_compares_the_whole_host() {
+        for bad in ["http://localhost.evil.com/x", "http://127.0.0.1.evil.com/x", "http://user@localhost/x", "ftp://example.org/x", "http://localhost@evil.com/x", "http://[::1].evil.com/x", "http://localhost:80@evil.com/x", "http://127.0.0.1:1@evil.com/x", "http://[::1]:1@evil.com/x"] {
+            assert!(check_https(bad).is_err(), "{bad}");
+        }
+        for ok in ["https://example.org/x", "http://localhost:8080/x", "http://127.0.0.1/x", "http://[::1]:9/x", "http://localhost"] {
+            assert!(check_https(ok).is_ok(), "{ok}");
+        }
     }
 
     #[test]
