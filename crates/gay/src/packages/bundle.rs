@@ -1231,14 +1231,33 @@ impl Sink {
 mod tests {
     use super::*;
 
-    fn tmp(name: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("gay-bundle-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&p);
-        let _ = fs::remove_file(&p);
-        p
+    /// A test's file or folder in the temp folder, removed when dropped, passed or failed:
+    /// a desktop bundle holds a copy of the test binary (about 1 GB), and each run has its own pid.
+    struct Tmp(PathBuf);
+
+    impl std::ops::Deref for Tmp {
+        type Target = Path;
+        fn deref(&self) -> &Path { &self.0 }
     }
 
-    fn sample_game(tag: &str) -> PathBuf {
+    impl AsRef<Path> for Tmp {
+        fn as_ref(&self) -> &Path { &self.0 }
+    }
+
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+
+    fn tmp(name: &str) -> Tmp {
+        let p = std::env::temp_dir().join(format!("gay-bundle-{}-{name}", std::process::id()));
+        drop(Tmp(p.clone())); // what a killed run left
+        Tmp(p)
+    }
+
+    fn sample_game(tag: &str) -> Tmp {
         let g = tmp(&format!("{tag}-game"));
         fs::create_dir_all(g.join("assets/sub")).unwrap();
         fs::create_dir_all(g.join("data")).unwrap();
@@ -1319,7 +1338,6 @@ mod tests {
         assert!(!html.contains("ysweb-wasm") && !html.contains("ysweb-runtime"), "{html}");
         // A second bundle into the same, now non-empty, folder is refused.
         assert!(run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()])).is_err());
-        let _ = fs::remove_dir_all(&out);
     }
 
     /// Where a desktop bundle made by this binary keeps the game: beside
@@ -1359,7 +1377,7 @@ mod tests {
         assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::notices());
         assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::notices_yaml());
         assert!(fs::read_to_string(out.join("sbom.cdx.json")).unwrap().contains("\"bomFormat\": \"CycloneDX\""));
-        let _ = fs::remove_dir_all(&out);
+        drop(out);
         // Web: the engine's module (ysc in it) and no ys.wasm, when it is built.
         if find_engine_pkg().is_none() {
             eprintln!("web/engine/pkg not built; skipping the web half");
@@ -1375,8 +1393,6 @@ mod tests {
         assert!(fs::read_to_string(out.join("sbom.cdx.json")).unwrap().contains("wasm-bindgen"));
         let html = fs::read_to_string(out.join("index.html")).unwrap();
         assert!(!html.contains("ysweb-wasm") && !html.contains("ysweb-runtime"), "{html}");
-        let _ = fs::remove_dir_all(&out);
-        let _ = fs::remove_dir_all(&g);
     }
 
     #[test]
@@ -1409,7 +1425,6 @@ mod tests {
             let d = root.join(game);
             assert_eq!(Uses::of(&d, &scenes(&d)).unwrap(), Uses { physics }, "{game}");
         }
-        let _ = fs::remove_dir_all(&g);
     }
 
     #[test]
@@ -1435,7 +1450,6 @@ mod tests {
                 let names: Vec<String> = z.file_names().map(|n| n.unwrap().into_owned()).collect();
                 assert!(!names.iter().any(|n| n.ends_with("dist.zip")), "{names:?}");
             }
-            let _ = fs::remove_dir_all(&g);
         }
     }
 
@@ -1500,10 +1514,6 @@ mod tests {
         fs::write(g.join("main.ys"), "!ys-0\ndefn config():: {title: Farm}\n").unwrap();
         let e = run(args(&[g.to_str().unwrap(), "--out", tmp("noid.gay").to_str().unwrap(), "--sign"])).unwrap_err().to_string();
         assert!(e.contains("--sign needs the game's id"), "{e}");
-        for p in [&out, &signed] {
-            let _ = fs::remove_file(p);
-        }
-        let _ = fs::remove_dir_all(&g);
     }
 
     #[test]
@@ -1564,7 +1574,6 @@ mod tests {
             .to_string();
         assert!(e.contains("is not a program"), "{e}");
         assert!(!out.exists());
-        let _ = fs::remove_file(&fake);
     }
 
     /// `--engine` ships the given binary under its own name, and the README's
@@ -1617,7 +1626,6 @@ mod tests {
             assert_eq!(engine["properties"][0], serde_json::json!({"name": "gay:target", "value": "x86_64-pc-windows-msvc"}));
             let names: Vec<&str> = engine["components"].as_array().unwrap().iter().filter_map(|c| c["name"].as_str()).collect();
             assert!(names.contains(&"windows-sys") && !names.contains(&"zbus"), "{names:?}");
-            let _ = fs::remove_dir_all(&out);
 
             // A macOS engine: an app bundle named after the game, with the
             // game's app-id and title in its Info.plist and the game beside
@@ -1646,18 +1654,13 @@ mod tests {
             assert!(names.contains(&"objc2") && !names.contains(&"zbus"), "{names:?}");
             let readme = fs::read_to_string(out.join("README.txt")).unwrap();
             assert!(readme.contains(&format!("Open {}.app", g.file_name().unwrap().to_str().unwrap())) && readme.contains("Application Support"), "{readme}");
-            let _ = fs::remove_dir_all(&out);
-            let _ = fs::remove_dir_all(&g);
         }
-        let _ = fs::remove_dir_all(&out);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn desktop_bundle_to_zip() {
         let g = sample_game("zip");
-        let out = tmp("bundle.zip");
-        let out = out.with_file_name(format!("{}.zip", out.file_name().unwrap().to_str().unwrap()));
+        let out = tmp("bundle.zip.zip");
         run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
         let mut z = zip::ZipArchive::new(fs::File::open(&out).unwrap()).unwrap();
         let top = out.file_stem().unwrap().to_str().unwrap();
@@ -1672,7 +1675,6 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         let exe_entry = format!("{top}/{c}{}", exe.file_name().unwrap().to_str().unwrap());
         assert_eq!(z.by_name(&exe_entry).unwrap().unix_mode().map(|m| m & 0o777), Some(0o755));
-        let _ = fs::remove_file(&out);
     }
 
     /// Every module a shipped file imports by a relative path ships too
@@ -1764,7 +1766,6 @@ mod tests {
         assert!(data.get("secret").is_none(), "{data}");
         let files = fs::read_to_string(out.join("game/files.json")).unwrap();
         assert!(files.contains("src/util.ys") && !["debug", "secret", "psd", "tests/"].iter().any(|n| files.contains(n)), "{files}");
-        let _ = fs::remove_dir_all(&out);
     }
 
     #[test]
