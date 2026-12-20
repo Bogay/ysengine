@@ -5,7 +5,9 @@
 //! step and scene edits; the other effects go as they would to a hosted game.
 
 use super::{Host, Hosts, Proc};
+use crate::draw::HostedView;
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// How often a linked game is asked how it is.
@@ -30,13 +32,14 @@ impl Hosts {
             None | Some(Value::Null) => Ok(crate::remote::DEFAULT_PORT),
             Some(p) => p.as_u64().and_then(|p| u16::try_from(p).ok()).ok_or_else(|| format!("game listen: port is a number up to 65535, not {p}")),
         };
-        let web = match (e.get("web") == Some(&Value::Bool(true)), &dir) {
-            (true, Some(Ok(d))) => Ok(Some(d.clone())),
-            (true, _) => Err("game listen: web wants the game's dir".to_string()),
-            (false, _) => Ok(None),
+        let web = e.get("web") == Some(&Value::Bool(true));
+        let folder = match (&dir, web) {
+            (Some(Ok(d)), _) => Ok(Some(d.clone())),
+            (_, true) => Err("game listen: web wants the game's dir".to_string()),
+            _ => Ok(None),
         };
         if h.error.is_none() {
-            match port.and_then(|p| web.and_then(|w| crate::remote::Listener::start(p, w).map_err(|e| format!("{e:#}")))) {
+            match port.and_then(|p| folder.and_then(|d| crate::remote::Listener::start(p, d, web).map_err(|e| format!("{e:#}")))) {
                 Ok(l) => h.remote = Some(l),
                 Err(problem) => h.error = Some(problem),
             }
@@ -56,6 +59,7 @@ impl Host {
                 self.send(json!({"op": "step", "ticks": n}));
             }
             "scene-edit" => self.send(json!({"op": "scene-edit", "edit": e.get("edit").cloned().unwrap_or(Value::Null)})),
+            "shot" => self.send(json!({"op": "shot"})),
             "state" | "set-state" | "debug" | "profile" | "eval" | "close" => return false,
             other => eprintln!("[host] a remote game can't {other} (it runs on its own device)"),
         }
@@ -72,12 +76,20 @@ impl Host {
             self.proc = Some(Proc { child: None, tx: Some(tx), rx });
             self.error = None;
             self.news = true;
-            self.polled = None;
+            self.side.polled = None;
         }
-        if self.busy() || self.polled.is_some_and(|t| t.elapsed() < POLL_EVERY) {
+        if self.busy() {
             return false;
         }
-        self.polled = Some(Instant::now());
+        // The game's files changed here: it reloads them (src/remote/sync.rs).
+        if let Some(files) = self.remote.as_mut().and_then(crate::remote::Listener::changed_files) {
+            self.send(json!({"op": "files", "files": files}));
+            return true;
+        }
+        if self.side.polled.is_some_and(|t| t.elapsed() < POLL_EVERY) {
+            return false;
+        }
+        self.side.polled = Some(Instant::now());
         self.send(json!({"op": "poll"}));
         true
     }
@@ -101,5 +113,79 @@ impl Host {
         if self.proc.is_none() && self.error.is_none() {
             s["status"] = json!("waiting");
         }
+    }
+}
+
+/// A linked game's side of its host: when it was last asked how it is, and its last picture.
+#[derive(Default)]
+pub(super) struct Side {
+    polled: Option<Instant>,
+    pub(super) shot: Shot,
+}
+
+/// The folder name a remote game's mount is known by (its pictures go with its assets).
+pub(super) const SHOTS: &str = ".remote-shots";
+
+/// A remote game's last picture: its number and PNG bytes, which its viewport
+/// draws as the sprite `remote-shot-<n>` (a new name each time, so the
+/// renderer loads the new one).
+#[derive(Clone, Default)]
+pub(super) struct Shot(Arc<Mutex<(u64, Vec<u8>)>>);
+
+impl Shot {
+    /// Its game's assets in `dir`, with the pictures among them.
+    pub(super) fn assets(&self, dir: &std::path::Path) -> ShotAssets {
+        ShotAssets { shot: self.clone(), game: gay_core::packs::GameAssets::of(dir) }
+    }
+}
+
+pub(super) struct ShotAssets {
+    shot: Shot,
+    game: gay_core::packs::GameAssets,
+}
+
+impl crate::gpu::Assets for ShotAssets {
+    fn read(&mut self, file: &str) -> Result<Option<Vec<u8>>, String> {
+        let Some(n) = file.strip_prefix("remote-shot-").and_then(|f| f.strip_suffix(".png")) else { return self.game.read(file) };
+        let s = self.shot.0.lock().unwrap_or_else(|e| e.into_inner());
+        if n == s.0.to_string() { Ok(Some(s.1.clone())) } else { Err(format!("no picture {file}")) }
+    }
+}
+
+impl Host {
+    /// What its assets are mounted as: a remote game's pictures come with them.
+    pub(super) fn mount_key(&self) -> std::path::PathBuf {
+        if self.remote.is_some() { self.dir.join(SHOTS) } else { self.dir.clone() }
+    }
+
+    pub(super) fn mount(&self, gpu: &mut crate::gpu::Gpu, id: &str) {
+        match self.remote {
+            Some(_) => gpu.mount(id, self.side.shot.assets(&self.dir)),
+            None => gpu.mount(id, gay_core::packs::GameAssets::of(&self.dir)),
+        }
+    }
+
+    /// A reply's picture (`shot`), drawn in its viewport from then on.
+    pub(super) fn take_shot(&mut self, r: &Value) {
+        use base64::Engine as _;
+        let Some(shot) = r.get("shot") else { return self.note(self.error.clone()) };
+        let Some(png) = shot.get("png").and_then(Value::as_str).and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok()) else {
+            return eprintln!("[host] a remote game's picture that is not base64");
+        };
+        let n = {
+            let mut s = self.side.shot.0.lock().unwrap_or_else(|e| e.into_inner());
+            *s = (s.0 + 1, png);
+            s.0
+        };
+        let size = |i: usize, d: u64| shot.get("size").and_then(|s| s.get(i)).and_then(Value::as_u64).unwrap_or(d) as u32;
+        let (w, h) = (size(0, 800), size(1, 600));
+        self.view = Arc::new(HostedView {
+            view: vec![json!({"sprite": format!("remote-shot-{n}"), "x": 0, "y": 0, "w": w, "h": h})],
+            size: (w, h),
+            scale: self.config.get("scale").and_then(Value::as_str).unwrap_or("fit").to_string(),
+            background: json!([0, 0, 0, 1]),
+            error: self.error.clone(),
+            linear: true,
+        });
     }
 }

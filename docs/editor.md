@@ -1036,8 +1036,10 @@ it on the local network (port 7781), and the view says how to link it:
 Once the game links, the editor is in play mode on it: **Pause**/**Resume** and **>** (one
 tick) reach it, and the Code tool's Debug and Profile tabs, the Console, the Log and the live
 inspector work as for the game here. Scene edits go to it as they would to the game playing
-here. Its picture, sound and input stay on its machine, and the timeline, scrubbing and
-Movie are off. **Stop** goes back to the scene and runs the game here again. The address has a
+here, and so do the files you save while it is linked (code, scenes and data, the text files
+of the folder you edit): the game reloads them as it would its own. Its moving picture, sound
+and input stay on its machine; **Picture** shows its frame now in the view, still, and Pause
+and **>** show it too. The timeline, scrubbing and Movie are off. **Stop** goes back to the scene and runs the game here again. The address has a
 token that changes each time you press Remote; only machines on the local network with it can
 link, one at a time.
 

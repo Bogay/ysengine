@@ -59,6 +59,27 @@ r = await ws.ask({ op: 'profile', take: true });
 check('profile rows', r.profile, [{ name: 'update' }]);
 await ws.ask({ op: 'scene-edit', edit: { scenes: { a: {} } } });
 check('a scene edit waits for the next update', !!game.sceneEditPending, true);
+// The editor's changed files: code reloads keeping the state, a scene file
+// goes as a scene edit, and only what changed since the last time counts.
+const did = [];
+Object.assign(game, {
+  overlay: null, gameUrl: new URL('http://x/'),
+  async loadSources() { did.push('sources'); },
+  async load(text) { did.push(`load ${text}`); return true; },
+  async filesEdited() { did.push('scenes'); return {}; },
+  async loadData() { did.push('data'); }, async loadScenes() {}, joinDataYaml() {}, async start() { did.push('start'); },
+});
+await ws.ask({ op: 'files', files: { 'main.ys': 'v2', 'scenes/a.yaml': 'a' } });
+check('code and a scene', did, ['scenes', 'sources', 'load v2']);
+did.length = 0;
+await ws.ask({ op: 'files', files: { 'main.ys': 'v2', 'scenes/a.yaml': 'a', 'src/10-b.ys': 'b' } });
+check('only what changed: the new file is code', did, ['sources', 'load v2']);
+check('laid over the game\'s files', Object.keys(game.overlay).sort(), ['main.ys', 'scenes/a.yaml', 'src/10-b.ys']);
+did.length = 0;
+await ws.ask({ op: 'files', files: { 'main.ys': 'v2', 'scenes/a.yaml': 'a', 'src/10-b.ys': 'b', 'data/x.json': '{}' } });
+check('data starts the game again', did, ['data', 'start']);
+r = await ws.ask({ op: 'shot' });
+check('no renderer: a shot is a problem', /shot/.test(r.problem), true);
 r = await ws.ask({ op: 'nope' });
 check('an unknown op is a problem', /does not answer/.test(r.problem), true);
 r = await ws.ask({ op: 'play' });

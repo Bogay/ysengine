@@ -15,6 +15,11 @@ pub(crate) enum Ask {
     Reply(Map<String, Value>),
     /// Run this many updates, then reply.
     Step(u64),
+    /// Lay these files (all the editor sent) over the game's folder, then
+    /// reply (src/remote/sync.rs).
+    Files(Value),
+    /// Draw the game's picture now and reply with it (`shot`).
+    Shot,
     /// The editor is done: no reply.
     Close,
 }
@@ -36,6 +41,8 @@ pub(crate) fn answer(g: &mut Game, frames: &mut crate::frames::FrameHistory, r: 
             return Ask::Close;
         }
         "scene-edit" => g.add_scene_edit(req.get("edit").cloned().unwrap_or(Value::Null)),
+        "files" => return Ask::Files(r.merge_files(req.get("files").unwrap_or(&Value::Null))),
+        "shot" => return Ask::Shot,
         _ if crate::host::ops::side_op(g, frames, op, req, &mut extra) => {}
         other => {
             extra.insert("problem".into(), json!(format!("a remote game does not answer {other:?}")));

@@ -75,6 +75,10 @@ defn host-close(id): hash-map("game" "close" "id" id)
 defn host-listen(id dir=nil opts={}):
   merge: opts hash-map("game" "listen" "id" id "dir" dir)
 
+# Ask a game on another machine for its picture now: its viewport shows that
+# still frame from the next answer on (its pictures stay on its machine).
+defn host-shot(id): hash-map("game" "shot" "id" id)
+
 # How a listening game is reached: {"port" "token" "urls" [...] "linked"
 # bool "from" ip "refused" why}, and with "web" the page's "play" address
 # and its "qr" code (one string per row, # dark). nil for other games.

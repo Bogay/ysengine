@@ -13,6 +13,21 @@ impl App {
             let extra = match crate::remote::answer(&mut self.game, &mut self.dev.frames, r, &req) {
                 crate::remote::Ask::Close => continue,
                 crate::remote::Ask::Reply(extra) => extra,
+                crate::remote::Ask::Files(files) => {
+                    // Laid over the folder: the next look for changes reloads them.
+                    let mut extra = serde_json::Map::new();
+                    match self.remote_files.as_ref().map(|o| o.set(&files)) {
+                        Some(Ok(_)) => self.last_reload_check = Instant::now() - Duration::from_secs(1),
+                        Some(Err(e)) => {
+                            extra.insert("problem".into(), json!(format!("files: {e}")));
+                        }
+                        None => {
+                            extra.insert("problem".into(), json!("files: this game takes no files"));
+                        }
+                    }
+                    extra
+                }
+                crate::remote::Ask::Shot => self.remote_shot(),
                 crate::remote::Ask::Step(n) => {
                     for _ in 0..n {
                         if self.closing || self.game.error.is_some() || self.game.debug_paused() {
@@ -35,5 +50,35 @@ impl App {
             r.reply(reply);
         }
         self.remote.as_ref().is_some_and(crate::remote::Remote::held)
+    }
+
+    /// The game's picture now, for the editor: `{"shot" {"png" base64 "size"
+    /// [w h] "tick" t}}`, at most 640 pixels wide (`size` is the game's own).
+    fn remote_shot(&mut self) -> serde_json::Map<String, Value> {
+        use base64::Engine as _;
+        let mut extra = serde_json::Map::new();
+        let logical = self.logical();
+        let Some(w) = &mut self.win else {
+            extra.insert("problem".into(), json!("shot: no window yet"));
+            return extra;
+        };
+        let k = (640.0 / f64::from(logical.0.max(1))).min(1.0);
+        let px = |n: u32| ((f64::from(n) * k).round() as u32).max(1);
+        let made = w.gpu.render_to_image_at(logical, (px(logical.0), px(logical.1)), self.game.config.background, self.game.view.nodes(), self.game.error.as_deref());
+        let png = made.and_then(|img| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut out, image::ImageFormat::Png)?;
+            Ok(out.into_inner())
+        });
+        match png {
+            Ok(bytes) => {
+                let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+                extra.insert("shot".into(), json!({"png": b64, "size": [logical.0, logical.1], "tick": self.game.tick}));
+            }
+            Err(e) => {
+                extra.insert("problem".into(), json!(format!("shot: {e:#}")));
+            }
+        }
+        extra
     }
 }

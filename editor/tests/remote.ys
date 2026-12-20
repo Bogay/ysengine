@@ -13,6 +13,8 @@ rm-wait =: test-update(rm-on.0 merge(rm-waiting {"dt" 0.016}))
 rm-linked =:: {"games": {"game": {"status": "playing", "tick": 5, "config": {}, "remote": {"port": 7781, "token": "abc", "urls": [], "linked": true, "from": "192.168.1.30"}}}}
 rm-link =: test-update(rm-wait.0 merge(rm-linked {"dt" 0.016}))
 rm-off =: ed-remote-stop(rm-link.0)
+rm-shot =: ed-remote-shot([host-pause("game")] rm-link.0)
+rm-no-shot =: ed-remote-shot([host-pause("game")] rm-off.0)
 
 =>: check(
   expect("Remote listens with the game's folder and its page" first(rm-on.1) {"game" "listen" "id" "game" "dir" "." "web" true})
@@ -22,5 +24,7 @@ rm-off =: ed-remote-stop(rm-link.0)
   expect("the toolbar says it waits" clojure::string/includes?(rm-texts(rm-wait.0) "remote - waiting for the game") true)
   expect("linked - no panel" clojure::string/includes?(rm-texts(rm-link.0) "Waiting for the game") false)
   expect("and where it is" clojure::string/includes?(rm-texts(rm-link.0) "remote - linked to 192.168.1.30 - tick 5") true)
+  expect("Pause asks a remote game for its picture" rm-shot [{"game" "pause" "id" "game"} {"game" "shot" "id" "game"}])
+  expect("not a game here" rm-no-shot [{"game" "pause" "id" "game"}])
   expect("Stop opens the game here again" first(rm-off.1) {"game" "open" "id" "game" "dir" "."})
   expect("and edits" [rm-off.0.mode get(rm-off.0 "remote")] ["edit" nil]))

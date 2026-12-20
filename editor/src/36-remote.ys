@@ -18,6 +18,11 @@ defn ed-remote-stop(s):
   s =: merge(dissoc(s "remote" "remote-info") {"mode" "edit" "msg" "stopped"})
   =>: vector(s vector(host-open(GAME ".") host-restart(GAME ed-host-opts(s)) host-step(GAME) {"tick-rate" 0}))
 
+# A paused or stepped game on another machine shows its picture: fx, then a
+# shot when it is remote.
+defn ed-remote-shot(fx s):
+  if(get(s "remote") conj(vec(fx) host-shot(GAME)) fx)
+
 # What the host says about the link, for the view and the toolbar.
 defn ed-remote-update(s in):
   st =: host-status(in GAME)

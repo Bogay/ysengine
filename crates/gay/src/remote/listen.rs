@@ -2,7 +2,7 @@
 //! device (src/remote/mod.rs) and hands each link it takes to its hosts
 //! (src/host.rs), as a hosted game's process would be.
 
-use super::{web::Web, wire};
+use super::{sync::Watch, web::Web, wire};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::io::{Cursor, Read, Write};
@@ -39,13 +39,18 @@ pub(crate) struct Listener {
     links: Receiver<Link>,
     shared: Arc<Shared>,
     thread: Option<std::thread::JoinHandle<()>>,
+    /// The game's folder here, whose changes go to a linked game (src/remote/sync.rs).
+    dir: Option<PathBuf>,
+    watch: Option<Watch>,
 }
 
 impl Listener {
     /// Listen on `port` (0: any free port) on every network the machine is
-    /// on, with a new token. With `web`, the game in that folder: a browser
-    /// on the network can play it, linked (src/remote/web.rs).
-    pub(crate) fn start(port: u16, web: Option<PathBuf>) -> Result<Listener> {
+    /// on, with a new token. `dir` is the game's folder here, if it has one:
+    /// its changed text files go to a linked game; with `web`, a browser on
+    /// the network can play it, linked (src/remote/web.rs).
+    pub(crate) fn start(port: u16, dir: Option<PathBuf>, web: bool) -> Result<Listener> {
+        let web = dir.clone().filter(|_| web);
         let socket = TcpListener::bind(("0.0.0.0", port)).with_context(|| format!("game listen: port {port}"))?;
         socket.set_nonblocking(true)?;
         let port = socket.local_addr()?.port();
@@ -69,12 +74,21 @@ impl Listener {
                 }
             }
         })?;
-        Ok(Listener { port, token, links, shared, thread: Some(thread) })
+        Ok(Listener { port, token, links, shared, thread: Some(thread), dir, watch: None })
     }
 
-    /// The link a game made since the last look, if one did.
+    /// The link a game made since the last look, if one did. The folder's
+    /// changes from then on go to it.
     pub(crate) fn take(&mut self) -> Option<Link> {
-        self.links.try_recv().ok()
+        let link = self.links.try_recv().ok()?;
+        self.watch = self.dir.as_deref().map(Watch::new);
+        Some(link)
+    }
+
+    /// The game's text files changed since its link started, when one
+    /// changed since the last look: `{"path" "text"}`, for a `files` request.
+    pub(crate) fn changed_files(&mut self) -> Option<Value> {
+        self.watch.as_mut()?.poll()
     }
 
     /// What `input.games` says about it: `{"port" p "token" t "urls" [..]

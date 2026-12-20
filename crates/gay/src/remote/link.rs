@@ -29,6 +29,8 @@ pub(crate) struct Remote {
     held: bool,
     /// Its `log` effects since the last reply (while linked).
     logs: Vec<Value>,
+    /// The files the editor sent (src/remote/sync.rs), laid over its folder.
+    files: serde_json::Map<String, Value>,
 }
 
 impl Remote {
@@ -69,7 +71,7 @@ impl Remote {
                 std::thread::sleep(AGAIN);
             }
         })?;
-        Ok(Remote { requests, replies, link: 0, linked: false, held: false, logs: Vec::new() })
+        Ok(Remote { requests, replies, link: 0, linked: false, held: false, logs: Vec::new(), files: Default::default() })
     }
 
     /// The requests that came, parsed (in crates/gay-formats/src/load.rs: they
@@ -123,6 +125,16 @@ impl Remote {
 
     pub(crate) fn take_logs(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.logs)
+    }
+
+    /// Every file the editor has sent, with these (`{"path" "text"}`) over
+    /// the ones before. They stay when a link ends: the game keeps the code
+    /// it runs.
+    pub(crate) fn merge_files(&mut self, files: &Value) -> Value {
+        if let Some(m) = files.as_object() {
+            self.files.extend(m.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+        Value::Object(self.files.clone())
     }
 }
 
