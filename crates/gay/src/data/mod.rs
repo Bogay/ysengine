@@ -1,7 +1,7 @@
 //! Files and outside input: parsing (load*), the game's folders, saves, secrets, caches and YAML.
 //!
 //! The crate root re-exports each module here, so the rest of the engine names them
-//! `crate::<module>` as before; other crates include some of these files with `#[path]`.
+//! `crate::<module>` as before, also those that now live in other crates.
 
 pub(crate) use gay_core::fs_check;
 pub(crate) use gay_core::files;

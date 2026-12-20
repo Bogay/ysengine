@@ -1,9 +1,8 @@
 //! The desktop platform (crates/gay-desktop): windows, audio, gamepads, dialogs, clipboard, notifications and crashes.
 //!
 //! The crate root re-exports each module here, so the rest of the engine names them
-//! `crate::<module>` as before; other crates include some of these files with `#[path]`.
+//! `crate::<module>` as before, also those that now live in other crates.
 
-pub(crate) use gay_core::window_looks;
 pub(crate) use gay_desktop::windowfx;
 pub(crate) use gay_desktop::desk;
 pub(crate) use gay_desktop::file_dialogs;

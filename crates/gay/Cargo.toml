@@ -110,7 +110,7 @@ clipboard = ["gay-desktop/clipboard", "gay-core/clipboard"]
 dialogs = ["gay-desktop/dialogs"]
 keychain = ["gay-desktop/keychain"]
 notify = ["gay-desktop/notify", "gay-core/notify"]
-# `echo`, a source for tests (#490, src/packages/plugin_sources.rs): echo, fail, count.
+# `echo`, a source for tests (#490, gay_plugin::source::echo): echo, fail, count.
 echo-source = ["gay-ys-host/echo"]
 
 [lints.rust]

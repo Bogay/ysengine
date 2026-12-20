@@ -1802,7 +1802,7 @@ fn seed() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::VERSION;
+    use gay_formats::wire::VERSION;
 
     /// Every effect the engine knows has a place in rollback (plan D4/D5).
     /// A new effect lands in Commit until it is put somewhere else here.

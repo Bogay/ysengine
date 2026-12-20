@@ -3513,5 +3513,3 @@ fn rest(c: &Value) -> R<Value> {
     })
 }
 
-#[allow(dead_code)]
-fn unused(_: Flow) {}

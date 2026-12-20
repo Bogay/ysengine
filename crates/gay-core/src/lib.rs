@@ -30,12 +30,12 @@ pub mod ys;
 pub mod ysc_backend;
 
 // The engine's other crates, by the names the core's files use.
-#[allow(unused_imports)]
-use gay_formats::{audio_rules, config_keys, load, load_archive, load_media, pack_exports, package, plugin_manifest, save_slot, sources, version, yaml_out};
+use gay_formats::{audio_rules, config_keys, load, load_archive, pack_exports, package, plugin_manifest, save_slot, sources, version, yaml_out};
 use gay_http as http;
 use gay_physics as physics;
-#[allow(unused_imports)]
-use gay_render::{atlas, draw, fonts, gpu, mesh, node, packed};
+use gay_render::{draw, fonts, gpu, node};
+#[cfg(test)]
+use gay_render::packed;
 #[cfg(test)]
 use gay_render::host_input::fill_input;
 

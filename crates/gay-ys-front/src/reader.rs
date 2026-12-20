@@ -236,16 +236,6 @@ enum Tok {
     F(V),
 }
 
-impl Tok {
-    #[allow(dead_code)]
-    fn text(&self) -> &str {
-        match self {
-            Tok::S(s) => s,
-            Tok::F(_) => "",
-        }
-    }
-}
-
 fn split_colon_calls(token: &str) -> Vec<String> {
     let splat = token.ends_with('*');
     let token = if splat { &token[..token.len() - 1] } else { token };

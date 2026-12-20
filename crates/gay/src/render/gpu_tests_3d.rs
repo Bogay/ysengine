@@ -134,8 +134,8 @@ fn mesh_parts_by_material() {
     let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-mesh-parts-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
-    std::fs::write(dir.join("assets/sq.glb"), crate::mesh::rig::two_parts(false)).unwrap();
-    std::fs::write(dir.join("assets/sqr.glb"), crate::mesh::rig::two_parts(true)).unwrap();
+    std::fs::write(dir.join("assets/sq.glb"), gay_render::mesh::rig::two_parts(false)).unwrap();
+    std::fs::write(dir.join("assets/sqr.glb"), gay_render::mesh::rig::two_parts(true)).unwrap();
     let src = "!ys-0\ndefshader solid(uv color):\n  =>: vec4(r g 0 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();

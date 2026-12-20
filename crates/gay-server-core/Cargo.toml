@@ -13,13 +13,13 @@ gay-formats = { path = "../gay-formats", features = ["archive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # crates/gay-formats/src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
 serde = "1"
-# crates/gay-formats/src/load.rs (included) reads app.yaml and test files.
+# crates/gay-formats/src/load.rs reads app.yaml and test files.
 serde_yaml_ng = "0.10"
 # The fetch ask's checks (allow-list, headers) and answers: the engine's http rules.
 gay-http = { path = "../gay-http" }
 # isolate.rs: form-urlencoding.
 url = "2"
-# Crypto asks: crates/gay-formats/src/auth.rs (included) and its crates, as the engine has them.
+# Crypto asks: crates/gay-formats/src/auth.rs and its crates, as the engine has them.
 base64 = "0.22"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
 hmac = "0.12"

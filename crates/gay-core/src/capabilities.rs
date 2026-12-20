@@ -6,7 +6,7 @@
 //! the game running without it. An unknown name is an error too: it means
 //! the game was made for a newer engine.
 //!
-//! The browser runs this file too: web/engine compiles it with `#[path]`
+//! The browser runs this file too: web/engine uses it from gay-core
 //! (`checkRequires` there) and passes what the page lacks. docs/game-api.md's
 //! config section and docs/stability.md list the names.
 

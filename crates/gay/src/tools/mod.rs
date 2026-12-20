@@ -1,7 +1,7 @@
 //! Developer commands: lint, LSP, fmt, doc, bench, movie, test runs, the editor's commands and profilers.
 //!
 //! The crate root re-exports each module here, so the rest of the engine names them
-//! `crate::<module>` as before; other crates include some of these files with `#[path]`.
+//! `crate::<module>` as before, also those that now live in other crates.
 
 pub(crate) mod lint;
 pub(crate) mod lsp;
