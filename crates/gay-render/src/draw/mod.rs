@@ -29,6 +29,14 @@
 //!     keeps its commands inside the screen box of that rect; nested clips
 //!     intersect. A clipped group holding 3D commands gets its own 3D pass
 //!     (camera, light, depth) drawn into the clip rect.
+//!     `alpha: 0..1` (default 1) draws the group as one layer at that opacity:
+//!     into a frame of its own (`Layer`) shown with the alpha, so shapes inside
+//!     don't show through each other. 0 draws nothing. Without layers (a hosted
+//!     game's view, picking, a lit group, a group holding 3D of its scene, a
+//!     group of one plain rect or circle) the alpha multiplies the colours
+//!     inside: vertex colours and 3D tints, so a `defshader` shape whose shader
+//!     ignores `color` doesn't fade, and GPU particles keep their own alpha.
+//!     `into` ignores `alpha`.
 //!   {post: "shader", params: {...}}
 //!     after the frame is drawn, runs a `defshader` shader over all of it
 //!     (`sample(uv)` reads the frame). Several run in view order. A `post`
@@ -69,6 +77,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod alpha;
 mod builder;
 pub mod mesh_geometry;
 mod commands;
@@ -79,7 +88,7 @@ mod sprites;
 mod textures;
 mod three;
 #[allow(unused_imports)]
-pub use self::{builder::*, commands::*, geom::*, pick::*, shapes::*, sprites::*, textures::*, three::*};
+pub use self::{alpha::*, builder::*, commands::*, geom::*, pick::*, shapes::*, sprites::*, textures::*, three::*};
 
 /// How the logical canvas fills the window (`scale` in config).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

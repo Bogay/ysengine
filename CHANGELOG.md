@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`alpha` on a `group` (#462).** `{"group" [...] "alpha" 0.5}` draws the group as one layer at that
+  opacity, so overlapping shapes inside don't show through each other and a fade or crossfade is one
+  key, not a rewrite of every command's colour. Nested alphas multiply, `0` draws nothing, and it
+  works with `clip`, `blend`, `post` and the group's transform. A group in a lit group, holding 3D of
+  its scene, or of one plain `rect` or `circle` fades its colours instead; `into` ignores `alpha`
+  (docs/game-api.md, "group").
 - **Breaking (tests): `gay test` runs the physics world.** `test-init` builds it from init's
   `physics` effects, and `test-step` (and `test-update`, `test-run`, `test-idle`, the edit and
   online helpers) step it by the input's `dt` and pass what moved as `input.physics` before

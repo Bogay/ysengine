@@ -93,13 +93,28 @@ impl<'a> Builder<'a> {
                 None => None,
                 Some(v) => Some(into_target(v)?),
             };
+            // An `into` group ignores `alpha` (even a bad one).
+            let alpha = if into.is_some() { 1.0 } else { group_alpha(cmd)? };
+            // Fully see-through: nothing of it is drawn. Picking still walks it,
+            // so its `id` hit areas stay (as a hidden shape's do).
+            let hidden = alpha <= 0.0 && self.ids.is_none();
             // Picking and hosted games draw it in place (their posts don't run).
-            let layered = self.logical.is_some()
-                && self.ids.is_none()
-                && self.scope.is_empty()
-                && g.items().is_some_and(|mut cs| cs.any(|c| c.get("post").is_some()));
+            // A group with `alpha` below 1 is one too, unless a frame of its own
+            // would be wrong: inside a lit group (its lights don't reach into a
+            // layer), holding 3D of this scene (the layer has no depth or sky of
+            // it), or a single plain shape (nothing to overlap).
+            let can_layer = self.logical.is_some() && self.ids.is_none() && self.scope.is_empty();
+            let fading = alpha < 1.0 && self.ids.is_none() && into.is_none();
+            let lit_here = self.lit.is_some() || self.light_set.is_some();
+            let layered = can_layer
+                && (g.items().is_some_and(|mut cs| cs.any(|c| c.get("post").is_some()))
+                    || (fading && !lit_here && !holds_3d(&children) && !is_one_plain_shape(&children)));
+            // No layers here (or a lit group): the alpha goes into the colours.
+            let mark = (fading && !layered && !hidden).then(|| self.fade_mark());
             let mut problem = Ok(());
-            if let Some((name, size)) = into {
+            if hidden {
+                // Nothing to draw.
+            } else if let Some((name, size)) = into {
                 // Drawn into an image, not here: nothing of it is on screen to pick.
                 if self.ids.is_none() {
                     problem = if self.logical.is_none() || !self.scope.is_empty() {
@@ -111,7 +126,7 @@ impl<'a> Builder<'a> {
                     };
                 }
             } else if layered {
-                problem = self.layer(children.iter().copied());
+                problem = self.layer(children.iter().copied(), alpha);
             } else {
                 for c in children {
                     if let Err(e) = self.command(c)
@@ -119,6 +134,9 @@ impl<'a> Builder<'a> {
                         problem = Err(e);
                     }
                 }
+            }
+            if let Some(m) = mark {
+                self.fade_since(&m, alpha);
             }
             (self.xf, self.clip, self.rect, self.pass, self.blend) = (outer, outer_clip, outer_rect, outer_pass, outer_blend);
             (self.lit, self.light_set, self.xf3) = (outer_lit, outer_set, outer3);
@@ -191,14 +209,14 @@ impl<'a> Builder<'a> {
     /// their own, as this one would draw them here (transform, clip, blend,
     /// the 3D camera and lights so far), then the layer's frame drawn over
     /// the whole canvas, blended as the group is. A lit group's lights don't
-    /// reach into it.
-    pub(super) fn layer<'v, N: Node<'v>>(&mut self, children: impl Iterator<Item = N>) -> Result<(), String> {
+    /// reach into it. `alpha` is how much of it shows (a group's `alpha`).
+    pub(super) fn layer<'v, N: Node<'v>>(&mut self, children: impl Iterator<Item = N>, alpha: f32) -> Result<(), String> {
         let (k, problem) = self.layer_frame(children, 1.0);
         let logical = self.logical.unwrap_or((1, 1));
         let (clip, blend) = (self.clip, self.blend);
         let (w, h) = (logical.0 as f32, logical.1 as f32);
         let verts = [([0.0, 0.0], [0.0, 0.0]), ([w, 0.0], [1.0, 0.0]), ([w, h], [1.0, 1.0]), ([0.0, 0.0], [0.0, 0.0]), ([w, h], [1.0, 1.0]), ([0.0, h], [0.0, 1.0])]
-            .map(|(pos, uv)| Vertex { pos, uv, color: [1.0; 4] })
+            .map(|(pos, uv)| Vertex { pos, uv, color: [1.0, 1.0, 1.0, alpha] })
             .to_vec();
         let blend = if blend == Blend::Add { Blend::Plus } else { Blend::Over };
         self.cut = false;
