@@ -43,6 +43,7 @@ impl Gpu {
         self.pipelines.truncate(1);
         self.pipeline_wgsl.truncate(1);
         self.depth_shaders.clear();
+        self.sun_shaders.clear();
         self.extra_pipelines.retain(|k, _| k.0 == 0 || k.0 >= BLOOM_SHADER);
         self.shader_names.clear();
         self.shader_images.clear();
@@ -66,6 +67,9 @@ impl Gpu {
             let id = (self.pipelines.len() - 1) as u32;
             if sh.reads_depth {
                 self.depth_shaders.insert(id);
+            }
+            if sh.reads_sun {
+                self.sun_shaders.insert(id);
             }
             if !sh.images.is_empty() && (sh.wgsl.is_ok() || sh.wgsl3d.is_ok()) {
                 self.shader_images.insert(id, sh.images);

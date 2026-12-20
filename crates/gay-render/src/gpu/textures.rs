@@ -102,7 +102,7 @@ impl Textures for Gpu {
     fn shader_works(&mut self, id: u32, three: bool) -> Result<(), String> {
         match (self.shaders3d.get(&id), three) {
             (Some((Some(e), _)), false) if self.warping.contains(&id) => Err(format!("{e}, so it can't draw 2D")),
-            (Some((Some(e), _)), false) => Err(format!("it reads inputs only meshes have (world-pos, world-normal or view-dir), so it can't draw 2D:\n{e}")),
+            (Some((Some(e), _)), false) => Err(format!("it reads inputs only meshes have (world-pos, world-normal, view-dir or the sun's), so it can't draw 2D:\n{e}")),
             (Some((_, Err(e))), true) => Err(format!("it can't draw meshes:\n{e}")),
             _ => Ok(()),
         }

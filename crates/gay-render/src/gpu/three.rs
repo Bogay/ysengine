@@ -519,7 +519,8 @@ impl Gpu {
         type Caster = ((u32, Option<[u32; 2]>), Instance);
         let mut casters: Vec<Caster> = Vec::new();
         for d in &scene.draws {
-            if d.billboard.is_some() || d.ribbon.is_some() || d.blend != draw::Blend::Alpha || d.unlit || warps(d) || self.see_through(d) {
+            let self_lit = d.shader.as_ref().is_some_and(|s| self.sun_shaders.contains(&s.0));
+            if d.billboard.is_some() || d.ribbon.is_some() || d.blend != draw::Blend::Alpha || (d.unlit && !self_lit) || warps(d) || self.see_through(d) {
                 continue;
             }
             let Some(m) = self.meshes.get(d.mesh as usize).filter(|m| m.buffers.is_some()) else { continue };

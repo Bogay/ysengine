@@ -240,6 +240,57 @@ fn mesh_cull_and_vertex_inputs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Mesh shaders read the scene's sun: `sun-dir` (the way to it),
+/// `sun-color`, `ambient` and `sunlit` (past shadows); an `unlit` mesh
+/// whose shader reads them casts the sun's shadow, since it lights itself.
+#[test]
+fn mesh_shaders_read_the_sun() {
+    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-mesh-sun-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = "!ys-0\ndefshader sun-col(uv color):\n  =>: vec4(sun-color 1)\n\
+               defshader facing(uv color):\n  =>: vec4(max(dot(world-normal sun-dir) 0) 0 0 1)\n\
+               defshader amb(uv color):\n  =>: vec4(ambient 1)\n\
+               defshader shade(uv color):\n  =>: vec4(sunlit sunlit sunlit 1)\n\
+               defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    assert!(gpu.set_shaders(&game.shaders).is_empty());
+    use serde_json::json;
+    let shot = |gpu: &mut Gpu, cmds: serde_json::Value| {
+        gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], cmds.as_array().unwrap(), None).unwrap()
+    };
+    let cube = |sh: &str| json!({"mesh": "cube", "unlit": true, "shader": sh, "params": {}});
+    let front = |gpu: &mut Gpu, light: serde_json::Value, sh: &str| shot(gpu, json!([{"camera3d": [0, 0, 3]}, light, cube(sh)])).get_pixel(16, 16).0;
+    // Light travelling -z: the sun is toward +z, where the camera and the cube's near face are.
+    assert_eq!(front(&mut gpu, json!({"light3d": [0, 0, -1], "color": [1, 0, 0]}), "sun-col"), [255, 0, 0, 255]);
+    assert_eq!(front(&mut gpu, json!({"light3d": [0, 0, -1]}), "facing"), [255, 0, 0, 255]);
+    assert_eq!(front(&mut gpu, json!({"light3d": [0, 0, 1]}), "facing"), [0, 0, 0, 255], "lit from behind");
+    assert_eq!(front(&mut gpu, json!({"light3d": [0, 0, -1], "ambient": [0, 1, 0]}), "amb"), [0, 255, 0, 255]);
+    // From above: a floor showing `sunlit`, a cube up at the left, the sun
+    // slanting to the right, so the cube's shadow falls right of the middle.
+    let scene = |caster: serde_json::Value| {
+        json!([
+            {"camera3d": [0, 5, 0.001], "target": [0, 0, 0]},
+            {"light3d": [1, -1, 0], "shadows": true},
+            {"mesh": "plane", "scale": 10, "unlit": true, "shader": "shade", "params": {}},
+            caster
+        ])
+    };
+    let row = |img: &image::RgbaImage| (0..32).map(|x| img.get_pixel(x, 16).0[0]).collect::<Vec<u8>>();
+    let lit_caster = row(&shot(&mut gpu, scene(json!({"mesh": "cube", "pos": [-0.5, 1, 0], "scale": 0.5, "unlit": true, "shader": "shade", "params": {}}))));
+    let plain_unlit = row(&shot(&mut gpu, scene(json!({"mesh": "cube", "pos": [-0.5, 1, 0], "scale": 0.5, "unlit": true}))));
+    assert!(lit_caster[19] < 60 && lit_caster[28] > 200, "the shadow, then sun: {lit_caster:?}");
+    assert!(plain_unlit[19] > 200, "a plain unlit cube casts none: {plain_unlit:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `defshader-vertex`: a mesh shader's vertex part moves vertices
 /// before they are drawn, shares the shader's params, and its draws are
 /// never culled (their bounds say nothing). Alone, it draws the mesh's

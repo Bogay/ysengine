@@ -155,6 +155,9 @@ pub struct ShaderSource {
     /// It reads the 3D depth (`depth` or `world-at`), so a post pass with it
     /// needs the depth kept (`Gpu::begin_posts`).
     pub reads_depth: bool,
+    /// It reads the scene's sun (`sun-dir`, `sun-color`, `ambient` or
+    /// `sunlit`), so it lights its meshes itself (`Gpu::sun_shaders`).
+    pub reads_sun: bool,
     /// The images it reads by name, by slot (`image("glow" uv)`).
     pub images: Vec<String>,
     /// It has a vertex part (`defshader-vertex`), which moves the vertices
@@ -183,6 +186,7 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
                     wgsl3d: Err("it is a GLSL shader (defshader-glsl), which draws 2D shapes, posts and images, not meshes".to_string()),
                     params: g.params.into(),
                     reads_depth: false,
+                    reads_sun: false,
                     images: g.images,
                     warps: false,
                 }),
@@ -226,7 +230,8 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
             (wgsl, wgsl3d) => {
                 let reads_depth = body.contains("ys_depth(") || body.contains("ys_world_at(");
                 let images = info.get("images").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
-                ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into(), reads_depth, images, warps: vbody.is_some() })
+                let reads_sun = ["u.sun_dir", "u.sun_color", "ys_ambient_at(", "ys_sunlit("].iter().any(|k| body.contains(k));
+                ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into(), reads_depth, reads_sun, images, warps: vbody.is_some() })
             }
         }
     }
