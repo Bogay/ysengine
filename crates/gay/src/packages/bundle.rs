@@ -54,6 +54,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("game-packs.js", include_str!("../../../../web/game-packs.js")),
     ("secrets.js", include_str!("../../../../web/secrets.js")),
     ("notify.js", include_str!("../../../../web/notify.js")),
+    ("video.js", include_str!("../../../../web/video.js")),
     ("desk.js", include_str!("../../../../web/desk.js")),
     ("vendor/js-yaml.mjs", include_str!("../../../../web/vendor/js-yaml.mjs")),
     ("vendor/js-yaml.LICENSE", include_str!("../../../../web/vendor/js-yaml.LICENSE")),
