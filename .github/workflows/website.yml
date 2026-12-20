@@ -112,7 +112,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
@@ -139,7 +139,7 @@ jobs:
 
       - name: Restore the Rust cache
         id: rust-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
           key: rust-${{ runner.os }}-${{ steps.rust-key.outputs.rustc }}-${{ hashFiles('Cargo.lock', '*/**/Cargo.lock') }}-${{ steps.rust-key.outputs.parts }}
@@ -284,7 +284,7 @@ jobs:
       - name: Restore Gaugeloft's engine
         id: gauge-cache
         if: inputs.galleries
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ${{ env.EX }}/.engine/target/release/gay
@@ -299,7 +299,7 @@ jobs:
       # doesn't throw the 20-minute build away.
       - name: Save Gaugeloft's engine
         if: inputs.galleries && steps.gauge-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ${{ env.EX }}/.engine/target/release/gay
@@ -367,7 +367,7 @@ jobs:
           echo "Exported $(find website/dist/site -type f | wc -l) files from $(git rev-parse --short HEAD)." \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
@@ -516,7 +516,7 @@ jobs:
 
       - name: Save the Rust cache
         if: ${{ !cancelled() && steps.rust-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.RUST_CACHE_PATHS }}
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
