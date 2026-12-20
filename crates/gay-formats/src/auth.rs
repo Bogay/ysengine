@@ -39,7 +39,7 @@ pub const MAX_NAME: usize = 32;
 
 /// Who a player is: their account id (the token's `sub`, unique for the
 /// issuer, such as `github:16890663`) and the name other players see.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Account {
     pub id: String,
     pub name: String,

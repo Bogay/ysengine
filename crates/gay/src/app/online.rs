@@ -23,73 +23,51 @@ impl App {
         let mut dropped = false;
         while let Some(ev) = np.client.poll() {
             match ev {
-                net::Event::Message(m) => {
-                    let player = m.get("player").and_then(Value::as_u64).map(|p| p as usize);
-                    match m.get("type").and_then(Value::as_str) {
-                        Some("input") => {
-                            let t = m.get("tick").and_then(Value::as_u64);
-                            if let (Some(p), Some(t), Some(i)) = (player, t, m.get("input")) {
-                                np.sync.receive(p, t, i.clone());
-                            }
+                net::Event::Message(m) => match wire::parse(&m) {
+                    Err(e) => eprintln!("[net] {e}"),
+                    Ok(wire::Message::Input(i)) => {
+                        if let Some(p) = i.player {
+                            np.sync.receive(p as usize, i.tick, i.input);
                         }
-                        Some("hash") => {
-                            if let (Sync::Roll(rp), Some(ack)) = (&mut np.sync, m.get("ack").and_then(Value::as_u64)) {
-                                rp.acked(ack);
-                            }
-                            for (t, h) in net::hashes_in(&m) {
-                                if let Some(p) = player
-                                    && let Some(d) = np.check.theirs(p, t, h) {
-                                    desync_found(np, &self.game, d);
-                                }
-                            }
-                        }
-                        Some("state") => {
-                            let t = m.get("tick").and_then(Value::as_u64).unwrap_or(0);
-                            let theirs = m.get("state").cloned().unwrap_or(Value::Null);
-                            their_state(&self.game, player.unwrap_or(0), t, &theirs);
-                        }
-                        Some("away") => {
-                            let p = player.unwrap_or(0);
-                            let secs = m.get("seconds").and_then(Value::as_u64).unwrap_or(0);
-                            println!("[net] player {} dropped out; the relay holds their seat for {secs} s", p + 1);
-                            np.away.insert(p, Instant::now());
-                        }
-                        Some("back") => {
-                            let p = player.unwrap_or(0);
-                            println!("[net] player {} is back", p + 1);
-                            np.away.remove(&p);
-                        }
-                        // Our seat, back over a new connection.
-                        Some("welcome") if m["rejoined"] == true => np.reconnected(&m),
-                        // Watching again: the log goes on from where we were.
-                        Some("welcome") if m["watching"] == true && m.get("resume").is_some() && np.reconnect.is_some() => np.reconnected(&m),
-                        // A plain welcome while reconnecting: the relay no
-                        // longer has our game (it restarted), so it seated us
-                        // in a new room of the same name.
-                        Some("welcome") if np.reconnect.is_some() => np.end("the relay lost the room".into()),
-                        Some("leave") => {
-                            np.end(format!("player {} left the game", player.unwrap_or(0) + 1));
-                        }
-                        // An open room: someone came in or left, on a tick
-                        // every machine runs with the new seats.
-                        Some(kind @ ("joined" | "left")) => {
-                            let p = player.unwrap_or(0);
-                            if p != np.sync.me() {
-                                let verb = if kind == "joined" { "joins" } else { "left" };
-                                println!("[net] player {} {verb} (tick {})", p + 1, m.get("tick").and_then(Value::as_u64).unwrap_or(0));
-                            }
-                            np.away.remove(&p);
-                            if let Err(e) = np.sync.change(&m) {
-                                np.end(e);
-                            }
-                        }
-                        Some("error") => {
-                            let msg = m.get("message").and_then(Value::as_str).unwrap_or("error");
-                            np.end(format!("relay: {msg}"));
-                        }
-                        _ => {}
                     }
-                }
+                    Ok(wire::Message::Hash(h)) => {
+                        if let (Sync::Roll(rp), Some(ack)) = (&mut np.sync, h.ack) {
+                            rp.acked(ack);
+                        }
+                        for (t, hash) in net::hashes_in(&m) {
+                            if let Some(p) = h.player
+                                && let Some(d) = np.check.theirs(p as usize, t, hash) {
+                                desync_found(np, &self.game, d);
+                            }
+                        }
+                    }
+                    Ok(wire::Message::State(s)) => their_state(&self.game, s.player.unwrap_or(0) as usize, s.tick, &s.state),
+                    Ok(wire::Message::Away(a)) => {
+                        let p = a.player as usize;
+                        println!("[net] player {} dropped out; the relay holds their seat for {} s", p + 1, a.seconds);
+                        np.away.insert(p, Instant::now());
+                    }
+                    Ok(wire::Message::Back(b)) => {
+                        let p = b.player as usize;
+                        println!("[net] player {} is back", p + 1);
+                        np.away.remove(&p);
+                    }
+                    // Our seat, back over a new connection.
+                    Ok(wire::Message::Welcome(w)) if w.rejoined => np.reconnected(&w),
+                    // Watching again: the log goes on from where we were.
+                    Ok(wire::Message::Welcome(w)) if w.watching && w.resume.is_some() && np.reconnect.is_some() => np.reconnected(&w),
+                    // A plain welcome while reconnecting: the relay no
+                    // longer has our game (it restarted), so it seated us
+                    // in a new room of the same name.
+                    Ok(wire::Message::Welcome(_)) if np.reconnect.is_some() => np.end("the relay lost the room".into()),
+                    Ok(wire::Message::Leave(l)) => np.end(format!("player {} left the game", l.player.unwrap_or(0) + 1)),
+                    // An open room: someone came in or left, on a tick
+                    // every machine runs with the new seats.
+                    Ok(wire::Message::Joined(c)) => seat_changed(np, &m, "joins", &c),
+                    Ok(wire::Message::Left(c)) => seat_changed(np, &m, "left", &c),
+                    Ok(wire::Message::Error(e)) => np.end(format!("relay: {}", e.message)),
+                    Ok(_) => {}
+                },
                 net::Event::Closed(why) => {
                     if (np.secret.is_some() || np.watching) && np.gone.is_none() {
                         dropped = true;
@@ -377,5 +355,17 @@ impl App {
         if self.net.is_some() {
             self.game.drop_frames(&gone);
         }
+    }
+}
+
+/// A `joined` or `left` from the relay: say so, and give the seats to `sync`.
+fn seat_changed(np: &mut NetPlay, m: &Value, verb: &str, c: &wire::Change) {
+    let p = c.player as usize;
+    if p != np.sync.me() {
+        println!("[net] player {} {verb} (tick {})", p + 1, c.tick);
+    }
+    np.away.remove(&p);
+    if let Err(e) = np.sync.change(m) {
+        np.end(e);
     }
 }
