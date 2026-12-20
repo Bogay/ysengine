@@ -23,11 +23,12 @@ Where things are:
 | `crates/gay/` | The desktop engine, the `gay` binary (window, input, audio, effects, relay, CLI) |
 | `crates/gay-core/` | The game core, with no IO of its own (the `Platform`'s): one game's open, tick, requests and reload (`src/game/`), YS, input, scenes, the view tree, `fs` rules, saves, packs, capabilities, sandbox, notify and dialog queues; builds for wasm32 too |
 | `crates/gay/src/app/` | The window and event loop (`gay run`, online play, recording) |
-| `crates/gay/src/render/` | System fonts, and the renderer tests that open a game |
+| `crates/gay/src/render/` | The renderer tests that open a game |
 | `crates/gay/src/network/` | Online play over WebSocket/WebTransport, `gay serve`, rollback (its rules are in gay-formats) |
 | `crates/gay/src/packages/` | Packages and plugins: `gay pkg`, packs, sources, the registry, bundles, licences |
-| `crates/gay/src/data/` | The editor's `fs` operations, secrets, caches |
-| `crates/gay/src/desktop/` | Window looks, audio, gamepads, keys, dialogs, clipboard, notifications, crash reports |
+| `crates/gay/src/data/` | The editor's `fs` operations, caches |
+| `crates/gay-desktop/` | What owns an OS handle, behind the core's `Platform` (`os::Desktop`): window looks and cursors, the desk, audio, gamepads, keys, file dialogs, clipboard, notifications, crash reports, system fonts, the keychain, process sources; the cargo features audio/gamepad/clipboard/dialogs/keychain/notify are its |
+| `crates/gay/src/desktop/` | Re-exports gay-desktop's modules at their old `crate::` paths |
 | `crates/gay/src/tools/` | Developer commands: lint, LSP, fmt, doc, bench, movie, `gay test`, editor commands, profilers |
 | `crates/gay/src/*.rs` | The effects host, launcher, sandbox storage |
 | `crates/gay/src/prelude/*.ys` | The prelude every game gets, in name order; `crates/gay/src/driver.ys` runs the game |

@@ -98,7 +98,7 @@ impl Game {
     }
 
     /// Keep the secrets of the `secret` effects among fx (crates/gay-http,
-    /// src/data/secrets.rs); returns the rest. Only an interactive run keeps them:
+    /// crates/gay-desktop/src/secrets.rs); returns the rest. Only an interactive run keeps them:
     /// a replay, `shot` or `test` runs the effects without touching the
     /// player's store, and online games have none.
     pub(super) fn take_secrets(&mut self, fx: Vec<Value>) -> Vec<Value> {
@@ -136,7 +136,7 @@ impl Game {
     }
 
     /// An interactive run: the game's secrets are kept in `store`
-    /// (src/data/secrets.rs; None: in memory, until the game closes).
+    /// (crates/gay-desktop/src/secrets.rs; None: in memory, until the game closes).
     pub fn use_secrets(&mut self, store: Option<Box<dyn crate::http::SecretStore>>) {
         match store {
             Some(s) => self.http.secrets = s,

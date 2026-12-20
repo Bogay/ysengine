@@ -172,7 +172,7 @@ export class Folder {
   }
 }
 
-// fs save-as, offer and open-file: the player's own files (crates/gay/src/desktop/file_dialogs.rs on
+// fs save-as, offer and open-file: the player's own files (crates/gay-desktop/src/file_dialogs.rs on
 // the desktop). The page asks with what it has: a save picker where the
 // browser offers one (else a download), and a file input. They need the
 // user gesture of the click or key press whose update asked, as fullscreen
@@ -233,7 +233,7 @@ export function pickFile(accept, win = globalThis) {
 }
 
 /** Carry out a checked save-as, offer or open-file (fsCheck's answer req,
- *  for the folder) and answer as crates/gay/src/desktop/file_dialogs.rs does. */
+ *  for the folder) and answer as crates/gay-desktop/src/file_dialogs.rs does. */
 export async function fileDialog(m, folder, req, win = globalThis) {
   if (req.op === 'open-file') {
     const file = await pickFile(req.accept, win);

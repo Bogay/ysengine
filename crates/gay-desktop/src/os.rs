@@ -1,9 +1,9 @@
 //! The desktop platform of a game the engine runs for real: [`Native`]'s
 //! files, clock and http, plus what the core's platform leaves out because
 //! it reaches the system: the game's own programs (`kind: source` plugins,
-//! src/packages/process_source.rs) and, for a player, the system's
-//! notifications (src/desktop/notify_os/) and its save and open dialogs
-//! (src/desktop/file_dialogs.rs).
+//! crates/gay-desktop/src/process_source.rs) and, for a player, the system's
+//! notifications (crates/gay-desktop/src/notify_os/) and its save and open dialogs
+//! (crates/gay-desktop/src/file_dialogs.rs).
 //!
 //! `run`, `edit` and hosted games use [`Desktop::PLAYER`], `gay edit --cmd`
 //! [`Desktop::HEADLESS`]; the tools, tests, `shot` and replays open games on

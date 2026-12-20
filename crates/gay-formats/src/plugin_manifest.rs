@@ -33,7 +33,7 @@ pub const FILE: &str = "plugin.yaml";
 pub const KINDS: &[&str] = &["ys", "assets", "source", "wasm"];
 
 /// The kind of plugin that is a program answering a source's calls (#490):
-/// `run:` names it, `ops:` its operations (crates/gay/src/packages/process_source.rs).
+/// `run:` names it, `ops:` its operations (crates/gay-desktop/src/process_source.rs).
 pub const SOURCE: &str = "source";
 
 /// The kind of plugin that is a WebAssembly module (#489): `module:` names

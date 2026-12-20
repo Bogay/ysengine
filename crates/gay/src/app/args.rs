@@ -60,7 +60,7 @@ pub(crate) struct Args {
     /// `vfx-strip --times/--cell/--cols/--origin/--with/--burst` (src/tools/vfxstrip.rs).
     pub(crate) strip: vfxstrip::Opts,
     /// `run --secrets auto|keychain|file`: where the secret effect keeps
-    /// secrets (src/data/secrets.rs); `GAY_SECRETS` without it.
+    /// secrets (crates/gay-desktop/src/secrets.rs); `GAY_SECRETS` without it.
     pub(crate) secrets: Option<String>,
     /// `run --sandboxed`: a game someone else made, given only `allow`
     /// (`--allow`, src/sandbox.rs).

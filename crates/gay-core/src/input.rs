@@ -360,7 +360,7 @@ pub struct Input {
     touch_ids: BTreeMap<u64, u32>,
     /// The small id of the touch that drives the mouse, while it is down.
     mouse_touch: Option<u32>,
-    /// A multi-window game's windows and monitors (src/desktop/desk.rs): the
+    /// A multi-window game's windows and monitors (crates/gay-desktop/src/desk.rs): the
     /// top-level keys `windows`, `monitors`, `window-moves` and, for one
     /// update, `window-closed`.
     pub desk: Option<Map<String, Value>>,

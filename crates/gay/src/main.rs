@@ -6,7 +6,7 @@
 //!   gay token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay replay <game-dir> <FILE>
 //!   gay bundle <game-dir> --out DIR|FILE.zip [--web]
-//!   gay secrets [list] | forget <game-dir|id>   (the secret effect's store; src/data/secrets.rs)
+//!   gay secrets [list] | forget <game-dir|id>   (the secret effect's store; crates/gay-desktop/src/secrets.rs)
 //!   gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...   (packages; src/packages/pkg.rs)
 //!   gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
@@ -20,7 +20,7 @@
 //!   gay licenses [--self | --web] [--yaml]   (src/packages/licenses.rs)
 //!   gay sbom <game-dir>|--engine [--web]     (src/packages/sbom.rs)
 //!   gay host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
-//!   gay notify-daemon <app-id> [--login]   (Linux: a game's notifications after it closed; src/desktop/notify_os/later.rs)
+//!   gay notify-daemon <app-id> [--login]   (Linux: a game's notifications after it closed; crates/gay-desktop/src/notify_os/later.rs)
 
 
 mod render;
@@ -48,7 +48,6 @@ pub(crate) use gay_ys_host::frames;
 pub(crate) use gay_formats::{load, load_media, load_archive, version, wire, auth, relay, netcode, slots, pack_exports, plugin_manifest, package, config_keys, sources, save_slot, yaml_out, audio_rules};
 mod app;
 use gay_core::capabilities;
-use gay_core::dialogs;
 use gay_core::game;
 mod host;
 mod host_answers;

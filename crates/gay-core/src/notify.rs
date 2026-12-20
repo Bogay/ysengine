@@ -31,7 +31,7 @@
 //!
 //! This file is the core's half: the checks and the queue of one game. The
 //! platform shows them ([`crate::platform::Platform::notifier`]): on the
-//! desktop, src/desktop/notify_os/ (D-Bus on Linux, toasts on Windows, the
+//! desktop, crates/gay-desktop/src/notify_os/ (D-Bus on Linux, toasts on Windows, the
 //! notification center on macOS); a platform with none answers
 //! `allowed: false`.
 

@@ -231,7 +231,7 @@ pub struct Sources {
     /// The names the game's config `requires:`: the only sources it may use.
     pub allowed: Vec<String>,
     /// Where backends come from: the game's process sources
-    /// (src/packages/process_source.rs) on the desktop, then the compiled-in plugins'.
+    /// (crates/gay-desktop/src/process_source.rs) on the desktop, then the compiled-in plugins'.
     pub backends: Backends,
     /// Sources this engine can't run that only the desktop's can (a
     /// program, in the browser): their effects say so.

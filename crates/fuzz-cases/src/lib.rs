@@ -245,7 +245,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             }
         }
         InputKind::GameData | InputKind::Save => {
-            // The desktop's secrets file (crates/gay/src/data/secrets.rs): a sealed one always
+            // The desktop's secrets file (crates/gay-desktop/src/secrets.rs): a sealed one always
             // has room for its tag.
             if let Ok(load::SecretsFile::Sealed { data: d, .. }) = load::<load::SecretsFile>(data)
                 && d.len() < 16
@@ -372,7 +372,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::SourceLine => {
             let Ok(t) = std::str::from_utf8(data) else { return Ok(()) };
             if let Ok(SourceLine(m)) = load::<SourceLine>(t) {
-                // As crates/gay/src/packages/process_source.rs hands it on: a stream's event or
+                // As crates/gay-desktop/src/process_source.rs hands it on: a stream's event or
                 // a call's value, into a later input's sources.
                 let a = json!({"ok": m.get("ok").and_then(Value::as_bool).unwrap_or(true), "value": m.get("value").cloned().unwrap_or(Value::Null), "events": [m.get("event").cloned().unwrap_or(Value::Null)]});
                 strict(ys_call("fuzz-source", &[a]), "reading a source answer threw")?;

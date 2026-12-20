@@ -2,7 +2,7 @@
 //! (crates/gay-core/src/fs_check.rs checks them): the core's half, the jobs and the
 //! queue of their answers. The platform opens the dialog and carries the job
 //! out ([`crate::platform::Platform::dialog`]; on the desktop,
-//! src/desktop/file_dialogs.rs), so the game keeps drawing while it is open.
+//! crates/gay-desktop/src/file_dialogs.rs), so the game keeps drawing while it is open.
 //! Its answer comes in a later input's `fs` under the request's id, as a
 //! watched file's change does: `{"ok" true "name" "level.yaml"}` (saved
 //! under that file name), `{"name" "a.yaml" "data" ...}` (opened, as a

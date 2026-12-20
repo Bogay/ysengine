@@ -6,10 +6,6 @@
 //! Natively the desktop binary (crates/gay) gives it its own platform
 //! (`os::Desktop`), or `platform::Native` headless.
 
-// Not everything here is used by every user of the core (the browser takes
-// only some of it yet).
-#![allow(dead_code)]
-
 pub mod capabilities;
 pub mod dialogs;
 pub mod files;

@@ -236,7 +236,7 @@ pub struct Gpu {
     /// Each font's fallback fonts, from the game's config (`fonts` entries
     /// like `{name: mono, fallback: [huninn]}`; `set_font_fallbacks`).
     font_fallbacks: fonts::Fallbacks,
-    /// What the last `font-fallback` effect asked for (crates/gay/src/render/sysfont.rs), so
+    /// What the last `font-fallback` effect asked for (crates/gay-desktop/src/sysfont.rs), so
     /// the same one again doesn't look for the font again.
     pub font_fallback_key: String,
     /// Engine draw commands drawn over the game's view (the F1/F2 dev tools).
@@ -798,16 +798,16 @@ fn error_overlay(b: &mut draw::Builder, msg: &str, logical: (u32, u32)) {
     // Online play's problems (a player left, waiting for input) are not the
     // game's fault: they come as "[net] ..." and get their own heading.
     // A bad scene or prefab file comes as "[scene] ..." (crates/gay-core/src/scenes.rs).
-    // "[crash] " and "[stopped] " are the crash screens (crates/gay/src/desktop/crash.rs).
+    // "[crash] " and "[stopped] " are the crash screens (crates/gay-desktop/src/crash.rs).
     let (head, msg) = if let Some(m) = msg.strip_prefix("[net] ") {
         ("ONLINE GAME", m)
     } else if let Some(m) = msg.strip_prefix("[scene] ") {
         ("SCENE ERROR - fix the file and save", m)
     } else if let Some(m) = msg.strip_prefix("[crash] ") {
-        // A panic the window survived (crates/gay/src/desktop/crash.rs).
+        // A panic the window survived (crates/gay-desktop/src/crash.rs).
         ("THE ENGINE CRASHED", m)
     } else if let Some(m) = msg.strip_prefix("[stopped] ") {
-        // A bundled game's YS error, told to a player (crates/gay/src/desktop/crash.rs).
+        // A bundled game's YS error, told to a player (crates/gay-desktop/src/crash.rs).
         ("THE GAME STOPPED", m)
     } else {
         ("YS ERROR - fix the code and save", msg)
