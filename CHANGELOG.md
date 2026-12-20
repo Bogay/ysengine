@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **gay-server: WebTransport for actors.** `actors.<kind>.webtransport: true` lets WebTransport
+  sessions (UDP, app.yaml `webtransport: {port}`) join that kind's actors beside its WebSockets:
+  datagrams and streams arrive as `message` events (`datagram` true for a datagram), a `send` with
+  `"datagram" true` goes out as one, and events carry the `webtransport` offer (port and
+  certificate hash). The YS relay (`examples/server/relay`) uses it to offer datagrams to fixed
+  rooms, as `gay serve` does, and now passes the engine's relay checks
+  (`external_relay`, `external_relay_webtransport`, `external_relay_accounts`). Native only.
 - **The relay in YS.** `examples/server/relay` is the multiplayer relay as a gay-server app on
   actors: lobby, rooms, seeds, rejoin with the input log, open seats, spectators, tokens and
   accounts, in YS. Run it with `gay-server run examples/server/relay` or build it for Cloudflare

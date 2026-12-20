@@ -30,6 +30,8 @@ actors:
   room:
     path: /:name
     index: lobby
+    # Inputs also as datagrams, in fixed rooms (main.ys offer-wt).
+    webtransport: true
     # 16 seats and 32 spectators, and some room for sockets still saying hello.
     limits: {sockets: 64, per-ip: 32, actors: 1000, log-mb: 64}
     messages:
@@ -60,3 +62,5 @@ actors:
       hash: map
       state: map
       leave: map
+      attach: {type: map, keys: {type: string, room: string, player: int, key: string}}
+      inputs: {type: map, keys: {type: string, inputs: {type: list, max: 64}}}

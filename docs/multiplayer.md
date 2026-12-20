@@ -749,9 +749,12 @@ players on the same machine (handy for testing).
   (`gay-server run examples/server/relay`, port 7878, or `gay-server build --target workers`
   for Cloudflare). Its settings are `env:` values: `RELAY_TOKEN`, `JWT_KEY` (with
   `JWT_ISSUER`, `JWT_AUDIENCE`) and `REJOIN_TIMEOUT` (seconds, 30 by default); its limits
-  are in its app.yaml. `tests/server/relay.e2e.mjs` checks it on gay-server and as a Worker,
+  are in its app.yaml. `tests/server/relay.e2e.mjs` checks it on gay-server and as a Worker, the engine's relay
+  checks pass against it (`GAY_RELAY_URL=ws://127.0.0.1:7878 cargo test -- --ignored external_relay`,
+  with `external_relay_webtransport` and, given `GAY_JWT_KEY`, `external_relay_accounts`),
   and `web/open-seats.e2e.mjs`, `web/watch.e2e.mjs` and `web/lobby.e2e.mjs` play through it with
-  `--relay ws://127.0.0.1:7878`. Not there yet: WebTransport, `serve --lag` and the 512 MiB cap
+  `--relay ws://127.0.0.1:7878`. It offers WebTransport to fixed rooms as `serve` does
+  (gay-server's `webtransport`, on the same port number over UDP). Not there yet: `serve --lag` and the 512 MiB cap
   on all rooms' logs together (each room's log still stops at 64 MiB); a message the app.yaml schema refuses gets
   the schema's wording in its `error`. It is to replace `gay serve` and `relay/cloudflare`.
 - **Both relays share their rules** (`crates/gay-formats/src/relay.rs`: seating, refusals, what is

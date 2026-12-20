@@ -2141,7 +2141,7 @@ mod tests {
             // Plenty past the burst: a Durable Object takes them slower than
             // serve does, and the bucket refills meanwhile.
             for t in 0..(relay::MESSAGE_BURST as u64 * 5) {
-                if ws.send(Message::text(format!("{{type: hash, tick: {t}, hash: 1}}"))).is_err() {
+                if ws.send(Message::text(format!("{{type: \"hash\", tick: {t}, hash: 1}}"))).is_err() {
                     break;
                 }
             }
@@ -2524,7 +2524,6 @@ mod tests {
         // Everything else works as before with WebTransport on.
         relay_conformance(&base, None, "wt");
         let dg = Transports { webtransport: true, ws_inputs: false };
-        let ws = Transports { webtransport: false, ws_inputs: true };
 
         // Inputs sent as datagrams alone get through, repeated.
         let url = format!("{base}/datagrams");
@@ -2544,9 +2543,18 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
 
+        wt_mixes(&base, "");
+    }
+
+    /// WebTransport beside WebSockets in one room, against any relay that
+    /// offers it: a datagram-and-WebSocket client with a WebSocket-only
+    /// one, and inputs that only went out as datagrams.
+    fn wt_mixes(base: &str, tag: &str) {
+        let dg = Transports { webtransport: true, ws_inputs: false };
+        let ws = Transports { webtransport: false, ws_inputs: true };
         // A room can mix a WebTransport client with a WebSocket-only one
         // (an old engine, or a browser without WebTransport).
-        let url = format!("{base}/mixed");
+        let url = format!("{base}/mixed{tag}");
         let mixed = seat_all(&url, &[Transports { webtransport: true, ws_inputs: true }, ws]);
         assert!(mixed[0].0.datagrams() && !mixed[1].0.datagrams());
         for t in 2..20 {
@@ -2559,7 +2567,7 @@ mod tests {
         // An input that only ever went out as a datagram (its WebSocket copy
         // lost with a dying connection) still reaches a WebSocket-only
         // player: the relay passes it on over their WebSocket, once.
-        let url = format!("{base}/dg-only");
+        let url = format!("{base}/dg-only{tag}");
         let pair = seat_all(&url, &[dg, ws]);
         for t in 2..30 {
             pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
@@ -2984,5 +2992,24 @@ mod tests {
         let token = std::env::var("GAY_RELAY_TOKEN").ok().filter(|t| !t.is_empty());
         let tag = format!("{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
         relay_conformance(&base, token.as_deref(), &tag);
+    }
+
+    /// WebTransport against another relay that offers it, such as
+    /// examples/server/relay on gay-server:
+    /// `GAY_RELAY_URL=ws://127.0.0.1:7878 cargo test -- --ignored external_relay_webtransport`
+    #[test]
+    #[ignore = "needs a running relay with WebTransport in GAY_RELAY_URL"]
+    fn external_relay_webtransport() {
+        let base = std::env::var("GAY_RELAY_URL").expect("set GAY_RELAY_URL to ws://host:port");
+        let tag = format!("{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
+        let dg = Transports { webtransport: true, ws_inputs: false };
+        let pair = seat_all(&format!("{base}/datagrams{tag}"), &[dg, dg]);
+        for t in 2..40 {
+            pair[0].0.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let seen = inputs_from(&pair[1].0, 0, 2..40);
+        assert!(seen > 38, "each datagram repeats the last inputs ({seen} messages)");
+        wt_mixes(&base, &tag);
     }
 }

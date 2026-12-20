@@ -8,8 +8,9 @@
 #
 # A room's state:
 #   room   the settings of the player who opened it (nil: no game)
-#   seats  by player number: {connected secret away account meta socket}
-#   socks  socket id -> {role: new | player | watcher, seat}
+#   seats  by player number: {connected secret away account meta socket
+#          wt-key wt ws-tick ahead}: wt is the seat's WebTransport socket
+#   socks  socket id -> {role: new | player | watcher | wt-new | wt, seat}
 #   next   by seat: one past the tick of their last logged input
 #   notes  how many joined/left notes the log has
 #   told   the listing the lobby has of this room
@@ -145,7 +146,9 @@ defn room-event(state event now):
   r =: start-reply(state)
   r =:
     cond:
-      t == "open": assoc-in(r ["state" "socks" str(id)] hash-map("role" "new" "id" id))
+      t == "open":
+        role =: if((event.transport == "webtransport") "wt-new" "new")
+        =>: assoc-in(r ["state" "socks" str(id)] hash-map("role" role "id" id))
       t == "message": on-message(r event now)
       t == "close": on-close(r id event now)
       t == "alarm": expire(r event now)
@@ -179,6 +182,10 @@ defn on-message(r event now):
   role =: get(sock "role")
   cond:
     nil?(sock): r
+    role == "wt-new":
+      if (m.type == "attach"): attach(r id m event) refuse(r id "attach first")
+    role == "wt":
+      if ((m.type == "inputs") && event.datagram): datagram(r sock.seat id m) r
     role == "new":
       cond:
         m.type == "hello": on-hello(r id m event now)
@@ -188,7 +195,7 @@ defn on-message(r event now):
       r =: shut(r id)
       =>: if((role == "player") gone(r sock.seat now 0) r)
     role == "watcher": r
-    m.type == "input": heard(r sock.seat m)
+    m.type == "input": heard(r sock.seat m false)
     (m.type == "hash") || (m.type == "state"): tell-others(r sock.seat assoc(m "player" sock.seat))
     else: r
 
@@ -196,7 +203,10 @@ defn on-close(r id event now):
   sock =: get(st(r "socks") str(id))
   r =: update-in(r ["state" "socks"] dissoc str(id))
   cond:
-    nil?(sock) || (sock.role != "player"): r
+    nil?(sock): r
+    sock.role == "wt":
+      if (get-in(r ["state" "seats" sock.seat "wt"]) == id): assoc-in(r ["state" "seats" sock.seat "wt"] nil) r
+    sock.role != "player": r
     else:
       grace =: if(get(event.log "full") 0 grace-ms(event.env))
       =>: gone(r sock.seat now grace)
@@ -208,14 +218,30 @@ defn grace-ms(env):
 
 #---------------------------------------------------------------- forward
 
-# A seated player's input: to everyone else (and back to its sender in an
-# open room, where it counts only once the relay has it), and into the log.
-defn heard(r me m):
+# A seated player's input, over the WebSocket or (`dg`) in a WebTransport
+# datagram: to everyone else over the WebSockets (and back to its sender in
+# an open room, where it counts only once the relay has it), and into the
+# log, the first time only. A player's WebSocket inputs come in tick order;
+# `ahead` holds the ticks that came by datagram first.
+defn heard(r me m dg):
   tick =: m.tick
-  msg =: assoc(m "player" me)
-  r =: if(rm(r "open") send-to(r everyone(r nil) msg) tell-others(r me msg))
-  r =: update-in(r ["log"] conj hash-map("at" tick "json" msg))
-  =>: bump(r me (tick + 1))
+  seat =: get(st(r "seats") me)
+  ahead =: or(get(seat "ahead") vector())
+  ws-tick =: get(seat "ws-tick")
+  seen =: boolean(some(\(_ == tick) ahead))
+  new =: if(dg (not(seen) && (nil?(ws-tick) || (tick > ws-tick))) not(seen))
+  seat =:
+    if dg:
+      =>: if(new assoc(seat "ahead" conj(ahead tick)) seat)
+      =>: merge(seat hash-map("ws-tick" tick "ahead" filterv(\(_ > tick) ahead)))
+  r =: assoc-in(r ["state" "seats" me] seat)
+  cond:
+    new:
+      msg =: assoc(m "player" me)
+      r =: if(rm(r "open") send-to(r everyone(r nil) msg) tell-others(r me msg))
+      r =: update-in(r ["log"] conj hash-map("at" tick "json" msg))
+      =>: bump(r me (tick + 1))
+    else: r
 
 defn bump(r me n):
   next =: st(r "next")
@@ -290,6 +316,7 @@ defn start-message(r):
 # game that can still go on, the seat is held for `grace` ms and the others
 # hear `away`; otherwise they left.
 defn gone(r me now grace):
+  r =: drop-wt(r me)
   seat =: get(st(r "seats") me)
   hold =: rm(r "started") && (grace > 0) && not(over?(r))
   cond:
@@ -307,6 +334,7 @@ defn alarm(r now):
 # A player left: free the seat and tell the others `leave` (a fixed room's
 # game ends) or, in a started open room, `left` with its tick (they play on).
 defn leave(r me):
+  r =: drop-wt(r me)
   seat =: get(st(r "seats") me)
   open =: rm(r "started") && some?(rm(r "open"))
   forget =: not(rm(r "started")) || open
@@ -341,7 +369,7 @@ defn on-hello(r id m event now):
     else:
       asks:
         g =: gate(m event.env)
-        rand =: ask(random-hex(24))
+        rand =: ask(random-hex(40))
         =>: hello-gated(r id m g rand event now)
 
 defn hello-gated(r id m g rand event now):
@@ -365,7 +393,8 @@ defn hello-gated(r id m g rand event now):
         "from" or(get(m "from") 0) "account" g.account "meta" or(meta hash-map())
         "runtime" runtime-of(m) "netcode" netcode-of(m) "packs" packs-of(m)
         "open" when((seats == "open") max(players min(max-seats or(get(m "max") max-seats))))
-        "watch" boolean(get(m "watch")) "secret" subs(rand 0 32) "seed" seed-of(subs(rand 32)))
+        "watch" boolean(get(m "watch")) "secret" subs(rand 0 32) "seed" seed-of(subs(rand 32 48))
+        "wt-key" subs(rand 48))
       =>: if(h.watch watch(r id h event) seat(r id h event))
 
 defn meta-problem(meta):
@@ -448,7 +477,7 @@ defn seat(r id h event):
       else: nil
   cond:
     early: refuse(r id early)
-    some?(back): reclaim(r id back h)
+    some?(back): reclaim(r id back h event)
     not(rm(r "started")) && (h.from > 0) && rejoining:
       refuse(r id "room $name has no game to go back to; your seat there is gone")
     rm(r "started") && rejoining && (not(joining) || (h.from > 0)):
@@ -469,6 +498,8 @@ defn sit(r id h free joining event):
   r =: assoc-in(r ["state" "socks" str(id)] hash-map("role" "player" "seat" me "id" id))
   welcome =: hash-map("type" "welcome" "player" me "players" rm(r "players") "room" h.room "rejoin" h.secret)
   welcome =: if(h.account assoc(welcome "account" h.account) welcome)
+  r =: offer-wt(r me h event)
+  welcome =: with-offer(r me event welcome)
   cond:
     joining:
       joined =: hash-map("type" "joined" "player" me)
@@ -493,21 +524,94 @@ defn sit(r id h free joining event):
 # A player takes their seat back: welcome, start, the log from `from` on;
 # the others hear `back` (unless they never heard it was away). A seat whose
 # old connection still looks open is taken over: that one is closed.
-defn reclaim(r id me h):
+defn reclaim(r id me h event):
   seat =: get(st(r "seats") me)
   took-over =: get(seat "connected")
   old =: get(seat "socket")
   r =: if((took-over && some?(old)) shut(r old) r)
+  r =: offer-wt(r me h event)
+  seat =: get(st(r "seats") me)
   r =: assoc-in(r ["state" "seats" me] merge(seat hash-map("connected" true "away" nil "socket" id)))
   r =: assoc-in(r ["state" "socks" str(id)] hash-map("role" "player" "seat" me "id" id))
   welcome =: hash-map("type" "welcome" "player" me "players" rm(r "players") "room" h.room
                       "rejoin" get(seat "secret") "rejoined" true "resume" resume(r me))
   welcome =: if(get(seat "account") assoc(welcome "account" get(seat "account")) welcome)
+  welcome =: with-offer(r me event welcome)
   r =: send-to(r id welcome)
   r =: send-to(r id start-message(r))
   r =: update-in(r ["send"] conj hash-map("to" id "replay" h.from))
   r =: if(took-over r tell-others(r me hash-map("type" "back" "player" me)))
   =>: alarm(r 0)
+
+#----------------------------------------------------------- WebTransport
+
+# With gay-server's WebTransport on (app.yaml), a fixed room's welcome
+# offers a session: its port, the certificate's hash and a new key for this
+# seat (an older session of the seat is closed). Open rooms play over the
+# WebSocket alone: a datagram could overtake a `joined` or `left`.
+defn wt-offered?(r event): some?(event.webtransport) && nil?(rm(r "open"))
+
+defn offer-wt(r me h event):
+  cond:
+    wt-offered?(r event): assoc-in(drop-wt(r me) ["state" "seats" me "wt-key"] h.wt-key)
+    else: r
+
+defn with-offer(r me event welcome):
+  cond:
+    wt-offered?(r event):
+      assoc(welcome "webtransport" assoc(event.webtransport "key" get-in(r ["state" "seats" me "wt-key"])))
+    else: welcome
+
+# Close a seat's session, if it has one.
+defn drop-wt(r me):
+  wt =: get-in(r ["state" "seats" me "wt"])
+  cond:
+    nil?(wt): r
+    else: assoc-in(shut(r wt) ["state" "seats" me "wt"] nil)
+
+# A session's attach, on a stream: the room, the seat and its key.
+defn attach(r id m event):
+  p =: get(m "player")
+  seat =: when((int?(p) && (p >= 0)) get(st(r "seats") p))
+  key =: str(get(seat "wt-key"))
+  bad =: (get(m "room") != event.key) || not(get(seat "connected")) || blank-str?(key) || (key != str(get(m "key")))
+  cond:
+    bad: refuse(r id "no such seat, or the wrong key")
+    else:
+      r =: drop-wt(r p)
+      r =: assoc-in(r ["state" "seats" p "wt"] id)
+      r =: assoc-in(r ["state" "socks" str(id)] hash-map("role" "wt" "seat" p "id" id))
+      =>: send-to(r id hash-map("type" "attached"))
+
+# An `inputs` datagram from a seat's session: to the other seats' sessions
+# with its player, then each input heard (oldest first) as if it came over
+# the WebSocket, so everyone gets it there too and the log has it.
+defn datagram(r me id m):
+  cond:
+    get-in(r ["state" "seats" me "wt"]) != id: r
+    else:
+      others =: vec(keep-indexed(\(when((_1 != me) get(_2 "wt"))) st(r "seats")))
+      r =:
+        if seq(others):
+          =>: update-in(r ["send"] conj hash-map("to" others "json" assoc(m "player" me) "datagram" true))
+          =>: r
+      =>: reduce(\(heard-entry(_1 me _2)) r reverse(entries(m)))
+
+defn heard-entry(r me e): heard(r me hash-map("type" "input" "tick" first(e) "input" second(e)) true)
+
+# The entries of an `inputs` datagram, each input whole again (tick and
+# input), newest first: an older one may hold just its `changed` fields.
+defn entries(m): reduce(entry-step vector() or(get(m "inputs") vector()))
+
+defn entry-step(out e):
+  tick =: get(e "tick")
+  prev =: second(peek(out))
+  cond:
+    not(int?(tick)) || (tick < 0): reduced(out)
+    contains?(e "input"): conj(out vector(tick get(e "input")))
+    empty?(out): reduced(out)
+    map?(prev): conj(out vector(tick merge(prev or(get(e "changed") hash-map()))))
+    else: conj(out vector(tick prev))
 
 # A spectator (relay.rs Room::watch).
 defn watch(r id h event):

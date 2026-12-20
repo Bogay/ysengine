@@ -54,33 +54,37 @@ fn now_ms() -> u64 {
 }
 
 /// What goes out to one socket.
-enum Out {
+pub(crate) enum Out {
     Text(String),
+    /// A WebTransport datagram (on a WebSocket: as text).
+    Datagram(String),
     Close(Code, String),
 }
 
 /// One socket as its actor holds it.
-struct Sock {
-    tx: mpsc::UnboundedSender<Out>,
-    queued: Arc<AtomicUsize>,
-    ip: IpAddr,
+pub(crate) struct Sock {
+    pub(crate) tx: mpsc::UnboundedSender<Out>,
+    pub(crate) queued: Arc<AtomicUsize>,
+    pub(crate) ip: IpAddr,
 }
 
 impl Sock {
     /// Queue `text`; false when the socket is gone or too far behind.
-    fn send(&self, text: String, max: usize) -> bool {
+    fn send(&self, text: String, max: usize, datagram: bool) -> bool {
         let n = self.queued.fetch_add(text.len(), Ordering::Relaxed) + text.len();
         if n > max {
             let _ = self.tx.send(Out::Close(Code::Policy, "too slow: messages piled up".into()));
             return false;
         }
-        self.tx.send(Out::Text(text)).is_ok()
+        self.tx.send(if datagram { Out::Datagram(text) } else { Out::Text(text) }).is_ok()
     }
 }
 
-enum Ev {
-    Open { id: u64, sock: Sock, query: Json },
-    Message { id: u64, text: String, data: Option<Json> },
+pub(crate) enum Ev {
+    /// `transport`: "websocket" or "webtransport".
+    Open { id: u64, sock: Sock, query: Json, transport: &'static str },
+    /// `datagram`: it came as a WebTransport datagram.
+    Message { id: u64, text: String, data: Option<Json>, datagram: bool },
     Close { id: u64, code: Code },
     Tell { from: (String, String), data: Json },
     /// A socket let in never became one (its upgrade failed).
@@ -109,13 +113,16 @@ struct Inner {
 #[derive(Default)]
 pub struct Registry {
     inner: Mutex<Inner>,
+    /// What kinds with `webtransport: true` see as the event's
+    /// `webtransport` (`{port, hashes}`), once its endpoint is up.
+    offer: Mutex<Option<Json>>,
 }
 
 /// A socket let in, before its WebSocket is up.
 pub struct Joined {
-    id: u64,
-    ip: IpAddr,
-    tx: mpsc::UnboundedSender<Ev>,
+    pub(crate) id: u64,
+    pub(crate) ip: IpAddr,
+    pub(crate) tx: mpsc::UnboundedSender<Ev>,
 }
 
 impl Joined {
@@ -131,6 +138,11 @@ pub type Refused = (u16, String);
 impl Registry {
     pub fn new() -> Arc<Registry> {
         Arc::new(Registry::default())
+    }
+
+    /// The WebTransport endpoint's offer (src/wt.rs), or none.
+    pub fn set_offer(&self, offer: Option<Json>) {
+        *self.offer.lock().unwrap() = offer;
     }
 
     /// Actors alive and sockets open, for /metrics.
@@ -289,10 +301,11 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
                 }
                 return;
             }
-            Ev::Open { id, sock, query } => {
+            Ev::Open { id, sock, query, transport } => {
                 extra.insert("socket".into(), json!(id));
                 extra.insert("ip".into(), json!(sock.ip.to_string()));
                 extra.insert("query".into(), query);
+                extra.insert("transport".into(), json!(transport));
                 socks.insert(id, sock);
                 ("open", Some(id))
             }
@@ -304,7 +317,7 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
                 }
                 continue;
             }
-            Ev::Message { id, text, data } => {
+            Ev::Message { id, text, data, datagram } => {
                 if !socks.contains_key(&id) {
                     continue;
                 }
@@ -312,6 +325,9 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
                 extra.insert("text".into(), json!(text));
                 if let Some(d) = data {
                     extra.insert("data".into(), d);
+                }
+                if datagram {
+                    extra.insert("datagram".into(), json!(true));
                 }
                 ("message", Some(id))
             }
@@ -328,6 +344,11 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
                 ("tell", None)
             }
         };
+        if cfg.webtransport
+            && let Some(o) = reg.offer.lock().unwrap().clone()
+        {
+            extra.insert("webtransport".into(), o);
+        }
         let ids: Vec<u64> = socks.keys().copied().collect();
         let event = rules::event(type_, &kind, &key, &ids, log.info(), extra);
         let now = now_ms();
@@ -377,11 +398,11 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
                 let Some(sock) = socks.get(&id) else { continue };
                 match &s.what {
                     What::Text(t) => {
-                        sock.send(t.clone(), max_queue);
+                        sock.send(t.clone(), max_queue, s.datagram);
                     }
                     What::Replay(from) => {
                         for (at, t) in &log.entries {
-                            if at.is_none_or(|a| a >= *from) && !sock.send(t.clone(), max_queue) {
+                            if at.is_none_or(|a| a >= *from) && !sock.send(t.clone(), max_queue, false) {
                                 break;
                             }
                         }
@@ -420,7 +441,7 @@ pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cf
     let (out_tx, mut out_rx) = mpsc::unbounded_channel();
     let queued = Arc::new(AtomicUsize::new(0));
     let sock = Sock { tx: out_tx.clone(), queued: queued.clone(), ip };
-    if actor.send(Ev::Open { id, sock, query }).is_err() {
+    if actor.send(Ev::Open { id, sock, query, transport: "websocket" }).is_err() {
         return;
     }
     let mut rate = Rate::new(&cfg.limits, now_ms());
@@ -436,7 +457,7 @@ pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cf
                     let text = t.as_str().to_string();
                     match check_frame(&cfg, &mut rate, now_ms(), &text) {
                         Frame::Pass(data) => {
-                            let _ = actor.send(Ev::Message { id, text, data });
+                            let _ = actor.send(Ev::Message { id, text, data, datagram: false });
                         }
                         Frame::Refuse(e) => {
                             let _ = ws.send(Message::text(error_frame(&e))).await;
@@ -468,7 +489,7 @@ pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cf
                 Some(Err(_)) | None => break,
             },
             o = out_rx.recv(), if closing.is_none() => match o {
-                Some(Out::Text(t)) => {
+                Some(Out::Text(t) | Out::Datagram(t)) => {
                     queued.fetch_sub(t.len(), Ordering::Relaxed);
                     if ws.send(Message::text(t)).await.is_err() {
                         break;

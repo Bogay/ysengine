@@ -66,6 +66,10 @@ pub struct AppConfig {
     /// a pure YS reducer run one event at a time
     /// (crates/gay-server-core/src/actors.rs), by kind name in file order.
     pub actors: Vec<(String, ActorConfig)>,
+    /// app.yaml `webtransport: {port: N}`: the UDP port WebTransport
+    /// sessions come in on, for kinds with `webtransport: true` (default:
+    /// the HTTP port's number).
+    pub webtransport_port: Option<u16>,
 }
 
 /// One kind of actor under app.yaml `actors`: where its WebSockets come in
@@ -85,6 +89,9 @@ pub struct ActorConfig {
     /// `messages:`: each message `type` a socket may send and its schema
     /// (crates/gay-schema). Empty: frames reach the reducer unchecked, as text.
     pub messages: Vec<(String, gay_schema::Shape)>,
+    /// `webtransport: true`: WebTransport sessions to this path join too
+    /// (gay-server only; see `AppConfig::webtransport`).
+    pub webtransport: bool,
 }
 
 /// `actors.<kind>.limits`, enforced by gay-server before the reducer runs
@@ -158,11 +165,11 @@ impl ActorConfig {
 
 impl Default for ActorConfig {
     fn default() -> Self {
-        ActorConfig { path: "/:name".into(), index: None, handler: "actor".into(), limits: ActorLimits::default(), messages: Vec::new() }
+        ActorConfig { path: "/:name".into(), index: None, handler: "actor".into(), limits: ActorLimits::default(), messages: Vec::new(), webtransport: false }
     }
 }
 
-const ACTOR_KEYS: &[&str] = &["path", "index", "handler", "limits", "messages"];
+const ACTOR_KEYS: &[&str] = &["path", "index", "handler", "limits", "messages", "webtransport"];
 
 /// The longest actor key, in bytes.
 pub const MAX_ACTOR_KEY: usize = 200;
@@ -202,6 +209,7 @@ fn actor_config(kind: &str, v: &Value) -> Result<ActorConfig, String> {
             "handler" => a.handler = v.as_str().filter(|s| !s.trim().is_empty()).ok_or(format!("app.yaml: {key} wants a function's name, not {v}"))?.trim().into(),
             "limits" => a.limits = actor_limits(kind, v)?,
             "messages" => a.messages = actor_messages(kind, v)?,
+            "webtransport" => a.webtransport = v.as_bool().ok_or(format!("app.yaml: {key} wants true or false, not {v}"))?,
             k => return Err(unknown(&format!("app.yaml actors.{kind}"), k, ACTOR_KEYS)),
         }
     }
@@ -356,12 +364,13 @@ impl Default for AppConfig {
             static_headers: Vec::new(),
             workers: WorkersConfig::default(),
             actors: Vec::new(),
+            webtransport_port: None,
         }
     }
 }
 
 /// The keys `app.yaml` may have, for the error on one it doesn't know.
-pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "blobs", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers", "workers", "actors"];
+pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "blobs", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers", "workers", "actors", "webtransport"];
 const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "upload-mb", "deadline-ms", "asks", "memory-mb", "drain-ms", "hashes"];
 
 /// The headers the static files get, set by the server itself, which
@@ -496,6 +505,16 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
             "static-headers" => c.static_headers = static_headers(v)?,
             "workers" => c.workers = workers_config(v)?,
             "actors" => c.actors = actors_config(v)?,
+            "webtransport" => {
+                c.webtransport_port = match v {
+                    Value::Null => None,
+                    Value::Object(m) if m.keys().all(|k| k == "port") => match m.get("port") {
+                        None | Some(Value::Null) => None,
+                        Some(p) => Some(p.as_u64().filter(|p| (1..=65535).contains(p)).ok_or(format!("app.yaml: webtransport.port wants a UDP port, 1 to 65535, not {p}"))? as u16),
+                    },
+                    _ => return Err(format!("app.yaml: webtransport wants {{port: 7878}} (UDP), not {v}")),
+                }
+            }
             "blobs" => c.blobs = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: blobs wants a folder, like .data/blobs")?.into(),
             "db" => c.db = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: db wants a file name, like .data/app.sqlite")?.into(),
             "tls" => {

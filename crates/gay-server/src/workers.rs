@@ -294,6 +294,9 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
             eprintln!("[gay-server] note: app.yaml cron {:?} isn't in {}'s [triggers] crons", c.expr, out.join("wrangler.toml").display());
         }
     }
+    if let Some((kind, _)) = app.config.actors.iter().find(|(_, a)| a.webtransport) {
+        eprintln!("[gay-server] note: Workers have no WebTransport: actors.{kind} takes WebSockets alone there");
+    }
     eprintln!("[gay-server] {} as a Worker in {} (gay-server.wasm {} KB)", dir.display(), out.display(), module.len() >> 10);
     Ok(())
 }

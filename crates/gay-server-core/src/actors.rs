@@ -12,6 +12,7 @@
 //! - {to: 3, text: "hi"}      # to: a socket, a list of them, all, or others
 //! - {to: all, json: {a: 1}}  # json: sent as its JSON text
 //! - {to: 3, replay: 120}     # the log's entries at 120 or later, and those with no `at`
+//! - {to: 5, json: {..}, datagram: true}   # a WebTransport datagram (lost if it doesn't fit)
 //! close: [3, {socket: 4, code: 4000, reason: "full"}]   # code: normal, going-away, policy, error or 3000-4999
 //! alarm: 30000               # an alarm event in 30 s (nil: no alarm; left out: unchanged)
 //! log: ["text", {at: 12, text: "..."}]   # append to the actor's log
@@ -124,6 +125,9 @@ pub enum What {
 pub struct Send {
     pub to: To,
     pub what: What,
+    /// To a WebTransport socket: as a datagram, unreliable (gay-server's
+    /// `webtransport`); to a WebSocket it is an ordinary message.
+    pub datagram: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -221,10 +225,18 @@ fn send(v: &Json) -> Result<Send, String> {
         },
         _ => return Err(format!("actor: a send has one of text, json or replay: {v}")),
     };
-    if let Some(k) = m.keys().find(|k| !["to", "text", "json", "replay"].contains(&k.as_str())) {
-        return Err(format!("actor: a send has no {k:?} (to, and text, json or replay)"));
+    if let Some(k) = m.keys().find(|k| !["to", "text", "json", "replay", "datagram"].contains(&k.as_str())) {
+        return Err(format!("actor: a send has no {k:?} (to, and text, json or replay; datagram)"));
     }
-    Ok(Send { to, what })
+    let datagram = match m.get("datagram") {
+        None | Some(Json::Null) | Some(Json::Bool(false)) => false,
+        Some(Json::Bool(true)) => true,
+        Some(d) => return Err(format!("actor: send's datagram is true or false, not {d}")),
+    };
+    if datagram && matches!(what, What::Replay(_)) {
+        return Err("actor: a replay can't go as a datagram".into());
+    }
+    Ok(Send { to, what, datagram })
 }
 
 fn close(v: &Json) -> Result<Close, String> {
@@ -328,6 +340,7 @@ impl RoomReply {
                     To::Sockets(ids) => Json::from(ids.clone()),
                 };
                 match &s.what {
+                    What::Text(t) if s.datagram => serde_json::json!({"to": to, "text": t, "datagram": true}),
                     What::Text(t) => serde_json::json!({"to": to, "text": t}),
                     What::Replay(n) => serde_json::json!({"to": to, "replay": n}),
                 }
@@ -522,10 +535,15 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(r.state, Some(json!({"n": 1})));
-        assert_eq!(r.send[0], Send { to: To::Sockets(vec![3]), what: What::Text("hi".into()) });
-        assert_eq!(r.send[1], Send { to: To::Others, what: What::Text("{\"a\":1}".into()) });
-        assert_eq!(r.send[2], Send { to: To::Sockets(vec![1, 2]), what: What::Replay(5) });
+        assert_eq!(r.send[0], Send { to: To::Sockets(vec![3]), what: What::Text("hi".into()), datagram: false });
+        assert_eq!(r.send[1], Send { to: To::Others, what: What::Text("{\"a\":1}".into()), datagram: false });
+        assert_eq!(r.send[2], Send { to: To::Sockets(vec![1, 2]), what: What::Replay(5), datagram: false });
         assert_eq!(r.close[1], Close { socket: 5, code: CloseCode::App(4000), reason: "full".into() });
+        let d = reply(&json!({"send": [{"to": 2, "json": {"a": 1}, "datagram": true}]})).unwrap();
+        assert!(d.send[0].datagram);
+        assert_eq!(d.to_json()["send"][0], json!({"to": [2], "text": "{\"a\":1}", "datagram": true}));
+        assert!(reply(&json!({"send": [{"to": 2, "replay": 0, "datagram": true}]})).is_err());
+        assert!(reply(&json!({"send": [{"to": 2, "text": "x", "datagram": 1}]})).is_err());
         let p = reply(&json!({"close": [{"socket": 1, "code": "policy"}]})).unwrap();
         assert_eq!(p.close[0].code.number(), 1008);
         assert_eq!(CloseCode::from_number(1006).to_json(), json!("abnormal"));

@@ -1816,11 +1816,13 @@ dependencies = [
  "rustls",
  "serde_json",
  "sha2 0.10.9",
+ "time",
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
  "tungstenite 0.28.0",
  "ureq",
+ "wtransport",
 ]
 
 [[package]]

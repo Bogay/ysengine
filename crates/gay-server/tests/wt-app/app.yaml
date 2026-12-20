@@ -1,0 +1,9 @@
+# tests/webtransport.rs: an actor kind that takes WebTransport sessions,
+# and one that doesn't.
+actors:
+  w:
+    path: /w/:name
+    webtransport: true
+    limits: {message-bytes: 1000}
+  plain:
+    path: /p/:name
