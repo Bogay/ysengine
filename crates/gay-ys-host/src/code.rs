@@ -38,6 +38,7 @@ use std::rc::Rc;
 use gay_ys::value::Value;
 
 mod defscript;
+mod shader;
 
 /// The path the prelude goes by in answers (its text is `prelude`'s answer).
 pub const PRELUDE_FILE: &str = "prelude.ys";
@@ -153,6 +154,12 @@ struct FileInfo {
     places: HashMap<usize, (u32, u32)>,
     /// Its `defscript`s, for the `scripts` op (code/defscript.rs).
     scripts: Vec<Json>,
+    /// The calls in its defshader bodies: name, line, first and last column.
+    shader_calls: Vec<(String, u32, u32, u32)>,
+    /// The names its `defshader-fn`s define.
+    shader_fns: Vec<String>,
+    /// The calls a shader may make (the prelude's `sh-known-names`).
+    shader_known: Vec<String>,
 }
 
 // ---- reading one file
@@ -458,6 +465,9 @@ impl Walker<'_> {
                 }
             }
         }
+        if matches!(name.as_str(), "defshader" | "defshader-vertex" | "defshader-fn") {
+            self.shader_form(&name, f);
+        }
         // A call of a global: its arguments are walked inside it (a macro
         // the game or the prelude defines turns out to be one later).
         self.sym(&h, Some(f.len() - 1));
@@ -473,6 +483,11 @@ impl Walker<'_> {
         let Some(n) = f.get(1).and_then(Value::as_sym).map(str::to_string) else {
             return self.walk_all(&f[1..]);
         };
+        if n == "sh-known-names"
+            && let Some(Value::Str(t)) = f.get(2)
+        {
+            self.info.shader_known = t.split_whitespace().map(str::to_string).collect();
+        }
         if self.depth == 0 {
             let x = f.get(2).map(expand_head).unwrap_or(Value::Nil);
             let (kind, ar, params) = match fn_clauses(&x) {
@@ -1144,6 +1159,7 @@ impl Project {
                 }
             }
         }
+        out.extend(self.shader_problems(path, info));
         out.sort_by_key(|p| (p.line, p.col));
         out
     }

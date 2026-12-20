@@ -21,6 +21,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   gay-server checks each frame against the kind's `limits` and `messages:` schemas before YS sees
   it. Natively only for now; Workers come next. See docs/server.md "Actors" and
   `examples/server/chat-actors`.
+- **defshader fixes (#970).** A number beside a vector in `clamp`, `min`, `max`, `pow`, `step`,
+  `smoothstep` and `mix` is made the vector's type, so `clamp(c.rgb 0 1)` no longer fails WGSL
+  validation. A call that is not a WGSL built-in or a `defshader-fn` (`det-sin`) is reported as
+  "unknown function" when the shader loads, and `gay lint` reports it as `unknown-shader-fn`.
+  docs/drawing.md now says what text `size` means for the bitmap font (a scale, default 2) and
+  that a post's `sample(uv)` reads linear light.
 
 - **schema plugin (#537).** `requires: [schema]` checks data a game or app didn't write itself (a
   save from an older version, a data file, an `http` answer, a message from another player) against

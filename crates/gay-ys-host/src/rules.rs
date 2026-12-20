@@ -198,6 +198,14 @@ pub const RULES: &[Rule] = &[
         explain: "No local, game definition, prelude definition or clojure.core name has this name, so the line fails when it runs (`unknown symbol`). Usually a typo, or a namespace written with `.` instead of `::`: `clojure::string/join`, not `clojure.string/join`.",
     },
     Rule {
+        id: "unknown-shader-fn",
+        group: "correctness",
+        kind: "unknown",
+        level: None,
+        summary: "a call in a `defshader` body that is not a WGSL built-in or a `defshader-fn`",
+        explain: "A `defshader` body is compiled to WGSL, so it can call the WGSL built-ins (`sin`, `mix`, `smoothstep`, ...), the forms defshader knows (`if`, `reduce`, `sample`, ...), `Math/` names and `defshader-fn` helpers, not the game's or the prelude's YS functions. `det-sin(x)` there fails when the shader loads (\"unknown function det-sin\") and its draws fall back to the built-in shader. Write `sin(x)`, or define the helper with `defshader-fn`.",
+    },
+    Rule {
         id: "wrong-arity",
         group: "correctness",
         kind: "arity",

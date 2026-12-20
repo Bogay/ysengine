@@ -56,6 +56,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `core-update` | correctness | `update(m :k f)` in a game whose own `update` replaces clojure.core's; write `update-in(m [:k] f)` |
 | `unknown-source-op` | correctness | a `source` effect asking a native plugin's source for an operation it doesn't have, or a stream with `source-call` (a call with `source-open`); see [Sources](plugins.md#sources) |
 | `unknown-name` | correctness | a name nothing defines |
+| `unknown-shader-fn` | correctness | a call in a `defshader` body that is not a WGSL built-in, a form defshader compiles or a `defshader-fn`: the shader fails to load and its draws fall back to the built-in shader |
 | `wrong-arity` | correctness | a call with a number of arguments the function doesn't take |
 | `unused-local` | suspicious | a local (`x =: ...`) nothing reads; `_x` is never flagged |
 | `one-arg-call-as-fn` | suspicious | `update-in(s ["log"] conj(a))`: YS has no partial application, so `conj(a)` is just `a`, passed as the function; write `update-in(s ["log"] conj a)` |

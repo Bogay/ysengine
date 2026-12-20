@@ -27,21 +27,24 @@ fn defshader_cases() {
             "equality",
             "helper-fn",
             "hyphen-param",
+            "if-in-args",
             "loop-early",
             "loop-sum",
             "misc",
             "name-clash",
             "negate",
             "rebind",
+            "splat-bounds",
             "vector-params"
         ],
         "problems: {problems:#?}"
     );
-    assert_eq!(problems.len(), 14, "{problems:#?}");
+    assert_eq!(problems.len(), 15, "{problems:#?}");
     for (bad, msg) in [
         ("bad-two-arg-if", "needs a then and an else"),
         ("bad-string", "strings are not allowed"),
         ("bad-unknown-fn", "sinn"),
+        ("bad-ys-fn", "unknown function det-sin"),
         ("bad-namespaced", "unknown function str/join"),
         ("bad-recursive", "shader fn loops-itself calls itself"),
         ("bad-helper-free-name", "unknown name strength in shader fn free-name"),
@@ -56,6 +59,10 @@ fn defshader_cases() {
     ] {
         let p = problems.iter().find(|p| p.starts_with(&format!("shader {bad}:"))).expect(bad);
         assert!(p.contains(msg), "{p}");
+    }
+    let sb = ok.iter().find(|s| s.name == "splat-bounds").unwrap().wgsl.as_ref().unwrap();
+    for call in ["clamp(v_v, vec3<f32>(0.0), vec3<f32>(1.0))", "max(vec3<f32>(0.1), in.uv.xyx)", "mix(vec3<f32>(0.0), v_v, 0.5)", "mix(vec3<f32>(0.0), vec3<f32>(1.0), v_v)", "clamp(in.uv.x, 0.0, 1.0)", "pow(v_v, vec3<f32>((1.0 / 2.2)))"] {
+        assert!(sb.contains(call), "{call} in {sb}");
     }
     let hp = ok.iter().find(|s| s.name == "hyphen-param").unwrap();
     assert_eq!(hp.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["glow-amt"]);
