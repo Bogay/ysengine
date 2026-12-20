@@ -67,7 +67,7 @@ pub trait Platform: Disk {
     /// call took; the input model's double clicks).
     fn now(&self) -> Duration;
 
-    /// How `http` requests go out (src/http.rs). None: requests that would
+    /// How `http` requests go out (crates/gay-http). None: requests that would
     /// go out fail with an answer that says so.
     fn http_transport(&self) -> Option<Box<dyn crate::http::Transport>>;
 

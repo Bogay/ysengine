@@ -1,0 +1,25 @@
+[package]
+name = "gay-http"
+version = "0.5.0"
+edition = "2024"
+description = "GAY Engine's http effect: request checks, allow-lists, secrets, uploads, limits and answers, and the request queue. Sending with ureq is the `ureq` feature; the browser sends with fetch."
+license = "MIT"
+publish = false
+
+[features]
+# `"as" "image"` answers decode the picture (crates/gay-formats/src/load_media.rs);
+# without it (gay-server) an image request answers that it can't.
+images = ["gay-formats/media"]
+# Send requests natively, each on a thread, trusting the system's
+# certificates (Threads, send). Native targets only.
+ureq = ["dep:ureq", "dep:rustls-native-certs"]
+
+[dependencies]
+gay-formats = { path = "../gay-formats" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+url = "2"
+ureq = { version = "3", optional = true, default-features = false, features = ["rustls"] }
+rustls-native-certs = { version = "0.8", optional = true }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }

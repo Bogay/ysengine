@@ -272,7 +272,7 @@ impl Renderer {
     }
 
     /// The bytes of an `"as" "image"` http response (web/http.js): decoded
-    /// (src/http.rs `image_response`) and drawn by `name` from now on when
+    /// (crates/gay-http `image_response`) and drawn by `name` from now on when
     /// the status is 2xx. Returns the request's answer as JSON.
     #[wasm_bindgen(js_name = addImage)]
     pub fn add_image(&mut self, status: u16, name: &str, bytes: Vec<u8>) -> String {

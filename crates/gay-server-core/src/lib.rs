@@ -15,33 +15,13 @@
 //!   go-to-definition see it (`gay-server lint`, `gay lsp`, the editor).
 
 pub use gay_formats::load;
-#[path = "../../gay/src/http.rs"]
-#[allow(dead_code)]
-pub mod http;
-/// What crates/gay/src/http.rs needs of crates/gay-formats/src/load_media.rs: the server decodes no
-/// pictures, so an `"as" "image"` fetch answers that it can't.
-pub mod load_media {
-    use crate::load::{Fuzzable, InputKind, LoadError};
-
-    pub struct NetImage(());
-
-    impl NetImage {
-        pub fn size(&self) -> (u32, u32) {
-            (0, 0)
-        }
-    }
-
-    impl Fuzzable for NetImage {
-        const KINDS: &'static [InputKind] = &[InputKind::Image];
-        type Input<'a> = &'a [u8];
-        fn parse(_: &[u8]) -> Result<NetImage, LoadError> {
-            Err(LoadError("gay-server doesn't decode images".into()))
-        }
-    }
-}
+/// The fetch ask's checks and answers, as the engine's http effect has them
+/// (crates/gay-http; natively it sends with ureq too). It decodes no
+/// pictures: an `"as" "image"` fetch answers that it can't.
+pub use gay_http as http;
 pub use gay_formats::auth;
 /// The engine's version and format checks: the fetch ask's user agent
-/// (crates/gay/src/http.rs natively; the Workers module hands it to worker.js), and a
+/// (crates/gay-http/src/lib.rs natively; the Workers module hands it to worker.js), and a
 /// package's `engine` for the `package-check` ask.
 pub use gay_formats::version;
 /// What the `package-check` ask needs to read a `.gay` as `gay pkg`

@@ -1528,6 +1528,7 @@ dependencies = [
  "flate2",
  "font8x8",
  "gay-formats",
+ "gay-http",
  "gay-particles",
  "gay-physics",
  "gay-render",
@@ -1653,6 +1654,18 @@ name = "gay-guest-abi"
 version = "0.5.0"
 
 [[package]]
+name = "gay-http"
+version = "0.5.0"
+dependencies = [
+ "gay-formats",
+ "image",
+ "rustls-native-certs",
+ "serde_json",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "gay-loom-tests"
 version = "0.0.0"
 dependencies = [
@@ -1754,12 +1767,12 @@ dependencies = [
  "ed25519-dalek",
  "flate2",
  "gay-formats",
+ "gay-http",
  "gay-ys",
  "gay-ys-host",
  "hmac",
  "p256",
  "rsa",
- "rustls-native-certs",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -1767,7 +1780,6 @@ dependencies = [
  "tar",
  "thiserror 2.0.21",
  "unicode-normalization",
- "ureq",
  "url",
  "zip",
 ]

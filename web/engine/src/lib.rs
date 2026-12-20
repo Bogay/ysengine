@@ -66,10 +66,8 @@ mod pack_check;
 mod audio;
 mod fs;
 mod host;
-// The http effect's checks; `Http` and `send` are the desktop's.
-#[path = "../../../crates/gay/src/http.rs"]
-#[allow(dead_code)]
-mod engine_http;
+// The http effect's checks (crates/gay-http); the page sends with fetch.
+use gay_http as engine_http;
 mod http;
 // The source effect's engine (#490): one set per game in engine.js.
 #[path = "../../../crates/gay/src/packages/plugin_sources.rs"]

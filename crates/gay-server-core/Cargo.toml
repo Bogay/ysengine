@@ -15,7 +15,9 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 serde = "1"
 # crates/gay-formats/src/load.rs (included) reads app.yaml and test files.
 serde_yaml_ng = "0.10"
-# crates/gay/src/http.rs (included): the fetch ask's checks (allow-list, headers).
+# The fetch ask's checks (allow-list, headers) and answers: the engine's http rules.
+gay-http = { path = "../gay-http" }
+# isolate.rs: form-urlencoding.
 url = "2"
 # Crypto asks: crates/gay-formats/src/auth.rs (included) and its crates, as the engine has them.
 base64 = "0.22"
@@ -47,8 +49,7 @@ anyhow = "1"
 default = ["json-order"]
 json-order = ["gay-ys/json-order"]
 
-# crates/gay/src/http.rs sends requests natively with ureq, trusting the system's
-# certificates (rustls-native-certs, as the engine does).
+# The fetch ask sends natively with ureq (gay-http's `ureq`), trusting the
+# system's certificates, as the engine does.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ureq = { version = "3", default-features = false, features = ["rustls"] }
-rustls-native-certs = "0.8"
+gay-http = { path = "../gay-http", features = ["ureq"] }

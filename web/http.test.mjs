@@ -1,6 +1,6 @@
 // node web/http.test.mjs: what web/http.js still does itself, sending
 // requests with fetch and keeping their answers for the next input. The
-// checks and answers are crates/gay/src/http.rs's (tested there, and by the sandbox
+// checks and answers are crates/gay-http/src/lib.rs's (tested there, and by the sandbox
 // property tests); here they come from the engine's module, so this is
 // skipped when web/engine/pkg is not built (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
@@ -19,7 +19,7 @@ const has = (what, got, part) => {
   console.log(`FAIL ${what}\n  got  ${JSON.stringify(got)}\n  want something with ${JSON.stringify(part)}`);
 };
 
-// Uploads (crates/gay/src/http.rs upload_json): the picked File as the body, or FormData.
+// Uploads (crates/gay-http/src/lib.rs upload_json): the picked File as the body, or FormData.
 {
   const files = { 'file-1-a': new File([new Uint8Array([7, 8])], 'cat.png', { type: 'image/png' }), 'file-2-b': new File(['hi'], 'notes') };
   const find = (h) => files[h];

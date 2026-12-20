@@ -1,5 +1,5 @@
 //! Asset packs a game loads while it runs: `{"http" "get" "url" u "as"
-//! "pack" "name" n}` (src/http.rs). The response is a `.gay` asset pack
+//! "pack" "name" n}` (crates/gay-http). The response is a `.gay` asset pack
 //! (`kind: assets`, so no code); once checked here its files are kept in the
 //! user's data folder, by hash, and used by `pack://<n>/...` addresses like
 //! an installed package's (src/packages/packs.rs `mount`): sprites, sounds, meshes and
@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 #[cfg(not(test))]
 const CACHE: &str = "GAY Engine packs";
 
-/// Check an `"as" "pack"` response (src/http.rs `PACK_CHECK`): see
+/// Check an `"as" "pack"` response (crates/gay-http `PACK_CHECK`): see
 /// src/packages/pack_check.rs, which the browser's engine module uses too.
 pub fn check(p: crate::http::PackBytes) -> Result<(crate::http::CheckedPack, Value), String> {
     crate::pack_check::check(p.name, p.hash, p.status, p.bytes)
@@ -67,7 +67,7 @@ const MAX_META: u64 = 1 << 20;
 /// Where a kept game package's signature verdict is (beside its index).
 pub const VERDICT: &str = ".gay/verdict.json";
 
-/// Keep a game package (src/http.rs `GAME_PACK`): write the response to
+/// Keep a game package (crates/gay-http `GAME_PACK`): write the response to
 /// disk, unpack it, check it is a whole game whose files match its index
 /// (and the hash the game asked for), verify its signature, keep it by
 /// hash, and give the game's answer: `{"ok" true "status" s "pack" name
@@ -196,7 +196,7 @@ fn keep_game_at(body: &mut dyn std::io::Read, ask: &crate::http::PackAsk, status
     }))
 }
 
-/// A game package with the hash it asks for, kept here already (src/http.rs
+/// A game package with the hash it asks for, kept here already (crates/gay-http
 /// `GAME_KEPT`): answered from the kept copy, with no download, once its
 /// files are checked against its hash again. Its signature verdict is the
 /// one kept when it was downloaded (verifying again would fetch the DID

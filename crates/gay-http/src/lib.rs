@@ -40,9 +40,44 @@
 //! delivered: each machine would get a different one at a different tick, so
 //! putting it in the input would desync the game ([`Http::send_unanswered`]).
 
+//!
+//! This crate is the engine's http rules, used by the engine, its browser
+//! module (web/engine) and gay-server (its `fetch` ask). Sending natively is
+//! the `ureq` feature; decoding `"as" "image"` answers the `images` one.
+
+use gay_formats::load;
+#[cfg(feature = "ureq")]
+use gay_formats::version;
 use serde_json::{json, Map, Value};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Duration;
+
+/// Pictures an `"as" "image"` request reads (crates/gay-formats/src/load_media.rs).
+#[cfg(feature = "images")]
+pub use gay_formats::load_media;
+
+/// Without the `images` feature (gay-server): no picture is decoded, so an
+/// `"as" "image"` request answers that it can't.
+#[cfg(not(feature = "images"))]
+pub mod load_media {
+    use gay_formats::load::{Fuzzable, InputKind, LoadError};
+
+    pub struct NetImage(());
+
+    impl NetImage {
+        pub fn size(&self) -> (u32, u32) {
+            (0, 0)
+        }
+    }
+
+    impl Fuzzable for NetImage {
+        const KINDS: &'static [InputKind] = &[InputKind::Image];
+        type Input<'a> = &'a [u8];
+        fn parse(_: &[u8]) -> Result<NetImage, LoadError> {
+            Err(LoadError("gay-server doesn't decode images".into()))
+        }
+    }
+}
 
 /// At most this many requests out at once; more fail at once.
 pub const MAX_IN_FLIGHT: usize = 8;
@@ -793,7 +828,7 @@ pub static PICKED: std::sync::OnceLock<fn(&str) -> Option<std::path::PathBuf>> =
 
 /// A picked file's bytes and name ([`PICKED`]).
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn picked_bytes(handle: &str) -> Result<(Vec<u8>, String), String> {
+pub fn picked_bytes(handle: &str) -> Result<(Vec<u8>, String), String> {
     let path = PICKED.get().and_then(|find| find(handle)).ok_or_else(|| format!("no picked file {handle:?} (handles last until the game closes; pick it again with open-file \"as\" \"file\")"))?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let size = std::fs::metadata(&path).map_err(|e| format!("the picked file {name}: {e}"))?.len();
@@ -929,10 +964,10 @@ pub trait Transport {
 }
 
 /// Each request on its own thread, through ureq.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "ureq")]
 pub struct Threads;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "ureq")]
 impl Transport for Threads {
     fn send(&self, req: Request, reply: Box<dyn FnOnce(Answer) + Send>) {
         std::thread::spawn(move || reply(send(&req)));
@@ -940,9 +975,9 @@ impl Transport for Threads {
 }
 
 fn default_transport() -> Option<Box<dyn Transport>> {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(feature = "ureq")]
     return Some(Box::new(Threads));
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(feature = "ureq"))]
     return None;
 }
 
@@ -950,7 +985,7 @@ fn default_transport() -> Option<Box<dyn Transport>> {
 /// `SSL_CERT_FILE` and `SSL_CERT_DIR` replace the system store when set, as
 /// for curl, git and the relay's `wss://`. With no system certificates at
 /// all (a bare container), the Mozilla roots bundled with ureq.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "ureq")]
 fn roots() -> &'static ureq::tls::RootCerts {
     static ROOTS: std::sync::OnceLock<ureq::tls::RootCerts> = std::sync::OnceLock::new();
     ROOTS.get_or_init(|| {
@@ -962,7 +997,7 @@ fn roots() -> &'static ureq::tls::RootCerts {
 
 /// The roots from these system certificates (DER), or the Mozilla roots
 /// when there are none.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "ureq")]
 fn system_roots<'a>(certs: impl Iterator<Item = &'a [u8]>) -> ureq::tls::RootCerts {
     let certs: Vec<_> = certs.map(|der| ureq::tls::Certificate::from_der(der).to_owned()).collect();
     if certs.is_empty() {
@@ -974,7 +1009,7 @@ fn system_roots<'a>(certs: impl Iterator<Item = &'a [u8]>) -> ureq::tls::RootCer
 
 /// Send one request and wait for its answer (on a request's own thread,
 /// which also decodes an image).
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "ureq")]
 pub fn send(req: &Request) -> Answer {
     if let Some(ask) = req.pack.as_ref().filter(|a| a.game && a.hash.is_some())
         && let Some(v) = GAME_KEPT.get().and_then(|kept| kept(ask))
@@ -1065,11 +1100,11 @@ pub fn send(req: &Request) -> Answer {
 /// Resolves names as ureq does, then drops this machine's and its network's
 /// addresses ([`local_ip`]): a sandboxed game's request can't reach them
 /// through a name that points there.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "ureq")]
 #[derive(Debug, Default)]
 struct PublicResolver(ureq::unversioned::resolver::DefaultResolver);
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "ureq")]
 impl ureq::unversioned::resolver::Resolver for PublicResolver {
     fn resolve(
         &self,
@@ -1100,7 +1135,7 @@ impl ureq::unversioned::resolver::Resolver for PublicResolver {
 }
 
 /// Say what to do when no trusted certificate vouches for the server.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "ureq")]
 fn explain(msg: String) -> String {
     if msg.contains("invalid peer certificate") {
         format!("{msg} (no trusted certificate vouches for this server; behind a TLS-inspecting proxy, trust its CA in the system store or set SSL_CERT_FILE to a PEM file with it)")
@@ -1528,14 +1563,18 @@ mod tests {
     /// A file picked with open-file "as" "file" goes out as the body, read
     /// only as the request leaves; a handle nobody was given fails.
     #[test]
-    #[cfg(not(server_core))]
+    #[cfg(feature = "ureq")]
     fn a_live_upload_sends_the_picked_file() {
-        let _ = PICKED.set(crate::file_dialogs::picked);
+        // The one file this test picked (the engine's are its dialogs').
+        fn picked(handle: &str) -> Option<std::path::PathBuf> {
+            (handle == "file-1-cat").then(|| std::env::temp_dir().join(format!("gay-upload-{}", std::process::id())).join("cat.png"))
+        }
+        let _ = PICKED.set(picked);
         let dir = std::env::temp_dir().join(format!("gay-upload-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let at = dir.join("cat.png");
         std::fs::write(&at, [0x89, b'P', b'N', b'G', 0, 1, 2]).unwrap();
-        let handle = crate::file_dialogs::pick(&at);
+        let handle = "file-1-cat";
         let (port, server) = serve_once("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"id\": 42 }");
         let mut h = Http { live: true, ..Http::default() };
         let host = format!("127.0.0.1:{port}");
@@ -1691,7 +1730,7 @@ mod tests {
     }
 
     /// A PNG of w x h pixels, red.
-    #[cfg(not(server_core))]
+    #[cfg(feature = "images")]
     fn png(w: u32, h: u32) -> Vec<u8> {
         let img = image::RgbaImage::from_pixel(w, h, image::Rgba([255, 0, 0, 255]));
         let mut out = std::io::Cursor::new(Vec::new());
@@ -1700,7 +1739,7 @@ mod tests {
     }
 
     // gay-server-core includes this file too; the server decodes no pictures.
-    #[cfg(not(server_core))]
+    #[cfg(feature = "images")]
     #[test]
     fn image_requests_are_checked_and_decoded() {
         let get = |extra: Value| {
@@ -1735,7 +1774,7 @@ mod tests {
         assert!(a.value["error"].as_str().unwrap().contains("a side"), "{}", a.value);
     }
 
-    #[cfg(not(server_core))]
+    #[cfg(feature = "images")]
     #[test]
     fn a_live_image_comes_with_its_answer() {
         let body = png(2, 2);
@@ -1814,6 +1853,7 @@ mod tests {
         assert!(!h.waiting(), "a restart forgets the answer");
     }
 
+    #[cfg(feature = "ureq")]
     #[test]
     fn a_redirect_comes_back_as_it_is() {
         // The Location points at a host that is not on the list: following it
@@ -1826,6 +1866,7 @@ mod tests {
         assert_eq!(a["ok"], false, "{a}");
     }
 
+    #[cfg(feature = "ureq")]
     #[test]
     fn https_trusts_the_system_certificates_or_falls_back_to_mozillas() {
         assert!(matches!(system_roots(std::iter::empty()), ureq::tls::RootCerts::WebPki));
@@ -1836,6 +1877,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "ureq")]
     #[test]
     fn an_untrusted_certificate_says_what_to_do() {
         assert!(explain("io: invalid peer certificate: UnknownIssuer".into()).contains("SSL_CERT_FILE"));
@@ -1898,6 +1940,7 @@ mod tests {
         assert_eq!(replayed["http-progress"]["big"]["got"], 1);
     }
 
+    #[cfg(feature = "ureq")]
     #[test]
     fn a_sandboxed_game_reaches_no_local_address() {
         let (port, _server) = serve_bytes(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_vec());

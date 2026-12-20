@@ -380,7 +380,7 @@ function rollbackAdvantage(n, rate) {
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
 // full (private windows, sandboxed frames), so every access is guarded.
 const SAVE_PREFIX = 'gay-engine:';
-// A game's secrets (the `secret` effect, crates/gay/src/http.rs) are one localStorage
+// A game's secrets (the `secret` effect, crates/gay-http/src/lib.rs) are one localStorage
 // entry, "gay-engine-secrets:<game>", sealed with a key in IndexedDB
 // (web/secrets.js), never in the state or a save.
 
@@ -1136,7 +1136,7 @@ export class Game {
       if (this.desk && this.config['window-moves'] === true) this.desk.used = true;
       // A tick-rate effect outlasts a reload, as on the desktop.
       if (this.rateOverride != null) this.config['tick-rate'] = this.rateOverride;
-      // config servers with ?server.NAME= in place (crates/gay/src/http.rs servers):
+      // config servers with ?server.NAME= in place (crates/gay-http/src/lib.rs servers):
       // env.servers, and their hosts join the http allow-list.
       const sv = JSON.parse(rules.httpServers(JSON.stringify(this.config.servers ?? null),
         JSON.stringify(serverOverrides(globalThis.location?.search))));

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 const MAX_PICKED: usize = 256;
 
 /// Files the player picked with `"as" "file"`, by handle: their paths, read
-/// only when an `http` upload sends them (src/http.rs `upload_body`).
+/// only when an `http` upload sends them (crates/gay-http `upload_body`).
 static PICKED: std::sync::Mutex<Vec<(String, PathBuf)>> = std::sync::Mutex::new(Vec::new());
 
 /// Keep a picked file: its handle, `file-<n>-<random>`, so one game can't

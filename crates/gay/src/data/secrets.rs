@@ -1,6 +1,6 @@
 //! Where the `secret` effect keeps a game's secrets on the desktop (#493,
 //! #535): API tokens a player gave the game, which `http` headers name as
-//! `{"secret" "github"}` (src/http.rs checks both). They are kept in one
+//! `{"secret" "github"}` (crates/gay-http checks both). They are kept in one
 //! file in the player's data folder, readable by its owner only, and never
 //! in the game's folder, its state, a recording or a log: only an
 //! interactive `run` reads or writes them (replays, `shot` and `test` send
@@ -18,7 +18,7 @@
 //!
 //! The keychain may ask the player to unlock it, so the store opens on a
 //! thread of its own, the first time a secret is needed: requests that name
-//! one wait for it (src/http.rs, `Lookup::Opening`), nothing else does.
+//! one wait for it (crates/gay-http, `Lookup::Opening`), nothing else does.
 //! Errors name the game and the secret, never a value.
 
 use crate::http::{Lookup, SecretStore};

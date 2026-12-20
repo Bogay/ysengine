@@ -59,7 +59,7 @@ impl Game {
         }
     }
 
-    /// Take the `http` effects among fx (src/http.rs); returns the rest.
+    /// Take the `http` effects among fx (crates/gay-http); returns the rest.
     /// Online, `settled` says the tick can't run again (init, a lockstep
     /// update): its requests go out now. A rollback tick (`advance`) keeps
     /// them in the list, for `commit_saves` once the tick is confirmed.
@@ -97,7 +97,7 @@ impl Game {
         rest
     }
 
-    /// Keep the secrets of the `secret` effects among fx (src/http.rs,
+    /// Keep the secrets of the `secret` effects among fx (crates/gay-http,
     /// src/data/secrets.rs); returns the rest. Only an interactive run keeps them:
     /// a replay, `shot` or `test` runs the effects without touching the
     /// player's store, and online games have none.

@@ -26,7 +26,7 @@ pub struct AppConfig {
     pub deadline_ms: u64,
     /// The most asks one request may make.
     pub asks: usize,
-    /// Hosts `fetch` may reach (crates/gay/src/http.rs allow-list entries).
+    /// Hosts `fetch` may reach (crates/gay-http/src/lib.rs allow-list entries).
     pub fetch: Vec<String>,
     /// Environment variables the app sees as `req.env`.
     pub env: Vec<String>,

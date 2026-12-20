@@ -132,11 +132,11 @@ pub struct Config {
     /// `hdr: true`: frames are drawn in 16-bit float colour, so colours
     /// past white are kept until a post pass (or the screen) clamps them.
     pub hdr: bool,
-    /// `http: [host ...]`: the hosts `http` effects may reach (src/http.rs).
+    /// `http: [host ...]`: the hosts `http` effects may reach (crates/gay-http).
     /// Empty: requests are off.
     pub http: Vec<String>,
     /// `servers: {hall: "http://localhost:8787"}`, with `--server` overrides
-    /// in place (src/http.rs servers): `env.servers`. Their http(s) hosts are
+    /// in place (crates/gay-http servers): `env.servers`. Their http(s) hosts are
     /// in `http` too.
     pub servers: serde_json::Map<String, Value>,
     /// `vfx-quality: 0.5`: the share of cosmetic particles drawn (0..1),
@@ -564,7 +564,7 @@ pub struct Game {
     /// these (paths in its folder: its own `assets/...`, and a hosted
     /// game's, app/effects.rs `written_assets`).
     pub assets_written: Vec<String>,
-    /// The game's `http` requests (src/http.rs): sent only when `http.live`
+    /// The game's `http` requests (crates/gay-http): sent only when `http.live`
     /// (an interactive run), answered in a later input as input.http.
     pub http: crate::http::Http,
     /// The game's `source` effects (src/packages/plugin_sources.rs, #490): called

@@ -56,7 +56,8 @@ mod host;
 mod host_answers;
 mod host_pack;
 mod host_saves;
-mod http;
+// The http effect's rules and sending (crates/gay-http).
+pub(crate) use gay_http as http;
 mod input;
 mod launch;
 mod notify;

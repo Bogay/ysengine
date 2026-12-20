@@ -71,6 +71,8 @@ gay-server-core = { path = "../gay-server-core", default-features = false }
 # Cosmetic particles worked out in closed form at draw time (crates/gay-render/src/draw/).
 gay-particles = { path = "../gay-particles" }
 gay-formats = { path = "../gay-formats", features = ["media", "archive"] }
+# The http effect (crates/gay-http): its rules, and sending with ureq.
+gay-http = { path = "../gay-http", features = ["images", "ureq"] }
 gay-physics = { path = "../gay-physics" }
 gay-render = { path = "../gay-render" }
 # ysc recurses on the native stack: each call gets a big one (src/ysc_backend.rs).
@@ -80,7 +82,7 @@ stacker = "0.1"
 mimalloc = { version = "0.1", default-features = false }
 winit = "0.30"
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
-# The `http` effect (src/http.rs): plain GET/POST with JSON from game code,
+# The `http` effect (crates/gay-http): plain GET/POST with JSON from game code,
 # to hosts the game's config() allows. rustls with ring, like the relay's TLS.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # Checking an `http` effect's URL against the allow-list.
@@ -144,4 +146,4 @@ notify = ["dep:zbus", "dep:windows", "dep:objc2", "dep:block2", "dep:objc2-found
 echo-source = ["gay-ys-host/echo"]
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)", "cfg(server_core)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
