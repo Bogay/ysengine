@@ -43,7 +43,7 @@ Sounds and music are files in the game's `assets/` folder: `<name>.wav`,
   the camera. See [Sounds in the world](#sounds-in-the-world).
 - `make-sound(name samples [rate])` makes a sound from samples for `play-sound` to play: see
   [Sounds from samples](#sounds-from-samples).
-- `play-music(name [volume] [fade])` loops a track. There is one music track at a time:
+- `play-music(name [volume] [fade])` loops a track (a sound made with `make-sound`, or a file). There is one music track at a time:
   a new one replaces the old, crossfading over `fade` seconds when given. The
   same track again only changes the volume (ramped over `fade`), so it is
   fine to return it from every update (delve does).
@@ -169,7 +169,7 @@ of a `bpm` track are `60/bpm - mod(pos, 60/bpm)`).
 `playing` is false while the track has not started: the browser waits for the first click or key press, and a
 file may still be loading. The field is recorded in the input like a key press, so replays and rollback see the
 same values (online games leave it out; see below). With no audio (`--mute`, `replay`, `shot`, no output device, or a build without the `audio` feature)
-`pos` counts the updates' `dt` since the music was set and does not wrap at the loop (the track is not read).
+`pos` counts the updates' `dt` since the music was set and does not wrap at the loop (the track is not read; a made sound's length is known, so there it wraps, see [Sounds from samples](#sounds-from-samples)).
 On the desktop with a device `pos` is read from the track as the audio thread plays it, which is slightly ahead of
 what comes out of the speakers (the device's buffer). The web build uses the AudioContext's clock. A track
 that crossfades in reports its own `pos`, from 0 at the start of the fade. Online games leave it out of the
@@ -195,6 +195,26 @@ voices already playing it keep the old samples. Make a sound once, when it chang
 for stereo) is reported once and changes nothing. The [synth plugin](../synth.md) (`requires: [synth]`) renders
 effects and notes for it from a few numbers: `make-sound("coin" synth-sfx(synth-preset("coin" 3)))`. Muted runs, `shot` and `replay` print `[sound-make] beep (4410
 samples at 44100 Hz)` the first time a name is made.
+
+### A made sound as music
+
+`play-music(name)` plays a sound made with `make-sound` of that name, in place of a file (as for `play-sound`),
+looped, with volume, fade, crossfade and stop as for a file. Its length is known from the samples, so
+`in.music.pos` is exact from the first tick and wraps at the loop, with or without an audio device. Render the
+song once, in `init` (which honours `sound-make` but not `music`), and start it from `update`; returning the same
+track every update only keeps its volume:
+
+```yaml
+defn init(env):
+  # 2 s of A (440 Hz) at 22050 Hz; a real song would mix notes into the list.
+  fx: hash-map("t" 0) make-sound("song" mapv(\(clojure::math/sin(_ * 0.1253)) range(44100)) 22050)
+
+defn update(s in):
+  fx: s play-music("song" 0.6)
+```
+
+A track keeps the samples it started with: making `"song"` again does not change the music playing, and the new
+samples are used the next time the music starts (after `stop-music`, or another track).
 
 ## Timing a sound within its tick
 

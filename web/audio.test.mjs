@@ -203,6 +203,21 @@ a.effect({ 'sound-make': 'blip', samples: [] });
 await settle();
 check('a bad sound-make is noted', logs.some((l) => l.includes('sound-make: "blip" has 0 samples')));
 
+// A made sound as music: looped, its length known from the samples, so input.music.pos wraps exactly.
+a.effect({ 'sound-make': 'song', rate: 22050, channels: 1, samples: new Array(33075).fill(0.5) }); // 1.5 s
+fakeCtx.currentTime = 100;
+a.effect({ music: 'song' });
+await settle();
+const song = started.at(-1);
+check('a made sound plays as music, looped, with no file', song.loop && song.buffer?.made && song.buffer.duration === 1.5 && !fetched.some((f) => f.includes('song')));
+check('input.music starts at 0', same(a.music(), { name: 'song', pos: 0, playing: true }));
+fakeCtx.currentTime = 101.75;
+check('input.music wraps at the made sound\'s length', same(a.music(), { name: 'song', pos: 0.25, playing: true }));
+a.effect({ 'sound-make': 'song', rate: 22050, channels: 1, samples: [0.1] });
+check('making it again leaves the playing track alone', a.music().pos === 0.25 && a.nodes.size > 0 && song.stopped === null);
+a.effect({ music: null });
+fakeCtx.currentTime = 10;
+
 // A voice with pos is panned to its side of the listener, and follows a listener effect.
 a.effect({ sound: 'engine', id: 'placed', loop: true, pos: [3, 0, 0] });
 await settle();

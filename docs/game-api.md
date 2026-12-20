@@ -401,7 +401,7 @@ In the browser games see every F key, but F5, F11 and F12 also keep their browse
   was set (the sum of the updates' `dt`, with `playing` true and no loop wrap), so a turn-based
   game with `dt` 0 sees 0. On a device the desktop reads it from the playing track (what the audio
   thread has taken, a few milliseconds ahead of the speakers) and the browser from the
-  AudioContext clock. Not part of online input: each machine hears its own. See [sound](prelude/sound.md#where-the-music-is).
+  AudioContext clock. A track made with `sound-make` has its length known at once, so `pos` wraps exactly at the loop from the first tick, even in a build with no device. Not part of online input: each machine hears its own. See [sound](prelude/sound.md#where-the-music-is).
 - **Gamepads.** `gilrs` on the desktop and the Gamepad API in the browser. Each pad is
   `{"id" 0 "name" "..." "buttons" {...} "pressed" {...} "released" {...} "axes" {...}}`.
   Buttons use the browser's standard layout: `a b x y` (bottom, right, left, top),
@@ -457,7 +457,7 @@ show its own "leave site?" prompt instead.
 | `{"sound-make" "blip" "rate" 22050 "samples" [0 0.3 0.6 ...]}` | make a sound from samples (-1 to 1; `"channels" 2` for interleaved stereo; `"rate"` 44100 by default): `{"sound" "blip"}` then plays it, as a one-shot or a voice, instead of a file. Also honoured from `init`. See [sound](prelude/sound.md#sounds-from-samples) |
 | `{"sound" "engine" "id" "car" "loop" true}` | a voice: plays (`"loop"` loops it) until it ends or is stopped; the same `"id"` again changes its volume, pitch and pan live; `"fade"` fades it in or ramps a change (seconds). A loop without an id is its own id. A restart stops every voice. See [sound](prelude/sound.md#voices) |
 | `{"sound-stop" "car" "fade" 0.3}` | stop a voice, fading out over `"fade"` seconds; `nil` stops every voice; `"at"` times it like a sound's |
-| `{"music" "theme"}` | loop `assets/theme.*` as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it. `"fade"` (seconds) crossfades from the track playing, fades out on `nil` or ramps the volume |
+| `{"music" "theme"}` | loop a sound made with `sound-make` of that name, else `assets/theme.*`, as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it. `"fade"` (seconds) crossfades from the track playing, fades out on `nil` or ramps the volume |
 | `{"sound" "fire" "pos" [3 0 -2]}` | a sound in the world (`pos` is `[x y z]` or `[x y]`), heard from the `listener`: full volume within `"near"` (1), then `near / distance`, fading to silence at `"range"` (50), and panned by which side of the listener it is on (added to its own `"pan"`). A voice with `pos` follows when the listener moves; send it again with a new `pos` to move it. See [sound](prelude/sound.md#sounds-in-the-world) |
 | `{"listener" [0 1.7 4] "target" [0 1 0]}` | who hears the sounds with `pos`: where it stands, with `"target"` and `"up"` as on `camera3d` (by default it faces -z with +y up, as a 2D screen does). Usually the camera: `sound-listener(cam)`. Also honoured from `init` |
 | `{"volume" {"master" 0.8 "music" 0.5 "sound" 1}}` | the player's volume settings, each 0 to 1 (1 at start): they scale every later sound and the music at once; a level left out stays. Also honoured from `init`. See [sound](prelude/sound.md#volume-settings) |
