@@ -442,11 +442,12 @@ defn view(s)::
   - `Math/sin`, `Math/PI` and so on.
   - Any WGSL built-in function: `sin`, `mix`, `smoothstep`, `distance`, ...
   - Helper functions defined with `defshader-fn` (below).
-  - Loops of a fixed count, written as `reduce` over `range` (below).
+  - Loops of a fixed count, or of a count the shader reads (up to a cap), written as `reduce` over `range` or `range-max` (below).
+  - `hash` and `noise` (below).
 - **Limitations.**
   - `if` and `cond` become WGSL `select`, so both branches are always evaluated and must have the same type (except at the end of a loop body, below).
   - Strings (other than an `image` name), maps and recursion are not supported.
-  - WGSL's derivative functions (`fwidth`, `dpdx`, `dpdy`) can't run inside a loop that may stop early.
+  - WGSL's derivative functions (`fwidth`, `dpdx`, `dpdy`) can't run inside a loop that may stop early: a `range-max` loop, or one with `reduced` in it. The shader is reported as an error; take the derivative before the loop.
   - Inside call arguments, parenthesize infix expressions: `vec4((a * b) 1)`.
   - A number given to `clamp`, `min`, `max`, `pow`, `step`, `smoothstep` or `mix` (its first two arguments) beside a vector is made that vector's type, so `clamp(c.rgb 0 1)` works. This needs the vector's type, which the compiler knows for inputs, parameters, `[a b]` and `vec3(...)` literals, swizzles, bindings, arithmetic and the built-ins that keep their argument's type; for anything else (a `defshader-fn`'s result, say) write the vector out, `clamp(f(x) vec3(0 0 0) vec3(1 1 1))`, or use `saturate`.
   - Only WGSL built-ins, the forms above, `Math/` names and `defshader-fn` helpers can be called; a YS function such as `det-sin` is reported when the shader loads, and by `gay lint` (`unknown-shader-fn`).
@@ -609,7 +610,7 @@ the shaders that use it. A helper sees only its arguments and the built-in input
 `time`, `size`); an array parameter can be passed to it by name.
 
 `reduce(fn([acc i] ...) start range(n))` is a loop that runs `n` times (at most 1024;
-`range(a b)` works too, both whole numbers). `i` counts up as a float, and the body's
+`range(a b)` works too, both whole numbers; for a count that is not fixed, see `range-max` below). `i` counts up as a float, and the body's
 result is the next `acc`. When the body ends in `if` or `cond`, only the branch taken
 runs, and `reduced(x)` there stops the loop with `x`. That makes raymarching a
 3D signed distance field possible:
@@ -649,6 +650,47 @@ defn view(s)::
     n: 2
     balls: [[-0.6, 0, 0, 0.5], [0.6, 0.2, 0, 0.6]]
 ```
+
+A loop whose count is a parameter, like a slider's steps, is written with `range-max(n cap)`:
+it runs `n` times (any number: a param or an expression, cut to a whole number, and below 1
+it does not run), and never more than `cap` (a whole number up to 1024). The shader loops
+to `cap` in WGSL and breaks when the counter reaches `n`, so it pays for `n` and not for the
+cap:
+
+```yaml
+defshader blur(uv color):
+  # steps: 1..16, from a slider
+  s =:
+    reduce _ vec4(0 0 0 0) range-max(steps 16):
+      fn(acc i): acc + image("scene" (uv + vec2((i * 0.002) 0)))
+  =>: s / max(steps 1)
+```
+
+That is `let n = i32(steps); for (var k = 0i; k < 16i; k++) { if (k >= n) { break; } ... }`.
+`reduced(x)` works in it as in any loop. As with any loop that may stop early, derivatives
+can't be taken inside.
+
+### Hash and noise
+
+Built-ins for the random-looking numbers stylized shaders need. WGSL has no overloads, so
+the input's type is in the name:
+
+| Call | Input | Gives |
+|---|---|---|
+| `hash(x)`, `hash2(p)`, `hash3(p)` | a float, a `vec2`, a `vec3` | a number from 0 up to (not including) 1 |
+| `noise(x)`, `noise2(p)`, `noise3(p)` | a float, a `vec2`, a `vec3` | smooth value noise, 0..1 |
+
+- `hash` is a PCG integer hash of the input's bits. It uses no `sin` and no float tricks, so every
+  GPU, and WebGPU and WebGL2, give the same numbers for the same input. The same input gives the
+  same number: it is a function, not a random generator. Hash whole numbers for a clean
+  result, such as a cell: `hash2(floor(uv * 8))`. Inputs that differ by a rounding error hash
+  differently.
+- `noise` is value noise: the hash at the whole-number points, blended with a smooth curve
+  between them (no seams, no visible grid creases). Scale the input to set the size of the
+  features: `noise2(uv * 6 + time)`. Its mean is about 0.5.
+- For several octaves, add them: `(noise2(p) * 0.5) + (noise2(p * 2) * 0.25)`.
+- The helpers are added to the WGSL only in shaders that use them.
+- A `defshader-fn` with one of these names is used instead of the built-in.
 
 ### Post-processing
 

@@ -88,6 +88,27 @@ defshader loop-early(uv color):
           else: acc + vec2(uv.x 0)
   =>: vec4(t 0 1)
 
+defshader loop-capped(uv color):
+  s =:
+    reduce _ 0 range-max(steps 32):
+      fn(acc i): acc + (i * uv.x)
+  t =:
+    reduce _ vec2(0 0) range-max((steps * 2) 8):
+      fn(acc i):
+        if (acc.x > 1):
+          reduced: acc
+          else: acc + vec2(0.1 i)
+  =>: vec4(s t 1)
+
+defshader hash-noise(uv color):
+  a =: hash(uv.x)
+  b =: hash2(uv * 8)
+  c =: hash3(vec3(uv time))
+  d =: noise(uv.x * 4)
+  e =: noise2(xy / 16)
+  f =: noise3(vec3(uv time))
+  =>: vec4((a + b + c) (d + e) f 1)
+
 defshader vector-params(uv color):
   tint =: param(vec3)
   at =: param(vec2)
@@ -150,6 +171,33 @@ defshader bad-loop-long(uv color):
   s =:
     reduce _ 0 range(5000):
       fn(acc i): acc + i
+  =>: vec4(s 0 0 1)
+
+defshader bad-range-max-cap(uv color):
+  s =:
+    reduce _ 0 range-max(steps cap):
+      fn(acc i): acc + i
+  =>: vec4(s 0 0 1)
+
+defshader bad-range-max-long(uv color):
+  s =:
+    reduce _ 0 range-max(steps 5000):
+      fn(acc i): acc + i
+  =>: vec4(s 0 0 1)
+
+defshader bad-capped-deriv(uv color):
+  s =:
+    reduce _ 0 range-max((uv.x * 8) 8):
+      fn(acc i): acc + fwidth(uv.x)
+  =>: vec4(s 0 0 1)
+
+defshader bad-early-deriv(uv color):
+  s =:
+    reduce _ 0 range(8):
+      fn(acc i):
+        if (acc > 1):
+          reduced: acc
+          else: acc + fwidth(uv.x)
   =>: vec4(s 0 0 1)
 
 defshader bad-reduced-outside(uv color):

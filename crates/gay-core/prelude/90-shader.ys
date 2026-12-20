@@ -12,7 +12,10 @@
 # `intensity`) is a parameter, set per draw command with params: {...}.
 # `name =: param(vec2)` or `param(vec3 8)` declares a vector or array one.
 # defshader-fn defines a helper that shaders call (inlined at each call);
-# reduce(fn([acc i] ...) start range(n)) is a loop of a fixed count.
+# reduce(fn([acc i] ...) start range(n)) is a loop of a fixed count;
+# range-max(n 32) loops n times (a param or any float), at most 32.
+# hash, hash2, hash3 and noise, noise2, noise3 are built-in random and
+# value noise (WGSL helpers, see crates/gay-render/src/gpu/shaders.rs).
 engine-shaders =: atom({})
 engine-shader-fns =: atom({})
 sh-state =: atom({})
@@ -170,6 +173,7 @@ defn sh-call-type(op args env):
       ((op == "sample") || (op == "image")): "vec4"
       (op == "cross"): "vec3"
       ((op == "dot") || (op == "length") || (op == "distance") || (op == "count") || (op == "depth")): "float"
+      re-find(/^(hash|noise)[23]?$/ op): "float"
       (op == "reduce"): get(ts 1)
       ((op == "inc") || (op == "dec")): first(ts)
       (contains?(sh-arith op) || (op == "mod") || (op == "rem") || contains?(sh-componentwise nm)): sh-widest(ts)
@@ -346,13 +350,22 @@ sh-calls =::
   vec2: vec2<f32>
   vec3: vec3<f32>
   vec4: vec4<f32>
+  # hash(float), hash2(vec2), hash3(vec3) and noise, noise2, noise3 in the
+  # same way: 0..1. WGSL has no overloads, so each type has its own name.
+  hash: ys_hash1
+  hash2: ys_hash2
+  hash3: ys_hash3
+  noise: ys_noise1
+  noise2: ys_noise2
+  noise3: ys_noise3
 
 # Every call a shader body can make besides its defshader-fn helpers and
 # Math/ names: the forms defshader compiles itself, then WGSL's built-in
 # functions. gay lint reads this string to check defshader bodies
 # (crates/gay-ys-host/src/code.rs), so keep it one string of names.
 sh-known-names =: |
-  let do if cond get get+ nth count image reduce reduced param fn range
+  let do if cond get get+ nth count image reduce reduced param fn range range-max
+  hash hash2 hash3 noise noise2 noise3
   vec vec2 vec3 vec4 sample depth world-at screen-pos
   + - * / add+ sub+ mul+ div+ = not= < > <= >= lt gt le ge
   and or not rem mod inc dec
@@ -439,25 +452,41 @@ defn sh-emit-block(head stmts):
     sh-emit: str("  " l)
   sh-emit: "  }"
 
+# The loop's [lo hi bound]: range(n) and range(a b) have whole-number
+# ends and no bound; range-max(n cap) runs n times, n being any float
+# expression (bound, left uncompiled), and never more than the whole
+# number cap (stored as hi).
 defn sh-range(coll):
-  args =: when((vector?(coll) && (first(coll) == "range")) vec(rest(coll)))
+  op =: when(vector?(coll) first(coll))
+  args =: when(((op == "range") || (op == "range-max")) vec(rest(coll)))
+  when (op == "range-max"):
+    when-not ((count(args) == 2) && integer?(second(args))):
+      sh-fail: "range-max in a shader takes a count (a param or any number) and a cap that is a whole number, like range-max(steps 32)"
+    when-not ((second(args) >= 1) && (second(args) <= 1024)):
+      sh-fail: str("reduce in a shader loops at most 1024 times, not " second(args))
   lo hi =: if((count(args) == 1) vector(0 first(args)) args)
-  when-not ((count(args) >= 1) && (count(args) <= 2) && integer?(lo) && integer?(hi)):
-    sh-fail: "reduce in a shader loops over range(n) or range(a b), with whole numbers"
-  when ((hi - lo) > 1024):
-    sh-fail: str("reduce in a shader loops at most 1024 times, not " (hi - lo))
-  =>: vector(lo hi)
+  when-not (op == "range-max"):
+    when-not ((count(args) >= 1) && (count(args) <= 2) && integer?(lo) && integer?(hi)):
+      sh-fail: "reduce in a shader loops over range(n) or range(a b), with whole numbers (or range-max(n cap))"
+    when ((hi - lo) > 1024):
+      sh-fail: str("reduce in a shader loops at most 1024 times, not " (hi - lo))
+  =>: if((op == "range-max") vector(0 second(args) first(args)) vector(lo hi nil))
 
 # reduce(fn([acc i] body) start range(n)): a WGSL for loop of a fixed
 # count; i is a float. The body's result (or reduced(x), which stops the
-# loop) is the next acc.
+# loop) is the next acc. With range-max(n cap) the loop runs to cap and
+# breaks once k >= n (n is worked out once, before the loop, and
+# truncated to a whole number), so it can stop early.
 defn sh-reduce(args env):
   f =: first(args)
   sig =: when((vector?(f) && (first(f) == "fn")) second(f))
   when-not ((count(args) == 3) && vector?(sig) && (count(sig) == 3) && string?(get(sig 1)) && string?(get(sig 2))):
     sh-fail: "reduce in a shader takes fn([acc i] ...), a start value and range(n)"
-  lo hi =: sh-range(get(args 2))
+  lo hi bound =: sh-range(get(args 2))
   start =: sh-compile(get(args 1) env)
+  nb =: when(bound sh-fresh("ys_n"))
+  when bound:
+    sh-emit: str("  let " nb " = i32(" sh-compile(bound env) ");")
   acc =: sh-fresh(get(sig 1))
   sh-set-type: acc sh-type(get(args 1) env)
   sh-emit: str("  var " acc " = " start ";")
@@ -467,8 +496,13 @@ defn sh-reduce(args env):
   env2 =: assoc(env get(sig 1) acc get(sig 2) iv)
   body =: vec(cons("do" drop(2 f)))
   stmts =: sh-block(fn([] sh-tail(body env2 acc)))
+  # A loop that may stop early (range-max, or a reduced in it) is not uniform
+  # control flow: WGSL rejects derivatives there (Tint does; naga does not).
+  when ((bound || re-find(/\bbreak;/ join(" " stmts))) && re-find(/\b(fwidth|dpdx|dpdy)\w*\(/ join(" " stmts))):
+    sh-fail: "WGSL's derivative functions (fwidth, dpdx, dpdy) can't run inside a reduce loop that may stop early (range-max, or reduced in it); take the derivative before the loop"
   head =: str("for (var " k " = " lo "i; " k " < " hi "i; " k "++)")
-  sh-emit-block: head vec(cons(str("  let " iv " = f32(" k ");") stmts))
+  guard =: if(bound vector(str("  if (" k " >= " nb ") { break; }")) vector())
+  sh-emit-block: head vec(concat(guard vector(str("  let " iv " = f32(" k ");")) stmts))
   =>: acc
 
 # The tail of a loop body: assigns acc; an if or cond there becomes a WGSL
