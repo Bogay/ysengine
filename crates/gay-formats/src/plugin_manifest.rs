@@ -13,6 +13,11 @@
 //! manifest still loads here (docs/stability.md rule 4); a component's
 //! `interface` and `capabilities` will be such keys.
 //!
+//! The keys are serde structs ([`Manifest`], [`SourceKeys`], [`WasmKeys`]).
+//! None has `deny_unknown_fields`, because this format keeps keys it doesn't
+//! know. A key of the wrong type doesn't fail serde: [`Typed`] holds the
+//! value, and the checks name the key, what it wants and what it got.
+//!
 //! [`check`] reads one manifest, [`check_all`] a game's and checks that
 //! the plugins each one requires are there, and [`line`] is what the game
 //! sees: `plugins()` and `plugin-info(name)` (crates/gay-core/prelude/00-core.ys).
@@ -23,6 +28,8 @@
 //! (crates/fuzz-cases fuzzes it).
 
 use crate::load::{load, Yaml};
+use serde::de::{DeserializeOwned, Deserializer, Visitor};
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 /// The manifest's file name in a plugin's folder.
@@ -48,6 +55,156 @@ fn shown(name: &str) -> String {
     format!("plugins/{name}/{FILE}")
 }
 
+/// A plugin's manifest, `plugins/<name>/plugin.yaml`: the keys [`check`]
+/// reads itself. The structured keys (`requires`, `renamed`, `prefix`,
+/// `license_file`, `exports`, `run`, `ops`, `module`, `functions`) are read
+/// by their own `_of` functions. The format keeps keys it doesn't know, so
+/// a newer manifest still loads (docs/stability.md rule 4): there is no
+/// `deny_unknown_fields`. `engine` is read by [`crate::version`].
+// `version` and the other text keys are read only to check their type.
+#[derive(Deserialize)]
+#[allow(dead_code)]
+struct Manifest {
+    name: Option<String>,
+    id: Option<String>,
+    #[serde(default, deserialize_with = "quoted")]
+    version: Option<String>,
+    description: Option<String>,
+    license: Option<String>,
+    repository: Option<String>,
+    kind: Option<String>,
+}
+
+/// One entry of `requires:`.
+#[derive(Deserialize)]
+#[serde(untagged, expecting = "expected a plugin name like trail, or a map like {name: trail, version: \"1.2\"} (the version in quotes)")]
+enum Requirement {
+    Name(String),
+    Detailed(Detailed),
+}
+
+/// A `requires:` entry that is a map.
+#[derive(Deserialize)]
+struct Detailed {
+    name: Option<String>,
+    #[serde(default, deserialize_with = "quoted")]
+    version: Option<String>,
+    /// Makes serde read a map only; a list would fill the fields in order.
+    #[serde(flatten)]
+    _other: Map<String, Value>,
+}
+
+/// `prefix:`.
+#[derive(Deserialize)]
+#[serde(untagged, expecting = "expected a name like trail, or a list of names")]
+enum Prefix {
+    One(String),
+    Many(Vec<String>),
+}
+
+/// `run:`: by platform, or for all of them.
+#[derive(Deserialize)]
+#[serde(untagged, expecting = "expected text, a list of text, or a map from platform (linux, macos, windows) to either")]
+enum Run {
+    ByPlatform(Map<String, Value>),
+    All(Command),
+}
+
+/// A program and its arguments.
+#[derive(Deserialize)]
+#[serde(untagged, expecting = "expected text, or a list of text, like [python3, tail.py]")]
+enum Command {
+    Program(String),
+    Words(Vec<String>),
+}
+
+/// An operation's keys.
+#[derive(Deserialize)]
+struct OpSpec {
+    kind: Option<String>,
+    #[serde(default, deserialize_with = "lenient_text")]
+    args: String,
+    #[serde(default, deserialize_with = "lenient_text")]
+    doc: String,
+    #[serde(flatten)]
+    _other: Map<String, Value>,
+}
+
+/// `functions:`.
+#[derive(Deserialize)]
+#[serde(untagged, expecting = "expected a list of names, like [fbm], or a map from name to {args, doc}")]
+enum Functions {
+    Names(Vec<String>),
+    Described(Map<String, Value>),
+}
+
+/// A function's keys.
+#[derive(Deserialize)]
+struct FnSpec {
+    #[serde(default, deserialize_with = "lenient_text")]
+    args: String,
+    #[serde(default, deserialize_with = "lenient_text")]
+    doc: String,
+    #[serde(flatten)]
+    _other: Map<String, Value>,
+}
+
+/// Text, or "" for anything else: an op's or function's `args` and `doc`
+/// have always read leniently.
+fn lenient_text<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(Value::deserialize(d)?.as_str().unwrap_or("").to_string())
+}
+
+/// Optional text whose error says to quote it: `version: 1.2` is a number
+/// to YAML, and "expected a string" doesn't say what to do about that.
+fn quoted<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    struct V;
+    impl<'de> Visitor<'de> for V {
+        type Value = Option<String>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("text in quotes, like \"1.0\"")
+        }
+        fn visit_str<E>(self, s: &str) -> Result<Self::Value, E> {
+            Ok(Some(s.to_string()))
+        }
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_some<D2: Deserializer<'de>>(self, d: D2) -> Result<Self::Value, D2::Error> {
+            d.deserialize_str(V)
+        }
+    }
+    d.deserialize_option(V)
+}
+
+/// Read `v` as a `T`. An error names `file`, the key (`at`) and where in
+/// it: `plugins/trail/plugin.yaml: requires[1].version: invalid type: ...`.
+fn read<T: DeserializeOwned>(file: &str, at: &str, v: &Value) -> Result<T, String> {
+    serde_path_to_error::deserialize(v).map_err(|e| {
+        let path = e.path().to_string();
+        let sep = if at.is_empty() || path == "." || path.starts_with('[') { "" } else { "." };
+        let path = if path == "." { "" } else { path.as_str() };
+        let place = format!("{at}{sep}{path}");
+        let place = if place.is_empty() { String::new() } else { format!("{place}: ") };
+        format!("{file}: {place}{}", serde_words(&e.into_inner().to_string()))
+    })
+}
+
+/// serde's words for YAML's shapes in the words the docs use: a sequence
+/// is a list (with an example), a string is text.
+fn serde_words(msg: &str) -> String {
+    msg.replace("expected a sequence", "expected a list, like [a, b]")
+        .replace("invalid type: sequence", "invalid type: a list")
+        .replace("expected a string", "expected text")
+        .replace("invalid type: string ", "invalid type: text ")
+        .replace("invalid type: map", "invalid type: a map")
+}
+
+/// The key `at` of a manifest as a `T`; None when it is absent or `null`.
+pub(crate) fn key<T: DeserializeOwned>(file: &str, at: &str, v: Option<&Value>) -> Result<Option<T>, String> {
+    v.filter(|v| !v.is_null()).map(|v| read(file, at, v)).transpose()
+}
+
 /// Parse a manifest's text (an empty file is an empty manifest).
 pub fn parse(name: &str, text: &str) -> Result<Value, String> {
     load::<Yaml>(text).map(|y| y.0).map_err(|e| format!("{}: {e}", shown(name)))
@@ -65,28 +222,15 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     };
     let mut warnings = Vec::new();
     crate::version::check_format(&file, v, crate::version::FILE_FORMAT).map_err(|e| e.to_string())?;
-    match m.get("name") {
-        None | Some(Value::Null) => {}
-        Some(Value::String(s)) if s == name => {}
-        Some(other) => {
-            return Err(format!("{file}: name is {other}, but the plugin's folder is plugins/{name}: the two must match"));
-        }
+    let man: Manifest = read(&file, "", &Value::Object(m.clone()))?;
+    if let Some(n) = man.name.filter(|n| n != name) {
+        return Err(format!("{file}: name is {n:?}, but the plugin's folder is plugins/{name}: the two must match"));
     }
     m.insert("name".into(), json!(name));
-    match m.get("id") {
-        None | Some(Value::Null) => {}
-        Some(Value::String(id)) => {
-            let (_, short) = parse_id(id).map_err(|e| format!("{file}: id: {e}"))?;
-            if short != name {
-                return Err(format!("{file}: id is {id}, but the plugin's folder is plugins/{name}: the part after / is the folder's name"));
-            }
-        }
-        Some(other) => return Err(format!("{file}: id should be text, like id: bogay.dev/{name}, got {other}")),
-    }
-    for key in ["version", "description", "license", "repository"] {
-        match m.get(key) {
-            None | Some(Value::Null) | Some(Value::String(_)) => {}
-            Some(other) => return Err(format!("{file}: {key} should be text (in quotes, like \"1.0\"), got {other}")),
+    if let Some(id) = &man.id {
+        let (_, short) = parse_id(id).map_err(|e| format!("{file}: id: {e}"))?;
+        if short != name {
+            return Err(format!("{file}: id is {id}, but the plugin's folder is plugins/{name}: the part after / is the folder's name"));
         }
     }
     let who = format!("plugin {name}");
@@ -95,11 +239,7 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
         Ok(Some(w)) => warnings.push(w),
         Err(e) => return Err(format!("{file}: {e}")),
     }
-    let kind = match m.get("kind") {
-        None | Some(Value::Null) => "ys".to_string(),
-        Some(Value::String(k)) => k.clone(),
-        Some(other) => return Err(format!("{file}: kind should be text, like kind: ys, got {other}")),
-    };
+    let kind = man.kind.unwrap_or_else(|| "ys".to_string());
     if kind == "component" {
         return Err(format!(
             "{file}: plugin {name} is a WebAssembly component (kind: component), which GAY Engine {} can't run yet: \
@@ -155,14 +295,10 @@ pub struct SourceSpec {
 /// is a bare name (found in the plugin's folder, else on PATH) or a path
 /// inside the plugin's folder (`bin/tail`): never outside it.
 pub fn source_of(file: &str, m: &Map<String, Value>) -> Result<SourceSpec, String> {
-    let one = |v: &Value, at: &str| -> Result<Vec<String>, String> {
-        let words: Vec<String> = match v {
-            Value::String(s) => vec![s.clone()],
-            Value::Array(a) => a
-                .iter()
-                .map(|w| w.as_str().map(str::to_string).ok_or_else(|| format!("{file}: {at} wants text, like [python3, tail.py], got {w}")))
-                .collect::<Result<_, _>>()?,
-            other => return Err(format!("{file}: {at} wants a program and its arguments, like [python3, tail.py], got {other}")),
+    let one = |c: Command, at: &str| -> Result<Vec<String>, String> {
+        let words = match c {
+            Command::Program(s) => vec![s],
+            Command::Words(w) => w,
         };
         let Some(prog) = words.first().filter(|p| !p.trim().is_empty()) else {
             return Err(format!("{file}: {at} names no program"));
@@ -174,41 +310,37 @@ pub fn source_of(file: &str, m: &Map<String, Value>) -> Result<SourceSpec, Strin
         }
         Ok(words)
     };
-    let run = match m.get("run") {
-        None | Some(Value::Null) => return Err(format!("{file}: a kind: source plugin needs run:, the program that answers it, like run: [python3, tail.py]")),
-        Some(Value::Object(by)) => {
+    let run = match key::<Run>(file, "run", m.get("run"))? {
+        None => return Err(format!("{file}: a kind: source plugin needs run:, the program that answers it, like run: [python3, tail.py]")),
+        Some(Run::ByPlatform(by)) => {
             let mut mine = None;
-            for (os, v) in by {
+            for (os, v) in &by {
                 if !["linux", "macos", "windows"].contains(&os.as_str()) {
                     return Err(format!("{file}: run: has {os:?}; its platforms are linux, macos and windows"));
                 }
-                let words = one(v, &format!("run: {os}"))?;
+                let words = one(read(file, &format!("run.{os}"), v)?, &format!("run: {os}"))?;
                 if os == std::env::consts::OS {
                     mine = Some(words);
                 }
             }
             mine
         }
-        Some(v) => Some(one(v, "run:")?),
+        Some(Run::All(c)) => Some(one(c, "run:")?),
     };
     let mut ops = Vec::new();
-    match m.get("ops") {
-        None | Some(Value::Null) => {}
-        Some(Value::Object(o)) => {
-            for (name, v) in o {
-                let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-                let kind = match v.get("kind") {
-                    None | Some(Value::Null) => "call".to_string(),
-                    Some(Value::String(k)) if k == "call" || k == "stream" => k.clone(),
-                    Some(other) => return Err(format!("{file}: ops: {name}: kind is call or stream, not {other}")),
-                };
-                if !(v.is_object() || v.is_null()) {
-                    return Err(format!("{file}: ops: {name} wants a map like {{kind: call, args: \"repo\", doc: \"...\"}}"));
-                }
-                ops.push((name.clone(), kind, text("args"), text("doc")));
-            }
-        }
-        Some(other) => return Err(format!("{file}: ops: wants a map of operations, like ops: {{status: {{kind: call}}}}, got {other}")),
+    for (name, op) in key::<Map<String, Value>>(file, "ops", m.get("ops"))?.unwrap_or_default() {
+        let spec = match &op {
+            Value::Null => None,
+            Value::Object(_) => Some(read::<OpSpec>(file, &format!("ops.{name}"), &op)?),
+            _ => return Err(format!("{file}: ops: {name} wants a map like {{kind: call, args: \"repo\", doc: \"...\"}}")),
+        };
+        let kind = match spec.as_ref().and_then(|s| s.kind.as_deref()) {
+            None => "call",
+            Some(k @ ("call" | "stream")) => k,
+            Some(k) => return Err(format!("{file}: ops: {name}: kind is call or stream, not {}", json!(k))),
+        };
+        let (args, doc) = spec.as_ref().map(|s| (s.args.clone(), s.doc.clone())).unwrap_or_default();
+        ops.push((name, kind.to_string(), args, doc));
     }
     Ok(SourceSpec { run, ops })
 }
@@ -240,33 +372,34 @@ pub struct WasmFn {
 /// (`file` names it in errors). `functions:` is a list of the module's
 /// function names, or a map from name to `{args, doc}`.
 pub fn wasm_of(name: &str, file: &str, m: &Map<String, Value>) -> Result<WasmSpec, String> {
-    let module = match m.get("module") {
-        None | Some(Value::Null) => format!("{name}.wasm"),
-        Some(Value::String(p)) if plain(p) && p.ends_with(".wasm") => p.clone(),
-        Some(other) => return Err(format!("{file}: module: should be the .wasm file in the plugin's folder, like {name}.wasm, got {other}")),
+    let module = match key::<String>(file, "module", m.get("module"))? {
+        None => format!("{name}.wasm"),
+        Some(p) if plain(&p) && p.ends_with(".wasm") => p,
+        Some(p) => return Err(format!("{file}: module: should be the .wasm file in the plugin's folder, like {name}.wasm, got {}", json!(p))),
     };
     let ok = |f: &str| !f.is_empty() && f.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') && !f.starts_with("gay_");
-    let one = |f: &str, v: Option<&Value>| -> Result<WasmFn, String> {
+    let one = |f: &str, spec: Option<FnSpec>| -> Result<WasmFn, String> {
         if !ok(f) {
             return Err(format!("{file}: functions: {f:?} should be a function's name in the module (letters, digits, _ and -; not gay_...)"));
         }
-        let text = |k: &str| v.and_then(|v| v.get(k)).and_then(Value::as_str).unwrap_or("").to_string();
-        if let Some(v) = v.filter(|v| !v.is_null() && !v.is_object()) {
-            return Err(format!("{file}: functions: {f} wants a map like {{args: \"x y\", doc: \"...\"}}, got {v}"));
-        }
-        Ok(WasmFn { export: f.to_string(), name: format!("{name}-{}", f.replace('_', "-")), args: text("args"), doc: text("doc") })
+        let (args, doc) = spec.map(|s| (s.args, s.doc)).unwrap_or_default();
+        Ok(WasmFn { export: f.to_string(), name: format!("{name}-{}", f.replace('_', "-")), args, doc })
     };
-    let functions = match m.get("functions") {
-        None | Some(Value::Null) => return Err(format!("{file}: a kind: wasm plugin needs functions:, the module's functions YS calls, like functions: [fbm]")),
-        Some(Value::Array(a)) => a
+    let functions = match key::<Functions>(file, "functions", m.get("functions"))? {
+        None => return Err(format!("{file}: a kind: wasm plugin needs functions:, the module's functions YS calls, like functions: [fbm]")),
+        Some(Functions::Names(a)) => a.iter().map(|f| one(f, None)).collect::<Result<Vec<_>, _>>()?,
+        Some(Functions::Described(o)) => o
             .iter()
-            .map(|f| match f.as_str() {
-                Some(f) => one(f, None),
-                None => Err(format!("{file}: functions: should list names, like [fbm, centroid], got {f}")),
+            .map(|(f, d)| match d {
+                Value::Null => one(f, None),
+                Value::Object(_) => one(f, Some(read(file, &format!("functions.{f}"), d)?)),
+                _ => {
+                    // The name is checked first, as it always was.
+                    one(f, None)?;
+                    Err(format!("{file}: functions: {f} wants a map like {{args: \"x y\", doc: \"...\"}}, got {d}"))
+                }
             })
             .collect::<Result<Vec<_>, _>>()?,
-        Some(Value::Object(o)) => o.iter().map(|(f, v)| one(f, Some(v))).collect::<Result<Vec<_>, _>>()?,
-        Some(other) => return Err(format!("{file}: functions: should be a list of names or a map, like [fbm], got {other}")),
     };
     for (i, f) in functions.iter().enumerate() {
         if functions[..i].iter().any(|g| g.name == f.name) {
@@ -324,10 +457,9 @@ fn plain(p: &str) -> bool {
 /// and notice text (`LICENSE`, `legal/NOTICE.txt`), which credits screens
 /// show and `pkg pack` checks is there. None when it has none.
 pub fn license_file_of(file: &str, v: Option<&Value>) -> Result<Option<String>, String> {
-    match v {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(p)) if plain(p) => Ok(Some(p.clone())),
-        Some(other) => Err(format!("{file}: license_file should be a file in the plugin's folder, like LICENSE, got {other}")),
+    match key::<String>(file, "license_file", v)? {
+        Some(p) if !plain(&p) => Err(format!("{file}: license_file should be a file in the plugin's folder, like LICENSE, got {}", json!(p))),
+        p => Ok(p),
     }
 }
 
@@ -336,13 +468,9 @@ pub fn license_file_of(file: &str, v: Option<&Value>) -> Result<Option<String>, 
 /// (`buttons/blue`, for `pack://<name>/buttons/blue`). Games that still use
 /// the old address get the new file and a warning (crates/gay-core/src/pack_override.rs).
 pub fn renamed_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, String)>, String> {
-    let m = match v {
-        None | Some(Value::Null) => return Ok(vec![]),
-        Some(Value::Object(m)) => m,
-        Some(other) => return Err(format!("{file}: renamed should be a map from old paths to new ones, like {{buttons/blue: ui/blue}}, got {other}")),
-    };
+    let m = key::<Map<String, Value>>(file, "renamed", v)?.unwrap_or_default();
     let mut out = Vec::new();
-    for (old, new) in m {
+    for (old, new) in &m {
         match new {
             Value::String(new) if plain(old) && plain(new) && old != new => out.push((old.clone(), new.clone())),
             _ => {
@@ -389,12 +517,16 @@ pub fn renames(manifests: &[(String, String)]) -> Vec<(String, String, String)> 
 /// `<prefix>/...` or `<prefix>-...` for one of them.
 pub fn prefix_of(file: &str, name: &str, v: Option<&Value>) -> Result<Vec<String>, String> {
     let ok = |p: &str| !p.is_empty() && p.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-    let bad = |got: &Value| format!("{file}: prefix should be a name or a list of names, like prefix: trail, got {got}");
-    match v {
-        None | Some(Value::Null) => Ok(vec![name.to_string()]),
-        Some(Value::String(p)) if ok(p) => Ok(vec![p.clone()]),
-        Some(Value::Array(a)) if !a.is_empty() => a.iter().map(|p| p.as_str().filter(|p| ok(p)).map(str::to_string).ok_or_else(|| bad(p))).collect(),
-        Some(other) => Err(bad(other)),
+    let bad = |got: &str| format!("{file}: prefix should be a name or a list of names, like prefix: trail, got {}", json!(got));
+    let list = match key::<Prefix>(file, "prefix", v)? {
+        None => return Ok(vec![name.to_string()]),
+        Some(Prefix::One(p)) => vec![p],
+        Some(Prefix::Many(a)) if a.is_empty() => return Err(format!("{file}: prefix should be a name or a list of names, like prefix: trail, got []")),
+        Some(Prefix::Many(a)) => a,
+    };
+    match list.iter().find(|p| !ok(p)) {
+        Some(p) => Err(bad(p)),
+        None => Ok(list),
     }
 }
 
@@ -448,30 +580,20 @@ pub type Required = (String, Option<String>, Option<String>);
 pub fn requires_with_ids(file: &str, v: Option<&Value>) -> Result<Vec<Required>, String> {
     let ok_name = |s: &str| !s.is_empty() && (!s.contains(['/', '\\']) || parse_id(s).is_ok());
     let named = |s: &str, v: Option<String>| (short_name(s).to_string(), v, s.contains('/').then(|| s.to_string()));
-    let a = match v {
-        None | Some(Value::Null) => return Ok(vec![]),
-        Some(Value::Array(a)) => a,
-        Some(other) => return Err(format!("{file}: requires should be a list of plugin names, like [trail], got {other}")),
-    };
     let mut out = Vec::new();
-    for r in a {
+    for r in key::<Vec<Requirement>>(file, "requires", v)?.unwrap_or_default() {
         match r {
-            Value::String(s) if ok_name(s) => out.push(named(s, None)),
-            Value::Object(o) => {
-                let name = o.get("name").and_then(Value::as_str).filter(|s| ok_name(s));
-                let version = match o.get("version") {
-                    None | Some(Value::Null) => None,
-                    Some(Value::String(v)) if crate::version::parse(v).is_some() => Some(v.clone()),
-                    Some(other) => {
-                        return Err(format!("{file}: requires: version should be text like \"1.2\", got {other}"));
-                    }
-                };
-                match name {
-                    Some(n) => out.push(named(n, version)),
+            Requirement::Name(s) if ok_name(&s) => out.push(named(&s, None)),
+            Requirement::Name(s) => return Err(format!("{file}: requires should list plugin names, like [trail], got {}", json!(s))),
+            Requirement::Detailed(d) => {
+                if let Some(v) = d.version.as_deref().filter(|v| crate::version::parse(v).is_none()) {
+                    return Err(format!("{file}: requires: version should be text like \"1.2\", got {}", json!(v)));
+                }
+                match d.name.filter(|n| ok_name(n)) {
+                    Some(n) => out.push(named(&n, d.version)),
                     None => return Err(format!("{file}: requires: each map needs a name, like {{name: trail, version: \"1.2\"}}")),
                 }
             }
-            _ => return Err(format!("{file}: requires should list plugin names, like [trail], got {r}")),
         }
     }
     Ok(out)
@@ -1007,11 +1129,12 @@ mod tests {
         assert!(e("[1, 2]").contains("must be a map"), "{}", e("[1, 2]"));
         assert!(e("name: other").contains("plugins/trail"));
         assert!(e("version: 1.2").contains("in quotes"));
-        assert!(e("license: 3").contains("license should be text"));
-        for bad in ["license_file: ../LICENSE", "license_file: /etc/passwd", "license_file: [LICENSE]", "license_file: a//b", "license_file: \"C:x\""] {
+        assert!(e("license: 3").contains("license: invalid type: integer `3`, expected text"));
+        for bad in ["license_file: ../LICENSE", "license_file: /etc/passwd", "license_file: a//b", "license_file: \"C:x\""] {
             assert!(e(bad).contains("license_file should be a file in the plugin's folder"), "{bad}: {}", e(bad));
         }
-        assert!(e("requires: trail").contains("list of plugin names"));
+        assert!(e("license_file: [LICENSE]").contains("license_file: invalid type: a list, expected text"));
+        assert!(e("requires: trail").contains("requires: invalid type: text \"trail\", expected a list, like [a, b]"));
         assert!(e("requires: [\"a/b\"]").contains("plugin names"));
         assert!(e("format: 99").contains("format 99"));
         assert!(e("engine: \"99.0\"").contains("plugin trail needs GAY Engine 99.0"));
@@ -1021,7 +1144,7 @@ mod tests {
         assert_eq!(check("trail", &yaml("kind: assets")).unwrap().0["kind"], "assets");
         let u = e("kind: native");
         assert!(u.contains("\"native\"") && u.contains("newer engine"), "{u}");
-        assert!(e("kind: 3").contains("kind should be text"));
+        assert!(e("kind: 3").contains("kind: invalid type: integer `3`, expected text"));
     }
 
     #[test]
@@ -1044,9 +1167,9 @@ mod tests {
         }
         assert!(src("ops: {}").unwrap_err().contains("needs run:"));
         assert!(src("run: []").unwrap_err().contains("names no program"));
-        assert!(src("run: 3").unwrap_err().contains("a program and its arguments"));
+        assert!(src("run: 3").unwrap_err().contains("run: expected text, a list of text, or a map from platform"));
         assert!(src("run: x\nops: {a: {kind: poll}}").unwrap_err().contains("call or stream"));
-        assert!(src("run: x\nops: [a]").unwrap_err().contains("a map of operations"));
+        assert!(src("run: x\nops: [a]").unwrap_err().contains("ops: invalid type: a list, expected a map"));
         // check() takes kind: source and checks run:; other kinds warn about one.
         assert_eq!(check("tail", &yaml("kind: source\nrun: x")).unwrap().0["kind"], "source");
         assert!(check("tail", &yaml("kind: source")).unwrap_err().contains("needs run:"));
@@ -1212,7 +1335,7 @@ mod tests {
     #[test]
     fn exports_must_be_paths() {
         assert!(check("ui", &yaml("exports: [buttons/**, click]\n")).is_ok());
-        assert!(check("ui", &yaml("exports: buttons\n")).unwrap_err().contains("list of paths"));
+        assert!(check("ui", &yaml("exports: buttons\n")).unwrap_err().contains("exports: invalid type: text \"buttons\", expected a list, like [a, b]"));
     }
 
     #[test]
@@ -1220,7 +1343,7 @@ mod tests {
         let (m, _) = check("ui", &yaml("renamed: {buttons/blue: ui/blue}\n")).unwrap();
         assert_eq!(m["renamed"], json!({"buttons/blue": "ui/blue"}));
         let e = |s: &str| check("ui", &yaml(s)).unwrap_err();
-        assert!(e("renamed: [a]").contains("should be a map"), "{}", e("renamed: [a]"));
+        assert!(e("renamed: [a]").contains("renamed: invalid type: a list, expected a map"), "{}", e("renamed: [a]"));
         assert!(e("renamed: {a: ../b}").contains("inside the package"));
         assert!(e("renamed: {a: 3}").contains("inside the package"));
         assert!(e("renamed: {a: a}").contains("inside the package"));
@@ -1265,5 +1388,84 @@ mod tests {
         assert_eq!(w.len(), 1);
         assert!(w[0].contains("no plugin trial"), "{w:?}");
         assert!(config_warnings(&json!({"plugins": [1]}), &have).is_empty());
+    }
+
+    #[test]
+    fn unknown_keys_are_kept_not_refused() {
+        // Stability rule 4: a newer manifest still loads, and the game sees its keys.
+        let (m, w) = check("trail", &yaml("interface: {a: 1}\ncapabilities: [x]\nfuture: 3\n")).unwrap();
+        assert!(w.is_empty(), "{w:?}");
+        assert_eq!((m["interface"]["a"].clone(), m["future"].clone()), (json!(1), json!(3)));
+        // Also inside a source plugin's ops and a wasm plugin's functions.
+        assert_eq!(source_of("f", yaml("run: x\nops: {a: {kind: call, later: 1}}").as_object().unwrap()).unwrap().ops.len(), 1);
+        assert!(wasm_of("n", "f", yaml("functions: {fbm: {args: x, later: 1}}").as_object().unwrap()).is_ok());
+    }
+
+    #[test]
+    fn wrong_types_say_the_key_what_it_wants_and_what_it_got() {
+        let e = |s: &str| check("trail", &yaml(s)).unwrap_err();
+        let f = "plugins/trail/plugin.yaml";
+        let req = "expected a plugin name like trail, or a map like {name: trail, version: \"1.2\"} (the version in quotes)";
+        let prefix = "expected a name like trail, or a list of names";
+        assert_eq!(e("name: 5"), format!("{f}: name: invalid type: integer `5`, expected text"));
+        assert_eq!(e("name: other"), format!("{f}: name is \"other\", but the plugin's folder is plugins/trail: the two must match"));
+        assert_eq!(e("id: [a]"), format!("{f}: id: invalid type: a list, expected text"));
+        assert_eq!(e("id: bogay.dev/other"), format!("{f}: id is bogay.dev/other, but the plugin's folder is plugins/trail: the part after / is the folder's name"));
+        assert_eq!(e("version: 1.2"), format!("{f}: version: invalid type: floating point `1.2`, expected text in quotes, like \"1.0\""));
+        assert_eq!(e("description: {a: 1}"), format!("{f}: description: invalid type: a map, expected text"));
+        assert_eq!(e("kind: [ys]"), format!("{f}: kind: invalid type: a list, expected text"));
+        assert_eq!(e("requires: {a: 1}"), format!("{f}: requires: invalid type: a map, expected a list, like [a, b]"));
+        assert_eq!(e("requires: [[a]]"), format!("{f}: requires[0]: {req}"));
+        assert_eq!(e("requires: [3]"), format!("{f}: requires[0]: {req}"));
+        assert_eq!(e("requires: [{name: a, version: 1.2}]"), format!("{f}: requires[0]: {req}"));
+        assert_eq!(e("requires: [{name: 3}]"), format!("{f}: requires[0]: {req}"));
+        assert_eq!(e("requires: [{version: \"1.2\"}]"), format!("{f}: requires: each map needs a name, like {{name: trail, version: \"1.2\"}}"));
+        assert_eq!(e("renamed: 3"), format!("{f}: renamed: invalid type: integer `3`, expected a map"));
+        assert_eq!(e("prefix: 3"), format!("{f}: prefix: {prefix}"));
+        assert_eq!(e("prefix: [a, 3]"), format!("{f}: prefix: {prefix}"));
+        assert_eq!(e("prefix: []"), format!("{f}: prefix should be a name or a list of names, like prefix: trail, got []"));
+        assert_eq!(e("license_file: [x]"), format!("{f}: license_file: invalid type: a list, expected text"));
+        assert_eq!(e("exports: [3]"), format!("{f}: exports[0]: invalid type: integer `3`, expected text"));
+        // A list is not a map, though serde reads a struct from either.
+        assert_eq!(e("requires: [[a, \"1.0\"]]"), format!("{f}: requires[0]: {req}"));
+        assert_eq!(e("kind: source\nrun: x\nops: {a: [call]}"), format!("{f}: ops: a wants a map like {{kind: call, args: \"repo\", doc: \"...\"}}"));
+        assert_eq!(e("kind: source\nrun: x\nops: {a: [call]}"), e("kind: source\nrun: x\nops: {a: x}"));
+        assert_eq!(e("kind: source\nrun: x\nops: {a: {kind: 3}}"), format!("{f}: ops.a.kind: invalid type: integer `3`, expected text"));
+        assert_eq!(e("kind: source\nrun: x\nops: {a: {kind: poll}}"), format!("{f}: ops: a: kind is call or stream, not \"poll\""));
+        assert_eq!(e("kind: source\nrun: {linux: [x, 3]}"), format!("{f}: run.linux: expected text, or a list of text, like [python3, tail.py]"));
+        assert_eq!(e("kind: wasm\nmodule: 3\nfunctions: [a]"), format!("{f}: module: invalid type: integer `3`, expected text"));
+        assert_eq!(e("kind: wasm\nfunctions: 3"), format!("{f}: functions: expected a list of names, like [fbm], or a map from name to {{args, doc}}"));
+        assert_eq!(e("kind: wasm\nfunctions: [3]"), format!("{f}: functions: expected a list of names, like [fbm], or a map from name to {{args, doc}}"));
+        assert_eq!(e("kind: wasm\nfunctions: {a: 3}"), format!("{f}: functions: a wants a map like {{args: \"x y\", doc: \"...\"}}, got 3"));
+        assert_eq!(e("kind: wasm\nfunctions: {a: [x]}"), e("kind: wasm\nfunctions: {a: 3}").replace("got 3", "got [\"x\"]"));
+    }
+
+    #[test]
+    fn keys_with_two_shapes_take_both() {
+        let ok = |s: &str| check("trail", &yaml(s)).unwrap().0;
+        // requires: names, full ids and maps in one list.
+        let m = ok("requires: [a, bogay.dev/b, {name: c, version: \"1.2\"}, {name: d}]");
+        assert_eq!(m["requires"], json!(["a", "b", "c", "d"]));
+        let r = requires_with_ids("f", Some(&yaml("[a, bogay.dev/b, {name: c, version: \"1.2\"}]"))).unwrap();
+        assert_eq!(r, [("a".into(), None, None), ("b".into(), None, Some("bogay.dev/b".into())), ("c".into(), Some("1.2".into()), None)]);
+        // prefix: one name or a list.
+        assert_eq!(prefix_of("f", "trail", Some(&json!("t"))).unwrap(), ["t"]);
+        assert_eq!(prefix_of("f", "trail", Some(&json!(["t", "tr"]))).unwrap(), ["t", "tr"]);
+        assert_eq!(prefix_of("f", "trail", None).unwrap(), ["trail"]);
+        // run: a name, a list, or a map by platform to either.
+        let run = |s: &str| source_of("f", yaml(s).as_object().unwrap()).unwrap().run;
+        assert_eq!(run("run: tail"), Some(vec!["tail".into()]));
+        assert_eq!(run("run: [python3, tail.py]"), Some(vec!["python3".into(), "tail.py".into()]));
+        let here = std::env::consts::OS;
+        assert_eq!(run(&format!("run: {{{here}: [a, b]}}")), Some(vec!["a".into(), "b".into()]));
+        assert_eq!(run(&format!("run: {{{here}: tail}}")), Some(vec!["tail".into()]));
+        // functions: names, or a map where an entry may be empty.
+        let w = |s: &str| wasm_of("n", "f", yaml(s).as_object().unwrap()).unwrap().functions;
+        assert_eq!(w("functions: [a_b, c]").iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["n-a-b", "n-c"]);
+        let f = w("functions: {a: {args: x y, doc: d}, b: , c: {}}");
+        assert_eq!((f[0].args.as_str(), f[0].doc.as_str(), f[1].args.as_str(), f[2].name.as_str()), ("x y", "d", "", "n-c"));
+        // ops: an entry may be empty, and args/doc that aren't text read as "".
+        let o = source_of("f", yaml("run: x\nops: {a: , b: {kind: stream, args: 3, doc: hi}}").as_object().unwrap()).unwrap().ops;
+        assert_eq!(o, [("a".into(), "call".into(), "".into(), "".into()), ("b".into(), "stream".into(), "".into(), "hi".into())]);
     }
 }
