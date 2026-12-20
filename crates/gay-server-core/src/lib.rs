@@ -44,7 +44,7 @@ pub mod packages;
 pub mod gaypkg;
 pub mod password;
 pub mod request;
-pub mod rooms;
+pub mod actors;
 pub mod router;
 pub mod script;
 pub mod script_test;

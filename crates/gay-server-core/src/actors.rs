@@ -1,25 +1,25 @@
-//! Rooms: WebSockets grouped by a name, each group run as an actor whose
-//! rules are a pure YS reducer (app.yaml `rooms`, docs/server.md "Rooms").
+//! Actors: WebSockets grouped by a key, each group run as one actor whose
+//! rules are a pure YS reducer (app.yaml `actors`, docs/server.md "Actors").
 //!
-//! The host (gay-server natively; a Durable Object per room on Workers)
-//! owns the sockets, the order of events, the timer and the room's log.
-//! For each event it calls main.ys's `room(state event)` with the room's
-//! state, and carries out the reply this file reads:
+//! The host (gay-server natively; a Durable Object per actor on Workers)
+//! owns the sockets, the order of events, the timer and the actor's log.
+//! For each event it calls main.ys's `actor(state event now)` with the
+//! actor's state, and carries out the reply this file reads:
 //!
 //! ```yaml
-//! state: ...                 # the room's new state (left out: unchanged)
+//! state: ...                 # the actor's new state (left out: unchanged)
 //! send:                      # in order, before any close
 //! - {to: 3, text: "hi"}      # to: a socket, a list of them, all, or others
 //! - {to: all, json: {a: 1}}  # json: sent as its JSON text
 //! - {to: 3, replay: 120}     # the log's entries at 120 or later, and those with no `at`
 //! close: [3, {socket: 4, code: 4000, reason: "full"}]
 //! alarm: 30000               # an alarm event in 30 s (nil: no alarm; left out: unchanged)
-//! log: ["text", {at: 12, text: "..."}]   # append to the room's log
+//! log: ["text", {at: 12, text: "..."}]   # append to the actor's log
 //! log-reset: true            # empty the log first
-//! tell: [{room: lobby, data: {...}}]     # a tell event in another room
+//! tell: [{key: lobby, data: {...}}]      # a tell event for another actor (actor: kind, default this one's)
 //! ```
 //!
-//! A room ends once its state is nil and it has no sockets. Only
+//! An actor ends once its state is nil and it has no sockets. Only
 //! serde_json here, so the Workers build shares it.
 
 use serde_json::{Map, Value as Json};
@@ -73,7 +73,9 @@ pub struct Entry {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tell {
-    pub room: String,
+    /// The actor kind (app.yaml `actors` name); None: the teller's own.
+    pub actor: Option<String>,
+    pub key: String,
     pub data: Json,
 }
 
@@ -124,25 +126,25 @@ fn text(v: &Json) -> String {
 }
 
 fn send(v: &Json) -> Result<Send, String> {
-    let Json::Object(m) = v else { return Err(format!("room: a send is a map like {{to: all, text: hi}}, not {v}")) };
+    let Json::Object(m) = v else { return Err(format!("actor: a send is a map like {{to: all, text: hi}}, not {v}")) };
     let to = match m.get("to") {
         Some(Json::String(s)) if s == "all" => To::All,
         Some(Json::String(s)) if s == "others" => To::Others,
-        Some(Json::Array(a)) => To::Sockets(a.iter().map(|s| socket(s, "room: send's to")).collect::<Result<_, _>>()?),
-        Some(n @ Json::Number(_)) => To::Sockets(vec![socket(n, "room: send's to")?]),
-        other => return Err(format!("room: send's to is a socket, a list of them, all or others, not {}", other.unwrap_or(&Json::Null))),
+        Some(Json::Array(a)) => To::Sockets(a.iter().map(|s| socket(s, "actor: send's to")).collect::<Result<_, _>>()?),
+        Some(n @ Json::Number(_)) => To::Sockets(vec![socket(n, "actor: send's to")?]),
+        other => return Err(format!("actor: send's to is a socket, a list of them, all or others, not {}", other.unwrap_or(&Json::Null))),
     };
     let what = match (m.get("text"), m.get("json"), m.get("replay")) {
         (Some(t), None, None) => What::Text(text(t)),
         (None, Some(j), None) => What::Text(j.to_string()),
         (None, None, Some(r)) => match r.as_f64() {
             Some(n) if n >= 0.0 => What::Replay(n as u64),
-            _ => return Err(format!("room: send's replay wants the first `at` to send, not {r}")),
+            _ => return Err(format!("actor: send's replay wants the first `at` to send, not {r}")),
         },
-        _ => return Err(format!("room: a send has one of text, json or replay: {v}")),
+        _ => return Err(format!("actor: a send has one of text, json or replay: {v}")),
     };
     if let Some(k) = m.keys().find(|k| !["to", "text", "json", "replay"].contains(&k.as_str())) {
-        return Err(format!("room: a send has no {k:?} (to, and text, json or replay)"));
+        return Err(format!("actor: a send has no {k:?} (to, and text, json or replay)"));
     }
     Ok(Send { to, what })
 }
@@ -150,12 +152,12 @@ fn send(v: &Json) -> Result<Send, String> {
 fn close(v: &Json) -> Result<Close, String> {
     match v {
         Json::Object(m) => {
-            let socket = socket(m.get("socket").unwrap_or(&Json::Null), "room: close's socket")?;
+            let socket = socket(m.get("socket").unwrap_or(&Json::Null), "actor: close's socket")?;
             let code = match m.get("code") {
                 None | Some(Json::Null) => 1000,
                 Some(c) => match c.as_u64() {
                     Some(c @ (1000 | 1001 | 1008 | 1011 | 3000..=4999)) => c as u16,
-                    _ => return Err(format!("room: close's code is 1000, 1001, 1008, 1011 or 3000 to 4999, not {c}")),
+                    _ => return Err(format!("actor: close's code is 1000, 1001, 1008, 1011 or 3000 to 4999, not {c}")),
                 },
             };
             let reason = m.get("reason").map(text).unwrap_or_default();
@@ -166,7 +168,7 @@ fn close(v: &Json) -> Result<Close, String> {
             }
             Ok(Close { socket, code, reason: reason[..cut].to_string() })
         }
-        n => Ok(Close { socket: socket(n, "room: close")?, code: 1000, reason: String::new() }),
+        n => Ok(Close { socket: socket(n, "actor: close")?, code: 1000, reason: String::new() }),
     }
 }
 
@@ -176,31 +178,36 @@ fn entry(v: &Json) -> Result<Entry, String> {
         Json::Object(m) => {
             let at = match m.get("at") {
                 None | Some(Json::Null) => None,
-                Some(a) => Some(a.as_f64().filter(|n| *n >= 0.0).ok_or(format!("room: a log entry's at is a number, not {a}"))? as u64),
+                Some(a) => Some(a.as_f64().filter(|n| *n >= 0.0).ok_or(format!("actor: a log entry's at is a number, not {a}"))? as u64),
             };
             let text = match (m.get("text"), m.get("json")) {
                 (Some(t), None) => text(t),
                 (None, Some(j)) => j.to_string(),
-                _ => return Err(format!("room: a log entry has text or json: {v}")),
+                _ => return Err(format!("actor: a log entry has text or json: {v}")),
             };
             Ok(Entry { at, text })
         }
-        _ => Err(format!("room: a log entry is text or {{at: n, text: ..}}, not {v}")),
+        _ => Err(format!("actor: a log entry is text or {{at: n, text: ..}}, not {v}")),
     }
 }
 
 fn tell(v: &Json) -> Result<Tell, String> {
-    let room = v.get("room").and_then(Json::as_str).filter(|r| crate::config::room_name_ok(r)).ok_or(format!("room: a tell wants {{room: name, data: ..}}, not {v}"))?;
-    Ok(Tell { room: room.to_string(), data: v.get("data").cloned().unwrap_or(Json::Null) })
+    let key = v.get("key").and_then(Json::as_str).filter(|k| crate::config::actor_key_ok(k)).ok_or(format!("actor: a tell wants {{key: lobby, data: ..}}, not {v}"))?;
+    let actor = match v.get("actor") {
+        None | Some(Json::Null) => None,
+        Some(Json::String(a)) => Some(a.clone()),
+        Some(other) => return Err(format!("actor: a tell's actor is a kind's name, not {other}")),
+    };
+    Ok(Tell { actor, key: key.to_string(), data: v.get("data").cloned().unwrap_or(Json::Null) })
 }
 
-/// Read what `room(state event)` gave back (nil: nothing to do).
+/// Read what `actor(state event now)` gave back (nil: nothing to do).
 pub fn reply(v: &Json) -> Result<RoomReply, String> {
     let mut r = RoomReply::default();
     let m = match v {
         Json::Null => return Ok(r),
         Json::Object(m) => m,
-        other => return Err(format!("room gives back a map like {{state: .., send: [..]}} or nil, not {other}")),
+        other => return Err(format!("an actor gives back a map like {{state: .., send: [..]}} or nil, not {other}")),
     };
     for (k, v) in m {
         match k.as_str() {
@@ -212,20 +219,20 @@ pub fn reply(v: &Json) -> Result<RoomReply, String> {
                     Json::Null | Json::Bool(false) => Alarm::Clear,
                     n => match n.as_f64() {
                         Some(ms) if ms >= 0.0 => Alarm::In((ms as u64).min(MAX_ALARM_MS)),
-                        _ => return Err(format!("room: alarm wants ms from now (or nil for none), not {n}")),
+                        _ => return Err(format!("actor: alarm wants ms from now (or nil for none), not {n}")),
                     },
                 }
             }
             "log" => r.log = list(v).iter().map(entry).collect::<Result<_, _>>()?,
-            "log-reset" => r.log_reset = v.as_bool().ok_or(format!("room: log-reset is true or false, not {v}"))?,
+            "log-reset" => r.log_reset = v.as_bool().ok_or(format!("actor: log-reset is true or false, not {v}"))?,
             "tell" => r.tell = list(v).iter().map(tell).collect::<Result<_, _>>()?,
-            k => return Err(format!("room: unknown key {k:?} in its reply (known: {})", KEYS.join(", "))),
+            k => return Err(format!("actor: unknown key {k:?} in its reply (known: {})", KEYS.join(", "))),
         }
     }
     Ok(r)
 }
 
-/// What the reducer sees of the room's log.
+/// What the reducer sees of the actor's log.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct LogInfo {
     pub entries: usize,
@@ -234,30 +241,32 @@ pub struct LogInfo {
     pub full: bool,
 }
 
-/// An event as the reducer gets it: `kind` (open, message, close, alarm,
-/// tell), the room, the time, the sockets open now and the log's size,
-/// with `extra` (socket, text, ip, query, code, from, data).
-pub fn event(kind: &str, room: &str, now: u64, sockets: &[u64], log: LogInfo, extra: Map<String, Json>) -> Json {
+/// An event as the reducer gets it: its `type` (open, message, close,
+/// alarm, tell), the actor's kind and key, the sockets open now and the
+/// log's size, with `extra` (socket, text, ip, query, code, from, data).
+/// The time is the reducer's third argument.
+pub fn event(type_: &str, actor: &str, key: &str, sockets: &[u64], log: LogInfo, extra: Map<String, Json>) -> Json {
     let mut m = Map::new();
-    m.insert("type".into(), Json::from(kind));
-    m.insert("room".into(), Json::from(room));
-    m.insert("now".into(), Json::from(now));
+    m.insert("type".into(), Json::from(type_));
+    m.insert("actor".into(), Json::from(actor));
+    m.insert("key".into(), Json::from(key));
     m.insert("sockets".into(), Json::from(sockets.to_vec()));
     m.insert("log".into(), serde_json::json!({"entries": log.entries, "bytes": log.bytes, "full": log.full}));
     m.extend(extra);
     Json::Object(m)
 }
 
-/// A room's name from a WebSocket's path, under app.yaml `rooms.path`
-/// (`prefix`, ending in /): the rest of the path, or `index` for the
-/// prefix itself. None: not a room's path.
-pub fn room_of(path: &str, prefix: &str, index: Option<&str>) -> Option<String> {
+/// An actor's key from a WebSocket's path, under the part of its
+/// app.yaml `path` before the key (`prefix`, `/room/` for `/room/:name`):
+/// the rest of the path, or `index` for the prefix itself. None: not
+/// this kind's path.
+pub fn key_of(path: &str, prefix: &str, index: Option<&str>) -> Option<String> {
     let rest = if path.len() + 1 == prefix.len() && prefix.starts_with(path) { "" } else { path.strip_prefix(prefix)? };
     let name = rest.trim_matches('/');
     if name.is_empty() {
         return index.map(str::to_string);
     }
-    crate::config::room_name_ok(name).then(|| name.to_string())
+    crate::config::actor_key_ok(name).then(|| name.to_string())
 }
 
 #[cfg(test)]
@@ -273,7 +282,7 @@ mod tests {
             "close": [4, {"socket": 5, "code": 4000, "reason": "full"}],
             "alarm": 30000,
             "log": ["note", {"at": 2, "text": "x"}],
-            "tell": {"room": "lobby", "data": [1]},
+            "tell": {"key": "lobby", "data": [1]},
         }))
         .unwrap();
         assert_eq!(r.state, Some(json!({"n": 1})));
@@ -283,7 +292,7 @@ mod tests {
         assert_eq!(r.close[1], Close { socket: 5, code: 4000, reason: "full".into() });
         assert_eq!(r.alarm, Alarm::In(30000));
         assert_eq!(r.log, vec![Entry { at: None, text: "note".into() }, Entry { at: Some(2), text: "x".into() }]);
-        assert_eq!(r.tell, vec![Tell { room: "lobby".into(), data: json!([1]) }]);
+        assert_eq!(r.tell, vec![Tell { actor: None, key: "lobby".into(), data: json!([1]) }]);
         assert_eq!(reply(&json!({"alarm": null})).unwrap().alarm, Alarm::Clear);
         assert_eq!(reply(&json!({})).unwrap().state, None);
         assert_eq!(reply(&json!({"state": null})).unwrap().state, Some(Json::Null));
@@ -298,13 +307,13 @@ mod tests {
     }
 
     #[test]
-    fn rooms_from_paths() {
-        assert_eq!(room_of("/pong-1", "/", Some("lobby")).as_deref(), Some("pong-1"));
-        assert_eq!(room_of("/", "/", Some("lobby")).as_deref(), Some("lobby"));
-        assert_eq!(room_of("/", "/", None), None);
-        assert_eq!(room_of("/rooms/a", "/rooms/", None).as_deref(), Some("a"));
-        assert_eq!(room_of("/rooms", "/rooms/", Some("i")).as_deref(), Some("i"));
-        assert_eq!(room_of("/other/a", "/rooms/", None), None);
-        assert_eq!(room_of(&format!("/{}", "x".repeat(201)), "/", None), None);
+    fn keys_from_paths() {
+        assert_eq!(key_of("/pong-1", "/", Some("lobby")).as_deref(), Some("pong-1"));
+        assert_eq!(key_of("/", "/", Some("lobby")).as_deref(), Some("lobby"));
+        assert_eq!(key_of("/", "/", None), None);
+        assert_eq!(key_of("/rooms/a", "/rooms/", None).as_deref(), Some("a"));
+        assert_eq!(key_of("/rooms", "/rooms/", Some("i")).as_deref(), Some("i"));
+        assert_eq!(key_of("/other/a", "/rooms/", None), None);
+        assert_eq!(key_of(&format!("/{}", "x".repeat(201)), "/", None), None);
     }
 }
