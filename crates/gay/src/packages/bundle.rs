@@ -232,7 +232,7 @@ fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut 
 
     copy_tree(&o.game, &format!("{inside}game"), sink, &ships, Some((ignore, Path::new(""))))?;
     // The built-in plugins it requires: their code is in the binary, their
-    // assets and data files go beside the game (src/packages/packs.rs looks there).
+    // assets and data files go beside the game (crates/gay-core/src/packs.rs looks there).
     for (name, dir) in crate::packs::all(&crate::platform::Native, &o.game) {
         if !dir.starts_with(&o.game) {
             copy_tree(&dir, &format!("{inside}game/builtin-plugins/{name}"), sink, &|rel| !rel.starts_with("tests"), None)?;

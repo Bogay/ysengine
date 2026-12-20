@@ -1,6 +1,6 @@
 //! Turn view() draw commands into textured triangle batches. Commands are
 //! read through `Node` (crates/gay-render/src/node.rs): JSON, or on the desktop ysc's own
-//! values (crates/gay/src/render/view.rs), so a ysc view is drawn without becoming JSON.
+//! values (crates/gay-core/src/view.rs), so a ysc view is drawn without becoming JSON.
 //!
 //! Commands (one map each; coordinates in logical pixels, origin top-left):
 //!   {rect: [x y w h], color, fill: true, line: 2, rot: 0}

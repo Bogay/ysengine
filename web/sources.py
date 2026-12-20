@@ -1,5 +1,5 @@
 """The game's source files in load order, for web/serve.py and
-web/build-artifact.sh (crates/gay/src/game/ `sources` and `game_texts` on the desktop)."""
+web/build-artifact.sh (crates/gay-core/src/game/ `sources` and `game_texts` on the desktop)."""
 import json
 import os
 import re
@@ -105,7 +105,7 @@ def game_sources(game_dir):
         files += ys_in(f'plugins/{name}')
     files += [f'plugins/{n}/{f}' for n in packages for f in builtin_files(n) if f.endswith('.ys')]
     files = sorted(files, key=lambda f: (f.rsplit('/', 1)[1], not f.startswith('src/'), f))
-    # Then each plugin's manifest (crates/gay/src/game/ plugin_manifests); the page
+    # Then each plugin's manifest (crates/gay-core/src/game/ plugin_manifests); the page
     # reads them apart from the code (web/engine.js loadSources).
     for name in own:
         if os.path.isfile(os.path.join(game_dir, 'plugins', name, 'plugin.yaml')):
@@ -123,12 +123,12 @@ def source_path(game_dir, name):
     return os.path.join(game_dir, name)
 
 
-# The data folders a game (and each package) has, as crates/gay/src/scenes.rs KINDS.
+# The data folders a game (and each package) has, as crates/gay-core/src/scenes.rs KINDS.
 SCENE_KINDS = ('scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx')
 
 
 def game_packs(game_dir):
-    """The game's plugins, for pack:// addresses (crates/gay/src/packages/packs.rs all): each
+    """The game's plugins, for pack:// addresses (crates/gay-core/src/packs.rs all): each
     plugins/<name>/ folder it requires, then the built-in plugins it
     requires, as (name, folder, path relative to the game folder as the page
     asks for it)."""
@@ -149,13 +149,13 @@ def game_scenes(game_dir):
     """scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and
     lang/*.yaml and data/*.yaml as text, {"yaml": {kind: {name: text}}}, plus input.yaml's
     text as "input" when there is one and dialogue/*.yarn as "dialogue" (story/*.ir.json as "story"): the page parses them with js-yaml
-    (crates/gay/src/scenes.rs reads them natively). A package's data files come in
+    (crates/gay-core/src/scenes.rs reads them natively). A package's data files come in
     under their pack://<pack>/<name> address, and its string tables as
     "pack-lang": [{locale: text}], which the page puts under the game's."""
     out = {kind: yaml_texts(os.path.join(game_dir, kind)) for kind in SCENE_KINDS + ('lang',)}
     # data/*.yaml and .yml: the page parses them into env.data (web/engine.js).
     # Keyed by file name, not stem, so cards.yaml next to cards.yml reaches the
-    # page as two files (an error there, as in crates/gay/src/data/save.rs read_data).
+    # page as two files (an error there, as in crates/gay-core/src/save.rs read_data).
     dd = os.path.join(game_dir, 'data')
     out['data'] = {f: open(os.path.join(dd, f), encoding='utf-8').read()
                    for f in (sorted(os.listdir(dd)) if os.path.isdir(dd) else []) if f.endswith(('.yaml', '.yml'))}
@@ -170,12 +170,12 @@ def game_scenes(game_dir):
         if os.path.isfile(os.path.join(game_dir, f)):
             out['input'] = open(os.path.join(game_dir, f), encoding='utf-8').read()
             break
-    # dialogue/*.yarn: Yarn scripts, as text (crates/gay/src/scenes.rs read_dialogue).
+    # dialogue/*.yarn: Yarn scripts, as text (crates/gay-core/src/scenes.rs read_dialogue).
     d = os.path.join(game_dir, 'dialogue')
     if os.path.isdir(d):
         out['dialogue'] = {f[:-5]: open(os.path.join(d, f), encoding='utf-8').read()
                            for f in sorted(os.listdir(d)) if f.endswith('.yarn') and os.path.isfile(os.path.join(d, f))}
-    # story/*.ir.json: AVG stories from avgc, as text (crates/gay/src/scenes.rs read_text).
+    # story/*.ir.json: AVG stories from avgc, as text (crates/gay-core/src/scenes.rs read_text).
     d = os.path.join(game_dir, 'story')
     if os.path.isdir(d):
         out['story'] = {f[:-len('.ir.json')]: open(os.path.join(d, f), encoding='utf-8').read()

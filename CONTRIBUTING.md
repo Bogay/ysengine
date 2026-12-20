@@ -21,14 +21,15 @@ Where things are:
 | Path | What |
 |---|---|
 | `crates/gay/` | The desktop engine, the `gay` binary (window, input, audio, effects, relay, CLI) |
-| `crates/gay/src/app/`, `crates/gay/src/game/` | The window and event loop (`gay run`, online play, recording); one game's open, tick, requests and reload |
-| `crates/gay/src/render/` | The view tree (YS values to draw commands), system fonts, and the renderer tests that open a game |
+| `crates/gay-core/` | The game core, with no IO of its own (the `Platform`'s): one game's open, tick, requests and reload (`src/game/`), YS, input, scenes, the view tree, `fs` rules, saves, packs, capabilities, sandbox, notify and dialog queues; builds for wasm32 too |
+| `crates/gay/src/app/` | The window and event loop (`gay run`, online play, recording) |
+| `crates/gay/src/render/` | System fonts, and the renderer tests that open a game |
 | `crates/gay/src/network/` | Online play over WebSocket/WebTransport, `gay serve`, rollback (its rules are in gay-formats) |
 | `crates/gay/src/packages/` | Packages and plugins: `gay pkg`, packs, sources, the registry, bundles, licences |
-| `crates/gay/src/data/` | The game's folders and `fs` rules, saves, secrets, caches, `yaml/load` for YS |
+| `crates/gay/src/data/` | The editor's `fs` operations, secrets, caches |
 | `crates/gay/src/desktop/` | Window looks, audio, gamepads, keys, dialogs, clipboard, notifications, crash reports |
 | `crates/gay/src/tools/` | Developer commands: lint, LSP, fmt, doc, bench, movie, `gay test`, editor commands, profilers |
-| `crates/gay/src/*.rs` | What a game sees: YS (`ys.rs`, `ysc_backend.rs`), input, effects host, capabilities, sandbox, notify and dialog queues |
+| `crates/gay/src/*.rs` | The effects host, launcher, sandbox storage |
 | `crates/gay/src/prelude/*.ys` | The prelude every game gets, in name order; `crates/gay/src/driver.ys` runs the game |
 | `crates/gay-ys-front` | The YS front end: YS to Clojure (a port of YAMLScript's compiler) |
 | `crates/gay-ys` | The YS runtime games run on, native and wasm |
@@ -48,7 +49,7 @@ Where things are:
 | `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `release` |
 | `crates/gay/tests/` | The engine's Rust integration tests (their files are in `tests/`) |
 | `tests/` | Test files: fonts, LDtk and net fixtures; `tests/server/` has the e2e tests of the example apps |
-| `build/` | Build-script code shared by the engine, crates/game-core and web/engine (prelude, notices, precompile) |
+| `build/` | Build-script code shared by the engine, crates/gay-core and web/engine (prelude, notices, precompile) |
 | `docs/` | Guides; `docs/prelude/` has one page per prelude module |
 
 ## Before you push

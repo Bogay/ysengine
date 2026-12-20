@@ -1,5 +1,5 @@
 // node web/packs.test.mjs: pack://<pack>/<path> addresses in the browser
-// (web/engine.js packDir), the same files crates/gay/src/packages/packs.rs reads on the desktop.
+// (web/engine.js packDir), the same files crates/gay-core/src/packs.rs reads on the desktop.
 import { mergeSourceNames, overrideData, packDir, redirect } from './engine.js';
 
 let failed = 0;
@@ -18,7 +18,7 @@ for (const bad of ['pack://ui/../x.png', 'pack://ui//x.png', 'pack://ui/', 'pack
   check(`refused: ${bad}`, packDir(bad, names), null);
 }
 
-// The override map (crates/gay/src/packages/pack_override.rs), longest address first.
+// The override map (crates/gay-core/src/pack_override.rs), longest address first.
 const map = [['pack://ui/blue/dark', 'dark'], ['pack://ui/click', 'pack://sfx/tick'], ['pack://ui/blue', 'my-blue']];
 check('an overridden image', redirect(map, 'pack://ui/blue.png'), 'my-blue.png');
 check('its atlas', redirect(map, 'pack://ui/blue.atlas.json'), 'my-blue.atlas.json');

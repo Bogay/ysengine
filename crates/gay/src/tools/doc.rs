@@ -39,7 +39,7 @@ use gay_ys_host::plugins::NativePlugin;
 
 /// Each built-in plugin's README.md and guide (`docs/plugins/<name>.md`),
 /// from build/prelude.rs `plugin_docs`.
-const PLUGIN_DOCS: &[(&str, Option<&str>, Option<&str>)] = include!(concat!(env!("OUT_DIR"), "/plugin_docs.rs"));
+use gay_core::PLUGIN_DOCS;
 
 const USAGE: &str = "usage: gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]
   Writes an HTML reference (default: out/doc) for the prelude, the built-in and

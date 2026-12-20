@@ -1,6 +1,6 @@
 // `fs` effects in the browser: list, read and write files inside one folder,
 // answered in the next update's input.fs. The engine's module decides
-// everything, with the desktop's own code (crates/gay/src/data/fs_check.rs through
+// everything, with the desktop's own code (crates/gay-core/src/fs_check.rs through
 // web/engine/src/fs.rs): path checks, user:// routing, the text a write puts
 // down (crates/gay-formats/src/yaml_out.rs), request ids, answers, error texts and what a watch
 // reports. This file only stores files, in three kinds of folder:
@@ -74,11 +74,11 @@ export class Folder {
       throw new Error('pkg: packages change in the desktop editor (gay edit) or with gay pkg');
     }
     if (req.op === 'code') {
-      // The editor's Code tool (crates/gay/src/data/files.rs `code`): the engine that owns
+      // The editor's Code tool (crates/gay-core/src/files.rs `code`): the engine that owns
       // this folder sets codeIntel (web/engine.js).
       if (!this.codeIntel) throw new Error('code: no code analysis here');
       // "root" (checked by fsCheck: req.user, req.parts) is the folder to
-      // check instead of the game's own (crates/gay/src/data/files.rs `code`).
+      // check instead of the game's own (crates/gay-core/src/files.rs `code`).
       const base = req.user ? this.user : this;
       if (req.user || req.parts.length) {
         let ok = !!base;
@@ -89,7 +89,7 @@ export class Folder {
       const sub = { list: (parts) => base.list(at(parts)), read: (parts) => base.read(at(parts)) };
       const files = await gameSources(sub);
       // Completing a package address: the game's addresses, as the desktop
-      // lists them (crates/gay/src/data/files.rs with_addresses).
+      // lists them (crates/gay-core/src/files.rs with_addresses).
       if (r.op === 'complete' && String(r.prefix ?? '').startsWith('pack:') && r.addresses === undefined) {
         const plugins = await packFiles(sub);
         const texts = Object.entries(files).filter(([k]) => k.endsWith('.ys')).map(([, t]) => t);
@@ -97,7 +97,7 @@ export class Folder {
       }
       return this.codeIntel(r, files);
     }
-    // engine://notices.yaml and packages.yaml: the module's own copy, no folder (crates/gay/src/data/fs_check.rs).
+    // engine://notices.yaml and packages.yaml: the module's own copy, no folder (crates/gay-core/src/fs_check.rs).
     if (req.op === 'engine') return JSON.parse(m.fsEngine(req.as ?? undefined, req.shown));
     const f = req.user ? this.user : this;
     const parts = req.parts;
@@ -178,10 +178,10 @@ export class Folder {
 // user gesture of the click or key press whose update asked, as fullscreen
 // does; web/engine.js puts their answers in a later input.
 
-/** The fs operations that ask the player (crates/gay/src/data/fs_check.rs DIALOG_OPS). */
+/** The fs operations that ask the player (crates/gay-core/src/fs_check.rs DIALOG_OPS). */
 export const DIALOG_OPS = new Set(['save-as', 'open-file', 'offer']);
 
-/** The largest file an open-file reads (crates/gay/src/dialogs.rs MAX_OPEN). */
+/** The largest file an open-file reads (crates/gay-core/src/dialogs.rs MAX_OPEN). */
 export const MAX_OPEN = 64 << 20;
 
 /** Hand the player bytes as a file called name: a save picker where there
@@ -264,7 +264,7 @@ export async function fileDialog(m, folder, req, win = globalThis) {
 }
 
 /** Each plugin's name, plugin.yaml text (or null) and files under its
- *  folder: assets/ at any depth, the data folders' top (crates/gay/src/data/files.rs
+ *  folder: assets/ at any depth, the data folders' top (crates/gay-core/src/files.rs
  *  pack_files). */
 export async function packFiles(folder) {
   const names = async (parts) => {
@@ -291,7 +291,7 @@ export async function packFiles(folder) {
 }
 
 /** The game's YS files in a folder, {path: text}: main.ys, src/*.ys and
- *  plugins/<name>/*.ys (crates/gay/src/data/files.rs `code` reads the same). */
+ *  plugins/<name>/*.ys (crates/gay-core/src/files.rs `code` reads the same). */
 export async function gameSources(folder) {
   const out = {};
   const names = async (parts) => {
@@ -320,7 +320,7 @@ export async function gameSources(folder) {
   return out;
 }
 
-/** `watch` requests (crates/gay/src/data/fs_check.rs Watches, in the engine's module): this
+/** `watch` requests (crates/gay-core/src/fs_check.rs Watches, in the engine's module): this
  *  only reads the files under each watch's paths (a path that is a file, or
  *  the files directly in a folder). The browser can't ask for modification
  *  times everywhere, so a watch keeps the text; the engine polls about once

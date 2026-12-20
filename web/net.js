@@ -133,7 +133,7 @@ export const netEnv = (me, players, start) => JSON.parse(wasm.netEnv(me, players
 export const playerInput = (input) => JSON.parse(wasm.netPlayerInput(json(input)));
 
 /** The input of the first `delay` ticks, for everybody: nothing held or
- *  pressed. Every machine must build exactly this (crates/gay/src/input.rs's
+ *  pressed. Every machine must build exactly this (crates/gay-core/src/input.rs's
  *  Input::default() through player_input on the desktop; it moves to Rust
  *  with the input model, web-unify G2). */
 export const NEUTRAL = Object.freeze({

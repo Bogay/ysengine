@@ -1,5 +1,5 @@
 //! The game memory profiler's samples and the profile report's `memory`
-//! section, for the desktop (crates/gay/src/tools/memprof.rs, which takes the
+//! section, for the desktop (crates/gay-core/src/memprof.rs, which takes the
 //! samples) and the browser (web/engine): [`Watch`] keeps a sample once a
 //! game second while the profiler is on, [`section`] writes the section,
 //! [`census_json`] the state's census in it (counts of each kind of value

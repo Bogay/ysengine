@@ -346,7 +346,7 @@ impl Game {
             self.view = View::default();
             return Ok(Vec::new());
         };
-        // The renderer reads the view as it is (src/render/view.rs), no JSON.
+        // The renderer reads the view as it is (crates/gay-core/src/view.rs), no JSON.
         self.view = match m.get(&self.ysc_keys.view) {
             Some(v) => View::Ysc(v.clone()),
             None => View::default(),

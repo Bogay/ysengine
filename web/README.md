@@ -160,7 +160,7 @@ using it load.
   the per-tick calls (`engine-start`, `engine-tick`, from `crates/gay/src/driver.ys`) use. The state
   stays in the runtime between ticks, so only the input goes in and only the view and
   effects come out. `game.getState()` fetches the state.
-- `engine.js` follows `crates/gay/src/game/`: it loads `src/prelude.ys` (`serve.py` joins
+- `engine.js` follows `crates/gay-core/src/game/`: it loads `src/prelude.ys` (`serve.py` joins
   `crates/gay/src/prelude/*.ys` into it) + `main.ys` + `crates/gay/src/driver.ys` into the runtime, then drives
   `init`, `update` and `view`. A tick that runs past 5 s stops with an error instead of
   freezing the tab. The rules it shares with the desktop come from `src/` in
@@ -173,7 +173,7 @@ using it load.
   `serve.py`'s `/fs/` endpoints (GET, PUT and POST under `examples/games/`, on 127.0.0.1 only),
   in a folder picked with the File System Access API (`game.useFolder(...)`), or in
   memory when neither is there. What they do is decided by the desktop's own code,
-  `crates/gay/src/data/fs_check.rs` compiled into `web/engine` (`web/engine/src/fs.rs`: path checks,
+  `crates/gay-core/src/fs_check.rs` compiled into `web/engine` (`web/engine/src/fs.rs`: path checks,
   `user://` routing, the YAML and JSON a write puts down, answers, errors, watches);
   `fs.js` only stores the files. `node web/fs.test.mjs` runs an in-memory folder
   through it.
@@ -240,7 +240,7 @@ so the page draws at the game's size there and lets the browser scale it up.
 `web/physics` builds the engine's physics (`crates/gay-physics`, Rapier 2D and 3D) for
 `wasm32-unknown-unknown` with the same wasm-bindgen as the renderer. `engine.js`
 loads it the first time a game returns a `physics` effect, steps it before each
-update and applies the effects after, as `crates/gay/src/game/` does. Rapier runs with
+update and applies the effects after, as `crates/gay-core/src/game/` does. Rapier runs with
 enhanced-determinism, so a game gives the same bodies in the browser as on the
 desktop: `examples/games/tumble` ends 120 ticks bit for bit equal to `gay shot`.
 The build is 3.1 MB (about 1 MB gzipped). Without it, a game that uses physics

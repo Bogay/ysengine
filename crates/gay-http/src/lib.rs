@@ -961,7 +961,7 @@ pub fn answer(status: u16, text: &str) -> Value {
 }
 
 /// How requests go out: [`Threads`] natively; `fetch` in the browser
-/// (src/desktop/platform.rs). `send` starts one and returns; `reply` gets its answer
+/// (crates/gay-core/src/platform.rs). `send` starts one and returns; `reply` gets its answer
 /// (an [`answer`], or a [`failed`] one) once, from any thread.
 pub trait Transport {
     fn send(&self, req: Request, reply: Box<dyn FnOnce(Answer) + Send>);

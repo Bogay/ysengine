@@ -1,0 +1,60 @@
+[package]
+name = "gay-core"
+version = "0.5.0"
+edition = "2024"
+description = "GAY Engine's game core: the Game, its tick and view, and what it needs, with no IO of its own (the platform's), for the desktop and wasm32"
+license = "MIT"
+publish = false
+build = "build.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+ab_glyph = "0.2"
+anyhow = "1"
+bytemuck = { version = "1", features = ["derive"] }
+font8x8 = "0.3"
+image = { version = "0.25", default-features = false, features = ["png", "gif"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# crates/gay-formats/src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
+serde = "1"
+serde_yaml_ng = "0.10"
+sha2 = "0.10"
+# ysc recurses on the native stack: each call gets a big one (src/ysc_backend.rs).
+stacker = "0.1"
+thiserror = "2"
+ttf-parser = "0.25"
+url = "2"
+gay-particles = { path = "../gay-particles" }
+gay-formats = { path = "../gay-formats", features = ["media", "archive"] }
+gay-http = { path = "../gay-http", features = ["images"] }
+gay-physics = { path = "../gay-physics" }
+gay-render = { path = "../gay-render" }
+gay-ys-host = { path = "../gay-ys-host" }
+
+# Natively, Platform::Native sends http requests with ureq (crates/gay-http's Threads).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+gay-http = { path = "../gay-http", features = ["images", "ureq"] }
+
+[build-dependencies]
+# build/precompile.rs compiles the prelude once, at build time.
+gay-ys-front = { path = "../gay-ys-front" }
+# build/notices.rs reads notices.yaml (and cargo metadata for an app's plugins).
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml_ng = "0.10"
+
+# What the desktop binary was built with, for config `requires:`
+# (src/capabilities.rs): the binary turns each on with its own feature.
+[features]
+audio = []
+gamepad = []
+clipboard = []
+notify = []
+
+[dev-dependencies]
+# The renderer's test helpers, for tests that open a game.
+gay-render = { path = "../gay-render", features = ["test-support"] }
+proptest = { version = "1", default-features = false, features = ["std"] }
+# WebAssembly plugin modules for tests, written as WAT (src/game/).
+wat = "1"

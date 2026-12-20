@@ -26,7 +26,7 @@
 //!   missing final newline, blank lines at the end, and lines longer than
 //!   `max-line` characters when it is given. `gay lint` asks for them.
 //!
-//! The desktop (crates/gay/src/data/files.rs) and the browser (web/engine) both answer the
+//! The desktop (crates/gay-core/src/files.rs) and the browser (web/engine) both answer the
 //! editor's `{"fs" "code" ...}` requests with [`request`], so both see the
 //! same results. Analyses are cached by file text.
 
@@ -1372,7 +1372,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 }
             }
             // The game's plugin folders that config requires: doesn't turn
-            // on, which the host passes in (crates/gay/src/game/ unused_plugins).
+            // on, which the host passes in (crates/gay-core/src/game/ unused_plugins).
             let main_checked = only.as_ref().is_none_or(|o| o.contains(&"main.ys"));
             for name in req.get("unused-plugins").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_str).filter(|_| main_checked) {
                 let level = config.level("main.ys", "unused-plugin");
@@ -1515,7 +1515,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             let prefix = s("prefix").unwrap_or("");
             let limit = req.get("limit").and_then(Json::as_u64).unwrap_or(40) as usize;
             // A package address (`pack://ui/b`): the caller lists the game's
-            // addresses in "addresses" (crates/gay/src/data/fs_check.rs `pack_completions`).
+            // addresses in "addresses" (crates/gay-core/src/fs_check.rs `pack_completions`).
             if prefix.starts_with("pack:") {
                 let items: Vec<Json> = req
                     .get("addresses")
@@ -1635,7 +1635,7 @@ pub fn answer(req: &Json, disk: &[(String, String)], prelude: &str) -> Result<Js
         }
     }
     let paths: Vec<String> = texts.keys().cloned().collect();
-    // The host's plugin load order, when it gives one (crates/gay/src/game/ `plugin_load_order`).
+    // The host's plugin load order, when it gives one (crates/gay-core/src/game/ `plugin_load_order`).
     let order: Option<Vec<String>> = req.get("plugin-order").and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_str).map(str::to_string).collect());
     let sources: Vec<(String, String)> = load_order_in(&paths, order.as_deref()).into_iter().map(|p| {
         let t = texts.remove(&p).unwrap_or_default();
@@ -1688,7 +1688,7 @@ pub fn load_order(paths: &[String]) -> Vec<String> {
 }
 
 /// [`load_order`], or with the plugins' load order (`order`, names), the
-/// order a game loads them in (crates/gay/src/game/ `sources`): each plugin's files
+/// order a game loads them in (crates/gay-core/src/game/ `sources`): each plugin's files
 /// by file name, the plugins in `order` (one not in it after them), then
 /// src/*.ys by file name, then main.ys.
 pub fn load_order_in(paths: &[String], order: Option<&[String]>) -> Vec<String> {

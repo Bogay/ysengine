@@ -19,15 +19,21 @@ use winit::window::{CursorGrabMode, CursorIcon, CustomCursor, Icon, Window};
 
 pub use crate::window_looks::Looks;
 
-impl Looks {
+/// What [`Looks`] (the core's) mean for a winit window.
+pub trait WindowLooks {
+    fn level(&self) -> winit::window::WindowLevel;
+    fn apply(&self, was: &Looks, w: &Window);
+}
+
+impl WindowLooks for Looks {
     /// The level a window with these looks sits at.
-    pub fn level(&self) -> winit::window::WindowLevel {
+    fn level(&self) -> winit::window::WindowLevel {
         if self.always_on_top { winit::window::WindowLevel::AlwaysOnTop } else { winit::window::WindowLevel::Normal }
     }
 
     /// Bring an open window in line with `self` (all but `transparent`,
     /// which only a new window can change). `was` is what it has now.
-    pub fn apply(&self, was: &Looks, w: &Window) {
+    fn apply(&self, was: &Looks, w: &Window) {
         if self.decorations != was.decorations {
             w.set_decorations(self.decorations);
         }

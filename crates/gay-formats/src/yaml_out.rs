@@ -2,7 +2,7 @@
 //!
 //! Scene and prefab files are written by the editor and read by people in
 //! diffs, so the output is fixed down to the byte, and the browser writes the
-//! same bytes: web/engine uses it too (crates/gay/src/data/fs_check.rs
+//! same bytes: web/engine uses it too (crates/gay-core/src/fs_check.rs
 //! writes with it, and `yamlDump` gives it to the page). It is checked
 //! against the expected files in crates/gay/src/testdata/yaml/.
 //!

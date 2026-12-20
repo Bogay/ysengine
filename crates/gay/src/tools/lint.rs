@@ -127,7 +127,7 @@ fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: 
         return Ok(a["problems"].as_array().cloned().unwrap_or_default());
     }
     // A gay-server app (app.yaml here) is checked as `gay-server lint` does:
-    // its program, against the server prelude (src/data/files.rs `code`).
+    // its program, against the server prelude (crates/gay-core/src/files.rs `code`).
     let only = match crate::editor_fs::server_app(dir) {
         Some(app) if dir.join(&app.main).is_file() => vec![app.main],
         Some(app) => bail!("{}: no {} here, the program app.yaml names", dir.display(), app.main),

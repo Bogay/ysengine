@@ -334,7 +334,7 @@ pub fn license_file_of(file: &str, v: Option<&Value>) -> Result<Option<String>, 
 /// A manifest's `renamed:`, the files a package moved: `{old path: new
 /// path}`, each a path under the package as its addresses give it
 /// (`buttons/blue`, for `pack://<name>/buttons/blue`). Games that still use
-/// the old address get the new file and a warning (crates/gay/src/packages/pack_override.rs).
+/// the old address get the new file and a warning (crates/gay-core/src/pack_override.rs).
 pub fn renamed_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, String)>, String> {
     let m = match v {
         None | Some(Value::Null) => return Ok(vec![]),
@@ -477,7 +477,7 @@ pub fn requires_with_ids(file: &str, v: Option<&Value>) -> Result<Vec<Required>,
     Ok(out)
 }
 
-/// The capabilities (`caps`, crates/gay/src/capabilities.rs `ALL`) that the manifests
+/// The capabilities (`caps`, crates/gay-core/src/capabilities.rs `ALL`) that the manifests
 /// of the plugins a game loads (`loaded`) require, each with the first
 /// plugin that asks, in plugin order: `[(capability, plugin)]`. The game's
 /// own `requires:` is checked apart; a dependency that needs `physics`
@@ -568,7 +568,7 @@ pub struct Setup {
 /// A game's plugins from its source files (`sources`, relative to the game
 /// folder: `plugins/<name>/<file>.ys`) and the manifests of the plugins
 /// that have one (`manifests`, (folder name, text)). A plugin is a folder
-/// with .ys files or a manifest. A bad manifest is the error. crates/gay/src/game/
+/// with .ys files or a manifest. A bad manifest is the error. crates/gay-core/src/game/
 /// `plugin_setup` and the browser (web/engine/src/rules.rs) both use it.
 /// `others` are the names a manifest's `requires:` may give that aren't
 /// plugin folders: capabilities and native plugins.
@@ -665,7 +665,7 @@ pub const ALL_LOCAL: &str = "plugins/*";
 /// `packages` the built-in plugins ((name, file, text), as build.rs embeds
 /// them). A folder of the game's own stands in for the built-in plugin of
 /// that name. Other names (capabilities, native plugins) are left to
-/// crates/gay/src/capabilities.rs. Returns (the game's own, built-in), each sorted.
+/// crates/gay-core/src/capabilities.rs. Returns (the game's own, built-in), each sorted.
 pub fn wanted(main: &str, own: &[(String, Option<String>)], packages: &[(&str, &str, &str)]) -> (Vec<String>, Vec<String>) {
     let r = resolve(main, own, packages);
     (r.local, r.builtin)
@@ -842,7 +842,7 @@ fn own_in(files: &[(String, String)]) -> Vec<(String, Option<String>)> {
 }
 
 /// Add the code of the built-in plugins (`packages`: (name, file, text),
-/// as crates/gay/src/game/ `PACKAGES`) that `files` (a game's files, by path
+/// as crates/gay-core/src/game/ `PACKAGES`) that `files` (a game's files, by path
 /// relative to the game folder) ask for, as plugins/<name>/<file>, for code
 /// analysis (the Code tool, `gay lsp`), and drop the files of its
 /// own plugins that config `requires:` doesn't turn on. Returns the
@@ -876,7 +876,7 @@ pub type PackageLint<'a> = (String, Option<&'a str>, Vec<(String, &'a str)>);
 /// any, its lint.yaml text and its rule files as (`<name>/lint/<rule>.ys`,
 /// text), the shape crates/gay-ys-host/src/code.rs reads as `packages`.
 /// Only the browser's Code tool (web/engine/src/runtime.rs) uses it: the
-/// desktop reads plugins/<name>/ from disk (crates/gay/src/data/files.rs `with_lint_config`).
+/// desktop reads plugins/<name>/ from disk (crates/gay-core/src/files.rs `with_lint_config`).
 pub fn builtin_lint<'a>(wanted: &[String], lint: &[(&'a str, &'a str, &'a str)]) -> Vec<PackageLint<'a>> {
     let mut out: Vec<PackageLint> = Vec::new();
     for (p, f, t) in lint {

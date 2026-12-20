@@ -108,7 +108,7 @@ pub fn scope_prefix(id: &str) -> String {
 }
 
 /// How a message names asset `name`'s file: `assets/<name>.<ext>`, or a
-/// package's address as it is (`pack://ui/blue.png`, crates/gay/src/packages/packs.rs).
+/// package's address as it is (`pack://ui/blue.png`, crates/gay-core/src/packs.rs).
 pub fn asset_file(name: &str, ext: &str) -> String {
     if name.starts_with("pack://") { format!("{name}.{ext}") } else { format!("assets/{name}.{ext}") }
 }

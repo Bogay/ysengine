@@ -1,6 +1,7 @@
 //! The window app's ticks: input, local and fast ticks, lobby and restarts, redraws.
 
 #[allow(unused_imports)]
+use crate::windowfx::WindowLooks;
 use super::*;
 
 impl App {

@@ -28,8 +28,6 @@ mod render;
 pub(crate) use render::{sysfont, view};
 #[allow(unused_imports)]
 pub(crate) use gay_render::{atlas, draw, fonts, gpu, host_input, mesh, node, particles_gpu};
-#[cfg(test)]
-pub(crate) use gay_render::packed;
 mod network;
 #[allow(unused_imports)]
 pub(crate) use network::{net, wt, rollplay};
@@ -49,27 +47,27 @@ pub(crate) use gay_ys_host::frames;
 #[allow(unused_imports)]
 pub(crate) use gay_formats::{load, load_media, load_archive, version, wire, auth, relay, netcode, slots, pack_exports, plugin_manifest, package, config_keys, sources, save_slot, yaml_out, audio_rules};
 mod app;
-mod capabilities;
-mod dialogs;
-mod game;
+use gay_core::capabilities;
+use gay_core::dialogs;
+use gay_core::game;
 mod host;
 mod host_answers;
 mod host_pack;
 mod host_saves;
 // The http effect's rules and sending (crates/gay-http).
 pub(crate) use gay_http as http;
-mod input;
+use gay_core::input;
 mod launch;
-mod notify;
+use gay_core::notify;
 mod window_link;
-mod sandbox;
+use gay_core::sandbox;
 mod sandbox_storage;
 use gay_physics as physics;
 #[cfg(test)]
 mod sandbox_tests;
-mod scenes;
-mod ys;
-mod ysc_backend;
+use gay_core::scenes;
+use gay_core::ys;
+use gay_core::ysc_backend;
 
 /// Counts the heap in use, for the memory limit of game code (`gay_ys::mem`,
 /// `game::set_memory_limit`).

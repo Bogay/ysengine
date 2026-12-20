@@ -13,6 +13,6 @@ pub(crate) mod vfxstrip;
 pub(crate) mod testrun;
 pub(crate) mod editcmd;
 pub(crate) mod devtools;
-pub(crate) mod profiler;
-pub(crate) mod memprof;
+pub(crate) use gay_core::profiler;
+pub(crate) use gay_core::memprof;
 pub(crate) mod script;

@@ -1,7 +1,7 @@
 // Game packages a page downloads (http "as" "pack" "game" true) and keeps
 // in memory until it closes: the browser's side of
 // src/packages/runtime_packs.rs keep_game. The engine's module checks the
-// package as the desktop does (src/packages/pack_check.rs check_game) and
+// package as the desktop does (crates/gay-core/src/pack_check.rs check_game) and
 // gives the verdict on its signature; this file fetches the signer's DID
 // document for it. web/host.js opens a kept package as a hosted game
 // (host-open-pack).

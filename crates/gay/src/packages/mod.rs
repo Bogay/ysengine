@@ -4,12 +4,12 @@
 //! `crate::<module>` as before; other crates include some of these files with `#[path]`.
 
 pub(crate) mod pkg;
-pub(crate) mod packs;
-pub(crate) mod pack_check;
-pub(crate) mod pack_override;
+pub(crate) use gay_core::packs;
+pub(crate) use gay_core::pack_check;
+pub(crate) use gay_core::pack_override;
 pub(crate) mod runtime_packs;
 pub(crate) mod registry;
-pub(crate) mod plugin_sources;
+pub(crate) use gay_core::plugin_sources;
 pub(crate) mod process_source;
 pub(crate) mod web_pkgs;
 pub(crate) mod sbom;

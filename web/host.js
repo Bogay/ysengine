@@ -133,7 +133,7 @@ export function packProblem(e, parent) {
   return null;
 }
 
-/** What is wrong with an effect's "files" (crates/gay/src/desktop/platform.rs parse_mem_files), or null. */
+/** What is wrong with an effect's "files" (crates/gay-core/src/platform.rs parse_mem_files), or null. */
 export function filesProblem(files) {
   if (files == null) return null;
   if (typeof files !== 'object' || Array.isArray(files)) return 'files must be a map of relative path to text';

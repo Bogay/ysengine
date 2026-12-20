@@ -13,7 +13,7 @@
 //! Every lookup of the address goes to the replacement, including lookups
 //! from the package's own prefabs: images (and their `.atlas.json`), sounds,
 //! fonts and meshes are read from the replacement's file ([`Overrides::redirect`],
-//! src/packages/packs.rs `asset_path` and web/engine.js `assetUrl`), and a data file
+//! crates/gay-core/src/packs.rs `asset_path` and web/engine.js `assetUrl`), and a data file
 //! (prefab, scene, clip, ...) under that address is the replacement's when
 //! the game has one of that kind ([`Overrides::data`]). One step only: a
 //! replacement is not looked up again, so two entries can't loop.
@@ -23,7 +23,7 @@
 use serde_json::{Map, Value};
 use std::borrow::Cow;
 
-/// What an address starts with (src/packages/packs.rs `SCHEME`).
+/// What an address starts with (crates/gay-core/src/packs.rs `SCHEME`).
 const SCHEME: &str = "pack://";
 
 /// The endings a file name gets after an asset's name: a sprite's image and
@@ -37,7 +37,7 @@ const ENDINGS: &[&str] = &[".png", ".atlas.json", ".wav", ".ogg", ".mp3", ".ttf"
 pub struct Overrides(pub Vec<(String, String)>, pub Vec<(String, String)>);
 
 /// Is `s` a pack address: `pack://<package>/<path>` with a package name and
-/// a relative path (src/packages/packs.rs `split`).
+/// a relative path (crates/gay-core/src/packs.rs `split`).
 pub fn is_address(s: &str) -> bool {
     pack_of(s).is_some()
 }
@@ -51,7 +51,7 @@ fn pack_of(s: &str) -> Option<&str> {
 }
 
 /// A relative path with no empty, `.` or `..` parts and none of
-/// `\ : % ? #` or NUL, as src/packages/packs.rs `split` refuses: in the browser a
+/// `\ : % ? #` or NUL, as crates/gay-core/src/packs.rs `split` refuses: in the browser a
 /// replacement becomes a URL under the game's `assets/`, where `%2e%2e`
 /// is a `..` part and would leave the game's folder.
 fn plain_path(p: &str) -> bool {

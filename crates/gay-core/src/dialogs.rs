@@ -1,5 +1,5 @@
 //! The player's own files, for `fs` `save-as`, `offer` and `open-file`
-//! (src/data/fs_check.rs checks them): the core's half, the jobs and the
+//! (crates/gay-core/src/fs_check.rs checks them): the core's half, the jobs and the
 //! queue of their answers. The platform opens the dialog and carries the job
 //! out ([`crate::platform::Platform::dialog`]; on the desktop,
 //! src/desktop/file_dialogs.rs), so the game keeps drawing while it is open.

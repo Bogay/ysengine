@@ -304,7 +304,7 @@ fn base64_encode(a: &[Value]) -> gay_ys::eval::R<Value> {
 /// app and a script ([`crate::script`]) start from.
 pub(crate) fn base_instance(content: &BTreeMap<String, String>) -> Result<Instance, String> {
     let mut inst = Instance::new();
-    // yaml/load, as games have it (crates/gay/src/data/yaml_fns.rs): front matter and
+    // yaml/load, as games have it (crates/gay-core/src/yaml_fns.rs): front matter and
     // data files read with the engine's own loader.
     inst.define_native("ys.v0.yaml/load", yaml_load, 1);
     inst.define_native("clojure.core/url-encode", url_encode, 1);

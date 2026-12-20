@@ -797,7 +797,7 @@ fn error_overlay(b: &mut draw::Builder, msg: &str, logical: (u32, u32)) {
     let cols = ((w - 32.0) / (8.0 * size)) as usize;
     // Online play's problems (a player left, waiting for input) are not the
     // game's fault: they come as "[net] ..." and get their own heading.
-    // A bad scene or prefab file comes as "[scene] ..." (crates/gay/src/scenes.rs).
+    // A bad scene or prefab file comes as "[scene] ..." (crates/gay-core/src/scenes.rs).
     // "[crash] " and "[stopped] " are the crash screens (crates/gay/src/desktop/crash.rs).
     let (head, msg) = if let Some(m) = msg.strip_prefix("[net] ") {
         ("ONLINE GAME", m)
