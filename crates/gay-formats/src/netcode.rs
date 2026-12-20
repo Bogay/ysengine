@@ -11,7 +11,7 @@
 //! The messages are listed at the top of crates/gay/src/network/net.rs; the wire format is
 //! crates/gay-formats/src/wire.rs.
 
-use crate::wire::{canon, encode, room_of_path, VERSION};
+use crate::wire::{self, canon, encode, room_of_path, Message, VERSION};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -53,17 +53,19 @@ pub fn login_param(url: &str) -> Option<String> {
 /// `watching: true`.
 pub fn net_env(me: usize, players: usize, start: &Value) -> Value {
     let mut env = if me < players { json!({"me": me, "players": players}) } else { json!({"watching": true, "players": players}) };
-    if let Some(a) = start.get("accounts").filter(|a| a.is_array()) {
-        env["accounts"] = a.clone();
+    let start = wire::Start::of(start);
+    let open = start.is_open();
+    if let Some(a) = start.accounts {
+        env["accounts"] = json!(a);
     }
-    if let Some(m) = start.get("meta").filter(|m| m.is_array()) {
-        env["meta"] = m.clone();
+    if let Some(m) = start.meta {
+        env["meta"] = json!(m);
     }
     // An open room (#485): `players` is how many seats it may have, and
     // `seated` who sat when it started.
-    if start.get("seats").and_then(Value::as_str) == Some("open") {
+    if open {
         env["seats"] = json!("open");
-        env["seated"] = start.get("seated").cloned().unwrap_or(json!([]));
+        env["seated"] = json!(start.seated);
     }
     env
 }
@@ -243,24 +245,19 @@ impl HashBatch {
     /// The message for the hashes still waiting, if any.
     pub fn flush(&mut self) -> Option<Value> {
         let (&(tick, hash), earlier) = self.pending.split_last()?;
-        let mut msg = json!({"type": "hash", "tick": tick, "hash": hash});
-        if !earlier.is_empty() {
-            msg["every"] = json!(self.every);
-            msg["earlier"] = json!(earlier.iter().map(|&(_, h)| h).collect::<Vec<_>>());
-        }
+        let earlier: Vec<i64> = earlier.iter().map(|&(_, h)| h).collect();
+        let every = (!earlier.is_empty()).then_some(self.every);
+        let msg = wire::write("hash", &wire::Hash { player: None, tick, hash, every, earlier, ack: None });
         self.pending.clear();
-        Some(msg)
+        msg
     }
 }
 
 /// The (tick, hash) pairs in a `hash` message, oldest first: the newest one
 /// and, from a batch, the `earlier` ones.
 pub fn hashes_in(m: &Value) -> Vec<(u64, i64)> {
-    let (Some(tick), Some(hash)) = (m.get("tick").and_then(Value::as_u64), m.get("hash").and_then(Value::as_i64)) else {
-        return vec![];
-    };
-    let earlier: Vec<i64> = m.get("earlier").and_then(Value::as_array).map_or(vec![], |a| a.iter().filter_map(Value::as_i64).collect());
-    let every = m.get("every").and_then(Value::as_u64).unwrap_or(0);
+    let Ok(wire::Hash { tick, hash, every, earlier, .. }) = crate::serde_read::read("relay", "hash", m) else { return vec![] };
+    let every = every.unwrap_or(0);
     if every == 0 || earlier.len() as u64 * every > tick {
         return vec![(tick, hash)];
     }
@@ -347,9 +344,9 @@ impl Roster {
     /// every one of `players` otherwise.
     pub fn of_start(players: usize, start: &Value) -> Roster {
         let mut r = Roster::fixed(players);
-        if start.get("seats").and_then(Value::as_str) == Some("open") {
-            let seated: Vec<u64> = start.get("seated").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
-            r.first = (0..players).map(|p| seated.contains(&(p as u64))).collect();
+        let start = wire::Start::of(start);
+        if start.is_open() {
+            r.first = (0..players).map(|p| start.seated.contains(&(p as u64))).collect();
         }
         r
     }
@@ -385,27 +382,27 @@ impl Roster {
     /// A `joined` or `left` from the relay: its tick, or None when it is not
     /// one, was heard before, or names no seat this room has.
     pub fn change(&mut self, msg: &Value) -> Option<u64> {
-        let joined = match msg.get("type").and_then(Value::as_str) {
-            Some("joined") => true,
-            Some("left") => false,
+        let (joined, c) = match wire::parse(msg) {
+            Ok(Message::Joined(c)) => (true, c),
+            Ok(Message::Left(c)) => (false, c),
             _ => return None,
         };
-        let p = msg.get("player").and_then(Value::as_u64)? as usize;
-        let tick = msg.get("tick").and_then(Value::as_u64)?;
+        let (p, tick) = (c.player as usize, c.tick);
         if p >= self.first.len() {
             return None;
         }
-        if let Some(n) = msg.get("n").and_then(Value::as_u64) {
+        if let Some(n) = c.n {
             if n < self.next_n {
                 return None;
             }
             self.next_n = n + 1;
         }
         let mut who = json!({"player": p});
-        for k in ["meta", "account"] {
-            if let Some(v) = msg.get(k).filter(|v| v.is_object()) {
-                who[k] = v.clone();
-            }
+        if let Some(meta) = c.meta {
+            who["meta"] = Value::Object(meta);
+        }
+        if let Some(account) = c.account {
+            who["account"] = Value::Object(account);
         }
         self.changes.entry(tick).or_default().push((p, joined, who));
         Some(tick)
@@ -493,7 +490,7 @@ impl Lockstep {
     /// where our own input counts once the relay echoes it.
     pub fn seat(&mut self, start: &Value) {
         self.roster = Roster::of_start(self.players, start);
-        self.echo = start.get("seats").and_then(Value::as_str) == Some("open");
+        self.echo = wire::Start::of(start).is_open();
     }
 
     /// Every seated player's input for the next tick is here.
@@ -719,7 +716,7 @@ impl Rollback {
     /// Take the seats from the room's `start` (see `Lockstep::seat`).
     pub fn seat(&mut self, start: &Value) {
         self.roster = Roster::of_start(self.players, start);
-        self.echo = start.get("seats").and_then(Value::as_str) == Some("open");
+        self.echo = wire::Start::of(start).is_open();
     }
 
     /// Our own input, sampled now, for the tick `delay` after the next one.
@@ -985,7 +982,7 @@ pub fn with_packs(mut hello: Value, packs: Option<&str>) -> Value {
 
 /// Whether a room's `start` says it plays by rollback.
 pub fn starts_rollback(start: &Value) -> bool {
-    start.get("netcode").and_then(Value::as_str) == Some("rollback")
+    wire::Start::of(start).netcode.as_deref() == Some("rollback")
 }
 
 /// The `hello` that takes our seat back over a new connection, after the
@@ -1060,28 +1057,21 @@ pub const DATAGRAM_BYTES: usize = 1150;
 /// differs from the one after it (`changed`), and nothing when it is the
 /// same. An input with other fields altogether is sent whole again.
 pub fn pack(entries: &[(u64, Value)], player: Option<usize>, max: usize) -> Option<String> {
-    let mut list: Vec<Value> = vec![];
+    let mut list: Vec<wire::Entry> = vec![];
     for (i, (tick, input)) in entries.iter().take(REPEAT).enumerate() {
         let newer = i.checked_sub(1).map(|j| &entries[j].1);
+        let tick = *tick;
         list.push(match (input.as_object(), newer.and_then(Value::as_object)) {
             (Some(old), Some(new)) if old.keys().eq(new.keys()) => {
                 let changed: serde_json::Map<String, Value> =
                     old.iter().filter(|(k, v)| new.get(*k) != Some(v)).map(|(k, v)| (k.clone(), v.clone())).collect();
-                if changed.is_empty() {
-                    json!({"tick": tick})
-                } else {
-                    json!({"tick": tick, "changed": changed})
-                }
+                wire::Entry { tick, input: None, changed: (!changed.is_empty()).then_some(changed) }
             }
-            _ => json!({"tick": tick, "input": input}),
+            _ => wire::Entry { tick, input: Some(input.clone()), changed: None },
         });
     }
     while !list.is_empty() {
-        let mut msg = json!({"type": "inputs", "inputs": list});
-        if let Some(p) = player {
-            msg["player"] = json!(p);
-        }
-        let text = encode(&msg);
+        let text = encode(&wire::write("inputs", &wire::Inputs { inputs: list.clone(), player: player.map(|p| p as u64) })?);
         if text.len() <= max {
             return Some(text);
         }
@@ -1093,24 +1083,27 @@ pub fn pack(entries: &[(u64, Value)], player: Option<usize>, max: usize) -> Opti
 /// The entries of an `inputs` datagram, each input whole again: (tick,
 /// input), newest first. Stops at an entry it cannot read.
 pub fn entries(msg: &Value) -> Vec<(u64, Value)> {
-    let Some(list) = msg.get("inputs").and_then(Value::as_array) else { return vec![] };
+    match crate::serde_read::read::<wire::Inputs>("relay", "inputs", msg) {
+        Ok(d) => expand(d.inputs),
+        Err(_) => vec![],
+    }
+}
+
+fn expand(inputs: Vec<wire::Entry>) -> Vec<(u64, Value)> {
     let mut out: Vec<(u64, Value)> = vec![];
-    for e in list {
-        let Some(tick) = e.get("tick").and_then(Value::as_u64) else { break };
-        let input = match (e.get("input"), out.last()) {
-            (Some(i), _) => i.clone(),
+    for e in inputs {
+        let input = match (e.input, out.last()) {
+            (Some(i), _) => i,
             (None, Some((_, newer))) => {
                 let mut i = newer.clone();
-                if let (Some(i), Some(changed)) = (i.as_object_mut(), e.get("changed").and_then(Value::as_object)) {
-                    for (k, v) in changed {
-                        i.insert(k.clone(), v.clone());
-                    }
+                if let (Some(i), Some(changed)) = (i.as_object_mut(), e.changed) {
+                    i.extend(changed);
                 }
                 i
             }
             (None, None) => break,
         };
-        out.push((tick, input));
+        out.push((e.tick, input));
     }
     out
 }
@@ -1118,13 +1111,10 @@ pub fn entries(msg: &Value) -> Vec<(u64, Value)> {
 /// An `inputs` datagram from the relay as the `input` messages a WebSocket
 /// would have brought, so the game loop handles both the same way.
 pub fn unpack(msg: &Value) -> Vec<Value> {
-    let Some(player) = msg.get("player").and_then(Value::as_u64) else { return vec![] };
-    if msg.get("type").and_then(Value::as_str) != Some("inputs") {
-        return vec![];
-    }
-    entries(msg)
+    let Ok(Message::Inputs(wire::Inputs { player: Some(player), inputs })) = wire::parse(msg) else { return vec![] };
+    expand(inputs)
         .into_iter()
-        .map(|(tick, input)| json!({"type": "input", "player": player, "tick": tick, "input": input}))
+        .filter_map(|(tick, input)| wire::write("input", &wire::Input { player: Some(player), tick, input }))
         .collect()
 }
 
@@ -1226,6 +1216,24 @@ mod tests {
         assert_eq!(state_diff(&a, &b, 1).len(), 1);
         assert!(state_diff(&a, &a, 10).is_empty());
         assert!(state_diff(&json!({"p": 255.0}), &json!({"p": 255}), 10).is_empty());
+    }
+
+    /// The typed messages write the bytes the `json!` ones did.
+    #[test]
+    fn typed_messages_keep_their_bytes() {
+        let mut b = HashBatch { pending: vec![(1, 7), (2, 8), (3, 9)], every: 1 };
+        let old = json!({"type": "hash", "tick": 3, "hash": 9, "every": 1, "earlier": [7, 8]});
+        assert_eq!(encode(&b.flush().unwrap()), encode(&old));
+        b.pending = vec![(4, 1)];
+        assert_eq!(encode(&b.flush().unwrap()), encode(&json!({"type": "hash", "tick": 4, "hash": 1})));
+        let e = [(3, json!({"a": 1, "b": 2})), (2, json!({"a": 1, "b": 3})), (1, json!({"a": 1, "b": 3})), (0, json!({"c": 1}))];
+        let old = json!({"type": "inputs", "inputs": [{"tick": 3, "input": {"a": 1, "b": 2}}, {"tick": 2, "changed": {"b": 3}}, {"tick": 1}, {"tick": 0, "input": {"c": 1}}], "player": 1});
+        let text = pack(&e, Some(1), 10_000).unwrap();
+        assert_eq!(text, encode(&old));
+        let got = unpack(&decode(&text).unwrap());
+        assert_eq!(got.len(), 4);
+        assert_eq!(encode(&got[1]), encode(&json!({"type": "input", "player": 1, "tick": 2, "input": {"a": 1, "b": 3}})));
+        assert!(unpack(&json!({"type": "inputs", "inputs": []})).is_empty(), "no player");
     }
 
     #[test]

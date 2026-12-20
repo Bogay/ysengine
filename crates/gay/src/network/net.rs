@@ -117,7 +117,6 @@
 //! inputs as datagrams too, so a lost packet does not stall the game. That
 //! is all inside `Client` (see src/network/wt.rs).
 
-use crate::auth::Account;
 use crate::wire;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
@@ -485,12 +484,12 @@ pub struct Joined {
 impl Joined {
     /// We watch: no seat, no input.
     pub fn watching(&self) -> bool {
-        self.welcome["watching"] == true
+        wire::Welcome::of(&self.welcome).watching
     }
 
     /// The secret that takes our seat back after a disconnect.
     pub fn secret(&self) -> Option<String> {
-        self.welcome.get("rejoin").and_then(Value::as_str).map(str::to_string)
+        wire::Welcome::of(&self.welcome).rejoin
     }
 
     /// When we took our seat back: the first tick the relay needs our
@@ -500,8 +499,8 @@ impl Joined {
     /// And for a spectator of a game that plays already: the tick the log
     /// they replay reaches.
     pub fn resume(&self) -> Option<u64> {
-        let late = self.welcome["rejoined"] == true || self.welcome["joined"] == true || self.watching();
-        self.welcome.get("resume").and_then(Value::as_u64).filter(|_| late)
+        let w = wire::Welcome::of(&self.welcome);
+        w.resume.filter(|_| w.rejoined || w.joined || w.watching)
     }
 }
 
@@ -553,43 +552,42 @@ fn join_hello(client: Client, room: &str, players: usize, hello: Value) -> Resul
     loop {
         match client.wait() {
             Event::Closed(why) => bail!("relay: {why}"),
-            Event::Message(m) => match m.get("type").and_then(Value::as_str) {
-                Some("welcome") => {
-                    let n = m.get("players").and_then(Value::as_u64).unwrap_or(players as u64);
-                    let who = m.get("account").and_then(Account::from_json).map(|a| format!(" ({})", a.name));
-                    let who = who.unwrap_or_default();
+            Event::Message(m) => match wire::parse(&m).map_err(anyhow::Error::msg)? {
+                wire::Message::Welcome(w) => {
+                    let n = w.players.unwrap_or(players as u64);
+                    let who = w.account.as_ref().map(|a| format!(" ({})", a.name)).unwrap_or_default();
                     let watch = hello["watch"] == true;
-                    if watch != (m["watching"] == true) {
+                    if watch != w.watching {
                         // A relay from before spectators seats a spectator.
                         client.finish(json!({"type": "leave"}), Duration::from_millis(500));
                         bail!("this relay does not take spectators; it needs a newer gay-engine (or Worker)");
                     }
                     if watch {
-                        let how = if m.get("resume").is_some() { "; catching up" } else { "; waiting for it to start" };
+                        let how = if w.resume.is_some() { "; catching up" } else { "; waiting for it to start" };
                         println!("[net] watching room {room}{who}{how}");
-                        welcome = Some(m);
+                        welcome = Some((w, m));
                         continue;
                     }
-                    let p = m.get("player").and_then(Value::as_u64).context("welcome without a player")?;
-                    if m["rejoined"] == true {
+                    let p = w.player.context("welcome without a player")?;
+                    if w.rejoined {
                         println!("[net] back in room {room} as player {} of {n}{who}", p + 1);
-                    } else if m["joined"] == true {
+                    } else if w.joined {
                         println!("[net] joined room {room}'s game as player {}{who}; catching up", p + 1);
                     } else {
                         println!("[net] joined room {room} as player {} of {n}{who}; waiting for the others", p + 1);
                     }
-                    welcome = Some(m);
+                    welcome = Some((w, m));
                 }
-                Some("start") => {
-                    let welcome = welcome.context("start before welcome")?;
-                    let me = match welcome["watching"] == true {
+                wire::Message::Start(start) => {
+                    let (w, welcome) = welcome.context("start before welcome")?;
+                    let me = match w.watching {
                         // One past the last seat: no input is ours.
-                        true => m.get("players").and_then(Value::as_u64).unwrap_or(0) as usize,
-                        false => welcome["player"].as_u64().unwrap_or(0) as usize,
+                        true => start.players.unwrap_or(0) as usize,
+                        false => w.player.unwrap_or(0) as usize,
                     };
                     return Ok(Joined { client, start: m, me, welcome });
                 }
-                Some("error") => bail!("relay: {}", m.get("message").and_then(Value::as_str).unwrap_or("error")),
+                wire::Message::Error(e) => bail!("relay: {}", e.message),
                 _ => {}
             },
         }
@@ -833,15 +831,18 @@ impl Lobby {
         if let Some(l) = &self.lister {
             while let Some(ev) = l.poll() {
                 match ev {
-                    Event::Message(m) if m["type"] == "rooms" => {
-                        self.rooms = m.get("rooms").cloned().unwrap_or(json!([]));
-                        self.account = m.get("account").cloned();
-                        if self.joining.is_none() {
-                            self.error = None;
+                    Event::Message(m) => match wire::parse(&m) {
+                        Ok(wire::Message::Rooms(r)) => {
+                            self.rooms = Value::Array(r.rooms);
+                            self.account = r.account;
+                            if self.joining.is_none() {
+                                self.error = None;
+                            }
                         }
-                    }
-                    Event::Message(m) if m["type"] == "error" => self.error = m["message"].as_str().map(str::to_string),
-                    Event::Message(_) => {}
+                        Ok(wire::Message::Error(e)) => self.error = Some(e.message),
+                        Ok(_) => {}
+                        Err(e) => self.error = Some(e),
+                    },
                     Event::Closed(why) => {
                         // A relay that hangs up on an idle lobby is fine; a
                         // relay we cannot reach is worth saying.
@@ -857,37 +858,42 @@ impl Lobby {
         let j = self.joining.as_mut()?;
         while let Some(ev) = j.client.poll() {
             match ev {
-                Event::Message(m) => match m.get("type").and_then(Value::as_str) {
+                Event::Message(m) => match wire::parse(&m) {
+                    Err(e) => {
+                        self.error = Some(e);
+                        self.joining = None;
+                        return None;
+                    }
                     // A relay from before spectators seats a spectator.
-                    Some("welcome") if j.watching && m["watching"] != true => {
+                    Ok(wire::Message::Welcome(w)) if j.watching && !w.watching => {
                         let j = self.joining.take()?;
                         j.client.finish(json!({"type": "leave"}), Duration::from_millis(200));
                         self.error = Some("this relay does not take spectators; it needs a newer gay-engine (or Worker)".into());
                         return None;
                     }
-                    Some("welcome") => {
-                        j.me = m.get("player").and_then(Value::as_u64).map(|p| p as usize);
-                        if let Some(n) = m.get("players").and_then(Value::as_u64) {
+                    Ok(wire::Message::Welcome(w)) => {
+                        j.me = w.player.map(|p| p as usize);
+                        if let Some(n) = w.players {
                             j.players = n as usize;
                         }
                         j.welcome = m;
                     }
-                    Some("start") => {
+                    Ok(wire::Message::Start(start)) => {
                         let j = self.joining.take()?;
                         // A spectator's place is one past the last seat.
-                        let me = if j.watching { m.get("players").and_then(Value::as_u64).map(|p| p as usize) } else { j.me };
+                        let me = if j.watching { start.players.map(|p| p as usize) } else { j.me };
                         let Some(me) = me else {
                             self.error = Some("relay: start before welcome".into());
                             return None;
                         };
                         return Some((Joined { client: j.client, start: m, me, welcome: j.welcome }, j.room));
                     }
-                    Some("error") => {
-                        self.error = Some(m.get("message").and_then(Value::as_str).unwrap_or("error").to_string());
+                    Ok(wire::Message::Error(e)) => {
+                        self.error = Some(e.message);
                         self.joining = None;
                         return None;
                     }
-                    _ => {}
+                    Ok(_) => {}
                 },
                 Event::Closed(why) => {
                     self.error = Some(format!("lost the relay: {why}"));
@@ -964,6 +970,7 @@ fn hello(room: &str, game: &str, players: usize, delay: u64, url: &str) -> Value
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::Account;
     use crate::auth;
     use gay_formats::wire::VERSION;
 

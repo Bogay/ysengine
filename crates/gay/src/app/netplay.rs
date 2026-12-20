@@ -281,8 +281,8 @@ impl NetPlay {
 
     /// Back in our seat over the new connection: send again the inputs the
     /// relay never got.
-    pub(crate) fn reconnected(&mut self, welcome: &Value) {
-        let resume = welcome.get("resume").and_then(Value::as_u64).unwrap_or(0);
+    pub(crate) fn reconnected(&mut self, welcome: &wire::Welcome) {
+        let resume = welcome.resume.unwrap_or(0);
         if let Some((since, _)) = self.reconnect.take() {
             println!("[net] back in the room after {:.1} s", since.elapsed().as_secs_f64());
         }

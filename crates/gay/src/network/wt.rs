@@ -52,7 +52,7 @@
 //! using the WebSocket. One room can mix both kinds of client.
 
 use crate::net::Event;
-use crate::wire::{decode, encode};
+use crate::wire::{self, decode, encode};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -108,16 +108,9 @@ impl WtClient {
     /// `host` the relay URL's host name (used with a real certificate).
     /// None when the welcome offers no WebTransport.
     pub fn open(welcome: &Value, relay_ip: Option<IpAddr>, host: &str, inbox: Sender<Event>, up: Arc<AtomicBool>) -> Option<WtClient> {
-        let offer = welcome.get("webtransport")?;
-        let port = offer.get("port")?.as_u64()? as u16;
-        let key = offer.get("key")?.as_str()?.to_string();
-        let room = welcome.get("room")?.as_str()?.to_string();
-        let player = welcome.get("player")?.as_u64()?;
-        let hashes: Vec<Sha256Digest> = offer
-            .get("hashes")
-            .and_then(Value::as_array)
-            .map(|h| h.iter().filter_map(|h| h.as_str().and_then(digest)).collect())
-            .unwrap_or_default();
+        let wire::Welcome { webtransport: Some(offer), room: Some(room), player: Some(player), .. } = wire::Welcome::of(welcome) else { return None };
+        let (port, key) = (offer.port, offer.key);
+        let hashes: Vec<Sha256Digest> = offer.hashes.iter().filter_map(|h| digest(h)).collect();
         // With a pinned hash, go to the very address the WebSocket reached
         // (the certificate's names are not checked). With a real
         // certificate, go by name, which the certificate must match.
