@@ -16,6 +16,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `web/lobby.e2e.mjs` now takes `--relay`). To make it possible, an actor's reducer may ask
   `crypto` and `random`, its events carry the app's `env`, and when two kinds' paths both fit a
   WebSocket the longer fixed prefix wins.
+- **anim-graph package** (`requires: [anim-graph]`, [docs/plugins/anim-graph.md](docs/plugins/anim-graph.md)):
+  animation state machines as files in `animations/` (a file with `states`). Transitions on
+  triggers (`ag-fire`, with `buffer`), conditions on params, `after`, `at: end` or an exit time,
+  `then`, and `follow` for games with their own state; crossfades that never snap when
+  interrupted. `ag-step` / `ag-layers` for any game, `ag-animate` for scene entities with
+  `anim: {graph: name}`, `ag-check`, `ag-trace` for tests.
+- **Clips mix by weight.** `tl-mix(entity layers clips)` crossfades timeline clips, and a scene
+  player may hold `layers: [[clip time weight loop] ...]`: timeline clips mix, a mesh look gets
+  its glTF clips as the blend list, frame clips show the heaviest (`dissolve: true` on the look
+  draws the two heaviest). See docs/prelude/timeline.md, "Mixing clips".
 - **Breaking: multiplayer messages are KYAML (protocol version 2).** Each message is one KYAML
   map, the strict flow-style subset of YAML (`{type: "input", tick: 3, input: {..}}`): double-quoted
   strings, bare or quoted keys, JSON numbers, no block style, anchors, aliases, tags or `---`. JSON

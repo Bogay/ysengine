@@ -1,0 +1,8 @@
+# A built-in plugin (docs/plugins/anim-graph.md): animation state machines
+# as data, with crossfades.
+name: anim-graph
+version: "0.1.0"
+engine: "0.5"
+kind: ys
+description: Animation state graphs - states that play clips, transitions on triggers, params, clip ends and timers, and crossfades that never snap, for frame, timeline and glTF clips alike.
+prefix: ag

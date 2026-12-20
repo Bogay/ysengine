@@ -53,7 +53,8 @@ Yarn Spinner's script language from a game's `dialogue/*.yarn` files, and
 [avg](plugins/avg.md) plays adventure stories built and verified by avgc from
 `story/*.ir.json`, [template](plugins/template.md) fills text with data from
 `{{ }}` templates, [html](plugins/html.md) writes HTML as YAML data, Pug-style
-(both also in gay-server apps), [gesture](plugins/gesture.md) names the shape of a stroke
+(both also in gay-server apps), [anim-graph](plugins/anim-graph.md) runs animation state
+machines written as data, with crossfades, for mesh, timeline and frame clips, [gesture](plugins/gesture.md) names the shape of a stroke
 drawn with the mouse or a finger (circle, star, zigzag, or shapes of your own), and [sdf](plugins/sdf.md) draws 2D shapes kept as data
 (signed distance fields, smoothly joined) and measures them for hit tests, and
 [pixel](plugins/pixel.md) is a small pixel art editor as a ui widget (the sketch's Draw and the editor's Pixel art tool), and
