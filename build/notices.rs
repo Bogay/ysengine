@@ -46,7 +46,7 @@ pub fn write() {
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let shipped = root.join("notices.yaml");
 
-    // `just notices` sets this: rewrite notices.yaml from cargo metadata.
+    // `just notices` sets this: rewrite notices.yaml from cargo metadata and cargo tree.
     println!("cargo:rerun-if-env-changed=GAY_NOTICES_REGEN");
     if env::var_os("GAY_NOTICES_REGEN").is_some() {
         let yaml = serde_yaml_ng::to_string(&generate(&root)).unwrap();
@@ -216,15 +216,16 @@ struct Crate {
     texts: Vec<(String, String)>,
 }
 
-/// Every crate reachable from the manifest's root through normal (not dev,
-/// not build) dependencies, minus the root and other path crates. Panics
+/// Every crate the build compiles for the manifest's root through normal (not dev,
+/// not build) dependencies (see [`built`]), minus the root and other path crates. Panics
 /// when `cargo metadata` fails or a crate was never fetched: regenerate
 /// where every crate is (cargo downloads what is missing).
 /// `features` None builds with the crate's default features.
 fn crates(manifest: &Path, target: &str, features: Option<&[String]>) -> Vec<Crate> {
     let meta = metadata(manifest, target, features, None).unwrap_or_else(|e| panic!("third-party notices for {}: {e}", manifest.display()));
     let root = lexical(&PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../.."));
-    reachable(&meta, &root, false).unwrap_or_else(|e| panic!("{e}"))
+    let built = built(manifest, target, features, None).unwrap_or_else(|e| panic!("third-party notices for {}: {e}", manifest.display()));
+    reachable(&meta, &built, &root, false).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// [`crates`] for a build with an app's `gay-extra` (`patch`, a cargo
@@ -238,7 +239,8 @@ fn crates_with(manifest: &Path, target: &str, features: Option<&[String]>, patch
     if patch.is_some() && !meta["packages"].as_array().unwrap().iter().any(|p| patched(&p)) {
         return Err(format!("cargo didn't use the app's gay-extra ({patch:?}): is {} the checkout's path as scripts/plugins.sh gives it?", root.display()));
     }
-    reachable(&meta, root, patch.is_some())
+    let built = built(manifest, target, features, patch).map_err(|e| format!("{}: {e}", manifest.display()))?;
+    reachable(&meta, &built, root, patch.is_some())
 }
 
 /// `path` without `.` and `..` parts, symlinks kept (unlike `fs::canonicalize`).
@@ -287,24 +289,58 @@ fn metadata(manifest: &Path, target: &str, features: Option<&[String]>, patch: O
     serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
 }
 
-/// The crates `meta`'s root needs. Path crates are the repo's (`root`) own
-/// and left out, except, with `app`, those outside it: an app's plugins.
-fn reachable(meta: &Value, root: &Path, app: bool) -> Result<Vec<Crate>, String> {
-    let resolve = &meta["resolve"];
-    let nodes: BTreeMap<&str, &Value> =
-        resolve["nodes"].as_array().unwrap().iter().map(|n| (n["id"].as_str().unwrap(), n)).collect();
-    let mut seen = BTreeSet::new();
-    let mut stack = vec![resolve["root"].as_str().unwrap()];
-    while let Some(id) = stack.pop() {
-        if !seen.insert(id) {
-            continue;
+/// The (name, version) of each crate in `cargo tree -e normal` for this
+/// target and features: the dependencies the build compiles. `cargo metadata`
+/// can't say: it resolves optional dependencies and features for the whole
+/// workspace at once, so its graph lists crates (termcolor, glam 0.30, ...)
+/// that no feature of this build turns on.
+fn built(manifest: &Path, target: &str, features: Option<&[String]>, patch: Option<&str>) -> Result<BTreeSet<(String, String)>, String> {
+    let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let mut cmd = Command::new(cargo);
+    cmd.args(["tree", "-e", "normal", "--prefix", "none", "--format", "{p}", "--target", target]);
+    match patch {
+        Some(p) => {
+            cmd.args(["--config", p]);
         }
-        for d in nodes[id]["deps"].as_array().unwrap() {
-            if d["dep_kinds"].as_array().unwrap().iter().any(|k| k["kind"].is_null()) {
-                stack.push(d["pkg"].as_str().unwrap());
-            }
+        None => {
+            cmd.arg("--locked");
         }
     }
+    cmd.arg("--manifest-path").arg(manifest);
+    if let Some(features) = features {
+        cmd.arg("--no-default-features");
+        if !features.is_empty() {
+            cmd.args(["--features", &features.join(",")]);
+        }
+    }
+    let out = cmd.output().map_err(|e| format!("running cargo tree: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(err.lines().find(|l| l.starts_with("error")).unwrap_or("cargo tree failed").to_string());
+    }
+    // Each line is `name vVERSION [(source or path)] [(proc-macro)] [(*)]`; a crate repeats where it is shared.
+    let mut set = BTreeSet::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let mut words = line.split(' ');
+        let (Some(name), Some(version)) = (words.next(), words.next().and_then(|v| v.strip_prefix('v'))) else { continue };
+        set.insert((name.to_string(), version.to_string()));
+    }
+    Ok(set)
+}
+
+/// The crates in `built`, with their licenses from `meta`. Path crates are the repo's (`root`) own
+/// and left out, except, with `app`, those outside it: an app's plugins.
+fn reachable(meta: &Value, built: &BTreeSet<(String, String)>, root: &Path, app: bool) -> Result<Vec<Crate>, String> {
+    let seen: BTreeSet<&str> = meta["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| {
+            let (name, version) = (p["name"].as_str().unwrap(), p["version"].as_str().unwrap());
+            built.contains(&(name.to_string(), version.to_string()))
+        })
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
     let mut out: Vec<Crate> = meta["packages"]
         .as_array()
         .unwrap()
