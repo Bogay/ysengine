@@ -1,8 +1,8 @@
 # hex: hexagonal grids
 
 An optional package, not part of the prelude: hex coordinates, neighbours,
-distance, lines, rings and ranges, paths, maps stored as rows, and pixel
-conversion for pointy and flat tops. It is plain YS in
+distance, lines, rings and ranges, movement ranges with costs, paths, maps
+stored as rows, and pixel conversion for pointy and flat tops. It is plain YS in
 [`plugins/hex/`](../../plugins/hex/), and follows Red Blob Games'
 [guide to hexagonal grids](https://www.redblobgames.com/grids/hexagons/), so
 its pictures explain the ideas here.
@@ -102,6 +102,7 @@ means every hex.
 ```yaml
 open? =: \(hex-grid-get(s.map _ "odd-r") == ".")
 hex-reachable(s.unit 3 open?)  # where it can go in 3 moves, nearest first
+hex-reach(s.unit 3 {"cost" terrain-cost})  # with costs, nil for a wall: {hex [cost from]}
 hex-path(s.unit goal open?)    # the hexes from unit to goal, or nil
 hex-path(s.unit goal open? {"cost" terrain-cost "max" 2000})
 ```
@@ -121,6 +122,38 @@ is none (on a map stored as rows, the [pathfinding native plugin](../pathfinding
 
 Ties between equally short ways are broken the same way every time, so both
 players of an online game get the same path.
+
+### Movement ranges with costs and a stop rule
+
+For a tactics game, where hexes cost different amounts to enter and a unit
+next to an enemy has to stop, `hex-reach` finds every hex a walk can end on
+and how it gets there:
+
+```yaml
+cost =: \(terrain-cost(g _))    # nil blocks the hex
+zoc? =: \(next-to-enemy?(g _))  # may enter, may not leave
+r =: hex-reach(u.hex 5 {"cost" cost "stop" zoc?})
+# {[3 1] [0 nil] [4 1] [2 [3 1]] ...}: each hex's [cost from]
+keys(r)                        # where it can go (its own hex included): the hexes to shade
+get(r h)                       # [cost from]: what getting to h costs, and the hex before it
+hex-reach-path(r h)            # [start ... h], to show the way and walk it; nil if h isn't in r
+```
+
+`budget` is the move points to spend: a hex is in the answer when the
+cheapest way to it costs at most that. The start is always in it, as
+`[0 nil]`. Options:
+
+| Option | Default | What it does |
+|---|---|---|
+| `"cost"` | 1 for every hex | a function of the hex being entered: its cost, above 0, or `nil` to block it (water, rock). A cost of 0 or less is an error: the search could go on for ever. Halves and quarters add up exactly; for tenths, scale costs and budget to whole numbers |
+| `"stop"` | no hex stops | a function of the hex: true where a walk may end but not go on (a zone of control). The start hex never stops, so a unit that begins next to an enemy can still walk away |
+
+It is Dijkstra, and ties between equally cheap ways are broken the same way
+every time, so `from` (and `hex-reach-path`) is the same on every machine.
+Hexes where a unit may pass but not stand (a friend's hex) are still in the
+answer: leave them out of the hexes the player can pick, as with
+`remove(\(occupied?(g _)) keys(r))`. With every cost 1 and no stop, its hexes
+are `hex-reachable`'s.
 
 ## Maps stored as rows
 

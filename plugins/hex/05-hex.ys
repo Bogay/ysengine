@@ -5,6 +5,7 @@
 #   hex-distance([0 0] [2 -1])                 2
 #   hex-range([0 0] 2)                         the 19 hexes within 2 steps
 #   hex-line(a b)                              every hex on the way, a first
+#   hex-reach(h 5 {"cost" terrain-cost})       where 5 move points get, and how
 #   lay =: hex-layout("pointy" 24 [400 300])   24 px hexes around [400 300]
 #   hex-from-pixel(lay [mx my])                the hex under the mouse
 #   poly:: hex-corners(lay h)                  draw it
@@ -214,6 +215,55 @@ defn hex-impl-trace(came goal):
   =>: (loop [h goal out (list goal)]
     (let [p (get came h)]
       (if (nil? p) (vec out) (recur p (conj out p)))))
+
+# Where a walk from center can get on budget move points, and how: a map
+# {hex [cost from]} with every hex it can reach, center included as
+# [0 nil]. cost is the cheapest total to get there and from is the hex the
+# walk came from (hex-reach-path follows them back). Options: "cost" (a
+# function of the hex being entered: its cost, above 0 (fractions are
+# fine), or nil to block it; default 1 for every hex) and "stop" (a
+# function of the hex: true where a walk may end but not go on, such as
+# next to an enemy; center never stops). Dijkstra, with ties broken the
+# same way every time.
+#   hex-reach(u.hex 5 {"cost" \(terrain-cost(g _)) "stop" \(next-to-enemy?(g _))})
+defn hex-reach:
+  (center budget): hex-reach(center budget hash-map())
+  (center budget opts):
+    cost =: get(opts "cost" hex-impl-one)
+    stop? =: get(opts "stop" hex-impl-never)
+    =>: hex-impl-reach(vec(center) budget cost stop?)
+
+defn hex-impl-never(h): false
+
+defn hex-impl-reach(start budget cost stop?):
+  =>: (loop [open [[0 start]] seen (hash-map start [0 nil])]
+    (if (empty? open)
+      seen
+      (let [top (nth open 0) open (hex-impl-pop open) cu (top 0) u (top 1)]
+        (if (or (> cu ((get seen u) 0)) (and (not (== u start)) (stop? u)))
+          (recur open seen)
+          (let [r (reduce
+                    (fn [acc v]
+                      (let [c (cost v)]
+                        (cond
+                          (nil? c) acc
+                          (not (and (number? c) (pos? c))) (throw (ex-info (str "hex-reach's \"cost\" gave " (pr-str c) " for " (pr-str v) "; a cost is above 0, or nil to block the hex") (hash-map)))
+                          :else
+                          (let [cv (+ cu c) old (get (acc 1) v)]
+                            (if (or (> cv budget) (and old (>= cv (old 0))))
+                              acc
+                              [(hex-impl-push (acc 0) [cv v]) (assoc (acc 1) v [cv u])])))))
+                    [open seen]
+                    (hex-neighbors u))]
+            (recur (r 0) (r 1)))))))
+
+# The hexes from hex-reach's start to hex to, both included, or nil when
+# reach (hex-reach's answer) doesn't have it.
+defn hex-reach-path(reach to):
+  =>: (when (contains? reach (vec to))
+    (loop [h (vec to) out (list (vec to))]
+      (let [p ((get reach h) 1)]
+        (if (nil? p) (vec out) (recur p (conj out p))))))
 
 # ---- offset coordinates: maps stored as rows
 
