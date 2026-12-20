@@ -10,10 +10,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 ## Unreleased
 
 - **An error from a replaced prelude function names your definition.** When a game defines a
-  function named like a prelude one (or a clojure.core one), the prelude calls the game's. If that
+  function named like a prelude one, the prelude calls the game's. If that
   call stops the game, such as a wrong number of arguments passed to `cell-center` at a prelude
   line, the error now ends with `` `cell-center` here is the game's (src/20-grid.ys:12), not the
-  prelude's `` (or "not clojure.core's"). A game's own call of its function gets no such line.
+  prelude's ``. A game's own call of its function gets no such line.
 - **Clearer errors in plugin.yaml, app.yaml, config() and relay messages.** These are read as typed
   structures now, and each error names the file and the key path in the docs' words, like
   `app.yaml: limits: unknown key "cpu" (known: cpu-ms, ...)` or

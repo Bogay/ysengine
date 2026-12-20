@@ -1,5 +1,6 @@
-//! A runtime error that comes from a game definition replacing a prelude or
-//! clojure.core function (#405).
+//! A runtime error that comes from a game definition replacing a prelude
+//! function (#405). A clojure.core name gets none: the prelude, compiled
+//! before the game, keeps clojure.core's.
 //!
 //! A game's `defn cell-center(c)` replaces the prelude's for the prelude too,
 //! so a prelude function calling `cell-center` with three arguments stops
@@ -41,22 +42,24 @@ fn called_from_prelude(msg: &str) -> Vec<&str> {
 
 impl Game {
     /// `fix_sites`, then a line for each game definition (file and line) that
-    /// the prelude called in place of its own or clojure.core's. Nothing is
+    /// the prelude called in place of its own. Nothing is
     /// worked out unless the error has a prelude call site.
     pub(super) fn fix_error(&self, msg: &str) -> String {
         let mut out = self.source_map.fix_sites(msg);
         let hints: Vec<String> = called_from_prelude(&out)
             .into_iter()
             .filter_map(|name| {
-                let (file, line) = self.source_map.0.iter().rev().find_map(|(f, ..)| Some((f, *self.file_defs.get(f)?.lines.get(name)?)))?;
-                let whose = if super::plugins::prelude_defs().contains(name) {
-                    "the prelude's"
-                } else if gay_ys_host::code::is_core(name) {
-                    "clojure.core's"
-                } else {
+                // Only prelude names: the prelude is compiled before the game, so it
+                // keeps clojure.core's functions whatever the game defines (eval.rs).
+                if !super::plugins::prelude_defs().contains(name) {
                     return None;
+                }
+                let (file, line) = self.source_map.0.iter().rev().find_map(|(f, ..)| Some((f, *self.file_defs.get(f)?.lines.get(name)?)))?;
+                let whose = match file.strip_prefix("plugins/").and_then(|p| p.split_once('/')) {
+                    Some((plugin, _)) => format!("plugin {plugin}'s"),
+                    None => "the game's".to_string(),
                 };
-                Some(format!("`{name}` here is the game's ({file}:{line}), not {whose}"))
+                Some(format!("`{name}` here is {whose} ({file}:{line}), not the prelude's"))
             })
             .collect();
         for h in hints {

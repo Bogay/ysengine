@@ -1184,10 +1184,10 @@ fn error_inside_the_replacement_called_by_the_prelude_has_the_hint() {
     assert!(e.ends_with("`cell-center` here is the game's (src/20-grid.ys:2), not the prelude's"), "{e}");
 }
 
-/// A clojure.core name the game defines is "not clojure.core's". (ysc binds the
-/// prelude's calls of most core functions when it loads, so the error is made up.)
+/// A clojure.core name the game defines gets no hint: the prelude, compiled
+/// before the game, keeps clojure.core's, so its error is not the game's doing.
 #[test]
-fn hint_names_clojure_core_for_a_core_name() {
+fn no_hint_for_a_clojure_core_name() {
     let dir = std::env::temp_dir().join(format!("gay-shadow-core-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
@@ -1195,7 +1195,7 @@ fn hint_names_clojure_core_for_a_core_name() {
     std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env):: {}\ndefn update(s _): s\ndefn view(_):: []\n").unwrap();
     let game = Game::open(&dir, 1, Saves::default()).unwrap();
     let e = game.fix_sites("prelude:12:3: wrong number of args (2) passed to take");
-    assert_eq!(e, "prelude:12:3: wrong number of args (2) passed to take\n`take` here is the game's (src/20-grid.ys:2), not clojure.core's");
+    assert_eq!(e, "prelude:12:3: wrong number of args (2) passed to take");
     // A name the game doesn't define, and an error placed in the game's own code, get nothing.
     let e = game.fix_sites("prelude:12:3: wrong number of args (2) passed to drop");
     assert!(!e.contains("here is the game's"), "{e}");
