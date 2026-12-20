@@ -24,8 +24,8 @@ defn view(s):
 ```
 
 `toon-mesh(name opts)` returns a list of commands: the mesh, drawn `unlit` with a
-toon shader, and its outline (the same mesh again, pushed out along its normals,
-with its front faces left out). Put them in the view where the mesh goes.
+toon shader, and its outline (the same mesh again, pushed out along its smoothed
+normals (`smooth-normal`, so a cube's faces stay joined), with its front faces left out). Put them in the view where the mesh goes.
 
 - `opts` takes the `mesh` command's own keys (`pos`, `rot`, `scale`, `matrix`,
   `color`, `anim`, `time`, `loop`, `morph`, `attach`, `id`, ...). The outline gets

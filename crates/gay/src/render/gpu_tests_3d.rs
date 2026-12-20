@@ -240,6 +240,62 @@ fn mesh_cull_and_vertex_inputs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An inverted-hull outline pushed out along `smooth-normal` keeps a cube's
+/// faces joined; along the per-face `world-normal` they come apart at the
+/// edges and corners and the background shows through between them.
+#[test]
+fn smooth_normal_outline_has_no_gaps_on_a_cube() {
+    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-smooth-normal-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = "!ys-0\ndefshader-vertex per-face(p):\n  =>: p + (world-normal * 0.25)\n\
+               defshader per-face(uv color):\n  =>: vec4(0 1 0 1)\n\
+               defshader-vertex smoothed(p):\n  =>: p + (smooth-normal * 0.25)\n\
+               defshader smoothed(uv color):\n  =>: vec4(0 1 0 1)\n\
+               defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    let problems = gpu.set_shaders(&game.shaders);
+    assert!(problems.is_empty(), "{problems:?}");
+    use serde_json::json;
+    // Only the hull, seen from outside with its front faces left out: the
+    // far faces. Black pixels in the middle of the cube's silhouette are gaps.
+    let gaps = |gpu: &mut Gpu, shader: &str| {
+        let view = vec![
+            json!({"camera3d": [0, 0, 3]}),
+            json!({"mesh": "cube", "unlit": true, "shader": shader, "params": {}, "cull": "front", "rot": [0.6, 0.7, 0.0]}),
+        ];
+        let img = gpu.render_to_image((64, 64), [0.0, 0.0, 0.0, 1.0], &view, None).unwrap();
+        let mut n = 0;
+        let mut green = 0;
+        for y in 0..64u32 {
+            for x in 0..64u32 {
+                let p = img.get_pixel(x, y).0;
+                if p[1] > 128 {
+                    green += 1;
+                }
+                let (dx, dy) = (x as i32 - 32, y as i32 - 32);
+                if dx * dx + dy * dy <= 12 * 12 && p[1] < 128 {
+                    n += 1;
+                }
+            }
+        }
+        assert!(green > 300, "{shader}: the hull shows ({green} pixels)");
+        n
+    };
+    let smooth = gaps(&mut gpu, "smoothed");
+    let flat = gaps(&mut gpu, "per-face");
+    assert_eq!(smooth, 0, "no gap with the smoothed normal");
+    assert!(flat > 0, "per-face normals leave gaps ({flat}), or this test shows nothing");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Mesh shaders read the scene's sun: `sun-dir` (the way to it),
 /// `sun-color`, `ambient` and `sunlit` (past shadows); an `unlit` mesh
 /// whose shader reads them casts the sun's shadow, since it lights itself.

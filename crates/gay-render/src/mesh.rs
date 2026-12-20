@@ -15,9 +15,11 @@ use serde_json::Value;
 
 mod parts;
 mod sky;
+mod smooth;
 pub(crate) use parts::note_part;
 pub use parts::MeshPart;
 pub use sky::{Fog, Sky};
+pub use smooth::{gpu_verts, gpu_verts_unwelded, smooth_normals, GpuVertex3};
 
 #[path = "rig.rs"]
 pub mod rig;
@@ -1340,6 +1342,7 @@ pub fn ribbon_strip(cam: &Camera, r: &Ribbon) -> (Vec<Vertex3>, Vec<u32>) {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
     use serde_json::json;
 

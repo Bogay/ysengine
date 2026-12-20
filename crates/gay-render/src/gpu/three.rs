@@ -379,7 +379,7 @@ impl Gpu {
         let ribbon_bufs = (!ridx.is_empty()).then(|| {
             let vb = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("ribbons"),
-                contents: bytemuck::cast_slice(&rverts),
+                contents: bytemuck::cast_slice(&crate::mesh::gpu_verts_unwelded(&rverts)),
                 usage: wgpu::BufferUsages::VERTEX,
             });
             let ib = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -787,9 +787,9 @@ pub(super) fn pipeline_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, modu
             compilation_options: Default::default(),
             buffers: &[
                 Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<crate::mesh::Vertex3>() as u64,
+                    array_stride: std::mem::size_of::<crate::mesh::GpuVertex3>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 11 => Float32x2],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 11 => Float32x2, 13 => Float32x3],
                 }),
                 Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Instance>() as u64,
@@ -897,7 +897,7 @@ pub(super) fn shadow_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLay
             compilation_options: Default::default(),
             buffers: &[
                 Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<crate::mesh::Vertex3>() as u64,
+                    array_stride: std::mem::size_of::<crate::mesh::GpuVertex3>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &wgpu::vertex_attr_array![0 => Float32x3],
                 }),

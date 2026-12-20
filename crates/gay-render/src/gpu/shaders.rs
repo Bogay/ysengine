@@ -305,7 +305,7 @@ pub(super) fn shader_module_source_3d(body: &str, vertex: Option<&str>, fields: 
     // camera is `u.eye`.
     let body = body.replace("u.cam_pos", "u.eye");
     let vs = match vertex {
-        Some(v) => format!("fn ys_vertex(ys_wpos: vec3<f32>, ys_vnormal: vec3<f32>, ys_vcolor: vec4<f32>, ys_vuv: vec2<f32>) -> vec3<f32> {{\n{v}}}\n{VS_3D_WARP}"),
+        Some(v) => format!("fn ys_vertex(ys_wpos: vec3<f32>, ys_vnormal: vec3<f32>, ys_vcolor: vec4<f32>, ys_vuv: vec2<f32>, ys_vsmooth: vec3<f32>) -> vec3<f32> {{\n{v}}}\n{VS_3D_WARP}"),
         None => VS_3D.to_string(),
     };
     let images = if body.contains("ys_img") { IMAGES } else { "" };

@@ -33,6 +33,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   value wins over its group's), so a normals pass keeps far meshes' colours. `sky: false` on a group
   keeps the camera's sky out of it: a group drawn `into` an image is clear where no mesh is.
   Games that don't use them draw as before (#970).
+- **Smooth outlines on hard-edged meshes (#970).** A `defshader-vertex` part reads a new
+  `smooth-normal`: the average of the normals of all vertices at its position, worked out when a
+  mesh is uploaded (built-ins, glTF and OBJ). Pushing a hull out along it keeps a cube's faces (and a
+  cylinder's caps) joined where `world-normal` split them. The toon plugin's outline uses it. It
+  adds one vertex attribute (12 bytes a vertex). The web tests' pixel readback (`takePixels`,
+  `canvasPng`) now waits up to 20 s instead of 5 s for the GPU, so heavy posts on software WebGPU
+  finish; it still returns as soon as the pixels are ready.
+
 - **The relay in YS.** `examples/server/relay` is the multiplayer relay as a gay-server app on
   actors: lobby, rooms, seeds, rejoin with the input log, open seats, spectators, tokens and
   accounts, in YS. Run it with `gay-server run examples/server/relay` or build it for Cloudflare

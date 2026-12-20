@@ -471,7 +471,7 @@ impl Renderer {
             });
             // WebGPU maps on its own; WebGL2 maps when polled after the GPU
             // is done, so poll until the callback has run.
-            for _ in 0..500 {
+            for _ in 0..READBACK_POLLS {
                 let _ = c.device.poll(wgpu::PollType::Poll);
                 if done.borrow().is_some() {
                     break;
@@ -535,7 +535,7 @@ impl Renderer {
                 *set.borrow_mut() = Some(r.map_err(|e| e.to_string()));
             });
             // As takePixels: WebGL2 maps only when polled.
-            for _ in 0..500 {
+            for _ in 0..READBACK_POLLS {
                 let _ = device.poll(wgpu::PollType::Poll);
                 if done.borrow().is_some() {
                     break;
@@ -614,6 +614,11 @@ impl Renderer {
         self.draw(packed::commands(view), width, height, target_width, target_height, background, time, overlay)
     }
 }
+
+/// How many times a readback polls the GPU, 10 ms apart, before giving up:
+/// 20 s. Software WebGPU takes about 2.4 s a frame on heavy posts, so the
+/// wait has to outlast a few. The loop ends as soon as the copy is done.
+const READBACK_POLLS: u32 = 2000;
 
 /// Wait `ms` milliseconds (setTimeout), letting the browser run.
 async fn sleep_ms(ms: i32) {
