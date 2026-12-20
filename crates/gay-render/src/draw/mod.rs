@@ -450,38 +450,7 @@ pub fn parse_color<'a, N: Node<'a>>(v: N) -> Option<[f32; 4]> {
 
 fn parse_srgb<'a, N: Node<'a>>(v: N) -> Option<[f32; 4]> {
     if let Some(s) = v.as_str() {
-            let named = match s {
-                "white" => Some([1.0, 1.0, 1.0, 1.0]),
-                "black" => Some([0.0, 0.0, 0.0, 1.0]),
-                "red" => Some([0.9, 0.2, 0.2, 1.0]),
-                "green" => Some([0.2, 0.8, 0.3, 1.0]),
-                "blue" => Some([0.25, 0.45, 0.95, 1.0]),
-                "yellow" => Some([0.95, 0.85, 0.2, 1.0]),
-                "gray" | "grey" => Some([0.5, 0.5, 0.5, 1.0]),
-                "transparent" => Some([0.0; 4]),
-                _ => None,
-            };
-            if named.is_some() {
-                return named;
-            }
-            let h = s.strip_prefix('#')?;
-            let hex = |s: &str| u8::from_str_radix(s, 16).ok().map(|b| b as f32 / 255.0);
-            match h.len() {
-                3 | 4 => {
-                    let c: Vec<f32> = h
-                        .chars()
-                        .map(|c| hex(&format!("{c}{c}")))
-                        .collect::<Option<_>>()?;
-                    Some([c[0], c[1], c[2], *c.get(3).unwrap_or(&1.0)])
-                }
-                6 | 8 => Some([
-                    hex(&h[0..2])?,
-                    hex(&h[2..4])?,
-                    hex(&h[4..6])?,
-                    if h.len() == 8 { hex(&h[6..8])? } else { 1.0 },
-                ]),
-                _ => None,
-            }
+        gay_particles::math::color_str(s).map(|c| c.map(|x| x as f32))
     } else if v.len()? >= 3 {
         let mut it = v.items()?.map(|x| x.as_f64().map(|x| x as f32));
         Some([it.next()??, it.next()??, it.next()??, it.next().flatten().unwrap_or(1.0)])
