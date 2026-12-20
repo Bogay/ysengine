@@ -201,12 +201,16 @@ samples at 44100 Hz)` the first time a name is made.
 `play-music(name)` plays a sound made with `make-sound` of that name, in place of a file (as for `play-sound`),
 looped, with volume, fade, crossfade and stop as for a file. Its length is known from the samples, so
 `in.music.pos` is exact from the first tick and wraps at the loop, with or without an audio device. Render the
-song once, in `init`, and start it as music:
+song once, in `init` (which honours `sound-make` but not `music`), and start it from `update`; returning the same
+track every update only keeps its volume:
 
 ```yaml
 defn init(env):
   # 2 s of A (440 Hz) at 22050 Hz; a real song would mix notes into the list.
-  fx: hash-map("t" 0) make-sound("song" mapv(\(clojure::math/sin(_ * 0.1253)) range(44100)) 22050) play-music("song" 0.6)
+  fx: hash-map("t" 0) make-sound("song" mapv(\(clojure::math/sin(_ * 0.1253)) range(44100)) 22050)
+
+defn update(s in):
+  fx: s play-music("song" 0.6)
 ```
 
 A track keeps the samples it started with: making `"song"` again does not change the music playing, and the new
