@@ -40,6 +40,7 @@ ttf-parser = "0.25"
 url = "2"
 gay-particles = { path = "../gay-particles" }
 gay-formats = { path = "../gay-formats", features = ["media"] }
+gay-http = { path = "../gay-http", features = ["images"] }
 gay-physics = { path = "../gay-physics" }
 gay-render = { path = "../gay-render" }
 gay-ys-host = { path = "../gay-ys-host" }

@@ -28,12 +28,13 @@ Where things are:
 | `crates/gay/src/data/` | The game's folders and `fs` rules, saves, secrets, caches, `yaml/load` for YS |
 | `crates/gay/src/desktop/` | Window looks, audio, gamepads, keys, dialogs, clipboard, notifications, crash reports |
 | `crates/gay/src/tools/` | Developer commands: lint, LSP, fmt, doc, bench, movie, `gay test`, editor commands, profilers |
-| `crates/gay/src/*.rs` | What a game sees: YS (`ys.rs`, `ysc_backend.rs`), input, effects host, capabilities, sandbox, http |
+| `crates/gay/src/*.rs` | What a game sees: YS (`ys.rs`, `ysc_backend.rs`), input, effects host, capabilities, sandbox, notify and dialog queues |
 | `crates/gay/src/prelude/*.ys` | The prelude every game gets, in name order; `crates/gay/src/driver.ys` runs the game |
 | `crates/gay-ys-front` | The YS front end: YS to Clojure (a port of YAMLScript's compiler) |
 | `crates/gay-ys` | The YS runtime games run on, native and wasm |
 | `crates/gay-ys-host` | The engine-facing side of ysc (values, packing the view) |
 | `crates/gay-formats` | Rules and formats with no I/O: the outside-input parsers (`load*.rs`, each fuzzed), versions, config keys, plugin and package manifests, the wire format, the relay, netcode, sign-in tokens, save slots, YAML out |
+| `crates/gay-http` | The `http` effect: request checks, allow-lists, secrets, uploads, limits, answers and the request queue; sending with ureq is its `ureq` feature (the engine, web/engine and gay-server's `fetch` use it) |
 | `crates/gay-render` | The renderer: draw commands (`draw/`) to wgpu (`gpu/`, WGSL in `gpu/shaders/`), meshes and rigs, fonts, atlases, GPU particles, hosted games' input |
 | `crates/gay-physics` | Rigid-body physics (Rapier 2D and 3D), the same code on the desktop and in the browser (web/physics) |
 | `editor/` | The scene editor, itself a GAY Engine game |

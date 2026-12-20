@@ -24,8 +24,7 @@ mod fs_check;
 use gay_render::fonts;
 #[path = "../../gay/src/game/mod.rs"]
 pub mod game;
-#[path = "../../gay/src/http.rs"]
-mod http;
+use gay_http as http;
 #[path = "../../gay/src/input.rs"]
 pub mod input;
 use gay_formats::load;

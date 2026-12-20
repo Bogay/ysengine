@@ -586,6 +586,7 @@ dependencies = [
  "bytemuck",
  "font8x8",
  "gay-formats",
+ "gay-http",
  "gay-particles",
  "gay-physics",
  "gay-render",
@@ -612,6 +613,15 @@ dependencies = [
 [[package]]
 name = "gay-guest-abi"
 version = "0.5.0"
+
+[[package]]
+name = "gay-http"
+version = "0.5.0"
+dependencies = [
+ "gay-formats",
+ "serde_json",
+ "url",
+]
 
 [[package]]
 name = "gay-markdown"

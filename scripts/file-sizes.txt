@@ -6,6 +6,7 @@
 1789 crates/gay-formats/src/load.rs
 1595 crates/gay-formats/src/netcode.rs
 1995 crates/gay-formats/src/relay.rs
+1980 crates/gay-http/src/lib.rs
 1590 crates/gay-physics/src/world.rs
 1629 crates/gay-render/src/mesh.rs
 2086 crates/gay-table/src/lib.rs
@@ -14,7 +15,6 @@
 3498 crates/gay-ys/src/core.rs
 2123 crates/gay-ys/src/eval.rs
 1769 crates/gay/src/host.rs
-1937 crates/gay/src/http.rs
 2987 crates/gay/src/network/net.rs
 1792 crates/gay/src/packages/bundle.rs
 2661 crates/gay/src/packages/pkg.rs

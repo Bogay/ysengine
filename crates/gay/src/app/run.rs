@@ -74,7 +74,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
     if args.cmd == "run" {
         game.files.access = files::Access::Write;
-        // Only a run sends http requests (src/http.rs): replays bring the
+        // Only a run sends http requests (crates/gay-http): replays bring the
         // recorded answers. Online, one player sends from settled ticks.
         game.http.live = true;
         game.sources.mode = plugin_sources::Mode::Live;

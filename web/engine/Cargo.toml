@@ -35,7 +35,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 serde = "1"
 serde_yaml_ng = "0.10"
 thiserror = "2"
-# URLs in http effects, parsed as on the desktop (src/http.rs).
+# URLs in http effects, parsed as on the desktop (crates/gay-http).
 url = "2"
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "webgpu", "webgl"] }
 # wgpu's naga, with the GLSL front end and the WGSL back end for
@@ -48,6 +48,8 @@ web-sys = { version = "0.3", features = ["HtmlCanvasElement", "console"] }
 js-sys = "0.3"
 gay-particles = { path = "../../crates/gay-particles" }
 gay-formats = { path = "../../crates/gay-formats", features = ["media", "archive"] }
+# The http effect's checks and answers, as on the desktop (crates/gay-http).
+gay-http = { path = "../../crates/gay-http", features = ["images"] }
 gay-render = { path = "../../crates/gay-render" }
 gay-ys-host = { path = "../../crates/gay-ys-host" }
 # Without ysc's json-order (serde_json's preserve_order), as on the desktop:
