@@ -21,29 +21,18 @@ gay-ys-front = { path = "../../crates/gay-ys-front" }
 echo-source = ["gay-ys-host/echo"]
 
 [dependencies]
-ab_glyph = "0.2"
-ttf-parser = "0.25"
-anyhow = "1"
-bytemuck = { version = "1", features = ["derive"] }
-font8x8 = "0.3"
+# Not used directly here; pins image's features to the desktop's (Cargo unifies features across the module).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-# crates/gay-formats/src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
-serde = "1"
-serde_yaml_ng = "0.10"
 thiserror = "2"
-# URLs in http effects, parsed as on the desktop (crates/gay-http).
+# Not used directly here; pins url's features to the desktop's (Cargo unifies features across the module).
 url = "2"
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "webgpu", "webgl"] }
-# wgpu's naga, with the GLSL front end and the WGSL back end for
-# defshader-glsl (crates/gay-render/src/shader_glsl.rs).
-naga = { version = "30", features = ["glsl-in", "wgsl-out"] }
 # Pinned: scripts/build-web.sh installs the wasm-bindgen CLI of this version.
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["HtmlCanvasElement", "console"] }
 js-sys = "0.3"
-gay-particles = { path = "../../crates/gay-particles" }
 gay-formats = { path = "../../crates/gay-formats", features = ["media", "archive"] }
 # The http effect's checks and answers, as on the desktop (crates/gay-http).
 gay-http = { path = "../../crates/gay-http", features = ["images"] }
@@ -57,14 +46,11 @@ gay-ys-host = { path = "../../crates/gay-ys-host" }
 # particles and the YAML writer would then see maps in another order than
 # the desktop's (web/packed.test.mjs catches it).
 gay-ys = { path = "../../crates/gay-ys", default-features = false }
-# Archives the studio opens (crates/gay-formats/src/load_archive.rs), with the desktop's features.
+# zip, tar and flate2 are not used directly here; they pin each crate's features
+# to the desktop's (Cargo unifies features across the module).
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
-# Asset packs (crates/gay-formats/src/package.rs): their files' hash, and its signatures' code.
-sha2 = "0.10"
-base64 = "0.22"
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
 # The page's allocator: much faster than Rust's default wasm one (dlmalloc).
 talc = "5.2"
 
