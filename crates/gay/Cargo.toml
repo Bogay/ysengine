@@ -18,7 +18,7 @@ anyhow = "1"
 thiserror = "2"
 # The system clipboard: the copy effect and input.paste (src/desktop/clipboard.rs).
 arboard = { version = "3", optional = true, default-features = false }
-# Native save and open dialogs for fs save-as, open-file and offer (src/desktop/dialogs.rs, the
+# Native save and open dialogs for fs save-as, open-file and offer (src/desktop/file_dialogs.rs, the
 # `dialogs` feature): through the xdg desktop portal on Linux (no GTK), the system's own elsewhere.
 rfd = { version = "0.18", optional = true, default-features = false, features = ["xdg-portal"] }
 # Player accounts: login tokens (JWTs) signed with HS256 or Ed25519 (crates/gay-formats/src/auth.rs,
@@ -95,13 +95,13 @@ keyring-core = { version = "1.1", optional = true }
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
 # Pure Rust over D-Bus: no libdbus to install.
 zbus-secret-service-keyring-store = { version = "1.0.1", optional = true, features = ["crypto-rust"] }
-# The notify effect (src/desktop/notify/linux.rs): the freedesktop notification
+# The notify effect (src/desktop/notify_os/linux.rs): the freedesktop notification
 # service, over the same D-Bus crate the keychain uses.
 zbus = { version = "5.13", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1.0.3", optional = true, features = ["keychain"] }
-# The notify effect (src/desktop/notify/mac.rs): UNUserNotificationCenter, for a game
+# The notify effect (src/desktop/notify_os/mac.rs): UNUserNotificationCenter, for a game
 # started from its .app bundle (`gay bundle` makes one).
 objc2 = { version = "0.6", optional = true }
 block2 = { version = "0.6", optional = true }
@@ -110,7 +110,7 @@ objc2-user-notifications = { version = "0.3", optional = true, default-features 
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1.1", optional = true, default-features = false }
-# The notify effect (src/desktop/notify/win.rs): toasts, and scheduled toasts
+# The notify effect (src/desktop/notify_os/win.rs): toasts, and scheduled toasts
 # that the system shows after the game has closed.
 windows = { version = "0.62", optional = true, features = ["Data_Xml_Dom", "Foundation", "Foundation_Collections", "UI_Notifications", "Win32_Foundation", "Win32_System_Registry"] }
 
@@ -137,7 +137,7 @@ dialogs = ["dep:rfd"]
 # The secret effect's keys in the OS keychain (src/data/secrets.rs, #535); without
 # it secrets stay in a plain owner-only file.
 keychain = ["dep:keyring-core", "dep:zbus-secret-service-keyring-store", "dep:apple-native-keyring-store", "dep:windows-native-keyring-store"]
-# The notify effect's system notifications (src/desktop/notify/); without it they
+# The notify effect's system notifications (src/desktop/notify_os/); without it they
 # are off and `ask` answers allowed: false.
 notify = ["dep:zbus", "dep:windows", "dep:objc2", "dep:block2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
 # `echo`, a source for tests (#490, src/packages/plugin_sources.rs): echo, fail, count.

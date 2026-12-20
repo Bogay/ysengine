@@ -84,7 +84,7 @@ impl Game {
         rest
     }
 
-    /// Take the `notify` effects among fx (src/desktop/notify/); returns the rest.
+    /// Take the `notify` effects among fx (src/notify.rs); returns the rest.
     /// Online games drop them: every machine runs every player's update.
     pub(super) fn take_notify(&mut self, fx: Vec<Value>) -> Vec<Value> {
         if self.net.is_null() {
@@ -259,7 +259,7 @@ impl Game {
                     continue;
                 }
                 match self.files.dialog_job(&r, canvases) {
-                    Ok(job) => self.dialogs.start(id, job),
+                    Ok(job) => self.dialogs.start(id, job, &*self.platform),
                     Err(e) => {
                         failed.insert(id, json!({ "error": e }));
                     }

@@ -20,7 +20,7 @@
 //!   gay licenses [--self | --web] [--yaml]   (src/packages/licenses.rs)
 //!   gay sbom <game-dir>|--engine [--web]     (src/packages/sbom.rs)
 //!   gay host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
-//!   gay notify-daemon <app-id> [--login]   (Linux: a game's notifications after it closed; src/desktop/notify/later.rs)
+//!   gay notify-daemon <app-id> [--login]   (Linux: a game's notifications after it closed; src/desktop/notify_os/later.rs)
 
 
 mod render;
@@ -41,7 +41,7 @@ mod data;
 pub(crate) use data::{fs_check, files, save, secrets, cache, yaml_fns};
 mod desktop;
 #[allow(unused_imports)]
-pub(crate) use desktop::{window_looks, windowfx, desk, dialogs, clipboard, opener, screen_keyboard, gamepad, notify, keys, audio, crash, platform};
+pub(crate) use desktop::{window_looks, windowfx, desk, file_dialogs, clipboard, opener, screen_keyboard, gamepad, notify_os, keys, audio, crash, platform, os};
 mod tools;
 #[allow(unused_imports)]
 pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, profiler, memprof, script};
@@ -50,6 +50,7 @@ pub(crate) use gay_ys_host::frames;
 pub(crate) use gay_formats::{load, load_media, load_archive, version, wire, auth, relay, netcode, slots, pack_exports, plugin_manifest, package, config_keys, sources, save_slot, yaml_out, audio_rules};
 mod app;
 mod capabilities;
+mod dialogs;
 mod game;
 mod host;
 mod host_answers;
@@ -58,6 +59,7 @@ mod host_saves;
 mod http;
 mod input;
 mod launch;
+mod notify;
 mod window_link;
 mod sandbox;
 use gay_physics as physics;
@@ -97,7 +99,7 @@ fn main() -> Result<()> {
     let _ = http::PACK_CHECK.set(runtime_packs::check);
     let _ = http::GAME_PACK.set(runtime_packs::keep_game);
     let _ = http::GAME_KEPT.set(runtime_packs::kept_answer);
-    let _ = http::PICKED.set(dialogs::picked);
+    let _ = http::PICKED.set(file_dialogs::picked);
     // Every command that compiles the prelude (load, lint, LSP, doc) skips it.
     game::register_precompiled_prelude();
     // A script's arguments are its own: nothing here reads them.
@@ -155,7 +157,7 @@ fn main() -> Result<()> {
         return sbom::run(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("notify-daemon") {
-        return notify::daemon(cli_args().skip(2));
+        return notify_os::daemon(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("bench") {
         return bench::run(cli_args().skip(2));

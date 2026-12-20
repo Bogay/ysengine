@@ -54,10 +54,11 @@ impl Game {
     }
 
     /// Open the editor game in `dir` for `gay edit <root>`: its `fs`
-    /// effects work in `root` (writable), and init sees env.edit.
+    /// effects work in `root` (writable), and init sees env.edit. On
+    /// `platform`: the shell's own, for its dialogs.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn open_edit(dir: &Path, root: &Path, seed: u64, saves: Saves) -> Result<Game> {
-        let mut game = Game::new(Box::new(crate::platform::Native), dir, seed, saves, Value::Null)?;
+    pub fn open_edit(platform: Box<dyn Platform>, dir: &Path, root: &Path, seed: u64, saves: Saves) -> Result<Game> {
+        let mut game = Game::new(platform, dir, seed, saves, Value::Null)?;
         // The editor game has no player folder of its own: user:// paths fail.
         game.files = crate::files::Files::new(root, crate::files::Access::Write);
         game.files.editing = true;
@@ -77,6 +78,7 @@ impl Game {
         let ys = Ys::open()?;
         let mut http = crate::http::Http::default();
         http.transport = platform.http_transport();
+        let notifier = platform.notifier();
         let game = Game {
             ys,
             platform,
@@ -149,7 +151,7 @@ impl Game {
             load_requests: Vec::new(),
             http,
             sources: crate::plugin_sources::Sources::new(if mode() == "shot" { crate::plugin_sources::Mode::Off } else { crate::plugin_sources::Mode::Quiet }),
-            notify: crate::notify::Notify::new(if mode() == "shot" { crate::notify::Mode::Off } else { crate::notify::Mode::Quiet }),
+            notify: crate::notify::Notify::new(if mode() == "shot" { crate::notify::Mode::Off } else { crate::notify::Mode::Quiet }, notifier),
             fs_events: Map::new(),
             assets_written: Vec::new(),
             dialogs: Default::default(),

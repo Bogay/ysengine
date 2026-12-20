@@ -29,27 +29,14 @@
 //! online games drop the effect, since every machine runs every player's
 //! update.
 //!
-//! On the desktop one thread shows them and keeps the waiting ones, started
-//! the first time the game notifies. Linux talks to the freedesktop
-//! notification service over D-Bus ([`linux`]) and keeps `in` in a file that
-//! a small daemon of the same program reads ([`later`]), Windows shows toasts and
-//! keeps `in` itself ([`win`]), and macOS uses the notification center from
-//! a game's `.app`, or `osascript` outside one ([`mac`]); other systems
-//! answer `allowed: false`.
+//! This file is the core's half: the checks and the queue of one game. The
+//! platform shows them ([`crate::platform::Platform::notifier`]): on the
+//! desktop, src/desktop/notify_os/ (D-Bus on Linux, toasts on Windows, the
+//! notification center on macOS); a platform with none answers
+//! `allowed: false`.
 
 use serde_json::{Value, json};
-use std::collections::HashMap;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
-
-#[cfg(all(feature = "notify", any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
-mod linux;
-#[cfg(all(feature = "notify", any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
-mod later;
-#[cfg(all(feature = "notify", windows))]
-mod win;
-#[cfg(all(feature = "notify", target_os = "macos"))]
-mod mac;
 
 /// The longest `in`: a year and a day, in seconds.
 pub const MAX_IN: f64 = 366.0 * 24.0 * 3600.0;
@@ -121,7 +108,7 @@ pub fn from_id(id: &str) -> Option<String> {
     valid_app_id(&a).then_some(a)
 }
 
-fn valid_app_id(s: &str) -> bool {
+pub(crate) fn valid_app_id(s: &str) -> bool {
     s.len() <= MAX_APP_ID
         && s.contains('.')
         && s.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
@@ -234,60 +221,14 @@ pub struct Status {
 impl Status {
     pub const NONE: Status = Status { allowed: false, schedule: "none" };
 
-    fn answer(self) -> Value {
+    pub fn answer(self) -> Value {
         json!({"allowed": self.allowed, "schedule": self.schedule})
     }
 }
 
-/// A system's notifications. Its methods run on the notify thread.
-pub trait Backend: Send {
-    /// What it allows. May ask the player (the first time, on some systems).
-    fn status(&mut self, app: &App) -> Status;
-    /// Show `note` now, replacing one shown or scheduled with its id.
-    fn show(&mut self, note: &Note) -> Result<(), String>;
-    /// Have the system show `note` after `secs`, even if the game has closed
-    /// by then, replacing one shown or scheduled with its id: None where the
-    /// system can't, and the notify thread waits instead.
-    fn schedule(&mut self, note: &Note, secs: f64) -> Option<Result<(), String>> {
-        let _ = (note, secs);
-        None
-    }
-    /// Take back the one shown or scheduled with this id (or all, for
-    /// None), where the system lets a program do that.
-    fn close(&mut self, id: Option<&str>, app: &App);
-    /// Let ones the system keeps show from the next login after a restart
-    /// (where that takes the engine's doing), or stop that.
-    fn login(&mut self, on: bool, app: &App) {
-        let _ = (on, app);
-    }
-}
-
-/// The backend for this system, if it has one.
-fn backend() -> Option<Box<dyn Backend>> {
-    #[cfg(all(feature = "notify", any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
-    return Some(Box::new(linux::DBus::default()));
-    #[cfg(all(feature = "notify", windows))]
-    return Some(Box::new(win::Toasts::default()));
-    #[cfg(all(feature = "notify", target_os = "macos"))]
-    return Some(Box::new(mac::Notes::default()));
-    #[allow(unreachable_code)]
-    None
-}
-
-/// `gay notify-daemon <app-id>`: on Linux and the BSDs, the process that
-/// shows a game's notifications after it has closed ([`later`]). The game
-/// starts it; nothing else needs to.
-pub fn daemon(args: impl Iterator<Item = String>) -> anyhow::Result<()> {
-    #[cfg(all(feature = "notify", any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
-    return later::daemon(args);
-    #[allow(unreachable_code)]
-    {
-        let _ = args;
-        anyhow::bail!("notify-daemon is for Linux and the BSDs, built with the notify feature")
-    }
-}
-
-enum Cmd {
+/// What the core asks of the platform's notifications.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Cmd {
     Show(Note, f64),
     Cancel(Option<String>, App),
     /// Ask, for the answer numbered this ([`Notify::asking`]).
@@ -295,75 +236,32 @@ enum Cmd {
     Login(bool, App),
 }
 
-/// The notify thread: shows notifications and keeps the waiting ones until
-/// their time (by the wall clock's seconds, checked at least every
-/// [`WAKE_EVERY`] so a sleeping computer catches up when it wakes).
-fn worker(mut b: Box<dyn Backend>, rx: Receiver<Cmd>, answers: Sender<(u64, Value)>) {
-    const WAKE_EVERY: Duration = Duration::from_secs(30);
-    let mut waiting: HashMap<String, (Note, std::time::SystemTime)> = HashMap::new();
-    loop {
-        let now = std::time::SystemTime::now();
-        let due: Vec<String> = waiting.iter().filter(|(_, (_, at))| *at <= now).map(|(id, _)| id.clone()).collect();
-        for id in due {
-            if let Some((n, _)) = waiting.remove(&id)
-                && let Err(e) = b.show(&n)
-            {
-                eprintln!("[notify] {e}");
-            }
-        }
-        let next = waiting.values().map(|(_, at)| at.duration_since(now).unwrap_or_default()).min();
-        let wait = next.map_or(WAKE_EVERY, |d| d.min(WAKE_EVERY));
-        match rx.recv_timeout(wait) {
-            Ok(Cmd::Show(n, secs)) if secs <= 0.0 => {
-                waiting.remove(&n.id);
-                if let Err(e) = b.show(&n) {
-                    eprintln!("[notify] {e}");
-                }
-            }
-            Ok(Cmd::Show(n, secs)) => {
-                waiting.remove(&n.id);
-                match b.schedule(&n, secs) {
-                    Some(Ok(())) => continue,
-                    // The system wouldn't keep it: wait here instead, so it
-                    // still shows while the game runs.
-                    Some(Err(e)) => eprintln!("[notify] {e}: it waits while the game runs"),
-                    None => {}
-                }
-                if waiting.len() >= MAX_WAITING {
-                    eprintln!("[notify] {} already wait: {} refused", MAX_WAITING, n.id);
-                } else {
-                    let at = std::time::SystemTime::now() + Duration::from_secs_f64(secs);
-                    waiting.insert(n.id.clone(), (n, at));
-                }
-            }
-            Ok(Cmd::Cancel(id, app)) => {
-                match &id {
-                    Some(id) => {
-                        waiting.remove(id);
-                    }
-                    None => waiting.clear(),
-                }
-                b.close(id.as_deref(), &app);
-            }
-            Ok(Cmd::Ask(app, n)) => {
-                let _ = answers.send((n, b.status(&app).answer()));
-            }
-            Ok(Cmd::Login(on, app)) => b.login(on, &app),
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
-        }
-    }
+/// Why a [`Notifier`] took no command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gone {
+    /// This system has no notifications the engine can show.
+    None,
+    /// The platform's notifications stopped.
+    Stopped,
+}
+
+/// The platform's notifications, as one game sees them (given out by
+/// [`crate::platform::Platform::notifier`]): commands go in, `ask`'s
+/// answers come back, numbered as the [`Cmd::Ask`] was. The desktop's runs
+/// a thread, started on the first command.
+pub trait Notifier: Send {
+    fn send(&mut self, cmd: Cmd) -> Result<(), Gone>;
+    /// The answers that came since the last call.
+    fn answers(&mut self) -> Vec<(u64, Value)>;
 }
 
 /// A game's notifications: takes its `notify` effects and answers `ask` in
 /// input.notify.
 pub struct Notify {
     pub mode: Mode,
-    /// The notify thread, started on first use; None once it failed or
-    /// there is no backend.
-    to: Option<Sender<Cmd>>,
-    from: Option<Receiver<(u64, Value)>>,
-    started: bool,
+    /// The platform's notifications; None once they stopped, or where
+    /// the platform has none.
+    to: Option<Box<dyn Notifier>>,
     /// `ask`s sent to the thread and not answered yet.
     asked: usize,
     /// The answer for the next input.
@@ -377,13 +275,12 @@ pub struct Notify {
     /// sets the mode): carried out once it is, dropped at the next update if
     /// it never does ([`Notify::settle`]).
     pending: Vec<(Op, App)>,
-    /// Makes the thread's backend: [`backend`], or a fake in tests.
-    make: fn() -> Option<Box<dyn Backend>>,
 }
 
 impl Notify {
-    pub fn new(mode: Mode) -> Notify {
-        Notify { mode, to: None, from: None, started: false, asked: 0, ready: None, asked_at: None, asking: 0, pending: Vec::new(), make: backend }
+    /// Notifications that go to `to`, the platform's (None: it has none).
+    pub fn new(mode: Mode, to: Option<Box<dyn Notifier>>) -> Notify {
+        Notify { mode, to, asked: 0, ready: None, asked_at: None, asking: 0, pending: Vec::new() }
     }
 
     /// A restart (or time travel): forget the answer not delivered yet and
@@ -418,21 +315,6 @@ impl Notify {
         self.reset();
     }
 
-    fn thread(&mut self) -> Option<&Sender<Cmd>> {
-        if !self.started {
-            self.started = true;
-            if let Some(b) = (self.make)() {
-                let (to, rx) = channel();
-                let (tx, from) = channel();
-                if std::thread::Builder::new().name("notify".into()).spawn(move || worker(b, rx, tx)).is_ok() {
-                    self.to = Some(to);
-                    self.from = Some(from);
-                }
-            }
-        }
-        self.to.as_ref()
-    }
-
     /// Take the `notify` effects among fx; returns the rest.
     pub fn take(&mut self, fx: Vec<Value>, app: &str, app_id: &str) -> Vec<Value> {
         let (asks, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(is_effect);
@@ -465,13 +347,9 @@ impl Notify {
             return;
         }
         let asking = self.asking;
-        let Some(to) = self.thread() else {
-            match a {
-                Op::Ask => self.ready = Some(Status::NONE.answer()),
-                Op::Show { note, .. } => eprintln!("[notify] notifications aren't supported here yet: {} not shown", note.id),
-                Op::Cancel { .. } | Op::Login { .. } => {}
-            }
-            return;
+        let shown = match &a {
+            Op::Show { note, .. } => Some(note.id.clone()),
+            _ => None,
         };
         let cmd = match a {
             Op::Show { note, in_secs } => Cmd::Show(note, in_secs),
@@ -480,8 +358,16 @@ impl Notify {
             Op::Login { on } => Cmd::Login(on, app),
         };
         let is_ask = matches!(cmd, Cmd::Ask(..));
-        if to.send(cmd).is_err() {
-            eprintln!("[notify] the notify thread stopped");
+        let sent = match &mut self.to {
+            Some(to) => to.send(cmd),
+            None => Err(Gone::None),
+        };
+        if let Err(gone) = sent {
+            match (gone, shown) {
+                (Gone::Stopped, _) => eprintln!("[notify] the notify thread stopped"),
+                (Gone::None, Some(id)) => eprintln!("[notify] notifications aren't supported here yet: {id} not shown"),
+                (Gone::None, None) => {}
+            }
             self.to = None;
             if is_ask {
                 self.ready = Some(Status::NONE.answer());
@@ -500,8 +386,8 @@ impl Notify {
                 self.carry_out(a, app);
             }
         }
-        if let Some(rx) = &self.from {
-            while let Ok((n, v)) = rx.try_recv() {
+        if let Some(to) = &mut self.to {
+            for (n, v) in to.answers() {
                 if n == self.asking {
                     self.asked = self.asked.saturating_sub(1);
                     self.ready = Some(v);
@@ -600,21 +486,21 @@ mod tests {
 
     #[test]
     fn shot_answers_ask_at_once_and_quiet_leaves_it_to_the_input() {
-        let mut n = Notify::new(Mode::Off);
+        let mut n = Notify::new(Mode::Off, None);
         let rest = n.take(vec![json!({"notify": "ask"}), json!({"log": "x"})], "G", "g.g");
         assert_eq!(rest, vec![json!({"log": "x"})]);
         let mut input = json!({});
         n.answer(&mut input);
         assert_eq!(input["notify"], json!({"allowed": false, "schedule": "none", "off": true}));
 
-        let mut q = Notify::new(Mode::Quiet);
+        let mut q = Notify::new(Mode::Quiet, None);
         q.take(vec![json!({"notify": "ask"})], "G", "g.g");
         assert!(!q.waiting());
     }
 
     #[test]
     fn a_recorded_answer_wins() {
-        let mut n = Notify::new(Mode::Off);
+        let mut n = Notify::new(Mode::Off, None);
         n.take(vec![json!({"notify": "ask"})], "G", "g.g");
         let mut input = json!({"notify": {"allowed": true, "schedule": "system"}});
         n.answer(&mut input);
@@ -622,92 +508,39 @@ mod tests {
         assert!(!n.waiting());
     }
 
-    /// A backend that remembers what it showed.
-    struct Fake(Sender<String>);
-    impl Backend for Fake {
-        fn status(&mut self, _: &App) -> Status {
-            Status { allowed: true, schedule: "running" }
-        }
-        fn show(&mut self, n: &Note) -> Result<(), String> {
-            let _ = self.0.send(format!("show {}", n.id));
-            Ok(())
-        }
-        fn close(&mut self, id: Option<&str>, _: &App) {
-            let _ = self.0.send(format!("close {}", id.unwrap_or("all")));
-        }
+    /// The platform's notifications, answering every `ask` with "allowed,
+    /// while the game runs" on the next look; what it was sent goes in `sent`.
+    struct Fake {
+        answers: Vec<(u64, Value)>,
+        sent: Sent,
     }
-
-    /// A backend whose system keeps the time for `in` of a second or more,
-    /// and refuses ids that start with `bad`.
-    struct Keeps(Sender<String>);
-    impl Backend for Keeps {
-        fn status(&mut self, _: &App) -> Status {
-            Status { allowed: true, schedule: "system" }
-        }
-        fn show(&mut self, n: &Note) -> Result<(), String> {
-            let _ = self.0.send(format!("show {}", n.id));
-            Ok(())
-        }
-        fn schedule(&mut self, n: &Note, secs: f64) -> Option<Result<(), String>> {
-            if secs < 1.0 {
-                return None;
+    impl Notifier for Fake {
+        fn send(&mut self, cmd: Cmd) -> Result<(), Gone> {
+            if let Cmd::Ask(_, n) = &cmd {
+                self.answers.push((*n, json!({"allowed": true, "schedule": "running"})));
             }
-            let _ = self.0.send(format!("schedule {}", n.id));
-            Some(if n.id.starts_with("bad") { Err("refused".into()) } else { Ok(()) })
+            self.sent.lock().unwrap().push(cmd);
+            Ok(())
         }
-        fn close(&mut self, _: Option<&str>, _: &App) {}
+        fn answers(&mut self) -> Vec<(u64, Value)> {
+            std::mem::take(&mut self.answers)
+        }
     }
 
-    #[test]
-    fn the_system_keeps_what_it_can_and_the_thread_the_rest() {
-        let (seen_tx, seen) = channel();
-        let (to, rx) = channel();
-        std::thread::spawn(move || worker(Box::new(Keeps(seen_tx)), rx, channel().0));
-        let note = |id: &str| Note { id: id.into(), title: "t".into(), body: String::new(), app: App { name: "G".into(), id: "g.g".into() } };
-        let wait = Duration::from_secs(5);
-        to.send(Cmd::Show(note("kept"), 3600.0)).unwrap();
-        assert_eq!(seen.recv_timeout(wait).unwrap(), "schedule kept");
-        to.send(Cmd::Show(note("soon"), 0.05)).unwrap();
-        assert_eq!(seen.recv_timeout(wait).unwrap(), "show soon", "a short one waits in the thread");
-        to.send(Cmd::Show(note("bad"), 1.1)).unwrap();
-        assert_eq!(seen.recv_timeout(wait).unwrap(), "schedule bad");
-        assert_eq!(seen.recv_timeout(wait).unwrap(), "show bad", "one the system refused still shows while the game runs");
-        assert!(seen.recv_timeout(Duration::from_millis(300)).is_err(), "the kept one is the system's");
+    type Sent = std::sync::Arc<std::sync::Mutex<Vec<Cmd>>>;
+
+    /// A Notify that sends to [`Fake`], and what it sent.
+    fn live_sent() -> (Notify, Sent) {
+        let sent = Sent::default();
+        (Notify::new(Mode::Quiet, Some(Box::new(Fake { answers: Vec::new(), sent: sent.clone() }))), sent)
     }
 
-    #[test]
-    fn the_thread_shows_waits_and_cancels() {
-        let (seen_tx, seen) = channel();
-        let (to, rx) = channel();
-        let (tx, from) = channel();
-        std::thread::spawn(move || worker(Box::new(Fake(seen_tx)), rx, tx));
-        let note = |id: &str| Note { id: id.into(), title: "t".into(), body: String::new(), app: App { name: "G".into(), id: "g.g".into() } };
-        let wait = Duration::from_secs(5);
-        to.send(Cmd::Show(note("now"), 0.0)).unwrap();
-        assert_eq!(seen.recv_timeout(wait).unwrap(), "show now");
-        to.send(Cmd::Show(note("later"), 0.05)).unwrap();
-        to.send(Cmd::Show(note("never"), 0.2)).unwrap();
-        to.send(Cmd::Cancel(Some("never".into()), App { name: "G".into(), id: "g.g".into() })).unwrap();
-        assert_eq!(seen.recv_timeout(wait).unwrap(), "close never");
-        assert_eq!(seen.recv_timeout(wait).unwrap(), "show later");
-        assert!(seen.recv_timeout(Duration::from_millis(400)).is_err(), "a cancelled one was shown");
-        to.send(Cmd::Ask(App { name: "G".into(), id: "g.g".into() }, 7)).unwrap();
-        assert_eq!(from.recv_timeout(wait).unwrap(), (7, json!({"allowed": true, "schedule": "running"})));
-    }
-
-    /// A Notify whose thread runs [`Fake`] (what it shows goes nowhere).
     fn live() -> Notify {
-        let mut n = Notify::new(Mode::Quiet);
-        n.make = || Some(Box::new(Fake(channel().0)));
-        n
+        live_sent().0
     }
 
-    /// Answers the next input gets, waiting up to a few seconds for one.
+    /// The answer the next input gets.
     fn next_answer(n: &mut Notify) -> Option<Value> {
-        let until = Instant::now() + Duration::from_secs(5);
-        while !n.waiting() && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(5));
-        }
         let mut input = json!({});
         n.answer(&mut input);
         input.get("notify").cloned()
@@ -735,7 +568,6 @@ mod tests {
         n.mode = Mode::Live;
         n.take(vec![json!({"notify": "ask"})], "G", "g.g");
         n.reset();
-        std::thread::sleep(Duration::from_millis(200));
         assert!(!n.waiting(), "the restarted game never asked");
         n.take(vec![json!({"notify": "ask"})], "G", "g.g");
         assert!(next_answer(&mut n).is_some());
@@ -743,11 +575,25 @@ mod tests {
 
     #[test]
     fn a_shot_on_a_recording_leaves_ask_to_the_recording() {
-        let mut n = Notify::new(Mode::Off);
+        let mut n = Notify::new(Mode::Off, None);
         n.take(vec![json!({"notify": "ask"})], "G", "g.g"); // init's ask, answered off
         n.replaying();
         assert!(!n.waiting());
         n.take(vec![json!({"notify": "ask"})], "G", "g.g");
         assert!(!n.waiting());
+    }
+
+    #[test]
+    fn a_live_run_sends_to_the_platform_and_one_without_notifications_answers_none() {
+        let (mut n, sent) = live_sent();
+        n.mode = Mode::Live;
+        n.take(vec![json!({"notify": "show", "id": "crops", "body": "Ready", "in": 60}), json!({"notify": "cancel"})], "Farm", "dev.example.farm");
+        let app = App { name: "Farm".into(), id: "dev.example.farm".into() };
+        let note = Note { id: "crops".into(), title: String::new(), body: "Ready".into(), app: app.clone() };
+        assert_eq!(*sent.lock().unwrap(), vec![Cmd::Show(note, 60.0), Cmd::Cancel(None, app)]);
+
+        let mut none = Notify::new(Mode::Live, None);
+        none.take(vec![json!({"notify": "show", "body": "x"}), json!({"notify": "ask"})], "G", "g.g");
+        assert_eq!(next_answer(&mut none), Some(json!({"allowed": false, "schedule": "none"})));
     }
 }

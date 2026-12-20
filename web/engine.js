@@ -1386,7 +1386,7 @@ export class Game {
     this.sourceSet.take(JSON.stringify(fx), JSON.stringify(this.config ?? null));
   }
 
-  /** The `notify` effect (web/notify.js; crates/gay/src/desktop/notify/ on the desktop): the
+  /** The `notify` effect (web/notify.js; crates/gay/src/notify.rs on the desktop): the
    *  Notification API, `ask` answered in a later input's `notify`. Online
    *  games drop it and hosted games print it, as on the desktop. */
   notifyEffect(fx) {

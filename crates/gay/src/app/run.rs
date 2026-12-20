@@ -57,8 +57,9 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     };
     let start_saves = saves.slots.clone();
     let mut game = match &edit_root {
-        Some(root) => Game::open_edit(&args.dir, root, seed, saves)?,
-        None => Game::open_net(&args.dir, seed, saves, net_env)?,
+        // The desktop's own platform: notifications and file dialogs.
+        Some(root) => Game::open_edit(Box::new(os::Desktop), &args.dir, root, seed, saves)?,
+        None => Game::open_on(Box::new(os::Desktop), &args.dir, seed, saves, net_env, Value::Null)?,
     };
     if let Some(r) = &recording {
         r.check_scenes(&game);

@@ -228,7 +228,7 @@ check('shipped bytes', [...(await shipped.readBytes(['b.bin']))], [0xff, 0, 1]);
 a = await shipped.answer([{ fs: 'read', id: 'g', path: 'gone.txt' }]);
 check('shipped missing', /gone\.txt: 404/.test(a.g.error), true);
 
-// save-as, offer and open-file (crates/gay/src/desktop/dialogs.rs on the desktop), with a fake page.
+// save-as, offer and open-file (crates/gay/src/dialogs.rs on the desktop), with a fake page.
 {
   const m = await loadEngine();
   const saved = [];
