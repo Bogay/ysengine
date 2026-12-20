@@ -1,4 +1,4 @@
-//! The prelude for a build script: `crates/gay/src/prelude/*.ys` (in file-name order)
+//! The prelude for a build script: `crates/gay-core/prelude/*.ys` (in file-name order)
 //! as one `prelude.ys` in OUT_DIR, which crates/gay-core/src/game/ embeds, and
 //! `prelude_docs.rs`: each module's file name, source and, with `guides`, its
 //! user guide (`docs/prelude/<name>.md`, if there is one) for `gay doc`.
@@ -26,10 +26,10 @@ pub fn write(root: &Path, guides: bool) {
 
 /// The prelude modules joined (each ending in a newline), and their paths in order.
 pub fn joined(root: &Path) -> (String, Vec<std::path::PathBuf>) {
-    let dir = root.join("crates/gay/src/prelude");
+    let dir = root.join("crates/gay-core/prelude");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files: Vec<_> = fs::read_dir(&dir)
-        .expect("reading crates/gay/src/prelude")
+        .expect("reading crates/gay-core/prelude")
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "ys"))
         .collect();
@@ -79,10 +79,10 @@ fn plugin_docs(root: &Path, guides: bool) {
 /// module with it (web/engine/src/profiling.rs preludePlace), as crates/gay-core/src/profiler.rs
 /// prelude_place does on the desktop.
 pub fn modules(root: &Path) {
-    let dir = root.join("crates/gay/src/prelude");
+    let dir = root.join("crates/gay-core/prelude");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files: Vec<_> = fs::read_dir(&dir)
-        .expect("reading crates/gay/src/prelude")
+        .expect("reading crates/gay-core/prelude")
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "ys"))
         .collect();

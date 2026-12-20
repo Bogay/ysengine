@@ -1,4 +1,4 @@
-# color (`crates/gay/src/prelude/50-color.ys`)
+# color (`crates/gay-core/prelude/50-color.ys`)
 
 Build, blend and convert colors. Every function accepts any color the engine
 draws: `"#rgb"`, `"#rgba"`, `"#rrggbb"`, `"#rrggbbaa"`, or one of the engine's

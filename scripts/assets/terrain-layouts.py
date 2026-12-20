@@ -6,7 +6,7 @@ the grass block of examples/games/maze/assets/tiles.png.
     scripts/assets/terrain-layouts.py template OUT.png LAYOUT   # an empty-art guide sheet, 16px tiles
     scripts/assets/terrain-layouts.py maze            # redraw the maze's grass block
 
-Masks use the bits of crates/gay/src/prelude/66-terrain.ys: n 1, ne 2, e 4, se 8, s 16,
+Masks use the bits of crates/gay-core/prelude/66-terrain.ys: n 1, ne 2, e 4, se 8, s 16,
 sw 32, w 64, nw 128. Needs Pillow.
 """
 import math

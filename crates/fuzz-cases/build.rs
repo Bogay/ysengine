@@ -4,10 +4,10 @@
 use std::{env, fs, path::Path};
 
 fn main() {
-    let dir = Path::new("../gay/src/prelude");
+    let dir = Path::new("../gay-core/prelude");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files: Vec<_> = fs::read_dir(dir)
-        .expect("reading crates/gay/src/prelude")
+        .expect("reading crates/gay-core/prelude")
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "ys"))
         .collect();

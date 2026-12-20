@@ -22,7 +22,7 @@ Milliseconds per tick, Linux x86_64 in a cloud container, libys 0.3.7:
 Before this change the engine sent the state into YS as a literal and read it back as
 JSON every tick. Parsing the literal costs about 20 µs per value, so 100 entities
 already overran a 60 Hz frame. Now the state stays in YS (`engine-current` in
-`crates/gay/src/driver.ys`) and only the input goes in, so the tick cost no longer depends on
+`crates/gay-core/src/driver.ys`) and only the input goes in, so the tick cost no longer depends on
 the size of the state.
 
 What is left:
@@ -188,7 +188,7 @@ dotimes [_ 1000]: clojure::math/sin(1)
 
 ## Load time
 
-On libys, loading the prelude (`crates/gay/src/prelude/*.ys`, about 260 KB of YS) took about 3 s on
+On libys, loading the prelude (`crates/gay-core/prelude/*.ys`, about 260 KB of YS) took about 3 s on
 the desktop and about 19 s in the browser, so until 0.3.0 the engine kept the compiled
 Clojure in a cache (`src/codecache.rs`, `web/codecache.js`, `gay prelude-clj`). ysc
 compiles the prelude in well under a second, so 0.3.0 removed the cache with libys.
@@ -517,7 +517,7 @@ saves `profile.json` (the report, with `runtime: "ysc (browser)"`; its `memory` 
 `flame.folded` and `trace.json`; `game.profileStart()` and `game.profileStop()` do the same from
 script (the desktop's code, [crates/gay-ys-host/src/profile.rs](../crates/gay-ys-host/src/profile.rs), in the engine module). As on the desktop, places in the prelude name their
 module (`prelude/30-input.ys`), and the timeline has a `tick N` slice around each update's calls
-(`advance N` online). A page whose `crates/gay/src/prelude/` changed after its engine module was built keeps
+(`advance N` online). A page whose `crates/gay-core/prelude/` changed after its engine module was built keeps
 `prelude:LINE`, since the module's list of prelude files no longer matches.
 
 ## What takes the memory

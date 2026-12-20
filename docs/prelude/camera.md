@@ -1,4 +1,4 @@
-# camera (`crates/gay/src/prelude/73-camera.ys`)
+# camera (`crates/gay-core/prelude/73-camera.ys`)
 
 A 2D camera that follows a target, waits inside a dead zone, keeps the view
 inside the level, shakes and snaps to whole pixels. It is the same camera map

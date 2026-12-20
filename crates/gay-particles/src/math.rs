@@ -50,7 +50,7 @@ pub fn noise(key: u64, x: f64) -> f64 {
 const BACK_C1: f64 = 1.70158;
 const BACK_C3: f64 = BACK_C1 + 1.0;
 
-/// The ease curves of crates/gay/src/prelude/15-ease.ys (and the timeline's `step`).
+/// The ease curves of crates/gay-core/prelude/15-ease.ys (and the timeline's `step`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ease {
     Linear,
@@ -190,7 +190,7 @@ impl Ease {
     }
 }
 
-/// A colour as the engine writes it (crates/gay/src/prelude/50-color.ys): `#rgb`,
+/// A colour as the engine writes it (crates/gay-core/prelude/50-color.ys): `#rgb`,
 /// `#rgba`, `#rrggbb`, `#rrggbbaa`, a name, or `[r g b a]` in 0..1. Gives
 /// sRGB `[r g b a]` in 0..1.
 pub fn color(v: &serde_json::Value) -> Option<[f64; 4]> {

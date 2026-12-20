@@ -472,7 +472,7 @@ fn plugin_manifests_and_settings() {
 }
 
 /// Scene files reach init as env.scenes, and a change while the game
-/// runs goes through scene-edited before update (src/driver.ys). A bad
+/// runs goes through scene-edited before update (crates/gay-core/src/driver.ys). A bad
 /// file pauses the game until it is fixed, and the fix still arrives.
 #[test]
 fn scene_files_and_live_edits() {
@@ -624,7 +624,7 @@ fn games_cannot_exit_the_engine() {
 /// are translated to WGSL, not run, so 90-shader.ys may name them.
 #[test]
 fn prelude_avoids_math_class() {
-    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("crates/gay/src/prelude");
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("crates/gay-core/prelude");
     for e in std::fs::read_dir(&dir).unwrap() {
         let path = e.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().to_string();
@@ -663,7 +663,7 @@ fn state_helpers_use_det_math() {
         "v-from-angle", "camera-follow", "cam3-orbit", "cam3-follow", "cam3-ray", "quat-axis-angle", "quat-from-euler",
         "quat-slerp", "quat-impl-slerp", "v-rotate", "poly-transform", "curve-at", "angle-to", "smooth-damp", "spring-step",
     ];
-    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("crates/gay/src/prelude");
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("crates/gay-core/prelude");
     let mut seen = Vec::new();
     for e in std::fs::read_dir(&dir).unwrap() {
         let path = e.unwrap().path();
@@ -698,10 +698,10 @@ fn state_helpers_use_det_math() {
     }
 }
 
-/// The prelude's own tests (src/prelude/tests).
+/// The prelude's own tests (crates/gay-core/prelude/tests).
 #[test]
 fn prelude_tests() {
-    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("crates/gay/src/prelude/tests");
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("crates/gay-core/prelude/tests");
     let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
     files.sort();
     let mut failures = Vec::new();

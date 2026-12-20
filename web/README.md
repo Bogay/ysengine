@@ -157,11 +157,11 @@ using it load.
 - `ysc.js` loads the ysc wasm module once per page; every game on it (the editor and
   each game it hosts) is its own instance, with its own names. `eval(source)` compiles
   and evaluates YS, and `call(name, ...args)` calls a function directly, which is what
-  the per-tick calls (`engine-start`, `engine-tick`, from `crates/gay/src/driver.ys`) use. The state
+  the per-tick calls (`engine-start`, `engine-tick`, from `crates/gay-core/src/driver.ys`) use. The state
   stays in the runtime between ticks, so only the input goes in and only the view and
   effects come out. `game.getState()` fetches the state.
 - `engine.js` follows `crates/gay-core/src/game/`: it loads `src/prelude.ys` (`serve.py` joins
-  `crates/gay/src/prelude/*.ys` into it) + `main.ys` + `crates/gay/src/driver.ys` into the runtime, then drives
+  `crates/gay-core/prelude/*.ys` into it) + `main.ys` + `crates/gay-core/src/driver.ys` into the runtime, then drives
   `init`, `update` and `view`. A tick that runs past 5 s stops with an error instead of
   freezing the tab. The rules it shares with the desktop come from `src/` in
   `web/engine` (`rules.rs`): the engine version and file formats, config `requires:`,

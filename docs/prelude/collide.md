@@ -1,4 +1,4 @@
-# collide (`crates/gay/src/prelude/20-collide.ys`)
+# collide (`crates/gay-core/prelude/20-collide.ys`)
 
 Overlap tests for points, rects and circles, as plain maps with string keys or
 as vectors:

@@ -433,7 +433,7 @@ fn divide(a: &Value, b: &Value) -> R<Value> {
 
 // ---------------------------------------------------------------- 4x4 matrices
 
-// The prelude's m4-mul and m4-compose (crates/gay/src/prelude/68-3d.ys) call these
+// The prelude's m4-mul and m4-compose (crates/gay-core/prelude/68-3d.ys) call these
 // (#550): posing a model part by part with them in YS
 // cost about 100 µs a part. They do the same arithmetic in the same order
 // as the YS definitions, so the results are the same to the bit: a cell of
@@ -1875,7 +1875,7 @@ pub fn install() {
         _ => err("parseInt takes a string"),
     });
 
-    // The prelude's m4-mul and m4-compose are these (crates/gay/src/prelude/68-3d.ys).
+    // The prelude's m4-mul and m4-compose are these (crates/gay-core/prelude/68-3d.ys).
     def_native("gay.m4/mul", m4_mul_native);
     def_native("gay.m4/compose", m4_compose_native);
 

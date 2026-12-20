@@ -1,4 +1,4 @@
-# tilemap (`crates/gay/src/prelude/65-tilemap.ys`, `crates/gay/src/prelude/67-path.ys`)
+# tilemap (`crates/gay-core/prelude/65-tilemap.ys`, `crates/gay-core/prelude/67-path.ys`)
 
 Tile grids: read them from text, look up and change cells, convert between
 world pixels and cells, collide a moving rect with solid tiles, and find

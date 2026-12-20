@@ -1,4 +1,4 @@
-# particle file (`crates/gay/src/prelude/56-particle-file.ys`)
+# particle file (`crates/gay-core/prelude/56-particle-file.ys`)
 
 Particle systems as files: `particles/<name>.yaml` in the game folder. A system
 is built like Unity's VFX Graph or Unreal's Niagara, without the node graph:

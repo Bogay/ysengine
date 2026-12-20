@@ -299,7 +299,7 @@ function playerLocales() {
   return [...(nav?.languages ?? (nav?.language ? [nav.language] : []))];
 }
 
-// {"locale": code-or-null}, from set-locale (crates/gay/src/prelude/76-lang.ys).
+// {"locale": code-or-null}, from set-locale (crates/gay-core/prelude/76-lang.ys).
 export function isLocaleEffect(fx) {
   const keys = Object.keys(fx ?? {});
   return keys.length === 1 && keys[0] === 'locale' && (fx.locale === null || typeof fx.locale === 'string');
@@ -1255,7 +1255,7 @@ export class Game {
     return r.error ? null : r.data;
   }
 
-  /** Call a driver function (see crates/gay/src/driver.ys) and take the view and fx. */
+  /** Call a driver function (see crates/gay-core/src/driver.ys) and take the view and fx. */
   async step(fn, args, what) {
     const t0 = performance.now();
     // On ysc with the wgpu renderer the view comes packed, and the renderer
@@ -2262,7 +2262,7 @@ export class Game {
 
   /** The prelude's modules ([[file, lines], ...]) when the engine module's
    *  list matches the prelude this page loaded, else null: a page served
-   *  from crates/gay/src/prelude/ after a module changed, with the wasm not built
+   *  from crates/gay-core/prelude/ after a module changed, with the wasm not built
    *  again, would name the wrong modules. */
   preludeModules() {
     if (this.preludeModulesFor !== this.prelude) {
@@ -2952,7 +2952,7 @@ export class Game {
       (s.rttMs != null ? `, rtt ${s.rttMs.toFixed(0)} ms` : '');
   }
 
-  /** The state hashed at `tick` (see engine-hash in crates/gay/src/driver.ys). */
+  /** The state hashed at `tick` (see engine-hash in crates/gay-core/src/driver.ys). */
   async hashedState(tick) {
     const r = await this.exclusive(() => this.ys.call('engine-hashed-state', tick));
     return r.error ? null : r.data;

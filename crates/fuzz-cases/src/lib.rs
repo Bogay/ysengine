@@ -446,7 +446,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
     let mut out = glob(&[&format!("fuzz/seeds/{}", kind.name())], &[]);
     out.extend(match kind {
         InputKind::Ys | InputKind::Eval | InputKind::Code => {
-            glob(&["examples/games/*/", "examples/games/*/src", "crates/gay/src/prelude", "editor/src", "src", "crates/gay-ys-front/tests"], &["ys"])
+            glob(&["examples/games/*/", "examples/games/*/src", "crates/gay-core/prelude", "editor/src", "src", "crates/gay-ys-front/tests"], &["ys"])
         }
         // The seed example (examples/seed.rs) compiles the YS seeds to Clojure for the reader.
         InputKind::Clojure | InputKind::Lsp => vec![],

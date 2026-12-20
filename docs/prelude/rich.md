@@ -1,6 +1,6 @@
 # rich: rich text with BBCode-style tags
 
-`crates/gay/src/prelude/77-rich.ys`. Coloured, bold and italic words, inline icons, the key
+`crates/gay-core/prelude/77-rich.ys`. Coloured, bold and italic words, inline icons, the key
 bound to an action and wavy or shaking letters, all in one string, for dialogue,
 tutorials and HUD text. `examples/games/dialogue` shows everything on this page.
 

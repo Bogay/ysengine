@@ -8,7 +8,7 @@ The engine has its own YS runtime, ysc: `crates/gay-ys-front` compiles YS to Clo
 port of YAMLScript 0.3.7's compiler) and `crates/gay-ys` runs it, in the engine's process on
 the desktop and, built to wasm, on the page in the browser. The engine loads
 `prelude + main.ys + driver` once (and again on hot reload). The state never leaves the
-runtime: `crates/gay/src/driver.ys` keeps it in an atom, `engine-current`. Each tick the engine calls
+runtime: `crates/gay-core/src/driver.ys` keeps it in an atom, `engine-current`. Each tick the engine calls
 the driver's `engine-tick` with the input and gets back the view and the effects, so a
 tick costs about the same whatever the size of the state.
 
