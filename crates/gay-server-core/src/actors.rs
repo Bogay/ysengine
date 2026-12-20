@@ -307,6 +307,51 @@ pub fn reply(v: &Json) -> Result<RoomReply, String> {
     Ok(r)
 }
 
+impl RoomReply {
+    /// The checked reply in a form a host in another language carries out
+    /// without reading YS's shapes again (the Worker's actor objects):
+    /// `{"state"? "send" [{"to" [ids]|"all"|"others" "text"|"replay"}]
+    /// "close" [{"socket" "code" n "reason"}] "alarm" "keep"|"clear"|ms
+    /// "log-reset" "log" [[at|null text]] "tell" [{"actor"? "key" "data"}]}`.
+    pub fn to_json(&self) -> Json {
+        let mut m = Map::new();
+        if let Some(s) = &self.state {
+            m.insert("state".into(), s.clone());
+        }
+        let send: Vec<Json> = self
+            .send
+            .iter()
+            .map(|s| {
+                let to = match &s.to {
+                    To::All => Json::from("all"),
+                    To::Others => Json::from("others"),
+                    To::Sockets(ids) => Json::from(ids.clone()),
+                };
+                match &s.what {
+                    What::Text(t) => serde_json::json!({"to": to, "text": t}),
+                    What::Replay(n) => serde_json::json!({"to": to, "replay": n}),
+                }
+            })
+            .collect();
+        m.insert("send".into(), Json::from(send));
+        let close: Vec<Json> = self.close.iter().map(|c| serde_json::json!({"socket": c.socket, "code": c.code.number(), "reason": c.reason})).collect();
+        m.insert("close".into(), Json::from(close));
+        m.insert(
+            "alarm".into(),
+            match self.alarm {
+                Alarm::Keep => Json::from("keep"),
+                Alarm::Clear => Json::from("clear"),
+                Alarm::In(ms) => Json::from(ms),
+            },
+        );
+        m.insert("log-reset".into(), Json::from(self.log_reset));
+        m.insert("log".into(), Json::from(self.log.iter().map(|e| serde_json::json!([e.at, e.text])).collect::<Vec<_>>()));
+        let tell: Vec<Json> = self.tell.iter().map(|t| serde_json::json!({"actor": t.actor, "key": t.key, "data": t.data})).collect();
+        m.insert("tell".into(), Json::from(tell));
+        Json::Object(m)
+    }
+}
+
 /// What the reducer sees of the actor's log.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct LogInfo {
@@ -369,6 +414,22 @@ impl Rate {
 
     fn byte_burst(l: &ActorLimits) -> f64 {
         (2 * l.message_bytes) as f64
+    }
+
+    /// As the Worker keeps it in a socket's attachment between frames.
+    pub fn to_json(&self) -> Json {
+        serde_json::json!([self.messages, self.bytes, self.at])
+    }
+
+    /// A Rate [`Rate::to_json`] made; a new one when `v` isn't one.
+    pub fn from_json(v: &Json, l: &ActorLimits, now: u64) -> Rate {
+        match v.as_array().map(Vec::as_slice) {
+            Some([m, b, at]) => match (m.as_f64(), b.as_f64(), at.as_u64()) {
+                (Some(messages), Some(bytes), Some(at)) => Rate { messages, bytes, at },
+                _ => Rate::new(l, now),
+            },
+            _ => Rate::new(l, now),
+        }
     }
 
     /// Take one frame of `len` bytes at `now` (ms); false when over a limit.
@@ -460,6 +521,11 @@ mod tests {
         assert_eq!(CloseCode::from_number(1006).to_json(), json!("abnormal"));
         assert_eq!(CloseCode::from_number(4001).to_json(), json!(4001));
         assert_eq!(CloseCode::from_number(1002), CloseCode::Other(1002));
+        let w = reply(&json!({"send": [{"to": "others", "text": "x"}, {"to": 2, "replay": 3}], "close": [{"socket": 1, "code": "policy"}], "alarm": null, "log": ["a", {"at": 4, "text": "b"}], "tell": [{"key": "k", "data": 1}]})).unwrap().to_json();
+        assert_eq!(
+            w,
+            json!({"send": [{"to": "others", "text": "x"}, {"to": [2], "replay": 3}], "close": [{"socket": 1, "code": 1008, "reason": ""}], "alarm": "clear", "log-reset": false, "log": [[null, "a"], [4, "b"]], "tell": [{"actor": null, "key": "k", "data": 1}]})
+        );
         assert_eq!(r.alarm, Alarm::In(30000));
         assert_eq!(r.log, vec![Entry { at: None, text: "note".into() }, Entry { at: Some(2), text: "x".into() }]);
         assert_eq!(r.tell, vec![Tell { actor: None, key: "lobby".into(), data: json!([1]) }]);
@@ -482,7 +548,9 @@ mod tests {
             "actors:\n  chat:\n    path: /c/:name\n    limits: {message-bytes: 64, messages-per-sec: 2, burst: 3}\n    messages:\n      say: {type: map, extra: false, keys: {type: string, text: {type: string, max: 10}}}\n",
         );
         let a = &cfg.actors[0].1;
-        let mut r = Rate::new(&a.limits, 0);
+        let r = Rate::new(&a.limits, 0);
+        // The Worker keeps a socket's rate as JSON between frames.
+        let mut r = Rate::from_json(&r.to_json(), &a.limits, 0);
         assert_eq!(check_frame(a, &mut r, 0, r#"{"type": "say", "text": "hi"}"#), Frame::Pass(Some(json!({"type": "say", "text": "hi"}))));
         assert!(matches!(check_frame(a, &mut r, 0, r#"{"type": "say", "text": "far too long"}"#), Frame::Refuse(e) if e.contains("text: wants at most 10")));
         assert!(matches!(check_frame(a, &mut r, 0, r#"{"type": "shout"}"#), Frame::Refuse(e) if e.contains("no message type")));

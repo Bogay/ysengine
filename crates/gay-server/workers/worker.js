@@ -14,6 +14,11 @@
 //   class below, bound as CHANNELS); each subscribed request holds a
 //   WebSocket to each of its channels' objects while it lasts
 //
+// - actors (app.yaml `actors`): a WebSocket upgrade at an actor's path goes
+//   to that actor's Durable Object (the Actor class below, bound as ACTORS),
+//   which keeps its sockets (hibernation API), state, log and alarm, and runs
+//   main.ys's reducer through the module (gs_frame, gs_actor) one event at a time
+//
 // - pbkdf2: a password's PBKDF2-SHA256 in WebCrypto, for password-hash and
 //   password-check (the module makes and compares the hashes)
 //
@@ -120,6 +125,33 @@ class Core {
   /** A blob-reply's {status, headers, range}: crates/gay-server-core/src/blobs.rs reply_head. */
   blobHead(input) {
     return JSON.parse(this.out(this.x.gs_blob_head(...this.put(JSON.stringify(input))), 'a blob reply'));
+  }
+
+  /** {kind, key} of the actor a WebSocket at `path` joins, or null. */
+  actorRoute(path) {
+    return JSON.parse(this.out(this.x.gs_actor_route(...this.put(path)), 'an actor path'));
+  }
+
+  /** A socket's frame checked: {rate, pass, data?} | {rate, refuse} | {rate, close, reason, error}. */
+  frame(input) {
+    return JSON.parse(this.out(this.x.gs_frame(...this.put(JSON.stringify(input))), 'a frame'));
+  }
+
+  /** One actor event through its reducer: the checked reply, or {error}. */
+  actor(input) {
+    let code;
+    try {
+      code = this.x.gs_actor(...this.put(JSON.stringify(input)));
+    } catch (e) {
+      if (e instanceof WebAssembly.RuntimeError) {
+        console.error(`[gay-server] the runtime trapped (${e.message}); loading the app again`);
+        this.start();
+        return { error: 'the runtime trapped' };
+      }
+      throw e;
+    }
+    const text = dec.decode(this.bytes());
+    return code === 0 ? JSON.parse(text) : { error: text };
   }
 
   drop(k, generation) {
@@ -236,13 +268,15 @@ async function handle(request, env, ctx, info) {
   const s = core.settings;
   // Text bodies may be up to limits.body-kb, uploads up to limits.upload-mb:
   // which holds depends on the route, so the module checks it (413).
+  if ((request.headers.get('upgrade') || '').toLowerCase() === 'websocket' && Object.keys(s.actors || {}).length) {
+    const hit = core.actorRoute(new URL(request.url).pathname);
+    if (hit) return joinActor(request, env, hit, clientIp(request, s));
+  }
   const limit = Math.max(s['body-kb'] * 1024, s['upload-mb'] * 1024 * 1024);
   const body = await readBody(request, limit);
   if (body === null) return jsonReply(413, { error: `the body is more than ${s['upload-mb']} MB (app.yaml limits.upload-mb)` });
   const url = new URL(request.url);
-  const forwarded = s['trust-proxy'] && request.headers.get('x-forwarded-for');
-  // As gay-server: the last X-Forwarded-For address is the one the proxy added.
-  const ip = request.headers.get('cf-connecting-ip') || (forwarded ? forwarded.split(',').pop().trim() : '') || '127.0.0.1';
+  const ip = clientIp(request, s);
   const id = request.headers.get('cf-ray') || `${Date.now().toString(16)}-${(nextId++).toString(16)}`;
   info.id = id;
   const meta = {
@@ -282,6 +316,12 @@ async function handle(request, env, ctx, info) {
   if (out.status >= 400 && out.status < 500) return jsonReply(out.status, { error: out.error });
   logError(info, id, out.error);
   return jsonReply(500, env.GAY_DEV === '1' ? { error: out.error, id } : { error: 'internal error', id });
+}
+
+function clientIp(request, s) {
+  const forwarded = s['trust-proxy'] && request.headers.get('x-forwarded-for');
+  // As gay-server: the last X-Forwarded-For address is the one the proxy added.
+  return request.headers.get('cf-connecting-ip') || (forwarded ? forwarded.split(',').pop().trim() : '') || '127.0.0.1';
 }
 
 /** Do the jobs a step hands out until it is something else: a reply, a
@@ -983,5 +1023,246 @@ export class Channel {
   async list(prefix) {
     const m = await this.state.storage.list({ prefix, limit: LIST_MAX });
     return Response.json({ ok: true, channels: [...m].map(([name, count]) => ({ name, count })) });
+  }
+}
+
+// ---------------------------------------------------------------- actors
+//
+// app.yaml `actors` (docs/server.md, "Actors: WebSockets with state"): one
+// Durable Object per actor, named kind + "\n" + key (neither has control
+// characters). As gay-server run's crates/gay-server/src/actors.rs, with the
+// rules in crates/gay-server-core/src/actors.rs (through the module): the
+// object keeps the sockets (attachment {id, ip, rate}), and in its storage
+// the state, the log (one key per entry), the next socket id and the alarm.
+
+const actorStub = (env, kind, key) => env.ACTORS.get(env.ACTORS.idFromName(`${kind}\n${key}`));
+const actorUrl = (path, kind, key, more = '') => `https://actor/${path}?kind=${encodeURIComponent(kind)}&key=${encodeURIComponent(key)}${more}`;
+// Storage keys of the log's entries: LOG + a 12-digit number, so they list in order.
+const LOG = 'log:';
+const logKey = (n) => LOG + String(n).padStart(12, '0');
+
+async function joinActor(request, env, hit, ip) {
+  if (!env.ACTORS) return jsonReply(500, { error: 'no actors: bind the Actor Durable Object as ACTORS in wrangler.toml' });
+  const q = new URL(request.url).search.slice(1);
+  const url = actorUrl('join', hit.kind, hit.key, `&ip=${encodeURIComponent(ip)}&q=${encodeURIComponent(q)}`);
+  return actorStub(env, hit.kind, hit.key).fetch(url, { headers: request.headers });
+}
+
+export class Actor {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    this.queue = Promise.resolve();
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const p = url.searchParams;
+    await this.named(p.get('kind'), p.get('key'));
+    const limits = core.settings.actors?.[this.kind];
+    if (!limits) return jsonReply(404, { error: `no actor kind ${this.kind} in app.yaml` });
+    if (url.pathname === '/tell') {
+      const { from, data } = await request.json();
+      this.enqueue('tell', null, { from, data: data ?? null });
+      return new Response(null, { status: 202 });
+    }
+    if (url.pathname !== '/join') return new Response('not found', { status: 404 });
+    if ((request.headers.get('upgrade') || '').toLowerCase() !== 'websocket') return new Response('a WebSocket upgrade', { status: 426 });
+    const ip = p.get('ip') || '';
+    const socks = this.sockets();
+    if (limits.sockets && socks.length >= limits.sockets) return jsonReply(503, { error: 'this actor is full' });
+    if (limits['per-ip'] && socks.filter((s) => s.a.ip === ip).length >= limits['per-ip']) return jsonReply(429, { error: 'too many sockets from this address' });
+    const id = ((await this.state.storage.get('next')) || 0) + 1;
+    await this.state.storage.put('next', id);
+    const [client, server] = Object.values(new WebSocketPair());
+    this.state.acceptWebSocket(server);
+    server.serializeAttachment({ id, ip, rate: null });
+    const query = Object.fromEntries(new URLSearchParams(p.get('q') || ''));
+    this.enqueue('open', id, { socket: id, ip, query });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Which actor this is: from the request, or (woken by a socket or the
+   * alarm) from storage. */
+  async named(kind, key) {
+    if (kind !== null && key !== null) {
+      if (this.kind !== kind || this.key !== key || !this.saved) {
+        this.kind = kind;
+        this.key = key;
+        this.saved = true;
+        await this.state.storage.put({ kind, key });
+      }
+      return;
+    }
+    if (this.kind === undefined) {
+      const m = await this.state.storage.get(['kind', 'key']);
+      this.kind = m.get('kind');
+      this.key = m.get('key');
+      this.saved = this.kind !== undefined;
+    }
+  }
+
+  /** The open sockets: [{ws, a: {id, ip, rate}}] by id. */
+  sockets() {
+    const out = [];
+    for (const ws of this.state.getWebSockets()) {
+      if (ws.readyState > 1) continue;
+      const a = ws.deserializeAttachment();
+      if (a) out.push({ ws, a });
+    }
+    return out.sort((x, y) => x.a.id - y.a.id);
+  }
+
+  async webSocketMessage(ws, msg) {
+    const a = ws.deserializeAttachment();
+    if (!a) return;
+    if (typeof msg !== 'string') {
+      try { ws.close(1003, 'text frames only'); } catch {}
+      return this.closed(ws, 1003);
+    }
+    await this.named(null, null);
+    const f = core.frame({ kind: this.kind, rate: a.rate, now: Date.now(), text: msg });
+    ws.serializeAttachment({ ...a, rate: f.rate });
+    if (f.refuse) return ws.send(f.refuse);
+    if (f.close) {
+      try {
+        ws.send(f.error);
+        ws.close(f.close, f.reason);
+      } catch {}
+      return this.closed(ws, f.close);
+    }
+    const extra = { socket: a.id, text: msg };
+    if ('data' in f) extra.data = f.data;
+    return this.enqueue('message', a.id, extra);
+  }
+
+  async webSocketClose(ws, code) {
+    try { ws.close(code === 1005 || code === 1006 ? 1000 : code, 'bye'); } catch {}
+    return this.closed(ws, code);
+  }
+
+  async webSocketError(ws) {
+    return this.closed(ws, 1006);
+  }
+
+  async alarm() {
+    return this.enqueue('alarm', null, {});
+  }
+
+  /** A socket is gone: its close event, once. */
+  closed(ws, code) {
+    const a = ws.deserializeAttachment();
+    if (!a) return;
+    ws.serializeAttachment(null);
+    return this.enqueue('close', a.id, { socket: a.id, code });
+  }
+
+  /** Events run one at a time, in the order they came. */
+  enqueue(type, me, extra) {
+    this.queue = this.queue.then(() => this.run(type, me, extra)).catch((e) => console.error(`[gay-server] actor ${this.kind}/${this.key}: ${e && e.stack ? e.stack : e}`));
+    this.state.waitUntil?.(this.queue);
+    return this.queue;
+  }
+
+  async run(type, me, extra) {
+    await this.named(null, null);
+    const kind = this.kind;
+    const key = this.key;
+    const limits = core.settings.actors?.[kind];
+    const st = this.state.storage;
+    const socks = this.sockets();
+    if (!limits) {
+      for (const s of socks) try { s.ws.close(1001, 'gone from app.yaml'); } catch {}
+      return;
+    }
+    const ids = socks.map((s) => s.a.id);
+    if (type === 'message' && !ids.includes(me)) return;
+    const got = await st.get(['state', 'log']);
+    let state = got.get('state') ?? null;
+    let log = got.get('log') ?? { entries: 0, bytes: 0, full: false, next: 0 };
+    const out = core.actor({ kind, key, type, sockets: ids, log, extra, state, now: Date.now() });
+    const where = `[${app.main}] actor ${kind}/${key}`;
+    for (const line of out.print || []) console.log(`${where}: ${line}`);
+    const byId = (id) => socks.find((s) => s.a.id === id);
+    if (out.error) {
+      console.error(`${where}: ${type}: ${out.error}`);
+      // A socket whose open failed isn't in.
+      const s = type === 'open' && byId(me);
+      if (s) {
+        try { s.ws.close(1011, 'the actor failed'); } catch {}
+        this.closed(s.ws, 1011);
+      }
+      return this.end(state, socks);
+    }
+    if ('state' in out) state = out.state;
+    if (out['log-reset']) {
+      await this.dropLog();
+      log = { entries: 0, bytes: 0, full: false, next: log.next };
+    }
+    const puts = {};
+    for (const [at, text] of out.log) {
+      if (log.full) break;
+      log.bytes += utf8.encode(text).length;
+      if (log.bytes > limits['log-bytes']) {
+        for (const k in puts) delete puts[k];
+        await this.dropLog();
+        log = { entries: 0, bytes: 0, full: true, next: log.next };
+        break;
+      }
+      puts[logKey(log.next++)] = [at, text];
+      log.entries++;
+    }
+    const keys = Object.keys(puts);
+    for (let i = 0; i < keys.length; i += 128) await st.put(Object.fromEntries(keys.slice(i, i + 128).map((k) => [k, puts[k]])));
+    for (const s of out.send) {
+      const to = s.to === 'all' ? ids : s.to === 'others' ? ids.filter((i) => i !== me) : s.to;
+      for (const id of to) {
+        const sock = byId(id);
+        if (!sock) continue;
+        try {
+          if ('text' in s) sock.ws.send(s.text);
+          else for (const [at, text] of (await st.list({ prefix: LOG })).values()) if (at === null || at >= s.replay) sock.ws.send(text);
+        } catch {}
+      }
+    }
+    for (const c of out.close) {
+      const sock = byId(c.socket);
+      if (!sock) continue;
+      try { sock.ws.close(c.code, c.reason); } catch {}
+      this.closed(sock.ws, c.code);
+    }
+    if (out.alarm === 'clear') await st.deleteAlarm();
+    else if (typeof out.alarm === 'number') await st.setAlarm(Date.now() + out.alarm);
+    for (const t of out.tell) {
+      const to = t.actor ?? kind;
+      if (!core.settings.actors[to]) {
+        console.error(`${where}: tell ${to}/${t.key}: no actor kind ${to} in app.yaml`);
+        continue;
+      }
+      const body = JSON.stringify({ from: { actor: kind, key }, data: t.data });
+      actorStub(this.env, to, t.key)
+        .fetch(actorUrl('tell', to, t.key), { method: 'POST', body })
+        .catch((e) => console.error(`${where}: tell ${to}/${t.key}: ${e}`));
+    }
+    if (state === null) await st.delete('state');
+    else await st.put('state', state);
+    await st.put('log', log);
+    return this.end(state, this.sockets());
+  }
+
+  /** An actor whose state is nil, with no sockets and no alarm, is over:
+   * its storage goes (the next socket starts it afresh). */
+  async end(state, socks) {
+    if (state !== null || socks.length || (await this.state.storage.getAlarm()) !== null) return;
+    await this.state.storage.deleteAll();
+    this.saved = false;
+  }
+
+  async dropLog() {
+    for (;;) {
+      const keys = [...(await this.state.storage.list({ prefix: LOG, limit: 128 })).keys()];
+      if (!keys.length) return;
+      await this.state.storage.delete(keys);
+    }
   }
 }

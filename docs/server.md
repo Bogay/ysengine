@@ -536,8 +536,8 @@ limits:
   log-mb: 64        # past this the log is dropped and the event's log.full is true
 ```
 
-`/metrics` counts `gay_server_actors` and `gay_server_actor_sockets`. Actors don't run on
-Cloudflare Workers yet (`build --target workers` refuses an app with them).
+`/metrics` counts `gay_server_actors` and `gay_server_actor_sockets`. On Cloudflare Workers
+each actor is a Durable Object (see "On Cloudflare Workers").
 
 ### Middleware
 
@@ -1033,6 +1033,7 @@ The app runs unchanged, with these differences:
 | isolates | `isolates` threads | as many as Cloudflare starts; same rule: share through storage |
 | the error in a 500 | with `dev` | with the variable `GAY_DEV = "1"` |
 | channels | in the server process | a Durable Object per channel (`CHANNELS`, class `Channel` in worker.js); a subscribed request holds a WebSocket to each of its channels' objects, which hibernate between messages. Subscriber ids are random (below 2^53), not counted from 1. `channel-list` reads an index object, updated as counts change, so it can lag a moment (after a deploy, which drops sockets without a close, up to 5 minutes, when each channel recounts). A client that goes away is seen through `request.signal` (the `enable_request_signal` flag `build` writes; `wrangler dev` doesn't pass disconnects on, so there a closed client's stream stays subscribed). A `wrangler.toml` written before channels needs their binding and migration (`build` notes it); copy them from a fresh build |
+| actors | in the server process | a Durable Object per actor (`ACTORS`, class `Actor` in worker.js), named by kind and key; it holds the sockets (hibernation API, so an idle actor costs no duration), and keeps the state, the log and the next socket id in its storage, so they last through hibernation and restarts. The same rules run in the module: `limits` and `messages:` per frame (each socket's rate kept in its attachment), the reply's checks, close codes. Not there: `actors` (Cloudflare runs as many as come), `per-ip` across actors (each actor counts its own; use a WAF rate limiting rule), the 30 s pings and the slow-client cap (Cloudflare's own). A `wrangler.toml` written before actors needs their binding and migration (`build` notes it) |
 | `static:` | served by gay-server, with `static-cache` | Cloudflare's static assets (`[assets] directory = "./public"`, which a new `wrangler.toml` has), served before the Worker runs, with their own ETags; `static-cache` and `static-headers` go into `public/_headers` for every file (before the folder's own `_headers`, if it has one; Cloudflare joins a header that both set with a comma, so set each in one place), and `/docs` redirects with a 307 |
 | passwords | argon2id | PBKDF2-SHA256, 100,000 iterations, in WebCrypto (about 20 ms under `wrangler dev`; it counts toward the Worker's CPU time, so the Free plan's 10 ms may need the Paid plan for sign-ups and sign-ins). Checking an argon2id hash runs in wasm |
 | uploads | `limits.upload-mb`, checked before the body is read | the same limit, checked once the body is read (Cloudflare itself takes bodies up to 100 MB on the Free and Pro plans); the module hashes the bytes, which counts toward the Worker's CPU time |
@@ -1044,10 +1045,11 @@ line per request; `GAY_LOG = "json"` logs one object per request with the same f
 `run --log json` (`ms` in whole ms, `id` the `cf-ray`), which Workers Logs indexes field
 by field, and the app's lines go in its `log`. For backups D1 has Time Travel (restore to
 any minute of the last 30 days) and `wrangler d1 export`; R2 keeps the blobs. `node crates/gay-server/workers/e2e.mjs` runs every kind of ask on
-gay-server and, with wrangler, on the Worker, and `examples/server/server-leaderboard` passes the
+gay-server and, with wrangler, on the Worker (`crates/gay-server/tests/actors-e2e.mjs` does the
+same for actors), and `examples/server/server-leaderboard` passes the
 leaderboard's 42 checks as a Worker too (`docs/leaderboard.md`).
 
 ## Not yet
 
 Request bodies arrive whole (up to `body-kb`, or `upload-mb` for uploads); only replies stream.
-WebSockets are only for actors (see "Actors"), and only natively for now.
+WebSockets are only for actors (see "Actors").

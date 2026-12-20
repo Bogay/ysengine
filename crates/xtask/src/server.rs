@@ -48,6 +48,7 @@ pub fn apps(log: &mut Log) -> bool {
             ("tests/server/cart-shelf.e2e.mjs", &[]),
             ("tests/server/docs-search.e2e.mjs", &[]),
             ("crates/gay-server/workers/e2e.mjs", &[]),
+            ("crates/gay-server/tests/actors-e2e.mjs", &[]),
         ];
         for (script, env) in e2e {
             log.line(&format!("== {script}"));

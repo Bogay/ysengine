@@ -113,6 +113,15 @@ class_name = \"Channel\"
 [[migrations]]
 tag = \"channels-v1\"
 new_sqlite_classes = [\"Channel\"]
+
+# Actors (app.yaml actors): a Durable Object per actor (kind and key).
+[[durable_objects.bindings]]
+name = \"ACTORS\"
+class_name = \"Actor\"
+
+[[migrations]]
+tag = \"actors-v1\"
+new_sqlite_classes = [\"Actor\"]
 ",
     );
     // Files (blob asks): an R2 bucket. Bound when main.ys uses blobs; a
@@ -220,9 +229,6 @@ fn build_wasm() -> Result<PathBuf, String> {
 /// app.yaml `workers.vars`.
 pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> Result<(), String> {
     let app = App::read(dir)?;
-    if let Some((kind, _)) = app.config.actors.first() {
-        return Err(format!("app.yaml actors.{kind}: actors don't run on Workers yet (only `gay-server run`)"));
-    }
     // Fail here, not on the first request: the app must load.
     Isolate::load(&app)?;
     let migs: Vec<_> = migrations(dir, &app.config.requires)?.into_iter().map(|(name, sql)| json!([name, split_sql(&sql)])).collect();
@@ -277,6 +283,9 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
         let t = std::fs::read_to_string(out.join("wrangler.toml")).unwrap_or_default();
         if !t.contains("CHANNELS") {
             eprintln!("[gay-server] note: {} binds no CHANNELS Durable Object, so channel asks fail (see docs/server.md)", out.join("wrangler.toml").display());
+        }
+        if !app.config.actors.is_empty() && !t.contains("ACTORS") {
+            eprintln!("[gay-server] note: {} binds no ACTORS Durable Object, so app.yaml actors can't run (see docs/server.md)", out.join("wrangler.toml").display());
         }
         if app.config.static_dir.is_some() && !t.contains("[assets]") {
             eprintln!("[gay-server] note: {} has no [assets] directory = \"./public\", so app.yaml static isn't served", out.join("wrangler.toml").display());

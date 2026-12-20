@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Actors on Cloudflare Workers.** `gay-server build --target workers` now builds apps with
+  `actors:`: each actor is a Durable Object (`ACTORS`, class `Actor`) that holds its sockets with the
+  hibernation API and keeps its state, log and alarm in storage; frames and replies are checked by
+  the same Rust as `gay-server run`. `crates/gay-server/tests/actors-e2e.mjs` runs the same checks
+  on both. An existing `wrangler.toml` needs the new binding and migration (`build` notes it).
 - **gay-server actors: WebSockets with state.** app.yaml `actors:` names kinds of actor, each at a
   WebSocket path (`/room/:name`). Every key is one actor whose events (a socket joining, a message,
   a socket leaving, an alarm, a note from another actor) run one at a time through main.ys's
