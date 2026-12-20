@@ -14,7 +14,7 @@ gay-formats = { path = "../gay-formats", features = ["archive"] }
 gay-schema = { path = "../gay-schema" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # crates/gay-formats/src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 # crates/gay-formats/src/load.rs reads app.yaml and test files.
 serde_yaml_ng = "0.10"
 # The fetch ask's checks (allow-list, headers) and answers: the engine's http rules.

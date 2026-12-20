@@ -1,10 +1,15 @@
 //! An app's settings (`app.yaml`) and its test files (`test/*.yaml`),
 //! checked: what they mean, or an error naming the key that is wrong.
 //!
-//! Both arrive as JSON values from the loader (crates/gay-formats/src/load.rs `Yaml`); this file
-//! only depends on serde_json and gay-schema, so crates/fuzz-cases includes it with `#[path]`
-//! and fuzzes the checks too.
+//! Both arrive as JSON values from the loader (crates/gay-formats/src/load.rs `Yaml`). `app.yaml`
+//! is read into serde structs (`SettingsFile` and the structs under it, as plugin_manifest.rs does
+//! for plugin.yaml), which say which keys there are and what type each has; ranges and meanings
+//! are checked after, on the typed fields. This file only depends on gay-formats'
+//! `serde_read`, serde, serde_json and gay-schema, so crates/fuzz-cases includes it with
+//! `#[path]` and fuzzes the checks too.
 
+use gay_formats::serde_read::read;
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 /// What `app.yaml` sets. Every key is optional.
@@ -127,36 +132,39 @@ impl Default for ActorLimits {
     }
 }
 
-const ACTOR_LIMIT_KEYS: &[&str] = &["message-bytes", "messages-per-sec", "burst", "bytes-per-sec", "sockets", "per-ip", "actors", "log-mb", "logs-mb"];
+/// `actors.<kind>.limits` as written: any key may be left out.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case", expecting = "a map like {sockets: 16}")]
+struct LimitsFile {
+    message_bytes: Option<u64>,
+    messages_per_sec: Option<u64>,
+    burst: Option<u64>,
+    bytes_per_sec: Option<u64>,
+    sockets: Option<u64>,
+    per_ip: Option<u64>,
+    actors: Option<u64>,
+    log_mb: Option<u64>,
+    logs_mb: Option<u64>,
+}
 
-fn actor_limits(kind: &str, v: &Value) -> Result<ActorLimits, String> {
-    let Value::Object(m) = v else { return Err(format!("app.yaml: actors.{kind}.limits wants a map like {{sockets: 16}}, not {v}")) };
+fn actor_limits(f: LimitsFile, kind: &str) -> Result<ActorLimits, String> {
     let mut l = ActorLimits::default();
-    for (k, v) in m {
-        let key = format!("actors.{kind}.limits.{k}");
-        match k.as_str() {
-            "message-bytes" => l.message_bytes = whole(v, &key, 16, 64 << 20)? as usize,
-            "messages-per-sec" => l.messages_per_sec = whole(v, &key, 1, 1_000_000)? as f64,
-            "burst" => l.burst = whole(v, &key, 1, 1_000_000)? as f64,
-            "bytes-per-sec" => l.bytes_per_sec = whole(v, &key, 1, 1 << 34)? as f64,
-            "sockets" => l.sockets = whole(v, &key, 1, 100_000)? as usize,
-            "per-ip" => l.per_ip = whole(v, &key, 0, 100_000)? as usize,
-            "actors" => l.actors = whole(v, &key, 1, 10_000_000)? as usize,
-            "log-mb" => l.log_mb = whole(v, &key, 0, 4096)? as usize,
-            "logs-mb" => l.logs_mb = whole(v, &key, 0, 1 << 20)? as usize,
-            k => return Err(unknown(&format!("app.yaml actors.{kind}.limits"), k, ACTOR_LIMIT_KEYS)),
-        }
-    }
+    let k = |name: &str| format!("actors.{kind}.limits.{name}");
+    set(&mut l.message_bytes, f.message_bytes, &k("message-bytes"), 16, 64 << 20, |n| n as usize)?;
+    set(&mut l.messages_per_sec, f.messages_per_sec, &k("messages-per-sec"), 1, 1_000_000, |n| n as f64)?;
+    set(&mut l.burst, f.burst, &k("burst"), 1, 1_000_000, |n| n as f64)?;
+    set(&mut l.bytes_per_sec, f.bytes_per_sec, &k("bytes-per-sec"), 1, 1 << 34, |n| n as f64)?;
+    set(&mut l.sockets, f.sockets, &k("sockets"), 1, 100_000, |n| n as usize)?;
+    set(&mut l.per_ip, f.per_ip, &k("per-ip"), 0, 100_000, |n| n as usize)?;
+    set(&mut l.actors, f.actors, &k("actors"), 1, 10_000_000, |n| n as usize)?;
+    set(&mut l.log_mb, f.log_mb, &k("log-mb"), 0, 4096, |n| n as usize)?;
+    set(&mut l.logs_mb, f.logs_mb, &k("logs-mb"), 0, 1 << 20, |n| n as usize)?;
     Ok(l)
 }
 
-fn actor_messages(kind: &str, v: &Value) -> Result<Vec<(String, gay_schema::Shape)>, String> {
-    let m = match v {
-        Value::Null => return Ok(Vec::new()),
-        Value::Object(m) => m,
-        _ => return Err(format!("app.yaml: actors.{kind}.messages wants a map of message type to schema, like {{chat: {{type: map, keys: {{text: string}}}}}}, not {v}")),
-    };
-    m.iter()
+fn actor_messages(kind: &str, m: Option<Map<String, Value>>) -> Result<Vec<(String, gay_schema::Shape)>, String> {
+    m.unwrap_or_default()
+        .iter()
         .map(|(t, schema)| gay_schema::Shape::read(schema).map(|s| (t.clone(), s)).map_err(|e| format!("app.yaml: actors.{kind}.messages.{t}: {e}")))
         .collect()
 }
@@ -174,8 +182,6 @@ impl Default for ActorConfig {
     }
 }
 
-const ACTOR_KEYS: &[&str] = &["path", "index", "handler", "limits", "messages", "webtransport"];
-
 /// The longest actor key, in bytes.
 pub const MAX_ACTOR_KEY: usize = 200;
 
@@ -190,49 +196,55 @@ fn actor_kind_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 63 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
-fn actor_config(kind: &str, v: &Value) -> Result<ActorConfig, String> {
-    let Value::Object(m) = v else { return Err(format!("app.yaml: actors.{kind} wants a map like {{path: /room/:name, handler: actor}}, not {v}")) };
+/// One kind under `actors` as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, expecting = "a map like {path: /room/:name, handler: actor}")]
+struct ActorFile {
+    path: Option<String>,
+    index: Option<String>,
+    handler: Option<String>,
+    limits: Option<LimitsFile>,
+    messages: Option<Map<String, Value>>,
+    webtransport: Option<bool>,
+}
+
+fn actor_config(kind: &str, f: ActorFile) -> Result<ActorConfig, String> {
     let mut a = ActorConfig::default();
-    for (k, v) in m {
-        let key = format!("actors.{kind}.{k}");
-        match k.as_str() {
-            "path" => {
-                let p = v.as_str().unwrap_or("");
-                let ok = p.starts_with('/') && !p.contains(['?', '#', '*']) && !p.contains(char::is_whitespace) && p.matches(':').count() == 1 && p.rsplit_once('/').is_some_and(|(_, last)| last.len() > 1 && last.starts_with(':'));
-                if !ok {
-                    return Err(format!("app.yaml: {key} wants a path with the key last, like /room/:name, not {v}"));
-                }
-                a.path = p.into();
-            }
-            "index" => {
-                a.index = match v {
-                    Value::Null => None,
-                    Value::String(s) if actor_key_ok(s) && !s.contains('/') => Some(s.clone()),
-                    _ => return Err(format!("app.yaml: {key} wants a key like lobby, not {v}")),
-                }
-            }
-            "handler" => a.handler = v.as_str().filter(|s| !s.trim().is_empty()).ok_or(format!("app.yaml: {key} wants a function's name, not {v}"))?.trim().into(),
-            "limits" => a.limits = actor_limits(kind, v)?,
-            "messages" => a.messages = actor_messages(kind, v)?,
-            "webtransport" => a.webtransport = v.as_bool().ok_or(format!("app.yaml: {key} wants true or false, not {v}"))?,
-            k => return Err(unknown(&format!("app.yaml actors.{kind}"), k, ACTOR_KEYS)),
+    let key = |name: &str| format!("actors.{kind}.{name}");
+    if let Some(p) = f.path {
+        let ok = p.starts_with('/') && !p.contains(['?', '#', '*']) && !p.contains(char::is_whitespace) && p.matches(':').count() == 1 && p.rsplit_once('/').is_some_and(|(_, last)| last.len() > 1 && last.starts_with(':'));
+        if !ok {
+            return Err(format!("app.yaml: {} wants a path with the key last, like /room/:name, not {p:?}", key("path")));
         }
+        a.path = p;
     }
+    if let Some(i) = f.index {
+        if !actor_key_ok(&i) || i.contains('/') {
+            return Err(format!("app.yaml: {} wants a key like lobby, not {i:?}", key("index")));
+        }
+        a.index = Some(i);
+    }
+    if let Some(h) = f.handler {
+        if h.trim().is_empty() {
+            return Err(format!("app.yaml: {} wants a function's name, not {h:?}", key("handler")));
+        }
+        a.handler = h.trim().into();
+    }
+    if let Some(l) = f.limits {
+        a.limits = actor_limits(l, kind)?;
+    }
+    a.messages = actor_messages(kind, f.messages)?;
+    a.webtransport = f.webtransport.unwrap_or(false);
     Ok(a)
 }
 
-fn actors_config(v: &Value) -> Result<Vec<(String, ActorConfig)>, String> {
-    let m = match v {
-        Value::Null => return Ok(Vec::new()),
-        Value::Object(m) => m,
-        _ => return Err(format!("app.yaml: actors wants a map of kinds, like {{relay: {{path: /room/:name}}}}, not {v}")),
-    };
+fn actors_config(m: Map<String, Value>) -> Result<Vec<(String, ActorConfig)>, String> {
     let mut out: Vec<(String, ActorConfig)> = Vec::new();
-    for (kind, v) in m {
+    for (kind, v) in &m {
         if !actor_kind_ok(kind) {
             return Err(format!("app.yaml: actors: {kind:?} isn't a kind name (letters, digits and -)"));
         }
-        let a = actor_config(kind, v)?;
+        let a = actor_config(kind, read(FILE, &format!("actors.{kind}"), v)?)?;
         if let Some((other, _)) = out.iter().find(|(_, o)| o.prefix() == a.prefix()) {
             return Err(format!("app.yaml: actors.{kind} and actors.{other} have the same path"));
         }
@@ -261,8 +273,6 @@ pub struct WorkersConfig {
     pub logs: Option<bool>,
 }
 
-const WORKERS_KEYS: &[&str] = &["name", "d1", "r2", "vars", "logs"];
-
 /// A Worker name: 1 to 63 lower-case letters, digits or -, not at either end.
 fn worker_name_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 63 && !s.starts_with('-') && !s.ends_with('-') && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -279,64 +289,63 @@ fn bucket_ok(s: &str) -> bool {
     (3..=63).contains(&s.len()) && worker_name_ok(s)
 }
 
-fn workers_vars(v: &Value) -> Result<Vec<(String, String)>, String> {
-    let m = match v {
-        Value::Null => return Ok(Vec::new()),
-        Value::Object(m) => m,
-        _ => return Err(format!("app.yaml: workers.vars wants a map of env name to text, like {{KEEP_DAYS: \"1\"}}, not {v}")),
-    };
+/// `workers` as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, expecting = "a map like {name: my-app, d1: <database id>, r2: my-bucket}")]
+struct WorkersFile {
+    name: Option<String>,
+    d1: Option<String>,
+    r2: Option<String>,
+    vars: Option<Map<String, Value>>,
+    logs: Option<bool>,
+}
+
+fn workers_vars(m: Map<String, Value>) -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     for (k, v) in m {
         let value = match v {
-            Value::String(s) => s.clone(),
+            Value::String(s) => s,
             Value::Number(n) => n.to_string(),
             Value::Bool(b) => b.to_string(),
             _ => return Err(format!("app.yaml: workers.vars.{k} wants text, not {v}")),
         };
-        out.push((k.clone(), value));
+        out.push((k, value));
     }
     Ok(out)
+}
+
+fn workers(f: WorkersFile) -> Result<WorkersConfig, String> {
+    let mut w = WorkersConfig { logs: f.logs, ..Default::default() };
+    if let Some(s) = f.name.map(|s| s.trim().to_string()) {
+        if !worker_name_ok(&s) {
+            return Err(format!("app.yaml: workers.name wants a Worker name (lower-case letters, digits and -, up to 63), not {s:?}"));
+        }
+        w.name = Some(s);
+    }
+    if let Some(s) = f.d1.map(|s| s.trim().to_string()) {
+        if !uuid_ok(&s) {
+            return Err(format!("app.yaml: workers.d1 wants a D1 database id (a UUID, as `wrangler d1 list` shows it), not {s:?}"));
+        }
+        w.d1 = Some(s.to_ascii_lowercase());
+    }
+    if let Some(s) = f.r2.map(|s| s.trim().to_string()) {
+        if !bucket_ok(&s) {
+            return Err(format!("app.yaml: workers.r2 wants an R2 bucket name (3 to 63 lower-case letters, digits and -), not {s:?}"));
+        }
+        w.r2 = Some(s);
+    }
+    w.vars = f.vars.map(workers_vars).transpose()?.unwrap_or_default();
+    Ok(w)
 }
 
 /// app.yaml `workers` (or the same map from the environment, which
 /// `gay-server build` reads from GAY_WORKERS_NAME, GAY_WORKERS_D1 and
 /// GAY_WORKERS_R2 over app.yaml's).
 pub fn workers_config(v: &Value) -> Result<WorkersConfig, String> {
-    let m = match v {
-        Value::Null => return Ok(WorkersConfig::default()),
-        Value::Object(m) => m,
-        _ => return Err(format!("app.yaml: workers wants a map like {{name: my-app, d1: <database id>, r2: my-bucket}}, not {v}")),
-    };
-    let mut w = WorkersConfig::default();
-    for (k, v) in m {
-        if k == "logs" {
-            w.logs = match v {
-                Value::Null => None,
-                Value::Bool(b) => Some(*b),
-                _ => return Err(format!("app.yaml: workers.logs wants true or false, not {v}")),
-            };
-            continue;
-        }
-        if k == "vars" {
-            w.vars = workers_vars(v)?;
-            continue;
-        }
-        let s = match v {
-            Value::Null => continue,
-            Value::String(s) => s.trim().to_string(),
-            _ => return Err(format!("app.yaml: workers.{k} wants text, not {v}")),
-        };
-        match k.as_str() {
-            "name" if worker_name_ok(&s) => w.name = Some(s),
-            "name" => return Err(format!("app.yaml: workers.name wants a Worker name (lower-case letters, digits and -, up to 63), not {s:?}")),
-            "d1" if uuid_ok(&s) => w.d1 = Some(s.to_ascii_lowercase()),
-            "d1" => return Err(format!("app.yaml: workers.d1 wants a D1 database id (a UUID, as `wrangler d1 list` shows it), not {s:?}")),
-            "r2" if bucket_ok(&s) => w.r2 = Some(s),
-            "r2" => return Err(format!("app.yaml: workers.r2 wants an R2 bucket name (3 to 63 lower-case letters, digits and -), not {s:?}")),
-            k => return Err(unknown("app.yaml workers", k, WORKERS_KEYS)),
-        }
+    match v {
+        Value::Null => Ok(WorkersConfig::default()),
+        v => workers(read(FILE, "workers", v)?),
     }
-    Ok(w)
 }
 
 impl Default for AppConfig {
@@ -374,22 +383,84 @@ impl Default for AppConfig {
     }
 }
 
-/// The keys `app.yaml` may have, for the error on one it doesn't know.
-pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "blobs", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers", "workers", "actors", "webtransport"];
-const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "upload-mb", "deadline-ms", "asks", "memory-mb", "drain-ms", "hashes"];
+const FILE: &str = "app.yaml";
+
+/// `app.yaml` as written: each key as the YAML has it, checked after.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct SettingsFile {
+    port: Option<u64>,
+    host: Option<String>,
+    isolates: Option<u64>,
+    main: Option<String>,
+    limits: Option<LimitsOfApp>,
+    fetch: Option<Names>,
+    env: Option<Names>,
+    trust_proxy: Option<bool>,
+    db: Option<String>,
+    blobs: Option<String>,
+    tls: Option<Tls>,
+    metrics: Option<Metrics>,
+    cron: Option<Names>,
+    requires: Option<Names>,
+    content: Option<Names>,
+    #[serde(rename = "static")]
+    static_dir: Option<String>,
+    static_cache: Option<String>,
+    static_headers: Option<Map<String, Value>>,
+    workers: Option<WorkersFile>,
+    actors: Option<Map<String, Value>>,
+    webtransport: Option<WebTransport>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case", expecting = "a map like {cpu-ms: 50}")]
+struct LimitsOfApp {
+    cpu_ms: Option<u64>,
+    body_kb: Option<u64>,
+    upload_mb: Option<u64>,
+    deadline_ms: Option<u64>,
+    asks: Option<u64>,
+    memory_mb: Option<u64>,
+    drain_ms: Option<u64>,
+    hashes: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, expecting = "a map like {cert: cert.pem, key: key.pem}")]
+struct Tls {
+    cert: Option<String>,
+    key: Option<String>,
+}
+
+/// `metrics`: an address, or `false` for none.
+#[derive(Deserialize)]
+#[serde(untagged, expecting = "expected an address like 127.0.0.1:9090, or false")]
+enum Metrics {
+    Off(bool),
+    Addr(String),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, expecting = "a map like {port: 7878} (UDP)")]
+struct WebTransport {
+    port: Option<u64>,
+}
+
+/// A name, or a list of names (`fetch`, `env`, `requires`, `content`, `cron`).
+#[derive(Deserialize)]
+#[serde(untagged, expecting = "expected a name, or a list of names")]
+enum Names {
+    One(String),
+    Many(Vec<String>),
+}
 
 /// The headers the static files get, set by the server itself, which
 /// `static-headers` may not change.
 const OWN_STATIC_HEADERS: &[&str] = &["content-type", "content-length", "etag", "cache-control", "location", "transfer-encoding", "connection"];
 
 /// `static-headers: {access-control-allow-origin: "*"}`: names in lower case.
-fn static_headers(v: &Value) -> Result<Vec<(String, String)>, String> {
-    let wants = "app.yaml: static-headers wants a map of header to text, like {access-control-allow-origin: \"*\"}";
-    let m = match v {
-        Value::Null => return Ok(Vec::new()),
-        Value::Object(m) => m,
-        _ => return Err(format!("{wants}, not {v}")),
-    };
+fn static_headers(m: Map<String, Value>) -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     for (k, v) in m {
         let name = k.trim().to_ascii_lowercase();
@@ -417,25 +488,29 @@ fn unknown(what: &str, k: &str, known: &[&str]) -> String {
     format!("{what}: unknown key {k:?} (known: {})", known.join(", "))
 }
 
-fn whole(v: &Value, key: &str, lo: u64, hi: u64) -> Result<u64, String> {
-    match v.as_u64() {
-        Some(n) if (lo..=hi).contains(&n) => Ok(n),
-        _ => Err(format!("app.yaml: {key} wants a whole number from {lo} to {hi}, not {v}")),
+/// Set `slot` from a whole number key, if it is there and from `lo` to `hi`.
+fn set<T>(slot: &mut T, n: Option<u64>, key: &str, lo: u64, hi: u64, to: impl FnOnce(u64) -> T) -> Result<(), String> {
+    match n {
+        Some(n) if !(lo..=hi).contains(&n) => Err(format!("app.yaml: {key} wants a whole number from {lo} to {hi}, not {n}")),
+        Some(n) => {
+            *slot = to(n);
+            Ok(())
+        }
+        None => Ok(()),
     }
 }
 
-fn names(v: &Value, key: &str) -> Result<Vec<String>, String> {
+fn names(v: Option<Names>, key: &str) -> Result<Vec<String>, String> {
     match v {
-        Value::Null => Ok(Vec::new()),
-        Value::String(s) => Ok(vec![s.clone()]),
-        Value::Array(a) => a
+        None => Ok(Vec::new()),
+        Some(Names::One(s)) => Ok(vec![s]),
+        Some(Names::Many(a)) => a
             .iter()
-            .map(|x| match x.as_str() {
-                Some(s) if !s.trim().is_empty() => Ok(s.trim().to_string()),
-                _ => Err(format!("app.yaml: {key} wants a list of names, not {x}")),
+            .map(|s| match s.trim() {
+                "" => Err(format!("app.yaml: {key} wants a list of names, not {s:?}")),
+                s => Ok(s.to_string()),
             })
             .collect(),
-        other => Err(format!("app.yaml: {key} wants a list of names, not {other}")),
     }
 }
 
@@ -452,101 +527,88 @@ fn folder(s: &str, key: &str) -> Result<String, String> {
 /// Check `app.yaml` (null for an empty or missing file).
 pub fn check_config(v: &Value) -> Result<AppConfig, String> {
     let mut c = AppConfig::default();
-    let m = match v {
-        Value::Null => return Ok(c),
-        Value::Object(m) => m,
-        other => return Err(format!("app.yaml: wants a map of settings, not {other}")),
-    };
-    for (k, v) in m {
-        match k.as_str() {
-            "port" => c.port = whole(v, "port", 0, 65535)? as u16,
-            "host" => c.host = v.as_str().filter(|s| !s.is_empty()).ok_or("app.yaml: host wants an address like 127.0.0.1 or 0.0.0.0")?.into(),
-            "isolates" => c.isolates = whole(v, "isolates", 0, 1024)? as usize,
-            "main" => {
-                let s = v.as_str().unwrap_or("");
-                if !s.ends_with(".ys") || s.contains("..") || s.starts_with('/') {
-                    return Err(format!("app.yaml: main wants a .ys file in the app folder, not {v}"));
-                }
-                c.main = s.into();
-            }
-            "limits" => {
-                let Value::Object(l) = v else { return Err(format!("app.yaml: limits wants a map, not {v}")) };
-                for (k, v) in l {
-                    match k.as_str() {
-                        "cpu-ms" => c.cpu_ms = whole(v, "limits.cpu-ms", 1, 60_000)? as f64,
-                        "body-kb" => c.body_kb = whole(v, "limits.body-kb", 0, 1 << 20)? as usize,
-                        "upload-mb" => c.upload_mb = whole(v, "limits.upload-mb", 0, 4096)? as usize,
-                        "deadline-ms" => c.deadline_ms = whole(v, "limits.deadline-ms", 1, 3_600_000)?,
-                        "asks" => c.asks = whole(v, "limits.asks", 0, 100_000)? as usize,
-                        "memory-mb" => c.memory_mb = whole(v, "limits.memory-mb", 1, 1 << 20)? as usize,
-                        "drain-ms" => c.drain_ms = whole(v, "limits.drain-ms", 0, 3_600_000)?,
-                        "hashes" => c.hashes = whole(v, "limits.hashes", 0, 1024)? as usize,
-                        k => return Err(unknown("app.yaml limits", k, LIMIT_KEYS)),
-                    }
-                }
-            }
-            "fetch" => {
-                c.fetch = names(v, "fetch")?;
-                if let Some(bad) = c.fetch.iter().find(|h| h.contains('/')) {
-                    return Err(format!("app.yaml: fetch wants host names like api.example.com or localhost:8080, not {bad:?}"));
-                }
-            }
-            "env" => c.env = names(v, "env")?,
-            "requires" => c.requires = names(v, "requires")?,
-            "content" => c.content = names(v, "content")?.iter().map(|f| folder(f, "content")).collect::<Result<_, _>>()?,
-            "static" => {
-                c.static_dir = match v {
-                    Value::Null => None,
-                    Value::String(f) => Some(folder(f, "static")?),
-                    _ => return Err(format!("app.yaml: static wants one folder, like public, not {v}")),
-                }
-            }
-            "static-cache" => {
-                c.static_cache = match v.as_str() {
-                    Some(t) if !t.trim().is_empty() && !t.contains(['\r', '\n']) => Some(t.trim().to_string()),
-                    _ => return Err(format!("app.yaml: static-cache wants a cache-control value, like \"public, max-age=3600\", not {v}")),
-                }
-            }
-            "static-headers" => c.static_headers = static_headers(v)?,
-            "workers" => c.workers = workers_config(v)?,
-            "actors" => c.actors = actors_config(v)?,
-            "webtransport" => {
-                c.webtransport_port = match v {
-                    Value::Null => None,
-                    Value::Object(m) if m.keys().all(|k| k == "port") => match m.get("port") {
-                        None | Some(Value::Null) => None,
-                        Some(p) => Some(p.as_u64().filter(|p| (1..=65535).contains(p)).ok_or(format!("app.yaml: webtransport.port wants a UDP port, 1 to 65535, not {p}"))? as u16),
-                    },
-                    _ => return Err(format!("app.yaml: webtransport wants {{port: 7878}} (UDP), not {v}")),
-                }
-            }
-            "blobs" => c.blobs = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: blobs wants a folder, like .data/blobs")?.into(),
-            "db" => c.db = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: db wants a file name, like .data/app.sqlite")?.into(),
-            "tls" => {
-                let file = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string);
-                match (v, file("cert"), file("key")) {
-                    (Value::Null, ..) => c.tls = None,
-                    (Value::Object(m), Some(cert), Some(key)) if m.len() == 2 => c.tls = Some((cert, key)),
-                    _ => return Err(format!("app.yaml: tls wants {{cert: cert.pem, key: key.pem}}, not {v}")),
-                }
-            }
-            "metrics" => {
-                c.metrics = match v {
-                    Value::Null | Value::Bool(false) => None,
-                    Value::String(a) if a.parse::<std::net::SocketAddr>().is_ok() => Some(a.clone()),
-                    _ => return Err(format!("app.yaml: metrics wants an address like 127.0.0.1:9090, not {v}")),
-                }
-            }
-            "cron" => {
-                c.cron = names(v, "cron")?.iter().map(|e| Cron::parse(e).map_err(|why| format!("app.yaml: cron {e:?}: {why}"))).collect::<Result<_, _>>()?;
-                if c.cron.len() > MAX_CRONS {
-                    return Err(format!("app.yaml: cron has more than {MAX_CRONS} schedules"));
-                }
-            }
-            "trust-proxy" => c.trust_proxy = v.as_bool().ok_or("app.yaml: trust-proxy wants true or false")?,
-            k => return Err(unknown("app.yaml", k, KEYS)),
-        }
+    if v.is_null() {
+        return Ok(c);
     }
+    // serde reads a list as a struct's fields in order; app.yaml is a map.
+    if !v.is_object() {
+        return Err(format!("app.yaml: wants a map of settings, not {v}"));
+    }
+    let s: SettingsFile = read(FILE, "", v)?;
+    set(&mut c.port, s.port, "port", 0, 65535, |n| n as u16)?;
+    set(&mut c.isolates, s.isolates, "isolates", 0, 1024, |n| n as usize)?;
+    if let Some(l) = s.limits {
+        set(&mut c.cpu_ms, l.cpu_ms, "limits.cpu-ms", 1, 60_000, |n| n as f64)?;
+        set(&mut c.body_kb, l.body_kb, "limits.body-kb", 0, 1 << 20, |n| n as usize)?;
+        set(&mut c.upload_mb, l.upload_mb, "limits.upload-mb", 0, 4096, |n| n as usize)?;
+        set(&mut c.deadline_ms, l.deadline_ms, "limits.deadline-ms", 1, 3_600_000, |n| n)?;
+        set(&mut c.asks, l.asks, "limits.asks", 0, 100_000, |n| n as usize)?;
+        set(&mut c.memory_mb, l.memory_mb, "limits.memory-mb", 1, 1 << 20, |n| n as usize)?;
+        set(&mut c.drain_ms, l.drain_ms, "limits.drain-ms", 0, 3_600_000, |n| n)?;
+        set(&mut c.hashes, l.hashes, "limits.hashes", 0, 1024, |n| n as usize)?;
+    }
+    if let Some(h) = s.host {
+        if h.is_empty() {
+            return Err("app.yaml: host wants an address like 127.0.0.1 or 0.0.0.0".into());
+        }
+        c.host = h;
+    }
+    if let Some(m) = s.main {
+        if !m.ends_with(".ys") || m.contains("..") || m.starts_with('/') {
+            return Err(format!("app.yaml: main wants a .ys file in the app folder, not {m:?}"));
+        }
+        c.main = m;
+    }
+    c.fetch = names(s.fetch, "fetch")?;
+    if let Some(bad) = c.fetch.iter().find(|h| h.contains('/')) {
+        return Err(format!("app.yaml: fetch wants host names like api.example.com or localhost:8080, not {bad:?}"));
+    }
+    c.env = names(s.env, "env")?;
+    c.requires = names(s.requires, "requires")?;
+    c.content = names(s.content, "content")?.iter().map(|f| folder(f, "content")).collect::<Result<_, _>>()?;
+    c.static_dir = s.static_dir.map(|f| folder(&f, "static")).transpose()?;
+    if let Some(t) = s.static_cache {
+        if t.trim().is_empty() || t.contains(['\r', '\n']) {
+            return Err(format!("app.yaml: static-cache wants a cache-control value, like \"public, max-age=3600\", not {t:?}"));
+        }
+        c.static_cache = Some(t.trim().to_string());
+    }
+    c.static_headers = s.static_headers.map(static_headers).transpose()?.unwrap_or_default();
+    if let Some(w) = s.workers {
+        c.workers = workers(w)?;
+    }
+    c.actors = s.actors.map(actors_config).transpose()?.unwrap_or_default();
+    if let Some(p) = s.webtransport.and_then(|w| w.port) {
+        c.webtransport_port = Some(u16::try_from(p).ok().filter(|p| *p >= 1).ok_or(format!("app.yaml: webtransport.port wants a UDP port, 1 to 65535, not {p}"))?);
+    }
+    if let Some(b) = s.blobs {
+        if b.trim().is_empty() {
+            return Err("app.yaml: blobs wants a folder, like .data/blobs".into());
+        }
+        c.blobs = b;
+    }
+    if let Some(d) = s.db {
+        if d.trim().is_empty() {
+            return Err("app.yaml: db wants a file name, like .data/app.sqlite".into());
+        }
+        c.db = d;
+    }
+    if let Some(t) = s.tls {
+        let file = |f: Option<String>| f.filter(|f| !f.trim().is_empty());
+        let (Some(cert), Some(key)) = (file(t.cert), file(t.key)) else { return Err("app.yaml: tls wants {cert: cert.pem, key: key.pem}, both as file names".into()) };
+        c.tls = Some((cert, key));
+    }
+    c.metrics = match s.metrics {
+        None | Some(Metrics::Off(false)) => None,
+        Some(Metrics::Addr(a)) if a.parse::<std::net::SocketAddr>().is_ok() => Some(a),
+        Some(Metrics::Addr(a)) => return Err(format!("app.yaml: metrics wants an address like 127.0.0.1:9090, not {a:?}")),
+        Some(Metrics::Off(true)) => return Err("app.yaml: metrics wants an address like 127.0.0.1:9090, not true".into()),
+    };
+    c.cron = names(s.cron, "cron")?.iter().map(|e| Cron::parse(e).map_err(|why| format!("app.yaml: cron {e:?}: {why}"))).collect::<Result<_, _>>()?;
+    if c.cron.len() > MAX_CRONS {
+        return Err(format!("app.yaml: cron has more than {MAX_CRONS} schedules"));
+    }
+    c.trust_proxy = s.trust_proxy.unwrap_or(false);
     if let Some((k, _)) = c.workers.vars.iter().find(|(k, _)| !c.env.contains(k)) {
         return Err(format!("app.yaml: workers.vars.{k} isn't in env, so the app wouldn't see it"));
     }
@@ -1113,6 +1175,49 @@ mod tests {
         for bad in [json!({"content": "../x"}), json!({"content": "/etc"}), json!({"static": "a/../b"}), json!({"static": ["a", "b"]}), json!({"static": "C:x"}), json!({"static": "."}), json!({"static-cache": "x\ny"}), json!({"static-headers": ["x"]}), json!({"static-headers": {"cache-control": "x"}}), json!({"static-headers": {"a b": "x"}}), json!({"static-headers": {"x-a": "1\n2"}}), json!({"static-headers": {"x-a": [1]}})] {
             assert!(check_config(&bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn errors_name_the_key_and_what_it_wants() {
+        let err = |v: Value| check_config(&v).unwrap_err();
+        // Unknown keys, at each level, with the known ones.
+        let e = err(json!({"prot": 1})); assert!(e.starts_with("app.yaml: unknown key \"prot\" (known: port, host, isolates,"), "{e}");
+        assert_eq!(err(json!({"limits": {"cpu": 1}})), "app.yaml: limits: unknown key \"cpu\" (known: cpu-ms, body-kb, upload-mb, deadline-ms, asks, memory-mb, drain-ms, hashes)");
+        assert_eq!(err(json!({"tls": {"cert": "c", "kye": "k"}})), "app.yaml: tls: unknown key \"kye\" (known: cert, key)");
+        assert_eq!(err(json!({"workers": {"zone": "a"}})), "app.yaml: workers: unknown key \"zone\" (known: name, d1, r2, vars, logs)");
+        assert_eq!(err(json!({"webtransport": {"prot": 1}})), "app.yaml: webtransport: unknown key \"prot\" (known: port)");
+        assert!(err(json!({"actors": {"a": {"paht": "/:n"}}})).starts_with("app.yaml: actors.a: unknown key \"paht\" (known: path, index,"));
+        assert!(err(json!({"actors": {"a": {"limits": {"socket": 1}}}})).starts_with("app.yaml: actors.a.limits: unknown key \"socket\" (known: message-bytes,"));
+        // Wrong types.
+        assert_eq!(err(json!({"port": "80"})), "app.yaml: port: invalid type: text \"80\", expected a whole number");
+        assert_eq!(err(json!({"limits": {"asks": 1.5}})), "app.yaml: limits.asks: invalid type: floating point `1.5`, expected a whole number");
+        assert_eq!(err(json!({"trust-proxy": "yes"})), "app.yaml: trust-proxy: invalid type: text \"yes\", expected a boolean");
+        assert_eq!(err(json!({"limits": 5})), "app.yaml: limits: invalid type: integer `5`, expected a map like {cpu-ms: 50}");
+        assert_eq!(err(json!({"tls": "c.pem"})), "app.yaml: tls: invalid type: text \"c.pem\", expected a map like {cert: cert.pem, key: key.pem}");
+        assert_eq!(err(json!({"workers": "my-api"})), "app.yaml: workers: invalid type: text \"my-api\", expected a map like {name: my-app, d1: <database id>, r2: my-bucket}");
+        assert_eq!(err(json!("x")), "app.yaml: wants a map of settings, not \"x\"");
+        assert_eq!(err(json!([8080, "0.0.0.0"])), "app.yaml: wants a map of settings, not [8080,\"0.0.0.0\"]");
+        assert_eq!(err(json!({"actors": {"a": {"webtransport": 1}}})), "app.yaml: actors.a.webtransport: invalid type: integer `1`, expected a boolean");
+        assert_eq!(err(json!({"actors": {"a": null}})), "app.yaml: actors.a: invalid type: null, expected a map like {path: /room/:name, handler: actor}");
+        // Keys that take two shapes.
+        assert_eq!(err(json!({"fetch": 5})), "app.yaml: fetch: expected a name, or a list of names");
+        assert_eq!(err(json!({"env": ["A", 1]})), "app.yaml: env: expected a name, or a list of names");
+        assert_eq!(err(json!({"metrics": 5})), "app.yaml: metrics: expected an address like 127.0.0.1:9090, or false");
+        assert_eq!(check_config(&json!({"env": ["A", "B"]})).unwrap().env, ["A", "B"]);
+        assert_eq!(check_config(&json!({"env": "A"})).unwrap().env, ["A"]);
+        assert_eq!(check_config(&json!({"metrics": false})).unwrap().metrics, None);
+        assert!(err(json!({"metrics": true})).contains("not true"));
+        // Ranges and meanings keep their words, with the value.
+        assert_eq!(err(json!({"port": 70000})), "app.yaml: port wants a whole number from 0 to 65535, not 70000");
+        assert_eq!(err(json!({"limits": {"cpu-ms": 0}})), "app.yaml: limits.cpu-ms wants a whole number from 1 to 60000, not 0");
+        assert_eq!(err(json!({"port": -1})), "app.yaml: port: invalid value: integer `-1`, expected a whole number");
+        assert_eq!(err(json!({"tls": {"cert": "c.pem"}})), "app.yaml: tls wants {cert: cert.pem, key: key.pem}, both as file names");
+        assert_eq!(err(json!({"webtransport": {"port": 0}})), "app.yaml: webtransport.port wants a UDP port, 1 to 65535, not 0");
+        assert!(err(json!({"actors": {"a": {"limits": {"sockets": 0}}}})).contains("actors.a.limits.sockets wants a whole number from 1 to 100000, not 0"));
+        assert!(err(json!({"actors": {"a": {"path": "/room"}}})).contains("actors.a.path wants a path with the key last"));
+        assert!(err(json!({"workers": {"d1": 5}})).starts_with("app.yaml: workers.d1: invalid type: integer `5`, expected text"));
+        assert_eq!(check_config(&json!({"webtransport": {"port": 7878}})).unwrap().webtransport_port, Some(7878));
+        assert_eq!(workers_config(&json!({"zone": 1})).unwrap_err(), "app.yaml: workers: unknown key \"zone\" (known: name, d1, r2, vars, logs)");
     }
 
     #[test]
