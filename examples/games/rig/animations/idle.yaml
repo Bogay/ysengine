@@ -1,0 +1,8 @@
+# The tank standing: the turret breathes and the tag floats (a state of
+# animations/tank.yaml). add: true, so the IK and the bash clip still pose
+# what they pose.
+length: 1.6
+loop: true
+tracks:
+- {path: pos, target: turret, add: true, keys: [{t: 0, v: [0, 0]}, {t: 0.8, v: [0, -1.5], ease: in-out-sine}, {t: 1.6, v: [0, 0], ease: in-out-sine}]}
+- {path: pos, target: tag, add: true, keys: [{t: 0, v: [0, 0]}, {t: 0.8, v: [0, -3], ease: in-out-sine}, {t: 1.6, v: [0, 0], ease: in-out-sine}]}

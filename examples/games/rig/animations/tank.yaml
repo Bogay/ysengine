@@ -1,0 +1,16 @@
+# The tank's animation graph (the anim-graph plugin, docs/plugins/anim-graph.md):
+# which clip plays when, and how they crossfade. The game only sets the
+# tank's `speed` prop and fires `bash` on X; ag-animate does the rest. Open
+# the editor's Graphs tool to see it, live while playing.
+start: idle
+fade: 0.2
+params: {speed: 0, rate: 1}
+states:
+  idle: {clip: idle}
+  # Its clock runs at the `rate` prop: faster the faster the tank goes.
+  drive: {clip: drive, speed: rate}
+  bash: {clip: bash, loop: false, then: idle, fade: 0.05}
+go:
+- {from: [idle, drive], to: bash, on: bash}
+- {from: idle, to: drive, when: {speed: {above: 20}}}
+- {from: drive, to: idle, when: {speed: {below: 20}}, fade: 0.35}

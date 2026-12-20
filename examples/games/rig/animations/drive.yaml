@@ -1,0 +1,8 @@
+# The tank driving: the turret rattles, the shield leans back and the tag
+# bobs (a state of animations/tank.yaml; its speed follows the tank's).
+length: 0.3
+loop: true
+tracks:
+- {path: pos, target: turret, add: true, keys: [{t: 0, v: [0, 0]}, {t: 0.15, v: [-1, -2.5], ease: out-quad}, {t: 0.3, v: [0, 0], ease: in-quad}]}
+- {path: pos, target: tag, add: true, keys: [{t: 0, v: [0, 0]}, {t: 0.15, v: [0, 2], ease: out-quad}, {t: 0.3, v: [0, 0], ease: in-quad}]}
+- {path: look.color, target: shield, keys: [{t: 0, v: '#7fd1ff'}, {t: 0.15, v: '#c8ecff'}, {t: 0.3, v: '#7fd1ff'}]}

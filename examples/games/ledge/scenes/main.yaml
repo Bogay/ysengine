@@ -1,0 +1,14 @@
+# The ledges of examples/games/ledge: platforms the hero lands on (tag
+# platform; pos is a rect's centre) and the hero, whose anim plays the
+# graph in animations/hero.yaml.
+size: [480, 270]
+entities:
+- {id: ground, pos: [240, 250], tags: [platform], look: {rect: [480, 40], color: '#2c3550'}}
+- {id: ledge-a, pos: [110, 180], tags: [platform], look: {rect: [120, 10], color: '#3d4a6e'}}
+- {id: ledge-b, pos: [300, 130], tags: [platform], look: {rect: [110, 10], color: '#3d4a6e'}}
+- {id: ledge-c, pos: [420, 190], tags: [platform], look: {rect: [80, 10], color: '#3d4a6e'}}
+- id: hero
+  pos: [240, 230]
+  anim: {graph: hero}
+  props: {mode: idle, rising: false}
+  look: {anim: idle, w: 48, h: 48}

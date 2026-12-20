@@ -19,8 +19,12 @@ entities:
   pos: [420, 336]
   body: {type: fixed, shape: ball, radius: 30}
   look: {circle: 30, color: '#3a3f55'}
+# The tank's anim plays the graph in animations/tank.yaml (anim-graph):
+# idle, drive and bash clips, crossfaded.
 - id: tank
   pos: [160, 300]
+  anim: {graph: tank}
+  props: {speed: 0, rate: 1}
   body: {shape: box, size: [60, 24], density: 0.002, friction: 0.9}
   look: {rect: [60, 24], color: '#6c8a4f'}
 - id: turret

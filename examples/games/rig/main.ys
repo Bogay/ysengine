@@ -6,7 +6,9 @@
 # prefab with children. An arm on the tank reaches with inverse kinematics
 # (docs/prelude/ik.md), X plays a clip that swings it and rams the plow
 # (timeline `target:` tracks), and a shot that hits the rival flashes it
-# red (its `tint`, which its children take too).
+# red (its `tint`, which its children take too). The tank's clips (idle,
+# drive, bash) are an animation graph, animations/tank.yaml: the game sets
+# its speed and fires bash, and ag-animate crossfades them.
 # Arrows: drive, up: hop, mouse: aim, space: fire, X: bash, click: grab the
 # gem nearest the mouse onto the turret, right click: drop every gem, R: reset.
 # Online, player 1 drives and bashes, and everyone grabs and fires.
@@ -22,6 +24,8 @@ defn config()::
   tick-rate: 60
   background: '#14161f'
   netcode: rollback
+  engine: "0.5"
+  requires: [anim-graph]
 
 defn level(s env-or-state):
   world =: phys-world({"gravity" [0 900] "unit" 32})
@@ -69,9 +73,18 @@ defn reach(s in):
   bend =: if((goal.0 >= sh.0) -1 1)
   scene-ik: s ["arm" "forearm" "claw"] goal {"bend" bend}
 
-# X: the tank plays its bash clip from the start.
+# X: the tank's graph goes to its bash state (from idle or drive).
 defn bash(s in):
-  if press?(in "x"): scene-anim-restart(s "tank" "bash") s
+  if press?(in "x"): ag-scene-fire(s "tank" "bash") s
+
+# The graph's params: how fast the tank goes, and the drive clip's rate
+# (left as they are while the tank has no body yet).
+defn tank-props(s):
+  b =: phys-body(s "tank")
+  v =: b && abs(b.vx)
+  if (v && scene-entity(s "tank")):
+    then: update-in(s ["entities" "tank" "props"] \(merge(_ {"speed" v "rate" max(0.5 (v / 160))})))
+    else: s
 
 # A bullet: a root entity that flies from the muzzle along its world rot.
 defn fire(s):
@@ -155,7 +168,7 @@ defn play(s in):
   s =: bullets(s in.dt)
   s =: spin(s in.dt)
   r =: tweens-step(s in.dt)
-  s =: first(scene-animate(r.0 in.dt))
+  s =: first(ag-animate(tank-props(r.0) in.dt))
   # After the clip steps, so the arm reaches from where it is drawn.
   s =: reach(s p0)
   mv =: drive(s p0)

@@ -1,0 +1,4 @@
+# Falling: the run's tucked frame (the air state picks it while going down).
+sheet: sheet
+frames: [run-3]
+fps: 1

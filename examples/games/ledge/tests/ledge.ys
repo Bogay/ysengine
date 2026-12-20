@@ -1,0 +1,35 @@
+# Ledge tests: run with `gay test examples/games/ledge`.
+
+s0 =: test-init(1)
+right =: hash-map("keys" {"right" true})
+defn hero(s): scene-entity(s "hero")
+defn state(s): get(hero(s).anim "state")
+defn region(s): first(keep(\(get(_ "region")) test-view(s)))
+defn steps(s n in): reduce(fn([acc _] test-step(acc in)) s range(n))
+
+stood =: steps(s0 3 {})
+ran =: steps(s0 20 right)
+# Let go: the stride finishes (half a pass) before idle.
+let-go =: test-step(ran {})
+stopped =: steps(ran 30 {})
+jumped =: test-step(stood {"pressed" {"space" true}})
+up =: steps(jumped 5 {})
+down =: steps(jumped 30 {})
+landed =: steps(jumped 90 {})
+# Off the left of ledge-b's top: run right along it, then walk off.
+on-b =: assoc(s0 "entities" assoc-in(s0.entities ["hero" "pos"] [345 125]))
+walked-off =: steps(on-b 10 right)
+
+=>: check(
+  expect("it starts idle" [state(stood) region(stood)] ["idle" "idle"])
+  expect("running follows the game's mode" state(ran) "run")
+  truthy("and shows a run frame" \(clojure::string/starts-with?(_ "run-")) region(ran))
+  truthy("footsteps puff dust" \(_ >= 2) ran.steps)
+  expect("letting go finishes the stride first" [get(hero(let-go).props "mode") state(let-go)] ["idle" "run"])
+  expect("then idles" state(stopped) "idle")
+  expect("a jump is the air state" state(up) "air")
+  expect("rising shows the jump frame" region(up) "jump")
+  expect("falling shows the fall frame" region(down) "run-3")
+  expect("it lands back on the ground" [state(landed) hero(landed).pos.1] ["idle" 230])
+  truthy("walking off a ledge falls" \(_ > 125) hero(walked-off).pos.1)
+  expect("the graph has no problems" ag-check(get(s0.animations "hero") s0.animations) []))
