@@ -13,6 +13,7 @@ mod headless;
 mod netplay;
 mod online;
 mod recording;
+mod remote;
 mod run;
 mod tick;
 #[allow(unused_imports)]
@@ -93,6 +94,8 @@ pub(crate) struct App {
     pub(crate) hosts: host::Hosts,
     /// Launched by another game: its requests on stdin (src/window_link.rs).
     pub(crate) link: Option<window_link::Link>,
+    /// `--remote`: linked to an editor on another machine (src/remote/, app/remote.rs).
+    pub(crate) remote: Option<crate::remote::Remote>,
     /// Draw problems already printed: each is printed once, not every frame.
     pub(crate) reported_draw: std::collections::HashSet<String>,
     /// A bundled game (started with no arguments): a YS error gets a

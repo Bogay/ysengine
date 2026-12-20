@@ -433,6 +433,38 @@ Both are off until asked for, and while off they cost only a flag check per
 call. While the debugger is on
 the hosted game runs a few times slower (it tracks every call).
 
+## Games on another device
+
+A host can also debug a game that runs on another machine on the same network
+(a Steam Deck, a second PC): the game dials the host, and the debugger,
+profiler, live state, Console and log above work on it.
+
+- `{"game" "listen" "id" id "port" p "dir" d}` waits for a remote game on
+  port `p` (default 7781; `0` takes any free port). `dir`, optional, is the
+  game's folder on this machine. Listening again with the same id makes a new token.
+- `input.games.<id>` then has `"status" "waiting"` and `"remote" {"port" p
+  "token" t "urls" [...] "linked" bool "from" ip "refused" why}`. The first
+  url is for another device and the last is this machine's own
+  (`ws://127.0.0.1:...`). `refused` says why the last game was turned away
+  (a wrong or old token, another game already linked).
+- On the device, run the game with that url: `gay run <game> --remote
+  ws://PC:7781/?token=...` (see [commands](../commands.md#remote-debugging)).
+  Once it links, its status is `"playing"` or `"paused"`, with its `tick`,
+  `config` and `logs`, as for a hosted game.
+- `host-play`, `host-pause` and `host-step` (any number of ticks, up to 600 at a
+  time) go to the game, which runs its own updates with its own input and
+  clock. `host-state`, `host-set-state`, the Console (`eval`), `host-debug`,
+  `host-profile` and scene edits work as above. Restart, scrub, keep, recall,
+  send and movie don't (the game is not running here), and nothing is drawn
+  in a viewport: its pictures stay on its device.
+- Only a machine on the local network (a private, link-local or loopback
+  address) with the current token can link, one at a time. When the link
+  drops, the status goes back to `"waiting"` and the game plays on; it dials
+  again every few seconds. `host-close` stops listening.
+
+The engine needs its `remote` feature (on unless built without default
+features); without it, the status says so as an error.
+
 ## Determinism
 
 Hosted games advance inside your updates, so `run --record` and `replay`

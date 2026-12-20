@@ -204,6 +204,12 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         }
         None => None,
     };
+    // Only a run links to an editor: a replay plays its recording.
+    let remote = match &args.remote {
+        Some(_) if args.cmd != "run" => bail!("--remote is for gay run"),
+        Some(url) => Some(crate::remote::Remote::connect(url)?),
+        None => None,
+    };
     let event_loop = event_loop(game.config.window_moves)?;
     let cursors = windowfx::Cursors::new(game.dir.join("assets"));
     let mut hosts = host::Hosts::new(seed);
@@ -256,6 +262,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         content_scale: 1.0,
         hosts,
         link: window_link::Link::start(),
+        remote,
         reported_draw: Default::default(),
         bundled,
         player_error: None,

@@ -87,7 +87,7 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 wat = "1"
 
 [features]
-default = ["audio", "gamepad", "clipboard", "dialogs", "keychain", "notify"]
+default = ["audio", "gamepad", "clipboard", "dialogs", "keychain", "notify", "remote"]
 # Each is gay-desktop's (crates/gay-desktop/Cargo.toml says what it brings).
 audio = ["gay-desktop/audio", "gay-core/audio"]
 gamepad = ["gay-desktop/gamepad", "gay-core/gamepad"]
@@ -95,5 +95,8 @@ clipboard = ["gay-desktop/clipboard", "gay-core/clipboard"]
 dialogs = ["gay-desktop/dialogs"]
 keychain = ["gay-desktop/keychain"]
 notify = ["gay-desktop/notify", "gay-core/notify"]
+# Remote debugging (#906, src/remote/): `gay run --remote URL` and the
+# editor's listen effect. Nothing new to build: tungstenite is here already.
+remote = []
 # `echo`, a source for tests (#490, gay_plugin::source::echo): echo, fail, count.
 echo-source = ["gay-ys-host/echo"]

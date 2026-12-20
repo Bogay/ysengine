@@ -1,0 +1,155 @@
+//! Tests of src/remote/: a game linked to an editor's hosts over a real socket.
+
+use super::*;
+use gay_core::game::Game;
+use crate::host::Hosts;
+use gay_core::save::Saves;
+use serde_json::{json, Value};
+use std::time::{Duration, Instant};
+
+#[test]
+fn tokens_and_addresses() {
+    let t = wire::token();
+    assert_eq!(t.len(), 12);
+    assert!(t.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) && !t.contains(['0', 'o', '1', 'l']), "{t}");
+    assert_ne!(t, wire::token());
+    assert_eq!(wire::token_of(Some("a=1&token=abc")), Some("abc"));
+    assert_eq!(wire::token_of(Some("tokens=abc")), None);
+    assert_eq!(wire::token_of(None), None);
+    assert!(wire::same("abc", "abc") && !wire::same("abc", "abd") && !wire::same("abc", "ab"));
+    for ip in ["127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.1.20", "169.254.3.4", "::1", "fd00::1", "fe80::2", "::ffff:192.168.0.2"] {
+        assert!(wire::lan(ip.parse().unwrap()), "{ip}");
+    }
+    for ip in ["8.8.8.8", "172.32.0.1", "2001:db8::1", "::ffff:1.1.1.1"] {
+        assert!(!wire::lan(ip.parse().unwrap()), "{ip}");
+    }
+}
+
+/// A game in a temp folder that counts its updates and logs each tenth.
+fn counter(name: &str) -> (Game, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("gay-remote-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("main.ys"),
+        "!ys-0\ndefn config():: {title: Counter, width: 32, height: 18, tick-rate: 60}\ndefn init(env):: {n: 0}\ndefn update(s in):\n  n =: s.n + 1\n  s2 =: assoc(s \"n\" n)\n  if (n % 10) == 0:\n    then: fx(s2 {\"log\" str(\"n=\" n)})\n    else: s2\ndefn view(s):: []\n",
+    )
+    .unwrap();
+    let mut g = Game::open_on(Box::new(gay_core::platform::Native), &dir, 1, Saves::default(), Value::Null, Value::Null).unwrap();
+    assert_eq!(g.error, None);
+    g.start();
+    (g, dir)
+}
+
+/// Run both ends until `done` holds for the editor's view of the game
+/// (`input.games.r`), the game updating once a round unless held.
+fn until(hosts: &mut Hosts, game: &mut Game, r: &mut Remote, frames: &mut crate::frames::FrameHistory, done: impl Fn(&Value) -> bool) -> Value {
+    let t = Instant::now();
+    let mut seen = Value::Null;
+    while t.elapsed() < Duration::from_secs(20) {
+        for req in r.poll() {
+            let extra = match answer(game, frames, r, &req) {
+                Ask::Close => continue,
+                Ask::Reply(x) => x,
+                Ask::Step(n) => {
+                    for _ in 0..n {
+                        let fx = game.update(&json!({"dt": 1.0 / 60.0}));
+                        r.note(&fx, game.tick);
+                    }
+                    Default::default()
+                }
+            };
+            let playing = !r.held();
+            let reply = reply(game, r, playing, extra);
+            r.reply(reply);
+        }
+        if !r.held() {
+            let fx = game.update(&json!({"dt": 1.0 / 60.0}));
+            r.note(&fx, game.tick);
+        }
+        hosts.advance(&json!({}), 1.0 / 60.0, &[], &mut |_, _| json!([]));
+        let s = hosts.status()["r"].clone();
+        // Logs and answers come once: keep the last of each.
+        for k in ["logs", "state", "eval"] {
+            if let Some(v) = s.get(k) {
+                seen[k] = v.clone();
+            }
+        }
+        let mut all = s.clone();
+        for k in ["logs", "state", "eval"] {
+            if !seen[k].is_null() {
+                all[k] = seen[k].clone();
+            }
+        }
+        if done(&all) {
+            return all;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("the remote game never got there: {}", hosts.status());
+}
+
+#[test]
+fn a_linked_game_answers_the_editors_tools() {
+    let (mut game, dir) = counter("link");
+    let mut hosts = Hosts::new(1);
+    hosts.effect(&json!({"game": "listen", "id": "r", "port": 0}));
+    let s = hosts.status()["r"].clone();
+    assert_eq!(s["status"], "waiting", "{s}");
+    let url = s["remote"]["urls"].as_array().and_then(|u| u.last()).and_then(Value::as_str).unwrap().to_string();
+    assert!(url.starts_with("ws://127.0.0.1:") && url.contains("/?token="), "{url}");
+
+    // A wrong token is turned away, and the editor says so.
+    let bad = url.split("token=").next().unwrap().to_string() + "token=nope";
+    let mut stray = Remote::connect(&bad).unwrap();
+    let mut frames = Default::default();
+    let t = Instant::now();
+    while hosts.status()["r"]["remote"]["refused"].is_null() && t.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(hosts.status()["r"]["remote"]["refused"].as_str().unwrap().contains("token"));
+    assert!(stray.poll().is_empty());
+    drop(stray);
+
+    let mut r = Remote::connect(&url).unwrap();
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["status"] == "playing" && s["tick"].as_u64() > Some(20) && s["logs"].is_array());
+    assert_eq!(s["remote"]["linked"], true, "{s}");
+    assert_eq!(s["config"]["title"], "Counter");
+    assert!(s["logs"][0]["text"].as_str().unwrap().starts_with("n="), "{s}");
+
+    // Paused from the editor, it stops; a step moves it one update.
+    hosts.effect(&json!({"game": "pause", "id": "r"}));
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["status"] == "paused");
+    let at = s["tick"].as_u64().unwrap();
+    hosts.effect(&json!({"game": "step", "id": "r", "ticks": 3}));
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["tick"].as_u64() == Some(at + 3));
+    assert_eq!(s["status"], "paused");
+
+    // Live state, the Console and the debugger, as for a hosted game.
+    hosts.effect(&json!({"game": "state", "id": "r"}));
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["state"]["n"].is_number());
+    assert_eq!(s["state"]["n"].as_u64(), Some(at + 3));
+    hosts.effect(&json!({"game": "set-state", "id": "r", "state": {"n": 100}}));
+    hosts.effect(&json!({"game": "eval", "id": "r", "code": "=>: S.n", "n": 1}));
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["eval"]["n"] == 1);
+    assert_eq!(s["eval"]["value"], 100, "{s}");
+    hosts.effect(&json!({"game": "debug", "id": "r", "on": true}));
+    until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["debug"]["on"] == true);
+    hosts.effect(&json!({"game": "play", "id": "r"}));
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["status"] == "playing");
+    assert!(game.state()["n"].as_u64().unwrap() >= 100, "{s}");
+
+    // When the editor closes it, the game plays on, unheld.
+    hosts.effect(&json!({"game": "pause", "id": "r"}));
+    until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["status"] == "paused");
+    hosts.effect(&json!({"game": "close", "id": "r"}));
+    let t = Instant::now();
+    while r.held() && t.elapsed() < Duration::from_secs(10) {
+        for req in r.poll() {
+            assert_eq!(answer(&mut game, &mut frames, &mut r, &req), Ask::Close);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!r.held());
+    let _ = std::fs::remove_dir_all(&dir);
+}

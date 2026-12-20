@@ -447,8 +447,7 @@ impl Child_ {
                         .partition(|e| e.get("to-host").is_some());
                     self.outbox.extend(to_host.into_iter().map(|mut e| e["to-host"].take()));
                     for m in fx.iter().filter_map(|e| e.get("log")) {
-                        let text = m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string());
-                        self.logs.push(json!({"tick": g.tick, "text": text}));
+                        self.logs.push(json!({"tick": g.tick, "text": ops::log_text(m)}));
                     }
                     if self.logs.len() > MAX_LOGS {
                         self.logs.drain(..self.logs.len() - MAX_LOGS);
@@ -531,87 +530,9 @@ impl Child_ {
                     }
                 }
             }
-            "state" => {
+            "state" | "set-state" | "eval" | "debug" | "profile" => {
                 let g = self.game.as_mut().unwrap();
-                let st = match req.get("paths") {
-                    Some(p) if p.is_object() => g.state_paths(p),
-                    _ => g.state().clone(),
-                };
-                extra.insert("state".into(), st);
-            }
-            "set-state" => {
-                let g = self.game.as_mut().unwrap();
-                let s = req.get("state").cloned().unwrap_or(Value::Null);
-                if let Err(e) = g.set_state(&s) {
-                    g.error = Some(e.0);
-                }
-            }
-            "eval" => {
-                let g = self.game.as_mut().unwrap();
-                let code = req.get("code").and_then(Value::as_str).unwrap_or("");
-                let set = req.get("set").and_then(Value::as_bool) == Some(true);
-                let n = req.get("n").cloned().unwrap_or(Value::Null);
-                extra.insert("eval".into(), match g.console(code, set) {
-                    Ok(v) => json!({"n": n, "value": v}),
-                    Err(e) => json!({"n": n, "error": e}),
-                });
-            }
-            "debug" => {
-                // Settings first, then a step, then a value (the reply has
-                // the debugger's state: see `reply`).
-                let g = self.game.as_mut().unwrap();
-                let mut cfg = Map::new();
-                for k in ["on", "breakpoints", "break-next"] {
-                    if let Some(v) = req.get(k) {
-                        cfg.insert(k.into(), v.clone());
-                    }
-                }
-                if !cfg.is_empty() || !g.debug_state()["on"].as_bool().unwrap_or(false) {
-                    let st = g.debug(&Value::Object(cfg));
-                    if let Some(p) = st.get("problem") {
-                        extra.insert("problem".into(), p.clone());
-                    }
-                }
-                if let Some(how) = req.get("step").and_then(Value::as_str) {
-                    g.debug_step(how);
-                }
-                if let Some(v) = req.get("value") {
-                    let name = v.get("name").and_then(Value::as_str).unwrap_or("");
-                    let path = v.get("path").cloned().unwrap_or(json!([]));
-                    extra.insert("debug-value".into(), json!({
-                        "name": name, "path": path,
-                        "value": g.debug_value(name, &path),
-                    }));
-                }
-            }
-            "profile" => {
-                let g = self.game.as_mut().unwrap();
-                if req.get("take").and_then(Value::as_bool) == Some(true) {
-                    let p = g.profile_take_all();
-                    let rows: Vec<Value> =
-                        p.rows.iter().map(gay_core::profiler::Row::to_json).collect();
-                    extra.insert("profile".into(), Value::Array(rows));
-                    let memory = gay_core::memprof::section(g);
-                    extra.insert("memory".into(), memory.clone());
-                    extra.insert("frames".into(), self.frames.report());
-                    // The whole report (call tree too) when asked for.
-                    if req.get("report").and_then(Value::as_bool) == Some(true) {
-                        let mut r = gay_core::profiler::report(gay_core::profiler::ReportBase {
-                            runtime: g.runtime_version(),
-                            profile: &p,
-                            gpu: None,
-                        });
-                        r.insert("frames".into(), self.frames.report());
-                        r.insert("memory".into(), memory);
-                        extra.insert("profile-report".into(), Value::Object(r));
-                    }
-                }
-                if req.get("on").and_then(Value::as_bool) == Some(true) {
-                    self.frames.clear();
-                }
-                if let Some(on) = req.get("on").and_then(Value::as_bool) {
-                    g.profile(on);
-                }
+                ops::side_op(g, &mut self.frames, op, req, &mut extra);
             }
             "movie" => {
                 // Without `out`: only the progress, which every reply carries.
@@ -681,10 +602,7 @@ impl Child_ {
         if let Some(e) = &g.error {
             extra.insert("error".into(), json!(e));
         }
-        let debug = g.debug_state();
-        if debug["on"] == true {
-            extra.insert("debug".into(), debug);
-        }
+        ops::debug_reply(g, &mut extra);
         Value::Object(extra)
     }
 }
@@ -860,6 +778,10 @@ struct Host {
     /// progress was last asked for while the game doesn't update.
     movie: Option<Value>,
     movie_asked: Option<Instant>,
+    /// A game on another device: listening for it, or linked (host/remote.rs).
+    remote: Option<crate::remote::Listener>,
+    /// When a linked remote game was last asked how it is.
+    polled: Option<Instant>,
 }
 
 /// A hosted game's process. Requests go through a writer thread and
@@ -975,6 +897,8 @@ impl Host {
             news: false,
             movie: None,
             movie_asked: None,
+            remote: None,
+            polled: None,
         }
     }
 
@@ -1083,6 +1007,9 @@ impl Host {
 
     /// Its process ended: an error status, shown in its viewport.
     fn died(&mut self) {
+        if self.remote.is_some() {
+            return self.unlinked();
+        }
         self.error = Some("the hosted game's process stopped (see its messages above)".into());
         self.proc = None;
         self.playing = false;
@@ -1117,6 +1044,10 @@ impl Host {
         }
         self.error = r.get("error").and_then(Value::as_str).map(str::to_string);
         self.debug = r.get("debug").cloned();
+        // A remote game says whether it plays (host/remote.rs).
+        if let Some(p) = r.get("playing").and_then(Value::as_bool) {
+            self.playing = p;
+        }
         if let Some(r) = r.get("rate").and_then(Value::as_u64) {
             self.rate = Some(r);
         }
@@ -1176,7 +1107,8 @@ impl Host {
     fn poll(&mut self) -> bool {
         let mut changed = self.receive(false);
         let Some(p) = &mut self.proc else { return changed };
-        let ended = p.child.as_mut().map_or(true, |c| matches!(c.try_wait(), Ok(Some(_)) | Err(_)));
+        // A remote game has no process here: its link's end comes as an answer.
+        let ended = p.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(Some(_)) | Err(_)));
         if ended {
             // Its last answers may still be in the pipe.
             self.receive(false);
@@ -1255,6 +1187,7 @@ impl Host {
         {
             s["gpu-ms"] = json!(ms);
         }
+        self.remote_status(&mut s);
         s
     }
 }
@@ -1343,6 +1276,10 @@ impl Hosts {
             self.games.remove(&id);
             return self.windows.effect(self.game_dir.as_deref(), &id, e, self.live);
         }
+        if what == "listen" {
+            self.windows.effect(None, &id, &json!({"game": "close"}), true);
+            return self.listen(&id, e);
+        }
         if what == "open" {
             self.windows.effect(None, &id, &json!({"game": "close"}), true);
             self.open(&id, e, None);
@@ -1353,6 +1290,9 @@ impl Hosts {
             return;
         };
         self.dirty = true;
+        if h.remote.is_some() && h.remote_effect(what, e) {
+            return;
+        }
         match what {
             "restart" if h.proc.is_none() || (h.busy() && h.waited() >= h.patience()) => {
                 // Stuck (or its process ended): a new process, opened the
@@ -1580,6 +1520,10 @@ impl Hosts {
             }
             // A movie renders on while the game is paused: ask how far it got
             // (a playing game's updates bring that anyway).
+            if h.remote.is_some() {
+                self.dirty |= h.remote_advance();
+                continue;
+            }
             if !h.playing
                 && h.proc.is_some()
                 && !h.busy()
@@ -1765,5 +1709,7 @@ fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool, sandbox: Option<&ga
     Proc::new(cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()?)
 }
 
+pub(crate) mod ops;
+mod remote;
 #[cfg(test)]
 mod tests;

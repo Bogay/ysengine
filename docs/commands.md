@@ -10,6 +10,7 @@ browser, and what happens when a game fails. The game API itself is in [game-api
 | `gay --version` | Print the engine version and the file formats it reads. |
 | `gay run <dir> [--seed N] [--record FILE] [--mute] [--profile] [--history N] [--profile-out F.json] [--flame F.svg] [--trace F.json] [--vfx-quality Q]` | Play. `--history N` keeps N states for F2 time travel (default 600, `0` turns it off; the game's `history` config key sets the same). `--vfx-quality 0.5` draws half the [particle file](prelude/particle-file.md#quality) particles. `--record` writes every input to a replay file ([replaying it in `shot`](testing.md#input-recordings-run---record-shot---input)). `--mute` turns sound off. `--profile` prints [where the time went](performance.md#which-functions-take-the-time---profile) and [what takes the memory](performance.md#what-takes-the-memory) when the window closes; `--flame` writes a flame graph, `--trace` a timeline for Perfetto and `--profile-out` a JSON report ([docs](performance.md#where-the-time-goes-call-by-call---flame-and---trace)). |
 | `gay run <dir> --net ws://HOST:7878/ROOM [--players N] [--delay N] [--netcode rollback] [--name N] [--meta JSON] [--watch]` (or `wss://`) | Play online with the other players in ROOM, or with `--watch`, [watch](multiplayer.md#spectators) their game without a seat. `--netcode` overrides the game's [netcode](multiplayer.md#rollback). `--name` and `--meta` tell the others who you are ([player meta](multiplayer.md#player-meta); they work with `--relay` too). See [Online multiplayer](#online-multiplayer). |
+| `gay run <dir> --remote ws://PC:7781/?token=T` | Link to an editor on another machine for debugging: its debugger, profiler, live state and log work on this game, which runs here with its own window and input. See [Remote debugging](#remote-debugging). |
 | `gay run <dir> --relay ws://HOST:7878` | Start in the relay's lobby, where the game lists open rooms and joins or opens one. See [The lobby](multiplayer.md#the-lobby). |
 | `gay run <dir> --server NAME=URL` | Point one of the game's [servers](prelude/http.md#servers) (config `servers`) at another address, such as a deployed copy: `env.servers` has it, and `http` may reach it. Repeat for more. Any command that opens a game takes it. In the browser: `?server.NAME=URL`. |
 | `gay run <dir> --sandboxed [--allow all,net,notify,open,secrets,http-local,http=HOST]` | Run a game someone else made (a [game package](sharing.md#game-packages) a launcher downloaded) with nothing it wasn't given: no sources, a read-only folder, its saves and `user://` files in a folder of its own, `http` only to the `http=` hosts and never to this machine or its network, and `open`, `notify`, the OS keychain and online play only when allowed. See [Sandboxed runs](sharing.md#sandboxed-runs). |
@@ -55,6 +56,23 @@ In a `run` or `replay` window:
 
 Recordings stay replayable: with `--record`, resuming from an earlier state cuts the file back
 to that state, and in `replay` the inputs after it are played again. Save slots are not rewound.
+
+## Remote debugging
+
+To debug a game on another machine on the same network (a Steam Deck, a second PC), a game
+on your PC listens for it (the `listen` game effect, [host](prelude/host.md#games-on-another-device))
+and shows an address with a one-time token. Run the game on the other machine with it:
+
+```bash
+gay run examples/games/pong --remote ws://192.168.1.20:7781/?token=abcd2345efgh
+```
+
+The game starts at once and dials the PC, again every few seconds while it can't. Once linked,
+the PC can pause it, step it, read and set its state, use the Console, the debugger and the
+profiler, and see its `log` lines; the game draws, hears and takes input on its own machine.
+When the PC stops listening the game plays on. Only machines on the local network with the
+current token can link, one at a time. A bundled game takes no command line, so it never
+links. A build without the `remote` cargo feature refuses `--remote` and says why.
 
 ## Online multiplayer
 
