@@ -37,7 +37,7 @@
 //!
 //! A cell's key is `cx * 2^32 + cy`, one integer.
 
-use gay_plugin::{NativeFunction, NativePlugin};
+use gay_plugin::{NativeFunction, NativePlugin, finite as num};
 use std::collections::HashMap;
 use gay_ys::eval::{R, err};
 use gay_ys::map::Map;
@@ -212,19 +212,6 @@ impl Grid {
 }
 
 // ---------------------------------------------------------------- YS values
-
-/// A number as a float; `what` names it in the error (made only then).
-fn num(what: impl Fn() -> String, v: &Value) -> R<f64> {
-    let f = match v {
-        Value::Int(i) => *i as f64,
-        Value::Float(f) => *f,
-        other => return err(format!("{}: want a number, got {} ({})", what(), other.type_name(), pr_str(other))),
-    };
-    if !f.is_finite() {
-        return err(format!("{}: want a finite number, got {f}", what()));
-    }
-    Ok(f)
-}
 
 /// The string keys the functions read, made once a call.
 struct Keys {
