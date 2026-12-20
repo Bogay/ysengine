@@ -33,6 +33,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   player may hold `layers: [[clip time weight loop] ...]`: timeline clips mix, a mesh look gets
   its glTF clips as the blend list, frame clips show the heaviest (`dissolve: true` on the look
   draws the two heaviest). See docs/prelude/timeline.md, "Mixing clips".
+- **Mipmaps for asset images that shaders read.** `image("name" uv)` in a `defshader` (2D, post or
+  mesh) now reads an `assets/` image through a mip chain, built on the CPU in linear light, with
+  trilinear filtering. A fine pattern far away or at a grazing angle (TAM hatching on a floor) now
+  averages to grey instead of aliasing into noise. The image takes about a third more memory,
+  once, when a shader first reads it. Sprites and meshes are unchanged (nearest, or mipmapped with
+  `filter: linear`). No new shader names: `image-lod` is not added yet.
 - **Breaking: multiplayer messages are KYAML (protocol version 2).** Each message is one KYAML
   map, the strict flow-style subset of YAML (`{type: "input", tick: 3, input: {..}}`): double-quoted
   strings, bare or quoted keys, JSON numbers, no block style, anchors, aliases, tags or `---`. JSON

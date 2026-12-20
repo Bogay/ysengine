@@ -518,6 +518,14 @@ earlier in the frame. With the mesh's own `texture` that makes two images a draw
 what toon looks are built from: a ramp image that turns the light into bands, a matcap read
 by the normal, a mask that says where the shadow goes.
 
+An asset image that a shader reads with `image("name" uv)` is read through a mip chain (smaller
+copies, each half the size, averaged in linear light), with trilinear filtering. A fine pattern
+seen small or at a grazing angle, like hatching on a floor, fades to its average grey and does
+not shimmer into noise. This costs a second copy of the image with about a third more memory, made
+the first time a shader reads it. Sprites and meshes keep their own rule: nearest unless
+`filter: linear`, which also uses mip levels. Canvases and groups drawn `into` a name have no mip
+levels (they change every frame), so they are read bilinearly at full size.
+
 ```yaml
 # Cel shading: the light on the surface picks a colour from a ramp image
 # (assets/ramp.png, light to dark across), times the mesh's own texture.

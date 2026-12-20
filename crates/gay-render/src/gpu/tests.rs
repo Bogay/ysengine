@@ -239,6 +239,18 @@ fn mip_chain_levels_and_bleed() {
 }
 
 #[test]
+fn mip_chain_averages_in_linear_light() {
+    // A 1 px black and white checker: every level is half the light, which is
+    // about 188 in sRGB (averaging the stored values would give 128).
+    let px: Vec<u8> = (0..8 * 8).flat_map(|i| if (i % 8 + i / 8) % 2 == 0 { [255, 255, 255, 255] } else { [0, 0, 0, 255] }).collect();
+    let levels = mip_chain(8, 8, px);
+    assert_eq!(levels.len(), 4);
+    for l in &levels[1..] {
+        assert!(l.2.chunks_exact(4).all(|p| p[..3].iter().all(|&c| c.abs_diff(188) <= 1) && p[3] == 255), "{}x{}: {:?}", l.0, l.1, &l.2[..4]);
+    }
+}
+
+#[test]
 fn linear_filter_smooths_sprites() {
     let dir = std::env::temp_dir().join(format!("gay-engine-filter-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
