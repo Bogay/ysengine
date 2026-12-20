@@ -4,7 +4,27 @@
 
 # The state init returns for this seed (the env otherwise matches the engine's:
 # config size, data/*.json and data/*.yaml, scenes/ and prefabs/, and no save slots).
-defn test-init(seed): engine-split(init(assoc(engine-env "seed" seed))).0
+defn test-init(seed): test-phys-start(engine-split(init(assoc(engine-env "seed" seed))))
+
+# The physics world, as the engine runs it (src/tools/testphys.rs): init's
+# physics effects build it; before each update it steps by the input's dt and
+# reports in input.physics (unless the test gave its own), and the update's
+# physics effects change it. Each state a helper returns keeps its own copy of
+# the world; a state the test made itself has none, and steps without physics.
+# init's [state effects]: the state, with its new world.
+defn test-phys-start(r): engine-test-physics-start(r.0 r.1)
+
+# The input with the world of state s stepped by its dt, as update gets it.
+defn test-phys-input(s in):
+  p =: engine-test-physics-step(s if(contains?(in "physics") nil get(in "dt" 0)))
+  =>: if(p assoc(in "physics" p) in)
+
+# update's [state effects], after its physics effects reach the world.
+defn test-phys-done(r): vector(engine-test-physics-done(r.0 r.1) r.1)
+
+# s, a state the test changed itself, with a copy of the physics world of from:
+#   test-step(test-with-world(assoc(s "hp" 1) s) {})
+defn test-with-world(s from): engine-test-physics-copy(s from)
 
 defn test-key-set(ks):
   cond:
@@ -33,7 +53,7 @@ defn test-input(opts):
     touches:: mapv(fn([t] merge({"id" 0 "x" 0 "y" 0 "pressed" false "released" false} t)) get(o "touches" []))
 
 # update(state input) split into [new-state effects].
-defn test-update(s in): engine-split(update(s test-input(in)))
+defn test-update(s in): test-phys-done(engine-split(update(s test-phys-input(s test-input(in)))))
 
 # The state after one update.
 defn test-step(s in): test-update(s in).0
@@ -50,9 +70,10 @@ defn test-run(s inputs): reduce(test-step s inputs)
 #   test-edit-update(s {"scenes" {"level1" file}} {})
 defn test-edit-update(s edit opts):
   hook =: resolve(quote(scene-edited))
+  in =: test-phys-input(s assoc(test-input(opts) "scene-edit" edit))
   a =: engine-split(if(hook hook(s edit) s))
-  b =: engine-split(update(a.0 assoc(test-input(opts) "scene-edit" edit)))
-  =>: vector(b.0 vec(concat(a.1 b.1)))
+  b =: engine-split(update(a.0 in))
+  =>: test-phys-done(vector(b.0 vec(concat(a.1 b.1))))
 
 # The state after a scene edit and one update with no keys held.
 defn test-edit(s edit): test-edit-update(s edit {}).0
@@ -77,7 +98,7 @@ defn test-picks(s fx):
 #   test-net-step(s [{"keys" ["up"]} {}])
 defn test-net-input(players-opts):
   hash-map("dt" engine-test-dt "tick" 0 "players" mapv(test-input players-opts))
-defn test-net-update(s players-opts): engine-split(update(s test-net-input(players-opts)))
+defn test-net-update(s players-opts): test-phys-done(engine-split(update(s test-phys-input(s test-net-input(players-opts)))))
 defn test-net-step(s players-opts): test-net-update(s players-opts).0
 
 # The state after running every online tick in order.
@@ -99,9 +120,9 @@ defn test-net-guess(opts):
 
 # The state init returns in an online game, as player me of players.
 defn test-init-net(seed me players):
-  engine-split(init(assoc(engine-env "seed" seed "net" {"me" me "players" players}))).0
+  test-phys-start: engine-split(init(assoc(engine-env "seed" seed "net" {"me" me "players" players})))
 
 # The state init returns in a game started in a relay's lobby (see the
 # lobby prelude module); lobby is env.lobby, such as {"relay" "ws://host"}.
 defn test-init-lobby(seed lobby):
-  engine-split(init(assoc(engine-env "seed" seed "lobby" lobby))).0
+  test-phys-start: engine-split(init(assoc(engine-env "seed" seed "lobby" lobby)))
