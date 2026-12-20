@@ -22,7 +22,8 @@ defn test-phys-input(s in):
 # update's [state effects], after its physics effects reach the world.
 defn test-phys-done(r): vector(engine-test-physics-done(r.0 r.1) r.1)
 
-# s, a state the test changed itself, with a copy of the physics world of from:
+# s, a state the test changed itself, with a copy of the physics world of from
+# (s as it is when from has none; a copy of s when s has a world already):
 #   test-step(test-with-world(assoc(s "hp" 1) s) {})
 defn test-with-world(s from): engine-test-physics-copy(s from)
 

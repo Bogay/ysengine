@@ -25,20 +25,13 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
+#[derive(Default)]
 struct Worlds {
     /// The states helpers returned (while they are alive) and their worlds.
     by_state: Vec<(Weak<Map>, Physics)>,
     /// The world of the update running, between `step` and `done`, or none
     /// when its state has no world (the test made it).
     running: Option<Physics>,
-    /// The state that update started from.
-    from: *const Map,
-}
-
-impl Default for Worlds {
-    fn default() -> Self {
-        Worlds { by_state: Vec::new(), running: None, from: std::ptr::null() }
-    }
 }
 
 thread_local! {
@@ -52,13 +45,20 @@ impl Worlds {
         self.by_state.iter().find(|(w, _)| std::ptr::eq(w.as_ptr(), Rc::as_ptr(m))).map(|(_, p)| p.clone())
     }
 
-    /// `world` goes with state `s` from now on. Only a map can keep one.
-    fn keep(&mut self, s: &Ys, world: Physics) {
+    /// `world` goes with state `s` from now on; returns the state. Only a
+    /// map can keep one. A map that already has a world (update handed back
+    /// the state it was given, a constant start state returned twice) keeps
+    /// it: the world goes with a copy of the map instead.
+    fn keep(&mut self, s: Ys, world: Physics) -> Ys {
         self.by_state.retain(|(w, _)| w.strong_count() > 0);
-        if let Ys::Map(m) = s {
-            self.by_state.retain(|(w, _)| !std::ptr::eq(w.as_ptr(), Rc::as_ptr(m)));
-            self.by_state.push((Rc::downgrade(m), world));
-        }
+        let Ys::Map(m) = &s else { return s };
+        let m = if self.by_state.iter().any(|(w, _)| std::ptr::eq(w.as_ptr(), Rc::as_ptr(m))) {
+            Rc::new((**m).clone())
+        } else {
+            m.clone()
+        };
+        self.by_state.push((Rc::downgrade(&m), world));
+        Ys::Map(m)
     }
 }
 
@@ -87,8 +87,7 @@ fn apply(world: &mut Physics, fx: &[Value]) {
 pub fn start(a: &[Ys]) -> R<Ys> {
     let mut world = Physics::default();
     apply(&mut world, &effects(a.get(1)));
-    WORLDS.with(|w| w.borrow_mut().keep(&a[0], world));
-    Ok(a[0].clone())
+    Ok(WORLDS.with(|w| w.borrow_mut().keep(a[0].clone(), world)))
 }
 
 /// `engine-test-physics-step(state dt)`: an update of `state` begins. Its
@@ -106,10 +105,6 @@ pub fn step(a: &[Ys]) -> R<Ys> {
         let mut world = w.of(&a[0]);
         let report = world.as_mut().zip(dt).and_then(|(world, dt)| world.tick(dt));
         w.running = world;
-        w.from = match &a[0] {
-            Ys::Map(m) => Rc::as_ptr(m),
-            _ => std::ptr::null(),
-        };
         let report = report.and_then(|r| crate::load::trusted_json(&r).ok());
         Ok(report.map_or(Ys::Nil, |r| from_json(&r)))
     })
@@ -117,15 +112,12 @@ pub fn step(a: &[Ys]) -> R<Ys> {
 
 /// `engine-test-physics-done(state fx)`: the update returned `state` and
 /// `fx`; the world gets fx's physics effects and goes with the new state.
-/// Returns the state: when update returned the very state it was given (a
-/// paused game), a copy of it, so the world it started from stays its own.
+/// Returns the state, or a copy of it when it already has a world (see
+/// `Worlds::keep`).
 pub fn done(a: &[Ys]) -> R<Ys> {
     WORLDS.with(|w| {
         let mut w = w.borrow_mut();
-        let state = match &a[0] {
-            Ys::Map(m) if std::ptr::eq(Rc::as_ptr(m), w.from) => Ys::Map(Rc::new((**m).clone())),
-            s => s.clone(),
-        };
+        let state = a[0].clone();
         let fx = effects(a.get(1));
         // A state the test made steps on without a world until its update
         // makes one with a `world` effect (a level loaded in update). The
@@ -138,24 +130,27 @@ pub fn done(a: &[Ys]) -> R<Ys> {
                 None => (None, &fx[..]),
             },
         };
-        if let Some(mut world) = world {
-            apply(&mut world, fx);
-            w.keep(&state, world);
-        }
-        Ok(state)
+        Ok(match world {
+            Some(mut world) => {
+                apply(&mut world, fx);
+                w.keep(state, world)
+            }
+            None => state,
+        })
     })
 }
 
-/// `engine-test-physics-copy(state from)`: `state` gets a copy of the world
-/// of `from`, if `from` has one. Returns the state.
+/// `engine-test-physics-copy(state from)`: `state` (or a copy of it, when
+/// it has a world already) with a copy of the world of `from`. When `from`
+/// has none, `state` comes back as it is.
 pub fn copy(a: &[Ys]) -> R<Ys> {
     WORLDS.with(|w| {
         let mut w = w.borrow_mut();
-        if let Some(world) = w.of(a.get(1).unwrap_or(&Ys::Nil)) {
-            w.keep(&a[0], world);
-        }
-    });
-    Ok(a[0].clone())
+        Ok(match w.of(a.get(1).unwrap_or(&Ys::Nil)) {
+            Some(world) => w.keep(a[0].clone(), world),
+            None => a[0].clone(),
+        })
+    })
 }
 
 #[cfg(test)]
@@ -220,13 +215,15 @@ mod tests {
         std::fs::write(
             dir.join("main.ys"),
             r#"!ys-0
+START =: hash-map("n" 0)
 defn init(env):
   w =: phys-world({"gravity" [0 100] "unit" 1})
   b =: phys-add("ball" {"pos" [0 0] "shape" "ball" "radius" 1})
-  =>: fx(hash-map("n" 0) w b)
+  =>: fx(START w b)
 defn update(s in):
   cond:
     get-in(in ["pressed" "p"]): s
+    get-in(in ["pressed" "r"]): START
     get-in(in ["pressed" "space"]): fx(phys-sync(s in) phys-impulse("ball" [50 0]))
     else: phys-sync(s in)
 defn view(s): -[]
@@ -247,6 +244,10 @@ kept =: test-idle(test-with-world(assoc(a "n" 1) a) 5)
 fake =: test-step(s0 {"physics" {"dim" 2 "bodies" [["ball" 5 6 0 0 0 0]]}})
 after-fake =: test-step(fake {})
 paused =: test-run(s0 repeat(10 {"pressed" ["p"]}))
+reset =: test-step(a {"pressed" ["r"]})
+moved-on =: test-idle(reset 5)
+other =: test-init(2)
+borrowed =: test-with-world(s0 a)
 =>: check(
   truthy("the ball falls" \(_ > 0) y(a))
   expect("stepping s0 again starts from its world" y(b) y(a))
@@ -257,7 +258,12 @@ paused =: test-run(s0 repeat(10 {"pressed" ["p"]}))
   expect("a report in the opts is used as given" [x(fake) y(fake)] [5 6])
   truthy("and the world was not stepped" \(_ < y(a)) y(after-fake))
   expect("an update that returns its state leaves that state's world alone" y(test-idle(s0 10)) y(a))
-  truthy("while its own world moved on" \(_ > y(a)) y(test-idle(paused 10))))
+  truthy("while its own world moved on" \(_ > y(a)) y(test-idle(paused 10)))
+  truthy("a reset to the start state carries a's world on" \(_ > y(a)) y(moved-on))
+  expect("and leaves s0's alone" y(test-idle(s0 10)) y(a))
+  expect("so does a second test-init" y(test-idle(other 10)) y(a))
+  truthy("test-with-world on s0 gives a copy" \(_ > y(a)) y(test-idle(borrowed 5)))
+  expect("and s0 keeps its own" y(test-idle(s0 10)) y(a)))
 "#,
         )
         .unwrap();

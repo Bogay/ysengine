@@ -57,7 +57,7 @@ the messages (nested lists are flattened, so a helper can return several).
 | `test-effects(state opts)` | the effects only, e.g. `[{"sound" "eat"}]` |
 | `test-run(state list-of-opts)` | the state after one update per entry |
 | `test-idle(state n)` | the state after `n` updates with no keys |
-| `test-with-world(state from)` | `state` with a copy of `from`'s physics world (see [Physics](#physics)) |
+| `test-with-world(state from)` | `state` with a copy of `from`'s physics world, or `state` as it is when `from` has none (see [Physics](#physics)) |
 | `test-view(state)` | the draw commands `view` returns |
 | `test-picks(state effects)` | the answers to the `pick` effects among `effects` against `state`'s view, as the next update's `input.picks` gets them without a GPU: point picks find ids by shape (meshes by their rest bounds), and `{"pick" "mesh" ...}` reads `assets/` for clips, bounds, nodes, joints and geometry as the GPU answers. `r =: test-update(s {})` then `test-step(r.0 {"picks" test-picks(r.0 r.1)})` |
 | `test-edit-update(state edit opts)` | `[new-state effects]` after a scene file edit, the way the engine delivers it: `scene-edited(state edit)`, then one `update` with `test-input(opts)` carrying `scene-edit`. `edit` is `{"scenes" {name file} "prefabs" {...}}` (see [Scene files](game-api.md#scene-files)) |
@@ -82,6 +82,9 @@ faster than real time, so a live answer would not arrive). A plugin's source ans
 Write `{}` for "no input": `test-step(s {})`. In YS code mode a bare `{}` as a
 whole value is read as YAML, so use `hash-map()` there.
 
+See `examples/games/snake/tests/` and `examples/games/pong/tests/` for examples. `cargo test`
+runs them too.
+
 ## Physics
 
 A game's physics world runs in its tests the way it runs in `shot` and `run` (see
@@ -103,19 +106,22 @@ The same seed and inputs give the same bodies as a `shot --input` recording of t
 Each state a helper returns keeps its own copy of the world (a state that is a map; a game
 whose state is a list or a number has no physics in tests), so `test-step(s0 a)` and
 `test-step(s0 b)` both start from `s0`'s world, even when `update` hands back the state it was
-given. A state the test built or changed itself, such
-as `assoc(s "player-pos" [3 1])` or a state from one of the game's own functions, has no world:
-it steps without physics, as every test did before, so placing things by hand still works
-(the world would move them back). Its update's physics effects are dropped until one of them
-is a `phys-world` (a level loaded in `update`): from that one on they build a new world, which
-the states after it keep. `test-with-world(s from)` gives such a state a copy of the
-world of `from`: `test-step(test-with-world(assoc(s "hp" 1) s) {})`.
+given or a constant start state twice.
+
+A state the test built or changed itself, such as `assoc(s "player-pos" [3 1])` or a state from
+one of the game's own functions, has no world: it steps without physics, as every test did
+before, so placing things by hand still works (the world would move them back). Its update's
+physics effects are dropped until one of them is a `phys-world` (a level loaded in `update`):
+from that one on they build a new world, which the states after it keep.
+`test-with-world(s from)` gives such a state a copy of the world of `from`:
+`test-step(test-with-world(assoc(s "hp" 1) s) {})`. When `from` has no world, `s` comes back
+as it is.
 
 To try a fake report instead, give `"physics"` in the opts: the world is then not stepped for
-that update. `test-effects` still lists the `physics` effects an update asks for.
-
-See `examples/games/snake/tests/` and `examples/games/pong/tests/` for examples. `cargo test`
-runs them too.
+that update. `test-effects` still lists the `physics` effects an update asks for. Every step's
+`dt` is the one in its opts, or `1 / tick-rate` from `config`: a `tick-rate` effect does not
+change it, so a game that changes its rate as it runs steps differently in a test than in `run`
+(a recording keeps each tick's `dt`).
 
 ## Input recordings: `run --record`, `shot --input`
 
