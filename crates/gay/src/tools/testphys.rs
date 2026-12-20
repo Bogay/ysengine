@@ -135,7 +135,12 @@ pub fn done(a: &[Ys]) -> R<Ys> {
                 apply(&mut world, fx);
                 w.keep(state, world)
             }
-            None => state,
+            // A world-less update that hands back a state with a world (a
+            // reset to the start state) stays world-less: a copy, unknown.
+            None => match &state {
+                Ys::Map(m) if w.of(&state).is_some() => Ys::Map(Rc::new((**m).clone())),
+                _ => state,
+            },
         })
     })
 }
@@ -240,6 +245,7 @@ a =: test-idle(s0 10)
 b =: test-idle(s0 10)
 pushed =: test-run(s0 [{"pressed" ["space"]} {} {}])
 hand =: test-idle(assoc(a "n" 1) 5)
+hand-reset =: test-idle(test-step(assoc(a "n" 5) {"pressed" ["r"]}) 10)
 kept =: test-idle(test-with-world(assoc(a "n" 1) a) 5)
 fake =: test-step(s0 {"physics" {"dim" 2 "bodies" [["ball" 5 6 0 0 0 0]]}})
 after-fake =: test-step(fake {})
@@ -254,6 +260,7 @@ borrowed =: test-with-world(s0 a)
   expect("an impulse moves it" (x(pushed) > 0) true)
   expect("and leaves s0's world alone" y(test-idle(s0 10)) y(a))
   expect("a state the test changed steps without physics" y(hand) y(a))
+  expect("even after its update hands back a state with a world" y(hand-reset) nil)
   truthy("test-with-world gives it a copy" \(_ > y(a)) y(kept))
   expect("a report in the opts is used as given" [x(fake) y(fake)] [5 6])
   truthy("and the world was not stepped" \(_ < y(a)) y(after-fake))

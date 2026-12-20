@@ -199,7 +199,9 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Ar
 /// game's files with the plugins line and the driver; `test_assert` and
 /// `test_game` for test files), init's `env`, the `fonts` metrics handed to
 /// the prelude and the `tick_rate`, for running a game outside the engine
-/// (such as on the `ysc` binary).
+/// (such as on the `ysc` binary). `test_game`'s helpers call natives only
+/// `gay test` defines (`engine-test-picks`, the `engine-test-physics-*` ones
+/// in src/tools/testphys.rs), so outside it they need stand-ins.
 pub(crate) fn dump(args: Args) -> Result<()> {
     let game = Game::open(&args.dir, args.seed.unwrap_or(1), Saves::default())?;
     if let Some(e) = &game.error {
