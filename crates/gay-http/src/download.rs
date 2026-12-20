@@ -175,8 +175,8 @@ impl Download {
             return Step::Stop;
         }
         let limit = self.limit();
-        // Room left under the limit: what fits is kept, so that the
-        // answer is the same however the bytes are split.
+        // One byte past the limit fails the whole download, wherever the
+        // chunks split, so the answer is the same however they come.
         let room = limit.saturating_sub(self.got);
         if bytes.len() as u64 > room {
             self.got = limit + 1;
