@@ -1260,7 +1260,8 @@ mod tests {
         // Back after a drop: the log from tick 60 on, not before.
         let w3 = watch_raw(url, json!({"from": 60})).unwrap();
         let mut first_tick = None;
-        for _ in 0..200 {
+        let end = Instant::now() + PATIENCE;
+        while Instant::now() < end {
             if let Some(Event::Message(m)) = w3.client.poll() {
                 if m["type"] == "input" {
                     first_tick = m["tick"].as_u64();
@@ -1302,8 +1303,13 @@ mod tests {
     }
 
     /// Run players until each has run `ticks` ticks.
+    /// How long `play` and `hear` wait. A time, not a count of polls: a busy
+    /// machine (CI, a relay in YS on a loaded runner) is slow, not stuck.
+    const PATIENCE: Duration = Duration::from_secs(30);
+
     fn play(players: &mut [&mut Player], ticks: usize) {
-        for _ in 0..2000 {
+        let end = Instant::now() + PATIENCE;
+        while Instant::now() < end {
             for p in players.iter_mut() {
                 p.step(ticks);
             }
@@ -1317,7 +1323,8 @@ mod tests {
 
     /// Run a player until it hears a message of type `ty` (and take it).
     fn hear(p: &mut Player, ty: &str) -> Value {
-        for _ in 0..2000 {
+        let end = Instant::now() + PATIENCE;
+        while Instant::now() < end {
             p.step(usize::MAX);
             if let Some(i) = p.heard.iter().position(|m| m["type"] == ty) {
                 return p.heard.remove(i);
@@ -1386,7 +1393,8 @@ mod tests {
     /// Poll a lobby until its snapshot passes `ok`; returns the room that
     /// started, if one did.
     fn settle(l: &mut Lobby, what: &str, ok: impl Fn(&Value) -> bool) -> Option<(Joined, String)> {
-        for _ in 0..400 {
+        let end = Instant::now() + PATIENCE;
+        while Instant::now() < end {
             let started = l.poll();
             if started.is_some() || ok(&l.snapshot()) {
                 return started;
