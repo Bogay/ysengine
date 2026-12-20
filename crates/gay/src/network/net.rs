@@ -190,7 +190,7 @@ pub fn now_secs() -> u64 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)] // the rollback wiring (plan R3) uses it
 pub enum FxClass {
-    /// Part of the simulation (`physics`, `tick-rate`, `locale`): applied on
+    /// Part of the simulation (`physics`, `tick-rate`, `locale`, `video`): applied on
     /// every run and rolled back with the frame (`Game::advance` does it).
     State,
     /// A one-shot sound, a rumble, a log line: carried out the first time
@@ -217,7 +217,7 @@ pub enum FxClass {
 /// Sort an effect for rollback.
 #[allow(dead_code)] // the rollback wiring (plan R3) uses it
 pub fn fx_class(e: &Value) -> FxClass {
-    if crate::physics::Physics::is_effect(e) || gay_core::game::tick_rate_effect(e).is_some() || gay_core::game::is_locale_effect(e) {
+    if crate::physics::Physics::is_effect(e) || gay_core::game::tick_rate_effect(e).is_some() || gay_core::game::is_locale_effect(e) || gay_core::videos::is_effect(e) {
         FxClass::State
     } else if gay_core::files::is_effect(e) || crate::host::Hosts::is_effect(e) || crate::draw::is_pick(e) || e.get("load").is_some() || e.get("open").is_some()
         || e.get("update-again").is_some()
@@ -984,6 +984,7 @@ mod tests {
             (json!({"tick-rate": 30}), State),
             (json!({"locale": "fr"}), State),
             (json!({"locale": null}), State),
+            (json!({"video": "intro", "seek": 2}), State),
             (json!({"sound": "hit"}), OneShot),
             (json!({"sound": "hit", "volume": 0.5}), OneShot),
             (json!({"rumble": 0, "strong": 1, "ms": 100}), OneShot),

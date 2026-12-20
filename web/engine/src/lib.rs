@@ -62,6 +62,8 @@ mod http;
 // The source effect's engine (#490): one set per game in engine.js.
 use gay_core::plugin_sources as engine_sources;
 mod source;
+// The video effect's play state (#908), for web/video.js.
+mod video;
 mod profiling;
 mod render;
 mod rules;

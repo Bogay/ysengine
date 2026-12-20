@@ -33,6 +33,7 @@ for (const [fx, want] of [
   [{ 'tick-rate': 30 }, 'state'],
   [{ locale: 'fr' }, 'state'],
   [{ locale: null }, 'state'],
+  [{ video: 'intro', seek: 2 }, 'state'],
   [{ sound: 'hit' }, 'one-shot'],
   [{ sound: 'hit', volume: 0.5 }, 'one-shot'],
   [{ rumble: 0, strong: 1, ms: 100 }, 'one-shot'],

@@ -54,6 +54,7 @@ mod glsl;
 mod assets;
 mod batches;
 mod frame;
+mod live;
 mod passes;
 mod pipeline;
 mod setup;
@@ -323,6 +324,10 @@ pub struct Gpu {
     net_images: HashMap<String, (Arc<image::RgbaImage>, u64)>,
     /// The version the next http image gets.
     image_version: u64,
+    /// Live images (live.rs): textures pictures are copied into on the GPU.
+    live: HashMap<String, live::Live>,
+    /// Each live image's version, as `net_images` has one.
+    live_versions: HashMap<String, u64>,
     /// The canvases being drawn now (outermost first), each with the
     /// canvases it has drawn from so far: one can't draw itself.
     drawing_canvases: Vec<(String, Vec<(String, u64)>)>,

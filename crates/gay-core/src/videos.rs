@@ -91,6 +91,9 @@ pub struct Videos {
     out: Vec<Value>,
     /// Said that there is no plugin to draw them.
     warned: bool,
+    /// The page draws them (the browser, web/video.js): no plugin is
+    /// needed, and each video's size and length come later ([`Videos::opened`]).
+    pub page: bool,
     /// Videos a restored state has that the plugin doesn't have open (they
     /// stopped, or another file took the id, after it was kept).
     reopen: std::collections::BTreeSet<String>,
@@ -247,6 +250,7 @@ impl Videos {
                 }
                 Err(m) => problem = Some(m),
             },
+            None if self.page => {}
             None if !self.warned => {
                 self.warned = true;
                 problem = Some("no plugin draws videos in this build: add video to config requires: (the desktop engine needs --features video)".into());
@@ -296,6 +300,25 @@ impl Videos {
     /// input.videos: each video's state, or None without any.
     pub fn input(&self) -> Option<Value> {
         (!self.clips.is_empty()).then(|| Value::Object(self.clips.iter().map(|(id, c)| (id.clone(), c.to_json())).collect::<Map<String, Value>>()))
+    }
+
+    /// What the page found a video's file to be, once it read it (the
+    /// browser): its size and length from now on.
+    pub fn opened(&mut self, id: &str, o: gay_ys_host::plugins::picture::Opened) {
+        let Some(c) = self.clips.get_mut(id) else { return };
+        if !(o.length.is_finite() && o.length >= 0.0) {
+            return;
+        }
+        c.length = Some(o.length);
+        c.size = Some((o.width, o.height));
+        if c.time >= o.length {
+            if c.looping && o.length > 0.0 {
+                c.time %= o.length;
+            } else {
+                c.time = o.length;
+                c.ended = true;
+            }
+        }
     }
 
     /// The effects the videos made since the last call (sounds, image drops).

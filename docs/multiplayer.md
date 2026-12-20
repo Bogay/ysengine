@@ -112,7 +112,7 @@ Then a machine does not wait for the others' inputs. It runs the next tick at
 once, guessing what a missing player does: their last input with every edge
 cleared (keys stay held; `pressed`, `released`, clicks, the wheel, typed text and
 touches that begin or end are gone). It keeps a snapshot of every tick (the YS
-state, the tick, the physics world, a `tick-rate` change and the locale), and
+state, the tick, the physics world, a `tick-rate` change, the locale and the videos), and
 when a real input turns out different from the guess, it loads the snapshot from
 before that tick and runs every tick since again, without sound and without
 `view`, before it draws the frame. The input delay is 2 ticks (33 ms) instead of
@@ -133,7 +133,7 @@ as lockstep does. `--delay` and the lobby's `delay` still choose another delay.
 - **Keep everything `update` needs in the state.** A re-run must compute exactly
   what the first run did, so `update` may depend only on the state and its input,
   as lockstep already requires. Engine-side state is in the snapshot (the
-  physics world, `tick-rate`, the locale); anything else, such as an answer that
+  physics world, `tick-rate`, the locale, the videos' play state); anything else, such as an answer that
   came back for an `fs` request, is off online anyway (an `http` request is sent but
   its answer is not delivered; see below).
 - **Design for guesses.** A guess keeps held keys and drops edges, so a player

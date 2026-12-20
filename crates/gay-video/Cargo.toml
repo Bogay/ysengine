@@ -8,6 +8,10 @@ publish = false
 
 [dependencies]
 gay-plugin = { path = "../gay-plugin" }
-# The demuxer and decoder, behind the loader (load_media's Video and Av1).
+
+# The demuxer and decoder, behind the loader (load_media's Video and Av1),
+# on the desktop only: the browser plays videos with its own <video>
+# element (web/video.js), and the plugin is there only for `requires:`.
 # rav1d's x86 assembly needs nasm to build.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 gay-formats = { path = "../gay-formats", features = ["video"] }
