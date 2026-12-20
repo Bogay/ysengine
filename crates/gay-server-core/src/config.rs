@@ -62,6 +62,85 @@ pub struct AppConfig {
     /// `gay-server build --target workers` only: the Worker's name and the
     /// Cloudflare resources it binds as they are (app.yaml `workers`).
     pub workers: WorkersConfig,
+    /// app.yaml `rooms`: WebSockets that join a room, each room a pure YS
+    /// reducer run one event at a time (crates/gay-server-core/src/rooms.rs).
+    pub rooms: Option<RoomsConfig>,
+}
+
+/// app.yaml `rooms`: where WebSockets come in and how each room runs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoomsConfig {
+    /// A WebSocket to a path under this one joins the room named by the rest
+    /// of the path (`/` and `/pong-1`: room `pong-1`).
+    pub path: String,
+    /// The room a WebSocket to `path` itself joins; none: it is refused.
+    pub index: Option<String>,
+    /// main.ys's reducer: `room(state event)`.
+    pub handler: String,
+    /// Sockets one room takes at once.
+    pub max_sockets: usize,
+    /// Rooms alive at once.
+    pub max_rooms: usize,
+    /// Sockets one address may have open, across every room (0: no limit).
+    pub max_per_ip: usize,
+    /// The biggest message a socket may send, in KB.
+    pub max_message_kb: usize,
+    /// A room's log (`log` in its replies) is dropped past this, in MB.
+    pub max_log_mb: usize,
+}
+
+impl Default for RoomsConfig {
+    fn default() -> Self {
+        RoomsConfig { path: "/".into(), index: None, handler: "room".into(), max_sockets: 64, max_rooms: 1000, max_per_ip: 32, max_message_kb: 1024, max_log_mb: 64 }
+    }
+}
+
+const ROOMS_KEYS: &[&str] = &["path", "index", "handler", "max-sockets", "max-rooms", "max-per-ip", "max-message-kb", "max-log-mb"];
+
+/// The longest room name, in bytes.
+pub const MAX_ROOM_NAME: usize = 200;
+
+/// A room's name as a client gives it: 1 to 200 bytes, no control
+/// characters. The `path` decides where it comes from.
+pub fn room_name_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= MAX_ROOM_NAME && !s.chars().any(char::is_control)
+}
+
+fn rooms_config(v: &Value) -> Result<Option<RoomsConfig>, String> {
+    let m = match v {
+        Value::Null | Value::Bool(false) => return Ok(None),
+        Value::Bool(true) => return Ok(Some(RoomsConfig::default())),
+        Value::Object(m) => m,
+        _ => return Err(format!("app.yaml: rooms wants a map like {{path: /, handler: room}}, not {v}")),
+    };
+    let mut r = RoomsConfig::default();
+    for (k, v) in m {
+        match k.as_str() {
+            "path" => {
+                let p = v.as_str().unwrap_or("");
+                if !p.starts_with('/') || p.contains(['?', '#', ':', '*']) || p.contains(char::is_whitespace) {
+                    return Err(format!("app.yaml: rooms.path wants a path like / or /rooms, not {v}"));
+                }
+                let t = p.trim_end_matches('/');
+                r.path = format!("{t}/");
+            }
+            "index" => {
+                r.index = match v {
+                    Value::Null => None,
+                    Value::String(s) if room_name_ok(s) && !s.contains('/') => Some(s.clone()),
+                    _ => return Err(format!("app.yaml: rooms.index wants a room name like lobby, not {v}")),
+                }
+            }
+            "handler" => r.handler = v.as_str().filter(|s| !s.trim().is_empty()).ok_or(format!("app.yaml: rooms.handler wants a function's name, not {v}"))?.trim().into(),
+            "max-sockets" => r.max_sockets = whole(v, "rooms.max-sockets", 1, 100_000)? as usize,
+            "max-rooms" => r.max_rooms = whole(v, "rooms.max-rooms", 1, 10_000_000)? as usize,
+            "max-per-ip" => r.max_per_ip = whole(v, "rooms.max-per-ip", 0, 100_000)? as usize,
+            "max-message-kb" => r.max_message_kb = whole(v, "rooms.max-message-kb", 1, 64 << 10)? as usize,
+            "max-log-mb" => r.max_log_mb = whole(v, "rooms.max-log-mb", 0, 4096)? as usize,
+            k => return Err(unknown("app.yaml rooms", k, ROOMS_KEYS)),
+        }
+    }
+    Ok(Some(r))
 }
 
 /// app.yaml `workers`: what `gay-server build --target workers` writes into a
@@ -191,12 +270,13 @@ impl Default for AppConfig {
             static_cache: None,
             static_headers: Vec::new(),
             workers: WorkersConfig::default(),
+            rooms: None,
         }
     }
 }
 
 /// The keys `app.yaml` may have, for the error on one it doesn't know.
-pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "blobs", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers", "workers"];
+pub const KEYS: &[&str] = &["port", "host", "isolates", "main", "limits", "fetch", "env", "trust-proxy", "db", "blobs", "tls", "metrics", "cron", "requires", "content", "static", "static-cache", "static-headers", "workers", "rooms"];
 const LIMIT_KEYS: &[&str] = &["cpu-ms", "body-kb", "upload-mb", "deadline-ms", "asks", "memory-mb", "drain-ms", "hashes"];
 
 /// The headers the static files get, set by the server itself, which
@@ -330,6 +410,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
             }
             "static-headers" => c.static_headers = static_headers(v)?,
             "workers" => c.workers = workers_config(v)?,
+            "rooms" => c.rooms = rooms_config(v)?,
             "blobs" => c.blobs = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: blobs wants a folder, like .data/blobs")?.into(),
             "db" => c.db = v.as_str().filter(|s| !s.trim().is_empty()).ok_or("app.yaml: db wants a file name, like .data/app.sqlite")?.into(),
             "tls" => {

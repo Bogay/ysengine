@@ -240,6 +240,8 @@ pub struct Isolate {
     not_allowed: Value,
     /// main.ys's `scheduled(event)`, for app.yaml `cron`.
     scheduled: Option<Value>,
+    /// main.ys's room reducer, for app.yaml `rooms`.
+    room: Option<Value>,
     cpu_ms: f64,
     memory_mb: usize,
 }
@@ -354,6 +356,7 @@ impl Isolate {
             not_found: Value::Nil,
             not_allowed: Value::Nil,
             scheduled: None,
+            room: None,
             cpu_ms: app.config.cpu_ms,
             memory_mb: app.config.memory_mb,
         };
@@ -411,6 +414,11 @@ impl Isolate {
             }
             Some(other) => return Err(format!("{m}: scheduled is a function of the event, not {}", to_json(&other))),
         };
+        if let Some(rooms) = &app.config.rooms {
+            let (f, _) = resolve(&iso.inst, &Value::str(&rooms.handler), "app.yaml rooms.handler")
+                .map_err(|_| format!("app.yaml has rooms, but {m} defines no {}(state event) for them", rooms.handler))?;
+            iso.room = Some(f);
+        }
         Ok(iso)
     }
 
@@ -495,6 +503,28 @@ impl Isolate {
     /// Does main.ys define `scheduled(event)`?
     pub fn has_scheduled(&self) -> bool {
         self.scheduled.is_some()
+    }
+
+    /// Run the room reducer (app.yaml `rooms`) on one event: `room(state
+    /// event)`, under the app's CPU and memory limits. What it gives back is
+    /// read by [`crate::rooms::reply`].
+    pub fn room(&mut self, state: &Json, event: &Json) -> Result<Json, String> {
+        let f = self.room.clone().ok_or("app.yaml has no rooms")?;
+        let cpu = self.cpu_ms;
+        gay_ys::mem::set_thread_budget(Some(self.memory_mb << 20));
+        let inst = &mut self.inst;
+        let v = gay_ys::eval::with_time_limit(cpu, || inst.call_values("call", &[f, from_json(state), from_json(event)])).map_err(|e| e.to_string())?;
+        if let Value::Map(m) = &v
+            && m.get(&Value::str("ask")).is_some()
+        {
+            return Err("a room's reducer can't ask (no sql, fetch, ..): it gives back {state send close alarm log tell}".into());
+        }
+        Ok(to_json(&v))
+    }
+
+    /// Does app.yaml have rooms (and main.ys their reducer)?
+    pub fn has_rooms(&self) -> bool {
+        self.room.is_some()
     }
 
     /// Hand an ask's answer to its continuation.
