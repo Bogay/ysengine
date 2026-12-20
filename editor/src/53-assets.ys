@@ -202,7 +202,7 @@ defn ed-assets-file-items(atlases f):
 
 # A thumbnail's label: a package file's name, not its whole address (the
 # line under the grid shows that).
-defn ed-assets-short(stem): if(clojure::string/starts-with?(str(stem) "pack://") last(clojure::string/split(str(stem) /\//)) stem)
+defn ed-assets-short(stem): if(clojure::string/starts-with?(str(stem) "pack://") last(clojure::string/split(str(stem) /\// -1)) stem)
 
 defn ed-assets-pivot(region): if(map?(region) get(region "pivot") nil)
 

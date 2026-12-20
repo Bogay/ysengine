@@ -41,14 +41,14 @@ defn ase-dir(path):
   i =: clojure::string/last-index-of(str(path) "/")
   if i: subs(path 0 i) ""
 
-defn ase-base(path): last(clojure::string/split(str(path) /\//))
+defn ase-base(path): last(clojure::string/split(str(path) /\// -1))
 
 defn ase-stem(path): clojure::string/replace(ase-base(path) /\.[^.]*$/ "")
 
 # rel (a path relative to dir, with .. and .) as a path from the game
 # folder; it starts with .. when it leaves the folder.
 defn ase-join(dir rel):
-  parts =: concat(if(empty?(dir) [] clojure::string/split(dir /\//)) clojure::string/split(str(rel) /\//))
+  parts =: concat(if(empty?(dir) [] clojure::string/split(dir /\// -1)) clojure::string/split(str(rel) /\// -1))
   =>: clojure::string/join("/" reduce(ase-path-step vector() parts))
 
 defn ase-path-step(acc p):

@@ -1222,13 +1222,30 @@ fn unicode_class(name: &str, neg: bool, in_class: bool) -> Result<String, String
     })
 }
 
-/// Go's regexp.Split, which Glojure's clojure.string/split uses: trailing
-/// empty strings stay, an empty match right after a match is skipped, and
-/// n > 0 gives at most n parts (n == 0: none, n < 0: all).
+/// Java's Pattern.split, as Clojure's clojure.string/split uses it: n > 0
+/// gives at most n parts, n < 0 gives all parts, and n == 0 gives all parts
+/// without the trailing empty strings. Built on Go's regexp.Split (an empty
+/// match right after a match is skipped).
 fn go_split(re: &regex::Regex, s: &str, n: i64) -> Vec<Value> {
+    let mut out = go_split_all(re, s, if n == 0 { -1 } else { n });
     if n == 0 {
-        return vec![];
+        drop_trailing_empty(&mut out, s);
     }
+    out
+}
+
+/// Drop the trailing empty strings of a split of `s`. A split of "" stays
+/// [""], as in Java.
+fn drop_trailing_empty(v: &mut Vec<Value>, s: &str) {
+    if s.is_empty() {
+        return;
+    }
+    while matches!(v.last(), Some(Value::Str(x)) if x.is_empty()) {
+        v.pop();
+    }
+}
+
+fn go_split_all(re: &regex::Regex, s: &str, n: i64) -> Vec<Value> {
     if !re.as_str().is_empty() && s.is_empty() {
         return vec![Value::str("")];
     }
@@ -1255,8 +1272,7 @@ fn go_split(re: &regex::Regex, s: &str, n: i64) -> Vec<Value> {
     out
 }
 
-/// clojure.string/split-lines in Glojure: split on \n or \r\n, keeping a
-/// trailing empty line.
+/// Split on \n or \r\n, keeping the trailing empty lines.
 fn split_lines(s: &str) -> Vec<Value> {
     thread_local! {
         static NL: Rc<regex::Regex> = Rc::new(regex::Regex::new("\r?\n").unwrap());
@@ -2950,7 +2966,7 @@ pub fn install() {
             return err("split takes a string");
         };
         let re = regex_of(&a[1])?;
-        let n = if a.len() > 2 { int(&a[2])? } else { -1 };
+        let n = if a.len() > 2 { int(&a[2])? } else { 0 };
         Ok(Value::vec(go_split(&re, s, n)))
     });
     // ys.std/split: (split s) is the characters; the pattern may be a string
@@ -2968,13 +2984,16 @@ pub fn install() {
             ));
         }
         let re = regex_of(&rv)?;
-        Ok(Value::vec(go_split(&re, &st, -1)))
+        Ok(Value::vec(go_split(&re, &st, 0)))
     });
+    // Clojure's split-lines: like split, the trailing empty lines are dropped.
     native!("clojure.string/split-lines", |a| {
         let Value::Str(s) = &a[0] else {
             return err("split-lines takes a string");
         };
-        Ok(Value::vec(split_lines(s)))
+        let mut v = split_lines(s);
+        drop_trailing_empty(&mut v, s);
+        Ok(Value::vec(v))
     });
     // ys.std/lines: split-lines without a trailing empty line.
     native!("lines", |a| {

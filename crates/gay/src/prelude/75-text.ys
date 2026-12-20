@@ -23,7 +23,7 @@ defn text-impl-size(opts m):
 
 # Lines as the engine splits them: "a\n" is two lines, the second empty.
 defn text-impl-split-lines(text):
-  split: str(text) "\n"
+  clojure::string/split: str(text) /\n/ -1
 
 # The advance of code point n in a big font's runs, or nil. Only the runs
 # from blocks[k] to blocks[k + 1] can hold n (k = n / 256, crates/gay-render/src/fonts.rs), so

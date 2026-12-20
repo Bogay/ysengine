@@ -118,3 +118,27 @@ fn last_index_of_from() {
     same(&mut rt, "(clojure.string/last-index-of \"茶a茶a\" \"茶\" 1)", "0");
     same(&mut rt, "(clojure.string/last-index-of \"茶a茶a\" \"a\" 2)", "1");
 }
+
+#[test]
+fn split_drops_trailing_empty_strings_like_clojure() {
+    let mut rt = Runtime::new();
+    same(&mut rt, r#"(clojure.string/split "a\nb\n\n" #"\n")"#, r#"["a" "b"]"#);
+    same(&mut rt, r#"(split "a\nb\n\n" #"\n")"#, r#"["a" "b"]"#);
+    same(&mut rt, r#"(clojure.string/split "a,,b,," #",")"#, r#"["a" "" "b"]"#);
+    same(&mut rt, r#"(clojure.string/split ",a" #",")"#, r#"["" "a"]"#);
+    same(&mut rt, r#"(clojure.string/split ",," #",")"#, "[]");
+    same(&mut rt, r#"(clojure.string/split "" #",")"#, r#"[""]"#);
+    // a negative limit keeps them, a positive one caps the count
+    same(&mut rt, r#"(clojure.string/split "a,b,," #"," -1)"#, r#"["a" "b" "" ""]"#);
+    same(&mut rt, r#"(clojure.string/split "a,b,," #"," 0)"#, r#"["a" "b"]"#);
+    same(&mut rt, r#"(clojure.string/split "a,b,c,," #"," 2)"#, r#"["a" "b,c,,"]"#);
+}
+
+#[test]
+fn split_lines_drops_trailing_empty_lines_like_clojure() {
+    let mut rt = Runtime::new();
+    same(&mut rt, r#"(clojure.string/split-lines "a\nb\n\n")"#, r#"["a" "b"]"#);
+    same(&mut rt, r#"(clojure.string/split-lines "a\r\nb\r\n")"#, r#"["a" "b"]"#);
+    same(&mut rt, r#"(clojure.string/split-lines "a\n\nb")"#, r#"["a" "" "b"]"#);
+    same(&mut rt, r#"(lines "a\nb\n")"#, r#"["a" "b"]"#);
+}

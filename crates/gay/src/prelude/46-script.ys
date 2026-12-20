@@ -158,7 +158,7 @@ defn script-impl-children(ents id):
 # sibling in the same prefab instance), then the plain name. So names
 # written in a prefab work in every instance, as timeline targets do.
 defn script-impl-nearest(ents id name):
-  parts =: clojure::string/split(id re-pattern("/"))
+  parts =: clojure::string/split(id re-pattern("/") -1)
   prefixes =: map(fn([n] clojure::string/join("/" take(n parts))) range(count(parts) 0 -1))
   found =: first(filter(fn([c] contains?(ents c)) map(fn([p] str(p "/" name)) prefixes)))
   =>: if(found found name)

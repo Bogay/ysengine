@@ -34,8 +34,8 @@ BINARY-NOTE =: ": shown here, not edited."
 CODE-IMAGES =:: [png, jpg, jpeg, gif, webp, bmp]
 
 defn ed-code-ext(path):
-  n =: last(clojure::string/split(str(path) /\//))
-  =>: if(clojure::string/includes?(n ".") clojure::string/lower-case(last(clojure::string/split(n /\./))) "")
+  n =: last(clojure::string/split(str(path) /\// -1))
+  =>: if(clojure::string/includes?(n ".") clojure::string/lower-case(last(clojure::string/split(n /\./ -1))) "")
 
 defn ed-code-ys-path?(path): (ed-code-ext(path) == "ys")
 
@@ -99,7 +99,7 @@ defn ed-code-after-show(st):
 
 # The tree's entry for path (from its folder's listing), or nil.
 defn ed-code-entry(st path):
-  parts =: clojure::string/split(str(path) /\//)
+  parts =: clojure::string/split(str(path) /\// -1)
   dir =: clojure::string/join("" map(\(str(_ "/")) butlast(parts)))
   =>: first(filter(\(get(_ "name") == last(parts)) get-in(st ["tree" dir] [])))
 
@@ -351,7 +351,7 @@ defn ed-code-files-panel(ui st b):
 defn ed-code-error(ui err b y):
   at =: ed-code-error-at(err)
   ui =: ui-label(ui "Game error" b.0 y {"color" "#ff8a8a"})
-  ui =: if(at ui-button(ui "code-err-go" vector(((b.0 + b.2) - 170) (y - 6) 170 26) str("Go to " ed-clip(last(clojure::string/split(get(at "file") /\//)) 16) ":" get(at "line")) {"size" 13}) ui)
+  ui =: if(at ui-button(ui "code-err-go" vector(((b.0 + b.2) - 170) (y - 6) 170 26) str("Go to " ed-clip(last(clojure::string/split(get(at "file") /\// -1)) 16) ":" get(at "line")) {"size" 13}) ui)
   lines =: take(14 clojure::string/split-lines(text-wrap(str(err) b.2 {"font" "mono" "size" 12})))
   =>: ui-label(ui clojure::string/join("\n" lines) b.0 (y + 26) {"font" "mono" "size" 12 "color" "#ffb0b0"})
 
@@ -367,7 +367,7 @@ defn ed-code-area-rect(st r):
 # The open files' tabs along the top of the code part ("*": unsaved).
 defn ed-code-tab-bar(ui st r):
   tabs =: ed-code-tabs(st)
-  labels =: mapv(\(str(last(clojure::string/split(_ /\//)) if(ed-code-tab-dirty?(st _) "*" ""))) tabs)
+  labels =: mapv(\(str(last(clojure::string/split(_ /\// -1)) if(ed-code-tab-dirty?(st _) "*" ""))) tabs)
   i =: first(keep-indexed(\(when((_2 == get(st "file")) _1)) tabs)) || 0
   =>: ui-tabs(ui "code-tab-bar" vector(r.0 r.1 r.2 TAB-H) labels i {"size" 13 "closable" true "pad" 10})
 

@@ -229,7 +229,7 @@ defn ed-tree-items(s pm filtering? matches p):
 defn ed-tree-node(by depth it):
   id =: get(it "id")
   kids =: if((depth < 64) get(by id []) [])
-  label =: if(get(it "kid") str(last(clojure::string/split(id /\//)) "  (" get(it "kid") ")") str(id get(it "kind" "")))
+  label =: if(get(it "kid") str(last(clojure::string/split(id /\// -1)) "  (" get(it "kid") ")") str(id get(it "kind" "")))
   node =: hash-map("id" id "label" label)
   =>: if(seq(kids) assoc(node "children" mapv(partial(ed-tree-node by inc(depth)) remove(\(get(_ "id") == id) kids))) node)
 

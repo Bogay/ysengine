@@ -52,7 +52,7 @@ defn ed-script-ents(s):
 # id's child "<id>/<name>", a sibling in the same prefab instance, then the
 # plain name.
 defn ed-script-nearest(ids id name):
-  parts =: clojure::string/split(str(id) /\//)
+  parts =: clojure::string/split(str(id) /\// -1)
   prefixes =: map(\(clojure::string/join("/" take(_ parts))) range(count(parts) 0 -1))
   found =: first(filter(\(contains?(ids _)) map(\(str(_ "/" name)) prefixes)))
   =>: found || name

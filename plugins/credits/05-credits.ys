@@ -91,7 +91,7 @@ defn credits-text(e):
 # Apache licence, rejoin too; one that looks like a table (a gap of three
 # spaces inside a line) is kept as it is.
 defn credits-reflow(t):
-  paras =: clojure::string/split(str(t) re-pattern("\\n[ \\t]*\\n"))
+  paras =: clojure::string/split(str(t) re-pattern("\\n[ \\t]*\\n") -1)
   clojure::string/join "\n\n":
     map credits-impl-reflow-para: paras
 

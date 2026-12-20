@@ -105,7 +105,7 @@ defn ed-assets-override-plan(st):
   when (item && p && not(ed-assets-builtin?(st p))):
     stem =: get(item "stem")
     rel =: subs(stem (count(p) + 8))
-    file =: last(clojure::string/split(str(get(item "file")) /\//))
+    file =: last(clojure::string/split(str(get(item "file")) /\// -1))
     sub =: clojure::string/replace(rel /[^\/]*$/ "")
     to =: str("assets/" p "/" sub)
     atlas? =: (get(item "kind") != "sound") && contains?(get(st "atlases" {}) stem)
