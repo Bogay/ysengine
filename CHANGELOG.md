@@ -16,6 +16,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   its scene, or of one plain `rect` or `circle` fades its colours instead; `into` ignores `alpha`
   (docs/game-api.md, "group").
 - Fix: a colour string with non-ASCII characters (such as `"#aé123"`) no longer crashes the renderer; it is a bad colour like any other.
+- **Security: the web-package download (`gay bundle --web` and the like) no longer accepts `http://` hosts that only start with `localhost` or `127.0.0.1`** (`http://localhost.evil.com`); every package, registry and DID download now goes through one agent with the strict https check, and `http://[::1]` is accepted.
 - **Breaking (tests): `gay test` runs the physics world.** `test-init` builds it from init's
   `physics` effects, and `test-step` (and `test-update`, `test-run`, `test-idle`, the edit and
   online helpers) step it by the input's `dt` and pass what moved as `input.physics` before

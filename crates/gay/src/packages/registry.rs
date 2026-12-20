@@ -101,19 +101,9 @@ pub fn choose(flag: Option<&str>, game: Option<&Path>) -> Result<Reg> {
     bail!("which registry? give --registry URL, set GAY_REGISTRY, or write registry: URL in the game's plugins.yaml")
 }
 
-fn agent(url: &str) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(300)))
-        .user_agent(format!("gay-engine/{}", crate::version::VERSION))
-        .https_only(url.starts_with("https://"))
-        .http_status_as_error(false)
-        .build()
-        .into()
-}
-
 /// A GET's status and body (at most [`MAX_ANSWER`] bytes).
 fn get(url: &str) -> Result<(u16, Vec<u8>)> {
-    let mut r = agent(url).get(url).call().map_err(|e| anyhow!("{url}: {e}"))?;
+    let mut r = crate::pkg::agent(url, 300, false)?.get(url).call().map_err(|e| anyhow!("{url}: {e}"))?;
     let status = r.status().as_u16();
     let body = r.body_mut().with_config().limit(MAX_ANSWER).read_to_vec().map_err(|e| anyhow!("{url}: {e}"))?;
     Ok((status, body))
@@ -289,7 +279,7 @@ pub fn login(reg: &Reg, token: &str) -> Result<()> {
 /// status and the body, as JSON when it is, else as text (the editor's
 /// `{"fs" "pkg" "op" "upload"}`, src/packages/pkg.rs).
 pub fn upload(url: &str, token: &str, bytes: &[u8]) -> Result<(u16, Value)> {
-    let mut r = agent(url)
+    let mut r = crate::pkg::agent(url, 300, false)?
         .post(url)
         .header("authorization", &format!("Bearer {token}"))
         .header("content-type", "application/octet-stream")
@@ -313,7 +303,7 @@ pub fn publish(reg: &Reg, p: &Packed, token: Option<&str>) -> Result<String> {
         Reg::Http(base) => {
             let tok = token.ok_or_else(|| anyhow!("publishing to {base} needs an API token"))?;
             let url = format!("{base}/packages/{}", p.name);
-            let mut r = agent(&url)
+            let mut r = crate::pkg::agent(&url, 300, false)?
                 .put(&url)
                 .header("authorization", &format!("Bearer {tok}"))
                 .header("content-type", "application/octet-stream")
@@ -373,7 +363,7 @@ pub fn yank(reg: &Reg, id: &str, version: &str, yanked: bool, signed: Option<(St
         Reg::Http(base) => {
             let (tok, body) = signed.ok_or_else(|| anyhow!("yanking at {base} needs an API token and the owner's signature"))?;
             let url = format!("{base}/packages/{id}/{version}/yank");
-            let mut r = agent(&url)
+            let mut r = crate::pkg::agent(&url, 300, false)?
                 .post(&url)
                 .header("authorization", &format!("Bearer {tok}"))
                 .header("content-type", "application/json")
