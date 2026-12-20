@@ -334,6 +334,30 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 return Ok(());
             }
             let status = u16::from_le_bytes([data[0], data[1]]) % 600;
+            // As a download reads it (crates/gay-http/src/download.rs): any
+            // split of the same bytes into chunks gives the same answer.
+            let said = |size: usize| {
+                use gay_http::{Done, Download, Kind, Limits, Step};
+                let limits = Limits { response: 64, image: 128, pack: 256, game_pack: 512 };
+                let kind = [Kind::Text, Kind::Image("i".into()), Kind::Pack { name: "p".into(), hash: None, game: data[0] & 1 == 1 }][data[1] as usize % 3].clone();
+                let mut d = Download::of(kind, std::time::Duration::from_secs(1), &limits);
+                if d.head(status, None) == Step::More {
+                    for c in data[2..].chunks(size) {
+                        if d.chunk(c) == Step::Stop {
+                            break;
+                        }
+                    }
+                }
+                match d.finish() {
+                    Done::Answer(v) => v,
+                    Done::Image { status, bytes, .. } | Done::Pack(gay_http::PackBytes { status, bytes, .. }) => json!([status, bytes]),
+                    Done::Spooled { status, size } => json!([status, size]),
+                }
+            };
+            let whole = said(usize::MAX);
+            if said(1 + data.len() % 7) != whole {
+                return Err(Finding("a download split into chunks answered differently".into()));
+            }
             let Ok(body) = std::str::from_utf8(&data[2..]) else { return Ok(()) };
             let Ok(HttpAnswer(a)) = load::<HttpAnswer>((status, body)) else {
                 return Err(Finding("HttpAnswer failed; it keeps any body as text".into()));
