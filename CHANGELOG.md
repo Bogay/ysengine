@@ -14,6 +14,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   call stops the game, such as a wrong number of arguments passed to `cell-center` at a prelude
   line, the error now ends with `` `cell-center` here is the game's (src/20-grid.ys:12), not the
   prelude's ``. A game's own call of its function gets no such line.
+- **`music` plays a sound made with `sound-make`.** `{"music" "song"}` loops the made sound of that name
+  when there is one (made sounds win over files, as for `sound`), on the desktop and in the browser. Its
+  length is known from the samples, so `input.music.pos` is exact from the first tick and wraps at the
+  loop, which lets a synth soundtrack rendered in `init` drive the game's clock. Volume, fades and stop
+  work as for file music. Making the sound again leaves the playing track alone; the new samples are used
+  the next time the music starts.
 - **Clearer errors in plugin.yaml, app.yaml, config() and relay messages.** These are read as typed
   structures now, and each error names the file and the key path in the docs' words, like
   `app.yaml: limits: unknown key "cpu" (known: cpu-ms, ...)` or

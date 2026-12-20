@@ -202,7 +202,7 @@ export class GameAudio {
    *  decoded. A made sound is copied into an AudioBuffer instead. */
   buffer(c) {
     let p = this.buffers.get(c.name);
-    const made = !c.music && this.made.get(c.name);
+    const made = this.made.get(c.name);
     if (!p && made) {
       const n = made.samples.length / made.channels;
       const buf = ctx.createBuffer(made.channels, n, made.rate);

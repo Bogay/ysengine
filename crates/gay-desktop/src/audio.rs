@@ -99,7 +99,7 @@ pub struct Audio {
     /// What the silent mode last logged for music, to log changes only.
     silent_music: Option<String>,
     /// The sounds the silent mode logged as made, to log each name once.
-    silent_made: HashSet<String>,
+    silent_made: HashMap<String, f64>,
     /// Without a device: seconds of update time since the music was set.
     silent_pos: f64,
     /// The game's start count when the voices began (see `game_started`).
@@ -123,7 +123,7 @@ impl Audio {
             handles: HashMap::new(),
             warned: HashSet::new(),
             silent_music: None,
-            silent_made: HashSet::new(),
+            silent_made: HashMap::new(),
             silent_pos: 0.0,
             starts: 0,
             timeline: Timeline::default(),
@@ -262,7 +262,7 @@ impl Audio {
                         continue;
                     };
                     let what = if music { "music" } else { "sound" };
-                    let src = if !music && out.has_made(&name) {
+                    let src = if out.has_made(&name) {
                         backend::What::Made(&name)
                     } else {
                         match find_file(&self.assets, &name, what) {
@@ -276,6 +276,7 @@ impl Audio {
                     };
                     let started = match src {
                         backend::What::File(path) if music => out.start_music(&path, gain, fade),
+                        backend::What::Made(made) if music => out.start_made_music(made, gain, fade),
                         src => {
                             let now = out.now();
                             let when = at.map(|at| self.when(at, now));
@@ -308,7 +309,8 @@ impl Audio {
                 Cmd::Make(m) => match &mut self.out {
                     Some(out) => out.make(&m),
                     None => {
-                        if self.silent_made.insert(m.name.clone()) {
+                        let secs = m.samples.len() as f64 / (f64::from(m.channels) * f64::from(m.rate));
+                        if self.silent_made.insert(m.name.clone(), secs).is_none() {
                             println!("[sound-make] {} ({} samples at {} Hz)", m.name, m.samples.len(), m.rate);
                         }
                     }
@@ -366,6 +368,11 @@ impl Audio {
         let name = self.mixer.track()?.to_string();
         if self.out.is_none() {
             self.silent_pos += dt.max(0.0);
+            // A made sound's length is known: the position wraps like a looped track's.
+            match self.silent_made.get(&name) {
+                Some(&len) if len > 0.0 => self.silent_pos %= len,
+                _ => {}
+            }
             return Some(MusicState { name, pos: self.silent_pos, playing: true });
         }
         let (pos, playing) = self
@@ -616,6 +623,17 @@ mod backend {
             } else {
                 std::thread::spawn(measure);
             }
+            Ok(h)
+        }
+
+        /// A made sound as music: looped, its length known at once from the
+        /// samples. The track keeps the samples it started with, so a later
+        /// `sound-make` of the same name is used the next time the music starts.
+        pub fn start_made_music(&mut self, name: &str, gain: f32, fade: f32) -> Result<Handle> {
+            let buf = self.made.get(name).context("no such made sound")?.clone();
+            let secs = buf.total_duration().map_or(0.0, |t| t.as_secs_f64());
+            let h = self.add(Box::new(buf.repeat_infinite()), gain, 1.0, 0.0, fade, None);
+            put(&h.0.length, secs as f32);
             Ok(h)
         }
 
@@ -1161,6 +1179,9 @@ mod backend {
         pub fn start_music(&mut self, _: &Path, _: f32, _: f32) -> Result<Handle> {
             match *self {}
         }
+        pub fn start_made_music(&mut self, _: &str, _: f32, _: f32) -> Result<Handle> {
+            match *self {}
+        }
     }
 
     impl Handle {
@@ -1240,6 +1261,54 @@ mod tests {
         assert!((buf[2 * 900] - 0.25).abs() < 1e-6, "still playing before the stop");
         let last = buf.iter().rposition(|s| *s != 0.0).map(|i| i / 2).unwrap();
         assert!((960..960 + 480 + 5).contains(&last), "ends 10 ms after 20 ms in: frame {last}");
+    }
+
+    #[cfg(feature = "audio")]
+    #[test]
+    fn made_sound_plays_as_music_with_a_known_length() {
+        let mut a = Audio::offline(PathBuf::from("/nonexistent"));
+        // 1.5 s at 22050 Hz, mono.
+        a.make(&json!({"sound-make": "song", "rate": 22050, "samples": vec![0.5; 33_075]}));
+        a.music(&json!({"music": "song"}));
+        let state = |a: &mut Audio| a.music_state(0.0).map(|m| (m.name, m.pos, m.playing));
+        let (name, pos, _) = state(&mut a).unwrap();
+        assert_eq!(name, "song");
+        assert!(pos < 0.01, "pos {pos}"); // the length is known before a frame plays
+        let mut buf = Vec::new();
+        a.pull(48_000, &mut buf); // 1 s
+        let (name, pos, playing) = state(&mut a).unwrap();
+        assert_eq!((name.as_str(), playing), ("song", true));
+        assert!((pos - 1.0).abs() < 0.01, "pos {pos}");
+        a.pull(36_000, &mut buf); // 1.75 s in: 0.25 s into the second loop
+        let (_, pos, _) = state(&mut a).unwrap();
+        assert!((pos - 0.25).abs() < 0.01, "pos {pos}");
+        assert_eq!(buf[2 * 80_000], 0.5, "still looping at 1.67 s");
+        // Making the sound again leaves the playing track alone.
+        a.make(&json!({"sound-make": "song", "rate": 22050, "samples": vec![0.25; 11_025]}));
+        a.pull(12_000, &mut buf);
+        assert_eq!(buf[2 * 90_000], 0.5);
+        assert!(state(&mut a).is_some());
+        a.music(&json!({"music": null}));
+        assert_eq!(state(&mut a), None);
+    }
+
+    #[cfg(feature = "audio")]
+    #[test]
+    fn music_with_neither_file_nor_made_sound_warns() {
+        let mut a = Audio::offline(PathBuf::from("/nonexistent"));
+        a.music(&json!({"music": "nothing"}));
+        assert!(a.warned.contains("nothing"));
+        assert!(a.music_state(0.0).is_none(), "the missing track ends");
+    }
+
+    #[test]
+    fn silent_music_of_a_made_sound_wraps_at_its_length() {
+        let mut a = Audio::silent();
+        a.make(&json!({"sound-make": "song", "rate": 1000, "samples": vec![0.0; 1500]}));
+        a.music(&json!({"music": "song"}));
+        let pos = |a: &mut Audio| a.music_state(1.0).map(|m| m.pos);
+        assert_eq!(pos(&mut a), Some(1.0));
+        assert_eq!(pos(&mut a), Some(0.5));
     }
 
     #[test]
