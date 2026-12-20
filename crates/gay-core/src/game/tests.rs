@@ -1144,3 +1144,70 @@ pub(super) fn write_and_bump_mtime(path: &Path, content: &str, secs_ahead: u64) 
     let f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
     let _ = f.set_modified(SystemTime::now() + Duration::from_secs(secs_ahead));
 }
+
+/// A game that runs `tilemap-path-points` (which calls the prelude's
+/// `cell-center`) with `src/20-grid.ys` and `main.ys` as given; the error
+/// it stops with.
+fn shadow_error(tag: &str, grid: &str, update: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("gay-shadow-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/20-grid.ys"), grid).unwrap();
+    let main = format!("!ys-0\ndefn init(env):: {{}}\ndefn update(s _):\n  _ =: {update}\n  =>: s\ndefn view(_):: []\n");
+    std::fs::write(dir.join("main.ys"), main).unwrap();
+    let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+    assert!(game.error.is_none(), "{:?}", game.error);
+    game.update(&json!({"dt": 0.016}));
+    let _ = std::fs::remove_dir_all(&dir);
+    game.error.expect("the game should stop with an error")
+}
+
+const PATH_CALL: &str = "tilemap-path-points([\"..\" \"..\"] [0 0] [1 0] 16 \\(true))";
+
+/// The game's `cell-center(c)` replaces the prelude's, whose
+/// `tilemap-path-points` calls it with four arguments: the error names the
+/// game's definition (#405), even under `# shadow-ok`.
+#[test]
+fn error_in_prelude_names_the_games_replacement() {
+    let e = shadow_error("arity", "!ys-0\n\n# shadow-ok\ndefn cell-center(c): c\n", PATH_CALL);
+    assert!(e.contains("prelude:") && e.contains("wrong number of args (4) passed to cell-center"), "{e}");
+    assert!(e.ends_with("\n`cell-center` here is the game's (src/20-grid.ys:4), not the prelude's"), "{e}");
+    assert_eq!(e.matches("here is the game's").count(), 1, "{e}");
+}
+
+/// An error raised inside the replacement, called from the prelude, has the hint too.
+#[test]
+fn error_inside_the_replacement_called_by_the_prelude_has_the_hint() {
+    let grid = "!ys-0\ndefn cell-center(a b c d):\n  throw: ex-info(\"boom\" {})\n";
+    let e = shadow_error("inside", grid, PATH_CALL);
+    assert!(e.contains("boom"), "{e}");
+    assert!(e.ends_with("`cell-center` here is the game's (src/20-grid.ys:2), not the prelude's"), "{e}");
+}
+
+/// A clojure.core name the game defines is "not clojure.core's". (ysc binds the
+/// prelude's calls of most core functions when it loads, so the error is made up.)
+#[test]
+fn hint_names_clojure_core_for_a_core_name() {
+    let dir = std::env::temp_dir().join(format!("gay-shadow-core-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/20-grid.ys"), "!ys-0\ndefn take(a): a\n").unwrap();
+    std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env):: {}\ndefn update(s _): s\ndefn view(_):: []\n").unwrap();
+    let game = Game::open(&dir, 1, Saves::default()).unwrap();
+    let e = game.fix_sites("prelude:12:3: wrong number of args (2) passed to take");
+    assert_eq!(e, "prelude:12:3: wrong number of args (2) passed to take\n`take` here is the game's (src/20-grid.ys:2), not clojure.core's");
+    // A name the game doesn't define, and an error placed in the game's own code, get nothing.
+    let e = game.fix_sites("prelude:12:3: wrong number of args (2) passed to drop");
+    assert!(!e.contains("here is the game's"), "{e}");
+    let e = game.fix_sites("main.ys:3:3: wrong number of args (2) passed to take");
+    assert!(!e.contains("here is the game's"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The game calling its own `cell-center` wrongly is an ordinary bug: no hint.
+#[test]
+fn wrong_arity_call_from_the_game_has_no_hint() {
+    let e = shadow_error("own", "!ys-0\ndefn cell-center(c): c\n", "cell-center(1 2 3 4)");
+    assert!(e.contains("wrong number of args (4) passed to cell-center"), "{e}");
+    assert!(!e.contains("here is the game's"), "{e}");
+}

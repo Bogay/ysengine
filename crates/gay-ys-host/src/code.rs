@@ -224,7 +224,7 @@ fn file_info(path: &str, text: &str) -> Rc<FileInfo> {
     info
 }
 
-pub(crate) fn is_core(name: &str) -> bool {
+pub fn is_core(name: &str) -> bool {
     CORE.with(|c| c.contains(name))
 }
 

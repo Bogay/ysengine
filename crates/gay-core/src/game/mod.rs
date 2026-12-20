@@ -33,6 +33,7 @@ mod debug;
 mod open;
 mod plugins;
 mod reload;
+mod shadow_hint;
 mod requests;
 mod state;
 mod tick;

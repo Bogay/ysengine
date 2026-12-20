@@ -701,6 +701,26 @@ pub struct FileDefs {
     pub defs: HashSet<String>,
     pub macros: HashMap<String, String>,
     pub init_shape: Option<InitShape>,
+    /// The line (in the file's own text) each top-level name is defined on;
+    /// the last one when a file defines a name twice.
+    pub lines: HashMap<String, u32>,
+}
+
+/// The line each top-level name is defined on: `defn name`, `defn- name`,
+/// `defmacro name`, `defonce name`, `def name` and `name =:`.
+fn def_lines(src: &str) -> HashMap<String, u32> {
+    let is_name = |c: char| c.is_ascii_alphanumeric() || "-/?!+*<>_.".contains(c);
+    let mut out = HashMap::new();
+    for (i, line) in src.lines().enumerate() {
+        let head = ["defn- ", "defn ", "defmacro ", "defonce ", "def "].iter().find_map(|p| line.strip_prefix(p));
+        let rest = head.map_or(line, str::trim_start);
+        let name: String = rest.chars().take_while(|&c| is_name(c)).collect();
+        if name.is_empty() || (head.is_none() && !rest[name.len()..].trim_start().starts_with("=:")) {
+            continue;
+        }
+        out.insert(name, i as u32 + 1);
+    }
+    out
 }
 
 fn canon_form(v: &gay_ys::value::Value) -> String {
@@ -850,6 +870,7 @@ pub fn inspect_defs(src: &str) -> Result<FileDefs, Error> {
     for f in &forms {
         inspect_form(f, &mut out);
     }
+    out.lines = def_lines(src);
     Ok(out)
 }
 
@@ -1050,6 +1071,14 @@ mod tests {
         assert!(e.starts_with("b.ys:3:3:"), "{e}");
         assert!(e.contains("3 |   1 + nil"), "{e}");
         assert!(e.contains("  |   ^"), "{e}");
+    }
+
+    #[test]
+    fn inspect_defs_gives_each_definitions_line() {
+        let src = "!ys-0\n# c\ndefn- a(x): x\n\ndefn b:\n  (x): x\nk =: 1\ndefn a(y):\n  z =: 2\n  =>: z\n";
+        let d = inspect_defs(src).unwrap();
+        let line = |n: &str| d.lines.get(n).copied();
+        assert_eq!((line("a"), line("b"), line("k"), line("z")), (Some(8), Some(5), Some(7), None));
     }
 
     #[test]
