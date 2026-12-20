@@ -457,3 +457,17 @@ fn id_token_signatures() {
     assert_eq!(ask("rs256", &json!({"keys": []})), "the provider has no key \"r1\"");
     assert_eq!(ask("rs256", &json!([])), "the provider's keys: a JWK Set is {\"keys\": [..]}");
 }
+
+#[test]
+fn apps_check_bodies_with_a_schema() {
+    let main = "BODY =:: {type: map, extra: false, keys: {name: {type: string, max: 4}}}\n\
+                routes =::\n- [POST, /hi, hi]\n\
+                defn hi(req): json(schema-check(BODY req.body))\n";
+    let dir = app("schema", main, "");
+    let s = serve(&dir, 1);
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let mut r = agent.post(format!("http://{}/hi", s.addr)).header("content-type", "application/json").send(r#"{"name":"Bartholomew","x":1}"#).unwrap();
+    let body = r.body_mut().read_to_string().unwrap();
+    assert!(body.contains(r#""path":["name"],"message":"wants at most 4 characters, not 11 characters""#), "{body}");
+    assert!(body.contains(r#""path":["x"],"message":"isn't a key here (known: name)""#), "{body}");
+}

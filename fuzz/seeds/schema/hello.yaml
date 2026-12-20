@@ -1,0 +1,12 @@
+# A relay hello, as an actor's messages: would check it.
+schema:
+  type: map
+  extra: false
+  keys:
+    type: {type: string, enum: [hello]}
+    version: {type: int, min: 1}
+    room: {type: string, max: 200, optional: true}
+    players: {type: int, min: 1, max: 16, optional: true, default: 2}
+    seats: {type: string, enum: [open, fixed], optional: true}
+    meta: {type: map, max: 16, values: {type: string, max: 256}, optional: true}
+value: {type: hello, version: 3, room: pong-1, meta: {name: Bo}}

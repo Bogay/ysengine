@@ -1675,6 +1675,7 @@ dependencies = [
  "gay-http",
  "gay-particles",
  "gay-render",
+ "gay-schema",
  "gay-wasm",
  "gay-ys-front",
  "gay-ys-host",
@@ -1783,6 +1784,15 @@ dependencies = [
  "pollster",
  "serde_json",
  "wgpu",
+]
+
+[[package]]
+name = "gay-schema"
+version = "0.5.0"
+dependencies = [
+ "gay-plugin",
+ "gay-ys",
+ "serde_json",
 ]
 
 [[package]]
@@ -1942,6 +1952,7 @@ dependencies = [
  "gay-markdown",
  "gay-nav",
  "gay-plugin",
+ "gay-schema",
  "gay-slice",
  "gay-spatial",
  "gay-synth",

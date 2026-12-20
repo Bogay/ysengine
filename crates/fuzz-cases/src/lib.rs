@@ -211,6 +211,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::ServerRange => server_range(data)?,
         InputKind::PasswordHash => password_hash(data)?,
         InputKind::Jwks => jwks(data)?,
+        InputKind::Schema => schema(data)?,
         InputKind::TlsPem => {
             // Each block read back from its own text gives the same block.
             use base64::Engine;
@@ -489,6 +490,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::ServerTest => glob(&["examples/server/*/test", "website/test"], &["yaml"]),
         InputKind::ServerRequest | InputKind::ServerCookies | InputKind::ServerMultipart | InputKind::ServerRange | InputKind::PasswordHash => vec![],
         InputKind::Jwks => vec![],
+        InputKind::Schema => vec![],
         InputKind::TlsPem => glob(&["crates/gay-server/tests/tls"], &["pem"]),
         InputKind::ServerBundle => vec![],
         InputKind::ScriptTest => glob(&["crates/gay-server-core/tests/scripts"], &["yaml"]),
@@ -740,6 +742,32 @@ fn jwks(data: &[u8]) -> Result<(), Finding> {
         if let JwkKey::Rsa { n, e } = &k.key
             && (!(RSA_MIN_BYTES..=RSA_MAX_BYTES).contains(&n.len()) || n[0] == 0 || e.is_empty() || e.len() > 8) {
             return Err(Finding(format!("an RSA key past the limits: {} byte modulus, {} byte exponent", n.len(), e.len())));
+        }
+    }
+    Ok(())
+}
+
+/// A schema and a value: reading the schema never panics, a check gives
+/// at most MAX_PROBLEMS, and a value that fits still fits once filled
+/// (every default fits its own schema, or the schema doesn't read).
+fn schema(data: &[u8]) -> Result<(), Finding> {
+    use gay_schema::check::{MAX_PROBLEMS, Shape};
+    let Some(d) = yaml(data) else { return Ok(()) };
+    let (schema, value) = match d.as_object() {
+        Some(m) if m.contains_key("schema") && m.contains_key("value") => (m["schema"].clone(), m["value"].clone()),
+        _ => (d.clone(), d),
+    };
+    let Ok(s) = Shape::read(&schema) else { return Ok(()) };
+    for v in [&value, &schema] {
+        let p = s.check(v);
+        if p.len() > MAX_PROBLEMS {
+            return Err(Finding(format!("{} problems", p.len())));
+        }
+        if p.is_empty() {
+            let filled = s.fill(v);
+            if let Some(q) = s.check(&filled).first() {
+                return Err(Finding(format!("a fitting value doesn't fit once filled: {}: {}", gay_schema::check::path_text(&q.path), q.message)));
+            }
         }
     }
     Ok(())

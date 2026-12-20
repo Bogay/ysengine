@@ -626,6 +626,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-schema"
+version = "0.5.0"
+dependencies = [
+ "gay-plugin",
+ "gay-ys",
+ "serde_json",
+]
+
+[[package]]
 name = "gay-server-core"
 version = "0.5.0"
 dependencies = [
@@ -762,6 +771,7 @@ dependencies = [
  "gay-markdown",
  "gay-nav",
  "gay-plugin",
+ "gay-schema",
  "gay-slice",
  "gay-spatial",
  "gay-synth",

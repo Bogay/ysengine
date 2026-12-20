@@ -1,0 +1,4 @@
+type: map
+keys:
+  type: {type: string, optional: true, default: map}
+  keys: {type: map, optional: true, values: any}
