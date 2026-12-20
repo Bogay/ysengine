@@ -1,0 +1,1 @@
+{"op":"debug","breakpoints":[{"file":"main.ys","line":12}],"step":"over","value":{"name":"s","path":["player","x"]}}

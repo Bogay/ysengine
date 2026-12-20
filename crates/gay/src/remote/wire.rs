@@ -4,8 +4,8 @@
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::IpAddr;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant};
 use tungstenite::{Message, WebSocket};
 
 /// How long a link's thread waits for a message before it looks for
@@ -51,29 +51,60 @@ fn would_block(e: &tungstenite::Error) -> bool {
     matches!(e, tungstenite::Error::Io(io) if matches!(io.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut))
 }
 
-/// Move messages until the link ends: text from `ws` goes to `incoming`,
-/// lines from `outgoing` go out. When either end goes, `incoming` gets
-/// None. The socket must have a read timeout (`TICK`), so the thread looks
-/// at `outgoing` between reads.
-pub(super) fn pump<S: Read + Write>(mut ws: WebSocket<S>, outgoing: &Receiver<String>, incoming: &Sender<Option<String>>) {
+/// How often each end pings the other, so a link that went quiet (a machine
+/// asleep, Wi-Fi gone) is noticed.
+const PING_EVERY: Duration = Duration::from_secs(2);
+
+/// A link that brought nothing (not even a pong) for this long has ended.
+pub(super) const SILENT: Duration = Duration::from_secs(8);
+
+/// Move messages until the link ends: text from `ws` goes to `incoming`
+/// (which says false when nobody listens any more), and what `outgoing` brings
+/// goes out when `keep` lets it (a reply for an older link doesn't). When
+/// either end goes, or the other side is silent for `SILENT`, `incoming`
+/// gets None. The socket must have a read timeout (`TICK`), so the thread
+/// looks at `outgoing` between reads.
+pub(super) fn pump<S: Read + Write, T>(
+    mut ws: WebSocket<S>,
+    outgoing: &Receiver<T>,
+    keep: impl Fn(T) -> Option<String>,
+    incoming: impl Fn(Option<String>) -> bool,
+) {
+    let (mut heard, mut pinged) = (Instant::now(), Instant::now());
     'link: loop {
         match ws.read() {
-            Ok(Message::Text(t)) => {
-                if incoming.send(Some(t.as_str().to_string())).is_err() {
-                    let _ = ws.close(None);
-                    let _ = ws.flush();
-                    break;
+            Ok(msg) => {
+                heard = Instant::now();
+                match msg {
+                    Message::Text(t) => {
+                        if !incoming(Some(t.as_str().to_string())) {
+                            let _ = ws.close(None);
+                            let _ = ws.flush();
+                            return;
+                        }
+                    }
+                    Message::Close(_) => break,
+                    _ => {}
                 }
             }
-            Ok(Message::Close(_)) => break,
-            Ok(_) => {}
             Err(e) if would_block(&e) => {}
             Err(_) => break,
         }
+        if heard.elapsed() >= SILENT {
+            break;
+        }
+        if pinged.elapsed() >= PING_EVERY {
+            pinged = Instant::now();
+            if ws.send(Message::Ping(Default::default())).is_err() {
+                break;
+            }
+        }
         loop {
             match outgoing.try_recv() {
-                Ok(line) => {
-                    if ws.send(Message::text(line)).is_err() {
+                Ok(item) => {
+                    if let Some(line) = keep(item)
+                        && ws.send(Message::text(line)).is_err()
+                    {
                         break 'link;
                     }
                 }
@@ -85,6 +116,10 @@ pub(super) fn pump<S: Read + Write>(mut ws: WebSocket<S>, outgoing: &Receiver<St
                 }
             }
         }
+        // Pongs to the other side's pings go out with this.
+        if matches!(ws.flush(), Err(ref e) if !would_block(e)) {
+            break;
+        }
     }
-    let _ = incoming.send(None);
+    incoming(None);
 }

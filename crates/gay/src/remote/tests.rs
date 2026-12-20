@@ -138,6 +138,10 @@ fn a_linked_game_answers_the_editors_tools() {
     hosts.effect(&json!({"game": "play", "id": "r"}));
     let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["status"] == "playing");
     assert!(game.state()["n"].as_u64().unwrap() >= 100, "{s}");
+    // Replies stay paired with their requests: another eval gets its own answer.
+    hosts.effect(&json!({"game": "eval", "id": "r", "code": "=>: S.n", "n": 2}));
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["eval"]["n"] == 2);
+    assert!(s["eval"]["value"].as_u64() >= Some(100), "{s}");
 
     // When the editor closes it, the game plays on, unheld.
     hosts.effect(&json!({"game": "pause", "id": "r"}));
@@ -151,5 +155,13 @@ fn a_linked_game_answers_the_editors_tools() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(!r.held());
+
+    // Listening again on the same port works at once, with a new token.
+    let port = s["remote"]["port"].as_u64().unwrap();
+    hosts.effect(&json!({"game": "listen", "id": "r", "port": port}));
+    hosts.effect(&json!({"game": "listen", "id": "r", "port": port}));
+    let again = hosts.status()["r"].clone();
+    assert_eq!(again["status"], "waiting", "{again}");
+    assert_ne!(again["remote"]["token"], s["remote"]["token"]);
     let _ = std::fs::remove_dir_all(&dir);
 }

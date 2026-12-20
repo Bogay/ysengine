@@ -61,7 +61,7 @@ to that state, and in `replay` the inputs after it are played again. Save slots 
 
 To debug a game on another machine on the same network (a Steam Deck, a second PC), a game
 on your PC listens for it (the `listen` game effect, [host](prelude/host.md#games-on-another-device))
-and shows an address with a one-time token. Run the game on the other machine with it:
+and shows an address with a token it made when it started listening (listening again makes a new one). Run the game on the other machine with it:
 
 ```bash
 gay run examples/games/pong --remote ws://192.168.1.20:7781/?token=abcd2345efgh

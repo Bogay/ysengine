@@ -972,7 +972,12 @@ impl Host {
                     got = true;
                     let op = self.sent.pop_front().map(|(op, _)| op).unwrap_or_default();
                     self.news |= op != "update";
-                    match crate::load::trusted_json(&line) {
+                    // A remote game is on another machine: outside input.
+                    let parsed = match self.remote {
+                        Some(_) => crate::load::load::<crate::load::RemoteMessage>(&line).map(|m| Value::Object(m.0)).map_err(|e| e.to_string()),
+                        None => crate::load::trusted_json(&line).map_err(|e| e.to_string()),
+                    };
+                    match parsed {
                         Ok(v) => {
                             self.take(&v);
                             if op == "state" {
@@ -1221,7 +1226,7 @@ impl Hosts {
     /// Take the hosted games' answers that came since the last look.
     fn poll(&mut self) {
         for h in self.games.values_mut() {
-            self.dirty |= h.poll();
+            self.dirty |= h.poll() | h.remote_advance();
         }
     }
 
@@ -1520,8 +1525,8 @@ impl Hosts {
             }
             // A movie renders on while the game is paused: ask how far it got
             // (a playing game's updates bring that anyway).
+            // A remote game updates itself (`poll` asks it how it is).
             if h.remote.is_some() {
-                self.dirty |= h.remote_advance();
                 continue;
             }
             if !h.playing

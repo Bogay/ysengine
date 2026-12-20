@@ -56,8 +56,9 @@ impl Host {
         true
     }
 
-    /// Take a link the listener got, and ask a linked game how it is.
-    /// Whether anything changed.
+    /// Take a link the listener got, and ask a linked game how it is (each
+    /// time the hosts look, so a turn-based host sees it too: an answer wakes
+    /// it). Whether anything changed.
     pub(super) fn remote_advance(&mut self) -> bool {
         let Some(l) = &mut self.remote else { return false };
         if self.proc.is_none() {
@@ -81,6 +82,7 @@ impl Host {
         self.playing = false;
         self.sent.clear();
         self.debug = None;
+        self.error = None;
         self.news = true;
         self.note(None);
     }

@@ -11,11 +11,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 - **Remote debugging, desktop (#906).** A game can debug a game running on another machine on the
   same network: it listens with `{"game" "listen" "id" id}` and `input.games.<id>.remote` gives an
-  address with a one-time token; the other machine runs `gay run <game> --remote ws://PC:7781/?token=...`.
+  address with a token made when it starts listening; the other machine runs `gay run <game> --remote ws://PC:7781/?token=...`.
   Once linked, `host-play`, `host-pause`, `host-step`, `host-state`, `host-set-state`, the Console,
   `host-debug`, `host-profile`, scene edits and its `log` lines work as for a hosted game, while it
   draws and takes input on its own machine. Only machines on the local network with the current token
-  link, one at a time, and a dropped link leaves the game playing. `gay run` also holds a game the
+  link, one at a time; a link that drops or goes quiet for 8 seconds leaves the game playing, and it dials again. `gay run` also holds a game the
   debugger stopped at a breakpoint, as a hosted game was held. The editor's panel for it and the
   browser come next (docs/commands.md, "Remote debugging"; docs/prelude/host.md, "Games on another
   device").

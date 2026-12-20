@@ -459,8 +459,9 @@ profiler, live state, Console and log above work on it.
   in a viewport: its pictures stay on its device.
 - Only a machine on the local network (a private, link-local or loopback
   address) with the current token can link, one at a time. When the link
-  drops, the status goes back to `"waiting"` and the game plays on; it dials
-  again every few seconds. `host-close` stops listening.
+  drops, or brings nothing for 8 seconds, the status goes back to
+  `"waiting"` and the game plays on; it dials again every 3 seconds.
+  `host-close` stops listening.
 
 The engine needs its `remote` feature (on unless built without default
 features); without it, the status says so as an error.
