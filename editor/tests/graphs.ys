@@ -1,0 +1,107 @@
+!ys-0
+# The graphs plugin (plugins/graphs/): the Graphs tool's diagram, problems
+# and live state, and the graph-get and graph-bake commands.
+
+doc =::
+  entities:
+  - {id: hero, pos: [0, 0, 0], look: {mesh: robot}, anim: {graph: hero}}
+  - {id: box, pos: [10, 10], look: {rect: [8, 8]}}
+
+hero =::
+  start: idle
+  params: {speed: 0}
+  lengths: {Death: 1.2, Jump: 0.7}
+  states:
+    idle: {clip: Idle}
+    move: {clip: Walking}
+    jump: {clip: Jump, loop: false, then: idle}
+    death: {clip: Death, loop: false}
+  go:
+  - {from: '*', to: death, on: die}
+  - {from: [idle, move], to: jump, on: jump}
+  - {from: idle, to: move, when: {speed: {above: 0.1}}}
+  - {from: move, to: idle, when: {speed: {below: 0.1}}}
+
+bad =::
+  start: nowhere
+  states:
+    a: {clip: A}
+
+flash =::
+  tracks: {look.color: {keys: [{t: 0, v: '#ffffff'}, {t: 0.2, v: '#ff0000'}]}}
+
+hero-text =: "# The hero's graph.\nstart: idle\nlengths: {Death: 1.2}\nstates:\n  idle: {clip: Idle}\n"
+block-text =: "start: idle\nlengths:\n  Idle: 2\n  Run: 1\nstates: {}\n"
+
+want-hero =: "# The hero's graph.\nstart: idle\nlengths: {Death: 1.2, Idle: 10.0, Jump: 0.7, Walking: 1.083}\nstates:\n  idle: {clip: Idle}\n"
+want-block =: "start: idle\nlengths: {Idle: 2, Run: 0.5}\nstates: {}\n"
+want-line =: "lengths: {Idle: 3, \"Walk Fast\": 1, \"true\": 2}"
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn reply(s c): first(replies(test-effects(s {"cmd" c})))
+defn texts(s): set(keep(\(get(_ "text")) flatten(test-view(s))))
+
+s0 =: test-init(1)
+s1 =: test-step(s0 listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc}}})
+s3 =: test-step(s2 {"fs" {"tl:hero" {"data" hero} "tl:bad" {"data" bad} "tl:flash" {"data" flash}}})
+# A new listing without bad.yaml drops it.
+s4 =: test-step(s3 {"fs" {"tl-list" {"entries" [{"name" "hero.yaml" "dir" false} {"name" "flash.yaml" "dir" false}]}}})
+
+tool =: ed-pick-tool-name(assoc(s3 "sel" "hero") "graphs")
+shown =: test-step(tool {})
+picked-bad =: graphs-merge(tool {"pick" ["bad" "hero"]})
+
+get-all =: reply(s3 {"cmd" "graph-get"})
+get-hero =: reply(s3 {"cmd" "graph-get" "graph" "hero"})
+get-none =: reply(s3 {"cmd" "graph-get" "graph" "nope"})
+
+player =:: {graph: hero, state: move, t: 0.5, from: [{state: idle, t: 1, w: 1}], fade: {t: 0.1, len: 0.2}, layers: [[Walking, 0.5, 0.5], [Idle, 1, 0.5]]}
+playing =: merge(tool {"mode" "play" "live" {"id" "hero" "entity" {"id" "hero" "anim" player}}})
+
+# graph-bake: a mesh pick and the file's text, then a write.
+bake0 =: test-update(s3 {"cmd" {"cmd" "graph-bake" "graph" "hero"}})
+asks =: bake0.1
+bake1 =: test-update(bake0.0 {"picks" {"graphs/pick" {"anims" {"Idle" 10 "Walking" 1.0833333 "Punch" 0.5}}} "fs" {"graphs/text" {"text" hero-text}}})
+written =: first(filter(\(get(_ "fs") == "write") bake1.1))
+bake2 =: test-update(bake1.0 {"fs" {"graphs/write" {"ok" true}}})
+baked =: first(replies(bake2.1))
+no-mesh =: reply(s3 {"cmd" "graph-bake" "graph" "bad"})
+wrong-mesh0 =: test-update(s3 {"cmd" {"cmd" "graph-bake" "graph" "hero" "mesh" "crate"}})
+wrong-mesh =: first(replies(test-update(wrong-mesh0.0 {"picks" {"graphs/pick" {"anims" {"Open" 1}}} "fs" {"graphs/text" {"text" hero-text}}}).1))
+# The panel's Bake waits apart from commands and says how it went.
+pb0 =: graphs-bake-begin(tool {"cmd" "graph-bake" "graph" "hero" "panel" true})
+pb1 =: test-update(pb0.0 {"picks" {"graphs-panel/pick" {"anims" {"Idle" 2}}} "fs" {"graphs-panel/text" {"text" hero-text}}})
+pb2 =: test-update(pb1.0 {"fs" {"graphs-panel/write" {"ok" true}}})
+
+=>: check(
+  expect("graphs is a tool" some(\(_ == "graphs") ed-tools()) true)
+  expect("it keeps the graphs among animations/" sort(keys(graphs-files(s3))) ["bad" "hero"])
+  expect("a listing drops files that are gone" sort(keys(graphs-files(s4))) ["hero"])
+  expect("the selected entity's graph is shown" graphs-shown(tool) "hero")
+  expect("a graph clicked in the list wins" graphs-shown(picked-bad) "bad")
+  expect("until the selection changes" graphs-shown(assoc(picked-bad "sel" nil)) "bad")
+  expect("the layout splits the view" boolean(get(ed-lay(tool) "graphs")) true)
+  expect("states are the start, then by name" graphs-nodes(hero) ["idle" "death" "jump" "move"])
+  expect("arrows from transitions and then" graphs-edges(hero) [["*" "death" "on die" false] ["idle" "jump" "on jump" false] ["move" "jump" "on jump" false] ["idle" "move" "when" false] ["move" "idle" "when" false] ["jump" "idle" "then" true]])
+  truthy("the diagram draws the states and labels" \(every?(_ ["any state, on die" "idle" "move" "jump" "death" "on jump" "then" "Problems" "none"])) texts(shown))
+  truthy("the bad graph's problems show" \(some(\(clojure::string/includes?(str(_) "nowhere")) _)) texts(test-step(picked-bad {})))
+  expect("graph-get lists graphs" mapv(\(get(_ "name")) get(get-all "graphs")) ["bad" "hero"])
+  expect("graph-get gives each one's problems" mapv(\(empty?(get(_ "problems"))) get(get-all "graphs")) [false true])
+  expect("graph-get one graph" [get(get-hero "states") first(get(get-hero "edges"))] [["death" "idle" "jump" "move"] {"from" "*" "to" "death" "label" "on die"}])
+  expect("graph-get a graph that isn't there" get(get-none "error") "no graph \"nope\" in animations/ (graphs bad, hero)")
+  expect("ag-weights shares the pose" ag-weights(player) {"move" 0.5 "idle" 0.5})
+  expect("graph-get while playing has the live player" get(reply(playing {"cmd" "graph-get" "graph" "hero"}) "live") {"id" "hero" "state" "move" "t" 0.5 "weights" {"move" 0.5 "idle" 0.5} "layers" [["Walking" 0.5 0.5] ["Idle" 1 0.5]]})
+  truthy("the panel shows the live state and clips" \(every?(_ ["move  0.50s  fading" "Walking" "50% 0.50s"])) texts(test-step(playing {})))
+  expect("graph-bake asks for the mesh's clips and the file" mapv(\(get(_ "tag") || get(_ "path")) asks) ["graphs/pick" "animations/hero.yaml"])
+  expect("it writes the lengths line, keeping the rest" get(written "text") want-hero)
+  expect("and replies once written" mapv(\(get(baked _)) ["baked" "missing" "lengths"]) [["Idle" "Walking"] [] {"Death" 1.2 "Idle" 10.0 "Jump" 0.7 "Walking" 1.083}])
+  expect("a graph nobody plays needs a mesh" get(no-mesh "error") "graph-bake needs mesh, or an entity in the open scene with a mesh look that plays bad")
+  expect("a mesh without the graph's clips" get(wrong-mesh "error") "mesh crate has none of the clips hero plays (Death, Idle, Jump, Walking); its clips are Open")
+  expect("a block of lengths is replaced" graphs-lengths-text(block-text {"Idle" 2 "Run" 0.5}) want-block)
+  expect("odd clip names are quoted" graphs-lengths-line({"Walk Fast" 1 "true" 2 "Idle" 3}) want-line)
+  expect("the panel's bake keeps out of cmd-wait" [boolean(get(pb0.0 "graphs-wait")) get(pb0.0 "cmd-wait")] [true nil])
+  expect("and says how it went" get(graphs-st(pb2.0) "bake-msg") "baked 1 clip lengths of robot into animations/hero.yaml - still without a length -- Walking")
+  )

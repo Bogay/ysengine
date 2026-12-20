@@ -747,6 +747,29 @@ The Inspector has a **Path** row (node count, closed, length) with **Edit**,
 which switches to the tool. Paths are 2D for now.
 `examples/games/gantry` is a level whose lift and hazards ride paths made this way.
 
+### Graphs
+
+The **Graphs** tool (the two-boxes icon; an editor plugin, `editor/plugins/graphs/`)
+shows the game's animation state graphs, the files in `animations/` with `states`
+that the [anim-graph plugin](plugins/anim-graph.md) plays. It reads them; you edit them
+as text in the Code tool, and the tool shows a save at once. The view splits: the game
+above, the graph below, its states as boxes (the start state first, **any state** for
+transitions from `'*'`) and its transitions as arrows labelled with what fires them
+(`on jump`, `when`, `at end`, `after 0.2s`, `then`). The panel lists the graphs (the
+selected entity's is shown unless you click another) and the graph's problems, as
+`ag-check` names them with the game's clips: unknown states, params it doesn't declare,
+states nothing reaches, clips whose length nobody knows.
+
+While playing, select an entity that plays the graph: its state lights up (states
+fading out dimmer, each with its share of the pose) and the panel lists the clips it
+draws this tick, with their weights and times.
+
+**Bake mesh lengths** fills the graph's `lengths:` for glTF clips (see
+[Clip lengths](plugins/anim-graph.md#clip-lengths)): it asks the engine for the clips of
+the mesh an entity in the open scene shows while playing the graph, and writes the
+lengths of the clips the graph plays into the file's `lengths:` line, over the ones
+already there, leaving the rest of the file (comments, order) as it was.
+
 ### Pixel art
 
 The **Pixel art** tool (the pencil icon; an editor plugin,
@@ -1162,6 +1185,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: debug, break: [main.ys:92], run: 30}` | the debugger, as the Code tool's Debug tab: `break` puts breakpoints (`file:line`, or `{file, line}`), `unbreak` takes them off, `clear: true` takes all off, `run: n` plays n ticks (it stops at a breakpoint), `step: over` (`into`, `out`, `back`, `continue`, `pause`) moves through the paused tick, `value: s` (with `path: [player, pos]`) gives a local's whole value, `off: true` turns it off. They apply in that order. Replies `breakpoints`, `tick`, `value` and `debug`: `on`, `paused`, its `breakpoints` with `at` (the line each stops on: the next line with code for one on a comment or blank line, null when none follows) and the `stop` (`file`, `line`, `func`, `locals`, `stack`, `index` and `count` in the recording) |
 | `{cmd: profile, ticks: 120}` | play that many ticks with the profiler on and reply `profile`, the rows by self time (`name`, `file`, `line`, `calls`, `total-ms`, `self-ms`; up to `limit`, 30), and `frames`, each of those ticks' times with a summary and the spikes ([performance.md, For agents](performance.md#for-agents)), and `memory`, the game's memory (state, heap and history bytes, the state's largest parts, a growth warning; [the keys](performance.md#for-agents-the-memory-section)). The Profile tab shows the rows. `view: flame` (`table`, `frames`, `memory`) shows that view of the Profile tab, for a `shot`. `report: true` also replies `report`, every function, the call tree, `frames` and `memory`, as `run --profile-out` writes it ([performance](performance.md#the-report-for-tools-and-agents)) |
 | `{cmd: path-add, id: patrol, at: [120, 40]}` | add a node to an entity's path (the Path tool's click), at the end or before `index`; `at` is a world point, `local` one in the entity's own space; `in` and `out` are handles (`[dx, dy]`, local). An entity without a path gets one. `{cmd: path-move, id, node: 1, at: [130, 40]}` moves node 1 (counted from 0) or changes its `in`/`out`, `{cmd: path-remove, id, node}` removes it, `{cmd: path-close, id, closed: true}` closes the path (3 nodes or more). Each replies the entity, its `path` and `length` in the world, and selects the node, so a `shot` after shows its handles. See [Path tool](#path-tool) |
+| `{cmd: graph-get}` / `{cmd: graph-get, graph: hero}` | the animation state graphs in `animations/`: each one's `name`, `path`, `states` and `problems`; for one graph also its `data`, its arrows (`edges`, `{from, to, label}`, `from: '*'` for any state) and, while playing with an entity that plays it selected, `live`: its `state`, `t`, `weights` by state and `layers`. See [Graphs](#graphs) |
+| `{cmd: graph-bake, graph: hero}` | write the clip lengths of a mesh into the graph's `lengths:` line, from a mesh pick: the mesh of an entity in the open scene that plays the graph, or `mesh: robot`. Replies the `lengths`, the clips `baked` and those still `missing` a length |
 | `{cmd: shot, out: FILE.png, size: [w, h]}` | render the editor window (default 1200x720) to a PNG; it waits for the hosted game to catch up first. Needs a GPU, or lavapipe as in the cloud containers |
 
 The `anim-*` commands edit timeline clips (`animations/<name>.yaml`, see

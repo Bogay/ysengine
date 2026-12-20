@@ -52,6 +52,10 @@ defn ag-impl-cached(graph clips lengths entry):
 defn ag-impl-clip-names(graph):
   vec: sort(distinct(mapcat(ag-impl-state-clips vals(get(graph "states" {})))))
 
+# The clip names a graph's states can play, sorted (the clips that need
+# lengths: the editor's graph-bake writes a mesh's into "lengths").
+defn ag-clips(graph): ag-impl-clip-names(graph)
+
 # The clip names one state can play.
 defn ag-impl-state-clips(st):
   cs =: when(map?(st) get(st "clips"))
@@ -244,6 +248,14 @@ defn ag-impl-k(player):
       kind =: get(f "ease")
       =>: if(kind ease(kind x) x)
     else: 1.0
+
+# The share of each state in the player's pose, {state weight}: the current
+# state's eased fade progress, and the rest split among the states fading
+# out (summing to 1). The editor's Graphs panel lights states by it.
+defn ag-weights(player):
+  k =: ag-impl-k(player)
+  add =: fn([m f] assoc(m get(f "state") (get(m get(f "state") 0.0) + ((1.0 - k) * get(f "w" 0)))))
+  =>: reduce(add hash-map(get(player "state") k) get(player "from" []))
 
 # The clips to draw: [[clip time weight loop] ...], heaviest first (ties in
 # state order: current, then newest from), weights summing to 1, at most 8.

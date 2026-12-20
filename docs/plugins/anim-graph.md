@@ -165,6 +165,8 @@ defn view(s)::
 | `ag-state(player)`, `ag-time(player)`, `ag-in?(player state ...)`, `ag-fading?(player)` | Reads for game logic. |
 | `ag-compile(graph)`, `(graph clips)`, `(graph clips lengths)` | The graph ready to step, with the lengths and loops of its clips from `clips` (the game's animations) and `lengths`. Kept by identity, so calling it every tick with the same maps costs a lookup. The other functions take a raw graph too. |
 | `ag-check(graph)`, `(graph clips)` | What is wrong with a graph, as messages: unknown states, a `to` with no state, params the graph doesn't declare, blends whose values don't rise, events outside 0..1, states nothing reaches, and keys with the wrong kind of value. With `clips` (the game's animations) also clips that are graphs, and states that need a clip's length (a one-shot, `then`, `at`, `events`, `sync`) when the clip is neither in `clips` nor in `lengths`. `ag-animate` stops the game on a graph with problems, naming the file (but not for states nothing reaches: `ag-go` may reach them). |
+| `ag-weights(player)` | Each state's share of the pose, `{state weight}`: the current state's eased fade progress, the rest split among the states fading out. |
+| `ag-clips(graph)` | The clip names the graph's states can play, sorted. |
 | `ag-trace(graph player steps)` | The players after each of `steps`, `[[dt params trigger] ...]` (trigger optional), for tests. |
 | `ag-animate(s dt)` | For scene games, in place of `scene-animate`: `[s events]`, the graphs' events (each with `"id"`) then `scene-animate`'s. |
 | `ag-scene-fire(s id name)`, `ag-scene-go(s id state)`, `ag-scene-state(s id)` | The same by entity id. |
@@ -177,6 +179,12 @@ peers might not get the answer on the same tick, so write them into the graph's
 `lengths:`. In scene games `ag-animate` falls back to the lengths `scene-take-picks` keeps
 (return `scene-mesh-picks(s)` among an update's effects). Without a length, `at` and
 `then` never fire.
+
+The editor writes them for you: in the **Graphs** tool, **Bake mesh lengths** asks the engine
+for the mesh's clips (of an entity in the open scene that plays the graph) and writes the
+clips the graph plays into its `lengths:` line, leaving the rest of the file as it is. Agents
+and scripts run the same as `gay edit . --cmd '{cmd: graph-bake, graph: hero}'` (add
+`mesh: robot` when no entity shows one). See [the editor](../editor.md#graphs).
 
 ## Testing a graph
 
