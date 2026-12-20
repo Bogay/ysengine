@@ -36,8 +36,11 @@ impl Web {
         let args = [self.game.to_string_lossy().into_owned(), "--web".into(), "--out".into(), out.to_string_lossy().into_owned()];
         let made = crate::bundle::run(args.into_iter())
             .and_then(|()| Ok(std::fs::write(out.join("remote.js"), REMOTE_JS)?))
-            .map(|()| out)
-            .map_err(|e| format!("the web export failed: {e:#}"));
+            .map(|()| out.clone())
+            .map_err(|e| {
+                let _ = std::fs::remove_dir_all(&out);
+                format!("the web export failed: {e:#}")
+            });
         // A failure is tried again on the next request (the packages may be built by then).
         if made.is_ok() {
             *built = Some(made.clone());

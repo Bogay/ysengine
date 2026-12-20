@@ -26,6 +26,8 @@ out=out/artifact
 [ "$site" = 0 ] || out=out/site-repl
 rm -rf "$out" && mkdir -p "$out/src"
 cp web/*.js web/style.css "$out/"
+# Not the remote-debugging link: only the editor's own page for a phone has it (crates/gay/src/remote/web.rs).
+rm "$out/remote.js"
 # The vendored modules and their licences (not codemirror-src/, which only builds codemirror.mjs).
 mkdir -p "$out/vendor" && cp web/vendor/*.mjs web/vendor/*.LICENSE "$out/vendor/"
 mkdir -p "$out/engine/pkg" && cp web/engine/pkg/* "$out/engine/pkg/"
