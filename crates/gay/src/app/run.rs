@@ -15,7 +15,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     };
     // crash.log goes next to a bundle's saves in the player's data folder
     // (else next to its binary), in the folder being edited, or in the
-    // game's folder (src/desktop/crash.rs).
+    // game's folder (crates/gay-desktop/src/crash.rs).
     let is_bundle = edit_root.is_none() && (bundled || bundle::is_bundled_game(&args.dir));
     // A sandboxed game keeps what it writes in a folder of its own, by who
     // it is (src/sandbox.rs).

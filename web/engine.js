@@ -85,7 +85,7 @@ export function cursorCss(c, url) {
   return `url(${JSON.stringify(url(c.image))}) ${hot[0]} ${hot[1]}, auto`;
 }
 
-/** The `open` effect's address, checked as the desktop does (crates/gay/src/desktop/opener.rs):
+/** The `open` effect's address, checked as the desktop does (crates/gay-desktop/src/opener.rs):
  *  http, https or mailto, no spaces or control characters, at most 2048
  *  bytes. Else {error}. */
 export function openUrl(v) {
@@ -97,7 +97,7 @@ export function openUrl(v) {
 }
 
 /** A `rumble` effect as {pad, strong, weak, secs} (pad a number or 'all'),
- *  clamped as on the desktop (crates/gay/src/desktop/gamepad.rs), or null when it is not one. */
+ *  clamped as on the desktop (crates/gay-desktop/src/gamepad.rs), or null when it is not one. */
 export function parseRumble(fx) {
   const pad = fx.rumble;
   if (!(pad === 'all' || (Number.isInteger(pad) && pad >= 0))) return null;
@@ -109,7 +109,7 @@ export function parseRumble(fx) {
   const r = { pad, strong: num('strong', 0, 1), weak: num('weak', 0, 1), secs: num('secs', 0.2, 5) };
   return [r.strong, r.weak, r.secs].some(Number.isNaN) ? null : r;
 }
-// The browser's "standard" gamepad layout, named as in crates/gay/src/desktop/gamepad.rs.
+// The browser's "standard" gamepad layout, named as in crates/gay-desktop/src/gamepad.rs.
 const PAD_BUTTONS = ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'back', 'start', 'l3', 'r3',
   'up', 'down', 'left', 'right', 'guide'];
 const PAD_AXES = ['lx', 'ly', 'rx', 'ry', 'lt', 'rt'];
@@ -1792,7 +1792,7 @@ export class Game {
         .map(([id, t]) => ({ id, x: t.x, y: t.y, pressed: t.pressed, released: t.released })),
     };
     if (this.config.resizable && this.screen) input.screen = { ...this.screen };
-    // windows, monitors, window-moves, window-closed (as crates/gay/src/desktop/desk.rs).
+    // windows, monitors, window-moves, window-closed (as crates/gay-desktop/src/desk.rs).
     const desk = this.desk?.input();
     if (desk) {
       Object.assign(input, desk);

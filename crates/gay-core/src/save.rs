@@ -172,6 +172,7 @@ pub fn read_data(disk: &dyn Disk, game_dir: &Path) -> Result<Map<String, Value>>
 }
 
 /// The `.json` files in `dir`, sorted, with their stems. A missing dir is empty.
+#[cfg(not(target_arch = "wasm32"))]
 fn json_files(disk: &dyn Disk, dir: &Path) -> Vec<(String, PathBuf)> {
     let Ok(mut files) = disk.list(dir) else { return Vec::new() };
     files.sort();
@@ -182,6 +183,7 @@ fn json_files(disk: &dyn Disk, dir: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn read_json(disk: &dyn Disk, p: &Path) -> Result<Value> {
     let text = disk.read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
     Ok(crate::load::load::<crate::load::Json>(text.as_bytes()).with_context(|| format!("parsing {}", p.display()))?.0)

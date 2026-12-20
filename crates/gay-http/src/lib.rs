@@ -29,7 +29,7 @@
 //!
 //! Secrets (#493): a header's value can be `{"secret" "github"}`, the
 //! name of a token the game stored with `{"secret" "set" "name" "github"
-//! "value" v}` ([`secret_effect`], kept by src/data/secrets.rs on the desktop
+//! "value" v}` ([`secret_effect`], kept by crates/gay-desktop/src/secrets.rs on the desktop
 //! and in page storage in the browser). The engine puts the token in when
 //! the request goes out ([`fill_secrets`]), so it is never in the state, the
 //! effects a replay runs or a recording.
@@ -240,7 +240,7 @@ pub struct Request {
 /// A POST body from files the player picked with `fs` `open-file` `"as"
 /// "file"`, named by the handle its answer gave (`"file-1-…"`). The bytes
 /// never pass through the game: the platform reads them as the request
-/// leaves (natively src/desktop/file_dialogs.rs `picked`, in the browser web/picked.js).
+/// leaves (natively crates/gay-desktop/src/file_dialogs.rs `picked`, in the browser web/picked.js).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Upload {
     /// `"file" handle`: the file is the whole body, sent as `kind` (the
@@ -428,7 +428,7 @@ pub enum Lookup {
 }
 
 /// Where a live game's secrets are kept: a map in memory (a game with no
-/// data folder, and tests), or src/data/secrets.rs's store on the desktop, which
+/// data folder, and tests), or crates/gay-desktop/src/secrets.rs's store on the desktop, which
 /// opens on a thread of its own the first time a secret is needed.
 pub trait SecretStore: Send {
     fn get(&mut self, name: &str) -> Lookup;
@@ -826,7 +826,7 @@ pub fn guess_type(name: &str) -> &'static str {
     }
 }
 
-/// Where a picked file is, by its handle (src/desktop/file_dialogs.rs `picked`, set by
+/// Where a picked file is, by its handle (crates/gay-desktop/src/file_dialogs.rs `picked`, set by
 /// the desktop binary). Unset, uploads fail.
 pub static PICKED: std::sync::OnceLock<fn(&str) -> Option<std::path::PathBuf>> = std::sync::OnceLock::new();
 

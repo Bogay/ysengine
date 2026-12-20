@@ -1,9 +1,9 @@
 //! The rules of the `sound`, `sound-stop`, `music` and `volume` effects,
 //! without any playback: parsing the effects, the voices by id, the music
-//! track, fades and the volume levels. The desktop (crates/gay/src/desktop/audio.rs, with
+//! track, fades and the volume levels. The desktop (crates/gay-desktop/src/audio.rs, with
 //! rodio) and the browser (web/engine/src/audio.rs, with Web Audio through
 //! web/audio.js) both run a [`Mixer`] and carry out the [`Cmd`]s it gives
-//! back, so both play the same sounds the same way. See crates/gay/src/desktop/audio.rs for
+//! back, so both play the same sounds the same way. See crates/gay-desktop/src/audio.rs for
 //! the effects themselves.
 //!
 //! The mixer only decides. Whoever plays the sounds tells it what happened:

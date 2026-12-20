@@ -3,7 +3,7 @@
 //! renderer itself is crates/gay-render; the crate root re-exports its modules,
 //! so the rest of the engine names them `crate::gpu`, `crate::draw` as before.
 
-pub(crate) mod sysfont;
+pub(crate) use gay_desktop::sysfont;
 pub(crate) use gay_core::view;
 #[cfg(test)]
 mod gpu_tests;

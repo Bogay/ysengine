@@ -127,14 +127,14 @@ input_kinds! {
 
     // ---- What the player and the world hand a running game
     /// Save slots, `saves/<slot>.json` and the player's data folder, and
-    /// the `secret` effect's store there (crates/gay/src/data/secrets.rs).
+    /// the `secret` effect's store there (crates/gay-desktop/src/secrets.rs).
     Save = "save",
     /// The `fs` effect's reads: text, YAML, JSON and PNG sizes.
     Fs = "fs",
     /// An `http` effect's answer: status and body.
     Http = "http",
     /// A line a process source (`plugins/<name>/`, `kind: source`, run by
-    /// crates/gay/src/packages/process_source.rs) writes on its stdout: one JSON object.
+    /// crates/gay-desktop/src/process_source.rs) writes on its stdout: one JSON object.
     SourceLine = "source-line",
     /// Rich text markup (`rich-parse`, `rich-layout`, `rich-plain`):
     /// player names and chat put into markup reach it.
@@ -741,7 +741,7 @@ impl Fuzzable for SourceLine {
     }
 }
 
-/// A game's secrets file on the desktop (crates/gay/src/data/secrets.rs): `{name: value}`
+/// A game's secrets file on the desktop (crates/gay-desktop/src/secrets.rs): `{name: value}`
 /// as #493 wrote it (a value that isn't a string is dropped), or the sealed
 /// envelope `{"v" 1 "nonce" <base64 of 12 bytes> "data" <base64>}`, AES-256-GCM
 /// under a key in the OS keychain. A plain map can't be taken for an

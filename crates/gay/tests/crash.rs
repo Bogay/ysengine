@@ -1,4 +1,4 @@
-//! Crash handling end to end (src/desktop/crash.rs): a bundled game that can't open
+//! Crash handling end to end (crates/gay-desktop/src/crash.rs): a bundled game that can't open
 //! a window says why and leaves crash.log in the player's data folder, next
 //! to its saves.
 

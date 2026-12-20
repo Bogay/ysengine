@@ -12,7 +12,7 @@ const say = (text, err = false) => { status.textContent = text; status.classList
 
 // The crash screen. A crash is the game loop dying, the game not loading, or
 // a YS error stopping the game: the page shows what happened and offers a
-// crash log to save (the desktop engine writes crash.log, see crates/gay/src/desktop/crash.rs).
+// crash log to save (the desktop engine writes crash.log, see crates/gay-desktop/src/crash.rs).
 // Other uncaught errors (an input handler, a sound that can't play) don't
 // stop the game; they are kept to go in the log.
 const recentErrors = [];

@@ -16,11 +16,6 @@ ab_glyph = "0.2"
 ttf-parser = "0.25"
 anyhow = "1"
 thiserror = "2"
-# The system clipboard: the copy effect and input.paste (src/desktop/clipboard.rs).
-arboard = { version = "3", optional = true, default-features = false }
-# Native save and open dialogs for fs save-as, open-file and offer (src/desktop/file_dialogs.rs, the
-# `dialogs` feature): through the xdg desktop portal on Linux (no GTK), the system's own elsewhere.
-rfd = { version = "0.18", optional = true, default-features = false, features = ["xdg-portal"] }
 # Player accounts: login tokens (JWTs) signed with HS256 or Ed25519 (crates/gay-formats/src/auth.rs,
 # shared with the Cloudflare relay, so pure Rust that builds for wasm32).
 base64 = "0.22"
@@ -31,12 +26,8 @@ sha2 = "0.10"
 getrandom = "0.3"
 bytemuck = { version = "1", features = ["derive"] }
 font8x8 = "0.3"
-# Gamepads (the `gamepad` feature). On Linux it needs udev headers: libudev-dev.
-gilrs = { version = "0.11", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "gif", "jpeg"] }
 pollster = "1"
-# Audio output (the `audio` feature). On Linux it needs ALSA headers: libasound2-dev.
-rodio = { version = "0.23", optional = true, default-features = false, features = ["playback", "wav", "vorbis", "mp3"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # crates/gay-formats/src/load.rs reads a file's maps in their order (`"ordered" true`, #494).
 serde = "1"
@@ -67,6 +58,9 @@ naga = { version = "30", features = ["glsl-in", "wgsl-out"] }
 gay-ys-host = { path = "../gay-ys-host" }
 # The game core (crates/gay-core): the Game, its tick and view, the platform seam.
 gay-core = { path = "../gay-core" }
+# What owns an OS handle: audio, gamepads, the clipboard, dialogs, the
+# keychain, notifications, windows' looks, system fonts, process sources.
+gay-desktop = { path = "../gay-desktop", default-features = false }
 # gay-server apps' code as the lint, the LSP and the editor see it (its code.rs).
 # Without its json-order (serde_json's preserve_order): the engine's maps keep sorted keys.
 gay-server-core = { path = "../gay-server-core", default-features = false }
@@ -94,29 +88,6 @@ url = "2"
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
 ring = "0.17"
-keyring-core = { version = "1.1", optional = true }
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
-# Pure Rust over D-Bus: no libdbus to install.
-zbus-secret-service-keyring-store = { version = "1.0.1", optional = true, features = ["crypto-rust"] }
-# The notify effect (src/desktop/notify_os/linux.rs): the freedesktop notification
-# service, over the same D-Bus crate the keychain uses.
-zbus = { version = "5.13", optional = true }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-apple-native-keyring-store = { version = "1.0.3", optional = true, features = ["keychain"] }
-# The notify effect (src/desktop/notify_os/mac.rs): UNUserNotificationCenter, for a game
-# started from its .app bundle (`gay bundle` makes one).
-objc2 = { version = "0.6", optional = true }
-block2 = { version = "0.6", optional = true }
-objc2-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "NSArray", "NSBundle", "NSDate", "NSError", "NSObject", "NSString"] }
-objc2-user-notifications = { version = "0.3", optional = true, default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
-
-[target.'cfg(windows)'.dependencies]
-windows-native-keyring-store = { version = "1.1", optional = true, default-features = false }
-# The notify effect (src/desktop/notify_os/win.rs): toasts, and scheduled toasts
-# that the system shows after the game has closed.
-windows = { version = "0.62", optional = true, features = ["Data_Xml_Dom", "Foundation", "Foundation_Collections", "UI_Notifications", "Win32_Foundation", "Win32_System_Registry"] }
 
 [build-dependencies]
 # build/notices.rs renders notices.yaml, and regenerates it from cargo metadata output.
@@ -132,17 +103,14 @@ wat = "1"
 
 [features]
 default = ["audio", "gamepad", "clipboard", "dialogs", "keychain", "notify"]
-audio = ["dep:rodio", "gay-formats/audio", "gay-core/audio"]
-gamepad = ["dep:gilrs", "gay-core/gamepad"]
-clipboard = ["dep:arboard", "gay-core/clipboard"]
-dialogs = ["dep:rfd"]
-# The secret effect's keys in the OS keychain (src/data/secrets.rs, #535); without
-# it secrets stay in a plain owner-only file.
-keychain = ["dep:keyring-core", "dep:zbus-secret-service-keyring-store", "dep:apple-native-keyring-store", "dep:windows-native-keyring-store"]
-# The notify effect's system notifications (src/desktop/notify_os/); without it they
-# are off and `ask` answers allowed: false.
-notify = ["gay-core/notify", "dep:zbus", "dep:windows", "dep:objc2", "dep:block2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
-# `echo`, a source for tests (#490, crates/gay-core/src/plugin_sources.rs): echo, fail, count.
+# Each is gay-desktop's (crates/gay-desktop/Cargo.toml says what it brings).
+audio = ["gay-desktop/audio", "gay-core/audio"]
+gamepad = ["gay-desktop/gamepad", "gay-core/gamepad"]
+clipboard = ["gay-desktop/clipboard", "gay-core/clipboard"]
+dialogs = ["gay-desktop/dialogs"]
+keychain = ["gay-desktop/keychain"]
+notify = ["gay-desktop/notify", "gay-core/notify"]
+# `echo`, a source for tests (#490, src/packages/plugin_sources.rs): echo, fail, count.
 echo-source = ["gay-ys-host/echo"]
 
 [lints.rust]

@@ -360,7 +360,7 @@ impl Game {
                 }
                 self.sources.allowed = crate::plugin_sources::required(&v);
                 // The game's own plugins/<name>/ of kind: source run as
-                // programs (src/packages/process_source.rs), before a compiled-in
+                // programs (crates/gay-desktop/src/process_source.rs), before a compiled-in
                 // plugin of the same name.
                 #[cfg(not(target_arch = "wasm32"))]
                 {

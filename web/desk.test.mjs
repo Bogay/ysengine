@@ -1,5 +1,5 @@
 // node web/desk.test.mjs: the browser's `window` effect reads its value as
-// the desktop does (crates/gay/src/desktop/desk.rs parse_window), and the desk's input keys
+// the desktop does (crates/gay-desktop/src/desk.rs parse_window), and the desk's input keys
 // have the desktop's shape.
 import { Desk, deskMode, parseWindow } from './desk.js';
 

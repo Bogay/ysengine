@@ -1,6 +1,6 @@
 //! How the game's window looks (`config: transparent`, `decorations`,
 //! `always-on-top`, `click-through`), read from the config. Kept apart from
-//! src/desktop/windowfx.rs (which needs winit) so the browser's core can read it too.
+//! crates/gay-desktop/src/windowfx.rs (which needs winit) so the browser's core can read it too.
 
 use serde_json::Value;
 

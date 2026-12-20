@@ -159,7 +159,7 @@ pub(crate) fn apply_effects(
         {
             // Game::update handles saves, App::finish_tick the lobby,
             // pack-forget, ask-close, content-scale, update-again and wake-in (schedule)
-            // and windows (src/desktop/desk.rs), and host_after the hosted games.
+            // and windows (crates/gay-desktop/src/desk.rs), and host_after the hosted games.
             // to-host goes to the hosting game (src/host.rs); a game that
             // runs on its own has none, and its messages go nowhere.
         } else if e.get("quit").is_some() {

@@ -1542,7 +1542,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "gay-engine"
+name = "gay-desktop"
 version = "0.5.0"
 dependencies = [
  "ab_glyph",
@@ -1551,11 +1551,45 @@ dependencies = [
  "arboard",
  "base64 0.22.1",
  "block2 0.6.2",
+ "gay-core",
+ "gay-formats",
+ "gay-http",
+ "gay-render",
+ "gay-ys-host",
+ "getrandom 0.3.4",
+ "gilrs",
+ "image",
+ "keyring-core",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications 0.3.2",
+ "pollster",
+ "rfd",
+ "ring",
+ "rodio",
+ "serde_json",
+ "time",
+ "wgpu",
+ "windows",
+ "windows-native-keyring-store",
+ "winit",
+ "zbus",
+ "zbus-secret-service-keyring-store",
+]
+
+[[package]]
+name = "gay-engine"
+version = "0.5.0"
+dependencies = [
+ "ab_glyph",
+ "anyhow",
+ "base64 0.22.1",
  "bytemuck",
  "ed25519-dalek",
  "flate2",
  "font8x8",
  "gay-core",
+ "gay-desktop",
  "gay-formats",
  "gay-http",
  "gay-particles",
@@ -1564,20 +1598,13 @@ dependencies = [
  "gay-server-core",
  "gay-ys-host",
  "getrandom 0.3.4",
- "gilrs",
  "hmac",
  "image",
- "keyring-core",
  "mimalloc",
  "naga",
- "objc2 0.6.5",
- "objc2-foundation 0.3.2",
- "objc2-user-notifications 0.3.2",
  "pollster",
  "proptest",
- "rfd",
  "ring",
- "rodio",
  "rustls",
  "rustls-native-certs",
  "serde",
@@ -1596,12 +1623,8 @@ dependencies = [
  "wat",
  "webpki-roots 1.0.12",
  "wgpu",
- "windows",
- "windows-native-keyring-store",
  "winit",
  "wtransport",
- "zbus",
- "zbus-secret-service-keyring-store",
  "zip",
 ]
 

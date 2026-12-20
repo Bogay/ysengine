@@ -20,7 +20,7 @@
 //! host.rs; in the browser, the page) carries them out. The system's
 //! notifications and file dialogs, and the game's own programs, are the
 //! platform's too, but [`Native`] has none: the shell's `Desktop`
-//! (src/desktop/os.rs) adds them.
+//! (crates/gay-desktop/src/os.rs) adds them.
 
 use serde_json::Value;
 use std::io;

@@ -1,7 +1,7 @@
 // The `font-fallback` effect in the browser: CJK characters a game's font
 // lacks are drawn with the browser's own fonts through Canvas 2D, and handed
 // to the renderer as bitmaps (web/engine/src/render.rs setFontFallback). The
-// desktop uses an installed font file instead (crates/gay/src/render/sysfont.rs).
+// desktop uses an installed font file instead (crates/gay-desktop/src/sysfont.rs).
 //
 // Han characters look different in Chinese, Japanese and Korean, so each
 // style lists the fonts the systems ship for it, best first.
