@@ -14,7 +14,8 @@
 //! `web/engine.js` until web-unify moves it into Rust; a test checks it reads
 //! only keys listed here.
 
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::{Map, Value};
 
 /// `since` for a key added after the last release. cargo xtask release
 /// writes the new version in its place in each row of [`KEYS`].
@@ -42,46 +43,104 @@ pub enum Type {
     Fonts,
 }
 
-impl Type {
-    fn fits(self, v: &Value) -> bool {
-        let names = |a: &Vec<Value>| a.iter().all(Value::is_string);
-        match self {
-            Type::Text => v.is_string(),
-            Type::Whole => v.as_u64().is_some(),
-            Type::Number => v.as_f64().is_some_and(f64::is_finite),
-            Type::NumberOrAuto => v.as_f64().is_some_and(f64::is_finite) || v.as_str() == Some("auto"),
-            Type::Bool => v.is_boolean(),
-            Type::Color => v.is_string() || v.as_array().is_some_and(|a| a.iter().all(Value::is_number)),
-            Type::Names => v.as_array().is_some_and(names),
-            Type::NameOrNames => v.is_string() || v.as_array().is_some_and(names),
-            Type::Map => v.is_object(),
-            Type::Fonts => v.as_array().is_some_and(|a| {
-                a.iter().all(|e| {
-                    e.is_string()
-                        || e.as_object().is_some_and(|m| {
-                            m.get("name").is_some_and(Value::is_string)
-                                && m.get("fallback").is_none_or(|f| f.as_array().is_some_and(names))
-                                && m.keys().all(|k| k == "name" || k == "fallback")
-                        })
-                })
-            }),
-        }
-    }
+/// A config() as written, each key as the type the table says. Every key
+/// may be left out or `null`. Unknown keys are ignored here ([`check`] names
+/// them) and a value that doesn't fit is left out by [`read_game`], so one
+/// wrong key never costs the others.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct GameFile {
+    pub title: Option<String>,
+    pub about: Option<String>,
+    pub id: Option<String>,
+    pub version: Option<String>,
+    pub app_id: Option<String>,
+    pub width: Option<u64>,
+    pub height: Option<u64>,
+    pub tick_rate: Option<u64>,
+    pub wake: Option<Vec<String>>,
+    pub background: Option<Color>,
+    pub fonts: Option<Vec<Font>>,
+    pub scale: Option<String>,
+    pub filter: Option<String>,
+    pub hdr: Option<bool>,
+    pub resizable: Option<bool>,
+    pub fullscreen: Option<bool>,
+    pub zoom: Option<Zoom>,
+    pub icon: Option<String>,
+    pub transparent: Option<bool>,
+    pub decorations: Option<bool>,
+    pub always_on_top: Option<bool>,
+    pub click_through: Option<bool>,
+    pub window_moves: Option<bool>,
+    pub relay: Option<String>,
+    pub netcode: Option<String>,
+    pub rollback_window: Option<u64>,
+    pub seats: Option<String>,
+    pub max_players: Option<u64>,
+    pub http: Option<Names>,
+    pub servers: Option<Map<String, Value>>,
+    pub secrets: Option<String>,
+    pub engine: Option<String>,
+    pub memory_limit: Option<u64>,
+    pub default_locale: Option<String>,
+    pub vfx_quality: Option<f64>,
+    pub history: Option<u64>,
+    pub assets: Option<Map<String, Value>>,
+    pub plugins: Option<Map<String, Value>>,
+    pub requires: Option<Vec<String>>,
+}
 
-    fn wants(self) -> &'static str {
-        match self {
-            Type::Text => "text",
-            Type::Whole => "a whole number",
-            Type::Number => "a number",
-            Type::NumberOrAuto => "a number or auto",
-            Type::Bool => "true or false",
-            Type::Color => "a colour like '#101018'",
-            Type::Names => "a list like [a, b]",
-            Type::NameOrNames => "a name or a list of names",
-            Type::Map => "a map like {trail: {length: 16}}",
-            Type::Fonts => "a list like [outfit, {name: mono, fallback: [huninn]}]",
-        }
-    }
+/// `zoom`: a number, or `auto`.
+#[derive(Debug, Deserialize)]
+#[serde(untagged, expecting = "a number or auto")]
+pub enum Zoom {
+    Number(f64),
+    Auto(AutoWord),
+}
+
+/// The word `auto`.
+#[derive(Debug, Deserialize)]
+pub enum AutoWord {
+    #[serde(rename = "auto")]
+    Auto,
+}
+
+/// `background`: a name or `#rrggbb[aa]`, or a list of numbers.
+#[derive(Debug, Deserialize)]
+#[serde(untagged, expecting = "a colour like '#101018', or a list of numbers")]
+pub enum Color {
+    Name(String),
+    Parts(Vec<f64>),
+}
+
+/// An entry of `fonts`: a name, or `{name: mono, fallback: [huninn]}`.
+#[derive(Debug, Deserialize)]
+#[serde(untagged, expecting = "a name, or a map like {name: mono, fallback: [huninn]}")]
+pub enum Font {
+    Name(String),
+    Spec(FontSpec),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FontSpec {
+    pub name: String,
+    pub fallback: Option<Vec<String>>,
+}
+
+/// `http`: one name, or a list of them.
+#[derive(Debug, Deserialize)]
+#[serde(untagged, expecting = "a name or a list of names")]
+pub enum Names {
+    One(String),
+    Many(Vec<String>),
+}
+
+/// Read a config() map as a [`GameFile`], with a message for each key whose
+/// value doesn't fit (that key is left out: the game uses its default).
+pub fn read_game(v: &Value) -> (GameFile, Vec<String>) {
+    crate::serde_read::read_each("config()", "", v)
 }
 
 /// One config key.
@@ -178,8 +237,8 @@ fn check_with(v: &Value, have: &str, keys: &'static [Key]) -> Vec<String> {
     };
     let game_engine = v.get("engine").and_then(Value::as_str).and_then(crate::version::parse);
     let have = crate::version::parse(have);
-    let mut out = Vec::new();
-    for (name, value) in map {
+    let mut out: Vec<String> = read_game(v).1.into_iter().map(|m| format!("{m}: using the default")).collect();
+    for (name, _) in map {
         let Some(k) = keys.iter().find(|k| k.name == name) else {
             out.push(match near(name) {
                 Some(n) => format!("unknown key {name:?}: did you mean {n:?}?"),
@@ -187,9 +246,6 @@ fn check_with(v: &Value, have: &str, keys: &'static [Key]) -> Vec<String> {
             });
             continue;
         };
-        if !value.is_null() && !k.ty.fits(value) {
-            out.push(format!("{name} wants {}, got {}: using the default", k.ty.wants(), short(value)));
-        }
         let Some(since) = crate::version::parse(k.since) else { continue };
         // A key this engine has but its own release predates can't happen,
         // except in a build between releases; say nothing then.
@@ -332,19 +388,40 @@ mod tests {
 
     #[test]
     fn wrong_types() {
-        assert_eq!(warn(json!({"width": "640"})), vec!["width wants a whole number, got \"640\": using the default"]);
-        assert_eq!(warn(json!({"zoom": "2"})), vec!["zoom wants a number or auto, got \"2\": using the default"]);
+        let msgs = |v: Value| warn(v);
+        assert_eq!(msgs(json!({"width": "640"})), vec!["config(): width: invalid type: text \"640\", expected a whole number: using the default"]);
+        assert_eq!(msgs(json!({"zoom": "2"})), vec!["config(): zoom: a number or auto: using the default"]);
         assert!(warn(json!({"zoom": "auto"})).is_empty());
-        assert!(warn(json!({"width": -5}))[0].contains("whole number"));
-        assert!(warn(json!({"width": 1.5}))[0].contains("whole number"));
-        assert!(warn(json!({"fullscreen": "yes"}))[0].contains("true or false"));
-        assert!(warn(json!({"fonts": "outfit"}))[0].contains("a list like"));
+        assert!(warn(json!({"zoom": 1.5})).is_empty());
+        assert!(warn(json!({"width": -5}))[0].contains("width: invalid value: integer `-5`, expected a whole number"));
+        assert!(warn(json!({"width": 1.5}))[0].contains("expected a whole number"));
+        assert!(warn(json!({"fullscreen": "yes"}))[0].contains("expected a boolean"));
+        assert!(warn(json!({"fonts": "outfit"}))[0].contains("expected a list, like [a, b]"));
         assert!(warn(json!({"fonts": ["outfit", {"name": "mono", "fallback": ["huninn"]}, {"name": "x"}]})).is_empty());
-        assert!(warn(json!({"fonts": [{"name": "mono", "fallbak": ["huninn"]}]}))[0].contains("fallback: [huninn]"));
-        assert!(warn(json!({"fonts": [{"fallback": ["huninn"]}]}))[0].contains("a list like"));
-        assert!(warn(json!({"http": [1]}))[0].contains("a name or a list"));
-        assert!(warn(json!({"background": {"r": 1}}))[0].contains("colour"));
+        let e = warn(json!({"fonts": [{"name": "mono", "fallbak": ["huninn"]}]}));
+        assert_eq!(e, vec!["config(): fonts[0]: a name, or a map like {name: mono, fallback: [huninn]}: using the default"]);
+        assert!(warn(json!({"fonts": [{"fallback": ["huninn"]}]}))[0].contains("a name, or a map"));
+        assert_eq!(warn(json!({"http": [1]})), vec!["config(): http: a name or a list of names: using the default"]);
+        assert!(warn(json!({"http": "a.example.com"})).is_empty());
+        assert_eq!(warn(json!({"background": {"r": 1}})), vec!["config(): background: a colour like '#101018', or a list of numbers: using the default"]);
+        assert!(warn(json!({"servers": 3}))[0].starts_with("config(): servers: invalid type: integer `3`, expected a map"));
+        assert!(warn(json!({"wake": "mouse-move"}))[0].contains("expected a list, like [a, b]"));
+        assert!(warn(json!({"wake": ["resize", 1]}))[0].starts_with("config(): wake[1]: invalid type: integer `1`, expected text"));
+        // One wrong key doesn't hide another, and null is unset.
+        assert_eq!(warn(json!({"width": "x", "height": true, "icon": null})).len(), 2);
         assert_eq!(warn(json!([1, 2])), vec!["config() should return a map of settings, not [1,2]"]);
+    }
+
+    /// Every key in the table is a field of `GameFile`: a value that fits no
+    /// type is reported for each.
+    #[test]
+    fn every_key_is_read() {
+        for k in KEYS {
+            let bad = json!({ k.name: [[]] });
+            let w = read_game(&bad).1;
+            assert_eq!(w.len(), 1, "{} isn't a GameFile field: {w:?}", k.name);
+            assert!(w[0].starts_with(&format!("config(): {}", k.name)), "{w:?}");
+        }
     }
 
     #[test]

@@ -8,18 +8,46 @@ use serde_json::Value;
 /// Read `v` as a `T`. An error names `file`, the key (`at`) and where in
 /// it: `plugins/trail/plugin.yaml: requires[1].version: invalid type: ...`.
 pub fn read<T: DeserializeOwned>(file: &str, at: &str, v: &Value) -> Result<T, String> {
-    serde_path_to_error::deserialize(v).map_err(|e| {
-        let mut path = e.path().to_string();
-        // The path of an unknown key ends with the key; the message has it.
-        if e.inner().to_string().starts_with("unknown field `") {
-            path = path.rsplit_once('.').map_or(".", |(parent, _)| parent).to_string();
+    serde_path_to_error::deserialize(v).map_err(|e| explain(file, at, &e))
+}
+
+/// Read a map as a `T` that a bad value may not stop (a game's `config()`,
+/// where a wrong type is a warning): the keys whose value doesn't fit are
+/// left out, one message each (as [`read`] words it), and `T` is read from
+/// the rest. `T` must read an empty map.
+pub fn read_each<T: DeserializeOwned>(file: &str, at: &str, v: &Value) -> (T, Vec<String>) {
+    let mut rest = v.clone();
+    let mut bad = Vec::new();
+    loop {
+        match serde_path_to_error::deserialize::<_, T>(&rest) {
+            Ok(t) => return (t, bad),
+            Err(e) => {
+                let key = e.path().iter().next().and_then(|s| match s {
+                    serde_path_to_error::Segment::Map { key } => Some(key.clone()),
+                    _ => None,
+                });
+                bad.push(explain(file, at, &e));
+                match key.and_then(|k| rest.as_object_mut().and_then(|m| m.remove(&k))) {
+                    Some(_) => {}
+                    // Not a map, or an error that names no key: nothing is left to read.
+                    None => return (read(file, at, &Value::Object(Default::default())).unwrap_or_else(|_| unreachable!("T reads an empty map")), bad),
+                }
+            }
         }
-        let sep = if at.is_empty() || path == "." || path.starts_with('[') { "" } else { "." };
-        let path = if path == "." { "" } else { path.as_str() };
-        let place = format!("{at}{sep}{path}");
-        let place = if place.is_empty() { String::new() } else { format!("{place}: ") };
-        format!("{file}: {place}{}", serde_words(&e.into_inner().to_string()))
-    })
+    }
+}
+
+fn explain(file: &str, at: &str, e: &serde_path_to_error::Error<serde_json::Error>) -> String {
+    let mut path = e.path().to_string();
+    // The path of an unknown key ends with the key; the message has it.
+    if e.inner().to_string().starts_with("unknown field `") {
+        path = path.rsplit_once('.').map_or(".", |(parent, _)| parent).to_string();
+    }
+    let sep = if at.is_empty() || path == "." || path.starts_with('[') { "" } else { "." };
+    let path = if path == "." { "" } else { path.as_str() };
+    let place = format!("{at}{sep}{path}");
+    let place = if place.is_empty() { String::new() } else { format!("{place}: ") };
+    format!("{file}: {place}{}", serde_words(&e.inner().to_string()))
 }
 
 /// serde's words for YAML's shapes in the words the docs use: a sequence
@@ -76,5 +104,23 @@ mod tests {
         let e = read::<Outer>("f.yaml", "", &json!({"x": 1})).unwrap_err();
         assert_eq!(e, "f.yaml: unknown key \"x\" (known: inner)");
         assert!(read::<Outer>("f.yaml", "", &json!({"inner": {"n": 1}})).is_ok());
+    }
+
+    #[test]
+    fn read_each_drops_the_keys_that_dont_fit() {
+        #[derive(Debug, Deserialize)]
+        struct Two {
+            n: Option<u64>,
+            s: Option<String>,
+        }
+        let (t, bad) = read_each::<Two>("c", "", &json!({"n": "x", "s": "ok", "extra": 1}));
+        assert_eq!((t.n, t.s.as_deref()), (None, Some("ok")));
+        assert_eq!(bad, vec!["c: n: invalid type: text \"x\", expected a whole number"]);
+        let (t, bad) = read_each::<Two>("c", "", &json!({"n": 1, "s": 2}));
+        assert_eq!(t.n, Some(1));
+        assert_eq!(bad.len(), 1);
+        let (t, bad) = read_each::<Two>("c", "", &json!([1]));
+        assert_eq!(t.n, None);
+        assert_eq!(bad.len(), 1);
     }
 }

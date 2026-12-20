@@ -169,11 +169,13 @@ impl Config {
     /// Read config() as returned, adding to `warn` what is wrong with a
     /// key's value. Unknown keys and wrong types are `config_keys::check`'s.
     fn read(v: &Value, warn: &mut Vec<String>) -> Config {
-        let num = |k: &str, d: u64| v.get(k).and_then(Value::as_u64).unwrap_or(d);
+        use crate::config_keys::Zoom;
+        // A value of the wrong type is left out (the default is used); `config_keys::check` says so.
+        let (f, _) = crate::config_keys::read_game(v);
         let servers = crate::http::servers(v.get("servers"), server_overrides(), &mut |w| warn.push(w));
         let mut http = crate::http::host_list(v.get("http"), &mut |w| warn.push(w));
         http.extend(crate::http::server_hosts(&servers));
-        let title = v.get("title").and_then(Value::as_str).unwrap_or("GAY Engine");
+        let title = f.title.unwrap_or_else(|| "GAY Engine".to_string());
         let id = match v.get("id") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) if crate::plugin_manifest::parse_id(s).is_ok() => Some(s.clone()),
@@ -182,39 +184,40 @@ impl Config {
                 None
             }
         };
+        let non_empty = |s: Option<String>| s.filter(|s| !s.is_empty());
         Config {
-            app_id: crate::notify::app_id(v.get("app-id"), id.as_deref(), title, &mut |w| warn.push(w)),
+            app_id: crate::notify::app_id(v.get("app-id"), id.as_deref(), &title, &mut |w| warn.push(w)),
             id,
-            version: v.get("version").and_then(Value::as_str).map(str::to_string),
-            title: title.to_string(),
-            width: num("width", 800) as u32,
-            height: num("height", 600) as u32,
-            tick_rate: num("tick-rate", 60) as u32,
-            background: v
-                .get("background")
-                .and_then(crate::draw::parse_color)
-                .unwrap_or([0.05, 0.05, 0.08, 1.0]),
-            fullscreen: v.get("fullscreen").and_then(Value::as_bool).unwrap_or(false),
-            scale: match v.get("scale").and_then(Value::as_str) {
+            version: f.version,
+            title,
+            width: f.width.unwrap_or(800) as u32,
+            height: f.height.unwrap_or(600) as u32,
+            tick_rate: f.tick_rate.unwrap_or(60) as u32,
+            background: v.get("background").and_then(crate::draw::parse_color).unwrap_or([0.05, 0.05, 0.08, 1.0]),
+            fullscreen: f.fullscreen.unwrap_or(false),
+            scale: match f.scale {
                 None => crate::draw::Scaling::Fit,
-                Some(s) => crate::draw::Scaling::parse(s).unwrap_or_else(|| {
+                Some(s) => crate::draw::Scaling::parse(&s).unwrap_or_else(|| {
                     warn.push(format!("unknown scale {s:?} (use fit, integer or stretch)"));
                     crate::draw::Scaling::Fit
                 }),
             },
-            resizable: v.get("resizable").and_then(Value::as_bool).unwrap_or(false),
-            zoom: v.get("zoom").and_then(Value::as_f64).filter(|z| *z > 0.0).unwrap_or(1.0),
-            zoom_auto: v.get("zoom").and_then(Value::as_str) == Some("auto"),
-            relay: v.get("relay").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_string),
-            wake_mouse: wake_list(v.get("wake"), warn).contains(&"mouse-move"),
-            icon: v.get("icon").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_string),
+            resizable: f.resizable.unwrap_or(false),
+            zoom: match f.zoom {
+                Some(Zoom::Number(z)) if z > 0.0 => z,
+                _ => 1.0,
+            },
+            zoom_auto: matches!(f.zoom, Some(Zoom::Auto(_))),
+            relay: non_empty(f.relay),
+            wake_mouse: wake_list(f.wake.as_deref().unwrap_or_default(), warn).contains(&"mouse-move"),
+            icon: non_empty(f.icon),
             looks: crate::window_looks::Looks::of(v),
-            window_moves: v.get("window-moves").and_then(Value::as_bool).unwrap_or(false),
+            window_moves: f.window_moves.unwrap_or(false),
             http,
             servers,
-            vfx_quality: v.get("vfx-quality").and_then(Value::as_f64).filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
-            history: v.get("history").and_then(Value::as_u64).map(|n| n as usize),
-            rollback: match v.get("netcode").and_then(Value::as_str) {
+            vfx_quality: f.vfx_quality.filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
+            history: f.history.map(|n| n as usize),
+            rollback: match f.netcode.as_deref() {
                 None | Some("lockstep") => false,
                 Some("rollback") => true,
                 Some(n) => {
@@ -222,29 +225,25 @@ impl Config {
                     false
                 }
             },
-            rollback_window: v.get("rollback-window").and_then(Value::as_u64).map(|w| w.min(MAX_ROLLBACK_WINDOW)),
-            open_seats: match v.get("seats").and_then(Value::as_str) {
+            rollback_window: f.rollback_window.map(|w| w.min(MAX_ROLLBACK_WINDOW)),
+            open_seats: match f.seats.as_deref() {
                 None | Some("fixed") => None,
-                Some("open") => Some(v.get("max-players").and_then(Value::as_u64).unwrap_or(DEFAULT_MAX_PLAYERS).clamp(1, 16) as usize),
+                Some("open") => Some(f.max_players.unwrap_or(DEFAULT_MAX_PLAYERS).clamp(1, 16) as usize),
                 Some(n) => {
                     warn.push(format!("unknown seats {n:?} (use fixed or open)"));
                     None
                 }
             },
             font_fallbacks: crate::fonts::fallbacks(v.get("fonts"), warn),
-            linear: match v.get("filter") {
-                None | Some(Value::Null) => false,
-                Some(f) => match f.as_str() {
-                    Some("nearest") => false,
-                    Some("linear") => true,
-                    Some(f) => {
-                        warn.push(format!("unknown filter {f:?} (use nearest or linear)"));
-                        false
-                    }
-                    None => false,
-                },
+            linear: match f.filter.as_deref() {
+                None | Some("nearest") => false,
+                Some("linear") => true,
+                Some(f) => {
+                    warn.push(format!("unknown filter {f:?} (use nearest or linear)"));
+                    false
+                }
             },
-            hdr: v.get("hdr").and_then(Value::as_bool).unwrap_or(false),
+            hdr: f.hdr.unwrap_or(false),
         }
     }
 }
@@ -282,8 +281,8 @@ fn apply_memory_limit(v: &Value, warn: &mut Vec<String>) {
 }
 
 /// The names in config `wake`, adding the unknown ones to `warn`.
-fn wake_list<'a>(v: Option<&'a Value>, warn: &mut Vec<String>) -> Vec<&'a str> {
-    let names: Vec<&str> = v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+fn wake_list<'a>(names: &'a [String], warn: &mut Vec<String>) -> Vec<&'a str> {
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
     for n in &names {
         if !matches!(*n, "mouse-move" | "resize") {
             warn.push(format!("unknown wake {n:?} (use mouse-move or resize)"));
