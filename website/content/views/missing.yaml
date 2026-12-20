@@ -1,0 +1,11 @@
+# The 404 page (also /404.html for static hosts).
+extends layout:
+- block title: Not found · GAY Engine
+- block content:
+  - h1: Not found
+  - p:
+    - 'No page here. Try the '
+    - a(href=/docs/): docs
+    - ' or '
+    - a(href=/): the start
+    - .
