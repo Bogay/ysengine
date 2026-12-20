@@ -5,6 +5,7 @@
 
 pub(crate) mod fs_check;
 pub(crate) mod files;
+pub(crate) mod editor_fs;
 pub(crate) mod save;
 pub(crate) mod secrets;
 pub(crate) mod cache;

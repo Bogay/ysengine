@@ -210,7 +210,7 @@ fn time_limit_of(e: &Value) -> Option<f64> {
 impl Child_ {
     fn new(dir: PathBuf, seed: u64, mute: bool) -> Child_ {
         let audio = if mute { crate::audio::Audio::silent() } else { crate::audio::Audio::open(dir.join("assets")) };
-        let files = Overlay::new(crate::os::Desktop, &dir);
+        let files = Overlay::new(crate::os::Desktop::PLAYER, &dir);
         Child_ {
             files,
             time_limit: TIME_LIMIT_MS,

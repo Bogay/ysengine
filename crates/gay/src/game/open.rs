@@ -55,17 +55,18 @@ impl Game {
 
     /// Open the editor game in `dir` for `gay edit <root>`: its `fs`
     /// effects work in `root` (writable), and init sees env.edit. On
-    /// `platform`: the shell's own, for its dialogs.
+    /// `platform`: the shell's own, for its dialogs; `editor` answers the
+    /// requests only the editor may send (src/data/files.rs `EditorFs`).
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn open_edit(platform: Box<dyn Platform>, dir: &Path, root: &Path, seed: u64, saves: Saves) -> Result<Game> {
+    pub fn open_edit(platform: Box<dyn Platform>, editor: &'static dyn crate::files::EditorFs, dir: &Path, root: &Path, seed: u64, saves: Saves) -> Result<Game> {
         let mut game = Game::new(platform, dir, seed, saves, Value::Null)?;
         // The editor game has no player folder of its own: user:// paths fail.
         game.files = crate::files::Files::new(root, crate::files::Access::Write);
-        game.files.editing = true;
+        game.files.editor = Some(editor);
         game.edit = json!({ "dir": root.to_string_lossy() });
         // A gay-server app: the editor shows its program, not a game.
-        if let Some(app) = crate::files::server_app(root) {
-            game.edit["server-app"] = json!({ "main": app.main });
+        if let Some(main) = editor.server_main(root) {
+            game.edit["server-app"] = json!({ "main": main });
         }
         game.load_source().context("loading the editor")?;
         if game.error.is_none() {
@@ -291,7 +292,6 @@ impl Game {
             Ok(mut v) => {
                 // A sandboxed game's config is the one it started with
                 // (src/sandbox.rs).
-                #[cfg(not(target_arch = "wasm32"))]
                 if crate::sandbox::current().is_some_and(|a| !a.all)
                     && let Some(first) = &self.first_config
                 {
@@ -305,7 +305,6 @@ impl Game {
                 }
                 self.config = Config::read(&v, &mut warn);
                 // Sandboxed: http only to the hosts the launcher allowed too.
-                #[cfg(not(target_arch = "wasm32"))]
                 if let Some(a) = crate::sandbox::current() {
                     self.config.http = a.http_hosts(&self.config.http);
                     // Never this machine or its network unless allowed: set
@@ -365,14 +364,11 @@ impl Game {
                 // plugin of the same name.
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    let procs = crate::process_source::specs(&self.dir, &self.plugins, &manifests);
+                    let procs = self.platform.process_sources(&self.dir, &self.plugins, &manifests);
                     // The folder a compiled-in source may work in: the
                     // game's, or in the editor the folder being edited.
                     let root = self.files.root.clone();
-                    self.sources.backends = Box::new(move |name| match procs.get(name) {
-                        Some(spec) => Some(Box::new(crate::process_source::ProcessSource::new(spec.clone())) as Box<dyn gay_ys_host::plugins::source::SourceBackend>),
-                        None => gay_ys_host::plugins::source_backend_in(name, &root),
-                    });
+                    self.sources.backends = Box::new(move |name| procs(name).or_else(|| gay_ys_host::plugins::source_backend_in(name, &root)));
                     // Sources reach the system: none for a sandboxed game.
                     if crate::sandbox::current().is_some_and(|a| !a.all) {
                         self.sources.backends = Box::new(|_| None);

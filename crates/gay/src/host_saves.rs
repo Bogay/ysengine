@@ -1,7 +1,7 @@
 //! Saves of hosted games from game packages (docs/prelude/host.md, "Games
 //! from game packages"): a game package opened in a viewport keeps its
 //! `save` slots on disk, in the same sandbox storage as the same package
-//! in a window or run by itself (src/sandbox.rs `Storage`: keyed by its
+//! in a window or run by itself (src/sandbox_storage.rs `Storage`: keyed by its
 //! signer and id, else its hash), so a world keeps its progress across runs.
 //! Folder and in-memory hosted games keep their slots in memory, as before.
 //!
@@ -42,7 +42,7 @@ impl PackSaves {
             self.held.insert(id.to_string(), (e.clone(), Vec::new()));
             return Ok(None);
         }
-        let storage = crate::sandbox::Storage::for_game(pack).map_err(|e| format!("game open: its saves: {e:#}"))?;
+        let storage = crate::sandbox_storage::Storage::for_game(pack).map_err(|e| format!("game open: its saves: {e:#}"))?;
         let dir = storage.dir.join("saves");
         let slots = Value::Object(Saves::read_dir(&dir).unwrap_or_default());
         self.report.insert(id.to_string(), slots.clone());

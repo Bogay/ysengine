@@ -21,7 +21,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     // it is (src/sandbox.rs).
     let storage = if args.sandboxed {
         sandbox::set(args.allow.clone());
-        let s = sandbox::Storage::for_game(&args.dir)?;
+        let s = sandbox_storage::Storage::for_game(&args.dir)?;
         eprintln!("sandboxed ({}): {}", s.key, s.dir.display());
         Some(s)
     } else {
@@ -57,9 +57,10 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     };
     let start_saves = saves.slots.clone();
     let mut game = match &edit_root {
-        // The desktop's own platform: notifications and file dialogs.
-        Some(root) => Game::open_edit(Box::new(os::Desktop), &args.dir, root, seed, saves)?,
-        None => Game::open_on(Box::new(os::Desktop), &args.dir, seed, saves, net_env, Value::Null)?,
+        // The desktop's own platform: notifications, file dialogs and the
+        // game's programs.
+        Some(root) => Game::open_edit(Box::new(os::Desktop::PLAYER), &editor_fs::EDITOR, &args.dir, root, seed, saves)?,
+        None => Game::open_on(Box::new(os::Desktop::PLAYER), &args.dir, seed, saves, net_env, Value::Null)?,
     };
     if let Some(r) = &recording {
         r.check_scenes(&game);

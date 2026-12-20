@@ -18,8 +18,9 @@
 //! What stays outside the core: the window, audio, online play and hosted
 //! games. The core hands those out as effects, and the shell (main.rs,
 //! host.rs; in the browser, the page) carries them out. The system's
-//! notifications and file dialogs are the platform's too, but [`Native`]
-//! has none: the shell's `Desktop` (src/desktop/os.rs) adds them.
+//! notifications and file dialogs, and the game's own programs, are the
+//! platform's too, but [`Native`] has none: the shell's `Desktop`
+//! (src/desktop/os.rs) adds them.
 
 use serde_json::Value;
 use std::io;
@@ -90,7 +91,20 @@ pub trait Platform: Disk {
         let _ = job;
         done(serde_json::json!({ "error": "file dialogs aren't supported here" }));
     }
+
+    /// The game's own programs: the backends of its `kind: source` plugins
+    /// (plugin.yaml `run`), by plugin name, among `plugins` with these
+    /// `manifests` (name, plugin.yaml text). The default runs none; a
+    /// compiled-in source of that name answers instead, where there is one.
+    fn process_sources(&self, game: &Path, plugins: &[String], manifests: &[(String, String)]) -> ProcessSources {
+        let _ = (game, plugins, manifests);
+        Box::new(|_| None)
+    }
 }
+
+/// [`Platform::process_sources`]: a source's backend by plugin name, when
+/// the game has a program of that name.
+pub type ProcessSources = Box<dyn Fn(&str) -> Option<Box<dyn gay_ys_host::plugins::source::SourceBackend>>>;
 
 /// The desktop: files, the clock and threads of the machine the engine runs on.
 #[cfg(not(target_arch = "wasm32"))]
@@ -282,6 +296,10 @@ impl<P: Platform> Platform for Overlay<P> {
 
     fn dialog(&self, job: crate::dialogs::Job, done: crate::dialogs::Done) {
         self.inner.dialog(job, done)
+    }
+
+    fn process_sources(&self, game: &Path, plugins: &[String], manifests: &[(String, String)]) -> ProcessSources {
+        self.inner.process_sources(game, plugins, manifests)
     }
 }
 

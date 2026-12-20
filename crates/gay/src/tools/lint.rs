@@ -128,7 +128,7 @@ fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: 
     }
     // A gay-server app (app.yaml here) is checked as `gay-server lint` does:
     // its program, against the server prelude (src/data/files.rs `code`).
-    let only = match crate::files::server_app(dir) {
+    let only = match crate::editor_fs::server_app(dir) {
         Some(app) if dir.join(&app.main).is_file() => vec![app.main],
         Some(app) => bail!("{}: no {} here, the program app.yaml names", dir.display(), app.main),
         None if dir.join("main.ys").is_file() => crate::files::code_paths(dir),
@@ -141,7 +141,7 @@ fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: 
     if !overrides.is_empty() {
         req["overrides"] = Value::Object(overrides.clone());
     }
-    let a = crate::files::code_answer(dir, &req).map_err(anyhow::Error::msg)?;
+    let a = crate::files::code_answer(dir, &req, Some(&crate::editor_fs::EDITOR)).map_err(anyhow::Error::msg)?;
     Ok(a["problems"].as_array().cloned().unwrap_or_default())
 }
 
