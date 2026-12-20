@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Website shader gallery.** The site has a `/shaders/` page next to `/examples/` and `/apps/`:
+  the `shader-*` examples of gay-engine-examples (its `tools/gallery.ys --kind shader --site`),
+  one page each with the live shader and its sliders, the shader's code and where the technique
+  came from (its PROVENANCE.md). The Website workflow builds it when the examples rev has them.
+
 - **toon package (#922).** `requires: [toon]` brings cel-shading shaders for 3D meshes (`toon`,
   `toon-hair`, `toon-face`, `toon-ramp`, `toon-outline`) and `toon-mesh(name opts)`, which draws a
   model toon-shaded with an inverted-hull outline and a look per glTF material (`"parts"

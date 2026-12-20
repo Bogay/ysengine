@@ -16,7 +16,7 @@
 {{#if g.tests}}<p class="tests"><b>Tests:</b> {{g.tests}}</p>{{/if}}
 <p class="tests online" data-online="{{g.online}}" data-servers="{{g.online_servers}}" hidden></p>
 <p class="actions">
-{{#unless g.broken}}<a class="button primary" href="{{g.page}}">{{#if kind.nav | eq "apps"}}Run{{else}}Play{{/if}}</a>{{/unless}}
+{{#unless g.broken}}<a class="button primary" href="{{g.page}}">{{#if kind.nav | eq "apps"}}Run{{else}}{{#if kind.nav | eq "shaders"}}Try{{else}}Play{{/if}}{{/if}}</a>{{/unless}}
 {{#if g.studio_url}}{{#unless g.broken}}<a class="button" href="{{g.studio_url}}" title="Its code and files in the browser studio, to read and change as it runs">Open in studio</a>{{/unless}}{{/if}}
 {{#if g.source}}<a class="button" href="{{g.source}}">Source</a>{{/if}}
 </p>

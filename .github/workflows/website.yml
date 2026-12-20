@@ -2,11 +2,11 @@
 # (Actions > Website > Run workflow). It runs only when started by hand, like Release: prepare.
 #
 # It builds gay-server, the browser REPL (web/build-artifact.sh --site) and the
-# example games and apps of Bogay/gay-engine-examples (its tools/gallery.ys --site),
+# example games, apps and shaders of Bogay/gay-engine-examples (its tools/gallery.ys --site),
 # then exports the site to website/dist/site
 # (static files only; exporting fails on a broken link) with the docs search's wasm
 # module at /search/ (scripts/build-web.sh search), which draws /examples/ and
-# /apps/ from the galleries' gallery.json, and puts the REPL at /repl/ (in place of
+# /apps/ (and /shaders/) from the galleries' gallery.json, and puts the REPL at /repl/ (in place of
 # the note the export copies there from public/repl/). It deploys the multiplayer relay (relay/cloudflare, its own
 # Worker) and writes its wss:// address into the site's /servers.json, where the
 # galleries find it for games with `online: relay`, deploys the example server apps
@@ -59,7 +59,7 @@ on:
         type: boolean
         default: true
       galleries:
-        description: "Build the example games and apps into /examples/ and /apps/ (about 25 minutes; off leaves the notes)"
+        description: "Build the example games, apps and shaders into /examples/, /apps/ and /shaders/ (about 25 minutes; off leaves the notes)"
         type: boolean
         default: true
       examples_ref:
@@ -320,11 +320,19 @@ jobs:
             | tee gallery-games.log
           gallery --out "$PWD/out/galleries/apps" --kind app --site --smoke \
             --ge "gaugeloft=$EX/.engine/target/release/gay" 2>&1 | tee gallery-apps.log
-          for k in games apps; do
+          # The shader gallery (/shaders/): examples revs from before it have no
+          # shader-* folders, and their gallery.ys no --kind shader.
+          kinds="games apps"
+          if compgen -G "$EX/shader-*/main.ys" > /dev/null; then
+            gallery --out "$PWD/out/galleries/shaders" --kind shader --site --smoke 2>&1 \
+              | tee gallery-shaders.log
+            kinds="$kinds shaders"
+          fi
+          for k in $kinds; do
             echo "${k^}: $(tail -2 gallery-$k.log | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
-      # The site draws /examples/ and /apps/ (a card per game and a page per game)
+      # The site draws /examples/, /apps/ and /shaders/ (a card per game and a page per game)
       # from each gallery's gallery.json and friction logs, which go in its content/;
       # the games' exports and screenshots go in public/, so export's link check
       # covers them. gay-server serves no static file over 16 MB, so the engine's
@@ -333,7 +341,7 @@ jobs:
       - name: Export the site
         run: |
           rm -rf website/dist website/content/gallery out/big
-          for k in examples apps; do
+          for k in examples apps shaders; do
             g=out/galleries/$k
             rm -rf "website/public/$k"
             [ -f "$g/gallery.json" ] || continue

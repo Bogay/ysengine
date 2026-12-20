@@ -25,6 +25,8 @@ routes =::
 - [GET, /examples/:name, game-page]
 - [GET, /apps/,          apps-page]
 - [GET, /apps/:name,     app-page]
+- [GET, /shaders/,       shaders-page]
+- [GET, /shaders/:name,  shader-page]
 
 # The templates, parsed once: content/views/layout.html is "layout".
 views =:
@@ -176,9 +178,11 @@ defn nav(here):
 
 # The Website workflow builds Bogay/gay-engine-examples with its
 # `tools/gallery.ys --site` and puts each gallery's cards and friction logs in
-# content/gallery/<examples|apps>/ (gallery.json, friction/<name>.md), and the
-# games' web exports and screenshots in public/<examples|apps>/ (games/<name>/,
-# shots/). Without them (a local checkout) the pages say so.
+# content/gallery/<examples|apps|shaders>/ (gallery.json, friction/<name>.md),
+# and the games' web exports and screenshots in public/<examples|apps|shaders>/
+# (games/<name>/, shots/). Without them (a local checkout) the pages say so.
+# The shaders are the examples' shader-* folders (`--kind shader`): their cards
+# also carry the shader's code and its PROVENANCE.md, shown on each page.
 EXAMPLES-REPO =: 'https://github.com/Bogay/gay-engine-examples'
 
 KINDS =::
@@ -198,6 +202,15 @@ KINDS =::
       Not only games: tools and apps built with GAY Engine the way an outside
       developer would, each testing a part of the engine. Pick one to run it
       here; its friction log says what building it showed about the engine.
+  shaders:
+    heading: Stylized shaders
+    title: Shaders
+    nav: shaders
+    intro: >-
+      Stylized looks written as defshaders: post effects over the whole frame
+      and materials on meshes, each on the same small scene. Pick one to try it
+      here with its sliders; its page shows the shader's code and where the
+      technique came from.
 
 # A friction log's links: relative ones go to the file on GitHub when the
 # gallery has the repo's address, and lose their address when it hasn't.
@@ -232,7 +245,8 @@ defn gallery(kind):
             hash-map('page' str(root c.name) 'play' at(c.play) 'shot' at(c.shot)
                      'studio_url' when(c.studio str('/repl/?open=' url-encode(str(root c.studio))))
                      'online_servers' clojure::string/join(' ' or(c.servers []))
-                     'online' c.online 'live' boolean(c.online || seq(c.servers)))
+                     'online' c.online 'live' boolean(c.online || seq(c.servers))
+                     'provenance_html' when(c.provenance get(md-page(c.provenance) 'html')))
     =>: assoc(g 'games' games)
 
 defn gallery-view(req kind):
@@ -245,6 +259,7 @@ defn gallery-pages(kind):
 
 defn games-page(req): gallery-view(req 'examples')
 defn apps-page(req): gallery-view(req 'apps')
+defn shaders-page(req): gallery-view(req 'shaders')
 
 # A game's page: its frame, controls and links, and its friction log.
 defn play-html(kind games i):
@@ -265,6 +280,7 @@ defn play-view(req kind):
 
 defn game-page(req): play-view(req 'examples')
 defn app-page(req): play-view(req 'apps')
+defn shader-page(req): play-view(req 'shaders')
 
 # --- The search index --------------------------------------------------------
 
@@ -337,7 +353,8 @@ defn not-found(req):
 # /404.html is the page static hosts send for a path they don't have.
 defn export-paths():
   concat:
-    vector('/' '/docs/' '/docs/search.json' '/404.html' '/examples/' '/apps/')
+    vector('/' '/docs/' '/docs/search.json' '/404.html' '/examples/' '/apps/' '/shaders/')
     map(\(_.url) vals(pages))
     gallery-pages('examples')
     gallery-pages('apps')
+    gallery-pages('shaders')
