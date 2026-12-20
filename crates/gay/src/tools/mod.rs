@@ -11,6 +11,7 @@ pub(crate) mod bench;
 pub(crate) mod movie;
 pub(crate) mod vfxstrip;
 pub(crate) mod testrun;
+pub(crate) mod testphys;
 pub(crate) mod editcmd;
 pub(crate) mod devtools;
 pub(crate) use gay_core::profiler;

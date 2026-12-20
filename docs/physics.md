@@ -25,8 +25,9 @@ defn view(s):
 - The engine applies a call's `physics` effects right after it, then steps the world by
   `input.dt` before the next `update`. Queries (rays, areas) are answered in that next update.
 - The world is a deterministic function of the effects and the `dt`s (Rapier's
-  enhanced-determinism), so recordings, `shot` and the browser give the same bodies, and F2
-  time travel restores the world with the state.
+  enhanced-determinism), so recordings, `shot`, `gay test` and the browser give the same bodies,
+  and F2 time travel restores the world with the state. A test can step it with `test-step`
+  (see [testing](testing.md#physics)).
 - Its clock can slow down or stop (`phys-time`), and single bodies can be frozen in place and
   thawed with the velocity they had (`phys-freeze`, `phys-freeze-all`): see
   [Time](prelude/physics.md#time-slow-motion-stop-freeze). It can keep named snapshots and play

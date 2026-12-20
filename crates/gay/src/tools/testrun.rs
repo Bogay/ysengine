@@ -90,10 +90,17 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
     impl Drop for Unset {
         fn drop(&mut self) {
             TESTING.with(|t| *t.borrow_mut() = None);
+            super::testphys::reset();
         }
     }
     TESTING.with(|t| *t.borrow_mut() = Some((dir.to_path_buf(), (game.config.width, game.config.height))));
     game.define_native("clojure.core/engine-test-picks", test_picks, 2);
+    // The game's physics world (#353): src/tools/testphys.rs.
+    super::testphys::reset();
+    game.define_native("clojure.core/engine-test-physics-start", super::testphys::start, 2);
+    game.define_native("clojure.core/engine-test-physics-step", super::testphys::step, 2);
+    game.define_native("clojure.core/engine-test-physics-done", super::testphys::done, 2);
+    game.define_native("clojure.core/engine-test-physics-copy", super::testphys::copy, 2);
     let _unset = Unset;
     let rate = game.config.tick_rate;
     let dt = if rate == 0 { 0.0 } else { 1.0 / rate as f64 };
