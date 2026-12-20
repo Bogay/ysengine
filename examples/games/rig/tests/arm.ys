@@ -22,8 +22,8 @@ sb2 =: reduce(fn([acc _] test-step(acc {})) sb range(6))
 sb3 =: reduce(fn([acc _] test-step(acc {})) sb2 range(40))
 plow0 =: get(scene-posed(s0 "plow") "pos")
 plow1 =: get(scene-posed(sb2 "plow") "pos")
-# Driving (the speed prop the tank's body sets in a run; tests have no
-# physics): the graph crossfades from idle to drive.
+# Driving (the speed prop the tank's body sets in a run; a state built by
+# hand steps without physics): the graph crossfades from idle to drive.
 sd =: reduce(fn([acc _] test-step(acc {})) assoc-in(s0 ["entities" "tank" "props"] {"speed" 150 "rate" 1}) range(6))
 
 # A shot inside the rival ends there and the rival flashes red, children too.

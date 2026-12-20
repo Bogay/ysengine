@@ -9,12 +9,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
-- **`gay test` runs the physics world.** `test-init` builds it from init's `physics` effects, and
-  `test-step` (and `test-update`, `test-run`, `test-idle`, the edit and online helpers) step it
-  by the input's `dt` and pass what moved as `input.physics`, as `shot` does, so a test can hold
-  a key for 60 ticks and check where the hero landed. Each state keeps its own copy of the
-  world. A physics game's tests used to see no `input.physics` at all; they now see the bodies
-  move (docs/testing.md, "Physics").
+- **Breaking (tests): `gay test` runs the physics world.** `test-init` builds it from init's
+  `physics` effects, and `test-step` (and `test-update`, `test-run`, `test-idle`, the edit and
+  online helpers) step it by the input's `dt` and pass what moved as `input.physics` before
+  `update`, as `shot` does, so a test can hold a key for 60 ticks and check where the hero landed.
+  Each state a helper returns keeps its own copy of the world. A state the test built or changed
+  itself (`assoc(s ...)`, or one from the game's own functions) has no world and steps without
+  physics, as before; the new `test-with-world(s from)` gives it a copy of `from`'s. A physics
+  game's tests used to see no `input.physics`; states from `test-init` and `test-step` now move
+  under the world. A test that relied on that builds its state by hand, or gives its own
+  `"physics"` report in the opts (docs/testing.md, "Physics").
 - **hex: movement ranges with costs and a stop rule (#754).** The hex package (now 1.1) has
   `hex-reach(center budget opts)`: every hex a walk can end on with `budget` move points, as
   `{hex [cost from]}`, with a `"cost"` function per hex entered (above 0; `nil` blocks it) and a `"stop"`

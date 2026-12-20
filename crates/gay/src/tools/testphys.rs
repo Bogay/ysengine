@@ -15,7 +15,7 @@
 //! `assoc(s "player-pos" [3 1])`) has no world, so it steps without physics,
 //! as every test did before: a test that places things by hand keeps working,
 //! where the world would move them back. `test-with-world(s from)` gives it
-//! the world of `from`.
+//! the world of `from`. Only a state that is a map can keep a world.
 
 use crate::physics::Physics;
 use gay_ys_host::gay_ys::eval::R;
@@ -25,13 +25,20 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-#[derive(Default)]
 struct Worlds {
     /// The states helpers returned (while they are alive) and their worlds.
     by_state: Vec<(Weak<Map>, Physics)>,
     /// The world of the update running, between `step` and `done`, or none
     /// when its state has no world (the test made it).
     running: Option<Physics>,
+    /// The state that update started from.
+    from: *const Map,
+}
+
+impl Default for Worlds {
+    fn default() -> Self {
+        Worlds { by_state: Vec::new(), running: None, from: std::ptr::null() }
+    }
 }
 
 thread_local! {
@@ -99,6 +106,10 @@ pub fn step(a: &[Ys]) -> R<Ys> {
         let mut world = w.of(&a[0]);
         let report = world.as_mut().zip(dt).and_then(|(world, dt)| world.tick(dt));
         w.running = world;
+        w.from = match &a[0] {
+            Ys::Map(m) => Rc::as_ptr(m),
+            _ => std::ptr::null(),
+        };
         let report = report.and_then(|r| crate::load::trusted_json(&r).ok());
         Ok(report.map_or(Ys::Nil, |r| from_json(&r)))
     })
@@ -106,10 +117,15 @@ pub fn step(a: &[Ys]) -> R<Ys> {
 
 /// `engine-test-physics-done(state fx)`: the update returned `state` and
 /// `fx`; the world gets fx's physics effects and goes with the new state.
-/// Returns the state.
+/// Returns the state: when update returned the very state it was given (a
+/// paused game), a copy of it, so the world it started from stays its own.
 pub fn done(a: &[Ys]) -> R<Ys> {
     WORLDS.with(|w| {
         let mut w = w.borrow_mut();
+        let state = match &a[0] {
+            Ys::Map(m) if std::ptr::eq(Rc::as_ptr(m), w.from) => Ys::Map(Rc::new((**m).clone())),
+            s => s.clone(),
+        };
         let fx = effects(a.get(1));
         // A state the test made steps on without a world until its update
         // makes one with a `world` effect (a level loaded in update). The
@@ -124,19 +140,20 @@ pub fn done(a: &[Ys]) -> R<Ys> {
         };
         if let Some(mut world) = world {
             apply(&mut world, fx);
-            w.keep(&a[0], world);
+            w.keep(&state, world);
         }
-    });
-    Ok(a[0].clone())
+        Ok(state)
+    })
 }
 
 /// `engine-test-physics-copy(state from)`: `state` gets a copy of the world
-/// of `from`. Returns the state.
+/// of `from`, if `from` has one. Returns the state.
 pub fn copy(a: &[Ys]) -> R<Ys> {
     WORLDS.with(|w| {
         let mut w = w.borrow_mut();
-        let world = w.of(a.get(1).unwrap_or(&Ys::Nil)).unwrap_or_default();
-        w.keep(&a[0], world);
+        if let Some(world) = w.of(a.get(1).unwrap_or(&Ys::Nil)) {
+            w.keep(&a[0], world);
+        }
     });
     Ok(a[0].clone())
 }
@@ -165,8 +182,8 @@ mod tests {
             let dir = root.join("examples/games").join(name);
             let rec = std::fs::read_to_string(dir.join("demo.jsonl")).unwrap();
             let mut lines = rec.lines();
-            let head: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
-            let inputs: Vec<Value> = lines.map(|l| serde_json::from_str(l).unwrap()).collect();
+            let head: Value = crate::load::trusted_json(lines.next().unwrap()).unwrap();
+            let inputs: Vec<Value> = lines.map(|l| crate::load::trusted_json(l).unwrap()).collect();
             let seed = head["seed"].as_u64().unwrap();
             let mut game = Game::open(&dir, seed, Saves::default()).unwrap();
             for inp in &inputs {
@@ -188,7 +205,7 @@ mod tests {
             let r = run_file(&dir, &file).unwrap();
             let _ = std::fs::remove_dir_all(&t);
             assert_eq!(r.failures.len(), 1, "{name}: {:?}", r.failures);
-            let got: Value = serde_json::from_str(&r.failures[0]).unwrap_or_else(|_| panic!("{name}: {}", r.failures[0]));
+            let got: Value = crate::load::trusted_json(&r.failures[0]).unwrap_or_else(|_| panic!("{name}: {}", r.failures[0]));
             assert_eq!(got["physics"], want["physics"], "{name}: the bodies differ");
             assert_eq!(got, want, "{name}: the states differ");
         }
@@ -208,8 +225,10 @@ defn init(env):
   b =: phys-add("ball" {"pos" [0 0] "shape" "ball" "radius" 1})
   =>: fx(hash-map("n" 0) w b)
 defn update(s in):
-  s =: phys-sync(s in)
-  =>: if(get-in(in ["pressed" "space"]) fx(s phys-impulse("ball" [50 0])) s)
+  cond:
+    get-in(in ["pressed" "p"]): s
+    get-in(in ["pressed" "space"]): fx(phys-sync(s in) phys-impulse("ball" [50 0]))
+    else: phys-sync(s in)
 defn view(s): -[]
 "#,
         )
@@ -227,6 +246,7 @@ hand =: test-idle(assoc(a "n" 1) 5)
 kept =: test-idle(test-with-world(assoc(a "n" 1) a) 5)
 fake =: test-step(s0 {"physics" {"dim" 2 "bodies" [["ball" 5 6 0 0 0 0]]}})
 after-fake =: test-step(fake {})
+paused =: test-run(s0 repeat(10 {"pressed" ["p"]}))
 =>: check(
   truthy("the ball falls" \(_ > 0) y(a))
   expect("stepping s0 again starts from its world" y(b) y(a))
@@ -235,7 +255,9 @@ after-fake =: test-step(fake {})
   expect("a state the test changed steps without physics" y(hand) y(a))
   truthy("test-with-world gives it a copy" \(_ > y(a)) y(kept))
   expect("a report in the opts is used as given" [x(fake) y(fake)] [5 6])
-  truthy("and the world was not stepped" \(_ < y(a)) y(after-fake)))
+  truthy("and the world was not stepped" \(_ < y(a)) y(after-fake))
+  expect("an update that returns its state leaves that state's world alone" y(test-idle(s0 10)) y(a))
+  truthy("while its own world moved on" \(_ > y(a)) y(test-idle(paused 10))))
 "#,
         )
         .unwrap();

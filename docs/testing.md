@@ -100,12 +100,15 @@ walked =: test-run(s0 repeat(60 {"keys" ["right"]}))
 The same seed and inputs give the same bodies as a `shot --input` recording of them. Queries
 (rays, areas) are answered in the next step's `input.physics`, as in the engine.
 
-Each state a helper returns keeps its own copy of the world, so `test-step(s0 a)` and
-`test-step(s0 b)` both start from `s0`'s world. A state the test built or changed itself, such
+Each state a helper returns keeps its own copy of the world (a state that is a map; a game
+whose state is a list or a number has no physics in tests), so `test-step(s0 a)` and
+`test-step(s0 b)` both start from `s0`'s world, even when `update` hands back the state it was
+given. A state the test built or changed itself, such
 as `assoc(s "player-pos" [3 1])` or a state from one of the game's own functions, has no world:
 it steps without physics, as every test did before, so placing things by hand still works
-(the world would move them back). If its update makes a world (a level loaded in `update`),
-the states after it have that one. `test-with-world(s from)` gives such a state a copy of the
+(the world would move them back). Its update's physics effects are dropped until one of them
+is a `phys-world` (a level loaded in `update`): from that one on they build a new world, which
+the states after it keep. `test-with-world(s from)` gives such a state a copy of the
 world of `from`: `test-step(test-with-world(assoc(s "hp" 1) s) {})`.
 
 To try a fake report instead, give `"physics"` in the opts: the world is then not stepped for
