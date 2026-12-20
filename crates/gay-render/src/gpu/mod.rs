@@ -545,6 +545,14 @@ struct Three {
     /// (`Gpu::image_layout`, as in 2D).
     image_shader_layout: wgpu::PipelineLayout,
     shaders: HashMap<u32, [wgpu::RenderPipeline; 2]>,
+    /// Each shader's module and whether it reads images (its layout), and
+    /// the built-in one's, kept to make `culled` pipelines from.
+    modules: HashMap<u32, (wgpu::ShaderModule, bool)>,
+    default_module: wgpu::ShaderModule,
+    default_layout: wgpu::PipelineLayout,
+    /// Pipelines that leave faces out (`cull`), by (shader, blend index,
+    /// cull), made the first frame a draw asks for one.
+    culled: HashMap<(Option<u32>, usize, draw::Cull), wgpu::RenderPipeline>,
     /// Each scene gets its own uniforms (camera and light), since a frame
     /// may draw several.
     layout: wgpu::BindGroupLayout,

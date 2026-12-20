@@ -51,6 +51,8 @@ impl Gpu {
         self.warping.clear();
         if let Some(t) = &mut self.three {
             t.shaders.clear();
+            t.modules.clear();
+            t.culled.retain(|k, _| k.0.is_none());
         }
         for sh in ok {
             let layout = if sh.images.is_empty() { &self.pipeline_layout } else { &self.image_pipeline_layout };

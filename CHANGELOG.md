@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Mesh cull and vertex inputs (#922, toon gap 3).** `cull: back | front` on `mesh` and `meshes`
+  leaves faces out (both sides are still drawn by default; a mirroring scale keeps the same
+  faces). A `defshader-vertex` part now reads its vertex's `world-normal`, `color` and `uv`. Together
+  they draw an outline as an inverted hull: the same mesh again, pushed out along its normals,
+  with `cull: front`. No second model file is needed.
+
 - **Mesh parts by material (#922, toon gap 2).** `parts: {material: {shader params color unlit
   hide}}` on a `mesh` draws each named glTF material its own way (a character's face, hair and
   eyes each with their own shader or params) and the rest as the command says. Works with

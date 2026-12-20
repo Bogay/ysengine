@@ -5,14 +5,15 @@
 ) -> VOut {
     var o: VOut;
     let w0 = mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(pos, 1.0);
-    o.world = ys_vertex(w0.xyz / w0.w);
-    o.pos = u.view_proj * vec4<f32>(o.world, 1.0);
     o.normal = mat3x3<f32>(n0.xyz, n1.xyz, n2.xyz) * normal;
     o.color = color * tint;
-    o.unlit = n0.w;
     o.uv = uv_rect.xy + (uv + vec2<f32>(n1.w, n2.w)) * uv_rect.zw;
+    // The vertex part sees its world normal (unit length), colour and uv.
+    let wn = o.normal * inverseSqrt(max(dot(o.normal, o.normal), 1e-20));
+    o.world = ys_vertex(w0.xyz / w0.w, wn, o.color, o.uv);
+    o.pos = u.view_proj * vec4<f32>(o.world, 1.0);
+    o.unlit = n0.w;
     o.clip = o.pos;
     o.xy = ys_xy(o.pos);
     return o;
 }
-

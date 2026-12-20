@@ -533,8 +533,9 @@ defn view(s)::
 ```
 
 - It sees `time`, `size`, `cam-pos` and parameters, which it shares with the fragment part
-  (a name used in both is one parameter, declared the same way in both). It can't read the
-  fragment's inputs (`uv`, `color`, `xy`, `world-pos`, `world-normal`, `view-dir`) or images.
+  (a name used in both is one parameter, declared the same way in both), and its own vertex's
+  `world-normal` (unit length), `color` (the mesh's colour times the draw's) and `uv`. It
+  can't read `xy`, `world-pos` or `view-dir`, or images.
 - The fragment part's `world-pos` is where the vertex part put the pixel. `world-normal` is
   the mesh's normal before the move, so a shader that bends a mesh a lot works out its own
   light (`unlit: true`), or skips light.
@@ -544,6 +545,33 @@ defn view(s)::
 - The engine can't tell where moved vertices end up, so draws with a vertex part are never
   left out for being outside the camera's view, and picking (`id`) still sees the mesh where
   it was before the move.
+
+An outline drawn as an inverted hull: the mesh drawn a second time, pushed out along its
+normals, with its front faces left out (`cull: front`, docs/3d.md), so only the rim behind the
+mesh shows. Scaling the push by the distance to the camera keeps the line the same width on
+screen; a vertex colour channel can thin it where the artist wants:
+
+```yaml
+defshader-vertex outline(pos):
+  far =: length(pos - cam-pos)
+  =>: pos + (world-normal * width * far * color.a)
+
+defshader outline(uv color):
+  ink =: param(vec3)
+  =>: vec4(ink 1)
+
+defn view(s)::
+- mesh: hero
+- mesh: hero
+  cull: front
+  unlit: true
+  shader: outline
+  params: {width: 0.004, ink: [0.03, 0.02, 0.05]}   # linear colour
+```
+
+The normals are the mesh's own: where a model has hard edges (a cube, seams between parts),
+the faces split apart as they move. A model meant for outlines keeps smooth normals, or
+carries them in another channel.
 
 ### Helper functions and loops
 
