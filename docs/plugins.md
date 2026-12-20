@@ -817,7 +817,9 @@ Blender through the `blender` native plugin's source).
 `editor/plugins/vfx-graph/` ([VFX Graph](editor.md#vfx-graph)) splits the
 view for a node canvas and has its own undo. `editor/plugins/path/`
 ([Path tool](editor.md#path-tool)) edits an entity's `path:` and shows the
-hooks below.
+hooks below. `editor/plugins/graphs/` ([Graphs](editor.md#graphs)) uses a game
+plugin in the editor (`anim-graph`, in the editor's own `requires`) and keeps
+its files from answers the editor already gets (`ed-graphs-update`).
 
 ```yaml
 !ys-0

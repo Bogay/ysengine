@@ -1,0 +1,161 @@
+!ys-0
+
+# ---- graphs: commands for agents and scripts (`gay edit <dir> --cmd`) ----
+#   {cmd: graph-get}                       # every graph: name, path, states, problems
+#   {cmd: graph-get, graph: hero}          # one: also its data, its arrows and,
+#                                          # while playing, the selected entity's player
+#   {cmd: graph-bake, graph: hero}         # the clip lengths of the mesh an entity
+#   {cmd: graph-bake, graph: hero, mesh: robot}   # playing hero shows, or of mesh
+# graph-bake asks the engine for the mesh's glTF clips (a mesh pick), reads
+# the graph's file as text and writes its "lengths:" line: the clips the
+# graph plays that the mesh has, over the lengths already there. The rest
+# of the file (comments, order) stays as it was. Its reply names the clips
+# baked and those still without a length ("missing").
+
+defn ed-graphs-cmds():
+  =>: hash-map("graph-get" vector(graphs-cmd-get nil) "graph-bake" vector(graphs-bake-begin nil))
+
+defn graphs-path(name): str("animations/" name ".yaml")
+
+defn graphs-summary(s name):
+  graph =: get(graphs-files(s) name)
+  =>: hash-map("name" name "path" graphs-path(name) "states" vec(sort(keys(get(graph "states")))) "problems" graphs-problems(s name))
+
+# The selected entity's player in a few keys, when it plays graph name.
+defn graphs-live-reply(s name):
+  p =: graphs-live(s name)
+  when p: hash-map("id" s.sel "state" get(p "state") "t" get(p "t" 0) "weights" ag-weights(p) "layers" get(p "layers" []))
+
+defn graphs-edge-maps(graph):
+  mapv: \(hash-map("from" get(_ 0) "to" get(_ 1) "label" get(_ 2))) graphs-edges(graph)
+
+defn graphs-cmd-get(s c):
+  name =: get(c "graph")
+  files =: graphs-files(s)
+  cond:
+    nil?(name): ed-cmd-ok(s c hash-map("graphs" mapv(partial(graphs-summary s) sort(keys(files)))))
+    not(contains?(files name)): ed-cmd-fail(s c str("no graph " pr-str(name) " in animations/ (graphs " ed-cmd-names(sort(keys(files))) ")"))
+    else:
+      m =: merge(graphs-summary(s name) hash-map("data" get(files name) "edges" graphs-edge-maps(get(files name))))
+      p =: graphs-live-reply(s name)
+      ed-cmd-ok: s c if(p assoc(m "live" p) m)
+
+# ---- graph-bake: a command's run waits in s.cmd-wait, the panel's in
+# s.graphs-wait (its answer ids start with "graphs-panel/"), so neither
+# keeps the other waiting.
+
+defn graphs-panel?(c): boolean(get(c "panel"))
+defn graphs-slot(c): if(graphs-panel?(c) "graphs-wait" "cmd-wait")
+defn graphs-pre(c): if(graphs-panel?(c) "graphs-panel/" "graphs/")
+
+defn graphs-fail(s c text):
+  if graphs-panel?(c):
+    then: vector(merge(graphs-merge(s hash-map("bake-msg" text)) hash-map("msg" str("graph-bake - " text))) [])
+    else: ed-cmd-fail(s c text)
+
+defn graphs-ok(s c m):
+  missing =: get(m "missing" [])
+  text =: str("baked " count(get(m "baked")) " clip lengths of " get(m "mesh") " into " get(m "path") if(seq(missing) str(" - still without a length -- " ed-cmd-names(missing)) ""))
+  if graphs-panel?(c):
+    then: vector(merge(graphs-merge(s hash-map("bake-msg" text)) hash-map("msg" text)) [])
+    else: ed-cmd-ok(s c m)
+
+# The mesh of the first entity in the open scene that plays graph name and
+# has a mesh look, or nil.
+defn graphs-look-mesh(m):
+  look =: get(m "look")
+  mesh =: some(\(when(map?(_) get(_ "mesh"))) if(sequential?(look) look vector(look)))
+  when string?(mesh): mesh
+
+defn graphs-bake-mesh(s name):
+  pf =: get(s "prefabs" {})
+  ms =: map(partial(ed-merged pf) filter(map? get(ed-doc(s) "entities" [])))
+  =>: some(partial(graphs-plays-mesh name) ms)
+
+defn graphs-plays-mesh(name m):
+  when (get-in(m ["anim" "graph"]) == name): graphs-look-mesh(m)
+
+defn graphs-bake-begin(s c):
+  name =: get(c "graph")
+  mesh =: get(c "mesh") || graphs-bake-mesh(s name)
+  pre =: graphs-pre(c)
+  cond:
+    not(string?(name)): graphs-fail(s c "graph-bake needs graph, a graph's name (animations/<name>.yaml)")
+    not(contains?(graphs-files(s) name)): graphs-fail(s c str("no graph " pr-str(name) " in animations/ (graph-get lists them)"))
+    not(string?(mesh)): graphs-fail(s c str("graph-bake needs mesh, or an entity in the open scene with a mesh look that plays " name))
+    get(s graphs-slot(c)): graphs-fail(s c "a bake is still running")
+    else:
+      c =: merge(c hash-map("mesh" mesh "path" graphs-path(name)))
+      ask =: hash-map("pick" "mesh" "mesh" host-asset(GAME mesh) "tag" str(pre "pick"))
+      w =: hash-map("plugin" "graphs" "cmd" c "stage" "read")
+      =>: vector(assoc(s graphs-slot(c) w) vector(ask fs-read(str(pre "text") graphs-path(name) "text")))
+
+defn ed-graphs-cmd-step(s in): graphs-bake-step(s in "cmd-wait")
+
+# The run waiting in slot: once the mesh pick and the file's text are both
+# in, write the file; once that is written, reply.
+defn graphs-bake-step(s in slot):
+  w =: get(s slot)
+  c =: get(w "cmd")
+  pre =: graphs-pre(c)
+  write =: get(w "stage") == "write"
+  id =: str(pre if(write "write" "text"))
+  cond:
+    (nil?(w) || (get(w "plugin") != "graphs")): vector(s [])
+    fs-error(in id): graphs-fail(dissoc(s slot) c str(get(c "path") " - " fs-error(in id)))
+    write: if(fs-answer(in id) graphs-ok(dissoc(s slot) c get(w "reply")) vector(s []))
+    else:
+      pick =: get-in(in ["picks" str(pre "pick")]) || get(w "pick")
+      text =: get(fs-answer(in id) "text") || get(w "text")
+      if (pick && text):
+        then: graphs-bake-write(dissoc(s slot) c pick text)
+        else: vector(assoc(s slot merge(w hash-map("pick" pick "text" text))) [])
+
+defn graphs-round(m): into(hash-map() map(\(vector(key(_) (clojure::math/round((double(val(_)) * 1000.0)) / 1000.0))) m))
+
+defn graphs-bake-write(s c pick text):
+  name =: get(c "graph")
+  mesh =: get(c "mesh")
+  anims =: get(pick "anims")
+  graph =: get(graphs-files(s) name)
+  used =: ag-clips(graph)
+  got =: if(map?(anims) graphs-round(select-keys(anims used)) {})
+  lens =: merge(if(map?(get(graph "lengths")) get(graph "lengths") {}) got)
+  known =: graphs-clips(s)
+  missing =: vec(remove(\(contains?(lens _) || contains?(known _)) used))
+  cond:
+    get(pick "error"): graphs-fail(s c str("mesh " mesh " - " get(pick "error")))
+    (not(map?(anims)) || empty?(anims)): graphs-fail(s c str("mesh " mesh " has no animation clips"))
+    empty?(got): graphs-fail(s c str("mesh " mesh " has none of the clips " name " plays (" ed-cmd-names(used) "); its clips are " ed-cmd-names(sort(keys(anims)))))
+    else:
+      reply =: hash-map("graph" name "mesh" mesh "path" get(c "path") "lengths" lens "baked" vec(sort(keys(got))) "missing" missing)
+      s =: assoc-in(s ["tools" "graphs" "files" name "lengths"] lens)
+      w =: hash-map("plugin" "graphs" "cmd" c "stage" "write" "reply" reply)
+      =>: vector(assoc(s graphs-slot(c) w) vector(fs-write-text(str(graphs-pre(c) "write") get(c "path") graphs-lengths-text(text lens))))
+
+# ---- the file's lengths line
+
+GRAPHS-WORDS =: set(["true" "false" "null" "yes" "no" "on" "off" "y" "n" "~"])
+
+# A clip name as a YAML key: plain when it reads back as the same string.
+defn graphs-yaml-key(k):
+  k =: str(k)
+  plain =: re-matches(/[A-Za-z_][A-Za-z0-9_.\-]*/ k) && not(contains?(GRAPHS-WORDS clojure::string/lower-case(k)))
+  if plain: k pr-str(k)
+
+defn graphs-lengths-line(lens):
+  pairs =: map(\(str(graphs-yaml-key(_) ":" " " get(lens _))) sort(keys(lens)))
+  =>: str("lengths:" " {" clojure::string/join(", " pairs) "}")
+
+# text with its top-level lengths (a line, and the indented lines under it)
+# replaced by lens, or with lens added at the end.
+defn graphs-lengths-text(text lens):
+  lines =: vec(clojure::string/split-lines(text))
+  n =: count(lines)
+  line =: graphs-lengths-line(lens)
+  i =: first(filter(\(re-find(/^lengths\s*:/ get(lines _))) range(n)))
+  if i:
+    then:
+      j =: first(filter(\(not(re-find(/^[ \t]/ get(lines _)))) range(inc(i) n))) || n
+      =>: str(clojure::string/join("\n" concat(take(i lines) vector(line) drop(j lines))) "\n")
+    else: str(clojure::string/trimr(text) "\n" line "\n")

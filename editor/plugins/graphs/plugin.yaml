@@ -1,0 +1,9 @@
+# The plugin's manifest (docs/plugins.md). Every key is optional; the
+# editor's plugins are built into the binary with the rest of the editor.
+name: graphs
+version: "1.0"
+engine: "0.5"
+kind: ys
+prefix: [graphs, ed-graphs]   # its own names, and its editor hooks (ed-<tool>-...)
+description: An editor tool that shows the game's animation state graphs (the anim-graph plugin) as boxes and arrows, their problems, and while playing the selected entity's state and clip weights.
+editor: {icon: graph, tip: "Graphs - animation state graphs"}   # its toolbar button (editor/src/26-ui.ys)

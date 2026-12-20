@@ -1,0 +1,291 @@
+!ys-0
+
+# ---- graphs: the game's animation state graphs, read only (docs/editor.md) ----
+# A graph of the anim-graph plugin (docs/plugins/anim-graph.md) is a file in
+# animations/ with a "states" key. The editor reads every file there already
+# (45-timeline.ys asks for each as "tl:<name>"); this plugin keeps the ones
+# that are graphs, from the same answers. The Graphs tool draws the graph
+# shown as boxes (states) and arrows (transitions) under the view, lists its
+# problems (ag-check) in the panel, and while playing lights the selected
+# entity's state: each state's share of the pose, and the clips it draws
+# with their weights and times. Graphs are edited as text (the Code tool);
+# graph-bake (91-graphs-cmd.ys, and the panel's Bake button) writes a
+# mesh's glTF clip lengths into one.
+#
+# State (s.tools.graphs, kept whichever tool is on): files ({name graph}),
+# pick ([name sel]: the graph clicked in the list, while that selection
+# stays), bake-msg (the last bake's outcome).
+
+GRAPHS-ERR =: "#ff8a8a"
+GRAPHS-OK =: "#8fd18f"
+GRAPHS-BOX =: "#262b38"
+GRAPHS-LINE =: "#5c6478"
+GRAPHS-ON =: "#ffd27a"
+GRAPHS-ON-FILL =: "#4a3f22"
+GRAPHS-FROM =: "#b08850"
+GRAPHS-BAR =: "#5fd3ff"
+GRAPHS-NONE =: "No graphs yet. A graph is a file in animations/ with states (docs/plugins/anim-graph.md); an entity plays one by its anim graph (the file name)."
+
+defn graphs-st(s): get-in(s ["tools" "graphs"] {})
+defn graphs-set(s st): assoc-in(s ["tools" "graphs"] st)
+defn graphs-merge(s m): graphs-set(s merge(graphs-st(s) m))
+defn graphs-files(s): get(graphs-st(s) "files" {})
+
+defn graphs-graph?(data): map?(data) && map?(get(data "states"))
+
+# ---- files: the graphs among animations/
+
+defn graphs-take-one(files a):
+  name =: subs(str(key(a)) 3)
+  data =: get(val(a) "data")
+  if graphs-graph?(data): assoc(files name data) dissoc(files name)
+
+# The animations/ files read in this input: graphs are kept, the rest
+# dropped (a file may stop being a graph); a listing drops the files gone.
+defn graphs-take(s in):
+  reads =: filter(\(clojure::string/starts-with?(str(key(_)) "tl:")) get(in "fs" {}))
+  files =: reduce(graphs-take-one graphs-files(s) reads)
+  listed =: fs-answer(in "tl-list") && mapv(\(get(_ "name")) ed-yaml-files("animations" fs-entries(in "tl-list")))
+  files =: if(listed select-keys(files listed) files)
+  if (files == graphs-files(s)): s graphs-merge(s {"files" files})
+
+# Every update, whichever tool is on: keep the graphs, and run a bake the
+# panel started.
+defn ed-graphs-update(s in):
+  graphs-bake-step(graphs-take(s in) in "graphs-wait")
+
+# ---- which graph, and the live player
+
+# The graph the selected entity plays (its anim's graph), or nil.
+defn graphs-sel-graph(s):
+  doc =: ed-doc(s)
+  e =: (doc && s.sel) && ed-entity(s.scene doc s.sel)
+  g =: e && get-in(ed-merged(get(s "prefabs" {}) e) ["anim" "graph"])
+  when string?(g): g
+
+# The graph shown: the one clicked (while the same entity is selected), the
+# selected entity's, else the first by name.
+defn graphs-shown(s):
+  files =: graphs-files(s)
+  pick =: get(graphs-st(s) "pick")
+  sel =: graphs-sel-graph(s)
+  cond:
+    (pick && (second(pick) == s.sel) && contains?(files first(pick))): first(pick)
+    (sel && contains?(files sel)): sel
+    else: first(sort(keys(files)))
+
+# While playing: the selected entity's player, when it plays graph name.
+defn graphs-live(s name):
+  live =: get(s "live")
+  p =: get-in(live ["entity" "anim"])
+  when ((s.mode == "play") && map?(p) && (get(p "graph") == name) && (get(live "id") == s.sel)): p
+
+# The game's clips as ag-check wants them: timeline, frame and graph files.
+defn graphs-clips(s): merge(get-in(s ["tl" "clips"] {}) ed-fc-clips(s) graphs-files(s))
+
+defn graphs-problems(s name): ag-check(get(graphs-files(s) name) graphs-clips(s))
+
+# ---- the diagram
+
+defn graphs-rules(graph): if(sequential?(get(graph "go")) filter(map? get(graph "go")) [])
+
+defn graphs-any?(f): (f == "*") || (sequential?(f) && boolean(some(\(_ == "*") f)))
+
+# The states in drawing order: the start state, then the rest by name.
+defn graphs-nodes(graph):
+  states =: sort(keys(get(graph "states")))
+  start =: get(graph "start")
+  =>: vec(if(contains?(set(states) start) cons(start remove(\(_ == start) states)) states))
+
+# A transition in a few words: "on jump", "when", "at end", "after 0.5s".
+defn graphs-label(r):
+  on =: get(r "on")
+  parts =: vector(when(on str("on " on)) when(get(r "when") "when") when(some?(get(r "at")) str("at " get(r "at"))) when(some?(get(r "after")) str("after " get(r "after") "s")))
+  =>: clojure::string/join(" " keep(identity parts))
+
+# The arrows: [from to label then?] for each transition's from states (a
+# rule from any state starts at "*"), and each state's "then".
+defn graphs-edges(graph):
+  states =: get(graph "states")
+  go =: mapcat(partial(graphs-rule-edges states) filter(\(contains?(states get(_ "to"))) graphs-rules(graph)))
+  thens =: keep(\(when((map?(val(_)) && contains?(states get(val(_) "then"))) vector(key(_) get(val(_) "then") "then" true))) states)
+  =>: vec(concat(go thens))
+
+defn graphs-rule-edges(states r):
+  f =: get(r "from" "*")
+  froms =: if(graphs-any?(f) vector("*") if(sequential?(f) f vector(f)))
+  =>: keep(partial(graphs-edge states r) froms)
+
+defn graphs-edge(states r f):
+  to =: get(r "to")
+  when ((contains?(states f) || (f == "*")) && (f != to)): vector(f to graphs-label(r) false)
+
+# Box centres in rect g: round an ellipse, the start state on the left, so
+# an arrow between two boxes never runs through a third.
+defn graphs-places(nodes g):
+  n =: count(nodes)
+  bw =: min(130 ((g.2 / max(3 int(clojure::math/ceil((n / 2.0))))) * 0.75))
+  bh =: min(36 (g.3 * 0.18))
+  rx =: max(0 (((g.2 - bw) / 2.0) - 10))
+  ry =: max(0 (((g.3 - bh) / 2.0) - 24))
+  cx =: g.0 + (g.2 / 2.0)
+  cy =: (g.1 + (g.3 / 2.0)) + 12
+  at =: \(vector((cx + (rx * clojure::math/cos(graphs-angle(_ n)))) (cy + (ry * clojure::math/sin(graphs-angle(_ n))))))
+  =>: hash-map("pos" zipmap(nodes map(at range(n))) "bw" bw "bh" bh)
+
+defn graphs-angle(i n): clojure::math/PI + (((2 * clojure::math/PI) * i) / n)
+
+# How far from a box's centre a line in direction [ux uy] leaves it.
+defn graphs-exit(geo ux uy):
+  tx =: if((abs(ux) > 0.0001) (((geo.bw / 2.0) + 3) / abs(ux)) 100000)
+  ty =: if((abs(uy) > 0.0001) (((geo.bh / 2.0) + 3) / abs(uy)) 100000)
+  =>: min(tx ty)
+
+# An arrow from box a to box b: line, head and label, nudged sideways so
+# a->b and b->a show apart.
+defn graphs-arrow(ui geo e):
+  a =: get(geo.pos e.0)
+  b =: get(geo.pos e.1)
+  dx =: b.0 - a.0
+  dy =: b.1 - a.1
+  len =: max(0.001 clojure::math/sqrt(((dx * dx) + (dy * dy))))
+  ux =: dx / len
+  uy =: dy / len
+  ox =: (0 - uy) * 5
+  oy =: ux * 5
+  k =: graphs-exit(geo ux uy)
+  x1 =: (a.0 + (ux * k)) + ox
+  y1 =: (a.1 + (uy * k)) + oy
+  x2 =: (b.0 - (ux * k)) + ox
+  y2 =: (b.1 - (uy * k)) + oy
+  hx =: x2 - (ux * 8)
+  hy =: y2 - (uy * 8)
+  color =: if(e.3 "dim" GRAPHS-LINE)
+  ui =: ui-draw(ui hash-map("line" vector(x1 y1 x2 y2) "color" GRAPHS-LINE "width" 1.5) hash-map("line" vector(x2 y2 (hx - (uy * 4.5)) (hy + (ux * 4.5))) "color" GRAPHS-LINE "width" 1.5) hash-map("line" vector(x2 y2 (hx + (uy * 4.5)) (hy - (ux * 4.5))) "color" GRAPHS-LINE "width" 1.5))
+  # Beside the line's middle, far enough out that a label on a steep line
+  # clears it (the arrow back has its label on the other side).
+  d =: (8 + (abs(uy) * (count(e.2) * 3.2))) / 5.0
+  if empty?(e.2):
+    then: ui
+    else: ui-label(ui e.2 (((x1 + x2) / 2) + (ox * d)) ((((y1 + y2) / 2) + (oy * d)) - 7) {"size" 11 "color" color "align" "center"})
+
+# Transitions from any state: a short arrow into the top of each target,
+# under their labels ("any state, on die").
+defn graphs-any-arrow(ui geo to labels):
+  p =: get(geo.pos to)
+  top =: p.1 - (geo.bh / 2.0)
+  y0 =: top - 20
+  y1 =: top - 3
+  text =: str("any state" clojure::string/join("" map(\(if(empty?(_) "" str(", " _))) labels)))
+  ui =: ui-draw(ui hash-map("line" vector(p.0 y0 p.0 y1) "color" GRAPHS-LINE "width" 1.5) hash-map("line" vector(p.0 y1 (p.0 - 4.5) (y1 - 8)) "color" GRAPHS-LINE "width" 1.5) hash-map("line" vector(p.0 y1 (p.0 + 4.5) (y1 - 8)) "color" GRAPHS-LINE "width" 1.5))
+  ui-label: ui text p.0 (y0 - 15) {"size" 11 "color" "dim" "align" "center"}
+
+defn graphs-pct(w): str(clojure::math/round((w * 100.0)) "%")
+
+# One state's box: lit by its share w of the pose (the current state in
+# full colour, states fading out dimmer).
+defn graphs-box(ui geo name cur w):
+  p =: get(geo.pos name)
+  r =: vector((p.0 - (geo.bw / 2.0)) (p.1 - (geo.bh / 2.0)) geo.bw geo.bh)
+  on =: some?(w) && (w > 0.001)
+  edge =: if((name == cur) GRAPHS-ON if(on GRAPHS-FROM GRAPHS-LINE))
+  fill =: if((name == cur) GRAPHS-ON-FILL GRAPHS-BOX)
+  ui =: ui-draw(ui hash-map("rect" r "color" fill) hash-map("rect" r "color" edge "fill" false "line" if(on 2 1)))
+  ui =: ui-label(ui name p.0 (p.1 - 8) {"size" 13 "align" "center"})
+  if on: ui-label(ui graphs-pct(w) p.0 ((p.1 + (geo.bh / 2.0)) + 3) {"size" 11 "align" "center" "color" edge}) ui
+
+# The graph name in rect g, with the live player's state lit.
+defn graphs-diagram(ui s name g):
+  graph =: name && get(graphs-files(s) name)
+  if (graph && g):
+    then:
+      ui =: ui-draw(ui hash-map("rect" g "color" ui-impl-color(ui "panel")))
+      p =: graphs-live(s name)
+      follow =: get(graph "follow")
+      head =: str(name if(follow str(" - follows " follow) "") if(p str(" - " s.sel " in " get(p "state")) ""))
+      ui =: ui-label(ui head (g.0 + 10) (g.1 + 6) {"size" 13 "color" "dim"})
+      area =: vector((g.0 + 10) (g.1 + 28) (g.2 - 20) (g.3 - 40))
+      nodes =: graphs-nodes(graph)
+      geo =: graphs-places(nodes area)
+      ws =: if(p ag-weights(p) {})
+      edges =: graphs-edges(graph)
+      anys =: group-by(second filter(\(first(_) == "*") edges))
+      ui =: reduce(fn([u e] graphs-arrow(u geo e)) ui remove(\(first(_) == "*") edges))
+      ui =: reduce(fn([u kv] graphs-any-arrow(u geo key(kv) mapv(\(get(_ 2)) val(kv)))) ui anys)
+      =>: reduce(fn([u n] graphs-box(u geo n get(p "state") get(ws n))) ui nodes)
+    else: ui
+
+# The view's lower part holds the diagram.
+defn ed-graphs-layout(s lay):
+  r =: lay.view
+  gh =: max(160 int((r.3 * 0.45)))
+  =>: merge(lay hash-map("view" vector(r.0 r.1 r.2 (r.3 - gh)) "graphs" vector(r.0 ((r.1 + r.3) - gh) r.2 gh)))
+
+# ---- the panel
+
+defn graphs-hint(ui text b y):
+  ui-label: ui text-wrap(text b.2 {"font" "outfit" "size" 13}) b.0 y {"color" "dim" "size" 13}
+
+# Lines of text, wrapped to b's width: [ui y-after].
+defn graphs-lines(ui b y lines color):
+  reduce: partial(graphs-line b color) vector(ui y) lines
+
+defn graphs-line(b color acc t):
+  w =: text-wrap(t b.2 {"font" "outfit" "size" 13})
+  n =: count(clojure::string/split-lines(w))
+  =>: vector(ui-label(acc.0 w b.0 acc.1 {"color" color "size" 13}) (acc.1 + (n * 17)))
+
+defn graphs-problems-ui(ui s name b y):
+  errs =: graphs-problems(s name)
+  ui =: ui-label(ui "Problems" b.0 y)
+  if empty?(errs):
+    then: vector(ui-label(ui "none" b.0 (y + 22) {"color" GRAPHS-OK "size" 13}) (y + 44))
+    else: graphs-lines(ui b (y + 22) map(\(str("- " _)) errs) GRAPHS-ERR)
+
+# A layer's row: clip, weight bar and percent, time.
+defn graphs-layer-row(b acc l):
+  ui y =: acc
+  w =: get(l 2 0)
+  ui =: ui-label(ui str(get(l 0)) b.0 y {"size" 13})
+  bx =: b.0 + int((b.2 * 0.45))
+  bw =: int((b.2 * 0.3))
+  ui =: ui-draw(ui hash-map("rect" vector(bx (y + 4) bw 10) "color" GRAPHS-BOX) hash-map("rect" vector(bx (y + 4) (bw * w) 10) "color" GRAPHS-BAR))
+  ui =: ui-label(ui str(graphs-pct(w) " " format("%.2f" double(get(l 1 0))) "s") ((bx + bw) + 6) y {"size" 12 "color" "dim"})
+  =>: vector(ui (y + 20))
+
+defn graphs-live-ui(ui s name b y):
+  p =: graphs-live(s name)
+  ui =: ui-label(ui "Live" b.0 y)
+  y =: y + 22
+  cond:
+    (s.mode != "play"): vector(graphs-hint(ui "Play, then select an entity that plays this graph to see its state and clips here." b y) (y + 40))
+    nil?(p): vector(graphs-hint(ui str("Select an entity that plays " name ".") b y) (y + 24))
+    else:
+      ui =: ui-label(ui str(get(p "state") "  " format("%.2f" double(get(p "t" 0))) "s" if(get(p "fade") "  fading" "")) b.0 y {"color" GRAPHS-ON "size" 13})
+      =>: reduce(partial(graphs-layer-row b) vector(ui (y + 24)) get(p "layers" []))
+
+defn ed-graphs-panel(ui s r):
+  ui =: ui-panel(ui "graphs-panel" r "Graphs")
+  b =: ui-inset(ui-body(ui "graphs-panel") 10)
+  files =: graphs-files(s)
+  name =: graphs-shown(s)
+  ui =: graphs-diagram(ui s name get(ed-lay(s) "graphs"))
+  if empty?(files):
+    then: graphs-hint(ui GRAPHS-NONE b b.1)
+    else:
+      names =: vec(sort(keys(files)))
+      lh =: (min(5 count(names)) * 24) + 4
+      ui =: ui-list(ui "graphs-list" vector(b.0 b.1 b.2 lh) names vector(name) {"row" 24})
+      r1 =: graphs-problems-ui(ui s name b ((b.1 + lh) + 14))
+      r2 =: graphs-live-ui(r1.0 s name b (r1.1 + 12))
+      mesh =: graphs-bake-mesh(s name)
+      y =: r2.1 + 14
+      ui =: ui-button(r2.0 "graphs-bake" vector(b.0 y 150 28) "Bake mesh lengths" {"disabled" (nil?(mesh) || some?(get(s "graphs-wait")))})
+      msg =: get(graphs-st(s) "bake-msg") || if(mesh str("Writes " mesh "'s clip lengths into the graph's lengths.") "Bake needs an entity in this scene with a mesh look that plays this graph.")
+      =>: graphs-hint(ui msg b (y + 36))
+
+defn ed-graphs-edits(s ui in lay):
+  cond:
+    ui-changed?(ui "graphs-list"): vector(graphs-merge(s hash-map("pick" vector(first(ui-value(ui "graphs-list" [])) s.sel))) [])
+    ui-clicked?(ui "graphs-bake"): graphs-bake-begin(s hash-map("cmd" "graph-bake" "graph" graphs-shown(s) "panel" true))
+    else: vector(s [])

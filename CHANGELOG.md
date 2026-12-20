@@ -15,6 +15,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `gay_server_actor_log_bytes`. The YS relay now does all `gay serve` did, and the browser e2e
   tests, `scripts/soak.py` (fixed for protocol version 2) and a new `cargo xtask check` step,
   relay-conformance (the engine's `external_relay*` checks), run against it.
+- **Editor: Graphs tool.** A read-only view of the animation state graphs in `animations/`: states
+  as boxes and transitions as labelled arrows under the game, the graph's problems (`ag-check`
+  with the game's clips), and while playing the selected entity's state lit with each state's
+  share and the clips it draws. **Bake mesh lengths** writes a mesh's glTF clip lengths into the
+  graph's `lengths:` line, keeping the rest of the file. Commands `graph-get` and `graph-bake`
+  do the same for agents. The anim-graph plugin adds `ag-weights(player)` and `ag-clips(graph)`.
 - **gay-server: WebTransport for actors.** `actors.<kind>.webtransport: true` lets WebTransport
   sessions (UDP, app.yaml `webtransport: {port}`) join that kind's actors beside its WebSockets:
   datagrams and streams arrive as `message` events (`datagram` true for a datagram), a `send` with
