@@ -9,6 +9,15 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Clearer errors in plugin.yaml, app.yaml, config() and relay messages.** These are read as typed
+  structures now, and each error names the file and the key path in the docs' words, like
+  `app.yaml: limits: unknown key "cpu" (known: cpu-ms, ...)` or
+  `config(): wake[1]: invalid type: integer `1`, expected text`. A `null` value means the key is unset
+  in app.yaml too. In config(), a wrong type is still a warning, but a list with one bad entry now
+  falls back to its default as a whole. The engine's relay client reports a known message with a
+  missing or wrong field, such as `relay: away: missing field `player``, and drops it, where it used
+  to fall back to a default without saying so. A join fails on such a message, and a WebTransport
+  `inputs` datagram with a bad entry is dropped whole.
 - **Examples: animation graphs.** `examples/games/rig`'s tank plays idle, drive and bash from a graph
   (timeline clips crossfaded), and the new `examples/games/ledge` is a sprite platformer whose hero
   follows the game's mode, picks frames by `by` and puffs dust on footstep events. Fixed: a trigger
