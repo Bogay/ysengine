@@ -1,7 +1,8 @@
-# Checks on every pull request and every push to main: cargo xtask check, the same quick
-# check agents and people run before a push (build, file sizes, Rust tests, web unit
-# tests, the tests of the games a change touches). Every night, and when started by hand
-# from the Actions tab, cargo xtask check --full instead (about an hour on a runner).
+# Checks on every pull request, every merge queue entry and every push to main: cargo
+# xtask check, the same quick check agents and people run before a push (build, file
+# sizes, Rust tests, web unit tests, the tests of the games a change touches). Every
+# night, and when started by hand from the Actions tab, cargo xtask check --full instead
+# (about an hour on a runner).
 # Every night, when started by hand, and on a pull request labelled `examples`, it also
 # checks every game and app of Bogay/gay-engine-examples against this engine
 # (scripts/examples-check.py: gay test, gay lint and a headless shot each, about 2 minutes).
@@ -14,6 +15,9 @@ on:
   pull_request:
     # labeled: adding the `examples` label runs the check again, with the examples.
     types: [opened, synchronize, reopened, labeled]
+  # The merge queue: each queued pull request is checked again on top of main and the
+  # entries ahead of it before it merges (`check` is the required status check).
+  merge_group:
   push:
     branches: [main]
   schedule:
@@ -124,6 +128,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           args=()
           if [ -n "$FULL" ]; then
@@ -131,6 +136,10 @@ jobs:
           elif [ "$EVENT" = push ]; then
             # On main, the games this push changed: compare with the commit before it.
             git cat-file -e "$BEFORE^{commit}" 2>/dev/null && args+=(--base "$BEFORE") || args+=(--base HEAD^)
+          elif [ "$EVENT" = merge_group ]; then
+            # In the merge queue: the games changed since the queue's base on main (this
+            # entry and the ones ahead of it).
+            args+=(--base "$QUEUE_BASE")
           fi
           cargo xtask check "${args[@]}"
 
