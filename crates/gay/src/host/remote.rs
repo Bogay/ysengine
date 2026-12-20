@@ -177,6 +177,10 @@ impl Host {
             *s = (s.0 + 1, png);
             s.0
         };
+        // The renderer keeps each picture's texture until its assets reload.
+        if n % 16 == 0 {
+            self.reloaded = true;
+        }
         let size = |i: usize, d: u64| shot.get("size").and_then(|s| s.get(i)).and_then(Value::as_u64).unwrap_or(d) as u32;
         let (w, h) = (size(0, 800), size(1, 600));
         self.view = Arc::new(HostedView {

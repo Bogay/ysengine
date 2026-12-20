@@ -9,10 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
-- **Remote debugging: hot reload and pictures (#906).** While a game on another machine is
-  linked, the text files you change in the folder the editor (or `host-listen` with a `dir`)
-  has open go to it, and it reloads them as it does its own: new code keeps the state, scene
-  edits apply, changed data starts it again. Pictures and sounds aren't sent. The editor's new
+- **Remote debugging: hot reload and pictures (#906).** The text files you change in the
+  folder the editor (or `host-listen` with a `dir`) has open, from when it starts waiting, go
+  to the game on another machine once it links, and it reloads them as it does its own: new code keeps the state, scene
+  edits apply, changed data starts it again. Pictures, sounds and plugin manifests aren't sent. The editor's new
   **Picture** button, and Pause and step, show the game's frame now in the view (`host-shot`,
   at most 640 pixels wide), on the desktop and in the browser (docs/editor.md, "The game on
   another machine"; docs/prelude/host.md, "Games on another device").

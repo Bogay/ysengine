@@ -469,11 +469,13 @@ profiler, live state, Console and log above work on it.
   picture now: it draws a frame at most 640 pixels wide, and the host's
   viewport shows it as a still sprite, the game's size, until the next one.
   Nothing else is drawn here; the moving picture stays on its device.
-- With a `dir`, the files you change in it while the game is linked go to the
-  game: text files only (code, scenes, data, yaml, json, csv and the like, not
-  pictures or sounds, and not hidden folders, `target`, `out`, `movies`,
-  `saves` or `node_modules`), every one changed since it linked, each time one
-  changes. The game lays them over its own files and reloads as it does when
+- With a `dir`, the files you change in it go to the linked game: text files
+  only (code, scenes, data, yaml, json, csv and the like, not pictures or
+  sounds, not hidden folders, `target`, `out`, `movies`, `saves` or
+  `node_modules`, and never a plugin's `plugin.yaml`, which can name a program
+  for the device to run), every one changed since it started listening, each
+  time one changes and when a game links, so edits made while none was linked
+  reach it. The game lays them over its own files and reloads as it does when
   its files change on disk: new code keeps the state, scene edits apply, and
   changed data starts it again. Deleting a file there does nothing on the
   game.

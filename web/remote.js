@@ -169,6 +169,8 @@ export class RemoteLink {
    *  starts the game again. Answers a problem, or nothing. */
   async files(all) {
     const g = this.game;
+    const manifest = Object.keys(all).find((p) => /^plugins\/[^/]+\/plugin\.yaml$/.test(p));
+    if (manifest) return `files: ${manifest} isn't taken over a link (a plugin's manifest can name a program to run)`;
     const before = g.overlay ?? {};
     const changed = Object.keys(all).filter((p) => before[p] !== all[p]);
     g.overlay = { ...before, ...all };

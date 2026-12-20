@@ -228,12 +228,36 @@ fn sent_files_reload_the_game() {
     assert_eq!(g.state()["n"], 1);
     let mut r = Remote::connect("ws://127.0.0.1:1/?token=x").unwrap();
     let code = "!ys-0\ndefn config():: {title: Counter, width: 32, height: 18, tick-rate: 60}\ndefn init(env):: {n: 0}\ndefn update(s in): assoc(s \"n\" (s.n + 10))\ndefn view(s):: []\n";
-    let all = r.merge_files(&json!({"main.ys": code}));
+    let all = r.merge_files(&json!({"main.ys": code})).unwrap();
     assert!(files.set(&all).unwrap());
     assert!(g.poll_reload(), "the new code is noticed");
     g.update(&json!({"dt": 1.0 / 60.0}));
     assert_eq!(g.state()["n"], 11, "the state kept, the new update run");
-    let all = r.merge_files(&json!({"data/x.json": "{}"}));
+    let all = r.merge_files(&json!({"data/x.json": "{}"})).unwrap();
     assert_eq!(all.as_object().unwrap().len(), 2, "later files go with the ones before");
+    // Never a plugin's manifest, nor a path out of the folder; nothing of a refused set stays.
+    assert!(r.merge_files(&json!({"plugins/cam/plugin.yaml": "kind: source", "a.ys": ""})).is_err());
+    assert!(r.merge_files(&json!({"../x.ys": ""})).is_err());
+    assert_eq!(r.merge_files(&json!({})).unwrap().as_object().unwrap().len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Edits made while no game is linked reach the next one, and every game
+/// that links gets all of them (src/remote/sync.rs); plugin manifests never go.
+#[test]
+fn a_new_link_gets_every_change_so_far() {
+    let dir = std::env::temp_dir().join(format!("gay-remote-watch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("plugins/cam")).unwrap();
+    std::fs::write(dir.join("main.ys"), "a").unwrap();
+    let mut w = super::sync::Watch::new(&dir);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(dir.join("main.ys"), "b").unwrap();
+    std::fs::write(dir.join("plugins/cam/plugin.yaml"), "kind: source").unwrap();
+    w.resend();
+    assert_eq!(w.poll(), Some(json!({"main.ys": "b"})), "made before the game linked");
+    assert_eq!(w.poll(), None);
+    w.resend();
+    assert_eq!(w.poll(), Some(json!({"main.ys": "b"})), "again for the next game");
     let _ = std::fs::remove_dir_all(&dir);
 }

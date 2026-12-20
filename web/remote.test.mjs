@@ -82,6 +82,8 @@ r = await ws.ask({ op: 'shot' });
 check('no renderer: a shot is a problem', /shot/.test(r.problem), true);
 r = await ws.ask({ op: 'nope' });
 check('an unknown op is a problem', /does not answer/.test(r.problem), true);
+r = await ws.ask({ op: 'files', files: { 'plugins/cam/plugin.yaml': 'kind: source' } });
+check('a plugin\'s manifest is refused', /isn't taken/.test(r.problem), true);
 r = await ws.ask({ op: 'play' });
 check('play', [r.playing, game.paused], [true, false]);
 await ws.ask({ op: 'pause' });

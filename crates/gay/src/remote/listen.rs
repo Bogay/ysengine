@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tungstenite::handshake::server::{ErrorResponse, Request, Response};
 
 /// A link the listener took: requests go out on the sender, replies (None
@@ -40,9 +40,13 @@ pub(crate) struct Listener {
     shared: Arc<Shared>,
     thread: Option<std::thread::JoinHandle<()>>,
     /// The game's folder here, whose changes go to a linked game (src/remote/sync.rs).
-    dir: Option<PathBuf>,
     watch: Option<Watch>,
+    /// When `addresses` was last looked up, and what it was.
+    addresses: Mutex<(Option<Instant>, Value)>,
 }
+
+/// How often the machine's LAN address is looked up again (it changes when it moves networks).
+const ADDRESSES_EVERY: Duration = Duration::from_secs(3);
 
 impl Listener {
     /// Listen on `port` (0: any free port) on every network the machine is
@@ -74,19 +78,22 @@ impl Listener {
                 }
             }
         })?;
-        Ok(Listener { port, token, links, shared, thread: Some(thread), dir, watch: None })
+        let watch = dir.as_deref().map(Watch::new);
+        Ok(Listener { port, token, links, shared, thread: Some(thread), watch, addresses: Mutex::new((None, Value::Null)) })
     }
 
     /// The link a game made since the last look, if one did. The folder's
     /// changes from then on go to it.
     pub(crate) fn take(&mut self) -> Option<Link> {
         let link = self.links.try_recv().ok()?;
-        self.watch = self.dir.as_deref().map(Watch::new);
+        if let Some(w) = &mut self.watch {
+            w.resend();
+        }
         Some(link)
     }
 
-    /// The game's text files changed since its link started, when one
-    /// changed since the last look: `{"path" "text"}`, for a `files` request.
+    /// The game's text files changed since it started listening, when one
+    /// changed since the last look (or a game just linked): `{"path" "text"}`, for a `files` request.
     pub(crate) fn changed_files(&mut self) -> Option<Value> {
         self.watch.as_mut()?.poll()
     }
@@ -95,20 +102,34 @@ impl Listener {
     /// "linked" b "from" ip "refused" why}`. The first url is the one for
     /// another device; the last is this machine's own.
     pub(crate) fn status(&self) -> Value {
-        let mut urls: Vec<String> = lan_ip().into_iter().map(|ip| self.url(&ip.to_string())).collect();
-        urls.push(self.url("127.0.0.1"));
-        let mut s = json!({"port": self.port, "token": self.token, "urls": urls, "linked": self.shared.linked.load(Ordering::Relaxed)});
-        if self.shared.web.is_some() {
-            let host = lan_ip().map_or_else(|| "127.0.0.1".to_string(), |ip| ip.to_string());
-            let play = format!("http://{host}:{}/{}/?remote={}", self.port, self.token, encode(&self.url(&host)));
-            s["qr"] = json!(super::qr::rows(&play));
-            s["play"] = json!(play);
-        }
+        let mut s = {
+            // The addresses and QR code, looked up again every few seconds (the editor asks every frame).
+            let mut a = self.addresses.lock().unwrap_or_else(|e| e.into_inner());
+            if a.0.is_none_or(|t| t.elapsed() >= ADDRESSES_EVERY) {
+                *a = (Some(Instant::now()), self.addresses());
+            }
+            a.1.clone()
+        };
+        s["linked"] = json!(self.shared.linked.load(Ordering::Relaxed));
         if let Some(a) = *self.shared.from.lock().unwrap_or_else(|e| e.into_inner()) {
             s["from"] = json!(a.ip().to_string());
         }
         if let Some(r) = &*self.shared.refused.lock().unwrap_or_else(|e| e.into_inner()) {
             s["refused"] = json!(r);
+        }
+        s
+    }
+
+    fn addresses(&self) -> Value {
+        let ip = lan_ip();
+        let mut urls: Vec<String> = ip.into_iter().map(|ip| self.url(&ip.to_string())).collect();
+        urls.push(self.url("127.0.0.1"));
+        let mut s = json!({"port": self.port, "token": self.token, "urls": urls});
+        if self.shared.web.is_some() {
+            let host = ip.map_or_else(|| "127.0.0.1".to_string(), |ip| ip.to_string());
+            let play = format!("http://{host}:{}/{}/?remote={}", self.port, self.token, encode(&self.url(&host)));
+            s["qr"] = json!(super::qr::rows(&play));
+            s["play"] = json!(play);
         }
         s
     }

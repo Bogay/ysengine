@@ -1,6 +1,7 @@
 //! Hot reload over a remote link (#906): the editor's side watches the
-//! game's folder on its own machine and sends the text files that change
-//! while a game is linked, all of them each time, which the game lays over
+//! game's folder on its own machine and sends the text files changed since
+//! it started listening, all of them each time one changes and to each game
+//! that links (so edits made while none was linked still reach it), which the game lays over
 //! its own folder (src/app/remote.rs, web/remote.js) and reloads as it does
 //! when its files change on disk. Pictures, sounds and other binary files
 //! are not sent; deleting a file is not either.
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// How often the folder is looked at.
 const EVERY: Duration = Duration::from_millis(500);
-/// The most files looked at, and the most text sent (the game's in-memory
+/// The most folder entries looked at, and the most text sent (the game's in-memory
 /// files' limit, crates/gay-core/src/platform.rs MEM_FILES_LIMIT).
 const MAX_FILES: usize = 5000;
 const MAX_BYTES: usize = 16 << 20;
@@ -28,23 +29,30 @@ pub(super) struct Watch {
     /// What changed since the link started: path (with /) -> text.
     changed: BTreeMap<String, String>,
     looked: Instant,
+    /// A game just linked: send it everything changed so far.
+    again: bool,
 }
 
 impl Watch {
     /// Start from the folder as it is now: only later changes are sent.
     pub(super) fn new(dir: &Path) -> Watch {
-        Watch { dir: dir.to_path_buf(), seen: stamps(dir), changed: BTreeMap::new(), looked: Instant::now() }
+        Watch { dir: dir.to_path_buf(), seen: stamps(dir), changed: BTreeMap::new(), looked: Instant::now(), again: false }
+    }
+
+    /// A game just linked: the next look sends it every change so far.
+    pub(super) fn resend(&mut self) {
+        self.again = true;
     }
 
     /// Every file that changed since the start, when one did since the last
     /// look (at most every `EVERY`), as `{"path" "text"}`.
     pub(super) fn poll(&mut self) -> Option<Value> {
-        if self.looked.elapsed() < EVERY {
+        if self.looked.elapsed() < EVERY && !self.again {
             return None;
         }
         self.looked = Instant::now();
         let now = stamps(&self.dir);
-        let mut news = false;
+        let mut news = std::mem::take(&mut self.again) && !self.changed.is_empty();
         for (path, t) in &now {
             if self.seen.get(path) == Some(t) {
                 continue;
@@ -52,6 +60,9 @@ impl Watch {
             let Ok(text) = std::fs::read_to_string(path) else { continue };
             let Ok(rel) = path.strip_prefix(&self.dir) else { continue };
             let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+            if super::link::runs_a_program(&rel) {
+                continue; // the game refuses it (src/remote/link.rs)
+            }
             let size: usize = self.changed.iter().filter(|(k, _)| **k != rel).map(|(_, v)| v.len()).sum();
             if size + text.len() > MAX_BYTES {
                 eprintln!("[remote] {rel}: not sent, the changed files are over {} MB", MAX_BYTES >> 20);
@@ -67,14 +78,19 @@ impl Watch {
     }
 }
 
-/// The modified times of the folder's files that go.
+/// The modified times of the folder's files that go (looking at most at
+/// `MAX_FILES` entries of any kind, in name order, so the same ones each time).
 fn stamps(dir: &Path) -> HashMap<PathBuf, SystemTime> {
     let mut out = HashMap::new();
     let mut todo = vec![dir.to_path_buf()];
+    let mut looked = 0;
     while let Some(d) = todo.pop() {
         let Ok(entries) = std::fs::read_dir(&d) else { continue };
-        for e in entries.flatten() {
-            if out.len() >= MAX_FILES {
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for e in entries {
+            looked += 1;
+            if looked > MAX_FILES {
                 return out;
             }
             let name = e.file_name().to_string_lossy().into_owned();

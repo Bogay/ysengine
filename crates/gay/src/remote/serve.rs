@@ -41,7 +41,12 @@ pub(crate) fn answer(g: &mut Game, frames: &mut crate::frames::FrameHistory, r: 
             return Ask::Close;
         }
         "scene-edit" => g.add_scene_edit(req.get("edit").cloned().unwrap_or(Value::Null)),
-        "files" => return Ask::Files(r.merge_files(req.get("files").unwrap_or(&Value::Null))),
+        "files" => match r.merge_files(req.get("files").unwrap_or(&Value::Null)) {
+            Ok(all) => return Ask::Files(all),
+            Err(e) => {
+                extra.insert("problem".into(), json!(e));
+            }
+        },
         "shot" => return Ask::Shot,
         _ if crate::host::ops::side_op(g, frames, op, req, &mut extra) => {}
         other => {

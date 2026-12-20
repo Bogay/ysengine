@@ -31,7 +31,7 @@ impl Remote {
     pub(crate) fn take_logs(&mut self) -> Vec<Value> {
         match *self {}
     }
-    pub(crate) fn merge_files(&mut self, _files: &Value) -> Value {
+    pub(crate) fn merge_files(&mut self, _files: &Value) -> Result<Value, String> {
         match *self {}
     }
 }
