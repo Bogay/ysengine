@@ -320,7 +320,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(tmp.join("tests")).unwrap();
         std::fs::create_dir_all(tmp.join("assets")).unwrap();
-        std::fs::write(tmp.join("assets/arm.glb"), crate::mesh::rig::rigged()).unwrap();
+        std::fs::write(tmp.join("assets/arm.glb"), gay_render::mesh::rig::rigged()).unwrap();
         std::fs::write(
             tmp.join("main.ys"),
             r#"!ys-0

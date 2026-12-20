@@ -5,8 +5,8 @@ edition = "2024"
 publish = false
 description = "One fuzz case per kind of outside input (crates/gay-formats/src/load.rs InputKind), shared by the cargo-fuzz targets in fuzz/ and stable tests."
 
-# Its own tests are in tests/: the engine files it includes with #[path]
-# (crates/gay-formats/src/relay.rs and others) have unit tests that only build in the engine.
+# Its own tests are in tests/: the gay-server-core files it includes with #[path]
+# (config.rs, script_test.rs, router.rs) have unit tests that only build in that crate.
 [lib]
 test = false
 doctest = false

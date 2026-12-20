@@ -24,28 +24,20 @@
 
 
 mod render;
-#[allow(unused_imports)]
-pub(crate) use render::{sysfont, view};
-#[allow(unused_imports)]
-pub(crate) use gay_render::{atlas, draw, fonts, gpu, host_input, mesh, node, particles_gpu};
+pub(crate) use render::sysfont;
+pub(crate) use gay_render::{draw, fonts, gpu, host_input, node};
 mod network;
-#[allow(unused_imports)]
 pub(crate) use network::{net, wt, rollplay};
 mod packages;
-#[allow(unused_imports)]
-pub(crate) use packages::{pkg, packs, pack_check, pack_override, runtime_packs, registry, plugin_sources, process_source, web_pkgs, sbom, licenses, bundle};
+pub(crate) use packages::{pkg, packs, pack_check, runtime_packs, registry, plugin_sources, web_pkgs, sbom, licenses, bundle};
 mod data;
-#[allow(unused_imports)]
 pub(crate) use data::{fs_check, files, editor_fs, save, secrets, cache, yaml_fns};
 mod desktop;
-#[allow(unused_imports)]
-pub(crate) use desktop::{window_looks, windowfx, desk, file_dialogs, clipboard, opener, screen_keyboard, gamepad, notify_os, keys, audio, crash, platform, os};
+pub(crate) use desktop::{windowfx, desk, file_dialogs, clipboard, opener, screen_keyboard, gamepad, notify_os, keys, audio, crash, platform, os};
 mod tools;
-#[allow(unused_imports)]
 pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, profiler, memprof, script};
 pub(crate) use gay_ys_host::frames;
-#[allow(unused_imports)]
-pub(crate) use gay_formats::{load, load_media, load_archive, version, wire, auth, relay, netcode, slots, pack_exports, plugin_manifest, package, config_keys, sources, save_slot, yaml_out, audio_rules};
+pub(crate) use gay_formats::{load, load_archive, version, auth, relay, netcode, slots, pack_exports, plugin_manifest, package, yaml_out};
 mod app;
 use gay_core::capabilities;
 use gay_core::game;
@@ -90,7 +82,6 @@ use winit::event::{ElementState, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
-#[allow(unused_imports)]
 pub(crate) use app::*;
 
 fn main() -> Result<()> {

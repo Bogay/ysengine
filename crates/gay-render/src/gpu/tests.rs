@@ -66,7 +66,7 @@ fn transparent_frames_keep_alpha() {
     // right. (Offscreen images have no letterbox; its bars are cleared
     // as the frame is.)
     let view = serde_json::json!([{"rect": [0, 0, 2, 2], "color": [1, 0, 0, 0.5]}]);
-    let mut shot = |gpu: &mut Gpu, bg: [f32; 4]| gpu.render_to_image_at((4, 2), (8, 4), bg, view.as_array().unwrap(), None).unwrap();
+    let shot = |gpu: &mut Gpu, bg: [f32; 4]| gpu.render_to_image_at((4, 2), (8, 4), bg, view.as_array().unwrap(), None).unwrap();
     let opaque = shot(&mut gpu, [0.0, 0.0, 0.0, 0.0]);
     assert_eq!(opaque.get_pixel(6, 2).0, [0, 0, 0, 255], "an opaque window's frame starts black");
     gpu.transparent = true;
