@@ -39,8 +39,8 @@ A schema is a type's name, or a map with `type` and what else the value must be:
 | --- | --- | --- |
 | `type` | all | `any`, `nil`, `bool`, `number`, `int` (a whole number), `string`, `list` or `map`. A schema that is only a name (`hp: int`) means `{type: int}`. |
 | `any-of` | all | In place of `type`: a list of schemas; the value fits one of them (`{any-of: [nil, string]}`). |
-| `enum` | all | The values allowed (numbers compare by value, so `1` and `1.0` are the same). |
-| `min`, `max` | number, int, string, list, map | Bounds on the number, the string's length in characters, or the list's or map's size. |
+| `enum` | all | The values allowed (numbers compare by value, so `1` and `1.0` are the same). Not beside `keys`, `values` or `items`. |
+| `min`, `max` | number, int, string, list, map | Bounds on the number, the string's length in characters, or the list's or map's size. A map's `max` leaves room for its required keys and those with a default, so a value that fits still fits once filled. |
 | `items` | list | Every item's schema. |
 | `keys` | map | The named keys and their schemas. Each one is required unless its schema says `optional: true` (then missing or nil is fine). |
 | `values` | map | The schema of every key not named in `keys`. |

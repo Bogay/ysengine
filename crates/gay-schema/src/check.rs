@@ -228,6 +228,21 @@ impl Shape {
         let sized = matches!(t, Some(Type::Number | Type::Int | Type::String | Type::List | Type::Map));
         only("min", s.min.is_none() || sized)?;
         only("max", s.max.is_none() || sized)?;
+        // A value that fits still fits once filled: fill only adds keys
+        // that are required or have a default, so `max` must leave room
+        // for them, and `enum` (whole values) can't sit beside parts that
+        // fill changes.
+        if t == Some(Type::Map)
+            && let Some(hi) = s.max
+        {
+            let filled = s.keys.iter().filter(|(_, k)| !k.optional || k.default.is_some()).count();
+            if (filled as f64) > hi {
+                return Err(format!("{at}max {hi} leaves no room for the {filled} keys that are required or have a default"));
+            }
+        }
+        if s.allowed.is_some() && (!s.keys.is_empty() || s.values.is_some() || s.items.is_some()) {
+            return Err(format!("{at}enum lists whole values, so it goes without keys, values or items"));
+        }
         if let Some(d) = &s.default {
             let mut p = Vec::new();
             s.check_at(d, &mut Vec::new(), &mut p, 0);
@@ -519,6 +534,8 @@ mod tests {
             (json!({"type": "int", "default": "x"}), "the default doesn't fit"),
             (json!({"type": "int", "colour": 1}), "a schema has no \"colour\""),
             (json!({"type": "int", "any-of": ["int"]}), "not both"),
+            (json!({"type": "map", "max": 1, "keys": {"a": "int", "b": {"type": "int", "optional": true, "default": 2}}}), "leaves no room for the 2 keys"),
+            (json!({"type": "list", "items": "int", "enum": [[1]]}), "enum lists whole values"),
             (json!(5), "a schema is a type's name"),
         ] {
             let e = Shape::read(&bad).unwrap_err();
