@@ -1,0 +1,100 @@
+//! The browser build of the game being debugged, served by the editor to a
+//! phone or another machine's browser on the local network (#906): the
+//! page links back to the editor with `?remote=` (web/remote.js). Plain http
+//! on the editor's own port, under the listener's token, so the page's
+//! WebSocket to the same address is allowed (an https page could not open a
+//! `ws://` one). The page runs on WebGL2 there: WebGPU needs https.
+
+use std::io::Write;
+use std::net::TcpStream;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
+
+/// The game's web export, made the first time a browser asks for it.
+pub(super) struct Web {
+    game: PathBuf,
+    built: Mutex<Option<Result<PathBuf, String>>>,
+}
+
+impl Web {
+    pub(super) fn new(game: PathBuf) -> Web {
+        Web { game, built: Mutex::new(None) }
+    }
+
+    /// The export's folder (`gay bundle --web` into a temporary folder),
+    /// made once.
+    fn folder(&self) -> Result<PathBuf, String> {
+        let mut built = self.built.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(b) = &*built {
+            return b.clone();
+        }
+        let out = std::env::temp_dir().join(format!("gay-remote-web-{}-{}", std::process::id(), super::wire::token()));
+        let args = [self.game.to_string_lossy().into_owned(), "--web".into(), "--out".into(), out.to_string_lossy().into_owned()];
+        let made = crate::bundle::run(args.into_iter()).map(|()| out).map_err(|e| format!("the web export failed: {e:#}"));
+        // A failure is tried again on the next request (the packages may be built by then).
+        if made.is_ok() {
+            *built = Some(made.clone());
+        }
+        made
+    }
+
+    /// Answer one GET (`target` is the request's path and query): `/TOKEN/`
+    /// and below are the export's files, anything else is refused.
+    pub(super) fn answer(&self, stream: &mut TcpStream, target: &str, token: &str) {
+        let path = target.split(['?', '#']).next().unwrap_or("");
+        let Some(rest) = path.strip_prefix('/').and_then(|p| p.split_once('/')).filter(|(t, _)| super::wire::same(t, token)).map(|(_, r)| r) else {
+            return send(stream, "403 Forbidden", "text/plain", b"a wrong or old token: use the address the editor shows now");
+        };
+        let rel = if rest.is_empty() || rest.ends_with('/') { format!("{rest}index.html") } else { rest.to_string() };
+        let rel = Path::new(&rel);
+        if rel.components().any(|c| !matches!(c, Component::Normal(_))) {
+            return send(stream, "404 Not Found", "text/plain", b"not found");
+        }
+        let folder = match self.folder() {
+            Ok(f) => f,
+            Err(e) => return send(stream, "500 Internal Server Error", "text/plain", e.as_bytes()),
+        };
+        match std::fs::read(folder.join(rel)) {
+            Ok(body) => send(stream, "200 OK", kind(rel), &body),
+            Err(_) => send(stream, "404 Not Found", "text/plain", b"not found"),
+        }
+    }
+}
+
+impl Drop for Web {
+    fn drop(&mut self) {
+        if let Some(Ok(dir)) = &*self.built.lock().unwrap_or_else(|e| e.into_inner()) {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+/// A file's Content-Type, by its extension.
+fn kind(rel: &Path) -> &'static str {
+    match rel.extension().and_then(|e| e.to_str()).unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript",
+        "wasm" => "application/wasm",
+        "json" => "application/json",
+        "css" => "text/css",
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "mp3" => "audio/mpeg",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "ys" | "yaml" | "yml" | "txt" | "md" | "csv" | "yarn" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+/// One whole answer, with the headers the pages want (web/serve.py's).
+fn send(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) {
+    let head = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
+         Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body)).and_then(|()| stream.flush());
+}

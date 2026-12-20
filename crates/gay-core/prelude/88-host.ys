@@ -66,6 +66,20 @@ defn host-scene-edit(id edit): hash-map("game" "scene-edit" "id" id "edit" edit)
 
 defn host-close(id): hash-map("game" "close" "id" id)
 
+# Wait for a game on another machine to link as `id` (`gay run <game>
+# --remote URL`, or a browser on the network): the debugger, profiler, state,
+# Console and log work on it, and host-play, host-pause and host-step reach
+# it. `dir` is the game's folder here (or nil); opts: "port" (default 7781,
+# 0 for any free one) and "web" true (a browser can play the game in `dir`,
+# linked). See docs/prelude/host.md, "Games on another device".
+defn host-listen(id dir=nil opts={}):
+  merge: opts hash-map("game" "listen" "id" id "dir" dir)
+
+# How a listening game is reached: {"port" "token" "urls" [...] "linked"
+# bool "from" ip "refused" why}, and with "web" the page's "play" address
+# and its "qr" code (one string per row, # dark). nil for other games.
+defn host-remote-of(in id): get(host-status(in id) "remote")
+
 # Messages between the hosting game and the game it hosts (any value): a
 # shared state, an item picked up, "take me to world B". host-send gives
 # `msg` to the hosted game's next update, as its from-host(in) list (a

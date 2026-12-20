@@ -1446,7 +1446,7 @@ export class Game {
   toPage(msg) { (this.pageInbox ??= []).push(msg); }
 
   effect(fx) {
-    if ('log' in fx) this.log(typeof fx.log === 'string' ? fx.log : JSON.stringify(fx.log));
+    if ('log' in fx) { const t = typeof fx.log === 'string' ? fx.log : JSON.stringify(fx.log); this.log(t); this.onLogEffect?.(t); /* web/remote.js */ }
     if ('cmd-reply' in fx && this.cmdSent) {
       this.cmdSent = false;
       this.cmds.shift()?.resolve(fx['cmd-reply']);
@@ -3063,7 +3063,7 @@ export class Game {
         }
         if (steps === MAX_CATCH_UP) acc = 0;   // falling behind: drop time rather than spiral
         if (steps) this.render();
-      } else if (rate === 0 && (this.pollPads(), this.wakes() || lobbyMoved || (this.cmds.length && !this.cmdSent) || this.pageInbox?.length || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()) || this.againDue(now) || this.timerDue(now))) {
+      } else if (rate === 0 && !this.paused && (this.pollPads(), this.wakes() || lobbyMoved || (this.cmds.length && !this.cmdSent) || this.pageInbox?.length || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()) || this.againDue(now) || this.timerDue(now))) {
         // update-again (at most about 60 a second in a row) and wake-in say why in input.woke.
         const again = this.againDue(now), timer = this.timerDue(now);
         this.woke = again ? 'again' : timer ? 'timer' : null;

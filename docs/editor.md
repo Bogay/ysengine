@@ -1019,6 +1019,28 @@ The Profile tab has four views:
   state's largest parts ([memory](performance.md#what-takes-the-memory)). In the
   browser the heap is the whole page's.
 
+### The game on another machine
+
+To debug the game on a Steam Deck, a second PC or a phone, press **Remote** (the wifi
+button at the right of the toolbar). The editor stops running the game itself and waits for
+it on the local network (port 7781), and the view says how to link it:
+
+- On a PC or a Steam Deck with GAY Engine, run the command it shows:
+  `gay run <game> --remote ws://PC:7781/?token=...` (see
+  [commands](commands.md#remote-debugging)).
+- On a phone, scan the QR code: it opens the game's browser build, served by the editor
+  from the folder you edit as `gay bundle --web` makes it, and the page links back by itself.
+  It draws with WebGL2 there (WebGPU wants https), and the editor needs the browser's wasm
+  packages (`scripts/build-web.sh`, or this release's, downloaded the first time).
+
+Once the game links, the editor is in play mode on it: **Pause**/**Resume** and **>** (one
+tick) reach it, and the Code tool's Debug and Profile tabs, the Console, the Log and the live
+inspector work as for the game here. Scene edits go to it as they would to the game playing
+here. Its picture, sound and input stay on its machine, and the timeline, scrubbing and
+Movie are off. **Stop** goes back to the scene and runs the game here again. The address has a
+token that changes each time you press Remote; only machines on the local network with it can
+link, one at a time.
+
 ## Input
 
 Pick **input** in the toolbar to edit the game's input actions file,

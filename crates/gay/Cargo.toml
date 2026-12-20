@@ -17,6 +17,8 @@ anyhow = "1"
 base64 = "0.22"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
 sha2 = "0.10"
+# The QR code a phone scans to play a game linked to the editor (src/remote/qr.rs).
+qrcodegen = { version = "1.8", optional = true }
 # Random signing keys for `gay token keygen`.
 getrandom = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "gif", "jpeg"] }
@@ -96,7 +98,7 @@ dialogs = ["gay-desktop/dialogs"]
 keychain = ["gay-desktop/keychain"]
 notify = ["gay-desktop/notify", "gay-core/notify"]
 # Remote debugging (#906, src/remote/): `gay run --remote URL` and the
-# editor's listen effect. Nothing new to build: tungstenite is here already.
-remote = []
+# editor's listen effect, with the QR code of its page for phones.
+remote = ["dep:qrcodegen"]
 # `echo`, a source for tests (#490, gay_plugin::source::echo): echo, fail, count.
 echo-source = ["gay-ys-host/echo"]

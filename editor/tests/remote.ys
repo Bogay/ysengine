@@ -1,0 +1,26 @@
+!ys-0
+# The game on another machine (36-remote.ys): Remote listens for it, the view
+# says how to link it while it waits, and Stop runs the game here again.
+
+rm-listed =:: {fs: {root: {entries: [{name: main.ys, dir: false}]}, scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+rm-s =: test-step(test-step(test-init(1) rm-listed) {"fs" {"open" {"data" {"entities" []}}}})
+defn rm-texts(s): clojure::string/join(" | " keep(\(get(_ "text")) ui-view(s.ui)))
+defn rm-qr-squares(s): count(filter(\((get(_ "color") == "#000000") && (get-in(_ ["rect" 2]) == 4)) ui-view(s.ui)))
+
+rm-on =: ed-remote(rm-s)
+rm-waiting =:: {"games": {"game": {"status": "waiting", "remote": {"port": 7781, "token": "abc", "urls": ["ws://192.168.1.20:7781/?token=abc", "ws://127.0.0.1:7781/?token=abc"], "play": "http://192.168.1.20:7781/abc/?remote=x", "qr": ["#.#", ".#.", "#.#"], "linked": false}}}}
+rm-wait =: test-update(rm-on.0 merge(rm-waiting {"dt" 0.016}))
+rm-linked =:: {"games": {"game": {"status": "playing", "tick": 5, "config": {}, "remote": {"port": 7781, "token": "abc", "urls": [], "linked": true, "from": "192.168.1.30"}}}}
+rm-link =: test-update(rm-wait.0 merge(rm-linked {"dt" 0.016}))
+rm-off =: ed-remote-stop(rm-link.0)
+
+=>: check(
+  expect("Remote listens with the game's folder and its page" first(rm-on.1) {"game" "listen" "id" "game" "dir" "." "web" true})
+  expect("in play mode on it" [rm-on.0.mode get(rm-on.0 "remote")] ["play" true])
+  expect("the command for a PC" clojure::string/includes?(rm-texts(rm-wait.0) "gay run <game> --remote ws://192.168.1.20:7781/?token=abc") true)
+  expect("the QR code's dark squares" rm-qr-squares(rm-wait.0) 5)
+  expect("the toolbar says it waits" clojure::string/includes?(rm-texts(rm-wait.0) "remote - waiting for the game") true)
+  expect("linked - no panel" clojure::string/includes?(rm-texts(rm-link.0) "Waiting for the game") false)
+  expect("and where it is" clojure::string/includes?(rm-texts(rm-link.0) "remote - linked to 192.168.1.30 - tick 5") true)
+  expect("Stop opens the game here again" first(rm-off.1) {"game" "open" "id" "game" "dir" "."})
+  expect("and edits" [rm-off.0.mode get(rm-off.0 "remote")] ["edit" nil]))

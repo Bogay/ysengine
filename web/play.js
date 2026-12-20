@@ -183,6 +183,13 @@ try {
     if (game.net.rollback) setInterval(() => { if (!game.error && game.rollbackText()) say(`${online} · ${game.rollbackText()}`); }, 500);
   }
   else say(lobby ? `lobby at ${game.lobby.shownRelay()}: click the game if keys do nothing` : 'click the game if keys do nothing');
+  // ?remote=ws://PC:7781/?token=T links the game to an editor on another
+  // machine for debugging (web/remote.js, docs/commands.md "Remote debugging").
+  const remote = params.get('remote');
+  if (remote && !relay) {
+    const { RemoteLink } = await import('./remote.js');
+    new RemoteLink(game, remote, { say: (t) => { console.log(`[remote] ${t}`); say(t); } }).start();
+  }
   game.run().catch((e) => {
     say(String(e?.message ?? e), true);
     showCrash('Something went wrong inside the engine, so the game stopped.', errorText(e));

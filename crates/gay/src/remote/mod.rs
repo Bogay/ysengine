@@ -42,6 +42,10 @@ mod link;
 #[cfg(feature = "remote")]
 mod listen;
 #[cfg(feature = "remote")]
+mod qr;
+#[cfg(feature = "remote")]
+mod web;
+#[cfg(feature = "remote")]
 mod wire;
 #[cfg(feature = "remote")]
 pub(crate) use self::{link::Remote, listen::Listener};

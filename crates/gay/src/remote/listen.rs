@@ -2,12 +2,14 @@
 //! device (src/remote/mod.rs) and hands each link it takes to its hosts
 //! (src/host.rs), as a hosted game's process would be.
 
-use super::wire;
+use super::{web::Web, wire};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
+use std::io::{Cursor, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tungstenite::handshake::server::{ErrorResponse, Request, Response};
@@ -25,6 +27,8 @@ struct Shared {
     from: Mutex<Option<SocketAddr>>,
     refused: Mutex<Option<String>>,
     stop: AtomicBool,
+    /// The game's browser build, for a phone (`web`).
+    web: Option<Web>,
 }
 
 /// Listening for a remote game. Dropping it stops listening (the port is
@@ -39,14 +43,15 @@ pub(crate) struct Listener {
 
 impl Listener {
     /// Listen on `port` (0: any free port) on every network the machine is
-    /// on, with a new token.
-    pub(crate) fn start(port: u16) -> Result<Listener> {
+    /// on, with a new token. With `web`, the game in that folder: a browser
+    /// on the network can play it, linked (src/remote/web.rs).
+    pub(crate) fn start(port: u16, web: Option<PathBuf>) -> Result<Listener> {
         let socket = TcpListener::bind(("0.0.0.0", port)).with_context(|| format!("game listen: port {port}"))?;
         socket.set_nonblocking(true)?;
         let port = socket.local_addr()?.port();
         let token = wire::token();
         let (to_hosts, links) = mpsc::channel();
-        let shared = Arc::new(Shared::default());
+        let shared = Arc::new(Shared { web: web.map(Web::new), ..Default::default() });
         let (sh, tok) = (shared.clone(), token.clone());
         let thread = std::thread::Builder::new().name("remote-listen".into()).spawn(move || {
             while !sh.stop.load(Ordering::Relaxed) {
@@ -79,6 +84,12 @@ impl Listener {
         let mut urls: Vec<String> = lan_ip().into_iter().map(|ip| self.url(&ip.to_string())).collect();
         urls.push(self.url("127.0.0.1"));
         let mut s = json!({"port": self.port, "token": self.token, "urls": urls, "linked": self.shared.linked.load(Ordering::Relaxed)});
+        if self.shared.web.is_some() {
+            let host = lan_ip().map_or_else(|| "127.0.0.1".to_string(), |ip| ip.to_string());
+            let play = format!("http://{host}:{}/{}/?remote={}", self.port, self.token, encode(&self.url(&host)));
+            s["qr"] = json!(super::qr::rows(&play));
+            s["play"] = json!(play);
+        }
         if let Some(a) = *self.shared.from.lock().unwrap_or_else(|e| e.into_inner()) {
             s["from"] = json!(a.ip().to_string());
         }
@@ -103,15 +114,81 @@ impl Drop for Listener {
     }
 }
 
-/// Take a game's link and pump it until it ends, or say why not.
-fn link(stream: TcpStream, peer: SocketAddr, token: &str, sh: &Shared, to_hosts: &Sender<Link>) {
-    let ws = match accept(stream, peer, token, sh) {
-        Ok(ws) => ws,
-        Err(why) => {
-            eprintln!("[remote] turned away {}: {why}", peer.ip());
-            *sh.refused.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("{}: {why}", peer.ip()));
-            return;
+/// A connection's first bytes (its request's head), then the connection:
+/// what tungstenite reads when the request is a WebSocket's.
+pub(super) struct Replay {
+    head: Cursor<Vec<u8>>,
+    pub(super) stream: TcpStream,
+}
+
+impl Read for Replay {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self.head.read(buf)? {
+            0 => self.stream.read(buf),
+            n => Ok(n),
         }
+    }
+}
+
+impl Write for Replay {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.stream.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.stream.flush()
+    }
+}
+
+/// The most bytes of a request's head.
+const MAX_HEAD: usize = 16 << 10;
+
+/// Read a request's head (up to its blank line).
+fn head(stream: &mut TcpStream) -> Result<Vec<u8>, String> {
+    let mut head = Vec::new();
+    let mut buf = [0u8; 1024];
+    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+        if head.len() > MAX_HEAD {
+            return Err("a request head too long".into());
+        }
+        match stream.read(&mut buf) {
+            Ok(0) => return Err("it closed before asking anything".into()),
+            Ok(n) => head.extend_from_slice(&buf[..n]),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Ok(head)
+}
+
+/// Answer a connection: a page's GET (src/remote/web.rs) or a game's link.
+fn link(mut stream: TcpStream, peer: SocketAddr, token: &str, sh: &Shared, to_hosts: &Sender<Link>) {
+    let refuse = |why: String| {
+        eprintln!("[remote] turned away {}: {why}", peer.ip());
+        *sh.refused.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("{}: {why}", peer.ip()));
+    };
+    if !wire::lan(peer.ip()) {
+        return refuse("not on the local network".into());
+    }
+    // A device that connects and says nothing gives up its thread.
+    if let Err(e) = stream.set_nonblocking(false).and_then(|()| stream.set_read_timeout(Some(Duration::from_secs(5)))) {
+        return refuse(e.to_string());
+    }
+    // A browser may open a connection and close it unused: no news.
+    let Ok(head) = head(&mut stream) else { return };
+    let text = String::from_utf8_lossy(&head);
+    let upgrade = text.lines().any(|l| l.to_ascii_lowercase().starts_with("upgrade:") && l.to_ascii_lowercase().contains("websocket"));
+    if !upgrade {
+        let target = text.lines().next().and_then(|l| l.strip_prefix("GET ")).and_then(|l| l.split(' ').next());
+        match (&sh.web, target) {
+            (Some(web), Some(t)) => web.answer(&mut stream, t, token),
+            _ => {
+                let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        }
+        return;
+    }
+    let ws = match accept(Replay { head: Cursor::new(head), stream }, token, sh) {
+        Ok(ws) => ws,
+        Err(why) => return refuse(why),
     };
     *sh.from.lock().unwrap_or_else(|e| e.into_inner()) = Some(peer);
     let (requests, outgoing) = mpsc::channel::<String>();
@@ -123,17 +200,11 @@ fn link(stream: TcpStream, peer: SocketAddr, token: &str, sh: &Shared, to_hosts:
     sh.linked.store(false, Ordering::Relaxed);
 }
 
-/// Take a game's link: from the local network, with the token, while no
-/// other game is linked (`linked` is set when it is taken). The WebSocket
-/// comes back with its read timeout set for `wire::pump`.
+/// Take a game's link: with the token, while no other game is linked
+/// (`linked` is set when it is taken). The WebSocket comes back with its
+/// read timeout set for `wire::pump`.
 #[allow(clippy::result_large_err)] // the error is tungstenite's callback type
-fn accept(stream: TcpStream, peer: SocketAddr, token: &str, sh: &Shared) -> Result<tungstenite::WebSocket<TcpStream>, String> {
-    if !wire::lan(peer.ip()) {
-        return Err("not on the local network".into());
-    }
-    stream.set_nonblocking(false).map_err(|e| e.to_string())?;
-    // A device that connects and says nothing gives up its thread.
-    stream.set_read_timeout(Some(Duration::from_secs(5))).map_err(|e| e.to_string())?;
+fn accept(stream: Replay, token: &str, sh: &Shared) -> Result<tungstenite::WebSocket<Replay>, String> {
     let why = std::cell::Cell::new(None);
     let took = std::cell::Cell::new(false);
     let check = |req: &Request, res: Response| -> Result<Response, ErrorResponse> {
@@ -154,11 +225,16 @@ fn accept(stream: TcpStream, peer: SocketAddr, token: &str, sh: &Shared) -> Resu
         Ok(res)
     };
     let taken = tungstenite::accept_hdr(stream, check).map_err(|e| why.get().map_or_else(|| format!("no WebSocket handshake ({e})"), str::to_string));
-    let ws = taken.and_then(|ws| ws.get_ref().set_read_timeout(Some(wire::TICK)).map(|()| ws).map_err(|e| e.to_string()));
+    let ws = taken.and_then(|ws| ws.get_ref().stream.set_read_timeout(Some(wire::TICK)).map(|()| ws).map_err(|e| e.to_string()));
     if ws.is_err() && took.get() {
         sh.linked.store(false, Ordering::Relaxed);
     }
     ws
+}
+
+/// `text` for a query's value: what is not a letter, digit or `-._~` as %XX.
+fn encode(text: &str) -> String {
+    text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 /// This machine's address on its local network (the one it would reach the

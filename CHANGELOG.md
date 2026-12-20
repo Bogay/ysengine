@@ -9,6 +9,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Remote debugging in the editor and the browser (#906).** The editor's new **Remote** button
+  waits for the game on another machine and shows how to link it: the `gay run --remote` command
+  for a PC or a Steam Deck, and a QR code for a phone, whose page is the game's browser build
+  served by the editor on the same port. Once linked, Pause, step, the Debug and Profile tabs,
+  the Console, the Log, the live inspector and scene edits work on it; Stop runs the game here
+  again. `web/play.html?remote=ws://...` links a browser game (web/remote.js), and
+  `host-listen` and `host-remote-of` are in the host prelude (docs/editor.md, "The game on
+  another machine"). A paused turn-based game in the browser no longer updates on input.
 - **Remote debugging, desktop (#906).** A game can debug a game running on another machine on the
   same network: it listens with `{"game" "listen" "id" id}` and `input.games.<id>.remote` gives an
   address with a token made when it starts listening; the other machine runs `gay run <game> --remote ws://PC:7781/?token=...`.

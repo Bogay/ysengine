@@ -67,6 +67,8 @@ and shows an address with a token it made when it started listening (listening a
 gay run examples/games/pong --remote ws://192.168.1.20:7781/?token=abcd2345efgh
 ```
 
+In a browser, `?remote=` on the page does the same (the editor serves the game's browser build
+for a phone on the same port, with a QR code: [the editor](editor.md#the-game-on-another-machine)).
 The game starts at once and dials the PC, again every few seconds while it can't. Once linked,
 the PC can pause it, step it, read and set its state, use the Console, the debugger and the
 profiler, and see its `log` lines; the game draws, hears and takes input on its own machine.
@@ -124,6 +126,10 @@ in one, which every page needs) and the physics (name one, as in `scripts/build-
 engine`, to build only that), installing
 the wasm32 target and the matching `wasm-bindgen-cli` when they are missing. The
 first run takes a few minutes; later runs only rebuild what changed.
+
+`web/play.html?remote=ws://PC:7781/?token=...#game` (or a bundle's `index.html` with
+`?remote=`) links the game to an editor for [remote debugging](#remote-debugging), as `gay
+run --remote` does; the editor serves such a page itself for phones.
 
 Open the pages through `serve.py` or another web server, not as `file://`. See
 [web/README.md](../web/README.md) for the studio and how the pages work.

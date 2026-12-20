@@ -165,3 +165,34 @@ fn a_linked_game_answers_the_editors_tools() {
     assert_ne!(again["remote"]["token"], s["remote"]["token"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// With `web`, the listener also answers a browser on its port: the page's
+/// address (and its QR code) is in the status, and only the token's folder
+/// is served.
+#[test]
+fn a_listener_serves_the_page_under_its_token() {
+    use std::io::{Read, Write};
+    let (_game, dir) = counter("web");
+    let mut hosts = Hosts::new(1);
+    hosts.root = dir.parent().unwrap().to_path_buf();
+    let name = dir.file_name().unwrap().to_str().unwrap();
+    hosts.effect(&json!({"game": "listen", "id": "r", "port": 0, "web": true}));
+    assert!(hosts.status()["r"]["error"].as_str().unwrap().contains("web wants the game's dir"));
+    hosts.effect(&json!({"game": "listen", "id": "r", "port": 0, "dir": name, "web": true}));
+    let s = hosts.status()["r"].clone();
+    let (port, token) = (s["remote"]["port"].as_u64().unwrap(), s["remote"]["token"].as_str().unwrap().to_string());
+    let play = s["remote"]["play"].as_str().unwrap();
+    assert!(play.contains(&format!(":{port}/{token}/?remote=ws%3A%2F%2F")), "{play}");
+    let qr = s["remote"]["qr"].as_array().unwrap();
+    assert!(qr.len() >= 21 && qr.iter().all(|r| r.as_str().unwrap().len() == qr.len()), "a square QR code");
+    let get = |path: &str| {
+        let mut c = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
+        write!(c, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        let mut out = String::new();
+        c.read_to_string(&mut out).unwrap();
+        out.lines().next().unwrap_or("").to_string()
+    };
+    assert_eq!(get("/nope/index.html"), "HTTP/1.1 403 Forbidden");
+    assert_eq!(get(&format!("/{token}/../main.ys")), "HTTP/1.1 404 Not Found");
+    let _ = std::fs::remove_dir_all(&dir);
+}

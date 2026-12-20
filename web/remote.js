@@ -1,0 +1,170 @@
+// Remote debugging in the browser (#906): play.html?remote=ws://PC:7781/?token=T#game
+// links the game to an editor on another machine, as `gay run --remote` does on
+// the desktop. crates/gay/src/remote/mod.rs has the protocol: the editor sends
+// requests, one JSON object a message, and the game answers each with one
+// reply, in order; it ticks, draws and takes input here.
+
+import { mergeSceneEdit } from './engine.js';
+
+/** How long to wait before dialling again (crates/gay/src/remote/link.rs AGAIN). */
+const AGAIN_MS = 3000;
+/** A link that brought nothing for this long has ended (wire.rs SILENT): the
+ *  editor asks how the game is every 100 ms and pings every 2 s. */
+const SILENT_MS = 8000;
+/** The most updates one step request runs, and log lines kept between requests. */
+const MAX_STEP = 600;
+const MAX_LOGS = 1000;
+
+export class RemoteLink {
+  /** `game`: the page's Game (web/engine.js); `say(text)` shows how the link is. */
+  constructor(game, url, { say = () => {}, WebSocketImpl = globalThis.WebSocket } = {}) {
+    if (!/^ws:\/\/[^/?#]+/.test(url)) throw new Error(`?remote wants the address the editor shows (ws://PC:PORT/?token=...), not ${url}`);
+    this.game = game;
+    this.url = url;
+    this.shown = url.slice(5).split(/[/?#]/)[0];
+    this.say = say;
+    this.WS = WebSocketImpl;
+    this.ws = null;
+    this.held = false;
+    this.logs = [];
+    this.queue = Promise.resolve();
+    this.heard = 0;
+    // The game's log effects, for the editor while linked.
+    game.onLogEffect = (text) => {
+      if (!this.ws) return;
+      this.logs.push({ tick: game.tick, text });
+      if (this.logs.length > MAX_LOGS) this.logs.splice(0, this.logs.length - MAX_LOGS);
+    };
+  }
+
+  /** Dial, and again every AGAIN_MS while it can't or after the link ends. */
+  start() {
+    let ws;
+    try {
+      ws = new this.WS(this.url);
+    } catch (e) {
+      this.say(`remote: can't link to ${this.shown}: ${e.message}`);
+      this.again = setTimeout(() => this.start(), AGAIN_MS);
+      return;
+    }
+    let linked = false;
+    ws.onopen = () => {
+      linked = true;
+      this.ws = ws;
+      this.heard = Date.now();
+      this.say(`linked to the editor at ${this.shown}`);
+      this.watch = setInterval(() => { if (Date.now() - this.heard > SILENT_MS) ws.close(); }, 1000);
+    };
+    ws.onmessage = (m) => {
+      this.heard = Date.now();
+      let req;
+      try {
+        req = JSON.parse(String(m.data));
+      } catch (e) {
+        this.send(ws, { problem: `bad request: ${e.message}` });
+        return;
+      }
+      // One at a time, in order, so each reply follows its request.
+      this.queue = this.queue.then(() => this.handle(ws, req)).catch((e) => this.send(ws, { problem: String(e?.message ?? e) }));
+    };
+    ws.onclose = () => {
+      clearInterval(this.watch);
+      if (this.ws === ws) this.unlinked();
+      this.say(linked ? `the link to ${this.shown} ended; dialling again` : `can't link to ${this.shown}; trying again every ${AGAIN_MS / 1000} s`);
+      this.again = setTimeout(() => this.start(), AGAIN_MS);
+    };
+  }
+
+  /** The link ended: nobody holds the game now. */
+  unlinked() {
+    this.ws = null;
+    this.logs = [];
+    if (this.held) this.game.paused = false;
+    this.held = false;
+  }
+
+  send(ws, reply) {
+    // A reply for a link that ended goes nowhere.
+    if (ws === this.ws && ws.readyState === 1) ws.send(JSON.stringify(reply));
+  }
+
+  async handle(ws, req) {
+    const extra = await this.answer(req);
+    if (extra) this.send(ws, await this.reply(extra));
+  }
+
+  /** Answer one request: the reply's own fields, or null for none (close). */
+  async answer(req) {
+    const g = this.game;
+    const out = {};
+    switch (req.op) {
+      case 'poll': break;
+      case 'pause': this.held = true; g.paused = true; break;
+      case 'play': this.held = false; g.paused = false; break;
+      case 'close': if (this.held) g.paused = false; this.held = false; return null;
+      case 'step': {
+        this.held = true;
+        g.paused = true;
+        const n = Math.min(MAX_STEP, Math.max(0, Math.trunc(req.ticks ?? 1)));
+        const rate = g.config?.['tick-rate'] ?? 60;
+        for (let i = 0; i < n && !g.error; i++) await g.exclusive(() => g.update(rate ? 1 / rate : 0));
+        g.render?.();
+        break;
+      }
+      case 'scene-edit': g.sceneEditPending = mergeSceneEdit(g.sceneEditPending, req.edit ?? null); break;
+      case 'state':
+        out.state = await (req.paths && typeof req.paths === 'object' ? g.getStatePaths(req.paths) : g.getState());
+        break;
+      case 'set-state':
+        await g.exclusive(() => g.step('engine-set-state', [req.state ?? null], 'view'));
+        break;
+      case 'eval': {
+        // The Console (crates/gay/src/host/ops.rs): YS with S bound to the state.
+        const n = req.n ?? null;
+        const bind = g.hasState ? 'S =: engine-get-state()\n' : '';
+        const code = req.set ? `=>: engine-set-state(${req.code})` : String(req.code ?? '');
+        const r = await g.ys.eval(`!ys-0\n${bind}${code}\n`);
+        if (r.error) out.eval = { n, error: r.error };
+        else if (req.set) { g.take(r, 'view'); out.eval = { n, value: null }; }
+        else out.eval = { n, value: r.data ?? null };
+        break;
+      }
+      case 'debug': {
+        const { op: _op, ...rest } = req;
+        const r = await g.debugRequest(rest);
+        if (r.state?.problem) out.problem = r.state.problem;
+        if (r.value) out['debug-value'] = r.value;
+        break;
+      }
+      case 'profile': {
+        const { op: _op, ...rest } = req;
+        const r = await g.profileRequest(rest);
+        if (r.problem) out.problem = r.problem;
+        if (r.rows) out.profile = r.rows;
+        if (r.frames && rest.take) out.frames = r.frames;
+        if (r.memory) out.memory = r.memory;
+        if (r.report) out['profile-report'] = r.report;
+        break;
+      }
+      default:
+        out.problem = `a remote game does not answer ${JSON.stringify(req.op ?? '')}`;
+    }
+    return out;
+  }
+
+  /** A reply: `extra` and the game as it is (crates/gay/src/remote/serve.rs). */
+  async reply(extra) {
+    const g = this.game;
+    const r = { ...extra };
+    if (this.logs.length) { r.logs = this.logs; this.logs = []; }
+    const debugPaused = !!g.ys?.debugPaused?.();
+    Object.assign(r, {
+      tick: g.tick, rate: g.config?.['tick-rate'] ?? 60, config: g.config ?? {}, title: g.config?.title ?? '',
+      playing: !g.paused && !debugPaused,
+    });
+    if (g.error) r.error = g.error;
+    const d = g.ys?.debugState ? (await g.ys.debugState()).data : null;
+    if (d?.on) r.debug = d;
+    return r;
+  }
+}

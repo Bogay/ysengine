@@ -36,7 +36,7 @@ impl Remote {
 pub(crate) enum Listener {}
 
 impl Listener {
-    pub(crate) fn start(_port: u16) -> Result<Listener> {
+    pub(crate) fn start(_port: u16, _web: Option<std::path::PathBuf>) -> Result<Listener> {
         bail!("game listen: {OFF}")
     }
     pub(crate) fn take(&mut self) -> Option<(Sender<String>, Receiver<Option<String>>)> {
