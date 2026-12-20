@@ -190,34 +190,40 @@ impl Ease {
     }
 }
 
+/// A colour string: a name or `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`. Gives sRGB
+/// `[r g b a]` in 0..1, or None for anything else (non-ASCII text included).
+pub fn color_str(s: &str) -> Option<[f64; 4]> {
+    let named = match s {
+        "white" => Some([1.0, 1.0, 1.0, 1.0]),
+        "black" => Some([0.0, 0.0, 0.0, 1.0]),
+        "red" => Some([0.9, 0.2, 0.2, 1.0]),
+        "green" => Some([0.2, 0.8, 0.3, 1.0]),
+        "blue" => Some([0.25, 0.45, 0.95, 1.0]),
+        "yellow" => Some([0.95, 0.85, 0.2, 1.0]),
+        "gray" | "grey" => Some([0.5, 0.5, 0.5, 1.0]),
+        "transparent" => Some([0.0; 4]),
+        _ => None,
+    };
+    if named.is_some() {
+        return named;
+    }
+    let h = s.strip_prefix('#')?;
+    let digit = |c: u8| (c as char).to_digit(16).map(|d| d as f64);
+    let b = h.as_bytes();
+    let c: Vec<f64> = match b.len() {
+        3 | 4 => b.iter().map(|&c| digit(c).map(|d| d * 17.0 / 255.0)).collect::<Option<_>>()?,
+        6 | 8 => b.chunks(2).map(|p| Some((digit(p[0])? * 16.0 + digit(p[1])?) / 255.0)).collect::<Option<_>>()?,
+        _ => return None,
+    };
+    Some([c[0], c[1], c[2], *c.get(3).unwrap_or(&1.0)])
+}
+
 /// A colour as the engine writes it (crates/gay-core/prelude/50-color.ys): `#rgb`,
 /// `#rgba`, `#rrggbb`, `#rrggbbaa`, a name, or `[r g b a]` in 0..1. Gives
 /// sRGB `[r g b a]` in 0..1.
 pub fn color(v: &serde_json::Value) -> Option<[f64; 4]> {
     if let Some(s) = v.as_str() {
-        let named = match s {
-            "white" => Some([1.0, 1.0, 1.0, 1.0]),
-            "black" => Some([0.0, 0.0, 0.0, 1.0]),
-            "red" => Some([0.9, 0.2, 0.2, 1.0]),
-            "green" => Some([0.2, 0.8, 0.3, 1.0]),
-            "blue" => Some([0.25, 0.45, 0.95, 1.0]),
-            "yellow" => Some([0.95, 0.85, 0.2, 1.0]),
-            "gray" | "grey" => Some([0.5, 0.5, 0.5, 1.0]),
-            "transparent" => Some([0.0; 4]),
-            _ => None,
-        };
-        if named.is_some() {
-            return named;
-        }
-        let h = s.strip_prefix('#')?;
-        let digit = |c: u8| (c as char).to_digit(16).map(|d| d as f64);
-        let b = h.as_bytes();
-        let c: Vec<f64> = match b.len() {
-            3 | 4 => b.iter().map(|&c| digit(c).map(|d| d * 17.0 / 255.0)).collect::<Option<_>>()?,
-            6 | 8 => b.chunks(2).map(|p| Some((digit(p[0])? * 16.0 + digit(p[1])?) / 255.0)).collect::<Option<_>>()?,
-            _ => return None,
-        };
-        return Some([c[0], c[1], c[2], *c.get(3).unwrap_or(&1.0)]);
+        return color_str(s);
     }
     let a = v.as_array()?;
     if a.len() < 3 || a.len() > 4 {
@@ -231,6 +237,16 @@ pub fn color(v: &serde_json::Value) -> Option<[f64; 4]> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn color_str_parses_and_rejects() {
+        assert_eq!(color_str("white"), Some([1.0; 4]));
+        assert_eq!(color_str("#fff"), Some([1.0; 4]));
+        assert_eq!(color_str("#00000080").map(|c| c[3] > 0.49 && c[3] < 0.51), Some(true));
+        for bad in ["#a\u{e9}123", "#\u{e9}\u{e9}\u{e9}", "#12345\u{e9}", "#", "#xyz", "\u{1f600}", "#\u{1f600}", "nope"] {
+            assert_eq!(color_str(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn hashes_are_fixed() {

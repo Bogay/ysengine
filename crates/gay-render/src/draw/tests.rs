@@ -41,6 +41,21 @@ fn colors() {
     assert!(parse_color(&json!("#808080")).unwrap()[0] < 0.25);
 }
 
+#[test]
+fn malformed_color_strings_are_not_colors_and_do_not_panic() {
+    let bad = ["#a\u{e9}123", "#\u{e9}\u{e9}\u{e9}", "#12345\u{e9}", "#", "#xyz", "\u{1f600}", "#\u{1f600}\u{1f600}"];
+    for c in bad {
+        assert_eq!(parse_srgb(&json!(c)), None, "{c}");
+        assert_eq!(parse_color(&json!(c)), None, "{c}");
+        let mut t = NoTex;
+        let mut b = Builder::new(&mut t);
+        // A bad colour on a shape draws it white, as before.
+        b.command(&json!({"rect": [0, 0, 1, 1], "color": c})).unwrap();
+        assert!(b.batches[0].verts.iter().all(|v| v.color == [1.0; 4]), "{c}");
+        assert!(b.command(&json!({"circles": [0, 0, 1], "colors": [c]})).unwrap_err().contains("bad color"), "{c}");
+    }
+}
+
 pub(super) struct NoTex;
 impl Textures for NoTex {
     fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {

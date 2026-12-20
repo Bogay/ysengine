@@ -15,6 +15,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   works with `clip`, `blend`, `post` and the group's transform. A group in a lit group, holding 3D of
   its scene, or of one plain `rect` or `circle` fades its colours instead; `into` ignores `alpha`
   (docs/game-api.md, "group").
+- Fix: a colour string with non-ASCII characters (such as `"#aé123"`) no longer crashes the renderer; it is a bad colour like any other.
 - **Breaking (tests): `gay test` runs the physics world.** `test-init` builds it from init's
   `physics` effects, and `test-step` (and `test-update`, `test-run`, `test-idle`, the edit and
   online helpers) step it by the input's `dt` and pass what moved as `input.physics` before
