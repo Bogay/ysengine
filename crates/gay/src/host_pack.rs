@@ -13,7 +13,7 @@
 //! to every game it hosts: a folder inside a game package can't get out of
 //! the sandbox by being hosted.
 
-use crate::sandbox::Allow;
+use gay_core::sandbox::Allow;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -28,7 +28,7 @@ pub struct Opened {
 /// Read an open effect's `"pack"` and `"allow"`, for the hosting game in
 /// `game_dir` (None under `gay edit`).
 pub fn opened(e: &Value, game_dir: Option<&Path>) -> Result<Opened, String> {
-    let host = crate::sandbox::current().filter(|a| !a.all).cloned();
+    let host = gay_core::sandbox::current().filter(|a| !a.all).cloned();
     let Some(pack) = e.get("pack").filter(|p| !p.is_null()) else {
         if e.get("allow").is_some_and(|a| !a.is_null()) {
             return Err("game open: \"allow\" is for a game package (\"pack\" hash)".into());
@@ -41,7 +41,7 @@ pub fn opened(e: &Value, game_dir: Option<&Path>) -> Result<Opened, String> {
     let hash = pack.as_str().filter(|h| h.starts_with("sha256-")).ok_or_else(|| format!("game open: \"pack\" wants a game package's hash (sha256-...), not {pack}"))?;
     let not_ours = || format!("game open: {hash} is not a game package this game loaded: load it with http \"as\" \"pack\" \"game\" true first");
     let dir = crate::runtime_packs::kept_game(hash).ok_or_else(not_ours)?;
-    if !game_dir.is_some_and(|g| crate::packs::uses_dir(g, &dir)) {
+    if !game_dir.is_some_and(|g| gay_core::packs::uses_dir(g, &dir)) {
         return Err(not_ours());
     }
     let allow = Allow::from_effect(e.get("allow")).map_err(|w| format!("game open: {w}"))?;

@@ -217,13 +217,13 @@ pub enum FxClass {
 /// Sort an effect for rollback.
 #[allow(dead_code)] // the rollback wiring (plan R3) uses it
 pub fn fx_class(e: &Value) -> FxClass {
-    if crate::physics::Physics::is_effect(e) || crate::game::tick_rate_effect(e).is_some() || crate::game::is_locale_effect(e) {
+    if crate::physics::Physics::is_effect(e) || gay_core::game::tick_rate_effect(e).is_some() || gay_core::game::is_locale_effect(e) {
         FxClass::State
-    } else if crate::files::is_effect(e) || crate::host::Hosts::is_effect(e) || crate::draw::is_pick(e) || e.get("load").is_some() || e.get("open").is_some()
+    } else if gay_core::files::is_effect(e) || crate::host::Hosts::is_effect(e) || crate::draw::is_pick(e) || e.get("load").is_some() || e.get("open").is_some()
         || e.get("update-again").is_some()
         || e.get("wake-in").is_some()
         || crate::http::is_secret_effect(e)
-        || crate::notify::is_effect(e)
+        || gay_core::notify::is_effect(e)
     {
         FxClass::Offline
     } else if crate::audio::is_one_shot(e) || e.get("rumble").is_some() || e.get("log").is_some() {
@@ -598,7 +598,7 @@ fn join_hello(client: Client, room: &str, players: usize, hello: Value) -> Resul
 /// old one dropped mid-game. `from` is the first tick we still need inputs
 /// for.
 pub fn rejoin_hello(url: &str, game: &str, secret: &str, from: u64, rollback: bool) -> Value {
-    let h = rejoin_message(url, game, secret, from, &crate::ys::runtime_id(), env_login().as_deref());
+    let h = rejoin_message(url, game, secret, from, &gay_core::ys::runtime_id(), env_login().as_deref());
     with_seats(with_packs(with_netcode(h, rollback), packs().as_deref()), seats())
 }
 
@@ -788,7 +788,7 @@ impl Lobby {
     /// `list`; `watch`: rooms to watch too.
     pub fn list_for(&mut self, watch: bool) {
         let lister = self.lister.get_or_insert_with(|| Client::open(&room_url(&self.relay, wire::LOBBY_PATH)));
-        let mut msg = with_packs(list_message(&self.game, &self.relay, &crate::ys::runtime_id(), env_login().as_deref()), packs().as_deref());
+        let mut msg = with_packs(list_message(&self.game, &self.relay, &gay_core::ys::runtime_id(), env_login().as_deref()), packs().as_deref());
         if watch {
             msg["watch"] = json!(true);
         }
@@ -963,7 +963,7 @@ impl Lobby {
 
 /// A `hello` for a room, with the token and login token for the relay at `url`.
 fn hello(room: &str, game: &str, players: usize, delay: u64, url: &str) -> Value {
-    let h = with_packs(hello_message(room, game, players, delay, url, &crate::ys::runtime_id(), env_login().as_deref()), packs().as_deref());
+    let h = with_packs(hello_message(room, game, players, delay, url, &gay_core::ys::runtime_id(), env_login().as_deref()), packs().as_deref());
     with_seats(h, seats())
 }
 
@@ -1432,8 +1432,8 @@ mod tests {
         browser.list();
         settle(&mut browser, "a list", |s| s["rooms"].is_array());
         assert_eq!(browser.snapshot()["rooms"], json!([
-            {"room": locked, "game": game, "players": 3, "seated": 1, "delay": 5, "locked": true, "runtime": crate::ys::runtime_id()},
-            {"room": open, "game": game, "players": 2, "seated": 1, "delay": 3, "locked": false, "runtime": crate::ys::runtime_id()},
+            {"room": locked, "game": game, "players": 3, "seated": 1, "delay": 5, "locked": true, "runtime": gay_core::ys::runtime_id()},
+            {"room": open, "game": game, "players": 2, "seated": 1, "delay": 3, "locked": false, "runtime": gay_core::ys::runtime_id()},
         ]));
         let mut other_game = Lobby::new(&relay, &format!("Other {tag}"));
         other_game.list();

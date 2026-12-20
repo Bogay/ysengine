@@ -64,7 +64,7 @@ fn ys_files(t: &Path) -> Result<Vec<PathBuf>> {
     if !t.join("main.ys").is_file() {
         bail!("{}: not a .ys file or a game folder (no main.ys)", t.display());
     }
-    let mut out: Vec<PathBuf> = crate::files::code_paths(t).into_iter().map(|p| t.join(p)).collect();
+    let mut out: Vec<PathBuf> = gay_core::files::code_paths(t).into_iter().map(|p| t.join(p)).collect();
     let mut tests: Vec<PathBuf> = std::fs::read_dir(t.join("tests"))
         .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "ys")).collect())
         .unwrap_or_default();

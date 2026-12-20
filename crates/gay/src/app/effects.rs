@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use gay_core::sandbox;
 
 /// The logical size an input was made for: its `screen`, when it has one.
 pub(crate) fn input_screen(input: &Value) -> Option<(u32, u32)> {

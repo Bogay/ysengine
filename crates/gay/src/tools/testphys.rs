@@ -160,8 +160,8 @@ pub fn copy(a: &[Ys]) -> R<Ys> {
 
 #[cfg(test)]
 mod tests {
-    use crate::game::Game;
-    use crate::save::Saves;
+    use gay_core::game::Game;
+    use gay_core::save::Saves;
     use crate::testrun::run_file;
     use serde_json::Value;
     use std::path::{Path, PathBuf};

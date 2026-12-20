@@ -14,9 +14,9 @@
 //!
 //! Each cell says its age and how many particles are alive (at quality 1).
 
-use crate::game::Game;
+use gay_core::game::Game;
 use crate::gpu;
-use crate::save::Saves;
+use gay_core::save::Saves;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
 use std::path::Path;
@@ -90,7 +90,7 @@ pub fn run(dir: &Path, name: &str, out: &Path, o: &Opts, seed: Option<u64>, qual
     }
     let (view, _) = sheet(name, &counts, o, seed);
     let instance = gpu::instance();
-    let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, crate::packs::GameAssets::of(dir)))?;
+    let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, gay_core::packs::GameAssets::of(dir)))?;
     gpu.set_particles(&game.particles);
     gpu.vfx_quality = quality.unwrap_or(1.0);
     gpu.linear = game.config.linear;

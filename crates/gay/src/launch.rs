@@ -175,7 +175,7 @@ impl Launches {
     }
 
     fn start(&mut self, game_dir: Option<&Path>, id: &str, e: &Value) -> Result<Window, String> {
-        if crate::sandbox::current().is_some_and(|a| !a.all) {
+        if gay_core::sandbox::current().is_some_and(|a| !a.all) {
             return Err("a sandboxed game can't open games in windows".into());
         }
         let hash = e.get("pack").and_then(Value::as_str).unwrap_or("");
@@ -183,10 +183,10 @@ impl Launches {
             return Err(format!("a game in a window comes from a game package: \"pack\" wants its hash (sha256-...), not {:?}", e.get("pack").unwrap_or(&Value::Null)));
         }
         let dir = crate::runtime_packs::kept_game(hash).ok_or_else(|| format!("{hash} is not a game package kept here: load it with http \"as\" \"pack\" \"game\" true first"))?;
-        if !game_dir.is_some_and(|g| crate::packs::uses_dir(g, &dir)) {
+        if !game_dir.is_some_and(|g| gay_core::packs::uses_dir(g, &dir)) {
             return Err(format!("{hash} is not one of this game's packs: load it with http \"as\" \"pack\" \"game\" true first"));
         }
-        let a = crate::sandbox::Allow::from_effect(e.get("allow"))?;
+        let a = gay_core::sandbox::Allow::from_effect(e.get("allow"))?;
         let who = crate::sandbox_storage::Storage::key_of(&dir);
         if let Some((other, _)) = self.windows.iter().find(|(_, w)| w.running() && w.who == who) {
             let mut w = Window::failed(format!("{id}: it runs already, as {other:?}"));

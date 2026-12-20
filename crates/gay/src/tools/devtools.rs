@@ -456,7 +456,7 @@ impl App {
                     self.dev.overlay = !self.dev.overlay;
                     // The overlay's memory line samples while it shows.
                     let on = self.dev.overlay || self.game.profiling();
-                    crate::memprof::set(&mut self.game.mem, on);
+                    gay_core::memprof::set(&mut self.game.mem, on);
                 }
                 return true;
             }

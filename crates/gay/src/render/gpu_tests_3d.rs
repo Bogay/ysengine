@@ -9,7 +9,7 @@ use crate::gpu::*;
 /// group's own.
 #[test]
 fn post_reads_depth_and_camera() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-post-depth-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader deep(uv color):\n  =>: vec4(clamp((depth(uv) / 10) 0 1) 0 0 1)\n\
@@ -17,7 +17,7 @@ fn post_reads_depth_and_camera() {
                defshader surface(uv color):\n  w =: world-at(uv)\n  =>: vec4(w.z (cam-pos.z / 10) 0 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -58,7 +58,7 @@ fn post_reads_depth_and_camera() {
 /// and make a shader mesh-only; params are per draw.
 #[test]
 fn defshader_on_meshes() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-mesh-shader-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader tint(uv color):\n  =>: vec4(r 0 1 1)\n\
@@ -68,7 +68,7 @@ fn defshader_on_meshes() {
                defshader screen(uv color):\n  =>: vec4(0 step((size.x * 0.25) xy.x) 0 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -131,7 +131,7 @@ fn defshader_on_meshes() {
 /// and skinned (posed) meshes. Unknown names are reported, the rest drawn.
 #[test]
 fn mesh_parts_by_material() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-mesh-parts-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     std::fs::write(dir.join("assets/sq.glb"), gay_render::mesh::rig::two_parts(false)).unwrap();
@@ -139,7 +139,7 @@ fn mesh_parts_by_material() {
     let src = "!ys-0\ndefshader solid(uv color):\n  =>: vec4(r g 0 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -187,7 +187,7 @@ fn mesh_parts_by_material() {
 /// faces left out is an outline around it (an inverted hull).
 #[test]
 fn mesh_cull_and_vertex_inputs() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-mesh-cull-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader side(uv color):\n  =>: vec4((1 - step(0 dot(world-normal view-dir))) step(0 dot(world-normal view-dir)) 0 1)\n\
@@ -196,7 +196,7 @@ fn mesh_cull_and_vertex_inputs() {
                defshader-vertex by-color(p):\n  =>: p + vec3((color.r * dx) (uv.x * 0) 0)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -245,7 +245,7 @@ fn mesh_cull_and_vertex_inputs() {
 /// edges and corners and the background shows through between them.
 #[test]
 fn smooth_normal_outline_has_no_gaps_on_a_cube() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-smooth-normal-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader-vertex per-face(p):\n  =>: p + (world-normal * 0.25)\n\
@@ -254,7 +254,7 @@ fn smooth_normal_outline_has_no_gaps_on_a_cube() {
                defshader smoothed(uv color):\n  =>: vec4(0 1 0 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -301,7 +301,7 @@ fn smooth_normal_outline_has_no_gaps_on_a_cube() {
 /// whose shader reads them casts the sun's shadow, since it lights itself.
 #[test]
 fn mesh_shaders_read_the_sun() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-mesh-sun-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader sun-col(uv color):\n  =>: vec4(sun-color 1)\n\
@@ -310,7 +310,7 @@ fn mesh_shaders_read_the_sun() {
                defshader shade(uv color):\n  =>: vec4(sunlit sunlit sunlit 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -353,7 +353,7 @@ fn mesh_shaders_read_the_sun() {
 /// colours; a 2D shape can't use it; it can't read fragment inputs.
 #[test]
 fn defshader_vertex_part() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-vertex-shader-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader-vertex shift(p):\n  =>: p + vec3(dx 0 0)\n\
@@ -366,7 +366,7 @@ fn defshader_vertex_part() {
                defshader-vertex back(p):\n  off =: param(float 2)\n  =>: p + vec3(get(off 1) 0 0)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -407,7 +407,7 @@ fn defshader_vertex_part() {
 /// of aliasing into black and white.
 #[test]
 fn shader_images_are_mipmapped() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-image-mips-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     let checker = image::RgbaImage::from_fn(128, 128, |x, y| if (x + y) % 2 == 0 { image::Rgba([255, 255, 255, 255]) } else { image::Rgba([0, 0, 0, 255]) });
@@ -415,7 +415,7 @@ fn shader_images_are_mipmapped() {
     let src = "!ys-0\ndefshader fine(uv color):\n  =>: image(\"chk\" uv)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -443,7 +443,7 @@ fn shader_images_are_mipmapped() {
 /// drawn with no opaque mesh behind it reads the camera's far distance.
 #[test]
 fn mesh_shader_reads_opaque_depth() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-mesh-depth-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\n\
@@ -451,7 +451,7 @@ fn mesh_shader_reads_opaque_depth() {
                defshader far(uv color):\n  =>: vec4((depth((xy / size)) / 1000) 0 0 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -488,7 +488,7 @@ fn mesh_shader_reads_opaque_depth() {
 /// mesh is.
 #[test]
 fn fog_and_sky_off_per_draw_or_group() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-fog-off-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();

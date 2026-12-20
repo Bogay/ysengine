@@ -50,7 +50,7 @@ impl Storage {
 
     /// The storage under the player's data folder.
     pub fn for_game(game_dir: &Path) -> Result<Storage> {
-        let base = crate::save::user_dir(BASE).and_then(|d| d.parent().map(Path::to_path_buf)).context("no user data folder (HOME is not set) for the game's saves")?;
+        let base = gay_core::save::user_dir(BASE).and_then(|d| d.parent().map(Path::to_path_buf)).context("no user data folder (HOME is not set) for the game's saves")?;
         Storage::of(game_dir, &base, crate::runtime_packs::is_kept(game_dir))
     }
 }

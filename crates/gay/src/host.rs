@@ -45,9 +45,9 @@
 
 use crate::draw::{self, HostedView, Placement};
 use crate::host_input::{gather, has_edge, routed, without_edges};
-use crate::game::Game;
-use crate::platform::Overlay;
-use crate::save::Saves;
+use gay_core::game::Game;
+use gay_core::platform::Overlay;
+use gay_core::save::Saves;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, VecDeque};
@@ -73,7 +73,7 @@ const MAX_STEPS: usize = 5;
 pub fn serve_child(mut args: impl Iterator<Item = String>) -> Result<()> {
     let usage = "usage: gay host <game-dir> [--seed N] [--mute] [--sandboxed [--allow LIST]]";
     let dir = PathBuf::from(args.next().context(usage)?);
-    let (mut seed, mut mute, mut sandboxed) = (1u64, false, None::<crate::sandbox::Allow>);
+    let (mut seed, mut mute, mut sandboxed) = (1u64, false, None::<gay_core::sandbox::Allow>);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--seed" => seed = args.next().context(usage)?.parse()?,
@@ -85,7 +85,7 @@ pub fn serve_child(mut args: impl Iterator<Item = String>) -> Result<()> {
         }
     }
     if let Some(a) = sandboxed {
-        crate::sandbox::set(a);
+        gay_core::sandbox::set(a);
     }
     die_with_parent();
     let mut out = protocol_out();
@@ -286,7 +286,7 @@ impl Child_ {
         self.movie = Some(status.clone());
         std::thread::spawn(move || {
             let made = (|| -> Result<()> {
-                let files_os = Overlay::new(crate::platform::Native, &dir);
+                let files_os = Overlay::new(gay_core::platform::Native, &dir);
                 if !files.is_null() {
                     files_os.set(&files).map_err(anyhow::Error::msg)?;
                 }
@@ -589,14 +589,14 @@ impl Child_ {
                 if req.get("take").and_then(Value::as_bool) == Some(true) {
                     let p = g.profile_take_all();
                     let rows: Vec<Value> =
-                        p.rows.iter().map(crate::profiler::Row::to_json).collect();
+                        p.rows.iter().map(gay_core::profiler::Row::to_json).collect();
                     extra.insert("profile".into(), Value::Array(rows));
-                    let memory = crate::memprof::section(g);
+                    let memory = gay_core::memprof::section(g);
                     extra.insert("memory".into(), memory.clone());
                     extra.insert("frames".into(), self.frames.report());
                     // The whole report (call tree too) when asked for.
                     if req.get("report").and_then(Value::as_bool) == Some(true) {
-                        let mut r = crate::profiler::report(crate::profiler::ReportBase {
+                        let mut r = gay_core::profiler::report(gay_core::profiler::ReportBase {
                             runtime: g.runtime_version(),
                             profile: &p,
                             gpu: None,
@@ -693,7 +693,7 @@ impl Child_ {
 /// left as in `old` when the request doesn't name it.
 fn overrides(req: &Value, old: &Value) -> Value {
     let mut out = json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}});
-    for kind in crate::scenes::KINDS {
+    for kind in gay_core::scenes::KINDS {
         match req.get(kind) {
             Some(v @ Value::Object(_)) => out[kind] = v.clone(),
             Some(Value::Null) | None => {
@@ -705,11 +705,11 @@ fn overrides(req: &Value, old: &Value) -> Value {
         }
     }
     // input.yaml's data, from an editor's unsaved input actions: kept like a kind.
-    match req.get(crate::scenes::INPUT) {
-        Some(v @ Value::Object(_)) => out[crate::scenes::INPUT] = v.clone(),
+    match req.get(gay_core::scenes::INPUT) {
+        Some(v @ Value::Object(_)) => out[gay_core::scenes::INPUT] = v.clone(),
         Some(Value::Null) | None => {
-            if let Some(v) = old.get(crate::scenes::INPUT).filter(|v| v.is_object()) {
-                out[crate::scenes::INPUT] = v.clone();
+            if let Some(v) = old.get(gay_core::scenes::INPUT).filter(|v| v.is_object()) {
+                out[gay_core::scenes::INPUT] = v.clone();
             }
         }
         Some(_) => {}
@@ -748,7 +748,7 @@ const SLOW_OPEN: Duration = Duration::from_secs(30);
 /// besides the scene kinds: its files in memory, its update time limit, an
 /// editor's unsaved input.yaml (`input`) and the scene it has open (`edit`,
 /// env.edit). `overrides` keeps the last two across restarts.
-const CARRIED: [&str; 4] = ["files", "time-limit", crate::scenes::INPUT, "edit"];
+const CARRIED: [&str; 4] = ["files", "time-limit", gay_core::scenes::INPUT, "edit"];
 
 /// The games a game hosts, by the id its effects gave them.
 pub struct Hosts {
@@ -1359,7 +1359,7 @@ impl Hosts {
                 // way it was, with this restart's scenes. Its kept states
                 // go with the old one.
                 let mut again = h.opened.clone();
-                for k in crate::scenes::KINDS.iter().chain(&CARRIED) {
+                for k in gay_core::scenes::KINDS.iter().chain(&CARRIED) {
                     if let Some(v) = e.get(*k) {
                         again[*k] = v.clone();
                     }
@@ -1372,7 +1372,7 @@ impl Hosts {
             }
             "restart" => {
                 let mut req = json!({"op": "restart"});
-                for k in crate::scenes::KINDS.iter().chain(&CARRIED) {
+                for k in gay_core::scenes::KINDS.iter().chain(&CARRIED) {
                     if let Some(v) = e.get(*k) {
                         req[*k] = v.clone();
                         // The files a restart gives are the ones a stuck
@@ -1464,7 +1464,7 @@ impl Hosts {
             "scene-edit" => {
                 let edit = e.get("edit").cloned().unwrap_or(Value::Null);
                 match &mut h.scene_edit {
-                    Some(old) => crate::scenes::merge_edits(old, edit),
+                    Some(old) => gay_core::scenes::merge_edits(old, edit),
                     None => h.scene_edit = Some(edit),
                 }
             }
@@ -1548,7 +1548,7 @@ impl Hosts {
                     h.proc = Some(p);
                     let mut req = json!({"op": "open", "live": self.live});
                     req["saves"] = saves;
-                    for k in crate::scenes::KINDS.iter().chain(&CARRIED) {
+                    for k in gay_core::scenes::KINDS.iter().chain(&CARRIED) {
                         if let Some(v) = e.get(*k) {
                             req[*k] = v.clone();
                         }
@@ -1658,7 +1658,7 @@ impl Hosts {
         }
         for (id, h) in &self.games {
             if self.mounted.get(id) != Some(&h.dir) {
-                gpu.mount(id, crate::packs::GameAssets::of(&h.dir));
+                gpu.mount(id, gay_core::packs::GameAssets::of(&h.dir));
                 self.mounted.insert(id.clone(), h.dir.clone());
             }
         }
@@ -1751,7 +1751,7 @@ fn lexical(path: &Path) -> Option<PathBuf> {
 }
 
 /// Start `gay host <dir>` (this same executable).
-fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool, sandbox: Option<&crate::sandbox::Allow>) -> Result<Proc> {
+fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool, sandbox: Option<&gay_core::sandbox::Allow>) -> Result<Proc> {
     if !in_memory && !dir.join("main.ys").is_file() {
         bail!("no game at {} (no main.ys)", dir.display());
     }

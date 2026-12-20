@@ -19,13 +19,13 @@ fn rect(x: i32, y: i32, w: i32, h: i32, c: [f32; 3]) -> Value {
 
 #[test]
 fn group_alpha_fades_the_group_as_one_layer() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-alpha-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader blue(uv color):\n  =>: vec4(0 0 1 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {

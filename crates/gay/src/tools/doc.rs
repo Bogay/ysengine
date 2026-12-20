@@ -33,7 +33,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::game::{PACKAGES, PRELUDE_DOCS};
+use gay_core::game::{PACKAGES, PRELUDE_DOCS};
 use crate::plugin_manifest as pm;
 use gay_ys_host::plugins::NativePlugin;
 
@@ -262,7 +262,7 @@ fn prelude_package() -> Package {
 
 /// The built-in plugins' and the native plugins' names, sorted.
 fn engine_plugin_names() -> Vec<String> {
-    let mut v: Vec<String> = crate::game::builtin_names().into_iter().map(str::to_string).collect();
+    let mut v: Vec<String> = gay_core::game::builtin_names().into_iter().map(str::to_string).collect();
     v.extend(gay_ys_host::plugins::names().into_iter().map(str::to_string));
     v.sort();
     v.dedup();
@@ -492,7 +492,7 @@ fn game_package(dir: &Path) -> Result<Package> {
     // src/*.ys and the plugins' files, in load order; a plugin's module is
     // named after the plugin too, so it can't clash with a src file's.
     let plugins = dir.join("plugins");
-    for f in crate::game::sources(&crate::platform::Native, dir).into_iter().filter(|f| *f != main) {
+    for f in gay_core::game::sources(&gay_core::platform::Native, dir).into_iter().filter(|f| *f != main) {
         let text = std::fs::read_to_string(&f).with_context(|| format!("reading {}", f.display()))?;
         let stem = f.file_stem().unwrap().to_string_lossy().into_owned();
         let key = match f.strip_prefix(&plugins).ok().and_then(|r| r.components().next()) {

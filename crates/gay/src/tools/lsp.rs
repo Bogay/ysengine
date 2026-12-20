@@ -45,7 +45,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             other => bail!("lsp: unknown argument {other}\n{USAGE}"),
         }
     }
-    let mut server = Server::new(prelude_copy("prelude", crate::game::PRELUDE));
+    let mut server = Server::new(prelude_copy("prelude", gay_core::game::PRELUDE));
     server.server_prelude = prelude_copy("server-prelude", gay_server_core::code::prelude());
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
@@ -61,7 +61,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             }
         };
         let mut replies = Vec::new();
-        let exit = crate::ysc_backend::on_big_stack(|| server.handle(&msg, &mut replies));
+        let exit = gay_core::ysc_backend::on_big_stack(|| server.handle(&msg, &mut replies));
         for r in &replies {
             write_message(&mut out, r)?;
         }
@@ -299,7 +299,7 @@ impl Server {
             return Some(d.text.clone());
         }
         if self.prelude.as_deref() == Some(path) {
-            return Some(crate::game::PRELUDE.to_string());
+            return Some(gay_core::game::PRELUDE.to_string());
         }
         if self.server_prelude.as_deref() == Some(path) {
             return Some(gay_server_core::code::prelude().to_string());
@@ -315,7 +315,7 @@ impl Server {
             // Named as its place names it (main.ys, when it is in no game).
             let name = self.place(path).rel;
             if let Some(dir) = path.parent() {
-                req = crate::files::with_lint_config(&req, dir);
+                req = gay_core::files::with_lint_config(&req, dir);
             }
             req["files"] = json!({name.clone(): text});
             return gay_server_core::code::script_answer(&req, &name, Some(&text));
@@ -328,7 +328,7 @@ impl Server {
                 if let Some(d) = self.docs.get(path) {
                     req["files"] = json!({place.rel.clone(): d.text});
                 }
-                req = crate::files::with_lint_config(&req, root);
+                req = gay_core::files::with_lint_config(&req, root);
             }
             return gay_server_core::code::answer(&req, &config, main.as_deref());
         }
@@ -336,12 +336,12 @@ impl Server {
         let mut files = serde_json::Map::new();
         match &place.root {
             Some(root) => {
-                for rel in crate::files::code_paths(root) {
+                for rel in gay_core::files::code_paths(root) {
                     if let Ok(t) = std::fs::read_to_string(root.join(&rel)) {
                         disk.push((rel, t));
                     }
                 }
-                crate::game::add_builtin_texts(root, &mut disk);
+                gay_core::game::add_builtin_texts(root, &mut disk);
                 for (p, d) in &self.docs {
                     if let Ok(rel) = p.strip_prefix(root) {
                         let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
@@ -356,10 +356,10 @@ impl Server {
         }
         req["files"] = Value::Object(files);
         if let Some(root) = &place.root {
-            req = crate::files::with_lint_config(&req, root);
-            req = crate::files::with_addresses(&req, root, &disk);
+            req = gay_core::files::with_lint_config(&req, root);
+            req = gay_core::files::with_addresses(&req, root, &disk);
         }
-        code::answer(&req, &disk, crate::game::PRELUDE).map_err(|e| e.to_string())
+        code::answer(&req, &disk, gay_core::game::PRELUDE).map_err(|e| e.to_string())
     }
 
     // ---- problems
@@ -829,7 +829,7 @@ mod tests {
     fn send(s: &mut Server, msgs: &[Value]) -> Vec<Value> {
         let mut out = Vec::new();
         for m in msgs {
-            crate::ysc_backend::on_big_stack(|| s.handle(m, &mut out));
+            gay_core::ysc_backend::on_big_stack(|| s.handle(m, &mut out));
         }
         out
     }
@@ -944,7 +944,7 @@ mod tests {
         std::fs::write(d.join("src/10-a.ys"), "!ys-0\n# Doubles x.\ndefn helper(x): x * 2\n").unwrap();
         let prelude = d.join("cache/prelude.ys");
         std::fs::create_dir_all(prelude.parent().unwrap()).unwrap();
-        std::fs::write(&prelude, crate::game::PRELUDE).unwrap();
+        std::fs::write(&prelude, gay_core::game::PRELUDE).unwrap();
         let mut s = Server::new(Some(prelude.clone()));
         let main = path_to_uri(&d.join("main.ys"));
         let edited = "!ys-0\ndefn init(env):\n  x =: helper(1 2)\n  =>: clamp(x 2 3)\n";
@@ -984,7 +984,7 @@ mod tests {
         let pre_uri = path_to_uri(&prelude);
         let line = pre["range"]["start"]["line"].as_u64().unwrap() as u32;
         let out = send(&mut s, &[
-            open(&pre_uri, crate::game::PRELUDE),
+            open(&pre_uri, gay_core::game::PRELUDE),
             at(9, "textDocument/hover", &pre_uri, line, pre["range"]["start"]["character"].as_u64().unwrap() as u32),
         ]);
         assert_eq!(out[0]["params"]["diagnostics"], json!([]));
