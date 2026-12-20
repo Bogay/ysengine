@@ -493,8 +493,14 @@ impl Gpu {
     /// A mesh's shader has no normal map there (`normal` None).
     pub(super) fn image_bind(&self, normal: Option<u32>, images: &[u32; draw::IMAGE_SLOTS]) -> wgpu::BindGroup {
         let view = |id: u32| self.tex_view(id).unwrap_or_else(|| self.clear_view.clone());
+        // An image a shader reads by name is sampled through its mip chain
+        // when it has one (`ensure_smooth`).
+        let mipped = |id: u32| match self.textures.get(id as usize).filter(|_| id < POST_TEXTURE).and_then(|t| t.smooth.as_ref()) {
+            Some(Some((_, v))) => v.clone(),
+            _ => view(id),
+        };
         let normal = view(normal.unwrap_or(0));
-        let images = images.map(|id| if id == 0 { self.clear_view.clone() } else { view(id) });
+        let images = images.map(|id| if id == 0 { self.clear_view.clone() } else { mipped(id) });
         let mut entries = vec![
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&normal) },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },

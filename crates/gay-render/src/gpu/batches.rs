@@ -23,6 +23,18 @@ impl Gpu {
                 self.ensure_smooth(n);
             }
         }
+        // Images a shader reads by name (`image("name" uv)`) are read through
+        // their mip chain, so a fine pattern seen small or at a grazing angle
+        // averages out instead of aliasing.
+        let read: Vec<u32> = batches
+            .iter()
+            .flat_map(|b| b.images)
+            .chain(scenes3d.iter().flat_map(|s| &s.draws).filter_map(|d| d.shader.as_deref()).flat_map(|sh| sh.2))
+            .filter(|&id| id != 0 && id < POST_TEXTURE)
+            .collect();
+        for id in read {
+            self.ensure_smooth(id);
+        }
         for id in scenes3d.iter().filter_map(|s| s.camera.sky?.image) {
             self.ensure_smooth(id);
         }

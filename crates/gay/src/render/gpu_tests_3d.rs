@@ -345,3 +345,38 @@ fn defshader_vertex_part() {
     assert!(e.contains("vertex part"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `image("name" uv)` in a shader reads the image through its mip chain: a
+/// 1 px checker on a small mesh averages to grey (in linear light) instead
+/// of aliasing into black and white.
+#[test]
+fn shader_images_are_mipmapped() {
+    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-image-mips-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    let checker = image::RgbaImage::from_fn(128, 128, |x, y| if (x + y) % 2 == 0 { image::Rgba([255, 255, 255, 255]) } else { image::Rgba([0, 0, 0, 255]) });
+    checker.save(dir.join("assets/chk.png")).unwrap();
+    let src = "!ys-0\ndefshader fine(uv color):\n  =>: image(\"chk\" uv)\n\
+               defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    assert!(gpu.set_shaders(&game.shaders).is_empty());
+    // A 128 px image on a plane about 16 px wide: 8 texels per pixel.
+    let view = serde_json::json!([
+        {"camera3d": [0, 0, 3]},
+        {"mesh": "plane", "rot": [1.5708, 0, 0], "scale": 1, "unlit": true, "shader": "fine", "params": {}}
+    ]);
+    let img = gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+    // Half the light is white: 0.5 linear is about 188 in sRGB (not 128, which averaging the sRGB values gives).
+    for (x, y) in [(6, 6), (8, 8), (9, 7), (7, 9)] {
+        let p = img.get_pixel(x, y).0;
+        assert!(p[..3].iter().all(|&c| c.abs_diff(188) <= 12), "({x}, {y}): {p:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
