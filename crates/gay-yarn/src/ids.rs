@@ -426,8 +426,7 @@ mod tests {
     fn odd_characters_read_back() {
         for text in ["a\u{85}b", "a\u{7f}b", "a\u{2028}b", "a\u{2029}b", "a\u{feff}b", "a\u{1}b\n\"q\" \\", "x\u{fffe}", "emoji \u{1F600} ok", "it's #1"] {
             let y = format!("k: {}\n", scalar(text));
-            // The test's own output read back, not outside input.
-            #[allow(clippy::disallowed_methods)]
+            // The test's own output read back, not outside input (clippy --release skips tests).
             let v: std::collections::BTreeMap<String, String> = serde_yaml_ng::from_str(&y).unwrap_or_else(|e| panic!("{y:?}: {e}"));
             assert_eq!(v["k"], text, "{y:?}");
         }
