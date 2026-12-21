@@ -120,6 +120,7 @@ impl Headless {
         let rate = game.config.tick_rate;
         self.audio.set_tick((rate > 0).then(|| game.tick as f64 / f64::from(rate)));
         apply_effects(Some(&mut self.gpu), &fx, None, &mut self.audio, None, None, None, false);
+        video_pictures(game, Some(&mut self.gpu), true);
         true
     }
 

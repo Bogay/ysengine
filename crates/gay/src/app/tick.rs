@@ -569,6 +569,7 @@ impl App {
             w.looks = windowfx::Looks { transparent: w.looks.transparent, ..self.game.config.looks };
         }
         w.gpu.set_font_fallbacks(&self.game.config.font_fallbacks);
+        video_pictures(&mut self.game, Some(&mut w.gpu), false);
         let frame = match w.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             _ => {

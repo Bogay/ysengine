@@ -54,6 +54,7 @@ pub const EFFECTS: &[&str] = &[
     "title",
     "to-host",
     "update-again",
+    "video",
     "volume",
     "wake-in",
     "window",

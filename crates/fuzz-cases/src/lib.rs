@@ -304,6 +304,25 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 for _ in s.take(1 << 16) {}
             }
         }
+        InputKind::Video => {
+            #[cfg(feature = "video")]
+            if let Ok(v) = load::<load_media::Video>(data) {
+                // Decode it as the plugin plays it: every packet, then from a keyframe again.
+                let Ok(mut dec) = load_media::Av1::new(1) else { return Ok(()) };
+                let mut out = Vec::new();
+                for (i, p) in v.packets.iter().enumerate().take(256) {
+                    if dec.decode(i, p, &mut out).is_err() {
+                        break;
+                    }
+                    out.clear();
+                }
+                let _ = dec.drain(&mut out);
+                dec.flush();
+                if let Some(k) = v.packets.iter().rposition(|p| p.key) {
+                    let _ = dec.decode(k, &v.packets[k], &mut out);
+                }
+            }
+        }
         InputKind::Ldtk => {
             let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
             // ldtk-convert lists the problems LDtk users make (missing
@@ -482,6 +501,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Image => glob(&["examples/games/*/assets", "editor/assets"], &["png"]),
         InputKind::Font => glob(&["examples/games/*/assets", "tests/fonts"], &["ttf", "otf"]),
         InputKind::Sound => glob(&["examples/games/*/assets"], &["wav", "ogg", "mp3"]),
+        InputKind::Video => glob(&["examples/games/*/assets", "tests/video"], &["webm"]),
         InputKind::Ldtk => glob(&["examples/games/*/ldtk", "tests/ldtk"], &["ldtk", "ldtkl"]),
         InputKind::Aseprite => glob(&["examples/games/*/aseprite"], &["json"]),
         InputKind::Fs => glob(&["crates/gay/src/testdata/files", "examples/games/*/scenes", "examples/games/*/assets"], &["yaml", "json", "png", "txt"]),

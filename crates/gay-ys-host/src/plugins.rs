@@ -3,7 +3,7 @@
 //! it is made. A game asks for one by name in config `requires:`, which
 //! checks this build (and runtime) has it. See `gay-plugin` for the trait.
 
-pub use gay_plugin::{LintCtx, LintHit, NativeFunction, NativePlugin, NativeRule, source};
+pub use gay_plugin::{LintCtx, LintHit, NativeFunction, NativePlugin, NativeRule, picture, source};
 
 /// Every native plugin in this build, by name: the ones in this repository,
 /// then an app's own (`gay_extra::PLUGINS`, #489) whose names differ from
@@ -38,6 +38,8 @@ fn built_in() -> &'static [&'static dyn NativePlugin] {
         &gay_synth::Synth,
         #[cfg(feature = "schema")]
         &gay_schema::Schema,
+        #[cfg(feature = "video")]
+        &gay_video::Video,
         #[cfg(feature = "echo")]
         &gay_plugin::source::echo::Echo,
     ]
@@ -77,7 +79,9 @@ pub fn install(rt: &mut gay_ys::Runtime) {
 
 /// What a plugin is, as a game's `plugin-info` gives it: `{"name", "kind":
 /// "native", "description", "functions"}` and, when the plugin gives them,
-/// `"version"`, `"license"` (SPDX) and `"notice"` (text to ship with it).
+/// `"version"`, `"license"` (SPDX) and `"notice"` (text to ship with it);
+/// `"sources"` for one with a source, and `"pictures": true` for one that
+/// draws (the video plugin).
 pub fn info(p: &dyn NativePlugin) -> serde_json::Value {
     let mut m = serde_json::Map::new();
     m.insert("name".into(), p.name().into());
@@ -94,6 +98,9 @@ pub fn info(p: &dyn NativePlugin) -> serde_json::Value {
         let ops = ops.iter().map(|o| (o.name.to_string(), serde_json::json!({"kind": o.kind.name(), "args": o.args, "doc": o.doc}))).collect();
         m.insert("sources".into(), serde_json::Value::Object(ops));
     }
+    if p.pictures().is_some() {
+        m.insert("pictures".into(), true.into());
+    }
     serde_json::Value::Object(m)
 }
 
@@ -107,6 +114,12 @@ pub fn source_backend(name: &str) -> Option<Box<dyn source::SourceBackend>> {
 /// the engine's, which gives a source the folder it may work in.
 pub fn source_backend_in(name: &str, dir: &std::path::Path) -> Option<Box<dyn source::SourceBackend>> {
     all().iter().find(|p| p.name() == name)?.source_in(dir)
+}
+
+/// A new maker of pictures (#908) from the first of `names` (a game's
+/// `requires:`) that this build has and that draws: the video plugin's decoder.
+pub fn picture_backend(names: &[String]) -> Option<Box<dyn picture::PictureBackend>> {
+    names.iter().find_map(|n| all().iter().find(|p| p.name() == n.as_str())?.pictures())
 }
 
 /// The operations of the plugin called `name`'s source: None when this build
@@ -176,7 +189,7 @@ mod tests {
             let v = info(*p);
             assert_eq!(v["version"], env!("CARGO_PKG_VERSION"), "{}", p.name());
             assert_eq!(v["license"], "MIT", "{}", p.name());
-            assert!(!v["functions"].as_array().unwrap().is_empty() || v.get("sources").is_some(), "{}", p.name());
+            assert!(!v["functions"].as_array().unwrap().is_empty() || v.get("sources").is_some() || v.get("pictures").is_some(), "{}", p.name());
         }
     }
 }

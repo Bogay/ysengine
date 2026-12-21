@@ -13,6 +13,10 @@ media = ["dep:image", "dep:ab_glyph", "dep:ttf-parser"]
 audio = ["media", "dep:rodio"]
 # Package archives: zip, .gay and .tgz (load_archive, package).
 archive = ["dep:zip", "dep:tar", "dep:flate2"]
+# AV1 video in WebM (load_media's Video, #908): the demuxer and rav1d, whose
+# x86 assembly needs nasm to build. Off by default: only the gay-video plugin
+# turns it on.
+video = ["media", "dep:matroska-demuxer", "dep:rav1d"]
 
 [dependencies]
 anyhow = "1"
@@ -31,6 +35,9 @@ image = { version = "0.25", optional = true, default-features = false, features 
 rodio = { version = "0.23", optional = true, default-features = false, features = ["wav", "vorbis", "mp3"] }
 tar = { version = "0.4", optional = true, default-features = false }
 ttf-parser = { version = "0.25", optional = true }
+matroska-demuxer = { version = "0.8", optional = true }
+# The Rust port of dav1d. Both bit depths: 1.1.0 doesn't link with 8-bit alone.
+rav1d = { version = "1.1", optional = true }
 zip = { version = "9.5.1", optional = true, default-features = false, features = ["deflate"] }
 serde_path_to_error = "0.1"
 

@@ -23,6 +23,7 @@ pub mod profiler;
 pub mod sandbox;
 pub mod save;
 pub mod scenes;
+pub mod videos;
 pub mod view;
 pub mod window_looks;
 pub mod yaml_fns;

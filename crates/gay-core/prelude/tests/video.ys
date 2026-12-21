@@ -1,0 +1,24 @@
+# Tests for 83-video.ys.
+
+video-test-in =: hash-map("videos" hash-map("intro" hash-map("time" 1.5 "length" 2 "ended" false) "done" hash-map("time" 2 "ended" true)))
+
+=>: check(
+  expect("play-video" play-video("intro") {"video" "intro"})
+  expect("play-video options" play-video("tv" "file" "videos/news.webm" "loop" true)
+    {"video" "tv" "file" "videos/news.webm" "loop" true})
+  expect("play-video id wins" play-video("tv" "video" "x") {"video" "tv"})
+  expect("pause-video" pause-video("intro") {"video" "intro" "pause" true})
+  expect("pause-video off" pause-video("intro" false) {"video" "intro" "pause" false})
+  expect("seek-video" seek-video("intro" 4.5) {"video" "intro" "seek" 4.5})
+  expect("stop-video" stop-video("intro") {"video" "intro" "stop" true})
+  expect("video-state" get(video-state(video-test-in "intro") "length") 2)
+  expect("video-state none" video-state(video-test-in "nope") nil)
+  expect("video-time" video-time(video-test-in "intro") 1.5)
+  expect("video-time none" video-time({} "intro") 0)
+  expect("video-ended?" video-ended?(video-test-in "done") true)
+  expect("video-ended? playing" video-ended?(video-test-in "intro") false)
+  expect("video-ended? none" video-ended?({} "intro") false)
+  expect("video-fit" video-fit("intro" 640 360)
+    {"group" [{"rect" [0 0 640 360] "color" "#000000"} {"sprite" "intro" "x" 0 "y" 0 "w" 640 "h" 360 "fit" true}]})
+  expect("video-fit box, no bars" video-fit("tv" 120 80 "x" 40 "y" 20 "bars" nil)
+    {"group" [{"sprite" "tv" "x" 40 "y" 20 "w" 120 "h" 80 "fit" true}]}))

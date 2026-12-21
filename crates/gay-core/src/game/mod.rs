@@ -76,6 +76,7 @@ struct Frame {
     rate_override: Option<u32>,
     tick_rate: u32,
     locale_choice: Option<String>,
+    videos: std::collections::BTreeMap<String, crate::videos::Clip>,
 }
 
 /// How many players a game with `seats: open` takes when `max-players`
@@ -536,6 +537,14 @@ pub struct Game {
     pub physics: Physics,
     /// Physics snapshots that go with the kept states, for time travel.
     physics_history: physics::History,
+    /// The game's `video` effects (crates/gay-core/src/videos.rs, #908): played on
+    /// the tick clock, their state in input.videos, their pictures from
+    /// the plugin that draws them.
+    pub videos: crate::videos::Videos,
+    /// The videos as they were at each kept state (time travel, rollback).
+    videos_history: std::collections::BTreeMap<u64, std::collections::BTreeMap<String, crate::videos::Clip>>,
+    /// The videos kept with `keep_as` (a hosted game's Play/Stop).
+    videos_kept_as: HashMap<u64, std::collections::BTreeMap<String, crate::videos::Clip>>,
     /// Rollback frames by id: what `snap` keeps of the engine's side (the
     /// YS state is kept in driver.ys `engine-frames` under the same id).
     frames: HashMap<u64, Frame>,

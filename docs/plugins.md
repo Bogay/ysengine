@@ -1015,6 +1015,7 @@ This engine has these:
 | `avg` | `avg-story(ir)`, `avg-start(ir)`, `avg-step(ir state answer opts)` | [plugins/avg.md](plugins/avg.md) |
 | `blender` | none: a source (`find`, `inspect`, `export`) that runs Blender to export `.blend` files to glTF, for the editor's Blender import | [blender.md](blender.md) |
 | `schema` | `schema-check(schema value)`, `schema-fill(schema value)` | [schema.md](schema.md) |
+| `video` | none: draws the frames of the `video` effect's AV1 videos (off by default: build with `--features video`) | [video.md](video.md) |
 | `markdown` | `md-parse(text)`, `md-search(notes query opts)`, `md-outline(text)`, `md-plain(text)`, `md-html(text)`, `md-page(text opts?)`, `md-words(text)` | [markdown.md](markdown.md) |
 
 A native plugin can come with a built-in plugin of the same name, its YS half:
@@ -1207,6 +1208,20 @@ engine -> {"close":"f"}
 
 `examples/games/logtail` is the example: a Python source that reads and follows
 `log.txt`, a stream the game shows as lines arrive.
+
+### Pictures
+
+A native plugin can also make pictures for the renderer (#908): the `video`
+plugin's frames. `NativePlugin::pictures` gives a new
+`gay_plugin::picture::PictureBackend` for each game that requires the plugin,
+with three methods: `open(id, bytes)` reads a file the game named (the video
+effect's) and says its size and length, `close(id)` forgets it, and
+`picture(id, time, exact)` gives the picture for that time when it changed.
+The engine keeps the clock (the `video` effect's state, on the game's ticks)
+and draws each picture under its id, like an image file; `exact` asks for the
+very picture of that time (`shot`, `movie`), else the newest one ready, so a
+slow machine drops frames. `plugin-info(name)` says `"pictures" true` for such
+a plugin. See [video.md](video.md).
 
 ### A plugin of your own
 

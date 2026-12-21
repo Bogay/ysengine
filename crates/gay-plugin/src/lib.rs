@@ -16,7 +16,9 @@
 //! input) stay the engine's own, in `crates/gay/src/app/` and `web/engine.js`,
 //! except a plugin's **source** ([`NativePlugin::source`], [`source`]):
 //! reads of the outside world that a game asks for with a `source` effect
-//! and gets back in a later input, recorded like `http` answers.
+//! and gets back in a later input, recorded like `http` answers; and its
+//! **pictures** ([`NativePlugin::pictures`], [`picture`]): a video's frames,
+//! at the times the engine's `video` effect plays it on the game's clock.
 //!
 //! Compiled-in crates are the only kind today. [`NativePlugin::install`]
 //! is the one place a plugin meets the runtime, so a second loader (a
@@ -24,6 +26,7 @@
 //! another implementation of this trait that installs functions calling
 //! into its component, without the engine's side changing.
 
+pub mod picture;
 pub mod source;
 
 use std::collections::HashMap;
@@ -107,6 +110,14 @@ pub trait NativePlugin: Sync {
     /// the lint (an op it doesn't list is an error there).
     fn source_ops(&self) -> &'static [source::SourceOp] {
         &[]
+    }
+
+    /// Its maker of pictures, if it draws (#908): the video plugin's
+    /// decoder, a new one for each game that requires it. The engine's
+    /// `video` effect opens files with it and asks it for the picture to
+    /// draw at each video's time. None: it draws nothing.
+    fn pictures(&self) -> Option<Box<dyn picture::PictureBackend>> {
+        None
     }
 
     /// Put its functions into a runtime. They go in with the runtime's

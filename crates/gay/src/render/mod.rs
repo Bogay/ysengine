@@ -12,3 +12,5 @@ mod gpu_tests_3d;
 mod gpu_tests_alpha;
 #[cfg(test)]
 mod particles_gpu_tests;
+#[cfg(all(test, feature = "video"))]
+mod video_tests;

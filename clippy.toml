@@ -42,6 +42,8 @@ disallowed-methods = [
     { path = "rodio::decoder::Decoder::new_mp3", reason = "decode sounds with crates/gay-formats/src/load_media.rs (fuzzed)" },
     { path = "rodio::decoder::DecoderBuilder::build", reason = "decode sounds with crates/gay-formats/src/load_media.rs (fuzzed)" },
     { path = "rodio::decoder::DecoderBuilder::build_looped", reason = "decode sounds with crates/gay-formats/src/load_media.rs (fuzzed)" },
+    { path = "matroska_demuxer::MatroskaFile::open", reason = "demux video with crates/gay-formats/src/load_media.rs (fuzzed)" },
+    { path = "rav1d::src::lib::dav1d_open", reason = "decode video with crates/gay-formats/src/load_media.rs's Av1 (fuzzed)" },
     { path = "zip::read::ZipArchive::new", reason = "read package archives with crates/gay-formats/src/load_archive.rs (fuzzed)" },
     { path = "tar::Archive::new", reason = "read package archives with crates/gay-formats/src/load_archive.rs (fuzzed)" },
 ]

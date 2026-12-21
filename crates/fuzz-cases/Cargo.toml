@@ -53,6 +53,8 @@ flate2 = "1"
 rodio = { version = "0.23", default-features = false, features = ["wav", "vorbis", "mp3"] }
 
 [features]
-default = ["audio"]
+default = ["audio", "video"]
 # crates/gay-formats/src/load_media.rs decodes sounds only with it, as in the engine.
 audio = ["gay-formats/audio"]
+# And video (#908), as the video native plugin does: rav1d's x86 assembly needs nasm.
+video = ["gay-formats/video"]
