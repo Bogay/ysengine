@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 /// (at n / 10 s) is grey with luma 16 + 20n.
 #[test]
 fn a_video_draws_its_frame_at_its_tick_time() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-video-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets/clips")).unwrap();
     std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/video/steps.webm"), dir.join("assets/clips/steps.webm")).unwrap();
@@ -17,7 +17,7 @@ fn a_video_draws_its_frame_at_its_tick_time() {
                defn update(s in): assoc(s \"v\" get(in \"videos\"))\n\
                defn view(s)::\n- sprite: steps\n  w: 64\n  h: 48\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
-    let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let Ok(mut h) = Headless::with_game(game, VecDeque::new(), 1.0) else {
         eprintln!("no GPU adapter; skipping");
