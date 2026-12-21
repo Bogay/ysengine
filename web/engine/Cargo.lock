@@ -693,6 +693,7 @@ dependencies = [
  "gay-ys-front",
  "gay-ys-host",
  "image",
+ "serde",
  "serde_json",
  "serde_yaml_ng",
  "sha2",
@@ -853,6 +854,7 @@ version = "0.5.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
+ "serde",
  "serde_json",
 ]
 
@@ -975,6 +977,7 @@ dependencies = [
  "gay-yarn",
  "gay-ys",
  "gay-ys-front",
+ "serde",
  "serde_json",
  "thiserror",
 ]

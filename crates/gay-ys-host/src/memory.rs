@@ -17,8 +17,10 @@ pub const DEPTH: usize = 8;
 /// The growth warning looks at this many samples (10 game seconds).
 pub const WINDOW: usize = 10;
 
-/// One look at the game's memory.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// One look at the game's memory; the report gives it as
+/// `{"tick" "state-bytes" "heap-bytes" "history-bytes"}`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub struct Sample {
     pub tick: u64,
     /// What the current state retains (ysc's estimate, `Value::retained_bytes`).
@@ -29,16 +31,8 @@ pub struct Sample {
     /// What the time-travel history retains on top of the current state's
     /// shared parts (0 when it has no byte cap: `shot`, tests).
     pub history_bytes: usize,
+    #[serde(skip)]
     pub history_states: usize,
-}
-
-impl Sample {
-    pub fn to_json(&self) -> Json {
-        json!({
-            "tick": self.tick, "state-bytes": self.state_bytes,
-            "heap-bytes": self.heap_bytes, "history-bytes": self.history_bytes,
-        })
-    }
 }
 
 /// Samples taken while the profiler is on.
@@ -126,7 +120,7 @@ pub struct Heap<'a> {
 pub fn section(w: &Watch, heap: Heap, counts: Json, largest: Json, rate: u32) -> Json {
     let s = w.last().copied().unwrap_or_default();
     let g = w.growth();
-    let samples: Vec<Json> = w.samples.iter().map(Sample::to_json).collect();
+    let samples = json!(w.samples);
     let warning = g.growing.then(|| {
         format!(
             "the state grew from {} to {} over the last {} ticks ({}/tick) and is still growing: something keeps adding to it (see largest)",

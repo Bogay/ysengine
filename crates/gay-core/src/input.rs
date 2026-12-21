@@ -378,17 +378,11 @@ pub struct Input {
 /// or absent when no music is set. `pos` is seconds into the track, after
 /// its loop; `playing` is false while the track waits (autoplay, a muted
 /// engine) or has not made a sound yet.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct MusicState {
     pub name: String,
     pub pos: f64,
     pub playing: bool,
-}
-
-impl MusicState {
-    pub fn to_json(&self) -> Value {
-        json!({"name": self.name, "pos": self.pos, "playing": self.playing})
-    }
 }
 
 impl Input {
@@ -441,7 +435,7 @@ impl Input {
             v["preedit"] = json!({"text": t, "cursor": c.map(|(a, b)| [a, b])});
         }
         if let Some(m) = &self.music {
-            v["music"] = m.to_json();
+            v["music"] = json!(m);
         }
         if let Some(w) = &self.mouse_window {
             v["mouse"]["window"] = json!(w);

@@ -38,22 +38,12 @@ pub const MAX_ID: usize = 128;
 pub const MAX_NAME: usize = 32;
 
 /// Who a player is: their account id (the token's `sub`, unique for the
-/// issuer, such as `github:16890663`) and the name other players see.
+/// issuer, such as `github:16890663`) and the name other players see. On
+/// the wire and to the game it is `{id, name}`.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Account {
     pub id: String,
     pub name: String,
-}
-
-impl Account {
-    /// As it goes on the wire and to the game: `{id, name}`.
-    pub fn to_json(&self) -> Value {
-        json!({"id": self.id, "name": self.name})
-    }
-
-    pub fn from_json(v: &Value) -> Option<Account> {
-        Some(Account { id: v.get("id")?.as_str()?.into(), name: v.get("name")?.as_str()?.into() })
-    }
 }
 
 /// Why a key or key list could not be read, or a key could not sign.

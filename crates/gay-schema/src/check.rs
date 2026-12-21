@@ -79,18 +79,12 @@ enum Of {
 }
 
 /// One way a value doesn't fit: where (map keys and list indexes from
-/// the top) and what is wrong.
-#[derive(Debug, Clone, PartialEq)]
+/// the top) and what is wrong. `{"path" [..] "message" ".."}`, as
+/// `schema-check` gives it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Problem {
     pub path: Vec<Json>,
     pub message: String,
-}
-
-impl Problem {
-    /// `{"path" [..] "message" ".."}`, as `schema-check` gives it.
-    pub fn to_json(&self) -> Json {
-        serde_json::json!({"path": self.path, "message": self.message})
-    }
 }
 
 /// A path as people read it: `keys.name[2]`, or `the value` for the top.

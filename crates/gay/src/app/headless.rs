@@ -97,7 +97,7 @@ impl Headless {
         if let (Some(m), Some(o)) = (music, input.as_object_mut())
             && !o.contains_key("music")
         {
-            o.insert("music".into(), m.to_json());
+            o.insert("music".into(), serde_json::json!(m));
         }
         let places = host_before(hosts, game, Some(&mut self.gpu), &mut input);
         answer_picks(game, Some(&mut self.gpu), self.size, &mut input, hosts);

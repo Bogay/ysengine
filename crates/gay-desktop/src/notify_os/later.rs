@@ -43,6 +43,7 @@
 //! notification.
 
 use super::Note;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind};
@@ -65,7 +66,8 @@ pub fn now() -> f64 {
 }
 
 /// A note waiting in the file.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Waiting {
     pub id: String,
     pub title: String,
@@ -78,8 +80,15 @@ pub struct Waiting {
     pub owner: String,
 }
 
+impl Default for Waiting {
+    fn default() -> Waiting {
+        Waiting { id: String::new(), title: String::new(), body: String::new(), at: f64::NAN, replaces: 0, owner: String::new() }
+    }
+}
+
 /// A note the daemon showed.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Shown {
     pub id: String,
     pub num: u32,
@@ -88,10 +97,13 @@ pub struct Shown {
     pub owner: String,
 }
 
-/// A game's schedule file.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// A game's schedule file: `{"version" 1 "app" "login" "waiting" [..]
+/// "shown" [..]}`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Schedule {
     /// The game's title, the sender the service shows.
+    #[serde(rename = "app")]
     pub app_name: String,
     pub waiting: Vec<Waiting>,
     /// Oldest first.
@@ -108,46 +120,20 @@ impl Schedule {
     }
 }
 
-fn text(v: &Value, key: &str) -> String {
-    v.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
-}
-
-fn num(v: &Value, key: &str) -> u32 {
-    v.get(key).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).unwrap_or(0)
-}
-
 impl Schedule {
-    fn from_json(v: &Value) -> Schedule {
-        let list = |key: &str| v.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
-        Schedule {
-            app_name: text(v, "app"),
-            login: v.get("login").and_then(Value::as_bool).unwrap_or(false),
-            waiting: list("waiting")
-                .iter()
-                .filter_map(|w| {
-                    let at = w.get("at").and_then(Value::as_f64).filter(|a| a.is_finite())?;
-                    let id = text(w, "id");
-                    (!id.is_empty()).then(|| Waiting { id, title: text(w, "title"), body: text(w, "body"), at, replaces: num(w, "replaces"), owner: text(w, "owner") })
-                })
-                .collect(),
-            shown: list("shown")
-                .iter()
-                .filter_map(|s| {
-                    let n = num(s, "num");
-                    (n != 0).then(|| Shown { id: text(s, "id"), num: n, owner: text(s, "owner") })
-                })
-                .collect(),
-        }
+    /// Read the file's JSON: missing keys take their defaults, and notes
+    /// without an id or a time, or shown ones without a number, are left out.
+    fn from_json(v: &Value) -> Result<Schedule, String> {
+        let mut s: Schedule = gay_formats::serde_read::read("notify schedule", "", v)?;
+        s.waiting.retain(|w| !w.id.is_empty() && w.at.is_finite());
+        s.shown.retain(|s| s.num != 0);
+        Ok(s)
     }
 
     fn to_json(&self) -> Value {
-        json!({
-            "version": 1,
-            "app": self.app_name,
-            "login": self.login,
-            "waiting": self.waiting.iter().map(|w| json!({"id": w.id, "title": w.title, "body": w.body, "at": w.at, "replaces": w.replaces, "owner": w.owner})).collect::<Vec<_>>(),
-            "shown": self.shown.iter().map(|s| json!({"id": s.id, "num": s.num, "owner": s.owner})).collect::<Vec<_>>(),
-        })
+        let mut v = json!(self);
+        v["version"] = json!(1);
+        v
     }
 
     /// Remember that the daemon showed `id` as the service's `num`.
@@ -284,8 +270,8 @@ impl Store {
     /// error, so it isn't written over; one that isn't a schedule is.
     fn read(&self) -> io::Result<Schedule> {
         match std::fs::read_to_string(self.path("json")) {
-            Ok(text) => Ok(match crate::load::trusted_json(&text) {
-                Ok(v) => Schedule::from_json(&v),
+            Ok(text) => Ok(match crate::load::trusted_json(&text).map_err(|e| e.to_string()).and_then(|v| Schedule::from_json(&v)) {
+                Ok(s) => s,
                 Err(e) => {
                     eprintln!("[notify] {} is not a schedule ({e}): starting a new one", self.path("json").display());
                     Schedule::default()
@@ -777,6 +763,15 @@ mod tests {
     }
 
     #[test]
+    fn reading_leaves_out_notes_without_an_id_time_or_number() {
+        let v = json!({"app": "Farm", "waiting": [{"id": "crops", "at": 10.0}, {"at": 5.0}, {"id": "no-time"}], "shown": [{"id": "a", "num": 3}, {"id": "b"}]});
+        let s = Schedule::from_json(&v).unwrap();
+        assert_eq!(s.waiting.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["crops"]);
+        assert_eq!(s.shown, vec![Shown { id: "a".into(), num: 3, owner: String::new() }]);
+        assert_eq!(s.to_json()["version"], 1);
+    }
+
+    #[test]
     fn the_file_keeps_notes_and_goes_once_empty() {
         let d = tmp("file");
         let store = Store::in_dir(&d, "dev.example.farm");
@@ -786,7 +781,7 @@ mod tests {
         let s = store.read().unwrap();
         assert_eq!(s.app_name, "Farm");
         assert_eq!(s.waiting, vec![Waiting { body: "Replaced".into(), ..waiting("crops", 20.0) }]);
-        assert_eq!(Schedule::from_json(&s.to_json()), s, "it reads back what it wrote");
+        assert_eq!(Schedule::from_json(&s.to_json()), Ok(s.clone()), "it reads back what it wrote");
         for i in 1..super::super::MAX_WAITING {
             store.add(waiting(&format!("n{i}"), 1.0), "Farm", false).unwrap();
         }

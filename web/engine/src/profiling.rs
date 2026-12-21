@@ -158,8 +158,7 @@ pub fn profile_files(all: &str, place: &js_sys::Function, ticks: f64, report: bo
         Some((file, line.max(0.0) as u32))
     });
     p.ticks = ticks.max(0.0) as u64;
-    let rows: Vec<Value> = p.rows.iter().map(profile::Row::to_json).collect();
-    let mut out = json!({ "rows": rows });
+    let mut out = json!({ "rows": p.rows });
     if report {
         let mut r = profile::report(profile::ReportBase { runtime: "ysc (browser)".into(), profile: &p, gpu: None });
         r.insert("gpu".into(), gpu_ms.map_or(Value::Null, |ms| json!({"timed": true, "ms-per-frame": ms})));

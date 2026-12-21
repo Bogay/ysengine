@@ -14,6 +14,7 @@ path = "src/lib.rs"
 anyhow = "1"
 bytemuck = { version = "1", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["png", "gif"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 # ysc recurses on the native stack: each call gets a big one (src/ysc_backend.rs).

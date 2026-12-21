@@ -10,6 +10,7 @@ publish = false
 thiserror = "2"
 gay-ys = { path = "../gay-ys", default-features = false }
 gay-ys-front = { path = "../gay-ys-front" }
+serde = { version = "1", features = ["derive"] }
 # float_roundtrip: every float parses to the double it was printed from (the
 # default is off by one bit for some), so desktop and browser states agree.
 serde_json = { version = "1", features = ["float_roundtrip"] }
