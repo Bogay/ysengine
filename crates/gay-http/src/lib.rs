@@ -57,6 +57,7 @@ pub use download::{Done, Download, Failure, Kind, Limits, Step};
 
 mod secrets;
 pub use secrets::*;
+pub mod range;
 mod upload;
 pub use upload::*;
 #[cfg(feature = "ureq")]
@@ -280,6 +281,10 @@ pub struct PackAsk {
     /// `"game" true`: a whole game package (`gay bundle --out FILE.gay`),
     /// kept on disk by [`HttpHooks::game_pack`] rather than checked in memory.
     pub game: bool,
+    /// `"from" hash`: the kept copy of an older version of this game package
+    /// (a game package with a `hash` only). When the server answers `Range`
+    /// requests, only the files that changed are fetched ([`HttpHooks::game_delta`]).
+    pub from: Option<String>,
     /// How much of a game package has come (`input.http-progress`).
     pub progress: Progress,
 }
@@ -316,6 +321,49 @@ pub type GamePack = fn(&mut dyn std::io::Read, &PackAsk, u16) -> Value;
 /// `kept_answer`): None sends the request as usual. See [`HttpHooks::game_kept`].
 pub type GameKept = fn(&PackAsk) -> Option<Value>;
 
+/// A game package read in parts, by byte range, for an update that fetches
+/// only what changed (src/packages/pack_delta.rs). An error is why it can't be
+/// (the server doesn't do ranges, say): the package is then downloaded whole.
+pub trait RangeRead {
+    /// The package's size and its last `n` bytes (fewer when it is shorter).
+    fn tail(&mut self, n: u64) -> Result<(u64, Vec<u8>), String>;
+    /// Bytes `start..end` (`end` not included), exactly that many.
+    fn range(&mut self, start: u64, end: u64) -> Result<Vec<u8>, String>;
+    /// How much of the request's `timeout` is left for the network. Only
+    /// time on the network counts (the range requests, and what [`spend`]
+    /// adds): checking and writing the files doesn't. None: no limit.
+    ///
+    /// [`spend`]: RangeRead::spend
+    fn left(&self) -> Option<std::time::Duration> {
+        None
+    }
+    /// Count `d` of other network time (the signer's DID document) against it.
+    fn spend(&mut self, _d: std::time::Duration) {}
+}
+
+/// The budget of a request's `timeout` for its network time: what is spent
+/// and what is left ([`RangeRead::left`]).
+#[derive(Debug, Clone, Copy)]
+pub struct NetBudget {
+    pub timeout: std::time::Duration,
+    pub spent: std::time::Duration,
+}
+
+impl NetBudget {
+    pub fn new(timeout: std::time::Duration) -> NetBudget {
+        NetBudget { timeout, spent: std::time::Duration::ZERO }
+    }
+    pub fn left(&self) -> std::time::Duration {
+        self.timeout.saturating_sub(self.spent)
+    }
+}
+
+/// Keeps a game package that updates a kept one (`"from"`) from its ranges
+/// (src/packages/pack_delta.rs `keep_game_delta`): the game's answer, or None
+/// when it can't, and the package is downloaded whole as usual. See
+/// [`HttpHooks::game_delta`].
+pub type GameDelta = fn(&mut dyn RangeRead, &PackAsk) -> Option<Value>;
+
 /// Where a picked file is, by its handle (crates/gay-desktop/src/file_dialogs.rs
 /// `picked`). See [`HttpHooks::picked`].
 pub type Picked = fn(&str) -> Option<std::path::PathBuf>;
@@ -336,6 +384,8 @@ pub struct HttpHooks {
     pub game_pack: Option<GamePack>,
     /// Answers a game package already kept, with no download.
     pub game_kept: Option<GameKept>,
+    /// Updates a kept game package (`"from"`) by fetching only its changed files.
+    pub game_delta: Option<GameDelta>,
     /// Finds the files the player picked, for uploads and `fs` `copy`.
     pub picked: Option<Picked>,
 }
@@ -596,7 +646,14 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
                 Some(Value::Bool(true)) => true,
                 Some(other) => return Err(failed(format!("\"game\" wants true (a whole game package) or false, not {other}"))),
             };
-            pack = Some(PackAsk { name, hash, game, progress: Progress::default() });
+            let from = match e.get("from") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(_)) if !game => return Err(failed("\"from\" is for \"game\" true (the kept game package this one updates)")),
+                Some(Value::String(_)) if hash.is_none() => return Err(failed("\"from\" needs the new package's \"hash\": an update is checked against the hash asked for")),
+                Some(Value::String(h)) if h.starts_with("sha256-") => Some(h.clone()),
+                Some(other) => return Err(failed(format!("from wants the kept game package's sha256-... (what the last answer's hash was), not {other}"))),
+            };
+            pack = Some(PackAsk { name, hash, game, from, progress: Progress::default() });
         }
         Some(other) => return Err(failed(format!("\"as\" is \"image\", \"pack\" or \"body\", not {other}"))),
     }

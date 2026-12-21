@@ -21,11 +21,12 @@ routes =: vec(concat(SHELF-ROUTES my-routes))
 middleware =:: [cors]      # games in a browser read the shelf from another origin
 ```
 
-`cors` allows the `Range` request header and exposes `Content-Range`, `Content-Length`,
-`Accept-Ranges` and `ETag` to the page. A browser that updates a game package by downloading only
-the files that changed needs them to read part of `carts/<n>.gay`. A shelf served another way (a
-static host, a CDN, a proxy in front) must send `Access-Control-Allow-Headers: range` on the
-preflight and `Access-Control-Expose-Headers: content-range` on the answers, or a page on another
+`cors` allows the `Range` and `If-Range` request headers and exposes `Content-Range`,
+`Content-Length`, `Accept-Ranges` and `ETag` to the page. A browser that updates a game package by
+downloading only the files that changed needs them to read part of `carts/<n>.gay`. It sends
+`If-Range` only to its own origin, so a shelf served another way (a static host, a CDN, a proxy in
+front) needs only `Access-Control-Allow-Headers: range` on the preflight and
+`Access-Control-Expose-Headers: content-range` on the answers; without them a page on another
 origin downloads each update whole. A desktop launcher is not bound by CORS.
 
 The app gives accounts their tokens itself (`auth-sign-up`,
@@ -37,7 +38,7 @@ the registry app does).
 | Route | What it does |
 |---|---|
 | `GET /shelf.json` | the public shelf in gay-shelf/1: `{"format" "gay-shelf/1" "title" "updated" "games" [..]}`, newest first, 200 at most. Each entry has `kind` (`game` or `assets`), `name`, `url` (relative to the shelf, `carts/<n>.gay`), `hash` (pin it with `http` `"hash"`), `size`, `updated`, and what it knows of `id`, `category`, `title`, `about`, `author`, `signer`, `version`, `engine`, `requires`. `title` is the app's `SHELF_TITLE` env (list it under `env:` in app.yaml), or `Shelf` |
-| `GET /carts/<n>.gay` | a file on the public shelf, cached for good (it never changes; a new upload is a new number) |
+| `GET /carts/<n>.gay` | a file on the public shelf, cached for good (it never changes; a new upload is a new number). It answers `Range` requests (206, 416 past the end), which a game update uses: with `"from"` the engine fetches the zip's end and the files that changed, not the whole package ([Game packages](../prelude/http.md#game-packages)) |
 | `GET /s/<code>/shelf.json`, `GET /s/<code>/carts/<id>.gay` | the same for a private shelf: only who knows the code sees it |
 | `POST /api/carts` | upload a game package or a cartridge (the `.gay` as the body; token). `?shelf=new` puts it on a new private shelf, `?shelf=<code>` on one of yours, nothing on the public shelf. A game also takes `?category=game\|app\|tool` (default `game`) and `?author=<name>`. 201 `{"ok" true "id" "name" "kind" "title" "hash" "code" "url"}`: `id` is its number `<n>`, `url` from the server's top |
 | `GET /api/carts` | your uploads (token): `{"games" [..]}`, shelf entries with their number `n` and private ones with their `code` |

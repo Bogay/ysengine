@@ -65,6 +65,7 @@ addresses they trust.
 | `forked-from` | | The `id` of the game it was forked from: only to show. |
 | `cover` | | A picture to show (PNG or JPEG), absolute or relative to the shelf. |
 | `updated` | | When this entry last changed: an RFC 3339 time or a date. |
+| `previous` | | The `hash` of the version this one replaces. A launcher that has that version kept can pass it as `"from"` in `http` `"as" "pack" "game" true`, and the engine then downloads only the files that changed ([Game packages](prelude/http.md#game-packages)). A hint: nothing checks it, and a launcher may pass any kept hash of the same game. |
 
 Everything in a shelf is a preview, written by whoever serves it. What a launcher can rely on is
 the package's hash (the files are the ones listed), the signature the engine verified when it

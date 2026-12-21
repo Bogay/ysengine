@@ -10,6 +10,7 @@
 
 import { loadEngine } from './wasm.js';
 import { pageStore } from './pack-store.js';
+import { NetClock } from './http.js';
 
 /** The most bytes of a DID document read (as src/packages/pkg.rs did_document). */
 const MAX_DID = 1 << 20;
@@ -81,7 +82,10 @@ export class GamePacks extends Map {
       this.key = key;
     }
     // A request pinned to a kept hash is answered at once (web/http.js).
-    if (game) game.http.keptGame = (pack, current) => this.keptAnswer(pack, current);
+    if (game) {
+      game.http.keptGame = (pack, current) => this.keptAnswer(pack, current);
+      game.http.deltaGame = (r, fetchFn, progress, deadline, current) => this.delta(r, fetchFn, progress, deadline, current);
+    }
   }
 
   /** The page's storage (a PackStore, or null for memory only), opened on first use. */
@@ -119,8 +123,10 @@ export class GamePacks extends Map {
   /** Check a game package's response, keep it and serve its assets as
    *  pack://<name>/...: the game's answer as JSON text, `{"ok" true "pack"
    *  name "hash" h "size" n "files" n "game" preview "signature" verdict}`
-   *  as on the desktop. */
-  async load(status, name, hash, bytes, fetchFn = globalThis.fetch.bind(globalThis)) {
+   *  as on the desktop. `current()` says the request is still wanted: a
+   *  dropped one (a restart) stops before the signature is checked and keeps
+   *  and mounts nothing, as keptAnswer. */
+  async load(status, name, hash, bytes, fetchFn = globalThis.fetch.bind(globalThis), current = () => true) {
     const g = this.game;
     if (g && !g.runtimePacks.get(name) && status >= 200 && status < 300 && g.assetUrl(`pack://${name}/x`)) {
       return JSON.stringify({ ok: false, status, error: `http: the pack: pack://${name}/ is already one of the game's packages: load the pack by another name` });
@@ -129,7 +135,11 @@ export class GamePacks extends Map {
     const out = m.httpGamePack(status, name, hash, bytes);
     const answer = JSON.parse(out.answer);
     if (!answer.ok) return out.answer;
+    if (!current()) return JSON.stringify(DROPPED);
     answer.signature = out.signature == null ? { verified: false, why: 'unsigned' } : await verdict(m, out.signature, answer.hash, fetchFn);
+    if (!current()) return JSON.stringify(DROPPED);
+    answer.delta = false;
+    answer.fetched = answer.size;
     // Answered once it is checked and in memory; the page's storage follows.
     this.keep(name, out.files, answer);
     return JSON.stringify(answer);
@@ -171,6 +181,90 @@ export class GamePacks extends Map {
     return this.get(hash);
   }
 
+  /** `"from"` a kept copy: the new package with only the files that
+   *  changed fetched, by `Range` requests (the planning is the engine's, as on the
+   *  desktop: src/packages/pack_delta.rs). The answer (an object) is a
+   *  whole download's with `"delta" true` and `"fetched"`, or null when
+   *  it can't be done (the old copy isn't kept or has no known signer,
+   *  the server doesn't answer ranges or hides Content-Range from the page,
+   *  a file doesn't match, another owner signed it): the caller downloads
+   *  it whole. */
+  async delta(r, fetchFn, progress, clock = new NetClock(r.timeout * 1000), current = () => true) {
+    const { name, hash, from } = r.pack;
+    const g = this.game;
+    const why = (t) => {
+      g?.log?.(`[http] ${name}: not updated from ${from} by ranges (${t})${current() ? ': downloading it whole' : ''}`);
+      return null;
+    };
+    try {
+      if (g && !g.runtimePacks.get(name) && g.assetUrl(`pack://${name}/x`)) return null;
+      const old = await this.copy(from);
+      // A failed verdict names the DID the signature claimed: only a verified one is the signer.
+      const oldDid = old?.answer?.signature?.verified === true ? old.answer.signature.did : null;
+      if (!old) return why('the old copy is not kept here');
+      if (!oldDid) return why("the old copy's signer is unknown (its signature was not verified)");
+      const m = await loadEngine();
+      const hints = {};
+      for (const [p, b] of old.files) hints[hex(await crypto.subtle.digest('SHA-256', b))] ??= p;
+      const src = new RangeSource(m, fetchFn, r, clock);
+      const [total, tail] = await src.tail(m.deltaTail());
+      const d = new m.GameDelta(total, tail, hash, JSON.stringify(hints));
+      let fetched = tail.length;
+      let done = null;
+      try {
+        for (let i = 0; i < 64 && !done; i++) {
+          progress?.({ got: fetched, size: total });
+          const s = JSON.parse(d.step());
+          if (s.error) return why(s.error);
+          if (s.done) {
+            done = d.take();
+            break;
+          }
+          for (const [a, b] of s.need) {
+            d.add(a, await src.range(a, b));
+            fetched += b - a;
+          }
+        }
+      } finally {
+        d.free?.();
+      }
+      if (!done) return why('too many requests');
+      // The files: fetched, or the old copy's, checked as the planner checked the fetched ones.
+      const files = [];
+      for (const [path, oldPath, bytes, size, sha] of done.files) {
+        let b = bytes;
+        if (b == null) {
+          b = old.files.get(oldPath);
+          if (!b || b.length !== size || hex(await crypto.subtle.digest('SHA-256', b)) !== sha) return why(`${oldPath} is not what the old index said`);
+        }
+        files.push([path, b]);
+      }
+      const enc = new TextEncoder();
+      files.push(['.gay/index.yaml', done.index]);
+      if (done.signature != null) files.push(['.gay/signature.json', enc.encode(done.signature)]);
+      const out = m.httpGameFiles(200, name, hash, files, done.size);
+      const answer = JSON.parse(out.answer);
+      if (!answer.ok) return why(answer.error);
+      if (out.signature == null) return why('it is unsigned');
+      // A dropped request stops before the DID document is fetched.
+      if (!current()) return DROPPED;
+      // The DID document gets the network time left, and counts against it.
+      const v = await clock.time(() => verdict(m, out.signature, answer.hash, fetchFn, clock.left(), () => clock.spendAll()));
+      if (!v.verified) return why(`its signature doesn't verify: ${v.why}`);
+      if (v.did !== oldDid) return why(`signed by ${v.did}, not by the old copy's ${oldDid}`);
+      answer.signature = v;
+      answer.delta = true;
+      answer.fetched = done.fetched;
+      // A request a restart dropped keeps and mounts nothing (as keptAnswer); its answer is dropped too.
+      if (!current()) return DROPPED;
+      this.keep(name, out.files, answer);
+      progress?.({ got: done.fetched, size: total });
+      return answer;
+    } catch (e) {
+      return why(e.message ?? e);
+    }
+  }
+
   /** Serve a kept package's assets/ as pack://<name>/... (Game.runtimePacks),
    *  as the desktop mounts it for the game that loaded it. */
   mount(name, hash) {
@@ -197,7 +291,7 @@ export class GamePacks extends Map {
     if (!k || !current()) return null;
     this.mount(pack.name, pack.hash);
     const { size: _, ...a } = k.answer;
-    return { ...a, pack: pack.name, kept: true };
+    return { ...a, pack: pack.name, kept: true, delta: false, fetched: 0 };
   }
 
   /** `{"pack-forget" hash}`: drop it, and its copy in the page's storage,
@@ -238,20 +332,160 @@ export class GamePacks extends Map {
   }
 }
 
+/** The answer to a request a restart dropped (never seen: it is dropped too). */
+const DROPPED = { ok: false, status: 0, error: 'http: dropped by a restart' };
+
+const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+
+/** A game package's bytes by `Range` request (the desktop's side is
+ *  crates/gay-http/src/native.rs `Ranges`). Anything but a 206 for the bytes
+ *  asked for throws, and the package is downloaded whole. The server of
+ *  another origin must allow the Range header and expose Content-Range. */
+class RangeSource {
+  constructor(m, fetchFn, r, clock = new NetClock(r.timeout * 1000)) {
+    this.m = m;
+    this.fetchFn = fetchFn;
+    this.r = r;
+    this.clock = clock;
+    // If-Range only to the page's own origin: another may allow only Range in
+    // its CORS preflight, and a replaced package is caught by its size and hashes.
+    // self.origin, not location.origin: a sandboxed frame's is "null", and its
+    // requests are cross-origin even to its own host.
+    try {
+      this.sameOrigin = new URL(r.url).origin === globalThis.origin;
+    } catch {
+      this.sameOrigin = false;
+    }
+    // What the first answer said of the package (as crates/gay-http/src/range.rs
+    // Package): every later part must be of a package that size, and is asked
+    // for with If-Range and its ETag, so a package replaced meanwhile answers whole.
+    this.size = null;
+    this.etag = null;
+  }
+
+  get(spec, most) {
+    return this.clock.time(() => this.ask(spec, most));
+  }
+
+  async ask(spec, most) {
+    const left = this.clock.left();
+    if (left <= 0) throw new Error(`timed out after ${this.r.timeout} s`);
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), left);
+    try {
+      const headers = { accept: 'application/zip,application/octet-stream', ...Object.fromEntries(this.r.headers), range: `bytes=${spec}` };
+      if (this.etag && this.sameOrigin) headers['if-range'] = this.etag;
+      const resp = await this.fetchFn(this.r.url, { method: 'GET', headers, credentials: 'omit', redirect: 'error', signal: ctl.signal, cache: 'no-store' });
+      if (resp.status !== 206) {
+        resp.body?.cancel?.().catch(() => {});
+        // 200 to If-Range, or 412 from a server that took it as a precondition.
+        if (headers['if-range'] && (resp.status === 200 || resp.status === 412)) throw new Error(`the package changed on the server while its parts were fetched (${resp.status} to If-Range)`);
+        throw new Error(`the server answered ${resp.status}, not 206 (it doesn't do ranges)`);
+      }
+      const got = JSON.parse(this.m.httpContentRange(resp.headers?.get?.('content-range') ?? ''));
+      if (!got) {
+        resp.body?.cancel?.().catch(() => {});
+        throw new Error('no readable Content-Range (a server on another origin must list it in Access-Control-Expose-Headers)');
+      }
+      if (this.size == null) {
+        this.size = got[2];
+        const tag = resp.headers?.get?.('etag')?.trim();
+        // A weak tag can't be If-Range's.
+        this.etag = tag && !tag.startsWith('W/') ? tag : null;
+      } else if (got[2] !== this.size) {
+        resp.body?.cancel?.().catch(() => {});
+        throw new Error(`the package was ${this.size} bytes, now ${got[2]}: it changed on the server`);
+      }
+      if (got[1] - got[0] + 1 > most) {
+        resp.body?.cancel?.().catch(() => {});
+        throw new Error(`the server would send ${got[1] - got[0] + 1} bytes, more than the ${most} asked for`);
+      }
+      const bytes = await readAtMost(resp, most);
+      if (bytes.length !== got[1] - got[0] + 1) throw new Error('the bytes are not the range the server said');
+      return [got, bytes];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** `[size, last n bytes]`. */
+  async tail(n) {
+    const [[, last, size], bytes] = await this.get(`-${n}`, n);
+    if (last + 1 !== size) throw new Error("the server's range doesn't end at the end");
+    return [size, bytes];
+  }
+
+  /** Bytes `start..end`. */
+  async range(start, end) {
+    const [[first, last], bytes] = await this.get(`${start}-${end - 1}`, end - start);
+    if (first !== start || last + 1 !== end) throw new Error('the server gave other bytes than asked for');
+    return bytes;
+  }
+}
+
+/** A response's body, read a chunk at a time: an error as soon as it is
+ *  past `most` bytes, before the rest is read (as the desktop's take(most + 1)). */
+export async function readAtMost(resp, most) {
+  const too = () => new Error(`the server sent more than the ${most} bytes asked for`);
+  if (!resp.body?.getReader) {
+    // A response without a stream (a test's fake): its bytes at once.
+    const b = new Uint8Array(await resp.arrayBuffer());
+    if (b.length > most) throw too();
+    return b;
+  }
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let n = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      n += value.length;
+      if (n > most) {
+        await reader.cancel().catch(() => {});
+        throw too();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(n);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
+}
+
+/** How long a DID document may take (as the desktop's, src/packages/pkg.rs did_document). */
+const DID_TIMEOUT = 60_000;
+
 /** The verdict on a signature (`.gay/signature.json` text) for files with
- *  `hash`, fetching its signer's DID document. */
-async function verdict(m, signature, hash, fetchFn) {
+ *  `hash`, fetching its signer's DID document in at most `ms` (`onTimeout()` when
+ *  `ms` ran out, not the DID document's own limit). */
+async function verdict(m, signature, hash, fetchFn, ms = DID_TIMEOUT, onTimeout = () => {}) {
   const where = JSON.parse(m.gameSignatureDid(signature));
   if (where.verdict) return where.verdict;
   let doc = null, why = null;
-  try {
-    const r = await fetchFn(where.url, { credentials: 'omit', redirect: 'error', cache: 'no-store' });
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), Math.max(0, Math.min(ms, DID_TIMEOUT)));
+  if (ms <= 0) {
+    why = `its DID document (${where.url}): timed out`;
+    onTimeout();
+  }
+  else try {
+    const r = await fetchFn(where.url, { credentials: 'omit', redirect: 'error', cache: 'no-store', signal: ctl.signal });
     const text = await r.text();
     if (r.status !== 200) why = `its DID document (${where.url}): ${r.status}`;
     else if (text.length > MAX_DID) why = `its DID document (${where.url}): more than ${MAX_DID >> 10} KB`;
     else doc = text;
   } catch (e) {
-    why = `its DID document (${where.url}): ${e.message ?? e} (does it allow this page's origin with CORS?)`;
+    if (ctl.signal.aborted && ms <= DID_TIMEOUT) onTimeout();
+    why = ctl.signal.aborted ? `its DID document (${where.url}): timed out` : `its DID document (${where.url}): ${e.message ?? e} (does it allow this page's origin with CORS?)`;
+  } finally {
+    clearTimeout(timer);
   }
   return JSON.parse(m.gameSignatureVerdict(signature, hash, doc, why));
 }

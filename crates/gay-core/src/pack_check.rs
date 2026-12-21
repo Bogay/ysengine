@@ -74,7 +74,18 @@ pub fn check_game(name: String, want_hash: Option<String>, status: u16, bytes: V
     }
     let size = bytes.len();
     let files = crate::load::load::<crate::load_archive::Files>(bytes.as_slice()).map_err(|e| e.to_string())?.0;
-    let files = package::strip_top(files);
+    check_game_files(name, want_hash, status, size, package::strip_top(files))
+}
+
+/// [`check_game`] for a package already unpacked: its files with the top
+/// folder dropped, `.gay/` ones included (an update that fetched only what
+/// changed has them this way, web/engine/src/delta.rs), and the package's
+/// size in bytes.
+#[allow(dead_code)] // the browser's
+pub fn check_game_files(name: String, want_hash: Option<String>, status: u16, size: usize, files: Vec<(String, Vec<u8>)>) -> Result<Game, String> {
+    if let Some((p, _)) = files.iter().find(|(p, _)| package::meta_lookalike(p)) {
+        return Err(format!("{p}: a game package may not have a file that is {}/ to a disk that ignores case", package::META_DIR));
+    }
     let signature = files.iter().find(|(p, _)| p == package::SIGNATURE).map(|(_, b)| b.clone());
     let (files, index) = package::split_meta(files);
     let index = index.ok_or_else(|| format!("no {}", package::INDEX))?;

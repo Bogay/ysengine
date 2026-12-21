@@ -121,8 +121,11 @@ has('no renderer, no image', (await send(m, { id: 't', post: false, url: 'https:
 
 // "as" "pack": the bytes go to the page's pack handler; the engine checks
 // them (httpPack, crates/gay-core/src/pack_check.rs) and hands back the files to serve.
-check('pack request', checked({ http: 'get', id: 'c', url: 'https://h.dev/c.gay', as: 'pack', name: 'note' }, ['h.dev']).request.pack, { game: false, hash: null, name: 'note' });
-check('game pack request', checked({ http: 'get', id: 'g', url: 'https://h.dev/g.gay', as: 'pack', name: 'farm', game: true }, ['h.dev']).request.pack, { game: true, hash: null, name: 'farm' });
+check('pack request', checked({ http: 'get', id: 'c', url: 'https://h.dev/c.gay', as: 'pack', name: 'note' }, ['h.dev']).request.pack, { from: null, game: false, hash: null, name: 'note' });
+check('game pack request', checked({ http: 'get', id: 'g', url: 'https://h.dev/g.gay', as: 'pack', name: 'farm', game: true }, ['h.dev']).request.pack, { from: null, game: true, hash: null, name: 'farm' });
+check('game pack request, from a kept copy', checked({ http: 'get', id: 'g', url: 'https://h.dev/g.gay', as: 'pack', name: 'farm', game: true, hash: 'sha256-b', from: 'sha256-a' }, ['h.dev']).request.pack, { from: 'sha256-a', game: true, hash: 'sha256-b', name: 'farm' });
+has('from without game', checked({ http: 'get', id: 'g', url: 'https://h.dev/g.gay', as: 'pack', name: 'farm', from: 'sha256-a' }, ['h.dev']).answer.error, '"from" is for "game" true');
+has('from without hash', checked({ http: 'get', id: 'g', url: 'https://h.dev/g.gay', as: 'pack', name: 'farm', game: true, from: 'sha256-a' }, ['h.dev']).answer.error, '"from" needs the new package\'s "hash"');
 const gay = new Uint8Array(await readFile(new URL('../examples/server/cart-shelf/test/note.gay', import.meta.url)));
 const packs = [];
 const packFetch = async (url, init) => {

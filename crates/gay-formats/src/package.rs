@@ -445,6 +445,15 @@ pub fn sha256_hex(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
 
+/// Is `p` a path that is `.gay/...` to a file system that ignores case
+/// (`.GAY/signature.json`) but not to the engine? A game package may not
+/// have one: on such a disk it would stand in for the engine's own
+/// `.gay/` files, and its writes there could go through to another copy.
+pub fn meta_lookalike(p: &str) -> bool {
+    let prefix = format!("{META_DIR}/");
+    p.get(..prefix.len()).is_some_and(|h| h.eq_ignore_ascii_case(&prefix)) && !p.starts_with(&prefix)
+}
+
 /// Take the `.gay/` files out of a package's: the files, and the index's
 /// bytes if there is one.
 pub fn split_meta(files: Files) -> (Files, Option<Vec<u8>>) {
@@ -1061,6 +1070,16 @@ impl Lock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_that_is_gay_meta_to_a_case_blind_disk_is_found() {
+        for p in [".GAY/signature.json", ".Gay/verdict.json", ".gaY/x"] {
+            assert!(meta_lookalike(p), "{p}");
+        }
+        for p in [".gay/index.yaml", ".gay/x", "gay/x", ".gayx/y", "a/.GAY/x", ".GA", "é.gay/x", "ééé/x"] {
+            assert!(!meta_lookalike(p), "{p}");
+        }
+    }
 
     #[test]
     fn an_index_lists_the_files_and_catches_changes() {

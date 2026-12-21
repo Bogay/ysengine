@@ -15,6 +15,10 @@
 use crate::load::{Fuzzable, InputKind, LoadError};
 use std::io::Read;
 
+/// A game package updated by fetching only what changed (#915): the zip read
+/// over the parts of it fetched so far.
+pub mod delta;
+
 /// The most files one package may hold.
 pub const MAX_FILES: usize = 10_000;
 /// The most bytes one package may unpack to.

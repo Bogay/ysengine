@@ -47,6 +47,103 @@ pub(crate) fn system_roots<'a>(certs: impl Iterator<Item = &'a [u8]>) -> ureq::t
     }
 }
 
+/// The agent a request goes out through: no redirects, `timeout` for the
+/// whole of it, and (for `public_only`) a resolver that skips local addresses.
+fn agent(req: &Request, timeout: std::time::Duration) -> ureq::Agent {
+    let config = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .timeout_global(Some(timeout))
+        .user_agent(format!("gay-engine/{}", crate::version::VERSION))
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots().clone()).build())
+        .build();
+    if req.public_only {
+        ureq::Agent::with_parts(config, ureq::unversioned::transport::DefaultConnector::default(), PublicResolver::default())
+    } else {
+        config.into()
+    }
+}
+
+/// A game package's bytes by `Range` request, for an update that fetches
+/// only what changed ([`HttpHooks::game_delta`]). Any answer but a 206 for
+/// the bytes asked for is an error, and the package is downloaded whole.
+struct Ranges<'a> {
+    req: &'a Request,
+    agent: ureq::Agent,
+    /// The request's `timeout`, for the time spent on the network: the range
+    /// requests, the DID document, then the whole download if the update fails.
+    budget: NetBudget,
+    /// What the first answer said of the package: every later part must be of it.
+    package: range::Package,
+}
+
+/// A `Content-Range`: first byte, last byte, size.
+type Span = (u64, u64, u64);
+
+impl Ranges<'_> {
+    /// One range request: `spec` is the `bytes=` value; `most` the most bytes
+    /// it may give. The answer's `Content-Range` (first, last, size) and bytes.
+    fn get(&mut self, spec: String, most: u64) -> Result<(Span, Vec<u8>), String> {
+        let started = std::time::Instant::now();
+        let out = self.ask(spec, most);
+        self.budget.spent += started.elapsed();
+        out
+    }
+
+    fn ask(&mut self, spec: String, most: u64) -> Result<(Span, Vec<u8>), String> {
+        let left = self.budget.left();
+        if left.is_zero() {
+            return Err(format!("timed out after {} s", self.req.timeout.as_secs_f64()));
+        }
+        let mut r = self.agent.get(&self.req.url).header("accept", "application/zip,application/octet-stream").header("range", format!("bytes={spec}"));
+        for (k, v) in &self.req.headers {
+            r = r.header(k, v);
+        }
+        if let Some(tag) = &self.package.etag {
+            r = r.header("if-range", tag);
+        }
+        let mut resp = r.config().timeout_global(Some(left)).build().call().map_err(|e| explain(e.to_string()))?;
+        let header = |k: &str| resp.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+        let (range, etag) = (header("content-range"), header("etag"));
+        let got = self.package.answer(resp.status().as_u16(), range.as_deref(), etag.as_deref())?;
+        if got.1 - got.0 + 1 > most {
+            return Err(format!("the server would send {} bytes, more than the {most} asked for", got.1 - got.0 + 1));
+        }
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(resp.body_mut().as_reader(), most + 1), &mut bytes).map_err(|e| format!("reading the response: {e}"))?;
+        if bytes.len() as u64 != got.1 - got.0 + 1 || bytes.len() as u64 > most {
+            return Err("the bytes are not the range the server said".into());
+        }
+        Ok((got, bytes))
+    }
+}
+
+impl RangeRead for Ranges<'_> {
+    fn tail(&mut self, n: u64) -> Result<(u64, Vec<u8>), String> {
+        let ((_, last, size), bytes) = self.get(format!("-{n}"), n)?;
+        if last + 1 != size {
+            return Err("the server's range doesn't end at the end".into());
+        }
+        Ok((size, bytes))
+    }
+
+    fn range(&mut self, start: u64, end: u64) -> Result<Vec<u8>, String> {
+        let ((first, last, _), bytes) = self.get(format!("{start}-{}", end - 1), end - start)?;
+        if (first, last + 1) != (start, end) {
+            return Err("the server gave other bytes than asked for".into());
+        }
+        Ok(bytes)
+    }
+
+    fn left(&self) -> Option<std::time::Duration> {
+        Some(self.budget.left())
+    }
+
+    fn spend(&mut self, d: std::time::Duration) {
+        self.budget.spent += d;
+    }
+}
+
 /// Send one request and wait for its answer (on a request's own thread,
 /// which also decodes an image).
 pub fn send(req: &Request, hooks: &HttpHooks) -> Answer {
@@ -55,18 +152,25 @@ pub fn send(req: &Request, hooks: &HttpHooks) -> Answer {
     {
         return v.into();
     }
-    let config = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .timeout_global(Some(req.timeout))
-        .user_agent(format!("gay-engine/{}", crate::version::VERSION))
-        .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots().clone()).build())
-        .build();
-    let agent: ureq::Agent = if req.public_only {
-        ureq::Agent::with_parts(config, ureq::unversioned::transport::DefaultConnector::default(), PublicResolver::default())
-    } else {
-        config.into()
-    };
+    let mut budget = NetBudget::new(req.timeout);
+    // A game package that updates a kept one: only what changed, by ranges.
+    if let Some(ask) = req.pack.as_ref().filter(|a| a.game && a.hash.is_some() && a.from.is_some())
+        && !req.post
+        && let Some(delta) = hooks.game_delta
+    {
+        let mut src = Ranges { req, agent: agent(req, req.timeout), budget, package: Default::default() };
+        if let Some(v) = delta(&mut src, ask) {
+            return v.into();
+        }
+        budget = src.budget;
+    }
+    // `timeout` covers every request: a whole download after a delta gets what
+    // its network time left (checking and writing files took none of it).
+    let left = budget.left();
+    if left.is_zero() {
+        return failed(format!("timed out after {} s", req.timeout.as_secs_f64())).into();
+    }
+    let agent = agent(req, left);
     let result = if req.post {
         let upload = match &req.upload {
             Some(u) => match upload_body(u, &|handle| picked_bytes(hooks.picked, handle)) {

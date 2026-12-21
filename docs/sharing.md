@@ -107,6 +107,14 @@ it to disk, checks it and verifies its signature itself, and keeps it by hash
 in the page's private storage, so it lasts across visits (in memory until the page closes where the
 browser has none).
 
+An update downloads only what changed: a launcher that passes the kept older version as `"from"`
+makes the engine fetch the new package's zip directory and index with `Range` requests, then
+only the files the old copy lacks (each checked against the index), and rebuild the package from
+them and the old copy's files. The rebuilt files must have the hash asked for and a verified
+signature of the same owner as the old copy's, as for a whole download; if anything doesn't
+fit, or the server doesn't do ranges, the package is downloaded whole. The shelf's `carts/<n>.gay`
+answers ranges. See [Game packages](prelude/http.md#game-packages).
+
 A launcher finds games on a shelf: a `shelf.json` in [gay-shelf/1](shelf-format.md), which any
 web server can serve. The gay-server [shelf package](plugins/shelf.md) (the app
 `examples/server/cart-shelf`) keeps uploaded game packages and cartridges and serves one. The

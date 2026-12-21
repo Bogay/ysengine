@@ -502,9 +502,14 @@ pub fn check_https(url: &str) -> Result<()> {
 /// The agent for one download of `url`: checks [`check_https`] first, so every
 /// download refuses a host the rule does not allow.
 pub(crate) fn agent(url: &str, timeout_secs: u64, status_as_error: bool) -> Result<ureq::Agent> {
+    agent_within(url, std::time::Duration::from_secs(timeout_secs), status_as_error)
+}
+
+/// [`agent`] with a timeout that need not be whole seconds.
+pub(crate) fn agent_within(url: &str, timeout: std::time::Duration, status_as_error: bool) -> Result<ureq::Agent> {
     check_https(url)?;
     Ok(ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(timeout_secs)))
+        .timeout_global(Some(timeout))
         .user_agent(format!("gay-engine/{}", gay_formats::version::VERSION))
         // An https download never follows a redirect to plain http.
         .https_only(url.starts_with("https://"))
@@ -706,13 +711,22 @@ fn same_owner(name: &str, old: &Entry, new: &Entry) -> Result<()> {
 /// The DID document of `did` (`did:web:<domain>`): `https://<domain>/.well-known/did.json`.
 /// `GAY_DID_WEB` names another server to ask, as `<it>/<domain>/did.json` (tests, mirrors).
 pub(crate) fn did_document(did: &str) -> Result<Value> {
+    did_document_within(did, std::time::Duration::from_secs(60))
+}
+
+/// [`did_document`], given at most `timeout` (a game package update has only
+/// what its request's timeout left, src/packages/pack_delta.rs).
+pub(crate) fn did_document_within(did: &str, timeout: std::time::Duration) -> Result<Value> {
+    if timeout.is_zero() {
+        bail!("{did}'s DID document: no time left to fetch it");
+    }
     let default = gay_core::pack_check::did_url(did).map_err(|e| anyhow!(e))?;
     let domain = &did["did:web:".len()..];
     let url = match std::env::var("GAY_DID_WEB") {
         Ok(base) if !base.is_empty() => format!("{}/{domain}/did.json", base.trim_end_matches('/')),
         _ => default,
     };
-    let agent = agent(&url, 60, false)?;
+    let agent = agent_within(&url, timeout, false)?;
     let mut resp = agent.get(&url).call().map_err(|e| anyhow!("{did}'s DID document ({url}): {e}"))?;
     let status = resp.status().as_u16();
     let body = resp.body_mut().with_config().limit(1 << 20).read_to_vec().map_err(|e| anyhow!("{url}: {e}"))?;

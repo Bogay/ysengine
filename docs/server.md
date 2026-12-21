@@ -595,7 +595,7 @@ defn need-key(next):
 To change the reply, wrap with `after`, which also waits through any asks the handler
 makes: `after(next(req) \(add-headers(_ hash-map("x-served-by" "ys"))))`.
 
-`cors` answers preflights and lets any origin call (it allows the `range` request header and exposes
+`cors` answers preflights and lets any origin call (it allows the `range` and `if-range` request headers and exposes
 `content-range`, `content-length`, `accept-ranges` and `etag`, so a page can read part of a `blob-reply`); `cors-with(headers)` sets your own.
 Helpers: `header(req name)`, `bearer(req)`, `add-headers(reply headers)`,
 `append-header(reply name value)`, `url-encode(text)` (for a query or form value:

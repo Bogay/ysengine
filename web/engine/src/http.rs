@@ -70,7 +70,7 @@ pub fn http_check(effect: &str, allow: &str) -> Result<String, JsError> {
             "secrets": r.secrets,
             "timeout": r.timeout.as_secs_f64(),
             "image": r.image,
-            "pack": r.pack.as_ref().map(|p| json!({"name": p.name, "hash": p.hash, "game": p.game})),
+            "pack": r.pack.as_ref().map(|p| json!({"name": p.name, "hash": p.hash, "game": p.game, "from": p.from})),
             "upload": r.upload.as_ref().map(http::upload_json),
         }}),
         Err(answer) => json!({"id": http::request_id(&e), "answer": answer}),
@@ -292,6 +292,42 @@ pub fn http_game_pack(status: u16, name: String, hash: Option<String>, bytes: Ve
     let _ = js_sys::Reflect::set(&out, &"files".into(), &files);
     let _ = js_sys::Reflect::set(&out, &"signature".into(), &signature);
     out
+}
+
+/// A game package rebuilt from an update's parts (web/game-packs.js), checked as
+/// [`http_game_pack`] checks a download: `files` is `[[path, bytes] ..]`
+/// with the package's `.gay/index.yaml` and `.gay/signature.json`, `size` the
+/// package's size. The same `{answer, files, signature}`.
+#[wasm_bindgen(js_name = httpGameFiles)]
+pub fn http_game_files(status: u16, name: String, hash: Option<String>, files: js_sys::Array, size: f64) -> Result<js_sys::Object, JsError> {
+    let mut list = Vec::new();
+    for row in files.iter() {
+        let row = js_sys::Array::from(&row);
+        let path = row.get(0).as_string().ok_or_else(|| JsError::new("a file's path"))?;
+        list.push((path, js_sys::Uint8Array::new(&row.get(1)).to_vec()));
+    }
+    let out = js_sys::Object::new();
+    let files = js_sys::Array::new();
+    let mut signature = JsValue::NULL;
+    let answer = match crate::pack_check::check_game_files(name, hash, status, size as usize, list) {
+        Ok(g) => {
+            for (path, b) in g.files {
+                let pair = js_sys::Array::new();
+                pair.push(&path.into());
+                pair.push(&js_sys::Uint8Array::from(&b[..]));
+                files.push(&pair);
+            }
+            if let Some(s) = g.signature {
+                signature = String::from_utf8_lossy(&s).into_owned().into();
+            }
+            g.answer
+        }
+        Err(e) => json!({"ok": false, "status": status, "error": format!("http: the game package: {e}")}),
+    };
+    let _ = js_sys::Reflect::set(&out, &"answer".into(), &answer.to_string().into());
+    let _ = js_sys::Reflect::set(&out, &"files".into(), &files);
+    let _ = js_sys::Reflect::set(&out, &"signature".into(), &signature);
+    Ok(out)
 }
 
 /// Where to fetch the DID document of a game package's signer, from its
