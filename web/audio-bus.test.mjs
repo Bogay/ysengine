@@ -187,5 +187,17 @@ const tail = new Buses(() => ctx, () => new Float32Array([0.5, 0.1, 1e-5, 0]));
 tail.define([bus('master', null, { effects: fx({ reverb: { room: 0.5, damp: 0.5, mix: 0.25 } }) })]);
 check('an impulse cut at -90 dB', tail.make('master').room.convolver.buffer.length === 2);
 
+// A bus moved to another parent takes its reverbs out of the graph too.
+{
+  const c4 = { ...ctx, currentTime: 0 };
+  const b4 = new Buses(() => c4, () => new Float32Array([0.5]));
+  b4.define([bus('master', null), bus('sound', 'master'), bus('music', 'master'),
+             bus('hall', 'sound', { effects: fx({ reverb: { room: 0.5, damp: 0.5, mix: 0.3 } }) })]);
+  const h = b4.make('hall'), conv = h.room.convolver;
+  b4.define([bus('master', null), bus('sound', 'master'), bus('music', 'master'),
+             bus('hall', 'music', { effects: fx({ reverb: { room: 0.5, damp: 0.5, mix: 0.3 } }) })]);
+  check('a moved bus\'s reverb leaves the graph', !b4.nodes.has('hall') && !h.delayOut.outs.includes(conv) && conv.outs.length === 0);
+}
+
 console.log(`${cases - failed}/${cases} audio bus cases passed`);
 if (failed) process.exit(1);

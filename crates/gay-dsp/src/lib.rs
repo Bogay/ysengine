@@ -346,8 +346,8 @@ fn level_to_db(x: f64) -> f64 {
 }
 
 impl Squash {
-    /// Prepared for sample rate `rate`. Attack and release are 1 ms at
-    /// least, as in Web Audio.
+    /// Prepared for sample rate `rate`. Attack is 1 ms at least, as in Web
+    /// Audio; release too, so it never follows each sample.
     pub fn new(threshold: f64, knee: f64, ratio: f64, attack: f64, release: f64, rate: f64) -> Squash {
         let knee = knee.max(0.0);
         let slope = 1.0 / ratio.max(1.0);

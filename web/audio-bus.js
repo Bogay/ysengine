@@ -82,7 +82,7 @@ export class Buses {
     this.defs = new Map();    // name -> {name, parent, volume, level, effects, duck}
     this.nodes = new Map();   // name -> the bus's nodes, once made
     this.active = new Map();  // name -> sounds playing on it or under it
-    this.rooms = new Map();   // "room damp" -> the reverb's impulse as an AudioBuffer
+    this.rooms = new Map();   // "rate room damp" -> the reverb's impulse as an AudioBuffer
     for (const name of ['master', 'music', 'sound']) {
       this.defs.set(name, { name, parent: name === 'master' ? null : 'master', volume: 1, level: 1, effects: {}, duck: null });
     }
@@ -101,6 +101,8 @@ export class Buses {
       if (!n) continue;
       if (old?.parent !== d.parent || rebuilt.has(d.parent)) {
         n.duck.disconnect();
+        for (const g of n.gone) this.unhook(n, g);
+        if (n.room) this.unhook(n, n.room);
         this.nodes.delete(d.name);
         rebuilt.add(d.name);
         continue;
@@ -158,7 +160,7 @@ export class Buses {
 
   /** A reverb's impulse, both channels, cut off once it is 90 dB down. */
   impulseOf(room, damp) {
-    const key = `${room} ${damp}`;
+    const key = `${this.context().sampleRate} ${room} ${damp}`; // a convolver takes only its context's rate
     let buf = this.rooms.get(key);
     if (buf) {
       this.rooms.delete(key); // to the back: used last

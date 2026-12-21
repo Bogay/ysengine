@@ -187,8 +187,8 @@ defn config():
   - `compressor`: turns loud moments down so many sounds at once don't swamp the rest, a
     threshold in dB, or `{threshold: -24, knee: 30, ratio: 12, attack: 0.003, release: 0.25}`
     (above `threshold` the level rises 1 dB for every `ratio` dB, bending over `knee` dB;
-    `attack` and `release` are how fast it turns down and back up, in seconds, 1 ms at
-    least). As Web Audio's compressor does, it then turns the bus up by 0.6 of what it takes
+    `attack` and `release` are how fast it turns down and back up, in seconds; under 1 ms
+    counts as 1 ms). As Web Audio's compressor does, it then turns the bus up by 0.6 of what it takes
     off a sound at full level (in dB), so quiet sounds come out louder;
   - `delay`: an echo, seconds, or `{time: 0.3, feedback: 0.4, mix: 0.3}` (`feedback` up to 0.95
     feeds the echo round again; `mix` 0 is dry, 1 only the echo; `time` from 0.003 to 2 s);
