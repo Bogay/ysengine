@@ -68,6 +68,14 @@ defn ed-toolbar-play(ui s x y):
   hi =: hist.1
   cur =: get(s "play-tick" hi)
   ui =: ui-button(ui "play-pause" [(x + 78) y 74 28] if(get(s "play-playing") "Pause" "Resume"))
+  # The game on another machine has no history or movie here (36-remote.ys).
+  if get(s "remote"):
+    then:
+      ui =: ui-button(ui "play-fwd" [(x + 160) y 28 28] ">")
+      =>: ui-label(ui ed-remote-note(s cur) (x + 200) (y + 6))
+    else: ed-toolbar-play-local(ui s x y lo hi cur)
+
+defn ed-toolbar-play-local(ui s x y lo hi cur):
   ui =: ui-button(ui "play-back" [(x + 160) y 28 28] "<" {"disabled" (cur <= lo)})
   ui =: ui-button(ui "play-fwd" [(x + 192) y 28 28] ">")
   ui =: ui-slider(ui "play-scrub" [(x + 228) y 260 28] cur {"min" lo "max" max((lo + 1) hi) "step" 1 "disabled" (hi <= lo)})
@@ -150,8 +158,10 @@ defn ed-toolbar-items(ui s r):
       ui =: ed-icon-btn(ui "add" vector((+ ax 234) y 32 32) "add" "Add entity" false nil?(s.hist))
       ui =: ed-icon-btn(ui "tl-open" vector((+ ax 274) y 32 32) "timeline"
         "Timeline - animate entities with clips" boolean(get(ed-tl(s) "open")) false)
-      =>: ed-icon-btn(ui "cam-overlay" vector((+ ax 310) y 32 32) "camera"
+      ui =: ed-icon-btn(ui "cam-overlay" vector((+ ax 310) y 32 32) "camera"
         "Camera overlay - scene camera view and limits" boolean(get(s "cam-overlay" true)) false)
+      =>: ed-icon-btn(ui "remote" vector((+ ax 350) y 32 32) "remote"
+        "Remote - debug the game on another machine (a Steam Deck, a phone)" false boolean(get(s "server-app")))
 
 defn ed-left(ui s r):
   if not((ed-panel-open?(s "scenes") || ed-panel-open?(s "entities"))):

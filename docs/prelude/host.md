@@ -439,14 +439,23 @@ A host can also debug a game that runs on another machine on the same network
 (a Steam Deck, a second PC): the game dials the host, and the debugger,
 profiler, live state, Console and log above work on it.
 
-- `{"game" "listen" "id" id "port" p "dir" d}` waits for a remote game on
-  port `p` (default 7781; `0` takes any free port). `dir`, optional, is the
-  game's folder on this machine. Listening again with the same id makes a new token.
-- `input.games.<id>` then has `"status" "waiting"` and `"remote" {"port" p
-  "token" t "urls" [...] "linked" bool "from" ip "refused" why}`. The first
-  url is for another device and the last is this machine's own
-  (`ws://127.0.0.1:...`). `refused` says why the last game was turned away
-  (a wrong or old token, another game already linked).
+- `host-listen(id dir opts)` (the effect `{"game" "listen" "id" id "dir"
+  d "port" p "web" b}`) waits for a remote game on port `p` (default 7781;
+  `0` takes any free port). `dir`, optional, is the game's folder on this
+  machine. Listening again with the same id makes a new token.
+- `host-status(in id)` then says `"status" "waiting"`, and
+  `host-remote-of(in id)` is `{"port" p "token" t "urls" [...] "linked" bool
+  "from" ip "refused" why}`. The first url is for another device and the last
+  is this machine's own (`ws://127.0.0.1:...`). `refused` says why the last
+  game was turned away (a wrong or old token, another game already linked).
+- With `"web" true` (and a `dir`), a browser on the network can play the
+  game linked, from the listening machine itself: `"play"` is the page's
+  address (`http://PC:7781/TOKEN/?remote=...`, the browser build `gay bundle
+  --web` makes, served on the same port under the token) and `"qr"` its QR
+  code, one string per row with `#` for a dark square, for a phone's camera.
+  The page draws with WebGL2 there (WebGPU wants https), and the export needs
+  the browser's wasm packages (`scripts/build-web.sh`, or this release's,
+  downloaded).
 - On the device, run the game with that url: `gay run <game> --remote
   ws://PC:7781/?token=...` (see [commands](../commands.md#remote-debugging)).
   Once it links, its status is `"playing"` or `"paused"`, with its `tick`,

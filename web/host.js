@@ -454,6 +454,15 @@ export class Hosts {
     this.used = true;
     const id = e.id;
     if (typeof id !== 'string') { this.parent.log(`[host] a game effect needs an id: ${JSON.stringify(e)}`); return; }
+    if (e.game === 'listen') {
+      // Remote debugging (crates/gay/src/remote/) needs a listening socket.
+      this.games.get(id)?.close();
+      const h = new HostedGame(this, id, '');
+      h.error = 'game listen: a browser can\'t wait for a game on another machine; use the desktop editor (gay edit)';
+      this.games.set(id, h);
+      this.dirty = true;
+      return;
+    }
     if (e.game === 'open') {
       this.games.get(id)?.close();
       const rel = typeof e.dir === 'string' ? e.dir : '';

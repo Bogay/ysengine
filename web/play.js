@@ -183,6 +183,15 @@ try {
     if (game.net.rollback) setInterval(() => { if (!game.error && game.rollbackText()) say(`${online} · ${game.rollbackText()}`); }, 500);
   }
   else say(lobby ? `lobby at ${game.lobby.shownRelay()}: click the game if keys do nothing` : 'click the game if keys do nothing');
+  // ?remote=ws://PC:7781/?token=T links the game to an editor on another
+  // machine for debugging (web/remote.js, docs/commands.md "Remote debugging").
+  const remote = params.get('remote');
+  if (remote && !relay) {
+    // A bundle ships no remote.js: only the editor's page for a phone has it (crates/gay/src/remote/web.rs).
+    const mod = await import('./remote.js').catch(() => null);
+    if (mod) new mod.RemoteLink(game, remote, { say: (t) => { console.log(`[remote] ${t}`); say(t); } }).start();
+    else say('this build has no remote debugging', true);
+  }
   game.run().catch((e) => {
     say(String(e?.message ?? e), true);
     showCrash('Something went wrong inside the engine, so the game stopped.', errorText(e));

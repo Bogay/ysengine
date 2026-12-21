@@ -1,0 +1,81 @@
+// node web/remote.test.mjs: a browser game's end of a remote-debugging link (web/remote.js),
+// with a stand-in game and WebSocket.
+import { RemoteLink } from './remote.js';
+
+let failed = 0;
+const check = (what, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
+};
+
+// A game that counts its updates.
+const game = {
+  tick: 0, paused: false, error: null, hasState: true, config: { title: 'Counter', 'tick-rate': 60 }, state: { n: 0 },
+  sceneEditPending: null,
+  exclusive: (fn) => fn(),
+  async update() { this.tick++; this.state.n++; this.effect({ log: `n=${this.state.n}` }); },
+  effect(fx) { if ('log' in fx) this.onLogEffect?.(fx.log); },
+  render() {},
+  async getState() { return { ...this.state }; },
+  async getStatePaths(p) { return Object.fromEntries(Object.entries(p).map(([k, path]) => [k, this.state[path[0]]])); },
+  async step(fn, args) { if (fn === 'engine-set-state') this.state = { ...args[0] }; },
+  async debugRequest(req) { return { state: { on: req.on !== false, paused: false }, value: req.value ? { name: req.value.name, value: 1 } : undefined }; },
+  async profileRequest() { return { rows: [{ name: 'update' }] }; },
+  ys: { async eval(src) { return { data: src.includes('S.n') ? 42 : null }; }, debugPaused: () => false, debugState: async () => ({ data: { on: false } }) },
+};
+
+// A WebSocket the test drives: what the page sends is kept.
+const sockets = [];
+class FakeWS {
+  constructor(url) { this.url = url; this.sent = []; this.readyState = 0; sockets.push(this); }
+  send(t) { this.sent.push(JSON.parse(t)); }
+  close() { this.readyState = 3; this.onclose?.(); }
+  open() { this.readyState = 1; this.onopen?.(); }
+  async ask(req) { this.onmessage({ data: JSON.stringify(req) }); await link.queue; return this.sent.at(-1); }
+}
+
+let thrown = null;
+try { new RemoteLink(game, 'http://pc:1/', { WebSocketImpl: FakeWS }); } catch (e) { thrown = e.message; }
+check('only a ws:// address', /ws:\/\//.test(thrown ?? ''), true);
+
+const link = new RemoteLink(game, 'ws://192.168.1.20:7781/?token=abc', { WebSocketImpl: FakeWS });
+link.start();
+const ws = sockets[0];
+check('dials the address', ws.url, 'ws://192.168.1.20:7781/?token=abc');
+ws.open();
+let r = await ws.ask({ op: 'poll' });
+check('a poll: how it is', [r.tick, r.title, r.playing], [0, 'Counter', true]);
+r = await ws.ask({ op: 'step', ticks: 3 });
+check('a step: 3 updates, held, with their logs', [r.tick, r.playing, game.paused, r.logs.map((l) => l.text)], [3, false, true, ['n=1', 'n=2', 'n=3']]);
+r = await ws.ask({ op: 'state', paths: { n: ['n'] } });
+check('state paths', r.state, { n: 3 });
+await ws.ask({ op: 'set-state', state: { n: 100 } });
+r = await ws.ask({ op: 'eval', code: '=>: S.n', n: 7 });
+check('the Console', r.eval, { n: 7, value: 42 });
+r = await ws.ask({ op: 'debug', on: true, value: { name: 's' } });
+check('a debug value', r['debug-value'], { name: 's', value: 1 });
+r = await ws.ask({ op: 'profile', take: true });
+check('profile rows', r.profile, [{ name: 'update' }]);
+await ws.ask({ op: 'scene-edit', edit: { scenes: { a: {} } } });
+check('a scene edit waits for the next update', !!game.sceneEditPending, true);
+r = await ws.ask({ op: 'nope' });
+check('an unknown op is a problem', /does not answer/.test(r.problem), true);
+r = await ws.ask({ op: 'play' });
+check('play', [r.playing, game.paused], [true, false]);
+await ws.ask({ op: 'pause' });
+const n = ws.sent.length;
+ws.onmessage({ data: JSON.stringify({ op: 'close' }) });
+await link.queue;
+check('close: no reply, and the game plays on', [ws.sent.length, game.paused], [n, false]);
+await ws.ask({ op: 'pause' });
+ws.close();
+check('a dropped link lets the game go', [game.paused, link.ws], [false, null]);
+clearTimeout(link.again);
+
+// The site's REPL leaves the link out, as bundles do (crates/gay/src/packages/bundle.rs).
+const { readFileSync } = await import('node:fs');
+check('web/build-artifact.sh drops remote.js', /\nrm "\$out\/remote\.js"\n/.test(readFileSync(new URL('./build-artifact.sh', import.meta.url), 'utf8')), true);
+
+console.log(failed ? `${failed} failed` : 'all passed');
+if (failed) process.exitCode = 1;

@@ -1,0 +1,70 @@
+!ys-0
+
+# Remote debugging (#906; docs/editor.md, "The game on another machine"):
+# the toolbar's Remote button turns the game's host into one that waits for
+# the game on another machine (host-listen, docs/prelude/host.md). While it
+# waits, the view shows how to link it: the command for a PC or a Steam Deck,
+# and the page and its QR code for a phone's browser. Once linked, the editor
+# is in play mode on it: Pause, the step button, the Code tool's debugger and
+# profiler, the Console and the live inspector work on the game over there,
+# and scene edits reach it. Its picture stays on its machine.
+
+defn ed-remote(s):
+  s2 =: merge(s {"mode" "play" "remote" true "drag" nil "msg" "waiting for the game on another machine - Stop goes back to the scene"})
+  =>: vector(s2 vector(host-listen(GAME "." {"web" true}) {"tick-rate" 60}))
+
+# Back to editing: the game runs here again, from the scene.
+defn ed-remote-stop(s):
+  s =: merge(dissoc(s "remote" "remote-info") {"mode" "edit" "msg" "stopped"})
+  =>: vector(s vector(host-open(GAME ".") host-restart(GAME ed-host-opts(s)) host-step(GAME) {"tick-rate" 0}))
+
+# What the host says about the link, for the view and the toolbar.
+defn ed-remote-update(s in):
+  st =: host-status(in GAME)
+  info =: merge((host-remote-of(in GAME) || {}) hash-map("status" get(st "status") "error" get(st "error")))
+  =>: if(get(s "remote") assoc(s "remote-info" info) s)
+
+# The toolbar's line about it.
+defn ed-remote-note(s cur):
+  info =: get(s "remote-info" {})
+  cond:
+    get(info "error"): str("remote - " get(info "error"))
+    get(info "linked"): str("remote - linked to " get(info "from" "a game") " - tick " cur)
+    else: "remote - waiting for the game"
+
+# One row of a QR code: a square of side m for each dark module.
+defn ed-remote-qr-row(ui row x y m):
+  reduce _ ui range(count(row)):
+    fn(u i): if((subs(row i (i + 1)) == "#") ui-draw(u hash-map("rect" vector((x + (i * m)) y m m) "color" "#000000")) u)
+
+# A QR code (rows of # and .) at x y, modules of side m, on white with a
+# quiet zone of 4 modules.
+defn ed-remote-qr(ui qr x y m):
+  n =: count(qr)
+  ui =: ui-draw(ui hash-map("rect" vector(x y ((n + 8) * m) ((n + 8) * m)) "color" "#ffffff"))
+  reduce _ ui range(n):
+    fn(u j): ed-remote-qr-row(u nth(qr j) (x + (4 * m)) (y + ((j + 4) * m)) m)
+
+# While it waits: how to link the game, over the view.
+defn ed-remote-panel(ui s r):
+  info =: get(s "remote-info" {})
+  if (get(s "remote") && not(get(info "linked"))):
+    then:
+      qr =: get(info "qr" [])
+      m =: 4
+      side =: if(empty?(qr) 0 ((count(qr) + 8) * m))
+      w =: min((r.2 - 40) max(560 (side + 380)))
+      h =: max(250 (side + 70))
+      x =: r.0 + quot((r.2 - w) 2)
+      y =: r.1 + quot((r.3 - h) 2)
+      urls =: get(info "urls" [])
+      ui =: ui-draw(ui hash-map("rect" [x y w h] "color" ui-impl-color(ui "panel")))
+      ui =: ui-draw(ui hash-map("rect" [x y w h] "fill" false "line" 1 "color" ui-impl-color(ui "divider")))
+      ui =: ui-label(ui "Waiting for the game on another machine" (x + 16) (y + 16))
+      how =: if(get(info "error") str("Can't listen - " get(info "error")) "On a PC or a Steam Deck on this network, run")
+      ui =: ui-label(ui how (x + 16) (y + 48) {"color" "dim"})
+      ui =: if(empty?(urls) ui ui-label(ui str("gay run <game> --remote " first(urls)) (x + 16) (y + 72)))
+      ui =: if(get(info "play") ui-label(ui "In a phone's browser, scan the code" (x + 16) (y + 112) {"color" "dim"}) ui)
+      ui =: if(get(info "refused") ui-label(ui str("Turned away " get(info "refused")) (x + 16) (y + (h - 40)) {"color" "#e5484d"}) ui)
+      =>: if(empty?(qr) ui ed-remote-qr(ui qr (x + (w - (side + 16))) (y + 48) m))
+    else: ui

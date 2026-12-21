@@ -12,25 +12,31 @@ use std::time::{Duration, Instant};
 const POLL_EVERY: Duration = Duration::from_millis(100);
 
 impl Hosts {
-    /// `{"game" "listen" "id" id "port" p "dir" d}`: wait for a remote game
-    /// on port `p` (src/remote/mod.rs's DEFAULT_PORT; 0 for any). `dir` is
-    /// its folder here, when it has one, which the editor shows it from.
+    /// `{"game" "listen" "id" id "port" p "dir" d "web" true}`: wait for a
+    /// remote game on port `p` (src/remote/mod.rs's DEFAULT_PORT; 0 for any).
+    /// `dir` is its folder here, when it has one; with `web`, a browser on
+    /// the network can play it from there, linked (src/remote/web.rs).
     pub(super) fn listen(&mut self, id: &str, e: &Value) {
         self.dirty = true;
         self.games.remove(id);
         let dir = e.get("dir").and_then(Value::as_str).map(|d| self.resolve(d, true));
         let mut h = Host::new(self.root.join("-"), false, e.clone());
-        match dir {
-            Some(Ok(d)) => h.dir = d,
-            Some(Err(problem)) => h.error = Some(problem),
+        match &dir {
+            Some(Ok(d)) => h.dir = d.clone(),
+            Some(Err(problem)) => h.error = Some(problem.clone()),
             None => {}
         }
         let port = match e.get("port") {
             None | Some(Value::Null) => Ok(crate::remote::DEFAULT_PORT),
             Some(p) => p.as_u64().and_then(|p| u16::try_from(p).ok()).ok_or_else(|| format!("game listen: port is a number up to 65535, not {p}")),
         };
+        let web = match (e.get("web") == Some(&Value::Bool(true)), &dir) {
+            (true, Some(Ok(d))) => Ok(Some(d.clone())),
+            (true, _) => Err("game listen: web wants the game's dir".to_string()),
+            (false, _) => Ok(None),
+        };
         if h.error.is_none() {
-            match port.and_then(|p| crate::remote::Listener::start(p).map_err(|e| format!("{e:#}"))) {
+            match port.and_then(|p| web.and_then(|w| crate::remote::Listener::start(p, w).map_err(|e| format!("{e:#}")))) {
                 Ok(l) => h.remote = Some(l),
                 Err(problem) => h.error = Some(problem),
             }
