@@ -659,6 +659,17 @@ mod tests {
         s.take(vec![json!({"source": "t", "call": "big", "id": "a", "args": MAX_ANSWER})]);
         assert!(next(&mut s)["a"]["error"].as_str().unwrap().contains("larger than 256 KB"));
         s.take(vec![json!({"source": "t", "open": "chunks", "id": "c", "args": 5})]);
+        // All five chunks in before the answer: next() answers as soon as one is there, and a
+        // busy machine may not have sent the rest yet.
+        let all_in = |s: &Sources| s.streams.get("c").is_some_and(|c| c.events.len() as u64 + c.dropped == 5);
+        for _ in 0..400 {
+            s.pump();
+            if all_in(&s) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(all_in(&s), "the five chunks arrive");
         let got = next(&mut s);
         assert_eq!(got["c"]["events"].as_array().unwrap().len(), 2, "two 100 KB events fit in 256 KB");
         assert_eq!(got["c"]["dropped"], 3);
