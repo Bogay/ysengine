@@ -53,12 +53,15 @@ impl Textures for Armed {
     fn mesh(&mut self, name: &str) -> Result<u32, String> {
         Ok(if name == "bot" { 7 } else { 0 })
     }
-    fn posed_mesh(&mut self, mesh: u32, _: &[AnimLayer], _: bool, _: &[(&str, f32)]) -> Result<u32, String> {
+    fn posed_mesh(&mut self, mesh: u32, _: &[AnimLayer], _: bool, _: &[(&str, f32)], _: &[BonePose]) -> Result<u32, String> {
         Ok(mesh + 100)
     }
-    fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
+    fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, pose: &[BonePose], names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
         assert_eq!(mesh, 7, "nodes of the file's mesh, not the posed copy");
         self.0.push(format!("{:?} {looping}", layers.map(|l| l.iter().map(|l| (l.clip, l.time)).collect::<Vec<_>>())));
+        if !pose.is_empty() {
+            self.0.push(format!("pose {:?}", pose.iter().map(|p| (p.node.as_ref(), p.turn.is_some())).collect::<Vec<_>>()));
+        }
         names
             .iter()
             .map(|n| match *n {
@@ -1016,4 +1019,18 @@ fn mesh_draws_split_by_alpha_mode() {
     assert_eq!(spans(&mut t, json!({"mesh": "hero"})), [(None, false)], "all blend: one draw, as before");
     let mut t = Parted(Vec::new());
     assert_eq!(spans(&mut t, json!({"mesh": "cube"})), [(None, false)], "no materials (OBJ, built-in): as before");
+}
+
+/// A mesh's `pose` reaches the posed mesh and `attach` (a sword in a hand
+/// turned from code follows it).
+#[test]
+fn pose_reaches_attach() {
+    let mut t = Armed(Vec::new());
+    let view = json!([{"mesh": "bot", "pose": {"hand": {"turn": [0, 1, 0]}}, "attach": {"hand": [{"mesh": "sword"}]}}]);
+    let (draws, r) = draws3d(&mut t, view);
+    r.unwrap();
+    assert_eq!(draws[0].mesh, 107, "posed: a pose alone poses the mesh");
+    assert_eq!(t.0, ["None true", "pose [(\"hand\", true)]"]);
+    let (_, r) = draws3d(&mut t, json!([{"mesh": "bot", "pose": {"hand": 1}}]));
+    assert!(r.unwrap_err().contains("mesh pose hand: give {rot turn pos scale}"));
 }

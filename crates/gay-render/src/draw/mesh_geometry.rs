@@ -91,14 +91,15 @@ pub fn add(out: &mut Value, ask: &Value, rig: Option<&Rig>, rest: impl FnOnce() 
     let layers = ask.get("anim").map(|a| super::anim_layers(ask, a)).transpose()?;
     let morph_named = super::mesh_morph(ask)?;
     let morph: Vec<(&str, f32)> = morph_named.iter().map(|(k, w)| (k.as_ref(), *w)).collect();
-    let m = if layers.is_none() && morph.is_empty() {
+    let pose = super::mesh_pose(ask)?;
+    let m = if layers.is_none() && morph.is_empty() && pose.is_empty() {
         rest()?
     } else {
         let layers = layers.unwrap_or_default();
-        let rig = rig.ok_or_else(|| super::no_rig(&layers, &morph))?;
+        let rig = rig.ok_or_else(|| super::no_rig(&layers, &morph, &pose))?;
         let resolved = super::rig_layers(rig, &layers, super::mesh_looping(ask)?)?;
         let weights = rig.morph_weights(&resolved, &morph)?;
-        rig.pose_morphed(&resolved, &weights)
+        rig.pose_morphed(&resolved, &weights, &super::rig_pose(rig, &pose)?)
     };
     out["geometry"] = geometry(&m)?;
     Ok(())
@@ -235,6 +236,34 @@ mod tests {
         assert!(files.mesh_info(&json!({"mesh": "rock", "gltf": true})).unwrap_err().contains("not a glTF file"));
         let e = gltf_named("arm.glb", &mut |_: &str| Ok(None)).err().unwrap();
         assert_eq!(load_message(e), "assets/arm.glb is still loading");
+    }
+
+    /// `pose` in a pick: joints and geometry follow it, as on a draw; it
+    /// works without `anim`; bad poses and unknown nodes are errors.
+    #[test]
+    fn picks_follow_a_pose() {
+        use super::super::Textures;
+        let glb = crate::mesh::rig::rigged();
+        let mut files = super::super::MeshFiles::new(move |f: &str| if f == "arm.glb" { Ok(Some(glb.clone())) } else { Err("no file".into()) });
+        let joint = |a: &Value| -> Vec<f64> { a["joints"]["node-1"].as_array().unwrap()[12..15].iter().map(|x| x.as_f64().unwrap()).collect() };
+        let rest = files.mesh_info(&json!({"mesh": "arm", "joints": ["node-1"]})).unwrap();
+        assert_eq!(joint(&rest), [0.0, 1.0, 0.0]);
+        let moved = files.mesh_info(&json!({"mesh": "arm", "joints": ["node-1"], "pose": {"node-0": {"pos": [2, 0, 0]}}})).unwrap();
+        assert_eq!(joint(&moved), [2.0, 1.0, 0.0]);
+        let g = files.mesh_info(&json!({"mesh": "arm", "geometry": true, "pose": {"node-0": {"pos": [2, 0, 0]}}})).unwrap();
+        let g0 = files.mesh_info(&json!({"mesh": "arm", "geometry": true})).unwrap();
+        let x = |a: &Value| a["geometry"]["positions"][0].as_f64().unwrap();
+        assert_eq!(x(&g) - x(&g0), 2.0, "the triangle moves with its joints");
+        let e = files.mesh_info(&json!({"mesh": "arm", "joints": ["node-1"], "pose": {"hand": {"turn": 1}}})).unwrap_err();
+        assert!(e.contains("pose: no node \"hand\" (nodes: node-0, node-1, node-2)"), "{e}");
+        for (bad, says) in [(json!([1]), "map of node name"), (json!({"node-1": 3}), "give {rot turn pos scale}"), (json!({"node-1": {"spin": 1}}), "no key \"spin\""), (json!({"node-1": {"turn": [1, 2]}}), "turn needs a yaw"), (json!({"node-1": {"pos": 1}}), "pos needs [x y z]")] {
+            let e = files.mesh_info(&json!({"mesh": "arm", "joints": ["node-1"], "pose": bad})).unwrap_err();
+            assert!(e.contains(says), "{e}");
+        }
+        let cube = files.mesh("cube").unwrap();
+        let ask = json!({"pose": {"a": {"turn": 1}}});
+        let pose = super::super::mesh_pose(&ask).unwrap();
+        assert!(files.posed_mesh(cube, &[], true, &[], &pose).unwrap_err().contains("pose: this mesh has no nodes"));
     }
 
     #[test]

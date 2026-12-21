@@ -93,16 +93,16 @@ pub trait Textures {
     }
     /// Mesh `mesh` (from `mesh()`) posed at the blend of `layers` of its
     /// animation clips (at rest without any), with morph target weights
-    /// `morph` set by name, as a mesh id for this frame: an `anim` or
-    /// `morph` mesh draw. With `looping` times wrap around each clip, else
-    /// they stop at its ends.
-    fn posed_mesh(&mut self, _mesh: u32, _layers: &[AnimLayer], _looping: bool, _morph: &[(&str, f32)]) -> Result<u32, String> {
+    /// `morph` set by name and nodes set from code (`pose`), as a mesh id
+    /// for this frame: an `anim`, `morph` or `pose` mesh draw. With
+    /// `looping` times wrap around each clip, else they stop at its ends.
+    fn posed_mesh(&mut self, _mesh: u32, _layers: &[AnimLayer], _looping: bool, _morph: &[(&str, f32)], _pose: &[BonePose]) -> Result<u32, String> {
         Err("animated meshes need the GPU renderer".into())
     }
     /// The matrices of the nodes `names` of mesh `mesh` (from `mesh()`),
-    /// posed as `posed_mesh` poses it (at rest without `layers`), in the
-    /// mesh's own space: where `attach` hangs things.
-    fn mesh_nodes(&mut self, _mesh: u32, _layers: Option<&[AnimLayer]>, _looping: bool, _names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
+    /// posed as `posed_mesh` poses it (at rest without `layers`), `pose`
+    /// included, in the mesh's own space: where `attach` hangs things.
+    fn mesh_nodes(&mut self, _mesh: u32, _layers: Option<&[AnimLayer]>, _looping: bool, _pose: &[BonePose], _names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
         Err("3D meshes need the GPU renderer".into())
     }
     /// What a `{"pick" "mesh" "mesh" name}` effect (`ask`) answers: the
@@ -154,9 +154,74 @@ pub fn mesh_morph<'v, N: Node<'v>>(cmd: N) -> Result<Vec<(std::borrow::Cow<'v, s
     Ok(out)
 }
 
-/// The error for `anim` or `morph` on a mesh without a rig.
-pub fn no_rig(layers: &[AnimLayer], morph: &[(&str, f32)]) -> String {
-    if layers.is_empty() && !morph.is_empty() {
+/// One node of a `mesh` command's (or mesh pick's) `pose`: `{node: {rot
+/// turn pos scale}}`, set from code over what the clips give
+/// (`rig::NodePose`). `rot` and `turn` take a yaw, [x y z] radians or a
+/// quaternion [x y z w], as a mesh's `rot`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BonePose<'a> {
+    pub node: std::borrow::Cow<'a, str>,
+    pub rot: Option<crate::mesh::Mat4>,
+    pub turn: Option<crate::mesh::Mat4>,
+    pub pos: Option<[f32; 3]>,
+    pub scale: Option<[f32; 3]>,
+}
+
+/// Most nodes one `pose` may set.
+pub const MAX_POSE_NODES: usize = 512;
+
+/// A `mesh` command's `pose`, empty without one.
+pub fn mesh_pose<'v, N: Node<'v>>(cmd: N) -> Result<Vec<BonePose<'v>>, String> {
+    let Some(p) = cmd.get("pose").filter(|p| !p.is_null()) else { return Ok(Vec::new()) };
+    let shape = "mesh pose wants a map of node name to {rot turn pos scale}";
+    let mut out = Vec::new();
+    for (node, v) in p.entries().ok_or(shape)? {
+        if !v.is_map() {
+            return Err(format!("mesh pose {node}: give {{rot turn pos scale}}, not {}", v.to_json()));
+        }
+        let what = format!("mesh pose {node}");
+        let rot = v.get("rot").map(|r| crate::mesh::parse_rot(r, &what)).transpose()?;
+        let turn = v.get("turn").map(|r| crate::mesh::parse_rot(r, &format!("{what} turn")).map_err(|e| e.replacen(" rot ", " ", 1))).transpose()?;
+        let pos = match v.get("pos") {
+            None => None,
+            Some(p) => Some(crate::node::fixed(Some(p)).ok_or(format!("{what} pos needs [x y z]"))?),
+        };
+        let scale = v.get("scale").map(|s| crate::mesh::parse_scale(s, &what)).transpose()?;
+        for (k, _) in v.entries().into_iter().flatten() {
+            if !["rot", "turn", "pos", "scale"].contains(&k.as_ref()) {
+                return Err(format!("{what}: no key {k:?} (rot turn pos scale)"));
+            }
+        }
+        out.push(BonePose { node, rot, turn, pos, scale });
+    }
+    if out.len() > MAX_POSE_NODES {
+        return Err(format!("mesh pose: at most {MAX_POSE_NODES} nodes"));
+    }
+    Ok(out)
+}
+
+/// `pose` as `rig`'s nodes; an unknown name is an error that lists them.
+pub fn rig_pose(rig: &crate::mesh::rig::Rig, pose: &[BonePose]) -> Result<Vec<crate::mesh::rig::NodePose>, String> {
+    pose.iter()
+        .map(|p| match rig.node(&p.node) {
+            Some(node) => Ok(crate::mesh::rig::NodePose { node, rot: p.rot, turn: p.turn, pos: p.pos, scale: p.scale }),
+            None => Err(format!("pose: no node {:?} (nodes: {})", p.node, some_nodes(rig))),
+        })
+        .collect()
+}
+
+/// The first 40 of `rig`'s node names, for an error.
+fn some_nodes(rig: &crate::mesh::rig::Rig) -> String {
+    let mut known: Vec<&str> = rig.names.iter().map(String::as_str).collect();
+    known.truncate(40);
+    format!("{}{}", known.join(", "), if rig.names.len() > 40 { ", ..." } else { "" })
+}
+
+/// The error for `anim`, `morph` or `pose` on a mesh without a rig.
+pub fn no_rig(layers: &[AnimLayer], morph: &[(&str, f32)], pose: &[BonePose]) -> String {
+    if layers.is_empty() && morph.is_empty() && !pose.is_empty() {
+        "pose: this mesh has no nodes (a glTF file with animations or skins)".into()
+    } else if layers.is_empty() && !morph.is_empty() {
         "morph: this mesh has no morph targets".into()
     } else {
         "anim: this mesh has no animations (a glTF file with animations or skins)".into()
@@ -230,22 +295,19 @@ pub fn rig_layers(rig: &crate::mesh::rig::Rig, layers: &[AnimLayer], looping: bo
     Ok(resolved)
 }
 
-/// The matrices of nodes `names` of `rig` posed at `layers` (rest without).
-pub fn mesh_node_matrices(rig: &crate::mesh::rig::Rig, layers: Option<&[AnimLayer]>, looping: bool, names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
+/// The matrices of nodes `names` of `rig` posed at `layers` (rest without)
+/// with `pose` set over them.
+pub fn mesh_node_matrices(rig: &crate::mesh::rig::Rig, layers: Option<&[AnimLayer]>, looping: bool, pose: &[BonePose], names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
     let resolved = match layers {
         Some(l) => rig_layers(rig, l, looping)?,
         None => Vec::new(),
     };
-    let global = rig.globals(&resolved);
+    let global = rig.globals(&resolved, &rig_pose(rig, pose)?);
     names
         .iter()
         .map(|n| match rig.node(n) {
             Some(i) => Ok(unscaled(global[i])),
-            None => {
-                let mut known: Vec<&str> = rig.names.iter().map(String::as_str).collect();
-                known.truncate(40);
-                Err(format!("attach: no node {n:?} (nodes: {}{})", known.join(", "), if rig.names.len() > 40 { ", ..." } else { "" }))
-            }
+            None => Err(format!("attach: no node {n:?} (nodes: {})", some_nodes(rig))),
         })
         .collect()
 }
@@ -279,7 +341,7 @@ pub fn mesh_info_of(rig: Option<&crate::mesh::rig::Rig>, bounds: ([f32; 3], [f32
         let names: Vec<&str> = want.as_array().and_then(|a| a.iter().map(Value::as_str).collect()).ok_or("pick mesh joints wants a list of node names")?;
         let rig = rig.ok_or("pick mesh joints: this mesh has no nodes (a glTF file with animations or skins)")?;
         let layers = ask.get("anim").map(|a| anim_layers(ask, a)).transpose()?;
-        let ms = mesh_node_matrices(rig, layers.as_deref(), mesh_looping(ask)?, &names)?;
+        let ms = mesh_node_matrices(rig, layers.as_deref(), mesh_looping(ask)?, &mesh_pose(ask)?, &names)?;
         let joints: serde_json::Map<String, Value> = names.iter().zip(ms).map(|(n, m)| (n.to_string(), json!(m.map(round)))).collect();
         out["joints"] = Value::Object(joints);
     }
@@ -380,19 +442,20 @@ impl Textures for MeshFiles<'_> {
     fn mesh_bounds(&mut self, mesh: u32) -> Option<([f32; 3], [f32; 3])> {
         self.loaded(mesh).ok().map(|m| m.0)
     }
-    fn posed_mesh(&mut self, mesh: u32, layers: &[AnimLayer], looping: bool, morph: &[(&str, f32)]) -> Result<u32, String> {
+    fn posed_mesh(&mut self, mesh: u32, layers: &[AnimLayer], looping: bool, morph: &[(&str, f32)], pose: &[BonePose]) -> Result<u32, String> {
         // Checked as the GPU checks it; picked by its rest bounds.
         match &self.loaded(mesh)?.1 {
             Some(rig) => {
                 let resolved = rig_layers(rig, layers, looping)?;
+                rig_pose(rig, pose)?;
                 rig.morph_weights(&resolved, morph).map(|_| mesh)
             }
-            None => Err(no_rig(layers, morph)),
+            None => Err(no_rig(layers, morph, pose)),
         }
     }
-    fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
+    fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, pose: &[BonePose], names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
         match &self.loaded(mesh)?.1 {
-            Some(rig) => mesh_node_matrices(rig, layers, looping, names),
+            Some(rig) => mesh_node_matrices(rig, layers, looping, pose, names),
             None => Err("attach: this mesh has no nodes to attach to (a glTF file with animations or skins)".into()),
         }
     }
