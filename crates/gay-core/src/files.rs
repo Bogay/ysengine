@@ -465,6 +465,13 @@ pub fn with_lint_config(r: &Value, root: &Path) -> Value {
     if lint && r.get("unused-plugins").is_none() && root.join("main.ys").is_file() {
         r["unused-plugins"] = crate::game::unused_plugins(&crate::platform::Native, root).into();
     }
+    // The scenes and prefabs, for the scene-* rules (gay-ys-host code/scenes.rs).
+    #[cfg(not(target_arch = "wasm32"))]
+    if lint && r.get("scenes").is_none() && root.join("main.ys").is_file() {
+        let (scenes, prefabs) = lint_scenes(root);
+        r["scenes"] = scenes;
+        r["prefabs"] = prefabs;
+    }
     // The order the game loads its plugins in (src/game/ `sources`).
     #[cfg(not(target_arch = "wasm32"))]
     if r.get("plugin-order").is_none()
@@ -1111,4 +1118,30 @@ mod tests {
         assert!(a["l"]["error"].as_str().unwrap().contains("no user:// folder"), "{a}");
         std::fs::remove_dir_all(&root).unwrap();
     }
+}
+
+/// scenes/*.yaml as {path {"text" "data"}} and prefabs/*.yaml as {name
+/// data}, for a lint request. A file that doesn't parse is left out (the
+/// game says why when it loads it).
+#[cfg(not(target_arch = "wasm32"))]
+fn lint_scenes(root: &std::path::Path) -> (Value, Value) {
+    let read = |dir: &str| -> Vec<(String, String, Value)> {
+        let mut out: Vec<(String, String, Value)> = std::fs::read_dir(root.join(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|f| {
+                let name = f.file_name().to_string_lossy().into_owned();
+                let stem = name.strip_suffix(".yaml")?.to_string();
+                let text = std::fs::read_to_string(f.path()).ok()?;
+                let data = crate::load::load::<crate::load::Yaml>(&text).ok()?.0;
+                Some((stem, text, data))
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    };
+    let scenes = read("scenes").into_iter().map(|(stem, text, data)| (format!("scenes/{stem}.yaml"), serde_json::json!({"text": text, "data": data}))).collect();
+    let prefabs = read("prefabs").into_iter().map(|(stem, _, data)| (stem, data)).collect();
+    (Value::Object(scenes), Value::Object(prefabs))
 }

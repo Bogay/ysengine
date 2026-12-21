@@ -38,6 +38,7 @@ use std::rc::Rc;
 use gay_ys::value::Value;
 
 mod defscript;
+mod scenes;
 mod shader;
 
 /// The path the prelude goes by in answers (its text is `prelude`'s answer).
@@ -1387,19 +1388,10 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                     problems.push(p.json());
                 }
             }
-            // The game's plugin folders that config requires: doesn't turn
-            // on, which the host passes in (crates/gay-core/src/game/ unused_plugins).
-            let main_checked = only.as_ref().is_none_or(|o| o.contains(&"main.ys"));
-            for name in req.get("unused-plugins").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_str).filter(|_| main_checked) {
-                let level = config.level("main.ys", "unused-plugin");
-                if level == crate::rules::Level::Off {
-                    continue;
-                }
-                let main = sources.iter().find(|(f, _)| f == "main.ys").map_or("", |(_, t)| t.as_str());
-                let line = main.lines().position(|l| l.contains("requires")).map_or(1, |i| i as u32 + 1);
-                let msg = format!("plugins/{name}/ doesn't load: add {name} to config's requires: to turn it on, or remove the folder");
-                let p = Problem { file: "main.ys".to_string(), line, col: 1, end: 1, severity: level.name(), kind: "engine", msg, rule: "unused-plugin" };
-                problems.push(p.json());
+            // What the host passes in about the game's folder: unused
+            // plugin folders, the scenes and prefabs (code/scenes.rs).
+            if only.as_ref().is_none_or(|o| o.contains(&"main.ys")) {
+                problems.extend(scenes::problems(&p, req, &config, sources));
             }
             // The game's own plugins' public names, against the prefixes
             // the host passes in (crates/gay-formats/src/plugin_manifest.rs `prefixes`).

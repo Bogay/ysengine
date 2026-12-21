@@ -1,0 +1,32 @@
+!ys-0
+# What tools and plugins show of the selection while another tool is on
+# (ed-<p>-sel-overlay, src/25-tools.ys): the physics tool's colliders and
+# the path plugin's line, in the Select tool.
+
+doc =::
+  entities:
+  - {id: crate, pos: [100, 100], look: {rect: [20, 20]}, body: {size: [20, 20]}}
+  - {id: track, pos: [200, 100], path: {nodes: [[0, 0], [50, 0], [50, 40]]}}
+  - {id: plain, pos: [300, 100], look: {rect: [8, 8]}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+s2 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+r =: ed-layout(s2.screen.0 s2.screen.1).view
+defn sel(s ids): ed-select(s ids last(ids))
+lines =: \(count(filter(\(get(_ "line")) _)))
+
+none =: ed-sel-overlays(s2 r)
+crate =: ed-physics-sel-overlay(sel(s2 ["crate"]) r ["crate"])
+track =: ed-path-sel-overlay(sel(s2 ["track"]) r ["track"])
+both =: ed-sel-overlays(sel(s2 ["crate" "track"]) r)
+plain =: ed-sel-overlays(sel(s2 ["plain"]) r)
+in-physics =: ed-sel-overlays(assoc(sel(s2 ["crate" "track"]) "tool" "physics") r)
+
+=>: check(
+  expect("nothing selected, nothing drawn" none [])
+  expect("a selected body's collider" (lines(crate) >= 4) true)
+  expect("a selected path's line" (lines(track) >= 2) true)
+  expect("both in the Select tool" count(both) (count(crate) + count(track)))
+  expect("an entity with neither has none" plain [])
+  expect("the current tool draws its own" count(in-physics) count(track)))

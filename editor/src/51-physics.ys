@@ -640,6 +640,16 @@ defn ed-ph-overlay-2d(s r):
       =>: vec(concat(bodies joints handles ed-ph-draw-link(s r doc)))
     else: vector()
 
+# The selected entities' colliders while another tool is on (25-tools.ys).
+defn ed-physics-sel-overlay(s r ids):
+  doc =: ed-doc(s)
+  pairs =: keep(\(when-let([e ed-entity(s.scene doc _)] vector(_ e))) ids)
+  if ed-3d-scene?(s):
+    then:
+      pr =: ed-3d-proj(s r)
+      =>: vec(mapcat(\(ed-ph3-draw-body(s pr _ nil)) filter(\(ed-pos3?(get(second(_) "pos"))) pairs)))
+    else: vec(mapcat(partial(ed-ph-draw-entity s r ed-ph-scale(s r)) filter(\(ed-pos2?(get(second(_) "pos"))) pairs)))
+
 # ---- edits
 
 # Change keys of the entity's own body (its prefab's stay under it).

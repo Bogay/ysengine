@@ -281,6 +281,16 @@ defn ed-path-overlay(s r):
       vec: concat(others mine)
     else: vector()
 
+# A selected path's line while another tool is on (25-tools.ys).
+defn ed-path-sel-overlay(s r ids):
+  doc =: ed-doc(s)
+  es =: filter(\(_ && pth-2d?(_)) map(\(ed-entity(s.scene doc _)) ids))
+  vec: mapcat(\(pth-sel-line(s r _)) es)
+
+defn pth-sel-line(s r e):
+  path =: pth-path(s e)
+  if (map?(path) && seq(pth-nodes(path))): pth-lines(pth-screen-points(s r ed-world(s e) path) PTH-COLOR 2) []
+
 # ---- the panel
 
 defn pth-hint(ui text x y): ui-label(ui text x y {"color" "dim" "size" 13})

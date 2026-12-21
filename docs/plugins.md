@@ -836,6 +836,12 @@ it runs on every update whichever tool is picked (the `ldtk-import` plugin's
 Watch uses it to keep importing while you use other tools). On its own it
 doesn't make the plugin a tool.
 
+Likewise `ed-<name>-sel-overlay(s r ids)` returns draw commands for the
+selected entities (`ids`), drawn over the view in edit mode while another
+tool is picked: the path plugin draws a selected path's line in the Select
+tool this way, and the physics tool a selected collider. The plugin's own
+tool keeps drawing with `-overlay`.
+
 A plugin can add to the rest of the editor too (these don't make it a tool either):
 
 - `ed-<name>-add-item(s)` returns `{"label" "path" "entity" {...}}`: an entry in

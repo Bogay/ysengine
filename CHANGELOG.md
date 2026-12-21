@@ -58,6 +58,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   and W/E/R the 3D gizmo modes in a 3D scene; tooltips show each tool's key, and Ctrl+/ (or the
   palette menu's Keyboard shortcuts) lists every key. A plugin tool can name its own key in
   `plugin.yaml` (`editor: {key: ...}`). `{cmd: keys}` returns the list.
+- **Selection overlays and scene script lints (editor UX PR 5).** A selected entity's collider and
+  a selected path's line now show in the Select tool (and any other), through a new plugin hook
+  `ed-<p>-sel-overlay(s r ids)`. `gay lint` (and the LSP) check scenes against the game's
+  defscripts: `scene-script` (no such script), `scene-prop` (a prop that doesn't fit its schema) and
+  `scene-listens` (no sender, no hook, or an event the sender doesn't emit).
 - **The classic browser studio is gone (studio-in-YS PR 7).** **Breaking** for links:
   `web/index.html` (the CodeMirror studio) and the website's `/repl/classic/` are removed, as
   0.6.0 said. The studio is `web/edit.html` (the website's `/repl/`), with its Code tool,
