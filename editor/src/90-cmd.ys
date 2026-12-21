@@ -926,6 +926,7 @@ ED-CMDS =::
   select:: vector(ed-cmd-select "scene")
   tool:: vector(ed-cmd-tool nil)
   keys:: vector(ed-cmd-keys nil)
+  dock:: vector(ed-cmd-dock nil)
   prefab-from:: vector(ed-cmd-prefab-from "entity")
   paint:: vector(ed-cmd-paint "scene")
   tileset-get:: vector(ed-cmd-tileset-get nil)
