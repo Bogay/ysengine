@@ -213,10 +213,17 @@ with the command's reply.
   frames and `audio.wav` when ffmpeg is not on the PATH). The game plays on
   while it renders, and the toolbar shows how far it got; scrubbing back
   first renders up to there. While it plays, the
-  inspector shows the selected entity as the game has it now, read only: its
+  inspector shows the selected entity as the game has it now: its
   position (its body's, when physics moves it), rot, scale, tags and props,
   any data the game added to it, and its body's velocity. Values that differ
-  from the scene file are yellow. It reads the entities the scene helpers
+  from the scene file are yellow. The rows the scene file has (pos, rot, scale,
+  tags, props) are fields: type a value and press Enter, and it goes into the
+  scene (one undo step) and, as a live edit, into the playing game. **Keep**
+  beside a yellow row writes the value the game has now into the scene, and
+  **Keep all** every yellow row, so a position or a prop you tuned by playing
+  stays after Stop (numbers are kept to 2 decimals). Save writes them to the
+  file as usual. The game reads your keys too while it plays, so Pause first
+  when it would act on what you type. It reads the entities the scene helpers
   spawned (`s["entities"]`), so a thing the game removed (a collected coin)
   says so, and a game that keeps its own copy elsewhere (maze's player and
   ghost) shows the scene's values. Pick a name on the left to watch another
@@ -1196,6 +1203,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: tool, tool: tiles}` | pick a tool, as its toolbar icon does, so a `shot` shows its panel |
 | `{cmd: keys}` / `{cmd: keys, open: true}` | the keyboard shortcuts as `keys: [{what, keys}]` (what ctrl+/ lists); `open: true` opens that list, for a `shot` |
 | `{cmd: dock, tab: log}` | open the dock on a tab (`console`, `log` or a plugin's); `open: false` closes it. Replies `open`, `tab` and `tabs` |
+| `{cmd: play}` / `{cmd: play, on: false}` | Play and Stop, as the toolbar button does. Replies `mode` |
+| `{cmd: live-keep, id: bob}` / `{cmd: live-keep, keys: [pos, props.hp]}` | while playing, write the game's values of the entity's changed rows into the scene, as **Keep all** does (`keys`: only those, dotted). `id` selects it first; the inspector reads it ten times a second, so right after a new selection it answers "no live reading yet": ask again. Replies `kept` |
 | `{cmd: slice, image: hero, grid: {cell: [16, 16], name: run}, pivot: [0.5, 1]}` | slice `assets/hero.png` as the Assets tool's slicer does and write `assets/hero.atlas.json`. `grid`: `cell` (needed), `offset`, `gap`, `name` (the image's by default); `pivot` goes on the grid's cells. `regions: {name: [x, y, w, h], other: {pivot: [0.5, 1]}, old: null}` sets a rect, merges into a region, or removes one; `clear: true` drops the regions there first. With none of these it only reads the atlas. Replies `path`, `size` (the image's) and `regions` as written |
 | `{cmd: terrain-bits, tileset: ground, terrain: grass, tile: [3, 2], mask: n e}` | a terrain's tiles and their masks, as terrain setup shows them: replies `terrain`, `mode`, `layout`, `at` and `tiles` (`[{tile: [col, row], mask: n e}, ...]`, by row) with the tileset as `tileset-get` gives it. With `tile` and `mask` (`n e`, `full`, `none`; `null` takes the tile out of the terrain) that tile of the sheet gets the mask first, as clicking its parts does (a draft, like `tileset-set`). `tileset` and `terrain` can be left out when there is only one |
 | `{cmd: terrain-setup, image: tiles, tileset: ground, terrain: grass, tile: [0, 1]}` | open the Assets tool's terrain setup on `assets/tiles.png` (replies once the image is read), so a `shot` after shows it. `tileset` (one drawn from that sheet), `terrain` and `tile` (selected) are optional |
@@ -1396,6 +1405,7 @@ name order before `main.ys`:
 | `26-ui.ys` | The colour tokens, icon buttons, panel fold/pin/lock and pane sizes. |
 | `30-panels.ys` | Toolbar, lists, inspector (and its filter), splitters, status bar. |
 | `32-script.ys` | The Inspector's Script section and Listens rows, and the `scripts` and `check-scripts` commands. |
+| `35-live.ys` | The Inspector while playing: the game's values, edits and Keep written back to the scene (and the `play` and `live-keep` commands). |
 | `38-dock.ys` | The dock under the view: Console, Log and plugin tabs (and the `dock` command). |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
 | `50-terrain.ys` | Tilesets (read, edited by `tileset-*`, saved) and the Tiles tool's terrain brush. |

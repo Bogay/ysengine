@@ -475,8 +475,8 @@ defn update(s in):
   # The history before this update's edits: with Rec on, ed-tl-record turns
   # them into keys.
   h0 =: s.hist
-  # While playing, the inspector is read only: it shows the game (35-live.ys).
-  s =: assoc(if((s.mode == "play") s ed-inspector-edits(s ui)) "ui" ui)
+  # While playing, the inspector shows the game and writes back (35-live.ys).
+  s =: assoc(if((s.mode == "play") ed-live-edits(s ui) ed-inspector-edits(s ui)) "ui" ui)
   # Requests an inspector button made (Check scripts, Open code).
   ifx =: vec(get(s "fx-out" []))
   s =: dissoc(s "fx-out")
