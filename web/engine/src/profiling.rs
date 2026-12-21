@@ -3,8 +3,8 @@
 //! gay_ys_host::frames), the memory profiler's samples and report section
 //! ([`MemoryWatch`], gay_ys_host::memory), and the profile files: rows,
 //! report, collapsed stacks and Chrome trace events ([`profile_files`],
-//! gay_ys_host::profile). engine.js keeps them and the studio's panels
-//! (web/panels.js) show them.
+//! gay_ys_host::profile). engine.js keeps them and answers the editor's
+//! Profile tab and hosted games' profile asks with them (web/host.js).
 
 use gay_ys_host::gay_ys::mem;
 use gay_ys_host::{frames, memory, profile};
@@ -109,12 +109,6 @@ fn sample(tick: f64, state_bytes: f64, heap_bytes: f64) -> memory::Sample {
         heap_bytes: heap_bytes.max(0.0) as usize,
         ..Default::default()
     }
-}
-
-/// Bytes for people: `812 B`, `14.2 KB`, `1.2 MB`.
-#[wasm_bindgen(js_name = memorySize)]
-pub fn memory_size(bytes: f64) -> String {
-    memory::size(bytes.max(0.0) as usize)
 }
 
 /// Calls the profiler's timeline keeps (the last ones), as on the desktop.

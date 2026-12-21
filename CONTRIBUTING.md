@@ -43,7 +43,7 @@ Where things are:
 | `crates/gay-physics` | Rigid-body physics (Rapier 2D and 3D), the same code on the desktop and in the browser (web/physics) |
 | `editor/` | The scene editor, itself a GAY Engine game |
 | `examples/sketch/` | The sketch: one main.ys beside its running game (web/sketch.html), also a GAY Engine game |
-| `web/` | The browser engine, editor and REPL pages ([web/README.md](web/README.md)) |
+| `web/` | The browser engine, studio, sketch and player pages ([web/README.md](web/README.md)) |
 | `examples/games/` | Sample games, which double as tests |
 | `crates/gay-server` | gay-server, which runs YS apps that answer HTTP ([docs/server.md](docs/server.md)) |
 | `examples/server/` | Example gay-server apps, each with its own `test/`; some are deployed as public demos; `relay` is the multiplayer relay |
@@ -129,7 +129,7 @@ packages (so the browser tests run) and runs `cargo xtask check --full`, moves t
 `Unreleased` entries under `## <version> (<date>)` (leaving `Unreleased` empty), sets
 every in-repo package version (each `Cargo.toml` and its `Cargo.lock` entries,
 `ENGINE_VERSION` in `web/engine.js`), builds the engine and the
-REPL bundle in `out/artifact/`, regenerates `notices.yaml` (`just notices`: the third-party
+studio bundle in `out/artifact/`, regenerates `notices.yaml` (`just notices`: the third-party
 license list every build and bundle ships; it goes in the release commit when it changed), checks
 `gay --version`, and commits
 `Release <version>`. Then push it to `release/v<version>` and open the pull request
@@ -159,7 +159,7 @@ which starts by itself when the release pull request is merged.
    that opens one (title it `Release <version>`, or merging it won't publish).
 2. Read the pull request and merge it. **Merging it publishes the release**: Release: publish
    builds `gay-engine` for Linux x86_64, macOS (Apple silicon) and Windows x86_64 with the
-   example games, and the browser REPL bundle, tags the merged commit `v<version>`
+   example games, and the browser studio bundle, tags the merged commit `v<version>`
    (annotated), and makes a GitHub Release with those files, `SHA256SUMS` and the version's
    CHANGELOG section as its notes. It also attaches `gay-engine-web-pkg-<version>.tar.gz`
    (web/engine/pkg and web/physics/pkg) and its `.sha256`: `gay bundle --web` downloads it

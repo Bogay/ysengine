@@ -257,8 +257,6 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-edit", node(&["web/edit.e2e.mjs"]));
     // The sketch (web/sketch.html): Live, Run and a shared link.
     s.run("web-sketch", node(&["web/sketch.e2e.mjs"]));
-    // The classic studio (web/index.html): game list, edits kept in the page and sent to the running game.
-    s.run("web-studio", node(&["web/studio.e2e.mjs"]));
     // Hosted games: files in memory, the time limit and game-relative folders.
     s.run("web-host", node(&["web/host.e2e.mjs"]));
     // Game packages downloaded in the page and hosted from memory (a server on port 8766).

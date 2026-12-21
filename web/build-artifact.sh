@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bundle the browser studio (the REPL page) into out/artifact/ as one folder: the page, its
+# Bundle the browser studio (edit.html) into out/artifact/ as one folder: the page, its
 # scripts, the engine's wasm module (web/engine/pkg: ysc, the YS runtime; the
 # wgpu renderer), the physics (web/physics/pkg),
 # src/{prelude,driver}.ys, examples/games/*/main.ys and the scene editor (editor/, edit.html).
@@ -8,9 +8,8 @@
 #
 #   web/build-artifact.sh          # out/artifact/, the page as a fragment
 #   web/build-artifact.sh --site   # out/site-repl/: the studio (edit.html) as its
-#                                  # index.html, the classic studio in classic/ (its
-#                                  # title links to the site's home): the project
-#                                  # website's /repl/ (the Website workflow copies it there)
+#                                  # index.html too: the project website's /repl/
+#                                  # (the Website workflow copies it there)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 site=0
@@ -25,10 +24,10 @@ scripts/build-web.sh
 out=out/artifact
 [ "$site" = 0 ] || out=out/site-repl
 rm -rf "$out" && mkdir -p "$out/src"
-cp web/*.js web/style.css "$out/"
+cp web/*.js "$out/"
 # Not the remote-debugging link: only the editor's own page for a phone has it (crates/gay/src/remote/web.rs).
 rm "$out/remote.js"
-# The vendored modules and their licences (not codemirror-src/, which only builds codemirror.mjs).
+# The vendored modules and their licences.
 mkdir -p "$out/vendor" && cp web/vendor/*.mjs web/vendor/*.LICENSE "$out/vendor/"
 mkdir -p "$out/engine/pkg" && cp web/engine/pkg/* "$out/engine/pkg/"
 mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
@@ -72,42 +71,24 @@ done
 # The studio's game list: each game's title and about from its config (web/sources.py games_list).
 python3 -c 'import json, sys; sys.path.insert(0, "web"); from sources import games_list
 print(json.dumps(games_list("examples/games")))' > "$out/games.json"
-python3 - "$out/index.html" "$site" <<'PY'
-import re, sys
-html = open('web/index.html').read()
+# The studio (edit.html#tumble: the scene editor as a whole page). The
+# artifact's index.html is the same page as a fragment; on the website it is
+# the folder's index.html as it is.
+python3 - "$out/edit.html" "$site" <<'PY'
+import os, re, sys
+html = open('web/edit.html').read()
+html = html.replace('</title>', '</title>\n<meta name="ysweb-root" content="./">', 1)
+open(sys.argv[1], 'w').write(html)
+index = os.path.join(os.path.dirname(sys.argv[1]), 'index.html')
 if sys.argv[2] == '1':
-    # A whole page on the website, in classic/ (the studio itself, edit.html,
-    # is the folder's index.html, below): its links and scripts are the
-    # folder's, and the header's name goes back to the site's home.
-    for a, b in [('</title>', '</title>\n<base href="../">\n<meta name="ysweb-root" content="./">'),
-                 ('<strong>GAY Engine</strong>', '<a href="/" class="home"><strong>GAY Engine</strong></a>')]:
-        assert a in html, f'web/index.html has no {a}'
-        html = html.replace(a, b, 1)
-    import os
-    os.makedirs(os.path.join(os.path.dirname(sys.argv[1]), 'classic'), exist_ok=True)
-    open(os.path.join(os.path.dirname(sys.argv[1]), 'classic', 'index.html'), 'w').write(html)
+    open(index, 'w').write(html)
     sys.exit()
 head = re.search(r'<head>(.*)</head>', html, re.S).group(1)
 body = re.search(r'<body>(.*)</body>', html, re.S).group(1)
 head = '\n'.join(l for l in head.strip().splitlines()
                  if 'charset' not in l and 'name="viewport"' not in l)
-head += '\n<meta name="claude:viewport-fit-sides" content="cover">\n<meta name="ysweb-root" content="./">'
-open(sys.argv[1], 'w').write(head + '\n' + body.strip() + '\n')
-PY
-# The studio (edit.html#tumble: the scene editor as a whole page), and the
-# classic studio's Scene mode (edit.html?studio). On the website it is also
-# the folder's index.html, with the classic studio in classic/ for one
-# release (docs/commands.md).
-python3 - "$out/edit.html" "$site" <<'PY'
-import os, sys
-html = open('web/edit.html').read()
-html = html.replace('</title>', '</title>\n<meta name="ysweb-root" content="./">', 1)
-if sys.argv[2] == '1':
-    a = 'id="classic" href="index.html"'
-    assert a in html, f'web/edit.html has no {a}'
-    html = html.replace(a, 'id="classic" href="classic/"', 1)
-    open(os.path.join(os.path.dirname(sys.argv[1]), 'index.html'), 'w').write(html)
-open(sys.argv[1], 'w').write(html)
+head += '\n<meta name="claude:viewport-fit-sides" content="cover">'
+open(index, 'w').write(head + '\n' + body.strip() + '\n')
 PY
 # The sketch (sketch.html, examples/sketch/main.ys): one main.ys beside its running game.
 python3 - "$out/sketch.html" <<'PY'

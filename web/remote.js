@@ -164,8 +164,8 @@ export class RemoteLink {
   }
 
   /** The editor's changed text files (all it sent, crates/gay/src/remote/sync.rs):
-   *  laid over the game's files, and reloaded as the studio does (web/studio.js
-   *  apply): new code keeps the state, scene files go as a scene edit, data
+   *  laid over the game's files, and reloaded by kind (web/project.js fileKind):
+   *  new code keeps the state, scene files go as a scene edit, data
    *  starts the game again. Answers a problem, or nothing. */
   async files(all) {
     const g = this.game;

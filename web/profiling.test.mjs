@@ -1,7 +1,7 @@
 // node web/profiling.test.mjs: the profiler's numbers in the browser come
 // from the engine module (web/engine/src/profiling.rs over crates/gay-ys-host's
 // frames.rs, memory.rs and profile.rs, which cargo test checks): the
-// bindings engine.js and web/panels.js use answer as the desktop's code.
+// bindings engine.js uses answer as the desktop's code.
 // Skipped when web/engine/pkg is not built (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -58,7 +58,6 @@ check('memory: still growing', sec.growth.growing, true);
 check('memory: no history in the browser', [sec['history-bytes'], sec['history-states']], [0, 0]);
 w.set(false);
 w.free();
-check('memory: sizes for people', [812, 14 * 1024 + 200, 1_258_291].map((b) => m.memorySize(b)), ['812 B', '14.2 KB', '1.2 MB']);
 check('trace calls kept', m.traceCalls(), 500_000);
 
 // Profile files: places mapped by the page, paths on one place added up.
