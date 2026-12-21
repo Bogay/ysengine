@@ -110,7 +110,7 @@ impl<'a> Builder<'a> {
             // plays no clips of its own.
             let layers = match mesh_retarget(cmd)? {
                 Some(how) => {
-                    let how = RetargetAsk { mesh: self.sc(&how.mesh).into(), ..how };
+                    let how = RetargetAsk { mesh: self.sc(&how.mesh), ..how };
                     let mut set = self.textures.retarget_pose(base, &how, layers.as_deref().unwrap_or(&[]), looping)?;
                     set.extend(pose.into_iter().map(|p| BonePose { node: p.node.to_string().into(), ..p }));
                     pose = set;
