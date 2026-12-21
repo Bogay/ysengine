@@ -548,3 +548,39 @@ fn fog_and_sky_off_per_draw_or_group() {
     assert_eq!(no_sky.get_pixel(16, 16).0, green, "the mesh still draws");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A glTF material's `alphaMode` says what its image's alpha does: OPAQUE
+/// (the default) ignores it, MASK cuts it at `alphaCutoff`, BLEND blends
+/// it. The image here is white at alpha 0.5 all over, on black.
+#[test]
+fn mesh_alpha_modes() {
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-mesh-alpha-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 255, 255, 128])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    use serde_json::json;
+    let files = [
+        ("opaque-blend", [json!({}), json!({"alphaMode": "BLEND"})]),
+        ("mask", [json!({"alphaMode": "MASK", "alphaCutoff": 0.6}), json!({"alphaMode": "MASK", "alphaCutoff": 0.4})]),
+    ];
+    for (name, mats) in &files {
+        std::fs::write(dir.join(format!("assets/{name}.glb")), gay_render::mesh::rig::two_parts_textured(&png, mats.clone())).unwrap();
+    }
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    // Left half (material 0) and right half (material 1) of the square.
+    let mut row = |mesh: &str| {
+        let view = json!([{"camera3d": [0, 0, 2.4]}, {"mesh": mesh, "unlit": true}]);
+        let img = gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        (img.get_pixel(4, 8).0[0], img.get_pixel(12, 8).0[0])
+    };
+    let (opaque, blend) = row("opaque-blend");
+    assert_eq!(opaque, 255, "OPAQUE ignores the image's alpha");
+    assert!((100..=200).contains(&blend), "BLEND blends it: {blend}");
+    assert_eq!(row("mask"), (0, 255), "MASK: 0.5 is under a 0.6 cutoff and over a 0.4 one");
+    let _ = std::fs::remove_dir_all(&dir);
+}

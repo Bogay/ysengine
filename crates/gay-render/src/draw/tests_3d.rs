@@ -979,3 +979,41 @@ fn camera3d_sky_parses() {
     assert!(err(json!({"camera3d": [0, 0, 5], "fog": {"color": "sky"}})).contains("needs a sky"));
     assert!(err(json!({"light3d": [0, -1, 0], "ambient": {"sky": -1}})).contains("light3d ambient is"));
 }
+
+/// A mesh drawn in its own image is split by its materials' `alphaMode`:
+/// the parts that don't blend are `solid` (drawn with the opaque meshes),
+/// runs alike next to each other are one draw, and `parts` keep the mark
+/// per part. A draw in another image is left whole, as before.
+#[test]
+fn mesh_draws_split_by_alpha_mode() {
+    use crate::mesh::MeshPart;
+    struct Parted(Vec<MeshPart>);
+    impl Textures for Parted {
+        fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+            Some((2, 4.0, 4.0))
+        }
+        fn mesh(&mut self, _: &str) -> Result<u32, String> {
+            Ok(0)
+        }
+        fn mesh_parts(&mut self, _: u32) -> Option<std::sync::Arc<[MeshPart]>> {
+            Some(self.0.clone().into())
+        }
+    }
+    let part = |name: &str, first, count, blend| MeshPart { name: name.into(), first, count, blend };
+    let spans = |t: &mut Parted, cmd: Value| -> Vec<(Option<[u32; 2]>, bool)> {
+        let (draws, r) = draws3d(t, json!([{"camera3d": [0, 0, 5]}, cmd]));
+        r.unwrap();
+        draws.iter().map(|d| (d.range, d.solid)).collect()
+    };
+    let mut t = Parted(vec![part("Face", 0, 6, false), part("Body", 6, 3, false), part("Hair", 9, 3, true), part("Iris", 12, 3, false)]);
+    assert_eq!(spans(&mut t, json!({"mesh": "hero"})), [(Some([0, 9]), true), (Some([9, 3]), false), (Some([12, 3]), true)]);
+    assert_eq!(spans(&mut t, json!({"mesh": "hero", "texture": "skin"})), [(None, false)], "another image: whole, as its alpha says");
+    let parts = spans(&mut t, json!({"mesh": "hero", "parts": {"Hair": {"color": "red"}}}));
+    assert_eq!(parts, [(Some([0, 6]), true), (Some([6, 3]), true), (Some([9, 3]), false), (Some([12, 3]), true)]);
+    let mut t = Parted(vec![part("Face", 0, 6, false), part("Hair", 6, 3, false)]);
+    assert_eq!(spans(&mut t, json!({"mesh": "hero"})), [(None, true)], "nothing blends: one solid draw");
+    let mut t = Parted(vec![part("Glass", 0, 6, true)]);
+    assert_eq!(spans(&mut t, json!({"mesh": "hero"})), [(None, false)], "all blend: one draw, as before");
+    let mut t = Parted(Vec::new());
+    assert_eq!(spans(&mut t, json!({"mesh": "cube"})), [(None, false)], "no materials (OBJ, built-in): as before");
+}

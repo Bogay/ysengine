@@ -131,10 +131,15 @@ impl<'a> Builder<'a> {
                 range: None,
                 cull,
                 fog,
+                solid: false,
             };
             let (draws, parts_problem) = match cmd.get("parts") {
                 Some(parts) => self.mesh_parts(cmd, parts, draw),
                 None => (vec![draw], Ok(())),
+            };
+            let draws = match cmd.get("texture").is_some_and(|v| !v.is_null()) {
+                true => draws,
+                false => self.solid_parts(base, draws),
             };
             let (scene, pass) = self.scene3d();
             scene.draws.extend(draws);
@@ -175,7 +180,7 @@ impl<'a> Builder<'a> {
             let blend = self.blend3(cmd)?;
             let fog = self.fog3(cmd)?;
             let (shader, shader_problem) = self.shader3(cmd);
-            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None, shader, range: None, cull: Cull::None, fog });
+            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None, shader, range: None, cull: Cull::None, fog, solid: false });
             return shader_problem.and(t.problem.map_or(Ok(()), Err));
         }
         Ok(())
@@ -277,6 +282,38 @@ impl<'a> Builder<'a> {
             }
         }
         (out, if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) })
+    }
+
+    /// `draws` of mesh `mesh` in its own image, marked `solid` where their
+    /// materials don't blend (glTF `alphaMode` `OPAQUE` or `MASK`). A whole
+    /// mesh with both kinds is split in two runs or more, so the opaque
+    /// materials draw (and cast shadows) with the opaque meshes and only
+    /// the blending ones are sorted with the see-through draws.
+    fn solid_parts(&mut self, mesh: u32, draws: Vec<Draw3d>) -> Vec<Draw3d> {
+        let Some(runs) = self.textures.mesh_parts(mesh).filter(|r| !r.is_empty()) else { return draws };
+        let mut out = Vec::with_capacity(draws.len());
+        for d in draws {
+            match d.range {
+                Some([first, _]) => {
+                    let blend = runs.iter().find(|r| r.first == first).is_some_and(|r| r.blend);
+                    out.push(Draw3d { solid: !blend, ..d });
+                }
+                None if runs.iter().all(|r| !r.blend) => out.push(Draw3d { solid: true, ..d }),
+                None if runs.iter().all(|r| r.blend) => out.push(d),
+                None => {
+                    // Runs next to each other that blend alike are one draw.
+                    let mut spans: Vec<(u32, u32, bool)> = Vec::new();
+                    for r in runs.iter() {
+                        match spans.last_mut() {
+                            Some(s) if s.2 == r.blend && s.0 + s.1 == r.first => s.1 += r.count,
+                            _ => spans.push((r.first, r.count, r.blend)),
+                        }
+                    }
+                    out.extend(spans.into_iter().map(|(first, count, blend)| Draw3d { range: Some([first, count]), solid: !blend, ..d.clone() }));
+                }
+            }
+        }
+        out
     }
 
     /// Whether a 3D draw is fogged: its own `fog: false` or `fog: true`,
@@ -408,6 +445,7 @@ impl<'a> Builder<'a> {
                 range: None,
                 cull,
                 fog,
+                solid: false,
             });
             if pick.is_some() {
                 models.push(model);
@@ -510,6 +548,7 @@ impl<'a> Builder<'a> {
                 range: None,
                 cull: Cull::None,
                 fog,
+                solid: false,
             });
         }
         self.scene3d().0.draws.extend(items);
@@ -589,6 +628,7 @@ impl<'a> Builder<'a> {
             range: None,
             cull: Cull::None,
             fog,
+            solid: false,
         });
         shader_problem.and(t.problem.map_or(Ok(()), Err))
     }

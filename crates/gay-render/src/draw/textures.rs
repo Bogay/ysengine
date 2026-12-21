@@ -342,19 +342,25 @@ impl<'a> MeshFiles<'a> {
 /// The mesh named `name`, scoped (a hosted game's, read from its folder in
 /// `mounts`) or not (read by `read`), loaded from its game's files.
 fn load_mesh(read: &mut Box<AssetRead<'_>>, mounts: &[(String, std::path::PathBuf)], name: &str) -> Result<(crate::mesh::MeshData, Option<crate::mesh::rig::Rig>), String> {
-    use super::mesh_geometry::{load_message, load_named};
+    read_mesh(read, mounts, name, super::mesh_geometry::load_named)
+}
+
+/// `load` (`load_named` or `gltf_named`) on mesh `name`, scoped or not, as
+/// `load_mesh` reads it.
+fn read_mesh<T>(read: &mut Box<AssetRead<'_>>, mounts: &[(String, std::path::PathBuf)], name: &str, load: fn(&str, crate::mesh::Read) -> Result<T, crate::mesh::LoadError>) -> Result<T, String> {
+    use super::mesh_geometry::load_message;
     match super::unscope(name) {
         Some((id, bare)) => match mounts.iter().find(|(m, _)| m == id).map(|(_, d)| d.join("assets")) {
-            Some(assets) => load_named(bare, &mut |f: &str| {
+            Some(assets) => load(bare, &mut |f: &str| {
                 let path = assets.join(f);
                 std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
             })
             .map_err(load_message),
             // Not mounted: a built-in mesh still answers; a file mesh
             // says whose it is instead of reading the wrong folder.
-            None => load_named(bare, &mut |_: &str| Err(format!("no hosted game {id:?} here to read mesh {bare:?} from"))).map_err(load_message),
+            None => load(bare, &mut |_: &str| Err(format!("no hosted game {id:?} here to read mesh {bare:?} from"))).map_err(load_message),
         },
-        None => load_named(name, &mut |f: &str| read(f)).map_err(load_message),
+        None => load(name, &mut |f: &str| read(f)).map_err(load_message),
     }
 }
 
@@ -400,6 +406,7 @@ impl Textures for MeshFiles<'_> {
         let (bounds, rig) = meshes[id as usize].1.as_ref().map_err(Clone::clone)?;
         let mut out = mesh_info_of(rig.as_ref(), *bounds, ask)?;
         super::mesh_geometry::add(&mut out, ask, rig.as_ref(), || load_mesh(read, mounts, name).map(|m| m.0))?;
+        super::mesh_geometry::add_gltf(&mut out, ask, || read_mesh(read, mounts, name, super::mesh_geometry::gltf_named))?;
         Ok(out)
     }
 }
