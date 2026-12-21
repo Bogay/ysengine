@@ -198,7 +198,7 @@ defn ed-field-edits(s ui id doc):
   s =: if(ui-changed?(ui "f-rot") ed-edit(s ed-set(sc ed-doc(s) id "rot" ui-value(ui "f-rot" 0)) str("Turn " id) str("rot:" id)) s)
   s =: if(ui-changed?(ui "f-scale") ed-edit(s ed-set(sc ed-doc(s) id "scale" ui-value(ui "f-scale" 1)) str("Scale " id) str("scale:" id)) s)
   s =: if(ui-changed?(ui "f-color") ed-edit(s ed-set-color(sc ed-doc(s) id ui-value(ui "f-color" nil)) str("Colour " id) str("color:" id)) s)
-  s =: if(ui-changed?(ui "f-shape") ed-edit(s ed-set-shape(pf sc ed-doc(s) id get(ED-EDIT-SHAPES (ui-value(ui "f-shape" 0) - 1))) str("Shape " id) nil) s)
+  s =: if(ui-changed?(ui "f-shape") ed-edit(s ed-set-look-shape(s id get(ed-shape-items(ed-merged(pf ed-entity(sc doc id))) (ui-value(ui "f-shape" 0) - 1))) str("Shape " id) nil) s)
   s =: if(ui-changed?(ui "f-size") ed-edit(s ed-set-size(pf sc ed-doc(s) id ui-value(ui "f-size" nil)) str("Size " id) str("size:" id)) s)
   s =: if(ui-changed?(ui "f-cone") ed-edit(s ed-set-in(sc ed-doc(s) id ["look" "cone"] max(0 ui-value(ui "f-cone" 0))) str("Cone " id) str("cone:" id)) s)
   s =: if(ui-changed?(ui "f-energy") ed-edit(s ed-set-in(sc ed-doc(s) id ["look" "energy"] max(0 ui-value(ui "f-energy" 1))) str("Energy " id) str("energy:" id)) s)
@@ -210,6 +210,8 @@ defn ed-field-edits(s ui id doc):
   s =: if(ui-submitted?(ui "f-normal") dissoc(ed-set-normal(s id clojure::string/trim(ui-value(ui "f-normal" ""))) "normal-draft") s)
   s =: if((ui-changed?(ui "f-normal") && not(ui-submitted?(ui "f-normal"))) assoc(s "normal-draft" vector(id ui-value(ui "f-normal" ""))) s)
   s =: if(ui-changed?(ui "f-parent") ed-pick-parent(s id ui-value(ui "f-parent" 0)) s)
+  # Sprite, text and mesh looks (33-looks.ys).
+  s =: ed-look-edits(s ui id)
   pi =: ui-value(ui "f-prefab" 0)
   prefab =: if((pi > 0) nth(get(s "prefab-names") (pi - 1)) nil)
   s =: if(ui-changed?(ui "f-prefab") ed-edit(s ed-set(sc ed-doc(s) id "prefab" prefab) str("Prefab " id) nil) s)
@@ -255,6 +257,12 @@ ED-RESETS =::
   f-height-reset: [look, height]
   f-penumbra-reset: [look, penumbra]
   f-normal-reset: [look, normal]
+  f-region-reset: [look, region]
+  f-text-reset: [look, text]
+  f-text-size-reset: [look, size]
+  f-font-reset: [look, font]
+  f-sprite-reset: [look, sprite]
+  f-mesh-reset: [look, mesh]
 
 defn ed-reset-edits(s ui id):
   sc =: s.scene
@@ -446,7 +454,9 @@ defn update(s in):
   t2 =: ed-lang-answers(t1.0 in)
   # Particle systems and effects (53-assets-fx.ys).
   t3 =: ed-fx-answers(t2.0 in)
-  t =: vector(t3.0 vec(concat(t0.1 t1.1 t2.1 t3.1)))
+  # The Inspector's asset pickers (33-looks.ys).
+  t4 =: ed-look-answers(t3.0 in)
+  t =: vector(t4.0 vec(concat(t0.1 t1.1 t2.1 t3.1 t4.1)))
   # input.yaml read, changed on disk or saved (56-input.ys).
   in0 =: ed-input-doc(s)
   pf0 =: get(s "prefabs" {})

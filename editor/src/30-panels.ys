@@ -394,7 +394,7 @@ defn ed-field-rows(s e):
       if(some(\(_ == shape) ED-EDIT-SHAPES) vector(vector("size")) [])
       if(shape vector(vector("color")) [])
       if((shape == "light") [["cone"] ["energy"] ["height"] ["penumbra"] ["shadows"]] [])
-      if((shape == "sprite") [["normal"]] [])
+      ed-look-rows(s m shape)
       if(some(\(_ == shape) ED-OCCLUDER-SHAPES) [["occluder"]] [])
       ed-script-rows(s e m)
       vector(vector("head" "Props"))
@@ -462,6 +462,12 @@ ED-ROW-SEARCH =::
   shadows: "shadows light look"
   occluder: "occluder light look"
   normal: "normal map sprite look"
+  sprite: "image sprite look asset"
+  region: "region atlas sprite look"
+  mesh: "mesh model gltf look asset"
+  text: "text label look"
+  text-size: "text size font look"
+  font: "font text look asset"
   new-prop: "new prop add props"
   body: "body collider physics shape size radius height density mass friction bounce sensor layer mask damping gravity"
   script: "script defscript"
@@ -654,6 +660,7 @@ defn ed-field-row(ctx ui i row):
       d =: when((d && (first(d) == s.sel)) second(d))
       ui =: ed-greyed(ui ((get(o "from") == "prefab") && not(d)) "f-normal" \(ui-text-field(_ "f-normal" ed-row-r(b i) (d || get-in(m ["look" "normal"]) || "") {"placeholder" "normal map image"})))
       ui-tooltip: ui "f-normal-hint" ed-row-r(b i) "An image laid out like the sprite whose colours are its surface's directions; in a lit scene its bumps catch the lights (Enter sets it, empty removes it)"
+    contains?(ED-LOOK-KEYS kind): ed-look-row(ctx ui i kind)
     (kind == "prop"): ed-prop-row(ctx ui i second(row))
     (kind == "new-prop"): ed-new-prop-row(ctx ui i)
     (kind == "body"):
@@ -685,8 +692,9 @@ defn ed-heading(ui text x y b):
   ui =: ui-draw(ui hash-map("rect" vector(x (y + 30) b.2 1) "color" "#2a2f3d"))
   ui-label: ui text x (y + 12) {"color" "text" "size" 14}
 
-# The look's shape: (none), rect, circle or light; other shapes (sprite, text,
-# mesh...) show their name and are edited in the YAML or the assets tool.
+# The look's shape: (none), rect, circle, light, sprite, text (and mesh at a
+# 3D pos, 33-looks.ys); other shapes (poly, line...) show their name and are
+# edited in the YAML.
 defn ed-shape-row(ctx ui i):
   e =: get(ctx "e")
   b =: get(ctx "b")
@@ -697,7 +705,7 @@ defn ed-shape-row(ctx ui i):
   has-pf =: boolean(ed-shape(get(ed-prefab-of(get(ctx "prefabs") e) "look")))
   o =: hash-map("from" if(own "own" if(has-pf "prefab" nil)) "over" boolean(own && has-pf))
   ui =: ed-label-from(ui ctx "Shape" i o "f-shape")
-  items =: vec(cons("(none)" ED-EDIT-SHAPES))
+  items =: vec(cons("(none)" ed-shape-items(get(ctx "m"))))
   idx =: first(keep-indexed(\(when((_2 == shape) _1)) items))
   look =: get-in(ctx ["m" "look"])
   cond:

@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Sprite, text and mesh looks in the Inspector (editor UX PR 3).** The Shape menu adds sprite, text
+  and (at a 3D pos) mesh; their rows pick an image and atlas region, a font, or a built-in shape or
+  model file from `assets/`, and set a text's words and size. A new sprite starts as the first image,
+  centred.
 - **Add search and the entity list's menu (editor UX PR 4).** The toolbar's + opens a searchable
   Add dialog (boxes, lights, plugin entities, prefabs; Enter repeats the last); the Add dropdown is
   gone. Right-clicking the entity list gives Add child, Duplicate, Rename, Delete, Save as prefab and

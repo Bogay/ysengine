@@ -151,8 +151,12 @@ with the command's reply.
   with the grid on (shift: 10 cells). Each press is one undo step. A text
   field, a number field or a list with the focus keeps the arrows.
 - **Inspector** (right): the selected entity's id, prefab, position, rotation,
-  scale and tags; its look's shape (none, rect, circle or light), size and colour
-  (a light's radius, plus its cone width, energy, height, penumbra and **Casts shadows**; a sprite's [normal map](drawing.md#normal-maps), typed and set with Enter;
+  scale and tags; its look's shape (none, rect, circle, light, sprite, text, and
+  mesh for an entity at a 3D pos), size and colour (a sprite's **Image** and, when
+  the image has an atlas, **Region**, picked from the images in `assets/`; a
+  text's **Text** (Enter sets it), **Size** and **Font** from the fonts in
+  `assets/`; a mesh's **Mesh**, a built-in shape or a `.glb`/`.gltf`/`.obj` in
+  `assets/`; a light's radius, plus its cone width, energy, height, penumbra and **Casts shadows**; a sprite's [normal map](drawing.md#normal-maps), typed and set with Enter;
   **Occluder** on a rect, circle, poly, polyline, line or sprite look, which makes it cast [shadows](drawing.md#shadows));
   and its `props`. Dragging a number or the colour is one undo step. Enter
   keeps a new id, tag list or prop value; renaming an entity fixes the joints
@@ -160,8 +164,8 @@ with the command's reply.
   gives the entity its own, and a **×** at the row's end goes back to the
   prefab's. Props are typed as text: numbers, `true`/`false`, `[a, b]` lists
   and words; the last row adds one (key, value, Enter or **+**), and **×**
-  removes one. Other look shapes (sprite, text, mesh...) and map-valued props
-  show as text: edit those in the YAML. The body shows as a summary (the
+  removes one. Other look shapes (poly, polyline, line), a list of looks and
+  map-valued props show as text: edit those in the YAML. The body shows as a summary (the
   physics tool edits it). The panel scrolls when it doesn't fit. The filter at
   its top keeps only the rows that match what you type, loosely (`fric` finds
   the body's friction, `ps` finds pos): a whole word beats the start of one,

@@ -146,9 +146,13 @@ defn ed-assoc-in(m path value):
 defn ed-shape(look):
   when map?(look): first(filter(\(not(nil?(get(look _)))) ED-SHAPES))
 
-# The shapes the inspector edits, and the size each starts with (a
-# light's is its radius).
+# The shapes with a Size row, and the size each starts with (a light's is
+# its radius). The Shape menu also has sprite, text and mesh (33-looks.ys).
 ED-EDIT-SHAPES =:: [rect, circle, light]
+
+# Look keys that belong to one shape, dropped from the entity's own look
+# when its shape changes.
+ED-SHAPE-EXTRAS =:: [region, pivot, font, size, normal, w, h]
 
 # The look shapes that can block lights (`occluder: true`, docs/drawing.md, "Shadows").
 ED-OCCLUDER-SHAPES =:: [rect, circle, poly, polyline, line, sprite]
@@ -166,6 +170,9 @@ defn ed-shape-size(shape look):
         (old == "rect"): (max(v.0 v.1) / 2)
         else: 16
     (shape == "light"): 120
+    (shape == "sprite"): "sprite"
+    (shape == "text"): "Text"
+    (shape == "mesh"): "cube"
     else: nil
 
 # Give the entity a rect or a circle look (nil: no look). The prefab's
@@ -181,12 +188,12 @@ defn ed-shaped(prefabs e shape):
   if nil?(shape):
     then: if(map?(pf-look) assoc(e "look" ED-DELETE) dissoc(e "look"))
     else:
-      base =: reduce(dissoc if((map?(own) && not(ed-delete?(own))) own {}) ED-SHAPES)
+      base =: reduce(dissoc if((map?(own) && not(ed-delete?(own))) own {}) concat(ED-SHAPES ED-SHAPE-EXTRAS))
       hide =: filter(\((_ != shape) && not(nil?(get(pf-look _)))) if(map?(pf-look) ED-SHAPES []))
       base =: reduce(\(assoc(_1 _2 ED-DELETE)) base hide)
       sized =: assoc(base shape ed-shape-size(shape look))
       color =: if((shape == "light") "#ffd9a0" "#8fb6ff")
-      =>: assoc(e "look" if((map?(look) && get(look "color")) sized assoc(sized "color" get(sized "color" color))))
+      =>: assoc(e "look" if(((map?(look) && get(look "color")) || (shape == "sprite")) sized assoc(sized "color" get(sized "color" color))))
 
 # Reset the shape: the entity's own shape keys (and an own "no look") go,
 # so the prefab's look shows again.

@@ -1,0 +1,161 @@
+!ys-0
+
+# The Inspector's sprite, text and mesh looks (editor UX scope, PR 6): the
+# Shape menu offers them, and their rows pick from the game's assets/:
+#
+#   sprite  Image (the images in assets/), Region (its atlas's regions, when
+#           it has an atlas), Normal (30-panels.ys)
+#   text    Text (Enter sets it), Size (the font size), Font (the fonts in
+#           assets/, or the default)
+#   mesh    Mesh (the built-in shapes, then the .glb/.gltf/.obj files);
+#           only for an entity at a 3D pos
+#
+# s.look-assets holds the listing of assets/ ({"files" [...]}, or
+# {"pending" true} while it is asked), read the first time a picker shows
+# and again when assets/ changes on disk (21-disk.ys). Atlases it finds
+# are read into the Assets tool's "atlases", so both see the same regions.
+# A value the game names but assets/ lacks stays first in its menu.
+
+ED-MESH-BUILTINS =:: [cube, sphere, plane, cylinder]
+
+# The row kinds this module draws, and the look key each one edits.
+ED-LOOK-KEYS =:: {sprite: sprite, region: region, mesh: mesh, text: text, text-size: size, font: font}
+
+# The Shape menu for entity m: a mesh only at a 3D pos.
+defn ed-shape-items(m):
+  vec: concat(["rect" "circle" "light" "sprite" "text"] if(ed-pos3?(get(m "pos")) ["mesh"] []))
+
+# The look rows for shape (after Shape, and Size and Colour where they apply).
+defn ed-look-rows(s m shape):
+  cond:
+    (shape == "sprite"): vec(concat([["sprite"]] if(ed-look-regions?(s m) [["region"]] []) [["normal"]]))
+    (shape == "text"): vector(["text"] ["text-size"] ["font"])
+    (shape == "mesh"): vector(["mesh"])
+    else: vector()
+
+# ---- the listing
+
+defn ed-look-files(s kind): mapv(\(get(_ "stem")) filter(\(get(_ "kind") == kind) get-in(s ["look-assets" "files"] [])))
+
+defn ed-look-regions(s sheet): get-in(s ["tools" "assets" "atlases" str(sheet) "regions"] {})
+
+defn ed-look-regions?(s m):
+  l =: get(m "look")
+  =>: boolean(map?(l) && (seq(ed-look-regions(s get(l "sprite"))) || get(l "region")))
+
+# Does the selected entity show a picker (so assets/ is worth listing)?
+defn ed-look-wants?(s):
+  e =: s.sel && ed-doc(s) && ed-entity(s.scene ed-doc(s) s.sel)
+  sh =: e && ed-shape(get(ed-merged(get(s "prefabs" {}) e) "look"))
+  =>: boolean(sh && some(\(_ == sh) ["sprite" "text" "mesh"]))
+
+# The listing's answers, and the ask. Returns [s effects].
+defn ed-look-answers(s in):
+  listed =: fs-answer(in "lk-list")
+  files =: when(listed ed-assets-files-of(fs-entries(in "lk-list")))
+  s =: if(listed assoc(s "look-assets" hash-map("files" (files || []))) s)
+  reads =: mapv(\(fs-read(str("lk-atlas/" get(_ "stem")) get(_ "path") "json")) filter(\(get(_ "kind") == "atlas") (files || [])))
+  atl =: filter(\(clojure::string/starts-with?(str(key(_)) "lk-atlas/")) get(in "fs" {}))
+  s =: reduce(fn([s a] assoc-in(s ["tools" "assets" "atlases" subs(key(a) 9)] get(val(a) "data"))) s atl)
+  ask =: (s.mode != "play") && not(get(s "look-assets")) && ed-look-wants?(s)
+  =>: if(ask vector(assoc(s "look-assets" {"pending" true}) vec(concat(reads [ed-look-list()]))) vector(s reads))
+
+defn ed-look-list(): fs-list("lk-list" "assets")
+
+# ---- the menus
+
+# A menu's choices for row kind (values; nil is the "none" entry) and the
+# current value; a value not among them comes first.
+defn ed-look-choices(s m kind):
+  l =: get(m "look")
+  cur =: get(l get(ED-LOOK-KEYS kind))
+  base =:
+    cond:
+      (kind == "sprite"): ed-look-files(s "image")
+      (kind == "region"): vec(cons(nil ed-slice-sorted(keys(ed-look-regions(s get(l "sprite"))))))
+      (kind == "mesh"): vec(concat(ED-MESH-BUILTINS ed-look-files(s "mesh")))
+      (kind == "font"): vec(cons(nil ed-look-files(s "font")))
+      else: vector()
+  =>: if((nil?(cur) || some(\(_ == cur) base)) base vec(cons(cur base)))
+
+defn ed-look-label(kind v):
+  cond:
+    some?(v): str(v)
+    (kind == "region"): "(whole image)"
+    (kind == "font"): "(default font)"
+    else: "-"
+
+ED-LOOK-TITLES =:: {sprite: Image, region: Region, mesh: Mesh, text: Text, text-size: Size, font: Font}
+
+ED-LOOK-TIPS =::
+  sprite: "An image from assets/ (drop one from the Assets tool into the view to add a new sprite)"
+  region: "A region of the image's atlas (sheet.atlas.json beside it; the Assets tool slices one)"
+  mesh: "A built-in shape, one unit across, or a .glb, .gltf or .obj from assets/"
+  text: "What it says (Enter sets it)"
+  text-size: "The font size in px"
+  font: "A .ttf or .otf from assets/"
+
+# One look row: its label (grey from the prefab, a reset when over it),
+# then a menu, a text field or a number.
+defn ed-look-row(ctx ui i kind):
+  s =: get(ctx "s")
+  m =: get(ctx "m")
+  b =: get(ctx "b")
+  k =: get(ED-LOOK-KEYS kind)
+  fid =: str("f-" kind)
+  o =: ed-origin(get(ctx "prefabs") get(ctx "e") ["look" k])
+  grey =: (get(o "from") == "prefab")
+  r =: ed-row-r(b i)
+  ui =: ed-label-from(ui ctx get(ED-LOOK-TITLES kind) i o fid)
+  v =: get-in(m ["look" k])
+  ui =:
+    cond:
+      (kind == "text"):
+        d =: get(s "text-draft")
+        d =: when((d && (first(d) == s.sel)) second(d))
+        =>: ed-greyed(ui (grey && not(d)) fid \(ui-text-field(_ fid r (d || str((v || ""))) {"placeholder" "text"})))
+      (kind == "text-size"): ed-greyed(ui grey fid \(ui-number(_ fid r ed-num(v 16) {"label" "px" "min" 1 "step" 1 "decimals" 0})))
+      else:
+        cs =: ed-look-choices(s m kind)
+        idx =: first(keep-indexed(\(when((_2 == v) _1)) cs))
+        =>: ed-greyed(ui grey fid \(ui-dropdown(_ fid r mapv(partial(ed-look-label kind) cs) (idx || 0))))
+  =>: ui-tooltip(ui str(fid "-hint") vector(b.0 (b.1 + (i * ROWH)) (LABELW - 4) 28) get(ED-LOOK-TIPS kind))
+
+# ---- edits (from ed-field-edits, main.ys)
+
+defn ed-look-edits(s ui id):
+  e =: ed-entity(s.scene ed-doc(s) id)
+  m =: ed-merged(get(s "prefabs" {}) e)
+  s =: reduce(partial(ed-look-pick ui id m) s ["sprite" "region" "mesh" "font"])
+  s =: if(ui-changed?(ui "f-text-size") ed-edit(s ed-set-in(s.scene ed-doc(s) id ["look" "size"] max(1 ui-value(ui "f-text-size" 16))) str("Text size " id) str("text-size:" id)) s)
+  s =: if(ui-submitted?(ui "f-text") dissoc(ed-edit(s ed-set-in(s.scene ed-doc(s) id ["look" "text"] ui-value(ui "f-text" "")) str("Text " id) nil) "text-draft") s)
+  =>: if((ui-changed?(ui "f-text") && not(ui-submitted?(ui "f-text"))) assoc(s "text-draft" vector(id ui-value(ui "f-text" ""))) s)
+
+# A menu changed: its value (nil takes the key off). A new image drops the
+# old one's region.
+defn ed-look-pick(ui id m s kind):
+  fid =: str("f-" kind)
+  if ui-changed?(ui fid):
+    then:
+      cs =: ed-look-choices(s m kind)
+      v =: nth(cs ui-value(ui fid 0) nil)
+      k =: get(ED-LOOK-KEYS kind)
+      doc =: if(nil?(v) ed-unset(s.scene ed-doc(s) id ["look" k]) ed-set-in(s.scene ed-doc(s) id ["look" k] v))
+      doc =: if(((kind == "sprite") && (v != get-in(m ["look" "sprite"]))) ed-unset(s.scene doc id ["look" "region"]) doc)
+      =>: ed-edit(s doc str(get(ED-LOOK-TITLES kind) " " id) nil)
+    else: s
+
+# The Shape menu's pick: ed-set-shape, then what the new look starts with.
+defn ed-set-look-shape(s id shape):
+  doc =: ed-set-shape(get(s "prefabs" {}) s.scene ed-doc(s) id shape)
+  start =: ed-look-start(s shape)
+  =>: if(empty?(start) doc ed-change(s.scene doc id \(assoc(_ "look" merge(get(_ "look") start)))))
+
+# A new sprite, text or mesh look starts as something that draws: the
+# first image in assets/ (centred), "Text" at 24 px, a cube.
+defn ed-look-start(s shape):
+  cond:
+    (shape == "sprite"): hash-map("sprite" (first(ed-look-files(s "image")) || "sprite") "pivot" [0.5 0.5])
+    (shape == "text"): hash-map("text" "Text" "size" 24)
+    (shape == "mesh"): hash-map("mesh" "cube")
+    else: hash-map()
