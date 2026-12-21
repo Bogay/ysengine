@@ -292,7 +292,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 }
             }
             // The same bytes for shaping: whatever loads must shape.
-            if let Ok(load_media::ShapeFont(f)) = load::<load_media::ShapeFont>(data.to_vec()) {
+            if let Ok(f) = shaping::Face::new(data.to_vec()) {
                 for text in ["AV fi", "a\u{4E2D}b", "\u{5D0}\u{5D1} ab", "\u{627}\u{644}\u{639}", "e\u{301}\u{200D}x"] {
                     let _ = shaping::shape_line(&[&f], text, &[]);
                 }

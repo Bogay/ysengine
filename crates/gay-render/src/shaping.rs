@@ -30,6 +30,14 @@ pub struct Face {
 const MAX_PLANS: usize = 64;
 
 impl Face {
+    /// A face of these bytes that is not registered (the fuzz cases shape
+    /// with one, so their inputs don't pile up in the registry).
+    pub fn new(bytes: Vec<u8>) -> Result<Face, String> {
+        let id = hash_bytes(&bytes);
+        let font = crate::load::load::<crate::load_media::ShapeFont>(bytes).map_err(|e| e.to_string())?.0;
+        Ok(Face { id, font, plans: Mutex::new(Vec::new()) })
+    }
+
     /// The id the prelude's metrics carry as `"shaper"`: 16 hex digits.
     pub fn id(&self) -> String {
         format!("{:016x}", self.id)
@@ -70,8 +78,7 @@ pub fn register(bytes: Vec<u8>) -> Result<Arc<Face>, String> {
     if let Some(f) = faces().read().unwrap_or_else(|e| e.into_inner()).get(&id) {
         return Ok(f.clone());
     }
-    let font = crate::load::load::<crate::load_media::ShapeFont>(bytes).map_err(|e| e.to_string())?.0;
-    let face = Arc::new(Face { id, font, plans: Mutex::new(Vec::new()) });
+    let face = Arc::new(Face::new(bytes)?);
     Ok(faces().write().unwrap_or_else(|e| e.into_inner()).entry(id).or_insert(face).clone())
 }
 

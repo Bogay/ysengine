@@ -16,14 +16,6 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   finds the program in `$GAY_SERVER`, next to itself, or on PATH; the Linux `gay` archive now ships it.
 - **The sketch moved to `examples/sketch/`.** It was `sketch/` at the repo root. On the desktop
   run it with `gay run examples/sketch`; the browser page is still `web/sketch.html`.
-
-## 0.6.0 (2026-12-21)
-
-- **A video plays its own sound (#908).** The Opus track inside a WebM now plays with the
-  picture, when no sound file sits beside the video, on the desktop (`--features video`, decoded
-  with the pure-Rust opus-pure) and in the browser. `{"sound" "intro.webm"}` plays only a video's
-  sound. `examples/video/cutscene` is a new sample: a short intro with its own sound, then a
-  title; Space skips it, P pauses and the arrows seek.
 - **TTF text is shaped: kerning, ligatures and right-to-left scripts (#909).** Text in a TTF font
   goes through HarfRust (the HarfBuzz project's Rust port): kerning pairs ("AV", "To") and the
   font's usual ligatures ("fi") are on, scripts that join or reorder (Arabic, Hebrew, Devanagari,
@@ -35,6 +27,14 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   measuring use one shaping function, and `text-wrap` shapes each line once, so a line wrapped at
   its own `text-width` still fits, on the desktop, in the browser and in `gay test`. Rich text keeps
   ligatures off, since it places each character.
+
+## 0.6.0 (2026-12-21)
+
+- **A video plays its own sound (#908).** The Opus track inside a WebM now plays with the
+  picture, when no sound file sits beside the video, on the desktop (`--features video`, decoded
+  with the pure-Rust opus-pure) and in the browser. `{"sound" "intro.webm"}` plays only a video's
+  sound. `examples/video/cutscene` is a new sample: a short intro with its own sound, then a
+  title; Space skips it, P pauses and the arrows seek.
 - **A sound can start part-way through, and a video's sound follows it (#908).** `{"sound" "talk"
   "from" 2.5}` starts 2.5 s into the file, for a one-shot or a voice (a loop then goes round to
   its start), on the desktop, in `gay movie` and in the browser. A video's sound now starts again
