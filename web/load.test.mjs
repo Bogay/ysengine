@@ -1,6 +1,6 @@
 // node web/load.test.mjs: a few example games load and run in the browser
 // engine (web/engine.js on its wasm module), in Node with no browser: the page's
-// path through init, load, finishLoad and some updates, with a stand-in
+// path through init, load, finishLoad and some updates and draws, with a stand-in
 // renderer and no Web Audio. Seconds, so PR CI runs it (the browser e2e tests
 // run nightly): a change that stops every browser game from loading fails here.
 // #1034 was one: a field that hid GameAudio's buses() method made finishLoad throw.
@@ -27,6 +27,7 @@ if (!built('engine', 'gay_engine_web_bg.wasm') || !built('physics', 'gay_physics
 // audio buses (finishLoad), so each would have caught #1034.
 const GAMES = ['pong', 'sfxlab', 'tumble'];
 const TICKS = 30;
+const LIMIT_S = 60; // a game that never finishes loading fails here, not at CI's job limit
 
 // The wasm modules load themselves from file: URLs here (import.meta.url),
 // which Node's fetch doesn't open: read those from disk.
@@ -42,13 +43,17 @@ globalThis.fetch = (url, opts) => {
 };
 
 /** A renderer that draws nothing: every method is there and returns nothing,
- *  but those whose answer the engine reads (RETURNS). */
-const RETURNS = { setShaders: () => [] };
+ *  but those whose answer the engine reads (RETURNS). Its FIELDS are unset: a
+ *  function there would read as a lost GPU. */
+const none = () => [];
+const RETURNS = { setShaders: none, render: none, renderPacked: none, takeWanted: none };
+const FIELDS = ['lost', 'software', 'gpuTiming', 'gpuMs'];
 function standInRenderer() {
   return new Proxy({}, {
     get(_, key) {
       if (key === 'then' || typeof key === 'symbol') return undefined;
       if (key === 'backend') return 'stand-in';
+      if (FIELDS.includes(key)) return undefined;
       return RETURNS[key] ?? (() => undefined);
     },
   });
@@ -90,7 +95,9 @@ try {
     const gameUrl = new URL(`examples/games/${name}/`, base);
     let error = null;
     let game = null;
-    try {
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`not done after ${LIMIT_S} s`)), LIMIT_S * 1000); });
+    const run = async () => {
       const ys = openYs({ wasmUrl });
       game = new Game({
         ys, canvas: standInCanvas(), gameUrl, srcUrl: new URL('src/', base), name, renderer: standInRenderer(),
@@ -100,9 +107,17 @@ try {
       const text = await (await netFetch(new URL('main.ys', gameUrl))).text();
       await Promise.all([game.init(), ys.ready]);
       await game.load(text, { keepState: false });
-      for (let i = 0; i < TICKS && !game.error; i++) await game.update(1 / 60);
+      for (let i = 0; i < TICKS && !game.error; i++) {
+        await game.update(1 / 60);
+        game.render();
+      }
+    };
+    try {
+      await Promise.race([run(), late]);
     } catch (e) {
       error = e?.stack ?? String(e);
+    } finally {
+      clearTimeout(timer);
     }
     const why = error ?? game?.error;
     check(`${name}: loads and runs ${TICKS} updates`, !why && game?.hasState && game.tick >= TICKS,
