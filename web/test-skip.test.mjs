@@ -9,8 +9,8 @@ const check = (what, ok, got) => {
   if (!ok) { failed++; console.log(`FAIL ${what}${got === undefined ? '' : `: ${JSON.stringify(got)}`}`); }
 };
 
-const ids = allowedIds('# what CI may skip\n\nstep:game-tests  why\n  gpu-timestamps # lavapipe\nignored 7\n');
-check('reads the IDs of a list', JSON.stringify(ids) === '["step:game-tests","gpu-timestamps"]', ids);
+const ids = allowedIds('# what CI may skip\n\nstep:kani  why\n  gpu-timestamps # lavapipe\nignored 7\n');
+check('reads the IDs of a list', JSON.stringify(ids) === '["step:kani","gpu-timestamps"]', ids);
 
 // skip() in a child node, with and without GAY_CI.
 const run = (id, env) => {
@@ -28,7 +28,7 @@ const local = run('no-such-thing', {});
 check('locally: a SKIP line, and the test goes on', local.ok && local.out.includes('SKIP no-such-thing: a reason') && local.out.includes('went on'), local);
 const ci = run('no-such-thing', { GAY_CI: '1' });
 check('under CI: an unlisted ID fails', !ci.ok && ci.out.includes('FAIL no-such-thing') && !ci.out.includes('went on'), ci);
-const listed = run('step:game-tests', { GAY_CI: '1' });
+const listed = run('blender', { GAY_CI: '1' });
 check('under CI: a listed ID only says SKIP', listed.ok && listed.out.includes('went on'), listed);
 const off = run('no-such-thing', { GAY_CI: '0' });
 check('GAY_CI=0 is off', off.ok, off);
