@@ -90,7 +90,7 @@ xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
 
 `out/` is gitignored, so it is safe to put screenshots there.
 
-## Browser REPL (web/)
+## Browser pages (web/)
 
 `scripts/build-web.sh` (`just web`) builds the browser's wasm packages, installing the wasm32 target and
 `wasm-bindgen-cli` when missing (about 6 minutes in a fresh container, a second after that). Name packages
@@ -102,4 +102,4 @@ with no adapter at all). It loses the WebGPU device on the first frame shown on 
 WebGPU page in the container shows nothing: open it with `?offscreen` and read pixels back with
 `game.renderer.capture()` and `await game.renderer.takePixels()`, as `web/render.e2e.mjs` does. Serve with `python3 web/serve.py`
 (it sets the COOP/COEP headers the page needs) and drive it with the preinstalled Playwright
-Chromium, for example by waiting for `window.game.hasState` and reading `#status` and `#out`.
+Chromium, for example by waiting for `window.game.hasState` and reading `#status` (play.html, edit.html) and the console.

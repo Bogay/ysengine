@@ -58,10 +58,7 @@ The editor asks the page for these with `to-host` messages (`{"studio" "open" "r
 physics need `scripts/build-web.sh physics`, and 3D games and shaders need the
 wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as they do on the other pages.
 
-The classic studio (`web/index.html`) has the same editor as its **Scene** mode, on the
-studio's own copy of the files: it sees the code editor's edits, and its saves stay in the
-browser with them (see [web/README.md](../web/README.md)). There `env.edit.embedded` is true,
-and the editor leaves out its Code tool. A page sends the editor
+A page sends the editor
 [commands](#commands-for-agents-and-scripts) with `game.command({cmd: ...})`, which resolves
 with the command's reply.
 

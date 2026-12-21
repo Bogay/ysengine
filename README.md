@@ -76,7 +76,7 @@ to list them.
 
 Every command, its options and the dev tools are in [docs/commands.md](docs/commands.md).
 To play in a browser: `scripts/build-web.sh && python3 web/serve.py`, then open
-http://localhost:8000/web/#pong ([web/README.md](web/README.md)).
+http://localhost:8000/web/play.html#pong, or http://localhost:8000/web/edit.html#pong for the studio ([web/README.md](web/README.md)).
 
 ## Sample games
 

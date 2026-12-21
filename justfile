@@ -50,11 +50,11 @@ edit game *args: build
 web *args:
     scripts/build-web.sh {{args}}
 
-# Build the wasm packages and serve the REPL on http://localhost:8000/web/
+# Build the wasm packages and serve the pages on http://localhost:8000/web/ (edit.html#pong is the studio)
 serve: web
     python3 web/serve.py
 
-# Bundle the browser REPL into out/artifact/ for static hosting (--site: out/site-repl/, the website's /repl/)
+# Bundle the browser studio into out/artifact/ for static hosting (--site: out/site-repl/, the website's /repl/)
 artifact *args:
     web/build-artifact.sh {{args}}
 
@@ -70,7 +70,7 @@ notices:
 notices-check: notices
     @git diff --quiet -- notices.yaml || { echo "notices.yaml was stale: just notices rewrote it; commit that" >&2; exit 1; }
 
-# Prepare a release commit (checks, CHANGELOG, versions, REPL bundle; never tags): just release minor --dry-run
+# Prepare a release commit (checks, CHANGELOG, versions, studio bundle; never tags): just release minor --dry-run
 release *args:
     cargo xtask release {{args}}
 

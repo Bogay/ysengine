@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The classic browser studio is gone (studio-in-YS PR 7).** **Breaking** for links:
+  `web/index.html` (the CodeMirror studio) and the website's `/repl/classic/` are removed, as
+  0.6.0 said. The studio is `web/edit.html` (the website's `/repl/`), with its Code tool,
+  Console and Log; play a game alone with `web/play.html#<game>`. The REPL's `:profile` and
+  `game.profileStart()` / `profileStop()` go with it: use the editor's Profile tab or
+  `game.profileRequest`. The editor no longer has an embedded mode (`env.edit.embedded`).
+
 - **`gay server <args..>` runs `gay-server` (docs/server.md).** `gay server dev examples/server/hello`
   does what `gay-server dev examples/server/hello` does, with the same arguments and exit code. `gay`
   finds the program in `$GAY_SERVER`, next to itself, or on PATH; the Linux `gay` archive now ships it.

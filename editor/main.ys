@@ -81,8 +81,6 @@ defn init(env):
     game-config: {}
     tool: select
     tools: {}
-    # Under the browser studio's Scene mode (web/edit.js?studio).
-    embedded:: boolean(get-in(env ["edit" "embedded"]))
     # The browser studio's game list and this game (web/edit.js, 27-studio.ys).
     studio:: get-in(env ["edit" "studio"])
     cam-overlay: true
@@ -334,7 +332,7 @@ defn ed-commands(s ui in lay):
   # The icon toolbar's tool and gizmo buttons, and the panels' header
   # buttons (26-ui.ys).
   s =: ed-panel-commands(s ui)
-  s =: reduce(fn([st t] if(ui-clicked?(ui str("tool-" t)) ed-pick-tool-name(st t) st)) s ed-tools-for(s))
+  s =: reduce(fn([st t] if(ui-clicked?(ui str("tool-" t)) ed-pick-tool-name(st t) st)) s ed-tools())
   s =: reduce(fn([st g] if(ui-clicked?(ui str("gizmo-" first(g))) ed-3d-view-set(ed-pick-tool-name(st "3d") {"mode" first(g)}) st)) s ED-GIZMO-ICONS)
   s =: if(ui-changed?(ui "grid-size") ed-set-grid(s max(1 clojure::math/round(double(ui-value(ui "grid-size" 8))))) s)
   s =: if(ui-changed?(ui "add-what") assoc(s "add" ui-value(ui "add-what" 0)) s)

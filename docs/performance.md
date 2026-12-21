@@ -122,7 +122,7 @@ In the browser (`web/`), where calls skip the compiler, a Pong tick with an extr
 `Game::state()` (Rust) and `game.getState()` (web) fetch the state from YS when
 something needs it, such as `shot --state`. That is a JSON round trip, so don't do
 it every frame for a big state. `Game::set_state()` replaces it and redraws.
-The browser REPL binds `S` inside YS, so it never copies the state either.
+The studio's Console (the Code tool) binds `S` inside YS, so it never copies the state either.
 
 Time travel (F2 in `run`) keeps its history inside YS too: each update keeps the
 new state in `engine-kept` as part of the same call, persistent data structures
@@ -178,7 +178,7 @@ So:
   Elsewhere, write whatever reads best. (On ysc this no longer holds: `a + b`, `p.x`
   and the comparisons are compiled in place, see "Operators in place" below.)
 
-Measure with a loop like this in the browser REPL:
+Measure with a loop like this in the studio's Console (the Code tool):
 
 ```yaml
 t0 =: System/nanoTime()
@@ -511,11 +511,9 @@ The editor's command line gives the same report: `gay edit examples/games/pong -
 whole editor frame). Hosted games ask for it with `host-profile-take(id true)`
 ([host](prelude/host.md)).
 
-In the browser, the REPL's `:profile` starts the profiler with a timeline and `:profile stop`
-saves `profile.json` (the report, with `runtime: "ysc (browser)"`; its `memory` section is the page's, see
-[the browser](#in-the-browser)),
-`flame.folded` and `trace.json`; `game.profileStart()` and `game.profileStop()` do the same from
-script (the desktop's code, [crates/gay-ys-host/src/profile.rs](../crates/gay-ys-host/src/profile.rs), in the engine module). As on the desktop, places in the prelude name their
+In the browser, the editor's Profile tab in `edit.html` and `game.profileRequest` from script
+give the same report (with `runtime: "ysc (browser)"`; its `memory` section is the page's, see
+[the browser](#in-the-browser)), `flame.folded` and `trace.json` (the desktop's code, [crates/gay-ys-host/src/profile.rs](../crates/gay-ys-host/src/profile.rs), in the engine module). As on the desktop, places in the prelude name their
 module (`prelude/30-input.ys`), and the timeline has a `tick N` slice around each update's calls
 (`advance N` online). A page whose `crates/gay-core/prelude/` changed after its engine module was built keeps
 `prelude:LINE`, since the module's list of prelude files no longer matches.
@@ -564,8 +562,7 @@ F1 in a `run` window adds `mem state 2.8 MB  heap 521 MB  history 63.9 MB`.
 
 ### In the browser
 
-The browser's profiler (the REPL's `:profile`, the editor's Profile tab in `edit.html`,
-`game.profileRequest`) watches the memory the same way, with the desktop's code ([crates/gay-ys-host/src/memory.rs](../crates/gay-ys-host/src/memory.rs))
+The browser's profiler (the editor's Profile tab in `edit.html`, `game.profileRequest`) watches the memory the same way, with the desktop's code ([crates/gay-ys-host/src/memory.rs](../crates/gay-ys-host/src/memory.rs))
 and its report has the same `memory` section, with `runtime: "ysc (browser)"`. Two
 numbers differ: **heap** is the page's wasm memory, which every runtime on the page shares
 (the editor's and each hosted game's), and **history** is always 0, as the browser keeps
@@ -616,8 +613,7 @@ It shows up in four places:
 - **The editor's Profile tab**, beside Start and Reset while it counts: the window's
   GPU ms per frame. The game is drawn inside the editor's frame, so this is the whole
   editor frame, game included (`host-gpu-ms-of` in [host](prelude/host.md)).
-- **The browser**: the REPL's status line adds `gpu 0.41 ms` on WebGPU, and
-  `window.game.stats.gpuMs` has it. Chrome rounds timestamps to 100 µs unless it is
+- **The browser**: `window.game.stats.gpuMs` has it on WebGPU. Chrome rounds timestamps to 100 µs unless it is
   started with `--enable-webgpu-developer-features` (or that flag in chrome://flags), so
   very light frames read 0.
 
