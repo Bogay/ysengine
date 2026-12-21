@@ -3,10 +3,12 @@ struct PointLight { pos_range: vec4<f32>, color: vec4<f32> };
 // sun_dir: xyz and (w) 1 for an editor's full-bright face shading;
 // eye: the camera's position and (w) how many point lights there are;
 // fog_color: rgb and (w) 1 with fog; fog_range: near, far, and the
-// viewport's cut-y (z) with (w) 1 when it cuts (draw::View3d, editors only).
+// viewport's cut-y (z) with (w) 1 when it cuts (draw::View3d, editors only);
+// clip: the camera's clip plane (mesh::Camera::clip), pixels with
+// dot(vec4(world, 1), clip) below 0 left out (all zeros: none).
 struct U3 {
     view_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>, ambient: vec4<f32>,
-    eye: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>, points: array<PointLight, 8>,
+    eye: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>, clip: vec4<f32>, points: array<PointLight, 8>,
     // The canvas size and game time, as `defshader` shaders read them.
     size: vec2<f32>, time: f32, _pad3: f32,
     // The sun's shadow map (mesh::sun_shadow_view): world -> its clip space;

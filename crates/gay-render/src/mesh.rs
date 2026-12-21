@@ -13,10 +13,12 @@ use bytemuck::{Pod, Zeroable};
 use crate::node::{fixed, nums, Node};
 use serde_json::Value;
 
+mod clip;
 mod parts;
 mod sky;
 mod smooth;
 pub(crate) use parts::note_part;
+pub use clip::behind_clip;
 pub use parts::MeshPart;
 pub use sky::{Fog, Sky};
 pub use smooth::{gpu_verts, gpu_verts_unwelded, smooth_normals, GpuVertex3};
@@ -388,11 +390,13 @@ pub struct Camera {
     pub fog: Option<Fog>,
     /// `sky:` drawn behind the meshes (parsed by crates/gay-render/src/draw/).
     pub sky: Option<Sky>,
+    /// `clip: [nx ny nz d]` (mesh/clip.rs): only the plane's front side shows.
+    pub clip: Option<[f32; 4]>,
 }
 
 impl Default for Camera {
     fn default() -> Self {
-        Camera { pos: [0.0, 2.0, 6.0], target: [0.0; 3], up: [0.0, 1.0, 0.0], fov: 60.0, near: 0.1, far: 1000.0, ortho: None, fog: None, sky: None }
+        Camera { pos: [0.0, 2.0, 6.0], target: [0.0; 3], up: [0.0, 1.0, 0.0], fov: 60.0, near: 0.1, far: 1000.0, ortho: None, fog: None, sky: None, clip: None }
     }
 }
 
@@ -418,6 +422,7 @@ impl Camera {
             ortho: cmd.get("ortho").and_then(N::as_f64).map(|x| x as f32),
             fog: None,
             sky: None,
+            clip: clip::parse(cmd.get("clip"))?,
         };
         if !(c.near > 0.0 && c.far > c.near) {
             return Err("camera3d needs 0 < near < far".into());

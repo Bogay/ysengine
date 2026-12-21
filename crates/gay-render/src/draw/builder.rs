@@ -62,6 +62,9 @@ impl<'a> Builder<'a> {
             {
                 continue;
             }
+            if scene.camera.clip.is_some_and(|c| crate::mesh::behind_clip(&model, lo, hi, c)) {
+                continue;
+            }
             let m = crate::mesh::mul(&scene.view_proj(logical), &model);
             let clip = |p: [f32; 3]| {
                 let c = |r: usize| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
