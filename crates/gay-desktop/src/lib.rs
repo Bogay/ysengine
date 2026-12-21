@@ -8,6 +8,8 @@
 pub mod audio;
 #[cfg(feature = "audio")]
 pub mod audio_bus;
+#[cfg(feature = "audio")]
+pub mod audio_source;
 pub mod clipboard;
 pub mod crash;
 pub mod desk;

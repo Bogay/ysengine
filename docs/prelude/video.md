@@ -22,6 +22,7 @@ defn view(s):
   - `"file"`: the file under `assets/`, such as `"videos/intro.webm"`.
   - `"loop"`: true starts over at the end.
   - `"volume"`: of the sound file beside the video (1 as recorded, up to 4).
+  - `"bus"`: the audio bus that sound plays on (see [buses](sound.md#buses)).
   - `"sound"`: false leaves that sound file out.
   - `"pause"`: true starts it paused.
 

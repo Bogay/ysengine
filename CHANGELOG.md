@@ -9,6 +9,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A sound can start part-way through, and a video's sound follows it (#908).** `{"sound" "talk"
+  "from" 2.5}` starts 2.5 s into the file, for a one-shot or a voice (a loop then goes round to
+  its start), on the desktop, in `gay movie` and in the browser. A video's sound now starts again
+  at the video's time after a pause, a seek or a loop, instead of staying silent until the video
+  starts over, and `"bus"` on a `video` effect picks the bus its sound plays on.
+- **Ogg sounds play on the desktop again.** A `sound` from an `.ogg` file (a one-shot or a voice,
+  not the music) played nothing on the desktop and in `gay movie`: rodio's Vorbis decoder starts
+  with an empty span, which the mixer took for the end. Ogg music was silent the same way. A sound
+  file of 10 s or less is now decoded whole on its first play and kept; a longer one is decoded
+  as it plays and seeks to where it starts.
 - **Audio buses (#910).** `config()`'s new `buses:` names paths for sound, each with a parent,
   a volume, effects (`highpass`, `lowpass`, `compressor`, `delay`, `reverb`) and `duck`, which lowers it while something
   plays on another bus (music under dialogue). `master`, `music` and `sound` are always there. A

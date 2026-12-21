@@ -97,13 +97,42 @@ fn the_sound_restarts_when_the_video_does() {
     v.tick(1.0);
     v.take(vec![json!({"video": "intro", "pause": true})], &Files);
     assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:intro"})]);
-    // Resumed in the middle: it stays quiet; sought back to 0, it starts over.
+    // Resumed, it starts again from the video's time; sought, from there.
     v.take(vec![json!({"video": "intro", "pause": false})], &Files);
-    assert_eq!(v.take_out(), Vec::<Value>::new());
+    assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:intro"}), json!({"sound": "intro", "id": "video:intro", "volume": 0.5, "from": 1.0})]);
+    v.take(vec![json!({"video": "intro", "seek": 0.25})], &Files);
+    assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:intro"}), json!({"sound": "intro", "id": "video:intro", "volume": 0.5, "from": 0.25})]);
     v.take(vec![json!({"video": "intro", "seek": 0})], &Files);
     assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:intro"}), json!({"sound": "intro", "id": "video:intro", "volume": 0.5})]);
+    // A loop starts it again where the time came round to.
     v.tick(2.5);
-    assert_eq!(v.take_out().len(), 2, "a loop starts it again");
+    assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:intro"}), json!({"sound": "intro", "id": "video:intro", "volume": 0.5, "from": 0.5})]);
+    // Sought while paused: quiet until it plays on; resumed without a
+    // change, nothing new.
+    v.take(vec![json!({"video": "intro", "pause": true, "seek": 1.5})], &Files);
+    assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:intro"})]);
+    v.take(vec![json!({"video": "intro", "pause": false})], &Files);
+    assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:intro"}), json!({"sound": "intro", "id": "video:intro", "volume": 0.5, "from": 1.5})]);
+    v.take(vec![json!({"video": "intro", "pause": false})], &Files);
+    assert_eq!(v.take_out(), Vec::<Value>::new());
+}
+
+#[test]
+fn a_mistake_in_a_control_changes_nothing() {
+    let (mut v, _) = videos();
+    v.take(vec![json!({"video": "intro"})], &Files);
+    v.take_out();
+    v.tick(0.5);
+    v.take(vec![json!({"video": "intro", "pause": true, "seek": -1})], &Files);
+    assert_eq!((state(&v, "intro")["paused"].clone(), state(&v, "intro")["time"].clone()), (json!(false), json!(0.5)));
+    assert_eq!(v.take_out(), Vec::<Value>::new(), "its sound plays on");
+}
+
+#[test]
+fn the_sound_plays_on_the_bus_the_video_names() {
+    let (mut v, _) = videos();
+    v.take(vec![json!({"video": "intro", "bus": "cutscene"})], &Files);
+    assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:intro"}), json!({"sound": "intro", "id": "video:intro", "volume": 1.0, "bus": "cutscene"})]);
 }
 
 #[test]
@@ -158,5 +187,5 @@ fn pause_or_seek_with_no_video_playing_starts_one() {
     v.take_out();
     v.take(vec![json!({"video": "intro", "seek": 1.5})], &Files);
     assert_eq!((state(&v, "intro")["time"].clone(), state(&v, "intro")["playing"].clone()), (json!(1.5), json!(true)));
-    assert_eq!(v.take_out(), Vec::<Value>::new(), "no sound from the middle");
+    assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:intro"}), json!({"sound": "intro", "id": "video:intro", "volume": 1.0, "from": 1.5})], "its sound from there");
 }

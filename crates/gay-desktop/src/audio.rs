@@ -88,6 +88,11 @@ pub fn find_file(assets: &Path, name: &str, what: &str) -> Result<PathBuf, Strin
     paths.into_iter().find(|p| p.is_file()).ok_or_else(|| missing_note(what, name))
 }
 
+/// ` from=SECONDS` for the log, unless it starts at the start.
+fn from_note(from: f32) -> String {
+    if from > 0.0 { format!(" from={from}") } else { String::new() }
+}
+
 /// ` bus=NAME` for the log, unless it is the default.
 fn on_bus(bus: &str, default: &str) -> String {
     if bus == default { String::new() } else { format!(" bus={bus}") }
@@ -240,9 +245,9 @@ impl Audio {
     fn run(&mut self, cmds: Vec<Cmd>) {
         for c in cmds {
             match c {
-                Cmd::Play { name, bus, gain, pitch, pan, at } => {
+                Cmd::Play { name, bus, gain, pitch, pan, at, from } => {
                     let Some(out) = &mut self.out else {
-                        println!("[sound] {name}{}", on_bus(&bus, crate::audio_rules::SOUND));
+                        println!("[sound] {name}{}{}", from_note(from), on_bus(&bus, crate::audio_rules::SOUND));
                         continue;
                     };
                     let what = if out.has_made(&name) {
@@ -259,14 +264,14 @@ impl Audio {
                     let now = out.now();
                     let when = at.map(|at| self.when(at, now));
                     let Some(out) = &mut self.out else { continue };
-                    if let Err(err) = out.play(what, &bus, gain, pitch, pan, when) {
+                    if let Err(err) = out.play(what, &bus, gain, pitch, pan, when, from) {
                         self.warn(&name, format!("sound {name:?}: {err}"));
                     }
                 }
-                Cmd::Start { key, id, name, bus, looping, music, gain, pitch, pan, fade, at } => {
+                Cmd::Start { key, id, name, bus, looping, music, gain, pitch, pan, fade, at, from } => {
                     let Some(out) = &mut self.out else {
                         if !music {
-                            println!("[sound] {name} id={id}{}{}", if looping { " loop" } else { "" }, on_bus(&bus, crate::audio_rules::SOUND));
+                            println!("[sound] {name} id={id}{}{}{}", if looping { " loop" } else { "" }, from_note(from), on_bus(&bus, crate::audio_rules::SOUND));
                         }
                         continue;
                     };
@@ -290,7 +295,7 @@ impl Audio {
                             let now = out.now();
                             let when = at.map(|at| self.when(at, now));
                             let out = self.out.as_mut().expect("checked above");
-                            out.start(src, &bus, looping, gain, pitch, pan, fade, when)
+                            out.start(src, &bus, looping, gain, pitch, pan, fade, when, from)
                         }
                     };
                     match started {
@@ -461,11 +466,11 @@ impl Audio {
 mod backend {
     use crate::audio_rules::pan_gains;
     use anyhow::{Context, Result};
-    use rodio::source::{Buffered, ChannelVolume, Source, Speed, UniformSourceIterator};
+    use rodio::source::{ChannelVolume, Source, Speed, UniformSourceIterator};
     use crate::audio_rules::SoundMake;
     use rodio::buffer::SamplesBuffer;
     use rodio::mixer::{Mixer, MixerSource};
-    use rodio::{ChannelCount, Decoder, DeviceSinkBuilder, MixerDeviceSink, Sample, SampleRate};
+    use rodio::{ChannelCount, DeviceSinkBuilder, MixerDeviceSink, Sample, SampleRate};
     use std::collections::HashMap;
     use std::io::Cursor;
     use std::path::{Path, PathBuf};
@@ -474,7 +479,8 @@ mod backend {
     use std::time::Duration;
 
     type Bytes = Cursor<Arc<[u8]>>;
-    type Clip = Buffered<Decoder<Bytes>>;
+    use crate::audio_source::{Kept, PcmSource, round, skip};
+    use crate::load_media::{SoundAt, SoundClip, Spans};
 
     /// What a sound plays: a file, or a sound made from samples (`sound-make`).
     pub enum What<'a> {
@@ -494,8 +500,10 @@ mod backend {
         offline: Option<MixerSource>,
         rate: SampleRate,
         channels: ChannelCount,
-        /// Decoded once on first play, then shared by every later play.
-        clips: HashMap<PathBuf, Clip>,
+        /// Sound files read on first play and kept for the later ones: a
+        /// short one decoded whole, a long one's bytes (each play decodes
+        /// its own copy as it plays), so a play can start anywhere at once.
+        clips: HashMap<PathBuf, Kept>,
         /// The frame the mixer is making, from its [`Clock`].
         clock: Arc<AtomicU64>,
         /// Sounds made from samples, by name.
@@ -568,25 +576,37 @@ mod backend {
             self.made.contains_key(name)
         }
 
-        /// A sound to play once, or to loop: a file's decoded clip, or a made sound.
-        fn source(&mut self, what: What, looping: bool) -> Result<Box<dyn Source + Send>> {
-            Ok(match what {
-                What::File(path) => {
-                    let clip = self.clip(&path)?;
-                    if looping { Box::new(clip.repeat_infinite()) } else { Box::new(clip) }
-                }
+        /// A sound to play once, or to loop: a file, or a made sound, `from`
+        /// seconds in (a loop then plays on from its start).
+        fn source(&mut self, what: What, looping: bool, from: f32) -> Result<Box<dyn Source + Send>> {
+            let at = Duration::from_secs_f32(from);
+            match what {
+                What::File(path) => match self.clip(&path)? {
+                    Kept::Whole(pcm) => Ok(Box::new(PcmSource::new(pcm, looping, at))),
+                    // Past its end it has nothing left to play.
+                    Kept::Long(_, Some(len)) if !looping && at >= len => Ok(Box::new(rodio::source::Empty::new())),
+                    Kept::Long(bytes, len) => {
+                        let at = if looping { round(at, len) } else { at };
+                        Ok(crate::load::load::<SoundAt>((bytes, at, looping))?.0)
+                    }
+                },
                 What::Made(name) => {
                     let buf = self.made.get(name).context("no such made sound")?.clone();
-                    if looping { Box::new(buf.repeat_infinite()) } else { Box::new(buf) }
+                    let at = if looping { round(at, buf.total_duration()) } else { at };
+                    Ok(if looping { skip(buf.repeat_infinite(), at) } else { skip(buf, at) })
                 }
-            })
+            }
         }
 
-        fn clip(&mut self, path: &Path) -> Result<Clip> {
+        fn clip(&mut self, path: &Path) -> Result<Kept> {
             Ok(match self.clips.get(path) {
                 Some(c) => c.clone(),
                 None => {
-                    let c = crate::load::load::<crate::load_media::Sound<Bytes>>(read(path)?)?.0.buffered();
+                    let bytes = read(path)?.into_inner();
+                    let c = match crate::load::load::<SoundClip>(bytes.clone())? {
+                        SoundClip::Whole(pcm) => Kept::Whole(pcm),
+                        SoundClip::Long(len) => Kept::Long(bytes, len),
+                    };
                     self.clips.insert(path.to_path_buf(), c.clone());
                     c
                 }
@@ -622,8 +642,10 @@ mod backend {
 
         /// A one-shot sound: nothing steers it once it plays. `when`: start
         /// then, on the audio clock (`now`), rather than at once.
-        pub fn play(&mut self, what: What, bus: &str, gain: f32, pitch: f32, pan: f32, when: Option<f64>) -> Result<()> {
-            let src = self.source(what, false)?.speed(pitch).amplify(gain);
+        /// `from`: seconds into the sound to start from.
+        #[allow(clippy::too_many_arguments)]
+        pub fn play(&mut self, what: What, bus: &str, gain: f32, pitch: f32, pan: f32, when: Option<f64>, from: f32) -> Result<()> {
+            let src = self.source(what, false, from)?.speed(pitch).amplify(gain);
             if pan == 0.0 {
                 self.mix(src, bus, when);
             } else {
@@ -633,7 +655,7 @@ mod backend {
         }
 
         /// A voice at `gain` (the sound's volume times the levels), fading in
-        /// over `fade`, starting at `when` as for `play`.
+        /// over `fade`, starting at `when` and `from` as for `play`.
         #[allow(clippy::too_many_arguments)]
         pub fn start(
             &mut self,
@@ -645,8 +667,9 @@ mod backend {
             pan: f32,
             fade: f32,
             when: Option<f64>,
+            from: f32,
         ) -> Result<Handle> {
-            let src = self.source(what, looping)?;
+            let src = self.source(what, looping, from)?;
             Ok(self.add(src, bus, gain, pitch, pan, fade, when))
         }
 
@@ -654,7 +677,7 @@ mod backend {
         /// track would take a lot of memory decoded), fading in over `fade`.
         pub fn start_music(&mut self, path: &Path, bus: &str, gain: f32, fade: f32) -> Result<Handle> {
             let bytes = read(path)?;
-            let src = crate::load::load::<crate::load_media::LoopedSound<Bytes>>(bytes.clone())?.0;
+            let src = Spans(crate::load::load::<crate::load_media::LoopedSound<Bytes>>(bytes.clone())?.0);
             let h = self.add(Box::new(src), bus, gain, 1.0, 0.0, fade, None);
             // The length, for the position after the loop: read off the
             // audio thread, since some formats only tell it by decoding.
@@ -1240,11 +1263,12 @@ mod backend {
         pub fn has_made(&self, _: &str) -> bool {
             match *self {}
         }
-        pub fn play(&mut self, _: What, _: &str, _: f32, _: f32, _: f32, _: Option<f64>) -> Result<()> {
+        #[allow(clippy::too_many_arguments)]
+        pub fn play(&mut self, _: What, _: &str, _: f32, _: f32, _: f32, _: Option<f64>, _: f32) -> Result<()> {
             match *self {}
         }
         #[allow(clippy::too_many_arguments)]
-        pub fn start(&mut self, _: What, _: &str, _: bool, _: f32, _: f32, _: f32, _: f32, _: Option<f64>) -> Result<Handle> {
+        pub fn start(&mut self, _: What, _: &str, _: bool, _: f32, _: f32, _: f32, _: f32, _: Option<f64>, _: f32) -> Result<Handle> {
             match *self {}
         }
         pub fn start_music(&mut self, _: &Path, _: &str, _: f32, _: f32) -> Result<Handle> {
@@ -1469,3 +1493,7 @@ mod tests {
 #[cfg(test)]
 #[path = "audio_game_tests.rs"]
 mod game_tests;
+
+#[cfg(all(test, feature = "audio"))]
+#[path = "audio_from_tests.rs"]
+mod from_tests;

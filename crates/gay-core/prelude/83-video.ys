@@ -8,8 +8,9 @@
 # Play a video under id, from its start. Its picture is then drawn by that
 # name, like a sprite's (video-fit, or sprite: id). Options come as key-value
 # pairs: "file" (under assets/; the id and .webm by default), "loop" true,
-# "volume" (of the sound beside it, 1 as recorded), "sound" false (leave
-# that sound out), "pause" true (start paused).
+# "volume" (of the sound beside it, 1 as recorded), "bus" (the audio bus it
+# plays on), "sound" false (leave that sound out), "pause" true (start
+# paused).
 #   play-video("intro")   play-video("tv" "file" "videos/news.webm" "loop" true)
 defn play-video(id & opts):
   merge: apply(hash-map opts) hash-map("video" id)
