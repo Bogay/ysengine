@@ -282,9 +282,10 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     }
     println!();
     println!("Next, by hand (this never tags or pushes):");
-    println!("  git push origin HEAD:release/v{new}");
+    println!("  git push origin HEAD:release/v{new} HEAD:checked/v{new}");
     println!("  # open the pull request \"Release {new}\" from release/v{new} into main and merge it:");
-    println!("  # the Release: publish workflow then tags v{new} and makes the GitHub Release");
+    println!("  # the Release: publish workflow then tags this commit v{new} and makes the GitHub Release;");
+    println!("  # if the pull request falls behind main, run cargo xtask release-rebase on the branch");
     if o.build && !o.dry {
         println!("The browser REPL bundle is in out/artifact/.");
     }

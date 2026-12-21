@@ -2,13 +2,22 @@
 # tag the release commit vX.Y.Z (annotated) and make a GitHub Release with the builds and
 # the CHANGELOG section as notes. The version is the one in that commit's crates/gay/Cargo.toml.
 #
+# The release commit is the "Release X.Y.Z" commit Release: prepare made on top of the main
+# it checked, which it keeps on the branch checked/vX.Y.Z, not the commit the merge made on
+# main: whatever merged into main while the release was prepared or in review stays out of
+# the release (it goes in the next one). So the tag sits beside main's history rather than
+# in it; main gets the same release changes as the pull request's squash commit. The pull
+# request's branch may be rebased onto main (cargo xtask release-rebase) without moving the
+# release. Once tagged, checked/vX.Y.Z is deleted.
+#
 # It starts by itself when the pull request that Release: prepare (release-prepare.yml)
 # opens is merged into main (CONTRIBUTING.md, "Making a release"). Only that pull request
 # publishes: the `plan` job runs only for a merged pull request into main from this
 # repository's own release/vX.Y.Z branch, and stops unless its title is "Release X.Y.Z",
-# the merged commit's crates/gay/Cargo.toml says X.Y.Z, CHANGELOG.md has a "## X.Y.Z" section,
-# vX.Y.Z doesn't tag another commit and no GitHub Release vX.Y.Z exists. Any other merge
-# into main shows a skipped run.
+# checked/vX.Y.Z is a "Release X.Y.Z" commit made on a commit of main, whose
+# crates/gay/Cargo.toml says X.Y.Z and whose CHANGELOG.md has a "## X.Y.Z" section, the
+# merged commit on main says X.Y.Z too, vX.Y.Z doesn't tag another commit and no GitHub
+# Release vX.Y.Z exists. Any other merge into main shows a skipped run.
 #
 # It can also be started by hand (Actions > Release: publish > Run workflow): to retry a
 # failed publish, to try one with dry_run, or to tag a release commit made another way,
@@ -22,7 +31,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "the branch, tag or commit to release (its crates/gay/Cargo.toml version is the release's)"
+        description: "the branch, tag or commit to release, as it is (its crates/gay/Cargo.toml version is the release's): checked/vX.Y.Z for a prepared release"
         type: string
         default: main
       dry_run:
@@ -75,15 +84,24 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          # By hand: the ref input. A merged pull request: the commit it made on main.
-          REF: ${{ inputs.ref || github.event.pull_request.merge_commit_sha }}
+          # By hand: the ref input. A merged pull request: checked/vX.Y.Z, set below.
+          REF: ${{ inputs.ref || github.event.pull_request.head.ref }}
           EVENT: ${{ github.event_name }}
+          MERGED: ${{ github.event.pull_request.merge_commit_sha }}
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           # Only ref-name characters, never a leading '-', so the input can't pass git an option.
           [[ "$REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] \
             || { echo "::error::ref must be a branch, tag or commit, not '$REF'"; exit 1; }
+          if [ "$EVENT" = pull_request ]; then
+            git merge-base --is-ancestor "$MERGED" origin/main \
+              || { echo "::error::the merged commit $MERGED is not on main"; exit 1; }
+            # release/vX.Y.Z -> checked/vX.Y.Z: the commit Release: prepare checked.
+            REF="checked/${REF#release/}"
+            git rev-parse -q --verify "origin/$REF^{commit}" >/dev/null \
+              || { echo "::error::no branch $REF: Release: prepare pushes it with release/v*. Publish by hand with ref = the release commit."; exit 1; }
+          fi
           # A branch (origin/<name>), then a tag or a commit, short or full.
           sha=$(git rev-parse -q --verify "origin/$REF^{commit}" || git rev-parse -q --verify "$REF^{commit}") \
             || { echo "::error::no branch, tag or commit named '$REF'"; exit 1; }
@@ -104,13 +122,17 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             # Only the release pull request of this version publishes by itself.
             [ "$PR_BRANCH" = "release/v$version" ] \
-              || { echo "::error::the pull request's branch is '$PR_BRANCH', but the merged crates/gay/Cargo.toml says $version (release/v$version)"; exit 1; }
+              || { echo "::error::the pull request's branch is '$PR_BRANCH', but the release commit's crates/gay/Cargo.toml says $version (release/v$version)"; exit 1; }
             [ "$PR_TITLE" = "Release $version" ] \
               || { echo "::error::the pull request's title is '$PR_TITLE', not 'Release $version'"; exit 1; }
-            git merge-base --is-ancestor "$sha" origin/main \
-              || { echo "::error::the merged commit $sha is not on main"; exit 1; }
-          elif ! git merge-base --is-ancestor "$sha" origin/main; then
-            echo "::warning::$sha is not on main"
+            [ "$(git log -1 --format=%s "$sha")" = "Release $version" ] \
+              || { echo "::error::the release commit $sha is not 'Release $version'"; exit 1; }
+            git merge-base --is-ancestor "$sha^" origin/main \
+              || { echo "::error::the release commit $sha was not made on a commit of main"; exit 1; }
+            [ "$(git show "$MERGED:crates/gay/Cargo.toml" | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)" = "$version" ] \
+              || { echo "::error::the merged commit $MERGED is not version $version"; exit 1; }
+          elif ! git merge-base --is-ancestor "$sha^" origin/main; then
+            echo "::warning::$sha was not made on a commit of main"
           fi
           { echo "sha=$sha"; echo "version=$version"; echo "tagged=$tagged"; } >>"$GITHUB_OUTPUT"
           echo "Releasing **$version** from \`$sha\`$([ "$tagged" = true ] && echo " (already tagged v$version)")" >>"$GITHUB_STEP_SUMMARY"
@@ -286,6 +308,10 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "v$VERSION" -m "GAY Engine $VERSION" "$SHA"
           git push origin "refs/tags/v$VERSION"
+          # The tag keeps the release commit now; checked/vX.Y.Z was only its placeholder.
+          if [ "$(git rev-parse -q --verify "origin/checked/v$VERSION^{commit}")" = "$SHA" ]; then
+            git push origin --delete "checked/v$VERSION" || echo "::warning::could not delete checked/v$VERSION"
+          fi
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
