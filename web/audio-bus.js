@@ -39,9 +39,12 @@ function rampTo(param, to, t, secs, exp) {
   const from = valueAt(param, t);
   if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(t);
   else {
-    // No hold (Firefox): cut the ramp under way at t on the line it was on.
+    // No hold (Firefox): cut a ramp under way at t on the line it was on;
+    // with none under way, hold where it is from t.
+    const under = param.ramp && param.ramp.t0 < t && t < param.ramp.t1;
     param.cancelScheduledValues(t);
-    if (exp && from > 0) param.exponentialRampToValueAtTime(from, t);
+    if (!under) param.setValueAtTime(from, t);
+    else if (param.ramp.exp && from > 0) param.exponentialRampToValueAtTime(from, t);
     else param.linearRampToValueAtTime(from, t);
   }
   const end = t + Math.max(secs, MIN_RAMP);
@@ -71,8 +74,9 @@ export class Buses {
   }
 
   /** The buses, parents first. A bus moved to another parent (or under
-   *  one that moved) is made again there, empty, as on the desktop; the
-   *  rest take their new settings at once. Ducking follows what plays. */
+   *  one that moved) is made again there, empty, as on the desktop: the
+   *  names of those are returned, so the voices on them can be stopped. The
+   *  rest ramp to their new settings. Ducking follows what plays. */
   define(list) {
     const rebuilt = new Set();
     for (const d of list) {
@@ -86,7 +90,7 @@ export class Buses {
         rebuilt.add(d.name);
         continue;
       }
-      this.apply(n, this.defs.get(d.name), this.context().currentTime, 0, true, true);
+      this.apply(n, this.defs.get(d.name), this.context().currentTime, 0, false, true);
     }
     const now = this.context()?.currentTime ?? 0;
     for (const d of this.defs.values()) {
@@ -94,8 +98,10 @@ export class Buses {
       if (!n) continue;
       const on = d.duck && (this.active.get(d.duck.by) ?? 0) > 0;
       const to = on ? d.duck.to : 1;
-      if (valueAt(n.duck.gain, now) !== to) rampTo(n.duck.gain, to, now, on ? d.duck.attack : (d.duck?.release ?? 0), false);
+      const heading = n.duck.gain.ramp?.v1 ?? n.duck.gain.value;
+      if (heading !== to) rampTo(n.duck.gain, to, now, on ? d.duck.attack : (d.duck?.release ?? 0), false);
     }
+    return rebuilt;
   }
 
   /** A `bus` command: ramp what it names (volume, level, effects) over
@@ -134,7 +140,8 @@ export class Buses {
       dry: gain(1), wet: gain(0), feedback: gain(0),
       delay: ctx.createDelay(MAX_DELAY + 0.01),
       volume: gain(1), level: gain(1), duck: gain(1),
-      on: { highpass: false, lowpass: false },
+      on: { highpass: false, lowpass: false, delay: false },
+      idleAt: {}, // when an effect turned off stops: its filter steps to doing nothing
     };
     n.input.connect(n.highpass).connect(n.lowpass);
     n.lowpass.connect(n.dry).connect(n.volume);
@@ -144,7 +151,7 @@ export class Buses {
     this.nodes.set(name, n);
     this.apply(n, d, ctx.currentTime, 0, true, true);
     const on = d.duck && (this.active.get(d.duck.by) ?? 0) > 0;
-    if (on) setAt(n.duck.gain, d.duck.to, ctx.currentTime);
+    if (on) rampTo(n.duck.gain, d.duck.to, ctx.currentTime, d.duck.attack, false);
     return n;
   }
 
@@ -166,7 +173,8 @@ export class Buses {
       const f = fx[kind];
       const p = node.frequency;
       if (f) {
-        if (!n.on[kind]) setAt(p, off, t);
+        // Off and done: start from where it stops. Still heading off: from where it is.
+        if (!n.on[kind] && t >= (n.idleAt[kind] ?? 0)) setAt(p, off, t);
         n.on[kind] = true;
         to(p, Math.min(Math.max(f.freq, HIGHPASS_OFF), top), true);
         setAt(node.Q, Q(f.q), t);
@@ -176,8 +184,8 @@ export class Buses {
       } else if (n.on[kind]) {
         n.on[kind] = false;
         const end = to(p, off, true);
-        p.setValueAtTime(idle, end);
-        p.ramp = { t0: end, v0: idle, t1: end, v1: idle, exp: false };
+        p.setValueAtTime(idle, end); // the ramp's record stays: it holds until then
+        n.idleAt[kind] = end;
       }
     };
     filter('highpass', n.highpass, HIGHPASS_OFF, 0);
@@ -186,8 +194,11 @@ export class Buses {
     const e = fx.delay;
     if (e) {
       setAt(n.delay.delayTime, e.time, t);
-      to(n.feedback.gain, e.feedback);
+      // Turned on: the feedback at once, as on the desktop; on: ramped.
+      if (n.on.delay) to(n.feedback.gain, e.feedback);
+      else setAt(n.feedback.gain, e.feedback, t);
     }
+    n.on.delay = !!e;
     to(n.dry.gain, e ? 1 - e.mix : 1);
     const end = to(n.wet.gain, e ? e.mix : 0);
     // Off: the loop stops feeding back once the echo is out, so it empties.

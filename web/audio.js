@@ -200,8 +200,17 @@ export class GameAudio {
       else if (c.op === 'start') this.start(c);
       else if (c.op === 'set') this.set(c);
       else if (c.op === 'stop') this.stop(c);
-      else if (c.op === 'buses') this.buses.define(c.buses);
+      else if (c.op === 'buses') this.rebuilt(this.buses.define(c.buses));
       else if (c.op === 'bus') this.buses.steer(c);
+    }
+  }
+
+  /** Buses made again (moved to another parent) start empty: the voices
+   *  and music on them stop, and the rules hear they ended. */
+  rebuilt(names) {
+    for (const [, e] of this.nodes) {
+      if (!names.has(e.bus) || !e.src) continue;
+      try { e.src.stop(); } catch {}
     }
   }
 
@@ -284,7 +293,7 @@ export class GameAudio {
 
   /** A voice or the music: the rules hear when it ends. */
   async start(c) {
-    const entry = { want: { gain: c.gain, pitch: c.pitch, pan: c.pan }, name: c.name };
+    const entry = { want: { gain: c.gain, pitch: c.pitch, pan: c.pan }, name: c.name, bus: c.bus };
     this.nodes.set(c.key, entry);
     if (c.music) this.musicKey = c.key;
     const buf = await this.buffer(c);

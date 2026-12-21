@@ -412,7 +412,14 @@ impl BusOut {
             && let Ok(mut q) = self.ctl.changes.try_lock()
         {
             self.seq = seq;
-            for m in q.drain(..) {
+            for mut m in q.drain(..) {
+                // Delay lines go in at once (a move): the change that brought
+                // them may give way to a sooner one that needs them.
+                if let Msg::Set { lines, .. } = &mut m
+                    && let Some(l) = lines.take()
+                {
+                    self.delay.lines = l;
+                }
                 let t = m.at();
                 for p in self.pending.iter_mut().filter(|p| p.at() > t) {
                     p.give_way(&m);
@@ -446,9 +453,7 @@ impl BusOut {
                 if let Some(f) = effects.lowpass {
                     self.lowpass.set(f, steps);
                 }
-                if let Some(l) = lines {
-                    self.delay.lines = l;
-                }
+                debug_assert!(lines.is_none(), "taken in read_ctl");
                 let Some(delay) = effects.delay else { return };
                 let d = &mut self.delay;
                 match delay {
@@ -677,6 +682,37 @@ mod tests {
         rms(&mut a, 24_000);
         let late = rms(&mut a, 4_800);
         assert!((late - SINE * 0.25).abs() < 0.01, "then the volume as well: {late}");
+    }
+
+    #[test]
+    fn an_echo_turned_on_sooner_than_a_timed_one_still_echoes() {
+        let mut a = Audio::offline(PathBuf::from("/nonexistent"));
+        a.make(&json!({"sound-make": "click", "rate": 48000, "samples": vec![1.0; 48]}));
+        a.buses(&json!({"cave": {}}));
+        a.set_tick(Some(0.0));
+        // The first delay (with the lines) is timed; a sooner one takes over.
+        a.bus(&json!({"bus": "cave", "delay": {"time": 0.1, "feedback": 0.0, "mix": 0.5}, "at": 1.0}));
+        a.bus(&json!({"bus": "cave", "delay": {"time": 0.1, "feedback": 0.0, "mix": 0.4}}));
+        let mut buf = Vec::new();
+        a.pull(4_800, &mut buf);
+        a.sound(&json!({"sound": "click", "bus": "cave"}));
+        buf.clear();
+        a.pull(9_600, &mut buf);
+        assert!((buf[2 * 4_810] - 0.4).abs() < 1e-6, "echoed: {}", buf[2 * 4_810]);
+    }
+
+    #[test]
+    fn a_voice_on_a_moved_bus_has_ended() {
+        let mut a = with_tone("tone", 440.0, 3.0);
+        a.buses(&json!({"fx": {}}));
+        a.sound(&json!({"sound": "tone", "id": "t", "loop": true, "bus": "fx"}));
+        rms(&mut a, 480);
+        assert_eq!(a.voice_names().len(), 1);
+        a.buses(&json!({"fx": {"parent": "sound"}}));
+        rms(&mut a, 480);
+        // The next effect tells the rules what ended: the id plays again.
+        a.stop(&json!({"sound-stop": "nothing"}));
+        assert!(a.voice_names().is_empty(), "{:?}", a.voice_names());
     }
 
     #[test]

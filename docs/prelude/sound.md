@@ -207,7 +207,7 @@ echo at `mix` 0) and ramps to the new setting, and one taken out ramps back ther
 the change within its tick as a sound's does. Returning the same settings again every update
 changes nothing. A hot reload that changes `buses:` sets them again from it (the player's levels
 stay, `set-bus` changes go); a bus moved to another parent, and the buses under it, start empty
-there.
+there: what played on them stops, and its voices end (an id plays again).
 
 The game's `volume` for a bus and the player's level are two gains, and a change names only what
 it changes, so a `set-bus` timed with `"at"` and a level change before it both hold.

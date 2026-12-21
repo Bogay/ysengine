@@ -1034,6 +1034,14 @@ mod backend {
         }
     }
 
+    /// Dropped before it ended (its bus was built again, say): it has ended,
+    /// so the rules hear of it.
+    impl Drop for Steered {
+        fn drop(&mut self) {
+            self.ctl.ended.store(true, Ordering::Relaxed);
+        }
+    }
+
     impl Source for Steered {
         fn current_span_len(&self) -> Option<usize> {
             let inc = self.in_channels() as usize;
