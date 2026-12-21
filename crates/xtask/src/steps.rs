@@ -93,8 +93,10 @@ impl Log {
                 Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
                 Ok(None) => break,
                 Err(e) => {
+                    // Not a time-out: stop it all the same, but don't call it one.
                     self.line(&format!("waiting for {:?}: {e}", cmd.get_program()));
-                    break;
+                    stop_tree(&mut child);
+                    return false;
                 }
             }
         }
