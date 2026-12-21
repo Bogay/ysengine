@@ -865,8 +865,9 @@ impl Scene3d {
     ///   through each other.
     ///
     /// Draws whose bounding box (`info`) is wholly outside the camera's view
-    /// volume, behind it or past `far` included, are left out: they could not
-    /// show. Only drawing: picking projects every mesh as before.
+    /// volume, behind it or past `far` included, or wholly behind the camera's
+    /// `clip` plane, are left out: they could not show. Picking (`take_ids`)
+    /// leaves out only those behind `cut-y` or the `clip` plane.
     pub fn plan(&self, logical: (u32, u32), info: impl Fn(&Draw3d) -> DrawInfo) -> Vec<(usize, crate::mesh::Mat4)> {
         use crate::mesh;
         let vp = self.camera_proj(logical);
