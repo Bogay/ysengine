@@ -57,8 +57,8 @@ The format, version 1. These keys are read; their meaning won't change:
 | `sheet` | The sprite (`assets/<sheet>.png`) the regions belong to. A look that names a `sprite` uses its own; tools use this one to preview the clip. | |
 
 Other keys are passed through as they are and ignored here, so a file can
-carry data for tools or later features (timeline clips are planned for the
-same folder, with `tracks` in place of `frames`). New keys this module reads
+carry data for tools or later features. [Timeline](timeline.md) clips live in the
+same folder, with `tracks` in place of `frames`. New keys this module reads
 will be optional, with defaults that keep today's behaviour.
 
 While `run` is going, a saved clip file reaches the game in

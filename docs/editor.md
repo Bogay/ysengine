@@ -901,7 +901,7 @@ plays it keeps its state, as under `gay run`; in edit mode it starts
 again from the scene with the new code. A YS error in the saved code shows
 under **Game error** and the game stays stopped until the file is fixed.
 **Format** (or shift+alt+f in the code) lays the file out as
-[`gay fmt`](lsp.md#gay-engine-fmt) does (trailing whitespace, line
+[`gay fmt`](lsp.md#gay-fmt) does (trailing whitespace, line
 ends, the end of the file). The result is an unsaved edit; a file that
 doesn't compile, or that formatting would change, is left alone and the panel
 says why.
@@ -1118,8 +1118,8 @@ waits while it sends.
 ## Commands (for agents and scripts)
 
 ```bash
-gay edit examples/games/hop --cmd '[{cmd: add, entity: {prefab: coin, pos: [100, 50]}}, {cmd: save}]'
-gay edit examples/games/hop --cmd -     # one command per line on stdin
+gay edit examples/games/maze --cmd '[{cmd: add, entity: {prefab: gem, pos: [100, 50]}}, {cmd: save}]'
+gay edit examples/games/maze --cmd -     # one command per line on stdin
 ```
 
 runs the editor without a window and drives it with commands. Each command

@@ -16,9 +16,14 @@
 - **A tick that runs past 5 s**, or a game whose memory goes past 1024 MB (`memory-limit`
   in `config`), stops the game (see [When something goes
   wrong](commands.md#when-something-goes-wrong)).
-- **No interop.** Games can't call Java, Go or the operating system (files go through
-  the `fs` effect, in the game's own folder or the player's `user://` folder, and the
-  network through the `http` effect, to the hosts `config` lists).
+- **No direct interop from game code.** A game's YS can't call Java, Go or the operating
+  system itself: files go through the `fs` effect (the game's own folder or the player's
+  `user://` folder) and the network through the `http` effect, to the hosts `config`
+  lists. Anything else goes through a plugin: a [native plugin](plugins.md#native-plugins)
+  (Rust built into the engine), a [`kind: wasm` plugin](plugins.md#webassembly-plugins)
+  or a [source](plugins.md#sources), including a [process
+  source](plugins.md#process-sources), a program in any language in the game's
+  `plugins/` folder (desktop only).
 - **Online play** goes through a relay, by lockstep, or by [rollback](multiplayer.md#rollback)
   for a real-time game on ysc that opts in. There is no authoritative server and no public relay; run your own
   (`gay-server run examples/server/relay`, or [on Cloudflare](cloudflare.md)).

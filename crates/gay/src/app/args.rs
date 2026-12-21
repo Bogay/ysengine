@@ -285,3 +285,23 @@ pub(crate) fn cli_args() -> std::vec::IntoIter<String> {
     }
     out.into_iter()
 }
+
+#[cfg(test)]
+mod tests {
+    /// docs/commands.md's table has a row for every command `gay --help` lists.
+    #[test]
+    fn commands_doc_lists_every_command() {
+        let doc = include_str!("../../../../docs/commands.md");
+        let mut missing = Vec::new();
+        for line in super::USAGE.lines() {
+            let Some(name) = line.trim_start().strip_prefix("gay ").and_then(|r| r.split_whitespace().next()) else { continue };
+            if name.starts_with('-') {
+                continue;
+            }
+            if !doc.contains(&format!("| `gay {name}")) {
+                missing.push(name);
+            }
+        }
+        assert!(missing.is_empty(), "docs/commands.md has no row for gay {missing:?}: add one to its Commands table");
+    }
+}
