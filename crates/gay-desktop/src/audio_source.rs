@@ -41,8 +41,11 @@ impl PcmSource {
 impl Iterator for PcmSource {
     type Item = Sample;
     fn next(&mut self) -> Option<Sample> {
-        if self.pos >= self.pcm.samples.len() {
-            if !self.looping || self.pcm.samples.is_empty() {
+        // Whole frames only, so a loop keeps its channels in step.
+        let ch = usize::from(self.pcm.channels.max(1));
+        let len = self.pcm.samples.len() - self.pcm.samples.len() % ch;
+        if self.pos >= len {
+            if !self.looping || len == 0 {
                 return None;
             }
             self.pos = 0;

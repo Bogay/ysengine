@@ -164,8 +164,9 @@ mod sound_clip {
 
     /// The longest sound file decoded whole and kept (seconds): a short one
     /// then plays again at once, from anywhere. A longer one is decoded as it
-    /// plays, from its bytes, each time.
-    pub const WHOLE_SECS: f64 = 30.0;
+    /// plays, from its bytes, each time. Decoding one whole takes about 1.3
+    /// ms a second of sound, on the first play, so the cap keeps that short.
+    pub const WHOLE_SECS: f64 = 10.0;
 
     /// Interleaved samples, `channels` to a frame, `rate` frames a second.
     #[derive(Clone)]
@@ -183,10 +184,13 @@ mod sound_clip {
     }
 
     fn decoder(bytes: Arc<[u8]>) -> DecoderBuilder<Cursor<Arc<[u8]>>> {
-        // With its length known, an Ogg file can say how long it is and seek
-        // back as well as on.
+        // With its length in bytes, an Ogg file can say how long it is and
+        // seek back as well as on. Only Ogg: an MP3 with no Xing header would
+        // guess its length from its first frame and be cut there.
         let len = bytes.len() as u64;
-        DecoderBuilder::new().with_data(Cursor::new(bytes)).with_byte_len(len).with_seekable(true)
+        let ogg = bytes.starts_with(b"OggS");
+        let b = DecoderBuilder::new().with_data(Cursor::new(bytes)).with_seekable(true);
+        if ogg { b.with_byte_len(len) } else { b }
     }
 
     impl Fuzzable for SoundClip {
@@ -201,7 +205,8 @@ mod sound_clip {
                 }
                 let (channels, rate) = (d.channels().get(), d.sample_rate().get());
                 let most = (WHOLE_SECS * f64::from(rate)) as usize * usize::from(channels);
-                let samples: Vec<Sample> = d.take(most + 1).collect();
+                let mut samples: Vec<Sample> = Vec::with_capacity(len.map_or(0, |l| (l.as_secs_f64() * f64::from(rate)) as usize * usize::from(channels)).min(most));
+                samples.extend(d.take(most + 1));
                 if samples.len() > most {
                     return Ok(SoundClip::Long(len));
                 }
@@ -211,7 +216,9 @@ mod sound_clip {
     }
 
     /// A long sound file opened `at` into it (as one that loops, which then
-    /// goes round to its start), decoded as it plays.
+    /// goes round to its start), decoded as it plays. An Ogg Vorbis file's
+    /// seek lands half a block late (about 21 ms at 48 kHz); MP3 and WAV are
+    /// exact.
     pub struct SoundAt(pub Box<dyn Source + Send>);
 
     impl Fuzzable for SoundAt {

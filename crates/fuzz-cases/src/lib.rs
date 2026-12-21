@@ -509,7 +509,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::MeshVerts => vec![],
         InputKind::Image => glob(&["examples/games/*/assets", "editor/assets"], &["png"]),
         InputKind::Font => glob(&["examples/games/*/assets", "tests/fonts"], &["ttf", "otf"]),
-        InputKind::Sound => glob(&["examples/games/*/assets"], &["wav", "ogg", "mp3"]),
+        InputKind::Sound => glob(&["examples/games/*/assets", "tests/sound"], &["wav", "ogg", "mp3"]),
         InputKind::Video => glob(&["examples/games/*/assets", "tests/video"], &["webm"]),
         InputKind::Ldtk => glob(&["examples/games/*/ldtk", "tests/ldtk"], &["ldtk", "ldtkl"]),
         InputKind::Aseprite => glob(&["examples/games/*/aseprite"], &["json"]),

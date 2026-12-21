@@ -41,7 +41,8 @@ function valueAt(pts, x) {
  *  `late` seconds after it was asked for (its file was loading) starts that
  *  much further in, so it stays with what it follows (a video). */
 export function startOffset(buf, c, late = 0) {
-  const from = c.from > 0 ? c.from + (c.at == null && late > 0 ? late : 0) : 0;
+  // `late` is wall time: the sound has moved on by it times its pitch.
+  const from = c.from > 0 ? c.from + (c.at == null && late > 0 ? late * (c.pitch || 1) : 0) : 0;
   if (!from || !(buf.duration > 0)) return 0;
   return c.loop ? from % buf.duration : Math.min(from, buf.duration);
 }

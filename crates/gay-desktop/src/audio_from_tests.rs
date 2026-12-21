@@ -124,7 +124,7 @@ fn ramp_at(dir: PathBuf, e: serde_json::Value) -> Option<f64> {
 /// silent, at once however far in.
 #[test]
 fn long_and_short_files_start_where_from_says() {
-    for (name, secs) in [("short", 10), ("long", 40)] {
+    for (name, secs) in [("short", 8), ("long", 40)] {
         let dir = ramp_wav(name, secs);
         let len = f64::from(secs);
         let t = std::time::Instant::now();
@@ -151,3 +151,39 @@ fn ogg_music_plays() {
     a.pull(48_000, &mut buf);
     assert!(heard(&buf).is_some(), "the music is heard");
 }
+
+/// tests/sound: a VBR MP3 with no Xing header and a 12 s Ogg click track.
+fn test_sounds() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/sound")
+}
+
+/// A VBR MP3 with no Xing header plays all 2 s of it, not the length its
+/// first frame suggests (1.7 s).
+#[test]
+fn a_vbr_mp3_plays_whole() {
+    let mut a = Audio::offline(test_sounds());
+    a.set_tick(Some(0.0));
+    a.sound(&json!({"sound": "vbr-no-xing", "id": "m"}));
+    let mut buf = Vec::new();
+    a.pull(48_000 * 3, &mut buf);
+    let (_, last) = heard(&buf).expect("heard");
+    assert!(last > 1.95, "it ends at {last} s");
+}
+
+/// A long Ogg file (decoded as it plays) started part-way lands within a
+/// half block (about 21 ms) of where `from` says: its clicks come once a
+/// second, so the first one comes 1 - (from mod 1) s in.
+#[test]
+fn a_long_ogg_starts_near_from() {
+    for from in [3.25, 7.6] {
+        let mut a = Audio::offline(test_sounds());
+        a.set_tick(Some(0.0));
+        a.sound(&json!({"sound": "clicks-12s", "id": "c", "from": from}));
+        let mut buf = Vec::new();
+        a.pull(48_000 * 2, &mut buf);
+        let first = buf.iter().position(|s| s.abs() > 0.3).map(|i| (i / 2) as f64 / 48_000.0).expect("a click");
+        let want = 1.0 - from % 1.0;
+        assert!((first - want).abs() < 0.03, "from {from}: first click at {first} s, want {want}");
+    }
+}
+
