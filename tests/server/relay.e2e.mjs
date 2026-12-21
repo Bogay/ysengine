@@ -192,7 +192,10 @@ async function checks(base) {
 
   // leave: at once, no seat held.
   const room2 = fresh('l');
+  // Each one seated before the next says hello: two hellos on two sockets may reach the
+  // relay in either order, and the checks name seats 0 and 1.
   const c = await sit(base, room2);
+  await c.until('welcome');
   const d = await sit(base, room2);
   await c.until('start');
   await d.until('start');
@@ -245,6 +248,7 @@ async function checks(base) {
   // Spectators.
   const room6 = fresh('w');
   const q0 = await sit(base, room6);
+  await q0.until('welcome');
   const q1 = await sit(base, room6);
   await q0.until('start');
   await q1.until('start');
