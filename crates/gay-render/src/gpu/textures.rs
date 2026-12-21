@@ -206,6 +206,15 @@ impl Textures for Gpu {
         Ok(p.id)
     }
 
+    fn retarget_pose(&mut self, dst: u32, how: &draw::RetargetAsk, layers: &[draw::AnimLayer], looping: bool) -> Result<Vec<draw::BonePose<'static>>, String> {
+        let src = self.mesh(&how.mesh)?;
+        match (self.rigs.get(&dst).cloned(), self.rigs.get(&src).cloned()) {
+            (Some(d), Some(s)) => draw::retarget_of(&d, &s, how, layers, looping),
+            (None, _) => Err("retarget: this mesh has no nodes (a glTF file with animations or skins)".into()),
+            (_, None) => Err(format!("retarget: {} has no clips (a glTF file with animations)", how.mesh)),
+        }
+    }
+
     fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[draw::AnimLayer]>, looping: bool, pose: &[draw::BonePose], names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
         let Some(rig) = self.rigs.get(&mesh).cloned() else {
             return Err("attach: this mesh has no nodes to attach to (a glTF file with animations or skins)".into());
@@ -218,11 +227,18 @@ impl Textures for Gpu {
         let id = self.mesh(name)?;
         let (lo, hi) = self.meshes[id as usize].bounds;
         let rig = self.rigs.get(&id).cloned();
-        let mut out = draw::mesh_info_of(rig.as_deref(), (lo, hi), ask)?;
+        let retargeted = match draw::mesh_retarget(ask)? {
+            Some(how) => {
+                let layers = ask.get("anim").map(|a| draw::anim_layers(ask, a)).transpose()?.unwrap_or_default();
+                Some(self.retarget_pose(id, &how, &layers, draw::mesh_looping(ask)?)?)
+            }
+            None => None,
+        };
+        let mut out = draw::mesh_info_of(rig.as_deref(), (lo, hi), ask, retargeted.as_deref())?;
         let (prefix, bare) = draw::unscope(name).map_or((String::new(), name), |(g, bare)| (draw::scope_prefix(g), bare));
         let assets = &mut self.assets;
         let made = self.made_meshes.contains(name);
-        crate::draw::mesh_geometry::add(&mut out, ask, rig.as_deref(), || match made {
+        crate::draw::mesh_geometry::add(&mut out, ask, rig.as_deref(), retargeted.as_deref(), || match made {
             true => Err("pick mesh geometry: a mesh-make mesh is the game's own data".into()),
             false => crate::draw::mesh_geometry::load_named(bare, &mut |f: &str| assets.read(&format!("{prefix}{f}"))).map(|m| m.0).map_err(crate::draw::mesh_geometry::load_message),
         })?;

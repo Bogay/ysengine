@@ -105,7 +105,19 @@ impl<'a> Builder<'a> {
             let layers = cmd.get("anim").map(|a| anim_layers(cmd, a)).transpose()?;
             let morph_named = mesh_morph(cmd)?;
             let morph: Vec<(&str, f32)> = morph_named.iter().map(|(k, w)| (k.as_ref(), *w)).collect();
-            let pose = mesh_pose(cmd)?;
+            let mut pose = mesh_pose(cmd)?;
+            // Another file's clips: they pose this mesh's nodes, and it
+            // plays no clips of its own.
+            let layers = match mesh_retarget(cmd)? {
+                Some(how) => {
+                    let how = RetargetAsk { mesh: self.sc(&how.mesh).into(), ..how };
+                    let mut set = self.textures.retarget_pose(base, &how, layers.as_deref().unwrap_or(&[]), looping)?;
+                    set.extend(pose.into_iter().map(|p| BonePose { node: p.node.to_string().into(), ..p }));
+                    pose = set;
+                    None
+                }
+                None => layers,
+            };
             if layers.is_some() || !morph.is_empty() || !pose.is_empty() {
                 id = self.textures.posed_mesh(id, layers.as_deref().unwrap_or(&[]), looping, &morph, &pose)?;
             }
