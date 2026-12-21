@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Add search and the entity list's menu (editor UX PR 4).** The toolbar's + opens a searchable
+  Add dialog (boxes, lights, plugin entities, prefabs; Enter repeats the last); the Add dropdown is
+  gone. Right-clicking the entity list gives Add child, Duplicate, Rename, Delete, Save as prefab and
+  Detach from parent.
 - **A tree-sitter grammar for YS (`crates/tree-sitter-ys`).** It gives Neovim and Helix syntax
   highlighting for `.ys` files, and lets [ast-grep](https://ast-grep.github.io/) search and
   rewrite them by syntax ([crates/tree-sitter-ys/README.md](crates/tree-sitter-ys/README.md)).
