@@ -20,8 +20,8 @@
 //! The lock keeps the registry beside each `reg:` package (`registry:`) and
 //! its resolved file URL, so `pkg install` never asks the registry again.
 
-use crate::load::{load, Json, Yaml};
-use crate::package::{self, Published, RegIndex, Source};
+use gay_formats::load::{load, Json, Yaml};
+use gay_formats::package::{self, Published, RegIndex, Source};
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 use std::fs;
@@ -154,7 +154,7 @@ pub fn file_source(reg: &Reg, p: &Published) -> Result<Source> {
         return Ok(Source::Archive { url: p.file.clone() });
     }
     let rel = p.file.trim_start_matches('/');
-    if !crate::load_archive::safe_path(rel) {
+    if !gay_formats::load_archive::safe_path(rel) {
         bail!("the registry names the file {:?}, outside it", p.file);
     }
     Ok(match reg {

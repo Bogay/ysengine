@@ -14,7 +14,7 @@ pub(crate) struct Headless {
     pub(crate) size: (u32, u32),
     pub(crate) inputs: VecDeque<Value>,
     /// Each update's times (no frames: nothing is shown between them).
-    pub frames: frames::FrameHistory,
+    pub frames: gay_ys_host::frames::FrameHistory,
 }
 
 impl Headless {
@@ -63,7 +63,7 @@ impl Headless {
         hosts.game_dir = Some(game.dir.clone());
         hosts.mute = true;
         hosts.wait = true;
-        let mut frames = frames::FrameHistory::default();
+        let mut frames = gay_ys_host::frames::FrameHistory::default();
         frames.set_rate(game.config.tick_rate);
         Ok(Headless { game, gpu, hosts, audio: Audio::silent(), size, inputs, frames })
     }
@@ -222,7 +222,7 @@ pub(crate) fn finish_profile(
     game: &mut Game,
     opts: &profiler::Opts,
     gpu: Option<Option<(f64, u64)>>,
-    frames: &frames::FrameHistory,
+    frames: &gay_ys_host::frames::FrameHistory,
 ) -> Result<()> {
     let p = game.profile_take_all();
     eprint!("{}", profiler::table(&p.rows, p.ticks, PROFILE_ROWS));

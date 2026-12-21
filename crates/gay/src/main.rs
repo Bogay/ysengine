@@ -33,21 +33,16 @@ mod data;
 pub(crate) use data::{editor_fs, cache};
 mod tools;
 pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, script, yarn};
-pub(crate) use gay_ys_host::frames;
-pub(crate) use gay_formats::{load, load_archive, version, auth, wire, netcode, pack_exports, plugin_manifest, package, yaml_out};
 mod app;
 mod host;
 mod host_answers;
 mod host_pack;
 mod host_saves;
-// The http effect's rules and sending (crates/gay-http).
-pub(crate) use gay_http as http;
 mod launch;
 mod window_link;
 // Remote debugging: a game on another device linked to the editor (#906).
 mod remote;
 mod sandbox_storage;
-use gay_physics as physics;
 #[cfg(test)]
 mod sandbox_tests;
 
@@ -98,7 +93,7 @@ fn main() -> Result<()> {
     if matches!(cli_args().nth(1).as_deref(), Some("--version" | "-V" | "version")) {
         let rev = env!("GAY_ENGINE_GIT_REV");
         let rev = if rev.is_empty() { String::new() } else { format!(" ({rev})") };
-        println!("gay-engine {}{rev} (scene/prefab format {}, recording format {})", version::VERSION, version::FILE_FORMAT, version::RECORDING_FORMAT);
+        println!("gay-engine {}{rev} (scene/prefab format {}, recording format {})", gay_formats::version::VERSION, gay_formats::version::FILE_FORMAT, gay_formats::version::RECORDING_FORMAT);
         return Ok(());
     }
     if cli_args().nth(1).as_deref() == Some("bundle") {

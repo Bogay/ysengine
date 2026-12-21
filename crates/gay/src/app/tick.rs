@@ -384,13 +384,13 @@ impl App {
     pub(crate) fn restarted(&mut self) {
         if let Some(f) = &mut self.record {
             let mut head = json!({
-                "format": version::RECORDING_FORMAT,
-                "engine": version::VERSION,
+                "format": gay_formats::version::RECORDING_FORMAT,
+                "engine": gay_formats::version::VERSION,
                 "runtime": self.game.runtime_version(),
                 "seed": self.game.seed,
                 "saves": self.game.saves.slots,
                 "scenes": self.game.scenes.hash(),
-                "packs": package::game_packs(&self.game.dir, &game::wanted_plugins(&platform::Native, &self.game.dir).0),
+                "packs": gay_formats::package::game_packs(&self.game.dir, &game::wanted_plugins(&platform::Native, &self.game.dir).0),
                 "locales": game::player_locales(),
             });
             if !self.game.net.is_null() {

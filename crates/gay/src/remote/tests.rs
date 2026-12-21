@@ -43,7 +43,7 @@ fn counter(name: &str) -> (Game, std::path::PathBuf) {
 
 /// Run both ends until `done` holds for the editor's view of the game
 /// (`input.games.r`), the game updating once a round unless held.
-fn until(hosts: &mut Hosts, game: &mut Game, r: &mut Remote, frames: &mut crate::frames::FrameHistory, files: &mut Vec<Value>, done: impl Fn(&Value) -> bool) -> Value {
+fn until(hosts: &mut Hosts, game: &mut Game, r: &mut Remote, frames: &mut gay_ys_host::frames::FrameHistory, files: &mut Vec<Value>, done: impl Fn(&Value) -> bool) -> Value {
     let t = Instant::now();
     let mut seen = Value::Null;
     while t.elapsed() < Duration::from_secs(20) {

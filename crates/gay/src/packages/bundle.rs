@@ -615,7 +615,7 @@ pub fn game_package(game: &Path, out: &Path, name: &str, sign: bool) -> Result<G
         }
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
-    let pack_name = config.id.as_deref().map_or(name, crate::plugin_manifest::short_name).to_string();
+    let pack_name = config.id.as_deref().map_or(name, gay_formats::plugin_manifest::short_name).to_string();
     let top = match &config.version {
         Some(v) => format!("{pack_name}-{v}"),
         None => pack_name.clone(),
@@ -623,7 +623,7 @@ pub fn game_package(game: &Path, out: &Path, name: &str, sign: bool) -> Result<G
     if !top.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+".contains(c)) {
         bail!("{top:?} can't be the package's file name: give the game an id (<domain>/<name>) and a version of letters, digits, . - and _");
     }
-    let mut index = crate::package::index(&pack_name, config.version.as_deref(), Some(crate::package::GAME_KIND), &files);
+    let mut index = gay_formats::package::index(&pack_name, config.version.as_deref(), Some(gay_formats::package::GAME_KIND), &files);
     let mut preview: serde_json::Map<String, serde_json::Value> =
         PREVIEW_KEYS.iter().filter_map(|k| raw.get(*k).filter(|v| !v.is_null()).map(|v| (k.to_string(), v.clone()))).collect();
     if let Some(w) = wants(&config) {
@@ -632,7 +632,7 @@ pub fn game_package(game: &Path, out: &Path, name: &str, sign: bool) -> Result<G
     if !preview.is_empty() {
         index["game"] = serde_json::Value::Object(preview);
     }
-    let hash = crate::package::tree_hash(&files);
+    let hash = gay_formats::package::tree_hash(&files);
     let signature = if sign {
         let id = config.id.as_deref().context("--sign needs the game's id: add id: <your domain>/<name> to its config (docs/sharing.md, \"Game packages\")")?;
         let version = config.version.as_deref().context("--sign needs the game's version: add version: \"1.0.0\" to its config")?;
@@ -693,7 +693,7 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
     let (engine_pkg, physics_pkg) = match find_engine_pkg() {
         Some(e) => (e, find_physics_pkg()),
         // Not in a checkout: the packages of this engine's release (cached).
-        None => match crate::web_pkgs::fetch(crate::version::VERSION) {
+        None => match crate::web_pkgs::fetch(gay_formats::version::VERSION) {
             Ok(p) => (p.engine, Some(p.physics)),
             Err(e) => bail!("web/engine/pkg is not built: run scripts/build-web.sh (every web export needs it to draw)\n{e:#}"),
         },
@@ -755,7 +755,7 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
         names.push(name);
     }
     for (p, f, t) in gay_core::game::PACKAGES {
-        if *f == crate::plugin_manifest::FILE && packages.iter().any(|w| w == p) {
+        if *f == gay_formats::plugin_manifest::FILE && packages.iter().any(|w| w == p) {
             let name = format!("plugins/{p}/{f}");
             sink.file(&format!("game/{name}"), t.as_bytes(), false)?;
             names.push(name);
@@ -1468,15 +1468,15 @@ mod tests {
     }
 
     /// The files of a `.gay` as `pkg` reads them: (files, index, signature).
-    fn read_gay(path: &Path) -> (crate::package::Files, serde_json::Value, Option<serde_json::Value>) {
+    fn read_gay(path: &Path) -> (gay_formats::package::Files, serde_json::Value, Option<serde_json::Value>) {
         let bytes = fs::read(path).unwrap();
-        assert_eq!(crate::load_archive::zip_comment(&bytes).as_deref(), Some(crate::package::GAY_COMMENT));
-        let files = crate::package::strip_top(crate::load::load::<crate::load_archive::Files>(bytes.as_slice()).unwrap().0);
-        let sig = files.iter().find(|(p, _)| p == crate::package::SIGNATURE).map(|(_, b)| crate::load::trusted_json(std::str::from_utf8(b).unwrap()).unwrap());
-        let (files, index) = crate::package::split_meta(files);
+        assert_eq!(gay_formats::load_archive::zip_comment(&bytes).as_deref(), Some(gay_formats::package::GAY_COMMENT));
+        let files = gay_formats::package::strip_top(gay_formats::load::load::<gay_formats::load_archive::Files>(bytes.as_slice()).unwrap().0);
+        let sig = files.iter().find(|(p, _)| p == gay_formats::package::SIGNATURE).map(|(_, b)| gay_formats::load::trusted_json(std::str::from_utf8(b).unwrap()).unwrap());
+        let (files, index) = gay_formats::package::split_meta(files);
         let index = index.unwrap();
-        crate::package::check_index(&index, &files).unwrap();
-        (files, crate::load::load::<crate::load::Yaml>(std::str::from_utf8(&index).unwrap()).unwrap().0, sig)
+        gay_formats::package::check_index(&index, &files).unwrap();
+        (files, gay_formats::load::load::<gay_formats::load::Yaml>(std::str::from_utf8(&index).unwrap()).unwrap().0, sig)
     }
 
     /// `--out FILE.gay`: the game alone (no engine, no saves, user/ or
@@ -1509,9 +1509,9 @@ mod tests {
         let signed = tmp("farm-signed.gay");
         run(args(&[g.to_str().unwrap(), "--out", signed.to_str().unwrap(), "--sign"])).unwrap();
         let (files, _, sig) = read_gay(&signed);
-        let s = crate::package::signature_from(&sig.unwrap()).unwrap();
-        let doc = crate::package::did_document("bogay.dev", &pk);
-        crate::package::verify_signature(&s, Some("bogay.dev/farm"), Some("1.2.0"), &crate::package::tree_hash(&files), &doc).unwrap();
+        let s = gay_formats::package::signature_from(&sig.unwrap()).unwrap();
+        let doc = gay_formats::package::did_document("bogay.dev", &pk);
+        gay_formats::package::verify_signature(&s, Some("bogay.dev/farm"), Some("1.2.0"), &gay_formats::package::tree_hash(&files), &doc).unwrap();
 
         let e = crate::pkg::run(args(&["add", g.to_str().unwrap(), out.to_str().unwrap()])).unwrap_err().to_string();
         assert!(e.contains("a game package"), "{e}");
@@ -1763,11 +1763,11 @@ mod tests {
         fs::write(g.join(IGNORE_FILE), "tests/\nsrc/debug.ys\ndata/secret.json\n*.psd\n").unwrap();
         let out = tmp("ignore-web-out");
         run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()])).unwrap();
-        let names = crate::load::trusted_json(&fs::read_to_string(out.join("game/sources.json")).unwrap()).unwrap();
+        let names = gay_formats::load::trusted_json(&fs::read_to_string(out.join("game/sources.json")).unwrap()).unwrap();
         assert!(names.as_array().unwrap().contains(&"src/util.ys".into()) && !names.to_string().contains("debug"), "{names}");
         assert!(!out.join("game/src/debug.ys").exists() && !out.join("game/assets/sub/big.psd").exists());
         assert!(out.join("game/assets/sub/a.png").is_file());
-        let data = crate::load::trusted_json(&fs::read_to_string(out.join("game/data.json")).unwrap()).unwrap();
+        let data = gay_formats::load::trusted_json(&fs::read_to_string(out.join("game/data.json")).unwrap()).unwrap();
         assert_eq!(data["level"]["n"], 1);
         assert!(data.get("secret").is_none(), "{data}");
         let files = fs::read_to_string(out.join("game/files.json")).unwrap();

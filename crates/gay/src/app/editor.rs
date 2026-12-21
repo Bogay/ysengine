@@ -90,7 +90,7 @@ pub(crate) fn user_editor_plugins(dir: &Path) -> Vec<(String, Vec<u8>)> {
     let mut names: Vec<String> = rd.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     for name in names {
-        if !package::valid_name(&name) {
+        if !gay_formats::package::valid_name(&name) {
             continue;
         }
         let prefix = format!("plugins/{name}/");

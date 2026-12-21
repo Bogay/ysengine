@@ -97,7 +97,7 @@ pub fn serve_child(mut args: impl Iterator<Item = String>) -> Result<()> {
             continue;
         }
         // The editor's requests: GAY Engine itself on the other end.
-        let req: Value = match crate::load::trusted_json(&line) {
+        let req: Value = match gay_formats::load::trusted_json(&line) {
             Ok(v) => v,
             Err(e) => {
                 writeln!(out, "{}", json!({"error": format!("bad request: {e}")}))?;
@@ -160,7 +160,7 @@ struct Child_ {
     failed: Option<String>,
     audio: gay_desktop::audio::Audio,
     /// Kept states: name -> (id in YS, tick, physics).
-    kept: BTreeMap<String, (u64, u64, crate::physics::Physics)>,
+    kept: BTreeMap<String, (u64, u64, gay_physics::Physics)>,
     /// Time-travel timeline: (tick, kept_id) in chronological order.
     timeline: VecDeque<(u64, u64)>,
     /// When scrubbed back, the kept_id currently restored; future entries are
@@ -169,7 +169,7 @@ struct Child_ {
     next_keep: u64,
     last_reload_check: std::time::Instant,
     /// Each update's times since the profiler was turned on (crates/gay-ys-host/src/frames.rs).
-    frames: crate::frames::FrameHistory,
+    frames: gay_ys_host::frames::FrameHistory,
     /// The in-memory files an open or restart gave, laid over the folder.
     files: Overlay<gay_desktop::os::Desktop>,
     /// How long one update may run (ms), as the open effect said.
@@ -973,8 +973,8 @@ impl Host {
                     self.news |= op != "update";
                     // A remote game is on another machine: outside input.
                     let parsed = match self.remote {
-                        Some(_) => crate::load::load::<crate::load::RemoteMessage>(&line).map(|m| Value::Object(m.0)).map_err(|e| e.to_string()),
-                        None => crate::load::trusted_json(&line).map_err(|e| e.to_string()),
+                        Some(_) => gay_formats::load::load::<gay_formats::load::RemoteMessage>(&line).map(|m| Value::Object(m.0)).map_err(|e| e.to_string()),
+                        None => gay_formats::load::trusted_json(&line).map_err(|e| e.to_string()),
                     };
                     match parsed {
                         Ok(v) => {

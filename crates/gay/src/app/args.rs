@@ -140,12 +140,12 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Ar
             "--remote" => a.remote = Some(val()?),
             "--name" => {
                 a.meta.insert("name".into(), json!(val()?));
-                crate::wire::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--name: {e}"))?;
+                gay_formats::wire::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--name: {e}"))?;
             }
             "--meta" => {
-                let m = load::load::<load::Json>(val()?.as_bytes()).map_err(|e| anyhow::anyhow!("--meta wants a JSON map: {e}"))?.0;
-                a.meta.extend(crate::wire::check_meta(Some(&m)).map_err(|e| anyhow::anyhow!("--meta: {e}"))?);
-                crate::wire::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--meta: {e}"))?;
+                let m = gay_formats::load::load::<gay_formats::load::Json>(val()?.as_bytes()).map_err(|e| anyhow::anyhow!("--meta wants a JSON map: {e}"))?.0;
+                a.meta.extend(gay_formats::wire::check_meta(Some(&m)).map_err(|e| anyhow::anyhow!("--meta: {e}"))?);
+                gay_formats::wire::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--meta: {e}"))?;
             }
             "--editor" => a.editor = Some(val()?.into()),
             "--cmd" if a.cmd == "edit" => a.cmds = Some(val()?),
@@ -180,7 +180,7 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Ar
                 a.strip.origin = Some((x.trim().parse()?, y.trim().parse()?));
             }
             "--with" if a.cmd == "vfx-strip" => {
-                let v = crate::load::load::<crate::load::Json>(val()?.as_bytes()).context("--with needs a JSON map of params")?.0;
+                let v = gay_formats::load::load::<gay_formats::load::Json>(val()?.as_bytes()).context("--with needs a JSON map of params")?.0;
                 a.strip.with = Some(v.as_object().cloned().context("--with needs a JSON map of params")?);
             }
             other if a.cmd == "vfx-strip" && a.filter.is_none() => a.filter = Some(other.into()),
