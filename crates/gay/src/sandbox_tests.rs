@@ -95,7 +95,7 @@ proptest! {
     /// a symlink leading out: nothing outside the game and user folders
     /// changes, and the secret beside them never shows in an answer.
     #[test]
-    fn fs_requests_stay_in_their_folders(reqs in prop::collection::vec((0..7usize, path(), path()), 1..8)) {
+    fn fs_requests_stay_in_their_folders(reqs in prop::collection::vec((0..8usize, path(), path()), 1..8)) {
         let base = tmp("fs");
         let (game, user, outside) = (base.join("game"), base.join("user"), base.join("outside"));
         for d in [&game, &user, &outside] {
@@ -118,14 +118,20 @@ proptest! {
         }
         let before = snapshot(&outside);
         let mut files = Files::new(&game, Access::Write).with_user(user.clone());
-        let ops = ["read", "list", "write", "rename", "delete", "mkdir", "copy"];
+        // Op 7 writes bytes; the reads take turns to ask for text and bytes.
+        let ops = ["read", "list", "write", "rename", "delete", "mkdir", "copy", "write"];
+        let secret = gay_core::fs_check::base64(b"SECRET-BYTES");
         let requests: Vec<Value> = reqs
             .iter()
             .enumerate()
-            .map(|(i, (op, p, to))| json!({"fs": ops[*op], "id": i.to_string(), "path": p, "to": to, "text": "x", "as": "text"}))
+            .map(|(i, (op, p, to))| {
+                let (key, content) = if *op == 7 { ("bytes", json!([0, 255])) } else { ("text", json!("x")) };
+                json!({"fs": ops[*op], "id": i.to_string(), "path": p, "to": to, key: content, "as": (["text", "bytes"][i % 2])})
+            })
             .collect();
         let answer = files.answer(&requests);
-        prop_assert!(!answer.to_string().contains("SECRET-BYTES"), "{answer}");
+        let shown = answer.to_string();
+        prop_assert!(!shown.contains("SECRET-BYTES") && !shown.contains(&secret), "{answer}");
         prop_assert_eq!(snapshot(&outside), before);
         prop_assert_eq!(std::fs::read(base.join("secret.txt")).unwrap(), b"SECRET-BYTES".to_vec());
         // Nothing new appears beside the two folders either.

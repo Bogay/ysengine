@@ -370,7 +370,11 @@ export class Watches {
  *  their prefix). */
 async function stampOf(m, top, paths) {
   const out = {};
-  const text = (v) => (typeof v === 'string' ? v : String(v));
+  // Bytes that aren't UTF-8 all read as U+FFFD, so such a file is compared by its bytes.
+  const text = async (folder, parts) => {
+    const v = await folder.read(parts);
+    return String(typeof v === 'string' && v.includes('\uFFFD') ? await folder.readBytes(parts) : v);
+  };
   for (const t of JSON.parse(m.fsTargets(JSON.stringify(paths), !!top.user))) {
     const folder = t.user ? top.user : top;
     let entries = null;
@@ -378,10 +382,10 @@ async function stampOf(m, top, paths) {
     if (entries) {
       for (const e of entries) {
         if (e.dir) continue;
-        try { out[t.prefix + e.name] = text(await folder.read([...t.parts, e.name])); } catch { /* gone meanwhile */ }
+        try { out[t.prefix + e.name] = await text(folder, [...t.parts, e.name]); } catch { /* gone meanwhile */ }
       }
     } else {
-      try { out[t.path] = text(await folder.read(t.parts)); } catch { /* missing */ }
+      try { out[t.path] = await text(folder, t.parts); } catch { /* missing */ }
     }
   }
   return out;
@@ -502,7 +506,7 @@ export class HandleFolder extends Folder {
       return;
     }
     if (h.kind === 'directory') throw new Error('this browser cannot rename folders');
-    await this.write(to, await (await h.getFile()).text());
+    await this.write(to, await h.getFile()); // the bytes as they are
     await this.remove(parts);
   }
 

@@ -20,7 +20,7 @@ globalThis.fetch = async (u, init) => {
   if (url.protocol !== 'file:') return netFetch(u, init);
   return new Response(await readFile(url));
 };
-const { MemoryFolder, Shipped, Watches, fileDialog } = await import('./fs.js');
+const { HandleFolder, MemoryFolder, Shipped, Watches, fileDialog } = await import('./fs.js');
 const { pickedFile } = await import('./picked.js');
 const { loadEngine } = await import('./wasm.js');
 
@@ -157,6 +157,34 @@ a = await game.answer([
 ]);
 check('read bytes', a.b, { bytes: 'AP+A++8=', size: 5 });
 check('read bytes as text', a.t, { error: 'read user://level.bin: not UTF-8 text' });
+
+// A browser folder: a rename where handles have no move() keeps the bytes, and a watch sees a change
+// between bytes that both read as U+FFFD.
+const blobs = new Map();
+const handle = new HandleFolder({
+  async getFileHandle(name, { create } = {}) {
+    if (!blobs.has(name) && !create) throw new DOMException('gone', 'NotFoundError');
+    return {
+      kind: 'file',
+      getFile: async () => blobs.get(name),
+      createWritable: async () => ({ write: async (v) => { blobs.set(name, new Blob([v])); }, close: async () => {} }),
+    };
+  },
+  async getDirectoryHandle() { throw new DOMException('gone', 'NotFoundError'); },
+  async removeEntry(name) { blobs.delete(name); },
+  async* entries() { for (const name of blobs.keys()) yield [name, await this.getFileHandle(name)]; },
+});
+a = await handle.answer([
+  { fs: 'write', id: 'w', path: 'a.bin', bytes: [0, 128, 255] },
+  { fs: 'rename', id: 'r', path: 'a.bin', to: 'b.bin' },
+  { fs: 'read', id: 'b', path: 'b.bin', as: 'bytes' },
+]);
+check('rename keeps bytes', a, { w: { ok: true }, r: { ok: true }, b: { bytes: 'AID/', size: 3 } });
+const seen = new Watches();
+await handle.answer([{ fs: 'watch', id: 'w', paths: ['b.bin'] }], seen);
+check('nothing changed', await seen.poll(handle), null);
+await handle.write(['b.bin'], new Uint8Array([0, 129, 255]));
+check('a watch sees bytes change', await seen.poll(handle), { w: { changed: ['b.bin'] } });
 
 const ed = new MemoryFolder();
 ed.user = null;

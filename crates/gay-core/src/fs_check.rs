@@ -290,7 +290,8 @@ fn bytes_of(r: &Value, what: &str) -> Result<Option<Vec<u8>>, String> {
     let bytes = match b {
         Value::String(s) => {
             let s = s.trim_end_matches('=');
-            if s.len() / 4 * 3 > MAX_WRITE_BYTES {
+            // Before decoding, so a huge string costs no memory.
+            if s.len() / 4 * 3 + (s.len() % 4).saturating_sub(1) > MAX_WRITE_BYTES {
                 return Err(format!("{what}: bytes is over {MAX_WRITE_BYTES} bytes"));
             }
             base64::engine::general_purpose::STANDARD_NO_PAD.decode(s).map_err(|e| format!("{what}: bytes is not base64 ({e})"))?
@@ -325,7 +326,7 @@ fn content(r: &Value, what: &str) -> Result<String, String> {
     } else if let Some(d) = r.get("json") {
         Ok(yaml_out::to_json(d))
     } else {
-        Err(format!("{what} needs text, yaml or json"))
+        Err(format!("{what} needs text, yaml{}", if what == "write" { ", json, bytes or canvas" } else { " or json" }))
     }
 }
 
@@ -897,7 +898,7 @@ mod tests {
         );
         assert_eq!(err(json!({"fs": "write", "path": "a", "yaml": {}, "header": 3}), &ALL), "write: header must be a string");
         assert_eq!(err(json!({"fs": "write", "path": "", "text": "x"}), &ALL), "write needs a path");
-        assert_eq!(err(json!({"fs": "write", "path": "a"}), &ALL), "write needs text, yaml or json");
+        assert_eq!(err(json!({"fs": "write", "path": "a"}), &ALL), "write needs text, yaml, json, bytes or canvas");
         // A canvas's pixels, as a PNG (#688): the renderer reads it back.
         assert_eq!(check(&json!({"fs": "write", "path": "user://b.png", "canvas": "board"}), &ALL).unwrap().op, Op::WriteCanvas { canvas: "board".into() });
         assert_eq!(err(json!({"fs": "write", "path": "b.png", "canvas": "board", "text": "x"}), &ALL), "write: canvas or text, yaml, json, bytes, not both");
@@ -905,6 +906,10 @@ mod tests {
         assert_eq!(check(&json!({"fs": "write", "path": "user://a.bin", "bytes": [1, 2]}), &ALL).unwrap().op, Op::WriteBytes { bytes: vec![1, 2] });
         assert_eq!(check(&json!({"fs": "write", "path": "a.bin", "bytes": ""}), &ALL).unwrap().op, Op::WriteBytes { bytes: vec![] });
         assert_eq!(err(json!({"fs": "write", "path": "a.bin", "bytes": {"a": 1}}), &ALL), "write: bytes wants a base64 string or a list of 0 to 255, not {\"a\":1}");
+        // The limit is on the decoded bytes, exactly.
+        let b64 = |n: usize| json!({"fs": "write", "path": "a.bin", "bytes": base64(&vec![0; n])});
+        assert!(check(&b64(MAX_WRITE_BYTES), &ALL).is_ok());
+        assert_eq!(err(b64(MAX_WRITE_BYTES + 1), &ALL), "write: bytes is over 67108864 bytes");
         assert_eq!(err(json!({"fs": "write", "path": "a.bin", "bytes": [-1]}), &ALL), "write: bytes are integers 0 to 255, not -1");
         assert!(err(json!({"fs": "write", "path": "a.bin", "bytes": [1]}), &Rules { read_only: true, ..ALL }).contains("read-only"));
         assert_eq!(err(json!({"fs": "write", "path": "b.png", "canvas": 3}), &ALL), "write: canvas wants a canvas's name, not 3");
