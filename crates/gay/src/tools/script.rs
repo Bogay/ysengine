@@ -115,7 +115,7 @@ fn test_file(file: &str, src: &str, filter: Option<&str>) -> Result<i32, String>
     let path = tests_path(file);
     let p = path.display().to_string();
     let text = std::fs::read_to_string(&path).map_err(|e| format!("script --test: {p}: {e}"))?;
-    let crate::load::Yaml(v) = crate::load::load::<crate::load::Yaml>(&text).map_err(|e| format!("{p}: {}", e.0))?;
+    let gay_formats::load::Yaml(v) = gay_formats::load::load::<gay_formats::load::Yaml>(&text).map_err(|e| format!("{p}: {}", e.0))?;
     let tests = gay_server_core::script::check_tests(&p, &v)?;
     let (mut passed, mut failed) = (0, 0);
     for t in tests.iter().filter(|t| filter.is_none_or(|f| t.name.contains(f))) {
@@ -278,8 +278,8 @@ fn fetch(body: &Value) -> Value {
     e["id"] = json!("fetch");
     let host = e.get("url").and_then(Value::as_str).and_then(|u| url::Url::parse(u).ok()).and_then(|u| u.host_str().map(str::to_string));
     let allow: Vec<String> = host.into_iter().collect();
-    match crate::http::check(&e, &allow) {
-        Ok(req) => gay_server_core::asks::reword(crate::http::send(&req, &crate::http::HttpHooks::default()).value),
+    match gay_http::check(&e, &allow) {
+        Ok(req) => gay_server_core::asks::reword(gay_http::send(&req, &gay_http::HttpHooks::default()).value),
         Err(a) => gay_server_core::asks::reword(a),
     }
 }

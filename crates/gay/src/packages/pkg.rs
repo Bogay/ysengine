@@ -26,10 +26,10 @@
 //! package code runs while installing: there are no install or build
 //! scripts.
 
-use crate::load::load;
-use crate::load_archive::{safe_path, Files as ArchiveFiles};
-use crate::package::{self, parse_source, Entry, Files, Lock, Source, LOCK_FILE};
-use crate::plugin_manifest;
+use gay_formats::load::load;
+use gay_formats::load_archive::{safe_path, Files as ArchiveFiles};
+use gay_formats::package::{self, parse_source, Entry, Files, Lock, Source, LOCK_FILE};
+use gay_formats::plugin_manifest;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{Map, Value};
 use std::fs;
@@ -327,8 +327,8 @@ pub fn read_tree(dir: &Path) -> Result<Files> {
                 }
                 let b = fs::read(&p).with_context(|| format!("reading {}", p.display()))?;
                 *total += b.len() as u64;
-                if out.len() >= crate::load_archive::MAX_FILES || *total > crate::load_archive::MAX_TOTAL {
-                    bail!("{}: too big for a package (at most {} files, {} MB)", root.display(), crate::load_archive::MAX_FILES, crate::load_archive::MAX_TOTAL >> 20);
+                if out.len() >= gay_formats::load_archive::MAX_FILES || *total > gay_formats::load_archive::MAX_TOTAL {
+                    bail!("{}: too big for a package (at most {} files, {} MB)", root.display(), gay_formats::load_archive::MAX_FILES, gay_formats::load_archive::MAX_TOTAL >> 20);
                 }
                 out.push((rel, b));
             }
@@ -505,7 +505,7 @@ pub(crate) fn agent(url: &str, timeout_secs: u64, status_as_error: bool) -> Resu
     check_https(url)?;
     Ok(ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(timeout_secs)))
-        .user_agent(format!("gay-engine/{}", crate::version::VERSION))
+        .user_agent(format!("gay-engine/{}", gay_formats::version::VERSION))
         // An https download never follows a redirect to plain http.
         .https_only(url.starts_with("https://"))
         .http_status_as_error(status_as_error)
@@ -556,14 +556,14 @@ fn github_asset(owner: &str, repo: &str, tag: Option<&str>) -> Result<String> {
         403 | 429 => bail!("GitHub said no ({status}): too many requests without a token? Set GITHUB_TOKEN, or try again later"),
         s => bail!("{url}: GitHub answered {s}"),
     }
-    let crate::load::Json(v) = load::<crate::load::Json>(&body[..]).map_err(|e| anyhow!("{url}: {e}"))?;
+    let gay_formats::load::Json(v) = load::<gay_formats::load::Json>(&body[..]).map_err(|e| anyhow!("{url}: {e}"))?;
     package::release_asset(&v, repo).map_err(|e| anyhow!("{owner}/{repo} {e}"))
 }
 
 /// An archive's files with its one top folder dropped. A `.gay` from a
 /// newer engine (a newer `gay-package` zip comment) is refused by name.
 fn unpack(bytes: &[u8]) -> Result<Files> {
-    if let Some(c) = crate::load_archive::zip_comment(bytes)
+    if let Some(c) = gay_formats::load_archive::zip_comment(bytes)
         && let Some(n) = c.strip_prefix("gay-package ")
         && format!("gay-package {n}") != package::GAY_COMMENT
     {
@@ -675,7 +675,7 @@ fn with_owner(extra: &Map<String, Value>, owner: Map<String, Value>) -> Map<Stri
 fn owner_of(name: &str, files: &Files, signature: Option<&[u8]>) -> Result<Option<(String, String)>> {
     let Some(bytes) = signature else { return Ok(None) };
     let at = |e: String| anyhow!("{name}: {e}");
-    let crate::load::Json(v) = load::<crate::load::Json>(bytes).map_err(|e| at(format!("{}: {e}", package::SIGNATURE)))?;
+    let gay_formats::load::Json(v) = load::<gay_formats::load::Json>(bytes).map_err(|e| at(format!("{}: {e}", package::SIGNATURE)))?;
     let s = package::signature_from(&v).map_err(at)?;
     let m = files.iter().find(|(p, _)| p == plugin_manifest::FILE).and_then(|(_, b)| std::str::from_utf8(b).ok()).and_then(|t| plugin_manifest::parse(name, t).ok());
     let field = |k: &str| m.as_ref().and_then(|m| m.get(k)).and_then(Value::as_str).map(str::to_string);
@@ -719,7 +719,7 @@ pub(crate) fn did_document(did: &str) -> Result<Value> {
     if status != 200 {
         bail!("{did}'s DID document ({url}): {status}; its owner publishes it with `gay pkg key show {domain}`");
     }
-    let crate::load::Json(v) = load::<crate::load::Json>(&body[..]).map_err(|e| anyhow!("{url}: {e}"))?;
+    let gay_formats::load::Json(v) = load::<gay_formats::load::Json>(&body[..]).map_err(|e| anyhow!("{url}: {e}"))?;
     Ok(v)
 }
 
@@ -920,7 +920,7 @@ fn manifest_id(m: Option<&Value>) -> Option<&str> {
 fn turn_on(game: &Path, name: &str) -> Result<()> {
     let main = game.join("main.ys");
     let Ok(text) = fs::read_to_string(&main) else { return Ok(()) };
-    if crate::plugin_manifest::requires_in_source(&text).iter().any(|n| n == name || n == crate::plugin_manifest::ALL_LOCAL) {
+    if gay_formats::plugin_manifest::requires_in_source(&text).iter().any(|n| n == name || n == gay_formats::plugin_manifest::ALL_LOCAL) {
         return Ok(());
     }
     match add_to_requires(&text, name) {
@@ -1261,7 +1261,7 @@ fn internal_uses(game: &Path) -> Vec<String> {
     if exports.is_empty() {
         return vec![];
     }
-    crate::pack_exports::warnings(&own_files(game), &exports)
+    gay_formats::pack_exports::warnings(&own_files(game), &exports)
 }
 
 /// The game's own code and data that name addresses, as (path from the
@@ -1309,7 +1309,7 @@ fn fix_addresses(game: &Path, names: &[String]) -> Result<()> {
     let root = game.canonicalize().with_context(|| format!("reading {}", game.display()))?;
     let mut n = 0;
     for (rel, old) in own_files(game) {
-        let new = moves.iter().fold(old.clone(), |t, (p, r)| crate::pack_exports::fix_addresses(&t, p, r).unwrap_or(t));
+        let new = moves.iter().fold(old.clone(), |t, (p, r)| gay_formats::pack_exports::fix_addresses(&t, p, r).unwrap_or(t));
         if new == old {
             continue;
         }
@@ -1488,7 +1488,7 @@ fn pack_assets(game: &Path, r: &Value) -> Result<Value> {
         }
         files.push((p.clone(), t.as_bytes().to_vec()));
     }
-    let q = |v: &str| crate::yaml_out::to_yaml(&Value::String(v.to_string()));
+    let q = |v: &str| gay_formats::yaml_out::to_yaml(&Value::String(v.to_string()));
     let mut manifest = format!("name: {name}\nversion: {}kind: {}\n", q(version), plugin_manifest::ASSETS);
     if let Some(d) = s("description") {
         manifest.push_str(&format!("description: {}", q(d)));
@@ -1695,7 +1695,7 @@ pub(crate) fn gay_archive(top: &str, files: &Files, index: &str, signature: Opti
 /// hash and so on first, and the (long) file list last, so a person
 /// reading `.gay/index.yaml` sees the hash without scrolling.
 pub(crate) fn index_yaml(index: &Value) -> String {
-    use crate::yaml_out::{keys, to_yaml};
+    use gay_formats::yaml_out::{keys, to_yaml};
     let Some(m) = index.as_object() else { return to_yaml(index) };
     let mut out = String::new();
     for k in keys(m).into_iter().filter(|k| *k != "files") {
@@ -1731,7 +1731,7 @@ fn show(src_text: &str, subdir: &str) -> Result<()> {
     let gay = match &src {
         Source::Path { path } if Path::new(path).is_file() => {
             let bytes = fs::read(path).with_context(|| format!("reading {path}"))?;
-            crate::load_archive::zip_comment(&bytes).is_some_and(|c| c == package::GAY_COMMENT)
+            gay_formats::load_archive::zip_comment(&bytes).is_some_and(|c| c == package::GAY_COMMENT)
         }
         _ => false,
     };
@@ -2270,7 +2270,7 @@ pub(crate) mod tests {
         let out = src.0.join("trail-1.0.gay");
         run(args(&["pack", d.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
         let bytes = fs::read(&out).unwrap();
-        assert_eq!(crate::load_archive::zip_comment(&bytes).as_deref(), Some(package::GAY_COMMENT));
+        assert_eq!(gay_formats::load_archive::zip_comment(&bytes).as_deref(), Some(package::GAY_COMMENT));
         let entries = zip_entries(&bytes);
         let names: Vec<&str> = entries.iter().map(|e| e.0.as_str()).collect();
         assert_eq!(names, ["trail-1.0/.gay/index.yaml", "trail-1.0/05-trail.ys", "trail-1.0/assets/dot.png", "trail-1.0/plugin.yaml"]);
@@ -2400,7 +2400,7 @@ pub(crate) mod tests {
     #[test]
     fn the_browser_hashes_the_same_text_for_the_lock_id() {
         let lock = package::parse_lock("packages: {ui: {source: a, hash: sha256-u}, sfx: {source: b, hash: sha256-s}}").unwrap();
-        let text = crate::netcode::packs_text(lock.packages.iter().map(|(n, e)| (n.as_str(), e.hash.as_str())));
+        let text = gay_formats::netcode::packs_text(lock.packages.iter().map(|(n, e)| (n.as_str(), e.hash.as_str())));
         assert_eq!(text, "sfx sha256-s\nui sha256-u\n");
         assert_eq!(lock.id().unwrap(), package::sha256_hex(text.as_bytes())[..16]);
         assert_eq!(lock.id().unwrap(), "3e684cd5f77a5727", "web/net.test.mjs checks the same id");

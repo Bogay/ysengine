@@ -1,7 +1,7 @@
 //! `gay token`: signing keys and login tokens for a relay with accounts
 //! (docs/multiplayer.md, "Player accounts"; crates/gay-formats/src/auth.rs).
 
-use crate::auth::{self, Account};
+use gay_formats::auth::{self, Account};
 use crate::net::now_secs;
 use anyhow::{bail, Context, Result};
 use std::collections::HashMap;

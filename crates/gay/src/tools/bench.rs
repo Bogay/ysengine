@@ -536,7 +536,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         bail!("--input needs --rollback\n{USAGE}");
     }
     let base: Value = match std::fs::read_to_string(&o.baseline) {
-        Ok(s) => crate::load::trusted_json(&s).with_context(|| format!("parsing {}", o.baseline.display()))?,
+        Ok(s) => gay_formats::load::trusted_json(&s).with_context(|| format!("parsing {}", o.baseline.display()))?,
         Err(_) if o.update => json!({}),
         Err(e) => bail!("reading {}: {e} (run with --update to create it)", o.baseline.display()),
     };

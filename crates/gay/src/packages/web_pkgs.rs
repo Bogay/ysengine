@@ -9,10 +9,10 @@
 //! two folders; the next export finds them there without the network. The
 //! archive is read by crates/gay-formats/src/load_archive.rs like any package archive.
 
-use crate::load::load;
-use crate::load_archive::Files;
+use gay_formats::load::load;
+use gay_formats::load_archive::Files;
 use anyhow::{Context, Result, anyhow, bail};
-use crate::package::sha256_hex;
+use gay_formats::package::sha256_hex;
 use std::fs;
 use std::path::{Path, PathBuf};
 

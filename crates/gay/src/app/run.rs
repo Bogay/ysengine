@@ -99,7 +99,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         // keychain, unless allowed.
         let backend = gay_desktop::secrets::Backend::choose(if sandbox::denies("secrets") { Some("file") } else { args.secrets.as_deref() }).map_err(anyhow::Error::msg)?;
         game.http.public_only = sandbox::current().is_some_and(sandbox::Allow::public_only);
-        game.use_secrets(gay_desktop::secrets::file_for(&args.dir, bundle_data).map(|f| Box::new(gay_desktop::secrets::Store::new(f, backend)) as Box<dyn http::SecretStore>));
+        game.use_secrets(gay_desktop::secrets::file_for(&args.dir, bundle_data).map(|f| Box::new(gay_desktop::secrets::Store::new(f, backend)) as Box<dyn gay_http::SecretStore>));
     }
     // A bundle's game folder may be read-only, shared or replaced by an
     // update: its fs writes go under user://, in the player's data folder
@@ -124,7 +124,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         game.config.rollback = r;
     }
     // Online, the relay keeps players with other package files apart.
-    net::set_packs(package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0));
+    net::set_packs(gay_formats::package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0));
     net::set_seats(game.config.open_seats);
     let mut net_play = None;
     if let Some(url) = &args.net {
@@ -193,13 +193,13 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         Some(p) => {
             let mut f = std::fs::File::create(p)?;
             let mut head = json!({
-                "format": version::RECORDING_FORMAT,
-                "engine": version::VERSION,
+                "format": gay_formats::version::RECORDING_FORMAT,
+                "engine": gay_formats::version::VERSION,
                 "runtime": game.runtime_version(),
                 "seed": seed,
                 "saves": start_saves,
                 "scenes": game.scenes.hash(),
-                "packs": package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0),
+                "packs": gay_formats::package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0),
                 "locales": game::player_locales(),
             });
             if !game.net.is_null() {

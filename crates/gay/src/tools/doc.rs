@@ -34,7 +34,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use gay_core::game::{PACKAGES, PRELUDE_DOCS};
-use crate::plugin_manifest as pm;
+use gay_formats::plugin_manifest as pm;
 use gay_ys_host::plugins::NativePlugin;
 
 /// Each built-in plugin's README.md and guide (`docs/plugins/<name>.md`),

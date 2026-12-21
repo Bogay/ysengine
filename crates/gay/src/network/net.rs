@@ -117,7 +117,7 @@
 //! inputs as datagrams too, so a lost packet does not stall the game. That
 //! is all inside `Client` (see src/network/wt.rs).
 
-use crate::wire;
+use gay_formats::wire;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
 use std::io::ErrorKind;
@@ -129,11 +129,11 @@ use std::time::{Duration, Instant};
 use tungstenite::{Message, WebSocket};
 use crate::wt::WtClient;
 
-pub use crate::wire::{encode, DEFAULT_DELAY};
+pub use gay_formats::wire::{encode, DEFAULT_DELAY};
 // The client's bookkeeping (Lockstep, Rollback, the desync check, message
 // helpers) is crates/gay-formats/src/netcode.rs, which the browser shares; this file adds the
 // sockets and the lobby.
-pub use crate::netcode::*;
+pub use gay_formats::netcode::*;
 
 //------------------------------------------------------------------ messages
 
@@ -215,12 +215,12 @@ pub enum FxClass {
 
 /// Sort an effect for rollback.
 pub fn fx_class(e: &Value) -> FxClass {
-    if crate::physics::Physics::is_effect(e) || gay_core::game::tick_rate_effect(e).is_some() || gay_core::game::is_locale_effect(e) || gay_core::videos::is_effect(e) {
+    if gay_physics::Physics::is_effect(e) || gay_core::game::tick_rate_effect(e).is_some() || gay_core::game::is_locale_effect(e) || gay_core::videos::is_effect(e) {
         FxClass::State
     } else if gay_core::files::is_effect(e) || crate::host::Hosts::is_effect(e) || gay_render::draw::is_pick(e) || e.get("load").is_some() || e.get("open").is_some()
         || e.get("update-again").is_some()
         || e.get("wake-in").is_some()
-        || crate::http::is_secret_effect(e)
+        || gay_http::is_secret_effect(e)
         || gay_core::notify::is_effect(e)
     {
         FxClass::Offline
@@ -969,8 +969,8 @@ fn hello(room: &str, game: &str, players: usize, delay: u64, url: &str) -> Value
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::auth::Account;
-    use crate::auth;
+    use gay_formats::auth::Account;
+    use gay_formats::auth;
     use gay_formats::wire::VERSION;
 
     /// Every effect the engine knows has a place in rollback (plan D4/D5).
@@ -1748,14 +1748,14 @@ mod tests {
         let base = std::env::var("GAY_RELAY_URL").unwrap_or_else(|_| "ws://127.0.0.1:7980".into());
         // Both ways through the relay's lag, in ticks.
         let rtt = (2 * lag_ms) as f64 * 60.0 / 1000.0;
-        let delay = crate::netcode::ROLLBACK_DELAY;
+        let delay = gay_formats::netcode::ROLLBACK_DELAY;
         for (name, webtransport) in [("WebSocket", false), ("WebTransport", true)] {
             let how = Transports { webtransport, ws_inputs: true };
             let url = format!("{base}/rb-loss-{name}");
             let players: Vec<_> = (0..2)
                 .map(|_| {
                     let c = Client::connect_with(&url, how).unwrap();
-                    c.send(crate::netcode::with_netcode(hello(&room_of(&url), "Test", 2, delay, &url), true));
+                    c.send(gay_formats::netcode::with_netcode(hello(&room_of(&url), "Test", 2, delay, &url), true));
                     c
                 })
                 .collect();
@@ -1795,7 +1795,7 @@ mod tests {
     /// The input changes every 15 ticks, as a held key would.
     fn play_rollback(c: Client, me: usize, delay: u64, rtt: f64, length: Duration) -> RolledBack {
         let dt = Duration::from_micros(16_667);
-        let mut r = Rollback::new(me, 2, delay, crate::netcode::ROLLBACK_WINDOW, &json!({}));
+        let mut r = Rollback::new(me, 2, delay, gay_formats::netcode::ROLLBACK_WINDOW, &json!({}));
         let (start, mut last, mut acc) = (Instant::now(), Instant::now(), Duration::ZERO);
         let mut stalled: Option<Instant> = None;
         let mut out = RolledBack::default();

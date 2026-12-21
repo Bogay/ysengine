@@ -36,7 +36,7 @@ impl Storage {
     /// when a signed game's key or version doesn't follow what was kept.
     pub fn of(game_dir: &Path, base: &Path, kept: bool) -> Result<Storage> {
         let (key, verdict) = who(game_dir, kept);
-        let dir = base.join(&crate::package::sha256_hex(key.as_bytes())[..32]);
+        let dir = base.join(&gay_formats::package::sha256_hex(key.as_bytes())[..32]);
         if let Some(v) = &verdict {
             pin(&dir, v)?;
         }
@@ -63,10 +63,10 @@ fn who(game_dir: &Path, kept: bool) -> (String, Option<Value>) {
             return None;
         }
         let text = std::fs::read_to_string(game_dir.join(p)).ok()?;
-        crate::load::load::<crate::load::Yaml>(&text).ok().map(|y| y.0)
+        gay_formats::load::load::<gay_formats::load::Yaml>(&text).ok().map(|y| y.0)
     };
     let verdict = meta(crate::runtime_packs::VERDICT).filter(|v| v["verified"] == true);
-    let hash = meta(crate::package::INDEX).and_then(|i| i.get("hash").and_then(Value::as_str).map(str::to_string));
+    let hash = meta(gay_formats::package::INDEX).and_then(|i| i.get("hash").and_then(Value::as_str).map(str::to_string));
     let key = match (&verdict, &hash) {
         (Some(v), _) => format!("signer {} id {}", v["did"].as_str().unwrap_or(""), v["id"].as_str().unwrap_or("")),
         (None, Some(h)) => format!("hash {h}"),
@@ -86,7 +86,7 @@ fn pin(dir: &Path, v: &Value) -> Result<()> {
     let file = dir.join(IDENTITY);
     let (key, version) = (v["key"].as_str().unwrap_or(""), v["version"].as_str().unwrap_or(""));
     if let Ok(text) = std::fs::read_to_string(&file) {
-        let kept = crate::load::load::<crate::load::Json>(text.as_bytes()).map(|j| j.0).unwrap_or(Value::Null);
+        let kept = gay_formats::load::load::<gay_formats::load::Json>(text.as_bytes()).map(|j| j.0).unwrap_or(Value::Null);
         let kept_key = kept["key"].as_str().unwrap_or("");
         if kept_key != key {
             bail!("{} is signed with another key now ({key}, was {kept_key}): its saves stay with the old key's games (remove {} to start it afresh)", v["id"].as_str().unwrap_or("this game"), dir.display());
@@ -101,7 +101,7 @@ fn pin(dir: &Path, v: &Value) -> Result<()> {
     }
     std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
     let keep = json!({"did": v["did"], "id": v["id"], "key": key, "version": version});
-    std::fs::write(&file, crate::yaml_out::to_json(&keep)).with_context(|| format!("writing {}", file.display()))?;
+    std::fs::write(&file, gay_formats::yaml_out::to_json(&keep)).with_context(|| format!("writing {}", file.display()))?;
     Ok(())
 }
 
@@ -157,7 +157,7 @@ mod tests {
         let plain = Storage::of(&game, &base, true).unwrap();
         assert!(plain.key.starts_with("folder "), "{}", plain.key);
         // Unsigned: by hash.
-        std::fs::write(game.join(crate::package::INDEX), "format: 1\nhash: sha256-a\n").unwrap();
+        std::fs::write(game.join(gay_formats::package::INDEX), "format: 1\nhash: sha256-a\n").unwrap();
         assert_eq!(Storage::of(&game, &base, true).unwrap().key, "hash sha256-a");
         // Signed: by signer, the same for each version.
         let verdict = |key: &str, version: &str| {
@@ -169,7 +169,7 @@ mod tests {
         // The same .gay/ in a folder the engine didn't keep: by path, so a
         // forged verdict or hash gets no one else's saves.
         assert_eq!(Storage::of(&game, &base, false).unwrap(), plain);
-        std::fs::write(game.join(crate::package::INDEX), "format: 1\nhash: sha256-b\n").unwrap();
+        std::fs::write(game.join(gay_formats::package::INDEX), "format: 1\nhash: sha256-b\n").unwrap();
         verdict("z6Mk1", "1.1.0");
         assert_eq!(Storage::of(&game, &base, true).unwrap().dir, first.dir);
         // Back to 1.0.0, or another key: refused.

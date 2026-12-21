@@ -17,7 +17,7 @@
 //! the inputs after it are queued again, so the file still replays the run
 //! you see. Save slots are not rewound.
 
-use crate::frames::FrameHistory;
+use gay_ys_host::frames::FrameHistory;
 use crate::App;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -29,7 +29,7 @@ use winit::keyboard::KeyCode;
 /// States kept for time travel (10 seconds at 60 ticks per second).
 pub const HISTORY: usize = 600;
 // The frame history keeps a sample for each state F2 can show.
-const _: () = assert!(HISTORY == crate::frames::KEEP);
+const _: () = assert!(HISTORY == gay_ys_host::frames::KEEP);
 /// Maximum retained bytes for kept states on ysc (64 MiB).
 pub const HISTORY_BYTES: usize = 64 << 20;
 
