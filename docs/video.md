@@ -94,13 +94,18 @@ resume, a seek or a loop starts it again at the video's time, with the
 sound effect's `"from"`. Rollback and time travel bring back a video's time
 and picture, not its sound.
 
-The video's own track is decoded with
-[opus-pure](https://github.com/stephenberry/opus-pure) (BSD-3-Clause, pure
-Rust), a few packets at a time, so a long track costs little memory. A desktop
-build plays it with `--features video`; the browser decodes it with the page's
-own audio decoder (it tries the file beside the video first, then the
-`.webm`). A sound file beside the video can be Ogg, WAV or MP3; seeking in an
-Ogg Vorbis file lands within about 25 ms of the time asked for.
+The video's own track (the first sound track, Opus, mono or stereo) is
+decoded with [opus-pure](https://github.com/stephenberry/opus-pure)
+(BSD-3-Clause, pure Rust), a few packets at a time, and keeps the file's own
+clock, so a track that starts late starts late. A desktop build plays it with
+`--features video`; the first play reads the whole file again to find its
+packets, which takes a moment for a long video. The browser tries the file
+beside the video first, then the `.webm`, which it fetches again and decodes
+whole with its audio decoder: about 23 MB of memory a minute of stereo, so a
+long video plays lighter with an `.ogg` beside it. Older Safari decodes no
+Opus in WebM, and plays a video with only its own track silent. A sound file
+beside the video can be Ogg, WAV or MP3; seeking in an Ogg Vorbis file lands
+within about 25 ms of the time asked for.
 
 A sound effect can also name a WebM file itself, as
 `{"sound" "intro.webm"}`, to play only its Opus track.

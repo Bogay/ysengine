@@ -26,8 +26,10 @@ pub struct WebmSound {
     pub length: Duration,
     /// Samples (per channel, at 48 kHz) the encoder put before the sound.
     pre_skip: u64,
-    /// Each packet's start (samples per channel at 48 kHz, from the track's
-    /// start, delay included), in order.
+    /// The header's output gain, as a factor.
+    gain: f32,
+    /// Each packet's start (samples per channel at 48 kHz, on the file's own
+    /// clock, as the video's pictures are), in order.
     packets: Vec<(u64, Vec<u8>)>,
 }
 
@@ -39,57 +41,73 @@ impl Fuzzable for WebmSound {
     }
 }
 
+/// The samples (per channel, at 48 kHz) an Opus packet decodes to, from its
+/// table-of-contents byte (RFC 6716 3.1); 0 for one too short to say.
+fn packet_samples(data: &[u8]) -> u64 {
+    let Some(&toc) = data.first() else { return 0 };
+    let config = toc >> 3;
+    // Frame length in 1/400 s (2.5 ms), by mode.
+    let quarter_ms: u64 = match config {
+        0..=11 => [4, 8, 16, 24][usize::from(config % 4)],
+        12..=15 => [4, 8][usize::from(config % 2)],
+        _ => [1, 2, 4, 8][usize::from(config % 4)],
+    };
+    let frames = match toc & 3 {
+        0 => 1,
+        1 | 2 => 2,
+        _ => data.get(1).map_or(0, |b| u64::from(b & 0x3f)),
+    };
+    (frames * quarter_ms * 120).min(MAX_FRAME as u64)
+}
+
 fn demux(bytes: &[u8]) -> Result<WebmSound, LoadError> {
-    use matroska_demuxer::{Frame, MatroskaFile, TrackType};
+    use matroska_demuxer::{Frame, MatroskaFile};
     if bytes.len() > MAX_WEBM_SOUND_BYTES {
         return Err(LoadError(format!("a WebM file's sound is read up to {MAX_WEBM_SOUND_BYTES} bytes, not {}", bytes.len())));
     }
     let err = |e: matroska_demuxer::DemuxError| LoadError(format!("not a WebM file: {e}"));
     let mut mkv = MatroskaFile::open(std::io::Cursor::new(bytes)).map_err(err)?;
-    let track = mkv
-        .tracks()
-        .iter()
-        .find(|t| t.track_type() == TrackType::Audio)
-        .ok_or_else(|| LoadError("the file has no sound track".into()))?;
-    if track.codec_id() != "A_OPUS" {
-        return Err(LoadError(format!("only Opus sound is played from a WebM file, not {}", track.codec_id())));
-    }
-    // OpusHead (RFC 7845 5.1): "OpusHead", version, channels, pre-skip (LE u16), ...
-    let head = track.codec_private().unwrap_or_default();
-    if head.len() < 19 || &head[..8] != b"OpusHead" {
-        return Err(LoadError("the Opus track has no OpusHead".into()));
-    }
-    let channels = u16::from(head[9]);
-    if !(1..=2).contains(&channels) || head[18] != 0 {
-        return Err(LoadError(format!("only mono or stereo Opus is played, not {channels} channels (mapping {})", head[18])));
-    }
-    let pre_skip = u64::from(u16::from_le_bytes([head[10], head[11]]));
-    let number = track.track_number().get();
+    let track = super::opus_track(mkv.tracks())?;
     // Block timestamps count in the segment's timestamp scale (ns per unit).
     let scale = mkv.info().timestamp_scale().get() as f64 / 1e9;
     let duration = mkv.info().duration().map(|d| d * scale).filter(|d| d.is_finite() && *d >= 0.0);
     let mut packets: Vec<(u64, Vec<u8>)> = Vec::new();
     let mut frame = Frame::default();
+    // Where the packet before ends: laced packets share their block's
+    // timestamp, so each one after the first starts where the last ended.
+    let mut last: Option<(u64, u64)> = None;
     while mkv.next_frame(&mut frame).map_err(err)? {
-        if frame.track != number || frame.data.is_empty() {
+        if frame.track != track.number || frame.data.is_empty() {
             continue;
         }
-        let at = (frame.timestamp as f64 * scale * f64::from(RATE)).round().max(0.0) as u64;
+        let mut at = (frame.timestamp as f64 * scale * f64::from(RATE)).round().max(0.0) as u64;
+        if let Some((prev, end)) = last {
+            if at == prev {
+                at = end;
+            }
+        }
+        let n = packet_samples(&frame.data);
+        last = Some((at, at.saturating_add(n)));
         packets.push((at, std::mem::take(&mut frame.data)));
     }
     if packets.is_empty() {
         return Err(LoadError("the sound track has no packets".into()));
     }
     packets.sort_by_key(|p| p.0);
-    // Block timestamps start after the delay (the pre-skip is inside the
-    // first packets), so the sound's own time is a packet's start from 0.
-    let first = packets[0].0;
-    for p in &mut packets {
-        p.0 -= first;
-    }
-    let last = packets.last().map_or(0, |p| p.0) as f64 / f64::from(RATE) + 0.02;
-    let length = duration.unwrap_or(last).max(0.0);
-    Ok(WebmSound { channels, length: Duration::from_secs_f64(length), pre_skip, packets })
+    // The sound's time 0 is the file's time 0 (as the pictures'), after the
+    // encoder's delay: its last sample is the last packet's end, less that.
+    let end = packets.iter().map(|p| p.0.saturating_add(packet_samples(&p.1))).max().unwrap_or(0);
+    let heard = end.saturating_sub(track.pre_skip) as f64 / f64::from(RATE);
+    // The container's duration trims the last packet's padding; one longer
+    // than the packets (by more than a packet) says nothing of the sound.
+    let length = duration.filter(|d| *d <= heard + 0.12).unwrap_or(heard).min(heard);
+    Ok(WebmSound {
+        channels: track.channels,
+        length: Duration::from_secs_f64(length),
+        pre_skip: track.pre_skip,
+        gain: track.gain,
+        packets,
+    })
 }
 
 /// One play of a [`WebmSound`]: decoded a packet at a time as it plays.
@@ -102,10 +120,13 @@ pub struct OpusSource {
     /// The packet decoded last, and how far into it the play is.
     buf: Vec<f32>,
     pos: usize,
+    /// Samples of silence before the first packet (a track that starts
+    /// after the file does).
+    silence: u64,
     /// Samples still to drop before the play is heard (to its start point).
-    drop: usize,
-    /// Samples left until the sound's end (None: not known to end sooner).
-    left: Option<u64>,
+    drop: u64,
+    /// Samples left until the sound's end.
+    left: u64,
 }
 
 impl OpusSource {
@@ -114,29 +135,34 @@ impl OpusSource {
     pub fn new(sound: Arc<WebmSound>, looping: bool, at: Duration) -> OpusSource {
         let len = sound.length.as_secs_f64();
         let at = if looping && len > 0.0 { at.as_secs_f64() % len } else { at.as_secs_f64() };
-        let mut s = OpusSource { sound, looping, decoder: None, next: 0, buf: Vec::new(), pos: 0, drop: 0, left: None };
+        let mut s =
+            OpusSource { sound, looping, decoder: None, next: 0, buf: Vec::new(), pos: 0, silence: 0, drop: 0, left: 0 };
         s.start(at);
         s
     }
 
     /// Start (again) `at` seconds into the sound.
     fn start(&mut self, at: f64) {
-        let ch = usize::from(self.sound.channels);
-        let target = (at.max(0.0) * f64::from(RATE)) as u64 + self.sound.pre_skip;
+        let ch = u64::from(self.sound.channels);
+        let at = (at.max(0.0) * f64::from(RATE)) as u64;
+        let total = (self.sound.length.as_secs_f64() * f64::from(RATE)) as u64;
+        // Where `at` is on the packets' clock, where decoding starts (the
+        // packet at or before the preroll), and what comes before it.
+        let target = at.saturating_add(self.sound.pre_skip);
         let from = target.saturating_sub(PREROLL);
         let next = self.sound.packets.partition_point(|p| p.0 <= from).saturating_sub(1);
         let begin = self.sound.packets.get(next).map_or(0, |p| p.0);
         self.next = next;
-        self.drop = (target - begin.min(target)) as usize * ch;
-        self.decoder = OpusDecoder::new(RATE as i32, ch).ok();
+        self.silence = begin.saturating_sub(target).saturating_mul(ch);
+        self.drop = target.saturating_sub(begin).saturating_mul(ch);
+        self.decoder = OpusDecoder::new(RATE as i32, usize::from(self.sound.channels)).ok();
         self.buf.clear();
         self.pos = 0;
-        let total = (self.sound.length.as_secs_f64() * f64::from(RATE)) as u64;
-        self.left = Some(total.saturating_sub(target - self.sound.pre_skip) * ch as u64);
+        self.left = total.saturating_sub(at).saturating_mul(ch);
     }
 
-    /// Decode the next packet into `buf`; false at the end (or a packet the
-    /// decoder can't read, which ends the play).
+    /// Decode the next packet into `buf`; false at the end. A packet the
+    /// decoder can't read is heard as silence of its length.
     fn refill(&mut self) -> bool {
         let Some((_, data)) = self.sound.packets.get(self.next) else { return false };
         let Some(d) = self.decoder.as_mut() else { return false };
@@ -145,15 +171,22 @@ impl OpusSource {
         self.buf.resize(MAX_FRAME * ch, 0.0);
         let out = &mut self.buf;
         let n = crate::load::catching("sound", || d.decode(data, MAX_FRAME, out).map_err(|e| LoadError(e.to_string())));
-        match n {
-            Ok(n) => {
-                self.buf.truncate(n * ch);
-                self.pos = 0;
-                true
-            }
-            Err(_) => false,
+        let n = n.unwrap_or_else(|_| {
+            out_silence(&mut self.buf);
+            packet_samples(data) as usize
+        });
+        self.buf.truncate(n.min(MAX_FRAME) * ch);
+        let gain = self.sound.gain;
+        if gain != 1.0 {
+            self.buf.iter_mut().for_each(|s| *s *= gain);
         }
+        self.pos = 0;
+        true
     }
+}
+
+fn out_silence(buf: &mut [f32]) {
+    buf.iter_mut().for_each(|s| *s = 0.0);
 }
 
 impl Iterator for OpusSource {
@@ -163,7 +196,7 @@ impl Iterator for OpusSource {
         // nothing can't spin.
         let mut restarted = false;
         loop {
-            let ended = self.left == Some(0) || (self.pos >= self.buf.len() && !self.refill());
+            let ended = self.left == 0 || (self.silence == 0 && self.pos >= self.buf.len() && !self.refill());
             if ended {
                 if !self.looping || restarted || self.sound.length.is_zero() {
                     return None;
@@ -172,18 +205,22 @@ impl Iterator for OpusSource {
                 self.start(0.0);
                 continue;
             }
-            if self.pos >= self.buf.len() {
-                continue;
-            }
-            let s = self.buf[self.pos];
-            self.pos += 1;
-            if self.drop > 0 {
-                self.drop -= 1;
-                continue;
-            }
-            if let Some(l) = &mut self.left {
-                *l -= 1;
-            }
+            let s = if self.silence > 0 {
+                self.silence -= 1;
+                0.0
+            } else {
+                if self.pos >= self.buf.len() {
+                    continue;
+                }
+                self.pos += 1;
+                let s = self.buf[self.pos - 1];
+                if self.drop > 0 {
+                    self.drop -= 1;
+                    continue;
+                }
+                s
+            };
+            self.left -= 1;
             return Some(s);
         }
     }
@@ -249,7 +286,6 @@ mod tests {
         assert!(near(&t, &[0.0, 1.0, 2.0, 3.0]), "{t:?}");
         let t = click_times(OpusSource::new(s.clone(), false, Duration::from_secs_f64(1.25)), 4.0);
         assert!(near(&t, &[0.75, 1.75]), "from 1.25: {t:?}");
-        // A loop goes round its length, and round again.
         // A loop goes round its length (the file's, which counts the
         // encoder's padding at the end too), and round again.
         let len = s.length.as_secs_f64();
@@ -263,6 +299,36 @@ mod tests {
         assert!(near(&t, &want), "a loop from 9.5 round {len}: {t:?}, want {want:?}");
         // Past its end, nothing.
         assert_eq!(OpusSource::new(s, false, Duration::from_secs(5)).count(), 0);
+    }
+
+    #[test]
+    fn a_track_that_starts_late_starts_late() {
+        // The same clicks, a second after the file starts (as the pictures
+        // would count it): a second of silence, then the clicks.
+        let s = clicks();
+        let late = Arc::new(WebmSound {
+            channels: s.channels,
+            length: s.length + Duration::from_secs(1),
+            pre_skip: s.pre_skip,
+            gain: s.gain,
+            packets: s.packets.iter().map(|(at, d)| (at + 48_000, d.clone())).collect(),
+        });
+        let t = click_times(OpusSource::new(late.clone(), false, Duration::ZERO), 5.0);
+        assert!(near(&t, &[1.0, 2.0, 3.0, 4.0]), "{t:?}");
+        let t = click_times(OpusSource::new(late.clone(), false, Duration::from_secs_f64(0.5)), 5.0);
+        assert!(near(&t, &[0.5, 1.5, 2.5, 3.5]), "from 0.5: {t:?}");
+        // From far past any length, nothing (and no overflow).
+        assert_eq!(OpusSource::new(late, false, Duration::MAX).count(), 0);
+    }
+
+    #[test]
+    fn a_packet_says_how_long_it_is() {
+        // CELT 20 ms (config 31), one frame; SILK 60 ms, two frames; code 3
+        // with 3 frames of 10 ms; and nothing.
+        assert_eq!(packet_samples(&[31 << 3]), 960);
+        assert_eq!(packet_samples(&[(3 << 3) | 1]), 5_760);
+        assert_eq!(packet_samples(&[(30 << 3) | 3, 3]), 1_440);
+        assert_eq!(packet_samples(&[]), 0);
     }
 
     #[test]

@@ -233,12 +233,17 @@ export class GameAudio {
   make(c) {
     this.made.set(c.name, c);
     this.buffers.delete(c.name);
+    this.buffers.delete(`video:${c.name}`);
   }
 
   /** Fetch and decode a sound once; null when it is missing or can't be
    *  decoded. A made sound is copied into an AudioBuffer instead. */
   buffer(c) {
-    let p = this.buffers.get(c.name);
+    // A video's sound tries the video's own track too, so it is kept apart
+    // from a plain sound of the same name that found nothing.
+    const video = String(c.id ?? '').startsWith('video:');
+    const key = video ? `video:${c.name}` : c.name;
+    let p = this.buffers.get(key);
     const made = this.made.get(c.name);
     if (!p && made) {
       const n = made.samples.length / made.channels;
@@ -248,13 +253,12 @@ export class GameAudio {
         for (let i = 0; i < n; i++) data[i] = made.samples[i * made.channels + ch];
       }
       p = Promise.resolve(buf);
-      this.buffers.set(c.name, p);
+      this.buffers.set(key, p);
     }
     if (!p) {
       p = (async () => {
         // A video's sound (the voice video:ID) is the file beside it, else
         // the video's own sound track (crates/gay-core/src/videos.rs).
-        const video = String(c.id ?? '').startsWith('video:');
         const files = video && !/\.webm$/.test(c.name) ? [...c.files, `${c.name}.webm`] : c.files;
         for (const file of files) {
           try {
@@ -273,7 +277,7 @@ export class GameAudio {
         if (!video) this.log(c.missing);
         return null;
       })();
-      this.buffers.set(c.name, p);
+      this.buffers.set(key, p);
     }
     return p;
   }

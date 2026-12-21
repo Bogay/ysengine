@@ -133,6 +133,11 @@ await settle();
 // A video's sound: the file beside it, else the video's own track; one
 // with none says nothing.
 logs.length = 0;
+// A plain sound of that name finds nothing, which the video's doesn't keep.
+a.effect({ sound: 'speech' });
+await settle();
+check('a plain sound with no file says so', logs.length === 1);
+logs.length = 0;
 a.effect({ sound: 'speech', id: 'video:t' });
 a.effect({ sound: 'silent', id: 'video:s' });
 await settle();

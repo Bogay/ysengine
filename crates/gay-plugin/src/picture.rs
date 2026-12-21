@@ -13,7 +13,9 @@
 /// What an opened file is: its picture's size and its length in seconds,
 /// and whether it has a sound track the engine's mixer can play (Opus in a
 /// WebM file), which then plays with it when no sound file is beside it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// `Opened { width, height, length, ..Default::default() }` keeps a plugin
+/// building when a field is added.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Opened {
     pub width: u32,
     pub height: u32,

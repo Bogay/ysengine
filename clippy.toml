@@ -1,5 +1,5 @@
-# Outside input is parsed only in the loader (crates/gay-formats/src/load.rs, crates/gay-formats/src/load_media.rs,
-# crates/gay-formats/src/load_archive.rs),
+# Outside input is parsed only in the loader (crates/gay-formats/src/load.rs, crates/gay-formats/src/load_media.rs
+# and its submodules in load_media/, crates/gay-formats/src/load_archive.rs),
 # where every kind of input has a fuzz case (crates/fuzz-cases, fuzz/). Calling
 # a parser anywhere else fails `cargo xtask check --full` (the parse-guard step).
 # JSON the engine wrote itself goes through load::trusted_json. Tests may parse

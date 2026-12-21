@@ -1215,7 +1215,9 @@ A native plugin can also make pictures for the renderer (#908): the `video`
 plugin's frames. `NativePlugin::pictures` gives a new
 `gay_plugin::picture::PictureBackend` for each game that requires the plugin,
 with three methods: `open(id, bytes)` reads a file the game named (the video
-effect's) and says its size and length, `close(id)` forgets it, and
+effect's) and says its size, its length and whether it has a sound track the
+engine plays (`Opened { width, height, length, sound }`: `sound` true for Opus
+in a WebM file, played when no sound file is beside the video), `close(id)` forgets it, and
 `picture(id, time, exact)` gives the picture for that time when it changed.
 The engine keeps the clock (the `video` effect's state, on the game's ticks)
 and draws each picture under its id, like an image file; `exact` asks for the
