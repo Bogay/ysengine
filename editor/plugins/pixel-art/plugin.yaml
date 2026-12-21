@@ -2,7 +2,7 @@
 # editor's plugins are built into the binary with the rest of the editor.
 name: pixel-art
 version: "1.0"
-engine: "0.5"
+engine: "0.6"
 kind: ys
 prefix: [pa, ed-pixel-art]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that draws pixel art into the game's assets/ (the pixel plugin's editor, as in the sketch).

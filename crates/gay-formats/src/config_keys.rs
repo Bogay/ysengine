@@ -202,7 +202,7 @@ pub const KEYS: &[Key] = &[
     start_only(key("max-players", Type::Whole, "0.3.0", "with seats: open, the most players a room takes (8)")),
     key("http", Type::NameOrNames, "0.2.0", "hosts the http effect may reach"),
     key("servers", Type::Map, "0.4.0", "the game's servers by name, each an address (env.servers); --server or ?server.NAME= points one elsewhere, and http may reach them"),
-    key("buses", Type::Map, UNRELEASED, "audio buses by name, each with a parent, volume, effects and duck (docs/prelude/sound.md, Buses)"),
+    key("buses", Type::Map, "0.6.0", "audio buses by name, each with a parent, volume, effects and duck (docs/prelude/sound.md, Buses)"),
     key("secrets", Type::Text, "0.3.0", "passkey: the browser unlocks the secret effect's secrets with a passkey (WebAuthn PRF)"),
     key("engine", Type::Text, "0.1.0", "the GAY Engine version the game was made for"),
     key("memory-limit", Type::Whole, "0.2.0", "MB the game may use (ysc)"),

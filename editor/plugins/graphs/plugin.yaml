@@ -2,7 +2,7 @@
 # editor's plugins are built into the binary with the rest of the editor.
 name: graphs
 version: "1.0"
-engine: "0.5"
+engine: "0.6"
 kind: ys
 prefix: [graphs, ed-graphs]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that shows the game's animation state graphs (the anim-graph plugin) as boxes and arrows, their problems, and while playing the selected entity's state and clip weights.

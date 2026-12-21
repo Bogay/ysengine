@@ -4,7 +4,7 @@
 # makes a game's data/sfx.yaml into sounds. `requires: [sfx]` loads it.
 name: sfx
 version: "1.0"
-engine: "0.5"
+engine: "0.6"
 kind: ys
 requires: [synth]
 description: A sound effect editor widget - presets, sliders, mutate, a waveform - whose effects a game keeps as numbers in data/sfx.yaml (no sound files) and makes into sounds with sfx-sounds.
