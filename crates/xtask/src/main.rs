@@ -56,7 +56,7 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
       Prepare a release on the current branch: run the full checks, turn CHANGELOG's
       Unreleased section into the new version, bump every version number (every
       Cargo.toml [package] at the engine's version and its Cargo.lock entries,
-      editors/vscode's package.json and lock, the built-in plugins' and editor's
+      the built-in plugins' and editor's
       `engine:`, config keys added since the last release), build the engine and the
       browser REPL bundle, and commit. It never tags or pushes; merging the release
       pull request publishes (.github/workflows/release-publish.yml). File formats
