@@ -103,7 +103,7 @@ export class GameAudio {
     this.made = new Map();    // name -> {rate, channels, samples}: sound-make's sounds
     this.musicKey = null;     // the key the music track plays under
     this.nodes = new Map();   // key -> { want: {gain, pitch, pan}, src?, gain?, panner? }
-    this.buses = new Buses(() => ctx, (...a) => this.module.reverbImpulse(...a)); // where sounds go: master, music, sound and the game's
+    this.busGraph = new Buses(() => ctx, (...a) => this.module.reverbImpulse(...a)); // where sounds go: master, music, sound and the game's
   }
 
   /** Run fn(rules) and carry out the commands it returns, now or once the
@@ -182,7 +182,7 @@ export class GameAudio {
   /** The game is going away: stop its music and voices for good. */
   close() {
     if (this.rules) this.call((r) => r.close());
-    this.buses.close();
+    this.busGraph.close();
     this.closed = true;
     this.queue = [];
   }
@@ -214,8 +214,8 @@ export class GameAudio {
       else if (c.op === 'start') this.start(c);
       else if (c.op === 'set') this.set(c);
       else if (c.op === 'stop') this.stop(c);
-      else if (c.op === 'buses') this.rebuilt(this.buses.define(c.buses));
-      else if (c.op === 'bus') this.buses.steer(c);
+      else if (c.op === 'buses') this.rebuilt(this.busGraph.define(c.buses));
+      else if (c.op === 'bus') this.busGraph.steer(c);
     }
   }
 
@@ -290,8 +290,8 @@ export class GameAudio {
       p.pan.value = pan;
       node = node.connect(p);
     }
-    node.connect(this.buses.input(bus));
-    const done = this.buses.playing(bus, when);
+    node.connect(this.busGraph.input(bus));
+    const done = this.busGraph.playing(bus, when);
     src.addEventListener?.('ended', done);
     return { src, gain: g, panner: p };
   }

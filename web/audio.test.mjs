@@ -97,7 +97,7 @@ a.effect({ sound: 'engine', id: 'car', loop: true, pitch: 1.5, pan: -0.5, volume
 check('the same id steers it live', started.length === 3 && car.src.playbackRate.value === 1.5
   && car.panner.pan.value === -0.5 && car.gain.gain.value === 0.5);
 a.effect({ volume: { sound: 0.5 } });
-check('a level is its bus\'s: the voice keeps its own gain', car.gain.gain.value === 0.5 && a.buses.nodes.get('sound').level.gain.value === 0.5);
+check('a level is its bus\'s: the voice keeps its own gain', car.gain.gain.value === 0.5 && a.busGraph.nodes.get('sound').level.gain.value === 0.5);
 a.effect({ 'sound-stop': 'car', fade: 0.3 });
 check('sound-stop fades it out', near(car.src.stopped, 10.3) && car.gain.gain.value === 0 && !a.nodes.has(carKey));
 
@@ -185,7 +185,7 @@ check('and sets the pitch then', near(pad.src.playbackRate.events.at(-1)[2], 20.
 // A level change is the bus's: the voice's steer still to come is left alone.
 ev.length = 0;
 a.effect({ volume: { sound: 0.25 } });
-check('a level change leaves the steer to come', ev.length === 0 && a.buses.nodes.get('sound').level.gain.value === 0.25);
+check('a level change leaves the steer to come', ev.length === 0 && a.busGraph.nodes.get('sound').level.gain.value === 0.25);
 // A change of the voice now comes before it: the steer still to come is written again after it.
 a.effect({ sound: 'pad', id: 'p', volume: 0.25, pitch: 2 });
 check('a change now keeps the steer to come', ev.filter((x) => x[0] === 'ramp').length === 4
