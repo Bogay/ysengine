@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A tree-sitter grammar for YS (`crates/tree-sitter-ys`).** It gives Neovim and Helix syntax
+  highlighting for `.ys` files, and lets [ast-grep](https://ast-grep.github.io/) search and
+  rewrite them by syntax ([crates/tree-sitter-ys/README.md](crates/tree-sitter-ys/README.md)).
 - **The classic browser studio is gone (studio-in-YS PR 7).** **Breaking** for links:
   `web/index.html` (the CodeMirror studio) and the website's `/repl/classic/` are removed, as
   0.6.0 said. The studio is `web/edit.html` (the website's `/repl/`), with its Code tool,

@@ -1,0 +1,165 @@
+================================================================================
+Definitions, assignments and a test read as one
+================================================================================
+
+!ys-0
+defn clamp-hp(s hp=10):
+  x =: s.hp + 1
+  if x > hp: hp x
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (header)
+  (mapping
+    (function_definition
+      (symbol)
+      (parameters
+        (symbol)
+        (default
+          (symbol)
+          (number)))
+      (mapping
+        (assignment
+          (symbol)
+          (operator)
+          (infix
+            (member
+              (symbol)
+              (symbol))
+            (operator)
+            (number)))
+        (pair
+          (conditional_key
+            (infix
+              (symbol)
+              (operator)
+              (symbol)))
+          (form_list
+            (symbol)
+            (symbol)))))))
+
+================================================================================
+Chains, colon calls, short functions; an operator as an argument is no infix
+================================================================================
+
+=>: xs:first.0.pos(1).?
+swap!: q + 1
+map: \(_ * 2) update-in(s ["n"] + 1)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (mapping
+    (pair
+      (operator)
+      (member
+        (member
+          (member
+            (colon_call
+              (symbol)
+              (symbol))
+            (number))
+          (call
+            (symbol)
+            (arguments
+              (number))))
+        (dot_operator)))
+    (pair
+      (symbol)
+      (infix
+        (symbol)
+        (operator)
+        (number)))
+    (pair
+      (symbol)
+      (form_list
+        (short_function
+          (infix
+            (symbol)
+            (operator)
+            (number)))
+        (call
+          (symbol)
+          (arguments
+            (symbol)
+            (vector
+              (string
+                (string_content)))
+            (operator)
+            (number)))))))
+
+================================================================================
+Interpolation, and '$(' that isn't one
+================================================================================
+
+=>: str("$name has $(s.gold + 1)" "$(" "^a$")
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (mapping
+    (pair
+      (operator)
+      (call
+        (symbol)
+        (arguments
+          (string
+            (interpolation
+              (symbol))
+            (string_content)
+            (interpolation
+              (infix
+                (member
+                  (symbol)
+                  (symbol))
+                (operator)
+                (number))))
+          (string
+            (string_content)
+            (string_content))
+          (string
+            (string_content)
+            (string_content)))))))
+
+================================================================================
+A scalar goes on over deeper lines; comments sit between entries
+================================================================================
+
+p2 =:
+  if net?(s):
+    left(s)
+    # the computer
+    right(s)
+# next
+W =: 1
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (mapping
+    (assignment
+      (symbol)
+      (operator)
+      (mapping
+        (pair
+          (conditional_key
+            (call
+              (symbol)
+              (arguments
+                (symbol))))
+          (form_list
+            (call
+              (symbol)
+              (arguments
+                (symbol)))
+            (comment)
+            (call
+              (symbol)
+              (arguments
+                (symbol)))))))
+    (comment)
+    (assignment
+      (symbol)
+      (operator)
+      (number))))

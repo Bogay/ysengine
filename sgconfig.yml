@@ -1,0 +1,6 @@
+# ast-grep for .ys files: `scripts/ast-grep.sh` builds the grammar and runs it (crates/tree-sitter-ys/README.md).
+ruleDirs: [crates/tree-sitter-ys/rules]
+customLanguages:
+  ys:
+    libraryPath: out/tree-sitter-ys.so
+    extensions: [ys]

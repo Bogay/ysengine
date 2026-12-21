@@ -82,6 +82,12 @@ Any client that starts a command and talks to it over stdio works: run `gay lsp`
 ending in `.ys`, with the game folder (the one with `main.ys`, or `app.yaml` for a server app)
 as the root.
 
+## Syntax highlighting
+
+`gay lsp` sends no colours. [crates/tree-sitter-ys](../crates/tree-sitter-ys/README.md#editors) is
+a tree-sitter grammar for YS with highlight queries, and says how to install it in Neovim and
+Helix.
+
 ## `gay lint`
 
 The same checks from the command line, for CI and scripts, with each rule's level set by the
