@@ -1,0 +1,68 @@
+!ys-0
+# The Select tool's 2D handles (src/42-handles.ys): the squares on a box's
+# corners and edges scale it, the knob over it turns it, about its pos; W /
+# E / R pick a mode that shows fewer of them, Q all again.
+
+doc =::
+  entities:
+  - {id: crate, pos: [200, 150], look: {rect: [200, 100]}}
+  - {id: turned, pos: [500, 150], rot: 1.5708, look: {rect: [200, 100]}}
+  - {id: lamp, pos: [100, 300], look: {light: 50}}
+  - {id: dot, pos: [600, 330]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+s0 =: test-init(1)
+s2 =: test-step(test-step(s0 listed) {"fs" {"open" {"data" doc}}})
+r =: ed-layout(s2.screen.0 s2.screen.1).view
+at =: \(ed-from-game(s2 r _))
+defn press(p & ks): hash-map("mouse" {"x" p.0 "y" p.1 "pressed" true "down" true} "keys" vec(ks))
+defn hold(p & ks): hash-map("mouse" {"x" p.0 "y" p.1 "down" true} "keys" vec(ks))
+defn up(p): hash-map("mouse" {"x" p.0 "y" p.1 "released" true})
+# Shift is held once the drag is on (a shift-press is a shift-click).
+defn drag(s a b & ks): test-step(test-step(test-step(s press(a)) apply(hold b ks)) up(b))
+defn ent(s id): ed-entity("level" ed-doc(s) id)
+defn kinds(s): mapv(\(get(_ "kind")) ed-handles(s r))
+key =: fn([s k] test-step(s hash-map("pressed" [k])))
+
+crate =: assoc(s2 "sel" "crate")
+# The right edge's square, out by 10: twice as wide.
+wide =: drag(crate at([300 150]) at([400 150]))
+# The bottom-right corner, out to twice as far with shift: a number.
+big =: drag(crate at([300 200]) at([400 250]) "shift")
+# The corner without shift: each axis by its own amount.
+odd =: drag(crate at([300 200]) at([500 250]))
+# The knob, over the top edge: drag it round to the right of the pos.
+knob =: first(filter(\(get(_ "kind") == "rotate") ed-handles(crate r)))
+spun =: drag(crate knob.at at([340 150]))
+snapped =: drag(crate knob.at at([340 160]) "shift")
+# A turned box's right-edge square is below its pos on screen (rot 90deg).
+turned =: assoc(s2 "sel" "turned")
+tall =: drag(turned at([500 250]) at([500 350]))
+# Modes.
+emode =: key(crate "e")
+rmode =: key(crate "r")
+wmode =: key(crate "w")
+qmode =: key(emode "q")
+in3d =: key(assoc(crate "tool" "tiles") "e")
+
+=>: check(
+  expect("eight squares and a knob" frequencies(kinds(crate)) {"scale" 8 "rotate" 1})
+  expect("an edge scales one axis" get(ent(wide "crate") "scale") [2 1])
+  expect("the pos stays" get(ent(wide "crate") "pos") [200 150])
+  expect("shift on a corner keeps the shape" get(ent(big "crate") "scale") 2)
+  expect("a corner alone scales each axis" get(ent(odd "crate") "scale") [3 2])
+  expect("undo takes the drag back" get(get(ed-ents(undo-doc(undo-undo(odd.hist))) 0) "scale") nil)
+  expect("the drag ends" get(odd "handle-drag") nil)
+  near("the knob turns it" get(ent(spun "crate") "rot") 1.5708)
+  near("shift snaps to 15 degrees" get(ent(snapped "crate") "rot") 1.5708)
+  expect("a turned box scales along its own x" get(ent(tall "turned") "scale") [2 1])
+  expect("E, the knob only" kinds(emode) ["rotate"])
+  expect("R, the squares only" count(kinds(rmode)) 8)
+  expect("W, no handles" kinds(wmode) [])
+  expect("the modes stay on the Select tool" vector(get(emode "tool") get(emode "gizmo2d")) ["select" "rotate"])
+  expect("Q shows them all again" vector(get(qmode "gizmo2d") count(kinds(qmode))) [nil 9])
+  expect("E from another tool picks Select" get(in3d "tool") "select")
+  expect("an entity with no box has none" kinds(assoc(s2 "sel" "dot")) [])
+  expect("other tools have none" kinds(assoc(crate "tool" "tiles")) [])
+  expect("the view says the mode" clojure::string/includes?(ed-2d-mode-text(emode) "ROTATE mode") true))

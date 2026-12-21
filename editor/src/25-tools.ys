@@ -151,8 +151,9 @@ defn ed-plugin-insp-edits(s ui id):
 
 # ---- shortcut keys (Godot's, D3 of the editor UX scope) ----
 # The editor's shortcut table: ui-shortcut-defaults (undo, save, delete ...)
-# and these, as action -> key combos. Q picks the Select tool; W, E and R
-# pick the 3D tool's move, rotate and scale gizmo in a 3D scene; ctrl+1 to
+# and these, as action -> key combos. Q picks the Select tool (all its 2D
+# handles); W, E and R pick the 3D tool's move, rotate and scale gizmo in a
+# 3D scene, the Select tool's 2D mode in a 2D one (42-handles.ys); ctrl+1 to
 # ctrl+9 pick the tools by their place in the toolbar. A plugin tool may name
 # its own key in its plugin.yaml (editor: {key: "ctrl+shift+m"}), in place of
 # its number. ctrl+/ lists them all (31-prefs.ys). Tooltips show the keys.
@@ -185,14 +186,15 @@ defn ed-key-hint(action): ui-shortcut-text(ed-key-table() action)
 # Tool and gizmo keys pressed this input: [s picked?]. Not while a mouse
 # button is held (orbiting flies with Q and E), in play mode, nor while a
 # text field, the code or an open menu has the keys (keys is ui-shortcuts'
-# answer, which already leaves letters to a focused field). W, E and R
-# work in a 3D scene only.
+# answer, which already leaves letters to a focused field).
 defn ed-tool-key-commands(s keys in):
   held =: get(in "keys" {})
   busy =: (s.mode == "play") || get(held "mouse-left") || get(held "mouse-right") || get(held "mouse-middle") || get-in(in ["mouse" "down"])
   tool =: when(not(busy) first(filter(fn([t] get(keys str("tool-" t))) ed-tools())))
-  gizmo =: when((not(busy) && ed-3d-scene?(s)) first(filter(fn([g] get(keys str("gizmo-" g))) ["move" "rotate" "scale"])))
+  gizmo =: when(not(busy) first(filter(fn([g] get(keys str("gizmo-" g))) ["move" "rotate" "scale"])))
   cond:
+    (tool == "select"): dissoc(ed-pick-tool-name(s tool) "gizmo2d")
     tool: ed-pick-tool-name(s tool)
-    gizmo: ed-3d-view-set(ed-pick-tool-name(s "3d") {"mode" gizmo})
+    (gizmo && ed-3d-scene?(s)): ed-3d-view-set(ed-pick-tool-name(s "3d") {"mode" gizmo})
+    gizmo: assoc(ed-pick-tool-name(s "select") "gizmo2d" gizmo)
     else: s

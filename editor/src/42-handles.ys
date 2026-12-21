@@ -1,0 +1,152 @@
+!ys-0
+
+# The Select tool's 2D handles on the main selection's box: a square on
+# each corner and edge scales it (shift on a corner keeps its shape), a knob
+# over the top edge turns it (shift, or the grid on, snaps to 15 degrees).
+# Both work about the entity's pos, in its own frame, and write its rot and
+# scale (local to a parent, so a child turns and grows with the drag as it
+# looks). One drag is one undo step; with Rec on the Timeline keys them.
+#
+# W / E / R (the keys of the 3D gizmo, 25-tools.ys) pick a 2D mode: move
+# (no handles, a drag only moves), rotate (the knob) or scale (the
+# squares). Q, the Select tool's key, shows them all again.
+
+# How near (screen px) a press must be to a handle, and how far over the
+# box's top edge the knob sits.
+ED-HANDLE-NEAR =: 7
+ED-KNOB-GAP =: 24
+
+ED-2D-MODES =:: [move, rotate, scale]
+
+defn ed-2d-mode(s): get(s "gizmo2d")
+
+# Are the handles on: the Select tool, a 2D scene, editing, one main
+# selection that has a box to hold them.
+defn ed-handles-on?(s):
+  (get(s "tool" "select") == "select") && (s.mode != "play") && not(ed-3d-scene?(s)) && (ed-2d-mode(s) != "move") && boolean(s.sel && ed-doc(s))
+
+# The handles of the selected entity, in screen px:
+# [{"kind" "scale" "axes" [x? y?] "at" p "local" q} ... {"kind" "rotate" "at" p}],
+# "local" being the handle in the entity's frame (game units, unturned).
+defn ed-handles(s r):
+  e =: ed-handles-on?(s) && ed-entity(s.scene ed-doc(s) s.sel)
+  box =: if(e ed-box-points(s e) [])
+  mode =: ed-2d-mode(s)
+  if (count(box) == 4):
+    then:
+      m =: ed-world(s e)
+      pos =: get(m "pos")
+      rot =: ed-num(get(m "rot") 0)
+      local =: fn([p] ed-handle-local(pos rot p))
+      mid =: fn([a b] vector(((a.0 + b.0) / 2.0) ((a.1 + b.1) / 2.0)))
+      corners =: map(fn([p] hash-map("kind" "scale" "axes" [true true] "g" p)) box)
+      # Edges in box order: top (y), right (x), bottom (y), left (x).
+      edges =: map(fn([a b axes] hash-map("kind" "scale" "axes" axes "g" mid(a b))) box concat(rest(box) vector(box.0)) [[false true] [true false] [false true] [true false]])
+      scales =: map(\(merge(_ {"at" ed-from-game(s r _.g) "local" local(_.g)})) concat(corners edges))
+      sp =: mapv(\(ed-from-game(s r _)) box)
+      top =: mid(sp.0 sp.1)
+      c =: mid(sp.0 sp.2)
+      d =: vector((top.0 - c.0) (top.1 - c.1))
+      n =: ed-dist(top c)
+      d =: if((n > 0.5) vector((d.0 / n) (d.1 / n)) vector(0 -1))
+      knob =: hash-map("kind" "rotate" "at" vector((top.0 + (d.0 * ED-KNOB-GAP)) (top.1 + (d.1 * ED-KNOB-GAP))) "top" top)
+      =>: vec(concat(if((mode == "rotate") [] scales) if((mode == "scale") [] [knob])))
+    else: vector()
+
+# Game point p in the frame of an entity at pos turned by rot.
+defn ed-handle-local(pos rot p):
+  dx =: p.0 - pos.0
+  dy =: p.1 - pos.1
+  c =: clojure::math/cos(rot)
+  n =: clojure::math/sin(rot)
+  =>: vector(((dx * c) + (dy * n)) ((dy * c) - (dx * n)))
+
+# The handle under screen point m: the knob first, then a corner, an edge.
+defn ed-handle-at(s r m):
+  first: filter(\(ed-dist(m _.at) <= ED-HANDLE-NEAR) ed-handles(s r))
+
+# Start a drag on handle h: what the entity had when it began.
+defn ed-handle-press(s r m h):
+  e =: ed-entity(s.scene ed-doc(s) s.sel)
+  mine =: ed-merged(get(s "prefabs" {}) ed-tl-insp-entity(s e))
+  w =: ed-world(s e)
+  pos =: get(w "pos")
+  g =: ed-to-game(s r m)
+  a0 =: clojure::math/atan2((g.1 - pos.1) (g.0 - pos.0))
+  start =: hash-map("id" s.sel "pos" pos "wrot" ed-num(get(w "rot") 0) "rot" ed-num(get(mine "rot") 0) "scale" get(mine "scale" 1) "a0" a0)
+  =>: assoc(s "handle-drag" merge(h start))
+
+# The mouse at m during a handle drag.
+defn ed-handle-drag(s r m in):
+  d =: get(s "handle-drag")
+  g =: ed-to-game(s r m)
+  shift =: get-in(in ["keys" "shift"])
+  doc =: ed-doc(s)
+  if (d.kind == "rotate"):
+    then:
+      a =: clojure::math/atan2((g.1 - d.pos.1) (g.0 - d.pos.0))
+      rot =: ed-handle-snap-rot((d.rot + (a - d.a0)) (shift || ed-grid(s)))
+      =>: ed-edit(s ed-set(s.scene doc d.id "rot" rot) str("Turn " d.id) str("turn:" d.id))
+    else:
+      sc =: ed-handle-scale(d ed-handle-local(d.pos d.wrot g) shift)
+      =>: ed-edit(s ed-set(s.scene doc d.id "scale" sc) str("Scale " d.id) str("scale:" d.id))
+
+# rot snapped to 15 degree steps when snap, kept to 4 decimals.
+defn ed-handle-snap-rot(rot snap):
+  step =: clojure::math/PI / 12
+  =>: ed-tidy(if(snap (clojure::math/round(rot / step) * step) rot))
+
+# The new scale: each axis the handle moves grows by how much further out
+# along it the mouse is than the handle was (shift on a corner: both by the
+# distance), never under 0.01 (no flips). A uniform result stays a number.
+defn ed-handle-scale(d q shift):
+  q0 =: d.local
+  ax =: d.axes
+  per =: fn([i] if((nth(ax i) && (abs(nth(q0 i)) > 0.001)) (nth(q i) / nth(q0 i)) 1))
+  both =: ax.0 && ax.1
+  len =: fn([v] clojure::math/sqrt(double(((v.0 * v.0) + (v.1 * v.1)))))
+  f =: if((shift && both && (len(q0) > 0.001)) (len(q) / len(q0)) nil)
+  fx =: max(0.01 (f || per(0)))
+  fy =: max(0.01 (f || per(1)))
+  s0 =: ed-scale2(d.scale)
+  sx =: ed-handle-round(s0.0 * fx)
+  sy =: ed-handle-round(s0.1 * fy)
+  =>: if(((sx == sy) && number?(d.scale)) sx vector(sx sy))
+
+defn ed-handle-round(x):
+  r =: max(0.01 (clojure::math/round(double(x) * 100.0) / 100.0))
+  =>: if((clojure::math/floor(r) == r) clojure::math/round(r) r)
+
+# The Select tool's mouse for the handles: [s effects] when they take it,
+# else nil (ed-select-view-input goes on).
+defn ed-handle-input(s ui r in):
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  down =: get-in(in ["mouse" "down"])
+  cond:
+    (get(s "handle-drag") && down): vector(ed-handle-drag(s r m in) [])
+    get(s "handle-drag"): vector(merge(s {"handle-drag" nil "hist" undo-seal(s.hist)}) [])
+    (get-in(in ["mouse" "pressed"]) && ed-in-view?(ui r m) && not(get-in(in ["keys" "shift"]))):
+      h =: ed-handle-at(s r m)
+      =>: when(h vector(ed-handle-press(s r m h) []))
+    else: nil
+
+# The handles drawn: white squares with a dark rim, the knob a ring on a
+# stalk from the top edge.
+defn ed-handle-marks(s r):
+  marks =: mapcat(ed-handle-mark ed-handles(s r))
+  =>: if(seq(marks) vector(hash-map("group" vec(marks) "clip" r)) [])
+
+defn ed-handle-mark(h):
+  p =: h.at
+  if (h.kind == "rotate"):
+    then:
+      stalk =: hash-map("line" vector(h.top.0 h.top.1 p.0 p.1) "color" ED-SEL-COLOR "width" 1)
+      =>: vector(stalk hash-map("circle" vector(p.0 p.1 5) "color" "#ffffff") hash-map("circle" vector(p.0 p.1 5) "fill" false "line" 2 "color" ED-SEL-COLOR))
+    else:
+      rc =: vector((p.0 - 4) (p.1 - 4) 8 8)
+      =>: vector(hash-map("rect" rc "color" "#ffffff") hash-map("rect" rc "fill" false "line" 1 "color" "#000000"))
+
+# The view's corner says which 2D mode the keys picked.
+defn ed-2d-mode-text(s):
+  mode =: ed-2d-mode(s)
+  if (mode && not(ed-3d-scene?(s))): str("   " clojure::string/upper-case(mode) " mode, Q for all handles") ""

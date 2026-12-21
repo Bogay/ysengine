@@ -169,9 +169,9 @@ ED-KEY-LABELS =::
   save: Save
   delete: Delete the selection
   cancel: Clear the selection
-  gizmo-move: Move gizmo (3D scene)
-  gizmo-rotate: Rotate gizmo (3D scene)
-  gizmo-scale: Scale gizmo (3D scene)
+  gizmo-move: Move (2D, no handles)
+  gizmo-rotate: Rotate (gizmo, or the 2D knob)
+  gizmo-scale: Scale (gizmo, or the 2D squares)
   shortcuts: This list
 
 # The list's rows: [what keys], the tools first in toolbar order.
