@@ -73,7 +73,7 @@ engine reads it with the scene files and passes it to `init`, raw, as
 `env.input` (`{}` when there is none). It ships in bundles and the browser.
 
 ```yaml
-# examples/games/hop/input.yaml
+# input.yaml (examples/games/inputs/input.yaml is a fuller one)
 format: 1                  # optional; a newer format than the engine reads is an error
 deadzone: 0.2              # sticks and triggers below this give 0 strength (default 0.2)
 actions:

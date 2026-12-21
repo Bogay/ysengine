@@ -57,8 +57,8 @@ Where things are:
 ## Before you push
 
 ```bash
-cargo xtask check            # build, Rust tests, web unit tests, tests of the games you changed
-cargo xtask check --full     # also every game and the editor, clippy and the browser e2e test
+cargo xtask check            # build, Rust tests (every game's and the editor's tests too), web unit tests
+cargo xtask check --full     # also each crate built alone, clippy, fuzzing and the browser e2e tests
 ```
 
 `cargo xtask check` (`just check`; the code is in `crates/xtask`) prints one line per step and exits non-zero if any failed; logs go to

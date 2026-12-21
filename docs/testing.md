@@ -129,8 +129,8 @@ To check a run you played yourself, or the pixels it draws, replay an input reco
 the final state. To record one, play in a window:
 
 ```bash
-gay run examples/games/sprout --record out/jump.jsonl   # play, close the window
-gay shot examples/games/sprout --input out/jump.jsonl --out out/jump.png --state out/jump.json
+gay run examples/games/ledge --record out/jump.jsonl   # play, close the window
+gay shot examples/games/ledge --input out/jump.jsonl --out out/jump.png --state out/jump.json
 ```
 
 `shot` plays every recorded input (`--ticks N` stops sooner), saves the last frame and, with
