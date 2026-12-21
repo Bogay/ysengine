@@ -824,6 +824,38 @@ fn unread_into_images_are_not_drawn() {
     assert_eq!(gpu.layer_pool.len(), 0, "nothing names it: not drawn");
 }
 
+/// A mesh wearing an `into` image casts no sun shadow (the image may be see-through),
+/// in the camera's view or, its image then not drawn, out of it.
+#[test]
+fn a_mesh_with_an_unread_into_image_casts_no_shadow() {
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    // As in `sun_shadows_fall_on_what_is_behind`, with the box behind the camera: it
+    // is at height 12, over x -10, so its shadow falls in the middle of the floor.
+    let mut shoot = |texture: Option<&str>| {
+        let mut cube = serde_json::json!({"mesh": "cube", "pos": [-12, 12, 0], "scale": 4});
+        if let Some(t) = texture {
+            cube["texture"] = t.into();
+        }
+        let view = serde_json::json!([
+            {"group": [{"rect": [0, 0, 32, 32], "color": "white"}], "into": "worn"},
+            {"camera3d": [0, 10, 0], "target": [0, 0, 0], "up": [0, 0, -1]},
+            {"light3d": [1, -1, 0], "color": "white", "ambient": "black", "shadows": true},
+            {"mesh": "plane", "scale": 20, "color": "white"},
+            cube,
+        ]);
+        gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap().get_pixel(16, 16).0[0]
+    };
+    let plain = shoot(None);
+    assert!(plain < 20, "a plain box out of view casts its shadow: {plain}");
+    let worn = shoot(Some("worn"));
+    assert!(worn > 150, "one wearing the image doesn't: {worn}");
+}
+
 /// `meshes` and `billboards` batches draw the same pixels as the single
 /// commands they stand for, with culling and the near-to-far order in
 /// play (some items behind the camera, overlapping cubes in any order).
