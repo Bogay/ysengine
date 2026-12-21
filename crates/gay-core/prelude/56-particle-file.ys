@@ -136,7 +136,7 @@ defn check-warning?(msg):
 defn check-errors(msgs): vec(remove(check-warning? msgs))
 
 # The warnings among check messages.
-defn check-warnings(msgs): vec(filter(check-warning? msgs))
+defn check-warnings(msgs): filterv(check-warning? msgs)
 
 #---------------------------------------------------------------- internals
 

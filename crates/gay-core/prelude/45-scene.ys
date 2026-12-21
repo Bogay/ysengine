@@ -551,7 +551,7 @@ defn scene-impl-build(name file prefabs anims tilesets):
   raw =: scene-upgrade(file)
   ents =: vec(apply(concat map-indexed(partial(scene-impl-entity-tree name prefabs) get(raw "entities" []))))
   joints =: vec(map-indexed(partial(scene-impl-joint name) get(raw "joints" [])))
-  layers =: vec(map(partial(scene-impl-layer name tilesets get(raw "size")) get(raw "layers" [])))
+  layers =: mapv(partial(scene-impl-layer name tilesets get(raw "size")) get(raw "layers" []))
   merge: raw hash-map("name" name "source" file "prefabs" prefabs "animations" anims "tilesets" tilesets "entities" ents "joints" joints "layers" layers)
 
 # The file with the effect and particle files fx ([vfx particles]; a nil
@@ -920,7 +920,7 @@ defn scene-impl-cells(legend row):
 defn scene-impl-tilemap-layer(name tilesets layer):
   rows =: get(layer "rows" [])
   rows2 =: if(string?(rows) remove(blank? lines(rows)) rows)
-  grid =: vec(map(partial(scene-impl-cells get(layer "legend" {})) rows2))
+  grid =: mapv(partial(scene-impl-cells get(layer "legend" {})) rows2)
   if contains?(layer "tileset"):
     then: scene-impl-terrain-layer(name tilesets layer grid)
     else:
@@ -939,7 +939,7 @@ defn scene-impl-terrain-layer(name tilesets layer grid):
     if tiles:
       then: \(if(contains?(terrains _) _ get(tiles _)))
       else: identity
-  drawn =: terrain-resolve(vec(map(\(vec(map(plain _))) grid)) ts)
+  drawn =: terrain-resolve(mapv(\(mapv(plain _)) grid) ts)
   sheet =: get(layer "sheet" get(ts "sheet"))
   tile =: get(layer "tile" get(ts "tile"))
   size =: get(layer "size" tile)
@@ -1653,7 +1653,7 @@ defn scene-impl-xform(p x y rot sx sy):
 defn scene-impl-pts(pts x y r sx sy):
   if number?(first(pts)):
     vec(mapcat(\(scene-impl-xform(_ x y r sx sy)) partition(2 pts)))
-    vec(map(\(scene-impl-xform(_ x y r sx sy)) pts))
+    mapv(\(scene-impl-xform(_ x y r sx sy)) pts)
 
 defn scene-impl-cmd(look pos rot scale id):
   base =: assoc(reduce(fn([m k] if(nil?(get(m k)) dissoc(m k) m)) dissoc(look "z") keys(look)) "id" id)

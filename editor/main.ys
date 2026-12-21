@@ -595,7 +595,7 @@ defn ed-close-save(s):
         if(ed-slice-dirty?(get(pf "slice")) vector(ed-slice-write("close-atlas" ed-slice-path(get(pf "slice")) ed-slice-atlas-data(get-in(pf ["slice" "atlas"]) get-in(pf ["slice" "regions"])))) [])
   if empty?(w):
     then: vector(s [{"quit" true}])
-    else: vector(merge(s {"close-wait" vec(map(\(get(_ "id")) w)) "msg" "saving..."}) w)
+    else: vector(merge(s {"close-wait" mapv(\(get(_ "id")) w) "msg" "saving..."}) w)
 
 defn ed-close-choice(s ui):
   ch =: ui-modal-choice(ui "close")

@@ -185,7 +185,7 @@ defn ase-region-names(tags n):
 # A slice's keys (the maps among them).
 defn ase-keys(sl):
   ks =: get(sl "keys")
-  =>: vec(filter(map? if(sequential?(ks) ks [])))
+  =>: filterv(map? if(sequential?(ks) ks []))
 
 # The key of a slice that holds at frame i: the last one from i or before.
 defn ase-key-at(sl i):
@@ -245,7 +245,7 @@ defn ase-context(doc opts):
   frames =: vec(map-indexed(ase-frame raw))
   n =: count(frames)
   image =: ase-image-path(source doc)
-  slices =: vec(filter(map? (get-in(doc ["meta" "slices"]) || [])))
+  slices =: filterv(map? (get-in(doc ["meta" "slices"]) || []))
   pivots =: ase-pivot-slices(slices)
   tg =: ase-tags(doc n)
   =>: hash-map("source" source

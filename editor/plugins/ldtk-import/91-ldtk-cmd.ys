@@ -194,7 +194,7 @@ defn ldtk-cmd-compared(s c got data):
   status =: partial(ldtk-status old files)
   paths =: sort(keys(files))
   by =: group-by(status paths)
-  hand =: vec(filter(\(and(contains?(stored _) not(get(get(old _) "error")) (ldtk-hash(get(get(old _) "data")) != get(stored _)))) paths))
+  hand =: filterv(\(and(contains?(stored _) not(get(get(old _) "error")) (ldtk-hash(get(get(old _) "data")) != get(stored _)))) paths)
   stale =: vec(sort(remove(\(contains?(files _)) keys(stored))))
   warnings =:
     vec:

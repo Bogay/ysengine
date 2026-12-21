@@ -11,7 +11,7 @@ lv-listed =:: {fs: {root: {entries: [{name: main.ys, dir: false}]}, scenes: {ent
 lv-s =: test-step(test-step(test-init(1) lv-listed) {"fs" {"open" {"data" lv-doc}}})
 # Every text drawn, inside groups (the scroll view) too.
 defn lv-all-texts(cmds): keep(\(get(_ "text")) concat(cmds mapcat(\(get(_ "group")) cmds)))
-defn lv-asks(fx): vec(filter(\(get(_ "game") == "state") fx))
+defn lv-asks(fx): filterv(\(get(_ "game") == "state") fx)
 
 # Editing: nothing is asked.
 lv-edit =: test-update(assoc(lv-s "sel" "a") {})

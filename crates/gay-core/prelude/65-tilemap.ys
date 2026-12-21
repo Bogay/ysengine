@@ -198,7 +198,7 @@ defn tilemap-view(grid opts):
   tiles =: get(opts "tiles")
   cells =:
     if tiles:
-      then: vec(map(\(vec(map(tiles _))) grid))
+      then: mapv(\(mapv(tiles _)) grid)
       else: grid
   merge: dissoc(opts "tiles") {"tilemap" cells}
 

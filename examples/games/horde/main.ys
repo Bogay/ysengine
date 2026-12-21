@@ -59,7 +59,7 @@ defn init(env):
   nav =: nav-grid(rows ["." "~"] {"cost" {"~" MUD}})
   player =: vector(4 18)
   # The open cells far from the player, a chaser on every so many.
-  far =: vec(filter(\(nav-cost(nav _) && ((abs(_.0 - player.0) + abs(_.1 - player.1)) > 30)) for([y range(GH) x range(GW)] vector(x y))))
+  far =: filterv(\(nav-cost(nav _) && ((abs(_.0 - player.0) + abs(_.1 - player.1)) > 30)) for([y range(GH) x range(GW)] vector(x y)))
   chasers =: vec(distinct(map(\(nth(far mod((_ * 7919) count(far)))) range(N))))
   =>: hash-map("rows" rows "nav" nav "walls" walls(rows) "muds" muds(rows) "player" player
     "chasers" chasers "flow" nav-flow(nav [player] NAV-OPTS) "t" 0 "pt" 0 "path" [] "reach" [] "caught" 0)

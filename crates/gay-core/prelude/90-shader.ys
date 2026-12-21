@@ -740,7 +740,7 @@ defmacro defshader-glsl [name src]:
 defn- sh-glsl-channels(cs):
   cond:
     nil?(cs): vector()
-    sequential?(cs): vec(map(str cs))
+    sequential?(cs): mapv(str cs)
     else: vector(str(cs))
 
 defn sh-define-glsl(name src):

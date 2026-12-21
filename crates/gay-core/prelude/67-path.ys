@@ -162,7 +162,7 @@ defn path-impl-any(v): true
 # v (a vector by cell index, see tilemap-impl-costs) as rows shaped like
 # grid, each value through f.
 defn path-impl-rows(grid h v f):
-  vec: map-indexed(fn([cy row] vec(map(fn([cx] f(nth(v ((cx * h) + cy)))) range(count(row))))) grid)
+  vec: map-indexed(fn([cy row] mapv(fn([cx] f(nth(v ((cx * h) + cy)))) range(count(row)))) grid)
 
 defn path-impl-entity-cell(size o e):
   p =: get(e "pos")

@@ -84,7 +84,7 @@ defn ui-impl-lists-core(ui id r ids value opts g):
   in =: ui-impl-in(ui)
   mem =: get-in(ui ["mem" id]) || hash-map()
   mods =: ui-impl-lists-mods(ui)
-  sel =: vec(filter(set(ids) (value || vector())))
+  sel =: filterv(set(ids) (value || vector()))
   cur0 =: ui-impl-lists-index(ids get(mem "cursor"))
   cur0 =: cur0 || ui-impl-lists-index(ids last(sel))
   anchor =: get(mem "anchor")
@@ -846,7 +846,7 @@ defn ui-toasts:
   (ui x y): ui-toasts(ui x y {})
   (ui x y opts):
     t =: get(ui "t" 0)
-    live =: vec(filter(\(get(_1 "until") > t) get(ui "toasts")))
+    live =: filterv(\(get(_1 "until") > t) get(ui "toasts"))
     ui =: assoc(ui "toasts" live)
     to =: ui-impl-text-opts(ui opts)
     align =: get(opts "align" "right")
