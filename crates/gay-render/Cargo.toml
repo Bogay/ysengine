@@ -13,6 +13,10 @@ test-support = []
 
 [dependencies]
 ab_glyph = "0.2"
+# Shaping (kerning, ligatures, scripts that join) for text and text-width (#909); HarfBuzz's Rust port.
+harfrust = "0.16"
+# Visual order of right-to-left runs in a line (#909).
+unicode-bidi = "0.3"
 anyhow = "1"
 bytemuck = { version = "1", features = ["derive"] }
 font8x8 = "0.3"

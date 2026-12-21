@@ -3264,9 +3264,12 @@ export class Game {
         }
         if (!bytes) throw new Error(`no ${name.startsWith('pack://') ? name : `assets/${name}`}.ttf`);
         // crates/gay-render/src/fonts.rs's metrics, through the engine's module: the same
-        // numbers the desktop hands the prelude. The renderer loads the
-        // font itself when text uses it.
-        this.fonts.set(name, JSON.parse((await loadEngine()).fontMetrics(new Uint8Array(bytes))));
+        // numbers the desktop hands the prelude, and the file for shaping (shaping.rs). The
+        // renderer loads the font itself when text uses it.
+        const engine = await loadEngine();
+        const m = JSON.parse(engine.fontMetrics(new Uint8Array(bytes)));
+        try { m.shaper = engine.registerShaper(new Uint8Array(bytes)); } catch { /* measured by its table */ }
+        this.fonts.set(name, m);
       } catch (e) {
         this.log(`font ${name}: ${e.message ?? e}`);
       }

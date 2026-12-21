@@ -61,20 +61,53 @@ defn ui-impl-fields-line-col(starts i):
   ln =: max(0 (count(take-while(fn([s] (s <= i)) starts)) - 1))
   =>: vector(ln (i - nth(starts ln)))
 
-# x of every column of line (count + 1 values), from the font's advances.
+# Fields shape their text without ligatures and contextual alternates: a
+# caret can sit between any two characters, and a ligature would not let it.
+# The same features go on the field's draw commands, so what is drawn is what
+# is measured.
+ui-impl-fields-features =:: ["-liga", "-clig", "-calt", "-dlig"]
+
+defn ui-impl-fields-opts(opts):
+  if contains?(opts "features"): opts assoc(opts "features" ui-impl-fields-features)
+
+# x of every column of line (count + 1 values) as the line is laid out in
+# reading order, from the font's advances. Wrapping measures with this.
+defn ui-impl-fields-lxs(line to):
+  m =: text-impl-font(to)
+  size =: text-impl-size(to m)
+  if m:
+    then: mapv(\(size * _1) reductions(+ 0 text-impl-char-advs(to m apply(str line))))
+    else: vec(reductions(+ 0 repeat(count(line) (size * 8))))
+
+# x of a caret at every column of line (count + 1 values): where a caret at
+# that index is drawn. For left-to-right text that is lxs; in right-to-left
+# text the columns run right to left, and a ligature's characters share its
+# width.
 defn ui-impl-fields-xs(line to):
   m =: text-impl-font(to)
   size =: text-impl-size(to m)
-  ws =:
-    if m:
-      then: map(fn([c] (size * text-impl-adv(m c))) line)
-      else: repeat(count(line) (size * 8))
-  vec: reductions(+ 0 ws)
+  caret =: when(m text-impl-xs(text-impl-stack(m) apply(str line) get(to "features")))
+  if caret: mapv(\(size * _1) caret) ui-impl-fields-lxs(line to)
 
-# The column of line nearest to x.
+# The column of line nearest to x (the later one halfway between two); the
+# columns of right-to-left text aren't in order, so it is the nearest caret.
 defn ui-impl-fields-col-at(line to x):
   xs =: ui-impl-fields-xs(line to)
-  count: filter(fn([i] (((nth(xs i) + nth(xs (i + 1))) / 2) <= x)) range(count(line)))
+  d =: fn([i] abs((nth(xs i) - x)))
+  =>: reduce(fn([best i] if((d(i) <= d(best)) i best)) 0 range(1 count(xs)))
+
+# [c0 c1 x] of the columns a line shows from sx, iw wide, and where the text
+# from c0 starts. Text in reading order shows what lies in the box; with
+# right-to-left characters the carets don't run in order, so all of it is
+# drawn from the line's start.
+defn ui-impl-fields-window(xs sx iw):
+  n =: count(xs) - 1
+  if every?(fn([i] (nth(xs i) <= nth(xs (i + 1)))) range(n)):
+    then:
+      c0 =: min(n count(take-while(fn([x] (x < sx)) xs)))
+      c1 =: max(c0 (count(take-while(fn([x] (x <= (sx + iw))) xs)) - 1))
+      =>: vector(c0 c1 nth(xs c0))
+    else: vector(0 n 0)
 
 # Letters and digits of any script: `\w` is ASCII-only (as in YAMLScript),
 # which would lump accented and CJK letters in with spaces and punctuation.
@@ -249,6 +282,7 @@ defn ui-impl-fields-field-keys(st ui opts):
 defn ui-impl-fields-field-step(ui id r value opts w):
   mem =: ui-impl-fields-mem(ui id)
   m =: ui-impl-mouse(ui)
+  opts =: ui-impl-fields-opts(opts)
   to =: ui-impl-text-opts(ui opts)
   pad =: get(opts "pad" 8)
   mx =: get(opts "max")
@@ -277,12 +311,13 @@ defn ui-impl-fields-field-step(ui id r value opts w):
       (cx < sx): cx
       (cx > ((sx + iw) - 2)): (cx - iw) + 2
       else: sx
-  sx =: clamp(sx 0 max(0 ((last(xs) - iw) + 2)))
+  sx =: clamp(sx 0 max(0 ((reduce(max 0 xs) - iw) + 2)))
   mem2 =: hash-map("cur" st.cur "anc" st.anc "sx" sx "drag" boolean(get(st "drag")) "had" w.focused)
   ui-impl-fields-keep: ui id if((t2 != value) assoc(mem2 "text" t2) mem2)
 
 defn ui-impl-fields-field-draw(ui id r v opts w):
   mem =: ui-impl-fields-mem(ui id)
+  opts =: ui-impl-fields-opts(opts)
   to =: ui-impl-text-opts(ui opts)
   pad =: get(opts "pad" 8)
   n =: count(v)
@@ -305,17 +340,17 @@ defn ui-impl-fields-field-draw(ui id r v opts w):
     ui-impl-rect(r (get(opts "color") || ui-impl-color(ui "field")))
     ui-impl-outline(r ui-impl-color(ui if(w.focused "focus" if(w.over "text" "dim")))))
   # (While composing, shown no longer holds the selection.)
-  sel-x0 =: if(empty?(pre) clamp((nth(xs sa) - sx) 0 iw) 0)
-  sel-x1 =: if(empty?(pre) clamp((nth(xs sb) - sx) 0 iw) 0)
+  sel-x0 =: if(empty?(pre) clamp((min(nth(xs sa) nth(xs sb)) - sx) 0 iw) 0)
+  sel-x1 =: if(empty?(pre) clamp((max(nth(xs sa) nth(xs sb)) - sx) 0 iw) 0)
   ui =: if((w.focused && (sa < sb) && empty?(pre) && (sel-x1 > sel-x0)) ui-impl-draw(ui ui-impl-rect(vector((x0 + sel-x0) y (sel-x1 - sel-x0) lh) color-alpha(ui-impl-color(ui "focus") 0.35))) ui)
-  c0 =: min(count(shown) count(take-while(fn([x] (x < sx)) xs)))
-  c1 =: max(c0 (count(take-while(fn([x] (x <= (sx + iw))) xs)) - 1))
+  win =: ui-impl-fields-window(xs sx iw)
+  c0 c1 =: win
   hint =: empty?(v) && not(w.focused) && get(opts "placeholder")
   tc =: ui-impl-color(ui if((hint || w.off) "dim" "text"))
   ui =:
     cond:
       hint: ui-impl-draw(ui ui-impl-text-in(ui hint r opts tc "left"))
-      (c1 > c0): ui-impl-draw(ui ui-impl-text(ui subs(shown c0 c1) ((x0 + nth(xs c0)) - sx) y opts tc "left"))
+      (c1 > c0): ui-impl-draw(ui ui-impl-text(ui subs(shown c0 c1) ((x0 + win.2) - sx) y opts tc "left"))
       else: ui
   px =: (x0 + nth(xs ca)) - sx
   cx =: (x0 + nth(xs (ca + count(pre)))) - sx
@@ -448,6 +483,7 @@ defn ui-impl-fields-number-step(ui id value opts w):
 defn ui-impl-fields-number-draw(ui id r v opts w):
   mem =: ui-impl-fields-mem(ui id)
   edit =: get(mem "edit")
+  opts =: ui-impl-fields-opts(opts)
   to =: ui-impl-text-opts(ui opts)
   label =: get(opts "label")
   pad =: get(opts "pad" 8)
@@ -722,6 +758,7 @@ defn ui-impl-fields-color-hex(ui id parts v):
   ui-impl-fields-keep: ui id mem
 
 defn ui-impl-fields-color-draw(ui r v opts w):
+  opts =: ui-impl-fields-opts(opts)
   to =: ui-impl-text-opts(ui opts)
   sw =: min((r.2 - 8) (r.3 * 2))
   ui =: ui-impl-draw(ui ui-impl-rect(r ui-impl-fill-color(ui w)))
@@ -821,6 +858,7 @@ defn ui-typing?(ui):
   boolean: f && ((ui-impl-focus-kind(ui) == "text") || some?(get(ui-impl-fields-mem(ui f) "t")))
 
 defn ui-impl-fields-area-geom(ui r opts):
+  opts =: ui-impl-fields-opts(opts)
   to =: ui-impl-text-opts(ui opts)
   pad =: get(opts "pad" 6)
   lh =: text-line-height(to)
@@ -852,7 +890,7 @@ defn ui-impl-fields-wrap-at(line a fit):
 
 # [a b] spans of line, each as wide as fits in width px.
 defn ui-impl-fields-wrap(line to width):
-  xs =: ui-impl-fields-xs(line to)
+  xs =: ui-impl-fields-lxs(line to)
   n =: count(line)
   loop [a 0 out vector()]:
     fit =: a + count(take-while(fn([j] ((nth(xs j) - nth(xs a)) <= width)) range((a + 1) (n + 1))))
@@ -1239,19 +1277,20 @@ defn ui-impl-fields-area-row(t rows g a b top sx opts selc tc u rn):
   line =: subs(t row.0 row.1)
   xs =: ui-impl-fields-xs(line g.to)
   y =: in.1 + ((rn - top) * g.lh)
-  c0 =: min(count(line) count(take-while(fn([x] (x < sx)) xs)))
-  c1 =: max(c0 (count(take-while(fn([x] (x <= (sx + in.2))) xs)) - 1))
+  win =: ui-impl-fields-window(xs sx in.2)
+  c0 c1 =: win
   lbeg =: row.0
   lend =: row.1
   sa =: max(a lbeg)
   sb =: min(b lend)
-  x0 =: clamp((nth(xs clamp((sa - lbeg) 0 count(line))) - sx) 0 in.2)
-  x1 =: clamp(((nth(xs clamp((sb - lbeg) 0 count(line))) - sx) + if((b > lend) 6 0)) 0 in.2)
+  xa xb =: vector(nth(xs clamp((sa - lbeg) 0 count(line))) nth(xs clamp((sb - lbeg) 0 count(line))))
+  x0 =: clamp((min(xa xb) - sx) 0 in.2)
+  x1 =: clamp(((max(xa xb) - sx) + if((b > lend) 6 0)) 0 in.2)
   u =: if(((a < b) && (sa <= sb) && (x1 > x0)) ui-impl-draw(u ui-impl-rect(vector((in.0 + x0) y (x1 - x0) g.lh) selc)) u)
   cond:
     (c1 <= c0): u
     get(opts "syntax"): reduce(partial(ui-impl-fields-seg-draw line xs (in.0 - sx) y opts c0 c1) u (get(get(opts "syn-of") line) || ui-impl-fields-segs(ui-impl-code-palette(u opts) tc ui-syntax-spans(get(opts "syntax") line) count(line))))
-    else: ui-impl-draw(u ui-impl-text(u subs(line c0 c1) ((in.0 + nth(xs c0)) - sx) y opts tc "left"))
+    else: ui-impl-draw(u ui-impl-text(u subs(line c0 c1) ((in.0 + win.2) - sx) y opts tc "left"))
 
 # {"key" [lang palette tc] "lines" {row text: coloured pieces}} for the rows
 # in view, reusing old's lines while the language and colours stay the same.

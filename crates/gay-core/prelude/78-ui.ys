@@ -336,7 +336,8 @@ defn ui-impl-text-opts(ui opts):
   th =: get(ui "theme")
   f =: get(opts "font" get(th "font"))
   base =: hash-map("size" (get(opts "size" get(th "size")) * (get(th "text-scale") || 1)))
-  =>: if(f assoc(base "font" f) base)
+  with-font =: if(f assoc(base "font" f) base)
+  =>: if(get(opts "features") assoc(with-font "features" get(opts "features")) with-font)
 
 defn ui-impl-text(ui text x y opts color align):
   merge ui-impl-text-opts(ui opts):

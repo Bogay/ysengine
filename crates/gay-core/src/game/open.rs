@@ -538,7 +538,8 @@ engine-lang =: lang-impl-load(engine-lang-in)
     }
 
     /// Hand the metrics of the fonts in `assets/` to the prelude, for
-    /// `text-width` and friends (`engine-fonts` in 75-text.ys).
+    /// `text-width` and friends (`engine-fonts` in 75-text.ys). Each font's
+    /// entry carries `"shaper"`, the id of the file registered for shaping.
     pub(super) fn load_font_metrics(&mut self) {
         let fonts = game_fonts(&*self.platform, &self.dir);
         let (mut metrics, problems) = crate::fonts::metrics_of(fonts, |p| self.platform.read(p));

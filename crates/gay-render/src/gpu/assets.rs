@@ -119,6 +119,7 @@ impl Gpu {
         self.spare_slots.clear();
         self.atlases.clear();
         self.fonts.clear();
+        self.stacks.clear();
         self.glyphs.clear();
         self.meshes.clear();
         self.mesh_names.clear();
@@ -256,6 +257,7 @@ impl Gpu {
                 if let Some(name) = stem(".ttf") {
                     self.fonts.remove(&name);
                 }
+                self.stacks.clear();
                 self.glyphs.clear();
             } else if [".obj", ".glb", ".gltf"].iter().any(|e| lower.ends_with(e)) {
                 let ext = file.rfind('.').map_or("", |i| &file[i..]);
@@ -287,6 +289,7 @@ impl Gpu {
                 self.atlases.retain(|k, _| !k.starts_with(&inside));
                 if self.fonts.keys().any(|k| k.starts_with(&inside)) {
                     self.fonts.retain(|k, _| !k.starts_with(&inside));
+                    self.stacks.clear();
                     self.glyphs.clear();
                 }
                 let made = &self.made_meshes;
@@ -315,6 +318,7 @@ impl Gpu {
     pub fn set_font_fallbacks(&mut self, f: &fonts::Fallbacks) {
         if *f != self.font_fallbacks {
             self.font_fallbacks = f.clone();
+            self.stacks.clear();
             self.glyphs.clear();
         }
     }
@@ -329,6 +333,10 @@ impl Gpu {
             match self.assets.read(&file) {
                 Ok(None) => return None,
                 Ok(Some(bytes)) => {
+                    // The same bytes again for shaping; a font HarfRust
+                    // can't read is drawn a character at a time.
+                    let shaper = crate::shaping::register(bytes.clone()).ok();
+                    self.shapers.insert(name.to_string(), shaper);
                     found = Some(crate::load::load::<crate::load_media::Font>(bytes).map(|f| f.0).map_err(|e| format!("{file}: {e}")));
                     break;
                 }

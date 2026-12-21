@@ -32,5 +32,11 @@
   there) and the browser page's favicon. The desktop bundle's binary keeps the generic icon
   in file managers.
 - **Text.** The bitmap font is ASCII. TTF fonts draw any script, and `text-width` measures
-  them by the font's own advances (CJK too), but without kerning or shaping, so scripts
-  that need shaping (Arabic, Devanagari, ...) don't lay out right.
+  them as they draw them: shaped with HarfRust, so kerning, ligatures and scripts that join
+  or reorder (Arabic, Devanagari, ...) lay out right, and right-to-left runs are ordered with
+  the Unicode bidi rules. Not covered: OpenType features for a part of a line (a feature
+  applies to the whole text), variable-font axes, vertical text, and `unicode-bidi`'s
+  paragraph direction can't be chosen (it follows the first strong character). In a text
+  field the caret and the click follow right-to-left text, but a selection that crosses
+  directions is one rectangle, and the field draws such a line whole from its start instead of
+  scrolling inside it.

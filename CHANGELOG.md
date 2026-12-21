@@ -16,6 +16,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   finds the program in `$GAY_SERVER`, next to itself, or on PATH; the Linux `gay` archive now ships it.
 - **The sketch moved to `examples/sketch/`.** It was `sketch/` at the repo root. On the desktop
   run it with `gay run examples/sketch`; the browser page is still `web/sketch.html`.
+- **TTF text is shaped: kerning, ligatures and right-to-left scripts (#909).** Text in a TTF font
+  goes through HarfRust (the HarfBuzz project's Rust port): kerning pairs ("AV", "To") and the
+  font's usual ligatures ("fi") are on, scripts that join or reorder (Arabic, Hebrew, Devanagari,
+  Thai ...) lay out as the font says, and right-to-left runs are ordered with the Unicode bidi
+  rules. **Changed:** Latin text in a TTF font is a little narrower where the font kerns, so
+  `text-width`, `text-wrap` and what is drawn move slightly (the bitmap font is untouched).
+  **Added:** the `text` command, `text-width`, `text-wrap` and the other text helpers take
+  `features: ["liga" "-kern" "ss01"]` to switch OpenType features on or off. Drawing and
+  measuring use one shaping function, and `text-wrap` shapes each line once, so a line wrapped at
+  its own `text-width` still fits, on the desktop, in the browser and in `gay test`. Rich text keeps
+  ligatures off, since it places each character.
 
 ## 0.6.0 (2026-12-21)
 

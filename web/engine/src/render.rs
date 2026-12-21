@@ -6,7 +6,7 @@
 //! `take_wanted()`, the page fetches it and hands it over with `add_file()`
 //! (or `add_missing()`), then draws again.
 
-use crate::{draw, fonts, gpu, node, packed};
+use crate::{draw, fonts, gpu, node, packed, shaping};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
@@ -46,6 +46,16 @@ impl gpu::Assets for WebAssets {
 pub fn font_metrics(bytes: Vec<u8>) -> Result<String, JsError> {
     let font = crate::load::load::<crate::load_media::Font>(bytes).map_err(|e| JsError::new(&e.to_string()))?;
     Ok(fonts::metrics(&font.0).to_string())
+}
+
+/// Register a font file for shaping (crates/gay-render/src/shaping.rs) and
+/// return its id: a hash of the bytes, so the same file is one font however
+/// many games ask. The page puts it into the font's metrics as `"shaper"`
+/// (beside `fontMetrics`), and `text-width` and `text-wrap` shape with it,
+/// as the renderer does when text is drawn.
+#[wasm_bindgen(js_name = registerShaper)]
+pub fn register_shaper(bytes: Vec<u8>) -> Result<String, JsError> {
+    shaping::register(bytes).map(|f| f.id()).map_err(|e| JsError::new(&e))
 }
 
 /// A packed view's commands (crates/gay-render/src/packed.rs) as the JSON text of a list,

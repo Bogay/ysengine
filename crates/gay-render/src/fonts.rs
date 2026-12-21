@@ -21,6 +21,12 @@ pub fn load_with(path: &Path, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) 
     crate::load::load::<crate::load_media::Font>(bytes).map(|f| f.0).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// The font at `path` registered for shaping (`shaping::register`), read by `read`.
+pub fn load_shaper_with(path: &Path, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) -> Result<std::sync::Arc<crate::shaping::Face>, String> {
+    let bytes = read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    crate::shaping::register(bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// Every font in `assets/` by name (file stem), sorted.
 #[cfg(any(test, feature = "test-support"))]
 pub fn find(assets: &Path) -> Vec<(String, PathBuf)> {
@@ -148,7 +154,8 @@ pub fn vmetrics(font: &FontArc) -> (f32, f32) {
 }
 
 /// What the prelude's `text-width` needs, per 1px em:
-/// `{"ascent" "descent" "line" "missing" "adv" {"a" 0.55 ...}}`, and for
+/// `{"ascent" "descent" "line" "missing" "adv" {"a" 0.55 ...}}` (`metrics_of`
+/// adds `"shaper"`, the id of the font for shaping), and for
 /// fonts with more than `MAX_METRIC_CHARS` characters also
 /// `"runs" [[first last advance] ...]`: code points first..last (inclusive,
 /// sorted, not overlapping `adv`) all measure `advance`, with `"blocks"` to
@@ -207,7 +214,13 @@ pub fn metrics_of(fonts: Vec<(String, PathBuf)>, read: impl Fn(&Path) -> std::io
     for (name, path) in fonts {
         match load_with(&path, &read) {
             Ok(f) => {
-                out.insert(name, metrics(&f));
+                let mut m = metrics(&f);
+                // The id of the same file registered for shaping: the prelude
+                // passes it to text-impl-advs (a font HarfRust can't read has none).
+                if let Ok(face) = load_shaper_with(&path, &read) {
+                    m["shaper"] = json!(face.id());
+                }
+                out.insert(name, m);
             }
             Err(e) => problems.push(format!("font {e}")),
         }
@@ -231,7 +244,13 @@ pub struct Raster {
 
 /// Rasterize `c` at an em size of `em_px` pixels. None for blank glyphs (space).
 pub fn rasterize(font: &FontArc, c: char, em_px: f32) -> Option<Raster> {
-    let glyph = font.glyph_id(c).with_scale_and_position(px_scale(font, em_px), point(0.0, 0.0));
+    rasterize_glyph(font, font.glyph_id(c), em_px)
+}
+
+/// Rasterize glyph `id` of `font` (what shaping picked, which may be no
+/// character's: a ligature) at an em size of `em_px` pixels.
+pub fn rasterize_glyph(font: &FontArc, id: GlyphId, em_px: f32) -> Option<Raster> {
+    let glyph = id.with_scale_and_position(px_scale(font, em_px), point(0.0, 0.0));
     let outlined = font.outline_glyph(glyph)?;
     let b = outlined.px_bounds();
     let (w, h) = (b.width() as u32, b.height() as u32);

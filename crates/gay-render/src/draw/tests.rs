@@ -919,6 +919,59 @@ fn font_text_layout() {
     assert!(b.command(&json!({"text": "a", "font": "nope"})).unwrap_err().contains("assets/nope.ttf"));
 }
 
+/// A font that shapes: every glyph is 0.5em wide, but "AV" is kerned 0.1em
+/// together, and "fi" is one glyph. The builder places what `shape` says.
+struct ShapingFont;
+impl Textures for ShapingFont {
+    fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+        None
+    }
+    fn font(&mut self, name: &str) -> Option<(f32, f32)> {
+        (name == "f").then_some((0.75, 1.5))
+    }
+    fn shape(&mut self, _font: &str, line: &str, features: &[harfrust::Feature]) -> Option<Arc<Shaped>> {
+        let kern = if features.is_empty() { 0.1 } else { 0.0 };
+        let cs: Vec<char> = line.chars().collect();
+        let mut x = 0.0;
+        let mut glyphs = Vec::new();
+        let mut advances = Vec::new();
+        for (i, &c) in cs.iter().enumerate() {
+            glyphs.push(crate::shaping::Glyph { key: GlyphKey::Id { font: 0, id: c as u16 }, x, y: 0.0 });
+            let a = if c == 'A' && cs.get(i + 1) == Some(&'V') { 0.5 - kern } else { 0.5 };
+            advances.push(a);
+            x += a;
+        }
+        let n = cs.len();
+        Some(Arc::new(Shaped { glyphs, advances, width: x, lefts: vec![0.0; n], widths: vec![0.0; n], rtl: vec![false; n] }))
+    }
+    fn shaped_glyph(&mut self, _font: &str, _key: GlyphKey, _em_px: f32, _o: f32) -> Option<GlyphImage> {
+        Some(GlyphImage { texture: 7, uv: [0.0; 4], offset: [0.0, -6.0], size: [4.0, 6.0] })
+    }
+}
+
+#[test]
+fn font_text_places_shaped_glyphs() {
+    let mut t = ShapingFont;
+    let mut b = Builder::new(&mut t);
+    b.command(&json!({"text": "AV", "font": "f", "size": 20, "x": 100, "y": 0, "align": "right"})).unwrap();
+    let v = &b.batches[0].verts;
+    // Width 0.9em = 18px, so the line starts at 82; V is at 82 + 0.4 * 20.
+    assert_eq!((v[0].pos[0], v[6].pos[0]), (82.0, 90.0));
+    // Features reach the shaper: "-kern" is not kerned.
+    let mut b = Builder::new(&mut t);
+    b.command(&json!({"text": "AV", "font": "f", "size": 20, "features": ["-kern"]})).unwrap();
+    assert_eq!(b.batches[0].verts[6].pos[0], 10.0);
+    // A bad feature is an error, and so is a feature list that isn't one.
+    let mut b = Builder::new(&mut t);
+    assert!(b.command(&json!({"text": "A", "font": "f", "features": ["not a feature!"]})).unwrap_err().contains("features"));
+    assert!(b.command(&json!({"text": "A", "font": "f", "features": "kern"})).unwrap_err().contains("features"));
+    // The prelude's natives say the same of a non-name (crates/gay-core/src/text_fns.rs).
+    let e = b.command(&json!({"text": "A", "font": "f", "features": ["liga", 3]})).unwrap_err();
+    assert!(e.contains("text features: item 1 (3) is not a name"), "{e}");
+    assert_eq!(b.command(&json!({"text": "A", "font": "f", "features": ["liga", "-kern"]})), Ok(()));
+    assert_eq!(b.command(&json!({"text": "A", "font": "f", "features": null})), Ok(()));
+}
+
 #[test]
 fn text_outline_and_shadow() {
     let mut t = FakeFont(0.0);

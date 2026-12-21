@@ -205,7 +205,10 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Ar
 /// the prelude and the `tick_rate`, for running a game outside the engine
 /// (such as on the `ysc` binary). `test_game`'s helpers call natives only
 /// `gay test` defines (`engine-test-picks`, the `engine-test-physics-*` ones
-/// in src/tools/testphys.rs), so outside it they need stand-ins.
+/// in src/tools/testphys.rs), so outside it they need stand-ins. The prelude's
+/// shaping natives (`text-impl-advs` and friends, crates/gay-core/src/text_fns.rs)
+/// are defined by the dump itself: `prelude` starts with stand-ins answering
+/// nil, so text-width adds up the per-character `fonts` table, without kerning.
 pub(crate) fn dump(args: Args) -> Result<()> {
     let game = Game::open(&args.dir, args.seed.unwrap_or(1), Saves::default())?;
     if let Some(e) = &game.error {
@@ -219,7 +222,7 @@ pub(crate) fn dump(args: Args) -> Result<()> {
     println!(
         "{}",
         json!({
-            "prelude": format!("!ys-0\n{}=>: nil\n", game::PRELUDE),
+            "prelude": format!("!ys-0\n{}{}=>: nil\n", gay_core::text_fns::STAND_INS, game::PRELUDE),
             "source": format!("!ys-0\n{pre}{body}{}\n=>: nil\n", game::DRIVER),
             "test_assert": game::TEST_ASSERT,
             "test_game": testrun::TEST_GAME,

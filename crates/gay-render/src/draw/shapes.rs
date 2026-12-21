@@ -448,7 +448,8 @@ impl<'a> Builder<'a> {
             let fx = text_fx(cmd)?;
             if let Some(font) = cmd.get("font").and_then(N::as_str) {
                 let size = num(cmd, "size", 16.0);
-                return self.font_text(&s, font, num(cmd, "x", 0.0), num(cmd, "y", 0.0), size, align, color, fx);
+                let features = text_features(cmd)?;
+                return self.font_text(&s, font, num(cmd, "x", 0.0), num(cmd, "y", 0.0), size, align, color, fx, &features);
             }
             let size = num(cmd, "size", 2.0);
             let width = s.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f32 * 8.0 * size;

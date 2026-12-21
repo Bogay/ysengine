@@ -26,6 +26,7 @@ pub mod scenes;
 pub mod videos;
 pub mod view;
 pub mod window_looks;
+pub mod text_fns;
 pub mod yaml_fns;
 pub mod ys;
 pub mod ysc_backend;

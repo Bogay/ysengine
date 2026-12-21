@@ -20,6 +20,24 @@ pub trait Textures {
     fn glyph(&mut self, _font: &str, _c: char, _em_px: f32, _outline_px: f32) -> Option<Glyph> {
         None
     }
+    /// A line of text in a TTF font shaped (kerning, ligatures, scripts that
+    /// join, right-to-left runs), or None when the renderer can't shape
+    /// this font (then text is drawn a character at a time, with `glyph`).
+    fn shape(&mut self, _font: &str, _line: &str, _features: &[harfrust::Feature]) -> Option<Arc<Shaped>> {
+        None
+    }
+    /// The image of a glyph `shape` placed, as for `glyph`: None for blank
+    /// glyphs (and while a font is still loading).
+    fn shaped_glyph(&mut self, _font: &str, _key: GlyphKey, _em_px: f32, _outline_px: f32) -> Option<GlyphImage> {
+        None
+    }
+    /// The image of a glyph `shape` placed or of a character drawn alone.
+    fn shaped_glyph_or_char(&mut self, font: &str, key: GlyphKey, em_px: f32, outline_px: f32) -> Option<GlyphImage> {
+        match key {
+            GlyphKey::Char(c) => self.glyph(font, c, em_px, outline_px).and_then(|g| g.image),
+            GlyphKey::Id { .. } => self.shaped_glyph(font, key, em_px, outline_px),
+        }
+    }
     /// Looks up (pipeline index, parameters) for a shader name.
     fn shader(&mut self, _name: &str) -> Option<(u32, Arc<[ShaderParam]>)> {
         None
