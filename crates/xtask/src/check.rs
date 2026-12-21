@@ -298,9 +298,6 @@ fn full_only(s: &mut Steps) {
 
 /// The browser e2e tests (web/*.e2e.mjs) in Playwright's Chromium.
 fn browser_e2e(s: &mut Steps) {
-    if !Path::new("web/engine/pkg/gay_engine_web_bg.wasm").is_file() {
-        return s.skip("web-e2e", "no web/engine/pkg (scripts/build-web.sh)");
-    }
     let playwright = Command::new("node")
         .args(["-e", "require('playwright')"])
         .env("NODE_PATH", npm_root())
@@ -314,13 +311,17 @@ fn browser_e2e(s: &mut Steps) {
         c.args(args).env("NODE_PATH", npm_root());
         c
     };
+    // The audio buses' effects and ducking on Chromium's Web Audio, rendered offline: only
+    // web/audio-bus.js, so it needs no wasm build.
+    s.run("web-audio-bus", node(&["web/audio-bus.e2e.mjs"]));
+    if !Path::new("web/engine/pkg/gay_engine_web_bg.wasm").is_file() {
+        return s.skip("web-e2e", "no web/engine/pkg (scripts/build-web.sh)");
+    }
     s.run("web-e2e", node(&["web/input.e2e.mjs"]));
     // A game's other windows: frames on the page and popups (web/desk.js).
     s.run("web-desk", node(&["web/desk.e2e.mjs"]));
     // The pages without WebGPU and WebGL2 say so; with them, wgpu draws.
     s.run("web-no-renderer", node(&["web/no-renderer.e2e.mjs"]));
-    // The audio buses' filters, echo and ducking on Chromium's Web Audio, rendered offline.
-    s.run("web-audio-bus", node(&["web/audio-bus.e2e.mjs"]));
     // ysc's stack and memory limits hold in Chromium.
     s.run("web-limits", node(&["web/limits.e2e.mjs"]));
     // The http effect through fetch, against the mock leaderboard (port 8787).

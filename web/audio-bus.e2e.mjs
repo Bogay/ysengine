@@ -32,6 +32,9 @@ const server = createServer(async (req, res) => {
 }).listen(0);
 const port = server.address().port;
 
+// A render that never finishes fails the check rather than holding it up.
+const limit = setTimeout(() => { console.log('FAIL audio buses: no result in 60 s'); process.exit(1); }, 60_000);
+limit.unref();
 const browser = await chromium.launch();
 let failed = 0;
 try {
