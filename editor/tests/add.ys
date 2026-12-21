@@ -1,0 +1,56 @@
+!ys-0
+# Making entities (src/34-add.ys): the searchable Add dialog and the entity
+# list's right-click menu.
+
+doc =::
+  entities:
+  - {id: base, pos: [100, 100], look: {rect: [10, 10]}}
+  - {id: kid, parent: base, pos: [5, 0], look: {rect: [4, 4]}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+s1 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+s2 =: merge(s1 {"prefabs" {"crate" {"look" {"rect" [8 8]}}} "prefab-names" ["crate"]})
+lay =: ed-layout(s2.screen.0 s2.screen.1)
+defn in-ui(s evs vals): merge(s.ui {"events" evs "values" vals})
+defn ev(id type & v): hash-map("id" id "type" type "value" first(v))
+defn take(s evs vals & pressed): ed-add-take(s in-ui(s evs vals) hash-map("pressed" into({} map(\(vector(_ true)) pressed))) lay)
+defn ids(s): mapv(first ed-entries("level" ed-doc(s)))
+defn menu(s id c): ed-ent-menu-take(assoc(s "sel" id) in-ui(s [ev("ent-menu" "choose" c)] {}) {})
+
+labels =: mapv(\(get(_ "label")) ed-add-choices(s2))
+opened =: ed-add-open(assoc(s2 "add" 1))
+typed =: take(ed-add-open(s2) [ev("add/field" "change")] {"add/field" "crat"})
+added =: take(typed [ev("add/field" "submit")] {"add/field" "crat"})
+down =: take(ed-add-open(s2) [] {} "down")
+again =: take(opened [ev("add" "choose" 0)] {})
+gone =: take(opened [ev("add" "cancel")] {})
+
+child =: menu(s2 "base" 0)
+dup =: menu(s2 "base" 1)
+ren =: menu(s2 "base" 2)
+del =: menu(s2 "kid" 3)
+loose =: menu(s2 "kid" 6)
+pf =: menu(s2 "base" 5)
+items =: ed-ent-menu-items(assoc(s2 "sel" "base"))
+
+=>: check(
+  expect("built-ins, plugins, then prefabs" vector(first(labels) second(labels) last(labels)) ["plain box" "light" "crate"])
+  expect("the path plugin's entry" boolean(some(\(_ == "path") labels)) true)
+  expect("search, best first" get(first(ed-add-matches(s2 "lig")) "label") "light")
+  expect("search by kind" mapv(\(get(_ "label")) ed-add-matches(s2 "prefab")) ["crate"])
+  expect("it opens on the last thing added" get(opened "add-hi") 1)
+  expect("typing filters and resets the highlight" vector(get(typed "add-q") get(typed "add-hi")) ["crat" 0])
+  expect("Enter adds the highlighted one" vector(last(ids(added)) get(ed-entity("level" ed-doc(added) "crate") "prefab")) ["crate" "crate"])
+  expect("and closes" get(added "add-open") nil)
+  expect("down moves the highlight" get(down "add-hi") 1)
+  expect("Add repeats the last" last(ids(again)) "light")
+  expect("Cancel closes" get(gone "add-open") nil)
+  expect("Add child, a box under it" select-keys(ed-entity("level" ed-doc(first(child)) "box") ["parent" "pos"]) {"parent" "base" "pos" [0 0]})
+  expect("and selects it" get(first(child) "sel") "box")
+  expect("Duplicate" count(ids(first(dup))) 4)
+  expect("Rename focuses the Id field" get(first(ren) "ed-focus") "f-id")
+  expect("Delete" ids(first(del)) ["base"])
+  expect("Detach" get(ed-entity("level" ed-doc(first(loose)) "kid") "parent") nil)
+  expect("Save as prefab writes it" vector(get(ed-entity("level" ed-doc(first(pf)) "base") "prefab") get(first(pf) "tool")) ["base" "select"])
+  expect("Detach is off for a root" get(last(items) "disabled") true))

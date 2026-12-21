@@ -15,6 +15,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   Its rules (`scripts/ast-grep.sh scan -U`) rewrote the lint's `vec-of-map` and `get-in` cases
   in every `.ys` file: `mapv`/`filterv` and `get-in` across the prelude, editor, plugins,
   tests and sample games.
+- **Add search and the entity list's menu (editor UX PR 4).** The toolbar's + opens a searchable
+  Add dialog (boxes, lights, plugin entities, prefabs; Enter repeats the last); the Add dropdown is
+  gone. Right-clicking the entity list gives Add child, Duplicate, Rename, Delete, Save as prefab and
+  Detach from parent.
 - **The classic browser studio is gone (studio-in-YS PR 7).** **Breaking** for links:
   `web/index.html` (the CodeMirror studio) and the website's `/repl/classic/` are removed, as
   0.6.0 said. The studio is `web/edit.html` (the website's `/repl/`), with its Code tool,

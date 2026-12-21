@@ -203,9 +203,17 @@ with the command's reply.
   ghost) shows the scene's values. Pick a name on the left to watch another
   one. Save writes the scene file. **Grid** shows a grid over the view in cells of
   the size beside it (8 pixels at first; a far zoom draws every 2nd or 4th
-  line) and snaps dragged and added positions, and the arrow keys, to it. Add
-  puts a plain box, a light, or
-  one of the prefabs, in the middle of the view.
+  line) and snaps dragged and added positions, and the arrow keys, to it. **Add**
+  (the toolbar's +) opens a search over everything it can make: a plain box, a
+  light, what plugins add (a path) and the prefabs. Type to filter, up and down
+  to pick, Enter or a click to add it in the middle of the view; it opens on the
+  last thing added, so + then Enter adds another.
+- **The entity list's menu**: right-click a row (it selects it) for **Add child**
+  (a box, or a cube in 3D, under it), **Duplicate**, **Rename** (the Inspector's
+  Id field), **Delete**, **Save as prefab** (as the Assets tool's New from
+  selected) and **Detach from parent**. Files dragged from the Assets tool into
+  the view become entities; files dragged from the desktop don't (the engine
+  gets no file drops).
 - **Lights**: a [light look](prelude/scene.md#lights) shows over the view as a ring
   at its radius, or a wedge for a cone, with a bulb in its colour (bright when
   selected). The selected light has a square handle on its edge (on the first light
