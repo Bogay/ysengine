@@ -15,4 +15,5 @@ pub(crate) mod testphys;
 pub(crate) mod editcmd;
 pub(crate) mod devtools;
 pub(crate) mod script;
+pub(crate) mod server;
 pub(crate) mod yarn;

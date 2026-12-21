@@ -162,6 +162,8 @@ jobs:
           mkdir -p "dist/$NAME"
           exe=gay; [ "$RUNNER_OS" = Windows ] && exe=gay.exe
           cp "target/release/$exe" README.md CHANGELOG.md LICENSE "dist/$NAME/"
+          # `gay server` runs it from next to gay (docs/server.md); built on Linux only.
+          if [ "$RUNNER_OS" = Linux ]; then cp target/release/gay-server "dist/$NAME/"; fi
           cp -r licenses "dist/$NAME/"
           mkdir -p "dist/$NAME/examples" && cp -r examples/games "dist/$NAME/examples/"
           cd dist

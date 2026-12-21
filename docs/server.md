@@ -17,6 +17,8 @@ target/release/gay-server run examples/server/hello      # production: no reload
 
 `just server` and `just server-test` do the first two.
 
+`gay server dev <app>` works as `gay-server dev <app>`: `gay` runs the `gay-server` program with the same arguments and exit code. It finds it through `GAY_SERVER`, then next to `gay` (where `cargo build -p gay-server` puts it, and where the Linux release archive ships it), then on PATH.
+
 ## An app
 
 ```

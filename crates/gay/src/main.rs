@@ -17,6 +17,7 @@
 //!   gay yarn tag <game-dir> [--check] | strings <game-dir>   (line ids and the string table by hand; src/tools/yarn.rs)
 //!   gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (src/tools/lint.rs)
 //!   gay lsp [--stdio]   (a language server for editors; src/tools/lsp.rs)
+//!   gay server <args..>   (runs the gay-server program; src/tools/server.rs)
 //!   gay licenses [--self | --web] [--yaml]   (src/packages/licenses.rs)
 //!   gay sbom <game-dir>|--engine [--web]     (src/packages/sbom.rs)
 //!   gay host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
@@ -86,6 +87,10 @@ fn main() -> Result<()> {
     // A script's arguments are its own: nothing here reads them.
     if std::env::args().nth(1).as_deref() == Some("script") {
         script::run(std::env::args().skip(2).collect());
+    }
+    // gay-server's arguments are its own too.
+    if std::env::args().nth(1).as_deref() == Some("server") {
+        tools::server::run(std::env::args_os().skip(2).collect());
     }
     take_runtime_flag()?;
     // Game code stops past this (a game's config can change it); the tests

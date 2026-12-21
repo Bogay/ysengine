@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`gay server <args..>` runs `gay-server` (docs/server.md).** `gay server dev examples/server/hello`
+  does what `gay-server dev examples/server/hello` does, with the same arguments and exit code. `gay`
+  finds the program in `$GAY_SERVER`, next to itself, or on PATH; the Linux `gay` archive now ships it.
+
 ## 0.6.0 (2026-12-21)
 
 - **A video plays its own sound (#908).** The Opus track inside a WebM now plays with the
