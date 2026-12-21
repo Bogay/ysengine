@@ -17,7 +17,7 @@
 //! the verdict kept beside it and given in the answer, so a replay has it.
 //! `{"pack-forget" hash}` removes a kept pack ([`forget`]).
 
-use crate::package;
+use gay_formats::package;
 use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
@@ -28,15 +28,15 @@ use std::path::{Path, PathBuf};
 const CACHE: &str = "GAY Engine packs";
 
 /// What the desktop binary brings to http: its pack checks and the player's
-/// picked files. Handed to `os::Desktop::with_hooks`, so each game gets them
+/// picked files. Handed to `gay_desktop::os::Desktop::with_hooks`, so each game gets them
 /// from its platform.
-pub fn http_hooks() -> crate::http::HttpHooks {
-    crate::http::HttpHooks { pack_check: Some(check), game_pack: Some(keep_game), game_kept: Some(kept_answer), picked: Some(crate::file_dialogs::picked) }
+pub fn http_hooks() -> gay_http::HttpHooks {
+    gay_http::HttpHooks { pack_check: Some(check), game_pack: Some(keep_game), game_kept: Some(kept_answer), picked: Some(gay_desktop::file_dialogs::picked) }
 }
 
 /// Check an `"as" "pack"` response (crates/gay-http `HttpHooks::pack_check`): see
 /// crates/gay-core/src/pack_check.rs, which the browser's engine module uses too.
-pub fn check(p: crate::http::PackBytes) -> Result<(crate::http::CheckedPack, Value), String> {
+pub fn check(p: gay_http::PackBytes) -> Result<(gay_http::CheckedPack, Value), String> {
     gay_core::pack_check::check(p.name, p.hash, p.status, p.bytes)
 }
 
@@ -82,7 +82,7 @@ pub const VERDICT: &str = ".gay/verdict.json";
 /// The preview is the index's `game:` (untrusted: anyone can edit it);
 /// the verdict is `{"verified" true "did" .. "id" .. "version" .. "key"
 /// ..}` or `{"verified" false "why" ..}`.
-pub fn keep_game(body: &mut dyn std::io::Read, ask: &crate::http::PackAsk, status: u16) -> Value {
+pub fn keep_game(body: &mut dyn std::io::Read, ask: &gay_http::PackAsk, status: u16) -> Value {
     match keep_game_at(body, ask, status) {
         Ok(v) => v,
         Err(e) => serde_json::json!({"ok": false, "status": status, "error": format!("http: the game package: {e}")}),
@@ -101,7 +101,7 @@ impl Drop for Leftovers {
     }
 }
 
-fn keep_game_at(body: &mut dyn std::io::Read, ask: &crate::http::PackAsk, status: u16) -> Result<Value, String> {
+fn keep_game_at(body: &mut dyn std::io::Read, ask: &gay_http::PackAsk, status: u16) -> Result<Value, String> {
     use std::io::Write;
     use std::sync::atomic::Ordering::Relaxed;
     let base = base().ok_or("no user data folder (HOME is not set)")?;
@@ -129,7 +129,7 @@ fn keep_game_at(body: &mut dyn std::io::Read, ask: &crate::http::PackAsk, status
     // Unpacked a file at a time.
     let file = std::fs::File::open(&download).map_err(|e| e.to_string())?;
     let mut paths = Vec::new();
-    let comment = crate::load_archive::zip_each(std::io::BufReader::new(file), crate::load_archive::MAX_GAME_TOTAL, |p, r| {
+    let comment = gay_formats::load_archive::zip_each(std::io::BufReader::new(file), gay_formats::load_archive::MAX_GAME_TOTAL, |p, r| {
         let at = unpack.join(p);
         if let Some(parent) = at.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("making {}: {e}", parent.display()))?;
@@ -167,7 +167,7 @@ fn keep_game_at(body: &mut dyn std::io::Read, ask: &crate::http::PackAsk, status
         return Err(format!("not a game package: its {} should say kind: game (a plugin or asset pack loads without \"game\" true)", package::INDEX));
     }
     let text = std::str::from_utf8(&index).map_err(|_| format!("{}: not UTF-8 text", package::INDEX))?;
-    let index = crate::load::load::<crate::load::Yaml>(text).map_err(|e| format!("{}: {e}", package::INDEX))?.0;
+    let index = gay_formats::load::load::<gay_formats::load::Yaml>(text).map_err(|e| format!("{}: {e}", package::INDEX))?.0;
     match index.get("format").and_then(Value::as_u64) {
         Some(f) if f > package::INDEX_FORMAT => return Err(format!("{}: format {f} is newer than this engine reads", package::INDEX)),
         Some(_) => {}
@@ -191,9 +191,9 @@ fn keep_game_at(body: &mut dyn std::io::Read, ask: &crate::http::PackAsk, status
     // whose files changed since).
     let dir = kept(&hash).ok_or("no user data folder (HOME is not set)")?;
     if dir.join(package::INDEX).is_file() && tree_hash_on_disk(&dir, &paths).as_deref() == Ok(hash.as_str()) {
-        std::fs::write(dir.join(VERDICT), crate::yaml_out::to_json(&verdict)).map_err(|e| format!("keeping the verdict: {e}"))?;
+        std::fs::write(dir.join(VERDICT), gay_formats::yaml_out::to_json(&verdict)).map_err(|e| format!("keeping the verdict: {e}"))?;
     } else {
-        std::fs::write(root.join(VERDICT), crate::yaml_out::to_json(&verdict)).map_err(|e| format!("keeping the verdict: {e}"))?;
+        std::fs::write(root.join(VERDICT), gay_formats::yaml_out::to_json(&verdict)).map_err(|e| format!("keeping the verdict: {e}"))?;
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::rename(&root, &dir).map_err(|e| format!("keeping the package: {e}"))?;
     }
@@ -210,11 +210,11 @@ fn keep_game_at(body: &mut dyn std::io::Read, ask: &crate::http::PackAsk, status
 /// document). The answer is the download's, with `"kept" true` and no
 /// `size`. None when nothing is kept for that hash (or the copy is
 /// damaged), and the request goes out as usual.
-pub fn kept_answer(ask: &crate::http::PackAsk) -> Option<Value> {
+pub fn kept_answer(ask: &gay_http::PackAsk) -> Option<Value> {
     let hash = ask.hash.as_deref()?;
     let dir = kept_game(hash)?;
     let text = std::fs::read_to_string(dir.join(package::INDEX)).ok()?;
-    let index = crate::load::load::<crate::load::Yaml>(&text).ok()?.0;
+    let index = gay_formats::load::load::<gay_formats::load::Yaml>(&text).ok()?.0;
     if package::index_kind(text.as_bytes()).as_deref() != Some(package::GAME_KIND) {
         return None;
     }
@@ -223,7 +223,7 @@ pub fn kept_answer(ask: &crate::http::PackAsk) -> Option<Value> {
         eprintln!("http: the kept copy of {hash} doesn't match its hash: downloading it again");
         return None;
     }
-    let verdict = crate::load::load::<crate::load::Yaml>(&std::fs::read_to_string(dir.join(VERDICT)).ok()?).ok()?.0;
+    let verdict = gay_formats::load::load::<gay_formats::load::Yaml>(&std::fs::read_to_string(dir.join(VERDICT)).ok()?).ok()?.0;
     Some(serde_json::json!({
         "ok": true, "status": 200, "pack": ask.name, "hash": hash, "files": paths.len(), "kept": true,
         "game": index.get("game").cloned().unwrap_or(Value::Null), "signature": verdict,
@@ -287,7 +287,7 @@ pub fn forget(game_dir: &Path, e: &Value) {
 
 /// Keep a checked pack's files (once per hash) and mount it for the game
 /// in `game_dir`. A name the game already has a package of is refused.
-pub fn mount(game_dir: &Path, (name, files, hash): &crate::http::CheckedPack) -> Result<(), String> {
+pub fn mount(game_dir: &Path, (name, files, hash): &gay_http::CheckedPack) -> Result<(), String> {
     if gay_core::packs::mounted(game_dir, name).is_none() && gay_core::packs::all(&gay_core::platform::Native, game_dir).iter().any(|(n, _)| n == name) {
         return Err(format!("pack://{name}/ is already one of the game's packages: load the pack by another name"));
     }
@@ -316,7 +316,7 @@ pub fn mount(game_dir: &Path, (name, files, hash): &crate::http::CheckedPack) ->
 /// (a replay, `shot`, `movie`: nothing is fetched) the kept copy of each
 /// pack they name, so the same `pack://` files draw. A pack that was never
 /// kept on this machine says so once.
-pub fn answer_packs(game_dir: &Path, packs: Vec<crate::http::CheckedPack>, input: &Value) {
+pub fn answer_packs(game_dir: &Path, packs: Vec<gay_http::CheckedPack>, input: &Value) {
     for p in &packs {
         if let Err(e) = mount(game_dir, p) {
             eprintln!("http: the pack {}: {e}", p.0);
@@ -343,7 +343,7 @@ mod tests {
         use std::io::Write;
         let mut fs: Vec<(String, Vec<u8>)> = files.iter().map(|(p, b)| (p.to_string(), b.to_vec())).collect();
         fs.push(("plugin.yaml".into(), format!("name: c\nversion: 1.0.0\nkind: {kind}\n").into_bytes()));
-        let idx = crate::yaml_out::to_yaml(&package::index("c", Some("1.0.0"), Some(kind), &fs));
+        let idx = gay_formats::yaml_out::to_yaml(&package::index("c", Some("1.0.0"), Some(kind), &fs));
         let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         z.set_comment(package::GAY_COMMENT).unwrap();
         fs.push((package::INDEX.into(), idx.into_bytes()));
@@ -354,8 +354,8 @@ mod tests {
         z.finish().unwrap().into_inner()
     }
 
-    fn bytes(b: Vec<u8>, hash: Option<&str>) -> crate::http::PackBytes {
-        crate::http::PackBytes { name: "letter".into(), hash: hash.map(str::to_string), status: 200, bytes: b }
+    fn bytes(b: Vec<u8>, hash: Option<&str>) -> gay_http::PackBytes {
+        gay_http::PackBytes { name: "letter".into(), hash: hash.map(str::to_string), status: 200, bytes: b }
     }
 
     #[test]
@@ -400,8 +400,8 @@ mod tests {
         (crate::pkg::gay_archive("farm-1.2.0", &fs, &crate::pkg::index_yaml(&idx), sig.as_deref()).unwrap(), hash)
     }
 
-    fn ask(hash: Option<&str>) -> crate::http::PackAsk {
-        crate::http::PackAsk { name: "farm".into(), hash: hash.map(str::to_string), game: true, progress: Default::default() }
+    fn ask(hash: Option<&str>) -> gay_http::PackAsk {
+        gay_http::PackAsk { name: "farm".into(), hash: hash.map(str::to_string), game: true, progress: Default::default() }
     }
 
     #[test]

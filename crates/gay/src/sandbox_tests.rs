@@ -185,7 +185,7 @@ proptest! {
     fn an_allowed_url_goes_to_an_allowed_host(u in url()) {
         let allow = vec!["api.example.com".to_string(), "*.cdn.example.com".to_string(), "localhost:8080".to_string()];
         let e = json!({"http": "get", "id": "q", "url": u});
-        if let Ok(req) = crate::http::check(&e, &allow) {
+        if let Ok(req) = gay_http::check(&e, &allow) {
             let uri: ureq::http::Uri = req.url.parse().map_err(|e| TestCaseError::fail(format!("{u:?} -> {}: {e}", req.url)))?;
             let auth = uri.authority().map(|a| a.as_str().to_string()).unwrap_or_default();
             prop_assert!(!auth.contains('@'), "{u:?} -> {}", req.url);
@@ -203,7 +203,7 @@ proptest! {
 fn the_url_check_refuses_known_tricks() {
     // Known tricks, fixed: each must land on the side shown.
     let allow = vec!["api.example.com".to_string()];
-    let check = |u: &str| crate::http::check(&json!({"http": "get", "url": u}), &allow).is_ok();
+    let check = |u: &str| gay_http::check(&json!({"http": "get", "url": u}), &allow).is_ok();
     assert!(check("http://api.example.com/x"));
     assert!(check("HTTP://API.Example.COM:443/#@evil.com"));
     assert!(!check("http://api.example.com@evil.com/"));
@@ -220,7 +220,7 @@ fn the_generators_reach_both_sides() {
     let (mut urls_ok, mut paths_ok) = (0, 0);
     for _ in 0..2000 {
         let u = url().new_tree(&mut runner).unwrap().current();
-        urls_ok += crate::http::check(&json!({"http": "get", "url": u}), &allow).is_ok() as usize;
+        urls_ok += gay_http::check(&json!({"http": "get", "url": u}), &allow).is_ok() as usize;
         let p = path().new_tree(&mut runner).unwrap().current();
         paths_ok += parse_path(p.strip_prefix("user://").unwrap_or(&p)).is_ok() as usize;
     }

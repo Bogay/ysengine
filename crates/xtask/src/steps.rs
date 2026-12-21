@@ -27,7 +27,7 @@ pub fn limit(name: &str) -> Duration {
         "fuzz" => 60,
         "web-render" => 30,
         // Per crate, and per app or e2e script for server-apps (its first command builds gay-server).
-        "crate-tests" | "server-apps" | "relay-conformance" => 20,
+        "crate-tests" | "crate-check" | "server-apps" | "relay-conformance" => 20,
         _ => 15,
     };
     let scale: f64 = std::env::var("CHECK_LIMIT_SCALE").ok().and_then(|s| s.parse().ok()).filter(|s: &f64| *s > 0.0).unwrap_or(1.0);
@@ -295,7 +295,7 @@ impl Steps {
 /// lines. Cargo names a failing test as `test NAME ... FAILED`, says where it panicked and
 /// starts a compile error with `error[E`; a test binary that crashed (a signal, a stack
 /// overflow) shows as `process didn't exit successfully`. The game tests, the e2e scripts and
-/// crate-tests start a failure's line with `FAIL `. CI colours cargo's output
+/// crate-tests or crate-check start a failure's line with `FAIL `. CI colours cargo's output
 /// (CARGO_TERM_COLOR), so the lines are matched without their colour codes.
 fn print_failure(log: &Path) {
     let lines: Vec<String> = match File::open(log) {

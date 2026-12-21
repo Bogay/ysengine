@@ -8,8 +8,7 @@
 //! ([`mac`]); other systems answer `allowed: false`.
 
 pub use crate::notify::{App, Cmd, Gone, MAX_WAITING, Note, Notifier, Status};
-#[allow(unused_imports)] // for the backends of some systems only
-use crate::notify::{app_id, fnv, valid_app_id};
+use crate::notify::valid_app_id;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};

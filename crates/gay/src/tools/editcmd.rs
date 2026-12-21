@@ -18,7 +18,9 @@
 
 use gay_core::game::Game;
 use gay_core::save::Saves;
-use crate::{fill_input, gpu, host, host_after, host_before, answer_picks};
+use gay_render::gpu;
+use gay_render::host_input::fill_input;
+use crate::{host, host_after, host_before, answer_picks};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
@@ -212,7 +214,7 @@ pub fn run(mut args: crate::Args, cmds: String, root: PathBuf) -> Result<()> {
     let batch = if cmds == "-" { None } else { Some(parse_commands(&cmds)?) };
     let seed = args.seed.unwrap_or(1);
     args.dir = crate::editor_dir(&args)?;
-    let mut game = Game::open_edit(Box::new(crate::os::Desktop::HEADLESS.with_hooks(crate::runtime_packs::http_hooks())), &crate::editor_fs::EDITOR, &args.dir, &root, seed, Saves::default())?;
+    let mut game = Game::open_edit(Box::new(gay_desktop::os::Desktop::HEADLESS.with_hooks(crate::runtime_packs::http_hooks())), &crate::editor_fs::EDITOR, &args.dir, &root, seed, Saves::default())?;
     // Sources answer here as in the window (the Blender import runs Blender).
     game.sources.mode = gay_core::plugin_sources::Mode::Live;
     if let Some(e) = &game.error {

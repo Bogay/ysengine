@@ -222,3 +222,36 @@ fn movie_mixes_the_sound_in() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// `gay server` hands its arguments and the exit code through to the gay-server program.
+#[cfg(unix)]
+#[test]
+fn server_passes_arguments_and_exit_code_through() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tmp("server");
+    std::fs::create_dir_all(&dir).unwrap();
+    let fake = dir.join("fake-server");
+    std::fs::write(&fake, "#!/bin/sh\nfor a in \"$@\"; do echo \"arg:$a\"; done\nexit 7\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
+        .env("GAY_SERVER", &fake)
+        .args(["server", "dev", "--runtime", "x", "my app"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(7));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "arg:dev\narg:--runtime\narg:x\narg:my app\n");
+    // Nothing found: exit 2 and the message.
+    let none = Command::new(env!("CARGO_BIN_EXE_gay"))
+        .env_remove("GAY_SERVER")
+        .env("PATH", &dir)
+        .args(["server", "--help"])
+        .output()
+        .unwrap();
+    // A gay-server next to the test binary's gay would be found, so only check that case when absent.
+    let beside = Path::new(env!("CARGO_BIN_EXE_gay")).with_file_name("gay-server").exists();
+    if !beside {
+        assert_eq!(none.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&none.stderr).contains("GAY_SERVER"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

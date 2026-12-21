@@ -1,6 +1,5 @@
 //! 3D commands: meshes, billboards, ribbons, 3D textures and particles.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl<'a> Builder<'a> {

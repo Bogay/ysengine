@@ -1,6 +1,5 @@
 //! Running the game: env, init, update and the steps of a tick.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Game {

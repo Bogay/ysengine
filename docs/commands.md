@@ -31,6 +31,7 @@ browser, and what happens when a game fails. The game API itself is in [game-api
 | `gay bench [--only NAME,..] [--update]` | Headless: time every game in `examples/games/` and compare with `perf/baseline-ysc.json`; exits non-zero on a slowdown. `just perf` builds and runs it. See [performance.md](performance.md#regression-check). |
 | `gay bench --rollback [--games DIR] [--input FILE] [--only NAME,..]` | What a [rollback](performance.md#what-rollback-costs-bench---rollback) costs: time every game folder in DIR (default `games`; a single game folder works too), on `--input FILE` or the game's `bench.jsonl`/`demo.jsonl`. No baseline. |
 | `gay sbom <game-dir>\|--engine [--web] [--out FILE]` | A CycloneDX SBOM of a game (its plugins, with purls and hashes, and the engine's parts) or of the engine alone. Bundles carry the game's as `sbom.cdx.json`. See [SBOM](plugins.md#sbom). |
+| `gay server <args..>` | Run the `gay-server` program with exactly these arguments (`gay server dev <app>` is `gay-server dev <app>`), with the same input, output and exit code. It looks for `$GAY_SERVER`, then `gay-server` next to `gay`, then `gay-server` on PATH, and exits 2 with a message when there is none. See [server.md](server.md). |
 | `gay licenses [--self \| --web] [--yaml]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](notices.md#third-party-notices). |
 
 While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.
@@ -136,7 +137,7 @@ linked.
 Open the pages through `serve.py` or another web server, not as `file://`. See
 [web/README.md](../web/README.md) for the studio and how the pages work.
 
-**The sketch** (`web/sketch.html`, `sketch/main.ys`) is the small way in, like pyxel's web
+**The sketch** (`web/sketch.html`, `examples/sketch/main.ys`) is the small way in, like pyxel's web
 editor: one `main.ys` on the left, the game running on the right. **Run** (F5 or ctrl+enter)
 starts it afresh from the code; with **Live** on, a pause in typing loads the change into the
 running game, keeping its state (after an error it starts afresh). Click the game to play it,
@@ -145,14 +146,14 @@ the code to type again. The code is kept in the browser; **Share** puts it in th
 `main.ys` where you choose. **Assets** adds an image (`.png`) or a sound (`.wav`, `.ogg`, `.mp3`)
 you pick to the game's `assets/`, and the game uses it by name (`sprite: hero`,
 `{"sound" "zap"}`); a file of the same name is replaced. In the browser they are kept with the
-code (IndexedDB); on the desktop they go in `sketch/play/assets/`. **Draw** puts a pixel art editor
+code (IndexedDB); on the desktop they go in `examples/sketch/play/assets/`. **Draw** puts a pixel art editor
 where the code was (the [pixel plugin](plugins/pixel.md), as the editor's Pixel art tool): Save writes
 `assets/<name>.png` (the frames side by side, with an `.atlas.json` naming them `<name>-1` ...) and
 `<name>.pixel.yaml` to open again, and the game draws the new picture at once. **Sound** puts a sound
 effect editor there (the [sfx plugin](plugins/sfx.md), as the editor's Sound effects tool): Save writes
 the effects as numbers to the game's `data/sfx.yaml`, and a game with `requires: [sfx, synth]` makes
 them into sounds with `sfx-sounds(env)` in `init` and plays one by name. It is a GAY Engine game itself (it hosts the game with its code in
-memory: [host](prelude/host.md)), so `gay run sketch` runs it on the desktop too, keeping the
+memory: [host](prelude/host.md)), so `gay run examples/sketch` runs it on the desktop too, keeping the
 code in its save slot.
 
 ## When something goes wrong

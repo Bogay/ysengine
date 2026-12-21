@@ -1,6 +1,5 @@
 //! Drawing the 2D batches, and the 2D light shadow map.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Gpu {

@@ -15,7 +15,7 @@
 //! Each cell says its age and how many particles are alive (at quality 1).
 
 use gay_core::game::Game;
-use crate::gpu;
+use gay_render::gpu;
 use gay_core::save::Saves;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};

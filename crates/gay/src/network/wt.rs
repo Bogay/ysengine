@@ -52,7 +52,7 @@
 //! using the WebSocket. One room can mix both kinds of client.
 
 use crate::net::Event;
-use crate::wire::{self, decode, encode};
+use gay_formats::wire::{self, decode, encode};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -67,7 +67,7 @@ use wtransport::{ClientConfig, Connection, Endpoint};
 
 // The datagrams themselves (packing inputs, reading them back) are
 // crates/gay-formats/src/netcode.rs's, which the browser shares.
-pub use crate::netcode::{pack, unpack, DATAGRAM_BYTES, REPEAT};
+pub use gay_formats::netcode::{pack, unpack, DATAGRAM_BYTES, REPEAT};
 
 /// How long opening a session and attaching may take.
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -247,7 +247,7 @@ mod tests {
                 continue;
             }
             for _ in 0..copies {
-                let relayed = pack(&crate::netcode::entries(&decode(&d).unwrap()), Some(0), DATAGRAM_BYTES).unwrap();
+                let relayed = pack(&gay_formats::netcode::entries(&decode(&d).unwrap()), Some(0), DATAGRAM_BYTES).unwrap();
                 for m in unpack(&decode(&relayed).unwrap()) {
                     them.receive(0, m["tick"].as_u64().unwrap(), m["input"].clone());
                 }
@@ -284,7 +284,7 @@ mod tests {
         let entries: Vec<(u64, Value)> = (0..8).rev().map(|t| (t, big(t))).collect();
         let d = pack(&entries, Some(1), 1150).unwrap();
         assert!(d.len() <= 1150);
-        let got = crate::netcode::entries(&decode(&d).unwrap());
+        let got = gay_formats::netcode::entries(&decode(&d).unwrap());
         assert!((2..8).contains(&got.len()), "{} inputs fit", got.len());
         assert_eq!(got[0], (7, big(7)), "the newest input goes first");
         // One that never fits goes over the WebSocket only.
@@ -295,7 +295,7 @@ mod tests {
             "wheel": 0, "wheel-x": 0}, "text": "", "pads": []});
         let entries: Vec<(u64, Value)> = (100..108).rev().map(|t| (t, pong.clone())).collect();
         let d = pack(&entries, Some(15), 1150).unwrap();
-        assert_eq!(crate::netcode::entries(&decode(&d).unwrap()).len(), REPEAT, "{} bytes", d.len());
+        assert_eq!(gay_formats::netcode::entries(&decode(&d).unwrap()).len(), REPEAT, "{} bytes", d.len());
     }
 
     #[test]

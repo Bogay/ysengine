@@ -17,6 +17,7 @@
 //!   gay yarn tag <game-dir> [--check] | strings <game-dir>   (line ids and the string table by hand; src/tools/yarn.rs)
 //!   gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (src/tools/lint.rs)
 //!   gay lsp [--stdio]   (a language server for editors; src/tools/lsp.rs)
+//!   gay server <args..>   (runs the gay-server program; src/tools/server.rs)
 //!   gay licenses [--self | --web] [--yaml]   (src/packages/licenses.rs)
 //!   gay sbom <game-dir>|--engine [--web]     (src/packages/sbom.rs)
 //!   gay host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
@@ -24,33 +25,24 @@
 
 
 mod render;
-pub(crate) use render::sysfont;
-pub(crate) use gay_render::{draw, fonts, gpu, host_input, node};
 mod network;
 pub(crate) use network::{net, wt, rollplay};
 mod packages;
 pub(crate) use packages::{pkg, runtime_packs, registry, web_pkgs, sbom, licenses, bundle};
 mod data;
-pub(crate) use data::{editor_fs, secrets, cache};
-mod desktop;
-pub(crate) use desktop::{windowfx, desk, file_dialogs, clipboard, opener, screen_keyboard, gamepad, notify_os, keys, audio, crash, os};
+pub(crate) use data::{editor_fs, cache};
 mod tools;
 pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, script, yarn};
-pub(crate) use gay_ys_host::frames;
-pub(crate) use gay_formats::{load, load_archive, version, auth, wire, netcode, pack_exports, plugin_manifest, package, yaml_out};
 mod app;
 mod host;
 mod host_answers;
 mod host_pack;
 mod host_saves;
-// The http effect's rules and sending (crates/gay-http).
-pub(crate) use gay_http as http;
 mod launch;
 mod window_link;
 // Remote debugging: a game on another device linked to the editor (#906).
 mod remote;
 mod sandbox_storage;
-use gay_physics as physics;
 #[cfg(test)]
 mod sandbox_tests;
 
@@ -61,9 +53,8 @@ static GLOBAL: gay_ys_host::gay_ys::mem::Counting<mimalloc::MiMalloc> = gay_ys_h
 
 use anyhow::{bail, Context, Result};
 use gay_core::{files, game};
-use audio::Audio;
+use gay_desktop::audio::Audio;
 use gay_core::game::Game;
-pub(crate) use host_input::fill_input;
 use gay_core::input::Input;
 use gay_core::save::Saves;
 use serde_json::{json, Value};
@@ -87,6 +78,10 @@ fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("script") {
         script::run(std::env::args().skip(2).collect());
     }
+    // gay-server's arguments are its own too.
+    if std::env::args().nth(1).as_deref() == Some("server") {
+        tools::server::run(std::env::args_os().skip(2).collect());
+    }
     take_runtime_flag()?;
     // Game code stops past this (a game's config can change it); the tests
     // run many games in one process, so they leave it off.
@@ -98,14 +93,14 @@ fn main() -> Result<()> {
     if matches!(cli_args().nth(1).as_deref(), Some("--version" | "-V" | "version")) {
         let rev = env!("GAY_ENGINE_GIT_REV");
         let rev = if rev.is_empty() { String::new() } else { format!(" ({rev})") };
-        println!("gay-engine {}{rev} (scene/prefab format {}, recording format {})", version::VERSION, version::FILE_FORMAT, version::RECORDING_FORMAT);
+        println!("gay-engine {}{rev} (scene/prefab format {}, recording format {})", gay_formats::version::VERSION, gay_formats::version::FILE_FORMAT, gay_formats::version::RECORDING_FORMAT);
         return Ok(());
     }
     if cli_args().nth(1).as_deref() == Some("bundle") {
         return bundle::run(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("secrets") {
-        return secrets::cli(&cli_args().skip(2).collect::<Vec<_>>());
+        return gay_desktop::secrets::cli(&cli_args().skip(2).collect::<Vec<_>>());
     }
     if cli_args().nth(1).as_deref() == Some("pkg") {
         return pkg::run(cli_args().skip(2));
@@ -141,7 +136,7 @@ fn main() -> Result<()> {
         return sbom::run(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("notify-daemon") {
-        return notify_os::daemon(cli_args().skip(2));
+        return gay_desktop::notify_os::daemon(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("bench") {
         return bench::run(cli_args().skip(2));
@@ -152,7 +147,7 @@ fn main() -> Result<()> {
         let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], sandboxed: false, allow: Default::default(), remote: None };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
-            if let Some(p) = crash::log_error(e) {
+            if let Some(p) = gay_desktop::crash::log_error(e) {
                 eprintln!("crash log: {}", p.display());
             }
         });

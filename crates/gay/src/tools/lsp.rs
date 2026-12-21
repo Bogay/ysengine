@@ -100,7 +100,7 @@ fn prelude_copy(name: &str, text: &str) -> Option<PathBuf> {
 /// The next message: None at the end of input, Some(Err) for a body that is
 /// not JSON.
 pub fn read_message(r: &mut impl BufRead) -> Result<Option<Result<Value, String>>> {
-    Ok(crate::load::load::<crate::load::LspMessage>(r)?.0)
+    Ok(gay_formats::load::load::<gay_formats::load::LspMessage>(r)?.0)
 }
 
 pub fn write_message(w: &mut impl Write, msg: &Value) -> Result<()> {
@@ -184,7 +184,7 @@ impl Server {
                     "documentFormattingProvider": true,
                     "codeActionProvider": {"codeActionKinds": ["quickfix"]},
                 },
-                "serverInfo": {"name": "gay-engine", "version": crate::version::VERSION},
+                "serverInfo": {"name": "gay-engine", "version": gay_formats::version::VERSION},
             }),
             "shutdown" => {
                 self.shut_down = true;

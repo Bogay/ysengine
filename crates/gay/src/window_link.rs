@@ -55,7 +55,7 @@ impl Link {
                 if line.trim().is_empty() {
                     continue;
                 }
-                match crate::load::trusted_json(&line) {
+                match gay_formats::load::trusted_json(&line) {
                     Ok(v) => {
                         if tx.send(v).is_err() {
                             break;
@@ -110,7 +110,7 @@ pub fn reply(v: &Value) {
 
 /// A reply in a line of a launched game's stdout, if it is one.
 pub fn read_reply(line: &str) -> Option<Value> {
-    crate::load::trusted_json(line.strip_prefix(MARK)?).ok()
+    gay_formats::load::trusted_json(line.strip_prefix(MARK)?).ok()
 }
 
 #[cfg(test)]

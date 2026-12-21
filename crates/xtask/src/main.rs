@@ -2,7 +2,7 @@
 //! through the justfile (`just check`). Only the standard library, so it builds in a few
 //! seconds; it runs cargo, node and the other tools as child processes.
 //!
-//!   cargo xtask check [--full] [--base REF]   build, tests, lints; logs in out/check/
+//!   cargo xtask check [--full [--crate-tests]]   build, tests, lints; logs in out/check/
 //!   cargo xtask file-sizes [--update]         no code file over its line limit
 //!   cargo xtask release VERSION [options]     prepare a release commit (never tags or pushes)
 //!   cargo xtask fuzz [TARGET [SECS] | --all [SECS] ...]   cargo-fuzz on every kind of outside input
@@ -26,13 +26,13 @@ use std::process::ExitCode;
 const USAGE: &str = "\
 cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuzz, just mutants)
 
-  check [--full] [--base REF]
+  check [--full [--crate-tests]]
       Check the repo before a push or a merge: build, run the tests, and print one
       summary line per step; exits 1 if any step failed. Without --full: the build,
-      Rust tests, gay-server apps, web unit tests, and the game tests of what changed
-      since REF (origin/main). --full adds every game's and the editor's tests, Rust
-      tests with debug assertions on (the `checked` profile), each crate on its own,
-      clippy, the parse guard, 30 s of fuzzing per input kind (FUZZ_SECS), Kani, Miri,
+      Rust tests (every game's, the editor's and the sketch's tests among them),
+      gay-server apps and web unit tests. --full runs the Rust tests with debug
+      assertions on (the `checked` profile) and adds each crate's tests built on its
+      own (with --crate-tests also run again, as releases do), clippy, the parse guard, 30 s of fuzzing per input kind (FUZZ_SECS), Kani, Miri,
       the keychain, the browser e2e tests and a short desktop + browser physics
       match. Steps and tests that need something missing (node, Playwright, wrangler,
       nightly, a GPU adapter, web/engine/pkg) are reported as `skip`, not as a failure;

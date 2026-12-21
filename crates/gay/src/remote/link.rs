@@ -90,7 +90,7 @@ impl Remote {
                 continue;
             };
             self.linked = true;
-            match crate::load::load::<crate::load::RemoteMessage>(&text) {
+            match gay_formats::load::load::<gay_formats::load::RemoteMessage>(&text) {
                 Ok(m) => out.push(Value::Object(m.0)),
                 Err(e) => self.reply(json!({"problem": format!("bad request: {e}")})),
             }
@@ -149,7 +149,7 @@ impl Remote {
 
 /// A plugin's manifest (`plugins/<name>/plugin.yaml`), which sent files never replace.
 pub(crate) fn runs_a_program(path: &str) -> bool {
-    path.strip_prefix("plugins/").and_then(|p| p.strip_suffix(crate::plugin_manifest::FILE)).is_some_and(|name| name.ends_with('/'))
+    path.strip_prefix("plugins/").and_then(|p| p.strip_suffix(gay_formats::plugin_manifest::FILE)).is_some_and(|name| name.ends_with('/'))
 }
 
 /// One dial: a TCP connection that gives up after `AGAIN` (a firewall that

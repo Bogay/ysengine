@@ -26,10 +26,7 @@ pub mod sysfont;
 pub mod windowfx;
 
 // The core's modules and the engine's other crates, by the names these files use.
-#[allow(unused_imports)]
 use gay_core::{dialogs, files, fs_check, game, input, notify, packs, platform, save, window_looks};
-#[allow(unused_imports)]
 use gay_formats::{audio_rules, load, load_media, plugin_manifest};
 use gay_http as http;
-#[allow(unused_imports)]
 use gay_render::{fonts, gpu};

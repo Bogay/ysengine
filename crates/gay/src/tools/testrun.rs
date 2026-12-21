@@ -35,8 +35,8 @@ fn test_picks(a: &[gay_ys_host::gay_ys::value::Value]) -> gay_ys_host::gay_ys::e
         other => vec![other],
     };
     let items: &[Value] = view.as_array().map_or(&[], |v| v);
-    let mut meshes = crate::draw::MeshFiles::of_dir(&dir);
-    let answer = crate::draw::pick_view_with(&mut meshes, items.iter(), 1.0, logical, &picks, &crate::draw::Hosted::new());
+    let mut meshes = gay_render::draw::MeshFiles::of_dir(&dir);
+    let answer = gay_render::draw::pick_view_with(&mut meshes, items.iter(), 1.0, logical, &picks, &gay_render::draw::Hosted::new());
     Ok(from_json(&answer))
 }
 
@@ -258,13 +258,15 @@ pub fn run(dir: &Path, filter: Option<&str>) -> Result<bool> {
 mod tests {
     use super::*;
 
-    /// Every game's tests and the editor's pass (each test file gets its
-    /// own runtime instance).
+    /// Every game's tests, the editor's and the sketch's pass (each test
+    /// file gets its own runtime instance). The only run of them in
+    /// `cargo xtask check`.
     #[test]
     fn all_game_tests_pass() {
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         let mut dirs: Vec<_> = std::fs::read_dir(root.join("examples/games")).unwrap().map(|e| e.unwrap().path()).collect();
         dirs.push(root.join("editor"));
+        dirs.push(root.join("examples/sketch"));
         dirs.sort();
         let files: Vec<(PathBuf, PathBuf)> = dirs
             .iter()

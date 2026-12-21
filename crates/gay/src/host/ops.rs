@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 /// Answer `req` (its `op` is `op`) into `extra` when it is one of these
 /// requests; false for any other op. `frames` is the game's per-update times,
 /// which a profile take carries.
-pub(crate) fn side_op(g: &mut Game, frames: &mut crate::frames::FrameHistory, op: &str, req: &Value, extra: &mut Map<String, Value>) -> bool {
+pub(crate) fn side_op(g: &mut Game, frames: &mut gay_ys_host::frames::FrameHistory, op: &str, req: &Value, extra: &mut Map<String, Value>) -> bool {
     match op {
         "state" => {
             let st = match req.get("paths") {

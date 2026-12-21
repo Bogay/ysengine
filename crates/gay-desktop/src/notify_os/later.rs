@@ -238,7 +238,7 @@ pub struct Store {
 }
 
 impl Store {
-    /// The store for the game named `app_id` (a checked [`super::app_id`],
+    /// The store for the game named `app_id` (a checked [`crate::notify::app_id`],
     /// so a safe file name), or None where there is no place for it.
     pub fn for_app(app_id: &str) -> Option<Store> {
         if !super::valid_app_id(app_id) {

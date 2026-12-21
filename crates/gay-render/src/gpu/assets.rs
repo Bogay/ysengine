@@ -1,6 +1,5 @@
 //! Assets on the GPU: textures, meshes, shaders, particles and fonts, and reloading them.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Gpu {

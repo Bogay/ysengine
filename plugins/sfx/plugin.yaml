@@ -1,5 +1,5 @@
 # A built-in plugin (docs/plugins/sfx.md): a sound effect editor as a ui
-# widget over the synth native plugin, shared by the sketch (sketch/) and
+# widget over the synth native plugin, shared by the sketch (examples/sketch/) and
 # the editor's Sound tool (editor/plugins/sfx-tool/), and sfx-sounds, which
 # makes a game's data/sfx.yaml into sounds. `requires: [sfx]` loads it.
 name: sfx

@@ -9,9 +9,6 @@
 # Add an ID only with the reason CI can't have the prerequisite; prefer providing it in
 # scripts/ci-setup.sh.
 
-# `cargo xtask check` steps (step:NAME).
-step:game-tests       quick runs test only the games a change touches; none may have changed
-
 # Limits of the test machinery.
 # wrangler dev keeps a closed client's request open, so live-board can't see a leave on
 # the Worker (crates/gay-server/workers/e2e.mjs checks leaving there another way).

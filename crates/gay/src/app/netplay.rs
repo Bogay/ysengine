@@ -1,6 +1,5 @@
 //! Online play: the connection, lockstep and rollback sync, desync reports.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// An online game in progress (`run --net`).
@@ -281,7 +280,7 @@ impl NetPlay {
 
     /// Back in our seat over the new connection: send again the inputs the
     /// relay never got.
-    pub(crate) fn reconnected(&mut self, welcome: &wire::Welcome) {
+    pub(crate) fn reconnected(&mut self, welcome: &gay_formats::wire::Welcome) {
         let resume = welcome.resume.unwrap_or(0);
         if let Some((since, _)) = self.reconnect.take() {
             println!("[net] back in the room after {:.1} s", since.elapsed().as_secs_f64());

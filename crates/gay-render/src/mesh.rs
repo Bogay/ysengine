@@ -68,7 +68,6 @@ pub const MAX_MESH_IMAGES: usize = 15;
 
 impl MeshData {
     /// Axis-aligned bounds (min, max); zeros for an empty mesh.
-    #[allow(dead_code)]
     pub fn bounds(&self) -> ([f32; 3], [f32; 3]) {
         if self.verts.is_empty() {
             return ([0.0; 3], [0.0; 3]);
@@ -556,7 +555,7 @@ pub fn nearest_points(lights: &[PointLight], eye: [f32; 3]) -> Vec<PointLight> {
 // ---------------------------------------------------------------- built-in shapes
 
 /// Names that are built in rather than loaded from `assets/`.
-#[allow(dead_code)]
+#[cfg(test)]
 pub const BUILTIN: [&str; 4] = ["cube", "sphere", "plane", "cylinder"];
 
 /// A unit-sized built-in shape centred on the origin, in white.
@@ -679,7 +678,6 @@ fn dir_of(file: &str) -> &str {
 
 /// Load `file` (.obj, .gltf or .glb), reading it and any files it refers
 /// to (.mtl, .bin) through `read`.
-#[allow(dead_code)] // the fuzz cases and tests
 pub fn load(file: &str, read: Read) -> Result<MeshData, LoadError> {
     load_rigged(file, read).map(|(m, _)| m)
 }
@@ -1191,7 +1189,6 @@ fn image_bytes(g: &Gltf, i: usize, dir: &str, read: Read) -> Result<Vec<u8>, Loa
 /// The materials' base colour textures come along as `MeshData::texture`
 /// (a draw that names its own `texture` draws that instead); their other
 /// textures (normal, metal, emissive) are ignored.
-#[allow(dead_code)] // the fuzz cases and tests
 pub fn parse_gltf(bytes: &[u8], dir: &str, read: Read) -> Result<MeshData, LoadError> {
     parse_gltf_rigged(bytes, dir, read).map(|(m, _)| m)
 }

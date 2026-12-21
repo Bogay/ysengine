@@ -35,7 +35,7 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
   can when the editor asks with `to-host` (open another game, copies, zips, the file
   picker), answering in `input.from-host` (`Game.onToHost`, `Game.toPage`). See
   [the editor's docs](../docs/editor.md#in-a-browser).
-- **The sketch** (`sketch.html`, `web/sketch.js`): `sketch/main.ys`, a YS app that edits one
+- **The sketch** (`sketch.html`, `web/sketch.js`): `examples/sketch/main.ys`, a YS app that edits one
   `main.ys` beside the running game. The page only starts it, passes the code from a
   `#code=` link (deflate-raw, base64url) as `env.sketch.code`, and on its Share ask
   (`to-host {"sketch" "share"}`) writes the address and copies the link. Its files (assets the

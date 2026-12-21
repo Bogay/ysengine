@@ -1,6 +1,5 @@
 //! The command line: arguments, usage and runtime flags.
 
-#[allow(unused_imports)]
 use super::*;
 use gay_core::{game, platform, profiler, sandbox, ys};
 
@@ -73,7 +72,7 @@ pub(crate) struct Args {
 }
 
 /// `gay --help` prints it; a command line that does not parse fails with it.
-pub(crate) const USAGE: &str = "usage:\n  gay --help | --version\n  gay run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--remote ws://PC:PORT/?token=T] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL] [--sandboxed [--allow all|net|notify|open|secrets|http-local|http=HOST,..]]\n  gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay token keygen|new|check ...\n  gay replay <game-dir> <FILE>\n  gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay test <game-dir> [NAME] [--locale CODE]\n  gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]\n  gay bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay secrets [list] | forget <game-dir|id>\n  gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay fmt <game-dir|file.ys>... [--check]\n  gay yarn tag <game-dir> [--check] | strings <game-dir>\n  gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay lsp [--stdio]\n  gay licenses [--self | --web] [--yaml]\n  gay sbom <game-dir>|--engine [--web] [--out FILE]\n  gay script FILE.ys [ARGS..]\n  gay dump <game-dir> [--seed N]";
+pub(crate) const USAGE: &str = "usage:\n  gay --help | --version\n  gay run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--remote ws://PC:PORT/?token=T] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL] [--sandboxed [--allow all|net|notify|open|secrets|http-local|http=HOST,..]]\n  gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-]\n  gay token keygen|new|check ...\n  gay replay <game-dir> <FILE>\n  gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay test <game-dir> [NAME] [--locale CODE]\n  gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]\n  gay bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay secrets [list] | forget <game-dir|id>\n  gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay fmt <game-dir|file.ys>... [--check]\n  gay yarn tag <game-dir> [--check] | strings <game-dir>\n  gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay lsp [--stdio]\n  gay server <args..>  run a server app (the gay-server program; docs/server.md)\n  gay licenses [--self | --web] [--yaml]\n  gay sbom <game-dir>|--engine [--web] [--out FILE]\n  gay script FILE.ys [ARGS..]\n  gay dump <game-dir> [--seed N]";
 
 pub(crate) fn parse_args() -> Result<Args> {
     parse_args_from(cli_args().skip(1))
@@ -141,12 +140,12 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Ar
             "--remote" => a.remote = Some(val()?),
             "--name" => {
                 a.meta.insert("name".into(), json!(val()?));
-                crate::wire::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--name: {e}"))?;
+                gay_formats::wire::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--name: {e}"))?;
             }
             "--meta" => {
-                let m = load::load::<load::Json>(val()?.as_bytes()).map_err(|e| anyhow::anyhow!("--meta wants a JSON map: {e}"))?.0;
-                a.meta.extend(crate::wire::check_meta(Some(&m)).map_err(|e| anyhow::anyhow!("--meta: {e}"))?);
-                crate::wire::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--meta: {e}"))?;
+                let m = gay_formats::load::load::<gay_formats::load::Json>(val()?.as_bytes()).map_err(|e| anyhow::anyhow!("--meta wants a JSON map: {e}"))?.0;
+                a.meta.extend(gay_formats::wire::check_meta(Some(&m)).map_err(|e| anyhow::anyhow!("--meta: {e}"))?);
+                gay_formats::wire::check_meta(Some(&Value::Object(a.meta.clone()))).map_err(|e| anyhow::anyhow!("--meta: {e}"))?;
             }
             "--editor" => a.editor = Some(val()?.into()),
             "--cmd" if a.cmd == "edit" => a.cmds = Some(val()?),
@@ -181,7 +180,7 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Ar
                 a.strip.origin = Some((x.trim().parse()?, y.trim().parse()?));
             }
             "--with" if a.cmd == "vfx-strip" => {
-                let v = crate::load::load::<crate::load::Json>(val()?.as_bytes()).context("--with needs a JSON map of params")?.0;
+                let v = gay_formats::load::load::<gay_formats::load::Json>(val()?.as_bytes()).context("--with needs a JSON map of params")?.0;
                 a.strip.with = Some(v.as_object().cloned().context("--with needs a JSON map of params")?);
             }
             other if a.cmd == "vfx-strip" && a.filter.is_none() => a.filter = Some(other.into()),
@@ -215,8 +214,8 @@ pub(crate) fn dump(args: Args) -> Result<()> {
     let (texts, packages) = game::game_texts(&platform::Native, &args.dir)?;
     let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str()), &packages).map_err(anyhow::Error::msg)?.line;
     let (body, _) = game::join_sources(1 + pre.lines().count() as i64, &texts);
-    let (mut fonts, _) = fonts::metrics_of(game::game_fonts(&platform::Native, &args.dir), |p| std::fs::read(p));
-    fonts::add_fallbacks(&mut fonts, &game.config.font_fallbacks);
+    let (mut fonts, _) = gay_render::fonts::metrics_of(game::game_fonts(&platform::Native, &args.dir), |p| std::fs::read(p));
+    gay_render::fonts::add_fallbacks(&mut fonts, &game.config.font_fallbacks);
     println!(
         "{}",
         json!({

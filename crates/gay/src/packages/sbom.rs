@@ -14,8 +14,8 @@
 //! The same files give the same SBOM: there is no timestamp, and the serial
 //! number comes from the content.
 
-use crate::package;
-use crate::plugin_manifest as pm;
+use gay_formats::package;
+use gay_formats::plugin_manifest as pm;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Map, Value};
 use std::path::Path;
@@ -235,7 +235,7 @@ fn hex_of(hash: &str) -> String {
 /// its components (notices.yaml: this binary's, or with `web` the browser
 /// module's), or those of `notices` (a notices.yaml text) when given.
 fn engine_component(web: bool, notices: Option<&str>) -> Value {
-    let notices = crate::load::load::<crate::load::Yaml>(notices.unwrap_or(gay_core::fs_check::NOTICES_BASE)).map(|y| y.0).unwrap_or(Value::Null);
+    let notices = gay_formats::load::load::<gay_formats::load::Yaml>(notices.unwrap_or(gay_core::fs_check::NOTICES_BASE)).map(|y| y.0).unwrap_or(Value::Null);
     let section = &notices[if web { "web" } else { "native" }];
     let mut parts: Vec<Value> = Vec::new();
     for c in section["crates"].as_array().into_iter().flatten() {
@@ -271,9 +271,9 @@ fn engine_component(web: bool, notices: Option<&str>) -> Value {
         "type": "framework",
         "bom-ref": ENGINE_REF,
         "name": "GAY Engine",
-        "version": crate::version::VERSION,
+        "version": gay_formats::version::VERSION,
         "licenses": [{"license": {"id": "MIT"}}],
-        "purl": package::purl_text("github", &["bogay".into()], "ysengine", Some(&format!("v{}", crate::version::VERSION)), &[], ""),
+        "purl": package::purl_text("github", &["bogay".into()], "ysengine", Some(&format!("v{}", gay_formats::version::VERSION)), &[], ""),
         "externalReferences": [{"type": "vcs", "url": "https://github.com/Bogay/ysengine"}],
         "properties": props,
         "components": parts,
@@ -288,7 +288,7 @@ fn finish(main: Value, components: Vec<Value>, deps: Vec<Value>) -> Value {
         "specVersion": SPEC_VERSION,
         "version": 1,
         "metadata": {
-            "tools": {"components": [{"type": "application", "name": "gay-engine", "version": crate::version::VERSION}]},
+            "tools": {"components": [{"type": "application", "name": "gay-engine", "version": gay_formats::version::VERSION}]},
             "component": main,
         },
         "components": components,
@@ -310,7 +310,7 @@ mod tests {
     fn the_engine_sbom_lists_its_crates() {
         let b = engine_sbom(false);
         assert_eq!((b["bomFormat"].as_str(), b["specVersion"].as_str()), (Some("CycloneDX"), Some(SPEC_VERSION)));
-        assert_eq!(b["metadata"]["component"]["version"], crate::version::VERSION);
+        assert_eq!(b["metadata"]["component"]["version"], gay_formats::version::VERSION);
         let crates = b["components"].as_array().unwrap();
         assert!(crates.len() > 100, "{}", crates.len());
         let winit = crates.iter().find(|c| c["name"] == "winit").unwrap();

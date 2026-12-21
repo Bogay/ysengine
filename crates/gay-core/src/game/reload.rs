@@ -1,6 +1,5 @@
 //! Scene files and hot reload (incremental on ysc), and restarting the runtime.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Game {

@@ -43,8 +43,8 @@
 //! A recall or a hot reload of main.ys ends the take (it could not be
 //! replayed from the start); the next restart begins a new one.
 
-use crate::draw::{self, HostedView, Placement};
-use crate::host_input::{gather, has_edge, routed, without_edges};
+use gay_render::draw::{self, HostedView, Placement};
+use gay_render::host_input::{gather, has_edge, routed, without_edges};
 use gay_core::game::Game;
 use gay_core::platform::Overlay;
 use gay_core::save::Saves;
@@ -97,7 +97,7 @@ pub fn serve_child(mut args: impl Iterator<Item = String>) -> Result<()> {
             continue;
         }
         // The editor's requests: GAY Engine itself on the other end.
-        let req: Value = match crate::load::trusted_json(&line) {
+        let req: Value = match gay_formats::load::trusted_json(&line) {
             Ok(v) => v,
             Err(e) => {
                 writeln!(out, "{}", json!({"error": format!("bad request: {e}")}))?;
@@ -158,9 +158,9 @@ struct Child_ {
     game: Option<Game>,
     /// Why there is no game (main.ys missing, a load error).
     failed: Option<String>,
-    audio: crate::audio::Audio,
+    audio: gay_desktop::audio::Audio,
     /// Kept states: name -> (id in YS, tick, physics).
-    kept: BTreeMap<String, (u64, u64, crate::physics::Physics)>,
+    kept: BTreeMap<String, (u64, u64, gay_physics::Physics)>,
     /// Time-travel timeline: (tick, kept_id) in chronological order.
     timeline: VecDeque<(u64, u64)>,
     /// When scrubbed back, the kept_id currently restored; future entries are
@@ -169,9 +169,9 @@ struct Child_ {
     next_keep: u64,
     last_reload_check: std::time::Instant,
     /// Each update's times since the profiler was turned on (crates/gay-ys-host/src/frames.rs).
-    frames: crate::frames::FrameHistory,
+    frames: gay_ys_host::frames::FrameHistory,
     /// The in-memory files an open or restart gave, laid over the folder.
-    files: Overlay<crate::os::Desktop>,
+    files: Overlay<gay_desktop::os::Desktop>,
     /// How long one update may run (ms), as the open effect said.
     time_limit: f64,
     /// The files in memory, as the last open or restart gave them.
@@ -209,8 +209,8 @@ fn time_limit_of(e: &Value) -> Option<f64> {
 
 impl Child_ {
     fn new(dir: PathBuf, seed: u64, mute: bool) -> Child_ {
-        let audio = if mute { crate::audio::Audio::silent() } else { crate::audio::Audio::open(dir.join("assets")) };
-        let files = Overlay::new(crate::os::Desktop::PLAYER.with_hooks(crate::runtime_packs::http_hooks()), &dir);
+        let audio = if mute { gay_desktop::audio::Audio::silent() } else { gay_desktop::audio::Audio::open(dir.join("assets")) };
+        let files = Overlay::new(gay_desktop::os::Desktop::PLAYER.with_hooks(crate::runtime_packs::http_hooks()), &dir);
         Child_ {
             files,
             time_limit: TIME_LIMIT_MS,
@@ -428,7 +428,7 @@ impl Child_ {
                     }
                     // A tick-rate effect may change the rate between updates.
                     let dt = if g.config.tick_rate == 0 { 0.0 } else { 1.0 / g.config.tick_rate as f64 };
-                    crate::fill_input(&mut input, dt, g.tick);
+                    gay_render::host_input::fill_input(&mut input, dt, g.tick);
                     if let Some(t) = &mut self.take {
                         if t.len() < MAX_TAKE {
                             t.push(input.clone());
@@ -973,8 +973,8 @@ impl Host {
                     self.news |= op != "update";
                     // A remote game is on another machine: outside input.
                     let parsed = match self.remote {
-                        Some(_) => crate::load::load::<crate::load::RemoteMessage>(&line).map(|m| Value::Object(m.0)).map_err(|e| e.to_string()),
-                        None => crate::load::trusted_json(&line).map_err(|e| e.to_string()),
+                        Some(_) => gay_formats::load::load::<gay_formats::load::RemoteMessage>(&line).map(|m| Value::Object(m.0)).map_err(|e| e.to_string()),
+                        None => gay_formats::load::trusted_json(&line).map_err(|e| e.to_string()),
                     };
                     match parsed {
                         Ok(v) => {
@@ -1598,7 +1598,7 @@ impl Hosts {
     }
 
     /// Hand the renderer the hosted games' views and asset folders.
-    pub fn sync(&mut self, gpu: &mut crate::gpu::Gpu) {
+    pub fn sync(&mut self, gpu: &mut gay_render::gpu::Gpu) {
         self.poll();
         self.gpu_ms = if gpu.gpu_timing() { gpu.gpu_ms().map(Some) } else { Some(None) };
         for h in self.games.values_mut() {

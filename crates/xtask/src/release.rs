@@ -164,9 +164,9 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     }
 
     // --- 1. checks
-    say("1/4 checks: scripts/build-web.sh, cargo xtask check --full");
+    say("1/4 checks: scripts/build-web.sh, cargo xtask check --full --crate-tests");
     if o.dry {
-        println!("would run scripts/build-web.sh and cargo xtask check --full");
+        println!("would run scripts/build-web.sh and cargo xtask check --full --crate-tests");
     } else if !o.checks {
         println!("skipped (--skip-checks)");
     } else {
@@ -175,7 +175,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         if !timed("build-web", || run_cmd(cmd(&["scripts/build-web.sh"]).env_remove("CARGO_TARGET_DIR"))) {
             return fail("scripts/build-web.sh failed; nothing was changed");
         }
-        if !timed("check", || crate::check::run(&["--full".to_string()]).unwrap_or(false)) {
+        if !timed("check", || crate::check::run(&["--full".to_string(), "--crate-tests".to_string()]).unwrap_or(false)) {
             return fail("checks failed (logs in out/check/); nothing was changed");
         }
     }

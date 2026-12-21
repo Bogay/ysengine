@@ -1,6 +1,5 @@
 //! Input recordings: writing them while playing and reading them for replays.
 
-#[allow(unused_imports)]
 use super::*;
 use gay_core::{game, platform};
 
@@ -46,7 +45,7 @@ impl Recording {
     /// differently.
     pub fn check_packs(&self, game: &Game) {
         if let Some(rec) = &self.packs
-            && *rec != package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0) {
+            && *rec != gay_formats::package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0) {
             eprintln!("warning: the game's packages (plugins.lock) changed since this was recorded, so the replay may differ");
         }
     }
@@ -64,8 +63,8 @@ impl Recording {
 
 pub(crate) fn read_recording(path: &Path) -> Result<Recording> {
     let text = std::fs::read_to_string(path).with_context(|| format!("opening {}", path.display()))?;
-    let load::Recording { head, inputs } = load::load::<load::Recording>(&text).with_context(|| format!("reading {}", path.display()))?;
-    version::check_format(&path.display().to_string(), &head, version::RECORDING_FORMAT)?;
+    let gay_formats::load::Recording { head, inputs } = gay_formats::load::load::<gay_formats::load::Recording>(&text).with_context(|| format!("reading {}", path.display()))?;
+    gay_formats::version::check_format(&path.display().to_string(), &head, gay_formats::version::RECORDING_FORMAT)?;
     let seed = head.get("seed").and_then(Value::as_u64).context("recording header needs a seed")?;
     let saves = Saves::memory(head.get("saves").and_then(Value::as_object).cloned().unwrap_or_default());
     let inputs = VecDeque::from(inputs);

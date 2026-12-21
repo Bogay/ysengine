@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
-          fetch-depth: 0  # xtask check compares with origin/main; xtask release looks for tags
+          fetch-depth: 0  # xtask release looks for tags
           # The write token is handed to the push step only, not left in .git/config
           # while xtask check and the npm packages it installs run.
           persist-credentials: false

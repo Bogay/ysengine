@@ -87,8 +87,7 @@ mod shapes;
 mod sprites;
 mod textures;
 mod three;
-#[allow(unused_imports)]
-pub use self::{alpha::*, builder::*, commands::*, geom::*, pick::*, shapes::*, sprites::*, textures::*, three::*};
+pub use self::{alpha::*, geom::*, pick::*, sprites::*, textures::*};
 
 /// How the logical canvas fills the window (`scale` in config).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

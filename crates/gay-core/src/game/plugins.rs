@@ -1,6 +1,5 @@
 //! Which plugins and packages a game loads, in what order, and its files.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The names the prelude defines (worked out once, when a game has plugins).

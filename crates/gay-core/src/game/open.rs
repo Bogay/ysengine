@@ -1,6 +1,5 @@
 //! Opening a game: config, sources, plugins, shaders, particles, languages, fonts.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Game {

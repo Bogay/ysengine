@@ -169,7 +169,7 @@ fn run_game(dir: &Path, o: &Opts, floor: &mut Vec<f64>) -> Result<(f64, f64)> {
     let mut ticks = Vec::with_capacity(o.ticks as usize);
     for i in 0..o.warmup + o.ticks {
         let el = if let Some(mut input) = inputs.pop_front() {
-            crate::fill_input(&mut input, dt, game.tick);
+            gay_render::host_input::fill_input(&mut input, dt, game.tick);
             let t = Instant::now();
             game.update(&input);
             ms_since(t)
@@ -207,7 +207,7 @@ fn run_boundary(n: usize, with_view: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     eval(&format!("!ys-0\n=>: engine-set-state(ys::v0::json/load({quoted}))\n"))?;
     floor_samples(&|s| ys.eval(s), 10, floor)?;
     let mut input = json!({});
-    crate::fill_input(&mut input, 1.0 / 60.0, 0);
+    gay_render::host_input::fill_input(&mut input, 1.0 / 60.0, 0);
     let mut ticks = Vec::new();
     // As Game::update calls it: on ysc with the input as a ysc value, and
     // the view kept as one (the renderer reads it in place, crates/gay-core/src/view.rs).
@@ -257,7 +257,7 @@ fn run_tree(o: &Opts, floor: &mut Vec<f64>) -> Result<f64> {
 ")?;
     floor_samples(&|s| ys.eval(s), 10, floor)?;
     let mut input = json!({});
-    crate::fill_input(&mut input, 1.0 / 60.0, 0);
+    gay_render::host_input::fill_input(&mut input, 1.0 / 60.0, 0);
     let ysc_input = gay_ys_host::gay_ys::value::from_json(&input);
     let mut ticks = Vec::new();
     for i in 0..o.warmup + o.ticks.min(60) {
@@ -319,7 +319,7 @@ fn particle_probe(rate: f64, sprites: bool) -> gay_particles::Library {
 
 fn run_particles(rate: f64, sprites: bool, o: &Opts, floor: &mut Vec<f64>) -> Result<ParticleTimes> {
     struct Probe(gay_particles::Library);
-    impl crate::draw::Textures for Probe {
+    impl gay_render::draw::Textures for Probe {
         fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
             Some((2, 16.0, 16.0))
         }
@@ -337,7 +337,7 @@ fn run_particles(rate: f64, sprites: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
     for i in 0..warmup + ticks {
         let cmd = json!({"particles": "probe", "t": 5.0 + i as f64 / 60.0, "seed": 1, "x": 200, "y": 200});
         let t = Instant::now();
-        let mut b = crate::draw::Builder::new(&mut probe);
+        let mut b = gay_render::draw::Builder::new(&mut probe);
         b.command(&cmd).map_err(anyhow::Error::msg)?;
         std::hint::black_box(&b.batches);
         drop(b);
@@ -352,7 +352,7 @@ fn run_particles(rate: f64, sprites: bool, o: &Opts, floor: &mut Vec<f64>) -> Re
         let cmds = std::hint::black_box(gay_particles::commands(&sys, &ps));
         let commands = ms_since(t);
         let t = Instant::now();
-        let mut b = crate::draw::Builder::new(&mut probe);
+        let mut b = gay_render::draw::Builder::new(&mut probe);
         for c in &cmds {
             b.command(c).map_err(anyhow::Error::msg)?;
         }
@@ -536,7 +536,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         bail!("--input needs --rollback\n{USAGE}");
     }
     let base: Value = match std::fs::read_to_string(&o.baseline) {
-        Ok(s) => crate::load::trusted_json(&s).with_context(|| format!("parsing {}", o.baseline.display()))?,
+        Ok(s) => gay_formats::load::trusted_json(&s).with_context(|| format!("parsing {}", o.baseline.display()))?,
         Err(_) if o.update => json!({}),
         Err(e) => bail!("reading {}: {e} (run with --update to create it)", o.baseline.display()),
     };
@@ -743,7 +743,7 @@ fn rollback_game(dir: &Path, o: &Opts) -> Result<RollbackCost> {
     let inputs: Vec<Value> = inputs.into_iter().collect();
     let input_at = |i: usize, tick: u64| {
         let mut input = inputs.get(i).cloned().unwrap_or_else(|| gay_core::input::Input::default().to_json(dt, tick));
-        crate::fill_input(&mut input, dt, tick);
+        gay_render::host_input::fill_input(&mut input, dt, tick);
         input
     };
     let fail = |game: &Game| game.error.as_ref().map(|e| anyhow::anyhow!("tick {}: {e}", game.tick));

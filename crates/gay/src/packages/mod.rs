@@ -1,7 +1,8 @@
-//! Packages and plugins: archives, manifests, sources, the registry and bundles.
+//! Packages and plugins: the package command, the registry, runtime packs, bundles, SBOM and licences.
 //!
-//! The crate root re-exports the modules defined here or in other crates (not gay_core's, which are named
-//! `gay_core::<module>`), so the rest of the engine names them `crate::<module>`.
+//! The crate root re-exports the modules defined here, so the rest of the engine names them
+//! `crate::<module>`. Archives, manifests and
+//! sources are in gay_core and gay_formats.
 
 pub(crate) mod pkg;
 pub(crate) mod runtime_packs;

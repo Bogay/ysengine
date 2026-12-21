@@ -1,6 +1,5 @@
 //! Picking, viewports and hosted views, and answering mesh and particle questions.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The ids under `p`, topmost first, each once.
@@ -41,7 +40,6 @@ pub fn answer_picks(shapes: &[IdShape], picks: &[Value]) -> Value {
 /// `picks` against it (see `answer_picks`). `scale` is the renderer's
 /// physical pixels per logical pixel (TTF glyphs are cached per size).
 /// A view with `viewport` commands uses `pick_view_with`.
-#[allow(dead_code)] // the engine itself always goes through pick_view_with
 pub fn pick_view<'v, N: Node<'v>>(
     textures: &mut dyn Textures,
     view: impl IntoIterator<Item = N> + Clone,

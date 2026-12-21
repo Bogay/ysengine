@@ -1,6 +1,5 @@
 //! Creating the renderer: the device, its pipelines, buffers and built-in textures (`Gpu::new`).
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Gpu {

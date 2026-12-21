@@ -3,7 +3,7 @@
 # GAY Engine sketch: write a small game in one main.ys, with the game running
 # beside it, like pyxel's web editor. A page of its own in the browser
 # (web/sketch.html, the code can travel in the link) and a game on the
-# desktop (gay run sketch).
+# desktop (gay run examples/sketch).
 #
 # The game is hosted (docs/prelude/host.md): host-open with its main.ys in
 # memory ("files"), so nothing is written anywhere. Run (F5 or ctrl+enter)

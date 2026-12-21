@@ -1,7 +1,6 @@
 //! The window app's ticks: input, local and fast ticks, lobby and restarts, redraws.
 
-#[allow(unused_imports)]
-use crate::windowfx::WindowLooks;
+use gay_desktop::windowfx::WindowLooks;
 use super::*;
 use gay_core::{game, memprof, platform, sandbox};
 
@@ -21,7 +20,7 @@ impl App {
         let w = self.win.as_ref()?;
         let logical = self.logical();
         let size = (w.surface_config.width, w.surface_config.height);
-        let [vx, vy, vw, vh] = gpu::viewport(size, logical, self.game.config.scale);
+        let [vx, vy, vw, vh] = gay_render::gpu::viewport(size, logical, self.game.config.scale);
         Some(((p.x as f32 - vx) / vw * logical.0 as f32, (p.y as f32 - vy) / vh * logical.1 as f32))
     }
 
@@ -29,12 +28,12 @@ impl App {
     /// with its candidate window by the caret (canvas pixels to the window's).
     pub(crate) fn apply_ime(&mut self, v: &Value) {
         let Some(w) = &self.win else { return };
-        match windowfx::parse_ime(v) {
+        match gay_desktop::windowfx::parse_ime(v) {
             Ok(None) => w.window.set_ime_allowed(false),
             Ok(Some([x, y, cw, ch])) => {
                 let logical = self.logical();
                 let size = (w.surface_config.width, w.surface_config.height);
-                let [vx, vy, vw, vh] = gpu::viewport(size, logical, self.game.config.scale);
+                let [vx, vy, vw, vh] = gay_render::gpu::viewport(size, logical, self.game.config.scale);
                 let (kx, ky) = (f64::from(vw) / logical.0 as f64, f64::from(vh) / logical.1 as f64);
                 w.window.set_ime_allowed(true);
                 w.window.set_ime_cursor_area(
@@ -53,7 +52,7 @@ impl App {
         let cfg = &self.game.config;
         let screen = cfg.resizable.then(|| {
             let size = (w.surface_config.width, w.surface_config.height);
-            gpu::resized_logical(size, (cfg.width, cfg.height), cfg.scale, w.window.scale_factor() * self.content_scale)
+            gay_render::gpu::resized_logical(size, (cfg.width, cfg.height), cfg.scale, w.window.scale_factor() * self.content_scale)
         });
         if screen != self.input.screen {
             self.input.screen = screen;
@@ -170,7 +169,7 @@ impl App {
         // A game catching up after rejoining plays no one-shot sounds (or
         // rumbles) from the past; voices (an id, or a loop) still start, stop and change.
         let fx: Vec<Value> =
-            if self.quiet { fx.into_iter().filter(|e| !audio::is_one_shot(e) && e.get("rumble").is_none()).collect() } else { fx };
+            if self.quiet { fx.into_iter().filter(|e| !gay_desktop::audio::is_one_shot(e) && e.get("rumble").is_none()).collect() } else { fx };
         self.audio.game_started(self.game.starts, &self.game.config.buses);
         // Sounds with `at` are timed from the nominal time of the tick that made them.
         let rate = self.game.config.tick_rate;
@@ -385,13 +384,13 @@ impl App {
     pub(crate) fn restarted(&mut self) {
         if let Some(f) = &mut self.record {
             let mut head = json!({
-                "format": version::RECORDING_FORMAT,
-                "engine": version::VERSION,
+                "format": gay_formats::version::RECORDING_FORMAT,
+                "engine": gay_formats::version::VERSION,
                 "runtime": self.game.runtime_version(),
                 "seed": self.game.seed,
                 "saves": self.game.saves.slots,
                 "scenes": self.game.scenes.hash(),
-                "packs": package::game_packs(&self.game.dir, &game::wanted_plugins(&platform::Native, &self.game.dir).0),
+                "packs": gay_formats::package::game_packs(&self.game.dir, &game::wanted_plugins(&platform::Native, &self.game.dir).0),
                 "locales": game::player_locales(),
             });
             if !self.game.net.is_null() {
@@ -433,7 +432,7 @@ impl App {
                 if let Some(w) = &mut self.win {
                     w.gpu.reload_assets();
                     w.window.set_title(&self.game.config.title);
-                    w.window.set_window_icon(self.game.config.icon.as_ref().and_then(|n| windowfx::window_icon(&self.game.dir.join("assets"), n)));
+                    w.window.set_window_icon(self.game.config.icon.as_ref().and_then(|n| gay_desktop::windowfx::window_icon(&self.game.dir.join("assets"), n)));
                     if self.game.config.fullscreen != self.cfg_fullscreen {
                         set_fullscreen(&w.window, self.game.config.fullscreen);
                     }
@@ -448,11 +447,11 @@ impl App {
                 let e = self.game.error.as_deref().unwrap_or("");
                 eprintln!("{e}");
                 if self.bundled {
-                    let log = crash::write("the game stopped with a YS error", e);
+                    let log = gay_desktop::crash::write("the game stopped with a YS error", e);
                     if let Some(p) = &log {
                         eprintln!("crash log: {}", p.display());
                     }
-                    self.player_error = Some(crash::player_error_text(e, log.as_deref()));
+                    self.player_error = Some(gay_desktop::crash::player_error_text(e, log.as_deref()));
                 }
                 self.reported_error = self.game.error.clone();
             }
@@ -566,7 +565,7 @@ impl App {
         }
         if self.game.config.looks != w.looks {
             self.game.config.looks.apply(&w.looks, &w.window);
-            w.looks = windowfx::Looks { transparent: w.looks.transparent, ..self.game.config.looks };
+            w.looks = gay_desktop::windowfx::Looks { transparent: w.looks.transparent, ..self.game.config.looks };
         }
         w.gpu.set_font_fallbacks(&self.game.config.font_fallbacks);
         video_pictures(&mut self.game, Some(&mut w.gpu), false);
@@ -594,7 +593,7 @@ impl App {
         self.dev.frames.set_rate(self.game.config.tick_rate);
         self.dev.frame();
         self.dev.gpu_frame(w.gpu.gpu_timing(), w.gpu.gpu_ms());
-        let scale = gpu::viewport(size, logical, w.gpu.scaling)[2] / logical.0 as f32;
+        let scale = gay_render::gpu::viewport(size, logical, w.gpu.scaling)[2] / logical.0 as f32;
         let ui = w.window.scale_factor().round().max(1.0) as f32;
         let state = self.dev.wants_state(self.game.tick).then(|| self.game.state().clone());
         if self.dev.overlay {

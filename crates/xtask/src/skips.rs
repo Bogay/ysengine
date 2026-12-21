@@ -153,8 +153,8 @@ mod tests {
 
     #[test]
     fn reads_the_list() {
-        let text = "# what CI may skip\n\nstep:game-tests  why\ngpu-timestamps # lavapipe\nignored 7  # the most\n";
-        assert_eq!(allowed_ids(text).collect::<Vec<_>>(), ["step:game-tests", "gpu-timestamps"]);
+        let text = "# what CI may skip\n\nstep:kani  why\ngpu-timestamps # lavapipe\nignored 7  # the most\n";
+        assert_eq!(allowed_ids(text).collect::<Vec<_>>(), ["step:kani", "gpu-timestamps"]);
         assert_eq!(ignored_limit(text), Some(7));
         assert_eq!(ignored_limit("gpu\n"), None);
     }

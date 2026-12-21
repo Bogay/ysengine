@@ -3,7 +3,6 @@
 use super::*;
 use serde_json::json;
 
-#[allow(unused_imports)]
 use super::tests::*;
 
 #[test]

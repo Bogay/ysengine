@@ -17,7 +17,7 @@
 //! where the world would move them back. `test-with-world(s from)` gives it
 //! the world of `from`. Only a state that is a map can keep a world.
 
-use crate::physics::Physics;
+use gay_physics::Physics;
 use gay_ys_host::gay_ys::eval::R;
 use gay_ys_host::gay_ys::map::Map;
 use gay_ys_host::gay_ys::value::{from_json, to_json, Value as Ys};
@@ -105,7 +105,7 @@ pub fn step(a: &[Ys]) -> R<Ys> {
         let mut world = w.of(&a[0]);
         let report = world.as_mut().zip(dt).and_then(|(world, dt)| world.tick(dt));
         w.running = world;
-        let report = report.and_then(|r| crate::load::trusted_json(&r).ok());
+        let report = report.and_then(|r| gay_formats::load::trusted_json(&r).ok());
         Ok(report.map_or(Ys::Nil, |r| from_json(&r)))
     })
 }
@@ -182,8 +182,8 @@ mod tests {
             let dir = root.join("examples/games").join(name);
             let rec = std::fs::read_to_string(dir.join("demo.jsonl")).unwrap();
             let mut lines = rec.lines();
-            let head: Value = crate::load::trusted_json(lines.next().unwrap()).unwrap();
-            let inputs: Vec<Value> = lines.map(|l| crate::load::trusted_json(l).unwrap()).collect();
+            let head: Value = gay_formats::load::trusted_json(lines.next().unwrap()).unwrap();
+            let inputs: Vec<Value> = lines.map(|l| gay_formats::load::trusted_json(l).unwrap()).collect();
             let seed = head["seed"].as_u64().unwrap();
             let mut game = Game::open(&dir, seed, Saves::default()).unwrap();
             for inp in &inputs {
@@ -205,7 +205,7 @@ mod tests {
             let r = run_file(&dir, &file).unwrap();
             let _ = std::fs::remove_dir_all(&t);
             assert_eq!(r.failures.len(), 1, "{name}: {:?}", r.failures);
-            let got: Value = crate::load::trusted_json(&r.failures[0]).unwrap_or_else(|_| panic!("{name}: {}", r.failures[0]));
+            let got: Value = gay_formats::load::trusted_json(&r.failures[0]).unwrap_or_else(|_| panic!("{name}: {}", r.failures[0]));
             assert_eq!(got["physics"], want["physics"], "{name}: the bodies differ");
             assert_eq!(got, want, "{name}: the states differ");
         }

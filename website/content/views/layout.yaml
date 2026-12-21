@@ -3,7 +3,8 @@
 # a page extends it with `extends layout:` (or {{#extends layout}} in a .html
 # view) and fills its blocks: title, description, body, or content (beside
 # the side nav). main.ys passes `tabs` (the top bar's links, the current one
-# marked) and `groups` (the side nav's) to every view.
+# marked), `subtabs` (the Examples pages' second bar, nil elsewhere) and
+# `groups` (the side nav's) to every view.
 - doctype: html
 - html(lang=en):
   - head:
@@ -27,6 +28,13 @@
         - ul#search-results(role=listbox aria-label="Search results" hidden):
       - nav.links:
         - each l in tabs:
+          - if l.current:
+            - a(href="{{l.href}}" aria-current=page): '{{l.text}}'
+          - else:
+            - a(href="{{l.href}}"): '{{l.text}}'
+    - if subtabs:
+      - nav.subtabs(aria-label=Examples):
+        - each l in subtabs:
           - if l.current:
             - a(href="{{l.href}}" aria-current=page): '{{l.text}}'
           - else:

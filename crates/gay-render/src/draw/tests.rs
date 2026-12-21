@@ -1,6 +1,7 @@
 //! The draw builder's tests: 2D commands, sprites, text, shapes, geometry and picks.
 
 use super::*;
+use super::builder::TileShape;
 use serde_json::json;
 
 #[test]

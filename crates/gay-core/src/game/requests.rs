@@ -1,6 +1,5 @@
 //! Effects that wait for an answer (fs, load, http, sources, notify, secrets), saves and physics.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Game {

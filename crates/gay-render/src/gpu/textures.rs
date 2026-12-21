@@ -1,6 +1,5 @@
 //! `Textures for Gpu`: what the draw builder asks the renderer for (sizes, glyphs, meshes, canvases), and mip chains.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Textures for Gpu {

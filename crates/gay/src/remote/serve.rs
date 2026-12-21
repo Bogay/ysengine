@@ -25,7 +25,7 @@ pub(crate) enum Ask {
 }
 
 /// Answer one request, apart from a step's updates.
-pub(crate) fn answer(g: &mut Game, frames: &mut crate::frames::FrameHistory, r: &mut Remote, req: &Value) -> Ask {
+pub(crate) fn answer(g: &mut Game, frames: &mut gay_ys_host::frames::FrameHistory, r: &mut Remote, req: &Value) -> Ask {
     let op = req.get("op").and_then(Value::as_str).unwrap_or("");
     let mut extra = Map::new();
     match op {

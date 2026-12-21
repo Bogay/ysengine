@@ -1,6 +1,5 @@
 //! Viewports, 2D lights and occluders, normal maps, filters, shaders, sprites and shapes.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl<'a> Builder<'a> {
