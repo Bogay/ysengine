@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Play-mode edits written back to the scene (editor UX phase 7).** While playing, the Inspector's
+  pos, rot, scale, tags and props rows are fields: Enter writes a value into the scene and the
+  running game. **Keep** and **Keep all** write the values the game has now into the scene, so what
+  you tuned while playing stays after Stop. New commands: `{cmd: play}` and `{cmd: live-keep}`.
 - **vrm: ask again while a model loads.** `vrm-loaded(av answer)` and `vrm-asks(av answer mesh)`
   keep asking for a VRM file's JSON while the browser answers the pick with "still loading", so an
   avatar no longer stays in its T-pose on a page (docs/plugins/vrm.md).
