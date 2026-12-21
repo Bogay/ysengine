@@ -18,6 +18,12 @@ code, pre { font: 0.9em/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 .links { display: flex; gap: 20px; flex-wrap: wrap; }
 .links a { color: var(--soft); text-decoration: none; font-weight: 500; }
 .links a:hover, .links a[aria-current] { color: var(--ink); }
+/* The Examples pages' second bar: Games, Apps, Servers. */
+.subtabs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; padding: 14px 24px 0; }
+.subtabs a { padding: 5px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--soft);
+  text-decoration: none; font-weight: 500; font-size: 15px; }
+.subtabs a:hover { color: var(--ink); }
+.subtabs a[aria-current] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 
 /* The docs search (public/search.js). */
 .search { position: relative; flex: 0 1 260px; min-width: 150px; }

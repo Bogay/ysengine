@@ -40,22 +40,32 @@ views =:
       text =: content-file(path)
       =>: vector(name if(clojure::string/ends-with?(file '.yaml') html-parse(yaml/load(text) name) template-parse(text name)))
 
-# The top bar's links. A view's `here` marks its own.
+# The top bar's links: [ids href text]. A view's `here` marks the link whose
+# ids hold it: every example page marks Examples. The game API is one of
+# the docs, in their side nav.
 TABS =::
-- [docs, /docs/, Docs]
-- [api, /docs/game-api, Game API]
+- [[docs], /docs/, Docs]
+- [[games, apps, servers], /examples/, Examples]
+- [[shaders], /shaders/, Shaders]
+- [[repl], /repl/, REPL]
+- [[github], 'https://github.com/Bogay/ysengine', GitHub]
+
+# The Examples pages' own bar under the top one: [id href text].
+EXAMPLE-TABS =::
 - [games, /examples/, Games]
 - [apps, /apps/, Apps]
-- [shaders, /shaders/, Shaders]
 - [servers, /servers/, Servers]
-- [repl, /repl/, REPL]
-- [github, 'https://github.com/Bogay/ysengine', GitHub]
 
 defn view(name data):
+  here =: get(data 'here')
   tabs =:
-    for [[id href text] TABS]:
-      hash-map('href' href 'text' text 'current' (id == get(data 'here')))
-  html-render: get(views name) assoc(data 'tabs' tabs) {"partials" views}
+    for [[ids href text] TABS]:
+      hash-map('href' href 'text' text 'current' boolean(some(\(_ == here) ids)))
+  subtabs =:
+    when some(\(get(_ 0) == here) EXAMPLE-TABS):
+      for [[id href text] EXAMPLE-TABS]:
+        hash-map('href' href 'text' text 'current' (id == here))
+  html-render: get(views name) assoc(data 'tabs' tabs 'subtabs' subtabs) {"partials" views}
 
 # --- Which repo file is which page ---------------------------------------
 
