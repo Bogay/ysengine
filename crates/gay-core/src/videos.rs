@@ -15,7 +15,8 @@
 //! - `file` is under `assets/` (default: the id and `.webm`). `loop: true`
 //!   starts over at the end. `sound: false` leaves out the sound file
 //!   beside it (`videos/intro.ogg`, `.wav` or `.mp3`), which otherwise plays
-//!   with the video as the voice `video:ID`, at its `volume`.
+//!   with the video as the voice `video:ID`, at its `volume`, on the audio
+//!   bus `bus` names (the `sound` bus by default).
 //! - The time moves by each update's `dt`, so a replay, `shot`, `movie` and
 //!   rollback see the same frames, a paused game pauses its videos and a slow
 //!   machine drops frames instead of falling behind. A turn-based game
@@ -25,11 +26,10 @@
 //!   (crates/gay-video, `--features video`), which the game names in
 //!   `requires:`. Without one the play state still runs, with no length and
 //!   no picture.
-//! - The sound follows the video from its start and each time it loops or
-//!   is played or sought back to 0. A pause stops it, and it stays off after
-//!   a resume or a seek to the middle until then (a sound can't start
-//!   part-way through yet). Time travel and rollback bring back the play
-//!   state and pictures, not the sound.
+//! - The sound follows the video: it starts with it, stops on a pause, and
+//!   starts again at the video's time (the sound's `from`) on a resume, a
+//!   seek and each loop. Time travel and rollback bring back the play state
+//!   and pictures, not the sound.
 
 use gay_ys_host::plugins::picture::{Picture, PictureBackend};
 use serde_json::{Map, Value, json};
@@ -60,6 +60,8 @@ pub struct Clip {
     /// The sound beside it (its name, as a `sound` effect names it), if it has one.
     pub sound: Option<String>,
     pub volume: f64,
+    /// The audio bus its sound plays on (`bus`; None: the sound bus).
+    pub bus: Option<String>,
 }
 
 impl Clip {
@@ -158,13 +160,27 @@ impl Videos {
         self.out.push(json!({"sound-stop": format!("video:{id}")}));
     }
 
-    /// Start a clip's sound from its beginning.
-    fn sound_from_start(&mut self, id: &str) {
+    /// (Re)start a clip's sound at the clip's time (`from`), on its bus.
+    fn sound_now(&mut self, id: &str) {
         let Some(c) = self.clips.get(id) else { return };
         if let Some(name) = &c.sound {
             let voice = format!("video:{id}");
             self.out.push(json!({"sound-stop": voice}));
-            self.out.push(json!({"sound": name, "id": voice, "volume": c.volume}));
+            let mut e = json!({"sound": name, "id": voice, "volume": c.volume});
+            if c.time > 0.0 {
+                e["from"] = json!(c.time);
+            }
+            if let Some(bus) = &c.bus {
+                e["bus"] = json!(bus);
+            }
+            self.out.push(e);
+        }
+    }
+
+    /// Stop a clip's sound (a pause, a seek while paused).
+    fn sound_off(&mut self, id: &str) {
+        if self.clips.get(id).is_some_and(|c| c.sound.is_some()) {
+            self.out.push(json!({"sound-stop": format!("video:{id}")}));
         }
     }
 
@@ -195,26 +211,22 @@ impl Videos {
         let control = e.get("pause").is_some() || e.get("seek").is_some();
         if control && e.get("file").is_none() && self.clips.contains_key(&id) {
             let Some(clip) = self.clips.get_mut(&id) else { return Ok(()) };
-            let mut restart = false;
+            let was = clip.playing();
+            // A seek moves the sound with it, so it starts again there.
+            let mut moved = false;
             if let Some(p) = e.get("pause") {
-                let p = p.as_bool().ok_or_else(|| format!("{id}: pause wants true or false, not {p}"))?;
-                if p && !clip.paused && clip.sound.is_some() {
-                    self.out.push(json!({"sound-stop": format!("video:{id}")}));
-                }
-                restart = clip.paused && !p && clip.time == 0.0;
-                clip.paused = p;
+                clip.paused = p.as_bool().ok_or_else(|| format!("{id}: pause wants true or false, not {p}"))?;
             }
             if let Some(s) = e.get("seek") {
                 let t = s.as_f64().filter(|t| t.is_finite() && *t >= 0.0).ok_or_else(|| format!("{id}: seek wants seconds (0 or more), not {s}"))?;
                 clip.time = clip.length.map_or(t, |l| t.min(l));
                 clip.ended = clip.length.is_some_and(|l| !clip.looping && clip.time >= l);
-                restart = clip.time == 0.0;
-                if !restart && clip.sound.is_some() {
-                    self.out.push(json!({"sound-stop": format!("video:{id}")}));
-                }
+                moved = true;
             }
-            if restart && !self.clips[&id].paused {
-                self.sound_from_start(&id);
+            match (was, self.clips[&id].playing()) {
+                (_, true) if moved || !was => self.sound_now(&id),
+                (true, false) => self.sound_off(&id),
+                _ => {}
             }
             return Ok(());
         }
@@ -239,6 +251,7 @@ impl Videos {
             size: None,
             ended: false,
             sound,
+            bus: e.get("bus").and_then(Value::as_str).map(str::to_string),
             volume: e.get("volume").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(1.0).clamp(0.0, 4.0),
         };
         let mut problem = None;
@@ -260,10 +273,10 @@ impl Videos {
         if let Some(t) = e.get("seek").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > 0.0) {
             clip.time = clip.length.map_or(t, |l| t.min(l));
         }
-        let quiet = clip.paused || clip.time > 0.0;
+        let quiet = clip.paused;
         self.clips.insert(id.clone(), clip);
         if !quiet {
-            self.sound_from_start(&id);
+            self.sound_now(&id);
         }
         problem.map_or(Ok(()), Err)
     }
@@ -293,7 +306,7 @@ impl Videos {
             }
         }
         for id in looped {
-            self.sound_from_start(&id);
+            self.sound_now(&id);
         }
     }
 

@@ -35,6 +35,15 @@ function valueAt(pts, x) {
   return pts.at(-1)[1];
 }
 
+/** Where in `buf` a play or start command begins: its `from` seconds
+ *  (crates/gay-formats/src/audio_rules.rs), round the loop for one that
+ *  loops, else at most the end. */
+export function startOffset(buf, c) {
+  const from = c.from > 0 ? c.from : 0;
+  if (!from || !(buf.duration > 0)) return 0;
+  return c.loop ? from % buf.duration : Math.min(from, buf.duration);
+}
+
 /** Ramp a voice's gain to `to` over `secs` from time `at` on ctx's clock
  *  (at once when it is absent or past; never before the voice starts).
  *  The ramp may begin in the middle of an earlier one, or before one still
@@ -290,7 +299,8 @@ export class GameAudio {
     if (!buf || !this.audible()) return;
     // `when` (a sound with `at`) is on ctx's clock; one in the past (the
     // file was still loading) starts at once.
-    this.connect(buf, c, false, c.pan !== 0, c.bus, c.when).src.start(c.when ?? 0);
+    // `from`: that many seconds into it.
+    this.connect(buf, c, false, c.pan !== 0, c.bus, c.when).src.start(c.when ?? 0, startOffset(buf, c));
   }
 
   /** A voice or the music: the rules hear when it ends. */
@@ -324,7 +334,7 @@ export class GameAudio {
       this.rules.ended(c.key);
     };
     Object.assign(entry, n);
-    n.src.start(when);
+    n.src.start(when, startOffset(buf, c));
     entry.startedAt = when;
   }
 

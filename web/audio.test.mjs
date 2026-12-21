@@ -37,7 +37,7 @@ globalThis.AudioContext = class {
   resume() { this.state = 'running'; return Promise.resolve(); }
   createBufferSource() {
     const src = node({ playbackRate: param(), loop: false, stopped: null });
-    src.start = (when) => { src.when = when; started.push(src); };
+    src.start = (when, offset) => { src.when = when; src.offset = offset; started.push(src); };
     src.stop = (t) => { src.stopped = t ?? 0; };
     return src;
   }
@@ -116,6 +116,17 @@ a.effect({ sound: 'gone', loop: true });
 a.effect({ sound: 'gone', loop: true });
 await settle();
 check('a missing file is noted once', logs.filter((l) => l.includes('no assets/gone')).length === 1);
+
+// `from`: that far into the sound (each fake file is 2 s long).
+a.effect({ sound: 'talk', id: 'from', from: 1.5 });
+a.effect({ sound: 'hum', id: 'round', loop: true, from: 3 });
+a.effect({ sound: 'tick', from: 5 });
+await settle();
+const offsets = started.slice(-3).map((s) => s.offset);
+check(`from: 1.5 s in, round a 2 s loop, at most the end (${offsets})`, same(offsets, [1.5, 1, 2]));
+a.effect({ 'sound-stop': 'from' });
+a.effect({ 'sound-stop': 'round' });
+await settle();
 
 a.stopVoices();
 check('a restart stops every voice, the music plays on', a.nodes.size === 1 && started[1].stopped != null && started[0].stopped == null);
