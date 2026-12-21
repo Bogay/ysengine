@@ -33,6 +33,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   measuring use one shaping function, and `text-wrap` shapes each line once, so a line wrapped at
   its own `text-width` still fits, on the desktop, in the browser and in `gay test`. Rich text keeps
   ligatures off, since it places each character.
+- **A game package updates by downloading only the files that changed (#915).** `http` with `"as"
+  "pack" "game" true` takes `"from" <hash of the kept older version>`. With a server that answers
+  `Range` requests (the shelf does), the desktop and the browser fetch the new package's zip
+  directory and index, then only the files the old copy lacks, and rebuild it; the result is checked
+  as a whole download is (hash, signature) and must be signed by the old copy's owner. Anything
+  else downloads the package whole. The answer gains `"delta"` and `"fetched"`. A shelf entry may
+  name `previous`, the hash a launcher passes as `"from"`.
 - **The browser keeps downloaded game packages across visits (#915).** A game package a launcher
   loads with `"as" "pack" "game" true` is now kept in the page's private storage (OPFS), as the
   desktop keeps its copies, so a request with its `"hash"` is answered from there with `"kept"

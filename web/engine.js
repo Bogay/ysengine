@@ -496,7 +496,7 @@ export class Game {
     this.http = new Http(undefined, undefined, (status, name, bytes) => {
       if (!this.renderer) return JSON.stringify({ ok: false, status: 0, error: 'http: this page draws no images (no renderer)' });
       return this.renderer.addImage(status, name, bytes);
-    }, (status, name, hash, bytes, game) => (game ? this.keptGames.load(status, name, hash, bytes) : this.loadPack(status, name, hash, bytes)));
+    }, (status, name, hash, bytes, game, current) => (game ? this.keptGames.load(status, name, hash, bytes, undefined, current) : this.loadPack(status, name, hash, bytes)));
     this.keptGames = new GamePacks(this); // game packages ("game" true), kept in memory (web/game-packs.js)
     // Asset packs loaded with http "as" "pack": name -> {hash, urls: Map
     // assets path -> blob: URL}, read by assetUrl before the game's own

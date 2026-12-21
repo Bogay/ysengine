@@ -544,6 +544,13 @@ fn a_game_package_is_asked_for_and_counted_as_it_comes() {
     assert!(check(&get(json!({"game": true, "timeout": 600})), &a).is_ok());
     assert!(check(&get(json!({"timeout": 600})), &a).is_err(), "only a game package may take that long");
     assert!(err(get(json!({"game": "yes"})), &["127.0.0.1"]).contains("\"game\" wants true"));
+    // "from": the kept older version, for a game package only.
+    let r = check(&get(json!({"game": true, "hash": "sha256-b", "from": "sha256-a"})), &a).unwrap();
+    assert_eq!(r.pack.unwrap().from.as_deref(), Some("sha256-a"));
+    assert_eq!(check(&get(json!({"game": true})), &a).unwrap().pack.unwrap().from, None);
+    assert!(err(get(json!({"from": "sha256-a"})), &["127.0.0.1"]).contains("\"from\" is for \"game\" true"));
+    assert!(err(get(json!({"game": true, "from": "sha256-a"})), &["127.0.0.1"]).contains("\"from\" needs the new package's \"hash\""));
+    assert!(err(get(json!({"game": true, "hash": "sha256-b", "from": "old"})), &["127.0.0.1"]).contains("from wants"));
 
     // The keeper (src/packages/runtime_packs.rs on the desktop) gets the body.
     fn keep(body: &mut dyn std::io::Read, ask: &PackAsk, status: u16) -> Value {
@@ -653,4 +660,135 @@ fn hooks_are_per_instance() {
     }
     assert!(picked_bytes(Some(picked), "x").unwrap_err().contains("no picked file"));
     assert!(picked_bytes(None, "x").unwrap_err().contains("no picked file"));
+}
+
+/// A server of `body` that answers `Range: bytes=a-b` and `bytes=-n` with
+/// 206 (or, with `ranges` false, always 200), for `n` requests.
+fn serve_ranges(body: Vec<u8>, ranges: bool, n: usize) -> (u16, std::thread::JoinHandle<()>) {
+    serve_versions(body.clone(), body, ranges, n)
+}
+
+/// [`serve_ranges`] of `first` for the first request, then of `later` (a
+/// package replaced on the server meanwhile), with an ETag for each.
+fn serve_versions(first: Vec<u8>, later: Vec<u8>, ranges: bool, n: usize) -> (u16, std::thread::JoinHandle<()>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let h = std::thread::spawn(move || {
+        for i in 0..n {
+            let body = if i == 0 { &first } else { &later };
+            let (mut s, _) = l.accept().unwrap();
+            let mut got = Vec::new();
+            let mut buf = [0u8; 4096];
+            while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                let k = s.read(&mut buf).unwrap();
+                if k == 0 {
+                    break;
+                }
+                got.extend_from_slice(&buf[..k]);
+            }
+            let head = String::from_utf8_lossy(&got).to_ascii_lowercase();
+            let spec = head.lines().find_map(|l| l.strip_prefix("range: bytes=")).map(str::to_string);
+            let size = body.len();
+            let (status, extra, part) = match (ranges, spec.as_deref().and_then(|s| s.split_once('-'))) {
+                (true, Some(("", last))) => {
+                    let k: usize = last.trim().parse().unwrap();
+                    let from = size.saturating_sub(k);
+                    ("206 Partial Content", format!("Content-Range: bytes {from}-{}/{size}\r\n", size - 1), &body[from..])
+                }
+                (true, Some((a, b))) => {
+                    let (a, b): (usize, usize) = (a.parse().unwrap(), b.trim().parse().unwrap());
+                    let b = b.min(size - 1);
+                    ("206 Partial Content", format!("Content-Range: bytes {a}-{b}/{size}\r\n"), &body[a..=b])
+                }
+                _ => ("200 OK", String::new(), &body[..]),
+            };
+            let reply = format!("HTTP/1.1 {status}\r\n{extra}ETag: \"v{}\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len(), part.len());
+            s.write_all(reply.as_bytes()).unwrap();
+            s.write_all(part).unwrap();
+        }
+    });
+    (port, h)
+}
+
+#[test]
+fn a_game_update_reads_ranges_of_the_package() {
+    let a = allow(&["127.0.0.1"]);
+    fn delta(src: &mut dyn RangeRead, ask: &PackAsk) -> Option<Value> {
+        let (size, tail) = src.tail(4).ok()?;
+        let head = src.range(2, 6).ok()?;
+        // Bytes the server doesn't give as asked are an error: whole download.
+        let past = src.range(8, 100).is_ok();
+        Some(json!({"ok": true, "status": 200, "pack": ask.name, "size": size, "tail": String::from_utf8_lossy(&tail), "range": String::from_utf8_lossy(&head), "past": past}))
+    }
+    fn keep(_: &mut dyn std::io::Read, ask: &PackAsk, status: u16) -> Value {
+        json!({"ok": true, "status": status, "pack": ask.name, "whole": true})
+    }
+    let hooks = HttpHooks { game_delta: Some(delta), game_pack: Some(keep), ..HttpHooks::default() };
+    let ask = |port: u16| {
+        let e = json!({"http": "get", "id": "farm", "url": format!("http://127.0.0.1:{port}/farm.gay"), "as": "pack", "name": "farm", "game": true, "hash": "sha256-b", "from": "sha256-a"});
+        check(&e, &a).unwrap()
+    };
+    // A server of ranges: the three reads (the third reaches past the end and gets less).
+    let (port, server) = serve_ranges(b"0123456789".to_vec(), true, 3);
+    let v = send(&ask(port), &hooks).value;
+    server.join().unwrap();
+    assert_eq!((v["size"].as_u64(), v["tail"].as_str(), v["range"].as_str(), v["past"].as_bool()), (Some(10), Some("6789"), Some("2345"), Some(false)), "{v}");
+    // A server that ignores Range: the hook gets an error, and the package comes whole through the keeper.
+    fn refused(src: &mut dyn RangeRead, _: &PackAsk) -> Option<Value> {
+        assert!(src.tail(4).unwrap_err().contains("200"));
+        None
+    }
+    let hooks = HttpHooks { game_delta: Some(refused), ..hooks };
+    let (port, server) = serve_ranges(b"PKgame".to_vec(), false, 2);
+    let v = send(&ask(port), &hooks).value;
+    server.join().unwrap();
+    assert_eq!(v["whole"], true, "{v}");
+}
+
+#[test]
+fn a_whole_download_after_an_update_gets_only_the_network_time_left() {
+    // The update spent all of the timeout on the network: the whole download that
+    // follows has none left, so it answers at once, without a request.
+    fn spent(src: &mut dyn RangeRead, _: &PackAsk) -> Option<Value> {
+        let left = src.left().unwrap();
+        assert!(left <= Duration::from_millis(50) && left > Duration::ZERO, "{left:?}");
+        src.spend(Duration::from_millis(60));
+        assert_eq!(src.left(), Some(Duration::ZERO));
+        None
+    }
+    fn keep(_: &mut dyn std::io::Read, _: &PackAsk, _: u16) -> Value {
+        panic!("no whole download once the time is up")
+    }
+    let e = json!({"http": "get", "id": "farm", "url": "http://127.0.0.1:9/farm.gay", "as": "pack", "name": "farm", "game": true, "hash": "sha256-b", "from": "sha256-a", "timeout": 0.05});
+    let req = check(&e, &allow(&["127.0.0.1"])).unwrap();
+    let hooks = HttpHooks { game_delta: Some(spent), game_pack: Some(keep), ..HttpHooks::default() };
+    let start = std::time::Instant::now();
+    let v = send(&req, &hooks).value;
+    assert!(v["error"].as_str().unwrap_or("").contains("timed out after 0.05 s"), "{v}");
+    assert!(start.elapsed() < Duration::from_secs(2));
+    // Work off the network (checking and writing files) takes none of it: the
+    // whole download is still tried (and here finds nothing listening).
+    fn local(_: &mut dyn RangeRead, _: &PackAsk) -> Option<Value> {
+        std::thread::sleep(Duration::from_millis(80));
+        None
+    }
+    let hooks = HttpHooks { game_delta: Some(local), game_pack: Some(keep), ..hooks };
+    let v = send(&req, &hooks).value;
+    assert!(!v["error"].as_str().unwrap_or("").contains("timed out"), "{v}");
+}
+
+#[test]
+fn a_package_replaced_while_its_parts_come_is_not_mixed() {
+    let a = allow(&["127.0.0.1"]);
+    fn delta(src: &mut dyn RangeRead, ask: &PackAsk) -> Option<Value> {
+        src.tail(4).ok()?;
+        let e = src.range(0, 4).unwrap_err();
+        Some(json!({"ok": true, "status": 200, "pack": ask.name, "error": e}))
+    }
+    let hooks = HttpHooks { game_delta: Some(delta), ..HttpHooks::default() };
+    let e = |port: u16| json!({"http": "get", "id": "farm", "url": format!("http://127.0.0.1:{port}/farm.gay"), "as": "pack", "name": "farm", "game": true, "hash": "sha256-b", "from": "sha256-a"});
+    let (port, server) = serve_versions(b"0123456789".to_vec(), b"0123456789abc".to_vec(), true, 2);
+    let v = send(&check(&e(port), &a).unwrap(), &hooks).value;
+    server.join().unwrap();
+    assert!(v["error"].as_str().unwrap().contains("changed"), "{v}");
 }

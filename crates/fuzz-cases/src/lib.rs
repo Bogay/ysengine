@@ -1305,6 +1305,17 @@ fn package_archive(data: &[u8]) -> Result<(), Finding> {
         let _ = package::check_index(&i, &files);
     }
     let _ = load_archive::zip_comment(data);
+    // An update fetches a package in parts: the same bytes served by range.
+    let len = data.len() as u64;
+    let limits = load_archive::delta::Limits { pack: 1 << 30, total: 1 << 20, fetch: 1 << 30 };
+    let _ = load_archive::delta::rebuild(
+        &mut |n| Ok((len, data[data.len() - (n.min(len) as usize)..].to_vec())),
+        &mut |a, b| data.get(a as usize..b as usize).map(<[u8]>::to_vec).ok_or_else(|| "past the end".to_string()),
+        "sha256-x",
+        Default::default(),
+        limits,
+        &mut |_, _| {},
+    );
     // A game package is read the streaming way, a file at a time.
     let mut outside = None;
     let _ = load_archive::zip_each(std::io::Cursor::new(data), 1 << 20, |p, r| {

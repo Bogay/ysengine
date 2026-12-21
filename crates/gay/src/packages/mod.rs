@@ -5,6 +5,7 @@
 //! sources are in gay_core and gay_formats.
 
 pub(crate) mod pkg;
+pub(crate) mod pack_delta;
 pub(crate) mod runtime_packs;
 pub(crate) mod registry;
 pub(crate) mod web_pkgs;

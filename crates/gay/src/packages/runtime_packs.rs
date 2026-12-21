@@ -31,7 +31,7 @@ const CACHE: &str = "GAY Engine packs";
 /// picked files. Handed to `gay_desktop::os::Desktop::with_hooks`, so each game gets them
 /// from its platform.
 pub fn http_hooks() -> gay_http::HttpHooks {
-    gay_http::HttpHooks { pack_check: Some(check), game_pack: Some(keep_game), game_kept: Some(kept_answer), picked: Some(gay_desktop::file_dialogs::picked) }
+    gay_http::HttpHooks { pack_check: Some(check), game_pack: Some(keep_game), game_kept: Some(kept_answer), game_delta: Some(super::pack_delta::keep_game_delta), picked: Some(gay_desktop::file_dialogs::picked) }
 }
 
 /// Check an `"as" "pack"` response (crates/gay-http `HttpHooks::pack_check`): see
@@ -59,7 +59,7 @@ pub fn is_kept(dir: &Path) -> bool {
 }
 
 /// Where the pack with this hash is kept.
-fn kept(hash: &str) -> Option<PathBuf> {
+pub(super) fn kept(hash: &str) -> Option<PathBuf> {
     Some(base()?.join(package::sha256_hex(hash.as_bytes())))
 }
 
@@ -70,7 +70,7 @@ pub fn kept_game(hash: &str) -> Option<PathBuf> {
 }
 
 /// The most bytes of a game package's index or signature read.
-const MAX_META: u64 = 1 << 20;
+pub(super) const MAX_META: u64 = 1 << 20;
 /// Where a kept game package's signature verdict is (beside its index).
 pub const VERDICT: &str = ".gay/verdict.json";
 
@@ -78,7 +78,8 @@ pub const VERDICT: &str = ".gay/verdict.json";
 /// disk, unpack it, check it is a whole game whose files match its index
 /// (and the hash the game asked for), verify its signature, keep it by
 /// hash, and give the game's answer: `{"ok" true "status" s "pack" name
-/// "hash" h "size" bytes "files" n "game" preview "signature" verdict}`.
+/// "hash" h "size" bytes "files" n "game" preview "signature" verdict
+/// "delta" false "fetched" bytes}`.
 /// The preview is the index's `game:` (untrusted: anyone can edit it);
 /// the verdict is `{"verified" true "did" .. "id" .. "version" .. "key"
 /// ..}` or `{"verified" false "why" ..}`.
@@ -90,7 +91,7 @@ pub fn keep_game(body: &mut dyn std::io::Read, ask: &gay_http::PackAsk, status: 
 }
 
 /// Removes what it names when dropped (a download's leftovers).
-struct Leftovers(Vec<PathBuf>);
+pub(super) struct Leftovers(pub Vec<PathBuf>);
 
 impl Drop for Leftovers {
     fn drop(&mut self) {
@@ -173,6 +174,9 @@ fn keep_game_at(body: &mut dyn std::io::Read, ask: &gay_http::PackAsk, status: u
         Some(_) => {}
         None => return Err(format!("{}: no format: number", package::INDEX)),
     }
+    if let Some(p) = paths.iter().find(|p| package::meta_lookalike(p)) {
+        return Err(format!("{p}: a game package may not have a file that is {}/ to a disk that ignores case", package::META_DIR));
+    }
     paths.retain(|p| !p.starts_with(&format!("{}/", package::META_DIR)));
     let hash = tree_hash_on_disk(&root, &paths)?;
     if index.get("hash").and_then(Value::as_str) != Some(hash.as_str()) {
@@ -187,20 +191,41 @@ fn keep_game_at(body: &mut dyn std::io::Read, ask: &gay_http::PackAsk, status: u
         None => serde_json::json!({"verified": false, "why": "unsigned"}),
         Some(b) => verify(&b, &hash),
     };
-    // Kept by hash: the verdict, then the folder in place (over a kept copy
-    // whose files changed since).
-    let dir = kept(&hash).ok_or("no user data folder (HOME is not set)")?;
-    if dir.join(package::INDEX).is_file() && tree_hash_on_disk(&dir, &paths).as_deref() == Ok(hash.as_str()) {
-        std::fs::write(dir.join(VERDICT), gay_formats::yaml_out::to_json(&verdict)).map_err(|e| format!("keeping the verdict: {e}"))?;
-    } else {
-        std::fs::write(root.join(VERDICT), gay_formats::yaml_out::to_json(&verdict)).map_err(|e| format!("keeping the verdict: {e}"))?;
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::rename(&root, &dir).map_err(|e| format!("keeping the package: {e}"))?;
-    }
+    keep_unpacked(&root, &paths, &hash, &verdict)?;
     Ok(serde_json::json!({
         "ok": true, "status": status, "pack": ask.name, "hash": hash, "size": size, "files": paths.len(),
         "game": index.get("game").cloned().unwrap_or(Value::Null), "signature": verdict,
+        "delta": false, "fetched": size,
     }))
+}
+
+/// Keep a checked game package by its hash: the verdict, then the folder
+/// `root` in place (over a kept copy whose files changed since). Shared with
+/// an update's rebuild (src/packages/pack_delta.rs).
+pub(super) fn keep_unpacked(root: &Path, paths: &[String], hash: &str, verdict: &Value) -> Result<(), String> {
+    let dir = kept(hash).ok_or("no user data folder (HOME is not set)")?;
+    let verdict = gay_formats::yaml_out::to_json(verdict);
+    if dir.join(package::INDEX).is_file() && tree_hash_on_disk(&dir, paths).as_deref() == Ok(hash) {
+        write_new(&dir.join(VERDICT), verdict.as_bytes()).map_err(|e| format!("keeping the verdict: {e}"))?;
+    } else {
+        write_new(&root.join(VERDICT), verdict.as_bytes()).map_err(|e| format!("keeping the verdict: {e}"))?;
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::rename(root, &dir).map_err(|e| format!("keeping the package: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Write `bytes` to `at` as a new file: written beside it, then renamed over
+/// it, so a write never goes through a link that `at` is (a reused file of
+/// another copy, src/packages/pack_delta.rs).
+pub(super) fn write_new(at: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let name = at.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = at.with_file_name(format!("{name}.{}-{}.new", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, at).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 /// A game package with the hash it asks for, kept here already (crates/gay-http
@@ -225,13 +250,13 @@ pub fn kept_answer(ask: &gay_http::PackAsk) -> Option<Value> {
     }
     let verdict = gay_formats::load::load::<gay_formats::load::Yaml>(&std::fs::read_to_string(dir.join(VERDICT)).ok()?).ok()?.0;
     Some(serde_json::json!({
-        "ok": true, "status": 200, "pack": ask.name, "hash": hash, "files": paths.len(), "kept": true,
+        "ok": true, "status": 200, "pack": ask.name, "hash": hash, "files": paths.len(), "kept": true, "delta": false, "fetched": 0,
         "game": index.get("game").cloned().unwrap_or(Value::Null), "signature": verdict,
     }))
 }
 
 /// package::tree_hash of files on disk, read one at a time.
-fn tree_hash_on_disk(root: &Path, paths: &[String]) -> Result<String, String> {
+pub(super) fn tree_hash_on_disk(root: &Path, paths: &[String]) -> Result<String, String> {
     use base64::Engine as _;
     use sha2::{Digest, Sha256};
     let mut sorted: Vec<&String> = paths.iter().collect();
@@ -252,15 +277,21 @@ fn tree_hash_on_disk(root: &Path, paths: &[String]) -> Result<String, String> {
 /// The verdict on a game package's `.gay/signature.json` (`bytes`) for
 /// files with `hash`: it must sign that hash, and its owner's DID document
 /// (fetched now) must list the key it was made with.
-fn verify(bytes: &[u8], hash: &str) -> Value {
+pub(super) fn verify(bytes: &[u8], hash: &str) -> Value {
+    verify_within(bytes, hash, std::time::Duration::from_secs(60))
+}
+
+/// [`verify`], fetching the DID document in at most `timeout`.
+pub(super) fn verify_within(bytes: &[u8], hash: &str, timeout: std::time::Duration) -> Value {
     match gay_core::pack_check::read_signature(bytes) {
-        Ok(s) => gay_core::pack_check::verdict(&s, hash, did_document(&s.did)),
+        Ok(s) => gay_core::pack_check::verdict(&s, hash, crate::pkg::did_document_within(&s.did, timeout).map_err(|e| format!("{e:#}"))),
         Err(v) => v,
     }
 }
 
 /// The DID document of a signer (src/packages/pkg.rs: `GAY_DID_WEB` names another
 /// server to ask, as in tests).
+#[cfg(test)]
 fn did_document(did: &str) -> Result<Value, String> {
     crate::pkg::did_document(did).map_err(|e| format!("{e:#}"))
 }
@@ -336,7 +367,7 @@ pub fn answer_packs(game_dir: &Path, packs: Vec<gay_http::CheckedPack>, input: &
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn gay(files: &[(&str, &[u8])], kind: &str) -> Vec<u8> {
@@ -378,9 +409,9 @@ mod tests {
     /// keep packs of their own hashes), and a fresh folder `name` beside it.
     /// The tests share the kept packs' folder, and one checks it has no
     /// downloads left over: they take turns.
-    static TURNS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(crate) static TURNS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    fn home(name: &str) -> (PathBuf, PathBuf) {
+    pub(crate) fn home(name: &str) -> (PathBuf, PathBuf) {
         let home = std::env::temp_dir().join(format!("gay-runtime-packs-{}", std::process::id()));
         TEST_BASE.lock().unwrap().get_or_insert_with(|| home.join("kept"));
         let dir = home.join(name);
@@ -391,7 +422,7 @@ mod tests {
 
     /// A game package of these files, as gay bundle writes it, signed by
     /// `signature` (given the hash).
-    fn game_gay(files: &[(&str, &[u8])], signature: Option<&dyn Fn(&str) -> String>) -> (Vec<u8>, String) {
+    pub(crate) fn game_gay(files: &[(&str, &[u8])], signature: Option<&dyn Fn(&str) -> String>) -> (Vec<u8>, String) {
         let fs: Vec<(String, Vec<u8>)> = files.iter().map(|(p, b)| (p.to_string(), b.to_vec())).collect();
         let mut idx = package::index("farm", Some("1.2.0"), Some(package::GAME_KIND), &fs);
         idx["game"] = json!({"id": "example.org/farm", "title": "Farm"});
@@ -400,8 +431,8 @@ mod tests {
         (crate::pkg::gay_archive("farm-1.2.0", &fs, &crate::pkg::index_yaml(&idx), sig.as_deref()).unwrap(), hash)
     }
 
-    fn ask(hash: Option<&str>) -> gay_http::PackAsk {
-        gay_http::PackAsk { name: "farm".into(), hash: hash.map(str::to_string), game: true, progress: Default::default() }
+    pub(crate) fn ask(hash: Option<&str>) -> gay_http::PackAsk {
+        gay_http::PackAsk { name: "farm".into(), hash: hash.map(str::to_string), game: true, from: None, progress: Default::default() }
     }
 
     #[test]
@@ -487,6 +518,9 @@ mod tests {
         let mut mem = g.answer.clone();
         let s = gay_core::pack_check::read_signature(g.signature.as_deref().unwrap()).unwrap();
         mem["signature"] = gay_core::pack_check::verdict(&s, &g.hash, did_document(&s.did));
+        // A whole download, as web/game-packs.js load() says it.
+        mem["delta"] = json!(false);
+        mem["fetched"] = mem["size"].clone();
         assert_eq!(mem, disk);
         assert_eq!(g.files.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["assets/a.png", "main.ys"]);
         assert_eq!(gay_core::pack_check::did_url(&s.did).unwrap(), "https://example.org/.well-known/did.json");

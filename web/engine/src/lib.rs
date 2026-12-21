@@ -60,6 +60,7 @@ mod host;
 // The http effect's checks (crates/gay-http); the page sends with fetch.
 use gay_http as engine_http;
 mod http;
+mod delta;
 // The source effect's engine (#490): one set per game in engine.js.
 use gay_core::plugin_sources as engine_sources;
 mod source;

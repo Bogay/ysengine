@@ -200,7 +200,7 @@ fn cors_lets_a_page_on_another_origin_read_ranges() {
     std::fs::write(
         dir.join("test/cors.yaml"),
         "- name: put\n  request: {method: PUT, path: /files/x.bin, upload: {base64: AAEC}}\n  reply: {status: 200}\n\
-         - name: a preflight allows Range\n  request: {method: OPTIONS, path: /files/x.bin}\n  reply: {status: 204, headers: {access-control-allow-headers: 'content-type, authorization, range', access-control-allow-origin: '*'}}\n\
+         - name: a preflight allows Range and If-Range\n  request: {method: OPTIONS, path: /files/x.bin}\n  reply: {status: 204, headers: {access-control-allow-headers: 'content-type, authorization, range, if-range', access-control-allow-origin: '*'}}\n\
          - name: a blob reply exposes what a part is read by\n  request: {path: /files/x.bin}\n  reply: {status: 200, blob: x.bin, headers: {access-control-expose-headers: 'content-range, content-length, accept-ranges, etag', access-control-allow-origin: '*'}}\n",
     )
     .unwrap();

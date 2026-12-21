@@ -265,6 +265,51 @@ fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
 - The package is kept like an asset pack (one folder per hash) and its files
   are `pack://farm/...` for the launcher too (a cover picture, say). Running
   it comes later (`gay run --sandboxed`).
+- **Updates fetch only what changed.** With `"hash"` and `"from" "sha256-..."`, the hash of
+  the older version of this game that is kept on this machine (or in this page's storage), the engine
+  tries to download only the files that changed:
+
+  ```yaml
+  fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.3.0.gay"
+        "as" "pack" "name" "farm" "game" true "hash" "sha256-new..." "from" "sha256-old..."})
+  ```
+
+  It asks the server for the package's end (the zip's file list), its `.gay/index.yaml` and then
+  by `Range` request the files whose SHA-256 the old copy doesn't have (requests for entries less
+  than 64 KiB apart are one). The rest is taken from the old copy. The files are checked against
+  the index, and the rebuilt package against everything a whole download is checked against: it
+  has the `"hash"` asked for and a signature that verifies. The index is outside the hash and the
+  signature, so it only decides what to fetch. The signer must be the old copy's: a package signed
+  by another owner is never built from the old copy's files. `"from"` is for `"game" true` only,
+  and needs the new package's `"hash"` (without one the request is refused, as the update is
+  checked against it). Every part must come from the same package: each `Content-Range` must
+  give the size the first answer gave, and when that answer had an `ETag` the later requests send
+  it as `If-Range`, so a package replaced on the server meanwhile answers whole (or 412) and the
+  update goes to a whole download. In the browser `If-Range` is sent only to the page's own
+  origin: a server on another origin needs to allow just `Range`, and a replaced package is still
+  caught by its size and the files' hashes. A shelf's entry may name it as `previous`
+  ([shelf format](../shelf-format.md)).
+- The answer says how it went: `"delta" true` when the files came this way, and `"fetched"`, the
+  bytes fetched (for a whole download, `"delta" false` and `"fetched"` is its `size`; for a `"kept"`
+  answer, `"fetched" 0`). `"size"` stays the package's whole size. With `"delta" true`,
+  `input.http-progress` counts the fetched bytes against that size.
+- The engine downloads the package whole, as without `"from"` and with no error to the game, when
+  the old copy isn't kept or its signer is unknown (it has no signature, or its signature was not
+  verified when it was kept), the server answers 200 for a `Range` request, changes the package
+  between two of them, or doesn't say the range back (in the
+  browser a server on another origin must allow the `Range` request header and list
+  `Content-Range` in `Access-Control-Expose-Headers`; gay-server's `cors` does, and same-origin
+  servers need nothing), a
+  file doesn't match the index or uses a compression other than stored or deflate, the rebuilt hash
+  or signature fails or another owner signed it, more than 70% of the package would be fetched, or
+  more than 128 MiB (64 MiB in the browser) would be held at once (the parts fetched and the
+  changed files, unpacked). The reason goes to the console. The same limits as a whole download
+  apply (size, files, timeout). The `timeout` covers the update's time on the network: its range
+  requests and the signer's DID document, which is fetched in the time left. Checking and writing
+  the files doesn't count. A whole download after an update that didn't work out gets the
+  `timeout` less the network time the update spent. A game package may not have a path
+  that a file system that ignores case reads as `.gay/` (`.GAY/signature.json`); one that does is
+  refused, whole or by ranges.
 - `{"pack-forget" "sha256-..."}` removes a kept pack: this game stops using
   it, and its folder goes unless another game running here still uses it. A
   game package that a game this one launched still runs from is kept: forget

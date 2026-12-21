@@ -106,7 +106,7 @@ for (const moves of [true, false]) {
   check(`nothing in memory${why}`, again.has(hash), false);
   const a = await again.keptAnswer({ name: 'farm2', hash });
   const { size: _, signature, ...rest } = answer;
-  check(`answered from storage${why}`, a, { ...rest, signature, pack: 'farm2', kept: true });
+  check(`answered from storage${why}`, a, { ...rest, signature, pack: 'farm2', kept: true, delta: false, fetched: 0 });
   check(`now in memory${why}`, [...again.get(hash).files.keys()].sort(), ['assets/dot.png', 'main.ys']);
   check(`its bytes${why}`, [...again.get(hash).files.get('assets/dot.png')], [...files.get('assets/dot.png')]);
   check(`another hash is not kept${why}`, await again.keptAnswer({ name: 'x', hash: 'sha256-other' }), null);

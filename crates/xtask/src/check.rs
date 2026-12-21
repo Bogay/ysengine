@@ -261,6 +261,8 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-host", node(&["web/host.e2e.mjs"]));
     // Game packages downloaded in the page and hosted from memory (a server on port 8766).
     s.run("web-game-pack", node(&["web/game-pack.e2e.mjs"]));
+    // A kept game package updated by Range requests, and the whole download where the server ignores Range.
+    s.run("web-game-pack-delta", node(&["web/game-pack-delta.e2e.mjs"]));
     // Two pages meet in a relay's lobby and play (the hand-over from the lobby).
     s.run("web-lobby", node(&["web/lobby.e2e.mjs"]));
     // Open seats (#485): a desktop player alone, browsers dropping in and out; spectators.

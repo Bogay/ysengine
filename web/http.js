@@ -47,17 +47,33 @@ async function readBody(resp, d, progress) {
  *  them, keeps the picture and gives the answer as JSON text. An `"as"
  *  "pack"` request's bytes go to `pack(status, name, hash, bytes, game)`,
  *  which checks and mounts (or, for `"game" true`, keeps) the `.gay` and
- *  gives the answer as JSON text. */
-export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack = null, progress = null) {
+ *  gives the answer as JSON text. `delta(r, fetchFn, progress, clock)`
+ *  (web/game-packs.js GamePacks.delta) updates a game package that names a
+ *  kept copy (`"from"`) by fetching only the files that changed: its answer,
+ *  or null to download the package whole as usual. The request's `timeout`
+ *  covers the time on the network (`clock`, a NetClock: the update's range
+ *  requests and DID document, then the whole download), as on the desktop.
+ *  `current()` says the request is still wanted (a restart drops it): once it
+ *  isn't, nothing more is fetched, kept or mounted. */
+export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack = null, progress = null, delta = null, current = () => true) {
   const failed = (msg) => JSON.parse(m.httpFailed(msg));
   const limits = JSON.parse(m.httpLimits());
   if (r.image && !image) return failed('this page draws no images (no renderer)');
   if (r.pack && !pack) return failed('this page loads no packs');
+  const clock = new NetClock(r.timeout * 1000);
+  if (r.pack?.game && r.pack.from && r.pack.hash && !r.post && delta) {
+    const a = await delta(r, fetchFn, progress, clock);
+    if (a) return a;
+    if (!current()) return failed('dropped by a restart');
+  }
+  // What the update's network time left (checking files took none of it).
+  const left = clock.left();
+  if (left <= 0) return failed(`timed out after ${r.timeout} s`);
   // The body's limits, progress and answer are the engine's (crates/gay-http
   // download.rs, as on the desktop); this only reads the bytes.
   const d = new m.HttpDownload(JSON.stringify(r));
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), r.timeout * 1000);
+  const timer = setTimeout(() => ctl.abort(), left);
   try {
     const accept = r.image ? 'image/png,image/jpeg' : r.pack ? 'application/zip,application/octet-stream' : 'application/json';
     const headers = { accept, ...Object.fromEntries(r.headers) };
@@ -99,10 +115,39 @@ export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack 
     const done = d.finish();
     if (done.answer !== undefined) return JSON.parse(done.answer);
     if (done.image !== undefined) return JSON.parse(image(done.status, done.image, done.bytes));
-    return JSON.parse(await pack(done.status, done.pack.name, done.pack.hash ?? undefined, done.bytes, !!r.pack.game));
+    return JSON.parse(await pack(done.status, done.pack.name, done.pack.hash ?? undefined, done.bytes, !!r.pack.game, current));
   } finally {
     clearTimeout(timer);
     d.free?.();
+  }
+}
+
+/** A request's `timeout` for its time on the network (ms): what is spent,
+ *  and what is left. Work off the network (checking files) doesn't count. */
+export class NetClock {
+  constructor(timeout) {
+    this.timeout = timeout;
+    this.spent = 0;
+  }
+
+  left() {
+    return Math.max(0, this.timeout - this.spent);
+  }
+
+  /** The time is up (a request was cut off by it): nothing is left, whatever
+   *  the timer's rounding says. */
+  spendAll() {
+    this.spent = Math.max(this.spent, this.timeout);
+  }
+
+  /** Run `fn()` (a fetch, say) and count the time it takes. */
+  async time(fn) {
+    const t = performance.now();
+    try {
+      return await fn();
+    } finally {
+      this.spent += performance.now() - t;
+    }
   }
 }
 
@@ -148,6 +193,9 @@ export class Http {
     // A game package pinned to a hash kept already: its answer, or null
     // (web/game-packs.js keptAnswer; `current()` tells it the request is still wanted).
     this.keptGame = null;
+    // An update of a kept game package by ranges, or null for a whole
+    // download (web/game-packs.js delta).
+    this.deltaGame = null;
     this.now = {};    // answers that needed no network, for the next input
     this.ready = {};  // answers that came back, for the next input
     this.progress = {}; // latest download progress per request
@@ -219,7 +267,9 @@ export class Http {
     this.out++;
     // The picture is kept now; a restart meanwhile still drops the answer.
     const a = await send(m, request, this.fetchFn ?? globalThis.fetch.bind(globalThis), this.image, this.pack,
-      (p) => { if (gen === this.generation) this.progress[request.id] = p; });
+      (p) => { if (gen === this.generation) this.progress[request.id] = p; },
+      this.deltaGame && ((r, f, p, clock) => this.deltaGame(r, f, p, clock, () => gen === this.generation)),
+      () => gen === this.generation);
     this.out--;
     if (gen === this.generation) this.ready[request.id] = a;
   }
