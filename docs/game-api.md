@@ -276,8 +276,8 @@ like `"0.1.0"`), plus:
 - `scenes` and `prefabs`: every `scenes/<name>.yaml` and `prefabs/<name>.yaml`,
   `{name: data}` (see [Scene files](#scene-files)).
 - `edit`: only for the editor game under `gay edit <dir>`: `{"dir" "<dir>"}`,
-  the folder its [fs](prelude/fs.md) effects work in. In the browser studio's Scene mode it
-  also has `"embedded" true`.
+  the folder its [fs](prelude/fs.md) effects work in. In the browser studio (`web/edit.html`)
+  it also has `"studio"`, the page's game list and this game.
 
 It returns the initial state: any JSON-able data (maps, vectors, strings,
 numbers, booleans, nil). The [save](prelude/save.md) helpers read both.

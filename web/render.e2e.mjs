@@ -65,14 +65,14 @@ async function frameOf(game, renderer) {
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text().slice(0, 300)); });
   p.on('pageerror', (e) => errors.push(String(e).slice(0, 300)));
   try {
-    await p.goto(`${base}index.html?game=${game}&renderer=${renderer}&res=game&mute&offscreen`);
+    await p.goto(`${base}play.html?renderer=${renderer}&res=game&offscreen#${game}`);
     await p.waitForFunction(() => window.game?.hasState || window.game?.error, null, { timeout: 120000 });
     const got = await p.evaluate(async () => {
       const g = window.game;
       if (!g.renderer) return { backend: 'none' };   // can't happen: no renderer, no game
       g.paused = true;
       // The same room on both renderers: a resizable game's size follows its
-      // pane (studio.js fit), and the page's layout around it may differ by a
+      // window (play.js fit), and the page's layout around it may differ by a
       // line between runs (231x294 vs 231x307 once), so pin it here.
       if (g.config.resizable) {
         g.layout(1100, 700);
@@ -170,15 +170,14 @@ try {
   server.kill();
 }
 
-/** The page's "drawing with ..." note and any "the GPU stopped" lines. */
+/** The page's "drawing with ..." note and any "the GPU stopped" lines
+ *  (play.js logs them to the console) since its last load. */
 function notes(p) {
-  return p.evaluate(() => {
-    const lines = [...document.querySelectorAll('#log > div')].map((d) => d.textContent);
-    return {
-      drawing: lines.find((l) => l.startsWith('drawing with ')) ?? '',
-      stopped: lines.some((l) => l.startsWith('draw: the GPU stopped drawing')),
-    };
-  });
+  const lines = p.logged ?? [];
+  return {
+    drawing: lines.map((l) => /drawing with (.*)/.exec(l)?.[0]).find(Boolean) ?? '',
+    stopped: lines.some((l) => /draw: the GPU stopped drawing/.test(l)),
+  };
 }
 
 /** Falling back from WebGPU. Where showing a WebGPU canvas loses the
@@ -189,6 +188,9 @@ async function fallback() {
   const p = await browser.newPage({ viewport: { width: 1200, height: 900 } });
   const errors = [];
   p.on('pageerror', (e) => errors.push(String(e).slice(0, 300)));
+  p.on('console', (m) => p.logged.push(m.text()));
+  p.on('framenavigated', (f) => { if (f === p.mainFrame()) p.logged = []; });
+  p.logged = [];
   try {
     const ready = () => p.waitForFunction(() => window.game?.hasState || window.game?.error, null, { timeout: 120000 });
     const frame = () => p.evaluate(async () => {
@@ -196,7 +198,7 @@ async function fallback() {
       window.game.render();
       return Array.from((await window.game.renderer.takePixels())?.data ?? []);
     });
-    await p.goto(`${base}index.html?game=pong&mute`);
+    await p.goto(`${base}play.html#pong`);
     await ready();
     const auto = await notes(p);
     const backend = await p.evaluate(() => window.game.renderer?.backend);
@@ -207,14 +209,14 @@ async function fallback() {
     }
     check('fallback: the note says why WebGPU isn\'t used', /WebGL2 .*WebGPU: /.test(auto.drawing), auto.drawing);
     // Draw offscreen on WebGPU, then show the canvas: the device goes.
-    await p.goto(`${base}index.html?game=pong&mute&offscreen`);
+    await p.goto(`${base}play.html?offscreen#pong`);
     await ready();
     await p.evaluate(() => window.game.renderer.setOffscreen(false));
     await p.waitForTimeout(1500);
     check('fallback: a device lost mid-game is reported', (await notes(p)).stopped, (await notes(p)).drawing);
     check('fallback: and remembered for the tab',
       await p.evaluate(() => sessionStorage.getItem('gay-engine-renderer')) === 'webgl', 'nothing in sessionStorage');
-    await p.goto(`${base}index.html?game=pong&mute`);
+    await p.goto(`${base}play.html#pong`);
     await ready();
     const again = await notes(p);
     check(`fallback: a reload draws on WebGL2 (${again.drawing})`,

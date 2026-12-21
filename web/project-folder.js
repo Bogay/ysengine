@@ -1,6 +1,6 @@
-// The studio's project as a folder for fs effects (web/fs.js): the scene
-// editor in Scene mode (web/edit.js?studio) reads and saves the game's files
-// through it, so it sees the studio's edits and its saves become edits too.
+// A project (web/project.js) as a folder for fs effects (web/fs.js): the
+// studio (web/edit.js) on a static host and the sketch (web/sketch.js) read
+// and save the game's files through it, and their saves are the project's edits.
 // The project keeps text, and bytes of its own (an image or a sound added
 // with fs copy, a zip's files); the site's own files can't be renamed or
 // removed here, but files made in the studio can.

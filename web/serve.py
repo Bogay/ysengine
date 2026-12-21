@@ -199,7 +199,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        # The studio's game list (web/studio.js): each game's title and about from its config.
+        # The studio's game list (web/edit.js): each game's title and about from its config.
         if self.path.split('?')[0] == '/games.json':
             body = json.dumps(games_list('examples/games')).encode()
             self.send_response(200)

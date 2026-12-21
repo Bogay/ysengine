@@ -1,7 +1,7 @@
 // node web/project.test.mjs: the studio's projects (web/project.js) and how
 // its edits reach a game (web/engine.js overlayYaml, sceneDiff,
 // mergeSceneEdit).
-import { Copies, MemoryStore, Project, gameFromArchive, editable, fileKind, newFileProblem, pathTree, starterText } from './project.js';
+import { Copies, MemoryStore, Project, gameFromArchive, fileKind } from './project.js';
 import { mergeSceneEdit, overlayYaml, sceneDiff } from './engine.js';
 import { ProjectFolder } from './project-folder.js';
 
@@ -22,8 +22,6 @@ const kinds = {
   'src/deep/x.ys': 'text', 'scenes/deep/x.yaml': 'text', 'plugins/hex/assets/t.png': 'binary', 'dialogue/.yarn': 'text',
 };
 check('fileKind', Object.fromEntries(Object.keys(kinds).map((p) => [p, fileKind(p)])), kinds);
-check('editable: code, scenes and data only', ['main.ys', 'data/a.json', 'README.md', 'assets/a.png'].map(editable), [true, true, false, false]);
-check('starter text', ['src/a.ys', 'data/a.json', 'scenes/a.yaml'].map(starterText), ['!ys-0\n\n', '{}\n', '']);
 
 // A project over a fake site.
 const site = { 'files.json': JSON.stringify([['main.ys', 10], ['scenes/level.yaml', 5], ['assets/a.png', 99], ['../x', 1]]), 'main.ys': 'main text', 'scenes/level.yaml': 'a: 1\n' };
@@ -39,9 +37,6 @@ await p.write('main.ys', 'new text');
 check('an edit is read back and kept', [await p.read('main.ys'), p.isEdited('main.ys'), await store.all('g')], ['new text', true, { 'main.ys': 'new text' }]);
 await p.write('main.ys', 'main text');
 check('the site\'s text again is no edit', [p.isEdited('main.ys'), await store.all('g')], [false, {}]);
-check('a new file can\'t clash or leave the folder', [
-  newFileProblem('main.ys', p), newFileProblem('../a.ys', p), newFileProblem('a/b.png', p) != null, newFileProblem('src/new.ys', p),
-], ['main.ys is already there', '../a.ys: a path inside the game\'s folder, with no empty parts or ..', true, null]);
 await p.write('src/new.ys', '!ys-0\n');
 check('a new file', [p.isNew('src/new.ys'), p.paths().includes('src/new.ys'), p.overlay()], [true, true, { 'src/new.ys': '!ys-0\n' }]);
 const again = await new Project('g', 'http://x/g/', store, fetchFn).open();
@@ -49,10 +44,6 @@ check('edits come back on the next visit', again.overlay(), { 'src/new.ys': '!ys
 await again.revert('src/new.ys');
 check('revert of a new file takes it away', [again.has('src/new.ys'), await store.all('g')], [false, {}]);
 check('another game\'s edits are its own', await store.all('h'), {});
-check('pathTree', pathTree(['main.ys', 'src/a.ys', 'src/b.ys', 'assets/x/y.png']), {
-  dirs: { src: { dirs: {}, files: ['src/a.ys', 'src/b.ys'] }, assets: { dirs: { x: { dirs: {}, files: ['assets/x/y.png'] } }, files: [] } },
-  files: ['main.ys'],
-});
 
 // A folder without files.json lists its code from sources.json (a bundle).
 {
