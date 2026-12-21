@@ -541,6 +541,11 @@ engine-lang =: lang-impl-load(engine-lang-in)
     /// `text-width` and friends (`engine-fonts` in 75-text.ys).
     pub(super) fn load_font_metrics(&mut self) {
         let fonts = game_fonts(&*self.platform, &self.dir);
+        // The same fonts for shaping (text-impl-advs): a font HarfRust can't
+        // read keeps its per-character table only.
+        let shapers: Vec<(String, gay_render::shaping::Font)> =
+            fonts.iter().filter_map(|(n, p)| crate::fonts::load_shaper_with(p, |p| self.platform.read(p)).ok().map(|f| (n.clone(), f))).collect();
+        crate::shaping::set_fonts(shapers, &self.config.font_fallbacks);
         let (mut metrics, problems) = crate::fonts::metrics_of(fonts, |p| self.platform.read(p));
         for p in problems {
             eprintln!("{p}");

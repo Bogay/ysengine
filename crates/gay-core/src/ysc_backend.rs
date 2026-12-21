@@ -24,6 +24,7 @@ impl Ysc {
         crate::game::register_precompiled_prelude();
         let mut ys = on_big_stack(gay_ys_host::Instance::new);
         crate::yaml_fns::install(&mut ys);
+        crate::text_fns::install(&mut ys);
         Ysc { rt: RefCell::new(ys) }
     }
 

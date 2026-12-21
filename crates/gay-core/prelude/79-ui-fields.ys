@@ -67,7 +67,7 @@ defn ui-impl-fields-xs(line to):
   size =: text-impl-size(to m)
   ws =:
     if m:
-      then: map(fn([c] (size * text-impl-adv(m c))) line)
+      then: map(\(size * _1) text-impl-char-advs(to m apply(str line)))
       else: repeat(count(line) (size * 8))
   vec: reductions(+ 0 ws)
 

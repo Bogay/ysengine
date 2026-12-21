@@ -329,6 +329,10 @@ impl Gpu {
             match self.assets.read(&file) {
                 Ok(None) => return None,
                 Ok(Some(bytes)) => {
+                    // The same bytes again for shaping; a font HarfRust
+                    // can't read is drawn a character at a time.
+                    let shaper = crate::load::load::<crate::load_media::ShapeFont>(bytes.clone()).ok().map(|f| f.0);
+                    self.shapers.insert(name.to_string(), shaper);
                     found = Some(crate::load::load::<crate::load_media::Font>(bytes).map(|f| f.0).map_err(|e| format!("{file}: {e}")));
                     break;
                 }

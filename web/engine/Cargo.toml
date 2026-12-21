@@ -74,6 +74,11 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.naga]
 opt-level = "s"
+# Shaping (kerning, ligatures; #909) runs once per text, not per frame.
+[profile.release.package.harfrust]
+opt-level = "s"
+[profile.release.package.read-fonts]
+opt-level = "s"
 [profile.release.package.image]
 opt-level = "s"
 [profile.release.package.png]

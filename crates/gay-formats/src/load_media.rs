@@ -75,6 +75,19 @@ impl Fuzzable for Font {
     }
 }
 
+/// A font file again, for shaping (kerning, ligatures, scripts that join):
+/// HarfRust reads the same bytes `Font` gives ab_glyph for drawing (#909).
+/// Cheap to clone: the copies share the file.
+pub struct ShapeFont(pub harfrust::Font);
+
+impl Fuzzable for ShapeFont {
+    const KINDS: &'static [InputKind] = &[InputKind::Font];
+    type Input<'a> = Vec<u8>;
+    fn parse(bytes: Vec<u8>) -> Result<ShapeFont, LoadError> {
+        harfrust::Font::new(bytes, 0).map(ShapeFont).ok_or_else(|| LoadError("not a font HarfRust can shape".into()))
+    }
+}
+
 /// One face of a font file: a TTF, an OTF or a collection (.ttc, .otc).
 /// The CJK fonts a system has (the editor's `font-fallback`) often come as
 /// collections, whose faces' order isn't documented, so a face can be named

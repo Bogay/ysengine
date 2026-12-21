@@ -26,6 +26,7 @@ pub mod scenes;
 pub mod videos;
 pub mod view;
 pub mod window_looks;
+pub mod text_fns;
 pub mod yaml_fns;
 pub mod ys;
 pub mod ysc_backend;
@@ -34,7 +35,7 @@ pub mod ysc_backend;
 use gay_formats::{audio_rules, config_keys, load, load_archive, pack_exports, package, plugin_manifest, save_slot, sources, version, yaml_out};
 use gay_http as http;
 use gay_physics as physics;
-use gay_render::{draw, fonts, gpu, node};
+use gay_render::{draw, fonts, gpu, node, shaping};
 #[cfg(test)]
 use gay_render::packed;
 #[cfg(test)]

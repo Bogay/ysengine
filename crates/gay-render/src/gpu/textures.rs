@@ -64,30 +64,31 @@ impl Textures for Gpu {
             _ => fonts::rasterize(backup.as_ref().unwrap_or(&f), c, em_px),
         };
         let raster = raster.map(|r| if key.3 > 0 { fonts::dilate(&r, key.3 as f32 / 4.0) } else { r });
-        let image = raster.and_then(|r| {
-            let (x, y) = self.glyphs.place(r.w, r.h)?;
-            self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: self.glyphs.texture.as_ref()?,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d { x, y, z: 0 },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &r.rgba,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(r.w * 4), rows_per_image: None },
-                wgpu::Extent3d { width: r.w, height: r.h, depth_or_array_layers: 1 },
-            );
-            let n = GLYPH_ATLAS as f32;
-            Some(GlyphImage {
-                texture: GLYPH_TEXTURE,
-                uv: [x as f32 / n, y as f32 / n, (x + r.w) as f32 / n, (y + r.h) as f32 / n],
-                offset: r.offset,
-                size: [r.w as f32, r.h as f32],
-            })
-        });
+        let image = raster.and_then(|r| self.upload_glyph(&r));
         let copy = image;
         self.glyphs.cache.insert(key, (advance, copy));
         Some(Glyph { advance, image })
+    }
+
+    fn shape(&mut self, font: &str, line: &str, features: &[harfrust::Feature]) -> Option<shaping::Shaped> {
+        let stack = self.font_stack(font)?;
+        let shapers: Vec<&shaping::Font> = stack.iter().map(|s| &s.1).collect();
+        shaping::shape_line(&shapers, line, features).ok()
+    }
+
+    fn shaped_glyph(&mut self, font: &str, key: GlyphKey, em_px: f32, outline_px: f32) -> Option<GlyphImage> {
+        let outline_px = outline_px.clamp(0.0, fonts::MAX_OUTLINE_PX);
+        let ckey = (font.to_string(), (em_px * 4.0).round() as u32, key, (outline_px * 4.0).round() as u32);
+        if let Some(image) = self.glyphs.shaped.get(&ckey) {
+            return *image;
+        }
+        let GlyphKey::Id { font: k, id } = key else { return None };
+        let stack = self.font_stack(font)?;
+        let raster = fonts::rasterize_glyph(&stack.get(k as usize)?.0, ab_glyph::GlyphId(id), em_px);
+        let raster = raster.map(|r| if ckey.3 > 0 { fonts::dilate(&r, ckey.3 as f32 / 4.0) } else { r });
+        let image = raster.and_then(|r| self.upload_glyph(&r));
+        self.glyphs.shaped.insert(ckey, image);
+        image
     }
 
     fn shader(&mut self, name: &str) -> Option<(u32, Arc<[draw::ShaderParam]>)> {
@@ -538,4 +539,50 @@ pub(super) fn srgb_to_linear(c: f32) -> f32 {
 
 pub(super) fn linear_to_srgb(c: f32) -> f32 {
     if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
+}
+
+impl Gpu {
+    /// A font and its fallback fonts (the ones that loaded), as drawing and
+    /// shaping read them. None while one is still loading, and for a font
+    /// HarfRust can't shape: text is then drawn a character at a time.
+    fn font_stack(&mut self, name: &str) -> Option<Vec<(FontArc, shaping::Font)>> {
+        let mut stack = Vec::new();
+        let names = std::iter::once(name.to_string()).chain(self.font_fallbacks.get(name).cloned().unwrap_or_default());
+        for (i, n) in names.enumerate() {
+            let font = self.load_font(&n);
+            let shaper = self.shapers.get(&n).cloned().flatten();
+            match (font, shaper) {
+                (Some(f), Some(s)) => stack.push((f, s)),
+                // The font itself must work; a fallback that failed to load
+                // is left out (and one still loading is waited for).
+                _ if i == 0 => return None,
+                _ if !self.fonts.contains_key(&n) => return None,
+                _ => {}
+            }
+        }
+        Some(stack)
+    }
+
+    /// Put a rasterized glyph into the glyph atlas.
+    fn upload_glyph(&mut self, r: &fonts::Raster) -> Option<GlyphImage> {
+        let (x, y) = self.glyphs.place(r.w, r.h)?;
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: self.glyphs.texture.as_ref()?,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &r.rgba,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(r.w * 4), rows_per_image: None },
+            wgpu::Extent3d { width: r.w, height: r.h, depth_or_array_layers: 1 },
+        );
+        let n = GLYPH_ATLAS as f32;
+        Some(GlyphImage {
+            texture: GLYPH_TEXTURE,
+            uv: [x as f32 / n, y as f32 / n, (x + r.w) as f32 / n, (y + r.h) as f32 / n],
+            offset: r.offset,
+            size: [r.w as f32, r.h as f32],
+        })
+    }
 }

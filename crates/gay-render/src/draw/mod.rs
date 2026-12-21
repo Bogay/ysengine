@@ -72,6 +72,7 @@
 //! (`pick_view`) uses it: the `pick` effect asks which ids are under a point.
 
 use crate::node::{fixed, nums, Node};
+pub use crate::shaping::{GlyphKey, Shaped};
 use bytemuck::{Pod, Zeroable};
 use serde_json::Value;
 use std::collections::HashMap;

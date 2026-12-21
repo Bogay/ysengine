@@ -584,6 +584,7 @@ fn warn(a: &[YsValue]) -> R<YsValue> {
 /// The engine's yaml/load and yaml/dump, and printing that goes out at once.
 fn install(inst: &mut gay_ys_host::Instance) {
     gay_core::yaml_fns::install(inst);
+    gay_core::text_fns::install(inst);
     inst.define_native("clojure.core/say", say, 0);
     inst.define_native("clojure.core/println", println_fn, 0);
     inst.define_native("clojure.core/out", out, 0);

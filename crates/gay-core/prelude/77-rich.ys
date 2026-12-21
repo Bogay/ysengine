@@ -105,7 +105,7 @@ defn rich-impl-layout:
 # the engine loads font metrics (a font file changed).
 rich-impl-cache =: atom({})
 rich-impl-cache-max =:: 256
-rich-impl-layout-opts =:: ["font", "size", "w", "icon-size", "binds", "tags", "bold-font", "italic-font", "bold-italic-font"]
+rich-impl-layout-opts =:: ["font", "size", "w", "icon-size", "features", "binds", "tags", "bold-font", "italic-font", "bold-italic-font"]
 
 # Draw a layout from rich-layout. opts as for rich-text; "x", "y", "align",
 # "t", "chars", "color", "outline", "shadow" and "id" may change between
@@ -409,20 +409,26 @@ defn rich-impl-span-units(sp opts size em):
   m =: if(f text-impl-font(hash-map("font" f)) nil)
   base =: assoc(st "f" f "fb" fr.1 "fi" fr.2 "look" vector(f fr.1 fr.2 get(st "color")))
   cond:
-    contains?(sp "text"): mapv(fn([ch] assoc(base "c" str(ch) "w" rich-impl-char-w(ch m size))) seq(str(get(sp "text"))))
+    contains?(sp "text"): rich-impl-text-units(base str(get(sp "text")) f m size opts)
     contains?(sp "icon"): vector(assoc(base "icon" get(sp "icon") "w" (get(opts "icon-size" em) + (em * 0.1))))
     contains?(sp "key"): vector(rich-impl-key-unit(base get(sp "key") opts f size em))
     else: vector()
 
-defn rich-impl-char-w(ch m size):
-  cond:
-    (str(ch) == "\n"): 0
-    m: size * text-impl-adv(m ch)
-    else: size * 8
+# Ligatures are off in rich text, which places each character: a ligature
+# puts its width on its first character and the rest of the glyph can't move
+# with a character that has an effect or a style of its own.
+defn rich-impl-features(opts):
+  vec: concat(["-liga" "-clig"] get(opts "features" []))
+
+# One unit per character of a span's text, each as wide as the font shapes
+# it (kerning included) in the span.
+defn rich-impl-text-units(base t f m size opts):
+  advs =: text-impl-char-advs(hash-map("font" f "features" rich-impl-features(opts)) m t)
+  map-indexed: fn([i ch] assoc(base "c" str(ch) "w" if((str(ch) == "\n") 0 ((size * if(m 1 8)) * nth(advs i))))) seq(t)
 
 defn rich-impl-key-unit(base action opts f size em):
   label =: rich-impl-key-label(action get(opts "binds"))
-  w =: text-width(label if(f hash-map("font" f "size" size) hash-map("size" size)))
+  w =: text-width(label if(f hash-map("font" f "size" size "features" rich-impl-features(opts)) hash-map("size" size)))
   =>: assoc(base "key" action "label" label "w" (w + (em * 0.8)))
 
 # The font a unit draws in, and whether the engine fakes bold and italic.
@@ -618,7 +624,7 @@ defn rich-impl-ink?(u):
 
 defn rich-impl-text-cmd(r opts layout):
   c =: hash-map("text" get(r "c") "x" get(r "x") "y" get(r "y") "size" layout.size "color" or(get(r "color") get(opts "color" "white")))
-  c1 =: if(get(r "f") assoc(c "font" get(r "f")) c)
+  c1 =: if(get(r "f") assoc(c "font" get(r "f") "features" rich-impl-features(opts)) c)
   c2 =: if(get(r "fb") assoc(c1 "bold" true) c1)
   if get(r "fi"): assoc(c2 "italic" true) c2
 

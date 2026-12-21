@@ -88,9 +88,52 @@ fn font_metrics_reach_text_width() {
     assert!(game.error.is_none(), "{:?}", game.error);
     let got = game.ys.eval("!ys-0\n=>: text-width(\"Typeset\" {\"font\" \"outfit\" \"size\" 40})\n").unwrap();
     let font = crate::fonts::load_with(&dir.join("assets/outfit.ttf"), |p| std::fs::read(p)).unwrap();
-    let want: f32 = "Typeset".chars().map(|c| crate::fonts::advance(&font, c) * 40.0).sum();
-    assert!((got.as_f64().unwrap() as f32 - want).abs() < 0.01, "{got} vs {want}");
+    let plain: f32 = "Typeset".chars().map(|c| crate::fonts::advance(&font, c) * 40.0).sum();
+    // Shaped as the renderer draws it: kerned, so a little narrower than
+    // the characters' own advances added up (the "Ty" pair).
+    let shaper = crate::fonts::load_shaper_with(&dir.join("assets/outfit.ttf"), |p| std::fs::read(p)).unwrap();
+    let want = crate::shaping::shape_line(&[&shaper], "Typeset", &[]).unwrap().width * 40.0;
+    assert!((got.as_f64().unwrap() - want).abs() < 1e-9, "{got} vs {want}");
+    assert!(want < plain as f64 - 0.5, "kerning narrows Typeset: {want} vs {plain}");
     // Reset what this test defined, for tests that run after it.
+    game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+}
+
+/// text-width and text-wrap shape the text as the renderer does: kerned,
+/// with ligatures, and with `features` to change that. A paragraph wraps by
+/// the shaped widths, and a line wrapped at its own text-width stays whole.
+#[test]
+fn shaped_text_measures_and_wraps() {
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/typeset");
+    let game = Game::open(&dir, 1, Saves::default()).unwrap();
+    assert!(game.error.is_none(), "{:?}", game.error);
+    let num = |src: &str| game.ys.eval(&format!("!ys-0\n=>: {src}\n")).unwrap().as_f64().unwrap();
+    let shaper = crate::fonts::load_shaper_with(&dir.join("assets/outfit.ttf"), |p| std::fs::read(p)).unwrap();
+    let em = |t: &str, f: &[&str]| crate::shaping::shape_line(&[&shaper], t, &crate::shaping::parse_features(f).unwrap()).unwrap().width;
+    let w = |t: &str, f: &str| num(&format!("text-width(\"{t}\" {{\"font\" \"outfit\" \"size\" 20 \"features\" [{f}]}})"));
+    // The same numbers as shaping directly, kerning and ligatures on or off.
+    assert_eq!(w("AV To", ""), em("AV To", &[]) * 20.0);
+    assert_eq!(w("AV To", "\"-kern\""), em("AV To", &["-kern"]) * 20.0);
+    assert!(w("AV To", "\"-kern\"") > w("AV To", "") + 1.0);
+    assert_eq!(w("office", "\"-liga\" \"-clig\""), em("office", &["-liga", "-clig"]) * 20.0);
+    assert!(w("office", "\"-liga\"") > w("office", ""));
+    // Several lines: the widest.
+    assert_eq!(w("AV\\nAV To", ""), em("AV To", &[]) * 20.0);
+    // Wrapping: every wrapped line fits, and a line wrapped at its own width stays whole.
+    let story = "Tomorrow we travel to Venice, where waves wash over Avalon Way; AVA Typewriter";
+    let opts = "{\"font\" \"outfit\" \"size\" 18}";
+    let wrapped = game.ys.eval(&format!("!ys-0\n=>: text-wrap(\"{story}\" 200 {opts})\n")).unwrap();
+    let lines: Vec<&str> = wrapped.as_str().unwrap().split('\n').collect();
+    assert!(lines.len() > 2, "{lines:?}");
+    for l in &lines {
+        assert!(em(l, &[]) * 18.0 <= 200.0 + 1e-6, "{l:?} is {}", em(l, &[]) * 18.0);
+    }
+    assert_eq!(lines.join(" "), story);
+    let own = em(story, &[]) * 18.0;
+    let whole = game.ys.eval(&format!("!ys-0\n=>: text-wrap(\"{story}\" {own} {opts})\n")).unwrap();
+    assert_eq!(whole.as_str().unwrap(), story);
+    // The drawn line is as wide as measured: text-width is shape_line's width.
+    assert_eq!(num(&format!("text-width(\"{story}\" {opts})")), own);
     game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
 }
 

@@ -1700,6 +1700,7 @@ dependencies = [
  "ed25519-dalek",
  "flate2",
  "gay-ys-host",
+ "harfrust",
  "hmac",
  "image",
  "matroska-demuxer",

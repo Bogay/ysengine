@@ -21,6 +21,12 @@ pub fn load_with(path: &Path, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) 
     crate::load::load::<crate::load_media::Font>(bytes).map(|f| f.0).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// The font at `path` for shaping (`shaping::shape_line`), read by `read`.
+pub fn load_shaper_with(path: &Path, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) -> Result<crate::shaping::Font, String> {
+    let bytes = read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    crate::load::load::<crate::load_media::ShapeFont>(bytes).map(|f| f.0).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// Every font in `assets/` by name (file stem), sorted.
 #[cfg(any(test, feature = "test-support"))]
 pub fn find(assets: &Path) -> Vec<(String, PathBuf)> {
@@ -231,7 +237,13 @@ pub struct Raster {
 
 /// Rasterize `c` at an em size of `em_px` pixels. None for blank glyphs (space).
 pub fn rasterize(font: &FontArc, c: char, em_px: f32) -> Option<Raster> {
-    let glyph = font.glyph_id(c).with_scale_and_position(px_scale(font, em_px), point(0.0, 0.0));
+    rasterize_glyph(font, font.glyph_id(c), em_px)
+}
+
+/// Rasterize glyph `id` of `font` (what shaping picked, which may be no
+/// character's: a ligature) at an em size of `em_px` pixels.
+pub fn rasterize_glyph(font: &FontArc, id: GlyphId, em_px: f32) -> Option<Raster> {
+    let glyph = id.with_scale_and_position(px_scale(font, em_px), point(0.0, 0.0));
     let outlined = font.outline_glyph(glyph)?;
     let b = outlined.px_bounds();
     let (w, h) = (b.width() as u32, b.height() as u32);

@@ -3264,15 +3264,18 @@ export class Game {
         }
         if (!bytes) throw new Error(`no ${name.startsWith('pack://') ? name : `assets/${name}`}.ttf`);
         // crates/gay-render/src/fonts.rs's metrics, through the engine's module: the same
-        // numbers the desktop hands the prelude. The renderer loads the
-        // font itself when text uses it.
-        this.fonts.set(name, JSON.parse((await loadEngine()).fontMetrics(new Uint8Array(bytes))));
+        // numbers the desktop hands the prelude, and the file for shaping (shaping.rs). The
+        // renderer loads the font itself when text uses it.
+        const engine = await loadEngine();
+        this.fonts.set(name, JSON.parse(engine.fontMetrics(new Uint8Array(bytes))));
+        engine.registerShaper(name, new Uint8Array(bytes));
       } catch (e) {
         this.log(`font ${name}: ${e.message ?? e}`);
       }
     }
     // Each font's fallback fonts, for the renderer and text-width (crates/gay-render/src/fonts.rs add_fallbacks).
     this.renderer?.setFontFallbacks?.(JSON.stringify(fallbacks));
+    (await loadEngine()).setShapingFallbacks(JSON.stringify(fallbacks));
     if (!this.fonts.size) return;
     const withFallbacks = [...this.fonts].map(([name, m]) => {
       const { fallback: _, ...own } = m;

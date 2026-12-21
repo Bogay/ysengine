@@ -2,6 +2,7 @@
 
 use crate::draw::{self, Batch, Glyph, GlyphImage, Textures, Vertex};
 use crate::fonts;
+use crate::shaping::{self, GlyphKey};
 use ab_glyph::FontArc;
 use anyhow::{anyhow, Context, Result};
 use std::collections::HashMap;
@@ -231,6 +232,9 @@ pub struct Gpu {
     atlases: HashMap<String, Result<HashMap<String, draw::Region>, String>>,
     assets: Mounts,
     fonts: HashMap<String, Option<FontArc>>,
+    /// The same fonts for shaping (`None`: HarfRust can't read it, so its
+    /// text is drawn and measured a character at a time).
+    shapers: HashMap<String, Option<shaping::Font>>,
     glyphs: GlyphAtlas,
     /// Draws the CJK characters a font lacks (`set_font_fallback`).
     fallback: Option<FontFallback>,
@@ -735,6 +739,8 @@ struct GlyphAtlas {
     /// (font, em size in quarter pixels, char, outline in quarter pixels)
     /// -> advance per em and image.
     cache: HashMap<(String, u32, char, u32), (f32, Option<GlyphImage>)>,
+    /// The same for shaped glyphs: (font, em size, glyph, outline) -> image.
+    shaped: HashMap<(String, u32, GlyphKey, u32), Option<GlyphImage>>,
     /// Shelf packer: next free x, top of the current shelf, its height.
     x: u32,
     y: u32,
@@ -744,6 +750,7 @@ struct GlyphAtlas {
 impl GlyphAtlas {
     fn clear(&mut self) {
         self.cache.clear();
+        self.shaped.clear();
         (self.x, self.y, self.row) = (0, 0, 0);
     }
 

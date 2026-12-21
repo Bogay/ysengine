@@ -9,6 +9,15 @@
 # 256-character block (crates/gay-render/src/fonts.rs).
 engine-fonts =:: {}
 
+# The engine also gives YS two natives that shape a text with a TTF font
+# (kerning, ligatures, scripts that join; the same code draws the text, see
+# crates/gay-render/src/shaping.rs): text-impl-advs(font text features) is
+# the advance per em of each character of text (a line break is 0; a
+# ligature's width is on its first character), and text-impl-width(font text
+# features) those added up in order. features is nil or a list like
+# ["liga" "-kern" "ss01"]. Both answer nil for a font that can't be shaped,
+# and then the table above is used a character at a time.
+
 # The metrics for opts' "font", or nil for the built-in 8px bitmap font.
 defn text-impl-font(opts):
   name =: get(opts "font")
@@ -99,22 +108,38 @@ defn text-impl-cell(n):
     (n <= 262141): 1
     else: nil
 
-defn text-impl-line-width(line size m):
+# The advance per em of each character of text (a line break is 0) in font
+# metrics m (not nil), as the engine draws it: shaped, else from the table.
+# For a bitmap font (m nil) every character is 1.
+defn text-impl-char-advs(opts m text):
+  t =: str(text)
   if m:
-    then: size * reduce(fn([w c] (w + text-impl-adv(m c))) 0 line)
+    then:
+      or text-impl-advs(get(opts "font") t get(opts "features")):
+        mapv(fn([c] if((str(c) == "\n") 0 text-impl-adv(m c))) vec(t))
+    else: vec(repeat(count(t) 1))
+
+# Width in pixels of one line (no line break) at size.
+defn text-impl-line-width(line size m opts):
+  if m:
+    then:
+      w =: text-impl-width(get(opts "font") line get(opts "features"))
+      =>: size * if(w w reduce(fn([w c] (w + text-impl-adv(m c))) 0 line))
     else: size * 8 * count(line)
 
 # Width in pixels of the widest line, as the engine draws it.
 #   text-width("Score" {"size" 3})               bitmap font, 3x8px
 #   text-width("Score" {"font" "outfit" "size" 24})
-# opts takes the same "font" and "size" as the text draw command, so a draw
-# command map works too: text-width(cmd.text cmd).
+# opts takes the same "font", "size" and "features" as the text draw command,
+# so a draw command map works too: text-width(cmd.text cmd). "features" are
+# OpenType features for a TTF font, like ["liga" "-kern" "ss01"]; kerning and
+# the font's usual ligatures are on without them.
 defn text-width:
   (text): text-width(text {})
   (text opts):
     m =: text-impl-font(opts)
     size =: text-impl-size(opts m)
-    reduce max 0: map(\(text-impl-line-width(_1 size m)) text-impl-split-lines(text))
+    reduce max 0: map(\(text-impl-line-width(_1 size m opts)) text-impl-split-lines(text))
 
 # Distance in pixels from one line's top to the next.
 defn text-line-height:
@@ -181,41 +206,70 @@ defn text-impl-pieces(word):
   step =: fn([acc i] if(text-impl-break?(nth(cs (i - 1)) nth(cs i)) conj(acc str(nth(cs i))) conj(pop(acc) str(peek(acc) nth(cs i)))))
   =>: reduce(step vector(str(first(cs))) range(1 count(cs)))
 
-# [separator piece] for each place a line may break: " " before a word's
-# first piece, "" before the pieces after it.
-defn text-impl-units(ws):
-  mapcat: \(map-indexed(fn([i p] vector(if(zero?(i) " " "") p)) text-impl-pieces(_1))) ws
+# Does the character break a line as `words` splits it (ASCII white space)?
+defn text-impl-space?(c):
+  n =: int(c)
+  =>: (n == 32) || (n == 9) || (n == 10) || (n == 12) || (n == 13)
 
-# acc is [lines sum-of-last-line]. Each step adds only the new piece: ef
-# folds a string's advances onto a running sum, in the same order
-# text-width adds a whole line, so a line wrapped at its own text-width
-# still fits; px turns a sum into pixels.
-defn text-impl-wrap-step(max-w ef px acc u):
+# The first index at or after i in cs that is not white space.
+defn text-impl-skip-space(cs i):
+  if ((i < count(cs)) && text-impl-space?(nth(cs i))):
+    then: text-impl-skip-space(cs (i + 1))
+    else: i
+
+# The index in cs where each of words ws starts, as `words` found them.
+defn text-impl-word-starts(cs ws):
+  loop [p 0 rest-ws ws out []]:
+    if empty?(rest-ws):
+      then: out
+      else: recur(text-impl-skip-space(cs (p + count(first(rest-ws)))) rest(rest-ws) conj(out p))
+
+# [separator piece sep-index from to] for each place a line may break in
+# word w, which starts at index s of the line: " " before a word's first
+# piece, "" before the pieces after it. sep-index is the space before the
+# word, from and to the piece's characters in the line.
+defn text-impl-word-units(w s):
+  ps =: text-impl-pieces(w)
+  offs =: vec(reductions(+ s map(count ps)))
+  =>: map-indexed(fn([i p] vector(if(zero?(i) " " "") p (s - 1) nth(offs i) nth(offs (i + 1)))) ps)
+
+defn text-impl-units(ws starts):
+  mapcat: \(text-impl-word-units(_1 _2)) ws starts
+
+# acc is [lines sum-of-last-line]. Each step adds only the new piece: the
+# characters' advances (advs, shaped with the whole line once) are folded
+# onto a running sum in the order text-width adds a whole line, so a line
+# wrapped at its own text-width still fits; px turns a sum into pixels.
+defn text-impl-wrap-step(max-w advs px acc u):
   lines e =: acc
-  sep p =: u
-  joined =: ef(ef(e sep) p)
+  sep p si from to =: u
+  ef =: fn([e0 a b] reduce(fn([w i] (w + nth(advs i))) e0 range(a b)))
+  joined =: ef(if((sep == " ") (e + nth(advs si)) e) from to)
   if (px(joined) <= max-w):
     then: vector(conj(pop(lines) str(peek(lines) sep p)) joined)
-    else: vector(conj(lines p) ef(0 p))
+    else: vector(conj(lines p) ef(0 from to))
 
-defn text-impl-wrap-line(line max-w ef px):
-  units =: text-impl-units(words(line))
+defn text-impl-wrap-line(line max-w advs px):
+  ws =: words(line)
+  units =: text-impl-units(ws text-impl-word-starts(vec(line) ws))
   if empty?(units):
     then: vector("")
     else:
-      p =: second(first(units))
-      first: reduce(partial(text-impl-wrap-step max-w ef px) vector(vector(p) ef(0 p)) rest(units))
+      u =: first(units)
+      first: reduce(partial(text-impl-wrap-step max-w advs px) vector(vector(second(u)) reduce(fn([w i] (w + nth(advs i))) 0 range(nth(u 3) nth(u 4)))) rest(units))
 
 # Break text into lines no wider than max-w pixels, at spaces, and between
 # characters of Chinese and Japanese text. Existing line breaks stay; a
-# single word wider than max-w gets a line of its own.
+# single word wider than max-w gets a line of its own. Each line of text is
+# shaped once and the pieces are measured by adding up the characters'
+# advances in it, as text-width adds them, so a line wrapped at its own
+# text-width stays whole.
 #   text: text-wrap(story 300 {"font" "outfit" "size" 18})
 defn text-wrap:
   (text max-w): text-wrap(text max-w {})
   (text max-w opts):
     m =: text-impl-font(opts)
     size =: text-impl-size(opts m)
-    ef =: if(m fn([e s] reduce(fn([w c] (w + text-impl-adv(m c))) e s)) fn([e s] (e + count(s))))
     px =: if(m \(size * _1) \(size * 8 * _1))
     join "\n":
-      mapcat: \(text-impl-wrap-line(_1 max-w ef px)) text-impl-split-lines(text)
+      mapcat: \(text-impl-wrap-line(_1 max-w text-impl-char-advs(opts m _1) px)) text-impl-split-lines(text)

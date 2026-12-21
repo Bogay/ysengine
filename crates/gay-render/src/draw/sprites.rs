@@ -47,8 +47,18 @@ pub fn bold_offset(size: f32) -> f32 {
 /// An effect's numbers and colour.
 pub(super) type FxPart = (Vec<f32>, [f32; 4]);
 
-/// A character of laid-out TTF text: the char, its pen x and its plain glyph.
-pub(super) type PlacedChar = (char, f32, Option<GlyphImage>);
+/// A glyph of laid-out TTF text: what it is, its pen x, its offset below
+/// the baseline and its plain image.
+pub(super) type PlacedChar = (GlyphKey, f32, f32, Option<GlyphImage>);
+
+/// A text command's `features: ["liga" "-kern" "ss01"]`: OpenType features
+/// for shaping a TTF font's text.
+pub(super) fn text_features<'v, N: Node<'v>>(cmd: N) -> Result<Vec<harfrust::Feature>, String> {
+    let Some(v) = cmd.get("features").filter(|v| !v.is_null()) else { return Ok(Vec::new()) };
+    let names: Option<Vec<String>> = v.items().and_then(|it| it.map(|f| f.as_str().map(str::to_string)).collect());
+    let names = names.ok_or("text features needs a list of names like [\"liga\" \"-kern\"]")?;
+    crate::shaping::parse_features(&names).map_err(|e| format!("text features: {e}"))
+}
 
 pub(super) fn text_fx<'v, N: Node<'v>>(cmd: N) -> Result<TextFx, String> {
     let black = [0.0, 0.0, 0.0, 1.0];

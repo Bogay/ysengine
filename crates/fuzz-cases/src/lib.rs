@@ -19,6 +19,7 @@ pub use gay_formats::load_media;
 use gay_render::atlas;
 use gay_render::mesh;
 use gay_render::fonts;
+use gay_render::shaping;
 use gay_formats::auth;
 use gay_formats::wire;
 use gay_formats::version;
@@ -288,6 +289,12 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 for c in ['A', 'g', '中', '\u{0}', '😀'] {
                     let _ = fonts::rasterize(&f, c, 24.0);
                     let _ = fonts::advance(&f, c);
+                }
+            }
+            // The same bytes for shaping: whatever loads must shape.
+            if let Ok(load_media::ShapeFont(f)) = load::<load_media::ShapeFont>(data.to_vec()) {
+                for text in ["AV fi", "a\u{4E2D}b", "\u{5D0}\u{5D1} ab", "\u{627}\u{644}\u{639}", "e\u{301}\u{200D}x"] {
+                    let _ = shaping::shape_line(&[&f], text, &[]);
                 }
             }
             // A face of a collection, as the editor's font fallback reads one.

@@ -27,11 +27,12 @@ use gay_formats::audio_rules;
 use gay_render::draw;
 use gay_render::host_input;
 use gay_render::fonts;
+use gay_render::shaping;
 use gay_render::node;
 use gay_render::packed;
 use gay_render::gpu;
 use gay_formats::yaml_out;
-use gay_core::{fs_check, yaml_fns};
+use gay_core::{fs_check, text_fns, yaml_fns};
 // Atlases, glTF JSON, PNGs and fonts are read through the engine's loader.
 use gay_formats::load;
 use gay_formats::load_media;

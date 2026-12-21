@@ -24,6 +24,7 @@ disallowed-methods = [
     { path = "ab_glyph::FontArc::try_from_slice", reason = "load fonts with crates/gay-formats/src/load_media.rs (fuzzed)" },
     { path = "ab_glyph::FontRef::try_from_slice", reason = "load fonts with crates/gay-formats/src/load_media.rs (fuzzed)" },
     { path = "ab_glyph::FontVec::try_from_vec", reason = "load fonts with crates/gay-formats/src/load_media.rs (fuzzed)" },
+    { path = "harfrust::Font::new", reason = "load fonts with crates/gay-formats/src/load_media.rs (fuzzed)" },
     { path = "rodio::decoder::Decoder::new", reason = "decode sounds with crates/gay-formats/src/load_media.rs (fuzzed)" },
     { path = "rodio::decoder::Decoder::new_looped", reason = "decode sounds with crates/gay-formats/src/load_media.rs (fuzzed)" },
     { path = "serde_json::Deserializer::from_str", reason = "parse outside input with crates/gay-formats/src/load.rs (fuzzed)" },

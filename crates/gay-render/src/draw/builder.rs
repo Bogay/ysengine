@@ -302,7 +302,7 @@ impl<'a> Builder<'a> {
     /// With `fx`, the whole text's shadow is drawn first, then its outline,
     /// then the text, so no glyph's outline covers its neighbour.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn font_text(&mut self, s: &str, font: &str, x: f32, y: f32, size: f32, align: Option<&str>, color: [f32; 4], fx: TextFx) -> Result<(), String> {
+    pub(super) fn font_text(&mut self, s: &str, font: &str, x: f32, y: f32, size: f32, align: Option<&str>, color: [f32; 4], fx: TextFx, features: &[harfrust::Feature]) -> Result<(), String> {
         let scoped = self.sc(font);
         let Some((ascent, line_h)) = self.textures.font(&scoped) else {
             return Err(format!("no font assets/{font}.ttf"));
@@ -314,14 +314,22 @@ impl<'a> Builder<'a> {
         let (scale, rs) = (self.scale.max(0.01), self.scale.max(0.01) * zoom);
         // Quarter-pixel steps keep the glyph cache small when sizes animate.
         let em_px = ((size * rs * 4.0).round() / 4.0).max(1.0);
-        // Each line as (char, pen x, plain glyph image), and its width.
+        // Each line as its glyphs (key, pen x, y, plain image), and its width.
+        // A shaped line (kerning, ligatures, scripts) places glyphs where
+        // text-width counts them; a font that can't be shaped is laid out a
+        // character at a time.
         let mut lines: Vec<(Vec<PlacedChar>, f32)> = Vec::new();
         for l in s.split('\n') {
+            if let Some(sh) = self.textures.shape(&scoped, l, features) {
+                let chars = sh.glyphs.iter().map(|g| (g.key, (g.x * size as f64) as f32, (g.y * size as f64) as f32, self.textures.shaped_glyph_or_char(&scoped, g.key, em_px, 0.0))).collect();
+                lines.push((chars, (sh.width * size as f64) as f32));
+                continue;
+            }
             let mut pen = 0.0;
             let mut chars = Vec::new();
             for c in l.chars() {
                 if let Some(g) = self.textures.glyph(&scoped, c, em_px, 0.0) {
-                    chars.push((c, pen, g.image));
+                    chars.push((GlyphKey::Char(c), pen, 0.0, g.image));
                     pen += g.advance * size;
                 }
             }
@@ -355,11 +363,11 @@ impl<'a> Builder<'a> {
         for ([dx, dy], outline, c) in passes {
             for (row, (chars, _)) in lines.iter().enumerate() {
                 let base = snap_axis(y + dy + ascent * size + row as f32 * line_h * size, xf[3], xf[5]);
-                for &(ch, pen, plain) in chars {
-                    let im = if outline > 0.0 { self.textures.glyph(&scoped, ch, em_px, outline).and_then(|g| g.image) } else { plain };
+                for &(key, pen, down, plain) in chars {
+                    let im = if outline > 0.0 { self.textures.shaped_glyph_or_char(&scoped, key, em_px, outline) } else { plain };
                     let Some(im) = im else { continue };
                     let gx = snap_axis(x + dx + pen, xf[0], xf[4]) + im.offset[0] / rs;
-                    let gy = base + im.offset[1] / rs;
+                    let gy = base + down + im.offset[1] / rs;
                     let (w, h) = (im.size[0] / rs, im.size[1] / rs);
                     let [u0, v0, u1, v1] = im.uv;
                     // Italic slants about the baseline: x moves right by

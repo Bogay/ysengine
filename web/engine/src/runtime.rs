@@ -169,6 +169,7 @@ impl YsInstance {
         }
         let mut inner = gay_ys_host::Instance::new();
         crate::yaml_fns::install(&mut inner);
+        crate::text_fns::install(&mut inner);
         YsInstance {
             inner,
             view: Vec::new(),

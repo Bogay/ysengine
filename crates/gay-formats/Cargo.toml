@@ -8,7 +8,7 @@ publish = false
 
 [features]
 # Images and fonts (load_media).
-media = ["dep:image", "dep:ab_glyph", "dep:ttf-parser"]
+media = ["dep:image", "dep:ab_glyph", "dep:harfrust", "dep:ttf-parser"]
 # Sounds, decoded with rodio (load_media's Sound).
 audio = ["media", "dep:rodio"]
 # Package archives: zip, .gay and .tgz (load_archive, package).
@@ -31,6 +31,8 @@ serde_yaml_ng = "0.10"
 sha2 = "0.10"
 thiserror = "2"
 ab_glyph = { version = "0.2", optional = true }
+# The same fonts again for shaping (load_media's ShapeFont, #909).
+harfrust = { version = "0.16", optional = true }
 flate2 = { version = "1", optional = true }
 image = { version = "0.25", optional = true, default-features = false, features = ["png", "gif", "jpeg"] }
 # Decoders only: the engine turns on playback with its own rodio.

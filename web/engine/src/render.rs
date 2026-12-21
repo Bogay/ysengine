@@ -6,7 +6,7 @@
 //! `take_wanted()`, the page fetches it and hands it over with `add_file()`
 //! (or `add_missing()`), then draws again.
 
-use crate::{draw, fonts, gpu, node, packed};
+use crate::{draw, fonts, gpu, node, packed, shaping};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
@@ -46,6 +46,25 @@ impl gpu::Assets for WebAssets {
 pub fn font_metrics(bytes: Vec<u8>) -> Result<String, JsError> {
     let font = crate::load::load::<crate::load_media::Font>(bytes).map_err(|e| JsError::new(&e.to_string()))?;
     Ok(fonts::metrics(&font.0).to_string())
+}
+
+/// Give the prelude's `text-width` and `text-wrap` the font to shape with
+/// (crates/gay-render/src/shaping.rs), as the desktop does for every font in
+/// `assets/`: the page calls it with each font's bytes beside `fontMetrics`,
+/// and the renderer reads the same file when text is drawn.
+#[wasm_bindgen(js_name = registerShaper)]
+pub fn register_shaper(name: &str, bytes: Vec<u8>) -> Result<(), JsError> {
+    let font = crate::load::load::<crate::load_media::ShapeFont>(bytes).map_err(|e| JsError::new(&e.to_string()))?;
+    shaping::add_font(name, font.0);
+    Ok(())
+}
+
+/// The fallback lists `registerShaper`'s fonts shape with, as JSON
+/// `{font: [fallback ...]}` (see `Renderer::setFontFallbacks`, which sets the
+/// same lists for drawing).
+#[wasm_bindgen(js_name = setShapingFallbacks)]
+pub fn set_shaping_fallbacks(json: &str) {
+    shaping::set_fallbacks(&serde_json::from_str::<fonts::Fallbacks>(json).unwrap_or_default());
 }
 
 /// A packed view's commands (crates/gay-render/src/packed.rs) as the JSON text of a list,
@@ -403,6 +422,7 @@ impl Renderer {
     pub fn set_font_fallbacks(&mut self, json: &str) {
         let f: fonts::Fallbacks = serde_json::from_str(json).unwrap_or_default();
         self.gpu.set_font_fallbacks(&f);
+        shaping::set_fallbacks(&f);
     }
 
     /// Answer `pick` effects (a JSON list of `{"pick" [x y] "tag" t}`)

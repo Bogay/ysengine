@@ -13,6 +13,7 @@ use gay_formats::{load, load_media, netcode};
 pub mod atlas;
 pub mod draw;
 pub mod fonts;
+pub mod shaping;
 pub mod gpu;
 pub mod host_input;
 pub mod mesh;

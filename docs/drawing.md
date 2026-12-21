@@ -232,8 +232,12 @@ Text uses the built-in 8px bitmap font unless the command names a font:
   none of them has falls back as above. The browser loads the fallback fonts too.
   Glyphs are rasterized on first use at the window's real pixel size, so text stays sharp
   when the window is scaled.
-- Lines are the font's line height apart. Kerning and ligatures are not applied, so widths
-  are the sum of the glyph advances, which is what `text-width` adds up.
+- Lines are the font's line height apart. TTF text is shaped (HarfRust): kerning and the
+  font's usual ligatures are on, and Arabic, Hebrew and the scripts of India join and reorder
+  as they should, right-to-left runs placed by the Unicode bidi rules. `features: ["liga" "-kern"
+  "ss01"]` turns OpenType features on or off for the whole text (`-name` is off, `name=2` picks a
+  value; a range like `kern[2:4]` is not supported). `text-width` and `text-wrap` shape the same
+  way, so widths are what is drawn, in the browser too. The bitmap font is not shaped.
 - To measure, wrap or center text in `update` or `view`, use the prelude's
   [text helpers](prelude/text.md): `text-width`, `text-height`, `text-line-height`
   and `text-wrap`. They know each font's metrics because the engine hands them to the
