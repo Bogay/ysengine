@@ -1,6 +1,6 @@
 [package]
 name = "gay-schema"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 description = "GAY Engine's schema checker, a native plugin (#537): checks a value against a schema written as plain YS/YAML data and gives the problems back as data (schema-check, schema-fill). gay-server checks actor messages with it too."
 license = "MIT"

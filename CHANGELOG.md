@@ -9,6 +9,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+## 0.6.0 (2026-12-21)
+
 - **A video plays its own sound (#908).** The Opus track inside a WebM now plays with the
   picture, when no sound file sits beside the video, on the desktop (`--features video`, decoded
   with the pure-Rust opus-pure) and in the browser. `{"sound" "intro.webm"}` plays only a video's
