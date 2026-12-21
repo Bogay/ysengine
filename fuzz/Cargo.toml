@@ -288,6 +288,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "remote-message"
+path = "fuzz_targets/remote-message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "rich-text"
 path = "fuzz_targets/rich-text.rs"
 test = false

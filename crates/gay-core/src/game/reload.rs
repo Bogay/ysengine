@@ -19,10 +19,7 @@ impl Game {
                     // Online games share every input, so a local file
                     // change can't go in; they see it on the next start.
                     if self.has_state && self.net.is_null() {
-                        match &mut self.scene_edit {
-                            Some(old) => scenes::merge_edits(old, edit),
-                            None => self.scene_edit = Some(edit),
-                        }
+                        self.add_scene_edit(edit);
                     }
                 }
                 self.scenes = new;
@@ -64,6 +61,15 @@ impl Game {
     /// Is a scene edit waiting for the next update?
     pub fn has_scene_edit(&self) -> bool {
         self.scene_edit.is_some()
+    }
+
+    /// Give the next update this scene edit too (an editor's, from another
+    /// device: crates/gay/src/remote/), merged with any waiting.
+    pub fn add_scene_edit(&mut self, edit: Value) {
+        match &mut self.scene_edit {
+            Some(old) => scenes::merge_edits(old, edit),
+            None => self.scene_edit = Some(edit),
+        }
     }
 
     /// The pending scene edit, for the next update's input.scene-edit.

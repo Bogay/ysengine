@@ -1,0 +1,48 @@
+//! Without the `remote` cargo feature: the same names as src/remote/link.rs and
+//! src/remote/listen.rs, which can never be made.
+
+use anyhow::{bail, Result};
+use serde_json::Value;
+use std::sync::mpsc::{Receiver, Sender};
+
+const OFF: &str = "this engine was built without remote debugging (the `remote` cargo feature)";
+
+pub(crate) enum Remote {}
+
+impl Remote {
+    pub(crate) fn connect(_url: &str) -> Result<Remote> {
+        bail!("--remote: {OFF}")
+    }
+    pub(crate) fn poll(&mut self) -> Vec<Value> {
+        match *self {}
+    }
+    pub(crate) fn reply(&self, _reply: Value) {
+        match *self {}
+    }
+    pub(crate) fn held(&self) -> bool {
+        match *self {}
+    }
+    pub(crate) fn set_held(&mut self, _held: bool) {
+        match *self {}
+    }
+    pub(crate) fn note(&mut self, _fx: &[Value], _tick: u64) {
+        match *self {}
+    }
+    pub(crate) fn take_logs(&mut self) -> Vec<Value> {
+        match *self {}
+    }
+}
+
+pub(crate) enum Listener {}
+
+impl Listener {
+    pub(crate) fn start(_port: u16) -> Result<Listener> {
+        bail!("game listen: {OFF}")
+    }
+    pub(crate) fn take(&mut self) -> Option<(Sender<String>, Receiver<Option<String>>)> {
+        match *self {}
+    }
+    pub(crate) fn status(&self) -> Value {
+        match *self {}
+    }
+}

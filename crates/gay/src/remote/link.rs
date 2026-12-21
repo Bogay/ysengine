@@ -1,0 +1,144 @@
+//! The game's end of a remote link (`gay run <game> --remote URL`, src/remote/mod.rs):
+//! a thread dials the editor, again every few seconds while it can't or
+//! after the link drops, and the app answers what comes (src/app/remote.rs).
+
+use super::wire;
+use anyhow::{bail, Result};
+use serde_json::{json, Value};
+use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::Duration;
+
+/// How long to wait before dialling again, and for the editor to answer a dial.
+const AGAIN: Duration = Duration::from_secs(3);
+
+/// The most log lines kept between two of the editor's requests.
+const MAX_LOGS: usize = 1000;
+
+pub(crate) struct Remote {
+    /// The editor's requests, by the link they came on; None when a link ended.
+    requests: Receiver<(u64, Option<String>)>,
+    /// Replies, by the link of the request they answer: one for an older
+    /// link is dropped, so the editor pairs each reply with its request.
+    replies: Sender<(u64, String)>,
+    /// The link the last request came on.
+    link: u64,
+    /// Linked now.
+    linked: bool,
+    /// Paused by the editor.
+    held: bool,
+    /// Its `log` effects since the last reply (while linked).
+    logs: Vec<Value>,
+}
+
+impl Remote {
+    /// Dial the editor at `url` (ws://PC:PORT/?token=TOKEN) on a thread of
+    /// its own; the game starts at once, linked or not.
+    pub(crate) fn connect(url: &str) -> Result<Remote> {
+        let Some(rest) = url.strip_prefix("ws://") else {
+            bail!("--remote wants the address the editor shows (ws://PC:PORT/?token=...), not {url:?}")
+        };
+        let shown = rest.split(['/', '?']).next().unwrap_or(rest).to_string();
+        if shown.is_empty() {
+            bail!("--remote {url:?} names no machine");
+        }
+        let url = url.to_string();
+        let (incoming, requests) = mpsc::channel();
+        let (replies, outgoing) = mpsc::channel::<(u64, String)>();
+        std::thread::Builder::new().name("remote-link".into()).spawn(move || {
+            let mut said = String::new();
+            for n in 1u64.. {
+                match dial(&url, &shown) {
+                    Ok(ws) => {
+                        println!("[remote] linked to the editor at {shown}");
+                        said.clear();
+                        let send = |m: Option<String>| incoming.send((n, m)).is_ok();
+                        wire::pump(ws, &outgoing, |(link, line)| (link == n).then_some(line), send);
+                        println!("[remote] the link to {shown} ended; dialling again");
+                    }
+                    Err(why) if why != said => {
+                        eprintln!("[remote] can't link to {shown}: {why}; trying again every {} s", AGAIN.as_secs());
+                        said = why;
+                    }
+                    Err(_) => {}
+                }
+                // Nobody holds the game now; and when the game has closed, stop.
+                if incoming.send((n, None)).is_err() {
+                    break;
+                }
+                std::thread::sleep(AGAIN);
+            }
+        })?;
+        Ok(Remote { requests, replies, link: 0, linked: false, held: false, logs: Vec::new() })
+    }
+
+    /// The requests that came, parsed (in crates/gay-formats/src/load.rs: they
+    /// come from another machine). When a link ends the game goes on playing,
+    /// unheld, and its requests not yet taken are dropped. A request that is
+    /// not JSON is answered here.
+    pub(crate) fn poll(&mut self) -> Vec<Value> {
+        let mut out = Vec::new();
+        while let Ok((link, msg)) = self.requests.try_recv() {
+            self.link = link;
+            let Some(text) = msg else {
+                self.linked = false;
+                self.held = false;
+                self.logs.clear();
+                out.clear();
+                continue;
+            };
+            self.linked = true;
+            match crate::load::load::<crate::load::RemoteMessage>(&text) {
+                Ok(m) => out.push(Value::Object(m.0)),
+                Err(e) => self.reply(json!({"problem": format!("bad request: {e}")})),
+            }
+        }
+        out
+    }
+
+    pub(crate) fn reply(&self, reply: Value) {
+        let _ = self.replies.send((self.link, reply.to_string()));
+    }
+
+    pub(crate) fn held(&self) -> bool {
+        self.held
+    }
+
+    pub(crate) fn set_held(&mut self, held: bool) {
+        self.held = held;
+    }
+
+    /// Keep an update's `log` effects for the editor, while linked.
+    pub(crate) fn note(&mut self, fx: &[Value], tick: u64) {
+        if !self.linked {
+            return;
+        }
+        for m in fx.iter().filter_map(|e| e.get("log")) {
+            self.logs.push(json!({"tick": tick, "text": crate::host::ops::log_text(m)}));
+        }
+        if self.logs.len() > MAX_LOGS {
+            self.logs.drain(..self.logs.len() - MAX_LOGS);
+        }
+    }
+
+    pub(crate) fn take_logs(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.logs)
+    }
+}
+
+/// One dial: a TCP connection that gives up after `AGAIN` (a firewall that
+/// drops it would otherwise hold the dial for minutes), then the handshake.
+fn dial(url: &str, shown: &str) -> Result<tungstenite::WebSocket<TcpStream>, String> {
+    let addr = shown.to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("no address for that name")?;
+    let tcp = TcpStream::connect_timeout(&addr, AGAIN).map_err(|e| e.to_string())?;
+    tcp.set_read_timeout(Some(AGAIN)).map_err(|e| e.to_string())?;
+    let (ws, _) = tungstenite::client(url, tcp).map_err(|e| match &e {
+        tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)) if r.status() == 403 => {
+            "the editor turned the token away (a wrong or old one: use the address it shows now)".to_string()
+        }
+        tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)) if r.status() == 409 => "another game is linked to that editor".to_string(),
+        e => e.to_string(),
+    })?;
+    ws.get_ref().set_read_timeout(Some(wire::TICK)).map_err(|e| e.to_string())?;
+    Ok(ws)
+}

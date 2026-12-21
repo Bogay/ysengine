@@ -127,6 +127,9 @@ impl App {
         if let Some(l) = &self.link {
             l.send_messages(&fx);
         }
+        if let Some(r) = &mut self.remote {
+            r.note(&fx, self.game.tick);
+        }
         self.schedule(&fx);
         if let Some(c) = fx.iter().rev().find_map(|e| e.get("content-scale")) {
             match content_scale(c) {
@@ -413,7 +416,7 @@ impl App {
             self.dirty = true;
         }
         // The launcher's requests, answered even while the game is stopped by an error.
-        let held = self.link_step();
+        let held = self.link_step() | self.remote_step();
         if now - self.last_reload_check > Duration::from_millis(300) {
             self.last_reload_check = now;
             if self.game.poll_scenes() {
@@ -476,7 +479,8 @@ impl App {
             }
             self.input.mouse_window = self.desk.mouse_in.clone();
         }
-        if held || self.dev.paused {
+        // The debugger holds the game at a stop until a step or continue.
+        if held || self.dev.paused || self.game.debug_paused() {
             return;
         }
 

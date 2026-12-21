@@ -154,6 +154,8 @@ input_kinds! {
     WasmAnswer = "wasm-answer",
     /// `--input` recordings: a header line and one input per line.
     Recording = "recording",
+    /// A message on a remote-debugging link, both ways (crates/gay/src/remote/).
+    RemoteMessage = "remote-message",
 
     // ---- Online
     /// Relay messages, both on the relay and on each client.
@@ -736,14 +738,32 @@ impl Fuzzable for SourceLine {
     const KINDS: &'static [InputKind] = &[InputKind::SourceLine];
     type Input<'a> = &'a str;
     fn parse(text: &str) -> Result<SourceLine, LoadError> {
-        if text.len() > MAX_SOURCE_LINE {
-            return Err(LoadError(format!("a line longer than {} KB", MAX_SOURCE_LINE >> 10)));
-        }
-        match serde_json::from_str::<Value>(text.trim()) {
-            Ok(Value::Object(m)) => Ok(SourceLine(m)),
-            Ok(_) => Err(LoadError("a line that isn't a JSON object".into())),
-            Err(e) => Err(LoadError(format!("a line that isn't JSON: {e}"))),
-        }
+        json_object(text, MAX_SOURCE_LINE, "a line").map(SourceLine)
+    }
+}
+
+/// A message from the other end of a remote-debugging link (crates/gay/src/remote/):
+/// a JSON object of at most 64 MB (tungstenite's own limit).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoteMessage(pub Map<String, Value>);
+
+impl Fuzzable for RemoteMessage {
+    const KINDS: &'static [InputKind] = &[InputKind::RemoteMessage];
+    type Input<'a> = &'a str;
+    fn parse(text: &str) -> Result<RemoteMessage, LoadError> {
+        json_object(text, 64 << 20, "a message").map(RemoteMessage)
+    }
+}
+
+/// One JSON object of at most `max` bytes; `what` names the text in errors.
+fn json_object(text: &str, max: usize, what: &str) -> Result<Map<String, Value>, LoadError> {
+    if text.len() > max {
+        return Err(LoadError(format!("{what} longer than {} KB", max >> 10)));
+    }
+    match serde_json::from_str::<Value>(text.trim()) {
+        Ok(Value::Object(m)) => Ok(m),
+        Ok(_) => Err(LoadError(format!("{what} that isn't a JSON object"))),
+        Err(e) => Err(LoadError(format!("{what} that isn't JSON: {e}"))),
     }
 }
 

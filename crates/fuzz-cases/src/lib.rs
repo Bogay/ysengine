@@ -38,7 +38,7 @@ mod script_test;
 mod router;
 
 pub use load::InputKind;
-use load::{load, FsInput, FsRead, HttpAnswer, Json, LspMessage, NetMessage, Recording, SourceLine, Yaml};
+use load::{load, FsInput, FsRead, HttpAnswer, Json, LspMessage, NetMessage, Recording, RemoteMessage, SourceLine, Yaml};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -393,6 +393,13 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 let _ = version::check_format("r", &head, version::RECORDING_FORMAT);
             }
         }
+        InputKind::RemoteMessage => {
+            let Some(t) = text() else { return Ok(()) };
+            if let Ok(RemoteMessage(m)) = load::<RemoteMessage>(t) {
+                // As both ends read one: its op (a request) or tick (a reply).
+                let _ = (m.get("op").and_then(Value::as_str), m.get("tick").and_then(Value::as_u64), m.get("logs").and_then(Value::as_array));
+            }
+        }
         InputKind::NetMessage => {
             let Some(t) = text() else { return Ok(()) };
             if let Ok(NetMessage(m)) = load::<NetMessage>(t) {
@@ -485,6 +492,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::PluginCall | InputKind::WasmAnswer => vec![],
         InputKind::WasmModule => glob(&["examples/games/*/plugins/terra"], &["wasm"]),
         InputKind::Recording => glob(&["examples/games/*/"], &["jsonl"]),
+        InputKind::RemoteMessage => vec![],
         InputKind::NetMessage | InputKind::Token | InputKind::RejoinSeats => vec![],
         InputKind::ServerConfig => glob(&["examples/server/*/", "website"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),
         InputKind::ServerTest => glob(&["examples/server/*/test", "website/test"], &["yaml"]),
