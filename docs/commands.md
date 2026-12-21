@@ -31,6 +31,7 @@ browser, and what happens when a game fails. The game API itself is in [game-api
 | `gay bench [--only NAME,..] [--update]` | Headless: time every game in `examples/games/` and compare with `perf/baseline-ysc.json`; exits non-zero on a slowdown. `just perf` builds and runs it. See [performance.md](performance.md#regression-check). |
 | `gay bench --rollback [--games DIR] [--input FILE] [--only NAME,..]` | What a [rollback](performance.md#what-rollback-costs-bench---rollback) costs: time every game folder in DIR (default `games`; a single game folder works too), on `--input FILE` or the game's `bench.jsonl`/`demo.jsonl`. No baseline. |
 | `gay sbom <game-dir>\|--engine [--web] [--out FILE]` | A CycloneDX SBOM of a game (its plugins, with purls and hashes, and the engine's parts) or of the engine alone. Bundles carry the game's as `sbom.cdx.json`. See [SBOM](plugins.md#sbom). |
+| `gay server <args..>` | Run the `gay-server` program with exactly these arguments (`gay server dev <app>` is `gay-server dev <app>`), with the same input, output and exit code. It looks for `$GAY_SERVER`, then `gay-server` next to `gay`, then `gay-server` on PATH, and exits 2 with a message when there is none. See [server.md](server.md). |
 | `gay licenses [--self \| --web] [--yaml]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](notices.md#third-party-notices). |
 
 While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.
