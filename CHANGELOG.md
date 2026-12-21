@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Remote debugging: hot reload and pictures (#906).** The text files you change in the
+  folder the editor (or `host-listen` with a `dir`) has open, from when it starts waiting, go
+  to the game on another machine once it links, and it reloads them as it does its own: new code keeps the state, scene
+  edits apply, changed data starts it again. Pictures, sounds and plugin manifests aren't sent. The editor's new
+  **Picture** button, and Pause and step, show the game's frame now in the view (`host-shot`,
+  at most 640 pixels wide), on the desktop and in the browser (docs/editor.md, "The game on
+  another machine"; docs/prelude/host.md, "Games on another device").
 - **Remote debugging in the editor and the browser (#906).** The editor's new **Remote** button
   waits for the game on another machine and shows how to link it: the `gay run --remote` command
   for a PC or a Steam Deck, and a QR code for a phone, whose page is the game's browser build

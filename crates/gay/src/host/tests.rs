@@ -156,3 +156,23 @@ fn scene_overrides() {
     assert_eq!(with_input["input"]["actions"]["jump"], json!(["k"]));
     assert_eq!(overrides(&json!({"scenes": {}}), &with_input)["input"], with_input["input"]);
 }
+
+/// A remote game's picture (host/remote.rs): its viewport draws it as a
+/// sprite under a new name each time, read from its mount.
+#[test]
+fn a_remote_picture_is_drawn_in_its_viewport() {
+    use crate::gpu::Assets as _;
+    use base64::Engine as _;
+    let dir = std::env::temp_dir();
+    let mut h = Host::new(dir.clone(), false, json!({}));
+    let png = vec![137u8, 80, 78, 71];
+    h.take_shot(&json!({"shot": {"png": base64::engine::general_purpose::STANDARD.encode(&png), "size": [320, 180], "tick": 9}}));
+    assert_eq!(h.view.view, vec![json!({"sprite": "remote-shot-1", "x": 0, "y": 0, "w": 320, "h": 180})]);
+    assert_eq!(h.view.size, (320, 180));
+    let mut assets = h.side.shot.assets(&dir);
+    assert_eq!(assets.read("remote-shot-1.png"), Ok(Some(png)));
+    assert!(assets.read("remote-shot-0.png").is_err(), "only the last picture");
+    // A reply without one leaves it.
+    h.take_shot(&json!({"tick": 10}));
+    assert_eq!(h.view.view.len(), 1);
+}

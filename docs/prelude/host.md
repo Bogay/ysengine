@@ -464,8 +464,21 @@ profiler, live state, Console and log above work on it.
   time) go to the game, which runs its own updates with its own input and
   clock. `host-state`, `host-set-state`, the Console (`eval`), `host-debug`,
   `host-profile` and scene edits work as above. Restart, scrub, keep, recall,
-  send and movie don't (the game is not running here), and nothing is drawn
-  in a viewport: its pictures stay on its device.
+  send and movie don't (the game is not running here).
+- `host-shot(id)` (the effect `{"game" "shot" "id" id}`) asks the game for its
+  picture now: it draws a frame at most 640 pixels wide, and the host's
+  viewport shows it as a still sprite, the game's size, until the next one.
+  Nothing else is drawn here; the moving picture stays on its device.
+- With a `dir`, the files you change in it go to the linked game: text files
+  only (code, scenes, data, yaml, json, csv and the like, not pictures or
+  sounds, not hidden folders, `target`, `out`, `movies`, `saves` or
+  `node_modules`, and never a plugin's `plugin.yaml`, which can name a program
+  for the device to run), every one changed since it started listening, each
+  time one changes and when a game links, so edits made while none was linked
+  reach it. The game lays them over its own files and reloads as it does when
+  its files change on disk: new code keeps the state, scene edits apply, and
+  changed data starts it again. Deleting a file there does nothing on the
+  game.
 - Only a machine on the local network (a private, link-local or loopback
   address) with the current token can link, one at a time. When the link
   drops, or brings nothing for 8 seconds, the status goes back to

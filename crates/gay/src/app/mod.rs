@@ -96,6 +96,8 @@ pub(crate) struct App {
     pub(crate) link: Option<window_link::Link>,
     /// `--remote`: linked to an editor on another machine (src/remote/, app/remote.rs).
     pub(crate) remote: Option<crate::remote::Remote>,
+    /// Its files the editor sent, laid over the game's folder (src/remote/sync.rs).
+    pub(crate) remote_files: Option<gay_core::platform::Overlay<os::Desktop>>,
     /// Draw problems already printed: each is printed once, not every frame.
     pub(crate) reported_draw: std::collections::HashSet<String>,
     /// A bundled game (started with no arguments): a YS error gets a

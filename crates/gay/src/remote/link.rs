@@ -29,6 +29,8 @@ pub(crate) struct Remote {
     held: bool,
     /// Its `log` effects since the last reply (while linked).
     logs: Vec<Value>,
+    /// The files the editor sent (src/remote/sync.rs), laid over its folder.
+    files: serde_json::Map<String, Value>,
 }
 
 impl Remote {
@@ -69,7 +71,7 @@ impl Remote {
                 std::thread::sleep(AGAIN);
             }
         })?;
-        Ok(Remote { requests, replies, link: 0, linked: false, held: false, logs: Vec::new() })
+        Ok(Remote { requests, replies, link: 0, linked: false, held: false, logs: Vec::new(), files: Default::default() })
     }
 
     /// The requests that came, parsed (in crates/gay-formats/src/load.rs: they
@@ -124,6 +126,30 @@ impl Remote {
     pub(crate) fn take_logs(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.logs)
     }
+
+    /// Every file the editor has sent, with these (`{"path" "text"}`) over
+    /// the ones before. They stay when a link ends: the game keeps the code
+    /// it runs.
+    /// They are checked first (paths in the folder, text, 16 MB in all), and
+    /// a plugin's manifest is refused: a source plugin's names a program for
+    /// this machine to run, which an editor must not change.
+    pub(crate) fn merge_files(&mut self, files: &Value) -> Result<Value, String> {
+        let new = gay_core::platform::parse_mem_files(files)?;
+        if let Some(p) = new.keys().find(|p| runs_a_program(p)) {
+            return Err(format!("files: {p} isn't taken over a link (a plugin's manifest can name a program to run)"));
+        }
+        let mut all = self.files.clone();
+        all.extend(new.into_iter().map(|(k, v)| (k, Value::String(v))));
+        let all = Value::Object(all);
+        gay_core::platform::parse_mem_files(&all)?;
+        self.files = all.as_object().cloned().unwrap_or_default();
+        Ok(all)
+    }
+}
+
+/// A plugin's manifest (`plugins/<name>/plugin.yaml`), which sent files never replace.
+pub(crate) fn runs_a_program(path: &str) -> bool {
+    path.strip_prefix("plugins/").and_then(|p| p.strip_suffix(crate::plugin_manifest::FILE)).is_some_and(|name| name.ends_with('/'))
 }
 
 /// One dial: a TCP connection that gives up after `AGAIN` (a firewall that

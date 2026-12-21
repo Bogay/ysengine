@@ -31,18 +31,24 @@ impl Remote {
     pub(crate) fn take_logs(&mut self) -> Vec<Value> {
         match *self {}
     }
+    pub(crate) fn merge_files(&mut self, _files: &Value) -> Result<Value, String> {
+        match *self {}
+    }
 }
 
 pub(crate) enum Listener {}
 
 impl Listener {
-    pub(crate) fn start(_port: u16, _web: Option<std::path::PathBuf>) -> Result<Listener> {
+    pub(crate) fn start(_port: u16, _dir: Option<std::path::PathBuf>, _web: bool) -> Result<Listener> {
         bail!("game listen: {OFF}")
     }
     pub(crate) fn take(&mut self) -> Option<(Sender<String>, Receiver<Option<String>>)> {
         match *self {}
     }
     pub(crate) fn status(&self) -> Value {
+        match *self {}
+    }
+    pub(crate) fn changed_files(&mut self) -> Option<Value> {
         match *self {}
     }
 }

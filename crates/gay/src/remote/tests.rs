@@ -43,7 +43,7 @@ fn counter(name: &str) -> (Game, std::path::PathBuf) {
 
 /// Run both ends until `done` holds for the editor's view of the game
 /// (`input.games.r`), the game updating once a round unless held.
-fn until(hosts: &mut Hosts, game: &mut Game, r: &mut Remote, frames: &mut crate::frames::FrameHistory, done: impl Fn(&Value) -> bool) -> Value {
+fn until(hosts: &mut Hosts, game: &mut Game, r: &mut Remote, frames: &mut crate::frames::FrameHistory, files: &mut Vec<Value>, done: impl Fn(&Value) -> bool) -> Value {
     let t = Instant::now();
     let mut seen = Value::Null;
     while t.elapsed() < Duration::from_secs(20) {
@@ -51,6 +51,11 @@ fn until(hosts: &mut Hosts, game: &mut Game, r: &mut Remote, frames: &mut crate:
             let extra = match answer(game, frames, r, &req) {
                 Ask::Close => continue,
                 Ask::Reply(x) => x,
+                Ask::Files(all) => {
+                    files.push(all);
+                    Default::default()
+                }
+                Ask::Shot => [("problem".to_string(), json!("no window"))].into_iter().collect(),
                 Ask::Step(n) => {
                     for _ in 0..n {
                         let fx = game.update(&json!({"dt": 1.0 / 60.0}));
@@ -93,7 +98,8 @@ fn until(hosts: &mut Hosts, game: &mut Game, r: &mut Remote, frames: &mut crate:
 fn a_linked_game_answers_the_editors_tools() {
     let (mut game, dir) = counter("link");
     let mut hosts = Hosts::new(1);
-    hosts.effect(&json!({"game": "listen", "id": "r", "port": 0}));
+    hosts.root = dir.parent().unwrap().to_path_buf();
+    hosts.effect(&json!({"game": "listen", "id": "r", "port": 0, "dir": dir.file_name().unwrap().to_str().unwrap()}));
     let s = hosts.status()["r"].clone();
     assert_eq!(s["status"], "waiting", "{s}");
     let url = s["remote"]["urls"].as_array().and_then(|u| u.last()).and_then(Value::as_str).unwrap().to_string();
@@ -112,40 +118,53 @@ fn a_linked_game_answers_the_editors_tools() {
     drop(stray);
 
     let mut r = Remote::connect(&url).unwrap();
-    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["status"] == "playing" && s["tick"].as_u64() > Some(20) && s["logs"].is_array());
+    let mut files = Vec::new();
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |s| s["status"] == "playing" && s["tick"].as_u64() > Some(20) && s["logs"].is_array());
     assert_eq!(s["remote"]["linked"], true, "{s}");
     assert_eq!(s["config"]["title"], "Counter");
     assert!(s["logs"][0]["text"].as_str().unwrap().starts_with("n="), "{s}");
 
+    // A file changed here goes to it, with the ones before (src/remote/sync.rs).
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    std::fs::write(dir.join("data/level.json"), "{\"n\": 1}").unwrap();
+    std::fs::write(dir.join("data/art.png"), [0u8, 1, 2]).unwrap();
+    let t = Instant::now();
+    while files.is_empty() && t.elapsed() < Duration::from_secs(10) {
+        until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |_| true);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(files.last().cloned(), Some(json!({"data/level.json": "{\"n\": 1}"})), "only the text file, by its path");
+
     // Paused from the editor, it stops; a step moves it one update.
     hosts.effect(&json!({"game": "pause", "id": "r"}));
-    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["status"] == "paused");
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |s| s["status"] == "paused");
     let at = s["tick"].as_u64().unwrap();
     hosts.effect(&json!({"game": "step", "id": "r", "ticks": 3}));
-    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["tick"].as_u64() == Some(at + 3));
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |s| s["tick"].as_u64() == Some(at + 3));
     assert_eq!(s["status"], "paused");
 
     // Live state, the Console and the debugger, as for a hosted game.
     hosts.effect(&json!({"game": "state", "id": "r"}));
-    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["state"]["n"].is_number());
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |s| s["state"]["n"].is_number());
     assert_eq!(s["state"]["n"].as_u64(), Some(at + 3));
     hosts.effect(&json!({"game": "set-state", "id": "r", "state": {"n": 100}}));
     hosts.effect(&json!({"game": "eval", "id": "r", "code": "=>: S.n", "n": 1}));
-    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["eval"]["n"] == 1);
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |s| s["eval"]["n"] == 1);
     assert_eq!(s["eval"]["value"], 100, "{s}");
     hosts.effect(&json!({"game": "debug", "id": "r", "on": true}));
-    until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["debug"]["on"] == true);
+    until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |s| s["debug"]["on"] == true);
     hosts.effect(&json!({"game": "play", "id": "r"}));
-    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["status"] == "playing");
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |s| s["status"] == "playing");
     assert!(game.state()["n"].as_u64().unwrap() >= 100, "{s}");
     // Replies stay paired with their requests: another eval gets its own answer.
     hosts.effect(&json!({"game": "eval", "id": "r", "code": "=>: S.n", "n": 2}));
-    let s = until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["eval"]["n"] == 2);
+    let s = until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |s| s["eval"]["n"] == 2);
     assert!(s["eval"]["value"].as_u64() >= Some(100), "{s}");
 
     // When the editor closes it, the game plays on, unheld.
     hosts.effect(&json!({"game": "pause", "id": "r"}));
-    until(&mut hosts, &mut game, &mut r, &mut frames, |s| s["status"] == "paused");
+    until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |s| s["status"] == "paused");
     hosts.effect(&json!({"game": "close", "id": "r"}));
     let t = Instant::now();
     while r.held() && t.elapsed() < Duration::from_secs(10) {
@@ -194,5 +213,51 @@ fn a_listener_serves_the_page_under_its_token() {
     };
     assert_eq!(get("/nope/index.html"), "HTTP/1.1 403 Forbidden");
     assert_eq!(get(&format!("/{token}/../main.ys")), "HTTP/1.1 404 Not Found");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What `gay run --remote` does with the files the editor sends: laid over
+/// the folder, they reload the code as an edit on disk does, state kept.
+#[test]
+fn sent_files_reload_the_game() {
+    let (_, dir) = counter("files");
+    let files = gay_core::platform::Overlay::new(gay_core::platform::Native, &dir);
+    let mut g = Game::open_on(Box::new(files.clone()), &dir, 1, Saves::default(), Value::Null, Value::Null).unwrap();
+    g.start();
+    g.update(&json!({"dt": 1.0 / 60.0}));
+    assert_eq!(g.state()["n"], 1);
+    let mut r = Remote::connect("ws://127.0.0.1:1/?token=x").unwrap();
+    let code = "!ys-0\ndefn config():: {title: Counter, width: 32, height: 18, tick-rate: 60}\ndefn init(env):: {n: 0}\ndefn update(s in): assoc(s \"n\" (s.n + 10))\ndefn view(s):: []\n";
+    let all = r.merge_files(&json!({"main.ys": code})).unwrap();
+    assert!(files.set(&all).unwrap());
+    assert!(g.poll_reload(), "the new code is noticed");
+    g.update(&json!({"dt": 1.0 / 60.0}));
+    assert_eq!(g.state()["n"], 11, "the state kept, the new update run");
+    let all = r.merge_files(&json!({"data/x.json": "{}"})).unwrap();
+    assert_eq!(all.as_object().unwrap().len(), 2, "later files go with the ones before");
+    // Never a plugin's manifest, nor a path out of the folder; nothing of a refused set stays.
+    assert!(r.merge_files(&json!({"plugins/cam/plugin.yaml": "kind: source", "a.ys": ""})).is_err());
+    assert!(r.merge_files(&json!({"../x.ys": ""})).is_err());
+    assert_eq!(r.merge_files(&json!({})).unwrap().as_object().unwrap().len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Edits made while no game is linked reach the next one, and every game
+/// that links gets all of them (src/remote/sync.rs); plugin manifests never go.
+#[test]
+fn a_new_link_gets_every_change_so_far() {
+    let dir = std::env::temp_dir().join(format!("gay-remote-watch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("plugins/cam")).unwrap();
+    std::fs::write(dir.join("main.ys"), "a").unwrap();
+    let mut w = super::sync::Watch::new(&dir);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(dir.join("main.ys"), "b").unwrap();
+    std::fs::write(dir.join("plugins/cam/plugin.yaml"), "kind: source").unwrap();
+    w.resend();
+    assert_eq!(w.poll(), Some(json!({"main.ys": "b"})), "made before the game linked");
+    assert_eq!(w.poll(), None);
+    w.resend();
+    assert_eq!(w.poll(), Some(json!({"main.ys": "b"})), "again for the next game");
     let _ = std::fs::remove_dir_all(&dir);
 }

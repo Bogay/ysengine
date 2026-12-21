@@ -780,8 +780,7 @@ struct Host {
     movie_asked: Option<Instant>,
     /// A game on another device: listening for it, or linked (host/remote.rs).
     remote: Option<crate::remote::Listener>,
-    /// When a linked remote game was last asked how it is.
-    polled: Option<Instant>,
+    side: remote::Side, // a linked game's last poll and picture (host/remote.rs)
 }
 
 /// A hosted game's process. Requests go through a writer thread and
@@ -898,7 +897,7 @@ impl Host {
             movie: None,
             movie_asked: None,
             remote: None,
-            polled: None,
+            side: Default::default(),
         }
     }
 
@@ -1090,7 +1089,7 @@ impl Host {
             self.news = true;
         }
         self.picks = r.get("picks").and_then(Value::as_array).cloned().unwrap_or_default();
-        if let Some(Value::Array(view)) = r.get("view") {
+        if self.remote.is_some() { self.take_shot(r) } else if let Some(Value::Array(view)) = r.get("view") {
             let num = |k: &str, d: u64| self.config.get(k).and_then(Value::as_u64).unwrap_or(d) as u32;
             let background = self.config.get("background").cloned().unwrap_or(json!([0.2478, 0.2478, 0.3133, 1]));
             self.view = Arc::new(HostedView {
@@ -1606,9 +1605,10 @@ impl Hosts {
             self.reload_assets |= std::mem::take(&mut h.reloaded);
         }
         for (id, h) in &self.games {
-            if self.mounted.get(id) != Some(&h.dir) {
-                gpu.mount(id, gay_core::packs::GameAssets::of(&h.dir));
-                self.mounted.insert(id.clone(), h.dir.clone());
+            let key = h.mount_key();
+            if self.mounted.get(id) != Some(&key) {
+                h.mount(gpu, id);
+                self.mounted.insert(id.clone(), key);
             }
         }
         if std::mem::take(&mut self.reload_assets) {

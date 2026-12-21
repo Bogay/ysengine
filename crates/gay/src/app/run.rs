@@ -57,10 +57,17 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         _ => (args.seed.unwrap_or_else(time_seed), Saves::open(&saves_dir(&args.dir, bundled))?, Value::Null, None),
     };
     let start_saves = saves.slots.clone();
+    let mut remote_files = None;
     let mut game = match &edit_root {
         // The desktop's own platform: notifications, file dialogs and the
         // game's programs.
         Some(root) => Game::open_edit(Box::new(os::Desktop::PLAYER.with_hooks(runtime_packs::http_hooks())), &editor_fs::EDITOR, &args.dir, root, seed, saves)?,
+        // Linked to an editor: the files it sends lie over the folder (src/remote/sync.rs).
+        None if args.remote.is_some() => {
+            let files = platform::Overlay::new(os::Desktop::PLAYER.with_hooks(runtime_packs::http_hooks()), &args.dir);
+            remote_files = Some(files.clone());
+            Game::open_on(Box::new(files), &args.dir, seed, saves, net_env, Value::Null)?
+        }
         None => Game::open_on(Box::new(os::Desktop::PLAYER.with_hooks(runtime_packs::http_hooks())), &args.dir, seed, saves, net_env, Value::Null)?,
     };
     if let Some(r) = &recording {
@@ -263,6 +270,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         hosts,
         link: window_link::Link::start(),
         remote,
+        remote_files,
         reported_draw: Default::default(),
         bundled,
         player_error: None,

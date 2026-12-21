@@ -72,7 +72,9 @@ defn ed-toolbar-play(ui s x y):
   if get(s "remote"):
     then:
       ui =: ui-button(ui "play-fwd" [(x + 160) y 28 28] ">")
-      =>: ui-label(ui ed-remote-note(s cur) (x + 200) (y + 6))
+      ui =: ui-button(ui "play-shot" [(x + 196) y 70 28] "Picture")
+      ui =: ui-tooltip(ui "play-shot-tip" [(x + 196) y 70 28] "Show the game's picture now (it stays on its machine; Pause and > show it too)")
+      =>: ui-label(ui ed-remote-note(s cur) (x + 274) (y + 6))
     else: ed-toolbar-play-local(ui s x y lo hi cur)
 
 defn ed-toolbar-play-local(ui s x y lo hi cur):

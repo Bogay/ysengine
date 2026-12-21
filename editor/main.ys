@@ -386,7 +386,8 @@ defn ed-commands(s ui in lay):
     cond:
       (play.0.mode != "play"): vector(play.0 [])
       ui-clicked?(ui "play-pause"):
-        if get(play.0 "play-playing"): vector(assoc(play.0 "play-playing" false) [host-pause(GAME)]) vector(assoc(play.0 "play-playing" true) [host-play(GAME)])
+        if get(play.0 "play-playing"): vector(assoc(play.0 "play-playing" false) ed-remote-shot([host-pause(GAME)] play.0)) vector(assoc(play.0 "play-playing" true) [host-play(GAME)])
+      ui-clicked?(ui "play-shot"): vector(play.0 [host-shot(GAME)])
       ui-clicked?(ui "play-back"):
         t =: max(lo (cur - 1))
         =>: vector(merge(play.0 {"play-playing" false "play-tick" t}) vector(host-scrub(GAME t)))
@@ -395,7 +396,7 @@ defn ed-commands(s ui in lay):
           then:
             t =: min(hi (cur + 1))
             =>: vector(merge(play.0 {"play-playing" false "play-tick" t}) vector(host-scrub(GAME t)))
-          else: vector(assoc(play.0 "play-playing" false) vector(host-pause(GAME) host-step(GAME 1)))
+          else: vector(assoc(play.0 "play-playing" false) ed-remote-shot(vector(host-pause(GAME) host-step(GAME 1)) play.0))
       ui-changed?(ui "play-scrub"):
         t =: clojure::math/round(double(ui-value(ui "play-scrub" cur)))
         =>: vector(merge(play.0 {"play-playing" false "play-tick" t}) vector(host-scrub(GAME t)))

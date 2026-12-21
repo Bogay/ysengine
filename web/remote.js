@@ -112,6 +112,17 @@ export class RemoteLink {
         break;
       }
       case 'scene-edit': g.sceneEditPending = mergeSceneEdit(g.sceneEditPending, req.edit ?? null); break;
+      case 'files': {
+        const problem = await this.files(req.files ?? {});
+        if (problem) out.problem = problem;
+        break;
+      }
+      case 'shot': {
+        const shot = await this.shot();
+        if (typeof shot === 'string') out.problem = shot;
+        else out.shot = shot;
+        break;
+      }
       case 'state':
         out.state = await (req.paths && typeof req.paths === 'object' ? g.getStatePaths(req.paths) : g.getState());
         break;
@@ -150,6 +161,58 @@ export class RemoteLink {
         out.problem = `a remote game does not answer ${JSON.stringify(req.op ?? '')}`;
     }
     return out;
+  }
+
+  /** The editor's changed text files (all it sent, crates/gay/src/remote/sync.rs):
+   *  laid over the game's files, and reloaded as the studio does (web/studio.js
+   *  apply): new code keeps the state, scene files go as a scene edit, data
+   *  starts the game again. Answers a problem, or nothing. */
+  async files(all) {
+    const g = this.game;
+    const manifest = Object.keys(all).find((p) => /^plugins\/[^/]+\/plugin\.yaml$/.test(p));
+    if (manifest) return `files: ${manifest} isn't taken over a link (a plugin's manifest can name a program to run)`;
+    const before = g.overlay ?? {};
+    const changed = Object.keys(all).filter((p) => before[p] !== all[p]);
+    g.overlay = { ...before, ...all };
+    const kind = (p) => (/\.ys$/.test(p) ? 'code' : /^data\//.test(p) ? 'data'
+      : /^(scenes|prefabs|animations|tilesets|particles|vfx)\/|^input\.ya?ml$/.test(p) ? 'scene' : 'other');
+    const kinds = new Set(changed.map(kind));
+    if (kinds.has('data')) {
+      await g.exclusive(async () => { await g.loadData(); await g.loadScenes(); g.joinDataYaml(); });
+      await g.start();
+      return g.error ?? null;
+    }
+    let problem = null;
+    if (kinds.has('scene')) {
+      try { await g.filesEdited(); } catch (e) { problem = e.message; }
+    }
+    if (kinds.has('code')) {
+      await g.loadSources();
+      const main = g.overlay['main.ys'] ?? await (await fetch(new URL('main.ys', g.gameUrl), { cache: 'no-cache' })).text();
+      if (!await g.load(main)) problem = g.error;
+    }
+    return problem;
+  }
+
+  /** The game's picture now, as crates/gay/src/app/remote.rs sends it:
+   *  {png (base64), size (the game's), tick}, at most 640 pixels wide; or a problem. */
+  async shot() {
+    const g = this.game;
+    const r = g.renderer;
+    if (!r?.capture || typeof OffscreenCanvas === 'undefined') return 'shot: this page can\'t read its picture back';
+    r.capture();
+    g.render();
+    const px = await r.takePixels();
+    if (!px) return 'shot: nothing was drawn';
+    const full = new OffscreenCanvas(px.width, px.height);
+    full.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.data), px.width, px.height), 0, 0);
+    const k = Math.min(1, 640 / px.width);
+    const out = new OffscreenCanvas(Math.max(1, Math.round(px.width * k)), Math.max(1, Math.round(px.height * k)));
+    out.getContext('2d').drawImage(full, 0, 0, out.width, out.height);
+    const bytes = new Uint8Array(await (await out.convertToBlob({ type: 'image/png' })).arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return { png: btoa(bin), size: [g.config?.width ?? px.width, g.config?.height ?? px.height], tick: g.tick };
   }
 
   /** A reply: `extra` and the game as it is (crates/gay/src/remote/serve.rs). */

@@ -44,6 +44,8 @@ mod listen;
 #[cfg(feature = "remote")]
 mod qr;
 #[cfg(feature = "remote")]
+mod sync;
+#[cfg(feature = "remote")]
 mod web;
 #[cfg(feature = "remote")]
 mod wire;
