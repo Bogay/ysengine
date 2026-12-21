@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Play-mode edits written back to the scene (editor UX phase 7).** While playing, the Inspector's
+  pos, rot, scale, tags and props rows are fields: Enter writes a value into the scene and the
+  running game. **Keep** and **Keep all** write the values the game has now into the scene, so what
+  you tuned while playing stays after Stop. New commands: `{cmd: play}` and `{cmd: live-keep}`.
+
 - **`retarget` on mesh draws: another file's clips.** `retarget: {mesh: moves, bones: {...},
   rest: TPose, turn: 3.14159}` plays `moves`'s clips (named by `anim`) on a mesh by mapping
   bone names, so a VRM avatar with no clips of its own can walk, idle and dance with an
