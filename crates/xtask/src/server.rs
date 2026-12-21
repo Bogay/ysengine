@@ -34,7 +34,7 @@ pub fn apps(log: &mut Log) -> bool {
         ok &= log.run(cmd(&["target/release/gay-server", "test"]).arg(app).arg("--db"));
     }
     log.line("== website: export");
-    ok &= log.run_quiet(&mut cmd(&["target/release/gay-server", "export", "website", "--out", "out/website"]));
+    ok &= log.run_quiet(&mut cmd(&["target/release/gay-server", "export", "website", "--out", "out/website", "--strict-anchors"]));
     if has("node") {
         let server = "target/release/gay-server";
         let e2e: &[(&str, &[(&str, &str)])] = &[
