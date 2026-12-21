@@ -1,0 +1,68 @@
+!ys-0
+
+# CUTSCENE: an intro video before the title (#908). The video's own Opus
+# sound track plays with it, on the game's tick clock.
+#   space / enter / click   skip it (on the title: watch it again)
+#   P                       pause and play on
+#   left / right            back or on 1 s
+# Needs the video plugin: a desktop build with --features video, or the
+# browser. Uses play-video, pause-video, seek-video, stop-video,
+# video-state and video-fit (docs/prelude/video.md).
+
+W =: 640
+H =: 360
+
+defn config()::
+  title: Cutscene
+  about: 'An intro video with its own sound before the title. Space skips, P pauses, left/right seek.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#05060a'
+  requires: [video]
+  engine: '0.5'
+
+# The intro plays as soon as the game starts.
+defn init(env):
+  fx: hash-map("scene" "intro") play-video("intro")
+
+defn skip?(in):
+  or: get(in.pressed "space") get(in.pressed "enter") get(in.pressed "mouse-left")
+
+defn update(s in):
+  v =: video-state(in "intro")
+  t =: video-time(in "intro")
+  cond:
+    s.scene == "title":
+      if skip?(in):
+        then: fx(assoc(s "scene" "intro") play-video("intro"))
+        else: s
+    skip?(in) || video-ended?(in "intro"):
+      fx(assoc(s "scene" "title") stop-video("intro"))
+    get(in.pressed "p"):
+      fx(s pause-video("intro" not(get(v "paused"))))
+    get(in.pressed "left"):
+      fx(s seek-video("intro" max(0 (t - 1))))
+    get(in.pressed "right"):
+      fx(s seek-video("intro" (t + 1)))
+    else: s
+
+HINT =:: {"text": "space skip, P pause, arrows seek", "x": 16, "y": 332, "size": 2, "color": "#8090b0"}
+TITLE =::
+- text: CUTSCENE
+  x: 320
+  y: 130
+  size: 6
+  align: center
+  color: '#ffcf6a'
+- text: press space to watch the intro again
+  x: 320
+  y: 220
+  size: 2
+  align: center
+  color: '#8090b0'
+
+defn view(s):
+  if s.scene == "intro":
+    then: vector(video-fit("intro" W H) HINT)
+    else: TITLE

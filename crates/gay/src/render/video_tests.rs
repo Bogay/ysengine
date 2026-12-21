@@ -89,3 +89,28 @@ fn a_replay_shows_the_same_frames() {
     assert!((first[41].0 - 1.55).abs() < 1e-9, "{:?}", first[41]);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// examples/video/cutscene: its intro draws, and when it ends (6 s) the
+/// game moves on to its title.
+#[test]
+fn the_cutscene_example_plays_its_intro_then_its_title() {
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/video/cutscene"));
+    let game = gay_core::game::Game::open(dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let Ok(mut h) = Headless::with_game(game, VecDeque::new(), 1.0) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    while h.game.tick < 120 {
+        assert!(h.step());
+    }
+    let img = h.render().unwrap();
+    let lit = img.pixels().filter(|p| p.0[0] > 180 && p.0[1] > 150 && p.0[2] < 140).count();
+    assert!(lit > 500, "the intro's yellow cells are drawn: {lit} pixels");
+    assert_eq!(h.game.state()["scene"], "intro");
+    while h.game.tick < 400 {
+        assert!(h.step());
+    }
+    assert_eq!(h.game.state()["scene"], "title", "the intro ended");
+}

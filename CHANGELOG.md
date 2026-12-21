@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A video plays its own sound (#908).** The Opus track inside a WebM now plays with the
+  picture, when no sound file sits beside the video, on the desktop (`--features video`, decoded
+  with the pure-Rust opus-pure) and in the browser. `{"sound" "intro.webm"}` plays only a video's
+  sound. `examples/video/cutscene` is a new sample: a short intro with its own sound, then a
+  title; Space skips it, P pauses and the arrows seek.
 - **A sound can start part-way through, and a video's sound follows it (#908).** `{"sound" "talk"
   "from" 2.5}` starts 2.5 s into the file, for a one-shot or a voice (a loop then goes round to
   its start), on the desktop, in `gay movie` and in the browser. A video's sound now starts again

@@ -248,7 +248,12 @@ impl Videos {
             self.forget(&id);
         }
         let stem = file.rsplit_once('.').map_or(file.as_str(), |(s, _)| s).to_string();
-        let sound = (e.get("sound") != Some(&Value::Bool(false)) && SOUND_ENDINGS.iter().any(|x| assets.has(&format!("{stem}.{x}")))).then_some(stem);
+        let wants_sound = e.get("sound") != Some(&Value::Bool(false));
+        // A file beside it, else its own sound track where the plugin finds
+        // one (below). The page reads no files, so it tries the file beside
+        // it and then the video's own track (web/audio.js).
+        let beside = wants_sound && SOUND_ENDINGS.iter().any(|x| assets.has(&format!("{stem}.{x}")));
+        let sound = beside.then_some(stem);
         let mut clip = Clip {
             file: file.clone(),
             time: 0.0,
@@ -267,6 +272,9 @@ impl Videos {
                 Ok(o) => {
                     clip.length = Some(o.length);
                     clip.size = Some((o.width, o.height));
+                    if wants_sound && clip.sound.is_none() && o.sound {
+                        clip.sound = Some(file.clone());
+                    }
                 }
                 Err(m) => problem = Some(m),
             },

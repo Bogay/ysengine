@@ -209,3 +209,7 @@
   and `launch`es it ([Launching games](sharing.md#launching-games)); it shows where you are
   and what you carry, and its 1/2/H move the hub. Serve the package first (see the top of
   `main.ys`).
+- **`examples/video/cutscene`**: an intro cutscene ([video.md](video.md)): a 6-second AV1 video
+  with its own Opus sound plays full screen, then the title. Space, Enter or a click skips it,
+  P pauses and the arrows seek. It needs the video plugin, so it is outside `examples/games`:
+  `gay run examples/video/cutscene` in a build with `--features video`.

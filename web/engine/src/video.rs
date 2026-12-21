@@ -80,7 +80,7 @@ impl VideoSet {
 
     /// The page read video `id`'s `file`: its size and length in seconds.
     pub fn opened(&mut self, id: &str, file: &str, width: u32, height: u32, length: f64) {
-        self.0.opened(id, file, Opened { width, height, length });
+        self.0.opened(id, file, Opened { width, height, length, sound: false });
     }
 
     /// A restart: every video stops.

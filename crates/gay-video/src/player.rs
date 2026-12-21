@@ -58,7 +58,7 @@ impl PictureBackend for Player {
     fn open(&mut self, id: &str, bytes: Vec<u8>) -> Result<Opened, String> {
         self.clips.remove(id);
         let video = Arc::new(load::<Video>(&bytes).map_err(|e| e.0)?);
-        let opened = Opened { width: video.width, height: video.height, length: video.length };
+        let opened = Opened { width: video.width, height: video.height, length: video.length, sound: video.sound };
         let (seek_tx, seek_rx) = channel();
         let (pic_tx, pic_rx) = sync_channel(AHEAD);
         let v = Arc::clone(&video);

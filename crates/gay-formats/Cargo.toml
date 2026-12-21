@@ -17,6 +17,8 @@ archive = ["dep:zip", "dep:tar", "dep:flate2"]
 # x86 assembly needs nasm to build. Off by default: only the gay-video plugin
 # turns it on.
 video = ["media", "dep:matroska-demuxer", "dep:rav1d"]
+# A WebM file's Opus sound track played as a sound (#908; load_media::WebmSound).
+video-sound = ["audio", "dep:matroska-demuxer", "dep:opus-pure"]
 
 [dependencies]
 anyhow = "1"
@@ -38,6 +40,7 @@ ttf-parser = { version = "0.25", optional = true }
 matroska-demuxer = { version = "0.8", optional = true }
 # The Rust port of dav1d. Both bit depths: 1.1.0 doesn't link with 8-bit alone.
 rav1d = { version = "1.1", optional = true }
+opus-pure = { version = "0.2.6", optional = true }
 zip = { version = "9.5.1", optional = true, default-features = false, features = ["deflate"] }
 serde_path_to_error = "0.1"
 

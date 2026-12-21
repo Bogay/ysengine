@@ -57,4 +57,4 @@ default = ["audio", "video"]
 # crates/gay-formats/src/load_media.rs decodes sounds only with it, as in the engine.
 audio = ["gay-formats/audio"]
 # And video (#908), as the video native plugin does: rav1d's x86 assembly needs nasm.
-video = ["gay-formats/video"]
+video = ["gay-formats/video", "gay-formats/video-sound"]

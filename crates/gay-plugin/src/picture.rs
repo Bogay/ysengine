@@ -10,12 +10,15 @@
 //! a time into a picture: it keeps no clock of its own, so a replay, a
 //! `shot` and a `movie` show the same frames as the run they came from.
 
-/// What an opened file is: its picture's size and its length in seconds.
+/// What an opened file is: its picture's size and its length in seconds,
+/// and whether it has a sound track the engine's mixer can play (Opus in a
+/// WebM file), which then plays with it when no sound file is beside it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Opened {
     pub width: u32,
     pub height: u32,
     pub length: f64,
+    pub sound: bool,
 }
 
 /// One picture, as RGBA rows (4 bytes a pixel, `width` pixels a row).

@@ -187,3 +187,17 @@ fn a_long_ogg_starts_near_from() {
     }
 }
 
+
+/// A WebM file's Opus track plays as a sound (a video's own sound), from
+/// part-way too: tests/sound/clicks-opus.webm clicks once a second.
+#[cfg(feature = "video-sound")]
+#[test]
+fn a_webm_sound_track_plays_from_part_way() {
+    let mut a = Audio::offline(test_sounds());
+    a.set_tick(Some(0.0));
+    a.sound(&json!({"sound": "clicks-opus.webm", "id": "video:c", "from": 1.25}));
+    let mut buf = Vec::new();
+    a.pull(48_000 * 2, &mut buf);
+    let first = buf.iter().position(|s| s.abs() > 0.3).map(|i| (i / 2) as f64 / 48_000.0).expect("a click");
+    assert!((first - 0.75).abs() < 0.005, "first click at {first} s");
+}

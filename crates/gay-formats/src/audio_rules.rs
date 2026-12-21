@@ -19,6 +19,10 @@ use std::collections::{HashMap, HashSet};
 /// File types tried, in order, for a sound name without an extension.
 pub const EXTENSIONS: [&str; 3] = ["wav", "ogg", "mp3"];
 
+/// A WebM file's own sound (a video's, #908): played when named with its
+/// extension (`videos/intro.webm`), never guessed for a bare name.
+pub const WEBM: &str = "webm";
+
 /// The longest fade, in seconds.
 pub const MAX_FADE: f32 = 600.0;
 
@@ -377,7 +381,7 @@ pub fn file_names(name: &str) -> Option<Vec<String>> {
     }
     let ext = name.rsplit_once('.').map(|(_, x)| x).filter(|x| !x.contains('/'));
     Some(match ext {
-        Some(x) if EXTENSIONS.contains(&x) => vec![name.to_string()],
+        Some(x) if EXTENSIONS.contains(&x) || x == WEBM => vec![name.to_string()],
         _ => EXTENSIONS.iter().map(|x| format!("{name}.{x}")).collect(),
     })
 }
@@ -1144,6 +1148,7 @@ mod tests {
         let v = |a: &[&str]| Some(a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert_eq!(file_names("hit"), v(&["hit.wav", "hit.ogg", "hit.mp3"]));
         assert_eq!(file_names("hit.mp3"), v(&["hit.mp3"]));
+        assert_eq!(file_names("videos/intro.webm"), v(&["videos/intro.webm"]));
         assert_eq!(file_names("sfx/hit"), v(&["sfx/hit.wav", "sfx/hit.ogg", "sfx/hit.mp3"]));
         assert_eq!(file_names("v1.2/hit"), v(&["v1.2/hit.wav", "v1.2/hit.ogg", "v1.2/hit.mp3"]));
         assert_eq!(file_names("../a"), None);

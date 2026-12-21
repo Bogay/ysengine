@@ -147,6 +147,11 @@ impl<R: std::io::Read + std::io::Seek + Send + Sync + 'static> Fuzzable for Loop
     }
 }
 
+#[cfg(feature = "video-sound")]
+mod webm_sound;
+#[cfg(feature = "video-sound")]
+pub use webm_sound::{MAX_WEBM_SOUND_BYTES, OpusSource, WebmSound};
+
 #[cfg(feature = "audio")]
 pub use sound_clip::{Pcm, SoundAt, SoundClip, Spans, WHOLE_SECS};
 
@@ -322,6 +327,8 @@ mod video {
         pub height: u32,
         pub length: f64,
         pub packets: Vec<Packet>,
+        /// It has an Opus sound track (which the mixer plays, [`crate::load_media`]'s WebmSound).
+        pub sound: bool,
     }
 
     impl Fuzzable for Video {
@@ -353,6 +360,7 @@ mod video {
             return Err(LoadError(format!("a video is at most {MAX_VIDEO_SIDE} pixels a side, not {}x{}", size.0, size.1)));
         }
         let number = track.track_number().get();
+        let sound = mkv.tracks().iter().any(|t| t.track_type() == TrackType::Audio && t.codec_id() == "A_OPUS");
         let frame_secs = track.default_duration().map(|d| d.get() as f64 / 1e9);
         // Block timestamps count in the segment's timestamp scale (nanoseconds per unit).
         let scale = mkv.info().timestamp_scale().get() as f64 / 1e9;
@@ -377,7 +385,7 @@ mod video {
         packets[0].key = true;
         let last = packets.last().map_or(0.0, |p| p.time + frame_secs.unwrap_or(0.0));
         let length = duration.filter(|d| d.is_finite()).unwrap_or(0.0).max(last);
-        Ok(Video { width: size.0 as u32, height: size.1 as u32, length, packets })
+        Ok(Video { width: size.0 as u32, height: size.1 as u32, length, packets, sound })
     }
 
     /// One decoded picture, as RGBA rows, and the index of its packet in

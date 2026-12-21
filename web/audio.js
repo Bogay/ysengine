@@ -252,7 +252,11 @@ export class GameAudio {
     }
     if (!p) {
       p = (async () => {
-        for (const file of c.files) {
+        // A video's sound (the voice video:ID) is the file beside it, else
+        // the video's own sound track (crates/gay-core/src/videos.rs).
+        const video = String(c.id ?? '').startsWith('video:');
+        const files = video && !/\.webm$/.test(c.name) ? [...c.files, `${c.name}.webm`] : c.files;
+        for (const file of files) {
           try {
             const url = this.assetUrl(file);
             if (!url) continue;
@@ -260,12 +264,13 @@ export class GameAudio {
             if (!r.ok) continue;
             return await ctx.decodeAudioData(await r.arrayBuffer());
           } catch (e) {
-            this.log(`sound ${c.name}: ${e.message ?? e}`);
+            // A video with no sound track is no mistake.
+            if (!(video && file.endsWith('.webm'))) this.log(`sound ${c.name}: ${e.message ?? e}`);
             return null;
           }
         }
-        // A video's sound file (the voice video:ID) is optional: none is no mistake.
-        if (!String(c.id ?? '').startsWith('video:')) this.log(c.missing);
+        // A video's sound is optional: none is no mistake.
+        if (!video) this.log(c.missing);
         return null;
       })();
       this.buffers.set(c.name, p);
