@@ -91,9 +91,11 @@ try {
     await p.mouse.down();
     await p.mouse.move(bar.x + bar.width / 2 + 30, bar.y + 10 + 20, { steps: 4 });
     await p.mouse.up();
-    const moved = await until(async () => {
-      const xy = (await last()).windows.left.xy;
-      return xy[0] !== before[0] && xy;
+    // The drag's last step, not an input sent mid-drag (a busy runner sends one between steps).
+    let moved = before;
+    await until(async () => {
+      moved = (await last()).windows.left.xy;
+      return moved[0] - before[0] === 30 && moved[1] - before[1] === 20;
     });
     check('desk: a dragged frame moves in the input', [moved[0] - before[0], moved[1] - before[1]], [30, 20]);
     const view = await p.locator('.gay-window[data-window=right] canvas').boundingBox();
