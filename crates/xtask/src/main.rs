@@ -34,8 +34,12 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
       clippy, the parse guard, 30 s of fuzzing per input kind (FUZZ_SECS), Kani, Miri,
       the keychain, the browser e2e tests and a short desktop + browser physics
       match. Steps that need something missing (node, Playwright, wrangler, nightly)
-      are reported as `skip`, not as a failure. Logs go to out/check/<step>.log, step
-      times to out/check/timings.tsv.
+      are reported as `skip`, not as a failure. A failed step doesn't stop the run
+      (only a failed build does): the end lists every failed step. Each command has a
+      time limit (15 min, more for the builds and slow steps; CHECK_LIMIT_SCALE=2
+      doubles them all): one past it is stopped with its child processes and its step
+      fails as timed out. Logs go to out/check/<step>.log, step times to
+      out/check/timings.tsv.
 
   file-sizes [--update]
       No code file (.rs .ys .js .mjs .py .sh, vendored code aside) over 1500 lines,
