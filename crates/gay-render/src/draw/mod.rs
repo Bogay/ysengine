@@ -880,6 +880,14 @@ impl Scene3d {
             let v = mesh::sub(p, cam.pos);
             mesh::dot(v, if ortho { ahead } else { v })
         };
+        // Meshes are culled against what shows: the view volume, or only its
+        // part inside the clip box (a `scissor` group's, or a clip scrolled
+        // partly out).
+        let vp = match self.clip {
+            Some(c) if c[2] <= c[0] || c[3] <= c[1] => return Vec::new(),
+            Some(c) => mesh::mul(&box_zoom(c, self.rect.unwrap_or(c)), &vp),
+            None => vp,
+        };
         let mut opaque: Vec<(f32, u64, f32, usize, mesh::Mat4)> = Vec::new();
         let mut clear = Vec::new();
         let mut boards: Vec<(f32, usize, mesh::Mat4)> = Vec::new();
@@ -927,7 +935,8 @@ impl Scene3d {
     }
 
     /// The camera's view-projection on a canvas of `logical` size: over the
-    /// whole canvas, or with the aspect of the clip rect and squeezed into it.
+    /// whole canvas, or with the aspect of the clip rect and squeezed into it
+    /// (`rect`; a `scissor` group's is the canvas or its enclosing rect).
     pub fn view_proj(&self, logical: (u32, u32)) -> crate::mesh::Mat4 {
         let (w, h) = (logical.0.max(1) as f32, logical.1.max(1) as f32);
         let vp = self.camera_proj(logical);
@@ -944,6 +953,22 @@ impl Scene3d {
         ];
         crate::mesh::mul(&squeeze, &vp)
     }
+}
+
+/// Clip space over `rect` (x0 y0 x1 y1) -> clip space over the box `clip`
+/// inside it: what shows in the box fills -1..1, for culling to the box.
+fn box_zoom(clip: [f32; 4], rect: [f32; 4]) -> crate::mesh::Mat4 {
+    let (rw, rh) = ((rect[2] - rect[0]).max(1e-6), (rect[3] - rect[1]).max(1e-6));
+    let (l, r) = ((clip[0] - rect[0]) / rw * 2.0 - 1.0, (clip[2] - rect[0]) / rw * 2.0 - 1.0);
+    let (t, b) = (1.0 - (clip[1] - rect[1]) / rh * 2.0, 1.0 - (clip[3] - rect[1]) / rh * 2.0);
+    #[rustfmt::skip]
+    let zoom = [
+        2.0 / (r - l), 0.0, 0.0, 0.0,
+        0.0, 2.0 / (t - b), 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        -(r + l) / (r - l), -(t + b) / (t - b), 0.0, 1.0,
+    ];
+    zoom
 }
 
 pub struct Builder<'a> {

@@ -327,15 +327,31 @@ impl<'a> Builder<'a> {
     /// The boxes (x0 y0 x1 y1, logical pixels) of a `group` with `clip`: the
     /// screen box of its rect, and that box within any enclosing clip. None
     /// without one.
+    ///
+    /// With `scissor` instead, the first box is the one its 3D projects into,
+    /// as outside it (the enclosing rect, else the whole canvas): only the
+    /// pixels are cut, so a camera's view keeps its place and shape and only
+    /// the part inside the box is drawn (a portal's view, drawn `into` an
+    /// image the size of the screen, costs only the portal's share of it).
     pub(super) fn group_clip<'v, N: Node<'v>>(&self, cmd: N) -> Result<Option<([f32; 4], [f32; 4])>, String> {
-        let Some(c) = cmd.get("clip").filter(|c| !c.is_null() && cmd.get("group").is_some()) else { return Ok(None) };
-        let Some([x, y, w, h]) = fixed(Some(c)) else { return Err("group clip needs [x y w h]".into()) };
+        if cmd.get("group").is_none() {
+            return Ok(None);
+        }
+        let (c, scissor) = match (cmd.get("clip").filter(|c| !c.is_null()), cmd.get("scissor").filter(|c| !c.is_null())) {
+            (None, None) => return Ok(None),
+            (Some(_), Some(_)) => return Err("group has both clip and scissor: give one".into()),
+            (Some(c), None) => (c, false),
+            (None, Some(c)) => (c, true),
+        };
+        let what = if scissor { "scissor" } else { "clip" };
+        let Some([x, y, w, h]) = fixed(Some(c)) else { return Err(format!("group {what} needs [x y w h]")) };
         let pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(|p| apply(self.xf, p));
         let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for [px, py] in pts {
             b = [b[0].min(px), b[1].min(py), b[2].max(px), b[3].max(py)];
         }
-        let rect = b;
+        let (lw, lh) = self.logical.map_or((1.0, 1.0), |(w, h)| (w as f32, h as f32));
+        let rect = if scissor { self.rect.unwrap_or([0.0, 0.0, lw, lh]) } else { b };
         if let Some(o) = self.clip {
             b = [b[0].max(o[0]), b[1].max(o[1]), b[2].min(o[2]), b[3].min(o[3])];
         }

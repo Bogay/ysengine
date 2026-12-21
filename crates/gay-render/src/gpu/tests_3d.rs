@@ -746,6 +746,43 @@ fn group_clips_and_clipped_3d() {
     assert_eq!(img.get_pixel(30, 16).0, green, "the clipped group draws nothing left of its rect");
 }
 
+/// A group's `scissor` cuts only the pixels: its 3D keeps the place and
+/// shape it has without it (a `clip` would give it a view of its own), on
+/// screen and drawn `into` an image, and a mesh wholly outside the box is
+/// culled.
+#[test]
+fn group_scissor_cuts_pixels_not_the_view() {
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    let scene = serde_json::json!([
+        {"camera3d": [0, 0, 4]},
+        {"mesh": "cube", "scale": [6, 1, 1], "color": [0, 0, 1, 1], "unlit": true}
+    ]);
+    let shot = |gpu: &mut Gpu, view: serde_json::Value| gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+    let plain = shot(&mut gpu, serde_json::json!([{"group": scene.clone()}]));
+    let cut = shot(&mut gpu, serde_json::json!([{"group": scene.clone(), "scissor": [24, 0, 16, 32]}]));
+    let into = shot(&mut gpu, serde_json::json!([
+        {"group": scene.clone(), "scissor": [24, 0, 16, 32], "into": "view"},
+        {"sprite": "view"}
+    ]));
+    let (blue, black) = ([0, 0, 255, 255], [0, 0, 0, 255]);
+    for (x, y) in [(26, 16), (32, 16), (38, 16), (32, 2)] {
+        assert_eq!(cut.get_pixel(x, y).0, plain.get_pixel(x, y).0, "inside the box: as without it at {x},{y}");
+        assert_eq!(into.get_pixel(x, y).0, plain.get_pixel(x, y).0, "drawn into an image: the same at {x},{y}");
+    }
+    assert_eq!(plain.get_pixel(10, 16).0, blue, "the long bar reaches the left");
+    assert_eq!(cut.get_pixel(10, 16).0, black, "outside the box: nothing");
+    assert_eq!(into.get_pixel(10, 16).0, black, "outside the box in the image: clear");
+    let mut b = draw::Builder::new(&mut gpu);
+    let e = b.command(&serde_json::json!({"group": [], "clip": [0, 0, 1, 1], "scissor": [0, 0, 1, 1]})).unwrap_err();
+    assert!(e.contains("both clip and scissor"), "{e}");
+    assert!(b.command(&serde_json::json!({"group": [], "scissor": [0, 0]})).unwrap_err().contains("group scissor needs"));
+}
+
 /// `meshes` and `billboards` batches draw the same pixels as the single
 /// commands they stand for, with culling and the near-to-far order in
 /// play (some items behind the camera, overlapping cubes in any order).
