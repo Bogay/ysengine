@@ -280,8 +280,11 @@ impl Gpu {
         if scene.face_shade {
             u[19] = 1.0;
         }
+        if let Some(plane) = scene.camera.clip {
+            u[40..44].copy_from_slice(&plane);
+        }
         for (k, p) in points.iter().enumerate() {
-            let at = 40 + k * 8;
+            let at = 44 + k * 8;
             u[at..at + 3].copy_from_slice(&p.pos);
             u[at + 3] = p.range;
             u[at + 4..at + 7].copy_from_slice(&p.color);

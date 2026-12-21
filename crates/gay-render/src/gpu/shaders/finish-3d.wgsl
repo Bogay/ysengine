@@ -34,6 +34,8 @@ fn ys_ambient_at(n: vec3<f32>) -> vec3<f32> {
 fn ys_finish3(i: VOut, c: vec4<f32>) -> vec4<f32> {
     // An editor's cut-y: nothing above it. Off, no pixel changes.
     if (u.fog_range.w > 0.5 && i.world.y > u.fog_range.z) { discard; }
+    // The camera's clip plane: only its front side.
+    if (dot(vec4<f32>(i.world, 1.0), u.clip) < 0.0) { discard; }
     let n = normalize(i.normal);
     let facing = max(dot(n, -u.sun_dir.xyz), 0.0);
     var lit = ys_ambient_at(n) + u.sun_color.rgb * facing * select(1.0, ys_sunlit(i.world, n), facing > 0.0);
