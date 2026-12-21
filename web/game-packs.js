@@ -1,5 +1,7 @@
-// Game packages a page downloads (http "as" "pack" "game" true) and keeps
-// in memory until it closes: the browser's side of
+// Game packages a page downloads (http "as" "pack" "game" true) and keeps:
+// in memory while the page is open, and in the page's private storage
+// (web/pack-store.js) so they last across visits; memory only where the
+// browser has none. The browser's side of
 // src/packages/runtime_packs.rs keep_game. The engine's module checks the
 // package as the desktop does (crates/gay-core/src/pack_check.rs check_game) and
 // gives the verdict on its signature; this file fetches the signer's DID
@@ -7,6 +9,7 @@
 // (host-open-pack).
 
 import { loadEngine } from './wasm.js';
+import { pageStore } from './pack-store.js';
 
 /** The most bytes of a DID document read (as src/packages/pkg.rs did_document). */
 const MAX_DID = 1 << 20;
@@ -49,11 +52,16 @@ export class KeptGame {
 }
 
 /** A game's kept game packages, by hash (one per Game, as each page has
- *  its own runtime packs). */
+ *  its own runtime packs): the ones this page loaded. What is in the
+ *  page's storage (`store`, shared by every Game on the page) is read in
+ *  when a request asks for its hash. `store` is a PackStore, null for memory
+ *  only; left out, the page's own. */
 export class GamePacks extends Map {
-  constructor(game) {
+  constructor(game, store) {
     super();
     this.game = game;
+    this.stored = store !== undefined ? Promise.resolve(store)
+      : game?.headless || !globalThis.navigator?.storage?.getDirectory ? Promise.resolve(null) : pageStore();
     // A request pinned to a kept hash is answered at once (web/http.js).
     if (game) game.http.keptGame = (pack) => this.keptAnswer(pack);
   }
@@ -76,6 +84,7 @@ export class GamePacks extends Map {
     this.set(answer.hash, had ?? new KeptGame(new Map(out.files), answer));
     if (had) had.answer = answer;
     this.mount(name, answer.hash);
+    await (await this.stored)?.put(answer.hash, this.get(answer.hash).files, answer);
     return JSON.stringify(answer);
   }
 
@@ -96,17 +105,25 @@ export class GamePacks extends Map {
 
   /** The answer for a request pinned to a hash kept here already (as
    *  src/packages/runtime_packs.rs kept_answer): no download, `"kept" true`
-   *  and no size. Null when it isn't kept. */
-  keptAnswer(pack) {
-    const k = pack?.hash ? this.get(pack.hash) : null;
-    if (!k) return null;
+   *  and no size. Null when it isn't kept. Not in memory, it is read from
+   *  the page's storage, and its files checked against the hash again. */
+  async keptAnswer(pack) {
+    if (!pack?.hash) return null;
+    let k = this.get(pack.hash);
+    if (!k) {
+      const kept = await (await this.stored)?.get(pack.hash);
+      if (!kept) return null;
+      k = this.get(pack.hash) ?? new KeptGame(kept.files, kept.answer);
+      this.set(pack.hash, k);
+    }
     this.mount(pack.name, pack.hash);
     const { size: _, ...a } = k.answer;
     return { ...a, pack: pack.name, kept: true };
   }
 
-  /** `{"pack-forget" hash}`: drop it, unless a hosted game runs from it. */
-  forget(hash) {
+  /** `{"pack-forget" hash}`: drop it, and its copy in the page's storage,
+   *  unless a hosted game runs from it. */
+  async forget(hash) {
     const log = (t) => this.game?.log(t);
     if (typeof hash !== 'string' || !hash.startsWith('sha256-')) {
       log(`pack-forget wants a kept pack's hash (sha256-...), not ${JSON.stringify(hash)}`);
@@ -117,11 +134,18 @@ export class GamePacks extends Map {
       return;
     }
     const k = this.get(hash);
-    if (!k) return;
-    for (const [name, p] of this.game?.runtimePacks ?? []) if (p.hash === hash) this.game.runtimePacks.delete(name);
-    k.drop();
-    this.delete(hash);
-    log(`[pack-forget] ${hash}: removed`);
+    if (k) {
+      for (const [name, p] of this.game?.runtimePacks ?? []) if (p.hash === hash) this.game.runtimePacks.delete(name);
+      k.drop();
+      this.delete(hash);
+    }
+    let stored = false;
+    try {
+      stored = await (await this.stored)?.remove(hash);
+    } catch (e) {
+      log(`pack-forget ${hash}: the stored copy: ${e.message ?? e}`);
+    }
+    if (k || stored) log(`[pack-forget] ${hash}: removed`);
   }
 }
 

@@ -8,7 +8,7 @@ import { GameAudio } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
-import { DIALOG_OPS, HandleFolder, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog } from './fs.js';
+import { DIALOG_OPS, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog, opfsFolder } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
 import { GamePacks } from './game-packs.js';
 import { Passkey, SecretVault } from './secrets.js';
@@ -1915,12 +1915,7 @@ export class Game {
     if (folder.kind === 'server') return new ServerFolder(new URL('user/', folder.base));
     if (!this.headless) {
       try {
-        // Safari before 26 has OPFS without createWritable on the page.
-        if (!globalThis.FileSystemFileHandle?.prototype?.createWritable) throw new Error('no createWritable');
-        let d = await navigator.storage.getDirectory();
-        for (const p of ['gay-engine', this.name, 'user']) d = await d.getDirectoryHandle(p, { create: true });
-        navigator.storage.persist?.().catch(() => {});
-        return new HandleFolder(d);
+        return await opfsFolder(['gay-engine', this.name, 'user']);
       } catch (e) {
         this.log(`fs: user:// files are kept in memory here (${e.message ?? e})`);
       }

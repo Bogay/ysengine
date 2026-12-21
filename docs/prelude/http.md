@@ -269,12 +269,18 @@ fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
   it, and its folder goes unless another game running here still uses it. A
   game package that a game this one launched still runs from is kept: forget
   it once that game ended.
-- In the browser the package is kept in the page's memory, not on disk, so
-  it lasts until the page closes. A game package download is up to 64 MiB
-  there (the most a package may unpack to; 512 MiB on the desktop, which
-  keeps it on disk). Progress is reported in `input.http-progress` as bytes arrive;
+- In the browser the package is kept in the page's private storage (OPFS,
+  under `gay-engine/packs/`, one folder per hash, shared by every game on the
+  site), so it lasts across visits, as on the desktop. A copy is written whole
+  or not at all, and checked against its hash again when a request asks for it,
+  so a damaged one is downloaded again. Where the browser has no such storage
+  or won't let the page write to it (Safari before 26, a private window, a full
+  disk), the package stays in the page's memory and lasts until the page
+  closes; the console says so once, and the game sees no error. A game package
+  download is up to 64 MiB there (the most a package may unpack to; 512 MiB on
+  the desktop, which keeps it on disk). Progress is reported in `input.http-progress` as bytes arrive;
   `size` is nil when the response has no usable Content-Length. `"kept" true`
-  answers only a package this page downloaded already. The signer's DID document is fetched with
+  answers only a package this page or an earlier visit downloaded and kept. The signer's DID document is fetched with
   the page's `fetch`, so its server must allow the page's origin (CORS);
   when it doesn't, the verdict is `"verified" false` and says why. Open it
   with [`host-open-pack`](host.md#games-from-game-packages); there is no

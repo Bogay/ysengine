@@ -103,7 +103,9 @@ the next.
 
 A launcher downloads a game package with `http` and `"as" "pack" "game" true`: the engine writes
 it to disk, checks it and verifies its signature itself, and keeps it by hash
-([Game packages](prelude/http.md#game-packages) in the http guide).
+([Game packages](prelude/http.md#game-packages) in the http guide). In the browser the copy is kept
+in the page's private storage, so it lasts across visits (in memory until the page closes where the
+browser has none).
 
 A launcher finds games on a shelf: a `shelf.json` in [gay-shelf/1](shelf-format.md), which any
 web server can serve. The gay-server [shelf package](plugins/shelf.md) (the app

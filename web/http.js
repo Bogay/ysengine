@@ -205,7 +205,8 @@ export class Http {
       this.now[id] = answer;
       return;
     }
-    const kept = request?.pack?.game ? this.keptGame?.(request.pack) : null;
+    const kept = request?.pack?.game ? await this.keptGame?.(request.pack) : null;
+    if (gen !== this.generation) return;
     if (kept) {
       this.now[request.id] = kept;
       return;
