@@ -82,7 +82,7 @@ Watches work on `user://` paths too, and report changes under those names.
 
 Save slots or `user://`? A save slot is one JSON value that `init` gets in
 `env.saves`, with nothing to ask; it suits progress and settings. `user://` is
-for files: many of them, YAML or text, listed, read when the game wants them.
+for files: many of them, YAML, text or [bytes](#binary-files), listed, read when the game wants them.
 
 ## Effects and answers
 
@@ -92,11 +92,13 @@ for files: many of them, YAML or text, listed, read when the game wants them.
 | `{"fs" "read" "id" i "path" p "as" "text"}` | `{"text" s}` |
 | `{"fs" "read" "id" i "path" p "as" "yaml"}` (or `"json"`) | `{"data" d}` |
 | `{"fs" "read" "id" i "path" p "as" "json" "ordered" true}` (or `"yaml"`) | `{"data" d}`, its maps' keys in the file's order |
+| `{"fs" "read" "id" i "path" p "as" "bytes"}` | `{"bytes" b64 "size" n}`: any file as it is, base64 (see [Binary files](#binary-files)) |
 | `{"fs" "read" "id" i "path" p "as" "image"}` (a PNG) | `{"data" {"size" [w h]}}` |
 | `{"fs" "read" "id" i "path" p "as" "alpha"}` (a PNG, at most 1048576 pixels) | `{"data" {"size" [w h] "alpha" ["00f8..." ...]}}`: one string per row, one hex digit per pixel (its alpha over 16, `f` opaque); the editor traces colliders from it |
 | `{"fs" "write" "id" i "path" p "text" s}` | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d}` (or `"json" d`) | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d "header" h}` | `{"ok" true}`; the file starts with each line of `h` as a `# ` comment |
+| `{"fs" "write" "id" i "path" "user://ghost.bin" "bytes" b}` | `{"ok" true}`: bytes as they are, `b` a base64 string or a list of integers 0 to 255 (at most 64 MiB) |
 | `{"fs" "write" "id" i "path" "user://board.png" "canvas" c}` | `{"ok" true}`: canvas `c` as a PNG (see [Saving a canvas](#saving-a-canvas)) |
 | `{"fs" "rename" "id" i "path" p "to" q}` | `{"ok" true}` |
 | `{"fs" "copy" "id" i "path" p "to" q}` | `{"ok" true}`: a file's bytes as they are (an image, a sound), to a new path |
@@ -190,6 +192,34 @@ The canvas must be in the view the frame before (a canvas lives while the view d
 there is no renderer (`gay test`, `edit --cmd` without a GPU), the answer is `{"error" ...}`. In the
 browser the PNG comes from the page's renderer (WebGPU or WebGL2) the same way.
 
+## Binary files
+
+A game's own binary data (a packed level, a recorded ghost run, a file format of its own, a picture it
+makes byte by byte) goes in a file with `"bytes"`. Save slots stay JSON; put the bytes in a `user://` file
+and keep its name in the save if `init` needs to find it.
+
+```yaml
+# Write: a list of integers 0 to 255, or a base64 string.
+fx(s fs-write-bytes("keep" "user://ghosts/run.bin" s.ghost-bytes))
+# Read: fs-bytes gives the vector back.
+fx(s fs-read-bytes("ghost" "user://ghosts/run.bin"))
+ghost =: fs-bytes(in "ghost")      # [71 72 1 0 ...], nil until answered
+```
+
+Bytes cross between the game and the engine as **base64** (the standard alphabet, `=` padding): a read answers
+`{"bytes" "R0gBAA==" "size" 4}`, and a write takes the same string, or a list of integers that the engine
+turns into bytes. Base64 keeps answers small in recordings and replays (a third bigger than the bytes, where a
+list of numbers in JSON is three to four times bigger), and [gay-server's blobs](../server.md) use it too.
+`fs-bytes-base64(bytes)` and `fs-base64-bytes(text)` convert in the game when it wants the numbers (`fs-bytes`
+does it for an answer). They are YS, fine for a few hundred kilobytes; for big files that only move around,
+`copy` them instead, and their bytes never pass through the game.
+
+The desktop writes the same bytes as the browser: a file in the player's folder on the desktop, the page's
+private storage (OPFS) in the browser, and the game's folder through `serve.py` or the editor. A text read of
+a binary file answers `{"error" "read ...: not UTF-8 text"}`; `"as" "bytes"` reads any file, text included.
+`fs-offer` hands a binary file the game wrote to the player, and `fs-open-file(id accept "bytes")` reads one
+they pick.
+
 ## The player's own files
 
 A game's files stay in its folder and `user://`, which a player rarely sees (a hidden data folder on the
@@ -202,7 +232,7 @@ asking them:
 - `fs-offer(id path [name])` hands the player a file the game wrote (`user://exports/board.svg`), to save
   where they choose: an export button.
 - `fs-open-file(id [accept] [as])` asks for a file to open, offering those with the `accept` extensions
-  (`[".yaml" ".yml"]`; any when empty), and reads it `as` text, yaml, json or image, as `fs-read` does (up to
+  (`[".yaml" ".yml"]`; any when empty), and reads it `as` text, yaml, json, bytes or image, as `fs-read` does (up to
   64 MiB). `as` `"file"` reads nothing: the answer is `{"name" n "file" handle "size" bytes}`, and the handle
   (`fs-file(in id)`) is what `http-upload` and `http-multipart` send, so a picture or a sound the player picks
   can go to a backend without its bytes passing through the game ([Uploading files](http.md#uploading-files)).
@@ -261,7 +291,8 @@ order (a JSON file's own order is not kept).
 - `fs-list(id [path])`, `fs-read(id path [as])`, `fs-read-ordered(id path [as])`, `fs-write(id path data)`,
   `fs-write-yaml(id path data [header])`, `fs-write-json`, `fs-write-text`, `fs-rename(id path to)`,
   `fs-copy(id path to)`, `fs-copy-picked(id file to)`, `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)`, `fs-save-as(id name data)`,
-  `fs-write-canvas(id path canvas)`, `fs-save-canvas(id name canvas)`, `fs-offer(id path [name])` and `fs-open-file(id [accept] [as])` make the effects. `fs-read` reads
+  `fs-write-canvas(id path canvas)`, `fs-save-canvas(id name canvas)`, `fs-write-bytes(id path bytes)`, `fs-read-bytes(id path)`,
+  `fs-offer(id path [name])` and `fs-open-file(id [accept] [as])` make the effects. `fs-read` reads
   `.yaml`/`.yml` as yaml, `.json` as json, `.png` as image (its size) and anything else as text unless `as`
   says otherwise; `fs-write` writes a string as it is, and other data as JSON for
   a `.json` path, else as YAML.
@@ -270,8 +301,8 @@ order (a JSON file's own order is not kept).
   how a player brings their own image or sound.
 - `fs-answer(in id)` is the whole answer, or `nil` when this input answers no
   request with that id. `fs-ok?(in id)` is true, false, or `nil` (unanswered);
-  `fs-error`, `fs-data`, `fs-text` and `fs-entries` pick out one part (`nil` when
-  it isn't there). `fs-changed(in id)` is a watch's changed paths, and `fs-cancelled?(in id)` says
+  `fs-error`, `fs-data`, `fs-text`, `fs-entries` and `fs-bytes` (a bytes read's, decoded to a vector) pick out one part (`nil` when
+  it isn't there). `fs-bytes-base64(bytes)` and `fs-base64-bytes(text)` turn bytes into base64 and back. `fs-changed(in id)` is a watch's changed paths, and `fs-cancelled?(in id)` says
   whether the player closed a dialog without choosing.
 
 ## Notes

@@ -593,6 +593,19 @@ mod tests {
         Value::Null
     }
 
+    /// Take in messages until `done`, for up to two seconds. next() answers as soon as one
+    /// message is there, and a busy machine may not have sent the rest yet.
+    fn pump_until(s: &mut Sources, done: impl Fn(&Sources) -> bool) {
+        for _ in 0..400 {
+            s.pump();
+            if done(s) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("the messages don't arrive");
+    }
+
     #[test]
     fn checks_effects() {
         assert!(is_effect(&json!({"source": "t", "call": "a"})));
@@ -641,6 +654,7 @@ mod tests {
     fn streams_send_events_until_closed_or_failed() {
         let mut s = live();
         s.take(vec![json!({"source": "t", "open": "count", "id": "n", "args": {"n": 3}})]);
+        pump_until(&mut s, |s| s.streams.get("n").is_some_and(|n| n.events.len() == 3));
         assert_eq!(next(&mut s), json!({"n": {"ok": true, "events": [1, 2, 3]}}));
         assert!(!s.waiting(), "nothing more");
         // An id is one stream at a time.
@@ -648,6 +662,7 @@ mod tests {
         assert!(next(&mut s)["n"]["error"].as_str().unwrap().contains("already open"));
         s.take(vec![json!({"source": null, "close": "n"})]);
         s.take(vec![json!({"source": "t", "open": "count", "id": "n", "args": {"n": 1, "fail": true}})]);
+        pump_until(&mut s, |s| !s.streams.contains_key("n"));
         assert_eq!(next(&mut s), json!({"n": {"ok": false, "error": "gone", "closed": true, "events": [1]}}));
         s.take(vec![json!({"source": "t", "open": "bad", "id": "b"})]);
         assert_eq!(next(&mut s), json!({"b": {"ok": false, "error": "cannot open bad", "closed": true}}));
@@ -659,17 +674,7 @@ mod tests {
         s.take(vec![json!({"source": "t", "call": "big", "id": "a", "args": MAX_ANSWER})]);
         assert!(next(&mut s)["a"]["error"].as_str().unwrap().contains("larger than 256 KB"));
         s.take(vec![json!({"source": "t", "open": "chunks", "id": "c", "args": 5})]);
-        // All five chunks in before the answer: next() answers as soon as one is there, and a
-        // busy machine may not have sent the rest yet.
-        let all_in = |s: &Sources| s.streams.get("c").is_some_and(|c| c.events.len() as u64 + c.dropped == 5);
-        for _ in 0..400 {
-            s.pump();
-            if all_in(&s) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        assert!(all_in(&s), "the five chunks arrive");
+        pump_until(&mut s, |s| s.streams.get("c").is_some_and(|c| c.events.len() as u64 + c.dropped == 5));
         let got = next(&mut s);
         assert_eq!(got["c"]["events"].as_array().unwrap().len(), 2, "two 100 KB events fit in 256 KB");
         assert_eq!(got["c"]["dropped"], 3);

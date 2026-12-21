@@ -1574,6 +1574,7 @@ name = "gay-core"
 version = "0.6.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "bytemuck",
  "gay-formats",
  "gay-http",

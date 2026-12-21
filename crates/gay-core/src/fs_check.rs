@@ -186,6 +186,9 @@ pub enum Op {
     Engine { as_: Option<String> },
     /// The text to write, header and all.
     Write { text: String },
+    /// A `write` of bytes (`"bytes"`: base64, or a list of 0..255), put
+    /// down as they are.
+    WriteBytes { bytes: Vec<u8> },
     /// A `write` of a canvas's pixels as a PNG (`"canvas" name`): the
     /// caller reads the canvas back from the renderer.
     WriteCanvas { canvas: String },
@@ -262,13 +265,55 @@ fn accept_list(v: Option<&Value>) -> Result<Vec<String>, String> {
 /// None when it writes text.
 fn canvas_of(r: &Value, what: &str) -> Result<Option<String>, String> {
     let Some(c) = r.get("canvas") else { return Ok(None) };
-    if ["text", "yaml", "json"].iter().any(|k| r.get(*k).is_some()) {
-        return Err(format!("{what}: canvas or text, yaml, json, not both"));
+    if ["text", "yaml", "json", "bytes"].iter().any(|k| r.get(*k).is_some()) {
+        return Err(format!("{what}: canvas or text, yaml, json, bytes, not both"));
     }
     match c.as_str() {
         Some(n) if !n.is_empty() => Ok(Some(n.to_string())),
         _ => Err(format!("{what}: canvas wants a canvas's name, not {c}")),
     }
+}
+
+/// The most bytes one `write` of `"bytes"` puts down (64 MiB, as a picked file's copy).
+pub const MAX_WRITE_BYTES: usize = 64 << 20;
+
+/// The bytes a `write` of `"bytes"` puts down, or None when it writes
+/// something else. `"bytes"` is a base64 string (standard alphabet, the
+/// `=` padding optional; what a read `"as" "bytes"` answers) or a list of
+/// integers 0 to 255.
+fn bytes_of(r: &Value, what: &str) -> Result<Option<Vec<u8>>, String> {
+    use base64::Engine;
+    let Some(b) = r.get("bytes") else { return Ok(None) };
+    if ["text", "yaml", "json"].iter().any(|k| r.get(*k).is_some()) {
+        return Err(format!("{what}: bytes or text, yaml, json, not both"));
+    }
+    let bytes = match b {
+        Value::String(s) => {
+            let s = s.trim_end_matches('=');
+            // Before decoding, so a huge string costs no memory.
+            if s.len() / 4 * 3 + (s.len() % 4).saturating_sub(1) > MAX_WRITE_BYTES {
+                return Err(format!("{what}: bytes is over {MAX_WRITE_BYTES} bytes"));
+            }
+            base64::engine::general_purpose::STANDARD_NO_PAD.decode(s).map_err(|e| format!("{what}: bytes is not base64 ({e})"))?
+        }
+        Value::Array(a) => {
+            if a.len() > MAX_WRITE_BYTES {
+                return Err(format!("{what}: bytes is over {MAX_WRITE_BYTES} bytes"));
+            }
+            a.iter()
+                .map(|x| x.as_u64().filter(|n| *n <= 255).map(|n| n as u8).ok_or_else(|| format!("{what}: bytes are integers 0 to 255, not {x}")))
+                .collect::<Result<_, _>>()?
+        }
+        other => return Err(format!("{what}: bytes wants a base64 string or a list of 0 to 255, not {other}")),
+    };
+    Ok(Some(bytes))
+}
+
+/// Bytes as standard base64 with padding, as a read `"as" "bytes"` answers
+/// them (web/engine hands a write's bytes to the page this way).
+pub fn base64(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
 /// The text a `write` or `save-as` puts down: `text`, or `yaml` (after its
@@ -281,7 +326,7 @@ fn content(r: &Value, what: &str) -> Result<String, String> {
     } else if let Some(d) = r.get("json") {
         Ok(yaml_out::to_json(d))
     } else {
-        Err(format!("{what} needs text, yaml or json"))
+        Err(format!("{what} needs text, yaml{}", if what == "write" { ", json, bytes or canvas" } else { " or json" }))
     }
 }
 
@@ -414,13 +459,15 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
         "write" => {
             writable(path, rules)?;
             let canvas = canvas_of(r, "write")?;
-            let text = if canvas.is_some() { String::new() } else { content(r, "write")? };
+            let bytes = if canvas.is_some() { None } else { bytes_of(r, "write")? };
+            let text = if canvas.is_some() || bytes.is_some() { String::new() } else { content(r, "write")? };
             if at.is_root() {
                 return Err("write needs a path".into());
             }
-            match canvas {
-                Some(canvas) => Op::WriteCanvas { canvas },
-                None => Op::Write { text },
+            match (canvas, bytes) {
+                (Some(canvas), _) => Op::WriteCanvas { canvas },
+                (None, Some(bytes)) => Op::WriteBytes { bytes },
+                (None, None) => Op::Write { text },
             }
         }
         "rename" => {
@@ -851,10 +898,20 @@ mod tests {
         );
         assert_eq!(err(json!({"fs": "write", "path": "a", "yaml": {}, "header": 3}), &ALL), "write: header must be a string");
         assert_eq!(err(json!({"fs": "write", "path": "", "text": "x"}), &ALL), "write needs a path");
-        assert_eq!(err(json!({"fs": "write", "path": "a"}), &ALL), "write needs text, yaml or json");
+        assert_eq!(err(json!({"fs": "write", "path": "a"}), &ALL), "write needs text, yaml, json, bytes or canvas");
         // A canvas's pixels, as a PNG (#688): the renderer reads it back.
         assert_eq!(check(&json!({"fs": "write", "path": "user://b.png", "canvas": "board"}), &ALL).unwrap().op, Op::WriteCanvas { canvas: "board".into() });
-        assert_eq!(err(json!({"fs": "write", "path": "b.png", "canvas": "board", "text": "x"}), &ALL), "write: canvas or text, yaml, json, not both");
+        assert_eq!(err(json!({"fs": "write", "path": "b.png", "canvas": "board", "text": "x"}), &ALL), "write: canvas or text, yaml, json, bytes, not both");
+        assert_eq!(err(json!({"fs": "write", "path": "b.png", "canvas": "board", "bytes": [1]}), &ALL), "write: canvas or text, yaml, json, bytes, not both");
+        assert_eq!(check(&json!({"fs": "write", "path": "user://a.bin", "bytes": [1, 2]}), &ALL).unwrap().op, Op::WriteBytes { bytes: vec![1, 2] });
+        assert_eq!(check(&json!({"fs": "write", "path": "a.bin", "bytes": ""}), &ALL).unwrap().op, Op::WriteBytes { bytes: vec![] });
+        assert_eq!(err(json!({"fs": "write", "path": "a.bin", "bytes": {"a": 1}}), &ALL), "write: bytes wants a base64 string or a list of 0 to 255, not {\"a\":1}");
+        // The limit is on the decoded bytes, exactly.
+        let b64 = |n: usize| json!({"fs": "write", "path": "a.bin", "bytes": base64(&vec![0; n])});
+        assert!(check(&b64(MAX_WRITE_BYTES), &ALL).is_ok());
+        assert_eq!(err(b64(MAX_WRITE_BYTES + 1), &ALL), "write: bytes is over 67108864 bytes");
+        assert_eq!(err(json!({"fs": "write", "path": "a.bin", "bytes": [-1]}), &ALL), "write: bytes are integers 0 to 255, not -1");
+        assert!(err(json!({"fs": "write", "path": "a.bin", "bytes": [1]}), &Rules { read_only: true, ..ALL }).contains("read-only"));
         assert_eq!(err(json!({"fs": "write", "path": "b.png", "canvas": 3}), &ALL), "write: canvas wants a canvas's name, not 3");
         assert!(err(json!({"fs": "write", "path": "b.png", "canvas": "board"}), &Rules { read_only: true, ..ALL }).contains("read-only"));
         let save = check(&json!({"fs": "save-as", "name": "board.png", "canvas": "board"}), &ALL).unwrap();
@@ -890,7 +947,7 @@ mod tests {
         let bundle = Rules { root_read_only: true, ..ALL };
         assert!(err(json!({"fs": "write", "path": "a", "text": ""}), &bundle).contains("write under user://"));
         assert!(check(&json!({"fs": "write", "path": "user://a", "text": ""}), &bundle).is_ok());
-        assert_eq!(read_answer(b"a: [1".to_vec(), Some("toml"), "x", false).unwrap_err(), "read: unknown \"as\" \"toml\" (use text, yaml, json, image or alpha)");
+        assert_eq!(read_answer(b"a: [1".to_vec(), Some("toml"), "x", false).unwrap_err(), "read: unknown \"as\" \"toml\" (use text, yaml, json, bytes, image or alpha)");
         assert_eq!(read_answer(b"nope".to_vec(), Some("image"), "a.png", false).unwrap_err(), "read a.png: not a PNG image");
         assert_eq!(io_error("read", "user://a.json", true, ""), "read user://a.json: not found");
     }
@@ -954,7 +1011,7 @@ mod tests {
             prop_assert!(plain(&req.at));
             prop_assert_eq!(req.at.user, p.starts_with(USER) && !matches!(req.op, Op::Watch { .. }));
             prop_assert!(user || !req.at.user);
-            let writes = matches!(req.op, Op::Write { .. } | Op::WriteCanvas { .. } | Op::Rename { .. } | Op::Copy { .. } | Op::Import { .. } | Op::Delete | Op::Mkdir);
+            let writes = matches!(req.op, Op::Write { .. } | Op::WriteBytes { .. } | Op::WriteCanvas { .. } | Op::Rename { .. } | Op::Copy { .. } | Op::Import { .. } | Op::Delete | Op::Mkdir);
             prop_assert!(!(writes && ro));
             prop_assert!(!(writes && bundle && !req.at.user));
             if let Op::Rename { to: dest, .. } | Op::Copy { to: dest, .. } = &req.op {
