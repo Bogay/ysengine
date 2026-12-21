@@ -80,6 +80,7 @@ export class GameAudio {
     // assets/<file>, or a package's file for a pack:// name (web/engine.js assetUrl).
     this.assetUrl = assetUrl ?? ((file) => new URL(`assets/${file}`, gameUrl));
     this.rules = null;        // AudioRules, once the module is loaded
+    this.module = null;       // the module itself (a bus's reverb impulse)
     this.queue = [];          // calls waiting for it
     this.loading = false;
     this.off = false;         // the module could not load
@@ -90,7 +91,7 @@ export class GameAudio {
     this.made = new Map();    // name -> {rate, channels, samples}: sound-make's sounds
     this.musicKey = null;     // the key the music track plays under
     this.nodes = new Map();   // key -> { want: {gain, pitch, pan}, src?, gain?, panner? }
-    this.buses = new Buses(() => ctx); // where sounds go: master, music, sound and the game's
+    this.buses = new Buses(() => ctx, (...a) => this.module.reverbImpulse(...a)); // where sounds go: master, music, sound and the game's
   }
 
   /** Run fn(rules) and carry out the commands it returns, now or once the
@@ -103,6 +104,7 @@ export class GameAudio {
     this.loading = true;
     loadEngine().then((m) => {
       if (this.closed) return;
+      this.module = m;
       this.rules = new m.AudioRules();
       if (this.muted) this.apply(this.rules.setMuted(true));
       for (const f of this.queue.splice(0)) this.call(f);

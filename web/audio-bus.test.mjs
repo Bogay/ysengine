@@ -22,7 +22,7 @@ const param = (v = 0) => ({
 const node = (extra) => ({
   outs: [],
   connect(n) { this.outs.push(n); return n; },
-  disconnect() { this.outs = []; },
+  disconnect(n) { this.outs = n ? this.outs.filter((o) => o !== n) : []; },
   ...extra,
 });
 const ctx = {
@@ -30,11 +30,21 @@ const ctx = {
   createGain() { return node({ gain: param(1) }); },
   createBiquadFilter() { return node({ type: '', frequency: param(350), Q: param(1) }); },
   createDelay(max) { return node({ max, delayTime: param(0) }); },
+  createDynamicsCompressor() {
+    return node({ threshold: param(-24), knee: param(30), ratio: param(12), attack: param(0.003), release: param(0.25) });
+  },
+  createConvolver() { return node({ normalize: true, buffer: null }); },
+  createBuffer(channels, length, rate) {
+    const data = Array.from({ length: channels }, () => new Float32Array(length));
+    return { channels, length, rate, data, copyToChannel(a, c) { data[c].set(a); } };
+  },
 };
+const rooms = []; // what the reverb impulse was asked for
+const impulse = (room, damp, rate, channel) => { rooms.push([room, damp, rate, channel]); return new Float32Array([channel + 1, room, damp]); };
 const last = (p) => p.events.at(-1);
 
-const b = new Buses(() => ctx);
-const fx = (o) => ({ highpass: null, lowpass: null, delay: null, ...o });
+const b = new Buses(() => ctx, impulse);
+const fx = (o) => ({ highpass: null, lowpass: null, compressor: null, delay: null, reverb: null, ...o });
 const bus = (name, parent, o = {}) => ({ name, parent, volume: 1, level: 1, effects: fx({}), duck: null, ...o });
 b.define([
   bus('master', null),
@@ -134,6 +144,59 @@ check('a duck taken away lets the bus back up', last(mu.duck.gain)[1] === 1);
   b3.steer({ name: 'music', volume: 0.5, effects: {}, fade: 0 });
   b3.duckBy('voice', false, 1.02);
   check('one under way is held where it is', held.at(-1) === 1.02);
+}
+
+// The compressor and the reverb (#910 part 2).
+ctx.currentTime = 30;
+const hall = b.make('voice');
+check('every bus has the compressor and reverb stages, off', hall.unsquashed.gain.value === 1 && hall.squashed.gain.value === 0 && hall.roomDry.gain.value === 1 && hall.room === null);
+check('the chain: lowpass -> compressor or dry -> echo -> reverb dry -> volume', hall.lowpass.outs.includes(hall.squash) && hall.lowpass.outs.includes(hall.unsquashed)
+  && hall.squashOut.outs.includes(hall.delay) && hall.delayOut.outs[0] === hall.roomDry && hall.roomDry.outs[0] === hall.volume);
+const squash = { threshold: -30, knee: 10, ratio: 4, attack: 0.01, release: 0.2 };
+b.steer({ name: 'voice', effects: { compressor: squash }, fade: 0.2 });
+check('a compressor turned on: its settings at once', ['threshold', 'knee', 'ratio', 'attack', 'release'].every((k) => JSON.stringify(last(hall.squash[k])) === JSON.stringify(['set', squash[k], 30])));
+check('and faded in over the fade', JSON.stringify(last(hall.squashed.gain)) === JSON.stringify(['ramp', 1, 30.2]) && JSON.stringify(last(hall.unsquashed.gain)) === JSON.stringify(['ramp', 0, 30.2]));
+b.steer({ name: 'voice', effects: { reverb: { room: 0.8, damp: 0.3, mix: 0.4 } }, fade: 0.5 });
+const r1 = hall.room;
+check('a reverb is a convolver of the impulse, both channels, at the context\'s rate', !!r1 && r1.convolver.normalize === false
+  && JSON.stringify(rooms.slice(-2)) === JSON.stringify([[0.8, 0.3, 48000, 0], [0.8, 0.3, 48000, 1]])
+  && r1.convolver.buffer.data[0][0] === 1 && r1.convolver.buffer.data[1][0] === 2);
+check('wired from the echo to the volume', hall.delayOut.outs.includes(r1.convolver) && r1.convolver.outs[0] === r1.wet && r1.wet.outs[0] === hall.volume);
+check('mixed in over the fade', JSON.stringify(last(r1.wet.gain)) === JSON.stringify(['ramp', 0.4, 30.5]) && near(last(hall.roomDry.gain)[1], 0.6));
+const asked = rooms.length;
+b.steer({ name: 'voice', effects: { reverb: { room: 0.8, damp: 0.3, mix: 0.2 } }, fade: 0.5 });
+check('the same room only moves its mix', hall.room === r1 && rooms.length === asked && last(r1.wet.gain)[1] === 0.2);
+b.steer({ name: 'voice', effects: { reverb: { room: 0.2, damp: 0.3, mix: 0.2 } }, fade: 0.5 });
+const r2 = hall.room;
+check('another room crossfades to a new convolver', r2 !== r1 && last(r1.wet.gain)[1] === 0 && last(r2.wet.gain)[1] === 0.2 && hall.gone.length === 1);
+ctx.currentTime = 31;
+b.steer({ name: 'voice', effects: { reverb: null, compressor: null }, fade: 0.25 });
+check('the old room left the graph once faded', hall.gone.length === 1 && hall.gone[0].convolver === r2.convolver && r1.wet.outs.length === 0
+  && !hall.delayOut.outs.includes(r1.convolver) && hall.delayOut.outs.includes(r2.convolver));
+check('the reverb turned off fades out, dry back to 1', hall.room === null && last(r2.wet.gain)[1] === 0 && last(hall.roomDry.gain)[1] === 1);
+check('the compressor turned off fades out', last(hall.squashed.gain)[1] === 0 && last(hall.unsquashed.gain)[1] === 1);
+const before2 = rooms.length;
+b.steer({ name: 'voice', effects: { reverb: { room: 0.2, damp: 0.3, mix: 0.2 } }, fade: 0 });
+check('turned on again: a new convolver, starting quiet', hall.room !== r2 && JSON.stringify(hall.room.wet.gain.events.find((e) => e[0] === 'set')) === JSON.stringify(['set', 0, 31]) && near(last(hall.room.wet.gain)[1], 0.2));
+check('a room heard before: its impulse kept', rooms.length === before2 && hall.room.convolver.buffer === r2.convolver.buffer);
+ctx.currentTime = 32;
+b.input('voice');
+check('a faded reverb leaves the graph when the next sound starts', hall.gone.length === 0 && !hall.delayOut.outs.includes(r2.convolver));
+// An impulse is cut off once it is 90 dB down.
+const tail = new Buses(() => ctx, () => new Float32Array([0.5, 0.1, 1e-5, 0]));
+tail.define([bus('master', null, { effects: fx({ reverb: { room: 0.5, damp: 0.5, mix: 0.25 } }) })]);
+check('an impulse cut at -90 dB', tail.make('master').room.convolver.buffer.length === 2);
+
+// A bus moved to another parent takes its reverbs out of the graph too.
+{
+  const c4 = { ...ctx, currentTime: 0 };
+  const b4 = new Buses(() => c4, () => new Float32Array([0.5]));
+  b4.define([bus('master', null), bus('sound', 'master'), bus('music', 'master'),
+             bus('hall', 'sound', { effects: fx({ reverb: { room: 0.5, damp: 0.5, mix: 0.3 } }) })]);
+  const h = b4.make('hall'), conv = h.room.convolver;
+  b4.define([bus('master', null), bus('sound', 'master'), bus('music', 'master'),
+             bus('hall', 'music', { effects: fx({ reverb: { room: 0.5, damp: 0.5, mix: 0.3 } }) })]);
+  check('a moved bus\'s reverb leaves the graph', !b4.nodes.has('hall') && !h.delayOut.outs.includes(conv) && conv.outs.length === 0);
 }
 
 console.log(`${cases - failed}/${cases} audio bus cases passed`);

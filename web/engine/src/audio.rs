@@ -36,6 +36,14 @@ pub fn audio_fx_kind(fx: &str) -> String {
     .into()
 }
 
+/// A bus's reverb (#910) for a `ConvolverNode`: crates/gay-dsp's whole wet
+/// sound for one sample of 1, on `channel` (0 left, 1 right), at `rate`,
+/// so the browser's reverb is the desktop's.
+#[wasm_bindgen(js_name = reverbImpulse)]
+pub fn reverb_impulse(room: f64, damp: f64, rate: f64, channel: usize) -> Vec<f32> {
+    gay_dsp::reverb_impulse(gay_dsp::Room { room, damp }, rate, channel)
+}
+
 #[wasm_bindgen]
 pub struct AudioRules {
     mixer: Mixer,

@@ -37,6 +37,8 @@ gay-formats = { path = "../../crates/gay-formats", features = ["media", "archive
 # The http effect's checks and answers, as on the desktop (crates/gay-http).
 gay-http = { path = "../../crates/gay-http", features = ["images"] }
 gay-render = { path = "../../crates/gay-render" }
+# A bus's reverb impulse (web/audio-bus.js), the desktop's (crates/gay-dsp).
+gay-dsp = { path = "../../crates/gay-dsp" }
 # The game core (crates/gay-core): config `requires:`, the fs checks, packs and
 # the source effect's engine, as on the desktop.
 gay-core = { path = "../../crates/gay-core" }

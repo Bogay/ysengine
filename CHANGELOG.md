@@ -10,12 +10,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 ## Unreleased
 
 - **Audio buses (#910).** `config()`'s new `buses:` names paths for sound, each with a parent,
-  a volume, effects (`highpass`, `lowpass`, `delay`) and `duck`, which lowers it while something
+  a volume, effects (`highpass`, `lowpass`, `compressor`, `delay`, `reverb`) and `duck`, which lowers it while something
   plays on another bus (music under dialogue). `master`, `music` and `sound` are always there. A
   `sound` or `music` effect picks its bus with `"bus"`, and the new `bus` effect (`set-bus`) changes
   a bus's volume and effects live, ramped over `"fade"` (under water, a muffled pause menu). The
   player's `volume` levels are now the buses' levels, so a change reaches sounds already playing,
-  one-shots too, and a game's own bus may be named there. Desktop and browser run the same filters
+  one-shots too, and a game's own bus may be named there. Desktop and browser run the same effects
   (docs/prelude/sound.md, "Buses").
 - **Remote debugging: hot reload and pictures (#906).** The text files you change in the
   folder the editor (or `host-listen` with a `dir`) has open, from when it starts waiting, go
