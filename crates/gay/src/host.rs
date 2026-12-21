@@ -453,7 +453,7 @@ impl Child_ {
                         self.logs.drain(..self.logs.len() - MAX_LOGS);
                     }
                     // Sounds and logs here; a hosted game can't quit its host.
-                    self.audio.game_started(g.starts);
+                    self.audio.game_started(g.starts, &g.config.buses);
                     let rate = g.config.tick_rate;
                     self.audio.set_tick((rate > 0).then(|| g.tick as f64 / f64::from(rate)));
                     crate::apply_effects(None, &fx, None, &mut self.audio, None, None, None, false);

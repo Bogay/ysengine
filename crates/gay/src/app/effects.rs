@@ -88,6 +88,8 @@ pub(crate) fn apply_effects(
             audio.stop(e);
         } else if e.get("music").is_some() {
             audio.music(e);
+        } else if audio::is_bus_effect(e) {
+            audio.bus(e);
         } else if audio::is_volume_effect(e) {
             audio.volume(e);
         } else if audio::is_listener_effect(e) {

@@ -116,7 +116,7 @@ impl Headless {
         self.frames.set_rate(game.config.tick_rate);
         self.frames.tick(game.tick, started.elapsed().as_secs_f64() * 1000.0, game.ys_time.as_secs_f64() * 1000.0);
         // As a window does: a restart stops the voices, and `at` counts from the tick's nominal time.
-        self.audio.game_started(game.starts);
+        self.audio.game_started(game.starts, &game.config.buses);
         let rate = game.config.tick_rate;
         self.audio.set_tick((rate > 0).then(|| game.tick as f64 / f64::from(rate)));
         apply_effects(Some(&mut self.gpu), &fx, None, &mut self.audio, None, None, None, false);

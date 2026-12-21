@@ -48,6 +48,8 @@ Sounds and music are files in the game's `assets/` folder: `<name>.wav`,
   same track again only changes the volume (ramped over `fade`), so it is
   fine to return it from every update (delve does).
 - `stop-music([fade])` stops the music, fading out over `fade` seconds.
+- `set-bus(name & opts)` changes an audio bus live (see [Buses](#buses)):
+  `set-bus("world" "lowpass" 600 "fade" 0.4)` is `{"bus" "world" "lowpass" 600 "fade" 0.4}`.
 - `set-volume(& levels)` sets the player's volume settings: see below.
   `set-volume("music" 0.5)` is `{"volume" {"music" 0.5}}`; a map works too.
 - `sound-pan(x width)` is a pan for a screen position: -1 at x = 0, 0 in the
@@ -130,13 +132,14 @@ and 1 at start:
 
 - `"master"` scales everything,
 - `"music"` the music,
-- `"sound"` every sound.
+- `"sound"` every sound,
+- and a game's own bus from `buses:` (below) by its name, such as `"voice"`.
 
-A sound plays at its own `volume` times the sound and master levels, and the
-music at its `volume` times the music and master levels. A change applies to
-every later sound and to the music at once (sounds already playing finish as
-they are). A level left out keeps its value, so `set-volume("music" 0)` mutes
-only the music.
+Each level is its [bus](#buses)'s: a sound plays at its own `volume`, then
+through its bus at that bus's level (and the levels of the buses above it), so
+the sound and master levels scale every sound and the music and master levels
+the music. A change applies at once to everything playing, one-shots too. A
+level left out keeps its value, so `set-volume("music" 0)` mutes only the music.
 
 The levels are the player's settings, so save them like any setting (see
 [save](save.md)) and set them again from `init`, which may return the effect:
@@ -159,6 +162,60 @@ defn update(s in):
 `examples/games/delve` does this with M (music on or off) and V (volume); a settings
 page can use `ui-slider` from the [ui](ui.md) module instead. Muted runs, `shot`
 and `replay` print `[volume] master 1 music 0 sound 1` when the levels change.
+
+## Buses
+
+A bus is a path sound takes to the speakers, with its own volume and effects. There are
+always three: `master`, and `music` and `sound` under it; the music plays on `music` and
+every sound on `sound`. A game adds its own in `config()`:
+
+```yaml
+defn config():
+  buses:
+    voice: {parent: sound}                     # lines of dialogue
+    world: {parent: sound, effects: {lowpass: 20000}}
+    cave: {parent: sound, effects: {delay: {time: 0.3, feedback: 0.4, mix: 0.3}}}
+    music: {duck: {by: voice, to: 0.35, attack: 0.1, release: 0.8}}
+```
+
+- `parent`: the bus it plays into (`master` when left out); the built-in ones keep theirs.
+- `volume`: the bus's own level (1), times the player's level for it from `set-volume`.
+- `effects`, run in this order whatever order they are written in:
+  - `highpass` and `lowpass`: a cutoff in Hz, or `{freq: 800, q: 2}` for a resonant one (`q`
+    0.707 by default: no bump at the cutoff);
+  - `delay`: an echo, seconds, or `{time: 0.3, feedback: 0.4, mix: 0.3}` (`feedback` up to 0.95
+    feeds the echo round again; `mix` 0 is dry, 1 only the echo; `time` from 0.003 to 2 s).
+- `duck`: the bus gets quieter, to `to` of its level over `attack` seconds, while anything
+  plays on the bus `by` names (or on one under it), and comes back over `release` once nothing
+  does. `duck: voice` is `{by: voice, to: 0.35, attack: 0.1, release: 0.6}`. A bus can't
+  duck by a bus it plays through, or by one that plays through it.
+
+A `sound` or `music` effect picks its bus with `"bus"`: `play-sound("line-07" "bus" "voice")`,
+`{"music" "theme" "bus" "score"}`. A voice sent again with another bus starts again there. A
+bus that isn't there is noted once and the sound plays on its default.
+
+`set-bus` (the `bus` effect) changes a bus while the game runs, ramping over `"fade"`
+seconds: its `"volume"`, and its effects by name, `nil` taking one out:
+
+```yaml
+# Under water: muffle the world in half a second, and clear it again on the way out.
+fx: s if(s.under set-bus("world" "lowpass" 500 "fade" 0.5) set-bus("world" "lowpass" nil "fade" 0.5))
+```
+
+An effect the bus didn't have starts from where it does nothing (a lowpass wide open, an
+echo at `mix` 0) and ramps to the new setting, and one taken out ramps back there. `"at"` times
+the change within its tick as a sound's does. Returning the same settings again every update
+changes nothing. A hot reload that changes `buses:` sets them again from it (the player's levels
+stay, `set-bus` changes go); a bus moved to another parent, and the buses under it, start empty
+there: what played on them stops, and its voices end (an id plays again).
+
+The game's `volume` for a bus and the player's level are two gains, and a change names only what
+it changes, so a `set-bus` timed with `"at"` and a level change before it both hold.
+
+The filters and the echo are the same maths on the desktop and in the browser (Web Audio's
+biquad and delay nodes): a bus sounds the same in both. Muted runs, `shot` and `replay`
+print `[bus] world lowpass=500 fade=0.5` for a change and `[sound] line-07 bus=voice` for a
+sound on a bus other than its default.
 
 ## Where the music is
 

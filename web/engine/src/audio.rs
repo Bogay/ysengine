@@ -1,4 +1,4 @@
-//! The rules of the `sound`, `sound-make`, `sound-stop`, `music`, `volume` and `listener` effects for
+//! The rules of the `sound`, `sound-make`, `sound-stop`, `music`, `volume`, `bus` and `listener` effects for
 //! the page: crates/gay-formats/src/audio_rules.rs's `Mixer`, the same one the desktop plays
 //! from. It decides; web/audio.js only carries out its commands with Web
 //! Audio (fetching and decoding the files, the nodes, the ramps) and tells it
@@ -7,7 +7,7 @@
 //! Every call that can change what plays returns the commands as JSON text:
 //! a list of `{"op" ...}` maps (`Cmd::to_json`).
 
-use crate::audio_rules::{Cmd, Mixer, Timeline, is_listener_effect, is_one_shot, is_volume_effect};
+use crate::audio_rules::{Cmd, Mixer, Timeline, is_bus_effect, is_listener_effect, is_one_shot, is_volume_effect};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
@@ -26,6 +26,7 @@ pub fn audio_fx_kind(fx: &str) -> String {
         || e.get("sound-make").is_some()
         || e.get("music").is_some()
         || is_volume_effect(&e)
+        || is_bus_effect(&e)
         || is_listener_effect(&e)
     {
         "voice"
@@ -90,6 +91,9 @@ impl AudioRules {
         if is_volume_effect(&e) {
             out.extend(self.mixer.volume(&e).0);
         }
+        if is_bus_effect(&e) {
+            out.extend(self.mixer.bus(&e).0);
+        }
         if is_listener_effect(&e) {
             out.extend(self.mixer.listener(&e).0);
         }
@@ -100,7 +104,8 @@ impl AudioRules {
                 Cmd::Play { at: Some(at), .. }
                 | Cmd::Start { at: Some(at), .. }
                 | Cmd::Set { at: Some(at), .. }
-                | Cmd::Stop { at: Some(at), .. },
+                | Cmd::Stop { at: Some(at), .. }
+                | Cmd::Bus { at: Some(at), .. },
                 Some(now),
             ) = (c, now)
             {
@@ -156,9 +161,24 @@ impl AudioRules {
         self.mixer.unstarted(key);
     }
 
-    /// The volume levels now, as JSON text `{"master" "music" "sound"}`.
+    /// The volume levels now, as JSON text `{"master" "music" "sound" ...}`:
+    /// the built-in buses' and any other the player set.
     pub fn levels(&self) -> String {
-        let l = self.mixer.levels();
-        serde_json::json!({"master": l.master, "music": l.music, "sound": l.sound}).to_string()
+        let b = self.mixer.buses();
+        let mut m = serde_json::Map::new();
+        for n in ["master", "music", "sound"] {
+            m.insert(n.into(), b.level(n).into());
+        }
+        for (k, v) in b.levels() {
+            m.insert(k.clone(), (*v).into());
+        }
+        serde_json::Value::Object(m).to_string()
+    }
+
+    /// config()'s `buses:` (JSON text; null when it has none): build the
+    /// buses, or change them after a hot reload. The same again does nothing.
+    pub fn buses(&mut self, buses: &str) -> String {
+        let v: Value = serde_json::from_str(buses).unwrap_or(Value::Null);
+        json(self.mixer.configure_buses(&v))
     }
 }

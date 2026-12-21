@@ -55,12 +55,20 @@ defn stop-music(fade=0):
     else: hash-map("music" nil)
 
 # Set the player's volume levels, each from 0 to 1: "master" scales
-# everything, "music" the music and "sound" every sound. They apply to every
-# later sound and change the music at once; a level left out keeps its value.
+# everything, "music" the music and "sound" every sound (and a game's own
+# bus from config()'s buses:, by its name). Each is its bus's level, so what
+# plays changes at once; a level left out keeps its value.
 # Give key-value pairs or a map (a saved settings map, say):
 #   set-volume("music" 0.5)   set-volume({"master" 0.8 "music" 0.5 "sound" 1})
 defn set-volume(& levels):
   =>: hash-map("volume" if(map?(first(levels)) first(levels) apply(hash-map levels)))
+
+# Change an audio bus (one of config()'s buses:, or master, music or sound)
+# live: its "volume" and its effects ("lowpass", "highpass", "delay"; nil
+# takes one out), ramped over "fade" seconds; "at" times it within its tick.
+#   set-bus("world" "lowpass" 600 "fade" 0.4)   set-bus("world" "lowpass" nil "fade" 1)
+defn set-bus(name & opts):
+  merge: apply(hash-map opts) hash-map("bus" name)
 
 # A pan for a screen x: -1 at the left edge, 0 in the middle, 1 at the right.
 defn sound-pan(x width):

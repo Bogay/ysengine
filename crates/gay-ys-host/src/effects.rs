@@ -17,6 +17,7 @@ use gay_ys::value::Value;
 /// engine (crates/gay/src/tools/lint.rs) checks the list against docs/game-api.md's table.
 pub const EFFECTS: &[&str] = &[
     "ask-close",
+    "bus",
     "content-scale",
     "copy",
     "cursor",

@@ -1574,6 +1574,7 @@ dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
  "gay-core",
+ "gay-dsp",
  "gay-formats",
  "gay-http",
  "gay-render",
@@ -1597,6 +1598,13 @@ dependencies = [
  "winit",
  "zbus",
  "zbus-secret-service-keyring-store",
+]
+
+[[package]]
+name = "gay-dsp"
+version = "0.5.0"
+dependencies = [
+ "libm",
 ]
 
 [[package]]
@@ -1875,6 +1883,7 @@ dependencies = [
 name = "gay-synth"
 version = "0.5.0"
 dependencies = [
+ "gay-dsp",
  "gay-plugin",
  "gay-ys",
  "libm",

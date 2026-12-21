@@ -9,4 +9,5 @@ publish = false
 [dependencies]
 gay-plugin = { path = "../gay-plugin" }
 gay-ys = { path = "../gay-ys", default-features = false }
+gay-dsp = { path = "../gay-dsp" }
 libm = "0.2"
