@@ -308,7 +308,13 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "v$VERSION" -m "GAY Engine $VERSION" "$SHA"
           git push origin "refs/tags/v$VERSION"
-          # The tag keeps the release commit now; checked/vX.Y.Z was only its placeholder.
+      # Also when an earlier run pushed the tag and failed later: the tag keeps the release
+      # commit now, and checked/vX.Y.Z was only its placeholder.
+      - name: Delete checked/v${{ needs.plan.outputs.version }}
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
           if [ "$(git rev-parse -q --verify "origin/checked/v$VERSION^{commit}")" = "$SHA" ]; then
             git push origin --delete "checked/v$VERSION" || echo "::warning::could not delete checked/v$VERSION"
           fi
