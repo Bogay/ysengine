@@ -765,6 +765,15 @@ fn plan_culls_what_cannot_show_and_sorts_opaque_near_to_far() {
     assert!(plan(&wide).is_empty());
     (wide.rect, wide.clip) = (Some([0.0, 0.0, 400.0, 50.0]), Some([0.0, 0.0, 400.0, 50.0]));
     assert_eq!(plan(&wide), [0]);
+    // A scissor box (the view over the whole canvas, only the box drawn)
+    // culls what is outside the box but in the view; an empty box, all.
+    let mut cut = b.scene.clone();
+    cut.draws = vec![b.scene.draws[0].clone(), Draw3d { model: crate::mesh::compose([3.0, 0.0, 0.0], &crate::mesh::IDENTITY, [1.0; 3]), ..b.scene.draws[0].clone() }];
+    assert_eq!(plan(&cut).len(), 2);
+    (cut.rect, cut.clip) = (Some([0.0, 0.0, 400.0, 300.0]), Some([150.0, 100.0, 250.0, 200.0]));
+    assert_eq!(plan(&cut), [0]);
+    cut.clip = Some([150.0, 100.0, 150.0, 200.0]);
+    assert!(plan(&cut).is_empty());
     // Orthographic: past far along the view is culled, beside is kept.
     let mut ortho = b.scene.clone();
     ortho.camera.ortho = Some(4.0);
