@@ -9,6 +9,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **vrm package: VRM avatars.** `requires: [vrm]` reads a VRM 0.x or 1.0 avatar from a mesh
+  pick: expressions as morph weights (`vrm-face`), clips borrowed from an animation library by
+  humanoid bones (`vrm-retarget`, Quaternius' library mapped), MToon materials as toon looks
+  with outlines (`vrm-toon`), eyes and head that look at a point (`vrm-look`) and spring bones
+  for hair and skirts, stepped in the game's state (`vrm-spring-step`) (docs/plugins/vrm.md).
+  The toon package's outline now follows a mesh's `pose` and `retarget` too.
+
 - **`retarget` on mesh draws: another file's clips.** `retarget: {mesh: moves, bones: {...},
   rest: TPose, turn: 3.14159}` plays `moves`'s clips (named by `anim`) on a mesh by mapping
   bone names, so a VRM avatar with no clips of its own can walk, idle and dance with an

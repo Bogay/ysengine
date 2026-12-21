@@ -1,0 +1,254 @@
+!ys-0
+# ---- vrm: eyes that look, and spring bones ----
+
+# ---- rigid matrices
+
+# R^T v: a direction into the frame of the rigid matrix m.
+defn- vrm-impl-unturn(m v):
+  =>: vector(((get(m 0) * v.0) + (get(m 1) * v.1) + (get(m 2) * v.2))
+             ((get(m 4) * v.0) + (get(m 5) * v.1) + (get(m 6) * v.2))
+             ((get(m 8) * v.0) + (get(m 9) * v.1) + (get(m 10) * v.2)))
+
+defn- vrm-impl-pos(m): vector(get(m 12) get(m 13) get(m 14))
+
+# The inverse of a rigid matrix (a turn and a move).
+defn- vrm-impl-inv(m):
+  t =: vrm-impl-unturn(m vrm-impl-pos(m))
+  =>: vector(get(m 0) get(m 4) get(m 8) 0 get(m 1) get(m 5) get(m 9) 0 get(m 2) get(m 6) get(m 10) 0
+             (0 - t.0) (0 - t.1) (0 - t.2) 1)
+
+# The shortest turn (a quaternion) from unit vector a to unit vector b.
+defn- vrm-impl-from-to(a b):
+  w =: 1 + v3-dot(a b)
+  =>:
+    if (w < 0.000001):
+      then:
+        side =: if((abs(a.0) > 0.9) vector(0 1 0) vector(1 0 0))
+        n =: v3-norm(v3-cross(a side))
+        =>: vector(n.0 n.1 n.2 0)
+      else:
+        c =: v3-cross(a b)
+        =>: quat-norm(vector(c.0 c.1 c.2 w))
+
+# ---- looking
+
+# The eye (and head) pose that looks yaw radians to the avatar's left and
+# pitch radians up. Returns {"pose" {node {"turn" ...}} "face" {expression
+# weight}}: put "pose" in the draw's `pose`, and "face" (for avatars whose
+# eyes are painted on and move by expressions) into vrm-face. The eyes turn
+# as the file says, up to its range (linearly; the curves are not read).
+# opts: "head" (the share of the turn the head takes, default 0).
+defn vrm-look(avatar yaw pitch opts=nil):
+  la =: get(avatar "look-at")
+  f =: get(avatar "facing")
+  share =: get(opts "head" 0)
+  y =: yaw * (1 - share)
+  p =: pitch * (1 - share)
+  deg =: \(_ * (180 / clojure::math/PI))
+  rad =: \(_ * (clojure::math/PI / 180))
+  out =: fn([range a] ((min(abs(deg(a)) get(range "in")) / max(get(range "in") 0.001)) * get(range "out")))
+  # The left eye turns outward when looking left, the right one inward.
+  ly =: if((y > 0) out(get(la "outer") y) (0 - out(get(la "inner") y)))
+  ry =: if((y > 0) out(get(la "inner") y) (0 - out(get(la "outer") y)))
+  px =: if((p > 0) out(get(la "up") p) (0 - out(get(la "down") p)))
+  # A turn about +y goes left either way; about +x it goes up when the
+  # avatar faces -z.
+  turn =: \(vector(((0 - f) * rad(px)) rad(_) 0))
+  bones =: get(avatar "bones")
+  head =: when(((share != 0) && get(bones "head"))
+                hash-map(get(bones "head") hash-map("turn" vector(((0 - f) * pitch * share) (yaw * share) 0))))
+  eyes =: merge(when(get(bones "leftEye") hash-map(get(bones "leftEye") hash-map("turn" turn(ly))))
+                when(get(bones "rightEye") hash-map(get(bones "rightEye") hash-map("turn" turn(ry)))))
+  norm =: \(clamp((_ / max(get(get(la _2) "out") 0.001)) 0 1))
+  face =: hash-map("lookLeft" norm(max(ly 0) "outer") "lookRight" norm(max((0 - ly) 0) "inner")
+                   "lookUp" norm(max(px 0) "up") "lookDown" norm(max((0 - px) 0) "down"))
+  =>:
+    if (get(la "type") == "bone"):
+      then: hash-map("pose" merge(head eyes) "face" {})
+      else: hash-map("pose" (head || {}) "face" select-keys(face filter(\(contains?(get(avatar "expressions") _)) keys(face))))
+
+# The yaw and pitch (radians) from the head to target, for vrm-look: head
+# is the head bone's matrix in the world (a mesh pick's joint, through the
+# draw's m4-compose(pos rot scale)), target a point in the world.
+defn vrm-look-angles(avatar head target):
+  f =: get(avatar "facing")
+  d =: vrm-impl-unturn(head v3-sub(target vector(get(head 12) get(head 13) get(head 14))))
+  =>: vector(det-atan2((d.0 * f) (d.2 * f)) det-atan2(d.1 clojure::math/sqrt((d.0 * d.0) + (d.2 * d.2))))
+
+# ---- spring bones
+# Hair, skirts, ears and tails that swing as the avatar moves. Each tick the
+# game asks for the joints (vrm-spring-pick, at the pose it will draw next)
+# and steps the springs (vrm-spring-step), keeping their tails in its state:
+#   update:
+#     hair =: vrm-spring-step(s.hair avatar get-in(input ["picks" "hair" "joints"]) model dt)
+#     effects: vrm-spring-pick(avatar "shibu" "hair" merge(model {"anim" a "time" (t + dt)}))
+#   view:  "pose" get(s.hair "pose")
+# where model is the draw's {"pos" "rot" "scale"}. The state is a map:
+# "tails" (each joint's tail and the one before, in the world) and "pose"
+# (each joint's turn, for the draw's `pose`). nil starts the springs at
+# rest. VRM's `center` (springs that move with a node) is not read.
+
+# Every node the springs need in the pick: joints, their parents and
+# tails, and the colliders' nodes.
+defn vrm-spring-nodes(avatar):
+  js =: mapcat(\(get(_ "joints")) get(avatar "springs"))
+  cs =: get(avatar "colliders" [])
+  =>: vec(distinct(remove(nil? concat(mapcat(\(vector(get(_ "node") get(_ "parent") get(_ "tail"))) js) map(\(get(_ "node")) cs)))))
+
+# The pick that answers the joints vrm-spring-step takes, at the pose in
+# opts (the draw's "anim" "time" "loop" "retarget", and "pose" without the
+# springs' own turns: a look-at's, say).
+defn vrm-spring-pick(avatar mesh tag opts=nil):
+  =>: merge(select-keys((opts || {}) ["anim" "time" "loop" "pose" "retarget"])
+            hash-map("pick" "mesh" "mesh" mesh "tag" tag "joints" vrm-spring-nodes(avatar)))
+
+# R v and m v for a rigid matrix m: inline, as the springs do these often.
+defn- vrm-impl-turn(m v):
+  =>: vector(((get(m 0) * v.0) + (get(m 4) * v.1) + (get(m 8) * v.2))
+             ((get(m 1) * v.0) + (get(m 5) * v.1) + (get(m 9) * v.2))
+             ((get(m 2) * v.0) + (get(m 6) * v.1) + (get(m 10) * v.2)))
+
+defn- vrm-impl-apply(m v):
+  =>: vector((get(m 12) + (get(m 0) * v.0) + (get(m 4) * v.1) + (get(m 8) * v.2))
+             (get(m 13) + (get(m 1) * v.0) + (get(m 5) * v.1) + (get(m 9) * v.2))
+             (get(m 14) + (get(m 2) * v.0) + (get(m 6) * v.1) + (get(m 10) * v.2)))
+
+# p moved to len from head, on the line from head through it.
+defn- vrm-impl-hold(head p len):
+  dx =: p.0 - head.0
+  dy =: p.1 - head.1
+  dz =: p.2 - head.2
+  l =: clojure::math/sqrt((dx * dx) + (dy * dy) + (dz * dz))
+  =>:
+    if (l < 0.000001):
+      then: p
+      else: vector((head.0 + (dx * (len / l))) (head.1 + (dy * (len / l))) (head.2 + (dz * (len / l))))
+
+# The point of collider c ([centre tail-or-nil radius]) nearest p.
+defn- vrm-impl-near(p c):
+  at =: c.0
+  end =: c.1
+  =>:
+    if end:
+      then:
+        ab =: v3-sub(end at)
+        l2 =: v3-dot(ab ab)
+        k =: if((l2 > 0) clamp((v3-dot(v3-sub(p at) ab) / l2) 0 1) 0)
+        =>: v3-add(at v3-scale(ab k))
+      else: at
+
+# Tail p pushed out of collider c (r more for the joint's own radius),
+# then held at len from head. Balls inline: there are many of them.
+defn- vrm-impl-hit(p c r head len):
+  near =: if(c.1 vrm-impl-near(p c) c.0)
+  dx =: p.0 - near.0
+  dy =: p.1 - near.1
+  dz =: p.2 - near.2
+  d2 =: (dx * dx) + (dy * dy) + (dz * dz)
+  rr =: c.2 + r
+  =>:
+    cond:
+      (d2 >= (rr * rr)): p
+      (d2 < 0.000000000001): vrm-impl-hold(head vector(near.0 (near.1 + rr) near.2) len)
+      else:
+        f =: rr / clojure::math/sqrt(d2)
+        =>: vrm-impl-hold(head vector((near.0 + (dx * f)) (near.1 + (dy * f)) (near.2 + (dz * f))) len)
+
+# A joint's matrix in the world: the pick's (mesh space), placed by the
+# rigid model matrix m at uniform scale k.
+defn- vrm-impl-world(joints m k n):
+  j =: get(joints n)
+  =>: when(j m4-mul(m assoc(vec(j) 12 (get(j 12) * k) 13 (get(j 13) * k) 14 (get(j 14) * k))))
+
+# A collider in the world, [centre tail-or-nil radius], or nil when the
+# pick has no such node.
+defn- vrm-impl-collider(c world k):
+  w =: get(world get(c "node"))
+  =>: when(w vector(vrm-impl-apply(w v3-scale(get(c "offset") k))
+                    when(get(c "tail") vrm-impl-apply(w v3-scale(get(c "tail") k)))
+                    (get(c "radius") * k)))
+
+defn- vrm-impl-verlet(acc j ctx fr head axis len):
+  node =: get(j "node")
+  dt =: get(ctx "dt")
+  rest =: vrm-impl-turn(fr axis)
+  was =: get(get(ctx "tails") node)
+  cur =: if(was get(was "tail") v3-add(head v3-scale(rest len)))
+  prev =: if(was get(was "prev") cur)
+  keep =: 1 - get(j "drag")
+  st =: get(j "stiffness") * dt
+  g =: get(j "gravity")
+  moved =: vector((cur.0 + ((cur.0 - prev.0) * keep) + (rest.0 * st) + (g.0 * dt))
+                  (cur.1 + ((cur.1 - prev.1) * keep) + (rest.1 * st) + (g.1 * dt))
+                  (cur.2 + ((cur.2 - prev.2) * keep) + (rest.2 * st) + (g.2 * dt)))
+  r =: get(j "radius") * get(ctx "k")
+  nxt =: reduce(fn([p c] vrm-impl-hit(p c r head len)) vrm-impl-hold(head moved len) get(ctx "colliders"))
+  turn =: vrm-impl-from-to(axis v3-norm(vrm-impl-unturn(fr v3-sub(nxt head))))
+  frames =: get(acc "frames")
+  =>: hash-map("frames" if(contains?(get(ctx "parents") node) assoc(frames node m4-mul(fr m4-from-quat(turn))) frames)
+               "tails" assoc(get(acc "tails") node hash-map("tail" nxt "prev" cur))
+               "pose" assoc(get(acc "pose") node hash-map("turn" turn)))
+
+defn- vrm-impl-swing(acc j ctx wn wp):
+  k =: get(ctx "k")
+  # The joint's frame under its (maybe sprung) parent, before it turns.
+  fr =: m4-mul((get(get(acc "frames") get(j "parent")) || wp) m4-mul(vrm-impl-inv(wp) wn))
+  head =: vrm-impl-pos(fr)
+  wt =: get(get(ctx "world") get(j "tail"))
+  tl =:
+    if wt:
+      then: vrm-impl-unturn(wn v3-sub(vrm-impl-pos(wt) vrm-impl-pos(wn)))
+      else: vrm-impl-unturn(wn v3-scale(v3-norm(v3-sub(vrm-impl-pos(wn) vrm-impl-pos(wp))) (0.07 * k)))
+  len =: v3-len(tl)
+  =>:
+    if (len < 0.000001):
+      then: acc
+      else: vrm-impl-verlet(acc j ctx fr head v3-scale(tl (1 / len)) len)
+
+# One joint's step (see vrm-spring-step); acc holds "frames" (the sprung
+# joints' world matrices, for the joints under them), "tails" and "pose".
+defn- vrm-impl-joint(acc j ctx):
+  wn =: get(get(ctx "world") get(j "node"))
+  wp =: get(get(ctx "world") get(j "parent"))
+  =>:
+    if (nil?(wn) || nil?(wp)):
+      then: acc
+      else: vrm-impl-swing(acc j ctx wn wp)
+
+# The colliders within a spring's reach of its first joint (capsules all).
+defn- vrm-impl-reachable(sp world k cs):
+  w =: get(world get(first(get(sp "joints")) "node"))
+  reach =: get(sp "reach" 0) * k
+  far =:
+    fn(c):
+      at =: c.0
+      dx =: at.0 - get(w 12)
+      dy =: at.1 - get(w 13)
+      dz =: at.2 - get(w 14)
+      rr =: reach + c.2
+      =>: (nil?(c.1) && (((dx * dx) + (dy * dy) + (dz * dz)) > (rr * rr)))
+  =>: if((nil?(w) || nil?(get(sp "reach"))) vec(cs) vec(remove(far cs)))
+
+# Steps the springs by dt seconds. joints: the pick's joints (node -> matrix
+# in the mesh's space); model: the draw's {"pos" "rot" "scale"} (a uniform
+# scale). Each joint's tail moves on (Verlet) from where it was, pulled back
+# toward where the animation points it (stiffness) and by gravity, slowed by
+# drag, kept at its length and out of the colliders; the joint turns to it.
+# Without joints (the first ticks, before the pick answers) the state stays.
+defn vrm-spring-step(state avatar joints model dt):
+  sc =: get(model "scale" 1)
+  k =: if(number?(sc) sc first(sc))
+  m =: m4-compose(get(model "pos" [0 0 0]) get(model "rot") 1)
+  world =: into({} map(\(vector(_ vrm-impl-world(joints m k _))) keys(joints || {})))
+  cols =: mapv(\(vrm-impl-collider(_ world k)) get(avatar "colliders" []))
+  # The joints that other joints hang from: only theirs need a sprung frame.
+  parents =: set(map(\(get(_ "parent")) mapcat(\(get(_ "joints")) get(avatar "springs"))))
+  spring =:
+    fn(acc sp):
+      ctx =: hash-map("world" world "k" k "dt" dt "tails" get(state "tails" {}) "parents" parents
+                      "colliders" vrm-impl-reachable(sp world k keep(\(get(cols _)) get(sp "colliders"))))
+      =>: reduce(fn([a j] vrm-impl-joint(a j ctx)) acc get(sp "joints"))
+  =>:
+    if empty?(joints):
+      then: state
+      else: dissoc(reduce(spring hash-map("frames" {} "tails" {} "pose" {}) get(avatar "springs")) "frames")

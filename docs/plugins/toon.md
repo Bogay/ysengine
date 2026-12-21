@@ -28,8 +28,8 @@ toon shader, and its outline (the same mesh again, pushed out along its smoothed
 normals (`smooth-normal`, so a cube's faces stay joined), with its front faces left out). Put them in the view where the mesh goes.
 
 - `opts` takes the `mesh` command's own keys (`pos`, `rot`, `scale`, `matrix`,
-  `color`, `anim`, `time`, `loop`, `morph`, `attach`, `id`, ...). The outline gets
-  the pose keys, not `id` or `attach`.
+  `color`, `anim`, `time`, `loop`, `morph`, `pose`, `retarget`, `attach`, `id`, ...). The outline gets
+  the pose keys (`anim` to `retarget`), not `id` or `attach`.
 - `"look"`: how the whole mesh is drawn, default `"toon"` (see Looks).
 - `"parts"`: `{material look}`, a look per material of a glTF model (see
   [Parts by material](../3d.md#parts-by-material)). A look can be a name, a map of
