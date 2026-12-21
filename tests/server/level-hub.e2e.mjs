@@ -133,6 +133,10 @@ async function checks(browser, app, fake, evil, where) {
   await lim.fill('input[name=password]', 'correct horse');
   await lim.click('#submit');
   await lim.click('#sign-out');
+  // The limit counts in clock minutes: with little of this one left, the tries would fall
+  // in two of them and none be refused. Start them in the next.
+  const left = 60_000 - Date.now() % 60_000;
+  if (left < 30_000) await new Promise((ok) => setTimeout(ok, left + 100));
   let said;
   for (let i = 0; i < 6; i++) {
     await lim.goto(`${app}/sign-in`);
