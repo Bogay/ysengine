@@ -47,7 +47,7 @@ fn a_video_draws_its_frame_at_its_tick_time() {
 /// the time standing still while paused.
 #[test]
 fn a_replay_shows_the_same_frames() {
-    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gay-engine-video-replay-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/video/steps.webm"), dir.join("assets/steps.webm")).unwrap();
@@ -66,7 +66,7 @@ fn a_replay_shows_the_same_frames() {
         })
         .collect();
     let run = || -> Option<Vec<(f64, [u8; 4])>> {
-        let game = crate::game::Game::open(&dir, 1, Default::default()).unwrap();
+        let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
         let mut h = Headless::with_game(game, inputs.clone(), 1.0).ok()?;
         let mut seen = Vec::new();
         while h.left() > 0 {
