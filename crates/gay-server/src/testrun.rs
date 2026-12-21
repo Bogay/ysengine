@@ -54,11 +54,15 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
         .collect();
     files.sort();
     let mut out = Outcome::default();
+    // One number per run in this process: two runs at once (tests on
+    // parallel threads) must not share, or delete, each other's database.
+    static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     for f in files {
         let shown = format!("test/{}", f.file_name().unwrap_or_default().to_string_lossy());
         let text = std::fs::read_to_string(&f).map_err(|e| format!("{shown}: {e}"))?;
         let Yaml(v) = load::<Yaml>(&text).map_err(|e| format!("{shown}: {e}"))?;
-        let db_file = db.then(|| std::env::temp_dir().join(format!("gay-server-test-{}-{}.sqlite", std::process::id(), out.passed + out.failed.len())));
+        let db_file = db.then(|| std::env::temp_dir().join(format!("gay-server-test-{}-{run}-{}.sqlite", std::process::id(), out.passed + out.failed.len())));
         let remove = |p: &Path| {
             for ext in ["", "-wal", "-shm", ".lock"] {
                 let _ = std::fs::remove_file(format!("{}{ext}", p.display()));
