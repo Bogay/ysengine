@@ -1,3 +1,4 @@
+// @ts-check
 // Videos in the browser (#908). The play state is the engine's
 // (crates/gay-core/src/videos.rs, through web/engine/src/video.rs's VideoSet): each
 // video's time moves with the ticks, as on the desktop, and input.videos

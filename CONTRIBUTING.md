@@ -58,7 +58,7 @@ Where things are:
 ## Before you push
 
 ```bash
-cargo xtask check            # build, Rust tests (every game's and the editor's tests too), web unit tests
+cargo xtask check            # build, Rust tests (every game's and the editor's tests too), web unit tests and types
 cargo xtask check --full     # also each crate built alone, clippy, fuzzing and the browser e2e tests
 ```
 

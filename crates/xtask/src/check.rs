@@ -104,6 +104,13 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     } else {
         s.skip("web-unit", "no node");
     }
+    // The browser JS's types (web/jsconfig.json: the `// @ts-check` files), in seconds:
+    // catches a field that hides a method, a misspelt property, a wrong argument.
+    if has("tsc") {
+        s.run("web-types", cmd(&["tsc", "-p", "web/jsconfig.json"]));
+    } else {
+        s.skip("web-types", "no tsc (npm install -g typescript@7)");
+    }
 
     // --- The leaderboard built for Workers, under `wrangler dev` (WRANGLER=path or PATH)
     if o.full {

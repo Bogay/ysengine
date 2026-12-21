@@ -1,3 +1,4 @@
+// @ts-check
 // Hosted games in the browser: the same contract as crates/gay/src/host.rs. A game's
 // `game` effects open other games, each in its own ysc instance (one YS
 // namespace per instance, so the games' names can't clash),
@@ -151,7 +152,15 @@ export function filesProblem(files) {
 
 class HostedGame {
   constructor(hosts, id, dir) {
-    Object.assign(this, { hosts, id, dir });
+    this.hosts = hosts;
+    this.id = id;
+    this.dir = dir;
+    // Where its files come from (resolveDir, set on open): its folder, the
+    // page root's folder of the same name, and that name from the game's folder.
+    /** @type {URL | null} */ this.url = null;
+    /** @type {URL | null} */ this.fallback = null;
+    /** @type {string | undefined} */ this.fromGame = undefined;
+    this.profiling = false;    // the host's profiler is on for it (profile effect)
     this.game = null;          // a headless engine.js Game on its own ysc instance
     this.error = null;
     this.playing = false;
@@ -363,6 +372,7 @@ class HostedGame {
 
   /** For Renderer.setHosted. */
   hostedView() {
+    /** @type {any} */
     const c = this.game?.config ?? {};
     return {
       view: this.game?.view ?? [], size: [c.width ?? 800, c.height ?? 600],

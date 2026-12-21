@@ -216,7 +216,9 @@ export class Http {
   /** Check an http effect against config `http` and send it (or note its
    *  answer). Settles once the answer is in. `secrets()` gives (or
    *  resolves to) the game's stored secrets, {name: value}, for headers that
-   *  name one, and throws (or rejects) with why when they are locked. */
+   *  name one, and throws (or rejects) with why when they are locked.
+   *  @param {any} e @param {any} config @param {(msg: string) => void} [log]
+   *  @param {() => object | Promise<object>} [secrets] */
   async request(e, config, log = () => {}, secrets = () => ({})) {
     const gen = this.generation;
     let m;

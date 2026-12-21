@@ -468,7 +468,15 @@ export function openClient(url) {
  *  effects (list, join, leave) and sees it as input.lobby. */
 export class Lobby {
   constructor(relay, game) {
-    Object.assign(this, { relay, game, lister: null, rooms: null, account: null, joining: null, error: null, notice: null, made: 0 });
+    this.relay = relay;
+    this.game = game;
+    this.lister = null;
+    this.rooms = null;
+    this.account = null;
+    this.joining = null;
+    this.error = null;
+    this.notice = null;
+    this.made = 0;
   }
   shownRelay() { return this.relay.split(/[?#]/)[0].replace(/\/+$/, ''); }
   effect(fx) {

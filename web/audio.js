@@ -1,3 +1,4 @@
+// @ts-check
 // The "sound", "sound-make", "sound-stop", "music", "volume", "bus" and "listener" effects in the browser.
 // The rules are the engine's own (crates/gay-formats/src/audio_rules.rs's Mixer, the one the
 // desktop plays from, as AudioRules in the engine's wasm module): which
@@ -88,7 +89,8 @@ function gainTo(e, to, secs, at) {
 
 export class GameAudio {
   constructor({ gameUrl, log, assetUrl }) {
-    Object.assign(this, { gameUrl, log });
+    this.gameUrl = gameUrl;
+    this.log = log;
     // assets/<file>, or a package's file for a pack:// name (web/engine.js assetUrl).
     this.assetUrl = assetUrl ?? ((file) => new URL(`assets/${file}`, gameUrl));
     this.rules = null;        // AudioRules, once the module is loaded
