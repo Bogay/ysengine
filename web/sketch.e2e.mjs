@@ -1,4 +1,4 @@
-// node web/sketch.e2e.mjs: the sketch (web/sketch.html, sketch/main.ys). It
+// node web/sketch.e2e.mjs: the sketch (web/sketch.html, examples/sketch/main.ys). It
 // starts web/serve.py on a free port and checks, in Playwright's Chromium (run
 // with NODE_PATH=$(npm root -g)), that:
 //   - the page opens the starter game beside its code, playing;

@@ -35,8 +35,8 @@ mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
 # Same as build.rs: the prelude modules joined in file-name order.
 for f in crates/gay-core/prelude/*.ys; do cat "$f"; [ -z "$(tail -c1 "$f")" ] || echo; done > "$out/src/prelude.ys"
 cp crates/gay-core/src/driver.ys "$out/src/"
-# editor/ is the scene editor game, for edit.html#<game>; sketch/ the sketch, for sketch.html.
-for g in examples/games/*/ editor/ sketch/; do
+# editor/ is the scene editor game, for edit.html#<game>; examples/sketch/ the sketch, for sketch.html.
+for g in examples/games/*/ editor/ examples/sketch/; do
   mkdir -p "$out/$g"
   cp "$g/main.ys" "$out/$g"
   # src/*.ys and plugins/<name>/*.ys load before main.ys, in the order
@@ -109,7 +109,7 @@ if sys.argv[2] == '1':
     open(os.path.join(os.path.dirname(sys.argv[1]), 'index.html'), 'w').write(html)
 open(sys.argv[1], 'w').write(html)
 PY
-# The sketch (sketch.html, sketch/main.ys): one main.ys beside its running game.
+# The sketch (sketch.html, examples/sketch/main.ys): one main.ys beside its running game.
 python3 - "$out/sketch.html" <<'PY'
 import sys
 html = open('web/sketch.html').read()

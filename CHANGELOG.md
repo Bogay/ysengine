@@ -12,6 +12,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **`gay server <args..>` runs `gay-server` (docs/server.md).** `gay server dev examples/server/hello`
   does what `gay-server dev examples/server/hello` does, with the same arguments and exit code. `gay`
   finds the program in `$GAY_SERVER`, next to itself, or on PATH; the Linux `gay` archive now ships it.
+- **The sketch moved to `examples/sketch/`.** It was `sketch/` at the repo root. On the desktop
+  run it with `gay run examples/sketch`; the browser page is still `web/sketch.html`.
 
 ## 0.6.0 (2026-12-21)
 
