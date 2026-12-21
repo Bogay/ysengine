@@ -36,3 +36,17 @@ inherits = "release"
 debug-assertions = true
 overflow-checks = true
 
+
+# rav1d from upstream main, not crates.io: 1.1.0 (the latest release) aborts
+# the process on a corrupt AV1 frame. rav1d_submit_frame's on_error unwraps a
+# frame header that rav1d_decode_frame_exit already took, inside the C entry
+# point dav1d_send_data, so the panic can't unwind and load::catching can't
+# turn it into an error (the video fuzz target found it; the input is in
+# fuzz/regressions/video/). Fixed upstream by 6c6f463 ("frame_hdr may be None
+# after rav1d_decode_frame_exit", memorysafety/rav1d#1497), not released yet
+# (memorysafety/rav1d#1521). Pinned to a main commit past that fix.
+# Go back to crates.io (drop this patch, cargo update -p rav1d) once rav1d
+# 1.1.1 or later is out. Keep the same rev in Cargo.toml, fuzz/Cargo.toml and
+# web/engine/Cargo.toml.
+[patch.crates-io]
+rav1d = { git = "https://github.com/memorysafety/rav1d", rev = "1cdd04065421c51acf1900a5fbb03dcd4da344ed" }
