@@ -809,6 +809,11 @@ target/release/gay-server export examples/server/docs-site --out out/site
   file can't answer; export lists them.
 - **Broken links:** a link that doesn't answer 200 is reported with the page it is on, and
   export exits with 1 once it has written the rest.
+- **Missing anchors:** a link's `#name` to a page the app made is checked against that
+  page's `id`s (and `name`s), so a link to a heading that was renamed shows up. It is a
+  warning, unless `--strict-anchors` makes export exit with 1 for it too. A `#` part with
+  `=`, `/`, `?` or `&` in it (`#room=a&seat=2`, `#/route`) is data for the page's script
+  and isn't checked, nor is a link to a file from `static:` (`play.html#pong`).
 - **Files:** `/` is `index.html`, `/docs/` is `docs/index.html`, an HTML page at `/about`
   is `about.html` (static hosts serve that at `/about`, and so does `static:`), and any
   other path is written as it is (`/feed.xml`). `/404.html` may answer 404: it is the page

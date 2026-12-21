@@ -6,7 +6,7 @@
 //!   gay-server routes <app>
 //!   gay-server db backup <app> OUT [--db FILE]
 //!   gay-server db restore <app> IN [--db FILE]
-//!   gay-server export <app> [--out DIR] [--no-crawl] [--db FILE]
+//!   gay-server export <app> [--out DIR] [--no-crawl] [--strict-anchors] [--db FILE]
 //!   gay-server build <app> [--out FILE]
 //!   gay-server build <app> --target workers [--out DIR] [--wasm FILE] [--var KEY=VALUE]...
 //!   gay-server --version
@@ -35,7 +35,7 @@ const USAGE: &str = "usage:
   gay-server routes <app>                                                  print the route table
   gay-server db backup <app> OUT [--db FILE]     a consistent copy of the app's database, safe while it runs
   gay-server db restore <app> IN [--db FILE]     replace the database with a copy (the server must be stopped)
-  gay-server export <app> [--out DIR] [--no-crawl] [--db FILE]   the app as a static site (in <app>/dist/site)
+  gay-server export <app> [--out DIR] [--no-crawl] [--strict-anchors] [--db FILE]   the app as a static site (in <app>/dist/site)
   gay-server build <app> [--out FILE]  one file to deploy: this binary with the app inside (<app>/dist/<name>)
   gay-server build <app> --target workers [--out DIR] [--wasm FILE] [--var KEY=VALUE]...   a Cloudflare Worker (in <app>/dist)
   gay-server --version";
@@ -246,7 +246,8 @@ fn main() {
             }
         }
         "export" => {
-            let mut opts = gay_server::export::Options { crawl: true, db: None };
+            let mut opts = gay_server::export::Options::new();
+            let mut strict_anchors = false;
             let mut out = None;
             let mut i = 0;
             while i < rest.len() {
@@ -256,6 +257,11 @@ fn main() {
                     "--db" => opts.db = Some(PathBuf::from(val())),
                     "--no-crawl" => {
                         opts.crawl = false;
+                        i += 1;
+                        continue;
+                    }
+                    "--strict-anchors" => {
+                        strict_anchors = true;
                         i += 1;
                         continue;
                     }
@@ -273,9 +279,17 @@ fn main() {
                         let at = if from.is_empty() { "export-paths".to_string() } else { from.clone() };
                         eprintln!("[gay-server] broken: {path} (linked from {at}): {why}");
                     }
+                    for (from, path, name) in &r.missing_anchors {
+                        eprintln!("[gay-server] missing anchor: {path}#{name} (linked from {from}): the page has no id {name:?}");
+                    }
                     eprintln!("[gay-server] {} pages and {} static files in {}", r.pages.len(), r.copied, out.display());
                     if !r.broken.is_empty() {
                         eprintln!("[gay-server] {} broken link(s)", r.broken.len());
+                    }
+                    if !r.missing_anchors.is_empty() {
+                        eprintln!("[gay-server] {} missing anchor(s){}", r.missing_anchors.len(), if strict_anchors { "" } else { " (warnings; --strict-anchors fails on them)" });
+                    }
+                    if !r.broken.is_empty() || (strict_anchors && !r.missing_anchors.is_empty()) {
                         exit(1);
                     }
                 }
