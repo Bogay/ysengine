@@ -97,6 +97,8 @@ opt-level = "s"
 # fuzz/regressions/video/). Fixed upstream by 6c6f463 ("frame_hdr may be None
 # after rav1d_decode_frame_exit", memorysafety/rav1d#1497), not released yet
 # (memorysafety/rav1d#1521). Pinned to a main commit past that fix.
+# rav1d isn't built for wasm32 (gay-video's decoder is native only): the
+# patch is here so this lock file names the same rav1d as the others.
 # Go back to crates.io (drop this patch, cargo update -p rav1d) once rav1d
 # 1.1.1 or later is out. Keep the same rev in Cargo.toml, fuzz/Cargo.toml and
 # web/engine/Cargo.toml.
