@@ -72,7 +72,12 @@ fn data_json(v: &Value) -> Json {
 /// hooks}}}` for the game's files (a later file's script of the same name
 /// wins, as at run time).
 pub(super) fn scripts(sources: &[(String, String)], prelude: &str) -> Json {
-    let p = Project::new(sources, prelude);
+    json!({ "scripts": table(&Project::new(sources, prelude)) })
+}
+
+/// The scripts table of an analyzed project: {name {file line props emits
+/// listens hooks}}.
+pub(super) fn table(p: &Project) -> Json {
     let mut out = serde_json::Map::new();
     for (path, info) in &p.files {
         for sc in &info.scripts {
@@ -83,7 +88,7 @@ pub(super) fn scripts(sources: &[(String, String)], prelude: &str) -> Json {
             out.insert(name, sc);
         }
     }
-    json!({ "scripts": out })
+    Json::Object(out)
 }
 
 #[cfg(test)]

@@ -70,6 +70,9 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `concat-in-reduce` | perf | `concat` onto the accumulator in `reduce`: slow, and can overflow the stack; use `into` or `mapcat` |
 | `json-in-update` | perf | `json/load` or `json/dump` in `update`, every tick |
 | `unused-plugin` | engine | a folder in `plugins/` that config `requires:` doesn't name, so it never loads |
+| `scene-script` | correctness | a scene entity's `script:` that no defscript in the game defines (scenes and prefabs are read from the game's folder: `gay lint`, the LSP and the desktop editor) |
+| `scene-prop` | suspicious | a scene entity's prop that doesn't fit its script's `props::` type or options, or an entity prop naming an id not in the scene |
+| `scene-listens` | suspicious | a scene entity's `listens` with a sender not in the scene, no `on-` hook for it, or an event the sender's `emits::` doesn't list |
 | `plugin-prefix` | engine | a public name in one of the game's plugins that doesn't start with the plugin's prefix (`trail/push`, `trail-push`; `prefix:` in plugin.yaml) |
 | `app-id-domain` | engine | config `app-id` doesn't start with the `id`'s domain backwards (`id: alice.dev/farm` with `app-id: dev.bogay.farm`): a fork that kept the old `app-id` |
 | `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`) |

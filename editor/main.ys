@@ -643,6 +643,7 @@ defn view(s):
       if((get(s "no-game") || get(s "server-app")) [] vector(ed-viewport(s r)))
       if((ed-tool-call(s "markers?" [s] true) && not(get(s "server-app"))) ed-markers(s r) [])
       if(ed-cam-overlay-on?(s) ed-cam-overlay(s r) [])
+      if((s.mode == "play") [] ed-sel-overlays(s r))
       if((s.mode == "play") [] ed-tool-call(s "overlay" [s r] []))
       ed-no-game-backdrop(s r)
       ui-view(s.ui)

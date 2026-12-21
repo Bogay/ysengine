@@ -645,7 +645,8 @@ before it is saved.
 ### Physics tool
 
 Pick **physics** in the toolbar to see and edit
-colliders and joints. Every entity's collider (its `body`, merged with its
+colliders and joints (with another tool on, a selected entity's collider still
+shows, and so does a selected path's line). Every entity's collider (its `body`, merged with its
 prefab's) is drawn over the view: blue for dynamic, grey for fixed, purple for
 kinematic, green for character bodies, faint for sensors (the theme's info,
 dim, primary and success colours). Teal dots and lines

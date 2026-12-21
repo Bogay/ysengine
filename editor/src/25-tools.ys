@@ -71,6 +71,16 @@ defn ed-plugin-update-1(in r f):
 defn ed-plugin-updates(s in):
   reduce: partial(ed-plugin-update-1 in) vector(s []) keep(\(ed-tool-fn(_ "update")) plugins())
 
+# Any tool or plugin may also define ed-<p>-sel-overlay(s r ids) ->
+# [draw...]: what it shows of the selected entities (ids) over the view
+# while another tool is on, in edit mode: the physics tool's colliders, the
+# path plugin's lines. Like update, it is not a tool hook.
+defn ed-sel-overlays(s r):
+  ids =: ed-sels(s)
+  cur =: get(s "tool" "select")
+  fs =: keep(\(when((_ != cur) ed-tool-fn(_ "sel-overlay"))) distinct(concat(ed-tools() plugins())))
+  =>: if((seq(ids) && ed-doc(s)) vec(mapcat(\(_(s r ids)) fs)) [])
+
 defn ed-plugin-tool?(t):
   boolean: some(\(ed-tool-fn(t _1)) ED-HOOKS)
 
