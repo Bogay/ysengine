@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`group` `scissor`.** `scissor: [x y w h]` cuts a group's pixels to a box without giving
+  its 3D a view of its own: the camera projects over the whole canvas as without it, only
+  the box is drawn, and meshes wholly outside the box are culled. A view through a portal,
+  drawn `into` a screen-sized image, now costs only the portal's share of the screen
+  (docs/3d.md). Clipped groups also cull meshes their clip cuts away.
+
 - **A tree-sitter grammar for YS (`crates/tree-sitter-ys`).** It gives Neovim and Helix syntax
   highlighting for `.ys` files, and lets [ast-grep](https://ast-grep.github.io/) search and
   rewrite them by syntax ([crates/tree-sitter-ys/README.md](crates/tree-sitter-ys/README.md)).
