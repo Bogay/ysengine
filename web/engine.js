@@ -406,18 +406,18 @@ export class Game {
     this.hosts = new Hosts(this);   // games this one hosts (web/host.js)
     this.gameFx = [];               // game effects not carried out yet
     this.sceneOverrides = null;     // a hosted game's scenes from its editor
-    // The studio's edited files (web/studio.js), path -> text, over the
-    // game's own as the page fetches them: code, scene files and data.
+    // Edited files, path -> text, over the game's own as the page fetches
+    // them: code, scene files and data (a hosted game's, web/host.js).
     this.overlay = null;
     this.sceneEditPending = null;   // input.scene-edit for the next update (filesEdited)
     // Editor commands from the page (command(), as `gay edit --cmd`
     // sends them): one at a time in input.cmd, answered by a cmd-reply effect.
     this.cmds = [];
     this.cmdSent = false;
-    // The studio's Scene mode (web/edit.js?studio): url -> {path: text} of
-    // the edits a game hosted from that folder sees, or null.
+    // The studio and the sketch (web/edit.js, web/sketch.js): url -> {path: text}
+    // of the edits a game hosted from that folder sees, or null.
     this.hostOverlay = null;
-    // The studio's binary files of its own: path -> blob: URL (assetUrl),
+    // Binary files of the game's own (a zip's): path -> blob: URL (assetUrl),
     // and the same for a game hosted from a folder (hostFileUrls(url)).
     this.fileUrls = null;
     this.hostFileUrls = null;
@@ -819,7 +819,7 @@ export class Game {
     }
   }
 
-  /** The studio changed scene files in the overlay: read them again, and
+  /** Scene files changed in the overlay (remote.js): read them again, and
    *  send what changed to the game as input.scene-edit in its next update
    *  (scene-edited, as `gay run` does when the files change on disk).
    *  Answers that edit, or null when nothing changed. */
@@ -2082,7 +2082,7 @@ export class Game {
     const t0 = performance.now();
     const input = this.takeInput(dt);
     if (this.sceneEditPending) {
-      // Scene files the studio changed (filesEdited), as the desktop's watch sends them.
+      // Scene files changed in the overlay (filesEdited), as the desktop's watch sends them.
       input['scene-edit'] = this.sceneEditPending;
       this.sceneEditPending = null;
       await this.noteParticleEdit(input['scene-edit']);
@@ -2243,18 +2243,6 @@ export class Game {
     if (!files?.report) return { rows: files?.rows, frames, memory };
     const { functions, stacks, gpu, ...sums } = files.report;
     return { ...files, frames, memory, report: { ...sums, frames, memory, gpu, functions, stacks } };
-  }
-
-  /** Start the profiler, with a timeline (the REPL's :profile). */
-  profileStart() {
-    return this.profileRequest({ on: true, trace: true });
-  }
-
-  /** Stop it and answer its files, as the desktop's --profile-out, --flame
-   *  x.folded and --trace write them: {report, folded, trace}. */
-  async profileStop() {
-    const r = await this.profileRequest({ take: true, report: true, on: false });
-    return r.problem ? r : { report: r.report, folded: r.folded, trace: r.trace };
   }
 
   /** A profile row with its place in the game's files (crates/gay-core/src/game/debug.rs profile_take_all). */

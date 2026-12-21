@@ -116,7 +116,7 @@ The browser engine hasn't been built. Run `scripts/build-web.sh` (both packages)
 **Nothing loads when the page is opened as a file**
 
 Open the pages through a web server, not as `file://...`: `python3 web/serve.py`, then
-<http://localhost:8000/web/#pong>. Any static server works for `play.html` and web
+<http://localhost:8000/web/play.html#pong>. Any static server works for `play.html` and web
 bundles; `serve.py` also lets the editor write files under `examples/games/`.
 
 **`web/physics is not built (scripts/build-web.sh physics)`**
@@ -129,7 +129,7 @@ separate wasm package in the browser. Build it with `scripts/build-web.sh physic
 The page draws only with the engine's own renderer, which needs WebGPU or WebGL2, and
 this browser offers neither (or has them turned off: check that hardware acceleration is
 on). The line under the message is the browser's own reason. Every current Chrome, Edge,
-Firefox and Safari has WebGL2. The REPL log says which renderer is in use;
+Firefox and Safari has WebGL2. The browser console says which renderer is in use (`drawing with ...`);
 `?renderer=webgpu` or `?renderer=webgl` in the URL picks one.
 
 **"The engine's module (web/engine/pkg) is not built"**

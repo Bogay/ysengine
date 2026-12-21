@@ -36,7 +36,7 @@ use gay_core::{fs_check, text_fns, yaml_fns};
 // Atlases, glTF JSON, PNGs and fonts are read through the engine's loader.
 use gay_formats::load;
 use gay_formats::load_media;
-// Zips and tarballs the studio opens (web/studio.js), read as `gay pkg` reads packages.
+// Zips and tarballs the studio opens (web/edit.js), read as `gay pkg` reads packages.
 use gay_formats::load_archive;
 // The multiplayer protocol and its wire format, as on the desktop.
 use gay_formats::netcode;

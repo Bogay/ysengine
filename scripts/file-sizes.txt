@@ -18,4 +18,4 @@
 2672 crates/gay/src/packages/pkg.rs
 1819 crates/gay-core/prelude/45-scene.ys
 2018 crates/gay/src/tools/doc.rs
-3590 web/engine.js
+3578 web/engine.js

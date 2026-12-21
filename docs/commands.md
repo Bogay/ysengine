@@ -116,13 +116,11 @@ scripts/build-web.sh && python3 web/serve.py   # open http://localhost:8000/web/
 The browser engine runs the same games, on ysc built to wasm, in any current browser: it
 draws with the engine's own wgpu renderer on WebGPU or WebGL2 (a browser with neither
 gets a message saying so instead of the game), plays sound with WebAudio, saves to `localStorage` and plays
-online with desktop players. Four pages: `web/edit.html` (the studio: the
+online with desktop players. Three pages: `web/edit.html` (the studio: the
 [scene editor](editor.md) as a whole page, with its Code tool, Console and Log, and a
 **Games** dialog that opens the other games, your copies of them, a folder by URL or a zip,
-and downloads the open one as a zip), `web/sketch.html` (the sketch, below), `web/play.html` (the player alone, what `bundle --web`
-ships) and `web/index.html` (the classic studio: CodeMirror tabs, the scene editor as its Scene
-mode, a REPL, log, profiler, memory and frame times; it stays for one release, and the
-website has it at `/repl/classic/`). A game's other windows open as
+and downloads the open one as a zip), `web/sketch.html` (the sketch, below) and `web/play.html` (the player alone, what `bundle --web`
+ships). A game's other windows open as
 popups or as frames on the page; `?windows=desk` or `?windows=popup` picks one (see
 [Windows](game-api.md#windows)).
 

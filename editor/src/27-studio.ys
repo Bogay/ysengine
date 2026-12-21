@@ -7,7 +7,7 @@
 # another game, keep a copy, read and write zips) when the editor asks with
 # to-host {"studio" op ...}, and answers with from-host {"studio" "note"
 # "text"} or {"studio" "copies" "copies"}. Outside the studio (gay edit,
-# the classic studio's Scene mode) there is no env.edit.studio and no dialog.
+# play.html) there is no env.edit.studio and no dialog.
 
 # The page's info, or nil outside the studio.
 defn ed-studio(s): get(s "studio")

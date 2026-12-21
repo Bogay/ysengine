@@ -2,8 +2,7 @@
 // page) and its Games dialog (editor/src/27-studio.ys, web/edit.js). It starts
 // web/serve.py on a free port and checks, in Playwright's Chromium (run with
 // NODE_PATH=$(npm root -g)), that:
-//   - edit.html#snake opens the game through serve.py's /fs/, with the Code tool
-//     (the classic studio's frame leaves it out);
+//   - edit.html#snake opens the game through serve.py's /fs/, with the Code tool;
 //   - the toolbar's Games button opens the dialog, and Make a copy keeps a
 //     copy in this browser and opens it (#copy/<id>, edits in IndexedDB);
 //   - Download zip hands over the game's files, and the editor shows the
@@ -86,7 +85,7 @@ try {
   await ready();
   check('a listed game opens through serve.py', /examples\/games\/snake: Save writes its files/.test(await status()), await status());
   const info = await p.evaluate(() => window.game.edit.studio);
-  const code = await p.evaluate(async () => (await window.game.ys.eval('!ys-0\n=>: boolean(some(\\(_ == "code") ed-tools-for(engine-get-state())))\n')).data);
+  const code = await p.evaluate(async () => (await window.game.ys.eval('!ys-0\n=>: boolean(some(\\(_ == "code") ed-tools()))\n')).data);
   check('the Code tool is there', code === true, JSON.stringify(code));
   check('the page lists the games', info.games.some((g) => g.name === 'pong') && info.ref === 'snake' && info.saves === 'disk', JSON.stringify(info).slice(0, 200));
 

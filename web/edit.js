@@ -7,15 +7,12 @@
 // can (open another game, zips, the file picker), asked with to-host
 // messages and answered with from-host ones.
 //
-// What #<ref> opens (as the classic studio's refs, web/studio.js):
+// What #<ref> opens:
 // - <name>: examples/games/<name>/. Through serve.py, saves write the
 //   files there; on a static host, edits stay in this browser (IndexedDB).
 // - copy/<id>: one of the studio's copies (web/project.js Copies), kept in
 //   this browser: a game's folder with edits of its own, or a zip's files.
 // - url:<folder URL>: any folder served with files.json or sources.json.
-//
-// edit.html?studio is the classic studio's Scene mode (web/studio.js, a frame
-// on the same page): the game's files are the classic studio's project.
 import { openYs } from './ys.js';
 import { Game, attachInput } from './engine.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
@@ -33,8 +30,6 @@ const say = (text, err = false) => { status.textContent = text; status.classList
 
 // Where src/ (prelude and driver), editor/ and examples/games/ live, relative to this file.
 const root = new URL(meta('ysweb-root') ?? '../', import.meta.url);
-const classic = params.has('studio') ? window.parent?.studio ?? null : null;
-if (classic) $('classic').hidden = true;
 
 // ---- what to open ----
 const copies = new Copies();
@@ -71,22 +66,19 @@ function resolve(ref) {
 }
 
 const asked = [decodeURIComponent(location.hash.slice(1)), params.get('game'), params.get('open') && `url:${params.get('open')}`].filter(Boolean);
-const spec = classic
-  ? { ref: classic.project.name, url: new URL(classic.project.gameUrl), title: location.hash.slice(1), name: location.hash.slice(1).replace(/[^\w-]/g, '') }
-  : asked.map(resolve).find(Boolean) ?? resolve('tumble') ?? resolve(games[0]?.name);
+const spec = asked.map(resolve).find(Boolean) ?? resolve('tumble') ?? resolve(games[0]?.name);
 if (!spec) {
   say(`no game ${asked[0] ?? ''} here`, true);
   throw new Error('no game');
 }
 // A ref that opens nothing (a removed copy, say): the first game instead, and the status line says so.
-const missing = !classic && asked.length && !asked.some(resolve) ? `no game ${asked[0]} here: opened ${spec.title} instead` : null;
+const missing = asked.length && !asked.some(resolve) ? `no game ${asked[0]} here: opened ${spec.title} instead` : null;
 
 /** The game's folder: serve.py's /fs/ for a listed game when it is there,
  *  else a project in this browser (edits kept in IndexedDB). */
 let store = new IdbStore();
-let project = classic?.project ?? null;
+let project = null;
 async function folderFor() {
-  if (classic) return new ProjectFolder(project, (paths) => classic.filesSaved(paths));
   if (spec.listed) {
     const server = await ServerFolder.probe(spec.url);
     if (server) return server;
@@ -147,7 +139,7 @@ const game = new Game({
   gameUrl: new URL('editor/', root), srcUrl: new URL('src/', root),
   rootUrl: spec.url,
   folder,
-  edit: classic ? { dir: spec.name, embedded: true } : { dir: spec.name, studio: studioInfo() },
+  edit: { dir: spec.name, studio: studioInfo() },
   res: params.get('res') ?? 'auto',
   log: (t) => console.log(`[editor] ${t}`),
 });
@@ -242,9 +234,8 @@ fit();
 
 attachInput(canvas, () => game);
 
-const where = classic ? `${spec.name} in the classic studio: Save keeps scene files with its edits`
-  : folder.kind === 'server' ? `examples/games/${spec.name}: Save writes its files`
-    : `${spec.title}: saves stay in this browser; Games › Download zip keeps them`;
+const where = folder.kind === 'server' ? `examples/games/${spec.name}: Save writes its files`
+  : `${spec.title}: saves stay in this browser; Games › Download zip keeps them`;
 try {
   const src = fetch(new URL('editor/main.ys', root)).then((r) => {
     if (!r.ok) throw new Error(`editor/main.ys: HTTP ${r.status}`);

@@ -1,7 +1,7 @@
 # The browser engine and studio
 
-Run GAY Engine games in a browser tab, edit any of their files with the game running
-beside them, and poke at the running game from a REPL. The same engine plays exported games (`gay bundle
+Run GAY Engine games in a browser tab, and edit them in the studio (the scene editor as a
+page) with the game running beside it, its Console running YS inside the game. The same engine plays exported games (`gay bundle
 --web`) and runs the [scene editor](../docs/editor.md) in the browser.
 
 ```bash
@@ -11,11 +11,10 @@ scripts/build-web.sh physics  # needed by games that use physics (tumble, domino
 python3 web/serve.py          # then open http://localhost:8000/web/edit.html#pong
 web/build-artifact.sh         # bundles everything into out/artifact/ for static hosting
 web/build-artifact.sh --site  # out/site-repl/, the project website's /repl/: the studio
-                              # (edit.html) as its index.html, the classic studio in classic/
+                              # (edit.html) as its index.html
 # http://localhost:8000/web/edit.html#pong is the studio: the scene editor as a whole page (docs/editor.md)
 # http://localhost:8000/web/sketch.html is the sketch: one main.ys beside its game (docs/commands.md)
 # http://localhost:8000/web/play.html#pong is the player alone, the page `gay bundle --web` ships
-# http://localhost:8000/web/#pong is the classic studio (below), kept for one release
 ```
 
 The pages run on ysc, the engine's own YS runtime (`web/ysc.js`): the prelude loads in
@@ -41,85 +40,6 @@ Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worke
   (`to-host {"sketch" "share"}`) writes the address and copies the link. Its files (assets the
   player adds, `play/assets/`) are a siteless Project kept in IndexedDB (`ProjectFolder`), and
   the hosted game finds them as blob: URLs (`hostFileUrls`).
-- **Classic studio** (`index.html`, `web/studio.js`), kept for one release (on the website
-  at `/repl/classic/`). The game's files in a tree, open in tabs
-  in a code editor (CodeMirror 6, `web/vendor/codemirror.mjs`), the game beside them and
-  the REPL below. **Games** lists every game in `examples/games/`, from `games.json`: each game's
-  `title` and `about` from its `config()` (`web/sources.py` games_list; `serve.py` serves
-  it, `build-artifact.sh` writes it).
-
-  **Your own games.** In the **Games** list, **Make a copy** starts a game of your own from
-  the open one: a copy runs on that game's folder (so its images and sounds are there) with
-  edits of its own, kept apart from the game's (`#copy/<id>`; the list is `web/project.js`
-  Copies, in localStorage). **Open a folder** (or `index.html?open=<URL>`, `#url:<URL>`)
-  opens any game folder by URL: one served with `files.json` (`web/serve.py`,
-  `web/build-artifact.sh`), or only its code from `sources.json` (a `gay bundle --web`
-  folder); another site must allow it (CORS). A game folder opened by URL that `bundle --web` made
-has its scenes already parsed (its `scenes.json`); the scene files you edit are parsed in the page
-and go over them. **Open a .zip** takes a game's folder as a `.zip` (or `.gay`, `.tgz`), read by the
-engine's own archive reader (`crates/gay-formats/src/load_archive.rs` in the wasm module, `unpackArchive`, with its
-caps and path checks; one folder around everything comes off). Its files, images and sounds too,
-are all the project's own, kept in IndexedDB; the game gets its binary files as blob: URLs
-(`Game.fileUrls`, and `hostFileUrls` for Scene mode's game). **Download .zip** saves the files with your
-  edits (`web/zip.js`), to run with `gay run` or to open in the desktop editor.
-
-  Edits reach the running game as you type (or on
-  Ctrl+S with **live** off), by what the file is (`web/project.js` fileKind):
-  - code (`main.ys`, `src/*.ys`, `plugins/<name>/*.ys` and `plugin.yaml`) reloads,
-    keeping the state, as `gay run` does;
-  - scene files (`scenes/`, `prefabs/`, `animations/`, `tilesets/`, `particles/`, `vfx/`,
-    `input.yaml`, `dialogue/`, `story/`) reach the game as `input.scene-edit`; one that
-    doesn't parse leaves the game's scenes as they were;
-  - data (`data/`, `lang/`) is read at start, so the game starts again.
-
-  **Code intelligence** (`web/code-intel.js`) runs the engine's own analyser (the `code` ops of
-  `crates/gay-ys-host/src/code.rs`, which the editor's Code tool, `gay lint` and the LSP use)
-  in the wasm module, on the files as typed: problems are underlined as you type and listed in
-  the **Problems** tab (a click goes to the line; the game's `lint.yaml` applies), Ctrl+Space
-  completes names (locals, the game's, the prelude's, clojure.core's), hovering a name shows its
-  signature and doc, F12 or Ctrl+click goes to its definition (the prelude and built-in plugins
-  open read-only), and **Format** (Shift+Alt+F) lays the file out as `gay fmt` does.
-
-  Other files open read-only: the game reads them from the site. **+ File** makes a new
-  code, scene or data file. Edits stay in the browser (IndexedDB, per game) until
-  **Revert** (the open file) or **Revert all** puts the site's files back; the page
-  hands them to the game as `Game.overlay` (`web/engine.js`), over the files it fetches.
-  A YS error shows as an overlay until you fix it.
-
-  **Scene** (F6; **Play** or F5 goes back) puts the scene editor in the game pane, in place
-  of the code editor too: `edit.html?studio` in a frame, the same editor game, with the
-  studio's project as its folder (`web/project-folder.js`). It reads the files with the
-  studio's edits, the game it runs gets them as its overlay (`Game.hostOverlay`, read by
-  `web/host.js`), and what it saves becomes edits that reach the running game. It keeps text
-  only: a save of an image or other bytes is refused, and the site's own files can't be
-  renamed or removed (files made in the studio can). The studio embeds it with
-  `env.edit.embedded`, so its Code tool is gone (the studio has its own). The game is paused
-  in Scene mode; the editor stays open, with its undo and unsaved changes, until another game
-  opens. A scene file's tab has **Open in Scene**, a `particles/` or `vfx/` file's **VFX
-  graph**; in Scene mode a click on one in the tree does the same. Both send the editor
-  [commands](../docs/editor.md#commands-for-agents-and-scripts) (`Game.command`, answered by
-  its `cmd-reply` effect; `window.studio.sceneCommand` sends any).
-- **The bottom panel** (`web/panels.js`):
-  - **Console**: the REPL (below).
-  - **Log**: what the game logs and what the studio says (reloads, scene edits, errors).
-    A place in a line (`main.ys:12:3`, `scenes/level.yaml:4`) is a link that opens the file
-    there; the tab counts errors that come while it is hidden.
-  - **Problems**: the lint, as above.
-  - **Profiler**: **Start**, play, **Stop**: each function's calls, self and total time, slowest
-    first, with links to their lines (the report `gay run --profile-out` writes);
-    **Save files** downloads `profile.json`, `flame.folded` and `trace.json`.
-  - **Memory**: the state's size and the page's heap twice a second while it shows, as a chart;
-    **Largest parts** lists the state's biggest parts by path.
-  - **Frames**: each of the last 600 ticks' time (the desktop's frame history, `crates/gay-ys-host/src/frames.rs`) as bars, spikes in red, the
-    tick budget dashed, the frame time as a line, and p50/p95/max; a click on the chart
-    shows that tick's times.
-- **REPL.** It runs in the same YS runtime as the game, so `main.ys` and prelude
-  functions are in scope. `S` is the current state. A `defn` you type there takes
-  effect on the next frame, so `defn view(s):: ...` patches a running game.
-  `:set EXPR` replaces the state, `:restart` and `:pause` do what they say.
-  `:mute` toggles sound (or open the page with `?mute`).
-  `:profile` starts the profiler; `:profile stop` saves `profile.json`, `flame.folded`
-  (open it at speedscope.app) and `trace.json` (ui.perfetto.dev) (docs/performance.md).
 - **Sound.** `sound` and `music` effects play through WebAudio (`web/audio.js`),
   by the desktop's rules (`crates/gay-formats/src/audio_rules.rs`, in the engine's wasm module).
   Browsers only allow audio after a click or key press on the page, so sounds
@@ -130,19 +50,18 @@ are all the project's own, kept in IndexedDB; the game gets its binary files as 
   The protocol is the desktop's own code: `crates/gay-formats/src/netcode.rs` and `crates/gay-formats/src/wire.rs`, compiled into the
   engine's module (`web/engine/src/net.rs`); `web/net.js` only holds the sockets and localStorage,
   so browser and desktop players can share a room. See `docs/multiplayer.md`.
-- **Games.** `hello` (the smallest game) and `snake` are written as REPL
-  examples. The studio opens `#name` or `?game=name`. `delve` and `pong` play fully. `glow` and `pixels` draw shaders with the wgpu renderer,
+- **Games.** `hello` is the smallest game. The studio opens `#name` or `?game=name`. `delve` and `pong` play fully. `glow` and `pixels` draw shaders with the wgpu renderer,
   `sparks` shows particles, `maze` tilemaps, flow fields and A*, `widgets` the UI widgets, `inspector` the UI fields and `cubes` real 3D.
-  The canvas scales to the pane, following the game's `scale` and `resizable` config.
+  The canvas scales to the window, following the game's `scale` and `resizable` config.
 
 ## How it works
 
 There is no ahead-of-time step. The page runs the engine's own YS compiler and runtime
-(gay-ys-front and ysc, in `web/engine`'s wasm module), so hot reload and the REPL behave as they do
+(gay-ys-front and ysc, in `web/engine`'s wasm module), so hot reload and the Console behave as they do
 natively.
 
 ```
-page (studio.js, engine.js)
+page (edit.js / play.js / sketch.js, engine.js)
   update loop, input, audio, net
   wasm.js loads web/engine, one wasm module:
     ysc.js ── ysc: compile YS, keep the state, run init / update / view
@@ -208,7 +127,7 @@ scripts/build-web.sh engine                                 # writes web/engine/
 
 It is the page's only renderer: a browser with neither WebGPU
 nor WebGL2 (or a page whose `web/engine` isn't built) shows a message saying so
-(`gpu.js` `showNoRenderer`) instead of a game. The REPL log says which renderer is in
+(`gpu.js` `showNoRenderer`) instead of a game. The browser console says which renderer is in
 use and, on WebGL2, why WebGPU isn't: the browser has none, offers no adapter (a blocked
 GPU or driver), or its device was lost while the renderer showed its first two frames (it
 checks before settling on WebGPU). A device lost later in a game stops the drawing with a

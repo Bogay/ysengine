@@ -1,14 +1,13 @@
-// The studio's projects (web/studio.js): a game's files as the site has
-// them (its files.json, which web/serve.py and web/build-artifact.sh write),
-// with the edits made in the page kept in the browser (IndexedDB), so they
-// are still there after a reload. Nothing here runs the game: the studio
-// hands the edits to it as Game.overlay (web/engine.js).
+// The studio's and the sketch's projects (web/edit.js, web/sketch.js): a
+// game's files as the site has them (its files.json, which web/serve.py and
+// web/build-artifact.sh write), with the edits made in the page kept in the
+// browser (IndexedDB), so they are still there after a reload. Nothing here
+// runs the game: the page hands the edits to the game it hosts as its
+// overlay (Game.hostOverlay, web/host.js).
 
 /** Endings of files the studio shows as bytes, not text. */
 const BINARY = /\.(png|jpe?g|gif|webp|bmp|ico|ttf|otf|woff2?|ogg|wav|mp3|flac|glb|gltf\.bin|bin|wasm|zip|gz|aseprite|ase|psd|blend)$/i;
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
-/** Text bigger than this opens read-only (a long file is slow to edit). */
-export const MAX_EDIT_BYTES = 1 << 20;
 
 /**
  * What a file is to the studio, from its path:
@@ -38,26 +37,6 @@ export function fileKind(path) {
     if (dir === 'lang' && /\.ya?ml$/.test(file)) return 'data';
   }
   return 'text';
-}
-
-/** Can the studio change this file (and the game see the change)? */
-export const editable = (path) => ['code', 'scene', 'data'].includes(fileKind(path));
-
-/** What a new file starts with, by its kind. */
-export function starterText(path) {
-  if (path.endsWith('.ys')) return '!ys-0\n\n';
-  if (path.endsWith('.json')) return '{}\n';
-  return '';
-}
-
-/** Why a path can't be a new file in the project, or null when it can. */
-export function newFileProblem(path, project) {
-  if (!path) return 'give the file a name, such as src/enemies.ys or scenes/level-2.yaml';
-  if (path.split('/').some((p) => p === '' || p === '.' || p === '..')) return `${path}: a path inside the game's folder, with no empty parts or ..`;
-  if (!/^[\w./ -]+$/.test(path)) return `${path}: letters, digits, _ - . / and spaces only`;
-  if (project.has(path)) return `${path} is already there`;
-  if (!editable(path)) return `${path}: the studio makes code (main.ys, src/*.ys, plugins/<name>/*.ys), scene files (scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ *.yaml, dialogue/*.yarn) and data (data/*.json or *.yaml, lang/*.yaml)`;
-  return null;
 }
 
 /** Edits kept in the page's IndexedDB: one record per edited file,
@@ -221,18 +200,6 @@ export class Project {
     for (const [p, v] of this.edits) if (v instanceof Uint8Array) out.set(p, this.blobUrl(p));
     return out;
   }
-}
-
-/** The project's paths as a tree: {dirs: {name: tree}, files: [path]}. */
-export function pathTree(paths) {
-  const root = { dirs: {}, files: [] };
-  for (const p of paths) {
-    const parts = p.split('/');
-    let node = root;
-    for (const d of parts.slice(0, -1)) node = node.dirs[d] ??= { dirs: {}, files: [] };
-    node.files.push(p);
-  }
-  return root;
 }
 
 /** The studio's own copies of games ({id, title, from, made}), kept in

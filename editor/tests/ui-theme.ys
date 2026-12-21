@@ -66,9 +66,9 @@ fuzzy-none =: ed-filter-rows(s1 fuzzy-e fuzzy-rows "zzzz")
 texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
 
 =>: check(
-  expect("every tool has an icon" filter(fn([t] not(get(ED-ICONS ed-tool-icon(t)))) ed-tools-for(s1)) [] )
-  expect("no two tools share an icon" (count(set(map(ed-tool-icon ed-tools-for(s1)))) == count(ed-tools-for(s1))) true)
-  expect("no tool reuses the Save or Play icon" filter(\(contains?(set(["save" "play" "stop"]) ed-tool-icon(_))) ed-tools-for(s1)) [])
+  expect("every tool has an icon" filter(fn([t] not(get(ED-ICONS ed-tool-icon(t)))) ed-tools()) [] )
+  expect("no two tools share an icon" (count(set(map(ed-tool-icon ed-tools()))) == count(ed-tools())) true)
+  expect("no tool reuses the Save or Play icon" filter(\(contains?(set(["save" "play" "stop"]) ed-tool-icon(_))) ed-tools()) [])
   expect("every gizmo mode has an icon" every?(\(get(ED-ICONS second(_))) ED-GIZMO-ICONS) true)
   expect("tooltips name the shortcut" ed-tool-tip("3d") "3D tool - gizmo and orbit camera")
   expect("gizmo tooltip" nth(nth(ED-GIZMO-ICONS 1) 2) "Rotate gizmo (E)")
