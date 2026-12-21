@@ -14,6 +14,8 @@ people; the details live in `docs/`. CONTRIBUTING.md has the repo layout and the
 - How ysc runs YS and the YAMLScript traps: docs/yamlscript.md (and crates/gay-ys/README.md).
 - The sample games: docs/games.md. Limits: docs/known-limits.md.
 - Command-line tools in YS (`gay script FILE.ys`): docs/scripts.md.
+- Searching and rewriting `.ys` files by syntax (`scripts/ast-grep.sh run -l ys -p 'f($$$A)' -r 'g($$$A)'`):
+  crates/tree-sitter-ys/README.md.
 - Driving the scene editor without a window: `gay edit <dir> --cmd CMDS` (docs/editor.md,
   "Commands for agents and scripts").
 

@@ -48,6 +48,7 @@ Where things are:
 | `crates/gay-server` | gay-server, which runs YS apps that answer HTTP ([docs/server.md](docs/server.md)) |
 | `examples/server/` | Example gay-server apps, each with its own `test/`; some are deployed as public demos; `relay` is the multiplayer relay |
 | `website/` | The project website, a gay-server app exported as static files |
+| `crates/tree-sitter-ys` | A tree-sitter grammar for YS, for ast-grep (`sgconfig.yml`, `scripts/ast-grep.sh`) and editor highlighting; not part of the engine |
 | `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `release` |
 | `crates/gay/tests/` | The engine's Rust integration tests (their files are in `tests/`) |
 | `tests/` | Test files: fonts, LDtk and net fixtures; `tests/server/` has the e2e tests of the example apps |

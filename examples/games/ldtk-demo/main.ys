@@ -192,7 +192,7 @@ defn cross(s p):
   to =: first(filter(inside names))
   if to:
     then:
-      w =: get(get(scene-file(s to) "ldtk") "world")
+      w =: get-in(scene-file(s to) ["ldtk" "world"])
       =>: enter(s to vector((wp.0 - w.0) (wp.1 - w.1)))
     else: s
 

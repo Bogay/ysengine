@@ -26,7 +26,7 @@ defn ed-ids(s):
 defn ed-sels(s):
   sels =: get(s "sels") || []
   want =: if(nil?(s.sel) [] if(some(\(_ == s.sel) sels) sels vector(s.sel)))
-  =>: if(empty?(want) [] vec(filter(set(want) ed-ids(s))))
+  =>: if(empty?(want) [] filterv(set(want) ed-ids(s)))
 
 # Select ids, with main as the main one (else the last).
 defn ed-select(s ids main):

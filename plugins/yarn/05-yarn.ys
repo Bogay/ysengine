@@ -85,14 +85,14 @@ defn dlg-done?(s): (dlg-status(s) == "done")
 # Hi, Ana!" "rich" (the text with its markup, for rich-text) "id"
 # "line:a1" "tags" ["happy"] "node" "Start"}.
 defn dlg-line(s):
-  when (dlg-status(s) == "line"): get(get(s "dlg") "line")
+  when (dlg-status(s) == "line"): get-in(s ["dlg" "line"])
 
 # The options shown, or nil: each {"index" i "text" "full" "speaker"
 # "rich" "id" "tags" "enabled"}. Disabled ones (<<if>> false, or <<once>>
 # used up) are listed with "enabled" false; when none is enabled the
 # dialogue goes on past them by itself.
 defn dlg-options(s):
-  when (dlg-status(s) == "options"): get(get(s "dlg") "options")
+  when (dlg-status(s) == "options"): get-in(s ["dlg" "options"])
 
 # Every stored variable: {"$gold" 10.0 ...} (smart variables are left out;
 # dlg-var works them out).
@@ -190,7 +190,7 @@ defn dlg-impl-norm(v):
 defn dlg-impl-fit(s):
   d =: dlg-impl(s)
   n =: get(d "node")
-  code =: get(get(get(get(s "yarn") "nodes") n) "code")
+  code =: get-in(get-in(s ["yarn" "nodes"]) [n "code"])
   cond:
     nil?(n): dlg-impl-set(s hash-map("error" nil))
     nil?(code): dlg-impl-set(s hash-map("status" "done" "error" nil))
@@ -201,7 +201,7 @@ defn dlg-impl-run(s opts):
     cond:
       (dlg-status(s) != "run"): s
       (n > 100000):
-        throw: ex-info(str("the dialogue ran 100000 steps without showing anything, in node " get(get(s "dlg") "node") " (a jump loop?)") {})
+        throw: ex-info(str("the dialogue ran 100000 steps without showing anything, in node " get-in(s ["dlg" "node"]) " (a jump loop?)") {})
       else:
         recur: dlg-impl-op(s opts) (n + 1)
 
@@ -215,8 +215,8 @@ defn dlg-impl-pc(s pc):
 # Run one step.
 defn dlg-impl-op(s opts):
   d =: get(s "dlg")
-  node =: get(get(dlg-impl-prog(s) "nodes") get(d "node"))
-  op =: get(get(node "code") get(d "pc"))
+  node =: get-in(dlg-impl-prog(s) ["nodes" get(d "node")])
+  op =: get-in(node ["code" get(d "pc")])
   kind =: get(op "op")
   =>: try(dlg-impl-do(s op kind opts) catch(Exception e throw(ex-info(str(yarn-impl-where(node op) ex-message(e)) {}))))
 
@@ -263,7 +263,7 @@ defn dlg-impl-target(s op opts):
 # status "done" when a node group has nothing that can run.
 defn dlg-impl-enter(s name opts):
   prog =: dlg-impl-prog(s)
-  group =: get(get(prog "groups") name)
+  group =: get-in(prog ["groups" name])
   cond:
     group:
       pick s1 =: dlg-impl-pick-node(s name opts)
@@ -288,7 +288,7 @@ defn dlg-impl-detour(s name opts):
 # Leaving a node counts a visit, and one for the node group it was picked
 # from, unless the node has tracking: never.
 defn dlg-impl-leave(s node group):
-  tracked =: get(get(get(get(s "yarn") "nodes") node) "track" true)
+  tracked =: get(get-in(get(s "yarn") ["nodes" node]) "track" true)
   s1 =: if(tracked update-in(s ["dlg" "visits" node] \(inc(_ || 0))) s)
   if (group && tracked): update-in(s1 ["dlg" "visits" group] \(inc(_ || 0))) s1
 
@@ -317,7 +317,7 @@ defn dlg-impl-text(s op opts):
   vals s1 =: dlg-impl-eval-all(s get(op "exprs" []) opts)
   src =: hash-map("text" get(op "text") "key" get(op "key") "values" vals)
   r =: dlg-impl-render(src)
-  vector: merge(r hash-map("id" get(op "id") "tags" get(op "tags" []) "node" get(get(s1 "dlg") "node") "src" src)) s1
+  vector: merge(r hash-map("id" get(op "id") "tags" get(op "tags" []) "node" get-in(s1 ["dlg" "node"]) "src" src)) s1
 
 # A line's text in the language in use: its string table entry
 # (dialogue.<file>.<id> in lang/, for a line with #line:<id>), else the
@@ -380,11 +380,11 @@ defn dlg-impl-cand(acc item opts):
 # The members of a node group that can run now: [members s].
 defn dlg-impl-group-cands(s name opts):
   prog =: dlg-impl-prog(s)
-  members =: get(get(get(prog "groups") name) "members" [])
+  members =: get(get-in(prog ["groups" name]) "members" [])
   reduce _ vector(vector() s) members:
     fn(acc m):
       cs st =: acc
-      node =: get(get(prog "nodes") m)
+      node =: get-in(prog ["nodes" m])
       ok st2 =: dlg-impl-when(st m get(node "when" []) opts)
       =>: vector(if(ok conj(cs hash-map("seen" m "complexity" get(node "complexity" 0) "node" m "once" get(node "once"))) cs) st2)
 
@@ -407,7 +407,7 @@ defn dlg-impl-pick-node(s name opts):
   if pick:
     then:
       m =: get(pick "node")
-      once? =: some(\(get(_ "once")) get(get(get(get(s2 "yarn") "nodes") m) "when" []))
+      once? =: some(\(get(_ "once")) get(get-in(get(s2 "yarn") ["nodes" m]) "when" []))
       s3 =: update-in(s2 ["dlg" "seen" m] \(inc(_ || 0)))
       vector: m if(once? assoc-in(s3 ["dlg" "seen" str("when:" m)] true) s3)
     else: vector(nil s2)
@@ -461,12 +461,12 @@ defn dlg-impl-eval-all(s es opts):
 
 defn dlg-impl-var(s name opts):
   prog =: dlg-impl-prog(s)
-  smart =: get(get(prog "smart") name)
+  smart =: get-in(prog ["smart" name])
   vars =: get(dlg-impl(s) "vars" {})
   cond:
     some?(smart): dlg-impl-eval(s smart opts)
     contains?(vars name): vector(get(vars name) s)
-    else: vector(get(get(prog "vars") name) s)
+    else: vector(get-in(prog ["vars" name]) s)
 
 defn dlg-impl-eval(s e opts):
   if vector?(e): dlg-impl-eval-op(s e opts) vector(e s)
@@ -625,7 +625,7 @@ defn dlg-impl-options-input(s in opts):
   hover =: dlg-impl-option-at(d opts get(mouse "x") get(mouse "y"))
   sel2 =: cond(up get(live mod((at - 1) count(live))) down get(live mod((at + 1) count(live))) (hover && some(\(_ == hover) live)) hover true sel)
   cond:
-    (digit && get(get(os digit) "enabled")): dlg-choose(s digit opts)
+    (digit && get-in(os [digit "enabled"])): dlg-choose(s digit opts)
     (get(mouse "pressed") && hover): dlg-choose(s hover opts)
     dlg-impl-next?(in opts): dlg-choose(s sel2 opts)
     else: assoc-in(s ["dlg" "sel"] sel2)

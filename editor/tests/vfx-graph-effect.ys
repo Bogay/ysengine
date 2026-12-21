@@ -129,7 +129,7 @@ texts =: \(set(keep(\(when(map?(_) get(_ "text"))) tree-seq(coll? seq test-view(
   expect("a param wired onto the system's own param" get(cue(sped 1) "speed") str("$" "pace"))
   expect("a live one where the system reads it in init is refused" boolean(re-find(/feeds a live param to sparks/ str(get(vg-state(live-sped) "msg")))) true)
   expect("unwiring a system's param takes the key out" contains?(cue(unwired 1) "color") false)
-  expect("the Param chip makes a param named after the field" get(get(ed-fx-data(chipped eid) "params") "secs") 0.2)
+  expect("the Param chip makes a param named after the field" get-in(ed-fx-data(chipped eid) ["params" "secs"]) 0.2)
   expect("and wires it" get(cue(chipped 2) "secs") str("$" "secs"))
   expect("a field typed on its node" get(cue(burst20 1) "burst") 20)
   expect("a deleted param's readers get its default" get(nth(ed-cue-cues(tint-del) 1) "color") "#ff8040")

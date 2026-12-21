@@ -80,7 +80,7 @@ defn slice-piece-fx(id mesh opts={}):
 # The effects that make a mesh fixed ground: uploaded as `id` and a fixed
 # body of its triangles at the origin. Draw it with {"mesh" id}.
 defn slice-ground-fx(id mesh opts={}):
-  ps =: vec(map(vec partition(3 get(mesh "positions"))))
-  fs =: vec(map(vec partition(3 get(mesh "indices"))))
+  ps =: mapv(vec partition(3 get(mesh "positions")))
+  fs =: mapv(vec partition(3 get(mesh "indices")))
   body =: merge(opts {"type" "fixed" "shape" "mesh" "points" ps "faces" fs})
   =>: vector(merge(mesh {"mesh-make" id}) phys-add(id body))

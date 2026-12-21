@@ -20,7 +20,7 @@ by-crate =: assoc(s0 "pos" [-3 0.5 -0.9] "gems" [])
 walked =: test-run(by-crate repeat(30 {"keys" ["w"]}))
 # Moving a crate in scenes/yard.yaml while the game runs moves it in the
 # state, so the walk is blocked where it is now.
-yard =: get(get(engine-env "scenes") "yard")
+yard =: get-in(engine-env ["scenes" "yard"])
 drone =: first(filter(fn([c] get(c "group")) test-view(s0)))
 edited =: test-edit(s0 {"scenes" {"yard" assoc-in(yard ["entities" 0 "pos"] [5 0.5 5])}})
 

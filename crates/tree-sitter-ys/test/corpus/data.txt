@@ -1,0 +1,137 @@
+================================================================================
+`::` switches a value between data and code
+================================================================================
+
+defn view(s)::
+  title: YS Pong
+  score:: s.score
+  size: [10, 2.5, big one, {on: true, at:: f(s)}]
+  items:
+  - rect:: [0 0]
+  - ! dot(s)
+  - none: null
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (mapping
+    (function_definition
+      (symbol)
+      (parameters
+        (symbol))
+      (mapping
+        (pair
+          (plain_scalar)
+          (plain_scalar))
+        (pair
+          (plain_scalar)
+          (member
+            (symbol)
+            (symbol)))
+        (pair
+          (plain_scalar)
+          (flow_sequence
+            (number)
+            (number)
+            (plain_scalar)
+            (flow_mapping
+              (flow_pair
+                (plain_scalar)
+                (boolean))
+              (flow_pair
+                (plain_scalar)
+                (call
+                  (symbol)
+                  (arguments
+                    (symbol)))))))
+        (pair
+          (plain_scalar)
+          (sequence
+            (sequence_item
+              (mapping
+                (pair
+                  (plain_scalar)
+                  (vector
+                    (number)
+                    (number)))))
+            (sequence_item
+              (tag)
+              (call
+                (symbol)
+                (arguments
+                  (symbol))))
+            (sequence_item
+              (mapping
+                (pair
+                  (plain_scalar)
+                  (null))))))))))
+
+================================================================================
+Code keys in a data document, and a second document
+================================================================================
+
+!ys-0:
+::use: fs
+x =: 6
+:when x > 1::
+  a: b
+--- !code
+y =: 1
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (header)
+  (mapping
+    (pair
+      (code_mark)
+      (symbol)
+      (symbol))
+    (assignment
+      (symbol)
+      (operator)
+      (number))
+    (pair
+      (code_mark)
+      (conditional_key
+        (infix
+          (symbol)
+          (operator)
+          (number)))
+      (mapping
+        (pair
+          (plain_scalar)
+          (plain_scalar)))))
+  (header)
+  (mapping
+    (assignment
+      (symbol)
+      (operator)
+      (number))))
+
+================================================================================
+A block scalar
+================================================================================
+
+defshader-glsl solid: |
+  void main() {
+
+    a: b
+  }
+
+z: 1
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (mapping
+    (pair
+      (form_list
+        (symbol)
+        (symbol))
+      (block_scalar
+        (block_scalar_header)
+        (block_scalar_content)))
+    (pair
+      (symbol)
+      (number))))

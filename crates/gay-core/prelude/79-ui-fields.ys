@@ -1289,7 +1289,7 @@ defn ui-impl-fields-area-row(t rows g a b top sx opts selc tc u rn):
   u =: if(((a < b) && (sa <= sb) && (x1 > x0)) ui-impl-draw(u ui-impl-rect(vector((in.0 + x0) y (x1 - x0) g.lh) selc)) u)
   cond:
     (c1 <= c0): u
-    get(opts "syntax"): reduce(partial(ui-impl-fields-seg-draw line xs (in.0 - sx) y opts c0 c1) u (get(get(opts "syn-of") line) || ui-impl-fields-segs(ui-impl-code-palette(u opts) tc ui-syntax-spans(get(opts "syntax") line) count(line))))
+    get(opts "syntax"): reduce(partial(ui-impl-fields-seg-draw line xs (in.0 - sx) y opts c0 c1) u (get-in(opts ["syn-of" line]) || ui-impl-fields-segs(ui-impl-code-palette(u opts) tc ui-syntax-spans(get(opts "syntax") line) count(line))))
     else: ui-impl-draw(u ui-impl-text(u subs(line c0 c1) ((in.0 + win.2) - sx) y opts tc "left"))
 
 # {"key" [lang palette tc] "lines" {row text: coloured pieces}} for the rows

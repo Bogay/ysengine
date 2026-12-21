@@ -1,7 +1,7 @@
 # Maze tests: run with `gay test examples/games/maze`.
 
 s0 =: test-init(1)
-file =: get(get(engine-env "scenes") "level")
+file =: get-in(engine-env ["scenes" "level"])
 # Wall off the corridor right of the start (cell 2,1) in a live edit.
 walled =: assoc-in(file ["layers" 0 "rows" 1] "#.#....#,,,...............#,,,,....#")
 s1 =: test-edit(s0 {"scenes" {"level" walled}})
@@ -10,7 +10,7 @@ moved =: test-run(s0 repeat(30 right))
 blocked =: test-run(s1 repeat(30 right))
 # Grass is a terrain of tilesets/ground.yaml: the grid says "grass", the
 # drawing has the tile that fits. Moving the terrain's block redraws it.
-ts =: get(get(engine-env "tilesets") "ground")
+ts =: get-in(engine-env ["tilesets" "ground"])
 s2 =: test-edit(s0 {"tilesets" {"ground" assoc-in(ts ["terrains" "grass" "at"] [0 2])}})
 # Put the player in the top-right corner of the level for two seconds.
 far =: test-run(assoc-in(s0 ["player" "x"] 1062) repeat(120 {}))

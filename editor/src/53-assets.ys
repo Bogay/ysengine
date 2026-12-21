@@ -151,7 +151,7 @@ defn ed-assets-source-files(st):
     then:
       exports =: get(ed-assets-info(st p) "exports")
       all =: get-in(st ["pfiles" p] [])
-      =>: if(get(st "internal") all vec(filter(\(ed-assets-exported?(exports ed-assets-rel(_))) all)))
+      =>: if(get(st "internal") all filterv(\(ed-assets-exported?(exports ed-assets-rel(_))) all))
     else: get(st "files" [])
 
 # What the source picker shows for each package: name, version, licence.

@@ -1,0 +1,10 @@
+# get(get(m a) b) is get-in(m [a b]): the lint's get-in rule (docs/lint.md),
+# for every .ys file. Only the two-argument get: a default changes what a
+# missing key gives.
+id: get-in
+language: ys
+severity: warning
+message: "`get(get(m a) b)` is `get-in(m [a b])`"
+rule:
+  pattern: get(get($M $A) $B)
+fix: get-in($M [$A $B])

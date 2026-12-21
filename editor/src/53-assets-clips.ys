@@ -39,7 +39,7 @@ defn ed-fc-dirty?(s name):
   ds =: get(ed-fc(s) "drafts" {})
   boolean: contains?(ds name) && (get(ds name) != get(ed-fc-clips(s) name))
 
-defn ed-fc-dirty-names(s): vec(filter(\(ed-fc-dirty?(s _)) ed-fc-names(s)))
+defn ed-fc-dirty-names(s): filterv(\(ed-fc-dirty?(s _)) ed-fc-names(s))
 
 # The clips edited here, {name clip}, for the hosted game (ed-shown).
 defn ed-fc-drafts(s):

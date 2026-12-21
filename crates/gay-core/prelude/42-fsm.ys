@@ -64,7 +64,7 @@ defn fsm-target(m table ev):
   cond:
     (ev == "after"): nil
     contains?(row ev): get(row ev)
-    else: get(get(table "*") ev)
+    else: get-in(table ["*" ev])
 
 # Can event ev change the state (is there a transition for it)?
 defn fsm-can?(m table ev): not(nil?(fsm-target(m table ev)))
@@ -81,7 +81,7 @@ defn fsm-send(m table ev):
 # {"blink": {"after": [0.5, "blink"]}} enters "blink" every 0.5 s.
 defn fsm-step(m table dt):
   m2 =: fsm-tick(m dt)
-  after =: get(get(table get(m2 "state")) "after")
+  after =: get-in(table [get(m2 "state") "after"])
   if (sequential?(after) && (get(m2 "t") >= first(after))):
     then: fsm-impl-timeout(m2 second(after))
     else: m2

@@ -35,7 +35,7 @@ scrubbed =: test-update(pressed merge(gplay {"mouse" {"x" 174 "y" 14 "released" 
   expect("a format 1 file opened is not changed by it" undo-dirty?(s2.hist) false)
   expect("ctrl+s checks the file" map(\(get(_ "id")) filter(\(get(_ "fs") == "read") checking.1)) ["save-check"])
   expect("then writes the scene" map(\(get(_ "path")) saved) ["scenes/level.yaml"])
-  expect("in format 2" get(get(first(saved) "yaml") "format") 2)
+  expect("in format 2" get-in(first(saved) ["yaml" "format"]) 2)
   expect("escape deselects" cancel.sel nil)
   expect("ctrl+d duplicates and selects the copy" dup.sel "a2")
   expect("the inspector shows the copy at once" boolean(some(\(clojure::string/starts-with?(str(get(_ "text")) "a2")) mapcat(\(get(_ "group")) ui-view(dup.ui)))) true)

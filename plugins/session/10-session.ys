@@ -18,7 +18,7 @@ defn session-ttl(): SESSION-DAYS * 86400
 # ---- cookies
 
 # A request's cookie by name, or nil.
-defn cookie(req name): get(get(req 'cookies') name)
+defn cookie(req name): get-in(req ['cookies' name])
 
 # A reply (any answer, even one that still asks) that also sets a cookie.
 # opts: "max-age" seconds (nil: until the browser closes), "path" ("/"),
@@ -207,7 +207,7 @@ defn csrf-refused(req why):
   json: 403 hash-map('error' str('refused (' why ')'))
 
 # The session's token, for a form or a script.
-defn csrf-token(req): get(get(req 'session') 'csrf')
+defn csrf-token(req): get-in(req ['session' 'csrf'])
 
 # A hidden form field with the token (the html package escapes; this is
 # hex, which needs none).

@@ -153,7 +153,7 @@ defn ldtk-context(project levels opts):
 
 #---------------------------------------------------------------- entities
 
-defn ldtk-layers(lv): get(get(lv "level") "layerInstances") || []
+defn ldtk-layers(lv): get-in(lv ["level" "layerInstances"]) || []
 
 defn ldtk-entity-layers(lv): filter(\(get(_ "__type") == "Entities") ldtk-layers(lv))
 
@@ -206,7 +206,7 @@ defn ldtk-value(cx lc scene t v):
         then: vector(get(v "cx") get(v "cy"))
         else: vector(ldtk-num((get(v "cx") * g) + (g / 2) + o.0) ldtk-num((get(v "cy") * g) + (g / 2) + o.1))
     (t == "EntityRef"):
-      r =: get(get(cx "refs") get(v "entityIid"))
+      r =: get-in(cx ["refs" get(v "entityIid")])
       cond:
         nil?(r): nil
         (get(r "scene") == scene): get(r "id")
@@ -216,7 +216,7 @@ defn ldtk-value(cx lc scene t v):
 
 # A Tile field (or an entity's __tile): {"sheet" "tile" [col row] "rect"}.
 defn ldtk-tile-value(cx v):
-  ts =: get(get(cx "tilesets") get(v "tilesetUid"))
+  ts =: get-in(cx ["tilesets" get(v "tilesetUid")])
   g =: get(ts "tile" 16)
   m =: hash-map("tile" vector(quot(get(v "x") g) quot(get(v "y") g)) "rect" vector(get(v "x") get(v "y") get(v "w") get(v "h")))
   if get(ts "sheet"): assoc(m "sheet" get(ts "sheet")) m
@@ -302,7 +302,7 @@ defn ldtk-grid-rows(w h cells):
 # first layer's name.
 defn ldtk-tile-layers(cx li base z tiles):
   g =: get(li "__gridSize" 16)
-  ts =: get(get(cx "tilesets") get(li "__tilesetDefUid"))
+  ts =: get-in(cx ["tilesets" get(li "__tilesetDefUid")])
   tg =: get(ts "tile" g)
   op =: get(li "__opacity" 1)
   w =: get(li "__cWid")
@@ -345,7 +345,7 @@ defn ldtk-stack-layer(info i part):
 
 # IntGrid value names by value: identifier, else the number as a string.
 defn ldtk-int-names(cx li):
-  d =: get(get(cx "layer-defs") get(li "layerDefUid"))
+  d =: get-in(cx ["layer-defs" get(li "layerDefUid")])
   vs =: get(d "intGridValues" [])
   =>: zipmap(map(\(get(_ "value")) vs) map(\(str((get(_ "identifier") || get(_ "value")))) vs))
 

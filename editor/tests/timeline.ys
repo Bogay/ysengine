@@ -21,7 +21,7 @@ tl-listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]
 
 tl-s0 =: test-update(test-init(1) tl-listed)
 tl-s1 =: test-step(test-step(tl-s0.0 {"fs" {"open" {"data" tl-doc}}}) {"fs" {"tl:bob" {"data" tl-bob} "tl:walk" {"data" tl-walk}}})
-tl-reads =: vec(filter(\(clojure::string/starts-with?(str(get(_ "id")) "tl:")) tl-s0.1))
+tl-reads =: filterv(\(clojure::string/starts-with?(str(get(_ "id")) "tl:")) tl-s0.1)
 
 # Selecting the coin (it plays bob) opens the panel on bob.
 tl-sel =: test-step(assoc(tl-s1 "sel" "coin") {})

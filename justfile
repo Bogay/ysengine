@@ -138,6 +138,11 @@ leaderboard:
 leaderboard-test:
     node tests/server/server-leaderboard.e2e.mjs
 
+# Build the tree-sitter grammar for YS as a shared library, for editors and scripts/ast-grep.sh (crates/tree-sitter-ys)
+tree-sitter-ys:
+    mkdir -p out
+    ${CC:-cc} -shared -fPIC -O2 -I crates/tree-sitter-ys/src crates/tree-sitter-ys/src/parser.c crates/tree-sitter-ys/src/scanner.c -o out/tree-sitter-ys.so
+
 # A YS app that answers HTTP, reloading on save (docs/server.md): just server examples/server/hello
 server app="examples/server/hello":
     cargo run --release -p gay-server -- dev {{app}}

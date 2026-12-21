@@ -1,0 +1,33 @@
+# vec(map(f xs)) is mapv(f xs), and vec(filter(f xs)) is filterv(f xs).
+id: vec-map
+language: ys
+severity: warning
+message: use mapv
+rule:
+  pattern: vec(map($F $$$COLLS))
+fix: mapv($F $$$COLLS)
+---
+id: vec-filter
+language: ys
+severity: warning
+message: use filterv
+rule:
+  pattern: vec(filter($F $COLL))
+fix: filterv($F $COLL)
+---
+# The same written as a YAML pair: `vec: map(f xs)` is `mapv: f xs`.
+id: vec-map-pair
+language: ys
+severity: warning
+message: use mapv
+rule:
+  pattern: 'vec: map($F $$$COLLS)'
+fix: 'mapv: $F $$$COLLS'
+---
+id: vec-filter-pair
+language: ys
+severity: warning
+message: use filterv
+rule:
+  pattern: 'vec: filter($F $COLL)'
+fix: 'filterv: $F $COLL'

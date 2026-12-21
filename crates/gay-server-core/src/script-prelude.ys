@@ -58,7 +58,7 @@ defn wait-for(proc): hash-map("proc" hash-map("op" "wait" "id" get(proc "id")))
 defn kill(proc): hash-map("proc" hash-map("op" "kill" "id" get(proc "id")))
 
 defn script-impl-argv(argv):
-  if string?(argv): vector(argv) vec(map(str argv))
+  if string?(argv): vector(argv) mapv(str argv)
 
 defn script-impl-opts(opts):
   into {}: map(\(vector(name(first(_)) second(_))) opts)

@@ -173,7 +173,7 @@ defn ui-impl-mouse(ui): get(ui-impl-in(ui) "mouse") || hash-map()
 # True when an action's key was pressed (or auto-repeated) this frame.
 defn ui-impl-hit?(ui action):
   in =: ui-impl-in(ui)
-  boolean: some(fn([k] (get-in(in ["pressed" k]) || get-in(in ["repeated" k]))) get(get(ui "binds") action))
+  boolean: some(fn([k] (get-in(in ["pressed" k]) || get-in(in ["repeated" k]))) get-in(ui ["binds" action]))
 
 defn ui-impl-key?(ui k):
   in =: ui-impl-in(ui)
@@ -247,7 +247,7 @@ defn ui-impl-nav-step(ui ids dir):
 # its "nav" names, while that widget is on screen and enabled, else the
 # nearest one that way.
 defn ui-impl-nav-target(order entry side):
-  want =: get(get(entry 3) side)
+  want =: get-in(entry [3 side])
   named =: when(want some(fn([e] (when (first(e) == want) want)) order))
   or: named ui-impl-nav-near(order entry side)
 
@@ -323,12 +323,12 @@ defn ui-impl-set(ui id value):
 defn ui-impl-draw(ui & cmds):
   update-in: ui ["draw"] into cmds
 
-defn ui-impl-color(ui k): get(get(ui "theme") k)
+defn ui-impl-color(ui k): get-in(ui ["theme" k])
 
 # c, or the theme's color of that name when c names one ("dim", "text",
 # "accent", or a key a game added to its theme).
 defn ui-theme-color(ui c):
-  t =: when(string?(c) get(get(ui "theme") c))
+  t =: when(string?(c) get-in(ui ["theme" c]))
   if string?(t): t c
 
 # Text options from the theme with opts' "font" / "size" over them.
@@ -387,7 +387,7 @@ defn ui-impl-rect(r color)::
 # "press", "off" or nil) picks the sprite's region for that state when it
 # names one.
 defn ui-impl-skin(ui k r color state):
-  sp =: get(get(ui "theme") k)
+  sp =: get-in(ui ["theme" k])
   if map?(sp):
     then:
       region =: (state && get(sp state)) || get(sp "region")

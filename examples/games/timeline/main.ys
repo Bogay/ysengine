@@ -40,7 +40,7 @@ defn update(s in):
   s1 =: if(in.pressed.space scene-anim-restart(fxr.0 "box" "pop") fxr.0)
   bumps =: filter(\(get(_ "name") == "bump") r.1)
   rings =: concat(s.rings map(partial(ring-at s1) bumps))
-  s2 =: assoc(s1 "rings" vec(filter(\(get(_ "age") < 0.5) map(\(assoc(_ "age" (get(_ "age") + in.dt))) rings))))
+  s2 =: assoc(s1 "rings" filterv(\(get(_ "age") < 0.5) map(\(assoc(_ "age" (get(_ "age") + in.dt))) rings)))
   apply fx: s2 fxr.2
 
 defn ring-view(r):

@@ -9,7 +9,7 @@ defn tri-vol(ps t):
   =>: v3-dot(a v3-cross(b c)) / 6
 
 defn volume(m):
-  ps =: vec(map(vec partition(3 get(m "positions"))))
+  ps =: mapv(vec partition(3 get(m "positions")))
   =>: apply(+ map(partial(tri-vol ps) partition(3 get(m "indices"))))
 
 flat =: slice-heightfield-solid([1 1 1 1 1 1 1 1 1] 3 1 1)

@@ -51,7 +51,7 @@ defn ed-tile-cell-shift(layer d):
 defn ed-tile-rows(layer):
   rows =: get(layer "rows" [])
   rows =: if(string?(rows) vec(remove(blank? lines(rows))) rows)
-  =>: vec(map(\(if(string?(_) mapv(str _) vec(_))) rows))
+  =>: mapv(\(if(string?(_) mapv(str _) vec(_))) rows)
 
 # Text rows stay text (all keys one character), list rows stay lists.
 defn ed-tile-text?(layer):

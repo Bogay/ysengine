@@ -204,7 +204,7 @@ defn ed-tset-regions(s stem):
 
 # The tilesets drawn from sheet stem.
 defn ed-tset-sheet-names(s stem):
-  vec: filter(\(get(ed-ts-of(s _) "sheet") == stem) ed-ts-names(s))
+  filterv: \(get(ed-ts-of(s _) "sheet") == stem) ed-ts-names(s)
 
 # A tileset name not used yet, from the sheet's.
 defn ed-tset-fresh-name(s stem):

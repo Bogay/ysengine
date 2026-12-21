@@ -158,7 +158,7 @@ defn ldtk-cmd-read(s c got data):
   la =: ldtk-got(got "ldtk:level:")
   bad =: keep(\(get(val(_) "error")) la)
   levels =: into(hash-map() map(\(vector(key(_) get(val(_) "data"))) la))
-  images =: into(hash-map() map(\(vector(key(_) get(get(val(_) "data")  "size"))) ldtk-got(got "ldtk:image:")))
+  images =: into(hash-map() map(\(vector(key(_) get-in(val(_) ["data" "size"]))) ldtk-got(got "ldtk:image:")))
   opts =: hash-map("source" file "import" get(data "import") "images" images)
   project =: get(data "project")
   cond:
@@ -194,7 +194,7 @@ defn ldtk-cmd-compared(s c got data):
   status =: partial(ldtk-status old files)
   paths =: sort(keys(files))
   by =: group-by(status paths)
-  hand =: vec(filter(\(and(contains?(stored _) not(get(get(old _) "error")) (ldtk-hash(get(get(old _) "data")) != get(stored _)))) paths))
+  hand =: filterv(\(and(contains?(stored _) not(get-in(old [_ "error"])) (ldtk-hash(get-in(old [_ "data"])) != get(stored _)))) paths)
   stale =: vec(sort(remove(\(contains?(files _)) keys(stored))))
   warnings =:
     vec:
@@ -277,5 +277,5 @@ defn ldtk-cmd-init(s c data):
       =>: ldtk-cmd-wait(s c "init" fx hash-map("path" path))
 
 defn ldtk-cmd-inited(s c got data):
-  err =: get(get(got "ldtk:init") "error")
+  err =: get-in(got ["ldtk:init" "error"])
   if err: ldtk-fail(s c err) ldtk-ok(s c hash-map("file" get(c "file") "written" vector(get(data "path"))))

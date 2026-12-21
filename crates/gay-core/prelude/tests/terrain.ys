@@ -110,7 +110,7 @@ tr-tiles-env =: assoc-in(tr-env ["scenes" "level" "layers" 0 "tiles"] {"wall" "b
   expect("the grid keeps terrain names" get(tr-layer "grid").1 ["wall" "g" "g" "floor" "wall"])
   expect("drawn holds the tiles" get(tr-layer "drawn").1 ["wall" [2 5] [0 7] "floor" "wall"])
   expect("the draw command" dissoc(get(tr-layer "draw") "tilemap") {"sheet" "tiles" "tile" 16 "size" 32 "id" "ground"})
-  expect("it draws drawn" get(get(tr-layer "draw") "tilemap") get(tr-layer "drawn"))
+  expect("it draws drawn" get-in(tr-layer ["draw" "tilemap"]) get(tr-layer "drawn"))
   expect("size" get(tr-layer "size") 32)
   expect("tile-at sees terrain names" tile-at(get(tr-layer "grid") 1 1) "g")
   expect("layers without a tileset are as before" vector(get(tr-plain "drawn") get(tr-plain "draw")) [nil {"tilemap" [["a" "b"]] "sheet" "tiles" "tile" 16 "id" "plain"}])

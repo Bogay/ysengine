@@ -59,7 +59,7 @@ defn ase-list-answer(in id):
 # Listings answered in this input; once all are in, read the .json files.
 defn ase-listed(s in):
   st =: ase-st(s)
-  ids =: vec(filter(\(fs-answer(in _)) get(st "listing" [])))
+  ids =: filterv(\(fs-answer(in _)) get(st "listing" []))
   if empty?(ids):
     then: vector(s [])
     else:
@@ -77,7 +77,7 @@ defn ase-listed(s in):
 # Reads answered in this input; once all are in, keep the exports.
 defn ase-probed(s in):
   st =: ase-st(s)
-  ids =: vec(filter(\(fs-answer(in _)) get(st "probing" [])))
+  ids =: filterv(\(fs-answer(in _)) get(st "probing" []))
   if empty?(ids):
     then: vector(s [])
     else:

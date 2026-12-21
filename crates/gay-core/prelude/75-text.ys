@@ -24,7 +24,7 @@ engine-fonts =:: {}
 # The ids of the fonts text in font metrics m is shaped with, or nil.
 defn text-impl-stack(m):
   when get(m "shaper"):
-    vec: cons(m.shaper keep(\(get(get(engine-fonts _1) "shaper")) get(m "fallback")))
+    vec: cons(m.shaper keep(\(get-in(engine-fonts [_1 "shaper"])) get(m "fallback")))
 
 # The metrics for opts' "font", or nil for the built-in 8px bitmap font.
 defn text-impl-font(opts):

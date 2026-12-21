@@ -541,7 +541,7 @@ defn ed-label-from(ui ctx text i o id):
   b =: get(ctx "b")
   y =: b.1 + (i * ROWH)
   from =: get(o "from")
-  pf =: get(get(ctx "e") "prefab")
+  pf =: get-in(ctx ["e" "prefab"])
   ui =: ui-label(ui text b.0 (y + 8) {"color" if((from == "prefab") GREY DIM)})
   ui =: if((from == "prefab") ui-tooltip(ui str(id "-tip") vector(b.0 y (LABELW - 4) 28) str("From the prefab " pf)) ui)
   =>: if(get(o "over") ed-reset(ui str(id "-reset") vector(((b.0 + b.2) - (RESETW - 4)) y (RESETW - 4) 28) str("Back to the prefab's value (" pf ")")) ui)
@@ -688,7 +688,7 @@ defn ed-heading(ui text x y b):
 defn ed-shape-row(ctx ui i):
   e =: get(ctx "e")
   b =: get(ctx "b")
-  shape =: ed-shape(get(get(ctx "m") "look"))
+  shape =: ed-shape(get-in(ctx ["m" "look"]))
   own =: ed-own-shape?(e)
   # Only a prefab shape can come back: a prefab look of just a colour
   # draws nothing on its own.
@@ -697,7 +697,7 @@ defn ed-shape-row(ctx ui i):
   ui =: ed-label-from(ui ctx "Shape" i o "f-shape")
   items =: vec(cons("(none)" ED-EDIT-SHAPES))
   idx =: first(keep-indexed(\(when((_2 == shape) _1)) items))
-  look =: get(get(ctx "m") "look")
+  look =: get-in(ctx ["m" "look"])
   cond:
     sequential?(look):
       ui-label: ui str(count(look) " looks (edit them in the YAML)") ((b.0 + LABELW) + 8) ((b.1 + (i * ROWH)) + 8) {"color" DIM "size" 13}
@@ -706,7 +706,7 @@ defn ed-shape-row(ctx ui i):
 
 # A rect's [w h] or a circle's radius.
 defn ed-size-row(ctx ui i):
-  look =: get(get(ctx "m") "look")
+  look =: get-in(ctx ["m" "look"])
   shape =: ed-shape(look)
   v =: get(look shape)
   o =: ed-origin(get(ctx "prefabs") get(ctx "e") ["look" shape])
@@ -745,7 +745,7 @@ defn ed-prop-row(ctx ui i k):
   grey =: (from == "prefab") || nil?(from)
   ui =: ui-label(ui ed-clip(str(k) 12) b.0 (y + 8) {"color" if(grey GREY DIM)})
   tip =: ed-script-prop-tip(s m k) || str(k)
-  ui =: ui-tooltip(ui str("p-tip/" k) vector(b.0 y (kw - 4) 28) if((from == "prefab") str(tip " - from the prefab " get(get(ctx "e") "prefab")) tip))
+  ui =: ui-tooltip(ui str("p-tip/" k) vector(b.0 y (kw - 4) 28) if((from == "prefab") str(tip " - from the prefab " get-in(ctx ["e" "prefab"])) tip))
   r =: vector((b.0 + kw) y ((b.2 - kw) - RESETW) 28)
   draft =: get-in(ed-prop-drafts(s) ["vals" k])
   typed =: ed-script-prop-field(ui s m k r v grey)
@@ -757,7 +757,7 @@ defn ed-prop-row(ctx ui i k):
       else: ui-label(ui ed-clip(pr-str(v) 24) (r.0 + 8) (y + 8) {"color" DIM "size" 13})
   br =: vector(((b.0 + b.2) - (RESETW - 4)) y (RESETW - 4) 28)
   cond:
-    get(o "over"): ed-reset(ui str("p-x/" k) br str("Back to the prefab's value (" get(get(ctx "e") "prefab") ")"))
+    get(o "over"): ed-reset(ui str("p-x/" k) br str("Back to the prefab's value (" get-in(ctx ["e" "prefab"]) ")"))
     (from == "own"): ed-reset(ui str("p-x/" k) br "Remove this prop")
     else: ui
 

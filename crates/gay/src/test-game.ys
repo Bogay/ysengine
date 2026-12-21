@@ -92,7 +92,7 @@ defn test-view(s): view(s)
 #   r =: test-update(s {})
 #   s2 =: test-step(r.0 {"picks" test-picks(r.0 r.1)})
 defn test-picks(s fx):
-  engine-test-picks: test-view(s) vec(filter(\(map?(_) && contains?(_ "pick") && not(contains?(_ "sound"))) fx))
+  engine-test-picks: test-view(s) filterv(\(map?(_) && contains?(_ "pick") && not(contains?(_ "sound"))) fx)
 
 # Online games (see the net prelude module): one tick where each player's
 # input is built from opts as test-input builds it, in player order.

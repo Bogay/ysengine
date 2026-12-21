@@ -1,0 +1,4 @@
+# Written by tree-sitter generate (crates/tree-sitter-ys/README.md).
+/crates/tree-sitter-ys/src/parser.c linguist-generated
+/crates/tree-sitter-ys/src/*.json linguist-generated
+/crates/tree-sitter-ys/src/tree_sitter/** linguist-generated

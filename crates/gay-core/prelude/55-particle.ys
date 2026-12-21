@@ -133,7 +133,7 @@ defn particle-step(em dt):
   g =: particle-impl-gravity(e.gravity)
   k =: det-exp((- e.drag) * dt)
   alive =: fn([p] (p.4 < p.5))
-  parts =: vec(filter(alive map(fn([p] particle-impl-move(p g k dt)) e.parts)))
+  parts =: filterv(alive map(fn([p] particle-impl-move(p g k dt)) e.parts))
   acc =: if(particle-impl-emitting?(e) (e.acc + (e.rate * dt)) 0)
   # A hair of slack, so 60 ticks of 1/60 at rate 60 make 60 particles.
   n =: int(clojure::math/floor(acc + 0.000000001))

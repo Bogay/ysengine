@@ -4,7 +4,7 @@
 
 touch-t-file =:: {"actions": {"jump": ["space"]}, "touch": {"jump": {"button": [-70, -70, 40], "anchor": "bottom-right", "label": "A", "action": "jump"}, "move": {"stick": [90, -90, 60], "anchor": "bottom-left", "actions": ["left", "right", "up", "down"]}, "menu": {"button": [10, 10, 80, 30], "label": "Menu"}}}
 touch-t-b =: input-file-binds(touch-t-file)
-defn touch-t-in(ts): hash-map("touches" vec(map(\(merge({"id" 0 "x" 0 "y" 0 "pressed" false "released" false} _)) ts)))
+defn touch-t-in(ts): hash-map("touches" mapv(\(merge({"id" 0 "x" 0 "y" 0 "pressed" false "released" false} _)) ts))
 touch-t-tap-jump =: input-actions(touch-t-in([{"x" 570 "y" 410 "pressed" true}]) touch-t-b)
 touch-t-miss =: input-actions(touch-t-in([{"x" 300 "y" 200 "pressed" true}]) touch-t-b)
 touch-t-quick =: input-actions(touch-t-in([{"x" 575 "y" 405 "pressed" true "released" true}]) touch-t-b nil)
