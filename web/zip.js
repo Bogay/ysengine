@@ -1,4 +1,4 @@
-// A zip writer for the studio's "Download .zip" (web/studio.js): files are
+// A zip writer for the studio's "Download .zip" (web/edit.js): files are
 // stored as they are (no compression: most of a game's bytes are images and
 // sounds that are compressed already), with the CRC-32 a zip needs. Only
 // writes: zips that come in are read by the engine's own loader.
