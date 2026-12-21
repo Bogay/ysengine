@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A dock under the editor's view (editor UX PR 12-13).** The toolbar's terminal button opens a
+  bottom panel with the game's Console and Log, with any tool on and while playing; drag its top
+  edge to resize it. An editor plugin adds a tab with `ed-<name>-dock(ui s r)` (and
+  `ed-<name>-dock-edits`). `{cmd: dock, tab: log}` opens it from a script.
 - **Sprite, text and mesh looks in the Inspector (editor UX PR 3).** The Shape menu adds sprite, text
   and (at a 3D pos) mesh; their rows pick an image and atlas region, a font, or a built-in shape or
   model file from `assets/`, and set a text's words and size. A new sprite starts as the first image,

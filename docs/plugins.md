@@ -842,6 +842,10 @@ A plugin can add to the rest of the editor too (these don't make it a tool eithe
 - `ed-<name>-insp?(s m)` (m is the selected entity merged with its prefab) puts a
   row in the Inspector, before Body; `ed-<name>-insp-row(ui s e r)` draws it in
   the row rect `r` and `ed-<name>-insp-edits(s ui id)` reads its widgets.
+- `ed-<name>-dock(ui s r)` gives the plugin a tab in the dock under the view
+  (beside Console and Log, named after the plugin), drawn in the rect `r`;
+  `ed-<name>-dock-edits(s ui in)` reads its widgets while that tab shows and
+  returns `[s fx]`.
 - `ed-<name>-cmds()` adds `--cmd` commands: `{name [handler needs]}`, as in
   `editor/src/90-cmd.ys`.
 - A tool's `ed-<name>-delete-key(s)` takes the Delete key: returning a state

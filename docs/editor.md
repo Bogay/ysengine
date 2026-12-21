@@ -979,6 +979,15 @@ run before. Errors show in red.
 Double click a line that names a file and line, as a YS error does, to go
 there; **Clear** empties it.
 
+**The dock.** The Console and the Log are also in the dock, a panel under
+the view that the toolbar's terminal button (left of **Aa**) opens with any
+tool on, and while playing. It has a tab each, and an editor plugin can add
+its own (see [plugins.md](plugins.md)). Drag its top edge to make it taller
+(double-click resets; the height is kept with the other pane sizes); the
+Timeline, when open, sits above it. A Log line double clicked there opens
+its place in the Code tool. While the Code tool shows the Console or Log
+tab itself, the dock's same tab points there instead.
+
 **Debug.** Click in the line numbers to put a breakpoint on a line (a red
 dot); click again to take it off. A breakpoint on a line without code (a
 comment, a blank line, a `defn` header) stops on the next line with code,
@@ -1169,6 +1178,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: tileset-set, tileset: t, path: terrains.grass.at, value: [0, 1]}` | change a tileset (`path` as for `set`; `set: {path: value, ...}` changes several, `data: {...}` replaces all of it). A null value removes the key. A tileset that isn't there yet is made. A change that makes the tileset wrong is refused. The view draws with the change at once; nothing is written until `tileset-save` |
 | `{cmd: tileset-save, tileset: t}` / `{cmd: tileset-revert, tileset: t}` | write `tilesets/t.yaml` (replies once it is written); go back to the file (an unsaved new tileset goes away). `tileset` can be left out when there is only one |
 | `{cmd: tool, tool: tiles}` | pick a tool, as its toolbar icon does, so a `shot` shows its panel |
+| `{cmd: dock, tab: log}` | open the dock on a tab (`console`, `log` or a plugin's); `open: false` closes it. Replies `open`, `tab` and `tabs` |
 | `{cmd: slice, image: hero, grid: {cell: [16, 16], name: run}, pivot: [0.5, 1]}` | slice `assets/hero.png` as the Assets tool's slicer does and write `assets/hero.atlas.json`. `grid`: `cell` (needed), `offset`, `gap`, `name` (the image's by default); `pivot` goes on the grid's cells. `regions: {name: [x, y, w, h], other: {pivot: [0.5, 1]}, old: null}` sets a rect, merges into a region, or removes one; `clear: true` drops the regions there first. With none of these it only reads the atlas. Replies `path`, `size` (the image's) and `regions` as written |
 | `{cmd: terrain-bits, tileset: ground, terrain: grass, tile: [3, 2], mask: n e}` | a terrain's tiles and their masks, as terrain setup shows them: replies `terrain`, `mode`, `layout`, `at` and `tiles` (`[{tile: [col, row], mask: n e}, ...]`, by row) with the tileset as `tileset-get` gives it. With `tile` and `mask` (`n e`, `full`, `none`; `null` takes the tile out of the terrain) that tile of the sheet gets the mask first, as clicking its parts does (a draft, like `tileset-set`). `tileset` and `terrain` can be left out when there is only one |
 | `{cmd: terrain-setup, image: tiles, tileset: ground, terrain: grass, tile: [0, 1]}` | open the Assets tool's terrain setup on `assets/tiles.png` (replies once the image is read), so a `shot` after shows it. `tileset` (one drawn from that sheet), `terrain` and `tile` (selected) are optional |
@@ -1369,6 +1379,7 @@ name order before `main.ys`:
 | `26-ui.ys` | The colour tokens, icon buttons, panel fold/pin/lock and pane sizes. |
 | `30-panels.ys` | Toolbar, lists, inspector (and its filter), splitters, status bar. |
 | `32-script.ys` | The Inspector's Script section and Listens rows, and the `scripts` and `check-scripts` commands. |
+| `38-dock.ys` | The dock under the view: Console, Log and plugin tabs (and the `dock` command). |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
 | `50-terrain.ys` | Tilesets (read, edited by `tileset-*`, saved) and the Tiles tool's terrain brush. |
 | `50-tiles.ys` | The Tiles tool: paint tilemap layers, preview paths. |
