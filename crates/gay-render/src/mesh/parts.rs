@@ -62,6 +62,19 @@ pub enum ImageAlpha {
     Blend,
 }
 
+impl ImageAlpha {
+    /// The alpha of an image shown by materials of modes `self` and `b`:
+    /// `BLEND` if either blends, else the lower `MASK` cutoff, else opaque.
+    pub(crate) fn shared(self, b: ImageAlpha) -> ImageAlpha {
+        match (self, b) {
+            (ImageAlpha::Blend, _) | (_, ImageAlpha::Blend) => ImageAlpha::Blend,
+            (ImageAlpha::Mask(x), ImageAlpha::Mask(y)) => ImageAlpha::Mask(x.min(y)),
+            (ImageAlpha::Mask(x), _) | (_, ImageAlpha::Mask(x)) => ImageAlpha::Mask(x),
+            _ => ImageAlpha::Opaque,
+        }
+    }
+}
+
 /// Material `m`'s `alphaMode`.
 pub(crate) fn alpha_mode(m: &Value) -> ImageAlpha {
     match m.get("alphaMode").and_then(Value::as_str) {
