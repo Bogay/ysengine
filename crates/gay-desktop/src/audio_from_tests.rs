@@ -81,4 +81,73 @@ fn a_loop_from_far_in_starts_at_once() {
     assert!(t.elapsed().as_millis() < 500, "{:?}", t.elapsed());
 }
 
+/// A WAV file of `secs` seconds at 8 kHz, mono, whose samples ramp up by
+/// 1/1000 a second (so a sample says when in the file it is), in a fresh
+/// folder: `name`.wav there.
+fn ramp_wav(name: &str, secs: u32) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("gay-from-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let n = secs * 8000;
+    let mut b = Vec::new();
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + n * 2).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&8000u32.to_le_bytes());
+    b.extend_from_slice(&16000u32.to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&(n * 2).to_le_bytes());
+    for i in 0..n {
+        let v = (f64::from(i) / 8000.0 / 1000.0 * 32767.0) as i16;
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    std::fs::write(dir.join(format!("{name}.wav")), b).unwrap();
+    dir
+}
 
+/// Where in a ramp_wav file the mix is at its first frame, in seconds.
+fn ramp_at(dir: PathBuf, e: serde_json::Value) -> Option<f64> {
+    let mut a = Audio::offline(dir);
+    a.set_tick(Some(0.0));
+    a.sound(&e);
+    let mut buf = Vec::new();
+    a.pull(4_800, &mut buf);
+    heard(&buf).map(|_| f64::from(buf[0]) * 1000.0)
+}
+
+/// A long file (decoded as it plays) and a short one (kept whole) start
+/// where `from` says, a loop round its length, and one past its end is
+/// silent, at once however far in.
+#[test]
+fn long_and_short_files_start_where_from_says() {
+    for (name, secs) in [("short", 10), ("long", 40)] {
+        let dir = ramp_wav(name, secs);
+        let len = f64::from(secs);
+        let t = std::time::Instant::now();
+        let at = |e: serde_json::Value| ramp_at(dir.clone(), e);
+        let near = |got: Option<f64>, want: f64| got.is_some_and(|g| (g - want).abs() < 0.05);
+        let got = at(json!({"sound": name, "id": "v", "from": 7.5}));
+        assert!(near(got, 7.5), "{name}: from 7.5: {got:?}");
+        assert!(near(at(json!({"sound": name, "from": 7.5})), 7.5), "{name}: a one-shot from 7.5");
+        assert!(near(at(json!({"sound": name, "id": "l", "loop": true, "from": len + 2.5})), 2.5), "{name}: a loop goes round");
+        assert!(near(at(json!({"sound": name, "id": "l", "loop": true, "from": 86_000.5})), 86_000.5 % len), "{name}: from far in");
+        assert_eq!(at(json!({"sound": name, "from": len + 1.0})), None, "{name}: past its end");
+        assert!(t.elapsed().as_millis() < 1000, "{name}: {:?}", t.elapsed());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// An Ogg file plays as the music too (rodio's empty first span).
+#[test]
+fn ogg_music_plays() {
+    let mut a = Audio::offline(assets("delve"));
+    a.set_tick(Some(0.0));
+    a.music(&json!({"music": "ambient"}));
+    let mut buf = Vec::new();
+    a.pull(48_000, &mut buf);
+    assert!(heard(&buf).is_some(), "the music is heard");
+}

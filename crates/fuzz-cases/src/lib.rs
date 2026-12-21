@@ -303,6 +303,15 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 // Decoding happens as it plays.
                 for _ in s.take(1 << 16) {}
             }
+            // Kept whole (a short one), and opened part-way through, as the
+            // desktop mixer does for a sound's `from`.
+            let bytes: std::sync::Arc<[u8]> = data.into();
+            let _ = load::<load_media::SoundClip>(bytes.clone());
+            for (secs, looping) in [(0.5, false), (3.0, true)] {
+                if let Ok(load_media::SoundAt(s)) = load::<load_media::SoundAt>((bytes.clone(), std::time::Duration::from_secs_f64(secs), looping)) {
+                    for _ in s.take(1 << 14) {}
+                }
+            }
         }
         InputKind::Video => {
             #[cfg(feature = "video")]

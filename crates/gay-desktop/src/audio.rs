@@ -479,7 +479,8 @@ mod backend {
     use std::time::Duration;
 
     type Bytes = Cursor<Arc<[u8]>>;
-    use crate::audio_source::{Spans, round, skip};
+    use crate::audio_source::{Kept, PcmSource, round, skip};
+    use crate::load_media::{SoundAt, SoundClip, Spans};
 
     /// What a sound plays: a file, or a sound made from samples (`sound-make`).
     pub enum What<'a> {
@@ -499,10 +500,10 @@ mod backend {
         offline: Option<MixerSource>,
         rate: SampleRate,
         channels: ChannelCount,
-        /// Sound files read once on first play, then shared by every later
-        /// play, each of which decodes its own copy as it plays (on the
-        /// audio thread), so a play can start anywhere in it.
-        clips: HashMap<PathBuf, Arc<[u8]>>,
+        /// Sound files read on first play and kept for the later ones: a
+        /// short one decoded whole, a long one's bytes (each play decodes
+        /// its own copy as it plays), so a play can start anywhere at once.
+        clips: HashMap<PathBuf, Kept>,
         /// The frame the mixer is making, from its [`Clock`].
         clock: Arc<AtomicU64>,
         /// Sounds made from samples, by name.
@@ -576,25 +577,19 @@ mod backend {
         }
 
         /// A sound to play once, or to loop: a file, or a made sound, `from`
-        /// seconds in (a loop then plays on from its start). A file seeks
-        /// there where its format can, else (and a made sound) skips there.
+        /// seconds in (a loop then plays on from its start).
         fn source(&mut self, what: What, looping: bool, from: f32) -> Result<Box<dyn Source + Send>> {
             let at = Duration::from_secs_f32(from);
             match what {
-                What::File(path) => {
-                    let bytes = Cursor::new(self.clip(&path)?);
-                    if looping {
-                        let mut src = Spans(crate::load::load::<crate::load_media::LoopedSound<Bytes>>(bytes)?.0);
-                        let at = round(at, src.total_duration());
-                        Ok(if from <= 0.0 || src.try_seek(at).is_ok() { Box::new(src) } else { skip(src, at) })
-                    } else {
-                        let mut src = Spans(crate::load::load::<crate::load_media::Sound<Bytes>>(bytes)?.0);
-                        // Past its end (where known) it has nothing left: some
-                        // formats' seek doesn't say so.
-                        let past = src.total_duration().is_some_and(|len| at >= len);
-                        Ok(if from <= 0.0 || (!past && src.try_seek(at).is_ok()) { Box::new(src) } else { skip(src, at) })
+                What::File(path) => match self.clip(&path)? {
+                    Kept::Whole(pcm) => Ok(Box::new(PcmSource::new(pcm, looping, at))),
+                    // Past its end it has nothing left to play.
+                    Kept::Long(_, Some(len)) if !looping && at >= len => Ok(Box::new(rodio::source::Empty::new())),
+                    Kept::Long(bytes, len) => {
+                        let at = if looping { round(at, len) } else { at };
+                        Ok(crate::load::load::<SoundAt>((bytes, at, looping))?.0)
                     }
-                }
+                },
                 What::Made(name) => {
                     let buf = self.made.get(name).context("no such made sound")?.clone();
                     let at = if looping { round(at, buf.total_duration()) } else { at };
@@ -603,11 +598,15 @@ mod backend {
             }
         }
 
-        fn clip(&mut self, path: &Path) -> Result<Arc<[u8]>> {
+        fn clip(&mut self, path: &Path) -> Result<Kept> {
             Ok(match self.clips.get(path) {
                 Some(c) => c.clone(),
                 None => {
-                    let c = read(path)?.into_inner();
+                    let bytes = read(path)?.into_inner();
+                    let c = match crate::load::load::<SoundClip>(bytes.clone())? {
+                        SoundClip::Whole(pcm) => Kept::Whole(pcm),
+                        SoundClip::Long(len) => Kept::Long(bytes, len),
+                    };
                     self.clips.insert(path.to_path_buf(), c.clone());
                     c
                 }
@@ -678,7 +677,7 @@ mod backend {
         /// track would take a lot of memory decoded), fading in over `fade`.
         pub fn start_music(&mut self, path: &Path, bus: &str, gain: f32, fade: f32) -> Result<Handle> {
             let bytes = read(path)?;
-            let src = crate::load::load::<crate::load_media::LoopedSound<Bytes>>(bytes.clone())?.0;
+            let src = Spans(crate::load::load::<crate::load_media::LoopedSound<Bytes>>(bytes.clone())?.0);
             let h = self.add(Box::new(src), bus, gain, 1.0, 0.0, fade, None);
             // The length, for the position after the loop: read off the
             // audio thread, since some formats only tell it by decoding.

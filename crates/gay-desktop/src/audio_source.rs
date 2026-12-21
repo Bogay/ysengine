@@ -1,47 +1,80 @@
 //! Sound sources for the desktop mixer (crates/gay-desktop/src/audio.rs):
-//! decoded files made safe to mix, and starting part-way through one.
+//! sounds decoded whole, and starting part-way through one.
 
+use crate::load_media::Pcm;
 use rodio::source::Source;
 use rodio::{ChannelCount, Sample, SampleRate};
+use std::sync::Arc;
 use std::time::Duration;
 
-/// A decoded file. rodio's Vorbis decoder says its first span is 0
-/// samples long, which the converters and the mixer take for its end,
-/// so an Ogg file played nothing: a span of 0 reads as one of unknown
-/// length, the rest of the file.
-pub struct Spans<S>(pub S);
+/// A sound file kept after its first play.
+#[derive(Clone)]
+pub enum Kept {
+    /// Decoded whole (a short one).
+    Whole(Pcm),
+    /// A long one's bytes, and its length where its format says it.
+    Long(Arc<[u8]>, Option<Duration>),
+}
 
-impl<S: Source> Iterator for Spans<S> {
+/// A sound decoded whole ([`Pcm`]), played from any point at once, once
+/// or round and round.
+pub struct PcmSource {
+    pcm: Pcm,
+    pos: usize,
+    looping: bool,
+}
+
+impl PcmSource {
+    /// `pcm` from `at` (round its length for one that loops; past its end,
+    /// nothing, for one that doesn't).
+    pub fn new(pcm: Pcm, looping: bool, at: Duration) -> PcmSource {
+        let ch = usize::from(pcm.channels.max(1));
+        let mut pos = (at.as_secs_f64() * f64::from(pcm.rate)) as usize * ch;
+        let len = pcm.samples.len() - pcm.samples.len() % ch;
+        if looping && len > 0 {
+            pos %= len;
+        }
+        PcmSource { pcm, pos: pos.min(len), looping }
+    }
+}
+
+impl Iterator for PcmSource {
     type Item = Sample;
     fn next(&mut self) -> Option<Sample> {
-        self.0.next()
-    }
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        self.0.size_hint()
+        if self.pos >= self.pcm.samples.len() {
+            if !self.looping || self.pcm.samples.is_empty() {
+                return None;
+            }
+            self.pos = 0;
+        }
+        self.pos += 1;
+        Some(self.pcm.samples[self.pos - 1])
     }
 }
 
-impl<S: Source> Source for Spans<S> {
+impl Source for PcmSource {
     fn current_span_len(&self) -> Option<usize> {
-        self.0.current_span_len().filter(|n| *n > 0)
+        None
     }
     fn channels(&self) -> ChannelCount {
-        self.0.channels()
+        ChannelCount::new(self.pcm.channels).unwrap_or(ChannelCount::new(1).expect("not 0"))
     }
     fn sample_rate(&self) -> SampleRate {
-        self.0.sample_rate()
+        SampleRate::new(self.pcm.rate).unwrap_or(SampleRate::new(44_100).expect("not 0"))
     }
     fn total_duration(&self) -> Option<Duration> {
-        self.0.total_duration()
+        let frames = self.pcm.samples.len() / usize::from(self.pcm.channels.max(1));
+        (!self.looping).then(|| Duration::from_secs_f64(frames as f64 / f64::from(self.pcm.rate.max(1))))
     }
     fn try_seek(&mut self, pos: Duration) -> Result<(), rodio::source::SeekError> {
-        self.0.try_seek(pos)
+        *self = PcmSource::new(self.pcm.clone(), self.looping, pos);
+        Ok(())
     }
 }
 
-/// `src` from `at` on, read past sample by sample (where it can't seek). A
-/// loop's `at` goes round its length first ([`round`]), so the skip is never
-/// longer than one time through.
+/// `src` from `at` on, read past sample by sample: a made sound, which is in
+/// memory. A loop's `at` goes round its length first ([`round`]), so the
+/// skip is never longer than one time through.
 pub fn skip(src: impl Source + Send + 'static, at: Duration) -> Box<dyn Source + Send> {
     if at.is_zero() { Box::new(src) } else { Box::new(src.skip_duration(at)) }
 }
