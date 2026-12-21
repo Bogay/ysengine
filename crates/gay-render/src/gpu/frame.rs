@@ -363,6 +363,7 @@ impl Gpu {
 
     /// An `image-drop` effect: forget an image fetched over http.
     pub fn drop_image(&mut self, name: &str) {
+        self.drop_live(name);
         if self.net_images.remove(name).is_some()
             && let Some(Some(id)) = self.by_name.remove(name)
         {

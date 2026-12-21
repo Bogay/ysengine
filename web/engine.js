@@ -13,6 +13,7 @@ import { Http, isHttpEffect } from './http.js';
 import { GamePacks } from './game-packs.js';
 import { Passkey, SecretVault } from './secrets.js';
 import { Notifier, checkNotify } from './notify.js';
+import { gameVideoEffect, gameVideoTick } from './video.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
 import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
@@ -312,7 +313,7 @@ export function isLocaleEffect(fx) {
  *  rules (which sounds are voices) are the engine module's (`engine`, loaded
  *  with the game; crates/gay-formats/src/audio_rules.rs). */
 export function fxClass(fx, engine = rules) {
-  if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx)) return 'state';
+  if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx) || 'video' in fx) return 'state';
   if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || 'update-again' in fx || 'wake-in' in fx || 'secret' in fx || typeof fx.notify === 'string' || ('pick' in fx && !('sound' in fx))) return 'offline';
   if ('rumble' in fx || 'log' in fx) return 'one-shot';
   if ('mesh-make' in fx || 'mesh-free' in fx) return 'commit';
@@ -1234,6 +1235,7 @@ export class Game {
     this.http.reset();
     this.sourceSet?.reset();
     this.notifier?.reset();
+    this.videos?.reset();
     this.audio.stopVoices(); // a restart stops the game's voices
     this.particleEdits = {};
     await this.refreshParticles();
@@ -1332,6 +1334,7 @@ export class Game {
       // http requests go out now; an input after the answer came brings it.
       else if (isHttpEffect(fx)) this.httpEffect(fx);
       else if (isSourceEffect(fx)) this.sourceEffect(fx);
+      else if ('video' in fx) this.videoEffect(fx);
       else if (typeof fx.notify === 'string') this.notifyEffect(fx);
       else if ('secret' in fx) this.secretEffect(fx);
       else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
@@ -1385,6 +1388,10 @@ export class Game {
     this.sourceSet.setManifests(JSON.stringify((this.pluginManifests ?? []).map(({ name, text }) => ({ name: name.split('/')[1], text }))));
     this.sourceSet.take(JSON.stringify(fx), JSON.stringify(this.config ?? null));
   }
+
+  /** The `video` effect and the videos' tick: web/video.js. */
+  videoEffect(fx) { gameVideoEffect(this, fx); }
+  videoTick(input, dt) { gameVideoTick(this, input, dt); }
 
   /** The `notify` effect (web/notify.js; crates/gay-core/src/notify.rs on the desktop): the
    *  Notification API, `ask` answered in a later input's `notify`. Online
@@ -1468,7 +1475,7 @@ export class Game {
     if (typeof fx['image-drop'] === 'string') this.renderer?.dropImage(fx['image-drop']);
     if ('title' in fx) document.title = fx.title;
     if ('save' in fx || '_save' in fx) this.save(fx);
-    if ('quit' in fx) { this.running = false; this.log('quit'); }
+    if ('quit' in fx) { this.running = false; this.videos?.pause(); this.log('quit'); }
     if ('ask-close' in fx) this.askClose(fx['ask-close'] === true);
     if ('fullscreen' in fx) this.setFullscreen(fx.fullscreen);
     if ('lobby' in fx) this.lobbyEffect(fx);
@@ -2095,6 +2102,7 @@ export class Game {
     // Physics steps first, and update sees the result (see crates/gay-physics/src/lib.rs).
     const report = this.physics?.tick(dt);
     if (report) input.physics = JSON.parse(report);
+    this.videoTick(input, dt);
     await this.step('engine-tick', [input], 'update');
     if (!this.error) this.tick++;
     await this.watchMemory();
@@ -2147,6 +2155,7 @@ export class Game {
     await this.noteParticleEdit(input['scene-edit']);
     const report = this.physics?.tick(input.dt);
     if (report) input.physics = JSON.parse(report);
+    this.videoTick(input, input.dt);
     await this.step('engine-tick', [input], 'update');
     if (!this.error) this.tick++;
     await this.watchMemory();
@@ -2624,6 +2633,7 @@ export class Game {
         }
         const report = this.physics?.tick(dt);
         if (report) input.physics = JSON.parse(report);
+        this.videoTick(input, dt);
         // A game catching up after rejoining plays no sounds from the past.
         this.quiet = catching;
         try { await this.step('engine-tick', [input], 'update'); } finally { this.quiet = false; }
@@ -2808,6 +2818,7 @@ export class Game {
     const input = { dt, players: step.inputs, tick: this.tick, ...step.changes };
     const report = this.physics?.tick(dt);
     if (report) input.physics = JSON.parse(report);
+    this.videoTick(input, dt);
     const t0 = performance.now();
     const res = await this.ys.call('engine-advance', input);
     this.stats.lastMs = performance.now() - t0;
@@ -2825,6 +2836,7 @@ export class Game {
         case 'state':
           if (typeof fx.physics === 'string') this.physicsFx.push(fx);
           else if (isLocaleEffect(fx)) this.localeFx.push(fx);
+          else if ('video' in fx) this.videoEffect(fx);
           else this.effect(fx);
           break;
         case 'one-shot': if (first && !quiet) this.effect(fx); break;
@@ -2849,9 +2861,10 @@ export class Game {
     const res = await this.ys.call('engine-snap', id);
     if (res.error) { this.error = `rollback: ${res.error}`; return; }
     r.frames.get(id)?.physics?.free?.();
+    r.frames.get(id)?.videos?.free?.();
     r.frames.set(id, {
       tick: this.tick, physics: this.physics?.copy() ?? null, rateOverride: this.rateOverride,
-      tickRate: this.config['tick-rate'], localeChoice: this.localeChoice,
+      tickRate: this.config['tick-rate'], localeChoice: this.localeChoice, videos: this.videos?.snapshot() ?? null,
     });
   }
 
@@ -2865,6 +2878,8 @@ export class Game {
     this.physics?.free?.();
     this.physics = f.physics?.copy() ?? null;
     this.physicsFx = [];
+    if (f.videos) this.videos?.restore(f.videos);
+    else this.videos?.reset();
     this.rateOverride = f.rateOverride;
     this.config['tick-rate'] = f.tickRate;
     if (f.localeChoice !== this.localeChoice) {
@@ -2910,6 +2925,7 @@ export class Game {
     if (drop.length) {
       for (const id of drop) {
         r.frames.get(id).physics?.free?.();
+        r.frames.get(id).videos?.free?.();
         r.frames.delete(id);
       }
       const res = await this.ys.call('engine-drop-frames', drop);
@@ -2920,7 +2936,7 @@ export class Game {
   /** Forget every frame (the online game is over). */
   async rollbackForget() {
     const r = this.net.rollback;
-    for (const f of r.frames.values()) f.physics?.free?.();
+    for (const f of r.frames.values()) { f.physics?.free?.(); f.videos?.free?.(); }
     const ids = [...r.frames.keys()];
     r.frames.clear();
     if (ids.length) await this.ys.call('engine-drop-frames', ids);
@@ -3078,6 +3094,7 @@ export class Game {
         this.render();
       }
       if (rate === 0 || this.paused) acc = 0;
+      if (this.paused) this.videos?.pause();
       // Until the next tick is due (the time left of a frame, turn-based).
       const wait = rate > 0 && !this.paused
         ? Math.max(0, (1 / rate - acc) * 1000 - (performance.now() - now))
@@ -3300,6 +3317,7 @@ export class Game {
     if (this.headless || !this.renderer || this.gpuLost) return;
     this.hosts.dirty = false;
     this.syncParticles();
+    this.videos?.draw(this.renderer);
     this.renderGpu();
   }
 

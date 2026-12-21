@@ -140,6 +140,8 @@ impl Gpu {
     pub fn clear_assets(&mut self) {
         self.made_meshes.clear();
         self.net_images.clear();
+        self.live.clear();
+        self.live_versions.clear();
         self.reload_assets();
     }
 

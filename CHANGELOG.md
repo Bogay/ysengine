@@ -34,6 +34,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   debugger stopped at a breakpoint, as a hosted game was held. The editor's panel for it and the
   browser come next (docs/commands.md, "Remote debugging"; docs/prelude/host.md, "Games on another
   device").
+- **Videos in the browser (#908).** The `video` effect plays in the browser too, with the page's
+  own `<video>` element kept at the video's tick time and its frames copied straight into a GPU
+  texture, so `requires: [video]` works on the web and in `gay bundle --web` exports. There a
+  video's `length` and `size` arrive once the page has read the file. Rollback keeps the videos
+  in the browser as on the desktop, and the desktop now writes each new frame into one texture
+  instead of making a new one. See docs/video.md, "In the browser".
 - **Videos: the `video` effect and the video plugin (#908).** `{"video" "intro" "file"
   "videos/intro.webm"}` plays an AV1 video in WebM from `assets/` on the game's tick clock, so
   replays, `shot`, `movie` and rollback show the same frames; `"pause"`, `"seek"` and `"stop"`

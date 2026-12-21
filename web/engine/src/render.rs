@@ -283,6 +283,34 @@ impl Renderer {
         a.value.to_string()
     }
 
+    /// Copy the frame `video` shows now into the picture `name` (a video's
+    /// id, #908, web/video.js), drawn by that name like an image. False when
+    /// it has no frame yet or is larger than this GPU allows.
+    #[wasm_bindgen(js_name = videoFrame)]
+    pub fn video_frame(&mut self, name: &str, video: web_sys::HtmlVideoElement) -> bool {
+        let (w, h) = (video.video_width(), video.video_height());
+        let Some(texture) = self.gpu.live_texture(name, w, h) else { return false };
+        self.gpu.queue.copy_external_image_to_texture(
+            &wgpu::CopyExternalImageSourceInfo { source: wgpu::ExternalImageSource::HTMLVideoElement(video), origin: wgpu::Origin2d::ZERO, flip_y: false },
+            wgpu::CopyExternalImageDestInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+                color_space: wgpu::PredefinedColorSpace::Srgb,
+                premultiplied_alpha: false,
+            },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        true
+    }
+
+    /// Has the picture `name` a video frame now? (A reload of the assets forgets them.)
+    #[wasm_bindgen(js_name = hasLiveImage)]
+    pub fn has_live_image(&self, name: &str) -> bool {
+        self.gpu.has_live(name)
+    }
+
     /// An `image-drop` effect's name: forget that http image.
     #[wasm_bindgen(js_name = dropImage)]
     pub fn drop_image(&mut self, name: &str) {

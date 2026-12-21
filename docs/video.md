@@ -104,4 +104,26 @@ decoding would be several times slower. A game names the plugin in
 starts. In a build without a plugin that draws, the play state still runs,
 with no length and no picture.
 
-The browser doesn't play videos yet: it will use its own `<video>` element.
+## In the browser
+
+The browser plays videos with its own `<video>` element (web/video.js), so
+the page's wasm module carries no decoder: the `video` plugin there only
+answers `requires: [video]`. The play state is the same code as the
+desktop's, on the same tick clock, and each element is kept at its video's
+time (a playing one may drift a quarter of a second before it is moved).
+Its frames are copied straight into a texture on the GPU and drawn by the
+video's id. Every current browser plays AV1 in WebM.
+
+A few things differ from the desktop. The page reads the file itself, so
+`length` and `size` in `input.videos` stay nil until the element has read
+the file's header, a moment after the video starts (they come in at the
+start of the next tick), and a video can't end before then. In an online
+game each player's browser reads the file in its own time (the desktop at
+once), so `length`, `size`, `ended` and a looping video's `time` can
+change on different ticks for different players: let the game's own
+timer, not them, decide anything all players must agree on. The frame on screen is the element's, so it can be a frame off the
+desktop's for the same tick, and the element plays only while the tick
+clock moves (a turn-based game shows the frame at its time between
+updates). A hosted game's videos show in the browser; on the desktop a
+hosted game's videos play and end but draw no picture yet. Replays and
+movies are made on the desktop.

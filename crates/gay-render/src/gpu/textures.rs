@@ -285,7 +285,7 @@ impl Textures for Gpu {
         // So must the http images it drew (`add_image` replaces one).
         c.deps.iter().all(|(d, v)| match self.canvases.get(d) {
             Some(d) => d.seen && d.version == *v,
-            None => self.net_images.get(d).is_some_and(|i| i.1 == *v),
+            None => self.net_images.get(d).map(|i| i.1).or_else(|| self.live_versions.get(d).copied()) == Some(*v),
         })
     }
 
@@ -393,11 +393,15 @@ impl Textures for Gpu {
             }
             return Some(found);
         }
-        if let (Some((_, version)), Some((_, deps))) = (self.net_images.get(name), self.drawing_canvases.last_mut()) {
-            deps.push((name.to_string(), *version));
+        let version = self.net_images.get(name).map(|i| i.1).or_else(|| self.live_versions.get(name).copied());
+        if let (Some(version), Some((_, deps))) = (version, self.drawing_canvases.last_mut()) {
+            deps.push((name.to_string(), version));
         }
         if let Some(id) = self.by_name.get(name) {
             return id.map(|i| (i, self.textures[i as usize].w, self.textures[i as usize].h));
+        }
+        if let Some(found) = self.restore_live(name) {
+            return Some(found);
         }
         if let Some((img, _)) = self.net_images.get(name).cloned() {
             // http.rs keeps them to MAX_IMAGE_SIDE; a GPU allowing less refuses them here.

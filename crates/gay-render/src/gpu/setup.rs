@@ -297,6 +297,8 @@ impl Gpu {
             spare_slots: Vec::new(),
             net_images: HashMap::new(),
             image_version: 0,
+            live: HashMap::new(),
+            live_versions: HashMap::new(),
             drawing_canvases: Vec::new(),
             canvas_clear: None,
             transparent: false,

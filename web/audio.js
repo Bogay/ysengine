@@ -227,7 +227,8 @@ export class GameAudio {
             return null;
           }
         }
-        this.log(c.missing);
+        // A video's sound file (the voice video:ID) is optional: none is no mistake.
+        if (!String(c.id ?? '').startsWith('video:')) this.log(c.missing);
         return null;
       })();
       this.buffers.set(c.name, p);

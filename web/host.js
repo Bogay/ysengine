@@ -383,7 +383,8 @@ class HostedGame {
     g.ys.stop('hosted game closed');
     g.audio?.close();
     g.physics?.free?.();
-    for (const k of this.kept.values()) k.physics?.free?.();
+    g.videos?.close(this.hosts.parent.renderer, scopePrefix(this.id));
+    for (const k of this.kept.values()) { k.physics?.free?.(); k.videos?.free?.(); }
     this.kept.clear();
   }
 }
@@ -570,7 +571,8 @@ export class Hosts {
         if (r.error) this.parent.log(`[host] keep: ${r.error}`);
         else {
           old?.physics?.free?.();
-          h.kept.set(name, { id: kid, tick: g.tick, physics: g.physics?.copy() ?? null });
+          old?.videos?.free?.();
+          h.kept.set(name, { id: kid, tick: g.tick, physics: g.physics?.copy() ?? null, videos: g.videos?.snapshot() ?? null });
         }
         break;
       }
@@ -582,6 +584,8 @@ export class Hosts {
         g.picks = [];
         g.physics?.free?.();
         g.physics = k.physics ? k.physics.copy() : null;
+        if (k.videos) g.videos?.restore(k.videos);
+        else g.videos?.reset();
         h.held = null;
         await g.step('engine-recall', [k.id], 'view');
         break;
@@ -672,9 +676,11 @@ export class Hosts {
     if (this.wait) await Promise.all(waits);
   }
 
-  /** Give the wgpu renderer the views that changed. */
+  /** Give the wgpu renderer the views that changed, and the hosted games'
+   *  video frames (web/video.js, under each game's scope). */
   syncRenderer(renderer) {
     for (const [id, h] of this.games) {
+      h.game?.videos?.draw(renderer, scopePrefix(id));
       if (this.sent.get(id) === h.version) continue;
       renderer.setHosted(id, JSON.stringify(h.hostedView()));
       this.sent.set(id, h.version);

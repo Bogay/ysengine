@@ -10,8 +10,10 @@
 //! time behind it or far ahead of it.
 //!
 //! Off by default: build with `--features video`. The browser plays videos
-//! with its own `<video>` element instead.
+//! with its own `<video>` element instead (web/video.js): there the plugin
+//! only answers `requires: [video]`.
 
+#[cfg(not(target_arch = "wasm32"))]
 mod player;
 
 use gay_plugin::NativePlugin;
@@ -44,7 +46,14 @@ impl NativePlugin for Video {
         Some(include_str!("../NOTICE"))
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn pictures(&self) -> Option<Box<dyn PictureBackend>> {
         Some(Box::new(player::Player::default()))
+    }
+
+    /// In the browser the page draws the frames (web/video.js), not the plugin.
+    #[cfg(target_arch = "wasm32")]
+    fn pictures(&self) -> Option<Box<dyn PictureBackend>> {
+        None
     }
 }

@@ -54,9 +54,9 @@ pub(crate) fn video_pictures(game: &mut Game, gpu: Option<&mut gpu::Gpu>, exact:
         g.drop_image(&id);
     }
     for (id, p) in game.video_pictures(exact) {
-        match image::RgbaImage::from_raw(p.width, p.height, p.rgba) {
-            Some(img) => g.add_image(&id, img),
-            None => eprintln!("[video] {id}: a picture of the wrong size"),
+        let (w, h) = (p.width, p.height);
+        if !g.write_live(&id, w, h, p.rgba) {
+            eprintln!("[video] {id}: a {w}x{h} picture this GPU can't hold, or the wrong number of bytes for it");
         }
     }
 }
