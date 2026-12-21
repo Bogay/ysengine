@@ -912,6 +912,10 @@ fn search_dirs() -> Vec<PathBuf> {
     if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
         dirs.extend(d.ancestors().take(4).map(Path::to_path_buf));
     }
+    // A test binary can sit deeper than 4 folders under the checkout (cargo 1.100's
+    // target/release/build/gay-engine/<hash>/out/), so tests look in the checkout too.
+    #[cfg(test)]
+    dirs.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")));
     dirs
 }
 
