@@ -1,0 +1,12 @@
+# A blog post (main.ys, posts): its Markdown as HTML under its title and date.
+extends layout:
+- block title: '{{post.title}} · GAY Engine'
+- block description: '{{post.summary}}'
+- block body:
+  - main.wide.blog:
+    - p.back:
+      - a(href=/blog/): ← Blog
+    - h1: '{{post.title}}'
+    - time(datetime="{{post.date}}"): '{{post.date}}'
+    - article.md:
+      - raw: '{{{post.html}}}'

@@ -28,6 +28,9 @@ routes =::
 - [GET, /shaders/,       shaders-page]
 - [GET, /shaders/:name,  shader-page]
 - [GET, /servers/,       servers-page]
+- [GET, /blog/,          blog-index]
+- [GET, /blog/feed.xml,  blog-feed]
+- [GET, /blog/:name,     blog-post]
 
 # The views, parsed once: content/views/layout.yaml is "layout". A .yaml
 # view is an html-package tree (docs/plugins/html.md), a .html one template
@@ -48,6 +51,7 @@ TABS =::
 - [[games, apps, servers], /examples/, Examples]
 - [[shaders], /shaders/, Shaders]
 - [[repl], /repl/, REPL]
+- [[blog], /blog/, Blog]
 - [[github], 'https://github.com/Bogay/ysengine', GitHub]
 
 # The Examples pages' own bar under the top one: [id href text].
@@ -364,6 +368,61 @@ servers =:
 defn servers-page(req):
   html: view('servers' hash-map('here' 'servers' 'servers' servers))
 
+# --- The blog ---------------------------------------------------------------
+
+# content/blog/<slug>.md is the post at /blog/<slug>. Its front matter has
+# `title`, `date` ("YYYY-MM-DD", quoted) and `summary`; /blog/ lists the
+# posts newest first, and /blog/feed.xml is the same list as RSS.
+
+# The site's public address, for the feed's links (a feed reader needs
+# whole addresses).
+SITE =: 'https://gay-engine-website.bogay.workers.dev'
+
+defn post-of(path):
+  slug =: clojure::string/replace(subs(path 13) /\.md$/ '')
+  page =: md-page(content-file(path))
+  meta =: if(page.meta yaml/load(page.meta) {})
+  =>: hash-map('slug' slug 'url' str('/blog/' slug) 'title' or(get(meta 'title') page.title slug)
+               'date' str(get(meta 'date')) 'summary' or(get(meta 'summary') page.summary)
+               'html' page.html)
+
+posts =:
+  vec:
+    reverse:
+      sort-by \(get(_ 'date')):
+        map post-of:
+          filter \(clojure::string/ends-with?(_ '.md')): content-paths('content/blog/')
+
+defn blog-index(req):
+  html: view('blog' hash-map('here' 'blog' 'posts' posts))
+
+defn blog-post(req):
+  post =: first(filter(\(get(_ 'slug') == req.params.name) posts))
+  if post:
+    html: view('post' hash-map('here' 'blog' 'post' post))
+    =>: not-found(req)
+
+defn xml-escape(s):
+  t =: clojure::string/replace(str(s) '&' '&amp;')
+  =>: clojure::string/replace(clojure::string/replace(t '<' '&lt;') '>' '&gt;')
+
+MONTHS =:: [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec]
+
+# "2026-12-21" as RSS wants it: "21 Dec 2026 00:00:00 GMT".
+defn rss-date(date):
+  part =: clojure::string/split(date /-/)
+  =>: str(part.2 ' ' nth(MONTHS (parse-long(part.1) - 1)) ' ' part.0 ' 00:00:00 GMT')
+
+defn blog-feed(req):
+  items =:
+    for [p posts]:
+      link =: str(SITE p.url)
+      =>: str('<item><title>' xml-escape(p.title) '</title><link>' link '</link><guid>' link '</guid><pubDate>' rss-date(p.date) '</pubDate><description>' xml-escape(p.summary) '</description></item>')
+  head =: "<?xml version='1.0' encoding='UTF-8'?>\n<rss version='2.0'><channel><title>GAY Engine</title>"
+  about =: "<description>News and releases of GAY Engine.</description>"
+  body =: str(head '<link>' SITE '/blog/</link>' about clojure::string/join('' items) "</channel></rss>\n")
+  text: 200 body hash-map('content-type' 'application/rss+xml; charset=utf-8')
+
 # --- The search index --------------------------------------------------------
 
 # /docs/search.json: what public/search.js searches (public/search.ys). One
@@ -416,7 +475,7 @@ defn search-json(req): json(search-entries)
 # --- Handlers -------------------------------------------------------------
 
 defn home(req):
-  html: view('home' hash-map('groups' nav(nil) 'here' 'home'))
+  html: view('home' hash-map('groups' nav(nil) 'here' 'home' 'latest' first(posts)))
 
 defn docs-index(req):
   html: view('docs' hash-map('groups' nav(nil) 'here' 'docs'))
@@ -435,8 +494,10 @@ defn not-found(req):
 # /404.html is the page static hosts send for a path they don't have.
 defn export-paths():
   concat:
-    vector('/' '/docs/' '/docs/search.json' '/404.html' '/examples/' '/apps/' '/shaders/' '/servers/')
+    vector('/' '/docs/' '/docs/search.json' '/404.html' '/examples/' '/apps/' '/shaders/' '/servers/'
+           '/blog/' '/blog/feed.xml')
     map(\(_.url) vals(pages))
+    map(\(_.url) posts)
     gallery-pages('examples')
     gallery-pages('apps')
     gallery-pages('shaders')
