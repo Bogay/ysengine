@@ -161,7 +161,8 @@ mod video {
     use rav1d::include::dav1d::dav1d::{Dav1dContext, Dav1dSettings};
     use rav1d::include::dav1d::headers::{self as hdr, Dav1dSequenceHeader};
     use rav1d::include::dav1d::picture::Dav1dPicture;
-    use rav1d::src::lib as dav1d;
+    // The C-style entry points (dav1d_open, dav1d_send_data...), at the crate root since rav1d 1.1.1.
+    use ::rav1d as dav1d;
     use std::mem::MaybeUninit;
     use std::ptr::NonNull;
 
