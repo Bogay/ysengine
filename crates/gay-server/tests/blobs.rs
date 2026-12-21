@@ -190,6 +190,37 @@ fn keep_and_send_files() {
 }
 
 #[test]
+fn cors_lets_a_page_on_another_origin_read_ranges() {
+    use gay_server_core::blobs::{reply_head, Meta};
+    // The test runner: the reply of an app with the `cors` middleware (a preflight and a blob).
+    let dir = std::env::temp_dir().join(format!("gay-server-blobs-cors-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("test")).unwrap();
+    std::fs::write(dir.join("main.ys"), "!ys-0\nroutes =::\n- [GET, /files/*, get-file]\n- [PUT, /files/*, put-file, {upload: true}]\nmiddleware =:: [cors]\ndefn key(req): get(req.params \"*\")\ndefn get-file(req): blob-reply(key(req))\ndefn put-file(req): ask(blob-put(key(req) req.upload.handle) json)\n").unwrap();
+    std::fs::write(
+        dir.join("test/cors.yaml"),
+        "- name: put\n  request: {method: PUT, path: /files/x.bin, upload: {base64: AAEC}}\n  reply: {status: 200}\n\
+         - name: a preflight allows Range\n  request: {method: OPTIONS, path: /files/x.bin}\n  reply: {status: 204, headers: {access-control-allow-headers: 'content-type, authorization, range', access-control-allow-origin: '*'}}\n\
+         - name: a blob reply exposes what a part is read by\n  request: {path: /files/x.bin}\n  reply: {status: 200, blob: x.bin, headers: {access-control-expose-headers: 'content-range, content-length, accept-ranges, etag', access-control-allow-origin: '*'}}\n",
+    )
+    .unwrap();
+    let out = gay_server::testrun::run(&dir, None, true).unwrap();
+    assert_eq!((out.passed, out.failed.len()), (3, 0), "{:?}", out.failed);
+    // The server's own head for a ranged blob keeps the app's CORS headers beside Content-Range.
+    let own = vec![
+        ("access-control-allow-origin".to_string(), "*".to_string()),
+        ("access-control-expose-headers".to_string(), "content-range, content-length, accept-ranges, etag".to_string()),
+    ];
+    let meta = Meta { size: 10, content_type: "application/zip".into(), sha256: "ab".into() };
+    let head = reply_head(&meta, &[("range".into(), "bytes=-4".into())], 200, &own);
+    assert_eq!(head.status, 206);
+    for (k, v) in &own {
+        assert_eq!(header(&head.headers, k), Some(v.as_str()), "{k}");
+    }
+    assert_eq!(header(&head.headers, "content-range"), Some("bytes 6-9/10"));
+}
+
+#[test]
 fn keys() {
     use gay_server::isolate::Reply;
     use gay_server_core::blobs::check_key;

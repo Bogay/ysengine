@@ -405,10 +405,13 @@ defn htmx-refresh(): reply(200 hash-map("hx-refresh" "true"))
 
 # ---- middleware: functions from a handler to a handler
 
+# range (a page may ask for part of a blob-reply) is allowed, and the headers a
+# page reads a part by (content-range, and the size and tag of a whole file) are exposed.
 CORS-HEADERS =::
   access-control-allow-origin: '*'
   access-control-allow-methods: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS
-  access-control-allow-headers: content-type, authorization
+  access-control-allow-headers: content-type, authorization, range
+  access-control-expose-headers: content-range, content-length, accept-ranges, etag
   access-control-max-age: '86400'
 
 # Middleware that answers CORS preflights and adds `headers` to every reply.

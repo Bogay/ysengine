@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { HandleFolder } from './fs.js';
 import { GamePacks, KeptGame } from './game-packs.js';
-import { PackStore, keptName, treeHash } from './pack-store.js';
+import { MAX_STORED, PackStore, keptName, treeHash } from './pack-store.js';
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -31,16 +31,18 @@ class FakeFile {
   }
 }
 class FakeDir {
-  constructor(moves = true, fail = null) {
+  constructor(moves = true, fail = null, moveFails = false) {
     this.kind = 'directory';
     this.kids = new Map();
     this.moves = moves;
     this.fail = fail;
-    if (moves) this.move = async (to, name) => { for (const [n, k] of to.kids) if (k === this) to.kids.delete(n); to.kids.set(name, this); };
+    this.moveFails = moveFails;
+    if (moves) this.move = moveFails ? async () => { throw new Error('moving a folder is not supported'); }
+      : async (to, name) => { for (const [n, k] of to.kids) if (k === this) to.kids.delete(n); to.kids.set(name, this); };
   }
   async getDirectoryHandle(n, { create } = {}) {
     let k = this.kids.get(n);
-    if (!k && create) this.kids.set(n, (k = new FakeDir(this.moves, this.fail)));
+    if (!k && create) this.kids.set(n, (k = new FakeDir(this.moves, this.fail, this.moveFails)));
     if (!k || k.kind !== 'directory') throw missing(n);
     return k;
   }
@@ -186,6 +188,156 @@ for (const moves of [true, false]) {
   check('memory only: another page has nothing', await new GamePacks(null, null).keptAnswer({ name: 'farm', hash }), null);
   await p.forget(hash);
   check('memory only: forgotten', p.has(hash), false);
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+/** A game as much as GamePacks needs of one. */
+const fakeGame = () => ({ http: {}, runtimePacks: new Map(), assetUrl: () => null, log: () => {}, assetsChanged: () => {}, headless: false });
+const stored = async (root) => (await new PackStore(new HandleFolder(root), () => {}).get(hash))?.answer.hash ?? null;
+
+// A move the browser refuses: written in place, the marker last; later copies too.
+{
+  const root = new FakeDir(true, null, true);
+  const store = open(root);
+  check('move refused: kept', await store.put(hash, files, answer), true);
+  check('move refused: in place, no tmp', [...root.kids.keys()], [await keptName(hash)]);
+  check('move refused: whole', await stored(root), hash);
+  check('move refused: kept again', await store.put(hash, files, answer), true);
+  check('move refused: still one folder', root.kids.size, 1);
+  // A write that fails is not a refused move: it is not remembered as one.
+  const quota = new PackStore(new HandleFolder(new FakeDir(true, () => true)), () => {});
+  check('quota is not a refused move', [await quota.put(hash, files, answer), quota.inPlace], [false, false]);
+}
+
+// The package is answered once it is in memory; the storage follows, in the background.
+{
+  warnings.length = 0;
+  const root = new FakeDir();
+  const p = load(root);
+  const r = p.keep('farm', [...files], answer);
+  check('keep answers at once', [r, p.has(hash), root.kids.size], [undefined, true, 0]);
+  await p.idle();
+  check('and is stored after', await stored(root), hash);
+  // A store that fails never reaches the game: no throw, one warning.
+  const bad = load(new FakeDir(true, () => true));
+  bad.keep('farm', [...files], answer);
+  await bad.idle();
+  check('a failing store is a warning', [bad.has(hash), warnings.length], [true, 1]);
+}
+
+// Forgetting while the storage is busy with the same package.
+{
+  const root = new FakeDir();
+  const p = load(root);
+  const store = await p.stored;
+  // (c) A write under way, then the forget: nothing is left behind.
+  const write = store.write.bind(store);
+  store.write = async (...a) => { await tick(); await tick(); return write(...a); };
+  p.keep('farm', [...files], answer);
+  await tick();
+  await p.forget(hash);
+  await p.idle();
+  check('forget after a write under way', [p.has(hash), root.kids.size], [false, 0]);
+  // ... and one forgotten before its write began is never written.
+  p.keep('farm', [...files], answer);
+  const f = p.forget(hash);
+  await f;
+  await p.idle();
+  check('forget before the write', [p.has(hash), root.kids.size], [false, 0]);
+}
+{
+  // (a) A read from storage under way when the forget comes does not bring the package back.
+  const root = new FakeDir();
+  await keep(load(root));
+  const game = fakeGame();
+  const p = new GamePacks(game, open(root));
+  const store = await p.stored;
+  const read = store.read.bind(store);
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  store.read = async (h) => { await gate; return read(h); };
+  const asked = p.keptAnswer({ name: 'farm', hash });
+  await tick();
+  const forgotten = p.forget(hash);
+  release();
+  check('forget during a read: not answered', await asked, null);
+  await forgotten;
+  check('forget during a read: not in memory, not mounted, not stored', [p.has(hash), game.runtimePacks.size, root.kids.size], [false, 0, 0]);
+  // (b) A pinned request right after a forget is not answered from the copy being deleted.
+  await keep(load(root));
+  const q = new GamePacks(fakeGame(), open(root));
+  const gone = q.forget(hash);
+  check('pinned right after a forget', await q.keptAnswer({ name: 'farm', hash }), null);
+  await gone;
+  check('and nothing is left', root.kids.size, 0);
+}
+
+// Another game on the page's storage that has it keeps it, as on the desktop.
+{
+  const root = new FakeDir();
+  const shared = open(root);
+  const a = new GamePacks(fakeGame(), shared);
+  const b = new GamePacks(fakeGame(), shared);
+  a.keep('farm', [...files], answer);
+  b.keep('farm', [...files], answer);
+  await a.idle();
+  await b.idle();
+  await a.forget(hash);
+  check('forget: another game still has it', [a.has(hash), b.has(hash), root.kids.size], [false, true, 1]);
+  check('and it answers', (await b.keptAnswer({ name: 'farm', hash }))?.kept, true);
+  await b.forget(hash);
+  check('the last one forgets it', [b.has(hash), root.kids.size], [false, 0]);
+}
+
+// A request a restart dropped mounts nothing.
+{
+  const game = fakeGame();
+  const p = new GamePacks(game, null);
+  p.set(hash, new KeptGame(files, answer));
+  check('dropped by a restart: not answered', await p.keptAnswer({ name: 'farm', hash }, () => false), null);
+  check('dropped by a restart: not mounted', game.runtimePacks.size, 0);
+  check('still wanted: answered and mounted', [(await p.keptAnswer({ name: 'farm', hash }, () => true))?.kept, game.runtimePacks.get('farm')?.hash], [true, hash]);
+}
+
+// One warning for each kind of failure, not one per page.
+{
+  warnings.length = 0;
+  const failing = (fail) => new PackStore(new HandleFolder(new FakeDir(true, fail)), (t) => warnings.push(t));
+  const s = failing(() => true);
+  await s.put(hash, files, answer);
+  await s.put(hash, files, answer);
+  check('quota twice: one warning', warnings.length, 1);
+  await s.put(hash, new Map([['../x', Uint8Array.of(1)]]), answer);
+  check('another kind of failure: a second warning', warnings.length, 2);
+}
+
+// A package above the size a stored copy may have stays in memory only.
+{
+  warnings.length = 0;
+  const root = new FakeDir();
+  const s = open(root);
+  const big = new Map([['assets/big.bin', new Uint8Array(MAX_STORED + 1)]]);
+  check('too big: not stored', [await s.put('sha256-big', big, { ok: true, hash: 'sha256-big' }), root.kids.size, warnings.length], [false, 0, 1]);
+}
+
+// Storage is opened on the first request that needs it, not with the game.
+{
+  let opened = 0;
+  Object.defineProperty(globalThis.navigator, 'storage', { configurable: true, value: { getDirectory: async () => { opened++; return new FakeDir(); }, persist: async () => true } });
+  globalThis.FileSystemFileHandle = function FileSystemFileHandle() {};
+  globalThis.FileSystemFileHandle.prototype.createWritable = () => {};
+  const p = new GamePacks(fakeGame());
+  const q = new GamePacks(fakeGame());
+  await tick();
+  check('a game that loads no package does not open storage', opened, 0);
+  p.set(hash, new KeptGame(files, answer));
+  check('a memory hit does not either', (await p.keptAnswer({ name: 'farm', hash }))?.kept, true);
+  check('nor a plain request', [opened, await p.keptAnswer({ name: 'x' })], [0, null]);
+  await q.keptAnswer({ name: 'farm', hash });
+  check('a pinned request opens it', opened, 1);
+  await p.forget(hash);
+  check('and a forget (once for the page)', opened, 1);
+  delete globalThis.navigator.storage;
 }
 
 if (failed) {

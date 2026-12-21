@@ -16,6 +16,7 @@
 //     (https://example.org/.well-known/did.json, answered by Playwright);
 //   - asked for again by its hash, it comes from memory with "kept" true;
 //   - pack-forget keeps a package a hosted game runs from;
+//   - a game that loads no package doesn't open the page's storage;
 //   - the package is also kept in the page's storage (OPFS gay-engine/packs/),
 //     and another page load (a fresh GamePacks over the same OPFS) answers a
 //     request for its hash from there, checks it again (a changed stored file
@@ -126,6 +127,20 @@ const check = (what, got, want) => {
 const browser = await chromium.launch();
 try {
   for (let i = 0; i < 100; i++) { try { if ((await fetch(base)).ok) break; } catch {} await new Promise((r) => setTimeout(r, 100)); }
+  // A game that loads no package never opens the page's storage (no folder, no persist prompt).
+  {
+    const ctx = await browser.newContext();
+    const q = await ctx.newPage();
+    await q.goto(`${base}play.html#pong`);
+    await q.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
+    const made = await q.evaluate(async () => {
+      const top = await navigator.storage.getDirectory();
+      for await (const [n] of top.entries()) if (n === 'gay-engine') return true;
+      return false;
+    });
+    check('a game without packages leaves the storage alone', made, false);
+    await ctx.close();
+  }
   // One context, so a second page (a later visit) sees the same storage.
   const p = await (await browser.newContext()).newPage();
   const logs = [];
@@ -171,6 +186,8 @@ try {
       return { done: !!await d.getFileHandle('main.ys').catch(() => null) && !!await (await d.getDirectoryHandle('.gay')).getFileHandle('done').catch(() => null) };
     } catch { return null; }
   }, h);
+  // The answer came once the package was in memory; storing it follows in the background.
+  await p.evaluate(() => window.game.keptGames.idle());
   check('both packages are in storage', [await stored(p, w.hash), await stored(p, s.answers.sworld.hash)], [{ done: true }, { done: true }]);
   const later = await p.context().newPage();
   const visit = async () => {

@@ -33,6 +33,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   measuring use one shaping function, and `text-wrap` shapes each line once, so a line wrapped at
   its own `text-width` still fits, on the desktop, in the browser and in `gay test`. Rich text keeps
   ligatures off, since it places each character.
+- **The browser keeps downloaded game packages across visits (#915).** A game package a launcher
+  loads with `"as" "pack" "game" true` is now kept in the page's private storage (OPFS), as the
+  desktop keeps its copies, so a request with its `"hash"` is answered from there with `"kept"
+  true` after a reload, once its files match the hash again. `pack-forget` removes the stored
+  copy. Where the browser has no such storage or won't let the page write to it (Safari before 26,
+  a private window, a full disk), packages stay in memory as before, with one console warning.
 
 ## 0.6.0 (2026-12-21)
 

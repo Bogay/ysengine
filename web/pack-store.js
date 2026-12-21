@@ -24,6 +24,14 @@ export async function keptName(hash) {
   return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(hash)));
 }
 
+/** The most bytes of files a package may have to be stored (the browser's
+ *  download limit, crates/gay-http/src/download.rs Limits::BROWSER). A copy is
+ *  read back whole and hashed again each time it is asked for, and treeHash
+ *  copies every file into one buffer (crypto.subtle can't hash in pieces), so
+ *  a stored copy costs up to twice its size in memory while it is checked. A
+ *  larger package stays in memory only, where it is checked once. */
+export const MAX_STORED = 64 << 20;
+
 /** The hash of a package's files `[[path, bytes] ..]` (crates/gay-formats/src/package.rs
  *  tree_hash): each file in path order as its path, a 0 byte, its length
  *  (8 bytes, little-endian) and its bytes. */
@@ -58,8 +66,21 @@ export class PackStore {
   constructor(folder, warn = (t) => console.warn(t)) {
     this.folder = folder;
     this.warn = warn;
-    this.warned = false;
+    this.warned = new Set();
     this.n = 0;
+    // What is being done to each hash's folder: one thing at a time.
+    this.tails = new Map();
+    // Set once the browser's folder move fails: copies are written in place.
+    this.inPlace = false;
+  }
+
+  /** Run `fn` after what was asked of this hash before it, whoever asked. */
+  lock(hash, fn) {
+    const run = (this.tails.get(hash) ?? Promise.resolve()).then(fn);
+    const tail = run.catch(() => {});
+    this.tails.set(hash, tail);
+    tail.then(() => { if (this.tails.get(hash) === tail) this.tails.delete(hash); });
+    return run;
   }
 
   /** The page's store, or null (with one warning) where the browser has no
@@ -76,9 +97,12 @@ export class PackStore {
     }
   }
 
+  /** Say once per kind of failure (what failed, and the error's name) that a
+   *  package stays in memory. */
   fail(what, e) {
-    if (this.warned) return;
-    this.warned = true;
+    const kind = `${what}/${e?.name ?? 'Error'}`;
+    if (this.warned.has(kind)) return;
+    this.warned.add(kind);
     this.warn(`game packages: ${what}: ${e?.message ?? e}; this one stays in memory`);
   }
 
@@ -95,33 +119,57 @@ export class PackStore {
 
   /** Keep a package: its `files` (path -> bytes), `answer` (as the download
    *  gave it, with its signature verdict). True when it is kept. */
-  async put(hash, files, answer) {
+  put(hash, files, answer) {
+    return this.lock(hash, () => this.write(hash, files, answer));
+  }
+
+  async write(hash, files, answer) {
     const tmp = `tmp-${Date.now()}-${this.n++}`;
-    let where = tmp;
     try {
       const name = await keptName(hash);
-      for (const p of files.keys()) if (!safe(p)) throw new Error(`the path ${JSON.stringify(p)} is not one a package may have`);
-      // Moved into place if the browser can; else written in place.
-      const root = await this.folder.dir([tmp], true);
-      const moves = typeof root.move === 'function';
-      if (!moves) {
-        await this.folder.remove([tmp], true);
-        where = name;
-        await this.folder.remove([name], true).catch(() => {});
+      let total = 0;
+      for (const [p, b] of files) {
+        if (!safe(p)) throw new Error(`the path ${JSON.stringify(p)} is not one a package may have`);
+        total += b.length;
       }
+      if (total > MAX_STORED) throw new Error(`${total >> 20} MiB is more than the ${MAX_STORED >> 20} MiB a stored copy may have`);
       const { signature, ...rest } = answer;
-      const json = (v) => JSON.stringify(v);
-      for (const [p, bytes] of files) await this.folder.write([where, ...parts(p)], bytes);
-      await this.folder.write([where, META, 'answer.json'], json(rest));
-      await this.folder.write([where, META, 'verdict.json'], json(signature ?? null));
-      await this.folder.write([where, ...DONE], '1');
-      if (moves) {
-        await this.folder.remove([name], true).catch(() => {});
-        await this.folder.rename([tmp], [name]);
+      const fill = async (where) => {
+        for (const [p, bytes] of files) await this.folder.write([where, ...parts(p)], bytes);
+        await this.folder.write([where, META, 'answer.json'], JSON.stringify(rest));
+        await this.folder.write([where, META, 'verdict.json'], JSON.stringify(signature ?? null));
+        // Last: a folder without it is not used.
+        await this.folder.write([where, ...DONE], '1');
+      };
+      // Moved into place if the browser can; else (or when the move is refused) written in place.
+      if (!this.inPlace) {
+        const root = await this.folder.dir([tmp], true);
+        let filled = false;
+        if (typeof root.move === 'function') {
+          try {
+            await fill(tmp);
+            filled = true;
+            await this.folder.remove([name], true).catch(() => {});
+            await this.folder.rename([tmp], [name]);
+            return true;
+          } catch (e) {
+            // A failed write is a failure; a refused move is not.
+            if (!filled) throw e;
+          }
+        }
+        this.inPlace = true;
+        await this.folder.remove([tmp], true).catch(() => {});
       }
-      return true;
+      try {
+        await this.folder.remove([name], true).catch(() => {});
+        await fill(name);
+        return true;
+      } catch (e) {
+        await this.folder.remove([name], true).catch(() => {});
+        throw e;
+      }
     } catch (e) {
-      await this.folder.remove([where], true).catch(() => {});
+      await this.folder.remove([tmp], true).catch(() => {});
       this.fail('keeping one failed', e);
       return false;
     }
@@ -130,7 +178,11 @@ export class PackStore {
   /** The package with this hash kept here, `{files, answer}`, once its files
    *  are checked against the hash again (as runtime_packs.rs kept_answer);
    *  null when none is kept, or the copy is damaged. */
-  async get(hash) {
+  get(hash) {
+    return this.lock(hash, () => this.read(hash));
+  }
+
+  async read(hash) {
     try {
       const name = await keptName(hash);
       if (!(await this.folder.exists([name, ...DONE]))) return null;
@@ -156,11 +208,13 @@ export class PackStore {
   }
 
   /** Remove the copy with this hash. True when there was one. */
-  async remove(hash) {
-    const name = await keptName(hash);
-    if (!(await this.folder.exists([name]))) return false;
-    await this.folder.remove([name], true);
-    return true;
+  remove(hash) {
+    return this.lock(hash, async () => {
+      const name = await keptName(hash);
+      if (!(await this.folder.exists([name]))) return false;
+      await this.folder.remove([name], true);
+      return true;
+    });
   }
 }
 

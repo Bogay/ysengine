@@ -146,7 +146,7 @@ export class Http {
     this.image = image;
     this.pack = pack;
     // A game package pinned to a hash kept already: its answer, or null
-    // (web/game-packs.js keptAnswer).
+    // (web/game-packs.js keptAnswer; `current()` tells it the request is still wanted).
     this.keptGame = null;
     this.now = {};    // answers that needed no network, for the next input
     this.ready = {};  // answers that came back, for the next input
@@ -205,7 +205,7 @@ export class Http {
       this.now[id] = answer;
       return;
     }
-    const kept = request?.pack?.game ? await this.keptGame?.(request.pack) : null;
+    const kept = request?.pack?.game ? await this.keptGame?.(request.pack, () => gen === this.generation) : null;
     if (gen !== this.generation) return;
     if (kept) {
       this.now[request.id] = kept;
