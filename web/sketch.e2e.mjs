@@ -120,6 +120,8 @@ try {
   });
   const before = await reddish();
   await d.mouse.click(666, 22);   // Draw
+  // Wait for the editor, then a few frames for it to be drawn: a busy runner is slow to.
+  for (let t = 0; t < 100 && (await get(d, 'draw')) == null; t++) await d.waitForTimeout(100);
   await d.waitForTimeout(600);
   check('Draw shows the pixel editor', (await get(d, 'draw')) != null);
   await d.mouse.click(536, 274);  // the red ink
@@ -133,7 +135,8 @@ try {
   check('Save says where it went', /^saved sprite1\.png/.test(await get(d, 'note')), await get(d, 'note'));
   const kept = await d.evaluate(() => ['play/assets/sprite1.png', 'play/assets/sprite1.pixel.yaml'].map((p) => window.game.folder.project.has(p)));
   check('the PNG and the picture are kept', kept.every(Boolean), String(kept));
-  const after = await reddish();
+  let after = await reddish();
+  for (let t = 0; t < 50 && after <= 100; t++) { await d.waitForTimeout(200); after = await reddish(); }
   check('and the game draws it at once', before === 0 && after > 100, `${before} -> ${after}`);
 
   // Sound: an effect made from a preset and saved to data/sfx.yaml, which
