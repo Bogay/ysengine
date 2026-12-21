@@ -408,7 +408,7 @@ export class Game {
     this.name = name;
     this.renderer = renderer;
     this.headless = headless;
-    // Set later, some from outside: declared here for the type check (web/jsconfig.json).
+    // Set later, some from outside: declared here so tsc knows them (web/README.md).
     /** @type {any} */ this.prelude = undefined;      // the prelude's sources (load)
     /** @type {any} */ this.driver = undefined;       // the driver's source (load)
     /** @type {any} */ this.sourceSet = undefined;    // the source plugins' SourceSet, once a source is opened
