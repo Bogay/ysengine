@@ -1,7 +1,7 @@
-//! Developer commands: lint, LSP, fmt, doc, bench, movie, test runs, the editor's commands and profilers.
+//! Developer commands: lint, LSP, fmt, doc, bench, movie, test runs, the editor's commands and scripts.
 //!
-//! The crate root re-exports the modules defined here or in other crates (not gay_core's, which are named
-//! `gay_core::<module>`), so the rest of the engine names them `crate::<module>`.
+//! The crate root re-exports the modules defined here, so the rest of the engine names them
+//! `crate::<module>`. The profilers are in gay_core.
 
 pub(crate) mod lint;
 pub(crate) mod lsp;

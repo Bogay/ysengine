@@ -1,6 +1,6 @@
 //! A group's `alpha`: drawn as one layer shown at that opacity (crates/gay-render/src/draw/alpha.rs).
 
-use crate::gpu::*;
+use gay_render::gpu::*;
 use serde_json::{Value, json};
 
 /// 8-bit sRGB of linear light `x`, the way the target encodes a blend.

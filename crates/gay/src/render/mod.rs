@@ -1,9 +1,7 @@
-//! The engine's side of drawing: the system font lookup, the view tree (YS
-//! values to draw commands), and the renderer's tests that open a game. The
-//! renderer itself is crates/gay-render; the crate root re-exports its modules,
-//! so the rest of the engine names them `crate::gpu`, `crate::draw` as before.
+//! The renderer's tests that open a game. The renderer itself is crates/gay-render,
+//! named `gay_render::gpu`, `gay_render::draw` and so on; the system font lookup is
+//! `gay_desktop::sysfont`.
 
-pub(crate) use gay_desktop::sysfont;
 #[cfg(test)]
 mod gpu_tests;
 #[cfg(test)]

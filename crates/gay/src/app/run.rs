@@ -35,7 +35,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
             .unwrap_or_else(|| args.dir.clone()),
         (None, false) => args.dir.clone(),
     };
-    crash::install(edit_root.as_deref().unwrap_or(&args.dir), &log_dir);
+    gay_desktop::crash::install(edit_root.as_deref().unwrap_or(&args.dir), &log_dir);
     let mut recording = None;
     let (seed, saves, net_env, replay) = match (&args.cmd[..], &args.input) {
         ("replay", Some(p)) => {
@@ -60,14 +60,14 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     let mut game = match &edit_root {
         // The desktop's own platform: notifications, file dialogs and the
         // game's programs.
-        Some(root) => Game::open_edit(Box::new(os::Desktop::PLAYER.with_hooks(runtime_packs::http_hooks())), &editor_fs::EDITOR, &args.dir, root, seed, saves)?,
+        Some(root) => Game::open_edit(Box::new(gay_desktop::os::Desktop::PLAYER.with_hooks(runtime_packs::http_hooks())), &editor_fs::EDITOR, &args.dir, root, seed, saves)?,
         // Linked to an editor: the files it sends lie over the folder (src/remote/sync.rs).
         None if args.remote.is_some() => {
-            let files = platform::Overlay::new(os::Desktop::PLAYER.with_hooks(runtime_packs::http_hooks()), &args.dir);
+            let files = platform::Overlay::new(gay_desktop::os::Desktop::PLAYER.with_hooks(runtime_packs::http_hooks()), &args.dir);
             remote_files = Some(files.clone());
             Game::open_on(Box::new(files), &args.dir, seed, saves, net_env, Value::Null)?
         }
-        None => Game::open_on(Box::new(os::Desktop::PLAYER.with_hooks(runtime_packs::http_hooks())), &args.dir, seed, saves, net_env, Value::Null)?,
+        None => Game::open_on(Box::new(gay_desktop::os::Desktop::PLAYER.with_hooks(runtime_packs::http_hooks())), &args.dir, seed, saves, net_env, Value::Null)?,
     };
     if let Some(r) = &recording {
         r.check_scenes(&game);
@@ -97,9 +97,9 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         };
         // A sandboxed game's secrets stay in its own file, not the OS
         // keychain, unless allowed.
-        let backend = secrets::Backend::choose(if sandbox::denies("secrets") { Some("file") } else { args.secrets.as_deref() }).map_err(anyhow::Error::msg)?;
+        let backend = gay_desktop::secrets::Backend::choose(if sandbox::denies("secrets") { Some("file") } else { args.secrets.as_deref() }).map_err(anyhow::Error::msg)?;
         game.http.public_only = sandbox::current().is_some_and(sandbox::Allow::public_only);
-        game.use_secrets(secrets::file_for(&args.dir, bundle_data).map(|f| Box::new(secrets::Store::new(f, backend)) as Box<dyn http::SecretStore>));
+        game.use_secrets(gay_desktop::secrets::file_for(&args.dir, bundle_data).map(|f| Box::new(gay_desktop::secrets::Store::new(f, backend)) as Box<dyn http::SecretStore>));
     }
     // A bundle's game folder may be read-only, shared or replaced by an
     // update: its fs writes go under user://, in the player's data folder
@@ -187,7 +187,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         game.start();
     }
     let seed = game.seed;
-    crash::set_title(&game.config.title);
+    gay_desktop::crash::set_title(&game.config.title);
     println!("GAY Engine: {} (seed {seed}, {})", game.config.title, game.runtime_version());
     let record = match &args.record {
         Some(p) => {
@@ -217,7 +217,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         None => None,
     };
     let event_loop = event_loop(game.config.window_moves)?;
-    let cursors = windowfx::Cursors::new(game.dir.join("assets"));
+    let cursors = gay_desktop::windowfx::Cursors::new(game.dir.join("assets"));
     let mut hosts = host::Hosts::new(seed);
     hosts.mute = args.cmd == "replay" || args.mute;
     // Replays and recordings wait for every answer, so hosted games advance
@@ -231,14 +231,14 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     } else {
         hosts.game_dir = Some(game.dir.clone());
     }
-    let instance = gpu::instance_for(game.config.looks.transparent);
+    let instance = gay_render::gpu::instance_for(game.config.looks.transparent);
     let window_moves = game.config.window_moves;
     let mut app = App {
         game,
         instance,
         win: None,
         input: Input::default(),
-        gamepads: gamepad::Gamepads::open(),
+        gamepads: gay_desktop::gamepad::Gamepads::open(),
         cursors,
         last: Instant::now(),
         acc: 0.0,
@@ -254,7 +254,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         dev: Default::default(),
         screen: None,
         cfg_fullscreen: false,
-        desk: desk::Desk::new(window_moves),
+        desk: gay_desktop::desk::Desk::new(window_moves),
         net: net_play,
         lobby,
         offline_saves: None,
@@ -275,7 +275,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         player_error: None,
         crashed: None,
         fatal: None,
-        crash_test: crash::test_panic_tick(),
+        crash_test: gay_desktop::crash::test_panic_tick(),
         crash_frames: 0,
         vfx_quality: args.vfx_quality,
     };
@@ -291,7 +291,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         // A panic was logged by the hook; an error (no window or GPU) is
         // logged here.
         Some(e) => {
-            if let Some(p) = crash::log_error(&e) {
+            if let Some(p) = gay_desktop::crash::log_error(&e) {
                 eprintln!("crash log: {}", p.display());
             }
             Err(e)

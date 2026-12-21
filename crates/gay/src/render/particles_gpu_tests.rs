@@ -34,7 +34,7 @@ out[i * 4u + 3u] = vec4<f32>(select(0.0, 1.0, q.ok), q.half.x * 2.0, q.color.w, 
 /// A device that can run the check's compute shader (lavapipe in the
 /// container), or None without one.
 fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance = crate::gpu::instance();
+    let instance = gay_render::gpu::instance();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_limits: wgpu::Limits::downlevel_defaults(),
@@ -276,10 +276,10 @@ fn the_shader_works_out_what_the_cpu_does() {
 /// smooth discs, CPU ones polygons) and rounding.
 #[test]
 fn gpu_and_cpu_draw_the_same_pictures() {
-    let instance = crate::gpu::instance();
+    let instance = gay_render::gpu::instance();
     for (g, lib) in game_systems() {
         let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games").join(&g);
-        let Ok((mut gpu, _)) = pollster::block_on(crate::gpu::Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        let Ok((mut gpu, _)) = pollster::block_on(gay_render::gpu::Gpu::new(&instance, None, None, dir.join("assets"))) else {
             gay_test_skip::skip("gpu", "no GPU adapter");
             return;
         };
@@ -331,8 +331,8 @@ fn gpu_and_cpu_draw_the_same_pictures() {
 #[ignore]
 fn frame_times() {
     let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/sparks");
-    let instance = crate::gpu::instance();
-    let (mut gpu, adapter) = pollster::block_on(crate::gpu::Gpu::new(&instance, None, None, dir.join("assets"))).unwrap();
+    let instance = gay_render::gpu::instance();
+    let (mut gpu, adapter) = pollster::block_on(gay_render::gpu::Gpu::new(&instance, None, None, dir.join("assets"))).unwrap();
     eprintln!("adapter: {:?}", adapter.get_info().name);
     for (name, look) in [("sprites", json!([{"sprite": {"image": "glow", "blend": "add", "facing": "velocity"}}])), ("circles", json!([{"shape": "circle"}]))] {
         gpu.set_particles(&json!({"probe": {

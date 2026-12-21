@@ -31,7 +31,7 @@ const CACHE: &str = "GAY Engine packs";
 /// picked files. Handed to `os::Desktop::with_hooks`, so each game gets them
 /// from its platform.
 pub fn http_hooks() -> crate::http::HttpHooks {
-    crate::http::HttpHooks { pack_check: Some(check), game_pack: Some(keep_game), game_kept: Some(kept_answer), picked: Some(crate::file_dialogs::picked) }
+    crate::http::HttpHooks { pack_check: Some(check), game_pack: Some(keep_game), game_kept: Some(kept_answer), picked: Some(gay_desktop::file_dialogs::picked) }
 }
 
 /// Check an `"as" "pack"` response (crates/gay-http `HttpHooks::pack_check`): see

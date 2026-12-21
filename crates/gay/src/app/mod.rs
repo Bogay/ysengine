@@ -21,9 +21,9 @@ pub(crate) struct Win {
     pub(crate) window: Arc<Window>,
     pub(crate) surface: wgpu::Surface<'static>,
     pub(crate) surface_config: wgpu::SurfaceConfiguration,
-    pub(crate) gpu: gpu::Gpu,
+    pub(crate) gpu: gay_render::gpu::Gpu,
     /// How the window looks now (config `decorations` and the rest).
-    pub(crate) looks: windowfx::Looks,
+    pub(crate) looks: gay_desktop::windowfx::Looks,
     /// The adapter the GPU came from (extra windows' surfaces ask it).
     pub(crate) adapter: wgpu::Adapter,
 }
@@ -33,11 +33,11 @@ pub(crate) struct App {
     pub(crate) instance: wgpu::Instance,
     pub(crate) win: Option<Win>,
     /// The game's other windows (multi-window games, crates/gay-desktop/src/desk.rs).
-    pub(crate) desk: desk::Desk,
+    pub(crate) desk: gay_desktop::desk::Desk,
     pub(crate) input: Input,
-    pub(crate) gamepads: gamepad::Gamepads,
+    pub(crate) gamepads: gay_desktop::gamepad::Gamepads,
     /// The cursor the game asked for (`cursor` effects).
-    pub(crate) cursors: windowfx::Cursors,
+    pub(crate) cursors: gay_desktop::windowfx::Cursors,
     pub(crate) last: Instant,
     pub(crate) acc: f64,
     /// The picture may have changed since the last frame drawn (an update,
@@ -74,7 +74,7 @@ pub(crate) struct App {
     /// The tick being run replays the past (catching up after rejoining).
     pub(crate) quiet: bool,
     /// For the `copy` effect and Ctrl+V / Cmd+V (input.paste).
-    pub(crate) clipboard: clipboard::Clipboard,
+    pub(crate) clipboard: gay_desktop::clipboard::Clipboard,
     /// Modifier keys held, for Ctrl+V / Cmd+V.
     pub(crate) mods: winit::keyboard::ModifiersState,
     /// The game asked to be asked before the window closes (an `ask-close`
@@ -95,7 +95,7 @@ pub(crate) struct App {
     /// `--remote`: linked to an editor on another machine (src/remote/, app/remote.rs).
     pub(crate) remote: Option<crate::remote::Remote>,
     /// Its files the editor sent, laid over the game's folder (src/remote/sync.rs).
-    pub(crate) remote_files: Option<gay_core::platform::Overlay<os::Desktop>>,
+    pub(crate) remote_files: Option<gay_core::platform::Overlay<gay_desktop::os::Desktop>>,
     /// Draw problems already printed: each is printed once, not every frame.
     pub(crate) reported_draw: std::collections::HashSet<String>,
     /// A bundled game (started with no arguments): a YS error gets a

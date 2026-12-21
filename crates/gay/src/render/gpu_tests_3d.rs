@@ -2,7 +2,7 @@
 //! These open a game, so they live in the engine; the rest are in
 //! crates/gay-render/src/gpu/.
 
-use crate::gpu::*;
+use gay_render::gpu::*;
 
 /// Post shaders read the 3D depth (`depth`, `world-at`) and the camera
 /// (`screen-pos`, `cam-pos`) of the 3D they cover: the frame's, or a
@@ -120,7 +120,7 @@ fn defshader_on_meshes() {
     shot(&mut gpu, serde_json::json!([{"mesh": "cube"}]));
     assert_eq!(gpu.mesh_shader_count(), 5, "all five shaders are warm");
     // A mesh-only shader on a 2D shape: the built-in shader, and a problem said.
-    let mut b2 = crate::draw::Builder::new(&mut gpu);
+    let mut b2 = gay_render::draw::Builder::new(&mut gpu);
     let e = b2.command(&serde_json::json!({"rect": [0, 0, 4, 4], "shader": "height"})).unwrap_err();
     assert!(e.contains("only meshes have"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
@@ -168,7 +168,7 @@ fn mesh_parts_by_material() {
     let posed = json!({"mesh": "sqr", "unlit": true, "anim": "idle", "time": 0.5, "shader": "solid", "params": {"r": 1, "g": 0}, "parts": {"Skin": {"hide": true}}});
     assert_eq!(row(&mut gpu, posed), ([0, 0, 0, 255], [255, 0, 0, 255]));
     // Unknown names and bad parts: reported, the rest drawn.
-    let mut b = crate::draw::Builder::new(&mut gpu);
+    let mut b = gay_render::draw::Builder::new(&mut gpu);
     b.logical = Some((16, 16));
     let e = b.command(&json!({"mesh": "sq", "parts": {"Hat": {"hide": true}}})).unwrap_err();
     assert!(e.contains("no material \"Hat\" (it has Hair, Skin)"), "{e}");
@@ -234,7 +234,7 @@ fn mesh_cull_and_vertex_inputs() {
     let img = shot(&mut gpu, json!([{"mesh": "cube", "pos": [-40, 0, 0], "unlit": true, "color": [1, 0, 0, 1], "shader": "by-color", "params": {"dx": 40}}]));
     assert_eq!(img.get_pixel(16, 16).0, [255, 0, 0, 255]);
     // A bad cull is refused.
-    let mut b = crate::draw::Builder::new(&mut gpu);
+    let mut b = gay_render::draw::Builder::new(&mut gpu);
     let e = b.command(&json!({"mesh": "cube", "cull": "sideways"})).unwrap_err();
     assert!(e.contains("cull is back, front or none"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
@@ -396,7 +396,7 @@ fn defshader_vertex_part() {
     // A vertex part alone: the mesh's own colour.
     let img = shot(&mut gpu, serde_json::json!({"mesh": "cube", "pos": [-40, 0, 0], "unlit": true, "color": [0, 0, 1, 1], "shader": "bare", "params": {"dx": 40}}));
     assert_eq!(img.get_pixel(8, 8).0, [0, 0, 255, 255]);
-    let mut b2 = crate::draw::Builder::new(&mut gpu);
+    let mut b2 = gay_render::draw::Builder::new(&mut gpu);
     let e = b2.command(&serde_json::json!({"rect": [0, 0, 4, 4], "shader": "bare", "params": {"dx": 1}})).unwrap_err();
     assert!(e.contains("vertex part"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
@@ -525,7 +525,7 @@ fn fog_and_sky_off_per_draw_or_group() {
     let img = shot(&mut gpu, json!([cam, meshes(json!({"fog": false}))]));
     assert_eq!((img.get_pixel(10, 16).0, img.get_pixel(22, 16).0), (green, green));
     // A bad value is refused.
-    let mut b = crate::draw::Builder::new(&mut gpu);
+    let mut b = gay_render::draw::Builder::new(&mut gpu);
     let e = b.command(&json!({"mesh": "cube", "fog": "no"})).unwrap_err();
     assert!(e.contains("fog on a mesh or group"), "{e}");
     let e = b.command(&json!({"group": [], "sky": true})).unwrap_err();

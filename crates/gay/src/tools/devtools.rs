@@ -200,7 +200,7 @@ impl Devtools {
     /// Draw commands for the overlay and pause bar, in logical pixels.
     /// `scale` is physical pixels per logical pixel, and `ui` the size of
     /// one font pixel in physical pixels.
-    pub fn hud<'v, N: crate::node::Node<'v>>(
+    pub fn hud<'v, N: gay_render::node::Node<'v>>(
         &mut self,
         state: Option<&Value>,
         tick: u64,
@@ -314,7 +314,7 @@ impl Devtools {
 }
 
 /// Draw commands in a view, counting the ones inside groups.
-pub fn count_commands<'v, N: crate::node::Node<'v>>(view: impl IntoIterator<Item = N>) -> usize {
+pub fn count_commands<'v, N: gay_render::node::Node<'v>>(view: impl IntoIterator<Item = N>) -> usize {
     view.into_iter()
         .map(|c| match c.get("group").and_then(N::items) {
             Some(g) => 1 + count_commands(g),

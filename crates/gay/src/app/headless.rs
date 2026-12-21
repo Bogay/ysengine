@@ -7,7 +7,7 @@ use gay_core::{memprof, packs, profiler};
 /// `movie`: one update per `step`, pixels on demand from `render`.
 pub(crate) struct Headless {
     pub game: Game,
-    pub(crate) gpu: gpu::Gpu,
+    pub(crate) gpu: gay_render::gpu::Gpu,
     pub(crate) hosts: host::Hosts,
     /// Silent, but `movie` swaps in [`Audio::offline`] for its soundtrack.
     pub audio: Audio,
@@ -51,8 +51,8 @@ impl Headless {
     /// `game`, already open, on `inputs`, drawn at `vfx_quality` (a hosted
     /// game's `movie`: src/host.rs).
     pub(crate) fn with_game(mut game: Game, inputs: VecDeque<Value>, vfx_quality: f64) -> Result<Headless> {
-        let instance = gpu::instance();
-        let (mut gpu, _) = pollster::block_on(gpu::Gpu::new(&instance, None, None, packs::GameAssets::of(&game.dir)))?;
+        let instance = gay_render::gpu::instance();
+        let (mut gpu, _) = pollster::block_on(gay_render::gpu::Gpu::new(&instance, None, None, packs::GameAssets::of(&game.dir)))?;
         // As a window does: init's meshes exist before tick 0 is drawn.
         for e in game.take_init_meshes() {
             gpu.mesh_effect(&e);
@@ -89,7 +89,7 @@ impl Headless {
         let mut input = self.inputs.pop_front().unwrap_or_else(|| json!({}));
         // The rate may change (a tick-rate effect); recorded inputs carry their dt.
         let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
-        fill_input(&mut input, dt, game.tick);
+        gay_render::host_input::fill_input(&mut input, dt, game.tick);
         // Recorded input keeps the music it was recorded with; older
         // recordings and hand-written input get the update-time position.
         let music = self.audio.music_state(dt);
@@ -151,7 +151,7 @@ impl Headless {
         self.gpu.transparent = game.config.looks.transparent;
         let mut img = self.gpu.render_to_image_at(self.size, out, game.config.background, game.view.nodes(), game.error.as_deref())?;
         if self.gpu.transparent {
-            gpu::unpremultiply(&mut img);
+            gay_render::gpu::unpremultiply(&mut img);
         }
         Ok(img)
     }
