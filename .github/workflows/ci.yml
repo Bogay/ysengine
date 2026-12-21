@@ -210,11 +210,12 @@ jobs:
           KIND: cargo-${{ env.FULL && 'full' || 'quick' }}-
           KEEP: cargo-${{ env.FULL && 'full' || 'quick' }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
         run: |
-          # Only once the new one is there: a failed save keeps the older ones.
-          keys=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=$KIND&ref=refs/heads/main&per_page=100" --jq '.actions_caches[].key')
-          grep -qxF "$KEEP" <<<"$keys" || { echo "no cache saved as $KEEP; keeping the older ones"; exit 0; }
-          grep -vxF "$KEEP" <<<"$keys" | while read -r k; do
-            [ -n "$k" ] || continue
+          # Only once the new one is there: a failed save keeps the older ones. Only caches
+          # made before it go, so a run that saved later (a newer push) keeps its own.
+          list=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=$KIND&ref=refs/heads/main&per_page=100" --jq '.actions_caches[] | "\(.created_at) \(.key)"')
+          mine=$(awk -v k="$KEEP" '$2 == k { print $1 }' <<<"$list")
+          [ -n "$mine" ] || { echo "no cache saved as $KEEP; keeping the older ones"; exit 0; }
+          awk -v t="$mine" '$1 < t { print $2 }' <<<"$list" | while read -r k; do
             echo "dropping $k"
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$k&ref=refs/heads/main" || true
           done
