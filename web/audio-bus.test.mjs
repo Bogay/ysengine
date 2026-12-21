@@ -22,7 +22,7 @@ const param = (v = 0) => ({
 const node = (extra) => ({
   outs: [],
   connect(n) { this.outs.push(n); return n; },
-  disconnect() { this.outs = []; },
+  disconnect(n) { this.outs = n ? this.outs.filter((o) => o !== n) : []; },
   ...extra,
 });
 const ctx = {
@@ -171,11 +171,21 @@ const r2 = hall.room;
 check('another room crossfades to a new convolver', r2 !== r1 && last(r1.wet.gain)[1] === 0 && last(r2.wet.gain)[1] === 0.2 && hall.gone.length === 1);
 ctx.currentTime = 31;
 b.steer({ name: 'voice', effects: { reverb: null, compressor: null }, fade: 0.25 });
-check('the old room left the graph once faded', hall.gone.length === 1 && hall.gone[0].convolver === r2.convolver && r1.wet.outs.length === 0);
+check('the old room left the graph once faded', hall.gone.length === 1 && hall.gone[0].convolver === r2.convolver && r1.wet.outs.length === 0
+  && !hall.delayOut.outs.includes(r1.convolver) && hall.delayOut.outs.includes(r2.convolver));
 check('the reverb turned off fades out, dry back to 1', hall.room === null && last(r2.wet.gain)[1] === 0 && last(hall.roomDry.gain)[1] === 1);
 check('the compressor turned off fades out', last(hall.squashed.gain)[1] === 0 && last(hall.unsquashed.gain)[1] === 1);
+const before2 = rooms.length;
 b.steer({ name: 'voice', effects: { reverb: { room: 0.2, damp: 0.3, mix: 0.2 } }, fade: 0 });
 check('turned on again: a new convolver, starting quiet', hall.room !== r2 && JSON.stringify(hall.room.wet.gain.events.find((e) => e[0] === 'set')) === JSON.stringify(['set', 0, 31]) && near(last(hall.room.wet.gain)[1], 0.2));
+check('a room heard before: its impulse kept', rooms.length === before2 && hall.room.convolver.buffer === r2.convolver.buffer);
+ctx.currentTime = 32;
+b.input('voice');
+check('a faded reverb leaves the graph when the next sound starts', hall.gone.length === 0 && !hall.delayOut.outs.includes(r2.convolver));
+// An impulse is cut off once it is 90 dB down.
+const tail = new Buses(() => ctx, () => new Float32Array([0.5, 0.1, 1e-5, 0]));
+tail.define([bus('master', null, { effects: fx({ reverb: { room: 0.5, damp: 0.5, mix: 0.25 } }) })]);
+check('an impulse cut at -90 dB', tail.make('master').room.convolver.buffer.length === 2);
 
 console.log(`${cases - failed}/${cases} audio bus cases passed`);
 if (failed) process.exit(1);

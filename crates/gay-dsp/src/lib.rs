@@ -315,36 +315,107 @@ pub fn reverb_impulse(room: Room, rate: f64, channel: usize) -> Vec<f32> {
     (0..n).map(|i| r.run(if i == 0 { 1.0 } else { 0.0 }, room) as f32).collect()
 }
 
-/// A compressor's settings, Web Audio's `DynamicsCompressorNode`'s:
-/// `threshold` and `knee` in dB, `ratio`, `attack` and `release` in seconds.
+/// A compressor's settings, prepared: Web Audio's `DynamicsCompressorNode`'s
+/// `threshold` and `knee` in dB, `ratio`, `attack` and `release` in seconds,
+/// turned into its static curve, the same as Chromium's (and Firefox's,
+/// which share the code): flat up to the threshold, a soft knee from there
+/// to `threshold + knee` (an exponential, bent to meet the ratio's slope),
+/// then `ratio` dB in for 1 out.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Squash {
-    pub threshold: f64,
-    pub knee: f64,
-    pub ratio: f64,
-    pub attack: f64,
-    pub release: f64,
+    /// The threshold, as a level (not dB).
+    linear_threshold: f64,
+    /// How sharply the knee bends.
+    k: f64,
+    /// Where the knee ends, as a level and in dB, and what comes out there (dB).
+    knee_end: f64,
+    knee_end_db: f64,
+    knee_end_out_db: f64,
+    slope: f64,
+    makeup: f64,
+    attack: f64,
+    release: f64,
+}
+
+fn db_to_level(db: f64) -> f64 {
+    libm::pow(10.0, db / 20.0)
+}
+
+fn level_to_db(x: f64) -> f64 {
+    if x > 1e-9 { 20.0 * libm::log10(x) } else { -180.0 }
 }
 
 impl Squash {
-    /// The level out (dB) for a level in (dB): flat below the knee, `ratio`
-    /// to 1 above it, a smooth bend over the knee in between.
-    pub fn curve(&self, db: f64) -> f64 {
-        let (t, w, r) = (self.threshold, self.knee.max(0.0), self.ratio.max(1.0));
-        if w > 0.0 && (db - t).abs() <= w / 2.0 {
-            let d = db - t + w / 2.0;
-            db + (1.0 / r - 1.0) * d * d / (2.0 * w)
-        } else if db > t {
-            t + (db - t) / r
+    /// Prepared for sample rate `rate`. Attack and release are 1 ms at
+    /// least, as in Web Audio.
+    pub fn new(threshold: f64, knee: f64, ratio: f64, attack: f64, release: f64, rate: f64) -> Squash {
+        let knee = knee.max(0.0);
+        let slope = 1.0 / ratio.max(1.0);
+        let coeff = |secs: f64| 1.0 - libm::exp(-1.0 / (secs.max(0.001) * rate));
+        let mut s = Squash {
+            linear_threshold: db_to_level(threshold),
+            k: 1.0,
+            knee_end: db_to_level(threshold + knee),
+            knee_end_db: threshold + knee,
+            knee_end_out_db: 0.0,
+            slope,
+            makeup: 1.0,
+            attack: coeff(attack),
+            release: coeff(release),
+        };
+        s.k = s.k_at_slope();
+        s.knee_end_out_db = level_to_db(s.knee_curve(s.knee_end));
+        // Web Audio's makeup gain: what the curve makes of full scale, to the power -0.6.
+        s.makeup = libm::pow(1.0 / s.saturate(1.0), 0.6);
+        s
+    }
+
+    fn knee_curve(&self, x: f64) -> f64 {
+        let t = self.linear_threshold;
+        if x < t { x } else { t + (1.0 - libm::exp(-self.k * (x - t))) / self.k }
+    }
+
+    fn saturate(&self, x: f64) -> f64 {
+        if x < self.knee_end {
+            self.knee_curve(x)
         } else {
-            db
+            db_to_level(self.knee_end_out_db + self.slope * (level_to_db(x) - self.knee_end_db))
         }
     }
 
-    /// The gain it adds back after compressing, as Web Audio does: the
-    /// full-range gain (what the curve makes of 0 dB) to the power -0.6.
+    /// The knee's slope (dB out per dB in) at `x`, near enough.
+    fn slope_at(&self, x: f64) -> f64 {
+        if x < self.linear_threshold {
+            return 1.0;
+        }
+        let x2 = x * 1.001;
+        (level_to_db(self.knee_curve(x2)) - level_to_db(self.knee_curve(x))) / (level_to_db(x2) - level_to_db(x))
+    }
+
+    /// The `k` that makes the knee end at the ratio's slope: Chromium's
+    /// search, 15 halvings between 0.1 and 10000 by geometric mean.
+    fn k_at_slope(&mut self) -> f64 {
+        let (mut lo, mut hi) = (0.1, 10_000.0);
+        self.k = 5.0;
+        for _ in 0..15 {
+            if self.slope_at(self.knee_end) < self.slope {
+                hi = self.k;
+            } else {
+                lo = self.k;
+            }
+            self.k = libm::sqrt(lo * hi);
+        }
+        self.k
+    }
+
+    /// The level out (dB) for a level in (dB).
+    pub fn curve(&self, db: f64) -> f64 {
+        level_to_db(self.saturate(db_to_level(db)))
+    }
+
+    /// The gain it adds back after compressing, as Web Audio does.
     pub fn makeup(&self) -> f64 {
-        libm::pow(10.0, -0.6 * self.curve(0.0) / 20.0)
+        self.makeup
     }
 }
 
@@ -357,14 +428,13 @@ pub struct Compressor {
 }
 
 impl Compressor {
-    /// The gain for a frame whose loudest sample is `peak`, at `rate`.
-    pub fn gain(&mut self, peak: f64, s: &Squash, rate: f64) -> f64 {
-        let db = if peak > 1e-9 { 20.0 * libm::log10(peak) } else { -180.0 };
+    /// The gain for a frame whose loudest sample is `peak`.
+    pub fn gain(&mut self, peak: f64, s: &Squash) -> f64 {
+        let db = level_to_db(peak);
         let want = s.curve(db) - db;
-        let secs = if want < self.cut { s.attack } else { s.release };
-        let k = if secs > 0.0 { 1.0 - libm::exp(-1.0 / (secs * rate)) } else { 1.0 };
+        let k = if want < self.cut { s.attack } else { s.release };
         self.cut += (want - self.cut) * k;
-        libm::pow(10.0, self.cut / 20.0) * s.makeup()
+        db_to_level(self.cut) * s.makeup
     }
 
     pub fn reset(&mut self) {
@@ -442,25 +512,38 @@ mod tests {
 
     #[test]
     fn compressor_follows_its_curve() {
-        let s = Squash { threshold: -24.0, knee: 0.0, ratio: 4.0, attack: 0.0, release: 0.0 };
-        assert_eq!(s.curve(-30.0), -30.0);
-        assert_eq!(s.curve(-12.0), -21.0);
-        let soft = Squash { knee: 12.0, ..s };
-        assert!((soft.curve(-24.0) - (-24.0 + (0.25 - 1.0) * 36.0 / 24.0)).abs() < 1e-9 && soft.curve(-40.0) == -40.0);
+        let rate = 48_000.0;
+        let s = Squash::new(-24.0, 0.0, 4.0, 0.0, 0.0, rate);
+        assert!((s.curve(-30.0) + 30.0).abs() < 1e-9);
+        assert!((s.curve(-12.0) + 21.0).abs() < 1e-6, "{}", s.curve(-12.0));
         // Makeup: 0 dB comes out at -18 dB, so it adds back 0.6 of that.
-        assert!((s.makeup() - libm::pow(10.0, 0.6 * 18.0 / 20.0)).abs() < 1e-9);
+        assert!((s.makeup() - libm::pow(10.0, 0.6 * 18.0 / 20.0)).abs() < 1e-6);
+        // A soft knee as Chromium's: flat to the threshold, bending above it,
+        // the ratio's slope past threshold + knee. Web Audio's defaults
+        // (-24, 30, 12) add 3.7 dB back, Chromium's figure.
+        let soft = Squash::new(-24.0, 30.0, 12.0, 0.003, 0.25, rate);
+        assert!((soft.curve(-40.0) + 40.0).abs() < 1e-9 && (soft.curve(-24.0) + 24.0).abs() < 1e-6);
+        assert!(soft.curve(-20.0) < -20.0 && soft.curve(-20.0) > -21.0, "{}", soft.curve(-20.0));
+        let past = (soft.curve(13.0) - soft.curve(10.0)) / 3.0; // the knee ends at +6 dB
+        assert!((past - 1.0 / 12.0).abs() < 0.01, "{past}");
+        assert!((20.0 * libm::log10(soft.makeup()) - 3.7).abs() < 0.1, "{}", 20.0 * libm::log10(soft.makeup()));
+        // Attack and release at 1 ms at least: no following each sample.
         let mut c = Compressor::default();
-        let g = c.gain(libm::pow(10.0, -12.0 / 20.0), &s, 48_000.0);
-        assert!((20.0 * libm::log10(g / s.makeup()) - (-9.0)).abs() < 1e-9, "-12 dB in, -21 out: 9 dB cut");
-        // With an attack it gets there over time.
-        let slow = Squash { attack: 0.01, ..s };
-        let mut c = Compressor::default();
-        let first = c.gain(1.0, &slow, 48_000.0) / slow.makeup();
-        assert!(first > 0.99, "{first}");
-        for _ in 0..4_800 {
-            c.gain(1.0, &slow, 48_000.0);
+        let g = c.gain(libm::pow(10.0, -12.0 / 20.0), &s) / s.makeup();
+        assert!(g > 0.95, "{g}");
+        for _ in 0..480 {
+            c.gain(libm::pow(10.0, -12.0 / 20.0), &s);
         }
-        assert!((20.0 * libm::log10(c.gain(1.0, &slow, 48_000.0) / slow.makeup()) + 18.0).abs() < 0.01);
+        let g = c.gain(libm::pow(10.0, -12.0 / 20.0), &s);
+        assert!((20.0 * libm::log10(g / s.makeup()) + 9.0).abs() < 0.01, "-12 dB in, -21 out: 9 dB cut");
+        // With a longer attack it gets there over its time.
+        let slow = Squash::new(-24.0, 0.0, 4.0, 0.01, 0.0, rate);
+        let mut c = Compressor::default();
+        assert!(c.gain(1.0, &slow) / slow.makeup() > 0.99);
+        for _ in 0..4_800 {
+            c.gain(1.0, &slow);
+        }
+        assert!((20.0 * libm::log10(c.gain(1.0, &slow) / slow.makeup()) + 18.0).abs() < 0.01);
     }
 
     #[test]

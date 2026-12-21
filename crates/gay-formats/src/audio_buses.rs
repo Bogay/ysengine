@@ -70,8 +70,8 @@ pub struct Echo {
 
 /// A `compressor`: above `threshold` (dB), louder sound is turned down by
 /// `ratio` to 1, bending in over `knee` dB, reacting in `attack` seconds and
-/// letting go in `release`; what it took off the top it adds back to the
-/// whole, as Web Audio's compressor does.
+/// letting go in `release`; then, as Web Audio's compressor does, the whole
+/// is turned up by 0.6 (in dB) of what it takes off a sound at full level.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Squash {
     pub threshold: f32,

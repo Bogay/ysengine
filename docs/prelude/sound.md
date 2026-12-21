@@ -187,14 +187,15 @@ defn config():
   - `compressor`: turns loud moments down so many sounds at once don't swamp the rest, a
     threshold in dB, or `{threshold: -24, knee: 30, ratio: 12, attack: 0.003, release: 0.25}`
     (above `threshold` the level rises 1 dB for every `ratio` dB, bending over `knee` dB;
-    `attack` and `release` are how fast it turns down and back up, in seconds). It adds back
-    what it takes off a sound at full level as Web Audio's compressor does, so quiet sounds
-    come out louder;
+    `attack` and `release` are how fast it turns down and back up, in seconds, 1 ms at
+    least). As Web Audio's compressor does, it then turns the bus up by 0.6 of what it takes
+    off a sound at full level (in dB), so quiet sounds come out louder;
   - `delay`: an echo, seconds, or `{time: 0.3, feedback: 0.4, mix: 0.3}` (`feedback` up to 0.95
     feeds the echo round again; `mix` 0 is dry, 1 only the echo; `time` from 0.003 to 2 s);
   - `reverb`: a room's sound, its size from 0 (small) to 1 (a hall), or
     `{room: 0.5, damp: 0.5, mix: 0.25}` (`damp` 0 bright to 1 dull; `mix` as the echo's). It
-    rings for up to 5 s.
+    rings for up to 5 s. Set a room and leave it: in the browser each new `room` or `damp`
+    builds a new reverb (its tail starts again), so ramp `mix` rather than the room.
 - `duck`: the bus gets quieter, to `to` of its level over `attack` seconds, while anything
   plays on the bus `by` names (or on one under it), and comes back over `release` once nothing
   does. `duck: voice` is `{by: voice, to: 0.35, attack: 0.1, release: 0.6}`. A bus can't
@@ -223,10 +224,12 @@ The game's `volume` for a bus and the player's level are two gains, and a change
 it changes, so a `set-bus` timed with `"at"` and a level change before it both hold.
 
 The effects are the same maths on the desktop and in the browser (Web Audio's biquad,
-compressor, delay and convolver nodes; the reverb is one piece of code, played in the browser
-as its impulse): a bus sounds the same in both. Two small differences: in the browser a bus
-with a compressor is 6 ms later (it looks ahead), and a reverb whose room changes fades to the
-new room over `"fade"`, where the desktop's room changes size. Muted runs, `shot` and `replay`
+compressor, delay and convolver nodes; the compressor's curve is Chromium's, and the reverb is
+one piece of code, played in the browser as its impulse): a bus sounds the same in both. The
+differences are small: in the browser a bus with a compressor is 6 ms later (it looks ahead),
+its attack and release follow the level a little differently, and a reverb whose room changes
+fades to a new, empty room over `"fade"`, where the desktop's room changes size and keeps
+ringing. Muted runs, `shot` and `replay`
 print `[bus] world lowpass=500 fade=0.5` for a change and `[sound] line-07 bus=voice` for a
 sound on a bus other than its default.
 

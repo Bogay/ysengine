@@ -20,8 +20,8 @@
 //
 // Two differences, both small: the compressor looks 6 ms ahead, so a bus with
 // one is that much later than on the desktop, and a reverb whose room or
-// damping changes crossfades to a new convolver over the fade, where the
-// desktop moves its one reverb there.
+// damping changes crossfades to a new, empty convolver over the fade (its
+// tail starts again), where the desktop moves its one reverb there.
 //
 // The nodes are made when a sound first needs the bus (there is no
 // AudioContext before the first key press); until then a bus is its settings.
@@ -31,6 +31,8 @@ const HIGHPASS_OFF = 10; // where the desktop's highpass stops; 0 does nothing h
 const TOP = 0.45; // of the sample rate: the highest cutoff, where the lowpass stops
 const MAX_DELAY = 2; // crates/gay-formats/src/audio_buses.rs MAX_DELAY
 const Q = (q) => 20 * Math.log10(q); // a biquad's lowpass/highpass Q is in dB
+const QUIET = 3e-5; // -90 dB: where a reverb's impulse is cut off
+const ROOMS = 8; // impulses kept, for rooms set again
 
 /** Where `param` is at time `t`, by the ramp this file last gave it. */
 function valueAt(param, t) {
@@ -80,6 +82,7 @@ export class Buses {
     this.defs = new Map();    // name -> {name, parent, volume, level, effects, duck}
     this.nodes = new Map();   // name -> the bus's nodes, once made
     this.active = new Map();  // name -> sounds playing on it or under it
+    this.rooms = new Map();   // "room damp" -> the reverb's impulse as an AudioBuffer
     for (const name of ['master', 'music', 'sound']) {
       this.defs.set(name, { name, parent: name === 'master' ? null : 'master', volume: 1, level: 1, effects: {}, duck: null });
     }
@@ -135,7 +138,42 @@ export class Buses {
    *  made with the buses above it if need be. */
   input(name) {
     if (!this.defs.has(name)) name = this.defs.has('sound') ? 'sound' : 'master';
+    this.sweep();
     return this.make(name).input;
+  }
+
+  /** Reverbs faded out by now leave the graph. */
+  sweep() {
+    const now = this.context().currentTime;
+    for (const n of this.nodes.values()) {
+      n.gone = n.gone.filter((g) => g.end > now || (this.unhook(n, g), false));
+    }
+  }
+
+  unhook(n, g) {
+    n.delayOut.disconnect(g.convolver);
+    g.convolver.disconnect();
+    g.wet.disconnect();
+  }
+
+  /** A reverb's impulse, both channels, cut off once it is 90 dB down. */
+  impulseOf(room, damp) {
+    const key = `${room} ${damp}`;
+    let buf = this.rooms.get(key);
+    if (buf) {
+      this.rooms.delete(key); // to the back: used last
+      this.rooms.set(key, buf);
+      return buf;
+    }
+    const ctx = this.context(), rate = ctx.sampleRate;
+    const chans = [this.impulse(room, damp, rate, 0), this.impulse(room, damp, rate, 1)];
+    let len = 1;
+    for (const c of chans) for (let i = c.length - 1; i >= len; i--) if (Math.abs(c[i]) > QUIET) { len = i + 1; break; }
+    buf = ctx.createBuffer(2, len, rate);
+    chans.forEach((c, i) => buf.copyToChannel(c.subarray(0, len), i));
+    this.rooms.set(key, buf);
+    if (this.rooms.size > ROOMS) this.rooms.delete(this.rooms.keys().next().value);
+    return buf;
   }
 
   make(name) {
@@ -232,8 +270,7 @@ export class Buses {
       if (!e) setAt(n.feedback.gain, 0, end);
     }
     if (has('reverb')) this.reverb(n, fx.reverb, t, to);
-    // Reverbs faded out by now leave the graph.
-    n.gone = n.gone.filter((g) => g.end > ctx.currentTime || (g.wet.disconnect(), g.convolver.disconnect(), false));
+    this.sweep();
   }
 
   /** Head the reverb for `v` (off when null): a new room (or one turned on,
@@ -248,11 +285,7 @@ export class Buses {
       if (r) n.gone.push({ convolver: r.convolver, wet: r.wet, end: to(r.wet.gain, 0) });
       n.room = null;
       if (v) {
-        const rate = ctx.sampleRate;
-        const left = this.impulse(v.room, v.damp, rate, 0), right = this.impulse(v.room, v.damp, rate, 1);
-        const buf = ctx.createBuffer(2, left.length, rate);
-        buf.copyToChannel(left, 0);
-        buf.copyToChannel(right, 1);
+        const buf = this.impulseOf(v.room, v.damp);
         const convolver = ctx.createConvolver();
         convolver.normalize = false; // the impulse is the reverb's own level
         convolver.buffer = buf;
@@ -306,8 +339,8 @@ export class Buses {
   close() {
     for (const n of this.nodes.values()) {
       n.duck.disconnect();
-      for (const g of n.gone) g.convolver.disconnect();
-      n.room?.convolver.disconnect();
+      for (const g of n.gone) this.unhook(n, g);
+      if (n.room) this.unhook(n, n.room);
     }
     this.nodes.clear();
   }

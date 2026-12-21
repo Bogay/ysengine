@@ -127,7 +127,22 @@ try {
     const f = buf3.getChannelData(0);
     let q = 0;
     for (let i = 0.5 * rate; i < rate * 0.9; i++) q += f[i] * f[i];
+    // A soft knee: the docs' `compressor: -20` (knee 30, ratio 12).
+    const c4 = new OfflineAudioContext(1, rate, rate);
+    const b4 = new window.Buses(() => c4, echo);
+    b4.define([{ name: 'soft', parent: 'master', volume: 1, level: 1, duck: null,
+                 effects: { ...none, compressor: { threshold: -20, knee: 30, ratio: 12, attack: 0.003, release: 0.25 } } }]);
+    const tone4 = c4.createOscillator();
+    tone4.frequency.value = 220;
+    const half4 = c4.createGain();
+    half4.gain.value = 0.5;
+    tone4.connect(half4).connect(b4.input('soft'));
+    tone4.start(0);
+    const g = (await c4.startRendering()).getChannelData(0);
+    let q4 = 0;
+    for (let i = 0.6 * rate; i < rate; i++) q4 += g[i] * g[i];
     return {
+      soft: Math.sqrt(q4 / (0.4 * rate)),
       squashed: Math.sqrt(q / (0.4 * rate)),
       roomDry: f[1.2 * rate + 10], roomWet: f[1.25 * rate + 10],
       full: rms(0.3, 0.9), ducked: rms(1.2, 1.9), back: rms(2.4, 2.9),
@@ -148,6 +163,9 @@ try {
   const want = sine * 10 ** (-5.7 / 20);
   console.log(`compressor: ${(20 * Math.log10(r.squashed / sine)).toFixed(2)} dB (the desktop: -5.7)`);
   check('the compressor turns the loud tone down as the desktop does', Math.abs(r.squashed / want - 1) < 0.15);
+  // And crates/gay-desktop/src/audio_bus.rs's soft-knee test: +0.76 dB.
+  console.log(`soft knee: ${(20 * Math.log10(r.soft / sine)).toFixed(2)} dB (the desktop: +0.76)`);
+  check('a soft-knee compressor as the desktop\'s', Math.abs(20 * Math.log10(r.soft / sine) - 0.76) < 1);
   check('a reverb at mix 0.5: the dry half', Math.abs(r.roomDry - 0.5) < 1e-3);
   check('and its impulse, not normalised', Math.abs(r.roomWet - 0.25) < 1e-3);
   console.log(failed ? `${failed} failed` : 'audio buses in Chromium: all passed');

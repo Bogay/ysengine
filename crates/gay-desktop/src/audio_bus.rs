@@ -431,7 +431,7 @@ impl BusOut {
             compressor: CompSlot {
                 on: false,
                 running: false,
-                squash: Squash { threshold: 0.0, knee: 0.0, ratio: 1.0, attack: 0.0, release: 0.0 },
+                squash: Squash::new(0.0, 0.0, 1.0, 0.0, 0.0, 48_000.0),
                 amount: Ramp::new(0.0, false),
                 comp: Compressor::default(),
             },
@@ -500,7 +500,7 @@ impl BusOut {
                 }
                 debug_assert!(lines.is_none() && rooms.is_none(), "taken in read_ctl");
                 if let Some(c) = effects.compressor {
-                    self.compressor.set(c, steps);
+                    self.compressor.set(c, steps, self.rate);
                 }
                 if let Some(r) = effects.reverb {
                     self.reverb.set(r, steps);
@@ -592,7 +592,7 @@ impl BusOut {
         let k = &mut self.compressor;
         if k.running {
             let peak = self.out.iter().fold(0.0f64, |m, x| m.max(x.abs()));
-            let g = k.comp.gain(peak, &k.squash, self.rate);
+            let g = k.comp.gain(peak, &k.squash);
             let a = k.amount.value;
             self.out.iter_mut().for_each(|x| *x *= 1.0 + a * (g - 1.0));
         }
@@ -616,19 +616,14 @@ impl BusOut {
 }
 
 impl CompSlot {
-    fn set(&mut self, c: Option<gay_formats::audio_buses::Squash>, steps: u64) {
+    fn set(&mut self, c: Option<gay_formats::audio_buses::Squash>, steps: u64, rate: f64) {
         match c {
             Some(c) => {
                 if !self.running {
                     self.comp.reset();
                 }
-                self.squash = Squash {
-                    threshold: f64::from(c.threshold),
-                    knee: f64::from(c.knee),
-                    ratio: f64::from(c.ratio),
-                    attack: f64::from(c.attack),
-                    release: f64::from(c.release),
-                };
+                let f = f64::from;
+                self.squash = Squash::new(f(c.threshold), f(c.knee), f(c.ratio), f(c.attack), f(c.release), rate);
                 self.on = true;
                 self.running = true;
                 self.amount.to(1.0, steps);
@@ -890,6 +885,23 @@ mod tests {
         let want = SINE * 10f64.powf(-5.7 / 20.0);
         assert!((r / want - 1.0).abs() < 0.15, "{r} vs about {want}");
     }
+
+    #[test]
+    fn a_compressor_with_a_soft_knee() {
+        // The docs' `compressor: -20` (knee 30, ratio 12): the knee runs
+        // from -20 to +10 dB, so a -6 dB tone is in it; web/audio-bus.e2e.mjs
+        // checks Chromium's compressor against the same figure.
+        let mut a = with_tone("loud", 220.0, 2.0);
+        a.buses(&json!({"bus": {"effects": {"compressor": -20}}}));
+        a.sound(&json!({"sound": "loud", "bus": "bus"}));
+        rms(&mut a, 24_000);
+        let r = rms(&mut a, 4_800);
+        let db = 20.0 * (r / SINE).log10();
+        assert!((db - SOFT_KNEE_DB).abs() < 0.1, "{db} dB");
+    }
+
+    /// What the soft-knee test's tone comes out at, in dB.
+    const SOFT_KNEE_DB: f64 = 0.76;
 
     #[test]
     fn counts_what_plays_under_a_bus() {
