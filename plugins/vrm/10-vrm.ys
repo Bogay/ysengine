@@ -98,7 +98,7 @@ defn- vrm-impl-v0-expressions(gltf v):
 
 # Each node of the tree under node i, parents first, with its first child.
 defn- vrm-impl-tree(gltf names parents i):
-  kids =: get(get(get(gltf "nodes") i) "children" [])
+  kids =: get(get-in(gltf ["nodes" i]) "children" [])
   =>: cons(hash-map("node" get(names i) "parent" get(names get(parents i))
                     "tail" when(seq(kids) get(names first(kids))))
            mapcat(\(vrm-impl-tree(gltf names parents _)) kids))
@@ -108,7 +108,7 @@ defn- vrm-impl-tree(gltf names parents i):
 # joints' radius. Colliders farther than that are left out of its steps.
 defn- vrm-impl-reach(gltf names joints):
   index =: zipmap(names range(count(names)))
-  len =: fn([j] if(get(j "tail") v3-len(vec(get(get(get(gltf "nodes") get(index get(j "tail"))) "translation" [0 0 0]))) 0.07))
+  len =: fn([j] if(get(j "tail") v3-len(vec(get(get-in(gltf ["nodes" get(index get(j "tail"))]) "translation" [0 0 0]))) 0.07))
   =>: apply(+ apply(max 0 map(\(get(_ "radius")) joints)) map(len joints))
 
 # The springs and every collider ({"springs" [...] "colliders" [...]});
@@ -175,7 +175,7 @@ defn- vrm-impl-v1-bones(v names):
 defn- vrm-impl-v1-expressions(gltf v):
   binds =:
     fn(e):
-      =>: reduce(fn([acc b] assoc(acc vrm-impl-morph(gltf get(get(get(gltf "nodes") get(b "node")) "mesh") get(b "index"))
+      =>: reduce(fn([acc b] assoc(acc vrm-impl-morph(gltf get(get-in(gltf ["nodes" get(b "node")]) "mesh") get(b "index"))
                                   get(b "weight" 1)))
                  {} get(e "morphTargetBinds" []))
   all =: merge(get-in(v ["expressions" "preset"] {}) get-in(v ["expressions" "custom"] {}))
@@ -196,7 +196,7 @@ defn- vrm-impl-v1-springs(gltf names parents):
         fn(k):
           j =: get(js k)
           =>: hash-map("node" get(names get(j "node")) "parent" get(names get(parents get(j "node")))
-                       "tail" get(names get(get(js inc(k)) "node"))
+                       "tail" get(names get-in(js [inc(k) "node"]))
                        "stiffness" get(j "stiffness" 1) "drag" get(j "dragForce" 0.5) "radius" get(j "hitRadius" 0)
                        "gravity" v3-scale(vec(get(j "gravityDir" [0 -1 0])) get(j "gravityPower" 0)))
       groups =: get(sb "colliderGroups" [])
@@ -246,7 +246,7 @@ defn- vrm-impl-local(n):
 
 # Node i's rest matrix in the mesh's own space.
 defn- vrm-impl-rest(gltf parents i):
-  local =: vrm-impl-local(get(get(gltf "nodes") i))
+  local =: vrm-impl-local(get-in(gltf ["nodes" i]))
   p =: get(parents i)
   =>: if(nil?(p) local m4-mul(vrm-impl-rest(gltf parents p) local))
 
