@@ -305,8 +305,8 @@ defn ed-commands(s ui in lay):
   # A text area (the code) or an open menu keeps plain letters too.
   keys =: if((ui-impl-focus-kind(ui) == "menu") into({} filter(\(ui-impl-lists-chord?(first(get(ed-key-table() first(_))))) keys)) keys)
   # While a text field or the code has the focus, its own keys win: ctrl+z
-  # and ctrl+d don't reach the scene.
-  keys =: if(ui-typing?(ui) dissoc(keys "undo" "redo" "duplicate" "delete" "copy" "cut" "paste" "select-all") keys)
+  # and ctrl+d don't reach the scene, and ctrl+/ comments the code's lines.
+  keys =: if(ui-typing?(ui) dissoc(keys "undo" "redo" "duplicate" "delete" "copy" "cut" "paste" "select-all" "shortcuts") keys)
   # While playing, the keys are the game's: only ctrl+s still saves.
   keys =: if((s.mode == "play") select-keys(keys ["save"]) keys)
   # The Input tool waiting for a key takes every key (56-input.ys).

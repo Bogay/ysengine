@@ -46,6 +46,8 @@ err =: test-step(c2 {"games" {"game" {"status" "error" "error" "main.ys line 2 -
 lay =: ed-lay(code)
 # Typing f or Home in the code doesn't move the view (F / Home are the view's).
 in-code =: assoc-in(c2 ["ui" "focus"] "code:main.ys")
+# ctrl+/ comments the code's lines out; the shortcuts list stays shut.
+slash =: test-step(in-code {"pressed" ["/"] "keys" ["ctrl"]})
 typed-f =: test-step(test-step(in-code {"pressed" ["f"] "text" "f"}) {"pressed" ["home"]})
 # Format: shift+alt+f in the code asks; the answer is an unsaved edit.
 messy =: assoc-in(in-code ["tools" "code" "text"] texts.messy)
@@ -83,6 +85,7 @@ fmt-err =: test-step(fmt-ask.0 {"fs" {"code-fmt" {"error" "not formatted - no"}}
   expect("the view gets the top" (lay.view.3 < ed-layout(1200 720).view.3) true)
   expect("f and Home in the code leave the view" typed-f.cam c2.cam)
   expect("and f is typed" get-in(typed-f ["tools" "code" "text"]) str(texts.v1 "f"))
+  expect("ctrl+/ in the code leaves the shortcuts list shut" get(slash "keys-open") nil)
   expect("the code gets the rest" (lay.view.3 + lay.code.3) ed-layout(1200 720).view.3)
   expect("shift+alt+f asks to format the text" fmt-asks vector(vector("format" texts.messy)))
   expect("the F the keys type isn't kept" get-in(fmt-ask.0 ["tools" "code" "text"]) texts.messy)
