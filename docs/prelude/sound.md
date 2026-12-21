@@ -184,11 +184,11 @@ defn config():
   - `highpass` and `lowpass`: a cutoff in Hz, or `{freq: 800, q: 2}` for a resonant one (`q`
     0.707 by default: no bump at the cutoff);
   - `delay`: an echo, seconds, or `{time: 0.3, feedback: 0.4, mix: 0.3}` (`feedback` up to 0.95
-    feeds the echo round again; `mix` 0 is dry, 1 only the echo; `time` up to 2 s).
+    feeds the echo round again; `mix` 0 is dry, 1 only the echo; `time` from 0.003 to 2 s).
 - `duck`: the bus gets quieter, to `to` of its level over `attack` seconds, while anything
   plays on the bus `by` names (or on one under it), and comes back over `release` once nothing
   does. `duck: voice` is `{by: voice, to: 0.35, attack: 0.1, release: 0.6}`. A bus can't
-  duck by a bus it plays through.
+  duck by a bus it plays through, or by one that plays through it.
 
 A `sound` or `music` effect picks its bus with `"bus"`: `play-sound("line-07" "bus" "voice")`,
 `{"music" "theme" "bus" "score"}`. A voice sent again with another bus starts again there. A
@@ -205,8 +205,12 @@ fx: s if(s.under set-bus("world" "lowpass" 500 "fade" 0.5) set-bus("world" "lowp
 An effect the bus didn't have starts from where it does nothing (a lowpass wide open, an
 echo at `mix` 0) and ramps to the new setting, and one taken out ramps back there. `"at"` times
 the change within its tick as a sound's does. Returning the same settings again every update
-changes nothing. A hot reload that changes `buses:` builds them again; a bus moved to another
-parent starts empty there.
+changes nothing. A hot reload that changes `buses:` sets them again from it (the player's levels
+stay, `set-bus` changes go); a bus moved to another parent, and the buses under it, start empty
+there.
+
+The game's `volume` for a bus and the player's level are two gains, and a change names only what
+it changes, so a `set-bus` timed with `"at"` and a level change before it both hold.
 
 The filters and the echo are the same maths on the desktop and in the browser (Web Audio's
 biquad and delay nodes): a bus sounds the same in both. Muted runs, `shot` and `replay`

@@ -44,10 +44,10 @@ try {
     const b = new window.Buses(() => ctx);
     const none = { highpass: null, lowpass: null, delay: null };
     b.define([
-      { name: 'master', parent: null, gain: 1, effects: none, duck: null },
-      { name: 'music', parent: 'master', gain: 1, effects: none, duck: { by: 'voice', to: 0.25, attack: 0.05, release: 0.1 } },
-      { name: 'sound', parent: 'master', gain: 1, effects: none, duck: null },
-      { name: 'voice', parent: 'sound', gain: 1, effects: none, duck: null },
+      { name: 'master', parent: null, volume: 1, level: 1, effects: none, duck: null },
+      { name: 'music', parent: 'master', volume: 1, level: 1, effects: none, duck: { by: 'voice', to: 0.25, attack: 0.05, release: 0.1 } },
+      { name: 'sound', parent: 'master', volume: 1, level: 1, effects: none, duck: null },
+      { name: 'voice', parent: 'sound', volume: 1, level: 1, effects: none, duck: null },
     ]);
     // Music: a 220 Hz tone all along; a silent "line" on voice from 1 s to 2 s.
     const tone = (f, bus, from, to) => {
@@ -79,8 +79,8 @@ try {
     // Filters and echo on a second context (the first is spent).
     const c2 = new OfflineAudioContext(1, rate * 2, rate);
     const b2 = new window.Buses(() => c2);
-    b2.define([{ name: 'world', parent: 'master', gain: 1, effects: { ...none, lowpass: { freq: 600, q: Math.SQRT1_2 } }, duck: null },
-               { name: 'cave', parent: 'master', gain: 0.5, effects: { ...none, delay: { time: 0.25, feedback: 0.5, mix: 0.5 } }, duck: null }]);
+    b2.define([{ name: 'world', parent: 'master', volume: 1, level: 1, effects: { ...none, lowpass: { freq: 600, q: Math.SQRT1_2 } }, duck: null },
+               { name: 'cave', parent: 'master', volume: 0.5, level: 1, effects: { ...none, delay: { time: 0.25, feedback: 0.5, mix: 0.5 } }, duck: null }]);
     const hiss = c2.createOscillator();
     hiss.frequency.value = 6000;
     hiss.connect(b2.input('world'));

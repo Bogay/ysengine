@@ -12,7 +12,7 @@
 //! audio can play at all ([`Mixer::set_running`]: a browser allows audio
 //! only after a key or mouse press).
 
-pub use crate::audio_buses::{BusDef, Buses, Effects, MUSIC, SOUND};
+pub use crate::audio_buses::{BusDef, Buses, Effects, EffectsChange, MUSIC, SOUND};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -446,10 +446,10 @@ pub enum Cmd {
     /// Build the buses, parents first: new ones, and changes to those there
     /// (a bus no longer listed stays for what plays on it).
     Buses(Vec<BusDef>),
-    /// Steer a bus: ramp its gain and effects to these over `fade`
-    /// (an effect left out heads for where it does nothing, then stops).
-    /// `at` as for Play.
-    Bus { name: String, gain: f32, effects: Effects, fade: f32, at: Option<f32> },
+    /// Steer a bus: ramp what it names (the game's volume, the player's
+    /// level, effects) over `fade`, leaving the rest; an effect taken out
+    /// heads for where it does nothing, then stops. `at` as for Play.
+    Bus { name: String, volume: Option<f32>, level: Option<f32>, effects: EffectsChange, fade: f32, at: Option<f32> },
     /// A note about a bad effect, given once.
     Note(String),
 }
@@ -479,8 +479,8 @@ impl Cmd {
                 "op": "make", "name": m.name, "rate": m.rate, "channels": m.channels, "samples": m.samples,
             }),
             Cmd::Buses(list) => json!({"op": "buses", "buses": list.iter().map(BusDef::json).collect::<Vec<_>>()}),
-            Cmd::Bus { name, gain, effects, fade, at } => {
-                json!({"op": "bus", "name": name, "gain": gain, "effects": effects.json(), "fade": fade, "at": at})
+            Cmd::Bus { name, volume, level, effects, fade, at } => {
+                json!({"op": "bus", "name": name, "volume": volume, "level": level, "effects": effects.json(), "fade": fade, "at": at})
             }
             Cmd::Note(text) => json!({"op": "note", "text": text}),
         }
@@ -1177,7 +1177,7 @@ mod tests {
         a.volume(&json!({"volume": {"music": 0.5}}));
         let (c, changed) = a.volume(&json!({"volume": {"master": 0.8}}));
         assert!(changed);
-        assert!(matches!(&c[..], [Cmd::Bus { name, gain, fade, .. }] if name == "master" && (gain - 0.8).abs() < 1e-6 && *fade == 0.0));
+        assert!(matches!(&c[..], [Cmd::Bus { name, level: Some(l), volume: None, fade, .. }] if name == "master" && (l - 0.8).abs() < 1e-6 && *fade == 0.0));
         assert_eq!(a.buses().show_levels(), "master 0.8 music 0.5 sound 1");
         // A sound's own gain is its volume: the bus holds the levels.
         let c = a.music(&json!({"music": "theme", "volume": 0.5}));
@@ -1208,7 +1208,7 @@ mod tests {
         assert!(matches!(&c[..], [Cmd::Start { music: true, bus, .. }] if bus == "score"));
         // The bus effect steers a bus; a bus or sound effect is no volume effect.
         let (c, log) = a.bus(&json!({"bus": "score", "volume": 0.5, "fade": 1}));
-        assert!(matches!(&c[..], [Cmd::Bus { name, gain, fade, .. }] if name == "score" && *gain == 0.5 && *fade == 1.0));
+        assert!(matches!(&c[..], [Cmd::Bus { name, volume: Some(v), level: None, fade, .. }] if name == "score" && *v == 0.5 && *fade == 1.0));
         assert_eq!(log.as_deref(), Some("score volume=0.5 fade=1"));
         assert!(!is_volume_effect(&json!({"bus": "score", "volume": 0.5})) && is_bus_effect(&json!({"bus": "score", "volume": 0.5})));
         assert!(!is_bus_effect(&json!({"sound": "x", "bus": "score"})));
@@ -1324,7 +1324,7 @@ mod tests {
         assert!(a.listener(&json!({"listener": [-2, 0, 0], "target": [5, 0, 0]})).0.is_empty(), "the same listener: nothing");
         // A volume change is the bus's: the voice keeps where it is heard.
         let (c, _) = a.volume(&json!({"volume": {"sound": 0.5}}));
-        assert!(matches!(&c[..], [Cmd::Bus { name, gain, .. }] if name == "sound" && close(*gain, 0.5)), "{c:?}");
+        assert!(matches!(&c[..], [Cmd::Bus { name, level: Some(l), .. }] if name == "sound" && close(*l, 0.5)), "{c:?}");
         // Facing -x now, the fire (at +x) is behind: centred; one at +z is on the left.
         a.listener(&json!({"listener": [0, 0, 0], "target": [-1, 0, 0]}));
         let (_, p) = play(&a.sound(&json!({"sound": "hit", "pos": [0, 0, 3]})));

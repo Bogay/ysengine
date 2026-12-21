@@ -13,7 +13,7 @@
 //! itself on that bus and the ones above it while it plays, which is what
 //! a ducked bus listens for.
 
-use crate::audio_rules::{BusDef, Effects, SOUND};
+use crate::audio_rules::{BusDef, EffectsChange, SOUND};
 use gay_dsp::{Delay, Ramp, Svf};
 use gay_formats::audio_buses::{MASTER, MAX_DELAY};
 use rodio::mixer::{Mixer, MixerSource};
@@ -28,7 +28,8 @@ use std::time::Duration;
 const MIN_RAMP: f64 = 0.01;
 /// Where a highpass does nothing: it opens (and closes) from here.
 const HIGHPASS_OFF: f64 = 10.0;
-/// Where a lowpass does nothing, as a part of the sample rate (and at most 20 kHz).
+/// Where a lowpass does nothing (then it stops), as a part of the sample
+/// rate: also the highest cutoff either filter takes, as in the browser.
 const LOWPASS_OFF: f64 = 0.45;
 
 /// What the engine wants of a bus, read by the audio thread.
@@ -42,12 +43,44 @@ pub struct BusCtl {
     removed: AtomicBool,
 }
 
-/// A change to a bus: new targets for its gain and effects, ramped over
-/// `fade` from `at` on the audio clock (None: at once), or its ducking.
+/// A change to a bus: new targets for what it names (the game's volume,
+/// the player's level, effects), ramped over `fade` from `at` on the audio
+/// clock (None: at once), or its ducking.
 enum Msg {
     /// `snap`: no ramp at all (a bus just built takes its settings at once).
-    Set { at: Option<f64>, gain: f32, effects: Effects, fade: f32, snap: bool, lines: Option<Vec<Delay>> },
+    Set { at: Option<f64>, volume: Option<f32>, level: Option<f32>, effects: EffectsChange, fade: f32, snap: bool, lines: Option<Vec<Delay>> },
     Duck(Option<DuckLink>),
+}
+
+impl Msg {
+    fn at(&self) -> f64 {
+        match self {
+            Msg::Set { at, .. } => at.unwrap_or(0.0),
+            Msg::Duck(_) => 0.0,
+        }
+    }
+
+    /// A newer change `m` that comes sooner takes what it sets out of this
+    /// later one, as Web Audio's cancelAndHoldAtTime does in the browser.
+    fn give_way(&mut self, m: &Msg) {
+        if let (Msg::Set { volume, level, effects, .. }, Msg::Set { volume: v2, level: l2, effects: e2, .. }) = (self, m) {
+            if v2.is_some() {
+                *volume = None;
+            }
+            if l2.is_some() {
+                *level = None;
+            }
+            if e2.highpass.is_some() {
+                effects.highpass = None;
+            }
+            if e2.lowpass.is_some() {
+                effects.lowpass = None;
+            }
+            if e2.delay.is_some() {
+                effects.delay = None;
+            }
+        }
+    }
 }
 
 /// A ducked bus's link to the bus it listens to.
@@ -105,9 +138,14 @@ impl Graph {
     /// parent, gets a new mixer (what played on the old one stops); the
     /// rest take the new gain and effects at once.
     pub fn define(&mut self, defs: &[BusDef]) {
+        // A bus under one built again is built again too: its old output
+        // went into the old one's mixer.
+        let mut rebuilt: Vec<String> = Vec::new();
         for d in defs {
-            let same = self.nodes.get(&d.name).is_some_and(|n| n.parent == d.parent);
+            let same = self.nodes.get(&d.name).is_some_and(|n| n.parent == d.parent)
+                && !d.parent.as_ref().is_some_and(|p| rebuilt.contains(p));
             if !same {
+                rebuilt.push(d.name.clone());
                 if let Some(old) = self.nodes.remove(&d.name) {
                     old.ctl.removed.store(true, Ordering::Relaxed);
                 }
@@ -121,7 +159,9 @@ impl Graph {
                 into.add(BusOut::new(src, ctl.clone(), now));
                 self.nodes.insert(d.name.clone(), Node { mixer, ctl, parent: d.parent.clone(), lines: false });
             }
-            self.send(&d.name, d.gain, &d.effects, 0.0, !same, None);
+            let fx = &d.effects;
+            let all = EffectsChange { highpass: Some(fx.highpass), lowpass: Some(fx.lowpass), delay: Some(fx.delay) };
+            self.send(&d.name, Some(d.volume), Some(d.level), &all, 0.0, !same, None);
         }
         // Link the ducked buses to the ones they listen to (rebuilt or not).
         for d in defs {
@@ -135,20 +175,21 @@ impl Graph {
         }
     }
 
-    /// Ramp a bus to `gain` and `effects` over `fade` seconds, from `at` on
-    /// the audio clock (None: now).
-    pub fn steer(&mut self, name: &str, gain: f32, effects: &Effects, fade: f32, at: Option<f64>) {
-        self.send(name, gain, effects, fade, false, at);
+    /// Ramp what a bus change names (volume, level, effects) over `fade`
+    /// seconds, from `at` on the audio clock (None: now).
+    pub fn steer(&mut self, name: &str, volume: Option<f32>, level: Option<f32>, effects: &EffectsChange, fade: f32, at: Option<f64>) {
+        self.send(name, volume, level, effects, fade, false, at);
     }
 
-    fn send(&mut self, name: &str, gain: f32, effects: &Effects, fade: f32, snap: bool, at: Option<f64>) {
-        let want_lines = effects.delay.is_some() && self.nodes.get(name).is_some_and(|n| !n.lines);
+    #[allow(clippy::too_many_arguments)]
+    fn send(&mut self, name: &str, volume: Option<f32>, level: Option<f32>, effects: &EffectsChange, fade: f32, snap: bool, at: Option<f64>) {
+        let want_lines = matches!(effects.delay, Some(Some(_))) && self.nodes.get(name).is_some_and(|n| !n.lines);
         let lines = want_lines.then(|| self.lines());
         let Some(n) = self.nodes.get_mut(name) else { return };
         if lines.is_some() {
             n.lines = true;
         }
-        n.ctl.send(Msg::Set { at, gain, effects: *effects, fade, snap, lines });
+        n.ctl.send(Msg::Set { at, volume, level, effects: *effects, fade, snap, lines });
     }
 
     /// Where a sound on `bus` goes: that bus's mixer, and the buses it
@@ -270,6 +311,7 @@ struct FilterSlot {
 
 impl FilterSlot {
     fn new(off: f64, max: f64, channels: usize) -> FilterSlot {
+        debug_assert!(off <= max);
         FilterSlot { on: false, running: false, freq: Ramp::new(off, true), k: 2f64.sqrt(), off, max, svf: vec![Svf::default(); channels] }
     }
 
@@ -321,64 +363,68 @@ struct BusOut {
     rate: f64,
     channels: usize,
     ch: usize,
-    gain: Ramp,
+    volume: Ramp,
+    level: Ramp,
     highpass: FilterSlot,
     lowpass: FilterSlot,
     delay: DelaySlot,
     /// Per frame, the filters' coefficients: (highpass g, lowpass g).
     g: (f64, f64),
     duck: Option<DuckLink>,
+    /// The ducking's gain now, where it heads, and its step a frame.
     ducked: f64,
+    duck_to: f64,
+    duck_step: f64,
 }
 
 impl BusOut {
     fn new(input: MixerSource, ctl: Arc<BusCtl>, clock: Now) -> BusOut {
         let rate = f64::from(input.sample_rate().get());
         let channels = usize::from(input.channels().get());
-        let lp_off = (rate * LOWPASS_OFF).min(20_000.0);
         BusOut {
             input,
             ctl,
             seq: 0,
             clock,
-            pending: Vec::new(),
+            pending: Vec::with_capacity(16),
             rate,
             channels,
             ch: 0,
-            gain: Ramp::new(1.0, false),
+            volume: Ramp::new(1.0, false),
+            level: Ramp::new(1.0, false),
             highpass: FilterSlot::new(HIGHPASS_OFF, rate * LOWPASS_OFF, channels),
-            lowpass: FilterSlot::new(lp_off, rate * LOWPASS_OFF, channels),
+            lowpass: FilterSlot::new(rate * LOWPASS_OFF, rate * LOWPASS_OFF, channels),
             delay: DelaySlot { on: false, running: false, samples: 1, feedback: Ramp::new(0.0, false), mix: Ramp::new(0.0, false), lines: Vec::new() },
             g: (0.0, 0.0),
             duck: None,
             ducked: 1.0,
-        }
-    }
-
-    fn at(m: &Msg) -> f64 {
-        match m {
-            Msg::Set { at, .. } => at.unwrap_or(0.0),
-            Msg::Duck(_) => 0.0,
+            duck_to: 1.0,
+            duck_step: 0.0,
         }
     }
 
     /// Take new changes (unless the engine holds the queue just now), and
-    /// carry out those that are due, in order.
+    /// carry out those that are due, in time order. A newer change that
+    /// comes sooner than one still waiting takes over what it sets.
     fn read_ctl(&mut self) {
         let seq = self.ctl.seq.load(Ordering::Acquire);
         if seq != self.seq
             && let Ok(mut q) = self.ctl.changes.try_lock()
         {
             self.seq = seq;
-            self.pending.append(&mut q);
-            self.pending.sort_by(|a, b| Self::at(a).total_cmp(&Self::at(b)));
-        }
-        if self.pending.is_empty() {
-            return;
+            for m in q.drain(..) {
+                let t = m.at();
+                for p in self.pending.iter_mut().filter(|p| p.at() > t) {
+                    p.give_way(&m);
+                }
+                self.pending.push(m);
+            }
+            // Stable: changes for the same time keep the order they were sent in.
+            self.pending.sort_by(|a, b| a.at().total_cmp(&b.at()));
         }
         let now = self.clock.secs();
-        let due = self.pending.iter().take_while(|m| Self::at(m) <= now).count();
-        for m in self.pending.drain(..due).collect::<Vec<_>>() {
+        while self.pending.first().is_some_and(|m| m.at() <= now) {
+            let m = self.pending.remove(0);
             self.apply(m);
         }
     }
@@ -386,16 +432,26 @@ impl BusOut {
     fn apply(&mut self, m: Msg) {
         match m {
             Msg::Duck(link) => self.duck = link,
-            Msg::Set { gain, effects, fade, snap, lines, .. } => {
+            Msg::Set { volume, level, effects, fade, snap, lines, .. } => {
                 let steps = if snap { 0 } else { (f64::from(fade).max(MIN_RAMP) * self.rate) as u64 };
-                self.gain.to(f64::from(gain), steps);
-                self.highpass.set(effects.highpass, steps);
-                self.lowpass.set(effects.lowpass, steps);
+                if let Some(v) = volume {
+                    self.volume.to(f64::from(v), steps);
+                }
+                if let Some(l) = level {
+                    self.level.to(f64::from(l), steps);
+                }
+                if let Some(f) = effects.highpass {
+                    self.highpass.set(f, steps);
+                }
+                if let Some(f) = effects.lowpass {
+                    self.lowpass.set(f, steps);
+                }
                 if let Some(l) = lines {
                     self.delay.lines = l;
                 }
+                let Some(delay) = effects.delay else { return };
                 let d = &mut self.delay;
-                match effects.delay {
+                match delay {
                     Some(e) if !d.lines.is_empty() => {
                         if !d.running {
                             d.lines.iter_mut().for_each(Delay::clear);
@@ -420,7 +476,8 @@ impl BusOut {
     /// Once a frame: the ramps step, the ducking follows what plays on its bus.
     fn frame(&mut self) {
         self.read_ctl();
-        self.gain.step();
+        self.volume.step();
+        self.level.step();
         self.highpass.step();
         self.lowpass.step();
         self.g = (Svf::g(self.highpass.freq.value, self.rate), Svf::g(self.lowpass.freq.value, self.rate));
@@ -430,15 +487,19 @@ impl BusOut {
         if !d.on && !d.mix.moving() {
             d.running = false;
         }
-        let target = match &self.duck {
+        // Ducking ramps from where it is to where it heads over its attack
+        // or release, as the browser's does.
+        let (to, secs) = match &self.duck {
             Some(k) if k.by.active() > 0 => (f64::from(k.to), k.attack),
             Some(k) => (1.0, k.release),
             None => (1.0, 0.0),
         };
-        let (to, secs) = target;
+        if to != self.duck_to {
+            self.duck_to = to;
+            self.duck_step = (to - self.ducked).abs() / (f64::from(secs).max(MIN_RAMP) * self.rate);
+        }
         if self.ducked != to {
-            let span = self.duck.as_ref().map_or(1.0, |k| (1.0 - f64::from(k.to)).abs().max(1e-6));
-            let step = span / (f64::from(secs).max(MIN_RAMP) * self.rate);
+            let step = self.duck_step;
             self.ducked = if self.ducked < to { (self.ducked + step).min(to) } else { (self.ducked - step).max(to) };
         }
     }
@@ -468,7 +529,7 @@ impl Iterator for BusOut {
         if d.running {
             x = d.lines[ch].run(x, d.samples, d.feedback.value, d.mix.value);
         }
-        Some((x * self.gain.value * self.ducked) as Sample)
+        Some((x * self.volume.value * self.level.value * self.ducked) as Sample)
     }
 }
 
@@ -590,6 +651,32 @@ mod tests {
         rms(&mut a, 48_000); // the line ends, and the release
         let back = rms(&mut a, 4_800);
         assert!((back - SINE).abs() < 0.01, "back after the release: {back}");
+    }
+
+    #[test]
+    fn a_bus_under_a_moved_bus_still_plays() {
+        let mut a = with_tone("tone", 440.0, 3.0);
+        a.buses(&json!({"fx": {}, "voice": {"parent": "fx"}}));
+        a.buses(&json!({"fx": {"parent": "sound"}, "voice": {"parent": "fx"}}));
+        a.sound(&json!({"sound": "tone", "bus": "voice"}));
+        let r = rms(&mut a, 4_800);
+        assert!((r - SINE).abs() < 0.01, "voice heard through the rebuilt fx: {r}");
+    }
+
+    #[test]
+    fn a_level_now_and_a_volume_to_come_both_hold() {
+        let mut a = with_tone("tone", 440.0, 3.0);
+        a.buses(&json!({"voice": {}}));
+        a.set_tick(Some(0.0));
+        a.sound(&json!({"sound": "tone", "bus": "voice"}));
+        a.bus(&json!({"bus": "voice", "volume": 0.5, "at": 0.5}));
+        a.volume(&json!({"volume": {"voice": 0.5}}));
+        rms(&mut a, 960);
+        let early = rms(&mut a, 4_800);
+        assert!((early - SINE * 0.5).abs() < 0.01, "the level now: {early}");
+        rms(&mut a, 24_000);
+        let late = rms(&mut a, 4_800);
+        assert!((late - SINE * 0.25).abs() < 0.01, "then the volume as well: {late}");
     }
 
     #[test]

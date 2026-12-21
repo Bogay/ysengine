@@ -6,73 +6,111 @@
 // the same echo.
 //
 // A bus is a chain, input to output:
-//   in -> highpass -> lowpass -> (dry + delay -> wet) -> gain -> duck -> parent's in
-// with master's going to ctx.destination. Every bus has every node: an effect
-// that is off sits where it does nothing (the highpass at 10 Hz, the lowpass
-// at the Nyquist frequency, the echo's wet at 0), so turning one on or off
-// is a ramp and nothing is reconnected.
+//   in -> highpass -> lowpass -> (dry + delay -> wet) -> volume -> level -> duck -> parent's in
+// with master's going to ctx.destination. `volume` is the game's gain for the
+// bus and `level` the player's (the volume effect), two nodes so that a change
+// to one never undoes a change to the other still to come. Every bus has every
+// node: an effect that is off sits where it does nothing (the highpass at 0 Hz,
+// the lowpass at the Nyquist frequency, the echo's wet at 0), so turning one on
+// or off is a ramp (from or to the desktop's 10 Hz and 0.45 of the sample rate,
+// where its filters stop) and nothing is reconnected.
 //
 // The nodes are made when a sound first needs the bus (there is no
 // AudioContext before the first key press); until then a bus is its settings.
 
 const MIN_RAMP = 0.01; // seconds: a change this fast doesn't click
-const HIGHPASS_OFF = 10;
+const HIGHPASS_OFF = 10; // where the desktop's highpass stops; 0 does nothing here
+const TOP = 0.45; // of the sample rate: the highest cutoff, where the lowpass stops
 const MAX_DELAY = 2; // crates/gay-formats/src/audio_buses.rs MAX_DELAY
 const Q = (q) => 20 * Math.log10(q); // a biquad's lowpass/highpass Q is in dB
+
+/** Where `param` is at time `t`, by the ramp this file last gave it. */
+function valueAt(param, t) {
+  const r = param.ramp;
+  if (!r || t >= r.t1) return r ? r.v1 : param.value;
+  if (t <= r.t0) return r.v0;
+  const k = (t - r.t0) / (r.t1 - r.t0);
+  return r.exp ? r.v0 * Math.pow(r.v1 / r.v0, k) : r.v0 + (r.v1 - r.v0) * k;
+}
 
 /** Ramp `param` to `to` over `secs` from time `t` (on the context's clock),
  *  from wherever it is then; `exp` for a frequency (heard by ratio). */
 function rampTo(param, to, t, secs, exp) {
+  const from = valueAt(param, t);
   if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(t);
-  else { param.cancelScheduledValues(t); param.setValueAtTime(param.value, t); }
+  else {
+    // No hold (Firefox): cut the ramp under way at t on the line it was on.
+    param.cancelScheduledValues(t);
+    if (exp && from > 0) param.exponentialRampToValueAtTime(from, t);
+    else param.linearRampToValueAtTime(from, t);
+  }
   const end = t + Math.max(secs, MIN_RAMP);
-  if (exp && to > 0 && param.value > 0) param.exponentialRampToValueAtTime(to, end);
+  const geo = exp && to > 0 && from > 0;
+  if (geo) param.exponentialRampToValueAtTime(to, end);
   else param.linearRampToValueAtTime(to, end);
+  param.ramp = { t0: t, v0: from, t1: end, v1: to, exp: geo };
+  return end;
 }
 
 /** Set `param` to `to` from `t` on, with no ramp. */
 function setAt(param, to, t) {
   param.cancelScheduledValues(t);
   param.setValueAtTime(to, t);
+  param.ramp = { t0: t, v0: to, t1: t, v1: to, exp: false };
 }
 
 export class Buses {
   constructor(context) {
     this.context = context;   // () => the AudioContext, once there is one
-    this.defs = new Map();    // name -> {name, parent, gain, effects, duck}
+    this.defs = new Map();    // name -> {name, parent, volume, level, effects, duck}
     this.nodes = new Map();   // name -> the bus's nodes, once made
     this.active = new Map();  // name -> sounds playing on it or under it
     for (const name of ['master', 'music', 'sound']) {
-      this.defs.set(name, { name, parent: name === 'master' ? null : 'master', gain: 1, effects: {}, duck: null });
+      this.defs.set(name, { name, parent: name === 'master' ? null : 'master', volume: 1, level: 1, effects: {}, duck: null });
     }
   }
 
-  /** The buses, parents first: new ones, and new settings (at once) for
-   *  those there. One that moved to another parent is moved. */
+  /** The buses, parents first. A bus moved to another parent (or under
+   *  one that moved) is made again there, empty, as on the desktop; the
+   *  rest take their new settings at once. Ducking follows what plays. */
   define(list) {
+    const rebuilt = new Set();
     for (const d of list) {
       const old = this.defs.get(d.name);
-      this.defs.set(d.name, d);
+      this.defs.set(d.name, { ...d, effects: { ...d.effects } });
       const n = this.nodes.get(d.name);
       if (!n) continue;
-      if (old?.parent !== d.parent) {
+      if (old?.parent !== d.parent || rebuilt.has(d.parent)) {
         n.duck.disconnect();
-        n.duck.connect(this.input(d.parent));
+        this.nodes.delete(d.name);
+        rebuilt.add(d.name);
+        continue;
       }
-      this.apply(n, d, this.context().currentTime, 0, true);
+      this.apply(n, this.defs.get(d.name), this.context().currentTime, 0, true, true);
+    }
+    const now = this.context()?.currentTime ?? 0;
+    for (const d of this.defs.values()) {
+      const n = this.nodes.get(d.name);
+      if (!n) continue;
+      const on = d.duck && (this.active.get(d.duck.by) ?? 0) > 0;
+      const to = on ? d.duck.to : 1;
+      if (valueAt(n.duck.gain, now) !== to) rampTo(n.duck.gain, to, now, on ? d.duck.attack : (d.duck?.release ?? 0), false);
     }
   }
 
-  /** A `bus` command: ramp a bus's gain and effects over `fade`, from
-   *  `when` on the context's clock (now when absent or past). */
+  /** A `bus` command: ramp what it names (volume, level, effects) over
+   *  `fade`, from `when` on the context's clock (now when absent or past). */
   steer(c) {
     const d = this.defs.get(c.name);
     if (!d) return;
-    Object.assign(d, { gain: c.gain, effects: c.effects });
+    const change = { effects: c.effects ?? {} };
+    if (c.volume != null) d.volume = change.volume = c.volume;
+    if (c.level != null) d.level = change.level = c.level;
+    Object.assign(d.effects, change.effects);
     const n = this.nodes.get(c.name);
     if (!n) return;
     const ctx = this.context();
-    this.apply(n, d, Math.max(c.when ?? 0, ctx.currentTime), c.fade, false);
+    this.apply(n, change, Math.max(c.when ?? 0, ctx.currentTime), c.fade, false, false);
   }
 
   /** The node a sound on `name` connects to (an unknown bus is `sound`),
@@ -91,40 +129,69 @@ export class Buses {
     const filter = (type, f) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = Q(Math.SQRT1_2); return b; };
     n = {
       input: gain(1),
-      highpass: filter('highpass', HIGHPASS_OFF),
+      highpass: filter('highpass', 0),
       lowpass: filter('lowpass', ctx.sampleRate / 2),
       dry: gain(1), wet: gain(0), feedback: gain(0),
       delay: ctx.createDelay(MAX_DELAY + 0.01),
-      gain: gain(1), duck: gain(1),
+      volume: gain(1), level: gain(1), duck: gain(1),
+      on: { highpass: false, lowpass: false },
     };
     n.input.connect(n.highpass).connect(n.lowpass);
-    n.lowpass.connect(n.dry).connect(n.gain);
-    n.lowpass.connect(n.delay).connect(n.wet).connect(n.gain);
+    n.lowpass.connect(n.dry).connect(n.volume);
+    n.lowpass.connect(n.delay).connect(n.wet).connect(n.volume);
     n.delay.connect(n.feedback).connect(n.delay);
-    n.gain.connect(n.duck).connect(d.parent ? this.input(d.parent) : ctx.destination);
+    n.volume.connect(n.level).connect(n.duck).connect(d.parent ? this.input(d.parent) : ctx.destination);
     this.nodes.set(name, n);
-    this.apply(n, d, ctx.currentTime, 0, true);
+    this.apply(n, d, ctx.currentTime, 0, true, true);
+    const on = d.duck && (this.active.get(d.duck.by) ?? 0) > 0;
+    if (on) setAt(n.duck.gain, d.duck.to, ctx.currentTime);
     return n;
   }
 
-  /** Head the nodes for a bus's settings, from `t`, over `fade` (`snap`: at once). */
-  apply(n, d, t, fade, snap) {
+  /** Head the nodes for what `s` names (volume, level, and the effects it
+   *  has keys for; `all`: every effect, a missing one off), from `t`, over
+   *  `fade` (`snap`: at once). */
+  apply(n, s, t, fade, snap, all) {
     const ctx = this.context();
-    const to = (param, v, exp) => (snap ? setAt(param, v, t) : rampTo(param, v, t, fade, exp));
-    const fx = d.effects ?? {};
-    to(n.gain.gain, d.gain);
-    const hp = fx.highpass, lp = fx.lowpass;
-    to(n.highpass.frequency, hp ? Math.max(hp.freq, HIGHPASS_OFF) : HIGHPASS_OFF, true);
-    if (hp) setAt(n.highpass.Q, Q(hp.q), t);
-    to(n.lowpass.frequency, lp ? Math.min(lp.freq, ctx.sampleRate / 2) : ctx.sampleRate / 2, true);
-    if (lp) setAt(n.lowpass.Q, Q(lp.q), t);
+    const top = ctx.sampleRate * TOP, nyquist = ctx.sampleRate / 2;
+    const to = (param, v, exp) => (snap ? (setAt(param, v, t), t) : rampTo(param, v, t, fade, exp));
+    if (s.volume != null) to(n.volume.gain, s.volume);
+    if (s.level != null) to(n.level.gain, s.level);
+    const fx = s.effects ?? {};
+    const has = (k) => all || k in fx;
+    // A filter turned on starts from where the desktop's starts; one turned
+    // off ramps there, then steps to where it does nothing at all.
+    const filter = (kind, node, off, idle) => {
+      if (!has(kind)) return;
+      const f = fx[kind];
+      const p = node.frequency;
+      if (f) {
+        if (!n.on[kind]) setAt(p, off, t);
+        n.on[kind] = true;
+        to(p, Math.min(Math.max(f.freq, HIGHPASS_OFF), top), true);
+        setAt(node.Q, Q(f.q), t);
+      } else if (snap) {
+        n.on[kind] = false;
+        setAt(p, idle, t);
+      } else if (n.on[kind]) {
+        n.on[kind] = false;
+        const end = to(p, off, true);
+        p.setValueAtTime(idle, end);
+        p.ramp = { t0: end, v0: idle, t1: end, v1: idle, exp: false };
+      }
+    };
+    filter('highpass', n.highpass, HIGHPASS_OFF, 0);
+    filter('lowpass', n.lowpass, top, nyquist);
+    if (!has('delay')) return;
     const e = fx.delay;
     if (e) {
       setAt(n.delay.delayTime, e.time, t);
       to(n.feedback.gain, e.feedback);
     }
-    to(n.wet.gain, e ? e.mix : 0);
     to(n.dry.gain, e ? 1 - e.mix : 1);
+    const end = to(n.wet.gain, e ? e.mix : 0);
+    // Off: the loop stops feeding back once the echo is out, so it empties.
+    if (!e) setAt(n.feedback.gain, 0, end);
   }
 
   /** A sound starts on `name` at `when` (now when absent or past): it
@@ -160,5 +227,11 @@ export class Buses {
       const n = this.make(d.name);
       rampTo(n.duck.gain, on ? d.duck.to : 1, t, on ? d.duck.attack : d.duck.release, false);
     }
+  }
+
+  /** The game is going away: its buses leave the shared context. */
+  close() {
+    for (const n of this.nodes.values()) n.duck.disconnect();
+    this.nodes.clear();
   }
 }

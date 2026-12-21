@@ -42,6 +42,9 @@ pub const SOUND: &str = "sound";
 
 /// The longest echo a `delay` may have, in seconds.
 pub const MAX_DELAY: f32 = 2.0;
+/// The shortest: a little more than Web Audio's 128 frames at 48 kHz, the
+/// least a delay in a feedback loop can be there.
+pub const MIN_DELAY: f32 = 0.003;
 
 /// A filter's resonance when it gives none: 1/sqrt(2), no bump at the cutoff.
 pub const DEFAULT_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
@@ -83,14 +86,16 @@ pub struct Duck {
     pub release: f32,
 }
 
-/// One bus as the player builds it. `gain` is final: the bus's volume times
-/// the player's level for it.
+/// One bus as the player builds it. Its gain is `volume` (the game's)
+/// times `level` (the player's): two gains, so a change to one never
+/// undoes a change to the other still to come.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BusDef {
     pub name: String,
     /// None only for `master`.
     pub parent: Option<String>,
-    pub gain: f32,
+    pub volume: f32,
+    pub level: f32,
     pub effects: Effects,
     pub duck: Option<Duck>,
 }
@@ -143,12 +148,12 @@ impl Echo {
                 return Err(n);
             }
             return Ok(Echo {
-                time: field(m, "time", d.time, 0.001, MAX_DELAY)?,
+                time: field(m, "time", d.time, MIN_DELAY, MAX_DELAY)?,
                 feedback: field(m, "feedback", d.feedback, 0.0, 0.95)?,
                 mix: field(m, "mix", d.mix, 0.0, 1.0)?,
             });
         }
-        Ok(Echo { time: num_of(v, "delay", 0.001, MAX_DELAY)?, ..d })
+        Ok(Echo { time: num_of(v, "delay", MIN_DELAY, MAX_DELAY)?, ..d })
     }
 
     fn json(&self) -> Value {
@@ -211,6 +216,43 @@ impl Effects {
     }
 }
 
+/// The effects a `bus` change sets: for each, None leaves it as it is,
+/// `Some(None)` takes it out and `Some(Some(..))` sets it. A change sets
+/// only what it names, so it never undoes another still to come.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct EffectsChange {
+    pub highpass: Option<Option<Filter>>,
+    pub lowpass: Option<Option<Filter>>,
+    pub delay: Option<Option<Echo>>,
+}
+
+impl EffectsChange {
+    /// For the page: only the effects it sets, null for one taken out.
+    pub fn json(&self) -> Value {
+        let mut m = Map::new();
+        if let Some(f) = self.highpass {
+            m.insert("highpass".into(), f.map_or(Value::Null, |f| f.json()));
+        }
+        if let Some(f) = self.lowpass {
+            m.insert("lowpass".into(), f.map_or(Value::Null, |f| f.json()));
+        }
+        if let Some(d) = self.delay {
+            m.insert("delay".into(), d.map_or(Value::Null, |d| d.json()));
+        }
+        Value::Object(m)
+    }
+
+    /// What `kinds` of `fx` are.
+    fn of(fx: &Effects, kinds: &[String]) -> EffectsChange {
+        let has = |k: &str| kinds.iter().any(|x| x == k);
+        EffectsChange {
+            highpass: has("highpass").then_some(fx.highpass),
+            lowpass: has("lowpass").then_some(fx.lowpass),
+            delay: has("delay").then_some(fx.delay),
+        }
+    }
+}
+
 impl Duck {
     fn parse(v: &Value) -> Result<Duck, String> {
         let m = match v {
@@ -238,7 +280,7 @@ impl Duck {
 impl BusDef {
     pub fn json(&self) -> Value {
         json!({
-            "name": self.name, "parent": self.parent, "gain": self.gain,
+            "name": self.name, "parent": self.parent, "volume": self.volume, "level": self.level,
             "effects": self.effects.json(), "duck": self.duck.as_ref().map(Duck::json),
         })
     }
@@ -315,7 +357,7 @@ impl Buses {
     }
 
     fn def(&self, b: &Bus) -> BusDef {
-        BusDef { name: b.name.clone(), parent: b.parent.clone(), gain: b.volume * self.level(&b.name), effects: b.effects, duck: b.duck.clone() }
+        BusDef { name: b.name.clone(), parent: b.parent.clone(), volume: b.volume, level: self.level(&b.name), effects: b.effects, duck: b.duck.clone() }
     }
 
     /// Every bus, parents first, as the player builds them.
@@ -337,8 +379,9 @@ impl Buses {
 
     /// config()'s `buses:` (nil or a map of bus name to `{parent volume
     /// effects duck}`). Returns the commands (the whole set of buses, when
-    /// it changed) and notes for whatever it could not use. The `bus`
-    /// effect's changes and the levels stay unless the buses are new.
+    /// it changed) and notes for whatever it could not use. The buses start
+    /// again from config (the `bus` effect's changes go); the player's
+    /// levels stay.
     pub fn configure(&mut self, v: &Value) -> (Vec<Cmd>, Vec<String>) {
         if *v == self.from {
             return (Vec::new(), Vec::new());
@@ -377,6 +420,10 @@ impl Buses {
                     None
                 }
                 Some(Value::String(p)) if known(p) && p != name => Some(p.clone()),
+                Some(Value::String(p)) if p == name => {
+                    notes.push(format!("{what}: a bus can't be its own parent; it hangs under master"));
+                    None
+                }
                 Some(p) => {
                     notes.push(format!("{what}: parent {p} is no bus (use master, music, sound or one of buses)"));
                     None
@@ -437,14 +484,25 @@ impl Buses {
             }
         }
         self.list = list;
-        // A bus ducked by itself, or by one above it, would never come back.
-        let bad: Vec<(String, String)> = self
+        // A bus ducked by itself, or by one above it, would never come back;
+        // one ducked by a bus under it would duck what ducks it.
+        let bad: Vec<(String, String, &str)> = self
             .list
             .iter()
-            .filter_map(|b| b.duck.as_ref().filter(|d| self.under(&b.name, &d.by)).map(|d| (b.name.clone(), d.by.clone())))
+            .filter_map(|b| {
+                let d = b.duck.as_ref()?;
+                let why = if self.under(&b.name, &d.by) {
+                    "which it plays through"
+                } else if self.under(&d.by, &b.name) {
+                    "which plays through it"
+                } else {
+                    return None;
+                };
+                Some((b.name.clone(), d.by.clone(), why))
+            })
             .collect();
-        for (name, by) in bad {
-            notes.push(format!("bus {name:?}: can't duck by {by:?}, which it plays through"));
+        for (name, by, why) in bad {
+            notes.push(format!("bus {name:?}: can't duck by {by:?}, {why}"));
             if let Some(b) = self.list.iter_mut().find(|b| b.name == name) {
                 b.duck = None;
             }
@@ -478,12 +536,13 @@ impl Buses {
                 None => bad.push(format!("{k:?} wants a number from 0 to 1, not {v}")),
             }
         }
-        let out = self.list.iter().filter(|b| changed.contains(&b.name)).map(|b| self.set_cmd(b, 0.0, None)).collect();
+        let out = self
+            .list
+            .iter()
+            .filter(|b| changed.contains(&b.name))
+            .map(|b| Cmd::Bus { name: b.name.clone(), volume: None, level: Some(self.level(&b.name)), effects: EffectsChange::default(), fade: 0.0, at: None })
+            .collect();
         (out, (!bad.is_empty()).then(|| format!("volume: {}", bad.join("; "))))
-    }
-
-    fn set_cmd(&self, b: &Bus, fade: f32, at: Option<f32>) -> Cmd {
-        Cmd::Bus { name: b.name.clone(), gain: b.volume * self.level(&b.name), effects: b.effects, fade, at }
     }
 
     fn change_of(e: &Value) -> Result<Change, String> {
@@ -536,8 +595,10 @@ impl Buses {
         if c.fade > 0.0 {
             log.push(format!("fade={}", c.fade));
         }
+        let kinds: Vec<String> = c.effects.iter().map(|(k, _)| k.clone()).collect();
+        let cmd = Cmd::Bus { name: b.name.clone(), volume: c.volume.map(|_| b.volume), level: None, effects: EffectsChange::of(&b.effects, &kinds), fade: c.fade, at: c.at };
         self.list[i] = b;
-        Ok(Some((self.set_cmd(&self.list[i], c.fade, c.at), log.join(" "))))
+        Ok(Some((cmd, log.join(" "))))
     }
 
     /// The bus a sound or music names, or its default; a note when it names
@@ -614,9 +675,11 @@ mod tests {
             "e": {"effects": {"wobble": 3}},
             "music": {"parent": "sound", "duck": {"by": "master"}},
             "sound": {"duck": {"by": "ghost"}},
+            "f": {"parent": "f"},
+            "g": {"duck": "h"}, "h": {"parent": "g"},
         }));
         let all = notes.join("\n");
-        for want in ["unknown fx", "parent \"nowhere\" is no bus", "loop", "effects wants a map", "unknown effect \"wobble\"", "keeps its parent", "plays through", "\"ghost\", which is no bus"] {
+        for want in ["unknown fx", "parent \"nowhere\" is no bus", "loop", "effects wants a map", "unknown effect \"wobble\"", "keeps its parent", "which it plays through", "\"ghost\", which is no bus", "own parent", "which plays through it"] {
             assert!(all.contains(want), "{want}: {all}");
         }
         let n = names(&b);
@@ -633,10 +696,13 @@ mod tests {
         let (cmds, note) = b.volume(&json!({"voice": 0.5, "music": 0.25, "nope": 1}));
         assert!(note.unwrap().contains("\"nope\""));
         assert_eq!(cmds.len(), 2);
-        assert!(cmds.iter().any(|c| matches!(c, Cmd::Bus { name, gain, .. } if name == "voice" && *gain == 0.25)));
-        assert!(cmds.iter().any(|c| matches!(c, Cmd::Bus { name, gain, .. } if name == "music" && *gain == 0.25)));
+        assert!(cmds.iter().any(|c| matches!(c, Cmd::Bus { name, level: Some(l), volume: None, .. } if name == "voice" && *l == 0.5)));
+        assert!(cmds.iter().any(|c| matches!(c, Cmd::Bus { name, level: Some(l), .. } if name == "music" && *l == 0.25)));
+        assert!(cmds.iter().all(|c| matches!(c, Cmd::Bus { effects, .. } if *effects == EffectsChange::default())), "a level changes no effect");
+        let v = b.defs().into_iter().find(|d| d.name == "voice").unwrap();
+        assert_eq!((v.volume, v.level), (0.5, 0.5));
         // Out of range clamps: music at 2 is 1, a change back.
-        assert!(matches!(&b.volume(&json!({"music": 2})).0[..], [Cmd::Bus { gain, .. }] if *gain == 1.0));
+        assert!(matches!(&b.volume(&json!({"music": 2})).0[..], [Cmd::Bus { level: Some(l), .. }] if *l == 1.0));
         assert_eq!(b.show_levels(), "master 1 music 1 sound 1 voice 0.5");
         assert!(b.volume(&json!({"voice": 0.5})).0.is_empty(), "the same level again changes nothing");
     }
@@ -648,15 +714,18 @@ mod tests {
         let (c, log) = b.change(&json!({"bus": "world", "lowpass": 600, "fade": 0.4})).unwrap().unwrap();
         assert_eq!(log, "world lowpass=600 fade=0.4");
         match c {
-            Cmd::Bus { name, effects, fade, .. } => {
+            Cmd::Bus { name, effects, fade, volume, level, .. } => {
                 assert_eq!((name.as_str(), fade), ("world", 0.4));
-                assert_eq!(effects.lowpass.unwrap().freq, 600.0);
+                assert_eq!(effects.lowpass.unwrap().unwrap().freq, 600.0);
+                assert_eq!((effects.highpass, effects.delay, volume, level), (None, None, None, None), "only what it names");
+                assert_eq!(effects.json(), json!({"lowpass": {"freq": 600.0, "q": DEFAULT_Q}}));
             }
             _ => panic!("{c:?}"),
         }
         assert!(b.change(&json!({"bus": "world", "lowpass": 600})).unwrap().is_none(), "no change");
-        let (_, log) = b.change(&json!({"bus": "world", "lowpass": null, "volume": 0.5})).unwrap().unwrap();
+        let (c, log) = b.change(&json!({"bus": "world", "lowpass": null, "volume": 0.5})).unwrap().unwrap();
         assert_eq!(log, "world volume=0.5 lowpass=off");
+        assert!(matches!(c, Cmd::Bus { volume: Some(v), effects, .. } if v == 0.5 && effects.lowpass == Some(None) && effects.json() == json!({"lowpass": null})));
         assert!(b.change(&json!({"bus": "ghost", "volume": 1})).unwrap_err().contains("no bus"));
         assert!(b.change(&json!({"bus": "world", "wobble": 1})).unwrap_err().contains("unknown \"wobble\""));
         assert!(b.change(&json!({"bus": "world", "lowpass": "low"})).unwrap_err().contains("lowpass wants a number"));

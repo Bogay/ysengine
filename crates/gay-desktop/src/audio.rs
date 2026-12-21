@@ -329,10 +329,10 @@ impl Audio {
                         out.define_buses(&defs);
                     }
                 }
-                Cmd::Bus { name, gain, effects, fade, at } => {
+                Cmd::Bus { name, volume, level, effects, fade, at } => {
                     let when = self.when_steered(at);
                     if let Some(out) = &mut self.out {
-                        out.steer_bus(&name, gain, &effects, fade, when);
+                        out.steer_bus(&name, volume, level, &effects, fade, when);
                     }
                 }
                 Cmd::Note(n) => self.warn(&n.clone(), n),
@@ -553,8 +553,8 @@ mod backend {
             self.graph.define(defs);
         }
 
-        pub fn steer_bus(&mut self, name: &str, gain: f32, effects: &crate::audio_rules::Effects, fade: f32, at: Option<f64>) {
-            self.graph.steer(name, gain, effects, fade, at);
+        pub fn steer_bus(&mut self, name: &str, volume: Option<f32>, level: Option<f32>, fx: &crate::audio_rules::EffectsChange, fade: f32, at: Option<f64>) {
+            self.graph.steer(name, volume, level, fx, fade, at);
         }
 
         /// Keep a sound made from samples, replacing one of that name.
@@ -607,15 +607,15 @@ mod backend {
         /// It counts itself on the bus and those above while it plays.
         fn mix(&mut self, src: impl Source + Send + 'static, bus: &str, when: Option<f64>) {
             let (mixer, ctls) = self.graph.target(bus);
-            let src = crate::audio_bus::Counted::new(src, ctls);
+            let (rate, channels) = self.format();
+            // Counted outside the converter, which reads a little ahead when it is made.
+            let src = crate::audio_bus::Counted::new(UniformSourceIterator::new(src, channels, rate), ctls);
             match when {
                 None => mixer.add(src),
                 Some(when) => {
-                    let (rate, channels) = self.format();
                     let clock = self.clock.clone();
                     let start = (when.max(0.0) * f64::from(rate.get())).round() as u64;
-                    let inner = UniformSourceIterator::new(src, channels, rate);
-                    mixer.add(Delayed { inner, clock, start, pad: None, channels, rate });
+                    mixer.add(Delayed { inner: src, clock, start, pad: None, channels, rate });
                 }
             }
         }
@@ -1220,7 +1220,7 @@ mod backend {
         pub fn define_buses(&mut self, _: &[crate::audio_rules::BusDef]) {
             match *self {}
         }
-        pub fn steer_bus(&mut self, _: &str, _: f32, _: &crate::audio_rules::Effects, _: f32, _: Option<f64>) {
+        pub fn steer_bus(&mut self, _: &str, _: Option<f32>, _: Option<f32>, _: &crate::audio_rules::EffectsChange, _: f32, _: Option<f64>) {
             match *self {}
         }
         pub fn now(&self) -> f64 {

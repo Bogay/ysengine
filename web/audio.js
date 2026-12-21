@@ -168,6 +168,7 @@ export class GameAudio {
   /** The game is going away: stop its music and voices for good. */
   close() {
     if (this.rules) this.call((r) => r.close());
+    this.buses.close();
     this.closed = true;
     this.queue = [];
   }
