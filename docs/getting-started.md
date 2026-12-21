@@ -369,6 +369,6 @@ it from. `GAY_ENGINE_WEB_URL` points the download at a mirror folder holding the
   reference of all of them to `out/doc/index.html`.
 - [The scene editor](editor.md) (`gay edit examples/games/catch`) places entities in scene
   files instead of code.
-- [lsp.md](lsp.md) sets up completion and error checking in VS Code and other editors.
+- [lsp.md](lsp.md) sets up completion and error checking in Neovim, Helix and other editors.
 - The sample games in `examples/games/` are small and commented: `hello`, `snake` and `pong` are good
   ones to read next.

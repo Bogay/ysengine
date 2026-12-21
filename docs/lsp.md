@@ -41,22 +41,8 @@ Hover, go to definition and find references work inside that copy too.
 
 ## VS Code
 
-`editors/vscode` is a small extension that starts `gay lsp` for `.ys` files and colours them
-with VS Code's YAML grammar. It is not on the marketplace; install it from the folder:
-
-```bash
-cd editors/vscode
-npm install
-npx @vscode/vsce package          # makes gay-engine-ys-0.1.0.vsix
-code --install-extension gay-engine-ys-0.1.0.vsix
-```
-
-Or open `editors/vscode` in VS Code and press F5 to try it in a development window.
-
-Set `gayEngine.path` when `gay` is not on your `PATH`; the server restarts when it changes. The command *GAY Engine: Restart the
-YS language server* restarts it, for example after rebuilding the engine. If another extension
-also claims `.ys` files (such as the YAMLScript extension), pick the language "YS (GAY Engine)" in
-the status bar.
+The engine has no VS Code extension. A generic LSP client extension can start `gay lsp` for
+`.ys` files.
 
 ## Neovim (0.9 or later)
 

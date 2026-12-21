@@ -111,7 +111,7 @@ them on the [website](https://gay-engine-website.bogay.workers.dev/examples/).
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md), [docs/blender.md](docs/blender.md) | Plugins and packages, the LDtk, Aseprite and Blender importers |
 | [docs/plugins/](docs/plugins.md#built-in-plugins) | Built-in plugins a game loads with `requires: [name]`: hex grids, procgen, Yarn dialogue, avg stories, templates, HTML, SDF shapes, breakable structures, credits, cloud saves, accounts, cartridges |
 | [docs/spatial.md](docs/spatial.md), [docs/pathfinding.md](docs/pathfinding.md), [docs/synth.md](docs/synth.md), [docs/tui.md](docs/tui.md), [docs/table.md](docs/table.md), [docs/markdown.md](docs/markdown.md), [docs/video.md](docs/video.md) | Native plugins: spatial hash, pathfinding, sound synthesis, terminal UIs, data tables, Markdown, video |
-| [docs/lsp.md](docs/lsp.md), [docs/lint.md](docs/lint.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP, VS Code), the lint and its rules, doc comments |
+| [docs/lsp.md](docs/lsp.md), [docs/lint.md](docs/lint.md), [docs/doc-comments.md](docs/doc-comments.md) | Editor support (LSP), the lint and its rules, doc comments |
 | [docs/stability.md](docs/stability.md), [CHANGELOG.md](CHANGELOG.md) | What each version promises, file formats; every change a game author could notice |
 | [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md) | Working on the engine: checks, tests, the changelog; notes for coding agents |
 

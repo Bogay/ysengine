@@ -188,7 +188,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # A built-in plugin's file, as a game's sources.json names it
         # (plugins/<name>/..., when the game has no plugins/<name>/ of its own), or
         # one of its assets (pack://<name>/<path>, web/engine.js assetUrl).
-        m = re.fullmatch(r'/(examples/games(?:/[\w-]+)+|editor|sketch)/plugins/([\w.-]+)/((?:assets/[\w./ -]+)|[\w.-]+\.(?:ys|yaml))', urllib.parse.unquote(self.path.split('?')[0]))
+        m = re.fullmatch(r'/(examples/games(?:/[\w-]+)+|editor|examples/sketch)/plugins/([\w.-]+)/((?:assets/[\w./ -]+)|[\w.-]+\.(?:ys|yaml))', urllib.parse.unquote(self.path.split('?')[0]))
         if (m and m.group(2) not in ('.', '..') and '..' not in m.group(3).split('/')
                 and not os.path.isdir(os.path.join(m.group(1), 'plugins', m.group(2)))
                 and os.path.isfile(os.path.join('plugins', m.group(2), m.group(3)))):
@@ -208,7 +208,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        m = re.fullmatch(r'/(examples/games(?:/[\w-]+)+|editor|sketch)/(data|scenes|sources|files)\.json', self.path.split('?')[0])
+        m = re.fullmatch(r'/(examples/games(?:/[\w-]+)+|editor|examples/sketch)/(data|scenes|sources|files)\.json', self.path.split('?')[0])
         if m and os.path.isdir(m.group(1)):
             try:
                 read = {'data': game_data, 'scenes': game_scenes, 'sources': game_sources, 'files': game_files}[m.group(2)]

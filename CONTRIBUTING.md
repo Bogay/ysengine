@@ -42,7 +42,7 @@ Where things are:
 | `crates/gay-render` | The renderer: draw commands (`draw/`) to wgpu (`gpu/`, WGSL in `gpu/shaders/`), meshes and rigs, fonts, atlases, GPU particles, hosted games' input |
 | `crates/gay-physics` | Rigid-body physics (Rapier 2D and 3D), the same code on the desktop and in the browser (web/physics) |
 | `editor/` | The scene editor, itself a GAY Engine game |
-| `sketch/` | The sketch: one main.ys beside its running game (web/sketch.html), also a GAY Engine game |
+| `examples/sketch/` | The sketch: one main.ys beside its running game (web/sketch.html), also a GAY Engine game |
 | `web/` | The browser engine, studio, sketch and player pages ([web/README.md](web/README.md)) |
 | `examples/games/` | Sample games, which double as tests |
 | `crates/gay-server` | gay-server, which runs YS apps that answer HTTP ([docs/server.md](docs/server.md)) |
@@ -128,7 +128,7 @@ In order, it stops early on a clean-tree, tag or CHANGELOG problem, builds the w
 packages (so the browser tests run) and runs `cargo xtask check --full`, moves the
 `Unreleased` entries under `## <version> (<date>)` (leaving `Unreleased` empty), sets
 every in-repo package version (each `Cargo.toml` and its `Cargo.lock` entries,
-`ENGINE_VERSION` in `web/engine.js`, the VS Code extension), builds the engine and the
+`ENGINE_VERSION` in `web/engine.js`), builds the engine and the
 studio bundle in `out/artifact/`, regenerates `notices.yaml` (`just notices`: the third-party
 license list every build and bundle ships; it goes in the release commit when it changed), checks
 `gay --version`, and commits
