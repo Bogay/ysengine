@@ -28,6 +28,7 @@ fn docs_site() {
     let out = tmp("docs");
     let r = export(&app, &out, &opts()).unwrap();
     assert!(r.broken.is_empty(), "{:?}", r.broken);
+    assert!(r.missing_anchors.is_empty(), "{:?}", r.missing_anchors);
     let files: Vec<&str> = r.pages.values().map(String::as_str).collect();
     assert_eq!(files, ["index.html", "404.html", "docs/care.html", "docs/getting-started.html", "docs/lighting.html"]);
     assert_eq!(r.copied, 1);
@@ -104,6 +105,35 @@ defn parts(req): stream(200 hash-map('content-type' 'text/html') \(chunk('a' \(c
     assert!(e.contains("didn't write"), "{e}");
     assert_eq!(read(&mine.join("keep.txt")), "mine");
     for d in [app, out, out2, mine] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
+fn anchors() {
+    let app = tmp("anchors");
+    std::fs::create_dir_all(app.join("public")).unwrap();
+    std::fs::write(app.join("public/play.html"), "<p>reads its #</p>").unwrap();
+    std::fs::write(app.join("app.yaml"), "static: public\n").unwrap();
+    std::fs::write(
+        app.join("main.ys"),
+        r##"!ys-0
+routes =::
+- [GET, /,       home]
+- [GET, /b,      b]
+
+defn home(req):
+  html: '<h1 id="top">t</h1> <a href="#top">1</a> <a href="#gone">2</a> <a href="b#setup">3</a> <a href="b#nope">4</a> <a href="/b#%E5%AE%89">5</a> <a href="play.html#pong">6</a> <a href="#room=1&amp;seat=2">7</a> <a href="b?x=1#y">8</a>'
+defn b(req): html('<h2 id="setup">s</h2><h2 id="安">c</h2>')
+"##,
+    )
+    .unwrap();
+    let out = tmp("anchors-out");
+    let r = export(&app, &out, &opts()).unwrap();
+    assert!(r.broken.is_empty(), "{:?}", r.broken);
+    let missing: Vec<(&str, &str, &str)> = r.missing_anchors.iter().map(|(a, b, c)| (a.as_str(), b.as_str(), c.as_str())).collect();
+    assert_eq!(missing, [("/", "/", "gone"), ("/", "/b", "nope")]);
+    for d in [app, out] {
         let _ = std::fs::remove_dir_all(d);
     }
 }

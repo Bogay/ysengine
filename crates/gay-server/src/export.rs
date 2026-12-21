@@ -7,6 +7,11 @@
 //!   every same-site link and asset (`href`, `src`) the HTML pages hold,
 //!   unless `--no-crawl`. A link that doesn't answer 200 is reported as
 //!   broken, with the page that has it, and export fails.
+//! - A link's `#name` to a page the app made is checked against that
+//!   page's `id`s (and `name`s): one that isn't there is reported as a
+//!   missing anchor, a warning unless `--strict-anchors`. A `#` part with
+//!   `=`, `/`, `?` or `&` in it is data for the page's script, not a
+//!   heading, and isn't checked; nor are links to `static:` files.
 //! - The files: `/` is `index.html`, `/docs/` is `docs/index.html`, an HTML
 //!   page `/about` is `about.html` (which static hosts serve at `/about`,
 //!   as gay-server's own `static:` does), and any other path is written as
@@ -37,6 +42,13 @@ pub struct Options {
     pub db: Option<PathBuf>,
 }
 
+impl Options {
+    /// Crawl, the default database.
+    pub fn new() -> Self {
+        Options { crawl: true, db: None }
+    }
+}
+
 /// What an export did.
 #[derive(Debug, Default)]
 pub struct Report {
@@ -48,6 +60,9 @@ pub struct Report {
     pub broken: Vec<(String, String, String)>,
     /// Links left alone because they have a query string.
     pub skipped: BTreeSet<String>,
+    /// `#name` links to a page the app made that has no such id: (page
+    /// that has the link, the page it goes to, the name).
+    pub missing_anchors: Vec<(String, String, String)>,
 }
 
 /// Export the app in `dir` into `out`.
@@ -77,6 +92,9 @@ pub fn export(dir: &Path, out: &Path, opts: &Options) -> Result<Report, String> 
     }
     // Files the pages wrote, so two paths can't write one file.
     let mut files: BTreeMap<String, String> = BTreeMap::new();
+    // The ids of each HTML page the app made, and the `#name` links to check against them.
+    let mut ids: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut anchors: Vec<(String, String, String)> = Vec::new();
     while let Some((path, from)) = todo.pop_front() {
         if statics.files.contains_key(&path) {
             continue;
@@ -124,11 +142,19 @@ pub fn export(dir: &Path, out: &Path, opts: &Options) -> Result<Report, String> 
         write(out, &file, &body)?;
         report.pages.insert(path.clone(), file);
         if opts.crawl && html && r.status == 200 {
-            for link in links(&String::from_utf8_lossy(&body)) {
+            let text = String::from_utf8_lossy(&body);
+            ids.insert(path.clone(), attrs(&text, &["id", "name"]).into_iter().collect());
+            for link in links(&text) {
                 if is_external(&link) {
                     continue;
                 }
-                let bare = link.split('#').next().unwrap_or("");
+                let (bare, frag) = link.split_once('#').unwrap_or((&link, ""));
+                if is_anchor(frag) && !bare.contains('?') {
+                    let target = if bare.is_empty() { Some(path.clone()) } else { resolve(&path, bare) };
+                    if let Some(t) = target {
+                        anchors.push((path.clone(), t, frag.to_string()));
+                    }
+                }
                 if bare.is_empty() {
                     continue;
                 }
@@ -147,7 +173,20 @@ pub fn export(dir: &Path, out: &Path, opts: &Options) -> Result<Report, String> 
             }
         }
     }
+    for (from, target, frag) in anchors {
+        // Only pages the app made: a static file's page may read its `#` in script.
+        let Some(have) = ids.get(&target) else { continue };
+        if !have.contains(&frag) && !have.contains(&percent_decode(&frag, false)) {
+            report.missing_anchors.push((from, target, frag));
+        }
+    }
     Ok(report)
+}
+
+/// True for a `#` part that names a place on the page, not data for its
+/// script (`#pong`, `#install` but not `#room=a&seat=2` or `#/route`).
+fn is_anchor(frag: &str) -> bool {
+    !frag.is_empty() && !frag.contains(['=', '/', '?', '&'])
 }
 
 /// Make `out` ready: missing or empty is fine, an earlier export's is
@@ -262,6 +301,12 @@ pub fn is_external(link: &str) -> bool {
 /// `href="x"` in a page's text (code showing HTML, where `<` is `&lt;`) is
 /// not a link.
 pub fn links(html: &str) -> Vec<String> {
+    attrs(html, &["href", "src"])
+}
+
+/// The values of the attributes named in `names` (lower case) in HTML,
+/// as [`links`] reads them.
+pub fn attrs(html: &str, names: &[&str]) -> Vec<String> {
     let mut out = Vec::new();
     let lower = html.to_ascii_lowercase();
     let b = lower.as_bytes();
@@ -309,7 +354,7 @@ pub fn links(html: &str) -> Vec<String> {
             let e = lower[k..].find(|c: char| c.is_ascii_whitespace() || c == '>').map(|e| e + k).unwrap_or(b.len());
             (k, e)
         };
-        if name == "href" || name == "src" {
+        if names.contains(&name) {
             let v = html[start..end].replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
             let v = v.trim().to_string();
             if !v.is_empty() {
@@ -390,5 +435,16 @@ mod tests {
         // Text and code that show HTML aren't links; a `>` in a value doesn't end the tag.
         let code = r#"<pre><code>&lt;a href="/no"&gt;</code></pre> a(href="/no2") <a title="x>y" href="/yes">"#;
         assert_eq!(links(code), ["/yes"]);
+        assert_eq!(attrs(r#"<h2 id="setup">Setup</h2><a name='old'></a><p data-id="no">id="no"</p>"#, &["id", "name"]), ["setup", "old"]);
+    }
+
+    #[test]
+    fn anchors_or_data() {
+        for f in ["install", "gay-fmt", "%E5%AE%89%E8%A3%9D", "pong"] {
+            assert!(is_anchor(f), "{f}");
+        }
+        for f in ["", "room=a", "/route", "a&b", "x?y"] {
+            assert!(!is_anchor(f), "{f}");
+        }
     }
 }
