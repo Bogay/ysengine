@@ -808,7 +808,9 @@ the top of `editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`,
 after the built-in ones. Its `plugin.yaml` picks the button's icon and tooltip
 with `editor: {icon: ruler, tip: "Ruler - measure distances"}` (an icon name
 from `editor/src/24-icons.ys`); without one it gets a generic icon and its
-name. `editor/plugins/ruler/` is the example (with a manifest): drag
+name. `key: "ctrl+shift+m"` gives the tool a key of its own (a combo as the
+editor's shortcut table writes them), in place of Ctrl+<its place>; the
+tooltip and the Keyboard shortcuts list show it. `editor/plugins/ruler/` is the example (with a manifest): drag
 in the view to measure a distance in game units. The importers are bigger
 ones, each a tool with commands for agents: `editor/plugins/ldtk-import/`
 ([LDtk](ldtk.md)), `editor/plugins/aseprite-import/` ([Aseprite](aseprite.md))

@@ -184,6 +184,13 @@ defn ed-cmd-tool(s c):
     then: ed-cmd-ok(ed-pick-tool(s i) c hash-map("tool" t))
     else: ed-cmd-fail(s c str("no tool " pr-str(t) " (tools " ed-cmd-names(ed-tools()) ")"))
 
+# The shortcut list (31-prefs.ys): {"keys" [{"what" "keys"}]}, and with
+# open: true the dialog opens (so a shot shows it).
+defn ed-cmd-keys(s c):
+  rows =: mapv(\(hash-map("what" first(_) "keys" second(_))) ed-key-rows())
+  s =: if(get(c "open") assoc(s "keys-open" true) s)
+  =>: ed-cmd-ok(s c hash-map("keys" rows))
+
 # Make a prefab from an entity, as the Assets tool's New from selected does:
 # prefabs/<name>.yaml gets its look, body, tags and props, and the entity
 # keeps its id, place and the prefab. The name is the entity's (made free)
@@ -918,6 +925,7 @@ ED-CMDS =::
   detach:: vector(ed-cmd-attach "entity")
   select:: vector(ed-cmd-select "scene")
   tool:: vector(ed-cmd-tool nil)
+  keys:: vector(ed-cmd-keys nil)
   prefab-from:: vector(ed-cmd-prefab-from "entity")
   paint:: vector(ed-cmd-paint "scene")
   tileset-get:: vector(ed-cmd-tileset-get nil)

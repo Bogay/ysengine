@@ -188,7 +188,10 @@ defn ed-tool-look(t):
     else: vector(if(get(ED-ICONS icon) icon "layers") (tip || t))
 
 defn ed-tool-icon(t): first(ed-tool-look(t))
-defn ed-tool-tip(t): second(ed-tool-look(t))
+# The tooltip with the tool's key: "Select tool (Q)".
+defn ed-tool-tip(t):
+  k =: ed-key-hint(str("tool-" t))
+  =>: if(empty?(k) second(ed-tool-look(t)) str(second(ed-tool-look(t)) " (" k ")"))
 
 # Gizmo modes in toolbar order: [mode icon tip].
 ED-GIZMO-ICONS =:: [["move", "move", "Move gizmo (W)"], ["rotate", "rotate", "Rotate gizmo (E)"], ["scale", "scale", "Scale gizmo (R)"]]

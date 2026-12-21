@@ -1,0 +1,50 @@
+!ys-0
+# Shortcut keys (src/25-tools.ys, the list in src/31-prefs.ys): Q picks
+# Select, ctrl+<n> the tools by place, W/E/R the 3D gizmo in a 3D scene,
+# tooltips show the keys and ctrl+/ lists them all.
+
+flat =::
+  entities:
+  - {id: a, pos: [10, 20]}
+
+cube =::
+  entities:
+  - {id: c, pos: [0, 0.5, 0], look: {mesh: cube}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+defn open(d): test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" d}}})
+s2 =: open(flat)
+s3 =: open(cube)
+# A key press: name, and held modifiers.
+defn key(s k & mods): test-step(s hash-map("pressed" [k] "keys" vec(mods)))
+
+tiles =: key(s2 "2" "ctrl")
+back =: key(tiles "q")
+w2 =: key(s2 "w")
+w3 =: key(s3 "w")
+e3 =: key(s3 "e")
+held =: test-step(s2 {"pressed" ["2"] "keys" ["ctrl" "mouse-right"]})
+played =: test-step(assoc(s2 "mode" "play") {"pressed" ["2"] "keys" ["ctrl"]})
+listed-keys =: key(s2 "/" "ctrl")
+closed =: test-step(listed-keys {"pressed" ["escape"]})
+texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
+tips =: \(set(keep(\(get(_ "tip")) flatten(test-view(_)))))
+
+=>: check(
+  expect("ctrl+2 picks the second tool" get(tiles "tool") second(ed-tools()))
+  expect("q picks Select" get(back "tool") "select")
+  expect("w does nothing in a 2D scene" get(w2 "tool") "select")
+  expect("w picks the 3D tool's move gizmo" [get(w3 "tool") get(ed-3d-view(w3) "mode")] ["3d" "move"])
+  expect("e picks rotate" get(ed-3d-view(e3) "mode") "rotate")
+  expect("not with a mouse button held" get(held "tool") "select")
+  expect("not while playing" get(played "tool") "select")
+  expect("select's keys" ed-tool-keys("select") ["q" "mod+1"])
+  expect("the tenth tool has no number" ed-tool-keys(nth(concat(ed-tools() (repeat 10 "x")) 9)) [])
+  expect("tooltip names the key" ed-tool-tip("select") "Select tool (Q)")
+  expect("and the number" ed-tool-tip(second(ed-tools())) str(second(ed-tool-look(second(ed-tools()))) " (Ctrl+2)"))
+  expect("ctrl+/ opens the list" get(listed-keys "keys-open") true)
+  truthy("which names the tools and their keys" \(contains?(_ "Q or Ctrl+1")) texts(listed-keys))
+  truthy("and the view's own keys" \(contains?(_ "Frame the selection, or the whole scene")) texts(listed-keys))
+  expect("escape closes it" get(closed "keys-open") nil)
+  )

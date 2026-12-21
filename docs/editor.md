@@ -69,8 +69,15 @@ with the command's reply.
   in a 3D scene, the 3D gizmo's modes (move, rotate, scale), then Grid (with its
   cell size), Add, Timeline and the Camera overlay. The current tool and the
   toggles that are on show in the theme's primary colour; hover one for its
-  name. An editor plugin that is a tool names its icon in its `plugin.yaml`
-  ([Editor tools](plugins.md#editor-tools)).
+  name and key. An editor plugin that is a tool names its icon (and, if it
+  wants, its key) in its `plugin.yaml` ([Editor tools](plugins.md#editor-tools)).
+- **Keys** (Godot's): **Q** picks the Select tool, **Ctrl+1** to **Ctrl+9** the
+  tools by their place in the toolbar, and in a 3D scene **W**, **E** and **R**
+  pick the 3D tool's move, rotate and scale gizmo. **Ctrl+/** (or the palette
+  menu's **Keyboard shortcuts**) lists every key, the view's own (F, Home, C,
+  the arrows) included. Letters go to a text field or the code while one has
+  the keys, and to the game while playing; tool keys wait while a mouse button
+  is held (the 3D tool flies with Q and E while orbiting).
 - **Panels** (Scenes, Entities, Inspector): the icons in a panel's header
   collapse it (the left column or the Inspector folds to a slim rail and the
   view takes the room), pin it (a pinned panel stays open: collapsing is
@@ -1169,6 +1176,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: tileset-set, tileset: t, path: terrains.grass.at, value: [0, 1]}` | change a tileset (`path` as for `set`; `set: {path: value, ...}` changes several, `data: {...}` replaces all of it). A null value removes the key. A tileset that isn't there yet is made. A change that makes the tileset wrong is refused. The view draws with the change at once; nothing is written until `tileset-save` |
 | `{cmd: tileset-save, tileset: t}` / `{cmd: tileset-revert, tileset: t}` | write `tilesets/t.yaml` (replies once it is written); go back to the file (an unsaved new tileset goes away). `tileset` can be left out when there is only one |
 | `{cmd: tool, tool: tiles}` | pick a tool, as its toolbar icon does, so a `shot` shows its panel |
+| `{cmd: keys}` / `{cmd: keys, open: true}` | the keyboard shortcuts as `keys: [{what, keys}]` (what ctrl+/ lists); `open: true` opens that list, for a `shot` |
 | `{cmd: slice, image: hero, grid: {cell: [16, 16], name: run}, pivot: [0.5, 1]}` | slice `assets/hero.png` as the Assets tool's slicer does and write `assets/hero.atlas.json`. `grid`: `cell` (needed), `offset`, `gap`, `name` (the image's by default); `pivot` goes on the grid's cells. `regions: {name: [x, y, w, h], other: {pivot: [0.5, 1]}, old: null}` sets a rect, merges into a region, or removes one; `clear: true` drops the regions there first. With none of these it only reads the atlas. Replies `path`, `size` (the image's) and `regions` as written |
 | `{cmd: terrain-bits, tileset: ground, terrain: grass, tile: [3, 2], mask: n e}` | a terrain's tiles and their masks, as terrain setup shows them: replies `terrain`, `mode`, `layout`, `at` and `tiles` (`[{tile: [col, row], mask: n e}, ...]`, by row) with the tileset as `tileset-get` gives it. With `tile` and `mask` (`n e`, `full`, `none`; `null` takes the tile out of the terrain) that tile of the sheet gets the mask first, as clicking its parts does (a draft, like `tileset-set`). `tileset` and `terrain` can be left out when there is only one |
 | `{cmd: terrain-setup, image: tiles, tileset: ground, terrain: grass, tile: [0, 1]}` | open the Assets tool's terrain setup on `assets/tiles.png` (replies once the image is read), so a `shot` after shows it. `tileset` (one drawn from that sheet), `terrain` and `tile` (selected) are optional |
