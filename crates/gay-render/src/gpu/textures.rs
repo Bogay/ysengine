@@ -148,21 +148,31 @@ impl Textures for Gpu {
         self.mesh_textures.get(&mesh).cloned()
     }
 
-    fn posed_mesh(&mut self, mesh: u32, layers: &[draw::AnimLayer], looping: bool, morph: &[(&str, f32)]) -> Result<u32, String> {
+    fn posed_mesh(&mut self, mesh: u32, layers: &[draw::AnimLayer], looping: bool, morph: &[(&str, f32)], pose: &[draw::BonePose]) -> Result<u32, String> {
         let Some(rig) = self.rigs.get(&mesh).cloned() else {
-            return Err(draw::no_rig(layers, morph));
+            return Err(draw::no_rig(layers, morph, pose));
         };
         let resolved = draw::rig_layers(&rig, layers, looping)?;
         let weights = rig.morph_weights(&resolved, morph)?;
+        let nodes = draw::rig_pose(&rig, pose)?;
         let mut key: Vec<(usize, u32, u32)> = resolved.iter().map(|l| (l.clip, l.time.to_bits(), l.weight.to_bits())).collect();
         // The morph weights it comes to (not the names asked), after the layers.
         key.extend(weights.iter().enumerate().flat_map(|(m, ws)| ws.iter().enumerate().map(move |(k, w)| (usize::MAX - m, k as u32, w.to_bits()))));
+        // Then each node set from code: its index, and each number given
+        // (rot 0..16, turn 16..32, pos 32..35, scale 35..38).
+        for p in &nodes {
+            let at = usize::MAX / 2 + p.node;
+            let parts: [(u32, Option<&[f32]>); 4] = [(0, p.rot.as_ref().map(|m| &m[..])), (16, p.turn.as_ref().map(|m| &m[..])), (32, p.pos.as_ref().map(|v| &v[..])), (35, p.scale.as_ref().map(|v| &v[..]))];
+            for (base, v) in parts {
+                key.extend(v.into_iter().flatten().enumerate().map(|(k, x)| (at, base + k as u32, x.to_bits())));
+            }
+        }
         // The same pose drawn again (this frame or the last): nothing to do.
         if let Some(p) = self.posed.iter_mut().find(|p| p.base == Some(mesh) && p.key == key) {
             p.used = true;
             return Ok(p.id);
         }
-        let m = rig.pose_morphed(&resolved, &weights);
+        let m = rig.pose_morphed(&resolved, &weights, &nodes);
         let gverts = crate::mesh::gpu_verts(&m.verts);
         let bytes: &[u8] = bytemuck::cast_slice(&gverts);
         // A slot of this mesh not drawn yet this frame: write it in place.
@@ -196,11 +206,11 @@ impl Textures for Gpu {
         Ok(p.id)
     }
 
-    fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[draw::AnimLayer]>, looping: bool, names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
+    fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[draw::AnimLayer]>, looping: bool, pose: &[draw::BonePose], names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
         let Some(rig) = self.rigs.get(&mesh).cloned() else {
             return Err("attach: this mesh has no nodes to attach to (a glTF file with animations or skins)".into());
         };
-        draw::mesh_node_matrices(&rig, layers, looping, names)
+        draw::mesh_node_matrices(&rig, layers, looping, pose, names)
     }
 
     fn mesh_info(&mut self, ask: &serde_json::Value) -> Result<serde_json::Value, String> {

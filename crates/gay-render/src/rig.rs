@@ -239,6 +239,37 @@ pub struct Layer {
     pub weight: f32,
 }
 
+/// A node's transform set from code, over what the clips give
+/// (`mesh` `pose`): `rot`, `pos` and `scale` replace the node's own
+/// rotation, translation and scale, and `turn` then turns it in its own
+/// frame (after `rot`), so a head turns on top of the walk clip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NodePose {
+    pub node: usize,
+    pub rot: Option<Mat4>,
+    pub turn: Option<Mat4>,
+    pub pos: Option<[f32; 3]>,
+    pub scale: Option<[f32; 3]>,
+}
+
+impl NodePose {
+    /// `local` (a node's matrix from its parent) with this pose on it.
+    fn apply(&self, local: &Mat4) -> Mat4 {
+        let col = |c: usize| [local[c * 4], local[c * 4 + 1], local[c * 4 + 2]];
+        let len = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let scale = [len(col(0)), len(col(1)), len(col(2))];
+        let mut rot = IDENTITY;
+        for (c, &l) in scale.iter().enumerate() {
+            for r in 0..3 {
+                rot[c * 4 + r] = if l > 1e-12 { local[c * 4 + r] / l } else if c == r { 1.0 } else { 0.0 };
+            }
+        }
+        let rot = self.rot.unwrap_or(rot);
+        let rot = self.turn.map_or(rot, |t| mul(&rot, &t));
+        super::compose(self.pos.unwrap_or([local[12], local[13], local[14]]), &rot, self.scale.unwrap_or(scale))
+    }
+}
+
 /// The parts of a glTF file that move its triangles.
 #[derive(Debug)]
 pub struct Rig {
@@ -326,8 +357,13 @@ impl Rig {
     /// Every node's matrix in the file's space (where `pose` puts the
     /// triangles) at the blend of `layers`, or at rest without any: what a
     /// thing held in a hand (`attach`) or a hitbox on a bone follows.
-    pub fn globals(&self, layers: &[Layer]) -> Vec<Mat4> {
-        let locals = self.locals(layers);
+    pub fn globals(&self, layers: &[Layer], nodes: &[NodePose]) -> Vec<Mat4> {
+        let mut locals = self.locals(layers);
+        for p in nodes {
+            if let Some(l) = locals.get_mut(p.node) {
+                *l = p.apply(l);
+            }
+        }
         let mut global = vec![IDENTITY; self.parents.len()];
         for &n in &self.order {
             global[n] = match self.parents[n] {
@@ -344,12 +380,13 @@ impl Rig {
     /// and scales as a weighted mean, rotations as a normalized weighted sum.
     pub fn pose(&self, layers: &[Layer]) -> MeshData {
         let weights = self.morph_weights(layers, &[]).unwrap_or_default();
-        self.pose_morphed(layers, &weights)
+        self.pose_morphed(layers, &weights, &[])
     }
 
     /// `pose`, with the morph targets mixed by `weights` (from
-    /// `morph_weights`) before skinning.
-    pub fn pose_morphed(&self, layers: &[Layer], weights: &[Vec<f32>]) -> MeshData {
+    /// `morph_weights`) before skinning, and the nodes set from code
+    /// (`nodes`) after the clips.
+    pub fn pose_morphed(&self, layers: &[Layer], weights: &[Vec<f32>], nodes: &[NodePose]) -> MeshData {
         let mut base = std::borrow::Cow::Borrowed(&self.verts);
         for (m, w) in self.morphs.iter().zip(weights) {
             let nt = m.names.len();
@@ -374,7 +411,7 @@ impl Rig {
                 }
             }
         }
-        let global = self.globals(layers);
+        let global = self.globals(layers, nodes);
         let normals: Vec<_> = global.iter().map(normal_matrix).collect();
         let joints: Vec<Vec<(Mat4, [[f32; 3]; 3])>> = self
             .skins
@@ -1020,7 +1057,7 @@ mod tests {
         let at = |t: f32, set: &[(&str, f32)]| {
             let layers = [Layer { clip: 0, time: t, weight: 1.0 }];
             let w = r.morph_weights(&layers, set).unwrap();
-            let p = r.pose_morphed(&layers, &w);
+            let p = r.pose_morphed(&layers, &w, &[]);
             p.verts[0].pos[2]
         };
         assert_eq!(at(0.25, &[]), 0.25, "the clip's weights channel");
@@ -1072,14 +1109,50 @@ mod tests {
         let j1 = r.node("node-1").unwrap();
         let at = |m: &Mat4| [m[12], m[13], m[14]];
         // At rest joint 1 sits one unit up; lifted, three.
-        assert!(close(at(&r.globals(&[])[j1]), [0.0, 1.0, 0.0]));
+        assert!(close(at(&r.globals(&[], &[])[j1]), [0.0, 1.0, 0.0]));
         let lift = r.clip("lift").unwrap();
-        assert!(close(at(&r.globals(&[Layer { clip: lift, time: 2.0, weight: 1.0 }])[j1]), [0.0, 3.0, 0.0]));
+        assert!(close(at(&r.globals(&[Layer { clip: lift, time: 2.0, weight: 1.0 }], &[])[j1]), [0.0, 3.0, 0.0]));
         // Bent a quarter turn: its x axis now points along +y.
         let bend = r.clip("bend").unwrap();
-        let m = r.globals(&[Layer { clip: bend, time: 1.0, weight: 1.0 }])[j1];
+        let m = r.globals(&[Layer { clip: bend, time: 1.0, weight: 1.0 }], &[])[j1];
         assert!(close([m[0], m[1], m[2]], [0.0, 1.0, 0.0]), "{m:?}");
         assert!(r.node("hand").is_none());
+    }
+
+    /// Nodes set from code: `rot` replaces the node's rotation, `turn`
+    /// turns it on top (of the clip or of `rot`), `pos` and `scale`
+    /// replace; children follow, and the skinned triangles with them.
+    #[test]
+    fn nodes_set_from_code() {
+        let (_, r) = rig();
+        let (j0, j1) = (r.node("node-0").unwrap(), r.node("node-1").unwrap());
+        let at = |m: &Mat4| [m[12], m[13], m[14]];
+        let x_axis = |m: &Mat4| [m[0], m[1], m[2]];
+        let quarter = super::super::euler_matrix([0.0, 0.0, std::f32::consts::FRAC_PI_2]);
+        let set = |node, rot, turn, pos| NodePose { node, rot, turn, pos, scale: None };
+        let bend = r.clip("bend").unwrap();
+        let bent = [Layer { clip: bend, time: 1.0, weight: 1.0 }];
+        // `rot` on joint 1 at rest: as the bend clip's end.
+        let g = r.globals(&[], &[set(j1, Some(quarter), None, None)]);
+        assert!(close(x_axis(&g[j1]), [0.0, 1.0, 0.0]), "{:?}", g[j1]);
+        // `turn` on top of the clip: two quarter turns, x points along -x.
+        let g = r.globals(&bent, &[set(j1, None, Some(quarter), None)]);
+        assert!(close(x_axis(&g[j1]), [-1.0, 0.0, 0.0]), "{:?}", g[j1]);
+        // `rot` replaces the clip's rotation: identity undoes the bend.
+        let g = r.globals(&bent, &[set(j1, Some(IDENTITY), None, None)]);
+        assert!(close(x_axis(&g[j1]), [1.0, 0.0, 0.0]));
+        // `pos` on the root moves its child too.
+        let g = r.globals(&[], &[set(j0, None, None, Some([5.0, 0.0, 0.0]))]);
+        assert!(close(at(&g[j1]), [5.0, 1.0, 0.0]), "{:?}", at(&g[j1]));
+        // The triangles: the same pose from code as from the clip.
+        let by_clip = r.pose(&bent);
+        let by_code = r.pose_morphed(&[], &[], &[set(j1, Some(quarter), None, None)]);
+        for (a, b) in by_clip.verts.iter().zip(&by_code.verts) {
+            assert!(close(a.pos, b.pos), "{:?} vs {:?}", a.pos, b.pos);
+        }
+        // `scale` keeps the rotation: a doubled joint 1 still bent.
+        let g = r.globals(&bent, &[NodePose { node: j1, rot: None, turn: None, pos: None, scale: Some([2.0; 3]) }]);
+        assert!(close(x_axis(&g[j1]), [0.0, 2.0, 0.0]), "{:?}", g[j1]);
     }
 
     #[test]

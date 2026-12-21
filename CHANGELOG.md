@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`pose` on mesh draws: bones set from code.** `pose: {node: {rot turn pos scale}}` turns,
+  moves or scales a glTF file's nodes over what its clips give (or its rest pose): a head that
+  follows the camera, a tail that swings, an arm that aims. `rot` replaces a node's rotation,
+  `turn` turns it on top of the clip; children, the skin and `attach` follow, and mesh picks
+  take the same `pose` for `joints` and `geometry` (docs/3d.md, "Animated meshes").
+
 - **Sprite, text and mesh looks in the Inspector (editor UX PR 3).** The Shape menu adds sprite, text
   and (at a 3D pos) mesh; their rows pick an image and atlas region, a font, or a built-in shape or
   model file from `assets/`, and set a text's words and size. A new sprite starts as the first image,

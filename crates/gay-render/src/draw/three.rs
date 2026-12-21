@@ -105,8 +105,9 @@ impl<'a> Builder<'a> {
             let layers = cmd.get("anim").map(|a| anim_layers(cmd, a)).transpose()?;
             let morph_named = mesh_morph(cmd)?;
             let morph: Vec<(&str, f32)> = morph_named.iter().map(|(k, w)| (k.as_ref(), *w)).collect();
-            if layers.is_some() || !morph.is_empty() {
-                id = self.textures.posed_mesh(id, layers.as_deref().unwrap_or(&[]), looping, &morph)?;
+            let pose = mesh_pose(cmd)?;
+            if layers.is_some() || !morph.is_empty() || !pose.is_empty() {
+                id = self.textures.posed_mesh(id, layers.as_deref().unwrap_or(&[]), looping, &morph, &pose)?;
             }
             let t = self.mesh_texture3d(cmd, "mesh", base)?;
             let blend = self.blend3(cmd)?;
@@ -150,7 +151,7 @@ impl<'a> Builder<'a> {
                 ids.push(IdRecord { shape, layer, depth: 0.0 });
             }
             if let Some(attach) = cmd.get("attach") {
-                self.attach(attach, base, layers.as_deref(), looping, model)?;
+                self.attach(attach, base, layers.as_deref(), looping, &pose, model)?;
             }
             return shader_problem.and(parts_problem).and(t.problem.map_or(Ok(()), Err));
         } else if cmd.get("billboard").is_some() {
@@ -334,11 +335,11 @@ impl<'a> Builder<'a> {
     /// A mesh's `attach` {node [commands]}: each node's commands drawn as
     /// in a 3D group whose matrix is where that node of the posed mesh is
     /// (`model` times the node's matrix), so a sword follows a hand.
-    pub(super) fn attach<'v, N: Node<'v>>(&mut self, attach: N, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, model: crate::mesh::Mat4) -> Result<(), String> {
+    pub(super) fn attach<'v, N: Node<'v>>(&mut self, attach: N, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, pose: &[BonePose], model: crate::mesh::Mat4) -> Result<(), String> {
         let shape = "mesh attach wants a map of node name to a list of commands";
         let entries: Vec<(std::borrow::Cow<'v, str>, N)> = attach.entries().ok_or(shape)?.collect();
         let names: Vec<&str> = entries.iter().map(|(k, _)| k.as_ref()).collect();
-        let at = self.textures.mesh_nodes(mesh, layers, looping, &names)?;
+        let at = self.textures.mesh_nodes(mesh, layers, looping, pose, &names)?;
         let outer = self.xf3;
         let mut problem = Ok(());
         for ((_, cmds), m) in entries.iter().zip(at) {

@@ -158,37 +158,46 @@ fn animated_meshes_pose_per_frame_and_reuse_slots() {
     assert!(draw(&mut gpu, arm(3.0, false)) > 0, "held at the end");
     let id = gpu.mesh("arm").unwrap();
     let bent = [AnimLayer { clip: "bend", time: 1.0, weight: 1.0, looping: None }];
-    let a = gpu.posed_mesh(id, &bent, false, &[]).unwrap();
+    let a = gpu.posed_mesh(id, &bent, false, &[], &[]).unwrap();
     assert_eq!(gpu.mesh_bounds(a).map(|(lo, hi)| (lo.map(f32::round), hi.map(f32::round))), Some(([-1.0, 0.0, 0.0], [1.0, 1.0, 0.0])));
     // The same pose in the same frame is the same mesh; another is a new slot.
-    assert_eq!(gpu.posed_mesh(id, &bent, false, &[]).unwrap(), a);
+    assert_eq!(gpu.posed_mesh(id, &bent, false, &[], &[]).unwrap(), a);
     let half = [AnimLayer { clip: "bend", time: 0.5, weight: 1.0, looping: None }];
-    let b = gpu.posed_mesh(id, &half, true, &[]).unwrap();
+    let b = gpu.posed_mesh(id, &half, true, &[], &[]).unwrap();
     assert_ne!(a, b);
     let slots = gpu.meshes.len();
     // Next frame a new pose takes a slot in place; nothing grows.
     gpu.end_posed_frame();
-    let c = gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 0.25, weight: 1.0, looping: None }], true, &[]).unwrap();
+    let c = gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 0.25, weight: 1.0, looping: None }], true, &[], &[]).unwrap();
     assert!(c == a || c == b);
     assert_eq!(gpu.meshes.len(), slots);
     // Blends and clamped (not looping) times.
-    assert!(gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 9.0, weight: 1.0, looping: None }, AnimLayer { clip: "lift", time: 2.0, weight: 1.0, looping: None }], false, &[]).is_ok());
+    assert!(gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 9.0, weight: 1.0, looping: None }, AnimLayer { clip: "lift", time: 2.0, weight: 1.0, looping: None }], false, &[], &[]).is_ok());
     // A clip's own loop wins over the command's: held at the end it is
     // the pose of `bend` at 1 s; wrapped, 9 s is 0 s, the rest pose.
-    let held = gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 9.0, weight: 1.0, looping: Some(false) }], true, &[]).unwrap();
-    let end = gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 1.0, weight: 1.0, looping: None }], false, &[]).unwrap();
+    let held = gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 9.0, weight: 1.0, looping: Some(false) }], true, &[], &[]).unwrap();
+    let end = gpu.posed_mesh(id, &[AnimLayer { clip: "bend", time: 1.0, weight: 1.0, looping: None }], false, &[], &[]).unwrap();
     assert_eq!(gpu.meshes[held as usize].bounds, gpu.meshes[end as usize].bounds);
-    let e = gpu.posed_mesh(id, &[AnimLayer { clip: "wave", time: 0.0, weight: 1.0, looping: None }], true, &[]).unwrap_err();
+    let e = gpu.posed_mesh(id, &[AnimLayer { clip: "wave", time: 0.0, weight: 1.0, looping: None }], true, &[], &[]).unwrap_err();
     assert_eq!(e, "anim: no clip \"wave\" (the mesh has bend, lift)");
     // A changed file keeps its id; its old poses are not served again.
-    gpu.posed_mesh(id, &bent, false, &[]).unwrap();
+    gpu.posed_mesh(id, &bent, false, &[], &[]).unwrap();
     gpu.invalidate_assets(&["assets/arm.glb".into()]);
     assert_eq!(gpu.mesh("arm").unwrap(), id);
     assert!(gpu.posed.iter().all(|p| p.base.is_none()), "poses of the old file forgotten");
-    let again = gpu.posed_mesh(id, &bent, false, &[]).unwrap();
+    let again = gpu.posed_mesh(id, &bent, false, &[], &[]).unwrap();
     assert!(gpu.meshes[again as usize].count > 0);
     let cube = gpu.mesh("cube").unwrap();
-    assert!(gpu.posed_mesh(cube, &bent, true, &[]).unwrap_err().contains("no animations"));
+    assert!(gpu.posed_mesh(cube, &bent, true, &[], &[]).unwrap_err().contains("no animations"));
+    // A pose from code is part of what a posed copy is: the same pose is
+    // the same copy, another is another, and turning joint 1 a quarter at
+    // rest makes the bend clip's end.
+    let turn = |z: f32| vec![draw::BonePose { node: "node-1".into(), rot: Some(crate::mesh::euler_matrix([0.0, 0.0, z])), turn: None, pos: None, scale: None }];
+    let by_code = gpu.posed_mesh(id, &[], true, &[], &turn(std::f32::consts::FRAC_PI_2)).unwrap();
+    assert_eq!(gpu.posed_mesh(id, &[], true, &[], &turn(std::f32::consts::FRAC_PI_2)).unwrap(), by_code);
+    assert_ne!(gpu.posed_mesh(id, &[], true, &[], &turn(0.3)).unwrap(), by_code);
+    let b = gpu.meshes[by_code as usize].bounds;
+    assert_eq!((b.0.map(f32::round), b.1.map(f32::round)), ([-1.0, 0.0, 0.0], [1.0, 1.0, 0.0]), "as the bent pose above");
     let ask = |extra: serde_json::Value| {
         let mut a = serde_json::json!({"pick": "mesh", "mesh": "arm"});
         a.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
@@ -220,15 +229,15 @@ fn morph_targets_pose_by_name_and_clip() {
     // Corner 0 moves along z with the weight: the bounds' far z is it.
     let far = |gpu: &mut Gpu, m: u32| gpu.mesh_bounds(m).unwrap().1[2];
     assert_eq!(far(&mut gpu, id), 0.5, "the file's default weight");
-    let full = gpu.posed_mesh(id, &[], true, &[("Up", 1.0)]).unwrap();
+    let full = gpu.posed_mesh(id, &[], true, &[("Up", 1.0)], &[]).unwrap();
     assert_eq!(far(&mut gpu, full), 1.0);
-    assert_eq!(gpu.posed_mesh(id, &[], true, &[("Up", 1.0)]).unwrap(), full, "the same weights, the same posed copy");
+    assert_eq!(gpu.posed_mesh(id, &[], true, &[("Up", 1.0)], &[]).unwrap(), full, "the same weights, the same posed copy");
     let rise = [AnimLayer { clip: "rise", time: 0.25, weight: 1.0, looping: None }];
-    let r = gpu.posed_mesh(id, &rise, true, &[]).unwrap();
+    let r = gpu.posed_mesh(id, &rise, true, &[], &[]).unwrap();
     assert_eq!(far(&mut gpu, r), 0.25, "the clip's weights");
-    assert!(gpu.posed_mesh(id, &[], true, &[("Smile", 1.0)]).unwrap_err().contains("no target \"Smile\" (the mesh has Up)"));
+    assert!(gpu.posed_mesh(id, &[], true, &[("Smile", 1.0)], &[]).unwrap_err().contains("no target \"Smile\" (the mesh has Up)"));
     let cube = gpu.mesh("cube").unwrap();
-    assert_eq!(gpu.posed_mesh(cube, &[], true, &[("Up", 1.0)]).unwrap_err(), "morph: this mesh has no morph targets");
+    assert_eq!(gpu.posed_mesh(cube, &[], true, &[("Up", 1.0)], &[]).unwrap_err(), "morph: this mesh has no morph targets");
     let info = gpu.mesh_info(&serde_json::json!({"pick": "mesh", "mesh": "face"})).unwrap();
     assert_eq!(info["morphs"], serde_json::json!(["Up"]));
     assert_eq!(info["anims"], serde_json::json!({"rise": 1.0}));
