@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **The VS Code extension is gone.** `editors/vscode` had no users, so it is removed; `gay lsp`
+  stays and works in any editor with an LSP client ([docs/lsp.md](docs/lsp.md)).
+
 ## 0.6.0 (2026-12-21)
 
 - **A video plays its own sound (#908).** The Opus track inside a WebM now plays with the

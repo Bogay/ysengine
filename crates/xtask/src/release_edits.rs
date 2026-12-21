@@ -114,28 +114,6 @@ pub fn cargo_lock(lock: &str, names: &[String], old: &str, new: &str) -> String 
     out
 }
 
-/// editors/vscode's package.json (its top `"version"`) or package-lock.json (that and the
-/// one in `packages[""]`). None when neither is at OLD.
-pub fn npm_package(text: &str, old: &str, new: &str) -> Option<String> {
-    let top = format!("  \"version\": \"{old}\",");
-    let inner = format!("      \"version\": \"{old}\",");
-    let mut lines: Vec<String> = text.split_inclusive('\n').map(String::from).collect();
-    let mut changed = false;
-    if let Some(i) = lines.iter().position(|l| l.trim_end_matches('\n') == top) {
-        lines[i] = lines[i].replace(old, new);
-        changed = true;
-    }
-    // packages[""]: from its `    "": {` line to the `    }` that closes it.
-    if let Some(start) = lines.iter().position(|l| l.trim_end() == "    \"\": {") {
-        let end = (start..lines.len()).find(|&i| lines[i].starts_with("    }")).unwrap_or(lines.len());
-        if let Some(i) = (start..end).find(|&i| lines[i].trim_end_matches('\n') == inner) {
-            lines[i] = lines[i].replace(old, new);
-            changed = true;
-        }
-    }
-    changed.then(|| lines.concat())
-}
-
 /// `engine: "X.Y"` lines (at INDENT) name the new release line, MAJOR.MINOR; FIRST_ONLY
 /// changes only the first.
 pub fn engine_line(text: &str, indent: &str, line: &str, first_only: bool) -> String {
@@ -253,15 +231,6 @@ mod tests {
         let lock = "[[package]]\nname = \"gay-ys\"\nversion = \"0.4.0\"\n\n[[package]]\nname = \"serde\"\nversion = \"0.4.0\"\nsource = \"registry\"\n";
         let out = cargo_lock(lock, &["gay-ys".into(), "serde".into()], "0.4.0", "0.5.0");
         assert_eq!(out, lock.replacen("0.4.0", "0.5.0", 1));
-    }
-
-    #[test]
-    fn npm_files() {
-        let lock = "{\n  \"name\": \"x\",\n  \"version\": \"0.4.0\",\n  \"packages\": {\n    \"\": {\n      \"name\": \"x\",\n      \"version\": \"0.4.0\",\n    },\n    \"node_modules/y\": {\n      \"version\": \"0.4.0\",\n    }\n  }\n}\n";
-        let out = npm_package(lock, "0.4.0", "0.5.0").unwrap();
-        assert_eq!(out.matches("0.5.0").count(), 2);
-        assert!(out.contains("node_modules/y\": {\n      \"version\": \"0.4.0\""));
-        assert_eq!(npm_package(lock, "0.3.0", "0.5.0"), None);
     }
 
     #[test]

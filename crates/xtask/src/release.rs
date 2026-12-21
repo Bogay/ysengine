@@ -11,7 +11,6 @@ use crate::util::output;
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
@@ -111,16 +110,6 @@ fn plan(old: &str, new: &str, date: &str) -> Result<Edits, String> {
     // Their entries in every Cargo.lock (the browser takes its version from web/engine's).
     for path in git_files(&["*Cargo.lock", "Cargo.lock"])? {
         edit(&path, edits::cargo_lock(&read(&path)?, &packages, old, new))?;
-    }
-    // The VS Code extension ships with the engine.
-    for path in ["editors/vscode/package.json", "editors/vscode/package-lock.json"] {
-        if !Path::new(path).exists() {
-            continue;
-        }
-        match edits::npm_package(&read(path)?, old, new) {
-            Some(text) => edit(path, text)?,
-            None => e.notes.push(format!("note: {path} is not at {old}; left alone")),
-        }
     }
     // The built-in plugins and the built-in editor name the engine's release line (a Rust
     // test checks the plugins; the editor's, or `gay edit` warns about the editor itself, #646).

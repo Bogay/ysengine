@@ -129,7 +129,7 @@ In order, it stops early on a clean-tree, tag or CHANGELOG problem, builds the w
 packages (so the browser tests run) and runs `cargo xtask check --full`, moves the
 `Unreleased` entries under `## <version> (<date>)` (leaving `Unreleased` empty), sets
 every in-repo package version (each `Cargo.toml` and its `Cargo.lock` entries,
-`ENGINE_VERSION` in `web/engine.js`, the VS Code extension), builds the engine and the
+`ENGINE_VERSION` in `web/engine.js`), builds the engine and the
 REPL bundle in `out/artifact/`, regenerates `notices.yaml` (`just notices`: the third-party
 license list every build and bundle ships; it goes in the release commit when it changed), checks
 `gay --version`, and commits

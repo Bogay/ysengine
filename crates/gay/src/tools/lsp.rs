@@ -1,5 +1,5 @@
 //! `gay lsp`: a Language Server Protocol server for YS games, over
-//! stdin and stdout, so editors such as VS Code, Neovim, Helix and Zed get
+//! stdin and stdout, so editors such as Neovim, Helix, Zed and VS Code get
 //! the Code tool's analysis (gay_ys_host::code): problems as you type,
 //! completion, signature help, hover and go to definition.
 //!
