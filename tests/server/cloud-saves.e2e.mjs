@@ -9,13 +9,14 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { skip } from '../../web/test-skip.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = join(here, '../..');
 const appDir = join(root, 'examples/server/cloud-saves');
 const bin = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
 if (!existsSync(bin)) {
-  console.log(`skip: no ${bin} (cargo build --release -p gay-server)`);
+  skip('server-binary', `no ${bin} (cargo build --release -p gay-server)`);
   process.exit(0);
 }
 

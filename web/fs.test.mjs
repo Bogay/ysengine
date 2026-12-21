@@ -6,10 +6,11 @@
 // (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { skip } from './test-skip.mjs';
 
 const pkg = new URL('engine/pkg/', import.meta.url);
 if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {
-  console.log('skip: web/engine/pkg is not built');
+  skip('web-pkg', 'web/engine/pkg is not built (scripts/build-web.sh)');
   process.exit(0);
 }
 // web/wasm.js fetches the module; node's fetch doesn't read files.

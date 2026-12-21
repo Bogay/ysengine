@@ -57,30 +57,23 @@ jobs:
           # while xtask check and the npm packages it installs run.
           persist-credentials: false
 
-      - name: Install build and test packages
-        run: |
-          sudo apt-get update
-          # audio (rodio) and gamepad (gilrs) need the first two, the video plugin's decoder nasm; the rest let the
-          # headless renderer, Xvfb and xdotool tests in xtask check --full run. winit loads
-          # libxkbcommon-x11 at run time to open a window under Xvfb (net-physics, net-rollback).
-          # gnome-keyring, libsecret-tools and dbus let the keychain step run instead of skipping.
-          sudo apt-get install -y just libasound2-dev libudev-dev nasm mesa-vulkan-drivers xvfb xdotool imagemagick \
-            libxkbcommon-x11-0 gnome-keyring libsecret-tools dbus
+      - name: Install just
+        run: sudo apt-get update && sudo apt-get install -y just
 
-      - name: Install Rust
+      - name: Install build and test prerequisites
+        # What cargo xtask check --full needs, as in ci.yml (scripts/ci-setup.sh): packages,
+        # Rust, the browser packages, Playwright, wrangler, nightly with Miri and cargo-fuzz,
+        # Kani. With the checks skipped, only the packages and Rust the release build needs.
+        env:
+          CHECKS: ${{ !inputs.skip_checks && !inputs.dry_run }}
         run: |
-          rustup toolchain install stable --profile minimal -c clippy
-          rustup default stable
-          rustup target add wasm32-unknown-unknown
-
-      - name: Install Playwright (browser tests in xtask check --full)
-        if: ${{ !inputs.skip_checks && !inputs.dry_run }}
-        run: |
-          npm install -g playwright
-          playwright install --with-deps chromium
+          if [ "$CHECKS" = true ]; then scripts/ci-setup.sh --full; else scripts/ci-setup.sh --build-only; fi
 
       - name: cargo xtask release
         env:
+          # check --full fails a test or step that misses a prerequisite instead of
+          # skipping it, unless scripts/ci-skips.txt lists it (crates/xtask/src/skips.rs).
+          GAY_CI: "1"
           VERSION: ${{ inputs.version }}
           SKIP_CHECKS: ${{ inputs.skip_checks }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -93,7 +86,8 @@ jobs:
           args=("$VERSION")
           [ "$SKIP_CHECKS" = true ] && args+=(--skip-checks)
           [ "$DRY_RUN" = true ] && args+=(--dry-run)
-          cargo xtask release "${args[@]}"
+          # A private D-Bus session for the notification portal tests, as in ci.yml.
+          dbus-run-session -- cargo xtask release "${args[@]}"
 
       - name: Benchmark (just perf, report only)
         # The engine's speed against perf/baseline-ysc.json, on the release commit. Cases are

@@ -237,7 +237,7 @@ mod tests {
     fn picks_a_face_by_family() {
         let path = Path::new("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc");
         let Ok(bytes) = std::fs::read(path) else {
-            eprintln!("no WenQuanYi Zen Hei; skipped");
+            gay_test_skip::skip("cjk-font", "no WenQuanYi Zen Hei (fonts-wqy-zenhei)");
             return;
         };
         let widths = |face| {
@@ -258,7 +258,7 @@ mod tests {
     #[test]
     fn finds_an_installed_font() {
         let Some((f, path)) = find(Style::Ja) else {
-            eprintln!("no CJK font installed; skipped");
+            gay_test_skip::skip("cjk-font", "no CJK font installed (fonts-wqy-zenhei)");
             return;
         };
         assert!(fonts::has(&f, '中'), "{}", path.display());

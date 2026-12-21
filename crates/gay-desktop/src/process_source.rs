@@ -366,7 +366,7 @@ for line in sys.stdin:
     #[test]
     fn calls_and_restarts() {
         if !python() {
-            eprintln!("no python3: skipped");
+            gay_test_skip::skip("python3", "no python3");
             return;
         }
         let mut s = source("calls");
@@ -392,7 +392,7 @@ for line in sys.stdin:
     #[test]
     fn streams_send_events_until_the_program_ends_them() {
         if !python() {
-            eprintln!("no python3: skipped");
+            gay_test_skip::skip("python3", "no python3");
             return;
         }
         let mut s = source("streams");
@@ -405,7 +405,7 @@ for line in sys.stdin:
     #[test]
     fn a_line_too_long_stops_the_program() {
         if !python() {
-            eprintln!("no python3: skipped");
+            gay_test_skip::skip("python3", "no python3");
             return;
         }
         let mut s = source("huge");

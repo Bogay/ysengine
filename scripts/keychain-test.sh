@@ -11,14 +11,25 @@
 #
 # Every case runs with --record, and the logs and recordings are searched for
 # the token. Needs gnome-keyring, libsecret-tools (secret-tool), dbus,
-# xvfb-run and python3; skips with a note without them. xtask check --full runs it.
+# xvfb-run and python3; skips with a SKIP line without them (fails under CI, GAY_CI).
+# xtask check --full runs it.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 bin=${GAY_ENGINE:-target/release/gay}
+# skip ID WHY: a SKIP line and exit 0; under CI (GAY_CI) exit 1 unless scripts/ci-skips.txt
+# lists ID (as crates/gay-test-skip and web/test-skip.mjs do).
+skip() {
+  echo "SKIP $1: $2"
+  if [ -n "${GAY_CI:-}" ] && [ "$GAY_CI" != 0 ] && ! sed 's/#.*//' scripts/ci-skips.txt | awk '$1 != "ignored" {print $1}' | grep -qxF "$1"; then
+    echo "FAIL $1: $2: under CI (GAY_CI) a missing prerequisite fails instead of skipping (scripts/ci-skips.txt)"
+    exit 1
+  fi
+  exit 0
+}
 for t in gnome-keyring-daemon secret-tool dbus-run-session xvfb-run python3; do
-  command -v "$t" >/dev/null || { echo "skip: no $t (apt-get install gnome-keyring libsecret-tools dbus xvfb)"; exit 0; }
+  command -v "$t" >/dev/null || skip keychain "no $t (apt-get install gnome-keyring libsecret-tools dbus xvfb)"
 done
-[ -x "$bin" ] || { echo "skip: no $bin (cargo build --release)"; exit 0; }
+[ -x "$bin" ] || skip keychain "no $bin (cargo build --release)"
 
 work=$(mktemp -d)
 trap 'kill $server 2>/dev/null; rm -rf "$work"' EXIT

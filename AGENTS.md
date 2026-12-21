@@ -67,7 +67,7 @@ The container has no GPU and no display:
 - `mesa-vulkan-drivers` (lavapipe) gives wgpu a software Vulkan adapter. Without it you get "no GPU adapter found".
 - `xvfb` gives windowed mode a virtual X display.
 - `libudev-dev` is needed to build the default `gamepad` feature (gilrs). There are no gamepads in the container; games still see `"pads": []`.
-- `gnome-keyring` and `libsecret-tools` let `scripts/keychain-test.sh` (in `xtask check --full`) test the secret effect's OS keychain in a private D-Bus session; without them it is skipped. No new build dependency: the Secret Service store is pure Rust (zbus).
+- `gnome-keyring` and `libsecret-tools` let `scripts/keychain-test.sh` (in `xtask check --full`) test the secret effect's OS keychain in a private D-Bus session; without them it is skipped (and fails under CI, `GAY_CI`: CONTRIBUTING.md, "Before you push"). No new build dependency: the Secret Service store is pure Rust (zbus).
 - `nasm` builds the video plugin's AV1 decoder (rav1d's x86 assembly; crates/gay-video, `--features video`), which `cargo xtask check` tests. The default engine build doesn't need it.
 - `libasound2-dev` (ALSA headers) is needed to build the default `audio` feature (rodio). Without it, build with `--no-default-features`. There is no sound card, so `run` falls back to logging `[sound] name`; to capture real output, point ALSA's default PCM at a file (`pcm.!default { type file; slave.pcm "null"; file "/abs/path/audio.raw"; format "raw" }` in `~/.asoundrc`).
 

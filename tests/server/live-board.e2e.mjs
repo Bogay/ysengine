@@ -12,13 +12,14 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { skip } from '../../web/test-skip.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = join(here, '../..');
 const appDir = join(root, 'examples/server/live-board');
 const bin = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
 if (!existsSync(bin)) {
-  console.log(`skip: no ${bin} (cargo build --release -p gay-server)`);
+  skip('server-binary', `no ${bin} (cargo build --release -p gay-server)`);
   process.exit(0);
 }
 
@@ -143,7 +144,7 @@ async function checks(base, seesDisconnects = true) {
     // wrangler dev doesn't pass a client's disconnect on to the Worker (in
     // production request.signal does); crates/gay-server/workers/e2e.mjs
     // checks leaving a channel there with a request that ends by itself.
-    console.log('skip: ann sees bo leave, no boards once everyone left (wrangler dev keeps a closed client\'s request open)');
+    skip('wrangler-dev-close', 'ann sees bo leave, no boards once everyone left (wrangler dev keeps a closed client\'s request open)');
     ann.close();
     cy.close();
     check('a too long name is refused', (await fetch(`${base}/boards/art/events?name=${'x'.repeat(41)}`)).status, 400);
@@ -178,7 +179,7 @@ try {
   await serve('gay-server', bin, ['run', appDir, '--port', String(port), '--quiet'], { base: `http://127.0.0.1:${port}` }, checks);
   const wrangler = findWrangler();
   if (!wrangler) {
-    console.log('skip: the Worker (no wrangler: WRANGLER=path, or on PATH)');
+    skip('wrangler', 'the Worker: no wrangler (WRANGLER=path, or on PATH)');
   } else {
     const dist = join(state, 'dist');
     execFileSync(bin, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });

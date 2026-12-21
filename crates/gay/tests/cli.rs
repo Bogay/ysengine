@@ -157,7 +157,7 @@ fn movie_writes_frames_a_gif_and_a_video() {
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
         assert!(std::fs::metadata(&mp4).unwrap().len() > 0);
     } else {
-        eprintln!("skipping the mp4 part: no ffmpeg on the PATH");
+        gay_test_skip::skip("ffmpeg", "no ffmpeg on the PATH (the mp4 part)");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -218,7 +218,7 @@ fn movie_mixes_the_sound_in() {
         // The side files are gone.
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "serve.jsonl, frames, a.mp4");
     } else {
-        eprintln!("skipping the mp4 part: no ffmpeg on the PATH");
+        gay_test_skip::skip("ffmpeg", "no ffmpeg on the PATH (the mp4 part)");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -359,6 +359,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **gay-server on the GitHub Release.** A release now carries `gay-server-X.Y.Z-<target>` for
   Linux beside the engine, and the Website workflow uses it (and the release's engine and wasm
   for the REPL and galleries, `engine: latest` by default; `engine: source` builds from ref).
+- **CI no longer skips tests quietly.** The browser e2e tests, most web unit tests, the
+  fuzzing, Kani and Miri steps and the Worker halves of the gay-server e2e tests had been
+  skipped on every CI run for a missing prerequisite. CI now installs them all
+  (`scripts/ci-setup.sh`), and under `GAY_CI` a missing prerequisite fails unless
+  `scripts/ci-skips.txt` lists it; `cargo xtask check` lists every skip in
+  `out/check/skips.tsv` (CONTRIBUTING.md, "Before you push").
 
 ## 0.5.0 (2026-12-19)
 

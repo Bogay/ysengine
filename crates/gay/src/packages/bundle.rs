@@ -912,6 +912,10 @@ fn search_dirs() -> Vec<PathBuf> {
     if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
         dirs.extend(d.ancestors().take(4).map(Path::to_path_buf));
     }
+    // A test binary can sit deeper than 4 folders under the checkout (cargo 1.100's
+    // target/release/build/gay-engine/<hash>/out/), so tests look in the checkout too.
+    #[cfg(test)]
+    dirs.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")));
     dirs
 }
 
@@ -1302,7 +1306,7 @@ mod tests {
         if find_engine_pkg().is_none() {
             let e = made.unwrap_err().to_string();
             assert!(e.contains("web/engine/pkg is not built") && e.contains("scripts/build-web.sh"), "{e}");
-            eprintln!("web/engine/pkg not built; skipping the rest");
+            gay_test_skip::skip("web-pkg", &format!("web/engine/pkg not built (scripts/build-web.sh; looked in {:?}): the rest", search_dirs()));
             return;
         }
         made.unwrap();
@@ -1382,7 +1386,7 @@ mod tests {
         drop(out);
         // Web: the engine's module (ysc in it) and no ys.wasm, when it is built.
         if find_engine_pkg().is_none() {
-            eprintln!("web/engine/pkg not built; skipping the web half");
+            gay_test_skip::skip("web-pkg", &format!("web/engine/pkg not built (scripts/build-web.sh; looked in {:?}): the web half", search_dirs()));
             return;
         }
         let out = tmp("ysc-web-out");
@@ -1747,7 +1751,7 @@ mod tests {
     fn web_export_honours_bundle_ignore() {
         let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if find_engine_pkg().is_none() {
-            eprintln!("web/engine/pkg not built; skipping");
+            gay_test_skip::skip("web-pkg", &format!("web/engine/pkg not built (scripts/build-web.sh; looked in {:?})", search_dirs()));
             return;
         }
         let g = sample_game("ignore-web");

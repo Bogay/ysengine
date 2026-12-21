@@ -20,6 +20,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { skip } from '../../web/test-skip.mjs';
 
 const require = createRequire(import.meta.url);
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -28,14 +29,14 @@ const appDir = join(root, 'examples/server/github-sign-in');
 const fakeDir = join(root, 'plugins/auth/fake-github');
 const gayServer = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
 if (!existsSync(gayServer)) {
-  console.log(`skip: no ${gayServer} (cargo build --release -p gay-server)`);
+  skip('server-binary', `no ${gayServer} (cargo build --release -p gay-server)`);
   process.exit(0);
 }
 let chromium;
 try {
   ({ chromium } = require('playwright'));
 } catch {
-  console.log('skip: no Playwright (NODE_PATH=$(npm root -g))');
+  skip('playwright', 'no Playwright (NODE_PATH=$(npm root -g))');
   process.exit(0);
 }
 
@@ -184,7 +185,7 @@ try {
 
   const wrangler = findWrangler();
   if (!wrangler) {
-    console.log('skip: the Worker (no wrangler: WRANGLER=path, or on PATH)');
+    skip('wrangler', 'the Worker: no wrangler (WRANGLER=path, or on PATH)');
   } else {
     const dist = join(state, 'dist');
     execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });

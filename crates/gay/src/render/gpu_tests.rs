@@ -116,7 +116,7 @@ fn shader_loops_and_array_params() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
@@ -146,7 +146,7 @@ fn shader_capped_loop_and_noise() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
@@ -194,7 +194,7 @@ fn sdf_package_gpu_matches_cpu() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
@@ -240,7 +240,7 @@ fn post_passes() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert!(gpu.set_shaders(&game.shaders).is_empty());
@@ -268,11 +268,11 @@ fn hdr_frame_keeps_colours_past_white() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     if !gpu.hdr_ok {
-        eprintln!("no 16-bit float drawing; skipping");
+        gay_test_skip::skip("gpu-hdr", "no 16-bit float drawing on this adapter");
         return;
     }
     use serde_json::json;
@@ -328,7 +328,7 @@ fn group_into_draws_a_named_image() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert!(gpu.set_shaders(&game.shaders).is_empty());
@@ -393,7 +393,7 @@ fn shaders_read_images_by_name() {
     assert!(problems.iter().any(|p| p.contains("five") && p.contains("at most 4 images")), "{problems:?}");
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     gpu.set_shaders(&game.shaders);
@@ -508,7 +508,7 @@ fn glsl_shaders() {
 
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert_eq!(gpu.set_shaders(&game.shaders).len(), 12);
@@ -555,7 +555,7 @@ fn post_in_group_covers_the_group() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert!(gpu.set_shaders(&game.shaders).is_empty());
@@ -630,7 +630,7 @@ fn bloom_post() {
     let instance = instance();
     let dir = std::env::temp_dir().join(format!("gay-engine-bloom-{}", std::process::id()));
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let white = serde_json::json!({"rect": [24, 24, 16, 16], "color": "#ffffff"});
@@ -688,7 +688,7 @@ fn additive_blend_with_built_in_and_defshader() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert!(gpu.set_shaders(&game.shaders).is_empty());
@@ -732,7 +732,7 @@ fn lights_2d() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert!(gpu.set_shaders(&game.shaders).is_empty());
@@ -781,7 +781,7 @@ fn occluder_shadows() {
     std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env): 0\ndefn update(s i): s\ndefn view(s): vector()\n").unwrap();
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let white = [1, 1, 1, 1];

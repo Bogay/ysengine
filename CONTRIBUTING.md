@@ -66,6 +66,13 @@ cargo xtask check --full     # also every game and the editor, clippy and the br
 `out/check/`. Steps that need something missing (node, Playwright) say `skip`. The
 full run takes about 12 minutes in a cloud container; run it before a merge.
 
+On CI nothing is skipped quietly. The workflows set `GAY_CI=1` and install every
+prerequisite (`scripts/ci-setup.sh`); under `GAY_CI` a test or step that misses one fails
+instead of skipping, unless `scripts/ci-skips.txt` lists its ID with why CI can't have it.
+The last step, `skips`, lists every skip in `out/check/skips.tsv` (and on the run's
+summary page), and fails when more Rust tests are `#[ignore]`d than the list's `ignored`
+line allows.
+
 Its first step, `cargo xtask file-sizes`, keeps code files under 1500 lines. The bigger
 ones are listed in `scripts/file-sizes.txt`. Most are waiting to be split: new code goes in a
 new file (a small fix may raise a number by a few lines, said in the pull request), and
@@ -85,6 +92,11 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
   `gay test editor` runs the editor's.
 - Some tests compare with files in `crates/gay/src/testdata/`; `GAY_ENGINE_WRITE_TESTDATA=1 cargo test`
   rewrites them when a change is intended. Look at the diff before committing it.
+- A test that needs something a machine may lack (a GPU adapter, Xvfb, ffmpeg, a built
+  `web/engine/pkg`, wrangler) skips with `gay_test_skip::skip("ID", "why")` in Rust
+  (`crates/gay-test-skip`, a dev-dependency) or `skip('ID', 'why')` from `web/test-skip.mjs`
+  in the node tests, never with a bare return: locally it prints `SKIP ID: why` and
+  passes, under CI it fails unless `scripts/ci-skips.txt` lists ID.
 - `just perf` checks for slowdowns against `perf/baseline-ysc.json`; see
   [docs/performance.md](docs/performance.md#regression-check).
 

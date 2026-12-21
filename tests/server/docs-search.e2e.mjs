@@ -9,17 +9,18 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
+import { skip } from '../../web/test-skip.mjs';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '../..');
 const indexFile = join(root, 'out/website/docs/search.json');
 if (!existsSync(indexFile)) {
-  console.log('skip: no out/website/docs/search.json (gay-server export website --out out/website)');
+  skip('website-export', 'no out/website/docs/search.json (gay-server export website --out out/website)');
   process.exit(0);
 }
 try {
   execFileSync(join(root, 'scripts/build-web.sh'), ['search', '--no-install'], { cwd: root, stdio: 'pipe' });
 } catch (e) {
-  console.log(`skip: web/search did not build: ${String(e.stderr || e.message).trim().split('\n').pop()}`);
+  skip('web-search-pkg', `web/search did not build: ${String(e.stderr || e.message).trim().split('\n').pop()}`);
   process.exit(0);
 }
 

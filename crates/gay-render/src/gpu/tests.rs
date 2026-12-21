@@ -59,7 +59,7 @@ fn transparent_frames_keep_alpha() {
     let instance = instance_for(true);
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     // A 4x2 canvas at 2x: a half-red square on the left, nothing on the
@@ -94,7 +94,7 @@ fn canvases_draw_once_and_show_as_sprites() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     // A 4x4 canvas: blue left half over red; drawn as a 32x32 sprite.
@@ -166,7 +166,7 @@ fn http_images_draw_by_name_until_dropped() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let view = serde_json::json!([{"sprite": "tile", "x": 0, "y": 0, "w": 32, "h": 32}]);
@@ -262,7 +262,7 @@ fn linear_filter_smooths_sprites() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let row = |gpu: &mut Gpu, filter: serde_json::Value| {
@@ -294,7 +294,7 @@ fn fallback_fonts_draw_what_a_font_lacks() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let shoot = |gpu: &mut Gpu, font: &str| {
@@ -329,12 +329,12 @@ fn gpu_timing_counts_frames() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     if !gpu.gpu_timing() {
         assert_eq!(gpu.gpu_time_take(true), None);
-        eprintln!("no timestamp queries on this adapter; skipping");
+        gay_test_skip::skip("gpu-timestamps", "no timestamp queries on this adapter");
         return;
     }
     let view = serde_json::json!([
@@ -369,7 +369,7 @@ fn normal_maps_2d() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     // The red channel at the sprite's centre (8, 16), lit by one white
@@ -430,7 +430,7 @@ fn invalidating_written_assets_reloads_only_those() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let (a, b) = (gpu.mesh("a").unwrap(), gpu.mesh("b").unwrap());

@@ -20,6 +20,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { skip } from './test-skip.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -29,7 +30,10 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 // or a relay (tumble, leaderboard), or that open other games (studio).
 const SKIP = new Set(['tumble', 'leaderboard', 'studio']);
 // dominoes uses physics, which the browser loads from web/physics/pkg.
-if (!(await import('node:fs')).existsSync(`${root}/web/physics/pkg`)) SKIP.add('dominoes');
+if (!(await import('node:fs')).existsSync(`${root}/web/physics/pkg`)) {
+  skip('physics-pkg', 'web/physics/pkg is not built (scripts/build-web.sh physics): dominoes');
+  SKIP.add('dominoes');
+}
 const save = process.argv.includes('--save');
 const gi = process.argv.indexOf('--games');
 const games = gi > 0
@@ -198,7 +202,7 @@ async function fallback() {
     const backend = await p.evaluate(() => window.game.renderer?.backend);
     check(`fallback: the page draws (${auto.drawing})`, backend && !flat(await frame()), `backend ${backend}`);
     if (backend === 'BrowserWebGpu') {
-      console.log('note: WebGPU works here, so the lost-device checks are skipped');
+      skip('webgpu-lost-device', 'WebGPU works here, so the lost-device checks are left out');
       return;
     }
     check('fallback: the note says why WebGPU isn\'t used', /WebGL2 .*WebGPU: /.test(auto.drawing), auto.drawing);

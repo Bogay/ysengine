@@ -18,13 +18,14 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { skip } from '../../../web/test-skip.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = join(here, '../../..');
 const appDir = join(here, 'e2e-app');
 const gayServer = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
 if (!existsSync(gayServer)) {
-  console.log(`skip: no ${gayServer} (cargo build --release -p gay-server)`);
+  skip('server-binary', `no ${gayServer} (cargo build --release -p gay-server)`);
   process.exit(0);
 }
 
@@ -295,7 +296,7 @@ try {
 
   const wrangler = findWrangler();
   if (!wrangler) {
-    console.log('skip: the Worker (no wrangler: WRANGLER=path, or on PATH)');
+    skip('wrangler', 'the Worker: no wrangler (WRANGLER=path, or on PATH)');
   } else {
     const dist = join(state, 'dist');
     execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });

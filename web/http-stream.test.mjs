@@ -7,9 +7,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { send } from './http.js';
+import { skip } from './test-skip.mjs';
 
 const pkg = new URL('engine/pkg/', import.meta.url);
 const built = existsSync(new URL('gay_engine_web_bg.wasm', pkg));
+if (!built) skip('web-pkg', 'web/engine/pkg is not built (scripts/build-web.sh)');
 let engine = null;
 if (built) {
   engine = await import(new URL('gay_engine_web.js', pkg).href);

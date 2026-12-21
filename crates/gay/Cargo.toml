@@ -78,6 +78,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml_ng = "0.10"
 
 [dev-dependencies]
+# Skips a test that misses a prerequisite, or fails it under CI (scripts/ci-skips.txt).
+gay-test-skip = { path = "../gay-test-skip" }
 # Tests: the particle GPU readback, and building a .tgz for web_pkgs.
 bytemuck = { version = "1", features = ["derive"] }
 tar = { version = "0.4", default-features = false }

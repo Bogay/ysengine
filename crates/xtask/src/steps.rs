@@ -244,7 +244,22 @@ impl Steps {
         }
     }
 
+    /// A step that can't run here because WHY (a missing tool or build). Its log says
+    /// `SKIP step:NAME: WHY` for the skips report; under CI (GAY_CI) it fails instead,
+    /// unless scripts/ci-skips.txt lists `step:NAME` (crate::skips).
     pub fn skip(&mut self, name: &str, why: &str) {
+        let id = format!("step:{name}");
+        if let Ok(mut log) = Log::open(&Self::log_path(name)) {
+            log.line(&format!("SKIP {id}: {why}"));
+        }
+        if !crate::skips::may_skip(&id) {
+            println!("{name:<24} FAIL  (skipped under CI: {why})");
+            self.timing(name, "FAIL", "");
+            let why = format!(" (skipped under CI: {why}; provide it in scripts/ci-setup.sh, or list {id} in {})", crate::skips::LIST);
+            self.results.push(format!("FAIL  {name}{why}"));
+            self.failures.push(format!("{name}{why}"));
+            return;
+        }
         println!("{name:<24} skip  ({why})");
         self.timing(name, "skip", "");
         self.results.push(format!("skip  {name}: {why}"));
@@ -303,7 +318,7 @@ fn print_failure(log: &Path) {
 }
 
 /// LINE without ANSI colour codes (`ESC [ ... letter`).
-fn plain(line: &str) -> String {
+pub fn plain(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut chars = line.chars();
     while let Some(c) = chars.next() {

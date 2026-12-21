@@ -215,7 +215,7 @@ fn instances(sys: &Sys) -> Vec<Instance> {
 #[test]
 fn the_shader_works_out_what_the_cpu_does() {
     let Some(ck) = Checker::new() else {
-        eprintln!("no GPU adapter: skipped");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let mut worst = Worst { pos: 0.0, color: 0.0, size: 0.0, compared: 0, edge: 0 };
@@ -280,7 +280,7 @@ fn gpu_and_cpu_draw_the_same_pictures() {
     for (g, lib) in game_systems() {
         let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games").join(&g);
         let Ok((mut gpu, _)) = pollster::block_on(crate::gpu::Gpu::new(&instance, None, None, dir.join("assets"))) else {
-            eprintln!("no GPU adapter: skipped");
+            gay_test_skip::skip("gpu", "no GPU adapter");
             return;
         };
         let game = gay_core::game::Game::open(&dir, 1, gay_core::save::Saves::default()).unwrap();

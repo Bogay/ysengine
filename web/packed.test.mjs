@@ -8,10 +8,11 @@
 // web/engine/Cargo.toml says, serde_json writes keys sorted, as on the
 // desktop. With it, they would come out in the packed order instead.
 import { existsSync, readFileSync } from 'node:fs';
+import { skip } from './test-skip.mjs';
 
 const pkg = new URL('engine/pkg/', import.meta.url);
 if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {
-  console.log('skip: web/engine/pkg is not built');
+  skip('web-pkg', 'web/engine/pkg is not built (scripts/build-web.sh)');
   process.exit(0);
 }
 const m = await import(new URL('gay_engine_web.js', pkg).href);

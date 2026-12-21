@@ -21,7 +21,7 @@ fn post_reads_depth_and_camera() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert!(gpu.set_shaders(&game.shaders).is_empty());
@@ -72,7 +72,7 @@ fn defshader_on_meshes() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert!(gpu.set_shaders(&game.shaders).is_empty(), "mesh-only shaders are not broken");
@@ -143,7 +143,7 @@ fn mesh_parts_by_material() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert!(gpu.set_shaders(&game.shaders).is_empty());
@@ -200,7 +200,7 @@ fn mesh_cull_and_vertex_inputs() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let problems = gpu.set_shaders(&game.shaders);
@@ -258,7 +258,7 @@ fn smooth_normal_outline_has_no_gaps_on_a_cube() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let problems = gpu.set_shaders(&game.shaders);
@@ -314,7 +314,7 @@ fn mesh_shaders_read_the_sun() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert!(gpu.set_shaders(&game.shaders).is_empty());
@@ -370,7 +370,7 @@ fn defshader_vertex_part() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let problems = gpu.set_shaders(&game.shaders);
@@ -419,7 +419,7 @@ fn shader_images_are_mipmapped() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert!(gpu.set_shaders(&game.shaders).is_empty());
@@ -455,7 +455,7 @@ fn mesh_shader_reads_opaque_depth() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert!(gpu.set_shaders(&game.shaders).is_empty());
@@ -493,7 +493,7 @@ fn fog_and_sky_off_per_draw_or_group() {
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     use serde_json::json;
