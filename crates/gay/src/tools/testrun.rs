@@ -35,8 +35,8 @@ fn test_picks(a: &[gay_ys_host::gay_ys::value::Value]) -> gay_ys_host::gay_ys::e
         other => vec![other],
     };
     let items: &[Value] = view.as_array().map_or(&[], |v| v);
-    let mut meshes = crate::draw::MeshFiles::of_dir(&dir);
-    let answer = crate::draw::pick_view_with(&mut meshes, items.iter(), 1.0, logical, &picks, &crate::draw::Hosted::new());
+    let mut meshes = gay_render::draw::MeshFiles::of_dir(&dir);
+    let answer = gay_render::draw::pick_view_with(&mut meshes, items.iter(), 1.0, logical, &picks, &gay_render::draw::Hosted::new());
     Ok(from_json(&answer))
 }
 

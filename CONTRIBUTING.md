@@ -28,11 +28,10 @@ Where things are:
 | `crates/gay/src/app/` | The window and event loop (`gay run`, online play, recording) |
 | `crates/gay/src/render/` | The renderer tests that open a game |
 | `crates/gay/src/network/` | Online play over WebSocket/WebTransport (the client), rollback, `gay token` (the wire format and netcode are in gay-formats) |
-| `crates/gay/src/packages/` | Packages and plugins: `gay pkg`, packs, sources, the registry, bundles, licences |
+| `crates/gay/src/packages/` | Packages and plugins: `gay pkg`, the registry, runtime packs, bundles, SBOM, licences |
 | `crates/gay/src/data/` | The editor's `fs` operations, caches |
 | `crates/gay-desktop/` | What owns an OS handle, behind the core's `Platform` (`os::Desktop`): window looks and cursors, the desk, audio, gamepads, keys, file dialogs, clipboard, notifications, crash reports, system fonts, the keychain, process sources; the cargo features audio/gamepad/clipboard/dialogs/keychain/notify are its |
-| `crates/gay/src/desktop/` | Re-exports gay-desktop's modules at their old `crate::` paths |
-| `crates/gay/src/tools/` | Developer commands: lint, LSP, fmt, doc, bench, movie, `gay test`, editor commands, profilers |
+| `crates/gay/src/tools/` | Developer commands: lint, LSP, fmt, doc, bench, movie, `gay test`, editor commands, scripts |
 | `crates/gay/src/*.rs` | The effects host, launcher, sandbox storage |
 | `crates/gay-core/prelude/*.ys` | The prelude every game gets, in name order; `crates/gay-core/src/driver.ys` runs the game |
 | `crates/gay-ys-front` | The YS front end: YS to Clojure (a port of YAMLScript's compiler) |

@@ -214,8 +214,8 @@ pub(crate) fn dump(args: Args) -> Result<()> {
     let (texts, packages) = game::game_texts(&platform::Native, &args.dir)?;
     let pre = game::plugin_setup(&platform::Native, &args.dir, texts.iter().map(|(n, _)| n.as_str()), &packages).map_err(anyhow::Error::msg)?.line;
     let (body, _) = game::join_sources(1 + pre.lines().count() as i64, &texts);
-    let (mut fonts, _) = fonts::metrics_of(game::game_fonts(&platform::Native, &args.dir), |p| std::fs::read(p));
-    fonts::add_fallbacks(&mut fonts, &game.config.font_fallbacks);
+    let (mut fonts, _) = gay_render::fonts::metrics_of(game::game_fonts(&platform::Native, &args.dir), |p| std::fs::read(p));
+    gay_render::fonts::add_fallbacks(&mut fonts, &game.config.font_fallbacks);
     println!(
         "{}",
         json!({

@@ -1,6 +1,6 @@
 //! Opening the window, crash screens, and winit's window and device events.
 
-use crate::windowfx::WindowLooks;
+use gay_desktop::windowfx::WindowLooks;
 use super::*;
 use gay_core::{packs, platform};
 
@@ -19,7 +19,7 @@ impl App {
             .with_title(&cfg.title)
             .with_inner_size(winit::dpi::LogicalSize::new(cfg.width as f64 * zoom, cfg.height as f64 * zoom))
             .with_fullscreen(cfg.fullscreen.then_some(winit::window::Fullscreen::Borderless(None)))
-            .with_window_icon(cfg.icon.as_ref().and_then(|n| windowfx::window_icon(&self.game.dir.join("assets"), n)))
+            .with_window_icon(cfg.icon.as_ref().and_then(|n| gay_desktop::windowfx::window_icon(&self.game.dir.join("assets"), n)))
             .with_transparent(cfg.looks.transparent)
             .with_decorations(cfg.looks.decorations)
             .with_window_level(cfg.looks.level());
@@ -27,10 +27,10 @@ impl App {
         let looks = cfg.looks;
         let window = Arc::new(el.create_window(attrs).context(NO_DISPLAY)?);
         // The rest of the looks are set; clicks are the one left.
-        looks.apply(&windowfx::Looks { click_through: false, ..looks }, &window);
+        looks.apply(&gay_desktop::windowfx::Looks { click_through: false, ..looks }, &window);
         let surface = self.instance.create_surface(window.clone()).context(NO_GPU)?;
         let (mut gpu, adapter) =
-            pollster::block_on(gpu::Gpu::new(&self.instance, Some(&surface), None, packs::GameAssets::of(&self.game.dir)))
+            pollster::block_on(gay_render::gpu::Gpu::new(&self.instance, Some(&surface), None, packs::GameAssets::of(&self.game.dir)))
                 .context(NO_GPU)?;
         let size = window.inner_size();
         let mut surface_config = surface
@@ -38,7 +38,7 @@ impl App {
             .context("the graphics adapter can't draw to this window; updating the graphics drivers may help")?;
         surface_config.format = gpu.format;
         if looks.transparent {
-            match gpu::see_through_mode(&surface.get_capabilities(&adapter).alpha_modes) {
+            match gay_render::gpu::see_through_mode(&surface.get_capabilities(&adapter).alpha_modes) {
                 Some(m) => {
                     surface_config.alpha_mode = m;
                     gpu.transparent = true;
@@ -62,9 +62,9 @@ impl App {
     /// The engine panicked while handling an event (the panic hook has
     /// written the crash log): stop the game and show the crash screen.
     pub(crate) fn crash(&mut self, el: &ActiveEventLoop, payload: Box<dyn std::any::Any + Send>) {
-        let msg = crash::payload_text(&*payload);
-        let log = crash::last().map(|(_, p)| p);
-        self.crashed = Some(crash::screen_text(&msg, log.as_deref()));
+        let msg = gay_desktop::crash::payload_text(&*payload);
+        let log = gay_desktop::crash::last().map(|(_, p)| p);
+        self.crashed = Some(gay_desktop::crash::screen_text(&msg, log.as_deref()));
         self.crash_frames = 5;
         self.fatal = Some(anyhow::anyhow!("the engine crashed: {msg}"));
         self.audio = Audio::silent();
@@ -258,7 +258,7 @@ impl App {
                     }
                 }
                 if let Some(k) = match event.physical_key {
-                    PhysicalKey::Code(code) => keys::key_name(code),
+                    PhysicalKey::Code(code) => gay_desktop::keys::key_name(code),
                     _ => None,
                 } {
                     match event.state {
@@ -276,10 +276,10 @@ impl App {
                 winit::event::Ime::Enabled => {}
             },
             WindowEvent::CursorMoved { position, .. } => {
-                if self.desk.mouse_in.as_deref() != Some(desk::MAIN) {
+                if self.desk.mouse_in.as_deref() != Some(gay_desktop::desk::MAIN) {
                     // Back from another window: the jump is not motion.
                     self.input.mouse_left();
-                    self.desk.mouse_in = Some(desk::MAIN.to_string());
+                    self.desk.mouse_in = Some(gay_desktop::desk::MAIN.to_string());
                 }
                 if let Some((x, y)) = self.to_canvas(position) {
                     self.input.move_mouse(x, y);
@@ -298,7 +298,7 @@ impl App {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } if !self.dev.paused => {
-                if let Some(b) = keys::mouse_button_name(button) {
+                if let Some(b) = gay_desktop::keys::mouse_button_name(button) {
                     self.input.mouse_button(b, state == ElementState::Pressed, platform::native_now());
                 }
             }
@@ -403,7 +403,7 @@ impl ApplicationHandler for App {
             && let Some(w) = &self.win {
             let logical = self.logical();
             let size = (w.surface_config.width, w.surface_config.height);
-            let [_, _, vw, vh] = gpu::viewport(size, logical, self.game.config.scale);
+            let [_, _, vw, vh] = gay_render::gpu::viewport(size, logical, self.game.config.scale);
             if vw > 0.0 && vh > 0.0 {
                 self.input.move_locked(delta.0 as f32 * logical.0 as f32 / vw, delta.1 as f32 * logical.1 as f32 / vh);
             }

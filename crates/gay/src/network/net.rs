@@ -217,22 +217,22 @@ pub enum FxClass {
 pub fn fx_class(e: &Value) -> FxClass {
     if crate::physics::Physics::is_effect(e) || gay_core::game::tick_rate_effect(e).is_some() || gay_core::game::is_locale_effect(e) || gay_core::videos::is_effect(e) {
         FxClass::State
-    } else if gay_core::files::is_effect(e) || crate::host::Hosts::is_effect(e) || crate::draw::is_pick(e) || e.get("load").is_some() || e.get("open").is_some()
+    } else if gay_core::files::is_effect(e) || crate::host::Hosts::is_effect(e) || gay_render::draw::is_pick(e) || e.get("load").is_some() || e.get("open").is_some()
         || e.get("update-again").is_some()
         || e.get("wake-in").is_some()
         || crate::http::is_secret_effect(e)
         || gay_core::notify::is_effect(e)
     {
         FxClass::Offline
-    } else if crate::audio::is_one_shot(e) || e.get("rumble").is_some() || e.get("log").is_some() {
+    } else if gay_desktop::audio::is_one_shot(e) || e.get("rumble").is_some() || e.get("log").is_some() {
         FxClass::OneShot
     } else if e.get("sound").is_some_and(Value::is_string)
         || e.get("sound-stop").is_some()
         || e.get("sound-make").is_some()
         || e.get("music").is_some()
-        || crate::audio::is_volume_effect(e)
-        || crate::audio::is_bus_effect(e)
-        || crate::audio::is_listener_effect(e)
+        || gay_desktop::audio::is_volume_effect(e)
+        || gay_desktop::audio::is_bus_effect(e)
+        || gay_desktop::audio::is_listener_effect(e)
     {
         FxClass::Voice
     } else {

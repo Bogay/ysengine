@@ -234,7 +234,7 @@ pub fn token(reg: &Reg) -> Result<String> {
     {
         return Ok(t.trim().to_string());
     }
-    let keys = crate::secrets::os_keys().map_err(|e| anyhow!("no API token: set GAY_REGISTRY_TOKEN (the OS keychain can't be reached: {e})"))?;
+    let keys = gay_desktop::secrets::os_keys().map_err(|e| anyhow!("no API token: set GAY_REGISTRY_TOKEN (the OS keychain can't be reached: {e})"))?;
     match keys.get(&reg.key_id()) {
         Ok(Some(t)) => Ok(t),
         Ok(None) => bail!("no API token for {}: run `gay pkg login {}` (or set GAY_REGISTRY_TOKEN)", reg.text(), reg.text()),
@@ -253,7 +253,7 @@ pub fn upload_token(reg: &Reg) -> Result<String> {
     {
         return Ok(t.trim().to_string());
     }
-    let keys = crate::secrets::os_keys().map_err(|e| anyhow!("no API token for {}: the OS keychain can't be reached ({e}); set GAY_REGISTRY to it and GAY_REGISTRY_TOKEN", reg.text()))?;
+    let keys = gay_desktop::secrets::os_keys().map_err(|e| anyhow!("no API token for {}: the OS keychain can't be reached ({e}); set GAY_REGISTRY to it and GAY_REGISTRY_TOKEN", reg.text()))?;
     match keys.get(&reg.key_id()) {
         Ok(Some(t)) => Ok(t),
         Ok(None) => bail!("no API token for {}: run `gay pkg login {}` (or set GAY_REGISTRY to it and GAY_REGISTRY_TOKEN)", reg.text(), reg.text()),
@@ -270,7 +270,7 @@ pub fn login(reg: &Reg, token: &str) -> Result<()> {
     if t.is_empty() || t.contains(char::is_whitespace) {
         bail!("give the registry's API token on standard input (one line)");
     }
-    let keys = crate::secrets::os_keys().map_err(|e| anyhow!("the OS keychain can't be reached: {e}; set GAY_REGISTRY_TOKEN instead"))?;
+    let keys = gay_desktop::secrets::os_keys().map_err(|e| anyhow!("the OS keychain can't be reached: {e}; set GAY_REGISTRY_TOKEN instead"))?;
     keys.set(&reg.key_id(), t).map_err(|e| anyhow!("the OS keychain: {e}"))?;
     Ok(())
 }

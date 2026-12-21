@@ -5,7 +5,7 @@
 //! step and scene edits; the other effects go as they would to a hosted game.
 
 use super::{Host, Hosts, Proc};
-use crate::draw::HostedView;
+use gay_render::draw::HostedView;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -144,7 +144,7 @@ pub(super) struct ShotAssets {
     game: gay_core::packs::GameAssets,
 }
 
-impl crate::gpu::Assets for ShotAssets {
+impl gay_render::gpu::Assets for ShotAssets {
     fn read(&mut self, file: &str) -> Result<Option<Vec<u8>>, String> {
         let Some(n) = file.strip_prefix("remote-shot-").and_then(|f| f.strip_suffix(".png")) else { return self.game.read(file) };
         let s = self.shot.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -158,7 +158,7 @@ impl Host {
         if self.remote.is_some() { self.dir.join(SHOTS) } else { self.dir.clone() }
     }
 
-    pub(super) fn mount(&self, gpu: &mut crate::gpu::Gpu, id: &str) {
+    pub(super) fn mount(&self, gpu: &mut gay_render::gpu::Gpu, id: &str) {
         match self.remote {
             Some(_) => gpu.mount(id, self.side.shot.assets(&self.dir)),
             None => gpu.mount(id, gay_core::packs::GameAssets::of(&self.dir)),

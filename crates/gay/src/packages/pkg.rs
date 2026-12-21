@@ -730,7 +730,7 @@ fn signing_key(domain: &str) -> Result<ed25519_dalek::SigningKey> {
     let seed = match std::env::var("GAY_SIGNING_KEY") {
         Ok(k) if !k.trim().is_empty() => k.trim().to_string(),
         _ => {
-            let keys = crate::secrets::os_keys().map_err(|e| anyhow!("no signing key: set GAY_SIGNING_KEY (the OS keychain can't be reached: {e})"))?;
+            let keys = gay_desktop::secrets::os_keys().map_err(|e| anyhow!("no signing key: set GAY_SIGNING_KEY (the OS keychain can't be reached: {e})"))?;
             match keys.get(&key_id(domain)) {
                 Ok(Some(k)) => k,
                 Ok(None) => bail!("no signing key for {domain}: run `gay pkg key new {domain}` (or set GAY_SIGNING_KEY)"),
@@ -770,7 +770,7 @@ fn key_cmd(args: &[String], force: bool) -> Result<()> {
     };
     plugin_manifest::parse_id(&format!("{domain}/x")).map_err(|_| anyhow!("{domain:?} is not a domain, such as bogay.dev or you.github.io"))?;
     if what == "new" {
-        let keys = crate::secrets::os_keys().map_err(|e| anyhow!("the OS keychain can't be reached: {e}"))?;
+        let keys = gay_desktop::secrets::os_keys().map_err(|e| anyhow!("the OS keychain can't be reached: {e}"))?;
         if matches!(keys.get(&key_id(domain)), Ok(Some(_))) && !force {
             bail!("{domain} has a signing key already: give --force to replace it (packages signed with the old one then need the old DID document)");
         }

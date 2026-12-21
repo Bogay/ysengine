@@ -29,7 +29,7 @@ pub fn content_scale(v: &Value) -> Result<f64, String> {
 /// Asset packs (`"as" "pack"`) are mounted the same way: the ones that came
 /// back, and for a replay the kept copy each answer names
 /// (src/packages/runtime_packs.rs).
-pub(crate) fn answer_images(game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: &Value) {
+pub(crate) fn answer_images(game: &mut Game, gpu: Option<&mut gay_render::gpu::Gpu>, input: &Value) {
     let packs = std::mem::take(&mut game.http.packs);
     if !packs.is_empty() || input.get("http").is_some() {
         runtime_packs::answer_packs(&game.dir, packs, input);
@@ -47,7 +47,7 @@ pub(crate) fn answer_images(game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: 
 /// image named by its video's id. `exact`: wait for each frame (`shot`,
 /// `movie`); a window draws the newest one ready, dropping frames on a slow
 /// machine rather than holding the game back.
-pub(crate) fn video_pictures(game: &mut Game, gpu: Option<&mut gpu::Gpu>, exact: bool) {
+pub(crate) fn video_pictures(game: &mut Game, gpu: Option<&mut gay_render::gpu::Gpu>, exact: bool) {
     let Some(g) = gpu else { return };
     for id in game.video_drops() {
         g.drop_image(&id);
@@ -67,13 +67,13 @@ pub(crate) fn video_pictures(game: &mut Game, gpu: Option<&mut gpu::Gpu>, exact:
 /// no gamepad support) a rumble is printed. `mesh-make`, `mesh-free` and
 /// `image-drop` go to the renderer, when there is one.
 pub(crate) fn apply_effects(
-    gpu: Option<&mut gpu::Gpu>,
+    gpu: Option<&mut gay_render::gpu::Gpu>,
     fx: &[Value],
     window: Option<&Window>,
     audio: &mut Audio,
-    clip: Option<&mut clipboard::Clipboard>,
-    pads: Option<&mut gamepad::Gamepads>,
-    cursors: Option<&mut windowfx::Cursors>,
+    clip: Option<&mut gay_desktop::clipboard::Clipboard>,
+    pads: Option<&mut gay_desktop::gamepad::Gamepads>,
+    cursors: Option<&mut gay_desktop::windowfx::Cursors>,
     live: bool,
 ) -> bool {
     let (mut clip, mut pads, mut cursors, mut gpu) = (clip, pads, cursors, gpu);
@@ -87,11 +87,11 @@ pub(crate) fn apply_effects(
             audio.stop(e);
         } else if e.get("music").is_some() {
             audio.music(e);
-        } else if audio::is_bus_effect(e) {
+        } else if gay_desktop::audio::is_bus_effect(e) {
             audio.bus(e);
-        } else if audio::is_volume_effect(e) {
+        } else if gay_desktop::audio::is_volume_effect(e) {
             audio.volume(e);
-        } else if audio::is_listener_effect(e) {
+        } else if gay_desktop::audio::is_listener_effect(e) {
             audio.listener(e);
         } else if let Some(m) = e.get("log") {
             println!("[log] {}", m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string()));
@@ -107,7 +107,7 @@ pub(crate) fn apply_effects(
             }
         } else if let Some(v) = e.get("font-fallback") {
             if let Some(g) = gpu.as_deref_mut() {
-                sysfont::apply(g, v);
+                gay_desktop::sysfont::apply(g, v);
             }
         } else if let Some(t) = e.get("title").and_then(Value::as_str) {
             if let Some(w) = window {
@@ -134,18 +134,18 @@ pub(crate) fn apply_effects(
                 c.copy(t.as_str().map(str::to_string).unwrap_or_else(|| t.to_string()).as_str());
             }
         } else if let Some(u) = e.get("open") {
-            match opener::url(u) {
+            match gay_desktop::opener::url(u) {
                 Ok(u) if sandbox::denies("open") => println!("[open] {u} (not opened: a sandboxed game, without --allow open)"),
-                Ok(u) if live => opener::open(u),
+                Ok(u) if live => gay_desktop::opener::open(u),
                 Ok(u) => println!("[open] {u} (not opened: not a live window)"),
                 Err(m) => eprintln!("{m}"),
             }
         } else if let Some(v) = e.get("screen-keyboard") {
             if live {
-                screen_keyboard::apply(v);
+                gay_desktop::screen_keyboard::apply(v);
             }
         } else if let Some(c) = e.get("cursor") {
-            match windowfx::parse_cursor(c) {
+            match gay_desktop::windowfx::parse_cursor(c) {
                 Ok(c) => {
                     if let (Some(w), Some(cur)) = (window, cursors.as_deref_mut()) {
                         cur.set(w, c);
@@ -153,7 +153,7 @@ pub(crate) fn apply_effects(
                 }
                 Err(m) => eprintln!("{m}"),
             }
-        } else if let Some(r) = gamepad::Rumble::parse(e) {
+        } else if let Some(r) = gay_desktop::gamepad::Rumble::parse(e) {
             match r {
                 Ok(r) => {
                     if !pads.as_deref_mut().is_some_and(|p| p.rumble(&r)) {
@@ -192,7 +192,7 @@ pub(crate) fn apply_effects(
 
 /// Answer the game's fs requests as input.fs, reading canvases back from
 /// the renderer for a `write` or `save-as` of one (#688).
-pub(crate) fn answer_fs(game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: &mut Value) {
+pub(crate) fn answer_fs(game: &mut Game, gpu: Option<&mut gay_render::gpu::Gpu>, input: &mut Value) {
     match gpu {
         Some(g) => game.answer_fs_with(input, &mut |name| g.canvas_png(name)),
         None => game.answer_fs(input),
@@ -204,7 +204,7 @@ pub(crate) fn answer_fs(game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: &mut
 /// already has picks (a replay) keeps them. Online games (and their
 /// replays) get no picks: each machine's view and mouse differ, so an answer
 /// in the shared input would desync the players.
-pub(crate) fn answer_picks(game: &Game, gpu: Option<&mut gpu::Gpu>, logical: (u32, u32), input: &mut Value, hosts: &mut host::Hosts) {
+pub(crate) fn answer_picks(game: &Game, gpu: Option<&mut gay_render::gpu::Gpu>, logical: (u32, u32), input: &mut Value, hosts: &mut host::Hosts) {
     if game.picks.is_empty() || !game.net.is_null() || input.get("picks").is_some() || !input.is_object() {
         return;
     }
@@ -213,20 +213,20 @@ pub(crate) fn answer_picks(game: &Game, gpu: Option<&mut gpu::Gpu>, logical: (u3
             // A question about a particle system (host-particles) needs the
             // systems as they are now, hosted games' too, even before the
             // first frame drew them.
-            if game.picks.iter().any(draw::is_particle_ask) {
+            if game.picks.iter().any(gay_render::draw::is_particle_ask) {
                 g.set_particles(&hosts.particles(&game.particles));
             }
             g.pick(game.view.nodes(), logical, &game.picks)
         }
-        None if game.picks.iter().any(draw::is_particle_ask) => {
+        None if game.picks.iter().any(gay_render::draw::is_particle_ask) => {
             let mut lib = gay_particles::Library::new();
             lib.set(&hosts.particles(&game.particles));
-            draw::pick_view_with(&mut draw::ParticlesOnly(lib), game.view.nodes(), 1.0, logical, &game.picks, hosts.views())
+            gay_render::draw::pick_view_with(&mut gay_render::draw::ParticlesOnly(lib), game.view.nodes(), 1.0, logical, &game.picks, hosts.views())
         }
-        None if game.picks.iter().any(draw::is_mesh_ask) => {
-            draw::pick_view_with(&mut draw::MeshFiles::of_dir_with_mounts(&game.dir, hosts.mesh_mounts()), game.view.nodes(), 1.0, logical, &game.picks, hosts.views())
+        None if game.picks.iter().any(gay_render::draw::is_mesh_ask) => {
+            gay_render::draw::pick_view_with(&mut gay_render::draw::MeshFiles::of_dir_with_mounts(&game.dir, hosts.mesh_mounts()), game.view.nodes(), 1.0, logical, &game.picks, hosts.views())
         }
-        None => draw::pick_view_with(&mut draw::NoTextures, game.view.nodes(), 1.0, logical, &game.picks, hosts.views()),
+        None => gay_render::draw::pick_view_with(&mut gay_render::draw::NoTextures, game.view.nodes(), 1.0, logical, &game.picks, hosts.views()),
     };
 }
 
@@ -252,7 +252,7 @@ fn written_into(dirs: &[(String, std::path::PathBuf)], root: &std::path::Path, w
         let full = real(&root.join(p));
         for (id, assets) in &dirs {
             if let Ok(rest) = full.strip_prefix(assets) {
-                out.push(format!("assets/{}{}", draw::scope_prefix(id), rest.to_string_lossy().replace('\\', "/")));
+                out.push(format!("assets/{}{}", gay_render::draw::scope_prefix(id), rest.to_string_lossy().replace('\\', "/")));
             }
         }
     }
@@ -267,14 +267,14 @@ fn writes_into_a_hosted_games_assets_name_its_sprites() {
     std::fs::write(tmp.join("play/assets/hero.png"), b"x").unwrap();
     let dirs = vec![("play".to_string(), tmp.join("play")), ("other".to_string(), tmp.join("other"))];
     let got = written_into(&dirs, &tmp, &["play/assets/hero.png".into(), "assets/own.png".into(), "notes.txt".into()]);
-    assert_eq!(got, vec![format!("assets/{}hero.png", draw::scope_prefix("play")), "assets/own.png".to_string()]);
+    assert_eq!(got, vec![format!("assets/{}hero.png", gay_render::draw::scope_prefix("play")), "assets/own.png".to_string()]);
     std::fs::remove_dir_all(&tmp).unwrap();
 }
 
 /// Before an update of a game that hosts games (src/host.rs): give the
 /// renderer their views, put input.games in the input (a replayed input
 /// keeps its own), and return where the view on screen shows each game.
-pub(crate) fn host_before(hosts: &mut host::Hosts, game: &mut Game, gpu: Option<&mut gpu::Gpu>, input: &mut Value) -> Vec<draw::Placement> {
+pub(crate) fn host_before(hosts: &mut host::Hosts, game: &mut Game, gpu: Option<&mut gay_render::gpu::Gpu>, input: &mut Value) -> Vec<gay_render::draw::Placement> {
     // init's game effects (init has no input to answer them in before now).
     if !game.init_games.is_empty() && game.net.is_null() {
         for e in std::mem::take(&mut game.init_games) {
@@ -292,12 +292,12 @@ pub(crate) fn host_before(hosts: &mut host::Hosts, game: &mut Game, gpu: Option<
         input["games"] = status;
     }
     hosts.open_held(input);
-    draw::viewports(game.view.nodes(), hosts.views())
+    gay_render::draw::viewports(game.view.nodes(), hosts.views())
 }
 
 /// After it: carry out its `game` effects, then advance the playing games
 /// by its dt, with their share of its input.
-pub(crate) fn host_after(hosts: &mut host::Hosts, game: &Game, gpu: Option<&mut gpu::Gpu>, input: &Value, fx: &[Value], places: &[draw::Placement]) {
+pub(crate) fn host_after(hosts: &mut host::Hosts, game: &Game, gpu: Option<&mut gay_render::gpu::Gpu>, input: &Value, fx: &[Value], places: &[gay_render::draw::Placement]) {
     let mut fx = fx.iter().filter(|e| host::Hosts::is_effect(e)).peekable();
     if fx.peek().is_some() && !game.net.is_null() {
         // Each machine would start its own processes; not in lockstep.
@@ -319,7 +319,7 @@ pub(crate) fn host_after(hosts: &mut host::Hosts, game: &Game, gpu: Option<&mut 
         None => {
             let views = hosts.views().clone();
             hosts.advance(input, dt, places, &mut |id, picks| match views.get(id) {
-                Some(v) => draw::pick_hosted(&mut draw::NoTextures, v, id, 1.0, picks),
+                Some(v) => gay_render::draw::pick_hosted(&mut gay_render::draw::NoTextures, v, id, 1.0, picks),
                 None => json!({}),
             });
         }

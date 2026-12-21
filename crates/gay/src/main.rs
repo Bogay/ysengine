@@ -24,16 +24,12 @@
 
 
 mod render;
-pub(crate) use render::sysfont;
-pub(crate) use gay_render::{draw, fonts, gpu, host_input, node};
 mod network;
 pub(crate) use network::{net, wt, rollplay};
 mod packages;
 pub(crate) use packages::{pkg, runtime_packs, registry, web_pkgs, sbom, licenses, bundle};
 mod data;
-pub(crate) use data::{editor_fs, secrets, cache};
-mod desktop;
-pub(crate) use desktop::{windowfx, desk, file_dialogs, clipboard, opener, screen_keyboard, gamepad, notify_os, keys, audio, crash, os};
+pub(crate) use data::{editor_fs, cache};
 mod tools;
 pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, script, yarn};
 pub(crate) use gay_ys_host::frames;
@@ -61,9 +57,8 @@ static GLOBAL: gay_ys_host::gay_ys::mem::Counting<mimalloc::MiMalloc> = gay_ys_h
 
 use anyhow::{bail, Context, Result};
 use gay_core::{files, game};
-use audio::Audio;
+use gay_desktop::audio::Audio;
 use gay_core::game::Game;
-pub(crate) use host_input::fill_input;
 use gay_core::input::Input;
 use gay_core::save::Saves;
 use serde_json::{json, Value};
@@ -105,7 +100,7 @@ fn main() -> Result<()> {
         return bundle::run(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("secrets") {
-        return secrets::cli(&cli_args().skip(2).collect::<Vec<_>>());
+        return gay_desktop::secrets::cli(&cli_args().skip(2).collect::<Vec<_>>());
     }
     if cli_args().nth(1).as_deref() == Some("pkg") {
         return pkg::run(cli_args().skip(2));
@@ -141,7 +136,7 @@ fn main() -> Result<()> {
         return sbom::run(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("notify-daemon") {
-        return notify_os::daemon(cli_args().skip(2));
+        return gay_desktop::notify_os::daemon(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("bench") {
         return bench::run(cli_args().skip(2));
@@ -152,7 +147,7 @@ fn main() -> Result<()> {
         let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], sandboxed: false, allow: Default::default(), remote: None };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
-            if let Some(p) = crash::log_error(e) {
+            if let Some(p) = gay_desktop::crash::log_error(e) {
                 eprintln!("crash log: {}", p.display());
             }
         });

@@ -161,7 +161,7 @@ fn scene_overrides() {
 /// sprite under a new name each time, read from its mount.
 #[test]
 fn a_remote_picture_is_drawn_in_its_viewport() {
-    use crate::gpu::Assets as _;
+    use gay_render::gpu::Assets as _;
     use base64::Engine as _;
     let dir = std::env::temp_dir();
     let mut h = Host::new(dir.clone(), false, json!({}));

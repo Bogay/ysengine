@@ -11,7 +11,7 @@
 //! from a game that made none.
 
 use crate::Headless;
-use crate::audio::Audio;
+use gay_desktop::audio::Audio;
 use anyhow::{bail, Context, Result};
 use image::RgbaImage;
 use std::io::{Seek, SeekFrom, Write};

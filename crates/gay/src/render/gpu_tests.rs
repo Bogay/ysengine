@@ -2,8 +2,8 @@
 //! These open a game, so they live in the engine; the rest are in
 //! crates/gay-render/src/gpu/.
 
-use crate::draw::{self, Textures};
-use crate::gpu::*;
+use gay_render::draw::{self, Textures};
+use gay_render::gpu::*;
 
 /// Every shader in src/testdata/shaders.ys converts to valid WGSL, and the
 /// bad-* ones are reported without stopping the game from loading.
@@ -364,7 +364,7 @@ fn group_into_draws_a_named_image() {
     ]).as_array().unwrap(), None).unwrap();
     assert_eq!(img.get_pixel(8, 8).0, [0, 255, 0, 255]);
     // Without a group drawn into it this frame, the name is an asset again.
-    let mut b = crate::draw::Builder::new(&mut gpu);
+    let mut b = gay_render::draw::Builder::new(&mut gpu);
     b.logical = Some((16, 8));
     assert!(b.command(&json!({"sprite": "glow"})).is_err(), "no such image");
     assert!(b.command(&json!({"group": [], "into": {"size": 0.5}})).is_err(), "into needs a name");
@@ -422,7 +422,7 @@ fn shaders_read_images_by_name() {
     ]));
     assert_eq!(row[5], [0, 255, 0, 255]);
     // No such image: clear, and a message.
-    let mut b = crate::draw::Builder::new(&mut gpu);
+    let mut b = gay_render::draw::Builder::new(&mut gpu);
     b.logical = Some((16, 8));
     let e = b.command(&json!({"post": "compose", "params": {"k": 1}})).unwrap_err();
     assert!(e.contains("no image glow"), "{e}");
@@ -446,7 +446,7 @@ fn shaders_read_images_by_name() {
     let into = json!({"group": [{"rect": [0, 0, 16, 16], "color": [0, 0, 1, 1]}], "into": "pic"});
     assert_eq!(mesh(&mut gpu, into), [0, 0, 255, 255]);
     // With no such image the mesh reads clear, and the command says so.
-    let mut b = crate::draw::Builder::new(&mut gpu);
+    let mut b = gay_render::draw::Builder::new(&mut gpu);
     b.logical = Some((16, 16));
     let e = b.command(&json!({"mesh": "cube", "shader": "pic", "params": {}})).unwrap_err();
     assert!(e.contains("no image pic"), "{e}");
