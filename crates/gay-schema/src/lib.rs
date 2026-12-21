@@ -77,8 +77,7 @@ fn shape(v: &Value, f: &str) -> R<Shape> {
 
 fn schema_check(a: &[Value]) -> R<Value> {
     let s = shape(&a[0], "schema-check")?;
-    let problems: Vec<serde_json::Value> = s.check(&to_json(&a[1])).iter().map(Problem::to_json).collect();
-    Ok(from_json(&serde_json::Value::Array(problems)))
+    Ok(from_json(&serde_json::json!(s.check(&to_json(&a[1])))))
 }
 
 fn schema_fill(a: &[Value]) -> R<Value> {

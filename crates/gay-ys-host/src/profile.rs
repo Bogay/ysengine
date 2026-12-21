@@ -11,8 +11,10 @@ use std::fmt::Write as _;
 /// Calls `--trace` keeps on its timeline (the last ones).
 pub const TRACE_CALLS: usize = 500_000;
 
-/// One function's numbers (times in ms).
-#[derive(Clone, Debug, PartialEq)]
+/// One function's numbers (times in ms); in the report
+/// `{"name" "file" "line" "calls" "total-ms" "self-ms"}`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub struct Row {
     pub name: String,
     /// `main.ys`, `src/enemy.ys`, `prelude/30-input.ys` ..., or `engine`
@@ -23,16 +25,6 @@ pub struct Row {
     pub calls: u64,
     pub total_ms: f64,
     pub self_ms: f64,
-}
-
-impl Row {
-    /// `{"name", "file", "line", "calls", "total-ms", "self-ms"}`.
-    pub fn to_json(&self) -> Value {
-        json!({
-            "name": self.name, "file": self.file, "line": self.line, "calls": self.calls,
-            "total-ms": self.total_ms, "self-ms": self.self_ms,
-        })
-    }
 }
 
 /// Rows from gay-ys-host's JSON rows, each runtime place (`file`, `line`)
@@ -459,7 +451,7 @@ pub fn report(b: ReportBase) -> Map<String, Value> {
     );
     m.insert(
         "functions".into(),
-        Value::Array(p.rows.iter().map(Row::to_json).collect()),
+        json!(p.rows),
     );
     m.insert(
         "stacks".into(),

@@ -12,6 +12,7 @@ gay-ys = { path = "../gay-ys", default-features = false }
 gay-ys-front = { path = "../gay-ys-front" }
 # float_roundtrip: every float parses to the double it was printed from (the
 # default is off by one bit for some), so desktop and browser states agree.
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # Native plugins (#101, docs/plugins.md "Native plugins"): crates that give
 # YS native functions. Each is a feature, on by default; `plugins` lists them.

@@ -1554,6 +1554,7 @@ dependencies = [
  "gay-ys-host",
  "image",
  "proptest",
+ "serde",
  "serde_json",
  "serde_yaml_ng",
  "sha2 0.10.9",
@@ -1589,6 +1590,7 @@ dependencies = [
  "rfd",
  "ring",
  "rodio",
+ "serde",
  "serde_json",
  "time",
  "wgpu",
@@ -1800,6 +1802,7 @@ version = "0.5.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
+ "serde",
  "serde_json",
 ]
 
@@ -1980,6 +1983,7 @@ dependencies = [
  "gay-yarn",
  "gay-ys",
  "gay-ys-front",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "wat",

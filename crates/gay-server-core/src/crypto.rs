@@ -118,7 +118,7 @@ pub fn perform(effect: &Value, now_ms: u64) -> Option<Value> {
             }
             let now = body.get("now").and_then(Value::as_u64).unwrap_or(now_ms / 1000);
             match v.verify(&token, now) {
-                Ok(a) => json!({"ok": true, "account": a.to_json()}),
+                Ok(a) => json!({"ok": true, "account": a}),
                 Err(e) => failed(e),
             }
         }
