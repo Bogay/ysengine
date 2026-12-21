@@ -148,3 +148,16 @@ footer p { margin: 0; }
 .friction, .shader-code, .provenance { border-top: 1px solid var(--line); padding-top: 8px; }
 .provenance h1 { font-size: 22px; }
 .friction h1 { font-size: 28px; letter-spacing: -0.01em; }
+
+/* The blog: /blog/ and its posts (content/views/blog.yaml, post.yaml). */
+.blog { max-width: 52em; }
+.blog time { color: var(--soft); font-size: 14px; }
+.blog .back { margin: 0 0 8px; font-size: 14px; }
+.blog .back a { text-decoration: none; }
+.blog article { margin-top: 16px; }
+.blog h2 { margin-top: 2em; }
+.posts { list-style: none; padding: 0; margin: 0; }
+.posts li { padding: 18px 0; border-top: 1px solid var(--line); }
+.posts h2 { margin: 4px 0 6px; font-size: 22px; }
+.posts h2 a { text-decoration: none; }
+.posts p { margin: 0; color: var(--soft); }

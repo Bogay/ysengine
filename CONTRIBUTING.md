@@ -139,6 +139,11 @@ takes about 30 minutes in a cloud container.
 File format numbers (`FILE_FORMAT`, `RECORDING_FORMAT`) change only with a format change,
 never with a release.
 
+The website's home page shows the newest post in `website/content/blog/`. For a release,
+add `website/content/blog/<version with dashes>.md` (front matter `title`, `date`, `summary`;
+see the others) with the highlights and a link to the CHANGELOG section, in the release
+pull request or right after it.
+
 ### From GitHub Actions
 
 Two workflows make a release: **Release: prepare** (`.github/workflows/release-prepare.yml`),

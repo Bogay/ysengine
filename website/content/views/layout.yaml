@@ -16,6 +16,7 @@
     - 'meta(name=description content="{{#block description}}GAY Engine (Great Animated Yaml Engine): write 2D and 3D games in YAMLScript, as pure functions, and run them on the desktop and in the browser.{{/block}}")':
     - link(rel=icon href=/icon.svg type=image/svg+xml):
     - link(rel=stylesheet href=/style.css):
+    - link(rel=alternate type=application/rss+xml title="GAY Engine blog" href=/blog/feed.xml):
     - script(type=module src=/search.js):
   - body:
     - header.top:

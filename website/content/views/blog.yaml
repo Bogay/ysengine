@@ -1,0 +1,18 @@
+# /blog/: every post in content/blog/, newest first (main.ys, posts).
+extends layout:
+- block title: Blog · GAY Engine
+- block description: News and releases of GAY Engine.
+- block body:
+  - main.wide.blog:
+    - h1: Blog
+    - p.lede:
+      - 'News and releases. Also as a '
+      - a(href=/blog/feed.xml): feed
+      - .
+    - ul.posts:
+      - each p in posts:
+        - li:
+          - time(datetime="{{p.date}}"): '{{p.date}}'
+          - h2:
+            - a(href="{{p.url}}"): '{{p.title}}'
+          - p: '{{p.summary}}'

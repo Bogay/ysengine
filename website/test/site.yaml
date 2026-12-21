@@ -76,3 +76,19 @@
 - name: the servers page (it lists what /servers.json names)
   request: {path: /servers/}
   reply: {status: 200}
+
+- name: the blog lists the posts in content/blog/
+  request: {path: /blog/}
+  reply: {status: 200}
+
+- name: a post is a page
+  request: {path: /blog/0-6-0}
+  reply: {status: 200}
+
+- name: a post that isn't there is the 404 page
+  request: {path: /blog/nope}
+  reply: {status: 404}
+
+- name: the blog's RSS feed
+  request: {path: /blog/feed.xml}
+  reply: {status: 200, headers: {content-type: application/rss+xml; charset=utf-8}}
