@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Binary files through `fs`.** `{"fs" "write" ... "bytes" b}` writes bytes as they are (`b` a base64
+  string or a list of integers 0 to 255, at most 64 MiB), and `"as" "bytes"` reads any file as
+  `{"bytes" base64 "size" n}`, on the desktop and in the browser (OPFS for `user://`). New helpers
+  `fs-write-bytes`, `fs-read-bytes`, `fs-bytes`, `fs-bytes-base64` and `fs-base64-bytes`
+  ([docs/prelude/fs.md](docs/prelude/fs.md#binary-files)). Save slots stay JSON.
 - **The classic browser studio is gone (studio-in-YS PR 7).** **Breaking** for links:
   `web/index.html` (the CodeMirror studio) and the website's `/repl/classic/` are removed, as
   0.6.0 said. The studio is `web/edit.html` (the website's `/repl/`), with its Code tool,

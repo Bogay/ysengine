@@ -25,7 +25,8 @@ defn fs-list(id path=""):
 
 # Read a file as "text", "yaml" or "json" (by default from its extension):
 # the answer is {"text" s} or {"data" d}. "image" (a .png's default) reads a
-# PNG's size: {"data" {"size" [w h]}}.
+# PNG's size: {"data" {"size" [w h]}}. "bytes" reads any file as it is:
+# {"bytes" base64 "size" n} (fs-read-bytes, fs-bytes).
 defn fs-read(id path as=nil):
   =>: hash-map("fs" "read" "id" id "path" path "as" (as || fs-impl-kind(path)))
 
@@ -55,6 +56,18 @@ defn fs-write-text(id path text): hash-map("fs" "write" "id" id "path" path "tex
 # canvas of that name is drawn, or with no renderer (gay test).
 #   fx(s fs-write-canvas("export" "user://board.png" "board"))
 defn fs-write-canvas(id path canvas): hash-map("fs" "write" "id" id "path" path "canvas" canvas)
+
+# Write bytes as they are: a base64 string (what a "bytes" read answers) or
+# a list of integers 0 to 255. Answers like fs-write. For a game's own
+# binary data (a packed level, a recorded replay, a custom format) in a
+# user:// file; saves stay in save slots.
+#   fx(s fs-write-bytes("keep" "user://ghost.bin" [71 72 1 0]))
+defn fs-write-bytes(id path bytes):
+  =>: hash-map("fs" "write" "id" id "path" path "bytes" if(string?(bytes) bytes vec(bytes)))
+
+# Read a file's bytes: the answer is {"bytes" base64 "size" n}; fs-bytes
+# gives them as a vector of integers 0 to 255.
+defn fs-read-bytes(id path): hash-map("fs" "read" "id" id "path" path "as" "bytes")
 
 defn fs-rename(id path to): hash-map("fs" "rename" "id" id "path" path "to" to)
 # Copy a file's bytes (an image, a sound, anything) to a new path in the
@@ -135,3 +148,35 @@ defn fs-error(in id): get(fs-answer(in id) "error")
 defn fs-data(in id): get(fs-answer(in id) "data")
 defn fs-text(in id): get(fs-answer(in id) "text")
 defn fs-entries(in id): get(fs-answer(in id) "entries")
+
+# The bytes a "bytes" read gave, as a vector of integers 0 to 255 (decoded
+# from its base64): nil when unanswered or failed.
+defn fs-bytes(in id):
+  b =: get(fs-answer(in id) "bytes")
+  when b: fs-base64-bytes(b)
+
+# Bytes (integers 0 to 255) as base64 and back, the standard alphabet with
+# "=" padding: what fs-write-bytes takes and a "bytes" read answers.
+# Decoding skips anything that is not a base64 letter (padding, spaces).
+#   fs-bytes-base64([71 65 89])   "R0FZ"
+#   fs-base64-bytes("R0FZ")       [71 65 89]
+FS-IMPL-B64 =: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+FS-IMPL-B64-VALUES =: zipmap(seq(FS-IMPL-B64) range(64))
+
+defn fs-impl-b64-group(g):
+  n =: count(g)
+  x =: bit-or(bit-shift-left(nth(g 0) 16) bit-or(bit-shift-left(nth(g 1 0) 8) nth(g 2 0)))
+  cs =: map(\(nth(FS-IMPL-B64 bit-and(bit-shift-right(x _) 63))) [18 12 6 0])
+  =>: str(apply(str take(inc(n) cs)) subs("==" 0 (3 - n)))
+
+defn fs-bytes-base64(bytes):
+  apply str: map(fs-impl-b64-group partition-all(3 map(\(bit-and(_ 255)) bytes)))
+
+defn fs-impl-unb64-group(g):
+  n =: count(g)
+  x =: reduce(\(bit-or(bit-shift-left(_1 6) _2)) 0 concat(g repeat((4 - n) 0)))
+  =>: take(dec(n) [bit-and(bit-shift-right(x 16) 255) bit-and(bit-shift-right(x 8) 255) bit-and(x 255)])
+
+defn fs-base64-bytes(text):
+  vals =: keep(\(get(FS-IMPL-B64-VALUES _)) seq(str(text)))
+  =>: vec(mapcat(fs-impl-unb64-group remove(\(count(_) < 2) partition-all(4 vals))))
