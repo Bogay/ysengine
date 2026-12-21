@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHmac } from 'node:crypto';
+import { skip } from '../../web/test-skip.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = join(here, '../..');
@@ -25,7 +26,7 @@ const wrangler = process.env.WRANGLER ? resolve(process.env.WRANGLER) : null;
 const gayServer = wrangler ? null : resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
 const worker = process.env.LEADERBOARD_DIR ? resolve(process.env.LEADERBOARD_DIR) : (wrangler ? join(appDir, 'dist') : appDir);
 if (gayServer && !existsSync(gayServer)) {
-  console.log(`skip: no ${gayServer} (cargo build --release -p gay-server)`);
+  skip('server-binary', `no ${gayServer} (cargo build --release -p gay-server)`);
   process.exit(0);
 }
 if (wrangler && !existsSync(join(worker, 'wrangler.toml'))) {

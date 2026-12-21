@@ -126,7 +126,7 @@ impl Launched {
 #[test]
 fn a_launched_game_answers_its_launcher_on_stdin() {
     let Some(x) = xvfb() else {
-        eprintln!("skipped: no Xvfb");
+        gay_test_skip::skip("xvfb", "no Xvfb");
         return;
     };
     let dir = std::env::temp_dir().join(format!("gay-window-link-{}", std::process::id()));
@@ -236,7 +236,7 @@ defn view(s):
 #[test]
 fn a_hub_launches_a_game_package_in_a_window_and_messages_it() {
     let Some(x) = xvfb() else {
-        eprintln!("skipped: no Xvfb");
+        gay_test_skip::skip("xvfb", "no Xvfb");
         return;
     };
     let tmp = std::env::temp_dir().join(format!("gay-window-hub-{}", std::process::id()));
@@ -337,7 +337,7 @@ defn view(s):
 #[test]
 fn a_game_package_in_a_viewport_keeps_its_saves_across_runs() {
     let Some(x) = xvfb() else {
-        eprintln!("skipped: no Xvfb");
+        gay_test_skip::skip("xvfb", "no Xvfb");
         return;
     };
     let tmp = std::env::temp_dir().join(format!("gay-viewport-saves-{}", std::process::id()));

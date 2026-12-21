@@ -4,10 +4,11 @@
 // its advances come as runs) and examples/games/typeset's outfit.ttf, the same cases
 // as crates/gay-render/src/fonts.rs. Skipped when web/engine/pkg is not built (scripts/build-web.sh).
 import { existsSync, readFileSync } from 'node:fs';
+import { skip } from './test-skip.mjs';
 
 const pkg = new URL('engine/pkg/', import.meta.url);
 if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {
-  console.log('skip: web/engine/pkg is not built');
+  skip('web-pkg', 'web/engine/pkg is not built (scripts/build-web.sh)');
   process.exit(0);
 }
 const mod = await import(new URL('gay_engine_web.js', pkg).href);

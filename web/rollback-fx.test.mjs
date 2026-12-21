@@ -7,10 +7,11 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { fxClass } from './engine.js';
 import { loadEngine } from './wasm.js';
+import { skip } from './test-skip.mjs';
 
 // Which sounds are voices is the engine module's to say (crates/gay-formats/src/audio_rules.rs).
 if (!existsSync(new URL('engine/pkg/gay_engine_web_bg.wasm', import.meta.url))) {
-  console.log('skip: web/engine/pkg is not built');
+  skip('web-pkg', 'web/engine/pkg is not built (scripts/build-web.sh)');
   process.exit(0);
 }
 globalThis.fetch = async (url) => {

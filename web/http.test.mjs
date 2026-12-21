@@ -6,6 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { send, Http, uploadBody } from './http.js';
+import { skip } from './test-skip.mjs';
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -38,7 +39,7 @@ const has = (what, got, part) => {
 
 const pkg = new URL('engine/pkg/', import.meta.url);
 if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {
-  console.log('skip: web/engine/pkg is not built');
+  skip('web-pkg', 'web/engine/pkg is not built (scripts/build-web.sh)');
   process.exit(0);
 }
 const m = await import(new URL('gay_engine_web.js', pkg).href);

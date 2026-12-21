@@ -396,6 +396,7 @@ mod tests {
     #[test]
     fn exports_with_a_real_blender() {
         if std::env::var_os("GAY_BLENDER_TESTS").is_none() {
+            gay_test_skip::skip("blender", "a real Blender runs only with GAY_BLENDER_TESTS=1");
             return;
         }
         let dir = std::env::temp_dir().join(format!("gay-blender-test-{}", std::process::id()));

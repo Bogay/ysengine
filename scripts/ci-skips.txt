@@ -1,0 +1,28 @@
+# What CI may skip: one ID a line, its first word (the rest of the line, and `#` lines, are
+# for people). Under CI (GAY_CI set, as .github/workflows/ci.yml and
+# release-prepare.yml do) a test or a `cargo xtask check` step that misses a prerequisite
+# fails instead of skipping, unless its ID is listed here (`ID  why`). Locally the same
+# skips only print `SKIP ID: why` and pass.
+#
+# Read by crates/gay-test-skip (Rust tests), web/test-skip.mjs (JS tests), the shell
+# scripts and crates/xtask (its steps, and the skip report in out/check/skips.tsv).
+# Add an ID only with the reason CI can't have the prerequisite; prefer providing it in
+# scripts/ci-setup.sh.
+
+# `cargo xtask check` steps (step:NAME).
+step:game-tests       quick runs test only the games a change touches; none may have changed
+
+# Limits of the test machinery.
+# wrangler dev keeps a closed client's request open, so live-board can't see a leave on
+# the Worker (crates/gay-server/workers/e2e.mjs checks leaving there another way).
+wrangler-dev-close
+# The notification test needs a notification daemon on the session bus, and cargo test
+# runs without one (crates/gay-desktop/src/notify_os/linux.rs).
+notify-service
+
+# Opt-in tools, run by hand.
+blender               a real Blender export (GAY_BLENDER_TESTS=1, docs/blender.md)
+
+# The most #[ignore] Rust tests (not doctests) cargo may report in the rust-tests step.
+# A test marked #[ignore] needs this raised in the same pull request.
+ignored 8

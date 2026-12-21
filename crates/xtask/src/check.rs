@@ -132,6 +132,10 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         full_only(&mut s);
     }
 
+    // Every SKIP line the steps' logs hold, in out/check/skips.tsv; under CI, one that
+    // scripts/ci-skips.txt doesn't list fails (crate::skips).
+    s.step("skips", crate::skips::report);
+
     s.summary();
     Ok(s.failures.is_empty())
 }

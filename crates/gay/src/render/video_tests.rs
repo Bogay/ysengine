@@ -20,7 +20,7 @@ fn a_video_draws_its_frame_at_its_tick_time() {
     let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let Ok(mut h) = Headless::with_game(game, VecDeque::new(), 1.0) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let grey = |h: &mut Headless| h.render().unwrap().get_pixel(32, 24).0[0];
@@ -77,7 +77,7 @@ fn a_replay_shows_the_same_frames() {
         Some(seen)
     };
     let Some(first) = run() else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let again = run().unwrap();

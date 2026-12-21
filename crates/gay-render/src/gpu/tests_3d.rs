@@ -9,7 +9,7 @@ fn render_to_image_at_draws_bigger() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     // A 4 x 2 canvas at 3x: a 1 px wide bar covers 3 image pixels, in any scaling mode.
@@ -41,7 +41,7 @@ fn meshes_depth_and_layers() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let view = serde_json::json!([
@@ -84,7 +84,7 @@ fn made_meshes_draw_by_name_and_replace() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     // A triangle in the XY plane facing the camera, left of the middle, no normals.
@@ -139,7 +139,7 @@ fn animated_meshes_pose_per_frame_and_reuse_slots() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     // The triangle (0 0) (1 0) (0 2) bends at y 1 to (0 0) (1 0) (-1 1):
@@ -213,7 +213,7 @@ fn morph_targets_pose_by_name_and_clip() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let id = gpu.mesh("face").unwrap();
@@ -247,7 +247,7 @@ fn textured_meshes_and_billboards() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let (red, blue, black) = ([255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 0, 255]);
@@ -315,7 +315,7 @@ fn mesh_texture_repeat_and_offset() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let (r, b) = ([255, 0, 0, 255], [0, 0, 255, 255]);
@@ -407,7 +407,7 @@ fn gltf_textures_draw_on_their_mesh() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     // From z 5 (fov 60, 64 x 32): x -1.5 is about pixel 24, -0.5 pixel 29, 1 pixel 37.
@@ -441,7 +441,7 @@ fn sun_shadows_fall_on_what_is_behind() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     // From straight above (about 5.8 units either side of the middle), the sun slanting
@@ -480,7 +480,7 @@ fn point_lights_and_fog() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let shoot = |gpu: &mut Gpu, view: serde_json::Value| gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
@@ -560,7 +560,7 @@ fn viewport_cut_y_and_full_bright() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     gpu.mount("g", dir.clone());
@@ -622,7 +622,7 @@ fn additive_3d_draws() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let px = |gpu: &mut Gpu, cmds: serde_json::Value| {
@@ -658,7 +658,7 @@ fn ribbons_draw() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let shot = |gpu: &mut Gpu, cmds: serde_json::Value| {
@@ -686,7 +686,7 @@ fn group_clips_and_clipped_3d() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let (red, green, blue, white) = ([255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]);
@@ -731,7 +731,7 @@ fn mesh_and_billboard_batches_draw_like_single_commands() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let pos = [[-2.0, 0.0, 0.0], [0.0, 0.5, -1.0], [0.4, 0.0, 0.5], [0.0, 0.0, 9.0], [2.0, -0.5, -3.0], [1.0, 1.0, 0.0]];
@@ -781,7 +781,7 @@ fn sky_gradient_image_fog_and_ambient() {
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     let mut shoot = |cmds: serde_json::Value| {

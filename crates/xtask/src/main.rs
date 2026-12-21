@@ -16,6 +16,7 @@ mod parse_guard;
 mod release;
 mod release_edits;
 mod server;
+mod skips;
 mod steps;
 mod util;
 
@@ -33,8 +34,10 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
       tests with debug assertions on (the `checked` profile), each crate on its own,
       clippy, the parse guard, 30 s of fuzzing per input kind (FUZZ_SECS), Kani, Miri,
       the keychain, the browser e2e tests and a short desktop + browser physics
-      match. Steps that need something missing (node, Playwright, wrangler, nightly)
-      are reported as `skip`, not as a failure. A failed step doesn't stop the run
+      match. Steps and tests that need something missing (node, Playwright, wrangler,
+      nightly, a GPU adapter, web/engine/pkg) are reported as `skip`, not as a failure;
+      under CI (GAY_CI set) a skip fails unless scripts/ci-skips.txt lists it. The last
+      step lists every skip in out/check/skips.tsv. A failed step doesn't stop the run
       (only a failed build does): the end lists every failed step. Each command has a
       time limit (15 min, more for the builds and slow steps; CHECK_LIMIT_SCALE=2
       doubles them all): one past it is stopped with its child processes and its step

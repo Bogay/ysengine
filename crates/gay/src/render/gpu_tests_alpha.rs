@@ -29,7 +29,7 @@ fn group_alpha_fades_the_group_as_one_layer() {
     assert_eq!(game.error, None);
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
-        eprintln!("no GPU adapter; skipping");
+        gay_test_skip::skip("gpu", "no GPU adapter");
         return;
     };
     assert!(gpu.set_shaders(&game.shaders).is_empty());

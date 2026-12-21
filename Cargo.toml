@@ -5,7 +5,7 @@
 # (default-members); name a crate with -p (or --workspace) for the others.
 [workspace]
 resolver = "3"
-members = ["crates/gay", "crates/gay-core", "crates/gay-desktop", "crates/avg-vm", "crates/fuzz-cases", "crates/gay-avg", "crates/gay-blender", "crates/gay-particles", "crates/gay-formats", "crates/gay-http", "crates/gay-physics", "crates/gay-render", "crates/gay-nav", "crates/gay-plugin", "crates/gay-slice", "crates/gay-schema", "crates/gay-spatial", "crates/gay-synth", "crates/gay-dsp", "crates/gay-table", "crates/gay-tui", "crates/gay-yarn", "crates/gay-markdown", "crates/gay-server", "crates/gay-ys-front", "crates/gay-server-core", "crates/gay-ys", "crates/gay-ys-host", "crates/gay-guest", "crates/gay-guest-abi", "crates/gay-wasm", "crates/gay-video", "crates/xtask"]
+members = ["crates/gay", "crates/gay-core", "crates/gay-desktop", "crates/avg-vm", "crates/fuzz-cases", "crates/gay-avg", "crates/gay-blender", "crates/gay-particles", "crates/gay-formats", "crates/gay-http", "crates/gay-physics", "crates/gay-render", "crates/gay-nav", "crates/gay-plugin", "crates/gay-slice", "crates/gay-schema", "crates/gay-spatial", "crates/gay-synth", "crates/gay-dsp", "crates/gay-table", "crates/gay-tui", "crates/gay-yarn", "crates/gay-markdown", "crates/gay-server", "crates/gay-ys-front", "crates/gay-server-core", "crates/gay-ys", "crates/gay-ys-host", "crates/gay-guest", "crates/gay-guest-abi", "crates/gay-wasm", "crates/gay-video", "crates/gay-test-skip", "crates/xtask"]
 default-members = ["crates/gay"]
 # fuzz/ is its own workspace (cargo fuzz, nightly): cargo xtask fuzz.
 # crates/gay-extra stays out, so an app's own crate of that name can take its

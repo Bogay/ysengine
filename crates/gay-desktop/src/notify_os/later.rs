@@ -957,7 +957,7 @@ mod tests {
     #[test]
     fn the_daemon_asks_the_portal_only_for_login() {
         let Some((_one, _portal, asked)) = super::super::linux::tests::fake_portal(0) else {
-            eprintln!("skip: no private session bus");
+            gay_test_skip::skip("session-bus", "no private session bus");
             return;
         };
         let d = tmp("portal");
@@ -994,7 +994,7 @@ mod tests {
     #[test]
     fn an_open_portal_question_holds_nothing_up() {
         let Some((_one, _portal, asked)) = super::super::linux::tests::fake_portal(0) else {
-            eprintln!("skip: no private session bus");
+            gay_test_skip::skip("session-bus", "no private session bus");
             return;
         };
         let d = tmp("portal-open");

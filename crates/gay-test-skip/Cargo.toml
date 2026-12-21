@@ -1,0 +1,9 @@
+[package]
+name = "gay-test-skip"
+version = "0.5.0"
+edition = "2024"
+description = "For tests that need something a machine may lack (a GPU adapter, Xvfb, a tool, a built web package): skip with a SKIP line locally, fail under CI (GAY_CI) unless scripts/ci-skips.txt allows it. A dev-dependency only."
+license = "MIT"
+publish = false
+
+[dependencies]

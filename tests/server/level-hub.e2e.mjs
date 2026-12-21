@@ -24,6 +24,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { skip } from '../../web/test-skip.mjs';
 
 const require = createRequire(import.meta.url);
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -32,14 +33,14 @@ const appDir = join(root, 'examples/server/level-hub');
 const fakeDir = join(root, 'plugins/auth/fake-github');
 const gayServer = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
 if (!existsSync(gayServer)) {
-  console.log(`skip: no ${gayServer} (cargo build --release -p gay-server)`);
+  skip('server-binary', `no ${gayServer} (cargo build --release -p gay-server)`);
   process.exit(0);
 }
 let chromium;
 try {
   ({ chromium } = require('playwright'));
 } catch {
-  console.log('skip: no Playwright (NODE_PATH=$(npm root -g))');
+  skip('playwright', 'no Playwright (NODE_PATH=$(npm root -g))');
   process.exit(0);
 }
 const HTMX_URL = 'https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js';
@@ -196,7 +197,7 @@ async function checks(browser, app, fake, evil, where) {
   await ann.fill('textarea[name=level]', JSON.stringify(LEVEL));
   await Promise.all([ann.waitForURL(/\/levels\/\d+$/), ann.click('#upload button')]);
   check(`${where}: a level uploaded`, [await text(ann, 'h1'), await text(ann, '.grid')], ['First steps', '101\n020']);
-  if (!htmx) console.log(`note ${where}: htmx didn't load (set HTMX_JS where unpkg can't be reached)`);
+  if (!htmx) skip('htmx', `${where}: htmx didn't load, so its error in place went untested (set HTMX_JS where unpkg can't be reached)`);
 
   // A game: a link code from settings, traded for a token, which uploads.
   await ann.goto(`${app}/settings`);
@@ -249,7 +250,7 @@ try {
 
   const wrangler = findWrangler();
   if (!wrangler) {
-    console.log('skip: the Worker (no wrangler: WRANGLER=path, or on PATH)');
+    skip('wrangler', 'the Worker: no wrangler (WRANGLER=path, or on PATH)');
   } else {
     const dist = join(state, 'dist');
     execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });

@@ -313,7 +313,7 @@ pub(super) mod tests {
         let mut b = DBus { store: Some(Some(store.clone())), ..DBus::default() };
         let app = App { name: "Farm".into(), id: "dev.example.farm".into() };
         if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() || !b.status(&app).allowed {
-            eprintln!("skip: no notification service");
+            gay_test_skip::skip("notify-service", "no notification service on the session bus");
             return;
         }
         assert_eq!(b.status(&app).schedule, "system");
@@ -412,7 +412,7 @@ pub(super) mod tests {
     #[test]
     fn asks_the_background_portal_and_hears_its_answer() {
         let Some((_one, portal, asked)) = fake_portal(0) else {
-            eprintln!("skip: no private session bus");
+            gay_test_skip::skip("session-bus", "no private session bus");
             return;
         };
         let cmd = ["/app/bin/gay".to_string(), "notify-daemon".into(), "dev.example.farm".into()];

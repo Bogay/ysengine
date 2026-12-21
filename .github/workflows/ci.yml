@@ -81,6 +81,10 @@ jobs:
     timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.full) && 240 || 90 }}
     env:
       FULL: ${{ (github.event_name == 'schedule' || inputs.full) && '1' || '' }}
+      # A test or step that misses a prerequisite fails here instead of skipping, unless
+      # scripts/ci-skips.txt lists it (crates/xtask/src/skips.rs); scripts/ci-setup.sh
+      # installs the prerequisites.
+      GAY_CI: "1"
     steps:
       - name: Make room on the runner
         # target/ grows past the runner's free disk with xtask check --full.
@@ -91,38 +95,31 @@ jobs:
           fetch-depth: 0  # xtask check compares with origin/main to pick the games to test
           persist-credentials: false
 
-      - name: Install build and test packages
-        run: |
-          sudo apt-get update
-          # audio (rodio) and gamepad (gilrs) need the first two, the video plugin's decoder nasm; the rest let the headless
-          # renderer, Xvfb and xdotool tests run, as in release-prepare.yml.
-          sudo apt-get install -y libasound2-dev libudev-dev nasm mesa-vulkan-drivers xvfb xdotool imagemagick \
-            libxkbcommon-x11-0 gnome-keyring libsecret-tools dbus
-
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal -c clippy
-          rustup default stable
-          rustup target add wasm32-unknown-unknown
-
       - name: Restore the cargo cache
+        # Before the setup, so the tools it would cargo install (wasm-bindgen, cargo-fuzz,
+        # Kani) and the wasm builds come from here when nothing changed.
         uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
+            ~/.cargo/bin/wasm-bindgen
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/bin/kani
+            ~/.cargo/bin/cargo-kani
             target
+            web/engine/target
+            web/physics/target
           key: cargo-${{ env.FULL && 'full' || 'quick' }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
             cargo-${{ env.FULL && 'full' || 'quick' }}-${{ hashFiles('Cargo.lock') }}-
             cargo-${{ env.FULL && 'full' || 'quick' }}-
 
-      - name: Install Playwright (browser tests in xtask check --full)
-        if: ${{ env.FULL }}
-        run: |
-          npm install -g playwright
-          playwright install --with-deps chromium
+      - name: Install build and test prerequisites
+        # Packages, Rust, the browser packages, Playwright, wrangler; with --full nightly,
+        # Miri, cargo-fuzz and Kani. Without one, its tests would fail under GAY_CI.
+        run: scripts/ci-setup.sh ${FULL:+--full}
 
       - name: cargo xtask check
         env:
@@ -158,7 +155,7 @@ jobs:
           [ -s out/examples-check/summary.md ] || exit 0
           cat out/examples-check/summary.md >>"$GITHUB_STEP_SUMMARY"
 
-      - name: Step times on the summary page
+      - name: Step times and skips on the summary page
         if: ${{ always() }}
         run: |
           [ -s out/check/timings.tsv ] || exit 0
@@ -168,6 +165,17 @@ jobs:
             sort -t$'\t' -k3,3nr out/check/timings.tsv | awk -F'\t' '{
               t = ($3 == "") ? "" : ($3 >= 60 ? sprintf("%dm %02ds", $3 / 60, $3 % 60) : $3 "s")
               printf "| %s | %s | %s |\n", $1, $2, t }'
+            # What was skipped (out/check/skips.tsv: ID, steps, why): each is listed in
+            # scripts/ci-skips.txt, or the skips step failed.
+            if [ -s out/check/skips.tsv ]; then
+              echo; echo "### Skipped"; echo
+              echo "| id | step | why |"; echo "|---|---|---|"
+              awk -F'\t' '{ gsub(/\|/, "\\|"); printf "| %s | %s | %s |\n", $1, $2, $3 }' out/check/skips.tsv
+            elif grep -q '^skips'$'\t' out/check/timings.tsv; then
+              echo; echo "Nothing was skipped."
+            else
+              echo; echo "The skips step didn't run (the build failed), so skips weren't collected."
+            fi
           } >>"$GITHUB_STEP_SUMMARY"
 
       - name: Keep xtask check's logs
@@ -190,5 +198,11 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
+            ~/.cargo/bin/wasm-bindgen
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/bin/kani
+            ~/.cargo/bin/cargo-kani
             target
+            web/engine/target
+            web/physics/target
           key: cargo-${{ env.FULL && 'full' || 'quick' }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}

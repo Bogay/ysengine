@@ -9,3 +9,7 @@ publish = false
 [dependencies]
 gay-plugin = { path = "../gay-plugin" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+# Skips a test that misses a prerequisite, or fails it under CI (scripts/ci-skips.txt).
+gay-test-skip = { path = "../gay-test-skip" }

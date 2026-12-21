@@ -132,7 +132,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gay-live-{}", std::process::id()));
         let _one_at_a_time = gpu_test_lock();
         let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance(), None, None, dir)) else {
-            eprintln!("no GPU adapter; skipping");
+            gay_test_skip::skip("gpu", "no GPU adapter");
             return;
         };
         let view = serde_json::json!([{"sprite": "tv", "w": 4, "h": 4}]);
@@ -161,7 +161,7 @@ mod tests {
         image::RgbaImage::from_pixel(2, 1, image::Rgba([255, 0, 0, 255])).save(dir.join("bw.png")).unwrap();
         let _one_at_a_time = gpu_test_lock();
         let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance(), None, None, dir.clone())) else {
-            eprintln!("no GPU adapter; skipping");
+            gay_test_skip::skip("gpu", "no GPU adapter");
             return;
         };
         let row = |gpu: &mut Gpu| {

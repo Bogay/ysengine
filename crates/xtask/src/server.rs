@@ -55,6 +55,9 @@ pub fn apps(log: &mut Log) -> bool {
             log.line(&format!("== {script}"));
             ok &= log.run(cmd(&["node", script]).envs(env.iter().copied()));
         }
+    } else {
+        log.line("SKIP node: no node: the e2e scripts against gay-server");
+        ok &= crate::skips::may_skip("node");
     }
     ok
 }
