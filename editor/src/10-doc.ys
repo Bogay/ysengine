@@ -193,7 +193,8 @@ defn ed-shaped(prefabs e shape):
       base =: reduce(\(assoc(_1 _2 ED-DELETE)) base hide)
       sized =: assoc(base shape ed-shape-size(shape look))
       color =: if((shape == "light") "#ffd9a0" "#8fb6ff")
-      =>: assoc(e "look" if(((map?(look) && get(look "color")) || (shape == "sprite")) sized assoc(sized "color" get(sized "color" color))))
+      # A sprite starts untinted: a rect's colour would tint it.
+      =>: assoc(e "look" if((shape == "sprite") dissoc(sized "color") if((map?(look) && get(look "color")) sized assoc(sized "color" get(sized "color" color)))))
 
 # Reset the shape: the entity's own shape keys (and an own "no look") go,
 # so the prefab's look shows again.
