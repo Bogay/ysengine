@@ -1223,7 +1223,6 @@ mod backend {
     use anyhow::{bail, Result};
     use std::path::{Path, PathBuf};
 
-    #[allow(dead_code)] // built without audio, nothing is ever played
     pub enum What<'a> {
         File(PathBuf),
         Made(&'a str),

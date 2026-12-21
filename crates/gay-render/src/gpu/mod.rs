@@ -61,8 +61,8 @@ mod setup;
 mod shaders;
 mod textures;
 mod three;
-#[allow(unused_imports)]
-pub use self::{assets::*, batches::*, frame::*, passes::*, pipeline::*, setup::*, shaders::*, textures::*, three::*};
+pub use self::{pipeline::*, shaders::*, textures::*};
+use self::three::mesh_image;
 
 /// Shared by every pipeline: uniforms, texture, and the vertex stage.
 const COMMON: &str = include_str!("shaders/common.wgsl");

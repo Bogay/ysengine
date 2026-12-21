@@ -1,6 +1,5 @@
 //! Where the editor and its saves live, and user editor plugins.
 
-#[allow(unused_imports)]
 use super::*;
 use gay_core::save;
 

@@ -76,7 +76,6 @@ impl Rumble {
 /// Each is `0xVVVV/0xPPPP` pairs split by commas, or `@FILE` to read them from
 /// a file, as SDL reads them.
 #[derive(Debug, Default, PartialEq)]
-#[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
 pub struct Ignore {
     /// SDL_GAMECONTROLLER_IGNORE_DEVICES: hide these.
     hide: Vec<(u16, u16)>,
@@ -84,7 +83,6 @@ pub struct Ignore {
     only: Option<Vec<(u16, u16)>>,
 }
 
-#[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
 impl Ignore {
     pub const VAR: &str = "SDL_GAMECONTROLLER_IGNORE_DEVICES";
     pub const EXCEPT_VAR: &str = "SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT";
@@ -124,7 +122,6 @@ impl Ignore {
 
 /// `0x28de/0x1205,0x045e/0x028e`: the pairs that read, as SDL reads them
 /// (hex with 0x, else decimal; spaces and newlines around them are fine).
-#[cfg_attr(not(feature = "gamepad"), allow(dead_code))]
 fn ids(list: &str) -> Vec<(u16, u16)> {
     let num = |s: &str| {
         let s = s.trim();

@@ -188,7 +188,6 @@ pub fn now_secs() -> u64 {
 /// (a predicted tick, then again with the real inputs): see
 /// docs/multiplayer.md, "Rollback".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // the rollback wiring (plan R3) uses it
 pub enum FxClass {
     /// Part of the simulation (`physics`, `tick-rate`, `locale`, `video`): applied on
     /// every run and rolled back with the frame (`Game::advance` does it).
@@ -215,7 +214,6 @@ pub enum FxClass {
 }
 
 /// Sort an effect for rollback.
-#[allow(dead_code)] // the rollback wiring (plan R3) uses it
 pub fn fx_class(e: &Value) -> FxClass {
     if crate::physics::Physics::is_effect(e) || gay_core::game::tick_rate_effect(e).is_some() || gay_core::game::is_locale_effect(e) || gay_core::videos::is_effect(e) {
         FxClass::State
@@ -258,7 +256,7 @@ pub enum Event {
 pub struct Client {
     tx: Sender<Value>,
     rx: Receiver<Event>,
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     datagrams: Arc<AtomicBool>,
 }
 
@@ -292,7 +290,7 @@ impl Client {
         let datagrams = Arc::new(AtomicBool::new(false));
         let link = Link::new(url, &socket, how, datagrams.clone());
         std::thread::spawn(move || pump(socket, out_rx, in_tx, link));
-        Ok(Client { tx, rx, datagrams })
+        Ok(Client { tx, rx, #[cfg(test)] datagrams })
     }
 
     /// Connect in the background, so a running game never waits for the
@@ -313,7 +311,7 @@ impl Client {
                 let _ = in_tx.send(Event::Closed(format!("{e:#}")));
             }
         });
-        Client { tx, rx, datagrams }
+        Client { tx, rx, #[cfg(test)] datagrams }
     }
 
     pub fn send(&self, msg: Value) {
@@ -324,7 +322,7 @@ impl Client {
     pub fn gone() -> Client {
         let (tx, _) = channel();
         let (_, rx) = channel();
-        Client { tx, rx, datagrams: Default::default() }
+        Client { tx, rx, #[cfg(test)] datagrams: Default::default() }
     }
 
     /// Send `msg` last, close the connection, and wait (at most `wait`)
@@ -357,7 +355,7 @@ impl Client {
     }
 
     /// Inputs also travel as WebTransport datagrams.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn datagrams(&self) -> bool {
         self.datagrams.load(Ordering::Relaxed)
     }
@@ -506,7 +504,7 @@ impl Joined {
 }
 
 /// Join a room and wait until it starts.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn join(url: &str, game: &str, players: usize, delay: u64) -> Result<Joined> {
     join_with(url, game, players, delay, false, &[], &Map::new())
 }
@@ -781,7 +779,7 @@ impl Lobby {
     }
 
     /// Ask the relay for its open rooms (over one socket, kept open).
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn list(&mut self) {
         self.list_for(false);
     }

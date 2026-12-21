@@ -1,6 +1,5 @@
 //! The window app's online ticks: lockstep and rollback steps.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl App {

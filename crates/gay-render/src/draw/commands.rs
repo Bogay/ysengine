@@ -1,6 +1,5 @@
 //! Walking draw commands: one command, layers, images, canvases, group clips, 3D scenes.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl<'a> Builder<'a> {

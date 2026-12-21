@@ -1,6 +1,5 @@
 //! `gay run` and `gay edit`: a game in a window.
 
-#[allow(unused_imports)]
 use super::*;
 use gay_core::{files, game, notify, platform, plugin_sources, sandbox};
 

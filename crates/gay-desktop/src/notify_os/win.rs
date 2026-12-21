@@ -47,7 +47,7 @@ pub struct Toasts {
 /// A toast's tag: Windows takes at most 64 characters, so an id becomes a
 /// hash of it (FNV-1a, the same in every run, so a later run finds it).
 fn tag(id: &str) -> HSTRING {
-    HSTRING::from(format!("{:016x}", super::fnv(id)))
+    HSTRING::from(format!("{:016x}", crate::notify::fnv(id)))
 }
 
 /// A program that isn't a package can't read its notification setting or

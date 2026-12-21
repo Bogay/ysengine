@@ -1,6 +1,5 @@
 //! Effects a tick returns that the desktop app carries out (images, fs answers, picks, hosted games, fullscreen).
 
-#[allow(unused_imports)]
 use super::*;
 use gay_core::sandbox;
 

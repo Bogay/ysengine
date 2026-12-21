@@ -2,7 +2,6 @@
 //! commands that run a game (`gay run`, `edit`, `shot`). src/main.rs parses the command line and
 //! starts one of them.
 
-#[allow(unused_imports)]
 use super::*;
 
 mod args;
@@ -16,8 +15,7 @@ mod recording;
 mod remote;
 mod run;
 mod tick;
-#[allow(unused_imports)]
-pub(crate) use self::{args::*, editor::*, effects::*, events::*, headless::*, netplay::*, online::*, recording::*, run::*, tick::*};
+pub(crate) use self::{args::*, editor::*, effects::*, headless::*, netplay::*, recording::*, run::*};
 
 pub(crate) struct Win {
     pub(crate) window: Arc<Window>,

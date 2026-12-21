@@ -1,6 +1,5 @@
 //! Render passes beyond the plain batches: bloom, depth copies, post shaders, layers and offscreen targets, and the bind groups they use.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Gpu {

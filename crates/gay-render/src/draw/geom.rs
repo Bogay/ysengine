@@ -1,8 +1,5 @@
 //! Geometry: edges, convex hulls, triangulation, polylines with joints and caps.
 
-#[allow(unused_imports)]
-use super::*;
-
 /// A closed outline's edges, wound so that its inside is on each edge's
 /// left (`LightSet::edges`), whichever way the points go round.
 pub(super) fn closed_edges(pts: &[[f32; 2]], out: &mut Vec<[f32; 4]>) {
