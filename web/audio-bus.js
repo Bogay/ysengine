@@ -37,15 +37,18 @@ function valueAt(param, t) {
  *  from wherever it is then; `exp` for a frequency (heard by ratio). */
 function rampTo(param, to, t, secs, exp) {
   const from = valueAt(param, t);
-  if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(t);
-  else {
-    // No hold (Firefox): cut a ramp under way at t on the line it was on;
-    // with none under way, hold where it is from t.
-    const under = param.ramp && param.ramp.t0 < t && t < param.ramp.t1;
+  const under = param.ramp && param.ramp.t0 < t && t < param.ramp.t1;
+  if (under && param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(t);
+  else if (under) {
+    // No hold (Firefox): cut the ramp under way at t on the line it was on.
     param.cancelScheduledValues(t);
-    if (!under) param.setValueAtTime(from, t);
-    else if (param.ramp.exp && from > 0) param.exponentialRampToValueAtTime(from, t);
+    if (param.ramp.exp && from > 0) param.exponentialRampToValueAtTime(from, t);
     else param.linearRampToValueAtTime(from, t);
+  } else {
+    // Nothing under way: the ramp starts from an event at t. With no event
+    // before it, a ramp starts from when it was asked for (or 0), not t.
+    param.cancelScheduledValues(t);
+    param.setValueAtTime(from, t);
   }
   const end = t + Math.max(secs, MIN_RAMP);
   const geo = exp && to > 0 && from > 0;

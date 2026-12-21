@@ -99,10 +99,12 @@ try {
     const e = buf2.getChannelData(0);
     let s = 0;
     for (let i = 0.5 * rate; i < rate; i++) s += e[i] * e[i];
+    // Chromium's delay in a loop comes round a render quantum (128 samples) late.
+    const peak = (a, z) => { let m = 0; for (let i = a * rate; i < z * rate; i++) m = Math.max(m, Math.abs(e[i])); return m; };
     return {
       full: rms(0.3, 0.9), ducked: rms(1.2, 1.9), back: rms(2.4, 2.9),
       muffled: Math.sqrt(s / (0.5 * rate)),
-      dry: e[1.2 * rate + 10], echo: e[1.45 * rate + 10], again: e[1.7 * rate + 10],
+      dry: e[1.2 * rate + 10], echo: e[1.45 * rate + 10], again: peak(1.7, 1.71),
     };
   });
   const sine = 0.5 / Math.SQRT2;

@@ -118,5 +118,23 @@ b.playing('voice');
 b.define([bus('music', 'master')]);
 check('a duck taken away lets the bus back up', last(mu.duck.gain)[1] === 1);
 
+// With cancelAndHoldAtTime (Chromium) and nothing under way, a ramp still
+// starts from an event at its own time: a ramp with no event before it would
+// start from when it was asked for, and a duck timed for later would begin now.
+{
+  const held = [];
+  const c3 = { ...ctx, currentTime: 0, createGain() { const g = ctx.createGain(); g.gain.cancelAndHoldAtTime = (t) => held.push(t); return g; } };
+  const b3 = new Buses(() => c3);
+  b3.define([bus('master', null), bus('music', 'master', { duck: { by: 'voice', to: 0.25, attack: 0.05, release: 0.1 } }),
+             bus('sound', 'master'), bus('voice', 'sound')]);
+  const g = b3.make('music').duck.gain;
+  b3.playing('voice', 1);
+  check('a duck timed for later starts from a value set then', JSON.stringify(g.events.slice(-2)) === JSON.stringify([['set', 1, 1], ['ramp', 0.25, 1.05]]) && held.length === 0);
+  c3.currentTime = 1.02;
+  b3.steer({ name: 'music', volume: 0.5, effects: {}, fade: 0 });
+  b3.duckBy('voice', false, 1.02);
+  check('one under way is held where it is', held.at(-1) === 1.02);
+}
+
 console.log(`${cases - failed}/${cases} audio bus cases passed`);
 if (failed) process.exit(1);
