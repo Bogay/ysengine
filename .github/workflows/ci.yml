@@ -1,6 +1,6 @@
 # Checks on every pull request, every merge queue entry and every push to main: cargo
 # xtask check, the same quick check agents and people run before a push (build, file
-# sizes, Rust tests, web unit tests, the tests of the games a change touches). Every
+# sizes, Rust tests with every game's tests, web unit tests). Every
 # night, and when started by hand from the Actions tab, cargo xtask check --full instead
 # (about an hour on a runner).
 # Every night, when started by hand, and on a pull request labelled `examples`, it also
@@ -78,6 +78,10 @@ jobs:
 
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # "Drop older cargo caches" deletes the ones this run's cache replaces.
+      actions: write
     timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.full) && 240 || 90 }}
     env:
       FULL: ${{ (github.event_name == 'schedule' || inputs.full) && '1' || '' }}
@@ -92,7 +96,6 @@ jobs:
 
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0  # xtask check compares with origin/main to pick the games to test
           persist-credentials: false
 
       - name: Restore the cargo cache
@@ -112,9 +115,12 @@ jobs:
             web/engine/target
             web/physics/target
           key: cargo-${{ env.FULL && 'full' || 'quick' }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          # A full run with no full cache starts from the quick one: its release build is
+          # the same (only the checked profile's is missing).
           restore-keys: |
             cargo-${{ env.FULL && 'full' || 'quick' }}-${{ hashFiles('Cargo.lock') }}-
             cargo-${{ env.FULL && 'full' || 'quick' }}-
+            cargo-quick-
 
       - name: Install build and test prerequisites
         # Packages, Rust, the browser packages, Playwright, wrangler; with --full nightly,
@@ -122,25 +128,9 @@ jobs:
         run: scripts/ci-setup.sh ${FULL:+--full}
 
       - name: cargo xtask check
-        env:
-          EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
-        run: |
-          args=()
-          if [ -n "$FULL" ]; then
-            args+=(--full)
-          elif [ "$EVENT" = push ]; then
-            # On main, the games this push changed: compare with the commit before it.
-            git cat-file -e "$BEFORE^{commit}" 2>/dev/null && args+=(--base "$BEFORE") || args+=(--base HEAD^)
-          elif [ "$EVENT" = merge_group ]; then
-            # In the merge queue: the games changed since the queue's base on main (this
-            # entry and the ones ahead of it).
-            args+=(--base "$QUEUE_BASE")
-          fi
-          # In a private D-Bus session: the notification portal tests (gay-desktop
-          # notify_os) need a session bus, and a runner has none.
-          dbus-run-session -- cargo xtask check "${args[@]}"
+        # In a private D-Bus session: the notification portal tests (gay-desktop notify_os)
+        # need a session bus, and a runner has none.
+        run: dbus-run-session -- cargo xtask check ${FULL:+--full}
 
       - name: Check the examples repo's games
         # Even when xtask check failed: the examples' results are worth having either way.
@@ -208,3 +198,23 @@ jobs:
             web/engine/target
             web/physics/target
           key: cargo-${{ env.FULL && 'full' || 'quick' }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+
+      - name: Drop older cargo caches
+        # Each save above is a new key (it ends in the commit), and main saves one on every
+        # push: a quick cache is about 4 GB and a full one about 3 GB, so two older quick ones
+        # already push the nightly's full cache out of the repository's 10 GB, and every
+        # full run started cold. Keep only the cache just saved of this kind (quick or full).
+        if: ${{ always() && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: cargo-${{ env.FULL && 'full' || 'quick' }}-
+          KEEP: cargo-${{ env.FULL && 'full' || 'quick' }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        run: |
+          # Only once the new one is there: a failed save keeps the older ones.
+          keys=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=$KIND&ref=refs/heads/main&per_page=100" --jq '.actions_caches[].key')
+          grep -qxF "$KEEP" <<<"$keys" || { echo "no cache saved as $KEEP; keeping the older ones"; exit 0; }
+          grep -vxF "$KEEP" <<<"$keys" | while read -r k; do
+            [ -n "$k" ] || continue
+            echo "dropping $k"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$k&ref=refs/heads/main" || true
+          done
