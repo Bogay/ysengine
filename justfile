@@ -74,6 +74,10 @@ notices-check: notices
 release *args:
     cargo xtask release {{args}}
 
+# Remake release/vX.Y.Z on top of main when the release PR is behind or conflicts
+release-rebase:
+    cargo xtask release-rebase
+
 # --- slower checks ----------------------------------------------------------------
 
 # About 2 minutes. Any `gay bench` flag works: --only pong,sparks, --update (re-measure and

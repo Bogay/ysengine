@@ -159,24 +159,41 @@ which starts by itself when the release pull request is merged.
    that opens one (title it `Release <version>`, or merging it won't publish).
 2. Read the pull request and merge it. **Merging it publishes the release**: Release: publish
    builds `gay-engine` for Linux x86_64, macOS (Apple silicon) and Windows x86_64 with the
-   example games, and the browser studio bundle, tags the merged commit `v<version>`
-   (annotated), and makes a GitHub Release with those files, `SHA256SUMS` and the version's
+   example games, and the browser studio bundle, tags the checked `Release <version>` commit
+   `v<version>` (annotated), and makes a GitHub Release with those files, `SHA256SUMS` and the version's
    CHANGELOG section as its notes. It also attaches `gay-engine-web-pkg-<version>.tar.gz`
    (web/engine/pkg and web/physics/pkg) and its `.sha256`: `gay bundle --web` downloads it
    for engines without a checkout, so check the release lists both files (without them that
    engine's web export fails).
 
+   **The release is the commit the checks passed on.** Release: prepare makes the
+   `Release <version>` commit on top of the `main` it checked and pushes it to both
+   `release/v<version>` and `checked/v<version>`. Publish tags the one on
+   `checked/v<version>`, not the squash commit the merge makes on `main`, so whatever merged
+   into `main` meanwhile stays out of the release and goes in the next one; then it deletes
+   `checked/v<version>`. The tag sits beside `main`'s history, not in it; `main` gets the same
+   release changes through the squash commit.
+   If `main` moved on and the pull request is behind or conflicts, run
+   `cargo xtask release-rebase` (`just release-rebase`) on `release/v<version>` and
+   force-push it (it prints the command). It makes the release commit again on top of
+   `main`, keeps the release's CHANGELOG section as it is and the entries `main` added under
+   `Unreleased`, and leaves any other conflict for you. That doesn't change what is
+   released; to change the release itself, prepare it again.
+
    Only the release pull request publishes. Release: publish runs on every pull request
    merged into `main`, but its `plan` job is skipped unless the pull request comes from this
    repository's `release/v*` branch with a title starting `Release `, and it stops unless the
    branch is `release/v<version>` and the title `Release <version>` for the version in the
-   merged commit's `Cargo.toml`, that commit is on `main` and has a `## <version>` CHANGELOG
-   section, `v<version>` doesn't tag another commit, and no `v<version>` release exists.
+   release commit's `Cargo.toml`, `checked/v<version>` is `Release <version>` made on a
+   commit of `main`, with a `## <version>` CHANGELOG section, the merged commit is on `main`
+   at the same version, `v<version>` doesn't tag another commit, and no `v<version>` release
+   exists.
    So don't reuse a `release/v*` branch or a `Release ...` title for anything else.
 
 Release: publish can also be started by hand (Actions > Release: publish > Run workflow):
-`ref` (default `main`; any branch, tag or commit) picks the commit, whose `Cargo.toml`
-version is the release's. Use it to retry a publish that failed (a rerun keeps an existing
+`ref` (default `main`; any branch, tag or commit) picks the commit, as it is, whose
+`Cargo.toml` version is the release's: for a prepared release, `checked/v<version>` (the
+pull request's branch may have been rebased since the checks). Use it to retry a publish that failed (a rerun keeps an existing
 tag on the same commit), to tag a release commit made another way, or with `dry_run`, which
 builds everything without tagging; `draft` makes the release a draft.
 

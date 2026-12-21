@@ -58,6 +58,74 @@ pub fn changelog(log: &str, new: &str, date: &str) -> Result<String, String> {
     ))
 }
 
+/// CHANGELOG.md when the release commit OURS (made on BASE) is moved onto main: main's file,
+/// with the release's `## VERSION` section from OURS put back under `## Unreleased`, and
+/// Unreleased holding main's entries that OURS also has there or that main added since BASE,
+/// in main's order. An entry is a `- ` line with its continuation lines. Also returns the
+/// entries main added since BASE.
+pub fn merge_changelog(base: &str, ours: &str, main: &str, version: &str) -> Result<(String, Vec<String>), String> {
+    let (_, base_u, _) = split_unreleased(base)?;
+    let (_, ours_u, ours_rest) = split_unreleased(ours)?;
+    let (main_head, main_u, main_rest) = split_unreleased(main)?;
+    let heading = format!("## {version} ");
+    let section = section_at(ours_rest, &heading).ok_or(format!("the release branch's CHANGELOG.md has no '## {version}' section"))?;
+    if section_at(main_rest, &heading).is_some() {
+        return Err(format!("main's CHANGELOG.md already has a '## {version}' section"));
+    }
+    let (base_e, ours_e) = (entries(base_u), entries(ours_u));
+    let kept: Vec<String> = entries(main_u).into_iter().filter(|e| ours_e.contains(e) || !base_e.contains(e)).collect();
+    let added: Vec<String> = kept.iter().filter(|e| !ours_e.contains(e)).cloned().collect();
+    let unreleased = kept.iter().map(|e| e.trim_end_matches('\n')).collect::<Vec<_>>().join("\n");
+    let mut out = format!("{main_head}## Unreleased\n\n");
+    if !unreleased.is_empty() {
+        out += &unreleased;
+        out += "\n\n";
+    }
+    out += section.trim_end_matches('\n');
+    out += "\n\n";
+    out += main_rest;
+    Ok((out, added))
+}
+
+/// The text before `## Unreleased`, its body, and the rest from the next `## ` heading on.
+fn split_unreleased(log: &str) -> Result<(&str, &str, &str), String> {
+    let start = log
+        .match_indices("## Unreleased\n")
+        .map(|(i, _)| i)
+        .find(|&i| i == 0 || log[..i].ends_with('\n'))
+        .ok_or("CHANGELOG.md has no '## Unreleased' section")?;
+    let body = start + "## Unreleased\n".len();
+    let end = log[body..].match_indices("\n## ").next().map_or(log.len(), |(i, _)| body + i + 1);
+    Ok((&log[..start], &log[body..end], &log[end..]))
+}
+
+/// The section whose heading line starts with HEADING (`## X.Y.Z `), up to the next `## `.
+fn section_at<'a>(text: &'a str, heading: &str) -> Option<&'a str> {
+    let start = text.match_indices(heading).map(|(i, _)| i).find(|&i| i == 0 || text[..i].ends_with('\n'))?;
+    let end = text[start + 1..].match_indices("\n## ").next().map_or(text.len(), |(i, _)| start + 1 + i + 1);
+    Some(&text[start..end])
+}
+
+/// A section body's entries: each `- ` line with the lines under it, blank lines dropped.
+fn entries(body: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in body.split_inclusive('\n') {
+        if line.trim().is_empty() {
+            continue;
+        }
+        match out.last_mut() {
+            Some(e) if !line.starts_with("- ") => e.push_str(line),
+            _ => out.push(line.to_string()),
+        }
+    }
+    for e in &mut out {
+        if !e.ends_with('\n') {
+            e.push('\n');
+        }
+    }
+    out
+}
+
 /// A Cargo.toml's [package] name and version, and the version line's byte range.
 pub fn cargo_package(toml: &str) -> Option<(String, String, std::ops::Range<usize>)> {
     let mut in_package = false;
@@ -219,6 +287,25 @@ mod tests {
         assert!(changelog("## Unreleased\n- a\n", "0.5.0", "d").is_err());
         assert!(changelog("## Unreleased\n- a\n## 0.5.0 (x)\n", "0.5.0", "d").unwrap_err().contains("already"));
         assert!(changelog("## Unreleased\n- a\n## 0.5.0.1 (x)\n", "0.5.0", "d").is_ok());
+    }
+
+    #[test]
+    fn changelog_moves_a_release_onto_main() {
+        let base = "# Changelog\n\n## Unreleased\n\n- a\n  more a\n- b\n\n## 0.4.0 (x)\n\n- old\n";
+        let ours = "# Changelog\n\n## Unreleased\n\n## 0.5.0 (d)\n\n- a\n  more a\n- b\n\n## 0.4.0 (x)\n\n- old\n";
+        let main = "# Changelog\n\n## Unreleased\n\n- c\n- a\n  more a\n- b\n\n## 0.4.0 (x)\n\n- old\n";
+        let (log, added) = merge_changelog(base, ours, main, "0.5.0").unwrap();
+        assert_eq!(log, "# Changelog\n\n## Unreleased\n\n- c\n\n## 0.5.0 (d)\n\n- a\n  more a\n- b\n\n## 0.4.0 (x)\n\n- old\n");
+        assert_eq!(added, ["- c\n"]);
+        // Moved again: main's newer entry joins the one already kept, nothing repeats.
+        let main2 = "# Changelog\n\n## Unreleased\n\n- d\n- c\n- a\n  more a\n- b\n\n## 0.4.0 (x)\n\n- old\n";
+        let (log2, added2) = merge_changelog(main, &log, main2, "0.5.0").unwrap();
+        assert_eq!(log2, "# Changelog\n\n## Unreleased\n\n- d\n- c\n\n## 0.5.0 (d)\n\n- a\n  more a\n- b\n\n## 0.4.0 (x)\n\n- old\n");
+        assert_eq!(added2, ["- d\n"]);
+        // Nothing new on main: an empty Unreleased, as the release commit left it.
+        assert_eq!(merge_changelog(base, ours, base, "0.5.0").unwrap().0, ours);
+        assert!(merge_changelog(base, ours, ours, "0.5.0").unwrap_err().contains("already"));
+        assert!(merge_changelog(base, base, main, "0.5.0").unwrap_err().contains("no '## 0.5.0'"));
     }
 
     #[test]

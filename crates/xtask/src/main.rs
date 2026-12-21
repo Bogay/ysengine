@@ -5,6 +5,7 @@
 //!   cargo xtask check [--full [--crate-tests]]   build, tests, lints; logs in out/check/
 //!   cargo xtask file-sizes [--update]         no code file over its line limit
 //!   cargo xtask release VERSION [options]     prepare a release commit (never tags or pushes)
+//!   cargo xtask release-rebase                remake release/vX.Y.Z on main (CHANGELOG sorted out)
 //!   cargo xtask fuzz [TARGET [SECS] | --all [SECS] ...]   cargo-fuzz on every kind of outside input
 //!   cargo xtask mutants [--since WHEN | --base REF] [--weekly] [--engine N]   cargo-mutants report
 
@@ -15,6 +16,7 @@ mod mutants;
 mod parse_guard;
 mod release;
 mod release_edits;
+mod release_rebase;
 mod server;
 mod skips;
 mod steps;
@@ -68,6 +70,13 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
         --date DATE     the release date in CHANGELOG (default: today, YYYY-MM-DD)
         --allow-dirty   run on a working tree with uncommitted changes
 
+  release-rebase
+      On release/vX.Y.Z, when main has moved on: make its one `Release X.Y.Z` commit
+      again on top of main, for a force-push. CHANGELOG.md keeps the release's section
+      as it is, and the entries main added since stay under Unreleased; other
+      conflicts are left for you. Publish still tags the commit the checks passed on
+      (kept on checked/vX.Y.Z by Release: prepare). It never pushes.
+
   fuzz [TARGET [SECS]] | --all [SECS] [--jobs N] [TARGET...] | --seed-only | --list
       cargo-fuzz (libFuzzer, nightly) on every kind of outside input: one target per
       InputKind (crates/gay-formats/src/load.rs), each a case in crates/fuzz-cases.
@@ -105,6 +114,7 @@ fn main() -> ExitCode {
         "check" => check::run(rest),
         "file-sizes" => file_sizes::run(rest),
         "release" => release::run(rest),
+        "release-rebase" => release_rebase::run(rest),
         "fuzz" => fuzz::run_task(rest),
         "mutants" => mutants::run_task(rest),
         "help" | "-h" | "--help" => {

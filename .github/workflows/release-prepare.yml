@@ -6,7 +6,10 @@
 #      CHANGELOG, version numbers, build), pushes the "Release X.Y.Z" commit to
 #      release/vX.Y.Z and opens the pull request "Release X.Y.Z". Read it and merge it.
 #   2. Merging that pull request into main starts Release: publish (release-publish.yml),
-#      which builds, tags vX.Y.Z and makes the GitHub Release by itself.
+#      which builds, tags vX.Y.Z and makes the GitHub Release by itself. It tags the
+#      "Release X.Y.Z" commit this run made on top of the main it checked, which this run
+#      also pushes to checked/vX.Y.Z, so what merges into main in the meantime stays out of
+#      the release. The pull request's branch may be rebased (cargo xtask release-rebase).
 name: "Release: prepare"
 
 on:
@@ -144,8 +147,10 @@ jobs:
           branch="release/v$new"
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
+          # checked/vX.Y.Z keeps this commit, the one the checks passed on, for Release: publish
+          # to tag, whatever happens to the pull request's branch.
           git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $auth" \
-            push origin "HEAD:refs/heads/$branch"
+            push --atomic origin "HEAD:refs/heads/$branch" "HEAD:refs/heads/checked/v$new"
           checks="cargo xtask check --full passed on the runner."
           [ "$SKIPPED" = true ] && checks="**cargo xtask check was skipped** (skip_checks): run it before merging."
           body=$(cat <<EOF
@@ -153,7 +158,9 @@ jobs:
 
           $checks Step times and the benchmark report (\`just perf\`) are on the run's summary page.
 
-          **Merging this pull request publishes $new**: it starts **Release: publish**, which builds the engine and the browser bundles, tags the merged commit \`v$new\` and makes the GitHub Release. Keep the title \`Release $new\` and the branch \`$branch\`; publish checks both.
+          **Merging this pull request publishes $new**: it starts **Release: publish**, which builds the engine and the browser bundles, tags the commit the checks passed on (\`$(git rev-parse --short HEAD)\`, kept on \`checked/v$new\`) \`v$new\` and makes the GitHub Release. What merges into \`main\` meanwhile is not in $new. Keep the title \`Release $new\` and the branch \`$branch\`; publish checks both.
+
+          If \`main\` moves on and this pull request is behind or conflicts, run \`cargo xtask release-rebase\` on \`$branch\` and force-push it: that doesn't change what is released (CONTRIBUTING.md, "Making a release").
           EOF
           )
           if url=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="Release $new" -f head="$branch" -f base=main \
