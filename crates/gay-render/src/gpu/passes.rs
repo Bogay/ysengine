@@ -177,10 +177,15 @@ impl Gpu {
 
     /// Draw `layers` (a builder's, inner ones first) each into a frame of
     /// `px` pixels from `layer_pool`, and return those frames' texture ids
-    /// in the same order (see `place_layers`).
-    pub(super) fn draw_layers(&mut self, layers: Vec<draw::Layer>, px: (u32, u32), logical: (u32, u32)) -> Vec<u32> {
+    /// in the same order (see `place_layers`). A layer nothing drawn reads
+    /// (`read`, from `layers_read`) is left out: its id is 0.
+    pub(super) fn draw_layers(&mut self, layers: Vec<draw::Layer>, read: &[bool], px: (u32, u32), logical: (u32, u32)) -> Vec<u32> {
         let mut ids = Vec::new();
-        for mut l in layers {
+        for (k, mut l) in layers.into_iter().enumerate() {
+            if !read.get(k).copied().unwrap_or(true) {
+                ids.push(0);
+                continue;
+            }
             place_layers(&mut l.batches, &mut l.scenes3d, &ids);
             place_post_images(&mut l.posts, &ids);
             // A group drawn `into` a smaller image (`into: {size: 0.5}`).

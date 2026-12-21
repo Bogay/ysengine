@@ -466,7 +466,8 @@ impl Gpu {
         // Layers are drawn at the size the canvas has on screen.
         let px = (vw.round().max(1.0) as u32, vh.round().max(1.0) as u32);
         if !layers.is_empty() {
-            let ids = self.draw_layers(layers, px, logical);
+            let read = self.layers_read(&layers, &scene, &scenes3d, &posts, logical);
+            let ids = self.draw_layers(layers, &read, px, logical);
             place_layers(&mut scene, &mut scenes3d, &ids);
             place_post_images(&mut posts, &ids);
         }
