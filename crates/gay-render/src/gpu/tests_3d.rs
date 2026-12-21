@@ -607,11 +607,45 @@ fn viewport_cut_y_and_full_bright() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `camera3d`'s `clip` plane: only its front side is drawn, cut through a
+/// mesh that crosses it, and a mesh wholly behind it is left out.
+#[test]
+fn camera_clip_plane() {
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    let shoot = |gpu: &mut Gpu, clip: serde_json::Value| {
+        let view = serde_json::json!([
+            {"camera3d": [0, 0, 5], "target": [0, 0, 0], "clip": clip},
+            {"mesh": "cube", "color": [0, 1, 0, 1], "unlit": true},
+            {"mesh": "cube", "pos": [-3, 0, 0], "color": [1, 0, 0, 1], "unlit": true}
+        ]);
+        gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+    };
+    let all = shoot(&mut gpu, serde_json::Value::Null);
+    assert_eq!(all.get_pixel(30, 16).0, [0, 255, 0, 255], "no clip: the cube's left half");
+    assert_eq!(all.get_pixel(10, 16).0, [255, 0, 0, 255], "no clip: the red cube on the left");
+    // Keep x >= 0 (a normal not of unit length, made one): the green cube
+    // is cut down its middle, the red one is wholly behind the plane.
+    let cut = shoot(&mut gpu, serde_json::json!([2, 0, 0, 0]));
+    assert_eq!(cut.get_pixel(30, 16).0, [0, 0, 0, 255], "the cube's left half is cut away");
+    assert_eq!(cut.get_pixel(34, 16).0, [0, 255, 0, 255], "its right half stays");
+    assert_eq!(cut.get_pixel(10, 16).0, [0, 0, 0, 255], "the red cube is behind the plane");
+    let mut b = draw::Builder::new(&mut gpu);
+    for bad in [serde_json::json!([0, 0, 0, 1]), serde_json::json!([1, 0, 0]), serde_json::json!("x")] {
+        let e = b.command(&serde_json::json!({"camera3d": [0, 0, 5], "clip": bad})).unwrap_err();
+        assert!(e.contains("camera3d clip"), "{e}");
+    }
+}
+
 /// The 3D shader's light array is MAX_POINT_LIGHTS long.
 #[test]
 fn shader_3d_light_array_size() {
     assert!(COMMON_3D.contains(&format!("array<PointLight, {}>", crate::mesh::MAX_POINT_LIGHTS)));
-    assert_eq!(U3_FLOATS * 4, 688);
+    assert_eq!(U3_FLOATS * 4, 704);
 }
 
 /// `blend: add` on 3D draws adds their colour (times alpha) over what is

@@ -15,6 +15,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   Its rules (`scripts/ast-grep.sh scan -U`) rewrote the lint's `vec-of-map` and `get-in` cases
   in every `.ys` file: `mapv`/`filterv` and `get-in` across the prelude, editor, plugins,
   tests and sample games.
+- **`camera3d` clip plane.** `clip: [nx ny nz d]` draws only what is on the plane's front
+  side (nx·x + ny·y + nz·z + d ≥ 0), cutting through meshes that cross it and leaving out
+  (and not picking) those wholly behind it. A view through a portal cuts at the far portal's
+  plane, so what stands between that camera and the portal no longer covers the opening
+  (docs/3d.md).
 - **The classic browser studio is gone (studio-in-YS PR 7).** **Breaking** for links:
   `web/index.html` (the CodeMirror studio) and the website's `/repl/classic/` are removed, as
   0.6.0 said. The studio is `web/edit.html` (the website's `/repl/`), with its Code tool,

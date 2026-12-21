@@ -631,12 +631,12 @@ struct Instance {
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 
-/// Floats in the 3D shader's uniforms (`U3`): a mat4, six vec4s,
+/// Floats in the 3D shader's uniforms (`U3`): a mat4, seven vec4s,
 /// `MAX_POINT_LIGHTS` lights of two vec4s each, the size and time, then the
 /// sun's shadow map: its matrix and two vec4s, then the sky: the inverse
 /// view-projection and four vec4s, then two vec4s for the depth shaders read
-/// (688 bytes).
-pub const U3_FLOATS: usize = 16 + 6 * 4 + crate::mesh::MAX_POINT_LIGHTS * 8 + 4 + U3_SHADOW + U3_SKY + U3_DEPTH;
+/// (704 bytes).
+pub const U3_FLOATS: usize = 16 + 7 * 4 + crate::mesh::MAX_POINT_LIGHTS * 8 + 4 + U3_SHADOW + U3_SKY + U3_DEPTH;
 const U3_DEPTH: usize = 8;
 const U3_SHADOW: usize = 16 + 8;
 const U3_SKY: usize = 16 + 16;

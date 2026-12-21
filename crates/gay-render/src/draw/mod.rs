@@ -891,7 +891,7 @@ impl Scene3d {
             let inf = info(d);
             let centre = match inf.bounds {
                 Some((lo, hi)) => {
-                    if mesh::outside_view(&mesh::mul(&vp, &model), lo, hi) {
+                    if mesh::outside_view(&mesh::mul(&vp, &model), lo, hi) || cam.clip.is_some_and(|c| mesh::behind_clip(&model, lo, hi, c)) {
                         continue;
                     }
                     mesh::transform_point(&model, [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0))
