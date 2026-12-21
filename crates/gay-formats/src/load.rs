@@ -1649,7 +1649,7 @@ pub fn percent_decode(s: &str, plus: bool) -> String {
 
 /// What an `fs` read hands the game: `{"text": ...}`, `{"data": ...}` for
 /// `as: yaml` or `as: json`, `{"data": {"size": [w h]}}` for `as: image` (a PNG's
-/// size from its header), or its alpha for `as: alpha` (load_media). `shown` names the file in errors.
+/// size from its header), `{"bytes": base64, "size": n}` for `as: bytes`, or its alpha for `as: alpha` (load_media). `shown` names the file in errors.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FsRead(pub Value);
 
@@ -1670,6 +1670,11 @@ impl Fuzzable for FsRead {
         if as_ == Some("image") {
             let (w, h) = png_size(&bytes).ok_or_else(|| LoadError(format!("read {shown}: not a PNG image")))?;
             return Ok(FsRead(json!({ "data": { "size": [w, h] } })));
+        }
+        if as_ == Some("bytes") {
+            use base64::Engine;
+            let size = bytes.len();
+            return Ok(FsRead(json!({ "bytes": base64::engine::general_purpose::STANDARD.encode(&bytes), "size": size })));
         }
         #[cfg(feature = "media")]
         if as_ == Some("alpha") {
@@ -1694,7 +1699,7 @@ impl Fuzzable for FsRead {
                 Ok(Json(d)) => Ok(FsRead(json!({ "data": d }))),
                 Err(e) => Err(LoadError(format!("read {shown}: {e}"))),
             },
-            other => Err(LoadError(format!("read: unknown \"as\" {other:?} (use text, yaml, json, image or alpha)"))),
+            other => Err(LoadError(format!("read: unknown \"as\" {other:?} (use text, yaml, json, bytes, image or alpha)"))),
         }
     }
 }

@@ -64,7 +64,7 @@ check('read yaml', a.y, { data: { id: 'x', pos: [1, 2.5] } });
 check('read text', a.t, { text: 'hi' });
 check('read json', a.j, { data: { a: [true], b: 1 } });
 check('not found', a.gone, { error: 'read nope.txt: not found' });
-check('unknown as', a.as, { error: 'read: unknown "as" "toml" (use text, yaml, json, image or alpha)' });
+check('unknown as', a.as, { error: 'read: unknown "as" "toml" (use text, yaml, json, bytes, image or alpha)' });
 check('not a PNG', a.img, { error: 'read notes.txt: not a PNG image' });
 check('a number id, a path out', /no empty, \. or \.\./.test(a['7'].error), true);
 a = await f.answer([
@@ -137,6 +137,27 @@ check('user files', [...user.files.keys()], ['b.json']);
 check('no ..', typeof a.up.error, 'string');
 check('no root write', typeof a.root.error, 'string');
 check('game folder untouched', [...game.files.keys()], ['main.ys']);
+
+// Bytes, written as base64 or a list and read back as they are (bytes_are_written_and_read_as_they_are).
+const all = [...Array(256).keys()];
+a = await game.answer([
+  { fs: 'write', id: 'list', path: 'user://ghosts/run.bin', bytes: all },
+  { fs: 'write', id: 'b64', path: 'user://level.bin', bytes: 'AP+A++8=' },
+  { fs: 'write', id: 'big', path: 'user://a.bin', bytes: [256] },
+  { fs: 'write', id: 'both', path: 'user://a.bin', bytes: [1], text: 'x' },
+]);
+check('bytes writes', [a.list, a.b64], [{ ok: true }, { ok: true }]);
+check('bytes out of range', a.big, { error: 'write: bytes are integers 0 to 255, not 256' });
+check('bytes and text', a.both, { error: 'write: bytes or text, yaml, json, not both' });
+check('bytes from a list', [...await user.readBytes(['ghosts', 'run.bin'])], all);
+check('bytes from base64', [...await user.readBytes(['level.bin'])], [0, 255, 128, 251, 239]);
+a = await game.answer([
+  { fs: 'read', id: 'b', path: 'user://level.bin', as: 'bytes' },
+  { fs: 'read', id: 't', path: 'user://level.bin' },
+]);
+check('read bytes', a.b, { bytes: 'AP+A++8=', size: 5 });
+check('read bytes as text', a.t, { error: 'read user://level.bin: not UTF-8 text' });
+
 const ed = new MemoryFolder();
 ed.user = null;
 check('no user folder', (await ed.answer([{ fs: 'list', id: 'l', path: 'user://' }])).l, { error: '"user://": there is no user:// folder here' });

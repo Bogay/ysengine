@@ -132,6 +132,10 @@ export class Folder {
         await io('write', () => f.write(parts, text));
         return { ok: true };
       }
+      case 'write-bytes':
+        // The game's bytes (fs_check.rs `bytes_of`), base64 from the module.
+        await io('write', () => f.write(parts, Uint8Array.from(atob(req.bytes), (c) => c.charCodeAt(0))));
+        return { ok: true };
       case 'write-canvas': {
         // A canvas's pixels as a PNG (#688): the renderer reads it back (web/engine.js sets canvasPng).
         const png = await this.canvasBytes(req.canvas, `write ${req.shown}`);

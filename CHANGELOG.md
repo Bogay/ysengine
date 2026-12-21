@@ -72,6 +72,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   true` after a reload, once its files match the hash again. `pack-forget` removes the stored
   copy. Where the browser has no such storage or won't let the page write to it (Safari before 26,
   a private window, a full disk), packages stay in memory as before, with one console warning.
+- **Binary files through `fs`.** `{"fs" "write" ... "bytes" b}` writes bytes as they are (`b` a base64
+  string or a list of integers 0 to 255, at most 64 MiB), and `"as" "bytes"` reads any file as
+  `{"bytes" base64 "size" n}`, on the desktop and in the browser (OPFS for `user://`). New helpers
+  `fs-write-bytes`, `fs-read-bytes`, `fs-bytes`, `fs-bytes-base64` and `fs-base64-bytes`
+  ([docs/prelude/fs.md](docs/prelude/fs.md#binary-files)). Save slots stay JSON.
 
 ## 0.6.0 (2026-12-21)
 
