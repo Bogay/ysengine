@@ -319,6 +319,8 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-desk", node(&["web/desk.e2e.mjs"]));
     // The pages without WebGPU and WebGL2 say so; with them, wgpu draws.
     s.run("web-no-renderer", node(&["web/no-renderer.e2e.mjs"]));
+    // The audio buses' filters, echo and ducking on Chromium's Web Audio, rendered offline.
+    s.run("web-audio-bus", node(&["web/audio-bus.e2e.mjs"]));
     // ysc's stack and memory limits hold in Chromium.
     s.run("web-limits", node(&["web/limits.e2e.mjs"]));
     // The http effect through fetch, against the mock leaderboard (port 8787).

@@ -27,12 +27,13 @@ const param = () => ({
   value: 0, events: [],
   setValueAtTime(v, t) { this.value = v; this.events.push(['set', v, t]); },
   linearRampToValueAtTime(v, t) { this.events.push(['ramp', v, t]); this.value = v; },
+  exponentialRampToValueAtTime(v, t) { this.events.push(['exp', v, t]); this.value = v; },
   cancelScheduledValues(t) { this.events.push(['cancel', t]); },
 });
 const started = [];
-const node = (extra) => ({ connect(n) { return n; }, ...extra });
+const node = (extra) => ({ connect(n) { return n; }, disconnect() {}, ...extra });
 globalThis.AudioContext = class {
-  constructor() { globalThis.fakeCtx = this; this.state = 'suspended'; this.currentTime = 10; this.destination = node({}); }
+  constructor() { globalThis.fakeCtx = this; this.state = 'suspended'; this.currentTime = 10; this.sampleRate = 48000; this.destination = node({}); }
   resume() { this.state = 'running'; return Promise.resolve(); }
   createBufferSource() {
     const src = node({ playbackRate: param(), loop: false, stopped: null });
@@ -46,6 +47,8 @@ globalThis.AudioContext = class {
     return { made: true, numberOfChannels: channels, length, sampleRate, duration: length / sampleRate, getChannelData: (c) => data[c] };
   }
   createStereoPanner() { return node({ pan: param() }); }
+  createBiquadFilter() { return node({ frequency: param(), Q: param() }); }
+  createDelay() { return node({ delayTime: param() }); }
   decodeAudioData(b) { return Promise.resolve({ bytes: b.byteLength, duration: 2 }); }
 };
 // The engine's module from disk; game assets: every name but "gone" is there.
@@ -92,7 +95,7 @@ a.effect({ sound: 'engine', id: 'car', loop: true, pitch: 1.5, pan: -0.5, volume
 check('the same id steers it live', started.length === 3 && car.src.playbackRate.value === 1.5
   && car.panner.pan.value === -0.5 && car.gain.gain.value === 0.5);
 a.effect({ volume: { sound: 0.5 } });
-check('the levels reach live voices', car.gain.gain.value === 0.25);
+check('a level is its bus\'s: the voice keeps its own gain', car.gain.gain.value === 0.5 && a.buses.nodes.get('sound').gain.gain.value === 0.5);
 a.effect({ 'sound-stop': 'car', fade: 0.3 });
 check('sound-stop fades it out', near(car.src.stopped, 10.3) && car.gain.gain.value === 0 && !a.nodes.has(carKey));
 
@@ -101,7 +104,7 @@ a.effect({ sound: 'horn', id: 'x', volume: 0.25 }); // steered while it loads
 await settle();
 const hornKey = [...a.nodes.keys()].at(-1);
 const horn = live(hornKey);
-check('a change while loading counts', horn.gain.gain.value === 0.125);
+check('a change while loading counts', horn.gain.gain.value === 0.25);
 a.effect({ sound: 'bell', id: 'x' });
 await settle();
 check('another sound under an id replaces it', horn.src.stopped != null && !a.nodes.has(hornKey));
@@ -158,14 +161,17 @@ pad.gain.gain.events = [];
 a.effect({ sound: 'pad', id: 'p', at: 0.01, volume: 0.5, pitch: 2 }, false, false, 2.375);
 const ev = pad.gain.gain.events;
 const cut = ev.find((x) => x[0] === 'ramp' && near(x[2], 20.435));
-check('a steer with at ramps from the fade-in then', ev[0][0] === 'cancel' && near(ev[0][1], 20.435) && cut && near(cut[1], 0.115)
-  && same(ev.at(-1).slice(0, 2), ['ramp', 0.25]) && near(ev.at(-1)[2], 20.445));
+check('a steer with at ramps from the fade-in then', ev[0][0] === 'cancel' && near(ev[0][1], 20.435) && cut && near(cut[1], 0.23)
+  && same(ev.at(-1).slice(0, 2), ['ramp', 0.5]) && near(ev.at(-1)[2], 20.445));
 check('and sets the pitch then', near(pad.src.playbackRate.events.at(-1)[2], 20.435) && pad.src.playbackRate.value === 2);
-// A level change now comes before it: the steer still to come is written again after it.
+// A level change is the bus's: the voice's steer still to come is left alone.
 ev.length = 0;
 a.effect({ volume: { sound: 0.25 } });
+check('a level change leaves the steer to come', ev.length === 0 && a.buses.nodes.get('sound').gain.gain.value === 0.25);
+// A change of the voice now comes before it: the steer still to come is written again after it.
+a.effect({ sound: 'pad', id: 'p', volume: 0.25, pitch: 2 });
 check('a change now keeps the steer to come', ev.filter((x) => x[0] === 'ramp').length === 4
-  && near(ev.at(-1)[2], 20.445) && near(ev.at(-1)[1], 0.25));
+  && same(ev.at(-3).slice(0, 2), ['ramp', 0.25]) && near(ev.at(-1)[2], 20.445) && near(ev.at(-1)[1], 0.5));
 // sound-stop with `at` and a fade: the fade begins then, and the source stops after it.
 fakeCtx.currentTime = 20.5;
 a.effect({ 'sound-stop': 'p', at: 0.02, fade: 0.1 }, false, false, 2.5);

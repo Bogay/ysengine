@@ -171,7 +171,7 @@ impl App {
         // rumbles) from the past; voices (an id, or a loop) still start, stop and change.
         let fx: Vec<Value> =
             if self.quiet { fx.into_iter().filter(|e| !audio::is_one_shot(e) && e.get("rumble").is_none()).collect() } else { fx };
-        self.audio.game_started(self.game.starts);
+        self.audio.game_started(self.game.starts, &self.game.config.buses);
         // Sounds with `at` are timed from the nominal time of the tick that made them.
         let rate = self.game.config.tick_rate;
         self.audio.set_tick((rate > 0).then(|| self.game.tick as f64 / f64::from(rate)));

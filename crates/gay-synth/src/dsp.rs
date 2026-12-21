@@ -137,58 +137,8 @@ impl Osc {
     }
 }
 
-/// A resonant low-pass filter (a state-variable filter, Simper's form),
-/// stable at any cutoff.
-#[derive(Default)]
-pub struct LowPass {
-    ic1: f64,
-    ic2: f64,
-}
-
-impl LowPass {
-    /// Filter one sample: `cutoff` in Hz at sample rate `rate`, `res` from
-    /// 0 (none) to 1 (sings).
-    pub fn run(&mut self, x: f64, cutoff: f64, res: f64, rate: f64) -> f64 {
-        let fc = cutoff.clamp(10.0, rate * 0.45);
-        let g = libm::tan(PI * fc / rate);
-        let k = 2.0 - 1.95 * res.clamp(0.0, 1.0);
-        let a1 = 1.0 / (1.0 + g * (g + k));
-        let a2 = g * a1;
-        let a3 = g * a2;
-        let v3 = x - self.ic2;
-        let v1 = a1 * self.ic1 + a2 * v3;
-        let v2 = self.ic2 + a2 * self.ic1 + a3 * v3;
-        self.ic1 = 2.0 * v1 - self.ic1;
-        self.ic2 = 2.0 * v2 - self.ic2;
-        v2
-    }
-}
-
-/// A band-pass filter (the same state-variable filter), with a gain of 1 at
-/// its centre.
-#[derive(Default)]
-pub struct BandPass {
-    ic1: f64,
-    ic2: f64,
-}
-
-impl BandPass {
-    /// Filter one sample around `centre` Hz, `width` Hz wide.
-    pub fn run(&mut self, x: f64, centre: f64, width: f64, rate: f64) -> f64 {
-        let fc = centre.clamp(10.0, rate * 0.45);
-        let g = libm::tan(PI * fc / rate);
-        let k = (width / fc).clamp(0.01, 2.0);
-        let a1 = 1.0 / (1.0 + g * (g + k));
-        let a2 = g * a1;
-        let a3 = g * a2;
-        let v3 = x - self.ic2;
-        let v1 = a1 * self.ic1 + a2 * v3;
-        let v2 = self.ic2 + a2 * self.ic1 + a3 * v3;
-        self.ic1 = 2.0 * v1 - self.ic1;
-        self.ic2 = 2.0 * v2 - self.ic2;
-        k * v1
-    }
-}
+// The filters are shared with the mixer's buses (crates/gay-dsp).
+pub use gay_dsp::{BandPass, HighPass, LowPass};
 
 /// A sung vowel: three formants, each a centre (Hz), a width (Hz) and a
 /// gain. An alto's, from the usual tables (Csound's formant table).
@@ -241,25 +191,6 @@ pub fn vowel_at(vowels: &[Vowel], k: f64) -> Vowel {
 /// Formants lose most of a wave's energy; this brings a saw back to about
 /// its loudness without them.
 const FORMANT_GAIN: f64 = 6.0;
-
-/// A one-pole high-pass filter.
-#[derive(Default)]
-pub struct HighPass {
-    x1: f64,
-    y1: f64,
-}
-
-impl HighPass {
-    pub fn run(&mut self, x: f64, cutoff: f64, rate: f64) -> f64 {
-        let fc = cutoff.clamp(1.0, rate * 0.45);
-        let rc = 1.0 / (2.0 * PI * fc);
-        let a = rc / (rc + 1.0 / rate);
-        let y = a * (self.y1 + x - self.x1);
-        self.x1 = x;
-        self.y1 = y;
-        y
-    }
-}
 
 /// 2 to the power `x`.
 fn exp2(x: f64) -> f64 {

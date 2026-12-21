@@ -9,7 +9,9 @@
 //!   {"music" "theme" "volume" 0.5}                         loop a track (same track: only the volume changes)
 //!   {"music" "boss" "fade" 1.5}                            crossfade to another track
 //!   {"music" nil}                                          stop the music
-//!   {"volume" {"master" 0.8 "music" 0.5 "sound" 1}}         the player's volume settings
+//!   {"volume" {"master" 0.8 "music" 0.5 "sound" 1}}         the player's volume settings (the buses' levels)
+//!   {"sound" "line" "bus" "voice"}                         play on a bus from config()'s `buses:`
+//!   {"bus" "world" "lowpass" 600 "fade" 0.4}               change a bus live (crate::audio_bus)
 //!   {"sound" "fire" "id" "f" "loop" true "pos" [3 0 -2]}    a sound in the world: quieter far away, panned to its side
 //!   {"listener" [0 1.7 4] "target" [0 1 0]}                 who hears it, as a camera3d (the camera, usually)
 //!
@@ -64,7 +66,7 @@
 //! sound exactly at its tick's nominal time plus `at`, without the latency a
 //! device needs.
 
-pub use crate::audio_rules::{is_listener_effect, is_one_shot, is_volume_effect};
+pub use crate::audio_rules::{is_bus_effect, is_listener_effect, is_one_shot, is_volume_effect};
 use crate::audio_rules::{Cmd, Mixer, Music, SoundStop, Timeline, file_names, missing_note};
 #[cfg(doc)]
 use crate::audio_rules::AT_LATENCY;
@@ -84,6 +86,11 @@ pub fn find_file(assets: &Path, name: &str, what: &str) -> Result<PathBuf, Strin
         paths.push(crate::packs::asset_path(assets, &f).map_err(|e| format!("{what} {name:?}: {e}"))?);
     }
     paths.into_iter().find(|p| p.is_file()).ok_or_else(|| missing_note(what, name))
+}
+
+/// ` bus=NAME` for the log, unless it is the default.
+fn on_bus(bus: &str, default: &str) -> String {
+    if bus == default { String::new() } else { format!(" bus={bus}") }
 }
 
 pub struct Audio {
@@ -197,8 +204,10 @@ impl Audio {
     }
 
     /// The game has run init `starts` times: a restart since the last call
-    /// stops every voice (the music plays on, as before voices).
-    pub fn game_started(&mut self, starts: u64) {
+    /// stops every voice (the music plays on, as before voices). `buses` is
+    /// config()'s, built (or changed, after a hot reload) first.
+    pub fn game_started(&mut self, starts: u64, buses: &Value) {
+        self.buses(buses);
         if starts != self.starts {
             self.starts = starts;
             let cmds = self.mixer.stop_voices();
@@ -231,9 +240,9 @@ impl Audio {
     fn run(&mut self, cmds: Vec<Cmd>) {
         for c in cmds {
             match c {
-                Cmd::Play { name, gain, pitch, pan, at } => {
+                Cmd::Play { name, bus, gain, pitch, pan, at } => {
                     let Some(out) = &mut self.out else {
-                        println!("[sound] {name}");
+                        println!("[sound] {name}{}", on_bus(&bus, crate::audio_rules::SOUND));
                         continue;
                     };
                     let what = if out.has_made(&name) {
@@ -250,14 +259,14 @@ impl Audio {
                     let now = out.now();
                     let when = at.map(|at| self.when(at, now));
                     let Some(out) = &mut self.out else { continue };
-                    if let Err(err) = out.play(what, gain, pitch, pan, when) {
+                    if let Err(err) = out.play(what, &bus, gain, pitch, pan, when) {
                         self.warn(&name, format!("sound {name:?}: {err}"));
                     }
                 }
-                Cmd::Start { key, id, name, looping, music, gain, pitch, pan, fade, at } => {
+                Cmd::Start { key, id, name, bus, looping, music, gain, pitch, pan, fade, at } => {
                     let Some(out) = &mut self.out else {
                         if !music {
-                            println!("[sound] {name} id={id}{}", if looping { " loop" } else { "" });
+                            println!("[sound] {name} id={id}{}{}", if looping { " loop" } else { "" }, on_bus(&bus, crate::audio_rules::SOUND));
                         }
                         continue;
                     };
@@ -275,13 +284,13 @@ impl Audio {
                         }
                     };
                     let started = match src {
-                        backend::What::File(path) if music => out.start_music(&path, gain, fade),
-                        backend::What::Made(made) if music => out.start_made_music(made, gain, fade),
+                        backend::What::File(path) if music => out.start_music(&path, &bus, gain, fade),
+                        backend::What::Made(made) if music => out.start_made_music(made, &bus, gain, fade),
                         src => {
                             let now = out.now();
                             let when = at.map(|at| self.when(at, now));
                             let out = self.out.as_mut().expect("checked above");
-                            out.start(src, looping, gain, pitch, pan, fade, when)
+                            out.start(src, &bus, looping, gain, pitch, pan, fade, when)
                         }
                     };
                     match started {
@@ -315,6 +324,17 @@ impl Audio {
                         }
                     }
                 },
+                Cmd::Buses(defs) => {
+                    if let Some(out) = &mut self.out {
+                        out.define_buses(&defs);
+                    }
+                }
+                Cmd::Bus { name, gain, effects, fade, at } => {
+                    let when = self.when_steered(at);
+                    if let Some(out) = &mut self.out {
+                        out.steer_bus(&name, gain, &effects, fade, when);
+                    }
+                }
                 Cmd::Note(n) => self.warn(&n.clone(), n),
             }
         }
@@ -389,7 +409,23 @@ impl Audio {
         self.forget_ended();
         let (cmds, changed) = self.mixer.volume(e);
         if changed && self.out.is_none() {
-            println!("[volume] {}", self.mixer.levels().show());
+            println!("[volume] {}", self.mixer.buses().show_levels());
+        }
+        self.run(cmds);
+    }
+
+    /// config()'s `buses:` (null when it has none): build them, or change
+    /// them after a hot reload; the same again does nothing.
+    pub fn buses(&mut self, v: &Value) {
+        let cmds = self.mixer.configure_buses(v);
+        self.run(cmds);
+    }
+
+    /// A `bus` effect: change a bus's volume and effects live.
+    pub fn bus(&mut self, e: &Value) {
+        let (cmds, log) = self.mixer.bus(e);
+        if let Some(l) = log.filter(|_| self.out.is_none()) {
+            println!("[bus] {l}");
         }
         self.run(cmds);
     }
@@ -404,8 +440,14 @@ impl Audio {
 
     /// The volume levels now (for tests).
     #[cfg(test)]
-    pub fn levels(&self) -> crate::audio_rules::Levels {
-        self.mixer.levels()
+    pub fn levels(&self) -> String {
+        self.mixer.buses().show_levels()
+    }
+
+    /// A bus's control on the audio thread (for tests).
+    #[cfg(all(test, feature = "audio"))]
+    pub fn bus_ctl(&self, name: &str) -> Option<std::sync::Arc<crate::audio_bus::BusCtl>> {
+        self.out.as_ref()?.graph.ctl(name)
     }
 
     /// The voices playing now, as (id, name), sorted (for tests).
@@ -446,7 +488,8 @@ mod backend {
     pub struct Out {
         /// The device playing the mix (None offline, where `offline` is pulled instead).
         _device: Option<MixerDeviceSink>,
-        mixer: Mixer,
+        /// The buses, into the device's (or the offline) mixer (crate::audio_bus).
+        pub graph: crate::audio_bus::Graph,
         /// The mix itself when there is no device (`movie`).
         offline: Option<MixerSource>,
         rate: SampleRate,
@@ -486,7 +529,8 @@ mod backend {
             let clock = Arc::new(AtomicU64::new(0));
             // The clock keeps the mixer going (and pulled) when nothing plays.
             mixer.add(Clock { frames: clock.clone(), made: 0, ch: 0, channels, rate });
-            Out { _device: device, mixer, offline, rate, channels, clips: HashMap::new(), clock, made: HashMap::new() }
+            let graph = crate::audio_bus::Graph::new(mixer, channels, rate, clock.clone());
+            Out { _device: device, graph, offline, rate, channels, clips: HashMap::new(), clock, made: HashMap::new() }
         }
 
         pub fn rate_channels(&self) -> (u32, u16) {
@@ -503,6 +547,14 @@ mod backend {
 
         pub fn clear_cache(&mut self) {
             self.clips.clear();
+        }
+
+        pub fn define_buses(&mut self, defs: &[crate::audio_rules::BusDef]) {
+            self.graph.define(defs);
+        }
+
+        pub fn steer_bus(&mut self, name: &str, gain: f32, effects: &crate::audio_rules::Effects, fade: f32, at: Option<f64>) {
+            self.graph.steer(name, gain, effects, fade, at);
         }
 
         /// Keep a sound made from samples, replacing one of that name.
@@ -551,28 +603,31 @@ mod backend {
             self.clock.load(Ordering::Relaxed) as f64 / f64::from(self.format().0.get())
         }
 
-        /// Mix `src` in, now or (`when`, on the audio clock) later.
-        fn mix(&mut self, src: impl Source + Send + 'static, when: Option<f64>) {
+        /// Mix `src` in on `bus`, now or (`when`, on the audio clock) later.
+        /// It counts itself on the bus and those above while it plays.
+        fn mix(&mut self, src: impl Source + Send + 'static, bus: &str, when: Option<f64>) {
+            let (mixer, ctls) = self.graph.target(bus);
+            let src = crate::audio_bus::Counted::new(src, ctls);
             match when {
-                None => self.mixer.add(src),
+                None => mixer.add(src),
                 Some(when) => {
                     let (rate, channels) = self.format();
                     let clock = self.clock.clone();
                     let start = (when.max(0.0) * f64::from(rate.get())).round() as u64;
                     let inner = UniformSourceIterator::new(src, channels, rate);
-                    self.mixer.add(Delayed { inner, clock, start, pad: None, channels, rate });
+                    mixer.add(Delayed { inner, clock, start, pad: None, channels, rate });
                 }
             }
         }
 
         /// A one-shot sound: nothing steers it once it plays. `when`: start
         /// then, on the audio clock (`now`), rather than at once.
-        pub fn play(&mut self, what: What, gain: f32, pitch: f32, pan: f32, when: Option<f64>) -> Result<()> {
+        pub fn play(&mut self, what: What, bus: &str, gain: f32, pitch: f32, pan: f32, when: Option<f64>) -> Result<()> {
             let src = self.source(what, false)?.speed(pitch).amplify(gain);
             if pan == 0.0 {
-                self.mix(src, when);
+                self.mix(src, bus, when);
             } else {
-                self.mix(ChannelVolume::new(src, pan_gains(pan).to_vec()), when);
+                self.mix(ChannelVolume::new(src, pan_gains(pan).to_vec()), bus, when);
             }
             Ok(())
         }
@@ -583,6 +638,7 @@ mod backend {
         pub fn start(
             &mut self,
             what: What,
+            bus: &str,
             looping: bool,
             gain: f32,
             pitch: f32,
@@ -591,15 +647,15 @@ mod backend {
             when: Option<f64>,
         ) -> Result<Handle> {
             let src = self.source(what, looping)?;
-            Ok(self.add(src, gain, pitch, pan, fade, when))
+            Ok(self.add(src, bus, gain, pitch, pan, fade, when))
         }
 
         /// A music track: looped and streamed, not decoded whole (a long
         /// track would take a lot of memory decoded), fading in over `fade`.
-        pub fn start_music(&mut self, path: &Path, gain: f32, fade: f32) -> Result<Handle> {
+        pub fn start_music(&mut self, path: &Path, bus: &str, gain: f32, fade: f32) -> Result<Handle> {
             let bytes = read(path)?;
             let src = crate::load::load::<crate::load_media::LoopedSound<Bytes>>(bytes.clone())?.0;
-            let h = self.add(Box::new(src), gain, 1.0, 0.0, fade, None);
+            let h = self.add(Box::new(src), bus, gain, 1.0, 0.0, fade, None);
             // The length, for the position after the loop: read off the
             // audio thread, since some formats only tell it by decoding.
             let ctl = h.0.clone();
@@ -629,10 +685,10 @@ mod backend {
         /// A made sound as music: looped, its length known at once from the
         /// samples. The track keeps the samples it started with, so a later
         /// `sound-make` of the same name is used the next time the music starts.
-        pub fn start_made_music(&mut self, name: &str, gain: f32, fade: f32) -> Result<Handle> {
+        pub fn start_made_music(&mut self, name: &str, bus: &str, gain: f32, fade: f32) -> Result<Handle> {
             let buf = self.made.get(name).context("no such made sound")?.clone();
             let secs = buf.total_duration().map_or(0.0, |t| t.as_secs_f64());
-            let h = self.add(Box::new(buf.repeat_infinite()), gain, 1.0, 0.0, fade, None);
+            let h = self.add(Box::new(buf.repeat_infinite()), bus, gain, 1.0, 0.0, fade, None);
             put(&h.0.length, secs as f32);
             Ok(h)
         }
@@ -641,6 +697,7 @@ mod backend {
         fn add(
             &mut self,
             src: Box<dyn Source + Send>,
+            bus: &str,
             gain: f32,
             pitch: f32,
             pan: f32,
@@ -651,7 +708,7 @@ mod backend {
             let h = Handle(ctl.clone());
             h.set(gain, pitch, pan, fade, None);
             let clock = Now { frames: self.clock.clone(), rate: self.rate.get() };
-            self.mix(Steered::new(src, ctl, clock, if fade > 0.0 { 0.0 } else { gain }), when);
+            self.mix(Steered::new(src, ctl, clock, if fade > 0.0 { 0.0 } else { gain }), bus, when);
             h
         }
     }
@@ -1160,6 +1217,12 @@ mod backend {
             match *self {}
         }
         pub fn clear_cache(&mut self) {}
+        pub fn define_buses(&mut self, _: &[crate::audio_rules::BusDef]) {
+            match *self {}
+        }
+        pub fn steer_bus(&mut self, _: &str, _: f32, _: &crate::audio_rules::Effects, _: f32, _: Option<f64>) {
+            match *self {}
+        }
         pub fn now(&self) -> f64 {
             match *self {}
         }
@@ -1169,17 +1232,17 @@ mod backend {
         pub fn has_made(&self, _: &str) -> bool {
             match *self {}
         }
-        pub fn play(&mut self, _: What, _: f32, _: f32, _: f32, _: Option<f64>) -> Result<()> {
+        pub fn play(&mut self, _: What, _: &str, _: f32, _: f32, _: f32, _: Option<f64>) -> Result<()> {
             match *self {}
         }
         #[allow(clippy::too_many_arguments)]
-        pub fn start(&mut self, _: What, _: bool, _: f32, _: f32, _: f32, _: f32, _: Option<f64>) -> Result<Handle> {
+        pub fn start(&mut self, _: What, _: &str, _: bool, _: f32, _: f32, _: f32, _: f32, _: Option<f64>) -> Result<Handle> {
             match *self {}
         }
-        pub fn start_music(&mut self, _: &Path, _: f32, _: f32) -> Result<Handle> {
+        pub fn start_music(&mut self, _: &Path, _: &str, _: f32, _: f32) -> Result<Handle> {
             match *self {}
         }
-        pub fn start_made_music(&mut self, _: &str, _: f32, _: f32) -> Result<Handle> {
+        pub fn start_made_music(&mut self, _: &str, _: &str, _: f32, _: f32) -> Result<Handle> {
             match *self {}
         }
     }
@@ -1203,7 +1266,6 @@ mod backend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio_rules::Levels;
     use serde_json::json;
 
     /// The first frame of `buf` (interleaved stereo) that is not silent.
@@ -1331,11 +1393,11 @@ mod tests {
         a.stop(&json!({"sound-stop": null}));
         assert!(names(&a).is_empty());
         // A restart (init again) stops every voice.
-        a.game_started(1);
+        a.game_started(1, &Value::Null);
         a.sound(&json!({"sound": "engine", "id": "car", "loop": true}));
-        a.game_started(1);
+        a.game_started(1, &Value::Null);
         assert_eq!(names(&a).len(), 1);
-        a.game_started(2);
+        a.game_started(2, &Value::Null);
         assert!(names(&a).is_empty());
     }
 
@@ -1344,10 +1406,10 @@ mod tests {
         let mut a = Audio::silent();
         a.volume(&json!({"volume": {"music": 0.5}}));
         a.volume(&json!({"volume": {"master": 0.8}}));
-        assert_eq!(a.levels(), Levels { master: 0.8, music: 0.5, sound: 1.0 });
+        assert_eq!(a.levels(), "master 0.8 music 0.5 sound 1");
         a.music(&json!({"music": "theme", "volume": 0.5}));
         a.sound(&json!({"sound": "hit"}));
-        assert_eq!(a.levels(), Levels { master: 0.8, music: 0.5, sound: 1.0 });
+        assert_eq!(a.levels(), "master 0.8 music 0.5 sound 1");
     }
 
     #[test]
@@ -1397,57 +1459,5 @@ mod tests {
 /// The game's side of `input.music` (src/input.rs `MusicState`, filled
 /// from [`Audio::music_state`]).
 #[cfg(test)]
-mod game_tests {
-    use crate::game::Game;
-    use crate::input::Input;
-    use crate::save::Saves;
-    use serde_json::{json, Value};
-
-    /// `input.music` reaches the game from a live `Input` (ysc's fast path)
-    /// and from recorded JSON, and a recording replays the same values.
-    #[test]
-    fn input_music_advances_and_replays() {
-        let dir = std::env::temp_dir().join(format!("gay-input-music-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let src = "!ys-0\n\
-             defn config()::\n  tick-rate: 10\n\
-             defn init(env): hash-map(\"m\" nil)\n\
-             defn update(s in): assoc(s \"m\" get(in \"music\"))\n\
-             defn view(s): vector()\n";
-        std::fs::write(dir.join("main.ys"), src).unwrap();
-        let open = || Game::open(&dir, 1, Saves::default()).unwrap();
-        let (mut live, mut replay) = (open(), open());
-        assert!(live.error.is_none(), "{:?}", live.error);
-        let mut audio = super::Audio::silent();
-        let mut input = Input::default();
-        let mut recorded = Vec::new();
-        let mut seen = Vec::new();
-        for tick in 0..6u64 {
-            if tick == 1 {
-                audio.music(&json!({"music": "waltz"}));
-            }
-            if tick == 4 {
-                audio.music(&json!({"music": "boss"}));
-            }
-            input.music = audio.music_state(0.5);
-            recorded.push(input.to_json(0.5, live.tick));
-            live.update_input(&input, 0.5);
-            seen.push(live.state()["m"].clone());
-        }
-        // No audio device: the position is the update time since the music was set.
-        assert_eq!(seen[0], Value::Null, "no music, no field");
-        assert_eq!(seen[1]["name"], "waltz");
-        assert_eq!(seen[1]["pos"], 0.5);
-        assert_eq!(seen[2]["pos"], 1.0);
-        assert_eq!(seen[3]["pos"], 1.5);
-        assert_eq!((seen[4]["name"].clone(), seen[4]["pos"].clone()), (json!("boss"), json!(0.5)), "a new track starts over");
-        assert_eq!(seen[5]["playing"], true);
-        // The recording is what the game saw; replaying it, with no audio at all, gives the same values.
-        for (i, inp) in recorded.iter().enumerate() {
-            replay.update(inp);
-            assert_eq!(replay.state()["m"], seen[i], "update {i}");
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+#[path = "audio_game_tests.rs"]
+mod game_tests;

@@ -9,6 +9,7 @@
 //! the same code. Features: `media` (images and fonts), `audio` (sounds, with
 //! rodio), `archive` (zip, `.gay` and `.tgz` packages).
 
+pub mod audio_buses;
 pub mod audio_rules;
 pub mod auth;
 pub mod config_keys;

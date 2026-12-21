@@ -317,7 +317,7 @@ export function fxClass(fx, engine = rules) {
   if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || 'update-again' in fx || 'wake-in' in fx || 'secret' in fx || typeof fx.notify === 'string' || ('pick' in fx && !('sound' in fx))) return 'offline';
   if ('rumble' in fx || 'log' in fx) return 'one-shot';
   if ('mesh-make' in fx || 'mesh-free' in fx) return 'commit';
-  const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx || 'sound-make' in fx || 'listener' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
+  const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx || 'bus' in fx || 'sound-make' in fx || 'listener' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
   return audio || 'commit';
 }
 
@@ -1133,6 +1133,7 @@ export class Game {
     if (!cfg.error) {
       this.config = { ...this.config, ...cfg.data };
       this.hasConfig = true;
+      this.audio.buses(cfg.data.buses ?? null); // the audio buses, built or changed (web/audio.js)
       this.configRate = this.config['tick-rate'];
       if (this.desk && this.config['window-moves'] === true) this.desk.used = true;
       // A tick-rate effect outlasts a reload, as on the desktop.
@@ -1458,7 +1459,7 @@ export class Game {
       this.cmdSent = false;
       this.cmds.shift()?.resolve(fx['cmd-reply']);
     }
-    // sound, sound-stop, music and volume. Catching up plays no one-shots
+    // sound, sound-stop, music, volume and bus. Catching up plays no one-shots
     // from the past (voices still follow); a muted hosted game plays nothing.
     // A sound's `at` counts from the nominal time of the tick that made it.
     const rate = this.config['tick-rate'];

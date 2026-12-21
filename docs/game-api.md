@@ -99,6 +99,7 @@ defn config()::
   max-players: 8     # optional, with seats: open: the most players a room takes (8)
   http: [api.example.com] # optional: hosts the http effect may reach; requests are off without it (docs/prelude/http.md)
   servers: {hall: "http://localhost:8787"} # optional: the game's servers by name (env.servers); see "Servers" in docs/prelude/http.md
+  buses: {voice: {parent: sound}} # optional: audio buses, each with a parent, volume, effects and duck (docs/prelude/sound.md#buses)
   secrets: passkey      # optional: in the browser, the secret effect's secrets unlock with a passkey (WebAuthn PRF) once per page load (docs/prelude/http.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   requires: [physics] # optional: capabilities the game can't run without, see below
@@ -461,7 +462,8 @@ show its own "leave site?" prompt instead.
 | `{"music" "theme"}` | loop a sound made with `sound-make` of that name, else `assets/theme.*`, as music, with optional `"volume"`; the same track again only changes the volume, `nil` stops it. `"fade"` (seconds) crossfades from the track playing, fades out on `nil` or ramps the volume |
 | `{"sound" "fire" "pos" [3 0 -2]}` | a sound in the world (`pos` is `[x y z]` or `[x y]`), heard from the `listener`: full volume within `"near"` (1), then `near / distance`, fading to silence at `"range"` (50), and panned by which side of the listener it is on (added to its own `"pan"`). A voice with `pos` follows when the listener moves; send it again with a new `pos` to move it. See [sound](prelude/sound.md#sounds-in-the-world) |
 | `{"listener" [0 1.7 4] "target" [0 1 0]}` | who hears the sounds with `pos`: where it stands, with `"target"` and `"up"` as on `camera3d` (by default it faces -z with +y up, as a 2D screen does). Usually the camera: `sound-listener(cam)`. Also honoured from `init` |
-| `{"volume" {"master" 0.8 "music" 0.5 "sound" 1}}` | the player's volume settings, each 0 to 1 (1 at start): they scale every later sound and the music at once; a level left out stays. Also honoured from `init`. See [sound](prelude/sound.md#volume-settings) |
+| `{"volume" {"master" 0.8 "music" 0.5 "sound" 1}}` | the player's volume settings, each 0 to 1 (1 at start): each is its bus's level, so what plays changes at once; a game's own bus from `buses:` may be named too; a level left out stays. Also honoured from `init`. See [sound](prelude/sound.md#volume-settings) |
+| `{"bus" "world" "lowpass" 600 "fade" 0.4}` | change an audio bus live (one of config's `buses:`, or `master`, `music` or `sound`): its `"volume"` and its effects (`"lowpass"`, `"highpass"`, `"delay"`; `nil` takes one out), ramped over `"fade"` seconds; `"at"` as a sound's. A `sound` or `music` effect plays on a bus with `"bus" "voice"`. Also honoured from `init`. See [sound](prelude/sound.md#buses) |
 | `{"log" "text"}` | print to the console |
 | `{"title" "text"}` | set the window title |
 | `{"fullscreen" true}` | enter (`true`) or leave (`false`) fullscreen, or toggle it (`"toggle"`). In the browser this works only right after a key press or click |
@@ -755,7 +757,7 @@ a timer as text, steering) before you write your own:
 - [save](prelude/save.md): save slots and data files (`save-game`, `load-save`, `game-data`)
 - [fs](prelude/fs.md): list, read and write files in the game's folder, YAML included (`fs-list`, `fs-read`, `fs-write`, `fs-answer`)
 - [http](prelude/http.md): GET and POST JSON to the game's own backend, such as a leaderboard (`http-get`, `http-post`, `http-body`, `http-error`)
-- [sound](prelude/sound.md): sound, voice and music effects (`play-sound`, `stop-sound`, `play-sound-at`, `sound-listener`, `play-music`, `sound-pan`, `roll-pitch`)
+- [sound](prelude/sound.md): sound, voice and music effects (`play-sound`, `stop-sound`, `play-sound-at`, `sound-listener`, `play-music`, `set-bus`, `sound-pan`, `roll-pitch`)
 - [video](prelude/video.md): video effects and drawing (`play-video`, `pause-video`, `seek-video`, `stop-video`, `video-state`, `video-time`, `video-ended?`, `video-fit`)
 - [grid](prelude/grid.md): cell grid chores: neighbours, flood fill and regions, Bresenham lines, field of view, match-3 runs, falling values, turns and flips (`grid-flood`, `grid-regions`, `grid-line`, `grid-fov`, `grid-runs`, `grid-drop`, `grid-rotate`)
 - [tilemap](prelude/tilemap.md): text grids, `tile-at`, `world-to-cell` (square, isometric and staggered cells), solid-tile collision (`tilemap-move`) and A* paths (`tilemap-path`)

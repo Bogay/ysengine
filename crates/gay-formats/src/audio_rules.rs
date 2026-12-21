@@ -12,6 +12,7 @@
 //! audio can play at all ([`Mixer::set_running`]: a browser allows audio
 //! only after a key or mouse press).
 
+pub use crate::audio_buses::{BusDef, Buses, Effects, MUSIC, SOUND};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -63,9 +64,17 @@ pub struct Sound {
     /// steer (volume, pitch, pan and the ramp's start) the same way, and on
     /// another sound under a playing voice's id, the old one's stop.
     pub at: Option<f32>,
+    /// The bus it names, if any (the mixer checks it; `sound` by default).
+    pub bus: Option<String>,
     /// Where it sounds from (`pos`, with `near` and `range`): quieter with
     /// distance from the [`Listener`] and panned to its side. None: as is.
     pub place: Option<Place>,
+}
+
+/// The bus a sound or music plays on (crates/gay-formats/src/audio_buses.rs),
+/// as the effect names it; the mixer checks it.
+fn bus_of(e: &Value) -> Option<String> {
+    e.get("bus").and_then(Value::as_str).map(str::to_string)
 }
 
 /// Where a positioned sound is: `pos` (x y, or x y z), full volume within
@@ -241,6 +250,8 @@ impl SoundMake {
 pub struct Music {
     pub track: Option<String>,
     pub volume: f32,
+    /// The bus it names, if any (the mixer checks it; `music` by default).
+    pub bus: Option<String>,
     /// Seconds to crossfade from the old track (or to fade out, or to ramp the volume).
     pub fade: f32,
 }
@@ -284,6 +295,7 @@ impl Sound {
             looping: e.get("loop").and_then(Value::as_bool).unwrap_or(false),
             fade: num(e, "fade", 0.0, 0.0, MAX_FADE),
             at: at_of(e),
+            bus: bus_of(e),
             place: point(e.get("pos")).map(|pos| {
                 let near = num(e, "near", NEAR, 0.001, 1e6);
                 Place { pos, near, range: num(e, "range", RANGE, near * 1.01, 1e7) }
@@ -306,7 +318,7 @@ impl Music {
             Value::String(s) => Some(s.clone()),
             _ => return None,
         };
-        Some(Music { track, volume: num(e, "volume", 1.0, 0.0, 4.0), fade: num(e, "fade", 0.0, 0.0, MAX_FADE) })
+        Some(Music { track, volume: num(e, "volume", 1.0, 0.0, 4.0), bus: bus_of(e), fade: num(e, "fade", 0.0, 0.0, MAX_FADE) })
     }
 }
 
@@ -332,9 +344,14 @@ pub fn is_listener_effect(e: &Value) -> bool {
     e.get("listener").is_some()
 }
 
-/// Is this a `volume` effect (and not a sound or music with a volume)?
+/// Is this a `volume` effect (and not a sound, music or bus with a volume)?
 pub fn is_volume_effect(e: &Value) -> bool {
-    e.get("volume").is_some() && e.get("sound").is_none() && e.get("music").is_none()
+    e.get("volume").is_some() && e.get("sound").is_none() && e.get("music").is_none() && e.get("bus").is_none()
+}
+
+/// Is this a `bus` effect (and not a sound or music naming its bus)?
+pub fn is_bus_effect(e: &Value) -> bool {
+    e.get("bus").is_some() && e.get("sound").is_none() && e.get("music").is_none()
 }
 
 /// Left and right gains for `pan`: centre is full volume on both sides,
@@ -405,75 +422,19 @@ impl Timeline {
     }
 }
 
-/// The player's volume settings, from `volume` effects: each from 0 to 1.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Levels {
-    pub master: f32,
-    pub music: f32,
-    pub sound: f32,
-}
-
-impl Default for Levels {
-    fn default() -> Levels {
-        Levels { master: 1.0, music: 1.0, sound: 1.0 }
-    }
-}
-
-impl Levels {
-    /// The levels after a `volume` effect's map: the groups it names change,
-    /// the rest stay. Returns the new levels and a note for anything it
-    /// could not use (an unknown group, a level that is not a number).
-    pub fn with(self, m: &Value) -> (Levels, Option<String>) {
-        let Some(m) = m.as_object() else {
-            return (self, Some(format!("volume wants a map of levels, like {{\"music\" 0.5}}: {m}")));
-        };
-        let mut l = self;
-        let mut bad = Vec::new();
-        for (k, v) in m {
-            let slot = match k.as_str() {
-                "master" => &mut l.master,
-                "music" => &mut l.music,
-                "sound" => &mut l.sound,
-                _ => {
-                    bad.push(format!("{k:?} (use master, music or sound)"));
-                    continue;
-                }
-            };
-            match v.as_f64().filter(|v| v.is_finite()) {
-                Some(v) => *slot = (v as f32).clamp(0.0, 1.0),
-                None => bad.push(format!("{k:?} wants a number from 0 to 1, not {v}")),
-            }
-        }
-        (l, (!bad.is_empty()).then(|| format!("volume: {}", bad.join("; "))))
-    }
-
-    /// How loud a sound plays: its own volume times the sound and master levels.
-    pub fn sound(&self, volume: f32) -> f32 {
-        volume * self.sound * self.master
-    }
-
-    /// How loud the music plays: its own volume times the music and master levels.
-    pub fn music(&self, volume: f32) -> f32 {
-        volume * self.music * self.master
-    }
-
-    pub fn show(&self) -> String {
-        format!("master {} music {} sound {}", self.master, self.music, self.sound)
-    }
-}
-
-/// What the player does next. Gains are final: the sound's own volume times
-/// the levels. `key` names one playing voice or track; a voice that stops
+/// What the player does next. A sound's gain is its own volume (and, with a
+/// place, how the listener hears it); its bus adds the bus's gain, which
+/// holds the player's levels (crates/gay-formats/src/audio_buses.rs). `key` names one playing voice or track; a voice that stops
 /// and starts again (after a mute, say) gets a new key.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cmd {
     /// A one-shot: nothing steers it once it plays. `at`: the sound's `at`,
     /// which the player places on its audio clock with a [`Timeline`].
-    Play { name: String, gain: f32, pitch: f32, pan: f32, at: Option<f32> },
+    Play { name: String, bus: String, gain: f32, pitch: f32, pan: f32, at: Option<f32> },
     /// Start a voice, or the music (`music`: it loops, and is streamed
     /// rather than decoded whole), fading in over `fade`. `id` is the
     /// voice's id (empty for the music). `at` as for Play.
-    Start { key: u32, id: String, name: String, looping: bool, music: bool, gain: f32, pitch: f32, pan: f32, fade: f32, at: Option<f32> },
+    Start { key: u32, id: String, name: String, bus: String, looping: bool, music: bool, gain: f32, pitch: f32, pan: f32, fade: f32, at: Option<f32> },
     /// Steer a playing voice: ramp to `gain` over `fade`; pitch and pan at
     /// once. `at` as for Play: the change (and the ramp) begins then.
     Set { key: u32, gain: f32, pitch: f32, pan: f32, fade: f32, at: Option<f32> },
@@ -482,6 +443,13 @@ pub enum Cmd {
     /// Keep this sound from samples under its name (a `sound-make`), in
     /// place of any file or earlier one of that name, for later plays.
     Make(SoundMake),
+    /// Build the buses, parents first: new ones, and changes to those there
+    /// (a bus no longer listed stays for what plays on it).
+    Buses(Vec<BusDef>),
+    /// Steer a bus: ramp its gain and effects to these over `fade`
+    /// (an effect left out heads for where it does nothing, then stops).
+    /// `at` as for Play.
+    Bus { name: String, gain: f32, effects: Effects, fade: f32, at: Option<f32> },
     /// A note about a bad effect, given once.
     Note(String),
 }
@@ -494,12 +462,12 @@ impl Cmd {
     pub fn to_json(&self) -> Value {
         let files = |name: &str| file_names(name).unwrap_or_default();
         match self {
-            Cmd::Play { name, gain, pitch, pan, at } => json!({
-                "op": "play", "name": name, "files": files(name), "missing": missing_note("sound", name),
+            Cmd::Play { name, bus, gain, pitch, pan, at } => json!({
+                "op": "play", "name": name, "bus": bus, "files": files(name), "missing": missing_note("sound", name),
                 "gain": gain, "pitch": pitch, "pan": pan, "at": at,
             }),
-            Cmd::Start { key, id, name, looping, music, gain, pitch, pan, fade, at } => json!({
-                "op": "start", "key": key, "id": id, "name": name, "files": files(name),
+            Cmd::Start { key, id, name, bus, looping, music, gain, pitch, pan, fade, at } => json!({
+                "op": "start", "key": key, "id": id, "name": name, "bus": bus, "files": files(name),
                 "missing": missing_note(if *music { "music" } else { "sound" }, name),
                 "loop": looping, "music": music, "gain": gain, "pitch": pitch, "pan": pan, "fade": fade, "at": at,
             }),
@@ -510,6 +478,10 @@ impl Cmd {
             Cmd::Make(m) => json!({
                 "op": "make", "name": m.name, "rate": m.rate, "channels": m.channels, "samples": m.samples,
             }),
+            Cmd::Buses(list) => json!({"op": "buses", "buses": list.iter().map(BusDef::json).collect::<Vec<_>>()}),
+            Cmd::Bus { name, gain, effects, fade, at } => {
+                json!({"op": "bus", "name": name, "gain": gain, "effects": effects.json(), "fade": fade, "at": at})
+            }
             Cmd::Note(text) => json!({"op": "note", "text": text}),
         }
     }
@@ -519,6 +491,7 @@ impl Cmd {
 #[derive(Debug, Clone)]
 struct Voice {
     name: String,
+    bus: String,
     looping: bool,
     volume: f32,
     pitch: f32,
@@ -535,6 +508,7 @@ struct Voice {
 #[derive(Debug, Clone)]
 struct Track {
     name: String,
+    bus: String,
     volume: f32,
     fade: f32,
     key: Option<u32>,
@@ -544,7 +518,7 @@ struct Track {
 /// commands to carry out, in order.
 #[derive(Debug, Clone)]
 pub struct Mixer {
-    levels: Levels,
+    buses: Buses,
     listener: Listener,
     voices: HashMap<String, Voice>,
     track: Option<Track>,
@@ -566,7 +540,7 @@ impl Default for Mixer {
 impl Mixer {
     pub fn new() -> Mixer {
         Mixer {
-            levels: Levels::default(),
+            buses: Buses::default(),
             listener: Listener::default(),
             voices: HashMap::new(),
             track: None,
@@ -584,14 +558,15 @@ impl Mixer {
         self.running && !self.muted && !self.closed
     }
 
-    pub fn levels(&self) -> Levels {
-        self.levels
+    /// The buses and the player's levels for them.
+    pub fn buses(&self) -> &Buses {
+        &self.buses
     }
 
-    /// A sound's final gain and pan: its volume times the levels and, when
-    /// it has a place, how the listener hears it there.
+    /// A sound's gain and pan: its volume and, when it has a place, how the
+    /// listener hears it there. (Its bus adds the levels.)
     fn mix(&self, volume: f32, pan: f32, place: Option<&Place>) -> (f32, f32) {
-        let gain = self.levels.sound(volume);
+        let gain = volume;
         match place {
             None => (gain, pan),
             Some(p) => {
@@ -652,16 +627,20 @@ impl Mixer {
     pub fn sound(&mut self, e: &Value) -> Vec<Cmd> {
         let mut out = Vec::new();
         let Some(s) = Sound::parse(e) else { return out };
+        let (bus, note) = self.buses.route(e, SOUND);
+        if let Some(n) = note {
+            self.note(n, &mut out);
+        }
         match s.voice() {
             Some(id) => {
                 let id = id.to_string();
-                self.voice(id, s, &mut out);
+                self.voice(id, s, bus, &mut out);
             }
             None if self.audible() => {
                 let (gain, pan) = self.mix(s.volume, s.pan, s.place.as_ref());
                 // Out of earshot: nothing to play.
                 if gain > 0.0 || s.place.is_none() {
-                    out.push(Cmd::Play { gain, name: s.name, pitch: s.pitch, pan, at: s.at });
+                    out.push(Cmd::Play { gain, name: s.name, bus, pitch: s.pitch, pan, at: s.at });
                 }
             }
             None => {} // a one-shot before audio can play is dropped
@@ -670,11 +649,12 @@ impl Mixer {
     }
 
     /// Start a voice, or steer the one under this id.
-    fn voice(&mut self, id: String, s: Sound, out: &mut Vec<Cmd>) {
+    fn voice(&mut self, id: String, s: Sound, bus: String, out: &mut Vec<Cmd>) {
         let (gain, pan) = self.mix(s.volume, s.pan, s.place.as_ref());
         if let Some(v) = self.voices.get_mut(&id)
             && v.name == s.name
             && v.looping == s.looping
+            && v.bus == bus
         {
             (v.volume, v.pitch, v.pan, v.place) = (s.volume, s.pitch, s.pan, s.place);
             if let Some(key) = v.key {
@@ -686,7 +666,7 @@ impl Mixer {
         if let Some(key) = self.voices.remove(&id).and_then(|v| v.key) {
             out.push(Cmd::Stop { key, fade: 0.0, at: s.at });
         }
-        let v = Voice { name: s.name, looping: s.looping, volume: s.volume, pitch: s.pitch, pan: s.pan, place: s.place, fade: s.fade, key: None };
+        let v = Voice { name: s.name, bus, looping: s.looping, volume: s.volume, pitch: s.pitch, pan: s.pan, place: s.place, fade: s.fade, key: None };
         self.voices.insert(id.clone(), v);
         let from = out.len();
         self.start_voice(&id, out);
@@ -720,6 +700,7 @@ impl Mixer {
             key,
             id: id.to_string(),
             name: v.name.clone(),
+            bus: v.bus.clone(),
             looping: v.looping,
             music: false,
             gain,
@@ -764,17 +745,22 @@ impl Mixer {
             self.stop_music(m.fade, &mut out);
             return out;
         };
+        let (bus, note) = self.buses.route(e, MUSIC);
+        if let Some(n) = note {
+            self.note(n, &mut out);
+        }
         if let Some(t) = &mut self.track
             && t.name == name
+            && t.bus == bus
         {
             t.volume = m.volume;
             if let Some(key) = t.key {
-                out.push(Cmd::Set { key, gain: self.levels.music(m.volume), pitch: 1.0, pan: 0.0, fade: m.fade, at: None });
+                out.push(Cmd::Set { key, gain: m.volume, pitch: 1.0, pan: 0.0, fade: m.fade, at: None });
             }
             return out;
         }
         self.stop_music(m.fade, &mut out);
-        self.track = Some(Track { name, volume: m.volume, fade: m.fade, key: None });
+        self.track = Some(Track { name, bus, volume: m.volume, fade: m.fade, key: None });
         self.start_music(&mut out);
         out
     }
@@ -797,9 +783,10 @@ impl Mixer {
             key,
             id: String::new(),
             name: t.name.clone(),
+            bus: t.bus.clone(),
             looping: true,
             music: true,
-            gain: self.levels.music(t.volume),
+            gain: t.volume,
             pitch: 1.0,
             pan: 0.0,
             fade: t.fade,
@@ -817,23 +804,45 @@ impl Mixer {
         }
     }
 
-    /// A `volume` effect: change the levels; the music and voices follow at
-    /// once. The second value is true when the levels changed.
+    /// A `volume` effect: change the player's levels, which are the buses'
+    /// (master, music, sound or a game's); everything on them follows at
+    /// once. The second value is true when a level changed.
     pub fn volume(&mut self, e: &Value) -> (Vec<Cmd>, bool) {
         let mut out = Vec::new();
-        let (levels, note) = self.levels.with(e.get("volume").unwrap_or(&Value::Null));
+        let (cmds, note) = self.buses.volume(e.get("volume").unwrap_or(&Value::Null));
         if let Some(n) = note {
             self.note(n, &mut out);
         }
-        if levels == self.levels {
-            return (out, false);
+        let changed = !cmds.is_empty();
+        out.extend(cmds);
+        (out, changed)
+    }
+
+    /// config()'s `buses:` (crates/gay-formats/src/audio_buses.rs): build
+    /// them, or change them on a hot reload. The same value again does nothing.
+    pub fn configure_buses(&mut self, v: &Value) -> Vec<Cmd> {
+        let mut out = Vec::new();
+        let (cmds, notes) = self.buses.configure(v);
+        for n in notes {
+            self.note(n, &mut out);
         }
-        self.levels = levels;
-        self.steer_all(false, 0.0, &mut out);
-        if let Some(Track { key: Some(key), volume, .. }) = &self.track {
-            out.push(Cmd::Set { key: *key, gain: levels.music(*volume), pitch: 1.0, pan: 0.0, fade: 0.0, at: None });
+        out.extend(cmds);
+        out
+    }
+
+    /// A `bus` effect: change a bus's volume and effects live. The second
+    /// value says what changed, for a log (`world lowpass=600`).
+    pub fn bus(&mut self, e: &Value) -> (Vec<Cmd>, Option<String>) {
+        let mut out = Vec::new();
+        match self.buses.change(e) {
+            Ok(Some((c, log))) => {
+                out.push(c);
+                return (out, Some(log));
+            }
+            Ok(None) => {}
+            Err(why) => self.note(why, &mut out),
         }
-        (out, true)
+        (out, None)
     }
 
     /// Steer the playing voices (only the positioned ones when `placed`) to
@@ -946,7 +955,7 @@ mod tests {
     #[test]
     fn parse_sound() {
         let s = Sound::parse(&json!({"sound": "hit"})).unwrap();
-        assert_eq!(s, Sound { name: "hit".into(), volume: 1.0, pitch: 1.0, pan: 0.0, id: None, looping: false, fade: 0.0, at: None, place: None });
+        assert_eq!(s, Sound { name: "hit".into(), volume: 1.0, pitch: 1.0, pan: 0.0, id: None, looping: false, fade: 0.0, at: None, bus: None, place: None });
         assert_eq!(s.voice(), None);
         let s = Sound::parse(&json!({"sound": "hit", "volume": 9, "pitch": 0, "pan": -3})).unwrap();
         assert_eq!((s.volume, s.pitch, s.pan), (4.0, 0.05, -1.0));
@@ -1066,7 +1075,7 @@ mod tests {
     #[test]
     fn parse_music() {
         assert_eq!(Music::parse(&json!({"music": "theme", "volume": 0.5})).unwrap(),
-            Music { track: Some("theme".into()), volume: 0.5, fade: 0.0 });
+            Music { track: Some("theme".into()), volume: 0.5, bus: None, fade: 0.0 });
         assert_eq!(Music::parse(&json!({"music": "boss", "fade": 1.5})).unwrap().fade, 1.5);
         assert_eq!(Music::parse(&json!({"music": "boss", "fade": -1})).unwrap().fade, 0.0);
         assert_eq!(Music::parse(&json!({"music": null})).unwrap().track, None);
@@ -1108,27 +1117,6 @@ mod tests {
         assert_eq!(file_names(""), None);
     }
 
-    #[test]
-    fn volume_levels() {
-        let l = Levels::default();
-        let (l, note) = l.with(&json!({"master": 0.5, "music": 0.25}));
-        assert_eq!(l, Levels { master: 0.5, music: 0.25, sound: 1.0 });
-        assert_eq!(note, None);
-        assert_eq!(l.sound(0.8), 0.4);
-        assert_eq!(l.music(0.5), 0.0625);
-        // Left-out groups keep their level; out-of-range levels clamp.
-        let (l, _) = l.with(&json!({"sound": 7, "master": -1}));
-        assert_eq!(l, Levels { master: 0.0, music: 0.25, sound: 1.0 });
-        // Unknown groups and non-numbers are reported, the rest still apply.
-        let (l2, note) = l.with(&json!({"sfx": 0.5, "music": "loud", "sound": 0.5}));
-        assert_eq!(l2, Levels { sound: 0.5, ..l });
-        let note = note.unwrap();
-        assert!(note.contains("\"sfx\"") && note.contains("\"music\""), "{note}");
-        let (l3, note) = l.with(&json!(0.5));
-        assert_eq!(l3, l);
-        assert!(note.is_some());
-    }
-
     fn keys(cmds: &[Cmd]) -> Vec<(&'static str, u32)> {
         cmds.iter()
             .filter_map(|c| match c {
@@ -1150,7 +1138,7 @@ mod tests {
         assert_eq!(c, [Cmd::Set { key: 1, gain: 0.5, pitch: 1.5, pan: -0.5, fade: 0.0, at: None }], "the same id steers it live");
         a.sound(&json!({"sound": "rain", "loop": true}));
         let c = a.sound(&json!({"sound": "hit"}));
-        assert_eq!(c, [Cmd::Play { name: "hit".into(), gain: 1.0, pitch: 1.0, pan: 0.0, at: None }], "a one-shot is no voice");
+        assert_eq!(c, [Cmd::Play { name: "hit".into(), bus: "sound".into(), gain: 1.0, pitch: 1.0, pan: 0.0, at: None }], "a one-shot is no voice");
         assert_eq!(a.voice_names(), [pair("car", "engine"), pair("rain", "rain")]);
         // Another sound under the same id replaces it.
         let c = a.sound(&json!({"sound": "horn", "id": "car"}));
@@ -1184,24 +1172,48 @@ mod tests {
     }
 
     #[test]
-    fn levels_reach_voices_and_music() {
+    fn levels_are_bus_gains_and_sounds_keep_their_own() {
         let mut a = Mixer::new();
         a.volume(&json!({"volume": {"music": 0.5}}));
-        a.volume(&json!({"volume": {"master": 0.8}}));
-        assert_eq!(a.levels(), Levels { master: 0.8, music: 0.5, sound: 1.0 });
-        let c = a.music(&json!({"music": "theme", "volume": 0.5}));
-        assert!(matches!(&c[..], [Cmd::Start { music: true, looping: true, gain, .. }] if (gain - 0.2).abs() < 1e-6));
-        a.sound(&json!({"sound": "engine", "id": "car", "loop": true, "volume": 0.5}));
-        let (c, changed) = a.volume(&json!({"volume": {"sound": 0.5, "master": 1}}));
+        let (c, changed) = a.volume(&json!({"volume": {"master": 0.8}}));
         assert!(changed);
-        assert_eq!(c, [
-            Cmd::Set { key: 2, gain: 0.25, pitch: 1.0, pan: 0.0, fade: 0.0, at: None },
-            Cmd::Set { key: 1, gain: 0.25, pitch: 1.0, pan: 0.0, fade: 0.0, at: None },
-        ]);
+        assert!(matches!(&c[..], [Cmd::Bus { name, gain, fade, .. }] if name == "master" && (gain - 0.8).abs() < 1e-6 && *fade == 0.0));
+        assert_eq!(a.buses().show_levels(), "master 0.8 music 0.5 sound 1");
+        // A sound's own gain is its volume: the bus holds the levels.
+        let c = a.music(&json!({"music": "theme", "volume": 0.5}));
+        assert!(matches!(&c[..], [Cmd::Start { music: true, looping: true, gain, bus, .. }] if *gain == 0.5 && bus == "music"));
+        let c = a.sound(&json!({"sound": "engine", "id": "car", "loop": true, "volume": 0.5}));
+        assert!(matches!(&c[..], [Cmd::Start { gain, bus, .. }] if *gain == 0.5 && bus == "sound"));
         // The same levels again change nothing; a bad one is noted once.
-        assert_eq!(a.volume(&json!({"volume": {"sound": 0.5}})), (vec![], false));
+        assert_eq!(a.volume(&json!({"volume": {"master": 0.8}})), (vec![], false));
         assert_eq!(a.volume(&json!({"volume": {"sfx": 1}})).0.len(), 1);
         assert_eq!(a.volume(&json!({"volume": {"sfx": 1}})).0.len(), 0);
+    }
+
+    #[test]
+    fn sounds_and_music_play_on_their_buses() {
+        let mut a = Mixer::new();
+        let c = a.configure_buses(&json!({"voice": {"parent": "sound"}, "score": {}}));
+        assert!(matches!(&c[..], [Cmd::Buses(b)] if b.len() == 5));
+        assert!(a.configure_buses(&json!({"voice": {"parent": "sound"}, "score": {}})).is_empty(), "same again: nothing");
+        let c = a.sound(&json!({"sound": "line", "bus": "voice"}));
+        assert!(matches!(&c[..], [Cmd::Play { bus, .. }] if bus == "voice"));
+        let c = a.sound(&json!({"sound": "hum", "bus": "nowhere"}));
+        assert!(matches!(&c[..], [Cmd::Note(n), Cmd::Play { bus, .. }] if n.contains("\"nowhere\"") && bus == "sound"), "{c:?}");
+        // A voice moved to another bus starts again there.
+        assert_eq!(keys(&a.sound(&json!({"sound": "hum", "id": "h", "loop": true}))), [("start", 1)]);
+        assert_eq!(keys(&a.sound(&json!({"sound": "hum", "id": "h", "loop": true}))), [("set", 1)]);
+        assert_eq!(keys(&a.sound(&json!({"sound": "hum", "id": "h", "loop": true, "bus": "voice"}))), [("stop", 1), ("start", 2)]);
+        let c = a.music(&json!({"music": "theme", "bus": "score"}));
+        assert!(matches!(&c[..], [Cmd::Start { music: true, bus, .. }] if bus == "score"));
+        // The bus effect steers a bus; a bus or sound effect is no volume effect.
+        let (c, log) = a.bus(&json!({"bus": "score", "volume": 0.5, "fade": 1}));
+        assert!(matches!(&c[..], [Cmd::Bus { name, gain, fade, .. }] if name == "score" && *gain == 0.5 && *fade == 1.0));
+        assert_eq!(log.as_deref(), Some("score volume=0.5 fade=1"));
+        assert!(!is_volume_effect(&json!({"bus": "score", "volume": 0.5})) && is_bus_effect(&json!({"bus": "score", "volume": 0.5})));
+        assert!(!is_bus_effect(&json!({"sound": "x", "bus": "score"})));
+        let (c, log) = a.bus(&json!({"bus": "ghost"}));
+        assert!(matches!(&c[..], [Cmd::Note(_)]) && log.is_none());
     }
 
     #[test]
@@ -1264,13 +1276,14 @@ mod tests {
 
     #[test]
     fn commands_as_json() {
-        let c = Cmd::Start { key: 7, id: "car".into(), name: "engine".into(), looping: true, music: false, gain: 0.5, pitch: 1.0, pan: 0.0, fade: 0.0, at: None };
+        let c = Cmd::Start { key: 7, id: "car".into(), name: "engine".into(), bus: "sound".into(), looping: true, music: false, gain: 0.5, pitch: 1.0, pan: 0.0, fade: 0.0, at: None };
         let j = c.to_json();
         assert_eq!(j["op"], "start");
         assert_eq!(j["files"], json!(["engine.wav", "engine.ogg", "engine.mp3"]));
         assert_eq!(j["loop"], true);
         assert_eq!(j["missing"], "sound \"engine\": no assets/engine.(wav|ogg|mp3)");
-        assert_eq!(Cmd::Play { name: "../x".into(), gain: 1.0, pitch: 1.0, pan: 0.0, at: None }.to_json()["files"], json!([]));
+        assert_eq!(j["bus"], "sound");
+        assert_eq!(Cmd::Play { name: "../x".into(), bus: "sound".into(), gain: 1.0, pitch: 1.0, pan: 0.0, at: None }.to_json()["files"], json!([]));
         assert_eq!(Cmd::Stop { key: 1, fade: 0.5, at: None }.to_json(), json!({"op": "stop", "key": 1, "fade": 0.5, "at": null}));
     }
     /// A sound with `pos` is quieter with distance from the listener and
@@ -1309,9 +1322,9 @@ mod tests {
             _ => panic!("one set, not {c:?}"),
         }
         assert!(a.listener(&json!({"listener": [-2, 0, 0], "target": [5, 0, 0]})).0.is_empty(), "the same listener: nothing");
-        // A volume change keeps where the voice is heard.
+        // A volume change is the bus's: the voice keeps where it is heard.
         let (c, _) = a.volume(&json!({"volume": {"sound": 0.5}}));
-        assert!(matches!(c[0], Cmd::Set { key: 1, gain, .. } if close(gain, 0.125)), "{c:?}");
+        assert!(matches!(&c[..], [Cmd::Bus { name, gain, .. }] if name == "sound" && close(*gain, 0.5)), "{c:?}");
         // Facing -x now, the fire (at +x) is behind: centred; one at +z is on the left.
         a.listener(&json!({"listener": [0, 0, 0], "target": [-1, 0, 0]}));
         let (_, p) = play(&a.sound(&json!({"sound": "hit", "pos": [0, 0, 3]})));

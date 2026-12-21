@@ -33,6 +33,7 @@ gilrs = { version = "0.11", optional = true }
 rodio = { version = "0.23", optional = true, default-features = false, features = ["playback", "wav", "vorbis", "mp3"] }
 keyring-core = { version = "1.1", optional = true }
 gay-core = { path = "../gay-core" }
+gay-dsp = { path = "../gay-dsp" }
 gay-formats = { path = "../gay-formats", features = ["media"] }
 gay-http = { path = "../gay-http", features = ["images", "ureq"] }
 gay-render = { path = "../gay-render" }

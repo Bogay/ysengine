@@ -1,10 +1,10 @@
-// The "sound", "sound-make", "sound-stop", "music", "volume" and "listener" effects in the browser.
+// The "sound", "sound-make", "sound-stop", "music", "volume", "bus" and "listener" effects in the browser.
 // The rules are the engine's own (crates/gay-formats/src/audio_rules.rs's Mixer, the one the
 // desktop plays from, as AudioRules in the engine's wasm module): which
 // voice an effect steers, what replaces what, fades, crossfades, levels,
 // what waits for audio. This file only carries out what they decide with
-// Web Audio: fetching and decoding assets/<name>.(wav|ogg|mp3), the nodes
-// and the ramps. It tells the rules when a voice ends, when a file is
+// Web Audio: fetching and decoding assets/<name>.(wav|ogg|mp3), the nodes,
+// the ramps and the buses (web/audio-bus.js). It tells the rules when a voice ends, when a file is
 // missing and when a sound loaded while audio could not play.
 //
 // Browsers only start audio after a user gesture, so the AudioContext is
@@ -17,6 +17,7 @@
 // in order.
 
 import { loadEngine } from './wasm.js';
+import { Buses } from './audio-bus.js';
 
 let ctx = null; // one AudioContext for every game on the page
 const MIN_RAMP = 0.01; // seconds: a live change this fast doesn't click
@@ -89,6 +90,7 @@ export class GameAudio {
     this.made = new Map();    // name -> {rate, channels, samples}: sound-make's sounds
     this.musicKey = null;     // the key the music track plays under
     this.nodes = new Map();   // key -> { want: {gain, pitch, pan}, src?, gain?, panner? }
+    this.buses = new Buses(() => ctx); // where sounds go: master, music, sound and the game's
   }
 
   /** Run fn(rules) and carry out the commands it returns, now or once the
@@ -125,9 +127,18 @@ export class GameAudio {
    *  `tick`: the nominal time (seconds) of the tick that made it, for a
    *  sound with `at` (undefined in a turn-based game). */
   effect(fx, quiet = false, muted = false, tick = undefined) {
-    if (!('sound' in fx || 'sound-make' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx || 'listener' in fx)) return;
+    if (!('sound' in fx || 'sound-make' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx || 'bus' in fx || 'listener' in fx)) return;
     const text = JSON.stringify(fx);
     this.with((r) => r.effect(text, quiet, muted, tick, ctx?.currentTime));
+  }
+
+  /** config()'s `buses:` (null when it has none): build them, or change
+   *  them after a hot reload. */
+  buses(spec) {
+    const text = JSON.stringify(spec ?? null);
+    if (text === this.busSpec) return;
+    this.busSpec = text;
+    this.with((r) => r.buses(text));
   }
 
   /** Call from a user gesture (key or mouse press). */
@@ -188,6 +199,8 @@ export class GameAudio {
       else if (c.op === 'start') this.start(c);
       else if (c.op === 'set') this.set(c);
       else if (c.op === 'stop') this.stop(c);
+      else if (c.op === 'buses') this.buses.define(c.buses);
+      else if (c.op === 'bus') this.buses.steer(c);
     }
   }
 
@@ -236,8 +249,10 @@ export class GameAudio {
     return p;
   }
 
-  /** The nodes for one sound: source, gain and (unless 0 for good) panner. */
-  connect(buf, { gain, pitch, pan }, loop, panner) {
+  /** The nodes for one sound: source, gain and (unless 0 for good) panner,
+   *  into its bus. While it plays it counts on that bus (for ducking), from
+   *  `when` on ctx's clock. */
+  connect(buf, { gain, pitch, pan }, loop, panner, bus, when) {
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.loop = loop;
@@ -251,7 +266,9 @@ export class GameAudio {
       p.pan.value = pan;
       node = node.connect(p);
     }
-    node.connect(ctx.destination);
+    node.connect(this.buses.input(bus));
+    const done = this.buses.playing(bus, when);
+    src.addEventListener?.('ended', done);
     return { src, gain: g, panner: p };
   }
 
@@ -261,7 +278,7 @@ export class GameAudio {
     if (!buf || !this.audible()) return;
     // `when` (a sound with `at`) is on ctx's clock; one in the past (the
     // file was still loading) starts at once.
-    this.connect(buf, c, false, c.pan !== 0).src.start(c.when ?? 0);
+    this.connect(buf, c, false, c.pan !== 0, c.bus, c.when).src.start(c.when ?? 0);
   }
 
   /** A voice or the music: the rules hear when it ends. */
@@ -278,9 +295,9 @@ export class GameAudio {
       return;
     }
     // Steered while loading: the latest wishes count.
-    const n = this.connect(buf, entry.want, c.loop, !c.music);
     // `when` (a voice with `at`) is on ctx's clock; once past, at once.
     const when = Math.max(c.when ?? 0, ctx.currentTime);
+    const n = this.connect(buf, entry.want, c.loop, !c.music, c.bus, when);
     entry.base = [when, entry.want.gain];
     entry.ramps = [];
     if (c.fade > 0) {

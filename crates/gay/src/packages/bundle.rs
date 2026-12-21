@@ -42,6 +42,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("engine.js", include_str!("../../../../web/engine.js")),
     ("host.js", include_str!("../../../../web/host.js")),
     ("audio.js", include_str!("../../../../web/audio.js")),
+    ("audio-bus.js", include_str!("../../../../web/audio-bus.js")),
     ("gpu.js", include_str!("../../../../web/gpu.js")),
     ("ys.js", include_str!("../../../../web/ys.js")),
     ("ysc.js", include_str!("../../../../web/ysc.js")),

@@ -141,6 +141,9 @@ pub struct Config {
     /// in place (crates/gay-http servers): `env.servers`. Their http(s) hosts are
     /// in `http` too.
     pub servers: serde_json::Map<String, Value>,
+    /// `buses:` as written (null when left out): the audio buses, which the
+    /// audio builds (crates/gay-formats/src/audio_buses.rs).
+    pub buses: Value,
     /// `vfx-quality: 0.5`: the share of cosmetic particles drawn (0..1),
     /// when `--vfx-quality` doesn't say. Only pixels depend on it.
     pub vfx_quality: Option<f64>,
@@ -217,6 +220,7 @@ impl Config {
             window_moves: f.window_moves.unwrap_or(false),
             http,
             servers,
+            buses: v.get("buses").cloned().unwrap_or(Value::Null),
             vfx_quality: f.vfx_quality.filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
             history: f.history.map(|n| n as usize),
             rollback: match f.netcode.as_deref() {

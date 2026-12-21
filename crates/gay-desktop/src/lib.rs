@@ -6,6 +6,8 @@
 //! drives them from its window and event loop.
 
 pub mod audio;
+#[cfg(feature = "audio")]
+pub mod audio_bus;
 pub mod clipboard;
 pub mod crash;
 pub mod desk;

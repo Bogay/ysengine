@@ -1,0 +1,119 @@
+// node web/audio-bus.e2e.mjs: the audio buses (web/audio-bus.js) in a real
+// browser's Web Audio, rendered offline (an OfflineAudioContext, so no sound
+// card is needed): a lowpass on a bus muffles a high tone, a delay echoes,
+// a level reaches a bus, and music ducks while something plays on the bus
+// that ducks it. web/audio-bus.test.mjs checks the same code on a fake Web
+// Audio; this one checks the real nodes do what it asks of them.
+//
+// Needs Playwright with Chromium.
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const web = fileURLToPath(new URL('.', import.meta.url));
+
+const server = createServer(async (req, res) => {
+  const path = new URL(req.url, 'http://x').pathname;
+  if (path === '/') {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<!doctype html><script type="module">import { Buses } from "./audio-bus.js"; window.Buses = Buses;</script>');
+    return;
+  }
+  try {
+    const body = await readFile(`${web}${path.slice(1)}`);
+    res.writeHead(200, { 'content-type': 'text/javascript' });
+    res.end(body);
+  } catch {
+    res.writeHead(404).end();
+  }
+}).listen(0);
+const port = server.address().port;
+
+const browser = await chromium.launch();
+let failed = 0;
+try {
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.waitForFunction(() => window.Buses);
+  const r = await page.evaluate(async () => {
+    const rate = 48000, secs = 3;
+    const ctx = new OfflineAudioContext(1, rate * secs, rate);
+    const b = new window.Buses(() => ctx);
+    const none = { highpass: null, lowpass: null, delay: null };
+    b.define([
+      { name: 'master', parent: null, gain: 1, effects: none, duck: null },
+      { name: 'music', parent: 'master', gain: 1, effects: none, duck: { by: 'voice', to: 0.25, attack: 0.05, release: 0.1 } },
+      { name: 'sound', parent: 'master', gain: 1, effects: none, duck: null },
+      { name: 'voice', parent: 'sound', gain: 1, effects: none, duck: null },
+    ]);
+    // Music: a 220 Hz tone all along; a silent "line" on voice from 1 s to 2 s.
+    const tone = (f, bus, from, to) => {
+      const o = ctx.createOscillator();
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.value = 0.5;
+      o.connect(g).connect(b.input(bus));
+      o.start(from);
+      o.stop(to);
+      return o;
+    };
+    tone(220, 'music', 0, secs);
+    const line = ctx.createConstantSource();
+    line.offset.value = 0;
+    line.connect(b.input('voice'));
+    const done = b.playing('voice', 1);
+    // The page hears 'ended' late in an offline render: stop counting at 2 s by hand.
+    ctx.suspend(2).then(() => { done(); ctx.resume(); });
+    line.start(1);
+    line.stop(2);
+    const buf = await ctx.startRendering();
+    const d = buf.getChannelData(0);
+    const rms = (a, z) => {
+      let s = 0;
+      for (let i = a * rate; i < z * rate; i++) s += d[i] * d[i];
+      return Math.sqrt(s / ((z - a) * rate));
+    };
+    // Filters and echo on a second context (the first is spent).
+    const c2 = new OfflineAudioContext(1, rate * 2, rate);
+    const b2 = new window.Buses(() => c2);
+    b2.define([{ name: 'world', parent: 'master', gain: 1, effects: { ...none, lowpass: { freq: 600, q: Math.SQRT1_2 } }, duck: null },
+               { name: 'cave', parent: 'master', gain: 0.5, effects: { ...none, delay: { time: 0.25, feedback: 0.5, mix: 0.5 } }, duck: null }]);
+    const hiss = c2.createOscillator();
+    hiss.frequency.value = 6000;
+    hiss.connect(b2.input('world'));
+    hiss.start(0);
+    hiss.stop(1);
+    const click = c2.createBuffer(1, 48, rate);
+    click.getChannelData(0).fill(1);
+    const cs = c2.createBufferSource();
+    cs.buffer = click;
+    cs.connect(b2.input('cave'));
+    cs.start(1.2);
+    const buf2 = await c2.startRendering();
+    const e = buf2.getChannelData(0);
+    let s = 0;
+    for (let i = 0.5 * rate; i < rate; i++) s += e[i] * e[i];
+    return {
+      full: rms(0.3, 0.9), ducked: rms(1.2, 1.9), back: rms(2.4, 2.9),
+      muffled: Math.sqrt(s / (0.5 * rate)),
+      dry: e[1.2 * rate + 10], echo: e[1.45 * rate + 10], again: e[1.7 * rate + 10],
+    };
+  });
+  const sine = 0.5 / Math.SQRT2;
+  const check = (what, ok) => { if (!ok) { failed++; console.log(`FAIL ${what}: ${JSON.stringify(r)}`); } };
+  check('music at full before the line', Math.abs(r.full - sine) < 0.01);
+  check('music ducked to a quarter while the line plays', Math.abs(r.ducked - sine * 0.25) < 0.01);
+  check('music back after the release', Math.abs(r.back - sine) < 0.01);
+  check('a 6 kHz tone through a 600 Hz lowpass is all but gone', r.muffled < 0.02 * Math.SQRT1_2);
+  check('the click dry, at the bus level', Math.abs(r.dry - 0.25) < 1e-3);
+  check('its echo a quarter second later', Math.abs(r.echo - 0.25) < 1e-3);
+  check('fed back once', Math.abs(r.again - 0.125) < 1e-3);
+  console.log(failed ? `${failed} failed` : 'audio buses in Chromium: all passed');
+} finally {
+  await browser.close();
+  server.close();
+}
+if (failed) process.exit(1);
