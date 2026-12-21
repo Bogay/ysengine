@@ -259,6 +259,7 @@ impl Gpu {
             assets: Mounts { own: Box::new(assets), hosted: HashMap::new() },
             fonts: HashMap::new(),
             shapers: HashMap::new(),
+            stacks: HashMap::new(),
             glyphs: GlyphAtlas::default(),
             fallback: None,
             font_fallbacks: fonts::Fallbacks::new(),

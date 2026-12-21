@@ -421,9 +421,13 @@ defn rich-impl-features(opts):
   vec: concat(["-liga" "-clig"] get(opts "features" []))
 
 # One unit per character of a span's text, each as wide as the font shapes
-# it (kerning included) in the span.
+# it (kerning included) in the span. A span with effects is drawn a character
+# at a time (rich-impl-run-step doesn't join it), so each of its characters
+# is shaped alone.
 defn rich-impl-text-units(base t f m size opts):
-  advs =: text-impl-char-advs(hash-map("font" f "features" rich-impl-features(opts)) m t)
+  fo =: hash-map("font" f "features" rich-impl-features(opts))
+  alone =: not(empty?(get(base "fx")))
+  advs =: if(alone mapv(\(first(text-impl-char-advs(fo m str(_1)))) seq(t)) text-impl-char-advs(fo m t))
   map-indexed: fn([i ch] assoc(base "c" str(ch) "w" if((str(ch) == "\n") 0 ((size * if(m 1 8)) * nth(advs i))))) seq(t)
 
 defn rich-impl-key-unit(base action opts f size em):

@@ -11,6 +11,12 @@ text-test-cjk =:: {"font": "test-cjk", "size": 10}
 text-test-fit =: "ab a ba ab b aab ba a"
 text-test-fit-opts =:: {"font": "test-font", "size": 9.3}
 
+# Lines of units [sep piece sep-index from to sep-char] for "ab cd ef" in one line,
+# fitted by a made-up measure.
+defn text-test-fit-units(real max-w):
+  us =: vector(vector(" " "ab" 0 0 2 " ") vector(" " "cd" 2 3 5 " ") vector(" " "ef" 5 6 8 " "))
+  =>: text-impl-wrap-fit(vector(us) real max-w)
+
 text-test-results =: check(
   expect("bitmap width, default size 2" text-width("abc") 48)
   expect("bitmap width, widest line" text-width("abc\nde" {"size" 1}) 24)
@@ -35,6 +41,10 @@ text-test-results =: check(
   expect("a cjk character after a word may break" text-wrap("aa一" 15 text-test-cjk) "aa\n一")
   expect("a line wrapped at its own width stays whole" text-wrap(text-test-fit text-width(text-test-fit text-test-fit-opts) text-test-fit-opts) text-test-fit)
   expect("halfwidth hangul breaks at spaces only" text-wrap("ﾡﾢﾣ ﾤ" 1 {"size" 1}) "ﾡﾢﾣ\nﾤ")
+  expect("a line too wide as drawn gives its last piece to the next" text-test-fit-units(\(count(_1) * 10) 70) ["ab cd" "ef"])
+  expect("a line that fits as drawn stays" text-test-fit-units(\(count(_1) * 10) 80) ["ab cd ef"])
+  expect("a single piece stays whatever its width" text-impl-wrap-fit(vector(vector(vector(" " "abcdef" 0 0 6 " "))) \(count(_1) * 10) 20) ["abcdef"])
+  expect("a moved piece can make the next line give one on" text-impl-wrap-fit(vector(vector(vector(" " "ab" 0 0 2 " ") vector(" " "cd" 2 3 5 " ")) vector(vector(" " "ef" 5 6 8 " "))) \(count(_1) * 10) 20) ["ab" "cd" "ef"])
   expect("hangul breaks at spaces only" text-wrap("한국어 문장" 1 {"size" 1}) "한국어\n문장")
   expect("a draw command works as opts" text-width("ab" {"text" "ab" "size" 1 "color" "red"}) 16)
   expect("bitmap line height" text-line-height({"size" 2}) 20)

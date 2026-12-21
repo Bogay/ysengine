@@ -31,7 +31,7 @@
   or reorder (Arabic, Devanagari, ...) lay out right, and right-to-left runs are ordered with
   the Unicode bidi rules. Not covered: OpenType features for a part of a line (a feature
   applies to the whole text), variable-font axes, vertical text, and `unicode-bidi`'s
-  paragraph direction can't be chosen (it follows the first strong character). A wrapped
-  line is measured in its paragraph, so a kern pair across the break (a letter and the space
-  after it) can make the line a little wider alone than it measured. Several games sharing
-  one thread (the editor's hosted games) share one set of fonts for measuring, by name.
+  paragraph direction can't be chosen (it follows the first strong character). In a text
+  field the caret and the click follow right-to-left text, but a selection that crosses
+  directions is one rectangle, and the field draws such a line whole from its start instead of
+  scrolling inside it.

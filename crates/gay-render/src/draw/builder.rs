@@ -130,7 +130,7 @@ impl<'a> Builder<'a> {
         let mut tris = Vec::new();
         for (i, b) in self.batches.iter().enumerate().skip(nb.saturating_sub(1)) {
             let from = if nb > 0 && i == nb - 1 { nv } else { 0 };
-            tris.extend(b.verts[from..].chunks_exact(3).map(|t| [t[0].pos, t[1].pos, t[2].pos]));
+            tris.extend(b.verts[from..].as_chunks::<3>().0.iter().map(|t| [t[0].pos, t[1].pos, t[2].pos]));
         }
         if let Some(Ok(pts)) = poly.filter(|p| p.is_list()).map(poly_points)
             && !cmd.get("fill").and_then(N::as_bool).unwrap_or(true)

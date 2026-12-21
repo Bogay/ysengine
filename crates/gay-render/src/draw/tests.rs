@@ -929,7 +929,7 @@ impl Textures for ShapingFont {
     fn font(&mut self, name: &str) -> Option<(f32, f32)> {
         (name == "f").then_some((0.75, 1.5))
     }
-    fn shape(&mut self, _font: &str, line: &str, features: &[harfrust::Feature]) -> Option<Shaped> {
+    fn shape(&mut self, _font: &str, line: &str, features: &[harfrust::Feature]) -> Option<Arc<Shaped>> {
         let kern = if features.is_empty() { 0.1 } else { 0.0 };
         let cs: Vec<char> = line.chars().collect();
         let mut x = 0.0;
@@ -941,7 +941,8 @@ impl Textures for ShapingFont {
             advances.push(a);
             x += a;
         }
-        Some(Shaped { glyphs, advances, width: x })
+        let n = cs.len();
+        Some(Arc::new(Shaped { glyphs, advances, width: x, lefts: vec![0.0; n], widths: vec![0.0; n], rtl: vec![false; n] }))
     }
     fn shaped_glyph(&mut self, _font: &str, _key: GlyphKey, _em_px: f32, _o: f32) -> Option<GlyphImage> {
         Some(GlyphImage { texture: 7, uv: [0.0; 4], offset: [0.0, -6.0], size: [4.0, 6.0] })
@@ -964,6 +965,11 @@ fn font_text_places_shaped_glyphs() {
     let mut b = Builder::new(&mut t);
     assert!(b.command(&json!({"text": "A", "font": "f", "features": ["not a feature!"]})).unwrap_err().contains("features"));
     assert!(b.command(&json!({"text": "A", "font": "f", "features": "kern"})).unwrap_err().contains("features"));
+    // The prelude's natives say the same of a non-name (crates/gay-core/src/text_fns.rs).
+    let e = b.command(&json!({"text": "A", "font": "f", "features": ["liga", 3]})).unwrap_err();
+    assert!(e.contains("text features: item 1 (3) is not a name"), "{e}");
+    assert_eq!(b.command(&json!({"text": "A", "font": "f", "features": ["liga", "-kern"]})), Ok(()));
+    assert_eq!(b.command(&json!({"text": "A", "font": "f", "features": null})), Ok(()));
 }
 
 #[test]

@@ -70,10 +70,10 @@ impl Textures for Gpu {
         Some(Glyph { advance, image })
     }
 
-    fn shape(&mut self, font: &str, line: &str, features: &[harfrust::Feature]) -> Option<shaping::Shaped> {
+    fn shape(&mut self, font: &str, line: &str, features: &[harfrust::Feature]) -> Option<Arc<shaping::Shaped>> {
         let stack = self.font_stack(font)?;
-        let shapers: Vec<&shaping::Font> = stack.iter().map(|s| &s.1).collect();
-        shaping::shape_line(&shapers, line, features).ok()
+        let faces: Vec<&shaping::Face> = stack.iter().map(|s| &*s.1).collect();
+        shaping::shape_cached(&faces, line, features).ok()
     }
 
     fn shaped_glyph(&mut self, font: &str, key: GlyphKey, em_px: f32, outline_px: f32) -> Option<GlyphImage> {
@@ -498,7 +498,7 @@ pub fn mip_chain(w: u32, h: u32, mut rgba: Vec<u8>) -> Vec<(u32, u32, Vec<u8>)> 
 /// neighbours (alpha stays 0), spreading a few pixels out.
 pub(super) fn bleed(w: u32, h: u32, rgba: &mut [u8]) {
     let (w, h) = (w as i64, h as i64);
-    let mut known: Vec<bool> = rgba.chunks_exact(4).map(|p| p[3] != 0).collect();
+    let mut known: Vec<bool> = rgba.as_chunks::<4>().0.iter().map(|p| p[3] != 0).collect();
     if known.iter().all(|&k| k) || !known.iter().any(|&k| k) {
         return;
     }
@@ -524,7 +524,7 @@ pub(super) fn bleed(w: u32, h: u32, rgba: &mut [u8]) {
                 }
                 if n > 0 {
                     for c in 0..3 {
-                        rgba[k * 4 + c] = ((sum[c] + n / 2) / n) as u8;
+                        rgba[k * 4 + c] = (sum[c] + n / 2).checked_div(n).unwrap_or(0) as u8;
                     }
                     known[k] = true;
                 }
@@ -545,7 +545,10 @@ impl Gpu {
     /// A font and its fallback fonts (the ones that loaded), as drawing and
     /// shaping read them. None while one is still loading, and for a font
     /// HarfRust can't shape: text is then drawn a character at a time.
-    fn font_stack(&mut self, name: &str) -> Option<Vec<(FontArc, shaping::Font)>> {
+    fn font_stack(&mut self, name: &str) -> Option<Arc<FontStack>> {
+        if let Some(s) = self.stacks.get(name) {
+            return Some(s.clone());
+        }
         let mut stack = Vec::new();
         let names = std::iter::once(name.to_string()).chain(self.font_fallbacks.get(name).cloned().unwrap_or_default());
         for (i, n) in names.enumerate() {
@@ -560,6 +563,8 @@ impl Gpu {
                 _ => {}
             }
         }
+        let stack = Arc::new(stack);
+        self.stacks.insert(name.to_string(), stack.clone());
         Some(stack)
     }
 

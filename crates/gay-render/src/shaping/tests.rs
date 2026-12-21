@@ -1,15 +1,15 @@
 use super::*;
 
-fn font(path: &str) -> Font {
+fn font(path: &str) -> Arc<Face> {
     let bytes = std::fs::read(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(path)).unwrap();
-    crate::load::load::<crate::load_media::ShapeFont>(bytes).unwrap().0
+    register(bytes).unwrap()
 }
 
-fn outfit() -> Font {
+fn outfit() -> Arc<Face> {
     font("examples/games/typeset/assets/outfit.ttf")
 }
 
-fn shaped(f: &Font, text: &str, features: &[&str]) -> Shaped {
+fn shaped(f: &Face, text: &str, features: &[&str]) -> Shaped {
     shape_line(&[f], text, &parse_features(features).unwrap()).unwrap()
 }
 
@@ -74,7 +74,7 @@ fn cells_for_cjk_the_font_lacks() {
 #[test]
 fn fallback_fonts_fill_in() {
     let (f, cjk) = (outfit(), font("tests/fonts/cjk-test.ttf"));
-    let s = shape_line(&[&f, &cjk], "a\u{4E00}\u{4E01}b", &[]).unwrap();
+    let s = shape_line(&[&*f, &*cjk], "a\u{4E00}\u{4E01}b", &[]).unwrap();
     // cjk-test: U+4E00 is 1 em wide, U+4E01 0.8 em.
     assert_eq!(&s.advances[1..3], &[1.0, 0.8]);
     assert!(matches!(s.glyphs[1].key, GlyphKey::Id { font: 1, .. }));
@@ -91,7 +91,7 @@ fn right_to_left_runs_reorder() {
     let chars: Vec<char> = "ab אבג cd".chars().collect();
     let (levels, paras) = bidi_levels("ab אבג cd", &chars);
     assert_eq!(levels, [0, 0, 0, 1, 1, 1, 0, 0, 0]);
-    assert_eq!(paras, [0..9]);
+    assert_eq!((paras.len(), paras[0].clone()), (1, 0..9));
     // Runs at levels [0, 1, 0] stay in place, [1, 2, 1] reverse as a whole
     // and the inner one turns back, [0, 1, 1, 0] reverses the middle.
     assert_eq!(visual_order(&[0, 1, 0]), [0, 1, 2]);
@@ -112,15 +112,60 @@ fn right_to_left_runs_reorder() {
     assert!((s.width - parts).abs() < 1e-9);
 }
 
-/// The registry gives the prelude the same numbers as the direct call.
+/// Registering is by content: the same bytes are the same face, other bytes
+/// another, and a stack of ids finds its faces.
 #[test]
-fn registry_stacks_fonts_by_name() {
-    let (f, cjk) = (outfit(), font("tests/fonts/cjk-test.ttf"));
-    set_fonts([("outfit".to_string(), f.clone()), ("cjk".to_string(), cjk)], &Fallbacks::from([("outfit".to_string(), vec!["cjk".into(), "nope".into()])]));
-    let got = with_stack("outfit", |s| advances(s, "a\u{4E00}\nAV", &[]).unwrap()).unwrap();
-    assert_eq!(got.len(), 5);
-    assert_eq!(got[1], 1.0);
-    assert_eq!(got[2], 0.0, "a line break has no width");
-    assert_eq!(&got[3..], &shaped(&f, "AV", &[]).advances[..]);
-    assert!(with_stack("nope", |_| ()).is_none());
+fn registering_is_by_content() {
+    let (a, again, b) = (outfit(), outfit(), font("tests/fonts/cjk-test.ttf"));
+    assert!(Arc::ptr_eq(&a, &again) && a.id() == again.id());
+    assert_ne!(a.id(), b.id());
+    assert_eq!(a.id().len(), 16);
+    let stack = stack_of(&[a.id(), b.id()]).unwrap();
+    assert_eq!(stack.len(), 2);
+    assert!(stack_of(&[a.id(), "0000000000000000".to_string()]).is_none());
+    assert!(register(vec![1, 2, 3]).is_err());
+    // The stack decides what is shaped: with the cjk face behind it, U+4E01 is its own.
+    let refs: Vec<&Face> = stack.iter().map(|f| &**f).collect();
+    assert_eq!(advances(&refs, "a\u{4E01}\nAV", &[]).unwrap().len(), 5);
+    assert_eq!(advances(&refs, "\u{4E01}", &[]).unwrap(), [0.8]);
+    assert_eq!(advances(&refs[..1], "\u{4E01}", &[]).unwrap(), [1.0]);
+}
+
+/// The cache gives the same line back, for the same stack and features only.
+#[test]
+fn lines_are_cached() {
+    let f = outfit();
+    let a = shape_cached(&[&*f], "AV To", &[]).unwrap();
+    assert!(Arc::ptr_eq(&a, &shape_cached(&[&*f], "AV To", &[]).unwrap()));
+    let off = shape_cached(&[&*f], "AV To", &parse_features(&["-kern"]).unwrap()).unwrap();
+    assert!(!Arc::ptr_eq(&a, &off) && off.width > a.width);
+    assert_eq!(a.width, shape_line(&[&*f], "AV To", &[]).unwrap().width);
+}
+
+/// Carets: left to right they are the running advances; a ligature's two
+/// characters split its box; marks sit at the cluster's edge.
+#[test]
+fn carets_follow_the_boxes() {
+    let f = outfit();
+    let s = shaped(&f, "Hello", &[]);
+    let c = s.carets();
+    assert_eq!(c.len(), 6);
+    let mut run = 0.0;
+    for (i, a) in s.advances.iter().enumerate() {
+        assert_eq!(c[i], run);
+        run += a;
+    }
+    assert_eq!(c[5], s.width);
+    let fi = shaped(&f, "fi", &[]).carets();
+    assert!(fi[1] > 0.0 && (fi[1] - fi[2] / 2.0).abs() < 1e-9, "{fi:?}");
+    assert_eq!(shaped(&f, "", &[]).carets(), [0.0]);
+    // A cell takes its box.
+    assert_eq!(shaped(&f, "\u{4E2D}\u{4E2D}", &[]).carets(), [0.0, 1.0, 2.0]);
+    // Characters of a right-to-left run have their carets at their right edge,
+    // and the run is laid out right to left: the first character is the rightmost.
+    let r = shaped(&f, "\u{5D0}\u{5D1}\u{5D2}", &[]);
+    assert!(r.rtl.iter().all(|&x| x));
+    let rc = r.carets();
+    assert!(rc[0] > rc[1] && rc[1] > rc[2] && rc[2] > rc[3], "{rc:?}");
+    assert_eq!((rc[0], rc[3]), (r.width, 0.0));
 }

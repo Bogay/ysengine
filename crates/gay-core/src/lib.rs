@@ -35,7 +35,7 @@ pub mod ysc_backend;
 use gay_formats::{audio_rules, config_keys, load, load_archive, pack_exports, package, plugin_manifest, save_slot, sources, version, yaml_out};
 use gay_http as http;
 use gay_physics as physics;
-use gay_render::{draw, fonts, gpu, node, shaping};
+use gay_render::{draw, fonts, gpu, node};
 #[cfg(test)]
 use gay_render::packed;
 #[cfg(test)]

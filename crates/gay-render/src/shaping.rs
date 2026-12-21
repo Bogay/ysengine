@@ -8,17 +8,84 @@
 //! text and features give the same numbers on the desktop, in the browser's
 //! module and in headless tests.
 
-use crate::fonts::{cell_advance, Fallbacks};
-use harfrust::{Buffer, BufferFlags, Direction, Script, ShapeOptions, ShaperFont};
-use std::cell::RefCell;
+use crate::fonts::cell_advance;
+use harfrust::{Buffer, BufferFlags, Direction, Script, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont};
 use std::collections::HashMap;
 use std::str::FromStr;
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 pub use harfrust::Feature;
 
-/// A font ready for shaping (loaded by `load_media::ShapeFont`). Cloning
-/// shares the file.
-pub type Font = harfrust::Font;
+/// A font ready for shaping, registered by its bytes (`register`): the id is
+/// a hash of the file, so the same bytes are one `Face` however many games,
+/// threads or names ask for them. It keeps the shape plans it has built
+/// (one per script, direction and feature list) for the next line.
+pub struct Face {
+    id: u64,
+    font: harfrust::Font,
+    plans: Mutex<Vec<Arc<ShapePlan>>>,
+}
+
+/// Most plans one face keeps before it starts over.
+const MAX_PLANS: usize = 64;
+
+impl Face {
+    /// The id the prelude's metrics carry as `"shaper"`: 16 hex digits.
+    pub fn id(&self) -> String {
+        format!("{:016x}", self.id)
+    }
+
+    fn plan(&self, direction: Direction, script: Option<Script>, features: &[Feature]) -> Arc<ShapePlan> {
+        let key = ShapePlanKey::new(&self.font, script, direction).features(features);
+        let mut plans = self.plans.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = plans.iter().find(|p| key.matches(p)) {
+            return p.clone();
+        }
+        if plans.len() >= MAX_PLANS {
+            plans.clear();
+        }
+        let plan = Arc::new(ShapePlan::new(&self.font, direction, script, None, features));
+        plans.push(plan.clone());
+        plan
+    }
+}
+
+/// FNV-1a over the file: a stable id, the same on every platform.
+fn hash_bytes(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) ^ bytes.len() as u64
+}
+
+type Faces = RwLock<HashMap<u64, Arc<Face>>>;
+
+fn faces() -> &'static Faces {
+    static FACES: OnceLock<Faces> = OnceLock::new();
+    FACES.get_or_init(Default::default)
+}
+
+/// Register a font file for shaping, or find it again: the same bytes give
+/// the same `Face` (and id) wherever they come from. Faces stay for the
+/// life of the process.
+pub fn register(bytes: Vec<u8>) -> Result<Arc<Face>, String> {
+    let id = hash_bytes(&bytes);
+    if let Some(f) = faces().read().unwrap_or_else(|e| e.into_inner()).get(&id) {
+        return Ok(f.clone());
+    }
+    let font = crate::load::load::<crate::load_media::ShapeFont>(bytes).map_err(|e| e.to_string())?.0;
+    let face = Arc::new(Face { id, font, plans: Mutex::new(Vec::new()) });
+    Ok(faces().write().unwrap_or_else(|e| e.into_inner()).entry(id).or_insert(face).clone())
+}
+
+/// The registered face with this id (`Face::id`).
+pub fn face(id: &str) -> Option<Arc<Face>> {
+    let n = u64::from_str_radix(id, 16).ok()?;
+    faces().read().unwrap_or_else(|e| e.into_inner()).get(&n).cloned()
+}
+
+/// The faces of a stack of ids (the font, then its fallbacks), or None when
+/// one is not registered.
+pub fn stack_of<S: AsRef<str>>(ids: &[S]) -> Option<Vec<Arc<Face>>> {
+    ids.iter().map(|i| face(i.as_ref())).collect()
+}
 
 /// What to draw for one shaped glyph.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -53,22 +120,59 @@ pub struct Shaped {
     pub advances: Vec<f64>,
     /// `advances` added in order, from 0.
     pub width: f64,
+    /// Each character's box on the line, left edge and width in ems, for
+    /// carets. A ligature's box is split evenly between its characters.
+    pub lefts: Vec<f64>,
+    pub widths: Vec<f64>,
+    /// Whether each character is in a right-to-left run.
+    pub rtl: Vec<bool>,
 }
 
-/// OpenType features from a draw command's or text-width's `features`: tags
-/// like "liga", "-kern" (off) and "ss01", or "salt=2". A range ("kern[3:5]")
-/// is not supported: features apply to the whole line.
-pub fn parse_features<S: AsRef<str>>(list: &[S]) -> Result<Vec<Feature>, String> {
-    list.iter()
-        .map(|s| {
-            let s = s.as_ref();
-            let f = Feature::from_str(s).map_err(|_| format!("bad OpenType feature {s:?} (like \"liga\", \"-kern\" or \"ss01\")"))?;
+impl Shaped {
+    /// The x of a caret before each character and after the last (one more
+    /// than there are characters), in ems: a character's leading edge (its
+    /// left edge, or its right edge in a right-to-left run), and the last
+    /// character's trailing edge. Left-to-right text is its running advances.
+    pub fn carets(&self) -> Vec<f64> {
+        let mut out: Vec<f64> = (0..self.lefts.len()).map(|i| if self.rtl[i] { self.lefts[i] + self.widths[i] } else { self.lefts[i] }).collect();
+        out.push(match self.lefts.len() {
+            0 => 0.0,
+            n if self.rtl[n - 1] => self.lefts[n - 1],
+            n => self.lefts[n - 1] + self.widths[n - 1],
+        });
+        out
+    }
+}
+
+/// What both readers of a `features` value (the draw command's, the
+/// prelude's natives) say when it isn't a list.
+pub const FEATURES_NOT_A_LIST: &str = "text features needs a list of names like [\"liga\" \"-kern\"]";
+
+/// OpenType features from the items of a `features` list, which a draw
+/// command and the prelude's natives read the same way: names like "liga",
+/// "-kern" (off), "ss01" or "salt=2". `name` gives an item's string (None if
+/// it is not one) and `show` how to print it in the message. A range
+/// ("kern[3:5]") is not supported: features apply to the whole line.
+pub fn parse_feature_items<T>(items: impl IntoIterator<Item = T>, name: impl Fn(&T) -> Option<String>, show: impl Fn(&T) -> String) -> Result<Vec<Feature>, String> {
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let Some(s) = name(&item) else {
+                return Err(format!("text features: item {i} ({}) is not a name like \"liga\" or \"-kern\"", show(&item)));
+            };
+            let f = Feature::from_str(&s).map_err(|_| format!("text features: bad OpenType feature {s:?} (like \"liga\", \"-kern\" or \"ss01\")"))?;
             if f.start != Feature::GLOBAL_START || f.end != Feature::GLOBAL_END {
-                return Err(format!("OpenType feature {s:?}: ranges are not supported, a feature applies to the whole text"));
+                return Err(format!("text features: {s:?}: ranges are not supported, a feature applies to the whole text"));
             }
             Ok(f)
         })
         .collect()
+}
+
+/// [`parse_feature_items`] for a list of strings.
+pub fn parse_features<S: AsRef<str>>(list: &[S]) -> Result<Vec<Feature>, String> {
+    parse_feature_items(list, |s| Some(s.as_ref().to_string()), |s| s.as_ref().to_string())
 }
 
 /// Whether the font has a glyph for `c`.
@@ -202,15 +306,15 @@ struct Run {
 /// script and direction, the runs ordered visually, each shaped by HarfRust.
 /// An error means HarfRust could not shape a run; callers then measure and
 /// draw the line a character at a time.
-pub fn shape_line(stack: &[&Font], line: &str, features: &[Feature]) -> Result<Shaped, String> {
+pub fn shape_line(stack: &[&Face], line: &str, features: &[Feature]) -> Result<Shaped, String> {
     let chars: Vec<char> = line.chars().collect();
     let n = chars.len();
-    let maps: Vec<_> = stack.iter().map(|f| f.charmap()).collect();
+    let maps: Vec<_> = stack.iter().map(|f| f.font.charmap()).collect();
     let raw = raw_scripts(&chars);
     let fonts = pick(&maps, &chars, &raw);
     let scripts = resolve_scripts(&raw);
     let (levels, paras) = bidi_levels(line, &chars);
-    let mut out = Shaped { glyphs: Vec::with_capacity(n), advances: vec![0.0; n], width: 0.0 };
+    let mut out = Shaped { glyphs: Vec::with_capacity(n), advances: vec![0.0; n], width: 0.0, lefts: vec![0.0; n], widths: vec![0.0; n], rtl: vec![false; n] };
     let mut shapers: Vec<Option<ShaperFont>> = stack.iter().map(|_| None).collect();
     let mut buf = Buffer::new();
     let mut pen = 0.0f64;
@@ -229,6 +333,7 @@ pub fn shape_line(stack: &[&Font], line: &str, features: &[Feature]) -> Result<S
         for ri in order {
             let r = &runs[ri];
             let rtl = r.level % 2 == 1;
+            out.rtl[r.range.clone()].fill(rtl);
             if r.font == CELL {
                 let cells = &chars[r.range.clone()];
                 let at = |k: usize| if rtl { cells.len() - 1 - k } else { k };
@@ -236,14 +341,14 @@ pub fn shape_line(stack: &[&Font], line: &str, features: &[Feature]) -> Result<S
                     let (c, i) = (cells[at(k)], r.range.start + at(k));
                     let a = f64::from(cell_advance(c).unwrap_or(0.0));
                     out.glyphs.push(Glyph { key: GlyphKey::Char(c), x: pen, y: 0.0 });
-                    out.advances[i] = a;
+                    (out.advances[i], out.lefts[i], out.widths[i]) = (a, pen, a);
                     pen += a;
                 }
                 continue;
             }
-            let font = stack[r.font as usize];
-            let sf = shapers[r.font as usize].get_or_insert_with(|| ShaperFont::new(font));
-            let upem = f64::from(font.units_per_em().max(1));
+            let face = stack[r.font as usize];
+            let sf = shapers[r.font as usize].get_or_insert_with(|| ShaperFont::new(&face.font));
+            let upem = f64::from(face.font.units_per_em().max(1));
             buf.clear();
             for (k, &c) in chars[r.range.clone()].iter().enumerate() {
                 buf.push(c as u32, k as u32);
@@ -259,11 +364,18 @@ pub fn shape_line(stack: &[&Font], line: &str, features: &[Feature]) -> Result<S
                 flags |= BufferFlags::END_OF_TEXT;
             }
             buf.set_flags(flags);
-            harfrust::shape(sf, &mut buf, ShapeOptions::new().features(features)).map_err(|e| e.to_string())?;
-            let mut units = vec![0i64; r.range.len()];
+            let plan = face.plan(buf.direction(), buf.script(), features);
+            harfrust::shape(sf, &mut buf, ShapeOptions::new().plan(Some(&plan)).features(features)).map_err(|e| e.to_string())?;
+            let len = r.range.len();
+            let run_start = pen;
+            let (mut units, mut left, mut count) = (vec![0i64; len], vec![f64::NAN; len], vec![0u8; len]);
             for (info, pos) in buf.glyph_infos().iter().zip(buf.glyph_positions()) {
-                let cluster = (info.cluster as usize).min(units.len().saturating_sub(1));
+                let cluster = (info.cluster as usize).min(len - 1);
                 units[cluster] += i64::from(pos.x_advance);
+                count[cluster] = count[cluster].saturating_add(1);
+                if left[cluster].is_nan() || pen < left[cluster] {
+                    left[cluster] = pen;
+                }
                 let id = u16::try_from(info.glyph_id).unwrap_or(0);
                 out.glyphs.push(Glyph {
                     key: GlyphKey::Id { font: r.font, id },
@@ -272,8 +384,33 @@ pub fn shape_line(stack: &[&Font], line: &str, features: &[Feature]) -> Result<S
                 });
                 pen += f64::from(pos.x_advance) / upem;
             }
-            for (k, u) in units.into_iter().enumerate() {
-                out.advances[r.range.start + k] = u as f64 / upem;
+            for (k, u) in units.iter().enumerate() {
+                out.advances[r.range.start + k] = *u as f64 / upem;
+            }
+            // Each character's box: a cluster's characters share its box when
+            // it is one glyph for several (a ligature), else the first has it
+            // all and the marks after it sit at its far edge.
+            let starts: Vec<usize> = (0..len).filter(|&k| !left[k].is_nan()).collect();
+            for k in 0..starts.first().copied().unwrap_or(len) {
+                out.lefts[r.range.start + k] = run_start;
+            }
+            for (si, &s) in starts.iter().enumerate() {
+                let t = starts.get(si + 1).copied().unwrap_or(len);
+                let w = units[s] as f64 / upem;
+                let m = (t - s) as f64;
+                let split = t - s > 1 && count[s] == 1 && !(s + 1..t).any(|k| raw[r.range.start + k] == Script::INHERITED);
+                for k in s..t {
+                    let (l, cw) = match (split, k == s, rtl) {
+                        (true, _, _) => {
+                            let at = if rtl { t - 1 - k } else { k - s };
+                            (left[s] + w / m * at as f64, w / m)
+                        }
+                        (false, true, _) => (left[s], w),
+                        (false, false, true) => (left[s], 0.0),
+                        (false, false, false) => (left[s] + w, 0.0),
+                    };
+                    (out.lefts[r.range.start + k], out.widths[r.range.start + k]) = (l, cw);
+                }
             }
         }
     }
@@ -281,59 +418,43 @@ pub fn shape_line(stack: &[&Font], line: &str, features: &[Feature]) -> Result<S
     Ok(out)
 }
 
+/// Most lines the shaping cache keeps before it starts over.
+const MAX_LINES: usize = 1024;
+
+/// What a cached line is found by: the stack's face ids, the text, the features.
+type LineKey = (Vec<u64>, String, Vec<(u32, u32)>);
+
+/// [`shape_line`] through a cache: the same line again (text-width of a
+/// label every frame, a text command that doesn't change) is a lookup. The
+/// cache is shared by the renderer and the prelude's natives, and holds at
+/// most `MAX_LINES` lines.
+pub fn shape_cached(stack: &[&Face], line: &str, features: &[Feature]) -> Result<Arc<Shaped>, String> {
+    static LINES: OnceLock<Mutex<HashMap<LineKey, Arc<Shaped>>>> = OnceLock::new();
+    let cache = LINES.get_or_init(Default::default);
+    let key: LineKey = (stack.iter().map(|f| f.id).collect(), line.to_string(), features.iter().map(|f| (u32::from_be_bytes(f.tag.to_be_bytes()), f.value)).collect());
+    if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return Ok(hit.clone());
+    }
+    let shaped = Arc::new(shape_line(stack, line, features)?);
+    let mut lines = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if lines.len() >= MAX_LINES {
+        lines.clear();
+    }
+    lines.insert(key, shaped.clone());
+    Ok(shaped)
+}
+
 /// The advance in ems of every character of `text`, a line break counting 0:
-/// each line shaped by [`shape_line`]. This is what the prelude measures with.
-pub fn advances(stack: &[&Font], text: &str, features: &[Feature]) -> Result<Vec<f64>, String> {
+/// each line shaped by [`shape_cached`]. This is what the prelude measures with.
+pub fn advances(stack: &[&Face], text: &str, features: &[Feature]) -> Result<Vec<f64>, String> {
     let mut out = Vec::with_capacity(text.len());
     for (i, line) in text.split('\n').enumerate() {
         if i > 0 {
             out.push(0.0);
         }
-        out.extend(shape_line(stack, line, features)?.advances);
+        out.extend(shape_cached(stack, line, features)?.advances.iter());
     }
     Ok(out)
-}
-
-/// The fonts shaping knows by name, for the prelude's natives (a plain
-/// `fn` can't hold them): set where the game's fonts are loaded
-/// (`set_fonts`), read by `shape_named`. One game runs per thread (ysc's
-/// runtime is bound to its thread, too), so this is per thread.
-#[derive(Default)]
-struct Registry {
-    fonts: HashMap<String, Font>,
-    fallbacks: Fallbacks,
-}
-
-thread_local! {
-    static REGISTRY: RefCell<Registry> = RefCell::new(Registry::default());
-}
-
-/// Replace the fonts the prelude shapes with, and their fallback lists
-/// (config `fonts`; names with no font here are skipped when shaping).
-pub fn set_fonts(fonts: impl IntoIterator<Item = (String, Font)>, fallbacks: &Fallbacks) {
-    REGISTRY.with(|r| *r.borrow_mut() = Registry { fonts: fonts.into_iter().collect(), fallbacks: fallbacks.clone() });
-}
-
-/// Add (or replace) one font, for the browser, which loads them one by one.
-pub fn add_font(name: &str, font: Font) {
-    REGISTRY.with(|r| r.borrow_mut().fonts.insert(name.to_string(), font));
-}
-
-/// Replace the fallback lists (see [`set_fonts`]).
-pub fn set_fallbacks(fallbacks: &Fallbacks) {
-    REGISTRY.with(|r| r.borrow_mut().fallbacks = fallbacks.clone());
-}
-
-/// `f` with the stack of font `name` (it, then its fallback fonts), or None
-/// when there is no such font to shape with.
-pub fn with_stack<T>(name: &str, f: impl FnOnce(&[&Font]) -> T) -> Option<T> {
-    REGISTRY.with(|r| {
-        let r = r.borrow();
-        let main = r.fonts.get(name)?;
-        let mut stack = vec![main];
-        stack.extend(r.fallbacks.get(name).into_iter().flatten().filter_map(|n| r.fonts.get(n)));
-        Some(f(&stack))
-    })
 }
 
 #[cfg(test)]

@@ -55,9 +55,8 @@ pub(super) type PlacedChar = (GlyphKey, f32, f32, Option<GlyphImage>);
 /// for shaping a TTF font's text.
 pub(super) fn text_features<'v, N: Node<'v>>(cmd: N) -> Result<Vec<harfrust::Feature>, String> {
     let Some(v) = cmd.get("features").filter(|v| !v.is_null()) else { return Ok(Vec::new()) };
-    let names: Option<Vec<String>> = v.items().and_then(|it| it.map(|f| f.as_str().map(str::to_string)).collect());
-    let names = names.ok_or("text features needs a list of names like [\"liga\" \"-kern\"]")?;
-    crate::shaping::parse_features(&names).map_err(|e| format!("text features: {e}"))
+    let items = v.items().ok_or(crate::shaping::FEATURES_NOT_A_LIST)?;
+    crate::shaping::parse_feature_items(items, |f| f.as_str().map(str::to_string), |f| f.to_json().to_string())
 }
 
 pub(super) fn text_fx<'v, N: Node<'v>>(cmd: N) -> Result<TextFx, String> {

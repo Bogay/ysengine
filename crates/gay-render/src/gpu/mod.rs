@@ -234,7 +234,9 @@ pub struct Gpu {
     fonts: HashMap<String, Option<FontArc>>,
     /// The same fonts for shaping (`None`: HarfRust can't read it, so its
     /// text is drawn and measured a character at a time).
-    shapers: HashMap<String, Option<shaping::Font>>,
+    shapers: HashMap<String, Option<Arc<shaping::Face>>>,
+    /// Each font's stack (it and its fallbacks) once all of them have loaded.
+    stacks: HashMap<String, Arc<FontStack>>,
     glyphs: GlyphAtlas,
     /// Draws the CJK characters a font lacks (`set_font_fallback`).
     fallback: Option<FontFallback>,
@@ -732,6 +734,9 @@ fn invert4(m: &crate::mesh::Mat4) -> Option<crate::mesh::Mat4> {
 /// Texture 2 holds TTF glyphs, packed in shelves as they are first drawn.
 const GLYPH_TEXTURE: u32 = 2;
 const GLYPH_ATLAS: u32 = 1024;
+
+/// A font and its fallback fonts that loaded: each as ab_glyph draws it and as HarfRust shapes it.
+type FontStack = Vec<(FontArc, Arc<shaping::Face>)>;
 
 #[derive(Default)]
 struct GlyphAtlas {

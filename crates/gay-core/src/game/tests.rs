@@ -92,7 +92,7 @@ fn font_metrics_reach_text_width() {
     // Shaped as the renderer draws it: kerned, so a little narrower than
     // the characters' own advances added up (the "Ty" pair).
     let shaper = crate::fonts::load_shaper_with(&dir.join("assets/outfit.ttf"), |p| std::fs::read(p)).unwrap();
-    let want = crate::shaping::shape_line(&[&shaper], "Typeset", &[]).unwrap().width * 40.0;
+    let want = gay_render::shaping::shape_line(&[&*shaper], "Typeset", &[]).unwrap().width * 40.0;
     assert!((got.as_f64().unwrap() - want).abs() < 1e-9, "{got} vs {want}");
     assert!(want < plain as f64 - 0.5, "kerning narrows Typeset: {want} vs {plain}");
     // Reset what this test defined, for tests that run after it.
@@ -109,7 +109,7 @@ fn shaped_text_measures_and_wraps() {
     assert!(game.error.is_none(), "{:?}", game.error);
     let num = |src: &str| game.ys.eval(&format!("!ys-0\n=>: {src}\n")).unwrap().as_f64().unwrap();
     let shaper = crate::fonts::load_shaper_with(&dir.join("assets/outfit.ttf"), |p| std::fs::read(p)).unwrap();
-    let em = |t: &str, f: &[&str]| crate::shaping::shape_line(&[&shaper], t, &crate::shaping::parse_features(f).unwrap()).unwrap().width;
+    let em = |t: &str, f: &[&str]| gay_render::shaping::shape_line(&[&*shaper], t, &gay_render::shaping::parse_features(f).unwrap()).unwrap().width;
     let w = |t: &str, f: &str| num(&format!("text-width(\"{t}\" {{\"font\" \"outfit\" \"size\" 20 \"features\" [{f}]}})"));
     // The same numbers as shaping directly, kerning and ligatures on or off.
     assert_eq!(w("AV To", ""), em("AV To", &[]) * 20.0);
@@ -134,6 +134,128 @@ fn shaped_text_measures_and_wraps() {
     assert_eq!(whole.as_str().unwrap(), story);
     // The drawn line is as wide as measured: text-width is shape_line's width.
     assert_eq!(num(&format!("text-width(\"{story}\" {opts})")), own);
+    game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+}
+
+/// A game folder with one font, named `name`, copied from `font` (under the repo root).
+fn font_game(tag: &str, name: &str, font: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("gay-shaping-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    std::fs::copy(root.join(font), dir.join(format!("assets/{name}.ttf"))).unwrap();
+    std::fs::write(dir.join("main.ys"), "!ys-0\ndefn config(): hash-map(\"fonts\" [\"f\"])\ndefn init(env): 0\ndefn update(s in): s\ndefn view(s): vector()\n").unwrap();
+    dir
+}
+
+/// Two games on one thread (the editor and a game it hosts) with the same
+/// font name for different files each measure with their own: the fonts
+/// travel in the metrics, not in a global per name.
+#[test]
+fn games_with_the_same_font_name_measure_their_own() {
+    let a = font_game("a", "f", "examples/games/typeset/assets/outfit.ttf");
+    let b = font_game("b", "f", "editor/assets/mono.ttf");
+    let (ga, gb) = (Game::open(&a, 1, Saves::default()).unwrap(), Game::open(&b, 1, Saves::default()).unwrap());
+    assert!(ga.error.is_none() && gb.error.is_none(), "{:?} {:?}", ga.error, gb.error);
+    let w = |g: &Game| g.ys.eval("!ys-0\n=>: text-width(\"Typeset AV\" {\"font\" \"f\" \"size\" 20})\n").unwrap().as_f64().unwrap();
+    let (wa, wb) = (w(&ga), w(&gb));
+    // mono: ten characters, 0.6 em each; outfit is proportional and kerned.
+    assert!((wb - 10.0 * 0.6 * 20.0).abs() < 1e-9, "{wb}");
+    assert!((wa - wb).abs() > 1.0);
+    // Opening the second changed nothing for the first, nor the first for the second.
+    assert_eq!(w(&ga), wa);
+    assert_eq!(w(&gb), wb);
+    // The same font again is the same id, and wraps the same.
+    let id = |g: &Game| g.ys.eval("!ys-0\n=>: get(get(engine-fonts \"f\") \"shaper\")\n").unwrap();
+    let gc = Game::open(&font_game("c", "f", "examples/games/typeset/assets/outfit.ttf"), 1, Saves::default()).unwrap();
+    assert_eq!(id(&ga), id(&gc));
+    assert_ne!(id(&ga), id(&gb));
+    for g in [&ga, &gb, &gc] {
+        g.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+    }
+}
+
+/// The text fields' columns: left to right they are the running advances (as
+/// before shaping), right-to-left text runs right to left, and a click lands
+/// on the nearest column, in a ligature too.
+#[test]
+fn field_columns_follow_the_shaping() {
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/typeset");
+    let game = Game::open(&dir, 1, Saves::default()).unwrap();
+    assert!(game.error.is_none(), "{:?}", game.error);
+    let ev = |src: &str| game.ys.eval(&format!("!ys-0\n=>: {src}\n")).unwrap();
+    let to = "{\"font\" \"outfit\" \"size\" 20 \"features\" [\"-liga\" \"-clig\"]}";
+    // Left to right: each column is the sum of the advances before it.
+    let xs = ev(&format!("ui-impl-fields-xs(\"Hello AV\" {to})"));
+    let lxs = ev(&format!("ui-impl-fields-lxs(\"Hello AV\" {to})"));
+    let nums = |v: &serde_json::Value| v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect::<Vec<_>>();
+    assert_eq!(nums(&xs), nums(&lxs));
+    assert_eq!(xs.as_array().unwrap().len(), 9);
+    let total = ev(&format!("text-width(\"Hello AV\" {to})")).as_f64().unwrap();
+    assert!((xs[8].as_f64().unwrap() - total).abs() < 1e-9);
+    // Right to left: the first character is the rightmost, the columns descend.
+    let rtl = ev(&format!("ui-impl-fields-xs(\"\u{5D0}\u{5D1}\u{5D2}\" {to})"));
+    let r: Vec<f64> = rtl.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    assert!(r[0] > r[1] && r[1] > r[2] && r[2] > r[3] && r[3] == 0.0, "{r:?}");
+    // A click picks the nearest column: near the right edge is before the first character.
+    let at = |x: f64| ev(&format!("ui-impl-fields-col-at(\"\u{5D0}\u{5D1}\u{5D2}\" {to} {x})")).as_i64().unwrap();
+    assert_eq!((at(r[0] + 1.0), at(r[1] + 0.1), at(r[3] - 1.0)), (0, 1, 3));
+    // Left to right clicks as before: past the middle of a character is after it.
+    let a = lxs[1].as_f64().unwrap();
+    let c = |x: f64| ev(&format!("ui-impl-fields-col-at(\"Hello AV\" {to} {x})")).as_i64().unwrap();
+    assert_eq!((c(-5.0), c(a / 2.0 - 0.01), c(a / 2.0 + 0.01), c(1e6)), (0, 0, 1, 8));
+    // Fields turn ligatures off, so "fi" has a column between its letters; with
+    // ligatures on (features []) the ligature's box is split and a click can still land there.
+    let lig = "{\"font\" \"outfit\" \"size\" 20 \"features\" []}";
+    let f = ev(&format!("ui-impl-fields-xs(\"fi\" {lig})"));
+    let (m, e) = (f[1].as_f64().unwrap(), f[2].as_f64().unwrap());
+    assert!(m > 0.0 && (m - e / 2.0).abs() < 1e-9, "{f}");
+    assert_eq!(ev(&format!("ui-impl-fields-col-at(\"fi\" {lig} {})", m + 0.5)).as_i64(), Some(1));
+    // The field's own options switch the ligatures off, on the measuring and the drawing.
+    assert_eq!(ev("ui-impl-fields-opts({\"size\" 20}).features"), serde_json::json!(["-liga", "-clig", "-calt", "-dlig"]));
+    assert_eq!(ev("ui-impl-fields-opts({\"features\" [\"liga\"]}).features"), serde_json::json!(["liga"]));
+    assert_eq!(ev("get(ui-impl-text-opts(ui-new({}) ui-impl-fields-opts({\"size\" 20})) \"features\")"), serde_json::json!(["-liga", "-clig", "-calt", "-dlig"]));
+    game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+}
+
+/// Rich text: a span with an effect is drawn a character at a time, so each
+/// of its characters is as wide as that character alone; plain text keeps
+/// its kerning.
+#[test]
+fn rich_effects_measure_characters_alone() {
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/typeset");
+    let game = Game::open(&dir, 1, Saves::default()).unwrap();
+    assert!(game.error.is_none(), "{:?}", game.error);
+    let ev = |src: &str| game.ys.eval(&format!("!ys-0\n=>: {src}\n")).unwrap();
+    let o = "{\"font\" \"outfit\" \"size\" 20}";
+    let ws = |markup: &str| ev(&format!("mapv(\\(get(_1 \"w\")) first(get(rich-layout(\"{markup}\" {o}) \"lines\")).units)"));
+    let alone = |c: &str| ev(&format!("text-width(\"{c}\" {{\"font\" \"outfit\" \"size\" 20 \"features\" [\"-liga\" \"-clig\"]}})")).as_f64().unwrap();
+    let fx = ws("[wave]AV[/wave]");
+    assert_eq!(fx.as_array().unwrap().len(), 2);
+    assert_eq!((fx[0].as_f64().unwrap(), fx[1].as_f64().unwrap()), (alone("A"), alone("V")));
+    // Without the effect "AV" is one run, kerned: its width is the pair's.
+    let plain = ws("AV");
+    let sum: f64 = plain.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).sum();
+    assert!(sum < alone("A") + alone("V") - 0.5, "{sum}");
+    game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
+}
+
+/// A separator that isn't a space (tab) is drawn as a space and counts as one.
+#[test]
+fn wrap_counts_a_space_for_its_separator() {
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/typeset");
+    let game = Game::open(&dir, 1, Saves::default()).unwrap();
+    assert!(game.error.is_none(), "{:?}", game.error);
+    let ev = |src: &str| game.ys.eval(&format!("!ys-0\n=>: {src}\n")).unwrap();
+    let o = "{\"font\" \"outfit\" \"size\" 20}";
+    let w = ev(&format!("text-width(\"aa bb\" {o})")).as_f64().unwrap();
+    // Tab, carriage return and form feed between the words: it still fits where "aa bb" does.
+    for sep in ["\\t", "\\r", "\\f"] {
+        let got = ev(&format!("text-wrap(str(\"aa\" \"{sep}\" \"bb\") {w} {o})"));
+        assert_eq!(got.as_str(), Some("aa bb"), "{sep:?}");
+        let narrow = ev(&format!("text-wrap(str(\"aa\" \"{sep}\" \"bb\") {} {o})", w - 0.01));
+        assert_eq!(narrow.as_str(), Some("aa\nbb"), "{sep:?}");
+    }
     game.ys.eval("!ys-0\nengine-fonts =:: {}\n=>: nil\n").unwrap();
 }
 

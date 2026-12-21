@@ -21,10 +21,10 @@ pub fn load_with(path: &Path, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) 
     crate::load::load::<crate::load_media::Font>(bytes).map(|f| f.0).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The font at `path` for shaping (`shaping::shape_line`), read by `read`.
-pub fn load_shaper_with(path: &Path, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) -> Result<crate::shaping::Font, String> {
+/// The font at `path` registered for shaping (`shaping::register`), read by `read`.
+pub fn load_shaper_with(path: &Path, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) -> Result<std::sync::Arc<crate::shaping::Face>, String> {
     let bytes = read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    crate::load::load::<crate::load_media::ShapeFont>(bytes).map(|f| f.0).map_err(|e| format!("{}: {e}", path.display()))
+    crate::shaping::register(bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Every font in `assets/` by name (file stem), sorted.
@@ -154,7 +154,8 @@ pub fn vmetrics(font: &FontArc) -> (f32, f32) {
 }
 
 /// What the prelude's `text-width` needs, per 1px em:
-/// `{"ascent" "descent" "line" "missing" "adv" {"a" 0.55 ...}}`, and for
+/// `{"ascent" "descent" "line" "missing" "adv" {"a" 0.55 ...}}` (`metrics_of`
+/// adds `"shaper"`, the id of the font for shaping), and for
 /// fonts with more than `MAX_METRIC_CHARS` characters also
 /// `"runs" [[first last advance] ...]`: code points first..last (inclusive,
 /// sorted, not overlapping `adv`) all measure `advance`, with `"blocks"` to
@@ -213,7 +214,13 @@ pub fn metrics_of(fonts: Vec<(String, PathBuf)>, read: impl Fn(&Path) -> std::io
     for (name, path) in fonts {
         match load_with(&path, &read) {
             Ok(f) => {
-                out.insert(name, metrics(&f));
+                let mut m = metrics(&f);
+                // The id of the same file registered for shaping: the prelude
+                // passes it to text-impl-advs (a font HarfRust can't read has none).
+                if let Ok(face) = load_shaper_with(&path, &read) {
+                    m["shaper"] = json!(face.id());
+                }
+                out.insert(name, m);
             }
             Err(e) => problems.push(format!("font {e}")),
         }

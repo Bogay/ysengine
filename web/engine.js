@@ -3267,15 +3267,15 @@ export class Game {
         // numbers the desktop hands the prelude, and the file for shaping (shaping.rs). The
         // renderer loads the font itself when text uses it.
         const engine = await loadEngine();
-        this.fonts.set(name, JSON.parse(engine.fontMetrics(new Uint8Array(bytes))));
-        engine.registerShaper(name, new Uint8Array(bytes));
+        const m = JSON.parse(engine.fontMetrics(new Uint8Array(bytes)));
+        try { m.shaper = engine.registerShaper(new Uint8Array(bytes)); } catch { /* measured by its table */ }
+        this.fonts.set(name, m);
       } catch (e) {
         this.log(`font ${name}: ${e.message ?? e}`);
       }
     }
     // Each font's fallback fonts, for the renderer and text-width (crates/gay-render/src/fonts.rs add_fallbacks).
     this.renderer?.setFontFallbacks?.(JSON.stringify(fallbacks));
-    (await loadEngine()).setShapingFallbacks(JSON.stringify(fallbacks));
     if (!this.fonts.size) return;
     const withFallbacks = [...this.fonts].map(([name, m]) => {
       const { fallback: _, ...own } = m;

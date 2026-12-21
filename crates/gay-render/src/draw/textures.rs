@@ -23,7 +23,7 @@ pub trait Textures {
     /// A line of text in a TTF font shaped (kerning, ligatures, scripts that
     /// join, right-to-left runs), or None when the renderer can't shape
     /// this font (then text is drawn a character at a time, with `glyph`).
-    fn shape(&mut self, _font: &str, _line: &str, _features: &[harfrust::Feature]) -> Option<Shaped> {
+    fn shape(&mut self, _font: &str, _line: &str, _features: &[harfrust::Feature]) -> Option<Arc<Shaped>> {
         None
     }
     /// The image of a glyph `shape` placed, as for `glyph`: None for blank

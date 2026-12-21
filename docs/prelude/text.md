@@ -47,7 +47,9 @@ browser too. `text-wrap` shapes each line of the text once and breaks it by
 adding up the characters' advances there (a ligature's width is on its first
 character), so a line wrapped at its own `text-width` stays whole. Rich text
 ([rich](rich.md)) measures with ligatures off, since it places every character.
-A font HarfRust can't read is measured by the advances of its characters. A character the font lacks measures as
+A font HarfRust can't read is measured by the advances of its characters.
+Wrapped lines are measured again as drawn, and a line that came out too wide because
+of kerning across the break gives its last word to the next line. A character the font lacks measures as
 in the first of the font's fallback fonts that has it (config `fonts` entries
 like `{name: mono, fallback: [huninn]}`, see
 [Text and fonts](../drawing.md#text-and-fonts)), which is also what the engine
