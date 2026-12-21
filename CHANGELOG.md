@@ -14,6 +14,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   its start), on the desktop, in `gay movie` and in the browser. A video's sound now starts again
   at the video's time after a pause, a seek or a loop, instead of staying silent until the video
   starts over, and `"bus"` on a `video` effect picks the bus its sound plays on.
+- **Ogg sounds play on the desktop again.** A `sound` from an `.ogg` file (a one-shot or a voice,
+  not the music) played nothing on the desktop and in `gay movie`: rodio's Vorbis decoder starts
+  with an empty span, which the mixer took for the end. Each play now decodes its own copy as it
+  plays, so it can also start part-way through without reading up to there.
 - **Audio buses (#910).** `config()`'s new `buses:` names paths for sound, each with a parent,
   a volume, effects (`highpass`, `lowpass`, `compressor`, `delay`, `reverb`) and `duck`, which lowers it while something
   plays on another bus (music under dialogue). `master`, `music` and `sound` are always there. A

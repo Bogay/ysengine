@@ -82,7 +82,9 @@ A plain `sound` plays once and nothing can change or stop it. Give it an
   pair up.
 - `"fade"` on the first effect fades the voice in from silence.
 - `"from"` starts a sound (a voice or a one-shot) that many seconds into its
-  file; a loop then goes round to its start. A video's sound starts again
+  file; a loop then goes round to its start. It counts when a voice starts:
+  a voice already playing under that id, with that sound, is only steered,
+  so stop it first to start it somewhere else. A video's sound starts again
   this way after a pause or a seek ([video](video.md)).
 - `stop-sound(id fade at)` (the `sound-stop` effect) stops it, fading out.
 - A voice that has ended (it was not looping) is forgotten, so its id plays

@@ -37,9 +37,11 @@ function valueAt(pts, x) {
 
 /** Where in `buf` a play or start command begins: its `from` seconds
  *  (crates/gay-formats/src/audio_rules.rs), round the loop for one that
- *  loops, else at most the end. */
-export function startOffset(buf, c) {
-  const from = c.from > 0 ? c.from : 0;
+ *  loops, else at most the end. One with `from` and no `at` that starts
+ *  `late` seconds after it was asked for (its file was loading) starts that
+ *  much further in, so it stays with what it follows (a video). */
+export function startOffset(buf, c, late = 0) {
+  const from = c.from > 0 ? c.from + (c.at == null && late > 0 ? late : 0) : 0;
   if (!from || !(buf.duration > 0)) return 0;
   return c.loop ? from % buf.duration : Math.min(from, buf.duration);
 }
@@ -295,16 +297,18 @@ export class GameAudio {
 
   /** A one-shot. */
   async play(c) {
+    const asked = ctx.currentTime;
     const buf = await this.buffer(c);
     if (!buf || !this.audible()) return;
     // `when` (a sound with `at`) is on ctx's clock; one in the past (the
     // file was still loading) starts at once.
-    // `from`: that many seconds into it.
-    this.connect(buf, c, false, c.pan !== 0, c.bus, c.when).src.start(c.when ?? 0, startOffset(buf, c));
+    // `from`: that many seconds into it, and as far on as the file took to load.
+    this.connect(buf, c, false, c.pan !== 0, c.bus, c.when).src.start(c.when ?? 0, startOffset(buf, c, ctx.currentTime - asked));
   }
 
   /** A voice or the music: the rules hear when it ends. */
   async start(c) {
+    const asked = ctx.currentTime;
     const entry = { want: { gain: c.gain, pitch: c.pitch, pan: c.pan }, name: c.name, bus: c.bus };
     this.nodes.set(c.key, entry);
     if (c.music) this.musicKey = c.key;
@@ -334,7 +338,7 @@ export class GameAudio {
       this.rules.ended(c.key);
     };
     Object.assign(entry, n);
-    n.src.start(when, startOffset(buf, c));
+    n.src.start(when, startOffset(buf, c, when - asked));
     entry.startedAt = when;
   }
 

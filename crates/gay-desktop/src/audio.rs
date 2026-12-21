@@ -466,11 +466,11 @@ impl Audio {
 mod backend {
     use crate::audio_rules::pan_gains;
     use anyhow::{Context, Result};
-    use rodio::source::{Buffered, ChannelVolume, Source, Speed, UniformSourceIterator};
+    use rodio::source::{ChannelVolume, Source, Speed, UniformSourceIterator};
     use crate::audio_rules::SoundMake;
     use rodio::buffer::SamplesBuffer;
     use rodio::mixer::{Mixer, MixerSource};
-    use rodio::{ChannelCount, Decoder, DeviceSinkBuilder, MixerDeviceSink, Sample, SampleRate};
+    use rodio::{ChannelCount, DeviceSinkBuilder, MixerDeviceSink, Sample, SampleRate};
     use std::collections::HashMap;
     use std::io::Cursor;
     use std::path::{Path, PathBuf};
@@ -479,7 +479,7 @@ mod backend {
     use std::time::Duration;
 
     type Bytes = Cursor<Arc<[u8]>>;
-    type Clip = Buffered<Decoder<Bytes>>;
+    use crate::audio_source::{Spans, round, skip};
 
     /// What a sound plays: a file, or a sound made from samples (`sound-make`).
     pub enum What<'a> {
@@ -499,8 +499,10 @@ mod backend {
         offline: Option<MixerSource>,
         rate: SampleRate,
         channels: ChannelCount,
-        /// Decoded once on first play, then shared by every later play.
-        clips: HashMap<PathBuf, Clip>,
+        /// Sound files read once on first play, then shared by every later
+        /// play, each of which decodes its own copy as it plays (on the
+        /// audio thread), so a play can start anywhere in it.
+        clips: HashMap<PathBuf, Arc<[u8]>>,
         /// The frame the mixer is making, from its [`Clock`].
         clock: Arc<AtomicU64>,
         /// Sounds made from samples, by name.
@@ -573,31 +575,39 @@ mod backend {
             self.made.contains_key(name)
         }
 
-        /// A sound to play once, or to loop: a file's decoded clip, or a made
-        /// sound, `from` seconds in (a loop then plays on from its start).
+        /// A sound to play once, or to loop: a file, or a made sound, `from`
+        /// seconds in (a loop then plays on from its start). A file seeks
+        /// there where its format can, else (and a made sound) skips there.
         fn source(&mut self, what: What, looping: bool, from: f32) -> Result<Box<dyn Source + Send>> {
-            let src = self.whole(what, looping)?;
-            Ok(if from > 0.0 { Box::new(src.skip_duration(Duration::from_secs_f32(from))) } else { src })
-        }
-
-        fn whole(&mut self, what: What, looping: bool) -> Result<Box<dyn Source + Send>> {
-            Ok(match what {
+            let at = Duration::from_secs_f32(from);
+            match what {
                 What::File(path) => {
-                    let clip = self.clip(&path)?;
-                    if looping { Box::new(clip.repeat_infinite()) } else { Box::new(clip) }
+                    let bytes = Cursor::new(self.clip(&path)?);
+                    if looping {
+                        let mut src = Spans(crate::load::load::<crate::load_media::LoopedSound<Bytes>>(bytes)?.0);
+                        let at = round(at, src.total_duration());
+                        Ok(if from <= 0.0 || src.try_seek(at).is_ok() { Box::new(src) } else { skip(src, at) })
+                    } else {
+                        let mut src = Spans(crate::load::load::<crate::load_media::Sound<Bytes>>(bytes)?.0);
+                        // Past its end (where known) it has nothing left: some
+                        // formats' seek doesn't say so.
+                        let past = src.total_duration().is_some_and(|len| at >= len);
+                        Ok(if from <= 0.0 || (!past && src.try_seek(at).is_ok()) { Box::new(src) } else { skip(src, at) })
+                    }
                 }
                 What::Made(name) => {
                     let buf = self.made.get(name).context("no such made sound")?.clone();
-                    if looping { Box::new(buf.repeat_infinite()) } else { Box::new(buf) }
+                    let at = if looping { round(at, buf.total_duration()) } else { at };
+                    Ok(if looping { skip(buf.repeat_infinite(), at) } else { skip(buf, at) })
                 }
-            })
+            }
         }
 
-        fn clip(&mut self, path: &Path) -> Result<Clip> {
+        fn clip(&mut self, path: &Path) -> Result<Arc<[u8]>> {
             Ok(match self.clips.get(path) {
                 Some(c) => c.clone(),
                 None => {
-                    let c = crate::load::load::<crate::load_media::Sound<Bytes>>(read(path)?)?.0.buffered();
+                    let c = read(path)?.into_inner();
                     self.clips.insert(path.to_path_buf(), c.clone());
                     c
                 }
@@ -1258,7 +1268,6 @@ mod backend {
         pub fn play(&mut self, _: What, _: &str, _: f32, _: f32, _: f32, _: Option<f64>, _: f32) -> Result<()> {
             match *self {}
         }
-        #[allow(clippy::too_many_arguments)]
         #[allow(clippy::too_many_arguments)]
         pub fn start(&mut self, _: What, _: &str, _: bool, _: f32, _: f32, _: f32, _: f32, _: Option<f64>, _: f32) -> Result<Handle> {
             match *self {}

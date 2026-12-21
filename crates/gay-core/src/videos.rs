@@ -210,18 +210,25 @@ impl Videos {
         // with a file, or when none plays, it starts one.
         let control = e.get("pause").is_some() || e.get("seek").is_some();
         if control && e.get("file").is_none() && self.clips.contains_key(&id) {
+            // Both read first, so a mistake in one changes nothing.
+            let pause = match e.get("pause") {
+                Some(p) => Some(p.as_bool().ok_or_else(|| format!("{id}: pause wants true or false, not {p}"))?),
+                None => None,
+            };
+            let seek = match e.get("seek") {
+                Some(s) => Some(s.as_f64().filter(|t| t.is_finite() && *t >= 0.0).ok_or_else(|| format!("{id}: seek wants seconds (0 or more), not {s}"))?),
+                None => None,
+            };
             let Some(clip) = self.clips.get_mut(&id) else { return Ok(()) };
             let was = clip.playing();
-            // A seek moves the sound with it, so it starts again there.
-            let mut moved = false;
-            if let Some(p) = e.get("pause") {
-                clip.paused = p.as_bool().ok_or_else(|| format!("{id}: pause wants true or false, not {p}"))?;
+            if let Some(p) = pause {
+                clip.paused = p;
             }
-            if let Some(s) = e.get("seek") {
-                let t = s.as_f64().filter(|t| t.is_finite() && *t >= 0.0).ok_or_else(|| format!("{id}: seek wants seconds (0 or more), not {s}"))?;
+            // A seek moves the sound with it, so it starts again there.
+            let moved = seek.is_some();
+            if let Some(t) = seek {
                 clip.time = clip.length.map_or(t, |l| t.min(l));
                 clip.ended = clip.length.is_some_and(|l| !clip.looping && clip.time >= l);
-                moved = true;
             }
             match (was, self.clips[&id].playing()) {
                 (_, true) if moved || !was => self.sound_now(&id),

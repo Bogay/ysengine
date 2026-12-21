@@ -6,7 +6,7 @@
 // (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { GameAudio } from './audio.js';
+import { GameAudio, startOffset } from './audio.js';
 import { loadEngine } from './wasm.js';
 
 let failed = 0, cases = 0;
@@ -127,6 +127,11 @@ check(`from: 1.5 s in, round a 2 s loop, at most the end (${offsets})`, same(off
 a.effect({ 'sound-stop': 'from' });
 a.effect({ 'sound-stop': 'round' });
 await settle();
+// A file that loaded late starts that much further in, to stay with what
+// it follows; one timed with `at` doesn't.
+check('late: further in', startOffset({ duration: 10 }, { from: 2, at: null }, 0.5) === 2.5);
+check('late with at: as asked', startOffset({ duration: 10 }, { from: 2, at: 0.01 }, 0.5) === 2);
+check('late from 0: from 0', startOffset({ duration: 10 }, { from: 0, at: null }, 0.5) === 0);
 
 a.stopVoices();
 check('a restart stops every voice, the music plays on', a.nodes.size === 1 && started[1].stopped != null && started[0].stopped == null);

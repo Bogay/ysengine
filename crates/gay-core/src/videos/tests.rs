@@ -118,6 +118,17 @@ fn the_sound_restarts_when_the_video_does() {
 }
 
 #[test]
+fn a_mistake_in_a_control_changes_nothing() {
+    let (mut v, _) = videos();
+    v.take(vec![json!({"video": "intro"})], &Files);
+    v.take_out();
+    v.tick(0.5);
+    v.take(vec![json!({"video": "intro", "pause": true, "seek": -1})], &Files);
+    assert_eq!((state(&v, "intro")["paused"].clone(), state(&v, "intro")["time"].clone()), (json!(false), json!(0.5)));
+    assert_eq!(v.take_out(), Vec::<Value>::new(), "its sound plays on");
+}
+
+#[test]
 fn the_sound_plays_on_the_bus_the_video_names() {
     let (mut v, _) = videos();
     v.take(vec![json!({"video": "intro", "bus": "cutscene"})], &Files);
