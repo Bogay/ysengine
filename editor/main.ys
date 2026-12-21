@@ -122,6 +122,7 @@ defn ed-frame(ui s in lay):
       else: ed-inspector(ui s lay.right)
   ui =: ed-status(ui s lay.status in)
   ui =: if(get(lay "tl") ed-tl-panel(ui s get(lay "tl")) ui)
+  ui =: if(get(lay "dock") ed-dock-panel(ui s get(lay "dock")) ui)
   ui =: ed-splitters(ui s lay)
   ui =: ed-no-game-card(ui s lay.view)
   ui =: ed-remote-panel(ui s lay.view)
@@ -504,7 +505,9 @@ defn update(s in):
   v =: if((asking || splitting) vector(c.0 []) ed-view-input(c.0 ui lay.view vin))
   # A command from an agent or script (90-cmd.ys), and the reply to one.
   w =: ed-tl-input(ed-tl-record(v.0 h0) ui lay vin)
-  x =: ed-cmd(w.0 in)
+  # The bottom dock: Console, Log and plugin tabs (38-dock.ys).
+  dk =: ed-dock-input(w.0 ui in)
+  x =: ed-cmd(dk.0 in)
   # Plugins that keep working whichever tool is on (25-tools.ys).
   # The engine's answers to the physics tool's mesh questions (59-physics3d.ys).
   pk =: ed-ph3-take-picks(x.0 in)
@@ -526,7 +529,7 @@ defn update(s in):
   s =: live.0
   sync =: ed-sync(s shown)
   isync =: ed-input-sync(s in0 boolean(seq(sync)))
-  out =: vec(concat(a.1 b.1 d.1 e.1 t.1 q.1 ifx c.1 v.1 w.1 x.1 pu.1 k.1 live.1 sync isync ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
+  out =: vec(concat(a.1 b.1 d.1 e.1 t.1 q.1 ifx c.1 v.1 w.1 dk.1 x.1 pu.1 k.1 live.1 sync isync ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
   # Settings kept in the prefs (snap, the 3D snap steps) save when they
   # change, whichever panel or command changed them.
   out =: vec(concat(out ed-prefs-save-fx(prefs0 ed-prefs(s) out)))
