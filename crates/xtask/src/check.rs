@@ -37,7 +37,9 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     // --- Build
     s.run("build", cmd(&["cargo", "build", "--release"]));
     if !is_executable(Path::new("target/release/gay")) {
+        // Nothing after this can run without the engine.
         println!("no binary, stopping");
+        s.summary();
         return Ok(false);
     }
 
@@ -131,7 +133,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     }
 
     s.summary();
-    Ok(!s.failed)
+    Ok(s.failures.is_empty())
 }
 
 /// This program again with ARGS (its output then goes to the step's log).
@@ -223,7 +225,8 @@ fn suites(o: &Options) -> Vec<String> {
     games
 }
 
-/// The suites side by side (they are independent processes), one per core; each one's
+/// The suites side by side (they are independent processes), one per core, each with the
+/// default time limit; each one's
 /// output in out/check/test-<folder>.log, and a failing one's FAIL and error lines in the
 /// step's log.
 fn game_tests(log: &mut Log, suites: &[String]) -> bool {
@@ -236,13 +239,16 @@ fn game_tests(log: &mut Log, suites: &[String]) -> bool {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(suite) = suites.get(i) else { break };
                     let path = Steps::log_path(&format!("test-{}", suite.replace('/', "-")));
-                    let ok = match Log::open(&path) {
-                        Ok(mut l) => l.run(cmd(&["./target/release/gay", "test", suite])),
-                        Err(_) => false,
+                    let (ok, timed_out) = match Log::open(&path) {
+                        Ok(mut l) => (l.run(cmd(&["./target/release/gay", "test", suite])), l.timed_out),
+                        Err(_) => (false, false),
                     };
                     if !ok {
                         let text = fs::read_to_string(&path).unwrap_or_default();
                         let mut msg = format!("FAIL {suite}");
+                        if timed_out {
+                            msg.push_str(" (timed out)");
+                        }
                         for l in text.lines().filter(|l| l.contains("FAIL") || l.contains("rror")).take(20) {
                             msg.push('\n');
                             msg.push_str(l);
@@ -258,6 +264,7 @@ fn game_tests(log: &mut Log, suites: &[String]) -> bool {
     for (_, msg) in &failures {
         log.line(msg);
     }
+    log.timed_out |= failures.iter().any(|(_, m)| m.lines().next().is_some_and(|l| l.ends_with("(timed out)")));
     failures.is_empty()
 }
 

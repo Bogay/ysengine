@@ -1,30 +1,59 @@
 //! Running the steps of `cargo xtask check`: each one's output goes to out/check/NAME.log,
 //! one line per step on the terminal, and NAME, ok/FAIL/skip and seconds to
 //! out/check/timings.tsv (the release workflow puts that table on the run's summary page).
+//!
+//! Every command a step runs has a time limit ([`limit`]): one that runs past it is stopped
+//! with everything it started, and the step fails, so a hung test costs minutes and the
+//! steps after it still run (a hang used to hold a release prepare to the job's 4-hour
+//! limit). A failed step never stops the run: the summary at the end names every one.
 
 use std::borrow::BorrowMut;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub const LOGS: &str = "out/check";
 
+/// How long one command of the step NAME may run. The slowest seen on a GitHub runner
+/// (2026-12-20, 4 cores, warm cache) are the build at 5 min, rust-tests at 12 min (its build
+/// included), one crate of crate-tests at about 5 min and web-render at 7 min; the limits
+/// leave room for a cold cache. CHECK_LIMIT_SCALE (a number, default 1) stretches them all
+/// for a slower machine.
+pub fn limit(name: &str) -> Duration {
+    let minutes: u64 = match name {
+        "build" | "rust-tests" | "core-wasm" | "clippy" | "ysc-clippy" | "parse-guard" => 45,
+        "fuzz" => 60,
+        "web-render" => 30,
+        // Per crate, and per app or e2e script for server-apps (its first command builds gay-server).
+        "crate-tests" | "server-apps" | "relay-conformance" => 20,
+        _ => 15,
+    };
+    let scale: f64 = std::env::var("CHECK_LIMIT_SCALE").ok().and_then(|s| s.parse().ok()).filter(|s: &f64| *s > 0.0).unwrap_or(1.0);
+    Duration::from_secs_f64(minutes as f64 * 60.0 * scale)
+}
+
 pub struct Steps {
     results: Vec<String>,
-    pub failed: bool,
+    /// The steps that failed, in order, each with why when it ran out of time.
+    pub failures: Vec<String>,
 }
 
 /// A step's log file: commands run with their output appended to it, and notes written in
 /// between (`== name` before each part of a step that runs several commands).
 pub struct Log {
     file: File,
+    /// Each command's time limit.
+    limit: Duration,
+    /// Set when a command ran out of time (the step's summary line says so).
+    pub timed_out: bool,
 }
 
 impl Log {
+    /// A log whose commands get the default limit (`limit("")`).
     pub fn open(path: &Path) -> std::io::Result<Log> {
-        Ok(Log { file: OpenOptions::new().create(true).append(true).open(path)? })
+        Ok(Log { file: OpenOptions::new().create(true).append(true).open(path)?, limit: limit(""), timed_out: false })
     }
 
     pub fn line(&mut self, text: &str) {
@@ -35,27 +64,123 @@ impl Log {
     pub fn run(&mut self, mut cmd: impl BorrowMut<Command>) -> bool {
         let cmd = cmd.borrow_mut();
         let (Ok(out), Ok(err)) = (self.file.try_clone(), self.file.try_clone()) else { return false };
-        match cmd.stdin(Stdio::null()).stdout(out).stderr(err).status() {
-            Ok(s) => s.success(),
-            Err(e) => {
-                self.line(&format!("can't run {:?}: {e}", cmd.get_program()));
-                false
-            }
-        }
+        cmd.stdin(Stdio::null()).stdout(out).stderr(err);
+        self.wait(cmd)
     }
 
     /// Run CMD with its stdout thrown away (`>/dev/null`) and its stderr in the log.
     pub fn run_quiet(&mut self, mut cmd: impl BorrowMut<Command>) -> bool {
         let cmd = cmd.borrow_mut();
         let Ok(err) = self.file.try_clone() else { return false };
-        match cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(err).status() {
-            Ok(s) => s.success(),
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(err);
+        self.wait(cmd)
+    }
+
+    /// Start CMD and wait for it, at most the log's limit: past that it is stopped, with
+    /// every process it started, and the log says so on a `FAIL ` line.
+    fn wait(&mut self, cmd: &mut Command) -> bool {
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
             Err(e) => {
                 self.line(&format!("can't run {:?}: {e}", cmd.get_program()));
-                false
+                return false;
+            }
+        };
+        let deadline = Instant::now() + self.limit;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => return status.success(),
+                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+                Ok(None) => break,
+                Err(e) => {
+                    self.line(&format!("waiting for {:?}: {e}", cmd.get_program()));
+                    break;
+                }
+            }
+        }
+        stop_tree(&mut child);
+        self.timed_out = true;
+        self.line(&format!("FAIL timed out after {}: {}", minutes(self.limit), shown(cmd)));
+        false
+    }
+}
+
+/// A duration as the summary shows a limit: whole minutes, or seconds under one.
+fn minutes(d: Duration) -> String {
+    if d.as_secs() >= 60 { format!("{} min", d.as_secs() / 60) } else { format!("{} s", d.as_secs()) }
+}
+
+/// CMD as a shell line would show it.
+fn shown(cmd: &Command) -> String {
+    let mut words = vec![cmd.get_program().to_string_lossy().into_owned()];
+    words.extend(cmd.get_args().map(|a| a.to_string_lossy().into_owned()));
+    words.join(" ")
+}
+
+/// Stop CHILD and every process under it (cargo's test binary, node's browser and
+/// servers): TERM first, then KILL for any still there a few seconds later. The tree is
+/// read from /proc, so the commands keep xtask's process group and Ctrl-C still reaches
+/// them; elsewhere only CHILD itself is killed.
+fn stop_tree(child: &mut std::process::Child) {
+    let tree = descendants(child.id());
+    let signal = |sig: &str, pids: &[u32]| {
+        if !pids.is_empty() {
+            let _ = Command::new("kill")
+                .arg(sig)
+                .args(pids.iter().map(u32::to_string))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    };
+    let mut all = vec![child.id()];
+    all.extend(&tree);
+    signal("-TERM", &all);
+    for _ in 0..50 {
+        if matches!(child.try_wait(), Ok(Some(_))) && tree.iter().all(|&p| !alive(p)) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    signal("-KILL", &tree);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Is process PID still running (there, and not a zombie waiting for its parent)?
+fn alive(pid: u32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat")).ok().is_some_and(|stat| {
+        stat.rfind(')').and_then(|i| stat[i + 1..].split_whitespace().next()).is_some_and(|state| state != "Z" && state != "X")
+    })
+}
+
+/// Every process under PID (children, theirs, ...), from each /proc/N/stat's parent field;
+/// empty where there is no /proc.
+fn descendants(pid: u32) -> Vec<u32> {
+    let mut parents: Vec<(u32, u32)> = Vec::new();
+    if let Ok(rd) = fs::read_dir("/proc") {
+        for e in rd.filter_map(|e| e.ok()) {
+            let Some(p) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
+            if let Some(ppid) = fs::read_to_string(e.path().join("stat")).ok().as_deref().and_then(parent_of) {
+                parents.push((p, ppid));
             }
         }
     }
+    let mut found = vec![pid];
+    let mut i = 0;
+    while i < found.len() {
+        let p = found[i];
+        found.extend(parents.iter().filter(|(_, pp)| *pp == p).map(|(c, _)| *c));
+        i += 1;
+    }
+    found.remove(0);
+    found
+}
+
+/// The parent pid in a /proc/N/stat line: `pid (comm) state ppid ...`, where comm may hold
+/// spaces and parentheses, so the fields are counted after its last `)`.
+fn parent_of(stat: &str) -> Option<u32> {
+    stat[stat.rfind(')')? + 1..].split_whitespace().nth(1)?.parse().ok()
 }
 
 /// A command from its words, as a shell line would give them.
@@ -70,7 +195,7 @@ impl Steps {
     pub fn new() -> std::io::Result<Steps> {
         let _ = fs::remove_dir_all(LOGS);
         fs::create_dir_all(LOGS)?;
-        Ok(Steps { results: Vec::new(), failed: false })
+        Ok(Steps { results: Vec::new(), failures: Vec::new() })
     }
 
     pub fn log_path(name: &str) -> PathBuf {
@@ -89,8 +214,14 @@ impl Steps {
         let _ = std::io::stdout().flush();
         let log_path = Self::log_path(name);
         let start = Instant::now();
+        let mut timed_out = false;
         let ok = match Log::open(&log_path) {
-            Ok(mut log) => body(&mut log),
+            Ok(mut log) => {
+                log.limit = limit(name);
+                let ok = body(&mut log);
+                timed_out = log.timed_out;
+                ok
+            }
             Err(e) => {
                 println!("(can't write {}: {e})", log_path.display());
                 false
@@ -102,11 +233,12 @@ impl Steps {
             self.timing(name, "ok", &secs.to_string());
             self.results.push(format!("ok    {name}"));
         } else {
-            println!("FAIL  {secs:>4}s  (see {})", log_path.display());
+            let why = if timed_out { format!(" (timed out: over {} for one command)", minutes(limit(name))) } else { String::new() };
+            println!("FAIL  {secs:>4}s  (see {}){why}", log_path.display());
             self.timing(name, "FAIL", &secs.to_string());
             print_failure(&log_path);
-            self.results.push(format!("FAIL  {name}"));
-            self.failed = true;
+            self.results.push(format!("FAIL  {name}{why}"));
+            self.failures.push(format!("{name}{why}"));
         }
     }
 
@@ -122,11 +254,22 @@ impl Steps {
         }
     }
 
+    /// Every step's result, then the failed ones again on their own (each one's log is
+    /// out/check/NAME.log).
     pub fn summary(&self) {
         println!();
         println!("summary:");
         for r in &self.results {
             println!("  {r}");
+        }
+        println!();
+        if self.failures.is_empty() {
+            println!("every step that ran passed");
+        } else {
+            println!("{} step(s) failed:", self.failures.len());
+            for f in &self.failures {
+                println!("  {f}");
+            }
         }
     }
 }
@@ -177,6 +320,52 @@ fn plain(line: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_parent_from_proc_stat() {
+        assert_eq!(parent_of("1234 (cargo) S 1200 1234 ..."), Some(1200));
+        assert_eq!(parent_of("77 (a (b) c) R 5 77 0"), Some(5));
+        assert_eq!(parent_of("garbage"), None);
+    }
+
+    #[test]
+    fn limits_name_the_slow_steps() {
+        assert!(limit("rust-tests") > limit("web-edit"));
+        assert_eq!(limit("anything-else"), Duration::from_secs(15 * 60));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_command_past_its_limit_is_stopped_with_its_children() {
+        let dir = std::env::temp_dir().join(format!("xtask-limit-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hang.log");
+        let mut log = Log::open(&path).unwrap();
+        log.limit = Duration::from_millis(500);
+        let start = Instant::now();
+        // The shell's child sleep would keep running if only the shell were killed.
+        let ok = log.run(cmd(&["sh", "-c", "sleep 60 & echo $! > child.pid; wait"]).current_dir(&dir));
+        assert!(!ok);
+        assert!(log.timed_out);
+        assert!(start.elapsed() < Duration::from_secs(10));
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("FAIL timed out after 0 s: sh -c"), "{text}");
+        let pid: u32 = fs::read_to_string(dir.join("child.pid")).unwrap().trim().parse().unwrap();
+        assert!(!alive(pid), "the shell's sleep {pid} still runs");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_quick_command_passes_within_its_limit() {
+        let path = std::env::temp_dir().join(format!("xtask-quick-{}.log", std::process::id()));
+        let mut log = Log::open(&path).unwrap();
+        assert!(log.run(cmd(&["true"])));
+        assert!(!log.run(cmd(&["false"])));
+        assert!(!log.timed_out);
+        let _ = fs::remove_file(&path);
+    }
+
     #[test]
     fn plain_drops_colour_codes() {
         assert_eq!(super::plain("test a ... \u{1b}[31mFAILED\u{1b}[0m"), "test a ... FAILED");
