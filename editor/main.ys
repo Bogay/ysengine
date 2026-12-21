@@ -127,6 +127,7 @@ defn ed-frame(ui s in lay):
   ui =: ed-remote-panel(ui s lay.view)
   ui =: if(get(s "closing") ed-close-dialog(ui s) ui)
   ui =: if(get(s "notices-open") ed-notices-dialog(ui s) ui)
+  ui =: if(get(s "add-open") ed-add-dialog(ui s) ui)
   ui =: if(get(s "studio-open") ed-studio-dialog(ui s) ui)
   =>: ui-end(ui)
 
@@ -335,8 +336,7 @@ defn ed-commands(s ui in lay):
   s =: reduce(fn([st t] if(ui-clicked?(ui str("tool-" t)) ed-pick-tool-name(st t) st)) s ed-tools())
   s =: reduce(fn([st g] if(ui-clicked?(ui str("gizmo-" first(g))) ed-3d-view-set(ed-pick-tool-name(st "3d") {"mode" first(g)}) st)) s ED-GIZMO-ICONS)
   s =: if(ui-changed?(ui "grid-size") ed-set-grid(s max(1 clojure::math/round(double(ui-value(ui "grid-size" 8))))) s)
-  s =: if(ui-changed?(ui "add-what") assoc(s "add" ui-value(ui "add-what" 0)) s)
-  s =: if((ui-clicked?(ui "add") && s.hist) ed-add-entity(s lay) s)
+  s =: if((ui-clicked?(ui "add") && s.hist) ed-add-open(s) s)
   # A locked Inspector's Duplicate/Delete buttons do nothing (the keys
   # still work: they don't come from the panel).
   insp-btns? =: not(ed-panel-locked?(s "right"))
@@ -407,7 +407,7 @@ defn ed-commands(s ui in lay):
 # and the view changed s, and a turn-based game may not update again until
 # the mouse moves, so after such a change the panels are built once more
 # from the new s with the same mouse and nothing pressed.
-ED-SHOWN =:: [prefs, notices-open, notices, hist, sel, sels, ent-filter, insp-filter, split, mode, msg, snap, grid, add, scene, id-draft, tags-draft, prop-drafts, insp-scroll, tool, tools, scene-op, no-game, creating, closing, close-wait, tl, ts, cam-overlay, scene-scroll, play-playing, play-tick, play-hist, play-movie, remote, remote-info, server-app, studio, studio-open, studio-pick, studio-filter, studio-url, studio-copy-name, studio-note]
+ED-SHOWN =:: [prefs, notices-open, notices, add-open, add-q, add-hi, hist, sel, sels, ent-filter, insp-filter, split, mode, msg, snap, grid, add, scene, id-draft, tags-draft, prop-drafts, insp-scroll, tool, tools, scene-op, no-game, creating, closing, close-wait, tl, ts, cam-overlay, scene-scroll, play-playing, play-tick, play-hist, play-movie, remote, remote-info, server-app, studio, studio-open, studio-pick, studio-filter, studio-url, studio-copy-name, studio-note]
 
 defn ed-redraw(s ui in lay):
   if (select-keys(s ED-SHOWN) == get(ui "ed-shown")):
@@ -475,8 +475,11 @@ defn update(s in):
   s =: dissoc(s "split-eat")
   c =: if(asking ed-close-choice(s ui) ed-commands(s ui in lay))
   # Zoom, high contrast and CJK font, from the toolbar's Aa menu (31-prefs.ys).
-  pr =: ed-prefs-commands(ed-notices-take(c.0 ui) ui)
+  pr =: ed-prefs-commands(ed-notices-take(ed-add-take(c.0 ui in lay) ui) ui)
   c =: vector(pr.0 vec(concat(c.1 pr.1)))
+  # The entity list's right-click menu (34-add.ys).
+  em =: ed-ent-menu-take(c.0 ui in)
+  c =: vector(em.0 vec(concat(c.1 em.1)))
   # The browser studio's Games dialog and the page's answers (27-studio.ys).
   sd =: ed-studio-take(ed-studio-answers(c.0 in) ui)
   c =: vector(sd.0 vec(concat(c.1 sd.1)))

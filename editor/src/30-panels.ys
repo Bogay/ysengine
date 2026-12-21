@@ -156,13 +156,12 @@ defn ed-toolbar-items(ui s r):
       ui =: ed-icon-btn(ui "snap" vector(ax y 32 32) "grid"
         "Grid snap - show the grid; moves snap to it" boolean(s.snap) false)
       ui =: ui-number(ui "grid-size" vector((+ ax 36) (+ y 2) 56 28) get(s "grid" 8) {"min" 1 "step" 1 "decimals" 0})
-      ui =: ui-dropdown(ui "add-what" vector((+ ax 100) (+ y 2) 130 28) ed-add-items(s) get(s "add" 0))
-      ui =: ed-icon-btn(ui "add" vector((+ ax 234) y 32 32) "add" "Add entity" false nil?(s.hist))
-      ui =: ed-icon-btn(ui "tl-open" vector((+ ax 274) y 32 32) "timeline"
+      ui =: ed-icon-btn(ui "add" vector((+ ax 100) y 32 32) "add" "Add entity - search boxes, lights, paths and prefabs" false nil?(s.hist))
+      ui =: ed-icon-btn(ui "tl-open" vector((+ ax 140) y 32 32) "timeline"
         "Timeline - animate entities with clips" boolean(get(ed-tl(s) "open")) false)
-      ui =: ed-icon-btn(ui "cam-overlay" vector((+ ax 310) y 32 32) "camera"
+      ui =: ed-icon-btn(ui "cam-overlay" vector((+ ax 176) y 32 32) "camera"
         "Camera overlay - scene camera view and limits" boolean(get(s "cam-overlay" true)) false)
-      =>: ed-icon-btn(ui "remote" vector((+ ax 350) y 32 32) "remote"
+      =>: ed-icon-btn(ui "remote" vector((+ ax 216) y 32 32) "remote"
         "Remote - debug the game on another machine (a Steam Deck, a phone)" false boolean(get(s "server-app")))
 
 defn ed-left(ui s r):
@@ -273,7 +272,10 @@ defn ed-entities-panel(ui s r):
       parts =: ui-cut(ui-inset(body ED-SPACE.sm) "top" 32)
       ui =: ui-text-field(ui "ent-filter" vector(parts.0.0 parts.0.1 parts.0.2 28) q {"placeholder" "filter (ctrl+f)" "max" 60})
       # A tree by parent (43-tree.ys): drag rows onto another to reparent.
-      =>: ui-tree(ui "ent-list" parts.1 ed-tree-nodes(s ids) ed-sels(s) {"multi" true "drag" true "drop" true})
+      ui =: ui-tree(ui "ent-list" parts.1 ed-tree-nodes(s ids) ed-sels(s) {"multi" true "drag" true "drop" true})
+      # Its right-click menu (34-add.ys), and where it is for the click.
+      ui =: assoc(ui "ent-tree-rect" parts.1)
+      =>: ui-context-menu(ui "ent-menu" parts.1 ed-ent-menu-items(s) {"width" 220})
     else: ui
 
 # ---- the entity filter

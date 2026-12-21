@@ -1,0 +1,150 @@
+!ys-0
+
+# Making and managing entities (editor UX scope, PR 7).
+#
+# Add entity: the toolbar's + opens a dialog with a search field over
+# everything Add can make: a plain box, a light, what plugins add (a path)
+# and the prefabs. Typing filters it (fuzzy, as the Inspector's filter);
+# up / down move the highlight, Enter or a click adds it at the view's
+# centre, escape closes. It opens on the last thing added, so + then Enter
+# adds another.
+#
+# The entity list's right-click menu: Add child (a box under it), Duplicate,
+# Rename (the Inspector's Id field), Delete, Save as prefab (as the Assets
+# tool's New from selected), Detach from parent. A right click on a row
+# that isn't selected selects it first.
+#
+# Files from the Assets tool already drop into the view as entities
+# (53-assets.ys); the engine gives no drop events for files from the
+# desktop, so those can't come in that way.
+
+# ---- the Add dialog
+
+# Everything Add can make, as {"i" index-in-ed-add-items "label" "hint"}.
+defn ed-add-choices(s):
+  labels =: ed-add-items(s)
+  nx =: count(ed-plugin-add-items(s))
+  hint =: fn([i] if((i < 2) "built-in" if(((i - 2) < nx) "plugin" "prefab")))
+  =>: vec(map-indexed(fn([i l] hash-map("i" i "label" l "hint" hint(i))) labels))
+
+# The choices that match q, best first (all of them, in order, for none).
+defn ed-add-matches(s q):
+  cs =: ed-add-choices(s)
+  if blank?(q):
+    then: cs
+    else:
+      scored =: keep(fn([c] when-let([n ed-fuzzy-match(q str(get(c "label") " " get(c "hint")))] vector(n c))) cs)
+      =>: mapv(second sort-by(\(0 - first(_)) scored))
+
+defn ed-add-open(s):
+  cs =: ed-add-choices(s)
+  hi =: first(keep-indexed(\(when((get(_2 "i") == get(s "add" 0)) _1)) cs))
+  =>: merge(s {"add-open" true "add-q" "" "add-hi" (hi || 0) "ed-focus" "add/field"})
+
+defn ed-add-rect(s):
+  sc =: s.screen
+  w =: min((sc.0 - 40) 420)
+  h =: min((sc.1 - 40) 440)
+  =>: vector(quot((sc.0 - w) 2) quot((sc.1 - h) 3) w h)
+
+defn ed-add-dialog(ui s):
+  r =: ed-add-rect(s)
+  ui =: ui-modal(ui "add" r hash-map("title" "Add entity" "buttons" ["Add" "Cancel"]))
+  ui-on-top: ui partial(ed-add-list s r)
+
+# The search field under the title and the matches under it: the highlight
+# is the dialog's (up / down reach it while the field has the keys).
+defn ed-add-list(s r u):
+  ms =: ed-add-matches(s get(s "add-q" ""))
+  u =: ui-text-field(u "add/field" vector((r.0 + 12) (r.1 + 44) (r.2 - 24) 30) get(s "add-q" "") {"placeholder" "search" "max" 60})
+  lr =: vector((r.0 + 12) (r.1 + 84) (r.2 - 24) (r.3 - 148))
+  u =: assoc-in(u ["mem" "add/list" "sel"] get(s "add-hi" 0))
+  if seq(ms):
+    then: ui-menu(u "add/list" lr mapv(\(hash-map("label" get(_ "label") "note" get(_ "hint"))) ms) {"rich" true "align" "left"})
+    else: ui-label(u "Nothing matches" (lr.0 + 4) (lr.1 + 8) {"color" "dim" "size" 13})
+
+# The dialog's answers. Returns s.
+defn ed-add-take(s ui in lay):
+  ms =: ed-add-matches(s get(s "add-q" ""))
+  n =: count(ms)
+  p =: get(in "pressed" {})
+  rp =: get(in "repeated" {})
+  key =: \(get(p _) || get(rp _))
+  hi =: get(s "add-hi" 0)
+  hi =: if(ui-changed?(ui "add/list") ui-value(ui "add/list" hi) hi)
+  hi =: if(key("down") inc(hi) if(key("up") dec(hi) hi))
+  hi =: if(pos?(n) clamp(hi 0 (n - 1)) 0)
+  pick =: ui-chosen(ui "add/list")
+  pick =: if(some?(pick) pick when(((ui-modal-choice(ui "add") == 0) || ui-submitted?(ui "add/field")) hi))
+  cond:
+    not(get(s "add-open")): s
+    ((ui-modal-choice(ui "add") == 1) || ui-cancelled?(ui "add")): dissoc(s "add-open" "add-q" "add-hi")
+    (some?(pick) && (pick < n) && s.hist):
+      s2 =: ed-add-entity(assoc(s "add" get(nth(ms pick) "i")) lay)
+      =>: dissoc(s2 "add-open" "add-q" "add-hi")
+    ui-changed?(ui "add/field"): merge(s {"add-q" ui-value(ui "add/field" "") "add-hi" 0})
+    else: assoc(s "add-hi" hi)
+
+# ---- the entity list's menu
+
+defn ed-ent-menu-items(s):
+  e =: s.sel && ed-doc(s) && ed-entity(s.scene ed-doc(s) s.sel)
+  none =: not(e)
+  vector:
+    hash-map("label" "Add child" "disabled" none)
+    hash-map("label" "Duplicate" "hint" "Ctrl+D" "disabled" none)
+    hash-map("label" "Rename" "disabled" none)
+    hash-map("label" "Delete" "hint" "Del" "disabled" none)
+    "-"
+    hash-map("label" "Save as prefab" "disabled" none)
+    hash-map("label" "Detach from parent" "disabled" not(e && get(e "parent")))
+
+# The tree's rows under the mouse: the id of the row at m in rect r.
+defn ed-tree-row-at(s ui r m):
+  nodes =: ed-tree-nodes(s ed-filtered-ids(s ed-entries(s.scene ed-doc(s))))
+  rows =: ui-impl-lists-flatten(nodes (get-in(ui ["mem" "ent-list" "open"]) || hash-map()) false 0 nil)
+  g =: hash-map("cols" 1 "cw" r.2 "rh" ui-impl-lists-row-h(ui {}) "scroll" get-in(ui ["mem" "ent-list" "scroll"] 0))
+  i =: ui-impl-lists-hit(r g count(rows) m.0 m.1)
+  =>: when(i get(nth(rows i) "id"))
+
+# A right click on a row selects it (unless it is selected already).
+# Returns s.
+defn ed-ent-menu-press(s ui in):
+  r =: get(ui "ent-tree-rect")
+  m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
+  id =: r && get-in(in ["pressed" "mouse-right"]) && not(ed-panel-locked?(s "entities")) && ed-tree-row-at(s ui r m)
+  if (id && not(some(\(_ == id) ed-sels(s)))): ed-tree-select(s [id]) s
+
+# A menu choice. Returns [s effects].
+defn ed-ent-menu-take(s ui in):
+  s =: ed-ent-menu-press(s ui in)
+  c =: ui-chosen(ui "ent-menu")
+  doc =: ed-doc(s)
+  id =: s.sel
+  e =: id && doc && ed-entity(s.scene doc id)
+  cond:
+    not(e && some?(c)): vector(s [])
+    (c == 0): vector(ed-add-child(s id e) [])
+    (c == 1): vector(ed-duplicate-sels(s) [])
+    (c == 2): vector(merge(s {"ed-focus" "f-id" "id-draft" nil}) [])
+    (c == 3): vector(ed-delete-sels(s) [])
+    (c == 5): ed-save-prefab(s id)
+    (c == 6): vector(ed-pick-parent(s id 0) [])
+    else: vector(s [])
+
+# A plain box under parent id, at its pos (a cube under a 3D one).
+defn ed-add-child(s id e):
+  three =: ed-pos3?(get(ed-world(s e) "pos"))
+  kid =:
+    if three:
+      then: hash-map("id" "box" "parent" id "pos" [0 0 0] "look" {"mesh" "cube" "color" "#8fb6ff"})
+      else: hash-map("id" "box" "parent" id "pos" [0 0] "look" {"rect" [16 16] "color" "#8fb6ff"})
+  res =: ed-add(s.scene ed-doc(s) kid)
+  =>: ed-select(ed-edit(s res.0 str("Add " res.1 " under " id) nil) [res.1] res.1)
+
+# As the Assets tool's New from selected, named after the entity.
+defn ed-save-prefab(s id):
+  name =: ed-assets-fresh-prefab(s id)
+  tool =: get(s "tool")
+  r =: ed-assets-new-prefab(merge(s {"sel" id "tool" "assets"}) name)
+  =>: vector(assoc(r.0 "tool" tool) r.1)
