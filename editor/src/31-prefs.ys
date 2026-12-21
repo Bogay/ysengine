@@ -78,6 +78,7 @@ defn ed-prefs-items(prefs):
     "-"
     hash-map("label" "CJK font" "hint" get(ED-CJK-NAMES ed-cjk(prefs)))
     "-"
+    hash-map("label" "Keyboard shortcuts" "hint" ed-key-hint("shortcuts"))
     "Third-party notices")
 
 # A zoom item: its hint is the zoom it goes to, and it is off when that is
@@ -107,8 +108,9 @@ defn ed-ui-zoom-step(z dir):
 # the notices dialog opened. Returns [s effects].
 defn ed-prefs-commands(s ui):
   c =: ui-chosen(ui "prefs-menu")
-  if (c == 9):
-    then: vector(assoc(s "notices-open" true) [])
+  cond:
+    (c == 9): vector(assoc(s "keys-open" true) [])
+    (c == 10): vector(assoc(s "notices-open" true) [])
     else: ed-prefs-apply(s c)
 
 defn ed-prefs-apply(s c):
@@ -151,6 +153,63 @@ defn ed-notices-take(s ui):
     not(get(s "notices-open")): s
     ((ui-modal-choice(ui "notices") == 0) || ui-cancelled?(ui "notices")): dissoc(s "notices-open" "notices")
     else: assoc(s "notices" ui-value(ui "notices/credits" get(s "notices")))
+
+# ---- the keyboard shortcuts dialog (ctrl+/ or the palette menu)
+# Every shortcut in ed-key-table (25-tools.ys) with its keys, then the keys
+# the view and the 3D tool read themselves (ED-KEY-NOTES).
+
+ED-KEY-LABELS =::
+  undo: Undo
+  redo: Redo
+  cut: Cut
+  copy: Copy
+  paste: Paste
+  duplicate: Duplicate
+  select-all: Select all
+  save: Save
+  delete: Delete the selection
+  cancel: Clear the selection
+  gizmo-move: Move gizmo (3D scene)
+  gizmo-rotate: Rotate gizmo (3D scene)
+  gizmo-scale: Scale gizmo (3D scene)
+  shortcuts: This list
+
+# The list's rows: [what keys], the tools first in toolbar order.
+defn ed-key-rows():
+  t =: ed-key-table()
+  combos =: fn([a] join(" or " map(\(ui-shortcut-text(hash-map(a vector(_)) a)) get(t a))))
+  tools =: keep(\(when(seq(get(t str("tool-" _))) vector(second(ed-tool-look(_)) combos(str("tool-" _))))) ed-tools())
+  rest =: map(\(vector(get(ED-KEY-LABELS _) combos(_))) keys(ED-KEY-LABELS))
+  =>: vec(concat(tools rest map(\(vector(second(_) first(_))) ED-KEY-NOTES)))
+
+defn ed-keys-dialog(ui s):
+  sc =: s.screen
+  rows =: ed-key-rows()
+  h =: min((sc.1 - 80) (110 + (count(rows) * 22)))
+  fit =: max(1 quot((h - 114) 22))
+  cols =: max(1 int(clojure::math/ceil(double(count(rows) / fit))))
+  w =: min((sc.0 - 80) (cols * 460))
+  r =: vector(quot((sc.0 - w) 2) quot((sc.1 - h) 2) w h)
+  ui =: ui-modal(ui "keys" r hash-map("title" "Keyboard shortcuts" "buttons" ["Close"]))
+  =>: ui-on-top(ui partial(ed-keys-rows-draw r fit cols rows))
+
+# The rows in columns of fit rows, keys right-aligned in each.
+defn ed-keys-rows-draw(r fit cols rows ui):
+  cw =: quot((r.2 - 16) cols)
+  reduce _ ui map-indexed(vector rows):
+    fn(u ir):
+      i =: first(ir)
+      x =: (r.0 + 16) + (quot(i fit) * cw)
+      y =: (r.1 + 44) + (rem(i fit) * 22)
+      row =: second(ir)
+      u =: ui-label(u first(row) x y)
+      =>: ui-label(u second(row) ((x + cw) - 24) y {"color" "dim" "align" "right"})
+
+# Close (or escape) closes it.
+defn ed-keys-take(s ui):
+  if (get(s "keys-open") && ((ui-modal-choice(ui "keys") == 0) || ui-cancelled?(ui "keys"))):
+    dissoc(s "keys-open")
+    s
 
 # ---- the rainbow theme (an easter egg)
 # Typing "rainbow" while the palette menu is open switches to the rainbow

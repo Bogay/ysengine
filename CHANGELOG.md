@@ -24,6 +24,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (and not picking) those wholly behind it. A view through a portal cuts at the far portal's
   plane, so what stands between that camera and the portal no longer covers the opening
   (docs/3d.md).
+- **Editor keys (editor UX PR 1).** Q picks the Select tool, Ctrl+1 to Ctrl+9 the tools by their place,
+  and W/E/R the 3D gizmo modes in a 3D scene; tooltips show each tool's key, and Ctrl+/ (or the
+  palette menu's Keyboard shortcuts) lists every key. A plugin tool can name its own key in
+  `plugin.yaml` (`editor: {key: ...}`). `{cmd: keys}` returns the list.
 - **The classic browser studio is gone (studio-in-YS PR 7).** **Breaking** for links:
   `web/index.html` (the CodeMirror studio) and the website's `/repl/classic/` are removed, as
   0.6.0 said. The studio is `web/edit.html` (the website's `/repl/`), with its Code tool,
