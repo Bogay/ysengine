@@ -17,7 +17,7 @@ opts1 =: dlg-status(press(s0 ["pad-a"] o))
 s1 =: press(s0 ["space"] o)
 binds =: hash-map("use" ["e"] "up" ["i"] "down" ["k"])
 ao =: assoc(assoc(o "binds" binds) "actions" hash-map("next" "use" "up" "up" "down" "down"))
-defn sel(s): get(get(s "dlg") "sel")
+defn sel(s): get-in(s ["dlg" "sel"])
 
 =>: check(
   expect("pad A goes on" opts1 "options")

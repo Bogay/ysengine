@@ -49,7 +49,7 @@ rich-test-parse =: check(
   expect("a tag name must end at a space or =" rich-parse("[b!]x") [{"text" "[b!]x"}])
   expect("icon and key" rich-parse("[icon coin] [b][key jump][/b] [icon gem/]") [{"icon" "coin"} {"text" " "} {"key" "jump" "b" true} {"text" " "} {"icon" "gem"}])
   expect("wave and shake with arguments" rich-parse("[wave amp=4 freq=\"2\"]w[/wave][shake]s") [{"text" "w" "fx" [{"tag" "wave" "args" {"amp" "4" "freq" "2"}}]} {"text" "s" "fx" [{"tag" "shake" "args" {}}]}])
-  expect("a positional value of several words" get(get(rich-impl-tag("npc Ana Lee") "args") "value") "Ana Lee")
+  expect("a positional value of several words" get-in(rich-impl-tag("npc Ana Lee") ["args" "value"]) "Ana Lee")
   expect("no markup" rich-parse("") []))
 
 rich-test-custom =: check(

@@ -115,19 +115,19 @@ sv-pulses =: filter(\(clojure::string/starts-with?(get(_ "seed") "pulse/")) sv-p
 # The clip events: step (t 0.5) and land (t 0.75).
 sv-evs =: sv-2.1
 sv-step =: first(filter(\(get(_ "name") == "step") sv-1.1))
-sv-step-inst =: first(filter(\(get(_ "id") == get(sv-step "vfx-id")) get(get(sv-s1 "vfx") "playing")))
+sv-step-inst =: first(filter(\(get(_ "id") == get(sv-step "vfx-id")) get-in(sv-s1 ["vfx" "playing"])))
 sv-land =: first(filter(\(get(_ "name") == "land") sv-evs))
-sv-fx =: get(get(sv-s2 "vfx") "playing")
+sv-fx =: get-in(sv-s2 ["vfx" "playing"])
 sv-land-inst =: first(filter(\(get(_ "id") == get(sv-land "vfx-id")) sv-fx))
 
 # Follow: move the walker after the land effect plays.
 sv-moved =: assoc-in(sv-s2 ["entities" "walker" "pos"] [250 100])
-sv-follow =: first(filter(\(get(_ "id") == get(sv-land "vfx-id")) get(get(first(vfx-step(sv-moved 0.01)) "vfx") "playing")))
-sv-gone =: first(filter(\(get(_ "id") == get(sv-land "vfx-id")) get(get(first(vfx-step(assoc(sv-s2 "entities" dissoc(get(sv-s2 "entities") "walker")) 0.01)) "vfx") "playing")))
+sv-follow =: first(filter(\(get(_ "id") == get(sv-land "vfx-id")) get-in(first(vfx-step(sv-moved 0.01)) ["vfx" "playing"])))
+sv-gone =: first(filter(\(get(_ "id") == get(sv-land "vfx-id")) get-in(first(vfx-step(assoc(sv-s2 "entities" dissoc(get(sv-s2 "entities") "walker")) 0.01)) ["vfx" "playing"])))
 
 # vfx-play with follow, from code.
 sv-aura =: vfx-play(sv-s0 "aura" 0 -5 {"follow" "torch" "id" "a"})
-sv-aura-i =: first(get(get(sv-aura "vfx") "playing"))
+sv-aura-i =: first(get-in(sv-aura ["vfx" "playing"]))
 sv-no-ent =: first(lines(try(vfx-play(sv-s0 "aura" 0 0 {"follow" "ghost"}) catch(Exception e ex-message(e)))))
 
 # Instances join the z sort: z -1 draws before every look, z 5 after.
@@ -144,19 +144,19 @@ sv-restart =: scene-anim-restart(sv-s1 "walker" "stomp")
 # An editor's fire (scene-edited): an effect or a system at x y.
 sv-fire =: scene-fire(sv-s0 {"kind" "vfx" "name" "dust" "x" 5 "y" 6})
 sv-fire-p =: scene-fire(sv-s0 {"kind" "particles" "name" "puff" "x" 1 "y" 2})
-sv-fire-i =: last(get(get(sv-fire "vfx") "playing"))
+sv-fire-i =: last(get-in(sv-fire ["vfx" "playing"]))
 
 =>: check(
   truthy("the file carries the game's effects" map? get(sv-file "vfx"))
   expect("and particle systems" sort(keys(get(sv-file "particles"))) ["fire" "puff"])
-  expect("spawning adopts them into s[vfx]" sort(keys(get(get(sv-s0 "vfx") "files"))) ["aura" "dust" "nested" "pulse"])
+  expect("spawning adopts them into s[vfx]" sort(keys(get-in(sv-s0 ["vfx" "files"]))) ["aura" "dust" "nested" "pulse"])
   expect("a particles look draws its system" count(sv-parts-of(sv-s1 "fire")) 1)
   near("at the child's world pos plus at" vector(get(sv-torch "x") get(sv-torch "y")) [110 46])
   near("at the look's time" get(sv-torch "t") 0.52)
   expect("its commands carry the entity's id" get(sv-torch "id") "torch")
   expect("a looping effect look streams for ever when its system does" get(sv-torch "until") nil)
   truthy("a vfx look draws its cues" seq sv-beacon)
-  expect("with the look's params" get(get(first(sv-beacon) "with") "color") "#ff0000")
+  expect("with the look's params" get-in(first(sv-beacon) ["with" "color"]) "#ff0000")
   truthy("a looping look plays its next pass while the last one's particles live" \(>= _ 2) count(distinct(map(\(get(_ "seed")) sv-pulses))))
   expect("each pass has its own seed" count(distinct(map(\(get(_ "seed")) sv-pulses))) count(sv-pulses))
   expect("a look with loop false plays once" count(sv-draws(sv-s2 "once")) 0)
@@ -177,10 +177,10 @@ sv-fire-i =: last(get(get(sv-fire "vfx") "playing"))
   near("restarting the clip keeps the look's clock" get-in(sv-restart ["entities" "walker" "anim" "vfx-t"] 0) get-in(sv-s1 ["entities" "walker" "anim" "vfx-t"] 0))
   expect("a look naming a missing effect" sv-err("lost") "scene \"lost\" entity \"a\" has a look that plays vfx/nope.yaml, which is not there (vfx/ has [\"aura\" \"dust\" \"nested\" \"pulse\"])")
   expect("a look naming a missing system" sv-err("lost-clip") "scene \"lost-clip\" entity \"a\" has a look that plays particles/nope.yaml, which is not there (particles/ has [\"fire\" \"puff\"])")
-  expect("tl-check checks a clip event vfx" tl-check(get(get(sv-env "animations") "bad-at")) ["event 1 vfx at must be [dx dy]"])
-  expect("tl-check passes a good one" tl-check(get(get(sv-env "animations") "stomp")) [])
+  expect("tl-check checks a clip event vfx" tl-check(get-in(sv-env ["animations" "bad-at"])) ["event 1 vfx at must be [dx dy]"])
+  expect("tl-check passes a good one" tl-check(get-in(sv-env ["animations" "stomp"])) [])
   expect("scene-fire plays an effect" get(sv-fire-i "name") "dust")
   near("at x y" vector(get(sv-fire-i "x") get(sv-fire-i "y")) [5 6])
-  expect("a system without spawn blocks as a burst" get(first(get(get(last(get(get(sv-fire-p "vfx") "playing")) "def") "cues")) "burst") 12)
+  expect("a system without spawn blocks as a burst" get(first(get-in(last(get-in(sv-fire-p ["vfx" "playing"])) ["def" "cues"])) "burst") 12)
   expect("a wrong one changes nothing" scene-fire(sv-s0 {"kind" "vfx" "name" "nope"}) sv-s0)
   expect("nothing to fire" scene-fire(sv-s0 nil) sv-s0))

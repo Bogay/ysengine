@@ -292,7 +292,7 @@ defn ase-warnings(cx):
     concat:
       get(cx "tag-warnings")
       if(get(cx "hash-unnumbered") vector("some frame names have no number, so their order is a guess; export with --format json-array") [])
-      if((get(cx "pivot-slices") > 1) vector(str(ase-count(get(cx "pivot-slices") "slice") " have a pivot; the first, " get(get(cx "pivot-slice") "name") ", gives the frames theirs")) [])
+      if((get(cx "pivot-slices") > 1) vector(str(ase-count(get(cx "pivot-slices") "slice") " have a pivot; the first, " get-in(cx ["pivot-slice" "name"]) ", gives the frames theirs")) [])
       if((get(cx "trimmed") && nil?(get(cx "pivot-slice"))) vector("the frames are trimmed and no slice has a pivot; each frame's pivot keeps its canvas top-left at x y (add a pivot slice to turn and flip them around their feet)") [])
 
 #---------------------------------------------------------------- the files

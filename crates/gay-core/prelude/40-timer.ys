@@ -90,7 +90,7 @@ defn grace-tick(state name on? dt):
 
 # Is the condition true now, or was it within the last secs?
 defn grace?(state name secs):
-  t =: get(get(state "grace") name)
+  t =: get-in(state ["grace" name])
   =>: not(nil?(t)) && (t <= secs)
 
 # Use the grace up (after a coyote jump, say), so it doesn't count again

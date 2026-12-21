@@ -76,7 +76,7 @@ amb-gone =: ed-scene-edits(no-sel in-ui(no-sel [{"id" "sc-ambient-reset" "type" 
   expect("lights are pickless, a look with a rect is not" vector(ed-pickless?({"light" 3}) ed-pickless?([{"light" 3}]) ed-pickless?([{"light" 3} {"rect" [1 1]}])) [true true false])
   expect("the handle is found on the ring" boolean(ed-light-handle-at(sel-lamp r handle)) true)
   expect("dragging it sets the radius" look(let-go "lamp") {"light" 80 "color" "#ffcc88"})
-  expect("one undo step" get(get(ed-ents(undo-doc(undo-undo(let-go.hist))) 0) "look") {"light" 50 "color" "#ffcc88"})
+  expect("one undo step" get-in(ed-ents(undo-doc(undo-undo(let-go.hist))) [0 "look"]) {"light" 50 "color" "#ffcc88"})
   expect("the drag ends" get(let-go "light-drag") nil)
   expect("a light in a list of looks has a handle too" get(look(torch-drag "torch") 1) {"light" 40 "at" [0 -4]})
   expect("its other looks stay" get(look(torch-drag "torch") 0) {"rect" [4 8]})

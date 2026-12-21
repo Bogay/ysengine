@@ -56,7 +56,7 @@ defn ed-cue-rows(file):
 
 # Seconds a cue lasts on the strip (0: a moment).
 defn ed-cue-dur(cue):
-  v =: get(cue "for") || get(cue "secs") || get(get(cue "shake") "secs") || get(get(cue "rumble") "secs") || when(number?(get(cue "hitstop")) get(cue "hitstop")) || when(sequential?(get(cue "slowmo")) second(get(cue "slowmo")))
+  v =: get(cue "for") || get(cue "secs") || get-in(cue ["shake" "secs"]) || get-in(cue ["rumble" "secs"]) || when(number?(get(cue "hitstop")) get(cue "hitstop")) || when(sequential?(get(cue "slowmo")) second(get(cue "slowmo")))
   if number?(v): v 0
 
 # A row's height: the Timeline's, or less so that every row fits.

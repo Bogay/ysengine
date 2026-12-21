@@ -30,7 +30,7 @@ defn ed-ts-names(s):
 
 defn ed-ts-dirty?(s name):
   ts =: ed-ts(s)
-  =>: contains?(get(ts "drafts" {}) name) && (get(get(ts "drafts") name) != get(get(ts "disk" {}) name))
+  =>: contains?(get(ts "drafts" {}) name) && (get-in(ts ["drafts" name]) != get(get(ts "disk" {}) name))
 
 defn ed-ts-dirty-names(s): filterv(partial(ed-ts-dirty? s) ed-ts-names(s))
 

@@ -234,7 +234,7 @@ defn particle-impl-vec3?(v):
 
 # Is the system a 3D one (3d: true)?
 defn particle-impl-3d?(ctx):
-  get(get(ctx "sys") "3d") == true
+  get-in(ctx ["sys" "3d"]) == true
 
 defn particle-impl-color?(c):
   cond:
@@ -395,7 +395,7 @@ defn particle-impl-check-whole(ctx):
   concat: empty-out map(particle-impl-kill-msg remove(rated killed))
 
 defn particle-impl-check-stage(ctx stage):
-  blocks =: get(get(ctx "sys") stage)
+  blocks =: get-in(ctx ["sys" stage])
   cond:
     nil?(blocks): vector()
     not(sequential?(blocks)): vector(str(stage " should be a list of blocks, each on its own - line"))
@@ -623,7 +623,7 @@ defn particle-impl-check-update(ctx name arg):
 
 # The kind of what an over block drives, or nil.
 defn particle-impl-target-kind(ctx target):
-  get(particle-impl-over-targets target) || get(get(ctx "attrs") target)
+  get(particle-impl-over-targets target) || get-in(ctx ["attrs" target])
 
 defn particle-impl-check-over(ctx name arg):
   target suffix =: particle-impl-over-name(name)
@@ -696,7 +696,7 @@ defn particle-impl-check-shape(ctx arg):
 defn particle-impl-check-sprite(ctx arg):
   m =: if(map?(arg) arg {})
   img =: if(map?(arg) get(m "image") arg)
-  images =: get(get(ctx "known") "images")
+  images =: get-in(ctx ["known" "images"])
   extra =: particle-impl-check-extra(m concat(["image" "region" "anim" "facing"] particle-impl-out-common))
   more =:
     vector:
@@ -738,7 +738,7 @@ defn particle-impl-check-trail(ctx arg):
 defn particle-impl-check-on-death(ctx arg):
   m =: if(map?(arg) arg {})
   name =: get(m "particles")
-  known =: get(get(ctx "known") "particles")
+  known =: get-in(ctx ["known" "particles"])
   sub =: when((map?(known) && string?(name)) get(known name))
   extra =: particle-impl-check-extra(m ["particles" "burst" "rate" "for" "with"])
   more =:
@@ -754,7 +754,7 @@ defn particle-impl-check-on-death(ctx arg):
   vec: concat(extra more)
 
 defn particle-impl-check-anim(ctx clip-name):
-  anims =: get(get(ctx "known") "animations")
+  anims =: get-in(ctx ["known" "animations"])
   cond:
     nil?(clip-name): nil
     not(string?(clip-name)): "anim should be the name of a frame clip in animations/"
@@ -783,7 +783,7 @@ defn particle-impl-check-out-common(ctx m):
 defn particle-impl-check-out-num(ctx what v):
   cond:
     particle-impl-num?(v): nil
-    (string?(v) && (get(get(ctx "attrs") v) == "num")): nil
+    (string?(v) && (get-in(ctx ["attrs" v]) == "num")): nil
     string?(v): str(what " " pr-str(v) " is not a number attr")
     (sequential?(v) && seq(v) && every?(map? v)): first(particle-impl-check-stops("num" v true))
     else: str(what " should be a number, keys over life, a number attr or a param")

@@ -3,7 +3,7 @@
 # (gay shot examples/games/gantry --input examples/games/gantry/demo.jsonl).
 
 s0 =: test-init(1)
-level =: get(get(engine-env "scenes") "level")
+level =: get-in(engine-env ["scenes" "level"])
 idx =: \(first(keep-indexed(fn([i e] when((get(e "id") == _) i)) get(level "entities"))))
 # Saving the file with the lift's track moved: the lift follows the new one.
 moved =: test-edit-update(s0 {"scenes" {"level" assoc-in(level ["entities" idx("lift-track") "pos"] [210 300])}} {})

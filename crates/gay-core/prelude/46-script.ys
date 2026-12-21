@@ -309,7 +309,7 @@ defn script-impl-hear(scripts ctx ev acc h):
 defn scripts-draw(s scripts):
   ctx =: hash-map("s" s)
   ents =: get(s "entities" {})
-  ids =: sort(filter(fn([id] get(get(ents id) "script")) keys(ents)))
+  ids =: sort(filter(fn([id] get-in(ents [id "script"])) keys(ents)))
   vec:
     mapcat _ ids:
       fn(id):
@@ -342,7 +342,7 @@ defn script-impl-check-listens(ents id kv):
 defn scene-scan(s ids init f):
   reduce _ vector(s init) ids:
     fn(acc id):
-      r =: f(nth(acc 1) get(get(nth(acc 0) "entities") id))
+      r =: f(nth(acc 1) get-in(nth(acc 0) ["entities" id]))
       vector: assoc-in(nth(acc 0) ["entities" id] nth(r 1)) nth(r 0)
 
 # ---- tick pipeline ----

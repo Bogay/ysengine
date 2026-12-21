@@ -53,4 +53,4 @@ no-lang =: ed-cmd-run(base {"cmd" "lang-add" "locale" "xx" "key" "a" "text" "b"}
   expect("lang-get" select-keys(get(first(got.1) "cmd-reply") ["default" "locales" "missing"])
     {"default" "en" "locales" ["de" "en"] "missing" {"de" ["coins" "lang.name" "menu.quit"]}})
   expect("lang-add waits for the write" get-in(add-cmd.0 ["cmd-wait" "fs"]) "lang-save")
-  expect("lang-add unknown language" get(get(first(no-lang.1) "cmd-reply") "ok") false))
+  expect("lang-add unknown language" get-in(first(no-lang.1) ["cmd-reply" "ok"]) false))

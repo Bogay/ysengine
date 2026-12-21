@@ -55,7 +55,7 @@ defn avg-status(s): get(avg-impl(s) "status" "start")
 defn avg-done?(s): (avg-status(s) == "end")
 
 # The ending reached (a name, or nil for a plain #end), once avg-done?.
-defn avg-ending(s): get(get(avg-impl(s) "suspend") "ending")
+defn avg-ending(s): get-in(avg-impl(s) ["suspend" "ending"])
 
 # The line shown, or the last one while a menu waits under it (nil before
 # the first line): as avg-suspend gives a line.
@@ -217,9 +217,9 @@ defn avg-impl-wait(s sus):
       args =: get(sus "args" {})
       t =: get(get(s "avg") "t" 0)
       an =: hash-map("name" get(args "name") "at" get(args "at" "center") "since" t "loop" false)
-      stage =: get(get(s "avg") "stage")
+      stage =: get-in(s ["avg" "stage"])
       st =: assoc(stage "anims" conj(vec(get(stage "anims" [])) an))
-      =>: assoc(s "avg" merge(get(s "avg") hash-map("status" "anim" "stage" st "until" (t + avg-impl-anim-len(get(get(s "avg") "meta") get(args "name"))))))
+      =>: assoc(s "avg" merge(get(s "avg") hash-map("status" "anim" "stage" st "until" (t + avg-impl-anim-len(get-in(s ["avg" "meta"]) get(args "name"))))))
     else: assoc-in(s ["avg" "status"] "mode")
 
 # Seconds a (non-looping) animation plays: frames / fps.
@@ -379,7 +379,7 @@ defn avg-impl-bg-color(name):
 
 defn avg-impl-draw-bg(a opts):
   scr =: avg-impl-screen(a)
-  bg =: get(get(a "stage") "bg")
+  bg =: get-in(a ["stage" "bg"])
   look =: get(get(opts "backgrounds" {}) bg)
   rect =: vector(0 0 get(scr "width" 640) get(scr "height" 480))
   cond:
@@ -396,7 +396,7 @@ defn avg-impl-draw-chars(a opts):
   w =: get(scr "width" 640)
   h =: get(scr "height" 480)
   box =: avg-impl-box(a opts)
-  speaker =: when((get(a "status") == "line") get(get(a "suspend") "speaker"))
+  speaker =: when((get(a "status") == "line") get-in(a ["suspend" "speaker"]))
   mapcat _ get(get(a "stage") "chars" []):
     fn(c):
       info =: get(get(get(a "meta") "characters" {}) get(c "who"))
@@ -452,7 +452,7 @@ defn avg-impl-name-tag(a opts who):
   topt =: avg-impl-text-opts(a opts)
   lh =: text-line-height(topt)
   nw =: text-width(who topt) + (2 * pad)
-  col =: get(get(a "last-line") "color") || get(opts "name-color" "#e9c46a")
+  col =: get-in(a ["last-line" "color"]) || get(opts "name-color" "#e9c46a")
   =>: vector(hash-map("rect" vector((box.0 + pad) ((box.1 - lh) - 12) nw (lh + 12)) "color" get(opts "name-bg" "#2a2418f0")) merge(topt hash-map("text" who "x" ((box.0 + pad) + pad) "y" ((box.1 - lh) - 6) "color" col "w" nil)))
 
 # The menu's rows on screen: [x y w h] each, centred above the text box.
@@ -478,7 +478,7 @@ defn avg-impl-draw-menu(a opts):
   topt =: avg-impl-text-opts(a opts)
   rows =: avg-impl-menu(a)
   sel =: get(a "sel" 0)
-  title =: get(get(a "suspend") "title")
+  title =: get-in(a ["suspend" "title"])
   rects =: avg-impl-row-rects(a opts)
   head =: if(title vector(merge(topt hash-map("text" title "x" ((first(rects) || [0 40 0 0]).0 + 4) "y" (((first(rects) || [0 40 0 0]).1 - text-line-height(topt)) - 10) "color" get(opts "name-color" "#e9c46a")))) vector())
   body =: mapcat(\(avg-impl-menu-row(a opts topt get(rows _) get(rects _) (_ == sel) _)) range(count(rows)))
@@ -490,6 +490,6 @@ defn avg-impl-menu-row(a opts topt row r hot i):
 defn avg-impl-draw-end(a opts):
   scr =: avg-impl-screen(a)
   topt =: avg-impl-text-opts(a opts)
-  e =: get(get(a "suspend") "ending")
+  e =: get-in(a ["suspend" "ending"])
   title =: get(get(opts "endings" {}) e) || e
   =>: vector(hash-map("rect" vector(0 0 get(scr "width" 640) get(scr "height" 480)) "color" "#000000d0") merge(topt hash-map("text" "The End" "x" (get(scr "width" 640) / 2) "y" (get(scr "height" 480) * 0.38) "align" "center" "w" nil "size" (get(topt "size") * 2))) merge(topt hash-map("text" str(title || "") "x" (get(scr "width" 640) / 2) "y" ((get(scr "height" 480) * 0.38) + (get(topt "size") * 2) + 16) "align" "center" "w" nil "color" get(opts "name-color" "#e9c46a"))))

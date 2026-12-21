@@ -397,7 +397,7 @@ defn scene-detach(s id):
 defn scene-remove(s id):
   ids =: vec(cons(id scene-descendants(s id)))
   ents =: get(s "entities" {})
-  bodies =: keep(\(when(get(get(ents _) "body") phys-remove(_))) ids)
+  bodies =: keep(\(when(get-in(ents [_ "body"]) phys-remove(_))) ids)
   apply fx: assoc(s "entities" apply(dissoc ents ids)) bodies
 
 # phys-set effects that put every kinematic body that has a parent where
@@ -411,7 +411,7 @@ defn scene-follow-bodies(s):
       fn(id):
         e =: get(ents id)
         p =: get(e "parent")
-        when (p && contains?(ents p) && (get(get(e "body") "type") == "kinematic")):
+        when (p && contains?(ents p) && (get-in(e ["body" "type"]) == "kinematic")):
           pw =: scene-impl-world(s clips get(ents p) 0)
           w =: scene-impl-compose(scene-impl-parent-at(pw e) e)
           phys-set: id select-keys(w ["pos" "rot"])
@@ -421,7 +421,7 @@ defn scene-follow-bodies(s):
 defn scene-check(s):
   live =: get(s "entities" {})
   ids =: sort(keys(live))
-  orphans =: keep(\(when((get(get(live _) "parent") && not(contains?(live get(get(live _) "parent")))) str("entity " pr-str(_) " has parent " pr-str(get(get(live _) "parent")) ", which isn't there"))) ids)
+  orphans =: keep(\(when((get-in(live [_ "parent"]) && not(contains?(live get-in(live [_ "parent"])))) str("entity " pr-str(_) " has parent " pr-str(get-in(live [_ "parent"])) ", which isn't there"))) ids)
   cycles =: keep(\(when(scene-impl-in-cycle?(live _) str("entity " pr-str(_) " is in a parent cycle"))) ids)
   clips =: scene-clips(s)
   targets =: mapcat(partial(scene-impl-check-targets s clips) ids)
@@ -444,14 +444,14 @@ defn scene-impl-target-below?(s id cand):
   some(\(get(_ "id") == id) scene-impl-target-ancestors(s cand)) && true
 
 defn scene-impl-in-cycle?(live id):
-  scene-impl-cycle-from: live id get(get(live id) "parent") 0
+  scene-impl-cycle-from: live id get-in(live [id "parent"]) 0
 
 defn scene-impl-cycle-from(live id p n):
   cond:
     nil?(p) || not(contains?(live p)): false
     (p == id): true
     (n > count(live)): false
-    else: scene-impl-cycle-from(live id get(get(live p) "parent") inc(n))
+    else: scene-impl-cycle-from(live id get-in(live [p "parent"]) inc(n))
 
 # Adds prefab name as entity id at pos, with its "children" (ids
 # "<id>/<child>"), merged over by opts (any entity fields, "children" too).
@@ -530,7 +530,7 @@ defn scene-fire(s f):
         fn():
           if (get(f "kind") == "particles"):
             then:
-              sys =: get(get(vfx-impl-of(s) "particles") name)
+              sys =: get-in(vfx-impl-of(s) ["particles" name])
               n =: if(empty?(get(particle-stages(if(map?(sys) sys {})) "spawn" [])) 12 0)
               =>: particle-play(s name x y n if(zero?(n) {"params" {"for" 1}} {}))
             else: vfx-play(s name x y)
@@ -915,7 +915,7 @@ defn scene-impl-image-draw(layer size):
 
 defn scene-impl-cells(legend row):
   cells =: if(string?(row) map(str row) row)
-  vec: map(\(get(legend _ _)) cells)
+  mapv: \(get(legend _ _)) cells
 
 defn scene-impl-tilemap-layer(name tilesets layer):
   rows =: get(layer "rows" [])
@@ -1039,7 +1039,7 @@ defn scene-impl-bone-walk(s clips kids csf root m k):
 # Without one, game logic places the child at the parent's origin.
 defn scene-impl-parent-at(pw e):
   b =: get(e "bone")
-  m =: b && get(get(pw "bones") b)
+  m =: b && get-in(pw ["bones" b])
   if m:
     then: merge(dissoc(pw "rot-cs" "bones") scene-impl-compose-3d(pw scene-impl-m4-pose(m)))
     else: pw
@@ -1554,7 +1554,7 @@ defn scene-impl-mesh-once(clips lengths e):
   look =: some(\(when((map?(_) && some?(get(_ "mesh"))) _)) scene-impl-looks(e))
   when (look && (get(look "loop") == false)):
     name =: scene-impl-mesh-clip(clips e look)
-    secs =: string?(name) && get(get(lengths get(look "mesh")) name)
+    secs =: string?(name) && get-in(lengths [get(look "mesh") name])
     when number?(secs): vector(name secs)
 
 # The "end" event of a mesh clip played once, in the step that reaches its

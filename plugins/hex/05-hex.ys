@@ -302,7 +302,7 @@ defn hex-grid-hexes(cols rows kind):
 # nil off the map.
 defn hex-grid-get(g h kind):
   c =: hex-to-offset(h kind)
-  =>: get(get(g c.1) c.0)
+  =>: get-in(g [c.1 c.0])
 
 # Is hex h on a map stored as rows?
 defn hex-grid-in?(g h kind):

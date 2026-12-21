@@ -125,7 +125,7 @@ defn ui-syntax-spans(lang line):
 # The syntax colours for ui (and the area's opts): the theme's, else the
 # opts' "syntax-colors", else ui-syntax-dark.
 defn ui-impl-code-palette(ui opts):
-  get(get(ui "theme") "syntax") || get(opts "syntax-colors") || ui-syntax-dark
+  get-in(ui ["theme" "syntax"]) || get(opts "syntax-colors") || ui-syntax-dark
 
 # The colour of kind for ui (and the area's opts).
 defn ui-impl-code-color(ui opts kind):

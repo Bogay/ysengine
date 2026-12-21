@@ -43,9 +43,9 @@ defn spatial-grid(ents cell):
 # The indexes in the cell with key k.
 defn spatial-impl-bucket(g k):
   keys =: get(g "keys")
-  s =: get(get(g "cells") k)
+  s =: get-in(g ["cells" k])
   if s:
-    map(\(get(get(g "order") _)) take-while(\(get(keys _) == k) range(s count(keys))))
+    map(\(get-in(g ["order" _])) take-while(\(get(keys _) == k) range(s count(keys))))
     vector()
 
 defn spatial-impl-near?(xs ys i x y r):

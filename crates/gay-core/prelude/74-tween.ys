@@ -110,7 +110,7 @@ defn tween-impl-ats(tw): set(map(\(get(_ "at")) get(tw "segs")))
 # pos / rot belong to the physics world.
 defn tween-impl-check-body(s seg):
   id =: get(seg "target")
-  moves =: string?(id) && contains?(set(["pos" "rot"]) get(get(seg "at") 2))
+  moves =: string?(id) && contains?(set(["pos" "rot"]) get-in(seg ["at" 2]))
   when (moves && get-in(s vector("entities" id "body"))):
     throw: ex-info(str("tween can't move " pr-str(get(seg "target")) " " get(seg "path") ":" " it has a physics body, so use phys-* effects (docs/prelude/physics.md)") {})
 
@@ -235,7 +235,7 @@ defn tween-impl-gone?(s segs):
 # value, earlier segments on the same value are settled at its start time,
 # so chained steps start where the previous one ended.
 defn tween-impl-capture(s segs t1):
-  todo =: sort-by(\(get(get(segs _) "t0")) filter(\(not(get(get(segs _) "started")) && (get(get(segs _) "t0") <= t1)) range(count(segs))))
+  todo =: sort-by(\(get-in(segs [_ "t0"])) filter(\(not(get-in(segs [_ "started"])) && (get-in(segs [_ "t0"]) <= t1)) range(count(segs))))
   reduce: tween-impl-capture-one vector(s segs) todo
 
 # Capture segment i, after acc = [s segs].
@@ -282,7 +282,7 @@ defn tween-impl-events(tw t0 t1):
       back =: get(tw "yoyo") && odd?(p)
       at =: (p * len) + if(back (len - get(c "t")) get(c "t"))
       =>: hash-map("at" at "name" get(c "name"))
-  vec: map(\(get(_ "name")) sort-by(\(get(_ "at")) filter(\(tl-impl-in?(t0 t1 get(_ "at"))) hits)))
+  mapv: \(get(_ "name")) sort-by(\(get(_ "at")) filter(\(tl-impl-in?(t0 t1 get(_ "at"))) hits))
 
 # Advance one tween by dt. Returns [s tw-or-nil events].
 defn tween-impl-advance(s tw dt):
