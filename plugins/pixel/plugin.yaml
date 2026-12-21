@@ -1,5 +1,5 @@
 # A built-in plugin (docs/plugins/pixel.md): a pixel art editor as a ui
-# widget, shared by the sketch (sketch/) and the editor's Pixel tool
+# widget, shared by the sketch (examples/sketch/) and the editor's Pixel tool
 # (editor/plugins/pixel-art/). `requires: [pixel]` loads it.
 name: pixel
 version: "1.0"

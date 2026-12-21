@@ -23,6 +23,6 @@ crash.log
 /website/dist
 .wrangler/
 
-# The sketch's save slot and added assets when run from the repo (gay run sketch).
-sketch/saves/
-sketch/play/
+# The sketch's save slot and added assets when run from the repo (gay run examples/sketch).
+examples/sketch/saves/
+examples/sketch/play/

@@ -137,7 +137,7 @@ linked.
 Open the pages through `serve.py` or another web server, not as `file://`. See
 [web/README.md](../web/README.md) for the studio and how the pages work.
 
-**The sketch** (`web/sketch.html`, `sketch/main.ys`) is the small way in, like pyxel's web
+**The sketch** (`web/sketch.html`, `examples/sketch/main.ys`) is the small way in, like pyxel's web
 editor: one `main.ys` on the left, the game running on the right. **Run** (F5 or ctrl+enter)
 starts it afresh from the code; with **Live** on, a pause in typing loads the change into the
 running game, keeping its state (after an error it starts afresh). Click the game to play it,
@@ -146,14 +146,14 @@ the code to type again. The code is kept in the browser; **Share** puts it in th
 `main.ys` where you choose. **Assets** adds an image (`.png`) or a sound (`.wav`, `.ogg`, `.mp3`)
 you pick to the game's `assets/`, and the game uses it by name (`sprite: hero`,
 `{"sound" "zap"}`); a file of the same name is replaced. In the browser they are kept with the
-code (IndexedDB); on the desktop they go in `sketch/play/assets/`. **Draw** puts a pixel art editor
+code (IndexedDB); on the desktop they go in `examples/sketch/play/assets/`. **Draw** puts a pixel art editor
 where the code was (the [pixel plugin](plugins/pixel.md), as the editor's Pixel art tool): Save writes
 `assets/<name>.png` (the frames side by side, with an `.atlas.json` naming them `<name>-1` ...) and
 `<name>.pixel.yaml` to open again, and the game draws the new picture at once. **Sound** puts a sound
 effect editor there (the [sfx plugin](plugins/sfx.md), as the editor's Sound effects tool): Save writes
 the effects as numbers to the game's `data/sfx.yaml`, and a game with `requires: [sfx, synth]` makes
 them into sounds with `sfx-sounds(env)` in `init` and plays one by name. It is a GAY Engine game itself (it hosts the game with its code in
-memory: [host](prelude/host.md)), so `gay run sketch` runs it on the desktop too, keeping the
+memory: [host](prelude/host.md)), so `gay run examples/sketch` runs it on the desktop too, keeping the
 code in its save slot.
 
 ## When something goes wrong
