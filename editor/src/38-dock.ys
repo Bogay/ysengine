@@ -1,0 +1,116 @@
+!ys-0
+
+# The bottom dock (editor UX scope, PR 12 and 13): a panel under the view
+# with tabs, whichever tool is on and while playing too. Its own tabs are
+# the game's Console and Log (the Code tool's, 58-console.ys, sharing their
+# state); an editor plugin adds one by defining
+#
+#   ed-<p>-dock(ui s r) -> ui              draw the tab's body in rect r
+#   ed-<p>-dock-edits(s ui in) -> [s fx]   read its widgets (optional)
+#
+# The toolbar's terminal button opens and closes it. Drag its top edge to
+# resize it (double-click resets); the height is kept in the prefs with
+# the other pane sizes. The Timeline, when open, sits above it.
+#
+# State: s.dock {"open" bool "tab" id}, id "console", "log" or a plugin's
+# name.
+
+DOCK-H =: 220
+DOCK-MIN =: 120
+DOCK-TABS =: 34
+
+defn ed-dock(s): get(s "dock" {})
+
+defn ed-dock-open?(s): boolean(get(ed-dock(s) "open"))
+
+# The tabs: [[id label] ...].
+defn ed-dock-tabs():
+  vec: concat([["console" "Console"] ["log" "Log"]] map(\(vector(_ _)) filter(\(ed-tool-fn(_ "dock")) plugins())))
+
+defn ed-dock-tab(s):
+  t =: get(ed-dock(s) "tab" "console")
+  =>: if(some(\(first(_) == t) ed-dock-tabs()) t "console")
+
+defn ed-dock-set(s m): assoc(s "dock" merge(ed-dock(s) m))
+
+# The layout with the dock under the view, when it is open and the view has
+# room for it.
+defn ed-dock-layout(s lay):
+  r =: lay.view
+  h =: clamp(ed-layout-pref(s "dock" DOCK-H) DOCK-MIN max(DOCK-MIN (r.3 - 160)))
+  if (ed-dock-open?(s) && (r.3 > (h + 120))):
+    then: merge(lay hash-map("view" vector(r.0 r.1 r.2 (r.3 - h)) "dock" vector(r.0 ((r.1 + r.3) - h) r.2 h)))
+    else: lay
+
+# The Code tool shows this tab itself (same widgets): the dock leaves it.
+defn ed-dock-dup?(s tab):
+  code-tab =: get(get-in(s ["tools" "code"] {}) "tab" 0)
+  =>: (get(s "tool") == "code") && (((tab == "console") && (code-tab == 3)) || ((tab == "log") && (code-tab == 4)))
+
+defn ed-dock-panel(ui s r):
+  tabs =: ed-dock-tabs()
+  tab =: ed-dock-tab(s)
+  idx =: first(keep-indexed(\(when((first(_2) == tab) _1)) tabs)) || 0
+  ui =: ui-draw(ui hash-map("rect" r "color" ui-impl-color(ui "panel")) hash-map("rect" vector(r.0 r.1 r.2 1) "color" ui-impl-color(ui "divider")))
+  ui =: ui-tabs(ui "dock-tabs" vector((r.0 + 8) (r.1 + 4) min(480 (r.2 - 56)) 26) mapv(second tabs) idx {"size" 13})
+  ui =: ed-icon-btn(ui "dock-x" vector(((r.0 + r.2) - 34) (r.1 + 3) 28 28) "close" "Close the dock" false false)
+  b =: vector((r.0 + 8) (r.1 + DOCK-TABS) (r.2 - 16) ((r.3 - DOCK-TABS) - 6))
+  st =: get-in(s ["tools" "code"] {})
+  cond:
+    ed-dock-dup?(s tab): ui-label(ui "The Code tool shows this tab on the right." b.0 (b.1 + 8) {"color" "dim" "size" 13})
+    (tab == "console"): ed-con-panel(ui st b)
+    (tab == "log"): ed-log-panel(ui st b)
+    else: ed-tool-fn(tab "dock")(ui s b)
+
+# The toolbar button, the tabs, the close button and the shown tab's
+# widgets. Returns [s fx].
+defn ed-dock-input(s ui in):
+  tabs =: ed-dock-tabs()
+  s =: if(ui-clicked?(ui "dock-open") ed-dock-set(s {"open" not(ed-dock-open?(s))}) s)
+  s =: if(ui-clicked?(ui "dock-x") ed-dock-set(s {"open" false}) s)
+  s =: if(ui-changed?(ui "dock-tabs") ed-dock-set(s {"tab" first(nth(tabs ui-value(ui "dock-tabs" 0) ["console"]))}) s)
+  tab =: ed-dock-tab(s)
+  cond:
+    (not(ed-dock-open?(s)) || ed-dock-dup?(s tab)): vector(s [])
+    ((tab == "console") || (tab == "log")): ed-dock-con-edits(s ui in)
+    ed-tool-fn(tab "dock-edits"): ed-tool-fn(tab "dock-edits")(s ui in)
+    else: vector(s [])
+
+# The Console and Log in the dock run on the Code tool's state; while the
+# Code tool is on it runs them itself. A Log line that names a place opens
+# it in the Code tool.
+defn ed-dock-con-edits(s ui in):
+  if (get(s "tool") == "code"):
+    then: vector(s [])
+    else:
+      st0 =: get-in(s ["tools" "code"] {})
+      r =: ed-con-edits(st0 ui in)
+      s =: assoc-in(s ["tools" "code"] r.0)
+      opened =: (get(r.0 "file") != get(st0 "file")) || (get(r.0 "goto-after") != get(st0 "goto-after")) || get(r.0 "focus-code")
+      =>: vector(if(opened ed-pick-tool-name(s "code") s) r.1)
+
+# The toolbar's dock button, left of the Aa button (and the studio's
+# Games button), in both modes.
+defn ed-dock-button(ui s r):
+  x =: (r.0 + r.2) - if(ed-studio(s) 176 96)
+  b =: vector(x (r.1 + 8) 32 32)
+  ui =: ui-draw(ui hash-map("rect" vector((x - 4) r.1 40 r.3) "color" ui-impl-color(ui "panel")))
+  =>: ed-icon-btn(ui "dock-open" b "terminal" "Dock - the game's Console and Log, and plugin panels" ed-dock-open?(s) false)
+
+# {cmd: dock}: open or close the dock ("open") and pick a tab ("tab", an id
+# from "tabs"). Replies {"open" "tab" "tabs"}.
+defn ed-cmd-dock(s c):
+  ids =: mapv(first ed-dock-tabs())
+  t =: get(c "tab")
+  if (t && not(some(\(_ == str(t)) ids))):
+    then: ed-cmd-fail(s c str("no dock tab " pr-str(t) " (tabs " ed-cmd-names(ids) ")"))
+    else:
+      s =: if(contains?(c "open") ed-dock-set(s {"open" boolean(get(c "open"))}) s)
+      s =: if(t ed-dock-set(s {"tab" str(t) "open" if(contains?(c "open") boolean(get(c "open")) true)}) s)
+      =>: ed-cmd-ok(s c hash-map("open" ed-dock-open?(s) "tab" ed-dock-tab(s) "tabs" ids))
+
+# The dock's height while its top edge is dragged to y.
+defn ed-dock-drag-h(lay y):
+  d =: get(lay "dock") || vector(0 (lay.view.1 + lay.view.3) 0 0)
+  bottom =: d.1 + d.3
+  =>: clamp((bottom - y) DOCK-MIN max(DOCK-MIN ((lay.view.3 + d.3) - 160)))

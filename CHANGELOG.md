@@ -9,6 +9,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A dock under the editor's view (editor UX PR 12-13).** The toolbar's terminal button opens a
+  bottom panel with the game's Console and Log, with any tool on and while playing; drag its top
+  edge to resize it. An editor plugin adds a tab with `ed-<name>-dock(ui s r)` (and
+  `ed-<name>-dock-edits`). `{cmd: dock, tab: log}` opens it from a script.
 - **`pose` on mesh draws: bones set from code.** `pose: {node: {rot turn pos scale}}` turns,
   moves or scales a glTF file's nodes over what its clips give (or its rest pose): a head that
   follows the camera, a tail that swings, an arm that aims. `rot` replaces a node's rotation,
