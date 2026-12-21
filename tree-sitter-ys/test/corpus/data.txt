@@ -1,0 +1,140 @@
+===========================
+data block with code inside
+===========================
+
+defn config()::
+  title: Snake
+  width:: COLS * CELL
+  background: '#0e1a14'
+  angle: -1.5
+
+---
+
+(source_file
+  (pair
+    (key
+      (symbol)
+      (call
+        (symbol)))
+    (data_sep)
+    (data_block
+      (data_pair
+        (plain_scalar)
+        (code_sep)
+        (data
+          (plain_scalar)))
+      (data_pair
+        (plain_scalar)
+        (data_sep)
+        (expressions
+          (symbol)
+          (symbol)
+          (symbol)))
+      (data_pair
+        (plain_scalar)
+        (code_sep)
+        (data
+          (string)))
+      (data_pair
+        (plain_scalar)
+        (code_sep)
+        (data
+          (plain_scalar))))))
+
+==============================
+a sequence at the key's indent
+==============================
+
+GROUPS =::
+- title: Start here
+  pages: [getting-started, troubleshooting]
+- text: arrow keys
+
+---
+
+(source_file
+  (pair
+    (key
+      (symbol))
+    (assign_data_sep)
+    (data_sequence
+      (data_sequence_item
+        (data_block
+          (data_pair
+            (plain_scalar)
+            (code_sep)
+            (data
+              (plain_scalar)))
+          (data_pair
+            (plain_scalar)
+            (code_sep)
+            (data
+              (flow_sequence
+                (flow_plain)
+                (flow_plain))))))
+      (data_sequence_item
+        (data_block
+          (data_pair
+            (plain_scalar)
+            (code_sep)
+            (data
+              (plain_scalar))))))))
+
+=============
+block scalars
+=============
+
+intro =::
+  text: >-
+    Two lines
+    of text
+  after: 1
+
+---
+
+(source_file
+  (pair
+    (key
+      (symbol))
+    (assign_data_sep)
+    (data_block
+      (data_pair
+        (plain_scalar)
+        (code_sep)
+        (block_scalar))
+      (data_pair
+        (plain_scalar)
+        (code_sep)
+        (data
+          (plain_scalar))))))
+
+=============================
+flow mapping with code values
+=============================
+
+defn fresh(yaw):: {yaw:: yaw, boulders: 0, url: https://x/ab}
+
+---
+
+(source_file
+  (pair
+    (key
+      (symbol)
+      (call
+        (symbol)
+        (symbol)))
+    (data_sep)
+    (data
+      (flow_mapping
+        (flow_pair
+          (flow_plain)
+          (data_sep)
+          (symbol))
+        (flow_pair
+          (flow_plain)
+          (code_sep)
+          (flow_plain))
+        (flow_pair
+          (flow_plain)
+          (code_sep)
+          (flow_plain))))))

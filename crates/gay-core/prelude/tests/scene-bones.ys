@@ -72,7 +72,7 @@ defn sb-errmsg(f):
   expect("and leaves error answers alone" scene-entity(sb-err "robot") scene-entity(sb-s "robot"))
   truthy("then a child's world pose goes through its bone" \(sb-near(_ [13.1 2 -1])) get(scene-posed(sb-picked "sword") "pos"))
   truthy("and so does its subtree's" \(sb-near(_ [14.1 2 -1])) get(scene-posed(sb-picked "gem") "pos"))
-  truthy("scene-world-all agrees" \(sb-near(_ [14.1 2 -1])) get(get(scene-world-all(sb-picked) "gem") "pos"))
+  truthy("scene-world-all agrees" \(sb-near(_ [14.1 2 -1])) get-in(scene-world-all(sb-picked) ["gem" "pos"]))
   truthy("scene-set-world works in the bone's space" \(sb-near(_ [0 0 0])) get(scene-entity(scene-set-world(sb-picked "sword" {"pos" [13 2 -1]}) "sword") "pos"))
   truthy("a bone pose round-trips" \(sb-near(_ [1 2 3])) get(scene-impl-m4-pose(sb-hand) "pos"))
   truthy("with its turn" \(sb-near(_ quat-axis-angle([1 0 0] sb-half))) get(scene-impl-m4-pose(sb-hand) "rot"))

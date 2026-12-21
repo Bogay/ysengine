@@ -23,7 +23,7 @@ west =: edge(at(s0 [-1 120]))
 gold =: test-run(at(west [200 200]) [{}])
 
 # A re-import while the game runs (Watch): Door-8ac5dd moved down 16 px.
-file0 =: get(get(engine-env "scenes") "World_Level_0")
+file0 =: get-in(engine-env ["scenes" "World_Level_0"])
 moved =: update-in(file0 ["entities"] \(mapv(fn([e] if((get(e "id") == "Door-8ac5dd") assoc(e "pos" [176 136]) e)) _)))
 live =: test-edit(got {"scenes" {"World_Level_0" moved}})
 

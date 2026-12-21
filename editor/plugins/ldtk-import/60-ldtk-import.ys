@@ -56,7 +56,7 @@ defn ldtk-list-answer(in id):
 # (or pick the first) and check it.
 defn ldtk-listed(s in):
   st =: ldtk-st(s)
-  ids =: vec(filter(\(fs-answer(in _)) get(st "listing" [])))
+  ids =: filterv(\(fs-answer(in _)) get(st "listing" []))
   if empty?(ids):
     then: vector(s [])
     else:

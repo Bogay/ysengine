@@ -1,0 +1,37 @@
+# vec(map(...)) is mapv(...) and vec(filter(...)) is filterv(...): one step,
+# no lazy sequence between. The lint's vec-of-map rule (docs/lint.md), for
+# every .ys file: `gay lint --fix` rewrites only a game's own files.
+id: vec-of-map
+language: ys
+severity: warning
+message: "`vec(map(...))` is `mapv(...)`, and `vec(filter(...))` is `filterv(...)`"
+rule:
+  pattern: vec($F($$$ARGS))
+constraints:
+  F:
+    regex: ^(map|filter)$
+transform:
+  FV:
+    replace:
+      source: $F
+      replace: (.+)
+      by: ${1}v
+fix: $FV($$$ARGS)
+---
+# The same written as a YAML pair: `vec: map(f xs)` is `mapv: f xs`.
+id: vec-of-map-pair
+language: ys
+severity: warning
+message: "`vec: map(...)` is `mapv: ...`, and `vec: filter(...)` is `filterv: ...`"
+rule:
+  pattern: 'vec: $F($$$ARGS)'
+constraints:
+  F:
+    regex: ^(map|filter)$
+transform:
+  FV:
+    replace:
+      source: $F
+      replace: (.+)
+      by: ${1}v
+fix: '$FV: $$$ARGS'

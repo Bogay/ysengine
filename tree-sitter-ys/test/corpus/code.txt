@@ -1,0 +1,152 @@
+=================
+defn with a block
+=================
+
+!ys-0
+
+# A comment
+defn steer(s in):
+  p =: input-actions(in).pressed
+  if (p && not(back)): assoc(s "next" p) s
+
+---
+
+(source_file
+  (tag)
+  (comment)
+  (pair
+    (key
+      (symbol)
+      (call
+        (symbol)
+        (symbol)
+        (symbol)))
+    (code_sep)
+    (block
+      (pair
+        (key
+          (symbol))
+        (assign_sep)
+        (expressions
+          (member
+            (call
+              (symbol)
+              (symbol))
+            (symbol))))
+      (pair
+        (key
+          (symbol)
+          (group
+            (symbol)
+            (symbol)
+            (call
+              (symbol)
+              (symbol))))
+        (code_sep)
+        (expressions
+          (call
+            (symbol)
+            (symbol)
+            (string)
+            (symbol))
+          (symbol))))))
+
+======================
+dot chains and indexes
+======================
+
+x =: s.dir.0 + S.snake.count()
+
+---
+
+(source_file
+  (pair
+    (key
+      (symbol))
+    (assign_sep)
+    (expressions
+      (member
+        (member
+          (symbol)
+          (symbol))
+        (number))
+      (symbol)
+      (call
+        (member
+          (member
+            (symbol)
+            (symbol))
+          (symbol))))))
+
+=============================
+lambdas, regexes and keywords
+=============================
+
+y =: filter(\(re-find(/^a\s/ _)) xs) :key
+
+---
+
+(source_file
+  (pair
+    (key
+      (symbol))
+    (assign_sep)
+    (expressions
+      (call
+        (symbol)
+        (lambda
+          (call
+            (symbol)
+            (regex)
+            (symbol)))
+        (symbol))
+      (keyword))))
+
+=========================
+a value on the next lines
+=========================
+
+defn f(x):
+  g(x
+    1)
+
+---
+
+(source_file
+  (pair
+    (key
+      (symbol)
+      (call
+        (symbol)
+        (symbol)))
+    (code_sep)
+    (block
+      (expression_statement
+        (call
+          (symbol)
+          (symbol)
+          (number))))))
+
+================
+assign with data
+================
+
+MODES =:: {"play": {"crash": "over"}}
+
+---
+
+(source_file
+  (pair
+    (key
+      (symbol))
+    (assign_data_sep)
+    (data
+      (flow_mapping
+        (flow_pair
+          (string)
+          (code_sep)
+          (flow_mapping
+            (flow_pair
+              (string)
+              (code_sep)
+              (string))))))))

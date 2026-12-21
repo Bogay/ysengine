@@ -1,0 +1,11 @@
+name = "YS"
+grammar = "ys"
+path_suffixes = ["ys"]
+line_comments = ["# "]
+tab_size = 2
+brackets = [
+  { start = "(", end = ")", close = true, newline = false },
+  { start = "[", end = "]", close = true, newline = false },
+  { start = "{", end = "}", close = true, newline = false },
+  { start = "\"", end = "\"", close = true, newline = false, not_in = ["string"] },
+]

@@ -44,6 +44,10 @@ game-test dir *args: build
 edit game *args: build
     {{bin}} edit examples/games/{{game}} {{args}}
 
+# The YS tree-sitter grammar: build (ys.so for ast-grep), generate, test, fix [PATHS] (scripts/ys-grammar.sh)
+ys-grammar *args:
+    scripts/ys-grammar.sh {{args}}
+
 # --- browser --------------------------------------------------------------------
 
 # Build the browser's wasm packages: just web [engine|physics] [--no-install]

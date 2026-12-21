@@ -103,7 +103,7 @@ defn ui-center(r w h):
 # A theme color that the theme may not have yet ("panel", "divider"), with a
 # ui-theme key to fall back to.
 defn ui-impl-layout-color(ui k fallback):
-  get(get(ui "theme") k) || ui-impl-color(ui fallback)
+  get-in(ui ["theme" k]) || ui-impl-color(ui fallback)
 
 # Mouse press and drag handling for parts that are not in the focus order
 # (dividers, scroll bars, close buttons). Returns [ui w] with "over", "held",

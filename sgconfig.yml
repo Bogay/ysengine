@@ -1,0 +1,10 @@
+# ast-grep (https://ast-grep.github.io) on YS files, with the tree-sitter grammar in
+# tree-sitter-ys/. Build its library first: scripts/ys-grammar.sh build. Then, for example,
+#   ast-grep run --custom-languages allow -l ys -p 'vec(map($$$A))'
+#   ast-grep scan --custom-languages allow            # tree-sitter-ys/rules, -U to rewrite
+ruleDirs:
+  - tree-sitter-ys/rules
+customLanguages:
+  ys:
+    libraryPath: tree-sitter-ys/ys.so
+    extensions: [ys]

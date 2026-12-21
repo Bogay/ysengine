@@ -331,7 +331,7 @@ defn auth-oauth-token(req provider p entry done):
         else: auth-oauth-user(req provider p entry tok done)
 
 defn auth-oauth-user(req provider p entry tok done):
-  ask fetch(get(get(entry 'ends') 'user') hash-map('headers' hash-map('authorization' str('Bearer ' tok)))):
+  ask fetch(get-in(entry ['ends' 'user']) hash-map('headers' hash-map('authorization' str('Bearer ' tok)))):
     fn(res):
       user =: res.body
       subject =: when(map?(user) get(user get(p 'subject')))

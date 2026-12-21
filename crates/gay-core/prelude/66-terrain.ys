@@ -147,7 +147,7 @@ defn terrain-impl-valid?(m mode):
 
 # Every mask of a mode, in increasing order (blob-47's order).
 defn terrain-impl-masks(mode):
-  vec: filter(\(terrain-impl-valid?(_ mode)) range(256))
+  filterv: \(terrain-impl-valid?(_ mode)) range(256)
 
 # A mask key ("n e", "full", "none") as its 8-bit number, or nil when it is
 # not a mask of mode.
@@ -226,7 +226,7 @@ defn terrain-impl-compile(ts):
 defn terrain-impl-cell(c grid cx cy v):
   t =: string?(v) && get(c v)
   if t:
-    then: terrain-impl-pick(get(get(t "table") terrain-impl-bits(grid cx cy v get(t "mode"))) cx cy)
+    then: terrain-impl-pick(get-in(t ["table" terrain-impl-bits(grid cx cy v get(t "mode"))]) cx cy)
     else: v
 
 # A list of tiles is variants, unless it is one [col row].

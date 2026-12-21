@@ -1,0 +1,14 @@
+id = "gay-engine-ys"
+name = "YS (GAY Engine)"
+version = "0.1.0"
+schema_version = 1
+authors = ["Bogay"]
+description = "Highlighting for YS, the YAMLScript GAY Engine runs"
+repository = "https://github.com/Bogay/ysengine"
+
+[grammars.ys]
+# A dev extension can point at a local checkout instead: file:///path/to/ysengine
+repository = "https://github.com/Bogay/ysengine"
+rev = "main"
+path = "tree-sitter-ys"
+

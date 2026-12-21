@@ -109,7 +109,7 @@ defn ed-on-save-check(s in):
       theirs =: if(err nil scene-upgrade(fs-data(in "save-check")))
       s =: dissoc(s "save-check")
       s =: if((theirs == get(s "disk")) s ed-take-disk(s theirs))
-      if (get(get(s "scene-op") "op") == "conflict"):
+      if (get-in(s ["scene-op" "op"]) == "conflict"):
         then: vector(merge(s {"after-save" nil "saving-doc" nil "msg" "not saved - changed here and on disk, pick Mine or Disk"}) [])
         else: vector(merge(s {"saving-doc" ed-doc(s) "msg" "saving..."}) vector(fs-write("save" path ed-doc(s))))
 

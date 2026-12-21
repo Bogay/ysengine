@@ -26,3 +26,7 @@ crash.log
 # The sketch's save slot and added assets when run from the repo (gay run examples/sketch).
 examples/sketch/saves/
 examples/sketch/play/
+
+# The YS grammar's library for ast-grep (scripts/ys-grammar.sh build).
+/tree-sitter-ys/ys.so
+/tree-sitter-ys/node_modules

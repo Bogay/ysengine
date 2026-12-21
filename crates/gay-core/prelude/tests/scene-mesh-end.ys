@@ -23,7 +23,7 @@ me-s0 =: engine-split(scene-spawn({} scene-file(me-env "bots"))).0
 me-picks =: scene-mesh-picks(me-s0)
 me-ans =: hash-map("scene-mesh:robot" {"anims" {"Punch" 0.5 "Idle" 2 "Death" 1} "bounds" [[0 0 0] [1 1 1]] "nodes" []} "scene-mesh:crate" {"error" "still loading"})
 me-s1 =: scene-take-picks(me-s0 me-ans)
-me-ends =: \(vec(filter(fn([ev] (get(ev "name") == "end")) _)))
+me-ends =: \(filterv(fn([ev] (get(ev "name") == "end")) _))
 me-r1 =: scene-animate(me-s1 0.3)
 me-r2 =: scene-animate(me-r1.0 0.3)
 me-r3 =: scene-animate(me-r2.0 0.3)

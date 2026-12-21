@@ -25,7 +25,7 @@ defn tilemap-parse:
   (text): tilemap-parse(text {})
   (text legend):
     rows =: remove(blank? lines(text))
-    vec: map(partial(tilemap-impl-row legend) rows)
+    mapv: partial(tilemap-impl-row legend) rows
 
 # Number of columns (the longest row) and rows.
 defn tilemap-cols(grid): reduce(max 0 map(count grid))
@@ -131,7 +131,7 @@ defn cell-neighbors:
   (cx cy opts):
     stag =: map?(opts) && (get(opts "shape") == "staggered")
     diag =: map?(opts) && get(opts "diagonal")
-    vec: map(\(tilemap-impl-iso-cell(_ stag)) tilemap-impl-iso-steps(tilemap-impl-iso-of(vector(cx cy) stag) diag))
+    mapv: \(tilemap-impl-iso-cell(_ stag)) tilemap-impl-iso-steps(tilemap-impl-iso-of(vector(cx cy) stag) diag)
 
 # Is the cell solid? Cells outside the grid are solid, so nothing walks off.
 defn tile-solid?(grid cx cy solid):
@@ -198,7 +198,7 @@ defn tilemap-view(grid opts):
   tiles =: get(opts "tiles")
   cells =:
     if tiles:
-      then: vec(map(\(vec(map(tiles _))) grid))
+      then: mapv(\(mapv(tiles _)) grid)
       else: grid
   merge: dissoc(opts "tiles") {"tilemap" cells}
 
@@ -232,7 +232,7 @@ defn tilemap-colliders:
 #---------------------------------------------------------------- internals
 
 defn tilemap-impl-row(legend line):
-  vec: map(\(get(legend _ _)) map(str trim(line)))
+  mapv: \(get(legend _ _)) map(str trim(line))
 
 # How searches step, from the options: a map's "diagonal" (true / false),
 # or on a staggered map "staggered" / "staggered-diagonal".

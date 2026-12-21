@@ -28,7 +28,7 @@ defn ed-ancestors(scene doc id): ed-up(ed-parents(scene doc) id)
 defn ed-with-kids(scene doc ids):
   pm =: ed-parents(scene doc)
   in =: set(ids)
-  =>: vec(filter(fn([i] (contains?(in i) || boolean(some(in ed-up(pm i))))) map(first ed-entries(scene doc))))
+  =>: filterv(fn([i] (contains?(in i) || boolean(some(in ed-up(pm i))))) map(first ed-entries(scene doc)))
 
 defn ed-descendants(scene doc id):
   vec: remove(\(_ == id) ed-with-kids(scene doc [id]))

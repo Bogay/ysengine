@@ -127,7 +127,7 @@ pc-rm =: engine-split(scene-remove(pc-s "cart"))
 pc-rm2 =: engine-split(scene-remove(pc-s "base"))
 
 # Live edits: reparent the hand onto the base; move the hitbox in the file.
-pc-yard =: get(get(pc-env "scenes") "yard")
+pc-yard =: get-in(pc-env ["scenes" "yard"])
 pc-edit =: assoc-in(assoc-in(pc-yard ["entities" 2 "parent"] "base") ["entities" 11 "pos"] [0 5])
 pc-ed =: engine-split(scene-edited(pc-s {"scenes" {"yard" pc-edit}}))
 
@@ -159,7 +159,7 @@ pc-near2 =: \(and((abs(nth(_1 0) - nth(_2 0)) < 0.000001) (abs(nth(_1 1) - nth(_
   near("inherit [pos] follows without turning" pc-pos("tag") [100 30])
   near("non-uniform scale scales the offset" pc-pos("small") [10 5])
   near("and the child's scale" get(scene-posed(pc-s "small") "scale") [6 3])
-  truthy("scene-world-all matches scene-posed" true? every?(\(pc-near2(get(get(pc-all _) "pos") pc-pos(_))) ["arm" "hand" "tag" "small" "rival/muzzle"]))
+  truthy("scene-world-all matches scene-posed" true? every?(\(pc-near2(get-in(pc-all [_ "pos"]) pc-pos(_))) ["arm" "hand" "tag" "small" "rival/muzzle"]))
   expect("scene-posed carries no cache" contains?(scene-posed(pc-s "hand") "rot-cs") false)
   near("children of a body follow physics" get(scene-posed(pc-moved "hitbox") "pos") [40 60])
   near("a child of a body child turns with that body" get(scene-posed(pc-moved2 "hb-kid") "pos") [5 0])

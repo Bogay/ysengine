@@ -82,6 +82,61 @@ Any client that starts a command and talks to it over stdio works: run `gay lsp`
 ending in `.ys`, with the game folder (the one with `main.ys`, or `app.yaml` for a server app)
 as the root.
 
+## Syntax highlighting (tree-sitter)
+
+`tree-sitter-ys/` is a [tree-sitter](https://tree-sitter.github.io) grammar for YS: the YAML
+layout (indentation, `- ` items, flow collections, block scalars) and, in code mode, YS
+expressions (calls, dot chains, vectors, maps, `( )` groups, `\( )` lambdas, regexes,
+`:keywords`); `::` switches a value to data mode, as in YS. Every `.ys` file in the repository
+parses with it, with no error (`just ys-grammar test`). Its highlight queries are
+`tree-sitter-ys/queries/highlights.scm` (Neovim's capture names; later patterns win),
+`queries/helix/highlights.scm` (Helix's names, first match wins) and the Zed extension in
+`tree-sitter-ys/zed/`. Build the parser library once with `just ys-grammar build` (only a C
+compiler: it writes `tree-sitter-ys/ys.so`).
+
+**Neovim** (0.10 or later), with no plugin:
+
+```lua
+local grammar = vim.fn.expand('~/ysengine/tree-sitter-ys')   -- your checkout
+vim.treesitter.language.add('ys', { path = grammar .. '/ys.so' })
+vim.treesitter.query.set('ys', 'highlights', table.concat(vim.fn.readfile(grammar .. '/queries/highlights.scm'), '\n'))
+vim.api.nvim_create_autocmd('FileType', { pattern = 'ys', callback = function(a) vim.treesitter.start(a.buf, 'ys') end })
+```
+
+**Helix**: in `languages.toml`, name the grammar in the `ys` language above (`grammar = "ys"`
+in place of `"yaml"`) and add
+
+```toml
+[[grammar]]
+name = "ys"
+source = { path = "/home/you/ysengine/tree-sitter-ys" }
+```
+
+then run `hx --grammar build` and copy `tree-sitter-ys/queries/helix/highlights.scm` to
+`~/.config/helix/runtime/queries/ys/highlights.scm`.
+
+**Zed**: *zed: install dev extension* on `tree-sitter-ys/zed`, after pointing its
+`extension.toml` at your checkout (`repository = "file:///home/you/ysengine"` and `rev` set to a
+commit). Zed's precedence rules for overlapping captures have not been checked.
+
+## Rewriting code with ast-grep
+
+[ast-grep](https://ast-grep.github.io) finds and rewrites code by its syntax tree, and
+`sgconfig.yml` at the repository root gives it the YS grammar (after `just ys-grammar build`).
+ast-grep runs a grammar's library only when asked, so each command takes
+`--custom-languages allow`:
+
+```bash
+ast-grep run --custom-languages allow -l ys -p 'vec(map($$$A))'                 # find
+ast-grep run --custom-languages allow -l ys -p 'get(get($M $K) $J)' -r 'get-in($M [$K $J])' -U
+just ys-grammar fix                  # every rule in tree-sitter-ys/rules, on every .ys file
+```
+
+`$NAME` matches one expression and `$$$NAME` any number. The rules in `tree-sitter-ys/rules`
+are the lint's `vec-of-map` and `get-in` fixes for every `.ys` file (`gay lint --fix` rewrites a
+game's own files; these also reach the prelude, plugins and tests). On the editor and the sample
+games they give the same edits as `gay lint --fix`.
+
 ## `gay lint`
 
 The same checks from the command line, for CI and scripts, with each rule's level set by the

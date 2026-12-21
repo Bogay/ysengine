@@ -130,7 +130,7 @@ defn scene-camera-step(s in):
 # whole view along the axes it repeats.
 defn scene-camera-view(s w h cmds):
   cam =: get(s "camera")
-  drawn =: vec(map(partial(camera-impl-parallax cam w h) cmds))
+  drawn =: mapv(partial(camera-impl-parallax cam w h) cmds)
   if cam: camera-view(cam w h drawn) hash-map("group" drawn)
 
 # Shake s["camera"] (camera-shake on it). No camera, no change.
@@ -285,7 +285,7 @@ defn camera-impl-parallax(cam w h cmd):
     (p || e): camera-impl-parallax-one(cam w h cmd p e)
     # A scene's lit group (scene-draw with lights): its commands shift.
     (map?(cmd) && contains?(cmd "ambient") && sequential?(get(cmd "group"))):
-      assoc: cmd "group" vec(map(partial(camera-impl-parallax cam w h) get(cmd "group")))
+      assoc: cmd "group" mapv(partial(camera-impl-parallax cam w h) get(cmd "group"))
     else: cmd
 
 defn camera-impl-parallax-one(cam w h cmd p e):

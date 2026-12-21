@@ -149,7 +149,7 @@ defn ed-cmd-vfx-cue-on(s c id):
 # The cue strip selects the cue a vfx-cue changed (so a shot shows its
 # fields).
 defn ed-cmd-fx-select(r sel):
-  ok =: get(get(first(r.1) "cmd-reply") "ok")
+  ok =: get-in(first(r.1) ["cmd-reply" "ok"])
   if ok: vector(ed-tl-merge(r.0 hash-map("csel" sel "ctext" {})) r.1) r
 
 defn ed-cmd-vfx-cue(s c): ed-cmd-with-fx(s c "vfx" ed-cmd-vfx-cue-on)

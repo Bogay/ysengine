@@ -298,7 +298,7 @@ defn box3-contains?(b p):
 # Do two boxes overlap? Boxes that only touch do not.
 defn box3-hit?(a b):
   every?:
-    fn([k] ((get(get(a "min") k) < get(get(b "max") k)) && (get(get(b "min") k) < get(get(a "max") k))))
+    fn([k] ((get-in(a ["min" k]) < get-in(b ["max" k])) && (get-in(b ["min" k]) < get-in(a ["max" k]))))
     range(3)
 
 defn sphere3-hit?(ca ra cb rb):
@@ -318,17 +318,17 @@ defn box3-push(a b):
   when box3-hit?(a b):
     moves =:
       for k range(3):
-        lo =: get(get(b "max") k) - get(get(a "min") k)
-        hi =: get(get(b "min") k) - get(get(a "max") k)
+        lo =: get-in(b ["max" k]) - get-in(a ["min" k])
+        hi =: get-in(b ["min" k]) - get-in(a ["max" k])
         =>: if((lo < (0 - hi)) vector(k lo) vector(k hi))
     best =: first(sort-by(fn([m] abs(m.1)) moves))
     =>: assoc(vector(0 0 0) best.0 best.1)
 
 defn ray3-impl-slab(ray b acc k):
-  o =: get(get(ray "origin") k)
-  d =: get(get(ray "dir") k)
-  lo =: get(get(b "min") k)
-  hi =: get(get(b "max") k)
+  o =: get-in(ray ["origin" k])
+  d =: get-in(ray ["dir" k])
+  lo =: get-in(b ["min" k])
+  hi =: get-in(b ["max" k])
   t1 =: if(zero?(d) 0 ((lo - o) / d))
   t2 =: if(zero?(d) 0 ((hi - o) / d))
   tmin =: if(acc max(acc.0 min(t1 t2)) 0)

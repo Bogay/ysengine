@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A tree-sitter grammar for YS (`tree-sitter-ys/`).** Highlighting for Neovim, Helix and Zed
+  (docs/lsp.md, "Syntax highlighting"), and ast-grep finds and rewrites YS by its syntax tree
+  (`sgconfig.yml`, `just ys-grammar`). Every `.ys` file in the repository parses with it. Its
+  first rewrites, the lint's `vec-of-map` and `get-in` fixes on every `.ys` file, are applied:
+  `mapv`/`filterv` and `get-in` across the prelude, editor, plugins, tests and sample games.
+
 - **The classic browser studio is gone (studio-in-YS PR 7).** **Breaking** for links:
   `web/index.html` (the CodeMirror studio) and the website's `/repl/classic/` are removed, as
   0.6.0 said. The studio is `web/edit.html` (the website's `/repl/`), with its Code tool,

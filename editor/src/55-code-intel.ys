@@ -317,7 +317,7 @@ defn ed-ci-mark(g lines top sx u p):
 
 # The items that still fit the name being typed.
 defn ed-ci-fit(items prefix):
-  vec: filter(\(clojure::string/starts-with?(get(_ "name") prefix) && (get(_ "name") != prefix)) items)
+  filterv: \(clojure::string/starts-with?(get(_ "name") prefix) && (get(_ "name") != prefix)) items
 
 defn ed-ci-comp-ask(st prefix cur):
   t =: get(st "text" "")

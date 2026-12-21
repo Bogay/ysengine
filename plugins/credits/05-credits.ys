@@ -51,7 +51,7 @@ defn credits-entries:
     vec: concat(own pkgs engine plugins crates other)
 
 defn credits-impl-entry(id kind m texts):
-  hash-map("id" id "kind" kind "name" str((get(m "name") || id)) "version" get(m "version") "license" get(m "license") "repository" get(m "repository") "texts" vec(filter(\(not(empty?(str(second(_))))) texts)))
+  hash-map("id" id "kind" kind "name" str((get(m "name") || id)) "version" get(m "version") "license" get(m "license") "repository" get(m "repository") "texts" filterv(\(not(empty?(str(second(_))))) texts))
 
 # A crate's licence files, each [file text], from the section's texts by id.
 defn credits-impl-crate-texts(c texts):

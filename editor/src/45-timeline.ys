@@ -71,7 +71,7 @@ defn ed-tl-dirty?(s name):
   h =: get-in(s ["tl" "hists" name])
   boolean: h && (undo-dirty?(h) || not(contains?(get-in(s ["tl" "clips"] {}) name)))
 
-defn ed-tl-dirty-names(s): vec(filter(\(ed-tl-dirty?(s _)) ed-tl-names(s)))
+defn ed-tl-dirty-names(s): filterv(\(ed-tl-dirty?(s _)) ed-tl-names(s))
 
 defn ed-tl-path(name): str("animations/" name ".yaml")
 

@@ -60,7 +60,7 @@ defn level-state(src):
   s =: first(engine-split(scene-spawn(s0 scene-file(s0 "level"))))
   start =: entity-cell(s "player" [1 1])
   p =: cell-to-world(start.0 start.1 T)
-  ghosts =: vec(map(\(new-ghost(entity-cell(s _ [1 1]))) filter(partial(scene-entity s) GHOST-IDS)))
+  ghosts =: mapv(\(new-ghost(entity-cell(s _ [1 1]))) filter(partial(scene-entity s) GHOST-IDS))
   s2 =: scene-camera-init(s "level" W H)
   merge s2::
     total:: count(gems(s))

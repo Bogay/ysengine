@@ -35,7 +35,7 @@ defn input-t-step(acc i):
   in =: if(zero?(i) assoc(input-t-held "pressed" {"x" true}) input-t-held)
   conj: acc input-actions(in input-t-fb prev)
 input-t-run =: rest(reduce(input-t-step [nil] range(7)))
-input-t-pressed =: vec(map(fn([a] boolean(get-in(a ["pressed" "fire"]))) input-t-run))
+input-t-pressed =: mapv(fn([a] boolean(get-in(a ["pressed" "fire"]))) input-t-run)
 # The right trigger at 0.75 with dead zone 0.5 is half way; the stick at 0.6
 # with the default 0.2 dead zone is 0.5.
 input-t-analog =:: {"keys": {"pad-lt": true}, "pads": [{"axes": {"lx": -0.6, "ly": 0, "rt": 0.75}}]}
@@ -129,7 +129,7 @@ input-t-ab =: assoc(default-actions "fire" ["pad-rt"] "aim" ["pad-lt"])
   expect("rebind a map" get(rebind(input-t-fb "fire" "y") "fire") {"keys" ["y"] "repeat" 0.25})
   expect("unbind keeps deadzone" get(unbind-key(input-t-fb "x") "deadzone") 0.5)
   expect("repeat presses" input-t-pressed [true false false true false true false])
-  expect("repeated map" vec(map(fn([a] boolean(get-in(a ["repeated" "fire"]))) input-t-run)) [false false false true false true false])
+  expect("repeated map" mapv(fn([a] boolean(get-in(a ["repeated" "fire"]))) input-t-run) [false false false true false true false])
   near("held time" get-in(last(input-t-run) ["time" "fire"]) 0.6)
   expect("no repeat without prev" input-actions(input-t-held input-t-fb).pressed {})
   expect("first held time" get(input-actions(input-t-held input-t-fb nil) "time") {"fire" 0})

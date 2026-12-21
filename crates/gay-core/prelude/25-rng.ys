@@ -93,7 +93,7 @@ defn roll-in-rect(state rect):
 # items starts a new round.
 defn bag-draw(state name items):
   items =: vec(items)
-  bag =: get(get(state "bags") name)
+  bag =: get-in(state ["bags" name])
   fresh =: not(bag) || (get(bag "items") != items) || empty?(get(bag "left"))
   left s =: if(fresh roll-shuffle(state items) vector(get(bag "left") state))
   if empty?(left):
@@ -103,7 +103,7 @@ defn bag-draw(state name items):
       vector: first(left) assoc(s "bags" bags)
 
 # What is left in the named bag this round (nil before the first draw).
-defn bag-left(state name): get(get(get(state "bags") name) "left")
+defn bag-left(state name): get-in(get(state "bags") [name "left"])
 
 # ---- streams: separate sequences of random numbers ----
 # Every roll-* takes state.seed, so one extra roll (a spark, a sound pick)
@@ -118,9 +118,9 @@ defn bag-left(state name): get(get(get(state "bags") name) "left")
 # only "seed") with the stream's seed and args. Returns [value state]:
 # state.seed is unchanged and the stream moves on.
 defn roll-on(state stream f & args):
-  seed =: get(get(state "seeds") stream) || rng-impl-stream-seed(get(state "seed" 0) stream)
+  seed =: get-in(state ["seeds" stream]) || rng-impl-stream-seed(get(state "seed" 0) stream)
   r =: apply(f hash-map("seed" seed) args)
-  seeds =: assoc((get(state "seeds") || hash-map()) stream get(get(r 1) "seed"))
+  seeds =: assoc((get(state "seeds") || hash-map()) stream get-in(r [1 "seed"]))
   vector: get(r 0) assoc(state "seeds" seeds)
 
 # A stream's first seed: the state's seed mixed with the name's characters.

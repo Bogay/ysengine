@@ -27,7 +27,7 @@ defn tilemap-path-points:
         if (get(opts "smooth") && (o.shape != "staggered")):
           then: path-impl-smooth(cells tilemap-impl-open(grid passable opts b) tilemap-impl-cell-cost(grid get(opts "cost")))
           else: cells
-      vec: map(\(cell-center(_.0 _.1 size o)) kept)
+      mapv: \(cell-center(_.0 _.1 size o)) kept
 
 # Is the straight line between the centres of cells a and b clear: every
 # cell it passes through passable (and not in "blocked"), and both cells
@@ -162,7 +162,7 @@ defn path-impl-any(v): true
 # v (a vector by cell index, see tilemap-impl-costs) as rows shaped like
 # grid, each value through f.
 defn path-impl-rows(grid h v f):
-  vec: map-indexed(fn([cy row] vec(map(fn([cx] f(nth(v ((cx * h) + cy)))) range(count(row))))) grid)
+  vec: map-indexed(fn([cy row] mapv(fn([cx] f(nth(v ((cx * h) + cy)))) range(count(row)))) grid)
 
 defn path-impl-entity-cell(size o e):
   p =: get(e "pos")
@@ -225,7 +225,7 @@ defn path-impl-flow-detour(flow c taken):
   best =: first(sort-by(\(vector(flow-dist(flow _) _.0 _.1)) near))
   or: best c
 
-defn path-impl-at(graph n): get(get(graph n) "at")
+defn path-impl-at(graph n): get-in(graph [n "at"])
 
 defn path-impl-span(a b):
   dx =: a.0 - b.0

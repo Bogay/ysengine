@@ -151,7 +151,7 @@ defn ed-slice-make-grid(regions size grid pivot):
 
 defn ed-slice-grid-cell(regions name pivot rects rs i):
   k =: str(name "-" i)
-  p =: pivot || get(get(regions k) "pivot")
+  p =: pivot || get-in(regions [k "pivot"])
   old =: dissoc(get(regions k {}) "rect" "pivot")
   =>: assoc(rs k merge(old hash-map("rect" nth(rects i)) if(p hash-map("pivot" p) {})))
 
@@ -300,7 +300,7 @@ defn ed-slice-panel(ui s sl b):
 defn ed-slice-fields(ui sl b y):
   x =: b.0
   sel =: get(sl "sel")
-  reg =: get(get(sl "regions") sel)
+  reg =: get-in(sl ["regions" sel])
   row =: \(y + (_ * ROWH))
   ui =: ui-text-field(ed-slice-label(ui "Name" x row(0)) "sl-name" ed-slice-row(b row(0)) (get(sl "name-draft") || sel) {"max" 40})
   ui =: ui-vector(ed-slice-label(ui "Rect" x row(1)) "sl-rect" ed-slice-row(b row(1)) get(reg "rect") {"step" 1 "decimals" 0 "min" 0 "labels" ["x" "y" "w" "h"]})
@@ -326,12 +326,12 @@ defn ed-slice-edits(s ui in):
     then: ed-slice-widgets(s sl ui in)
     else: vector(s [])
 
-defn ed-slice-put(sl name f): assoc-in(sl ["regions" name] f(get(get(sl "regions") name)))
+defn ed-slice-put(sl name f): assoc-in(sl ["regions" name] f(get-in(sl ["regions" name])))
 
 defn ed-slice-widgets(s sl ui in):
   size =: get(sl "size")
   sel =: get(sl "sel")
-  has =: boolean(sel && get(get(sl "regions") sel))
+  has =: boolean(sel && get-in(sl ["regions" sel]))
   grid =: get(sl "grid")
   grid =: if(ui-changed?(ui "sl-cell") assoc(grid "cell" ui-value(ui "sl-cell" [16 16])) grid)
   grid =: if(ui-changed?(ui "sl-off") assoc(grid "offset" ui-value(ui "sl-off" [0 0])) grid)
@@ -428,7 +428,7 @@ defn ed-slice-press(sl img shift):
   reg =: get(regions sel)
   cond:
     (shift && reg): ed-slice-put(sl sel \(assoc(_ "pivot" ed-slice-pivot-at(get(_ "rect") img))))
-    hit: merge(sl {"sel" hit "name-draft" nil "drag" hash-map("move" hit "from" img "rect" get(get(regions hit) "rect"))})
+    hit: merge(sl {"sel" hit "name-draft" nil "drag" hash-map("move" hit "from" img "rect" get-in(regions [hit "rect"]))})
     else: assoc(sl "drag" hash-map("new" ed-slice-pixel(sl img)))
 
 # The pivot of rect at image point p, in 0..1, snapped to half pixels.

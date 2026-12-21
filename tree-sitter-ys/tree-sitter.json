@@ -1,0 +1,18 @@
+{
+  "grammars": [
+    {
+      "name": "ys",
+      "camelcase": "Ys",
+      "scope": "source.ys",
+      "path": ".",
+      "file-types": ["ys"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "YS (YAMLScript as GAY Engine runs it) for tree-sitter",
+    "links": { "repository": "https://github.com/Bogay/ysengine" }
+  }
+}

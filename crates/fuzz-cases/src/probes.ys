@@ -42,8 +42,8 @@ defn fuzz-tileset-check(ts): tileset-check(ts)
 defn fuzz-tileset-run(ts):
   names =: vec(concat(keys(get(ts "terrains" {})) keys(get(ts "tiles" {})) ["x"]))
   n =: count(names)
-  row =: fn([i] vec(map(\(nth(names mod((_ + i) n))) range(4))))
-  grid =: vec(map(row range(4)))
+  row =: fn([i] mapv(\(nth(names mod((_ + i) n))) range(4)))
+  grid =: mapv(row range(4))
   =>: terrain-resolve(grid ts)
 
 # ---- particles
@@ -96,7 +96,7 @@ defn fuzz-input-map(file):
 
 defn fuzz-lang(keys):
   one =: fn([k] vector(tr(k) tr(k "n" 1) tr(k "n" 2 "name" "x") tr?(k)))
-  =>: vector(vec(map(one keys)) locales() locale() lang-missing())
+  =>: vector(mapv(one keys) locales() locale() lang-missing())
 
 # ---- save slots and data files
 

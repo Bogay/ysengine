@@ -35,14 +35,14 @@ defn star-pt(cx cy r i):
   vector: (cx + (k * clojure::math/cos(a))) (cy + (k * clojure::math/sin(a)))
 
 defn star(cx cy r):
-  vec: map(\(star-pt(cx cy r _)) range(10))
+  mapv: \(star-pt(cx cy r _)) range(10)
 
 # A wave of 13 points from x0 to x1, moving with t.
 defn wave-pt(x0 x1 y t i):
   vector: (x0 + ((x1 - x0) * (i / 12))) (y + (18 * clojure::math/sin((i * 0.7) + t)))
 
 defn wave(x0 x1 y t):
-  vec: map(\(wave-pt(x0 x1 y t _)) range(13))
+  mapv: \(wave-pt(x0 x1 y t _)) range(13)
 
 defn view(s):
   t =: s.tick * 0.08

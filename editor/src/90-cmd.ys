@@ -981,7 +981,7 @@ defn ed-plugin-cmds():
   =>: reduce(fn([m f] merge(m f())) hash-map() fns)
 
 defn ed-cmd-plugin-step(s in):
-  p =: get(get(s "cmd-wait") "plugin")
+  p =: get-in(s ["cmd-wait" "plugin"])
   f =: p && ed-tool-fn(p "cmd-step")
   if f: f(s in) vector(s [])
 

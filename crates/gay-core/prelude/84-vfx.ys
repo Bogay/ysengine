@@ -244,7 +244,7 @@ defn vfx-impl-set-param(v key value inst):
   ps =: particle-params(vfx-impl-def(v inst))
   cond:
     not(contains?(ps key)): throw(ex-info(str("vfx " get(inst "name") " has no param " pr-str(key)) {}))
-    not(get(get(ps key) "live")): throw(ex-info(str("vfx param " pr-str(key) " of " get(inst "name") " is not live; mark it live (true) to change it while it plays") {}))
+    not(get-in(ps [key "live"])): throw(ex-info(str("vfx param " pr-str(key) " of " get(inst "name") " is not live; mark it live (true) to change it while it plays") {}))
     else: assoc(inst "params" assoc(get(inst "params") key value))
 
 defn vfx-impl-known(v):
@@ -276,7 +276,7 @@ defn vfx-impl-file(v name):
   files =: get(v "files")
   cond:
     not(contains?(files name)): throw(ex-info(str("no effect " pr-str(name) "; vfx/ has " pr-str(vec(sort(keys(files))))) {}))
-    contains?(get(v "bad") name): throw(ex-info(str("vfx/" name ".yaml is wrong (" get(get(v "bad") name) ")") {}))
+    contains?(get(v "bad") name): throw(ex-info(str("vfx/" name ".yaml is wrong (" get-in(v ["bad" name]) ")") {}))
     else: get(files name)
 
 # vfx-play-3d's opts: pos checked, the 3D layer by default, no follow,
@@ -293,16 +293,16 @@ defn vfx-impl-opts-3d(v name file pos opts):
 defn vfx-impl-systems(v file depth):
   cues =: filter(map? vfx-impl-cues(if(map?(file) file {})))
   own =: keep(\(get(_ "particles")) cues)
-  kids =: if((depth < vfx-impl-max-depth) mapcat(\(vfx-impl-systems(v get(get(v "files") _) (depth + 1))) keep(\(get(_ "vfx")) cues)) [])
+  kids =: if((depth < vfx-impl-max-depth) mapcat(\(vfx-impl-systems(v get-in(v ["files" _]) (depth + 1))) keep(\(get(_ "vfx")) cues)) [])
   =>: distinct(concat(own kids))
 
 defn vfx-impl-sys-3d?(systems name):
-  get(get(systems name) "3d") == true
+  get-in(systems [name "3d"]) == true
 
 # Throw when an effect played in 3D (three) plays a 2D system, or one
 # played in 2D a 3D system.
 defn vfx-impl-check-dims(v name file three):
-  wrong =: first(filter(\(not(vfx-impl-sys-3d?(get(v "particles") _) == three)) filter(\(map?(get(get(v "particles") _))) vfx-impl-systems(v file 0))))
+  wrong =: first(filter(\(not(vfx-impl-sys-3d?(get(v "particles") _) == three)) filter(\(map?(get-in(v ["particles" _]))) vfx-impl-systems(v file 0))))
   hint =: if(three str("is 2D; vfx-play-3d plays only systems with 3d" ":" " true") "is 3D; play the effect with vfx-play-3d")
   why =: str("vfx " pr-str(name) " plays the particle system " pr-str(wrong) ", which " hint)
   when wrong:
@@ -311,7 +311,7 @@ defn vfx-impl-check-dims(v name file three):
 
 # The file an instance plays: its own def (particle-play), else vfx/<name>.
 defn vfx-impl-def(v inst):
-  get(inst "def") || get(get(v "files") get(inst "name"))
+  get(inst "def") || get-in(v ["files" get(inst "name")])
 
 defn vfx-impl-defaults(file):
   into {}: map(\(vector(first(_) get(second(_) "value"))) particle-params(file))
@@ -442,7 +442,7 @@ defn vfx-impl-with(inst cue):
 # Seconds after a particles cue starts until its last particle is gone, or
 # nil while it streams for ever. until caps when particles may spawn.
 defn vfx-impl-particle-span(v inst i cue until):
-  sys =: get(get(v "particles") get(cue "particles"))
+  sys =: get-in(v ["particles" get(cue "particles")])
   st =: particle-stages(if(map?(sys) sys {}))
   ps =: merge(into({} map(\(vector(first(_) get(second(_) "value"))) particle-params(sys))) vfx-impl-with(inst cue))
   lives =: map(partial(vfx-impl-hi ps) vfx-impl-blocks(st "init" "life"))
@@ -463,7 +463,7 @@ defn vfx-impl-particle-span(v inst i cue until):
 defn vfx-impl-death-span(v ps st):
   spans =:
     for [e vfx-impl-blocks(st "events" "on-death") :when map?(e)]:
-      sub =: get(get(v "particles") get(e "particles"))
+      sub =: get-in(v ["particles" get(e "particles")])
       sst =: particle-stages(if(map?(sub) sub {}))
       sps =: merge(into({} map(\(vector(first(_) get(second(_) "value"))) particle-params(sub))) into({} map(\(vector(first(_) vfx-impl-deref(ps second(_)))) get(e "with" {}))))
       lives =: map(partial(vfx-impl-hi sps) vfx-impl-blocks(sst "init" "life"))
@@ -486,7 +486,7 @@ defn vfx-impl-burst-last(ps b):
 
 # Seconds a sprite cue shows: for, else one pass of its anim (0 without).
 defn vfx-impl-sprite-span(v inst i cue):
-  clip =: when(string?(get(cue "anim")) get(get(v "animations") get(cue "anim")))
+  clip =: when(string?(get(cue "anim")) get-in(v ["animations" get(cue "anim")]))
   if contains?(cue "for"):
     vfx-impl-num-or(inst i "for" get(cue "for") 0 0)
     if(map?(clip) anim-length(clip) 0)
@@ -741,7 +741,7 @@ defn vfx-impl-shake(s inst i cue):
 defn vfx-impl-nest(s inst i cue pos effects born):
   v =: get(s "vfx")
   name =: get(cue "vfx")
-  file =: get(get(v "files") name)
+  file =: get-in(v ["files" name])
   if (map?(file) && not(contains?(get(v "bad") name))):
     then:
       n =: get(v "n") + 1
@@ -803,7 +803,7 @@ defn vfx-impl-sprite-cmds(v inst i cue ct):
   span =: vfx-impl-sprite-span(v inst i cue)
   stop =: get(inst "stop")
   fade =: if(stop clamp((1 - ((get(inst "t") - stop) / max(get(inst "fade" 0) 0.000001))) 0 1) 1)
-  clip =: when(string?(get(cue "anim")) get(get(v "animations") get(cue "anim")))
+  clip =: when(string?(get(cue "anim")) get-in(v ["animations" get(cue "anim")]))
   if ((ct < span) && (fade > 0)):
     then:
       off =: vfx-impl-at(inst cue)
@@ -847,7 +847,7 @@ defn vfx-impl-posts(v):
         params =: into({} map(fn([k p] vector(p vfx-impl-num-or(inst i (100 + k) get(ps p) ct 0))) range(count(names)) names))
         =>: hash-map("key" vector(get(get(inst "started" {}) str(i) 0) get(inst "n") i) "cmd" hash-map("post" get(cue "post") "params" params))
   started =: sort-by(\(get(_ "key")) remove(nil? on))
-  latest =: reduce(fn([m p] assoc(m get(get(p "cmd") "post") p)) {} started)
+  latest =: reduce(fn([m p] assoc(m get-in(p ["cmd" "post"]) p)) {} started)
   =>: mapv(\(get(_ "cmd")) sort-by(\(get(_ "key")) vals(latest)))
 
 # ---- effects on scene entities (45-scene.ys draws and fires them)
@@ -933,7 +933,7 @@ defn vfx-impl-look-def(v look):
   name =: get(look "vfx")
   if some?(name):
     then:
-      file =: get(get(v "files") name)
+      file =: get-in(v ["files" name])
       when (map?(file) && not(contains?(get(v "bad") name))): file
     else:
       sys =: get(look "particles")
@@ -954,7 +954,7 @@ defn vfx-impl-look-insts(v def look name key t x y rot k):
   h =: vfx-impl-str-hash(str(name "@" key))
   pass =: fn([kk lt] assoc(base "n" vfx-impl-mix(h kk) "t" lt))
   plain =: not(some(\(contains?(look _)) ["params" "burst" "rate" "for" "blend"]))
-  spans =: (plain && get(get(v "spans") vfx-impl-look-key(look))) || vfx-impl-look-spans(v def base)
+  spans =: (plain && get-in(v ["spans" vfx-impl-look-key(look)])) || vfx-impl-look-spans(v def base)
   natural once-end e =: spans
   once =: get(look "loop") == false
   cond:
@@ -964,7 +964,7 @@ defn vfx-impl-look-insts(v def look name key t x y rot k):
       cur =: int(clojure::math/floor(t / natural))
       back =: min(7 int(clojure::math/floor(e / natural)))
       lap =: fn([kk] (t - (kk * natural)))
-      vec: map(\(assoc(pass(_ lap(_)) "stop" natural "fade" 0)) filter(\(lap(_) < e) range(max(0 (cur - back)) (cur + 1))))
+      mapv: \(assoc(pass(_ lap(_)) "stop" natural "fade" 0)) filter(\(lap(_) < e) range(max(0 (cur - back)) (cur + 1)))
 
 # [loop once-end span] of an effect played as a look: the loop length (its
 # length, else when its cues and particles are done; nil when it streams
@@ -991,7 +991,7 @@ defn vfx-impl-all-spans(v):
   base =: fn([def] hash-map("t" 0 "n" 0 "params" vfx-impl-defaults(def) "path" []))
   span =: fn([key def] try(vector(key vfx-impl-look-spans(v def base(def))) catch(Exception e nil)))
   good =: remove(\(contains?(get(v "bad") _)) keys(get(v "files")))
-  fx =: map(\(span(str("vfx/" _) get(get(v "files") _))) good)
+  fx =: map(\(span(str("vfx/" _) get-in(v ["files" _]))) good)
   ps =: map(\(span(str("particles/" _) hash-map("cues" vector(hash-map("t" 0 "particles" _))))) keys(get(v "particles")))
   into: hash-map() remove(nil? concat(fx ps))
 
@@ -1000,7 +1000,7 @@ defn vfx-impl-all-spans(v):
 defn vfx-impl-nest-span(v def depth):
   spans =:
     for [cue vfx-impl-cues(def)]:
-      file =: get(get(v "files") get(cue "vfx"))
+      file =: get-in(v ["files" get(cue "vfx")])
       when (contains?(cue "vfx") && map?(file) && (depth < vfx-impl-max-depth)):
         base =: hash-map("t" 0 "params" vfx-impl-defaults(file) "n" 0)
         =>: vfx-impl-cue-t(cue) + max((vfx-impl-end(v file base) || 0) vfx-impl-nest-span(v file (depth + 1)))
@@ -1016,7 +1016,7 @@ defn vfx-impl-look-nested(v depth inst):
     for [i range(count(cues))]:
       cue =: nth(cues i)
       ct =: get(inst "t") - vfx-impl-cue-t(cue)
-      file =: get(get(v "files") get(cue "vfx"))
+      file =: get-in(v ["files" get(cue "vfx")])
       when (contains?(cue "vfx") && map?(file) && (ct >= 0) && (nil?(stop) || (vfx-impl-cue-t(cue) <= stop)) && (depth < vfx-impl-max-depth)):
         off =: vfx-impl-at(inst cue)
         ps =: get(inst "params")
@@ -1201,7 +1201,7 @@ defn vfx-impl-live-fed(live kv):
 
 defn vfx-impl-check-particles(ctx cue):
   name =: get(cue "particles")
-  systems =: get(get(ctx "known") "particles")
+  systems =: get-in(ctx ["known" "particles"])
   sys =: when((string?(name) && map?(systems)) get(systems name))
   passed =: into({} remove(\(vfx-impl-in?(first(_) concat(["t" "particles"] get(vfx-impl-cue-keys "particles")))) cue))
   live-fed =: keep(partial(vfx-impl-live-fed get(ctx "live")) passed)
