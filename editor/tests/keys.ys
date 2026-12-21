@@ -1,6 +1,6 @@
 !ys-0
 # Shortcut keys (src/25-tools.ys, the list in src/31-prefs.ys): Q picks
-# Select, ctrl+<n> the tools by place, W/E/R the 3D gizmo in a 3D scene,
+# Select, ctrl+<n> the tools by place, W/E/R the 3D gizmo in a 3D scene (the 2D modes: handles.ys),
 # tooltips show the keys and ctrl+/ lists them all.
 
 flat =::
@@ -34,7 +34,7 @@ tips =: \(set(keep(\(get(_ "tip")) flatten(test-view(_)))))
 =>: check(
   expect("ctrl+2 picks the second tool" get(tiles "tool") second(ed-tools()))
   expect("q picks Select" get(back "tool") "select")
-  expect("w does nothing in a 2D scene" get(w2 "tool") "select")
+  expect("w in a 2D scene is the Select tool's move mode" vector(get(w2 "tool") get(w2 "gizmo2d")) ["select" "move"])
   expect("w picks the 3D tool's move gizmo" [get(w3 "tool") get(ed-3d-view(w3) "mode")] ["3d" "move"])
   expect("e picks rotate" get(ed-3d-view(e3) "mode") "rotate")
   expect("not with a mouse button held" get(held "tool") "select")

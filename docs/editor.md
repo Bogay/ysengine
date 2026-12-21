@@ -72,8 +72,9 @@ with the command's reply.
   name and key. An editor plugin that is a tool names its icon (and, if it
   wants, its key) in its `plugin.yaml` ([Editor tools](plugins.md#editor-tools)).
 - **Keys** (Godot's): **Q** picks the Select tool, **Ctrl+1** to **Ctrl+9** the
-  tools by their place in the toolbar, and in a 3D scene **W**, **E** and **R**
-  pick the 3D tool's move, rotate and scale gizmo. **Ctrl+/** (or the palette
+  tools by their place in the toolbar, and **W**, **E** and **R** pick move,
+  rotate and scale: the 3D tool's gizmo in a 3D scene, the Select tool's
+  handles in a 2D one (below). **Ctrl+/** (or the palette
   menu's **Keyboard shortcuts**) lists every key, the view's own (F, Home, C,
   the arrows) included. Letters go to a text field or the code while one has
   the keys, and to the game while playing; tool keys wait while a mouse button
@@ -118,7 +119,14 @@ with the command's reply.
   it: where things overlap, the one drawn on top wins (by the engine's pick,
   see [pick](prelude/pick.md)); an entity with no look is clicked on its dot.
   A click that doesn't move the mouse doesn't move the entity. The selected
-  one gets a box around its look (or its body). Right or middle drag pans; the
+  one gets a box around its look (or its body), with **handles**: a square on
+  each corner and edge scales it (shift on a corner keeps its shape) and the
+  knob over its top edge turns it (shift, or the grid on, snaps to 15°), both
+  about its pos and in its own frame, so a turned box grows along its own
+  sides. They write its `rot` and `scale` (local to a parent), one undo step
+  a drag, keyed at the playhead while the Timeline records. **W** hides them
+  (a drag only moves), **E** leaves the knob, **R** the squares, **Q** brings
+  them all back; the view's corner names the mode. Right or middle drag pans; the
   wheel zooms at the mouse; F frames the selected entity, or the whole scene;
   Home goes back to the game's own view. The zoom shows in the view's bottom
   left corner. Every change restarts the game from the edited scene, so what
