@@ -14,6 +14,35 @@ pub enum Kept {
     Whole(Pcm),
     /// A long one's bytes, and its length where its format says it.
     Long(Arc<[u8]>, Option<Duration>),
+    /// A WebM file's Opus track (a video's own sound), demuxed.
+    #[cfg(feature = "video-sound")]
+    Webm(Arc<crate::load_media::WebmSound>),
+}
+
+impl Kept {
+    /// The sound file at `path` (its `bytes`), as kept for its plays: a
+    /// short one decoded whole, a long one's bytes, a video's own sound.
+    pub fn open(path: &std::path::Path, bytes: Arc<[u8]>) -> anyhow::Result<Kept> {
+        if path.extension().is_some_and(|x| x == crate::audio_rules::WEBM) {
+            return Kept::webm(&bytes);
+        }
+        Ok(match crate::load::load::<crate::load_media::SoundClip>(bytes.clone())? {
+            crate::load_media::SoundClip::Whole(pcm) => Kept::Whole(pcm),
+            crate::load_media::SoundClip::Long(len) => Kept::Long(bytes, len),
+        })
+    }
+
+    /// A WebM file's Opus track, kept to play from (a build without the
+    /// video sound has none).
+    pub fn webm(bytes: &[u8]) -> anyhow::Result<Kept> {
+        #[cfg(feature = "video-sound")]
+        return Ok(Kept::Webm(Arc::new(crate::load::load::<crate::load_media::WebmSound>(bytes)?)));
+        #[cfg(not(feature = "video-sound"))]
+        {
+            let _ = bytes;
+            anyhow::bail!("this build plays no sound from WebM files (build with --features video)")
+        }
+    }
 }
 
 /// A sound decoded whole ([`Pcm`]), played from any point at once, once

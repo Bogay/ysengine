@@ -51,7 +51,7 @@ globalThis.AudioContext = class {
   createBiquadFilter() { return node({ frequency: param(), Q: param() }); }
   createDelay() { return node({ delayTime: param() }); }
   createDynamicsCompressor() { return node({ threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() }); }
-  decodeAudioData(b) { return Promise.resolve({ bytes: b.byteLength, duration: 2 }); }
+  decodeAudioData(b) { return b.byteLength === 5 ? Promise.reject(new Error('no sound track')) : Promise.resolve({ bytes: b.byteLength, duration: 2 }); }
 };
 // The engine's module from disk; game assets: every name but "gone" is there.
 const fetched = [];
@@ -62,7 +62,9 @@ globalThis.fetch = async (url) => {
     return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
   }
   fetched.push(u.pathname);
-  return { ok: !u.pathname.includes('/gone.'), arrayBuffer: async () => new ArrayBuffer(4) };
+  // speech and silent are videos with no sound file beside them; silent has no sound track.
+  const away = u.pathname.includes('/gone.') || /\/(speech|silent)\.(wav|ogg|mp3)$/.test(u.pathname);
+  return { ok: !away, arrayBuffer: async () => new ArrayBuffer(u.pathname.endsWith('/silent.webm') ? 5 : 4) };
 };
 await loadEngine(); // so the waits below need not wait for it
 const near = (a, b) => Math.abs(a - b) < 1e-6;
@@ -128,6 +130,21 @@ check(`from: 1.5 s in, round a 2 s loop, at most the end (${offsets})`, same(off
 a.effect({ 'sound-stop': 'from' });
 a.effect({ 'sound-stop': 'round' });
 await settle();
+// A video's sound: the file beside it, else the video's own track; one
+// with none says nothing.
+logs.length = 0;
+// A plain sound of that name finds nothing, which the video's doesn't keep.
+a.effect({ sound: 'speech' });
+await settle();
+check('a plain sound with no file says so', logs.length === 1);
+logs.length = 0;
+a.effect({ sound: 'speech', id: 'video:t' });
+a.effect({ sound: 'silent', id: 'video:s' });
+await settle();
+check('a video with no file beside it plays its own track', fetched.includes('/assets/speech.webm') && [...a.nodes.values()].some((n) => n.name === 'speech' && n.src));
+check('one with no track either says nothing', fetched.includes('/assets/silent.webm') && logs.length === 0);
+a.effect({ 'sound-stop': 'video:t' });
+
 // A file that loaded late starts that much further in, to stay with what
 // it follows; one timed with `at` doesn't.
 check('late: further in', startOffset({ duration: 10 }, { from: 2, at: null }, 0.5) === 2.5);

@@ -312,6 +312,16 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                     for _ in s.take(1 << 14) {}
                 }
             }
+            // A WebM file's Opus track (a video's own sound), from its start,
+            // part-way and round a loop.
+            #[cfg(feature = "video")]
+            if let Ok(w) = load::<load_media::WebmSound>(data) {
+                let w = std::sync::Arc::new(w);
+                for (secs, looping) in [(0.0, false), (0.5, false), (3.0, true)] {
+                    let s = load_media::OpusSource::new(w.clone(), looping, std::time::Duration::from_secs_f64(secs));
+                    for _ in s.take(1 << 14) {}
+                }
+            }
         }
         InputKind::Video => {
             #[cfg(feature = "video")]
@@ -509,7 +519,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::MeshVerts => vec![],
         InputKind::Image => glob(&["examples/games/*/assets", "editor/assets"], &["png"]),
         InputKind::Font => glob(&["examples/games/*/assets", "tests/fonts"], &["ttf", "otf"]),
-        InputKind::Sound => glob(&["examples/games/*/assets", "tests/sound"], &["wav", "ogg", "mp3"]),
+        InputKind::Sound => glob(&["examples/games/*/assets", "tests/sound"], &["wav", "ogg", "mp3", "webm"]),
         InputKind::Video => glob(&["examples/games/*/assets", "tests/video"], &["webm"]),
         InputKind::Ldtk => glob(&["examples/games/*/ldtk", "tests/ldtk"], &["ldtk", "ldtkl"]),
         InputKind::Aseprite => glob(&["examples/games/*/aseprite"], &["json"]),

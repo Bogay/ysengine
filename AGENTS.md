@@ -58,7 +58,7 @@ The `/verify` skill (`.claude/skills/verify/SKILL.md`) runs `cargo xtask check` 
 working (headless shot, Xvfb window or browser). Use it before opening or merging a PR.
 
 Outside input (files, saves, messages, answers, assets, package archives) is parsed only in `crates/gay-formats/src/load.rs`,
-`crates/gay-formats/src/load_media.rs` and `crates/gay-formats/src/load_archive.rs`: each kind is an `InputKind` with a fuzz case in `crates/fuzz-cases`, and
+`crates/gay-formats/src/load_media.rs` (with its submodules in `load_media/`) and `crates/gay-formats/src/load_archive.rs`: each kind is an `InputKind` with a fuzz case in `crates/fuzz-cases`, and
 clippy.toml disallows the raw parsers anywhere else (fuzz/README.md, "Adding a kind of input").
 
 ## Running games without a GPU or display (cloud containers)

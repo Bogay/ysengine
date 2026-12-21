@@ -480,7 +480,7 @@ mod backend {
 
     type Bytes = Cursor<Arc<[u8]>>;
     use crate::audio_source::{Kept, PcmSource, round, skip};
-    use crate::load_media::{SoundAt, SoundClip, Spans};
+    use crate::load_media::{SoundAt, Spans};
 
     /// What a sound plays: a file, or a sound made from samples (`sound-make`).
     pub enum What<'a> {
@@ -589,6 +589,8 @@ mod backend {
                         let at = if looping { round(at, len) } else { at };
                         Ok(crate::load::load::<SoundAt>((bytes, at, looping))?.0)
                     }
+                    #[cfg(feature = "video-sound")]
+                    Kept::Webm(s) => Ok(Box::new(crate::load_media::OpusSource::new(s, looping, at))),
                 },
                 What::Made(name) => {
                     let buf = self.made.get(name).context("no such made sound")?.clone();
@@ -602,11 +604,7 @@ mod backend {
             Ok(match self.clips.get(path) {
                 Some(c) => c.clone(),
                 None => {
-                    let bytes = read(path)?.into_inner();
-                    let c = match crate::load::load::<SoundClip>(bytes.clone())? {
-                        SoundClip::Whole(pcm) => Kept::Whole(pcm),
-                        SoundClip::Long(len) => Kept::Long(bytes, len),
-                    };
+                    let c = Kept::open(path, read(path)?.into_inner())?;
                     self.clips.insert(path.to_path_buf(), c.clone());
                     c
                 }

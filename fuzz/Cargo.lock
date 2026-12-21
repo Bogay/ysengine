@@ -643,6 +643,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-dsp"
+version = "0.5.0"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "gay-engine-fuzz"
 version = "0.0.0"
 dependencies = [
@@ -669,6 +676,7 @@ dependencies = [
  "hmac",
  "image",
  "matroska-demuxer",
+ "opus-pure",
  "rav1d",
  "rodio",
  "serde",
@@ -794,6 +802,7 @@ version = "0.5.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
+ "serde",
  "serde_json",
 ]
 
@@ -818,6 +827,7 @@ dependencies = [
 name = "gay-synth"
 version = "0.5.0"
 dependencies = [
+ "gay-dsp",
  "gay-plugin",
  "gay-ys",
  "libm",
@@ -906,6 +916,7 @@ dependencies = [
  "gay-yarn",
  "gay-ys",
  "gay-ys-front",
+ "serde",
  "serde_json",
  "thiserror",
 ]
@@ -1546,6 +1557,12 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "opus-pure"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5698f600b1e6ade6b0122e8de6f94c30cb2d15cd74df2e0e34ebaeca3c6ba7f7"
 
 [[package]]
 name = "ordered-float"

@@ -147,6 +147,52 @@ impl<R: std::io::Read + std::io::Seek + Send + Sync + 'static> Fuzzable for Loop
     }
 }
 
+/// A WebM file's Opus sound track (#908), as both a video and its sound
+/// read it: the first sound track, Opus, mono or stereo (mapping family 0).
+#[cfg(any(feature = "video", feature = "video-sound"))]
+#[cfg_attr(not(feature = "video-sound"), allow(dead_code))]
+struct OpusTrack {
+    number: u64,
+    channels: u16,
+    /// Samples (per channel, at 48 kHz) the encoder put before the sound.
+    pre_skip: u64,
+    /// The header's output gain, as a factor.
+    gain: f32,
+}
+
+#[cfg(any(feature = "video", feature = "video-sound"))]
+fn opus_track(tracks: &[matroska_demuxer::TrackEntry]) -> Result<OpusTrack, LoadError> {
+    let track = tracks
+        .iter()
+        .find(|t| t.track_type() == matroska_demuxer::TrackType::Audio)
+        .ok_or_else(|| LoadError("the file has no sound track".into()))?;
+    if track.codec_id() != "A_OPUS" {
+        return Err(LoadError(format!("only Opus sound is played from a WebM file, not {}", track.codec_id())));
+    }
+    // OpusHead (RFC 7845 5.1): "OpusHead", version, channels, pre-skip
+    // (LE u16), rate (LE u32), output gain (LE i16, Q7.8 dB), mapping family.
+    let head = track.codec_private().unwrap_or_default();
+    if head.len() < 19 || &head[..8] != b"OpusHead" || head[8] >> 4 != 0 {
+        return Err(LoadError("the Opus track has no OpusHead this engine reads".into()));
+    }
+    let channels = u16::from(head[9]);
+    if !(1..=2).contains(&channels) || head[18] != 0 {
+        return Err(LoadError(format!("only mono or stereo Opus is played, not {channels} channels (mapping {})", head[18])));
+    }
+    let q = i16::from_le_bytes([head[16], head[17]]);
+    Ok(OpusTrack {
+        number: track.track_number().get(),
+        channels,
+        pre_skip: u64::from(u16::from_le_bytes([head[10], head[11]])),
+        gain: 10f32.powf(f32::from(q) / 5120.0),
+    })
+}
+
+#[cfg(feature = "video-sound")]
+mod webm_sound;
+#[cfg(feature = "video-sound")]
+pub use webm_sound::{MAX_WEBM_SOUND_BYTES, OpusSource, WebmSound};
+
 #[cfg(feature = "audio")]
 pub use sound_clip::{Pcm, SoundAt, SoundClip, Spans, WHOLE_SECS};
 
@@ -322,6 +368,8 @@ mod video {
         pub height: u32,
         pub length: f64,
         pub packets: Vec<Packet>,
+        /// It has an Opus sound track (which the mixer plays, [`crate::load_media`]'s WebmSound).
+        pub sound: bool,
     }
 
     impl Fuzzable for Video {
@@ -353,6 +401,8 @@ mod video {
             return Err(LoadError(format!("a video is at most {MAX_VIDEO_SIDE} pixels a side, not {}x{}", size.0, size.1)));
         }
         let number = track.track_number().get();
+        // Whether its own sound plays: the same test the sound itself makes.
+        let sound = super::opus_track(mkv.tracks()).is_ok();
         let frame_secs = track.default_duration().map(|d| d.get() as f64 / 1e9);
         // Block timestamps count in the segment's timestamp scale (nanoseconds per unit).
         let scale = mkv.info().timestamp_scale().get() as f64 / 1e9;
@@ -377,7 +427,7 @@ mod video {
         packets[0].key = true;
         let last = packets.last().map_or(0.0, |p| p.time + frame_secs.unwrap_or(0.0));
         let length = duration.filter(|d| d.is_finite()).unwrap_or(0.0).max(last);
-        Ok(Video { width: size.0 as u32, height: size.1 as u32, length, packets })
+        Ok(Video { width: size.0 as u32, height: size.1 as u32, length, packets, sound })
     }
 
     /// One decoded picture, as RGBA rows, and the index of its packet in

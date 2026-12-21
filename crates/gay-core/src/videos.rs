@@ -13,10 +13,11 @@
 //! - The id names the picture too: `sprite: intro` (or a texture, a canvas
 //!   image, anything drawn by name) draws the video's current frame.
 //! - `file` is under `assets/` (default: the id and `.webm`). `loop: true`
-//!   starts over at the end. `sound: false` leaves out the sound file
-//!   beside it (`videos/intro.ogg`, `.wav` or `.mp3`), which otherwise plays
-//!   with the video as the voice `video:ID`, at its `volume`, on the audio
-//!   bus `bus` names (the `sound` bus by default).
+//!   starts over at the end. Its sound, the file beside it
+//!   (`videos/intro.ogg`, `.wav` or `.mp3`) or else the WebM's own Opus
+//!   track, plays with the video as the voice `video:ID`, at its `volume`,
+//!   on the audio bus `bus` names (the `sound` bus by default); `sound:
+//!   false` leaves it out.
 //! - The time moves by each update's `dt`, so a replay, `shot`, `movie` and
 //!   rollback see the same frames, a paused game pauses its videos and a slow
 //!   machine drops frames instead of falling behind. A turn-based game
@@ -57,7 +58,8 @@ pub struct Clip {
     pub size: Option<(u32, u32)>,
     /// It reached its end (and doesn't loop).
     pub ended: bool,
-    /// The sound beside it (its name, as a `sound` effect names it), if it has one.
+    /// Its sound (its name, as a `sound` effect names it): the file beside
+    /// it, else the video itself when it has an Opus track; None for none.
     pub sound: Option<String>,
     pub volume: f64,
     /// The audio bus its sound plays on (`bus`; None: the sound bus).
@@ -248,7 +250,12 @@ impl Videos {
             self.forget(&id);
         }
         let stem = file.rsplit_once('.').map_or(file.as_str(), |(s, _)| s).to_string();
-        let sound = (e.get("sound") != Some(&Value::Bool(false)) && SOUND_ENDINGS.iter().any(|x| assets.has(&format!("{stem}.{x}")))).then_some(stem);
+        let wants_sound = e.get("sound") != Some(&Value::Bool(false));
+        // A file beside it, else its own sound track where the plugin finds
+        // one (below). The page reads no files, so it tries the file beside
+        // it and then the video's own track (web/audio.js).
+        let beside = wants_sound && SOUND_ENDINGS.iter().any(|x| assets.has(&format!("{stem}.{x}")));
+        let sound = beside.then_some(stem);
         let mut clip = Clip {
             file: file.clone(),
             time: 0.0,
@@ -267,6 +274,11 @@ impl Videos {
                 Ok(o) => {
                     clip.length = Some(o.length);
                     clip.size = Some((o.width, o.height));
+                    // Only a `.webm` name is played as a video's track
+                    // (audio_rules::file_names).
+                    if wants_sound && clip.sound.is_none() && o.sound && file.ends_with(".webm") {
+                        clip.sound = Some(file.clone());
+                    }
                 }
                 Err(m) => problem = Some(m),
             },

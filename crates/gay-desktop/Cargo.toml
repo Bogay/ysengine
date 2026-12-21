@@ -71,6 +71,8 @@ gay-render = { path = "../gay-render", features = ["test-support"] }
 [features]
 default = ["audio", "gamepad", "clipboard", "dialogs", "keychain", "notify"]
 audio = ["dep:rodio", "gay-formats/audio", "gay-core/audio"]
+# A WebM file's Opus track played as a sound: a video's own sound (#908).
+video-sound = ["audio", "gay-formats/video-sound"]
 gamepad = ["dep:gilrs", "gay-core/gamepad"]
 clipboard = ["dep:arboard", "gay-core/clipboard"]
 dialogs = ["dep:rfd"]

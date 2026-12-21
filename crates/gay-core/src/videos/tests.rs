@@ -10,6 +10,8 @@ impl Assets for Files {
     fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
         match name {
             "intro.webm" | "videos/quiet.webm" => Ok(b"2".to_vec()),
+            // Its own sound track inside.
+            "videos/talk.webm" => Ok(b"3 sound".to_vec()),
             _ => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no such file")),
         }
     }
@@ -26,8 +28,9 @@ struct Fake(Arc<Mutex<Vec<String>>>);
 impl PictureBackend for Fake {
     fn open(&mut self, id: &str, bytes: Vec<u8>) -> Result<Opened, String> {
         self.0.lock().unwrap().push(format!("open {id}"));
-        let length = std::str::from_utf8(&bytes).unwrap().parse().unwrap();
-        Ok(Opened { width: 64, height: 48, length })
+        let text = std::str::from_utf8(&bytes).unwrap();
+        let length = text.split(' ').next().unwrap().parse().unwrap();
+        Ok(Opened { width: 64, height: 48, length, sound: text.ends_with(" sound") })
     }
     fn close(&mut self, id: &str) {
         self.0.lock().unwrap().push(format!("close {id}"));
@@ -188,4 +191,17 @@ fn pause_or_seek_with_no_video_playing_starts_one() {
     v.take(vec![json!({"video": "intro", "seek": 1.5})], &Files);
     assert_eq!((state(&v, "intro")["time"].clone(), state(&v, "intro")["playing"].clone()), (json!(1.5), json!(true)));
     assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:intro"}), json!({"sound": "intro", "id": "video:intro", "volume": 1.0, "from": 1.5})], "its sound from there");
+}
+
+#[test]
+fn a_video_with_its_own_sound_track_plays_it() {
+    let (mut v, _) = videos();
+    v.take(vec![json!({"video": "t", "file": "videos/talk.webm", "bus": "voice"})], &Files);
+    assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:t"}), json!({"sound": "videos/talk.webm", "id": "video:t", "volume": 1.0, "bus": "voice"})]);
+    v.tick(1.0);
+    v.take(vec![json!({"video": "t", "seek": 2.5})], &Files);
+    assert_eq!(v.take_out()[1]["from"], json!(2.5));
+    // sound: false leaves it out; a video with none plays silent.
+    v.take(vec![json!({"video": "t", "file": "videos/talk.webm", "sound": false}), json!({"video": "q", "file": "videos/quiet.webm"})], &Files);
+    assert_eq!(v.take_out(), vec![json!({"sound-stop": "video:t"})]);
 }

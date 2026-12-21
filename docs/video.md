@@ -30,13 +30,19 @@ royalties, its files are small, and every browser plays it. To make one from
 any video with ffmpeg:
 
 ```bash
+ffmpeg -i cutscene.mp4 -c:v libsvtav1 -crf 35 -preset 6 -c:a libopus -b:a 96k assets/videos/cutscene.webm
+```
+
+The sound goes in the WebM as Opus (mono or stereo), and plays with the
+picture. It can also be a file beside the video (`.ogg`, `.wav` or `.mp3` of
+the same name), which is played instead of the video's own track:
+
+```bash
 ffmpeg -i cutscene.mp4 -c:v libsvtav1 -crf 35 -preset 6 -an assets/videos/cutscene.webm
 ffmpeg -i cutscene.mp4 -vn -c:a libvorbis assets/videos/cutscene.ogg
 ```
 
-The second line keeps the sound as a file beside the video (`.ogg`, `.wav`
-or `.mp3` of the same name), which plays with it. Sound inside the WebM is
-not played yet. A lower `-crf` gives a better picture and a bigger file;
+A lower `-crf` gives a better picture and a bigger file;
 `-g 60` puts a keyframe every 60 frames, which makes seeking faster.
 
 The whole file is read into memory when it starts (up to 1 GB), and each
@@ -81,12 +87,28 @@ wait for the exact frame of each tick.
 
 ## Sound
 
-The sound file beside a video plays as the voice `video:ID` when the video
-starts, on the audio bus the effect's `"bus"` names (the `sound` bus by
+A video's sound, the file beside it or else its own Opus track, plays as
+the voice `video:ID` when the video starts, on the audio bus the effect's `"bus"` names (the `sound` bus by
 default; see [buses](prelude/sound.md#buses)). A pause stops it, and a
 resume, a seek or a loop starts it again at the video's time, with the
 sound effect's `"from"`. Rollback and time travel bring back a video's time
 and picture, not its sound.
+
+The video's own track (the first sound track, Opus, mono or stereo) is
+decoded with [opus-pure](https://github.com/stephenberry/opus-pure)
+(BSD-3-Clause, pure Rust), a few packets at a time, and keeps the file's own
+clock, so a track that starts late starts late. A desktop build plays it with
+`--features video`; the first play reads the whole file again to find its
+packets, which takes a moment for a long video. The browser tries the file
+beside the video first, then the `.webm`, which it fetches again and decodes
+whole with its audio decoder: about 23 MB of memory a minute of stereo, so a
+long video plays lighter with an `.ogg` beside it. Older Safari decodes no
+Opus in WebM, and plays a video with only its own track silent. A sound file
+beside the video can be Ogg, WAV or MP3; seeking in an Ogg Vorbis file lands
+within about 25 ms of the time asked for.
+
+A sound effect can also name a WebM file itself, as
+`{"sound" "intro.webm"}`, to play only its Opus track.
 
 ## Builds
 
