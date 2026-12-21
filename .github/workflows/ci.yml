@@ -138,7 +138,9 @@ jobs:
             # entry and the ones ahead of it).
             args+=(--base "$QUEUE_BASE")
           fi
-          cargo xtask check "${args[@]}"
+          # In a private D-Bus session: the notification portal tests (gay-desktop
+          # notify_os) need a session bus, and a runner has none.
+          dbus-run-session -- cargo xtask check "${args[@]}"
 
       - name: Check the examples repo's games
         # Even when xtask check failed: the examples' results are worth having either way.

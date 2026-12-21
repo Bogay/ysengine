@@ -86,7 +86,8 @@ jobs:
           args=("$VERSION")
           [ "$SKIP_CHECKS" = true ] && args+=(--skip-checks)
           [ "$DRY_RUN" = true ] && args+=(--dry-run)
-          cargo xtask release "${args[@]}"
+          # A private D-Bus session for the notification portal tests, as in ci.yml.
+          dbus-run-session -- cargo xtask release "${args[@]}"
 
       - name: Benchmark (just perf, report only)
         # The engine's speed against perf/baseline-ysc.json, on the release commit. Cases are
