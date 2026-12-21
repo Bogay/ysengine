@@ -1043,3 +1043,34 @@ fn pose_reaches_attach() {
     let (_, r) = draws3d(&mut t, json!([{"mesh": "bot", "pose": {"hand": 1}}]));
     assert!(r.unwrap_err().contains("mesh pose hand: give {rot turn pos scale}"));
 }
+
+/// `retarget`: the other file's clips pose this mesh (scoped as its own
+/// name is), it plays none of its own, and a `pose` given goes on top.
+#[test]
+fn retarget_poses_the_mesh() {
+    struct Re(Vec<String>);
+    impl Textures for Re {
+        fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+            None
+        }
+        fn mesh(&mut self, _: &str) -> Result<u32, String> {
+            Ok(3)
+        }
+        fn retarget_pose(&mut self, dst: u32, how: &RetargetAsk, layers: &[AnimLayer], looping: bool) -> Result<Vec<BonePose<'static>>, String> {
+            self.0.push(format!("{dst} {} {:?} {looping} {:?} {}", how.mesh, layers.iter().map(|l| (l.clip, l.time)).collect::<Vec<_>>(), how.rest, how.turn));
+            Ok(vec![BonePose { node: "Hips".into(), rot: Some(crate::mesh::IDENTITY), turn: None, pos: None, scale: None }])
+        }
+        fn posed_mesh(&mut self, mesh: u32, layers: &[AnimLayer], _: bool, _: &[(&str, f32)], pose: &[BonePose]) -> Result<u32, String> {
+            self.0.push(format!("posed {mesh} {} {:?}", layers.len(), pose.iter().map(|p| p.node.as_ref()).collect::<Vec<_>>()));
+            Ok(mesh + 100)
+        }
+    }
+    let mut t = Re(Vec::new());
+    let view = json!([{"mesh": "hero", "anim": "Walk", "time": 0.5, "retarget": {"mesh": "moves", "rest": "TPose", "turn": 3}, "pose": {"Head": {"turn": 1}}}]);
+    let (draws, r) = draws3d(&mut t, view);
+    r.unwrap();
+    assert_eq!(draws[0].mesh, 103);
+    assert_eq!(t.0, ["3 moves [(\"Walk\", 0.5)] true Some(\"TPose\") 3", "posed 3 0 [\"Hips\", \"Head\"]"]);
+    let (_, r) = draws3d(&mut t, json!([{"mesh": "hero", "retarget": "moves"}]));
+    assert!(r.unwrap_err().contains("mesh retarget wants {mesh"));
+}

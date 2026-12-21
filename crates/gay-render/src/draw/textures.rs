@@ -99,6 +99,12 @@ pub trait Textures {
     fn posed_mesh(&mut self, _mesh: u32, _layers: &[AnimLayer], _looping: bool, _morph: &[(&str, f32)], _pose: &[BonePose]) -> Result<u32, String> {
         Err("animated meshes need the GPU renderer".into())
     }
+    /// The nodes of mesh `dst` (from `mesh()`) set so they move as mesh
+    /// `how.mesh`'s nodes do at the blend of `layers` of its clips: a
+    /// `retarget` draw (`retarget_of`).
+    fn retarget_pose(&mut self, _dst: u32, _how: &RetargetAsk, _layers: &[AnimLayer], _looping: bool) -> Result<Vec<BonePose<'static>>, String> {
+        Err("animated meshes need the GPU renderer".into())
+    }
     /// The matrices of the nodes `names` of mesh `mesh` (from `mesh()`),
     /// posed as `posed_mesh` poses it (at rest without `layers`), `pose`
     /// included, in the mesh's own space: where `attach` hangs things.
@@ -198,6 +204,88 @@ pub fn mesh_pose<'v, N: Node<'v>>(cmd: N) -> Result<Vec<BonePose<'v>>, String> {
         return Err(format!("mesh pose: at most {MAX_POSE_NODES} nodes"));
     }
     Ok(out)
+}
+
+/// A `mesh` command's (or mesh pick's) `retarget`: `{mesh bones rest
+/// turn}`, play mesh `mesh`'s clips (the command's `anim`) on this mesh.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RetargetAsk<'a> {
+    /// The mesh whose clips play (scoped by the draw, as its own name is).
+    pub mesh: std::borrow::Cow<'a, str>,
+    /// (source node, this mesh's node); None: the names both have.
+    pub bones: Option<Vec<(std::borrow::Cow<'a, str>, std::borrow::Cow<'a, str>)>>,
+    /// The source clip whose first frame matches this mesh's rest pose
+    /// (a T-pose clip); None: the source's rest pose.
+    pub rest: Option<std::borrow::Cow<'a, str>>,
+    /// Radians about y from the source's facing to this mesh's.
+    pub turn: f32,
+}
+
+/// A `mesh` command's `retarget`, None without one.
+pub fn mesh_retarget<'v, N: Node<'v>>(cmd: N) -> Result<Option<RetargetAsk<'v>>, String> {
+    let Some(r) = cmd.get("retarget").filter(|r| !r.is_null()) else { return Ok(None) };
+    let shape = "mesh retarget wants {mesh: name, bones: {source-node: node}, rest: clip, turn: radians}";
+    if !r.is_map() {
+        return Err(shape.into());
+    }
+    for (k, _) in r.entries().into_iter().flatten() {
+        if !["mesh", "bones", "rest", "turn"].contains(&k.as_ref()) {
+            return Err(format!("mesh retarget: no key {k:?} (mesh bones rest turn)"));
+        }
+    }
+    let mesh = r.get("mesh").and_then(N::as_str).ok_or(shape)?;
+    let bones = match r.get("bones").filter(|b| !b.is_null()) {
+        None => None,
+        Some(b) => {
+            let mut out = Vec::new();
+            for (k, v) in b.entries().ok_or("mesh retarget bones wants a map of the source's node name to this mesh's")? {
+                let to = v.as_str().ok_or_else(|| format!("mesh retarget bones {k}: give a node name, not {}", v.to_json()))?;
+                out.push((k, std::borrow::Cow::Owned(to.to_string())));
+            }
+            if out.len() > MAX_POSE_NODES {
+                return Err(format!("mesh retarget: at most {MAX_POSE_NODES} bones"));
+            }
+            Some(out)
+        }
+    };
+    let rest = match r.get("rest").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => Some(v.as_str().ok_or("mesh retarget rest wants a clip name of the source")?),
+    };
+    let turn = match r.get("turn") {
+        None => 0.0,
+        Some(t) => t.as_f64().filter(|t| t.is_finite()).ok_or("mesh retarget turn wants radians")? as f32,
+    };
+    Ok(Some(RetargetAsk { mesh: mesh.into(), bones, rest: rest.map(Into::into), turn }))
+}
+
+/// `dst`'s nodes set so they move as `src`'s do at `layers` of `src`'s
+/// clips (`rig::retarget`), by `dst`'s node names, for a pose.
+pub fn retarget_of(dst: &crate::mesh::rig::Rig, src: &crate::mesh::rig::Rig, how: &RetargetAsk, layers: &[AnimLayer], looping: bool) -> Result<Vec<BonePose<'static>>, String> {
+    let resolved = rig_layers(src, layers, looping)?;
+    let rest = match &how.rest {
+        None => Vec::new(),
+        Some(clip) => rig_layers(src, &[AnimLayer { clip, time: 0.0, weight: 1.0, looping: None }], false).map_err(|e| format!("retarget rest: {e}"))?,
+    };
+    let bones: Vec<(usize, usize)> = match &how.bones {
+        Some(list) => list
+            .iter()
+            .map(|(s, d)| {
+                let s = src.node(s).ok_or_else(|| format!("retarget: {} has no node {s:?} (nodes: {})", how.mesh, some_nodes(src)))?;
+                let d = dst.node(d).ok_or_else(|| format!("retarget: no node {d:?} (nodes: {})", some_nodes(dst)))?;
+                Ok((s, d))
+            })
+            .collect::<Result<_, String>>()?,
+        None => src.names.iter().enumerate().filter_map(|(s, n)| dst.node(n).map(|d| (s, d))).collect(),
+    };
+    if bones.is_empty() {
+        return Err(format!("retarget: {} and this mesh have no node names in common: give bones (source node: node)", how.mesh));
+    }
+    let how = crate::mesh::rig::Retarget { bones, rest, turn: how.turn };
+    Ok(crate::mesh::rig::retarget(src, &resolved, dst, &how)
+        .into_iter()
+        .map(|p| BonePose { node: dst.names[p.node].clone().into(), rot: p.rot, turn: p.turn, pos: p.pos, scale: p.scale })
+        .collect())
 }
 
 /// `pose` as `rig`'s nodes; an unknown name is an error that lists them.
@@ -329,7 +417,9 @@ pub(super) fn unscaled(mut m: crate::mesh::Mat4) -> crate::mesh::Mat4 {
 
 /// The answer to a mesh pick (`Textures::mesh_info`) for a mesh with rest
 /// `bounds` and, when animated, `rig`.
-pub fn mesh_info_of(rig: Option<&crate::mesh::rig::Rig>, bounds: ([f32; 3], [f32; 3]), ask: &serde_json::Value) -> Result<serde_json::Value, String> {
+/// `retargeted`: the pose a `retarget` in `ask` comes to (`retarget_of`),
+/// which takes the place of `anim` on this mesh.
+pub fn mesh_info_of(rig: Option<&crate::mesh::rig::Rig>, bounds: ([f32; 3], [f32; 3]), ask: &serde_json::Value, retargeted: Option<&[BonePose]>) -> Result<serde_json::Value, String> {
     use serde_json::{json, Value};
     // Seconds to the microsecond, not f32 noise (0.9583333 not 0.95833331346).
     let round = |x: f32| (x as f64 * 1e6).round() / 1e6;
@@ -340,12 +430,23 @@ pub fn mesh_info_of(rig: Option<&crate::mesh::rig::Rig>, bounds: ([f32; 3], [f32
     if let Some(want) = ask.get("joints") {
         let names: Vec<&str> = want.as_array().and_then(|a| a.iter().map(Value::as_str).collect()).ok_or("pick mesh joints wants a list of node names")?;
         let rig = rig.ok_or("pick mesh joints: this mesh has no nodes (a glTF file with animations or skins)")?;
-        let layers = ask.get("anim").map(|a| anim_layers(ask, a)).transpose()?;
-        let ms = mesh_node_matrices(rig, layers.as_deref(), mesh_looping(ask)?, &mesh_pose(ask)?, &names)?;
+        let (layers, pose) = asked_pose(ask, retargeted)?;
+        let ms = mesh_node_matrices(rig, layers.as_deref(), mesh_looping(ask)?, &pose, &names)?;
         let joints: serde_json::Map<String, Value> = names.iter().zip(ms).map(|(n, m)| (n.to_string(), json!(m.map(round)))).collect();
         out["joints"] = Value::Object(joints);
     }
     Ok(out)
+}
+
+/// The clips and pose a mesh pick `ask` poses this mesh at: its `anim`
+/// and `pose`, or with a `retarget` (`retargeted`), no clips of its own and
+/// the retargeted pose under `pose`.
+pub fn asked_pose<'v>(ask: &'v Value, retargeted: Option<&[BonePose]>) -> Result<(Option<Vec<AnimLayer<'v>>>, Vec<BonePose<'v>>), String> {
+    let pose = mesh_pose(ask)?;
+    match retargeted {
+        None => Ok((ask.get("anim").map(|a| anim_layers(ask, a)).transpose()?, pose)),
+        Some(r) => Ok((None, r.iter().map(|p| BonePose { node: p.node.to_string().into(), ..p.clone() }).chain(pose).collect())),
+    }
 }
 
 /// Mesh files read on the CPU, for where there is no GPU (`gay-engine
@@ -453,6 +554,14 @@ impl Textures for MeshFiles<'_> {
             None => Err(no_rig(layers, morph, pose)),
         }
     }
+    fn retarget_pose(&mut self, dst: u32, how: &RetargetAsk, layers: &[AnimLayer], looping: bool) -> Result<Vec<BonePose<'static>>, String> {
+        let src = self.mesh(&how.mesh)?;
+        match (&self.loaded(dst)?.1, &self.loaded(src)?.1) {
+            (Some(d), Some(s)) => retarget_of(d, s, how, layers, looping),
+            (None, _) => Err("retarget: this mesh has no nodes (a glTF file with animations or skins)".into()),
+            (_, None) => Err(format!("retarget: {} has no clips (a glTF file with animations)", how.mesh)),
+        }
+    }
     fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, pose: &[BonePose], names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
         match &self.loaded(mesh)?.1 {
             Some(rig) => mesh_node_matrices(rig, layers, looping, pose, names),
@@ -465,10 +574,17 @@ impl Textures for MeshFiles<'_> {
         // The rest geometry reloads the mesh by name (scoped names
         // included), only when `add` needs it: an animated ask poses from
         // the rig instead.
+        let retargeted = match mesh_retarget(ask)? {
+            Some(how) => {
+                let layers = ask.get("anim").map(|a| anim_layers(ask, a)).transpose()?.unwrap_or_default();
+                Some(self.retarget_pose(id, &how, &layers, mesh_looping(ask)?)?)
+            }
+            None => None,
+        };
         let MeshFiles { read, mounts, meshes } = self;
         let (bounds, rig) = meshes[id as usize].1.as_ref().map_err(Clone::clone)?;
-        let mut out = mesh_info_of(rig.as_ref(), *bounds, ask)?;
-        super::mesh_geometry::add(&mut out, ask, rig.as_ref(), || load_mesh(read, mounts, name).map(|m| m.0))?;
+        let mut out = mesh_info_of(rig.as_ref(), *bounds, ask, retargeted.as_deref())?;
+        super::mesh_geometry::add(&mut out, ask, rig.as_ref(), retargeted.as_deref(), || load_mesh(read, mounts, name).map(|m| m.0))?;
         super::mesh_geometry::add_gltf(&mut out, ask, || read_mesh(read, mounts, name, super::mesh_geometry::gltf_named))?;
         Ok(out)
     }

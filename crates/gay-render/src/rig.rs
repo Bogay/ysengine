@@ -270,6 +270,115 @@ impl NodePose {
     }
 }
 
+/// `m`'s rotation: its 3x3 part with each axis made unit length, no
+/// translation.
+fn rot_of(m: &Mat4) -> Mat4 {
+    let mut r = IDENTITY;
+    for c in 0..3 {
+        let len = (m[c * 4] * m[c * 4] + m[c * 4 + 1] * m[c * 4 + 1] + m[c * 4 + 2] * m[c * 4 + 2]).sqrt();
+        for k in 0..3 {
+            r[c * 4 + k] = if len > 1e-12 { m[c * 4 + k] / len } else if c == k { 1.0 } else { 0.0 };
+        }
+    }
+    r
+}
+
+/// The inverse of rotation `r` (its transpose).
+fn rot_inv(r: &Mat4) -> Mat4 {
+    let mut t = IDENTITY;
+    for c in 0..3 {
+        for k in 0..3 {
+            t[c * 4 + k] = r[k * 4 + c];
+        }
+    }
+    t
+}
+
+/// `v` taken through the inverse of `m`'s 3x3 part (a direction or offset
+/// in `m`'s parent space into `m`'s own); `v` unchanged if `m` is singular.
+fn undo_linear(m: &Mat4, v: [f32; 3]) -> [f32; 3] {
+    let a = |r: usize, c: usize| m[c * 4 + r];
+    let det = a(0, 0) * (a(1, 1) * a(2, 2) - a(1, 2) * a(2, 1)) - a(0, 1) * (a(1, 0) * a(2, 2) - a(1, 2) * a(2, 0)) + a(0, 2) * (a(1, 0) * a(2, 1) - a(1, 1) * a(2, 0));
+    if det.abs() < 1e-12 {
+        return v;
+    }
+    let inv = [
+        [a(1, 1) * a(2, 2) - a(1, 2) * a(2, 1), a(0, 2) * a(2, 1) - a(0, 1) * a(2, 2), a(0, 1) * a(1, 2) - a(0, 2) * a(1, 1)],
+        [a(1, 2) * a(2, 0) - a(1, 0) * a(2, 2), a(0, 0) * a(2, 2) - a(0, 2) * a(2, 0), a(0, 2) * a(1, 0) - a(0, 0) * a(1, 2)],
+        [a(1, 0) * a(2, 1) - a(1, 1) * a(2, 0), a(0, 1) * a(2, 0) - a(0, 0) * a(2, 1), a(0, 0) * a(1, 1) - a(0, 1) * a(1, 0)],
+    ];
+    [0, 1, 2].map(|r| (inv[r][0] * v[0] + inv[r][1] * v[1] + inv[r][2] * v[2]) / det)
+}
+
+/// How a rig plays another file's clips (`mesh` `retarget`): which of the
+/// source's nodes moves which of the destination's, the source's pose
+/// that matches the destination's rest pose, and a turn about y from the
+/// source's facing to the destination's.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Retarget {
+    /// (source node, destination node).
+    pub bones: Vec<(usize, usize)>,
+    /// The source pose that matches the destination's rest pose (its rest
+    /// pose when empty), such as a T-pose clip.
+    pub rest: Vec<Layer>,
+    /// Radians about y from the source's world to the destination's: π
+    /// when one faces +z and the other -z (VRM 0.x characters).
+    pub turn: f32,
+}
+
+/// The nodes of `dst` set (`NodePose`s, by `dst`'s indices) so that they
+/// move as `src`'s nodes do at the blend of `layers`, as `how` maps them.
+/// Each mapped node turns from its rest as its source turns from the
+/// source's rest (`how.rest`), the turn taken through world space so the
+/// two rigs' bones may point their own ways; a mapped node with no mapped
+/// node above it (the hips) also moves as its source moves, scaled by
+/// their rest heights. Both rigs should stand in the same pose at rest
+/// (a T-pose, say), or `how.rest` should name the source pose that does.
+pub fn retarget(src: &Rig, layers: &[Layer], dst: &Rig, how: &Retarget) -> Vec<NodePose> {
+    let (s_rest_l, s_anim_l) = (src.locals(&how.rest), src.locals(layers));
+    let (s_rest_g, s_anim_g) = (src.globals(&how.rest, &[]), src.globals(layers, &[]));
+    let (d_rest_l, d_rest_g) = (dst.locals(&[]), dst.globals(&[], &[]));
+    let turn = super::euler_matrix([0.0, how.turn, 0.0]);
+    let parent_rot = |g: &[Mat4], parents: &[Option<usize>], n: usize| parents[n].map_or(IDENTITY, |p| rot_of(&g[p]));
+    let mapped = |n: usize| how.bones.iter().any(|b| b.0 == n);
+    let is_root = |mut n: usize| {
+        while let Some(p) = src.parents[n] {
+            if mapped(p) {
+                return false;
+            }
+            n = p;
+        }
+        true
+    };
+    let pos = |m: &Mat4| [m[12], m[13], m[14]];
+    how.bones
+        .iter()
+        .filter(|&&(s, d)| s < src.parents.len() && d < dst.parents.len())
+        .map(|&(s, d)| {
+            // The source's turn from rest, in world space (its parent at rest).
+            let sp = parent_rot(&s_rest_g, &src.parents, s);
+            let dw = mul(&sp, &mul(&rot_of(&s_anim_l[s]), &mul(&rot_inv(&rot_of(&s_rest_l[s])), &rot_inv(&sp))));
+            let dw = mul(&turn, &mul(&dw, &rot_inv(&turn)));
+            let dp = parent_rot(&d_rest_g, &dst.parents, d);
+            let rot = mul(&rot_inv(&dp), &mul(&dw, &mul(&dp, &rot_of(&d_rest_l[d]))));
+            let mut out = NodePose { node: d, rot: Some(rot), turn: None, pos: None, scale: None };
+            if is_root(s) {
+                let (sh, dh) = (pos(&s_rest_g[s])[1], pos(&d_rest_g[d])[1]);
+                let k = if sh.abs() > 1e-6 && dh.abs() > 1e-6 { dh / sh } else { 1.0 };
+                let moved = [0, 1, 2].map(|i| (pos(&s_anim_g[s])[i] - pos(&s_rest_g[s])[i]) * k);
+                let moved = super::transform_point(&turn, moved);
+                let local = match dst.parents[d] {
+                    Some(p) => undo_linear(&d_rest_g[p], moved),
+                    None => moved,
+                };
+                let at = pos(&d_rest_l[d]);
+                out.pos = Some([at[0] + local[0], at[1] + local[1], at[2] + local[2]]);
+            }
+            out
+        })
+        .collect()
+}
+
 /// The parts of a glTF file that move its triangles.
 #[derive(Debug)]
 pub struct Rig {
@@ -1153,6 +1262,39 @@ mod tests {
         // `scale` keeps the rotation: a doubled joint 1 still bent.
         let g = r.globals(&bent, &[NodePose { node: j1, rot: None, turn: None, pos: None, scale: Some([2.0; 3]) }]);
         assert!(close(x_axis(&g[j1]), [0.0, 2.0, 0.0]), "{:?}", g[j1]);
+    }
+
+    /// A rig playing its own clips through `retarget` lands where the
+    /// clip puts it; a reference pose (`rest`) equal to the clip leaves
+    /// it at rest; a half turn about y mirrors x and z.
+    #[test]
+    fn retarget_plays_another_rigs_clips() {
+        let (_, r) = rig();
+        let pos = |m: &Mat4| [m[12], m[13], m[14]];
+        let bones: Vec<(usize, usize)> = (0..r.names.len()).map(|n| (n, n)).collect();
+        let (bend, lift) = (r.clip("bend").unwrap(), r.clip("lift").unwrap());
+        let layers = [Layer { clip: bend, time: 0.5, weight: 1.0 }, Layer { clip: lift, time: 2.0, weight: 1.0 }];
+        let how = Retarget { bones: bones.clone(), rest: Vec::new(), turn: 0.0 };
+        let want = r.globals(&layers, &[]);
+        let got = r.globals(&[], &retarget(&r, &layers, &r, &how));
+        for (w, g) in want.iter().zip(&got) {
+            assert!(close(pos(w), pos(g)) && close([w[0], w[1], w[2]], [g[0], g[1], g[2]]), "{w:?} vs {g:?}");
+        }
+        // The clip as the reference pose: no change from rest.
+        let how = Retarget { bones: bones.clone(), rest: layers.to_vec(), turn: 0.0 };
+        let rest = r.globals(&[], &[]);
+        for (w, g) in rest.iter().zip(&r.globals(&[], &retarget(&r, &layers, &r, &how))) {
+            assert!(close(pos(w), pos(g)), "{w:?} vs {g:?}");
+        }
+        // Facing the other way: the lift (straight up) stays up, a bend
+        // toward +x becomes one toward -x.
+        let how = Retarget { bones, rest: Vec::new(), turn: std::f32::consts::PI };
+        let bent = [Layer { clip: bend, time: 1.0, weight: 1.0 }];
+        let j1 = r.node("node-1").unwrap();
+        let m = r.globals(&[], &retarget(&r, &bent, &r, &how))[j1];
+        assert!(close([m[0], m[1], m[2]], [0.0, -1.0, 0.0]), "x axis turned the other way: {m:?}");
+        let m = r.globals(&[], &retarget(&r, &[Layer { clip: lift, time: 2.0, weight: 1.0 }], &r, &how))[j1];
+        assert!(close(pos(&m), [0.0, 3.0, 0.0]), "{m:?}");
     }
 
     #[test]

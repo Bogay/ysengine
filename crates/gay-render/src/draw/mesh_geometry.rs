@@ -82,16 +82,16 @@ pub fn load_message(e: LoadError) -> String {
 /// Add `geometry` to mesh pick answer `out` when `ask` wants it: the
 /// triangles at rest (`rest`, the mesh as it is drawn without `anim`), or,
 /// with `anim`/`time`/`loop`/`morph` as on a draw, posed by `rig`.
-pub fn add(out: &mut Value, ask: &Value, rig: Option<&Rig>, rest: impl FnOnce() -> Result<MeshData, String>) -> Result<(), String> {
+/// `retargeted`: the pose a `retarget` comes to (`super::asked_pose`).
+pub fn add(out: &mut Value, ask: &Value, rig: Option<&Rig>, retargeted: Option<&[super::BonePose]>, rest: impl FnOnce() -> Result<MeshData, String>) -> Result<(), String> {
     match ask.get("geometry") {
         None | Some(Value::Bool(false)) => return Ok(()),
         Some(Value::Bool(true)) => {}
         Some(_) => return Err("pick mesh geometry must be true or false".into()),
     }
-    let layers = ask.get("anim").map(|a| super::anim_layers(ask, a)).transpose()?;
+    let (layers, pose) = super::asked_pose(ask, retargeted)?;
     let morph_named = super::mesh_morph(ask)?;
     let morph: Vec<(&str, f32)> = morph_named.iter().map(|(k, w)| (k.as_ref(), *w)).collect();
-    let pose = super::mesh_pose(ask)?;
     let m = if layers.is_none() && morph.is_empty() && pose.is_empty() {
         rest()?
     } else {
@@ -147,7 +147,7 @@ mod tests {
         let (m, rig) = load_named("cube", &mut no_files).unwrap();
         assert!(rig.is_none());
         let mut out = json!({});
-        add(&mut out, &json!({"mesh": "cube", "geometry": true}), None, || Ok(m.clone())).unwrap();
+        add(&mut out, &json!({"mesh": "cube", "geometry": true}), None, None, || Ok(m.clone())).unwrap();
         let g = &out["geometry"];
         let n = g["positions"].as_array().unwrap().len();
         assert_eq!(n, m.verts.len() * 3);
@@ -164,12 +164,12 @@ mod tests {
     #[test]
     fn geometry_is_asked_for() {
         let mut out = json!({});
-        add(&mut out, &json!({"mesh": "cube"}), None, || panic!("not loaded")).unwrap();
+        add(&mut out, &json!({"mesh": "cube"}), None, None, || panic!("not loaded")).unwrap();
         assert_eq!(out, json!({}));
-        let e = add(&mut out, &json!({"geometry": "yes"}), None, || panic!()).unwrap_err();
+        let e = add(&mut out, &json!({"geometry": "yes"}), None, None, || panic!()).unwrap_err();
         assert!(e.contains("true or false"), "{e}");
         // A pose needs a rig.
-        let e = add(&mut out, &json!({"geometry": true, "anim": "Walk"}), None, || panic!()).unwrap_err();
+        let e = add(&mut out, &json!({"geometry": true, "anim": "Walk"}), None, None, || panic!()).unwrap_err();
         assert!(e.contains("no animations"), "{e}");
     }
 
@@ -188,7 +188,7 @@ mod tests {
         let rig = rig.unwrap();
         let at = |ask: Value| {
             let mut out = json!({});
-            add(&mut out, &ask, Some(&rig), || Ok(m.clone())).unwrap();
+            add(&mut out, &ask, Some(&rig), None, || Ok(m.clone())).unwrap();
             out["geometry"]["positions"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect::<Vec<_>>()
         };
         // The "lift" clip moves it up by 2 (a step at 2 s).
@@ -200,7 +200,7 @@ mod tests {
             assert_eq!((l[0], l[1], l[2]), (r[0], r[1] + 2.0, r[2]));
         }
         let mut out = json!({});
-        let e = add(&mut out, &json!({"geometry": true, "anim": "nope"}), Some(&rig), || Ok(m.clone())).unwrap_err();
+        let e = add(&mut out, &json!({"geometry": true, "anim": "nope"}), Some(&rig), None, || Ok(m.clone())).unwrap_err();
         assert!(e.contains("no clip"), "{e}");
     }
 
@@ -264,6 +264,33 @@ mod tests {
         let ask = json!({"pose": {"a": {"turn": 1}}});
         let pose = super::super::mesh_pose(&ask).unwrap();
         assert!(files.posed_mesh(cube, &[], true, &[], &pose).unwrap_err().contains("pose: this mesh has no nodes"));
+    }
+
+    /// `retarget` in a pick: the joints follow the other file's clip, as on
+    /// a draw; errors name what is missing.
+    #[test]
+    fn picks_follow_a_retarget() {
+        use super::super::Textures;
+        let glb = crate::mesh::rig::rigged();
+        let mut files = super::super::MeshFiles::new(move |f: &str| if f == "arm.glb" || f == "copy.glb" { Ok(Some(glb.clone())) } else { Err("no file".into()) });
+        let joint = |a: &Value| -> Vec<f64> { a["joints"]["node-1"].as_array().unwrap()[12..15].iter().map(|x| x.as_f64().unwrap()).collect() };
+        let own = files.mesh_info(&json!({"mesh": "arm", "joints": ["node-1"], "anim": "lift", "time": 2, "loop": false})).unwrap();
+        let other = files.mesh_info(&json!({"mesh": "copy", "joints": ["node-1"], "anim": "lift", "time": 2, "loop": false, "retarget": {"mesh": "arm"}})).unwrap();
+        assert_eq!(joint(&other), joint(&own));
+        assert_eq!(joint(&own), [0.0, 3.0, 0.0]);
+        let mapped = files.mesh_info(&json!({"mesh": "copy", "joints": ["node-1"], "anim": "lift", "time": 2, "loop": false, "retarget": {"mesh": "arm", "bones": {"node-0": "node-0"}}})).unwrap();
+        assert_eq!(joint(&mapped), [0.0, 3.0, 0.0], "the root's move carries its child");
+        for (bad, says) in [
+            (json!({"mesh": "arm", "bones": {"hand": "node-0"}}), "arm has no node \"hand\""),
+            (json!({"mesh": "arm", "bones": {"node-0": "hip"}}), "no node \"hip\""),
+            (json!({"mesh": "arm", "rest": "tpose"}), "retarget rest: anim: no clip \"tpose\""),
+            (json!({"mesh": "arm", "spin": 1}), "no key \"spin\""),
+            (json!({"mesh": "cube"}), "cube has no clips"),
+            (json!({"bones": {}}), "mesh retarget wants"),
+        ] {
+            let e = files.mesh_info(&json!({"mesh": "copy", "joints": ["node-1"], "anim": "lift", "retarget": bad})).unwrap_err();
+            assert!(e.contains(says), "{e}");
+        }
     }
 
     #[test]

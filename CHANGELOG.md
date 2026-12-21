@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **`retarget` on mesh draws: another file's clips.** `retarget: {mesh: moves, bones: {...},
+  rest: TPose, turn: 3.14159}` plays `moves`'s clips (named by `anim`) on a mesh by mapping
+  bone names, so a VRM avatar with no clips of its own can walk, idle and dance with an
+  animation library's moves (docs/3d.md, "Animated meshes").
+
 - **`pose` on mesh draws: bones set from code.** `pose: {node: {rot turn pos scale}}` turns,
   moves or scales a glTF file's nodes over what its clips give (or its rest pose): a head that
   follows the camera, a tail that swings, an arm that aims. `rot` replaces a node's rotation,
