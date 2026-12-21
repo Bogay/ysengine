@@ -26,8 +26,11 @@ pub(super) fn problems(p: &Project, req: &Json, config: &Config, sources: &[(Str
         let msg = format!("plugins/{name}/ doesn't load: add {name} to config's requires: to turn it on, or remove the folder");
         out.push(Problem { file: "main.ys".to_string(), line, col: 1, end: 1, severity: level.name(), kind: "engine", msg, rule: "unused-plugin" }.json());
     }
-    if let Some(Json::Object(scenes)) = req.get("scenes") {
-        let table = defscript::table(p);
+    // Only a game that declares scripts: another may use a `script:` key of
+    // its own (a dialogue's name, say), or fill scripts-step's table by hand.
+    let table = defscript::table(p);
+    let declares = table.as_object().is_some_and(|t| !t.is_empty());
+    if let Some(Json::Object(scenes)) = req.get("scenes").filter(|_| declares) {
         let prefabs = req.get("prefabs").and_then(Json::as_object);
         let mut paths: Vec<&String> = scenes.keys().collect();
         paths.sort();
@@ -50,7 +53,8 @@ pub(super) fn problems(p: &Project, req: &Json, config: &Config, sources: &[(Str
 /// Where entity id is written: the line of its `id: <id>` (or the first).
 fn id_at(text: &str, id: &str) -> (u32, u32, u32) {
     for (i, l) in text.lines().enumerate() {
-        let Some(at) = l.find("id:") else { continue };
+        // The key `id`, not the end of another (grid:, target-id:).
+        let Some(at) = l.match_indices("id:").map(|(at, _)| at).find(|&at| !l[..at].ends_with(|c: char| c.is_alphanumeric() || c == '-' || c == '_')) else { continue };
         let rest = l[at + 3..].trim_start();
         let word: String = rest.chars().take_while(|c| !matches!(c, ',' | '}' | ' ' | '#')).collect();
         if word.trim_matches(|c| c == '"' || c == '\'') == id {
@@ -95,10 +99,25 @@ fn nearest(ids: &std::collections::HashSet<String>, id: &str, name: &str) -> Str
     (1..=parts.len()).rev().map(|n| format!("{}/{name}", parts[..n].join("/"))).find(|c| ids.contains(c)).unwrap_or_else(|| name.to_string())
 }
 
+/// The ids of an entity's prefab children, "<id>/<name>" and theirs in
+/// turn, as the scene module expands them (45-scene.ys scene-impl-expand):
+/// a listens or an entity prop may name one.
+fn child_ids(e: &Json, id: &str, prefabs: Option<&serde_json::Map<String, Json>>, depth: u32, ids: &mut std::collections::HashSet<String>) {
+    let Some(kids) = e.get("children").and_then(Json::as_object).filter(|_| depth < 16) else { return };
+    for (name, c) in kids.iter().filter(|(_, c)| c.is_object()) {
+        let cid = format!("{id}/{name}");
+        child_ids(&merged(c, prefabs), &cid, prefabs, depth + 1, ids);
+        ids.insert(cid);
+    }
+}
+
 /// [(rule id message)] for one scene's data.
 fn scene_problems(data: &Json, prefabs: Option<&serde_json::Map<String, Json>>, table: &Json) -> Vec<(&'static str, String, String)> {
     let ents: Vec<(String, Json)> = data["entities"].as_array().into_iter().flatten().filter_map(|e| Some((e.get("id")?.as_str()?.to_string(), merged(e, prefabs)))).collect();
-    let ids: std::collections::HashSet<String> = ents.iter().map(|(i, _)| i.clone()).collect();
+    let mut ids: std::collections::HashSet<String> = ents.iter().map(|(i, _)| i.clone()).collect();
+    for (id, m) in &ents {
+        child_ids(m, id, prefabs, 0, &mut ids);
+    }
     let by_id: std::collections::HashMap<&str, &Json> = ents.iter().map(|(i, e)| (i.as_str(), e)).collect();
     let mut out = Vec::new();
     for (id, m) in &ents {
@@ -148,7 +167,10 @@ fn scene_problems(data: &Json, prefabs: Option<&serde_json::Map<String, Json>>, 
             }
             let near = nearest(&ids, id, &from);
             let Some(sender) = by_id.get(near.as_str()) else {
-                out.push(("scene-listens", id.clone(), format!("{id} - listens to {from:?} for {ev}, which isn't in this scene")));
+                // A prefab child is there, but its script isn't looked at.
+                if !ids.contains(&near) {
+                    out.push(("scene-listens", id.clone(), format!("{id} - listens to {from:?} for {ev}, which isn't in this scene")));
+                }
                 continue;
             };
             let emits = sender.get("script").and_then(Json::as_str).and_then(|n| table.get(n)).map(|s| &s["emits"]);
@@ -202,5 +224,27 @@ mod tests {
         let off = json!({"op": "lint", "only": ["main.ys"], "scenes": req["scenes"], "config": {"rules": {"scene-prop": "off"}}});
         let ps = request(&off, &src, &pre).unwrap()["problems"].as_array().unwrap().clone();
         assert!(!ps.iter().any(|p| p["rule"] == "scene-prop" || p["msg"].as_str().unwrap().contains(" prop ")), "{ps:?}");
+        // A game without defscripts may use `script:` for something of its own.
+        let plain = vec![("main.ys".to_string(), "!ys-0
+defn update(s in): s
+".to_string())];
+        let ps = request(&req, &plain, &pre).unwrap()["problems"].as_array().unwrap().clone();
+        assert!(!ps.iter().any(|p| p["file"] == "scenes/level.yaml"), "{ps:?}");
+        // A prefab child (and its own prefab's children) is in the scene too.
+        let kids = json!({"entities": [
+            {"id": "door1", "script": "door", "props": {"key": "door1/knob/pin"}},
+            {"id": "bell", "script": "bell", "listens": {"opened": ["door1/knob"]}}]});
+        let pfs = json!({"knob": {"children": {"pin": {}}}});
+        let door = json!({"children": {"knob": {"prefab": "knob"}}});
+        let mut kids = kids;
+        kids["entities"][0]["children"] = door["children"].clone();
+        let got = scene_problems(&kids, pfs.as_object(), &defscript::table(&Project::new(&src, &pre)));
+        assert!(got.iter().all(|(_, _, m)| !m.contains("isn't in this scene") && !m.contains("not an entity")), "{got:?}");
+        // The id is found at its own key, not at one ending in id.
+        assert_eq!(id_at("entities:
+- {grid: door1}
+- {target-id: door1}
+- {id: door1}
+", "door1"), (4, 8, 13));
     }
 }
