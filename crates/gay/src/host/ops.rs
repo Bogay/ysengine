@@ -63,8 +63,7 @@ pub(crate) fn side_op(g: &mut Game, frames: &mut crate::frames::FrameHistory, op
         "profile" => {
             if req.get("take").and_then(Value::as_bool) == Some(true) {
                 let p = g.profile_take_all();
-                let rows: Vec<Value> = p.rows.iter().map(gay_core::profiler::Row::to_json).collect();
-                extra.insert("profile".into(), Value::Array(rows));
+                extra.insert("profile".into(), serde_json::json!(p.rows));
                 let memory = gay_core::memprof::section(g);
                 extra.insert("memory".into(), memory.clone());
                 extra.insert("frames".into(), frames.report());
