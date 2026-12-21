@@ -39,6 +39,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (and not picking) those wholly behind it. A view through a portal cuts at the far portal's
   plane, so what stands between that camera and the portal no longer covers the opening
   (docs/3d.md).
+- **2D rotate and scale handles (editor UX PR 2).** The Select tool's box gets a square on each
+  corner and edge (scale; shift keeps the shape) and a knob over it (turn; shift or the grid snaps to
+  15°), about the entity's pos and in its own frame. W/E/R in a 2D scene pick move-only, the knob
+  or the squares; Q shows them all.
 - **Editor keys (editor UX PR 1).** Q picks the Select tool, Ctrl+1 to Ctrl+9 the tools by their place,
   and W/E/R the 3D gizmo modes in a 3D scene; tooltips show each tool's key, and Ctrl+/ (or the
   palette menu's Keyboard shortcuts) lists every key. A plugin tool can name its own key in

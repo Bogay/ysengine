@@ -4,7 +4,8 @@
 # camera (pan with the right or middle button, zoom with the wheel at the
 # mouse, F frames the selection or the scene, Home goes back to the game's
 # own view, C shows the scene camera's view, 41-camera.ys), click to select, drag to move, a marker on every entity, a
-# box around each selected one, and the grid. Shift-click, box select and
+# box around each selected one, and the grid. The main one's rotate and
+# scale handles are in 42-handles.ys. Shift-click, box select and
 # moving several are in 42-select.ys.
 
 # How near (screen px) a press must be to an entity's marker to take it
@@ -294,10 +295,12 @@ defn ed-select-view-input(s ui r in):
   m =: vector(get-in(in ["mouse" "x"] 0) get-in(in ["mouse" "y"] 0))
   inside =: ed-in-view?(ui r m)
   down =: get-in(in ["mouse" "down"])
+  hd =: when(not(get(s "light-drag")) ed-handle-input(s ui r in))
   cond:
     (get(s "light-drag") && down): vector(ed-light-drag(s r m) [])
     get(s "light-drag"): vector(merge(s {"light-drag" nil "hist" undo-seal(s.hist)}) [])
     (inside && get-in(in ["mouse" "pressed"]) && ed-light-handle-at(s r m)): vector(assoc(s "light-drag" true) [])
+    hd: hd
     (s.drag && get-in(in ["mouse" "down"]) && not(get-in(in ["mouse" "pressed"]))): vector(ed-drag(s r m) [])
     (s.drag && not(get-in(in ["mouse" "down"]))): vector(ed-drag-end(s r m) [])
     not(inside): vector(s [])
@@ -344,7 +347,7 @@ defn ed-markers(s r):
   boxes =: if(seq(boxes) vector(hash-map("group" vec(boxes) "clip" r)) [])
   sel =: s.sel && some(\(when((first(_) == s.sel) _)) ents)
   ring =: if(sel ed-sel-marks(s r first(sel) second(sel)) vector())
-  =>: if((s.mode == "play") [] vec(concat(ed-grid-lines(s r) ed-light-marks(s r ents) map(dot ents) boxes ring ed-box-marks(s r) ed-zoom-label(s r))))
+  =>: if((s.mode == "play") [] vec(concat(ed-grid-lines(s r) ed-light-marks(s r ents) map(dot ents) boxes ring ed-handle-marks(s r) ed-box-marks(s r) ed-zoom-label(s r))))
 
 # The edges of an entity's box (screen lines).
 defn ed-sel-box(s r e color):
@@ -375,4 +378,4 @@ defn ed-zoom-label(s r):
   z =: get(s.cam "zoom" 1)
   pct =: clojure::math/round(double((z * 100)))
   cam =: if(ed-cam-of(s) "   C camera" "")
-  =>: vector(hash-map("text" str(pct "%   F frame   Home reset" cam) "x" (r.0 + 8) "y" ((r.1 + r.3) - 20) "size" 1.5 "color" "#ffffff60"))
+  =>: vector(hash-map("text" str(pct "%   F frame   Home reset" cam ed-2d-mode-text(s)) "x" (r.0 + 8) "y" ((r.1 + r.3) - 20) "size" 1.5 "color" "#ffffff60"))
