@@ -20,8 +20,8 @@ Without the two packages the build fails in `alsa-sys` or `libudev-sys`.
 ## 2. Run the checks
 
 ```bash
-cargo xtask check           # build, cargo test, web unit tests, tests of changed games
-cargo xtask check --full    # also every game and the editor, debug-checked Rust tests, clippy, the
+cargo xtask check           # build, cargo test (every game's tests too), web unit tests
+cargo xtask check --full    # also debug-checked Rust tests, each crate built alone, clippy, the
                            # parse guard, 30 s of fuzzing per input kind, Kani proofs,
                            # Miri, browser e2e
 ```

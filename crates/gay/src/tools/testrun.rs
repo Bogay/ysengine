@@ -258,13 +258,15 @@ pub fn run(dir: &Path, filter: Option<&str>) -> Result<bool> {
 mod tests {
     use super::*;
 
-    /// Every game's tests and the editor's pass (each test file gets its
-    /// own runtime instance).
+    /// Every game's tests, the editor's and the sketch's pass (each test
+    /// file gets its own runtime instance). The only run of them in
+    /// `cargo xtask check`.
     #[test]
     fn all_game_tests_pass() {
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         let mut dirs: Vec<_> = std::fs::read_dir(root.join("examples/games")).unwrap().map(|e| e.unwrap().path()).collect();
         dirs.push(root.join("editor"));
+        dirs.push(root.join("sketch"));
         dirs.sort();
         let files: Vec<(PathBuf, PathBuf)> = dirs
             .iter()

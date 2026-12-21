@@ -1,6 +1,6 @@
-//! `cargo xtask check [--full] [--base REF]`: everything before a push or a merge (the
+//! `cargo xtask check [--full [--crate-tests]]`: everything before a push or a merge (the
 //! usage in main.rs). CI runs it on every pull request and push to main, and with --full
-//! nightly (.github/workflows/ci.yml); the release workflow runs --full first.
+//! nightly (.github/workflows/ci.yml); the release workflow runs --full --crate-tests first.
 
 use crate::steps::{Log, Steps, cmd};
 use crate::util::{cores, files_ending, has, is_executable, npm_root, output, subdirs, succeeds, which};
@@ -11,18 +11,21 @@ use std::process::Command;
 
 struct Options {
     full: bool,
-    base: String,
+    /// With --full: each crate's tests on its own, not only its build (crate_alone).
+    crate_tests: bool,
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
-    let mut o = Options { full: false, base: "origin/main".into() };
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
+    let mut o = Options { full: false, crate_tests: false };
+    for a in args {
         match a.as_str() {
             "--full" => o.full = true,
-            "--base" => o.base = it.next().ok_or("--base needs a REF")?.clone(),
+            "--crate-tests" => o.crate_tests = true,
             other => return Err(format!("check: unknown argument: {other} (cargo xtask help)")),
         }
+    }
+    if o.crate_tests && !o.full {
+        return Err("check: --crate-tests goes with --full".into());
     }
     Ok(o)
 }
@@ -54,10 +57,13 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         "rust-tests",
         with(cmd(&["cargo", "test"]), profile).args(["--workspace", "--features", "gay-ys/cli,gay-engine/video", "--no-fail-fast"]),
     );
-    // With --full, each crate once more on its own, so no crate's features leak into another's
-    // build (about 10 minutes of building).
-    if o.full {
-        s.step("crate-tests", |log| crate_tests(log, profile));
+    // With --full, each crate once more on its own, so a crate that leans on a feature or a
+    // dependency only another crate turns on is caught: its tests built (crate-check), or with
+    // --crate-tests built and run again (about 20 minutes on a runner, for releases).
+    if o.crate_tests {
+        s.step("crate-tests", |log| crate_alone(log, &["test"], profile));
+    } else if o.full {
+        s.step("crate-check", |log| crate_alone(log, &["check", "--tests"], profile));
     }
 
     s.step("server-apps", server::apps);
@@ -113,14 +119,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         }
     }
 
-    // --- Game and editor tests (gay test)
-    let suites = suites(&o);
-    if suites.is_empty() {
-        s.skip("game-tests", "no changed game has tests");
-    } else {
-        println!("game tests: {}", suites.join(" "));
-        s.step("game-tests", |log| game_tests(log, &suites));
-    }
+    // The games' and the editor's tests ran in rust-tests (gay's all_game_tests_pass).
 
     // Built-in plugins (plugins/<name>/): their tests in a throwaway game, and vendored
     // copies in examples/games/*/plugins/ must match. Quick, so always all of them.
@@ -152,14 +151,14 @@ fn with(mut c: Command, args: &[&str]) -> Command {
     c
 }
 
-/// Each crate in crates/ on its own.
-fn crate_tests(log: &mut Log, profile: &[&str]) -> bool {
+/// `cargo ACTION -p NAME` for each crate in crates/ on its own.
+fn crate_alone(log: &mut Log, action: &[&str], profile: &[&str]) -> bool {
     let mut failed = Vec::new();
     for dir in subdirs("crates") {
         let Ok(toml) = fs::read_to_string(dir.join("Cargo.toml")) else { continue };
         let Some(name) = package_name(&toml) else { continue };
         log.line(&format!("== {name}"));
-        let mut c = with(cmd(&["cargo", "test"]), profile);
+        let mut c = with(with(cmd(&["cargo"]), action), profile);
         c.args(["-p", &name]);
         if name == "gay-ys" {
             c.args(["--features", "cli"]);
@@ -170,7 +169,7 @@ fn crate_tests(log: &mut Log, profile: &[&str]) -> bool {
     }
     // Name the crates that failed last: the log's tail is the last crate, which may have passed.
     for name in &failed {
-        log.line(&format!("FAIL cargo test -p {name}"));
+        log.line(&format!("FAIL cargo {} -p {name}", action.join(" ")));
     }
     failed.is_empty()
 }
@@ -183,96 +182,7 @@ fn package_name(toml: &str) -> Option<String> {
     })
 }
 
-/// Which game folders to test: all with --full. Otherwise only the games changed since the
-/// base, or all of them when the engine side (src/, editor/, sketch/, the build) changed.
-fn suites(o: &Options) -> Vec<String> {
-    let all = || -> Vec<String> {
-        let mut dirs: Vec<String> =
-            subdirs("examples/games").iter().filter(|d| d.join("tests").is_dir()).map(|d| crate::util::slash(d)).collect();
-        for d in ["editor", "sketch"] {
-            if Path::new(d).join("tests").is_dir() {
-                dirs.push(d.into());
-            }
-        }
-        dirs
-    };
-    if o.full {
-        return all();
-    }
-    if !succeeds("git", &["rev-parse", "--verify", "-q", &o.base]) {
-        println!("note: no {} to compare with: testing every game", o.base);
-        return all();
-    }
-    let mut changed: Vec<String> = Vec::new();
-    for args in [
-        &["diff", "--name-only", &format!("{}...HEAD", o.base)][..],
-        &["diff", "--name-only", "HEAD"],
-        &["ls-files", "--others", "--exclude-standard"],
-    ] {
-        let args: Vec<&str> = args.iter().map(|a| a.as_ref()).collect();
-        changed.extend(output("git", &args).unwrap_or_default().lines().map(String::from));
-    }
-    let engine = ["crates/", "build/", "editor/", "sketch/", "Cargo."];
-    if changed.iter().any(|f| engine.iter().any(|p| f.starts_with(p))) {
-        return all();
-    }
-    let mut games: Vec<String> = changed
-        .iter()
-        .filter_map(|f| {
-            let rest = f.strip_prefix("examples/games/")?;
-            Some(format!("examples/games/{}", rest.split('/').next()?))
-        })
-        .filter(|d| Path::new(d).join("tests").is_dir())
-        .collect();
-    games.sort();
-    games.dedup();
-    games
-}
-
-/// The suites side by side (they are independent processes), one per core, each with the
-/// default time limit; each one's
-/// output in out/check/test-<folder>.log, and a failing one's FAIL and error lines in the
-/// step's log.
-fn game_tests(log: &mut Log, suites: &[String]) -> bool {
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let failures = std::sync::Mutex::new(Vec::<(usize, String)>::new());
-    std::thread::scope(|scope| {
-        for _ in 0..cores().min(suites.len()) {
-            scope.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(suite) = suites.get(i) else { break };
-                    let path = Steps::log_path(&format!("test-{}", suite.replace('/', "-")));
-                    let (ok, timed_out) = match Log::open(&path) {
-                        Ok(mut l) => (l.run(cmd(&["./target/release/gay", "test", suite])), l.timed_out),
-                        Err(_) => (false, false),
-                    };
-                    if !ok {
-                        let text = fs::read_to_string(&path).unwrap_or_default();
-                        let mut msg = format!("FAIL {suite}");
-                        if timed_out {
-                            msg.push_str(" (timed out)");
-                        }
-                        for l in text.lines().filter(|l| l.contains("FAIL") || l.contains("rror")).take(20) {
-                            msg.push('\n');
-                            msg.push_str(l);
-                        }
-                        failures.lock().unwrap().push((i, msg));
-                    }
-                }
-            });
-        }
-    });
-    let mut failures = failures.into_inner().unwrap();
-    failures.sort();
-    for (_, msg) in &failures {
-        log.line(msg);
-    }
-    log.timed_out |= failures.iter().any(|(_, m)| m.lines().next().is_some_and(|l| l.ends_with("(timed out)")));
-    failures.is_empty()
-}
-
-/// The steps only --full runs after the game tests: fuzzing, proofs, Miri, the
+/// The steps only --full runs last: fuzzing, proofs, Miri, the
 /// keychain and the browser e2e tests.
 fn full_only(s: &mut Steps) {
     // Every kind of outside input (crates/gay-formats/src/load.rs InputKind) for FUZZ_SECS (30) s, a target per
@@ -394,10 +304,10 @@ mod tests {
     #[test]
     fn reads_options() {
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let o = options(&args(&["--full", "--base", "HEAD~1"])).unwrap();
-        assert!(o.full);
-        assert_eq!(o.base, "HEAD~1");
-        assert!(options(&args(&["--base"])).is_err());
+        let o = options(&args(&["--full", "--crate-tests"])).unwrap();
+        assert!(o.full && o.crate_tests);
+        assert!(!options(&args(&["--full"])).unwrap().crate_tests);
+        assert!(options(&args(&["--crate-tests"])).is_err());
         assert!(options(&args(&["--nope"])).is_err());
     }
 }
