@@ -535,7 +535,7 @@ impl Gpu {
     pub(super) fn see_through(&self, d: &draw::Draw3d) -> bool {
         let mesh = self.meshes.get(d.mesh as usize).is_some_and(|m| m.see_through);
         let image = self.textures.get(d.texture as usize).map_or(Alpha::Soft, |t| t.alpha);
-        mesh || image == Alpha::Soft || (image == Alpha::Cutout && d.linear)
+        mesh || (!d.solid && (image == Alpha::Soft || (image == Alpha::Cutout && d.linear)))
     }
 
     pub(super) fn ensure_wrap(&mut self, d: &draw::Draw3d) {

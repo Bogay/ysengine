@@ -737,7 +737,10 @@ pub(super) fn mesh_image(mesh: &str, t: &crate::mesh::MeshImages) -> Option<imag
         .iter()
         .enumerate()
         .map(|(k, b)| match crate::load::load::<crate::load_media::NetImage>(b.as_slice()) {
-            Ok(i) => Some(i.0),
+            Ok(mut i) => {
+                crate::mesh::apply_alpha(&mut i.0, t.alpha.get(k).copied().unwrap_or(crate::mesh::ImageAlpha::Blend));
+                Some(i.0)
+            }
             Err(e) => {
                 eprintln!("mesh {mesh}: image {k}: {e}");
                 None

@@ -13,6 +13,17 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   Add dialog (boxes, lights, plugin entities, prefabs; Enter repeats the last); the Add dropdown is
   gone. Right-clicking the entity list gives Add child, Duplicate, Rename, Delete, Save as prefab and
   Detach from parent.
+
+- **glTF materials' `alphaMode`, and VRM files' expression names.** `OPAQUE` (the default)
+  now ignores a material image's alpha, `MASK` cuts it at `alphaCutoff` and `BLEND` blends it.
+  The parts that don't blend draw with the opaque meshes and cast sun shadows, so a VRoid
+  character no longer turns wholly see-through (and shadowless) because its eyelashes blend.
+  **Breaking** for a file whose image has alpha but whose material doesn't say `BLEND` or
+  `MASK`: it now draws opaque, as glTF says. Morph target names are read from the first
+  primitive's `extras.targetNames` when the mesh has none (VRM 0.x), and a mesh pick with
+  `"gltf" true` answers the file's glTF JSON (docs/3d.md), so a package can read a VRM
+  file's humanoid bones, expressions and spring bones.
+
 - **A tree-sitter grammar for YS (`crates/tree-sitter-ys`).** It gives Neovim and Helix syntax
   highlighting for `.ys` files, and lets [ast-grep](https://ast-grep.github.io/) search and
   rewrite them by syntax ([crates/tree-sitter-ys/README.md](crates/tree-sitter-ys/README.md)).

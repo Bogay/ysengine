@@ -673,11 +673,13 @@ fn add_mesh(g: &Gltf, rig: &mut Rig, mi: usize, node: usize, skin: Option<usize>
                 }
             }
         }
-        crate::mesh::note_part(&mut rig.parts, g.material_name(json), first_index, rig.indices.len());
+        crate::mesh::note_part(&mut rig.parts, g.material_part(json), first_index, rig.indices.len());
         if !p.targets.is_empty() {
             let nt = p.targets.len();
             let m = morph.get_or_insert_with(|| {
-                let names = mesh.get("extras").and_then(|e| e.get("targetNames")).and_then(Value::as_array);
+                // The mesh's extras, as Blender writes them, else the first
+                // primitive's, as VRM 0.x files have them.
+                let names = mesh.get("extras").and_then(|e| e.get("targetNames")).or_else(|| json.get("extras").and_then(|e| e.get("targetNames"))).and_then(Value::as_array);
                 let names = (0..nt).map(|k| names.and_then(|a| a.get(k)).and_then(Value::as_str).map_or_else(|| format!("target-{k}"), str::to_string)).collect();
                 let weights = g.arr("nodes").get(node).and_then(|n| n.get("weights")).or(mesh.get("weights"));
                 let defaults = (0..nt).map(|k| nums(weights).get(k).copied().unwrap_or(0.0)).collect();
@@ -808,6 +810,35 @@ pub fn morphed() -> Vec<u8> {
 /// with a clip "idle" that keeps it still.
 #[cfg(any(test, feature = "test-support"))]
 pub fn two_parts(rigged: bool) -> Vec<u8> {
+    let (json, bin) = two_parts_json(rigged);
+    glb(&json, bin)
+}
+
+/// For tests: `two_parts(false)` with material k showing image k, both
+/// `png` (sampled at uv 0), and given `materials[k]`'s keys (such as
+/// `alphaMode` and `alphaCutoff`).
+#[cfg(any(test, feature = "test-support"))]
+pub fn two_parts_textured(png: &[u8], materials: [serde_json::Value; 2]) -> Vec<u8> {
+    use serde_json::json;
+    let (mut json, mut bin) = two_parts_json(false);
+    let at = bin.len();
+    bin.extend(png);
+    json["bufferViews"].as_array_mut().unwrap().push(json!({"buffer": 0, "byteOffset": at, "byteLength": png.len()}));
+    json["buffers"][0]["byteLength"] = json!(bin.len());
+    json["images"] = json!([{"bufferView": 9, "mimeType": "image/png"}, {"bufferView": 9, "mimeType": "image/png"}]);
+    json["textures"] = json!([{"source": 0}, {"source": 1}]);
+    for (k, extra) in materials.into_iter().enumerate() {
+        let m = &mut json["materials"][k];
+        m["pbrMetallicRoughness"] = json!({"baseColorTexture": {"index": k}});
+        for (key, v) in extra.as_object().into_iter().flatten() {
+            m[key] = v.clone();
+        }
+    }
+    glb(&json, bin)
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn two_parts_json(rigged: bool) -> (serde_json::Value, Vec<u8>) {
     use serde_json::json;
     let mut bin = Vec::new();
     let f = |bin: &mut Vec<u8>, xs: &[f32]| xs.iter().for_each(|x| bin.extend(x.to_le_bytes()));
@@ -857,7 +888,7 @@ pub fn two_parts(rigged: bool) -> Vec<u8> {
         json["skins"] = json!([{"joints": [1], "inverseBindMatrices": 6}]);
         json["animations"] = json!([{"name": "idle", "samplers": [{"input": 7, "output": 8}], "channels": [{"sampler": 0, "target": {"node": 1, "path": "translation"}}]}]);
     }
-    glb(&json, bin)
+    (json, bin)
 }
 
 /// A .glb file of `json` and the binary chunk `bin`.
@@ -911,12 +942,71 @@ mod tests {
             }
         }
         let (m, _) = rig();
-        assert_eq!(m.parts, [crate::mesh::MeshPart { name: String::new(), first: 0, count: 3 }], "no material: one unnamed part");
+        assert_eq!(m.parts, [crate::mesh::MeshPart { name: String::new(), first: 0, count: 3, blend: false }], "no material: one unnamed part");
         let mut parts = Vec::new();
-        crate::mesh::note_part(&mut parts, "a".into(), 0, 3);
-        crate::mesh::note_part(&mut parts, "a".into(), 3, 6);
-        crate::mesh::note_part(&mut parts, "b".into(), 6, 6);
-        assert_eq!(parts, [crate::mesh::MeshPart { name: "a".into(), first: 0, count: 6 }]);
+        crate::mesh::note_part(&mut parts, ("a".into(), false), 0, 3);
+        crate::mesh::note_part(&mut parts, ("a".into(), false), 3, 6);
+        crate::mesh::note_part(&mut parts, ("b".into(), false), 6, 6);
+        assert_eq!(parts, [crate::mesh::MeshPart { name: "a".into(), first: 0, count: 6, blend: false }]);
+    }
+
+    /// Each material's `alphaMode` reaches its part (`blend`) and its
+    /// image (`MeshImages::alpha`: BLEND if any material showing it blends,
+    /// else the lowest MASK cutoff, else opaque).
+    #[test]
+    fn alpha_modes_reach_parts_and_images() {
+        use crate::mesh::ImageAlpha;
+        use serde_json::json;
+        let none = &mut |f: &str| Err(f.to_string());
+        let load = |a: serde_json::Value, b: serde_json::Value| super::super::parse_gltf(&two_parts_textured(b"PNG!", [a, b]), "", &mut |f: &str| Err(f.to_string())).unwrap();
+        let m = load(json!({}), json!({"alphaMode": "BLEND"}));
+        assert_eq!(m.parts.iter().map(|p| p.blend).collect::<Vec<_>>(), [false, true]);
+        assert_eq!(m.texture.unwrap().alpha, [ImageAlpha::Opaque, ImageAlpha::Blend]);
+        let m = load(json!({"alphaMode": "MASK", "alphaCutoff": 0.7}), json!({"alphaMode": "MASK"}));
+        assert_eq!(m.texture.unwrap().alpha, [ImageAlpha::Mask(0.7), ImageAlpha::Mask(0.5)], "the default cutoff is 0.5");
+        // One image shown by two materials: BLEND if either blends, else the lower cutoff.
+        let one = |a: serde_json::Value, b: serde_json::Value| {
+            let file = two_parts_textured(b"PNG!", [a, b]);
+            let (_, bin) = crate::mesh::gltf_chunks(&file).unwrap();
+            let mut json = crate::mesh::gltf_json(&file).unwrap();
+            json["materials"][1]["pbrMetallicRoughness"]["baseColorTexture"]["index"] = serde_json::json!(0);
+            super::super::parse_gltf(&glb(&json, bin.unwrap().to_vec()), "", &mut |f: &str| Err(f.to_string())).unwrap().texture.unwrap().alpha
+        };
+        assert_eq!(one(json!({}), json!({"alphaMode": "BLEND"})), [ImageAlpha::Blend]);
+        assert_eq!(one(json!({"alphaMode": "MASK", "alphaCutoff": 0.7}), json!({"alphaMode": "MASK", "alphaCutoff": 0.3})), [ImageAlpha::Mask(0.3)]);
+        assert_eq!(one(json!({"alphaMode": "OPAQUE"}), json!({})), [ImageAlpha::Opaque]);
+        let (m, _) = super::super::parse_gltf_rigged(&two_parts(false), "", none).unwrap();
+        assert!(m.texture.is_none() && m.parts.iter().all(|p| !p.blend));
+        let mut px = vec![9, 9, 9, 0, 9, 9, 9, 127, 9, 9, 9, 128, 9, 9, 9, 255];
+        crate::mesh::apply_alpha(&mut px, ImageAlpha::Mask(0.5));
+        assert_eq!([px[3], px[7], px[11], px[15]], [0, 0, 255, 255]);
+        crate::mesh::apply_alpha(&mut px, ImageAlpha::Opaque);
+        assert_eq!([px[3], px[7]], [255, 255]);
+    }
+
+    /// Morph target names on the primitive (VRM 0.x) when the mesh has none.
+    #[test]
+    fn morph_names_on_the_primitive() {
+        let file = morphed();
+        let (_, bin) = crate::mesh::gltf_chunks(&file).unwrap();
+        let mut json = crate::mesh::gltf_json(&file).unwrap();
+        let names = json["meshes"][0]["extras"].take();
+        json["meshes"][0]["primitives"][0]["extras"] = names;
+        let (_, r) = super::super::parse_gltf_rigged(&glb(&json, bin.unwrap().to_vec()), "", &mut |f: &str| Err(f.to_string())).unwrap();
+        assert_eq!(r.unwrap().morph_names(), ["Up"]);
+    }
+
+    /// A mesh pick's `gltf`: the file's JSON, data URIs left out.
+    #[test]
+    fn gltf_json_of_a_file() {
+        let j = crate::mesh::gltf_json(&two_parts(true)).unwrap();
+        assert_eq!(j["materials"][1]["name"], "Hair");
+        assert_eq!(j["skins"][0]["joints"][0], 1);
+        let text = serde_json::json!({"asset": {"version": "2.0"}, "buffers": [{"uri": "data:application/octet-stream;base64,AAAA", "byteLength": 3}, {"uri": "a.bin"}]});
+        let j = crate::mesh::gltf_json(text.to_string().as_bytes()).unwrap();
+        assert_eq!(j["buffers"][0]["uri"], "data:");
+        assert_eq!(j["buffers"][1]["uri"], "a.bin");
+        assert!(crate::mesh::gltf_json(b"glTF\x02\0\0\0").is_err());
     }
 
     #[test]

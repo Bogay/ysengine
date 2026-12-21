@@ -643,6 +643,11 @@ pub struct Draw3d {
     /// `fog: false` (its own, or its group's) leaves the camera's fog off
     /// this draw (true: fogged, the default).
     pub fog: bool,
+    /// Its image's texels are opaque or clear, never between, by the glTF
+    /// material's `alphaMode` (`MeshPart::blend`): drawn with the opaque
+    /// meshes even when the mesh's atlas has other materials' blending
+    /// texels.
+    pub solid: bool,
 }
 
 impl Draw3d {

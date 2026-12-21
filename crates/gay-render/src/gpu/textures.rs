@@ -216,6 +216,10 @@ impl Textures for Gpu {
             true => Err("pick mesh geometry: a mesh-make mesh is the game's own data".into()),
             false => crate::draw::mesh_geometry::load_named(bare, &mut |f: &str| assets.read(&format!("{prefix}{f}"))).map(|m| m.0).map_err(crate::draw::mesh_geometry::load_message),
         })?;
+        crate::draw::mesh_geometry::add_gltf(&mut out, ask, || match made {
+            true => Err("pick mesh gltf: a mesh-make mesh is not a glTF file".into()),
+            false => crate::draw::mesh_geometry::gltf_named(bare, &mut |f: &str| assets.read(&format!("{prefix}{f}"))).map_err(crate::draw::mesh_geometry::load_message),
+        })?;
         Ok(out)
     }
 

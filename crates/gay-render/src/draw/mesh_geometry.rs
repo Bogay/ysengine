@@ -36,6 +36,41 @@ pub fn load_named(name: &str, read: Read) -> Result<(MeshData, Option<Rig>), Loa
     Err(LoadError::Bad(format!("no mesh {name:?}: not built in, and no assets/{}", files.join(" or assets/"))))
 }
 
+/// The glTF JSON of the mesh file named `name`, found as `load_named`
+/// finds it (`mesh::gltf_json`): a mesh pick's `gltf`.
+pub fn gltf_named(name: &str, read: Read) -> Result<Value, LoadError> {
+    if crate::mesh::builtin(name).is_some() {
+        return Err(LoadError::Bad(format!("pick mesh gltf: {name:?} is a built-in mesh, not a glTF file")));
+    }
+    let lower = name.to_ascii_lowercase();
+    let files: Vec<String> = match ["glb", "gltf", "obj"].iter().any(|e| lower.ends_with(&format!(".{e}"))) {
+        true => vec![name.to_string()],
+        false => ["glb", "gltf", "obj"].map(|e| format!("{name}.{e}")).to_vec(),
+    };
+    for f in &files {
+        match read(f) {
+            Ok(None) => return Err(LoadError::Pending(f.clone())),
+            Err(_) => continue,
+            Ok(Some(_)) if f.to_ascii_lowercase().ends_with(".obj") => break,
+            Ok(Some(bytes)) => return crate::mesh::gltf_json(&bytes),
+        }
+    }
+    Err(LoadError::Bad(format!("pick mesh gltf: mesh {name:?} is not a glTF file (.glb or .gltf)")))
+}
+
+/// Add `gltf` to mesh pick answer `out` when `ask` has `"gltf" true`: the
+/// file's glTF JSON, from `file`.
+pub fn add_gltf(out: &mut Value, ask: &Value, file: impl FnOnce() -> Result<Value, String>) -> Result<(), String> {
+    match ask.get("gltf") {
+        None | Some(Value::Bool(false)) => Ok(()),
+        Some(Value::Bool(true)) => {
+            out["gltf"] = file()?;
+            Ok(())
+        }
+        Some(_) => Err("pick mesh gltf must be true or false".into()),
+    }
+}
+
 /// A `LoadError` as the message a draw or pick reports.
 pub fn load_message(e: LoadError) -> String {
     match e {
@@ -178,6 +213,28 @@ mod tests {
         assert!(a["anims"]["bend"].is_number(), "the rest of the answer stays: {a}");
         let plain = files.mesh_info(&json!({"mesh": "arm"})).unwrap();
         assert!(plain.get("geometry").is_none());
+    }
+
+    /// `"gltf" true` adds the file's JSON; built-in and OBJ meshes say
+    /// they have none, and a file still loading is pending.
+    #[test]
+    fn mesh_files_answer_gltf() {
+        use super::super::Textures;
+        let glb = crate::mesh::rig::rigged();
+        let mut files = super::super::MeshFiles::new(move |f: &str| match f {
+            "arm.glb" => Ok(Some(glb.clone())),
+            "rock.obj" => Ok(Some(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n".to_vec())),
+            _ => Err("no file".into()),
+        });
+        let a = files.mesh_info(&json!({"mesh": "arm", "gltf": true})).unwrap();
+        assert_eq!(a["gltf"]["asset"]["version"], "2.0");
+        assert!(a["anims"]["bend"].is_number(), "the rest of the answer stays: {a}");
+        assert!(files.mesh_info(&json!({"mesh": "arm"})).unwrap().get("gltf").is_none());
+        assert!(files.mesh_info(&json!({"mesh": "arm", "gltf": 1})).unwrap_err().contains("true or false"));
+        assert!(files.mesh_info(&json!({"mesh": "cube", "gltf": true})).unwrap_err().contains("built-in"));
+        assert!(files.mesh_info(&json!({"mesh": "rock", "gltf": true})).unwrap_err().contains("not a glTF file"));
+        let e = gltf_named("arm.glb", &mut |_: &str| Ok(None)).err().unwrap();
+        assert_eq!(load_message(e), "assets/arm.glb is still loading");
     }
 
     #[test]

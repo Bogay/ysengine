@@ -19,7 +19,7 @@ mod sky;
 mod smooth;
 pub(crate) use parts::note_part;
 pub use clip::behind_clip;
-pub use parts::MeshPart;
+pub use parts::{apply_alpha, ImageAlpha, MeshPart};
 pub use sky::{Fog, Sky};
 pub use smooth::{gpu_verts, gpu_verts_unwelded, smooth_normals, GpuVertex3};
 
@@ -62,6 +62,10 @@ pub struct MeshImages {
     /// and the uvs were moved into the slots (clamped to 0..1: no repeat).
     pub grid: u32,
     pub slot: u32,
+    /// What each image's alpha becomes, by the `alphaMode` of the
+    /// materials that show it (`BLEND` if any does, else `MASK`, else
+    /// opaque): applied when the image is decoded.
+    pub alpha: Vec<ImageAlpha>,
 }
 
 /// Most images one mesh file may colour itself with; the materials using
@@ -1098,7 +1102,7 @@ impl Gltf {
                     out.push_flat(&tris);
                 }
             }
-            note_part(&mut out.parts, self.material_name(json), first, out.indices.len());
+            note_part(&mut out.parts, self.material_part(json), first, out.indices.len());
         }
         Ok(())
     }
@@ -1188,6 +1192,44 @@ fn image_bytes(g: &Gltf, i: usize, dir: &str, read: Read) -> Result<Vec<u8>, Loa
     data.get(start..start.saturating_add(len)).map(<[u8]>::to_vec).ok_or(bad("bufferView runs past its buffer".into()))
 }
 
+/// A glTF file's JSON text and, for a binary .glb, its BIN chunk.
+pub(crate) fn gltf_chunks(bytes: &[u8]) -> Result<(&[u8], Option<&[u8]>), LoadError> {
+    let bad = LoadError::Bad;
+    if !bytes.starts_with(b"glTF") {
+        return Ok((bytes, None));
+    }
+    let u32_at = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    let mut at = 12;
+    let (mut json, mut bin) = (None, None);
+    while let (Some(len), Some(kind)) = (u32_at(at), u32_at(at + 4)) {
+        let chunk = bytes.get(at + 8..at + 8 + len).ok_or(bad("truncated .glb chunk".into()))?;
+        match kind {
+            0x4E4F534A => json = Some(chunk),
+            0x004E4942 => bin = Some(chunk),
+            _ => {}
+        }
+        at += 8 + len;
+    }
+    Ok((json.ok_or(bad("no JSON chunk in .glb".into()))?, bin))
+}
+
+/// A glTF file's JSON (a mesh pick's `gltf`): its nodes, meshes,
+/// materials and extensions (a VRM file's humanoid bones, expressions and
+/// spring bones) for a package to read. Data URIs are left out (`uri`
+/// becomes `"data:"`): they are the file's binary data, not its description.
+pub fn gltf_json(bytes: &[u8]) -> Result<Value, LoadError> {
+    let (json, _) = gltf_chunks(bytes)?;
+    let mut json: Value = crate::load::load::<crate::load::Json>(json).map_err(|e| LoadError::Bad(format!("bad glTF JSON: {e}")))?.0;
+    for list in ["buffers", "images"] {
+        for item in json.get_mut(list).and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(uri) = item.get_mut("uri").filter(|u| u.as_str().is_some_and(|u| u.starts_with("data:"))) {
+                *uri = Value::from("data:");
+            }
+        }
+    }
+    Ok(json)
+}
+
 /// glTF 2.0 (.gltf with data URIs or .bin files, or binary .glb): the
 /// triangles of the default scene with node transforms applied, coloured by
 /// each material's base colour factor and COLOR_0, with TEXCOORD_0 as uvs.
@@ -1202,23 +1244,7 @@ pub fn parse_gltf(bytes: &[u8], dir: &str, read: Read) -> Result<MeshData, LoadE
 /// (crates/gay-render/src/rig.rs); then the triangles are the rig at rest, skinned.
 pub fn parse_gltf_rigged(bytes: &[u8], dir: &str, read: Read) -> Result<(MeshData, Option<rig::Rig>), LoadError> {
     let bad = LoadError::Bad;
-    let (json, bin): (&[u8], Option<&[u8]>) = if bytes.starts_with(b"glTF") {
-        let u32_at = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
-        let mut at = 12;
-        let (mut json, mut bin) = (None, None);
-        while let (Some(len), Some(kind)) = (u32_at(at), u32_at(at + 4)) {
-            let chunk = bytes.get(at + 8..at + 8 + len).ok_or(bad("truncated .glb chunk".into()))?;
-            match kind {
-                0x4E4F534A => json = Some(chunk),
-                0x004E4942 => bin = Some(chunk),
-                _ => {}
-            }
-            at += 8 + len;
-        }
-        (json.ok_or(bad("no JSON chunk in .glb".into()))?, bin)
-    } else {
-        (bytes, None)
-    };
+    let (json, bin) = gltf_chunks(bytes)?;
     let json: Value = crate::load::load::<crate::load::Json>(json).map_err(|e| bad(format!("bad glTF JSON: {e}")))?.0;
     if json.get("extensionsRequired").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
         return Err(bad(format!("needs glTF extensions {}", json["extensionsRequired"])));
@@ -1250,7 +1276,19 @@ pub fn parse_gltf_rigged(bytes: &[u8], dir: &str, read: Read) -> Result<(MeshDat
                 bytes.push(image_bytes(&g, i, dir, read)?);
             }
             let (grid, slot) = g.atlas.map_or((0, 0), |(grid, slot, _)| (grid, slot));
-            Some(MeshImages { images: bytes, grid, slot })
+            let mats = g.arr("materials");
+            let alpha = (0..images.len())
+                .map(|k| {
+                    let modes = g.slots.iter().zip(mats).filter(|(s, _)| **s == Some(k)).map(|(_, m)| parts::alpha_mode(m));
+                    modes.fold(ImageAlpha::Opaque, |a, b| match (a, b) {
+                        (ImageAlpha::Blend, _) | (_, ImageAlpha::Blend) => ImageAlpha::Blend,
+                        (ImageAlpha::Mask(x), ImageAlpha::Mask(y)) => ImageAlpha::Mask(x.min(y)),
+                        (ImageAlpha::Mask(x), _) | (_, ImageAlpha::Mask(x)) => ImageAlpha::Mask(x),
+                        _ => ImageAlpha::Opaque,
+                    })
+                })
+                .collect();
+            Some(MeshImages { images: bytes, grid, slot, alpha })
         }
     };
     let scene = g.json.get("scene").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -1586,7 +1624,7 @@ mod tests {
             }
         };
         let m = parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read).unwrap();
-        assert_eq!(m.texture, Some(MeshImages { images: vec![b"PNG!".to_vec()], grid: 0, slot: 0 }));
+        assert_eq!(m.texture, Some(MeshImages { images: vec![b"PNG!".to_vec()], grid: 0, slot: 0, alpha: vec![ImageAlpha::Opaque] }));
         assert_eq!(m.verts[0].uv, [0.0, 0.0]);
         // A second, untextured part: the image and a white slot share a 2 x 2 atlas.
         let prim = json["meshes"][0]["primitives"][0].clone();
