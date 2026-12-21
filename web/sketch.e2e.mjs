@@ -49,6 +49,11 @@ try {
   p.on('pageerror', (e) => errors.push(e.message));
   // A key of the sketch's state.
   const get = (pg, k) => pg.evaluate(async (key) => (await window.game.ys.eval(`!ys-0\n=>: get(engine-get-state() "${key}")\n`)).data, k);
+  // Until the page's game has run n more ticks.
+  const ticks = async (pg, n) => {
+    const t = (await pg.evaluate(() => window.game.tick)) + n;
+    await pg.waitForFunction((end) => window.game.tick >= end, t, { timeout: 30000, polling: 10 });
+  };
   const ready = async (pg) => {
     await pg.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
     await pg.waitForTimeout(1500);
@@ -65,6 +70,8 @@ try {
   await p.keyboard.press('End');
   await p.keyboard.type('0');
   await p.waitForTimeout(2000);
+  // A busy runner loads it later: wait for the note a while longer.
+  for (let t = 0; t < 50 && (await get(p, 'note')) !== 'loaded as you typed'; t++) await p.waitForTimeout(200);
   const [code, note, err] = [await get(p, 'code'), await get(p, 'note'), await get(p, 'error')];
   check('typing changes the code', code.includes('SPEED =: 1200'), code.slice(0, 120));
   check('and Live loads it into the game', note === 'loaded as you typed' && err == null, `${note} ${err}`);
@@ -76,6 +83,7 @@ try {
 
   await p.mouse.click(578, 22);   // Share
   await p.waitForTimeout(1500);
+  for (let t = 0; t < 50 && !/^link copied/.test(await get(p, 'note')); t++) await p.waitForTimeout(200);
   const url = await p.evaluate(() => location.href);
   check('Share puts the code in the address', /#code=[\w-]+$/.test(url), url.slice(0, 120));
   check('and says the link was copied', /^link copied/.test(await get(p, 'note')), await get(p, 'note'));
@@ -94,6 +102,7 @@ try {
   check('and the game finds it by name', (await hosted()).includes('assets/hero.png'), String(await hosted()));
   await q.reload();
   await ready(q);
+  for (let t = 0; t < 50 && !(await get(q, 'assets'))?.includes('hero.png'); t++) await q.waitForTimeout(200);
   check('it is kept in the browser', (await get(q, 'assets'))?.includes('hero.png') && (await hosted()).includes('assets/hero.png'), `${await get(q, 'assets')} ${await hosted()}`);
 
   // Draw: a game that draws sprite1, then a picture of that name saved.
@@ -123,12 +132,26 @@ try {
   // Wait for the editor, then a few frames for it to be drawn: a busy runner is slow to.
   for (let t = 0; t < 100 && (await get(d, 'draw')) == null; t++) await d.waitForTimeout(100);
   await d.waitForTimeout(600);
+  await ticks(d, 3);
   check('Draw shows the pixel editor', (await get(d, 'draw')) != null);
-  await d.mouse.click(536, 274);  // the red ink
+  // The game sees the mouse once a tick: on a busy runner a whole drag made
+  // between two ticks is one press, so each step waits for the game to see it.
+  const ink = async () => (await get(d, 'draw'))?.doc?.ink;
+  const ink0 = await ink();
+  for (let t = 0; t < 5 && (await ink()) === ink0; t++) {
+    await d.mouse.click(536, 274);  // the red ink
+    await ticks(d, 2);
+  }
+  check('a click picks the ink', (await ink()) !== ink0, `${ink0} -> ${await ink()}`);
   await d.mouse.move(100, 300);
   await d.mouse.down();
-  for (let i = 0; i <= 20; i++) await d.mouse.move(100 + i * 15, 300 + i * 10);
+  await ticks(d, 2);
+  for (let i = 0; i <= 20; i++) {
+    await d.mouse.move(100 + i * 15, 300 + i * 10);
+    await ticks(d, 1);
+  }
   await d.mouse.up();
+  await ticks(d, 2);
   await d.waitForTimeout(300);
   await d.mouse.click(435, 67);   // Save
   await d.waitForTimeout(2500);
@@ -142,12 +165,17 @@ try {
   // Sound: an effect made from a preset and saved to data/sfx.yaml, which
   // the game (opened again) finds in env.data.
   await d.mouse.click(752, 22);   // Sound
+  for (let t = 0; t < 50 && (await get(d, 'sound')) == null; t++) await d.waitForTimeout(100);
   await d.waitForTimeout(800);
+  await ticks(d, 3);
   check('Sound shows the sound effect editor', (await get(d, 'sound')) != null && (await get(d, 'draw')) == null);
   await d.mouse.click(229, 107);  // New: coin
+  await ticks(d, 2);
   await d.waitForTimeout(500);
   await d.mouse.click(173, 67);   // Save
+  await ticks(d, 2);
   await d.waitForTimeout(2500);
+  for (let t = 0; t < 50 && !/^saved data\/sfx\.yaml/.test(await get(d, 'note')); t++) await d.waitForTimeout(200);
   check('Save says where it went', /^saved data\/sfx\.yaml/.test(await get(d, 'note')), await get(d, 'note'));
   const yaml = await d.evaluate(() => window.game.folder.project.overlay()['play/data/sfx.yaml'] ?? '');
   check('the effects are kept as numbers', /^coin1:\n\s+arp: /m.test(yaml), yaml.slice(0, 200));
