@@ -502,10 +502,12 @@ export class HandleFolder extends Folder {
     await this.remove(parts);
   }
 
-  async remove(parts) {
+  /** Remove a file or an empty folder; `recursive` removes a folder with
+   *  what is in it. */
+  async remove(parts, recursive = false) {
     const up = await this.dir(parts.slice(0, -1));
     try {
-      await up.removeEntry(parts[parts.length - 1]);
+      await up.removeEntry(parts[parts.length - 1], recursive ? { recursive: true } : undefined);
     } catch (e) {
       if (e?.name === 'InvalidModificationError') throw new Error('the folder is not empty');
       throw e;
@@ -518,6 +520,18 @@ export class HandleFolder extends Folder {
   static async pick() {
     return new HandleFolder(await window.showDirectoryPicker({ mode: 'readwrite' }));
   }
+}
+
+/** The page's private storage (OPFS) folder `parts` (made when missing) as a
+ *  HandleFolder. Throws where the page has none or can't write to it:
+ *  Safari before 26 has OPFS without createWritable on the page. Asks the
+ *  browser to keep the storage (persist). */
+export async function opfsFolder(parts) {
+  if (!globalThis.FileSystemFileHandle?.prototype?.createWritable) throw new Error('no createWritable');
+  let d = await navigator.storage.getDirectory();
+  for (const p of parts) d = await d.getDirectoryHandle(p, { create: true });
+  navigator.storage.persist?.().catch(() => {});
+  return new HandleFolder(d);
 }
 
 /** A file a web export ships (game/files.json, crates/gay/src/packages/bundle.rs): MemoryFolder

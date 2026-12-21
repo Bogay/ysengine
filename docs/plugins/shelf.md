@@ -21,6 +21,13 @@ routes =: vec(concat(SHELF-ROUTES my-routes))
 middleware =:: [cors]      # games in a browser read the shelf from another origin
 ```
 
+`cors` allows the `Range` request header and exposes `Content-Range`, `Content-Length`,
+`Accept-Ranges` and `ETag` to the page. A browser that updates a game package by downloading only
+the files that changed needs them to read part of `carts/<n>.gay`. A shelf served another way (a
+static host, a CDN, a proxy in front) must send `Access-Control-Allow-Headers: range` on the
+preflight and `Access-Control-Expose-Headers: content-range` on the answers, or a page on another
+origin downloads each update whole. A desktop launcher is not bound by CORS.
+
 The app gives accounts their tokens itself (`auth-sign-up`,
 `auth-token-new`; cart-shelf has `POST /api/accounts` and `/api/tokens`, as
 the registry app does).

@@ -15,7 +15,12 @@
 //   - a signed package is verified against its signer's DID document
 //     (https://example.org/.well-known/did.json, answered by Playwright);
 //   - asked for again by its hash, it comes from memory with "kept" true;
-//   - pack-forget keeps a package a hosted game runs from.
+//   - pack-forget keeps a package a hosted game runs from;
+//   - a game that loads no package doesn't open the page's storage;
+//   - the package is also kept in the page's storage (OPFS gay-engine/packs/),
+//     and another page load (a fresh GamePacks over the same OPFS) answers a
+//     request for its hash from there, checks it again (a changed stored file
+//     fails the check), and pack-forget removes the stored copy.
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
 import { createServer as httpServer } from 'node:http';
@@ -122,7 +127,22 @@ const check = (what, got, want) => {
 const browser = await chromium.launch();
 try {
   for (let i = 0; i < 100; i++) { try { if ((await fetch(base)).ok) break; } catch {} await new Promise((r) => setTimeout(r, 100)); }
-  const p = await browser.newPage();
+  // A game that loads no package never opens the page's storage (no folder, no persist prompt).
+  {
+    const ctx = await browser.newContext();
+    const q = await ctx.newPage();
+    await q.goto(`${base}play.html#pong`);
+    await q.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
+    const made = await q.evaluate(async () => {
+      const top = await navigator.storage.getDirectory();
+      for await (const [n] of top.entries()) if (n === 'gay-engine') return true;
+      return false;
+    });
+    check('a game without packages leaves the storage alone', made, false);
+    await ctx.close();
+  }
+  // One context, so a second page (a later visit) sees the same storage.
+  const p = await (await browser.newContext()).newPage();
   const logs = [];
   p.on('console', (m) => logs.push(m.text()));
   // The signer's DID document, as its domain would serve it.
@@ -155,6 +175,52 @@ try {
   check('kept, no download', [s.answers.again.kept, s.answers.again.hash, 'size' in s.answers.again], [true, w.hash, false]);
   check('pack-forget keeps it while it runs', [logs.some((l) => /pack-forget\] not done/.test(l)), await p.evaluate((h) => window.game.keptGames.has(h), w.hash)], [true, true]);
   check('no draw problems', logs.filter((l) => /draw:|missing/.test(l)), []);
+
+  // The kept copies in the page's storage, as a later visit finds them: a
+  // second page of the same browser context, with a game that loads nothing.
+  const stored = (page, h) => page.evaluate(async (h) => {
+    const hex = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(h)))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    let d = await navigator.storage.getDirectory();
+    try {
+      for (const n of ['gay-engine', 'packs', hex]) d = await d.getDirectoryHandle(n);
+      return { done: !!await d.getFileHandle('main.ys').catch(() => null) && !!await (await d.getDirectoryHandle('.gay')).getFileHandle('done').catch(() => null) };
+    } catch { return null; }
+  }, h);
+  // The answer came once the package was in memory; storing it follows in the background.
+  await p.evaluate(() => window.game.keptGames.idle());
+  check('both packages are in storage', [await stored(p, w.hash), await stored(p, s.answers.sworld.hash)], [{ done: true }, { done: true }]);
+  const later = await p.context().newPage();
+  const visit = async () => {
+    // A real load each time: going to the same URL again only changes the #fragment.
+    await later.goto('about:blank');
+    await later.goto(`${base}play.html#pong`);
+    await later.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
+  };
+  const ask = (h) => later.evaluate(async (h) => {
+    const g = window.game;
+    const a = await g.keptGames.keptAnswer({ name: 'again', hash: h });
+    return a && { kept: a.kept, hash: a.hash, size: 'size' in a, files: a.files, verified: a.signature?.verified, mem: g.keptGames.has(h) };
+  }, h);
+  await visit();
+  const sh = s.answers.sworld.hash;
+  check('after a reload: answered from storage', await ask(w.hash), { kept: true, hash: w.hash, size: false, files: 2, verified: false, mem: true });
+  check('its signature verdict is kept', (await ask(sh))?.verified, true);
+  // A stored file changed: fails the hash check, so the request goes out.
+  await later.evaluate(async (h) => {
+    const hex = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(h)))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    let d = await navigator.storage.getDirectory();
+    for (const n of ['gay-engine', 'packs', hex]) d = await d.getDirectoryHandle(n);
+    const f = await (await d.getFileHandle('main.ys')).createWritable();
+    await f.write('!ys-0\ndefn config(): {}\n');
+    await f.close();
+  }, w.hash);
+  await visit();
+  check('a changed stored file is not used', await ask(w.hash), null);
+  // pack-forget, from a page that has not loaded it, removes the stored copy.
+  await later.evaluate(async (h) => window.game.keptGames.forget(h), sh);
+  check('pack-forget removes the stored copy', await stored(later, sh), null);
+  await visit();
+  check('and it is not answered after a reload', await ask(sh), null);
 } finally {
   await browser.close();
   served.close();

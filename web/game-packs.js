@@ -1,5 +1,7 @@
-// Game packages a page downloads (http "as" "pack" "game" true) and keeps
-// in memory until it closes: the browser's side of
+// Game packages a page downloads (http "as" "pack" "game" true) and keeps:
+// in memory while the page is open, and in the page's private storage
+// (web/pack-store.js) so they last across visits; memory only where the
+// browser has none. The browser's side of
 // src/packages/runtime_packs.rs keep_game. The engine's module checks the
 // package as the desktop does (crates/gay-core/src/pack_check.rs check_game) and
 // gives the verdict on its signature; this file fetches the signer's DID
@@ -7,6 +9,7 @@
 // (host-open-pack).
 
 import { loadEngine } from './wasm.js';
+import { pageStore } from './pack-store.js';
 
 /** The most bytes of a DID document read (as src/packages/pkg.rs did_document). */
 const MAX_DID = 1 << 20;
@@ -48,14 +51,69 @@ export class KeptGame {
   }
 }
 
+const PAGE = Symbol('the page storage');
+/** GamePacks by the storage they share: store (or PAGE) -> Set<WeakRef<GamePacks>>. */
+const siblings = new Map();
+
 /** A game's kept game packages, by hash (one per Game, as each page has
- *  its own runtime packs). */
+ *  its own runtime packs): the ones this page loaded. What is in the
+ *  page's storage (`store`, shared by every Game on the page) is read in
+ *  when a request asks for its hash. `store` is a PackStore, null for memory
+ *  only; left out, the page's own. */
 export class GamePacks extends Map {
-  constructor(game) {
+  constructor(game, store) {
     super();
     this.game = game;
+    // The page's storage is opened on the first request that needs it (see
+    // `stored`), so a page that never uses packages never touches it.
+    this.opened = store !== undefined ? Promise.resolve(store) : null;
+    // Reads, writes and removals of one hash run one after another.
+    this.chains = new Map();
+    // How often each hash was forgotten: a read that began before can't use what it read.
+    this.forgets = new Map();
+    // Background writes of kept packages (idle() waits for them).
+    this.writes = new Set();
+    // The other GamePacks on the page's storage: a copy one of them holds stays.
+    const key = store === undefined ? PAGE : store;
+    if (key) {
+      if (!siblings.has(key)) siblings.set(key, new Set());
+      siblings.get(key).add(new WeakRef(this));
+      this.key = key;
+    }
     // A request pinned to a kept hash is answered at once (web/http.js).
-    if (game) game.http.keptGame = (pack) => this.keptAnswer(pack);
+    if (game) game.http.keptGame = (pack, current) => this.keptAnswer(pack, current);
+  }
+
+  /** The page's storage (a PackStore, or null for memory only), opened on first use. */
+  get stored() {
+    this.opened ??= this.game?.headless || !globalThis.navigator?.storage?.getDirectory ? Promise.resolve(null) : pageStore();
+    return this.opened;
+  }
+
+  /** Run `fn` after what was asked of this hash's stored copy before it. */
+  chain(hash, fn) {
+    const run = (this.chains.get(hash) ?? Promise.resolve()).then(fn);
+    const tail = run.catch(() => {});
+    this.chains.set(hash, tail);
+    tail.then(() => { if (this.chains.get(hash) === tail) this.chains.delete(hash); });
+    return run;
+  }
+
+  /** Wait for the background writes started so far. */
+  async idle() {
+    await Promise.all([...this.writes]);
+  }
+
+  /** How many other games on this page's storage have `hash` in memory. */
+  others(hash) {
+    const set = siblings.get(this.key) ?? new Set();
+    let n = 0;
+    for (const ref of [...set]) {
+      const p = ref.deref();
+      if (!p) set.delete(ref);
+      else if (p !== this && p.has(hash)) n++;
+    }
+    return n;
   }
 
   /** Check a game package's response, keep it and serve its assets as
@@ -72,11 +130,45 @@ export class GamePacks extends Map {
     const answer = JSON.parse(out.answer);
     if (!answer.ok) return out.answer;
     answer.signature = out.signature == null ? { verified: false, why: 'unsigned' } : await verdict(m, out.signature, answer.hash, fetchFn);
+    // Answered once it is checked and in memory; the page's storage follows.
+    this.keep(name, out.files, answer);
+    return JSON.stringify(answer);
+  }
+
+  /** Keep a checked package (`files` as `[[path, bytes] ..]`) and its answer
+   *  in memory and mounted; then write it to the page's storage in the
+   *  background. A store that fails warns (PackStore.fail), and the game never hears. */
+  keep(name, files, answer) {
     const had = this.get(answer.hash);
-    this.set(answer.hash, had ?? new KeptGame(new Map(out.files), answer));
+    this.set(answer.hash, had ?? new KeptGame(new Map(files), answer));
     if (had) had.answer = answer;
     this.mount(name, answer.hash);
-    return JSON.stringify(answer);
+    this.persist(answer.hash);
+  }
+
+  /** Write the package with this hash to the page's storage, after what is under way for it. */
+  persist(hash) {
+    const done = this.chain(hash, async () => {
+      const store = await this.stored;
+      const k = this.get(hash);
+      // Forgotten meanwhile: nothing to write.
+      if (store && k) await store.put(hash, k.files, k.answer);
+    }).catch((e) => console.warn(`game packages: keeping one failed: ${e?.message ?? e}`));
+    this.writes.add(done);
+    done.finally(() => this.writes.delete(done));
+  }
+
+  /** A kept package: in memory, else read from the page's storage (its files
+   *  checked against the hash again). Null when it isn't kept, or was
+   *  forgotten while it was read. */
+  async copy(hash) {
+    const here = this.get(hash);
+    if (here) return here;
+    const was = this.forgets.get(hash) ?? 0;
+    const kept = await this.chain(hash, async () => (await (await this.stored)?.get(hash)) ?? null);
+    if (!kept || (this.forgets.get(hash) ?? 0) !== was) return null;
+    if (!this.has(hash)) this.set(hash, new KeptGame(kept.files, kept.answer));
+    return this.get(hash);
   }
 
   /** Serve a kept package's assets/ as pack://<name>/... (Game.runtimePacks),
@@ -96,17 +188,23 @@ export class GamePacks extends Map {
 
   /** The answer for a request pinned to a hash kept here already (as
    *  src/packages/runtime_packs.rs kept_answer): no download, `"kept" true`
-   *  and no size. Null when it isn't kept. */
-  keptAnswer(pack) {
-    const k = pack?.hash ? this.get(pack.hash) : null;
-    if (!k) return null;
+   *  and no size. Null when it isn't kept. Not in memory, it is read from
+   *  the page's storage, and its files checked against the hash again. */
+  async keptAnswer(pack, current = () => true) {
+    if (!pack?.hash) return null;
+    const k = await this.copy(pack.hash);
+    // A request a restart dropped mounts nothing.
+    if (!k || !current()) return null;
     this.mount(pack.name, pack.hash);
     const { size: _, ...a } = k.answer;
     return { ...a, pack: pack.name, kept: true };
   }
 
-  /** `{"pack-forget" hash}`: drop it, unless a hosted game runs from it. */
-  forget(hash) {
+  /** `{"pack-forget" hash}`: drop it, and its copy in the page's storage,
+   *  unless a hosted game runs from it, or another game on this page still
+   *  has it (as the desktop keeps a copy other games use,
+   *  src/packages/runtime_packs.rs forget). */
+  async forget(hash) {
     const log = (t) => this.game?.log(t);
     if (typeof hash !== 'string' || !hash.startsWith('sha256-')) {
       log(`pack-forget wants a kept pack's hash (sha256-...), not ${JSON.stringify(hash)}`);
@@ -116,12 +214,27 @@ export class GamePacks extends Map {
       log(`[pack-forget] not done: ${hash} runs a game this one hosts; forget it once it is closed`);
       return;
     }
+    // From here a read of the stored copy that began earlier can't bring it back.
+    this.forgets.set(hash, (this.forgets.get(hash) ?? 0) + 1);
     const k = this.get(hash);
-    if (!k) return;
-    for (const [name, p] of this.game?.runtimePacks ?? []) if (p.hash === hash) this.game.runtimePacks.delete(name);
-    k.drop();
-    this.delete(hash);
-    log(`[pack-forget] ${hash}: removed`);
+    if (k) {
+      for (const [name, p] of this.game?.runtimePacks ?? []) if (p.hash === hash) this.game.runtimePacks.delete(name);
+      k.drop();
+      this.delete(hash);
+    }
+    const others = this.others(hash);
+    if (others > 0) {
+      log(`[pack-forget] ${hash}: kept, ${others} other game(s) here still use it`);
+      return;
+    }
+    let stored = false;
+    try {
+      // After any write of it that is under way.
+      stored = await this.chain(hash, async () => (await (await this.stored)?.remove(hash)) ?? false);
+    } catch (e) {
+      log(`pack-forget ${hash}: the stored copy: ${e.message ?? e}`);
+    }
+    if (k || stored) log(`[pack-forget] ${hash}: removed`);
   }
 }
 
