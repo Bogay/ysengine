@@ -18,7 +18,7 @@
 //! another. A game's buses hang under `master` unless they name a `parent`;
 //! a built-in one may be named too, to give it effects or ducking. Each bus
 //! runs what reaches it through its effects, in a fixed order (highpass,
-//! lowpass, delay), then its gain: its `volume` times the player's level for
+//! lowpass, compressor, delay, reverb), then its gain: its `volume` times the player's level for
 //! it (the `volume` effect, 1 at start), then on to its parent.
 //!
 //! A bus with `duck` gets quieter (to `to` of its gain, over `attack`
@@ -50,7 +50,7 @@ pub const MIN_DELAY: f32 = 0.003;
 pub const DEFAULT_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
 /// The effects a bus may run, in the order it runs them.
-pub const EFFECTS: [&str; 3] = ["highpass", "lowpass", "delay"];
+pub const EFFECTS: [&str; 5] = ["highpass", "lowpass", "compressor", "delay", "reverb"];
 
 /// A `lowpass` or `highpass`: the cutoff (Hz) and the resonance (`q`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -68,12 +68,36 @@ pub struct Echo {
     pub mix: f32,
 }
 
+/// A `compressor`: above `threshold` (dB), louder sound is turned down by
+/// `ratio` to 1, bending in over `knee` dB, reacting in `attack` seconds and
+/// letting go in `release`; what it took off the top it adds back to the
+/// whole, as Web Audio's compressor does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Squash {
+    pub threshold: f32,
+    pub knee: f32,
+    pub ratio: f32,
+    pub attack: f32,
+    pub release: f32,
+}
+
+/// A `reverb`: the sound of a `room` (0 small to 1 a hall), `damp` (0
+/// bright to 1 dull), heard at `mix` (0 dry, 1 only the reverb).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Verb {
+    pub room: f32,
+    pub damp: f32,
+    pub mix: f32,
+}
+
 /// A bus's effects; None leaves one out.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Effects {
     pub highpass: Option<Filter>,
     pub lowpass: Option<Filter>,
+    pub compressor: Option<Squash>,
     pub delay: Option<Echo>,
+    pub reverb: Option<Verb>,
 }
 
 /// A bus's `duck`: quieter (to `to` of its gain) while something plays on
@@ -161,6 +185,49 @@ impl Echo {
     }
 }
 
+impl Squash {
+    /// `-24` (the threshold), or `{threshold: -24, knee: 30, ratio: 12,
+    /// attack: 0.003, release: 0.25}` (Web Audio's defaults).
+    fn parse(v: &Value) -> Result<Squash, String> {
+        let d = Squash { threshold: -24.0, knee: 30.0, ratio: 12.0, attack: 0.003, release: 0.25 };
+        let Some(m) = v.as_object() else {
+            return Ok(Squash { threshold: num_of(v, "compressor", -100.0, 0.0)?, ..d });
+        };
+        if let Some(n) = unknown_keys(m, &["threshold", "knee", "ratio", "attack", "release"], "compressor") {
+            return Err(n);
+        }
+        Ok(Squash {
+            threshold: field(m, "threshold", d.threshold, -100.0, 0.0)?,
+            knee: field(m, "knee", d.knee, 0.0, 40.0)?,
+            ratio: field(m, "ratio", d.ratio, 1.0, 20.0)?,
+            attack: field(m, "attack", d.attack, 0.0, 1.0)?,
+            release: field(m, "release", d.release, 0.0, 1.0)?,
+        })
+    }
+
+    fn json(&self) -> Value {
+        json!({"threshold": self.threshold, "knee": self.knee, "ratio": self.ratio, "attack": self.attack, "release": self.release})
+    }
+}
+
+impl Verb {
+    /// `0.5` (the room), or `{room: 0.5, damp: 0.5, mix: 0.25}`.
+    fn parse(v: &Value) -> Result<Verb, String> {
+        let d = Verb { room: 0.5, damp: 0.5, mix: 0.25 };
+        let Some(m) = v.as_object() else {
+            return Ok(Verb { room: num_of(v, "reverb", 0.0, 1.0)?, ..d });
+        };
+        if let Some(n) = unknown_keys(m, &["room", "damp", "mix"], "reverb") {
+            return Err(n);
+        }
+        Ok(Verb { room: field(m, "room", d.room, 0.0, 1.0)?, damp: field(m, "damp", d.damp, 0.0, 1.0)?, mix: field(m, "mix", d.mix, 0.0, 1.0)? })
+    }
+
+    fn json(&self) -> Value {
+        json!({"room": self.room, "damp": self.damp, "mix": self.mix})
+    }
+}
+
 impl Effects {
     /// Set one effect from its value (`nil` takes it out). Err for a kind it
     /// doesn't know or a value it can't use.
@@ -170,6 +237,8 @@ impl Effects {
             "lowpass" => self.lowpass = if off { None } else { Some(Filter::parse(v, kind)?) },
             "highpass" => self.highpass = if off { None } else { Some(Filter::parse(v, kind)?) },
             "delay" => self.delay = if off { None } else { Some(Echo::parse(v)?) },
+            "compressor" => self.compressor = if off { None } else { Some(Squash::parse(v)?) },
+            "reverb" => self.reverb = if off { None } else { Some(Verb::parse(v)?) },
             _ => return Err(format!("unknown effect {kind:?} (use {})", EFFECTS.join(", "))),
         }
         Ok(())
@@ -196,7 +265,9 @@ impl Effects {
         json!({
             "highpass": self.highpass.map(|f| f.json()),
             "lowpass": self.lowpass.map(|f| f.json()),
+            "compressor": self.compressor.map(|c| c.json()),
             "delay": self.delay.map(|d| d.json()),
+            "reverb": self.reverb.map(|r| r.json()),
         })
     }
 
@@ -209,8 +280,14 @@ impl Effects {
         if let Some(f) = self.lowpass {
             s.push(format!("lowpass={}", f.freq));
         }
+        if let Some(c) = self.compressor {
+            s.push(format!("compressor={}", c.threshold));
+        }
         if let Some(d) = self.delay {
             s.push(format!("delay={}", d.time));
+        }
+        if let Some(r) = self.reverb {
+            s.push(format!("reverb={}", r.room));
         }
         s.join(" ")
     }
@@ -223,10 +300,23 @@ impl Effects {
 pub struct EffectsChange {
     pub highpass: Option<Option<Filter>>,
     pub lowpass: Option<Option<Filter>>,
+    pub compressor: Option<Option<Squash>>,
     pub delay: Option<Option<Echo>>,
+    pub reverb: Option<Option<Verb>>,
 }
 
 impl EffectsChange {
+    /// Every effect, as `fx` has it (a bus built or set again whole).
+    pub fn all(fx: &Effects) -> EffectsChange {
+        EffectsChange {
+            highpass: Some(fx.highpass),
+            lowpass: Some(fx.lowpass),
+            compressor: Some(fx.compressor),
+            delay: Some(fx.delay),
+            reverb: Some(fx.reverb),
+        }
+    }
+
     /// For the page: only the effects it sets, null for one taken out.
     pub fn json(&self) -> Value {
         let mut m = Map::new();
@@ -236,8 +326,14 @@ impl EffectsChange {
         if let Some(f) = self.lowpass {
             m.insert("lowpass".into(), f.map_or(Value::Null, |f| f.json()));
         }
+        if let Some(c) = self.compressor {
+            m.insert("compressor".into(), c.map_or(Value::Null, |c| c.json()));
+        }
         if let Some(d) = self.delay {
             m.insert("delay".into(), d.map_or(Value::Null, |d| d.json()));
+        }
+        if let Some(r) = self.reverb {
+            m.insert("reverb".into(), r.map_or(Value::Null, |r| r.json()));
         }
         Value::Object(m)
     }
@@ -248,7 +344,9 @@ impl EffectsChange {
         EffectsChange {
             highpass: has("highpass").then_some(fx.highpass),
             lowpass: has("lowpass").then_some(fx.lowpass),
+            compressor: has("compressor").then_some(fx.compressor),
             delay: has("delay").then_some(fx.delay),
+            reverb: has("reverb").then_some(fx.reverb),
         }
     }
 }
@@ -656,6 +754,13 @@ mod tests {
         let w = b.defs().into_iter().find(|d| d.name == "world").unwrap();
         assert_eq!(w.effects.lowpass, Some(Filter { freq: 800.0, q: DEFAULT_Q }));
         assert_eq!(w.effects.delay, Some(Echo { time: 0.5, feedback: 0.3, mix: 0.3 }));
+        let mut c = Buses::default();
+        let (_, notes) = c.configure(&json!({"hall": {"effects": {"reverb": {"room": 0.8, "mix": 0.4}, "compressor": -18}}}));
+        assert!(notes.is_empty(), "{notes:?}");
+        let h = c.defs().into_iter().find(|d| d.name == "hall").unwrap();
+        assert_eq!(h.effects.reverb, Some(Verb { room: 0.8, damp: 0.5, mix: 0.4 }));
+        assert_eq!(h.effects.compressor, Some(Squash { threshold: -18.0, knee: 30.0, ratio: 12.0, attack: 0.003, release: 0.25 }));
+        assert_eq!(h.effects.show(), "compressor=-18 reverb=0.8");
         // The same buses again: nothing to do.
         let (cmds, _) = b.configure(&json!({
             "zz": {"parent": "voice"},

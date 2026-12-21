@@ -2,11 +2,14 @@
 // decides (the `buses` and `bus` commands), built from Web Audio nodes.
 // The desktop plays the same buses with rodio (crates/gay-desktop/src/audio_bus.rs)
 // and the same maths (crates/gay-dsp): a BiquadFilterNode is the same filter
-// as its state-variable filter, and a DelayNode with a gain fed back into it
-// the same echo.
+// as its state-variable filter, a DelayNode with a gain fed back into it the
+// same echo, a DynamicsCompressorNode the same curve and makeup gain, and a
+// ConvolverNode of the reverb's impulse (made by that same code, in the wasm
+// module) the same reverb.
 //
 // A bus is a chain, input to output:
-//   in -> highpass -> lowpass -> (dry + delay -> wet) -> volume -> level -> duck -> parent's in
+//   in -> highpass -> lowpass -> (dry or compressor) -> (dry + delay -> wet)
+//      -> (dry + reverb) -> volume -> level -> duck -> parent's in
 // with master's going to ctx.destination. `volume` is the game's gain for the
 // bus and `level` the player's (the volume effect), two nodes so that a change
 // to one never undoes a change to the other still to come. Every bus has every
@@ -14,6 +17,11 @@
 // the lowpass at the Nyquist frequency, the echo's wet at 0), so turning one on
 // or off is a ramp (from or to the desktop's 10 Hz and 0.45 of the sample rate,
 // where its filters stop) and nothing is reconnected.
+//
+// Two differences, both small: the compressor looks 6 ms ahead, so a bus with
+// one is that much later than on the desktop, and a reverb whose room or
+// damping changes crossfades to a new convolver over the fade, where the
+// desktop moves its one reverb there.
 //
 // The nodes are made when a sound first needs the bus (there is no
 // AudioContext before the first key press); until then a bus is its settings.
@@ -66,8 +74,9 @@ function setAt(param, to, t) {
 }
 
 export class Buses {
-  constructor(context) {
+  constructor(context, impulse) {
     this.context = context;   // () => the AudioContext, once there is one
+    this.impulse = impulse;   // (room, damp, rate, channel) => Float32Array: a reverb's wet sound
     this.defs = new Map();    // name -> {name, parent, volume, level, effects, duck}
     this.nodes = new Map();   // name -> the bus's nodes, once made
     this.active = new Map();  // name -> sounds playing on it or under it
@@ -140,16 +149,23 @@ export class Buses {
       input: gain(1),
       highpass: filter('highpass', 0),
       lowpass: filter('lowpass', ctx.sampleRate / 2),
+      squash: ctx.createDynamicsCompressor(), unsquashed: gain(1), squashed: gain(0), squashOut: gain(1),
       dry: gain(1), wet: gain(0), feedback: gain(0),
-      delay: ctx.createDelay(MAX_DELAY + 0.01),
+      delay: ctx.createDelay(MAX_DELAY + 0.01), delayOut: gain(1),
+      roomDry: gain(1),
+      room: null, // the reverb playing: {room, damp, convolver, wet}
+      gone: [],   // reverbs fading out: {convolver, wet, end}
       volume: gain(1), level: gain(1), duck: gain(1),
-      on: { highpass: false, lowpass: false, delay: false },
+      on: { highpass: false, lowpass: false, compressor: false, delay: false, reverb: false },
       idleAt: {}, // when an effect turned off stops: its filter steps to doing nothing
     };
     n.input.connect(n.highpass).connect(n.lowpass);
-    n.lowpass.connect(n.dry).connect(n.volume);
-    n.lowpass.connect(n.delay).connect(n.wet).connect(n.volume);
+    n.lowpass.connect(n.unsquashed).connect(n.squashOut);
+    n.lowpass.connect(n.squash).connect(n.squashed).connect(n.squashOut);
+    n.squashOut.connect(n.dry).connect(n.delayOut);
+    n.squashOut.connect(n.delay).connect(n.wet).connect(n.delayOut);
     n.delay.connect(n.feedback).connect(n.delay);
+    n.delayOut.connect(n.roomDry).connect(n.volume);
     n.volume.connect(n.level).connect(n.duck).connect(d.parent ? this.input(d.parent) : ctx.destination);
     this.nodes.set(name, n);
     this.apply(n, d, ctx.currentTime, 0, true, true);
@@ -193,19 +209,62 @@ export class Buses {
     };
     filter('highpass', n.highpass, HIGHPASS_OFF, 0);
     filter('lowpass', n.lowpass, top, nyquist);
-    if (!has('delay')) return;
-    const e = fx.delay;
-    if (e) {
-      setAt(n.delay.delayTime, e.time, t);
-      // Turned on: the feedback at once, as on the desktop; on: ramped.
-      if (n.on.delay) to(n.feedback.gain, e.feedback);
-      else setAt(n.feedback.gain, e.feedback, t);
+    if (has('compressor')) {
+      // Its settings change at once; it fades in and out over the fade.
+      const c = fx.compressor;
+      if (c) for (const k of ['threshold', 'knee', 'ratio', 'attack', 'release']) setAt(n.squash[k], c[k], t);
+      n.on.compressor = !!c;
+      to(n.unsquashed.gain, c ? 0 : 1);
+      to(n.squashed.gain, c ? 1 : 0);
     }
-    n.on.delay = !!e;
-    to(n.dry.gain, e ? 1 - e.mix : 1);
-    const end = to(n.wet.gain, e ? e.mix : 0);
-    // Off: the loop stops feeding back once the echo is out, so it empties.
-    if (!e) setAt(n.feedback.gain, 0, end);
+    if (has('delay')) {
+      const e = fx.delay;
+      if (e) {
+        setAt(n.delay.delayTime, e.time, t);
+        // Turned on: the feedback at once, as on the desktop; on: ramped.
+        if (n.on.delay) to(n.feedback.gain, e.feedback);
+        else setAt(n.feedback.gain, e.feedback, t);
+      }
+      n.on.delay = !!e;
+      to(n.dry.gain, e ? 1 - e.mix : 1);
+      const end = to(n.wet.gain, e ? e.mix : 0);
+      // Off: the loop stops feeding back once the echo is out, so it empties.
+      if (!e) setAt(n.feedback.gain, 0, end);
+    }
+    if (has('reverb')) this.reverb(n, fx.reverb, t, to);
+    // Reverbs faded out by now leave the graph.
+    n.gone = n.gone.filter((g) => g.end > ctx.currentTime || (g.wet.disconnect(), g.convolver.disconnect(), false));
+  }
+
+  /** Head the reverb for `v` (off when null): a new room (or one turned on,
+   *  which starts quiet, as the desktop's does) is a new convolver, faded in
+   *  as the one before fades out; the same room only moves its mix. */
+  reverb(n, v, t, to) {
+    const ctx = this.context();
+    const r = n.room;
+    if (v && r && n.on.reverb && r.room === v.room && r.damp === v.damp) {
+      to(r.wet.gain, v.mix);
+    } else {
+      if (r) n.gone.push({ convolver: r.convolver, wet: r.wet, end: to(r.wet.gain, 0) });
+      n.room = null;
+      if (v) {
+        const rate = ctx.sampleRate;
+        const left = this.impulse(v.room, v.damp, rate, 0), right = this.impulse(v.room, v.damp, rate, 1);
+        const buf = ctx.createBuffer(2, left.length, rate);
+        buf.copyToChannel(left, 0);
+        buf.copyToChannel(right, 1);
+        const convolver = ctx.createConvolver();
+        convolver.normalize = false; // the impulse is the reverb's own level
+        convolver.buffer = buf;
+        const wet = ctx.createGain();
+        wet.gain.value = 0;
+        n.delayOut.connect(convolver).connect(wet).connect(n.volume);
+        n.room = { room: v.room, damp: v.damp, convolver, wet };
+        to(wet.gain, v.mix);
+      }
+    }
+    n.on.reverb = !!v;
+    to(n.roomDry.gain, v ? 1 - v.mix : 1);
   }
 
   /** A sound starts on `name` at `when` (now when absent or past): it
@@ -245,7 +304,11 @@ export class Buses {
 
   /** The game is going away: its buses leave the shared context. */
   close() {
-    for (const n of this.nodes.values()) n.duck.disconnect();
+    for (const n of this.nodes.values()) {
+      n.duck.disconnect();
+      for (const g of n.gone) g.convolver.disconnect();
+      n.room?.convolver.disconnect();
+    }
     this.nodes.clear();
   }
 }

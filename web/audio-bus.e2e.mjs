@@ -1,7 +1,8 @@
 // node web/audio-bus.e2e.mjs: the audio buses (web/audio-bus.js) in a real
 // browser's Web Audio, rendered offline (an OfflineAudioContext, so no sound
 // card is needed): a lowpass on a bus muffles a high tone, a delay echoes,
-// a level reaches a bus, and music ducks while something plays on the bus
+// a compressor turns a loud tone down as the desktop's does, a reverb plays
+// its impulse, a level reaches a bus, and music ducks while something plays on the bus
 // that ducks it. web/audio-bus.test.mjs checks the same code on a fake Web
 // Audio; this one checks the real nodes do what it asks of them.
 //
@@ -45,7 +46,7 @@ try {
     const rate = 48000, secs = 3;
     const ctx = new OfflineAudioContext(1, rate * secs, rate);
     const b = new window.Buses(() => ctx);
-    const none = { highpass: null, lowpass: null, delay: null };
+    const none = { highpass: null, lowpass: null, compressor: null, delay: null, reverb: null };
     b.define([
       { name: 'master', parent: null, volume: 1, level: 1, effects: none, duck: null },
       { name: 'music', parent: 'master', volume: 1, level: 1, effects: none, duck: { by: 'voice', to: 0.25, attack: 0.05, release: 0.1 } },
@@ -101,7 +102,34 @@ try {
     for (let i = 0.5 * rate; i < rate; i++) s += e[i] * e[i];
     // Chromium's delay in a loop comes round a render quantum (128 samples) late.
     const peak = (a, z) => { let m = 0; for (let i = a * rate; i < z * rate; i++) m = Math.max(m, Math.abs(e[i])); return m; };
+    // The compressor and the reverb on a third. The reverb's impulse here is
+    // one echo of 0.5 at 50 ms (the game's is crates/gay-dsp's, from the
+    // wasm module): the convolver must play it as it is, not normalised.
+    const c3 = new OfflineAudioContext(1, rate * 2, rate);
+    const echo = () => { const a = new Float32Array(rate / 10); a[rate / 20] = 0.5; return a; };
+    const b3 = new window.Buses(() => c3, echo);
+    b3.define([{ name: 'loud', parent: 'master', volume: 1, level: 1, duck: null,
+                 effects: { ...none, compressor: { threshold: -30, knee: 0, ratio: 20, attack: 0.001, release: 0.1 } } },
+               { name: 'hall', parent: 'master', volume: 1, level: 1, duck: null,
+                 effects: { ...none, reverb: { room: 0.5, damp: 0.5, mix: 0.5 } } }]);
+    const loud = c3.createOscillator();
+    loud.frequency.value = 220;
+    const half = c3.createGain();
+    half.gain.value = 0.5;
+    loud.connect(half).connect(b3.input('loud'));
+    loud.start(0);
+    loud.stop(1);
+    const cs3 = c3.createBufferSource();
+    cs3.buffer = click;
+    cs3.connect(b3.input('hall'));
+    cs3.start(1.2);
+    const buf3 = await c3.startRendering();
+    const f = buf3.getChannelData(0);
+    let q = 0;
+    for (let i = 0.5 * rate; i < rate * 0.9; i++) q += f[i] * f[i];
     return {
+      squashed: Math.sqrt(q / (0.4 * rate)),
+      roomDry: f[1.2 * rate + 10], roomWet: f[1.25 * rate + 10],
       full: rms(0.3, 0.9), ducked: rms(1.2, 1.9), back: rms(2.4, 2.9),
       muffled: Math.sqrt(s / (0.5 * rate)),
       dry: e[1.2 * rate + 10], echo: e[1.45 * rate + 10], again: peak(1.7, 1.71),
@@ -116,6 +144,12 @@ try {
   check('the click dry, at the bus level', Math.abs(r.dry - 0.25) < 1e-3);
   check('its echo a quarter second later', Math.abs(r.echo - 0.25) < 1e-3);
   check('fed back once', Math.abs(r.again - 0.125) < 1e-3);
+  // The desktop's test (crates/gay-desktop/src/audio_bus.rs) has this tone at -5.7 dB.
+  const want = sine * 10 ** (-5.7 / 20);
+  console.log(`compressor: ${(20 * Math.log10(r.squashed / sine)).toFixed(2)} dB (the desktop: -5.7)`);
+  check('the compressor turns the loud tone down as the desktop does', Math.abs(r.squashed / want - 1) < 0.15);
+  check('a reverb at mix 0.5: the dry half', Math.abs(r.roomDry - 0.5) < 1e-3);
+  check('and its impulse, not normalised', Math.abs(r.roomWet - 0.25) < 1e-3);
   console.log(failed ? `${failed} failed` : 'audio buses in Chromium: all passed');
 } finally {
   await browser.close();

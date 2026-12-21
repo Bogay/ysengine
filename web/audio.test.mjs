@@ -49,6 +49,7 @@ globalThis.AudioContext = class {
   createStereoPanner() { return node({ pan: param() }); }
   createBiquadFilter() { return node({ frequency: param(), Q: param() }); }
   createDelay() { return node({ delayTime: param() }); }
+  createDynamicsCompressor() { return node({ threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() }); }
   decodeAudioData(b) { return Promise.resolve({ bytes: b.byteLength, duration: 2 }); }
 };
 // The engine's module from disk; game assets: every name but "gone" is there.

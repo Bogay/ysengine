@@ -1,7 +1,7 @@
 //! The audio buses on the desktop (#910): what crates/gay-formats/src/audio_buses.rs
 //! decides, played with rodio. Each bus is a rodio mixer of its own whose
-//! output runs through the bus's effects (highpass, lowpass, delay, in that
-//! order), its gain and its ducking, into its parent's mixer; `master` goes
+//! output runs through the bus's effects (highpass, lowpass, compressor,
+//! delay, reverb, in that order), its gain and its ducking, into its parent's mixer; `master` goes
 //! into the device's (or, for `movie`, the offline) mixer. The filters and
 //! the echo are crates/gay-dsp's, the same maths as the browser's Web Audio
 //! nodes (web/audio.js).
@@ -14,7 +14,7 @@
 //! a ducked bus listens for.
 
 use crate::audio_rules::{BusDef, EffectsChange, SOUND};
-use gay_dsp::{Delay, Ramp, Svf};
+use gay_dsp::{Compressor, Delay, Ramp, Reverb, Room, Squash, Svf};
 use gay_formats::audio_buses::{MASTER, MAX_DELAY};
 use rodio::mixer::{Mixer, MixerSource};
 use rodio::source::Source;
@@ -48,7 +48,9 @@ pub struct BusCtl {
 /// clock (None: at once), or its ducking.
 enum Msg {
     /// `snap`: no ramp at all (a bus just built takes its settings at once).
-    Set { at: Option<f64>, volume: Option<f32>, level: Option<f32>, effects: EffectsChange, fade: f32, snap: bool, lines: Option<Vec<Delay>> },
+    /// `lines` and `rooms`: a delay's lines and a reverb's state, made on
+    /// the engine's thread the first time a bus needs them.
+    Set { at: Option<f64>, volume: Option<f32>, level: Option<f32>, effects: EffectsChange, fade: f32, snap: bool, lines: Option<Vec<Delay>>, rooms: Option<Vec<Reverb>> },
     Duck(Option<DuckLink>),
 }
 
@@ -79,6 +81,12 @@ impl Msg {
             if e2.delay.is_some() {
                 effects.delay = None;
             }
+            if e2.compressor.is_some() {
+                effects.compressor = None;
+            }
+            if e2.reverb.is_some() {
+                effects.reverb = None;
+            }
         }
     }
 }
@@ -108,8 +116,9 @@ struct Node {
     mixer: Mixer,
     ctl: Arc<BusCtl>,
     parent: Option<String>,
-    /// Delay lines have been sent (once a delay is on, they stay).
+    /// Delay lines, and a reverb's state, have been sent (once on, they stay).
     lines: bool,
+    rooms: bool,
 }
 
 /// Every bus of one game's audio, by name.
@@ -157,11 +166,9 @@ impl Graph {
                 let ctl = Arc::new(BusCtl::default());
                 let now = Now { frames: self.clock.clone(), rate: self.rate.get() };
                 into.add(BusOut::new(src, ctl.clone(), now));
-                self.nodes.insert(d.name.clone(), Node { mixer, ctl, parent: d.parent.clone(), lines: false });
+                self.nodes.insert(d.name.clone(), Node { mixer, ctl, parent: d.parent.clone(), lines: false, rooms: false });
             }
-            let fx = &d.effects;
-            let all = EffectsChange { highpass: Some(fx.highpass), lowpass: Some(fx.lowpass), delay: Some(fx.delay) };
-            self.send(&d.name, Some(d.volume), Some(d.level), &all, 0.0, !same, None);
+            self.send(&d.name, Some(d.volume), Some(d.level), &EffectsChange::all(&d.effects), 0.0, !same, None);
         }
         // Link the ducked buses to the ones they listen to (rebuilt or not).
         for d in defs {
@@ -185,11 +192,13 @@ impl Graph {
     fn send(&mut self, name: &str, volume: Option<f32>, level: Option<f32>, effects: &EffectsChange, fade: f32, snap: bool, at: Option<f64>) {
         let want_lines = matches!(effects.delay, Some(Some(_))) && self.nodes.get(name).is_some_and(|n| !n.lines);
         let lines = want_lines.then(|| self.lines());
+        let want_rooms = matches!(effects.reverb, Some(Some(_))) && self.nodes.get(name).is_some_and(|n| !n.rooms);
+        let rate = f64::from(self.rate.get());
+        let rooms = want_rooms.then(|| (0..usize::from(self.channels.get())).map(|c| Reverb::new(rate, c)).collect());
         let Some(n) = self.nodes.get_mut(name) else { return };
-        if lines.is_some() {
-            n.lines = true;
-        }
-        n.ctl.send(Msg::Set { at, volume, level, effects: *effects, fade, snap, lines });
+        n.lines |= lines.is_some();
+        n.rooms |= rooms.is_some();
+        n.ctl.send(Msg::Set { at, volume, level, effects: *effects, fade, snap, lines, rooms });
     }
 
     /// Where a sound on `bus` goes: that bus's mixer, and the buses it
@@ -352,6 +361,26 @@ struct DelaySlot {
     lines: Vec<Delay>,
 }
 
+/// The compressor: its settings change at once; it fades in and out over
+/// the change's fade (`amount`, 0 to 1) so it doesn't click.
+struct CompSlot {
+    on: bool,
+    running: bool,
+    squash: Squash,
+    amount: Ramp,
+    comp: Compressor,
+}
+
+/// The reverb: its room and damping ramp in straight lines, and its mix.
+struct RoomSlot {
+    on: bool,
+    running: bool,
+    room: Ramp,
+    damp: Ramp,
+    mix: Ramp,
+    rooms: Vec<Reverb>,
+}
+
 /// A bus's output: its mixer through its effects, gain and ducking. Silent
 /// (never ended) while nothing plays on it, so it stays in its parent.
 struct BusOut {
@@ -368,6 +397,10 @@ struct BusOut {
     highpass: FilterSlot,
     lowpass: FilterSlot,
     delay: DelaySlot,
+    compressor: CompSlot,
+    reverb: RoomSlot,
+    /// The frame being given out, worked out whole (the compressor hears every channel).
+    out: Vec<f64>,
     /// Per frame, the filters' coefficients: (highpass g, lowpass g).
     g: (f64, f64),
     duck: Option<DuckLink>,
@@ -395,6 +428,15 @@ impl BusOut {
             highpass: FilterSlot::new(HIGHPASS_OFF, rate * LOWPASS_OFF, channels),
             lowpass: FilterSlot::new(rate * LOWPASS_OFF, rate * LOWPASS_OFF, channels),
             delay: DelaySlot { on: false, running: false, samples: 1, feedback: Ramp::new(0.0, false), mix: Ramp::new(0.0, false), lines: Vec::new() },
+            compressor: CompSlot {
+                on: false,
+                running: false,
+                squash: Squash { threshold: 0.0, knee: 0.0, ratio: 1.0, attack: 0.0, release: 0.0 },
+                amount: Ramp::new(0.0, false),
+                comp: Compressor::default(),
+            },
+            reverb: RoomSlot { on: false, running: false, room: Ramp::new(0.5, false), damp: Ramp::new(0.5, false), mix: Ramp::new(0.0, false), rooms: Vec::new() },
+            out: vec![0.0; channels],
             g: (0.0, 0.0),
             duck: None,
             ducked: 1.0,
@@ -415,10 +457,13 @@ impl BusOut {
             for mut m in q.drain(..) {
                 // Delay lines go in at once (a move): the change that brought
                 // them may give way to a sooner one that needs them.
-                if let Msg::Set { lines, .. } = &mut m
-                    && let Some(l) = lines.take()
-                {
-                    self.delay.lines = l;
+                if let Msg::Set { lines, rooms, .. } = &mut m {
+                    if let Some(l) = lines.take() {
+                        self.delay.lines = l;
+                    }
+                    if let Some(r) = rooms.take() {
+                        self.reverb.rooms = r;
+                    }
                 }
                 let t = m.at();
                 for p in self.pending.iter_mut().filter(|p| p.at() > t) {
@@ -439,7 +484,7 @@ impl BusOut {
     fn apply(&mut self, m: Msg) {
         match m {
             Msg::Duck(link) => self.duck = link,
-            Msg::Set { volume, level, effects, fade, snap, lines, .. } => {
+            Msg::Set { volume, level, effects, fade, snap, lines, rooms, .. } => {
                 let steps = if snap { 0 } else { (f64::from(fade).max(MIN_RAMP) * self.rate) as u64 };
                 if let Some(v) = volume {
                     self.volume.to(f64::from(v), steps);
@@ -453,7 +498,13 @@ impl BusOut {
                 if let Some(f) = effects.lowpass {
                     self.lowpass.set(f, steps);
                 }
-                debug_assert!(lines.is_none(), "taken in read_ctl");
+                debug_assert!(lines.is_none() && rooms.is_none(), "taken in read_ctl");
+                if let Some(c) = effects.compressor {
+                    self.compressor.set(c, steps);
+                }
+                if let Some(r) = effects.reverb {
+                    self.reverb.set(r, steps);
+                }
                 let Some(delay) = effects.delay else { return };
                 let d = &mut self.delay;
                 match delay {
@@ -492,6 +543,18 @@ impl BusOut {
         if !d.on && !d.mix.moving() {
             d.running = false;
         }
+        let c = &mut self.compressor;
+        c.amount.step();
+        if !c.on && !c.amount.moving() {
+            c.running = false;
+        }
+        let r = &mut self.reverb;
+        r.room.step();
+        r.damp.step();
+        r.mix.step();
+        if !r.on && !r.mix.moving() {
+            r.running = false;
+        }
         // Ducking ramps from where it is to where it heads over its attack
         // or release, as the browser's does.
         let (to, secs) = match &self.duck {
@@ -510,6 +573,98 @@ impl BusOut {
     }
 }
 
+impl BusOut {
+    /// Work out the next frame: each channel through the filters, the
+    /// compressor on the loudest of them, then the echo and the reverb.
+    fn work(&mut self) {
+        let n = self.channels;
+        for c in 0..n {
+            // An empty mixer says None; the bus stays, silent, for what comes.
+            let mut x = f64::from(self.input.next().unwrap_or(0.0));
+            if self.highpass.running {
+                x = self.highpass.svf[c].step(x, self.g.0, self.highpass.k).high;
+            }
+            if self.lowpass.running {
+                x = self.lowpass.svf[c].step(x, self.g.1, self.lowpass.k).low;
+            }
+            self.out[c] = x;
+        }
+        let k = &mut self.compressor;
+        if k.running {
+            let peak = self.out.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+            let g = k.comp.gain(peak, &k.squash, self.rate);
+            let a = k.amount.value;
+            self.out.iter_mut().for_each(|x| *x *= 1.0 + a * (g - 1.0));
+        }
+        let d = &mut self.delay;
+        if d.running {
+            for (x, line) in self.out.iter_mut().zip(d.lines.iter_mut()) {
+                *x = line.run(*x, d.samples, d.feedback.value, d.mix.value);
+            }
+        }
+        let r = &mut self.reverb;
+        if r.running {
+            let room = Room { room: r.room.value, damp: r.damp.value };
+            let mix = r.mix.value;
+            for (x, verb) in self.out.iter_mut().zip(r.rooms.iter_mut()) {
+                *x = *x * (1.0 - mix) + verb.run(*x, room) * mix;
+            }
+        }
+        let gain = self.volume.value * self.level.value * self.ducked;
+        self.out.iter_mut().for_each(|x| *x *= gain);
+    }
+}
+
+impl CompSlot {
+    fn set(&mut self, c: Option<gay_formats::audio_buses::Squash>, steps: u64) {
+        match c {
+            Some(c) => {
+                if !self.running {
+                    self.comp.reset();
+                }
+                self.squash = Squash {
+                    threshold: f64::from(c.threshold),
+                    knee: f64::from(c.knee),
+                    ratio: f64::from(c.ratio),
+                    attack: f64::from(c.attack),
+                    release: f64::from(c.release),
+                };
+                self.on = true;
+                self.running = true;
+                self.amount.to(1.0, steps);
+            }
+            None => {
+                self.on = false;
+                self.amount.to(0.0, steps);
+            }
+        }
+    }
+}
+
+impl RoomSlot {
+    fn set(&mut self, v: Option<gay_formats::audio_buses::Verb>, steps: u64) {
+        match v {
+            Some(v) if !self.rooms.is_empty() => {
+                if !self.running {
+                    self.rooms.iter_mut().for_each(Reverb::clear);
+                    self.mix = Ramp::new(0.0, false);
+                    self.room = Ramp::new(f64::from(v.room), false);
+                    self.damp = Ramp::new(f64::from(v.damp), false);
+                }
+                self.on = true;
+                self.running = true;
+                self.room.to(f64::from(v.room), steps);
+                self.damp.to(f64::from(v.damp), steps);
+                self.mix.to(f64::from(v.mix), steps);
+            }
+            _ => {
+                self.on = false;
+                self.mix.to(0.0, steps);
+            }
+        }
+    }
+}
+
 impl Iterator for BusOut {
     type Item = Sample;
 
@@ -519,22 +674,11 @@ impl Iterator for BusOut {
         }
         if self.ch == 0 {
             self.frame();
+            self.work();
         }
-        let ch = self.ch;
+        let x = self.out[self.ch];
         self.ch = (self.ch + 1) % self.channels;
-        // An empty mixer says None; the bus stays, silent, for what comes.
-        let mut x = f64::from(self.input.next().unwrap_or(0.0));
-        if self.highpass.running {
-            x = self.highpass.svf[ch].step(x, self.g.0, self.highpass.k).high;
-        }
-        if self.lowpass.running {
-            x = self.lowpass.svf[ch].step(x, self.g.1, self.lowpass.k).low;
-        }
-        let d = &mut self.delay;
-        if d.running {
-            x = d.lines[ch].run(x, d.samples, d.feedback.value, d.mix.value);
-        }
-        Some((x * self.volume.value * self.level.value * self.ducked) as Sample)
+        Some(x as Sample)
     }
 }
 
@@ -713,6 +857,38 @@ mod tests {
         // The next effect tells the rules what ended: the id plays again.
         a.stop(&json!({"sound-stop": "nothing"}));
         assert!(a.voice_names().is_empty(), "{:?}", a.voice_names());
+    }
+
+    #[test]
+    fn a_reverb_is_its_impulse() {
+        let mut a = Audio::offline(PathBuf::from("/nonexistent"));
+        a.make(&json!({"sound-make": "tick", "rate": 48000, "samples": [1.0]}));
+        a.buses(&json!({"hall": {"effects": {"reverb": {"room": 0.7, "damp": 0.3, "mix": 0.5}}}}));
+        a.sound(&json!({"sound": "tick", "bus": "hall"}));
+        let mut buf = Vec::new();
+        a.pull(48_000, &mut buf);
+        let start = buf.iter().position(|x| *x != 0.0).unwrap() / 2;
+        assert!((buf[2 * start] - 0.5).abs() < 1e-6, "dry at half: {}", buf[2 * start]);
+        // What follows is the wet impulse at half: what the browser's convolver plays.
+        let ir = gay_dsp::reverb_impulse(gay_dsp::Room { room: 0.7, damp: 0.3 }, 48_000.0, 0);
+        for i in [1_500, 5_000, 20_000] {
+            let want = 0.5 * f64::from(ir[i]);
+            assert!((f64::from(buf[2 * (start + i)]) - want).abs() < 1e-5, "{i}: {} vs {want}", buf[2 * (start + i)]);
+        }
+        assert!(buf[2 * (start + 5_000)] != buf[2 * (start + 5_000) + 1], "the right channel rings differently");
+    }
+
+    #[test]
+    fn a_compressor_turns_loud_sound_down() {
+        let mut a = with_tone("loud", 220.0, 2.0);
+        a.buses(&json!({"bus": {"effects": {"compressor": {"threshold": -30, "knee": 0, "ratio": 20, "attack": 0.001, "release": 0.1}}}}));
+        a.sound(&json!({"sound": "loud", "bus": "bus"}));
+        rms(&mut a, 4_800);
+        let r = rms(&mut a, 4_800);
+        // A -6 dB peak comes out at -28.8 dB (22.8 dB cut), and the makeup
+        // (0.6 of the 28.5 dB a full-scale sound loses) adds 17.1 back: -5.7 dB.
+        let want = SINE * 10f64.powf(-5.7 / 20.0);
+        assert!((r / want - 1.0).abs() < 0.15, "{r} vs about {want}");
     }
 
     #[test]

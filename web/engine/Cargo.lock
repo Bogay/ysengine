@@ -714,6 +714,7 @@ version = "0.5.0"
 dependencies = [
  "flate2",
  "gay-core",
+ "gay-dsp",
  "gay-formats",
  "gay-http",
  "gay-render",

@@ -194,6 +194,184 @@ impl Ramp {
     }
 }
 
+/// Freeverb's comb filter lengths at 44.1 kHz (Jezar's public-domain
+/// tuning); a second channel adds [`STEREO_SPREAD`].
+const COMBS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+const ALLPASSES: [usize; 4] = [556, 441, 341, 225];
+const STEREO_SPREAD: usize = 23;
+/// The wet path's gain: Freeverb's input gain (0.015) times its wet scale (3).
+const REVERB_GAIN: f64 = 0.045;
+
+/// A comb filter with a one-pole low-pass in its loop (damping).
+#[derive(Debug, Clone)]
+struct Comb {
+    buf: Vec<f64>,
+    pos: usize,
+    store: f64,
+}
+
+impl Comb {
+    fn run(&mut self, x: f64, feedback: f64, damp: f64) -> f64 {
+        let y = self.buf[self.pos];
+        self.store = y * (1.0 - damp) + self.store * damp;
+        self.buf[self.pos] = x + self.store * feedback;
+        self.pos = (self.pos + 1) % self.buf.len();
+        y
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Allpass {
+    buf: Vec<f64>,
+    pos: usize,
+}
+
+impl Allpass {
+    fn run(&mut self, x: f64) -> f64 {
+        let b = self.buf[self.pos];
+        self.buf[self.pos] = x + b * 0.5;
+        self.pos = (self.pos + 1) % self.buf.len();
+        b - x
+    }
+}
+
+/// One channel of a Freeverb-style reverb (Schroeder-Moorer: eight damped
+/// combs side by side, then four allpasses), only the wet sound: the
+/// caller mixes it with the dry. With its settings held it is a linear,
+/// time-invariant filter, so [`reverb_impulse`] is all of it: the browser
+/// plays a bus's reverb as a `ConvolverNode` of that impulse, and sounds
+/// the same.
+#[derive(Debug, Clone)]
+pub struct Reverb {
+    combs: Vec<Comb>,
+    allpasses: Vec<Allpass>,
+}
+
+/// A reverb's settings: `room` 0 (small) to 1 (a hall), `damp` 0 (bright)
+/// to 1 (dull).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Room {
+    pub room: f64,
+    pub damp: f64,
+}
+
+impl Room {
+    /// The combs' feedback: 0.7 to 0.95, so a reverb dies away within
+    /// [`REVERB_TAIL`] seconds.
+    pub fn feedback(&self) -> f64 {
+        0.7 + 0.25 * self.room.clamp(0.0, 1.0)
+    }
+
+    pub fn damping(&self) -> f64 {
+        0.4 * self.damp.clamp(0.0, 1.0)
+    }
+}
+
+/// How long a reverb rings, at most, in seconds: by then even the biggest
+/// room is 60 dB down.
+pub const REVERB_TAIL: f64 = 5.0;
+
+impl Reverb {
+    /// A reverb for channel `channel` (0 left, 1 right: the right's delays
+    /// are a little longer, which spreads the sound) at sample rate `rate`.
+    pub fn new(rate: f64, channel: usize) -> Reverb {
+        let scale = rate / 44_100.0;
+        let spread = if channel % 2 == 1 { STEREO_SPREAD } else { 0 };
+        let len = |n: usize| (((n + spread) as f64 * scale).round() as usize).max(1);
+        Reverb {
+            combs: COMBS.iter().map(|&n| Comb { buf: vec![0.0; len(n)], pos: 0, store: 0.0 }).collect(),
+            allpasses: ALLPASSES.iter().map(|&n| Allpass { buf: vec![0.0; len(n)], pos: 0 }).collect(),
+        }
+    }
+
+    /// One sample in, the wet sound out.
+    pub fn run(&mut self, x: f64, room: Room) -> f64 {
+        let (fb, damp) = (room.feedback(), room.damping());
+        let input = x * REVERB_GAIN;
+        let mut y: f64 = self.combs.iter_mut().map(|c| c.run(input, fb, damp)).sum();
+        for a in &mut self.allpasses {
+            y = a.run(y);
+        }
+        y
+    }
+
+    /// Forget what it has heard.
+    pub fn clear(&mut self) {
+        for c in &mut self.combs {
+            c.buf.iter_mut().for_each(|s| *s = 0.0);
+            c.store = 0.0;
+        }
+        for a in &mut self.allpasses {
+            a.buf.iter_mut().for_each(|s| *s = 0.0);
+        }
+    }
+}
+
+/// A reverb's whole wet sound for one sample of 1 on `channel`, at `rate`:
+/// [`REVERB_TAIL`] seconds of it, for a convolver.
+pub fn reverb_impulse(room: Room, rate: f64, channel: usize) -> Vec<f32> {
+    let mut r = Reverb::new(rate, channel);
+    let n = (REVERB_TAIL * rate) as usize;
+    (0..n).map(|i| r.run(if i == 0 { 1.0 } else { 0.0 }, room) as f32).collect()
+}
+
+/// A compressor's settings, Web Audio's `DynamicsCompressorNode`'s:
+/// `threshold` and `knee` in dB, `ratio`, `attack` and `release` in seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Squash {
+    pub threshold: f64,
+    pub knee: f64,
+    pub ratio: f64,
+    pub attack: f64,
+    pub release: f64,
+}
+
+impl Squash {
+    /// The level out (dB) for a level in (dB): flat below the knee, `ratio`
+    /// to 1 above it, a smooth bend over the knee in between.
+    pub fn curve(&self, db: f64) -> f64 {
+        let (t, w, r) = (self.threshold, self.knee.max(0.0), self.ratio.max(1.0));
+        if w > 0.0 && (db - t).abs() <= w / 2.0 {
+            let d = db - t + w / 2.0;
+            db + (1.0 / r - 1.0) * d * d / (2.0 * w)
+        } else if db > t {
+            t + (db - t) / r
+        } else {
+            db
+        }
+    }
+
+    /// The gain it adds back after compressing, as Web Audio does: the
+    /// full-range gain (what the curve makes of 0 dB) to the power -0.6.
+    pub fn makeup(&self) -> f64 {
+        libm::pow(10.0, -0.6 * self.curve(0.0) / 20.0)
+    }
+}
+
+/// A feed-forward compressor: it follows the loudest channel's level and
+/// turns the sound down by the curve, attacking and releasing in dB.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Compressor {
+    /// The gain cut now, in dB (0 or less).
+    cut: f64,
+}
+
+impl Compressor {
+    /// The gain for a frame whose loudest sample is `peak`, at `rate`.
+    pub fn gain(&mut self, peak: f64, s: &Squash, rate: f64) -> f64 {
+        let db = if peak > 1e-9 { 20.0 * libm::log10(peak) } else { -180.0 };
+        let want = s.curve(db) - db;
+        let secs = if want < self.cut { s.attack } else { s.release };
+        let k = if secs > 0.0 { 1.0 - libm::exp(-1.0 / (secs * rate)) } else { 1.0 };
+        self.cut += (want - self.cut) * k;
+        libm::pow(10.0, self.cut / 20.0) * s.makeup()
+    }
+
+    pub fn reset(&mut self) {
+        self.cut = 0.0;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,6 +419,48 @@ mod tests {
         assert_eq!(out[1] + out[2] + out[3] + out[5], 0.0);
         d.clear();
         assert_eq!(d.run(0.0, 4, 0.5, 1.0), 0.0);
+    }
+
+    #[test]
+    fn reverb_rings_and_dies_away() {
+        let room = Room { room: 0.5, damp: 0.5 };
+        let ir = reverb_impulse(room, 48_000.0, 0);
+        let energy = |a: usize, b: usize| ir[a..b].iter().map(|x| f64::from(*x).powi(2)).sum::<f64>();
+        assert_eq!(ir[..1000].iter().filter(|x| **x != 0.0).count(), 0, "nothing before the shortest comb");
+        assert!(energy(0, 24_000) > 1e-3, "it rings");
+        assert!(energy(200_000, 240_000) < energy(0, 24_000) * 1e-6, "60 dB down by the end");
+        // Linear: twice the input, twice the output; the right channel differs.
+        let mut r = Reverb::new(48_000.0, 0);
+        let twice: Vec<f64> = (0..3000).map(|i| r.run(if i == 0 { 2.0 } else { 0.0 }, room)).collect();
+        assert!((twice[2500] - 2.0 * f64::from(ir[2500])).abs() < 1e-6);
+        assert_ne!(reverb_impulse(room, 48_000.0, 1)[..3000], ir[..3000]);
+        // A bigger room rings longer.
+        let big = reverb_impulse(Room { room: 1.0, damp: 0.5 }, 48_000.0, 0);
+        let late = |v: &[f32]| v[96_000..144_000].iter().map(|x| f64::from(*x).powi(2)).sum::<f64>();
+        assert!(late(&big) > late(&ir) * 10.0);
+    }
+
+    #[test]
+    fn compressor_follows_its_curve() {
+        let s = Squash { threshold: -24.0, knee: 0.0, ratio: 4.0, attack: 0.0, release: 0.0 };
+        assert_eq!(s.curve(-30.0), -30.0);
+        assert_eq!(s.curve(-12.0), -21.0);
+        let soft = Squash { knee: 12.0, ..s };
+        assert!((soft.curve(-24.0) - (-24.0 + (0.25 - 1.0) * 36.0 / 24.0)).abs() < 1e-9 && soft.curve(-40.0) == -40.0);
+        // Makeup: 0 dB comes out at -18 dB, so it adds back 0.6 of that.
+        assert!((s.makeup() - libm::pow(10.0, 0.6 * 18.0 / 20.0)).abs() < 1e-9);
+        let mut c = Compressor::default();
+        let g = c.gain(libm::pow(10.0, -12.0 / 20.0), &s, 48_000.0);
+        assert!((20.0 * libm::log10(g / s.makeup()) - (-9.0)).abs() < 1e-9, "-12 dB in, -21 out: 9 dB cut");
+        // With an attack it gets there over time.
+        let slow = Squash { attack: 0.01, ..s };
+        let mut c = Compressor::default();
+        let first = c.gain(1.0, &slow, 48_000.0) / slow.makeup();
+        assert!(first > 0.99, "{first}");
+        for _ in 0..4_800 {
+            c.gain(1.0, &slow, 48_000.0);
+        }
+        assert!((20.0 * libm::log10(c.gain(1.0, &slow, 48_000.0) / slow.makeup()) + 18.0).abs() < 0.01);
     }
 
     #[test]
