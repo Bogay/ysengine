@@ -68,6 +68,7 @@ const NONE = { allowed: false, schedule: 'none' };
  *  browsers without it), `timers` setTimeout and clearTimeout, `now` a clock
  *  in ms: the tests pass their own. */
 export class Notifier {
+  /** @param {{api?: any, timers?: any, now?: () => number, log?: (msg: string) => void}} [opts] */
   constructor({ api = globalThis.Notification, timers = globalThis, now = () => Date.now(), log = () => {} } = {}) {
     this.api = api;
     this.timers = timers;

@@ -1,0 +1,18 @@
+// The browser JS's type check: `tsc -p web/jsconfig.json` (the web-types step of
+// cargo xtask check). Plain JS with JSDoc, no build: a file is checked when it starts
+// with `// @ts-check` and is listed in `files` (the files it imports only lend their
+// types). Add a file by giving it both and fixing what tsc says.
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["es2023", "dom", "dom.iterable", "webworker.importscripts"],
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "strict": false
+  },
+  "files": ["engine.js", "audio.js", "audio-bus.js", "host.js", "video.js"]
+}

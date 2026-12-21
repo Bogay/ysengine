@@ -205,7 +205,9 @@ function parse(text) {
 
 export class SecretVault {
   /** `game`: the game's name (its storage and key name). `keys`: where keys
-   *  live (IdbKeys, or a stand-in in tests; null: none). */
+   *  live (IdbKeys, or a stand-in in tests; null: none).
+   *  @param {string} game
+   *  @param {{storage?: Storage, keys?: any, crypto?: Crypto, log?: (msg: string) => void, passkey?: any}} [opts] */
   constructor(game, { storage = globalThis.localStorage, keys = new IdbKeys(), crypto = globalThis.crypto, log = () => {}, passkey = null } = {}) {
     Object.assign(this, { game, storage, keys, crypto, log, passkey });
     this.queue = Promise.resolve();
@@ -213,7 +215,8 @@ export class SecretVault {
     this.locked = null;   // why, once the store can't be read
   }
 
-  /** Run `f` after everything queued before it. */
+  /** Run `f` after everything queued before it.
+   *  @template T @param {() => T | PromiseLike<T>} f @returns {Promise<T>} */
   then(f) {
     const r = this.queue.then(f);
     this.queue = r.catch(() => {});

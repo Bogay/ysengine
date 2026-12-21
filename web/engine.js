@@ -1,3 +1,4 @@
+// @ts-check
 // The browser side of GAY Engine: the same protocol as crates/gay-core/src/game/ (prelude +
 // main.ys + driver loaded into one persistent YS runtime, then direct calls to
 // the driver's engine-start/engine-tick). The state stays in the runtime
@@ -149,7 +150,8 @@ export function attachInput(canvas, game) {
   // the game does not hold is ignored (see mouseMove).
   // A frame of the game's own (web/desk.js) hands on its own mouseups.
   window.addEventListener('mouseup', (e) => {
-    if (e.target !== canvas && !e.target?.closest?.('.gay-window')) game()?.mouseMove(e, false);
+    const el = /** @type {Element | null} */ (e.target);
+    if (el !== canvas && !el?.closest?.('.gay-window')) game()?.mouseMove(e, false);
   });
   canvas.addEventListener('wheel', (e) => { if (game()?.wheel(e)) e.preventDefault(); }, { passive: false });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -241,6 +243,7 @@ function attachIme(canvas, game, h) {
 // loaded the first time a game returns a `physics` effect.
 let physicsModule = null;
 async function loadPhysics() {
+  // @ts-ignore: scripts/build-web.sh physics builds it (and its types), so it may be missing.
   physicsModule ??= import('./physics/pkg/gay_physics_web.js').then(async (m) => { await m.default(); return m; });
   try {
     return await physicsModule;
@@ -397,7 +400,35 @@ export class Game {
     if (!headless) net.setSeats(() => this.openSeats());
     // Closing the tab of an open room's game leaves it (netLeave).
     if (!headless && typeof addEventListener === 'function') addEventListener('pagehide', () => { this.netLeave(); this.desk?.closeAll(); });
-    Object.assign(this, { ys, canvas, gameUrl, srcUrl, log, name, renderer, headless });
+    this.ys = ys;
+    this.canvas = canvas;
+    this.gameUrl = gameUrl;
+    this.srcUrl = srcUrl;
+    this.log = log;
+    this.name = name;
+    this.renderer = renderer;
+    this.headless = headless;
+    // Set later, some from outside: declared here for the type check (web/jsconfig.json).
+    /** @type {any} */ this.prelude = undefined;      // the prelude's sources (load)
+    /** @type {any} */ this.driver = undefined;       // the driver's source (load)
+    /** @type {any} */ this.sourceSet = undefined;    // the source plugins' SourceSet, once a source is opened
+    /** @type {Notifier | undefined} */ this.notifier = undefined;
+    /** @type {SecretVault | undefined} */ this.secretVault = undefined;
+    /** @type {any} */ this.videos = undefined;       // PageVideos, once a video plays (web/video.js)
+    /** @type {Set<string> | undefined} */ this.renamedWarned = undefined;
+    /** @type {Set<string> | undefined} */ this.overrideWarned = undefined;
+    // A hosted game's, from its host (web/host.js): the host's renderer, muted,
+    // files kept in memory and its to-host messages.
+    /** @type {any} */ this.hostRenderer = undefined;
+    /** @type {boolean | undefined} */ this.muted = undefined;
+    /** @type {any} */ this.memFiles = undefined;
+    /** @type {any[] | undefined} */ this.toHost = undefined;
+    // Set by the page: to-host messages (the studio), log effects (web/remote.js),
+    // paused (web/remote.js) and ?netcode= (web/play.js).
+    /** @type {((msg: any) => void) | undefined} */ this.onToHost = undefined;
+    /** @type {((text: string) => void) | undefined} */ this.onLogEffect = undefined;
+    /** @type {boolean | undefined} */ this.paused = undefined;
+    /** @type {string | undefined} */ this.netcodeOverride = undefined;
     this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
     this.pageEnv = pageEnv;   // more env keys from the page: env.sketch (web/sketch.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder holding
@@ -443,7 +474,9 @@ export class Game {
     this.error = null;
     this.fonts = new Map();   // name -> metrics per 1px em (see crates/gay-render/src/fonts.rs)
     this.audio = new GameAudio({ gameUrl, log, assetUrl: (file) => this.assetUrl(file) });
-    this.held = {}; this.pressed = {}; this.released = {};
+    /** @type {Record<string, boolean>} */ this.held = {};
+    /** @type {Record<string, boolean>} */ this.pressed = {};
+    /** @type {Record<string, boolean>} */ this.released = {};
     this.repeated = {}; this.typed = ''; this.wheelX = 0; this.wheelY = 0;
     this.pasted = ''; this.clicks = 0; this.moved = false;
     this.preedit = null;      // the IME's text being composed, {text, cursor}, until it changes (a level)
@@ -472,6 +505,7 @@ export class Game {
     this.touches = new Map(); // small touch id -> {x, y, pressed, released} (input.touches)
     this.touchIds = new Map(); // pointerId -> small touch id
     this.running = false;
+    /** @type {Promise<unknown>} */
     this.lock = Promise.resolve();
     // frames: each kept tick's times (frameHistory(), docs/performance.md#spikes-each-ticks-time).
     this.stats = { lastMs: 0, frames: null };
@@ -875,7 +909,8 @@ export class Game {
   }
 
   /** Run fn with nothing else touching the state. The update loop, reloads,
-   *  restarts and the REPL all go through this so they don't race. */
+   *  restarts and the REPL all go through this so they don't race.
+   *  @template T @param {() => T | PromiseLike<T>} fn @returns {Promise<T>} */
   exclusive(fn) {
     const p = this.lock.then(fn);
     this.lock = p.catch(() => {});
@@ -2161,7 +2196,8 @@ export class Game {
   /** ysc's debugger (crates/gay-ys-host/src/debug.rs): turn it on, change it
    *  or off with cfg ({on, breakpoints, "break-next"}), then step ("into",
    *  "over", "out", "back", "continue", "pause") and ask for a value
-   *  ({name, path}); answers {state, value}. Game::debug in crates/gay-core/src/game/. */
+   *  ({name, path}); answers {state, value}. Game::debug in crates/gay-core/src/game/.
+   *  @param {{step?: string, value?: {name?: string, path?: any}, [cfg: string]: any}} [req] */
   async debugRequest({ step, value, ...cfg } = {}) {
     if (!this.ys.debug) return { state: { on: false, paused: false, problem: 'the debugger needs the ysc runtime' } };
     const places = this.sourceMap ? JSON.parse(this.sourceMap.places()) : [];
@@ -2211,7 +2247,8 @@ export class Game {
    *  (places in the game's files), frames, each update's times since it
    *  was turned on, and memory; with {report: true} also the report (call
    *  tree too, its keys in the desktop's order), folded stacks and trace events
-   *  (crates/gay-ys-host/src/profile.rs), and with {trace} it records a timeline (or stops). */
+   *  (crates/gay-ys-host/src/profile.rs), and with {trace} it records a timeline (or stops).
+   *  @param {{on?: boolean, take?: boolean, report?: boolean, trace?: boolean}} [req] */
   async profileRequest({ on, take, report, trace } = {}) {
     const frames = take && this.frameHistory() ? JSON.parse(this.stats.frames.report()) : undefined;
     if (on === true) { this.frameHistory()?.clear(); this.profileTick = this.tick; }
@@ -2378,6 +2415,8 @@ export class Game {
     // A spectator never guesses: it runs the ticks every player's input is
     // in for (a window of 0 plays lockstep).
     const watching = welcome?.watching === true;
+    // Either: the code asks n.rollback before using what only Rollback has.
+    /** @type {any} */
     const lock = rollback ? new net.Rollback(me, players, delay, watching ? 0 : this.rollbackWindow(), net.NEUTRAL)
       : new net.Lockstep(me, players, delay, net.NEUTRAL);
     // An open room's seats (#485): who sits now, and players come and go.

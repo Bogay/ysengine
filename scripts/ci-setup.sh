@@ -48,8 +48,8 @@ step "Browser packages (scripts/build-web.sh: wasm-bindgen-cli, web/engine/pkg, 
 scripts/build-web.sh engine physics
 end
 
-step "Playwright with Chromium, wrangler"
-npm install -g playwright wrangler@4
+step "Playwright with Chromium, wrangler, TypeScript (web-types: tsc -p web/jsconfig.json)"
+npm install -g playwright wrangler@4 typescript@7.1.2
 playwright install --with-deps chromium
 end
 

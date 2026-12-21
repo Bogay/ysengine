@@ -17,6 +17,13 @@ web/build-artifact.sh --site  # out/site-repl/, the project website's /repl/: th
 # http://localhost:8000/web/play.html#pong is the player alone, the page `gay bundle --web` ships
 ```
 
+The JS is plain ES modules with no build step. The core files (`engine.js`, `audio.js`,
+`audio-bus.js`, `host.js`, `video.js`) are type-checked from their JSDoc with
+`tsc -p web/jsconfig.json` (`npm install -g typescript@7`; the web-types step of `cargo xtask
+check`). A file opts in with `// @ts-check` on its first line and a place in the jsconfig's
+`files`. A field set outside the constructor (by `??=`, another file or the page) is declared
+there with its `@type`.
+
 The pages run on ysc, the engine's own YS runtime (`web/ysc.js`): the prelude loads in
 under half a second, ticks take a fraction of a millisecond, and it runs on the page
 with no worker, in any current browser.

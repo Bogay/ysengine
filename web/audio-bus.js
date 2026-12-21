@@ -1,3 +1,4 @@
+// @ts-check
 // The audio buses in the browser (#910): what crates/gay-formats/src/audio_buses.rs
 // decides (the `buses` and `bus` commands), built from Web Audio nodes.
 // The desktop plays the same buses with rodio (crates/gay-desktop/src/audio_bus.rs)
