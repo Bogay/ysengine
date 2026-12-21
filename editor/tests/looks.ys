@@ -1,0 +1,55 @@
+!ys-0
+# Sprite, text and mesh looks in the Inspector (src/33-looks.ys): the Shape
+# menu offers them, and their rows pick from what assets/ holds.
+
+doc =::
+  entities:
+  - {id: box, pos: [100, 100], look: {rect: [10, 10], color: '#ff0000'}}
+  - {id: hero, pos: [200, 100], look: {sprite: hero}}
+  - {id: gone, pos: [300, 100], look: {sprite: old-art}}
+  - {id: cube, pos: [0, 0.5, 0], look: {mesh: cube}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+assets =:: {fs: {lk-list: {entries: [{name: hero.png}, {name: hero.atlas.json}, {name: tree.png}, {name: robot.glb}, {name: outfit.ttf}, {name: jump.wav}]}}}
+atlas =:: {fs: {lk-atlas/hero: {data: {regions: {run: [16, 0, 16, 16], idle: [0, 0, 16, 16]}}}}}
+
+s2 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+defn in-ui(s evs vals): merge(s.ui {"events" evs "values" vals})
+defn change(s id vals): ed-field-edits(assoc(s "sel" id) in-ui(s mapv(\(hash-map("id" _ "type" "change")) keys(vals)) vals) id ed-doc(s))
+defn submit(s id fid v): ed-field-edits(assoc(s "sel" id) in-ui(s [{"id" fid "type" "change"} {"id" fid "type" "submit"}] {fid v}) id ed-doc(s))
+defn look(s id): get(ed-entity("level" ed-doc(s) id) "look")
+defn m-of(s id): ed-merged({} ed-entity("level" ed-doc(s) id))
+
+# Selecting a sprite asks for the listing of assets/ once.
+asking =: test-step(merge(s2 {"sel" "hero"}) {})
+ready =: test-step(test-step(asking assets) atlas)
+
+as-sprite =: change(ready "box" {"f-shape" 4})
+as-text =: change(ready "box" {"f-shape" 5})
+idle =: change(ready "hero" {"f-region" 1})
+retree =: change(idle "hero" {"f-sprite" 1})
+back =: change(idle "hero" {"f-shape" 1})
+typing =: change(as-text "box" {"f-text" "Hi"})
+typed =: submit(typing "box" "f-text" "Hello")
+fonted =: change(as-text "box" {"f-font" 1 "f-text-size" 40})
+robot =: change(ready "cube" {"f-mesh" 4})
+
+=>: check(
+  expect("a sprite asks for the listing" get(asking "look-assets") {"pending" true})
+  expect("images" ed-look-choices(ready m-of(ready "hero") "sprite") ["hero" "tree"])
+  expect("the atlas's regions, sorted, after the whole image" ed-look-choices(ready m-of(ready "hero") "region") [nil "idle" "run"])
+  expect("a missing image stays first" first(ed-look-choices(ready m-of(ready "gone") "sprite")) "old-art")
+  expect("meshes, built-in then files" ed-look-choices(ready m-of(ready "cube") "mesh") ["cube" "sphere" "plane" "cylinder" "robot"])
+  expect("fonts after the default" ed-look-choices(ready m-of(ready "box") "font") [nil "outfit"])
+  expect("the Shape menu" ed-shape-items(m-of(ready "box")) ["rect" "circle" "light" "sprite" "text"])
+  expect("mesh at a 3D pos" last(ed-shape-items(m-of(ready "cube"))) "mesh")
+  expect("sprite rows" filter(\(contains?(set(["sprite" "region" "normal"]) first(_))) ed-field-rows(ready ed-entity("level" ed-doc(ready) "hero"))) [["sprite"] ["region"] ["normal"]])
+  expect("Shape sprite, the first image, centred, untinted, no rect" look(as-sprite "box") {"sprite" "hero" "pivot" [0.5 0.5]})
+  expect("Shape text" select-keys(look(as-text "box") ["text" "size" "rect"]) {"text" "Text" "size" 24})
+  expect("a region" look(idle "hero") {"sprite" "hero" "region" "idle"})
+  expect("a new image drops it" look(retree "hero") {"sprite" "tree"})
+  expect("back to a rect drops the sprite's keys" look(back "hero") {"rect" [32 32] "color" "#8fb6ff"})
+  expect("text is a draft until Enter" vector(get(look(typing "box") "text") get(typing "text-draft")) ["Text" ["box" "Hi"]])
+  expect("Enter sets it" vector(get(look(typed "box") "text") get(typed "text-draft")) ["Hello" nil])
+  expect("a font and a size" select-keys(look(fonted "box") ["font" "size"]) {"font" "outfit" "size" 40})
+  expect("a mesh file" look(robot "cube") {"mesh" "robot"}))
