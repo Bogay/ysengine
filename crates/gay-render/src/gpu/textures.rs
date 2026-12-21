@@ -377,7 +377,8 @@ impl Textures for Gpu {
             // Drawn outside a frame (`render` takes the pool back otherwise).
             self.layer_next = 0;
         }
-        let ids = self.draw_layers(layers, size, size);
+        let read = self.layers_read(&layers, &batches, &scenes3d, &posts, size);
+        let ids = self.draw_layers(layers, &read, size, size);
         place_layers(&mut batches, &mut scenes3d, &ids);
         place_post_images(&mut posts, &ids);
         let view = self.textures[id as usize].view.clone().unwrap();

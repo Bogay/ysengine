@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Unread `into` images are skipped.** A group drawn `into` an image is drawn only when
+  something drawn reads it: not when nothing names it, nor when only meshes or billboards
+  out of the camera's view wear it, nor when only such an unread image draws it. A portal
+  game no longer has to work out which views are worth drawing (docs/drawing.md).
+
 - **`pose` on mesh draws: bones set from code.** `pose: {node: {rot turn pos scale}}` turns,
   moves or scales a glTF file's nodes over what its clips give (or its rest pose): a head that
   follows the camera, a tail that swings, an arm that aims. `rot` replaces a node's rotation,

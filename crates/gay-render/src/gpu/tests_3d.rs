@@ -792,6 +792,38 @@ fn group_scissor_cuts_pixels_not_the_view() {
     assert!(b.command(&serde_json::json!({"group": [], "scissor": [0, 0]})).unwrap_err().contains("group scissor needs"));
 }
 
+/// A group drawn `into` an image is drawn only when something drawn reads
+/// it: not when nothing names it, nor when only a mesh the camera doesn't
+/// see wears it, nor when only such an unread image draws it.
+#[test]
+fn unread_into_images_are_not_drawn() {
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    let frame = |gpu: &mut Gpu, at: f32, deeper: bool| {
+        let mut view = vec![serde_json::json!({"camera3d": [0, 0, 5]})];
+        if deeper {
+            // `inner` is read only by `outer`'s mesh, inside `outer`'s view.
+            view.push(serde_json::json!({"group": [{"rect": [0, 0, 64, 32], "color": [0, 0, 1, 1]}], "into": "inner"}));
+            view.push(serde_json::json!({"group": [{"camera3d": [0, 0, 5]}, {"mesh": "cube", "scale": 8, "texture": "inner", "unlit": true}], "into": "outer"}));
+        } else {
+            view.push(serde_json::json!({"group": [{"rect": [0, 0, 64, 32], "color": [0, 0, 1, 1]}], "into": "outer"}));
+        }
+        view.push(serde_json::json!({"mesh": "cube", "pos": [at, 0, 0], "texture": "outer", "unlit": true}));
+        let img = gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], &view, None).unwrap();
+        (gpu.layer_pool.len(), img.get_pixel(32, 16).0)
+    };
+    assert_eq!(frame(&mut gpu, 0.0, false), (1, [0, 0, 255, 255]), "a cube in view wears the image: drawn");
+    assert_eq!(frame(&mut gpu, 50.0, false).0, 0, "the only cube that wears it is out of view: not drawn");
+    assert_eq!(frame(&mut gpu, 0.0, true), (2, [0, 0, 255, 255]), "both views drawn, the inner one through the outer");
+    assert_eq!(frame(&mut gpu, 50.0, true).0, 0, "the outer view unread, so is the inner one");
+    gpu.render_to_image((64, 32), [0.0; 4], &[serde_json::json!({"group": [{"rect": [0, 0, 4, 4]}], "into": "lost"})], None).unwrap();
+    assert_eq!(gpu.layer_pool.len(), 0, "nothing names it: not drawn");
+}
+
 /// `meshes` and `billboards` batches draw the same pixels as the single
 /// commands they stand for, with culling and the near-to-far order in
 /// play (some items behind the camera, overlapping cubes in any order).

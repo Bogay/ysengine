@@ -55,6 +55,7 @@ mod glsl;
 mod assets;
 mod batches;
 mod frame;
+mod layer_reads;
 mod live;
 mod passes;
 mod pipeline;
