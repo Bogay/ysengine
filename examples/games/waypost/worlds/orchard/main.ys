@@ -1,0 +1,41 @@
+!ys-0
+
+# Orchard 1.0.0: a world of Waypost's (examples/games/waypost) that comes
+# from someone else. It is signed by orchard.example and downloaded as a
+# game package; Waypost keeps it up to date with the world-update package
+# (docs/plugins/world-update.md). worlds/orchard-2 is its next version.
+# Space picks an apple; the third one goes in the bag ({"take" "apple"}).
+
+VERSION =: '1.0.0'
+W =: 640
+H =: 360
+
+defn config()::
+  title: Orchard
+  id: orchard.example/orchard
+  version:: VERSION
+  about: 'A Waypost world from another signer: Space picks an apple.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#1d2a1a'
+
+defn init(env)::
+  tree: 5
+  picked: 0
+  globals:: hash-map("items" [])
+
+defn or-heard(s m): if((map?(m) && get(m "globals")) assoc(s "globals" m.globals) s)
+
+defn update(s in):
+  s2 =: reduce(or-heard s from-host(in))
+  pick =: (get(get(in "pressed" {}) "space") && (s2.tree > 0))
+  s3 =: if(pick assoc(s2 "tree" (s2.tree - 1) "picked" (s2.picked + 1)) s2)
+  =>: if((pick && (s3.picked == 3)) fx(s3 to-host({"take" "apple"})) s3)
+
+defn or-apple(i): hash-map("circle" [(280 + (i * 20)) 150 7] "color" "#e04030")
+
+defn view(s):
+  tree =: vector(hash-map("rect" [310 180 20 90] "color" "#6a4a2a") hash-map("circle" [320 150 60] "color" "#3f7a35"))
+  label =: hash-map("text" str("Orchard " VERSION "   picked " s.picked "   Space picks") "x" 12 "y" (H - 28) "size" 1.5 "color" "#e0f0d0")
+  =>: concat(tree map(or-apple range(s.tree)) vector(label))

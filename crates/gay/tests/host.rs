@@ -595,3 +595,38 @@ fn a_hosted_games_answers_come_through_the_hosts_input() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(state["got"], json!(["hello"]), "{err}");
 }
+
+#[test]
+fn the_orchard_asks_before_its_update_writes_more() {
+    // 3 downloads the Orchard (signed by someone else) and enters it; the
+    // world-update package looks at its release statement at once. 2.0.0
+    // wants the shared key apples, which the Orchard may not write yet: its
+    // {"set"} is dropped, the hub asks, and Y downloads 2.0.0.
+    let o1 = json!({"version": "1.0.0", "hash": "sha256-o1", "urls": ["orchard-1.0.0.gay"]});
+    let o2 = json!({"version": "2.0.0", "hash": "sha256-o2", "urls": ["orchard-2.0.0.gay"],
+                    "migrates-from": "1.0.0", "wants": {"shared": ["apples"]}});
+    let did = "did:web:orchard.example";
+    let statement = json!({"ok": true, "status": 200, "now": 1000, "signer": {"did": did},
+                           "release": {"id": "orchard.example/orchard", "did": did, "releases": [o2, o1]}});
+    let inputs = vec![
+        press("3"),
+        json!({"http": {"orchard": {"ok": true, "status": 200, "hash": "sha256-o1",
+               "game": {"id": "orchard.example/orchard", "version": "1.0.0"},
+               "signature": {"verified": true, "did": did}}}}),
+        json!({"http": {"wu-release:orchard": statement},
+               "games": {"orchard": {"status": "playing", "messages": [{"set": {"apples": 2}}, {"take": "apple"}]}}}),
+        json!({}),
+    ];
+    let s = waypost("orchard", &inputs);
+    assert_eq!(s["world"], "orchard", "{s}");
+    assert_eq!(s["globals"]["items"], json!(["apple"]));
+    assert!(s["globals"]["apples"].is_null(), "apples isn't the Orchard's to write yet");
+    let w = &s["wu"]["worlds"]["orchard"];
+    assert_eq!(w["ask"]["more"], json!(["shared apples"]), "{w}");
+    let mut yes = inputs.clone();
+    yes.extend([press("y"), json!({})]);
+    let s = waypost("orchard-yes", &yes);
+    let w = &s["wu"]["worlds"]["orchard"];
+    assert_eq!(w["step"], "fetch", "{w}");
+    assert_eq!(w["next-keys"], json!(["apples"]), "{w}");
+}

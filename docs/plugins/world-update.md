@@ -71,7 +71,8 @@ A new version applies by itself only when the policy allows; otherwise it waits 
 player's answer to `wu-answer(s id choice)`:
 
 - `"now"` downloads it and grants what it asks for.
-- `"later"` lets it apply by itself once it waited, unless it wants more than the world has.
+- `"later"` lets it apply by itself once it waited. A version that wants more than the world has
+  asks again only after the wait (`"wait"`), not at every look.
 - `"pin"` keeps the version that plays. A pinned world still says when its version is yanked.
 
 The policy, in order:
@@ -131,6 +132,13 @@ granted asks first.
 
 `wu-roll-back(s id)` goes back to the version before the last update, once: the saves from before
 the update come back (what was saved since is lost, so say so) and the world stays pinned there.
+
+## A hub that does it
+
+[`examples/games/waypost`](../../examples/games/waypost) keeps the Orchard, a world signed by
+`orchard.example`, up to date: `examples/games/waypost/orchard.sh 1` publishes 1.0.0 and
+`orchard.sh 2` publishes 2.0.0, which wants the shared key `apples`. The hub asks (Y, L, P), and
+answered in the Orchard, 2.0.0 takes over where the player stands.
 
 ## Functions
 

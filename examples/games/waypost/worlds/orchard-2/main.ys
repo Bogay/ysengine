@@ -1,0 +1,63 @@
+!ys-0
+
+# Orchard 2.0.0: the next version of worlds/orchard. A second tree grows,
+# and the hub hears how many apples were picked ({"set" {"apples" n}}): a
+# shared-state key 1.0.0 never wrote, so it names it in `shared:` and
+# Waypost asks the player before it updates. It takes 1.0.0's state over
+# while the player is in it (migrate, `gay bundle --migrates-from 1.0.0`).
+
+VERSION =: '2.0.0'
+W =: 640
+H =: 360
+
+defn config()::
+  title: Orchard
+  id: orchard.example/orchard
+  version:: VERSION
+  about: 'A Waypost world from another signer: Space picks an apple.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#1d2a1a'
+  engine: "0.6"
+  requires: [world-update]
+  shared: [apples]
+
+defn init(env)::
+  trees: [5, 5]
+  picked: 0
+  from: null
+  globals:: hash-map("items" [])
+
+# 1.0.0's state: one tree. The second grows when the new version comes.
+defn migrate(st from):
+  when (from == "1.0.0"):
+    hash-map("trees" [get(st "tree" 5) 5] "picked" get(st "picked" 0) "from" from "globals" get(st "globals" {}))
+
+defn or-heard(s m): if((map?(m) && get(m "globals")) assoc(s "globals" m.globals) s)
+
+# Space picks from the first tree that has apples.
+defn or-pick(trees):
+  i =: first(filter(\(nth(trees _) > 0) range(count(trees))))
+  =>: when(i update-in(vec(trees) [i] dec))
+
+defn update(s in): wu-handover(s in migrate) || play(s in)
+
+defn play(s in):
+  s2 =: reduce(or-heard s from-host(in))
+  left =: get(get(in "pressed" {}) "space") && or-pick(s2.trees)
+  s3 =: if(left assoc(s2 "trees" left "picked" (s2.picked + 1)) s2)
+  told =: if(left vector(to-host({"set" {"apples" s3.picked}})) vector())
+  bag =: if((left && (s3.picked == 3)) vector(to-host({"take" "apple"})) vector())
+  =>: apply(fx s3 concat(told bag))
+
+defn or-apple(x i): hash-map("circle" [((x - 40) + (i * 20)) 150 7] "color" "#e04030")
+
+defn or-tree(x n):
+  trunk =: vector(hash-map("rect" [(x - 10) 180 20 90] "color" "#6a4a2a") hash-map("circle" [x 150 60] "color" "#3f7a35"))
+  =>: concat(trunk map(\(or-apple(x _)) range(n)))
+
+defn view(s):
+  came =: if(s.from str("   from " s.from) "")
+  label =: hash-map("text" str("Orchard " VERSION "   picked " s.picked "   Space picks" came) "x" 12 "y" (H - 28) "size" 1.5 "color" "#e0f0d0")
+  =>: concat(or-tree(220 nth(s.trees 0)) or-tree(420 nth(s.trees 1)) vector(label))
