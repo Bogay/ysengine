@@ -39,9 +39,15 @@ defn script-schema(name): get(get(scripts-table() name) "props" hash-map())
 defn script-emits(name): script-impl-emits(get(scripts-table() name))
 
 # The entity with its script's prop defaults under "props" (its own win).
+# Entities from scene files and scene-instance have them already.
 defn script-with-defaults(e):
   defaults =: reduce-kv(fn([m k v] if(contains?(v "default") assoc(m k get(v "default")) m)) hash-map() script-schema(get(e "script")))
   assoc: e "props" merge(defaults get(e "props" hash-map()))
+
+# An entity a scene makes (45-scene.ys): with the defaults, when defscript
+# declared its script.
+defn script-impl-fill(e):
+  if seq(script-schema(get(e "script"))): script-with-defaults(e) e
 
 defn script-impl-emits(hooks):
   d =: get(hooks "emits")

@@ -460,7 +460,7 @@ defn scene-impl-cycle-from(live id p n):
 defn scene-instance(s name id pos opts=nil):
   prefabs =: scene-impl-all-prefabs(s)
   e0 =: assoc(merge(opts hash-map("prefab" name "pos" pos)) "id" id)
-  ents =: scene-impl-expand("code" prefabs scene-impl-entity("code" prefabs 0 e0) 0)
+  ents =: mapv(script-impl-fill scene-impl-expand("code" prefabs scene-impl-entity("code" prefabs 0 e0) 0))
   s2 =: assoc(s "entities" reduce(fn([m e] assoc(m get(e "id") e)) get(s "entities" {}) ents))
   apply fx: s2 keep(partial(scene-impl-add-fx-world s2) ents)
 
@@ -552,7 +552,7 @@ defn scene-impl-build(name file prefabs anims tilesets):
   ents =: vec(apply(concat map-indexed(partial(scene-impl-entity-tree name prefabs) get(raw "entities" []))))
   joints =: vec(map-indexed(partial(scene-impl-joint name) get(raw "joints" [])))
   layers =: mapv(partial(scene-impl-layer name tilesets get(raw "size")) get(raw "layers" []))
-  merge: raw hash-map("name" name "source" file "prefabs" prefabs "animations" anims "tilesets" tilesets "entities" ents "joints" joints "layers" layers)
+  merge: raw hash-map("name" name "source" file "prefabs" prefabs "animations" anims "tilesets" tilesets "entities" mapv(script-impl-fill ents) "joints" joints "layers" layers)
 
 # The file with the effect and particle files fx ([vfx particles]; a nil
 # is left out).

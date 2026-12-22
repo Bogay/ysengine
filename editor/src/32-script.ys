@@ -96,6 +96,8 @@ defn ed-script-prop-problem(id ids props kv):
       (ty == "int"): not(integer?(v))
       (ty == "bool"): not(boolean?(v))
       (ty == "string"): not(string?(v))
+      ((ty == "point") || (ty == "size")): not(ed-pos2?(v))
+      (ty == "list"): not(sequential?(v))
       (ty == "entity"): not((string?(v) && contains?(ids v)))
       else: false
   when bad: str(id " - prop " k " is " pr-str(v) ", not " if(get(t "options") str("one of " pr-str(get(t "options"))) if((ty == "entity") "an entity in this scene" str(if(some(\(clojure::string/starts-with?(str(ty) _)) ["a" "e" "i" "o" "u"]) "an " "a ") ty))))
@@ -277,6 +279,9 @@ defn ed-script-prop-field(ui s m k r v grey):
       o =: hash-map("step" get(t "step" if((ty == "int") 1 0.1)) "decimals" if((ty == "int") 0 2))
       o =: merge(o select-keys(t ["min" "max"]))
       =>: ed-greyed(ui grey str("p-num/" k) \(ui-number(_ str("p-num/" k) r (v || 0) o)))
+    (((ty == "point") || (ty == "size")) && (nil?(v) || ed-pos2?(v))):
+      o =: if((ty == "size") {"labels" ["w" "h"] "min" 0 "decimals" 2} {"decimals" 2})
+      =>: ed-greyed(ui grey str("p-vec/" k) \(ui-vector(_ str("p-vec/" k) r (v || [0 0]) o)))
     ((ty == "bool") && (nil?(v) || boolean?(v))): ui-toggle(ui str("p-bool/" k) r "" boolean(v))
     (ty == "entity"):
       ids =: remove(\(_ == s.sel) map(first ed-entries(s.scene ed-doc(s))))
@@ -315,6 +320,7 @@ defn ed-script-prop-edits(ui id s k):
   t =: get(get(ed-script-spec(s get(ed-script-ent(s id) "script")) "props" {}) k)
   cond:
     ui-changed?(ui str("p-num/" k)): set(ui-value(ui str("p-num/" k) 0) str("prop:" id "/" k))
+    ui-changed?(ui str("p-vec/" k)): set(mapv(ed-tl-num ui-value(ui str("p-vec/" k) [0 0])) str("prop:" id "/" k))
     ui-changed?(ui str("p-bool/" k)): set(ui-value(ui str("p-bool/" k) false) nil)
     ui-changed?(ui str("p-opt/" k)): set(nth(get(t "options") ui-value(ui str("p-opt/" k) 0)) nil)
     ui-changed?(ui str("p-ent/" k)):

@@ -65,8 +65,10 @@ defscript NAME:
 `props::`, `emits::` and `listens::` are plain YAML data, so a tool (the editor, `gay lint`) reads
 them without running the game. The editor's Inspector picks an entity's script from them, gives each
 prop a field by its type and edits `listens` ([editor](../editor.md)). Prop types it knows: `number`
-(or `float`), `int`, `bool`, `string`, `entity` (an id in the scene), and any type with `options:
-[...]`; `min`, `max`, `step` and `doc` are shown too. The hooks are named by what they do; any other
+(or `float`), `int`, `bool`, `string`, `entity` (an id in the scene), `point` (`[x, y]`), `size` (`[w, h]`), `list`, and any type with
+`options: [...]`; `min`, `max`, `step` and `doc` are shown too, and
+[`show`](#showing-a-prop-in-the-editor) draws a prop in the view. A `default` is what the hooks see
+when the scene leaves the prop out. The hooks are named by what they do; any other
 name, or anything that is not one of these forms, stops the game at load with a message saying so.
 `gay lint` and the LSP check the hooks' bodies like any other code, and report a wrong hook name
 too.
@@ -87,13 +89,33 @@ checked). `ctx.s` is the state the step began with; `in` is `update`'s input.
 A plain table works as well as `defscript`: `hash-map("swap" swap-step)` (a bare fn is a
 step hook) or `hash-map("door" hash-map("step" f "on" hash-map("opened" g)))`.
 
+### Showing a prop in the editor
+
+`show` on a prop draws it on every entity of that script in the editor's 2D view, so the ground a
+door covers or how far a guard sees is there to look at while you place things. The game itself
+draws none of it.
+
+```yaml
+defscript door:
+  props::
+    size: {type: size, default: [16, 7], show: box, at: [0.5, 1]}   # the door stands at its bottom
+    sight: {type: number, default: 40, show: circle}
+    arrive: {type: point, default: [0, 12], show: point}
+```
+
+| `show` | The value | What is drawn |
+|---|---|---|
+| `box` | `[w, h]` | The box. `at` is where in it the entity stands, from `[0, 0]` (top left) to `[1, 1]`; the middle by default. |
+| `circle` | a number | A circle of that radius round the entity. |
+| `point` | `[x, y]` | A line to that place, counted from the entity. |
+
 | Function | What it does |
 |---|---|
 | `defscript name: ...` | Declare a script and add it to `scripts-table`. |
 | `scripts-table()` | The scripts `defscript` declared, name -> script. Pass it to the functions below. |
 | `script-schema(name)` | The props a script declares, `{name {"type" .. "default" ..}}`. |
 | `script-emits(name)` | The event names a script declares, as a set, or nil. |
-| `script-with-defaults(e)` | The entity with its script's prop defaults under `"props"` (its own values win). Use it in `init` or when spawning. |
+| `script-with-defaults(e)` | The entity with its script's prop defaults under `"props"` (its own values win). Entities from a scene file or `scene-instance` have them already; use it on the ones your code makes. |
 | `scripts-check(s scripts)` | Problems as strings: an entity whose script isn't in `scripts`, or that listens to a sender that isn't there. |
 
 ## Stepping

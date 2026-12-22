@@ -407,7 +407,7 @@ defn ed-markers(s r):
   boxes =: if(seq(boxes) vector(hash-map("group" vec(boxes) "clip" r)) [])
   sel =: s.sel && some(\(when((first(_) == s.sel) _)) ents)
   ring =: if(sel ed-sel-marks(s r first(sel) second(sel)) vector())
-  =>: if((s.mode == "play") [] vec(concat(ed-grid-lines(s r) ed-light-marks(s r ents) map(dot ents) boxes ring ed-handle-marks(s r) ed-box-marks(s r) ed-zoom-label(s r))))
+  =>: if((s.mode == "play") [] vec(concat(ed-grid-lines(s r) ed-light-marks(s r ents) ed-script-marks(s r ents) map(dot ents) boxes ring ed-handle-marks(s r) ed-box-marks(s r) ed-zoom-label(s r))))
 
 # The edges of an entity's box (screen lines).
 defn ed-sel-box(s r e color):

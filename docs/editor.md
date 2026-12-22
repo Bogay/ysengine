@@ -166,8 +166,11 @@ Code, Input and the editor plugins' tools) puts its own panel on the right.
   game's `defscript`s, which the editor reads from the code without running it (again whenever a
   `.ys` file changes). With a script, its `props::` drive the Props rows: they come first, set or
   not (a prop left out shows the script's default, grey), and each gets a field by its type: a
-  number (with the schema's `min`, `max` and `step`), a checkbox (`bool`), a menu of the scene's
+  number (with the schema's `min`, `max` and `step`), a pair of numbers (`point`, `size`), a
+  checkbox (`bool`), a menu of the scene's
   entities (`entity`) or of its `options`; the tooltip shows the type, default and `doc`.
+  A prop with [`show`](prelude/script.md#showing-a-prop-in-the-editor) is drawn in the 2D view as a
+  green box, circle or line, brighter on the selected entity.
   **Open code** shows the `defscript` in the Code tool (the schema is changed there, not in the
   Inspector). Under the buttons, in amber, is what is wrong with the entity: a script that isn't
   defined, a prop of the wrong type, a sender that isn't in the scene, an event its script has no
@@ -1408,6 +1411,7 @@ each save too and keeps its state. This is desktop only: the browser editor edit
 | `30-panels.ys` | Toolbar, lists, inspector (and its filter), splitters, status bar. |
 | `32-script.ys` | The Inspector's Script section and Listens rows, and the `scripts` and `check-scripts` commands. |
 | `33-looks-list.ys` | An entity with several looks: the Looks row, and the look rows on the picked one. |
+| `33-script-shapes.ys` | Script props with `show`, drawn in the 2D view. |
 | `35-live.ys` | The Inspector while playing: the game's values, edits and Keep written back to the scene (and the `play` and `live-keep` commands). |
 | `38-dock.ys` | The dock under the view: Console, Log and plugin tabs (and the `dock` command). |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
