@@ -5,7 +5,7 @@
 use crate::asks::KINDS;
 use serde_json::Value;
 use std::fmt::Write;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,6 +17,10 @@ pub struct Metrics {
     /// Replies by status class: 1xx .. 5xx.
     statuses: [AtomicU64; 5],
     in_flight: AtomicI64,
+    /// Client connections open (a WebSocket's until it closes), and the
+    /// ones turned away over app.yaml limits.connections.
+    connections: AtomicUsize,
+    connections_refused: AtomicU64,
     /// Requests at or under each bucket, then all of them.
     latency: [AtomicU64; BUCKETS.len() + 1],
     latency_us: AtomicU64,
@@ -44,6 +48,18 @@ impl Metrics {
     pub fn started(&self) -> InFlight<'_> {
         self.in_flight.fetch_add(1, Relaxed);
         InFlight(self)
+    }
+
+    /// A client connected: it counts as open until the guard drops. None
+    /// when `limit` (0: none) are open already.
+    pub fn connected(self: &Arc<Self>, limit: usize) -> Option<Connection> {
+        let open = self.connections.fetch_add(1, Relaxed);
+        let conn = Connection(self.clone());
+        if limit > 0 && open >= limit {
+            self.connections_refused.fetch_add(1, Relaxed);
+            return None;
+        }
+        Some(conn)
     }
 
     /// A reply went out after `took`.
@@ -131,6 +147,8 @@ impl Metrics {
         let statuses: Vec<_> = self.statuses.iter().enumerate().map(|(i, a)| (format!("{{class=\"{}xx\"}}", i + 1), g(a))).collect();
         counter("gay_server_requests_total", "Requests answered, by status class.", "counter", &statuses);
         counter("gay_server_requests_in_flight", "Requests not answered yet.", "gauge", &[(String::new(), self.in_flight.load(Relaxed).to_string())]);
+        counter("gay_server_connections", "Client connections open.", "gauge", &[(String::new(), self.connections.load(Relaxed).to_string())]);
+        counter("gay_server_connections_refused_total", "Connections turned away over limits.connections.", "counter", &[(String::new(), g(&self.connections_refused))]);
         let mut hist: Vec<_> = BUCKETS.iter().zip(&self.latency).map(|(b, a)| (format!("_bucket{{le=\"{b}\"}}"), g(a))).collect();
         hist.push(("_bucket{le=\"+Inf\"}".into(), g(&self.latency[BUCKETS.len()])));
         hist.push(("_sum".into(), format!("{}", self.latency_us.load(Relaxed) as f64 / 1e6)));
@@ -163,6 +181,15 @@ impl Drop for Later {
         if self.0.later.fetch_sub(1, Relaxed) <= 1 {
             self.0.later_idle.notify_waiters();
         }
+    }
+}
+
+/// An open client connection ([`Metrics::connected`]).
+pub struct Connection(Arc<Metrics>);
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.0.connections.fetch_sub(1, Relaxed);
     }
 }
 

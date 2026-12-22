@@ -20,7 +20,7 @@ use crate::asks::{has_channel, perform, perform_all, Ctx};
 use crate::blobs::Uploads;
 use gay_server_core::blobs::reply_head;
 use crate::channels::{Hub, Me, Subscription};
-use crate::metrics::Metrics;
+use crate::metrics::{Connection, Metrics};
 use crate::storage::Slot;
 use crate::config::AppConfig;
 use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
@@ -74,6 +74,11 @@ pub struct Options {
 
 /// How long a client may take to send a request's headers (slowloris).
 const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Connections over `limits.connections` being told so (a 503) at once, and
+/// how long each may take to hear it.
+const TURNING_AWAY: usize = 64;
+const TURN_AWAY_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Reply headers hyper sets from the body itself: an app that set them
 /// could send a length the body doesn't have and break the connection.
@@ -705,6 +710,8 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     let st = state.clone();
     rt.spawn(async move {
         let graceful = hyper_util::server::graceful::GracefulShutdown::new();
+        let turning_away = Arc::new(tokio::sync::Semaphore::new(TURNING_AWAY));
+        let mut said_full: Option<Instant> = None;
         loop {
             let (stream, peer) = tokio::select! {
                 r = listener.accept() => match r {
@@ -718,9 +725,26 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
                 },
                 _ = stopping.changed() => break,
             };
+            let limit = st.config.read().unwrap().connections;
+            let Some(conn) = st.metrics.connected(limit) else {
+                if said_full.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+                    crate::log::server(&format!("{limit} connections are open (app.yaml limits.connections): new ones get a 503"));
+                    said_full = Some(Instant::now());
+                }
+                // Past that many being told, the rest are closed unanswered.
+                if let Ok(permit) = turning_away.clone().try_acquire_owned() {
+                    let tls = tls.clone();
+                    tokio::spawn(async move {
+                        let _ = tokio::time::timeout(TURN_AWAY_TIMEOUT, turn_away(stream, tls)).await;
+                        drop(permit);
+                    });
+                }
+                continue;
+            };
+            let conn = Arc::new(conn);
             let (st, tls, watcher) = (st.clone(), tls.clone(), graceful.watcher());
             tokio::spawn(async move {
-                let svc = service_fn(move |req| handle(req, st.clone(), peer));
+                let svc = service_fn(move |req| handle(req, st.clone(), peer, conn.clone()));
                 let mut b = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
                 b.http1().timer(TokioTimer::new()).header_read_timeout(HEADER_TIMEOUT);
                 b.http2().timer(TokioTimer::new()).keep_alive_interval(Duration::from_secs(30));
@@ -1033,7 +1057,7 @@ fn start_webtransport(_: &tokio::runtime::Runtime, st: &Arc<State>, _: &str, _: 
 
 /// A WebSocket to an actor's path (app.yaml `actors`): let it in, within
 /// its kind's limits, and answer 101; None: not an actor's path.
-fn upgrade(req: &mut Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, key: &str) -> Option<Reply> {
+fn upgrade(req: &mut Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, key: &str, conn: Arc<Connection>) -> Option<Reply> {
     let (actors, trust_proxy) = {
         let c = st.config.read().unwrap();
         (c.actors.clone(), c.trust_proxy)
@@ -1057,6 +1081,8 @@ fn upgrade(req: &mut Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, key:
             Ok(io) => crate::actors::serve(io, joined, query, cfg).await,
             Err(_) => joined.abandon(),
         }
+        // The socket's connection counts as open until here.
+        drop(conn);
     });
     Some(Reply {
         status: 101,
@@ -1066,9 +1092,27 @@ fn upgrade(req: &mut Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, key:
     })
 }
 
-async fn handle(mut req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr) -> Result<Response<Body>, std::convert::Infallible> {
+/// Answer a connection over app.yaml `limits.connections` with a 503.
+async fn turn_away(stream: tokio::net::TcpStream, tls: Option<tokio_rustls::TlsAcceptor>) {
+    let svc = service_fn(|_: Request<Incoming_>| async {
+        let body = Full::new(Bytes::from_static(br#"{"error":"the server has too many connections open; try again soon"}"#));
+        Response::builder().status(503).header("content-type", "application/json").header("retry-after", "1").header("connection", "close").body(body)
+    });
+    let b = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
+    match tls {
+        None => {
+            let _ = b.serve_connection(TokioIo::new(stream), svc).await;
+        }
+        Some(acceptor) => {
+            let Ok(stream) = acceptor.accept(stream).await else { return };
+            let _ = b.serve_connection(TokioIo::new(stream), svc).await;
+        }
+    }
+}
+
+async fn handle(mut req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr, conn: Arc<Connection>) -> Result<Response<Body>, std::convert::Infallible> {
     if let Some(key) = crate::actors::handshake_key(&req)
-        && let Some(r) = upgrade(&mut req, &st, peer, &key)
+        && let Some(r) = upgrade(&mut req, &st, peer, &key, conn)
     {
         let t0 = Instant::now();
         let id = format!("{:x}-{:x}", st.started, st.next_id.fetch_add(1, Ordering::Relaxed));

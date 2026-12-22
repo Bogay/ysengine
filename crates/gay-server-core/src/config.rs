@@ -47,6 +47,9 @@ pub struct AppConfig {
     pub drain_ms: u64,
     /// Password hashes (19 MiB each) computed at once; 0: one per core.
     pub hashes: usize,
+    /// Client connections open at once (0: no limit); one more gets a 503
+    /// (native only: Cloudflare takes the connections on Workers).
+    pub connections: usize,
     /// Serve HTTPS with this certificate chain and key (PEM files, relative to the app).
     pub tls: Option<(String, String)>,
     /// Where to serve Prometheus metrics (`127.0.0.1:9090`); none by default.
@@ -368,6 +371,7 @@ impl Default for AppConfig {
             memory_mb: 128,
             drain_ms: 10_000,
             hashes: 0,
+            connections: 10_000,
             tls: None,
             metrics: None,
             cron: Vec::new(),
@@ -424,6 +428,7 @@ struct LimitsOfApp {
     memory_mb: Option<u64>,
     drain_ms: Option<u64>,
     hashes: Option<u64>,
+    connections: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -546,6 +551,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
         set(&mut c.memory_mb, l.memory_mb, "limits.memory-mb", 1, 1 << 20, |n| n as usize)?;
         set(&mut c.drain_ms, l.drain_ms, "limits.drain-ms", 0, 3_600_000, |n| n)?;
         set(&mut c.hashes, l.hashes, "limits.hashes", 0, 1024, |n| n as usize)?;
+        set(&mut c.connections, l.connections, "limits.connections", 0, 1 << 20, |n| n as usize)?;
     }
     if let Some(h) = s.host {
         if h.is_empty() {
@@ -1182,7 +1188,7 @@ mod tests {
         let err = |v: Value| check_config(&v).unwrap_err();
         // Unknown keys, at each level, with the known ones.
         let e = err(json!({"prot": 1})); assert!(e.starts_with("app.yaml: unknown key \"prot\" (known: port, host, isolates,"), "{e}");
-        assert_eq!(err(json!({"limits": {"cpu": 1}})), "app.yaml: limits: unknown key \"cpu\" (known: cpu-ms, body-kb, upload-mb, deadline-ms, asks, memory-mb, drain-ms, hashes)");
+        assert_eq!(err(json!({"limits": {"cpu": 1}})), "app.yaml: limits: unknown key \"cpu\" (known: cpu-ms, body-kb, upload-mb, deadline-ms, asks, memory-mb, drain-ms, hashes, connections)");
         assert_eq!(err(json!({"tls": {"cert": "c", "kye": "k"}})), "app.yaml: tls: unknown key \"kye\" (known: cert, key)");
         assert_eq!(err(json!({"workers": {"zone": "a"}})), "app.yaml: workers: unknown key \"zone\" (known: name, d1, r2, vars, logs)");
         assert_eq!(err(json!({"webtransport": {"prot": 1}})), "app.yaml: webtransport: unknown key \"prot\" (known: port)");

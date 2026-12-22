@@ -720,13 +720,19 @@ limits:
   asks: 64            # per request
   drain-ms: 10000     # on SIGTERM, how long requests in flight get to finish
   hashes: 0           # password hashes at once (19 MiB each); 0: one per core
+  connections: 10000  # client connections open at once; one more gets a 503. 0: no limit
 ```
 
 A key it doesn't know is an error that lists the ones it does.
 
 A client gets 10 seconds to send a request's headers. The server sets `content-length`,
 `transfer-encoding` and `connection` itself, so a reply's own values for them are dropped.
-There is no limit on open connections yet: in production, put it behind a proxy that has one.
+
+Past `limits.connections`, a new connection gets a 503 with `retry-after: 1` and is closed; the
+ones already open go on. A WebSocket counts until it closes, and so does a browser's connection
+kept open between requests. WebTransport sessions don't count: `actors` has its own limits for
+them. Each connection takes a file descriptor, so keep the limit below the process's own
+(`ulimit -n`, `LimitNOFILE` in systemd), which is often 1024. A reload picks up a new limit.
 
 ## Scheduled runs (cron)
 
@@ -872,7 +878,7 @@ the log with the request's id), and:
   read them again; restart for a new certificate.
 - **Metrics:** `--metrics 127.0.0.1:9090` (or app.yaml `metrics:`) serves Prometheus text
   at `/metrics` on an address of its own, away from the app's: requests by status class,
-  in flight, a latency histogram, asks by kind, reloads, isolate restarts, channels and
+  in flight, connections open and turned away, a latency histogram, asks by kind, reloads, isolate restarts, channels and
   their subscribers, and the memory the process holds.
 - **Logs:** plain text on stderr by default, a line per request (`GET /hi 200 0.4 ms`) and
   the app's own lines (`say`) as they come. `--log json` writes one JSON object per line
@@ -896,6 +902,17 @@ the log with the request's id), and:
   stop the server first. Blobs are files named by their hash, never changed in place:
   copy the `blobs:` folder after the database backup (rsync without `--delete` keeps a
   file deleted in between).
+
+### Scaling out
+
+One `gay-server` runs on one machine and uses all its cores (`isolates`). Its database is a SQLite
+file, its blobs are a folder, and its channels and actors live in the process, so two copies of an
+app behind a load balancer don't see each other's data, messages or rooms. When one machine isn't
+enough, give it a bigger one, or build the same app for Cloudflare Workers, which adds and
+removes instances by itself: requests run in as many isolates as Cloudflare starts, and each
+channel and each actor is a Durable Object of its own. What doesn't spread there is a single busy
+channel or actor (one object, on one thread) and writes to the app's one D1 database, so those
+are the first limits to meet.
 
 ### One file, and Docker
 
@@ -1068,6 +1085,7 @@ The app runs unchanged, with these differences:
 | `env` | environment variables | the Worker's variables and secrets (`wrangler secret put`) |
 | `ip` | the peer, or `x-forwarded-for` with `trust-proxy` | `CF-Connecting-IP` |
 | `cpu-ms` | ysc's limit | Workers' own CPU limit (a Worker's clock stands still while code runs) |
+| connections | `limits.connections`, then a 503 | Cloudflare takes them, with no limit from app.yaml |
 | isolates | `isolates` threads | as many as Cloudflare starts; same rule: share through storage |
 | the error in a 500 | with `dev` | with the variable `GAY_DEV = "1"` |
 | channels | in the server process | a Durable Object per channel (`CHANNELS`, class `Channel` in worker.js); a subscribed request holds a WebSocket to each of its channels' objects, which hibernate between messages. Subscriber ids are random (below 2^53), not counted from 1. `channel-list` reads an index object, updated as counts change, so it can lag a moment (after a deploy, which drops sockets without a close, up to 5 minutes, when each channel recounts). A client that goes away is seen through `request.signal` (the `enable_request_signal` flag `build` writes; `wrangler dev` doesn't pass disconnects on, so there a closed client's stream stays subscribed). A `wrangler.toml` written before channels needs their binding and migration (`build` notes it); copy them from a fresh build |
