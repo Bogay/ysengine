@@ -352,42 +352,22 @@ check `blob: key`.
 
 Done by the server, so secrets are compared and checked the safe way:
 
-- `sha256(text)`, `hmac-sha256(key text)`: hex digests; `sha256(text {"out"
-  "base64url"})` (and `hmac-sha256(key text opts)`) gives unpadded base64url, as an
-  OAuth PKCE code challenge is.
-- `same-secret(a b)`: true when equal, compared in time that doesn't depend on where they
-  differ (use it for keys, not `==`).
-- `random-hex(n)`: n random bytes as hex.
-- `verify-jwt(keys token)`, `verify-jwt(keys token {"issuer" i "audience" a})`: a login
-  token checked as the relay checks them (signature, expiry, issuer, audience, account;
-  keys as `gay token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or
-  `{"ok" false "error" ..}`.
-- `sign-jwt(key claims)`: `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key.
-- `did-signed(doc did key-id message sig)`: does `sig` (Ed25519, base64url) sign `message`
-  with the key `key-id` that `did`'s DID document `doc` (as `fetch` gave it) lists for
-  signing? `{"ok" true "multibase" key}` or `{"ok" false "error" ..}`. The registry package
-  checks signed yanks with it.
-- `id-token(token {"issuer" i "audience" client-id "nonce" n "jwks" keys})`: an OpenID
-  Connect ID token's claims, `{"ok" true "claims" {..} "signed" bool}`, after checking
-  `iss`, `aud` (and `azp`), `exp`, `iat`, `nonce` and that `sub` is there. With `"jwks"`
-  (the provider's JWK Set, as its `jwks_uri` answers) it checks the signature too: RS256
-  (2048 to 4096-bit keys), ES256 or EdDSA; a failure there also says `"keys" false`.
-  Without keys the signature isn't checked, which OpenID Connect allows only for a token
-  the server got straight from the provider's token endpoint over TLS: never give such a
-  call one a browser or a game sent. The auth package uses it ([docs/plugins/auth.md](plugins/auth.md#sign-in-with-openid-connect)).
+| Function | What it does |
+| --- | --- |
+| `sha256(text)`, `hmac-sha256(key text)` | Hex digests; `sha256(text {"out" "base64url"})` (and `hmac-sha256(key text opts)`) gives unpadded base64url, as an OAuth PKCE code challenge is. |
+| `same-secret(a b)` | True when equal, compared in time that doesn't depend on where they differ (use it for keys, not `==`). |
+| `random-hex(n)` | `n` random bytes as hex. |
+| `verify-jwt(keys token)`, `verify-jwt(keys token {"issuer" i "audience" a})` | A login token checked as the relay checks them (signature, expiry, issuer, audience, account; keys as `gay token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or `{"ok" false "error" ..}`. |
+| `sign-jwt(key claims)` | `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key. |
+| `did-signed(doc did key-id message sig)` | Does `sig` (Ed25519, base64url) sign `message` with the key `key-id` that `did`'s DID document `doc` (as `fetch` gave it) lists for signing? `{"ok" true "multibase" key}` or `{"ok" false "error" ..}`. The registry package checks signed yanks with it. |
+| `id-token(token {"issuer" i "audience" client-id "nonce" n "jwks" keys})` | An OpenID Connect ID token's claims, `{"ok" true "claims" {..} "signed" bool}`, after checking `iss`, `aud` (and `azp`), `exp`, `iat`, `nonce` and that `sub` is there. With `"jwks"` (the provider's JWK Set, as its `jwks_uri` answers) it checks the signature too: RS256 (2048 to 4096-bit keys), ES256 or EdDSA; a failure there also says `"keys" false`. Without keys the signature isn't checked, which OpenID Connect allows only for a token the server got straight from the provider's token endpoint over TLS: never give such a call one a browser or a game sent. The auth package uses it ([docs/plugins/auth.md](plugins/auth.md#sign-in-with-openid-connect)). |
 
 ### Passwords
 
-- `password-hash(password)`: `{"ok" true "hash" text}` to store, or `{"ok" false "error" ..}`
-  when the password is under 8 characters or over 256 bytes. Natively an argon2id hash
-  with OWASP's minimum cost (19 MiB, 2 passes), on Workers PBKDF2-SHA256 with 100,000
-  iterations (WebCrypto's limit there): `$argon2id$v=19$m=19456,t=2,p=1$..` or
-  `$pbkdf2-sha256$i=100000$..`.
-- `password-check(password hash)`: `{"ok" true "match" bool "rehash" bool}`. Both formats
-  are checked on both targets, so a database moves between them. `rehash` is true on a
-  match when the stored hash is the other format or cheaper than this target's: store
-  `password-hash(password)` again then. A nil hash (no such account) takes as long as a
-  real check and never matches, so sign-in timing doesn't tell which names exist.
+| Function | What it does |
+| --- | --- |
+| `password-hash(password)` | `{"ok" true "hash" text}` to store, or `{"ok" false "error" ..}` when the password is under 8 characters or over 256 bytes. Natively an argon2id hash with OWASP's minimum cost (19 MiB, 2 passes), on Workers PBKDF2-SHA256 with 100,000 iterations (WebCrypto's limit there): `$argon2id$v=19$m=19456,t=2,p=1$..` or `$pbkdf2-sha256$i=100000$..`. |
+| `password-check(password hash)` | `{"ok" true "match" bool "rehash" bool}`. Both formats are checked on both targets, so a database moves between them. `rehash` is true on a match when the stored hash is the other format or cheaper than this target's: store `password-hash(password)` again then. A nil hash (no such account) takes as long as a real check and never matches, so sign-in timing doesn't tell which names exist. |
 
 Passwords are compared in Unicode NFC, so the same text typed two ways matches. The hashing
 runs off the isolate's thread, at most `limits.hashes` at once (each holds 19 MiB; default
