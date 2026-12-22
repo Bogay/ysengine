@@ -109,9 +109,10 @@ fn a_stuck_game_never_blocks_and_says_so() {
 #[cfg(unix)]
 #[test]
 fn an_answer_is_taken_while_another_is_pending() {
-    // Answers the first request (by echoing it) and then nothing.
+    // Answers the first request (by echoing it) and then nothing. It waits
+    // a moment, so the first status below doesn't take the answer already.
     let child = Command::new("sh")
-        .args(["-c", "read l; echo \"$l\"; sleep 30"])
+        .args(["-c", "read l; sleep 0.3; echo \"$l\"; sleep 30"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

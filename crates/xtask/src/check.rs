@@ -230,6 +230,14 @@ fn full_only(s: &mut Steps) {
         s.skip("keychain", "needs gnome-keyring and libsecret-tools");
     }
 
+    // A hub trying a new version of a signed world beside the old one, with saves on disk:
+    // the version floor moves only on confirm, one rollback (about 10 s, under Xvfb).
+    if has("xvfb-run") {
+        s.run("world-trial", cmd(&["scripts/world-trial-test.sh"]));
+    } else {
+        s.skip("world-trial", "needs xvfb-run");
+    }
+
     browser_e2e(s);
 }
 

@@ -30,6 +30,7 @@ Each names the game by an `id` you pick.
 | --- | --- |
 | `host-open(id dir [opts])` | Starts the game in folder `dir`, **paused**: see [Opening a game](#opening-a-game). Opening an id again replaces it. |
 | `host-open-pack(id hash [allow opts])` | Opens a game package your game downloaded, in place of a folder: see [Games from game packages](#games-from-game-packages). |
+| `host-confirm(id)` | Keeps a new version opened with `"trial" true`: see [Trying a new version](#trying-a-new-version). |
 | `launch(id hash [allow opts])` | Opens one in a window of its own instead (`"display" "window"`): it keeps its own clock and input, and `host-send`, `host-pause`, `host-play`, `host-state` and `host-close` reach it. See [Launching games](../sharing.md#launching-games). |
 | `host-restart(id [opts])` | Runs its `init` again: see [Restarting](#restarting). |
 | `host-play(id)`, `host-pause(id)` | Plays or pauses it: see [Playing](#playing). |
@@ -250,6 +251,49 @@ defn update(s in):
   closes) and the hosted game runs from there: its text files in memory, its
   pictures and sounds as blob URLs. A hosted game in the browser sends no
   requests and starts no sources at all, so `allow` grants nothing there.
+
+### Trying a new version
+
+A signed package's saves only go forward: once a version has run, an older
+one can't open them. So a new version of a world is tried first, beside the
+one that plays, and kept only once it works. Open it with `"trial" true`,
+hand it over, then confirm it:
+
+```yaml
+defn update(s in):
+  cond:
+    (s.step == "try"):
+      fx(assoc(s "step" "wait") host-open-pack("forest-2" s.new nil hash-map("trial" true)))
+    ((s.step == "wait") && seq(host-config(in "forest-2"))):
+      fx(assoc(s "step" "keep") host-pause("forest") host-confirm("forest-2") host-play("forest-2"))
+    ((s.step == "keep") && get(host-status(in "forest-2") "confirm")):
+      fx(assoc(s "step" "done" "world" "forest-2") host-close("forest"))
+    else: s
+```
+
+- A version being tried is checked (the same signer and key, not older) but
+  is not yet the floor: if it fails to load or the player turns it down,
+  close it, and the old version still opens next time.
+- Its `env.saves` are the old version's slots as they were when it opened.
+  It writes its own copy of them; the old version keeps writing its own
+  slots meanwhile, so the two never overwrite each other.
+- `host-confirm(id)` keeps it: each slot it saved or deleted replaces the
+  old version's, the others keep what the old version saved last, and its
+  version becomes the floor. Its slots go to the game's own folder from then
+  on. Pause the old version first, so nothing it saves after is lost. The
+  next input says how it went, once, as `host-status(in id).confirm`:
+  `{"ok" true}` or `{"error" why}`.
+- Closing a version being tried without confirming it drops its copy of the
+  slots.
+- The slots from before the update are kept: opening the previous version
+  with `"rollback" true` brings them back and makes it the floor again. It
+  works once, for the version before the last confirmed update only, and
+  what was saved since the update is lost.
+- A replay reads and writes nothing, as above: the `confirm` answer comes
+  from its input. A game in a window (`launch`) and the browser don't try
+  versions yet: `"trial"` is a viewport's, on the desktop.
+- What to tell a new version about the old one's state (`host-state`, then
+  `host-send` once it opened) is up to the hub and the world.
 
 ### Slow and stuck games
 

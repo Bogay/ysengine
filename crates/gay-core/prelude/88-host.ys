@@ -23,6 +23,13 @@ defn host-open(id dir opts={}):
 defn host-open-pack(id hash allow=nil opts={}):
   merge: opts hash-map("game" "open" "id" id "pack" hash "allow" allow)
 
+# Keep the new version tried as `id` (opened by host-open-pack with opts
+# {"trial" true}): its saves and version become the game's own, so the
+# version before it can't open them any more (except once, with
+# {"rollback" true}). The next input says how it went as
+# host-status(in id).confirm: {"ok" true} or {"error" why}.
+defn host-confirm(id): hash-map("game" "confirm" "id" id)
+
 # The same, in a window of its own: it keeps its own clock and input, and
 # runs until it quits or this game ends. host-send, host-pause, host-play,
 # host-state and host-close reach it; input.games has its "status"

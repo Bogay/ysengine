@@ -26,6 +26,12 @@ pub struct PackSaves {
     held: BTreeMap<String, (Value, Vec<Value>)>,
     /// Slots read for opens since the last input, by id.
     report: BTreeMap<String, Value>,
+    /// Versions being tried (opened with `"trial"`, live), by id: the
+    /// package's folder and the tag its trial slots are kept under.
+    trials: BTreeMap<String, (PathBuf, String)>,
+    /// How `host-confirm`s went since the last input, by id
+    /// (`input.games.<id>.confirm`).
+    confirms: BTreeMap<String, Value>,
 }
 
 impl PackSaves {
@@ -35,6 +41,7 @@ impl PackSaves {
     pub fn start(&mut self, id: &str, e: &Value, pack: &Path, live: bool, given: Option<Value>) -> Result<Option<Value>, String> {
         self.held.remove(id);
         self.report.remove(id);
+        self.end_trial(id);
         if let Some(slots) = given {
             return Ok(Some(json!({"slots": if slots.is_object() { slots } else { json!({}) }})));
         }
@@ -42,9 +49,25 @@ impl PackSaves {
             self.held.insert(id.to_string(), (e.clone(), Vec::new()));
             return Ok(None);
         }
-        let storage = crate::sandbox_storage::Storage::for_game(pack).map_err(|e| format!("game open: its saves: {e:#}"))?;
-        let dir = storage.dir.join("saves");
-        let slots = Value::Object(Saves::read_dir(&dir).unwrap_or_default());
+        use crate::sandbox_storage::Storage;
+        let flag = |k: &str| e.get(k) == Some(&Value::Bool(true));
+        let storage = if flag("rollback") {
+            Storage::roll_back_game(pack)
+        } else if flag("trial") {
+            Storage::trial_for_game(pack)
+        } else {
+            Storage::for_game(pack)
+        };
+        let storage = storage.map_err(|e| format!("game open: its saves: {e:#}"))?;
+        let slots = Value::Object(Saves::read_dir(&storage.saves()).unwrap_or_default());
+        let dir = if flag("trial") {
+            let tag = e.get("pack").and_then(Value::as_str).unwrap_or("trial").to_string();
+            let dir = storage.start_trial(&tag).map_err(|e| format!("game open: its trial saves: {e:#}"))?;
+            self.trials.insert(id.to_string(), (pack.to_path_buf(), tag));
+            dir
+        } else {
+            storage.saves()
+        };
         self.report.insert(id.to_string(), slots.clone());
         Ok(Some(json!({"dir": dir, "slots": slots})))
     }
@@ -66,12 +89,56 @@ impl PackSaves {
         }
     }
 
-    /// Put the slots read since the last input into `input.games`.
+    /// Put the slots read and the confirms since the last input into
+    /// `input.games`.
     pub fn report(&mut self, all: &mut Map<String, Value>) {
-        for (id, slots) in std::mem::take(&mut self.report) {
-            if let Some(Value::Object(g)) = all.get_mut(&id) {
-                g.insert("saves".into(), slots);
+        for (key, map) in [("saves", std::mem::take(&mut self.report)), ("confirm", std::mem::take(&mut self.confirms))] {
+            for (id, v) in map {
+                if let Some(Value::Object(g)) = all.get_mut(&id) {
+                    g.insert(key.into(), v);
+                }
             }
+        }
+    }
+
+    /// `host-confirm` of the version tried as `id`: its slots and version
+    /// are kept (`Storage::confirm_trial`). Some(request) tells its process
+    /// (`saves_dir`); None when nothing changed on disk (failed, or
+    /// not live: a replay's input says how it went). Live, how it went is
+    /// in the next input as `confirm` ({"ok" true} or {"error" why}).
+    pub fn confirm(&mut self, id: &str, live: bool) -> Option<Value> {
+        if !live {
+            return None;
+        }
+        let done = match self.trials.get(id) {
+            None => Err(format!("{id} is not a version being tried (host-open-pack with \"trial\" true)")),
+            Some((pack, tag)) => crate::sandbox_storage::Storage::trial_for_game(pack)
+                .and_then(|s| s.confirm_trial(tag, pack, crate::runtime_packs::is_kept(pack)))
+                .map_err(|e| format!("{e:#}")),
+        };
+        self.confirms.insert(id.to_string(), match &done {
+            Ok(_) => json!({"ok": true}),
+            Err(why) => json!({"error": why}),
+        });
+        let (dir, taken) = done.ok()?;
+        self.trials.remove(id);
+        let taken: Map<String, Value> = taken
+            .iter()
+            .filter_map(|(name, b)| {
+                let v = gay_formats::load::load::<gay_formats::load::Json>(b).ok()?.0;
+                Some((name.strip_suffix(".json")?.to_string(), v))
+            })
+            .collect();
+        Some(json!({"op": "saves-dir", "dir": dir, "taken": taken}))
+    }
+
+    /// A version tried as `id` closed (or replaced) unconfirmed: its trial
+    /// slots go.
+    pub fn end_trial(&mut self, id: &str) {
+        if let Some((pack, tag)) = self.trials.remove(id)
+            && let Ok(s) = crate::sandbox_storage::Storage::trial_for_game(&pack)
+        {
+            s.drop_trial(&tag);
         }
     }
 
@@ -113,10 +180,12 @@ impl PackSaves {
         false
     }
 
-    /// A game closed or replaced by a window: forget what waited for it.
+    /// A game closed or replaced by a window: forget what waited for it,
+    /// and an unconfirmed trial's slots.
     pub fn forget(&mut self, id: &str) {
         self.held.remove(id);
         self.report.remove(id);
+        self.end_trial(id);
     }
 }
 
@@ -130,6 +199,36 @@ impl crate::host::Hosts {
                 self.effect(&e);
             }
         }
+    }
+}
+
+/// The hosted game's side of a confirmed update: its slots go to the
+/// game's own folder now, not the trial's.
+pub fn saves_dir(game: Option<&mut gay_core::game::Game>, req: &Value) {
+    if let (Some(g), Some(d)) = (game, req.get("dir").and_then(Value::as_str)) {
+        move_saves(&mut g.saves, d.into(), req.get("taken").unwrap_or(&Value::Null));
+    }
+}
+
+/// Write `saves` to `dir` from now on, and what changed in it since its
+/// slots were `taken` from the trial's folder: an update that ran while the
+/// confirm was on its way may have saved.
+fn move_saves(saves: &mut Saves, dir: PathBuf, taken: &Value) {
+    let old = saves.dir.replace(dir);
+    let none = Map::new();
+    let taken = taken.as_object().unwrap_or(&none);
+    let names: std::collections::BTreeSet<String> = taken.keys().chain(saves.slots.keys()).cloned().collect();
+    for slot in names {
+        let now = saves.slots.get(&slot);
+        if now != taken.get(&slot) {
+            let e = json!({"save": now, "slot": slot});
+            if let Err(e) = saves.apply(&e) {
+                eprintln!("[save] {e:#}");
+            }
+        }
+    }
+    if let Some(old) = old.filter(|o| Some(o) != saves.dir.as_ref()) {
+        let _ = std::fs::remove_dir_all(old);
     }
 }
 
@@ -188,5 +287,24 @@ mod tests {
         assert!(all["other"].get("saves").is_none());
         p.report(&mut all);
         assert!(p.report.is_empty());
+    }
+
+    /// What the tried version saved or deleted while its confirm was on the
+    /// way is brought along; slots it didn't touch stay as the merge left them.
+    #[test]
+    fn saves_made_during_a_confirm_are_kept() {
+        let home = std::env::temp_dir().join(format!("gay-confirm-saves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let (old, new) = (home.join("trial/x/saves"), home.join("saves"));
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join("a.json"), "\"merged\"").unwrap();
+        std::fs::write(new.join("gone.json"), "1").unwrap();
+        let mut saves = Saves::memory(Map::from_iter([("a".to_string(), json!(1)), ("late".to_string(), json!(2))]));
+        saves.dir = Some(old.clone());
+        saves.apply(&json!({"save": 3, "slot": "late"})).unwrap();
+        move_saves(&mut saves, new.clone(), &json!({"a": 1, "late": 2, "gone": 1}));
+        assert_eq!(Value::Object(Saves::read_dir(&new).unwrap()), json!({"a": "merged", "late": 3}));
+        assert!(!old.exists());
+        let _ = std::fs::remove_dir_all(&home);
     }
 }
