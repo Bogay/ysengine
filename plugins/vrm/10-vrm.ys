@@ -7,8 +7,9 @@
 # The engine draws it as any glTF mesh; this package reads the extension
 # from a mesh pick with "gltf" true and turns it into draw command keys:
 #   init:    effects: vrm-pick("shibu")
-#   update:  av =: vrm-loaded(s.av get-in(input ["picks" "shibu"]))
-#            (and apply(fx s vrm-asks(av answer "shibu")) to ask again)
+#   update:  answer =: get-in(input ["picks" "shibu"])
+#            av =: vrm-loaded(s.av answer)
+#            apply(fx s vrm-asks(av answer "shibu")) asks again while loading
 #   view:    vrm-toon("shibu" avatar {"pos" [0 0 0] "anim" "Walk_Loop" "time" s.t
 #                                     "retarget" vrm-retarget(avatar "moves")
 #                                     "morph" vrm-face(avatar {"happy" 1})})
