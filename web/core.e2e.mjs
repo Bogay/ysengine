@@ -32,6 +32,8 @@ const GAMES = [
   { name: 'pong', ticks: 120, keys: [['w', 5, 40], ['ArrowDown', 20, 90], [' ', 2, 4]] },
   { name: 'tumble', ticks: 90, keys: [], clicks: [[30, 320, 100]] },
   { name: 'picking', ticks: 30, keys: [], clicks: [[3, 95, 170], [12, 95, 170]], selected: 'ball' },
+  // A game that hosts games: 1 enters the Meadow (worlds/meadow in a viewport), the arrows walk there.
+  { name: 'waypost', ticks: 90, keys: [['1', 5, 7], ['ArrowRight', 30, 60]], hosted: 'meadow' },
   { name: 'delve', ticks: 60, keys: [['ArrowRight', 3, 5], ['ArrowDown', 10, 12], ['ArrowRight', 20, 22], ['ArrowUp', 30, 32]] },
 ];
 
@@ -50,10 +52,13 @@ const check = (what, ok, detail = '') => {
 
 /** Run the game's script on the page: stop its own loop, start again with
  *  seed 1, then one update at a time with the events of that update. */
-async function play(p, { ticks, keys = [], clicks = [] }) {
-  return p.evaluate(async ({ ticks, keys, clicks }) => {
+async function play(p, { ticks, keys = [], clicks = [], hosted = null }) {
+  return p.evaluate(async ({ ticks, keys, clicks, hosted }) => {
     const g = window.game;
     g.running = false;
+    // A hosted game's requests are waited for, as a replay does on the
+    // desktop, so both pages run it over the same updates.
+    g.hosts.wait = true;
     await new Promise((r) => setTimeout(r, 100));   // the loop's last turn ends
     await g.start(1);
     const key = (k) => ({ key: k, code: k === ' ' ? 'Space' : k.length === 1 ? `Key${k.toUpperCase()}` : k, preventDefault() {}, repeat: false });
@@ -75,8 +80,9 @@ async function play(p, { ticks, keys = [], clicks = [] }) {
     g.renderer.capture();
     g.render();
     const px = await g.renderer.takePixels();
-    return { error: g.error ?? null, tick: g.tick, state: await g.getState(), width: px?.width, height: px?.height, data: px ? Array.from(px.data) : null };
-  }, { ticks, keys, clicks });
+    const inside = hosted ? g.hosts.games.get(hosted) : null;
+    return { error: g.error ?? null, tick: g.tick, state: await g.getState(), hosted: inside ? { tick: inside.tick, problem: inside.problem, state: await inside.game?.getState() } : null, width: px?.width, height: px?.height, data: px ? Array.from(px.data) : null };
+  }, { ticks, keys, clicks, hosted });
 }
 
 /** The share of pixels that differ by more than 8 levels in a channel. */
@@ -128,6 +134,11 @@ try {
     check(`${name}: the core page draws a frame`, !flat(b.data), `${b.width}x${b.height}`);
     const share = differing(a.data, b.data);
     check(`${name}: the two pages draw the same frame`, share <= 0.005, `${(share * 100).toFixed(2)}% of the pixels differ`);
+    if (game.hosted) {
+      check(`${name}: the core hosts ${game.hosted}, which ran`, !!b.hosted && !b.hosted.problem && b.hosted.tick > 0, JSON.stringify(b.hosted).slice(0, 200));
+      const sameIn = JSON.stringify(sorted(a.hosted)) === JSON.stringify(sorted(b.hosted));
+      check(`${name}: ${game.hosted} ends the same on both pages`, sameIn, sameIn ? '' : `engine.js ${JSON.stringify(sorted(a.hosted)).slice(0, 300)} ... core ${JSON.stringify(sorted(b.hosted)).slice(0, 300)}`);
+    }
     if (game.selected) check(`${name}: the click picked ${game.selected} on the core`, b.state?.selected === game.selected, JSON.stringify(b.state?.selected));
     await old.p.close();
     await core.p.close();

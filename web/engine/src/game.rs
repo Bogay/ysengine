@@ -23,6 +23,9 @@
 //! the page, and the page puts the answers in a later input's `fs` (web/fs.js,
 //! whose checks are the core's own, web/engine/src/fs.rs). The core passes
 //! an input's `fs` on as it is, as it does a recording's.
+//! The games a game hosts (`game` effects) are the shell's on the desktop
+//! and the page's here: the effects come back from [`WebGame::update`] (init's
+//! from [`WebGame::init_games`]) and the page's answers go in as `input.games`.
 //! A `pick` effect is answered by the renderer, which the page holds: it
 //! takes them with [`WebGame::take_picks`] and answers in the next input's `picks`.
 
@@ -448,6 +451,13 @@ impl WebGame {
     #[wasm_bindgen(js_name = httpWaiting)]
     pub fn http_waiting(&mut self) -> bool {
         self.game.http_waiting()
+    }
+
+    /// The `game` effects init made (hosted games to open), as JSON text:
+    /// the page carries them out before the first update, as the desktop's shell does.
+    #[wasm_bindgen(js_name = initGames)]
+    pub fn init_games(&self) -> String {
+        Value::Array(self.game.init_games.clone()).to_string()
     }
 
     /// The effects init left for the shell (`update-again`, `wake-in`), as JSON text.

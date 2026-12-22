@@ -19,7 +19,11 @@
 // A `pick` is answered by the page's renderer, and the page's vault keeps the
 // secrets the core's requests use (secrets.js).
 //
-// Not on the core yet, so not in this mode: packs over http, hosted games,
+// A game that hosts other games (`game` effects, `viewport`) does so through
+// host.js, as before: the hosting game runs on the core, and each hosted game
+// is still an engine.js game of its own.
+//
+// Not on the core yet, so not in this mode: packs over http,
 // online play, hot reload that keeps the state, and the dev tools that ask
 // the YS runtime (debugger, profiler).
 import { Game, fontList } from './engine.js';
@@ -131,6 +135,7 @@ export class CoreGame extends Game {
     this.syncSecrets();
     this.fsRequests = JSON.parse(this.core.takeFs());
     this.picks = JSON.parse(this.core.takePicks());
+    this.gameFx = JSON.parse(this.core.initGames());
     this.audio.stopVoices();
     for (const fx of JSON.parse(this.core.initWake())) this.schedule(fx);
   }
@@ -215,6 +220,11 @@ export class CoreGame extends Game {
     const core = this.core;
     await this.answerFs(input);
     if (this.core !== core || this.error) return;
+    if (this.pageInbox?.length) { input['from-host'] = this.pageInbox; this.pageInbox = []; }
+    // The games it hosts (host.js): the effects waiting are carried out,
+    // input.games says how each one is, and `places` is where the view shows them.
+    const places = await this.hostBefore(input);
+    if (this.core !== core || this.error) return;
     // What the game asked to pick in the view it last drew: the renderer's answer.
     this.answerPicks(input);
     this.core.setNow(performance.now());
@@ -235,7 +245,13 @@ export class CoreGame extends Game {
     this.syncSecrets();
     this.fsRequests.push(...JSON.parse(this.core.takeFs()));
     this.picks.push(...JSON.parse(this.core.takePicks()));
-    for (const f of fx) if (!NOT_THE_PAGES.some((k) => k in f)) this.effect(f);
+    for (const f of fx) {
+      if ('game' in f) this.gameFx.push(f);
+      else if ('to-host' in f) this.onToHost?.(f['to-host']);
+      else if (!NOT_THE_PAGES.some((k) => k in f)) this.effect(f);
+    }
+    // Its hosted games advance by this update's dt, on the input routed to them.
+    await this.hostAfter(input, dt, places);
     this.timedTick(t0);
   }
 }
