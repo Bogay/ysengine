@@ -5,3 +5,5 @@ requires: [auth, html]
 env: [PUBLIC_URL, GITHUB_BASE, GITHUB_API, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET]
 fetch: [github.com, api.github.com]
 db: .data/level-hub.sqlite
+limits:
+  upload-mb: 2      # a level's screenshot

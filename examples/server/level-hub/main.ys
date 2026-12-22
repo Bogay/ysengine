@@ -19,6 +19,8 @@ routes =::
 - [GET,  /new,                       new-form, [need-account]]
 - [POST, /new,                       new-level, [need-account]]
 - [POST, /levels/:id/delete,         delete-level, [need-account]]
+- [POST, /levels/:id/picture,        new-picture, [need-account]]
+- [GET,  /levels/:id/picture,        picture]
 - [GET,  /sign-up,                   sign-up-form]
 - [POST, /sign-up,                   sign-up]
 - [GET,  /sign-in,                   sign-in-form]
@@ -36,6 +38,7 @@ routes =::
 - [GET,  /api/levels/:id,            api-level]
 - [POST, /api/levels,                api-upload, [need-token]]
 - [DELETE, /api/levels/:id,          api-delete, [need-token]]
+- [PUT,  /api/levels/:id/picture,    api-picture, [need-token], {upload: true}]
 - [POST, /api/link,                  api-link]
 - [GET,  /api/me,                    api-me, [need-token]]
 
@@ -68,6 +71,8 @@ views =:
               .error { color: #b00020; }
               .grid { font: 12px monospace; line-height: 1; white-space: pre; }
               label { display: block; margin: .5rem 0; }
+              .picture { display: block; max-width: 100%; }
+              .thumb { width: 6rem; vertical-align: middle; margin-right: .5rem; }
               textarea { width: 100%; height: 12rem; font: 12px monospace; }
               code.secret { font-size: 1.25rem; background: #eee; padding: .25rem .5rem; }
       - body(hx-headers="{{csrf-headers}}"):
@@ -92,6 +97,8 @@ views =:
       ul#levels:
       - each l in levels:
         - li:
+          - if l.picture:
+            - img.thumb(src="{{l.picture}}" alt="" loading=lazy):
           - a(href="/levels/{{l.id}}"): '{{l.name}}'
           - ' by '
           - a(href="/players/{{l.owner}}"): '{{l.owner}}'
@@ -120,8 +127,17 @@ views =:
           - a(href="/players/{{level.owner}}"): '{{level.owner}}'
           - ', {{level.width}}×{{level.height}} · '
           - a(href="/api/levels/{{level.id}}"): JSON
+        - if level.picture:
+          - img.picture#picture(src="{{level.picture}}" alt="A screenshot of {{level.name}}"):
         - pre.grid: '{{grid}}'
         - if mine:
+          - p.error#error: '{{error}}'
+          - form#picture-form(method=post action="/levels/{{level.id}}/picture" enctype=multipart/form-data):
+            - input(type=hidden name=csrf value="{{csrf}}"):
+            - label:
+              - 'Screenshot (PNG, JPEG or WebP, 2 MB at most) '
+              - input(type=file name=picture accept="image/png,image/jpeg,image/webp" required):
+            - button#send-picture: Upload
           - form(method=post action="/levels/{{level.id}}/delete"):
             - input(type=hidden name=csrf value="{{csrf}}"):
             - button#delete: Delete
@@ -216,7 +232,8 @@ defn not-found(req): page(req 404 'home' hash-map('title' 'Not found' 'levels' [
 
 # ---- levels
 
-LEVEL-COLUMNS =: 'l.id, l.name, l.width, l.height, l.created, a.name AS owner'
+# picture: the screenshot's path, or nil.
+LEVEL-COLUMNS =: "l.id, l.name, l.width, l.height, l.created, a.name AS owner, CASE WHEN l.picture = 1 THEN '/levels/' || l.id || '/picture' END AS picture"
 
 defn with-levels(where args k):
   q =: str('SELECT ' LEVEL-COLUMNS ' FROM levels l JOIN accounts a ON a.id = l.account ' where ' ORDER BY l.id DESC LIMIT 50')
@@ -242,11 +259,13 @@ defn grid(level):
   rows =: get(json/load(get(level 'body')) 'tiles')
   =>: clojure::string/join("\n" map(\(apply(str _)) rows))
 
-defn level-page(req):
+defn level-page(req): show-level(req 200 nil)
+
+defn show-level(req status error):
   with-level req.params.id:
     fn(l):
       if l:
-        page(req 200 'level' hash-map('title' get(l 'name') 'level' l 'grid' grid(l) 'mine' (get(l 'account') == get(req.account 'id'))))
+        page(req status 'level' hash-map('error' error 'title' get(l 'name') 'level' l 'grid' grid(l) 'mine' (get(l 'account') == get(req.account 'id'))))
         not-found(req)
 
 # What's wrong with a level, or nil: {"name" text "width" n "height" n
@@ -307,9 +326,67 @@ defn new-bad(req text err):
     html(200 html-escape(err))
     page(req 422 'new' hash-map('title' 'Upload' 'error' err 'text' text))
 
-defn delete-level(req):
+# Delete a level of req.account's, and its screenshot; k(bool): was there one?
+defn remove-level(req k):
   ask sql('DELETE FROM levels WHERE id = ? AND account = ?' req.params.id get(req.account 'id')):
+    fn(r):
+      if (get(r 'changes' 0) > 0):
+        ask(blob-delete(picture-key(req.params.id)) \(k(true)))
+        k(false)
+
+defn delete-level(req):
+  remove-level req:
     \(redirect(303 str('/players/' get(req.account 'name'))))
+
+# ---- screenshots: a blob per level, its type told by the file's first
+# bytes and not by what the client says
+
+defn picture-key(id): str('levels/' id '/picture')
+
+# The type of a picture from its first 12 bytes in base64, or nil.
+defn picture-type(b64):
+  starts =: \(clojure::string/starts-with?(str(b64) _))
+  cond:
+    starts('iVBORw0KGgo'): 'image/png'
+    starts('/9j/'): 'image/jpeg'
+    starts('UklGR') && clojure::string/ends-with?(b64 'RUJQ'): 'image/webp'
+    else: nil
+
+# Keep upload as the screenshot of the level at :id, then k(), or
+# bad(status error).
+defn store-picture(req upload k bad):
+  if upload:
+    picture-for-owner(req upload k bad)
+    bad(400 'no file came')
+
+defn picture-for-owner(req upload k bad):
+  with-level req.params.id:
+    fn(l):
+      if (l && (get(l 'account') == get(req.account 'id'))):
+        check-picture(req get(upload 'handle') k bad)
+        bad(404 'no such level of yours')
+
+defn check-picture(req handle k bad):
+  ask upload-read(handle 0 12):
+    fn(r):
+      type =: picture-type(get(r 'bytes'))
+      if type:
+        keep-picture(req handle type k bad)
+        bad(400 'a screenshot is a PNG, JPEG or WebP file')
+
+defn keep-picture(req handle type k bad):
+  ask blob-put(picture-key(req.params.id) handle type):
+    fn(r):
+      if r.ok:
+        ask(sql('UPDATE levels SET picture = 1 WHERE id = ?' req.params.id) \(k()))
+        bad(500 'the file store failed')
+
+defn new-picture(req):
+  store-picture req first(req.files):
+    \(redirect(303 str('/levels/' req.params.id)))
+    \(show-level(req _1 _2))
+
+defn picture(req): blob-reply(picture-key(req.params.id))
 
 # ---- signing in
 
@@ -399,7 +476,7 @@ defn api-level(req):
   with-level req.params.id:
     fn(l):
       if l:
-        json(merge(json/load(get(l 'body')) hash-map('id' get(l 'id') 'owner' get(l 'owner'))))
+        json(merge(json/load(get(l 'body')) hash-map('id' get(l 'id') 'owner' get(l 'owner') 'picture' get(l 'picture'))))
         json(404 hash-map('error' 'no such level'))
 
 defn api-upload(req):
@@ -409,11 +486,16 @@ defn api-upload(req):
     \(json(400 hash-map('error' _)))
 
 defn api-delete(req):
-  ask sql('DELETE FROM levels WHERE id = ? AND account = ?' req.params.id get(req.account 'id')):
-    fn(r):
-      if (get(r 'changes' 0) > 0):
+  remove-level req:
+    fn(gone):
+      if gone:
         reply(204)
         json(404 hash-map('error' 'no such level of yours'))
+
+defn api-picture(req):
+  store-picture req req.upload:
+    \(json(hash-map('picture' str('/levels/' req.params.id '/picture'))))
+    \(json(_1 hash-map('error' _2)))
 
 defn api-link(req):
   auth-link-claim req get(req.body 'code') get(req.body 'label' 'game'):
