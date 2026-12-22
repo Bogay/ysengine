@@ -80,14 +80,14 @@ fn text_of<'a>(m: &'a serde_json::Map<String, Value>, k: &str) -> Result<Option<
     }
 }
 
-fn whole(m: &serde_json::Map<String, Value>, k: &str) -> Result<Option<u64>, String> {
+pub(crate) fn whole(m: &serde_json::Map<String, Value>, k: &str) -> Result<Option<u64>, String> {
     match m.get(k) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
             .as_u64()
             .or_else(|| v.as_f64().filter(|f| f.fract() == 0.0 && *f >= 0.0 && *f < 9e15).map(|f| f as u64))
             .map(Some)
-            .ok_or(format!("blob {k} wants a whole number, not {v}")),
+            .ok_or(format!("{k} wants a whole number, not {v}")),
     }
 }
 

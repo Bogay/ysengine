@@ -15,7 +15,7 @@
 //! - `expires`: seconds, 900 unless given, a week at most
 
 use crate::asks::failed;
-use crate::blobs::check_key;
+use crate::blobs::{check_key, whole};
 use crate::config::utc_time;
 use crate::crypto::{hex, sha256_hex};
 use hmac::{Hmac, Mac};
@@ -24,6 +24,8 @@ use sha2::Sha256;
 
 /// A week: the longest a signed URL may last (AWS and R2).
 const MAX_EXPIRES: u64 = 604_800;
+/// 5 GiB: the most one PUT may send (AWS and R2).
+const MAX_SIZE: u64 = 5 << 30;
 
 /// A request to sign: `headers` in name order, lower case, `host` among them.
 struct Request<'a> {
@@ -91,16 +93,10 @@ fn text<'a>(m: &'a Map<String, Value>, k: &str) -> Result<Option<&'a str>, Strin
     }
 }
 
-fn whole(m: &Map<String, Value>, k: &str) -> Result<Option<u64>, String> {
-    match m.get(k) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_u64().map(Some).ok_or(format!("{k} wants a whole number, not {v}")),
-    }
-}
-
 /// `https://host[:port]` as (scheme and host, host).
 fn endpoint(e: &str) -> Result<(String, String), String> {
-    let wants = || format!("the store's endpoint is https://host, with no path, not {e:?}");
+    // The value isn't in the message: it may have a password in it.
+    let wants = || "the store's endpoint is https://host, with no path, user or password".to_string();
     let u = url::Url::parse(e).map_err(|_| wants())?;
     let host = u.host_str().ok_or_else(wants)?;
     let plain = u.path() == "/" && u.query().is_none() && u.fragment().is_none() && u.username().is_empty() && u.password().is_none();
@@ -131,12 +127,19 @@ fn answer(body: &Value, now_ms: u64) -> Result<Value, String> {
     let key = text(m, "key")?.ok_or("key wants the file's key")?;
     check_key(key)?;
     let size = whole(m, "size")?.ok_or("size wants the file's size in bytes")?;
+    if size > MAX_SIZE {
+        return Err(format!("size is {size} bytes, more than the {MAX_SIZE} (5 GiB) one PUT may send"));
+    }
     let expires = whole(m, "expires")?.unwrap_or(900);
     if !(1..=MAX_EXPIRES).contains(&expires) {
         return Err(format!("expires is 1 to {MAX_EXPIRES} seconds"));
     }
     // What the client sends, exactly: the signature covers all of it.
-    let mut send = vec![("content-type".to_string(), text(m, "type")?.unwrap_or("application/octet-stream").to_string())];
+    let kind = text(m, "type")?.unwrap_or("application/octet-stream");
+    if !kind.is_ascii() || kind.len() > 255 {
+        return Err("type is a content type: at most 255 ASCII characters".into());
+    }
+    let mut send = vec![("content-type".to_string(), kind.to_string())];
     if m.get("once").is_some_and(|v| !matches!(v, Value::Null | Value::Bool(false))) {
         send.push(("if-none-match".into(), "*".into()));
     }
@@ -211,7 +214,10 @@ mod tests {
             (&["key"], json!("a/../b"), "can't be empty, . or .."),
             (&["size"], Value::Null, "size in bytes"),
             (&["size"], json!(-1), "whole number"),
+            (&["size"], json!((5u64 << 30) + 1), "5 GiB"),
             (&["type"], json!("a\r\nb: c"), "control characters"),
+            (&["type"], json!("日"), "ASCII"),
+            (&["store"], json!({"endpoint": "https://AKID:s3cret/+@x.com"}), "no path, user or password"),
             (&["sha256"], json!("AB"), "64 hex digits"),
             (&["expires"], json!(604_801), "1 to 604800"),
         ] {
@@ -221,6 +227,7 @@ mod tests {
             assert!(e.starts_with("upload-url: ") && e.contains(why), "{path:?}: {e}");
             assert!(!e.contains("s3cret"), "{e}");
         }
+        assert_eq!(with(&["size"], json!(5.0))["ok"], json!(true));
         assert!(endpoint("https://x.com/path").is_err() && endpoint("ftp://x.com").is_err() && endpoint("https://u:p@x.com").is_err());
         assert_eq!(endpoint("http://127.0.0.1:9000").unwrap(), ("http://127.0.0.1:9000".into(), "127.0.0.1:9000".into()));
     }
