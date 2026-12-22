@@ -116,10 +116,13 @@ fn a_link_signs_in_once_and_adds_an_address() {
     assert!(call(&s, &format!("/email-link?token={theirs}"), None, None).body.contains(r#""linking":true"#));
     let bo = claim(&s, &theirs, None);
     assert_eq!((bo.status, bo.sid), (400, None), "{}", bo.body);
+    // Refused there, it still works where it was asked for.
+    let added = claim(&s, &theirs, Some(&ann_sid));
+    assert!(added.status == 200 && added.body.contains(r#""linked":true"#), "{}", added.body);
     let mine = claim(&s, &link(&s, &mails, "ann@work.example", Some(&ann_sid)), Some(&ann_sid));
     assert!(mine.status == 200 && mine.body.contains(r#""linked":true"#), "{}", mine.body);
     let ways = call(&s, "/ways", Some(&ann_sid), None).body;
-    assert!(ways.contains("ann@example.com") && ways.contains("ann@work.example") && !ways.contains("bo@"), "{ways}");
+    assert!(ways.contains("ann@example.com") && ways.contains("ann@work.example") && ways.contains("bo@example.com"), "{ways}");
 
     // Three mails to one address in 15 minutes, then none (within three
     // more, even if the window turned during this test).

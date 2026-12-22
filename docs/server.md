@@ -885,8 +885,9 @@ the log with the request's id), and:
   at `/metrics` on an address of its own, away from the app's: requests by status class,
   in flight, connections open and turned away, a latency histogram, asks by kind, reloads,
   isolate restarts, channels and their subscribers, and the memory the process holds.
-- **Logs:** plain text on stderr by default, a line per request (`GET /hi 200 0.4 ms`) and
-  the app's own lines (`say`) as they come. `--log json` writes one JSON object per line
+- **Logs:** plain text on stderr by default, a line per request (`GET /hi 200 0.4 ms`,
+  with `?...` in place of a query, which may hold a token) and the app's own lines (`say`) as
+  they come. `--log json` writes one JSON object per line
   instead, for a log pipeline (Loki, Datadog, CloudWatch, `jq`):
 
   ```json

@@ -65,9 +65,9 @@ new address makes a new account, named after the part before the `@` (`ann`, or 
 `ann` is taken). Account names are often public, so say so on the page or let people choose one.
 
 Asked for by a signed-in request, the link adds the address to that account instead. Such a link
-works only in a session of the same account: otherwise someone could mail their own link to you,
-and your click would put your address on their account. Accounts are never joined because a GitHub
-user and a link have the same address.
+works only in a session of the same account: otherwise someone could mail their own link to you, and
+your click would put your address on their account. Refused elsewhere, the link stays good. Accounts
+are never joined because a GitHub user and a link have the same address.
 
 ## Functions
 
@@ -84,6 +84,8 @@ A link works once, for `EMAIL-LINK-MINUTES` (15). `EMAIL-LINK-PATH` is its path,
 
 ## Limits
 
+- The 3 mails in 15 minutes to one address count whoever asks for them, so someone else can use up
+  an address's mails for that long. Keep a second way to sign in, such as a password.
 - Whoever can read the inbox can sign in, as with any site that resets passwords by e-mail.
 - Addresses are kept in lower case and compared as text: `ann+game@example.com` and
   `ann@example.com` are two.

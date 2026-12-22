@@ -96,18 +96,23 @@ defn email-link-peek(req token k):
 defn email-link-claim(req token k):
   email-link-find token k:
     fn(key):
-      auth-take key:
-        fn(entry):
-          if map?(entry):
-            email-link-use(req entry k)
-            email-link-expired(k)
+      ask kv-get(key):
+        fn(r):
+          cond:
+            not(map?(r.value)): email-link-expired(k)
+            email-link-elsewhere?(req r.value): auth-fail(k 'open the link in the browser where you are signed in')
+            else: email-link-take(req key k)
 
 # A link that adds an address works only in a session of the account that
 # asked. Otherwise someone could mail their own to you, and your click
-# would put your address on their account.
-defn email-link-use(req entry k):
+# would put your address on their account. Refused, the link stays good.
+defn email-link-elsewhere?(req entry):
   link =: get(entry 'link')
-  to =: get(entry 'email')
-  if (some?(link) && (link != get(req.account 'id'))):
-    auth-fail(k 'open the link in the browser where you are signed in')
-    auth-oauth-identity(req 'email' entry to to k)
+  =>: some?(link) && (link != get(req.account 'id'))
+
+defn email-link-take(req key k):
+  auth-take key:
+    fn(entry):
+      if map?(entry):
+        auth-oauth-identity(req 'email' entry get(entry 'email') get(entry 'email') k)
+        email-link-expired(k)
