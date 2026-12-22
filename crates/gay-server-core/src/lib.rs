@@ -47,6 +47,7 @@ pub mod password;
 pub mod request;
 pub mod actors;
 pub mod router;
+pub mod rs256;
 pub mod script;
 pub mod script_test;
 pub mod sql;

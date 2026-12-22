@@ -13,7 +13,8 @@
 //!   "account" {"id" .. "name" ..}}`, or `{"ok" false "error" why}` (with
 //!   `"keys" false` when the keys themselves can't be used).
 //! - `{"sign-jwt" {"key" text "claims" {..}}}`: a token signed with an
-//!   `hs256:` or `ed25519-secret:` key: `{"ok" true "token" t}`.
+//!   `hs256:` or `ed25519-secret:` key, or with a PEM RSA key ([`rs256`]):
+//!   `{"ok" true "token" t}`.
 //! - `{"id-token" {..}}`: an OpenID Connect ID token's claims, checked
 //!   ([`crate::oidc`]).
 //! - `{"did-signed" {"did-document" doc "did" did "key" key-id "message" t
@@ -23,6 +24,7 @@
 //!   signed yanks).
 
 use crate::auth::{issue, parse_keys, Verifier};
+use crate::rs256;
 use hmac::{Hmac, Mac};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -123,7 +125,14 @@ pub fn perform(effect: &Value, now_ms: u64) -> Option<Value> {
             }
         }
         "sign-jwt" => {
-            let key = match parse_keys(&text_of(body.get("key"))) {
+            let key = text_of(body.get("key"));
+            if rs256::is_pem(&key) {
+                return Some(match rs256::sign_jwt(&key, body.get("claims").unwrap_or(&Value::Null)) {
+                    Ok(t) => json!({"ok": true, "token": t}),
+                    Err(e) => failed(e),
+                });
+            }
+            let key = match parse_keys(&key) {
                 Ok(mut k) if k.len() == 1 => k.remove(0),
                 Ok(_) => return Some(failed("sign-jwt wants one key")),
                 Err(e) => return Some(failed(e)),

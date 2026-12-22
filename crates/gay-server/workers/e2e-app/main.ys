@@ -27,6 +27,7 @@ routes =::
 - [GET,  /form,   form-post]
 - [GET,  /send,   send]
 - [POST, /signed, signed]
+- [GET,  /rs256,  rs256]
 - [GET,  /kv-add, kv-adds]
 - [GET,  /sha-b64, sha-b64]
 - [GET,  /password, passwords]
@@ -101,6 +102,10 @@ defn jwt(req):
     fn(signed):
       ask verify-jwt(KEY signed.token):
         fn(checked): json(checked)
+
+# A token signed with the PEM key in x-key.
+defn rs256(req):
+  ask(sign-jwt(get(req.headers 'x-key') hash-map('iss' '12345' 'exp' 1600)) json)
 
 defn nap(req):
   ask sleep(10): \(text('slept'))

@@ -316,7 +316,8 @@ defn verify-jwt:
 # it only a token the server got straight from the provider's token endpoint.
 defn id-token(token opts): hash-map("id-token" merge(opts hash-map("token" token)))
 
-# Sign claims with an hs256 or ed25519-secret key: {"ok" true "token" t}.
+# Sign claims with an hs256 or ed25519-secret key, or with an RSA private key
+# as PEM text (RS256, as a GitHub App does): {"ok" true "token" t}.
 defn sign-jwt(key claims): hash-map("sign-jwt" hash-map("key" key "claims" claims))
 
 # ---- changing answers
