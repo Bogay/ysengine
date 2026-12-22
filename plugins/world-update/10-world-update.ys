@@ -1,0 +1,397 @@
+!ys-0
+
+# ---- world-update: updating other people's worlds while they play ----
+# An optional package (docs/plugins/world-update.md). A hub that hosts
+# signed worlds (host-open-pack) keeps them up to date with it: it reads
+# each world's release statement (http "as" "release"), decides by its
+# policy whether to update, asks the player when the policy says so,
+# downloads the new version, tries it beside the one that plays, hands
+# the old state over, shows the new one and confirms it. Anything that
+# fails leaves the old version playing. The engine keeps the rules no hub
+# can break (same signer, versions only go up, the sandbox); this package
+# is the policy, which a hub may change.
+#
+# Hub side, its state under s.wu:
+#   s =: assoc(s "wu" wu-new({"shared" ["items"]}))
+#   s =: wu-track(s "forest" {"game" "bogay.dev/forest" "did" "did:web:bogay.dev"
+#          "hash" h "version" "1.0.0" "allow" [] "sources" [url]})
+#   fx(s wu-open(s "forest"))          the effects that open it
+#   r =: wu-update(s in)              every update: polls, downloads, swaps
+#   wu-shown(s "forest")              the hosted id to draw and talk to
+#   wu-asks(s)                        what waits for the player
+#   wu-answer(s "forest" "now")       now, later or pin
+#   wu-events(s)                      what happened this update
+# World side:
+#   wu-handover(s in migrate) || my-update(s in)
+
+# ---- versions
+
+defn wu-parts(v):
+  t =: clojure::string/replace(str(v) /^v/ '')
+  m =: re-matches(/^([^-]*)(-(.*))?$/ t)
+  =>: vector(clojure::string/split(str(get(m 1 t)) /\./) get(m 3))
+
+defn wu-cmp-part(x y):
+  if (re-matches(/^[0-9]+$/ x) && re-matches(/^[0-9]+$/ y)):
+    compare(parse-long(x) parse-long(y))
+    compare(x y)
+
+defn wu-cmp-parts(xs ys):
+  n =: max(count(xs) count(ys))
+  =>: first(remove(zero? map(\(wu-cmp-part(get(xs _ '0') get(ys _ '0'))) range(n)))) || 0
+
+# Is version a older than b? Numbers by dots in turn (1.10.0 after 1.9.2),
+# and a -pre part before the plain version, as the engine compares them.
+defn wu-older?(a b):
+  pa =: wu-parts(a)
+  pb =: wu-parts(b)
+  c =: wu-cmp-parts(pa.0 pb.0)
+  cond:
+    (c != 0): c < 0
+    (pa.1 && pb.1): compare(pa.1 pb.1) < 0
+    else: boolean(pa.1 && not(pb.1))
+
+# ---- the package's state
+
+WU-DEFAULTS =::
+  every: 600       # seconds of play between two looks at a statement
+  wait: 172800     # seconds a version is known here before it applies by itself
+  timeout: 30      # seconds a new version may take to load and take over
+  shared: []       # shared-state keys every world may write
+  own: []          # signers (DIDs) whose worlds update at once, unasked
+
+# A new package state, with opts over WU-DEFAULTS, and the worlds a saved
+# one kept (wu-kept).
+defn wu-new(opts={} kept={}):
+  =>: hash-map("opts" merge(WU-DEFAULTS opts) "t" 0 "worlds" kept "events" [])
+
+defn wu-state(s): get(s "wu") || wu-new()
+
+defn wu-world(s id): get-in(wu-state(s) ["worlds" id])
+
+defn wu-put(s id w): assoc-in(s ["wu" "worlds" id] w)
+
+defn wu-opt(s k): get-in(wu-state(s) ["opts" k])
+
+defn wu-event(s e): update-in(s ["wu" "events"] \(conj(vec(_ || []) e)))
+
+# What a hub saves to keep its worlds' records (versions, what was
+# allowed, pins, when each version was first seen), without what is in
+# flight.
+defn wu-kept(s):
+  ws =: get(wu-state(s) "worlds" {})
+  =>: into({} map(fn([[id w]] vector(id apply(dissoc w ["step" "until" "poll" "next" "ask" "trial" "ran" "src" "old" "next-allow" "next-keys"]))) ws))
+
+# Start keeping world id up to date (or change what is known of it). w has
+# "game" (its id), "did" (its signer), "hash" and "version" (what plays),
+# "allow" (what its sandbox was given), "sources" (statement addresses,
+# tried in turn: shelves first, the author's domain last), and optionally
+# "keys" (shared-state keys granted to it alone) and "pinned" (a hash).
+defn wu-track(s id w):
+  s =: if(get(s "wu") s assoc(s "wu" wu-new()))
+  old =: wu-world(s id) || {}
+  base =: hash-map("allow" [] "keys" [] "sources" [] "seen" {} "asked" false "shown" id "poll" 0)
+  =>: wu-put(s id merge(base old w))
+
+# The hosted id that shows world id now: id, or the new version's after a
+# swap. Draw it (host-viewport) and send it messages.
+defn wu-shown(s id): get(wu-world(s id) "shown" id)
+
+# The effects that open world id as the player enters it, playing: the new
+# version when one is ready (tried first, and kept once it ran), else the
+# one it has. A swap the player left in the middle of starts again here.
+defn wu-open(s id):
+  w =: wu-world(s id)
+  ready =: get(w "next")
+  if (ready && not(contains?(set([nil "poll" "fetch"]) get(w "step")))):
+    then:
+      nid =: str(id "@" get(ready "version"))
+      w2 =: merge(w {"step" "enter" "trial" nid "ran" nil "old" nil "shown" id "until" (get(wu-state(s) "t") + wu-opt(s "timeout"))})
+      =>: fx(wu-put(s id w2) host-open-pack(nid get(ready "hash") get(w2 "next-allow" get(w "allow")) {"trial" true}) host-play(nid))
+    else:
+      =>: fx(wu-put(s id assoc(w "shown" id)) host-open-pack(id get(w "hash") get(w "allow")) host-play(id))
+
+# ---- what a version asks for beyond what the world has
+
+defn wu-hosts(allow):
+  =>: set(keep(\(second(re-matches(/^http=(.*)$/ str(_)))) allow))
+
+# What release entry r wants that world w wasn't given: lines to show
+# ("http api.example.com", "net", "shared items").
+defn wu-more(s w r):
+  wants =: get(r "wants" {})
+  allow =: get(w "allow" [])
+  all? =: some(\(_ == "all") allow)
+  hosts =: wu-hosts(allow)
+  open =: set(concat(wu-opt(s "shared") get(w "keys" [])))
+  http =: if(all? [] map(\(str("http " _)) remove(\(contains?(hosts _)) get(wants "http" []))))
+  wanted =: get(wants "net") || seq(get(wants "relay"))
+  given =: all? || some(\(_ == "net") allow)
+  net =: when((wanted && not(given)) ["net"])
+  keys =: map(\(str("shared " _)) remove(\(contains?(open _)) get(wants "shared" [])))
+  =>: vec(concat(http net keys))
+
+# World w's allow and keys with what release entry r wants added.
+defn wu-grant(w r):
+  wants =: get(r "wants" {})
+  allow =: get(w "allow" [])
+  http =: map(\(str("http=" _)) get(wants "http" []))
+  net =: when((get(wants "net") || seq(get(wants "relay"))) ["net"])
+  all? =: some(\(_ == "all") allow)
+  =>: merge(w hash-map("next-allow" if(all? allow vec(distinct(concat(allow http net))))
+                       "next-keys" vec(distinct(concat(get(w "keys" []) get(wants "shared" []))))))
+
+# May world id write shared-state key k (a key every world may write, or
+# one it was granted)?
+defn wu-may-set?(s id k):
+  =>: boolean(some(\(_ == k) concat(wu-opt(s "shared") get(wu-world(s id) "keys" []))))
+
+# ---- reading a statement
+
+# The address of url relative to the statement at base.
+defn wu-resolve(base url):
+  cond:
+    re-find(/^[a-z]+:/ url): url
+    clojure::string/starts-with?(url '/'): str(re-find(/^[a-z]+:\/\/[^\/]+/ base) url)
+    else: str(clojure::string/replace(base /[^\/]*$/ '') url)
+
+defn wu-newest(rs):
+  =>: reduce(\(if((nil?(_1) || wu-older?(get(_1 "version") get(_2 "version"))) _2 _1)) nil rs)
+
+defn wu-ask-poll(s id w):
+  srcs =: get(w "sources" [])
+  i =: get(w "src" 0)
+  if (i < count(srcs)):
+    fx(wu-put(s id merge(w {"src" i "step" "poll"})) hash-map("http" "get" "id" str("wu-release:" id) "url" nth(srcs i) "as" "release" "game" get(w "game")))
+    fx(wu-event(wu-put(s id merge(w {"src" 0 "step" nil})) {"world" id "event" "unknown" "why" "no source gave a statement that checks out"}))
+
+# A statement came for world id: what it says, and what to do.
+defn wu-read(s id w a):
+  rel =: get(a "release" {})
+  now =: get(a "now" 0)
+  src =: nth(get(w "sources") get(w "src" 0))
+  rs =: get(rel "releases" [])
+  cur =: first(filter(\(get(_ "hash") == get(w "hash")) rs))
+  failed =: set(get(w "failed" []))
+  fresh =: filter(\(not(get(_ "yanked")) && get(_ "hash") && (get(_ "hash") != get(w "hash")) && not(contains?(failed get(_ "hash"))) && wu-older?(get(w "version") get(_ "version"))) rs)
+  best =: wu-newest(fresh)
+  yanked? =: boolean(get(cur "yanked"))
+  # What was asked is asked again below, if it still stands.
+  w =: merge(w {"step" nil "src" 0 "base" src "ask" nil})
+  s =: if((yanked? && (get(w "warned") != get(w "hash"))) wu-event(s {"world" id "event" "yanked" "version" get(w "version")}) s)
+  w =: if(yanked? assoc(w "warned" get(w "hash")) w)
+  cond:
+    (get(a "signer") && get(w "did") && (get-in(a ["signer" "did"]) != get(w "did"))):
+      wu-put(s id w)
+    not(best): wu-put(s id w)
+    else: wu-decide(s id assoc-in(w ["seen" get(best "hash")] (get-in(w ["seen" get(best "hash")]) || now)) best now yanked?)
+
+defn wu-decide(s id w r now yanked?):
+  more =: wu-more(s w r)
+  own? =: some(\(_ == get(w "did")) wu-opt(s "own"))
+  waited =: now - get-in(w ["seen" get(r "hash")] now)
+  cond:
+    get(w "pinned"): wu-put(s id w)
+    seq(more): wu-put(s id assoc(w "ask" hash-map("version" get(r "version") "hash" get(r "hash") "more" more "why" "more" "release" r)))
+    own?: wu-fetch(s id wu-grant(w r) r)
+    not(get(w "asked")): wu-put(s id assoc(w "ask" hash-map("version" get(r "version") "hash" get(r "hash") "more" [] "why" "first" "release" r)))
+    (yanked? || (waited >= wu-opt(s "wait"))): wu-fetch(s id wu-grant(w r) r)
+    else: wu-put(s id w)
+
+# Download release r of world id: only the changed files, from the copy
+# that plays.
+defn wu-fetch(s id w r):
+  url =: wu-resolve(get(w "base" "") (first(get(r "urls" [])) || ""))
+  =>: fx(wu-put(s id merge(w {"step" "fetch" "next" r "ask" nil}))
+         hash-map("http" "get" "id" str("wu-pack:" id) "url" url "as" "pack" "name" str("wu-" id) "game" true "hash" get(r "hash") "from" get(w "hash")))
+
+# ---- the player's answers
+
+# What waits for the player: [{"world" id "version" v "more" [..] "why"
+# "first"|"more"}]. "more" lists what the new version wants beyond what the
+# world has; "first" is the first update of a world, asked once.
+defn wu-asks(s):
+  ws =: get(wu-state(s) "worlds" {})
+  =>: vec(keep(fn([[id w]] when(get(w "ask") merge(dissoc(get(w "ask") "release") {"world" id}))) ws))
+
+# The player's answer about world id: "now" updates (granting what it asks
+# for), "later" lets it update by itself once it waited (asking again if it
+# wants more), "pin" keeps the version that plays until unpinned.
+defn wu-answer(s id choice):
+  w =: wu-world(s id)
+  ask =: get(w "ask")
+  r =: get(ask "release")
+  w =: merge(w {"ask" nil "asked" true})
+  cond:
+    not(ask): s
+    (choice == "now"): wu-fetch(s id wu-grant(w r) r)
+    (choice == "pin"): wu-pin(wu-put(s id w) id)
+    else: wu-put(s id w)
+
+# Keep world id at the version that plays (hash), or let it update again. A
+# version being fetched or waiting for the next entry is dropped.
+defn wu-pin(s id):
+  w =: assoc(wu-world(s id) "pinned" get(wu-world(s id) "hash") "ask" nil)
+  =>: wu-put(s id if(contains?(set(["fetch" "ready"]) get(w "step")) merge(w {"step" nil "next" nil}) w))
+defn wu-unpin(s id): wu-put(s id assoc(wu-world(s id) "pinned" nil))
+
+# ---- every update
+
+# What happened to the worlds this update: [{"world" id "event" e ...}],
+# e one of "updated", "switched" (draw wu-shown now), "opened", "ready"
+# (applies at next entry), "failed", "yanked", "unknown", "rolled-back".
+defn wu-events(s): get(wu-state(s) "events" [])
+
+defn wu-fail(s id w why):
+  nid =: get(w "trial")
+  old =: get(w "shown" id)
+  back =: if((get(w "step") == "enter") vector(host-open-pack(id get(w "hash") get(w "allow")) host-play(id)) vector(host-play(old)))
+  shown =: if((get(w "step") == "enter") id old)
+  # A version that failed here isn't tried again by itself.
+  bad =: vec(distinct(conj(vec(get(w "failed" [])) get(get(w "next") "hash"))))
+  s2 =: wu-event(wu-put(s id merge(w {"step" nil "trial" nil "next" nil "shown" shown "failed" bad})) {"world" id "event" "failed" "why" why "shown" shown})
+  =>: apply(fx s2 concat(when(nid [host-close(nid)]) back))
+
+# The update took: world id plays release r now.
+defn wu-took(s id w):
+  r =: get(w "next")
+  prev =: hash-map("hash" get(w "hash") "version" get(w "version"))
+  w2 =: merge(w {"step" nil "trial" nil "next" nil "until" nil "hash" get(r "hash") "version" get(r "version") "previous" prev
+                 "allow" get(w "next-allow" get(w "allow")) "keys" get(w "next-keys" get(w "keys")) "old" nil "next-allow" nil "next-keys" nil})
+  =>: wu-event(wu-put(s id w2) {"world" id "event" "updated" "version" get(r "version") "from" get(prev "version")})
+
+# Is hosted game id open and running (not closed by the hub, nor broken)?
+defn wu-alive?(in id): boolean(host-status(in id) && not(host-error(in id)))
+
+# The player left (or the old version broke) before the new one took over:
+# the new one is tried at the next entry. `ids` are what the swap left open.
+defn wu-wait(s id w ids):
+  s2 =: wu-event(wu-put(s id merge(w {"step" "ready" "trial" nil "old" nil})) {"world" id "event" "ready" "version" get(get(w "next") "version")})
+  =>: apply(fx s2 map(host-close ids))
+
+defn wu-late?(s w): (get(w "until") && (get(wu-state(s) "t") > get(w "until")))
+
+# One world's step this update.
+defn wu-step(s in id):
+  w =: wu-world(s id)
+  st =: get(w "step")
+  nid =: get(w "trial")
+  old =: get(w "shown" id)
+  r =: get(w "next")
+  t =: get(wu-state(s) "t")
+  cond:
+    (st == "poll"):
+      a =: http-answer(in str("wu-release:" id))
+      cond:
+        not(a): s
+        get(a "ok"): wu-read(s id w a)
+        else: wu-ask-poll(s id assoc(w "src" (get(w "src" 0) + 1)))
+    (st == "fetch"):
+      a =: http-answer(in str("wu-pack:" id))
+      cond:
+        not(a): s
+        not(get(a "ok")): wu-event(wu-put(s id merge(w {"step" nil "next" nil})) {"world" id "event" "failed" "why" get(a "error")})
+        (get-in(a ["signature" "did"]) != get(w "did")): wu-event(wu-put(s id merge(w {"step" nil "next" nil})) {"world" id "event" "failed" "why" "the download isn't signed by the world's signer"})
+        not(wu-alive?(in old) && r && get(r "migrates-from") && not(wu-older?(get(w "version") get(r "migrates-from")))):
+          wu-event(wu-put(s id assoc(w "step" "ready")) {"world" id "event" "ready" "version" get(r "version")})
+        else:
+          n =: str(id "@" get(r "version"))
+          =>: fx(wu-put(s id merge(w {"step" "load" "trial" n "until" (t + wu-opt(s "timeout"))}))
+                 host-open-pack(n get(r "hash") get(w "next-allow" get(w "allow")) {"trial" true}))
+    (contains?(set(["load" "state" "handover"]) st) && not(wu-alive?(in old))): wu-wait(s id w [nid])
+    (st == "load"):
+      cond:
+        host-error(in nid): wu-fail(s id w host-error(in nid))
+        seq(host-config(in nid)): fx(wu-put(s id assoc(w "step" "state")) host-pause(old) host-state(old))
+        wu-late?(s w): wu-fail(s id w "the new version took too long to load")
+        else: s
+    (st == "state"):
+      got =: host-state-of(in old)
+      cond:
+        some?(got): fx(wu-put(s id assoc(w "step" "handover")) host-send(nid hash-map("update" hash-map("from" get(w "version") "state" got))) host-play(nid))
+        wu-late?(s w): wu-fail(s id w "the old version didn't give its state")
+        else: s
+    (st == "handover"):
+      said =: first(filter(\(map?(_) && contains?(_ "updated")) host-messages-of(in nid)))
+      cond:
+        host-error(in nid): wu-fail(s id w host-error(in nid))
+        (said && get(said "updated")): wu-event(wu-put(s id merge(w {"step" "switch" "shown" nid "old" old})) {"world" id "event" "switched" "shown" nid})
+        said: wu-fail(s id w str("the new version didn't take the state over - " get(said "why" "no reason given")))
+        wu-late?(s w): wu-fail(s id w "the new version didn't answer the handover")
+        else: s
+    (st == "switch"): fx(wu-put(s id assoc(w "step" "confirm")) host-confirm(nid))
+    (st == "confirm"):
+      c =: get(host-status(in nid) "confirm")
+      was =: merge(w {"shown" get(w "old") "step" "load"})
+      cond:
+        get(c "ok"): fx(wu-took(s id w) host-close(get(w "old")))
+        c: wu-fail(s id was str("keeping it failed - " get(c "error")))
+        host-error(in nid): wu-fail(s id was host-error(in nid))
+        not(host-status(in nid)): wu-wait(s id w [get(w "old")])
+        else: s
+    (st == "enter"):
+      cond:
+        host-error(in nid): wu-fail(s id w host-error(in nid))
+        (host-tick(in nid) >= 1): fx(wu-put(s id merge(w {"step" "entered" "shown" nid})) host-confirm(nid))
+        (get(w "ran") && not(host-status(in nid))): wu-wait(s id w [])
+        wu-late?(s w): wu-fail(s id w "the new version took too long to start")
+        # Its first input may come before it is open.
+        else: wu-put(s id assoc(w "ran" boolean(host-status(in nid))))
+    (st == "entered"):
+      c =: get(host-status(in nid) "confirm")
+      was =: assoc(w "step" "enter")
+      cond:
+        get(c "ok"): wu-event(wu-took(s id w) {"world" id "event" "opened" "shown" nid})
+        c: wu-fail(s id was str("keeping it failed - " get(c "error")))
+        host-error(in nid): wu-fail(s id was host-error(in nid))
+        not(host-status(in nid)): wu-wait(s id w [])
+        else: s
+    (nil?(st) && (t >= get(w "poll" 0))):
+      wu-ask-poll(s id assoc(w "poll" (t + wu-opt(s "every"))))
+    else: s
+
+# Every update: look at statements when it is time, follow downloads and
+# swaps, and note what happened (wu-events). Returns the state with its
+# effects (fx).
+defn wu-update(s in):
+  s =: assoc-in(if(get(s "wu") s assoc(s "wu" wu-new())) ["wu" "events"] [])
+  s =: update-in(s ["wu" "t"] \(_ + get(in "dt" 0)))
+  ids =: keys(get(wu-state(s) "worlds" {}))
+  =>: reduce(\(wu-step-fx(_1 in _2)) fx(s) ids)
+
+# wu-step on the state inside r (an fx result), keeping r's effects.
+defn wu-step-fx(r in id):
+  p =: fx-split(r)
+  =>: apply(fx wu-step(p.0 in id) p.1)
+
+# ---- going back
+
+# Go back to the version before the last update, once: the slots saved
+# before it come back (what was saved since is lost) and the world stays
+# pinned there.
+defn wu-roll-back(s id):
+  w =: wu-world(s id)
+  prev =: get(w "previous")
+  if prev:
+    then:
+      shown =: get(w "shown" id)
+      w2 =: merge(w {"hash" get(prev "hash") "version" get(prev "version") "pinned" get(prev "hash") "previous" nil "shown" id "step" nil "next" nil "ask" nil "trial" nil "old" nil})
+      s2 =: wu-event(wu-put(s id w2) {"world" id "event" "rolled-back" "version" get(prev "version")})
+      # A swap under way is dropped with it.
+      open =: distinct(remove(nil? [get(w "trial") get(w "old") shown]))
+      =>: apply(fx s2 concat(map(host-close open) [host-open-pack(id get(prev "hash") get(w "allow") {"rollback" true}) host-play(id)]))
+    else: s
+
+# ---- the world's side
+
+# In a world: when the hub hands over an older version's state
+# ({"update" {"from" v "state" st}}), migrate(st v) gives this version's
+# state, or nil when it can't take it. Gives the new state with the
+# answer to the hub, or nil when no handover came:
+#   defn update(s in): wu-handover(s in migrate) || my-update(s in)
+defn wu-handover(s in migrate):
+  m =: first(filter(\(map?(_) && map?(get(_ "update"))) from-host(in)))
+  when m:
+    u =: get(m "update")
+    st =: migrate(get(u "state") get(u "from"))
+    =>: if(nil?(st) fx(s to-host({"updated" false "why" str("can't take the state of " get(u "from"))})) fx(st to-host({"updated" true})))

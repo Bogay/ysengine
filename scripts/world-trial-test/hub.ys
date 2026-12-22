@@ -4,7 +4,9 @@
 # MODE 1: open 1.0.0 and save; try a broken 3.0.0 beside it and close it;
 # try 2.0.0 beside it, both save, confirm 2.0.0 and save again. MODE 2 (a
 # later run): 1.0.0 is refused, then opens once with "rollback". MODE 3:
-# the world's release statement, then an older one of it.
+# the world's release statement, then an older one of it. MODE 4: the
+# world-update package keeps 1.0.0 up to date: the newest, 3.0.0, fails as
+# it is tried and 1.0.0 plays on; then 2.0.0 takes 1.0.0's state over.
 
 MODE =: 1
 BASE =: 'http://127.0.0.1:PORT/'
@@ -14,6 +16,7 @@ defn config()::
   width: 64
   height: 64
   tick-rate: 60
+  requires: [world-update]
   http:
   - 127.0.0.1:PORT
 
@@ -124,10 +127,37 @@ defn run3(s in):
         s
     else: fx(s hash-map("quit" true))
 
+WU-OPTS =:: {"own": ["did:web:example.org"], "every": 1, "timeout": 10}
+
+defn run4(s in):
+  st =: s.step
+  cond:
+    (st == 0): fx(go-step(s 1) get-pack("v1"))
+    (st == 1):
+      if http-ok?(in "v1"):
+        then:
+          h =: get(http-answer(in "v1") "hash")
+          w =: hash-map("game" "example.org/world" "did" "did:web:example.org" "hash" h "version" "1.0.0" "allow" [] "sources" [str(BASE "world.release.json")])
+          =>: wu-open(wu-track(assoc(go-step(s 2) "wu" wu-new(WU-OPTS)) "w" w) "w")
+        else: s
+    ((st == 3) && (s.wait > 90)): fx(s hash-map("quit" true))
+    else: watch4(s in)
+
+# Follow the package, and say what happened and what the shown world said.
+defn watch4(s in):
+  r =: fx-split(wu-update(s in))
+  s2 =: r.0
+  evs =: wu-events(s2)
+  heard =: filter(\(contains?(_ "hello")) host-messages-of(in wu-shown(s2 "w")))
+  done =: some(\(get(_ "event") == "updated") evs)
+  s3 =: assoc(if(done assoc(s2 "step" 3) s2) "wait" (s2.wait + 1))
+  =>: apply(fx s3 concat(r.1 map(\(note(str("event " _))) evs) map(\(note(str("hello " _))) heard)))
+
 defn update(s in):
   cond:
     (MODE == 1): run1(s in)
     (MODE == 2): run2(s in)
-    else: run3(s in)
+    (MODE == 3): run3(s in)
+    else: run4(s in)
 
 defn view(s): vector()

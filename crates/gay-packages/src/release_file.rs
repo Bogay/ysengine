@@ -16,6 +16,9 @@ pub const LIFETIME: u64 = 30 * 24 * 3600;
 /// What the author adds to this version's entry.
 #[derive(Debug, Default, Clone)]
 pub struct Extra {
+    /// The config's `shared`: the shared-state keys the world asks its hub
+    /// to write, signed into `wants`.
+    pub shared: Option<Value>,
     /// The oldest version whose state this one takes over while it runs.
     pub migrates_from: Option<String>,
     /// Versions to mark yanked.
@@ -37,6 +40,10 @@ pub fn write(out: &Path, p: &GamePackage, config: &gay_core::game::Config, extra
     let mut wants = crate::bundle::wants(config).unwrap_or_else(|| json!({}));
     if let Some(relay) = &config.relay {
         wants["relay"] = json!([relay]);
+    }
+    let shared: Vec<&str> = extra.shared.as_ref().and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    if !shared.is_empty() {
+        wants["shared"] = json!(shared);
     }
     entry["wants"] = wants;
     // The same package again (to sign the statement anew before it
@@ -101,7 +108,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let g = dir.join("farm");
         fs::create_dir_all(&g).unwrap();
-        fs::write(g.join("main.ys"), "!ys-0\ndefn config()::\n  title: Farm\n  id: bogay.dev/farm\n  version: \"1.2.0\"\n  http: [api.example.com]\n  relay: wss://relay.example.org\n").unwrap();
+        fs::write(g.join("main.ys"), "!ys-0\ndefn config()::\n  title: Farm\n  id: bogay.dev/farm\n  version: \"1.2.0\"\n  http: [api.example.com]\n  relay: wss://relay.example.org\n  shared: [items]\n").unwrap();
         let out = dir.join("farm-1.2.0.gay");
         let bundle = |extra: &[&str]| {
             let mut a = vec![g.to_str().unwrap().to_string(), "--out".into(), out.to_str().unwrap().into(), "--sign".into()];
@@ -117,7 +124,7 @@ mod tests {
         let first = read();
         let r = &first.value["releases"][0];
         assert_eq!((first.id.as_str(), first.did.as_str(), r["version"].as_str(), r["urls"][0].as_str()), ("bogay.dev/farm", "did:web:bogay.dev", Some("1.2.0"), Some("farm-1.2.0.gay")));
-        assert_eq!(r["wants"], serde_json::json!({"http": ["api.example.com"], "net": true, "relay": ["wss://relay.example.org"]}));
+        assert_eq!(r["wants"], serde_json::json!({"http": ["api.example.com"], "net": true, "relay": ["wss://relay.example.org"], "shared": ["items"]}));
         assert_eq!(first.expires, first.seq + super::LIFETIME);
         bundle(&["--migrates-from", "1.0.0", "--yank", "1.2.0"]).unwrap();
         let again = read();

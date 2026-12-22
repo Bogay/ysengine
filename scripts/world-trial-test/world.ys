@@ -2,7 +2,9 @@
 
 # A world for scripts/world-trial-test.sh: it tells its hub its version and
 # the slots it started from, and saves what the hub's messages say
-# ({"slot" s "data" d}, nil data deletes). The script writes VERSION.
+# ({"slot" s "data" d}, nil data deletes). The script writes VERSION. A
+# newer version takes an older one's state over (world-update's
+# wu-handover) and says which version it came from.
 
 VERSION =: 'VERSION'
 
@@ -13,15 +15,21 @@ defn config()::
   width: 64
   height: 64
   tick-rate: 60
+  requires: [world-update]
 
 defn init(env):
   =>: hash-map("saves" get(env "saves" {}) "told" false)
 
 defn save-of(m): hash-map("save" get(m "data") "slot" get(m "slot"))
 
-defn update(s in):
+defn migrate(st from): assoc(st "migrated" from "told" false)
+
+defn update(s in): wu-handover(s in migrate) || own-update(s in)
+
+defn own-update(s in):
   saves =: map(save-of from-host(in))
-  hello =: if(s.told vector() vector(to-host(hash-map("hello" VERSION "saves" s.saves))))
+  hi =: hash-map("hello" VERSION "saves" s.saves)
+  hello =: if(s.told vector() vector(to-host(if(get(s "migrated") assoc(hi "migrated" get(s "migrated")) hi))))
   =>: apply(fx assoc(s "told" true) concat(hello saves))
 
 defn view(s): vector()

@@ -599,8 +599,8 @@ fn game_pack(o: &Opts, name: &str) -> Result<()> {
         println!("{line}");
     }
     if o.sign {
-        let (config, _) = gay_core::game::Game::read_raw_config(&o.game).context("reading the game's config")?;
-        let at = crate::release_file::write(&o.out, &p, &config, &crate::release_file::Extra { migrates_from: o.migrates_from.clone(), yank: o.yank.clone() })?;
+        let (config, raw) = gay_core::game::Game::read_raw_config(&o.game).context("reading the game's config")?;
+        let at = crate::release_file::write(&o.out, &p, &config, &crate::release_file::Extra { shared: raw.get("shared").cloned(), migrates_from: o.migrates_from.clone(), yank: o.yank.clone() })?;
         println!("wrote its release statement to {} (publish it as {})", at.0.display(), at.1);
     }
     Ok(())

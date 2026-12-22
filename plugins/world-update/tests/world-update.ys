@@ -1,0 +1,130 @@
+!ys-0
+
+# The world-update package: versions, what a version asks for, the policy
+# (ask once, wait, ask again when it wants more, pins, own signers), and a
+# whole live swap step by step, with failures that keep the old version.
+# Inputs are made by hand, as the engine would give them.
+
+H1 =: 'sha256-one'
+H2 =: 'sha256-two'
+DID =: 'did:web:bogay.dev'
+SRC =: 'https://shelf.example.org/carts/7.release.json'
+
+defn rel(rs): hash-map("ok" true "status" 200 "now" 1000 "signer" {"did" DID} "release" hash-map("id" "bogay.dev/forest" "did" DID "releases" rs))
+
+R2 =:: {"version": "1.1.0", "hash": "sha256-two", "urls": ["forest-1.1.0.gay"], "migrates-from": "1.0.0", "wants": {"http": ["api.forest.example"]}}
+R2-PLAIN =:: {"version": "1.1.0", "hash": "sha256-two", "urls": ["forest-1.1.0.gay"], "migrates-from": "1.0.0"}
+R1 =:: {"version": "1.0.0", "hash": "sha256-one", "urls": ["forest-1.0.0.gay"]}
+
+defn hub(opts={} more={}):
+  s =: hash-map("wu" wu-new(opts))
+  =>: wu-track(s "forest" merge(hash-map("game" "bogay.dev/forest" "did" DID "hash" H1 "version" "1.0.0" "allow" ["http=api.forest.example"] "sources" [SRC]) more))
+
+# One wu-update: [state effects].
+defn step(s in): fx-split(wu-update(s in))
+
+# Polled, then the statement answered.
+defn polled(s rs):
+  a =: step(s {"dt" 0.1})
+  =>: step(a.0 {"dt" 0.1 "http" {"wu-release:forest" rel(rs)}})
+
+defn ops(fx): mapv(\(get(_ "http") || get(_ "game")) fx)
+
+polls =: step(hub() {"dt" 0.1})
+first-time =: polled(hub() [R2-PLAIN R1])
+said-now =: fx-split(wu-answer(first-time.0 "forest" "now"))
+waited =: polled(hub({} {"asked" true}) [R2-PLAIN R1])
+long =: polled(assoc-in(hub({"wait" 500} {"asked" true}) ["wu" "worlds" "forest" "seen" H2] 0) [R2-PLAIN R1])
+wants-more =: polled(hub({} {"asked" true "allow" []}) [R2 R1])
+own =: polled(hub({"own" [DID]}) [R2-PLAIN R1])
+pinned =: polled(hub({} {"pinned" H1}) [R2-PLAIN R1])
+yanked =: polled(hub({} {"asked" true}) [R2-PLAIN {"version" "1.0.0" "hash" H1 "yanked" true}])
+other-signer =: polled(hub({} {"did" "did:web:other.example"}) [R2-PLAIN R1])
+
+# A live swap: fetched, tried, handed over, shown, confirmed.
+f0 =: long.0
+f1 =: step(f0 {"dt" 0.1 "games" {"forest" {"status" "playing"}} "http" {"wu-pack:forest" {"ok" true "hash" H2 "signature" {"verified" true "did" DID}}}})
+f2 =: step(f1.0 {"dt" 0.1 "games" {"forest" {"status" "playing"} "forest@1.1.0" {"status" "paused" "config" {"title" "Forest"}}}})
+f3 =: step(f2.0 {"dt" 0.1 "games" {"forest" {"status" "paused" "state" {"apples" 3}} "forest@1.1.0" {"status" "paused" "config" {"title" "Forest"}}}})
+f4 =: step(f3.0 {"dt" 0.1 "games" {"forest" {"status" "paused"} "forest@1.1.0" {"status" "playing" "messages" [{"updated" true}]}}})
+f5 =: step(f4.0 {"dt" 0.1})
+f6 =: step(f5.0 {"dt" 0.1 "games" {"forest@1.1.0" {"status" "playing" "confirm" {"ok" true}}}})
+refused =: step(f3.0 {"dt" 0.1 "games" {"forest" {"status" "paused"} "forest@1.1.0" {"status" "playing" "messages" [{"updated" false "why" "no"}]}}})
+broken =: step(f1.0 {"dt" 0.1 "games" {"forest" {"status" "playing"} "forest@1.1.0" {"status" "error" "error" "boom"}}})
+slow =: step(f1.0 {"dt" 31 "games" {"forest" {"status" "playing"}}})
+# The player leaves in the middle: the hub closed what it showed.
+left-early =: step(f2.0 {"dt" 0.1 "games" {"forest@1.1.0" {"status" "paused"}}})
+left-late =: step(f5.0 {"dt" 0.1 "games" {"forest" {"status" "paused"}}})
+again =: fx-split(wu-open(left-early.0 "forest"))
+back-at-once =: fx-split(wu-open(f2.0 "forest"))
+old-broke =: step(f1.0 {"dt" 0.1 "games" {"forest" {"status" "error" "error" "old bug"} "forest@1.1.0" {"status" "paused"}}})
+not-signed =: step(f0 {"dt" 0.1 "http" {"wu-pack:forest" {"ok" true "hash" H2 "signature" {"verified" false}}}})
+# Without migrates-from it waits for the next entry, which tries it first.
+r0 =: polled(assoc-in(hub({"wait" 500} {"asked" true}) ["wu" "worlds" "forest" "seen" H2] 0) [dissoc(R2-PLAIN "migrates-from") R1])
+r1 =: step(r0.0 {"dt" 0.1 "http" {"wu-pack:forest" {"ok" true "hash" H2 "signature" {"verified" true "did" DID}}}})
+entered =: fx-split(wu-open(r1.0 "forest"))
+e1 =: step(entered.0 {"dt" 0.1 "games" {"forest@1.1.0" {"status" "playing" "tick" 1}}})
+# Its first input may come before it is open; once it was, gone means left.
+e0 =: step(entered.0 {"dt" 0.1})
+e0b =: step(e0.0 {"dt" 0.1 "games" {"forest@1.1.0" {"status" "playing" "tick" 0}}})
+e-left =: step(e0b.0 {"dt" 0.1})
+pin-ready =: wu-pin(r1.0 "forest")
+pin-open =: fx-split(wu-open(pin-ready "forest"))
+gone =: polled(assoc-in(first-time.0 ["wu" "worlds" "forest" "poll"] 0) [{"version" "1.1.0" "yanked" true} R1])
+e2 =: step(e1.0 {"dt" 0.1 "games" {"forest@1.1.0" {"status" "playing" "tick" 2 "confirm" {"ok" true}}}})
+back =: fx-split(wu-roll-back(f6.0 "forest"))
+
+# The world's side.
+defn migrate(st from): when((from == "1.0.0") assoc(st "pears" 0))
+handed =: fx-split(wu-handover({"x" 1} {"from-host" [{"update" {"from" "1.0.0" "state" {"apples" 3}}}]} migrate))
+unhanded =: fx-split(wu-handover({"x" 1} {"from-host" [{"update" {"from" "0.9.0" "state" {}}}]} migrate))
+
+defn w(r): get-in(r.0 ["wu" "worlds" "forest"])
+
+=>: check(
+  truthy("1.10.0 is newer than 1.9.2" \(wu-older?("1.9.2" _)) "1.10.0")
+  expect("a pre-release comes before its version" [wu-older?("1.0.0-rc1" "1.0.0") wu-older?("1.0.0" "1.0.0-rc1") wu-older?("1.0" "1.0.0")] [true false false])
+  expect("the first update looks at the statement" ops(polls.1) ["get"])
+  expect("as a checked release statement about the world" select-keys(first(polls.1) ["as" "game" "url"]) {"as" "release" "game" "bogay.dev/forest" "url" SRC})
+  expect("the first update of a world asks" wu-asks(first-time.0) [{"world" "forest" "version" "1.1.0" "hash" H2 "more" [] "why" "first"}])
+  expect("now downloads only what changed" select-keys(first(said-now.1) ["as" "game" "hash" "from" "url"]) {"as" "pack" "game" true "hash" H2 "from" H1 "url" "https://shelf.example.org/carts/forest-1.1.0.gay"})
+  expect("once answered, a version waits until it was known long enough" [ops(waited.1) wu-asks(waited.0)] [[] []])
+  expect("then it applies by itself" ops(long.1) ["get"])
+  expect("wanting more always asks" get(first(wu-asks(wants-more.0)) "more") ["http api.forest.example"])
+  expect("an own signer's world updates unasked" ops(own.1) ["get"])
+  expect("a pinned world stays" [ops(pinned.1) wu-asks(pinned.0)] [[] []])
+  expect("a yanked version is said" map(\(get(_ "event")) wu-events(yanked.0)) ["yanked"])
+  expect("and moves on without the wait" ops(yanked.1) ["get"])
+  expect("another signer's statement is ignored" [ops(other-signer.1) wu-asks(other-signer.0)] [[] []])
+  expect("the new version opens beside, as a trial" [ops(f1.1) get(first(f1.1) "trial") get(first(f1.1) "pack")] [["open"] true H2])
+  expect("once loaded, the old one pauses and gives its state" ops(f2.1) ["pause" "state"])
+  expect("the state goes to the new one" [ops(f3.1) get(first(f3.1) "message")] [["send" "play"] {"update" {"from" "1.0.0" "state" {"apples" 3}}}])
+  expect("it took over, the new one shows" [wu-shown(f4.0 "forest") map(\(get(_ "event")) wu-events(f4.0))] ["forest@1.1.0" ["switched"]])
+  expect("a tick later it is confirmed" ops(f5.1) ["confirm"])
+  expect("then the old one closes" [ops(f6.1) get(first(f6.1) "id")] [["close"] "forest"])
+  expect("and the world plays the new version" [get(w(f6) "version") get(w(f6) "hash") get(w(f6) "previous")] ["1.1.0" H2 {"hash" H1 "version" "1.0.0"}])
+  expect("a refused handover keeps the old one" [ops(refused.1) wu-shown(refused.0 "forest") get(first(wu-events(refused.0)) "event")] [["close" "play"] "forest" "failed"])
+  expect("so does a version that breaks as it loads" [ops(broken.1) get(first(wu-events(broken.0)) "why")] [["close" "play"] "boom"])
+  expect("or one that takes too long" ops(slow.1) ["close" "play"])
+  expect("and a version that failed isn't tried again by itself" [get(w(broken) "failed") ops(polled(assoc-in(broken.0 ["wu" "worlds" "forest" "poll"] 0) [R2-PLAIN R1]).1)] [[H2] []])
+  expect("or a download another owner signed" [ops(not-signed.1) get(first(wu-events(not-signed.0)) "event")] [[] "failed"])
+  expect("without migrates-from it waits for the next entry" map(\(get(_ "event")) wu-events(r1.0)) ["ready"])
+  expect("which tries the new version" [ops(entered.1) get(first(entered.1) "trial")] [["open" "play"] true])
+  expect("and keeps it once it ran" [ops(e1.1) map(\(get(_ "event")) wu-events(e2.0)) get(w(e2) "version")] [["confirm"] ["updated" "opened"] "1.1.0"])
+  expect("going back reopens the version before, pinned" [ops(back.1) get(w(back) "pinned") get(nth(back.1 1) "rollback")] [["close" "open" "play"] H1 true])
+  expect("left before it took over, it waits for the next entry" [ops(left-early.1) get(first(left-early.1) "id") get(w(left-early) "step") get(w(left-early) "failed")] [["close"] "forest@1.1.0" "ready" nil])
+  expect("left as it was kept, the old one closes too" [ops(left-late.1) get(first(left-late.1) "id") get(w(left-late) "step")] [["close"] "forest" "ready"])
+  expect("the next entry tries it" [ops(again.1) get(first(again.1) "trial")] [["open" "play"] true])
+  expect("also when it comes at once" [ops(back-at-once.1) get(first(back-at-once.1) "trial")] [["open" "play"] true])
+  expect("an old version that broke doesn't count against the new one" [get(w(old-broke) "step") get(w(old-broke) "failed")] ["ready" nil])
+  expect("entering waits until it is open" [get(w(e0) "step") get(w(e0b) "step")] ["enter" "enter"])
+  expect("and leaving doesn't open the old one" [ops(e-left.1) get(w(e-left) "step")] [[] "ready"])
+  expect("a pin drops what waits" [get(w([pin-ready]) "step") ops(pin-open.1) get(first(pin-open.1) "pack")] [nil ["open" "play"] H1])
+  expect("a version taken back isn't asked about any more" wu-asks(gone.0) [])
+  expect("granted keys" [wu-may-set?(hub({"shared" ["items"]}) "forest" "items") wu-may-set?(hub() "forest" "items")] [true false])
+  expect("a world takes the old state over" [handed.0 handed.1] [{"apples" 3 "pears" 0} [{"to-host" {"updated" true}}]])
+  expect("or says it can't" [unhanded.0 get-in(first(unhanded.1) ["to-host" "updated"])] [{"x" 1} false])
+  expect("no handover, no answer" wu-handover({"x" 1} {} migrate) nil)
+  expect("what a hub saves" keys(wu-kept(f1.0)) ["forest"])
+  expect("a saved record is looked at at once" ops(step(hash-map("wu" wu-new({} wu-kept(e2.0))) {"dt" 0.1}).1) ["get"])
+  )

@@ -75,9 +75,11 @@ one (see [Checking one](#checking-one)).
    same `seq` as the last one must be the same statement. The last one is kept in the game's
    storage (`release.json`).
 
-The answer is `{"ok" true "status" 200 "release" statement "signer" {"did" "key" "pinned"}}`:
-`release` is the statement below as data, `pinned` true when it was checked with the key kept on
-this machine. Otherwise it is `{"ok" false "status" s "error" "http: the release statement: ..."}`
+The answer is `{"ok" true "status" 200 "release" statement "signer" {"did" "key" "pinned"} "now"
+t}`: `release` is the statement below as data, `pinned` true when it was checked with the key kept
+on this machine, and `now` the time it was checked (Unix seconds), which a game has no other way to
+read: the [world-update](plugins/world-update.md) package counts its wait with it. A replay gets the
+same answer from its input. Otherwise it is `{"ok" false "status" s "error" "http: the release statement: ..."}`
 saying which check failed. A response that isn't 2xx is answered as for any `http` request.
 
 ## The statement
@@ -131,7 +133,7 @@ The signature is over `gay-release 1\n` followed by the bytes of `statement`. Th
 | `releases[].hash` | required unless yanked | The package's hash (`sha256-...`): download it with `"hash"` so that nothing else is taken. |
 | `releases[].urls` | | Where the package is: absolute, or relative to the statement's address. |
 | `releases[].published` | | When it was bundled, in Unix seconds. |
-| `releases[].wants` | | What the version asks its sandbox for: `http` hosts, `net`, and the `relay` it plays through. Signed, unlike the package index's preview, so a launcher can ask the player before more is wanted than before. |
+| `releases[].wants` | | What the version asks its sandbox for: `http` hosts, `net`, the `relay` it plays through, and the `shared` state keys it asks its hub to write (its `config()`'s `shared:`). Signed, unlike the package index's preview, so a launcher can ask the player before more is wanted than before. |
 | `releases[].migrates-from` | | The oldest version whose running state this one takes over. |
 | `releases[].previous` | | The hash of the version it replaces, for an update that fetches only the changed files ([Game packages](prelude/http.md#game-packages)). |
 | `releases[].yanked` | `false` | The owner took it back. |

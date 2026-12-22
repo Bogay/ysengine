@@ -59,7 +59,8 @@ a small pixel art editor as a ui widget (the sketch's Draw and the editor's Pixe
 with an editor widget for them (the sketch's Sound and the editor's Sound effects tool), and
 [credits](plugins/credits.md) is a credits screen listing every third-party part the game ships with
 and its licence, and [windows](plugins/windows.md) has helpers for games with several windows (boxes
-on the desktop, overlaps, shrinking windows), and [cloud-save](plugins/cloud-save.md) keeps save
+on the desktop, overlaps, shrinking windows), and [world-update](plugins/world-update.md) keeps the
+signed worlds a hub hosts up to date while the player is in them, and [cloud-save](plugins/cloud-save.md) keeps save
 slots on a server too (the gay-server app `examples/server/cloud-saves`), so progress follows the
 player to another device, and [cart](plugins/cart.md) plays a [cartridge](cartridges.md) loaded from
 a URL, [chunk](plugins/chunk.md) says which chunks of a big world to make and drop around the
@@ -101,6 +102,7 @@ defn config()::
   seats: open        # optional: online rooms take players in and let them go while the game runs (docs/multiplayer.md#open-seats)
   max-players: 8     # optional, with seats: open: the most players a room takes (8)
   http: [api.example.com] # optional: hosts the http effect may reach; requests are off without it (docs/prelude/http.md)
+  shared: [items]    # optional: a hosted world's shared-state keys it asks its hub to write (docs/plugins/world-update.md)
   servers: {hall: "http://localhost:8787"} # optional: the game's servers by name (env.servers); see "Servers" in docs/prelude/http.md
   buses: {voice: {parent: sound}} # optional: audio buses, each with a parent, volume, effects and duck (docs/prelude/sound.md#buses)
   secrets: passkey      # optional: in the browser, the secret effect's secrets unlock with a passkey (WebAuthn PRF) once per page load (docs/prelude/http.md)

@@ -90,7 +90,7 @@ pub fn check_at(doc: &Value, game: Option<&str>, base: &Path, now: u64, did_doc:
     if last.map(|l| l.0) != Some(st.seq) {
         gay_core::files::write_atomic(&seen_file, json!({"id": st.id, "seq": st.seq, "sha256": sha}).to_string().as_bytes()).map_err(|e| format!("writing {}: {e}", seen_file.display()))?;
     }
-    Ok(json!({"ok": true, "release": st.value, "signer": {"did": st.did, "key": key, "pinned": pinned.is_some()}}))
+    Ok(json!({"ok": true, "release": st.value, "signer": {"did": st.did, "key": key, "pinned": pinned.is_some()}, "now": now}))
 }
 
 #[cfg(test)]

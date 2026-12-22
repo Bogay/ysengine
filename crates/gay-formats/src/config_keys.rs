@@ -79,6 +79,7 @@ pub struct GameFile {
     pub seats: Option<String>,
     pub max_players: Option<u64>,
     pub http: Option<Names>,
+    pub shared: Option<Names>,
     pub servers: Option<Map<String, Value>>,
     pub buses: Option<Map<String, Value>>,
     pub secrets: Option<String>,
@@ -201,6 +202,7 @@ pub const KEYS: &[Key] = &[
     start_only(key("seats", Type::Text, "0.3.0", "online: fixed (default) or open (players join and leave while it plays)")),
     start_only(key("max-players", Type::Whole, "0.3.0", "with seats: open, the most players a room takes (8)")),
     key("http", Type::NameOrNames, "0.2.0", "hosts the http effect may reach"),
+    key("shared", Type::Names, UNRELEASED, "the shared-state keys a hosted world asks its hub to write: gay bundle --sign signs them into its release statement's wants (docs/plugins/world-update.md)"),
     key("servers", Type::Map, "0.4.0", "the game's servers by name, each an address (env.servers); --server or ?server.NAME= points one elsewhere, and http may reach them"),
     key("buses", Type::Map, "0.6.0", "audio buses by name, each with a parent, volume, effects and duck (docs/prelude/sound.md, Buses)"),
     key("secrets", Type::Text, "0.3.0", "passkey: the browser unlocks the secret effect's secrets with a passkey (WebAuthn PRF)"),
@@ -356,7 +358,7 @@ mod tests {
         assert!(warn(json!({})).is_empty());
         let mut all = json!({"title": "T", "about": "A test.", "app-id": "dev.example.t", "width": 640, "height": 480, "tick-rate": 0, "wake": ["mouse-move"],
             "background": "#101018", "fonts": ["outfit"], "scale": "fit", "filter": "linear", "hdr": true, "resizable": true,
-            "fullscreen": false, "zoom": 1.5, "icon": "icon", "transparent": true, "decorations": false, "always-on-top": true, "click-through": false, "window-moves": true, "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "seats": "open", "max-players": 6, "http": "a.example.com", "servers": {"hall": "http://localhost:8787"}, "secrets": "passkey",
+            "fullscreen": false, "zoom": 1.5, "icon": "icon", "transparent": true, "decorations": false, "always-on-top": true, "click-through": false, "window-moves": true, "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "seats": "open", "max-players": 6, "http": "a.example.com", "shared": ["items"], "servers": {"hall": "http://localhost:8787"}, "secrets": "passkey",
             "engine": line, "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "history": 120, "requires": ["physics"], "plugins": {"trail": {"length": 3}},
             "assets": {"override": {"pack://ui/blue": "my-blue"}}});
         // (Two more than json! takes in one map.)
