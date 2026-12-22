@@ -100,6 +100,12 @@ impl Folder {
                         }
                         (t.as_bytes(), gay_server_core::crypto::sha256_hex(t.as_bytes()), content_type.unwrap_or_else(|| TEXT_TYPE.into()))
                     }
+                    Source::Bytes(b) => {
+                        if b.len() > cap {
+                            return Ok(failed(format!("blob put: more than {} KB (limits.body-kb)", cap >> 10)));
+                        }
+                        (b, gay_server_core::crypto::sha256_hex(b), content_type.unwrap_or_else(|| "application/octet-stream".into()))
+                    }
                 };
                 let _held = self.lock.lock().unwrap();
                 let path = self.file(&sha256);

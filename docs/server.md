@@ -310,8 +310,9 @@ slot.
 ### Files: blobs
 
 Files the app keeps, by key: a path like `pictures/42/cat.png` (1 to 512 bytes, no empty,
-`.` or `..` parts, no leading `/`, no backslashes or control characters). The bytes never
-enter YS: they come from an upload's handle and go out with `blob-reply`.
+`.` or `..` parts, no leading `/`, no backslashes or control characters). An
+uploaded file's bytes never enter YS: they come from the upload's handle and go out with
+`blob-reply`.
 
 ```yaml
 routes =::
@@ -329,6 +330,9 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
   type unless given): `{"ok" true "key" k "size" n "sha256" hex}`. A put over a key replaces it.
   `blob-put-text(key text)` / `(key text type)` keeps text (`text/plain; charset=utf-8`
   unless given; at most `limits.body-kb`).
+- `blob-put-bytes(key base64)`, `blob-put-bytes(key base64 type)`: keep bytes given as standard
+  base64, such as a picture an API answers inside its JSON (`application/octet-stream` unless given;
+  at most `limits.body-kb` once decoded). It answers as `blob-put` does.
 - `blob-head(key)`: `{"ok" true "size" n "type" t "sha256" hex "updated" ms}`.
 - `blob-hash(key)`: `{"ok" true "sha256" hex "size" n}` of the stored bytes themselves. It reads the
   whole file when the store has no hash it checked (see "Uploads straight to the bucket").

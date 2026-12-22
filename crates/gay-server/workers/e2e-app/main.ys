@@ -46,6 +46,7 @@ routes =::
 - [GET,  /blob-read/*, b-read]
 - [GET,  /blob-list, b-list]
 - [POST, /blob-note, b-note]
+- [POST, /blob-bytes, b-bytes]
 - [POST, /blob-peek, b-peek, {upload: true}]
 
 defn kv-steps(req):
@@ -146,6 +147,7 @@ defn b-text(req): ask(blob-text(b-key(req)) json)
 defn b-read(req): ask(blob-read(b-key(req) 2 6) json)
 defn b-list(req): ask(blob-list(get(req.query "prefix" "") hash-map("limit" 2 "after" get(req.query "after"))) json)
 defn b-note(req): ask(blob-put-text("notes/a.md" req.text) json)
+defn b-bytes(req): ask(blob-put-bytes("pics/b64.png" req.body.b64 "image/png") json)
 defn b-peek(req): ask(upload-read(req.upload.handle 0 4) json)
 
 # A reply in parts, with an ask between them.

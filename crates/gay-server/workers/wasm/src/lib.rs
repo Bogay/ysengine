@@ -466,6 +466,15 @@ fn blob_job(a: BlobAsk, i: usize, config: &AppConfig, uploads: &[Upload]) -> Res
             let sha = crypto::sha256_hex(t.as_bytes());
             json!({"op": "put", "key": key, "text": t, "type": content_type.unwrap_or_else(|| "text/plain; charset=utf-8".into()), "sha256": sha})
         }
+        BlobAsk::Put { key, from: Source::Bytes(bytes), content_type } => {
+            use base64::Engine as _;
+            if bytes.len() > cap {
+                return Err(failed(format!("blob put: more than {} KB (limits.body-kb)", config.body_kb)));
+            }
+            let sha = crypto::sha256_hex(&bytes);
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+            json!({"op": "put", "key": key, "base64": b64, "type": content_type.unwrap_or_else(|| "application/octet-stream".into()), "sha256": sha})
+        }
         BlobAsk::Head(key) => json!({"op": "head", "key": key}),
         BlobAsk::Hash(key) => json!({"op": "hash", "key": key}),
         BlobAsk::List { prefix, after, limit } => json!({"op": "list", "prefix": prefix, "after": after, "limit": limit}),

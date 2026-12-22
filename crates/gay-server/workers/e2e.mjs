@@ -277,6 +277,10 @@ async function blobs(base, where) {
   for (const k of ['list/c', 'list/a', 'list/b']) await send('PUT', `/files/${k}`, k, 'application/octet-stream');
   check(`${where}: blob list`, (await getJson(base, '/blob-list?prefix=list/'))[1], { ok: true, keys: ['list/a', 'list/b'], next: 'list/b' });
   check(`${where}: blob list after`, (await getJson(base, '/blob-list?prefix=list/&after=list/b'))[1], { ok: true, keys: ['list/c'], next: null });
+  const raw = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff]);
+  await send('POST', '/blob-bytes', JSON.stringify({ b64: raw.toString('base64') }), 'application/json');
+  check(`${where}: bytes from base64`, (await getJson(base, '/blob-hash/pics/b64.png'))[1], { ok: true, sha256: createHash('sha256').update(raw).digest('hex'), size: raw.length });
+  await send('DELETE', '/files/pics/b64.png');
   await send('POST', '/blob-note', 'héllo', 'text/plain');
   check(`${where}: blob text`, (await getJson(base, '/blob-text/notes/a.md'))[1], { ok: true, text: 'héllo' });
   check(`${where}: blob text of a picture`, /not UTF-8/.test((await getJson(base, '/blob-text/pics/cat.png'))[1].error), true);
