@@ -81,52 +81,40 @@ BBCode has no standard, so these are the rules GAY Engine follows:
 
 ## Functions
 
-- `rich-text(text opts)`: a `group` draw command that draws the text. `text`
-  is markup, or a list of spans from `rich-parse` (or built by code). `opts`:
+| Function | What it does |
+| --- | --- |
+| `rich-text(text opts)` | A `group` draw command that draws the text. `text` is markup, or a list of spans from `rich-parse` (or built by code); `opts` are [below](#rich-text-options). |
+| `rich-layout(text opts)`, `rich-draw(layout opts)` | `rich-text` in two steps. The layout (parsed, measured and wrapped) is plain data, so a game may keep it in the state while the text stays the same and only redraw it each frame; `"x"`, `"y"`, `"align"`, `"t"`, `"chars"`, `"color"`, `"outline"`, `"shadow"` and `"id"` may change between the two. |
+| `rich-parse(text opts?)` | The spans, plain data: `{"text" "..."}`, `{"icon" name}` or `{"key" action}`, each with its style: `"color"`, `"b"`, `"i"`, `"font"` and `"fx"`, a list of `{"tag" name "args" {...}}`. |
+| `rich-size(text opts)` | `[w h]` of the text as drawn, after wrapping. |
+| `rich-length(text opts)` | How many characters `"chars"` counts, so a typewriter knows when it is done (pass the same `"w"`). `text` may be a layout from `rich-layout` instead, which costs nothing. |
+| `rich-plain(text opts?)` | The text without tags, keys as their labels and icons left out: for a log, a screen reader or a search. |
+| `rich-hit(layout x y opts?)`, `rich-rects(layout match opts?)`, `rich-pieces(layout opts?)` | The piece of a layout under a point, the boxes of the pieces whose span matches, and every piece with its place, for [clickable links](#links-and-hit-tests). |
+| `rich-escape(s)` | `s` with every `[` as `[lb]`. |
+| `rich-rainbow(glyph)` | A ready-made effect for a custom tag that colours each letter in its own hue, cycling with time. |
 
-  | Key | |
-  |---|---|
-  | `"x"` `"y"` | top left of the first line; with `"w"` and `"align"`, of the box |
-  | `"font"` `"size"` `"color"` | as for a `text` command (default the bitmap font, white) |
-  | `"outline"` `"shadow"` | as for a `text` command, over the whole text: every shadow, then every outline, then the letters |
-  | `"w"` | wrap lines to this width in pixels |
-  | `"align"` | `"left"`, `"center"` or `"right"`: each line on its own, around `x`, or inside `x`..`x + w` when `"w"` is given |
-  | `"t"` | time in seconds for `[wave]`, `[shake]` and custom effects. Keep it in the state (`s.t + in.dt` each update), so replays and online games draw the same |
-  | `"chars"` | draw only the first n characters, for a typewriter. Icons and keys count as one; line breaks and the spaces where lines wrap don't |
-  | `"binds"` | the input binding map `[key action]` reads |
-  | `"icons"` | `{name sprite-fields}` for `[icon name]`: `{"coin" {"sprite" "items" "region" "coin"}}`, or a sprite name. A name not in it draws the sprite `name` (`assets/name.png`) |
-  | `"icon-size"` | icon size in pixels (default the font's em) |
-  | `"tags"` | more [custom tags](#custom-tags) for this call |
-  | `"bold-font"` `"italic-font"` `"bold-italic-font"` | real fonts for `[b]` and `[i]` |
-  | `"id"` | an id for the group, for [`pick`](pick.md) |
+```yaml
+rich-parse("a [b]bold[/b] word")
+# [{"text" "a "} {"text" "bold" "b" true} {"text" " word"}]
+```
 
-- `rich-layout(text opts)` and `rich-draw(layout opts)`: `rich-text` in two
-  steps. The layout (parsed, measured and wrapped) is plain data, so a game may
-  keep it in the state while the text stays the same and only redraw it each
-  frame; `"x"`, `"y"`, `"align"`, `"t"`, `"chars"`, `"color"`, `"outline"`,
-  `"shadow"` and `"id"` may change between the two.
-- `rich-parse(text opts?)`: the spans, plain data: `{"text" "..."}`,
-  `{"icon" name}` or `{"key" action}`, each with its style: `"color"`, `"b"`,
-  `"i"`, `"font"` and `"fx"`, a list of `{"tag" name "args" {...}}`.
+### rich-text options
 
-  ```yaml
-  rich-parse("a [b]bold[/b] word")
-  # [{"text" "a "} {"text" "bold" "b" true} {"text" " word"}]
-  ```
-
-- `rich-size(text opts)`: `[w h]` of the text as drawn, after wrapping.
-- `rich-length(text opts)`: how many characters `"chars"` counts, so a
-  typewriter knows when it is done (pass the same `"w"`). `text` may be a
-  layout from `rich-layout` instead, which costs nothing.
-- `rich-plain(text opts?)`: the text without tags, keys as their labels and
-  icons left out: for a log, a screen reader or a search.
-- `rich-hit(layout x y opts?)`, `rich-rects(layout match opts?)` and
-  `rich-pieces(layout opts?)`: the piece of a layout under a point, the boxes
-  of the pieces whose span matches, and every piece with its place, for
-  [clickable links](#links-and-hit-tests).
-- `rich-escape(s)`: `s` with every `[` as `[lb]`.
-- `rich-rainbow(glyph)`: a ready-made effect for a custom tag that colours each
-  letter in its own hue, cycling with time.
+| Key | Meaning |
+| --- | --- |
+| `"x"` `"y"` | top left of the first line; with `"w"` and `"align"`, of the box |
+| `"font"` `"size"` `"color"` | as for a `text` command (default the bitmap font, white) |
+| `"outline"` `"shadow"` | as for a `text` command, over the whole text: every shadow, then every outline, then the letters |
+| `"w"` | wrap lines to this width in pixels |
+| `"align"` | `"left"`, `"center"` or `"right"`: each line on its own, around `x`, or inside `x`..`x + w` when `"w"` is given |
+| `"t"` | time in seconds for `[wave]`, `[shake]` and custom effects. Keep it in the state (`s.t + in.dt` each update), so replays and online games draw the same |
+| `"chars"` | draw only the first n characters, for a typewriter. Icons and keys count as one; line breaks and the spaces where lines wrap don't |
+| `"binds"` | the input binding map `[key action]` reads |
+| `"icons"` | `{name sprite-fields}` for `[icon name]`: `{"coin" {"sprite" "items" "region" "coin"}}`, or a sprite name. A name not in it draws the sprite `name` (`assets/name.png`) |
+| `"icon-size"` | icon size in pixels (default the font's em) |
+| `"tags"` | more [custom tags](#custom-tags) for this call |
+| `"bold-font"` `"italic-font"` `"bold-italic-font"` | real fonts for `[b]` and `[i]` |
+| `"id"` | an id for the group, for [`pick`](pick.md) |
 
 A typewriter that finishes the line on a key press, then moves on. The layout
 is made once per line and kept in the state (`examples/games/dialogue` does the same,
