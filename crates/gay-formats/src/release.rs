@@ -73,6 +73,8 @@ pub fn file(statement: &str, key: &str, sig: &[u8]) -> Value {
 
 /// Check what a statement says: its id names its owner, its numbers are
 /// numbers, and each release has a version and either a hash or `yanked`.
+/// The optional keys have their types too, so that a hub can read another
+/// person's statement without looking.
 pub fn statement(s: &Signed) -> Result<Statement, String> {
     let crate::load::Json(value) = crate::load::load::<crate::load::Json>(s.statement.as_bytes()).map_err(|e| format!("the release statement: {e}"))?;
     let t = |k: &str| value.get(k).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("the release statement's {k} is missing"));
@@ -92,6 +94,14 @@ pub fn statement(s: &Signed) -> Result<Statement, String> {
         let yanked = r.get("yanked").and_then(Value::as_bool).unwrap_or(false);
         if !yanked && !hash.is_some_and(|h| h.starts_with("sha256-")) {
             return Err(format!("release {version} needs its package's hash (sha256-...) or yanked: true"));
+        }
+        let texts = |v: Option<&Value>| v.is_none_or(|v| v.as_array().is_some_and(|a| a.iter().all(Value::is_string)));
+        let wants = r.get("wants");
+        if !texts(r.get("urls")) || !wants.is_none_or(Value::is_object) || !["http", "relay", "shared"].iter().all(|k| texts(wants.and_then(|w| w.get(k)))) {
+            return Err(format!("release {version}: urls and wants' http, relay and shared should be lists of texts"));
+        }
+        if !r.get("migrates-from").is_none_or(Value::is_string) {
+            return Err(format!("release {version}: migrates-from should be a version in quotes"));
         }
     }
     Ok(Statement { id, did, seq: n("seq")?, expires: n("expires")?, value })
@@ -146,6 +156,11 @@ mod tests {
         assert!(statement(&read(&signed(&other, &key)).unwrap()).unwrap_err().contains("not by its owner"));
         let no_hash = json!({"id": "example.org/farm", "did": "did:web:example.org", "seq": 1, "expires": 2, "releases": [{"version": "1.0.0"}]});
         assert!(statement(&read(&signed(&no_hash, &key)).unwrap()).unwrap_err().contains("hash"));
+        for (k, v) in [("urls", json!("a.gay")), ("wants", json!([])), ("wants", json!({"http": 5})), ("wants", json!({"shared": [1]})), ("migrates-from", json!(1.0))] {
+            let mut bad = json!({"id": "example.org/farm", "did": "did:web:example.org", "seq": 1, "expires": 2, "releases": [{"version": "1.0.0", "hash": "sha256-a"}]});
+            bad["releases"][0][k] = v;
+            assert!(statement(&read(&signed(&bad, &key)).unwrap()).unwrap_err().contains("should be"), "{bad}");
+        }
         assert!(read(&json!({"format": "gay-release/9"})).unwrap_err().contains("format"));
     }
 

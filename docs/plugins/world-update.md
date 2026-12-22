@@ -49,7 +49,8 @@ defn config()::
    release statement, tried in turn (a shelf entry's `release` first, the author's
    `https://<domain>/.well-known/gay/<name>.json` last).
 2. `wu-open(s id)` gives the effects that open it, playing. Open it this way each time the player
-   enters it, so that a version that waits for the next entry opens then.
+   enters it, so that a version that waits for the next entry opens then. When the player leaves,
+   close `wu-shown(s id)`: a swap that was under way then waits for the next entry too.
 3. `wu-update(s in)` every update looks at the statement when it is time (every `"every"` seconds
    of play, and at once at first), follows downloads and swaps, and gives the state with its
    effects. Draw and talk to `wu-shown(s id)`: after a swap the world plays under another hosted
@@ -59,7 +60,9 @@ defn config()::
    source gave a statement that checks out), `rolled-back`.
 
 Keep `wu-kept(s)` in the hub's saves and pass it to `wu-new(opts kept)`: the versions that play,
-what each world was given, pins, and when each version was first seen.
+what each world was given, pins, and when each version was first seen. Track only the worlds it
+doesn't have (`wu-world(s id)` is nil): tracking one again with the version it first had would open
+that version, which the engine refuses once a newer one was kept.
 
 ## Asking the player
 
@@ -98,7 +101,8 @@ the running version or older; `gay bundle --sign --migrates-from V`), the swap h
 4. When it answers `{"updated" true}`, it shows (`switched`); a tick later it is confirmed
    (`host-confirm`) and the old one closes (`updated`).
 
-A load error, a timeout (`"timeout"` seconds) or `{"updated" false}` closes the new version and
+When the player leaves in the middle, or the old version breaks, the new one waits for the next
+entry (`ready`). A load error, a timeout (`"timeout"` seconds) or `{"updated" false}` closes the new version and
 plays the old one on (`failed`). Without `migrates-from` the download waits (`ready`) and the next
 `wu-open` tries the new version first, keeping it once it ran an update.
 
@@ -136,6 +140,7 @@ the update come back (what was saved since is lost, so say so) and the world sta
 | `wu-track(s id w)` | Starts keeping world `id` (or changes what is known of it); returns `s`. |
 | `wu-open(s id)` | The state and the effects that open world `id`, playing (`fx`). |
 | `wu-update(s in)` | Every update: polls, downloads, swaps; returns the state and its effects (`fx`). |
+| `wu-world(s id)` | World `id`'s record (`"version"`, `"hash"`, `"allow"`, `"pinned"`, ...), or nil when it isn't tracked. |
 | `wu-shown(s id)` | The hosted id that shows world `id` now. |
 | `wu-events(s)` | What happened this update, a list of `{"world" "event" ...}`. |
 | `wu-asks(s)` | What waits for the player. |

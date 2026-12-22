@@ -80,7 +80,7 @@ defn wu-event(s e): update-in(s ["wu" "events"] \(conj(vec(_ || []) e)))
 # flight.
 defn wu-kept(s):
   ws =: get(wu-state(s) "worlds" {})
-  =>: into({} map(fn([[id w]] vector(id apply(dissoc w ["step" "until" "next" "ask" "trial" "src" "old" "next-allow" "next-keys"]))) ws))
+  =>: into({} map(fn([[id w]] vector(id apply(dissoc w ["step" "until" "poll" "next" "ask" "trial" "ran" "src" "old" "next-allow" "next-keys"]))) ws))
 
 # Start keeping world id up to date (or change what is known of it). w has
 # "game" (its id), "did" (its signer), "hash" and "version" (what plays),
@@ -99,14 +99,14 @@ defn wu-shown(s id): get(wu-world(s id) "shown" id)
 
 # The effects that open world id as the player enters it, playing: the new
 # version when one is ready (tried first, and kept once it ran), else the
-# one it has.
+# one it has. A swap the player left in the middle of starts again here.
 defn wu-open(s id):
   w =: wu-world(s id)
   ready =: get(w "next")
-  if (ready && (get(w "step") == "ready")):
+  if (ready && not(contains?(set([nil "poll" "fetch"]) get(w "step")))):
     then:
       nid =: str(id "@" get(ready "version"))
-      w2 =: merge(w {"step" "enter" "trial" nid "until" (get(wu-state(s) "t") + wu-opt(s "timeout"))})
+      w2 =: merge(w {"step" "enter" "trial" nid "ran" nil "old" nil "shown" id "until" (get(wu-state(s) "t") + wu-opt(s "timeout"))})
       =>: fx(wu-put(s id w2) host-open-pack(nid get(ready "hash") get(w2 "next-allow" get(w "allow")) {"trial" true}) host-play(nid))
     else:
       =>: fx(wu-put(s id assoc(w "shown" id)) host-open-pack(id get(w "hash") get(w "allow")) host-play(id))
@@ -176,7 +176,8 @@ defn wu-read(s id w a):
   fresh =: filter(\(not(get(_ "yanked")) && get(_ "hash") && (get(_ "hash") != get(w "hash")) && not(contains?(failed get(_ "hash"))) && wu-older?(get(w "version") get(_ "version"))) rs)
   best =: wu-newest(fresh)
   yanked? =: boolean(get(cur "yanked"))
-  w =: merge(w {"step" nil "src" 0 "base" src})
+  # What was asked is asked again below, if it still stands.
+  w =: merge(w {"step" nil "src" 0 "base" src "ask" nil})
   s =: if((yanked? && (get(w "warned") != get(w "hash"))) wu-event(s {"world" id "event" "yanked" "version" get(w "version")}) s)
   w =: if(yanked? assoc(w "warned" get(w "hash")) w)
   cond:
@@ -224,11 +225,14 @@ defn wu-answer(s id choice):
   cond:
     not(ask): s
     (choice == "now"): wu-fetch(s id wu-grant(w r) r)
-    (choice == "pin"): wu-put(s id assoc(w "pinned" get(w "hash")))
+    (choice == "pin"): wu-pin(wu-put(s id w) id)
     else: wu-put(s id w)
 
-# Keep world id at the version that plays (hash), or let it update again.
-defn wu-pin(s id): wu-put(s id assoc(wu-world(s id) "pinned" get(wu-world(s id) "hash")))
+# Keep world id at the version that plays (hash), or let it update again. A
+# version being fetched or waiting for the next entry is dropped.
+defn wu-pin(s id):
+  w =: assoc(wu-world(s id) "pinned" get(wu-world(s id) "hash") "ask" nil)
+  =>: wu-put(s id if(contains?(set(["fetch" "ready"]) get(w "step")) merge(w {"step" nil "next" nil}) w))
 defn wu-unpin(s id): wu-put(s id assoc(wu-world(s id) "pinned" nil))
 
 # ---- every update
@@ -256,6 +260,15 @@ defn wu-took(s id w):
                  "allow" get(w "next-allow" get(w "allow")) "keys" get(w "next-keys" get(w "keys")) "old" nil "next-allow" nil "next-keys" nil})
   =>: wu-event(wu-put(s id w2) {"world" id "event" "updated" "version" get(r "version") "from" get(prev "version")})
 
+# Is hosted game id open and running (not closed by the hub, nor broken)?
+defn wu-alive?(in id): boolean(host-status(in id) && not(host-error(in id)))
+
+# The player left (or the old version broke) before the new one took over:
+# the new one is tried at the next entry. `ids` are what the swap left open.
+defn wu-wait(s id w ids):
+  s2 =: wu-event(wu-put(s id merge(w {"step" "ready" "trial" nil "old" nil})) {"world" id "event" "ready" "version" get(get(w "next") "version")})
+  =>: apply(fx s2 map(host-close ids))
+
 defn wu-late?(s w): (get(w "until") && (get(wu-state(s) "t") > get(w "until")))
 
 # One world's step this update.
@@ -279,12 +292,13 @@ defn wu-step(s in id):
         not(a): s
         not(get(a "ok")): wu-event(wu-put(s id merge(w {"step" nil "next" nil})) {"world" id "event" "failed" "why" get(a "error")})
         (get-in(a ["signature" "did"]) != get(w "did")): wu-event(wu-put(s id merge(w {"step" nil "next" nil})) {"world" id "event" "failed" "why" "the download isn't signed by the world's signer"})
-        not(host-status(in old) && r && get(r "migrates-from") && not(wu-older?(get(w "version") get(r "migrates-from")))):
+        not(wu-alive?(in old) && r && get(r "migrates-from") && not(wu-older?(get(w "version") get(r "migrates-from")))):
           wu-event(wu-put(s id assoc(w "step" "ready")) {"world" id "event" "ready" "version" get(r "version")})
         else:
           n =: str(id "@" get(r "version"))
           =>: fx(wu-put(s id merge(w {"step" "load" "trial" n "until" (t + wu-opt(s "timeout"))}))
                  host-open-pack(n get(r "hash") get(w "next-allow" get(w "allow")) {"trial" true}))
+    (contains?(set(["load" "state" "handover"]) st) && not(wu-alive?(in old))): wu-wait(s id w [nid])
     (st == "load"):
       cond:
         host-error(in nid): wu-fail(s id w host-error(in nid))
@@ -308,22 +322,30 @@ defn wu-step(s in id):
     (st == "switch"): fx(wu-put(s id assoc(w "step" "confirm")) host-confirm(nid))
     (st == "confirm"):
       c =: get(host-status(in nid) "confirm")
+      was =: merge(w {"shown" get(w "old") "step" "load"})
       cond:
-        not(c): s
         get(c "ok"): fx(wu-took(s id w) host-close(get(w "old")))
-        else: wu-fail(s id merge(w {"shown" get(w "old") "step" "load"}) str("keeping it failed - " get(c "error")))
+        c: wu-fail(s id was str("keeping it failed - " get(c "error")))
+        host-error(in nid): wu-fail(s id was host-error(in nid))
+        not(host-status(in nid)): wu-wait(s id w [get(w "old")])
+        else: s
     (st == "enter"):
       cond:
         host-error(in nid): wu-fail(s id w host-error(in nid))
         (host-tick(in nid) >= 1): fx(wu-put(s id merge(w {"step" "entered" "shown" nid})) host-confirm(nid))
+        (get(w "ran") && not(host-status(in nid))): wu-wait(s id w [])
         wu-late?(s w): wu-fail(s id w "the new version took too long to start")
-        else: s
+        # Its first input may come before it is open.
+        else: wu-put(s id assoc(w "ran" boolean(host-status(in nid))))
     (st == "entered"):
       c =: get(host-status(in nid) "confirm")
+      was =: assoc(w "step" "enter")
       cond:
-        not(c): s
         get(c "ok"): wu-event(wu-took(s id w) {"world" id "event" "opened" "shown" nid})
-        else: wu-fail(s id assoc(w "step" "enter") str("keeping it failed - " get(c "error")))
+        c: wu-fail(s id was str("keeping it failed - " get(c "error")))
+        host-error(in nid): wu-fail(s id was host-error(in nid))
+        not(host-status(in nid)): wu-wait(s id w [])
+        else: s
     (nil?(st) && (t >= get(w "poll" 0))):
       wu-ask-poll(s id assoc(w "poll" (t + wu-opt(s "every"))))
     else: s
@@ -353,9 +375,11 @@ defn wu-roll-back(s id):
   if prev:
     then:
       shown =: get(w "shown" id)
-      w2 =: merge(w {"hash" get(prev "hash") "version" get(prev "version") "pinned" get(prev "hash") "previous" nil "shown" id "step" nil})
-      =>: fx(wu-event(wu-put(s id w2) {"world" id "event" "rolled-back" "version" get(prev "version")})
-             host-close(shown) host-open-pack(id get(prev "hash") get(w "allow") {"rollback" true}) host-play(id))
+      w2 =: merge(w {"hash" get(prev "hash") "version" get(prev "version") "pinned" get(prev "hash") "previous" nil "shown" id "step" nil "next" nil "ask" nil "trial" nil "old" nil})
+      s2 =: wu-event(wu-put(s id w2) {"world" id "event" "rolled-back" "version" get(prev "version")})
+      # A swap under way is dropped with it.
+      open =: distinct(remove(nil? [get(w "trial") get(w "old") shown]))
+      =>: apply(fx s2 concat(map(host-close open) [host-open-pack(id get(prev "hash") get(w "allow") {"rollback" true}) host-play(id)]))
     else: s
 
 # ---- the world's side
