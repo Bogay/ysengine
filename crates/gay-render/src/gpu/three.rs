@@ -571,12 +571,13 @@ impl Gpu {
 
     /// Draw what casts the sun's shadow into its map: the opaque, lit meshes (not
     /// billboards, ribbons, glows, see-through or vertex-moving ones) that reach the
-    /// map's view, all of them, not only those the camera sees.
+    /// map's view, all of them, not only those the camera sees (but only the
+    /// `lod` band the camera is in).
     pub(super) fn draw_shadow(&self, enc: &mut wgpu::CommandEncoder, three: &Three, map: &wgpu::TextureView, lvp: &crate::mesh::Mat4, scene: &draw::Scene3d, warps: &dyn Fn(&draw::Draw3d) -> bool) {
         // (mesh, part), and where it is drawn.
         type Caster = ((u32, Option<[u32; 2]>), Instance);
         let mut casters: Vec<Caster> = Vec::new();
-        for d in &scene.draws {
+        for d in scene.draws.iter().filter(|d| d.in_band(scene.camera.pos)) {
             let self_lit = d.shader.as_ref().is_some_and(|s| self.sun_shaders.contains(&s.0));
             if d.billboard.is_some() || d.ribbon.is_some() || d.blend != draw::Blend::Alpha || (d.unlit && !self_lit) || warps(d) || self.see_through(d) {
                 continue;

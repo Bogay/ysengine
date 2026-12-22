@@ -168,6 +168,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   something drawn reads it: not when nothing names it, nor when only meshes or billboards
   out of the camera's view wear it, nor when only such an unread image draws it. A portal
   game no longer has to work out which views are worth drawing (docs/drawing.md).
+- **Level of detail.** `lod: [[40, tree-low], [120, tree-card], [300, null]]` on a `mesh` or
+  `meshes` command draws simpler meshes as the camera moves away, and nothing past the last
+  distance with `null`. The engine picks each item's band every frame from its distance to the
+  camera, and the sun's shadow follows the same band (docs/3d.md, "Simpler meshes far away").
 - **`scripts/mock-leaderboard.py` is gone.** The browser's http test (`web/http.e2e.mjs`) runs the
   real leaderboard app, `examples/server/server-leaderboard` on gay-server, on the same port, and
   the docs point `examples/games/leaderboard` at it.

@@ -648,9 +648,35 @@ pub struct Draw3d {
     /// meshes even when the mesh's atlas has other materials' blending
     /// texels.
     pub solid: bool,
+    /// One band of a `lod` list: drawn only while the camera is that far
+    /// from its item (None: at any distance).
+    pub lod: Option<Lod>,
+}
+
+/// A `lod` band: the item's point (where its command puts it) and the
+/// squared distances from the camera, near (in) to far (out), it is drawn at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lod {
+    pub at: [f32; 3],
+    pub near: f32,
+    pub far: f32,
+}
+
+impl Lod {
+    /// Is the camera at `cam` inside this band?
+    pub fn shows(&self, cam: [f32; 3]) -> bool {
+        let v = crate::mesh::sub(self.at, cam);
+        let d = crate::mesh::dot(v, v);
+        d >= self.near && d < self.far
+    }
 }
 
 impl Draw3d {
+    /// Is it drawn with the camera at `cam`: no `lod`, or in its band.
+    pub fn in_band(&self, cam: [f32; 3]) -> bool {
+        self.lod.is_none_or(|l| l.shows(cam))
+    }
+
     /// Is this a plain opaque mesh, drawn in the first part of `Scene3d::plan`
     /// (before anything see-through, a billboard, a ribbon, a glow or a
     /// shader's)? `see_through`: its mesh or image blends (`DrawInfo::see_through`).
@@ -875,7 +901,8 @@ impl Scene3d {
     ///
     /// Draws whose bounding box (`info`) is wholly outside the camera's view
     /// volume, behind it or past `far` included, or wholly behind the camera's
-    /// `clip` plane, are left out: they could not show. Picking (`take_ids`)
+    /// `clip` plane, are left out: they could not show. So are `lod` bands
+    /// the camera is not in. Picking (`take_ids`)
     /// leaves out only those behind `cut-y` or the `clip` plane.
     pub fn plan(&self, logical: (u32, u32), info: impl Fn(&Draw3d) -> DrawInfo) -> Vec<(usize, crate::mesh::Mat4)> {
         use crate::mesh;
@@ -902,6 +929,9 @@ impl Scene3d {
         let mut boards: Vec<(f32, usize, mesh::Mat4)> = Vec::new();
         let mut glow = Vec::new();
         for (i, d) in self.draws.iter().enumerate() {
+            if !d.in_band(cam.pos) {
+                continue;
+            }
             let model = match d.billboard {
                 Some(b) => mesh::billboard_matrix(cam, b.pos, b.size, b.pivot, b.lock_y),
                 None => d.model,
