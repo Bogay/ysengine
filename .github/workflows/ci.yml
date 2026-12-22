@@ -15,11 +15,10 @@ on:
   pull_request:
     # labeled: adding the `examples` label runs the check again, with the examples.
     types: [opened, synchronize, reopened, labeled]
-  # The merge queue: each queued pull request is checked again on top of main and the
-  # entries ahead of it before it merges (`check` is the required status check).
-  merge_group:
   push:
-    branches: [main]
+    # mq/pr-N is a queued pull request on top of main: GAYtekeeper, the merge queue
+    # (examples/server/gaytekeeper), merges it when `check` is green there.
+    branches: [main, "mq/**"]
   schedule:
     - cron: "0 18 * * *"   # 02:00 in Taipei
   workflow_dispatch:

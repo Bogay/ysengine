@@ -1,0 +1,321 @@
+!ys-0
+
+# GAYtekeeper: a merge queue for one GitHub repository, for accounts GitHub
+# gives none to (README.md has the setup). A pull request with the queue's
+# label waits its turn; the first in line is merged with the newest base
+# branch on a branch of its own, CI runs there, and only when that is green
+# is the pull request merged. So the base branch only ever gets what was
+# tested.
+#
+# The webhook only writes who is in the queue. Everything that talks to
+# GitHub happens in scheduled(), once a minute, one run at a time, one step
+# per run: each looks at what is so on GitHub now, so a run that was cut
+# short is picked up by the next.
+
+routes =::
+- [GET,  /,        page]
+- [GET,  /health,  health]
+- [POST, /webhook, webhook]
+
+# How long a run may hold the queue: longer than app.yaml's deadline-ms, and
+# less than a minute, so a run that died doesn't cost the next one.
+LOCK-MS =: 50000
+
+# Times in a row GitHub may fail us before a pull request is dropped.
+MAX-TRIES =: 10
+
+# Times GitHub may refuse a merge that was tested.
+MERGE-TRIES =: 3
+
+# Pull requests one run may finish with before the next minute's run goes on.
+MAX-STEPS =: 4
+
+defn setting(env name default):
+  v =: get(env name)
+  =>: if(empty?(str(v)) default str(v))
+
+defn base-branch(env): setting(env 'BASE_BRANCH' 'main')
+defn queue-label(env): setting(env 'QUEUE_LABEL' 'merge-queue')
+defn test-branch(row): str('mq/pr-' get(row 'pr'))
+# Where the merge is made. CI doesn't run here, only on the finished commit.
+defn scratch-branch(row): str('mq-scratch/pr-' get(row 'pr'))
+
+defn number-of(row): str('#' get(row 'pr'))
+
+defn health(req): text('ok')
+
+# ---- the webhook: who is in the queue
+
+defn webhook(req):
+  secret =: setting(req.env 'WEBHOOK_SECRET' '')
+  repo =: clojure::string/lower-case(setting(req.env 'GITHUB_REPO' ''))
+  asks:
+    when (empty?(secret) || empty?(repo)): text(500 'WEBHOOK_SECRET and GITHUB_REPO are not set')
+    mac =: ask(hmac-sha256(secret str(req.text)))
+    good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-hub-signature-256'))))
+    when-not good: text(401 'bad signature')
+    when (get(req.headers 'x-github-event') != 'pull_request'): text('nothing to do')
+    from =: clojure::string/lower-case(str(get-in(req.body ['repository' 'full_name'])))
+    when (from != repo): text(403 'another repository')
+    =>: pull-request-event(req.env req.body req.now)
+
+defn pull-request-event(env event now):
+  pull =: get(event 'pull_request')
+  action =: get(event 'action')
+  ours =: get-in(event ['label' 'name']) == queue-label(env)
+  cond:
+    (action == 'labeled') && ours: enqueue(pull now)
+    ((action == 'unlabeled') && ours) || (action == 'closed'): leave(pull)
+    else: text('nothing to do')
+
+# Labelling again counts for the commit it is labelled at now, and keeps its place.
+defn enqueue(pull now):
+  asks:
+    r =: ask(sql("INSERT INTO queue (pr, head, added) VALUES (?, ?, ?) ON CONFLICT (pr) DO UPDATE SET head = excluded.head, state = 'waiting', tries = 0, note = NULL" get(pull 'number') get-in(pull ['head' 'sha']) now))
+    if r.ok: text('queued') text(500 'the queue failed')
+
+# The one being tested has a branch to clean up: the next run sees it left.
+defn leave(pull):
+  asks:
+    r =: ask(sql("DELETE FROM queue WHERE pr = ? AND state = 'waiting'" get(pull 'number')))
+    if r.ok: text('left') text(500 'the queue failed')
+
+# ---- each minute: one run of the queue
+
+defn scheduled(event):
+  now =: event.now
+  asks:
+    lock =: ask(sql('UPDATE lock SET until = ? WHERE id = 1 AND until <= ?' (now + LOCK-MS) now))
+    =>: if((get(lock 'changes' 0) > 0) run-locked(event.env now) nil)
+
+defn run-locked(env now):
+  asks:
+    r =: ask(sql('SELECT COUNT(*) AS n FROM queue'))
+    n =: get(first(r.rows) 'n' 0)
+    said =: if((n > 0) signed-in(env now) 'the queue is empty')
+    _ =: say(str(said))
+    _ =: ask(sql('UPDATE lock SET until = 0 WHERE id = 1'))
+    =>: nil
+
+defn signed-in(env now):
+  asks:
+    auth =: github-token(env now)
+    token =: get(auth 'token')
+    ctx =: hash-map('env' env 'now' now 'token' token)
+    =>: if(token steps(ctx MAX-STEPS) str('no access to GitHub, ' get(auth 'error')))
+
+# Go on to the next pull request while the first one is done with.
+defn steps(ctx left):
+  asks:
+    r =: ask(sql('SELECT * FROM queue ORDER BY id LIMIT 1'))
+    row =: first(get(r 'rows'))
+    said =: if(row step(ctx row) 'the queue is empty')
+    more =: some?(row) && get(said 'done') && (left > 1)
+    =>: if(more steps(ctx (left - 1)) get(said 'said' said))
+
+# What a step came to: done with this pull request, or not yet.
+defn finished(said): hash-map('done' true 'said' said)
+defn not-yet(said): hash-map('done' false 'said' said)
+
+defn step(ctx row):
+  asks:
+    r =: ask(github(ctx 'get' str('/pulls/' get(row 'pr'))))
+    pull =: r.body
+    why =: when(r.ok unfit(ctx row pull))
+    cond:
+      not(r.ok): github-failed(ctx row 'reading the pull request' r)
+      get(pull 'merged'): finish(ctx row 'merged' nil)
+      get(pull 'state') != 'open': finish(ctx row 'left' 'closed')
+      not(labelled?(ctx pull)): finish(ctx row 'left' 'the label was taken off')
+      why: drop-pull(ctx row why)
+      get(row 'state') == 'testing': watch(ctx row)
+      else: start-test(ctx row)
+
+defn labelled?(ctx pull):
+  boolean(some(\(get(_ 'name') == queue-label(ctx.env)) get(pull 'labels')))
+
+# Why an open pull request can't be merged, or nil.
+defn unfit(ctx row pull):
+  base =: base-branch(ctx.env)
+  cond:
+    get-in(pull ['head' 'sha']) != get(row 'head'): 'new commits were pushed after it was queued'
+    get(pull 'draft'): 'it is a draft'
+    get-in(pull ['base' 'ref']) != base: str('it is not for ' base)
+    else: nil
+
+# ---- testing the first in line
+
+defn base-sha(ctx): github(ctx 'get' str('/git/ref/heads/' base-branch(ctx.env)))
+
+# Make the commit the merge would make, and give it a branch for CI. The
+# merge itself is made on a scratch branch; the commit CI gets has the same
+# files and one parent, as the squash will.
+defn start-test(ctx row):
+  scratch =: scratch-branch(row)
+  asks:
+    r =: ask(base-sha(ctx))
+    base =: get-in(r ['body' 'object' 'sha'])
+    made =: if(r.ok new-branch(ctx scratch base) r)
+    merge =: if(made.ok merge-into(ctx scratch get(row 'head')) made)
+    _ =: ask(delete-branch(ctx scratch))
+    cond:
+      merge.status == 409: drop-pull(ctx row str('it conflicts with ' base-branch(ctx.env)))
+      merge.status == 204: drop-pull(ctx row str('everything in it is in ' base-branch(ctx.env) ' already'))
+      not(merge.ok): github-failed(ctx row 'merging it for a test' merge)
+      else: start-ci(ctx row base get-in(merge.body ['commit' 'tree' 'sha']))
+
+defn merge-into(ctx branch head):
+  ask: github(ctx 'post' '/merges' hash-map('base' branch 'head' head))
+
+defn start-ci(ctx row base tree):
+  message =: str('Merge queue test of ' number-of(row))
+  asks:
+    r =: ask(github(ctx 'post' '/git/commits' hash-map('message' message 'tree' tree 'parents' vector(base))))
+    sha =: get(r.body 'sha')
+    made =: if(r.ok new-branch(ctx test-branch(row) sha) r)
+    =>: if(made.ok testing(ctx row base sha) github-failed(ctx row 'making the test branch' made))
+
+defn testing(ctx row base sha):
+  asks:
+    _ =: ask(sql("UPDATE queue SET state = 'testing', base = ?, test_sha = ?, started = ?, tries = 0, note = NULL WHERE pr = ? AND head = ?" base sha ctx.now get(row 'pr') get(row 'head')))
+    =>: not-yet(str(number-of(row) ' is being tested'))
+
+# A new branch at sha, in place of one an earlier run left behind.
+defn new-branch(ctx branch sha):
+  asks:
+    _ =: ask(delete-branch(ctx branch))
+    =>: ask(github(ctx 'post' '/git/refs' hash-map('ref' str('refs/heads/' branch) 'sha' sha)))
+
+defn delete-branch(ctx branch): github(ctx 'delete' str('/git/refs/heads/' branch))
+
+# ---- waiting for CI, then the merge
+
+defn watch(ctx row):
+  names =: clojure::string/split(setting(ctx.env 'REQUIRED_CHECKS' 'check') /\s*,\s*/)
+  asks:
+    r =: ask(base-sha(ctx))
+    base =: get-in(r ['body' 'object' 'sha'])
+    checks =: if((r.ok && (base == get(row 'base'))) map-asks(names \(check-of(ctx row _))) [])
+    lost =: first(filter(\(not(get(_ 'ok'))) checks))
+    red =: first(filter(\(get(_ 'result') == 'red') checks))
+    minutes =: (ctx.now - get(row 'started')) / 60000
+    limit =: parse-long(setting(ctx.env 'TEST_MINUTES' '90')) || 90
+    cond:
+      not(r.ok): github-failed(ctx row 'reading the base branch' r)
+      base != get(row 'base'): start-test(ctx row)
+      lost: github-failed(ctx row 'reading the checks' get(lost 'answer'))
+      red: drop-pull(ctx row str('the check `' get(red 'name') '` failed, see ' get(red 'url')))
+      every?(\(get(_ 'result') == 'green') checks): merge-pull(ctx row)
+      minutes > limit: drop-pull(ctx row str('its checks took more than ' limit ' minutes'))
+      else: not-yet(str(number-of(row) ' waits for its checks'))
+
+# One required check on the test commit: green, red or waiting.
+defn check-of(ctx row name):
+  asks:
+    r =: ask(github(ctx 'get' str('/commits/' get(row 'test_sha') '/check-runs?check_name=' url-encode(name))))
+    runs =: get(r.body 'check_runs')
+    bad =: first(filter(red-run? runs))
+    result =: if(bad 'red' if((some?(seq(runs)) && every?(green-run? runs)) 'green' 'waiting'))
+    =>: hash-map('ok' r.ok 'answer' r 'name' name 'result' result 'url' get(bad 'html_url'))
+
+# As GitHub counts a required check.
+defn green-run?(run):
+  boolean(some(\(_ == get(run 'conclusion')) ['success' 'neutral' 'skipped']))
+
+defn red-run?(run): (get(run 'status') == 'completed') && not(green-run?(run))
+
+defn merge-pull(ctx row):
+  path =: str('/pulls/' get(row 'pr') '/merge')
+  asks:
+    r =: ask(github(ctx 'put' path hash-map('sha' get(row 'head') 'merge_method' 'squash')))
+    # A 405 may only mean that GitHub is still working out if it can be merged.
+    refused =: (r.status == 409) || ((r.status == 405) && (get(row 'tries') >= (MERGE-TRIES - 1)))
+    cond:
+      r.ok: finish(ctx row 'merged' nil)
+      refused: drop-pull(ctx row str('GitHub refused the merge, "' get(r.body 'message') '"'))
+      else: github-failed(ctx row 'merging it' r)
+
+# ---- leaving the queue
+
+# Out of the queue, with its result kept and its test branch deleted.
+defn finish(ctx row result why):
+  pr =: get(row 'pr')
+  head =: get(row 'head')
+  asks:
+    _ =: ask(sql-batch(vector(vector('INSERT INTO done (pr, head, result, reason, at) VALUES (?, ?, ?, ?, ?)' pr head result why ctx.now) vector('DELETE FROM queue WHERE pr = ? AND head = ?' pr head))))
+    _ =: if((get(row 'state') == 'testing') ask(delete-branch(ctx test-branch(row))) nil)
+    =>: finished(str(number-of(row) ' ' result))
+
+# Out of the queue without a merge: say why on the pull request, and take the
+# label off, so putting it back queues it again.
+defn drop-pull(ctx row why):
+  issue =: str('/issues/' get(row 'pr'))
+  words =: str('GAYtekeeper took this out of the merge queue, as ' why '. Add the `' queue-label(ctx.env) '` label again to retry.')
+  asks:
+    done =: finish(ctx row 'dropped' why)
+    _ =: ask(github(ctx 'post' str(issue '/comments') hash-map('body' words)))
+    _ =: ask(github(ctx 'delete' str(issue '/labels/' url-encode(queue-label(ctx.env)))))
+    =>: done
+
+# GitHub didn't do as asked: try again next minute, a few times.
+defn github-failed(ctx row doing r):
+  told =: get(r.body 'message' get(r 'error' r.text))
+  note =: str(doing ' failed (' r.status ', ' told ')')
+  asks:
+    _ =: ask(sql('UPDATE queue SET tries = tries + 1, note = ? WHERE pr = ? AND head = ?' note get(row 'pr') get(row 'head')))
+    =>: if((get(row 'tries') >= (MAX-TRIES - 1)) drop-pull(ctx row note) not-yet(note))
+
+# ---- GitHub
+
+defn github:
+  (ctx method path): github(ctx method path nil)
+  (ctx method path body):
+    fetch: str(api(ctx.env) '/repos/' setting(ctx.env 'GITHUB_REPO' '') path)
+      github-opts(method ctx.token body)
+
+defn api(env): setting(env 'GITHUB_API' 'https://api.github.com')
+
+defn github-opts(method token body):
+  headers =: hash-map('authorization' str('Bearer ' token) 'x-github-api-version' '2022-11-28')
+  =>: hash-map('method' method 'body' body 'headers' headers)
+
+# {"token" t} or {"error" why}: GH_TOKEN as it is, or a token of the app's
+# installation. That one is good for an hour, so it is kept for 50 minutes.
+defn github-token(env now):
+  asks:
+    fixed =: setting(env 'GH_TOKEN' nil)
+    kept =: ask(kv-get('github-token'))
+    =>: if((fixed || kept.value) hash-map('token' (fixed || kept.value)) app-token(env now))
+
+defn app-token(env now):
+  id =: setting(env 'GITHUB_APP_ID' nil)
+  secs =: quot(now 1000)
+  # A minute back, as GitHub advises, for clocks that differ.
+  claims =: hash-map('iss' id 'iat' (secs - 60) 'exp' (secs + 540))
+  url =: str(api(env) '/app/installations/' setting(env 'GITHUB_INSTALLATION_ID' '') '/access_tokens')
+  asks:
+    signed =: ask(sign-jwt(setting(env 'GITHUB_APP_KEY' '') claims))
+    r =: if((id && signed.ok) trade(url signed.token) signed)
+    token =: get(r.body 'token')
+    _ =: if(token ask(kv-put('github-token' token 3000)) nil)
+    why =: if(id get(r.body 'message' r.error) 'set GH_TOKEN or GITHUB_APP_ID')
+    =>: hash-map('token' token 'error' why)
+
+defn trade(url token):
+  ask: fetch(url github-opts('post' token hash-map()))
+
+# ---- the page
+
+defn page(req):
+  asks:
+    q =: ask(sql('SELECT * FROM queue ORDER BY id'))
+    d =: ask(sql('SELECT * FROM done ORDER BY id DESC LIMIT 20'))
+    =>: html(html-string(page-tree(req.env get(q 'rows') get(d 'rows'))))
+
+STYLE =: 'body{font:16px/1.5 system-ui;max-width:44rem;margin:2rem auto;padding:0 1rem}li{margin:.4rem 0}small{opacity:.7}:root{color-scheme:light dark}'
+
+defn page-tree(env queue done):
+  link =: \(hash-map(str('a(href="https://github.com/' setting(env 'GITHUB_REPO' '') '/pull/' get(_ 'pr') '")') number-of(_)))
+  waiting =: \(hash-map('li' vector(link(_) str(' ' get(_ 'state')) hash-map('small' str(' ' get(_ 'note'))))))
+  gone =: \(hash-map('li' vector(link(_) str(' ' get(_ 'result')) hash-map('small' str(' ' get(_ 'reason'))))))
+  =>: vector(hash-map('title' 'GAYtekeeper') hash-map('style' STYLE) hash-map('h1' 'GAYtekeeper') hash-map('h2' 'In the queue') if(empty?(queue) hash-map('p' 'Nothing is waiting.') hash-map('ol' mapv(waiting queue))) hash-map('h2' 'Done') hash-map('ul' mapv(gone done)))
