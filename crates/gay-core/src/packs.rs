@@ -215,6 +215,10 @@ impl crate::gpu::Assets for GameAssets {
         let path = asset_path(&self.0, file)?;
         std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
     }
+
+    fn background(&self) -> Option<Box<dyn crate::gpu::Assets + Send>> {
+        Some(Box::new(GameAssets(self.0.clone())))
+    }
 }
 
 #[cfg(test)]

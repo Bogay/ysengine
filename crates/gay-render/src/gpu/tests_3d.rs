@@ -360,13 +360,10 @@ fn mesh_texture_repeat_and_offset() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A glTF file's base colour texture draws on its mesh with no `texture` named:
-/// alone with its own uvs, or in an atlas beside an untextured part, which keeps
-/// its base colour. `texture: false` leaves the colours only.
-#[test]
-fn gltf_textures_draw_on_their_mesh() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-gltf-tex-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+/// `one.gltf`, a quad over x -2..0 whose image is red on the left and green on
+/// the right, and `two.gltf`, the same with an untextured blue one over x 0..2.
+fn write_quads(dir: &std::path::Path) {
+    std::fs::create_dir_all(dir).unwrap();
     let mut img = image::RgbaImage::new(2, 1);
     img.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
     img.put_pixel(1, 0, image::Rgba([0, 255, 0, 255]));
@@ -413,6 +410,15 @@ fn gltf_textures_draw_on_their_mesh() {
     };
     std::fs::write(dir.join("one.gltf"), gltf(vec![prim(0, 0)]).to_string()).unwrap();
     std::fs::write(dir.join("two.gltf"), gltf(vec![prim(0, 0), prim(1, 1)]).to_string()).unwrap();
+}
+
+/// A glTF file's base colour texture draws on its mesh with no `texture` named:
+/// alone with its own uvs, or in an atlas beside an untextured part, which keeps
+/// its base colour. `texture: false` leaves the colours only.
+#[test]
+fn gltf_textures_draw_on_their_mesh() {
+    let dir = std::env::temp_dir().join(format!("gay-engine-gltf-tex-{}", std::process::id()));
+    write_quads(&dir);
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
@@ -437,6 +443,70 @@ fn gltf_textures_draw_on_their_mesh() {
     assert!(near(*two.get_pixel(37, 16), [0, 0, 255]), "the untextured part keeps its colour: {:?}", two.get_pixel(37, 16));
     let bare = shoot(&mut gpu, "two", serde_json::json!({"texture": false}));
     assert!(near(*bare.get_pixel(24, 16), [255, 255, 255]), "texture false: {:?}", bare.get_pixel(24, 16));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A `preload` pick loads files before a view draws them: all at once
+/// headless, on a thread in a live window. `mesh-free` then takes the
+/// buffers and the file's own image back, and the name can load again.
+#[test]
+fn preload_and_free_mesh_files() {
+    let dir = std::env::temp_dir().join(format!("gay-engine-preload-{}", std::process::id()));
+    write_quads(&dir);
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    let ask = [serde_json::json!({"pick": "preload", "tag": "t", "meshes": ["one", "two", "nope"], "images": ["rg", "gone"]})];
+    let none: [serde_json::Value; 0] = [];
+    let preload = |gpu: &mut Gpu| gpu.pick(&none, (64, 32), &ask)["t"].clone();
+    let loaded = |gpu: &Gpu, name: &str| match gpu.mesh_names.get(name) {
+        Some(Ok(id)) => gpu.meshes[*id as usize].buffers.is_some(),
+        _ => false,
+    };
+    let check = |a: &serde_json::Value| {
+        assert_eq!((&a["ready"], &a["done"], &a["total"]), (&serde_json::json!(true), &serde_json::json!(5), &serde_json::json!(5)), "{a}");
+        assert_eq!(a["failed"].as_object().unwrap().len(), 2, "{a}");
+        assert!(a["failed"]["nope"].as_str().unwrap().contains("no mesh") && a["failed"]["gone"].as_str().unwrap().contains("gone.png"), "{a}");
+    };
+    // Headless: one ask loads everything, the mesh's image and its smooth copy too.
+    check(&preload(&mut gpu));
+    assert!(loaded(&gpu, "one") && loaded(&gpu, "two"));
+    let image = gpu.by_name["one#texture"].unwrap();
+    assert!(matches!(gpu.textures[image as usize].smooth, Some(Some(_))), "drawn smoothly without more work");
+    // Freed: the buffers, the image and its CPU copy are gone; drawing it loads it again.
+    let (meshes, textures) = (gpu.meshes.len(), gpu.textures.len());
+    gpu.mesh_effect(&serde_json::json!({"mesh-free": "one"}));
+    assert!(!loaded(&gpu, "one") && !gpu.by_name.contains_key("one#texture") && !gpu.net_images.contains_key("one#texture"));
+    assert_eq!(gpu.textures[image as usize].w, 1.0, "a stand-in in the image's slot");
+    for _ in 0..3 {
+        check(&preload(&mut gpu));
+        gpu.mesh_effect(&serde_json::json!({"mesh-free": "one"}));
+    }
+    let view = serde_json::json!([{"camera3d": [0, 0, 5], "target": [0, 0, 0]}, {"mesh": "one", "unlit": true, "filter": "nearest"}]);
+    let img = gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+    assert!(img.get_pixel(24, 16).0[0] > 200, "{:?}", img.get_pixel(24, 16));
+    assert_eq!((gpu.meshes.len(), gpu.textures.len()), (meshes, textures), "the slots are used again");
+    // A live window: the first ask answers before the files are read.
+    gpu.clear_assets();
+    gpu.load_in_background();
+    let first = preload(&mut gpu);
+    assert_eq!((&first["ready"], &first["total"]), (&serde_json::json!(false), &serde_json::json!(5)), "{first}");
+    // Freed while it is read: what the thread brings is dropped, and the next ask reads it again.
+    gpu.free_mesh("two");
+    let start = std::time::Instant::now();
+    let last = loop {
+        let a = preload(&mut gpu);
+        if a["ready"] == true {
+            break a;
+        }
+        assert!(start.elapsed().as_secs() < 30, "never ready: {a}");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    };
+    check(&last);
+    assert!(loaded(&gpu, "one") && loaded(&gpu, "two"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -28,6 +28,7 @@ defn view(s):
 | --- | --- |
 | `pick-at(x y [tag])` | The effect `{"pick" [x y] "tag" tag}`. The tag defaults to `"pick"`. Several picks with different tags can go out in one update; they are answered together, and a later pick with the same tag wins. |
 | `pick-mouse(in [tag])` | The pick at the mouse. |
+| `pick-preload(meshes images=[] tag="preload")` | Not a point but a request: load these meshes and images before the view draws them. `picked(in tag)` then gives `{"ready" "done" "total" "failed"}`. See [Loading ahead and freeing](../3d.md#loading-ahead-and-freeing). |
 | `picked(in [tag])` | The answer: the ids under the point, topmost first, each once. `[]` means nothing with an id was there; `nil` means this input answers no pick with that tag (none was asked for in the last update). |
 | `picked-top(in [tag])` | The topmost id, or nil. |
 

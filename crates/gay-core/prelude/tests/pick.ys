@@ -13,5 +13,7 @@ pick-test-in =:: {"picks": {"pick": ["a", "b"], "hover": []}, "mouse": {"x": 3, 
   expect("picked no picks" picked({}) nil)
   expect("picked-top" picked-top(pick-test-in) "a")
   expect("picked-top empty" picked-top(pick-test-in "hover") nil)
+  expect("pick-preload" pick-preload(["tree"]) {"pick" "preload" "meshes" ["tree"] "images" [] "tag" "preload"})
+  expect("pick-preload images and tag" pick-preload([] ["bark"] "ruin") {"pick" "preload" "meshes" [] "images" ["bark"] "tag" "ruin"})
   expect("fx with a pick" fx({"a" 1} pick-at(1 2))
     {"__state" {"a" 1} "__fx" [{"pick" [1 2] "tag" "pick"}]}))

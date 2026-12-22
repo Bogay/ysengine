@@ -223,7 +223,7 @@ pub(crate) fn answer_picks(game: &Game, gpu: Option<&mut gay_render::gpu::Gpu>, 
             lib.set(&hosts.particles(&game.particles));
             gay_render::draw::pick_view_with(&mut gay_render::draw::ParticlesOnly(lib), game.view.nodes(), 1.0, logical, &game.picks, hosts.views())
         }
-        None if game.picks.iter().any(gay_render::draw::is_mesh_ask) => {
+        None if game.picks.iter().any(|e| gay_render::draw::is_mesh_ask(e) || gay_render::draw::is_preload_ask(e)) => {
             gay_render::draw::pick_view_with(&mut gay_render::draw::MeshFiles::of_dir_with_mounts(&game.dir, hosts.mesh_mounts()), game.view.nodes(), 1.0, logical, &game.picks, hosts.views())
         }
         None => gay_render::draw::pick_view_with(&mut gay_render::draw::NoTextures, game.view.nodes(), 1.0, logical, &game.picks, hosts.views()),

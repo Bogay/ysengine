@@ -463,31 +463,36 @@ impl Gpu {
                 _ => None,
             },
         };
-        let smooth = img.map(|img| {
-            let levels = mip_chain(img.width(), img.height(), img.into_raw());
-            let mut data = Vec::with_capacity(levels.iter().map(|l| l.2.len()).sum());
-            for l in &levels {
-                data.extend_from_slice(&l.2);
-            }
-            let texture = self.device.create_texture_with_data(
-                &self.queue,
-                &wgpu::TextureDescriptor {
-                    label: Some("smooth sprite"),
-                    size: wgpu::Extent3d { width: levels[0].0, height: levels[0].1, depth_or_array_layers: 1 },
-                    mip_level_count: levels.len() as u32,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                },
-                wgpu::util::TextureDataOrder::LayerMajor,
-                &data,
-            );
-            let view = texture.create_view(&Default::default());
-            (self.bind_texture_with(&view, &self.linear_sampler), view)
-        });
-        self.textures[id as usize].smooth = Some(smooth);
+        match img {
+            Some(img) => self.set_smooth(id, &mip_chain(img.width(), img.height(), img.into_raw())),
+            None => self.textures[id as usize].smooth = Some(None),
+        }
+    }
+
+    /// Upload the smooth copy of texture `id` from its `mip_chain`.
+    pub(super) fn set_smooth(&mut self, id: u32, levels: &preload::Mips) {
+        let mut data = Vec::with_capacity(levels.iter().map(|l| l.2.len()).sum());
+        for l in levels {
+            data.extend_from_slice(&l.2);
+        }
+        let texture = self.device.create_texture_with_data(
+            &self.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("smooth sprite"),
+                size: wgpu::Extent3d { width: levels[0].0, height: levels[0].1, depth_or_array_layers: 1 },
+                mip_level_count: levels.len() as u32,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &data,
+        );
+        let view = texture.create_view(&Default::default());
+        let smooth = (self.bind_texture_with(&view, &self.linear_sampler), view);
+        self.textures[id as usize].smooth = Some(Some(smooth));
     }
 
     /// The bind group a 3D draw samples its texture with: the sprite's own,
