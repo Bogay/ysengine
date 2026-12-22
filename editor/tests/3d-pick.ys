@@ -1,0 +1,94 @@
+!ys-0
+# What a click and a drop meet in the 3D view (src/52-3d-pick.ys): the
+# engine's pick answer, each mesh's bounds and triangles, and the orbit
+# kept whichever tool is on.
+
+doc =::
+  entities:
+  - {id: a, pos: [0, 0.5, 0], look: {mesh: cube}}
+  - {id: b, pos: [3, 0.5, -2], look: {mesh: cube}}
+  - {id: hill, pos: [-3, 0, 2], look: {mesh: models/hill.glb}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+defn open(d): assoc(test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" d}}}) "tool" "3d")
+
+s2 =: open(doc)
+r =: ed-layout(s2.screen.0 s2.screen.1).view
+pr =: ed-3d-proj(s2 r)
+at =: \(ed-3d-screen(pr _))
+mouse =: \(hash-map("x" _1.0 "y" _1.1))
+
+# The view asks the engine about each mesh file once.
+asks =: test-effects(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+mesh-asks =: filter(\(get(_ "geometry")) asks)
+again =: test-effects(test-step(s2 {}) {})
+
+# A press on b's box; the engine answers that a is drawn there (a's mesh
+# in front, say): the answer wins while nothing has moved.
+pb =: at([3 0.5 -2])
+press =: test-step(s2 {"mouse" merge(mouse(pb) {"pressed" true "down" true})})
+answered =: test-step(press {"mouse" merge(mouse(pb) {"down" true}) "picks" {"sel" ["a"]}})
+# The answer names nothing of the scene: the boxes' guess stands.
+stray =: test-step(press {"mouse" merge(mouse(pb) {"down" true}) "picks" {"sel" ["gizmo-x"]}})
+# A press on empty ground; the engine finds b there.
+pe =: at([-6 0 -6])
+none =: merge(s2 {"sel" nil "sels" []})
+empty =: test-step(none {"mouse" merge(mouse(pe) {"pressed" true "down" true})})
+found =: test-step(empty {"mouse" merge(mouse(pe) {"down" true}) "picks" {"sel" ["b"]}})
+shift-found =: test-step(test-step(none {"mouse" merge(mouse(pe) {"pressed" true "down" true}) "keys" ["shift"]}) {"mouse" merge(mouse(pe) {"down" true}) "keys" ["shift"] "picks" {"sel" ["b"]}})
+
+# The hill's mesh: 4 wide, 1 high, a slope (y = x / 4 + 0.5 over x -2..2).
+hill-bounds =:: [[-2, 0, -2], [2, 1, 2]]
+hill-tris =:: [[[-2, 0, -2], [2, 1, -2], [2, 1, 2]], [[-2, 0, -2], [2, 1, 2], [-2, 0, 2]]]
+geo =::
+  positions: [-2, 0, -2, 2, 1, -2, 2, 1, 2, -2, 0, 2]
+  indices: [0, 1, 2, 0, 2, 3]
+known =: test-step(s2 {"picks" {"mesh-info/models/hill.glb" {"bounds" hill-bounds "geometry" geo} "mesh-info/cube" {"bounds" [[-0.5 -0.5 -0.5] [0.5 0.5 0.5]]}}})
+ray-at =: \(ed-3d-ray(known r at(_)))
+hit-hill =: \(ed-3d-ray-hit(known ray-at(_) true))
+# A cube dropped on the slope's high side and low side, and on the ground.
+cube =:: {id: crate, look: {mesh: cube}, pos: [0, 0, 0]}
+drop-at =: \(ed-assets-drop-pos(known r at(_) cube))
+high =: drop-at([-2 0.75 2])
+low =: drop-at([-4 0.25 2])
+# Along the slope's box at y 0.8 where the slope is lower: in the box,
+# over the triangles.
+flat-ray =: ray3([-4.8 0.8 -10] [0 0 1])
+
+# The orbit is the view's, whichever tool is on: turned with the 3D tool,
+# kept on Assets, and a right drag there turns it.
+yaw =: \(get(ed-3d-orbit(_) "yaw"))
+m0 =: at([0 0 0])
+turned =: test-step(test-step(s2 {"mouse" mouse(m0) "pressed" ["mouse-right"] "keys" ["mouse-right"]}) {"mouse" mouse(vector((m0.0 + 60) m0.1)) "keys" ["mouse-right"]})
+assets =: test-step(assoc(turned "tool" "assets") {})
+a-press =: test-step(assets {"mouse" mouse(m0) "pressed" ["mouse-right"] "keys" ["mouse-right"]})
+a-turned =: test-step(a-press {"mouse" mouse(vector((m0.0 + 60) m0.1)) "keys" ["mouse-right"]})
+cam =: \(get(first(filter(\(get(_ "viewport")) test-view(_))) "camera3d"))
+
+=>: check(
+  expect("each mesh file is asked about once, with its triangles" set(map(\(get(_ "tag")) mesh-asks)) hash-set("mesh-info/cube" "mesh-info/models/hill.glb"))
+  expect("and not again" some(\(get(_ "geometry")) again) nil)
+  expect("a press on b's box selects b at once" press.sel "b")
+  expect("and asks the engine's pick" get(press.drag "pick") true)
+  expect("the engine's answer wins" answered.sel "a")
+  expect("and the drag goes on with a" get(answered.drag "id") "a")
+  expect("once answered it is not asked again" get(answered.drag "pick") nil)
+  expect("an answer outside the scene leaves the guess" stray.sel "b")
+  expect("a press on empty ground selects nothing yet" empty.sel nil)
+  expect("the engine finding b there selects it" found.sel "b")
+  expect("shift adds it to the selection" ed-sels(shift-found) ["b"])
+  expect("the answer keeps the mesh's bounds" get-in(known ["mesh-bounds" "models/hill.glb"]) hill-bounds)
+  expect("and its triangles, in a chunk" second(first(get-in(known ["mesh-tris" "models/hill.glb"]))) hill-tris)
+  expect("one chunk for two triangles" count(get-in(known ["mesh-tris" "models/hill.glb"])) 1)
+  expect("a ray over the slope meets the hill" second(hit-hill([-2 0.75 2])) "hill")
+  expect("one through its box above the slope misses it" ed-3d-ray-hit(known flat-ray true) nil)
+  expect("though its bounds alone are met" second(ed-3d-ray-hit(known flat-ray false)) "hill")
+  expect("a drop rests on the slope where the mouse is (high side)" (abs(high.1 - 1.25) < 0.05) true)
+  expect("and lower down the slope" (abs(low.1 - 0.75) < 0.05) true)
+  expect("off the hill it rests on the ground" drop-at([6 0 6]).1 0.5)
+  expect("a right drag turns the orbit" (yaw(turned) != yaw(s2)) true)
+  expect("Assets keeps the orbit" ed-3d-orbit(assets) ed-3d-orbit(turned))
+  expect("and its view shows it" cam(assets) ed-3d-cam(turned))
+  expect("a right drag on Assets turns it too" (yaw(a-turned) != yaw(assets)) true)
+  expect("without changing the Assets tool's own state" get-in(a-turned ["tools" "assets" "orbit"]) nil))

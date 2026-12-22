@@ -1647,12 +1647,11 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "bytemuck",
- "ed25519-dalek",
- "flate2",
  "gay-core",
  "gay-desktop",
  "gay-formats",
  "gay-http",
+ "gay-packages",
  "gay-particles",
  "gay-physics",
  "gay-render",
@@ -1670,8 +1669,6 @@ dependencies = [
  "rustls-native-certs",
  "serde_json",
  "serde_yaml_ng",
- "sha2 0.10.9",
- "tar",
  "tokio",
  "tungstenite 0.30.0",
  "ureq",
@@ -1681,7 +1678,6 @@ dependencies = [
  "wgpu",
  "winit",
  "wtransport",
- "zip",
 ]
 
 [[package]]
@@ -1794,6 +1790,28 @@ version = "0.6.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
+]
+
+[[package]]
+name = "gay-packages"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "flate2",
+ "gay-core",
+ "gay-desktop",
+ "gay-formats",
+ "gay-http",
+ "gay-test-skip",
+ "gay-ys-host",
+ "getrandom 0.3.4",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "ureq",
+ "zip",
 ]
 
 [[package]]

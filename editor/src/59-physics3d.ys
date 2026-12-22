@@ -572,6 +572,8 @@ defn ed-ph3-take-pick(s kv):
   mesh =: subs(key(kv) 10)
   ans =: val(kv)
   s =: if(get(ans "bounds") assoc-in(s ["mesh-bounds" mesh] get(ans "bounds")) s)
+  # Its triangles too, for clicks and drops in the 3D view (52-3d-pick.ys).
+  s =: if(get(ans "geometry") assoc-in(s ["mesh-tris" mesh] ed-3d-geo-tris(get(ans "geometry"))) s)
   auto =: get-in(s ["tools" "physics" "auto"])
   if (auto && (get(auto "mesh") == mesh)):
     then:
@@ -868,4 +870,4 @@ defn ed-physics3d-view-input(s ui r in):
         h: vector(ed-ph-set(s "drag" hash-map("handle" get(h "kind") "id" s.sel "from" m)) [])
         an: vector(ed-tool-set(s merge(st {"tab" 1 "joint" an.0 "drag" hash-map("joint" an.0 "anchor" an.1 "from" m)})) [])
         else: ed-3d-press(s r m false)
-    else: vector(ed-tool-set(s assoc(st "hover" ed-3d-hit(s r m))) [])
+    else: vector(ed-tool-set(s assoc(st "hover" ed-3d-hit(s r m false))) [])

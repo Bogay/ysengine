@@ -173,17 +173,15 @@ tilemap`, `smoothing`, `drag`, `zoom`, `snap`, `shake`, ...). The
   defaulting from the entities (an `[x y z]` pos means 3D) when the file
   says nothing. The editor's physics preview runs the game itself in a
   second hosted copy, so it uses the game's own world.
-- **Looks.** `pos` is the entity's centre and `rot`/`scale` turn and size the
-  look around it. A look is one map (or a list of them) with one of:
-  `rect: [w h]` (centred), `circle: r`, `poly: [[x y] ...]`,
-  `polyline: [[x y] ...]` (either also as a flat `[x0 y0 x1 y1 ...]`) and `line: [x1 y1 x2 y2]` (relative to `pos`; widths
-  are not scaled), `light: radius` (a 2D light, see "Lights"), `sprite: name` (`pos` is where
-  its pivot lands, the top left without one; scaled through `w`/`h`, or a
-  `group` without them), `text: "..."` (`size` times the scale), or
-  `mesh: name` (3D: `pos`, `rot` and `scale` go to the mesh as they are). The
-  other fields (`color`, `region`, `fill`, `filter`, ...) pass through to the command,
-  and `z` orders looks (default 0; equal ones keep file order). A body is
-  drawn where physics has it (`phys-body`), so `phys-sync` keeps the picture
+- **Looks.** `pos` is the entity's centre and `rot`/`scale` turn and size the look around it. A look
+  is one map (or a list of them) with one of: `rect: [w h]` (centred), `circle: r`, `poly: [[x y]
+  ...]`, `polyline: [[x y] ...]` (either also as a flat `[x0 y0 x1 y1 ...]`) and `line: [x1 y1 x2
+  y2]` (relative to `pos`; widths are not scaled), `light: radius` (a 2D light, see "Lights"),
+  `sprite: name` (`pos` is where its pivot lands, the top left without one; scaled through `w`/`h`,
+  or a `group` without them), `text: "..."` (`size` times the scale), or `mesh: name` (3D: `pos`,
+  `rot` and `scale` go to the mesh as they are). The other fields (`color`, `region`, `fill`,
+  `filter`, ...) pass through to the command, and `z` orders looks (default 0; equal ones keep file
+  order). A body is drawn where physics has it (`phys-body`), so `phys-sync` keeps the picture
   moving.
 - **Animated looks.** A look with `anim: <clip>` plays a clip from
   `animations/<clip>.yaml` (see [sprite](sprite.md), "Clip files"): it draws

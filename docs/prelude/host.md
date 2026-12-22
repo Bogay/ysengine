@@ -286,18 +286,18 @@ background colour.
 | `"input"` | false | While it plays, it gets your keys and text, and the mouse in its own canvas coordinates (the buttons and the wheel only while the mouse is inside the rect). You still get your own input too. |
 | `"id"` | | An id for your own picks of the viewport. |
 
-`"full-bright" true` draws every `color` tint white (its alpha kept), shades each face grey by which
+`"full-bright" true` draws every `color` tint white (its alpha kept; a `blend: add` draw keeps its
+colour, so a dark glow stays dark), shades each face grey by which
 way it turns (up lightest, then x, z, down) and lighter higher up (from y 0 to about y 1.7), in
 place of the game's `light3d`, and leaves out point lights and fog, so a dark level shows and a
 box's top stands out from the floor. The game itself never sees `cut-y` or `full-bright`; without
 them the pixels are the same as before.
 
-The viewport draws as a `group` with `clip: rect`, so nothing of the game
-shows outside the rect, and a 3D game gets a 3D pass of its own: it projects
-into the game's canvas as fitted (and moved by `camera`), as in a window, and
-the rect cuts it (see `clip` in [the game API](../game-api.md#viewstate)). A hosted game's `post` passes are left out (they
-would cover your whole frame), its shaders see your game's time, and a hosted
-game can't host games itself.
+The viewport draws as a `group` with `clip: rect`, so nothing of the game shows outside the rect,
+and a 3D game gets a 3D pass of its own: it projects into the game's canvas as fitted (and moved by
+`camera`), as in a window, and the rect cuts it (see `clip` in [the game
+API](../game-api.md#viewstate)). A hosted game's `post` passes are left out (they would cover your
+whole frame), its shaders see your game's time, and a hosted game can't host games itself.
 
 ## Picking and gizmos
 

@@ -30,15 +30,15 @@ A picture (a "doc") is a map kept in the state: `"size"` `[w h]`, a
 palette indexes, row by row), the `"frame"` shown, the `"ink"`, the `"tool"`
 and its undo steps. The default palette is `PIXEL-PALETTE`.
 
-- `pixel-new(w h [opts])`: a clear picture, each side 1 to 64; `opts` may give a
-  `"palette"` and `"fps"` (the preview's speed, 8).
-- `pixel-data(doc)`: the picture as a file keeps it: `{"size" "fps" "palette"
-  "frames"}`, each frame a list of rows with one hex digit per pixel.
-  `pixel-from-data(data)` reads one back (odd digits are clear).
-- `pixel-undo(doc)`, `pixel-redo(doc)`, `pixel-can-undo?`, `pixel-can-redo?`.
-- `pixel-fill(doc k)` fills the cells joined to cell `k`, `pixel-add-frame`,
-  `pixel-remove-frame`, `pixel-go-frame(doc k)`, `pixel-cells(doc)` (the
-  current frame), `pixel-w`, `pixel-h`.
+| Function | What it does |
+| --- | --- |
+| `pixel-new(w h [opts])` | A clear picture, each side 1 to 64; `opts` may give a `"palette"` and `"fps"` (the preview's speed, 8). |
+| `pixel-data(doc)` | The picture as a file keeps it: `{"size" "fps" "palette" "frames"}`, each frame a list of rows with one hex digit per pixel. |
+| `pixel-from-data(data)` | A picture read back from that (odd digits are clear). |
+| `pixel-undo(doc)`, `pixel-redo(doc)`, `pixel-can-undo?(doc)`, `pixel-can-redo?(doc)` | Undo and redo, and whether there is a step to undo or redo. |
+| `pixel-fill(doc k)` | The picture with the cells joined to cell `k` filled. |
+| `pixel-add-frame(doc)`, `pixel-remove-frame(doc)`, `pixel-go-frame(doc k)` | Add a frame, remove one, and go to frame `k`. |
+| `pixel-cells(doc)`, `pixel-w(doc)`, `pixel-h(doc)` | The current frame's cells, and the picture's width and height. |
 
 ## The widget
 
@@ -59,15 +59,13 @@ While the widget is drawn, its frames are canvas images
 alone and `pixel-sheet(id)` the frames side by side, so a sprite can show them
 before anything is saved.
 
-- `pixel-save(fx-id path id)`: the fs effect that writes the sheet as a PNG
-  (`fs-write-canvas`).
-- `pixel-files(fx-id dir name id doc)`: every file of a picture as fs effects
-  with ids `<fx-id>-png`, `-yaml` and `-atlas`: `<dir>/<name>.png`,
-  `<dir>/<name>.pixel.yaml` (`pixel-data`, to open again) and, with more than
-  one frame, `<dir>/<name>.atlas.json` naming the frames `<name>-1`,
-  `<name>-2` ... for a sprite's `region` ([sprite sheets](../drawing.md#sprite-sheets)).
-- `pixel-atlas(doc name)`, `pixel-pictures(names)` (the pictures among file
-  names, by name), `pixel-clean-name(name)` (letters, digits, `-` and `_`).
+| Function | What it does |
+| --- | --- |
+| `pixel-save(fx-id path id)` | The fs effect that writes the sheet as a PNG (`fs-write-canvas`). |
+| `pixel-files(fx-id dir name id doc)` | Every file of a picture as fs effects with ids `<fx-id>-png`, `-yaml` and `-atlas`: `<dir>/<name>.png`, `<dir>/<name>.pixel.yaml` (`pixel-data`, to open again) and, with more than one frame, `<dir>/<name>.atlas.json` naming the frames `<name>-1`, `<name>-2` ... for a sprite's `region` ([sprite sheets](../drawing.md#sprite-sheets)). |
+| `pixel-atlas(doc name)` | That atlas, `{"regions" {"<name>-1" [x y w h] ...}}`: the frames in the PNG. |
+| `pixel-pictures(names)` | The pictures among file names, by name. |
+| `pixel-clean-name(name)` | The name with only letters, digits, `-` and `_`. |
 
 A game's own `assets/` files are drawn again as soon as it writes them, and
 so are a hosted game's when its host writes them (the sketch's `play/assets/`).

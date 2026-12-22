@@ -125,7 +125,7 @@ input_kinds! {
     PackageArchive = "package-archive",
     /// A package registry's answers to `gay pkg` (`index/<name>.json`,
     /// search, publish) and a game's `plugins.yaml` naming its registry
-    /// (crates/gay-formats/src/package.rs `reg_index_from`, crates/gay/src/packages/registry.rs).
+    /// (crates/gay-formats/src/package.rs `reg_index_from`, crates/gay-packages/src/registry.rs).
     Registry = "registry",
 
     // ---- What the player and the world hand a running game

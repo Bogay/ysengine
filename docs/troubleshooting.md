@@ -214,9 +214,9 @@ out/s.json` writes it to a file.
 
 **A game made on 0.2's libys behaves differently**
 
-0.3.0 removed libys (`--runtime libys` stops with a message). ysc keeps maps in insertion order at every size, so code that relied on libys's order for
-big maps (say, drawing many scene entities) can draw in another order. Sort explicitly
-where the order matters. The other differences are in
+0.3.0 removed libys (`--runtime libys` stops with a message). ysc keeps maps in insertion order at
+every size, so code that relied on libys's order for big maps (say, drawing many scene entities) can
+draw in another order. Sort explicitly where the order matters. The other differences are in
 [crates/gay-ys/README.md](../crates/gay-ys/README.md).
 
 **`shot` exited with an error but still wrote a picture**

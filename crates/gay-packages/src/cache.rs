@@ -1,4 +1,4 @@
-//! The engine's cache folder: downloaded browser packages (src/packages/web_pkgs.rs)
+//! The engine's cache folder: downloaded browser packages (src/web_pkgs.rs)
 //! and the language server's scratch files (src/tools/lsp.rs).
 
 use std::path::PathBuf;

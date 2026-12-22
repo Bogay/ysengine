@@ -82,14 +82,16 @@ sprite, as a tilemap's sheet and on a turning cube.
   `movie` need nothing more.
 - Put the canvas before the commands that use it. A frame whose view has no `canvas` of that
   name no longer has the image, so a sprite naming it then looks for `assets/<name>.png`.
-- A canvas may use other canvases drawn before it, but not itself. A `post` inside one covers
-  the canvas (see [Post-processing](#post-processing)). Shaders that move with `time` are drawn at the time the canvas last changed.
+- A canvas may use other canvases drawn before it, but not itself. A `post` inside one covers the
+  canvas (see [Post-processing](#post-processing)). Shaders that move with `time` are drawn at the
+  time the canvas last changed.
 - Over a clear background, soft edges (smooth text, `filter: linear` sprites) come out a little
   darker where they are partly clear; give it a `background` when that shows.
 - In a hosted game's `viewport`, canvas names are the hosted game's own, as asset names are.
-- A canvas is a picture made from its own `draw` list at a fixed `size`. For a screen-sized
-  view of the scene (a portal, a mirror, a second camera), draw a group
-  [into an image](#draw-a-group-into-an-image) instead: it is the screen's size and uses the 3D camera given before it.
+- A canvas is a picture made from its own `draw` list at a fixed `size`. For a screen-sized view of
+  the scene (a portal, a mirror, a second camera), draw a group [into an
+  image](#draw-a-group-into-an-image) instead: it is the screen's size and uses the 3D camera given
+  before it.
 
 ## Nine-slice and repeating sprites
 
@@ -428,14 +430,27 @@ defn view(s)::
   - The two arguments name the texture coordinate and the vertex colour (the command's `color:`).
   - `xy` is the canvas position in logical pixels.
   - `size` is the canvas size.
-  - `time` is game time in seconds, computed as `tick / tick-rate`. It advances once per update, not per frame, so `shot` and `replay` give identical pixels. In turn-based games (`tick-rate: 0`) it stays 0.
-  - `uv` runs 0..1 across a rect, and across the bounding box of a circle, polygon or outline. Text and sprites keep their texture coordinates.
-- **Parameters.** Any other free name, here `glow-amt` and `speed`, is a float parameter set per draw command in `params:`. A missing or unknown parameter is reported, so a typo in a name shows up.
-  - `name =: param(vec2)` (or `vec3`, `vec4`) declares a vector parameter, given as a list: `params: {sun: [0.5, 0.8, -0.6]}`.
-  - `name =: param(vec3 8)` declares an array of up to 8 values (or `param(float 8)` for numbers), given as a list of lists: `params: {balls: [[0, 0, 1], [1, 0, 0.5]]}`. A shorter list leaves the rest 0, so pass the count as another parameter. Index it with `balls.0`, `balls.$i` or `get(balls i)`; an index outside the array reads the nearest end. `count(balls)` is its declared length.
-  - Parameters share 56 floats. A float or vector takes its own size (a `vec3` takes 4 unless a float fits after it); each array element takes 4, and a float array 4 per 4 numbers. Too many is reported when the shader loads.
+  - `time` is game time in seconds, computed as `tick / tick-rate`. It advances once per update, not
+    per frame, so `shot` and `replay` give identical pixels. In turn-based games (`tick-rate: 0`) it
+    stays 0.
+  - `uv` runs 0..1 across a rect, and across the bounding box of a circle, polygon or outline. Text
+    and sprites keep their texture coordinates.
+- **Parameters.** Any other free name, here `glow-amt` and `speed`, is a float parameter set per
+  draw command in `params:`. A missing or unknown parameter is reported, so a typo in a name shows
+  up.
+  - `name =: param(vec2)` (or `vec3`, `vec4`) declares a vector parameter, given as a list: `params:
+    {sun: [0.5, 0.8, -0.6]}`.
+  - `name =: param(vec3 8)` declares an array of up to 8 values (or `param(float 8)` for numbers),
+    given as a list of lists: `params: {balls: [[0, 0, 1], [1, 0, 0.5]]}`. A shorter list leaves the
+    rest 0, so pass the count as another parameter. Index it with `balls.0`, `balls.$i` or
+    `get(balls i)`; an index outside the array reads the nearest end. `count(balls)` is its declared
+    length.
+  - Parameters share 56 floats. A float or vector takes its own size (a `vec3` takes 4 unless a
+    float fits after it); each array element takes 4, and a float array 4 per 4 numbers. Too many is
+    reported when the shader loads.
 - **Expressions.**
-  - Arithmetic and comparisons: `+ - * /` (also unary), `== != < > <= >=` (chains like `0 < x < 1` work), `&& || not`, `%`, `mod`, `inc`, `dec`.
+  - Arithmetic and comparisons: `+ - * /` (also unary), `== != < > <= >=` (chains like `0 < x < 1`
+    work), `&& || not`, `%`, `mod`, `inc`, `dec`.
   - Vectors: `[a b]` literals (2–4 values) and swizzles like `c.rgb` or `v.0`.
   - Local bindings with `=:` (a name can be rebound).
   - `if(c a b)` and `cond` with an `else`, also inside another call's arguments: `vec2(1 if((i < 3) 1 -1))`.
@@ -446,16 +461,28 @@ defn view(s)::
   - `Math/sin`, `Math/PI` and so on.
   - Any WGSL built-in function: `sin`, `mix`, `smoothstep`, `distance`, ...
   - Helper functions defined with `defshader-fn` (below).
-  - Loops of a fixed count, or of a count the shader reads (up to a cap), written as `reduce` over `range` or `range-max` (below).
+  - Loops of a fixed count, or of a count the shader reads (up to a cap), written as `reduce` over
+    `range` or `range-max` (below).
   - `hash` and `noise` (below).
 - **Limitations.**
-  - `if` and `cond` become WGSL `select`, so both branches are always evaluated and must have the same type (except at the end of a loop body, below).
+  - `if` and `cond` become WGSL `select`, so both branches are always evaluated and must have the
+    same type (except at the end of a loop body, below).
   - Strings (other than an `image` name), maps and recursion are not supported.
-  - WGSL's derivative functions (`fwidth`, `dpdx`, `dpdy`) can't run inside a loop that may stop early: a `range-max` loop, or one with `reduced` in it. The shader is reported as an error; take the derivative before the loop.
+  - WGSL's derivative functions (`fwidth`, `dpdx`, `dpdy`) can't run inside a loop that may stop
+    early: a `range-max` loop, or one with `reduced` in it. The shader is reported as an error; take
+    the derivative before the loop.
   - Inside call arguments, parenthesize infix expressions: `vec4((a * b) 1)`.
-  - A number given to `clamp`, `min`, `max`, `pow`, `step`, `smoothstep` or `mix` (its first two arguments) beside a vector is made that vector's type, so `clamp(c.rgb 0 1)` works. This needs the vector's type, which the compiler knows for inputs, parameters, `[a b]` and `vec3(...)` literals, swizzles, bindings, arithmetic and the built-ins that keep their argument's type; for anything else (a `defshader-fn`'s result, say) write the vector out, `clamp(f(x) vec3(0 0 0) vec3(1 1 1))`, or use `saturate`.
-  - Only WGSL built-ins, the forms above, `Math/` names and `defshader-fn` helpers can be called; a YS function such as `det-sin` is reported when the shader loads, and by `gay lint` (`unknown-shader-fn`).
-- **Errors.** A shader that fails to convert or to validate (with naga) is reported on the console, and its draw commands fall back to the built-in shader.
+  - A number given to `clamp`, `min`, `max`, `pow`, `step`, `smoothstep` or `mix` (its first two
+    arguments) beside a vector is made that vector's type, so `clamp(c.rgb 0 1)` works. This needs
+    the vector's type, which the compiler knows for inputs, parameters, `[a b]` and `vec3(...)`
+    literals, swizzles, bindings, arithmetic and the built-ins that keep their argument's type; for
+    anything else (a `defshader-fn`'s result, say) write the vector out, `clamp(f(x) vec3(0 0 0)
+    vec3(1 1 1))`, or use `saturate`.
+  - Only WGSL built-ins, the forms above, `Math/` names and `defshader-fn` helpers can be called; a
+    YS function such as `det-sin` is reported when the shader loads, and by `gay lint`
+    (`unknown-shader-fn`).
+- **Errors.** A shader that fails to convert or to validate (with naga) is reported on the console,
+  and its draw commands fall back to the built-in shader.
 
 A shader already written in GLSL (Shadertoy style) can be used as it is: see
 [Shaders in GLSL](#shaders-in-glsl-defshader-glsl).
@@ -508,13 +535,14 @@ defn view(s)::
   params: {power: 3}
 ```
 
-`xy`, `size` and `time` mean what they do in 2D: `xy` is where the pixel is on the canvas,
-so `sample(xy / size)` lays a canvas over the screen as it stands, which is how a window
-into another camera's view (a portal, a mirror) is drawn on a mesh. A shader that reads one of the three mesh
-inputs works only on 3D draws (a 2D shape with it is drawn with the built-in shader, and
-says so). It is a fragment shader: the mesh keeps its shape (a [vertex part](#moving-vertices-defshader-vertex) moves it). A batch's items share one
-`params`. Draws with a shader are drawn with the see-through meshes (after the opaque ones,
-in command order), since a shader may make any pixel see-through.
+`xy`, `size` and `time` mean what they do in 2D: `xy` is where the pixel is on the canvas, so
+`sample(xy / size)` lays a canvas over the screen as it stands, which is how a window into another
+camera's view (a portal, a mirror) is drawn on a mesh. A shader that reads one of the three mesh
+inputs works only on 3D draws (a 2D shape with it is drawn with the built-in shader, and says so).
+It is a fragment shader: the mesh keeps its shape (a [vertex
+part](#moving-vertices-defshader-vertex) moves it). A batch's items share one `params`. Draws with a
+shader are drawn with the see-through meshes (after the opaque ones, in command order), since a
+shader may make any pixel see-through.
 
 A mesh shader can read [other images by name](#shaders-that-read-other-images) with
 `image("name" uv)`, as a 2D one does: an asset, a canvas, or a group drawn `into` the name
@@ -627,11 +655,11 @@ each call is inlined, so one helper works on floats and on vectors alike. Define
 the shaders that use it. A helper sees only its arguments and the built-in inputs (`xy`,
 `time`, `size`); an array parameter can be passed to it by name.
 
-`reduce(fn([acc i] ...) start range(n))` is a loop that runs `n` times (at most 1024;
-`range(a b)` works too, both whole numbers; for a count that is not fixed, see `range-max` below). `i` counts up as a float, and the body's
-result is the next `acc`. When the body ends in `if` or `cond`, only the branch taken
-runs, and `reduced(x)` there stops the loop with `x`. That makes raymarching a
-3D signed distance field possible:
+`reduce(fn([acc i] ...) start range(n))` is a loop that runs `n` times (at most 1024; `range(a b)`
+works too, both whole numbers; for a count that is not fixed, see `range-max` below). `i` counts up
+as a float, and the body's result is the next `acc`. When the body ends in `if` or `cond`, only the
+branch taken runs, and `reduced(x)` there stops the loop with `x`. That makes raymarching a 3D
+signed distance field possible:
 
 ```yaml
 defshader-fn smin(a b k):
@@ -784,10 +812,10 @@ Commands after it draw the image by name, as they would a canvas or `assets/<nam
 - Draw it with `sprite` (`filter: linear` samples a smaller one smoothly), `sprites`, a
   tilemap `sheet`, or a mesh or billboard `texture`. Its colours are premultiplied, and a
   sprite of it blends as such, so see-through parts come out as they would drawn in place.
-- Draw the group before what uses the name. A frame that draws no group into that name
-  has no such image, and the name means an asset again. A group whose image nothing drawn
-  reads is not drawn at all: no command names it, or only meshes and billboards the camera
-  doesn't see wear it (a portal behind the player), or only such an unread image draws it. Inside a canvas the name is the
+- Draw the group before what uses the name. A frame that draws no group into that name has no such
+  image, and the name means an asset again. A group whose image nothing drawn reads is not drawn at
+  all: no command names it, or only meshes and billboards the camera doesn't see wear it (a portal
+  behind the player), or only such an unread image draws it. Inside a canvas the name is the
   canvas's own; a hosted game can't draw into an image.
 - The 3D camera given before the group brings its `fog` and `sky` along. For a data pass (world
   normals, ids) put `sky: false` on the group, so the image is clear where no mesh is, and

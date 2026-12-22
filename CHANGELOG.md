@@ -14,6 +14,16 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   files and secrets kept by the page that opened it over a `MessagePort`, and `http`, `open`,
   `notify`, `secrets` and `net` only as that page's `allow` list says, read by the same code as
   `gay run --sandboxed --allow` (docs/frame.md). It is the first part of a browser game launcher.
+- **Editor fixes from the first editor-only example (Bellmarsh).** Adding a prefab whose look is a
+  list (a sprite and a light), or that has no look (a zone), no longer gives it a blue box of its
+  own. The selection box of a sprite uses its region's pivot from the atlas, and a look that plays
+  a frame clip gets a box (from the clip's first frame). Saving a whole number typed as a decimal
+  (`1.0`) no longer makes the next save report a change on disk.
+- **Editor 3D view: clicks and drops meet the real mesh.** The editor asks the engine for each
+  mesh's bounds and triangles, so a click selects the mesh under the mouse and a drop from Assets
+  rests on its surface (a terrain's slope) instead of a one-unit box; the engine's own pick of a
+  click now wins as documented. The orbit camera belongs to the view, so Assets keeps it and a right
+  drag there turns it. Full bright keeps the colour of `blend: add` draws.
 - **Play-mode edits written back to the scene (editor UX phase 7).** While playing, the Inspector's
   pos, rot, scale, tags and props rows are fields: Enter writes a value into the scene and the
   running game. **Keep** and **Keep all** write the values the game has now into the scene, so what

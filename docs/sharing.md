@@ -7,12 +7,12 @@ gay bundle examples/games/pong --web --out pong-web     # static web export
 
 `--out` is a new folder, or a `.zip` holding one folder of the same name.
 
-A bundle takes every file in the game's folder except dotfiles, `saves/` and `user/`. To leave
-more out (`tests/`, source art, demos), list it in `bundle.ignore` in the game folder, one
-pattern per line in `.gitignore` syntax (`#` comments, `!` to take a match back, `/` at the end
-for folders only, `/` at the start or in the middle to anchor it to the game folder, `*`, `?`,
-`**`, `[a-z]`, `\` to escape). It applies to `bundle` and `bundle --web` (the web export leaves out
-ignored `.ys`, data and scene files too, as the desktop one does), there is no default list, and `bundle` prints
+A bundle takes every file in the game's folder except dotfiles, `saves/` and `user/`. To leave more
+out (`tests/`, source art, demos), list it in `bundle.ignore` in the game folder, one pattern per
+line in `.gitignore` syntax (`#` comments, `!` to take a match back, `/` at the end for folders
+only, `/` at the start or in the middle to anchor it to the game folder, `*`, `?`, `**`, `[a-z]`,
+`\` to escape). It applies to `bundle` and `bundle --web` (the web export leaves out ignored `.ys`,
+data and scene files too, as the desktop one does), there is no default list, and `bundle` prints
 how many files each line removed, so a pattern that matches nothing shows up as 0:
 
 ```text
@@ -39,15 +39,14 @@ assets/generated/**
   unsigned app from the internet damaged. Either way it isn't notarized, so macOS asks the
   player to allow it the first time (System Settings, Privacy & Security, Open Anyway);
   signing it with your Developer ID and notarizing it spares them that.
-- **Web**: `index.html` (a player page, `web/play.html`), the browser engine, its wasm
-  module (`web/engine/pkg`: ysc and the wgpu renderer), the prelude and driver this binary was built with, and the game,
-  with `data/*.json` (and `.yaml`) joined into one `data.json`. Any static host works, in current
-  browsers.
-  Run `scripts/build-web.sh` first: it builds the engine's module (`web/engine/pkg`)
-  and the physics (`web/physics/pkg`). Every web export needs the engine's module, which
-  draws it. A game that uses physics (`phys-` calls, or scene entities with a `body`) is
-  not bundled when the physics is missing, rather than exported without it;
-  `--allow-missing` bundles it anyway.
+- **Web**: `index.html` (a player page, `web/play.html`), the browser engine, its wasm module
+  (`web/engine/pkg`: ysc and the wgpu renderer), the prelude and driver this binary was built with,
+  and the game, with `data/*.json` (and `.yaml`) joined into one `data.json`. Any static host works,
+  in current browsers. Run `scripts/build-web.sh` first: it builds the engine's module
+  (`web/engine/pkg`) and the physics (`web/physics/pkg`). Every web export needs the engine's
+  module, which draws it. A game that uses physics (`phys-` calls, or scene entities with a `body`)
+  is not bundled when the physics is missing, rather than exported without it; `--allow-missing`
+  bundles it anyway.
 
 **Another system, Steam Deck and older Linux.** `--engine FILE` ships that binary instead of the one
 bundling: the release download for Windows, macOS or Linux, so one machine bundles for all three.

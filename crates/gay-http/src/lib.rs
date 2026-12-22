@@ -312,17 +312,17 @@ impl PartialEq for Progress {
 /// A game package keeper: given the response's body, the request and its
 /// status, it writes the package to disk (counting into the request's
 /// [`PackAsk::progress`]), checks it, verifies its signature and gives the
-/// game's answer (src/packages/runtime_packs.rs `keep_game`). It runs on the
+/// game's answer (crates/gay-packages/src/runtime_packs.rs `keep_game`). It runs on the
 /// request's own thread. See [`HttpHooks::game_pack`].
 pub type GamePack = fn(&mut dyn std::io::Read, &PackAsk, u16) -> Value;
 
 /// The answer for a game package with the hash it asks for that is kept on
-/// this machine already, without downloading it again (src/packages/runtime_packs.rs
+/// this machine already, without downloading it again (crates/gay-packages/src/runtime_packs.rs
 /// `kept_answer`): None sends the request as usual. See [`HttpHooks::game_kept`].
 pub type GameKept = fn(&PackAsk) -> Option<Value>;
 
 /// A game package read in parts, by byte range, for an update that fetches
-/// only what changed (src/packages/pack_delta.rs). An error is why it can't be
+/// only what changed (crates/gay-packages/src/pack_delta.rs). An error is why it can't be
 /// (the server doesn't do ranges, say): the package is then downloaded whole.
 pub trait RangeRead {
     /// The package's size and its last `n` bytes (fewer when it is shorter).
@@ -359,7 +359,7 @@ impl NetBudget {
 }
 
 /// Keeps a game package that updates a kept one (`"from"`) from its ranges
-/// (src/packages/pack_delta.rs `keep_game_delta`): the game's answer, or None
+/// (crates/gay-packages/src/pack_delta.rs `keep_game_delta`): the game's answer, or None
 /// when it can't, and the package is downloaded whole as usual. See
 /// [`HttpHooks::game_delta`].
 pub type GameDelta = fn(&mut dyn RangeRead, &PackAsk) -> Option<Value>;
@@ -376,7 +376,7 @@ pub type Picked = fn(&str) -> Option<std::path::PathBuf>;
 /// requests that need it fail with an answer that says so.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HttpHooks {
-    /// Checks an `"as" "pack"` response (src/packages/runtime_packs.rs
+    /// Checks an `"as" "pack"` response (crates/gay-packages/src/runtime_packs.rs
     /// `check`): the archive opened, its index, kind and hash checked, and the
     /// answer the game gets.
     pub pack_check: Option<PackCheck>,

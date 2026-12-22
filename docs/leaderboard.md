@@ -61,12 +61,12 @@ npx wrangler login                     # once: opens the browser to sign in
 npx wrangler deploy
 ```
 
-The scores go to the D1 database bound as `DB`: make it once with `npx wrangler d1
-create server-leaderboard` and put its id in `dist/wrangler.toml`, or delete the
-`database_id` line and wrangler 4.45 or later makes it on the first deploy
-([On Cloudflare Workers](server.md#on-cloudflare-workers) has the details). Set the boards as a variable, in `wrangler.toml`'s `[vars]` or with
-`--var 'BOARDS:{"mash": {"max": 500}}'`, and keys with `npx wrangler secret put`.
-`scripts/website-servers.sh` deploys it this way for the project website.
+The scores go to the D1 database bound as `DB`: make it once with `npx wrangler d1 create
+server-leaderboard` and put its id in `dist/wrangler.toml`, or delete the `database_id` line and
+wrangler 4.45 or later makes it on the first deploy ([On Cloudflare
+Workers](server.md#on-cloudflare-workers) has the details). Set the boards as a variable, in
+`wrangler.toml`'s `[vars]` or with `--var 'BOARDS:{"mash": {"max": 500}}'`, and keys with `npx
+wrangler secret put`. `scripts/website-servers.sh` deploys it this way for the project website.
 
 It prints the Worker's address, such as `https://server-leaderboard.<you>.workers.dev`.
 Point the game there without changing it: `gay run examples/games/leaderboard --server

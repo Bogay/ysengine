@@ -29,9 +29,10 @@ their names ([plugins.md](plugins.md#names)); stock YAMLScript takes only plain 
 Until 0.3.0 the engine could also run games on libys, the stock YAMLScript shared library
 (`--runtime libys`, `GAY_ENGINE_RUNTIME=libys`, `?runtime=libys` with ys.wasm in the browser,
 `bundle --libys` and `bundle --web --wasm`). 0.2.0 was the last release with it. Those flags now
-stop with a message that says so (`?runtime=libys` only logs a warning). What ysc does
-differently from libys, and what to change, is in [crates/gay-ys/README.md](../crates/gay-ys/README.md)
-("Semantics, and where they differ from libys"). The tools that compared ysc with libys (`scripts/parity.sh`, `get-libys.sh`) are gone too.
+stop with a message that says so (`?runtime=libys` only logs a warning). What ysc does differently
+from libys, and what to change, is in [crates/gay-ys/README.md](../crates/gay-ys/README.md)
+("Semantics, and where they differ from libys"). The tools that compared ysc with libys
+(`scripts/parity.sh`, `get-libys.sh`) are gone too.
 
 ## YAMLScript tips (things that bit me while writing the samples)
 

@@ -1,9 +1,9 @@
 # Known limits
 
-- **Platforms.** Developed and tested on Linux x86_64 (X11 and Wayland). Each release has
-  prebuilt binaries for Linux x86_64, macOS (Apple silicon) and Windows x86_64, built by the
-  release workflow, but only Linux is played and tested day to day. `bundle` makes a
-  desktop bundle for the platform you run it on. The browser build needs only WebAssembly and WebGL2 or WebGPU, so it
+- **Platforms.** Developed and tested on Linux x86_64 (X11 and Wayland). Each release has prebuilt
+  binaries for Linux x86_64, macOS (Apple silicon) and Windows x86_64, built by the release
+  workflow, but only Linux is played and tested day to day. `bundle` makes a desktop bundle for the
+  platform you run it on. The browser build needs only WebAssembly and WebGL2 or WebGPU, so it
   should work in any current browser; it is tested in Chromium.
 - **How many things move at once.** Each tick runs your `update` and `view` in the YS
   runtime. In a cloud container (no GPU), 1000 moving entities take about 2.5 ms per tick

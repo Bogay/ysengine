@@ -50,13 +50,13 @@ clear message where one is missing instead of running without it:
   requires: [webgpu, physics]
 ```
 
-The names are `webgpu`, `shaders`, `3d`, `physics`, `net`, `http`, `audio`, `gamepad`
-and `clipboard` ([`config()`](game-api.md#config-optional) says what each means in the browser). A name the
-running engine doesn't know stops the game too (*config requires: unknown capability or
-package "x"; a newer GAY Engine may have it*). The same list names built-in plugins
-(`plugins/<name>/`, docs/plugins.md) and native plugins (`spatial`, `tui`, `nav`, `yarn`, `table`), which follow the same rule, so a new capability needs no format change: name
-the engine that added it in `engine` as well. Names are public: one is never removed or
-renamed within a major version.
+The names are `webgpu`, `shaders`, `3d`, `physics`, `net`, `http`, `audio`, `gamepad` and
+`clipboard` ([`config()`](game-api.md#config-optional) says what each means in the browser). A name
+the running engine doesn't know stops the game too (*config requires: unknown capability or package
+"x"; a newer GAY Engine may have it*). The same list names built-in plugins (`plugins/<name>/`,
+docs/plugins.md) and native plugins (`spatial`, `tui`, `nav`, `yarn`, `table`), which follow the
+same rule, so a new capability needs no format change: name the engine that added it in `engine` as
+well. Names are public: one is never removed or renamed within a major version.
 
 ## What is public
 
@@ -66,9 +66,9 @@ in any release.
 - **The game contract:** the four functions `config()`, `init(env)`, `update(state
   input)` and `view(state)`, plus `scene-edited(state edit)`, and the keys of `config`,
   `env` and `input` documented in [the game API](game-api.md).
-- **Effects and draw commands:** the keys documented in [the game API](game-api.md), [drawing.md](drawing.md), [3d.md](3d.md) and in
-  [docs/prelude](prelude/) (`save`, `sound`, `log`, `physics`, `fs`, `net`, `rect`,
-  `sprite`, `text`, `group`, `mesh`, and the rest).
+- **Effects and draw commands:** the keys documented in [the game API](game-api.md),
+  [drawing.md](drawing.md), [3d.md](3d.md) and in [docs/prelude](prelude/) (`save`, `sound`, `log`,
+  `physics`, `fs`, `net`, `rect`, `sprite`, `text`, `group`, `mesh`, and the rest).
 - **The prelude:** every function and value that `gay doc` lists without
   `--private`. Names with `-impl-`, `defn-` functions, the `engine-*` names that the
   driver uses, and anything only `--private` shows are internal.

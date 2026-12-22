@@ -1,6 +1,6 @@
 use super::*;
-use crate::packages::runtime_packs::tests::{TURNS, ask, game_gay, home};
-use crate::packages::runtime_packs::{keep_game, kept};
+use crate::runtime_packs::tests::{TURNS, ask, game_gay, home};
+use crate::runtime_packs::{keep_game, kept};
 
 /// A server of one package: what `RangeRead` asks for, with ways to go wrong.
 struct Fake {

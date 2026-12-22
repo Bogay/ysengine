@@ -6,7 +6,7 @@
 //!   gay replay <game-dir> <FILE>
 //!   gay bundle <game-dir> --out DIR|FILE.zip [--web]
 //!   gay secrets [list] | forget <game-dir|id>   (the secret effect's store; crates/gay-desktop/src/secrets.rs)
-//!   gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...   (packages; src/packages/pkg.rs)
+//!   gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...   (packages; crates/gay-packages/src/pkg.rs)
 //!   gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]
@@ -19,7 +19,7 @@
 //!   gay lsp [--stdio]   (a language server for editors; src/tools/lsp.rs)
 //!   gay server <args..>   (runs the gay-server program; src/tools/server.rs)
 //!   gay licenses [--self | --web] [--yaml]   (src/packages/licenses.rs)
-//!   gay sbom <game-dir>|--engine [--web]     (src/packages/sbom.rs)
+//!   gay sbom <game-dir>|--engine [--web]     (crates/gay-packages/src/sbom.rs)
 //!   gay host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
 //!   gay notify-daemon <app-id> [--login]   (Linux: a game's notifications after it closed; crates/gay-desktop/src/notify_os/later.rs)
 
@@ -28,9 +28,10 @@ mod render;
 mod network;
 pub(crate) use network::{net, wt, rollplay};
 mod packages;
-pub(crate) use packages::{pkg, runtime_packs, registry, web_pkgs, sbom, licenses, bundle};
+pub(crate) use packages::licenses;
+pub(crate) use gay_packages::{pkg, runtime_packs, sbom, bundle, cache};
 mod data;
-pub(crate) use data::{editor_fs, cache};
+pub(crate) use data::editor_fs;
 mod tools;
 pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, script, yarn};
 mod app;
@@ -97,13 +98,13 @@ fn main() -> Result<()> {
         return Ok(());
     }
     if cli_args().nth(1).as_deref() == Some("bundle") {
-        return bundle::run(cli_args().skip(2));
+        return bundle::run(cli_args().skip(2), &licenses::Notices);
     }
     if cli_args().nth(1).as_deref() == Some("secrets") {
         return gay_desktop::secrets::cli(&cli_args().skip(2).collect::<Vec<_>>());
     }
     if cli_args().nth(1).as_deref() == Some("pkg") {
-        return pkg::run(cli_args().skip(2));
+        return pkg::run(cli_args().skip(2), doc::undocumented_in_plugin);
     }
     if cli_args().nth(1).as_deref() == Some("serve") {
         anyhow::bail!("gay serve is gone: the relay is a gay-server app now (gay-server run examples/server/relay; see docs/multiplayer.md, \"Hosting a relay\")");

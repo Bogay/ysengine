@@ -21,7 +21,7 @@
 //! scripts are compiled in; the engine's module and the physics
 //! (scripts/build-web.sh builds both) are read from disk (the current folder or
 //! the folders above the binary); without them, the packages of this engine's
-//! release are downloaded and cached (src/packages/web_pkgs.rs). Every export needs
+//! release are downloaded and cached (src/web_pkgs.rs). Every export needs
 //! the engine's module, which draws it; a game that uses physics is refused
 //! when the physics is not built, unless `--allow-missing` says to bundle it
 //! anyway.
@@ -35,31 +35,31 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const PLAY_HTML: &str = include_str!("../../../../web/play.html");
+const PLAY_HTML: &str = include_str!("../../../web/play.html");
 /// The scripts the player page loads, by their published names.
 const WEB_FILES: &[(&str, &str)] = &[
-    ("play.js", include_str!("../../../../web/play.js")),
-    ("engine.js", include_str!("../../../../web/engine.js")),
-    ("host.js", include_str!("../../../../web/host.js")),
-    ("audio.js", include_str!("../../../../web/audio.js")),
-    ("audio-bus.js", include_str!("../../../../web/audio-bus.js")),
-    ("gpu.js", include_str!("../../../../web/gpu.js")),
-    ("ys.js", include_str!("../../../../web/ys.js")),
-    ("ysc.js", include_str!("../../../../web/ysc.js")),
-    ("wasm.js", include_str!("../../../../web/wasm.js")),
-    ("fallback-font.js", include_str!("../../../../web/fallback-font.js")),
-    ("net.js", include_str!("../../../../web/net.js")),
-    ("fs.js", include_str!("../../../../web/fs.js")),
-    ("picked.js", include_str!("../../../../web/picked.js")),
-    ("http.js", include_str!("../../../../web/http.js")),
-    ("game-packs.js", include_str!("../../../../web/game-packs.js")),
-    ("pack-store.js", include_str!("../../../../web/pack-store.js")),
-    ("secrets.js", include_str!("../../../../web/secrets.js")),
-    ("notify.js", include_str!("../../../../web/notify.js")),
-    ("video.js", include_str!("../../../../web/video.js")),
-    ("desk.js", include_str!("../../../../web/desk.js")),
-    ("vendor/js-yaml.mjs", include_str!("../../../../web/vendor/js-yaml.mjs")),
-    ("vendor/js-yaml.LICENSE", include_str!("../../../../web/vendor/js-yaml.LICENSE")),
+    ("play.js", include_str!("../../../web/play.js")),
+    ("engine.js", include_str!("../../../web/engine.js")),
+    ("host.js", include_str!("../../../web/host.js")),
+    ("audio.js", include_str!("../../../web/audio.js")),
+    ("audio-bus.js", include_str!("../../../web/audio-bus.js")),
+    ("gpu.js", include_str!("../../../web/gpu.js")),
+    ("ys.js", include_str!("../../../web/ys.js")),
+    ("ysc.js", include_str!("../../../web/ysc.js")),
+    ("wasm.js", include_str!("../../../web/wasm.js")),
+    ("fallback-font.js", include_str!("../../../web/fallback-font.js")),
+    ("net.js", include_str!("../../../web/net.js")),
+    ("fs.js", include_str!("../../../web/fs.js")),
+    ("picked.js", include_str!("../../../web/picked.js")),
+    ("http.js", include_str!("../../../web/http.js")),
+    ("game-packs.js", include_str!("../../../web/game-packs.js")),
+    ("pack-store.js", include_str!("../../../web/pack-store.js")),
+    ("secrets.js", include_str!("../../../web/secrets.js")),
+    ("notify.js", include_str!("../../../web/notify.js")),
+    ("video.js", include_str!("../../../web/video.js")),
+    ("desk.js", include_str!("../../../web/desk.js")),
+    ("vendor/js-yaml.mjs", include_str!("../../../web/vendor/js-yaml.mjs")),
+    ("vendor/js-yaml.LICENSE", include_str!("../../../web/vendor/js-yaml.LICENSE")),
 ];
 
 /// The folder a desktop bundle keeps its game (`game/`) and `name` in:
@@ -153,7 +153,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
     Ok(Opts { game, out, web, allow_missing, engine, sign })
 }
 
-pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
+/// `gay bundle`, with `notices` for the bundle's LICENSE.txt and THIRD_PARTY_NOTICES files.
+pub fn run(args: impl Iterator<Item = String>, notices: &dyn crate::Notices) -> Result<()> {
     let o = parse(args)?;
     if !o.game.join("main.ys").is_file() {
         bail!("{} has no main.ys", o.game.display());
@@ -179,9 +180,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         // The web export reads the game's sources, scenes and data itself, so
         // it reads them from a copy with bundle.ignore applied: it leaves out
         // the same files as the desktop bundle, .ys files and data included.
-        Staged::new(&o.game, &o.out, &mut ignore).and_then(|staged| web(&o, &staged.0, &name, &mut sink))
+        Staged::new(&o.game, &o.out, &mut ignore).and_then(|staged| web(&o, &staged.0, &name, &mut sink, notices))
     } else {
-        desktop(&o, &name, engine.as_ref().expect("desktop bundles read their engine"), &mut sink, &mut ignore, &mut notes)
+        desktop(&o, &name, engine.as_ref().expect("desktop bundles read their engine"), &mut sink, &mut ignore, &mut notes, notices)
     };
     let n = sink.count;
     // finish (or drop) closes the zip before a failed one is removed.
@@ -218,7 +219,7 @@ fn game_name(dir: &Path) -> String {
 
 //------------------------------------------------------------------ desktop
 
-fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut Ignore, notes: &mut Vec<String>) -> Result<()> {
+fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut Ignore, notes: &mut Vec<String>, notices: &dyn crate::Notices) -> Result<()> {
     let exe_name = engine.file_name.clone();
     // For macOS, an app bundle (Name.app): the program in Contents/MacOS,
     // game/ and name in Contents/Resources (see bundle_dir), as codesign
@@ -282,10 +283,10 @@ fn desktop(o: &Opts, name: &str, engine: &Engine, sink: &mut Sink, ignore: &mut 
          GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
          from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml); sbom.cdx.json lists the game's plugins and the\n         engine's parts as a CycloneDX SBOM.\n"
     );
-    sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
+    sink.file("LICENSE.txt", notices.license().as_bytes(), false)?;
     // This binary's own, or the list of the system a given engine file is for.
-    let target = (!engine.own).then(|| crate::licenses::target_of(match engine.os { Os::Mac => "macos", Os::Windows => "windows", Os::Linux => "linux" }));
-    let (txt, yaml) = target.map_or_else(|| (crate::licenses::notices(), crate::licenses::notices_yaml()), |t| (crate::licenses::notices_for(t), crate::licenses::notices_yaml_for(t)));
+    let os = (!engine.own).then_some(match engine.os { Os::Mac => "macos", Os::Windows => "windows", Os::Linux => "linux" });
+    let (txt, yaml) = notices.desktop(os);
     sink.file("THIRD_PARTY_NOTICES.txt", txt.as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.yaml", yaml.as_bytes(), false)?;
     sink.file("sbom.cdx.json", crate::sbom::text(&crate::sbom::game_sbom(&o.game, false, Some(&yaml))?).as_bytes(), false)?;
@@ -597,7 +598,7 @@ pub struct GamePackage {
 
 /// Write the game in `game` as a game package at `out` (see [`game_pack`]);
 /// `name` is the package's name when the game has no id. The editor's
-/// `{"fs" "pkg" "op" "game"}` packs with it too (src/packages/pkg.rs).
+/// `{"fs" "pkg" "op" "game"}` packs with it too (src/pkg.rs).
 pub fn game_package(game: &Path, out: &Path, name: &str, sign: bool) -> Result<GamePackage> {
     let (config, raw) = gay_core::game::Game::read_raw_config(game).context("reading the game's config")?;
     let mut ignore = Ignore::load(game);
@@ -685,7 +686,7 @@ impl Drop for Staged {
 }
 
 /// The web export of `game` (the staged copy; `o.game` is the original).
-fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
+fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink, notices: &dyn crate::Notices) -> Result<()> {
     // Check the wasm packages before anything else, so a game that needs one
     // that is not built fails at once instead of exporting a page that can't
     // draw or stops at its first physics call. The engine's module draws
@@ -821,10 +822,11 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink) -> Result<()> {
          GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
          from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml); sbom.cdx.json lists the game's plugins and the\n         engine's parts as a CycloneDX SBOM.\n"
     );
-    sink.file("LICENSE.txt", crate::licenses::LICENSE.as_bytes(), false)?;
+    sink.file("LICENSE.txt", notices.license().as_bytes(), false)?;
     sink.file("sbom.cdx.json", crate::sbom::text(&crate::sbom::game_sbom(game, true, None)?).as_bytes(), false)?;
-    sink.file("THIRD_PARTY_NOTICES.txt", crate::licenses::web_notices().as_bytes(), false)?;
-    sink.file("THIRD_PARTY_NOTICES.yaml", crate::licenses::web_notices_yaml().as_bytes(), false)?;
+    let (txt, yaml) = notices.web();
+    sink.file("THIRD_PARTY_NOTICES.txt", txt.as_bytes(), false)?;
+    sink.file("THIRD_PARTY_NOTICES.yaml", yaml.as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
 }
 
@@ -1237,6 +1239,8 @@ impl Sink {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Notices as _;
+    use crate::test_notices::TestNotices;
 
     /// A test's file or folder in the temp folder, removed when dropped, passed or failed:
     /// a desktop bundle holds a copy of the test binary (about 1 GB), and each run has its own pid.
@@ -1302,7 +1306,7 @@ mod tests {
         fs::create_dir_all(g.join("tests")).unwrap();
         fs::write(g.join("tests/t.ys"), "!ys-0\n").unwrap();
         let out = tmp("web");
-        let made = run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()]));
+        let made = run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()]), &TestNotices);
         // Every web export needs the engine's module, which draws it.
         if find_engine_pkg().is_none() {
             let e = made.unwrap_err().to_string();
@@ -1344,7 +1348,7 @@ mod tests {
         assert!(html.contains(r#"<meta name="ysweb-game" content="game/">"#));
         assert!(!html.contains("ysweb-wasm") && !html.contains("ysweb-runtime"), "{html}");
         // A second bundle into the same, now non-empty, folder is refused.
-        assert!(run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()])).is_err());
+        assert!(run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()]), &TestNotices).is_err());
     }
 
     /// Where a desktop bundle made by this binary keeps the game: beside
@@ -1376,13 +1380,13 @@ mod tests {
         // Desktop: the binary alone (ysc is in it), no lib/ and no runtime file.
         let g = sample_game("ysc-desktop");
         let out = tmp("ysc-desktop-out");
-        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()]), &TestNotices).unwrap();
         assert!(out.join(data_dir(&g)).join("game/main.ys").is_file());
         assert!(!out.join("lib").exists() && !out.join("runtime").exists());
         assert!(!fs::read_to_string(out.join("README.txt")).unwrap().contains("libys"));
         // Both notices files, from the same data.
-        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::notices());
-        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::notices_yaml());
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), TestNotices.desktop(None).0);
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), TestNotices.desktop(None).1);
         assert!(fs::read_to_string(out.join("sbom.cdx.json")).unwrap().contains("\"bomFormat\": \"CycloneDX\""));
         drop(out);
         // Web: the engine's module (ysc in it) and no ys.wasm, when it is built.
@@ -1391,12 +1395,12 @@ mod tests {
             return;
         }
         let out = tmp("ysc-web-out");
-        run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()])).unwrap();
+        run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()]), &TestNotices).unwrap();
         assert!(out.join("engine/pkg/gay_engine_web_bg.wasm").is_file());
         assert!(out.join("wasm.js").is_file());
         assert!(!out.join("ys-gz.wasm").exists() && !out.join("src/prelude.clj").exists());
-        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::web_notices());
-        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::web_notices_yaml());
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), TestNotices.web().0);
+        assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), TestNotices.web().1);
         assert!(fs::read_to_string(out.join("sbom.cdx.json")).unwrap().contains("wasm-bindgen"));
         let html = fs::read_to_string(out.join("index.html")).unwrap();
         assert!(!html.contains("ysweb-wasm") && !html.contains("ysweb-runtime"), "{html}");
@@ -1449,7 +1453,7 @@ mod tests {
         for (tag, out) in [("in-dir", "dist"), ("in-zip", "dist.zip")] {
             let g = sample_game(tag);
             let out = g.join(out);
-            run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+            run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()]), &TestNotices).unwrap();
             if out.is_dir() {
                 assert!(out.join(data_dir(&g)).join("game/main.ys").is_file() && !out.join(data_dir(&g)).join("game/dist").exists());
             } else {
@@ -1491,7 +1495,7 @@ mod tests {
         fs::write(g.join("main.ys"), "!ys-0\ndefn config()::\n  title: Farm\n  about: Grow things.\n  id: bogay.dev/farm\n  version: \"1.2.0\"\n  requires: [trail]\n  http: [api.example.com]\n  servers: {hall: \"http://localhost:8787\"}\n  relay: wss://relay.example.org\n").unwrap();
         fs::write(g.join(IGNORE_FILE), "data/\n").unwrap();
         let out = tmp("farm.gay");
-        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()]), &TestNotices).unwrap();
         let (files, index, sig) = read_gay(&out);
         let paths: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
         assert!(paths.contains(&"main.ys") && paths.contains(&"plugins/trail/plugin.yaml") && paths.contains(&"assets/sub/a.png"), "{paths:?}");
@@ -1503,23 +1507,23 @@ mod tests {
         assert!(sig.is_none());
         let first = fs::read(&out).unwrap();
         fs::remove_file(&out).unwrap();
-        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()]), &TestNotices).unwrap();
         assert_eq!(fs::read(&out).unwrap(), first, "the same game gives the same bytes");
 
         let pk = crate::pkg::tests::signing();
         let signed = tmp("farm-signed.gay");
-        run(args(&[g.to_str().unwrap(), "--out", signed.to_str().unwrap(), "--sign"])).unwrap();
+        run(args(&[g.to_str().unwrap(), "--out", signed.to_str().unwrap(), "--sign"]), &TestNotices).unwrap();
         let (files, _, sig) = read_gay(&signed);
         let s = gay_formats::package::signature_from(&sig.unwrap()).unwrap();
         let doc = gay_formats::package::did_document("bogay.dev", &pk);
         gay_formats::package::verify_signature(&s, Some("bogay.dev/farm"), Some("1.2.0"), &gay_formats::package::tree_hash(&files), &doc).unwrap();
 
-        let e = crate::pkg::run(args(&["add", g.to_str().unwrap(), out.to_str().unwrap()])).unwrap_err().to_string();
+        let e = crate::pkg::tests::run(args(&["add", g.to_str().unwrap(), out.to_str().unwrap()])).unwrap_err().to_string();
         assert!(e.contains("a game package"), "{e}");
 
         // No id: packed, but it can't be signed.
         fs::write(g.join("main.ys"), "!ys-0\ndefn config():: {title: Farm}\n").unwrap();
-        let e = run(args(&[g.to_str().unwrap(), "--out", tmp("noid.gay").to_str().unwrap(), "--sign"])).unwrap_err().to_string();
+        let e = run(args(&[g.to_str().unwrap(), "--out", tmp("noid.gay").to_str().unwrap(), "--sign"]), &TestNotices).unwrap_err().to_string();
         assert!(e.contains("--sign needs the game's id"), "{e}");
     }
 
@@ -1576,7 +1580,7 @@ mod tests {
         let fake = tmp("fake-engine");
         fs::write(&fake, "#!/bin/sh\necho gay-engine 9.9.9\n").unwrap();
         let out = tmp("notexe-out");
-        let e = run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", fake.to_str().unwrap()]))
+        let e = run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", fake.to_str().unwrap()]), &TestNotices)
             .unwrap_err()
             .to_string();
         assert!(e.contains("is not a program"), "{e}");
@@ -1604,7 +1608,7 @@ mod tests {
         assert!(engine.notes().iter().any(|n| n.contains("needs glibc 2.31")), "{:?}", engine.notes());
         assert!(!engine.notes().iter().any(|n| n.contains("newer than the release")), "{:?}", engine.notes());
         let out = tmp("engine-out");
-        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", other.to_str().unwrap()])).unwrap();
+        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", other.to_str().unwrap()]), &TestNotices).unwrap();
         assert_eq!(fs::read(out.join("deck-engine")).unwrap(), fs::read(&other).unwrap());
         let readme = fs::read_to_string(out.join("README.txt")).unwrap();
         assert!(readme.contains("Start deck-engine"), "{readme}");
@@ -1621,12 +1625,12 @@ mod tests {
             assert_eq!(engine.os, Os::Windows);
             assert!(engine.notes().iter().any(|n| n.contains("its version was not checked")), "{:?}", engine.notes());
             let out = tmp("engine-out-win");
-            run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", win.to_str().unwrap()])).unwrap();
+            run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", win.to_str().unwrap()]), &TestNotices).unwrap();
             let readme = fs::read_to_string(out.join("README.txt")).unwrap();
             assert!(readme.contains("%APPDATA%") && readme.contains("Start gay.exe"), "{readme}");
             // Its notices are Windows's, not this binary's.
-            assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::notices_for("x86_64-pc-windows-msvc"));
-            assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), crate::licenses::notices_yaml_for("x86_64-pc-windows-msvc"));
+            assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), TestNotices.desktop(Some("windows")).0);
+            assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.yaml")).unwrap(), TestNotices.desktop(Some("windows")).1);
             // And so is its SBOM: the same target and crates.
             let bom: serde_json::Value = serde_json::from_str(&fs::read_to_string(out.join("sbom.cdx.json")).unwrap()).unwrap();
             let engine = &bom["components"][0];
@@ -1643,7 +1647,7 @@ mod tests {
             fs::create_dir_all(&g).unwrap();
             fs::write(g.join("main.ys"), "!ys-0\ndefn config():: {title: \"Farm & Co\", app-id: dev.example.farm}\n").unwrap();
             let out = tmp("engine-out-mac");
-            run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", mac.to_str().unwrap()])).unwrap();
+            run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", mac.to_str().unwrap()]), &TestNotices).unwrap();
             let app = out.join(format!("{}.app/Contents", g.file_name().unwrap().to_str().unwrap()));
             assert_eq!(fs::read(app.join("MacOS/gay")).unwrap(), fs::read(&mac).unwrap());
             assert_eq!(fs::read_dir(app.join("MacOS")).unwrap().count(), 1, "only code in Contents/MacOS");
@@ -1654,7 +1658,7 @@ mod tests {
                 assert!(plist.contains(want), "{want} in {plist}");
             }
             assert!(out.join("README.txt").is_file() && out.join("LICENSE.txt").is_file() && !out.join("gay").exists());
-            assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), crate::licenses::notices_for("aarch64-apple-darwin"));
+            assert_eq!(fs::read_to_string(out.join("THIRD_PARTY_NOTICES.txt")).unwrap(), TestNotices.desktop(Some("macos")).0);
             let bom: serde_json::Value = serde_json::from_str(&fs::read_to_string(out.join("sbom.cdx.json")).unwrap()).unwrap();
             assert_eq!(bom["components"][0]["properties"][0]["value"], "aarch64-apple-darwin");
             let names: Vec<&str> = bom["components"][0]["components"].as_array().unwrap().iter().filter_map(|c| c["name"].as_str()).collect();
@@ -1668,7 +1672,7 @@ mod tests {
     fn desktop_bundle_to_zip() {
         let g = sample_game("zip");
         let out = tmp("bundle.zip.zip");
-        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()]), &TestNotices).unwrap();
         let mut z = zip::ZipArchive::new(fs::File::open(&out).unwrap()).unwrap();
         let top = out.file_stem().unwrap().to_str().unwrap();
         let names: Vec<String> = z.file_names().map(|n| n.unwrap().into_owned()).collect();
@@ -1763,7 +1767,7 @@ mod tests {
         fs::write(g.join("tests/a.ys"), "x").unwrap();
         fs::write(g.join(IGNORE_FILE), "tests/\nsrc/debug.ys\ndata/secret.json\n*.psd\n").unwrap();
         let out = tmp("ignore-web-out");
-        run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()])).unwrap();
+        run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()]), &TestNotices).unwrap();
         let names = gay_formats::load::trusted_json(&fs::read_to_string(out.join("game/sources.json")).unwrap()).unwrap();
         assert!(names.as_array().unwrap().contains(&"src/util.ys".into()) && !names.to_string().contains("debug"), "{names}");
         assert!(!out.join("game/src/debug.ys").exists() && !out.join("game/assets/sub/big.psd").exists());
@@ -1779,7 +1783,7 @@ mod tests {
     fn ignoring_main_ys_is_an_error() {
         let g = sample_game("ignore-main");
         fs::write(g.join(IGNORE_FILE), "*.ys\n").unwrap();
-        let e = run(args(&[g.to_str().unwrap(), "--out", tmp("ignore-main-out").to_str().unwrap()])).unwrap_err();
+        let e = run(args(&[g.to_str().unwrap(), "--out", tmp("ignore-main-out").to_str().unwrap()]), &TestNotices).unwrap_err();
         assert!(e.to_string().contains("main.ys"), "{e}");
     }
 
@@ -1812,7 +1816,7 @@ mod tests {
         fs::write(g.join("tests/a.ys"), "x").unwrap();
         fs::write(g.join(IGNORE_FILE), "tests/\n").unwrap();
         let out = tmp("ignore-desktop-out");
-        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()])).unwrap();
+        run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()]), &TestNotices).unwrap();
         let d = out.join(data_dir(&g));
         assert!(d.join("game/main.ys").is_file() && !d.join("game/tests").exists());
     }

@@ -34,7 +34,7 @@ impl Web {
         }
         let out = std::env::temp_dir().join(format!("gay-remote-web-{}-{}", std::process::id(), super::wire::token()));
         let args = [self.game.to_string_lossy().into_owned(), "--web".into(), "--out".into(), out.to_string_lossy().into_owned()];
-        let made = crate::bundle::run(args.into_iter())
+        let made = crate::bundle::run(args.into_iter(), &crate::licenses::Notices)
             .and_then(|()| Ok(std::fs::write(out.join("remote.js"), REMOTE_JS)?))
             .map(|()| out.clone())
             .map_err(|e| {

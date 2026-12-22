@@ -28,7 +28,7 @@ pub fn content_scale(v: &Value) -> Result<f64, String> {
 ///
 /// Asset packs (`"as" "pack"`) are mounted the same way: the ones that came
 /// back, and for a replay the kept copy each answer names
-/// (src/packages/runtime_packs.rs).
+/// (crates/gay-packages/src/runtime_packs.rs).
 pub(crate) fn answer_images(game: &mut Game, gpu: Option<&mut gay_render::gpu::Gpu>, input: &Value) {
     let packs = std::mem::take(&mut game.http.packs);
     if !packs.is_empty() || input.get("http").is_some() {

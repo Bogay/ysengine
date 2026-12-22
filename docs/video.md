@@ -137,16 +137,13 @@ time (a playing one may drift a quarter of a second before it is moved).
 Its frames are copied straight into a texture on the GPU and drawn by the
 video's id. Every current browser plays AV1 in WebM.
 
-A few things differ from the desktop. The page reads the file itself, so
-`length` and `size` in `input.videos` stay nil until the element has read
-the file's header, a moment after the video starts (they come in at the
-start of the next tick), and a video can't end before then. In an online
-game each player's browser reads the file in its own time (the desktop at
-once), so `length`, `size`, `ended` and a looping video's `time` can
-change on different ticks for different players: let the game's own
-timer, not them, decide anything all players must agree on. The frame on screen is the element's, so it can be a frame off the
-desktop's for the same tick, and the element plays only while the tick
-clock moves (a turn-based game shows the frame at its time between
-updates). A hosted game's videos show in the browser; on the desktop a
-hosted game's videos play and end but draw no picture yet. Replays and
-movies are made on the desktop.
+A few things differ from the desktop. The page reads the file itself, so `length` and `size` in
+`input.videos` stay nil until the element has read the file's header, a moment after the video
+starts (they come in at the start of the next tick), and a video can't end before then. In an online
+game each player's browser reads the file in its own time (the desktop at once), so `length`,
+`size`, `ended` and a looping video's `time` can change on different ticks for different players:
+let the game's own timer, not them, decide anything all players must agree on. The frame on screen
+is the element's, so it can be a frame off the desktop's for the same tick, and the element plays
+only while the tick clock moves (a turn-based game shows the frame at its time between updates). A
+hosted game's videos show in the browser; on the desktop a hosted game's videos play and end but
+draw no picture yet. Replays and movies are made on the desktop.

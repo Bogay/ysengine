@@ -120,9 +120,28 @@ defn ed-scale2(scale):
 
 # The size [w h] of an atlas region, if the Assets tool has read its atlas.
 defn ed-region-size(s sheet region):
-  rg =: get-in(s ["tools" "assets" "atlases" str(sheet) "regions" region])
+  rc =: ed-region-rect(s sheet region)
+  when rc: vector(nth(rc 2) nth(rc 3))
+
+# A region of a sheet's atlas: its [x y w h] and its pivot (nil: none).
+defn ed-region-of(s sheet region): get-in(s ["tools" "assets" "atlases" str(sheet) "regions" region])
+
+defn ed-region-rect(s sheet region):
+  rg =: ed-region-of(s sheet region)
   rc =: if(map?(rg) get(rg "rect") rg)
-  when (sequential?(rc) && (count(rc) == 4)): vector(nth(rc 2) nth(rc 3))
+  when (sequential?(rc) && (count(rc) == 4)): rc
+
+defn ed-region-pivot(s sheet region):
+  rg =: ed-region-of(s sheet region)
+  when map?(rg): get(rg "pivot")
+
+# The sheet and region a sprite look draws: its own, else (a look that
+# plays a frame clip) the clip's sheet and first frame.
+defn ed-look-region(s look):
+  clip =: when(string?(get(look "anim")) ed-fc-draft(s get(look "anim")))
+  sheet =: get(look "sprite") || get(clip "sheet")
+  region =: get(look "region") || first(get(clip "frames" []))
+  =>: vector(sheet region)
 
 # [x0 y0 x1 y1] of one look around the entity's pos, before turning (sx sy:
 # the entity's scale), or nil for looks without a size we know here.
@@ -141,15 +160,17 @@ defn ed-look-box(s look sx sy):
     sequential?(get(look "line")):
       l =: get(look "line")
       =>: ed-box-of(vector(vector((l.0 * sx) (l.1 * sy)) vector((l.2 * sx) (l.3 * sy))))
-    some?(get(look "sprite")): ed-sprite-box(s look sx sy)
+    (some?(get(look "sprite")) || (string?(get(look "anim")) && not(some?(get(look "mesh"))))): ed-sprite-box(s look sx sy)
     else: nil
 
 defn ed-sprite-box(s look sx sy):
+  rg =: ed-look-region(s look)
   sz =:
     if (number?(get(look "w")) && number?(get(look "h"))):
       then: vector(get(look "w") get(look "h"))
-      else: ed-region-size(s get(look "sprite") get(look "region"))
-  pv =: get(look "pivot")
+      else: ed-region-size(s rg.0 rg.1)
+  # The look's pivot, else its region's in the atlas (as the engine draws).
+  pv =: get(look "pivot") || ed-region-pivot(s rg.0 rg.1)
   pv =: if(ed-pos2?(pv) pv [0 0])
   if sz:
     then:
@@ -221,7 +242,12 @@ defn ed-drag-from(s id m g):
 defn ed-on-pick(s in):
   ids =: picked(in "sel")
   d =: s.drag
-  if (nil?(ids) || not(get(d "pending"))): s ed-pick-hit(s ids)
+  cond:
+    nil?(ids): s
+    get(d "pending"): ed-pick-hit(s ids)
+    # A press in the 3D view (52-3d.ys).
+    get(d "pick"): ed-3d-on-pick(s ids)
+    else: s
 
 defn ed-pick-hit(s ids):
   d =: s.drag
@@ -318,8 +344,11 @@ defn ed-view-input(s ui r in):
   wheel =: get-in(in ["mouse" "wheel"] 0)
   cam =: ed-tool-call(s "camera?" [s] true)
   s =: if((cam && (s.mode != "play")) ed-view-keys(s ui r in) s)
+  # In a 3D scene every tool looks through the 3D tool's camera (52-3d.ys).
+  c3 =: when(((s.mode != "play") && (get(s "tool") != "3d") && ed-3d-scene?(s)) ed-3d-cam-input(ed-3d-keep(s) r in inside))
   cond:
     (s.mode == "play"): vector(s [])
+    c3: vector(c3 [])
     (cam && s.pan && (get(held "mouse-right") || get(held "mouse-middle"))): vector(ed-pan(s r m) [])
     (cam && s.pan): vector(assoc(s "pan" nil) [])
     (cam && inside && (get(p "mouse-right") || get(p "mouse-middle"))): vector(assoc(s "pan" hash-map("at" m "cam" s.cam)) [])
