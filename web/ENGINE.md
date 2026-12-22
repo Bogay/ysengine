@@ -109,7 +109,16 @@ core queues what the game asked, as on the desktop; `takeFs` hands the requests 
 `engine.js`'s `answerFs` (`web/fs.js`, whose checks are the core's own) puts the answers in a
 later input's `fs`, which the core passes on as it does a recording's.
 
-Not in that mode yet: picks, secrets kept past the page, packs over `http` (`"as" "pack"`),
+A `pick` is answered by the renderer, which the page holds: `takePicks` hands the effects over and
+`engine.js`'s `answerPicks` puts the answer in the next input's `picks`.
+
+The secrets are the page's to keep (`web/secrets.js`, sealed in its storage) and the core's to
+use. The core's store asks for them the first time a request names one (`secretsWanted`), which is
+when a passkey would ask the player; the request waits until the page answers
+(`secretsOpened`), and the core fills the header as the request leaves. What a `secret` effect
+sets comes out with `takeSecrets` for the page to keep.
+
+Not in that mode yet: packs over `http` (`"as" "pack"`),
 the page's `?server.NAME=URL`, hosted games, online play, a hot reload that keeps the state, and
 the debugger and profiler. A game that uses one of them needs the default page.
 
