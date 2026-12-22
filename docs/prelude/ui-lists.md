@@ -68,6 +68,7 @@ mouse. Releasing it over a widget that takes drops emits `"drop"` there; cancel
   `"into"` for the middle of a row; `"drop-into" false` turns that off) and the
   index it lands at. A list that both drags and drops reorders itself:
   move the items in your state when the event comes.
+
 | Function | What it does |
 | --- | --- |
 | `ui-drop-zone(ui id r opts?)` | Takes a drop anywhere (a trash can, a viewport) and emits `"drop"` with `{"from" "items" "x" "y"}`. `opts` `"accept"` is a function of the drag that returns false to refuse it. |

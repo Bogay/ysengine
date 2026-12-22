@@ -28,9 +28,9 @@
 //! and a `kind: source` plugin's operations come from its manifest.
 
 use anyhow::{bail, Context, Result};
-use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
-use std::fmt::Write as _;
+use serde_json::{json, Value};
+
+
 use std::path::{Path, PathBuf};
 
 use gay_core::game::{PACKAGES, PRELUDE_DOCS};
@@ -41,14 +41,16 @@ use gay_ys_host::plugins::NativePlugin;
 /// from build/prelude.rs `plugin_docs`.
 use gay_core::PLUGIN_DOCS;
 
-const USAGE: &str = "usage: gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]
+const USAGE: &str = "usage: gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing] [--json]
   Writes an HTML reference (default: out/doc) for the prelude, the built-in and
   native plugins, and the given game folders, plugin folders (a plugin.yaml or
   .ys files, no main.ys) and built-in or native plugins by name.
   --private      include internal definitions (-impl- names, defn-)
   --no-prelude   only what is named (no prelude, no built-in plugins)
   --no-builtin   leave out the built-in and native plugins not named
-  --missing      list the public definitions that have no doc comment";
+  --missing      list the public definitions that have no doc comment
+  --json         print what the pages are made from (packages, modules,
+                 definitions, guides) as JSON instead of writing them";
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let mut dirs = vec![];
@@ -57,6 +59,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let mut prelude = true;
     let mut builtins = true;
     let mut missing = false;
+    let mut json_out = false;
     let mut it = args;
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -65,6 +68,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             "--no-prelude" => prelude = false,
             "--no-builtin" => builtins = false,
             "--missing" => missing = true,
+            "--json" => json_out = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(());
@@ -107,14 +111,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         }
     }
     let site = Site::new(pkgs, private);
-    let files = site.render();
-    for (path, text) in &files {
-        let p = out.join(path);
-        if let Some(parent) = p.parent() {
-            std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
-        }
-        std::fs::write(&p, text).with_context(|| format!("writing {}", p.display()))?;
+    if json_out {
+        println!("{}", site.to_json());
+        return Ok(());
     }
+    site.write(&out)?;
     let (items, undoc) = site.counts();
     println!(
         "doc: {} packages, {} definitions ({} without docs) -> {}",
@@ -746,61 +747,19 @@ fn first_sentence(doc: &[String]) -> String {
 
 // ---------------------------------------------------------------- site
 
+/// The pages' renderer: YS, run as a script (crates/gay-devtools/src/doc/site.ys).
+const SITE_YS: &str = include_str!("doc/site.ys");
+const SEARCH_JS: &str = include_str!("doc/search.js");
+const STYLE_CSS: &str = include_str!("doc/style.css");
+
 pub struct Site {
     pub pkgs: Vec<Package>,
     private: bool,
-    /// name -> (package, module) for each package: its own names first,
-    /// then the prelude's, then the built-in and native plugins'.
-    names: Vec<HashMap<String, (usize, usize)>>,
-}
-
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
-}
-
-/// An HTML id for a name: `hit?` -> `hit_3F`.
-fn anchor(name: &str) -> String {
-    let mut s = String::new();
-    for c in name.chars() {
-        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-            s.push(c);
-        } else {
-            let _ = write!(s, "_{:02X}", c as u32);
-        }
-    }
-    s
 }
 
 impl Site {
     pub fn new(pkgs: Vec<Package>, private: bool) -> Site {
-        let prelude = pkgs.iter().position(|p| p.kind == Kind::Prelude);
-        let own = |pi: usize| {
-            let mut h = HashMap::new();
-            for (mi, m) in pkgs[pi].modules.iter().enumerate() {
-                for s in &m.sections {
-                    for g in &s.groups {
-                        for it in &g.items {
-                            if (private || !it.private) && it.kind != "source" {
-                                h.entry(it.name.clone()).or_insert((pi, mi));
-                            }
-                        }
-                    }
-                }
-            }
-            h
-        };
-        let engine: Vec<usize> = (0..pkgs.len()).filter(|&p| matches!(pkgs[p].kind, Kind::BuiltIn | Kind::Native)).collect();
-        let mut names = vec![];
-        for pi in 0..pkgs.len() {
-            let mut h = own(pi);
-            for p in prelude.into_iter().chain(engine.iter().copied()).filter(|&p| p != pi) {
-                for (k, v) in own(p) {
-                    h.entry(k).or_insert(v);
-                }
-            }
-            names.push(h);
-        }
-        Site { pkgs, private, names }
+        Site { pkgs, private }
     }
 
     fn shown(&self, it: &Item) -> bool {
@@ -828,887 +787,89 @@ impl Site {
         (n, undoc)
     }
 
-    fn url(&self, pi: usize, mi: usize) -> String {
-        format!("{}/{}.html", self.pkgs[pi].name, self.pkgs[pi].modules[mi].key)
+    /// The site as data: what site.ys renders and `--json` prints. Only the
+    /// definitions shown are in it (internal ones with `--private`), and a
+    /// group with none of them is left out.
+    pub fn to_json(&self) -> Value {
+        let pkgs: Vec<Value> = self.pkgs.iter().map(|p| self.package_json(p)).collect();
+        json!({"private": self.private, "packages": pkgs})
     }
 
-    /// Link target (relative to the site root) for a name used in package pi.
-    fn resolve(&self, pi: usize, name: &str) -> Option<String> {
-        let (p, m) = *self.names[pi].get(name)?;
-        Some(format!("{}#{}", self.url(p, m), anchor(name)))
-    }
-
-    /// Escape text and turn names of definitions into links: names that look
-    /// like code (with a `-`, `?` or `!`, or called with `(`), and, when
-    /// `code` is true, a text that is just one name (`` `fx` ``).
-    fn linkify(&self, pi: usize, root: &str, text: &str, code: bool) -> String {
-        let mut out = String::new();
-        let chars: Vec<(usize, char)> = text.char_indices().collect();
-        let mut i = 0;
-        while i < chars.len() {
-            let (start, c) = chars[i];
-            if !is_symbol_char(c) || "'&$%.".contains(c) {
-                out.push_str(&esc(&c.to_string()));
-                i += 1;
-                continue;
-            }
-            let mut j = i;
-            while j < chars.len() && is_symbol_char(chars[j].1) {
-                j += 1;
-            }
-            let end = if j < chars.len() { chars[j].0 } else { text.len() };
-            let mut word = &text[start..end];
-            // Trailing punctuation is not part of the name.
-            let trimmed = word.trim_end_matches(['.', ',', ';', '\'']);
-            let tail = &word[trimmed.len()..];
-            word = trimmed;
-            let called = text[end..].starts_with('(') && tail.is_empty();
-            let looks = (code && word == text.trim()) || called || word.contains(['-', '?', '!']);
-            let prev_dot = start > 0 && text[..start].ends_with('.');
-            match self.resolve(pi, word).filter(|_| looks && !prev_dot && !word.is_empty()) {
-                Some(url) => {
-                    let _ = write!(out, "<a class=\"n\" href=\"{root}{url}\">{}</a>", esc(word));
-                }
-                None => out.push_str(&esc(word)),
-            }
-            out.push_str(&esc(tail));
-            i = j;
-        }
-        out
-    }
-
-    /// Inline text: `code` spans and links.
-    fn inline(&self, pi: usize, root: &str, text: &str) -> String {
-        let mut out = String::new();
-        let mut rest = text;
-        while let Some(a) = rest.find('`') {
-            let Some(b) = rest[a + 1..].find('`') else { break };
-            out.push_str(&self.linkify(pi, root, &rest[..a], false));
-            let _ = write!(out, "<code>{}</code>", self.linkify(pi, root, &rest[a + 1..a + 1 + b], true));
-            rest = &rest[a + 2 + b..];
-        }
-        out.push_str(&self.linkify(pi, root, rest, false));
-        out
-    }
-
-    /// Doc comment lines to HTML: paragraphs, and code for lines indented
-    /// by two or more spaces.
-    fn doc_html(&self, pi: usize, root: &str, doc: &[String]) -> String {
-        let mut out = String::new();
-        let mut para: Vec<&str> = vec![];
-        let mut code: Vec<&str> = vec![];
-        let flush_para = |out: &mut String, para: &mut Vec<&str>| {
-            if !para.is_empty() {
-                let _ = write!(out, "<p>{}</p>", self.inline(pi, root, &para.join(" ")));
-                para.clear();
-            }
-        };
-        let flush_code = |out: &mut String, code: &mut Vec<&str>| {
-            if !code.is_empty() {
-                let indent = code.iter().map(|l| l.len() - l.trim_start().len()).min().unwrap_or(0);
-                let body: Vec<String> = code.iter().map(|l| self.linkify(pi, root, &l[indent..], true)).collect();
-                let _ = write!(out, "<pre class=\"ex\"><code>{}</code></pre>", body.join("\n"));
-                code.clear();
-            }
-        };
-        for l in doc {
-            if l.starts_with("  ") {
-                flush_para(&mut out, &mut para);
-                code.push(l);
-            } else if l.trim().is_empty() {
-                flush_para(&mut out, &mut para);
-                flush_code(&mut out, &mut code);
-            } else {
-                flush_code(&mut out, &mut code);
-                para.push(l.trim());
-            }
-        }
-        flush_para(&mut out, &mut para);
-        flush_code(&mut out, &mut code);
-        out
-    }
-
-    fn page(&self, root: &str, title: &str, sidebar: &str, body: &str) -> String {
-        format!(
-            r#"<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title><link rel="stylesheet" href="{root}style.css"></head>
-<body data-root="{root}">
-<header><a class="brand" href="{root}index.html">GAY Engine docs</a>
-<input id="search" type="search" placeholder="Search (press / )" autocomplete="off" spellcheck="false">
-<a class="all" href="{root}all.html">All items</a></header>
-<div class="wrap"><nav class="side">{sidebar}</nav>
-<main id="main">{body}</main><main id="results" hidden></main></div>
-<script src="{root}search-index.js"></script><script src="{root}search.js"></script>
-</body></html>
-"#,
-            title = esc(title)
-        )
-    }
-
-    fn package_sidebar(&self, pi: usize, root: &str, current: Option<usize>) -> String {
-        let p = &self.pkgs[pi];
-        let mut s = format!("<h3><a href=\"{root}{}/index.html\">{}</a></h3><ul>", p.name, esc(&p.name));
-        if p.guide.is_some() {
-            let _ = write!(s, "<li><a href=\"{root}{}/guide.html\">Guide</a></li>", p.name);
-        }
-        for (mi, m) in p.modules.iter().enumerate() {
-            let cls = if current == Some(mi) { " class=\"cur\"" } else { "" };
-            let _ = write!(s, "<li{cls}><a href=\"{root}{}\">{}</a></li>", self.url(pi, mi), esc(&m.key));
-        }
-        s.push_str("</ul>");
-        s
-    }
-
-    fn render_module(&self, pi: usize, mi: usize) -> String {
-        let root = "../";
-        let p = &self.pkgs[pi];
-        let m = &p.modules[mi];
-        let src = format!("src/{}.html", m.key);
-        let has_src = !m.source.is_empty();
-        let file = if has_src { format!("<a href=\"{src}\">{}</a>", esc(&m.file)) } else { esc(&m.file) };
-        let mut b = format!(
-            "<div class=\"crumbs\"><a href=\"index.html\">{pkg}</a> :: </div><h1>Module <span class=\"mod\">{key}</span></h1>\
-             <div class=\"meta\">{file}",
-            pkg = esc(&p.name),
-            key = esc(&m.key),
-        );
-        if m.guide.is_some() {
-            let _ = write!(b, " · <a href=\"{}-guide.html\">Guide</a>", m.key);
-        }
-        b.push_str("</div>");
-        if !m.summary.is_empty() && m.summary != first_sentence(&m.doc) {
-            let _ = write!(b, "<p class=\"summary\">{}</p>", self.inline(pi, root, &m.summary));
-        }
-        b.push_str(&self.doc_html(pi, root, &m.doc));
-
-        // Contents: a summary table per section.
-        let mut side = String::new();
-        let mut table = String::new();
-        for s in &m.sections {
-            let rows: Vec<String> = s
-                .groups
-                .iter()
-                .flat_map(|g| {
-                    let sum = first_sentence(&g.doc);
-                    g.items.iter().filter(|it| self.shown(it)).map(move |it| (it, sum.clone()))
+    fn package_json(&self, p: &Package) -> Value {
+        let description = p
+            .manifest
+            .as_ref()
+            .and_then(|m| m.get("description"))
+            .and_then(Value::as_str)
+            .filter(|d| !d.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| p.modules.first().map(|m| m.summary.clone()).unwrap_or_default());
+        let modules: Vec<Value> = p
+            .modules
+            .iter()
+            .map(|m| {
+                let sections: Vec<Value> = m
+                    .sections
+                    .iter()
+                    .map(|s| {
+                        let groups: Vec<Value> = s
+                            .groups
+                            .iter()
+                            .filter_map(|g| {
+                                let items: Vec<Value> = g
+                                    .items
+                                    .iter()
+                                    .filter(|it| self.shown(it))
+                                    .map(|it| {
+                                        let sigs = if it.sigs.is_empty() { vec![format!("defn {}", it.name)] } else { it.sigs.clone() };
+                                        json!({"name": it.name, "kind": it.kind, "sigs": sigs, "line": it.line, "private": it.private})
+                                    })
+                                    .collect();
+                                (!items.is_empty()).then(|| json!({"doc": g.doc, "sum": first_sentence(&g.doc), "items": items}))
+                            })
+                            .collect();
+                        json!({"title": s.title, "doc": s.doc, "groups": groups})
+                    })
+                    .collect();
+                json!({
+                    "key": m.key, "file": m.file, "summary": m.summary, "doc": m.doc, "doc-first": first_sentence(&m.doc),
+                    "has-source": !m.source.is_empty(), "source": m.source, "guide": m.guide, "sections": sections,
                 })
-                .map(|(it, sum)| {
-                    format!(
-                        "<tr><td><a class=\"{k}\" href=\"#{a}\">{n}</a></td><td>{s}</td></tr>",
-                        k = it.kind,
-                        a = anchor(&it.name),
-                        n = esc(&it.name),
-                        s = self.inline(pi, root, &sum)
-                    )
-                })
-                .collect();
-            if rows.is_empty() {
-                continue;
-            }
-            if let Some(t) = &s.title {
-                let _ = write!(table, "<tr class=\"sec\"><th colspan=\"2\">{}</th></tr>", esc(t));
-            }
-            table.push_str(&rows.concat());
-        }
-        if !table.is_empty() {
-            let _ = write!(b, "<h2 id=\"contents\">Contents</h2><table class=\"items\">{table}</table>");
-        }
-
-        // Details.
-        for (si, s) in m.sections.iter().enumerate() {
-            let groups: Vec<&Group> = s.groups.iter().filter(|g| g.items.iter().any(|it| self.shown(it))).collect();
-            if groups.is_empty() {
-                continue;
-            }
-            if let Some(t) = &s.title {
-                let _ = write!(b, "<h2 class=\"section\" id=\"s{si}\">{}</h2>", esc(t));
-                b.push_str(&self.doc_html(pi, root, &s.doc));
-                let _ = write!(side, "<h4>{}</h4>", esc(t));
-            } else if si == 0 && m.sections.len() > 1 {
-                let _ = write!(b, "<h2 class=\"section\" id=\"s{si}\">Definitions</h2>");
-            }
-            side.push_str("<ul>");
-            for g in groups {
-                b.push_str("<div class=\"item\">");
-                for it in g.items.iter().filter(|it| self.shown(it)) {
-                    let _ = write!(side, "<li><a href=\"#{}\">{}</a></li>", anchor(&it.name), esc(&it.name));
-                    let mut sigs = it.sigs.clone();
-                    if sigs.is_empty() {
-                        sigs.push(format!("defn {}", it.name));
-                    }
-                    for (k, sig) in sigs.iter().enumerate() {
-                        let id = if k == 0 { format!(" id=\"{}\"", anchor(&it.name)) } else { String::new() };
-                        let src_link = if k == 0 && has_src && it.line > 0 {
-                            format!("<a class=\"src\" href=\"{src}#L{}\">source</a>", it.line)
-                        } else {
-                            String::new()
-                        };
-                        let priv_tag = if it.private { "<span class=\"tag\">internal</span>" } else { "" };
-                        let _ = write!(
-                            b,
-                            "<div class=\"sig\"{id}>{src_link}<code>{}</code>{priv_tag}</div>",
-                            self.sig_html(&it.name, sig, it.kind)
-                        );
-                    }
-                }
-                if g.doc.is_empty() {
-                    b.push_str("<div class=\"doc none\">No doc comment.</div>");
-                } else {
-                    let _ = write!(b, "<div class=\"doc\">{}</div>", self.doc_html(pi, root, &g.doc));
-                }
-                b.push_str("</div>");
-            }
-            side.push_str("</ul>");
-        }
-        let sidebar = format!("{}<h3>In {}</h3>{side}", self.package_sidebar(pi, root, Some(mi)), esc(&m.key));
-        self.page(root, &format!("{} - {}", m.key, p.name), &sidebar, &b)
-    }
-
-    /// A signature with its keyword and name marked up.
-    fn sig_html(&self, name: &str, sig: &str, kind: &str) -> String {
-        let (kw, rest) = match sig.split_once(' ') {
-            Some((kw, rest)) if kw.starts_with("def") && rest.starts_with(name) => (Some(kw), rest),
-            _ => (None, sig),
-        };
-        let mut s = String::new();
-        if let Some(kw) = kw {
-            let _ = write!(s, "<span class=\"kw\">{kw}</span> ");
-        }
-        match rest.strip_prefix(name) {
-            Some(tail) => {
-                let _ = write!(s, "<span class=\"{kind}\">{}</span>{}", esc(name), esc(tail));
-            }
-            None => s.push_str(&esc(rest)),
-        }
-        s
-    }
-
-    fn render_source(&self, pi: usize, mi: usize) -> String {
-        let root = "../../";
-        let m = &self.pkgs[pi].modules[mi];
-        let mut b = format!(
-            "<div class=\"crumbs\"><a href=\"../index.html\">{}</a> :: <a href=\"../{}.html\">{}</a> :: </div><h1>{}</h1><pre class=\"source\">",
-            esc(&self.pkgs[pi].name),
-            m.key,
-            esc(&m.key),
-            esc(&m.file)
-        );
-        for (i, l) in m.source.lines().enumerate() {
-            let n = i + 1;
-            let cls = if l.trim_start().starts_with('#') { " class=\"c\"" } else { "" };
-            let _ = write!(b, "<span id=\"L{n}\"{cls}><a class=\"ln\" href=\"#L{n}\">{n}</a>{}</span>", esc(l));
-        }
-        b.push_str("</pre>");
-        self.page(root, &m.file, &self.package_sidebar(pi, root, Some(mi)), &b)
-    }
-
-    fn render_guide(&self, pi: usize, mi: usize, md: &str) -> String {
-        let root = "../";
-        let m = &self.pkgs[pi].modules[mi];
-        let body = format!(
-            "<div class=\"crumbs\"><a href=\"index.html\">{p}</a> :: <a href=\"{k}.html\">{k}</a> :: </div><div class=\"guide\">{}</div>",
-            self.markdown(pi, root, "docs/prelude", md),
-            p = esc(&self.pkgs[pi].name),
-            k = m.key
-        );
-        self.page(root, &format!("{} guide", m.key), &self.package_sidebar(pi, root, Some(mi)), &body)
-    }
-
-    /// Enough Markdown for docs/prelude/*.md: headings, fenced code, lists,
-    /// tables, paragraphs, `code`, **bold** and links. `base` is the
-    /// Markdown file's folder in the repository (`docs/prelude`), which its
-    /// relative links start from.
-    fn markdown(&self, pi: usize, root: &str, base: &str, md: &str) -> String {
-        let mut out = String::new();
-        let lines: Vec<&str> = md.lines().collect();
-        let mut i = 0;
-        let span = |t: &str| self.md_inline(pi, root, base, t);
-        while i < lines.len() {
-            let l = lines[i];
-            let t = l.trim();
-            if t.is_empty() {
-                i += 1;
-            } else if t.starts_with("```") {
-                let mut code = vec![];
-                i += 1;
-                while i < lines.len() && !lines[i].trim_start().starts_with("```") {
-                    code.push(self.linkify(pi, root, lines[i], true));
-                    i += 1;
-                }
-                i += 1;
-                let _ = write!(out, "<pre class=\"ex\"><code>{}</code></pre>", code.join("\n"));
-            } else if let Some(h) = (1..=6).find(|&n| t.starts_with(&"#".repeat(n)) && t[n..].starts_with(' ')) {
-                let text = t[h..].trim();
-                let id = heading_slug(text);
-                let _ = write!(out, "<h{h} id=\"{id}\">{}</h{h}>", span(text));
-                i += 1;
-            } else if t.starts_with('|') {
-                out.push_str("<table class=\"md\">");
-                let mut first = true;
-                while i < lines.len() && lines[i].trim().starts_with('|') {
-                    let row = lines[i].trim().trim_matches('|');
-                    i += 1;
-                    if row.chars().all(|c| "-:| ".contains(c)) {
-                        continue;
-                    }
-                    let tag = if first { "th" } else { "td" };
-                    out.push_str("<tr>");
-                    for cell in split_cells(row) {
-                        let _ = write!(out, "<{tag}>{}</{tag}>", span(cell.trim()));
-                    }
-                    out.push_str("</tr>");
-                    first = false;
-                }
-                out.push_str("</table>");
-            } else if list_marker(t).is_some() {
-                let ordered = !(t.starts_with("- ") || t.starts_with("* "));
-                let tag = if ordered { "ol" } else { "ul" };
-                let _ = write!(out, "<{tag}>");
-                while i < lines.len() {
-                    let Some(n) = list_marker(lines[i].trim()) else { break };
-                    let mut item = lines[i].trim()[n..].to_string();
-                    i += 1;
-                    while i < lines.len() && lines[i].starts_with("  ") && list_marker(lines[i].trim()).is_none() {
-                        item.push(' ');
-                        item.push_str(lines[i].trim());
-                        i += 1;
-                    }
-                    let _ = write!(out, "<li>{}</li>", span(&item));
-                }
-                let _ = write!(out, "</{tag}>");
-            } else {
-                let mut para = vec![];
-                while i < lines.len() {
-                    let t = lines[i].trim();
-                    if t.is_empty() || t.starts_with("```") || t.starts_with('#') || t.starts_with('|') || list_marker(t).is_some() {
-                        break;
-                    }
-                    para.push(t);
-                    i += 1;
-                }
-                let tag = if para[0].starts_with("> ") { "blockquote" } else { "p" };
-                let text = para.iter().map(|p| p.trim_start_matches("> ")).collect::<Vec<_>>().join(" ");
-                let _ = write!(out, "<{tag}>{}</{tag}>", span(&text));
-            }
-        }
-        out
-    }
-
-    /// Markdown inline: `code`, **bold**, [text](link). Links to another
-    /// guide (`ui.md`, `../plugins/hex.md`) go to its page here; other
-    /// links keep only their text.
-    fn md_inline(&self, pi: usize, root: &str, base: &str, text: &str) -> String {
-        let mut out = String::new();
-        let mut rest = text;
-        loop {
-            let next = rest.find(['`', '[', '*']);
-            let Some(a) = next else { break };
-            let c = rest.as_bytes()[a];
-            if c == b'`' {
-                if let Some(b) = rest[a + 1..].find('`') {
-                    out.push_str(&self.inline(pi, root, &rest[..a]));
-                    let _ = write!(out, "<code>{}</code>", self.linkify(pi, root, &rest[a + 1..a + 1 + b], true));
-                    rest = &rest[a + 2 + b..];
-                    continue;
-                }
-            } else if c == b'*' && rest[a..].starts_with("**") {
-                if let Some(b) = rest[a + 2..].find("**") {
-                    out.push_str(&self.inline(pi, root, &rest[..a]));
-                    let _ = write!(out, "<strong>{}</strong>", self.md_inline(pi, root, base, &rest[a + 2..a + 2 + b]));
-                    rest = &rest[a + 4 + b..];
-                    continue;
-                }
-            } else if c == b'['
-                && let Some(close) = rest[a..].find("](") {
-                let label = &rest[a + 1..a + close];
-                if let Some(end) = rest[a + close..].find(')') {
-                    let target = &rest[a + close + 2..a + close + end];
-                    out.push_str(&self.inline(pi, root, &rest[..a]));
-                    let label_html = self.md_inline(pi, root, base, label);
-                    match self.guide_link(base, target) {
-                        Some(href) => {
-                            let _ = write!(out, "<a href=\"{root}{href}\">{label_html}</a>");
-                        }
-                        None if target.starts_with("http") => {
-                            let _ = write!(out, "<a href=\"{}\">{label_html}</a>", esc(target));
-                        }
-                        None => out.push_str(&label_html),
-                    }
-                    rest = &rest[a + close + end + 1..];
-                    continue;
-                }
-            }
-            // Not markup: emit up to and including this character.
-            out.push_str(&self.inline(pi, root, &rest[..=a]));
-            rest = &rest[a + 1..];
-        }
-        out.push_str(&self.inline(pi, root, rest));
-        out
-    }
-
-    /// A link from a Markdown file in folder `base` to a guide shown here:
-    /// `ui.md#ids` in docs/prelude -> "prelude/ui-guide.html#ids", and
-    /// `../plugins/hex.md` -> "hex/guide.html", when those pages are in the site.
-    fn guide_link(&self, base: &str, target: &str) -> Option<String> {
-        let (file, frag) = target.split_once('#').map_or((target, None), |(f, h)| (f, Some(h)));
-        if file.contains(':') || !file.ends_with(".md") {
-            return None;
-        }
-        let mut parts: Vec<&str> = base.split('/').filter(|s| !s.is_empty()).collect();
-        for seg in file.split('/') {
-            match seg {
-                "" | "." => {}
-                ".." => {
-                    parts.pop()?;
-                }
-                s => parts.push(s),
-            }
-        }
-        let path = parts.join("/");
-        let frag = frag.map(|f| format!("#{}", anchor(f))).unwrap_or_default();
-        if let Some(key) = path.strip_prefix("docs/prelude/").and_then(|k| k.strip_suffix(".md")) {
-            let pkg = self.pkgs.iter().find(|p| p.kind == Kind::Prelude)?;
-            pkg.modules.iter().find(|m| m.key == key && m.guide.is_some())?;
-            return Some(format!("{}/{key}-guide.html{frag}", pkg.name));
-        }
-        let name = path.strip_prefix("docs/plugins/").and_then(|k| k.strip_suffix(".md"))?;
-        let pkg = self.pkgs.iter().find(|p| p.kind == Kind::BuiltIn && p.name == name && p.guide.is_some())?;
-        Some(format!("{}/guide.html{frag}", pkg.name))
-    }
-
-    /// What kind of package this is, as its page's heading says.
-    fn kind_word(&self, pi: usize) -> &'static str {
-        match self.pkgs[pi].kind {
-            Kind::Prelude => "Prelude",
-            Kind::Game => "Game",
-            Kind::Plugin => "Plugin",
-            Kind::BuiltIn => "Built-in plugin",
-            Kind::Native => "Native plugin",
-        }
-    }
-
-    /// A plugin's description: its manifest's, else its first module's summary.
-    fn description(&self, pi: usize) -> String {
-        let p = &self.pkgs[pi];
-        let d = p.manifest.as_ref().and_then(|m| m.get("description")).and_then(Value::as_str).unwrap_or("");
-        if !d.is_empty() {
-            return d.to_string();
-        }
-        p.modules.first().map(|m| m.summary.clone()).unwrap_or_default()
-    }
-
-    /// The manifest's facts as a table: id, version, kind, engine, requires,
-    /// license, repository and a native half's version and license.
-    fn manifest_html(&self, pi: usize, root: &str) -> String {
-        let Some(m) = self.pkgs[pi].manifest.as_ref().and_then(Value::as_object) else { return String::new() };
-        let text = |v: &Value| match v {
-            Value::String(s) => s.clone(),
-            Value::Null => String::new(),
-            other => other.to_string(),
-        };
-        let mut rows = String::new();
-        let mut row = |k: &str, html: String| {
-            if !html.is_empty() {
-                let _ = write!(rows, "<tr><th>{k}</th><td>{html}</td></tr>");
-            }
-        };
-        for k in ["id", "version", "kind", "engine", "license"] {
-            row(k, m.get(k).map(|v| format!("<code>{}</code>", esc(&text(v)))).filter(|h| h != "<code></code>").unwrap_or_default());
-        }
-        if let Some(Value::Array(reqs)) = m.get("requires") {
-            let links: Vec<String> = reqs
-                .iter()
-                .map(|r| {
-                    let n = text(r);
-                    match self.pkgs.iter().find(|p| p.name == n) {
-                        Some(_) => format!("<a class=\"mod\" href=\"{root}{n}/index.html\">{}</a>", esc(&n)),
-                        None => format!("<code>{}</code>", esc(&n)),
-                    }
-                })
-                .collect();
-            row("requires", links.join(", "));
-        }
-        if let Some(r) = m.get("repository").map(text).filter(|r| !r.is_empty()) {
-            let html = if r.starts_with("https://") || r.starts_with("http://") { format!("<a href=\"{0}\">{0}</a>", esc(&r)) } else { esc(&r) };
-            row("repository", html);
-        }
-        if let Some(n) = m.get("native") {
-            let mut parts = vec!["Rust functions built into the engine".to_string()];
-            for k in ["version", "license"] {
-                if let Some(v) = n.get(k).and_then(Value::as_str) {
-                    parts.push(format!("{k} <code>{}</code>", esc(v)));
-                }
-            }
-            row("native", parts.join(", "));
-        }
-        if rows.is_empty() {
-            return rows;
-        }
-        format!("<table class=\"meta\">{rows}</table>")
-    }
-
-    fn render_package(&self, pi: usize) -> String {
-        let root = "../";
-        let p = &self.pkgs[pi];
-        let mut b = match p.kind {
-            Kind::Prelude => "<h1>Prelude</h1><p>Helpers every game gets. Each module is one file in <code>crates/gay-core/prelude/</code>; \
-                 they share one namespace with the game.</p>"
-                .to_string(),
-            _ => format!("<h1>{} <span class=\"mod\">{}</span></h1>", self.kind_word(pi), esc(&p.name)),
-        };
-        if p.kind != Kind::Prelude && p.kind != Kind::Game {
-            let d = self.description(pi);
-            if !d.is_empty() {
-                let _ = write!(b, "<p class=\"summary\">{}</p>", self.inline(pi, root, &d));
-            }
-            let mut links = vec![];
-            if p.guide.is_some() {
-                links.push("<a href=\"guide.html\">Guide</a>".to_string());
-            }
-            match p.kind {
-                Kind::BuiltIn => links.push(format!("load it with <code>requires: [{}]</code> in config", esc(&p.name))),
-                Kind::Native => links.push(format!("built into the engine: name it in config <code>requires: [{}]</code>", esc(&p.name))),
-                _ => {}
-            }
-            if !links.is_empty() {
-                let _ = write!(b, "<div class=\"meta\">{}</div>", links.join(" · "));
-            }
-            b.push_str(&self.manifest_html(pi, root));
-        }
-        if !p.modules.is_empty() {
-            b.push_str("<h2>Modules</h2><table class=\"items\">");
-            for m in &p.modules {
-                let _ = write!(
-                    b,
-                    "<tr><td><a class=\"mod\" href=\"{}.html\">{}</a></td><td>{}</td></tr>",
-                    m.key,
-                    esc(&m.key),
-                    self.inline(pi, root, &m.summary)
-                );
-            }
-            b.push_str("</table>");
-        }
-        if let Some(readme) = &p.readme {
-            let _ = write!(b, "<h2>README</h2><div class=\"guide readme\">{}</div>", self.markdown(pi, root, &p.readme_base, readme));
-        }
-        self.page(root, &p.name, &self.package_sidebar(pi, root, None), &b)
-    }
-
-    fn render_package_guide(&self, pi: usize, md: &str) -> String {
-        let root = "../";
-        let p = &self.pkgs[pi];
-        let body = format!(
-            "<div class=\"crumbs\"><a href=\"index.html\">{}</a> :: </div><div class=\"guide\">{}</div>",
-            esc(&p.name),
-            self.markdown(pi, root, "docs/plugins", md)
-        );
-        self.page(root, &format!("{} guide", p.name), &self.package_sidebar(pi, root, None), &body)
-    }
-
-    fn render_index(&self) -> String {
-        let root = "";
-        let mut b = String::from("<h1>GAY Engine docs</h1>");
-        let mut side = String::new();
-        // The prelude, games and plugin folders list their modules; the
-        // engine's own plugins, one line each.
-        for (title, kinds) in [
-            ("Prelude", &[Kind::Prelude][..]),
-            ("Games and plugins", &[Kind::Game, Kind::Plugin][..]),
-            ("Built-in plugins", &[Kind::BuiltIn][..]),
-            ("Native plugins", &[Kind::Native][..]),
-        ] {
-            let list: Vec<usize> = (0..self.pkgs.len()).filter(|&pi| kinds.contains(&self.pkgs[pi].kind)).collect();
-            if list.is_empty() {
-                continue;
-            }
-            let _ = write!(side, "<h3>{title}</h3><ul>");
-            let engine = matches!(kinds[0], Kind::BuiltIn | Kind::Native);
-            if engine {
-                let _ = write!(b, "<h2>{title}</h2><table class=\"items\">");
-            }
-            for pi in list {
-                let p = &self.pkgs[pi];
-                let _ = write!(side, "<li><a href=\"{}/index.html\">{}</a></li>", p.name, esc(&p.name));
-                if engine {
-                    let _ = write!(
-                        b,
-                        "<tr><td><a class=\"mod\" href=\"{}/index.html\">{}</a></td><td>{}</td></tr>",
-                        p.name,
-                        esc(&p.name),
-                        self.inline(pi, root, &first_sentence(&[self.description(pi)]))
-                    );
-                    continue;
-                }
-                let _ = write!(b, "<h2><a href=\"{}/index.html\">{}</a></h2><table class=\"items\">", p.name, esc(&p.name));
-                for (mi, m) in p.modules.iter().enumerate() {
-                    let _ = write!(
-                        b,
-                        "<tr><td><a class=\"mod\" href=\"{}\">{}</a></td><td>{}</td></tr>",
-                        self.url(pi, mi),
-                        esc(&m.key),
-                        self.inline(pi, root, &m.summary)
-                    );
-                }
-                b.push_str("</table>");
-            }
-            if engine {
-                b.push_str("</table>");
-            }
-            side.push_str("</ul>");
-        }
-        self.page(root, "GAY Engine docs", &side, &b)
-    }
-
-    fn render_all(&self) -> String {
-        let root = "";
-        let mut all: BTreeMap<(String, String), String> = BTreeMap::new();
-        for (pi, p) in self.pkgs.iter().enumerate() {
-            for (mi, m) in p.modules.iter().enumerate() {
-                for s in &m.sections {
-                    for g in &s.groups {
-                        for it in g.items.iter().filter(|it| self.shown(it)) {
-                            all.insert(
-                                (it.name.clone(), p.name.clone()),
-                                format!(
-                                    "<li><a class=\"{}\" href=\"{}#{}\">{}</a> <span class=\"where\">{}::{}</span></li>",
-                                    it.kind,
-                                    self.url(pi, mi),
-                                    anchor(&it.name),
-                                    esc(&it.name),
-                                    esc(&p.name),
-                                    esc(&m.key)
-                                ),
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        let b = format!("<h1>All items</h1><ul class=\"all\">{}</ul>", all.into_values().collect::<String>());
-        self.page(root, "All items", "", &b)
-    }
-
-    fn search_index(&self) -> String {
-        let mut rows = vec![];
-        for (pi, p) in self.pkgs.iter().enumerate() {
-            if !matches!(p.kind, Kind::Prelude | Kind::Game) {
-                rows.push(serde_json::json!([p.name, "mod", p.name, "", format!("{}/index.html", p.name), first_sentence(&[self.description(pi)])]));
-            }
-            for (mi, m) in p.modules.iter().enumerate() {
-                rows.push(serde_json::json!([m.key, "mod", p.name, "", self.url(pi, mi), m.summary]));
-                for s in &m.sections {
-                    for g in &s.groups {
-                        let sum = first_sentence(&g.doc);
-                        for it in g.items.iter().filter(|it| self.shown(it)) {
-                            let url = format!("{}#{}", self.url(pi, mi), anchor(&it.name));
-                            rows.push(serde_json::json!([it.name, it.kind, p.name, m.key, url, sum]));
-                        }
-                    }
-                }
-            }
-        }
-        format!("window.SEARCH_INDEX = {};\n", serde_json::Value::Array(rows))
-    }
-
-    /// Every file of the site: (path relative to the output folder, contents).
-    pub fn render(&self) -> Vec<(String, String)> {
-        let mut files = vec![
-            ("index.html".to_string(), self.render_index()),
-            ("all.html".to_string(), self.render_all()),
-            ("search-index.js".to_string(), self.search_index()),
-            ("search.js".to_string(), SEARCH_JS.to_string()),
-            ("style.css".to_string(), STYLE_CSS.to_string()),
-        ];
-        for (pi, p) in self.pkgs.iter().enumerate() {
-            files.push((format!("{}/index.html", p.name), self.render_package(pi)));
-            if let Some(g) = &p.guide {
-                files.push((format!("{}/guide.html", p.name), self.render_package_guide(pi, g)));
-            }
-            for (mi, m) in p.modules.iter().enumerate() {
-                files.push((self.url(pi, mi), self.render_module(pi, mi)));
-                if !m.source.is_empty() {
-                    files.push((format!("{}/src/{}.html", p.name, m.key), self.render_source(pi, mi)));
-                }
-                if let Some(g) = &m.guide {
-                    files.push((format!("{}/{}-guide.html", p.name, m.key), self.render_guide(pi, mi, g)));
-                }
-            }
-        }
-        files
-    }
-}
-
-/// A heading's id as GitHub makes it, so `ui.md#popups-effects-and-the-cursor`
-/// links work: lowercase, punctuation dropped, spaces to `-`.
-fn heading_slug(text: &str) -> String {
-    text.to_lowercase()
-        .chars()
-        .filter_map(|c| match c {
-            ' ' => Some('-'),
-            c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
-            _ => None,
+            })
+            .collect();
+        json!({
+            "name": p.name, "kind": kind_name(p.kind), "manifest": p.manifest, "readme": p.readme,
+            "readme-base": p.readme_base, "guide": p.guide, "description-first": first_sentence(std::slice::from_ref(&description)),
+            "description": description, "modules": modules,
         })
-        .collect()
-}
-
-/// The length of a list marker (`- `, `* `, `1. `) at the start of t.
-fn list_marker(t: &str) -> Option<usize> {
-    if t.starts_with("- ") || t.starts_with("* ") {
-        return Some(2);
     }
-    let digits = t.chars().take_while(char::is_ascii_digit).count();
-    (digits > 0 && t[digits..].starts_with(". ")).then_some(digits + 2)
-}
 
-/// Table cells, keeping `|` inside backticks.
-fn split_cells(row: &str) -> Vec<&str> {
-    let mut cells = vec![];
-    let mut start = 0;
-    let mut in_code = false;
-    for (i, c) in row.char_indices() {
-        match c {
-            '`' => in_code = !in_code,
-            '|' if !in_code => {
-                cells.push(&row[start..i]);
-                start = i + 1;
-            }
-            _ => {}
+    /// Write the site into `out`: the style sheet and the search script, then
+    /// every page, from site.ys.
+    pub fn write(&self, out: &Path) -> Result<()> {
+        std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
+        for (name, text) in [("style.css", STYLE_CSS), ("search.js", SEARCH_JS)] {
+            std::fs::write(out.join(name), text).with_context(|| format!("writing {}", out.join(name).display()))?;
+        }
+        let args = [out.display().to_string(), self.to_json().to_string()];
+        match crate::script::run_embedded("doc/site.ys", SITE_YS, &args) {
+            Ok(0) => Ok(()),
+            Ok(code) => bail!("doc: the page renderer stopped with status {code}"),
+            Err(e) => bail!("doc: the page renderer: {e}"),
         }
     }
-    cells.push(&row[start..]);
-    cells
 }
 
-const SEARCH_JS: &str = r#"// Search over window.SEARCH_INDEX: [name, kind, package, module, url, summary].
-(function () {
-  const root = document.body.dataset.root || "";
-  const input = document.getElementById("search");
-  const main = document.getElementById("main");
-  const results = document.getElementById("results");
-  const index = window.SEARCH_INDEX || [];
-  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  function score(row, q) {
-    const n = row[0].toLowerCase();
-    if (n === q) return 0;
-    if (n.startsWith(q)) return 1;
-    if (n.split("-").some((p) => p.startsWith(q))) return 2;
-    if (n.includes(q)) return 3;
-    if ((row[5] || "").toLowerCase().includes(q)) return 5;
-    return -1;
-  }
-  function run() {
-    const q = input.value.trim().toLowerCase();
-    const url = new URL(location.href);
-    if (q) url.searchParams.set("search", q); else url.searchParams.delete("search");
-    history.replaceState(null, "", url);
-    if (!q) { results.hidden = true; main.hidden = false; return; }
-    const hits = [];
-    for (const row of index) {
-      const s = score(row, q);
-      if (s >= 0) hits.push([s, row]);
+/// A package's kind as site.ys names it.
+fn kind_name(k: Kind) -> &'static str {
+    match k {
+        Kind::Prelude => "prelude",
+        Kind::Game => "game",
+        Kind::Plugin => "plugin",
+        Kind::BuiltIn => "builtin",
+        Kind::Native => "native",
     }
-    hits.sort((a, b) => a[0] - b[0] || a[1][0].length - b[1][0].length || a[1][0].localeCompare(b[1][0]));
-    const rows = hits.slice(0, 200).map(([, r]) => {
-      const where = r[3] ? r[2] + "::" + r[3] : r[2];
-      return '<tr><td><a class="' + r[1] + '" href="' + root + r[4] + '">' + esc(r[0]) +
-        '</a> <span class="where">' + esc(where) + "</span></td><td>" + esc(r[5] || "") + "</td></tr>";
-    });
-    results.innerHTML = "<h1>Results for " + esc(q) + "</h1>" +
-      (rows.length ? '<table class="items">' + rows.join("") + "</table>" : "<p>No results.</p>");
-    results.hidden = false; main.hidden = true;
-  }
-  input.addEventListener("input", run);
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { input.value = ""; run(); input.blur(); }
-    if (e.key === "Enter") { const a = results.querySelector("a"); if (a) location.href = a.href; }
-  });
-  document.addEventListener("keydown", (e) => {
-    if ((e.key === "/" || e.key === "s") && document.activeElement !== input) { e.preventDefault(); input.focus(); }
-  });
-  const q = new URL(location.href).searchParams.get("search");
-  if (q) { input.value = q; run(); }
-})();
-"#;
-
-const STYLE_CSS: &str = r#":root {
-  --bg: #ffffff; --fg: #1f2328; --muted: #656d76; --line: #d8dee4; --side: #f6f8fa;
-  --code: #f3f4f6; --link: #0b62c4; --fn: #8a3ffc; --value: #b45309; --macro: #0f766e; --mod: #0b62c4;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15171c; --fg: #e3e6ea; --muted: #9aa3ad; --line: #2c313a; --side: #1b1e24;
-    --code: #22262e; --link: #6cb3ff; --fn: #c4a7ff; --value: #f5b971; --macro: #5fd4c4; --mod: #6cb3ff;
-  }
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
-a { color: var(--link); text-decoration: none; }
-a:hover { text-decoration: underline; }
-code, pre { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-header { position: sticky; top: 0; z-index: 2; display: flex; gap: 16px; align-items: center; padding: 10px 16px;
-  background: var(--side); border-bottom: 1px solid var(--line); }
-.brand { font-weight: 700; color: var(--fg); white-space: nowrap; }
-#search { flex: 1; min-width: 0; max-width: 640px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px;
-  background: var(--bg); color: var(--fg); font-size: 15px; }
-.all { white-space: nowrap; }
-.wrap { display: flex; align-items: flex-start; }
-.side { position: sticky; top: 53px; width: 240px; flex: none; height: calc(100vh - 53px); overflow: auto;
-  padding: 12px 16px 40px; border-right: 1px solid var(--line); background: var(--side); font-size: 14px; }
-.side:empty { display: none; }
-.side h3 { margin: 12px 0 4px; font-size: 15px; }
-.side h4 { margin: 12px 0 2px; font-size: 13px; color: var(--muted); font-weight: 600; }
-.side ul { list-style: none; margin: 0; padding: 0; }
-.side li { padding: 1px 0; overflow-wrap: anywhere; }
-.side li.cur > a { font-weight: 700; color: var(--fg); }
-main { flex: 1; min-width: 0; max-width: 960px; padding: 16px 32px 80px; }
-h1 { font-size: 28px; margin: 4px 0 4px; }
-h1 .mod { color: var(--mod); }
-h2 { font-size: 21px; margin: 32px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
-.crumbs, .meta, .where { color: var(--muted); font-size: 14px; }
-.summary { font-size: 17px; }
-p code, li code, td code { background: var(--code); padding: 1px 4px; border-radius: 4px; }
-pre.ex { background: var(--code); padding: 10px 12px; border-radius: 6px; overflow-x: auto; }
-table.items { border-collapse: collapse; width: 100%; }
-table.items td { padding: 4px 12px 4px 0; vertical-align: top; border-bottom: 1px solid var(--line); }
-table.items td:first-child { white-space: nowrap; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
-table.items tr.sec th { text-align: left; padding: 14px 0 4px; font-size: 14px; color: var(--muted); }
-a.fn, span.fn { color: var(--fn); }
-a.value, span.value { color: var(--value); }
-a.macro, span.macro, a.shader, span.shader { color: var(--macro); }
-a.mod { color: var(--mod); }
-.item { margin: 18px 0 26px; }
-.sig { padding: 6px 10px; background: var(--code); border-left: 3px solid var(--fn); border-radius: 0 4px 4px 0; margin: 2px 0;
-  overflow-x: auto; scroll-margin-top: 60px; }
-.sig:target { outline: 2px solid var(--link); }
-.sig .kw { color: var(--muted); }
-.sig .src { float: right; font-size: 13px; margin-left: 12px; }
-table.meta { border-collapse: collapse; margin: 10px 0 4px; font-size: 14px; }
-table.meta th { text-align: left; padding: 2px 16px 2px 0; color: var(--muted); font-weight: 600; vertical-align: top; }
-table.meta td { padding: 2px 0; }
-a.source, span.source { color: var(--value); }
-.tag { margin-left: 10px; font-size: 12px; color: var(--muted); border: 1px solid var(--line); padding: 0 5px; border-radius: 8px; }
-.doc { margin: 6px 0 0 14px; }
-.doc p { margin: 6px 0; }
-.doc.none { color: var(--muted); font-style: italic; font-size: 14px; }
-pre.source { background: var(--code); padding: 10px 0; border-radius: 6px; overflow-x: auto; }
-pre.source span { display: block; padding-right: 12px; scroll-margin-top: 60px; }
-pre.source span:target { background: color-mix(in srgb, var(--link) 22%, transparent); }
-pre.source .c { color: var(--muted); }
-pre.source .ln { display: inline-block; width: 4.5em; padding-right: 1em; text-align: right; color: var(--muted); user-select: none; }
-ul.all { columns: 3 260px; padding-left: 18px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
-.guide table.md { border-collapse: collapse; }
-.guide table.md td, .guide table.md th { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
-blockquote { margin: 8px 0; padding: 2px 14px; border-left: 3px solid var(--line); color: var(--muted); }
-a.n { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--link) 55%, transparent); text-underline-offset: 2px; }
-a.n:hover { color: var(--link); }
-@media (max-width: 760px) {
-  .side { display: none; }
-  main { padding: 12px 16px 60px; }
-  header { gap: 10px; padding: 8px 16px; }
-  .all { display: none; }
-}
-"#;
 
 #[cfg(test)]
 mod tests {
@@ -1768,51 +929,6 @@ def demo-d: vector(1 2)
         assert!(s1.groups[3].doc.is_empty(), "a note with a blank line after it is not a doc");
     }
 
-    #[test]
-    fn links_names_and_hides_internals() {
-        let pkg = Package { name: "prelude".into(), kind: Kind::Prelude, modules: vec![parse_module("demo", "demo.ys", SRC)], ..Default::default() };
-        let site = Site::new(vec![pkg], false);
-        let html = site.render_module(0, 0);
-        assert!(html.contains("id=\"demo-a\""));
-        assert!(!html.contains("demo-impl-x"), "internal names are hidden");
-        assert!(html.contains("<code><a class=\"n\" href=\"../prelude/demo.html#demo-a\">demo-a</a></code>"));
-        assert!(html.contains("<a class=\"n\" href=\"../prelude/demo.html#demo-c\">demo-c</a>(1)"));
-        // A word that merely matches a short name is not linked in prose.
-        assert_eq!(site.linkify(0, "", "LIMIT is ten", false), "LIMIT is ten");
-        assert_eq!(anchor("hit?"), "hit_3F");
-        let (n, undoc) = site.counts();
-        assert_eq!(n, 5);
-        assert_eq!(undoc.iter().map(|u| u.3.as_str()).collect::<Vec<_>>(), ["demo-d"]);
-        let private = Site::new(vec![Package { name: "prelude".into(), kind: Kind::Prelude, modules: vec![parse_module("demo", "demo.ys", SRC)], ..Default::default() }], true);
-        assert!(private.render_module(0, 0).contains("demo-impl-x"));
-    }
-
-    #[test]
-    fn whole_prelude_renders() {
-        let site = Site::new(vec![prelude_package()], false);
-        let files = site.render();
-        let sprite = &files.iter().find(|(p, _)| p == "prelude/sprite.html").unwrap().1;
-        assert!(sprite.contains("id=\"anim-frame\""));
-        assert!(sprite.contains("Name of the frame (atlas region) showing at time t."));
-        assert!(files.iter().any(|(p, _)| p == "prelude/sprite-guide.html"));
-        // Every prelude module has a summary.
-        for m in &site.pkgs[0].modules {
-            assert!(!m.summary.is_empty(), "{} has no summary", m.file);
-        }
-    }
-
-    #[test]
-    fn markdown_guides() {
-        let site = Site::new(vec![prelude_package()], false);
-        let html = site.markdown(0, "../", "docs/prelude", "# t\n\nSee [ui](ui.md) and `hit?(a b)`.\n\n| a | b |\n|---|---|\n| `x\\|y` | 2 |\n\n- one\n  two\n- three\n");
-        assert!(html.contains("<h1 id=\"t\">t</h1>"));
-        assert!(html.contains("<a href=\"../prelude/ui-guide.html\">ui</a>"));
-        assert!(html.contains("<code><a class=\"n\" href=\"../prelude/core.html#hit_3F\">hit?</a>(a b)</code>"));
-        assert!(html.contains("<li>one two</li>"));
-        assert_eq!(heading_slug("Popups, effects and the `cursor`"), "popups-effects-and-the-cursor");
-        assert!(html.contains("<th>a</th>"));
-    }
-
     /// A folder under the system's temp folder, removed at the end.
     struct Tmp(PathBuf);
     impl Tmp {
@@ -1836,14 +952,93 @@ def demo-d: vector(1 2)
         }
     }
 
+    /// Every page site.ys writes for `site`, as (path from the top, text).
+    fn render(site: &Site) -> Vec<(String, String)> {
+        fn walk(top: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    walk(top, &p, out);
+                } else {
+                    let rel = p.strip_prefix(top).unwrap().to_string_lossy().replace('\\', "/");
+                    out.push((rel, std::fs::read_to_string(&p).unwrap()));
+                }
+            }
+        }
+        let t = Tmp::new("site");
+        site.write(&t.0).unwrap();
+        let mut files = vec![];
+        walk(&t.0, &t.0, &mut files);
+        files.sort();
+        files
+    }
+
     fn page<'a>(files: &'a [(String, String)], path: &str) -> &'a str {
         &files.iter().find(|(p, _)| p == path).unwrap_or_else(|| panic!("no page {path}")).1
     }
 
     #[test]
-    fn built_in_plugins_have_a_page_with_their_manifest_readme_and_guide() {
-        let site = Site::new(vec![prelude_package(), engine_plugin("hex"), engine_plugin("procgen")], false);
-        let files = site.render();
+    fn links_names_and_hides_internals() {
+        let demo = || Package { name: "prelude".into(), kind: Kind::Prelude, modules: vec![parse_module("demo", "demo.ys", SRC)], ..Default::default() };
+        let site = Site::new(vec![demo()], false);
+        let files = render(&site);
+        let html = page(&files, "prelude/demo.html");
+        assert!(html.contains("id=\"demo-a\""));
+        assert!(!html.contains("demo-impl-x"), "internal names are hidden");
+        assert!(html.contains("<code><a class=\"n\" href=\"../prelude/demo.html#demo-a\">demo-a</a></code>"));
+        assert!(html.contains("<a class=\"n\" href=\"../prelude/demo.html#demo-c\">demo-c</a>(1)"));
+        assert!(page(&files, "search-index.js").contains("demo-a"));
+        let (n, undoc) = site.counts();
+        assert_eq!(n, 5);
+        assert_eq!(undoc.iter().map(|u| u.3.as_str()).collect::<Vec<_>>(), ["demo-d"]);
+        let private = Site::new(vec![demo()], true);
+        assert!(page(&render(&private), "prelude/demo.html").contains("demo-impl-x"));
+    }
+
+    #[test]
+    fn names_that_need_escaping_get_safe_anchors() {
+        let src = "!ys-0\n# ---- odd: names ----\n\n# True when hit; see `odd-hit?`.\ndefn odd-hit?(a b): a\n";
+        let site = Site::new(vec![Package { name: "prelude".into(), kind: Kind::Prelude, modules: vec![parse_module("odd", "odd.ys", src)], ..Default::default() }], false);
+        let html = render(&site).into_iter().find(|(p, _)| p == "prelude/odd.html").unwrap().1;
+        assert!(html.contains("id=\"odd-hit_3F\""), "{html}");
+        assert!(html.contains("href=\"../prelude/odd.html#odd-hit_3F\">odd-hit?</a>"));
+    }
+
+    /// The whole engine's site: the prelude with its guides, and every
+    /// built-in and native plugin. It is rendered once, for several checks.
+    #[test]
+    fn the_engine_site_renders() {
+        let mut pkgs = vec![prelude_package()];
+        pkgs.extend(engine_plugin_names().iter().map(|n| engine_plugin(n)));
+        for p in &pkgs {
+            assert!(p.warnings.is_empty(), "{}: {:?}", p.name, p.warnings);
+        }
+        // Every prelude module has a summary.
+        for m in &pkgs[0].modules {
+            assert!(!m.summary.is_empty(), "{} has no summary", m.file);
+        }
+        let site = Site::new(pkgs, false);
+        let json = site.to_json();
+        for p in json["packages"].as_array().unwrap() {
+            assert!(!p["description"].as_str().unwrap().is_empty(), "{} has no description", p["name"]);
+        }
+        let files = render(&site);
+        for p in &site.pkgs[1..] {
+            page(&files, &format!("{}/index.html", p.name));
+        }
+
+        // The prelude's module pages and guides.
+        let sprite = page(&files, "prelude/sprite.html");
+        assert!(sprite.contains("id=\"anim-frame\""));
+        assert!(sprite.contains("Name of the frame (atlas region) showing at time t."));
+        let ui = page(&files, "prelude/ui-guide.html");
+        assert!(ui.contains("<a href=\"../prelude/input-guide.html#rebinding-menus\">input</a>"), "a link to another guide's heading");
+        assert!(ui.contains("<a class=\"n\" href=\"../prelude/ui.html#ui-new\">ui-new</a>(opts)"), "code links its names");
+        assert!(ui.contains("<a class=\"n\" href=\"../prelude/rich.html#rich-text\">rich-text</a> group"), "so does prose");
+        assert!(ui.contains("<table class=\"md\">") && ui.contains("<pre class=\"ex\">"));
+        assert!(!page(&files, "prelude/tween-guide.html").contains("\"><a class=\"n\""), "no link inside a link");
+
+        // A built-in plugin: its manifest, README and guide.
         let index = page(&files, "hex/index.html");
         assert!(index.contains("Built-in plugin <span class=\"mod\">hex</span>"));
         assert!(index.contains("<th>version</th><td><code>1.1</code></td>"), "the manifest's facts");
@@ -1852,28 +1047,23 @@ def demo-d: vector(1 2)
         // The README's link to docs/plugins/hex.md goes to the guide page here.
         assert!(index.contains("<a href=\"../hex/guide.html\">"), "{index}");
         assert!(page(&files, "hex/guide.html").contains("<h1"));
-        let module = page(&files, "hex/hex.html");
-        assert!(module.contains("id=\"hex-distance\""));
-        assert!(files.iter().any(|(p, _)| p == "hex/src/hex.html"));
+        assert!(page(&files, "hex/hex.html").contains("id=\"hex-distance\""));
+        page(&files, "hex/src/hex.html");
+        // A guide's picture isn't copied: its text stays.
+        assert!(page(&files, "procgen/guide.html").contains("<p>Caves, rooms"));
         // The site's front page lists it with its description.
         assert!(page(&files, "index.html").contains("<h2>Built-in plugins</h2>"));
-        // A game's or another plugin's text links to it.
-        assert!(site.linkify(2, "", "hex-distance(a b)", false).contains("href=\"hex/hex.html#hex-distance\""));
-    }
 
-    #[test]
-    fn native_plugins_list_their_functions_and_join_their_ys_half() {
-        let site = Site::new(vec![engine_plugin("spatial"), engine_plugin("yarn")], false);
-        let files = site.render();
+        // A native plugin lists its functions; yarn joins its native half.
         let spatial = page(&files, "spatial/spatial.html");
         assert!(spatial.contains("id=\"grid-near\""), "{spatial}");
         assert!(spatial.contains("grid-near</span>(g x y r)"));
         assert!(!spatial.contains("No doc comment."), "every native function has its line of docs");
         assert!(!files.iter().any(|(p, _)| p.starts_with("spatial/src/")), "no source page for Rust functions");
         assert!(page(&files, "spatial/index.html").contains("Native plugin <span class=\"mod\">spatial</span>"));
-        // yarn is a built-in plugin with a native half: one package, both halves.
-        assert_eq!(site.pkgs[1].kind, Kind::BuiltIn);
-        let keys: Vec<&str> = site.pkgs[1].modules.iter().map(|m| m.key.as_str()).collect();
+        let yarn = site.pkgs.iter().find(|p| p.name == "yarn").unwrap();
+        assert_eq!(yarn.kind, Kind::BuiltIn);
+        let keys: Vec<&str> = yarn.modules.iter().map(|m| m.key.as_str()).collect();
         assert_eq!(keys, ["yarn", "native"]);
         assert!(page(&files, "yarn/native.html").contains("id=\"yarn-compile\""));
         assert!(page(&files, "yarn/index.html").contains("<th>native</th>"));
@@ -1894,8 +1084,8 @@ def demo-d: vector(1 2)
         assert_eq!((p.name.as_str(), p.kind), ("trail", Kind::Plugin));
         assert!(p.warnings.is_empty(), "{:?}", p.warnings);
         assert_eq!(p.modules.len(), 1, "tests/ doesn't load");
-        let site = Site::new(vec![prelude_package(), engine_plugin("hex"), p], false);
-        let files = site.render();
+        let site = Site::new(vec![engine_plugin("hex"), p], false);
+        let files = render(&site);
         let index = page(&files, "trail/index.html");
         assert!(index.contains("Plugin <span class=\"mod\">trail</span>"));
         assert!(index.contains("Trails behind moving things."));
@@ -1932,13 +1122,17 @@ def demo-d: vector(1 2)
             "name: tail\nkind: source\nrun: [python3, tail.py]\nops:\n  lines: {kind: stream, args: \"{path}\", doc: \"New lines of a file.\"}\n  size: {kind: call, doc: \"Its size.\"}\n",
         );
         let p = folder_package(&t.0.join("tail")).unwrap();
+        let key = p.modules[0].key.clone();
+        let mut p = p;
+        p.readme = Some("Call `size`.\n".into());
         let site = Site::new(vec![p], false);
-        let html = site.render_module(0, 0);
+        let files = render(&site);
+        let html = page(&files, &format!("tail/{key}.html"));
         assert!(html.contains("source-open(&quot;tail&quot; &quot;lines&quot; id {path})"), "{html}");
         assert!(html.contains("source-call(&quot;tail&quot; &quot;size&quot; id)"));
         assert!(html.contains("New lines of a file."));
         // An operation's name is no link target.
-        assert!(site.resolve(0, "size").is_none());
+        assert!(page(&files, "tail/index.html").contains("<code>size</code>"));
     }
 
     #[test]
@@ -1952,7 +1146,7 @@ def demo-d: vector(1 2)
         let keys: Vec<&str> = p.modules.iter().map(|m| m.key.as_str()).collect();
         assert_eq!(keys, ["source", "index-2", "source-2"]);
         let site = Site::new(vec![p], false);
-        let files = site.render();
+        let files = render(&site);
         let mut paths: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
         let n = paths.len();
         paths.sort();
@@ -1975,15 +1169,18 @@ def demo-d: vector(1 2)
 
     #[test]
     fn guide_links_resolve_across_prelude_and_plugin_guides() {
-        let site = Site::new(vec![prelude_package(), engine_plugin("hex")], false);
-        assert_eq!(site.guide_link("docs/prelude", "ui.md#ids").as_deref(), Some("prelude/ui-guide.html#ids"));
-        assert_eq!(site.guide_link("docs/plugins", "../prelude/ui.md").as_deref(), Some("prelude/ui-guide.html"));
-        assert_eq!(site.guide_link("docs/prelude", "../plugins/hex.md").as_deref(), Some("hex/guide.html"));
-        assert_eq!(site.guide_link("plugins/hex", "../../docs/plugins/hex.md").as_deref(), Some("hex/guide.html"));
+        // A README read from docs/prelude: its links start there.
+        let md = "[a](ui.md#ids) [b](../prelude/ui.md) [c](../plugins/hex.md) [d](../plugins/sdf.md) [e](../commands.md) [f](../../../x.md) [g](https://example.com/)\n";
+        let links = Package { name: "links".into(), kind: Kind::Plugin, readme: Some(md.into()), readme_base: "docs/prelude".into(), ..Default::default() };
+        let site = Site::new(vec![prelude_package(), engine_plugin("hex"), links], false);
+        let files = render(&site);
+        let index = page(&files, "links/index.html");
+        assert!(index.contains("<a href=\"../prelude/ui-guide.html#ids\">a</a>"), "{index}");
+        assert!(index.contains("<a href=\"../prelude/ui-guide.html\">b</a>"));
+        assert!(index.contains("<a href=\"../hex/guide.html\">c</a>"));
         // Guides of plugins that aren't in the site, and other files, keep only their text.
-        assert_eq!(site.guide_link("docs/prelude", "../plugins/sdf.md"), None);
-        assert_eq!(site.guide_link("docs/prelude", "../commands.md"), None);
-        assert_eq!(site.guide_link("docs", "../../../x.md"), None);
+        assert!(index.contains(" d ") && index.contains(" e ") && index.contains(" f "), "{index}");
+        assert!(index.contains("<a href=\"https://example.com/\">g</a>"));
     }
 
     #[test]
@@ -1999,20 +1196,5 @@ def demo-d: vector(1 2)
         assert!(!out.join("prelude").exists() && !out.join("hex").exists());
         let index = std::fs::read_to_string(out.join("index.html")).unwrap();
         assert!(index.contains("<h3>Games and plugins</h3>") && index.contains("<h3>Native plugins</h3>"));
-    }
-
-    #[test]
-    fn every_engine_plugin_renders() {
-        let mut pkgs = vec![prelude_package()];
-        pkgs.extend(engine_plugin_names().iter().map(|n| engine_plugin(n)));
-        for p in &pkgs {
-            assert!(p.warnings.is_empty(), "{}: {:?}", p.name, p.warnings);
-        }
-        let site = Site::new(pkgs, false);
-        let files = site.render();
-        for p in &site.pkgs[1..] {
-            assert!(files.iter().any(|(f, _)| *f == format!("{}/index.html", p.name)));
-            assert!(!site.description(site.pkgs.iter().position(|q| q.name == p.name).unwrap()).is_empty(), "{} has no description", p.name);
-        }
     }
 }

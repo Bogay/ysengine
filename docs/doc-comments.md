@@ -54,6 +54,7 @@ definitions of the plugin have no docs (a doc comment, or `doc:` for a
 | `--no-prelude` | Only what you name: no prelude and no built-in or native plugins but those named. |
 | `--no-builtin` | Leave out the built-in and native plugins you don't name (the prelude stays). |
 | `--missing` | Also list the public definitions that have no doc comment. |
+| `--json` | Print what was read as JSON instead of writing pages (see below). |
 
 ## Writing doc comments
 
@@ -101,3 +102,33 @@ defn anim-play(player name):
   prelude's, then to the built-in and native plugins'.
 - **Internal names.** Definitions named with `-impl-` (the prelude's
   convention) and `defn-` functions are left out unless you pass `--private`.
+
+## Making the pages another way
+
+`gay doc` reads in Rust and writes in YS. The Rust half
+(`crates/gay-devtools/src/doc.rs`) reads the `.ys` files, the manifests, the
+READMEs and guides into one map; `gay doc --json` prints that map. The pages
+come from `crates/gay-devtools/src/doc/site.ys`, a [script](scripts.md) built
+into the binary that renders the Markdown with `md-page`, links the names
+and writes each page. To make pages of your own, such as a site with
+another look, read the JSON in a script of yours:
+
+```yaml
+!ys-0
+defn main(json-file):
+  asks:
+    site =: ask(read-file(json-file))
+    doc =: json/load(site)
+    say: str(count(doc.packages) ' packages')
+```
+
+```bash
+gay doc --json > out/doc.json
+gay script count.ys out/doc.json
+```
+
+## Cost
+
+Reading is quick; rendering the engine's whole site (about 290 pages) takes
+about 1.5 seconds, most of it in site.ys linking the names in every page.
+

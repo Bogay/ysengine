@@ -156,6 +156,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **Scripts can load built-in packages.** A `gay script` names them on one line,
   `requires =:: [html]`, and they load before its code, as in a server app; `gay lint` and
   `gay lsp` read the same line (docs/scripts.md, "Using built-in packages").
+- **`gay doc` renders its pages in YS.** The pages come from
+  `crates/gay-devtools/src/doc/site.ys`, built into the binary, and their Markdown goes through
+  `md-page`, so guides get emphasis, nested lists and pictures' text right; the Rust renderer
+  (about 1,000 lines) is gone. `gay doc --json` prints what the reader found, for pages of
+  your own (docs/doc-comments.md).
 
 ## 0.6.0 (2026-12-21)
 
