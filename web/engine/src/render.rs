@@ -547,6 +547,7 @@ impl Renderer {
     /// without it the JSON list `view`.
     #[wasm_bindgen(js_name = screenPng)]
     pub fn screen_png(&mut self, packed_view: Option<Vec<u8>>, view: Option<String>, width: u32, height: u32, background: &str, time: f32) -> js_sys::Promise {
+        let hud = std::mem::take(&mut self.gpu.hud); // no F1 overlay, as on the desktop
         let copy = match packed_view {
             Some(p) => self.copy_frame(packed::commands(&p), width, height, width, height, background, time, None),
             None => {
@@ -554,6 +555,7 @@ impl Renderer {
                 self.copy_frame(&list, width, height, width, height, background, time, None)
             }
         };
+        self.gpu.hud = hud;
         wasm_bindgen_futures::future_to_promise(async move {
             mapped(&copy).await.map_err(|e| JsValue::from_str(&e))?;
             let png = copy.0.png().map_err(|e| JsValue::from_str(&e))?;
