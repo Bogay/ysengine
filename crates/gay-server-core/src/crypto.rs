@@ -17,6 +17,7 @@
 //!   `{"ok" true "token" t}`.
 //! - `{"id-token" {..}}`: an OpenID Connect ID token's claims, checked
 //!   ([`crate::oidc`]).
+//! - `{"upload-url" {..}}`: a signed URL to put a file in a bucket ([`crate::presign`]).
 //! - `{"did-signed" {"did-document" doc "did" did "key" key-id "message" t
 //!   "sig" b64url}}`: does the Ed25519 signature `sig` sign `t` with the key
 //!   `key-id` that `did`'s DID document lists for signing? `{"ok" true
@@ -143,6 +144,7 @@ pub fn perform(effect: &Value, now_ms: u64) -> Option<Value> {
             }
         }
         "id-token" => crate::oidc::check(body, now_ms),
+        "upload-url" => crate::presign::perform(body, now_ms),
         "did-signed" => {
             use base64::Engine;
             let t = |k: &str| body.get(k).and_then(Value::as_str).unwrap_or("");

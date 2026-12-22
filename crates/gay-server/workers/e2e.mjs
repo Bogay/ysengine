@@ -269,6 +269,11 @@ async function blobs(base, where) {
   check(`${where}: a 304 by the app's own tag`, r.status, 304);
   check(`${where}: blob-reply missing`, (await fetch(base + '/files/none')).status, 404);
   check(`${where}: blob head`, (await getJson(base, '/blob-head/pics/cat.png'))[1], { ok: true, size: 16, type: 'image/png', sha256: sha(png) });
+  check(`${where}: blob hash`, (await getJson(base, '/blob-hash/pics/cat.png'))[1], { ok: true, sha256: sha(png), size: 16 });
+  check(`${where}: blob hash missing`, (await getJson(base, '/blob-hash/none'))[1].missing, true);
+  const up = (await getJson(base, '/upload-url'))[1];
+  check(`${where}: upload-url`, [up.ok, up.headers, /^https:\/\/s3\.example\.com\/b\/a\/b\.bin\?X-Amz-Algorithm=.*&X-Amz-Signature=[0-9a-f]{64}$/.test(up.url)],
+    [true, { 'content-type': 'application/octet-stream', 'if-none-match': '*' }, true]);
   check(`${where}: blob head missing`, (await getJson(base, '/blob-head/none'))[1].missing, true);
   check(`${where}: blob read`, (await getJson(base, '/blob-read/pics/cat.png'))[1], { ok: true, bytes: b64(png.subarray(2, 6)), start: 2, end: 6, size: 16 });
   for (const k of ['list/c', 'list/a', 'list/b']) await send('PUT', `/files/${k}`, k, 'application/octet-stream');

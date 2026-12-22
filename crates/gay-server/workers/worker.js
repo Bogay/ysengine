@@ -486,6 +486,20 @@ async function blob(b, env, req) {
       if (!o) return missing(b.key);
       return { ok: true, size: o.size, type: o.httpMetadata?.contentType || 'application/octet-stream', sha256: o.customMetadata?.sha256 || '', updated: o.uploaded.getTime() };
     }
+    case 'hash': {
+      // R2 keeps a sha256 it checked itself for what blob-put stored. A file
+      // sent straight to the bucket has none: read it through once.
+      const o = await r2.get(b.key);
+      if (!o) return missing(b.key);
+      let sum = o.checksums.sha256;
+      if (sum) await o.body.cancel();
+      else {
+        const digest = new crypto.DigestStream('SHA-256');
+        await o.body.pipeTo(digest);
+        sum = await digest.digest;
+      }
+      return { ok: true, sha256: [...new Uint8Array(sum)].map((x) => x.toString(16).padStart(2, '0')).join(''), size: o.size };
+    }
     case 'list': {
       const l = await r2.list({ prefix: b.prefix, startAfter: b.after || undefined, limit: b.limit });
       const keys = l.objects.map((o) => o.key);

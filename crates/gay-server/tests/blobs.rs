@@ -15,6 +15,7 @@ const MAIN: &str = r#"routes =::
 - [GET, /files/*, get-file]
 - [DELETE, /files/*, del-file]
 - [GET, /head/*, head-file]
+- [GET, /hash/*, hash-file]
 - [GET, /text/*, text-file]
 - [GET, /read/*, read-file]
 - [GET, /list, list-files]
@@ -30,6 +31,7 @@ defn put-file(req): ask(blob-put(key(req) req.upload.handle) json)
 defn get-file(req): blob-reply(key(req) hash-map("cache-control" "max-age=60"))
 defn del-file(req): ask(blob-delete(key(req)) json)
 defn head-file(req): ask(blob-head(key(req)) json)
+defn hash-file(req): ask(blob-hash(key(req)) json)
 defn text-file(req): ask(blob-text(key(req)) json)
 defn read-file(req): ask(blob-read(key(req) 2 6) json)
 defn list-files(req): ask(blob-list(get(req.query "prefix" "") hash-map("limit" 2 "after" get(req.query "after"))) json)
@@ -149,6 +151,8 @@ fn keep_and_send_files() {
     assert_eq!((head["ok"].clone(), head["size"].clone(), head["type"].clone(), head["sha256"].clone()), (json!(true), json!(PNG.len()), json!("image/png"), json!(sha(PNG))));
     assert!(head["updated"].as_u64().unwrap() > 1_700_000_000_000);
     assert_eq!(h.json("/head/pics/none.png")["missing"], true);
+    assert_eq!(h.json("/hash/pics/cat.png"), json!({"ok": true, "sha256": sha(PNG), "size": PNG.len()}));
+    assert_eq!(h.json("/hash/pics/none.png")["missing"], true);
     let read = h.json("/read/pics/cat.png");
     assert_eq!(read, json!({"ok": true, "bytes": base64::engine::general_purpose::STANDARD.encode(&PNG[2..6]), "start": 2, "end": 6, "size": PNG.len()}));
 

@@ -330,6 +330,8 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
   `blob-put-text(key text)` / `(key text type)` keeps text (`text/plain; charset=utf-8`
   unless given; at most `limits.body-kb`).
 - `blob-head(key)`: `{"ok" true "size" n "type" t "sha256" hex "updated" ms}`.
+- `blob-hash(key)`: `{"ok" true "sha256" hex "size" n}` of the stored bytes themselves. It reads the
+  whole file when the store has no hash it checked (see "Uploads straight to the bucket").
 - `blob-list(prefix)`, `blob-list(prefix {"limit" n "after" key})`: keys in order,
   `{"ok" true "keys" [..] "next" key}`; `next` (nil at the end) is the `after` for the next page.
   At most 1,000 a page.
@@ -386,6 +388,51 @@ the two up together. On Workers they are in an R2 bucket bound as `BLOBS`. `gay-
 test --db` keeps them beside the test's database and removes them after the file;
 without `--db`, blob asks take scripted answers as any other ask, and a test's reply can
 check `blob: key`.
+
+### Uploads straight to the bucket
+
+A file sent through the app is held in memory and stays under `limits.upload-mb`. For bigger
+files, `upload-url(store key opts)` signs a URL the client sends the file to itself, straight
+into an R2 bucket (or any S3-compatible one). On Workers that is the bucket bound as `BLOBS`, so
+the blob asks see the file.
+
+```yaml
+defn start-upload(req):
+  store =::
+    account:: req.env.R2_ACCOUNT
+    bucket: my-api-blobs
+    key-id:: req.env.R2_KEY_ID
+    secret:: req.env.R2_SECRET
+  asks:
+    r =: ask(upload-url(store str("blob/" req.body.sha256) {"size" req.body.size "sha256" req.body.sha256 "once" true}))
+    =>: if(r.ok json(r) json(400 r))
+
+defn finish-upload(req):
+  asks:
+    h =: ask(blob-hash(str("blob/" req.body.sha256)))
+    =>: json(hash-map("ok" (h.sha256 == req.body.sha256)))
+```
+
+The answer is `{"ok" true "url" "headers" {..} "expires" ms}`, or `{"ok" false "error" ..}`. The
+client sends a `PUT` with exactly those headers and a body of exactly `size` bytes; anything else
+is refused by the bucket.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `"size"` | needed | The file's size in bytes. |
+| `"type"` | `application/octet-stream` | The content type the file is kept with. |
+| `"sha256"` | none | The file's hash in hex, kept beside it for `blob-head` and `blob-reply`'s `ETag`. |
+| `"once"` | `false` | `true` refuses a key the bucket already has (a 412), so nobody changes the file later with the same URL. |
+| `"expires"` | `900` | Seconds the URL lasts, a week (604800) at most. |
+
+- The store is `"account"` (R2's account id) or `"endpoint"` (`"https://host"`), `"bucket"`,
+  `"key-id"` and `"secret"` (an R2 API token's S3 credentials), and `"region"` (`"auto"`).
+- The bucket doesn't check `"sha256"`: the client only promises it. Call `blob-hash` before the
+  app relies on the file.
+- Anyone with the URL can use it until it expires, so give it only to the client that asked.
+- A page on another origin needs the bucket's CORS rules to allow `PUT` and those headers.
+- `gay-server run` and `wrangler dev` keep their files locally, where no signed URL reaches. There
+  an app takes the file with an upload route of its own.
 
 ### Crypto
 

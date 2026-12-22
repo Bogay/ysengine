@@ -8,6 +8,7 @@
 //! - `{"hash" ..}`, `{"hmac" ..}`, `{"same" ..}`, `{"jwt" ..}`,
 //!   `{"sign-jwt" ..}`, `{"id-token" ..}`: [`crate::crypto`]; `{"random" ..}`: the host's randomness
 //! - `{"blob" ..}`: files ([`crate::blobs`]), kept by the host
+//! - `{"upload-url" ..}`: a signed URL to put a file in a bucket ([`crate::presign`])
 //! - `{"channel" ..}`: pub/sub channels ([`crate::channels`]), kept by the host
 //! - `{"password-hash" ..}`, `{"password-check" ..}`: [`crate::password`],
 //!   slow on purpose, so the host runs them off the isolate's thread
@@ -17,7 +18,7 @@ use crate::{blobs, channels, crypto, http};
 use serde_json::{json, Value};
 
 /// Every kind of ask, for the error on an unknown one.
-pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt", "id-token", "channel", "password-hash", "password-check", "blob", "did-signed"];
+pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt", "id-token", "channel", "password-hash", "password-check", "blob", "did-signed", "upload-url"];
 
 pub fn failed(msg: impl std::fmt::Display) -> Value {
     json!({"ok": false, "status": 0, "error": msg.to_string()})
