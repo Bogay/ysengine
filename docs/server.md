@@ -106,6 +106,8 @@ defn webhook(req):
 ```
 
 Refuse the request when the secret isn't set, as an empty secret is one anybody can sign with.
+[`examples/server/gaytekeeper`](../examples/server/gaytekeeper/), a merge queue, takes GitHub's
+webhooks this way.
 
 ### Uploads
 

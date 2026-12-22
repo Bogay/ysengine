@@ -1,0 +1,26 @@
+# gay-server test examples/server/gaytekeeper --db: what the webhook lets in.
+# The queue itself is tested against a fake GitHub (tests/server/gaytekeeper.e2e.mjs).
+- name: health
+  request: {path: /health}
+  reply: {status: 200, text: ok}
+
+- name: no secret set, nothing gets in
+  request: {method: POST, path: /webhook, body: {}, headers: {x-github-event: pull_request}}
+  env: {GITHUB_REPO: ann/game}
+  reply: {status: 500}
+
+- name: no signature
+  request: {method: POST, path: /webhook, body: {}, headers: {x-github-event: pull_request}}
+  env: {GITHUB_REPO: ann/game, WEBHOOK_SECRET: s3}
+  reply: {status: 401, text: bad signature}
+
+- name: an empty page
+  request: {path: /}
+  env: {GITHUB_REPO: ann/game}
+  reply: {status: 200}
+
+- name: a run with an empty queue
+  scheduled: {cron: '* * * * *', time: 1796202000000}
+
+- name: another run, as the first gave the queue back
+  scheduled: {cron: '* * * * *', time: 1796202060000}
