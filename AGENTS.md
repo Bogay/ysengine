@@ -52,7 +52,8 @@ Pages in `docs/` follow one shape and one voice. Match this when you write or ch
   (`examples/games/<name>`) for the full thing.
 
 **Reference**
-- Functions, keys and options go in tables: `| Function | What it does |` with the call as
+- The reference is `## Functions` (`## Keys` or `## Commands` when it lists no functions), and
+  functions, keys and options in it go in tables: `| Function | What it does |` with the call as
   `` `name(a b opt=nil)` ``, `| Key | Default | Meaning |` for maps and commands. One or two
   sentences a row; say what it returns. What needs more goes in a section after the table.
 - A list of steps is numbered; a list of facts is bulleted, each bullet a full sentence.
