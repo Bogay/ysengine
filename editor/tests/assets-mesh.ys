@@ -1,0 +1,21 @@
+!ys-0
+# Pictures of meshes in the Assets tool (53-assets-mesh.ys).
+
+files =::
+- {stem: boat, kind: mesh, name: boat.obj, path: assets/boat.obj}
+- {stem: horn, kind: sound, name: horn.wav, path: assets/horn.wav}
+prefabs =:: {mill: {look: {mesh: mill, color: '#ff0000'}}, sign: {look: {rect: [4, 4]}}}
+s0 =: merge(dissoc(test-init(1) "preview") {"tool" "assets" "tools" {"assets" {"files" files}} "prefabs" prefabs})
+a1 =: ed-assets-mesh-asks(s0)
+a2 =: ed-assets-mesh-asks(a1.0)
+s1 =: assoc(a1.0 "mesh-bounds" {"mill" [[-1 0 -1] [1 4 1]]})
+mill =: get(first(ed-assets-mesh-draw(s1 {"mesh" "mill" "color" "#ff0000"})) "group")
+
+=>: check(
+  expect("each mesh listed, or drawn by a prefab, is asked about" set(map(\(get(_ "tag")) a1.1)) hash-set("mesh-info/boat" "mesh-info/mill"))
+  expect("once" a2.1 [])
+  expect("not while another tool is on" second(ed-assets-mesh-asks(assoc(s0 "tool" "select"))) [])
+  expect("a cube until the answer comes" ed-assets-mesh-draw(s1 {"mesh" "boat"}) ed-assets-icon("mesh" nil))
+  expect("then the mesh, looked at in its middle" get(first(mill) "target") [0.0 2.0 0.0])
+  expect("from the game's folder, in its look's colour" select-keys(last(mill) ["mesh" "color"]) {"mesh" host-asset(GAME "mill") "color" "#ff0000"})
+  )

@@ -164,8 +164,8 @@ defn ed-assets-pack-line(st p):
   bits =: keep(identity [ed-assets-pack-label(st p) when(get(m "kind") str("kind " get(m "kind"))) when(get(m "license") get(m "license")) "read-only"])
   =>: clojure::string/join(" - " bits)
 
-# A small picture for a file kind that has no image: a cube for a mesh, a
-# speaker for a sound, "Aa" for a font.
+# A small picture for a file kind that has no image: a cube for a mesh
+# (until its own picture is there, 53-assets-mesh.ys), a speaker for a sound, "Aa" for a font.
 defn ed-assets-icon(kind stem):
   c =: "#9aa3bd"
   cond:
@@ -234,7 +234,7 @@ defn ed-assets-prefab-item(s name):
   cond:
     not(map?(l)): assoc(base "color" "#444a60")
     get(l "sprite"): merge(base select-keys(l ["region"]) {"image" host-asset(GAME get(l "sprite"))})
-    get(l "mesh"): assoc(base "draw" ed-assets-icon("mesh" nil) "size" ED-ASSET-CELL)
+    get(l "mesh"): assoc(base "draw" ed-assets-mesh-draw(s l) "size" ED-ASSET-CELL)
     ed-assets-shape(l): merge(base ed-assets-shape(l))
     else: assoc(base "color" get(l "color" "#444a60"))
 
@@ -324,7 +324,8 @@ defn ed-assets-files-panel(ui s st r):
   ui =: if(seq(packs) ed-assets-source-row(ui s st r) ui)
   unused =: ed-assets-builtin?(st p) && not(ed-assets-required?(s p))
   r =: vector(r.0 (r.1 + top) r.2 (r.3 - top))
-  items =: ed-assets-items(st)
+  picture =: \(if((get(_ "kind") == "mesh") assoc(_ "draw" ed-assets-mesh-draw(s {"mesh" get(_ "stem")})) _))
+  items =: mapv(picture ed-assets-items(st))
   grid =: vector(r.0 r.1 r.2 (r.3 - 70))
   y =: (r.1 + r.3) - 64
   sel =: get(st "sel" [])

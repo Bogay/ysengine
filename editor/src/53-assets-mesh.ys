@@ -1,0 +1,43 @@
+!ys-0
+
+# Pictures of meshes in the Assets tool (53-assets.ys): the mesh itself,
+# seen from above one corner and fitted to the cell by its bounds, which the
+# engine is asked for once per mesh. A cube icon stands in until they come,
+# and for a mesh that doesn't load.
+
+# The most meshes asked about (and so loaded) for one list.
+ED-ASSET-MESHES =: 200
+
+# The meshes the Assets tool's open tab lists: files, or the prefabs' looks.
+defn ed-assets-mesh-names(s):
+  st =: ed-tool-state(s)
+  files =: map(\(get(_ "stem")) filter(\(get(_ "kind") == "mesh") ed-assets-source-files(st)))
+  =>: distinct(concat(files keep(\(ed-3d-mesh-of(s {"prefab" _})) keys(get(s "prefabs" {})))))
+
+# Ask for the bounds of those not asked about yet. Returns [s fx].
+defn ed-assets-mesh-asks(s):
+  if ((get(s "tool") == "assets") && not(get(s "preview"))):
+    then:
+      asked =: get(s "thumb-asked" hash-set())
+      new =: vec(remove(\(contains?(asked _)) take(ED-ASSET-MESHES ed-assets-mesh-names(s))))
+      asks =: remove(\(contains?(get(s "mesh-bounds" {}) _)) new)
+      =>: vector(if(seq(new) assoc(s "thumb-asked" into(asked new)) s) mapv(\(hash-map("pick" "mesh" "mesh" host-asset(GAME _) "tag" str("mesh-info/" _))) asks))
+    else: vector(s [])
+
+# The picture of a mesh look (or {"mesh" stem}) as draw commands in a cell
+# of ED-ASSET-CELL.
+defn ed-assets-mesh-draw(s look):
+  b =: get-in(s ["mesh-bounds" get(look "mesh")])
+  if (sequential?(b) && (count(b) == 2)):
+    then:
+      n =: ED-ASSET-CELL
+      lo =: first(b)
+      hi =: second(b)
+      mid =: v3-scale(v3-add(lo hi) 0.5)
+      size =: max(v3-len(v3-sub(hi lo)) 0.0001)
+      cam =: hash-map("camera3d" v3-add(mid v3-scale([1.2 0.9 1.6] size)) "target" mid "ortho" size "near" (size * 0.01) "far" (size * 6))
+      cmd =: hash-map("mesh" host-asset(GAME get(look "mesh")))
+      cmd =: if(get(look "texture") assoc(cmd "texture" host-asset(GAME get(look "texture"))) cmd)
+      cmd =: if(get(look "color") assoc(cmd "color" get(look "color")) cmd)
+      =>: vector(hash-map("group" vector(cam hash-map("light3d" [-0.5 -1 -0.8] "ambient" "#8a90a0") cmd) "clip" vector(0 0 n n)))
+    else: ed-assets-icon("mesh" nil)
