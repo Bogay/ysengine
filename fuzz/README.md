@@ -64,8 +64,10 @@ what each YS call answered, to see that a case gets past the first errors.
 
 ## When it finds a crash
 
-`cargo xtask fuzz --all` copies the input to `fuzz/regressions/<target>/` and
-fails. Then:
+`cargo xtask fuzz --all` copies the input to `fuzz/regressions/<target>/`,
+prints the panic or libFuzzer's error under the `FAIL` line, and fails. In CI
+the `check-logs` artifact of a failed run keeps `out/fuzz/<target>.log` and
+`fuzz/regressions/`, so the input can be downloaded from the run. Then:
 
 ```bash
 cd fuzz
