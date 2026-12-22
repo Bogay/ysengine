@@ -177,7 +177,7 @@ defn wu-read(s id w a):
   best =: wu-newest(fresh)
   yanked? =: boolean(get(cur "yanked"))
   # What was asked is asked again below, if it still stands.
-  w =: merge(w {"step" nil "src" 0 "base" src "ask" nil})
+  w =: merge(w {"step" nil "src" 0 "base" src "ask" nil "checked" now})
   s =: if((yanked? && (get(w "warned") != get(w "hash"))) wu-event(s {"world" id "event" "yanked" "version" get(w "version")}) s)
   w =: if(yanked? assoc(w "warned" get(w "hash")) w)
   cond:
@@ -190,8 +190,11 @@ defn wu-decide(s id w r now yanked?):
   more =: wu-more(s w r)
   own? =: some(\(_ == get(w "did")) wu-opt(s "own"))
   waited =: now - get-in(w ["seen" get(r "hash")] now)
+  put-off =: get(w "later")
+  quiet? =: (put-off && (get(put-off "hash") == get(r "hash")) && ((now - get(put-off "at" 0)) < wu-opt(s "wait")))
   cond:
     get(w "pinned"): wu-put(s id w)
+    (seq(more) && quiet?): wu-put(s id w)
     seq(more): wu-put(s id assoc(w "ask" hash-map("version" get(r "version") "hash" get(r "hash") "more" more "why" "more" "release" r)))
     own?: wu-fetch(s id wu-grant(w r) r)
     not(get(w "asked")): wu-put(s id assoc(w "ask" hash-map("version" get(r "version") "hash" get(r "hash") "more" [] "why" "first" "release" r)))
@@ -215,8 +218,9 @@ defn wu-asks(s):
   =>: vec(keep(fn([[id w]] when(get(w "ask") merge(dissoc(get(w "ask") "release") {"world" id}))) ws))
 
 # The player's answer about world id: "now" updates (granting what it asks
-# for), "later" lets it update by itself once it waited (asking again if it
-# wants more), "pin" keeps the version that plays until unpinned.
+# for), "later" lets it update by itself once it waited (a version that
+# wants more asks again only after the wait), "pin" keeps the version that
+# plays until unpinned.
 defn wu-answer(s id choice):
   w =: wu-world(s id)
   ask =: get(w "ask")
@@ -226,7 +230,7 @@ defn wu-answer(s id choice):
     not(ask): s
     (choice == "now"): wu-fetch(s id wu-grant(w r) r)
     (choice == "pin"): wu-pin(wu-put(s id w) id)
-    else: wu-put(s id w)
+    else: wu-put(s id assoc(w "later" hash-map("hash" get(r "hash") "at" get(w "checked" 0))))
 
 # Keep world id at the version that plays (hash), or let it update again. A
 # version being fetched or waiting for the next entry is dropped.

@@ -214,7 +214,11 @@
   Map (`worlds/map`) in a window of its own instead: Waypost downloads it as a game package
   and `launch`es it ([Launching games](sharing.md#launching-games)); it shows where you are
   and what you carry, and its 1/2/H move the hub. Serve the package first (see the top of
-  `main.ys`).
+  `main.ys`). 3 enters the Orchard, a world someone else signs (`worlds/orchard`,
+  `worlds/orchard-2`): the [world-update](plugins/world-update.md) package keeps it up to
+  date. Publish 2.0.0 while you play (`examples/games/waypost/orchard.sh 2`) and the hub asks,
+  since it wants to write a shared key 1.0.0 didn't; Y swaps it in where you stand, with 1.0.0's
+  state.
 - **`examples/video/cutscene`**: an intro cutscene ([video.md](video.md)): a 6-second AV1 video
   with its own Opus sound plays full screen, then the title. Space, Enter or a click skips it,
   P pauses and the arrows seek. It needs the video plugin, so it is outside `examples/games`:

@@ -22,9 +22,22 @@
 #   gay bundle examples/games/waypost/worlds/map --out /tmp/waypost/map.gay
 #   python3 -m http.server -d /tmp/waypost 8765
 #
-#   1 / 2   enter the Meadow / the Cave (from the hub)
-#   Tab     back to the hub (in a world)
-#   M       open (or close) the Map window
+# The Orchard (3) comes from someone else: it is signed by orchard.example
+# and downloaded as a game package, and the world-update package
+# (docs/plugins/world-update.md) keeps it up to date while you play. Its
+# next version wants a shared-state key it didn't have (apples), so the hub
+# asks first: Y updates, L asks again later, P keeps the version that
+# plays. To serve it (and publish 2.0.0 later, while Waypost runs):
+#
+#   examples/games/waypost/orchard.sh 1      # bundle 1.0.0 into /tmp/waypost
+#   python3 -m http.server -d /tmp/waypost 8765
+#   GAY_DID_WEB=http://localhost:8765/did gay run examples/games/waypost
+#   examples/games/waypost/orchard.sh 2      # then 2.0.0, from another shell
+#
+#   1 / 2 / 3   enter the Meadow / the Cave / the Orchard (from the hub)
+#   Tab         back to the hub (in a world)
+#   M           open (or close) the Map window
+#   Y / L / P   answer an update the hub asks about
 
 W =: 640
 H =: 360
@@ -35,6 +48,14 @@ WORLDS =:: [{id: meadow, dir: worlds/meadow, name: Meadow, key: '1'},
 # Where the Map's game package is served (see above).
 MAP-URL =: 'http://localhost:8765/map.gay'
 
+# The Orchard: its package, and its release statement, which says what
+# its newest version is. Every world may change the items carried and the
+# worlds visited; any other key needs the player's yes. A look at the
+# statement every 30 seconds of play shows the update soon (600 by default).
+ORCHARD-URL =: 'http://localhost:8765/orchard.gay'
+ORCHARD-RELEASE =: 'http://localhost:8765/orchard.release.json'
+WU-OPTS =:: {every: 30, shared: [items, visited]}
+
 defn config()::
   title: Waypost
   about: 'A hub that opens other games as worlds in its own window and shares a global state with them: pick up the key in the Meadow, open the chest in the Cave. 1/2 enter, Tab back.'
@@ -42,6 +63,7 @@ defn config()::
   height:: H
   tick-rate: 60
   background: '#14161f'
+  requires: [world-update]
   http:
   - localhost:8765
 
@@ -52,29 +74,67 @@ defn init(env)::
   map: null
   map-told: null
   note: ''
+  orchard: null
+  wu:: wu-new(WU-OPTS)
 
 defn wp-world(id): first(filter(fn([w] (w.id == id)) WORLDS))
 
 defn wp-add(xs x): if(some(fn([y] (y == x)) xs) xs conj(vec(xs) x))
 
-# One message from the world that plays.
-defn wp-apply(s m):
+# The hosted id that shows world id: the Orchard's changes when a new
+# version takes over.
+defn wp-hosted(s id): if((id == "orchard") wu-shown(s "orchard") id)
+
+# What world id may change: everything for our own worlds, what the
+# world-update package allows for the Orchard.
+defn wp-may?(s id k): ((id != "orchard") || wu-may-set?(s id k))
+
+# One message from world id, the one that plays.
+defn wp-apply(s id m):
   cond:
     not(map?(m)): s
-    get(m "take"): update-in(s ["globals" "items"] wp-add m.take)
-    get(m "set"): assoc(s "globals" merge(s.globals m.set))
+    get(m "take"): if(wp-may?(s id "items") update-in(s ["globals" "items"] wp-add m.take) s)
+    get(m "set"): assoc(s "globals" merge(s.globals select-keys(m.set filter(\(wp-may?(s id _)) keys(m.set)))))
     get(m "go"): assoc(s "go" m.go)
     else: s
 
 # Leave the world that plays (if any) for `to` (a world's id, or "hub"):
 # [new-state effects].
+# The Orchard is closed when left, so a new version that waits opens next
+# time (docs/plugins/world-update.md).
 defn wp-go(s to):
-  leave =: if(s.world vector(host-pause(s.world)) vector())
+  leave =: cond(not(s.world) vector() (s.world == "orchard") vector(host-close(wp-hosted(s "orchard"))) :else vector(host-pause(s.world)))
   w =: wp-world(to)
   cond:
     (to == "hub"): vector(assoc(s "world" nil) leave)
+    (to == "orchard"): wp-orchard(s leave)
     w: wp-enter(s w leave)
     else: vector(s vector())
+
+# Enter the Orchard: download it the first time, then open it as the
+# world-update package says (its newest version when one waits).
+defn wp-orchard(s leave):
+  cond:
+    wu-world(s "orchard"):
+      s2 =: update-in(assoc(s "world" "orchard") ["globals" "visited"] wp-add "orchard")
+      r =: fx-split(wu-open(s2 "orchard"))
+      vector: r.0 concat(leave r.1 vector(host-send(wp-hosted(r.0 "orchard") hash-map("globals" s2.globals))))
+    s.orchard: vector(s vector())
+    else:
+      vector: assoc(s "orchard" "loading" "note" "downloading the Orchard")
+        vector(hash-map("http" "get" "id" "orchard" "url" ORCHARD-URL "as" "pack" "name" "waypost-orchard" "game" true))
+
+# The Orchard's package came: keep it up to date from now on, and enter it.
+defn wp-got-orchard(s in):
+  a =: get(get(in "http" {}) "orchard")
+  sig =: get(a "signature" {})
+  cond:
+    not(a): s
+    not(get(a "ok")): assoc(s "orchard" nil "note" str("no Orchard, " get(a "error")))
+    not(get(sig "verified")): assoc(s "orchard" nil "note" "the Orchard isn't signed")
+    else:
+      w =: hash-map("game" get-in(a ["game" "id"]) "did" get(sig "did") "hash" get(a "hash") "version" get-in(a ["game" "version"]) "allow" [] "sources" [ORCHARD-RELEASE])
+      =>: assoc(wu-track(s "orchard" w) "orchard" "kept" "go" "orchard" "note" "")
 
 # Enter world w: open it the first time (a world left before is only
 # paused), hand it the globals and play it.
@@ -91,17 +151,46 @@ defn wp-target(s in s2):
     s2.go: s2.go
     (s.world && get(p "tab")): "hub"
     s.world: nil
+    get(p "3"): "orchard"
     else: get(first(filter(fn([w] get(p w.key)) WORLDS)) "id")
 
+# What the world-update package said happened, for the hub's note.
+defn wp-said(e):
+  v =: get(e "version")
+  ev =: get(e "event")
+  cond:
+    (ev == "updated"): "the Orchard was updated"
+    (ev == "ready"): "the Orchard's new version opens next time"
+    (ev == "failed"): str("the Orchard's new version failed, " get(e "why"))
+    (ev == "yanked"): str("the Orchard's author took " v " back")
+    (ev == "rolled-back"): "the Orchard went back a version"
+    else: nil
+
+# The player's answer to what the hub asks about: Y, L or P, in the hub or
+# in a world (answered in the Orchard, the new version takes over at once).
+defn wp-answer(s in):
+  p =: get(in "pressed" {})
+  ask =: first(wu-asks(s))
+  choice =: cond(get(p "y") "now" get(p "l") "later" get(p "p") "pin" :else nil)
+  =>: if((ask && choice) fx-split(wu-answer(s get(ask "world") choice)) vector(s vector()))
+
 defn update(s in):
-  msgs =: concat(if(s.world host-messages-of(in s.world) []) host-messages-of(in "map"))
-  s2 =: reduce(wp-apply assoc(s "go" nil) msgs)
-  # Changed globals go back to the world, which shows them.
-  told =: if((s.world && (s2.globals != s.globals)) vector(host-send(s.world hash-map("globals" s2.globals))) vector())
+  r =: fx-split(wu-update(wp-got-orchard(s in) in))
+  s0 =: r.0
+  said =: keep(wp-said wu-events(s0))
+  switched =: some(\(get(_ "event") == "switched") wu-events(s0))
+  s1 =: if(seq(said) assoc(s0 "note" last(said)) s0)
+  here =: when(s1.world wp-hosted(s1 s1.world))
+  msgs =: concat(map(\(vector(s1.world _)) if(here host-messages-of(in here) [])) map(\(vector("map" _)) host-messages-of(in "map")))
+  s2 =: reduce(fn([s [id m]] wp-apply(s id m)) assoc(s1 "go" (s1.go || nil)) msgs)
+  # Changed globals go back to the world, which shows them; so does a new
+  # version that took over.
+  told =: if((here && ((s2.globals != s.globals) || switched)) vector(host-send(here hash-map("globals" s2.globals))) vector())
   to =: wp-target(s in s2)
   moved =: if(to wp-go(dissoc(s2 "go") to) vector(dissoc(s2 "go") vector()))
-  mapped =: wp-map(first(moved) in)
-  apply fx: first(mapped) concat(told second(moved) second(mapped))
+  asked =: wp-answer(first(moved) in)
+  mapped =: wp-map(first(asked) in)
+  apply fx: first(mapped) concat(r.1 told second(moved) second(asked) second(mapped))
 
 # The Map window: M asks for its package, then launches it, or closes it;
 # while it runs it hears of every change to the globals or the world.
@@ -129,25 +218,48 @@ defn wp-label(text x y size color):
 
 defn wp-items(g):
   items =: get(g "items" [])
-  =>: str("carrying " if(seq(items) apply(str interpose(", " items)) "none") "   flowers " get(g "flowers" 0))
+  apples =: if(get(g "apples") str("   apples " get(g "apples")) "")
+  =>: str("carrying " if(seq(items) apply(str interpose(", " items)) "none") "   flowers " get(g "flowers" 0) apples)
+
+# What the hub asks about, if anything, from y down: the new version with
+# what it wants, and the keys.
+defn wp-ask-lines(s y):
+  a =: first(wu-asks(s))
+  more =: get(a "more" [])
+  wants =: if(seq(more) str(", it wants " apply(str interpose(", " more))) "")
+  =>: if(a
+        vector(wp-label(str("Orchard " get(a "version") " is out" wants) 24 y 1.5 "#f0d080")
+               wp-label("Y update  L later  P keep this one" 24 (y + 18) 1.5 "#f0d080"))
+        vector())
 
 defn wp-in-world(s):
-  vector:
-    host-viewport(s.world [0 0 W H] {"input" true})
-    hash-map("rect" [0 0 W 22] "color" [0 0 0 0.55])
-    wp-label(wp-items(s.globals) 8 4 1.5 "#f0e6c0")
-    wp-label("Tab hub  M map" (W - 180) 4 1.5 "#a0a8c0")
+  asks =: wp-ask-lines(s 28)
+  =>: concat(
+    vector(
+      host-viewport(wp-hosted(s s.world) [0 0 W H] {"input" true})
+      hash-map("rect" [0 0 W if(seq(asks) 66 22)] "color" [0 0 0 0.55])
+      wp-label(wp-items(s.globals) 8 4 1.5 "#f0e6c0")
+      wp-label("Tab hub  M map" (W - 120) 7 1 "#a0a8c0"))
+    asks)
 
 defn wp-row(g i w):
   seen =: some(fn([v] (v == w.id)) get(g "visited" []))
   =>: wp-label(str(w.key "  " w.name if(seen "   (visited)" "")) 40 (120 + (i * 32)) 2 if(seen "#9fe0a0" "#e8e8f0"))
+
+# The Orchard's row: where it comes from and which version plays.
+defn wp-orchard-row(s):
+  w =: wu-world(s "orchard")
+  from =: if(w str("  " get(w "version") ", " replace(get(w "did") "did:web:" "")) "  (downloaded)")
+  =>: wp-label(str("3  Orchard" from) 40 184 2 "#e8e8f0")
 
 defn wp-hub(s):
   g =: s.globals
   concat:
     vector(wp-label("Waypost" 24 24 3 "#f0e6c0") wp-label(wp-items(g) 24 72 1.5 "#c8d0e0"))
     map-indexed(fn([i w] wp-row(g i w)) WORLDS)
+    vector(wp-orchard-row(s))
+    wp-ask-lines(s 232)
     vector(wp-label(s.note 24 (H - 64) 1.5 "#e0a080"))
-    vector(wp-label("1 / 2 enter a world, Tab comes back, M opens the map window" 24 (H - 40) 1.5 "#7d86a0"))
+    vector(wp-label("1 2 3 enter, Tab comes back, M opens the map" 24 (H - 40) 1.5 "#7d86a0"))
 
 defn view(s): if(s.world wp-in-world(s) wp-hub(s))
