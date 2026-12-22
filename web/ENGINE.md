@@ -92,11 +92,18 @@ const game = m.WebGame.open(files, 1, '');
 const fx = JSON.parse(game.update(JSON.stringify({ dt: 1 / 60 })));
 ```
 
-No page uses it yet. `web/parity.test.mjs` plays the recordings on it, and it ends in the
-desktop's state on all three. Physics runs inside it (the core holds `gay-physics`), so the
-module no longer leaves Rapier out: 9.0 MB gzipped with `WebGame`, 6.6 MB before. The separate
-`web/physics` module (1.15 MB gzipped) and the YS runtime's own exports stay until the pages
-move over.
+`play.html?core=1` runs the game on it (`web/core-game.js`, a `Game` whose load, start, update
+and state go to `WebGame`). The input, the drawing, the sounds and the save slots' storage are
+still `engine.js`'s code. `web/parity.test.mjs` plays the recordings on `WebGame`, and
+`web/core.e2e.mjs` compares the two pages in a browser: the same state and the same frame after
+the same events.
+
+Not in that mode yet: `http`, `fs`, picks, hosted games, online play, a hot reload that keeps
+the state, and the debugger and profiler. A game that uses one of them needs the default page.
+
+Physics runs inside the core (it holds `gay-physics`), so the module links Rapier: 9.0 MB
+gzipped with `WebGame`, 6.6 MB before. The separate `web/physics` module (1.15 MB gzipped) and
+the YS runtime's own exports stay until the pages move over.
 
 ## Tests
 
@@ -107,4 +114,6 @@ node web/parity.test.mjs
 ```
 
 `web/parity.test.mjs` runs in the `web-unit` step of `cargo xtask check`. Its `GAMES` list
-names the recordings and, per game, the state paths that differ today.
+names the recordings and, per game, the state paths that differ today. `web/core.e2e.mjs` needs
+Playwright and runs in the `web-core` step of `cargo xtask check --full`
+(`NODE_PATH=$(npm root -g) node web/core.e2e.mjs`).
