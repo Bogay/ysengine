@@ -4,7 +4,7 @@
 use gay_server::server::{start, Options, Running};
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 // As gay-server's main.rs: counts allocations for limits.memory-mb.
@@ -221,17 +221,34 @@ fn a_websocket_holds_its_connection() {
     }
 }
 
+/// A client that trusts the test certificates' CA; a 503 is a reply, not an error.
+fn tls_agent(tls: &Path) -> ureq::Agent {
+    use gay_server::load::{load, Pem};
+    let pem = std::fs::read(tls.join("ca.pem")).unwrap();
+    let der = load::<Pem>(&pem[..]).unwrap().0.remove(0).1;
+    let roots = ureq::tls::RootCerts::Specific(std::sync::Arc::new(vec![ureq::tls::Certificate::from_der(&der).to_owned()]));
+    ureq::Agent::config_builder().http_status_as_error(false).tls_config(ureq::tls::TlsConfig::builder().root_certs(roots).build()).build().into()
+}
+
+#[test]
+fn connection_limit_https() {
+    let tls = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/tls");
+    let dir = app("connections-tls", "routes =::\n- [GET, /, home]\ndefn home(req): text('ok')\n", "limits: {connections: 1}\n");
+    let s = start(&dir, Options { port: Some(0), quiet: true, tls: Some((tls.join("cert.pem"), tls.join("key.pem"))), ..Options::default() }).unwrap();
+    // A client holds its place before the TLS handshake too.
+    let held = std::net::TcpStream::connect(s.addr).unwrap();
+    let r = tls_agent(&tls).get(format!("https://localhost:{}/", s.addr.port())).call().unwrap();
+    assert_eq!((r.status().as_u16(), &r.headers()["retry-after"]), (503, &"1".parse().unwrap()));
+    drop(held);
+}
+
 #[test]
 fn https() {
-    use gay_server::load::{load, Pem};
     let tls = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/tls");
     let dir = app("tls", "routes =::\n- [GET, /, home]\ndefn home(req): text('secure')\n", "");
     let s = start(&dir, Options { port: Some(0), quiet: true, tls: Some((tls.join("cert.pem"), tls.join("key.pem"))), ..Options::default() }).unwrap();
     assert!(s.https);
-    let pem = std::fs::read(tls.join("ca.pem")).unwrap();
-    let der = load::<Pem>(&pem[..]).unwrap().0.remove(0).1;
-    let roots = ureq::tls::RootCerts::Specific(std::sync::Arc::new(vec![ureq::tls::Certificate::from_der(&der).to_owned()]));
-    let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(ureq::tls::TlsConfig::builder().root_certs(roots).build()).build().into();
+    let agent = tls_agent(&tls);
     let url = format!("https://localhost:{}/", s.addr.port());
     assert_eq!(agent.get(&url).call().unwrap().body_mut().read_to_string().unwrap(), "secure");
     // Plain HTTP to the TLS port gets nowhere.

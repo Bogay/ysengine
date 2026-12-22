@@ -23,6 +23,7 @@ use crate::channels::{Hub, Me, Subscription};
 use crate::metrics::{Connection, Metrics};
 use crate::storage::Slot;
 use crate::config::AppConfig;
+use crate::first_bytes::FirstBytes;
 use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
 use crate::request::{body_limit, build, too_big, Incoming};
 use crate::router::{is_upload, Route};
@@ -750,11 +751,11 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
                 b.http2().timer(TokioTimer::new()).keep_alive_interval(Duration::from_secs(30));
                 match tls {
                     None => {
-                        let _ = watcher.watch(b.serve_connection_with_upgrades(TokioIo::new(stream), svc).into_owned()).await;
+                        let _ = watcher.watch(b.serve_connection_with_upgrades(TokioIo::new(FirstBytes::new(stream, HEADER_TIMEOUT)), svc).into_owned()).await;
                     }
                     Some(acceptor) => {
                         let Ok(Ok(stream)) = tokio::time::timeout(HEADER_TIMEOUT, acceptor.accept(stream)).await else { return };
-                        let _ = watcher.watch(b.serve_connection_with_upgrades(TokioIo::new(stream), svc).into_owned()).await;
+                        let _ = watcher.watch(b.serve_connection_with_upgrades(TokioIo::new(FirstBytes::new(stream, HEADER_TIMEOUT)), svc).into_owned()).await;
                     }
                 }
             });

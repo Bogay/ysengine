@@ -725,14 +725,17 @@ limits:
 
 A key it doesn't know is an error that lists the ones it does.
 
-A client gets 10 seconds to send a request's headers. The server sets `content-length`,
-`transfer-encoding` and `connection` itself, so a reply's own values for them are dropped.
+A client gets 10 seconds to send a request's headers, so an HTTP/1 connection that sends nothing
+for that long is closed. The server sets `content-length`, `transfer-encoding` and `connection`
+itself, so a reply's own values for them are dropped.
 
 Past `limits.connections`, a new connection gets a 503 with `retry-after: 1` and is closed; the
 ones already open go on. A WebSocket counts until it closes, and so does a browser's connection
 kept open between requests. WebTransport sessions don't count: `actors` has its own limits for
 them. Each connection takes a file descriptor, so keep the limit below the process's own
 (`ulimit -n`, `LimitNOFILE` in systemd), which is often 1024. A reload picks up a new limit.
+The limit counts every client together, so in production put a proxy that limits each address in
+front: without one, a single client can take all the places.
 
 ## Scheduled runs (cron)
 
@@ -878,8 +881,8 @@ the log with the request's id), and:
   read them again; restart for a new certificate.
 - **Metrics:** `--metrics 127.0.0.1:9090` (or app.yaml `metrics:`) serves Prometheus text
   at `/metrics` on an address of its own, away from the app's: requests by status class,
-  in flight, connections open and turned away, a latency histogram, asks by kind, reloads, isolate restarts, channels and
-  their subscribers, and the memory the process holds.
+  in flight, connections open and turned away, a latency histogram, asks by kind, reloads,
+  isolate restarts, channels and their subscribers, and the memory the process holds.
 - **Logs:** plain text on stderr by default, a line per request (`GET /hi 200 0.4 ms`) and
   the app's own lines (`say`) as they come. `--log json` writes one JSON object per line
   instead, for a log pipeline (Loki, Datadog, CloudWatch, `jq`):
