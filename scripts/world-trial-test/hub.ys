@@ -1,0 +1,104 @@
+!ys-0
+
+# The hub for scripts/world-trial-test.sh (MODE and PORT are filled in).
+# MODE 1: open 1.0.0 and save; try a broken 3.0.0 beside it and close it;
+# try 2.0.0 beside it, both save, confirm 2.0.0 and save again. MODE 2 (a
+# later run): 1.0.0 is refused, then opens once with "rollback".
+
+MODE =: 1
+BASE =: 'http://127.0.0.1:PORT/'
+
+defn config()::
+  title: Trial hub
+  width: 64
+  height: 64
+  tick-rate: 60
+  http:
+  - 127.0.0.1:PORT
+
+defn init(env):
+  =>: hash-map("step" 0 "wait" 0 "hashes" {})
+
+defn get-pack(n):
+  =>: hash-map("http" "get" "id" n "url" str(BASE n ".gay") "as" "pack" "name" str("w-" n) "game" true)
+
+defn note(x): hash-map("log" str("[trial-test] " x))
+
+defn hello-of(in id):
+  first: filter(fn([m] contains?(m "hello")) host-messages-of(in id))
+
+defn go-step(s n): assoc(s "step" n "wait" 0)
+
+defn save-msg(slot data): hash-map("slot" slot "data" data)
+
+defn run1(s in):
+  st =: s.step
+  cond:
+    (st == 0): fx(go-step(s 1) get-pack("v1") get-pack("v2") get-pack("v3"))
+    (st == 1):
+      if (http-ok?(in "v1") && http-ok?(in "v2") && http-ok?(in "v3")):
+        then:
+          h =: hash-map("v1" get(http-answer(in "v1") "hash") "v2" get(http-answer(in "v2") "hash") "v3" get(http-answer(in "v3") "hash"))
+          =>: fx(assoc(go-step(s 2) "hashes" h) host-open-pack("w1" h.v1) host-play("w1"))
+        else: s
+    (st == 2):
+      hi =: hello-of(in "w1")
+      if hi:
+        fx(go-step(s 3) note(str("w1 hello " hi)) host-send("w1" save-msg("a" "v1")) host-send("w1" save-msg("d" "v1")))
+        s
+    (st == 3):
+      if (s.wait > 10):
+        fx(go-step(s 4) host-open-pack("w3" s.hashes.v3 nil hash-map("trial" true)) host-play("w3"))
+        assoc(s "wait" (s.wait + 1))
+    (st == 4):
+      e =: host-error(in "w3")
+      if e:
+        fx(go-step(s 5) note(str("w3 failed " e)) host-close("w3"))
+        s
+    (st == 5): fx(go-step(s 6) host-open-pack("w2" s.hashes.v2 nil hash-map("trial" true)) host-play("w2"))
+    (st == 6):
+      hi =: hello-of(in "w2")
+      if hi:
+        fx(go-step(s 7) note(str("w2 hello " hi)) host-send("w1" save-msg("b" "old")) host-send("w2" save-msg("c" "new")) host-send("w2" save-msg("d" nil)))
+        s
+    (st == 7):
+      if (s.wait > 10):
+        fx(go-step(s 8) host-confirm("w2"))
+        assoc(s "wait" (s.wait + 1))
+    (st == 8):
+      c =: get(host-status(in "w2") "confirm")
+      if c:
+        fx(go-step(s 9) note(str("w2 confirm " c)) host-send("w2" save-msg("e" "after")))
+        s
+    (st == 9):
+      if (s.wait > 10):
+        fx(go-step(s 10) host-close("w1") host-close("w2"))
+        assoc(s "wait" (s.wait + 1))
+    else: fx(s hash-map("quit" true))
+
+defn run2(s in):
+  st =: s.step
+  cond:
+    (st == 0): fx(go-step(s 1) get-pack("v1"))
+    (st == 1):
+      if http-ok?(in "v1"):
+        then:
+          h =: get(http-answer(in "v1") "hash")
+          =>: fx(assoc(go-step(s 2) "hashes" hash-map("v1" h)) host-open-pack("w1" h) host-play("w1"))
+        else: s
+    (st == 2):
+      e =: host-error(in "w1")
+      if e:
+        fx(go-step(s 3) note(str("w1 refused " e)) host-close("w1") host-open-pack("w1b" s.hashes.v1 nil hash-map("rollback" true)) host-play("w1b"))
+        s
+    (st == 3):
+      hi =: hello-of(in "w1b")
+      if hi:
+        fx(go-step(s 4) note(str("w1b hello " hi)) host-close("w1b"))
+        s
+    else: fx(s hash-map("quit" true))
+
+defn update(s in):
+  if (MODE == 1): run1(s in) run2(s in)
+
+defn view(s): vector()

@@ -1,0 +1,27 @@
+!ys-0
+
+# A world for scripts/world-trial-test.sh: it tells its hub its version and
+# the slots it started from, and saves what the hub's messages say
+# ({"slot" s "data" d}, nil data deletes). The script writes VERSION.
+
+VERSION =: 'VERSION'
+
+defn config()::
+  title: Trial world
+  id: example.org/world
+  version:: VERSION
+  width: 64
+  height: 64
+  tick-rate: 60
+
+defn init(env):
+  =>: hash-map("saves" get(env "saves" {}) "told" false)
+
+defn save-of(m): hash-map("save" get(m "data") "slot" get(m "slot"))
+
+defn update(s in):
+  saves =: map(save-of from-host(in))
+  hello =: if(s.told vector() vector(to-host(hash-map("hello" VERSION "saves" s.saves))))
+  =>: apply(fx assoc(s "told" true) concat(hello saves))
+
+defn view(s): vector()

@@ -156,7 +156,9 @@ The storage is keyed by who the game is, as the engine knows it:
 - a package whose signature the engine verified when it was downloaded: its signer's DID and `id`,
   so a new version keeps the saves and a game of the same name from someone else doesn't get them.
   The first key it was signed with is kept (did:web has no key history, so a domain that changed
-  hands, or a new key, is refused rather than handed the saves), and its version may only go up;
+  hands, or a new key, is refused rather than handed the saves), and its version may only go up.
+  A hub tries a new version of a world beside the old one before it becomes the floor, and may go
+  back one version once ([Trying a new version](prelude/host.md#trying-a-new-version));
 - an unsigned or unverified package: its hash, so each version starts afresh;
 - any other folder, even one with a `.gay/` folder copied in: its path (only a package the engine
   downloaded and kept is known by its signature or hash).

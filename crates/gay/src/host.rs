@@ -365,6 +365,7 @@ impl Child_ {
                 self.open_game(req, overrides(req, &Value::Null))
             }
             _ if self.game.is_none() => {}
+            "saves-dir" => crate::host_saves::saves_dir(self.game.as_mut(), req),
             "restart" => {
                 // A restart runs the code as it is now (an editor saved it),
                 // and a load error stays until the code is fixed.
@@ -1410,6 +1411,11 @@ impl Hosts {
                 match &mut h.scene_edit {
                     Some(old) => gay_core::scenes::merge_edits(old, edit),
                     None => h.scene_edit = Some(edit),
+                }
+            }
+            "confirm" => {
+                if let Some(dir) = self.pack_saves.confirm(&id, self.live) {
+                    h.send(json!({"op": "saves-dir", "dir": dir}));
                 }
             }
             "close" => {
