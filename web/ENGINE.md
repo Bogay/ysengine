@@ -126,7 +126,13 @@ on the input it routes there. Its files are the folder's with the open effect's 
 studio's edits or a game package laid over them, and its host's scenes go in as the core's
 overrides (`open`, `setOverrides`). The requests a host makes of it are the core's own calls, as
 on the desktop (`crates/gay/src/host.rs`): `statePaths`, `setState`, `console`, `keep`, `recall`
-and `setTimeLimit`. The debugger and profiler answer that they are not there.
+and `setTimeLimit`.
+
+The debugger and the profiler are the core's as well (`Game::debug`, `Game::profile`). `WebGame`'s
+`debug` and `profile` take a request as a host's `debug` and `profile` effects give it, so
+`CoreGame`'s `debugRequest` and `profileRequest` answer what engine.js's do, for the page's dev
+tools, a host and a linked editor (`web/remote.js`). The frame times stay the page's own. While
+the debugger has the game stopped, an update does nothing.
 
 A hot reload is the core's own (`Game::poll_reload`, the one `gay run` does when a file changes).
 The page hands over the game's folder as it is now (`WebGame.reload`), the core compiles what
@@ -139,8 +145,8 @@ What the core has to say (a refused request, a save that failed) goes to stderr 
 A module has none, so the core writes its messages with `note!` (`crates/gay-core/src/notes.rs`),
 `WebGame` keeps them, and the page puts them in its log after each call (`takeNotes`).
 
-Not in that mode yet: packs over `http` (`"as" "pack"`), the page's `?server.NAME=URL`, online
-play, and the debugger and profiler. A game that uses one of them needs the default page.
+Not in that mode yet: packs over `http` (`"as" "pack"`), the page's `?server.NAME=URL`, and
+online play. A game that uses one of them needs the default page.
 
 Physics runs inside the core (it holds `gay-physics`), so the module links Rapier: 9.0 MB
 gzipped with `WebGame`, 6.6 MB before. The separate `web/physics` module (1.15 MB gzipped) and

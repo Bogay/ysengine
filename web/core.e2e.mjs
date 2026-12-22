@@ -232,6 +232,67 @@ defn view(state):
   const hotEq = JSON.stringify(sorted(hotCore)) === JSON.stringify(sorted(hotPage));
   check('hot reload: the same as on play.html', hotEq, hotEq ? '' : `core ${JSON.stringify(sorted(hotCore))} ... engine.js ${JSON.stringify(sorted(hotPage))}`);
 
+  // The profiler and the debugger are the core's own: the same rows, stops,
+  // locals and steps as the page's YS runtime gives on play.html.
+  const PROBE = `!ys-0
+defn config():
+  =>: hash-map("title" "probe" "width" 64 "height" 64 "tick-rate" 60)
+defn init(env):
+  =>: hash-map("n" 0)
+defn bump(n):
+  m =: n + 1
+  =>: m
+defn update(state in):
+  k =: bump(state.n)
+  =>: assoc(state "n" k)
+defn view(state):
+  =>: vector(hash-map("rect" vector(state.n 0 4 4) "color" "#fff"))
+`;
+  const probed = async (page) => {
+    const { p } = await open(page);
+    const got = await p.evaluate(async (text) => {
+      const g = window.game;
+      g.running = false;
+      await new Promise((r) => setTimeout(r, 100));
+      await g.load(text, { keepState: false });
+      const step = async (k) => { for (let i = 0; i < k && !g.error; i++) await g.exclusive(() => g.update(1 / 60)); };
+      const out = {};
+      await g.profileRequest({ on: true });
+      await step(10);
+      const pr = await g.profileRequest({ take: true, report: true });
+      out.rows = (pr.rows ?? []).filter((r) => r.file === 'main.ys').map((r) => [r.name, r.calls, r.file, r.line]);
+      out.report = { keys: Object.keys(pr.report ?? {}).sort(), ticks: pr.report?.ticks, functions: (pr.report?.functions ?? []).length > 0, frames: !!pr.frames, memory: Object.keys(pr.memory ?? {}).sort(), folded: (pr.folded ?? '').includes('bump') };
+      await g.profileRequest({ on: false });
+      await step(3);
+      out.offRows = ((await g.profileRequest({ take: true })).rows ?? []).length;
+      out.on = await g.debugRequest({ on: true, breakpoints: [{ file: 'main.ys', line: 7 }] });
+      await step(1);
+      out.paused = g.ys.debugPaused();
+      out.stop = (await g.ys.debugState()).data?.stop;
+      out.value = (await g.debugRequest({ value: { name: 'n', path: [] } })).value;
+      await step(2);
+      out.held = { tick: g.tick, n: (await g.getState()).n };
+      out.over = (await g.debugRequest({ step: 'over' })).state?.stop;
+      out.cont = (await g.debugRequest({ step: 'continue' })).state;
+      out.ran = { tick: g.tick, n: (await g.getState()).n, error: g.error ?? null };
+      out.off = await g.debugRequest({ on: false });
+      await step(2);
+      out.end = { tick: g.tick, n: (await g.getState()).n };
+      return out;
+    }, PROBE);
+    await p.close();
+    return got;
+  };
+  const devCore = await probed(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`);
+  const devPage = await probed(`play.html?renderer=${RENDERER}&offscreen#pong`);
+  check('the profiler on the core counts the game\'s functions in its files', JSON.stringify(devCore.rows) === '[["update",10,"main.ys",9],["bump",10,"main.ys",6],["view",10,"main.ys",12]]' && devCore.report?.ticks === 10 && devCore.report?.folded, JSON.stringify(devCore.rows) + JSON.stringify(devCore.report));
+  check('the profiler on the core counts nothing once it is off', devCore.offRows === 0, JSON.stringify(devCore.offRows));
+  check('the debugger on the core stops at a breakpoint with its locals', devCore.paused === true && devCore.stop?.file === 'main.ys' && devCore.stop?.line === 7 && devCore.stop?.func === 'bump' && devCore.value?.value === 13, JSON.stringify([devCore.paused, devCore.stop, devCore.value]));
+  check('the debugger on the core holds the game while it is stopped: two more updates do nothing', devCore.held?.tick === 14 && devCore.held?.n === 14, JSON.stringify(devCore.held));
+  check('the debugger on the core steps and continues, and off lets the game run', devCore.over?.kind === 'return' && devCore.cont?.paused === false && devCore.ran?.n === 14 && devCore.end?.n === 16 && devCore.end?.tick === 16, JSON.stringify([devCore.over, devCore.cont, devCore.ran, devCore.end]));
+  const devEq = JSON.stringify(sorted(devCore)) === JSON.stringify(sorted(devPage));
+  check('the profiler and the debugger: the same answers as on play.html', devEq, devEq ? '' : `core ${JSON.stringify(sorted(devCore)).slice(0, 1500)} ... engine.js ${JSON.stringify(sorted(devPage)).slice(0, 1500)}`);
+
   // A save slot written on the core lands in the page's storage, and the next
   // load's init sees it.
   const { p } = await open(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`);

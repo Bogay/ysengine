@@ -23,8 +23,10 @@
 // host.js, as before, and each hosted game is a core game of its own
 // (`hosted`): a headless CoreGame that host.js steps on the input it routes.
 //
-// Not on the core yet, so not in this mode: packs over http,
-// online play, and the dev tools that ask the YS runtime (debugger, profiler).
+// The debugger and the profiler are the core's (`debugRequest`,
+// `profileRequest`).
+//
+// Not on the core yet, so not in this mode: packs over http and online play.
 import { Game, fontList } from './engine.js';
 import { send } from './http.js';
 import { loadEngine } from './wasm.js';
@@ -45,14 +47,21 @@ export function coreReads(path) {
  *  the page's `effect` must not see them. */
 const NOT_THE_PAGES = ['physics', 'locale', 'pick', 'fs', 'load', 'http', 'source', 'video', 'notify', 'secret', 'game', 'pack-forget', 'to-host'];
 
+/** The debugger's part of a YS runtime as host.js, remote.js and engine.js
+ *  ask it (ysc.js), answered by the game's core, whose runtime is inside. */
+function coreDebugger(game) {
+  return {
+    debugPaused: () => !!game.core?.debugPaused(),
+    debugState: async () => ({ data: game.core ? JSON.parse(game.core.debugState()) : null }),
+  };
+}
+
 /** What host.js asks of a hosted game's YS runtime (engine.js games have one
- *  each), for a game whose runtime is inside its core. The debugger and the
- *  profiler are not here: their requests answer that they need the runtime. */
+ *  each), for a game whose runtime is inside its core. */
 function coreRuntime(game) {
   return {
     setCallLimit: async (ms) => { game.timeLimit = ms; game.core?.setTimeLimit(ms); },
-    debugPaused: () => false,
-    debugState: async () => ({ data: null }),
+    ...coreDebugger(game),
     stop: () => { game.hasState = false; game.core?.free(); game.core = null; },
   };
 }
@@ -62,6 +71,8 @@ export class CoreGame extends Game {
   constructor(opts) {
     super(opts);
     if (!opts.ys) this.ys = coreRuntime(this);
+    // The page's own runtime runs no game here: the debugger is the core's.
+    else Object.assign(this.ys, coreDebugger(this));
   }
 
   /** A game this one hosts, for host.js: a core game too. `opts` are
@@ -257,6 +268,30 @@ export class CoreGame extends Game {
     return r;
   }
 
+  /** The core's debugger (engine.js debugRequest's answer: `{state, value}`). */
+  async debugRequest(req = {}) {
+    if (!this.core) return { state: { on: false, paused: false, problem: 'the game is not loaded' } };
+    const r = JSON.parse(this.core.debug(JSON.stringify(req)));
+    // A step ran some of the game's code.
+    this.changed();
+    return r;
+  }
+
+  /** The core's profiler (engine.js profileRequest's answer). The frame
+   *  times are the page's own (`stats.frames`), as on engine.js. */
+  async profileRequest({ on, take, report, trace } = {}) {
+    const frames = take && this.frameHistory() ? JSON.parse(this.stats.frames.report()) : undefined;
+    if (on === true) this.frameHistory()?.clear();
+    if (!this.core) return { problem: 'the game is not loaded', frames };
+    const r = JSON.parse(this.core.profile(JSON.stringify({ on, take, report, trace }), this.stats.gpuMs ?? undefined, this.config.title ?? 'GAY Engine'));
+    this.notes();
+    if ('tracing' in r) this.profileTracing = r.tracing;
+    if (on === false) this.profileTracing = false;
+    if (!r.report) return { rows: r.rows, frames, memory: r.memory };
+    const { functions, stacks, gpu, ...sums } = r.report;
+    return { rows: r.rows, folded: r.folded, trace: r.trace, frames, memory: r.memory, report: { ...sums, frames, memory: r.memory, gpu, functions, stacks } };
+  }
+
   /** Keep the state as `name` (a host's `keep`); why not, when it can't. */
   keepAs(name) {
     return this.core.keep(name) ?? null;
@@ -333,7 +368,7 @@ export class CoreGame extends Game {
    *  view comes back packed for the renderer, and the effects left for the
    *  page are carried out by engine.js's `effect`. */
   async update(dt) {
-    if (this.error || !this.hasState) return;
+    if (this.error || !this.hasState || this.core.debugPaused()) return;
     feedCanvases(this);
     const t0 = performance.now();
     const input = this.takeInput(dt);
@@ -358,7 +393,7 @@ export class CoreGame extends Game {
   /** One update of a hosted game, on the input its host routed to it
    *  (host.js; `update` takes the page's input instead). */
   async hostedUpdate(input) {
-    if (this.error || !this.hasState) return;
+    if (this.error || !this.hasState || this.core.debugPaused()) return;
     const t0 = performance.now();
     if (!this.coreStep(input, t0)) return;
     // The studio edits a particle file while the game plays.

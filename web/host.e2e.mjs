@@ -14,7 +14,8 @@
 //     it), and its log lines come back as host-logs-of;
 //   - host-step's input: the first update gets it, the rest hold its keys.
 //   - host-keep and host-recall: the state and tick go back to the kept ones;
-//   - a hosted game's reload keeps its state and runs the changed file.
+//   - a hosted game's reload keeps its state and runs the changed file;
+//   - host-debug stops a hosted game at its next tick.
 // `node web/host.e2e.mjs core` runs it all on play.html?core=1, where the
 // hosting game and each hosted game run on the game core (web/core-game.js).
 // It writes its games under examples/games/zzh-*/ and removes them after.
@@ -121,6 +122,21 @@ try {
     const [p] = await open('zzh-mem');
     const ok = await until(p, 'b', 'h.tick >= 10');
     check('files in memory: runs with no folder', ok, JSON.stringify(await hostOf(p, 'b')));
+    // host-debug: a hosted game stops at its next tick and runs again after a continue.
+    const dbg = await p.evaluate(async () => {
+      const hs = window.game.hosts;
+      const h = hs.games.get('b');
+      const wait = async (f) => { for (let t = Date.now(); !f() && Date.now() - t < 20000;) await new Promise((r) => setTimeout(r, 50)); return f(); };
+      await h.send('debug', () => hs.request(h, { game: 'debug', id: 'b', on: true, 'break-next': true }));
+      const paused = await wait(() => h.game.ys.debugPaused());
+      const at = h.tick;
+      await new Promise((r) => setTimeout(r, 300));
+      const held = h.tick === at;
+      await h.send('debug', () => hs.request(h, { game: 'debug', id: 'b', on: false }));
+      const ran = await wait(() => h.tick > at + 2);
+      return { paused, held, ran, err: h.problem };
+    });
+    check('host-debug: the hosted game stops at its next tick and runs on once it is off', dbg.paused && dbg.held && dbg.ran && !dbg.err, JSON.stringify(dbg));
     const on = await p.evaluate(() => [!!window.game.core, !!window.game.hosts.games.get('b').game?.core]);
     check(`the hosting game and the hosted game run on ${CORE ? 'the game core' : 'engine.js'}`, on[0] === CORE && on[1] === CORE, JSON.stringify(on));
     await p.close();
