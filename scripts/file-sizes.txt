@@ -17,5 +17,4 @@
 1832 crates/gay-packages/src/bundle.rs
 2697 crates/gay-packages/src/pkg.rs
 1819 crates/gay-core/prelude/45-scene.ys
-2018 crates/gay-devtools/src/doc.rs
 3612 web/engine.js

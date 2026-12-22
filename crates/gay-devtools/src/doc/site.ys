@@ -1,0 +1,521 @@
+!ys-0
+
+# ---- doc site: the HTML pages of `gay doc` ----
+#
+# crates/gay-devtools/src/doc.rs reads the YS files and the plugins' manifests
+# and READMEs into one JSON text (its `--json` output), then runs this
+# script with the output folder and that text: it writes one page per package, module, guide and
+# source file, the "all items" list and the search index. The style sheet
+# and the search script are written beside them by doc.rs. Markdown
+# (guides, READMEs) goes through md-page (crates/gay-markdown); code in it
+# links to the definitions it names.
+
+SEP =: ' :: '
+SYM =: "\\p{L}\\p{N}\\-_?!*+<>=/.'&$%"
+TOKENS =: re-pattern(str('[' SYM ']+|[^' SYM ']+'))
+WORD =: /^(['&$%.]*)(.*?)([.,;']*)$/
+
+# ---- text
+
+defn rep(s a b): clojure::string/replace(s a b)
+
+defn esc(s):
+  s =: str(s)
+  =>: rep(rep(rep(rep(s '&' '&amp;') '<' '&lt;') '>' '&gt;') '"' '&quot;')
+
+defn unesc(s):
+  =>: rep(rep(rep(rep(rep(s '&lt;' '<') '&gt;' '>') '&quot;' '"') '&#39;' "'") '&amp;' '&')
+
+# An HTML id for a name: `hit?` -> `hit_3F`.
+defn anchor(name):
+  apply str:
+    map _ str(name):
+      fn(c):
+        if re-matches(/[A-Za-z0-9_-]/ str(c)): str(c) format('_%02X' int(c))
+
+SYM-RUN =: re-pattern(str('[' SYM ']+'))
+defn sym-run?(t): boolean(re-matches(SYM-RUN t))
+
+# Escape text and turn names of definitions into links: names that look
+# like code (with a `-`, `?` or `!`, or called with `(`), and, when code is
+# true, a text that is just one name (`fx`). names maps a name to its url
+# from the site's top; root is the way up to it from the page.
+defn linkify(names root text code):
+  text =: str(text)
+  toks =: vec(re-seq(TOKENS text))
+  whole =: text.trim()
+  n =: count(toks)
+  apply str:
+    for [i range(n)]:
+      t =: nth(toks i)
+      m =: sym-run?(t) && re-find(WORD t)
+      url =: m && get(names nth(m 2))
+      if url:
+        then:
+          lead =: nth(m 1)
+          word =: nth(m 2)
+          tail =: nth(m 3)
+          next =: when(((i + 1) < n) nth(toks (i + 1)))
+          called =: (tail == '') && next && clojure::string/starts-with?(next '(')
+          looks =: (code && (word == whole)) || called || re-find(/[-?!]/ word)
+          prev-dot =: clojure::string/ends-with?(lead '.')
+          if looks && not(prev-dot) && (word != ''):
+            str: esc(lead) str('<a class="n" href="' root url '">' esc(word) '</a>') esc(tail)
+            else: esc(t)
+        else: esc(t)
+
+# Inline text: `code` spans and links.
+defn inline(names root text):
+  parts =: clojure::string/split(str(text) /`/ -1)
+  # An odd count of backticks leaves the last one as text.
+  k =: count(parts)
+  code-ok =: \(odd?(_) && ((_ < (k - 1)) || odd?(k)))
+  apply str:
+    map-indexed _ parts:
+      fn(i p):
+        cond:
+          code-ok(i): str('<code>' linkify(names root p true) '</code>')
+          odd?(i): str('`' linkify(names root p false))
+          else: linkify(names root p false)
+
+# Doc comment lines to HTML: paragraphs, and code for lines indented by two
+# or more spaces.
+defn doc-html(names root doc):
+  blocks =:
+    reduce _ vector() doc:
+      fn(acc l):
+        kind =:
+          cond:
+            clojure::string/starts-with?(l '  '): 'code'
+            clojure::string/blank?(l): 'gap'
+            else: 'para'
+        last-kind =: get(peek(acc) 0)
+        cond:
+          kind == 'gap': conj(acc vector('gap' vector()))
+          last-kind == kind: conj(pop(acc) vector(kind conj(get(peek(acc) 1) l)))
+          else: conj(acc vector(kind vector(l)))
+  apply str:
+    map _ blocks:
+      fn(b):
+        lines =: get(b 1)
+        case get(b 0):
+          'para': str('<p>' inline(names root clojure::string/join(' ' map(\(_.trim()) lines))) '</p>')
+          'code': code-block(names root lines)
+          =>: ''
+
+defn code-block(names root lines):
+  indent =: apply(min map(\(count(_) - count(clojure::string/triml(_))) lines))
+  body =: map(\(linkify(names root subs(_ indent) true)) lines)
+  =>: str('<pre class="ex"><code>' clojure::string/join("\n" body) '</code></pre>')
+
+# ---- Markdown (guides and READMEs)
+
+# A link from a Markdown file in folder base to a guide shown here:
+# `ui.md#ids` in docs/prelude -> prelude/ui-guide.html#ids, and
+# `../plugins/hex.md` -> hex/guide.html, when those pages are in the site.
+defn guide-link(site base target):
+  parts =: clojure::string/split(target /#/ 2)
+  file =: first(parts)
+  frag =: if((count(parts) > 1) str('#' anchor(second(parts))) '')
+  when not(clojure::string/includes?(file ':')) && clojure::string/ends-with?(file '.md'):
+    path =: resolve-path(base file)
+    when path:
+      guide-target(site path frag)
+
+defn resolve-path(base file):
+  start =: vec(remove(empty-str? clojure::string/split(base /\//)))
+  segs =: clojure::string/split(file /\//)
+  r =:
+    reduce _ start segs:
+      fn(acc s):
+        cond:
+          nil?(acc): nil
+          (s == '') || (s == '.'): acc
+          s == '..': when(seq(acc) pop(acc))
+          else: conj(acc s)
+  when r: clojure::string/join('/' r)
+
+defn empty-str?(s): s == ''
+
+defn guide-target(site path frag):
+  pkgs =: site.packages
+  pre =: re-find(/^docs\/prelude\/(.+)\.md$/ path)
+  plug =: re-find(/^docs\/plugins\/(.+)\.md$/ path)
+  cond:
+    pre:
+      key =: second(pre)
+      p =: first(filter(\(_.kind == 'prelude') pkgs))
+      m =: when(p first(filter(\((_.key == key) && _.guide) p.modules)))
+      when m: str(p.name '/' key '-guide.html' frag)
+    plug:
+      name =: second(plug)
+      p =: first(filter(\((_.kind == 'builtin') && (_.name == name) && _.guide) pkgs))
+      when p: str(p.name '/guide.html' frag)
+    else: nil
+
+LINK =: /<a href="([^"]*)">((?s:.*?))<\/a>/
+CODE =: /<code( class="[^"]*")?>((?s:.*?))<\/code>/
+
+# Markdown to HTML with md-page, then: links to other guides go to their
+# pages here (others keep their text, web links stay), code links to the
+# definitions it names, and tables and code blocks get the site's classes.
+# Links the names in a page's prose: text outside tags and outside
+# <a>, <code> and <pre>.
+PART =: /<[^>]*>|[^<]+/
+IMG =: /<img src="([^"]*)" alt="([^"]*)" \/>/
+OPENS =: /^<(a|code|pre)[ >]/
+CLOSES =: /^<\/(a|code|pre)>/
+
+defn link-prose(names root html):
+  done =:
+    reduce _ vector(0 vector()) re-seq(PART html):
+      fn(acc part):
+        skip =: first(acc)
+        out =: second(acc)
+        cond:
+          re-find(OPENS part): vector((skip + 1) conj(out part))
+          re-find(CLOSES part): vector((skip - 1) conj(out part))
+          clojure::string/starts-with?(part '<'): vector(skip conj(out part))
+          skip > 0: vector(skip conj(out part))
+          else: vector(skip conj(out linkify(names root unesc(part) false)))
+  =>: apply(str second(done))
+
+defn markdown(site names root base md):
+  html =: get(md-page(str(md)) 'html')
+  html =:
+    clojure::string/replace html LINK:
+      fn(m):
+        target =: unesc(nth(m 1))
+        label =: nth(m 2)
+        href =: guide-link(site base target)
+        cond:
+          href: str('<a href="' root href '">' label '</a>')
+          re-find(/^https?:/ target): nth(m 0)
+          else: label
+  html =:
+    clojure::string/replace html CODE:
+      fn(m):
+        lines =: clojure::string/split(unesc(nth(m 2)) /\n/ -1)
+        =>: str('<code>' clojure::string/join("\n" map(\(linkify(names root _ true)) lines)) '</code>')
+  # Pictures beside a guide aren't copied to the site: keep their text.
+  html =:
+    clojure::string/replace html IMG:
+      fn(m): if(re-find(/^https?:/ nth(m 1)) nth(m 0) nth(m 2))
+  html =: link-prose(names root html)
+  =>: rep(rep(html '<pre>' '<pre class="ex">') '<table>' '<table class="md">')
+
+# ---- pages
+
+HEAD =: "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+SEARCH-BOX =: "<input id=\"search\" type=\"search\" placeholder=\"Search (press / )\" autocomplete=\"off\" spellcheck=\"false\">\n"
+
+defn page(root title sidebar body):
+  top =: str(HEAD '<title>' esc(title) '</title><link rel="stylesheet" href="' root "style.css\"></head>\n")
+  bar =: str('<body data-root="' root "\">\n" '<header><a class="brand" href="' root "index.html\">GAY Engine docs</a>\n" SEARCH-BOX)
+  bar2 =: str('<a class="all" href="' root "all.html\">All items</a></header>\n")
+  main =: str('<div class="wrap"><nav class="side">' sidebar "</nav>\n" '<main id="main">' body "</main><main id=\"results\" hidden></main></div>\n")
+  end =: str('<script src="' root 'search-index.js"></script><script src="' root "search.js\"></script>\n" "</body></html>\n")
+  =>: str(top bar bar2 main end)
+
+defn url(p m): str(p.name '/' m.key '.html')
+
+defn package-sidebar(p root current):
+  head =: str('<h3><a href="' root p.name '/index.html">' esc(p.name) '</a></h3><ul>')
+  guide =: if(p.guide str('<li><a href="' root p.name '/guide.html">Guide</a></li>') '')
+  items =:
+    apply str:
+      map _ p.modules:
+        fn(m):
+          cls =: if((m.key == current) ' class="cur"' '')
+          =>: str('<li' cls '><a href="' root url(p m) '">' esc(m.key) '</a></li>')
+  =>: str(head guide items '</ul>')
+
+# A signature with its keyword and name marked up.
+defn sig-html(name sig kind):
+  m =: re-find(/^(def\S*) (.*)$/ sig)
+  ok =: m && clojure::string/starts-with?(nth(m 2) name)
+  kw =: when(ok nth(m 1))
+  rest =: if(ok nth(m 2) sig)
+  pre =: if(kw str('<span class="kw">' kw '</span> ') '')
+  body =:
+    if clojure::string/starts-with?(rest name):
+      str('<span class="' kind '">' esc(name) '</span>' esc(subs(rest count(name))))
+      esc(rest)
+  =>: str(pre body)
+
+defn row(href cls name text):
+  =>: str('<tr><td><a class="' cls '" href="' href '">' esc(name) '</a></td><td>' text '</td></tr>')
+
+defn module-contents(names p m):
+  apply str:
+    for [s m.sections]:
+      rows =:
+        for [g s.groups it g.items]:
+          row(str('#' anchor(it.name)) it.kind it.name inline(names '../' g.sum))
+      when seq(rows):
+        str(if(s.title str('<tr class="sec"><th colspan="2">' esc(s.title) '</th></tr>') '') apply(str rows))
+
+defn item-html(m it):
+  has-src =: get(m 'has-source')
+  apply str:
+    map-indexed _ it.sigs:
+      fn(k sig):
+        id =: if(zero?(k) str(' id="' anchor(it.name) '"') '')
+        src =:
+          if (zero?(k) && has-src && (it.line > 0)):
+            str('<a class="src" href="src/' m.key '.html#L' it.line '">source</a>')
+            ''
+        tag =: if(it.private '<span class="tag">internal</span>' '')
+        =>: str('<div class="sig"' id '>' src '<code>' sig-html(it.name sig it.kind) '</code>' tag '</div>')
+
+NO-DOC =: '<div class="doc none">No doc comment.</div>'
+
+defn module-details(names m):
+  multi =: count(m.sections) > 1
+  for [[si s] map-indexed(vector m.sections)]:
+    when seq(s.groups):
+      head =:
+        cond:
+          s.title:
+            str('<h2 class="section" id="s' si '">' esc(s.title) '</h2>' doc-html(names '../' s.doc))
+          zero?(si) && multi: str('<h2 class="section" id="s' si '">Definitions</h2>')
+          else: ''
+      h4 =: if(s.title str('<h4>' esc(s.title) '</h4>') '')
+      lis =: apply(str for([g s.groups it g.items] str('<li><a href="#' anchor(it.name) '">' esc(it.name) '</a></li>')))
+      side =: str(h4 '<ul>' lis '</ul>')
+      body =:
+        apply str:
+          for [g s.groups]:
+            sigs =: apply(str map(\(item-html(m _)) g.items))
+            doc =: if(empty?(g.doc) NO-DOC str('<div class="doc">' doc-html(names '../' g.doc) '</div>'))
+            =>: str('<div class="item">' sigs doc '</div>')
+      vector: str(head body) side
+
+defn render-module(names p m):
+  root =: '../'
+  file =: if(get(m 'has-source') str('<a href="src/' m.key '.html">' esc(m.file) '</a>') esc(m.file))
+  table =: module-contents(names p m)
+  details =: remove(nil? module-details(names m))
+  crumbs =: str('<div class="crumbs"><a href="index.html">' esc(p.name) '</a>' SEP '</div><h1>Module <span class="mod">' esc(m.key) '</span></h1>')
+  meta =: str('<div class="meta">' file if(m.guide str(' · <a href="' m.key '-guide.html">Guide</a>') '') '</div>')
+  summary =: if(((m.summary != '') && (m.summary != get(m 'doc-first'))) str('<p class="summary">' inline(names root m.summary) '</p>') '')
+  contents =: if((table != '') str('<h2 id="contents">Contents</h2><table class="items">' table '</table>') '')
+  body =: str(crumbs meta summary doc-html(names root m.doc) contents apply(str map(first details)))
+  sidebar =: str(package-sidebar(p root m.key) '<h3>In ' esc(m.key) '</h3>' apply(str map(second details)))
+  =>: page(root str(m.key ' - ' p.name) sidebar body)
+
+defn render-source(p m):
+  root =: '../../'
+  lines =: clojure::string/split-lines(m.source)
+  crumbs =: str('<div class="crumbs"><a href="../index.html">' esc(p.name) '</a>' SEP '<a href="../' m.key '.html">' esc(m.key) '</a>' SEP '</div>')
+  code =:
+    apply str:
+      map-indexed _ lines:
+        fn(i l):
+          n =: inc(i)
+          cls =: if(clojure::string/starts-with?(clojure::string/triml(l) '#') ' class="c"' '')
+          =>: str('<span id="L' n '"' cls '><a class="ln" href="#L' n '">' n '</a>' esc(l) '</span>')
+  body =: str(crumbs '<h1>' esc(m.file) '</h1><pre class="source">' code '</pre>')
+  =>: page(root m.file package-sidebar(p root m.key) body)
+
+defn render-guide(site names p m):
+  root =: '../'
+  crumbs =: str('<div class="crumbs"><a href="index.html">' esc(p.name) '</a>' SEP '<a href="' m.key '.html">' m.key '</a>' SEP '</div>')
+  body =: str(crumbs '<div class="guide">' markdown(site names root 'docs/prelude' m.guide) '</div>')
+  =>: page(root str(m.key ' guide') package-sidebar(p root m.key) body)
+
+KIND-WORD =::
+  prelude: Prelude
+  game: Game
+  plugin: Plugin
+  builtin: Built-in plugin
+  native: Native plugin
+
+LOAD-IT =: 'load it with <code>requires: ['
+BUILT-IN =: 'built into the engine: name it in config <code>requires: ['
+PRELUDE-INTRO =: '<h1>Prelude</h1><p>Helpers every game gets. Each module is one file in <code>crates/gay-core/prelude/</code>; they share one namespace with the game.</p>'
+
+defn text-of(v):
+  cond:
+    string?(v): v
+    nil?(v): ''
+    else: json/dump(v)
+
+# The manifest's facts as a table: id, version, kind, engine, requires,
+# license, repository and a native half's version and license.
+defn manifest-html(site p root):
+  m =: p.manifest
+  when map?(m):
+    plain =:
+      for [k ['id' 'version' 'kind' 'engine' 'license']]:
+        v =: text-of(get(m k))
+        when (v != ''): vector(k str('<code>' esc(v) '</code>'))
+    names =: set(map(\(_.name) site.packages))
+    reqs =:
+      when sequential?(get(m 'requires')):
+        links =:
+          for [r get(m 'requires')]:
+            n =: text-of(r)
+            if contains?(names n):
+              str('<a class="mod" href="' root n '/index.html">' esc(n) '</a>')
+              str('<code>' esc(n) '</code>')
+        when seq(links): vector('requires' clojure::string/join(', ' links))
+    repo =: text-of(get(m 'repository'))
+    repo-row =:
+      when (repo != ''):
+        vector 'repository':
+          if re-find(/^https?:\/\// repo):
+            str('<a href="' esc(repo) '">' esc(repo) '</a>')
+            esc(repo)
+    native =: get(m 'native')
+    native-row =:
+      when native:
+        facts =: for([k ['version' 'license']] when(string?(get(native k)) str(k ' <code>' esc(get(native k)) '</code>')))
+        =>: vector('native' clojure::string/join(', ' cons('Rust functions built into the engine' remove(nil? facts))))
+    rows =: remove(nil? concat(plain vector(reqs repo-row native-row)))
+    when seq(rows):
+      str('<table class="meta">' apply(str map(\(str('<tr><th>' first(_) '</th><td>' second(_) '</td></tr>')) rows)) '</table>')
+
+defn render-package(site names p):
+  root =: '../'
+  kind =: p.kind
+  head =:
+    if (kind == 'prelude'):
+      PRELUDE-INTRO
+      str('<h1>' get(KIND-WORD kind) ' <span class="mod">' esc(p.name) '</span></h1>')
+  about =:
+    when not(contains?(set(['prelude' 'game']) kind)):
+      links =:
+        remove nil?:
+          vector:
+            when(p.guide '<a href="guide.html">Guide</a>')
+            when((kind == 'builtin') str(LOAD-IT esc(p.name) ']</code> in config'))
+            when((kind == 'native') str(BUILT-IN esc(p.name) ']</code>'))
+      summary =: if((p.description != '') str('<p class="summary">' inline(names root p.description) '</p>') '')
+      meta =: if(empty?(links) '' str('<div class="meta">' clojure::string/join(' · ' links) '</div>'))
+      =>: str(summary meta manifest-html(site p root))
+  mods =:
+    when seq(p.modules):
+      str('<h2>Modules</h2><table class="items">' apply(str map(\(row(str(_.key '.html') 'mod' _.key inline(names root _.summary))) p.modules)) '</table>')
+  readme =:
+    when p.readme:
+      str('<h2>README</h2><div class="guide readme">' markdown(site names root get(p 'readme-base') p.readme) '</div>')
+  =>: page(root p.name package-sidebar(p root nil) str(head about mods readme))
+
+defn render-package-guide(site names p):
+  root =: '../'
+  body =:
+    str('<div class="crumbs"><a href="index.html">' esc(p.name) '</a>' SEP '</div><div class="guide">' markdown(site names root 'docs/plugins' p.guide) '</div>')
+  =>: page(root str(p.name ' guide') package-sidebar(p root nil) body)
+
+GROUPS =::
+- [Prelude, [prelude]]
+- [Games and plugins, [game, plugin]]
+- [Built-in plugins, [builtin]]
+- [Native plugins, [native]]
+
+defn index-engine(names-of title list):
+  rows =: map(\(row(str(_.name '/index.html') 'mod' _.name inline(names-of(_) '' get(_ 'description-first')))) list)
+  =>: str('<h2>' title '</h2><table class="items">' apply(str rows) '</table>')
+
+defn index-package(names-of p):
+  rows =: map(\(row(url(p _) 'mod' _.key inline(names-of(p) '' _.summary))) p.modules)
+  =>: str('<h2><a href="' p.name '/index.html">' esc(p.name) '</a></h2><table class="items">' apply(str rows) '</table>')
+
+defn render-index(site names-of):
+  parts =:
+    for [[title kinds] GROUPS]:
+      list =: filter(\(contains?(set(kinds) _.kind)) site.packages)
+      engine =: contains?(set(['builtin' 'native']) first(kinds))
+      when seq(list):
+        lis =: map(\(str('<li><a href="' _.name '/index.html">' esc(_.name) '</a></li>')) list)
+        side =: str('<h3>' title '</h3><ul>' apply(str lis) '</ul>')
+        body =: if(engine index-engine(names-of title list) apply(str map(\(index-package(names-of _)) list)))
+        =>: vector(side body)
+  parts =: remove(nil? parts)
+  =>: page('' 'GAY Engine docs' apply(str map(first parts)) str('<h1>GAY Engine docs</h1>' apply(str map(second parts))))
+
+defn all-items(site):
+  for [p site.packages m p.modules s m.sections g s.groups it g.items]:
+    vector(p m it)
+
+defn all-row(x):
+  p =: nth(x 0)
+  m =: nth(x 1)
+  it =: nth(x 2)
+  html =: str('<li><a class="' it.kind '" href="' url(p m) '#' anchor(it.name) '">' esc(it.name) '</a> <span class="where">' esc(p.name) '::' esc(m.key) '</span></li>')
+  =>: vector(vector(it.name p.name) html)
+
+defn render-all(site):
+  # One entry per name and package (the last module wins), by name then package.
+  rows =: into(hash-map() map(all-row all-items(site)))
+  rows =: map(second sort-by(first rows))
+  =>: page('' 'All items' '' str('<h1>All items</h1><ul class="all">' apply(str rows) '</ul>'))
+
+defn search-rows(p):
+  own =: if(contains?(set(['prelude' 'game']) p.kind) vector() vector(vector(p.name 'mod' p.name '' str(p.name '/index.html') get(p 'description-first'))))
+  mods =:
+    for [m p.modules]:
+      items =: for([s m.sections g s.groups it g.items] vector(it.name it.kind p.name m.key str(url(p m) '#' anchor(it.name)) g.sum))
+      =>: cons(vector(m.key 'mod' p.name '' url(p m) m.summary) items)
+  =>: concat(own apply(concat mods))
+
+defn search-index(site):
+  rows =: vec(apply(concat map(search-rows site.packages)))
+  =>: str('window.SEARCH_INDEX = ' json/dump(rows) ";\n")
+
+# ---- names
+
+# name -> url for package p's own definitions (the first one wins).
+defn own-names(p):
+  pairs =:
+    for [m p.modules s m.sections g s.groups it g.items :when (it.kind != 'source')]:
+      vector: it.name str(url(p m) '#' anchor(it.name))
+  reduce _ hash-map() pairs:
+    fn(acc [k v]): if(contains?(acc k) acc assoc(acc k v))
+
+# What each package's names link to: its own, then the prelude's, then the
+# built-in and native plugins'.
+defn names-by-package(site):
+  shared =: filter(\(contains?(set(['prelude' 'builtin' 'native']) _.kind)) site.packages)
+  shared =: concat(filter(\(_.kind == 'prelude') shared) remove(\(_.kind == 'prelude') shared))
+  base =:
+    reduce _ hash-map() map(own-names shared):
+      fn(acc h): merge(h acc)
+  =>: into(hash-map() map(\(vector(_.name merge(base own-names(_)))) site.packages))
+
+# ---- the site
+
+# Every page: [path html].
+defn doc-pages(site):
+  by-name =: names-by-package(site)
+  names-of =: \(get(by-name _.name))
+  top =:
+    vector:
+      vector('index.html' render-index(site names-of))
+      vector('all.html' render-all(site))
+      vector('search-index.js' search-index(site))
+  pkgs =:
+    for [p site.packages]:
+      package-pages(site names-of(p) p)
+  =>: concat(top apply(concat pkgs))
+
+defn package-pages(site names p):
+  index =: vector(str(p.name '/index.html') render-package(site names p))
+  guide =: when(p.guide vector(str(p.name '/guide.html') render-package-guide(site names p)))
+  mods =:
+    for [m p.modules]:
+      page =: vector(url(p m) render-module(names p m))
+      src =: when(get(m 'has-source') vector(str(p.name '/src/' m.key '.html') render-source(p m)))
+      g =: when(m.guide vector(str(p.name '/' m.key '-guide.html') render-guide(site names p m)))
+      =>: remove(nil? vector(page src g))
+  =>: remove(nil? concat(vector(index guide) apply(concat mods)))
+
+defn main(out site-json):
+  pages =: doc-pages(json/load(site-json))
+  dirs =: distinct(remove(nil? map(\(second(re-find(/^(.*)\/[^\/]*$/ first(_)))) pages)))
+  asks:
+    for-asks [d dirs]:
+      ask: make-dir(str(out '/' d))
+    for-asks [f pages]:
+      ask: write-file(str(out '/' first(f)) second(f))
