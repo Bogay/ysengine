@@ -116,6 +116,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   `{"bytes" base64 "size" n}`, on the desktop and in the browser (OPFS for `user://`). New helpers
   `fs-write-bytes`, `fs-read-bytes`, `fs-bytes`, `fs-bytes-base64` and `fs-base64-bytes`
   ([docs/prelude/fs.md](docs/prelude/fs.md#binary-files)). Save slots stay JSON.
+- **Unread `into` images are skipped.** A group drawn `into` an image is drawn only when
+  something drawn reads it: not when nothing names it, nor when only meshes or billboards
+  out of the camera's view wear it, nor when only such an unread image draws it. A portal
+  game no longer has to work out which views are worth drawing (docs/drawing.md).
 
 ## 0.6.0 (2026-12-21)
 

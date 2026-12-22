@@ -445,6 +445,21 @@ fn shaders_read_images_by_name() {
     assert_eq!(img.get_pixel(8, 8).0, [0, 255, 0, 255]);
     let into = json!({"group": [{"rect": [0, 0, 16, 16], "color": [0, 0, 1, 1]}], "into": "pic"});
     assert_eq!(mesh(&mut gpu, into), [0, 0, 255, 255]);
+    // Read only from inside another image, by its post, its shape's or its mesh's
+    // shader: drawn all the same (an unread image is not), in a canvas too.
+    let fill = json!({"group": [{"rect": [0, 0, 16, 8], "color": [0, 0, 1, 1]}], "into": "glow"});
+    let pic = json!({"group": [{"rect": [0, 0, 16, 8], "color": [0, 0, 1, 1]}], "into": "pic"});
+    for (what, first, inside) in [
+        ("post", &fill, json!([{"post": "compose", "params": {"k": 1}}])),
+        ("shape", &pic, json!([{"rect": [0, 0, 16, 8], "shader": "pic", "params": {}, "color": [1, 1, 1, 1]}])),
+        ("mesh", &pic, json!([{"camera3d": [0, 0, 1.5]}, {"mesh": "cube", "scale": 2, "unlit": true, "shader": "pic", "params": {}}])),
+    ] {
+        let outer = json!({"group": inside, "into": "outer"});
+        let row = shot(&mut gpu, json!([first, outer, {"sprite": "outer"}]));
+        assert_eq!(row[8], [0, 0, 255, 255], "{what} in a group into an image");
+        let row = shot(&mut gpu, json!([{"canvas": "c", "size": [16, 8], "draw": [first, outer, {"sprite": "outer"}]}, {"sprite": "c"}]));
+        assert_eq!(row[8], [0, 0, 255, 255], "{what} in a canvas's group");
+    }
     // With no such image the mesh reads clear, and the command says so.
     let mut b = gay_render::draw::Builder::new(&mut gpu);
     b.logical = Some((16, 16));

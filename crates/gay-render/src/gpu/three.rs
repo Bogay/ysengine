@@ -327,10 +327,7 @@ impl Gpu {
         // A shader with a vertex part moves the vertices anywhere: no bounds,
         // so its draws are never culled.
         let warps = |d: &draw::Draw3d| d.shader.as_ref().is_some_and(|s| self.warping.contains(&s.0));
-        let plan = scene.plan(logical, |d| draw::DrawInfo {
-            bounds: self.meshes.get(d.mesh as usize).filter(|m| m.buffers.is_some() && !warps(d)).map(|m| m.bounds),
-            see_through: self.see_through(d),
-        });
+        let plan = scene.plan(logical, |d| draw::DrawInfo { bounds: self.cull_bounds(d), see_through: self.see_through(d) });
         if plan.is_empty() && sky.is_none() {
             return;
         }
