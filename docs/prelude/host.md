@@ -282,7 +282,7 @@ background colour.
 | `"camera"` | `{"x" 0 "y" 0 "zoom" 1}` | Pan (in the game's pixels) and zoom around the rect's centre, on top of the fit. |
 | `"camera3d"` | | A `camera3d` command (or a bare `[x y z]`) used in place of the game's own, where the game puts its own (an editor's orbit camera). Picks through the viewport see the game through it too. |
 | `"cut-y"` | | The game's 3D is not drawn above this world height (each pixel above it is left out, so a wall through the cut shows its lower part), and picks through the viewport skip meshes wholly above it: an editor's view of an indoor level without its ceiling. |
-| `"full-bright"` | false | The game's 3D in plain light: see below. |
+| `"full-bright"` | false | The game in plain light: see below. |
 | `"input"` | false | While it plays, it gets your keys and text, and the mouse in its own canvas coordinates (the buttons and the wheel only while the mouse is inside the rect). You still get your own input too. |
 | `"id"` | | An id for your own picks of the viewport. |
 
@@ -290,7 +290,8 @@ background colour.
 colour, so a dark glow stays dark), shades each face grey by which
 way it turns (up lightest, then x, z, down) and lighter higher up (from y 0 to about y 1.7), in
 place of the game's `light3d`, and leaves out point lights and fog, so a dark level shows and a
-box's top stands out from the floor. The game itself never sees `cut-y` or `full-bright`; without
+box's top stands out from the floor. A lit 2D `group` (`ambient`, `light2d`) shows as it was drawn,
+with no darkness and no lights. The game itself never sees `cut-y` or `full-bright`; without
 them the pixels are the same as before.
 
 The viewport draws as a `group` with `clip: rect`, so nothing of the game shows outside the rect,

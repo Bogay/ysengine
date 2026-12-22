@@ -116,10 +116,12 @@ defn ed-cam-cancel(s):
     y =: gz * (((wh.1 / 2.0) + get(e "y" 0)) - get(g "y"))
     =>: hash-map("x" x "y" y "zoom" (get(e "zoom" 1) / double(gz)))
 
-# The game's camera, answered at the start of an update.
+# The game's camera, answered at the start of an update. Two asks can be
+# out at once (a restart asks again at once), so each answer is taken: the
+# last is the one from after the restart.
 defn ed-gcam-take(s in):
   ans =: host-state-of(in GAME)
-  if (get(s "gcam-asked") && map?(ans) && contains?(ans "camera")):
+  if ((s.mode != "play") && map?(ans) && contains?(ans "camera")):
     then: merge(s hash-map("game-cam" get(ans "camera") "gcam-asked" nil "gcam-t" 0))
     else: s
 

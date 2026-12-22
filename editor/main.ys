@@ -459,7 +459,7 @@ defn update(s in):
   shown =: ed-shown(s)
   msg0 =: s.msg
   s =: ed-screen(s in)
-  s =: assoc(s "game-config" (host-config(in GAME) || get(s "game-config")))
+  s =: merge(s {"game-config" (host-config(in GAME) || get(s "game-config")) "game-error" boolean(host-error(in GAME))})
   # The game on another machine (36-remote.ys).
   s =: ed-remote-update(s in)
   s =:
@@ -670,7 +670,7 @@ defn view(s):
   vec:
     concat:
       vector(hash-map("rect" r "color" "#06070a"))
-      if((get(s "no-game") || get(s "server-app")) [] vector(ed-viewport(s r)))
+      if((get(s "no-game") || get(s "server-app")) [] concat(vector(ed-viewport(s r)) ed-view-veil(s r)))
       if((ed-tool-call(s "markers?" [s] true) && not(get(s "server-app"))) ed-markers(s r) [])
       if(ed-cam-overlay-on?(s) ed-cam-overlay(s r) [])
       if((s.mode == "play") [] ed-sel-overlays(s r))

@@ -97,7 +97,9 @@ Code, Input and the editor plugins' tools) puts its own panel on the right.
   them all back; the view's corner names the mode. Right or middle drag pans; the
   wheel zooms at the mouse; F frames the selected entity, or the whole scene;
   Home goes back to the game's own view. The zoom shows in the view's bottom
-  left corner. Every change restarts the game from the edited scene, so what
+  left corner. In a 2D scene with an `ambient` colour, **L** shows it in plain light
+  and back (**Full bright**, also `{cmd: view-3d, bright: true}`), so a dark room can be
+  edited. When the game stops on an error the view keeps its last picture, dimmed. Every change restarts the game from the edited scene, so what
   you see is what `init` makes of it.
 - **Several at once**: shift-click in the view adds an entity to the
   selection, or takes it out. A drag from empty space draws a box and selects
@@ -285,7 +287,7 @@ selects all, ctrl+c / ctrl+x / ctrl+v copy, cut and paste, ctrl+d
 duplicates (the copy is numbered: `coin` gives `coin2`, `coin2` gives
 `coin3`), delete deletes, the arrows move, escape deselects (cmd on macOS); F frames, Home
 resets the view. While playing, only ctrl+s works: the other keys go to the
-game and leave the scene alone.
+game and leave the scene alone. What lies outside the game's screen is dimmed while it plays.
 
 Closing the window with unsaved work (the scene, the Code tool's files, the
 open prefab, the regions being sliced) asks first: **Save** writes them all and closes, **Discard**

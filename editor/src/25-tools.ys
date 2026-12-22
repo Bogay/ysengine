@@ -164,7 +164,7 @@ ED-KEYS =::
   shortcuts: [mod+/]
 
 # Keys the editor reads itself, for the list only: [keys what].
-ED-KEY-NOTES =:: [["F", "Frame the selection, or the whole scene"], ["Home", "The game's own view"], ["C", "Preview the scene's camera"], ["Arrows", "Nudge the selection (shift: by 10)"], ["Ctrl+F", "Filter the entity list"], ["Right/middle drag", "Pan (3D tool: orbit, WASDQE flies)"], ["7 / 1 / 3", "3D tool: top, front and side views"], ["5", "3D tool: orthographic view"]]
+ED-KEY-NOTES =:: [["F", "Frame the selection, or the whole scene"], ["Home", "The game's own view"], ["C", "Preview the scene's camera"], ["L", "The 2D lights off and on"], ["Arrows", "Nudge the selection (shift: by 10)"], ["Ctrl+F", "Filter the entity list"], ["Right/middle drag", "Pan (3D tool: orbit, WASDQE flies)"], ["7 / 1 / 3", "3D tool: top, front and side views"], ["5", "3D tool: orthographic view"]]
 
 # A tool's combos: Q for Select, then its plugin's key, else ctrl+<place>
 # for the first nine.
