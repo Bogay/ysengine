@@ -26,6 +26,52 @@ Tests read some docs, so keep them in step with the code:
 - docs/game-api.md and docs/stability.md name every capability in `crates/gay-core/src/capabilities.rs`.
 - docs/lint.md has a row for every lint rule.
 
+## Writing docs
+
+Pages in `docs/` follow one shape and one voice. Match this when you write or change a page.
+
+**Page shape**
+- Title: `# Topic` in sentence case (`# Sharing a game`). A page about one prelude module, package
+  or plugin is `# name: what it does` (`# hex: hexagonal grids`), with its source linked in the
+  first paragraph (``[`plugins/hex/`](../../plugins/hex/)``), not in the title.
+- First paragraph: what it is for and when a game wants it, in two or three sentences. Then a
+  short example that works, before any reference.
+- A package or plugin page then says how to turn it on in `## Using it` (`requires: [name]`).
+- Then task sections (`## Saving a slot`), then the reference. Name a
+  section by what the reader does or gets, not by kind (`## Picking a mesh`, not `## Notes`).
+- These sections keep one name everywhere: `## Using it` (first), and last, in this order,
+  `## In the browser`, `## Cost` (time and memory; not "Speed" or "Performance"),
+  `## Limits` (what it doesn't do; not "Not yet" or "Notes") and `## Tests`.
+
+**Examples**
+- YS code is fenced ` ```yaml `, shell commands ` ```bash `, output and file trees
+  ` ```text `. Never leave a fence without a language.
+- An example is a whole `main.ys` or a piece of one that runs as shown: give `config()` when
+  it needs `requires:`, and use real prelude names and the game API's keys.
+- Keep it short: one idea each, about 5 to 20 lines. Point to a sample game
+  (`examples/games/<name>`) for the full thing.
+
+**Reference**
+- Functions, keys and options go in tables: `| Function | What it does |` with the call as
+  `` `name(a b opt=nil)` ``, `| Key | Default | Meaning |` for maps and commands. One or two
+  sentences a row; say what it returns. What needs more goes in a section after the table.
+- A list of steps is numbered; a list of facts is bulleted, each bullet a full sentence.
+
+**Wording**
+- Plain, short sentences in the present tense. Say what the engine does: "`timers-tick`
+  counts every timer down", not "will count" or "can be used to count".
+- British spelling in prose (colour, centre, licence, grey, behaviour); code, keys and names
+  keep theirs (`"color"`, `center`).
+- Talk to the game's author as "you" only for what they do ("you name it in `requires:`");
+  describe the engine in the third person. No "simply", "just", "easily", "e.g." or "Note:";
+  write the note as a sentence where it belongs.
+- Name things as the code does: commands as `gay shot`, functions with their arguments the
+  first time, files as paths from the repo root (`crates/gay-render/src/mesh.rs`).
+- Wrap lines at about 100 characters (tables and links may run longer).
+- Link the page that explains a term the first time the page uses it. A renamed heading
+  changes its anchor: fix the links to it (`gay-server export website --strict-anchors`
+  in `cargo xtask check` fails on a missing one).
+
 ## Code rules
 
 - Keep the engine core thin. A new feature goes in a YS package or a plugin (docs/plugins.md) when it

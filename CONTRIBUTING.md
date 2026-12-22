@@ -238,6 +238,8 @@ send a pull request that only renames error types.
 
 ## Docs
 
+- Pages in `docs/` follow the writing guide in [AGENTS.md](AGENTS.md#writing-docs) (page
+  shape, examples, reference tables, wording).
 - A new prelude function gets a `#` comment above its definition (`gay doc` turns
   them into the HTML reference; see [docs/doc-comments.md](docs/doc-comments.md)) and a
   line in its module's page in `docs/prelude/`.
