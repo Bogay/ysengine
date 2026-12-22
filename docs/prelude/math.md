@@ -1,10 +1,11 @@
-# math (`crates/gay-core/prelude/10-math.ys`)
+# math: scalar helpers and 2D vectors
 
 Scalar helpers and 2D vectors. YS already has `round`, `floor`, `abs`,
 `sqrt` and `pow`; use `clojure::math/sin`, `clojure::math/cos`, `clojure::math/atan2`
 and `clojure::math/PI` for trig (`Math/sin` works too, but is about 80 times slower in the browser).
 In `update`, prefer the [det](det.md) versions (`det-sin`, `det-cos`, `det-atan2`):
 they give the same bits on the desktop and in the browser, so online games stay in step.
+The code is in [`crates/gay-core/prelude/10-math.ys`](../../crates/gay-core/prelude/10-math.ys).
 
 ## Numbers
 

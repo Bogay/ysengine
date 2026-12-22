@@ -1,8 +1,9 @@
-# sprite (`crates/gay-core/prelude/70-sprite.ys`)
+# sprite: frame animation over a sprite sheet
 
 Frame animation over the named regions of a sprite sheet. The sheet and its
 atlas file are described in [Sprite sheets](../drawing.md#sprite-sheets); this module only
 picks which region to draw, so it stays pure.
+The code is in [`crates/gay-core/prelude/70-sprite.ys`](../../crates/gay-core/prelude/70-sprite.ys).
 
 ## Animations
 
@@ -59,7 +60,7 @@ The format, version 1. These keys are read; their meaning won't change:
 Other keys are passed through as they are and ignored here, so a file can
 carry data for tools or later features. [Timeline](timeline.md) clips live in the
 same folder, with `tracks` in place of `frames`. New keys this module reads
-will be optional, with defaults that keep today's behaviour.
+are optional, with defaults that keep today's behaviour.
 
 While `run` is going, a saved clip file reaches the game in
 `input.scene-edit` under `"animations"` (see [Scene files](../game-api.md#scene-files)), and

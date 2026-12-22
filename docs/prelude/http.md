@@ -1,10 +1,11 @@
-# http (`crates/gay-core/prelude/89-http.ys`)
+# http: GET and POST JSON to a game's own backend
 
 GET and POST JSON to a backend the game's author runs: a leaderboard, a daily
 seed, news, playtest stats. This is a plain client. The engine hosts nothing;
 the game calls whatever server its author already uses (a Cloudflare Worker,
 Supabase, a small server of your own). For a leaderboard, the repository has a
 [template to deploy yourself](../leaderboard.md). `examples/games/leaderboard` is a full example.
+The code is in [`crates/gay-core/prelude/89-http.ys`](../../crates/gay-core/prelude/89-http.ys).
 
 ```yaml
 defn config()::
@@ -246,8 +247,8 @@ fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
 - The answer is `{"ok" true "status" 200 "pack" "farm" "hash" "sha256-..."
   "size" bytes "files" n "game" preview "signature" verdict}`, with no YAML
   data. `game` is the package index's preview (id, title, about, version,
-  engine, requires, and `wants`: `{"http" [hosts] "net" true}`, what it will
-  ask its sandbox for): anyone can edit it, so show it, but don't trust it.
+  engine, requires, and `wants`: `{"http" [hosts] "net" true}`, what it
+  asks its sandbox for): anyone can edit it, so show it, but don't trust it.
 - Asked for with its `"hash"`, a game package already kept on this machine is
   not downloaded again: once its files still match that hash, the answer comes
   from the kept copy, with `"kept" true` and no `size`, and the signature
@@ -286,7 +287,7 @@ fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
   give the size the first answer gave, and when that answer had an `ETag` the later requests send
   it as `If-Range`, so a package replaced on the server meanwhile answers whole (or 412) and the
   update goes to a whole download. In the browser `If-Range` is sent only to the page's own
-  origin: a server on another origin needs to allow just `Range`, and a replaced package is still
+  origin: a server on another origin needs to allow only `Range`, and a replaced package is still
   caught by its size and the files' hashes. A shelf's entry may name it as `previous`
   ([shelf format](../shelf-format.md)).
 - The answer says how it went: `"delta" true` when the files came this way, and `"fetched"`, the
@@ -491,15 +492,6 @@ system trusts, works, and `HTTPS_PROXY` is followed. With no system
 certificates at all, Mozilla's roots (bundled) are used. In the browser, the
 browser checks them.
 
-## In the browser
-
-The page sends requests with `fetch`, so the server must allow the page's
-origin with CORS: `Access-Control-Allow-Origin` on its answers, and an
-`OPTIONS` answer that allows `content-type` (a JSON POST and any custom
-header make the browser ask first). Without that, the request fails with
-an error that mentions CORS. Requests carry no cookies. A page served over
-https can't reach an `http://` server other than `localhost`.
-
 ## Trying it
 
 `scripts/mock-leaderboard.py` is a stand-in leaderboard that keeps scores in
@@ -516,3 +508,12 @@ For real use, `examples/server/server-leaderboard` is a leaderboard with the sam
 you host yourself (on gay-server or Cloudflare Workers), with per-board score ranges, a rate
 limit and optional keys or login tokens: see [docs/leaderboard.md](../leaderboard.md).
 `gay-server run examples/server/server-leaderboard` serves it on the same address as the mock.
+
+## In the browser
+
+The page sends requests with `fetch`, so the server must allow the page's
+origin with CORS: `Access-Control-Allow-Origin` on its answers, and an
+`OPTIONS` answer that allows `content-type` (a JSON POST and any custom
+header make the browser ask first). Without that, the request fails with
+an error that mentions CORS. Requests carry no cookies. A page served over
+https can't reach an `http://` server other than `localhost`.

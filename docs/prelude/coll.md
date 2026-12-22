@@ -1,8 +1,9 @@
-# coll (`crates/gay-core/prelude/05-coll.ys`)
+# coll: finding, changing and removing items in lists
 
 Finding, changing and removing items in lists. Games keep enemies, bullets and items as
 vectors of maps, and these are the list chores nearly every game writes. Each one returns
 a new value and leaves its input alone, like the rest of YS.
+The code is in [`crates/gay-core/prelude/05-coll.ys`](../../crates/gay-core/prelude/05-coll.ys).
 
 ```yaml
 defn enemy-at(s x y): find-index(s.enemies where("x" x "y" y))

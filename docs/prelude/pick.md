@@ -1,8 +1,9 @@
-# pick (`crates/gay-core/prelude/32-pick.ys`)
+# pick: which draw commands are under a point
 
 Which draw commands are under a point: for mouse hover, clicking on things
 that are drawn rather than kept as rectangles in the state, and tools like the
 scene editor.
+The code is in [`crates/gay-core/prelude/32-pick.ys`](../../crates/gay-core/prelude/32-pick.ys).
 
 Any draw command may carry an `id` (a string). Renderers ignore it. A `pick`
 effect asks which ids are under a canvas point, and the **next** update's input
@@ -55,7 +56,7 @@ polygons and polylines:
 
 The same id on several commands is listed once, at its topmost.
 
-## Notes
+## Replays, timing and online games
 
 - Picks are answered by the engine from `crates/gay-render/src/draw/` on the CPU, the same
   code on the desktop, in `shot` and in the browser's wgpu renderer.

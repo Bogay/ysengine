@@ -1,7 +1,8 @@
-# sound (`crates/gay-core/prelude/82-sound.ys`)
+# sound: sound, voice and music effects
 
-Builders for the `sound`, `sound-stop` and `music` effects. Return them from `update` with
-`fx`, like any other effect:
+Builders for the `sound`, `sound-stop` and `music` effects. The code is in
+[`crates/gay-core/prelude/82-sound.ys`](../../crates/gay-core/prelude/82-sound.ys). Return them from
+`update` with `fx`, like any other effect:
 
 ```yaml
 defn update(s in):

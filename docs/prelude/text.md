@@ -1,7 +1,8 @@
-# text (`crates/gay-core/prelude/75-text.ys`)
+# text: measure and wrap text
 
 Measure and wrap text the way the engine draws it, for the built-in 8px font
 and for TTF fonts (see [Text and fonts](../drawing.md#text-and-fonts)).
+The code is in [`crates/gay-core/prelude/75-text.ys`](../../crates/gay-core/prelude/75-text.ys).
 
 Each helper takes an optional `opts` map with the same `"font"`, `"size"` and
 `"features"` as the `text` draw command, so a draw command map works too:

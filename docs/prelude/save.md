@@ -1,6 +1,8 @@
-# save (`crates/gay-core/prelude/80-save.ys`)
+# save: save slots and data files
 
-Save slots and read-only data files. The engine passes both to `init` in `env`:
+Save slots and read-only data files. The code is in
+[`crates/gay-core/prelude/80-save.ys`](../../crates/gay-core/prelude/80-save.ys). The engine passes
+both to `init` in `env`:
 
 - `env.saves` is every save slot, `{slot: data}`. A slot is any JSON-able value.
 - `env.data` is every `data/<name>.json`, `data/<name>.yaml` and `data/<name>.yml` in the game folder, `{name: data}`.

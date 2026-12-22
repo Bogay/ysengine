@@ -1,9 +1,10 @@
-# move (`crates/gay-core/prelude/27-move.ys`)
+# move: followers, springs, angles and steering
 
 Motion helpers for cameras, UI, enemies and crowds: smooth followers, springs, angles
 and steering. The ones that move something take its velocity and return the next value
 and velocity, so both live in the state and replay the same way. They use only
 arithmetic, `sqrt` and the [det](det.md) functions, so every machine agrees.
+The code is in [`crates/gay-core/prelude/27-move.ys`](../../crates/gay-core/prelude/27-move.ys).
 
 ## Followers and springs
 

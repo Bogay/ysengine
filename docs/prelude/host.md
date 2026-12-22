@@ -1,8 +1,9 @@
-# host (`crates/gay-core/prelude/88-host.ys`)
+# host: run another game beside this one
 
 Run another game beside this one and show it in a rect: the scene editor's
 viewport, a launcher with live previews, a level select that plays the level.
 `examples/games/studio` hosts three games at once.
+The code is in [`crates/gay-core/prelude/88-host.ys`](../../crates/gay-core/prelude/88-host.ys).
 
 ```yaml
 defn init(env):
@@ -78,7 +79,7 @@ Each names the game by an `id` you pick.
   keep before playing, recall to stop, and the edit-time state is back.
 - `host-state(id)` asks for its state, which the next input carries;
   `host-set-state(id state)` replaces it (and redraws it).
-  `host-state(id {name path ...})` asks for just those parts, answered as
+  `host-state(id {name path ...})` asks for only those parts, answered as
   `{name value}` (each `get-in` of the state): the editor reads one entity
   and its body ten times a second this way, without the whole state crossing.
 - `host-scene-edit(id edit)` hands it `input.scene-edit` (`{"scenes" {name
@@ -283,7 +284,7 @@ background colour. `opts`:
 
 - `"camera" {"x" 0 "y" 0 "zoom" 1}`: pan (in the game's pixels) and zoom
   around the rect's centre, on top of the fit.
-- `"camera3d"`: a `camera3d` command (or just `[x y z]`) used in place of the
+- `"camera3d"`: a `camera3d` command (or a bare `[x y z]`) used in place of the
   game's own, where the game puts its own (an editor's orbit camera). Picks
   through the viewport see the game through it too.
 - `"cut-y" h`: the game's 3D is not drawn above world height `h` (each pixel

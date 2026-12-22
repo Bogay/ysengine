@@ -1,10 +1,12 @@
-# terrain (`crates/gay-core/prelude/66-terrain.ys`)
+# terrain: autotiling from terrain names
 
 Autotiling: a map says *grass* here and *water* there, and drawing picks the
 edge or corner tile each cell needs from its neighbours. The grid keeps the
 terrain names, so game logic, `tile-at`, `tilemap-move` and `tilemap-path`
 still see `"grass"`; only the drawing changes. The tiles are picked once, when
 a map is built or loaded (or a live edit changes it), never per frame.
+The code is in
+[`crates/gay-core/prelude/66-terrain.ys`](../../crates/gay-core/prelude/66-terrain.ys).
 
 Terrains live in **tileset** files, `tilesets/<name>.yaml`. `init` gets them as
 `env.tilesets` (`{name: tileset}`); they live-reload while `run` is going
@@ -136,10 +138,8 @@ defn view(s):
   vector: tilemap-view(s.drawn {"sheet" "tiles" "tile" 16 "size" 32})
 ```
 
-## Notes
+## Editing terrains
 
-- One terrain matches only itself. Transitions between two terrains (grass
-  into sand) are a later step; for now, draw each over a plain background.
 - The editor's Assets tool sets up terrains on a sprite sheet: click the
   edges and corners of each tile, or fill a terrain from a standard layout,
   and save the tileset ([setting up terrains](../editor.md#setting-up-terrains)).
@@ -153,3 +153,8 @@ defn view(s):
 - Tools that import maps from other editors (LDtk auto-layers, Tiled or Godot
   terrains) can write a tileset's `tiles` by mask, since every mask has a
   name.
+
+## Limits
+
+One terrain matches only itself. Transitions between two terrains (grass into sand) are a later
+step; for now, draw each over a plain background.

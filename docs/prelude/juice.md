@@ -1,11 +1,12 @@
-# juice (`crates/gay-core/prelude/60-juice.ys`)
+# juice: screen shake, flash, hitstop and slow-mo
 
 Screen shake, flash, hitstop and slow-mo, plus a camera. Everything is pure:
 the juice timers live in your state under `"juice"` (created on first use),
 and the screen moves through the engine's `group` draw command. The
 `examples/games/juice` sample uses all of it.
+The code is in [`crates/gay-core/prelude/60-juice.ys`](../../crates/gay-core/prelude/60-juice.ys).
 
-## Wiring it up
+## Using it
 
 ```yaml
 defn update(s in):

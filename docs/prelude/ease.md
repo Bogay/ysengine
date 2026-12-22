@@ -1,7 +1,8 @@
-# ease (`crates/gay-core/prelude/15-ease.ys`)
+# ease: easing curves and tweens
 
 Easing curves and tweens. Every curve maps `t` in `[0, 1]`, starting at 0 and
 ending at 1. All but the back curves stay in `[0, 1]` on the way.
+The code is in [`crates/gay-core/prelude/15-ease.ys`](../../crates/gay-core/prelude/15-ease.ys).
 
 ## Curves
 

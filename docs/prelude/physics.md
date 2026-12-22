@@ -1,9 +1,11 @@
-# physics (`crates/gay-core/prelude/35-physics.ys`)
+# physics: rigid bodies with Rapier
 
 Rigid-body physics with [Rapier](https://rapier.rs), in 2D and 3D: bodies with
 box, ball, capsule, polygon and line shapes, joints, ray casts, area queries and
 a character mover for platformers. `examples/games/tumble` (2D) and `examples/games/dominoes` (3D)
 show all of it.
+The code is in
+[`crates/gay-core/prelude/35-physics.ys`](../../crates/gay-core/prelude/35-physics.ys).
 
 ## How it fits the engine
 
@@ -364,18 +366,6 @@ against it) is first pushed back out. After the move,
 `phys-ground(s id)` which body is under it, so a jump can stop under a ceiling without comparing
 positions. A `one-way: up` platform counts as ground only when it comes down onto it from above.
 
-## In the browser
-
-The browser engine runs the same Rust code, compiled to wasm in `web/physics`:
-
-```bash
-scripts/build-web.sh physics     # writes web/physics/pkg (needs wasm32 and wasm-bindgen-cli)
-```
-
-`gay bundle --web` and `web/build-artifact.sh` include it when it is
-built. Without it, a game that returns a `physics` effect stops with an error
-in the browser.
-
 ## Effects reference
 
 The helpers build these maps; you can also write them by hand:
@@ -405,3 +395,15 @@ A malformed effect prints a message (`physics: no body 9 in {...}`) and the rest
 
 `input.physics` itself is compact (lists, not maps, to keep it cheap to parse);
 `crates/gay-physics/src/lib.rs` documents it. `phys-sync` is the way to read it.
+
+## In the browser
+
+The browser engine runs the same Rust code, compiled to wasm in `web/physics`:
+
+```bash
+scripts/build-web.sh physics     # writes web/physics/pkg (needs wasm32 and wasm-bindgen-cli)
+```
+
+`gay bundle --web` and `web/build-artifact.sh` include it when it is
+built. Without it, a game that returns a `physics` effect stops with an error
+in the browser.

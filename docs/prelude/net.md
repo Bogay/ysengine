@@ -1,6 +1,7 @@
-# net (`crates/gay-core/prelude/85-net.ys`)
+# net: helpers for online games
 
-Helpers for online games (see [multiplayer](../multiplayer.md)). Online, `update`
+Helpers for online games (see [multiplayer](../multiplayer.md)). The code is in
+[`crates/gay-core/prelude/85-net.ys`](../../crates/gay-core/prelude/85-net.ys). Online, `update`
 gets every player's input in one map, and `init` gets `env.net`:
 
 ```yaml
@@ -65,7 +66,7 @@ defn update(s in):
   like a normal input, so `input-actions`, `action-pressed?`, `input-stick` and the
   rest work on it. Offline, player 0 is the input itself and every other player
   is idle (nothing held or pressed). A player number past the end is idle too.
-- `net-inputs(in)` is every player's input, in player order (offline, just the
+- `net-inputs(in)` is every player's input, in player order (offline, only the
   local one). `some(\(get-in(_1 ["pressed" "space"])) net-inputs(in))` asks
   whether anyone pressed space.
 

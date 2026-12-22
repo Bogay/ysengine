@@ -1,15 +1,17 @@
-# particle (`crates/gay-core/prelude/55-particle.ys`)
+# particle: emitters kept in the game state
 
 Particle emitters kept in your state. An emitter is a plain map: its
 settings, its own `"seed"`, and its live particles under `"parts"`. Nothing
 reads the clock, so a recording or a `shot` run gives the same particles every
 time. The `examples/games/sparks` sample has a fountain, a fire and fireworks.
+The code is in
+[`crates/gay-core/prelude/55-particle.ys`](../../crates/gay-core/prelude/55-particle.ys).
 
 Particle systems can also be files, `particles/<name>.yaml`, in stages of
 blocks; their settings may be this module's flat settings as shorthand. See
 [particle file](particle-file.md).
 
-## Wiring it up
+## Using it
 
 ```yaml
 defn init(env)::
@@ -50,7 +52,7 @@ runs evenly over each particle's life.
 | `drag` | `0` | slows particles by `exp(-drag)` per second |
 | `life` | `[0.5, 1]` | range, seconds |
 | `size` | `[4, 0]` | stops, diameter in pixels; a particle at size 0 isn't drawn |
-| `color` | `['#ffffff', '#ffffff00']` | stops, any color the engine draws; alpha fades too |
+| `color` | `['#ffffff', '#ffffff00']` | stops, any colour the engine draws; alpha fades too |
 | `shape` | `circle` | `circle` or `rect` |
 | `sprite` | `nil` | an image name: each particle draws as `assets/<name>.png`, `size` wide and high, centred on it (one `sprites` batch), tinted and faded by `color` |
 | `blend` | `nil` | `add` draws the particles additively (glows, fire, sparks); nil or `alpha` is normal |

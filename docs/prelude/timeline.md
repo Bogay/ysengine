@@ -1,9 +1,11 @@
-# timeline (`crates/gay-core/prelude/72-timeline.ys`)
+# timeline: keyframe clips that animate an entity's fields
 
 Keyframe clips that animate an entity's fields over time: move a platform, bob
 a coin, flash a colour, swap sprite regions, and fire events such as
 `footstep` or `spawn` at set times. The module is pure: you pass it a clip, an
 entity and a time, and it gives back values. `examples/games/timeline` shows it working.
+The code is in
+[`crates/gay-core/prelude/72-timeline.ys`](../../crates/gay-core/prelude/72-timeline.ys).
 
 ## Clips
 
@@ -105,7 +107,7 @@ Time is whatever you step it by: seconds of game time (`input.dt`), or 1 per
 turn in a turn-based game. The player map from the [sprite](sprite.md) module
 (`{"name" "t"}` with `anim-play` and `anim-step`) works for timeline clips too.
 
-## Using it in a game
+## Playing clips in a game
 
 In a game with scene files, give the entity `anim: {clip: <name>}` and let the
 [scene](scene.md#scene-files) module play it: `scene-animate` steps every
@@ -160,11 +162,14 @@ which use the [det](det.md) functions. Events come back from a function your
 `update` calls, so recordings, `shot`, time travel and online play give the
 same results everywhere.
 
-## Not here yet
+## Editing clips
 
 The editor's Timeline panel ([editor](../editor.md#timeline)) edits clips:
 scrub, play, keys and recording, and the `anim-*`
 [editor commands](../editor.md#commands-for-agents-and-scripts) do the same for
-agents and scripts. [Animation](../animation.md) walks through all of it. Clips don't move
-physics bodies: animating `pos` of an entity with a body only changes what you
+agents and scripts. [Animation](../animation.md) walks through all of it.
+
+## Limits
+
+Clips don't move physics bodies: animating `pos` of an entity with a body only changes what you
 draw from the returned entity (and where `scene-draw` draws its look).

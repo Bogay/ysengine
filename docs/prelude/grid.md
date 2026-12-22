@@ -1,9 +1,10 @@
-# grid (`crates/gay-core/prelude/64-grid.ys`)
+# grid: neighbours, flood fills and field of view on cell grids
 
 Neighbours, flood fills, lines, matches, turns and field of view on cell grids: the grid
 chores of puzzle games and roguelikes. A grid is the same as in the
 [tilemap](tilemap.md) module: a vector of rows, each a vector of values, with cells as
 `[cx cy]` and `[0 0]` at the top left. `tilemap-parse` makes one from text.
+The code is in [`crates/gay-core/prelude/64-grid.ys`](../../crates/gay-core/prelude/64-grid.ys).
 
 ```yaml
 g =: tilemap-parse("#####\n#..##\n#.#.#\n#####")

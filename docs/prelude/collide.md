@@ -1,13 +1,14 @@
-# collide (`crates/gay-core/prelude/20-collide.ys`)
+# collide: point, rect and circle tests
 
-Overlap tests for points, rects and circles, as plain maps with string keys or
-as vectors:
+Overlap tests for points, rects and circles. The code is in
+[`crates/gay-core/prelude/20-collide.ys`](../../crates/gay-core/prelude/20-collide.ys). A shape is a
+plain map with string keys or a vector:
 
 | Shape  | Keys              | or a vector |
 | ------ | ----------------- | ----------- |
 | point  | `x` `y`           | `[x y]` |
 | rect   | `x` `y` `w` `h` (top-left corner and size, like `hit?`) | `[x y w h]`, like the [ui](ui.md) kit's rects |
-| circle | `x` `y` `r` (center and radius) | |
+| circle | `x` `y` `r` (centre and radius) | |
 
 So `point-in-rect?([in.mouse.x in.mouse.y] [10 10 80 20])` tests the mouse against a
 button's rect.

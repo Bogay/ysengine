@@ -1,4 +1,4 @@
-# ui fields (`crates/gay-core/prelude/79-ui-fields.ys`)
+# ui-fields: editor fields for the ui widgets
 
 Editor fields for the [ui](ui.md) widgets: number fields you drag or type into,
 vector fields, a colour picker, a dropdown and a multi-line text area. They work
@@ -6,6 +6,8 @@ like the other widgets: call them between `ui-begin` and `ui-end`, pass the
 current value, and read the new one with `ui-value`. Everything is pure and
 driven by the input, so recordings, `replay` and `shot` see the same thing.
 `examples/games/inspector` puts them all on an entity inspector.
+The code is in
+[`crates/gay-core/prelude/79-ui-fields.ys`](../../crates/gay-core/prelude/79-ui-fields.ys).
 
 ```yaml
 defn update(s in):
@@ -141,7 +143,7 @@ Several lines of text, with a cursor, a selection and scrolling.
   into the text it last drew; the selection is anchor..cursor; `top` is the
   first row shown, a line unless the area wraps);
   `ui-text-area-select(ui id a b)` selects `a..b` (anchor `a`, cursor `b`; equal
-  is just a cursor) and scrolls to it; `ui-text-area-point(ui id r index)` is
+  is a plain cursor) and scrolls to it; `ui-text-area-point(ui id r index)` is
   the screen `[x y]` of a text index (top left of its character cell, a line
   tall), or nil when it is scrolled out of view, with `r` the rect the area is
   drawn in. A stored cursor is clamped to the text, so a game that swaps the
@@ -149,7 +151,7 @@ Several lines of text, with a cursor, a selection and scrolling.
 
 Only the lines and characters inside the box are drawn, so it needs no clipping.
 
-## Notes
+## Popups, cursors and input
 
 - Popups draw with `ui-overlay` and keep the mouse with `ui-block` (see
   [ui](ui.md#popups-effects-and-the-cursor)).

@@ -1,9 +1,10 @@
-# det (`crates/gay-core/prelude/12-det.ys`)
+# det: math that gives the same bits on every machine
 
 Math that gives exactly the same result, to the last bit, on every machine:
 `det-sin`, `det-cos`, `det-tan`, `det-atan`, `det-atan2(y x)`, `det-exp`,
 `det-log` and `det-pow(x y)`. They take and return the same things as their
 `clojure::math/` namesakes, and are within an ulp or two of the exact answer.
+The code is in [`crates/gay-core/prelude/12-det.ys`](../../crates/gay-core/prelude/12-det.ys).
 
 ## Why
 

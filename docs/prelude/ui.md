@@ -1,4 +1,4 @@
-# ui (`crates/gay-core/prelude/78-ui.ys`)
+# ui: immediate-mode widgets
 
 Immediate-mode widgets: buttons, toggles, sliders, menus and text fields that
 work with the mouse, the keyboard and a gamepad. You keep one `ui` map in your
@@ -8,8 +8,9 @@ clock, so recordings, `replay` and `shot` see the same ui every time.
 `examples/games/widgets` has a title menu and a settings page. For panes, panels, tabs and
 scroll views, see [ui-layout](ui-layout.md). For a "press a key" controls menu, see
 `ui-rebind-list` in [input](input.md#rebinding-menus).
+The code is in [`crates/gay-core/prelude/78-ui.ys`](../../crates/gay-core/prelude/78-ui.ys).
 
-## Wiring it up
+## Using it
 
 ```yaml
 defn init(env)::
@@ -102,7 +103,7 @@ in a frame are not on screen and can't be focused.
   that reads labels. `opts` may also pass `"binds"`, `"icons"` and `"tags"` as for
   `rich-text`. Layouts are cached, so a rich label costs the drawing only.
 - **Label.** Text at `x`, `y` in the theme's font: `opts` may set `"color"` (a
-  color, or the name of a theme color such as `"dim"` or `"accent"`, so it follows
+  colour, or the name of a theme colour such as `"dim"` or `"accent"`, so it follows
   the theme), `"font"`, `"size"`, `"align"` (then `x` is the anchor, as in the text command),
   `"outline"` (`[width color]`) and `"shadow"` (`[dx dy color]`, over the theme's
   `label-shadow`; `nil` turns it off), as in the text command.
@@ -170,12 +171,12 @@ To change keys, pass `"binds"` to `ui-new`:
 
 ## Theme
 
-`ui-theme` holds the colors (`text dim bg hover press accent focus field`) and the
+`ui-theme` holds the colours (`text dim bg hover press accent focus field`) and the
 text settings `font` (nil for the 8px bitmap font) and `size`. `label-shadow`
 (`[dx dy color]`, nil by default) puts a drop shadow under every `ui-label`, for
 labels drawn over a busy game. Pass changes to
 `ui-new`: `ui-new({"theme" {"font" "outfit" "size" 20 "accent" "#7cc4ff" "label-shadow" [2 2 "#000000a0"]}})`.
-Labels are centered with `text-width` / `text-height` from the [text](text.md)
+Labels are centred with `text-width` / `text-height` from the [text](text.md)
 module, so TTF fonts line up too.
 
 For accessibility (see [docs/accessibility.md](../accessibility.md)):
@@ -183,17 +184,17 @@ For accessibility (see [docs/accessibility.md](../accessibility.md)):
 - `text-scale` (1) multiplies the size of every text the widgets and labels draw.
   `ui-em(ui px)` is `px` times it, for rects that hold text, and `ui-text-scale(ui)`
   reads it.
-- `border` (nil) is a color drawn around buttons, toggles, slider knobs and menus
+- `border` (nil) is a colour drawn around buttons, toggles, slider knobs and menus
   (`dim` while disabled); `focus-line` (2) is the focus ring's width.
 - `ui-theme-high-contrast` sets them all: white on black, white borders, a yellow
   accent and a 3 px cyan focus ring, every text at 7:1 or more. Merge your font over it:
   `ui-new({"theme" merge(ui-theme-high-contrast {"font" "outfit" "size" 20})})`.
 - `ui-set-theme(ui theme)` changes the theme of a running ui (merged over `ui-theme`,
   as in `ui-new`), for a settings screen. It shows from the next frame.
-- `ui-theme-color(ui c)` is the theme's color named `c` (`"dim"`, `"bg"`, or a key the
+- `ui-theme-color(ui c)` is the theme's colour named `c` (`"dim"`, `"bg"`, or a key the
   game added), or `c` itself: for your own draw commands next to the widgets.
 
-Panels and buttons can be drawn from art instead of flat colors: set
+Panels and buttons can be drawn from art instead of flat colours: set
 `"panel-sprite"` (a panel's body, see [ui layout](ui-layout.md)) and
 `"button-sprite"` to a sprite command, usually an atlas region with a
 [`slice`](../drawing.md#nine-slice-and-repeating-sprites) so its corners stay sharp at any

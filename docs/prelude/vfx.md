@@ -1,4 +1,4 @@
-# vfx (`crates/gay-core/prelude/84-vfx.ys`)
+# vfx: effect files played as one thing
 
 Effect files: `vfx/<name>.yaml` in the game folder. An effect is a short
 timeline of **cues** (particles, a flipbook sprite, a nested effect, a sound, a
@@ -6,6 +6,7 @@ camera shake, a flash, hitstop, slow-mo, a gamepad rumble, a post shader) that
 plays as one thing: code says `vfx-play(s "hit" x y)` and gets all of it.
 [docs/vfx.md](../vfx.md) walks through the whole workflow, from particle files
 to effects to the game; this page is the reference.
+The code is in [`crates/gay-core/prelude/84-vfx.ys`](../../crates/gay-core/prelude/84-vfx.ys).
 
 ```yaml
 # vfx/hit.yaml
