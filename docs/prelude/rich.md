@@ -182,18 +182,11 @@ defn view(s):
   =>: vec(concat([rich-draw(layout OPTS)] lines))
 ```
 
-- `rich-hit(layout x y opts?)`: the piece under the point, or nil. A piece is
-  a run of letters from one span (or an icon or a key) with every key of its
-  span, `"text"` (or `"icon"`, or `"key"` and its `"label"`), its box on
-  screen `"x"` `"y"` `"w"` `"h"` (the line's height), `"line"` (from 0) and
-  `"n"` (its first character's index, as `"chars"` counts).
-- `rich-rects(layout match opts?)`: `[x y w h]` of each piece whose span
-  matches, in reading order, for underlines and hover highlights. `match` is a
-  key (`"link"`: pieces that have it), a map (`{"link" "manual"}`: pieces with
-  those values) or a function of a piece. A link that wraps, or that has a
-  bold word inside, gives a box per piece.
-- `rich-pieces(layout opts?)`: every piece with its place, in reading order.
-  Line breaks and the spaces where a line wraps aren't pieces.
+| Function | What it does |
+| --- | --- |
+| `rich-hit(layout x y opts?)` | The piece under the point, or nil. A piece is a run of letters from one span (or an icon or a key) with every key of its span, `"text"` (or `"icon"`, or `"key"` and its `"label"`), its box on screen `"x"` `"y"` `"w"` `"h"` (the line's height), `"line"` (from 0) and `"n"` (its first character's index, as `"chars"` counts). |
+| `rich-rects(layout match opts?)` | `[x y w h]` of each piece whose span matches, in reading order, for underlines and hover highlights. `match` is a key (`"link"`: pieces that have it), a map (`{"link" "manual"}`: pieces with those values) or a function of a piece. A link that wraps, or that has a bold word inside, gives a box per piece. |
+| `rich-pieces(layout opts?)` | Every piece with its place, in reading order. Line breaks and the spaces where a line wraps aren't pieces. |
 
 `opts` are the ones `rich-draw` gets: `"x"`, `"y"`, `"w"` and `"align"` place
 the text (without them it sits at 0, 0). Effects (`[wave]`, `[shake]`) and

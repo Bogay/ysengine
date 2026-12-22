@@ -75,18 +75,14 @@ language (`pt` for `pt-BR`), then any table of that language (`pt-PT` for
   tr("coins" "n" s.coins)          # "No coins yet", "1 coin", "5 coins"
   ```
 
-- `tr?(key)`: does the language in use (or the default) have `key`?
-- `locale()`: the code in use, such as `"pt-BR"`, or nil when the game has no
-  `lang/` folder.
-- `locales()`: every language the game has, sorted.
-- `locale-name(code)`: the language's own name (`lang.name` in its file), else
-  the code. For a language menu: `mapv(locale-name locales())`.
-- `set-locale(code)`: the effect that switches the language (picked as above);
-  `set-locale(nil)` goes back to the system's.
-- `lang-missing()`: the keys each language lacks that the default has,
-  `{"de" ["menu.quit"]}`: a translator's to-do list. The editor's Assets tool
-  shows the same list in its **Text** tab and adds translations from there
-  ([editor](../editor.md)).
+| Function | What it does |
+| --- | --- |
+| `tr?(key)` | Does the language in use (or the default) have `key`? |
+| `locale()` | The code in use, such as `"pt-BR"`, or nil when the game has no `lang/` folder. |
+| `locales()` | Every language the game has, sorted. |
+| `locale-name(code)` | The language's own name (`lang.name` in its file), else the code. For a language menu: `mapv(locale-name locales())`. |
+| `set-locale(code)` | The effect that switches the language (picked as above); `set-locale(nil)` goes back to the system's. |
+| `lang-missing()` | The keys each language lacks that the default has, `{"de" ["menu.quit"]}`: a translator's to-do list. The editor's Assets tool shows the same list in its **Text** tab and adds translations from there ([editor](../editor.md)). |
 
 ## Plural forms
 

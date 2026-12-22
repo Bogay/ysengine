@@ -68,10 +68,10 @@ the scene module's default `scene-edited` refreshes `s["animations"]` and the
 clips its spawned files use, so the change shows at once. The browser reads
 the same files.
 
-- `anim-clip(anims name)`: the clip called `name`, or an error that lists the
-  clips there.
-- `anim-check(clip)`: what is wrong with a clip, as a vector of messages
-  (`[]` when nothing is). Scene files run it on every clip their looks name.
+| Function | What it does |
+| --- | --- |
+| `anim-clip(anims name)` | The clip called `name`, or an error that lists the clips there. |
+| `anim-check(clip)` | What is wrong with a clip, as a vector of messages (`[]` when nothing is). Scene files run it on every clip their looks name. |
 
 ```yaml
 defn init(env)::
@@ -83,24 +83,24 @@ defn view(s)::
   region:: anim-region(s.animations s.anim)
 ```
 
-- `anim-frame(anim t)`: the region showing at time `t`.
-- `anim-index(anim t)`: its index in `frames`.
-- `anim-length(anim)`: seconds for one pass.
-- `anim-done?(anim t)`: true once a non-looping animation has finished.
-- `anim-durations(anim)`: seconds per frame.
+| Function | What it does |
+| --- | --- |
+| `anim-frame(anim t)` | The region showing at time `t`. |
+| `anim-index(anim t)` | Its index in `frames`. |
+| `anim-length(anim)` | Seconds for one pass. |
+| `anim-done?(anim t)` | True once a non-looping animation has finished. |
+| `anim-durations(anim)` | Seconds per frame. |
 
 ## Players
 
 A player keeps the current animation and its time in the state:
 `{"name" "run" "t" 0}`.
 
-- `anim-play(player name)`: switch to an animation. If it is already playing,
-  the player is returned unchanged, so you can call this every update. Pass
-  `nil` to start a new player.
-- `anim-step(player dt)`: advance its time.
-- `anim-region(anims player)`: the region to draw, from a map of animations
-  (code-defined, or `env.animations`). `anim-play` and `anim-region` also
-  read a scene entity's player, which names its clip `clip`.
+| Function | What it does |
+| --- | --- |
+| `anim-play(player name)` | Switch to an animation. If it is already playing, the player is returned unchanged, so you can call this every update. Pass `nil` to start a new player. |
+| `anim-step(player dt)` | Advance its time. |
+| `anim-region(anims player)` | The region to draw, from a map of animations (code-defined, or `env.animations`). `anim-play` and `anim-region` also read a scene entity's player, which names its clip `clip`. |
 
 ```yaml
 defn update(s in):

@@ -7,7 +7,7 @@ The code is in [`crates/gay-core/prelude/15-ease.ys`](../../crates/gay-core/prel
 ## Curves
 
 `ease-in-sine`, `ease-out-sine`, `ease-in-out-sine`, and the same three for
-`quad`, `cubic`, `circ`, `expo` and `back`, e.g. `ease-out-quad(t)`. They don't
+`quad`, `cubic`, `circ`, `expo` and `back`, such as `ease-out-quad(t)`. They don't
 clamp `t`. The `back` curves overshoot by about 10%: `ease-out-back` goes a
 little past 1 and settles (a shard springing up, a panel popping in),
 `ease-in-back` pulls back below 0 before it goes.
@@ -29,13 +29,12 @@ trip, replays and hot reload. These tween one number or list that you store
 and step yourself; to move entity fields or state values in one line, with
 sequences, loops and events, use the [tween](tween.md) module.
 
-- `tween(from to dur kind="linear")`: go from `from` to `to` over `dur`
-  seconds. `from` and `to` are numbers or equal-length vectors like `[x y]`.
-  A `dur` of 0 or less jumps straight to `to`.
-- `tween-step(tw dt)`: advance it by `dt` seconds (usually `input.dt`). Time
-  stops at `dur`.
-- `tween-value(tw)`: the current, eased value.
-- `tween-done?(tw)`
+| Function | What it does |
+| --- | --- |
+| `tween(from to dur kind="linear")` | A tween from `from` to `to` over `dur` seconds. `from` and `to` are numbers or equal-length vectors like `[x y]`. A `dur` of 0 or less jumps straight to `to`. |
+| `tween-step(tw dt)` | The tween advanced by `dt` seconds (usually `input.dt`). Time stops at `dur`. |
+| `tween-value(tw)` | The current, eased value. |
+| `tween-done?(tw)` | True once the time has reached `dur`. |
 
 ```yaml
 defn init(env)::
