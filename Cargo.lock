@@ -1634,6 +1634,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-devtools"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "gay-core",
+ "gay-formats",
+ "gay-http",
+ "gay-packages",
+ "gay-particles",
+ "gay-physics",
+ "gay-render",
+ "gay-server-core",
+ "gay-yarn",
+ "gay-ys-host",
+ "getrandom 0.3.4",
+ "pollster",
+ "serde_json",
+ "serde_yaml_ng",
+ "url",
+ "wat",
+]
+
+[[package]]
 name = "gay-dsp"
 version = "0.6.0"
 dependencies = [
@@ -1649,15 +1672,14 @@ dependencies = [
  "bytemuck",
  "gay-core",
  "gay-desktop",
+ "gay-devtools",
  "gay-formats",
  "gay-http",
  "gay-packages",
  "gay-particles",
  "gay-physics",
  "gay-render",
- "gay-server-core",
  "gay-test-skip",
- "gay-yarn",
  "gay-ys-host",
  "getrandom 0.3.4",
  "image",
@@ -1672,8 +1694,6 @@ dependencies = [
  "tokio",
  "tungstenite 0.30.0",
  "ureq",
- "url",
- "wat",
  "webpki-roots 1.0.12",
  "wgpu",
  "winit",

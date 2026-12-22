@@ -17,7 +17,7 @@ pub static EDITOR: Editor = Editor;
 
 impl EditorFs for Editor {
     fn pkg(&self, root: &Path, r: &Value) -> Result<Value, String> {
-        crate::pkg::answer(root, r)
+        gay_packages::pkg::answer(root, r)
     }
 
     fn server_main(&self, dir: &Path) -> Option<String> {

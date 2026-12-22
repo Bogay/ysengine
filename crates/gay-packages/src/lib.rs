@@ -32,6 +32,6 @@ pub trait Notices {
 }
 
 /// The public definitions of the plugin in a folder that have no doc comment, as
-/// (file, line, name): `gay doc`'s check (crates/gay tools/doc.rs), which `pack` and
+/// (file, line, name): `gay doc`'s check (crates/gay-devtools/src/doc.rs), which `pack` and
 /// `publish` warn with.
 pub type Undocumented = fn(&Path) -> anyhow::Result<Vec<(String, usize, String)>>;

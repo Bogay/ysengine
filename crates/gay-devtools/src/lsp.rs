@@ -79,7 +79,7 @@ fn prelude_copy(name: &str, text: &str) -> Option<PathBuf> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut h);
-    let base = crate::cache::dir().filter(|_| !crate::cache::disabled()).unwrap_or_else(std::env::temp_dir);
+    let base = gay_packages::cache::dir().filter(|_| !gay_packages::cache::disabled()).unwrap_or_else(std::env::temp_dir);
     let dir = base.join(format!("{name}-{:016x}", h.finish()));
     let file = dir.join(code::PRELUDE_FILE);
     if std::fs::read_to_string(&file).ok().as_deref() != Some(text) {

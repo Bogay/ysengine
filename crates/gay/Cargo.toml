@@ -41,8 +41,6 @@ wgpu = "30"
 # The engine's own YS runtime (ysc): the Rust YS front end
 # compiles YS to Clojure and ysc runs it (see crates/gay-ys/README.md).
 gay-ys-host = { path = "../gay-ys-host" }
-# `gay yarn tag` and `gay yarn strings` (crates/gay-yarn/src/ids.rs).
-gay-yarn = { path = "../gay-yarn" }
 # The game core (crates/gay-core): the Game, its tick and view, the platform seam.
 gay-core = { path = "../gay-core" }
 # What owns an OS handle: audio, gamepads, the clipboard, dialogs, the
@@ -50,9 +48,8 @@ gay-core = { path = "../gay-core" }
 gay-desktop = { path = "../gay-desktop", default-features = false }
 # `gay pkg`, `gay bundle`, `gay sbom` and the game packages kept at run time.
 gay-packages = { path = "../gay-packages" }
-# gay-server apps' code as the lint, the LSP and the editor see it (its code.rs).
-# Without its json-order (serde_json's preserve_order): the engine's maps keep sorted keys.
-gay-server-core = { path = "../gay-server-core", default-features = false }
+# lint, LSP, fmt, doc, test runs, scripts, the server tools, yarn and VFX strips.
+gay-devtools = { path = "../gay-devtools" }
 # Cosmetic particles worked out in closed form at draw time (crates/gay-render/src/draw/).
 gay-particles = { path = "../gay-particles" }
 gay-formats = { path = "../gay-formats", features = ["media", "archive"] }
@@ -64,8 +61,6 @@ gay-render = { path = "../gay-render" }
 # glibc's malloc was about a fifth of a tick (just perf, swarm).
 mimalloc = { version = "0.1", default-features = false }
 winit = "0.30"
-# The host of the URL a `gay script` fetch asks for (src/tools/script.rs).
-url = "2"
 
 [build-dependencies]
 # build/notices.rs renders notices.yaml, and regenerates it from cargo metadata output.
@@ -82,8 +77,6 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # The renderer's test helpers, for its tests that open a game (src/render/).
 gay-render = { path = "../gay-render", features = ["test-support"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
-# WebAssembly plugin modules for tests, written as WAT (src/game/).
-wat = "1"
 
 [features]
 default = ["audio", "gamepad", "clipboard", "dialogs", "keychain", "notify", "remote"]
