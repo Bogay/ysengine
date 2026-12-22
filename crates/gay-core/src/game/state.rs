@@ -56,7 +56,7 @@ impl Game {
         if self.state_cache.is_none() {
             let v = if self.has_state {
                 self.ys.call("engine-get-state", &[]).unwrap_or_else(|e| {
-                    eprintln!("reading state: {e}");
+                    crate::note!("reading state: {e}");
                     Value::Null
                 })
             } else {
@@ -75,7 +75,7 @@ impl Game {
             return Value::Null;
         }
         self.ys.call("engine-get-paths", std::slice::from_ref(paths)).unwrap_or_else(|e| {
-            eprintln!("reading state paths: {e}");
+            crate::note!("reading state paths: {e}");
             Value::Null
         })
     }
@@ -98,7 +98,7 @@ impl Game {
         match self.ys.call("engine-hash", &[json!(tick), old.map_or(Value::Null, |t| json!(t))]) {
             Ok(v) => v.as_i64(),
             Err(e) => {
-                eprintln!("hashing the state: {e}");
+                crate::note!("hashing the state: {e}");
                 None
             }
         }
@@ -113,7 +113,7 @@ impl Game {
         match self.ys.call("engine-hash-frame", &[json!(id), json!(tick), old.map_or(Value::Null, |t| json!(t))]) {
             Ok(v) => v.as_i64(),
             Err(e) => {
-                eprintln!("hashing a rollback frame: {e}");
+                crate::note!("hashing a rollback frame: {e}");
                 None
             }
         }
@@ -138,7 +138,7 @@ impl Game {
                 Some(id)
             }
             Err(e) => {
-                eprintln!("keeping state: {e}");
+                crate::note!("keeping state: {e}");
                 None
             }
         }
@@ -179,7 +179,7 @@ impl Game {
         if !gone.is_empty() {
             let src = format!("!ys-0\n=>: engine-forget([{}])\n", gone.join(" "));
             if let Err(e) = self.ys.eval(&src) {
-                eprintln!("forgetting kept states: {e}");
+                crate::note!("forgetting kept states: {e}");
             }
         }
     }
@@ -195,7 +195,7 @@ impl Game {
         if !gone.is_empty() {
             let src = format!("!ys-0\n=>: engine-forget([{}])\n", gone.join(" "));
             if let Err(e) = self.ys.eval(&src) {
-                eprintln!("forgetting kept states: {e}");
+                crate::note!("forgetting kept states: {e}");
             }
         }
     }
@@ -297,7 +297,7 @@ impl Game {
             return;
         }
         if let Err(e) = self.ys.call("engine-drop-frames", &[json!(ids)]) {
-            eprintln!("forgetting rollback frames: {e}");
+            crate::note!("forgetting rollback frames: {e}");
         }
     }
 
@@ -515,7 +515,7 @@ impl Game {
         }
         let src = format!("!ys-0\n=>: engine-forget([{}])\n", gone.join(" "));
         if let Err(e) = self.ys.eval(&src) {
-            eprintln!("forgetting kept states: {e}");
+            crate::note!("forgetting kept states: {e}");
         }
         if let Some(&oldest) = self.kept.front() {
             self.physics_history.trim(oldest);

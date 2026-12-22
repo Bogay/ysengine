@@ -256,6 +256,8 @@ impl WebGame {
                 _ => return Err(JsError::new("saves must be a map of slot to data")),
             },
         };
+        // A module has no stderr: the core keeps its messages for `take_notes`.
+        gay_core::notes::keep();
         let now = Rc::new(Cell::new(Duration::ZERO));
         let saved = Saved::default();
         let http = Outbox::default();
@@ -343,6 +345,14 @@ impl WebGame {
     pub fn take_saved(&mut self) -> String {
         let saved: Vec<Value> = self.saved.borrow_mut().drain(..).map(|(slot, data)| serde_json::json!([slot, data])).collect();
         Value::Array(saved).to_string()
+    }
+
+    /// What the core had to say since the last call (a refused request, a
+    /// save that failed: what the desktop prints to stderr), as JSON text (a
+    /// list of lines), for the page's log. The games of one module share it.
+    #[wasm_bindgen(js_name = takeNotes)]
+    pub fn take_notes() -> String {
+        serde_json::json!(gay_core::notes::take()).to_string()
     }
 
     /// The `fs` requests the last update (or init) made, as JSON text (a

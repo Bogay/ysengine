@@ -155,7 +155,7 @@ impl Game {
                 merge_init = true;
             }
             if self.file_defs.get(name).map(|d| &d.macros) != Some(&info.macros) {
-                eprintln!("[reload] full restart: macro changed in {name}");
+                crate::note!("[reload] full restart: macro changed in {name}");
                 return Incremental::Restart;
             }
             inspected.push((name.clone(), text.clone(), info));
@@ -187,7 +187,7 @@ impl Game {
                 let removed_refs: Vec<&str> = removed.iter().map(String::as_str).collect();
                 let refs = ysc.find_var_references(&removed_refs);
                 if let Some((caller, target)) = refs.first() {
-                    eprintln!("[reload] full reload: removed {target} still referenced by {caller}");
+                    crate::note!("[reload] full reload: removed {target} still referenced by {caller}");
                     return Incremental::Reload;
                 }
             }

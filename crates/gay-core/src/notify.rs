@@ -320,7 +320,7 @@ impl Notify {
         let (asks, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(is_effect);
         for e in asks {
             match check(&e, app, app_id) {
-                Err(m) => eprintln!("{m}"),
+                Err(m) => crate::note!("{m}"),
                 Ok(a) => self.carry_out(a, App { name: app.to_string(), id: app_id.to_string() }),
             }
         }
@@ -364,8 +364,8 @@ impl Notify {
         };
         if let Err(gone) = sent {
             match (gone, shown) {
-                (Gone::Stopped, _) => eprintln!("[notify] the notify thread stopped"),
-                (Gone::None, Some(id)) => eprintln!("[notify] notifications aren't supported here yet: {id} not shown"),
+                (Gone::Stopped, _) => crate::note!("[notify] the notify thread stopped"),
+                (Gone::None, Some(id)) => crate::note!("[notify] notifications aren't supported here yet: {id} not shown"),
                 (Gone::None, None) => {}
             }
             self.to = None;
@@ -396,7 +396,7 @@ impl Notify {
         }
         // A backend that hangs is given up on; its late answer is dropped.
         if self.asked > 0 && self.asked_at.is_some_and(|t| t.elapsed() > ASK_TIMEOUT) {
-            eprintln!("[notify] no answer from the system's notifications");
+            crate::note!("[notify] no answer from the system's notifications");
             self.forget_asks();
             self.ready = Some(Status::NONE.answer());
         }

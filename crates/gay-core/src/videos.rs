@@ -191,7 +191,7 @@ impl Videos {
         let (ours, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(is_effect);
         for e in &ours {
             if let Err(m) = self.apply(e, assets) {
-                eprintln!("[video] {m}");
+                crate::note!("[video] {m}");
             }
         }
         rest
@@ -366,7 +366,7 @@ impl Videos {
         for id in std::mem::take(&mut self.reopen) {
             let Some(c) = self.clips.get(&id) else { continue };
             if let Err(m) = assets.read(&c.file).map_err(|e| e.to_string()).and_then(|bytes| b.open(&id, bytes)) {
-                eprintln!("[video] {id}: assets/{}: {m}", c.file);
+                crate::note!("[video] {id}: assets/{}: {m}", c.file);
             }
         }
     }

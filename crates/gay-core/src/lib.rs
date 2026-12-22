@@ -13,6 +13,7 @@ pub mod fs_check;
 pub mod game;
 pub mod input;
 pub mod memprof;
+pub mod notes;
 pub mod notify;
 pub mod pack_check;
 pub mod pack_override;

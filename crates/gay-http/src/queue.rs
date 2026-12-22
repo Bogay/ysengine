@@ -4,6 +4,9 @@ use super::*;
 
 /// The requests of one game: checked, out, and answered.
 pub struct Http {
+    /// Where a refused or failed request is said (stderr; the game core
+    /// sets its own: crates/gay-core/src/notes.rs).
+    pub note: fn(String),
     /// Send requests (an interactive run). Otherwise checked requests are
     /// dropped, and recorded inputs bring their answers.
     pub live: bool,
@@ -48,7 +51,7 @@ pub struct Http {
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http { live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), packs: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default(), downloads: Vec::new(), public_only: false, hooks: HttpHooks::default() }
+        Http { note: |line| eprintln!("{line}"), live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), packs: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default(), downloads: Vec::new(), public_only: false, hooks: HttpHooks::default() }
     }
 }
 
@@ -89,7 +92,7 @@ impl Http {
             match check(e, allow).and_then(|r| self.public(r)) {
                 Ok(r) => self.queued.push(r),
                 Err(a) => {
-                    eprintln!("[http] {}: {}", request_id(e), a["error"].as_str().unwrap_or(""));
+                    (self.note)(format!("[http] {}: {}", request_id(e), a["error"].as_str().unwrap_or("")));
                     self.now.insert(request_id(e), a);
                 }
             }
@@ -103,7 +106,7 @@ impl Http {
     pub fn send_unanswered(&mut self, e: &Value, allow: &[String]) {
         match check(e, allow).and_then(|r| self.public(r)) {
             Ok(r) => self.unanswered.push(r),
-            Err(a) => eprintln!("[http] {}: {}", request_id(e), a["error"].as_str().unwrap_or("")),
+            Err(a) => (self.note)(format!("[http] {}: {}", request_id(e), a["error"].as_str().unwrap_or(""))),
         }
         self.pump();
     }
@@ -134,12 +137,12 @@ impl Http {
                     continue;
                 }
                 Err(a) => {
-                    eprintln!("[http] {}: {}", r.id, a["error"].as_str().unwrap_or(""));
+                    (self.note)(format!("[http] {}: {}", r.id, a["error"].as_str().unwrap_or("")));
                     continue;
                 }
             }
             if self.unanswered_out.load(Relaxed) >= MAX_IN_FLIGHT {
-                eprintln!("[http] {}: more than {MAX_IN_FLIGHT} requests out at once", r.id);
+                (self.note)(format!("[http] {}: more than {MAX_IN_FLIGHT} requests out at once", r.id));
                 continue;
             }
             self.unanswered_out.fetch_add(1, Relaxed);
@@ -162,7 +165,7 @@ impl Http {
                     continue;
                 }
                 Err(a) => {
-                    eprintln!("[http] {}: {}", r.id, a["error"].as_str().unwrap_or(""));
+                    (self.note)(format!("[http] {}: {}", r.id, a["error"].as_str().unwrap_or("")));
                     self.now.insert(r.id.clone(), a);
                     continue;
                 }

@@ -118,6 +118,10 @@ when a passkey would ask the player; the request waits until the page answers
 (`secretsOpened`), and the core fills the header as the request leaves. What a `secret` effect
 sets comes out with `takeSecrets` for the page to keep.
 
+What the core has to say (a refused request, a save that failed) goes to stderr on the desktop.
+A module has none, so the core writes its messages with `note!` (`crates/gay-core/src/notes.rs`),
+`WebGame` keeps them, and the page puts them in its log after each call (`takeNotes`).
+
 Not in that mode yet: packs over `http` (`"as" "pack"`),
 the page's `?server.NAME=URL`, hosted games, online play, a hot reload that keeps the state, and
 the debugger and profiler. A game that uses one of them needs the default page.

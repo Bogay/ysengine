@@ -201,12 +201,12 @@ fn read_slots(dir: &Path, quarantine: bool) -> Map<String, Value> {
                 out.insert(name, v);
             }
             Err(e) => {
-                eprintln!("save: skipping slot {name:?}: {e:#}");
+                crate::note!("save: skipping slot {name:?}: {e:#}");
                 if quarantine {
                     let bad = p.with_extension("json.bad");
                     match std::fs::rename(&p, &bad) {
-                        Ok(()) => eprintln!("save: moved it to {}", bad.display()),
-                        Err(e) => eprintln!("save: could not move it aside: {e}"),
+                        Ok(()) => crate::note!("save: moved it to {}", bad.display()),
+                        Err(e) => crate::note!("save: could not move it aside: {e}"),
                     }
                 }
             }
