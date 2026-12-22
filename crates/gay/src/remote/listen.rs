@@ -3,7 +3,7 @@
 //! (src/host.rs), as a hosted game's process would be.
 
 use super::{sync::Watch, web::Web, wire};
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::io::{Cursor, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -178,17 +178,16 @@ impl Write for Replay {
 const MAX_HEAD: usize = 16 << 10;
 
 /// Read a request's head (up to its blank line).
-fn head(stream: &mut TcpStream) -> Result<Vec<u8>, String> {
+fn head(stream: &mut TcpStream) -> Result<Vec<u8>> {
     let mut head = Vec::new();
     let mut buf = [0u8; 1024];
     while !head.windows(4).any(|w| w == b"\r\n\r\n") {
         if head.len() > MAX_HEAD {
-            return Err("a request head too long".into());
+            bail!("a request head too long");
         }
-        match stream.read(&mut buf) {
-            Ok(0) => return Err("it closed before asking anything".into()),
-            Ok(n) => head.extend_from_slice(&buf[..n]),
-            Err(e) => return Err(e.to_string()),
+        match stream.read(&mut buf)? {
+            0 => bail!("it closed before asking anything"),
+            n => head.extend_from_slice(&buf[..n]),
         }
     }
     Ok(head)

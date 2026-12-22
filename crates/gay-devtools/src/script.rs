@@ -704,13 +704,13 @@ fn warn(a: &[YsValue]) -> R<YsValue> {
 /// Run YS built into the engine as a script, with `args` (as `gay doc`
 /// renders its pages with doc/site.ys): its asks are done as `gay script`
 /// does them. Gives its exit status, or the error that stopped it.
-pub fn run_embedded(name: &str, src: &str, args: &[String]) -> Result<i32, String> {
+pub(crate) fn run_embedded(name: &str, src: &str, args: &[String]) -> anyhow::Result<i32> {
     let env = BTreeMap::new();
     let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
     let start = Start { name, src, args, env: &env, cwd: &cwd };
     let r = Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e) } else { perform(e) }));
     stop_spawned();
-    r
+    r.map_err(anyhow::Error::msg)
 }
 
 /// The engine's yaml/load and yaml/dump, and printing that goes out at once.

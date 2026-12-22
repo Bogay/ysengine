@@ -852,10 +852,9 @@ impl Site {
             std::fs::write(out.join(name), text).with_context(|| format!("writing {}", out.join(name).display()))?;
         }
         let args = [out.display().to_string(), self.to_json().to_string()];
-        match crate::script::run_embedded("doc/site.ys", SITE_YS, &args) {
-            Ok(0) => Ok(()),
-            Ok(code) => bail!("doc: the page renderer stopped with status {code}"),
-            Err(e) => bail!("doc: the page renderer: {e}"),
+        match crate::script::run_embedded("doc/site.ys", SITE_YS, &args).context("doc: the page renderer")? {
+            0 => Ok(()),
+            code => bail!("doc: the page renderer stopped with status {code}"),
         }
     }
 }
