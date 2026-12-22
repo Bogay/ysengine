@@ -9,6 +9,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Smooth heightfields.** `mesh-heightfield` gives each vertex the normal of the slope between
+  its neighbours, so terrain shades smoothly instead of in flat facets, and the mesh shares its
+  vertices. `{"flat" true}` as a sixth argument keeps the old faceted look.
 - **Editor fixes from the first editor-only example (Bellmarsh).** Adding a prefab whose look is a
   list (a sprite and a light), or that has no look (a zone), no longer gives it a blue box of its
   own. The selection box of a sprite uses its region's pivot from the atlas, and a look that plays
