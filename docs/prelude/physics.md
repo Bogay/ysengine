@@ -210,7 +210,8 @@ After `phys-sync`, the state holds `"physics"` and these read it:
 | `phys-bodies(s)` | Every body, `{id body}`. |
 | `phys-touched(s id)` | The bodies that started touching `id` during the last step; `phys-parted(s id)`: the ones that stopped. `phys-touched?(s a b)`. Sensors count, so a sensor body is a trigger zone. |
 | `phys-grounded?(s id)` | Whether the last `phys-move` of that character ended on the ground. |
-| `phys-touching(s id)` | What that character touched after its last `phys-move`, `{"down" "up" "left" "right"}` (booleans; `down` is the same as `phys-grounded?`, `up` a ceiling, `left` and `right` the -x and +x sides); `phys-ground(s id)`: the id of the body it stands on, or nil. |
+| `phys-touching(s id)` | What that character touched after its last `phys-move`, `{"down" "up" "left" "right"}` (booleans; `down` is the same as `phys-grounded?`, `up` a ceiling, `left` and `right` the -x and +x sides). |
+| `phys-ground(s id)` | The id of the body that character stands on, or nil. |
 
 `input.physics` only carries the bodies that moved, so a body at rest keeps its
 last values in the state. Fixed bodies are reported once, when they are added.
