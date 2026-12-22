@@ -181,6 +181,7 @@ fn animated_meshes_pose_per_frame_and_reuse_slots() {
     // Posed without outline normals, then drawn by a shader that reads
     // them: the same slot is posed again with them, and kept so after.
     gpu.end_posed_frame();
+    gpu.end_posed_frame();
     let quarter = [AnimLayer { clip: "bend", time: 0.75, weight: 1.0, looping: None }];
     let plain = gpu.posed_mesh(id, &quarter, true, &[], &[], false).unwrap();
     assert!(gpu.posed.iter().any(|p| p.id == plain && !p.smooth));
@@ -188,6 +189,10 @@ fn animated_meshes_pose_per_frame_and_reuse_slots() {
     assert!(gpu.posed.iter().any(|p| p.id == plain && p.smooth));
     assert_eq!(gpu.posed_mesh(id, &quarter, true, &[], &[], false).unwrap(), plain);
     assert!(gpu.posed.iter().any(|p| p.id == plain && p.smooth), "a welded pose serves a plain draw");
+    // The next frame poses with them at once, though the plain draw comes first.
+    gpu.end_posed_frame();
+    let next = gpu.posed_mesh(id, &half, true, &[], &[], false).unwrap();
+    assert!(gpu.posed.iter().any(|p| p.id == next && p.smooth));
     let e = gpu.posed_mesh(id, &[AnimLayer { clip: "wave", time: 0.0, weight: 1.0, looping: None }], true, &[], &[], true).unwrap_err();
     assert_eq!(e, "anim: no clip \"wave\" (the mesh has bend, lift)");
     // A changed file keeps its id; its old poses are not served again.

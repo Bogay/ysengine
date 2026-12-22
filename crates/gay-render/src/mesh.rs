@@ -25,7 +25,7 @@ pub(crate) use parts::note_part;
 pub use clip::behind_clip;
 pub use parts::{apply_alpha, ImageAlpha, MeshPart};
 pub use sky::{Fog, Sky};
-pub use smooth::{gpu_verts, gpu_verts_unwelded, smooth_normals, GpuVertex3};
+pub use smooth::{gpu_verts, gpu_verts_unwelded, gpu_verts_welded, smooth_normals, GpuVertex3};
 pub use sun::{sun_shadow_views, Shadows, SunView, MAX_CASCADES};
 
 #[path = "rig.rs"]
@@ -815,7 +815,25 @@ fn base64(s: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// One glTF primitive's triangles in its mesh's space (`Gltf::prim`).
+/// Which of `n` vertices `indices` use, in order, with `indices` counted
+/// among those from now on.
+fn used_vertices(indices: &mut [u32], n: usize) -> Vec<usize> {
+    let mut to = vec![u32::MAX; n];
+    for &i in indices.iter() {
+        to[i as usize] = 0;
+    }
+    let keep: Vec<usize> = (0..n).filter(|&i| to[i] == 0).collect();
+    for (k, &i) in keep.iter().enumerate() {
+        to[i] = k as u32;
+    }
+    for i in indices.iter_mut() {
+        *i = to[*i as usize];
+    }
+    keep
+}
+
+/// One glTF primitive's triangles in its mesh's space (`Gltf::prim`), with
+/// only the vertices they use.
 struct Prim {
     positions: Vec<[f32; 3]>,
     normals: Option<Vec<[f32; 3]>>,
@@ -960,6 +978,12 @@ impl Gltf {
             return Err("index out of range".into());
         }
         let n = positions.len();
+        let mut indices = indices[..indices.len() / 3 * 3].to_vec();
+        // Only the vertices these triangles use. An exporter may give every
+        // primitive of a mesh the same accessors (VRoid's hair is 46 parts
+        // sharing 15,000 vertices), and whole copies of them would all be
+        // posed and uploaded each frame.
+        let keep = used_vertices(&mut indices, n);
         let color = |i: usize| {
             let c = colors.as_ref().and_then(|c| c.get(i)).map_or([1.0; 4], |r| [r[0], r[1], r[2], *r.get(3).unwrap_or(&1.0)]);
             [c[0] * base[0], c[1] * base[1], c[2] * base[2], c[3] * base[3]]
@@ -979,7 +1003,7 @@ impl Gltf {
             if rows.len() < n || rows.iter().any(|r| r.len() != 4) {
                 return Err(format!("{k} accessor has the wrong type or count"));
             }
-            Ok(Some(rows.into_iter().map(|r| [r[0], r[1], r[2], r[3]]).collect()))
+            Ok(Some(keep.iter().map(|&i| [0, 1, 2, 3].map(|k| rows[i][k])).collect()))
         };
         let (joints, weights) = (four("JOINTS_0")?, four("WEIGHTS_0")?);
         let targets_json = p.get("targets").and_then(Value::as_array).map_or(&[][..], |a| a);
@@ -994,9 +1018,9 @@ impl Gltf {
                 if rows.len() < n || rows.iter().any(|r| r.len() != 3) {
                     return Err(format!("morph target {k} accessor has the wrong type or count"));
                 }
-                Ok(Some(rows.into_iter().take(n).map(|r| [r[0], r[1], r[2]]).collect()))
+                Ok(Some(keep.iter().map(|&i| [0, 1, 2].map(|k| rows[i][k])).collect()))
             };
-            let pos = three("POSITION")?.unwrap_or_else(|| vec![[0.0; 3]; n]);
+            let pos = three("POSITION")?.unwrap_or_else(|| vec![[0.0; 3]; keep.len()]);
             targets.push((pos, three("NORMAL")?));
         }
         let skin = match (joints, weights) {
@@ -1004,11 +1028,11 @@ impl Gltf {
             _ => None,
         };
         Ok(Some(Prim {
-            positions: positions.iter().map(|r| [r[0], r[1], r[2]]).collect(),
-            normals: normals.map(|ns| ns.iter().map(|r| [r[0], r[1], r[2]]).collect()),
-            colors: (0..n).map(color).collect(),
-            uvs: (0..n).map(uv).collect(),
-            indices: indices[..indices.len() / 3 * 3].to_vec(),
+            positions: keep.iter().map(|&i| [0, 1, 2].map(|k| positions[i][k])).collect(),
+            normals: normals.map(|ns| keep.iter().map(|&i| [0, 1, 2].map(|k| ns[i][k])).collect()),
+            colors: keep.iter().map(|&i| color(i)).collect(),
+            uvs: keep.iter().map(|&i| uv(i)).collect(),
+            indices,
             skin,
             targets,
         }))
@@ -1498,6 +1522,14 @@ mod tests {
         // POSITION as SCALAR.
         json["meshes"][0]["primitives"][0]["attributes"] = json!({"POSITION": 1});
         assert!(matches!(parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read), Err(LoadError::Bad(_))));
+    }
+
+    /// Primitives that share one list of vertices each keep only their own.
+    #[test]
+    fn used_vertices_are_kept_in_order() {
+        let mut indices = [7, 2, 5, 5, 2, 0];
+        assert_eq!(used_vertices(&mut indices, 9), [0, 2, 5, 7]);
+        assert_eq!(indices, [3, 1, 2, 2, 1, 0]);
     }
 
     /// A material's base colour texture comes along with the mesh: one

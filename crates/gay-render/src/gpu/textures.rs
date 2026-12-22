@@ -175,6 +175,9 @@ impl Textures for Gpu {
                 key.extend(v.into_iter().flatten().enumerate().map(|(k, x)| (at, base + k as u32, x.to_bits())));
             }
         }
+        if smooth {
+            self.outlined[0].insert(mesh);
+        }
         // The same pose drawn again (this frame or the last): nothing to do,
         // unless this draw's shader wants the outline normals it was posed
         // without; then that slot is posed again with them.
@@ -183,11 +186,11 @@ impl Textures for Gpu {
             p.used = true;
             return Ok(p.id);
         }
+        let smooth = smooth || self.outlined[1].contains(&mesh);
         let m = rig.pose_morphed(&resolved, &weights, &nodes);
-        // Welding the posed vertices for their outline normals costs most
-        // of a pose (about 0.6 ms of 0.7 for a 7,000-vertex character), so
-        // only a shader that reads `smooth-normal` pays for it.
-        let gverts = if smooth { crate::mesh::gpu_verts(&m.verts) } else { crate::mesh::gpu_verts_unwelded(&m.verts) };
+        // Outline normals are worked out only for a shader that reads
+        // `smooth-normal`.
+        let gverts = if smooth { crate::mesh::gpu_verts_welded(&m.verts, rig.welds()) } else { crate::mesh::gpu_verts_unwelded(&m.verts) };
         let bytes: &[u8] = bytemuck::cast_slice(&gverts);
         // A slot of this mesh not drawn yet this frame (or this pose's own,
         // to add its outline normals): write it in place.

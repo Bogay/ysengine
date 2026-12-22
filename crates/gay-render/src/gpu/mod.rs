@@ -231,6 +231,10 @@ pub struct Gpu {
     /// (`ShaderSource::reads_smooth`): a posed mesh they draw gets its
     /// outline normals.
     smoothing: std::collections::HashSet<u32>,
+    /// Meshes posed for such a shader this frame, and the last: a character
+    /// drawn plain and then with its outline is posed with outline normals
+    /// from the first draw on, not twice.
+    outlined: [std::collections::HashSet<u32>; 2],
     /// The game's shader table that `pipelines` was built from.
     shader_source: serde_json::Value,
     /// The game's particle systems (and its hosted games', scoped), for

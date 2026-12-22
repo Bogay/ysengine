@@ -29,35 +29,60 @@ pub fn gpu_verts_unwelded(verts: &[Vertex3]) -> Vec<GpuVertex3> {
     verts.iter().map(|&v| GpuVertex3 { v, smooth: v.normal }).collect()
 }
 
+/// `verts` for the GPU, with the vertices of each of `groups` (that stand at
+/// one position) sharing an outline normal and the rest keeping their own:
+/// `gpu_verts` when the caller knows which vertices meet (`Rig::welds`).
+pub fn gpu_verts_welded(verts: &[Vertex3], groups: &[Vec<u32>]) -> Vec<GpuVertex3> {
+    let mut out = gpu_verts_unwelded(verts);
+    let mut ns: Vec<[f32; 3]> = Vec::new();
+    for g in groups {
+        ns.clear();
+        for &i in g {
+            add_distinct(&mut ns, verts[i as usize].normal);
+        }
+        for &i in g {
+            out[i as usize].smooth = average(&ns, verts[i as usize].normal);
+        }
+    }
+    out
+}
+
+/// Add `n` to `ns` unless it is there already.
+fn add_distinct(ns: &mut Vec<[f32; 3]>, n: [f32; 3]) {
+    if !ns.iter().any(|m| m.map(f32::to_bits) == n.map(f32::to_bits)) {
+        ns.push(n);
+    }
+}
+
+/// The unit average of `ns`; `own` when it is the only one or they cancel.
+fn average(ns: &[[f32; 3]], own: [f32; 3]) -> [f32; 3] {
+    if ns.len() == 1 {
+        return own;
+    }
+    let sum = ns.iter().fold([0.0f32; 3], |a, n| [a[0] + n[0], a[1] + n[1], a[2] + n[2]]);
+    if sum.iter().map(|c| c * c).sum::<f32>() < 1e-12 {
+        own
+    } else {
+        normalize(sum)
+    }
+}
+
+/// A position to compare exactly (-0 is 0).
+pub(super) fn position_key(p: [f32; 3]) -> [u32; 3] {
+    p.map(|c| if c == 0.0 { 0 } else { c.to_bits() })
+}
+
 /// For each vertex, the unit average of the distinct normals of all the
 /// vertices at its position (positions compared exactly). A normal that
 /// repeats counts once, so a corner's weight doesn't depend on how many
 /// triangles meet there. A vertex alone at its position, or whose normals
 /// cancel, keeps its own; a mesh already smooth comes out unchanged.
 pub fn smooth_normals(verts: &[Vertex3]) -> Vec<[f32; 3]> {
-    let key = |p: [f32; 3]| p.map(|c| if c == 0.0 { 0 } else { c.to_bits() });
     let mut at: std::collections::HashMap<[u32; 3], Vec<[f32; 3]>> = std::collections::HashMap::with_capacity(verts.len());
     for v in verts {
-        let ns = at.entry(key(v.pos)).or_default();
-        if !ns.iter().any(|n| n.map(f32::to_bits) == v.normal.map(f32::to_bits)) {
-            ns.push(v.normal);
-        }
+        add_distinct(at.entry(position_key(v.pos)).or_default(), v.normal);
     }
-    verts
-        .iter()
-        .map(|v| {
-            let ns = &at[&key(v.pos)];
-            if ns.len() == 1 {
-                return v.normal;
-            }
-            let sum = ns.iter().fold([0.0f32; 3], |a, n| [a[0] + n[0], a[1] + n[1], a[2] + n[2]]);
-            if sum.iter().map(|c| c * c).sum::<f32>() < 1e-12 {
-                v.normal
-            } else {
-                normalize(sum)
-            }
-        })
-        .collect()
+    verts.iter().map(|v| average(&at[&position_key(v.pos)], v.normal)).collect()
 }
 
 #[cfg(test)]

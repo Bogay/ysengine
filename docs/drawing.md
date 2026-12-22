@@ -1005,6 +1005,10 @@ defn view(s)::
 - `image-repeat("name" uv)` tiles the image outside 0..1, for a pattern that covers a wide
   surface, such as [painted ground](3d.md#ground-made-of-chunks). An image read both ways counts
   as two of the four.
+- `image-pixel("name" uv)` reads the one pixel `uv` falls in, unmixed (outside 0..1, the edge's).
+  Use it for an image of numbers, such as which part each pixel shows: a mix of parts 1 and 3
+  is not part 2. A step to the next pixel of a screen-sized image is `fwidth(uv)`, not `1 / size`:
+  the window can have more or fewer pixels than the canvas.
 - The names are looked up where the command using the shader stands, so draw the group
   `into` the image before it. A name with no image reads clear (0 everywhere), and the
   command says so.

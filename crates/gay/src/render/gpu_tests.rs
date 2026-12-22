@@ -387,6 +387,8 @@ fn shaders_read_images_by_name() {
                defshader five(uv color):\n  =>: image(\"a\" uv) + image(\"b\" uv) + image(\"c\" uv) + image(\"d\" uv) + image(\"e\" uv)\n\
                defshader grow(uv color):\n  =>: image(\"pic\" uv) + vec4(0 0.25 0 1)\n\
                defshader tiled(uv color):\n  =>: image-repeat(\"pic\" (uv * vec2(4 1)))\n\
+               defshader near(uv color):\n  =>: image-pixel(\"pic\" uv)\n\
+               defshader mixed(uv color):\n  =>: image(\"pic\" uv)\n\
                defshader ways(uv color):\n  =>: image-repeat(\"pic\" (uv * vec2(4 1))) + image(\"pic\" (uv * vec2(4 1)))\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
@@ -420,6 +422,12 @@ fn shaders_read_images_by_name() {
         {"post": "compose", "params": {"k": 0}}
     ]));
     assert_eq!(row[12], [0, 0, 0, 255], "params still work");
+    // A canvas of two pixels, stretched: image mixes them, image-pixel reads one or the other.
+    let two = json!({"canvas": "pic", "size": [2, 1], "draw": [{"rect": [0, 0, 2, 1], "color": [0, 0, 0, 1]}, {"rect": [1, 0, 1, 1], "color": [1, 1, 1, 1]}]});
+    let row = shot(&mut gpu, json!([two, {"rect": [0, 0, 16, 8], "shader": "near"}]));
+    assert_eq!((row[7][0], row[8][0]), (0, 255));
+    let row = shot(&mut gpu, json!([two, {"rect": [0, 0, 16, 8], "shader": "mixed"}]));
+    assert!(row[7][0] > 40 && row[8][0] < 215, "{row:?}");
     // A shape reading a canvas, tinted.
     let row = shot(&mut gpu, json!([
         {"canvas": "pic", "size": [2, 2], "draw": [{"rect": [0, 0, 2, 2], "color": [0, 1, 0, 1]}]},

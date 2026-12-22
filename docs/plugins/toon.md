@@ -37,7 +37,7 @@ cube's faces stay joined), with its front faces left out). Put them in the view 
   and params (`{"look" "face" "round" 0.3}`).
 - `"outline"`: the outline's width (default 0.0025, a share of the distance to the
   camera, so the line keeps its width on screen), 0 or `false` for none. Hidden
-  parts have no outline either.
+  parts and `plain` ones (painted on the face) have no outline.
 - Any param name below changes it for every look that takes it (`"shade"`,
   `"ink"`, ...). `toon-defaults` holds the defaults.
 
@@ -113,11 +113,12 @@ the meshes and before 2D drawn on top.
   `skin` and `cloth` keep them apart); `"group"` in a look map
   (`{"look" "cloth" "group" "skirt"}`) splits a look, or joins two. Parts drawn
   `plain` (eyes, brows and mouths painted on the face) make no part or normal lines.
-- opts: `"ink"` (default the outline's), `"reach"` (2: whole pixels to each side,
-  so the line is about twice that wide), `"tags"` (1, 0 for no part lines),
+  Where a mesh's image is clear (the card a lash is painted on) there is no line either.
+- opts: `"ink"` (default the outline's), `"reach"` (2: canvas pixels to each side,
+  so the line is about twice that wide, in a window of any size), `"tags"` (1, 0 for no part lines),
   `"normals"` (0.45: how sharp a turn makes a line, 0 for none) and `"depths"`
   (0.04: how big a jump, a share of the distance; 0 for none).
-- The line keeps its width in pixels: lower `reach` when the character is far away.
+- The line keeps its width on the canvas: lower `reach` when the character is far away.
 - It costs one more draw of the meshes (no shadows, no outline) and a post pass that
   reads the image and the depth five times a pixel.
 

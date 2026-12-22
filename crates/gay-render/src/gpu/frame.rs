@@ -286,6 +286,8 @@ impl Gpu {
             }
             p.used = false;
         }
+        self.outlined.swap(0, 1);
+        self.outlined[0].clear();
     }
 
     /// Let the image in texture slot `id` go (a 1x1 stand-in takes its
