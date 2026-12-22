@@ -97,6 +97,7 @@ defn ed-ent-menu-items(s):
     hash-map("label" "Delete" "hint" "Del" "disabled" none)
     "-"
     hash-map("label" "Save as prefab" "disabled" none)
+    hash-map("label" "Unpack prefab" "disabled" not(ed-prefab-instance?(e)))
     hash-map("label" "Detach from parent" "disabled" not(e && get(e "parent")))
 
 # The tree's rows under the mouse: the id of the row at m in rect r.
@@ -129,7 +130,8 @@ defn ed-ent-menu-take(s ui in):
     (c == 2): vector(merge(s {"ed-focus" "f-id" "id-draft" nil}) [])
     (c == 3): vector(ed-delete-sels(s) [])
     (c == 5): ed-save-prefab(s id)
-    (c == 6): vector(ed-pick-parent(s id 0) [])
+    (c == 6): vector(ed-prefab-unpack(s id) [])
+    (c == 7): vector(ed-pick-parent(s id 0) [])
     else: vector(s [])
 
 # A plain box under parent id, at its pos (a cube under a 3D one).

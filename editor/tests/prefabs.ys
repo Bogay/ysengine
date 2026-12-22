@@ -1,0 +1,102 @@
+!ys-0
+# Prefab files (src/53-prefabs.ys): made with children, written over, taken
+# apart, renamed and deleted.
+
+doc =::
+  camera: {follow: lamp}
+  entities:
+  - {id: hero, pos: [10, 20], look: {circle: 8}, listens: {lit: [lamp]}}
+  - {id: lamp, parent: hero, pos: [4, 0], look: {light: 40}, listens: {step: hero}}
+  - {id: glow, parent: lamp, pos: [1, 1], look: {circle: 2}}
+  - {id: gate, pos: [90, 0], prefab: gate, listens: {opened: [{from: lamp, as: ring}]}}
+  - {id: rival, pos: [50, 50], prefab: tank, children: {gun: {look: {color: red}}}}
+  - {id: flag, parent: rival/gun, pos: [0, -4]}
+  joints:
+  - {type: pin, a: lamp, b: gate}
+tank =:: {look: {rect: [20, 10]}, children: {gun: {pos: [0, -8], look: {circle: 4}}, tip: {parent: gun, pos: [9, 0]}}}
+gate =:: {look: {rect: [4, 30]}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}, {name: two.yaml, dir: false, size: 10}]}, prefabs: {entries: [{name: gate.yaml, dir: false, size: 10}, {name: tank.yaml, dir: false, size: 10}, {name: spare.yaml, dir: false, size: 10}]}}}
+s1 =: test-step(test-init(1) listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc} "prefab:tank" {"data" tank} "prefab:gate" {"data" gate} "prefab:spare" {"data" {"look" {"circle" 1}}}}})
+
+defn cmd(s c): test-update(s {"cmd" c})
+defn reply(r): first(keep(\(get(_ "cmd-reply")) r.1))
+defn err(s c): get(reply(cmd(s c)) "error")
+defn ids(s): mapv(\(get(_ "id")) ed-ents(ed-doc(s)))
+defn ent(s id): ed-entity(s.scene ed-doc(s) id)
+defn fs-of(fx kind): filterv(\(get(_ "fs") == kind) fx)
+
+# hero with its lamp, and the lamp's glow.
+made =: cmd(s2 {"cmd" "prefab-from" "id" "hero"})
+data =: get(first(fs-of(made.1 "write")) "yaml")
+done =: test-update(made.0 {"fs" {"as-new-file" {"ok" true}}})
+# rival's own child joins the ones its prefab brings.
+tank2 =: cmd(s2 {"cmd" "prefab-from" "id" "rival" "name" "tank2"})
+data2 =: get-in(tank2.0 ["prefabs" "tank2"])
+over =: cmd(s2 {"cmd" "prefab-from" "id" "hero" "name" "gate" "replace" true})
+holds =: ed-edit(s2 ed-set(s2.scene ed-doc(s2) "gate" "parent" "hero") "x" nil)
+
+unpacked =: cmd(s2 {"cmd" "prefab-unpack" "id" "rival"})
+back =: cmd(unpacked.0 {"cmd" "prefab-from" "id" "rival" "name" "tank" "replace" true})
+
+# Rename: reads the scenes and prefabs, then writes what changed.
+files =::
+  fs:
+    "pf-use:scenes/level.yaml": {text: "entities:\n- {id: gate, prefab: gate}\n"}
+    "pf-use:scenes/two.yaml": {text: "# keep me\nentities:\n- {id: a, prefab: gate}\n- {id: b, prefab: 'gate'} # here\n- {id: c, prefab: gateway}\n"}
+    "pf-use:prefabs/gate.yaml": {text: "look: {rect: [4, 30]}\n"}
+    "pf-use:prefabs/tank.yaml": {text: "children:\n  door:\n    prefab: gate\n"}
+    "pf-use:prefabs/spare.yaml": {text: "{}"}
+texts =::
+  "scenes/level.yaml": "entities:\n- {id: gate, prefab: door}\n"
+  "scenes/two.yaml": "# keep me\nentities:\n- {id: a, prefab: door}\n- {id: b, prefab: 'door'} # here\n- {id: c, prefab: gateway}\n"
+  "prefabs/tank.yaml": "children:\n  door:\n    prefab: door\n"
+asking =: cmd(s2 {"cmd" "prefab-rename" "prefab" "gate" "to" "door"})
+renamed =: test-update(asking.0 files)
+writes =: into({} map(\(vector(get(_ "path") get(_ "text"))) fs-of(renamed.1 "write")))
+rdone =: test-update(renamed.0 {"fs" {"pf-file" {"ok" true}}})
+edited =: ed-edit(s2 ed-set(s2.scene ed-doc(s2) "gate" "pos" [1 1]) "move" nil)
+rundone =: test-update(cmd(edited {"cmd" "prefab-rename" "prefab" "gate" "to" "door"}).0 files).0
+rundone =: assoc(rundone "hist" undo-undo(rundone.hist))
+
+used =: test-update(cmd(s2 {"cmd" "prefab-delete" "prefab" "gate"}).0 files)
+unused =: test-update(cmd(s2 {"cmd" "prefab-delete" "prefab" "spare"}).0 files)
+
+# The panel: Delete asks, Rename asks for a name.
+panel =: assoc(s2 "tool" "assets" "tools" {"assets" {"tab" 1 "prefab" "spare" "draft" get-in(s2 ["prefabs" "spare"])}})
+defn click(s ids vals): ed-prefab-clicks(s merge(s.ui {"events" mapv(\(hash-map("id" _ "type" "click")) ids) "values" vals}) {})
+ask =: ed-prefab-op-step(click(panel ["pf-delete"] {}).0 files).0
+yes =: click(ask ["pf-yes"] {})
+keep-it =: click(ask ["pf-cancel"] {})
+ren =: click(panel ["pf-rename"] {}).0
+ren-go =: click(assoc-in(ren ["tools" "assets" "renaming"] "extra") ["pf-to-ok"] {})
+ren-bad =: click(assoc-in(ren ["tools" "assets" "renaming"] "tank") ["pf-to-ok"] {})
+
+=>: check(
+  expect("a prefab takes the children along" data {"look" {"circle" 8} "listens" {"lit" ["lamp"]} "children" {"lamp" {"pos" [4 0] "look" {"light" 40} "listens" {"step" ".."}} "glow" {"parent" "lamp" "pos" [1 1] "look" {"circle" 2}}}})
+  expect("they leave the scene" ids(made.0) ["hero" "gate" "rival" "flag"])
+  expect("the entity keeps its place" ent(made.0 "hero") {"id" "hero" "pos" [10 20] "prefab" "hero"})
+  expect("what names them follows" [get-in(ed-doc(made.0) ["camera" "follow"]) get-in(ed-doc(made.0) ["joints" 0 "a"]) get-in(ent(made.0 "gate") ["listens" "opened" 0 "from"])] ["hero/lamp" "hero/lamp" "hero/lamp"])
+  expect("the command says which" select-keys(reply(done) ["ok" "prefab" "children"]) {"ok" true "prefab" "hero" "children" ["glow" "lamp"]})
+  expect("one undo step" ids(assoc(made.0 "hist" undo-undo(made.0.hist))) ids(s2))
+  expect("with the ones its own prefab brings" [vec(sort(keys(get(data2 "children")))) get-in(data2 ["children" "gun"]) get-in(data2 ["children" "flag"])] [["flag" "gun" "tip"] {"pos" [0 -8] "look" {"circle" 4 "color" "red"}} {"parent" "gun" "pos" [0 -4]}])
+  expect("a parent stays with the entity" get(ed-assets-prefab-of(s2 ent(s2 "lamp")) "parent") nil)
+  expect("a taken name" err(s2 {"cmd" "prefab-from" "id" "hero" "name" "gate"}) "there is a prefab gate already (replace true writes over it)")
+  expect("replace writes over it" [get-in(over.0 ["prefabs" "gate" "look"]) get(over.0 "prefab-names")] [{"circle" 8} ["gate" "spare" "tank"]])
+  expect("but not into itself" err(holds {"cmd" "prefab-from" "id" "hero" "name" "gate" "replace" true}) "a child of it uses the prefab gate, which can't hold itself")
+  expect("unpack makes plain entities" [ids(unpacked.0) ent(unpacked.0 "rival") ent(unpacked.0 "rival/tip")] [["hero" "lamp" "glow" "gate" "rival" "rival/gun" "rival/tip" "flag"] {"id" "rival" "pos" [50 50] "look" {"rect" [20 10]}} {"id" "rival/tip" "parent" "rival/gun" "pos" [9 0]}])
+  expect("which save as the prefab again" get-in(back.0 ["prefabs" "tank" "children"]) assoc-in(assoc(get(tank "children") "flag" {"parent" "gun" "pos" [0 -4]}) ["gun" "look" "color"] "red"))
+  expect("unpack needs an instance" err(s2 {"cmd" "prefab-unpack" "id" "hero"}) "hero doesn't use a prefab")
+  expect("rename reads the files" count(fs-of(asking.1 "read")) 5)
+  expect("and renames this one" select-keys(first(fs-of(renamed.1 "rename")) ["path" "to"]) {"path" "prefabs/gate.yaml" "to" "prefabs/door.yaml"})
+  expect("the name changes where it is used, comments stay" writes texts)
+  expect("and in the open scene" [get(ent(renamed.0 "gate") "prefab") get(renamed.0 "prefab-names")] ["door" ["door" "spare" "tank"]])
+  expect("the command answers when it is written" [reply(renamed) select-keys(reply(rdone) ["ok" "prefab" "used"])] [nil {"ok" true "prefab" "door" "used" {"scenes/level.yaml" 1 "scenes/two.yaml" 2 "prefabs/tank.yaml" 1}}])
+  expect("undo keeps the new name" select-keys(ent(rundone "gate") ["pos" "prefab"]) {"pos" [90 0] "prefab" "door"})
+  expect("a rename to a taken name" err(s2 {"cmd" "prefab-rename" "prefab" "gate" "to" "tank"}) "there is a prefab tank already")
+  expect("a prefab in use stays" [get(reply(used) "error") fs-of(used.1 "delete")] ["not deleted - gate is used in scenes/level.yaml (1), scenes/two.yaml (2), prefabs/tank.yaml (1)" []])
+  expect("an unused one goes" [get(first(fs-of(unused.1 "delete")) "path") get(unused.0 "prefab-names")] ["prefabs/spare.yaml" ["gate" "tank"]])
+  expect("Delete asks first" [get-in(ask ["prefab-op" "ask"]) get(first(fs-of(yes.1 "delete")) "path") keep-it.0.prefab-op] [true "prefabs/spare.yaml" nil])
+  expect("Rename's field" [get(ed-tool-state(ren) "renaming") get-in(ren-go.0 ["prefab-op" "to"]) ren-bad.0.msg] ["spare" "extra" "there is a prefab tank already"])
+  )
