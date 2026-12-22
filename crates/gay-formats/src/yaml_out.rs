@@ -9,9 +9,10 @@
 //! - Block style, two-space indent; a sequence under a key is not indented
 //!   (`entities:` then `- id: crate1`).
 //! - Keys sorted by code point, except that `id`, then `name`, come first.
-//!   Saving over a file that is already there keeps that file's key order
-//!   (`to_yaml_ordered`, with an [`Order`] read from its text), new keys going
-//!   after it in the order above. Comments are not kept.
+//!   A save over a file that is already there writes only what changed
+//!   (yaml_patch.rs); a value it writes again keeps its key order
+//!   (`to_yaml_ordered`, with an [`Order`] read from the text), new keys going
+//!   after it in the order above.
 //! - A sequence or map of only scalars with at most 8 items is written in flow
 //!   style: `[1, 2]`, `{a: 1}`. Empty ones are `[]` and `{}`.
 //! - Strings are quoted only when they would not read back as the same string
@@ -32,7 +33,7 @@ pub use crate::load::Order;
 static LEAF: Order = Order::Leaf;
 
 impl Order {
-    fn key(&self, k: &str) -> &Order {
+    pub(crate) fn key(&self, k: &str) -> &Order {
         match self {
             Order::Map(ks) => ks.iter().find(|(n, _)| n == k).map(|(_, o)| o).unwrap_or(&LEAF),
             _ => &LEAF,
@@ -131,7 +132,7 @@ fn is_scalar(v: &Value) -> bool {
 }
 
 /// Written on one line: scalars, and small collections of scalars.
-fn is_flow(v: &Value) -> bool {
+pub(crate) fn is_flow(v: &Value) -> bool {
     match v {
         Value::Array(a) => a.len() <= FLOW_MAX && a.iter().all(is_scalar),
         Value::Object(m) => m.len() <= FLOW_MAX && m.values().all(is_scalar),
@@ -146,7 +147,7 @@ pub fn keys(m: &Map<String, Value>) -> Vec<&String> {
 }
 
 /// `keys`, but the keys `order` has come first, in its order.
-fn keys_by<'a>(m: &'a Map<String, Value>, order: &Order) -> Vec<&'a String> {
+pub(crate) fn keys_by<'a>(m: &'a Map<String, Value>, order: &Order) -> Vec<&'a String> {
     let rank = |k: &str| match k {
         "id" => 0,
         "name" => 1,
@@ -168,17 +169,25 @@ fn keys_by<'a>(m: &'a Map<String, Value>, order: &Order) -> Vec<&'a String> {
 
 /// A scalar or flow collection on one line. `flow` is true inside `[...]` or
 /// `{...}`, where more characters need quotes.
-fn inline(v: &Value, order: &Order) -> String {
+pub(crate) fn inline(v: &Value, order: &Order) -> String {
     match v {
         Value::Array(a) => {
-            let items: Vec<String> = a.iter().map(|x| scalar(x, true)).collect();
+            let items: Vec<String> = a.iter().enumerate().map(|(i, x)| in_flow(x, order.item(i, x))).collect();
             format!("[{}]", items.join(", "))
         }
         Value::Object(m) => {
-            let items: Vec<String> = keys_by(m, order).into_iter().map(|k| format!("{}: {}", string(k, true), scalar(&m[k], true))).collect();
+            let items: Vec<String> = keys_by(m, order).into_iter().map(|k| format!("{}: {}", string(k, true), in_flow(&m[k], order.key(k)))).collect();
             format!("{{{}}}", items.join(", "))
         }
         _ => scalar(v, false),
+    }
+}
+
+/// A value inside `[...]` or `{...}`.
+fn in_flow(v: &Value, order: &Order) -> String {
+    match v {
+        Value::Array(_) | Value::Object(_) => inline(v, order),
+        _ => scalar(v, true),
     }
 }
 
@@ -200,51 +209,52 @@ fn scalar(v: &Value, flow: bool) -> String {
 }
 
 fn block(v: &Value, indent: usize, order: &Order, out: &mut String) {
-    let pad = " ".repeat(indent);
     match v {
         Value::Object(m) => {
             for k in keys_by(m, order) {
-                let child = &m[k];
-                let sub = order.key(k);
-                out.push_str(&pad);
-                out.push_str(&string(k, false));
-                out.push(':');
-                if is_flow(child) {
-                    out.push(' ');
-                    out.push_str(&inline(child, sub));
-                    out.push('\n');
-                } else if child.is_object() {
-                    out.push('\n');
-                    block(child, indent + 2, sub, out);
-                } else {
-                    out.push('\n');
-                    block(child, indent, sub, out);
-                }
+                block_entry(k, &m[k], indent, order.key(k), out);
             }
         }
         Value::Array(a) => {
             for (i, item) in a.iter().enumerate() {
-                let sub = order.item(i, item);
-                out.push_str(&pad);
-                out.push('-');
-                if is_flow(item) {
-                    out.push(' ');
-                    out.push_str(&inline(item, sub));
-                    out.push('\n');
-                } else {
-                    // The item's first line goes after the dash.
-                    let mut inner = String::new();
-                    block(item, indent + 2, sub, &mut inner);
-                    out.push(' ');
-                    out.push_str(&inner[indent + 2..]);
-                }
+                block_item(item, indent, order.item(i, item), out);
             }
         }
         _ => {
-            out.push_str(&pad);
+            out.push_str(&" ".repeat(indent));
             out.push_str(&inline(v, order));
             out.push('\n');
         }
+    }
+}
+
+/// `key: value` in a block map at `indent`; `order` is the value's.
+pub(crate) fn block_entry(k: &str, v: &Value, indent: usize, order: &Order, out: &mut String) {
+    out.push_str(&" ".repeat(indent));
+    out.push_str(&string(k, false));
+    out.push(':');
+    if is_flow(v) {
+        out.push(' ');
+        out.push_str(&inline(v, order));
+        out.push('\n');
+    } else {
+        out.push('\n');
+        block(v, if v.is_object() { indent + 2 } else { indent }, order, out);
+    }
+}
+
+/// `- value` in a block sequence at `indent`; `order` is the value's.
+pub(crate) fn block_item(v: &Value, indent: usize, order: &Order, out: &mut String) {
+    out.push_str(&" ".repeat(indent));
+    out.push_str("- ");
+    if is_flow(v) {
+        out.push_str(&inline(v, order));
+        out.push('\n');
+    } else {
+        // The item's first line goes after the dash.
+        let mut inner = String::new();
+        block(v, indent + 2, order, &mut inner);
+        out.push_str(&inner[indent + 2..]);
     }
 }
 

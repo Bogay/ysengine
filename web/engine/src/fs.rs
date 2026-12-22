@@ -204,7 +204,7 @@ pub fn yaml_dump(json: &str) -> Result<String, JsError> {
 }
 
 /// What a `write` request of `yaml` puts down over a file that has `old`
-/// text, with the file's key order kept (crates/gay-core/src/fs_check.rs `rewrite_over`);
+/// text: only what changed is written again (crates/gay-core/src/fs_check.rs `rewrite_over`);
 /// undefined when the request's own text stands.
 #[wasm_bindgen(js_name = fsRewrite)]
 pub fn fs_rewrite(request: &str, old: &str) -> Result<Option<String>, JsError> {

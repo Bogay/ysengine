@@ -277,12 +277,16 @@ entities:
 - Keys sorted, except that `id` and then `name` come first. Writing over a
   YAML file that is already there keeps that file's key order instead (list
   items matched by `id`, else by place); keys it didn't have go after, sorted.
+- Writing over a YAML file rewrites only the values that changed: the rest keeps its comments,
+  blank lines and quotes, and an item written on one line (`- {id: a, pos: [1, 2]}`) stays on one
+  line. A removed item takes the comments right above it along.
 - A list or map of at most 8 plain values goes on one line (`[1, 2]`, `{a: 1}`).
 - Strings are quoted only when they would read back as something else
   (`'yes'`, `'12'`, `'#fff'`, `''`).
 - Numbers print as JavaScript prints them, and a whole float as an integer
   (`2.0` is written `2`): the browser can't tell the two apart.
-- Comments are not kept: files the editor writes are its own.
+- The whole file is written again, without its comments, when the write has a `header` or the
+  file uses anchors, `---` or Windows line ends.
 
 `"json"` writes are indented JSON with the same numbers and the sorted key
 order (a JSON file's own order is not kept).
