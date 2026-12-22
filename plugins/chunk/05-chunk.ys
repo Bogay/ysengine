@@ -1,0 +1,75 @@
+# ---- chunk: streaming a world made of chunks ----
+# A built-in plugin (docs/plugins/chunk.md). A big world is a grid of
+# chunks keyed [cx cz]; the game makes the ones near the player and drops
+# the ones far behind, a little each update so the frame rate holds. This
+# package says which: the game keeps its chunks in a map and does the
+# making and dropping itself.
+#   here =: chunk-key(x z 16)                     the chunk under x, z
+#   st =: chunk-step(s.chunks here {"radius" 4} make-chunk)
+#   st.chunks                                      the map, with made and dropped ones
+#   st.made st.dropped                             their keys, for effects (mesh-make, mesh-free)
+
+# The chunk under world x, z in a grid of chunks size wide: [cx cz], whole
+# numbers, so chunk [0 0] covers 0 <= x < size and 0 <= z < size.
+defn chunk-key(x z size):
+  vector(long(clojure::math/floor(x / size)) long(clojure::math/floor(z / size)))
+
+# The world x, z at the middle of a chunk.
+defn chunk-centre(key size):
+  vector(((key.0 + 0.5) * size) ((key.1 + 0.5) * size))
+
+# Steps between two chunks, counting a diagonal as one (the larger of the
+# differences along x and z).
+defn chunk-dist(a b):
+  max(abs(a.0 - b.0) abs(a.1 - b.1))
+
+# Chunks within r steps of key (a square r out on each side, or with opts
+# {"round" true} a circle of radius r), nearest first: by straight-line
+# distance, ties in a fixed order.
+defn chunk-around:
+  (key r): chunk-around(key r {})
+  (key r opts):
+    mapv(\(vector((key.0 + _.0) (key.1 + _.1))) chunk-impl-offsets(r boolean(get(opts "round"))))
+
+# The offsets within r, nearest first, worked out once for each r: sorting
+# them every update would cost more than the rest.
+chunk-impl-offsets =:
+  memoize:
+    fn(r round):
+      ks =: for([dx range((- r) (r + 1)) dz range((- r) (r + 1)) :let [d ((dx * dx) + (dz * dz))] :when (not(round) || (d <= (r * r)))] vector(d dx dz))
+      =>: mapv(\(vector(_.1 _.2)) sort(ks))
+
+# Is chunk k far enough from here to drop: past radius + keep steps (or
+# that far in a straight line, with "round").
+defn chunk-impl-far?(here k out round):
+  dx =: k.0 - here.0
+  dz =: k.1 - here.1
+  =>: if(round (((dx * dx) + (dz * dz)) > (out * out)) (chunk-dist(here k) > out))
+
+# What to do this update for a world whose made chunks are have (a map or a
+# set of keys) and whose player is in chunk here. Returns {"make" [...]
+# "drop" [...]}: the nearest chunks within opts "radius" (default 4) not
+# made yet, at most "per-tick" of them (default 1), nearest first; and the
+# made ones past radius + "keep" (default 2), sorted. The gap between the
+# two keeps a chunk the player walks back and forth over from being made and
+# dropped again and again. "round" true measures both as circles.
+defn chunk-plan:
+  (have here): chunk-plan(have here {})
+  (have here opts):
+    r =: get(opts "radius" 4)
+    round =: boolean(get(opts "round"))
+    out =: r + get(opts "keep" 2)
+    made =: if(map?(have) keys(have) seq(have))
+    =>: hash-map(
+      "make" vec(take(get(opts "per-tick" 1) remove(\(contains?(have _)) chunk-around(here r opts))))
+      "drop" vec(sort(filter(\(chunk-impl-far?(here _ out round)) made))))
+
+# chunk-plan, done to a map of chunks: make(key) makes each new chunk's
+# value, and the far ones leave the map. Returns {"chunks" the new map,
+# "made" and "dropped" their keys}, so the game can send effects for them.
+defn chunk-step:
+  (chunks here make): chunk-step(chunks here {} make)
+  (chunks here opts make):
+    plan =: chunk-plan(chunks here opts)
+    made =: reduce(\(assoc(_1 _2 make(_2))) chunks get(plan "make"))
+    =>: hash-map("chunks" apply(dissoc made get(plan "drop")) "made" get(plan "make") "dropped" get(plan "drop"))
