@@ -402,6 +402,76 @@ fn defshader_vertex_part() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `param(float each)`: each item of a batch has its own value, in both
+/// parts of a shader; a value for all (or a single mesh's) is shared.
+#[test]
+fn batch_items_have_their_own_params() {
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-each-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 255, 255, 255])).save(dir.join("assets/dot.png")).unwrap();
+    let src = "!ys-0\ndefshader-vertex lift(p):\n  up =: param(float each)\n  =>: p + vec3(0 up 0)\n\
+               defshader lift(uv color):\n  tint =: param(vec3 each)\n  =>: vec4((tint * k * step(-100 up)) 1)\n\
+               defshader flat(uv color):\n  tint =: param(vec3 each)\n  =>: vec4(tint 1)\n\
+               defshader much(uv color):\n  a =: param(vec4 each)\n  b =: param(vec3 each)\n  c =: param(vec2 each)\n  =>: vec4(c.x b.x a.x 1)\n\
+               defshader full(uv color):\n  a =: param(vec3 each)\n  b =: param(float each)\n  c =: param(vec4 each)\n  =>: vec4(b a.z c.w 1)\n\
+               defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    let problems = gpu.set_shaders(&game.shaders);
+    assert!(problems.len() == 1 && problems[0].contains("much") && problems[0].contains("more than 8 floats"), "{problems:?}");
+    use serde_json::json;
+    let shot = |gpu: &mut Gpu, cmd: serde_json::Value| {
+        let view = [json!({"camera3d": [0, 0, 8], "ortho": 4}), cmd];
+        let img = gpu.render_to_image((32, 16), [0.0, 0.0, 0.0, 1.0], &view, None).unwrap();
+        // The middles of the left and right items, and of their places one unit up.
+        [(8, 8), (24, 8), (8, 4), (24, 4)].map(|(x, y)| { let p = img.get_pixel(x, y).0; [p[0], p[1], p[2]] })
+    };
+    let (red, green, blue, none) = ([255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 0, 0]);
+    let batch = |params: serde_json::Value| json!({"meshes": [-2, 0, 0, 2, 0, 0], "mesh": "cube", "unlit": true, "shader": "lift", "params": params});
+    // Each its own lift (vertex part) and tint (fragment part), k shared.
+    let got = shot(&mut gpu, batch(json!({"up": [0, 1], "tint": [1, 0, 0, 0, 1, 0], "k": 1})));
+    assert_eq!(got, [red, none, none, green]);
+    // Vectors as lists; one lift for all.
+    let got = shot(&mut gpu, batch(json!({"up": 1, "tint": [[1, 0, 0], [0, 0, 1]], "k": 1})));
+    assert_eq!(got, [none, none, red, blue]);
+    // Nothing listed: the shared values reach every item.
+    let got = shot(&mut gpu, batch(json!({"up": 0, "tint": [0, 1, 0], "k": 1})));
+    assert_eq!(got, [green, green, none, none]);
+    // Billboards, drawn farthest first, keep theirs; so does a culled mesh batch.
+    let got = shot(&mut gpu, json!({"billboards": [-2, 0, 1, 2, 0, 0], "billboard": "dot", "unlit": true, "shader": "flat", "params": {"tint": [1, 0, 0, 0, 0, 1]}}));
+    assert_eq!(got, [red, blue, none, none]);
+    let mut culled = batch(json!({"up": [1, 0], "tint": [1, 0, 0, 0, 1, 0], "k": 1}));
+    culled["cull"] = json!("back");
+    assert_eq!(shot(&mut gpu, culled), [none, green, red, none]);
+    // A param behind a vector in the same vec4, and the second vec4.
+    let got = shot(&mut gpu, json!({"meshes": [-2, 0, 0, 2, 0, 0], "mesh": "cube", "unlit": true, "shader": "full",
+        "params": {"a": [0, 0, 1, 0, 0, 0], "b": [0, 1], "c": [0, 0, 0, 0, 0, 0, 0, 1]}}));
+    assert_eq!(got, [green, [255, 0, 255], none, none]);
+    // A single mesh and a 2D shape: a plain value.
+    let got = shot(&mut gpu, json!({"mesh": "cube", "pos": [2, 0, 0], "unlit": true, "shader": "lift", "params": {"up": 1, "tint": [0, 0, 1], "k": 1}}));
+    assert_eq!(got, [none, none, none, blue]);
+    let got = shot(&mut gpu, json!({"rect": [0, 0, 16, 16], "shader": "flat", "params": {"tint": [1, 0, 0]}}));
+    assert_eq!(got, [red, none, red, none]);
+    let mut b = gay_render::draw::Builder::new(&mut gpu);
+    let mut err = |cmd| b.command(&cmd).unwrap_err();
+    let e = err(batch(json!({"up": [0, 1, 2], "tint": [1, 0, 0], "k": 1})));
+    assert!(e.contains("2 items but 3 numbers in param up (1 each)"), "{e}");
+    let e = err(batch(json!({"up": [0, "x"], "tint": [1, 0, 0], "k": 1})));
+    assert!(e.contains("param up needs a number for each item"), "{e}");
+    let e = err(batch(json!({"up": 0, "tint": [1, 0, 0], "k": [1, 2]})));
+    assert!(e.contains("param k needs a number"), "{e}");
+    let e = err(json!({"mesh": "cube", "shader": "lift", "params": {"up": [0, 1], "tint": [1, 0, 0], "k": 1}}));
+    assert!(e.contains("param up needs a number"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `image("name" uv)` in a vertex part moves vertices by an image: a canvas,
 /// one that reads its own last picture, or a file. The two parts share the
 /// shader's image slots, a name in both taking one.

@@ -43,13 +43,14 @@ pub(super) const SHADOW_FS: &str = include_str!("shaders/shadow-fs.wgsl");
 /// module. The body reads inputs as `in.*`/`u.*` and parameters as
 /// `ys_params.<field>`; user names are prefixed, so they cannot clash.
 /// `fields` is the parameter struct's members, laid out by `layout_params`.
-pub(super) fn shader_module_source(body: &str, fields: &str) -> String {
+pub(super) fn shader_module_source(body: &str, fields: &str, each: &EachParams) -> String {
+    let EachParams { decl, shared, .. } = each;
     // Then the lit batches' light (see `ys_light`); the game's shader runs
     // first and its colour is lit after.
     format!(
         "{}{}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
-         @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
-         fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\
+         @group(2) @binding(0) var<uniform> ys_params: YsParams;\n{decl}\
+         fn ys_shader(in: VOut) -> vec4<f32> {{\n{shared}{body}}}\n\
          @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n    return ys_light(ys_shader(in), in.xy, in.uv);\n}}\n",
         common(),
         format!("{}{}", if body.contains("ys_img") { IMAGES } else { "" }, noise_for(&[body]))
@@ -116,9 +117,9 @@ pub(super) const IMAGES: &str = "@group(3) @binding(2) var ys_img0: texture_2d<f
 @group(3) @binding(6) var ys_isamp: sampler;\n";
 
 /// Add the vertex part's parameters to the fragment part's: a name in
-/// both must have the same type and length.
+/// both must be declared alike (type, length, `each`).
 pub(super) fn merge_params(list: &mut Vec<serde_json::Value>, more: &[serde_json::Value]) -> Result<(), String> {
-    let key = |p: &serde_json::Value| (p.get("type").and_then(|v| v.as_str()).unwrap_or("float").to_string(), p.get("len").and_then(|v| v.as_u64()).unwrap_or(0));
+    let key = |p: &serde_json::Value| (p.get("each").and_then(|v| v.as_bool()).unwrap_or(false), p.get("type").and_then(|v| v.as_str()).unwrap_or("float").to_string(), p.get("len").and_then(|v| v.as_u64()).unwrap_or(0));
     for p in more {
         let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
         match list.iter().find(|q| q.get("name").and_then(|v| v.as_str()) == Some(name)) {
@@ -169,7 +170,7 @@ pub(super) fn layout_params(list: &[serde_json::Value]) -> Result<(Vec<draw::Sha
     for p in &ps {
         let (align, size) = shape(p);
         at = at.next_multiple_of(align);
-        out.push(draw::ShaderParam { name: p.name.to_string(), width: p.width, len: p.len, offset: at });
+        out.push(draw::ShaderParam { name: p.name.to_string(), width: p.width, len: p.len, offset: at, each: None });
         let ty = match (p.len, p.width) {
             (0, 1) => "f32".to_string(),
             (0, w) => format!("vec{w}<f32>"),
@@ -190,6 +191,62 @@ pub(super) fn layout_params(list: &[serde_json::Value]) -> Result<(Vec<draw::Sha
         decl.push_str(&format!("ys_pad{i}: f32, "));
     }
     Ok((out, decl))
+}
+
+/// The WGSL of a shader's `each` params (`param(float each)`), which it
+/// reads as `ys_each.<field>`: empty when it has none.
+#[derive(Default)]
+pub(super) struct EachParams {
+    /// The struct and the variable the shader reads.
+    decl: String,
+    /// Sets it from the shared params: 2D shapes have no items.
+    shared: String,
+    /// Its fields from an item's two vec4s, `$a` and `$b`.
+    item: String,
+}
+
+impl EachParams {
+    fn is_empty(&self) -> bool {
+        self.decl.is_empty()
+    }
+
+    /// Sets the variable from the vec4s named `a` and `b`.
+    fn item_code(&self, a: &str, b: &str) -> String {
+        self.item.replace("$a", a).replace("$b", b)
+    }
+}
+
+/// Place a shader's `each` params in an item's `draw::MAX_EACH` floats (none
+/// across the two vec4s), noting where in `params`.
+pub(super) fn layout_each(list: &[serde_json::Value], params: &mut [draw::ShaderParam]) -> Result<EachParams, String> {
+    let is_each = |p: &serde_json::Value| p.get("each").and_then(|v| v.as_bool()) == Some(true);
+    let mut ps: Vec<(&mut draw::ShaderParam, &str)> = params
+        .iter_mut()
+        .filter_map(|p| {
+            let q = list.iter().find(|q| is_each(q) && q.get("name").and_then(|v| v.as_str()) == Some(&p.name))?;
+            Some((p, q.get("field").and_then(|v| v.as_str())?))
+        })
+        .collect();
+    if ps.is_empty() {
+        return Ok(EachParams::default());
+    }
+    // Widest first, each in the first vec4 with room for it.
+    ps.sort_by(|a, b| b.0.width.cmp(&a.0.width).then(a.0.name.cmp(&b.0.name)));
+    let (mut used, mut decl, mut shared, mut item) = ([0usize; draw::MAX_EACH / 4], String::new(), Vec::new(), Vec::new());
+    let names: Vec<String> = ps.iter().map(|(p, _)| p.name.clone()).collect();
+    for (p, field) in ps {
+        let Some(k) = used.iter().position(|u| u + p.width <= 4) else {
+            return Err(format!("params each item has its own value of take more than {} floats, or don't fit as two vec4s ({})", draw::MAX_EACH, names.join(", ")));
+        };
+        p.each = Some(k * 4 + used[k]);
+        let ty = if p.width == 1 { "f32".to_string() } else { format!("vec{}<f32>", p.width) };
+        decl.push_str(&format!("{field}: {ty}, "));
+        shared.push(format!("ys_params.{field}"));
+        item.push(format!("{}.{}", ["$a", "$b"][k], &"xyzw"[used[k]..used[k] + p.width]));
+        used[k] += p.width;
+    }
+    let set = |v: Vec<String>| format!("    ys_each = YsEach({});\n", v.join(", "));
+    Ok(EachParams { decl: format!("struct YsEach {{ {decl}}};\nvar<private> ys_each: YsEach;\n"), shared: set(shared), item: set(item) })
 }
 
 /// A shader from the game's `defshader` table, checked and ready to build.
@@ -256,7 +313,8 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
             problems.push(format!("shader {name}: {e}"));
             continue;
         }
-        let (params, fields) = match layout_params(&list) {
+        let laid = layout_params(&list).and_then(|(mut params, fields)| layout_each(&list, &mut params).map(|each| (params, fields, each)));
+        let (params, fields, each) = match laid {
             Ok(l) => l,
             Err(e) => {
                 problems.push(format!("shader {name}: {e}"));
@@ -266,8 +324,8 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
         // A vertex part alone draws the mesh's own colours and texture.
         let body = info.get("wgsl").and_then(|v| v.as_str()).unwrap_or("  return in.color * textureSample(tex, samp, in.uv);\n");
         let vbody = vertex.and_then(|v| v.get("wgsl")).and_then(|v| v.as_str());
-        let wgsl = shader_module_source(body, &fields);
-        let wgsl3d = shader_module_source_3d(body, vbody, &fields);
+        let wgsl = shader_module_source(body, &fields, &each);
+        let wgsl3d = shader_module_source_3d(body, vbody, &fields, &each);
         let two = match vbody {
             // Only meshes have vertices to move.
             Some(_) => Err("it has a vertex part (defshader-vertex), which moves a mesh's vertices".to_string()),
@@ -301,7 +359,9 @@ pub(super) fn validate_wgsl(src: &str) -> Result<(), String> {
 /// A `defshader` shader on meshes: its colour, then the scene's light and
 /// fog, as the built-in shader does with the texture's. With a vertex part
 /// (`vertex`, the body of `ys_vertex`), its vertex shader moves vertices.
-pub(super) fn shader_module_source_3d(body: &str, vertex: Option<&str>, fields: &str) -> String {
+/// `each` params come in as two more instance attributes, and go on to the
+/// fragment stage as they are.
+pub(super) fn shader_module_source_3d(body: &str, vertex: Option<&str>, fields: &str, each: &EachParams) -> String {
     // `cam-pos` compiles to `u.cam_pos`, which only posts' `U` has; a mesh's
     // camera is `u.eye`.
     let body = body.replace("u.cam_pos", "u.eye");
@@ -309,14 +369,22 @@ pub(super) fn shader_module_source_3d(body: &str, vertex: Option<&str>, fields: 
         Some(v) => format!("fn ys_vertex(ys_wpos: vec3<f32>, ys_vnormal: vec3<f32>, ys_vcolor: vec4<f32>, ys_vuv: vec2<f32>, ys_vsmooth: vec3<f32>) -> vec3<f32> {{\n{v}}}\n{VS_3D_WARP}"),
         None => VS_3D.to_string(),
     };
+    let (mut common, mut vs) = (COMMON_3D.to_string(), vs);
+    let mut from_item = String::new();
+    if !each.is_empty() {
+        common = common.replace("clip: vec4<f32> };", "clip: vec4<f32>, @location(7) @interpolate(flat, either) each0: vec4<f32>, @location(8) @interpolate(flat, either) each1: vec4<f32> };");
+        vs = vs.replace(") -> VOut {\n    var o: VOut;\n", &format!("    @location(14) each0: vec4<f32>, @location(15) each1: vec4<f32>,\n) -> VOut {{\n    var o: VOut;\n    o.each0 = each0;\n    o.each1 = each1;\n{}", each.item_code("each0", "each1")));
+        from_item = each.item_code("i.each0", "i.each1");
+    }
+    let decl = &each.decl;
     let images = if [&body, vertex.unwrap_or("")].iter().any(|b| b.contains("ys_img")) { IMAGES } else { "" };
     let noise = noise_for(&[&body, vertex.unwrap_or("")]);
     let depth = if ["ys_depth(", "ys_world_at(", "ys_screen_pos("].iter().any(|k| body.contains(k)) { DEPTH_3D } else { "" };
     format!(
-        "{COMMON_3D}{images}{noise}{depth}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
-         @group(2) @binding(0) var<uniform> ys_params: YsParams;\n\
+        "{common}{images}{noise}{depth}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
+         @group(2) @binding(0) var<uniform> ys_params: YsParams;\n{decl}\
          {vs}{FINISH_3D}\
          fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\
-         @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {{\n    var j = i;\n    j.xy = ys_xy(i.clip);\n    return ys_finish3(i, ys_shader(j));\n}}\n"
+         @fragment fn fs(i: VOut) -> @location(0) vec4<f32> {{\n{from_item}    var j = i;\n    j.xy = ys_xy(i.clip);\n    return ys_finish3(i, ys_shader(j));\n}}\n"
     )
 }

@@ -328,6 +328,10 @@ impl Blend {
 /// them, one 256-byte uniform slot (`gpu::PARAMS_SIZE`).
 pub const MAX_PARAMS: usize = 56;
 
+/// Floats an item of a batch can have of its own (`param(float each)`): two
+/// vec4 vertex attributes, all that WebGL2's 16 leave free.
+pub const MAX_EACH: usize = 8;
+
 /// One parameter of a `defshader` shader, and where its floats go in a
 /// batch's `params` (laid out by `gpu::compile_shaders` as WGSL lays out the
 /// uniform struct).
@@ -340,9 +344,61 @@ pub struct ShaderParam {
     pub len: usize,
     /// Where its first float goes in `params`.
     pub offset: usize,
+    /// `param(float each)`: where its first float goes in an item's own
+    /// values (`Draw3d::each`). None: shared by the whole draw.
+    pub each: Option<usize>,
 }
 
 impl ShaderParam {
+    /// Is `v`, given to a batch, a list with a value for each item, not one
+    /// value for all? A vector's own list has its width in plain numbers.
+    fn per_item<'v, N: Node<'v>>(&self, v: N) -> bool {
+        let nested = || v.items().and_then(|mut i| i.next()).is_some_and(|x| x.len().is_some());
+        self.each.is_some() && v.len().is_some_and(|n| self.width == 1 || n != self.width || nested())
+    }
+
+    /// Write each item's value from `v` (a flat list, or a list of vectors)
+    /// into `out`, one entry an item.
+    fn fill_each<'v, N: Node<'v>>(&self, v: N, out: &mut [[f32; MAX_EACH]], what: &str) -> Result<(), String> {
+        let mut nums = Vec::with_capacity(out.len() * self.width);
+        for x in v.items().into_iter().flatten() {
+            let ok = match (x.as_f64(), x.len()) {
+                (Some(f), _) => {
+                    nums.push(f as f32);
+                    true
+                }
+                (None, Some(w)) if w == self.width && w > 1 => {
+                    let before = nums.len();
+                    nums.extend(x.items().into_iter().flatten().filter_map(N::as_f64).map(|f| f as f32));
+                    nums.len() == before + w
+                }
+                _ => false,
+            };
+            if !ok {
+                return Err(format!("{what}: param {} needs {} for each item, not {}", self.name, self.wants(), x.to_json()));
+            }
+        }
+        if nums.len() != out.len() * self.width {
+            return Err(format!("{what}: {} items but {} numbers in param {} ({} each)", out.len(), nums.len(), self.name, self.width));
+        }
+        let at = self.each.unwrap_or(0);
+        for (o, n) in out.iter_mut().zip(nums.chunks_exact(self.width)) {
+            o[at..at + self.width].copy_from_slice(n);
+        }
+        Ok(())
+    }
+
+    /// The `each` values of a draw whose items all have the shared ones.
+    pub fn shared_each(list: &[ShaderParam], params: &[f32; MAX_PARAMS]) -> [f32; MAX_EACH] {
+        let mut out = [0.0; MAX_EACH];
+        for p in list {
+            if let Some(at) = p.each {
+                out[at..at + p.width].copy_from_slice(&params[p.offset..p.offset + p.width]);
+            }
+        }
+        out
+    }
+
     /// What the parameter takes, for messages: "a number", "[x y]", ...
     fn wants(&self) -> String {
         let one = match self.width {
@@ -643,6 +699,9 @@ pub struct Draw3d {
     /// A `defshader` shader's id, its params and the images it reads by
     /// name (`image("ramp" uv)`, by slot), None for the built-in one.
     pub shader: Option<Box<Post>>,
+    /// Its own values of the shader's `each` params, when its batch gives
+    /// them per item. None: the shared ones in `shader`.
+    pub each: Option<[f32; MAX_EACH]>,
     /// Draw only these of the mesh's indices (first, count): one part of
     /// a mesh whose `parts` are drawn differently. None: all of them.
     pub range: Option<[u32; 2]>,

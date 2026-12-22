@@ -46,6 +46,7 @@ impl Gpu {
         self.extra_pipelines.retain(|k, _| k.0 == 0 || k.0 >= BLOOM_SHADER);
         self.shader_names.clear();
         self.shader_images.clear();
+        self.each_shaders.clear();
         let (ok, problems) = compile_shaders(shaders);
         self.shaders3d.clear();
         self.warping.clear();
@@ -72,6 +73,9 @@ impl Gpu {
             }
             if !sh.images.is_empty() && (sh.wgsl.is_ok() || sh.wgsl3d.is_ok()) {
                 self.shader_images.insert(id, sh.images);
+            }
+            if sh.params.iter().any(|p| p.each.is_some()) {
+                self.each_shaders.insert(id, sh.params.clone());
             }
             if sh.warps {
                 self.warping.insert(id);

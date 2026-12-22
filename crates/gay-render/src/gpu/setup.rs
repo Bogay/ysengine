@@ -236,6 +236,7 @@ impl Gpu {
             image_pipeline_layout,
             clear_view,
             shader_images: HashMap::new(),
+            each_shaders: HashMap::new(),
             params_layout,
             shader_names: HashMap::new(),
             shaders3d: HashMap::new(),

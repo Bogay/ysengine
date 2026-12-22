@@ -252,9 +252,12 @@ impl<'a> Builder<'a> {
         }
         self.shader_imgs.insert(id, images);
         let given = cmd.get("params").filter(|g| g.is_map());
+        // A batch's list with a value for each item is `each3`'s.
+        let batch = three && ["meshes", "billboards"].iter().any(|k| cmd.get(k).is_some());
         let (mut missing, mut bad) = (Vec::new(), Vec::new());
         for p in params.iter() {
             match given.and_then(|g| g.get(&p.name)) {
+                Some(v) if batch && p.per_item(v) => {}
                 Some(v) => {
                     if let Err(e) = p.fill(v, &mut self.params) {
                         bad.push(e);
