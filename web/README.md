@@ -24,6 +24,9 @@ check`). A file opts in with `// @ts-check` on its first line and a place in the
 `files`. A field set outside the constructor (by `??=`, another file or the page) is declared
 there with its `@type`.
 
+[ENGINE.md](ENGINE.md) maps `engine.js` onto the desktop's code part by part, and
+`web/parity.test.mjs` checks that the two play the example recordings to the same state.
+
 The pages run on ysc, the engine's own YS runtime (`web/ysc.js`): the prelude loads in
 under half a second, ticks take a fraction of a millisecond, and it runs on the page
 with no worker, in any current browser.
