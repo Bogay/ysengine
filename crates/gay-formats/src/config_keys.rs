@@ -88,6 +88,7 @@ pub struct GameFile {
     pub default_locale: Option<String>,
     pub vfx_quality: Option<f64>,
     pub history: Option<u64>,
+    pub performance_record: Option<bool>,
     pub assets: Option<Map<String, Value>>,
     pub plugins: Option<Map<String, Value>>,
     pub requires: Option<Vec<String>>,
@@ -211,6 +212,7 @@ pub const KEYS: &[Key] = &[
     key("default-locale", Type::Text, "0.2.0", "the language of lang/*.yaml every key has"),
     key("vfx-quality", Type::Number, "0.2.0", "the share of cosmetic particles drawn, 0 to 1"),
     key("history", Type::Whole, "0.2.0", "states `run` keeps for time travel, 0 for none (600)"),
+    key("performance-record", Type::Bool, UNRELEASED, "the game may read engine://performance.json, how it ran on this machine"),
     key("assets", Type::Map, "0.2.0", "override: package files replaced by the game's (docs/plugins.md)"),
     key("plugins", Type::Map, "0.2.0", "each plugin's settings, read with plugin-config (docs/plugins.md)"),
     // Not start-only: a fixed list on hot reload lets a refused game start.
@@ -361,9 +363,10 @@ mod tests {
             "fullscreen": false, "zoom": 1.5, "icon": "icon", "transparent": true, "decorations": false, "always-on-top": true, "click-through": false, "window-moves": true, "relay": "wss://x", "netcode": "rollback", "rollback-window": 8, "seats": "open", "max-players": 6, "http": "a.example.com", "shared": ["items"], "servers": {"hall": "http://localhost:8787"}, "secrets": "passkey",
             "engine": line, "memory-limit": 512, "default-locale": "en", "vfx-quality": 0.5, "history": 120, "requires": ["physics"], "plugins": {"trail": {"length": 3}},
             "assets": {"override": {"pack://ui/blue": "my-blue"}}});
-        // (Two more than json! takes in one map.)
+        // (More than json! takes in one map.)
         all["id"] = json!("example.dev/t");
         all["version"] = json!("1.0.0");
+        all["performance-record"] = json!(true);
         all["buses"] = json!({"voice": {"parent": "sound"}});
         assert_eq!(warn(all.clone()), Vec::<String>::new());
         // Every key in the table is in that config.

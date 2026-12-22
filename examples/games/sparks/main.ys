@@ -8,21 +8,24 @@
 # particle from the system, the seed and the time since it started, so the
 # state keeps only a few numbers per effect, whatever the particle count.
 # Click (or press space) for a burst at the mouse. F: fountain on/off.
+# P saves a performance record: how the game ran on this machine
+# (docs/performance.md, "A record from a player").
 # The mouse leaves a trail: plugins/trail, the example game plugin, set up
 # by the plugins: section of config (docs/plugins.md).
 
 W =: 480
 H =: 320
-HELP =:: 'click/space: burst   f: fountain on/off'
+HELP =:: 'click: burst   f: fountain   p: record'
 
 defn config()::
   title: Sparks
-  about: 'Particle emitters: a fountain, a fire and fireworks. Click or press space for a burst, F toggles the fountain.'
+  about: 'Particle emitters: a fountain, a fire and fireworks. Click or press space for a burst, F toggles the fountain, P saves a performance record.'
   width:: W
   height:: H
   tick-rate: 60
   requires: [trail]
   background: '#0d0f17'
+  performance-record: true
   plugins:
     trail: {length: 16, color: '#ffd38a', size: 5}
 
@@ -72,16 +75,23 @@ defn firework(s in):
 # 1.1 s climbing, then 1.2 s of sparks).
 defn alive?(s b): (s.clock - b.at) < 2.5
 
+# P reads the record; when it is there, the player chooses where to keep it.
+defn record-effects(in):
+  concat:
+    if(in.pressed.p [fs-read("record" "engine://performance.json")] [])
+    if(fs-ok?(in "record") [fs-save-as("saved" "sparks-performance.json" fs-data(in "record"))] [])
+
 defn update(s in):
   m =: in.mouse
   s =: assoc(s "clock" (s.clock + in.dt))
   s =: firework(s in)
   s =: if((m.pressed || in.pressed.space) boom(s "boom" m.x m.y 50) s)
   s =: if(in.pressed.f assoc(s "fountain" particle-emitting(s.fountain not(s.fountain.on))) s)
-  merge s::
-    fountain:: particle-step(s.fountain in.dt)
-    booms:: filterv(partial(alive? s) s.booms)
-    trail:: trail-push(s.trail m.x m.y)
+  s =: merge(s hash-map(
+    "fountain" particle-step(s.fountain in.dt)
+    "booms" filterv(partial(alive? s) s.booms)
+    "trail" trail-push(s.trail m.x m.y)))
+  apply fx: s record-effects(in)
 
 defn burst-view(s b):
   cmd =: hash-map("particles" b.system "t" (s.clock - b.at) "seed" b.seed "x" b.x "y" b.y)

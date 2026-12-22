@@ -17,6 +17,7 @@ pub mod pack;
 pub mod perf;
 pub mod plugins;
 pub mod profile;
+pub mod record;
 pub mod rulefns;
 pub mod rules;
 pub mod style;

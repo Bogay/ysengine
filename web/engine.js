@@ -1934,6 +1934,7 @@ export class Game {
     // with this page's prelude.
     this.folder.codeIntel ??= (r, files) =>
       codeRequest(r, files, this.prelude ?? '', this.ys?.wasmUrl);
+    this.folder.performance = () => this.perf.record();
     // fs write and save-as of a canvas (#688), and of the screen: read back from the renderer.
     if (!this.folder.canvasPng) Object.assign(this.folder, pictures(this));
     if (this.folder.user === undefined) this.folder.user = await this.userFolder(this.folder);

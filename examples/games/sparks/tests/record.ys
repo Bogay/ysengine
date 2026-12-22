@@ -1,0 +1,12 @@
+# The performance record: P asks the engine for it, and the answer goes to
+# the player. Run with `gay test examples/games/sparks record`.
+
+s0 =: test-init(7)
+answered =: hash-map("fs" hash-map("record" hash-map("data" hash-map("engine" "0.7.0"))))
+refused =: hash-map("fs" hash-map("record" hash-map("error" "not here")))
+
+=>: check(
+  expect("P asks for the record" test-effects(s0 {"pressed" ["p"]}) [{"fs" "read" "id" "record" "path" "engine://performance.json" "as" "json"}])
+  expect("the player saves it" test-effects(s0 answered) [hash-map("fs" "save-as" "id" "saved" "name" "sparks-performance.json" "json" hash-map("engine" "0.7.0"))])
+  expect("a record that isn't there is not saved" test-effects(s0 refused) [])
+  expect("no effects otherwise" test-effects(s0 {}) []))

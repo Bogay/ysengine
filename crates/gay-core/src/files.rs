@@ -102,6 +102,9 @@ pub struct Files {
     /// Gives a file under `user://` a handle for an upload (`handle`): the
     /// platform's, `HttpHooks::pick`.
     pub pick: Option<crate::http::Pick>,
+    /// The text of `engine://performance.json` for the requests answered
+    /// next (`Game::performance_record`).
+    pub performance: Option<String>,
 }
 
 type Stamp = fs_check::Stamp<(Option<SystemTime>, u64)>;
@@ -121,7 +124,7 @@ pub trait EditorFs: Sync + std::fmt::Debug {
 
 impl Files {
     pub fn new(root: &Path, access: Access) -> Files {
-        Files { root: root.to_path_buf(), access, user: None, root_read_only: false, editor: None, watches: Default::default(), picked: None, pick: None }
+        Files { root: root.to_path_buf(), access, user: None, root_read_only: false, editor: None, watches: Default::default(), picked: None, pick: None, performance: None }
     }
 
     /// The same, with `user://` paths in `user`.
@@ -299,7 +302,7 @@ impl Files {
         let path = req.path.as_str();
         let at = match &req.op {
             Op::Code => return self.code(r),
-            Op::Engine { as_ } => return fs_check::engine_answer(as_.as_deref(), &req.shown),
+            Op::Engine { as_ } => return fs_check::engine_answer(as_.as_deref(), &req.shown, self.performance.as_deref()),
             // pkg fetches with git and HTTP: the desktop editor's (the
             // browser's game core has neither).
             #[cfg(not(target_arch = "wasm32"))]

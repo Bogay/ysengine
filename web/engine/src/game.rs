@@ -435,6 +435,12 @@ impl WebGame {
         self.game.debug_paused()
     }
 
+    /// The state's bytes and the heap's now, for the performance record.
+    #[wasm_bindgen(js_name = memoryNow)]
+    pub fn memory_now(&self) -> Vec<f64> {
+        vec![self.game.state_bytes() as f64, gay_ys::mem::live() as f64]
+    }
+
     /// The F1 overlay's memory lines; the core samples its memory while the
     /// overlay is `shown` or the profiler is on, as on the desktop.
     #[wasm_bindgen(js_name = memoryLines)]

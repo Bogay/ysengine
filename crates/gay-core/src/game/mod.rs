@@ -149,6 +149,8 @@ pub struct Config {
     /// `history: N`: how many states `run` keeps for time travel (0: none),
     /// when `--history` doesn't say. None: the engine's default.
     pub history: Option<usize>,
+    /// The game may read `engine://performance.json` (gay_ys_host::record).
+    pub performance_record: bool,
     /// `netcode: rollback`: online, run ahead on predicted inputs and
     /// re-run ticks when a guess was wrong (ysc, real-time games only);
     /// otherwise lockstep. See docs/multiplayer.md.
@@ -222,6 +224,7 @@ impl Config {
             buses: v.get("buses").cloned().unwrap_or(Value::Null),
             vfx_quality: f.vfx_quality.filter(|q| q.is_finite()).map(|q| q.clamp(0.0, 1.0)),
             history: f.history.map(|n| n as usize),
+            performance_record: f.performance_record.unwrap_or(false),
             rollback: match f.netcode.as_deref() {
                 None | Some("lockstep") => false,
                 Some("rollback") => true,

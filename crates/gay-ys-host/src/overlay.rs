@@ -104,6 +104,12 @@ impl Meter {
         }
     }
 
+    /// The GPU time per frame: None before the first frame, Some(None) when
+    /// the GPU can't time frames.
+    pub fn gpu_ms(&self) -> Option<Option<f64>> {
+        self.gpu_ms
+    }
+
     /// Whether the state on show is not `key`'s, and it is time to fetch it:
     /// at most 4 times a second, or at once with `follow`.
     pub fn wants_state(&self, key: (u64, u64), now: f64, follow: bool) -> bool {

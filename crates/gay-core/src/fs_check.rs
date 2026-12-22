@@ -474,7 +474,7 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
             return Err(format!("{path:?}: engine:// files are read-only; only read works"));
         }
         if !ENGINE_FILES.contains(&path) {
-            return Err(format!("{path:?}: no such engine file (engine://notices.yaml and engine://packages.yaml are the ones)"));
+            return Err(format!("{path:?}: no such engine file ({} are the ones)", ENGINE_FILES.join(", ")));
         }
         let as_ = r.get("as").and_then(Value::as_str).map(str::to_string);
         return Ok(Request { op: Op::Engine { as_ }, path: path.into(), at: root(), shown: path.into() });
@@ -634,14 +634,25 @@ pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str, ordered: bool
     crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown, ordered }).map(|d| d.0).map_err(|e| e.0)
 }
 
-/// The answer to a read of an engine file (`Op::Engine`; `shown` is its path).
-pub fn engine_answer(as_: Option<&str>, shown: &str) -> Result<Value, String> {
-    let text = if shown == "engine://packages.yaml" { engine_packages() } else { engine_notices() };
+/// The answer to a read of an engine file (`Op::Engine`; `shown` is its
+/// path). `performance` is the text of [`PERFORMANCE`], from what runs the
+/// game (`Game::performance_record`): None where nothing times it.
+pub fn engine_answer(as_: Option<&str>, shown: &str, performance: Option<&str>) -> Result<Value, String> {
+    let text = match shown {
+        "engine://packages.yaml" => engine_packages(),
+        PERFORMANCE => performance
+            .ok_or_else(|| format!("{PERFORMANCE}: wants performance-record: true in config(), and a game someone plays (not shot, test or replay)"))?,
+        _ => engine_notices(),
+    };
     read_answer(text.as_bytes().to_vec(), as_, shown, false)
 }
 
 /// The engine's own files a game can read.
-pub const ENGINE_FILES: &[&str] = &["engine://notices.yaml", "engine://packages.yaml"];
+pub const ENGINE_FILES: &[&str] = &["engine://notices.yaml", "engine://packages.yaml", PERFORMANCE];
+
+/// How the game ran on this machine (crates/gay-ys-host/src/record.rs), for
+/// a game whose config has `performance-record: true`.
+pub const PERFORMANCE: &str = "engine://performance.json";
 
 /// The built-in plugins and their asset files (build/prelude.rs
 /// `packs_index`): `(name, plugin.yaml, [(path under assets/, size, atlas
@@ -868,17 +879,19 @@ mod tests {
         assert!(err(json!({"fs": "write", "path": "engine://notices.yaml", "text": "x"}), &ALL).contains("read-only"));
         assert!(err(json!({"fs": "delete", "path": "engine://notices.yaml"}), &ALL).contains("read-only"));
         assert!(err(json!({"fs": "read", "path": "engine://other.yaml"}), &ALL).contains("no such engine file"));
-        let d = engine_answer(Some("yaml"), "engine://notices.yaml").unwrap();
+        let d = engine_answer(Some("yaml"), "engine://notices.yaml", None).unwrap();
         assert!(d["data"]["native"]["crates"].as_array().is_some_and(|c| c.len() > 10), "{}", &d.to_string()[..100]);
         let spatial = d["data"]["plugins"].as_array().unwrap().iter().find(|p| p["name"] == "spatial").cloned();
         assert_eq!(spatial.map(|p| (p["license"].clone(), p.get("functions").is_none())), Some((json!("MIT"), true)));
         assert_eq!((d["data"]["engine"]["license"].as_str(), d["data"]["engine"]["version"].as_str()), (Some("MIT"), Some(crate::version::VERSION)));
         assert!(d["data"]["engine"]["text"].as_str().is_some_and(|t| t.starts_with("MIT License")));
+        assert_eq!(engine_answer(Some("json"), PERFORMANCE, Some("{\"n\":1}")), Ok(json!({"data": {"n": 1}})));
+        assert!(engine_answer(Some("json"), PERFORMANCE, None).unwrap_err().contains("performance-record: true"));
     }
 
     #[test]
     fn engine_packages_lists_the_built_in_packages() {
-        let d = engine_answer(Some("yaml"), "engine://packages.yaml").unwrap();
+        let d = engine_answer(Some("yaml"), "engine://packages.yaml", None).unwrap();
         let packs = d["data"]["packages"].as_array().unwrap();
         let names: Vec<&str> = packs.iter().filter_map(|p| p["name"].as_str()).collect();
         assert_eq!(names, crate::game::builtin_names());
