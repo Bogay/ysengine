@@ -20,6 +20,22 @@
 import { loadEngine } from './wasm.js';
 import { pick, pickedFile } from './picked.js';
 
+/** What a folder reads back from game's renderer, as PNG bytes: a canvas by
+ *  name (#688), and the whole picture at the game's own size. */
+export const pictures = (game) => ({
+  canvasPng(name) {
+    if (!game.renderer?.canvasPng) throw new Error(`canvas ${JSON.stringify(name)}: no renderer here, so no canvas is drawn`);
+    return game.renderer.canvasPng(name);
+  },
+  screenPng() {
+    if (!game.renderer?.screenPng || game.gpuLost) throw new Error('the screen: no renderer here, so nothing is drawn');
+    const { width, height } = game.logical();
+    game.renderer.setTick?.(game.tick);
+    return game.renderer.screenPng(game.packed ?? undefined, game.packed ? undefined : JSON.stringify(game.view), width, height,
+      JSON.stringify(game.config.background ?? null), game.time());
+  },
+});
+
 class NotFound extends Error {}
 
 /** What every folder shares: running requests. Subclasses implement
@@ -35,7 +51,7 @@ export class Folder {
     const wrote = [];
     for (const r of requests) {
       const json = JSON.stringify(r);
-      const req = JSON.parse(m.fsCheck(json, !!this.user));
+      const req = JSON.parse(m.fsCheck(json, !!this.user, !!this.noCapture));
       try {
         if (req.error != null) throw new Error(req.error);
         if (req.op === 'watch') {
@@ -141,6 +157,24 @@ export class Folder {
         const png = await this.canvasBytes(req.canvas, `write ${req.shown}`);
         await io('write', () => f.write(parts, png));
         return { ok: true };
+      }
+      case 'write-screen': {
+        // The whole picture as a PNG (crates/gay/src/app/effects.rs screen_png).
+        let png;
+        try {
+          if (!this.screenPng) throw new Error('the screen: no renderer here, so nothing is drawn');
+          png = await this.screenPng();
+        } catch (e) {
+          throw new Error(`write ${req.shown}: ${e.message ?? e}`);
+        }
+        await io('write', () => f.write(parts, png));
+        return { ok: true };
+      }
+      case 'handle': {
+        // The game's own file, kept as a picked one is (web/picked.js), as it is now.
+        const name = parts.at(-1);
+        const file = new File([await io('handle', () => f.readBytes(parts))], name, { type: m.httpFileType(name) });
+        return { name, file: pick(file), size: file.size };
       }
       case 'rename':
         if (await f.exists(req.to.parts)) throw new Error(req.clash);

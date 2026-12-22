@@ -77,10 +77,11 @@ is left out, with a warning.
 |---|---|
 | `{"http" "get" "id" i "url" u}` | GET `u` |
 | `{"http" "post" "id" i "url" u "body" data}` | POST `data` (any JSON-able value) as JSON |
-| `{"http" "post" "id" i "url" u "file" f ["type" t]}` | POST a file the player picked as the whole body (see [Uploading files](#uploading-files)) |
+| `{"http" "post" "id" i "url" u "file" f ["type" t]}` | POST a file as the whole body (see [Uploading files](#uploading-files)) |
 | `{"http" "post" "id" i "url" u "multipart" {name value}}` | POST multipart/form-data: text fields and picked files |
+| `{"http" "put" "id" i "url" u ...}` | PUT, with the same `"body"`, `"form"`, `"file"` or `"multipart"` as a POST |
 
-Both take `"headers"` (`{"Authorization" "Bearer ..."}`, strings only; the
+All take `"headers"` (`{"Authorization" "Bearer ..."}`, strings only; the
 engine sets `Content-Type`, `Host`, `Content-Length` and cookies itself) and
 `"timeout"` in seconds (10 by default, at most 60). The id is `"http"` when
 left out.
@@ -135,7 +136,12 @@ defn update(s in):
   [type])`), sent with its file name; a list sends the field once per item,
   and nil leaves it out. gay-server apps read it as `req.files`
   ([server docs](../server.md)).
-- One of `body`, `form`, `file` or `multipart` per POST. Up to 64 MB a file
+- `http-put-file(id url file [type])` sends the same body with a PUT, as a signed upload address
+  (S3, R2, [gay-server's `upload-url`](../server.md#uploads-straight-to-the-bucket)) wants. Give
+  the `type` the address was signed for, if it was.
+- A file the game wrote under `user://` gets a handle from `fs-handle`
+  ([Saving the screen](fs.md#saving-the-screen)).
+- One of `body`, `form`, `file` or `multipart` per POST or PUT. Up to 64 MB a file
   (as large as an `open-file` reads), 16 files and 64 KB of text fields a
   request.
 - Handles last until the game closes (a restart keeps them), up to the 256
@@ -353,6 +359,7 @@ the request's `timeout`. In the browser it answers an error for now.
 | `http-get(id url headers=nil)` | the GET effect |
 | `http-post(id url body headers=nil)` | the POST effect |
 | `http-upload(id url file type=nil headers=nil)` | a POST of a picked file as the body (see [Uploading files](#uploading-files)) |
+| `http-put-file(id url file type=nil headers=nil)` | a PUT of a file as the body, to a signed upload address for example |
 | `http-multipart(id url fields headers=nil)` | a multipart/form-data POST |
 | `http-file(file name=nil type=nil)` | a multipart field for a picked file: `{"file" file ...}` |
 | `http-image(id url name headers=nil)` | a GET answered with an image drawn by `name` (see [Images](#images)) |

@@ -106,7 +106,7 @@ impl Headless {
         }
         let places = host_before(hosts, game, Some(&mut self.gpu), &mut input);
         answer_picks(game, Some(&mut self.gpu), self.size, &mut input, hosts);
-        answer_fs(game, Some(&mut self.gpu), &mut input);
+        answer_fs(game, Some(&mut self.gpu), self.size, &mut input);
         game.answer_load(&mut input);
         game.answer_http(&mut input);
         answer_images(game, Some(&mut self.gpu), &input);

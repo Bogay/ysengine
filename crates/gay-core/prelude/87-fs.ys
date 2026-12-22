@@ -57,6 +57,11 @@ defn fs-write-text(id path text): hash-map("fs" "write" "id" id "path" path "tex
 #   fx(s fs-write-canvas("export" "user://board.png" "board"))
 defn fs-write-canvas(id path canvas): hash-map("fs" "write" "id" id "path" path "canvas" canvas)
 
+# Write the whole picture as a PNG, as the last update's view draws it at
+# the game's own size (no F1 overlay). Fails with no renderer (gay test).
+#   fx(s fs-write-screen("shot" "user://shots/1.png"))
+defn fs-write-screen(id path): hash-map("fs" "write" "id" id "path" path "screen" true)
+
 # Write bytes as they are: a base64 string (what a "bytes" read answers) or
 # a list of integers 0 to 255. Answers like fs-write. For a game's own
 # binary data (a packed level, a recorded replay, a custom format) in a
@@ -119,8 +124,14 @@ defn fs-offer(id path name=nil):
 defn fs-open-file(id accept=[] as="text"):
   hash-map("fs" "open-file" "id" id "accept" vec(accept) "as" as)
 
-# The handle of the file the player picked with fs-open-file(id accept
-# "file"), for http-upload or http-file; nil while unanswered or cancelled.
+# Ask for a handle to a file the game wrote under user://, to send it with
+# http-upload, http-put-file or http-file. Answers as fs-open-file "file"
+# does: {"name" n "file" handle "size" bytes}.
+#   fx(s fs-handle("clip" "user://clips/1.mp4"))
+defn fs-handle(id path): hash-map("fs" "handle" "id" id "path" path)
+
+# The handle that fs-handle or fs-open-file(id accept "file") answered, for
+# http-upload, http-put-file or http-file; nil while unanswered or cancelled.
 defn fs-file(in id): get(fs-answer(in id) "file")
 
 # Did the player close that dialog without choosing? nil while unanswered.

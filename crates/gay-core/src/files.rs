@@ -45,14 +45,26 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// Reads a canvas back for a `write` or `save-as` of one (`"canvas"
-/// name`): its pixels as a PNG, or why not (crates/gay-render/src/gpu/ `canvas_png`).
-pub type CanvasPng<'a> = dyn FnMut(&str) -> Result<Vec<u8>, String> + 'a;
+/// A picture only the renderer has, for a `write` or `save-as` of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Picture<'a> {
+    /// The canvas of this name (`"canvas" name`), as last drawn.
+    Canvas(&'a str),
+    /// The whole picture (`"screen" true`).
+    Screen,
+}
+
+/// Reads a [`Picture`] back as a PNG, or says why not (crates/gay/src/app/effects.rs
+/// `answer_fs`).
+pub type Pictures<'a> = dyn FnMut(Picture<'_>) -> Result<Vec<u8>, String> + 'a;
 
 /// Where there is no renderer (`gay test`, the editor's `--cmd`
-/// without a GPU), no canvas is drawn.
-pub fn no_canvases(name: &str) -> Result<Vec<u8>, String> {
-    Err(format!("canvas {name:?}: no renderer here, so no canvas is drawn"))
+/// without a GPU), nothing is drawn.
+pub fn no_pictures(p: Picture<'_>) -> Result<Vec<u8>, String> {
+    Err(match p {
+        Picture::Canvas(name) => format!("canvas {name:?}: no renderer here, so no canvas is drawn"),
+        Picture::Screen => "the screen: no renderer here, so nothing is drawn".into(),
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +99,9 @@ pub struct Files {
     /// Where the files the player picked are (`copy` of an `open-file` `"as"
     /// "file"` handle): the platform's, crates/gay-http `HttpHooks::picked`.
     pub picked: Option<crate::http::Picked>,
+    /// Gives a file under `user://` a handle for an upload (`handle`): the
+    /// platform's, `HttpHooks::pick`.
+    pub pick: Option<crate::http::Pick>,
 }
 
 type Stamp = fs_check::Stamp<(Option<SystemTime>, u64)>;
@@ -106,7 +121,7 @@ pub trait EditorFs: Sync + std::fmt::Debug {
 
 impl Files {
     pub fn new(root: &Path, access: Access) -> Files {
-        Files { root: root.to_path_buf(), access, user: None, root_read_only: false, editor: None, watches: Default::default(), picked: None }
+        Files { root: root.to_path_buf(), access, user: None, root_read_only: false, editor: None, watches: Default::default(), picked: None, pick: None }
     }
 
     /// The same, with `user://` paths in `user`.
@@ -117,23 +132,23 @@ impl Files {
 
     /// What this place allows (crates/gay-core/src/fs_check.rs checks requests with it).
     fn rules(&self) -> Rules {
-        Rules { user: self.user.is_some(), read_only: self.access == Access::Read, root_read_only: self.root_read_only }
+        Rules { user: self.user.is_some(), read_only: self.access == Access::Read, root_read_only: self.root_read_only, no_capture: crate::sandbox::denies("capture") }
     }
 
     /// Answer requests, as the value of input.fs: `{id: answer}`. A later
     /// request with the same id wins, as they run in order. With no
-    /// renderer, a write of a canvas fails (see `answer_with`).
+    /// renderer, a write of a canvas or the screen fails (see `answer_with`).
     pub fn answer(&mut self, requests: &[Value]) -> Value {
-        self.answer_with(requests, &mut no_canvases)
+        self.answer_with(requests, &mut no_pictures)
     }
 
-    /// `answer`, reading canvases for `write`s of a canvas with `canvases`
-    /// (a canvas's name to its pixels as a PNG, or why not).
-    pub fn answer_with(&mut self, requests: &[Value], canvases: &mut CanvasPng<'_>) -> Value {
+    /// `answer`, reading canvases and the screen for `write`s of them with
+    /// `pictures`.
+    pub fn answer_with(&mut self, requests: &[Value], pictures: &mut Pictures<'_>) -> Value {
         let mut out = Map::new();
         let mut wrote = Vec::new();
         for r in requests {
-            let a = self.run(r, canvases);
+            let a = self.run(r, pictures);
             if a.is_ok() {
                 wrote.extend(written_paths(r));
             }
@@ -251,14 +266,14 @@ impl Files {
     /// What a `save-as`, `offer` or `open-file` asks the player for, with
     /// an offered file's bytes read now. The game opens the dialog
     /// (src/dialogs.rs); only a live run may (`Access::Write`).
-    pub fn dialog_job(&self, r: &Value, canvases: &mut CanvasPng<'_>) -> Result<crate::dialogs::Job, String> {
+    pub fn dialog_job(&self, r: &Value, pictures: &mut Pictures<'_>) -> Result<crate::dialogs::Job, String> {
         let req = fs_check::check(r, &self.rules())?;
         if self.access == Access::Read {
             return Err(format!("{}: no dialogs here (replay, shot or test)", req_op(r)));
         }
         Ok(match req.op.clone() {
             Op::SaveAs { name, text } => crate::dialogs::Job::Save { name, bytes: text.into_bytes() },
-            Op::SaveCanvas { name, canvas } => crate::dialogs::Job::Save { name, bytes: canvases(&canvas).map_err(|e| format!("save-as: {e}"))? },
+            Op::SaveCanvas { name, canvas } => crate::dialogs::Job::Save { name, bytes: pictures(Picture::Canvas(&canvas)).map_err(|e| format!("save-as: {e}"))? },
             Op::Offer { name } => {
                 let at = self.place(&req.path, &req.at)?;
                 let bytes = std::fs::read(&at).map_err(|e| req.io_error("offer", e.kind() == std::io::ErrorKind::NotFound, &e.to_string()))?;
@@ -269,12 +284,17 @@ impl Files {
         })
     }
 
+    /// Is this a `write` of the whole picture that goes ahead?
+    pub fn writes_screen(&self, r: &Value) -> bool {
+        r.get("screen") == Some(&Value::Bool(true)) && fs_check::check(r, &self.rules()).is_ok_and(|q| q.op == Op::WriteScreen)
+    }
+
     /// Where a path is on disk (see `place`).
     fn resolve(&self, p: &str) -> Result<PathBuf, String> {
         self.place(p, &fs_check::target(p, &self.rules())?)
     }
 
-    fn run(&mut self, r: &Value, canvases: &mut CanvasPng<'_>) -> Result<Value, String> {
+    fn run(&mut self, r: &Value, pictures: &mut Pictures<'_>) -> Result<Value, String> {
         let req = fs_check::check(r, &self.rules())?;
         let path = req.path.as_str();
         let at = match &req.op {
@@ -351,9 +371,23 @@ impl Files {
                 Ok(json!({ "ok": true }))
             }
             Op::WriteCanvas { canvas } => {
-                let png = canvases(canvas).map_err(|e| format!("write {}: {e}", req.shown))?;
+                let png = pictures(Picture::Canvas(canvas)).map_err(|e| format!("write {}: {e}", req.shown))?;
                 write_atomic(&at, &png).map_err(|e| io("write", e))?;
                 Ok(json!({ "ok": true }))
+            }
+            Op::WriteScreen => {
+                let png = pictures(Picture::Screen).map_err(|e| format!("write {}: {e}", req.shown))?;
+                write_atomic(&at, &png).map_err(|e| io("write", e))?;
+                Ok(json!({ "ok": true }))
+            }
+            Op::Handle => {
+                let meta = std::fs::metadata(&at).map_err(|e| io("handle", e))?;
+                if !meta.is_file() {
+                    return Err(req.io_error("handle", false, "not a file"));
+                }
+                let pick = self.pick.ok_or("handle: no uploads here")?;
+                let name = req.at.parts.last().map_or("", String::as_str);
+                Ok(fs_check::picked_answer(name, &pick(&at), meta.len()))
             }
             Op::Rename { to, clash } => {
                 let to_path = r.get("to").and_then(Value::as_str).unwrap_or_default();
@@ -953,6 +987,38 @@ mod tests {
         // No temp files left behind.
         let left: Vec<_> = std::fs::read_dir(root.join("scenes")).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, vec!["one.yaml"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The whole picture as a PNG, and a file under user:// as a handle for
+    /// an http upload.
+    #[test]
+    fn the_screen_and_handles() {
+        let root = tmp("screen");
+        let mut f = Files::new(&root, Access::Write).with_user(root.join("user"));
+        let shot = json!({"fs": "write", "id": "s", "path": "user://bug.png", "screen": true});
+        assert!(f.writes_screen(&shot) && !f.writes_screen(&json!({"fs": "write", "path": "a", "text": "x"})));
+        let a = f.answer(&[shot.clone()]);
+        assert!(a["s"]["error"].as_str().unwrap().contains("no renderer here"), "{a}");
+        let mut asked = 0;
+        let a = f.answer_with(&[shot.clone()], &mut |p| {
+            asked += usize::from(p == Picture::Screen);
+            Ok(b"png".to_vec())
+        });
+        assert_eq!((a, asked), (json!({"s": {"ok": true}}), 1));
+        assert_eq!(std::fs::read(root.join("user/bug.png")).unwrap(), b"png");
+        let ask_handle = json!([
+            {"fs": "handle", "id": "h", "path": "user://bug.png"},
+            {"fs": "handle", "id": "gone", "path": "user://no.png"},
+        ]);
+        assert!(ask(&mut f, ask_handle.clone())["h"]["error"].as_str().unwrap().contains("no uploads here"));
+        f.pick = Some(|p| format!("file-1-{}", p.file_name().unwrap().len()));
+        let a = ask(&mut f, ask_handle);
+        assert_eq!(a["h"], json!({"name": "bug.png", "file": "file-1-7", "size": 3}));
+        assert_eq!(a["gone"], json!({"error": "handle user://no.png: not found"}));
+        // A replay's or a test's files are only read.
+        f.access = Access::Read;
+        assert!(!f.writes_screen(&shot));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

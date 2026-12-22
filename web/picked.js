@@ -1,4 +1,5 @@
-// Files the player picked with fs open-file "as" "file", by handle
+// Files the player picked with fs open-file "as" "file", and the game's own
+// that fs handle asked for, by handle
 // (crates/gay-desktop/src/file_dialogs.rs `pick` on the desktop). The File stays here; an http
 // upload (web/http.js) sends it by the handle the game was given, so its
 // bytes never pass through the game.

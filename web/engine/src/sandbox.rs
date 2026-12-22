@@ -11,8 +11,8 @@ use wasm_bindgen::prelude::*;
 
 /// An `"allow"` (JSON text: a list of `--allow` words, `"all"` or null)
 /// with the game's http hosts (JSON text of a list: its config `http` and
-/// its servers' hosts): `{"all" bool "hosts" [..] "public-only" bool "open"
-/// bool "notify" bool "secrets" bool "net" bool "arg" text}`, or `{"error"
+/// its servers' hosts): `{"all" bool "hosts" [..] "public-only" bool
+/// "capture" bool "open" bool "notify" bool "secrets" bool "net" bool "arg" text}`, or `{"error"
 /// ..}` for a list that names something else. `hosts` are the ones the
 /// list names too; with `public-only`, none of this machine or its network
 /// (web/engine/src/http.rs `http_check`).
@@ -32,6 +32,7 @@ pub fn sandbox_allow(allow: &str, hosts: &str) -> String {
         "all": a.all,
         "hosts": a.http_hosts(&config),
         "public-only": a.public_only(),
+        "capture": may(a.capture),
         "open": may(a.open),
         "notify": may(a.notify),
         "secrets": may(a.secrets),

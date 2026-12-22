@@ -1,4 +1,4 @@
-# ---- http: GET and POST JSON to a game's own backend (docs/prelude/http.md) ----
+# ---- http: GET, POST and PUT to a game's own backend (docs/prelude/http.md) ----
 #
 # Requests are off until config() lists the hosts the game may reach:
 #   defn config():: {http: ["scores.example.com" "localhost:8787"]}
@@ -35,6 +35,12 @@ defn http-upload(id url file type=nil headers=nil):
   r =: hash-map("http" "post" "id" id "url" url "file" file)
   r2 =: if(type assoc(r "type" type) r)
   =>: if(headers assoc(r2 "headers" headers) r2)
+
+# PUT a file as the whole body, as http-upload does with a POST: to a signed
+# upload address (S3, R2), say. The address may be signed for one type.
+#   http-put-file("up" get(s.slot "url") fs-file(in "clip") "video/mp4")
+defn http-put-file(id url file type=nil headers=nil):
+  assoc(http-upload(id url file type headers) "http" "put")
 
 # POST fields as multipart/form-data, as an HTML form with a file input
 # does. A field is text, a number, true/false, or http-file(handle) for a

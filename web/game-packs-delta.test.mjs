@@ -211,7 +211,7 @@ const update = await build(next);
 
 // The request's timeout covers the network time of the update and of the whole download after it.
 {
-  const r = { id: 'farm', post: false, url: 'https://games.example.org/x.gay', headers: [], timeout: 0.05, image: null, upload: null, pack: { name: 'farm', hash: update.hash, from: old.hash, game: true } };
+  const r = { id: 'farm', method: 'GET', url: 'https://games.example.org/x.gay', headers: [], timeout: 0.05, image: null, upload: null, pack: { name: 'farm', hash: update.hash, from: old.hash, game: true } };
   let fetched = 0;
   const none = async () => { fetched++; throw new Error('no whole download once the time is up'); };
   const spent = async (_r, _f, _p, clock) => { clock.spent = clock.timeout; return null; };
@@ -225,7 +225,7 @@ const update = await build(next);
 
 // A request dropped (a restart) while its update fails downloads, keeps and mounts nothing.
 {
-  const r = { id: 'farm', post: false, url: 'https://games.example.org/x.gay', headers: [], timeout: 30, image: null, upload: null, pack: { name: 'farm', hash: update.hash, from: old.hash, game: true } };
+  const r = { id: 'farm', method: 'GET', url: 'https://games.example.org/x.gay', headers: [], timeout: 30, image: null, upload: null, pack: { name: 'farm', hash: update.hash, from: old.hash, game: true } };
   let fetched = 0, packed = 0;
   let live = true;
   const failing = async () => { live = false; return null; };

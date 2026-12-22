@@ -99,6 +99,8 @@ for files: many of them, YAML, text or [bytes](#binary-files), listed, read when
 | `{"fs" "write" "id" i "path" p "yaml" d "header" h}` | `{"ok" true}`; the file starts with each line of `h` as a `# ` comment |
 | `{"fs" "write" "id" i "path" "user://ghost.bin" "bytes" b}` | `{"ok" true}`: bytes as they are, `b` a base64 string or a list of integers 0 to 255 (at most 64 MiB) |
 | `{"fs" "write" "id" i "path" "user://board.png" "canvas" c}` | `{"ok" true}`: canvas `c` as a PNG (see [Saving a canvas](#saving-a-canvas)) |
+| `{"fs" "write" "id" i "path" "user://shot.png" "screen" true}` | `{"ok" true}`: the whole picture as a PNG (see [Saving the screen](#saving-the-screen)) |
+| `{"fs" "handle" "id" i "path" "user://shot.png"}` | `{"name" n "file" handle "size" bytes}`: a handle that an http upload sends the file by (see [http](http.md#uploading-files)) |
 | `{"fs" "rename" "id" i "path" p "to" q}` | `{"ok" true}` |
 | `{"fs" "copy" "id" i "path" p "to" q}` | `{"ok" true}`: a file's bytes as they are (an image, a sound), to a new path |
 | `{"fs" "copy" "id" i "file" handle "to" q}` | `{"ok" true}`: a file the player picked (open-file `"as" "file"`), its bytes as they are, to a new path; they never pass through the game (at most 64 MB) |
@@ -190,6 +192,29 @@ fx(s fs-write-canvas("snap" "user://snaps/1.png" "board"))   # or into the game'
 The canvas must be in the view the frame before (a canvas lives while the view draws it); otherwise, and where
 there is no renderer (`gay test`, `edit --cmd` without a GPU), the answer is `{"error" ...}`. In the
 browser the PNG comes from the page's renderer (WebGPU or WebGL2) the same way.
+
+## Saving the screen
+
+`"screen" true` in a `write` saves the whole picture as a PNG: a bug report's screenshot, a photo
+mode, a thumbnail for a save slot. It shows the last update's view at the game's own size (its
+`width` and `height`, or a resizable game's canvas), without the F1 overlay.
+
+```yaml
+defn update(s in):
+  cond:
+    in.pressed.f10: fx(s fs-write-screen("shot" "user://shots/bug.png"))
+    fs-ok?(in "shot"): fx(s fs-handle("up" "user://shots/bug.png"))
+    fs-file(in "up"): fx(s http-upload("sent" "https://bugs.example.com/shots" fs-file(in "up")))
+    else: s
+```
+
+`fs-handle(id path)` gives a file under `user://` a handle, so an http upload sends it without its
+bytes passing through the game ([Uploading files](http.md#uploading-files)). Leave the file as it
+is until the upload is answered: the desktop reads it as the request goes out.
+
+- Without a renderer (`gay test`, `edit --cmd` without a GPU) the `write` answers `{"error" ...}`.
+- A [sandboxed game](../sharing.md#sandboxed-runs) gets both only with `--allow capture`, and a
+  hosted game gets no fs answers.
 
 ## Binary files
 
@@ -303,6 +328,8 @@ The effects:
 | `fs-write(id path data)` | Writes a string as it is, and other data as JSON for a `.json` path, else as YAML. |
 | `fs-write-yaml(id path data [header])`, `fs-write-json(id path data)`, `fs-write-text(id path text)` | Writes as YAML (with `header` lines as comments), JSON or text whatever the path. |
 | `fs-write-bytes(id path bytes)`, `fs-write-canvas(id path canvas)` | Writes bytes as they are, and a canvas as a PNG. |
+| `fs-write-screen(id path)` | Writes the whole picture as a PNG: see [Saving the screen](#saving-the-screen). |
+| `fs-handle(id path)` | Asks for a handle to a file under `user://`, for an http upload; `fs-file(in id)` reads it from the answer. |
 | `fs-rename(id path to)`, `fs-copy(id path to)`, `fs-delete(id path)`, `fs-mkdir(id path)` | Renames, copies, deletes and makes files and folders. |
 | `fs-copy-picked(id file to)` | Copies a file the player picked into the game's folder (or `user://`): see below. |
 | `fs-watch(id paths)` | Watches files for changes. |

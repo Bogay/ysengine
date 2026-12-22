@@ -137,6 +137,9 @@ pub struct Rules {
     pub read_only: bool,
     /// The game's own folder takes no writes, `user://` still does (a bundle).
     pub root_read_only: bool,
+    /// No pictures of the screen and no handles to its files (a sandboxed
+    /// game without `--allow capture`).
+    pub no_capture: bool,
 }
 
 /// The folder a path is in and its parts there.
@@ -198,6 +201,12 @@ pub enum Op {
     /// A `write` of a canvas's pixels as a PNG (`"canvas" name`): the
     /// caller reads the canvas back from the renderer.
     WriteCanvas { canvas: String },
+    /// A `write` of the whole picture as a PNG (`"screen" true`), as the
+    /// last update's view draws it at the game's own size.
+    WriteScreen,
+    /// `handle`: a file under `user://` as a handle that an `http` upload
+    /// sends it by (`picked_answer`).
+    Handle,
     /// Fails with `clash` when `to` exists (the caller looks).
     Rename { to: Target, clash: String },
     /// Copy a file's bytes to `to`, in the same folder (both under
@@ -280,6 +289,26 @@ fn canvas_of(r: &Value, what: &str) -> Result<Option<String>, String> {
     }
 }
 
+/// Does this `write` save the whole picture (`"screen" true`)?
+fn screen_of(r: &Value) -> Result<bool, String> {
+    match r.get("screen") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => Ok(false),
+        Some(Value::Bool(true)) if ["text", "yaml", "json", "bytes", "canvas"].iter().any(|k| r.get(*k).is_some()) => {
+            Err("write: screen or text, yaml, json, bytes, canvas, not both".into())
+        }
+        Some(Value::Bool(true)) => Ok(true),
+        Some(other) => Err(format!("write: screen wants true, not {other}")),
+    }
+}
+
+/// May the game save its picture and hand out its files here?
+fn capture(op: &str, rules: &Rules) -> Result<(), String> {
+    if rules.no_capture {
+        return Err(format!("{op}: a sandboxed game can't, without \"capture\" allowed (--allow capture)"));
+    }
+    Ok(())
+}
+
 /// The most bytes one `write` of `"bytes"` puts down (64 MiB, as a picked file's copy).
 pub const MAX_WRITE_BYTES: usize = 64 << 20;
 
@@ -332,7 +361,7 @@ fn content(r: &Value, what: &str) -> Result<String, String> {
     } else if let Some(d) = r.get("json") {
         Ok(yaml_out::to_json(d))
     } else {
-        Err(format!("{what} needs text, yaml{}", if what == "write" { ", json, bytes or canvas" } else { " or json" }))
+        Err(format!("{what} needs text, yaml{}", if what == "write" { ", json, bytes, canvas or screen" } else { " or json" }))
     }
 }
 
@@ -357,7 +386,7 @@ pub fn opened_answer(name: &str, bytes: Vec<u8>, as_: Option<&str>) -> Result<Va
     Ok(a)
 }
 
-/// The answer to an `open-file` `"as" "file"`: the file's name, the handle
+/// The answer to an `open-file` `"as" "file"` or a `handle`: the file's name, the handle
 /// an `http` upload sends it by, and its size. Its bytes stay out of the game.
 pub fn picked_answer(name: &str, handle: &str, size: u64) -> Value {
     json!({ "name": name, "file": handle, "size": size })
@@ -464,17 +493,32 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
         }
         "write" => {
             writable(path, rules)?;
+            let screen = screen_of(r)?;
+            if screen {
+                capture("write", rules)?;
+            }
             let canvas = canvas_of(r, "write")?;
             let bytes = if canvas.is_some() { None } else { bytes_of(r, "write")? };
-            let text = if canvas.is_some() || bytes.is_some() { String::new() } else { content(r, "write")? };
+            let text = if screen || canvas.is_some() || bytes.is_some() { String::new() } else { content(r, "write")? };
             if at.is_root() {
                 return Err("write needs a path".into());
             }
             match (canvas, bytes) {
                 (Some(canvas), _) => Op::WriteCanvas { canvas },
                 (None, Some(bytes)) => Op::WriteBytes { bytes },
+                (None, None) if screen => Op::WriteScreen,
                 (None, None) => Op::Write { text },
             }
+        }
+        "handle" => {
+            if !at.user || at.is_root() {
+                return Err(format!("handle: {path:?}: only a file under user:// has a handle"));
+            }
+            if rules.read_only {
+                return Err("handle: only a live run sends files (not replay, shot or test)".into());
+            }
+            capture("handle", rules)?;
+            Op::Handle
         }
         "rename" => {
             writable(path, rules)?;
@@ -513,7 +557,7 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
             Op::Mkdir
         }
         other => return Err(format!(
-            "unknown fs operation {other:?} (list, read, write, rename, copy, delete, mkdir, watch, code, pkg, save-as, open-file, offer)"
+            "unknown fs operation {other:?} (list, read, write, rename, copy, handle, delete, mkdir, watch, code, pkg, save-as, open-file, offer)"
         )),
     };
     Ok(Request { op, path: path.into(), at, shown })
@@ -772,7 +816,7 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    const ALL: Rules = Rules { user: true, read_only: false, root_read_only: false };
+    const ALL: Rules = Rules { user: true, read_only: false, root_read_only: false, no_capture: false };
 
     fn err(r: Value, rules: &Rules) -> String {
         check(&r, rules).unwrap_err()
@@ -911,7 +955,7 @@ mod tests {
         );
         assert_eq!(err(json!({"fs": "write", "path": "a", "yaml": {}, "header": 3}), &ALL), "write: header must be a string");
         assert_eq!(err(json!({"fs": "write", "path": "", "text": "x"}), &ALL), "write needs a path");
-        assert_eq!(err(json!({"fs": "write", "path": "a"}), &ALL), "write needs text, yaml, json, bytes or canvas");
+        assert_eq!(err(json!({"fs": "write", "path": "a"}), &ALL), "write needs text, yaml, json, bytes, canvas or screen");
         // A canvas's pixels, as a PNG (#688): the renderer reads it back.
         assert_eq!(check(&json!({"fs": "write", "path": "user://b.png", "canvas": "board"}), &ALL).unwrap().op, Op::WriteCanvas { canvas: "board".into() });
         assert_eq!(err(json!({"fs": "write", "path": "b.png", "canvas": "board", "text": "x"}), &ALL), "write: canvas or text, yaml, json, bytes, not both");
@@ -929,6 +973,31 @@ mod tests {
         assert!(err(json!({"fs": "write", "path": "b.png", "canvas": "board"}), &Rules { read_only: true, ..ALL }).contains("read-only"));
         let save = check(&json!({"fs": "save-as", "name": "board.png", "canvas": "board"}), &ALL).unwrap();
         assert_eq!(save.op, Op::SaveCanvas { name: "board.png".into(), canvas: "board".into() });
+    }
+
+    #[test]
+    fn the_screen_and_handles() {
+        let shot = json!({"fs": "write", "path": "user://bug.png", "screen": true});
+        assert_eq!(check(&shot, &ALL).unwrap().op, Op::WriteScreen);
+        assert_eq!(written_paths(&shot), ["user://bug.png"]);
+        assert_eq!(err(json!({"fs": "write", "path": "a.png", "screen": true, "canvas": "b"}), &ALL), "write: screen or text, yaml, json, bytes, canvas, not both");
+        assert_eq!(err(json!({"fs": "write", "path": "a.png", "screen": "all"}), &ALL), "write: screen wants true, not \"all\"");
+        assert!(err(json!({"fs": "write", "path": "a.png", "screen": false}), &ALL).starts_with("write needs"));
+        assert!(err(shot.clone(), &Rules { read_only: true, ..ALL }).contains("read-only"));
+        let clip = json!({"fs": "handle", "path": "user://clips/a.mp4"});
+        let req = check(&clip, &ALL).unwrap();
+        assert_eq!((req.op, req.at.user), (Op::Handle, true));
+        assert!(written_paths(&clip).is_empty());
+        for p in ["main.ys", "user://", "", "engine://notices.yaml", "user://../a"] {
+            assert!(check(&json!({"fs": "handle", "path": p}), &ALL).is_err(), "{p}");
+        }
+        assert!(err(clip.clone(), &Rules { read_only: true, ..ALL }).contains("live run"));
+        // A sandboxed game gets neither, unless it is allowed; its canvases stay its own.
+        let boxed = Rules { no_capture: true, ..ALL };
+        for r in [shot, clip] {
+            assert!(err(r, &boxed).contains("--allow capture"));
+        }
+        assert!(check(&json!({"fs": "write", "path": "user://b.png", "canvas": "board"}), &boxed).is_ok());
     }
 
     #[test]
@@ -1017,7 +1086,7 @@ mod tests {
         #[test]
         fn a_checked_request_stays_in_its_folder(op in 0..8usize, p in path(), to in path(), user in any::<bool>(), ro in any::<bool>(), bundle in any::<bool>()) {
             let op = ["list", "read", "write", "rename", "delete", "mkdir", "watch", "copy"][op];
-            let rules = Rules { user, read_only: ro, root_read_only: bundle };
+            let rules = Rules { user, read_only: ro, root_read_only: bundle, no_capture: false };
             let r = json!({"fs": op, "path": p, "to": to, "text": "x", "paths": [p, to]});
             let Ok(req) = check(&r, &rules) else { return Ok(()) };
             let plain = |t: &Target| t.parts.iter().all(|s| !s.is_empty() && s != "." && s != ".." && !s.contains(['/', '\\', '\0']));

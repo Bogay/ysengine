@@ -147,6 +147,8 @@ allowed by default, and the engine enforces it where effects and backends run, w
   `--allow http-local`;
 - `open`, `notify`, the OS keychain for secrets (without it they stay in the game's own file) and
   online play through a config `relay` only with `--allow open`, `notify`, `secrets`, `net`;
+- pictures of its own screen and handles to its files for uploads ([fs](prelude/fs.md#saving-the-screen))
+  only with `--allow capture`;
 - `pack-forget` does nothing: kept packages are the launcher's;
 - its config is read once, at the start;
 - files the player picks in a save or open dialog are still the game's to read and write: the

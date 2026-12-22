@@ -77,7 +77,7 @@ pub struct Renderer {
     /// `capture()` was called: the next frame is also drawn offscreen and
     /// copied into a buffer for `takePixels()`.
     capture: bool,
-    captured: Option<Captured>,
+    captured: Option<Copied>,
     /// Draw into a texture of our own instead of the canvas (`setOffscreen`).
     offscreen: Option<wgpu::Texture>,
     /// Why the device was lost, once it has been (see `lost`).
@@ -86,13 +86,26 @@ pub struct Renderer {
     alpha_modes: Vec<wgpu::CompositeAlphaMode>,
 }
 
-/// A frame copied out of the GPU, waiting to be mapped and read.
-struct Captured {
-    buf: wgpu::Buffer,
-    device: wgpu::Device,
-    size: (u32, u32),
-    row: u32,
-    bgra: bool,
+/// A frame's copy on its way out of the GPU, and the device to poll for it.
+type Copied = (gpu::CanvasCopy, wgpu::Device);
+
+/// Wait until a copy's buffer is mapped. WebGPU maps on its own; WebGL2
+/// maps when polled after the GPU is done, so poll until the callback ran.
+async fn mapped((copy, device): &Copied) -> Result<(), String> {
+    let done = Rc::new(RefCell::new(None::<Result<(), String>>));
+    let set = done.clone();
+    copy.buf.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+        *set.borrow_mut() = Some(r.map_err(|e| e.to_string()));
+    });
+    for _ in 0..READBACK_POLLS {
+        let _ = device.poll(wgpu::PollType::Poll);
+        if done.borrow().is_some() {
+            break;
+        }
+        sleep_ms(10).await;
+    }
+    let done = done.borrow_mut().take();
+    done.unwrap_or_else(|| Err("the GPU never finished the copy".into()))
 }
 
 /// Create a renderer on `canvas`: on WebGPU when `allow_webgpu` is set and
@@ -509,39 +522,10 @@ impl Renderer {
             return js_sys::Promise::resolve(&JsValue::UNDEFINED);
         };
         wasm_bindgen_futures::future_to_promise(async move {
-            let done = Rc::new(RefCell::new(None::<Result<(), String>>));
-            let set = done.clone();
-            c.buf.slice(..).map_async(wgpu::MapMode::Read, move |r| {
-                *set.borrow_mut() = Some(r.map_err(|e| e.to_string()));
-            });
-            // WebGPU maps on its own; WebGL2 maps when polled after the GPU
-            // is done, so poll until the callback has run.
-            for _ in 0..READBACK_POLLS {
-                let _ = c.device.poll(wgpu::PollType::Poll);
-                if done.borrow().is_some() {
-                    break;
-                }
-                sleep_ms(10).await;
-            }
-            match done.borrow_mut().take() {
-                Some(Ok(())) => {}
-                Some(Err(e)) => return Err(JsValue::from_str(&format!("takePixels: {e}"))),
-                None => return Err(JsValue::from_str("takePixels: the GPU never finished the copy")),
-            }
-            let (w, h) = c.size;
-            let mut out = vec![0u8; (w * h * 4) as usize];
-            {
-                let data = c.buf.slice(..).get_mapped_range().map_err(|e| JsValue::from_str(&format!("{e:?}")))?;
-                for y in 0..h {
-                    let from = &data[(y * c.row) as usize..][..(w * 4) as usize];
-                    let to = &mut out[(y * w * 4) as usize..][..(w * 4) as usize];
-                    to.copy_from_slice(from);
-                    if c.bgra {
-                        to.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
-                    }
-                }
-            }
-            c.buf.unmap();
+            let err = |e: String| JsValue::from_str(&format!("takePixels: {e}"));
+            mapped(&c).await.map_err(err)?;
+            let (w, h) = c.0.size;
+            let out = c.0.rgba().map_err(err)?;
             let o = js_sys::Object::new();
             js_sys::Reflect::set(&o, &"width".into(), &w.into())?;
             js_sys::Reflect::set(&o, &"height".into(), &h.into())?;
@@ -558,6 +542,25 @@ impl Renderer {
         self.read_canvas(name, false)
     }
 
+    /// The whole picture of a view, drawn at the game's own size, as PNG
+    /// bytes, for an fs `write` of the screen (web/fs.js): `packed_view`, or
+    /// without it the JSON list `view`.
+    #[wasm_bindgen(js_name = screenPng)]
+    pub fn screen_png(&mut self, packed_view: Option<Vec<u8>>, view: Option<String>, width: u32, height: u32, background: &str, time: f32) -> js_sys::Promise {
+        let copy = match packed_view {
+            Some(p) => self.copy_frame(packed::commands(&p), width, height, width, height, background, time, None),
+            None => {
+                let list: Vec<Value> = view.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+                self.copy_frame(&list, width, height, width, height, background, time, None)
+            }
+        };
+        wasm_bindgen_futures::future_to_promise(async move {
+            mapped(&copy).await.map_err(|e| JsValue::from_str(&e))?;
+            let png = copy.0.png().map_err(|e| JsValue::from_str(&e))?;
+            Ok(js_sys::Uint8Array::from(&png[..]).into())
+        })
+    }
+
     /// A named canvas's pixels for a window of the page's own (web/desk.js):
     /// a promise of `{width, height, data}`, `data` straight-alpha RGBA
     /// (a Uint8ClampedArray, as `ImageData` takes it).
@@ -572,26 +575,10 @@ impl Renderer {
             Ok(c) => c,
             Err(e) => return js_sys::Promise::reject(&JsValue::from_str(&e)),
         };
-        let device = self.gpu.device.clone();
+        let copy = (copy, self.gpu.device.clone());
         wasm_bindgen_futures::future_to_promise(async move {
-            let done = Rc::new(RefCell::new(None::<Result<(), String>>));
-            let set = done.clone();
-            copy.buf.slice(..).map_async(wgpu::MapMode::Read, move |r| {
-                *set.borrow_mut() = Some(r.map_err(|e| e.to_string()));
-            });
-            // As takePixels: WebGL2 maps only when polled.
-            for _ in 0..READBACK_POLLS {
-                let _ = device.poll(wgpu::PollType::Poll);
-                if done.borrow().is_some() {
-                    break;
-                }
-                sleep_ms(10).await;
-            }
-            match done.borrow_mut().take() {
-                Some(Ok(())) => {}
-                Some(Err(e)) => return Err(JsValue::from_str(&e)),
-                None => return Err(JsValue::from_str("the GPU never finished the copy")),
-            }
+            mapped(&copy).await.map_err(|e| JsValue::from_str(&e))?;
+            let copy = copy.0;
             if !raw {
                 let png = copy.png().map_err(|e| JsValue::from_str(&e))?;
                 return Ok(js_sys::Uint8Array::from(&png[..]).into());
@@ -633,7 +620,8 @@ impl Renderer {
             Err(e) => return Err(JsValue::from_str(&format!("view: {e}"))),
         };
         if self.capture {
-            self.capture_frame(&view, width, height, target_width, target_height, background, time, overlay.clone());
+            self.capture = false;
+            self.captured = Some(self.copy_frame(&view, width, height, target_width, target_height, background, time, overlay.clone()));
         }
         self.draw(&view, width, height, target_width, target_height, background, time, overlay)
     }
@@ -674,7 +662,8 @@ impl Renderer {
         overlay: Option<String>,
     ) -> Result<Vec<String>, JsValue> {
         if self.capture {
-            self.capture_frame(packed::commands(view), width, height, target_width, target_height, background, time, overlay.clone());
+            self.capture = false;
+            self.captured = Some(self.copy_frame(packed::commands(view), width, height, target_width, target_height, background, time, overlay.clone()));
         }
         self.draw(packed::commands(view), width, height, target_width, target_height, background, time, overlay)
     }
@@ -709,9 +698,9 @@ fn parse_background(json: &str) -> [f32; 4] {
 
 impl Renderer {
     /// Draw the view into an offscreen texture the size of the canvas and
-    /// copy it into a buffer for `takePixels()`.
+    /// start copying it out, for `takePixels()` and `screenPng()`.
     #[allow(clippy::too_many_arguments)]
-    fn capture_frame<'v, N: node::Node<'v>>(
+    fn copy_frame<'v, N: node::Node<'v>>(
         &mut self,
         view: impl IntoIterator<Item = N>,
         width: u32,
@@ -721,8 +710,7 @@ impl Renderer {
         background_json: &str,
         time: f32,
         overlay: Option<String>,
-    ) {
-        self.capture = false;
+    ) -> Copied {
         let size = (target_width.max(1), target_height.max(1));
         let device = &self.gpu.device;
         let tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -757,7 +745,7 @@ impl Renderer {
         );
         self.gpu.queue.submit([enc.finish()]);
         let bgra = matches!(self.gpu.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
-        self.captured = Some(Captured { buf, device: device.clone(), size, row, bgra });
+        (gpu::CanvasCopy { buf, size, row, bgra, half: false }, device.clone())
     }
 
     #[allow(clippy::too_many_arguments)]
