@@ -393,7 +393,7 @@ const PARTICLE_KINDS: [&str; 3] = ["particles", "animations", "vfx"];
 fn print_vfx_warnings(warnings: &Value) {
     for (name, list) in warnings.as_object().into_iter().flatten() {
         for w in list.as_array().into_iter().flatten().filter_map(Value::as_str) {
-            eprintln!("warning: vfx/{name}.yaml: {}", w.strip_prefix("warning: ").unwrap_or(w));
+            crate::note!("warning: vfx/{name}.yaml: {}", w.strip_prefix("warning: ").unwrap_or(w));
         }
     }
 }
@@ -406,7 +406,7 @@ fn print_particle_warnings(registry: &mut Value) {
         let Some(list) = sys.as_object_mut().and_then(|o| o.remove("warnings")) else { continue };
         for w in list.as_array().into_iter().flatten().filter_map(Value::as_str) {
             let w = w.strip_prefix("warning: ").unwrap_or(w);
-            eprintln!("warning: particles/{name}.yaml: {w}");
+            crate::note!("warning: particles/{name}.yaml: {w}");
         }
     }
 }

@@ -79,6 +79,7 @@ impl Game {
         let ys = Ys::open()?;
         let mut http = crate::http::Http::default();
         http.transport = platform.http_transport();
+        http.note = crate::notes::say;
         http.hooks = platform.http_hooks();
         let notifier = platform.notifier();
         let mut files = crate::files::Files::new(dir, crate::files::Access::Read).with_user(dir.join("user"));
@@ -180,7 +181,7 @@ impl Game {
         for name in unused_plugins(&*self.platform, &self.dir) {
             let w = format!("plugins/{name}/ doesn't load: add {name} to config's requires: to turn it on");
             if self.config_warned.insert(w.clone()) {
-                eprintln!("warning: {w}");
+                crate::note!("warning: {w}");
             }
         }
         self.packages = packages;
@@ -217,12 +218,12 @@ impl Game {
             }
         };
         for w in &plugins.warnings {
-            eprintln!("warning: {w}");
+            crate::note!("warning: {w}");
         }
         // The game's own files naming a package's internal files.
         for w in self.export_warnings(&texts) {
             if self.config_warned.insert(w.clone()) {
-                eprintln!("warning: {w}");
+                crate::note!("warning: {w}");
             }
         }
         self.plugins = plugins.names;
@@ -257,7 +258,7 @@ impl Game {
                     let (warnings, clash) = if has_plugins { plugin_clashes(prelude_defs(), &defs) } else { (vec![], None) };
                     for w in warnings {
                         if self.config_warned.insert(w.clone()) {
-                            eprintln!("warning: {w}");
+                            crate::note!("warning: {w}");
                         }
                     }
                     if let Some(e) = clash {
@@ -325,11 +326,11 @@ impl Game {
                 }
                 match crate::version::check_engine(v.get("engine")) {
                     Ok(None) => {}
-                    Ok(Some(warning)) => eprintln!("warning: {warning}"),
+                    Ok(Some(warning)) => crate::note!("warning: {warning}"),
                     Err(e) => self.error = Some(format!("config(): {e}")),
                 }
                 for w in crate::plugin_manifest::config_warnings(&v, &self.plugins) {
-                    eprintln!("warning: {w}");
+                    crate::note!("warning: {w}");
                 }
                 let packs: Vec<String> = crate::packs::all(&*self.platform, &self.dir).into_iter().map(|(n, _)| n).collect();
                 let (o, w) = crate::pack_override::Overrides::read(&v, &packs);
@@ -361,7 +362,7 @@ impl Game {
                 // Each warning once a game, not on every hot reload.
                 for w in warn {
                     if self.config_warned.insert(w.clone()) {
-                        eprintln!("warning: config: {w}");
+                        crate::note!("warning: config: {w}");
                     }
                 }
                 self.sources.allowed = crate::plugin_sources::required(&v);
@@ -544,13 +545,13 @@ engine-lang =: lang-impl-load(engine-lang-in)
         let fonts = game_fonts(&*self.platform, &self.dir);
         let (mut metrics, problems) = crate::fonts::metrics_of(fonts, |p| self.platform.read(p));
         for p in problems {
-            eprintln!("{p}");
+            crate::note!("{p}");
         }
         // Each font's fallback fonts (config `fonts`), for text-width; a
         // problem is said once a game, not on every reload.
         for p in crate::fonts::add_fallbacks(&mut metrics, &self.config.font_fallbacks) {
             if self.config_warned.insert(p.clone()) {
-                eprintln!("warning: config: {p}");
+                crate::note!("warning: config: {p}");
             }
         }
         if metrics.as_object().is_some_and(|m| !m.is_empty())

@@ -149,7 +149,7 @@ impl Game {
                     false
                 }
                 Some(None) => {
-                    eprintln!("tick-rate wants a whole number from 0 to 1000: {e}");
+                    crate::note!("tick-rate wants a whole number from 0 to 1000: {e}");
                     false
                 }
             })

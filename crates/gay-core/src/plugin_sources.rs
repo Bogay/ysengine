@@ -177,7 +177,7 @@ impl Worker {
             }
         });
         if let Err(e) = spawned {
-            eprintln!("[source] {name}: no thread: {e}");
+            crate::note!("[source] {name}: no thread: {e}");
         }
         Worker { cmds }
     }
@@ -342,7 +342,7 @@ impl Sources {
         let ask = match check(e) {
             Ok(a) => a,
             Err((id, a)) => {
-                eprintln!("[source] {id}: {}", a["error"].as_str().unwrap_or(""));
+                crate::note!("[source] {id}: {}", a["error"].as_str().unwrap_or(""));
                 if self.mode != Mode::Quiet {
                     self.ready.insert(id, a);
                 }
@@ -424,7 +424,7 @@ impl Sources {
                 }
                 return Err(format!("no source {source} in this engine"));
             };
-            eprintln!("[source] started {source}");
+            crate::note!("[source] started {source}");
             self.workers.insert(source.to_string(), Worker::start(source, b, self.tx.clone()));
         }
         let w = self.workers.get_mut(source).expect("just made");

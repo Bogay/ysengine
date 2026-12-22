@@ -86,6 +86,6 @@ fn view_breakdown() {
             tv += t.elapsed().as_secs_f64();
         }
         let k = 1000.0 / reps as f64;
-        eprintln!("n={n} call {:.2} ms  to_json {:.2} ms  draw json {:.2} ms  draw ysc {:.2} ms", tc * k, tj * k, td * k, tv * k);
+        crate::note!("n={n} call {:.2} ms  to_json {:.2} ms  draw json {:.2} ms  draw ysc {:.2} ms", tc * k, tj * k, td * k, tv * k);
     }
 }

@@ -7,7 +7,7 @@ impl Game {
     pub(super) fn take_fs(&mut self, fx: Vec<Value>) -> Vec<Value> {
         let (reqs, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::files::is_effect);
         if !reqs.is_empty() && !self.net.is_null() {
-            eprintln!("[fs] files are off in online games: {} request(s) dropped", reqs.len());
+            crate::note!("[fs] files are off in online games: {} request(s) dropped", reqs.len());
             return rest;
         }
         self.fs_requests = reqs;
@@ -24,14 +24,14 @@ impl Game {
             return rest;
         }
         if !self.net.is_null() {
-            eprintln!("[load] saves are off in online games: {} request(s) dropped", reqs.len());
+            crate::note!("[load] saves are off in online games: {} request(s) dropped", reqs.len());
             return rest;
         }
         for r in &reqs {
             match r.get("load").and_then(Value::as_str).filter(|s| crate::save_slot::valid_slot(s)) {
                 // Once per slot: a hosted game's requests are never answered.
                 Some(slot) => if !self.load_requests.iter().any(|s| s == slot) { self.load_requests.push(slot.to_string()) },
-                None => eprintln!("load: wants a slot name (letters, digits, - and _), got {}", r["load"]),
+                None => crate::note!("load: wants a slot name (letters, digits, - and _), got {}", r["load"]),
             }
         }
         rest
@@ -78,7 +78,7 @@ impl Game {
         }
         let (asks, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::plugin_sources::is_effect);
         if !asks.is_empty() {
-            eprintln!("[source] sources are off in online games: {} dropped", asks.len());
+            crate::note!("[source] sources are off in online games: {} dropped", asks.len());
         }
         rest
     }
@@ -119,7 +119,7 @@ impl Game {
         }
         let (asks, rest): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::notify::is_effect);
         if !asks.is_empty() {
-            eprintln!("[notify] notifications are off in online games: {} dropped", asks.len());
+            crate::note!("[notify] notifications are off in online games: {} dropped", asks.len());
         }
         rest
     }
@@ -134,7 +134,7 @@ impl Game {
             return rest;
         }
         if !self.net.is_null() {
-            eprintln!("[secret] secrets are off in online games: {} dropped", sets.len());
+            crate::note!("[secret] secrets are off in online games: {} dropped", sets.len());
             return rest;
         }
         if !self.http.live {
@@ -154,11 +154,11 @@ impl Game {
         for e in sets {
             let kept = crate::http::secret_effect(e).and_then(|(name, value)| self.http.secrets.set(name, value));
             if let Err(err) = kept {
-                eprintln!("[secret] {err}");
+                crate::note!("[secret] {err}");
             }
         }
         if std::mem::take(&mut self.secrets_in_memory) {
-            eprintln!("[secret] no user data folder: the secrets last until the game closes");
+            crate::note!("[secret] no user data folder: the secrets last until the game closes");
         }
     }
 
@@ -185,7 +185,7 @@ impl Game {
             let from = match e.get("from") {
                 None | Some(Value::Null) => Some(0),
                 Some(f) => f.as_u64().or_else(|| {
-                    eprintln!("[http] {}: \"from\" wants a player number (0 is the first), got {f}", crate::http::request_id(e));
+                    crate::note!("[http] {}: \"from\" wants a player number (0 is the first), got {f}", crate::http::request_id(e));
                     None
                 }),
             };
@@ -281,7 +281,7 @@ impl Game {
                 let id = crate::files::request_id(&r);
                 if self.files.access == crate::files::Access::Read {
                     if mode() != "replay" && !self.recorded {
-                        eprintln!("[fs] {}: only a live run asks the player; the request waits unanswered", r["fs"].as_str().unwrap_or("fs"));
+                        crate::note!("[fs] {}: only a live run asks the player; the request waits unanswered", r["fs"].as_str().unwrap_or("fs"));
                     }
                     continue;
                 }
@@ -317,7 +317,7 @@ impl Game {
         for e in &saves {
             match self.saves.apply(e) {
                 Ok(slot) => self.platform.saved(&slot, self.saves.slots.get(&slot)),
-                Err(err) => eprintln!("{err:#}"),
+                Err(err) => crate::note!("{err:#}"),
             }
         }
         rest
@@ -327,7 +327,7 @@ impl Game {
     pub(super) fn apply_physics(&mut self, fx: &[Value]) -> Vec<Value> {
         let pfx: Vec<Value> = fx.iter().filter(|e| Physics::is_effect(e)).cloned().collect();
         for p in self.physics.apply(&pfx) {
-            eprintln!("{p}");
+            crate::note!("{p}");
         }
         pfx
     }

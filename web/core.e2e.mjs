@@ -14,6 +14,7 @@
 //   - a pick is answered by the renderer (the picking game selects what was clicked);
 //   - a secret the game set goes out in the header that names it, and is kept
 //     in the page's storage; a header naming a missing secret fails the request;
+//   - what the core says (a refused request) shows in the page's log;
 //   - fs requests get the answers they get on play.html: a write to user://,
 //     reading it back, a list, a missing file and a path that leaves the folder.
 import { spawn } from 'node:child_process';
@@ -180,7 +181,7 @@ defn view(state):
   // `reloadThen`: once `text` has its answers, load the page again and run
   // that game instead (what the page kept is all it starts with).
   const ask = async (page, text = ASKER, want = 3, sent = [], reloadThen = null) => {
-    const { p } = await open(page);
+    const { p, said } = await open(page);
     p.on('request', (r) => sent.push([r.url(), r.headers()]));
     const run = (text, want) => p.evaluate(async ({ text, want }) => {
       const g = window.game;
@@ -198,7 +199,7 @@ defn view(state):
     const first = await run(text, want);
     if (!reloadThen || first.error) {
       await p.close();
-      return first;
+      return { ...first, said };
     }
     await p.reload();
     await p.waitForFunction(() => window.game?.hasState || window.game?.error, null, { timeout: 120000 });
@@ -213,6 +214,9 @@ defn view(state):
   check('http on the core: a missing page answers with its status', g.none?.ok === false && g.none.status === 404, JSON.stringify(g.none));
   check('http on the core: a host the config does not list is refused', g.far?.ok === false && /example\.invalid/.test(g.far.error ?? ''), JSON.stringify(g.far));
   check('http on the core: nothing waits once the answers are in', onCore.waiting === false, JSON.stringify(onCore.waiting));
+  // What the desktop prints to stderr reaches the page's log on the core too.
+  const refusal = (r) => r.said.filter((t) => t.includes('[http] far:') && t.includes('example.invalid'));
+  check('the core\'s messages reach the page\'s log, as engine.js\'s do', refusal(onCore).length === 1 && refusal(onPage).length === 1, JSON.stringify([refusal(onCore), refusal(onPage), onCore.said.slice(-4)]).slice(0, 400));
   const eq = JSON.stringify(sorted(onCore.got)) === JSON.stringify(sorted(onPage.got));
   check('http: the same answers as on play.html', eq, eq ? '' : `core ${JSON.stringify(sorted(onCore.got)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(onPage.got)).slice(0, 400)}`);
 

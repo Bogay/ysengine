@@ -49,7 +49,7 @@ pub fn write_files(
     };
     if let Some(f) = &opts.out {
         write(f, &report_text(report))?;
-        eprintln!("profile report: {}", f.display());
+        crate::note!("profile report: {}", f.display());
     }
     if let Some(f) = &opts.flame {
         let folded = f
@@ -61,7 +61,7 @@ pub fn write_files(
             p.flame_svg(&format!("{title}: flame graph"), ticks)
         };
         write(f, &text)?;
-        eprintln!("flame graph: {}", f.display());
+        crate::note!("flame graph: {}", f.display());
     }
     if let Some(f) = &opts.trace {
         write(f, &serde_json::to_string(&p.trace_json(title))?)?;
@@ -74,7 +74,7 @@ pub fn write_files(
         } else {
             String::new()
         };
-        eprintln!(
+        crate::note!(
             "trace: {}{note}; open it at https://ui.perfetto.dev",
             f.display()
         );

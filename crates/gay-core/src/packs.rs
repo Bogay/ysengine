@@ -133,7 +133,7 @@ fn warn_renamed(old: &str, new_file: &str) {
     }
     seen.push(old.to_string());
     let pack = split(old).map(|(p, _)| p).unwrap_or("its package");
-    eprintln!("warning: {old} was renamed in {pack}'s plugin.yaml (renamed:): reading {new_file}; use the new address");
+    crate::note!("warning: {old} was renamed in {pack}'s plugin.yaml (renamed:): reading {new_file}; use the new address");
 }
 
 /// The plugins the game in `game_dir` loads, (its own plugins/<name>/

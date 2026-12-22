@@ -76,15 +76,18 @@ export class CoreGame extends Game {
     this.core?.free();
     this.core = null;
     this.hasState = false;
+    this.notes = () => { for (const line of JSON.parse(m.WebGame.takeNotes())) this.log(line); };
     try {
       this.core = m.WebGame.open(files, this.seed ?? 1, JSON.stringify(this.saves()));
     } catch (e) {
+      this.notes();
       this.error = String(e?.message ?? e);
       this.loadFailed = true;
       this.render();
       return false;
     }
     this.core.setLive(!this.headless);
+    this.notes();
     this.stats.loadMs = performance.now() - t0;
     this.error = this.core.error() ?? null;
     this.loadFailed = !!this.error;
@@ -160,6 +163,9 @@ export class CoreGame extends Game {
   sendHttp() {
     const core = this.core;
     const reqs = JSON.parse(core.takeHttp());
+    // What the core said meanwhile (a refused request among them), as the
+    // desktop prints it to stderr.
+    this.notes();
     if (!reqs.length) return;
     loadEngine().then((m) => {
       for (const [n, r] of reqs) {
