@@ -467,6 +467,7 @@ fn blob_job(a: BlobAsk, i: usize, config: &AppConfig, uploads: &[Upload]) -> Res
             json!({"op": "put", "key": key, "text": t, "type": content_type.unwrap_or_else(|| "text/plain; charset=utf-8".into()), "sha256": sha})
         }
         BlobAsk::Head(key) => json!({"op": "head", "key": key}),
+        BlobAsk::Hash(key) => json!({"op": "hash", "key": key}),
         BlobAsk::List { prefix, after, limit } => json!({"op": "list", "prefix": prefix, "after": after, "limit": limit}),
         BlobAsk::Delete(key) => json!({"op": "delete", "key": key}),
         BlobAsk::Text(key) => json!({"op": "text", "key": key, "cap": cap}),

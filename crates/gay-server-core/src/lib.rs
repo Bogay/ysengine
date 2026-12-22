@@ -7,6 +7,7 @@
 //! - [`router`], [`config`], [`request`]: the route table, `app.yaml`, the
 //!   request as data.
 //! - [`crypto`]: the crypto asks, done without leaving the isolate's host.
+//! - [`presign`]: the `upload-url` ask, a signed URL to put a file in a bucket.
 //! - [`channels`]: the `channel` ask (pub/sub), checked; the native server
 //!   keeps the channels.
 //! - [`files`]: the app's `content:` and `static:` folders.
@@ -44,6 +45,7 @@ pub mod oidc;
 pub mod packages;
 pub mod gaypkg;
 pub mod password;
+pub mod presign;
 pub mod request;
 pub mod actors;
 pub mod router;

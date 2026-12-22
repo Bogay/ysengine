@@ -12,8 +12,8 @@
 // it. `gay-server build --target workers` builds the Worker into a temp folder
 // (and the wasm module, which needs the wasm32-unknown-unknown target).
 import { spawn, execFileSync } from 'node:child_process';
-import { createVerify, generateKeyPairSync } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { createHash, createVerify, generateKeyPairSync } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as httpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -217,7 +217,6 @@ async function pr2(base, where) {
 }
 
 async function uploads(base, where) {
-  const { createHash } = await import('node:crypto');
   const sha = (b) => createHash('sha256').update(b).digest('hex');
   const png = new Uint8Array(3000).map((_, i) => (i * 7) & 255);
   check(`${where}: a binary body past body-kb is an upload`, await getJson(base, '/upload', { method: 'POST', body: png, headers: { 'content-type': 'image/png' } }), [200, {
@@ -240,7 +239,6 @@ async function uploads(base, where) {
 }
 
 async function blobs(base, where) {
-  const { createHash } = await import('node:crypto');
   const sha = (b) => createHash('sha256').update(b).digest('hex');
   const b64 = (b) => Buffer.from(b).toString('base64');
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
@@ -269,6 +267,11 @@ async function blobs(base, where) {
   check(`${where}: a 304 by the app's own tag`, r.status, 304);
   check(`${where}: blob-reply missing`, (await fetch(base + '/files/none')).status, 404);
   check(`${where}: blob head`, (await getJson(base, '/blob-head/pics/cat.png'))[1], { ok: true, size: 16, type: 'image/png', sha256: sha(png) });
+  check(`${where}: blob hash`, (await getJson(base, '/blob-hash/pics/cat.png'))[1], { ok: true, sha256: sha(png), size: 16 });
+  check(`${where}: blob hash missing`, (await getJson(base, '/blob-hash/none'))[1].missing, true);
+  const up = (await getJson(base, '/upload-url'))[1];
+  check(`${where}: upload-url`, [up.ok, up.headers, /^https:\/\/s3\.example\.com\/b\/a\/b\.bin\?X-Amz-Algorithm=.*&X-Amz-Signature=[0-9a-f]{64}$/.test(up.url)],
+    [true, { 'content-type': 'application/octet-stream', 'if-none-match': '*' }, true]);
   check(`${where}: blob head missing`, (await getJson(base, '/blob-head/none'))[1].missing, true);
   check(`${where}: blob read`, (await getJson(base, '/blob-read/pics/cat.png'))[1], { ok: true, bytes: b64(png.subarray(2, 6)), start: 2, end: 6, size: 16 });
   for (const k of ['list/c', 'list/a', 'list/b']) await send('PUT', `/files/${k}`, k, 'application/octet-stream');
@@ -333,17 +336,29 @@ try {
   } else {
     const dist = join(state, 'dist');
     execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
+    const quiet = { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' };
+    // Files put in the bucket by something else, as with an upload-url: R2
+    // keeps no sha256 for them. Larger than one read, and empty.
+    const direct = { 'direct.bin': Buffer.alloc(3 << 20, 'gay'), 'empty.bin': Buffer.alloc(0) };
+    const bucket = /bucket_name = "([^"]+)"/.exec(readFileSync(join(dist, 'wrangler.toml'), 'utf8'))[1];
+    for (const [name, bytes] of Object.entries(direct)) {
+      writeFileSync(join(state, name), bytes);
+      execFileSync(wrangler, ['r2', 'object', 'put', `${bucket}/${name}`, '--file', join(state, name), '--local', '--persist-to', join(state, 'wrangler')], { cwd: dist, env: quiet, stdio: 'ignore' });
+    }
     const wport = await freePort();
     const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false', '--test-scheduled',
       '--var', `GAY_FETCH_ALSO:${echoHost}`, '--var', 'GAY_LOG:json'];
     await serve('Worker (wrangler dev)', wrangler, args,
-      { cwd: dist, base: `http://127.0.0.1:${wport}`, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } },
+      { cwd: dist, base: `http://127.0.0.1:${wport}`, env: quiet },
       async (b, output) => {
         await checks(b, 'Worker');
         await seams(b, 'Worker', echo);
         await pr2(b, 'Worker');
         await uploads(b, 'Worker');
         await blobs(b, 'Worker');
+        for (const [name, bytes] of Object.entries(direct)) {
+          check(`Worker: blob hash of ${name}, put in the bucket directly`, (await getJson(b, `/blob-hash/${name}`))[1], { ok: true, sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length });
+        }
         await logs(b, 'Worker', output);
       });
   }

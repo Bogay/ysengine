@@ -227,6 +227,18 @@ defn blob-put-text:
 # Answer: {"ok" "size" "type" "sha256" "updated"}, or {"ok" false "missing" true}.
 defn blob-head(key): hash-map("blob" hash-map("head" key))
 
+# The sha256 of a stored file's bytes, read through when the store has none it
+# checked itself: what tells that a file sent to an upload-url is the one it
+# was made for. Answer: {"ok" "sha256" "size"}, or {"ok" false "missing" true}.
+defn blob-hash(key): hash-map("blob" hash-map("hash" key))
+
+# A URL a client PUTs one file to, straight into the bucket `store` names:
+# {"account" (R2's, or "endpoint" "https://host") "bucket" "key-id" "secret"}.
+# opts: "size" (bytes, needed), "type", "sha256" (hex), "once" (true: only
+# when there is no such key), "expires" (seconds, 900). Answer: {"ok" true
+# "url" "headers" "expires"}; the client sends exactly those headers.
+defn upload-url(store key opts): hash-map("upload-url" merge(opts hash-map("store" store "key" key)))
+
 # Keys starting with prefix, in order, after `after`. Answer: {"ok" "keys" "next"}
 # (next: the key to list after for more, nil at the end).
 defn blob-list:

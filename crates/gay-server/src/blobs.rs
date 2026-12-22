@@ -12,6 +12,7 @@ use crate::storage::Store;
 use bytes::Bytes;
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -125,6 +126,16 @@ impl Folder {
             }
             Ask::Head(key) => match self.row(db, &key)? {
                 Some(r) => json!({"ok": true, "size": r.meta.size, "type": r.meta.content_type, "sha256": r.meta.sha256, "updated": r.updated}),
+                None => missing(&key),
+            },
+            Ask::Hash(key) => match self.row(db, &key)? {
+                Some(r) => {
+                    let path = self.file(&r.meta.sha256);
+                    let mut f = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                    let mut h = Sha256::new();
+                    let size = std::io::copy(&mut f, &mut h).map_err(|e| format!("{}: {e}", path.display()))?;
+                    json!({"ok": true, "sha256": h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>(), "size": size})
+                }
                 None => missing(&key),
             },
             Ask::List { prefix, after, limit } => {

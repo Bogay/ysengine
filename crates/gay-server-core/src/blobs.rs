@@ -7,6 +7,7 @@
 //!   `{"blob" {"put" key "text" t "type" t}}` for text. Answers
 //!   `{"ok" true "key" k "size" n "sha256" hex}`; a put over a key replaces it.
 //! - `{"blob" {"head" key}}`: `{"ok" true "size" "type" "sha256" "updated" ms}`
+//! - `{"blob" {"hash" key}}`: `{"ok" true "sha256" "size"}` of the stored bytes themselves
 //! - `{"blob" {"list" prefix "after" key "limit" n}}`: `{"ok" true "keys" [..] "next" key|nil}`
 //! - `{"blob" {"delete" key}}`: `{"ok" true "deleted" bool}`
 //! - `{"blob" {"text" key}}`: `{"ok" true "text" t}` when it is UTF-8 and
@@ -44,6 +45,8 @@ pub enum Source {
 pub enum Ask {
     Put { key: String, from: Source, content_type: Option<String> },
     Head(String),
+    /// The sha256 of the stored bytes, not the one kept beside them.
+    Hash(String),
     List { prefix: String, after: Option<String>, limit: usize },
     Delete(String),
     Text(String),
@@ -77,20 +80,20 @@ fn text_of<'a>(m: &'a serde_json::Map<String, Value>, k: &str) -> Result<Option<
     }
 }
 
-fn whole(m: &serde_json::Map<String, Value>, k: &str) -> Result<Option<u64>, String> {
+pub(crate) fn whole(m: &serde_json::Map<String, Value>, k: &str) -> Result<Option<u64>, String> {
     match m.get(k) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v
             .as_u64()
             .or_else(|| v.as_f64().filter(|f| f.fract() == 0.0 && *f >= 0.0 && *f < 9e15).map(|f| f as u64))
             .map(Some)
-            .ok_or(format!("blob {k} wants a whole number, not {v}")),
+            .ok_or(format!("{k} wants a whole number, not {v}")),
     }
 }
 
 /// Check a `blob` ask's body.
 pub fn parse(v: &Value) -> Result<Ask, String> {
-    let wants = "blob wants {\"put\" key \"from\" handle}, {\"head\" key}, {\"list\" prefix}, {\"delete\" key}, {\"text\" key}, {\"read\" key}, {\"read-upload\" handle} or {\"package\" handle}";
+    let wants = "blob wants {\"put\" key \"from\" handle}, {\"head\" key}, {\"hash\" key}, {\"list\" prefix}, {\"delete\" key}, {\"text\" key}, {\"read\" key}, {\"read-upload\" handle} or {\"package\" handle}";
     let Value::Object(m) = v else { return Err(wants.into()) };
     let key = |k: &str| -> Result<String, String> {
         let s = text_of(m, k)?.ok_or(format!("blob {k} wants a key"))?;
@@ -119,6 +122,9 @@ pub fn parse(v: &Value) -> Result<Ask, String> {
     }
     if m.contains_key("head") {
         return Ok(Ask::Head(key("head")?));
+    }
+    if m.contains_key("hash") {
+        return Ok(Ask::Hash(key("hash")?));
     }
     if m.contains_key("delete") {
         return Ok(Ask::Delete(key("delete")?));
