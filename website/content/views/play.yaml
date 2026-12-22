@@ -41,11 +41,12 @@ extends layout:
       - p.tests:
         - b: 'Tests:'
         - ' {{game.tests}}'
-    - if game.code:
+    - if game.code_html:
       - section.md.shader-code:
         - h2: The shader
         - pre:
-          - code: '{{game.code}}'
+          - code:
+            - raw: '{{{game.code_html}}}'
         - if game.source:
           - p.edit:
             - a(href="{{game.source}}/main.ys"): The whole game on GitHub
