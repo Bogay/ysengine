@@ -256,6 +256,27 @@ impl Game {
         any
     }
 
+    /// When the game asks for `engine://performance.json` and its config lets
+    /// it, make the record from the times the shell keeps (`gpu_ms`:
+    /// `Meter::gpu_ms`). Call it before `answer_fs`.
+    pub fn performance_record(&mut self, frames: &gay_ys_host::frames::FrameHistory, gpu_ms: Option<Option<f64>>) {
+        let asked = |r: &Value| r.get("path").and_then(Value::as_str) == Some(crate::fs_check::PERFORMANCE);
+        if !self.config.performance_record || !self.fs_requests.iter().any(asked) {
+            return;
+        }
+        let about = gay_ys_host::record::About {
+            engine: crate::version::VERSION,
+            title: &self.config.title,
+            version: self.config.version.as_deref(),
+            platform: self.platform.name(),
+            tick_rate: self.config.tick_rate,
+            gpu_ms,
+            state_bytes: self.state_bytes(),
+            heap_bytes: gay_ys_host::gay_ys::mem::live(),
+        };
+        self.files.performance = Some(gay_ys_host::record::record(&about, frames).to_string());
+    }
+
     /// Answer the waiting `fs` requests as input.fs. An input that already
     /// has fs (a replay) keeps its recorded answers: replays never touch
     /// the files again.
@@ -307,6 +328,7 @@ impl Game {
                     self.assets_written.extend(crate::files::written_paths(r));
                 }
             }
+            self.files.performance = None;
             fs.extend(failed);
             // A change wins over the watch's own "ok" in the same input.
             fs.extend(events);

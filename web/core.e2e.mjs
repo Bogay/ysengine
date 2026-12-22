@@ -18,6 +18,7 @@
 //     in the page's storage; a header naming a missing secret fails the request;
 //   - F1 shows the overlay on both pages (web/perf.js), which the game doesn't see,
 //     and PageDown scrolls its state;
+//   - engine://performance.json has the page's times, when the config asks for it;
 //   - what the core says (a refused request) shows in the page's log;
 //   - fs requests get the answers they get on play.html: a write to user://,
 //     reading it back, a list, a missing file and a path that leaves the folder.
@@ -345,6 +346,41 @@ defn view(state):
     const o = await overlaid(`play.html?${query}renderer=${RENDERER}&offscreen#pong`);
     check(`F1 on ${what}: the overlay shows, scrolls and goes, with a memory line`, !o.error && o.drawn && o.scrolled && o.gone && o.memory === 1, JSON.stringify(o));
     check(`F1 on ${what}: the game sees neither F1 nor the keys that scroll it`, JSON.stringify(o.seen) === '["pagedown"]', JSON.stringify(o.seen));
+  }
+
+  // engine://performance.json: the page's times, for a game whose config asks.
+  const RECORDED = (key) => `!ys-0
+defn config():
+  =>: hash-map("title" "recorded" "version" "1.2.0" "width" 64 "height" 64 "tick-rate" 60 ${key})
+defn init(env):
+  =>: hash-map("n" 0)
+defn update(s in):
+  n =: inc(s.n)
+  =>: if((n == 5) fx(assoc(s "n" n) fs-read("r" "engine://performance.json")) assoc(s "n" n "got" (fs-answer(in "r") || s.got)))
+defn view(s):
+  =>: vector()
+`;
+  const recorded = async (page, key) => {
+    const { p } = await open(page);
+    const got = await p.evaluate(async (text) => {
+      const g = window.game;
+      g.running = false;
+      await new Promise((r) => setTimeout(r, 100));
+      g.stats.frames?.clear();
+      await g.load(text, { keepState: false });
+      for (let i = 0; i < 8 && !g.error; i++) await g.exclusive(() => g.update(1 / 60));
+      return g.error ? { error: g.error } : (await g.getState()).got;
+    }, RECORDED(key));
+    await p.close();
+    return got;
+  };
+  for (const [what, query] of [['engine.js', ''], ['the core', 'core=1&']]) {
+    const page = `play.html?${query}renderer=${RENDERER}&offscreen#pong`;
+    const r = (await recorded(page, '"performance-record" true'))?.data;
+    check(`${what}: a game reads its performance record`, r?.platform === 'web' && r.game?.title === 'recorded' && r.game?.version === '1.2.0'
+      && r['tick-rate'] === 60 && r.frames?.count === 5 && r.gpu?.timed === (RENDERER === 'webgpu') && r.memory?.['state-bytes'] > 0 && r.memory?.['heap-bytes'] > 1e6, JSON.stringify(r)?.slice(0, 500));
+    const no = await recorded(page, '');
+    check(`${what}: no record without performance-record in config`, no?.error?.includes('performance-record: true'), JSON.stringify(no));
   }
 
   // What the page reads and the core decides: env.platform, the rate a

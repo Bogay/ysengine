@@ -666,6 +666,50 @@ from making every frame a spike).
 - **The browser**: `window.game.stats.frames.report()` gives the same section, and
   `profileRequest({take: true})` answers `frames` beside `rows`.
 
+## A record from a player
+
+A game that runs badly runs badly on someone else's machine. With `performance-record: true` in
+`config()`, a game can read `engine://performance.json`: how it has run where it is running now, in a
+bundle and in the browser as well as in `gay run`. A menu entry reads it and hands it to the player to
+save, as [`examples/games/sparks`](../examples/games/sparks/main.ys) does with P:
+
+```yaml
+!ys-0
+defn config()::
+  title: Embers
+  performance-record: true
+
+defn init(env)::
+  ran: 0
+
+defn update(s in):
+  effects =: cond(
+    in.pressed.p [fs-read("record" "engine://performance.json")]
+    fs-ok?(in "record") [fs-save-as("saved" "embers-performance.json" fs-data(in "record"))]
+    :else [])
+  apply fx: s effects
+
+defn view(s)::
+- {text: 'p: save a performance record', x: 20, y: 20}
+```
+
+The record holds times and sizes only. It has nothing of the game's state, its saves or the player, and
+the engine sends it nowhere: what happens to it is up to the game and the player.
+
+| Key | Meaning |
+| --- | --- |
+| `performance-record` | the record's format, `1` |
+| `engine` | the engine's version |
+| `game` | the game's `title` and `version` from its config (`null` when it gives none) |
+| `platform` | `desktop` or `web`, as `env.platform` |
+| `tick-rate` | updates a second (0: turn-based) |
+| `gpu` | `timed` and `ms-per-frame`, a moving average; `null` before a frame was drawn |
+| `memory` | `state-bytes` and `heap-bytes` now |
+| `frames` | the last 600 ticks and the spikes among them ([`frames`](#frames)) |
+
+`shot`, `test` and a game without the key get an `error` answer instead. `replay` brings the answer
+that was recorded.
+
 ## For agents
 
 Everything above that people read as text or pixels is also JSON, with units in the key

@@ -3,6 +3,7 @@
 // tools"): F1 shows and hides it, PageUp and PageDown scroll the state.
 // crates/gay-ys-host/src/overlay.rs keeps the numbers and makes the draw
 // commands for both; this file has the keys and hands it what the page knows.
+// It also makes engine://performance.json, the record a game can hand its player.
 // There is no F2 here: the browser keeps no states to step back to.
 
 /** Lines PageUp and PageDown scroll, as in crates/gay/src/tools/devtools.rs. */
@@ -55,6 +56,17 @@ export class PerfOverlay {
     const mem = game.memoryWatch();
     mem.set(on || !!game.profiling);
     return mem.overlay();
+  }
+
+  /** The text of engine://performance.json (crates/gay-ys-host/src/record.rs),
+   *  or undefined when the game's config doesn't ask for it. */
+  async record() {
+    const { game } = this;
+    const frames = game.config['performance-record'] === true && game.frameHistory();
+    if (!frames) return undefined;
+    const [state, heap] = game.core ? game.core.memoryNow() : await game.memorySample().then((s) => [s.stateBytes, s.heapBytes]);
+    return frames.record(game.config.title ?? 'GAY Engine', game.config.version ?? undefined, game.config['tick-rate'] || 0,
+      game.renderer?.gpuTiming, state, heap);
   }
 
   /** Before a frame is drawn: the renderer draws the overlay over it. */

@@ -94,11 +94,12 @@ pub fn fs_opened(as_: Option<String>, name: &str, bytes: Vec<u8>) -> String {
     }
 }
 
-/// A read of an engine file (`engine://notices.yaml` or `packages.yaml`): `{"text"}`, `{"data"}`
-/// or `{"error"}`, from the module's own copy.
+/// A read of an engine file (`engine://notices.yaml`): `{"text"}`, `{"data"}` or
+/// `{"error"}`, from the module's own copy; `performance` is the text of
+/// `engine://performance.json` (web/perf.js), when the page made one.
 #[wasm_bindgen(js_name = fsEngine)]
-pub fn fs_engine(as_: Option<String>, shown: &str) -> String {
-    match fs_check::engine_answer(as_.as_deref(), shown) {
+pub fn fs_engine(as_: Option<String>, shown: &str, performance: Option<String>) -> String {
+    match fs_check::engine_answer(as_.as_deref(), shown, performance.as_deref()) {
         Ok(v) => v.to_string(),
         Err(e) => json!({ "error": e }).to_string(),
     }

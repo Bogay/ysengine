@@ -113,8 +113,12 @@ export class Folder {
       }
       return this.codeIntel(r, files);
     }
-    // engine://notices.yaml and packages.yaml: the module's own copy, no folder (crates/gay-core/src/fs_check.rs).
-    if (req.op === 'engine') return JSON.parse(m.fsEngine(req.as ?? undefined, req.shown));
+    // engine:// files: the module's own copy, no folder (crates/gay-core/src/fs_check.rs);
+    // performance.json is the game's times (web/perf.js), which the engine sets.
+    if (req.op === 'engine') {
+      const record = req.shown === 'engine://performance.json' ? await this.performance?.() : undefined;
+      return JSON.parse(m.fsEngine(req.as ?? undefined, req.shown, record));
+    }
     const f = req.user ? this.user : this;
     const parts = req.parts;
     const io = async (what, call) => {

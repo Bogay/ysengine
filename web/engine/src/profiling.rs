@@ -8,6 +8,7 @@
 
 use gay_ys_host::gay_ys::mem;
 use gay_ys_host::overlay::{Meter, Shown};
+use gay_ys_host::record::{record, About};
 use gay_ys_host::{memory, profile};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
@@ -56,6 +57,24 @@ impl FrameHistory {
     /// The report's `frames` section, as JSON text.
     pub fn report(&self) -> String {
         self.0.frames.report().to_string()
+    }
+
+    /// The performance record as JSON text (gay_ys_host::record), for
+    /// `engine://performance.json`; `timing`: whether the GPU can time frames
+    /// (undefined: the game has no renderer of its own).
+    #[allow(clippy::too_many_arguments)]
+    pub fn record(&self, title: &str, version: Option<String>, tick_rate: u32, timing: Option<bool>, state_bytes: f64, heap_bytes: f64) -> String {
+        let about = About {
+            engine: &crate::rules::engine_version(),
+            title,
+            version: version.as_deref(),
+            platform: "web",
+            tick_rate,
+            gpu_ms: timing.and_then(|on| if on { self.0.gpu_ms() } else { Some(None) }),
+            state_bytes: state_bytes.max(0.0) as usize,
+            heap_bytes: heap_bytes.max(0.0) as usize,
+        };
+        record(&about, &self.0.frames).to_string()
     }
 
     /// Whether the overlay's state is older than `tick`'s and it is time to

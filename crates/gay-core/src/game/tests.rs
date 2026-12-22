@@ -1286,6 +1286,32 @@ fn fs_requests_are_answered_in_the_next_input() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// `engine://performance.json` answers a game whose config asks for it, for
+/// the one answer it was made for.
+#[test]
+fn a_performance_record_answers_a_game_that_opts_in() {
+    let src = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/hello");
+    let mut game = Game::open(&src, 1, Saves::default()).unwrap();
+    let mut frames = gay_ys_host::frames::FrameHistory::default();
+    frames.tick(1, 2.0, 1.0);
+    let ask = |game: &mut Game, times: bool| {
+        game.fs_requests = vec![json!({"fs": "read", "id": "r", "path": "engine://performance.json", "as": "json"})];
+        if times {
+            game.performance_record(&frames, None);
+        }
+        let mut i = json!({});
+        game.answer_fs(&mut i);
+        i["fs"]["r"].take()
+    };
+    let off = ask(&mut game, true);
+    assert!(off["error"].as_str().is_some_and(|e| e.contains("performance-record: true")), "{off}");
+    game.config.performance_record = true;
+    let on = ask(&mut game, true);
+    assert_eq!((&on["data"]["platform"], &on["data"]["frames"]["count"]), (&json!("desktop"), &json!(1)), "{on}");
+    assert_eq!(on["data"]["gpu"], Value::Null);
+    assert!(ask(&mut game, false)["error"].is_string(), "the last record is not kept");
+}
+
 /// Floats come back from YS with every bit. serde_json's default float
 /// reader is off by one bit for about one float in ten, which made the
 /// desktop and the browser (whose JSON.parse is exact) disagree; the

@@ -74,6 +74,10 @@ this engine has (what the editor's Assets tool offers): `{"packages" [...]}`,
 each one's `plugin.yaml` with its `name`, its `files` (`{"name" "size"}`, the
 images, atlases, meshes, fonts and sounds under its `assets/`, by `/` path)
 and its `atlases` (each `.atlas.json`'s data by path without the ending).
+
+`engine://performance.json` is how the game has run on this machine, for a game with
+`performance-record: true` in `config()`
+([A record from a player](../performance.md#a-record-from-a-player)).
 `engine://` files take no other operation, and no others exist.
 
 `rename` and `copy` keep a file in its folder: both paths are under `user://`, or neither.
