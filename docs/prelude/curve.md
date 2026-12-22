@@ -21,18 +21,13 @@ joins the end back to the start. The last point is always included.
 
 ## Measuring and following
 
-- `curve-bake(points)`: `{"points" pts "dists" [0 ...] "length" L}`, where `dists` holds
-  the distance along the curve to each point. Takes any list of points.
-- `curve-length(curve)`: the length of a baked curve, or of a list of points.
-- `curve-at(curve d [opts])`: the point at distance `d` along a baked curve, and the
-  direction it heads there: `{"pos" [x y] "angle" radians}`. `d` is clamped to the
-  curve; `{"loop" true}` wraps it instead, for closed curves. `nil` for an empty curve.
-- `curve-nearest(curve [x y])`: the point on a baked curve closest to a spot:
-  `{"pos" [x y] "d" distance-along "gap" distance-from-the-spot "angle" radians}`.
-  `curve-at(curve d)` with its `d` is the same point, so a mover can step onto the
-  curve where it is nearest. `nil` for an empty curve.
-- `path-follow(pos path speed dt)` (in [tilemap](tilemap.md#following-a-path)) also takes
-  a baked curve, and walks its points.
+| Function | What it does |
+| --- | --- |
+| `curve-bake(points)` | `{"points" pts "dists" [0 ...] "length" L}`, where `dists` holds the distance along the curve to each point. Takes any list of points. |
+| `curve-length(curve)` | The length of a baked curve, or of a list of points. |
+| `curve-at(curve d [opts])` | The point at distance `d` along a baked curve, and the direction it heads there: `{"pos" [x y] "angle" radians}`. `d` is clamped to the curve; `{"loop" true}` wraps it instead, for closed curves. `nil` for an empty curve. |
+| `curve-nearest(curve [x y])` | The point on a baked curve closest to a spot: `{"pos" [x y] "d" distance-along "gap" distance-from-the-spot "angle" radians}`, or `nil` for an empty curve. `curve-at(curve d)` with its `d` is the same point, so a mover can step onto the curve where it is nearest. |
+| `path-follow(pos path speed dt)` | Also takes a baked curve, and walks its points (in [tilemap](tilemap.md#following-a-path)). |
 
 Keep the baked curve in the state (or make it in `init`) and only a distance per mover:
 
