@@ -174,7 +174,7 @@ pages =:
 # group names land in "More", so a new doc shows up without a change here.
 GROUPS =::
 - title: Start here
-  pages: [getting-started, troubleshooting, overview, known-limits]
+  pages: [getting-started, when-to-use, troubleshooting, overview, known-limits]
 - title: Making games
   pages: [game-api, drawing, 3d, physics, prelude, editor, animation, vfx, accessibility,
           testing, performance, yamlscript, games]

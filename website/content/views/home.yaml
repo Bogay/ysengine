@@ -133,6 +133,10 @@ extends layout:
               Games run on ysc, a YAMLScript compiler and runtime written in
               Rust, built into the engine on the desktop and compiled to wasm
               for the browser.
+      - p.fit:
+        - 'Not sure it suits your game? '
+        - a(href=/docs/when-to-use): When to use GAY Engine
+        - ' says when Godot, Unity, Bevy or LÖVE is the better choice.'
 
     - section:
       - h2: Examples
