@@ -1002,6 +1002,26 @@ fn mesh_questions_about_a_hosted_games_mesh() {
     assert!(a["lost"]["error"].as_str().unwrap().contains("other:crate"), "{}", a["lost"]);
 }
 
+/// A `preload` pick without a GPU: meshes are read (a missing one fails),
+/// images count as loaded, a wrong ask says why, and a hosted game's own
+/// ask reads its files and answers by its own names.
+#[test]
+fn preload_without_a_gpu() {
+    let cubes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/games/cubes");
+    let mut files = MeshFiles::of_dir_with_mounts(&cubes, vec![("g".to_string(), cubes.clone())]);
+    let view: Vec<Value> = Vec::new();
+    let ask = json!({"pick": "preload", "meshes": ["crate", "cube", "nope"], "images": ["x"], "tag": "t"});
+    let picks = [ask.clone(), json!({"pick": "preload", "meshes": "crate", "tag": "bad"}), json!({"pick": "preload", "filter": "soft", "tag": "filter"})];
+    let a = pick_view_with(&mut files, &view, 1.0, (100, 100), &picks, &Hosted::new());
+    assert_eq!((&a["t"]["ready"], &a["t"]["done"], &a["t"]["total"]), (&json!(true), &json!(4), &json!(4)), "{a}");
+    assert_eq!(a["t"]["failed"].as_object().unwrap().keys().collect::<Vec<_>>(), ["nope"], "{a}");
+    assert_eq!(a["bad"], json!({"error": "pick preload: meshes wants a list of names"}));
+    assert_eq!(a["filter"], json!({"error": "pick preload: filter is linear or nearest"}));
+    let hosted = hosted_one(json!([]));
+    let own = pick_hosted(&mut files, &hosted["g"], "g", 1.0, &[ask, json!({"pick": [1, 1], "tag": "p"})]);
+    assert_eq!((&own["t"]["ready"], own["t"]["failed"].get("nope").is_some(), &own["p"]), (&json!(true), true, &json!([])), "{own}");
+}
+
 /// camera3d's `sky` and light3d's `ambient: sky` parse; fog takes the sky
 /// when it names no colour.
 #[test]

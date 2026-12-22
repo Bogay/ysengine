@@ -25,3 +25,9 @@ defn picked(in tag="pick"):
 # The topmost id under that point, or nil.
 defn picked-top(in tag="pick"):
   first: picked(in tag)
+
+# Load meshes (and images) before the view draws them, so their first frame
+# doesn't stall: ask every update until the answer, picked(in tag), says
+# "ready" (docs/3d.md, "Loading ahead and freeing").
+defn pick-preload(meshes images=[] tag="preload"):
+  =>: hash-map("pick" "preload" "meshes" meshes "images" images "tag" tag)

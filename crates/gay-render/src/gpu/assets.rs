@@ -107,6 +107,7 @@ impl Gpu {
     /// (`mesh-make`) stay: no file can bring them back, and the game's state
     /// outlives a reload, so it would not make them again.
     pub fn reload_assets(&mut self) {
+        self.forget_loading();
         let made: Vec<(String, GpuMesh)> = self
             .made_meshes
             .iter()
@@ -137,6 +138,15 @@ impl Gpu {
             self.meshes.push(gm);
             self.mesh_names.insert(name.clone(), Ok((self.meshes.len() - 1) as u32));
             self.made_meshes.insert(name);
+        }
+    }
+
+    /// Drop what a thread is still reading (preload.rs): it may be the old
+    /// files. The next ask reads them again.
+    fn forget_loading(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.loader = Default::default();
         }
     }
 
@@ -187,6 +197,69 @@ impl Gpu {
         GpuMesh { buffers, count: m.indices.len() as u32, bounds: m.bounds(), see_through, parts: m.parts.clone().into() }
     }
 
+    /// Keep the mesh file loaded for draws of `name` (scoped or not), or why
+    /// it could not be: its triangles, rig and own image.
+    pub(super) fn put_mesh(&mut self, name: &str, loaded: Result<preload::LoadedMesh, String>) -> Result<u32, String> {
+        let r = loaded.map(|m| {
+            let gm = self.upload_mesh(&m.mesh);
+            self.meshes.push(gm);
+            let mut id = (self.meshes.len() - 1) as u32;
+            if let Some(old) = self.stale_meshes.remove(name) {
+                self.meshes.swap(old as usize, id as usize);
+                self.meshes.pop();
+                id = old;
+            }
+            match m.rig {
+                Some(rig) => self.rigs.insert(id, Arc::new(rig)),
+                None => self.rigs.remove(&id),
+            };
+            match m.image {
+                Some((img, levels, repeat)) => {
+                    let image = format!("{name}#texture");
+                    self.add_image(&image, img);
+                    if let Some(levels) = levels
+                        && let Some((tex, ..)) = self.sprite(&image)
+                    {
+                        self.set_smooth(tex, &levels);
+                    }
+                    self.mesh_textures.insert(id, (image, repeat));
+                }
+                None => {
+                    self.mesh_textures.remove(&id);
+                }
+            }
+            self.forget_poses(id);
+            id
+        });
+        if let Err(e) = &r {
+            eprintln!("mesh {e}");
+        }
+        self.mesh_names.insert(name.to_string(), r.clone());
+        r
+    }
+
+    /// Keep the image file loaded for draws of `name`, or that it has none.
+    pub(super) fn put_sprite(&mut self, name: &str, img: Result<image::RgbaImage, String>) -> Option<u32> {
+        let id = match img {
+            Ok(img) => {
+                let mut id = self.add_texture(img.width(), img.height(), &img);
+                if let Some(old) = self.stale_sprites.remove(name) {
+                    self.textures.swap(old as usize, id as usize);
+                    self.textures.pop();
+                    id = old;
+                }
+                self.textures[id as usize].name = Some(name.to_string());
+                Some(id)
+            }
+            Err(e) => {
+                eprintln!("sprite {e}");
+                None
+            }
+        };
+        self.by_name.insert(name.to_string(), id);
+        id
+    }
+
     /// Put `m` under `name`: in the slot the name already has (its draws
     /// keep their id), else in a freed one or a new one.
     pub fn make_mesh(&mut self, name: &str, m: crate::mesh::MeshData) {
@@ -212,14 +285,18 @@ impl Gpu {
         self.made_meshes.insert(name.to_string());
     }
 
-    /// Forget the mesh `name` (any mesh): its buffers go, and a draw of the
-    /// name looks for an asset again.
+    /// Forget the mesh `name` (any mesh): its buffers and its file's own
+    /// image go, and a draw of the name looks for an asset again.
     pub fn free_mesh(&mut self, name: &str) {
         self.made_meshes.remove(name);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.loader.cancel_mesh(name);
         if let Some(Ok(id)) = self.mesh_names.remove(name) {
             self.meshes[id as usize] = GpuMesh::empty();
             self.rigs.remove(&id);
-            self.mesh_textures.remove(&id);
+            if let Some((image, _)) = self.mesh_textures.remove(&id) {
+                self.drop_image(&image);
+            }
             self.forget_poses(id);
             self.stale_meshes.insert(name.to_string(), id);
         }
@@ -243,6 +320,7 @@ impl Gpu {
     /// folder) drops every mesh and whatever was loaded from inside it as a
     /// folder. Everything else stays loaded.
     pub fn invalidate_assets(&mut self, paths: &[String]) {
+        self.forget_loading();
         for p in paths {
             let Some(file) = p.strip_prefix("assets/") else { continue };
             let lower = file.to_ascii_lowercase();

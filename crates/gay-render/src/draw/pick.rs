@@ -269,10 +269,14 @@ pub fn pick_view_with<'v, N: Node<'v>>(
     picks: &[Value],
     hosted: &Hosted,
 ) -> Value {
-    let (asks, picks): (Vec<&Value>, Vec<&Value>) = picks.iter().partition(|e| is_particle_ask(e) || is_mesh_ask(e));
+    let (asks, picks): (Vec<&Value>, Vec<&Value>) = picks.iter().partition(|e| is_particle_ask(e) || is_mesh_ask(e) || is_preload_ask(e));
     let mut asked = serde_json::Map::new();
     for e in asks {
-        let answer = if is_mesh_ask(e) { mesh_answer(textures, e, hosted) } else { particle_answer(textures, e, hosted) };
+        let answer = match e {
+            e if is_mesh_ask(e) => mesh_answer(textures, e, hosted),
+            e if is_preload_ask(e) => preload_answer(textures, e, ""),
+            e => particle_answer(textures, e, hosted),
+        };
         asked.insert(pick_tag(e), answer);
     }
     let (through, plain): (Vec<&Value>, Vec<&Value>) =
@@ -349,7 +353,12 @@ pub fn pick_hosted_in(textures: &mut dyn Textures, game: &HostedView, id: &str, 
         view3d.apply(scene);
     }
     let shapes = b.take_ids(game.size);
-    answer_picks(&shapes, picks)
+    let (loads, points): (Vec<Value>, Vec<Value>) = picks.iter().cloned().partition(is_preload_ask);
+    let mut out = answer_picks(&shapes, &points);
+    for e in &loads {
+        out[pick_tag(e)] = preload_answer(textures, e, &scope_prefix(id));
+    }
+    out
 }
 
 /// A `{"pick" "particles" "tag" t "particles" name ...}` effect: not a
@@ -362,6 +371,68 @@ pub fn is_particle_ask(e: &Value) -> bool {
 /// mesh, its animation clips and bounds (`Textures::mesh_info`).
 pub fn is_mesh_ask(e: &Value) -> bool {
     e.get("pick").and_then(Value::as_str) == Some("mesh")
+}
+
+/// A `{"pick" "preload" "meshes" [...] "images" [...] "tag" t}` effect: load
+/// these before the view draws them (`Textures::preload`).
+pub fn is_preload_ask(e: &Value) -> bool {
+    e.get("pick").and_then(Value::as_str) == Some("preload")
+}
+
+/// What a `preload` pick wants loaded, by the names draws use.
+#[derive(Debug, Default)]
+pub struct PreloadAsk {
+    pub meshes: Vec<String>,
+    pub images: Vec<String>,
+    /// Whether the images are drawn smoothly (`filter`); None: as the
+    /// game's config says.
+    pub linear: Option<bool>,
+}
+
+/// How far a `preload` is: `done` of `total` are loaded or have failed.
+#[derive(Debug, Default)]
+pub struct PreloadState {
+    pub done: usize,
+    pub total: usize,
+    /// The names that can't be loaded, and why.
+    pub failed: Vec<(String, String)>,
+}
+
+/// Why an image could not be preloaded (the details are on the console).
+pub fn no_image(name: &str) -> String {
+    format!("no image assets/{}.png, or it can't be read", unscope(name).map_or(name, |(_, bare)| bare))
+}
+
+fn preload_ask(e: &Value, scope: &str) -> Result<PreloadAsk, String> {
+    let names = |key: &str| -> Result<Vec<String>, String> {
+        let wrong = || format!("pick preload: {key} wants a list of names");
+        match e.get(key) {
+            None | Some(Value::Null) => Ok(Vec::new()),
+            Some(Value::Array(a)) => a.iter().map(|n| n.as_str().map(|n| format!("{scope}{n}")).ok_or_else(wrong)).collect(),
+            Some(_) => Err(wrong()),
+        }
+    };
+    let linear = match e.get("filter").map(|f| f.as_str()) {
+        None => None,
+        Some(Some("linear")) => Some(true),
+        Some(Some("nearest")) => Some(false),
+        Some(_) => return Err("pick preload: filter is linear or nearest".into()),
+    };
+    Ok(PreloadAsk { meshes: names("meshes")?, images: names("images")?, linear })
+}
+
+/// The answer to a `preload` pick, for the game whose names have the prefix
+/// `scope`: `{"ready" "done" "total" "failed"}`, or `{"error" why}`.
+fn preload_answer(textures: &mut dyn Textures, e: &Value, scope: &str) -> Value {
+    match preload_ask(e, scope) {
+        Ok(ask) => {
+            let s = textures.preload(&ask);
+            let failed: serde_json::Map<String, Value> =
+                s.failed.into_iter().map(|(n, why)| (n[scope.len()..].to_string(), Value::String(why))).collect();
+            serde_json::json!({"ready": s.done == s.total, "done": s.done, "total": s.total, "failed": failed})
+        }
+        Err(why) => serde_json::json!({"error": why}),
+    }
 }
 
 /// The answer to a mesh question, or `{"error" why}` (also while the file

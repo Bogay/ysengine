@@ -17,12 +17,22 @@ pub trait Assets {
     /// `Ok(None)` while it is still loading (nothing is cached then, so the
     /// renderer asks again on a later frame).
     fn read(&mut self, file: &str) -> Result<Option<Vec<u8>>, String>;
+
+    /// The same files for a thread that reads them ahead (preload.rs), or
+    /// None when only this reader can.
+    fn background(&self) -> Option<Box<dyn Assets + Send>> {
+        None
+    }
 }
 
 impl Assets for PathBuf {
     fn read(&mut self, file: &str) -> Result<Option<Vec<u8>>, String> {
         let path = self.join(file);
         std::fs::read(&path).map(Some).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    fn background(&self) -> Option<Box<dyn Assets + Send>> {
+        Some(Box::new(self.clone()))
     }
 }
 
@@ -33,6 +43,18 @@ impl Assets for PathBuf {
 struct Mounts {
     own: Box<dyn Assets>,
     hosted: HashMap<String, Box<dyn Assets>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Mounts {
+    /// A reader for a thread that has `name` (scoped or not), and the name
+    /// it has there.
+    fn background(&self, name: &str) -> Option<(Box<dyn Assets + Send>, String)> {
+        match draw::unscope(name).and_then(|(id, bare)| Some((self.hosted.get(id)?, bare))) {
+            Some((a, bare)) => Some((a.background()?, bare.to_string())),
+            None => Some((self.own.background()?, name.to_string())),
+        }
+    }
 }
 
 impl Assets for Mounts {
@@ -60,6 +82,7 @@ mod layer_reads;
 mod live;
 mod passes;
 mod pipeline;
+mod preload;
 mod setup;
 mod shaders;
 mod textures;
@@ -314,6 +337,11 @@ pub struct Gpu {
     /// drawn again is not skinned again, and their slots reused.
     posed: Vec<Posed>,
     stale_sprites: HashMap<String, u32>,
+    /// `preload` reads files on a thread (`load_in_background`), and the thread.
+    #[cfg(not(target_arch = "wasm32"))]
+    background: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    loader: preload::Loader,
     /// Physical pixels per logical pixel in the last frame drawn, so picking
     /// lays out TTF text at the size already cached.
     last_scale: f32,

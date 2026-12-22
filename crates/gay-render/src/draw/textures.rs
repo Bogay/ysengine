@@ -71,6 +71,15 @@ pub trait Textures {
     fn particle_info(&mut self, _cmd: &Value, _times: &[f64]) -> Result<Value, String> {
         Err("no particle systems here".into())
     }
+    /// Load meshes and images ahead (a `preload` pick, pick.rs) and say how
+    /// far it is. Without a GPU a mesh is read at once, and an image, which
+    /// nothing here draws, counts as loaded.
+    fn preload(&mut self, ask: &PreloadAsk) -> PreloadState {
+        let n = ask.meshes.len() + ask.images.len();
+        let failed = ask.meshes.iter().filter_map(|m| Some((m.clone(), self.mesh(m).err()?))).collect();
+        PreloadState { done: n, total: n, failed }
+    }
+
     /// Looks up (loading it the first time) a 3D mesh: a built-in shape or
     /// `assets/<name>.glb|.gltf|.obj`.
     fn mesh(&mut self, _name: &str) -> Result<u32, String> {

@@ -298,6 +298,10 @@ impl Gpu {
             timer: None,
             canvases: HashMap::new(),
             spare_slots: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            background: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            loader: Default::default(),
             net_images: HashMap::new(),
             image_version: 0,
             live: HashMap::new(),

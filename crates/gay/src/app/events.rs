@@ -32,6 +32,7 @@ impl App {
         let (mut gpu, adapter) =
             pollster::block_on(gay_render::gpu::Gpu::new(&self.instance, Some(&surface), None, packs::GameAssets::of(&self.game.dir)))
                 .context(NO_GPU)?;
+        gpu.load_in_background();
         let size = window.inner_size();
         let mut surface_config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))

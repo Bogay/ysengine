@@ -254,7 +254,6 @@ impl Textures for Gpu {
     }
 
     fn mesh(&mut self, name: &str) -> Result<u32, String> {
-        use crate::mesh;
         if let Some(r) = self.mesh_names.get(name) {
             return r.clone();
         }
@@ -265,43 +264,16 @@ impl Textures for Gpu {
             None => (String::new(), full),
         };
         let assets = &mut self.assets;
-        let loaded = match draw::mesh_geometry::load_named(name, &mut |f: &str| assets.read(&format!("{prefix}{f}"))) {
+        let loaded = match preload::load_mesh(full, name, false, &mut |f: &str| assets.read(&format!("{prefix}{f}"))) {
             // Not cached: the page is fetching it, so ask again next frame.
-            Err(e @ mesh::LoadError::Pending(_)) => return Err(draw::mesh_geometry::load_message(e)),
+            Err(e @ crate::mesh::LoadError::Pending(_)) => return Err(draw::mesh_geometry::load_message(e)),
             r => r.map_err(draw::mesh_geometry::load_message),
         };
-        let r = loaded.map(|(m, rig)| {
-            let gm = self.upload_mesh(&m);
-            self.meshes.push(gm);
-            let mut id = (self.meshes.len() - 1) as u32;
-            if let Some(old) = self.stale_meshes.remove(full) {
-                self.meshes.swap(old as usize, id as usize);
-                self.meshes.pop();
-                id = old;
-            }
-            match rig {
-                Some(rig) => self.rigs.insert(id, Arc::new(rig)),
-                None => self.rigs.remove(&id),
-            };
-            match m.texture.as_ref().and_then(|t| mesh_image(full, t)) {
-                Some(img) => {
-                    let name = format!("{full}#texture");
-                    self.add_image(&name, img);
-                    let repeat = m.texture.as_ref().is_some_and(|t| t.grid == 0);
-                    self.mesh_textures.insert(id, (name, repeat));
-                }
-                None => {
-                    self.mesh_textures.remove(&id);
-                }
-            }
-            self.forget_poses(id);
-            id
-        });
-        if let Err(e) = &r {
-            eprintln!("mesh {e}");
-        }
-        self.mesh_names.insert(full.to_string(), r.clone());
-        r
+        self.put_mesh(full, loaded)
+    }
+
+    fn preload(&mut self, ask: &draw::PreloadAsk) -> draw::PreloadState {
+        self.preload_assets(ask)
     }
 
     fn canvas_fresh(&mut self, name: &str, size: (u32, u32), key: u64, feedback: bool) -> bool {
@@ -399,30 +371,12 @@ impl Textures for Gpu {
             return Some((id, img.width() as f32, img.height() as f32));
         }
         let file = format!("{name}.png");
-        let id = match self.assets.read(&file) {
+        let img = match self.assets.read(&file) {
             Ok(None) => return None,
-            Ok(Some(bytes)) => match crate::load::load::<crate::load_media::Png>(&bytes) {
-                Ok(crate::load_media::Png(img)) => {
-                    let mut id = self.add_texture(img.width(), img.height(), &img);
-                    if let Some(old) = self.stale_sprites.remove(name) {
-                        self.textures.swap(old as usize, id as usize);
-                        self.textures.pop();
-                        id = old;
-                    }
-                    self.textures[id as usize].name = Some(name.to_string());
-                    Some(id)
-                }
-                Err(e) => {
-                    eprintln!("sprite assets/{file}: {e}");
-                    None
-                }
-            },
-            Err(e) => {
-                eprintln!("sprite {e}");
-                None
-            }
+            Ok(Some(bytes)) => preload::load_png(&file, &bytes),
+            Err(e) => Err(e),
         };
-        self.by_name.insert(name.to_string(), id);
+        let id = self.put_sprite(name, img);
         id.map(|i| (i, self.textures[i as usize].w, self.textures[i as usize].h))
     }
 }
