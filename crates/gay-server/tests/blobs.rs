@@ -245,6 +245,13 @@ fn an_apps_own_tag_type_and_encoding() {
     // A weak tag matches If-None-Match, never If-Range.
     let weak = [("etag", "W/\"v1\"")];
     assert_eq!(head("ab", &[("if-none-match", "\"v1\"")], &weak).status, 304);
+    // A comma in a tag, a list of tags, and what a 304 keeps.
+    let comma = [("etag", "\"a,b\""), ("vary", "accept-encoding"), ("content-encoding", "br")];
+    let h = head("ab", &[("if-none-match", "\"x\", W/\"a,b\"")], &comma);
+    assert_eq!((h.status, header(&h.headers, "vary"), header(&h.headers, "content-encoding")), (304, Some("accept-encoding"), None));
+    assert_eq!(head("ab", &[("if-none-match", "\"a\", \"b\"")], &comma).status, 200);
+    // An app's own type alone leaves the sandbox on.
+    assert_eq!(header(&head("ab", &[], &[("content-type", "text/html")]).headers, "content-security-policy"), Some("sandbox"));
     assert_eq!(head("ab", &[("range", "bytes=0-1"), ("if-range", "W/\"v1\"")], &weak).status, 200);
     // A bare tag gets its quotes; one that can't be a tag is left for the file's.
     assert_eq!(header(&head("ab", &[], &[("etag", "v1")]).headers, "etag"), Some("\"v1\""));

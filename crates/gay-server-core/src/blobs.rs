@@ -237,10 +237,11 @@ pub fn reply_head(meta: &Meta, req_headers: &[(String, String)], status: u16, ow
         headers.push(("etag".into(), etag.clone()));
     }
     headers.push(("accept-ranges".into(), "bytes".into()));
-    // If-None-Match compares weakly: W/ on either side doesn't count.
-    let opaque = |t: &str| t.strip_prefix("W/").unwrap_or(t).to_string();
-    let tag = etag.as_deref().map(opaque);
-    let matches = get("if-none-match").is_some_and(|v| v.split(',').map(str::trim).any(|t| t == "*" || Some(opaque(t)) == tag));
+    // If-None-Match compares weakly: W/ on either side doesn't count. What is
+    // in quotes is a tag, so one may hold a comma.
+    let quoted = |v: &str| v.split('"').skip(1).step_by(2).map(str::to_string).collect::<Vec<_>>();
+    let tag = etag.as_deref().and_then(|t| quoted(t).pop());
+    let matches = get("if-none-match").is_some_and(|v| v.trim() == "*" || tag.is_some_and(|t| quoted(v).contains(&t)));
     // A reply with no body has no coding to undo.
     let bodiless = |headers: &mut Vec<(String, String)>| headers.retain(|(k, _)| k != "content-encoding");
     if matches && status == 200 {

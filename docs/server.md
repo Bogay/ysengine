@@ -362,11 +362,13 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
   `content-security-policy: sandbox` (an uploaded HTML or SVG file runs no script on your
   site); set your own `content-security-policy` in `headers` to serve your own pages from blobs.
   A `content-type` or `etag` in `headers` wins over the stored one, and `If-None-Match` and
-  `If-Range` are answered by that tag. Give a tag of your own when the reply's other headers can
-  change while the file doesn't, as a browser keeps the old headers on a 304. A file with no sha256
-  kept (put in the bucket by something else) has no `ETag` unless you give one.
+  `If-Range` are answered by that tag. A 304 doesn't repeat `content-type` and `content-encoding`,
+  so give a new tag when one of those changes while the file doesn't. Give each encoding of a file
+  its own tag (`"v1"` and `"v1-br"`), or a resumed download can join two of them. A tag is visible
+  ASCII with no space or quote in it; the file's sha256 is sent in place of any other. A file with
+  no sha256 kept (put in the bucket by something else) has no `ETag` unless you give one.
 - **Compressed files:** a file stored compressed goes out as it is with its `content-encoding` in
-  `headers`. `accepts-encoding?(req "br")` says whether the client takes it (on Workers by what the
+  `headers`. `accepts-encoding?(req "br")` says whether the client names it (on Workers by what the
   client itself sent); add `vary`, so a cache keeps the two apart:
 
   ```yaml

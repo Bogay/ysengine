@@ -319,11 +319,15 @@ async function handle(request, env, ctx, info) {
 }
 
 /** The request's headers as the client sent them: Cloudflare rewrites
- * Accept-Encoding on its way to the Worker and keeps the client's in cf. */
+ * Accept-Encoding on its way to the Worker and keeps the client's in cf.
+ * With none there the header isn't known to be the client's, so it goes: an
+ * app then sends its files uncompressed, which every client can read. */
 function clientHeaders(request) {
-  const accept = request.cf?.clientAcceptEncoding;
   const headers = [...request.headers];
-  return typeof accept === 'string' ? [...headers.filter(([k]) => k !== 'accept-encoding'), ['accept-encoding', accept]] : headers;
+  if (!request.cf) return headers;
+  const accept = request.cf.clientAcceptEncoding;
+  const others = headers.filter(([k]) => k !== 'accept-encoding');
+  return typeof accept === 'string' ? [...others, ['accept-encoding', accept]] : others;
 }
 
 function clientIp(request, s) {
