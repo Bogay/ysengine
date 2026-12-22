@@ -92,6 +92,7 @@ them on the [website](https://gay-engine-website.bogay.workers.dev/examples/).
 | Guide | What it covers |
 |---|---|
 | [docs/getting-started.md](docs/getting-started.md) | A first game from an empty folder: drawing, input, state, sound, tests, sharing |
+| [docs/when-to-use.md](docs/when-to-use.md) | Which games fit the engine, and when Godot, Unity, Bevy or LÖVE is the better choice |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Build errors, no window or GPU, no sound, browser problems, game errors |
 | [docs/game-api.md](docs/game-api.md) | The game API: `config`, `init`, `update` (input and effects), `view` (draw commands), scene files, plugins |
 | [docs/drawing.md](docs/drawing.md), [docs/3d.md](docs/3d.md), [docs/physics.md](docs/physics.md) | Sprites, text, tilemaps, 2D lights, shaders; 3D; physics |
