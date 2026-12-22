@@ -45,7 +45,8 @@ defn update(s in):
   `host-send`, `host-pause`, `host-play`, `host-state` and `host-close` reach the game, and its
   `to-host` messages come in `"messages"`.
 - Saves, `user://` files and secrets are kept by who the game is: its signer and `id` when its
-  signature is verified, else its hash. The next window of the same game starts with them.
+  signature is verified, else its hash. The next window of the same game starts with them, on a
+  later visit too: [Where a game's saves live](#where-a-games-saves-live).
 - The page checks every message from the frame before it acts: what is allowed is read from
   `allow` again, an `open` address and a `notify` effect go through the engine's own checks, a
   `user://` path stays inside `user://`, and a save or file over the limits below is dropped
@@ -60,6 +61,24 @@ defn update(s in):
 
 The rest of this page is what `web/windows.js` and the frame say to each other, for a launcher
 page written by hand.
+
+## Where a game's saves live
+
+The page keeps each game's storage in its private storage (OPFS), in `gay-engine/games/<folder>/`,
+with the same rules as the desktop's sandbox ([Sandboxed runs](sharing.md#sandboxed-runs)):
+
+- A signed game is known by its signer and `id`, so a new version keeps the saves and a game of
+  the same name from someone else doesn't get them.
+- The first key a game was signed with is kept. A game signed with another key later fails to
+  open with `signed with another key now`, and so does a version older than one that already ran.
+- An unsigned game is known by its hash, so each version starts afresh.
+- Secrets are sealed with a key of their own, as a game's own secrets are
+  ([http](prelude/http.md#secrets-api-tokens)), and opened only for a game allowed `secrets`.
+
+`game.hosts.windows.keptGames()` lists what is kept, `[{folder, who, title, signer, ran, bytes,
+saves}]`, and `game.hosts.windows.forget(folder)` removes one game's storage with its pinned key.
+It answers `false` while that game runs in a window. Both are for the launcher's page; a game has
+no effect for them yet.
 
 ## Starting a game
 
@@ -146,7 +165,9 @@ launcher's storage.
 - Writes to the game's own folder stay in memory and end with the frame.
 - An update that never ends is stopped after `limit`, but a page has one thread: until then the
   launcher's page waits too.
-- What a game in a window keeps lasts as long as the launcher's page: a reload starts it afresh.
+- A browser without OPFS keeps a game's storage in memory, until the page closes, and says so in
+  the console.
+- A game's `user://` files are read into memory when its window opens.
 - A game in a window shows and cancels notifications; `ask` and `login` are the launcher's own.
 - A window covers the whole page, and the newest lies on top.
 - Chromium is the only browser the tests run in.
@@ -154,4 +175,5 @@ launcher's storage.
 ## Tests
 
 `node web/frame.e2e.mjs` plays the launcher in Chromium, and `node web/launch.e2e.mjs` launches
-packages from a hub game (`web-frame` and `web-launch` in `cargo xtask check --full`). The allow list's own tests are in `crates/gay-core/src/sandbox.rs`.
+packages from a hub game (`web-frame` and `web-launch` in `cargo xtask check --full`).
+`web/window-store.test.mjs` has the key and version rules. The allow list's own tests are in `crates/gay-core/src/sandbox.rs`.
