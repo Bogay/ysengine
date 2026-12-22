@@ -267,7 +267,8 @@ defn package-check:
 
 # Send a stored file: content-type, ETag (its sha256), Range (206) and
 # If-None-Match (304) are the server's. headers: more of them, like
-# cache-control (no-cache unless given). A missing key is a 404.
+# cache-control (no-cache unless given); an etag, content-type or
+# content-encoding of your own wins. A missing key is a 404.
 defn blob-reply:
   (key): blob-reply(key {})
   (key headers): hash-map("reply" hash-map("status" 200 "headers" headers "blob" key))
@@ -362,6 +363,15 @@ defn header(req name): get-in(req ["headers" clojure::string/lower-case(name)])
 defn bearer(req):
   m =: re-matches(/(?i)^bearer\s+(\S+)\s*$/ str(header(req "authorization")))
   when m: second(m)
+
+# Does the client take a body in this content coding ("br", "gzip")? By its
+# Accept-Encoding, where q=0 refuses one and * stands for those not named.
+defn accepts-encoding?(req coding):
+  offers =: clojure::string/split(clojure::string/lower-case(str(header(req "accept-encoding"))) /,/)
+  named =:
+    fn(name): first(filter(\(clojure::string/trim(first(clojure::string/split(_ /;/))) == name) offers))
+  offer =: named(clojure::string/lower-case(coding)) || named("*")
+  boolean: offer && not(re-find(/;\s*q\s*=\s*0(\.0*)?\s*$/ offer))
 
 # ---- htmx (https://htmx.org): its requests, and the reply headers it reads
 

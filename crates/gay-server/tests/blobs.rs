@@ -22,6 +22,8 @@ const MAIN: &str = r#"routes =::
 - [POST, /form, form]
 - [POST, /peek, peek, {upload: true}]
 - [GET, /bad, bad-key]
+- [GET, /own/*, own]
+- [GET, /takes, takes]
 
 defn key(req): get(req.params "*")
 defn put-file(req): ask(blob-put(key(req) req.upload.handle) json)
@@ -34,6 +36,8 @@ defn list-files(req): ask(blob-list(get(req.query "prefix" "") hash-map("limit" 
 defn note(req): ask(blob-put-text("notes/a.md" req.text) json)
 defn form(req): ask(blob-put(str("form/" get(first(req.files) "filename")) get(first(req.files) "handle")) json)
 defn peek(req): ask(upload-read(req.upload.handle 0 4) json)
+defn own(req): blob-reply(key(req) hash-map("etag" "\"v1\"" "content-type" "text/javascript" "content-encoding" "br"))
+defn takes(req): json(map(\(accepts-encoding?(req _)) ["br" "GZIP" "zstd"]))
 defn bad-key(req): ask(blob-put-text("a/../b" "x") json)
 "#;
 
@@ -218,6 +222,64 @@ fn cors_lets_a_page_on_another_origin_read_ranges() {
         assert_eq!(header(&head.headers, k), Some(v.as_str()), "{k}");
     }
     assert_eq!(header(&head.headers, "content-range"), Some("bytes 6-9/10"));
+}
+
+#[test]
+fn an_apps_own_tag_type_and_encoding() {
+    use gay_server_core::blobs::{reply_head, Head, Meta};
+    let meta = |sha256: &str| Meta { size: 10, content_type: "application/zip".into(), sha256: sha256.into() };
+    let pairs = |hs: &[(&str, &str)]| -> Vec<(String, String)> { hs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() };
+    let head = |sha: &str, req: &[(&str, &str)], own: &[(&str, &str)]| -> Head { reply_head(&meta(sha), &pairs(req), 200, &pairs(own)) };
+    let own = [("etag", "\"v1\""), ("content-type", "text/html"), ("content-encoding", "br")];
+    let h = head("ab", &[], &own);
+    assert_eq!(h.headers.iter().filter(|(k, _)| k == "etag" || k == "content-type").count(), 2);
+    assert_eq!((header(&h.headers, "etag"), header(&h.headers, "content-type")), (Some("\"v1\""), Some("text/html")));
+    // Both conditions go by the app's tag, not the file's.
+    let h = head("ab", &[("if-none-match", "W/\"v1\"")], &own);
+    assert_eq!((h.status, h.range, header(&h.headers, "content-encoding")), (304, None, None));
+    assert_eq!(head("ab", &[("if-none-match", "\"ab\"")], &own).status, 200);
+    assert_eq!(head("ab", &[("range", "bytes=0-1"), ("if-range", "\"v1\"")], &own).status, 206);
+    assert_eq!(head("ab", &[("range", "bytes=0-1"), ("if-range", "\"ab\"")], &own).status, 200);
+    let h = head("ab", &[("range", "bytes=99-")], &own);
+    assert_eq!((h.status, header(&h.headers, "content-encoding"), header(&h.headers, "content-type")), (416, None, None));
+    // A weak tag matches If-None-Match, never If-Range.
+    let weak = [("etag", "W/\"v1\"")];
+    assert_eq!(head("ab", &[("if-none-match", "\"v1\"")], &weak).status, 304);
+    // A comma in a tag, a list of tags, and what a 304 keeps.
+    let comma = [("etag", "\"a,b\""), ("vary", "accept-encoding"), ("content-encoding", "br")];
+    let h = head("ab", &[("if-none-match", "\"x\", W/\"a,b\"")], &comma);
+    assert_eq!((h.status, header(&h.headers, "vary"), header(&h.headers, "content-encoding")), (304, Some("accept-encoding"), None));
+    assert_eq!(head("ab", &[("if-none-match", "\"a\", \"b\"")], &comma).status, 200);
+    // An app's own type alone leaves the sandbox on.
+    assert_eq!(header(&head("ab", &[], &[("content-type", "text/html")]).headers, "content-security-policy"), Some("sandbox"));
+    assert_eq!(head("ab", &[("range", "bytes=0-1"), ("if-range", "W/\"v1\"")], &weak).status, 200);
+    // A bare tag gets its quotes; one that can't be a tag is left for the file's.
+    assert_eq!(header(&head("ab", &[], &[("etag", "v1")]).headers, "etag"), Some("\"v1\""));
+    for bad in ["", "\"\"", "a\"b", "a b", "W/"] {
+        let h = head("ab", &[], &[("etag", bad)]);
+        assert_eq!(header(&h.headers, "etag"), Some(if bad == "W/" { "\"W/\"" } else { "\"ab\"" }), "{bad:?}");
+    }
+    // A file with no hash kept has no tag, so an empty one can't match.
+    let h = head("", &[("if-none-match", "\"\"")], &[]);
+    assert_eq!((h.status, header(&h.headers, "etag")), (200, None));
+    assert_eq!(head("", &[("range", "bytes=0-1"), ("if-range", "\"\"")], &[]).status, 200);
+}
+
+#[test]
+fn a_compressed_file_and_the_encodings_a_client_takes() {
+    let dir = app("encodings");
+    let s = serve(&dir);
+    let h = Http::new(&s);
+    h.send("PUT", "/files/a.js.br", "application/octet-stream", b"packed");
+    let (st, hs, body) = h.get("/own/a.js.br", &[]);
+    assert_eq!((st, body.as_slice()), (200, b"packed".as_slice()));
+    assert_eq!((header(&hs, "content-encoding"), header(&hs, "content-type"), header(&hs, "etag")), (Some("br"), Some("text/javascript"), Some("\"v1\"")));
+    let takes = |v: &str| parse(&String::from_utf8(h.get("/takes", &[("accept-encoding", v)]).2).unwrap());
+    assert_eq!(takes("gzip, deflate, br"), json!([true, true, false]));
+    assert_eq!(takes("br;q=0, *"), json!([false, true, true]));
+    assert_eq!(takes("br; q=0.5,gzip;q=0.000"), json!([true, false, false]));
+    assert_eq!(takes("*;q=0"), json!([false, false, false]));
+    assert_eq!(parse(&String::from_utf8(h.get("/takes", &[]).2).unwrap()), json!([false, false, false]));
 }
 
 #[test]

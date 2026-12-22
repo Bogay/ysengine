@@ -39,6 +39,7 @@ routes =::
 - [GET,  /files/*, b-get]
 - [DELETE, /files/*, b-delete]
 - [GET,  /blob-head/*, b-head]
+- [GET,  /blob-own/*, b-own]
 - [GET,  /blob-text/*, b-text]
 - [GET,  /blob-read/*, b-read]
 - [GET,  /blob-list, b-list]
@@ -130,6 +131,9 @@ defn uploaded(req): json(hash-map('body' req.body 'upload' req.upload 'files' re
 defn b-key(req): get(req.params "*")
 defn b-put(req): ask(blob-put(b-key(req) req.upload.handle) json)
 defn b-get(req): blob-reply(b-key(req) hash-map("cache-control" "max-age=60"))
+defn b-own(req):
+  own =: hash-map("etag" "v1" "content-type" "text/javascript" "x-br" str(accepts-encoding?(req "br")))
+  blob-reply: b-key(req) if(req.query.enc assoc(own "content-encoding" req.query.enc) own)
 defn b-delete(req): ask(blob-delete(b-key(req)) json)
 defn b-head(req): ask(blob-head(b-key(req)) \(json(dissoc(_ "updated"))))
 defn b-text(req): ask(blob-text(b-key(req)) json)

@@ -282,7 +282,7 @@ async function handle(request, env, ctx, info) {
   const meta = {
     method: request.method,
     target: url.pathname + url.search,
-    headers: [...request.headers],
+    headers: clientHeaders(request),
     ip,
     id,
     now: Date.now(),
@@ -316,6 +316,18 @@ async function handle(request, env, ctx, info) {
   if (out.status >= 400 && out.status < 500) return jsonReply(out.status, { error: out.error });
   logError(info, id, out.error);
   return jsonReply(500, env.GAY_DEV === '1' ? { error: out.error, id } : { error: 'internal error', id });
+}
+
+/** The request's headers as the client sent them: Cloudflare rewrites
+ * Accept-Encoding on its way to the Worker and keeps the client's in cf.
+ * With none there the header isn't known to be the client's, so it goes: an
+ * app then sends its files uncompressed, which every client can read. */
+function clientHeaders(request) {
+  const headers = [...request.headers];
+  if (!request.cf) return headers;
+  const accept = request.cf.clientAcceptEncoding;
+  const others = headers.filter(([k]) => k !== 'accept-encoding');
+  return typeof accept === 'string' ? [...others, ['accept-encoding', accept]] : others;
 }
 
 function clientIp(request, s) {
@@ -443,7 +455,10 @@ async function blobReply(reply, request, env, own) {
   }
   const headers = own(h.headers);
   if (h.range) headers.push(['content-length', String(h.range[1] - h.range[0])]);
-  return new Response(body, { status: h.status, headers });
+  // With a content-encoding the stored bytes are compressed already: without
+  // "manual" the Workers runtime would compress them again.
+  const encodeBody = headers.some(([k]) => k === 'content-encoding') ? 'manual' : 'automatic';
+  return new Response(body, { status: h.status, headers, encodeBody });
 }
 
 const missing = (key) => ({ ok: false, missing: true, error: `no blob ${JSON.stringify(key)}` });
