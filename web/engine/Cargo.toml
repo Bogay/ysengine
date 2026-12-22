@@ -58,79 +58,53 @@ flate2 = "1"
 # The page's allocator: much faster than Rust's default wasm one (dlmalloc).
 talc = "5.2"
 
-# ysc runs every tick, so the module is built for speed (as web/ysc was);
-# the renderer's big dependencies, which run once a frame, for size (as
-# web/render was): 2.3 MB gzipped instead of 2.5 MB with all of it at 3.
+# Built for size, but for the code that runs every tick (ysc and the
+# game's host, the core, physics, drawing, wasm plugins, the allocator),
+# which is built for speed. All at 3 the module was 26.4 MiB, over the
+# 25 MiB a file Cloudflare serves (docs/cloudflare.md); this way it is
+# 20.7 MiB (7.5 MB gzipped instead of 8.5) and the parity games
+# (web/parity.test.mjs) update as fast. `cargo xtask wasm-sizes` checks both.
 [profile.release]
-opt-level = 3
+opt-level = "s"
 lto = true
 codegen-units = 1
 
-[profile.release.package.wgpu]
-opt-level = "s"
-[profile.release.package.wgpu-core]
-opt-level = "s"
-[profile.release.package.wgpu-hal]
-opt-level = "s"
-[profile.release.package.naga]
-opt-level = "s"
-# Shaping (kerning, ligatures; #909) costs most when a text is new; a line is shaped once and kept (shaping.rs shape_cached), so size matters more than speed.
-[profile.release.package.harfrust]
-opt-level = "s"
-[profile.release.package.read-fonts]
-opt-level = "s"
-[profile.release.package.image]
-opt-level = "s"
-[profile.release.package.png]
-opt-level = "s"
-# The tui plugin's ratatui runs at most a few times a frame (docs/tui.md).
-[profile.release.package.gay-tui]
-opt-level = "s"
-[profile.release.package.ratatui-core]
-opt-level = "s"
-[profile.release.package.ratatui-widgets]
-opt-level = "s"
-# The multiplayer messages' YAML (crates/gay-formats/src/wire.rs): a few small messages a tick.
-[profile.release.package.unsafe-libyaml]
-opt-level = "s"
-[profile.release.package.serde_yaml_ng]
-opt-level = "s"
-
-# Run when something loads (a wasm plugin's module, a JPEG, a zip, a font, a
-# shader's GLSL, Markdown), or at a reader's pace (a story, a dialogue):
-# size over speed. 85 KB less gzipped (cargo xtask wasm-sizes).
-[profile.release.package.wasmparser]
-opt-level = "s"
-[profile.release.package.zune-jpeg]
-opt-level = "s"
-[profile.release.package.zune-core]
-opt-level = "s"
-[profile.release.package.zip]
-opt-level = "s"
-[profile.release.package.zlib-rs]
-opt-level = "s"
-[profile.release.package.pp-rs]
-opt-level = "s"
-[profile.release.package.pulldown-cmark]
-opt-level = "s"
-[profile.release.package.serde_path_to_error]
-opt-level = "s"
-[profile.release.package.gay-schema]
-opt-level = "s"
-[profile.release.package.gay-blender]
-opt-level = "s"
-[profile.release.package.avg-vm]
-opt-level = "s"
-[profile.release.package.gay-avg]
-opt-level = "s"
-[profile.release.package.gay-yarn]
-opt-level = "s"
-[profile.release.package.ttf-parser]
-opt-level = "s"
-[profile.release.package.owned_ttf_parser]
-opt-level = "s"
-[profile.release.package.regex-syntax]
-opt-level = "s"
+[profile.release.package.gay-ys]
+opt-level = 3
+[profile.release.package.gay-ys-host]
+opt-level = 3
+[profile.release.package.gay-core]
+opt-level = 3
+[profile.release.package.gay-physics]
+opt-level = 3
+[profile.release.package.rapier2d]
+opt-level = 3
+[profile.release.package.rapier3d]
+opt-level = 3
+[profile.release.package.parry2d]
+opt-level = 3
+[profile.release.package.parry3d]
+opt-level = 3
+[profile.release.package.nalgebra]
+opt-level = 3
+[profile.release.package.simba]
+opt-level = 3
+[profile.release.package.glam]
+opt-level = 3
+[profile.release.package.gay-render]
+opt-level = 3
+[profile.release.package.gay-spatial]
+opt-level = 3
+[profile.release.package.gay-particles]
+opt-level = 3
+[profile.release.package.wasmi]
+opt-level = 3
+[profile.release.package.wasmi_core]
+opt-level = 3
+[profile.release.package.wasmi_ir]
+opt-level = 3
+[profile.release.package.talc]
+opt-level = 3
 
 # rav1d from upstream main, not crates.io: 1.1.0 (the latest release) aborts
 # the process on a corrupt AV1 frame. rav1d_submit_frame's on_error unwraps a

@@ -1,12 +1,17 @@
 //! `cargo xtask wasm-sizes`: the browser's wasm packages stay under the gzipped sizes
 //! scripts/wasm-sizes.txt allows (its head says when to raise one). A page downloads the
 //! engine's module before it shows anything, so a big jump should be a choice, not a surprise.
+//! Each file also stays under RAW_MOST, the most a static host takes for one file.
 
 use std::fs;
 use std::io::Read;
 use std::process::{Command, Stdio};
 
 const LIST: &str = "scripts/wasm-sizes.txt";
+
+/// The biggest file Cloudflare serves as a static asset (Workers and Pages: 25 MiB),
+/// where the website and `gay bundle --web` exports go (docs/cloudflare.md).
+const RAW_MOST: u64 = 25 * 1024 * 1024;
 
 pub fn run(args: &[String]) -> Result<bool, String> {
     if let Some(a) = args.first() {
@@ -25,6 +30,9 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         if size > limit {
             ok = false;
             println!("{line}: too big. Find what grew (a new dependency, a feature turned on), or raise the limit in {LIST} and say why in the pull request");
+        } else if raw > RAW_MOST {
+            ok = false;
+            println!("{line}: more than 25 MiB raw, which Cloudflare won't serve as one file. Build more of it for size (opt-level in its Cargo.toml)");
         } else {
             println!("{line}");
         }
