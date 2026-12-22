@@ -221,12 +221,26 @@ defn wp-items(g):
   apples =: if(get(g "apples") str("   apples " get(g "apples")) "")
   =>: str("carrying " if(seq(items) apply(str interpose(", " items)) "none") "   flowers " get(g "flowers" 0) apples)
 
+# What the hub asks about, if anything, from y down: the new version with
+# what it wants, and the keys.
+defn wp-ask-lines(s y):
+  a =: first(wu-asks(s))
+  more =: get(a "more" [])
+  wants =: if(seq(more) str(", it wants " apply(str interpose(", " more))) "")
+  =>: if(a
+        vector(wp-label(str("Orchard " get(a "version") " is out" wants) 24 y 1.5 "#f0d080")
+               wp-label("Y update  L later  P keep this one" 24 (y + 18) 1.5 "#f0d080"))
+        vector())
+
 defn wp-in-world(s):
-  vector:
-    host-viewport(wp-hosted(s s.world) [0 0 W H] {"input" true})
-    hash-map("rect" [0 0 W 22] "color" [0 0 0 0.55])
-    wp-label(wp-items(s.globals) 8 4 1.5 "#f0e6c0")
-    wp-label(if(seq(wu-asks(s)) "update? Y L P  Tab hub" "Tab hub  M map") (W - 250) 4 1.5 if(seq(wu-asks(s)) "#f0d080" "#a0a8c0"))
+  asks =: wp-ask-lines(s 28)
+  =>: concat(
+    vector(
+      host-viewport(wp-hosted(s s.world) [0 0 W H] {"input" true})
+      hash-map("rect" [0 0 W if(seq(asks) 66 22)] "color" [0 0 0 0.55])
+      wp-label(wp-items(s.globals) 8 4 1.5 "#f0e6c0")
+      wp-label("Tab hub  M map" (W - 120) 7 1 "#a0a8c0"))
+    asks)
 
 defn wp-row(g i w):
   seen =: some(fn([v] (v == w.id)) get(g "visited" []))
@@ -238,20 +252,13 @@ defn wp-orchard-row(s):
   from =: if(w str("  " get(w "version") ", " replace(get(w "did") "did:web:" "")) "  (downloaded)")
   =>: wp-label(str("3  Orchard" from) 40 184 2 "#e8e8f0")
 
-# What the hub asks about, if anything.
-defn wp-ask-line(s):
-  a =: first(wu-asks(s))
-  more =: get(a "more" [])
-  wants =: if(seq(more) str(", it wants " apply(str interpose(", " more))) "")
-  =>: when(a wp-label(str("Orchard " get(a "version") " is out" wants ".  Y update  L later  P keep this one") 24 232 1.5 "#f0d080"))
-
 defn wp-hub(s):
   g =: s.globals
   concat:
     vector(wp-label("Waypost" 24 24 3 "#f0e6c0") wp-label(wp-items(g) 24 72 1.5 "#c8d0e0"))
     map-indexed(fn([i w] wp-row(g i w)) WORLDS)
     vector(wp-orchard-row(s))
-    keep(identity vector(wp-ask-line(s)))
+    wp-ask-lines(s 232)
     vector(wp-label(s.note 24 (H - 64) 1.5 "#e0a080"))
     vector(wp-label("1 2 3 enter, Tab comes back, M opens the map" 24 (H - 40) 1.5 "#7d86a0"))
 
