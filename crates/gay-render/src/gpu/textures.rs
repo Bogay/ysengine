@@ -148,6 +148,10 @@ impl Textures for Gpu {
         self.mesh_textures.get(&mesh).cloned()
     }
 
+    fn mesh_rigged(&mut self, mesh: u32) -> bool {
+        self.rigs.contains_key(&mesh)
+    }
+
     fn posed_mesh(&mut self, mesh: u32, layers: &[draw::AnimLayer], looping: bool, morph: &[(&str, f32)], pose: &[draw::BonePose]) -> Result<u32, String> {
         let Some(rig) = self.rigs.get(&mesh).cloned() else {
             return Err(draw::no_rig(layers, morph, pose));

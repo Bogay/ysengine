@@ -53,6 +53,9 @@ impl Textures for Armed {
     fn mesh(&mut self, name: &str) -> Result<u32, String> {
         Ok(if name == "bot" { 7 } else { 0 })
     }
+    fn mesh_rigged(&mut self, mesh: u32) -> bool {
+        mesh == 7
+    }
     fn posed_mesh(&mut self, mesh: u32, _: &[AnimLayer], _: bool, _: &[(&str, f32)], _: &[BonePose]) -> Result<u32, String> {
         Ok(mesh + 100)
     }
@@ -1176,4 +1179,16 @@ fn viewport_camera_keeps_the_games_sky() {
     let (a, c) = (&b.clipped[0].camera, &b.clipped[1].camera);
     assert_eq!((a.pos, a.sky.is_some()), ([9.0, 9.0, 9.0], true));
     assert!(c.sky.is_none(), "its own sky: false wins");
+}
+
+#[test]
+fn lod_band_without_a_rig_draws_still() {
+    let mut t = Armed(Vec::new());
+    // The bot is posed; its far card has no clips, so it draws as it is.
+    let (d, r) = draws3d(&mut t, json!([{"mesh": "bot", "anim": "Walk", "time": 0.5, "pose": {"Head": {"turn": [0, 1, 0]}}, "lod": [[30, "card"]]}]));
+    r.unwrap();
+    assert_eq!(d.iter().map(|d| d.mesh).collect::<Vec<_>>(), [107, 0]);
+    // The command's own mesh is always posed: a mesh with nothing to pose is still an error.
+    let (_, r) = draws3d(&mut CubeAndImage, json!([{"mesh": "cube", "anim": "Walk", "lod": [[30, "card"]]}]));
+    assert!(r.is_err());
 }

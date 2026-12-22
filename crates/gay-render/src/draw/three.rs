@@ -157,7 +157,12 @@ impl<'a> Builder<'a> {
         let mut pose = mesh_pose(cmd)?;
         // Another file's clips: they pose this mesh's nodes, and it
         // plays no clips of its own.
+        // A `lod` band's mesh with no clips or nodes (a far card) draws
+        // still: the command's anim, morph, pose and retarget are for the
+        // meshes that have them.
+        let still = !first && !self.textures.mesh_rigged(base);
         let layers = match mesh_retarget(cmd)? {
+            _ if still => None,
             Some(how) => {
                 let how = RetargetAsk { mesh: self.sc(&how.mesh), ..how };
                 let mut set = self.textures.retarget_pose(base, &how, layers.as_deref().unwrap_or(&[]), looping)?;
@@ -167,7 +172,7 @@ impl<'a> Builder<'a> {
             }
             None => layers,
         };
-        if layers.is_some() || !morph.is_empty() || !pose.is_empty() {
+        if !still && (layers.is_some() || !morph.is_empty() || !pose.is_empty()) {
             id = self.textures.posed_mesh(id, layers.as_deref().unwrap_or(&[]), looping, &morph, &pose)?;
         }
         let t = self.mesh_texture3d(cmd, "mesh", base)?;

@@ -99,6 +99,12 @@ pub trait Textures {
     fn posed_mesh(&mut self, _mesh: u32, _layers: &[AnimLayer], _looping: bool, _morph: &[(&str, f32)], _pose: &[BonePose]) -> Result<u32, String> {
         Err("animated meshes need the GPU renderer".into())
     }
+    /// Does mesh `mesh` (from `mesh()`) have clips, nodes or morph targets
+    /// to pose? Without one, a `lod` band's mesh draws as it is. Yes when
+    /// it can't tell, so posing it reports what is missing.
+    fn mesh_rigged(&mut self, _mesh: u32) -> bool {
+        true
+    }
     /// The nodes of mesh `dst` (from `mesh()`) set so they move as mesh
     /// `how.mesh`'s nodes do at the blend of `layers` of its clips: a
     /// `retarget` draw (`retarget_of`).
@@ -542,6 +548,9 @@ impl Textures for MeshFiles<'_> {
     }
     fn mesh_bounds(&mut self, mesh: u32) -> Option<([f32; 3], [f32; 3])> {
         self.loaded(mesh).ok().map(|m| m.0)
+    }
+    fn mesh_rigged(&mut self, mesh: u32) -> bool {
+        self.loaded(mesh).map_or(true, |m| m.1.is_some())
     }
     fn posed_mesh(&mut self, mesh: u32, layers: &[AnimLayer], looping: bool, morph: &[(&str, f32)], pose: &[BonePose]) -> Result<u32, String> {
         // Checked as the GPU checks it; picked by its rest bounds.
