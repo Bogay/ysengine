@@ -192,23 +192,24 @@ defn ed-live-keep(s rows label):
     then: s
     else: merge(s {"hist" undo-do(undo-seal(s.hist) doc label {}) "msg" str(label " - Save writes the scene file")})
 
+# One row's field (typed in and Enter) and Keep. Returns s.
+defn ed-live-edit-row(ui s row):
+  path =: nth(row 3)
+  fid =: ed-live-id("live-f" path)
+  s =: if(ui-changed?(ui fid) assoc-in(s ["live-drafts" fid] ui-value(ui fid "")) s)
+  text =: get(get(s "live-drafts" {}) fid)
+  cond:
+    (ui-submitted?(ui fid) && text):
+      v =: if((path == ["tags"]) ed-parse-tags(clojure::string/replace(text re-pattern("[\\[\\]]") "")) ed-parse-value(text))
+      =>: update-in(ed-live-write(s path v str("Set " first(row) " while playing")) ["live-drafts"] dissoc fid)
+    ui-clicked?(ui ed-live-id("live-k" path)): ed-live-keep(s vector(row) str("Keep " first(row) " from play"))
+    else: s
+
 # The inspector's edits while playing: a field typed in and Enter, Keep,
 # Keep all. Returns s.
 defn ed-live-edits(s ui):
   rows =: ed-live-file-rows(s) || []
-  step =:
-    fn [s row]:
-      path =: nth(row 3)
-      fid =: ed-live-id("live-f" path)
-      s =: if(ui-changed?(ui fid) assoc-in(s ["live-drafts" fid] ui-value(ui fid "")) s)
-      text =: get(get(s "live-drafts" {}) fid)
-      cond:
-        (ui-submitted?(ui fid) && text):
-          v =: if((path == ["tags"]) ed-parse-tags(clojure::string/replace(text re-pattern("[\\[\\]]") "")) ed-parse-value(text))
-          =>: update-in(ed-live-write(s path v str("Set " first(row) " while playing")) ["live-drafts"] dissoc fid)
-        ui-clicked?(ui ed-live-id("live-k" path)): ed-live-keep(s vector(row) str("Keep " first(row) " from play"))
-        else: s
-  s =: reduce(step s rows)
+  s =: reduce(partial(ed-live-edit-row ui) s rows)
   s =: if(ui-clicked?(ui "live-keep-all") ed-live-keep(s filterv(ed-live-changed? rows) "Keep changes from play") s)
   # A draft goes when its field loses the focus.
   =>: assoc(s "live-drafts" into({} filter(\(ui-focused?(ui key(_))) get(s "live-drafts" {}))))
