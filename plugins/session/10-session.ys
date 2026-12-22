@@ -8,7 +8,7 @@
 # under `session:` + sha256(id), so a leaked database gives no live
 # cookies. A session is {"account" a "csrf" token "at" ms "seen" ms}; it
 # lives SESSION-DAYS, and a request more than a day after `seen` slides it
-# on (with `later`, so the reply doesn't wait). With PUBLIC_URL on https the
+# on, before its handler runs. With PUBLIC_URL on https the
 # cookie is `__Host-sid` and Secure; on plain http (dev) it is `sid`.
 
 SESSION-DAYS =: 30
@@ -78,16 +78,19 @@ defn session-find(next req plain sid):
             next(plain)
 
 defn session-loaded(next req s hash):
-  answer =: next(assoc(req 'session' s 'account' get(s 'account') 'session-hash' hash))
+  go =:
+    fn():
+      next(assoc(req 'session' s 'account' get(s 'account') 'session-hash' hash))
   stale =: (req.now - get(s 'seen' 0)) > 86400000
-  =>: if(stale session-slide(answer s hash req.now) answer)
+  =>: if(stale ask-all(session-slides(s hash req.now) \(go())) go())
 
-# answer, then the session and its entry in the account's index live
-# another SESSION-DAYS (so session-end-all still finds a slid session).
-defn session-slide(answer s hash now):
+# The kv puts that give the session and its entry in the account's index
+# another SESSION-DAYS (so session-end-all still finds a slid session). They
+# are done before the handler: done after it, they would write back a session
+# that it, or another request meanwhile, has ended.
+defn session-slides(s hash now):
   ttl =: session-ttl()
-  kept =: later(answer kv-put(session-key(hash) assoc(s 'seen' now) ttl))
-  =>: later(kept kv-put(session-index-key(get(s 'account') hash) true ttl))
+  =>: vector(kv-put(session-key(hash) assoc(s 'seen' now) ttl) kv-put(session-index-key(get(s 'account') hash) true ttl))
 
 # Middleware: the handler only for a signed-in request; others go to
 # /sign-in?next=<this page> (303).

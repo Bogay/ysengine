@@ -13,6 +13,7 @@ routes =::
 - [POST, /api/note,     note]
 - [POST, /named,        named]
 - [GET,  /next,         next-of]
+- [GET,  /slow,         slow]
 
 middleware =:: [session-load, csrf]
 
@@ -43,3 +44,8 @@ defn named(req):
   rate-check req 'named' 2 60 get(req.body 'name'): \(text('ok'))
 
 defn next-of(req): text(safe-next(get(req.query 'next')))
+
+# A handler still busy while another request signs out.
+defn slow(req):
+  ask sleep(600):
+    fn(done): json(hash-map('account' req.account))

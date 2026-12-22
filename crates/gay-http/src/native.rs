@@ -322,7 +322,12 @@ impl ureq::unversioned::resolver::Resolver for PublicResolver {
         // The proxy the player set up (HTTPS_PROXY) is theirs to point
         // anywhere; behind one, the request's own name was checked as
         // written (`Http::public`) and the proxy resolves it.
-        if config.proxy().is_some_and(|p| uri.host() == Some(p.host()) && uri.port_u16().unwrap_or(p.port()) == p.port()) {
+        let uri_port = uri.port_u16().or_else(|| match uri.scheme_str() {
+            Some("https") => Some(443),
+            Some("http") => Some(80),
+            _ => None,
+        });
+        if config.proxy().is_some_and(|p| uri.host() == Some(p.host()) && uri_port == Some(p.port())) {
             return Ok(all);
         }
         let mut kept = 0;

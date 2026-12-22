@@ -7,7 +7,7 @@
 //! `plugins/kenney-ui/prefabs/buttons/blue.yaml`.
 
 use crate::platform::Disk;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// What every address starts with.
 pub const SCHEME: &str = "pack://";
@@ -171,6 +171,28 @@ pub fn all(disk: &dyn Disk, game_dir: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
+/// `path` under the folder `assets`, unless a symlink on the way (a dangling
+/// one too) leads out of it. `file` is the name errors give.
+fn contained(assets: &Path, path: &str, file: &str) -> Result<PathBuf, String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Ok(root) = assets.canonicalize() {
+        let mut cur = assets.to_path_buf();
+        for part in Path::new(path).components() {
+            cur.push(part);
+            match std::fs::symlink_metadata(&cur) {
+                Ok(m) if m.file_type().is_symlink() && !cur.canonicalize().is_ok_and(|real| real.starts_with(&root)) => {
+                    return Err(format!("{file:?}: asset path leaves assets/"));
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = file;
+    Ok(assets.join(path))
+}
+
 /// The file `file` names under a game's `assets/` folder (`assets` is that
 /// folder): `assets/<file>`, or for an address, the file under its pack's
 /// `assets/`. An address the game's config overrides reads the
@@ -185,10 +207,25 @@ pub fn asset_path(assets: &Path, file: &str) -> Result<PathBuf, String> {
     let file = file.as_ref();
     match split(file) {
         None if file.starts_with(SCHEME) => Err(format!("{file:?}: a pack address is pack://<package>/<path>")),
-        None => Ok(assets.join(file)),
+        None => {
+            if file.is_empty() || file.contains('\0') || file.contains('\\') || file.starts_with('/') {
+                return Err(format!("{file:?}: asset path must be a relative path inside assets/"));
+            }
+            // `..` may go up inside assets/ (a glTF's ../textures/x.png).
+            let mut parts = Vec::new();
+            for part in Path::new(file).components() {
+                match part {
+                    Component::Normal(s) => parts.push(s.to_str().unwrap_or_default()),
+                    Component::CurDir => {}
+                    Component::ParentDir if parts.pop().is_some() => {}
+                    _ => return Err(format!("{file:?}: asset path leaves assets/")),
+                }
+            }
+            contained(assets, &parts.join("/"), file)
+        }
         Some((pack, path)) => {
             #[cfg(not(target_arch = "wasm32"))]
-            return Ok(folder(&crate::platform::Native, game, pack)?.join("assets").join(path));
+            return contained(&folder(&crate::platform::Native, game, pack)?.join("assets"), path, file);
             // The browser's game core has no folders: the page fetches a
             // package's files itself (web/engine.js assetUrl).
             #[cfg(target_arch = "wasm32")]
@@ -258,6 +295,23 @@ mod tests {
         std::fs::create_dir_all(dir.join("plugins/idle/assets")).unwrap();
         std::fs::write(dir.join("plugins/idle/assets/x.png"), b"idle").unwrap();
         assert!(GameAssets::of(&dir).read("pack://idle/x.png").unwrap_err().contains("requires: [idle]"));
+        // Traversal and escaping symlinks are refused.
+        assert!(a.read("../main.ys").unwrap_err().contains("leaves assets/"));
+        assert!(a.read("/etc/passwd").unwrap_err().contains("must be a relative path"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("main.ys"), dir.join("assets/escape.ys")).unwrap();
+            assert!(a.read("escape.ys").unwrap_err().contains("leaves assets/"));
+            // A package's assets too, and through a linked folder.
+            std::os::unix::fs::symlink(&dir, dir.join("plugins/idle/assets/up")).unwrap();
+            assert!(contained(&dir.join("plugins/idle/assets"), "up/main.ys", "pack://idle/up/main.ys").unwrap_err().contains("leaves assets/"));
+            // Up and down inside assets/ is fine, and so is a link that stays inside.
+            assert_eq!(asset_path(&dir.join("assets"), "models/../a.png").unwrap(), dir.join("assets/a.png"));
+            assert!(a.read("models/../../main.ys").unwrap_err().contains("leaves assets/"));
+            std::fs::write(dir.join("assets/real.txt"), b"real").unwrap();
+            std::os::unix::fs::symlink("real.txt", dir.join("assets/link.txt")).unwrap();
+            assert_eq!(a.read("link.txt").unwrap().unwrap(), b"real");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

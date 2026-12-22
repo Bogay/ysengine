@@ -5,6 +5,7 @@
 //! gay_core. The binary (crates/gay) passes in what only it knows: its own third-party
 //! notices ([`Notices`]) and the doc-comment check `pkg` warns with ([`Undocumented`]).
 
+mod did;
 pub mod pkg;
 mod update_asks;
 pub mod pack_delta;

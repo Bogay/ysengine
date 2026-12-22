@@ -72,7 +72,17 @@ pub fn sort(effect: &Value, config: &AppConfig, left_ms: f64, now_ms: u64) -> So
             let timeout = e.get("timeout").and_then(Value::as_f64).unwrap_or(http::DEFAULT_TIMEOUT).min((left_ms / 1000.0).max(0.001));
             e["timeout"] = json!(timeout);
             match http::check_server(&e, &config.fetch) {
-                Ok(r) => Sorted::Fetch(r),
+                Ok(mut r) => {
+                    let url = url::Url::parse(&r.url).ok();
+                    r.public_only = !url.as_ref().is_some_and(|u| http::is_explicit_local(&config.fetch, u));
+                    // By name here, as behind an HTTPS_PROXY the proxy resolves it;
+                    // a name that only resolves there is the transport's to refuse.
+                    let host = url.as_ref().and_then(|u| u.host_str()).unwrap_or_default();
+                    if r.public_only && http::local_name(host) {
+                        return Sorted::Done(failed(format!("fetch: {host} is this machine or its network; name it in app.yaml fetch to reach it")));
+                    }
+                    Sorted::Fetch(r)
+                }
                 Err(a) => Sorted::Done(reword(a)),
             }
         }
@@ -117,5 +127,21 @@ mod tests {
         assert_eq!(h, json!("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
         let Sorted::Done(u) = sort(&json!({"nope": 1}), &c, 1.0, 0) else { panic!() };
         assert!(u["error"].as_str().unwrap().starts_with("unknown ask"));
+
+        let Sorted::Fetch(pub_req) = sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &c, 1000.0, 0) else { panic!() };
+        assert!(pub_req.public_only);
+        let did_cfg = AppConfig { fetch: vec!["did:web".into()], ..AppConfig::default() };
+        let Sorted::Fetch(did_req) = sort(&json!({"fetch": {"http": "get", "url": "https://example.org/.well-known/did.json"}}), &did_cfg, 1000.0, 0) else { panic!() };
+        assert!(did_req.public_only);
+        let star_cfg = AppConfig { fetch: vec!["*".into()], ..AppConfig::default() };
+        for url in ["http://127.0.0.1:9999/x", "http://localhost/x", "http://[::1]/x", "http://169.254.169.254/latest"] {
+            let Sorted::Done(a) = sort(&json!({"fetch": {"http": "get", "url": url}}), &star_cfg, 1000.0, 0) else { panic!("{url}") };
+            assert!(a["error"].as_str().unwrap().contains("name it in app.yaml fetch"), "{a}");
+        }
+        let Sorted::Fetch(star_req) = sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &star_cfg, 1000.0, 0) else { panic!() };
+        assert!(star_req.public_only);
+        let local_cfg = AppConfig { fetch: vec!["127.0.0.1:9999".into()], ..AppConfig::default() };
+        let Sorted::Fetch(local_req) = sort(&json!({"fetch": {"http": "get", "url": "http://127.0.0.1:9999/x"}}), &local_cfg, 1000.0, 0) else { panic!() };
+        assert!(!local_req.public_only);
     }
 }

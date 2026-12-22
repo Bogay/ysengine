@@ -829,3 +829,45 @@ fn release_requests_are_gets_about_a_game() {
     assert!(err(get(json!({"game": 3})), &["h.dev"]).contains("\"game\" wants"));
     assert!(err(get(json!({"http": "post", "body": {}})), &["h.dev"]).contains("is for a get"));
 }
+
+#[test]
+fn did_web_allows_only_get_and_local_ip_covers_reserved_ranges() {
+    let did_allow = allow(&[DID_WEB]);
+    let url = "https://example.org/.well-known/did.json";
+    assert!(check_server(&json!({"http": "get", "id": "d", "url": url}), &did_allow).is_ok());
+    for m in ["post", "put", "patch", "delete"] {
+        let err = check_server(&json!({"http": m, "id": "d", "url": url}), &did_allow).unwrap_err();
+        assert!(err["error"].as_str().unwrap().contains("did:web only allows get"), "{m}: {err}");
+    }
+    // An explicit host entry still allows non-GET methods.
+    let explicit = allow(&[DID_WEB, "example.org"]);
+    assert!(check_server(&json!({"http": "post", "id": "d", "url": url}), &explicit).is_ok());
+
+    for ip in [
+        "192.0.0.1",
+        "198.18.0.1",
+        "198.19.255.254",
+        "240.0.0.1",
+        "::1",
+        "::192.0.2.1",
+        "::ffff:0:127.0.0.1",
+        "64:ff9b::1",
+        "64:ff9b::127.0.0.1",
+        "64:ff9b::169.254.169.254",
+        "64:ff9b:1::1",
+        "fec0::1",
+        "2002:7f00:1::",
+        "2001::1",
+    ] {
+        assert!(local_ip(&ip.parse().unwrap()), "{ip}");
+    }
+    for ip in ["8.8.8.8", "1.1.1.1", "2001:4860:4860::8888", "2606:4700:4700::1111", "64:ff9b::8.8.8.8"] {
+        assert!(!local_ip(&ip.parse().unwrap()), "{ip}");
+    }
+
+    let u = url::Url::parse("http://127.0.0.1:9999/x").unwrap();
+    assert!(is_explicit_local(&allow(&["127.0.0.1:9999"]), &u));
+    assert!(!is_explicit_local(&allow(&["*"]), &u));
+    assert!(!is_explicit_local(&allow(&[DID_WEB]), &url::Url::parse(url).unwrap()));
+    assert!(!is_explicit_local(&allow(&["api.example.com"]), &url::Url::parse("https://api.example.com/x").unwrap()));
+}
