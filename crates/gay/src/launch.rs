@@ -10,7 +10,7 @@
 //!   engine's signature verdict, and mounted by this game), never a path.
 //! - `"allow"` is a list of `--allow` words (`"net"`, `"notify"`,
 //!   `"http=api.example.com"`, ...) or `"all"` (no limits; the storage stays
-//!   the sandbox's, src/sandbox_storage.rs `Storage`).
+//!   the sandbox's, crates/gay-packages/src/sandbox_storage.rs `Storage`).
 //! - One at a time per game (its signer and id, else its hash): opening one
 //!   that runs in another window answers `"already"` with that window's id.
 //! - It keeps its own window, clock and input. The game that opened it
@@ -48,7 +48,7 @@ pub fn opens_window(e: &Value) -> bool {
 
 /// One game in a window, by its id.
 struct Window {
-    /// Who it is (src/sandbox_storage.rs `Storage` key): one window per game.
+    /// Who it is (crates/gay-packages/src/sandbox_storage.rs `Storage` key): one window per game.
     who: String,
     /// The kept package it runs from.
     dir: PathBuf,

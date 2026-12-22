@@ -816,3 +816,16 @@ fn a_package_replaced_while_its_parts_come_is_not_mixed() {
     server.join().unwrap();
     assert!(v["error"].as_str().unwrap().contains("changed"), "{v}");
 }
+
+#[test]
+fn release_requests_are_gets_about_a_game() {
+    let get = |extra: Value| {
+        let mut e = json!({"http": "get", "id": "r", "url": "https://h.dev/.well-known/gay/farm.json", "as": "release"});
+        e.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        e
+    };
+    assert_eq!(ok(get(json!({})), &["h.dev"]).release.and_then(|r| r.game), None);
+    assert_eq!(ok(get(json!({"game": "h.dev/farm"})), &["h.dev"]).release.and_then(|r| r.game).as_deref(), Some("h.dev/farm"));
+    assert!(err(get(json!({"game": 3})), &["h.dev"]).contains("\"game\" wants"));
+    assert!(err(get(json!({"http": "post", "body": {}})), &["h.dev"]).contains("is for a get"));
+}

@@ -7,7 +7,7 @@
 //! - no sources (neither the game's programs nor the compiled-in plugins'),
 //!   since they reach the system;
 //! - its folder is read-only, and `user://`, saves and secrets live in a
-//!   folder of its own in the player's data folder (src/sandbox_storage.rs);
+//!   folder of its own in the player's data folder (crates/gay-packages/src/sandbox_storage.rs);
 //! - `http` only to hosts both its config `http` and `--allow http=HOST`
 //!   list, and never to this machine or its network (loopback, private and
 //!   link-local addresses, `localhost`, `*.local`), as named or as
@@ -23,7 +23,7 @@
 //! launcher's call (its policy, in YS); the engine only enforces it.
 //!
 //! This file is the policy, which the core reads: what a game is allowed.
-//! Where its storage is lives with the shell (src/sandbox_storage.rs).
+//! Where its storage is lives with the shell (crates/gay-packages/src/sandbox_storage.rs).
 
 use anyhow::{bail, Result};
 use serde_json::Value;

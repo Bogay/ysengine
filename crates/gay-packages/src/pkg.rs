@@ -740,7 +740,7 @@ pub fn did_document_within(did: &str, timeout: std::time::Duration) -> Result<Va
 
 /// The key `domain` signs packages with: `GAY_SIGNING_KEY` (its 32-byte
 /// seed, base64url), else the one `pkg key new` kept in the OS keychain.
-fn signing_key(domain: &str) -> Result<ed25519_dalek::SigningKey> {
+pub(crate) fn signing_key(domain: &str) -> Result<ed25519_dalek::SigningKey> {
     use base64::Engine as _;
     let seed = match std::env::var("GAY_SIGNING_KEY") {
         Ok(k) if !k.trim().is_empty() => k.trim().to_string(),

@@ -84,6 +84,7 @@ pub const PACKAGES: &[Package] = &[
         migrations: &[
             ("001-shelf.sql", include_str!("../../../plugins/shelf/migrations/001-shelf.sql")),
             ("002-shelf-games.sql", include_str!("../../../plugins/shelf/migrations/002-shelf-games.sql")),
+            ("003-shelf-releases.sql", include_str!("../../../plugins/shelf/migrations/003-shelf-releases.sql")),
         ],
     },
 ];

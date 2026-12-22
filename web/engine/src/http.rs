@@ -108,6 +108,7 @@ pub fn http_fill(request: &str, secrets: &str) -> Result<String, JsError> {
         image: None,
         pack: None,
         upload: None,
+        release: None,
         public_only: false,
     };
     Ok(match http::fill_secrets(&mut req, &|n| secrets.get(n).cloned()) {

@@ -26,6 +26,7 @@ SHELF-ROUTES =::
 - [POST,   /api/carts,              shelf-upload, [need-token], {upload: true}]
 - [GET,    /api/carts,              shelf-mine, [need-token]]
 - [DELETE, /api/carts/:id,          shelf-delete, [need-token]]
+- [PUT,    /api/releases,           shelf-release-put, [need-token]]
 
 # Uploads a day per account, and the most a shelf lists.
 SHELF-UPLOADS-A-DAY =: 50
@@ -51,7 +52,7 @@ defn shelf-text(c k n):
 
 # ---- reading: a shelf, a file
 
-SHELF-COLUMNS =: 'id, name, title, author, description, scene, size, hash, created, kind, category, game_id, version, engine, requires, signer'
+SHELF-COLUMNS =: 'id, name, title, author, description, scene, size, hash, created, kind, category, game_id, version, engine, requires, signer, EXISTS (SELECT 1 FROM shelf_releases r WHERE r.game_id = shelf_carts.game_id AND r.account = shelf_carts.account) AS has_release'
 
 # GET /shelf.json and /s/<code>/shelf.json.
 defn shelf-list(req):
@@ -80,7 +81,8 @@ defn shelf-entry(row):
   needs =: get(row 'requires')
   about =: hash-map('id' get(row 'game_id') 'name' get(row 'name') 'kind' get(row 'kind' 'assets') 'category' get(row 'category') 'title' get(row 'title') 'about' get(row 'description') 'author' get(row 'author'))
   trust =: hash-map('signer' get(row 'signer') 'version' get(row 'version') 'engine' get(row 'engine') 'requires' when(needs json/load(needs)))
-  file =: hash-map('url' str('carts/' get(row 'id') '.gay') 'hash' get(row 'hash') 'size' get(row 'size') 'updated' shelf-time(get(row 'created')))
+  release =: when((get(row 'has_release') == 1) str('carts/' get(row 'id') '.release.json'))
+  file =: hash-map('url' str('carts/' get(row 'id') '.gay') 'hash' get(row 'hash') 'size' get(row 'size') 'updated' shelf-time(get(row 'created')) 'release' release)
   shelf-some: merge(about trust file)
 
 # Milliseconds since 1970 (req.now) as an RFC 3339 time (UTC), by the
@@ -106,14 +108,16 @@ defn shelf-pad(n): if((n < 10) str('0' n) str(n))
 
 # GET /carts/<id>.gay (the public shelf's) and /s/<code>/carts/<id>.gay.
 # A cartridge never changes (a new upload is a new id), so it is cached
-# for good.
+# for good. <id>.release.json is its game's release statement.
 defn shelf-file(req):
   file =: str(req.params.file)
   id =: re-matches(/^([0-9]{1,15})\.gay$/ file)
+  release =: re-matches(/^([0-9]{1,15})\.release\.json$/ file)
   code =: req.params.code
   cond:
-    not(id): shelf-fail(404 'no such cartridge')
+    not(id || release): shelf-fail(404 'no such cartridge')
     (some?(code) && not(shelf-code-ok?(code))): shelf-fail(404 'no such cartridge')
+    release: shelf-release(release.1 code)
     else: shelf-file-of(id.1 code)
 
 defn shelf-file-of(id code):
@@ -246,3 +250,61 @@ defn shelf-delete-row(req blob):
           if empty?(get(r 'rows' [])):
             ask(blob-delete(blob) \(reply(204)))
             reply(204)
+
+# ---- release statements
+
+# PUT /api/releases: a game's release statement (gay-release/1, as gay
+# bundle --sign writes it) as the JSON body. The shelf passes it on
+# unchanged and checks no signature (the engine does when it reads one), so
+# anyone could send one: it is kept per account and game, and named only by
+# that account's uploads. Someone who uploads another's package and a
+# made-up statement can't replace the owner's. Its id must be a game this
+# account put on this shelf, signed by the owner it names, and its seq newer
+# than the one kept. Answers 200 {"ok" true "id" "seq" "url"} (url from the
+# server's top, beside the account's newest upload of the game).
+defn shelf-release-put(req):
+  doc =: req.body
+  s =: when((map?(doc) && string?(get(doc 'statement'))) shelf-json(get(doc 'statement')))
+  cond:
+    not(map?(doc) && (get(doc 'format') == 'gay-release/1')): shelf-fail(400 'send a release statement (gay-release/1, gay bundle --sign writes one) as the body')
+    not(map?(s) && string?(get(s 'id')) && integer?(get(s 'seq'))): shelf-fail(400 'the release statement has no id or seq')
+    not(string?(get(doc 'key')) && string?(get(doc 'sig'))): shelf-fail(400 'the release statement is not signed')
+    else: shelf-release-owned(req doc s)
+
+# JSON text as data, nil when it isn't JSON.
+defn shelf-json(text):
+  try: json/load(text) catch(Exception _ nil)
+
+defn shelf-release-owned(req doc s):
+  q =: 'SELECT id, code, signer FROM shelf_carts WHERE account = ? AND game_id = ? AND kind = ? ORDER BY id DESC LIMIT 1'
+  ask sql(q get(req.account 'id') get(s 'id') 'game'):
+    fn(r):
+      row =: first(get(r 'rows' []))
+      cond:
+        not(get(r 'ok')): shelf-fail(500 'the shelf store failed')
+        not(row): shelf-fail(404 str('no game ' get(s 'id') ' of yours on this shelf; upload a package of it first'))
+        (get(row 'signer') != get(s 'did')): shelf-fail(400 str('the statement is by ' get(s 'did') ', the game is signed by ' get(row 'signer')))
+        else: shelf-release-keep(req doc s row)
+
+defn shelf-release-keep(req doc s row):
+  q =: 'INSERT INTO shelf_releases (account, game_id, doc, seq, created) VALUES (?, ?, ?, ?, ?) ON CONFLICT (account, game_id) DO UPDATE SET doc = excluded.doc, seq = excluded.seq, created = excluded.created WHERE excluded.seq > shelf_releases.seq'
+  code =: get(row 'code')
+  url =: str(if(code str('/s/' code) '') '/carts/' get(row 'id') '.release.json')
+  ask sql(q get(req.account 'id') get(s 'id') json/dump(doc) get(s 'seq') req.now):
+    fn(r):
+      cond:
+        not(get(r 'ok')): shelf-fail(500 'the shelf store failed')
+        (get(r 'changes') == 0): shelf-fail(409 'the shelf has this statement or a newer one (sign again for a new seq)')
+        else: json(200 hash-map('ok' true 'id' get(s 'id') 'seq' get(s 'seq') 'url' url))
+
+# GET /carts/<id>.release.json (and under /s/<code>/): the release statement
+# of that upload's game, as the account that uploaded it sent it. It
+# changes, so it is checked with the shelf each time.
+defn shelf-release(id code):
+  from =: 'SELECT r.doc FROM shelf_carts c JOIN shelf_releases r ON r.account = c.account AND r.game_id = c.game_id WHERE c.id = ? AND '
+  ask if(code sql(str(from 'c.code = ?') id code) sql(str(from 'c.code IS NULL') id)):
+    fn(r):
+      row =: first(get(r 'rows' []))
+      if row:
+        json(200 json/load(get(row 'doc')) hash-map('cache-control' 'no-cache'))
+        shelf-fail(404 'no release statement of that game here')

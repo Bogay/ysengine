@@ -1,5 +1,5 @@
 // node --test web/window-store.test.mjs: who gets a kept game's storage
-// (web/window-store.js), as crates/gay/src/sandbox_storage.rs tests it.
+// (web/window-store.js), as crates/gay-packages/src/sandbox_storage.rs tests it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MemoryStore, folderName, older, pin } from './window-store.js';

@@ -329,6 +329,23 @@ fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
   verdict is `"verified" false` and says why. Open it with
   [`host-open-pack`](host.md#games-from-game-packages); there is no `launch` in the browser.
 
+## Release statements
+
+A GET with `"as" "release"` reads a game's [release statement](../release-statements.md), the
+owner's signed list of its versions, and checks it before the game sees it: the signature against
+the key kept for that game on this machine (or its owner's DID document before any version ran),
+its expiry, and that it is not older than one seen before. `"game"` names the game it must be
+about.
+
+```yaml
+fx(s {"http" "get" "id" "farm-news" "url" "https://bogay.dev/.well-known/gay/farm.json"
+      "as" "release" "game" "bogay.dev/farm"})
+```
+
+The answer is `{"ok" true "status" 200 "release" statement "signer" {"did" "key" "pinned"}}`, or
+`{"ok" false ... "error" "http: the release statement: ..."}`. The DID document's fetch counts in
+the request's `timeout`. In the browser it answers an error for now.
+
 ## Functions
 
 | Helper | Gives |

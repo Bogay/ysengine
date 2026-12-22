@@ -8,6 +8,9 @@
 pub mod pkg;
 pub mod pack_delta;
 pub mod runtime_packs;
+pub mod release;
+pub mod release_file;
+pub mod sandbox_storage;
 pub mod registry;
 pub mod web_pkgs;
 pub mod sbom;
