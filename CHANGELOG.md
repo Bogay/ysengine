@@ -17,8 +17,8 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   keep asking for a VRM file's JSON while the browser answers the pick with "still loading", so an
   avatar no longer stays in its T-pose on a page (docs/plugins/vrm.md).
 
-- **A dock under the editor's view (editor UX PR 12-13).** The toolbar's terminal button opens a
-  bottom panel with the game's Console and Log, with any tool on and while playing; drag its top
+- **A dock under the editor's view (editor UX PR 12-13).** The terminal button at the right end of
+  the status bar opens a bottom panel with the game's Console and Log, with any tool on and while playing; drag its top
   edge to resize it. An editor plugin adds a tab with `ed-<name>-dock(ui s r)` (and
   `ed-<name>-dock-edits`). `{cmd: dock, tab: log}` opens it from a script.
 - **vrm package: VRM avatars.** `requires: [vrm]` reads a VRM 0.x or 1.0 avatar from a mesh

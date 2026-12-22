@@ -8,7 +8,7 @@
 #   ed-<p>-dock(ui s r) -> ui              draw the tab's body in rect r
 #   ed-<p>-dock-edits(s ui in) -> [s fx]   read its widgets (optional)
 #
-# The toolbar's terminal button opens and closes it. Drag its top edge to
+# The terminal button at the right end of the status bar opens and closes it. Drag its top edge to
 # resize it (double-click resets); the height is kept in the prefs with
 # the other pane sizes. The Timeline, when open, sits above it.
 #
@@ -89,12 +89,10 @@ defn ed-dock-con-edits(s ui in):
       opened =: (get(r.0 "file") != get(st0 "file")) || (get(r.0 "goto-after") != get(st0 "goto-after")) || get(r.0 "focus-code")
       =>: vector(if(opened ed-pick-tool-name(s "code") s) r.1)
 
-# The toolbar's dock button, left of the Aa button (and the studio's
-# Games button), in both modes.
+# The dock button, at the right end of the status bar (the toolbar is full
+# at 1200px wide). r is the status bar; the button takes its last 30px.
 defn ed-dock-button(ui s r):
-  x =: (r.0 + r.2) - if(ed-studio(s) 176 96)
-  b =: vector(x (r.1 + 8) 32 32)
-  ui =: ui-draw(ui hash-map("rect" vector((x - 4) r.1 40 r.3) "color" ui-impl-color(ui "panel")))
+  b =: vector(((r.0 + r.2) - 28) (r.1 + int(((r.3 - 24) / 2))) 24 24)
   =>: ed-icon-btn(ui "dock-open" b "terminal" "Dock - the game's Console and Log, and plugin panels" ed-dock-open?(s) false)
 
 # {cmd: dock}: open or close the dock ("open") and pick a tab ("tab", an id
