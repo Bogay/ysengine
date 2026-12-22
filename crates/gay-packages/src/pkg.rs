@@ -1,7 +1,7 @@
 //! `gay pkg`: get plugins from somewhere, pin them, check them.
 //!
 //!   gay pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force]
-//!   gay pkg update <game-dir> [NAME...] [--force] [--fix-addresses]
+//!   gay pkg update <game-dir> [NAME...] [--force] [--accept] [--fix-addresses]
 //!   gay pkg install <game-dir>
 //!   gay pkg verify <game-dir>
 //!   gay pkg list <game-dir>
@@ -38,7 +38,7 @@ use std::process::Command;
 
 const USAGE: &str = "usage:
   gay pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force] [--registry URL]
-  gay pkg update <game-dir> [NAME...] [--force] [--fix-addresses]
+  gay pkg update <game-dir> [NAME...] [--force] [--accept] [--fix-addresses]
   gay pkg install <game-dir>
   gay pkg verify <game-dir>
   gay pkg list <game-dir>
@@ -68,6 +68,7 @@ pub fn run(mut args: impl Iterator<Item = String>, undocumented: crate::Undocume
     let mut subdir = None;
     let mut hash = None;
     let mut force = false;
+    let mut accept = crate::update_asks::Accept::Ask;
     let mut fix = false;
     let mut out = None;
     let mut editor = false;
@@ -83,6 +84,7 @@ pub fn run(mut args: impl Iterator<Item = String>, undocumented: crate::Undocume
             "--subdir" => subdir = Some(args.next().ok_or_else(|| anyhow!("--subdir needs a folder"))?),
             "--hash" => hash = Some(args.next().ok_or_else(|| anyhow!("--hash needs sha256-..."))?),
             "--force" => force = true,
+            "--accept" => accept = crate::update_asks::Accept::Yes,
             "--sign" => sign = true,
             "--undo" => undo = true,
             "--fix-addresses" => fix = true,
@@ -170,7 +172,7 @@ pub fn run(mut args: impl Iterator<Item = String>, undocumented: crate::Undocume
             add(&game, src, Opts { name, subdir, hash, force, registry })
         }
         "update" => {
-            update(&game, rest, force)?;
+            update(&game, rest, force, accept)?;
             if fix {
                 fix_addresses(&game, rest)?;
             }
@@ -261,7 +263,10 @@ pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
             let src = s("source").ok_or("pkg add: give a source")?;
             add(game, &src, Opts { name: s("name"), subdir: s("subdir"), hash: s("hash"), force, registry: s("registry") })
         }
-        "update" => update(game, &s("name").into_iter().collect::<Vec<_>>(), force),
+        "update" => {
+            let accept = if r.get("accept") == Some(&Value::Bool(true)) { crate::update_asks::Accept::Yes } else { crate::update_asks::Accept::No };
+            update(game, &s("name").into_iter().collect::<Vec<_>>(), force, accept)
+        }
         "install" => install(game),
         "remove" => remove(game, &s("name").ok_or("pkg remove: which package?")?),
         "pack" => return pack_assets(game, r).map_err(|e| format!("{e:#}")),
@@ -1146,7 +1151,7 @@ fn add_requires(game: &Path, name: &str, p: &package::Published, reg: &crate::re
     Ok(())
 }
 
-fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
+fn update(game: &Path, names: &[String], force: bool, accept: crate::update_asks::Accept) -> Result<()> {
     let mut lock = read_lock(game)?;
     if lock.packages.is_empty() {
         println!("no packages in {LOCK_FILE}");
@@ -1177,6 +1182,8 @@ fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
             let (files, m, resolved, owner) = fetch_published(game, &reg, id, p, None)?;
             let new = Entry { resolved, version: None, hash: p.hash.clone(), extra: with_owner(&e.extra, owner), ..e.clone() };
             same_owner(&name, &e, &new)?;
+            let asks = crate::update_asks::asks(&name, crate::update_asks::installed(game, &name).as_ref(), m.as_ref());
+            crate::update_asks::confirm(&name, &p.version.to_string(), &asks, accept)?;
             write_package(game, &name, &files)?;
             let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
             println!("updated {name}{} -> {} ({})", e.version.as_ref().map(|v| format!(" {v}")).unwrap_or_default(), p.version, new.resolved);
@@ -1201,8 +1208,10 @@ fn update(game: &Path, names: &[String], force: bool) -> Result<()> {
         }
         let owner = owner_extra(owner_of(&name, &files, signature.as_deref())?);
         same_owner(&name, &e, &Entry { extra: with_owner(&e.extra, owner.clone()), ..e.clone() })?;
-        write_package(game, &name, &files)?;
         let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
+        let asks = crate::update_asks::asks(&name, crate::update_asks::installed(game, &name).as_ref(), m.as_ref());
+        crate::update_asks::confirm(&name, version.as_deref().unwrap_or(&resolved), &asks, accept)?;
+        write_package(game, &name, &files)?;
         println!(
             "updated {name}{} -> {}{}",
             e.version.as_ref().map(|v| format!(" {v}")).unwrap_or_default(),

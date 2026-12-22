@@ -15,7 +15,9 @@
 # State (s.tools.packages): list (the answer's packages, nil until asked),
 # asking (what the request in flight does, or nil), error (the last
 # request's, or nil), done (what the last one did), source (the Add box's
-# text), force (replace changed files too).
+# text), force (replace changed files too), accept (take what an update
+# asks for beyond the installed version: docs/plugins.md, "Updates that ask
+# for more").
 
 PKG-TEXT =: "#e8ebf5"
 PKG-DIM =: "#7a8197"
@@ -33,7 +35,7 @@ defn pkg-set(s st): assoc-in(s ["tools" "packages"] st)
 # its other keys, and remember what it does for the panel.
 defn pkg-ask(s op more label):
   st =: pkg-st(s)
-  req =: merge(more hash-map("fs" "pkg" "id" PKG-ID "op" op "force" boolean(get(st "force"))))
+  req =: merge(more hash-map("fs" "pkg" "id" PKG-ID "op" op "force" boolean(get(st "force")) "accept" boolean(get(st "accept"))))
   =>: vector(pkg-set(s merge(st {"asking" label "error" nil})) vector(req))
 
 # The answer, on whichever tool is on.
@@ -71,6 +73,7 @@ defn ed-packages-edits(s ui in lay):
     (nil?(get(st "list")) && nil?(get(st "error"))): pkg-ask(s "list" {} "Looked")
     ui-changed?(ui "pkg-source"): vector(pkg-set(s assoc(st "source" ui-value(ui "pkg-source" ""))) [])
     ui-changed?(ui "pkg-force"): vector(pkg-set(s assoc(st "force" boolean(ui-value(ui "pkg-force" false)))) [])
+    ui-changed?(ui "pkg-accept"): vector(pkg-set(s assoc(st "accept" boolean(ui-value(ui "pkg-accept" false)))) [])
     ui-clicked?(ui "pkg-refresh"): pkg-ask(s "list" {} "Looked")
     ui-clicked?(ui "pkg-update-all"): pkg-ask(s "update" {} "Updated every package")
     ui-clicked?(ui "pkg-install"): pkg-ask(s "install" {} "Installed the missing ones")
@@ -131,6 +134,8 @@ defn ed-packages-panel(ui s r):
   ui =: ui-button(ui "pkg-install" vector((x + 168) y 64 26) "Install" {"disabled" busy})
   y =: y + 32
   ui =: ui-toggle(ui "pkg-force" vector(x y 190 24) "Replace changed files" boolean(get(st "force")))
+  y =: y + 28
+  ui =: ui-toggle(ui "pkg-accept" vector(x y 190 24) "Accept what updates ask" boolean(get(st "accept")))
   y =: y + 30
   status =:
     cond:

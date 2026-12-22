@@ -6,6 +6,7 @@
 //! notices ([`Notices`]) and the doc-comment check `pkg` warns with ([`Undocumented`]).
 
 pub mod pkg;
+mod update_asks;
 pub mod pack_delta;
 pub mod runtime_packs;
 pub mod release;
