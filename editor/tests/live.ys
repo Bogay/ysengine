@@ -5,6 +5,7 @@ lv-doc =::
   entities:
   - {id: a, pos: [10, 20], props: {hp: 3}}
   - {id: crate, pos: [50, 50], body: {shape: box, size: [8, 8]}}
+  - {id: wheel, parent: crate, pos: [4, 0], body: {shape: circle, radius: 2}}
 
 lv-listed =:: {fs: {root: {entries: [{name: main.ys, dir: false}]}, scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
 
@@ -26,6 +27,7 @@ lv-texts =: set(lv-all-texts(ui-view(lv-got.0.ui)))
 # A body's pose wins over the entity's pos.
 lv-rows =: ed-live-rows(assoc(lv-s "sel" "crate") {"id" "crate" "pos" [50 50]} {"x" 50 "y" 80.25 "rot" 0 "vx" 0 "vy" 9.5 "spin" 0})
 # Gone from the game.
+lv-kid =: ed-live-rows(assoc(lv-s "sel" "wheel") {"id" "wheel" "pos" [4 0]} {"x" 54 "y" 50 "rot" 0})
 lv-gone =: test-step(lv-next.0 {"games" {"game" {"status" "playing" "state" {"entity" nil "body" nil}}}})
 lv-gone-texts =: clojure::string/join(" " lv-all-texts(ui-view(lv-gone.ui)))
 # A new pick while an answer is on its way: wait for it (it is a's), then ask.
@@ -70,6 +72,7 @@ lv-stopped =: test-step(assoc(lv-got.0 "mode" "edit") {})
   expect("only while playing" get-in(first(second(lv-cmd-edit)) ["cmd-reply" "ok"]) false)
   expect("another id is selected, to read it first" vector(get(first(lv-cmd-other) "sel") get-in(first(second(lv-cmd-other)) ["cmd-reply" "ok"])) ["crate" false])
   expect("floats rounded, whole ones whole" ed-live-round([10.0000001 2.34567 3 -0.002]) [10 2.35 3 0])
+  expect("a child's body pose (in the world) isn't written back" mapv(\(nth(_ 3)) filter(\((first(_) == "Pos") || (first(_) == "Rot")) lv-kid)) [nil nil])
   expect("body pose" second(first(filter(\(first(_) == "Pos") lv-rows))) [50 80.25])
   expect("velocity" second(first(filter(\(first(_) == "Velocity") lv-rows))) [0 9.5])
   expect("a moved pos counts as changed" ed-live-same?([50 80.25] [50 50]) false)
