@@ -24,11 +24,14 @@ The code is in [`crates/gay-core/prelude/10-math.ys`](../../crates/gay-core/prel
 Vectors are `[x y]` pairs, so they fit in the JSON state and destructure
 with `x y =: pos`.
 
-- `v-add(a b)`, `v-sub(a b)`, `v-scale(a k)`
-- `v-len(a)`, `v-dist(a b)`
-- `v-norm(a)`: unit vector in the direction of `a`. `[0 0]` stays `[0 0]`.
-- `v-from-angle(angle len=1)`: a vector at `angle` radians. 0 points right,
-  and since y grows down, `clojure::math/PI / 2` points down.
+| Function | What it does |
+| --- | --- |
+| `v-add(a b)`, `v-sub(a b)` | The sum and the difference `a - b`. |
+| `v-scale(a k)` | `a` times the number `k`. |
+| `v-len(a)` | The length of `a`. |
+| `v-dist(a b)` | The distance between two points. |
+| `v-norm(a)` | The unit vector in the direction of `a`. `[0 0]` stays `[0 0]`. |
+| `v-from-angle(angle len=1)` | A vector at `angle` radians. 0 points right, and since y grows down, `clojure::math/PI / 2` points down. |
 
 ```yaml
 defn update(s input):

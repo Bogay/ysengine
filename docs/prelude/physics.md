@@ -68,18 +68,18 @@ dropping the old one; without it, the first body gets a 2D world with no gravity
 
 The world's clock can run slower than the game's, or stop:
 
-- `phys-time(scale)`: each step is `input.dt * scale` from now on. `1` is normal, `0.2`
-  slow motion, `0` stops every body in place. Characters too: a `phys-move` while time
-  stands still doesn't move them, and in slow motion they go as far as you tell them (scale
-  `by` yourself to slow them too). `phys-world` takes the same as `"time"`.
-- `phys-freeze(ids)` (an id or a list) stops just those bodies where they are, in the air
-  or mid-spin, while the rest of the world goes on. A frozen body is a wall to the others.
-  Kicks it takes while frozen (`phys-impulse`, as if at its centre), and the `vel`, `spin`
-  or `type` a `phys-set` gives it, wait for the thaw; forces are dropped.
-- `phys-thaw(ids)` lets them go with the velocity they had, plus those kicks.
-- `phys-freeze-all(except)` freezes every body but the ids in `except` (the player and
-  what they carry), and `phys-thaw-all()` thaws them all: a time stop the player walks
-  through.
+| Function | What it does |
+| --- | --- |
+| `phys-time(scale)` | The effect that makes each step `input.dt * scale` from now on. `1` is normal, `0.2` slow motion, `0` stops every body in place. `phys-world` takes the same as `"time"`. |
+| `phys-freeze(ids)` | The effect that stops only those bodies (an id or a list) where they are, in the air or mid-spin, while the rest of the world goes on. A frozen body is a wall to the others. |
+| `phys-thaw(ids)` | The effect that lets them go with the velocity they had, plus the kicks they took while frozen. |
+| `phys-freeze-all(except)` | The effect that freezes every body but the ids in `except` (the player and what they carry): a time stop the player walks through. |
+| `phys-thaw-all()` | The effect that thaws them all. |
+
+Characters follow `phys-time` too: a `phys-move` while time stands still doesn't move them, and in
+slow motion they go as far as you tell them (scale `by` yourself to slow them too). Kicks a frozen
+body takes (`phys-impulse`, as if at its centre), and the `vel`, `spin` or `type` a `phys-set`
+gives it, wait for the thaw; forces are dropped.
 
 Only dynamic and kinematic bodies freeze. All of it is an effect, so recordings, F2 time
 travel and online games stay in step.
@@ -96,17 +96,17 @@ defn update(s in):
 
 ## Snapshots and rewind
 
-- `phys-snapshot(name)` keeps a copy of the whole world; `phys-restore(name)` puts it back in
-  the next step (bodies added since are reported gone, removed ones come back),
-  `phys-forget(name)` drops it. Snapshots go with the world through F2 time travel.
-- `phys-record(seconds)` starts keeping the last `seconds` of motion (`0` stops). Then
-  `phys-rewind(seconds)` plays the world backwards, bodies flying back along the paths they
-  took, and lands on the world as it was that long ago (to the nearest quarter second), from
-  where it goes on exactly as it did the first time. `phys-rewind(seconds speed)`: `2` plays
-  back twice as fast as it happened.
-- While a rewind plays the world does not step, its `phys-move`s are dropped and changes
-  made to it are lost when it lands. `phys-rewinding?(s)` is true meanwhile
-  (`phys-rewind-left(s)` gives the seconds to go), and `phys-rewound?(s)` on the update it lands.
+| Function | What it does |
+| --- | --- |
+| `phys-snapshot(name)` | The effect that keeps a copy of the whole world. Snapshots go with the world through F2 time travel. |
+| `phys-restore(name)` | The effect that puts it back in the next step (bodies added since are reported gone, removed ones come back). |
+| `phys-forget(name)` | The effect that drops it. |
+| `phys-record(seconds)` | The effect that starts keeping the last `seconds` of motion (`0` stops). |
+| `phys-rewind(seconds [speed])` | The effect that plays the world backwards, bodies flying back along the paths they took, and lands on the world as it was that long ago (to the nearest quarter second), from where it goes on exactly as it did the first time. `speed` `2` plays back twice as fast as it happened. |
+
+While a rewind plays the world does not step, its `phys-move`s are dropped and changes
+made to it are lost when it lands. `phys-rewinding?(s)` is true meanwhile
+(`phys-rewind-left(s)` gives the seconds to go), and `phys-rewound?(s)` on the update it lands.
 
 A recording keeps, per step, where the bodies that moved were, plus a copy of the world every
 quarter second: about 30 bytes per moving body per step, so 2,000 tumbling bodies over 3
@@ -322,10 +322,10 @@ update drawn body by body, 4.7 ms as a pack, the same picture.
 
 A query is answered after the next step, in the next `update`, under the id you give it:
 
-- `phys-ray(id from to)` or `phys-ray(id from to opts)`: the first body on the
-  segment. `phys-hit(s id)` is then `{"body" id "point" [..] "normal" [..] "dist" d}`, or nil.
-- `phys-area(id opts)`: the bodies overlapping a shape (the same shape fields as
-  bodies, plus `pos` and `rot`). `phys-area-hits(s id)` lists them.
+| Function | What it does |
+| --- | --- |
+| `phys-ray(id from to [opts])` | The effect that finds the first body on the segment. `phys-hit(s id)` is then `{"body" id "point" [..] "normal" [..] "dist" d}`, or nil. |
+| `phys-area(id opts)` | The effect that finds the bodies overlapping a shape (the same shape fields as bodies, plus `pos` and `rot`). `phys-area-hits(s id)` lists them. |
 
 Both skip sensors unless `"sensors" true`, and skip the bodies in `"exclude" [id ...]`.
 To check something every update, ask every update; the answer is one step behind.

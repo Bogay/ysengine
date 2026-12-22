@@ -108,17 +108,15 @@ at =: grid-to-world((p.x + (p.w / 2)) (p.y + p.h) [64 32] {"origin" [320 40] "sh
 
 ## Collision
 
-- `tile-solid?(grid cx cy solid)`: is the cell solid? Cells outside the grid
-  are solid, so nothing leaves the map.
-- `tilemap-hit?(rect grid size solid [origin])`: does a rect (`x` `y` `w` `h`) overlap a
-  solid tile? Edges that only touch don't count, like `hit?`.
-- `tilemap-move(rect dx dy grid size solid [origin])`: move a rect by `dx`, then by `dy`,
-  stopping flush against solid tiles. Returns the rect with its new `x` and
-  `y`, plus `hit-x` and `hit-y`: true when that axis was blocked. Other keys
-  are kept, so you can pass a whole entity. Moving one axis at a time is what
-  lets a box slide along a wall. Long moves go at most one tile per step, so
-  fast objects don't pass through walls. The rect should start outside solid
-  tiles.
+| Function | What it does |
+| --- | --- |
+| `tile-solid?(grid cx cy solid)` | Is the cell solid? Cells outside the grid are solid, so nothing leaves the map. |
+| `tilemap-hit?(rect grid size solid [origin])` | Does a rect (`x` `y` `w` `h`) overlap a solid tile? Edges that only touch don't count, like `hit?`. |
+| `tilemap-move(rect dx dy grid size solid [origin])` | The rect moved by `dx`, then by `dy`, stopping flush against solid tiles, with its new `x` and `y` plus `hit-x` and `hit-y`: true when that axis was blocked. Other keys are kept, so you can pass a whole entity. |
+
+`tilemap-move` moves one axis at a time, which lets a box slide along a wall. Long moves go at most
+one tile per step, so fast objects don't pass through walls. The rect should start outside solid
+tiles.
 
 ```yaml
 defn step-player(p dt grid):
@@ -129,14 +127,16 @@ defn step-player(p dt grid):
 
 ### Physics bodies for the solid tiles
 
-- `tilemap-colliders(grid size solid [opts])`: fixed [physics](physics.md) bodies for
-  the solid tiles, as a vector of `phys-add` effects. Each row's runs of solid cells
-  become one box, and a run with the same columns on the rows below joins it, so a
-  wall is one body. Options: `"origin"` `[x y]`, `"id"` (the ids' prefix, default
-  `"tile"`, giving `"tile-COL-ROW"` for a box's top left cell), `"top"` `{tile h}`
-  (those tiles are a box `h` high at the top of the cell, for planks and ledges;
-  neighbours with the same `h` join into one), and any body keys (`"friction"`,
-  `"restitution"`, ...), given to every body.
+| Function | What it does |
+| --- | --- |
+| `tilemap-colliders(grid size solid [opts])` | Fixed [physics](physics.md) bodies for the solid tiles, as a vector of `phys-add` effects. Each row's runs of solid cells become one box, and a run with the same columns on the rows below joins it, so a wall is one body. |
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `"origin"` | `[0 0]` | The grid's top left in the world. |
+| `"id"` | `"tile"` | The ids' prefix, giving `"tile-COL-ROW"` for a box's top left cell. |
+| `"top"` | | `{tile h}`: those tiles are a box `h` high at the top of the cell, for planks and ledges; neighbours with the same `h` join into one. |
+| any body key | | `"friction"`, `"restitution"`, ..., given to every body. |
 
 ```yaml
 defn start-level(s):
@@ -148,24 +148,23 @@ defn start-level(s):
 
 ## Paths
 
-- `tilemap-path(grid from to passable)`: the shortest path between two cells
-  with A*, moving up, down, left and right. Returns the list of cells from
-  `from` to `to`, both included, so `second(path)` is the next step; or `nil`
-  when there is no path (including when `to` is a wall or off the grid).
-- `tilemap-path(grid from to passable opts)`, with options:
-  - `"diagonal" true`: allow diagonal steps (cost √2). A diagonal step never
-    cuts across the corner of a cell that isn't passable.
-  - `"blocked" [[cx cy] ...]`: cells to avoid, such as other monsters. The
-    goal itself is never blocked, so a monster can path to the player.
-  - `"max" n`: give up (return `nil`) after searching `n` cells (default 10000).
-  - `"cost"`: what stepping into a cell costs, so mud can cost 3. A map from
-    tile values to costs (values not in it cost 1), or a function of the tile
-    value. A `nil` or `false` cost makes the cell impassable, so water can be
-    shut off from data: `{"mud" 3 "water" nil}`. A diagonal step costs √2
-    times the cell's cost. Keep costs at 1 or more: the search assumes no
-    step is cheaper than 1, and may miss the cheapest path otherwise.
-  - `"origin"` is ignored (cells have none), so one options map can go to
-    both `tilemap-path` and `tilemap-path-points`.
+| Function | What it does |
+| --- | --- |
+| `tilemap-path(grid from to passable [opts])` | The shortest path between two cells with A*, moving up, down, left and right: the list of cells from `from` to `to`, both included, so `second(path)` is the next step; or `nil` when there is no path (including when `to` is a wall or off the grid). |
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `"diagonal"` | false | Allow diagonal steps (cost √2). A diagonal step never cuts across the corner of a cell that isn't passable. |
+| `"blocked"` | | `[[cx cy] ...]`: cells to avoid, such as other monsters. The goal itself is never blocked, so a monster can path to the player. |
+| `"max"` | 10000 | Give up (return `nil`) after searching that many cells. |
+| `"cost"` | 1 a cell | What stepping into a cell costs: see below. |
+| `"origin"` | | Ignored (cells have none), so one options map can go to both `tilemap-path` and `tilemap-path-points`. |
+
+`"cost"` lets mud cost 3: it is a map from tile values to costs (values not in it cost 1), or a
+function of the tile value. A `nil` or `false` cost makes the cell impassable, so water can be
+shut off from data: `{"mud" 3 "water" nil}`. A diagonal step costs √2 times the cell's cost. Keep
+costs at 1 or more: the search assumes no step is cheaper than 1, and may miss the cheapest path
+otherwise.
 
 Paths are deterministic: the same grid and cells give the same path every
 time, which record/replay needs. Costs are plain sums, so the desktop and the
@@ -179,19 +178,15 @@ next =: if((count(path) > 1) second(path) [m.x m.y])
 
 ### Paths in world points
 
-- `tilemap-path-points(grid from-xy to-xy size passable [opts])`: the path
-  between two world points (`[x y]` each) as the world centres of its cells,
-  from the start cell to the goal cell, or `nil`. Options are
-  `tilemap-path`'s plus `"origin" [x y]` and `"smooth" true`. Smoothing drops
-  the points that a straight line through clear cells can skip, so a monster
-  walks straight across a room instead of in steps. A smoothed line never
-  cuts a closed corner, and never crosses a cell that costs more than the
-  cells it replaces (so it doesn't take a short cut through mud).
-- `tilemap-line-clear?(grid a b passable [opts])`: is the straight line
-  between the centres of cells `a` and `b` clear? Every cell it passes
-  through must be passable (and not `"blocked"`); where it passes exactly
-  through a corner, both cells beside the corner must be. Handy for line of
-  sight.
+| Function | What it does |
+| --- | --- |
+| `tilemap-path-points(grid from-xy to-xy size passable [opts])` | The path between two world points (`[x y]` each) as the world centres of its cells, from the start cell to the goal cell, or `nil`. Options are `tilemap-path`'s plus `"origin" [x y]` and `"smooth" true`. |
+| `tilemap-line-clear?(grid a b passable [opts])` | Is the straight line between the centres of cells `a` and `b` clear? Every cell it passes through must be passable (and not `"blocked"`); where it passes exactly through a corner, both cells beside the corner must be. Handy for line of sight. |
+
+Smoothing drops the points that a straight line through clear cells can skip, so a monster walks
+straight across a room instead of in steps. A smoothed line never cuts a closed corner, and never
+crosses a cell that costs more than the cells it replaces (so it doesn't take a short cut through
+mud).
 
 ### Flow fields: many chasers, one search
 
@@ -199,21 +194,16 @@ When many monsters chase one target, one A* search each adds up. A flow
 field searches once, outward from the goal, and then tells any cell which
 way to go.
 
-- `tilemap-flow(grid goal passable [opts])`: a Dijkstra map toward `goal` (a
-  cell, or a list of cells: the nearest one wins). Options as `tilemap-path`
-  (`"diagonal"`, `"cost"`, `"blocked"`) plus `"max"`: cells that would cost
-  more than that are left out (handy for "only chase when close"). Returns
-  `{"dist" rows "next" rows "diagonal" bool}`, rows shaped like the grid, `nil`
-  where the goal can't be reached. Keep it in the state and rebuild it when
-  the goal moves to another cell.
-- `flow-step(flow cell)`: the next cell from `cell` toward the goal on a
-  cheapest path (the cell itself at a goal), or `nil` when the goal can't be
-  reached from there. Ties break the same way every time.
-- `flow-step(flow cell blocked)`: the same, but when the next cell is in
-  `blocked` (other monsters, say) it picks the open neighbour closest to the
-  goal that is still closer than `cell`, or `cell` itself (wait a turn) if
-  there is none. Monsters then spread out instead of stacking.
-- `flow-dist(flow cell)`: the cost from `cell` to the goal, or `nil`.
+| Function | What it does |
+| --- | --- |
+| `tilemap-flow(grid goal passable [opts])` | A Dijkstra map toward `goal` (a cell, or a list of cells: the nearest one wins): `{"dist" rows "next" rows "diagonal" bool}`, rows shaped like the grid, `nil` where the goal can't be reached. Options as `tilemap-path` (`"diagonal"`, `"cost"`, `"blocked"`) plus `"max"`: cells that would cost more than that are left out (handy for "only chase when close"). |
+| `flow-step(flow cell [blocked])` | The next cell from `cell` toward the goal on a cheapest path (the cell itself at a goal), or `nil` when the goal can't be reached from there. Ties break the same way every time. |
+| `flow-dist(flow cell)` | The cost from `cell` to the goal, or `nil`. |
+
+Keep the flow field in the state and rebuild it when the goal moves to another cell. With
+`blocked` (other monsters, say), when the next cell is in it `flow-step` picks the open neighbour
+closest to the goal that is still closer than `cell`, or `cell` itself (wait a turn) if there is
+none. Monsters then spread out instead of stacking.
 
 ```yaml
 # Rebuild the field when the player changes cell; every ghost reads it.
@@ -247,10 +237,9 @@ points =: map(\(get(get(ROADS _) "at")) route)
 
 ### Following a path
 
-- `path-follow(pos path speed dt)`: move `pos` (`[x y]`) along `path` (a list
-  of `[x y]` points, or a baked [curve](curve.md)) at `speed` per second for `dt` seconds. Points it
-  reaches are dropped and leftover movement carries on to the next one.
-  Returns `[pos path]`; the path is empty once the last point is reached.
+| Function | What it does |
+| --- | --- |
+| `path-follow(pos path speed dt)` | `[pos path]`: `pos` (`[x y]`) moved along `path` (a list of `[x y]` points, or a baked [curve](curve.md)) at `speed` per second for `dt` seconds. Points it reaches are dropped and leftover movement carries on to the next one; the path is empty once the last point is reached. |
 
 ```yaml
 # Walk the monster along its smoothed path.
@@ -294,11 +283,9 @@ same answers: `nav-path` for `tilemap-path`, and `nav-flow`, `nav-step` and `nav
 
 ## Drawing
 
-- `tilemap-view(grid opts)`: a `tilemap` draw command for the grid. `opts` holds
-  the command's fields (`sheet`, `tile`, `size`, `x`, `y`, `color`, `filter`) plus
-  `"tiles"`, a map from tile values to sheet indices or region names. Tiles not
-  in that map are not drawn. Without `"tiles"`, the grid's values are used as
-  they are.
+| Function | What it does |
+| --- | --- |
+| `tilemap-view(grid opts)` | A `tilemap` draw command for the grid. `opts` holds the command's fields (`sheet`, `tile`, `size`, `x`, `y`, `color`, `filter`) plus `"tiles"`, a map from tile values to sheet indices or region names. Tiles not in that map are not drawn. Without `"tiles"`, the grid's values are used as they are. |
 
 ```yaml
 TILES =:: {".": 0, "#": 1, ">": 2}

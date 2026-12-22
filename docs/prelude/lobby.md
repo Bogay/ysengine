@@ -25,38 +25,44 @@ notice: ...                 # why the last online game ended
 Online, `env.lobby` is still there, with the `room`, so a game can tell it came
 from the lobby.
 
-## Helpers
+## Functions
 
-- `lobby?(x)` is true for an env, an input or a state with a `"lobby"` map.
-- `lobby-rooms(in)` is the last list (`[]` before the first), `lobby-status(in)`
-  is `"idle"`, `"joining"` or `"waiting"`.
-- `lobby-list()` is the effect that asks for the open rooms; they arrive in a
-  later update. `lobby-list({"watch" true})` also asks for the rooms you can
-  only watch: full ones and ones already playing, with `"full"` true.
-- `lobby-watch(room)`, `lobby-watch(room {"password" p})` watches a room's game
-  as a [spectator](../multiplayer.md#spectators): no seat, and the game starts
-  online on your machine too (`net-watching?(env)` is true). Escape stops
-  watching and goes back to the lobby.
-- `lobby-join(room)`, `lobby-join(room {"password" p})` sit in a room. A room that
-  does not exist yet is opened, and then the other options are its settings.
-- `lobby-create(opts)` opens a new room: `"room"` (a made-up name when left out),
-  `"players"` (2), `"delay"` (4), `"private"` (left out of the list; others join
-  by name) and `"password"` (everyone after you must send it).
-- Both take `"meta"`, a flat map the other players get in `env.net.meta`, such as
-  `{"name" "Ann"}` for `net-name` (see [player meta](../multiplayer.md#player-meta)).
-  `lobby-new` takes a `"meta"` option that goes with every join it makes.
-- `lobby-leave()` stands up again. Online, it ends the game for everyone and goes
-  back to the lobby: every machine runs the same update, so they all leave on the
-  same tick. Send it from `update` when any player asks (`net-inputs`), never from
-  one machine's own view of things.
-- `lobby-leave(p)` sends player `p` alone back to the lobby (every machine runs it;
-  only `p`'s goes). In a game with [open seats](../multiplayer.md#open-seats) the
-  others play on; in a room with fixed seats the game then ends for them as when
-  anyone leaves.
-- With open seats, the list also has started rooms that have a free seat
-  (`"open"` true, `"max"`, `"started"`), and `lobby-create` opens rooms that
-  start with one player (`"players"` 1); pass `{"players" 1}` to `lobby-new` too.
-- `lobby-clean-name(s)` makes a room name the relay takes: letters, digits, `-`, `_`.
+| Function | What it does |
+| --- | --- |
+| `lobby?(x)` | True for an env, an input or a state with a `"lobby"` map. |
+| `lobby-rooms(in)` | The last list of rooms (`[]` before the first). |
+| `lobby-status(in)` | `"idle"`, `"joining"` or `"waiting"`. |
+| `lobby-list([opts])` | The effect that asks for the open rooms; they arrive in a later update. `lobby-list({"watch" true})` also asks for the rooms you can only watch: full ones and ones already playing, with `"full"` true. |
+| `lobby-watch(room [opts])` | The effect that watches a room's game as a [spectator](../multiplayer.md#spectators): no seat, and the game starts online on your machine too (`net-watching?(env)` is true). `opts` may hold `"password"` and `"meta"`. Escape stops watching and goes back to the lobby. |
+| `lobby-join(room [opts])` | The effect that sits in a room. A room that does not exist yet is opened, and then the other options are its settings (as `lobby-create`'s). `opts` may hold `"password"`. |
+| `lobby-create([opts])` | The effect that opens a new room, with [the options below](#room-options). |
+| `lobby-leave([p])` | The effect that stands up again: see [Leaving](#leaving). |
+| `lobby-clean-name(s)` | A room name the relay takes: letters, digits, `-`, `_`. |
+
+### Room options
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `"room"` | a made-up name | The room's name. |
+| `"players"` | 2 | Seats in the room. |
+| `"delay"` | 4 (2 for [rollback](../multiplayer.md#rollback)) | Input delay in ticks. |
+| `"private"` | false | Left out of the list; others join by name. |
+| `"password"` | | Everyone after you must send it. |
+| `"meta"` | | A flat map the other players get in `env.net.meta`, such as `{"name" "Ann"}` for `net-name` (see [player meta](../multiplayer.md#player-meta)). `lobby-join` takes it too, and `lobby-new` takes a `"meta"` option that goes with every join it makes. |
+
+With [open seats](../multiplayer.md#open-seats), the list also has started rooms that have a free
+seat (`"open"` true, `"max"`, `"started"`), and `lobby-create` opens rooms that start with one
+player (`"players"` 1); pass `{"players" 1}` to `lobby-new` too.
+
+### Leaving
+
+`lobby-leave()` stands up again. Online, it ends the game for everyone and goes back to the lobby:
+every machine runs the same update, so they all leave on the same tick. Send it from `update` when
+any player asks (`net-inputs`), never from one machine's own view of things.
+
+`lobby-leave(p)` sends player `p` alone back to the lobby (every machine runs it; only `p`'s goes).
+In a game with open seats the others play on; in a room with fixed seats the game then ends for
+them as when anyone leaves.
 
 ## The lobby screen
 
@@ -93,13 +99,11 @@ defn view(s):
   if (s.mode == 'lobby'): lobby-view(s.lobby) play-view(s)
 ```
 
-- `lobby-new(opts)` makes the screen's state. `opts`: `"rect"` `[x y w h]` (the
-  area it fills, at least about 480 x 400; `[40 40 720 520]`), `"players"` and
-  `"delay"` for rooms it opens, `"title"`, and `"ui"` (options for `ui-new`, such
-  as a `"theme"`).
-- `lobby-update(lb in)` runs one frame and returns the screen. Read what it asked
-  for with `lobby-fx(lb)` (effects to return with `fx`) and `lobby-back?(lb)`.
-- `lobby-view(lb)` is its draw commands.
+| Function | What it does |
+| --- | --- |
+| `lobby-new(opts)` | The screen's state. `opts`: `"rect"` `[x y w h]` (the area it fills, at least about 480 x 400; `[40 40 720 520]`), `"players"` and `"delay"` for rooms it opens, `"title"`, and `"ui"` (options for `ui-new`, such as a `"theme"`). |
+| `lobby-update(lb in)` | The screen after one frame. Read what it asked for with `lobby-fx(lb)` (effects to return with `fx`) and `lobby-back?(lb)`. |
+| `lobby-view(lb)` | Its draw commands. |
 
 `examples/games/pong` uses it: Escape opens the lobby, Back plays the computer, and online,
 Escape from either player takes both back to the lobby.

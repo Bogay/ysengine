@@ -22,16 +22,14 @@ defn view(s):
 
 `examples/games/picking` shows every kind of command, 3D meshes included.
 
-## Helpers
+## Functions
 
-- `pick-at(x y [tag])` is the effect `{"pick" [x y] "tag" tag}`. The tag
-  defaults to `"pick"`. Several picks with different tags can go out in one
-  update; they are answered together. A later pick with the same tag wins.
-- `pick-mouse(in [tag])` picks at the mouse.
-- `picked(in [tag])` is the answer: the ids under the point, topmost first,
-  each once. `[]` means nothing with an id was there; `nil` means this input
-  answers no pick with that tag (none was asked for in the last update).
-- `picked-top(in [tag])` is the topmost id, or nil.
+| Function | What it does |
+| --- | --- |
+| `pick-at(x y [tag])` | The effect `{"pick" [x y] "tag" tag}`. The tag defaults to `"pick"`. Several picks with different tags can go out in one update; they are answered together, and a later pick with the same tag wins. |
+| `pick-mouse(in [tag])` | The pick at the mouse. |
+| `picked(in [tag])` | The answer: the ids under the point, topmost first, each once. `[]` means nothing with an id was there; `nil` means this input answers no pick with that tag (none was asked for in the last update). |
+| `picked-top(in [tag])` | The topmost id, or nil. |
 
 ## What counts as under the point
 

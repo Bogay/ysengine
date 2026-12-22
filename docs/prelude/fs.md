@@ -287,24 +287,38 @@ entities:
 `"json"` writes are indented JSON with the same numbers and the sorted key
 order (a JSON file's own order is not kept).
 
-## Helpers
+## Functions
 
-- `fs-list(id [path])`, `fs-read(id path [as])`, `fs-read-ordered(id path [as])`, `fs-write(id path data)`,
-  `fs-write-yaml(id path data [header])`, `fs-write-json`, `fs-write-text`, `fs-rename(id path to)`,
-  `fs-copy(id path to)`, `fs-copy-picked(id file to)`, `fs-delete(id path)`, `fs-mkdir(id path)`, `fs-watch(id paths)`, `fs-save-as(id name data)`,
-  `fs-write-canvas(id path canvas)`, `fs-save-canvas(id name canvas)`, `fs-write-bytes(id path bytes)`, `fs-read-bytes(id path)`,
-  `fs-offer(id path [name])` and `fs-open-file(id [accept] [as])` make the effects. `fs-read` reads
-  `.yaml`/`.yml` as yaml, `.json` as json, `.png` as image (its size) and anything else as text unless `as`
-  says otherwise; `fs-write` writes a string as it is, and other data as JSON for
-  a `.json` path, else as YAML.
-- `fs-file(in id)` is the handle of a file picked with `fs-open-file(id accept "file")`, or `nil`.
-  `fs-copy-picked(id handle "assets/hero.png")` puts that file in the game's folder (or `user://`):
-  how a player brings their own image or sound.
-- `fs-answer(in id)` is the whole answer, or `nil` when this input answers no
-  request with that id. `fs-ok?(in id)` is true, false, or `nil` (unanswered);
-  `fs-error`, `fs-data`, `fs-text`, `fs-entries` and `fs-bytes` (a bytes read's, decoded to a vector) pick out one part (`nil` when
-  it isn't there). `fs-bytes-base64(bytes)` and `fs-base64-bytes(text)` turn bytes into base64 and back. `fs-changed(in id)` is a watch's changed paths, and `fs-cancelled?(in id)` says
-  whether the player closed a dialog without choosing.
+The effects:
+
+| Function | What it does |
+| --- | --- |
+| `fs-list(id [path])` | Lists a folder. |
+| `fs-read(id path [as])`, `fs-read-ordered(id path [as])` | Reads a file: `.yaml`/`.yml` as yaml, `.json` as json, `.png` as image (its size) and anything else as text unless `as` says otherwise. |
+| `fs-read-bytes(id path)` | Reads any file as bytes. |
+| `fs-write(id path data)` | Writes a string as it is, and other data as JSON for a `.json` path, else as YAML. |
+| `fs-write-yaml(id path data [header])`, `fs-write-json(id path data)`, `fs-write-text(id path text)` | Writes as YAML (with `header` lines as comments), JSON or text whatever the path. |
+| `fs-write-bytes(id path bytes)`, `fs-write-canvas(id path canvas)` | Writes bytes as they are, and a canvas as a PNG. |
+| `fs-rename(id path to)`, `fs-copy(id path to)`, `fs-delete(id path)`, `fs-mkdir(id path)` | Renames, copies, deletes and makes files and folders. |
+| `fs-copy-picked(id file to)` | Copies a file the player picked into the game's folder (or `user://`): see below. |
+| `fs-watch(id paths)` | Watches files for changes. |
+| `fs-save-as(id name data)`, `fs-save-canvas(id name canvas)`, `fs-offer(id path [name])`, `fs-open-file(id [accept] [as])` | Ask the player: see [The player's own files](#the-players-own-files). |
+
+Reading the answers:
+
+| Function | What it does |
+| --- | --- |
+| `fs-answer(in id)` | The whole answer, or `nil` when this input answers no request with that id. |
+| `fs-ok?(in id)` | True, false, or `nil` (unanswered). |
+| `fs-error(in id)`, `fs-data(in id)`, `fs-text(in id)`, `fs-entries(in id)` | One part of the answer, or `nil` when it isn't there. |
+| `fs-bytes(in id)` | A bytes read's bytes, decoded to a vector. |
+| `fs-changed(in id)` | A watch's changed paths. |
+| `fs-cancelled?(in id)` | Did the player close a dialog without choosing? |
+| `fs-file(in id)` | The handle of a file picked with `fs-open-file(id accept "file")`, or `nil`. |
+| `fs-bytes-base64(bytes)`, `fs-base64-bytes(text)` | Bytes as base64, and back. |
+
+`fs-copy-picked(id handle "assets/hero.png")` puts a picked file in the game's folder (or
+`user://`): how a player brings their own image or sound.
 
 ## Replays, tests and online games
 

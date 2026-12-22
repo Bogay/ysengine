@@ -13,21 +13,17 @@ the slots held when the game started; to read a slot while the game runs (a
 next update's input (see below). Or keep what you need in the state (the snake
 sample keeps `best` there and saves it when it changes).
 
-## Helpers
+## Functions
 
-- `save-effect(data [slot])` is the effect `{"save" data "slot" slot}`. The slot
-  is `"main"` unless named. Saving `nil` deletes the slot. Combine it with other
-  effects: `fx(s save-effect({"best" 12}) {"sound" "yay"})`.
-- `save-game(state data [slot])` is `fx(state save-effect(data slot))`.
-- `load-effect([slot])` is the effect `{"load" slot}`: the next update's
-  `input.load` is `{slot: data}` with the slot as it is now, including what the
-  game saved since it started (`nil` for an empty slot).
-- `loaded-data(in [slot])` is `input.load.<slot>` of this update, or `nil`.
-- `saved-data(env [slot])` is what the slot held when the game started, or `nil`.
-- `load-save(env defaults [slot])` merges the saved slot over `defaults`. Nested
-  maps merge too and the saved value wins, so keys you add to the game later
-  still get their default in old saves. With no save it returns `defaults`.
-- `game-data(env name)` is `data/<name>.json`, or `nil`.
+| Function | What it does |
+| --- | --- |
+| `save-effect(data [slot])` | The effect `{"save" data "slot" slot}`. The slot is `"main"` unless named. Saving `nil` deletes the slot. Combine it with other effects: `fx(s save-effect({"best" 12}) {"sound" "yay"})`. |
+| `save-game(state data [slot])` | `fx(state save-effect(data slot))`. |
+| `load-effect([slot])` | The effect `{"load" slot}`: the next update's `input.load` is `{slot: data}` with the slot as it is now, including what the game saved since it started (`nil` for an empty slot). |
+| `loaded-data(in [slot])` | `input.load.<slot>` of this update, or `nil`. |
+| `saved-data(env [slot])` | What the slot held when the game started, or `nil`. |
+| `load-save(env defaults [slot])` | The saved slot merged over `defaults`, or `defaults` with no save. Nested maps merge too and the saved value wins, so keys you add to the game later still get their default in old saves. |
+| `game-data(env name)` | `data/<name>.json`, or `nil`. |
 
 ```yaml
 defn init(env)::

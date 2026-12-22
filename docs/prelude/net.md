@@ -32,43 +32,27 @@ defn update(s in):
   merge: s {"p1" p1 "p2" p2}
 ```
 
-## Helpers
+## Functions
 
-- `net-online?(x)` is true for an online game's env, input, or a state that kept
-  `env.net` under `"net"`. A state with its own
-  `"players"` key is not taken for online input: that needs `"tick"` and a vector of
-  inputs (maps with `"keys"`).
-- `net-me(env)` is the player this machine controls, from 0 (0 offline). It also
-  reads a state that kept `env.net` under `"net"`, and that is where to keep it:
-  store the whole `env.net` as `"net"` and call `net-me(s)`, never `net-me(env)` copied
-  to a key of its own. The desync check leaves out only `state.net.me` (and
-  `state.net.watching`), so a `"me"` anywhere else differs between machines and
-  every machine reports "out of sync" from tick 1. A spectator controls nobody but
-  reads 0 too: check `net-watching?` before treating player 0 as "me" (say, to
-  pick "my" seat's colour or cursor).
-- `net-watching?(env)` is true on a [spectator's](../multiplayer.md#spectators)
-  machine, which runs the game but controls nobody (`net-me` reads 0 there, so
-  a view shows player 0's side). Use it in `view`, say to show "watching" or to
-  let the spectator follow another player, never in `update`.
-- `net-name(env p)` is player `p`'s name: their account's name on a relay with
-  [accounts](../multiplayer.md#player-accounts) (`env.net.accounts`), else the
-  `"name"` in their [meta](../multiplayer.md#player-meta) (trimmed, at most 32
-  characters), else "Player 1", "Player 2", ... It reads a state that kept
-  `env.net` too. Every machine sees the same names; use them in `view`.
-- `net-meta(env p)` is the flat map player `p` sent about themselves
-  (`env.net.meta`), `{}` when they sent none. Anyone can send anything of the
-  right shape, so check what you read from it (a colour that is a colour, a
-  name you would show).
-- `net-id(env p)` is player `p`'s account id (nil without accounts).
-- `net-count(x)` is the number of players, from an input's `players` or
-  `env.net.players` (1 offline).
-- `net-input(in p)` is player `p`'s input with the shared `dt` and `tick`, shaped
-  like a normal input, so `input-actions`, `action-pressed?`, `input-stick` and the
-  rest work on it. Offline, player 0 is the input itself and every other player
-  is idle (nothing held or pressed). A player number past the end is idle too.
-- `net-inputs(in)` is every player's input, in player order (offline, only the
-  local one). `some(\(get-in(_1 ["pressed" "space"])) net-inputs(in))` asks
-  whether anyone pressed space.
+| Function | What it does |
+| --- | --- |
+| `net-online?(x)` | True for an online game's env, input, or a state that kept `env.net` under `"net"`. A state with its own `"players"` key is not taken for online input: that needs `"tick"` and a vector of inputs (maps with `"keys"`). |
+| `net-me(env)` | The player this machine controls, from 0 (0 offline). It also reads a state that kept `env.net` under `"net"`: see [Keeping env.net](#keeping-envnet). |
+| `net-watching?(env)` | True on a [spectator's](../multiplayer.md#spectators) machine, which runs the game but controls nobody (`net-me` reads 0 there, so a view shows player 0's side). Use it in `view`, say to show "watching" or to let the spectator follow another player, never in `update`. |
+| `net-name(env p)` | Player `p`'s name: their account's name on a relay with [accounts](../multiplayer.md#player-accounts) (`env.net.accounts`), else the `"name"` in their [meta](../multiplayer.md#player-meta) (trimmed, at most 32 characters), else "Player 1", "Player 2", ... It reads a state that kept `env.net` too. Every machine sees the same names; use them in `view`. |
+| `net-meta(env p)` | The flat map player `p` sent about themselves (`env.net.meta`), `{}` when they sent none. Anyone can send anything of the right shape, so check what you read from it (a colour that is a colour, a name you would show). |
+| `net-id(env p)` | Player `p`'s account id (nil without accounts). |
+| `net-count(x)` | The number of players, from an input's `players` or `env.net.players` (1 offline). |
+| `net-input(in p)` | Player `p`'s input with the shared `dt` and `tick`, shaped like a normal input, so `input-actions`, `action-pressed?`, `input-stick` and the rest work on it. Offline, player 0 is the input itself and every other player is idle (nothing held or pressed), as is a player number past the end. |
+| `net-inputs(in)` | Every player's input, in player order (offline, only the local one). `some(\(get-in(_1 ["pressed" "space"])) net-inputs(in))` asks whether anyone pressed space. |
+
+### Keeping env.net
+
+Store the whole `env.net` as `"net"` in the state and call `net-me(s)`, never `net-me(env)` copied
+to a key of its own. The desync check leaves out only `state.net.me` (and `state.net.watching`), so
+a `"me"` anywhere else differs between machines and every machine reports "out of sync" from tick
+1. A spectator controls nobody but reads 0 too: check `net-watching?` before treating player 0 as
+"me" (say, to pick "my" seat's colour or cursor).
 
 ## Open seats
 
@@ -78,15 +62,13 @@ and leave while it runs ([open seats](../multiplayer.md#open-seats)).
 for an empty one, and the tick someone sits down or leaves has `input.joined` or
 `input.left`. These read it, and also work offline (where player 0 is the only one):
 
-- `net-open?(x)` is true for an env, or a state that kept `env.net`, in an open room.
-- `net-seated(in)` is the seats taken on this tick, in order (`[0]` offline).
-- `net-here?(in p)` is whether seat `p` is taken on this tick.
-- `net-joined(in)` and `net-left(in)` are the seats someone sat down in or stood
-  up from on this tick (`[]` on most ticks).
-- `net-roster(state in)` is the state with its `"net"` brought up to date:
-  `"seated"`, and each newcomer's `"meta"` and `"accounts"` entry (cleared when
-  they leave), so `net-name`, `net-meta` and `net-id` know them. Call it first in
-  `update`; read a leaving player's name from the state before it.
+| Function | What it does |
+| --- | --- |
+| `net-open?(x)` | True for an env, or a state that kept `env.net`, in an open room. |
+| `net-seated(in)` | The seats taken on this tick, in order (`[0]` offline). |
+| `net-here?(in p)` | Whether seat `p` is taken on this tick. |
+| `net-joined(in)`, `net-left(in)` | The seats someone sat down in or stood up from on this tick (`[]` on most ticks). |
+| `net-roster(state in)` | The state with its `"net"` brought up to date: `"seated"`, and each newcomer's `"meta"` and `"accounts"` entry (cleared when they leave), so `net-name`, `net-meta` and `net-id` know them. Call it first in `update`; read a leaving player's name from the state before it. |
 
 ```yaml
 defn update(before in):

@@ -10,22 +10,22 @@ Each helper takes an optional `opts` map with the same `"font"`, `"size"` and
 where `size` is a multiple of 8px (default 2). With `"font"`, `size` is the
 font size in pixels (default 16).
 
-- `text-width(text opts?)`: width in pixels of the widest line. A text command's
-  `outline` and `shadow` don't change it: they draw around the text, not wider.
-  TTF text is shaped, so kerning and ligatures count; `"features"` (a list like
-  `["liga" "-kern" "ss01"]`, `-` for off) changes that, as it does in the `text`
-  command: `text-width("AV" {"font" "outfit" "features" ["-kern"]})`.
-- `text-line-height(opts?)`: distance from one line's top to the next.
-  That is `10 * size` for the bitmap font and the font's line height for a TTF font.
-- `text-height(text opts?)`: height of the whole block. A trailing newline
-  counts as an empty last line.
-- `text-wrap(text max-w opts?)`: breaks text at spaces into lines no wider than
-  `max-w` pixels and joins them with newlines. Existing line breaks stay, runs
-  of spaces become one, and a word wider than `max-w` gets a line of its own.
-  Chinese and Japanese text, which has no spaces, also breaks between
-  characters (Han, kana, bopomofo, CJK punctuation and fullwidth forms), but
-  never before closing punctuation or small kana (`。`, `」`, `っ`, ...) or
-  after an opening bracket or quote (`「`, `（`, ...). Korean breaks at spaces.
+| Function | What it does |
+| --- | --- |
+| `text-width(text opts?)` | The width in pixels of the widest line. A text command's `outline` and `shadow` don't change it: they draw around the text, not wider. |
+| `text-line-height(opts?)` | The distance from one line's top to the next: `10 * size` for the bitmap font and the font's line height for a TTF font. |
+| `text-height(text opts?)` | The height of the whole block. A trailing newline counts as an empty last line. |
+| `text-wrap(text max-w opts?)` | The text broken at spaces into lines no wider than `max-w` pixels, joined with newlines (see below). |
+
+TTF text is shaped, so kerning and ligatures count in `text-width`; `"features"` (a list like
+`["liga" "-kern" "ss01"]`, `-` for off) changes that, as it does in the `text` command:
+`text-width("AV" {"font" "outfit" "features" ["-kern"]})`.
+
+`text-wrap` keeps existing line breaks, turns runs of spaces into one, and gives a word wider than
+`max-w` a line of its own. Chinese and Japanese text, which has no spaces, also breaks between
+characters (Han, kana, bopomofo, CJK punctuation and fullwidth forms), but never before closing
+punctuation or small kana (`。`, `」`, `っ`, ...) or after an opening bracket or quote (`「`, `（`,
+...). Korean breaks at spaces.
 
 ```yaml
 defn view(s):
