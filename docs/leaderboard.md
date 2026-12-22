@@ -23,9 +23,8 @@ POST /boards/<board>/scores      {"name": "ann", "score": 42}
 - A refused request answers a 4xx status with `{"error": "why"}`, which the game
   sees as `http-error(in id)` (`"HTTP 422"`) and in the answer's `body`.
 
-`examples/games/leaderboard` is a game that uses it, and the same API is what
-`scripts/mock-leaderboard.py` answers, so a game can be written against the mock
-and moved to the real one by changing its URL. The project website runs one
+`examples/games/leaderboard` is a game that uses it: run the app below on your
+machine and the game finds it at `localhost:8787`. The project website runs one
 for `examples/games/leaderboard` (its Servers page).
 
 ## Try it on your machine

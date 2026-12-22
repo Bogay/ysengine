@@ -252,7 +252,7 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-no-renderer", node(&["web/no-renderer.e2e.mjs"]));
     // ysc's stack and memory limits hold in Chromium.
     s.run("web-limits", node(&["web/limits.e2e.mjs"]));
-    // The http effect through fetch, against the mock leaderboard (port 8787).
+    // The http effect through fetch, against the leaderboard app on gay-server (port 8787).
     s.run("web-http", node(&["web/http.e2e.mjs"]));
     // A cartridge loaded with http "as" "pack" in cartshell (a shelf on port 8765).
     s.run("web-cart", node(&["web/cart.e2e.mjs"]));

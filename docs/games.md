@@ -191,8 +191,8 @@
 - **`examples/games/clipping`**: `group` with `clip`: a scrolling list cut to its panel, and four 3D
   thumbnails, each with its own camera, light and depth, over the view's own 3D scene.
 - **`examples/games/leaderboard`**: the `http` effect. Mash space for five seconds, then send the
-  score to a leaderboard and show its top ten: `scripts/mock-leaderboard.py`, or the
-  [Cloudflare Worker template](leaderboard.md) under `npx wrangler dev`. Sending is
+  score to a leaderboard and show its top ten: [examples/server/server-leaderboard](leaderboard.md)
+  on gay-server, or as a Worker under `npx wrangler dev`. Sending is
   a [task](prelude/task.md): post, wait for the answer, fetch the board again.
 - **`examples/games/logtail`**: a process source ([plugins.md](plugins.md#process-sources)):
   a Python program in `plugins/tail/` reads `log.txt` and streams each line added to it

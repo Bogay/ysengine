@@ -4,11 +4,9 @@
 # five seconds, type a name and press enter: the score goes to the server
 # with a POST, and the top ten come back with a GET.
 #
-#   scripts/mock-leaderboard.py           the server, in another terminal
+#   BOARDS='{"mash": {"max": 500}}' gay server run examples/server/server-leaderboard
+#                                         the server (docs/leaderboard.md), in another terminal
 #   gay run examples/games/leaderboard
-#
-# or, for the real one (docs/leaderboard.md):
-#   gay-server run examples/server/server-leaderboard   the same address, every score in SQLite
 #
 # The server's address is config() `servers: leaderboard`, which also allows
 # requests to it; `--server leaderboard=URL` (or ?server.leaderboard=URL in
