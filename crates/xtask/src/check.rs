@@ -278,6 +278,8 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-sketch", node(&["web/sketch.e2e.mjs"]));
     // Hosted games: files in memory, the time limit and game-relative folders.
     s.run("web-host", node(&["web/host.e2e.mjs"]));
+    // The same on play.html?core=1: the hosting and the hosted game on the game core.
+    s.run("web-host-core", node(&["web/host.e2e.mjs", "core"]));
     // Game packages downloaded in the page and hosted from memory (a server on port 8766).
     s.run("web-game-pack", node(&["web/game-pack.e2e.mjs"]));
     // A kept game package updated by Range requests, and the whole download where the server ignores Range.

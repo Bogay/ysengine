@@ -120,15 +120,20 @@ sets comes out with `takeSecrets` for the page to keep.
 
 A game that hosts games gets them from the page, as a desktop game gets them from its shell. Its
 `game` effects come back from `update` (init's from `initGames`), `web/host.js` carries them
-out, and `input.games` says how each hosted game is. A hosted game is still an `engine.js` game
-of its own; it moves onto the core in a later step.
+out, and `input.games` says how each hosted game is. Each hosted game is a core game too: a
+headless `CoreGame` (`hosted` in `web/core-game.js`) with its own `WebGame`, which `host.js` steps
+on the input it routes there. Its files are the folder's with the open effect's `files`, a
+studio's edits or a game package laid over them, and its host's scenes go in as the core's
+overrides (`open`, `setOverrides`). The requests a host makes of it are the core's own calls, as
+on the desktop (`crates/gay/src/host.rs`): `statePaths`, `setState`, `console`, `keep`, `recall`
+and `setTimeLimit`. A reload of a hosted game starts it again, and the debugger and profiler
+answer that they are not there.
 
 What the core has to say (a refused request, a save that failed) goes to stderr on the desktop.
 A module has none, so the core writes its messages with `note!` (`crates/gay-core/src/notes.rs`),
 `WebGame` keeps them, and the page puts them in its log after each call (`takeNotes`).
 
-Not in that mode yet: packs over `http` (`"as" "pack"`), the page's `?server.NAME=URL`, hosted
-games that run on the core themselves, online play, a hot reload that keeps the state, and the
+Not in that mode yet: packs over `http` (`"as" "pack"`), the page's `?server.NAME=URL`, online play, a hot reload that keeps the state, and the
 debugger and profiler. A game that uses one of the others needs the default page.
 
 Physics runs inside the core (it holds `gay-physics`), so the module links Rapier: 9.0 MB

@@ -256,18 +256,25 @@ class HostedGame {
         return;
       }
     }
-    let ys;
-    try {
-      ys = openYs({ wasmUrl: parent.ys.wasmUrl });
-    } catch (e) {
-      this.error = `starting the hosted game: ${e.message}`;
-      return;
-    }
-    ys.onStderr = (t) => console.warn(`[ys ${this.id}]`, t);
-    this.game = new Game({
-      ys, canvas: null, gameUrl, srcUrl: parent.srcUrl, headless: true,
+    const opts = {
+      canvas: null, gameUrl, srcUrl: parent.srcUrl, headless: true,
       name: `${parent.name}:${this.id}`, log: (t) => { parent.log(`[${this.id}] ${t}`); this.addLog(t); },
-    });
+    };
+    let ys;
+    // A game on the core hosts core games (core-game.js `hosted`): the
+    // core has the YS runtime inside. An engine.js game opens one of its own.
+    if (parent.hosted) this.game = parent.hosted(opts);
+    else {
+      try {
+        ys = openYs({ wasmUrl: parent.ys.wasmUrl });
+      } catch (e) {
+        this.error = `starting the hosted game: ${e.message}`;
+        return;
+      }
+      ys.onStderr = (t) => console.warn(`[ys ${this.id}]`, t);
+      this.game = new Game({ ...opts, ys });
+    }
+    ys = this.game.ys;
     // `requires:` checks the renderer that draws it: the page's, through any
     // hosts in between.
     this.game.hostRenderer = parent.headless ? parent.hostRenderer ?? null : parent.renderer ?? null;
@@ -588,6 +595,12 @@ export class Hosts {
       case 'keep': {
         if (!g?.hasState) break;
         const name = keyName(e.as);
+        if (g.keepAs) {
+          // A core game keeps the state, tick and physics itself.
+          const err = g.keepAs(name);
+          if (err) this.parent.log(`[host] keep: ${err}`);
+          break;
+        }
         const old = h.kept.get(name);
         const kid = old?.id ?? 2 ** 40 + h.kept.size + 1;
         const r = await g.ys.call('engine-keep', kid, null, null);
@@ -600,6 +613,11 @@ export class Hosts {
         break;
       }
       case 'recall': {
+        if (g?.recallAs) {
+          if (g.recallAs(keyName(e.as))) { h.acc = 0; h.held = null; }
+          else this.parent.log(`[host] recall: nothing kept as "${keyName(e.as)}"`);
+          break;
+        }
         const k = h.kept.get(keyName(e.as));
         if (!g || !k) { this.parent.log(`[host] recall: nothing kept as "${keyName(e.as)}"`); break; }
         h.acc = 0;
@@ -617,13 +635,15 @@ export class Hosts {
         h.state = g ? await (e.paths ? g.getStatePaths(e.paths) : g.getState()) : null;
         break;
       case 'set-state':
-        if (g) await g.step('engine-set-state', [e.state ?? null], 'view');
+        if (g?.setState) g.setState(e.state);
+        else if (g) await g.step('engine-set-state', [e.state ?? null], 'view');
         break;
       case 'eval': {
         // The Console (crates/gay/src/host.rs, game/state.rs `console`):
         // YS in the game's runtime with S bound to its state.
         const n = e.n ?? null;
         if (!g) { h.evalAnswer = { n, error: 'the game is not running' }; break; }
+        if (g.console) { h.evalAnswer = { n, ...g.console(e.code, e.set) }; break; }
         const bind = g.hasState ? 'S =: engine-get-state()\n' : '';
         const code = e.set ? `=>: engine-set-state(${e.code})` : String(e.code ?? '');
         const r = await g.ys.eval(`!ys-0\n${bind}${code}\n`);
