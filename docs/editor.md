@@ -1138,7 +1138,10 @@ source, **Remove** takes it out, **Update all** does every one, and
 **Install** brings back any whose folder is missing. Type a source (a git URL,
 an `https://` `.gay`, `.zip` or `.tgz`, or a folder or `.gay` file on this
 machine) and press **Add** to install one. A package you changed isn't
-replaced unless **Replace changed files** is on. It runs what `gay pkg`
+replaced unless **Replace changed files** is on, and an update whose new version asks for more
+(another kind, more `requires`, an override, or any update of a `kind: source` package) stops
+with what it asks for unless **Accept what updates ask** is on
+([Updates that ask for more](plugins.md#updates-that-ask-for-more)). It runs what `gay pkg`
 runs, so a fetch holds the window for a moment; the game reloads with the new
 files. It works in the desktop editor only: a page can't fetch from git hosts,
 and a game under `gay run` can't send these requests.

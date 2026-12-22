@@ -253,6 +253,7 @@ gay pkg add examples/games/mygame ../shared/trail       # a folder, or a .gay fi
 gay pkg pack plugins/trail                     # writes trail-1.2.gay to share
 gay pkg list examples/games/mygame      # each plugin: version, where from, [changed] / [missing], who requires it
 gay pkg update examples/games/mygame    # every package (or name some) to the newest of its branch or tag
+                                        # (asks first when a version wants more: Updates that ask for more)
 gay pkg update examples/games/mygame --fix-addresses   # and write moved files' new addresses (renamed:, below)
 gay pkg verify examples/games/mygame    # do the folders still match the lock?
 gay pkg install examples/games/mygame   # fetch the locked version of any missing folder
@@ -439,6 +440,34 @@ Rules worth knowing:
 - `npm:` and `oci://` sources (`oci://` would take packages from ghcr.io and
   other OCI registries) are reserved for later engines, which will name
   what they can't fetch.
+
+### Updates that ask for more
+
+`pkg update` compares the new version's `plugin.yaml` with the installed one before it writes
+anything, and stops for a yes when the new one asks for more:
+
+- another `kind` (a `ys` package that becomes `source` or `wasm`),
+- names in `requires` the old one didn't have: capabilities it may now use (`http`, `net`) or
+  packages that come with it,
+- `override: true`, so that it stands in for the built-in plugin of its name,
+- anything at all from a `kind: source` package, a program that runs on your machine: every update
+  of one asks.
+
+```text
+$ gay pkg update examples/games/mygame trail
+trail 1.2 asks for more than the version installed:
+  - it now requires net (capabilities it may use, or packages that come with it)
+update trail anyway? [y/N]
+```
+
+Without a terminal (CI, a script) it skips that package with an error instead (the others still
+update, and the command fails at the end): give `--accept` to take what it
+asks for. The editor's Packages tool shows what it asks for and has **Accept what updates ask**
+for the same (its `{"fs" "pkg" "op" "update"}` request takes `"accept" true`).
+The new side is the fetched files' own `plugin.yaml`, inside their hash and signature, not what a
+registry's index says. The old side is the installed one, which `pkg update` won't replace when
+you changed it (without `--force`). `pkg add` prints the same list for the package it adds (and
+for each dependency it brings), without asking: adding it is the yes.
 
 ### Registries
 
