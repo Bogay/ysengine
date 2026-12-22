@@ -36,6 +36,8 @@ pub fn run(args: &[String]) -> Result<bool, String> {
 
     // --- File sizes: a second, so it runs first.
     s.run("file-sizes", xtask(&["file-sizes"]));
+    // changelog.d/'s entries are named and written so the release can put them in CHANGELOG.md.
+    s.step("changelog", |log| crate::changelog_d::check(&mut |t| log.line(t)));
 
     // --- Build
     s.run("build", cmd(&["cargo", "build", "--release"]));

@@ -73,6 +73,12 @@ Pages in `docs/` follow one shape and one voice. Match this when you write or ch
   changes its anchor: fix the links to it (`gay-server export website --strict-anchors`
   in `cargo xtask check` fails on a missing one).
 
+## Changelog
+
+A change a game author could notice gets a file in `changelog.d/` (`<name>.<kind>.md`, kind
+`breaking`, `feature` or `fix`; changelog.d/README.md), not an edit to CHANGELOG.md:
+`cargo xtask release` moves the files into CHANGELOG.md, so pull requests don't conflict there.
+
 ## Code rules
 
 - Keep the engine core thin. A new feature goes in a YS package or a plugin (docs/plugins.md) when it

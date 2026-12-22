@@ -1,6 +1,6 @@
 //! `cargo xtask release <patch|minor|major|X.Y.Z> [options]` (`just release`): prepare a
-//! release on the current branch. Run the full checks, turn CHANGELOG's Unreleased section
-//! into the new version, bump every version number, build the engine and the browser REPL
+//! release on the current branch. Run the full checks, turn changelog.d/'s entries and
+//! CHANGELOG's Unreleased section into the new version, bump every version number, build the engine and the browser REPL
 //! bundle, and commit. It never tags or pushes: you read the commit, push it and open its
 //! pull request (the commands are printed at the end); merging that pull request publishes
 //! (.github/workflows/release-publish.yml). The release workflow's prepare step runs it.
@@ -65,9 +65,11 @@ fn options(args: &[String]) -> Result<Options, String> {
     Ok(o)
 }
 
-/// The edits, by path: the new text of every file that changes.
+/// The edits, by path: the new text of every file that changes, and the files that go
+/// (changelog.d/'s entries, now in CHANGELOG.md).
 struct Edits {
     files: BTreeMap<String, String>,
+    removed: Vec<String>,
     packages: Vec<String>,
     notes: Vec<String>,
 }
@@ -83,14 +85,17 @@ fn git_files(patterns: &[&str]) -> Result<Vec<String>, String> {
 }
 
 fn plan(old: &str, new: &str, date: &str) -> Result<Edits, String> {
-    let mut e = Edits { files: BTreeMap::new(), packages: Vec::new(), notes: Vec::new() };
+    let mut e = Edits { files: BTreeMap::new(), removed: Vec::new(), packages: Vec::new(), notes: Vec::new() };
+    let fragments = crate::changelog_d::read_all()?;
+    let log = edits::changelog(&read("CHANGELOG.md")?, new, date, &crate::changelog_d::render(&fragments))?;
+    e.removed = fragments.into_iter().map(|f| f.path).collect();
     let mut edit = |path: &str, text: String| -> Result<(), String> {
         if read(path)? != text {
             e.files.insert(path.to_string(), text);
         }
         Ok(())
     };
-    edit("CHANGELOG.md", edits::changelog(&read("CHANGELOG.md")?, new, date)?)?;
+    edit("CHANGELOG.md", log)?;
 
     // Every in-repo Cargo package (all share the engine's version) at the old version.
     let mut packages = Vec::new();
@@ -200,9 +205,18 @@ pub fn run(args: &[String]) -> Result<bool, String> {
             println!("updated {path}");
         }
     }
+    for path in &plan.removed {
+        if o.dry {
+            println!("would delete {path} (in CHANGELOG.md now)");
+        } else {
+            fs::remove_file(path).map_err(|e| format!("deleting {path}: {e}"))?;
+            println!("deleted {path}");
+        }
+        changed.push(path.clone());
+    }
     println!(
         "{} files {}; packages: {}",
-        plan.files.len(),
+        plan.files.len() + plan.removed.len(),
         if o.dry { "would change" } else { "changed" },
         plan.packages.join(", ")
     );

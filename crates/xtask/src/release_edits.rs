@@ -32,8 +32,9 @@ pub fn show(v: Version) -> String {
     format!("{}.{}.{}", v.0, v.1, v.2)
 }
 
-/// `## Unreleased` keeps its place, empty, and its entries move under `## NEW (DATE)`.
-pub fn changelog(log: &str, new: &str, date: &str) -> Result<String, String> {
+/// `## Unreleased` keeps its place, empty, and its entries move under `## NEW (DATE)`, after
+/// FRAGMENTS (changelog.d/'s entries, already as `- ` items).
+pub fn changelog(log: &str, new: &str, date: &str, fragments: &str) -> Result<String, String> {
     let lines: Vec<&str> = log.split_inclusive('\n').collect();
     let start = lines
         .iter()
@@ -42,9 +43,14 @@ pub fn changelog(log: &str, new: &str, date: &str) -> Result<String, String> {
     let end = (start + 1..lines.len())
         .find(|&i| lines[i].starts_with("## "))
         .ok_or("CHANGELOG.md has no '## Unreleased' section followed by an older version")?;
-    let body: String = lines[start + 1..end].concat();
+    let body = [fragments.trim_matches('\n'), lines[start + 1..end].concat().trim_matches('\n')]
+        .iter()
+        .filter(|b| !b.trim().is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join("\n");
     if body.trim().is_empty() {
-        return Err("CHANGELOG.md's Unreleased section is empty: nothing to release".into());
+        return Err("nothing to release: changelog.d/ has no entries and CHANGELOG.md's Unreleased section is empty".into());
     }
     let heading = format!("## {new}");
     if lines.iter().any(|l| l.strip_prefix(&heading).is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '.'))) {
@@ -280,13 +286,22 @@ mod tests {
     fn changelog_moves_unreleased() {
         let log = "# Changelog\n\n## Unreleased\n\n- a\n- b\n\n## 0.4.0 (2026-12-12)\n\n- old\n";
         assert_eq!(
-            changelog(log, "0.5.0", "2026-12-20").unwrap(),
+            changelog(log, "0.5.0", "2026-12-20", "").unwrap(),
             "# Changelog\n\n## Unreleased\n\n## 0.5.0 (2026-12-20)\n\n- a\n- b\n\n## 0.4.0 (2026-12-12)\n\n- old\n"
         );
-        assert!(changelog("## Unreleased\n\n\n## 0.4.0\n", "0.5.0", "d").unwrap_err().contains("empty"));
-        assert!(changelog("## Unreleased\n- a\n", "0.5.0", "d").is_err());
-        assert!(changelog("## Unreleased\n- a\n## 0.5.0 (x)\n", "0.5.0", "d").unwrap_err().contains("already"));
-        assert!(changelog("## Unreleased\n- a\n## 0.5.0.1 (x)\n", "0.5.0", "d").is_ok());
+        assert!(changelog("## Unreleased\n\n\n## 0.4.0\n", "0.5.0", "d", "").unwrap_err().contains("nothing to release"));
+        assert!(changelog("## Unreleased\n- a\n", "0.5.0", "d", "").is_err());
+        assert!(changelog("## Unreleased\n- a\n## 0.5.0 (x)\n", "0.5.0", "d", "").unwrap_err().contains("already"));
+        assert!(changelog("## Unreleased\n- a\n## 0.5.0.1 (x)\n", "0.5.0", "d", "").is_ok());
+        // changelog.d/'s entries come first; they are enough on their own.
+        assert_eq!(
+            changelog(log, "0.5.0", "d", "- f\n  more\n").unwrap(),
+            "# Changelog\n\n## Unreleased\n\n## 0.5.0 (d)\n\n- f\n  more\n- a\n- b\n\n## 0.4.0 (2026-12-12)\n\n- old\n"
+        );
+        assert_eq!(
+            changelog("## Unreleased\n\n## 0.4.0\n", "0.5.0", "d", "- f\n").unwrap(),
+            "## Unreleased\n\n## 0.5.0 (d)\n\n- f\n\n## 0.4.0\n"
+        );
     }
 
     #[test]

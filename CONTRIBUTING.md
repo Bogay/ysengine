@@ -103,9 +103,10 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
 
 ## Changelog, versions and formats
 
-- Add a line to the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) for every change a
-  game author could notice: new API, changed behaviour, new commands, fixes they would
-  see. Mark breaking changes **Breaking**, with what to change.
+- Add a file to [changelog.d/](changelog.d/README.md) for every change a game author could
+  notice: new API, changed behaviour, new commands, fixes they would see. Mark breaking changes
+  **Breaking**, with what to change. The release puts them in [CHANGELOG.md](CHANGELOG.md); a
+  pull request doesn't edit that file, so pull requests don't conflict there.
 - [docs/stability.md](docs/stability.md) says what is public and what each version
   promises. Before 1.0, a game made for `0.1.x` must keep working on every later `0.1.x`;
   breaking changes wait for `0.2.0`.
