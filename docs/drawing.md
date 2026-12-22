@@ -85,7 +85,8 @@ sprite, as a tilemap's sheet and on a turning cube.
 - A canvas may use other canvases drawn before it, but not itself, unless it has [`feedback:
   true`](#canvases-that-build-on-their-last-picture). A `post` inside one covers the
   canvas (see [Post-processing](#post-processing)). Shaders that move with `time` are drawn at the
-  time the canvas last changed.
+  time the canvas last changed, so to keep one moving, give it the time as a param from the state
+  (`params: {now: ...}`), which changes the `draw` list every tick.
 - Over a clear background, soft edges (smooth text, `filter: linear` sprites) come out a little
   darker where they are partly clear; give it a `background` when that shows.
 - In a hosted game's `viewport`, canvas names are the hosted game's own, as asset names are.
@@ -682,6 +683,7 @@ defn view(s)::
 - A shader's `each` parameters take up to 8 floats in all, as two `vec4`s: each parameter has to
   fit in one of them, so two `vec3`s and two floats fit and three `vec3`s don't. An array can't
   be `each`.
+- `examples/games/meadow` draws a field of grass this way.
 
 ### Moving vertices: `defshader-vertex`
 
@@ -785,7 +787,7 @@ defn view(s)::
 
 - The two parts share the shader's 4 images: a name read in both counts once.
 - The image can be a canvas too. With [`feedback: true`](#canvases-that-build-on-their-last-picture) the
-  picture is a simulation that moves the mesh, such as ripples on water.
+  picture is a simulation that moves the mesh, such as ripples on water (`examples/games/meadow`).
 - Each vertex reads one point, smoothed between the pixels around it, from the full-size image
   (no smaller copies, as the fragment part gets far away). A mesh with fewer vertices than the
   image has details misses some of them.

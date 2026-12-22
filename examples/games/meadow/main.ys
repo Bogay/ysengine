@@ -1,0 +1,226 @@
+!ys-0
+
+# MEADOW: grass in the wind around a pond, moved by shaders alone.
+#   - The pond's ripples are a picture that builds on its last one (a
+#     `feedback` canvas), and the water mesh's vertices rise by it.
+#   - The wind is a picture too: gusts drift over it, and every blade leans
+#     by the wind where it stands.
+#   - The blades are one `meshes` command, and each has its own stiffness,
+#     rest lean and dryness (`param(float each)`).
+#   click    a drop where the mouse is on the water (hold to stir it)
+#   W        the wind on or off
+#   R        the rain on or off
+# See docs/drawing.md, "Moving vertices by an image" and "A value for each
+# item of a batch".
+
+W =: 640
+H =: 360
+LAND =: 12          # the ground's side, in world units, centred on 0 0
+POND =: 2.6         # the pond's radius
+LEVEL =: -0.12      # where the still water lies
+POOL =: 6.4         # the water mesh's side: its corners are under the banks
+CELLS =: 160        # the ripple picture's side, in pixels
+SIDE =: 78          # blades along each side of the land
+
+defn config()::
+  title: Meadow
+  about: 'Grass and water moved by shaders: a wind map leans each blade its own way, and ripples that remember themselves lift the pond (click it).'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#a9c8d8'
+  hdr: true
+
+# ---- the water
+
+# One step of the ripples: red is the water's height, green its height a
+# tick ago. `at` is where a drop falls (in pixels) and `push` how hard.
+defshader ripple(uv color):
+  at =: param(vec2)
+  px =: 1 / size
+  now =: image("ripples" uv)
+  across =: image("ripples" (uv + vec2(px.x 0))).r + image("ripples" (uv - vec2(px.x 0))).r
+  along =: image("ripples" (uv + vec2(0 px.y))).r + image("ripples" (uv - vec2(0 px.y))).r
+  drop =: (1 - smoothstep(0 5 distance(xy at))) * push
+  next =: ((((across + along) * 0.5) - now.g) * 0.985) - drop
+  =>: vec4(next now.r 0 1)
+
+defshader-vertex water(pos):
+  =>: pos + vec3(0 (image("ripples" uv).r * tall) 0)
+
+# The slope of the ripples turns the surface, so it catches the sky and the sun.
+defshader water(uv color):
+  d =: 0.008
+  dx =: image("ripples" (uv + vec2(d 0))).r - image("ripples" (uv - vec2(d 0))).r
+  dz =: image("ripples" (uv + vec2(0 d))).r - image("ripples" (uv - vec2(0 d))).r
+  n =: normalize(vec3((0 - (dx * 3)) 1 (0 - (dz * 3))))
+  sky =: pow((1 - max(dot(n view-dir) 0)) 2)
+  half =: normalize(view-dir + sun-dir)
+  glint =: pow(max(dot(n half) 0) 180) * 2
+  lit =: 0.5 + (0.5 * dot(n sun-dir))
+  =>: vec4(((mix(vec3(0.02 0.13 0.16) vec3(0.45 0.68 0.78) sky) * lit) + glint) 1)
+
+# ---- the grass
+
+# Gusts: noise that drifts over the land. Red is how hard the wind blows.
+# `now` is the time as a param: a canvas is drawn again only when its commands
+# change, so with the built-in `time` the wind would stand still.
+defshader gusts(uv color):
+  p =: vec2(((uv.x * 5) - (now * 0.9)) (uv.y * 5))
+  wide =: noise2(p)
+  fine =: noise2((p * 3) - vec2(now 0))
+  =>: vec4((blow * ((wide * wide) + (fine * 0.25))) 0 0 1)
+
+# uv.y runs from 1 at a blade's root to 0 at its tip, and the tip moves most.
+defshader-vertex blade(pos):
+  soft =: param(float each)
+  rest =: param(float each)
+  up =: 1 - uv.y
+  wind =: image("wind" ((pos.xz / land) + 0.5)).r
+  flutter =: sin((time * 7) + (pos.x * 9) + (pos.z * 5)) * wind * 0.06
+  lean =: (rest + (((wind * 0.27) + flutter) * soft)) * up * up
+  =>: pos + vec3(lean (0 - (lean * lean * 0.8)) (lean * 0.3))
+
+defshader blade(uv color):
+  dry =: param(float each)
+  up =: 1 - uv.y
+  fresh =: mix(vec3(0.02 0.1 0.02) vec3(0.24 0.52 0.08) up)
+  straw =: mix(vec3(0.09 0.08 0.02) vec3(0.72 0.56 0.2) up)
+  gust =: image("wind" ((world-pos.xz / land) + 0.5)).r
+  =>: vec4((mix(fresh straw dry) * (1 + (gust * up * 0.5))) 1)
+
+# ---- the land
+
+# A number from 0 to 1 for blade i, the same every run (k picks which one).
+defn chance(i k): mod((det-sin((i * 12.9898) + (k * 78.233)) * 4375.85) 1)
+
+defn from-pond(x z): clojure::math/sqrt((x * x) + (z * z))
+
+# Gentle hills, with a bowl where the pond is.
+defn ground(x z):
+  d =: from-pond(x z)
+  hills =: ((det-sin(x * 0.7) * det-cos(z * 0.6)) + 1) * 0.16
+  bank =: clamp(((d - POND) / 1.4) 0 1)
+  bowl =: clamp(((POND + 0.35) - d) 0 0.8)
+  =>: (hills * bank) - bowl
+
+GRID =: 49
+GRID-CELL =: LAND / (GRID - 1)
+defn ground-heights():
+  vec: for([j range(GRID) i range(GRID)] ground(((i * GRID-CELL) - (LAND / 2)) ((j * GRID-CELL) - (LAND / 2))))
+
+defn spot(i):
+  step =: LAND / SIDE
+  x =: ((rem(i SIDE) + chance(i 1)) * step) - (LAND / 2)
+  z =: ((quot(i SIDE) + chance(i 2)) * step) - (LAND / 2)
+  =>: vector(x ground(x z) z)
+
+defn dry-land?(p): from-pond(first(p) last(p)) > (POND + 0.3)
+
+SPOTS =: filterv(dry-land? mapv(spot range((SIDE * SIDE))))
+BLADES =: count(SPOTS)
+
+defn each-blade(f): mapv(f range(BLADES))
+defn some-dry(i): if((chance(i 6) < 0.16) (0.4 + (0.6 * chance(i 7))) (0.15 * chance(i 7)))
+defn blade-size(i): vector(1 (0.3 + (0.45 * chance(i 4))) 1)
+
+# The whole field as one command. Nothing in it changes: the shader and the
+# wind picture do the moving.
+GRASS =::
+  meshes:: vec(apply(concat SPOTS))
+  mesh: blade
+  rots:: each-blade(fn([i] ((chance(i 3) - 0.5) * 2)))
+  scales:: vec(mapcat(blade-size range(BLADES)))
+  unlit: true
+  shader: blade
+  params:
+    land:: LAND
+    soft:: each-blade(fn([i] (0.5 + chance(i 5))))
+    rest:: each-blade(fn([i] ((chance(i 8) - 0.5) * 0.2)))
+    dry:: each-blade(some-dry)
+
+# A strip of three bands that narrows to a tip.
+defn blade-mesh()::
+  mesh-make: blade
+  positions: [-0.03, 0, 0, 0.03, 0, 0, -0.026, 0.35, 0, 0.026, 0.35, 0, -0.017, 0.7, 0, 0.017, 0.7, 0, 0, 1, 0]
+  uvs: [0, 1, 1, 1, 0, 0.65, 1, 0.65, 0, 0.3, 1, 0.3, 0.5, 0]
+  indices: [0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4, 4, 5, 6]
+
+defn init(env):
+  fx:
+    hash-map("t" 0 "wind" true "rain" true "drop" nil)
+    mesh-heightfield("land" ground-heights() GRID GRID-CELL)
+    mesh-heightfield("pool" vec(repeat((97 * 97) 0)) 97 (POOL / 96))
+    blade-mesh()
+
+# ---- the game
+
+CAMERA =::
+  camera3d: [0, 3.1, 6.4]
+  target: [0, -0.3, 0.4]
+  fov: 50
+  sky: {top: '#5f97c4', horizon: '#d5e6ea', bottom: '#6f8a6a'}
+
+defn pressed?(input k): get-in(input ["pressed" k])
+
+# Where the mouse points at the pond, in the ripple picture's pixels, or nil.
+defn on-water(mouse):
+  ray =: cam3-ray(CAMERA mouse.x mouse.y W H)
+  far =: ray3-plane(ray vector(0 LEVEL 0) [0 1 0])
+  when far:
+    x _ z =: ray3-at(ray far)
+    when from-pond(x z) < POND:
+      mapv: fn([v] (((v / POOL) + 0.5) * CELLS)) vector(x z)
+
+# A raindrop falls every 40 ticks, somewhere on the pond.
+defn raindrop(t):
+  when zero?(rem(t 40)):
+    turn =: chance(t 1) * 6.28
+    far =: chance(t 2) * 0.35 * CELLS
+    vector: ((CELLS / 2) + (far * det-cos(turn))) ((CELLS / 2) + (far * det-sin(turn)))
+
+defn update(s input):
+  t =: s.t + 1
+  poked =: when(get-in(input ["mouse" "down"]) on-water(input.mouse))
+  wind =: if(pressed?(input "w") not(s.wind) s.wind)
+  rain =: if(pressed?(input "r") not(s.rain) s.rain)
+  drop =: poked || when(rain raindrop(t))
+  =>: hash-map("t" t "wind" wind "rain" rain "drop" drop)
+
+# The two pictures the shaders read, drawn before what reads them.
+defn pictures(s)::
+- canvas: ripples
+  size:: vector(CELLS CELLS)
+  background: '#000000'
+  feedback: true
+  draw:
+  - rect:: vector(0 0 CELLS CELLS)
+    shader: ripple
+    params:: hash-map("at" (s.drop || [0 0]) "push" if(s.drop 0.35 0))
+- canvas: wind
+  size: [64, 64]
+  draw:
+  - rect: [0, 0, 64, 64]
+    shader: gusts
+    params:: hash-map("blow" if(s.wind 1 0.08) "now" (s.t / 60))
+
+defn land-and-water()::
+- light3d: [-0.5, -1, 0.35]
+  color: '#fff2d8'
+  ambient: '#5a6a70'
+- mesh: land
+  pos:: vector((LAND / -2) 0 (LAND / -2))
+  color: '#4a5a2a'
+- mesh: pool
+  pos:: vector((POOL / -2) LEVEL (POOL / -2))
+  unlit: true
+  shader: water
+  params: {tall: 0.35}
+
+defn hud(s)::
+- text:: str("click the pond   W wind " if(s.wind "on" "off") "   R rain " if(s.rain "on" "off"))
+  x: 10
+  y:: H - 18
+  color: '#ffffff'
+
+defn view(s): concat(pictures(s) vector(CAMERA) land-and-water() vector(GRASS) hud(s))
