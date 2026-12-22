@@ -56,6 +56,22 @@ Where things are:
 | `build/` | Build-script code shared by the engine, crates/gay-core and web/engine (prelude, notices, precompile) |
 | `docs/` | Guides; `docs/prelude/` has one page per prelude module |
 
+## Where a new plugin or package goes
+
+The engine keeps a plugin or package (`plugins/<name>/`, or a native crate; [docs/plugins.md](docs/plugins.md))
+when several kinds of game can use it, or when it reads a file format or talks to a service.
+`structure` (bricks welded together that break under force) and `gesture` (recognising drawn
+strokes) are this kind: neither is tied to one game's design.
+
+A plugin whose rules make sense for one kind of play only goes in that game's own `plugins/`
+in [gay-engine-examples](https://github.com/Bogay/gay-engine-examples), because its rules
+follow that game's design. The planned `factory` package (belts and machines) is this kind.
+
+- How many games use a plugin today is a hint, not the test. It moves into the engine when a
+  second kind of game needs it.
+- What such a game needs from the engine itself, such as faster batch drawing, is a change to
+  the engine of its own, made here.
+
 ## Before you push
 
 ```bash

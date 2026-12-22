@@ -83,6 +83,9 @@ A change a game author could notice gets a file in `changelog.d/` (`<name>.<kind
 
 - Keep the engine core thin. A new feature goes in a YS package or a plugin (docs/plugins.md) when it
   can; change the core only for what those can't do.
+- A new plugin or package goes in the engine when more than one kind of game can use it, or it reads
+  a format or talks to a service; one game's rules stay in that game's own `plugins/` in
+  gay-engine-examples (CONTRIBUTING.md, "Where a new plugin or package goes").
 - Before each minor release, and after a big refactor merges (a crate split, a replaced subsystem),
   review code quality: duplicate helpers, stale comments, oversized files, inconsistent patterns.
   Fix what it finds in small pull requests before the release is prepared (CONTRIBUTING.md,
