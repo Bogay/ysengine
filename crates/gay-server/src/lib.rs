@@ -22,6 +22,7 @@ pub mod blobs;
 pub mod bundle;
 pub mod channels;
 pub mod export;
+mod first_bytes;
 pub mod lint;
 pub mod log;
 pub mod metrics;

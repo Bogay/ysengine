@@ -4,7 +4,7 @@
 use gay_server::server::{start, Options, Running};
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 // As gay-server's main.rs: counts allocations for limits.memory-mb.
@@ -162,16 +162,93 @@ fn metrics() {
 }
 
 #[test]
-fn https() {
+fn connection_limit() {
+    let dir = app("connections", "routes =::\n- [GET, /, home]\ndefn home(req): text('ok')\n", "limits: {connections: 2}\n");
+    let s = start(&dir, Options { port: Some(0), isolates: Some(1), quiet: true, metrics: Some("127.0.0.1:0".into()), ..Options::default() }).unwrap();
+    // One connection, asked and kept open.
+    let ask = |c: &mut std::net::TcpStream| {
+        c.write_all(b"GET / HTTP/1.1\r\nhost: x\r\n\r\n").unwrap();
+        let mut buf = [0; 1024];
+        let n = c.read(&mut buf).unwrap();
+        String::from_utf8_lossy(&buf[..n]).into_owned()
+    };
+    let open = || {
+        let c = std::net::TcpStream::connect(s.addr).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        c
+    };
+    let (mut a, mut b) = (open(), open());
+    assert!(ask(&mut a).starts_with("HTTP/1.1 200"));
+    assert!(ask(&mut b).starts_with("HTTP/1.1 200"));
+    let mut c = open();
+    let r = ask(&mut c).to_lowercase();
+    assert!(r.starts_with("http/1.1 503") && r.contains("retry-after: 1") && r.contains("connection: close"), "{r}");
+    // The open ones go on, and a place that frees up is taken.
+    assert!(ask(&mut a).starts_with("HTTP/1.1 200"));
+    drop(b);
+    let t0 = Instant::now();
+    loop {
+        let r = ask(&mut open());
+        if r.starts_with("HTTP/1.1 200") {
+            break;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(5), "{r}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
+    let m = agent.get(format!("http://{}/metrics", s.metrics_addr.unwrap())).call().unwrap().body_mut().read_to_string().unwrap();
+    assert!(m.contains("\ngay_server_connections ") && !m.contains("\ngay_server_connections_refused_total 0\n"), "{m}");
+}
+
+#[test]
+fn a_websocket_holds_its_connection() {
+    let main = "routes =::\n- [GET, /, home]\ndefn home(req): text('ok')\ndefn room(state event now):: {state: 1}\n";
+    let dir = app("connections-ws", main, "limits: {connections: 1}\nactors: {room: {path: /room/:name, handler: room}}\n");
+    let s = serve(&dir, 1);
+    let mut ws = std::net::TcpStream::connect(s.addr).unwrap();
+    ws.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    ws.write_all(b"GET /room/a HTTP/1.1\r\nhost: x\r\nupgrade: websocket\r\nconnection: upgrade\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n").unwrap();
+    let mut buf = [0; 512];
+    let n = ws.read(&mut buf).unwrap();
+    assert!(buf[..n].starts_with(b"HTTP/1.1 101"), "{}", String::from_utf8_lossy(&buf[..n]));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(get(&s, "/").0, 503);
+    drop(ws);
+    let t0 = Instant::now();
+    while get(&s, "/").0 != 200 {
+        assert!(t0.elapsed() < Duration::from_secs(5), "the socket's place never freed up");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A client that trusts the test certificates' CA; a 503 is a reply, not an error.
+fn tls_agent(tls: &Path) -> ureq::Agent {
     use gay_server::load::{load, Pem};
+    let pem = std::fs::read(tls.join("ca.pem")).unwrap();
+    let der = load::<Pem>(&pem[..]).unwrap().0.remove(0).1;
+    let roots = ureq::tls::RootCerts::Specific(std::sync::Arc::new(vec![ureq::tls::Certificate::from_der(&der).to_owned()]));
+    ureq::Agent::config_builder().http_status_as_error(false).tls_config(ureq::tls::TlsConfig::builder().root_certs(roots).build()).build().into()
+}
+
+#[test]
+fn connection_limit_https() {
+    let tls = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/tls");
+    let dir = app("connections-tls", "routes =::\n- [GET, /, home]\ndefn home(req): text('ok')\n", "limits: {connections: 1}\n");
+    let s = start(&dir, Options { port: Some(0), quiet: true, tls: Some((tls.join("cert.pem"), tls.join("key.pem"))), ..Options::default() }).unwrap();
+    // A client holds its place before the TLS handshake too.
+    let held = std::net::TcpStream::connect(s.addr).unwrap();
+    let r = tls_agent(&tls).get(format!("https://localhost:{}/", s.addr.port())).call().unwrap();
+    assert_eq!((r.status().as_u16(), &r.headers()["retry-after"]), (503, &"1".parse().unwrap()));
+    drop(held);
+}
+
+#[test]
+fn https() {
     let tls = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/tls");
     let dir = app("tls", "routes =::\n- [GET, /, home]\ndefn home(req): text('secure')\n", "");
     let s = start(&dir, Options { port: Some(0), quiet: true, tls: Some((tls.join("cert.pem"), tls.join("key.pem"))), ..Options::default() }).unwrap();
     assert!(s.https);
-    let pem = std::fs::read(tls.join("ca.pem")).unwrap();
-    let der = load::<Pem>(&pem[..]).unwrap().0.remove(0).1;
-    let roots = ureq::tls::RootCerts::Specific(std::sync::Arc::new(vec![ureq::tls::Certificate::from_der(&der).to_owned()]));
-    let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(ureq::tls::TlsConfig::builder().root_certs(roots).build()).build().into();
+    let agent = tls_agent(&tls);
     let url = format!("https://localhost:{}/", s.addr.port());
     assert_eq!(agent.get(&url).call().unwrap().body_mut().read_to_string().unwrap(), "secure");
     // Plain HTTP to the TLS port gets nowhere.
