@@ -516,6 +516,7 @@ impl Gpu {
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&normal) },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
             wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&self.linear_sampler) },
+            wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.wrap_samplers[5]) },
         ];
         for (k, v) in images.iter().enumerate() {
             entries.push(wgpu::BindGroupEntry { binding: 2 + k as u32, resource: wgpu::BindingResource::TextureView(v) });

@@ -382,6 +382,14 @@ defn ray3-plane(ray point n):
 #   fx(s mesh-heightfield("hills" hs 16 0.5))
 #   fx(s mesh-heightfield("hills" hs 16 0.5 8))   # draw with "repeat" true
 #   fx(s mesh-heightfield("hills" hs 16 0.5 1 {"flat" true}))
+# For ground made of chunks, opts also takes:
+# - "border" true: heights has one more height on every side (and w counts
+#   them), read for the edge normals only, so two chunks shade alike where
+#   they meet. Vertex (0, 0) is then the height at column 1 of row 1.
+# - "step" n: a vertex every n heights (and at the last), for a far chunk.
+#   Its normals are still those of the full field.
+# - "skirt" depth: walls hanging depth down from the edges, which cover the
+#   cracks where a chunk meets one with another step.
 # Any other mesh is the same effect with your own "positions", "indices" and
 # optionally "normals", "uvs" and "colors" (see docs/3d.md).
 defn mesh-heightfield:
@@ -389,20 +397,34 @@ defn mesh-heightfield:
   (name heights w cell uv-scale): mesh-heightfield(name heights w cell uv-scale {})
   (name heights w cell uv-scale opts):
     d =: quot(count(heights) w)
+    b =: if(get(opts "border") 1 0)
+    step =: max(1 get(opts "step" 1))
+    lx =: w - 1 - (2 * b)
+    lz =: d - 1 - (2 * b)
+    # The columns and rows with a vertex, counted without the border.
+    is =: conj(vec(range(0 lx step)) lx)
+    js =: conj(vec(range(0 lz step)) lz)
+    n =: count(is)
+    m =: count(js)
     su =: if(number?(uv-scale) uv-scale first(uv-scale))
     sv =: if(number?(uv-scale) uv-scale second(uv-scale))
-    pos =: for([k range(count(heights))] vector((rem(k w) * cell) get(heights k) (quot(k w) * cell)))
-    idx =: for([j range(d - 1) i range(w - 1) :let [a ((j * w) + i)]] vector(a (a + w) (a + 1) (a + 1) (a + w) (a + w + 1)))
-    uvs =: for([k range(count(heights))] vector(((rem(k w) * su) / (w - 1)) ((quot(k w) * sv) / (d - 1))))
-    fx =: hash-map("mesh-make" name "positions" vec(apply(concat pos)) "uvs" vec(apply(concat uvs)) "indices" vec(apply(concat idx)))
-    =>: if(get(opts "flat") fx assoc(fx "normals" mesh-impl-heightfield-normals(heights w d cell)))
+    pos =: vec(apply(concat for([j js i is] vector((i * cell) get(heights (((j + b) * w) + i + b)) (j * cell)))))
+    uvs =: vec(apply(concat for([j js i is] vector(((i * su) / lx) ((j * sv) / lz)))))
+    idx =: vec(apply(concat for([j range(m - 1) i range(n - 1) :let [a ((j * n) + i)]] vector(a (a + n) (a + 1) (a + 1) (a + n) (a + n + 1)))))
+    normals =: when-not(get(opts "flat") mesh-impl-heightfield-normals(heights w d cell b is js))
+    fx =: hash-map("mesh-make" name "positions" pos "uvs" uvs "indices" idx)
+    fx =: if(normals assoc(fx "normals" normals) fx)
+    =>: if(get(opts "skirt") mesh-impl-skirt(fx n m get(opts "skirt")) fx)
 
-# A normal per height of a w * d field, from the slope between the
-# neighbours on each side (one side at an edge).
-defn mesh-impl-heightfield-normals(heights w d cell):
+# A normal for each vertex of a w * d field (at columns is of rows js, b
+# heights in from its edge), from the slope between the heights on each side
+# (one side at an edge of the field).
+defn mesh-impl-heightfield-normals(heights w d cell b is js):
   h =: fn([i j] get(heights ((j * w) + i)))
   ns =:
-    for [j range(d) i range(w)]:
+    for [vj js vi is]:
+      i =: vi + b
+      j =: vj + b
       i0 =: max((i - 1) 0)
       i1 =: min((i + 1) (w - 1))
       j0 =: max((j - 1) 0)
@@ -412,6 +434,30 @@ defn mesh-impl-heightfield-normals(heights w d cell):
       l =: clojure::math/sqrt((nx * nx) + 1 + (nz * nz))
       =>: vector((nx / l) (1 / l) (nz / l))
   =>: vec(apply(concat ns))
+
+# A grid mesh of n * m vertices with walls hanging depth down from its four
+# edges, facing out. The walls' feet take the uvs and normals of the edge
+# above them, so a wall seen through a crack is coloured like the ground.
+defn mesh-impl-skirt(fx n m depth):
+  rim =:
+    vec: concat(
+      range((n - 1))
+      map(\((_ * n) + (n - 1)) range((m - 1)))
+      map(\(((m - 1) * n) + _) range((n - 1) 0 -1))
+      map(\(_ * n) range((m - 1) 0 -1)))
+  size =: count(rim)
+  feet =: fn([key k f] vec(concat(get(fx key) mapcat(\(f(subvec(get(fx key) (_ * k) ((_ + 1) * k)))) rim))))
+  walls =:
+    for [k range(size)]:
+      p =: get(rim k)
+      q =: get(rim rem((k + 1) size))
+      p2 =: (n * m) + k
+      q2 =: (n * m) + rem((k + 1) size)
+      =>: vector(p q p2 q q2 p2)
+  fx =: assoc(fx "indices" vec(concat(get(fx "indices") apply(concat walls))))
+  fx =: assoc(fx "uvs" feet("uvs" 2 identity))
+  fx =: assoc(fx "positions" feet("positions" 3 \(assoc(_ 1 (get(_ 1) - depth)))))
+  =>: if(get(fx "normals") assoc(fx "normals" feet("normals" 3 identity)) fx)
 
 # The ground's height at world x, z on the mesh mesh-heightfield makes from
 # the same heights, w and cell: on the triangle of the square under the

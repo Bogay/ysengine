@@ -1001,6 +1001,10 @@ defn view(s)::
 
 - A shader reads up to 4 images by name (each name is one, however often it is read).
   They are sampled smoothly, at `uv` 0..1 across the image.
+  Outside 0..1 the image's edge goes on.
+- `image-repeat("name" uv)` tiles the image outside 0..1, for a pattern that covers a wide
+  surface, such as [painted ground](3d.md#ground-made-of-chunks). An image read both ways counts
+  as two of the four.
 - The names are looked up where the command using the shader stands, so draw the group
   `into` the image before it. A name with no image reads clear (0 everywhere), and the
   command says so.
