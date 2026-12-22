@@ -242,7 +242,12 @@ defn ed-drag-from(s id m g):
 defn ed-on-pick(s in):
   ids =: picked(in "sel")
   d =: s.drag
-  if (nil?(ids) || not(get(d "pending"))): s ed-pick-hit(s ids)
+  cond:
+    nil?(ids): s
+    get(d "pending"): ed-pick-hit(s ids)
+    # A press in the 3D view (52-3d.ys).
+    get(d "pick"): ed-3d-on-pick(s ids)
+    else: s
 
 defn ed-pick-hit(s ids):
   d =: s.drag
@@ -339,8 +344,11 @@ defn ed-view-input(s ui r in):
   wheel =: get-in(in ["mouse" "wheel"] 0)
   cam =: ed-tool-call(s "camera?" [s] true)
   s =: if((cam && (s.mode != "play")) ed-view-keys(s ui r in) s)
+  # In a 3D scene every tool looks through the 3D tool's camera (52-3d.ys).
+  c3 =: when(((s.mode != "play") && (get(s "tool") != "3d") && ed-3d-scene?(s)) ed-3d-cam-input(ed-3d-keep(s) r in inside))
   cond:
     (s.mode == "play"): vector(s [])
+    c3: vector(c3 [])
     (cam && s.pan && (get(held "mouse-right") || get(held "mouse-middle"))): vector(ed-pan(s r m) [])
     (cam && s.pan): vector(assoc(s "pan" nil) [])
     (cam && inside && (get(p "mouse-right") || get(p "mouse-middle"))): vector(assoc(s "pan" hash-map("at" m "cam" s.cam)) [])

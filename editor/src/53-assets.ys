@@ -740,28 +740,24 @@ defn ed-assets-3d-entity?(s e):
   look =: if(sequential?(look) first(look) look)
   =>: boolean(ed-3d-scene?(s) && (ed-pos3?(get(m "pos")) || (map?(look) && get(look "mesh"))))
 
-# Where a dropped 3D entity lands: on top of the entity under the mouse,
-# else on the ground plane (y = 0, lifted by the mesh's known bounds so
-# it rests on the ground), snapped with Grid on.
+# Where a dropped 3D entity lands: on the top of the first entity the mouse
+# ray meets, over the point it meets (its mesh's triangles, or its bounds
+# while they aren't known: 52-3d-pick.ys), so a drop on a wall's side goes
+# on the wall; else on the ground plane (y = 0). Lifted by the dropped
+# mesh's own bounds so it rests there, snapped with Grid on.
 defn ed-assets-drop-pos(s r m e):
   ray =: ed-3d-ray(s r m)
-  hit =: first(sort-by(first keep(fn([[id ent]] when-let([t ray3-box(ray box3(get(ent "pos") get(ent "scale" 1)))] vector(t id ent))) ed-3d-shown(s))))
+  hit =: ed-3d-ray-hit(s ray true)
   step =: get(ed-3d-view(s) "snap-move")
   snap =: \(ed-3d-snap(s step _))
-  if hit:
-    then:
-      ent =: nth(hit 2)
-      p =: ray3-at(ray first(hit))
-      sc =: get(ent "scale" 1)
-      top =: (get(ent "pos").1 + (if(number?(sc) sc nth(sc 1)) / 2.0))
-      =>: vector(snap(p.0) top snap(p.2))
-    else:
-      p =: ed-3d-on-plane(s r m [0 0 0]) || [0 0 0]
-      look =: get(ed-merged(get(s "prefabs" {}) e) "look")
-      look =: if(sequential?(look) first(look) look)
-      bounds =: map?(look) && get(look "mesh") && get-in(s ["mesh-bounds" get(look "mesh")])
-      lift =: cond(bounds (0 - get(bounds 0).1) (map?(look) && get(look "sprite")) 0.5 true 0)
-      =>: vector(snap(p.0) lift snap(p.2))
+  look =: get(ed-merged(get(s "prefabs" {}) e) "look")
+  look =: if(sequential?(look) first(look) look)
+  bounds =: map?(look) && get(look "mesh") && get-in(s ["mesh-bounds" get(look "mesh")])
+  sc =: ed-3d-scale3(e)
+  lift =: cond(bounds (0 - (get(bounds 0).1 * sc.1)) (map?(look) && get(look "sprite")) 0.5 true 0)
+  p =: if(hit ray3-at(ray first(hit)) (ed-3d-on-plane(s r m [0 0 0]) || [0 0 0]))
+  ground =: if(hit ed-3d-top(s nth(hit 2) p) 0)
+  =>: vector(snap(p.0) ed-tidy((ground + lift)) snap(p.2))
 
 # Does this dropped entity land in the 3D scene (at the ghost's pos)?
 # A mesh, a 3D prefab, or a sprite (which stands there as a billboard

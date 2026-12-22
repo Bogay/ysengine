@@ -286,7 +286,8 @@ background colour.
 | `"input"` | false | While it plays, it gets your keys and text, and the mouse in its own canvas coordinates (the buttons and the wheel only while the mouse is inside the rect). You still get your own input too. |
 | `"id"` | | An id for your own picks of the viewport. |
 
-`"full-bright" true` draws every `color` tint white (its alpha kept), shades each face grey by which
+`"full-bright" true` draws every `color` tint white (its alpha kept; a `blend: add` draw keeps its
+colour, so a dark glow stays dark), shades each face grey by which
 way it turns (up lightest, then x, z, down) and lighter higher up (from y 0 to about y 1.7), in
 place of the game's `light3d`, and leaves out point lights and fog, so a dark level shows and a
 box's top stands out from the floor. The game itself never sees `cut-y` or `full-bright`; without

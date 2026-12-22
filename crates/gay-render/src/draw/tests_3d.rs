@@ -408,6 +408,23 @@ fn viewport_cut_y_and_full_bright() {
     assert_eq!(places[0].view3d, View3d { cut_y: Some(2.0), full_bright: false });
 }
 
+/// Full bright keeps a `blend: add` draw's colour: a black glow adds
+/// nothing, and painted white it would cover the scene behind it.
+#[test]
+fn full_bright_keeps_additive_colours() {
+    let hosted = hosted_one(json!([
+        {"camera3d": [0, 10, 0], "target": [0, 0, 0], "up": [0, 0, -1]},
+        {"mesh": "cube", "id": "floor", "color": [1, 0, 0, 1]},
+        {"mesh": "cube", "id": "glow", "color": [0, 0, 0, 1], "blend": "add"},
+    ]));
+    let mut t = Cube;
+    let mut b = Builder::new(&mut t);
+    b.hosted = hosted;
+    b.command(&json!({"viewport": "g", "rect": [0, 0, 400, 200], "full-bright": true})).unwrap();
+    let tints: Vec<_> = b.clipped[0].draws.iter().map(|d| (d.blend, d.tint)).collect();
+    assert_eq!(tints, [(Blend::Alpha, [1.0; 4]), (Blend::Add, [0.0, 0.0, 0.0, 1.0])]);
+}
+
 #[test]
 fn picks_through_viewports() {
     let hosted = hosted_one(json!([
