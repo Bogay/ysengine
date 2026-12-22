@@ -28,7 +28,7 @@ Where things are:
 | `crates/gay/src/app/` | The window and event loop (`gay run`, online play, recording) |
 | `crates/gay/src/render/` | The renderer tests that open a game |
 | `crates/gay/src/network/` | Online play over WebSocket/WebTransport (the client), rollback, `gay token` (the wire format and netcode are in gay-formats) |
-| `crates/gay/src/packages/` | This build's licence and third-party notices (`gay licenses`; bundles get them through `bundle::Notices`) |
+| `crates/gay/src/packages/` | This build's licence and third-party notices (`gay licenses`; bundles get them through `gay_packages::Notices`) |
 | `crates/gay-packages/` | Packages and plugins: `gay pkg`, registries, game packages kept at run time and their updates, `gay bundle`, the SBOM, the cache folder |
 | `crates/gay/src/data/` | The editor's `fs` operations |
 | `crates/gay-desktop/` | What owns an OS handle, behind the core's `Platform` (`os::Desktop`): window looks and cursors, the desk, audio, gamepads, keys, file dialogs, clipboard, notifications, crash reports, system fonts, the keychain, process sources; the cargo features audio/gamepad/clipboard/dialogs/keychain/notify are its |

@@ -12,10 +12,12 @@ path = "src/lib.rs"
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
+# Signing packages (`--sign`) and checking their signatures.
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
 getrandom = "0.3"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
+# Fetching packages, registries and the web packages. rustls with ring, like the relay's TLS.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 gay-core = { path = "../gay-core" }
@@ -26,5 +28,6 @@ gay-ys-host = { path = "../gay-ys-host" }
 
 [dev-dependencies]
 gay-test-skip = { path = "../gay-test-skip" }
+# Building a .tgz for web_pkgs.
 tar = { version = "0.4", default-features = false }
 flate2 = "1"

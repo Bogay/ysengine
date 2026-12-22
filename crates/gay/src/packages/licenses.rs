@@ -168,11 +168,11 @@ mod tests {
     }
     use serde_yaml_ng::Value;
 
-    /// The crates.io names in the engine manifest's `[dependencies]`.
+    /// The crates.io names in the `[dependencies]` of the engine's and gay-packages' manifests.
     fn direct_dependencies() -> Vec<String> {
         let mut in_deps = false;
         let mut names = Vec::new();
-        for l in include_str!("../../Cargo.toml").lines() {
+        for l in include_str!("../../Cargo.toml").lines().chain(include_str!("../../../gay-packages/Cargo.toml").lines()) {
             if l.starts_with('[') {
                 in_deps = l == "[dependencies]";
             } else if in_deps && !l.starts_with('#') {

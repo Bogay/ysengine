@@ -13,10 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-# Player accounts: login tokens (JWTs) signed with HS256 or Ed25519 (crates/gay-formats/src/auth.rs).
 base64 = "0.22"
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
-sha2 = "0.10"
 # The QR code a phone scans to play a game linked to the editor (src/remote/qr.rs).
 qrcodegen = { version = "1.8", optional = true }
 # Random signing keys for `gay token keygen`.
@@ -51,6 +48,7 @@ gay-core = { path = "../gay-core" }
 # What owns an OS handle: audio, gamepads, the clipboard, dialogs, the
 # keychain, notifications, windows' looks, system fonts, process sources.
 gay-desktop = { path = "../gay-desktop", default-features = false }
+# `gay pkg`, `gay bundle`, `gay sbom` and the game packages kept at run time.
 gay-packages = { path = "../gay-packages" }
 # gay-server apps' code as the lint, the LSP and the editor see it (its code.rs).
 # Without its json-order (serde_json's preserve_order): the engine's maps keep sorted keys.
@@ -66,11 +64,7 @@ gay-render = { path = "../gay-render" }
 # glibc's malloc was about a fifth of a tick (just perf, swarm).
 mimalloc = { version = "0.1", default-features = false }
 winit = "0.30"
-zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
-# The `http` effect (crates/gay-http): plain GET/POST with JSON from game code,
-# to hosts the game's config() allows. rustls with ring, like the relay's TLS.
-ureq = { version = "3", default-features = false, features = ["rustls"] }
-# Checking an `http` effect's URL against the allow-list.
+# The host of the URL a `gay script` fetch asks for (src/tools/script.rs).
 url = "2"
 
 [build-dependencies]
@@ -81,10 +75,10 @@ serde_yaml_ng = "0.10"
 [dev-dependencies]
 # Skips a test that misses a prerequisite, or fails it under CI (scripts/ci-skips.txt).
 gay-test-skip = { path = "../gay-test-skip" }
-# Tests: the particle GPU readback, and building a .tgz for web_pkgs.
+# Tests: the particle GPU readback.
 bytemuck = { version = "1", features = ["derive"] }
-tar = { version = "0.4", default-features = false }
-flate2 = "1"
+# Tests: the URL parser requests go through (src/sandbox_tests.rs).
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 # The renderer's test helpers, for its tests that open a game (src/render/).
 gay-render = { path = "../gay-render", features = ["test-support"] }
 proptest = { version = "1", default-features = false, features = ["std"] }

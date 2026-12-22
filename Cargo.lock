@@ -1647,8 +1647,6 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "bytemuck",
- "ed25519-dalek",
- "flate2",
  "gay-core",
  "gay-desktop",
  "gay-formats",
@@ -1671,8 +1669,6 @@ dependencies = [
  "rustls-native-certs",
  "serde_json",
  "serde_yaml_ng",
- "sha2 0.10.9",
- "tar",
  "tokio",
  "tungstenite 0.30.0",
  "ureq",
@@ -1682,7 +1678,6 @@ dependencies = [
  "wgpu",
  "winit",
  "wtransport",
- "zip",
 ]
 
 [[package]]
