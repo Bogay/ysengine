@@ -243,6 +243,7 @@ fn perform(effect: &Value) -> Result<Value, String> {
             Value::String(t)
         }
         "fetch" => fetch(body),
+        "upload" => upload(body)?,
         "run" => run_program(body)?,
         "spawn" => spawn(body)?,
         "proc" => proc(body)?,
@@ -268,6 +269,12 @@ fn perform(effect: &Value) -> Result<Value, String> {
     })
 }
 
+/// The allow-list for a script's request: the host it names.
+fn own_host(e: &Value) -> Vec<String> {
+    let host = e.get("url").and_then(Value::as_str).and_then(|u| url::Url::parse(u).ok()).and_then(|u| u.host_str().map(str::to_string));
+    host.into_iter().collect()
+}
+
 /// A fetch from a script may reach any host: the script is the user's own
 /// tool, not a game or an app on the web.
 fn fetch(body: &Value) -> Value {
@@ -276,12 +283,97 @@ fn fetch(body: &Value) -> Value {
         return failed("fetch wants {\"url\" ..}");
     }
     e["id"] = json!("fetch");
-    let host = e.get("url").and_then(Value::as_str).and_then(|u| url::Url::parse(u).ok()).and_then(|u| u.host_str().map(str::to_string));
-    let allow: Vec<String> = host.into_iter().collect();
-    match gay_http::check_server(&e, &allow) {
+    match gay_http::check_server(&e, &own_host(&e)) {
         Ok(req) => gay_server_core::asks::reword(gay_http::send(&req, &gay_http::HttpHooks::default()).value),
         Err(a) => gay_server_core::asks::reword(a),
     }
+}
+
+/// The seconds an upload-file may take, unless it says (`timeout`), and at most.
+const UPLOAD_TIMEOUT: f64 = 600.0;
+const MAX_UPLOAD_TIMEOUT: f64 = 3600.0;
+
+/// `{"upload" {"path" "url" "headers" "timeout"}}`: PUT a file as it is. A
+/// file that can't be read stops the script, as a file ask does; anything
+/// about the request answers `{"ok" false ..}`, as a fetch does.
+fn upload(body: &Value) -> Result<Value, String> {
+    let path = body.get("path").and_then(Value::as_str).ok_or("upload-file: wants a path")?;
+    let file = open_file("upload-file", path)?;
+    // The content type is a header here (a signed URL's answer lists it
+    // with the others), which a fetch sets itself.
+    let mut headers = body.get("headers").cloned().unwrap_or(Value::Null);
+    let mut kind = gay_http::guess_type(path).to_string();
+    if let Value::Object(m) = &mut headers
+        && let Some(name) = m.keys().find(|k| k.eq_ignore_ascii_case("content-type")).cloned()
+    {
+        match m.remove(&name) {
+            Some(Value::String(t)) if !t.contains(['\r', '\n']) => kind = t,
+            other => return Ok(failed(format!("upload-file: bad header {name:?}: {}", other.unwrap_or_default()))),
+        }
+    }
+    let secs = match body.get("timeout") {
+        None | Some(Value::Null) => UPLOAD_TIMEOUT,
+        Some(t) => match t.as_f64().filter(|s| *s > 0.0 && *s <= MAX_UPLOAD_TIMEOUT) {
+            Some(s) => s,
+            None => return Ok(failed(format!("upload-file: timeout wants seconds, more than 0 and at most {MAX_UPLOAD_TIMEOUT}"))),
+        },
+    };
+    let e = json!({"id": "upload", "http": "put", "url": body.get("url"), "headers": headers});
+    let answer = match gay_http::check_server(&e, &own_host(&e)) {
+        Ok(mut req) => {
+            req.timeout = Duration::from_secs_f64(secs);
+            gay_http::send_file(&req, file, &kind).value
+        }
+        Err(a) => a,
+    };
+    Ok(gay_server_core::asks::reword(answer))
+}
+
+/// Open a file (not a folder) to read its bytes.
+fn open_file(op: &str, path: &str) -> Result<std::fs::File, String> {
+    let f = std::fs::File::open(path).map_err(|e| format!("{op} {path}: {e}"))?;
+    match f.metadata() {
+        Ok(m) if m.is_dir() => Err(format!("{op} {path}: it is a folder")),
+        Ok(_) => Ok(f),
+        Err(e) => Err(format!("{op} {path}: {e}")),
+    }
+}
+
+/// Every file under `root`, as `{"path" "size"}` with the path from `root`
+/// (`/` between names on every system), in order of path. A link to a file
+/// is that file; a link to a folder is left out, so a loop of links ends.
+fn list_files(root: &str) -> Result<Value, String> {
+    let fail = |p: &Path, e: std::io::Error| format!("list-files {}: {e}", p.display());
+    let mut found = Vec::new();
+    let mut folders = vec![(Path::new(root).to_path_buf(), String::new())];
+    while let Some((dir, under)) = folders.pop() {
+        for entry in std::fs::read_dir(&dir).map_err(|e| fail(&dir, e))? {
+            let entry = entry.map_err(|e| fail(&dir, e))?;
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_str().ok_or_else(|| format!("list-files {}: the name is not UTF-8", path.display()))?;
+            let rel = format!("{under}{name}");
+            if entry.file_type().map_err(|e| fail(&path, e))?.is_dir() {
+                folders.push((path, format!("{rel}/")));
+                continue;
+            }
+            let meta = std::fs::metadata(&path).map_err(|e| fail(&path, e))?;
+            if meta.is_file() {
+                found.push((rel, meta.len()));
+            }
+        }
+    }
+    found.sort();
+    Ok(found.into_iter().map(|(path, size)| json!({"path": path, "size": size})).collect())
+}
+
+/// A file's sha256 and size, read through in pieces.
+fn hash_file(path: &str) -> Result<Value, String> {
+    use sha2::Digest;
+    let mut hash = sha2::Sha256::new();
+    let size = std::io::copy(&mut open_file("hash-file", path)?, &mut hash).map_err(|e| format!("hash-file {path}: {e}"))?;
+    let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    Ok(json!({"sha256": hex, "size": size}))
 }
 
 fn file(body: &Value) -> Result<Value, String> {
@@ -318,6 +410,8 @@ fn file(body: &Value) -> Result<Value, String> {
             names.sort();
             json!(names)
         }
+        "list-files" => list_files(&need(path, "path")?)?,
+        "hash" => hash_file(&need(path, "path")?)?,
         "mkdir" => {
             let p = need(path, "path")?;
             std::fs::create_dir_all(&p).map_err(|e| fail(&p, e))?;
@@ -638,6 +732,67 @@ defn main(dir):
         assert_eq!(std::fs::read_to_string(d.join("a/log2.txt")).unwrap(), "x3\ny3\n");
         let missing = run_src("!ys-0\ndefn main(): ask(read-file('/no/such/file'))\n", &[]);
         assert!(missing.as_ref().is_err_and(|e| e.starts_with("read /no/such/file")), "{missing:?}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn files_below_a_folder_hashes_and_uploads() {
+        let d = std::env::temp_dir().join(format!("gay-script-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("a/b")).unwrap();
+        // Not UTF-8, and larger than one read.
+        let big: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(d.join("a/b/x.wasm"), &big).unwrap();
+        std::fs::write(d.join("a.txt"), "").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&d, d.join("a/loop")).unwrap();
+        let root = d.to_str().unwrap();
+        assert_eq!(list_files(root).unwrap(), json!([{"path": "a.txt", "size": 0}, {"path": "a/b/x.wasm", "size": 300_000}]));
+        let sum = gay_server_core::crypto::perform(&json!({"hash": {"text": ""}}), 0).unwrap();
+        assert_eq!(hash_file(&format!("{root}/a.txt")).unwrap()["sha256"], sum);
+        assert_eq!(hash_file(&format!("{root}/a/b/x.wasm")).unwrap()["size"], 300_000);
+        assert!(hash_file(root).unwrap_err().starts_with(&format!("hash-file {root}: ")));
+
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/k?X-Amz-Signature=1", l.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let mut got = Vec::new();
+            for reply in ["200 OK\r\ncontent-length: 0\r\n\r\n", "412 Precondition Failed\r\ncontent-length: 7\r\n\r\n<Error>"] {
+                let (mut s, _) = l.accept().unwrap();
+                let (mut all, mut buf) = (Vec::new(), [0u8; 65536]);
+                loop {
+                    let n = s.read(&mut buf).unwrap();
+                    all.extend_from_slice(&buf[..n]);
+                    let Some(end) = all.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+                    let head = String::from_utf8_lossy(&all[..end]).to_ascii_lowercase();
+                    let len: usize = head.lines().find_map(|l| l.strip_prefix("content-length: ")).expect("a content-length").parse().unwrap();
+                    if all.len() >= end + 4 + len {
+                        got.push((head, all[end + 4..].to_vec()));
+                        break;
+                    }
+                }
+                s.write_all(format!("HTTP/1.1 {reply}").as_bytes()).unwrap();
+            }
+            got
+        });
+        let put = |path: &str, headers: Value| perform(&json!({"upload": {"path": format!("{root}/{path}"), "url": url, "headers": headers}}));
+        let a = put("a/b/x.wasm", json!({"Content-Type": "application/x-own", "if-none-match": "*"})).unwrap();
+        assert_eq!((a["ok"].as_bool(), a["status"].as_u64()), (Some(true), Some(200)), "{a}");
+        let a = put("a.txt", Value::Null).unwrap();
+        assert_eq!((a["ok"].as_bool(), a["status"].as_u64(), a["text"].as_str()), (Some(false), Some(412), Some("<Error>")), "{a}");
+        let got = server.join().unwrap();
+        assert!(got[0].0.starts_with("put /k?x-amz-signature=1 "), "{}", got[0].0);
+        assert!(got[0].0.contains("content-type: application/x-own") && got[0].0.contains("if-none-match: *"), "{}", got[0].0);
+        assert_eq!(got[0].0.matches("content-type").count(), 1);
+        assert!(got[0].1 == big, "the bytes arrive as they are");
+        assert!(got[1].0.contains("content-type: text/plain") && got[1].1.is_empty(), "{}", got[1].0);
+
+        assert!(put("nope", Value::Null).unwrap_err().contains("nope: "));
+        let bad = |b: Value| perform(&json!({"upload": b})).unwrap()["error"].as_str().unwrap().to_string();
+        let file = format!("{root}/a.txt");
+        assert!(bad(json!({"path": file, "url": "ftp://h/"})).contains("only http and https"));
+        assert!(bad(json!({"path": file, "url": url, "timeout": 0})).contains("timeout wants"));
+        assert!(bad(json!({"path": file, "url": url, "headers": {"content-type": 3}})).contains("bad header"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

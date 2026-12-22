@@ -20,12 +20,25 @@ defn write-file(path text): hash-map("file" hash-map("op" "write" "path" path "t
 defn append-file(path text): hash-map("file" hash-map("op" "append" "path" path "text" str(text)))
 defn file-exists?(path): hash-map("file" hash-map("op" "exists" "path" path))
 defn list-dir(path): hash-map("file" hash-map("op" "list" "path" path))
+# Every file in the folder and the folders in it: [{"path" "size"} ..] in
+# order of path, each path from the folder, with / between names.
+defn list-files(path): hash-map("file" hash-map("op" "list-files" "path" path))
+# The sha256 (hex) of the file's bytes, and how many: {"sha256" "size"}.
+defn hash-file(path): hash-map("file" hash-map("op" "hash" "path" path))
 defn make-dir(path): hash-map("file" hash-map("op" "mkdir" "path" path))
 defn copy-file(from to): hash-map("file" hash-map("op" "copy" "path" from "to" to))
 defn move-file(from to): hash-map("file" hash-map("op" "move" "path" from "to" to))
 defn remove-file(path): hash-map("file" hash-map("op" "remove" "path" path))
 defn remove-tree(path): hash-map("file" hash-map("op" "remove-tree" "path" path))
 defn temp-dir(): hash-map("file" hash-map("op" "temp-dir"))
+
+# PUT a file's bytes, any kind and size, to url. opts: "headers" {name value}
+# (its "content-type", else the name's type) and "timeout" (seconds, 600).
+# The answer is a fetch's: {"ok" "status" "body"}, or {"ok" false "status" 0
+# "error" ..}.
+defn upload-file:
+  (path url): upload-file(path url {})
+  (path url opts): hash-map("upload" merge(opts hash-map("path" path "url" url)))
 
 # All of the standard input, as text.
 defn read-stdin(): hash-map("stdin" "text")

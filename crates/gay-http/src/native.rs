@@ -242,6 +242,30 @@ pub fn send(req: &Request, hooks: &HttpHooks) -> Answer {
     }
 }
 
+/// PUT `file` as the whole body, read from the disk as it goes out, to a
+/// checked `put` request's url with its headers (`gay script`'s `upload-file`).
+/// The request's `Content-Length` is the file's size.
+pub fn send_file(req: &Request, file: std::fs::File, kind: &str) -> Answer {
+    let mut r = agent(req, req.timeout).put(&req.url).header("accept", "application/json").header("content-type", kind);
+    for (k, v) in &req.headers {
+        r = r.header(k, v);
+    }
+    match r.send(file) {
+        Ok(mut resp) => {
+            let length = resp.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+            let mut dl = Download::new(req, &Limits::DESKTOP);
+            if dl.head(resp.status().as_u16(), length) == Step::Stop {
+                return dl.finish().answer();
+            }
+            let mut body = download::Metered { body: resp.body_mut().as_reader(), dl, progress: None };
+            let mut buf = vec![0u8; 64 << 10];
+            while std::io::Read::read(&mut body, &mut buf).is_ok_and(|n| n > 0) {}
+            body.dl.finish().answer()
+        }
+        Err(err) => failed(explain(err.to_string())).into(),
+    }
+}
+
 /// Resolves names as ureq does, then drops this machine's and its network's
 /// addresses ([`local_ip`]): a sandboxed game's request can't reach them
 /// through a name that points there.
