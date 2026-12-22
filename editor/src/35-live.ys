@@ -95,10 +95,13 @@ defn ed-live-rows(s e body):
   props =: get(e "props")
   own =: sort(remove(fn([k] some(\(_ == k) LIVE-KNOWN)) keys(e)))
   vel =: if(map?(body) (get(body "vel") || vector(get(body "vx") get(body "vy"))) nil)
+  # A child's body gives its pose in the world, not under its parent:
+  # shown, not written back.
+  child-body =: map?(body) && boolean(get(m "parent"))
   vec:
     concat:
       vector(vector("Id" get(e "id") :none nil))
-      vector(vector("Pos" pose.0 get(m "pos") ["pos"]) vector("Rot" (pose.1 || 0) (get(m "rot") || 0) ["rot"]))
+      vector(vector("Pos" pose.0 get(m "pos") when(not(child-body) ["pos"])) vector("Rot" (pose.1 || 0) (get(m "rot") || 0) when(not(child-body) ["rot"])))
       vector(vector("Scale" get(e "scale" 1) get(m "scale" 1) ["scale"]) vector("Tags" get(e "tags" []) get(m "tags" []) ["tags"]))
       if(map?(props) vec(cons(vector("head" "Props") map(\(vector(str(_) get(props _) get-in(m ["props" _]) vector("props" _))) sort(keys(props))))) [])
       if(seq(own) vec(cons(vector("head" "Game data") map(\(vector(str(_) get(e _) :none)) own))) [])
