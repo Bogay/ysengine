@@ -2647,6 +2647,7 @@ export class Game {
     if (rate !== 0 || changes || players.some(net.hasEdge)) {
       const dt = rate > 0 ? 1 / rate : 0;
       await this.exclusive(async () => {
+        feedCanvases(this);
         const input = { dt, players, tick: this.tick, ...changes };
         // Online, picks go unanswered: each machine's view and mouse differ,
         // so an answer in the shared input would desync the players.

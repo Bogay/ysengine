@@ -35,6 +35,18 @@ impl Gpu {
         }
     }
 
+    /// Count the canvases drawn inside canvas `name` as used this frame, when
+    /// it is shown again without being drawn.
+    pub(super) fn keep_inner_canvases(&mut self, name: &str) {
+        let mut names = self.canvases.get(name).map(|c| c.inner.clone()).unwrap_or_default();
+        while let Some(n) = names.pop() {
+            if let Some(c) = self.canvases.get_mut(&n).filter(|c| !c.seen) {
+                c.seen = true;
+                names.extend(c.inner.iter().cloned());
+            }
+        }
+    }
+
     /// Let the canvas `name` and its images go.
     pub(super) fn drop_canvas(&mut self, name: &str) {
         if let Some(c) = self.canvases.remove(name) {
@@ -64,7 +76,7 @@ impl Gpu {
                     self.put_texture(tex)
                 });
                 let feedback = Some(Feedback { prev, tick, time });
-                self.canvases.insert(name.to_string(), Canvas { id, size, key: 0, seen: true, version: 0, deps: Vec::new(), feedback });
+                self.canvases.insert(name.to_string(), Canvas { id, size, key: 0, seen: true, version: 0, deps: Vec::new(), inner: Vec::new(), feedback });
                 (1, 0.0)
             }
         };
@@ -118,8 +130,8 @@ impl Gpu {
         // Known (at its new size) before it is drawn, so what it draws sees it.
         self.canvas_draws += 1;
         let feedback = self.canvases.get(name).and_then(|c| c.feedback);
-        self.canvases.insert(name.to_string(), Canvas { id, size, key: 0, seen: true, version: self.canvas_draws, deps: Vec::new(), feedback });
-        self.drawing_canvases.push((name.to_string(), Vec::new()));
+        self.canvases.insert(name.to_string(), Canvas { id, size, key: 0, seen: true, version: self.canvas_draws, deps: Vec::new(), inner: Vec::new(), feedback });
+        self.drawing_canvases.push(Drawing { name: name.to_string(), deps: Vec::new(), inner: Vec::new() });
         let mut problems = Vec::new();
         let (mut batches, mut scenes3d, lights, mut posts, layers) = {
             let mut b = draw::Builder::new(self);
@@ -146,10 +158,9 @@ impl Gpu {
         let view = self.textures[id as usize].view.clone().unwrap();
         // Its posts cover the canvas.
         self.draw_offscreen(&view, size, size, background, &batches, &lights, &scenes3d, &posts);
-        let deps = self.drawing_canvases.pop().map(|d| d.1).unwrap_or_default();
-        if let Some(c) = self.canvases.get_mut(name) {
+        if let (Some(d), Some(c)) = (self.drawing_canvases.pop(), self.canvases.get_mut(name)) {
             c.key = key;
-            c.deps = deps;
+            (c.deps, c.inner) = (d.deps, d.inner);
         }
         problems
     }

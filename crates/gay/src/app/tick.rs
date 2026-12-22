@@ -60,17 +60,23 @@ impl App {
         }
     }
 
+    /// Before an update: when the tick before it had no frame of its own, its
+    /// `feedback` canvases are drawn all the same.
+    fn feed_canvases(&mut self) {
+        let logical = self.logical();
+        if let Some(w) = self.win.as_mut().filter(|w| w.gpu.tick != self.game.tick && w.gpu.feeding()) {
+            (w.gpu.tick, w.gpu.time) = (self.game.tick, self.game.time());
+            w.gpu.advance_canvases(logical, self.game.view.nodes());
+        }
+    }
+
     pub(crate) fn tick_once(&mut self, mut input: Value) {
         // The game quit earlier in this step (a catch-up loop): no more updates.
         if self.closing {
             return;
         }
+        self.feed_canvases();
         let logical = self.logical();
-        // The tick before this one had no frame of its own: its `feedback` canvases are drawn all the same.
-        if let Some(w) = self.win.as_mut().filter(|w| w.gpu.tick != self.game.tick && w.gpu.feeding()) {
-            (w.gpu.tick, w.gpu.time) = (self.game.tick, self.game.time());
-            w.gpu.advance_canvases(logical, self.game.view.nodes());
-        }
         let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
         answer_fs(&mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
@@ -241,6 +247,7 @@ impl App {
         }
         self.input.music = self.audio.music_state(dt);
         if self.can_fast_tick() {
+            self.feed_canvases();
             if let Some((w, h)) = self.input.screen && w > 0 && h > 0 {
                 self.screen = Some((w, h));
             }

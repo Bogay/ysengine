@@ -305,14 +305,22 @@ impl Textures for Gpu {
     }
 
     fn canvas_fresh(&mut self, name: &str, size: (u32, u32), key: u64, feedback: bool) -> bool {
-        let (tick, drawing) = (self.tick, self.drawing_canvases.iter().any(|d| d.0 == name));
+        let (tick, drawing) = (self.tick, self.drawing_canvases.iter().any(|d| d.name == name));
+        if !drawing && let Some(outer) = self.drawing_canvases.last_mut() {
+            outer.inner.push(name.to_string());
+        }
         match self.canvases.get_mut(name) {
             Some(c) => {
                 c.seen = true;
                 if feedback {
-                    return !drawing && c.size == size && c.feedback.is_some_and(|f| f.tick == tick);
+                    let fresh = !drawing && c.size == size && c.feedback.is_some_and(|f| f.tick == tick);
+                    if fresh {
+                        self.keep_inner_canvases(name);
+                    }
+                    return fresh;
                 }
-                if c.size != size || c.key != key {
+                // One with canvases in it is drawn again, so each of those says whether it is fresh.
+                if c.size != size || c.key != key || !c.inner.is_empty() {
                     return false;
                 }
             }
@@ -328,7 +336,7 @@ impl Textures for Gpu {
     }
 
     fn canvas_draw(&mut self, name: &str, size: (u32, u32), background: [f32; 4], cmds: &serde_json::Value, scope: &str, linear: bool, key: u64, feedback: bool) -> Vec<String> {
-        if self.drawing_canvases.iter().any(|d| d.0 == name) {
+        if self.drawing_canvases.iter().any(|d| d.name == name) {
             return vec!["a canvas can't draw itself".into()];
         }
         let max = self.device.limits().max_texture_dimension_2d;
@@ -350,21 +358,21 @@ impl Textures for Gpu {
         if let Some(c) = self.canvases.get(name).filter(|c| c.seen || !self.in_frame) {
             // A canvas can't draw itself (a texture can't be read and drawn
             // into in one pass); a `feedback` one reads its last picture.
-            let id = match (self.drawing_canvases.iter().any(|d| d.0 == name), c.feedback) {
+            let id = match (self.drawing_canvases.iter().any(|d| d.name == name), c.feedback) {
                 (true, Some(f)) => f.prev,
                 (true, None) => return None,
                 (false, _) => c.id,
             };
             let found = (id, c.size.0 as f32, c.size.1 as f32);
             // The canvas being drawn now depends on this one.
-            if let Some((_, deps)) = self.drawing_canvases.last_mut() {
-                deps.push((name.to_string(), c.version));
+            if let Some(d) = self.drawing_canvases.last_mut() {
+                d.deps.push((name.to_string(), c.version));
             }
             return Some(found);
         }
         let version = self.net_images.get(name).map(|i| i.1).or_else(|| self.live_versions.get(name).copied());
-        if let (Some(version), Some((_, deps))) = (version, self.drawing_canvases.last_mut()) {
-            deps.push((name.to_string(), version));
+        if let (Some(version), Some(d)) = (version, self.drawing_canvases.last_mut()) {
+            d.deps.push((name.to_string(), version));
         }
         if let Some(id) = self.by_name.get(name) {
             return id.map(|i| (i, self.textures[i as usize].w, self.textures[i as usize].h));

@@ -144,9 +144,9 @@ defn view(s)::
 - It is drawn once per game tick, whether its commands changed or not, so it runs at the same
   speed on every screen. While the game is paused it stands still. In a turn-based game
   (`tick-rate: 0`) it moves on one step per update.
-- It starts from its `background`, and starts over when a frame leaves it out, its `size`
-  changes, the code reloads or the game goes back in time (a rewind or a restart). To clear one,
-  leave it out of the view for a tick.
+- It starts from its `background` in the first frame that shows it, and starts over when a frame
+  leaves it out, its `size` changes, the code reloads or the game goes back in time (a rewind or a
+  restart). To clear one, leave it out of the view for a tick.
 - The picture isn't part of the game's state: saves and replays don't hold it, and the game can't
   read it. What the game must know, such as a wave that moves a boat, is worked out in `update`.
 - Give a simulation `hdr: true` in the config. Canvases then hold 16-bit float numbers,

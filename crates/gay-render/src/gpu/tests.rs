@@ -136,6 +136,40 @@ fn feedback_canvases_build_on_their_last_picture() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A canvas drawn inside another one's `draw` lives as long as it: when a
+/// frame shows the same tick again nothing is drawn, and nothing is dropped.
+#[test]
+fn feedback_canvases_nest() {
+    let dir = std::env::temp_dir().join(format!("gay-engine-feedback-nest-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    let draw = |gpu: &mut Gpu, tick: u64, outer: bool, inner: bool| -> String {
+        gpu.tick = tick;
+        let dot = serde_json::json!({"rect": [0, 0, 1, 1], "color": [1, 0, 0, 1]});
+        let cmds = if inner { vec![serde_json::json!({"sprite": "in", "x": 1, "y": 0}), dot] } else { vec![dot] };
+        let view = serde_json::json!([
+            {"canvas": "out", "size": [2, 1], "feedback": outer, "draw": [
+                {"canvas": "in", "size": [6, 1], "background": [0, 0, 0, 1], "feedback": inner, "draw": cmds}
+            ]},
+            {"sprite": "in", "x": 0, "y": 0}
+        ]);
+        let img = gpu.render_to_image((6, 1), [0.0, 0.0, 1.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        img.pixels().map(|p| match p.0 { [255, 0, 0, _] => 'r', [0, 0, 0, _] => '.', _ => '?' }).collect()
+    };
+    for (outer, inner) in [(true, true), (true, false), (false, true), (false, false)] {
+        let rows = [1, 1, 2, 2, 3].map(|t| draw(&mut gpu, t, outer, inner));
+        let want = if inner { ["r.....", "r.....", "rr....", "rr....", "rrr..."] } else { ["r....."; 5] };
+        assert_eq!(rows, want, "outer feedback {outer}, inner {inner}");
+        gpu.render_to_image((6, 1), [0.0; 4], &[] as &[serde_json::Value], None).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn canvases_draw_once_and_show_as_sprites() {
     let dir = std::env::temp_dir().join(format!("gay-engine-canvas-{}", std::process::id()));

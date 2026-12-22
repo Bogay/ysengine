@@ -338,7 +338,7 @@ pub struct Gpu {
     live_versions: HashMap<String, u64>,
     /// The canvases being drawn now (outermost first), each with the
     /// canvases it has drawn from so far: one can't draw itself.
-    drawing_canvases: Vec<(String, Vec<(String, u64)>)>,
+    drawing_canvases: Vec<Drawing>,
     /// While a canvas is drawn: its background, which `draw_batches` clears
     /// the target to (no letterbox, clear stays clear).
     canvas_clear: Option<[f32; 4]>,
@@ -365,7 +365,16 @@ struct Canvas {
     seen: bool,
     version: u64,
     deps: Vec<(String, u64)>,
+    /// The canvases drawn inside it (a `canvas` in its `draw`).
+    inner: Vec<String>,
     feedback: Option<Feedback>,
+}
+
+/// A canvas being drawn, and what it has used so far (`Canvas::deps`, `Canvas::inner`).
+struct Drawing {
+    name: String,
+    deps: Vec<(String, u64)>,
+    inner: Vec<String>,
 }
 
 impl Canvas {
