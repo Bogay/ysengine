@@ -65,6 +65,17 @@ unsafe impl std::alloc::GlobalAlloc for Talc {
 /// one wasm memory, so the limit is the page's.
 const MEMORY_LIMIT_MB: usize = gay_ys_host::MEMORY_LIMIT_MB;
 
+/// What every YS runtime in the page runs under, the game core's among them
+/// (`WebGame::open`): the clock of the time limit, without which an endless
+/// loop never stops, the profiler's clock, and the memory limit.
+pub(crate) fn page_limits() {
+    gay_ys::eval::set_clock(clock);
+    gay_ys::eval::set_profile_clock(fine_clock);
+    if gay_ys::mem::limit().is_none() {
+        set_memory_limit(0);
+    }
+}
+
 /// Set the page's memory limit in MB (0: the default).
 #[wasm_bindgen]
 pub fn set_memory_limit(mb: u32) {
@@ -162,11 +173,7 @@ impl YsInstance {
     #[wasm_bindgen(constructor)]
     pub fn new() -> YsInstance {
         register_precompiled_prelude();
-        gay_ys::eval::set_clock(clock);
-        gay_ys::eval::set_profile_clock(fine_clock);
-        if gay_ys::mem::limit().is_none() {
-            set_memory_limit(0);
-        }
+        page_limits();
         let mut inner = gay_ys_host::Instance::new();
         crate::yaml_fns::install(&mut inner);
         crate::text_fns::install(&mut inner);

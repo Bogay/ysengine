@@ -67,6 +67,12 @@ pub trait Platform: Disk {
     /// call took; the input model's double clicks).
     fn now(&self) -> Duration;
 
+    /// What `env.platform` says to the game: "desktop" for every run of the
+    /// binary, "web" for a page.
+    fn name(&self) -> &'static str {
+        "desktop"
+    }
+
     /// How `http` requests go out (crates/gay-http). None: requests that would
     /// go out fail with an answer that says so.
     fn http_transport(&self) -> Option<Box<dyn crate::http::Transport>>;

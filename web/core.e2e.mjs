@@ -293,6 +293,62 @@ defn view(state):
   const devEq = JSON.stringify(sorted(devCore)) === JSON.stringify(sorted(devPage));
   check('the profiler and the debugger: the same answers as on play.html', devEq, devEq ? '' : `core ${JSON.stringify(sorted(devCore)).slice(0, 1500)} ... engine.js ${JSON.stringify(sorted(devPage)).slice(0, 1500)}`);
 
+  // What the page reads and the core decides: env.platform, the rate a
+  // `tick-rate` effect sets, and a turn-based game's `load` that waits.
+  const RATED = `!ys-0
+defn config():
+  =>: hash-map("title" "rated" "width" 64 "height" 64 "tick-rate" 60)
+defn init(env):
+  =>: hash-map("n" 0 "platform" env.platform)
+defn update(state in):
+  n =: inc(state.n)
+  s =: assoc(state "n" n)
+  =>: if((n == 2) fx(s hash-map("tick-rate" 30)) s)
+defn view(state):
+  =>: vector()
+`;
+  const TURNS = `!ys-0
+defn config():
+  =>: hash-map("title" "turns" "width" 64 "height" 64 "tick-rate" 0)
+defn init(env):
+  =>: fx(hash-map("got" "nothing") hash-map("load" "main"))
+defn update(state in):
+  =>: assoc(state "got" get(in "load"))
+defn view(state):
+  =>: vector()
+`;
+  const followed = async (page) => {
+    const { p } = await open(page);
+    const got = await p.evaluate(async ([rated, turns]) => {
+      const g = window.game;
+      g.running = false;
+      await new Promise((r) => setTimeout(r, 100));
+      const step = async (k) => { for (let i = 0; i < k && !g.error; i++) await g.exclusive(() => g.update(1 / 60)); };
+      const out = {};
+      await g.load(rated, { keepState: false });
+      out.platform = (await g.getState())?.platform;
+      out.rate = [g.config['tick-rate']];
+      await step(3);
+      out.rate.push(g.config['tick-rate']);
+      await g.load(turns, { keepState: false });
+      out.turnRate = g.config['tick-rate'];
+      out.loadWaits = g.loadRequests.length > 0;
+      await step(1);
+      out.loaded = { got: (await g.getState())?.got, waits: g.loadRequests.length > 0 };
+      out.error = g.error ?? null;
+      return out;
+    }, [RATED, TURNS]);
+    await p.close();
+    return got;
+  };
+  const folCore = await followed(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`);
+  const folPage = await followed(`play.html?renderer=${RENDERER}&offscreen#pong`);
+  check('on the core env.platform is "web"', folCore.platform === 'web', JSON.stringify(folCore));
+  check('on the core the page\'s rate follows a tick-rate effect', JSON.stringify(folCore.rate) === '[60,30]', JSON.stringify(folCore));
+  check('on the core a turn-based game\'s load makes the page update', folCore.turnRate === 0 && folCore.loadWaits === true && folCore.loaded?.waits === false && !folCore.error, JSON.stringify(folCore));
+  const folEq = JSON.stringify(sorted(folCore)) === JSON.stringify(sorted(folPage));
+  check('platform, tick rate and load: the same as on play.html', folEq, folEq ? '' : `core ${JSON.stringify(sorted(folCore))} ... engine.js ${JSON.stringify(sorted(folPage))}`);
+
   // A save slot written on the core lands in the page's storage, and the next
   // load's init sees it.
   const { p } = await open(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`);

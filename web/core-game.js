@@ -223,8 +223,21 @@ export class CoreGame extends Game {
     this.picks = JSON.parse(this.core.takePicks());
     // A hosted game hosts none itself, as on engine.js.
     this.gameFx = this.headless ? [] : JSON.parse(this.core.initGames());
+    // Init's meshes are there for the first frame (a hosted game's reach
+    // its host's renderer with its first update's effects).
+    if (!this.headless) for (const fx of JSON.parse(this.core.takeInitMeshes())) this.renderer?.meshEffect(JSON.stringify(fx));
+    this.followCore();
     this.audio.stopVoices();
     for (const fx of JSON.parse(this.core.initWake())) this.schedule(fx);
+  }
+
+  /** What the page's loop reads and the core decides: the tick rate (a
+   *  `tick-rate` effect changes it inside the core) and whether a `load`
+   *  waits for the next input, which a turn-based game updates for. */
+  followCore() {
+    const rate = this.core.tickRate();
+    if (rate !== this.config['tick-rate']) this.config['tick-rate'] = this.rateOverride = rate;
+    this.loadRequests = this.core.loadWaiting() ? ['core'] : [];
   }
 
   /** The view the core drew: packed for the page's renderer, or as a
@@ -420,6 +433,7 @@ export class CoreGame extends Game {
     this.error = this.core.error() ?? null;
     this.takeView();
     this.tick = this.core.tick();
+    this.followCore();
     this.keepSaved();
     this.sendHttp();
     this.syncSecrets();
