@@ -15,6 +15,16 @@ use std::cell::RefCell;
 /// stack of its own this big (only touched pages cost memory).
 const STACK: usize = 32 << 20;
 
+/// After a run of game code: say what its `say`, `out` and `println` wrote
+/// (crates/gay-core/src/notes.rs: stderr on the desktop, the page's log in
+/// the browser), which also empties the runtime's list of them. Gives `r` back.
+fn said<T>(rt: &mut gay_ys_host::Instance, r: T) -> T {
+    for line in rt.take_log() {
+        crate::note!("{line}");
+    }
+    r
+}
+
 pub struct Ysc {
     rt: RefCell<gay_ys_host::Instance>,
 }
@@ -43,7 +53,8 @@ impl Ysc {
     /// Compile a YS program and run it; its value as JSON.
     pub fn eval(&self, src: &str) -> Result<Value, YsError> {
         let mut rt = self.rt.borrow_mut();
-        on_big_stack(|| rt.eval(src)).map_err(YsError::from)
+        let r = on_big_stack(|| rt.eval(src));
+        said(&mut rt, r).map_err(YsError::from)
     }
 
     /// `eval` for a game step (init, a tick, a redraw): it stops after
@@ -51,7 +62,8 @@ impl Ysc {
     pub fn eval_step(&self, src: &str) -> Result<Value, YsError> {
         let mut rt = self.rt.borrow_mut();
         let ms = rt.call_limit();
-        on_big_stack(|| rt.eval_within(src, ms)).map_err(YsError::from)
+        let r = on_big_stack(|| rt.eval_within(src, ms));
+        said(&mut rt, r).map_err(YsError::from)
     }
 
     /// Lower the time a step may run (a hosted game's `time-limit`).
@@ -64,13 +76,15 @@ impl Ysc {
     pub fn eval_value(&self, src: &str) -> Result<gay_ys_host::gay_ys::value::Value, YsError> {
         let mut rt = self.rt.borrow_mut();
         let ms = rt.call_limit();
-        on_big_stack(|| rt.eval_value_within(src, ms)).map_err(YsError::from)
+        let r = on_big_stack(|| rt.eval_value_within(src, ms));
+        said(&mut rt, r).map_err(YsError::from)
     }
 
     /// Compile and run a single named YS file in the existing runtime.
     pub fn eval_file(&self, file: &str, src: &str) -> Result<Value, YsError> {
         let mut rt = self.rt.borrow_mut();
-        on_big_stack(|| rt.eval_file(file, src)).map_err(YsError::from)
+        let r = on_big_stack(|| rt.eval_file(file, src));
+        said(&mut rt, r).map_err(YsError::from)
     }
 
     /// Find bound globals in `main` (outside `names`) that reference any var in `names`.
@@ -100,7 +114,8 @@ impl Ysc {
     /// Call a global function with JSON arguments, without compiling.
     pub fn call(&self, name: &str, args: &[Value]) -> Result<Value, YsError> {
         let mut rt = self.rt.borrow_mut();
-        on_big_stack(|| rt.call(name, args)).map_err(YsError::from)
+        let r = on_big_stack(|| rt.call(name, args));
+        said(&mut rt, r).map_err(YsError::from)
     }
 
     /// Call a global function with ysc values directly, without JSON conversion.
@@ -110,7 +125,8 @@ impl Ysc {
         args: &[gay_ys_host::gay_ys::value::Value],
     ) -> Result<gay_ys_host::gay_ys::value::Value, YsError> {
         let mut rt = self.rt.borrow_mut();
-        on_big_stack(|| rt.call_values(name, args)).map_err(YsError::from)
+        let r = on_big_stack(|| rt.call_values(name, args));
+        said(&mut rt, r).map_err(YsError::from)
     }
 
     /// Approximate heap bytes retained by a global var (or its dereferenced atom).
@@ -216,5 +232,27 @@ mod tests {
         let e = ys.eval("!ys-0\ndefn down(n): if(zero?(n) 0 inc(down(dec(n))))\n=>: down(100000)\n").unwrap_err().0;
         assert!(e.contains("stack overflow"), "{e}");
         assert_eq!(ys.eval("!ys-0\n=>: down(500)\n").unwrap(), serde_json::json!(500));
+    }
+}
+
+#[cfg(test)]
+mod said_tests {
+    /// What game code prints is said after the call that printed it, and the
+    /// runtime's own list of it is empty again (it grew for the whole run once).
+    #[test]
+    fn what_game_code_prints_is_said_and_not_kept() {
+        // A thread of its own: the messages it keeps are only its own.
+        std::thread::spawn(|| {
+            crate::notes::keep();
+            let ys = super::Ysc::new();
+            crate::notes::take();
+            ys.eval("!ys-0\ndefn shout(x):\n  say: str(\"said \" x)\n  println: str(\"printed \" x)\n  =>: x\n").unwrap();
+            assert!(crate::notes::take().is_empty());
+            assert_eq!(ys.call("shout", &[serde_json::json!(7)]).unwrap(), serde_json::json!(7));
+            assert_eq!(crate::notes::take(), ["said 7", "printed 7"]);
+            assert!(ys.rt.borrow_mut().take_log().is_empty());
+        })
+        .join()
+        .unwrap();
     }
 }
