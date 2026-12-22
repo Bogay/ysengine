@@ -238,8 +238,9 @@ Pick the style by who reads the error.
   (`crates/gay-render/src/draw/shapes.rs`, `crates/gay-formats/src/package.rs`).
 - **A Rust caller in another crate** (a library's public API): a `thiserror` enum or struct
   that callers can match on (`crates/gay-ys/src/lib.rs`, `crates/gay-formats/src/wire.rs`).
-  Use it when the caller does more than print the error. A plain `String` is fine for a parser
-  whose only job is to say what is wrong with the input, as in `gay-formats`.
+  This is the default for a new public function that another crate calls. Return a `String` only
+  when the text goes straight to the game's author as it is, such as what is wrong with a config
+  key or a draw command.
 - **A CLI user** (the `gay` binary, `xtask`, and set-up code such as GPU or window start-up
   that only Rust sees): `anyhow`, with `.context("what was being done")`
   (`crates/gay/src`, `Gpu::new` in `crates/gay-render/src/gpu/mod.rs`). A new public function of a

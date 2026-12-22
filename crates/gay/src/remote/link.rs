@@ -3,7 +3,7 @@
 //! after the link drops, and the app answers what comes (src/app/remote.rs).
 
 use super::wire;
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -58,11 +58,13 @@ impl Remote {
                         wire::pump(ws, &outgoing, |(link, line)| (link == n).then_some(line), send);
                         println!("[remote] the link to {shown} ended; dialling again");
                     }
-                    Err(why) if why != said => {
-                        eprintln!("[remote] can't link to {shown}: {why}; trying again every {} s", AGAIN.as_secs());
-                        said = why;
+                    Err(e) => {
+                        let why = format!("{e:#}");
+                        if why != said {
+                            eprintln!("[remote] can't link to {shown}: {why}; trying again every {} s", AGAIN.as_secs());
+                            said = why;
+                        }
                     }
-                    Err(_) => {}
                 }
                 // Nobody holds the game now; and when the game has closed, stop.
                 if incoming.send((n, None)).is_err() {
@@ -154,17 +156,17 @@ pub(crate) fn runs_a_program(path: &str) -> bool {
 
 /// One dial: a TCP connection that gives up after `AGAIN` (a firewall that
 /// drops it would otherwise hold the dial for minutes), then the handshake.
-fn dial(url: &str, shown: &str) -> Result<tungstenite::WebSocket<TcpStream>, String> {
-    let addr = shown.to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("no address for that name")?;
-    let tcp = TcpStream::connect_timeout(&addr, AGAIN).map_err(|e| e.to_string())?;
-    tcp.set_read_timeout(Some(AGAIN)).map_err(|e| e.to_string())?;
+fn dial(url: &str, shown: &str) -> Result<tungstenite::WebSocket<TcpStream>> {
+    let addr = shown.to_socket_addrs()?.next().context("no address for that name")?;
+    let tcp = TcpStream::connect_timeout(&addr, AGAIN)?;
+    tcp.set_read_timeout(Some(AGAIN))?;
     let (ws, _) = tungstenite::client(url, tcp).map_err(|e| match &e {
         tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)) if r.status() == 403 => {
-            "the editor turned the token away (a wrong or old one: use the address it shows now)".to_string()
+            anyhow!("the editor turned the token away (a wrong or old one: use the address it shows now)")
         }
-        tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)) if r.status() == 409 => "another game is linked to that editor".to_string(),
-        e => e.to_string(),
+        tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)) if r.status() == 409 => anyhow!("another game is linked to that editor"),
+        e => anyhow!("{e}"),
     })?;
-    ws.get_ref().set_read_timeout(Some(wire::TICK)).map_err(|e| e.to_string())?;
+    ws.get_ref().set_read_timeout(Some(wire::TICK))?;
     Ok(ws)
 }

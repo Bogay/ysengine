@@ -5,6 +5,7 @@
 //! WebSocket to the same address is allowed (an https page could not open a
 //! `ws://` one). The page runs on WebGL2 there: WebGPU needs https.
 
+use anyhow::{Context, Result};
 use std::io::Write;
 use std::net::TcpStream;
 use std::path::{Component, Path, PathBuf};
@@ -17,7 +18,7 @@ const REMOTE_JS: &str = include_str!("../../../../web/remote.js");
 /// The game's web export, made the first time a browser asks for it.
 pub(super) struct Web {
     game: PathBuf,
-    built: Mutex<Option<Result<PathBuf, String>>>,
+    built: Mutex<Option<PathBuf>>,
 }
 
 impl Web {
@@ -27,25 +28,21 @@ impl Web {
 
     /// The export's folder (`gay bundle --web` into a temporary folder),
     /// made once.
-    fn folder(&self) -> Result<PathBuf, String> {
+    fn folder(&self) -> Result<PathBuf> {
         let mut built = self.built.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(b) = &*built {
-            return b.clone();
+        if let Some(dir) = &*built {
+            return Ok(dir.clone());
         }
         let out = std::env::temp_dir().join(format!("gay-remote-web-{}-{}", std::process::id(), super::wire::token()));
         let args = [self.game.to_string_lossy().into_owned(), "--web".into(), "--out".into(), out.to_string_lossy().into_owned()];
-        let made = crate::bundle::run(args.into_iter(), &crate::licenses::Notices)
-            .and_then(|()| Ok(std::fs::write(out.join("remote.js"), REMOTE_JS)?))
-            .map(|()| out.clone())
-            .map_err(|e| {
-                let _ = std::fs::remove_dir_all(&out);
-                format!("the web export failed: {e:#}")
-            });
+        let made = crate::bundle::run(args.into_iter(), &crate::licenses::Notices).and_then(|()| Ok(std::fs::write(out.join("remote.js"), REMOTE_JS)?));
         // A failure is tried again on the next request (the packages may be built by then).
-        if made.is_ok() {
-            *built = Some(made.clone());
+        if let Err(e) = made {
+            let _ = std::fs::remove_dir_all(&out);
+            return Err(e).context("the web export failed");
         }
-        made
+        *built = Some(out.clone());
+        Ok(out)
     }
 
     /// Answer one GET (`target` is the request's path and query): `/TOKEN/`
@@ -62,7 +59,7 @@ impl Web {
         }
         let folder = match self.folder() {
             Ok(f) => f,
-            Err(e) => return send(stream, "500 Internal Server Error", "text/plain", e.as_bytes()),
+            Err(e) => return send(stream, "500 Internal Server Error", "text/plain", format!("{e:#}").as_bytes()),
         };
         match std::fs::read(folder.join(rel)) {
             Ok(body) => send(stream, "200 OK", kind(rel), &body),
@@ -73,7 +70,7 @@ impl Web {
 
 impl Drop for Web {
     fn drop(&mut self) {
-        if let Some(Ok(dir)) = &*self.built.lock().unwrap_or_else(|e| e.into_inner()) {
+        if let Some(dir) = &*self.built.lock().unwrap_or_else(|e| e.into_inner()) {
             let _ = std::fs::remove_dir_all(dir);
         }
     }
