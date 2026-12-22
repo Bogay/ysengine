@@ -188,6 +188,11 @@ section.
   `meshes` command draws simpler meshes as the camera moves away, and nothing past the last
   distance with `null`. The engine picks each item's band every frame from its distance to the
   camera, and the sun's shadow follows the same band (docs/3d.md, "Simpler meshes far away").
+- **chunk package.** `requires: [chunk]` streams a world made of chunks: `chunk-plan` says which
+  chunks near the player to make (nearest first, a few an update) and which far ones to drop,
+  with a gap between the two so walking back and forth doesn't churn them; `chunk-step` does it
+  to a map of chunks. Also `chunk-key`, `chunk-centre`, `chunk-dist` and `chunk-around`
+  (docs/plugins/chunk.md).
 - **`scripts/mock-leaderboard.py` is gone.** The browser's http test (`web/http.e2e.mjs`) runs the
   real leaderboard app, `examples/server/server-leaderboard` on gay-server, on the same port, and
   the docs point `examples/games/leaderboard` at it.
