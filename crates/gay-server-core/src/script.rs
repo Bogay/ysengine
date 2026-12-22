@@ -17,7 +17,7 @@ pub use crate::script_test::{check_tests, ScriptTest, TestAnswer};
 pub const SCRIPT_PRELUDE: &str = include_str!("script-prelude.ys");
 
 /// What a script asks for beyond a server's asks.
-pub const SCRIPT_KINDS: &[&str] = &["file", "stdin", "run", "spawn", "proc"];
+pub const SCRIPT_KINDS: &[&str] = &["file", "upload", "stdin", "run", "spawn", "proc"];
 
 /// Where a script is after a step.
 pub enum Step {

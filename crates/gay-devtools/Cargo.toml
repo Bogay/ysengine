@@ -16,6 +16,8 @@ getrandom = "0.3"
 pollster = "1"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_yaml_ng = "0.10"
+# `gay script`'s hash-file (script.rs).
+sha2 = "0.10"
 # The host of the URL a `gay script` fetch asks for (script.rs).
 url = "2"
 gay-core = { path = "../gay-core" }

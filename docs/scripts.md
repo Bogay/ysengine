@@ -39,7 +39,8 @@ lines (docs/server.md, "Asks blocks"):
 - `ask: write-file(p text)`: a step whose answer isn't needed.
 - `when bad: exit(1 "why")`: `exit` ends the script there.
 - `for-asks [x xs]: ..`, `each-ask`, `map-asks`: one item at a time.
-- `ask-all([fetch(a) fetch(b)])`: several at once, answers in order (like Promise.all).
+- `ask-all([fetch(a) fetch(b)])`: several at once (32 at most), answers in order (like
+  Promise.all).
 
 An ask must be a line's whole value: `str('x' ask(..))` is an error when the block
 compiles. A function that asks (with its own `asks:` block) is called like any other:
@@ -90,17 +91,51 @@ and says what failed, as an exception would in Python.
 | `write-file(path text)`, `append-file(path text)` | nil |
 | `file-exists?(path)` | true or false |
 | `list-dir(path)` | the names in the folder, sorted |
+| `list-files(path)` | every file in the folder and the folders in it, `[{"path" "size"} ..]`, sorted by path; each path is from the folder, with `/` between names |
+| `hash-file(path)` | `{"sha256" hex "size" n}` of the file's bytes |
 | `make-dir(path)` | nil (makes the folders above it too) |
 | `copy-file(from to)`, `move-file(from to)` | nil |
 | `remove-file(path)` | nil (a file, or an empty folder) |
 | `remove-tree(path)` | nil (the folder and everything in it; nothing if it isn't there) |
 | `temp-dir()` | the path of a new folder in the system's temp folder |
+| `upload-file(path url opts)` | a fetch's answer, once the file is sent ("Sending files") |
 | `read-stdin()` | all of the standard input, as text |
 | `run(argv opts)`, `sh(line opts)` | `{"ok" "status"}`, with `"out"` and `"err"` when `capture` |
 | `spawn(argv opts)` | `{"id" "pid"}`, for `wait-for` and `kill` |
 | `wait-for(proc)` | `{"ok" "status"}` when it ends |
 | `kill(proc)` | nil, once it has stopped |
 | `fetch(url ..)`, `sleep(ms)`, `random-hex(n)`, `sha256(text)`, `hmac-sha256(..)`, .. | as in a server (docs/server.md); `fetch` may reach any host |
+
+## Sending files
+
+`read-file` is for text. `list-files`, `hash-file` and `upload-file` work on files of any kind and
+size, and read them in pieces. `upload-file` sends a `PUT` whose body is the file, to an app's
+upload route or to a signed bucket URL.
+
+```yaml
+defn main(folder url):
+  asks:
+    files =: ask(list-files(folder))
+    for-asks [f files]:
+      h =: ask(hash-file("$folder/$(f.path)"))
+      r =: ask(upload-file("$folder/$(f.path)" "$url/$(h.sha256)" {"headers" {"authorization" "Bearer $(ENV.TOKEN)"}}))
+      when not(r.ok):
+        exit: 1 "$(f.path) failed ($(r.error || r.status))"
+      say: "sent $(f.path), $(f.size) bytes"
+```
+
+- `"headers"` is a map. Its `"content-type"` is the file's, or the type its name says without
+  it (`text/html; charset=utf-8` for `index.html`). The engine sets `host` and `content-length`
+  itself and refuses them here.
+- `"timeout"` is the seconds the upload may take: 600 without it, 3600 at most.
+- A file that can't be read stops the script. A server that refuses or can't be reached answers
+  `{"ok" false ..}`, as for `fetch`.
+- A server that reads part of a file and then refuses it closes the connection, and its reason is
+  lost: the answer's `"error"` says that the connection closed.
+- `list-files` gives a link to a file as that file, and leaves out links to folders. A link to
+  nothing stops the script.
+- `hash-file` and `upload-file` take plain files, not pipes or devices.
+- A list of uploads goes out together with `ask-all`, 32 at a time.
 
 ## Other programs
 
@@ -180,7 +215,8 @@ started. It passes when the script makes those asks and ends as the test says.
 `FILE.test.yaml` as a test: the arguments, every ask with the answer it got, the status and
 the output. Edit it from there: trim long answers to what matters, drop `ask`s you don't
 care to check. The environment is not recorded (it may hold secrets), so a recorded
-script that reads `ENV` needs the test's `env:`.
+script that reads `ENV` needs the test's `env:`. The asks are recorded whole, so take tokens out
+of their headers and URLs before you commit the file.
 
 ## Checking a script
 
