@@ -4,7 +4,8 @@
 //!
 //! - `{"blob" {"put" key "from" handle "type" t}}`: keep an upload of this
 //!   request (`req.upload.handle`, a file of `req.files`) under `key`; or
-//!   `{"blob" {"put" key "text" t "type" t}}` for text. Answers
+//!   `{"blob" {"put" key "text" t "type" t}}` for text, or
+//!   `{"blob" {"put" key "bytes" b64 "type" t}}` for bytes as base64. Answers
 //!   `{"ok" true "key" k "size" n "sha256" hex}`; a put over a key replaces it.
 //! - `{"blob" {"head" key}}`: `{"ok" true "size" "type" "sha256" "updated" ms}`
 //! - `{"blob" {"hash" key}}`: `{"ok" true "sha256" "size"}` of the stored bytes themselves
@@ -39,6 +40,8 @@ pub enum Source {
     /// An upload of this request, by handle.
     Upload(String),
     Text(String),
+    /// Decoded from the ask's base64.
+    Bytes(Vec<u8>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -91,6 +94,11 @@ pub(crate) fn whole(m: &serde_json::Map<String, Value>, k: &str) -> Result<Optio
     }
 }
 
+fn from_base64(b: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(b).map_err(|e| format!("blob put: bytes is standard base64, as blob-read gives it: {e}"))
+}
+
 /// Check a `blob` ask's body.
 pub fn parse(v: &Value) -> Result<Ask, String> {
     let wants = "blob wants {\"put\" key \"from\" handle}, {\"head\" key}, {\"hash\" key}, {\"list\" prefix}, {\"delete\" key}, {\"text\" key}, {\"read\" key}, {\"read-upload\" handle} or {\"package\" handle}";
@@ -109,10 +117,11 @@ pub fn parse(v: &Value) -> Result<Ask, String> {
         Ok((start, end))
     };
     if m.contains_key("put") {
-        let from = match (text_of(m, "from")?, text_of(m, "text")?) {
-            (Some(h), None) => Source::Upload(h.to_string()),
-            (None, Some(t)) => Source::Text(t.to_string()),
-            _ => return Err("blob put wants \"from\" an upload's handle, or \"text\"".into()),
+        let from = match (text_of(m, "from")?, text_of(m, "text")?, text_of(m, "bytes")?) {
+            (Some(h), None, None) => Source::Upload(h.to_string()),
+            (None, Some(t), None) => Source::Text(t.to_string()),
+            (None, None, Some(b)) => Source::Bytes(from_base64(b)?),
+            _ => return Err("blob put wants \"from\" an upload's handle, \"text\" or \"bytes\" (base64)".into()),
         };
         let content_type = text_of(m, "type")?.map(str::to_string);
         if content_type.as_deref().is_some_and(|t| t.is_empty() || t.len() > 255 || t.chars().any(char::is_control)) {

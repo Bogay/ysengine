@@ -470,6 +470,10 @@ function base64(bytes) {
   return btoa(s);
 }
 
+function fromBase64(text) {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
+
 /** A blob job (crates/gay-server/workers/wasm blob_job): the same answers
  * as gay-server's folder (crates/gay-server/src/blobs.rs). */
 async function blob(b, env, req) {
@@ -478,7 +482,7 @@ async function blob(b, env, req) {
   if (!r2) return failed('no files: bind an R2 bucket as BLOBS in wrangler.toml');
   switch (b.op) {
     case 'put': {
-      const bytes = 'text' in b ? enc.encode(b.text) : req.body.subarray(b.start, b.end);
+      const bytes = 'text' in b ? enc.encode(b.text) : 'base64' in b ? fromBase64(b.base64) : req.body.subarray(b.start, b.end);
       await r2.put(b.key, bytes, { httpMetadata: { contentType: b.type }, customMetadata: { sha256: b.sha256 }, sha256: b.sha256 });
       return { ok: true, key: b.key, size: bytes.length, sha256: b.sha256 };
     }

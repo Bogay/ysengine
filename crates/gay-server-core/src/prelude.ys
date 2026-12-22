@@ -212,7 +212,7 @@ defn kv-add:
 
 # ---- files: blobs, kept by the server (a folder natively, R2 on Workers)
 # Keys are paths like "pictures/cat.png". Uploads arrive as handles
-# (req.upload, req.files), which only these asks use: bytes never enter YS.
+# (req.upload, req.files), which only these asks use: bytes enter YS only as base64.
 
 # Keep an upload of this request under key. Answer: {"ok" "key" "size" "sha256"}.
 defn blob-put:
@@ -223,6 +223,12 @@ defn blob-put:
 defn blob-put-text:
   (key t): hash-map("blob" hash-map("put" key "text" str(t)))
   (key t type): hash-map("blob" hash-map("put" key "text" str(t) "type" type))
+
+# Keep bytes given as standard base64 (what blob-read answers, or an API's
+# JSON holds) under key (type: application/octet-stream unless given).
+defn blob-put-bytes:
+  (key b64): hash-map("blob" hash-map("put" key "bytes" b64))
+  (key b64 type): hash-map("blob" hash-map("put" key "bytes" b64 "type" type))
 
 # Answer: {"ok" "size" "type" "sha256" "updated"}, or {"ok" false "missing" true}.
 defn blob-head(key): hash-map("blob" hash-map("head" key))
