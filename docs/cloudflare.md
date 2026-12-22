@@ -122,8 +122,8 @@ The export already has what Pages needs:
 - `_headers` turns on cross-origin isolation (`Cross-Origin-Opener-Policy` and
   `Cross-Origin-Embedder-Policy`), which browsers without WebAssembly JSPI need.
   Pages applies it as is.
-- `ys-gz.wasm` (the YAMLScript runtime, about 9 MB) is under the Pages limit of
-  25 MiB per file.
+- The engine's wasm module (`engine/pkg/gay_engine_web_bg.wasm`, about 21 MiB) is under
+  the limit of 25 MiB per file; `cargo xtask wasm-sizes` keeps it there.
 
 ## 3. Play
 
