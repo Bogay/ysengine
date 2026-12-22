@@ -673,9 +673,13 @@ fn begin(o: &Opts, slots: &Map<String, Value>, recorded: &[Value], starts: &mut 
     }
     let mut since = Vec::new();
     for (i, input) in recorded.iter().enumerate() {
-        let (input, _) = run.step(input.clone());
+        let (input, fx) = run.step(input.clone());
         if let Some(p) = problem_now(&mut run, true, &mut notes) {
             bail!("the recording itself runs into a problem at update {}: {}", i + 1, p.message);
+        }
+        // It ends where the game quits (from its menu, say): no replay goes on after that.
+        if fx.iter().any(|e| e.get("quit").is_some()) {
+            break;
         }
         let (held, mouse) = held_in(&input);
         since.push(input);
@@ -808,7 +812,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
                     report(&o, &slots, &head, &out, &p, &all, &mut tally)?;
                 }
             }
-            None => warn_of_state(&mut run.game, start_bytes, &mut tally),
+            None => warn_of_state(&mut run.game, start_bytes, inputs.len(), &mut tally),
         }
     }
     let cells = if run.has_key || starts.cells.len() > 1 { format!(", {} cells", thousands(starts.cells.len() as u64)) } else { String::new() };
@@ -834,10 +838,10 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
 
 /// Warnings that are not failures: a state that keeps growing, and infinite numbers (a game may
 /// mean them: a best time that starts at infinity).
-fn warn_of_state(game: &mut Game, start_bytes: usize, tally: &mut Tally) {
+fn warn_of_state(game: &mut Game, start_bytes: usize, updates: usize, tally: &mut Tally) {
     let bytes = game.state_bytes();
     if bytes > GROWN_BYTES && bytes > start_bytes.saturating_mul(GROWN) && tally.warned.insert("grown".into()) {
-        println!("warn  the state grew from {} to {} bytes in {} updates: does something pile up?", thousands(start_bytes as u64), thousands(bytes as u64), game.tick);
+        println!("warn  the state grew from {} to {} bytes in {} updates: does something pile up?", thousands(start_bytes as u64), thousands(bytes as u64), updates);
     }
     for (path, n) in game.bad_numbers(8) {
         let shape: String = path.chars().filter(|c| !c.is_ascii_digit()).collect();

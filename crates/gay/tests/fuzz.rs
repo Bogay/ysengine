@@ -72,6 +72,7 @@ fn nan_in_the_state_and_an_endless_update_are_problems() {
     assert!(text.contains("FAIL  the state's speed is NaN"), "{text}");
     assert_eq!(recordings(&out).len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
+
     // One NaN spreads: the first is the problem, not what came of it by the time it was seen.
     let dir = game("spread", "  s =: if(get(s \"zspeed\") assoc(s \"n\" (s.n + s.zspeed)) s)\n  if in.keys.space:\n    assoc: s \"zspeed\" sqrt(-1.0)\n    else: s\n");
     let (run, out) = fuzz(&dir, &["--time", "3"]);
@@ -124,6 +125,14 @@ fn a_run_ends_when_the_game_quits() {
     assert_eq!(run.status.code(), Some(0), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
     assert!(text.contains("nothing found") && !text.contains("warn"), "{text}");
     assert!(recordings(&out).is_empty());
+
+    // Neither do runs start from the update that quits at the end of a recording.
+    let rec = dir.join("quit.jsonl");
+    std::fs::write(&rec, format!("{{\"seed\": 1}}\n{}{{\"keys\": {{\"escape\": true}}}}\n", "{}\n".repeat(70))).unwrap();
+    let (run, out) = fuzz(&dir, &["--time", "2", "--input", rec.to_str().unwrap()]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(0), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
+    assert!(text.contains("nothing found") && !text.contains("warn") && recordings(&out).is_empty(), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
