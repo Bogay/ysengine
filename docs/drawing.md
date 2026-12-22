@@ -668,7 +668,10 @@ defn view(s)::
 - It sees `time`, `size`, `cam-pos` and parameters, which it shares with the fragment part
   (a name used in both is one parameter, declared the same way in both), and its own vertex's
   `world-normal` (unit length), `smooth-normal` (see below), `color` (the mesh's colour times
-  the draw's) and `uv`. It can't read `xy`, `world-pos` or `view-dir`, or images.
+  the draw's) and `uv`. It can't read `xy`, `world-pos` or `view-dir`, or the mesh's own
+  texture with `sample`.
+- It reads images by name with `image("name" uv)`: see
+  [Moving vertices by an image](#moving-vertices-by-an-image).
 - The fragment part's `world-pos` is where the vertex part put the pixel. `world-normal` is
   the mesh's normal before the move, so a shader that bends a mesh a lot works out its own
   light (`unlit: true`), or skips light.
@@ -711,6 +714,48 @@ defn view(s)::
 The normals are the mesh's own: where a model has hard edges (a cube, seams between parts),
 the faces split apart as they move. A model meant for outlines keeps smooth normals, or
 carries them in another channel.
+
+#### Moving vertices by an image
+
+A vertex part reads images with `image("name" uv)`, as [any shader
+does](#shaders-that-read-other-images): a height map that raises a flat grid, a wind map that
+pushes grass, an animation baked into a texture. Here a grid rises by
+`assets/heights.png`, and the fragment part colours it by the same image:
+
+```yaml
+defshader-vertex hills(pos):
+  h =: image("heights" uv).r
+  =>: pos + vec3(0 (h * tall) 0)
+
+defshader hills(uv color):
+  h =: image("heights" uv).r
+  =>: vec4(mix(vec3(0.05 0.3 0.1) vec3(1 1 1) h) 1)
+
+defn init(env):
+  =>: fx({} mesh-heightfield("grid" vec(repeat((65 * 65) 0)) 65 0.125))
+
+defn view(s)::
+- camera3d: [0, 5, 7]
+  target: [0, 0, 0]
+- mesh: grid
+  pos: [-4, 0, -4]
+  shader: hills
+  params: {tall: 2}
+```
+
+- The two parts share the shader's 4 images: a name read in both counts once.
+- The image can be a canvas too. With [`feedback: true`](#canvases-that-build-on-their-last-picture) the
+  picture is a simulation that moves the mesh, such as ripples on water.
+- Each vertex reads one point, smoothed between the pixels around it, from the full-size image
+  (no smaller copies, as the fragment part gets far away). A mesh with fewer vertices than the
+  image has details misses some of them.
+- A map without a vertex's own `uv` can be read by its place in the world:
+  `image("wind" (pos.xz / 40))`. Outside 0..1 the image's edge goes on.
+- Values are 0..1, in 256 steps; a canvas in a game with `hdr: true` keeps finer ones, below 0
+  and past 1 too. Without it, for a push both ways, draw 0.5 as "none" and take it off:
+  `image("wind" at).r - 0.5`.
+- A PNG's colours are read as linear light, so its middle grey reads about 0.21. Where the file
+  holds heights rather than a picture, `pow(h (1 / 2.2))` gives back about what was painted.
 
 ### Helper functions and loops
 
@@ -918,8 +963,8 @@ defn view(s)::
   command says so.
 - An image drawn `into` is premultiplied (its colour already times its alpha), as
   `sample(uv)` is inside a group with posts.
-- It works in post passes, on 2D shapes and on meshes, billboards and ribbons (not in a
-  [vertex part](#moving-vertices-defshader-vertex)).
+- It works in post passes, on 2D shapes and on meshes, billboards and ribbons, and in a mesh
+  shader's [vertex part](#moving-vertices-by-an-image), which can move vertices by it.
 
 #### Render recipes
 

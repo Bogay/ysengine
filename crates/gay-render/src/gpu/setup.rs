@@ -118,7 +118,8 @@ impl Gpu {
             label: Some("images"),
             entries: &[0u32, 1, 2, 3, 4, 5, 6].map(|binding| wgpu::BindGroupLayoutEntry {
                 binding,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                // A mesh shader's vertex part reads the named images too.
+                visibility: if binding < 2 { wgpu::ShaderStages::FRAGMENT } else { wgpu::ShaderStages::VERTEX_FRAGMENT },
                 ty: if binding == 1 || binding == 6 {
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)
                 } else {

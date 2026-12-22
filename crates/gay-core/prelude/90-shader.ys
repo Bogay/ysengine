@@ -419,6 +419,8 @@ defn sh-call(op args env):
 
 # image("name" uv): the image of that name, sampled smoothly. Each name a
 # shader reads gets a slot (ys_img0 .. ys_img3, see crates/gay-render/src/gpu/ IMAGE_SLOTS).
+# A vertex has no neighbouring pixels to pick a mip level by, so a vertex part
+# reads the full-size image.
 defn sh-image(args env):
   nm =: first(args)
   name =: when((vector?(nm) && (first(nm) == "str")) second(nm))
@@ -427,10 +429,14 @@ defn sh-image(args env):
   imgs =: get(deref(sh-state) "images")
   k =: get(zipmap(imgs range(count(imgs))) name count(imgs))
   when (k >= 4):
-    sh-fail: "a shader reads at most 4 images"
+    sh-fail: "a shader reads at most 4 images, its vertex part's included"
   when (k == count(imgs)):
     swap!: sh-state update-in vector("images") conj name
-  =>: str("textureSample(ys_img" k ", ys_isamp, " sh-compile(second(args) env) ")")
+  at =: sh-compile(second(args) env)
+  =>:
+    if get(deref(sh-state) "vertex"):
+      then: str("textureSampleLevel(ys_img" k ", ys_isamp, " at ", 0.0)")
+      else: str("textureSample(ys_img" k ", ys_isamp, " at ")")
 
 defn sh-count(args env):
   arr =: get(env first(args))
@@ -576,6 +582,8 @@ defn sh-op(op a):
       if ((count(a) >= 2) && (count(a) <= 4)):
         str("vec" count(a) "<f32>(" join(", " a) ")")
         sh-fail("vector literals in shaders need 2 to 4 values")
+    ((op == "sample") && get(deref(sh-state) "vertex")):
+      sh-fail("a vertex part can't read the mesh's own texture with sample; name the image, like image(\"heights\" uv)")
     (op == "sample"): str("textureSample(tex, samp, " first(sh-arity(op a 1)) ")")
     # In post passes: the 3D under a point and the camera's view of a point.
     (op == "depth"): str("ys_depth(" first(sh-arity(op a 1)) ")")
@@ -636,7 +644,7 @@ defn sh-build(f typed):
 # world-normal (unit length), smooth-normal (the average of the normals of
 # all vertices at its position, so one direction at a hard edge: push a hull
 # out along it), color (times the draw's) and uv, not the fragment's xy,
-# world-pos or view-dir.
+# world-pos or view-dir. It reads images by name, like the fragment part.
 sh-vertex-builtins =::
   time: u.time
   size: u.size
@@ -646,26 +654,27 @@ sh-vertex-builtins =::
   color: ys_vcolor
   uv: ys_vuv
 
-defn sh-vertex-build(f typed):
-  reset!: sh-state {"params" sorted-set() "typed" {} "calling" set(vector()) "used" set(vector()) "stmts" vector() "images" vector() "types" {}}
+# `images` are the names the fragment part reads: the two parts share the
+# slots, so this part's names come after them and its list is the shader's.
+defn sh-vertex-build(f typed images):
+  reset!: sh-state {"params" sorted-set() "typed" {} "calling" set(vector()) "used" set(vector()) "stmts" vector() "images" images "types" {} "vertex" true}
   args =: rest(get(f 2))
   when-not (count(args) == 1):
     sh-fail: "a vertex part takes one argument: its vertex's world position, like defshader-vertex warp(pos)"
   env =: sh-shared(merge(sh-builtins sh-vertex-builtins {first(args) "ys_wpos"}) typed)
   ret =: sh-do(drop(3 f) env)
   st =: deref(sh-state)
-  when seq(get(st "images")):
-    sh-fail: "a vertex part can't read images"
   body =: str(apply(str map(fn([l] str(l "\n")) get(st "stmts"))) "  return " ret ";\n")
   when re-find(/\bin\./ body):
     sh-fail: "a vertex part can't read xy, world-pos, view-dir, ambient or sunlit (they are the fragment's); it has its position, world-normal, smooth-normal, color, uv, sun-dir, sun-color, time, size, cam-pos and parameters"
   =>::
     wgsl:: body
     params:: sh-param-list(st)
+    images:: get(st "images")
     typed:: get(st "typed")
 
-defn sh-vertex-info(q typed):
-  =>: (try (sh-vertex-build (sh-form q) typed) (catch Exception e {"error" (or (ex-message e) (str e))}))
+defn sh-vertex-info(q typed images):
+  =>: (try (sh-vertex-build (sh-form q) typed images) (catch Exception e {"error" (or (ex-message e) (str e))}))
 
 # Never throws: a broken shader is reported by the engine, not fatal.
 defn sh-info(q typed):
@@ -687,9 +696,9 @@ defn sh-define(name part q):
   vq =: get(parts "vs")
   # Each part alone first, for what it declares.
   ftyped =: if(fq get(sh-info(fq {}) "typed" {}) {})
-  vtyped =: if(vq get(sh-vertex-info(vq {}) "typed" {}) {})
+  vtyped =: if(vq get(sh-vertex-info(vq {} []) "typed" {}) {})
   info =: if(fq sh-info(fq vtyped) {})
-  info2 =: if(vq assoc(info "vertex" sh-vertex-info(vq ftyped)) info)
+  info2 =: if(vq assoc(info "vertex" sh-vertex-info(vq ftyped get(info "images" []))) info)
   swap!: engine-shaders assoc name info2
 
 defn sh-fn-build(f):
@@ -718,7 +727,8 @@ defmacro defshader [sig & body]:
 # drawn: pos is where the vertex is in the world (after the command's pos,
 # rot and scale), and the body gives where to draw it instead (a vec3).
 # It belongs to the defshader of the same name (without one, the mesh's
-# own colours and texture are drawn), shares its params, and turns off
+# own colours and texture are drawn), shares its params and its 4 images
+# (image("heights" uv) reads one, to move the vertex by), and turns off
 # culling for the draws that use it.
 defmacro defshader-vertex [sig & body]:
   form =: apply(list quote(defn) quote(vs) vec(rest(sig)) body)

@@ -107,7 +107,8 @@ fn ys_noise3(p: vec3<f32>) -> f32 {\n\
 }\n";
 
 /// A shader that reads images by name (`image("glow" uv)`) gets them in
-/// group 3 after the normal map (`Gpu::image_layout`), sampled smoothly.
+/// group 3 after the normal map (`Gpu::image_layout`), sampled smoothly. A
+/// mesh shader's vertex part reads them too.
 pub(super) const IMAGES: &str = "@group(3) @binding(2) var ys_img0: texture_2d<f32>;\n\
 @group(3) @binding(3) var ys_img1: texture_2d<f32>;\n\
 @group(3) @binding(4) var ys_img2: texture_2d<f32>;\n\
@@ -278,7 +279,8 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
             (Err(e), Err(e3)) => problems.push(format!("shader {name}:\n{}", if vbody.is_some() { e3 } else { e })),
             (wgsl, wgsl3d) => {
                 let reads_depth = body.contains("ys_depth(") || body.contains("ys_world_at(");
-                let images = info.get("images").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+                // The vertex part's list starts with the fragment's: they share the slots.
+                let images = vertex.unwrap_or(info).get("images").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
                 let reads_sun = ["u.sun_dir", "u.sun_color", "ys_ambient_at(", "ys_sunlit("].iter().any(|k| body.contains(k));
                 ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into(), reads_depth, reads_sun, images, warps: vbody.is_some() })
             }
@@ -307,7 +309,7 @@ pub(super) fn shader_module_source_3d(body: &str, vertex: Option<&str>, fields: 
         Some(v) => format!("fn ys_vertex(ys_wpos: vec3<f32>, ys_vnormal: vec3<f32>, ys_vcolor: vec4<f32>, ys_vuv: vec2<f32>, ys_vsmooth: vec3<f32>) -> vec3<f32> {{\n{v}}}\n{VS_3D_WARP}"),
         None => VS_3D.to_string(),
     };
-    let images = if body.contains("ys_img") { IMAGES } else { "" };
+    let images = if [&body, vertex.unwrap_or("")].iter().any(|b| b.contains("ys_img")) { IMAGES } else { "" };
     let noise = noise_for(&[&body, vertex.unwrap_or("")]);
     let depth = if ["ys_depth(", "ys_world_at(", "ys_screen_pos("].iter().any(|k| body.contains(k)) { DEPTH_3D } else { "" };
     format!(

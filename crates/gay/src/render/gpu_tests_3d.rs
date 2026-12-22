@@ -402,6 +402,60 @@ fn defshader_vertex_part() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `image("name" uv)` in a vertex part moves vertices by an image: a canvas,
+/// one that reads its own last picture, or a file. The two parts share the
+/// shader's image slots, a name in both taking one.
+#[test]
+fn vertex_parts_read_images() {
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-vertex-images-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255])).save(dir.join("assets/red.png")).unwrap();
+    let src = "!ys-0\ndefshader-vertex push(p):\n  =>: p + vec3((image(\"map\" uv).r * dx) 0 0)\n\
+               defshader-vertex file(p):\n  =>: p + vec3((image(\"red\" uv).r * dx) 0 0)\n\
+               defshader-vertex both(p):\n  =>: p + vec3((image(\"map\" uv).r * image(\"red\" uv).r * dx) 0 0)\n\
+               defshader both(uv color):\n  =>: image(\"tint\" uv) + (image(\"map\" uv) * 0)\n\
+               defshader-vertex five(p):\n  =>: p + image(\"d\" uv).xyz + image(\"e\" uv).xyz\n\
+               defshader five(uv color):\n  =>: image(\"a\" uv) + image(\"b\" uv) + image(\"c\" uv)\n\
+               defshader-vertex own(p):\n  =>: p + sample(uv).xyz\n\
+               defshader grow(uv color):\n  =>: vec4((image(\"map\" uv).r + 0.5) 0 0 1)\n\
+               defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let (ok, problems) = compile_shaders(&game.shaders);
+    assert_eq!(ok.iter().find(|s| s.name == "both").unwrap().images, ["tint", "map", "red"], "one list, one slot a name");
+    assert!(problems.len() == 2, "{problems:?}");
+    assert!(problems.iter().any(|p| p.contains("five") && p.contains("at most 4 images")), "{problems:?}");
+    assert!(problems.iter().any(|p| p.contains("own") && p.contains("can't read the mesh's own texture")), "{problems:?}");
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    gpu.set_shaders(&game.shaders);
+    use serde_json::json;
+    // A cube 40 units to the left, which shows only when it is moved back.
+    let mut middle = |tick: u64, canvases: serde_json::Value, shader: &str, dx: f32| {
+        gpu.tick = tick;
+        let mut view = canvases.as_array().unwrap().clone();
+        view.push(json!({"camera3d": [0, 0, 3]}));
+        view.push(json!({"mesh": "cube", "pos": [-40, 0, 0], "unlit": true, "color": [0, 0, 1, 1], "shader": shader, "params": {"dx": dx}}));
+        gpu.render_to_image((16, 16), [0.0, 0.0, 0.0, 1.0], &view, None).unwrap().get_pixel(8, 8).0
+    };
+    let canvas = |name: &str, color: [f32; 4]| json!({"canvas": name, "size": [4, 4], "draw": [{"rect": [0, 0, 4, 4], "color": color}]});
+    let (red, black, green) = (canvas("map", [1.0, 0.0, 0.0, 1.0]), canvas("map", [0.0, 0.0, 0.0, 1.0]), canvas("tint", [0.0, 1.0, 0.0, 1.0]));
+    assert_eq!(middle(1, json!([red]), "push", 40.0), [0, 0, 255, 255], "moved by the canvas");
+    assert_eq!(middle(2, json!([black]), "push", 40.0), [0, 0, 0, 255], "a black map moves nothing");
+    assert_eq!(middle(3, json!([]), "file", 40.0), [0, 0, 255, 255], "moved by a file");
+    assert_eq!(middle(4, json!([green, red]), "both", 40.0), [0, 255, 0, 255], "each part reads its own images");
+    // A feedback canvas: half red after one tick, all red after two.
+    let sim = json!([{"canvas": "map", "size": [4, 4], "feedback": true, "draw": [{"rect": [0, 0, 4, 4], "shader": "grow", "params": {}}]}]);
+    assert_eq!(middle(5, sim.clone(), "push", 40.0), [0, 0, 0, 255], "halfway");
+    assert_eq!(middle(6, sim, "push", 40.0), [0, 0, 255, 255], "a tick on");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `image("name" uv)` in a shader reads the image through its mip chain: a
 /// 1 px checker on a small mesh averages to grey (in linear light) instead
 /// of aliasing into black and white.
