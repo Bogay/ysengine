@@ -158,6 +158,56 @@ defn view(s)::
 - It costs two images of its `size` on the GPU and is drawn every tick, so keep it as small as the
   effect allows.
 
+## Moving many sprites along paths
+
+Items on a conveyor belt, enemies on a road and cars in a street all slide along a line at one
+speed. A `riders` command says when each one set off and where it stops, and the engine works out
+where they are now. The game changes its lists only when something happens to a rider, so
+thousands can move while its code does nothing for them:
+
+```yaml
+!ys-0
+
+ROADS =::
+- [0, 40, 120, 40, 120, 90, 240, 90]            # [x y x y ...], in pixels
+- [0, 140, 240, 140]
+
+defn config()::
+  title: Two roads
+  width: 240
+  height: 180
+
+defn init(env)::
+  tick: 0
+  # Eight set off half a second apart on the first road, and one on the second.
+  waves:: vector(vec(mapcat(\(vector((_ * 30) 1000)) range(8))) [0 200])
+
+defn update(s in): assoc(s "tick" (s.tick + 1))
+
+defn view(s)::
+- riders:: s.waves                              # [start stop start stop ...] for each road
+  paths:: ROADS
+  now:: s.tick
+  speed: 1.5
+  sprite: beetle
+  size: 12
+  turn: true
+```
+
+- At `now` a rider's middle is `(now - start) * speed` along its path, no farther than its `stop`
+  (measured along the path, in the units of its points) or the path's end. Before its start it isn't
+  drawn, so a wave can be listed ahead of time.
+- `now` and the starts count by any clock the game keeps: ticks, seconds, beats. `speed` is how far
+  a rider goes in one unit of it (default 1), and `speeds` gives each path its own.
+- A rider that waits in a queue has a nearer `stop`. To let it go on from there, give it a
+  farther one and the start it would have had: `now - (where it is / speed)`.
+- `turn: true` turns each rider to face along the path (art drawn facing right), on top of `rot`.
+- `colors` and `regions` are lists shaped like `riders`: one list for each path, with one entry for
+  each rider, those that haven't started included.
+- Riders are cheapest when the lists stay the same values from one frame to the next: keep them in
+  the state and replace only the list of a path where something happened. One command with many
+  paths costs much less than a command for each.
+
 ## Nine-slice and repeating sprites
 
 A sprite can be drawn at any size without stretching its corners, or repeat
@@ -386,7 +436,7 @@ and lamps light up their surroundings. Draw the HUD after the group and it stays
 
 ### Normal maps
 
-A sprite, `sprites` or `tilemap` in a lit group can name a normal map: a second image,
+A sprite, `sprites`, `riders` or `tilemap` in a lit group can name a normal map: a second image,
 laid out like its own (same size or same proportions, same regions and tiles), whose
 colours say which way each pixel's surface faces. Lights then shade its bumps, rims and
 bricks from the side they shine from, and the shading turns as the light moves.

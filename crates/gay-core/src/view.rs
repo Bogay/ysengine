@@ -237,15 +237,25 @@ impl<'a> Node<'a> for YscNode<'a> {
 
     fn get(self, k: &str) -> Option<Self> {
         let YscValue::Map(m) = self.0 else { return None };
-        // Commands are small maps: a scan by name beats building a key.
-        let hit = m
-            .iter()
-            .find(|(key, _)| matches!(key, YscValue::Str(s) | YscValue::Kw(s) | YscValue::Sym(s) if &**s == k));
-        // Other keys (numbers, say) are printed as JSON keys.
-        hit.or_else(|| {
-            m.iter()
-                .find(|(key, _)| !matches!(key, YscValue::Str(_) | YscValue::Kw(_) | YscValue::Sym(_)) && key_str(key) == k)
-        })
+        // Commands are small maps: a scan by name beats building a key. The
+        // renderer asks for many keys a command doesn't have, so one scan
+        // also says whether a second is worth it: other keys (numbers, say)
+        // are printed as JSON keys.
+        let mut others = false;
+        let hit = m.iter().find(|(key, _)| match key {
+            YscValue::Str(s) | YscValue::Kw(s) | YscValue::Sym(s) => &**s == k,
+            _ => {
+                others = true;
+                false
+            }
+        });
+        let hit = match hit {
+            None if others => m
+                .iter()
+                .find(|(key, _)| !matches!(key, YscValue::Str(_) | YscValue::Kw(_) | YscValue::Sym(_)) && key_str(key) == k),
+            hit => hit,
+        };
+        hit
         .map(|(_, v)| YscNode(v))
     }
     fn as_str(self) -> Option<&'a str> {
