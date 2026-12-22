@@ -1,18 +1,23 @@
 //! `gay fuzz <game-dir>`: press keys at random until the game breaks.
 //!
 //! The game runs without a window, on the tick path `gay replay` and `gay shot --input` use, so
-//! what the fuzzer finds plays back. A run starts at the tick after `init` (kept once with
-//! `Game::snap`, plus `Game::rest` for what a snap leaves out) and feeds the game up to `--depth`
-//! updates of made-up input: a set of keys held for a while, then another set. After each update
-//! the game is checked: an error, an update that ran past the time limit, memory past its limit,
-//! NaN in the state. What fails is played again from a freshly opened game; when it fails there
-//! too, its inputs are saved as a recording in `--out`.
+//! what the fuzzer finds plays back. A run starts at a start point, a tick kept with `Game::snap`
+//! (plus `Game::rest` for what a snap leaves out), and feeds the game up to `--depth` updates of
+//! made-up input: a set of keys held for a while, then another set. After each update the game is
+//! checked: an error, an update that ran past the time limit, memory past its limit, NaN in the
+//! state, and the game's own `fuzz-check(state)`. What fails is played again from a freshly opened
+//! game; when it fails there too, its inputs are saved as a recording in `--out`.
+//!
+//! The first start point is the tick after `init`. A game that defines `fuzz-key(state)` guides
+//! the search (as Go-Explore does): each value it returns is a cell, and the first state seen in a
+//! cell becomes a start point, so runs set out from ever farther into the game. `--input` plays a
+//! recording first and keeps start points along it.
 //!
 //! This is not `cargo xtask fuzz`, which feeds the engine's own parsers broken files.
 
 use crate::host;
 use anyhow::{bail, Context, Result};
-use gay_core::game::{self, Game, Rest};
+use gay_core::game::{self, Call, Game, Rest};
 use gay_core::platform;
 use gay_core::save::Saves;
 use serde_json::{json, Map, Value};
@@ -20,12 +25,17 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: gay fuzz <game-dir> [--time SECONDS] [--depth TICKS] [--seed N] [--fuzz-seed N] [--keys NAME,..] [--saves DIR] [--out DIR] [--step-limit MS]";
+const USAGE: &str = "usage: gay fuzz <game-dir> [--time SECONDS] [--depth TICKS] [--input FILE] [--seed N] [--fuzz-seed N] [--keys NAME,..] [--saves DIR] [--out DIR] [--step-limit MS] [--memory MB]";
 
-/// The frame the tick after init is kept as.
-const START: u64 = 0;
+/// The most start points kept.
+const MAX_STARTS: usize = 5000;
+/// A recording (`--input`) leaves a start point every this many updates.
+const INPUT_EVERY: usize = 60;
+/// The YS the fuzzer adds to the game: its `fuzz-key` and `fuzz-check`, called on the state.
+const HOOKS: &str = "!ys-0\ngay-fuzz-key-fn =: resolve(quote(fuzz-key))\ngay-fuzz-check-fn =: resolve(quote(fuzz-check))\ndefn gay-fuzz-has(): vector(boolean(gay-fuzz-key-fn) boolean(gay-fuzz-check-fn))\ndefn gay-fuzz-key():\n  pr-str: gay-fuzz-key-fn(engine-get-state())\ndefn gay-fuzz-check():\n  gay-fuzz-check-fn: engine-get-state()\n";
 /// The longest a set of keys is held, in updates.
 const HOLD: u64 = 40;
 /// How often the state is searched for NaN, in updates (and at the end of each run).
@@ -46,16 +56,21 @@ struct Opts {
     dir: PathBuf,
     time: f64,
     depth: u64,
+    input: Option<PathBuf>,
+    /// The game's seed: `--seed`, else the recording's, else 1.
     seed: u64,
+    seed_given: bool,
     fuzz_seed: Option<u64>,
     keys: Option<Vec<String>>,
     saves: Option<PathBuf>,
     out: Option<PathBuf>,
     step_limit: f64,
+    /// The start points' memory budget, in MB.
+    memory: usize,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
-    let mut o = Opts { dir: PathBuf::new(), time: 60.0, depth: 600, seed: 1, fuzz_seed: None, keys: None, saves: None, out: None, step_limit: 1000.0 };
+    let mut o = Opts { dir: PathBuf::new(), time: 60.0, depth: 600, input: None, seed: 1, seed_given: false, fuzz_seed: None, keys: None, saves: None, out: None, step_limit: 1000.0, memory: 256 };
     let mut dir = None;
     let mut args = args;
     while let Some(a) = args.next() {
@@ -63,7 +78,12 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
         match a.as_str() {
             "--time" => o.time = val()?.parse().context("--time wants seconds")?,
             "--depth" => o.depth = val()?.parse().context("--depth wants a number of updates")?,
-            "--seed" => o.seed = val()?.parse().context("--seed wants a whole number")?,
+            "--input" => o.input = Some(val()?.into()),
+            "--memory" => o.memory = val()?.parse().context("--memory wants a whole number of MB")?,
+            "--seed" => {
+                o.seed = val()?.parse().context("--seed wants a whole number")?;
+                o.seed_given = true;
+            }
             "--fuzz-seed" => o.fuzz_seed = Some(val()?.parse().context("--fuzz-seed wants a whole number")?),
             "--keys" => o.keys = Some(val()?.split(',').map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).collect()),
             "--saves" => o.saves = Some(val()?.into()),
@@ -78,6 +98,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
     o.dir = dir.with_context(|| format!("gay fuzz needs a game folder\n{USAGE}"))?;
     anyhow::ensure!(o.time > 0.0 && o.time.is_finite(), "--time must be above 0");
     anyhow::ensure!(o.depth > 0, "--depth must be above 0");
+    anyhow::ensure!(o.memory > 0, "--memory must be above 0");
     anyhow::ensure!(o.step_limit > 0.0 && o.step_limit.is_finite(), "--step-limit must be above 0");
     anyhow::ensure!(o.keys.as_ref().is_none_or(|k| !k.is_empty()), "--keys wants key names, like left,right,space");
     Ok(o)
@@ -219,10 +240,11 @@ impl Maker {
         Maker { pool, size, held: BTreeSet::new(), mouse: (0, 0), left: 0 }
     }
 
-    /// A run starts with nothing held and the mouse at 0, 0, as a recording's first input does.
-    fn restart(&mut self) {
-        self.held.clear();
-        self.mouse = (0, 0);
+    /// A run goes on from what was held and where the mouse was at its start point (nothing and
+    /// 0, 0 after init, as a recording's first input has it), with a new set of keys.
+    fn resume(&mut self, held: &BTreeSet<String>, mouse: (i64, i64)) {
+        self.held = held.clone();
+        self.mouse = mouse;
         self.left = 0;
     }
 
@@ -282,6 +304,10 @@ struct Run {
     game: Game,
     hosts: host::Hosts,
     size: (u32, u32),
+    /// The game defines `fuzz-key(state)` (and it has not failed).
+    has_key: bool,
+    /// The game defines `fuzz-check(state)` (and it has not failed).
+    has_check: bool,
 }
 
 impl Run {
@@ -299,7 +325,44 @@ impl Run {
         hosts.mute = true;
         hosts.game_dir = Some(game.dir.clone());
         let size = (game.config.width, game.config.height);
-        Ok(Run { game, hosts, size })
+        game.eval(HOOKS).map_err(|e| anyhow::anyhow!("adding the fuzz hooks: {e}"))?;
+        let has = game.run(&Call::Fn("gay-fuzz-has", vec![])).map_err(|e| anyhow::anyhow!("asking for the fuzz hooks: {e}"))?;
+        Ok(Run { game, hosts, size, has_key: has[0] == true, has_check: has[1] == true })
+    }
+
+    /// The cell the state is in: what the game's `fuzz-key(state)` returns, printed. None without
+    /// one. A `fuzz-key` that fails is the hook's mistake, not the game's: it is said once (Err)
+    /// and not called again.
+    fn cell(&mut self) -> Result<Option<String>, String> {
+        if !self.has_key {
+            return Ok(None);
+        }
+        match self.game.run(&Call::Fn("gay-fuzz-key", vec![])) {
+            Ok(v) => Ok(Some(v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))),
+            Err(e) => {
+                self.has_key = false;
+                Err(format!("fuzz-key itself failed, so the rest of this session is not guided: {}", first_line(&e.to_string())))
+            }
+        }
+    }
+
+    /// What the game's `fuzz-check(state)` says is wrong: nil or false is nothing, anything else
+    /// is the message. It fails as `fuzz-key` does (Err).
+    fn check(&mut self) -> Result<Option<Problem>, String> {
+        if !self.has_check {
+            return Ok(None);
+        }
+        match self.game.run(&Call::Fn("gay-fuzz-check", vec![])) {
+            Ok(Value::Null | Value::Bool(false)) => Ok(None),
+            Ok(v) => {
+                let said = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
+                Ok(Some(Problem { kind: Kind::Check, message: format!("fuzz-check: {said}") }))
+            }
+            Err(e) => {
+                self.has_check = false;
+                Err(format!("fuzz-check itself failed, so it is not asked again: {}", first_line(&e.to_string())))
+            }
+        }
     }
 
     /// One update on `input`, as a headless replay makes it. Returns the input the game got, with
@@ -327,6 +390,8 @@ enum Kind {
     Memory,
     /// A number in the state is NaN.
     NotANumber,
+    /// The game's own `fuzz-check` named something wrong.
+    Check,
     /// The engine itself panicked.
     Panic,
 }
@@ -346,7 +411,7 @@ impl Problem {
         } else {
             Kind::Error
         };
-        Problem { kind, message: e.lines().next().unwrap_or(e).to_string() }
+        Problem { kind, message: first_line(e) }
     }
 
     /// What tells one problem from another: its kind, and its message without the numbers (the
@@ -361,13 +426,23 @@ impl Problem {
     }
 }
 
-/// The problem the game shows now, if any. `look`: also search the state for NaN.
-fn problem_now(game: &mut Game, look: bool) -> Option<Problem> {
-    if let Some(e) = &game.error {
+fn first_line(e: &str) -> String {
+    e.lines().next().unwrap_or(e).to_string()
+}
+
+/// The problem the game shows now, if any: its error, what its `fuzz-check` says and, with
+/// `look`, NaN in the state. `notes` gets what the hooks themselves got wrong.
+fn problem_now(run: &mut Run, look: bool, notes: &mut Vec<String>) -> Option<Problem> {
+    if let Some(e) = &run.game.error {
         return Some(Problem::of_error(e));
     }
+    match run.check() {
+        Ok(Some(p)) => return Some(p),
+        Ok(None) => {}
+        Err(note) => notes.push(note),
+    }
     if look {
-        for (path, n) in game.bad_numbers(8) {
+        for (path, n) in run.game.bad_numbers(8) {
             if n.is_nan() {
                 return Some(Problem { kind: Kind::NotANumber, message: format!("the state's {path} is NaN") });
             }
@@ -390,7 +465,7 @@ fn replay(o: &Opts, slots: &Map<String, Value>, inputs: &[Value], look: bool) ->
     let played = catch_unwind(AssertUnwindSafe(|| {
         for (i, input) in inputs.iter().enumerate() {
             run.step(input.clone());
-            if let Some(p) = problem_now(&mut run.game, look) {
+            if let Some(p) = problem_now(&mut run, look, &mut Vec::new()) {
                 return Some((p, i + 1));
             }
         }
@@ -450,6 +525,109 @@ fn write_recording(path: &Path, head: &Value, inputs: &[Value]) -> Result<()> {
     Ok(())
 }
 
+//--------------------------------------------------------------------- start points
+
+/// The inputs from `init` to a start point, as a chain: each start point adds the inputs since
+/// the one it was found from, so a thousand start points along one path don't hold it a thousand
+/// times.
+struct Trail {
+    before: Option<Rc<Trail>>,
+    inputs: Vec<Value>,
+}
+
+/// Every input from `init` to the end of `trail`, in order.
+fn inputs_of(trail: &Option<Rc<Trail>>) -> Vec<Value> {
+    let mut parts = Vec::new();
+    let mut at = trail.as_ref();
+    while let Some(t) = at {
+        parts.push(&t.inputs);
+        at = t.before.as_ref();
+    }
+    parts.into_iter().rev().flatten().cloned().collect()
+}
+
+/// A tick a run can start from.
+struct Start {
+    /// The frame `Game::snap` keeps it as.
+    frame: u64,
+    rest: Rest,
+    trail: Option<Rc<Trail>>,
+    /// What the last input before it held, and its mouse.
+    held: BTreeSet<String>,
+    mouse: (i64, i64),
+    /// How many runs started here.
+    picked: u64,
+    bytes: usize,
+}
+
+/// The start points, and the cells (`fuzz-key` values) seen.
+struct Starts {
+    list: Vec<Start>,
+    cells: BTreeSet<String>,
+    next_frame: u64,
+    bytes: usize,
+    budget: usize,
+    dropped: u64,
+}
+
+impl Starts {
+    fn new(budget_mb: usize) -> Starts {
+        Starts { list: Vec::new(), cells: BTreeSet::new(), next_frame: 0, bytes: 0, budget: budget_mb.saturating_mul(1 << 20), dropped: 0 }
+    }
+
+    /// Keep the game's tick as a start point, reached by `inputs` after `before`. Start points
+    /// count against the game's own memory limit, so past the budget (or MAX_STARTS) the ones
+    /// most runs started from go, never the first.
+    fn keep(&mut self, game: &mut Game, before: &Option<Rc<Trail>>, inputs: &[Value], held: &BTreeSet<String>, mouse: (i64, i64)) -> Result<Option<Rc<Trail>>> {
+        let frame = self.next_frame;
+        self.next_frame += 1;
+        game.snap(frame).map_err(|e| anyhow::anyhow!("keeping a start point: {e}"))?;
+        let rest = game.rest();
+        let trail = if inputs.is_empty() { before.clone() } else { Some(Rc::new(Trail { before: before.clone(), inputs: inputs.to_vec() })) };
+        // The state's size counts what it shares with other kept states again: a safe overestimate.
+        let bytes = game.state_bytes() + rest.bytes() + inputs.iter().map(|i| i.to_string().len()).sum::<usize>();
+        self.bytes += bytes;
+        self.list.push(Start { frame, rest, trail: trail.clone(), held: held.clone(), mouse, picked: 0, bytes });
+        while self.list.len() > 2 && (self.bytes > self.budget || self.list.len() > MAX_STARTS) {
+            // Not the first, and not the one just kept.
+            let last = self.list.len() - 1;
+            let Some(most) = (1..last).max_by_key(|&i| (self.list[i].picked, std::cmp::Reverse(i))) else { break };
+            let gone = self.list.remove(most);
+            game.drop_frames(&[gone.frame]);
+            self.bytes -= gone.bytes;
+            self.dropped += 1;
+        }
+        Ok(trail)
+    }
+
+    /// The start point for the next run: the ones few runs started from are likelier, and the
+    /// newest quarter twice as likely again (they are the frontier).
+    fn pick(&mut self, rng: &mut Rng) -> usize {
+        let n = self.list.len();
+        let weight = |i: usize, s: &Start| {
+            let w = 1000.0 / ((s.picked + 1) as f64).sqrt();
+            (if n > 4 && i >= n - n / 4 { w * 2.0 } else { w }) as u64 + 1
+        };
+        let total: u64 = self.list.iter().enumerate().map(|(i, s)| weight(i, s)).sum();
+        let mut roll = rng.below(total);
+        for (i, s) in self.list.iter().enumerate() {
+            let w = weight(i, s);
+            if roll < w {
+                return i;
+            }
+            roll -= w;
+        }
+        n - 1
+    }
+}
+
+/// What an input held and where its mouse was, for the run that goes on from it.
+fn held_in(input: &Value) -> (BTreeSet<String>, (i64, i64)) {
+    let held = input.get("keys").and_then(Value::as_object).map(|m| m.keys().cloned().collect()).unwrap_or_default();
+    let at = |k: &str| input.get("mouse").and_then(|m| m.get(k)).and_then(Value::as_f64).unwrap_or(0.0) as i64;
+    (held, (at("x"), at("y")))
+}
+
 //--------------------------------------------------------------------- the command
 
 fn thousands(n: u64) -> String {
@@ -475,13 +653,65 @@ struct Tally {
     warned: BTreeSet<String>,
 }
 
+impl Tally {
+    /// Print a warning the first time it comes up.
+    fn warn(&mut self, text: &str) {
+        if self.warned.insert(text.to_string()) {
+            println!("warn  {text}");
+        }
+    }
+}
+
+/// Open the game and keep its first start points: the tick after `init` and, with `--input`,
+/// ticks along the recording.
+fn begin(o: &Opts, slots: &Map<String, Value>, recorded: &[Value], starts: &mut Starts, tally: &mut Tally) -> Result<Run> {
+    let mut run = Run::open(o, slots)?;
+    let mut notes = Vec::new();
+    let mut trail = starts.keep(&mut run.game, &None, &[], &BTreeSet::new(), (0, 0))?;
+    if let Some(c) = run.cell().unwrap_or_else(|n| { notes.push(n); None }) {
+        starts.cells.insert(c);
+    }
+    let mut since = Vec::new();
+    for (i, input) in recorded.iter().enumerate() {
+        let (input, _) = run.step(input.clone());
+        if let Some(p) = problem_now(&mut run, true, &mut notes) {
+            bail!("the recording itself runs into a problem at update {}: {}", i + 1, p.message);
+        }
+        let (held, mouse) = held_in(&input);
+        since.push(input);
+        let cell = run.cell().unwrap_or_else(|n| { notes.push(n); None });
+        let new_cell = cell.is_some_and(|c| starts.cells.insert(c));
+        if new_cell || since.len() >= INPUT_EVERY || i + 1 == recorded.len() {
+            trail = starts.keep(&mut run.game, &trail, &since, &held, mouse)?;
+            since.clear();
+        }
+    }
+    for n in notes {
+        tally.warn(&n);
+    }
+    Ok(run)
+}
+
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
-    let o = parse(args)?;
+    let mut o = parse(args)?;
     game::set_mode("fuzz");
-    let slots = match &o.saves {
-        Some(d) => Saves::read_dir(d)?,
-        None => Map::new(),
-    };
+    // A recording brings its own seed and save slots; --seed and --saves still win.
+    let recording = o.input.as_deref().map(crate::read_recording).transpose()?;
+    let mut slots = Map::new();
+    let mut recorded = Vec::new();
+    if let Some(r) = recording {
+        if !r.net.is_null() {
+            bail!("--input: this is an online game's recording, which gay fuzz does not play");
+        }
+        if !o.seed_given {
+            o.seed = r.seed;
+        }
+        slots = r.saves.slots;
+        recorded = r.inputs.into_iter().collect();
+    }
+    if let Some(d) = &o.saves {
+        slots = Saves::read_dir(d)?;
+    }
     let name = std::fs::canonicalize(&o.dir).ok().and_then(|d| d.file_name().map(|n| n.to_string_lossy().to_string())).unwrap_or_else(|| "game".to_string());
     let out = o.out.clone().unwrap_or_else(|| Path::new("out/fuzz").join(&name));
     let fuzz_seed = match o.fuzz_seed {
@@ -494,70 +724,99 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         }
     };
     let mut rng = Rng(fuzz_seed);
-    let mut run = Run::open(&o, &slots)?;
+    let mut tally = Tally::default();
+    let mut starts = Starts::new(o.memory);
+    let mut run = begin(&o, &slots, &recorded, &mut starts, &mut tally)?;
     let pool = match &o.keys {
         Some(k) => k.clone(),
         None => key_pool(&run.game),
     };
     println!("fuzz {name}: seed {}, fuzz-seed {fuzz_seed}, keys {}", o.seed, pool.join(" "));
+    match (run.has_key, recorded.is_empty()) {
+        (true, _) => println!("      guided by the game's fuzz-key"),
+        (false, true) => println!("      the game has no fuzz-key(state), so every run starts after init (docs/testing.md, \"Random input\")"),
+        (false, false) => println!("      the game has no fuzz-key(state), so runs start after init and along the recording"),
+    }
     let head = header(&run.game, &o, &slots);
     let mut maker = Maker::new(pool, run.size);
-    let mut start: Option<(Rest, usize)> = None;
-    let mut tally = Tally::default();
     let began = Instant::now();
     let limit = Duration::from_secs_f64(o.time);
     while began.elapsed() < limit {
-        // After a panic the game is not to be trusted: open it again.
-        let (rest, start_bytes) = match &start {
-            Some(s) => s.clone(),
-            None => {
-                run.game.snap(START).map_err(|e| anyhow::anyhow!("keeping the start: {e}"))?;
-                start.insert((run.game.rest(), run.game.state_bytes())).clone()
-            }
-        };
-        run.game.load(START).map_err(|e| anyhow::anyhow!("going back to the start: {e}"))?;
-        run.game.set_rest(&rest);
-        maker.restart();
+        let from = starts.pick(&mut rng);
+        let start = &mut starts.list[from];
+        start.picked += 1;
+        let before = start.trail.clone();
+        run.game.load(start.frame).map_err(|e| anyhow::anyhow!("going back to a start point: {e}"))?;
+        run.game.set_rest(&start.rest);
+        let start_bytes = run.game.state_bytes();
+        maker.resume(&start.held, start.mouse);
         tally.runs += 1;
+        // This run's inputs, and how many of them the newest start point on its way has.
         let mut inputs: Vec<Value> = Vec::new();
-        let played = catch_unwind(AssertUnwindSafe(|| {
+        let mut kept = 0;
+        let mut trail = before.clone();
+        let mut notes = Vec::new();
+        let played = catch_unwind(AssertUnwindSafe(|| -> Result<Option<Problem>> {
             for t in 1..=o.depth {
                 let turns = run.game.config.tick_rate == 0;
                 let (input, fx) = run.step(maker.next(&mut rng, turns));
+                let (held, mouse) = held_in(&input);
                 inputs.push(input);
-                if fx.iter().any(|e| e.get("game").is_some()) && tally.warned.insert("game".into()) {
-                    println!("warn  the game opened another game, which gay fuzz does not run: a replay in a window may differ");
+                if fx.iter().any(|e| e.get("game").is_some()) {
+                    notes.push("the game opened another game, which gay fuzz does not run: a replay in a window may differ".to_string());
                 }
-                if let Some(p) = problem_now(&mut run.game, t % LOOK_EVERY == 0 || t == o.depth) {
-                    return Some(p);
+                if let Some(p) = problem_now(&mut run, t % LOOK_EVERY == 0 || t == o.depth, &mut notes) {
+                    return Ok(Some(p));
                 }
-                // A game that quit gets no more updates, in a replay neither.
-                if fx.iter().any(|e| e.get("quit").is_some()) || began.elapsed() >= limit {
-                    return problem_now(&mut run.game, true);
+                // A game that quit gets no more updates, in a replay neither: the run ends, and
+                // its last tick is no start point.
+                if fx.iter().any(|e| e.get("quit").is_some()) {
+                    return Ok(problem_now(&mut run, true, &mut notes));
+                }
+                let cell = run.cell().unwrap_or_else(|n| { notes.push(n); None });
+                if cell.is_some_and(|c| starts.cells.insert(c)) {
+                    trail = starts.keep(&mut run.game, &trail, &inputs[kept..], &held, mouse)?;
+                    kept = inputs.len();
+                }
+                if began.elapsed() >= limit {
+                    return Ok(problem_now(&mut run, true, &mut notes));
                 }
             }
-            None
+            Ok(None)
         }));
         tally.ticks += inputs.len() as u64;
+        for n in notes {
+            tally.warn(&n);
+        }
         let found = match played {
-            Ok(found) => found,
+            Ok(found) => found?,
             Err(p) => {
-                start = None;
-                run = Run::open(&o, &slots)?;
+                // After a panic the game is not to be trusted: open it again, and start over
+                // from its first start points (the frames went with the game).
+                let cells = std::mem::take(&mut starts.cells);
+                starts = Starts::new(o.memory);
+                run = begin(&o, &slots, &recorded, &mut starts, &mut tally)?;
+                starts.cells = cells;
                 Some(Problem { kind: Kind::Panic, message: format!("the engine panicked: {}", panic_message(p)) })
             }
         };
         match found {
             Some(p) => {
                 if tally.seen.insert(p.key()) {
-                    report(&o, &slots, &head, &out, &p, &inputs, &mut tally)?;
+                    let mut all = inputs_of(&before);
+                    all.extend(inputs);
+                    report(&o, &slots, &head, &out, &p, &all, &mut tally)?;
                 }
             }
             None => warn_of_state(&mut run.game, start_bytes, &mut tally),
         }
     }
+    let cells = if run.has_key || starts.cells.len() > 1 { format!(", {} cells", thousands(starts.cells.len() as u64)) } else { String::new() };
+    if starts.dropped > 0 {
+        println!("      {} start points were dropped to stay within {} MB (--memory)", thousands(starts.dropped), o.memory);
+    }
     println!(
-        "fuzz {name}: {:.0} s, {} updates, {} runs, {}",
+        "fuzz {name}: {:.0} s, {} updates, {} runs{cells}, {}",
         began.elapsed().as_secs_f64(),
         thousands(tally.ticks),
         thousands(tally.runs),
@@ -688,12 +947,65 @@ mod tests {
     }
 
     #[test]
+    fn a_trail_gives_back_every_input_in_order() {
+        let a = Some(Rc::new(Trail { before: None, inputs: vec![json!(1), json!(2)] }));
+        let b = Some(Rc::new(Trail { before: a.clone(), inputs: vec![json!(3)] }));
+        let c = Some(Rc::new(Trail { before: b, inputs: vec![json!(4), json!(5)] }));
+        assert_eq!(inputs_of(&c), vec![json!(1), json!(2), json!(3), json!(4), json!(5)]);
+        assert_eq!(inputs_of(&a), vec![json!(1), json!(2)]);
+        assert!(inputs_of(&None).is_empty());
+        let (held, mouse) = held_in(&json!({"keys": {"left": true, "space": true}, "mouse": {"x": 12.0, "y": 7}}));
+        assert_eq!((held.into_iter().collect::<Vec<_>>(), mouse), (vec!["left".to_string(), "space".to_string()], (12, 7)));
+    }
+
+    #[test]
+    fn start_points_stay_within_their_memory_and_fresh_ones_are_picked_more() {
+        let _lock = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/pong");
+        let o = parse([dir.to_str().unwrap().to_string()].into_iter()).unwrap();
+        let mut run = Run::open(&o, &Map::new()).unwrap();
+        // Room for all: every one is kept.
+        let mut starts = Starts::new(64);
+        let mut trail = None;
+        for i in 0..6 {
+            let (input, _) = run.step(json!({}));
+            trail = starts.keep(&mut run.game, &trail, &[input], &BTreeSet::new(), (0, 0)).unwrap();
+            assert_eq!(starts.list.len(), i + 1);
+        }
+        assert_eq!((inputs_of(&trail).len(), starts.dropped), (6, 0));
+        assert!(starts.bytes > 0);
+        // Runs started from the first ones often: the others are picked more.
+        starts.list[0].picked = 400;
+        starts.list[1].picked = 400;
+        let mut rng = Rng(1);
+        let mut picks = [0u32; 6];
+        for _ in 0..6000 {
+            picks[starts.pick(&mut rng)] += 1;
+        }
+        assert!(picks[0] < picks[2] / 4 && picks[1] < picks[2] / 4, "{picks:?}");
+        // The newest quarter (one of six) is twice as likely as the ones before it.
+        assert!(picks[5] > picks[3] * 3 / 2 && picks[5] < picks[3] * 5 / 2, "{picks:?}");
+        // No room: the first and the newest stay, the most picked go first.
+        starts.budget = 0;
+        let kept: Vec<u64> = starts.list.iter().map(|s| s.frame).collect();
+        starts.keep(&mut run.game, &trail, &[], &BTreeSet::new(), (0, 0)).unwrap();
+        assert_eq!(starts.list.iter().map(|s| s.frame).collect::<Vec<_>>(), vec![kept[0], 6]);
+        assert_eq!(starts.dropped, 5);
+        assert!(run.game.load(kept[1]).is_err(), "a dropped start point's frame is forgotten");
+        run.game.load(kept[0]).unwrap();
+        run.game.load(6).unwrap();
+    }
+
+    #[test]
     fn options() {
         let o = parse(["g", "--time", "5", "--keys", "left, right", "--fuzz-seed", "9"].iter().map(|s| s.to_string())).unwrap();
         assert_eq!((o.dir, o.time, o.keys, o.fuzz_seed), (PathBuf::from("g"), 5.0, Some(vec!["left".to_string(), "right".to_string()]), Some(9)));
         assert!(parse(["--time", "5"].iter().map(|s| s.to_string())).is_err());
         assert!(parse(["g", "--depth", "0"].iter().map(|s| s.to_string())).is_err());
         assert!(parse(["g", "--frames", "3"].iter().map(|s| s.to_string())).is_err());
+        let o = parse(["g", "--input", "r.jsonl", "--seed", "4", "--memory", "8"].iter().map(|s| s.to_string())).unwrap();
+        assert_eq!((o.input, o.seed, o.seed_given, o.memory), (Some(PathBuf::from("r.jsonl")), 4, true, 8));
+        assert!(parse(["g", "--memory", "0"].iter().map(|s| s.to_string())).is_err());
         assert_eq!(thousands(1234567), "1,234,567");
     }
 }

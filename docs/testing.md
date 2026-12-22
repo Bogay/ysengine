@@ -174,7 +174,10 @@ fuzz ledge: 60 s, 412,000 updates, 1,930 runs, 1 problem
 It exits with 1 when it found a problem. This is not `cargo xtask fuzz`, which feeds broken files
 to the engine's own parsers ([fuzz/README.md](../fuzz/README.md)).
 
-A run starts at the tick after `init` and makes up to `--depth` updates, or fewer when the game quits. Its input is a set of
+A run starts at a start point, at first the tick after `init`, and makes up to `--depth` updates, or
+fewer when the game quits.
+[`fuzz-key`](#going-deeper-fuzz-key) and [`--input`](#starting-from-a-recording) add start points
+farther into the game. Its input is a set of
 keys held for 1 to 40 updates, then another set, with the mouse now and then moved to another
 point: other keys every update would only make the game twitch in place. A turn-based game
 (`tick-rate: 0`) gets a press in every update. The keys are the ones the game's `input.yaml`
@@ -187,6 +190,7 @@ After each update the fuzzer looks for these problems:
 - An update ran longer than `--step-limit`.
 - The game's memory went over its [limit](game-api.md#config-optional).
 - A number in the state is NaN (searched every 16 updates and at the end of a run).
+- The game's own [`fuzz-check`](#the-games-own-rules-fuzz-check) names something wrong.
 - The engine itself panicked.
 
 A problem is then played again from a freshly opened game. When it happens again it is a `FAIL`:
@@ -203,14 +207,71 @@ Nothing the game does leaves the process while it is fuzzed: saves stay in memor
 the game's folder but does not write, and `http`, `open`, notifications and sounds are not sent.
 The game sees `env.mode` as `"test"`.
 
+### Going deeper: `fuzz-key`
+
+Random keys from the start seldom get past the first room. A game that defines
+`fuzz-key(state)` tells the fuzzer where it is:
+
+```yaml
+defn fuzz-key(s):
+  vector: s.level quot(s.player.x 64) quot(s.player.y 64) count(s.keys)
+```
+
+Each value `fuzz-key` returns is a cell. The first time a run reaches a new cell, that tick
+becomes a start point, and later runs set out from it: from the second room, then from the
+third. Start points few runs started from are picked more often, and the newest ones most. The
+last line of the output counts the cells found.
+
+A good key is coarse: the level, the player's position in steps the size of a room or a
+platform, the flags and items that open new places. A key with too much in it (the exact
+position, a timer) makes every tick a cell, and the fuzzer spends its time keeping start points.
+A game without `fuzz-key` is fuzzed from `init` alone, and the output says so.
+
+Start points live in memory, which counts against the game's own limit. `--memory` is their
+budget; past it, or past 5,000 of them, the ones most runs started from are dropped.
+
+### The game's own rules: `fuzz-check`
+
+An error stops the game by itself. A rule only the game knows, it can state in
+`fuzz-check(state)`, which returns nil when all is well and a message when it is not:
+
+```yaml
+defn fuzz-check(s):
+  cond:
+    (s.hp < 0): str("hp is " s.hp)
+    (count(s.enemies) > 500): "more than 500 enemies"
+```
+
+The fuzzer asks after every update, and the message is the problem's name: `FAIL  fuzz-check: hp
+is -3`. A `fuzz-key` or `fuzz-check` that fails itself gets a `warn` and is not called again; it
+is not a problem of the game.
+
+### Starting from a recording
+
+`--input FILE` plays a [recording](#input-recordings-run---record-shot---input) first and keeps
+a start point every 60 updates along it (and at each new cell), so the runs set out from where
+you played to:
+
+```bash
+gay run examples/games/ledge --record out/level3.jsonl   # play to the third level, close the window
+gay fuzz examples/games/ledge --input out/level3.jsonl
+```
+
+The session uses the recording's seed and save slots. A problem found after it is saved with the
+recording's inputs in front, so it plays back from the start.
+
+### Options
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--time SECONDS` | 60 | How long to fuzz. |
-| `--depth TICKS` | 600 | The most updates in one run, before it starts over. |
-| `--seed N` | 1 | The game's seed, as for every command. |
+| `--depth TICKS` | 600 | The most updates in one run, before the next starts. |
+| `--input FILE` | none | Play this recording first and start runs along it. |
+| `--memory MB` | 256 | The most memory the start points may take. |
+| `--seed N` | 1, or the recording's | The game's seed, as for every command. |
 | `--fuzz-seed N` | random, printed | The fuzzer's own seed. The same two seeds try the same inputs. |
 | `--keys NAME,..` | found in the game | The keys to press, such as `left,right,space,mouse-left`. |
-| `--saves DIR` | none | Start with the save slots in DIR (`<slot>.json` files), as `shot --saves` does. |
+| `--saves DIR` | none, or the recording's | Start with the save slots in DIR (`<slot>.json` files), as `shot --saves` does. |
 | `--out DIR` | `out/fuzz/<game>` | Where the recordings go. |
 | `--step-limit MS` | 1000 | An update that runs longer is a problem. The limit is wall-clock time, so a loaded machine needs a higher one. |
 
@@ -218,12 +279,15 @@ The game sees `env.mode` as `"test"`.
 
 - It finds crashes and broken numbers. It does not see a picture that looks wrong or a level
   that can't be finished.
-- Every run starts after `init`, so what needs minutes of exact play is out of reach.
+- What needs minutes of exact play is out of reach without a `fuzz-key` or a recording that
+  gets there.
+- `fuzz-key` and `fuzz-check` see the state only, not the input or the view.
+- Going back to a start point puts the state, the physics and the save slots back, but not what
+  a game keeps in an atom of its own. Such a game carries it from run to run, which shows as a
+  `warn`.
 - It makes no text input, gamepad input, touches or `http` answers, and file dialogs go
   unanswered.
 - A game that opens other games (`host-open`, `launch`) is refused when it does so in `init`,
   and gets a warning when it does so later: those games do not run.
-- Going back to the start puts the state, the physics and the save slots back, but not what a game
-  keeps in an atom of its own. Such a game carries it from run to run, which shows as a `warn`.
 - A game that reads `input.music` gets no music position while fuzzed, so its replay in a
   window may differ.
