@@ -116,16 +116,13 @@ per side; see [Focus and keys](#focus-and-keys)).
 
 ## Reading what happened
 
-- `ui-clicked?(ui id)`, `ui-changed?(ui id)`, `ui-submitted?(ui id)` are true for
-  an event in this frame.
-- `ui-chosen(ui id)` is the index a menu chose this frame, or nil.
-- `ui-value(ui id default)` is the widget's value after this frame (the new value
-  of a toggle, slider or text field, a menu's highlight), or `default` when the
-  widget wasn't called.
-- `ui-events(ui)` lists the frame's events as `{"id" "type" "value"}`, in order.
-  `ui-event(ui id type)` finds one.
-- `ui-focused?(ui id)` and `ui-focus(ui id)` read and set the focus, for example
-  to put it on the first widget of a page you just opened (`nil` clears it).
+| Function | What it does |
+| --- | --- |
+| `ui-clicked?(ui id)`, `ui-changed?(ui id)`, `ui-submitted?(ui id)` | True for an event in this frame. |
+| `ui-chosen(ui id)` | The index a menu chose this frame, or nil. |
+| `ui-value(ui id default)` | The widget's value after this frame (the new value of a toggle, slider or text field, a menu's highlight), or `default` when the widget wasn't called. |
+| `ui-events(ui)` | Lists the frame's events as `{"id" "type" "value"}`, in order. `ui-event(ui id type)` finds one. |
+| `ui-focused?(ui id)`, `ui-focus(ui id)` | Read and set the focus, for example to put it on the first widget of a page you just opened (`nil` clears it). |
 
 Events and values belong to the frame that made them, so read them in the same
 update, after `ui-end`.
@@ -215,22 +212,10 @@ skin =::
 These are for widget modules such as [ui fields](ui-fields.md), and for your own
 widgets.
 
-- `ui-overlay(ui cmd ...)` adds draw commands that `ui-view` puts after every
-  widget of the frame: open dropdowns, pickers, tooltips.
-- `ui-block(ui id rect)` marks a popup for the next frame: there the mouse only
-  reaches widget `id` and widgets whose id starts with `id + "/"` (its parts),
-  so a click or the wheel in an open list doesn't reach a widget underneath, and
-  a press inside it doesn't drop the focus. Call it every frame the popup is open.
-- `ui-over?(ui)` is true when the mouse is over a widget, or a
-  `ui-block` rect so far this frame, and `ui-claimed?(ui)` when this frame's
-  press landed on a widget. Ask after the HUD's widgets and before
-  `ui-end`, then keep the click from the game under it:
-  `when(not(ui-over?(ui)) place-tower(s))`.
-- `ui-effect(ui e)` asks for an effect, such as `{"copy" text}`, and
-  `ui-effects(ui)` lists the frame's. Return them from `update`:
-  `apply(fx s ui-effects(ui))`. In a turn-based game, a frame with events also
-  asks for `{"update-again" true}`, so the widgets show what the events changed
-  at once instead of on the next key or mouse move.
-- `ui-cursor(ui name)` asks for a mouse cursor shape for this frame (the last call
-  wins). When the shape changes, `ui-end` adds a `{"cursor" name}` effect, and
-  `"default"` when nothing asked.
+| Function | What it does |
+| --- | --- |
+| `ui-overlay(ui cmd ...)` | Adds draw commands that `ui-view` puts after every widget of the frame: open dropdowns, pickers, tooltips. |
+| `ui-block(ui id rect)` | Marks a popup for the next frame: there the mouse only reaches widget `id` and widgets whose id starts with `id + "/"` (its parts), so a click or the wheel in an open list doesn't reach a widget underneath, and a press inside it doesn't drop the focus. Call it every frame the popup is open. |
+| `ui-over?(ui)` | True when the mouse is over a widget, or a `ui-block` rect so far this frame, and `ui-claimed?(ui)` when this frame's press landed on a widget. Ask after the HUD's widgets and before `ui-end`, then keep the click from the game under it: `when(not(ui-over?(ui)) place-tower(s))`. |
+| `ui-effect(ui e)` | Asks for an effect, such as `{"copy" text}`, and `ui-effects(ui)` lists the frame's. Return them from `update`: `apply(fx s ui-effects(ui))`. In a turn-based game, a frame with events also asks for `{"update-again" true}`, so the widgets show what the events changed at once instead of on the next key or mouse move. |
+| `ui-cursor(ui name)` | Asks for a mouse cursor shape for this frame (the last call wins). When the shape changes, `ui-end` adds a `{"cursor" name}` effect, and `"default"` when nothing asked. |

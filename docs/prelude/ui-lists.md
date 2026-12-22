@@ -68,12 +68,11 @@ mouse. Releasing it over a widget that takes drops emits `"drop"` there; cancel
   `"into"` for the middle of a row; `"drop-into" false` turns that off) and the
   index it lands at. A list that both drags and drops reorders itself:
   move the items in your state when the event comes.
-- `ui-drop-zone(ui id r opts?)` takes a drop anywhere (a trash can, a viewport)
-  and emits `"drop"` with `{"from" "items" "x" "y"}`. `opts` `"accept"` is a
-  function of the drag that returns false to refuse it.
-- `ui-dropped(ui id)` is the drop on `id` this frame, or nil.
-- `ui-drag-start(ui from items label)` starts a drag from your own widget, and
-  `ui-dragging(ui)` is the drag in progress (`{"from" "items" "label"}`) or nil.
+| Function | What it does |
+| --- | --- |
+| `ui-drop-zone(ui id r opts?)` | Takes a drop anywhere (a trash can, a viewport) and emits `"drop"` with `{"from" "items" "x" "y"}`. `opts` `"accept"` is a function of the drag that returns false to refuse it. |
+| `ui-dropped(ui id)` | The drop on `id` this frame, or nil. |
+| `ui-drag-start(ui from items label)` | Starts a drag from your own widget, and `ui-dragging(ui)` is the drag in progress (`{"from" "items" "label"}`) or nil. |
 
 ## Popups
 
@@ -155,18 +154,13 @@ h =: undo-undo(h)       # undo-doc(h) is the scene before the move
 h =: undo-redo(h)
 ```
 
-- `undo-new(doc opts?)`: `opts` `"limit"` is the most steps kept (100).
-- `undo-doc(h)` is the current document.
-- `undo-do(h doc label opts?)` makes `doc` the current document as one step.
-  Nothing is recorded when it is unchanged, and a new step clears the redo
-  list. With `"merge" key`, a following `undo-do` with the same key joins this
-  step (a drag, or typing in a field, becomes one step); `undo-seal(h)` ends
-  that, for example when the mouse is released.
-- `undo-undo(h)` and `undo-redo(h)` do nothing when there is nothing to do;
-  `undo-can-undo?` / `undo-can-redo?` say so, and `undo-label` /
-  `undo-redo-label` give the step's label for an "Undo Move box" menu item.
-- `undo-mark-saved(h)` remembers the current document as saved, and
-  `undo-dirty?(h)` is true when it differs by any step.
+| Function | What it does |
+| --- | --- |
+| `undo-new(doc opts?)` | A new history with `doc` as its current document; `opts` `"limit"` is the most steps kept (100). |
+| `undo-doc(h)` | The current document. |
+| `undo-do(h doc label opts?)` | Makes `doc` the current document as one step. Nothing is recorded when it is unchanged, and a new step clears the redo list. With `"merge" key`, a following `undo-do` with the same key joins this step (a drag, or typing in a field, becomes one step); `undo-seal(h)` ends that, for example when the mouse is released. |
+| `undo-undo(h)`, `undo-redo(h)` | Do nothing when there is nothing to do; `undo-can-undo?` / `undo-can-redo?` say so, and `undo-label` / `undo-redo-label` give the step's label for an "Undo Move box" menu item. |
+| `undo-mark-saved(h)` | Remembers the current document as saved, and `undo-dirty?(h)` is true when it differs by any step. |
 
 Differences go key by key through maps and item by item through vectors of the
 same length; anything else (a vector that grew) is stored whole.
