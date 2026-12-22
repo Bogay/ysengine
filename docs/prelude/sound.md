@@ -16,50 +16,48 @@ Sounds and music are files in the game's `assets/` folder: `<name>.wav`,
 
 ## Helpers
 
-- `play-sound(name & options)` plays a sound once. Options are key-value pairs:
-  - `"volume"`: 1 plays it as recorded, 0.5 at half, up to 4.
-  - `"pitch"`: 1 as recorded, 2 an octave up (and twice as fast), 0.5 an octave down.
-  - `"pan"`: -1 is the left speaker only, 0 the middle, 1 the right.
+| Function | What it does |
+| --- | --- |
+| `play-sound(name & options)` | The effect that plays a sound once; [its options](#play-sound-options) are key-value pairs. `play-sound("hit" "volume" 0.5 "pan" -0.3)` is `{"sound" "hit" "volume" 0.5 "pan" -0.3}`. |
+| `stop-sound([id] [fade])` | The effect that stops a voice, fading out over `fade` seconds; with no id it stops every voice. `stop-sound("car" 0.3)` is `{"sound-stop" "car" "fade" 0.3}`. |
+| `play-sound-at(s name pos & options)` | `play-sound` for a world position `[x y]`, heard through the scene camera `s["camera"]`: see [Sounds on screen](#sounds-on-screen). |
+| `sound-listener(cam)` | The `listener` effect for a `camera3d` command map (`{"camera3d" [x y z] "target" [x y z]}`): sounds with `"pos"` are heard from the camera. See [Sounds in the world](#sounds-in-the-world). |
+| `make-sound(name samples [rate])` | The effect that makes a sound from samples for `play-sound` to play: see [Sounds from samples](#sounds-from-samples). |
+| `play-music(name [volume] [fade])` | The effect that loops a track (a sound made with `make-sound`, or a file). There is one music track at a time: a new one replaces the old, crossfading over `fade` seconds when given. |
+| `stop-music([fade])` | The effect that stops the music, fading out over `fade` seconds. |
+| `set-bus(name & opts)` | The effect that changes an audio bus live (see [Buses](#buses)): `set-bus("world" "lowpass" 600 "fade" 0.4)` is `{"bus" "world" "lowpass" 600 "fade" 0.4}`. |
+| `set-volume(& levels)` | The effect that sets the player's volume settings (see below): `set-volume("music" 0.5)` is `{"volume" {"music" 0.5}}`; a map works too. |
+| `sound-pan(x width)` | A pan for a screen position: -1 at x = 0, 0 in the middle, 1 at x = width. |
+| `sound-falloff(dist range)` | A volume for a distance: 1 at 0, fading to 0 at `range` and beyond. |
+| `roll-pitch(state spread)` | `[pitch new-state]` with the pitch in `[1 - spread, 1 + spread)`, using the state's seed like the [rng](rng.md) helpers. |
 
-  `play-sound("hit" "volume" 0.5 "pan" -0.3)` is `{"sound" "hit" "volume" 0.5 "pan" -0.3}`.
-  - `"id"`, `"loop"` and `"fade"` make it a voice: see [Voices](#voices).
-  - `"at"` starts it that many seconds after its tick's time: see [Timing a sound within its tick](#timing-a-sound-within-its-tick).
+The same music track again only changes the volume (ramped over `fade`), so it is fine to return
+`play-music` from every update (delve does).
 
-  Give a list of names to play one of them: `play-sound(["step1" "step2" "step3"])`.
-  `fx` picks one with the state's `seed`, as `roll` does (a state without a
-  seed gets one, starting at 0), so a replay plays the same steps.
-- `stop-sound([id] [fade])` stops a voice, fading out over `fade` seconds;
-  with no id it stops every voice. `stop-sound("car" 0.3)` is
-  `{"sound-stop" "car" "fade" 0.3}`.
-- `play-sound-at(s name pos & options)` plays a sound at a world position
-  `[x y]` as heard through the scene camera `s["camera"]` (see
-  [camera](camera.md)): its pan is where it lands on screen (`sound-pan`) and
-  its volume falls off with the distance from the camera's centre
-  (`sound-falloff`), silent at `"range"`, by default the screen's width in
-  world pixels. Other options are `play-sound`'s, and its `"volume"` scales the
-  falloff. Without a camera it is `play-sound`. Send it again each update for a
-  voice that moves (an `"id"`, see below), and its pan and volume follow.
-- `sound-listener(cam)` is the `listener` effect for a `camera3d` command map
-  (`{"camera3d" [x y z] "target" [x y z]}`): sounds with `"pos"` are heard from
-  the camera. See [Sounds in the world](#sounds-in-the-world).
-- `make-sound(name samples [rate])` makes a sound from samples for `play-sound` to play: see
-  [Sounds from samples](#sounds-from-samples).
-- `play-music(name [volume] [fade])` loops a track (a sound made with `make-sound`, or a file). There is one music track at a time:
-  a new one replaces the old, crossfading over `fade` seconds when given. The
-  same track again only changes the volume (ramped over `fade`), so it is
-  fine to return it from every update (delve does).
-- `stop-music([fade])` stops the music, fading out over `fade` seconds.
-- `set-bus(name & opts)` changes an audio bus live (see [Buses](#buses)):
-  `set-bus("world" "lowpass" 600 "fade" 0.4)` is `{"bus" "world" "lowpass" 600 "fade" 0.4}`.
-- `set-volume(& levels)` sets the player's volume settings: see below.
-  `set-volume("music" 0.5)` is `{"volume" {"music" 0.5}}`; a map works too.
-- `sound-pan(x width)` is a pan for a screen position: -1 at x = 0, 0 in the
-  middle, 1 at x = width.
-- `sound-falloff(dist range)` is a volume for a distance: 1 at 0, fading to 0 at
-  `range` and beyond.
-- `roll-pitch(state spread)` returns `[pitch new-state]` with the pitch in
-  `[1 - spread, 1 + spread)`, using the state's seed like the [rng](rng.md)
-  helpers. A little pitch variety keeps repeated sounds from getting tiresome:
+### play-sound options
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `"volume"` | 1 | 1 plays it as recorded, 0.5 at half, up to 4. |
+| `"pitch"` | 1 | 1 as recorded, 2 an octave up (and twice as fast), 0.5 an octave down. |
+| `"pan"` | 0 | -1 is the left speaker only, 0 the middle, 1 the right. |
+| `"id"`, `"loop"`, `"fade"` | | Make it a voice: see [Voices](#voices). |
+| `"at"` | 0 | Starts it that many seconds after its tick's time: see [Timing a sound within its tick](#timing-a-sound-within-its-tick). |
+
+Give a list of names to play one of them: `play-sound(["step1" "step2" "step3"])`. `fx` picks one
+with the state's `seed`, as `roll` does (a state without a seed gets one, starting at 0), so a
+replay plays the same steps.
+
+### Sounds on screen
+
+`play-sound-at(s name pos & options)` gives a sound its pan from where `pos` lands on screen
+(`sound-pan`) and its volume from the distance to the camera's centre (`sound-falloff`), silent at
+`"range"`, by default the screen's width in world pixels (see [camera](camera.md)). Other options
+are `play-sound`'s, and its `"volume"` scales the falloff. Without a camera it is `play-sound`.
+Send it again each update for a voice that moves (an `"id"`, see [Voices](#voices)), and its pan
+and volume follow.
+
+A little pitch variety keeps repeated sounds from getting tiresome:
 
 ```yaml
 defn on-hit(s enemy):
