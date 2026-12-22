@@ -142,6 +142,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   something drawn reads it: not when nothing names it, nor when only meshes or billboards
   out of the camera's view wear it, nor when only such an unread image draws it. A portal
   game no longer has to work out which views are worth drawing (docs/drawing.md).
+- **`scripts/mock-leaderboard.py` is gone.** The browser's http test (`web/http.e2e.mjs`) runs the
+  real leaderboard app, `examples/server/server-leaderboard` on gay-server, on the same port, and
+  the docs point `examples/games/leaderboard` at it.
 
 ## 0.6.0 (2026-12-21)
 

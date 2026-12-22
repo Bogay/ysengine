@@ -30,7 +30,7 @@ const freePort = (want = 0) => new Promise((ok) => {
   });
 });
 if (!(await freePort(8787))) {
-  console.log('port 8787 is taken (a mock-leaderboard already running?): stop it first');
+  console.log('port 8787 is taken (a leaderboard already running?): stop it first');
   process.exit(1);
 }
 const TOKEN = `tok-SEKRIT-${Math.random().toString(36).slice(2)}`;

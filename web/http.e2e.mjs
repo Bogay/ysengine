@@ -1,16 +1,20 @@
 // node web/http.e2e.mjs: the http effect in a real browser. Needs web/engine/pkg
 // (scripts/build-web.sh engine) and Playwright with Chromium (preinstalled in
 // cloud sessions; run with NODE_PATH=$(npm root -g)). It starts web/serve.py
-// on a free port and scripts/mock-leaderboard.py on 8787 (examples/games/leaderboard's
-// server; another origin than the page, so CORS is real), plays a round with
-// the keyboard and checks that:
+// on a free port and the leaderboard app (examples/server/server-leaderboard on
+// target/release/gay-server, `cargo build --release -p gay-server`) on 8787, the
+// server examples/games/leaderboard talks to: another origin than the page, so
+// CORS is real. It plays a round with the keyboard and checks that:
 //   - init's GET brings the board in a later input;
 //   - the score POSTed with a JSON body (a CORS preflight) gets its rank,
 //     and the board comes again with it on top;
 //   - a host the game's config doesn't list is refused without a request.
 import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
@@ -24,12 +28,20 @@ const freePort = (want = 0) => new Promise((ok) => {
   });
 });
 if (!(await freePort(8787))) {
-  console.log('port 8787 is taken (a mock-leaderboard already running?): stop it first');
+  console.log('port 8787 is taken (a leaderboard already running?): stop it first');
   process.exit(1);
 }
+const serverBin = `${root}target/release/gay-server`;
+if (!existsSync(serverBin)) { console.error(`missing ${serverBin} (cargo build --release -p gay-server)`); process.exit(2); }
 const port = await freePort();
 const server = spawn('python3', ['web/serve.py', String(port)], { cwd: root, stdio: 'ignore' });
-const api = spawn('python3', ['scripts/mock-leaderboard.py', '--port', '8787'], { cwd: root, stdio: 'ignore' });
+// A board that keeps every score, with no key, in a database of its own.
+const dbDir = mkdtempSync(join(tmpdir(), 'gay-board-'));
+const api = spawn(serverBin, ['run', `${root}examples/server/server-leaderboard`, '--port', '8787', '--host', '127.0.0.1', '--db', join(dbDir, 'board.sqlite'), '--quiet'], {
+  cwd: root,
+  stdio: 'ignore',
+  env: { ...process.env, BOARDS: JSON.stringify({ mash: { max: 1000 } }), SCORE_KEY: '', JWT_KEY: '' },
+});
 const base = `http://localhost:${port}/web/`;
 const board = 'http://localhost:8787/boards/mash';
 
@@ -88,7 +100,9 @@ try {
 } finally {
   await browser.close();
   server.kill();
-  api.kill();
+  // The database is the app's until it has stopped.
+  await new Promise((r) => { if (api.exitCode !== null || api.signalCode) r(); else { api.once('exit', r); api.kill(); } });
+  rmSync(dbDir, { recursive: true, force: true });
 }
 if (failed) {
   console.log(`${failed} failed`);

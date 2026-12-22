@@ -491,20 +491,18 @@ browser checks them.
 
 ## Trying it
 
-`scripts/mock-leaderboard.py` is a stand-in leaderboard that keeps scores in
-memory and sends CORS headers:
+`examples/server/server-leaderboard` is a leaderboard you host yourself (on gay-server or
+Cloudflare Workers). It sends CORS headers, so the browser build can call it too:
 
 ```bash
-scripts/mock-leaderboard.py &             # http://localhost:8787
+BOARDS='{"mash": {"max": 500}}' gay server run examples/server/server-leaderboard &   # http://localhost:8787
 gay run examples/games/leaderboard
 ```
 
 It answers `GET /boards/<board>?limit=N` with the best scores and
-`POST /boards/<board>/scores` (`{"name" n "score" s}`) with `{"rank" r "of" total}`.
-For real use, `examples/server/server-leaderboard` is a leaderboard with the same API that
-you host yourself (on gay-server or Cloudflare Workers), with per-board score ranges, a rate
-limit and optional keys or login tokens: see [docs/leaderboard.md](../leaderboard.md).
-`gay-server run examples/server/server-leaderboard` serves it on the same address as the mock.
+`POST /boards/<board>/scores` (`{"name" n "score" s}`) with `{"rank" r "of" total}`. Each board
+has a score range and a rate limit, and can ask for a key or a login token: see
+[docs/leaderboard.md](../leaderboard.md).
 
 ## In the browser
 
