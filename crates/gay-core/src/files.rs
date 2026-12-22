@@ -302,7 +302,10 @@ impl Files {
         let path = req.path.as_str();
         let at = match &req.op {
             Op::Code => return self.code(r),
-            Op::Engine { as_ } => return fs_check::engine_answer(as_.as_deref(), &req.shown, self.performance.as_deref()),
+            Op::Engine { as_ } => {
+                let text = crate::system::engine_file(&req.shown).or_else(|| self.performance.clone());
+                return fs_check::engine_answer(as_.as_deref(), &req.shown, text.as_deref());
+            }
             // pkg fetches with git and HTTP: the desktop editor's (the
             // browser's game core has neither).
             #[cfg(not(target_arch = "wasm32"))]

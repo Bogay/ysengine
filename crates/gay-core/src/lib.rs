@@ -24,6 +24,7 @@ pub mod profiler;
 pub mod sandbox;
 pub mod save;
 pub mod scenes;
+pub mod system;
 pub mod videos;
 pub mod view;
 pub mod window_looks;

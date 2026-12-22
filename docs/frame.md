@@ -111,7 +111,7 @@ names the place, so one game can't read another's.
 |---|---|
 | `http=HOST` | `http` requests to `HOST`, when the game's config `http` names it too |
 | `http-local` | requests to this machine and its network, which are refused by name otherwise |
-| `capture` | pictures of its own screen (`fs` `write` with `"screen"`) and handles to its `user://` files (`fs` `handle`) for uploads |
+| `capture` | pictures of its own screen (`fs` `write` with `"screen"`), handles to its `user://` files (`fs` `handle`) for uploads, and `engine://system.yaml` and `engine://log.txt` |
 | `open` | the `open` effect: the frame sends `{op: 'open', url}` and the launcher opens it |
 | `notify` | the `notify` effect: the frame sends `{op: 'notify', effect}` for the launcher to show |
 | `secrets` | the `secret` effect and secrets in `http` headers |

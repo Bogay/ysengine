@@ -242,6 +242,11 @@ try {
   const png = await until(async () => (await page.evaluate(() => window.got_('c', 'user').filter((m) => m.path === 'shot.png').map((m) => [...m.data.slice(0, 24)])))[0]);
   check('with "capture", the picture is a PNG of the game\'s own size',
     png && String.fromCharCode(...png.slice(1, 4)) === 'PNG' && png[18] * 256 + png[19] === 320 && png[23] === 200, JSON.stringify(png));
+  await fx('c', { log: 'hello log' });
+  await sleep(300);
+  await fx('c', { fs: 'read', id: 'sys', path: 'engine://system.yaml', as: 'yaml' }, { fs: 'read', id: 'log', path: 'engine://log.txt', as: 'text' });
+  s = await until(async () => { const v = await state('c'); return v?.fs?.log && v; });
+  check('and the system and log files', s?.fs?.sys?.data?.os === 'web' && s.fs.sys.data.gpu?.backend === 'Gl' && /^hello log$/m.test(s.fs.log.text ?? ''), JSON.stringify(s?.fs));
   await fx('c', { fs: 'handle', id: 'h', path: 'user://shot.png' });
   s = await until(async () => { const v = await state('c'); return v?.fs?.h && v; });
   check('and a handle to it', s?.fs?.h?.name === 'shot.png' && /^file-/.test(s.fs.h.file ?? '') && s.fs.h.size > 24, JSON.stringify(s?.fs));

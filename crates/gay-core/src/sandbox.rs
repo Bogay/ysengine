@@ -14,8 +14,9 @@
 //!   resolved, unless `--allow http-local`;
 //! - `open`, `notify`, the OS keychain (`secret`) and online play (a
 //!   config `relay`) only with `--allow open`, `notify`, `secrets`, `net`;
-//! - pictures of its screen (`fs` `write` with `"screen"`) and handles to its
-//!   files (`fs` `handle`) only with `--allow capture`;
+//! - pictures of its screen (`fs` `write` with `"screen"`), handles to its
+//!   files (`fs` `handle`), `engine://system.yaml` and `engine://log.txt` only
+//!   with `--allow capture`;
 //! - its config is read once, at the start;
 //! - files the player picks in a save or open dialog are still the game's
 //!   to read and write (the dialog is the player's say, as a Flatpak portal).
@@ -33,7 +34,8 @@ use serde_json::Value;
 /// What a sandboxed game is given (`--allow`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Allow {
-    /// `capture`: `fs` pictures of its screen and handles to its files.
+    /// `capture`: `fs` pictures of its screen, handles to its files, and
+    /// what the engine says of the machine and the run (system.rs).
     pub capture: bool,
     /// `all`: no limits (the storage stays the sandbox's).
     pub all: bool,

@@ -49,6 +49,7 @@ impl App {
     /// update sees it.
     pub(crate) fn update_screen(&mut self) {
         let Some(w) = &self.win else { return };
+        gay_core::system::set_window((w.surface_config.width, w.surface_config.height));
         let cfg = &self.game.config;
         let screen = cfg.resizable.then(|| {
             let size = (w.surface_config.width, w.surface_config.height);

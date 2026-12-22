@@ -44,8 +44,52 @@ pub fn take() -> Vec<String> {
     })
 }
 
+/// The lines the log keeps (`engine://log.txt`, system.rs), and the most
+/// characters of one.
+pub const LOG_LINES: usize = 2000;
+pub const LOG_WIDTH: usize = 2000;
+
+/// This process's log: every message here and every `log` effect.
+static LOG: std::sync::Mutex<std::collections::VecDeque<String>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+
+/// Keep a message in the log. (The page keeps its own: web/report.js.)
+pub fn record(text: &str) {
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
+    let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
+    for line in text.lines() {
+        if log.len() >= LOG_LINES {
+            log.pop_front();
+        }
+        log.push_back(line.chars().take(LOG_WIDTH).collect());
+    }
+}
+
+/// The log as text, oldest line first, the player's home folder as `~`.
+pub fn log_text() -> String {
+    let text: String = LOG.lock().unwrap_or_else(|e| e.into_inner()).iter().flat_map(|l| [l.as_str(), "\n"]).collect();
+    let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
+    without_home(text, &home)
+}
+
+/// `text` with the folder `home` written `~`, as it is, with `/` and as an
+/// escaped string has it (`C:\\Users`).
+fn without_home(text: String, home: &str) -> String {
+    let home = home.trim_end_matches(['/', '\\']);
+    if home.is_empty() {
+        return text;
+    }
+    let mut out = text;
+    for h in [home.replace('\\', "\\\\"), home.to_string(), home.replace('\\', "/")] {
+        out = out.replace(&h, "~");
+    }
+    out
+}
+
 /// One message ([`note!`](crate::note) formats it).
 pub fn say(line: String) {
+    record(&line);
     let line = KEPT.with(|k| match k.borrow_mut().as_mut() {
         Some(kept) => {
             if kept.lines.len() >= MOST {
@@ -72,6 +116,22 @@ macro_rules! note {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_log_keeps_the_last_lines_without_the_home_folder() {
+        for i in 0..super::LOG_LINES + 5 {
+            super::record(&format!("log test {i}"));
+        }
+        super::record(&format!("two\nlines {}", "x".repeat(super::LOG_WIDTH * 2)));
+        let text = super::log_text();
+        assert!(text.lines().count() <= super::LOG_LINES);
+        assert!(text.contains("\ntwo\nlines x") && !text.contains("log test 0\n"));
+        assert!(text.lines().all(|l| l.chars().count() <= super::LOG_WIDTH));
+        let hide = |t: &str, home: &str| super::without_home(t.into(), home);
+        assert_eq!(hide("saved /home/ann/g/a.png", "/home/ann/"), "saved ~/g/a.png");
+        assert_eq!(hide(r"C:\Users\ann\g C:/Users/ann/g C:\\Users\\ann", r"C:\Users\ann"), r"~\g ~/g ~");
+        assert_eq!((hide("a/b", "/"), hide("a/b", "")), ("a/b".into(), "a/b".into()));
+    }
+
     #[test]
     fn kept_messages_come_out_in_order_and_the_oldest_go_first() {
         // A thread of its own: the others' messages stay on stderr.

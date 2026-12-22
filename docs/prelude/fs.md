@@ -78,6 +78,29 @@ and its `atlases` (each `.atlas.json`'s data by path without the ending).
 `engine://performance.json` is how the game has run on this machine, for a game with
 `performance-record: true` in `config()`
 ([A record from a player](../performance.md#a-record-from-a-player)).
+
+`engine://system.yaml` and `engine://log.txt` are for a bug report, and say how things are when they
+are read:
+
+```yaml
+defn update(s in):
+  cond:
+    in.pressed.f8: fx(s fs-read("system" "engine://system.yaml") fs-read("log" "engine://log.txt"))
+    fs-text(in "log"): fx(s fs-write-text("kept" "user://report/log.txt" fs-text(in "log")))
+    else: s
+```
+
+- `system.yaml` is `{"engine" version "os" "linux" "arch" "x86_64" "gpu" {"name" "driver" "backend"}
+  "window" [w h] "language" "zh-TW"}`, with the window's size in pixels. `gpu` and `window` are nil
+  without a window, and `language` when the system names none. In the browser `os` is `web`, and
+  `browser` is its user agent.
+- `log.txt` has the last 2000 lines of the game's `{"log" ...}` effects and `say`, and of what the
+  engine's core said of them (a refused request, a warning). Lines are cut at 2000 characters.
+  Messages from the renderer, the sound and the shell only go to the terminal.
+- Neither names the player or the computer, and the player's home folder is `~` in the log. What the
+  game itself logs is there as it wrote it, so tell the player what a report sends.
+- A [sandboxed game](../sharing.md#sandboxed-runs) reads them only with `--allow capture`.
+
 `engine://` files take no other operation, and no others exist.
 
 `rename` and `copy` keep a file in its folder: both paths are under `user://`, or neither.

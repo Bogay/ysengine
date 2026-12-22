@@ -9,6 +9,7 @@ import { GameAudio } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
+import { keepLog, reports } from './report.js';
 import { DIALOG_OPS, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog, opfsFolder, pictures } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
 import { GamePacks } from './game-packs.js';
@@ -405,7 +406,7 @@ export class Game {
     this.canvas = canvas;
     this.gameUrl = gameUrl;
     this.srcUrl = srcUrl;
-    this.log = log;
+    this.log = keepLog(this, log);
     this.name = name;
     this.renderer = renderer;
     this.headless = headless;
@@ -1934,9 +1935,8 @@ export class Game {
     // with this page's prelude.
     this.folder.codeIntel ??= (r, files) =>
       codeRequest(r, files, this.prelude ?? '', this.ys?.wasmUrl);
-    this.folder.performance = () => this.perf.record();
     // fs write and save-as of a canvas (#688), and of the screen: read back from the renderer.
-    if (!this.folder.canvasPng) Object.assign(this.folder, pictures(this));
+    Object.assign(this.folder, reports(this), this.folder.canvasPng ? null : pictures(this));
     if (this.folder.user === undefined) this.folder.user = await this.userFolder(this.folder);
     return this.folder;
   }

@@ -22,6 +22,7 @@ globalThis.fetch = async (u, init) => {
 };
 const { HandleFolder, MemoryFolder, Shipped, Watches, fileDialog } = await import('./fs.js');
 const { pickedFile } = await import('./picked.js');
+const { LOG_LINES, keepLog, reports } = await import('./report.js');
 const { loadEngine } = await import('./wasm.js');
 
 let failed = 0;
@@ -213,6 +214,29 @@ check('a watch sees bytes change', await seen.poll(handle), { w: { changed: ['b.
 const ed = new MemoryFolder();
 ed.user = null;
 check('no user folder', (await ed.answer([{ fs: 'list', id: 'l', path: 'user://' }])).l, { error: '"user://": there is no user:// folder here' });
+
+// engine://log.txt and system.yaml: what the page knows (web/report.js).
+{
+  const said = [];
+  const game = { renderer: { backend: 'Gl', adapter: 'Test GPU' }, canvas: { width: 8, height: 6 } };
+  const log = keepLog(game, (t) => said.push(t));
+  for (let i = 0; i < LOG_LINES; i++) log(`line ${i}`);
+  log('two\nlines');
+  check('the log goes on as before', [said.length, said.at(-1)], [LOG_LINES + 1, 'two\nlines']);
+  const f = Object.assign(new MemoryFolder(), reports(game));
+  const asks = [
+    { fs: 'read', id: 'log', path: 'engine://log.txt', as: 'text' },
+    { fs: 'read', id: 'sys', path: 'engine://system.yaml', as: 'yaml' },
+  ];
+  const got = await f.answer(asks);
+  const lines = got.log.text.split('\n');
+  check('the last lines are kept', [lines.length, lines[0], lines.slice(-3)], [LOG_LINES + 1, 'line 2', ['two', 'lines', '']]);
+  const sys = got.sys.data;
+  check('the system file', [sys.os, sys.gpu.name, sys.window, typeof sys.engine], ['web', 'Test GPU', [8, 6], 'string']);
+  f.noCapture = true;
+  check('neither in a sandbox', Object.values(await f.answer(asks)).every((a) => a.error.includes('--allow capture')), true);
+  check('not known without a page', (await new MemoryFolder().answer(asks)).log, { error: 'read engine://log.txt: not known here' });
+}
 
 // engine://notices.yaml: the module's own copy, read-only.
 a = await new MemoryFolder({}).answer([
