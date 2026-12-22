@@ -382,7 +382,7 @@ fn kv(c: &mut Connection, body: &Value, now_ms: u64) -> Result<Value, String> {
 /// The migrations of the packages `requires` names (`<package>/<file>`),
 /// then the app's own in `dir/migrations/*.sql`, by name.
 pub fn migrations(dir: &Path, requires: &[String]) -> Result<Vec<(String, String)>, String> {
-    let mut out = gay_server_core::packages::migrations_for(requires)?;
+    let mut out = gay_server_core::packages::migrations_for(requires).map_err(|e| format!("app.yaml: {e}"))?;
     out.extend(app_migrations(dir)?);
     Ok(out)
 }

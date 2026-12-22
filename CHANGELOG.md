@@ -153,6 +153,9 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **`scripts/mock-leaderboard.py` is gone.** The browser's http test (`web/http.e2e.mjs`) runs the
   real leaderboard app, `examples/server/server-leaderboard` on gay-server, on the same port, and
   the docs point `examples/games/leaderboard` at it.
+- **Scripts can load built-in packages.** A `gay script` names them on one line,
+  `requires =:: [html]`, and they load before its code, as in a server app; `gay lint` and
+  `gay lsp` read the same line (docs/scripts.md, "Using built-in packages").
 
 ## 0.6.0 (2026-12-21)
 

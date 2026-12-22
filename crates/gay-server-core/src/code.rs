@@ -43,7 +43,7 @@ pub fn prelude() -> &'static str {
 /// the program as main.ys and the packages as plugins/<name>/<file>, and
 /// the answer names them back as the app does.
 pub fn answer(req: &Value, config: &AppConfig, main: Option<&str>) -> Result<Value, String> {
-    answer_with(req, config.main.as_str(), main, &config.requires, prelude())
+    answer_with(req, config.main.as_str(), main, &config.requires, "app.yaml", prelude())
 }
 
 /// What `gay script` has loaded when a script runs: the server's
@@ -66,10 +66,12 @@ pub fn script_prelude() -> &'static str {
 /// Ask the analysis about a script: `name` is its file name (as `only` and
 /// `file` name it), `text` its code on disk.
 pub fn script_answer(req: &Value, name: &str, text: Option<&str>) -> Result<Value, String> {
-    answer_with(req, name, text, &[], script_prelude())
+    let requires = text.map(crate::script::requires).unwrap_or_default();
+    answer_with(req, name, text, &requires, name, script_prelude())
 }
 
-fn answer_with(req: &Value, own: &str, main: Option<&str>, requires: &[String], prelude: &str) -> Result<Value, String> {
+/// `place` names where `requires` came from, for an error: app.yaml, or the script.
+fn answer_with(req: &Value, own: &str, main: Option<&str>, requires: &[String], place: &str, prelude: &str) -> Result<Value, String> {
     let rename = |name: &str, from: &str, to: &str| if name == from { to.to_string() } else { name.to_string() };
     let mut req = req.clone();
     if own != "main.ys" {
@@ -108,7 +110,7 @@ fn answer_with(req: &Value, own: &str, main: Option<&str>, requires: &[String], 
     if let Some(t) = main {
         disk.push(("main.ys".to_string(), t.to_string()));
     }
-    for (file, text) in packages::files_for(requires)? {
+    for (file, text) in packages::files_for(requires).map_err(|e| format!("{place}: {e}"))? {
         let name = packages::PACKAGES.iter().find(|p| p.files.iter().any(|f| f.0 == file)).map_or("package", |p| p.name);
         disk.push((format!("plugins/{name}/{file}"), packages::as_ys(text)));
     }
