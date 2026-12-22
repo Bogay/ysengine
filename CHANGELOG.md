@@ -109,6 +109,10 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   (and not picking) those wholly behind it. A view through a portal cuts at the far portal's
   plane, so what stands between that camera and the portal no longer covers the opening
   (docs/3d.md).
+- **`plugins.lock` keeps every character it is given.** A source, hash or other value with a
+  character that JSON writes as it is but YAML reads otherwise (NEL, the other C1 controls, DEL,
+  the line and paragraph separators, a byte order mark) is now written escaped, so the lock reads
+  back as written (#1056, found by fuzzing).
 - **2D rotate and scale handles (editor UX PR 2).** The Select tool's box gets a square on each
   corner and edge (scale; shift keeps the shape) and a knob over it (turn; shift or the grid snaps to
   15°), about the entity's pos and in its own frame. W/E/R in a 2D scene pick move-only, the knob
