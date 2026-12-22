@@ -36,11 +36,15 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const PLAY_HTML: &str = include_str!("../../../web/play.html");
+const FRAME_HTML: &str = include_str!("../../../web/frame.html");
 /// The scripts the player page loads, by their published names.
 const WEB_FILES: &[(&str, &str)] = &[
     ("play.js", include_str!("../../../web/play.js")),
     ("engine.js", include_str!("../../../web/engine.js")),
     ("host.js", include_str!("../../../web/host.js")),
+    ("windows.js", include_str!("../../../web/windows.js")),
+    ("frame.js", include_str!("../../../web/frame.js")),
+    ("sandbox.js", include_str!("../../../web/sandbox.js")),
     ("audio.js", include_str!("../../../web/audio.js")),
     ("audio-bus.js", include_str!("../../../web/audio-bus.js")),
     ("gpu.js", include_str!("../../../web/gpu.js")),
@@ -731,6 +735,9 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink, notices: &dyn crate::
     let html = PLAY_HTML
         .replacen("<title>GAY Engine</title>", &format!("{metas}<title>{}</title>", html_escape(name)), 1);
     sink.file("index.html", html.as_bytes(), false)?;
+    // A game it opens in a window (`launch`) runs in this page, in a sandboxed frame (docs/frame.md).
+    let frame = FRAME_HTML.replacen("<title>GAY Engine</title>", "<meta name=\"ysweb-root\" content=\"./\">\n<title>GAY Engine</title>", 1);
+    sink.file("frame.html", frame.as_bytes(), false)?;
     for (file, text) in WEB_FILES {
         sink.file(file, text.as_bytes(), false)?;
     }
@@ -807,10 +814,11 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink, notices: &dyn crate::
     sink.file("game/files.json", serde_json::to_string(&listed)?.as_bytes(), false)?;
 
     // Netlify and Cloudflare Pages read this; it makes the page cross-origin
-    // isolated, which browsers without WebAssembly JSPI need.
+    // isolated, which browsers without WebAssembly JSPI need. frame.html runs
+    // in a sandboxed frame with an opaque origin, so it loads the engine with CORS and CORP.
     sink.file(
         "_headers",
-        b"/*\n  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Embedder-Policy: require-corp\n",
+        b"/*\n  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Embedder-Policy: require-corp\n  Access-Control-Allow-Origin: *\n  Cross-Origin-Resource-Policy: cross-origin\n",
         false,
     )?;
     let readme = format!(
@@ -1315,7 +1323,7 @@ mod tests {
             return;
         }
         made.unwrap();
-        for f in ["index.html", "play.js", "engine.js", "engine/pkg/gay_engine_web_bg.wasm", "net.js", "vendor/js-yaml.mjs", "audio.js", "gpu.js", "src/prelude.ys", "src/driver.ys",
+        for f in ["index.html", "frame.html", "frame.js", "sandbox.js", "windows.js", "play.js", "engine.js", "engine/pkg/gay_engine_web_bg.wasm", "net.js", "vendor/js-yaml.mjs", "audio.js", "gpu.js", "src/prelude.ys", "src/driver.ys",
                   "game/main.ys", "game/src/util.ys", "game/plugins/trail/05-trail.ys", "game/sources.json", "game/assets/sub/a.png", "game/data.json", "_headers"] {
             assert!(out.join(f).is_file(), "missing {f}");
         }

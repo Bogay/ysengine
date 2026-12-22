@@ -22,7 +22,44 @@ addEventListener('message', (e) => {
 </script>
 ```
 
-`web/frame.e2e.mjs` has a whole launcher page of this kind.
+`web/frame.e2e.mjs` has a whole launcher page of this kind. A launcher made with GAY Engine needs
+none of it: `launch` does it.
+
+## Opening a game in a window
+
+A game does none of the above itself. `launch(id hash allow)` (a `game` `open` effect with
+`"display" "window"`, see [Launching games](sharing.md#launching-games)) makes the frame, lays it
+over the page and talks to it, in `web/windows.js`:
+
+```yaml
+defn update(s in):
+  pack =: get(get(in "http" {}) "farm")
+  if (pack && pack.ok):
+    fx(s launch("farm" pack.hash ["http=api.example.com"]))
+    s
+```
+
+- A strip above the frame shows the game's title, `signed by <did>` or `unsigned`, and a Close
+  button. The page draws it from the package's checked answer, so a game can't change it.
+- `input.games.<id>` is `{"display" "window" "status" "running"}`, as on the desktop.
+  `host-send`, `host-pause`, `host-play`, `host-state` and `host-close` reach the game, and its
+  `to-host` messages come in `"messages"`.
+- Saves, `user://` files and secrets are kept by who the game is: its signer and `id` when its
+  signature is verified, else its hash. The next window of the same game starts with them.
+- The page checks every message from the frame before it acts: what is allowed is read from
+  `allow` again, an `open` address and a `notify` effect go through the engine's own checks, a
+  `user://` path stays inside `user://`, and a save or file over the limits below is dropped
+  with a line in the log.
+
+| Limit | Value |
+|---|---|
+| Save slots, and the JSON of one | 64, 4 MB |
+| `user://` files, and their bytes together | 4096, 64 MB |
+| `to-host` messages between two updates, and the JSON of one | 256, 1 MB |
+| The state `host-state` hands over | 16 MB |
+
+The rest of this page is what `web/windows.js` and the frame say to each other, for a launcher
+page written by hand.
 
 ## Starting a game
 
@@ -73,7 +110,7 @@ The launcher sends these on the port.
 | `{op: 'start', files, allow, saves, user, secrets, seed, limit, renderer}` | Start the game. `files` maps each path to text or bytes and needs `main.ys`. `saves` is `{slot: data}`, `user` maps `user://` paths to text or bytes, `secrets` is `{name: value}`. `seed` is the random seed (a fresh one by default), `limit` the milliseconds one update may run (1000), `renderer` `auto`, `webgpu` or `webgl`. Only the first `start` counts. |
 | `{op: 'send', msg}` | A message for the game, in its next update's `input.from-host`. |
 | `{op: 'pause'}`, `{op: 'play'}` | Stop and resume updates. |
-| `{op: 'state'}` | Ask for the game's state; the frame answers `{op: 'state', state}`. |
+| `{op: 'state', paths}` | Ask for the game's state, or the parts `paths` names as `host-state` takes them; the frame answers `{op: 'state', state}`. |
 | `{op: 'notify', answer}` | The answer to a `notify` `ask`, for the game's `input.notify`. |
 | `{op: 'close'}` | Stop the game. The launcher then removes the frame. |
 
@@ -109,9 +146,12 @@ launcher's storage.
 - Writes to the game's own folder stay in memory and end with the frame.
 - An update that never ends is stopped after `limit`, but a page has one thread: until then the
   launcher's page waits too.
+- What a game in a window keeps lasts as long as the launcher's page: a reload starts it afresh.
+- A game in a window shows and cancels notifications; `ask` and `login` are the launcher's own.
+- A window covers the whole page, and the newest lies on top.
 - Chromium is the only browser the tests run in.
 
 ## Tests
 
-`node web/frame.e2e.mjs` plays the launcher in Chromium (`web-frame` in `cargo xtask check
---full`). The allow list's own tests are in `crates/gay-core/src/sandbox.rs`.
+`node web/frame.e2e.mjs` plays the launcher in Chromium, and `node web/launch.e2e.mjs` launches
+packages from a hub game (`web-frame` and `web-launch` in `cargo xtask check --full`). The allow list's own tests are in `crates/gay-core/src/sandbox.rs`.

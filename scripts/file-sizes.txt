@@ -14,7 +14,7 @@
 2123 crates/gay-ys/src/eval.rs
 1720 crates/gay/src/host.rs
 1956 crates/gay/src/network/net.rs
-1823 crates/gay-packages/src/bundle.rs
+1831 crates/gay-packages/src/bundle.rs
 2697 crates/gay-packages/src/pkg.rs
 1819 crates/gay-core/prelude/45-scene.ys
 2018 crates/gay-devtools/src/doc.rs

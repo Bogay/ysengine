@@ -9,6 +9,12 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Games in windows in the browser.** `launch` (`game` `open` with `"display" "window"`) now works
+  on a page: the game package runs in a sandboxed frame over the page, under a strip with its
+  name, its signer and a Close button, and reports in `input.games` as on the desktop. `host-send`,
+  `host-pause`, `host-play`, `host-state` and `host-close` reach it. What it saves is kept by who
+  it is, for as long as the page stays open. `gay bundle --web` ships `frame.html` and serves the
+  export's files to any origin (`_headers`), which the frame needs (docs/frame.md).
 - **A sandboxed frame for games in the browser.** `web/frame.html` runs a game someone else made
   inside an `<iframe sandbox>` with an opaque origin: no storage of its own, with saves, `user://`
   files and secrets kept by the page that opened it over a `MessagePort`, and `http`, `open`,
