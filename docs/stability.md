@@ -12,7 +12,8 @@ The engine follows [Semantic Versioning](https://semver.org) the way Cargo reads
 - From 1.0 on, the **major** number is the breaking one.
 
 Every change that a game author could notice goes into [CHANGELOG.md](../CHANGELOG.md),
-with breaking ones marked and a note on what to change.
+with breaking ones marked and a note on what to change. Until its release it is a file in
+[changelog.d/](../changelog.d/README.md).
 
 `gay --version` prints the version and the file formats it reads. A game sees
 the version as `env.engine` in `init`, and can say which one it was made for. `env.platform` is
@@ -164,4 +165,4 @@ defn init(env):
 2. Teach the reader to upgrade the previous format as it loads, and add a test with a
    file in the old format.
 3. Have the editor write the new number into files it saves.
-4. Note it in CHANGELOG.md.
+4. Note it in a file in [changelog.d/](../changelog.d/README.md).

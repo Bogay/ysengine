@@ -10,6 +10,7 @@
 //!   cargo xtask fuzz [TARGET [SECS] | --all [SECS] ...]   cargo-fuzz on every kind of outside input
 //!   cargo xtask mutants [--since WHEN | --base REF] [--weekly] [--engine N]   cargo-mutants report
 
+mod changelog_d;
 mod check;
 mod file_sizes;
 mod wasm_sizes;
@@ -61,8 +62,9 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
       scripts/wasm-sizes.txt allows; a package that isn't built is not checked.
 
   release <patch|minor|major|X.Y.Z> [options]
-      Prepare a release on the current branch: run the full checks, turn CHANGELOG's
-      Unreleased section into the new version, bump every version number (every
+      Prepare a release on the current branch: run the full checks, turn changelog.d/'s
+      files (deleting them) and CHANGELOG's Unreleased section into the new version's
+      section, bump every version number (every
       Cargo.toml [package] at the engine's version and its Cargo.lock entries,
       the built-in plugins' and editor's
       `engine:`, config keys added since the last release), build the engine and the
@@ -79,7 +81,8 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
   release-rebase
       On release/vX.Y.Z, when main has moved on: make its one `Release X.Y.Z` commit
       again on top of main, for a force-push. CHANGELOG.md keeps the release's section
-      as it is, and the entries main added since stay under Unreleased; other
+      as it is, and the entries main added since stay under Unreleased (or in
+      changelog.d/, which the release commit only deletes its own files from); other
       conflicts are left for you. Publish still tags the commit the checks passed on
       (kept on checked/vX.Y.Z by Release: prepare). It never pushes.
 

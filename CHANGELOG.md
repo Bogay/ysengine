@@ -5,7 +5,9 @@ promises is in [docs/stability.md](docs/stability.md): before 1.0, a game made f
 `0.1.x` keeps working on every later `0.1.x`, and breaking changes wait for `0.2.0`.
 Breaking changes are marked **Breaking**, with what to change.
 
-Keep an `Unreleased` section at the top; a release renames it to the version and date.
+Changes waiting for a release are files in [changelog.d/](changelog.d/README.md), one each;
+`cargo xtask release` puts them, and any entries under `Unreleased`, in the new version's
+section.
 
 ## Unreleased
 

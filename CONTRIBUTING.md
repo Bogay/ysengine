@@ -107,9 +107,10 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
 
 ## Changelog, versions and formats
 
-- Add a line to the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) for every change a
-  game author could notice: new API, changed behaviour, new commands, fixes they would
-  see. Mark breaking changes **Breaking**, with what to change.
+- Add a file to [changelog.d/](changelog.d/README.md) for every change a game author could
+  notice: new API, changed behaviour, new commands, fixes they would see. Mark breaking changes
+  **Breaking**, with what to change. The release puts them in [CHANGELOG.md](CHANGELOG.md); a
+  pull request doesn't edit that file, so pull requests don't conflict there.
 - [docs/stability.md](docs/stability.md) says what is public and what each version
   promises. Before 1.0, a game made for `0.1.x` must keep working on every later `0.1.x`;
   breaking changes wait for `0.2.0`.
@@ -132,7 +133,8 @@ cargo xtask release minor             # or patch, major, or a number like 0.2.0
 
 In order, it stops early on a clean-tree, tag or CHANGELOG problem, builds the wasm
 packages (so the browser tests run) and runs `cargo xtask check --full`, moves the
-`Unreleased` entries under `## <version> (<date>)` (leaving `Unreleased` empty), sets
+entries in `changelog.d/` (deleting the files) and under `Unreleased` (leaving it empty) to
+`## <version> (<date>)`, sets
 every in-repo package version (each `Cargo.toml` and its `Cargo.lock` entries,
 `ENGINE_VERSION` in `web/engine.js`), builds the engine and the
 studio bundle in `out/artifact/`, regenerates `notices.yaml` (`just notices`: the third-party
@@ -187,8 +189,8 @@ which starts by itself when the release pull request is merged.
    If `main` moved on and the pull request is behind or conflicts, run
    `cargo xtask release-rebase` (`just release-rebase`) on `release/v<version>` and
    force-push it (it prints the command). It makes the release commit again on top of
-   `main`, keeps the release's CHANGELOG section as it is and the entries `main` added under
-   `Unreleased`, and leaves any other conflict for you. That doesn't change what is
+   `main`, keeps the release's CHANGELOG section as it is and the entries `main` added
+   (under `Unreleased` or in `changelog.d/`), and leaves any other conflict for you. That doesn't change what is
    released; to change the release itself, prepare it again.
 
    Only the release pull request publishes. Release: publish runs on every pull request

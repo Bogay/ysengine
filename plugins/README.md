@@ -16,4 +16,4 @@ plugins/<name>/
 
 build/prelude.rs embeds each package's top-level `.ys` files and `plugin.yaml` into the
 engine; web/sources.py lists them for the browser. Prefix public names with the
-package's name, and add a CHANGELOG entry when a package's names change.
+package's name, and add a changelog entry (a file in `changelog.d/`) when a package's names change.
