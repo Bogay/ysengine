@@ -212,13 +212,29 @@ fn record(file: &str, args: &[String], log: &[(Value, Result<Value, String>)], c
     Ok(())
 }
 
+/// The most asks of one `ask-all` done at the same time.
+const ASKS_AT_ONCE: usize = 32;
+
 fn perform_all(effects: &Value) -> Result<Value, String> {
     let Value::Array(list) = effects else { return Ok(failed("ask-all wants a list of asks")) };
-    let answers: Vec<Result<Value, String>> = std::thread::scope(|sc| {
-        let jobs: Vec<_> = list.iter().map(|e| sc.spawn(move || perform(e))).collect();
-        jobs.into_iter().map(|j| j.join().unwrap_or_else(|_| Err("an ask panicked".into()))).collect()
+    // A bounded number at once: a folder's files, each with a file and a
+    // connection open, would run into the system's limit.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let worker = || {
+        let mut done = Vec::new();
+        loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some(e) = list.get(i) else { return done };
+            let a = std::panic::catch_unwind(|| perform(e)).unwrap_or_else(|_| Err("an ask panicked".into()));
+            done.push((i, a));
+        }
+    };
+    let mut answers: Vec<(usize, Result<Value, String>)> = std::thread::scope(|sc| {
+        let jobs: Vec<_> = (0..list.len().min(ASKS_AT_ONCE)).map(|_| sc.spawn(worker)).collect();
+        jobs.into_iter().flat_map(|j| j.join().unwrap_or_default()).collect()
     });
-    answers.into_iter().collect::<Result<Vec<_>, _>>().map(Value::Array)
+    answers.sort_by_key(|(i, _)| *i);
+    answers.into_iter().map(|(_, a)| a).collect::<Result<Vec<_>, _>>().map(Value::Array)
 }
 
 fn failed(msg: impl std::fmt::Display) -> Value {
@@ -298,11 +314,11 @@ const MAX_UPLOAD_TIMEOUT: f64 = 3600.0;
 /// about the request answers `{"ok" false ..}`, as a fetch does.
 fn upload(body: &Value) -> Result<Value, String> {
     let path = body.get("path").and_then(Value::as_str).ok_or("upload-file: wants a path")?;
-    let file = open_file("upload-file", path)?;
+    let (file, size) = open_file("upload-file", path)?;
     // The content type is a header here (a signed URL's answer lists it
     // with the others), which a fetch sets itself.
     let mut headers = body.get("headers").cloned().unwrap_or(Value::Null);
-    let mut kind = gay_http::guess_type(path).to_string();
+    let mut kind = gay_server_core::files::content_type(path).to_string();
     if let Value::Object(m) = &mut headers
         && let Some(name) = m.keys().find(|k| k.eq_ignore_ascii_case("content-type")).cloned()
     {
@@ -320,23 +336,31 @@ fn upload(body: &Value) -> Result<Value, String> {
     };
     let e = json!({"id": "upload", "http": "put", "url": body.get("url"), "headers": headers});
     let answer = match gay_http::check_server(&e, &own_host(&e)) {
+        Ok(req) if !req.secrets.is_empty() => return Ok(failed("upload-file: scripts have no stored secrets (put the header's text itself)")),
         Ok(mut req) => {
             req.timeout = Duration::from_secs_f64(secs);
-            gay_http::send_file(&req, file, &kind).value
+            gay_http::send_file(&req, file, size, &kind).value
         }
         Err(a) => a,
     };
-    Ok(gay_server_core::asks::reword(answer))
+    let mut answer = answer;
+    if let Some(Value::String(e)) = answer.get_mut("error") {
+        *e = format!("upload-file: {}", e.trim_start_matches("http: "));
+    }
+    Ok(answer)
 }
 
-/// Open a file (not a folder) to read its bytes.
-fn open_file(op: &str, path: &str) -> Result<std::fs::File, String> {
-    let f = std::fs::File::open(path).map_err(|e| format!("{op} {path}: {e}"))?;
-    match f.metadata() {
-        Ok(m) if m.is_dir() => Err(format!("{op} {path}: it is a folder")),
-        Ok(_) => Ok(f),
-        Err(e) => Err(format!("{op} {path}: {e}")),
+/// Open a file to read its bytes, and its size. Only a plain file: a pipe
+/// or a device has no size and may never end.
+fn open_file(op: &str, path: &str) -> Result<(std::fs::File, u64), String> {
+    let fail = |e: std::io::Error| format!("{op} {path}: {e}");
+    let m = std::fs::metadata(path).map_err(fail)?;
+    if !m.is_file() {
+        return Err(format!("{op} {path}: it is {}, not a file", if m.is_dir() { "a folder" } else { "a pipe or a device" }));
     }
+    let f = std::fs::File::open(path).map_err(fail)?;
+    let size = f.metadata().map_err(fail)?.len();
+    Ok((f, size))
 }
 
 /// Every file under `root`, as `{"path" "size"}` with the path from `root`
@@ -357,6 +381,8 @@ fn list_files(root: &str) -> Result<Value, String> {
                 folders.push((path, format!("{rel}/")));
                 continue;
             }
+            // A link to nothing stops the script: a folder sent without one
+            // of its files would look whole.
             let meta = std::fs::metadata(&path).map_err(|e| fail(&path, e))?;
             if meta.is_file() {
                 found.push((rel, meta.len()));
@@ -371,7 +397,7 @@ fn list_files(root: &str) -> Result<Value, String> {
 fn hash_file(path: &str) -> Result<Value, String> {
     use sha2::Digest;
     let mut hash = sha2::Sha256::new();
-    let size = std::io::copy(&mut open_file("hash-file", path)?, &mut hash).map_err(|e| format!("hash-file {path}: {e}"))?;
+    let size = std::io::copy(&mut open_file("hash-file", path)?.0, &mut hash).map_err(|e| format!("hash-file {path}: {e}"))?;
     let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
     Ok(json!({"sha256": hex, "size": size}))
 }
@@ -751,7 +777,18 @@ defn main(dir):
         let sum = gay_server_core::crypto::perform(&json!({"hash": {"text": ""}}), 0).unwrap();
         assert_eq!(hash_file(&format!("{root}/a.txt")).unwrap()["sha256"], sum);
         assert_eq!(hash_file(&format!("{root}/a/b/x.wasm")).unwrap()["size"], 300_000);
-        assert!(hash_file(root).unwrap_err().starts_with(&format!("hash-file {root}: ")));
+        assert_eq!(hash_file(root).unwrap_err(), format!("hash-file {root}: it is a folder, not a file"));
+        #[cfg(unix)]
+        {
+            assert!(hash_file("/dev/zero").unwrap_err().ends_with("not a file"));
+            std::os::unix::fs::symlink(d.join("gone"), d.join("a/dangling")).unwrap();
+            assert!(list_files(root).unwrap_err().contains("a/dangling: "));
+            std::fs::remove_file(d.join("a/dangling")).unwrap();
+        }
+        // More than run at once, answered in order.
+        let many: Vec<Value> = (0..100).map(|i| json!({"file": {"op": "exists", "path": if i % 3 == 0 { root } else { "/no/such" }}})).collect();
+        let want: Vec<Value> = (0..100).map(|i| json!(i % 3 == 0)).collect();
+        assert_eq!(perform_all(&json!(many)).unwrap(), json!(want));
 
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/k?X-Amz-Signature=1", l.local_addr().unwrap());
@@ -793,6 +830,35 @@ defn main(dir):
         assert!(bad(json!({"path": file, "url": "ftp://h/"})).contains("only http and https"));
         assert!(bad(json!({"path": file, "url": url, "timeout": 0})).contains("timeout wants"));
         assert!(bad(json!({"path": file, "url": url, "headers": {"content-type": 3}})).contains("bad header"));
+        assert!(bad(json!({"path": file, "url": url, "headers": {"x": {"secret": "s"}}})).contains("no stored secrets"));
+
+        // A server that refuses a big file before reading it is heard.
+        std::fs::write(d.join("big.html"), vec![b'x'; 40 << 20]).unwrap();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/k", l.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).unwrap();
+            s.write_all(b"HTTP/1.1 413 Too Large\r\ncontent-length: 3\r\n\r\nbig").unwrap();
+            String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase()
+        });
+        let a = perform(&json!({"upload": {"path": format!("{root}/big.html"), "url": url}})).unwrap();
+        assert_eq!((a["status"].as_u64(), a["text"].as_str()), (Some(413), Some("big")), "{a}");
+        let head = server.join().unwrap();
+        // One that hangs up part of the way through is explained.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/k", l.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let _ = s.read(&mut [0u8; 4096]).unwrap();
+            s.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+            let _ = s.read(&mut [0u8; 4096]).unwrap();
+        });
+        let a = perform(&json!({"upload": {"path": format!("{root}/big.html"), "url": url}})).unwrap();
+        assert!(a["error"].as_str().unwrap().starts_with("upload-file: the server closed the connection"), "{a}");
+        server.join().unwrap();
+        assert!(head.contains("content-type: text/html; charset=utf-8") && head.contains("expect: 100-continue"), "{head}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

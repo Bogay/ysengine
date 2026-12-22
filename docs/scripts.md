@@ -39,7 +39,8 @@ lines (docs/server.md, "Asks blocks"):
 - `ask: write-file(p text)`: a step whose answer isn't needed.
 - `when bad: exit(1 "why")`: `exit` ends the script there.
 - `for-asks [x xs]: ..`, `each-ask`, `map-asks`: one item at a time.
-- `ask-all([fetch(a) fetch(b)])`: several at once, answers in order (like Promise.all).
+- `ask-all([fetch(a) fetch(b)])`: several at once (32 at most), answers in order (like
+  Promise.all).
 
 An ask must be a line's whole value: `str('x' ask(..))` is an error when the block
 compiles. A function that asks (with its own `asks:` block) is called like any other:
@@ -123,13 +124,18 @@ defn main(folder url):
       say: "sent $(f.path), $(f.size) bytes"
 ```
 
-- `"headers"` is a map. Its `"content-type"` is the file's; without it, pictures, sounds and text
-  get theirs by the file's name, and any other file `application/octet-stream`. The engine sets
-  `content-length`.
+- `"headers"` is a map. Its `"content-type"` is the file's, or the type its name says without
+  it (`text/html; charset=utf-8` for `index.html`). The engine sets `host` and `content-length`
+  itself and refuses them here.
 - `"timeout"` is the seconds the upload may take: 600 without it, 3600 at most.
 - A file that can't be read stops the script. A server that refuses or can't be reached answers
   `{"ok" false ..}`, as for `fetch`.
-- `list-files` gives a link to a file as that file, and leaves out links to folders.
+- A server that reads part of a file and then refuses it closes the connection, and its reason is
+  lost: the answer's `"error"` says that the connection closed.
+- `list-files` gives a link to a file as that file, and leaves out links to folders. A link to
+  nothing stops the script.
+- `hash-file` and `upload-file` take plain files, not pipes or devices.
+- A list of uploads goes out together with `ask-all`, 32 at a time.
 
 ## Other programs
 

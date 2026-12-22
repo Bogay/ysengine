@@ -242,15 +242,46 @@ pub fn send(req: &Request, hooks: &HttpHooks) -> Answer {
     }
 }
 
+/// A file above this many bytes asks the server first (`Expect: 100-continue`), as curl does.
+const EXPECT_ABOVE: u64 = 1 << 20;
+
+/// A file's first bytes, as many as it had when the request was made: what
+/// it gained since is left out, and one that got shorter is an error (the
+/// request would wait for the rest until it timed out).
+struct Exactly {
+    file: std::fs::File,
+    left: u64,
+}
+
+impl std::io::Read for Exactly {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let most = buf.len().min(usize::try_from(self.left).unwrap_or(usize::MAX));
+        if most == 0 {
+            return Ok(0);
+        }
+        let n = self.file.read(&mut buf[..most])?;
+        if n == 0 {
+            return Err(std::io::Error::other("the file got shorter while it was sent"));
+        }
+        self.left -= n as u64;
+        Ok(n)
+    }
+}
+
 /// PUT `file` as the whole body, read from the disk as it goes out, to a
 /// checked `put` request's url with its headers (`gay script`'s `upload-file`).
-/// The request's `Content-Length` is the file's size.
-pub fn send_file(req: &Request, file: std::fs::File, kind: &str) -> Answer {
-    let mut r = agent(req, req.timeout).put(&req.url).header("accept", "application/json").header("content-type", kind);
+/// The request's `Content-Length` is `size`, what the file has now.
+pub fn send_file(req: &Request, file: std::fs::File, size: u64, kind: &str) -> Answer {
+    let mut r = agent(req, req.timeout).put(&req.url).header("accept", "application/json").header("content-type", kind).header("content-length", size.to_string());
+    // A server that refuses a big file (too large, a bad token) says so
+    // before it is sent; one that doesn't know the header costs a second.
+    if size > EXPECT_ABOVE {
+        r = r.header("expect", "100-continue");
+    }
     for (k, v) in &req.headers {
         r = r.header(k, v);
     }
-    match r.send(file) {
+    match r.send(ureq::SendBody::from_owned_reader(Exactly { file, left: size })) {
         Ok(mut resp) => {
             let length = resp.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
             let mut dl = Download::new(req, &Limits::DESKTOP);
@@ -261,6 +292,10 @@ pub fn send_file(req: &Request, file: std::fs::File, kind: &str) -> Answer {
             let mut buf = vec![0u8; 64 << 10];
             while std::io::Read::read(&mut body, &mut buf).is_ok_and(|n| n > 0) {}
             body.dl.finish().answer()
+        }
+        // The server answered and hung up while the file was still going out.
+        Err(ureq::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted) => {
+            failed(format!("the server closed the connection before the whole file was sent ({size} bytes; it may take only smaller ones): {e}")).into()
         }
         Err(err) => failed(explain(err.to_string())).into(),
     }
