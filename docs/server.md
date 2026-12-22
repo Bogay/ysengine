@@ -603,6 +603,8 @@ does. gay-server has the ones that need no engine:
 | [session](plugins/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
 | [rate-limit](plugins/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
 | [auth](plugins/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games; its own tables |
+| [email](plugins/email.md) | sending e-mail through Resend, Postmark or Cloudflare Email Service (providers as data), or to the log |
+| [email-link](plugins/email-link.md) | sign-in links by e-mail, on auth and email: one-use links that make an account, sign in to one or add an address to it |
 | [registry](plugins/registry.md) | a package registry for `gay pkg`: index, search, files, publish (the `.gay` checked by the server), yanks and owners; its own tables and blobs. `examples/server/registry` is an app on it |
 | [shelf](plugins/shelf.md) | a shelf of [cartridges](cartridges.md) for shell games: uploads with an API token (each `.gay` checked by the server), `shelf.json` lists, private shelves by code, the files; its own tables and blobs. `examples/server/cart-shelf` is an app on it |
 | [html](plugins/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `examples/server/pages` uses it |
@@ -883,8 +885,9 @@ the log with the request's id), and:
   at `/metrics` on an address of its own, away from the app's: requests by status class,
   in flight, connections open and turned away, a latency histogram, asks by kind, reloads,
   isolate restarts, channels and their subscribers, and the memory the process holds.
-- **Logs:** plain text on stderr by default, a line per request (`GET /hi 200 0.4 ms`) and
-  the app's own lines (`say`) as they come. `--log json` writes one JSON object per line
+- **Logs:** plain text on stderr by default, a line per request (`GET /hi 200 0.4 ms`,
+  with `?...` in place of a query, which may hold a token) and the app's own lines (`say`) as
+  they come. `--log json` writes one JSON object per line
   instead, for a log pipeline (Loki, Datadog, CloudWatch, `jq`):
 
   ```json

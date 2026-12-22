@@ -50,6 +50,18 @@ pub const PACKAGES: &[Package] = &[
         migrations: &[("001-accounts.sql", include_str!("../../../plugins/auth/migrations/001-accounts.sql"))],
     },
     Package {
+        name: "email",
+        requires: &[],
+        files: &[("10-email.ys", include_str!("../../../plugins/email/10-email.ys"))],
+        migrations: &[],
+    },
+    Package {
+        name: "email-link",
+        requires: &["auth", "email"],
+        files: &[("30-email-link.ys", include_str!("../../../plugins/email-link/30-email-link.ys"))],
+        migrations: &[],
+    },
+    Package {
         name: "registry",
         requires: &["auth"],
         files: &[("30-registry.ys", include_str!("../../../plugins/registry/30-registry.ys"))],

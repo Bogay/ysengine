@@ -83,8 +83,7 @@ pub fn error(app: &str, id: &str, msg: &str) {
 pub struct Done<'a> {
     pub id: &'a str,
     pub method: &'a str,
-    /// Path and query: the JSON line has the path only (a query may hold
-    /// a token).
+    /// Path and query; the log has the path only ([`path_shown`]).
     pub target: &'a str,
     pub status: u16,
     pub ms: f64,
@@ -92,6 +91,15 @@ pub struct Done<'a> {
     /// None for a streamed reply.
     pub bytes: Option<usize>,
     pub log: Vec<String>,
+}
+
+/// A target as the text log shows it: `?...` in place of a query, which may
+/// hold a token.
+fn path_shown(target: &str) -> String {
+    match target.split_once('?') {
+        Some((path, _)) => format!("{path}?..."),
+        None => target.to_string(),
+    }
 }
 
 /// A request's line. `quiet` leaves it out, unless (in JSON) it carries
@@ -109,7 +117,7 @@ pub fn request(d: Done, quiet: bool) {
         put(m);
     } else if !quiet {
         let streamed = if d.bytes.is_none() { " (streaming)" } else { "" };
-        eprintln!("{} {} {}{streamed} {:.1} ms", d.method, d.target, d.status, d.ms);
+        eprintln!("{} {} {}{streamed} {:.1} ms", d.method, path_shown(d.target), d.status, d.ms);
     }
 }
 
@@ -128,4 +136,15 @@ pub fn scheduled(id: &str, cron: &str, status: u16, ms: f64, asks: usize, log: V
 /// ms to a tenth, as the text lines.
 fn round(ms: f64) -> f64 {
     (ms * 10.0).round() / 10.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_query_stays_out_of_the_text_log() {
+        assert_eq!(path_shown("/email-link?token=5ec7e7&x=?"), "/email-link?...");
+        assert_eq!(path_shown("/hi"), "/hi");
+    }
 }
