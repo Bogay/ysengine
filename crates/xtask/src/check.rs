@@ -276,6 +276,7 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-http", node(&["web/http.e2e.mjs"]));
     // A cartridge loaded with http "as" "pack" in cartshell (a shelf on port 8765).
     s.run("web-cart", node(&["web/cart.e2e.mjs"]));
+    s.run("web-cart-core", node(&["web/cart.e2e.mjs", "core"]));
     // The secret effect: sealed in page storage, the key in IndexedDB (port 8787).
     s.run("web-secrets", node(&["web/secrets.e2e.mjs"]));
     // The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
@@ -290,6 +291,7 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-host-core", node(&["web/host.e2e.mjs", "core"]));
     // Game packages downloaded in the page and hosted from memory (a server on port 8766).
     s.run("web-game-pack", node(&["web/game-pack.e2e.mjs"]));
+    s.run("web-game-pack-core", node(&["web/game-pack.e2e.mjs", "core"]));
     // A kept game package updated by Range requests, and the whole download where the server ignores Range.
     s.run("web-game-pack-delta", node(&["web/game-pack-delta.e2e.mjs"]));
     // A game in a launcher's sandboxed frame: no storage of its own, saves over the port, the allow list.

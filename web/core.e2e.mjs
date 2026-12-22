@@ -349,8 +349,45 @@ defn view(state):
   const folEq = JSON.stringify(sorted(folCore)) === JSON.stringify(sorted(folPage));
   check('platform, tick rate and load: the same as on play.html', folEq, folEq ? '' : `core ${JSON.stringify(sorted(folCore))} ... engine.js ${JSON.stringify(sorted(folPage))}`);
 
-  // A save slot written on the core lands in the page's storage, and the next
-  // load's init sees it.
+  // The page's ?server.NAME=URL points a config server elsewhere: env.servers
+  // has it, and its host joins the http allow-list.
+  const SERVED = `!ys-0
+defn config():
+  =>: hash-map("title" "served" "width" 64 "height" 64 "tick-rate" 60 "servers" hash-map("hall" "http://localhost:8787" "shelf" "http://localhost:8765"))
+defn init(env):
+  =>: fx(hash-map("servers" env.servers "answer" nil) http-get("ping" str(get(env.servers "hall") "/examples/games/pong/files.json")))
+defn update(state in):
+  a =: get-in(in ["http" "ping"])
+  =>: if(a assoc(state "answer" get(a "status")) state)
+defn view(state):
+  =>: vector()
+`;
+  const served = async (page) => {
+    const { p } = await open(page);
+    const got = await p.evaluate(async (text) => {
+      const g = window.game;
+      g.running = false;
+      await new Promise((r) => setTimeout(r, 100));
+      await g.load(text, { keepState: false });
+      for (let t = Date.now(); Date.now() - t < 15000;) {
+        await g.exclusive(() => g.update(1 / 60));
+        if ((await g.getState())?.answer != null || g.error) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const s = await g.getState();
+      return { servers: s?.servers, answer: s?.answer, error: g.error ?? null };
+    }, SERVED);
+    await p.close();
+    return got;
+  };
+  const hall = `server.hall=${encodeURIComponent(`http://localhost:${port}`)}`;
+  const srvCore = await served(`play.html?core=1&${hall}&renderer=${RENDERER}&offscreen#pong`);
+  const srvPage = await served(`play.html?${hall}&renderer=${RENDERER}&offscreen#pong`);
+  check('?server.NAME=URL on the core: env.servers has it, and a request to it goes out', srvCore.servers?.hall === `http://localhost:${port}` && srvCore.servers?.shelf === 'http://localhost:8765' && srvCore.answer === 200 && !srvCore.error, JSON.stringify(srvCore));
+  const srvEq = JSON.stringify(sorted(srvCore)) === JSON.stringify(sorted(srvPage));
+  check('?server.NAME=URL: the same as on play.html', srvEq, srvEq ? '' : `core ${JSON.stringify(sorted(srvCore))} ... engine.js ${JSON.stringify(sorted(srvPage))}`);
+
+
   const { p } = await open(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`);
   const SAVER = `!ys-0
 defn config()::

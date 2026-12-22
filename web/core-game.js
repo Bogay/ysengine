@@ -26,8 +26,11 @@
 // The debugger and the profiler are the core's (`debugRequest`,
 // `profileRequest`).
 //
-// Not on the core yet, so not in this mode: packs over http and online play.
-import { Game, fontList } from './engine.js';
+// A pack that comes over `http` is checked, mounted and kept by the page
+// (`sendHttp`), and the page's `?server.NAME=URL` go to the core.
+//
+// Not on the core yet, so not in this mode: online play.
+import { Game, fontList, serverOverrides } from './engine.js';
 import { send } from './http.js';
 import { loadEngine } from './wasm.js';
 import { feedCanvases } from './gpu.js';
@@ -145,6 +148,7 @@ export class CoreGame extends Game {
     const files = new m.WebFiles();
     for (const [path, bytes] of this.coreFiles) if (path !== 'main.ys') files.add(path, bytes);
     files.add('main.ys', new TextEncoder().encode(text));
+    m.WebGame.setServers(JSON.stringify(serverOverrides(globalThis.location?.search)));
     this.notes = () => { for (const line of JSON.parse(m.WebGame.takeNotes())) this.log(line); };
     const reload = keepState && !!this.core && this.hasState;
     if (reload) {
@@ -345,8 +349,16 @@ export class CoreGame extends Game {
     loadEngine().then((m) => {
       for (const [n, r] of reqs) {
         const failed = (e) => m.httpFailed(`${e?.message ?? e}`);
-        // The core has filled in the secrets a header names.
-        const sent = send(m, r, this.http.fetchFn ?? globalThis.fetch.bind(globalThis), this.http.image, null, null, null, () => this.core === core);
+        const wanted = () => this.core === core;
+        // An `"as" "pack"` answer is checked and kept by the page, as on
+        // engine.js: an asset pack is mounted for the renderer (loadPack), a
+        // game package kept for host-open-pack (game-packs.js), one kept
+        // already answers with no download, and an update fetches what changed.
+        const http = this.http;
+        const delta = http.deltaGame && ((req, f, p, clock) => http.deltaGame(req, f, p, clock, wanted));
+        const sent = Promise.resolve(r.pack?.game ? http.keptGame?.(r.pack, wanted) : null).then((kept) => kept ??
+          // The core has filled in the secrets a header names.
+          send(m, r, http.fetchFn ?? globalThis.fetch.bind(globalThis), http.image, http.pack, null, delta, wanted));
         sent.then((a) => JSON.stringify(a), failed).then((a) => {
           // A page that loaded the game again has freed this core.
           if (this.core === core) core.httpDone(n, a);
@@ -444,6 +456,7 @@ export class CoreGame extends Game {
       // its to-host messages wait for its host (host.js reads `toHost`).
       if ('game' in f) { if (!this.headless) this.gameFx.push(f); }
       else if ('to-host' in f) { if (this.headless) (this.toHost ??= []).push(f['to-host']); else this.onToHost?.(f['to-host']); }
+      else if ('pack-forget' in f) { if (!this.headless) this.keptGames.forget(f['pack-forget']); }
       else if (!NOT_THE_PAGES.some((k) => k in f)) this.effect(f);
     }
     return true;

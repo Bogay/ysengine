@@ -153,8 +153,15 @@ What the core has to say (a refused request, a save that failed) goes to stderr 
 A module has none, so the core writes its messages with `note!` (`crates/gay-core/src/notes.rs`),
 `WebGame` keeps them, and the page puts them in its log after each call (`takeNotes`).
 
-Not in that mode yet: packs over `http` (`"as" "pack"`), the page's `?server.NAME=URL`, and
-online play. A game that uses one of them needs the default page.
+A pack that comes over `http` (`"as" "pack"`) is checked and kept by the page, with the code
+engine.js has for it: the core hands the request over like any other, and the page's answer goes
+back whole. An asset pack is mounted for the renderer (`loadPack`), a game package is kept for
+`host-open-pack` (`web/game-packs.js`), one kept already answers with no download, and a
+`pack-forget` effect reaches the page's keeper. A download's progress is not reported to the
+game in this mode. The page's `?server.NAME=URL` go to the core once (`WebGame.setServers`), as
+the desktop's `--server NAME=URL` do.
+
+Not in that mode yet: online play. A game that goes online needs the default page.
 
 Physics runs inside the core (it holds `gay-physics`), so the module links Rapier: 9.0 MB
 gzipped with `WebGame`, 6.6 MB before. The separate `web/physics` module (1.15 MB gzipped) and

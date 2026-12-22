@@ -301,6 +301,17 @@ impl WebGame {
         Ok(WebGame { game, now, saved, http, secrets: Secrets::default(), live: false, files, loads: 0, kept: BTreeMap::new() })
     }
 
+    /// The page's `?server.NAME=URL` (JSON text, `[[name, url], ...]`): config
+    /// `servers` pointed elsewhere, as the desktop's `--server NAME=URL`. For
+    /// the games opened after it; the first call's stay for the page's life,
+    /// as its address does.
+    #[wasm_bindgen(js_name = setServers)]
+    pub fn set_servers(overrides: &str) -> Result<(), JsError> {
+        let list: Vec<(String, String)> = serde_json::from_str(overrides).map_err(|e| JsError::new(&format!("servers: {e}")))?;
+        gay_core::game::set_server_overrides(list);
+        Ok(())
+    }
+
     /// The page's clock, in milliseconds (`performance.now()`), for what the
     /// core times. Set it before a call that should see the time moved on.
     #[wasm_bindgen(js_name = setNow)]
