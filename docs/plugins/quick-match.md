@@ -166,6 +166,9 @@ player in two rooms. On Cloudflare Workers those are D1 reads and writes.
 - There are no parties: friends who want to play together use a room in the lobby.
 - A player's place is kept for as long as they poll. The search needs updates to do that, so a
   turn-based game (`tick-rate: 0`) sends `{"tick-rate" 10}` while it looks.
+- A search stopped before the server's first answer leaves its ticket in the queue for up to 12
+  seconds. Someone may be matched with it, even the same player searching again, and then queues
+  again after 20 seconds.
 - The queue doesn't pick a relay: every player of a game uses the one in its `relay:`.
 - Room names are random and unlisted, but the relay doesn't check who sits down. A game that needs
   that uses a relay with [accounts](../multiplayer.md#player-accounts).
