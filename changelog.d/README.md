@@ -16,15 +16,16 @@ Name the file `<name>.<kind>.md`:
 
 The file holds one entry, written as an item of `CHANGELOG.md` without its leading `- `: a bold
 summary, then what changed for a game author. Its later lines may wrap; the release indents them
-under the item.
+under the item. Links start from the repo root, where `CHANGELOG.md` is
+(`[docs/3d.md](docs/3d.md)`), so they don't open from the file itself.
 
 ```markdown
-**Meshes have levels of detail.** A `mesh` draw takes `lod: [[dist model] ..]` and draws the
-first model whose distance the camera is past.
+**Simpler meshes far away.** `mesh` and `meshes` take `lod: [[distance mesh] ...]` and draw
+simpler meshes farther from the camera ([docs/3d.md](docs/3d.md)).
 ```
 
-A `breaking` entry says **Breaking** in its text, with what to change. One with no file here, a
-refactor or a test, needs none.
+A `breaking` entry says **Breaking** in its text, with what to change. A change no game author
+notices, such as a refactor or a test, needs no file.
 
 ## Checks
 

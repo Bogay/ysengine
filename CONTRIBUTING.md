@@ -129,7 +129,8 @@ cargo xtask release minor             # or patch, major, or a number like 0.2.0
 
 In order, it stops early on a clean-tree, tag or CHANGELOG problem, builds the wasm
 packages (so the browser tests run) and runs `cargo xtask check --full`, moves the
-`Unreleased` entries under `## <version> (<date>)` (leaving `Unreleased` empty), sets
+entries in `changelog.d/` (deleting the files) and under `Unreleased` (leaving it empty) to
+`## <version> (<date>)`, sets
 every in-repo package version (each `Cargo.toml` and its `Cargo.lock` entries,
 `ENGINE_VERSION` in `web/engine.js`), builds the engine and the
 studio bundle in `out/artifact/`, regenerates `notices.yaml` (`just notices`: the third-party
@@ -184,8 +185,8 @@ which starts by itself when the release pull request is merged.
    If `main` moved on and the pull request is behind or conflicts, run
    `cargo xtask release-rebase` (`just release-rebase`) on `release/v<version>` and
    force-push it (it prints the command). It makes the release commit again on top of
-   `main`, keeps the release's CHANGELOG section as it is and the entries `main` added under
-   `Unreleased`, and leaves any other conflict for you. That doesn't change what is
+   `main`, keeps the release's CHANGELOG section as it is and the entries `main` added
+   (under `Unreleased` or in `changelog.d/`), and leaves any other conflict for you. That doesn't change what is
    released; to change the release itself, prepare it again.
 
    Only the release pull request publishes. Release: publish runs on every pull request

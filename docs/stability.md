@@ -165,4 +165,4 @@ defn init(env):
 2. Teach the reader to upgrade the previous format as it loads, and add a test with a
    file in the old format.
 3. Have the editor write the new number into files it saves.
-4. Note it in a `breaking` file in [changelog.d/](../changelog.d/README.md).
+4. Note it in a file in [changelog.d/](../changelog.d/README.md).
