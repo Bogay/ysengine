@@ -4,6 +4,7 @@
 //!
 //!   cargo xtask check [--full [--crate-tests]]   build, tests, lints; logs in out/check/
 //!   cargo xtask file-sizes [--update]         no code file over its line limit
+//!   cargo xtask wasm-sizes                    the browser's wasm packages within their gzipped sizes
 //!   cargo xtask release VERSION [options]     prepare a release commit (never tags or pushes)
 //!   cargo xtask release-rebase                remake release/vX.Y.Z on main (CHANGELOG sorted out)
 //!   cargo xtask fuzz [TARGET [SECS] | --all [SECS] ...]   cargo-fuzz on every kind of outside input
@@ -11,6 +12,7 @@
 
 mod check;
 mod file_sizes;
+mod wasm_sizes;
 mod fuzz;
 mod mutants;
 mod parse_guard;
@@ -53,6 +55,10 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
       it a few lines, said in the pull request) or `LINES PATH  # why` (an exception
       that reads better whole). --update lowers the numbers to the files' sizes now
       and drops the files back under the limit.
+
+  wasm-sizes
+      The browser's wasm packages (scripts/build-web.sh) no bigger, gzipped, than
+      scripts/wasm-sizes.txt allows; a package that isn't built is not checked.
 
   release <patch|minor|major|X.Y.Z> [options]
       Prepare a release on the current branch: run the full checks, turn CHANGELOG's
@@ -113,6 +119,7 @@ fn main() -> ExitCode {
     let result = match task {
         "check" => check::run(rest),
         "file-sizes" => file_sizes::run(rest),
+        "wasm-sizes" => wasm_sizes::run(rest),
         "release" => release::run(rest),
         "release-rebase" => release_rebase::run(rest),
         "fuzz" => fuzz::run_task(rest),

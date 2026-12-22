@@ -23,6 +23,10 @@
 # unless --no-install, they are installed with rustup and cargo install.
 # With GAY_PLUGINS set to an app's gay-extra crate, the engine module has its
 # native plugins too (scripts/plugins.sh, docs/plugins.md).
+# The modules have no function names (wasm-bindgen --remove-name-section): they
+# were 6% of the engine's download, gzipped. GAY_WASM_NAMES=1 keeps them, for
+# a browser profile or a crash's stack that names Rust functions.
+# cargo xtask wasm-sizes checks the sizes against scripts/wasm-sizes.txt.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -34,7 +38,7 @@ for a in "$@"; do
     --libys) echo "--libys: ys.wasm was removed in gay-engine 0.3.0; pages run on ysc" >&2; exit 2 ;;
     engine|physics|search) pkgs+=("$a") ;;
     ysc|render|particles) pkgs+=(engine) ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
     *) echo "unknown argument: $a (packages: engine physics search)" >&2; exit 2 ;;
   esac
 done
@@ -74,12 +78,14 @@ fi
 flags=$(scripts/plugins.sh)
 plugins=()
 [ -z "$flags" ] || mapfile -t plugins <<< "$flags"
+names=(--remove-name-section)
+[ "${GAY_WASM_NAMES:-}" != 1 ] || names=()
 # build DIR CRATE: build web/DIR to wasm and bind it into web/DIR/pkg.
 build() {
   echo "== web/$1/pkg"
   (cd "web/$1" &&
     cargo build --release --target wasm32-unknown-unknown "${@:3}" &&
-    wasm-bindgen --target web --no-typescript --out-dir pkg "target/wasm32-unknown-unknown/release/$2.wasm" &&
+    wasm-bindgen --target web --no-typescript "${names[@]}" --out-dir pkg "target/wasm32-unknown-unknown/release/$2.wasm" &&
     ls -l pkg)
 }
 for p in "${pkgs[@]}"; do

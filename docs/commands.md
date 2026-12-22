@@ -126,7 +126,10 @@ other windows open as popups or as frames on the page; `?windows=desk` or `?wind
 in one, which every page needs) and the physics (name one, as in `scripts/build-web.sh
 engine`, to build only that), installing
 the wasm32 target and the matching `wasm-bindgen-cli` when they are missing. The
-first run takes a few minutes; later runs only rebuild what changed.
+first run takes a few minutes; later runs only rebuild what changed. The modules it writes
+carry no function names, which saves 6% of the engine's download; `GAY_WASM_NAMES=1
+scripts/build-web.sh` keeps them, so a browser profile or a crash's stack names the Rust
+functions.
 
 `web/play.html?remote=ws://PC:7781/?token=...#game` links the game to an editor for
 [remote debugging](#remote-debugging), as `gay run --remote` does; the editor serves such a
