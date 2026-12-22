@@ -662,12 +662,14 @@ fn hooks_are_per_instance() {
     assert!(picked_bytes(None, "x").unwrap_err().contains("no picked file"));
 }
 
+#[cfg(feature = "ureq")]
 /// A server of `body` that answers `Range: bytes=a-b` and `bytes=-n` with
 /// 206 (or, with `ranges` false, always 200), for `n` requests.
 fn serve_ranges(body: Vec<u8>, ranges: bool, n: usize) -> (u16, std::thread::JoinHandle<()>) {
     serve_versions(body.clone(), body, ranges, n)
 }
 
+#[cfg(feature = "ureq")]
 /// [`serve_ranges`] of `first` for the first request, then of `later` (a
 /// package replaced on the server meanwhile), with an ETag for each.
 fn serve_versions(first: Vec<u8>, later: Vec<u8>, ranges: bool, n: usize) -> (u16, std::thread::JoinHandle<()>) {
@@ -710,6 +712,7 @@ fn serve_versions(first: Vec<u8>, later: Vec<u8>, ranges: bool, n: usize) -> (u1
     (port, h)
 }
 
+#[cfg(feature = "ureq")]
 #[test]
 fn a_game_update_reads_ranges_of_the_package() {
     let a = allow(&["127.0.0.1"]);
@@ -745,6 +748,7 @@ fn a_game_update_reads_ranges_of_the_package() {
     assert_eq!(v["whole"], true, "{v}");
 }
 
+#[cfg(feature = "ureq")]
 #[test]
 fn a_whole_download_after_an_update_gets_only_the_network_time_left() {
     // The update spent all of the timeout on the network: the whole download that
@@ -777,6 +781,7 @@ fn a_whole_download_after_an_update_gets_only_the_network_time_left() {
     assert!(!v["error"].as_str().unwrap_or("").contains("timed out"), "{v}");
 }
 
+#[cfg(feature = "ureq")]
 #[test]
 fn a_package_replaced_while_its_parts_come_is_not_mixed() {
     let a = allow(&["127.0.0.1"]);
