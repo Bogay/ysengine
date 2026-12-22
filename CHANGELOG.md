@@ -12,6 +12,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **Smooth heightfields.** `mesh-heightfield` gives each vertex the normal of the slope between
   its neighbours, so terrain shades smoothly instead of in flat facets, and the mesh shares its
   vertices. `{"flat" true}` as a sixth argument keeps the old faceted look.
+- **Set up layers in the editor.** The Tiles tool's new **Settings** button shows the picked layer's
+  keys as fields: name, sheet, tileset, tile and cell size, place, z, parallax, shape and hidden,
+  with Back, Forward and Delete. **New image layer** adds a picture behind the tiles. A scene's first
+  tilemap layer takes the game's tileset when there is one. From a script: `layer-get`, `layer-add`,
+  `layer-set`, `layer-move` and `layer-delete` (docs/editor.md, "Layer settings").
 - **Editor fixes from the first editor-only example (Bellmarsh).** Adding a prefab whose look is a
   list (a sprite and a light), or that has no look (a zone), no longer gives it a blue box of its
   own. The selection box of a sprite uses its region's pivot from the atlas, and a look that plays

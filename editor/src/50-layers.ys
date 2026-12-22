@@ -1,0 +1,436 @@
+!ys-0
+
+# The scene's `layers` as things to add, set up, order and delete: the Tiles
+# tool's Settings (50-tiles.ys shows it in place of the palette) and the
+# layer-* commands (90-cmd.ys). A layer is a tilemap ({tilemap: name, ...}) or
+# an image ({image: sky, ...}); see docs/prelude/scene.md.
+#
+# State, in s.tools.tiles: "layer" (the picked one, counted among the
+# tilemap and image layers), "settings" (the form shows) and "draft" {row text}, what is typed
+# in a text row and not entered yet.
+
+defn ed-layer-image?(layer): contains?(layer "image") && not(contains?(layer "tilemap"))
+
+# [index-in-layers layer] for each tilemap and image layer of the doc.
+defn ed-layers(doc):
+  vec: keep-indexed(\(when((contains?(_2 "tilemap") || contains?(_2 "image")) vector(_1 _2))) get(doc "layers" []))
+
+# What a layer goes by: a tilemap's name, an image layer's `name`, else its image.
+defn ed-layer-name(layer):
+  str: if(ed-layer-image?(layer) get(layer "name" get(layer "image")) get(layer "tilemap"))
+
+# base, or base2, base3... when a layer has that name.
+defn ed-layer-free-name(doc base):
+  names =: set(map(\(ed-layer-name(second(_))) ed-layers(doc)))
+  =>: first(remove(\(contains?(names _)) cons(base map(\(str(base _)) iterate(inc 2)))))
+
+# w and h as a layer's `tile` or `size` has them: one number when equal.
+defn ed-layer-pair(w h): if((w == h) w vector(w h))
+
+defn ed-layer-pair?(v):
+  number?(v) || (sequential?(v) && (count(v) == 2) && every?(number? v))
+
+# ---- what is wrong with a layer
+
+ED-LAYER-SHAPES =:: [square, isometric, staggered]
+ED-LAYER-REPEATS =:: ['x', 'y', both]
+
+# The first thing wrong with layer (nil: nothing). others are the names the
+# scene's other layers go by.
+defn ed-layer-problem(s layer others):
+  size? =: \(ed-layer-pair?(_) && every?(pos? if(number?(_) vector(_) _)))
+  has =: \(some?(get(layer _)))
+  image =: ed-layer-image?(layer)
+  name =: ed-layer-name(layer)
+  ts =: when(has("tileset") ed-ts-of(s str(get(layer "tileset"))))
+  cond:
+    not(contains?(layer "tilemap") || contains?(layer "image")): "a layer needs tilemap (its name) or image (an image in assets/)"
+    blank?(name): "a layer needs a name"
+    contains?(set(others) name): str("there is a layer called " pr-str(name) " already")
+    (has("tileset") && nil?(ts)): str("no tileset " pr-str(get(layer "tileset")) " (tilesets " clojure::string/join(", " ed-ts-names(s)) ")")
+    (not(image) && not(get(layer "hidden")) && not(has("sheet")) && not(get(ts "sheet"))): "a tilemap layer needs a sheet (an image in assets/) or a tileset"
+    (not(image) && not(get(layer "hidden")) && not(has("tile")) && not(get(ts "tile"))): "a tilemap layer needs tile, the size of a tile in its sheet"
+    (has("tile") && not(size?(get(layer "tile")))): "tile is a number of px or [w, h]"
+    (has("size") && not(size?(get(layer "size")))): "size is a number of px or [w, h]"
+    some(\(has(_) && not(number?(get(layer _)))) ["x" "y" "z"]): "x, y and z are numbers"
+    (has("shape") && not(some(\(_ == get(layer "shape")) ED-LAYER-SHAPES))): "shape is square, isometric or staggered"
+    (has("parallax") && not(ed-layer-pair?(get(layer "parallax")))): "parallax is a number or [px, py]"
+    (has("hidden") && not(boolean?(get(layer "hidden")))): "hidden is true or false"
+    (has("repeat") && not(some(\(_ == get(layer "repeat")) [true false "x" "y"]))): "repeat is true, x or y"
+    (has("legend") && not(map?(get(layer "legend")))): "legend is a map of character to tile"
+    (has("rows") && not(string?(get(layer "rows")) || sequential?(get(layer "rows")))): "rows is a list of rows"
+    else: nil
+
+defn ed-layer-others(doc i):
+  mapv(\(ed-layer-name(second(_))) remove(\(first(_) == i) ed-layers(doc)))
+
+# ---- edits on the doc (pure)
+
+defn ed-layers-insert(doc at layer):
+  ls =: vec(get(doc "layers" []))
+  i =: max(0 min(at count(ls)))
+  =>: assoc(doc "layers" vec(concat(take(i ls) [layer] drop(i ls))))
+
+# Without layer i (and without `layers` when it was the last).
+defn ed-layers-delete(doc i):
+  ls =: get(doc "layers")
+  left =: vec(concat(take(i ls) drop((i + 1) ls)))
+  =>: if(seq(left) assoc(doc "layers" left) dissoc(doc "layers"))
+
+defn ed-layers-move(doc i to):
+  ed-layers-insert: ed-layers-delete(doc i) to nth(get(doc "layers") i)
+
+# A new tilemap layer from spec (what the author gave) over like, another
+# layer or nil: named, with its tileset's sheet and tile, and empty cells
+# that cover the scene from its x / y unless spec has rows.
+defn ed-layer-new(s doc like spec):
+  sheet =: first(get(ed-tiles-st(s) "sheets" [])) || "tiles"
+  ts =: when(get(spec "tileset") ed-ts-of(s str(get(spec "tileset"))))
+  # Sheet and tile that spec leaves out are its tileset's, when it names one.
+  like =: if((ts || contains?(spec "sheet")) dissoc(like "sheet" "tile" "size") like)
+  base =: hash-map("tilemap" ed-layer-free-name(doc "layer") "legend" {" " nil} "sheet" sheet "tile" 16)
+  base =: merge(if(ts merge(base select-keys(ts ["sheet" "tile"])) base) select-keys(like ["sheet" "tile" "size" "x" "y" "shape"]))
+  layer =: into({} filter(\(some?(val(_))) merge(base spec)))
+  layer =: if(blank?(str(get(spec "tilemap"))) layer assoc(layer "tilemap" ed-layer-free-name(doc str(get(spec "tilemap")))))
+  ok =: ed-layer-pair?(get(layer "size" get(layer "tile")))
+  =>: if((contains?(spec "rows") || not(ok)) layer ed-tile-cover(layer ed-tile-scene-size(doc get(s "game-config" {}))))
+
+defn ed-layer-new-image(doc spec):
+  layer =: into({} filter(\(some?(val(_))) spec))
+  name =: ed-layer-name(layer)
+  free =: ed-layer-free-name(doc name)
+  =>: if((name == free) layer assoc(layer "name" free))
+
+# Give layer the tileset called name (nil: none), with its sheet and tile
+# size, so the palette and the cells fit it.
+defn ed-layer-with-tileset(s layer name):
+  ts =: when(name ed-ts-of(s name))
+  =>: if(name merge(layer hash-map("tileset" name) select-keys(ts ["sheet" "tile"])) dissoc(layer "tileset"))
+
+# ---- the picked layer
+
+# The picked one as [index-in-layers layer], or nil: the first tilemap layer
+# until one is picked.
+defn ed-layer-picked(s):
+  doc =: ed-doc(s)
+  ls =: if(doc ed-layers(doc) [])
+  n =: get(ed-tiles-st(s) "layer") || first(keep-indexed(\(when(contains?(second(_2) "tilemap") _1)) ls)) || 0
+  =>: when(seq(ls) nth(ls min(n (count(ls) - 1))))
+
+# Pick the layer at i in the doc's `layers`.
+defn ed-layer-pick(s i):
+  n =: first(keep-indexed(\(when((first(_2) == i) _1)) ed-layers(ed-doc(s)))) || 0
+  =>: ed-tiles-set(s assoc(dissoc(ed-tiles-st(s) "draft" "form-error") "layer" n))
+
+# Put layer in the place of the one at i, as one undo step.
+defn ed-layer-put(s i layer label key):
+  doc =: assoc-in(ed-doc(s) ["layers" i] layer)
+  =>: if((doc == ed-doc(s)) s ed-edit(s doc label key))
+
+# Add layer over the others (or at place `at`) and pick it.
+defn ed-layer-add(s layer at):
+  doc =: ed-doc(s)
+  i =: max(0 min((at || count(get(doc "layers" []))) count(get(doc "layers" []))))
+  s =: ed-edit(s ed-layers-insert(doc i layer) str("Add layer " ed-layer-name(layer)) nil)
+  =>: ed-layer-pick(s i)
+
+defn ed-layer-delete(s i):
+  name =: ed-layer-name(get-in(ed-doc(s) ["layers" i]))
+  s =: ed-edit(s ed-layers-delete(ed-doc(s) i) str("Delete layer " name) nil)
+  =>: ed-tiles-set(s dissoc(ed-tiles-st(s) "draft" "form-error" "path" "layer"))
+
+# Move layer i to place `to` in the draw order (0 is the furthest back).
+defn ed-layer-move(s i to):
+  n =: count(get(ed-doc(s) "layers"))
+  to =: max(0 min(to (n - 1)))
+  name =: ed-layer-name(get-in(ed-doc(s) ["layers" i]))
+  =>: if((i == to) s ed-layer-pick(ed-edit(s ed-layers-move(ed-doc(s) i to) str("Move layer " name) nil) to))
+
+# ---- the settings form
+
+ED-LAYER-LABELS =:: {name: Name, sheet: Sheet, image: Image, tileset: Tileset, tile: Tile, size: Cell, at: At, z: Z, parallax: Parallax, shape: Shape, repeat: Repeat, hidden: Hidden}
+
+ED-LAYER-TIPS =::
+  name: "What the game and the commands call it (Enter sets it)"
+  sheet: "The image in assets/ its tiles come from"
+  image: "The image in assets/ it draws"
+  tileset: "A file in tilesets/: its terrains draw their own edges, and its sheet and tile size are taken over"
+  tile: "A tile's width and height in the sheet, in px"
+  size: "A cell's width and height in the scene, in px"
+  at: "Where its left and top edges are"
+  z: "Sorted among the entities' looks by z (theirs is 0 unless set). Empty: under all of them"
+  parallax: "How far it moves with the camera: 1 or empty as the world does, 0.5 half as far, or two numbers for x and y"
+  shape: "How its cells are laid out"
+  repeat: "Repeat the image along x, y or both"
+  hidden: "Drawn nowhere in the game; its cells still count"
+
+defn ed-layer-form(layer):
+  if ed-layer-image?(layer):
+    then:: [name, image, at, z, parallax, repeat, hidden]
+    else:: [name, sheet, tileset, tile, size, at, z, parallax, shape, hidden]
+
+ED-LAYER-TEXTS =:: [name, z, parallax]
+
+# A text row's value as shown, and back from what was typed: [ok value].
+defn ed-layer-text(layer k):
+  v =: if((k == "name") ed-layer-name(layer) get(layer k))
+  =>: if(sequential?(v) clojure::string/join(", " v) str(v))
+
+defn ed-layer-parse(k text):
+  parts =: remove(blank? clojure::string/split(str(text) /[,\s]+/))
+  nums =: mapv(parse-double parts)
+  nums =: if(every?(some? nums) mapv(ed-layer-whole nums) nums)
+  cond:
+    (k == "name"): vector(not(blank?(text)) clojure::string/trim(str(text)))
+    empty?(parts): vector(true nil)
+    not(every?(some? nums)): vector(false nil)
+    (count(nums) == 1): vector(true first(nums))
+    ((count(nums) == 2) && (k == "parallax")): vector(true nums)
+    else: vector(false nil)
+
+defn ed-layer-whole(x): if((x == floor(x)) long(x) x)
+
+# A menu row's choices (nil: the "none" entry), with a value they lack first.
+defn ed-layer-choices(s layer k):
+  sheets =: get(ed-tiles-st(s) "sheets" [])
+  base =:
+    cond:
+      (k == "tileset"): vec(cons(nil ed-ts-names(s)))
+      (k == "shape"): ED-LAYER-SHAPES
+      (k == "repeat"): vec(cons(nil ED-LAYER-REPEATS))
+      nil?(get(layer k)): vec(cons(nil sheets))
+      else: sheets
+  cur =: ed-layer-choice(layer k)
+  =>: if((nil?(cur) || some(\(_ == cur) base)) base vec(cons(cur base)))
+
+defn ed-layer-choice(layer k):
+  v =: get(layer k)
+  cond:
+    (k == "shape"): ed-tile-shape(layer)
+    (k == "repeat"): if((v == true) "both" (v || nil))
+    else: v
+
+defn ed-layers-form-panel(ui s layer x y0 w):
+  rows =: ed-layer-form(layer)
+  ui =: reduce(fn([u i] ed-layer-row(u s layer nth(rows i) x (y0 + (i * ROWH)) w)) ui range(count(rows)))
+  y =: y0 + (count(rows) * ROWH)
+  err =: get(ed-tiles-st(s) "form-error")
+  ui =: if(err ui-label(ui err x (y + 6) {"color" "#ff8a8a" "size" 13}) ui)
+  bw =: (w - 16) / 3
+  y =: y + ROWH
+  i =: first(ed-layer-picked(s))
+  n =: count(get(ed-doc(s) "layers" []))
+  ui =: ui-button(ui "layer-back" vector(x y bw 28) "Back" hash-map("disabled" (i == 0)))
+  ui =: ui-tooltip(ui "layer-back-tip" vector(x y bw 28) "Draw it under the layer before it")
+  ui =: ui-button(ui "layer-forward" vector((x + bw + 8) y bw 28) "Forward" hash-map("disabled" (i == (n - 1))))
+  ui =: ui-tooltip(ui "layer-forward-tip" vector((x + bw + 8) y bw 28) "Draw it over the layer after it")
+  ui =: ui-button(ui "layer-delete" vector((x + ((bw + 8) * 2)) y bw 28) "Delete")
+  =>: ed-layers-new-image-button(ui x (y + ROWH) w)
+
+defn ed-layers-new-image-button(ui x y w):
+  ui =: ui-button(ui "layer-new-image" vector(x y w 28) "New image layer")
+  =>: ui-tooltip(ui "layer-new-image-tip" vector(x y w 28) "A picture behind the tiles, like a sky, hills that move slower than the world")
+
+defn ed-layer-row(ui s layer k x y w):
+  id =: str("layer-" k)
+  fx =: x + 76
+  fw =: w - 76
+  ui =: ui-label(ui get(ED-LAYER-LABELS k) x (y + 6) {"color" "dim"})
+  ui =: ui-tooltip(ui str(id "-hint") vector(x y 72 28) get(ED-LAYER-TIPS k))
+  draft =: get-in(ed-tiles-st(s) ["draft" k])
+  cond:
+    some(\(_ == k) ED-LAYER-TEXTS): ui-text-field(ui id vector(fx y fw 28) (draft || ed-layer-text(layer k)) {"max" 60})
+    (k == "hidden"): ui-toggle(ui id vector(fx y fw 28) "" boolean(get(layer "hidden")))
+    some(\(_ == k) ["tile" "size" "at"]): ed-layer-numbers(ui s layer k fx y fw)
+    else:
+      cs =: ed-layer-choices(s layer k)
+      cur =: ed-layer-choice(layer k)
+      idx =: first(keep-indexed(\(when((_2 == cur) _1)) cs)) || 0
+      =>: ui-dropdown(ui id vector(fx y fw 28) mapv(\(if(nil?(_) "(none)" str(_))) cs) idx)
+
+# The two numbers of a pair row, as they count (a layer without `size` draws
+# its tiles at their own size).
+defn ed-layer-numbers-of(s layer k):
+  look =: ed-terrain-look(s layer)
+  pair =: \(if(number?(_) vector(_ _) vec(_)))
+  cond:
+    (k == "at"): vector(get(layer "x" 0) get(layer "y" 0))
+    (k == "tile"): pair(get(look "tile" 16))
+    else: pair(get(look "size" get(look "tile" 16)))
+
+defn ed-layer-numbers(ui s layer k x y w):
+  v =: ed-layer-numbers-of(s layer k)
+  fw =: (w - 8) / 2
+  opts =: \(merge(hash-map("step" 1 "label" _) if((k == "at") {} {"min" 1})))
+  ui =: ui-number(ui str("layer-" k "-0") vector(x y fw 28) v.0 opts(if((k == "at") "X" "W")))
+  =>: ui-number(ui str("layer-" k "-1") vector((x + fw + 8) y fw 28) v.1 opts(if((k == "at") "Y" "H")))
+
+# ---- what the form's widgets did
+
+defn ed-layers-form-edits(s ui):
+  sheet =: first(get(ed-tiles-st(s) "sheets" []))
+  cond:
+    not(ui-clicked?(ui "layer-new-image")): ed-layer-widgets(s ui)
+    sheet: ed-layer-add(s ed-layer-new-image(ed-doc(s) hash-map("image" sheet)) 0)
+    else: ed-tiles-set(s assoc(ed-tiles-st(s) "form-error" "assets/ has no .png image yet"))
+
+defn ed-layer-widgets(s ui):
+  cur =: ed-layer-picked(s)
+  if nil?(cur):
+    then: s
+    else:
+      rows =: ed-layer-form(cur.1)
+      s =: reduce(partial(ed-layer-row-edit ui) s rows)
+      i =: first(ed-layer-picked(s))
+      cond:
+        ui-clicked?(ui "layer-back"): ed-layer-move(s i (i - 1))
+        ui-clicked?(ui "layer-forward"): ed-layer-move(s i (i + 1))
+        ui-clicked?(ui "layer-delete"): ed-layer-delete(s i)
+        else: s
+
+defn ed-layer-row-edit(ui s k):
+  id =: str("layer-" k)
+  i layer =: ed-layer-picked(s)
+  cond:
+    some(\(_ == k) ED-LAYER-TEXTS): ed-layer-text-edit(s ui id k)
+    some(\(_ == k) ["tile" "size" "at"]): ed-layer-numbers-edit(s ui id k)
+    not(ui-changed?(ui id)): s
+    (k == "hidden"): ed-layer-set(s i if(ui-value(ui id false) assoc(layer "hidden" true) dissoc(layer "hidden")) k)
+    else: ed-layer-set(s i ed-layer-choose(s layer k nth(ed-layer-choices(s layer k) ui-value(ui id 0) nil)) k)
+
+# layer with menu row k set to v.
+defn ed-layer-choose(s layer k v):
+  cond:
+    (k == "tileset"): ed-layer-with-tileset(s layer v)
+    ((k == "shape") && (v == "square")): dissoc(layer "shape")
+    ((k == "repeat") && (v == "both")): assoc(layer "repeat" true)
+    nil?(v): dissoc(layer k)
+    else: assoc(layer k v)
+
+# Typing is a draft; Enter sets it when it reads right.
+defn ed-layer-text-edit(s ui id k):
+  st =: ed-tiles-st(s)
+  i layer =: ed-layer-picked(s)
+  text =: ui-value(ui id "")
+  cond:
+    ui-submitted?(ui id):
+      r =: ed-layer-parse(k text)
+      nk =: if((k == "name") if(ed-layer-image?(layer) "name" "tilemap") k)
+      next =: if(nil?(r.1) dissoc(layer nk) assoc(layer nk r.1))
+      s =: ed-tiles-set(s dissoc(st "draft" "form-error"))
+      if r.0: ed-layer-set(s i next k) ed-tiles-set(s merge(st hash-map("draft" hash-map(k text) "form-error" if((k == "name") "a layer needs a name" str(k " is a number")))))
+    ui-changed?(ui id): ed-tiles-set(s assoc(st "draft" hash-map(k text)))
+    else: s
+
+defn ed-layer-numbers-edit(s ui id k):
+  ids =: vector(str(id "-0") str(id "-1"))
+  i layer =: ed-layer-picked(s)
+  if some(\(ui-changed?(ui _)) ids):
+    then:
+      old =: ed-layer-numbers-of(s layer k)
+      v =: vector(ui-value(ui ids.0 old.0) ui-value(ui ids.1 old.1))
+      next =:
+        cond:
+          (k == "at"): merge(layer hash-map("x" v.0 "y" v.1))
+          (k == "tile"): assoc(layer "tile" ed-layer-pair(v.0 v.1))
+          (v == ed-layer-numbers-of(s dissoc(layer "size") "size")): dissoc(layer "size")
+          else: assoc(layer "size" ed-layer-pair(v.0 v.1))
+      =>: ed-layer-set(s i next k)
+    else: s
+
+# Take layer as the one at i unless something is wrong with it, which the
+# form then says.
+defn ed-layer-set(s i layer k):
+  bad =: ed-layer-problem(s layer ed-layer-others(ed-doc(s) i))
+  st =: dissoc(ed-tiles-st(s) "form-error")
+  if bad:
+    then: ed-tiles-set(s assoc(st "form-error" bad))
+    else: ed-layer-put(ed-tiles-set(s st) i layer str(get(ED-LAYER-LABELS k) " of " ed-layer-name(layer)) str("layer:" i ":" k))
+
+# ---- the layer-* commands
+
+# The layer a command's "layer" names, by name or by place among all the
+# layers (the only one when left out): [index-in-layers layer] or nil.
+defn ed-cmd-any-layer(s c):
+  ls =: ed-layers(ed-doc(s))
+  want =: get(c "layer")
+  cond:
+    nil?(want): when((count(ls) == 1) first(ls))
+    number?(want): first(filter(\(first(_) == want) ls))
+    else: first(filter(\(ed-layer-name(second(_)) == want) ls))
+
+defn ed-cmd-no-layer(s):
+  names =: map(\(ed-layer-name(second(_))) ed-layers(ed-doc(s)))
+  =>: if(seq(names) str("which layer? one of " clojure::string/join(", " names) " (or its place)") "the scene has no layers")
+
+# A layer as a reply shows it: all but its cells, and how many there are.
+defn ed-layer-summary(layer):
+  if ed-layer-image?(layer):
+    then: layer
+    else:
+      grid =: ed-tile-rows(layer)
+      =>: merge(dissoc(layer "rows") hash-map("cols" ed-tile-cols(grid) "rows" count(grid)))
+
+defn ed-cmd-layers-reply(s c m):
+  layers =: mapv(\(merge(ed-layer-summary(second(_)) hash-map("layer" ed-layer-name(second(_))))) ed-layers(ed-doc(s)))
+  =>: ed-cmd-ok(s c merge(hash-map("layers" layers) m))
+
+defn ed-cmd-layer-get(s c): ed-cmd-layers-reply(s c {})
+
+# {"layer" {tilemap or image, ...} "at" place}: add a layer over the others
+# (or at a place, 0 the furthest back).
+defn ed-cmd-layer-add(s c):
+  spec =: get(c "layer")
+  doc =: ed-doc(s)
+  at =: get(c "at")
+  layer =:
+    cond:
+      not(map?(spec)): nil
+      ed-layer-image?(spec): ed-layer-new-image(doc spec)
+      else: ed-layer-new(s doc nil spec)
+  bad =: when(layer ed-layer-problem(s layer ed-layer-others(doc nil)))
+  cond:
+    nil?(layer): ed-cmd-fail(s c "layer-add needs layer, a map with tilemap (its name) and a sheet or tileset, or with image")
+    (at && not(integer?(at))): ed-cmd-fail(s c "at is a place in the layers, 0 the furthest back")
+    (map?(spec) && not(ed-layer-image?(spec)) && not(get(spec "sheet")) && not(get(spec "tileset")) && not(get(spec "hidden"))): ed-cmd-fail(s c "a tilemap layer needs a sheet (an image in assets/) or a tileset")
+    bad: ed-cmd-fail(s c bad)
+    else: ed-cmd-layers-reply(ed-layer-add(s layer at) c hash-map("layer" ed-layer-name(layer)))
+
+# {"layer" name "path" "value"} or {"layer" name "set" {key value ...}}: set
+# keys of a layer as one undo step; null removes one. A tileset brings its
+# sheet and tile size unless the command gives them.
+defn ed-cmd-layer-set(s c):
+  hit =: ed-cmd-any-layer(s c)
+  pairs =:
+    cond:
+      map?(get(c "set")): vec(get(c "set"))
+      contains?(c "path"): vector(vector(get(c "path") get(c "value")))
+      else: vector()
+  paths =: mapv(\(ed-cmd-path(first(_))) pairs)
+  tset =: last(filter(some? map(fn([p kv] when((p == ["tileset"]) second(kv))) paths pairs)))
+  put =: fn([l pv] if(nil?(second(pv)) ed-layer-drop(l first(pv)) assoc-in(l first(pv) second(pv))))
+  cond:
+    nil?(hit): ed-cmd-fail(s c ed-cmd-no-layer(s))
+    (empty?(pairs) || some(empty? paths)): ed-cmd-fail(s c "layer-set needs path and value, or a set map of path to value")
+    else:
+      start =: if(tset ed-layer-with-tileset(s hit.1 str(tset)) hit.1)
+      layer =: reduce(put start map(vector paths map(second pairs)))
+      bad =: ed-layer-problem(s layer ed-layer-others(ed-doc(s) hit.0))
+      if bad:
+        then: ed-cmd-fail(s c bad)
+        else: ed-cmd-layers-reply(ed-layer-pick(ed-layer-put(s hit.0 layer str("Set " ed-layer-name(layer)) nil) hit.0) c hash-map("layer" ed-layer-name(layer)))
+
+defn ed-layer-drop(layer path):
+  if (count(path) == 1): dissoc(layer first(path)) update-in(layer butlast(path) dissoc last(path))
+
+defn ed-cmd-layer-delete(s c):
+  hit =: ed-cmd-any-layer(s c)
+  =>: if(hit ed-cmd-layers-reply(ed-layer-delete(s hit.0) c {}) ed-cmd-fail(s c ed-cmd-no-layer(s)))
+
+# {"layer" name "to" place}: 0 is the furthest back.
+defn ed-cmd-layer-move(s c):
+  hit =: ed-cmd-any-layer(s c)
+  cond:
+    nil?(hit): ed-cmd-fail(s c ed-cmd-no-layer(s))
+    not(integer?(get(c "to"))): ed-cmd-fail(s c "layer-move needs to, a place in the layers (0 the furthest back)")
+    else: ed-cmd-layers-reply(ed-layer-move(s hit.0 get(c "to")) c hash-map("layer" ed-layer-name(hit.1)))
