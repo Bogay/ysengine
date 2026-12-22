@@ -8,10 +8,15 @@
 // engine.js's own code: the events that make the input, drawing with the
 // renderer, sounds, and the storage the slots are kept in.
 //
-// Not on the core yet, so not in this mode: http, fs, picks, hosted games,
-// online play, hot reload that keeps the state, and the dev tools that ask the
-// YS runtime (debugger, profiler).
+// An `http` request is the core's too (its checks, how many are out, which
+// input answers it); the page only sends what the core hands it, with
+// http.js's `send`.
+//
+// Not on the core yet, so not in this mode: fs, picks, secrets kept past the
+// page, packs over http, hosted games, online play, hot reload that keeps the
+// state, and the dev tools that ask the YS runtime (debugger, profiler).
 import { Game, fontList } from './engine.js';
+import { send } from './http.js';
 import { loadEngine } from './wasm.js';
 
 const SAVE_PREFIX = 'gay-engine:';
@@ -34,6 +39,10 @@ export class CoreGame extends Game {
    *  them: serve.py and `gay bundle --web` write it). */
   async init() {
     await super.init();
+    // The core keeps the requests: the page's own queue (http.js Http) only
+    // lends its picture keeper, and the run loop asks the core what waits.
+    this.http.waiting = () => !!this.core && !this.error && this.core.httpWaiting();
+    this.http.answer = () => {};
     /** @type {Map<string, Uint8Array>} */
     this.coreFiles = new Map();
     const r = await fetch(new URL('files.json', this.gameUrl), { cache: 'no-cache' });
@@ -67,6 +76,7 @@ export class CoreGame extends Game {
       this.render();
       return false;
     }
+    this.core.setLive(!this.headless);
     this.stats.loadMs = performance.now() - t0;
     this.error = this.core.error() ?? null;
     this.loadFailed = !!this.error;
@@ -106,6 +116,7 @@ export class CoreGame extends Game {
     this.tick = 0;
     this.viewBytes = this.core.viewPacked();
     this.keepSaved();
+    this.sendHttp();
     this.audio.stopVoices();
     for (const fx of JSON.parse(this.core.initWake())) this.schedule(fx);
   }
@@ -129,6 +140,27 @@ export class CoreGame extends Game {
         this.log(`save: ${e.message}`);
       }
     }
+  }
+
+  /** Send the requests the core has ready, each with fetch (http.js `send`:
+   *  the body's limits and the answer are the engine's), and hand the answer
+   *  back. The core puts it in a later update's input.http, and drops it when
+   *  the game started again meanwhile. */
+  sendHttp() {
+    const core = this.core;
+    const reqs = JSON.parse(core.takeHttp());
+    if (!reqs.length) return;
+    loadEngine().then((m) => {
+      for (const [n, r] of reqs) {
+        const failed = (e) => m.httpFailed(`${e?.message ?? e}`);
+        const sent = r.secrets?.length ? Promise.reject(new Error('secrets are not kept in this mode yet (?core=1)'))
+          : send(m, r, this.http.fetchFn ?? globalThis.fetch.bind(globalThis), this.http.image, null, null, null, () => this.core === core);
+        sent.then((a) => JSON.stringify(a), failed).then((a) => {
+          // A page that loaded the game again has freed this core.
+          if (this.core === core) core.httpDone(n, a);
+        });
+      }
+    });
   }
 
   async getState() {
@@ -156,6 +188,7 @@ export class CoreGame extends Game {
     this.viewBytes = this.core.viewPacked();
     this.tick = this.core.tick();
     this.keepSaved();
+    this.sendHttp();
     for (const f of fx) if (!NOT_THE_PAGES.some((k) => k in f)) this.effect(f);
     this.timedTick(t0);
   }

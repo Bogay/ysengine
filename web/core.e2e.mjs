@@ -8,7 +8,9 @@
 //     over the same updates, both end in the same state;
 //   - both draw the same frame (WebGL2; at most 0.5% of the pixels may
 //     differ by more than 8 levels in a channel);
-//   - a save slot the game writes on the core lands in the page's storage.
+//   - a save slot the game writes on the core lands in the page's storage;
+//   - an http request gets the answer it gets on play.html: a GET of JSON, a
+//     missing page, and a host the game's config doesn't list.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -149,6 +151,46 @@ defn view(state):
   check('a save on the core lands in the page\'s storage', !saved.error && saved.first === 0 && saved.slot === '{"n":3}', JSON.stringify(saved));
   check('the next load\'s init sees the slot', saved.again === 3, JSON.stringify(saved));
   await p.close();
+
+  // http on the core: the page only sends. A game asks this server for a JSON
+  // file and a missing one, and a host its config doesn't list for anything.
+  const ASKER = `!ys-0
+defn config():
+  =>: hash-map("title" "asker" "width" 64 "height" 64 "tick-rate" 60 "http" vector("localhost:${port}"))
+defn init(env):
+  =>: fx(hash-map("got" hash-map()) http-get("list" "http://localhost:${port}/examples/games/pong/files.json") http-get("none" "http://localhost:${port}/examples/games/pong/no-such-file.json") http-get("far" "http://example.invalid/x"))
+defn update(state in):
+  =>: assoc(state "got" merge(state.got get(in "http" hash-map())))
+defn view(state):
+  =>: vector()
+`;
+  const ask = async (page) => {
+    const { p } = await open(page);
+    const got = await p.evaluate(async (text) => {
+      const g = window.game;
+      g.running = false;
+      await new Promise((r) => setTimeout(r, 100));
+      await g.load(text, { keepState: false });
+      for (let i = 0; i < 200 && !g.error; i++) {
+        await g.exclusive(() => g.update(1 / 60));
+        const s = await g.getState();
+        if (Object.keys(s?.got ?? {}).length === 3) return { got: s.got, waiting: g.http.waiting() };
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      return { error: g.error ?? 'no answers', got: (await g.getState())?.got };
+    }, ASKER);
+    await p.close();
+    return got;
+  };
+  const onCore = await ask('play.html?core=1&renderer=webgl&offscreen#pong');
+  const onPage = await ask('play.html?renderer=webgl&offscreen#pong');
+  const g = onCore.got ?? {};
+  check('http on the core: a GET brings the JSON body', !onCore.error && g.list?.ok === true && g.list.status === 200 && Array.isArray(g.list.body), JSON.stringify(onCore).slice(0, 300));
+  check('http on the core: a missing page answers with its status', g.none?.ok === false && g.none.status === 404, JSON.stringify(g.none));
+  check('http on the core: a host the config does not list is refused', g.far?.ok === false && /example\.invalid/.test(g.far.error ?? ''), JSON.stringify(g.far));
+  check('http on the core: nothing waits once the answers are in', onCore.waiting === false, JSON.stringify(onCore.waiting));
+  const eq = JSON.stringify(sorted(onCore.got)) === JSON.stringify(sorted(onPage.got));
+  check('http: the same answers as on play.html', eq, eq ? '' : `core ${JSON.stringify(sorted(onCore.got)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(onPage.got)).slice(0, 400)}`);
 } finally {
   await browser.close();
   server.kill();

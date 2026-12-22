@@ -98,8 +98,15 @@ still `engine.js`'s code. `web/parity.test.mjs` plays the recordings on `WebGame
 `web/core.e2e.mjs` compares the two pages in a browser: the same state and the same frame after
 the same events.
 
-Not in that mode yet: `http`, `fs`, picks, hosted games, online play, a hot reload that keeps
-the state, and the debugger and profiler. A game that uses one of them needs the default page.
+An `http` request stays the core's from the effect to the answer: it checks the request, counts
+how many are out and puts the answer in a later input, as on the desktop. The page is only its
+transport. After each update it takes the checked requests (`takeHttp`), sends each with
+`web/http.js`'s `send` and hands the answer back (`httpDone`). `setLive(true)` turns sending on;
+a game opens with it off, as a replay wants.
+
+Not in that mode yet: `fs`, picks, secrets kept past the page, packs over `http` (`"as" "pack"`),
+the page's `?server.NAME=URL`, hosted games, online play, a hot reload that keeps the state, and
+the debugger and profiler. A game that uses one of them needs the default page.
 
 Physics runs inside the core (it holds `gay-physics`), so the module links Rapier: 9.0 MB
 gzipped with `WebGame`, 6.6 MB before. The separate `web/physics` module (1.15 MB gzipped) and
