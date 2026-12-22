@@ -6,7 +6,8 @@
 # then exports the site to website/dist/site
 # (static files only; exporting fails on a broken link) with the docs search's wasm
 # module at /search/ (scripts/build-web.sh search), which draws /examples/ and
-# /apps/ (and /shaders/) from the galleries' gallery.json, and puts the REPL at /repl/ (in place of
+# /apps/ (and /shaders/) from the galleries' gallery.json, packs the site's shelf of game packages
+# at /shelf/ for the launcher at /play/ (the examples' gatehouse/make-shelf.sh), and puts the REPL at /repl/ (in place of
 # the note the export copies there from public/repl/). It deploys the multiplayer relay (examples/server/relay, built
 # by gay-server as its own Worker, gay-relay) and writes its wss:// address into the site's /servers.json, where the
 # galleries find it for games with `online: relay`, deploys the example server apps
@@ -337,6 +338,19 @@ jobs:
             echo "${k^}: $(tail -2 gallery-$k.log | head -1)" | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
+      # The site's shelf (/shelf/shelf.json and four game packages beside it, unsigned),
+      # which the launcher at /play/ (the examples' Gatehouse) starts from: every game
+      # on it asks before it runs. Examples revs from before the script have none.
+      - name: Build the shelf
+        if: inputs.galleries
+        env:
+          GE: ${{ env.ENGINE }}/target/release/gay
+        run: |
+          rm -rf out/shelf
+          if [ -x "$EX/gatehouse/make-shelf.sh" ]; then
+            (cd "$EX" && gatehouse/make-shelf.sh "$GITHUB_WORKSPACE/out/shelf") | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
       # The site draws /examples/, /apps/ and /shaders/ (a card per game and a page per game)
       # from each gallery's gallery.json and friction logs, which go in its content/;
       # the games' exports and screenshots go in public/, so export's link check
@@ -356,6 +370,8 @@ jobs:
               -exec cp --parents {} "$OLDPWD/website/public/$k/" \;)
             (cd "$g" && find . -type f -size +16000000c -exec cp --parents {} "$OLDPWD/out/big/$k/" \;)
           done
+          rm -rf website/public/shelf
+          if [ -f out/shelf/shelf.json ]; then cp -r out/shelf website/public/shelf; fi
           target/release/gay-server export website
           mkdir -p website/dist/site/search
           cp web/search/pkg/gay_search_web.js web/search/pkg/gay_search_web_bg.wasm website/dist/site/search/
@@ -465,6 +481,23 @@ jobs:
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done
           scripts/website-servers.sh --var "leaderboard:BOARDS=$BOARDS" "${oauth[@]}" website/dist/site/servers.json $apps
+          echo "/servers.json: $(tr -d '\n' < website/dist/site/servers.json)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # /servers.json names the shelf last, as the relay's step writes the file anew.
+      - name: Name the shelf in /servers.json
+        if: inputs.galleries
+        run: |
+          [ -f website/dist/site/shelf/shelf.json ] || exit 0
+          python3 - website/dist/site/servers.json <<'EOF'
+          import json, sys
+          p = sys.argv[1]
+          try:
+              servers = json.load(open(p))
+          except (OSError, ValueError):
+              servers = {}
+          servers["shelf"] = "/shelf"
+          json.dump(servers, open(p, "w"))
+          EOF
           echo "/servers.json: $(tr -d '\n' < website/dist/site/servers.json)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: wrangler deploy --dry-run

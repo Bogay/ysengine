@@ -25,6 +25,7 @@ routes =::
 - [GET, /examples/:name, game-page]
 - [GET, /apps/,          apps-page]
 - [GET, /apps/:name,     app-page]
+- [GET, /play/,          launcher-page]
 - [GET, /shaders/,       shaders-page]
 - [GET, /shaders/:name,  shader-page]
 - [GET, /servers/,       servers-page]
@@ -321,6 +322,14 @@ defn game-page(req): play-view(req 'examples')
 defn app-page(req): play-view(req 'apps')
 defn shader-page(req): play-view(req 'shaders')
 
+# /play/: the launcher (the examples' Gatehouse, an app), which reads the site's
+# shelf (/shelf/, by /servers.json) and opens its games over the page. A build
+# without the galleries shows the apps' note instead.
+defn launcher-page(req):
+  games =: gallery('apps').games
+  i =: first(keep-indexed(\(when((get(_2 'name') == 'gatehouse') _1)) games))
+  if i: play-html('apps' games i) gallery-view(req 'apps')
+
 # --- The servers -------------------------------------------------------------
 
 # The gay-server examples the Website workflow runs as Workers. It lists
@@ -502,7 +511,7 @@ defn not-found(req):
 defn export-paths():
   concat:
     vector('/' '/docs/' '/docs/search.json' '/404.html' '/examples/' '/apps/' '/shaders/' '/servers/'
-           '/blog/' '/blog/feed.xml')
+           '/play/' '/blog/' '/blog/feed.xml')
     map(\(_.url) vals(pages))
     map(\(_.url) posts)
     gallery-pages('examples')
