@@ -135,6 +135,7 @@ impl Gpu {
         self.rigs.clear();
         self.mesh_textures.clear();
         self.posed.clear();
+        self.outlined = Default::default();
         self.stale_meshes.clear();
         self.made_meshes.clear();
         self.stale_sprites.clear();

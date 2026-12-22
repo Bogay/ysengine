@@ -397,9 +397,39 @@ pub struct Rig {
     indices: Vec<u32>,
     /// `indices` by material, as `MeshData::parts`.
     parts: Vec<crate::mesh::MeshPart>,
+    /// `welds`, once asked for.
+    welds: std::sync::OnceLock<Vec<Vec<u32>>>,
 }
 
 impl Rig {
+    /// The vertices that stand at one position in every pose, by position
+    /// (those alone left out): they share a position at rest and move alike,
+    /// with the same joints, weights and morph offsets. Worked out once, so a
+    /// pose's outline normals (`gpu_verts_welded`) needn't look for them.
+    pub fn welds(&self) -> &[Vec<u32>] {
+        self.welds.get_or_init(|| {
+            let bits = |v: [f32; 3]| crate::mesh::smooth::position_key(v);
+            let mut morphed: Vec<Vec<[u32; 3]>> = vec![Vec::new(); self.verts.len()];
+            for (k, m) in self.morphs.iter().enumerate() {
+                let nt = m.names.len();
+                for (i, &v) in m.verts.iter().enumerate() {
+                    let to = &mut morphed[v as usize];
+                    to.push([k as u32; 3]);
+                    to.extend(m.pos[i * nt..(i + 1) * nt].iter().map(|&d| bits(d)));
+                }
+            }
+            let mut at: std::collections::HashMap<_, Vec<u32>> = std::collections::HashMap::new();
+            for (i, ((v, b), m)) in self.verts.iter().zip(&self.binds).zip(&morphed).enumerate() {
+                let bind = match *b {
+                    Bind::Node(n) => (n, [0; 4], [u32::MAX; 4]),
+                    Bind::Skin { skin, joints, weights } => (skin, joints, weights.map(f32::to_bits)),
+                };
+                at.entry((bits(v.pos), bind, m)).or_default().push(i as u32);
+            }
+            at.into_values().filter(|g| g.len() > 1).collect()
+        })
+    }
+
     /// The index of the clip named `name`.
     pub fn clip(&self, name: &str) -> Option<usize> {
         self.clips.iter().position(|c| c.name == name)
@@ -748,7 +778,7 @@ pub(super) fn build(g: &Gltf, roots: &[usize]) -> Result<Option<Rig>, String> {
         clips.push(Clip { name, duration, channels, weights });
     }
     let names = nodes.iter().enumerate().map(|(i, n)| n.get("name").and_then(Value::as_str).map_or_else(|| format!("node-{i}"), str::to_string)).collect();
-    let mut rig = Rig { names, parents, rest, order, skins, clips, morphs: Vec::new(), verts: Vec::new(), binds: Vec::new(), indices: Vec::new(), parts: Vec::new() };
+    let mut rig = Rig { names, parents, rest, order, skins, clips, morphs: Vec::new(), verts: Vec::new(), binds: Vec::new(), indices: Vec::new(), parts: Vec::new(), welds: Default::default() };
     let mut seen = vec![false; nodes.len()];
     let mut stack: Vec<usize> = roots.iter().rev().copied().collect();
     while let Some(n) = stack.pop() {
@@ -1314,5 +1344,29 @@ mod tests {
         assert_eq!(ch.sample(0.0), [1.0, 1.0, 1.0, 0.0]);
         assert_eq!(ch.sample(1.0), [3.0, 3.0, 3.0, 0.0]);
         assert!((ch.sample(0.5)[0] - 2.0).abs() < 1e-5);
+    }
+
+    /// A pose's outline normals from the welds worked out at rest are the
+    /// ones looked for vertex by vertex, and a morph pulls a corner apart.
+    #[test]
+    fn welds_match_looking_for_meeting_vertices() {
+        let cube = crate::mesh::builtin("cube").unwrap();
+        let n = cube.verts.len();
+        let mut rig = Rig {
+            names: vec!["n".into()], parents: vec![None], rest: vec![Rest::Matrix(IDENTITY)], order: vec![0], skins: Vec::new(), clips: Vec::new(),
+            morphs: Vec::new(), verts: cube.verts.clone(), binds: vec![Bind::Node(0); n], indices: cube.indices.clone(), parts: Vec::new(), welds: Default::default(),
+        };
+        assert_eq!(rig.welds().iter().map(Vec::len).collect::<Vec<_>>(), [3; 8]);
+        let turned = NodePose { node: 0, rot: Some(crate::mesh::quat_matrix([0.0, 0.6, 0.0, 0.8])), turn: None, pos: None, scale: None };
+        let m = rig.pose_morphed(&[], &[], &[turned]);
+        assert_eq!(crate::mesh::gpu_verts_welded(&m.verts, rig.welds()), crate::mesh::gpu_verts(&m.verts));
+        // One vertex of a corner moves by a morph: the other two still meet.
+        rig.morphs.push(Morph { node: 0, names: vec!["pull".into()], defaults: vec![0.0], verts: vec![0], pos: vec![[0.5, 0.0, 0.0]], normal: None });
+        rig.welds = Default::default();
+        let mut sizes: Vec<_> = rig.welds().iter().map(Vec::len).collect();
+        sizes.sort();
+        assert_eq!(sizes, [2, 3, 3, 3, 3, 3, 3, 3]);
+        let m = rig.pose_morphed(&[], &[vec![1.0]], &[]);
+        assert_eq!(crate::mesh::gpu_verts_welded(&m.verts, rig.welds()), crate::mesh::gpu_verts(&m.verts));
     }
 }
