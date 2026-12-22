@@ -136,11 +136,11 @@ mod tests {
     fn an_update_that_asks_for_more_waits_for_a_yes() {
         let root = std::env::temp_dir().join(format!("gay-update-asks-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let (g, d, glow) = (root.join("game"), root.join("src/trail"), root.join("src/glow"));
-        for f in [&g, &d, &glow] {
+        let (g, d, wisp) = (root.join("game"), root.join("src/trail"), root.join("src/wisp"));
+        for f in [&g, &d, &wisp] {
             std::fs::create_dir_all(f).unwrap();
         }
-        let glow_at = |v: &str| std::fs::write(glow.join("plugin.yaml"), format!("name: glow\nversion: \"{v}\"\n")).unwrap();
+        let wisp_at = |v: &str| std::fs::write(wisp.join("plugin.yaml"), format!("name: wisp\nversion: \"{v}\"\n")).unwrap();
         std::fs::write(g.join("main.ys"), "!ys-0\n").unwrap();
         let version = |v: &str, more: &str| {
             std::fs::write(d.join("plugin.yaml"), format!("name: trail\nversion: \"{v}\"\n{more}")).unwrap();
@@ -153,14 +153,14 @@ mod tests {
         version("1.1", "requires: [http]\n");
         pkg(json!({"fs": "pkg", "op": "update", "name": "trail"})).unwrap();
         assert_eq!(installed(), Some(json!("1.1")), "nothing more: no question");
-        glow_at("1.0");
-        pkg(json!({"fs": "pkg", "op": "add", "source": glow.to_str().unwrap()})).unwrap();
+        wisp_at("1.0");
+        pkg(json!({"fs": "pkg", "op": "add", "source": wisp.to_str().unwrap()})).unwrap();
         version("1.2", "requires: [http, net]\n");
-        glow_at("1.1");
+        wisp_at("1.1");
         let e = pkg(json!({"fs": "pkg", "op": "update"})).unwrap_err();
         assert!(e.contains("asks for more") && e.contains("net"), "{e}");
         assert_eq!(installed(), Some(json!("1.1")), "left as it was");
-        assert_eq!(super::installed(&g, "glow").and_then(|m| m.get("version").cloned()), Some(json!("1.1")), "the others still update");
+        assert_eq!(super::installed(&g, "wisp").and_then(|m| m.get("version").cloned()), Some(json!("1.1")), "wisp, after trail, still updates");
         let e = crate::pkg::tests::run(["update", g.to_str().unwrap()].map(String::from).into_iter()).unwrap_err().to_string();
         assert!(e.contains("--accept"), "no terminal under cargo test: {e}");
         pkg(json!({"fs": "pkg", "op": "update", "name": "trail", "accept": true})).unwrap();
