@@ -170,6 +170,12 @@
   effect (`mesh-heightfield`), drawn by name with a grass texture under an orbiting camera and an
   evening `sky:` the far hills fade into, with `billboard` trees standing on it; space raises a hill
   and makes the same name again, which replaces the mesh.
+- **`examples/games/meadow`**: grass and a pond moved by shaders. The pond's ripples are a
+  [`feedback` canvas](drawing.md#canvases-that-build-on-their-last-picture) that lifts the water
+  mesh ([vertices moved by an image](drawing.md#moving-vertices-by-an-image)), a wind picture leans
+  the grass, and each blade of the one `meshes` command has
+  [values of its own](drawing.md#a-value-for-each-item-of-a-batch) for how stiff and dry it is.
+  Click the pond to drop ripples; W toggles the wind, R the rain.
 - **`examples/games/lamps`**: 3D point lights and fog. A dark hall lit by four flickering lamps on posts
   and a drone that carries its own lamp in a 3D group; fog fades the far walls. F toggles the fog,
   L the lamps.

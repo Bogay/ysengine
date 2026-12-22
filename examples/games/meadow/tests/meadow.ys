@@ -1,0 +1,27 @@
+# Meadow tests: run with `gay test examples/games/meadow`.
+
+s0 =: test-init(1)
+fx0 =: engine-split(init(assoc(engine-env "seed" 1))).1
+calm =: test-step(s0 {"pressed" ["w" "r"]})
+rained =: first(filter(\(get(_ "drop")) iterate(\(test-step(_ {})) s0)))
+middle =: cam3-project(CAMERA vector(0 LEVEL 0) W H)
+over =: hash-map("x" first(middle) "y" second(middle) "down" true)
+poked =: test-step(calm hash-map("mouse" over))
+missed =: test-step(calm {"mouse" {"x" 5 "y" 5 "down" true}})
+grass =: first(filter(\(get(_ "meshes")) view(s0)))
+params =: get(grass "params")
+defn draws(s key name): first(filter(\(get(_ key) == name) view(s)))
+defn shape-param(s canvas key): get-in(first(get(draws(s "canvas" canvas) "draw")) ["params" key])
+
+=>: check(
+  expect("init makes the land, the water and a blade" mapv(\(get(_ "mesh-make")) fx0) ["land" "pool" "blade"])
+  expect("the ripples build on their last picture" get(draws(s0 "canvas" "ripples") "feedback") true)
+  expect("every blade has a place" count(get(grass "meshes")) (3 * BLADES))
+  expect("and its own values" mapv(\(count(get(params _))) ["soft" "rest" "dry"]) vector(BLADES BLADES BLADES))
+  expect("no blade grows in the pond" every?(dry-land? SPOTS) true)
+  expect("W and R stop the wind and the rain" mapv(\(get(calm _)) ["wind" "rain"]) [false false])
+  expect("a calm wind still stirs the grass a little" (0 < shape-param(calm "wind" "blow") < shape-param(s0 "wind" "blow")) true)
+  expect("the gusts drift, as their time is a param" (shape-param(calm "wind" "now") > shape-param(s0 "wind" "now")) true)
+  expect("rain falls by itself" (shape-param(rained "ripples" "push") > 0) true)
+  expect("a click in the middle of the pond drops there" mapv(\(clojure::math/round(_)) get(poked "drop")) [80 80])
+  expect("a click on the sky does not" get(missed "drop") nil))
