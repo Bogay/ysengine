@@ -1158,6 +1158,7 @@ fn lod_band_keeps_its_attachments_and_id() {
     let bands: Vec<(u32, f32)> = b.scene.draws.iter().map(|d| (d.mesh, d.lod.unwrap().far)).collect();
     assert_eq!(bands, [(7, 900.0), (0, 900.0), (0, f32::INFINITY)]);
     assert_eq!(b.id_meshes.len(), 1);
+}
 
 /// A viewport's own camera3d keeps the hosted game's sky (an editor's 3D
 /// view shows it), unless it brings a sky of its own.
