@@ -372,25 +372,46 @@ defn ray3-plane(ray point n):
 # The `mesh-make` effect for a grid of heights: heights is a flat list of
 # w * d numbers (row after row along +Z), cell the distance between
 # neighbours. Vertex (i, j) sits at [i*cell, height, j*cell]; each square is
-# two triangles facing up, shaded flat. The uvs run 0..1 across the field, so
-# a draw with a "texture" stretches the image over it; with uv-scale (a
-# number or [u v]) they run 0..uv-scale, so a draw with "repeat" true shows
-# the image that many times. Return it with the state from init or update,
-# then draw {"mesh" name}:
+# two triangles facing up. Each vertex gets the normal of the slope through
+# its neighbours, so the ground shades smoothly; opts {"flat" true} leaves
+# the normals out, for flat-shaded facets. The uvs run 0..1 across the
+# field, so a draw with a "texture" stretches the image over it; with
+# uv-scale (a number or [u v]) they run 0..uv-scale, so a draw with
+# "repeat" true shows the image that many times. Return it with the state
+# from init or update, then draw {"mesh" name}:
 #   fx(s mesh-heightfield("hills" hs 16 0.5))
 #   fx(s mesh-heightfield("hills" hs 16 0.5 8))   # draw with "repeat" true
+#   fx(s mesh-heightfield("hills" hs 16 0.5 1 {"flat" true}))
 # Any other mesh is the same effect with your own "positions", "indices" and
 # optionally "normals", "uvs" and "colors" (see docs/3d.md).
 defn mesh-heightfield:
-  (name heights w cell): mesh-heightfield(name heights w cell 1)
-  (name heights w cell uv-scale):
+  (name heights w cell): mesh-heightfield(name heights w cell 1 {})
+  (name heights w cell uv-scale): mesh-heightfield(name heights w cell uv-scale {})
+  (name heights w cell uv-scale opts):
     d =: quot(count(heights) w)
     su =: if(number?(uv-scale) uv-scale first(uv-scale))
     sv =: if(number?(uv-scale) uv-scale second(uv-scale))
     pos =: for([k range(count(heights))] vector((rem(k w) * cell) get(heights k) (quot(k w) * cell)))
     idx =: for([j range(d - 1) i range(w - 1) :let [a ((j * w) + i)]] vector(a (a + w) (a + 1) (a + 1) (a + w) (a + w + 1)))
     uvs =: for([k range(count(heights))] vector(((rem(k w) * su) / (w - 1)) ((quot(k w) * sv) / (d - 1))))
-    =>: hash-map("mesh-make" name "positions" vec(apply(concat pos)) "uvs" vec(apply(concat uvs)) "indices" vec(apply(concat idx)))
+    fx =: hash-map("mesh-make" name "positions" vec(apply(concat pos)) "uvs" vec(apply(concat uvs)) "indices" vec(apply(concat idx)))
+    =>: if(get(opts "flat") fx assoc(fx "normals" mesh-impl-heightfield-normals(heights w d cell)))
+
+# A normal per height of a w * d field, from the slope between the
+# neighbours on each side (one side at an edge).
+defn mesh-impl-heightfield-normals(heights w d cell):
+  h =: fn([i j] get(heights ((j * w) + i)))
+  ns =:
+    for [j range(d) i range(w)]:
+      i0 =: max((i - 1) 0)
+      i1 =: min((i + 1) (w - 1))
+      j0 =: max((j - 1) 0)
+      j1 =: min((j + 1) (d - 1))
+      nx =: (h(i0 j) - h(i1 j)) / (max((i1 - i0) 1) * cell)
+      nz =: (h(i j0) - h(i j1)) / (max((j1 - j0) 1) * cell)
+      l =: clojure::math/sqrt((nx * nx) + 1 + (nz * nz))
+      =>: vector((nx / l) (1 / l) (nz / l))
+  =>: vec(apply(concat ns))
 
 # The ground's height at world x, z on the mesh mesh-heightfield makes from
 # the same heights, w and cell: on the triangle of the square under the
