@@ -197,14 +197,14 @@ impl Statics {
         h.extend(self.headers.iter().cloned());
         if not_modified {
             h.remove(0);
-            return Some(Reply { status: 304, headers: h, body: Vec::new(), data: json!({"status": 304}) });
+            return Some(Reply { status: 304, headers: h, body: Vec::new(), data: json!({"status": 304}), own_error: false });
         }
         // For tests: the file's text (when it is UTF-8) and size.
         let mut data = json!({"status": 200, "bytes": found.body.len()});
         if let Ok(t) = std::str::from_utf8(&found.body) {
             data["text"] = json!(t);
         }
-        Some(Reply { status: 200, headers: h, body: found.body.clone(), data })
+        Some(Reply { status: 200, headers: h, body: found.body.clone(), data, own_error: false })
     }
 }
 
@@ -214,6 +214,7 @@ fn redirect(to: &str) -> Reply {
         headers: vec![("location".into(), to.into()), ("cache-control".into(), DEFAULT_CACHE.into())],
         body: Vec::new(),
         data: json!({"status": 301, "headers": {"location": to}}),
+        own_error: false,
     }
 }
 

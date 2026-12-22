@@ -137,7 +137,7 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
                     iso.begin(b.req)
                 }
                 // A 400 or 413, as the server sends it.
-                Err((status, e)) => return check_reply(&case.reply, &Reply::error(status, serde_json::json!({"error": e}))),
+                Err((status, e)) => return check_reply(&case.reply, &Reply::error(status, serde_json::json!({"error": e})).with_error_headers(&app.config.error_headers)),
             }
         }
     };
@@ -209,7 +209,7 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
     if left > 0 {
         return Err(format!("{left} answer(s) left over: the app made {n} ask(s)"));
     }
-    check_reply(&case.reply, &reply)
+    check_reply(&case.reply, &reply.with_error_headers(&app.config.error_headers))
 }
 
 fn check_reply(want: &serde_json::Map<String, Value>, got: &Reply) -> Result<(), String> {

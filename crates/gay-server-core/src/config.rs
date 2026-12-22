@@ -67,6 +67,9 @@ pub struct AppConfig {
     /// More headers sent with every static file (`static-headers`), such as
     /// `access-control-allow-origin` so a page on another origin may load them.
     pub static_headers: Vec<(String, String)>,
+    /// Headers on the errors gay-server answers itself (`error-headers`),
+    /// which no code of the app sees: a `content-security-policy`, say.
+    pub error_headers: Vec<(String, String)>,
     /// `gay-server build --target workers` only: the Worker's name and the
     /// Cloudflare resources it binds as they are (app.yaml `workers`).
     pub workers: WorkersConfig,
@@ -380,6 +383,7 @@ impl Default for AppConfig {
             static_dir: None,
             static_cache: None,
             static_headers: Vec::new(),
+            error_headers: Vec::new(),
             workers: WorkersConfig::default(),
             actors: Vec::new(),
             webtransport_port: None,
@@ -412,6 +416,7 @@ struct SettingsFile {
     static_dir: Option<String>,
     static_cache: Option<String>,
     static_headers: Option<Map<String, Value>>,
+    error_headers: Option<Map<String, Value>>,
     workers: Option<WorkersFile>,
     actors: Option<Map<String, Value>>,
     webtransport: Option<WebTransport>,
@@ -464,25 +469,30 @@ enum Names {
 /// `static-headers` may not change.
 const OWN_STATIC_HEADERS: &[&str] = &["content-type", "content-length", "etag", "cache-control", "location", "transfer-encoding", "connection"];
 
-/// `static-headers: {access-control-allow-origin: "*"}`: names in lower case.
-fn static_headers(m: Map<String, Value>) -> Result<Vec<(String, String)>, String> {
+/// The same for `error-headers`.
+const OWN_ERROR_HEADERS: &[&str] = &["content-type", "content-length", "retry-after", "transfer-encoding", "connection"];
+
+/// `static-headers: {access-control-allow-origin: "*"}` or `error-headers`
+/// (`key`), which can't set `own`: names in lower case.
+fn header_map(key: &str, own: &[&str], m: Map<String, Value>) -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     for (k, v) in m {
         let name = k.trim().to_ascii_lowercase();
         if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)) {
-            return Err(format!("app.yaml: static-headers: {k:?} isn't a header name"));
+            return Err(format!("app.yaml: {key}: {k:?} isn't a header name"));
         }
-        if OWN_STATIC_HEADERS.contains(&name.as_str()) {
+        if own.contains(&name.as_str()) {
             let hint = if name == "cache-control" { " (use static-cache)" } else { "" };
-            return Err(format!("app.yaml: static-headers can't set {name}: gay-server sets it{hint}"));
+            return Err(format!("app.yaml: {key} can't set {name}: gay-server sets it{hint}"));
         }
         let value = match v {
             Value::String(t) => t.trim().to_string(),
             Value::Number(n) => n.to_string(),
-            _ => return Err(format!("app.yaml: static-headers: {name} wants text, not {v}")),
+            _ => return Err(format!("app.yaml: {key}: {name} wants text, not {v}")),
         };
-        if value.contains(['\r', '\n', '\0']) {
-            return Err(format!("app.yaml: static-headers: {name} can't hold a line break"));
+        // What a header can't be sent with (the http crate's rule).
+        if value.chars().any(|c| c.is_ascii_control() && c != '\t') {
+            return Err(format!("app.yaml: {key}: {name} can't hold a line break or another control character"));
         }
         out.push((name, value));
     }
@@ -579,7 +589,8 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
         }
         c.static_cache = Some(t.trim().to_string());
     }
-    c.static_headers = s.static_headers.map(static_headers).transpose()?.unwrap_or_default();
+    c.static_headers = s.static_headers.map(|m| header_map("static-headers", OWN_STATIC_HEADERS, m)).transpose()?.unwrap_or_default();
+    c.error_headers = s.error_headers.map(|m| header_map("error-headers", OWN_ERROR_HEADERS, m)).transpose()?.unwrap_or_default();
     if let Some(w) = s.workers {
         c.workers = workers(w)?;
     }
@@ -1176,6 +1187,17 @@ mod tests {
         assert!(check_config(&json!({"metrics": "localhost"})).is_err());
         let c = check_config(&json!({"content": ["content/", "views"], "static": "public", "static-cache": "public, max-age=60"})).unwrap();
         assert_eq!((c.content, c.static_dir, c.static_cache), (vec!["content".into(), "views".into()], Some("public".into()), Some("public, max-age=60".into())));
+        let c = check_config(&json!({"error-headers": {"Content-Security-Policy": "default-src 'none'", "cache-control": "no-store"}})).unwrap();
+        assert_eq!(c.error_headers, [("content-security-policy".to_string(), "default-src 'none'".to_string()), ("cache-control".to_string(), "no-store".to_string())]);
+        for bad in ["Content-Type", "content-length", "a b"] {
+            let e = check_config(&json!({"error-headers": {bad: "x"}})).unwrap_err();
+            assert!(e.contains("app.yaml: error-headers"), "{e}");
+        }
+        assert!(check_config(&json!({"error-headers": {"x-a": "b\r\nc: d"}})).unwrap_err().contains("line break"));
+        for bad in ["a\u{1}b", "a\u{7f}"] {
+            assert!(check_config(&json!({"error-headers": {"x-a": bad}})).unwrap_err().contains("control character"));
+        }
+        assert!(check_config(&json!({"error-headers": {"x-a": "a\tb 日"}})).is_ok());
         let c = check_config(&json!({"static-headers": {"Access-Control-Allow-Origin": "*", "x-n": 1}})).unwrap();
         assert_eq!(c.static_headers, [("access-control-allow-origin".to_string(), "*".to_string()), ("x-n".to_string(), "1".to_string())]);
         for bad in [json!({"content": "../x"}), json!({"content": "/etc"}), json!({"static": "a/../b"}), json!({"static": ["a", "b"]}), json!({"static": "C:x"}), json!({"static": "."}), json!({"static-cache": "x\ny"}), json!({"static-headers": ["x"]}), json!({"static-headers": {"cache-control": "x"}}), json!({"static-headers": {"a b": "x"}}), json!({"static-headers": {"x-a": "1\n2"}}), json!({"static-headers": {"x-a": [1]}})] {

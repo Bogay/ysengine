@@ -450,13 +450,18 @@ defn cors-with(headers):
 # cors-with(CORS-HEADERS): any origin may call.
 defn cors(next): cors-with(CORS-HEADERS).call(next)
 
-# ---- answers when no route matches (main.ys may replace them)
+# ---- answers when no route matches (main.ys may replace them), with
+# app.yaml error-headers as the server's other errors have
 
-defn not-found(req): json(404 hash-map("error" str("no route for " req.method " " req.path)))
+defn server-impl-own-error(result): assoc-in(result ["reply" "own-error"] true)
+
+defn not-found(req):
+  server-impl-own-error: json(404 hash-map("error" str("no route for " req.method " " req.path)))
 
 defn not-allowed(req):
   allow =: clojure::string/join(', ' req.allow)
-  json: 405 hash-map("error" str(req.method " is not allowed here")) hash-map("allow" allow)
+  server-impl-own-error:
+    json: 405 hash-map("error" str(req.method " is not allowed here")) hash-map("allow" allow)
 
 # ---- replies sent in parts
 

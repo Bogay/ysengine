@@ -7,4 +7,5 @@ limits:
 cron: ['*/10 * * * *']
 content: [content]
 static: public
+error-headers: {content-security-policy: "default-src 'none'"}
 requires: [markdown]

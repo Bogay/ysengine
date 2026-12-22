@@ -781,6 +781,32 @@ itself, search swaps the list block as you type, and the form still works withou
 JavaScript. It loads htmx 2.0.4 from unpkg with Subresource Integrity, so the app serves no
 script of its own.
 
+### Headers on the server's own errors
+
+The server answers some errors itself, with JSON: a body that is too large (413) or can't be read
+(400, 408), a request past its deadline (504), an error in the app's code (500), a `blob-reply`
+whose file isn't there (404), a connection or a WebSocket past its limit (503, 429), and the route
+table's 404 and 405 unless main.ys defines `not-found` and `not-allowed`. `error-headers` in
+app.yaml gives them headers:
+
+```yaml
+error-headers:
+  content-security-policy: "default-src 'none'; sandbox"
+  cache-control: no-store
+```
+
+- A site that serves other people's pages wants a `content-security-policy` here. A page can open
+  an error on its own origin in a frame, and work from there without the page's own policy.
+- It can't set `content-type`, `content-length` or `retry-after`, which the server sets. A header
+  that middleware gave a 404 or 405 stays as it is.
+- The app's own replies don't get these, whatever their status. Static files have
+  `static-headers`.
+- A few errors come from below gay-server and have no such headers: a URL or headers too long to
+  read (414, 431), a malformed request (400), and on Workers what Cloudflare answers itself (its
+  `/cdn-cgi/` pages, a Worker over its limits). A page can bring some of those about, so
+  `error-headers` alone doesn't hold an untrusted page in. Give each one its own origin, and a
+  policy with `frame-src 'none'` and `object-src 'none'`, so that it can't embed them.
+
 ## app.yaml
 
 Every key is optional:
@@ -803,6 +829,7 @@ content: [content]    # folders of text read at load (see "Content and static fi
 static: public        # a folder served as it is, before the routes
 static-cache: "public, max-age=0, must-revalidate"   # the static files' cache-control
 static-headers: {access-control-allow-origin: "*"}  # more headers on the static files
+error-headers: {cache-control: no-store}   # headers on the server's own errors (see "Headers on the server's own errors")
 workers: {name: my-api, d1: <database id>, r2: my-files, vars: {MODE: demo}, logs: true}  # build --target workers only (see "On Cloudflare Workers")
 actors: {room: {path: /room/:name, limits: {sockets: 32}, messages: {..}, webtransport: true}}  # WebSockets with state (see "Actors")
 webtransport: {port: 7878}   # UDP port for kinds with webtransport: true (default: port's number)
