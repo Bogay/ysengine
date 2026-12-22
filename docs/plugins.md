@@ -460,7 +460,8 @@ trail 1.2 asks for more than the version installed:
 update trail anyway? [y/N]
 ```
 
-Without a terminal (CI, a script) it stops with an error instead: give `--accept` to take what it
+Without a terminal (CI, a script) it skips that package with an error instead (the others still
+update, and the command fails at the end): give `--accept` to take what it
 asks for. The editor's Packages tool shows what it asks for and has **Accept what updates ask**
 for the same (its `{"fs" "pkg" "op" "update"}` request takes `"accept" true`).
 The new side is the fetched files' own `plugin.yaml`, inside their hash and signature, not what a

@@ -1164,6 +1164,8 @@ fn update(game: &Path, names: &[String], force: bool, accept: crate::update_asks
         }
     }
     let todo: Vec<String> = if names.is_empty() { lock.packages.keys().cloned().collect() } else { names.to_vec() };
+    // An update that isn't accepted is skipped; the rest still update.
+    let mut refused = Vec::new();
     for name in todo {
         let e = lock.packages[&name].clone();
         if changed(game, &name, &e)? == Some(true) && !force {
@@ -1184,7 +1186,10 @@ fn update(game: &Path, names: &[String], force: bool, accept: crate::update_asks
             let new = Entry { resolved, version: None, hash: p.hash.clone(), extra: with_owner(&e.extra, owner), ..e.clone() };
             same_owner(&name, &e, &new)?;
             let asks = crate::update_asks::asks(&name, crate::update_asks::installed(game, &name).as_ref(), m.as_ref());
-            crate::update_asks::confirm(&name, &p.version.to_string(), &asks, accept)?;
+            if let Err(no) = crate::update_asks::confirm(&name, &p.version.to_string(), &asks, accept) {
+                refused.push(format!("{no:#}"));
+                continue;
+            }
             write_package(game, &name, &files)?;
             let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
             println!("updated {name}{} -> {} ({})", e.version.as_ref().map(|v| format!(" {v}")).unwrap_or_default(), p.version, new.resolved);
@@ -1211,7 +1216,10 @@ fn update(game: &Path, names: &[String], force: bool, accept: crate::update_asks
         same_owner(&name, &e, &Entry { extra: with_owner(&e.extra, owner.clone()), ..e.clone() })?;
         let version = m.as_ref().and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
         let asks = crate::update_asks::asks(&name, crate::update_asks::installed(game, &name).as_ref(), m.as_ref());
-        crate::update_asks::confirm(&name, version.as_deref().unwrap_or(&resolved), &asks, accept)?;
+        if let Err(no) = crate::update_asks::confirm(&name, version.as_deref().unwrap_or(&resolved), &asks, accept) {
+            refused.push(format!("{no:#}"));
+            continue;
+        }
         write_package(game, &name, &files)?;
         println!(
             "updated {name}{} -> {}{}",
@@ -1228,6 +1236,9 @@ fn update(game: &Path, names: &[String], force: bool, accept: crate::update_asks
         let mut seen = lock.packages.keys().filter(|k| **k != name).cloned().collect();
         add_deps(game, &name, &raw_requires(&files), &src, &subdir, &mut seen)?;
         lock = read_lock(game)?;
+    }
+    if !refused.is_empty() {
+        bail!("{}", refused.join("\n"));
     }
     Ok(())
 }
