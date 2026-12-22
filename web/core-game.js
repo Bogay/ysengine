@@ -22,6 +22,7 @@
 import { Game, fontList } from './engine.js';
 import { send } from './http.js';
 import { loadEngine } from './wasm.js';
+import { feedCanvases } from './gpu.js';
 
 const SAVE_PREFIX = 'gay-engine:';
 
@@ -177,6 +178,7 @@ export class CoreGame extends Game {
    *  page are carried out by engine.js's `effect`. */
   async update(dt) {
     if (this.error || !this.hasState) return;
+    feedCanvases(this);
     const t0 = performance.now();
     const input = this.takeInput(dt);
     // What the game asked of its files last time, answered by the page's

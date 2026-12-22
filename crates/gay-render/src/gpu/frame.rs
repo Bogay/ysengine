@@ -66,7 +66,7 @@ impl Gpu {
             (self.post_targets, self.post_size) = (Vec::new(), (0, 0));
             self.layer_pool.clear();
             (self.three, self.particle_gpu, self.hdr_frame) = (None, None, None);
-            let canvases: Vec<u32> = self.canvases.drain().map(|(_, c)| c.id).collect();
+            let canvases: Vec<u32> = self.canvases.drain().flat_map(|(_, c)| c.slots()).collect();
             for id in canvases {
                 self.free_slot(id);
             }
@@ -395,12 +395,35 @@ impl Gpu {
     pub(super) fn drop_unseen_canvases(&mut self) {
         let gone: Vec<String> = self.canvases.iter().filter(|(_, c)| !c.seen).map(|(n, _)| n.clone()).collect();
         for name in gone {
-            let c = self.canvases.remove(&name).unwrap();
-            self.free_slot(c.id);
+            self.drop_canvas(&name);
         }
         for c in self.canvases.values_mut() {
             c.seen = false;
         }
+    }
+
+    /// Does the last view drawn have a `feedback` canvas?
+    pub fn feeding(&self) -> bool {
+        self.canvases.values().any(|c| c.feedback.is_some())
+    }
+
+    /// Draw the canvases of `view` as `render` would at `tick` and `time`,
+    /// and nothing else: for a tick no frame shows (several run before a
+    /// frame, or a headless run saves no picture of it), so a `feedback`
+    /// canvas misses none.
+    pub fn advance_canvases<'v, N: crate::node::Node<'v>>(&mut self, logical: (u32, u32), view: impl IntoIterator<Item = N>) {
+        self.in_frame = true;
+        self.layer_next = 0;
+        let (hosted, linear) = (self.hosted.clone(), self.linear);
+        let mut b = draw::Builder::new(self);
+        (b.hosted, b.linear, b.logical) = (hosted, linear, Some(logical));
+        for cmd in view {
+            // What can't be drawn is said by the frame that is saved.
+            let _ = b.command(cmd);
+        }
+        self.in_frame = false;
+        self.drop_unseen_canvases();
+        self.end_posed_frame();
     }
 
     /// Whether this device can time frames on the GPU (timestamp queries:

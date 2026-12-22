@@ -82,7 +82,8 @@ sprite, as a tilemap's sheet and on a turning cube.
   `movie` need nothing more.
 - Put the canvas before the commands that use it. A frame whose view has no `canvas` of that
   name no longer has the image, so a sprite naming it then looks for `assets/<name>.png`.
-- A canvas may use other canvases drawn before it, but not itself. A `post` inside one covers the
+- A canvas may use other canvases drawn before it, but not itself, unless it has [`feedback:
+  true`](#canvases-that-build-on-their-last-picture). A `post` inside one covers the
   canvas (see [Post-processing](#post-processing)). Shaders that move with `time` are drawn at the
   time the canvas last changed.
 - Over a clear background, soft edges (smooth text, `filter: linear` sprites) come out a little
@@ -92,6 +93,69 @@ sprite, as a tilemap's sheet and on a turning cube.
   the scene (a portal, a mirror, a second camera), draw a group [into an
   image](#draw-a-group-into-an-image) instead: it is the screen's size and uses the 3D camera given
   before it.
+
+### Canvases that build on their last picture
+
+A canvas with `feedback: true` reads the picture it had one tick before by its own name. A
+shader in it works out the next picture from the last one, which is how ripples, trails,
+reaction-diffusion and Shadertoy's buffers are made. This pond spreads a ripple from each click:
+
+```yaml
+# r is the water's height, g the height a tick before.
+defshader ripple(uv color):
+  at =: param(vec2)
+  px =: 1 / size
+  c =: image("pond" uv)
+  sides =: image("pond" (uv - vec2(px.0 0))).r + image("pond" (uv + vec2(px.0 0))).r
+  ends =: image("pond" (uv - vec2(0 px.1))).r + image("pond" (uv + vec2(0 px.1))).r
+  drop =: smoothstep(5 0 distance(xy at)) * push
+  h =: ((((sides + ends) * 0.5) - c.g) * 0.99) + drop
+  =>: vec4(h c.r 0 1)
+
+defshader water(uv color):
+  slope =: image("pond" (uv + vec2(0.004 0.004))).r - image("pond" uv).r
+  =>: vec4((color.rgb * (1 + (slope * 4))) 1)
+
+defn config():: {width: 240, height: 240, hdr: true}
+
+defn init(env): hash-map("at" [120 120] "push" 0.6)
+
+defn update(s input):
+  m =: input.mouse
+  =>: hash-map("at" [m.x m.y] "push" if(m.pressed 0.6 0))
+
+defn view(s)::
+- canvas: pond
+  size: [240, 240]
+  background: black
+  feedback: true
+  draw:
+  - rect: [0, 0, 240, 240]
+    shader: ripple
+    params:: s
+- rect: [0, 0, 240, 240]
+  shader: water
+  color: '#3a86a8'
+```
+
+- Any command in the canvas can read the last picture, not only a shader: `sprite: pond` in a
+  canvas named `pond` draws it, moved or faded, and a `post` there reads it with `image`. After the
+  canvas, its name is the new picture, as for any canvas.
+- It is drawn once per game tick, whether its commands changed or not, so it runs at the same
+  speed on every screen. While the game is paused it stands still. In a turn-based game
+  (`tick-rate: 0`) it moves on one step per update.
+- It starts from its `background` in the first frame that shows it, and starts over when a frame
+  leaves it out, its `size` changes, the code reloads or the game goes back in time (a rewind or a
+  restart). To clear one, leave it out of the view for a tick.
+- The picture isn't part of the game's state: saves and replays don't hold it, and the game can't
+  read it. What the game must know, such as a wave that moves a boat, is worked out in `update`.
+- Give a simulation `hdr: true` in the config. Canvases then hold 16-bit float numbers,
+  below 0 and above 1 too. Without it a channel holds 0 to 1 in 256 steps, which is enough for a
+  picture that fades but not for small changes: a slow fade stops a little short of black.
+- The shader's alpha blends its colour over the `background`, so return 1 for it when `r`, `g`
+  and `b` hold numbers. A `post` writes all four channels as they come out.
+- It costs two images of its `size` on the GPU and is drawn every tick, so keep it as small as the
+  effect allows.
 
 ## Nine-slice and repeating sprites
 
@@ -1129,8 +1193,9 @@ defn view(s)::
   `textureSize`). A `#version` line is ignored, and names starting `ys_` are the engine's.
 - **Not supported.** Meshes (GLSL shaders draw 2D; draw one into a `canvas` or an image and
   give it to a mesh as its `texture`); Shadertoy's `iMouse`, `iFrame` and `iDate` (declare a
-  `uniform vec4 mouse;` and pass it in `params:`); buffers that read their own last frame;
-  2D lights, which don't light a GLSL shader's colour.
+  `uniform vec4 mouse;` and pass it in `params:`); 2D lights, which don't light a GLSL
+  shader's colour. A Shadertoy buffer that reads itself is a [`feedback`
+  canvas](#canvases-that-build-on-their-last-picture) that names itself in `channels:`.
 - **Errors.** A shader that doesn't parse or validate is reported on the console with its
   line in the source you wrote, and its draw commands fall back to the built-in shader.
 

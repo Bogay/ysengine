@@ -54,6 +54,7 @@ mod glsl;
 
 mod assets;
 mod batches;
+mod canvases;
 mod frame;
 mod layer_reads;
 mod live;
@@ -337,7 +338,7 @@ pub struct Gpu {
     live_versions: HashMap<String, u64>,
     /// The canvases being drawn now (outermost first), each with the
     /// canvases it has drawn from so far: one can't draw itself.
-    drawing_canvases: Vec<(String, Vec<(String, u64)>)>,
+    drawing_canvases: Vec<Drawing>,
     /// While a canvas is drawn: its background, which `draw_batches` clears
     /// the target to (no letterbox, clear stays clear).
     canvas_clear: Option<[f32; 4]>,
@@ -347,6 +348,8 @@ pub struct Gpu {
     pub transparent: bool,
     /// A frame is being drawn (`render`).
     in_frame: bool,
+    /// The game's tick: a `feedback` canvas is drawn once for each.
+    pub tick: u64,
     /// How many times a canvas was drawn (not found fresh), all told.
     pub canvas_draws: u64,
 }
@@ -362,7 +365,39 @@ struct Canvas {
     seen: bool,
     version: u64,
     deps: Vec<(String, u64)>,
+    /// The canvases drawn inside it (a `canvas` in its `draw`).
+    inner: Vec<String>,
+    feedback: Option<Feedback>,
 }
+
+/// A canvas being drawn, and what it has used so far (`Canvas::deps`, `Canvas::inner`).
+struct Drawing {
+    name: String,
+    deps: Vec<(String, u64)>,
+    inner: Vec<String>,
+}
+
+impl Canvas {
+    /// Its slots in `Gpu::textures`.
+    fn slots(&self) -> impl Iterator<Item = u32> + use<> {
+        [Some(self.id), self.feedback.map(|f| f.prev)].into_iter().flatten()
+    }
+}
+
+/// What a `feedback` canvas keeps between ticks: the slot of the picture it
+/// had a tick before (what its own name reads while it is drawn), and the
+/// tick and shader time it was last drawn at.
+#[derive(Clone, Copy)]
+struct Feedback {
+    prev: u32,
+    tick: u64,
+    time: f32,
+}
+
+/// The most ticks a `feedback` canvas is drawn for in one frame when it
+/// missed some (`Gpu::advance_canvases` draws most; rollback skips views);
+/// ticks past these are left out.
+const MAX_FEEDBACK_STEPS: u64 = 8;
 
 /// Frame timing on the GPU with timestamp queries. Each render pass of a
 /// frame writes a pair of timestamps (start, end); a frame's GPU time is the

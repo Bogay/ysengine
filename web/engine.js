@@ -18,7 +18,7 @@ import { gameVideoEffect, gameVideoTick } from './video.js';
 import { codeRequest } from './ysc.js';
 import { loadEngine, loadedEngine } from './wasm.js';
 import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
-import { rememberWebGpuLost } from './gpu.js';
+import { feedCanvases, rememberWebGpuLost } from './gpu.js';
 import { Desk, MAIN as MAIN_WINDOW } from './desk.js';
 
 /** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
@@ -2109,6 +2109,7 @@ export class Game {
 
   async update(dt) {
     if (this.error || !this.hasState || this.ys.debugPaused?.()) return;
+    feedCanvases(this);
     const t0 = performance.now();
     const input = this.takeInput(dt);
     if (this.sceneEditPending) {
@@ -2646,6 +2647,7 @@ export class Game {
     if (rate !== 0 || changes || players.some(net.hasEdge)) {
       const dt = rate > 0 ? 1 / rate : 0;
       await this.exclusive(async () => {
+        feedCanvases(this);
         const input = { dt, players, tick: this.tick, ...changes };
         // Online, picks go unanswered: each machine's view and mouse differ,
         // so an answer in the shared input would desync the players.
@@ -3371,6 +3373,7 @@ export class Game {
     try {
       const { width: lw, height: lh } = this.logical();
       if (this.hosts.used) this.hosts.syncRenderer(renderer);
+      renderer.setTick?.(this.tick);
       const args = [lw, lh, canvas.width, canvas.height,
         JSON.stringify(this.config.background ?? null), this.time(), this.error ?? this.netProblem() ?? undefined];
       problems = this.packed

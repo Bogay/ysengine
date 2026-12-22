@@ -173,6 +173,7 @@ impl Runner {
         }
         gpu.set_particles(&self.hosts.particles(&self.game.particles));
         gpu.time = self.game.time();
+        gpu.tick = self.game.tick;
         gpu.linear = self.game.config.linear;
         if let Some(p) = gpu.set_hdr(self.game.config.hdr) {
             eprintln!("{p}");

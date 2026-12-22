@@ -126,15 +126,18 @@ pub trait Textures {
         Err("3D meshes need the GPU renderer".into())
     }
     /// Is canvas `name` (scoped) already drawn at `size` from what `key`
-    /// hashes? Either way it counts as used this frame (`canvas_draw`).
-    fn canvas_fresh(&mut self, _name: &str, _size: (u32, u32), _key: u64) -> bool {
+    /// hashes? Either way it counts as used this frame (`canvas_draw`). A
+    /// `feedback` one is instead drawn once per game tick, whatever `key` is.
+    fn canvas_fresh(&mut self, _name: &str, _size: (u32, u32), _key: u64, _feedback: bool) -> bool {
         true
     }
     /// Draw the commands `cmds` (a list) into canvas `name` (scoped) of
     /// `size` pixels over `background` (linear RGBA), so `sprite(name)` finds
-    /// it, and remember `key` (`canvas_fresh`). Returns what could not be drawn.
+    /// it, and remember `key` (`canvas_fresh`). While a `feedback` one is
+    /// drawn, its own name is the picture it had a tick before. Returns what
+    /// could not be drawn.
     #[allow(clippy::too_many_arguments)]
-    fn canvas_draw(&mut self, _name: &str, _size: (u32, u32), _background: [f32; 4], _cmds: &Value, _scope: &str, _linear: bool, _key: u64) -> Vec<String> {
+    fn canvas_draw(&mut self, _name: &str, _size: (u32, u32), _background: [f32; 4], _cmds: &Value, _scope: &str, _linear: bool, _key: u64, _feedback: bool) -> Vec<String> {
         Vec::new()
     }
 }

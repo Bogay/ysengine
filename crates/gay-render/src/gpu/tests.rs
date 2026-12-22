@@ -87,6 +87,89 @@ fn transparent_frames_keep_alpha() {
     assert!((120..=135).contains(&faint.get_pixel(0, 0).0[0]), "faint: {:?}", faint.get_pixel(0, 0).0);
 }
 
+/// A `feedback` canvas reads its own last picture and is drawn once per tick,
+/// however many frames show it, catching up when frames are slower.
+#[test]
+fn feedback_canvases_build_on_their_last_picture() {
+    let dir = std::env::temp_dir().join(format!("gay-engine-feedback-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    // Each tick the last picture moves a pixel right and a new dot is drawn at the left.
+    let view = |color: serde_json::Value, side: u32| {
+        serde_json::json!([
+            {"canvas": "c", "size": [side, 1], "background": [0, 0, 0, 1], "feedback": true, "draw": [
+                {"sprite": "c", "x": 1, "y": 0},
+                {"rect": [0, 0, 1, 1], "color": color}
+            ]},
+            {"sprite": "c", "x": 0, "y": 0}
+        ])
+    };
+    let draw = |gpu: &mut Gpu, tick: u64, view: &serde_json::Value| -> String {
+        gpu.tick = tick;
+        let img = gpu.render_to_image((12, 1), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        img.pixels().map(|p| match p.0 { [255, 0, 0, _] => 'r', [0, 255, 0, _] => 'g', [0, 0, 0, _] => '.', _ => '?' }).collect()
+    };
+    let (red, green) = (view(serde_json::json!([1, 0, 0, 1]), 12), view(serde_json::json!([0, 1, 0, 1]), 12));
+    assert_eq!(draw(&mut gpu, 5, &red), "r...........", "starts from its background");
+    assert_eq!(draw(&mut gpu, 5, &red), "r...........", "the same tick again: not drawn again");
+    assert_eq!(draw(&mut gpu, 6, &green), "gr..........");
+    let textures = gpu.textures.len();
+    assert_eq!(draw(&mut gpu, 8, &red), "rrgr........", "two ticks in one frame");
+    assert_eq!(draw(&mut gpu, 100, &green), "ggggggggrrgr", "a long gap draws only the last few ticks");
+    assert_eq!(gpu.textures.len(), textures, "its two images are kept");
+    // Ticks without a frame.
+    gpu.tick = 101;
+    gpu.advance_canvases((12, 1), red.as_array().unwrap());
+    assert_eq!(draw(&mut gpu, 101, &red), "rggggggggrrg");
+    assert_eq!(draw(&mut gpu, 50, &red), "r...........", "back in time: starts over");
+    assert_eq!(draw(&mut gpu, 51, &view(serde_json::json!([1, 0, 0, 1]), 6)), "r...........", "another size: starts over");
+    assert_eq!(gpu.textures.len(), textures, "in the slots it had");
+    // Left out of a frame it is gone, both images, and starts over after.
+    draw(&mut gpu, 52, &serde_json::json!([]));
+    assert_eq!((gpu.canvases.len(), gpu.spare_slots.len()), (0, 2));
+    assert_eq!(draw(&mut gpu, 53, &red), "r...........");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A canvas drawn inside another one's `draw` lives as long as it: when a
+/// frame shows the same tick again nothing is drawn, and nothing is dropped.
+#[test]
+fn feedback_canvases_nest() {
+    let dir = std::env::temp_dir().join(format!("gay-engine-feedback-nest-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    let draw = |gpu: &mut Gpu, tick: u64, outer: bool, inner: bool| -> String {
+        gpu.tick = tick;
+        let dot = serde_json::json!({"rect": [0, 0, 1, 1], "color": [1, 0, 0, 1]});
+        let cmds = if inner { vec![serde_json::json!({"sprite": "in", "x": 1, "y": 0}), dot] } else { vec![dot] };
+        let view = serde_json::json!([
+            {"canvas": "out", "size": [2, 1], "feedback": outer, "draw": [
+                {"canvas": "in", "size": [6, 1], "background": [0, 0, 0, 1], "feedback": inner, "draw": cmds}
+            ]},
+            {"sprite": "in", "x": 0, "y": 0}
+        ]);
+        let img = gpu.render_to_image((6, 1), [0.0, 0.0, 1.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        img.pixels().map(|p| match p.0 { [255, 0, 0, _] => 'r', [0, 0, 0, _] => '.', _ => '?' }).collect()
+    };
+    for (outer, inner) in [(true, true), (true, false), (false, true), (false, false)] {
+        let rows = [1, 1, 2, 2, 3].map(|t| draw(&mut gpu, t, outer, inner));
+        let want = if inner { ["r.....", "r.....", "rr....", "rr....", "rrr..."] } else { ["r....."; 5] };
+        assert_eq!(rows, want, "outer feedback {outer}, inner {inner}");
+        gpu.render_to_image((6, 1), [0.0; 4], &[] as &[serde_json::Value], None).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn canvases_draw_once_and_show_as_sprites() {
     let dir = std::env::temp_dir().join(format!("gay-engine-canvas-{}", std::process::id()));

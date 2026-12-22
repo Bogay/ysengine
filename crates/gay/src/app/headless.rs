@@ -82,10 +82,16 @@ impl Headless {
     /// One update on the next recorded input (an empty one when they ran
     /// out). False, without updating, once the game has stopped on an error.
     pub fn step(&mut self) -> bool {
-        let (game, hosts) = (&mut self.game, &mut self.hosts);
-        if game.error.is_some() {
+        if self.game.error.is_some() {
             return false;
         }
+        // A `feedback` canvas builds its picture tick by tick, also at the ticks not saved.
+        if self.game.view.nodes().any(gay_render::draw::has_feedback) {
+            self.ready_gpu();
+            self.gpu.advance_canvases(self.size, self.game.view.nodes());
+            let _ = self.gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        }
+        let (game, hosts) = (&mut self.game, &mut self.hosts);
         let mut input = self.inputs.pop_front().unwrap_or_else(|| json!({}));
         // The rate may change (a tick-rate effect); recorded inputs carry their dt.
         let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
@@ -123,14 +129,8 @@ impl Headless {
         true
     }
 
-    /// The game's picture now, at its logical size.
-    pub fn render(&mut self) -> Result<image::RgbaImage> {
-        self.render_scaled(1.0)
-    }
-
-    /// The game's picture now, drawn at `scale` times its logical size as a
-    /// window that big would show it (`shot --scale`).
-    pub fn render_scaled(&mut self, scale: f64) -> Result<image::RgbaImage> {
+    /// Hand the renderer the game's shaders, particles, clock and config, before it draws the view.
+    fn ready_gpu(&mut self) {
         if self.hosts.used {
             self.hosts.sync(&mut self.gpu);
         }
@@ -139,11 +139,23 @@ impl Headless {
         }
         self.gpu.set_particles(&self.hosts.particles(&self.game.particles));
         self.gpu.time = self.game.time();
+        self.gpu.tick = self.game.tick;
         self.gpu.linear = self.game.config.linear;
         if let Some(p) = self.gpu.set_hdr(self.game.config.hdr) {
             eprintln!("{p}");
         }
         self.gpu.set_font_fallbacks(&self.game.config.font_fallbacks);
+    }
+
+    /// The game's picture now, at its logical size.
+    pub fn render(&mut self) -> Result<image::RgbaImage> {
+        self.render_scaled(1.0)
+    }
+
+    /// The game's picture now, drawn at `scale` times its logical size as a
+    /// window that big would show it (`shot --scale`).
+    pub fn render_scaled(&mut self, scale: f64) -> Result<image::RgbaImage> {
+        self.ready_gpu();
         let game = &self.game;
         let px = |n: u32| ((n as f64 * scale).round() as u32).max(1);
         let out = (px(self.size.0), px(self.size.1));

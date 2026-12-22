@@ -304,11 +304,23 @@ impl Textures for Gpu {
         r
     }
 
-    fn canvas_fresh(&mut self, name: &str, size: (u32, u32), key: u64) -> bool {
+    fn canvas_fresh(&mut self, name: &str, size: (u32, u32), key: u64, feedback: bool) -> bool {
+        let (tick, drawing) = (self.tick, self.drawing_canvases.iter().any(|d| d.name == name));
+        if !drawing && let Some(outer) = self.drawing_canvases.last_mut() {
+            outer.inner.push(name.to_string());
+        }
         match self.canvases.get_mut(name) {
             Some(c) => {
                 c.seen = true;
-                if c.size != size || c.key != key {
+                if feedback {
+                    let fresh = !drawing && c.size == size && c.feedback.is_some_and(|f| f.tick == tick);
+                    if fresh {
+                        self.keep_inner_canvases(name);
+                    }
+                    return fresh;
+                }
+                // One with canvases in it is drawn again, so each of those says whether it is fresh.
+                if c.size != size || c.key != key || !c.inner.is_empty() {
                     return false;
                 }
             }
@@ -323,93 +335,21 @@ impl Textures for Gpu {
         })
     }
 
-    fn canvas_draw(&mut self, name: &str, size: (u32, u32), background: [f32; 4], cmds: &serde_json::Value, scope: &str, linear: bool, key: u64) -> Vec<String> {
-        if self.drawing_canvases.iter().any(|d| d.0 == name) {
+    fn canvas_draw(&mut self, name: &str, size: (u32, u32), background: [f32; 4], cmds: &serde_json::Value, scope: &str, linear: bool, key: u64, feedback: bool) -> Vec<String> {
+        if self.drawing_canvases.iter().any(|d| d.name == name) {
             return vec!["a canvas can't draw itself".into()];
         }
         let max = self.device.limits().max_texture_dimension_2d;
         if size.0 > max || size.1 > max {
             return vec![format!("{} x {} is larger than this GPU allows ({max} x {max})", size.0, size.1)];
         }
-        let old = self.canvases.get(name).map(|c| (c.id, c.size));
-        let id = match old {
-            Some((id, s)) if s == size => id,
-            _ => {
-                let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("canvas"),
-                    // COPY_SRC: an fs write of the canvas reads it back (canvas_copy).
-                    size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: self.draw_format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                });
-                let view = texture.create_view(&Default::default());
-                // Drawn smoothly it is sampled bilinearly (no mip levels:
-                // they would have to be made again at every change).
-                let smooth = (self.bind_texture_with(&view, &self.linear_sampler), view.clone());
-                let tex = Tex {
-                    bind: self.bind_texture(&view),
-                    w: size.0 as f32,
-                    h: size.1 as f32,
-                    texture: Some(texture),
-                    name: None,
-                    smooth: Some(Some(smooth)),
-                    view: Some(view),
-                    wrap: Default::default(),
-                    // An opaque background stays opaque under what is drawn over it.
-                    alpha: if background[3] >= 1.0 { Alpha::Opaque } else { Alpha::Soft },
-                };
-                match old.map(|o| o.0).or_else(|| self.spare_slots.pop()) {
-                    Some(id) => {
-                        self.textures[id as usize] = tex;
-                        id
-                    }
-                    None => {
-                        self.textures.push(tex);
-                        (self.textures.len() - 1) as u32
-                    }
-                }
-            }
-        };
-        // Known (at its new size) before it is drawn, so what it draws sees it.
-        self.canvas_draws += 1;
-        self.canvases.insert(name.to_string(), Canvas { id, size, key: 0, seen: true, version: self.canvas_draws, deps: Vec::new() });
-        self.drawing_canvases.push((name.to_string(), Vec::new()));
-        let mut problems = Vec::new();
-        let (mut batches, mut scenes3d, lights, mut posts, layers) = {
-            let mut b = draw::Builder::new(self);
-            b.linear = linear;
-            b.scope = scope.to_string();
-            b.logical = Some(size);
-            for cmd in cmds.as_array().into_iter().flatten() {
-                if let Err(e) = b.command(cmd) {
-                    problems.push(e);
-                }
-            }
-            let mut scenes3d = vec![b.scene];
-            scenes3d.append(&mut b.clipped);
-            (b.batches, scenes3d, b.lights, b.posts, b.layers)
-        };
-        if !self.in_frame && self.drawing_canvases.len() == 1 {
-            // Drawn outside a frame (`render` takes the pool back otherwise).
-            self.layer_next = 0;
+        if feedback {
+            return self.feed_canvas(name, size, background, cmds, scope, linear, key);
         }
-        let read = self.layers_read(&layers, &batches, &scenes3d, &posts, size);
-        let ids = self.draw_layers(layers, &read, size, size);
-        place_layers(&mut batches, &mut scenes3d, &ids);
-        place_post_images(&mut posts, &ids);
-        let view = self.textures[id as usize].view.clone().unwrap();
-        // Its posts cover the canvas.
-        self.draw_offscreen(&view, size, size, background, &batches, &lights, &scenes3d, &posts);
-        let deps = self.drawing_canvases.pop().map(|d| d.1).unwrap_or_default();
-        if let Some(c) = self.canvases.get_mut(name) {
-            c.key = key;
-            c.deps = deps;
+        if self.canvases.get(name).is_some_and(|c| c.feedback.is_some()) {
+            self.drop_canvas(name);
         }
-        problems
+        self.paint_canvas(name, size, background, cmds, scope, linear, key)
     }
 
     fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
@@ -417,20 +357,22 @@ impl Textures for Gpu {
         // (one from the last frame that this one leaves out is going away).
         if let Some(c) = self.canvases.get(name).filter(|c| c.seen || !self.in_frame) {
             // A canvas can't draw itself (a texture can't be read and drawn
-            // into in one pass).
-            if self.drawing_canvases.iter().any(|d| d.0 == name) {
-                return None;
-            }
-            let found = (c.id, c.size.0 as f32, c.size.1 as f32);
+            // into in one pass); a `feedback` one reads its last picture.
+            let id = match (self.drawing_canvases.iter().any(|d| d.name == name), c.feedback) {
+                (true, Some(f)) => f.prev,
+                (true, None) => return None,
+                (false, _) => c.id,
+            };
+            let found = (id, c.size.0 as f32, c.size.1 as f32);
             // The canvas being drawn now depends on this one.
-            if let Some((_, deps)) = self.drawing_canvases.last_mut() {
-                deps.push((name.to_string(), c.version));
+            if let Some(d) = self.drawing_canvases.last_mut() {
+                d.deps.push((name.to_string(), c.version));
             }
             return Some(found);
         }
         let version = self.net_images.get(name).map(|i| i.1).or_else(|| self.live_versions.get(name).copied());
-        if let (Some(version), Some((_, deps))) = (version, self.drawing_canvases.last_mut()) {
-            deps.push((name.to_string(), version));
+        if let (Some(version), Some(d)) = (version, self.drawing_canvases.last_mut()) {
+            d.deps.push((name.to_string(), version));
         }
         if let Some(id) = self.by_name.get(name) {
             return id.map(|i| (i, self.textures[i as usize].w, self.textures[i as usize].h));
