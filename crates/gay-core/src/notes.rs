@@ -57,32 +57,43 @@ pub fn record(text: &str) {
     if cfg!(target_arch = "wasm32") {
         return;
     }
+    static HOME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let home = HOME.get_or_init(|| std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default());
     let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
     for line in text.lines() {
         if log.len() >= LOG_LINES {
             log.pop_front();
         }
-        log.push_back(line.chars().take(LOG_WIDTH).collect());
+        // The home folder goes before the cut, which could leave half its name.
+        log.push_back(without_home(line, home).chars().take(LOG_WIDTH).collect());
     }
 }
 
 /// The log as text, oldest line first, the player's home folder as `~`.
 pub fn log_text() -> String {
-    let text: String = LOG.lock().unwrap_or_else(|e| e.into_inner()).iter().flat_map(|l| [l.as_str(), "\n"]).collect();
-    let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
-    without_home(text, &home)
+    LOG.lock().unwrap_or_else(|e| e.into_inner()).iter().flat_map(|l| [l.as_str(), "\n"]).collect()
 }
 
 /// `text` with the folder `home` written `~`, as it is, with `/` and as an
-/// escaped string has it (`C:\\Users`).
-fn without_home(text: String, home: &str) -> String {
+/// escaped string has it (`C:\\Users`). A longer name that starts the same
+/// (`/home/ann2` for `/home/ann`) stays.
+fn without_home(text: &str, home: &str) -> String {
     let home = home.trim_end_matches(['/', '\\']);
+    let mut out = text.to_string();
     if home.is_empty() {
-        return text;
+        return out;
     }
-    let mut out = text;
     for h in [home.replace('\\', "\\\\"), home.to_string(), home.replace('\\', "/")] {
-        out = out.replace(&h, "~");
+        let mut at = 0;
+        while let Some(i) = out[at..].find(&h).map(|i| at + i) {
+            let end = i + h.len();
+            if out[end..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-') {
+                at = end;
+            } else {
+                out.replace_range(i..end, "~");
+                at = i + 1;
+            }
+        }
     }
     out
 }
@@ -126,9 +137,10 @@ mod tests {
         assert!(text.lines().count() <= super::LOG_LINES);
         assert!(text.contains("\ntwo\nlines x") && !text.contains("log test 0\n"));
         assert!(text.lines().all(|l| l.chars().count() <= super::LOG_WIDTH));
-        let hide = |t: &str, home: &str| super::without_home(t.into(), home);
+        let hide = |t: &str, home: &str| super::without_home(t, home);
         assert_eq!(hide("saved /home/ann/g/a.png", "/home/ann/"), "saved ~/g/a.png");
         assert_eq!(hide(r"C:\Users\ann\g C:/Users/ann/g C:\\Users\\ann", r"C:\Users\ann"), r"~\g ~/g ~");
+        assert_eq!(hide("/home/ann2/a /home/ann: /home/ann", "/home/ann"), "/home/ann2/a ~: ~");
         assert_eq!((hide("a/b", "/"), hide("a/b", "")), ("a/b".into(), "a/b".into()));
     }
 
