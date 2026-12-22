@@ -112,6 +112,13 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         s.skip("web-types", "no tsc (npm install -g typescript@7)");
     }
 
+    // The browser's wasm packages within their gzipped sizes (scripts/wasm-sizes.txt).
+    if Path::new("web/engine/pkg/gay_engine_web_bg.wasm").exists() {
+        s.run("wasm-sizes", xtask(&["wasm-sizes"]));
+    } else {
+        s.skip("wasm-sizes", "no web/engine/pkg (scripts/build-web.sh)");
+    }
+
     // --- The leaderboard built for Workers, under `wrangler dev` (WRANGLER=path or PATH)
     if o.full {
         let wrangler = std::env::var_os("WRANGLER").filter(|w| !w.is_empty()).or_else(|| which("wrangler").map(Into::into));

@@ -1,0 +1,10 @@
+# The most bytes each browser wasm package may take gzipped (`gzip -9`), checked by
+# `cargo xtask wasm-sizes` (crates/xtask/src/wasm_sizes.rs) in `cargo xtask check`.
+# A page downloads the engine's module before it shows anything: 6 MB is about 5 s at
+# 10 Mbit/s. A new dependency or feature that goes past a limit stops here; raise it in
+# the pull request that needs it, with the sizes before and after and why.
+# 2026-12-22: engine 6.16 MB. Its limit is 10 MB, the most Bogay finds fine for now: it
+# leaves room for the engine.js port, which links physics into it (about 2.4 MB more,
+# then the separate physics module goes away). Physics 1.09 MB.
+10000000 web/engine/pkg/gay_engine_web_bg.wasm
+1150000 web/physics/pkg/gay_physics_web_bg.wasm

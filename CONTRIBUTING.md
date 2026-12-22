@@ -50,7 +50,7 @@ Where things are:
 | `examples/server/` | Example gay-server apps, each with its own `test/`; some are deployed as public demos; `relay` is the multiplayer relay |
 | `website/` | The project website, a gay-server app exported as static files |
 | `crates/tree-sitter-ys` | A tree-sitter grammar for YS, for ast-grep (`sgconfig.yml`, `scripts/ast-grep.sh`) and editor highlighting; not part of the engine |
-| `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `release` |
+| `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `wasm-sizes`, `release` |
 | `crates/gay/tests/` | The engine's Rust integration tests (their files are in `tests/`) |
 | `tests/` | Test files: fonts, LDtk and net fixtures; `tests/server/` has the e2e tests of the example apps |
 | `build/` | Build-script code shared by the engine, crates/gay-core and web/engine (prelude, notices, precompile) |
@@ -80,6 +80,10 @@ new file (a small fix may raise a number by a few lines, said in the pull reques
 after you split one by topic (a folder module in Rust, another numbered file in the prelude), run
 `cargo xtask file-sizes --update`. A few are exceptions with a reason on their line (one
 parser, say); their number may go up when the pull request says why.
+
+Its `wasm-sizes` step (`cargo xtask wasm-sizes`) keeps the browser's wasm packages under the
+gzipped sizes in `scripts/wasm-sizes.txt`. A change that needs more raises the number and says
+why, with the sizes before and after.
 
 Then look at the change working, not only the tests: `gay shot` for pixels without a
 display, a window under `xvfb-run` on a machine without one, or the browser through

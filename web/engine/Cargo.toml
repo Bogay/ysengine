@@ -96,6 +96,42 @@ opt-level = "s"
 [profile.release.package.serde_yaml_ng]
 opt-level = "s"
 
+# Run when something loads (a wasm plugin's module, a JPEG, a zip, a font, a
+# shader's GLSL, Markdown), or at a reader's pace (a story, a dialogue):
+# size over speed. 85 KB less gzipped (cargo xtask wasm-sizes).
+[profile.release.package.wasmparser]
+opt-level = "s"
+[profile.release.package.zune-jpeg]
+opt-level = "s"
+[profile.release.package.zune-core]
+opt-level = "s"
+[profile.release.package.zip]
+opt-level = "s"
+[profile.release.package.zlib-rs]
+opt-level = "s"
+[profile.release.package.pp-rs]
+opt-level = "s"
+[profile.release.package.pulldown-cmark]
+opt-level = "s"
+[profile.release.package.serde_path_to_error]
+opt-level = "s"
+[profile.release.package.gay-schema]
+opt-level = "s"
+[profile.release.package.gay-blender]
+opt-level = "s"
+[profile.release.package.avg-vm]
+opt-level = "s"
+[profile.release.package.gay-avg]
+opt-level = "s"
+[profile.release.package.gay-yarn]
+opt-level = "s"
+[profile.release.package.ttf-parser]
+opt-level = "s"
+[profile.release.package.owned_ttf_parser]
+opt-level = "s"
+[profile.release.package.regex-syntax]
+opt-level = "s"
+
 # rav1d from upstream main, not crates.io: 1.1.0 (the latest release) aborts
 # the process on a corrupt AV1 frame. rav1d_submit_frame's on_error unwraps a
 # frame header that rav1d_decode_frame_exit already took, inside the C entry
