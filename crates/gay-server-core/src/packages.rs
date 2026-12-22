@@ -9,7 +9,7 @@
 //! the app's, once each, named `<name>/<file>`.
 
 /// A built-in plugin: its name, the packages its plugin.yaml `requires`,
-/// and its top-level `.ys` files.
+/// and its `.ys` files.
 pub struct Package {
     pub name: &'static str,
     pub requires: &'static [&'static str],
@@ -60,6 +60,13 @@ pub const PACKAGES: &[Package] = &[
         requires: &["auth", "email"],
         files: &[("30-email-link.ys", include_str!("../../../plugins/email-link/30-email-link.ys"))],
         migrations: &[],
+    },
+    Package {
+        name: "quick-match",
+        requires: &[],
+        // In a folder of its own: the top-level file is the game's half.
+        files: &[("30-quick-match.ys", include_str!("../../../plugins/quick-match/server/30-quick-match.ys"))],
+        migrations: &[("001-quick-match.sql", include_str!("../../../plugins/quick-match/migrations/001-quick-match.sql"))],
     },
     Package {
         name: "registry",

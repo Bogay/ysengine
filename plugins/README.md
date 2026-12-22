@@ -12,6 +12,8 @@ plugins/<name>/
   NN-<name>.ys     # top-level .ys files load by file name with the game's
   tests/           # tests and anything else here don't load
   README.md
+  server/          # .ys files for gay-server apps, when a plugin has a half for
+                   # each side (quick-match): crates/gay-server-core/src/packages.rs
 ```
 
 build/prelude.rs embeds each package's top-level `.ys` files and `plugin.yaml` into the

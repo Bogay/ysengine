@@ -1,0 +1,4 @@
+# A matchmaking queue (docs/plugins/quick-match.md). The matches are played on
+# a relay (examples/server/relay); this app only says who plays with whom.
+port: 7879
+requires: [quick-match, rate-limit]
