@@ -1091,3 +1091,71 @@ fn retarget_poses_the_mesh() {
     let (_, r) = draws3d(&mut t, json!([{"mesh": "hero", "retarget": "moves"}]));
     assert!(r.unwrap_err().contains("mesh retarget wants {mesh"));
 }
+
+/// Meshes named by number: "m1" is mesh 1, and so on.
+struct Numbered;
+impl Textures for Numbered {
+    fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+        None
+    }
+    fn mesh(&mut self, name: &str) -> Result<u32, String> {
+        name.strip_prefix('m').and_then(|n| n.parse().ok()).ok_or(format!("no mesh {name}"))
+    }
+}
+
+#[test]
+fn lod_draws_the_band_the_camera_is_in() {
+    let mut t = Numbered;
+    // Along -z from a camera at 0: one tree 5 away, one 50, one 150, one 500.
+    let mut b = Builder::new(&mut t);
+    b.command(&json!({"camera3d": [0, 0, 0], "target": [0, 0, -1], "far": 1000})).unwrap();
+    b.command(&json!({"meshes": [0, 0, -5, 0, 0, -50, 0, 0, -150, 0, 0, -500], "mesh": "m1", "lod": [[40, "m2"], [120, "m3"], [300, null]]})).unwrap();
+    b.command(&json!({"mesh": "m1", "pos": [0, 0, -50], "lod": [[40, "m2"]]})).unwrap();
+    // A band per mesh, each a batch of its own; past 300, nothing.
+    assert_eq!(b.scene.draws.iter().map(|d| (d.mesh, d.batch)).collect::<Vec<_>>(),
+        [(1, 1), (1, 1), (1, 1), (1, 1), (2, 2), (2, 2), (2, 2), (2, 2), (3, 3), (3, 3), (3, 3), (3, 3), (1, 0), (2, 0)]);
+    let cube = DrawInfo { bounds: Some(([-0.5; 3], [0.5; 3])), see_through: false };
+    let shown = |s: &Scene3d| {
+        let mut v: Vec<(u32, f32)> = s.plan((400, 300), |_| cube).into_iter().map(|(i, m)| (s.draws[i].mesh, -m[14])).collect();
+        v.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        v
+    };
+    assert_eq!(shown(&b.scene), [(1, 5.0), (2, 50.0), (2, 50.0), (3, 150.0)]);
+    // The camera moving changes the bands: now 5, 105 and 455 away (and
+    // the tree 40 away is behind it).
+    b.scene.camera.pos = [0.0, 0.0, -45.0];
+    b.scene.camera.target = [0.0, 0.0, -46.0];
+    assert_eq!(shown(&b.scene), [(1, 50.0), (1, 50.0), (2, 150.0)]);
+    // Without lod, an item draws at any distance in view.
+    let mut b = Builder::new(&mut t);
+    b.command(&json!({"meshes": [0, 0, -500], "mesh": "m1"})).unwrap();
+    assert_eq!(b.scene.draws[0].lod, None);
+}
+
+#[test]
+fn lod_takes_bands_nearest_first() {
+    let err = |c: Value| draws3d(&mut Numbered, json!([c])).1.unwrap_err();
+    assert!(err(json!({"mesh": "m1", "lod": [[40, "m2"], [20, "m3"]]})).contains("distances must grow: 20 after 40"));
+    assert!(err(json!({"mesh": "m1", "lod": [[0, "m2"]]})).contains("lod is a list of [distance mesh]"));
+    assert!(err(json!({"meshes": [0, 0, 0], "mesh": "m1", "lod": [40, "m2"]})).starts_with("meshes lod is a list"));
+    assert!(err(json!({"mesh": "m1", "lod": [[40, 2]]})).contains("lod is a list"));
+    assert!(err(json!({"mesh": "m1", "lod": []})).contains("1 to 7 bands"));
+    assert!(err(json!({"mesh": "m1", "lod": [[40, "nope"]]})).contains("no mesh nope"));
+    // nil lod is none.
+    let (d, r) = draws3d(&mut Numbered, json!([{"mesh": "m1", "lod": null}]));
+    r.unwrap();
+    assert_eq!(d.len(), 1);
+}
+
+#[test]
+fn lod_band_keeps_its_attachments_and_id() {
+    let mut t = Armed(Vec::new());
+    let mut b = Builder::new(&mut t);
+    b.record_ids();
+    b.command(&json!({"camera3d": [0, 0, 10]})).unwrap();
+    b.command(&json!({"mesh": "bot", "id": "bot", "lod": [[30, "low"]], "attach": {"hand": [{"mesh": "sword"}]}})).unwrap();
+    // The bot, its sword (in the bot's band), then the low mesh alone.
+    let bands: Vec<(u32, f32)> = b.scene.draws.iter().map(|d| (d.mesh, d.lod.unwrap().far)).collect();
+    assert_eq!(bands, [(7, 900.0), (0, 900.0), (0, f32::INFINITY)]);
+    assert_eq!(b.id_meshes.len(), 1);
+}

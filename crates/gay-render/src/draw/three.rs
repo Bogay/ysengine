@@ -95,77 +95,17 @@ impl<'a> Builder<'a> {
             return self.ribbon(cmd, list);
         } else if let Some(name) = cmd.get("mesh") {
             let Some(name) = name.as_str() else { return Err("mesh needs a name".into()) };
+            let Some(bands) = lod_bands(cmd, name, "mesh")? else { return self.mesh_band(cmd, name, None, true) };
             let model = mesh::model_matrix(cmd)?;
             let model = self.xf3.map_or(model, |g| mesh::mul(&g, &model));
-            let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
-            let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
-            let base = self.textures.mesh(&self.sc(name))?;
-            let mut id = base;
-            let looping = mesh_looping(cmd)?;
-            let layers = cmd.get("anim").map(|a| anim_layers(cmd, a)).transpose()?;
-            let morph_named = mesh_morph(cmd)?;
-            let morph: Vec<(&str, f32)> = morph_named.iter().map(|(k, w)| (k.as_ref(), *w)).collect();
-            let mut pose = mesh_pose(cmd)?;
-            // Another file's clips: they pose this mesh's nodes, and it
-            // plays no clips of its own.
-            let layers = match mesh_retarget(cmd)? {
-                Some(how) => {
-                    let how = RetargetAsk { mesh: self.sc(&how.mesh), ..how };
-                    let mut set = self.textures.retarget_pose(base, &how, layers.as_deref().unwrap_or(&[]), looping)?;
-                    set.extend(pose.into_iter().map(|p| BonePose { node: p.node.to_string().into(), ..p }));
-                    pose = set;
-                    None
+            let at = [model[12], model[13], model[14]];
+            let mut problem = Ok(());
+            for (k, (near, far, band)) in bands.iter().enumerate() {
+                if let Some(band) = band {
+                    problem = problem.and(self.mesh_band(cmd, band, Some(Lod { at, near: *near, far: *far }), k == 0));
                 }
-                None => layers,
-            };
-            if layers.is_some() || !morph.is_empty() || !pose.is_empty() {
-                id = self.textures.posed_mesh(id, layers.as_deref().unwrap_or(&[]), looping, &morph, &pose)?;
             }
-            let t = self.mesh_texture3d(cmd, "mesh", base)?;
-            let blend = self.blend3(cmd)?;
-            let cull = Cull::of(cmd)?;
-            let fog = self.fog3(cmd)?;
-            let (shader, shader_problem) = self.shader3(cmd);
-            let draw = Draw3d {
-                mesh: id,
-                model,
-                tint,
-                unlit,
-                texture: t.texture,
-                linear: t.linear,
-                uv_rect: t.uv_rect,
-                repeat: t.repeat,
-                uv_offset: t.uv_offset,
-                billboard: None,
-                batch: 0,
-                blend,
-                ribbon: None,
-                shader: shader.clone(),
-                range: None,
-                cull,
-                fog,
-                solid: false,
-            };
-            let (draws, parts_problem) = match cmd.get("parts") {
-                Some(parts) => self.mesh_parts(cmd, parts, draw),
-                None => (vec![draw], Ok(())),
-            };
-            let draws = match cmd.get("texture").is_some_and(|v| !v.is_null()) {
-                true => draws,
-                false => self.solid_parts(base, draws),
-            };
-            let (scene, pass) = self.scene3d();
-            scene.draws.extend(draws);
-            let layer = scene.order;
-            if let (Some(ids), Some(name), false) = (&mut self.ids, cmd.get("id").and_then(N::as_str), self.no_ids) {
-                self.id_meshes.push((ids.len(), id, model, pass));
-                let shape = IdShape { id: name.to_string(), hull: Vec::new(), tris: Vec::new() };
-                ids.push(IdRecord { shape, layer, depth: 0.0 });
-            }
-            if let Some(attach) = cmd.get("attach") {
-                self.attach(attach, base, layers.as_deref(), looping, &pose, model)?;
-            }
-            return shader_problem.and(parts_problem).and(t.problem.map_or(Ok(()), Err));
+            return problem;
         } else if cmd.get("billboard").is_some() {
             let t = self.texture3d(cmd, "billboard", "billboard")?;
             let (texture, mut uv_rect, [rw, rh]) = (t.texture, t.uv_rect, t.size);
@@ -193,10 +133,98 @@ impl<'a> Builder<'a> {
             let blend = self.blend3(cmd)?;
             let fog = self.fog3(cmd)?;
             let (shader, shader_problem) = self.shader3(cmd);
-            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None, shader, range: None, cull: Cull::None, fog, solid: false });
+            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None, shader, range: None, cull: Cull::None, fog, solid: false, lod: None });
             return shader_problem.and(t.problem.map_or(Ok(()), Err));
         }
         Ok(())
+    }
+
+    /// A `mesh` command's draws of mesh `name`: all of it, or one band of
+    /// its `lod` list (`first`: the command's own mesh, which alone takes
+    /// `id` and `attach`).
+    fn mesh_band<'v, N: Node<'v>>(&mut self, cmd: N, name: &str, lod: Option<Lod>, first: bool) -> Result<(), String> {
+        use crate::mesh;
+        let model = mesh::model_matrix(cmd)?;
+        let model = self.xf3.map_or(model, |g| mesh::mul(&g, &model));
+        let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
+        let unlit = cmd.get("unlit").and_then(N::as_bool).unwrap_or(false);
+        let base = self.textures.mesh(&self.sc(name))?;
+        let mut id = base;
+        let looping = mesh_looping(cmd)?;
+        let layers = cmd.get("anim").map(|a| anim_layers(cmd, a)).transpose()?;
+        let morph_named = mesh_morph(cmd)?;
+        let morph: Vec<(&str, f32)> = morph_named.iter().map(|(k, w)| (k.as_ref(), *w)).collect();
+        let mut pose = mesh_pose(cmd)?;
+        // Another file's clips: they pose this mesh's nodes, and it
+        // plays no clips of its own.
+        let layers = match mesh_retarget(cmd)? {
+            Some(how) => {
+                let how = RetargetAsk { mesh: self.sc(&how.mesh), ..how };
+                let mut set = self.textures.retarget_pose(base, &how, layers.as_deref().unwrap_or(&[]), looping)?;
+                set.extend(pose.into_iter().map(|p| BonePose { node: p.node.to_string().into(), ..p }));
+                pose = set;
+                None
+            }
+            None => layers,
+        };
+        if layers.is_some() || !morph.is_empty() || !pose.is_empty() {
+            id = self.textures.posed_mesh(id, layers.as_deref().unwrap_or(&[]), looping, &morph, &pose)?;
+        }
+        let t = self.mesh_texture3d(cmd, "mesh", base)?;
+        let blend = self.blend3(cmd)?;
+        let cull = Cull::of(cmd)?;
+        let fog = self.fog3(cmd)?;
+        let (shader, shader_problem) = self.shader3(cmd);
+        let draw = Draw3d {
+            mesh: id,
+            model,
+            tint,
+            unlit,
+            texture: t.texture,
+            linear: t.linear,
+            uv_rect: t.uv_rect,
+            repeat: t.repeat,
+            uv_offset: t.uv_offset,
+            billboard: None,
+            batch: 0,
+            blend,
+            ribbon: None,
+            shader: shader.clone(),
+            range: None,
+            cull,
+            fog,
+            solid: false,
+            lod: None,
+        };
+        let (draws, parts_problem) = match cmd.get("parts") {
+            Some(parts) => self.mesh_parts(cmd, parts, draw),
+            None => (vec![draw], Ok(())),
+        };
+        let draws = match cmd.get("texture").is_some_and(|v| !v.is_null()) {
+            true => draws,
+            false => self.solid_parts(base, draws),
+        };
+        let (scene, pass) = self.scene3d();
+        let before = scene.draws.len();
+        scene.draws.extend(draws);
+        let layer = scene.order;
+        if let (true, Some(ids), Some(name), false) = (first, &mut self.ids, cmd.get("id").and_then(N::as_str), self.no_ids) {
+            self.id_meshes.push((ids.len(), id, model, pass));
+            let shape = IdShape { id: name.to_string(), hull: Vec::new(), tris: Vec::new() };
+            ids.push(IdRecord { shape, layer, depth: 0.0 });
+        }
+        let attached = match cmd.get("attach") {
+            Some(attach) if first => self.attach(attach, base, layers.as_deref(), looping, &pose, model),
+            _ => Ok(()),
+        };
+        // The band's draws, and what is attached to it, show in its band.
+        if let Some(l) = lod {
+            for d in &mut self.scene3d().0.draws[before..] {
+                d.lod.get_or_insert(l);
+            }
+        }
+        attached?;
+        shader_problem.and(parts_problem).and(t.problem.map_or(Ok(()), Err))
     }
 
     /// A 3D draw's `shader:` with its `params:` (None: the built-in), and
@@ -419,59 +447,71 @@ impl<'a> Builder<'a> {
         let colors = batch_colors(cmd, "meshes")?;
         let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
         let unlit = unlit(cmd);
-        let id = self.textures.mesh(&self.sc(name))?;
-        let t = self.mesh_texture3d(cmd, "meshes", id)?;
         let blend = self.blend3(cmd)?;
         let fog = self.fog3(cmd)?;
         let cull = Cull::of(cmd)?;
         let (shader, shader_problem) = self.shader3(cmd);
-        self.batch3d += 1;
-        let (batch, xf3) = (self.batch3d, self.xf3);
-        let pick = cmd.get("id").and_then(N::as_str).filter(|_| self.ids.is_some() && !self.no_ids).map(str::to_string);
-        let (scene, pass) = self.scene3d();
-        let layer = scene.order;
-        scene.draws.reserve(n);
-        let mut models = Vec::new();
-        for (i, p) in a.chunks_exact(3).enumerate() {
-            let s = match &scales {
-                None => scale,
-                Some((v, 1)) => [v[i]; 3],
-                Some((v, _)) => [v[3 * i], v[3 * i + 1], v[3 * i + 2]],
-            };
-            let model = mesh::compose([p[0], p[1], p[2]], rots.as_ref().map_or(&rot, |r| &r[i]), s);
-            let model = xf3.map_or(model, |g| mesh::mul(&g, &model));
-            scene.draws.push(Draw3d {
-                mesh: id,
-                model,
-                tint: colors.as_ref().map_or(tint, |c| c[i]),
-                unlit,
-                texture: t.texture,
-                linear: t.linear,
-                uv_rect: t.uv_rect,
-                repeat: t.repeat,
-                uv_offset: t.uv_offset,
-                billboard: None,
-                batch,
-                blend,
-                ribbon: None,
-                shader: shader.clone(),
-                range: None,
-                cull,
-                fog,
-                solid: false,
-            });
-            if pick.is_some() {
-                models.push(model);
+        let xf3 = self.xf3;
+        let models: Vec<mesh::Mat4> = a
+            .chunks_exact(3)
+            .enumerate()
+            .map(|(i, p)| {
+                let s = match &scales {
+                    None => scale,
+                    Some((v, 1)) => [v[i]; 3],
+                    Some((v, _)) => [v[3 * i], v[3 * i + 1], v[3 * i + 2]],
+                };
+                let model = mesh::compose([p[0], p[1], p[2]], rots.as_ref().map_or(&rot, |r| &r[i]), s);
+                xf3.map_or(model, |g| mesh::mul(&g, &model))
+            })
+            .collect();
+        let bands = lod_bands(cmd, name, "meshes")?.unwrap_or_else(|| vec![(0.0, f32::INFINITY, Some(name.to_string()))]);
+        let lod = bands.len() > 1;
+        let mut problem = shader_problem;
+        for (k, (near, far, band)) in bands.into_iter().enumerate() {
+            let Some(band) = band else { continue };
+            let id = self.textures.mesh(&self.sc(&band))?;
+            let t = self.mesh_texture3d(cmd, "meshes", id)?;
+            // Each band is a batch of its own: one instanced call per mesh.
+            self.batch3d += 1;
+            let batch = self.batch3d;
+            let pick = cmd.get("id").and_then(N::as_str).filter(|_| k == 0 && self.ids.is_some() && !self.no_ids).map(str::to_string);
+            let (scene, pass) = self.scene3d();
+            let layer = scene.order;
+            scene.draws.reserve(n);
+            for (i, model) in models.iter().enumerate() {
+                scene.draws.push(Draw3d {
+                    mesh: id,
+                    model: *model,
+                    tint: colors.as_ref().map_or(tint, |c| c[i]),
+                    unlit,
+                    texture: t.texture,
+                    linear: t.linear,
+                    uv_rect: t.uv_rect,
+                    repeat: t.repeat,
+                    uv_offset: t.uv_offset,
+                    billboard: None,
+                    batch,
+                    blend,
+                    ribbon: None,
+                    shader: shader.clone(),
+                    range: None,
+                    cull,
+                    fog,
+                    solid: false,
+                    lod: lod.then(|| Lod { at: [model[12], model[13], model[14]], near, far }),
+                });
             }
-        }
-        if let (Some(name), Some(ids)) = (pick, &mut self.ids) {
-            // Every item is picked as the batch's id, where it is drawn.
-            for model in models {
-                self.id_meshes.push((ids.len(), id, model, pass));
-                ids.push(IdRecord { shape: IdShape { id: name.clone(), hull: Vec::new(), tris: Vec::new() }, layer, depth: 0.0 });
+            if let (Some(name), Some(ids)) = (pick, &mut self.ids) {
+                // Every item is picked as the batch's id, where it is drawn.
+                for model in &models {
+                    self.id_meshes.push((ids.len(), id, *model, pass));
+                    ids.push(IdRecord { shape: IdShape { id: name.clone(), hull: Vec::new(), tris: Vec::new() }, layer, depth: 0.0 });
+                }
             }
+            problem = problem.and(t.problem.map_or(Ok(()), Err));
         }
-        shader_problem.and(t.problem.map_or(Ok(()), Err))
+        problem
     }
 
     /// `{billboards: [x y z ...], billboard: image}`: many billboards of one
@@ -562,6 +602,7 @@ impl<'a> Builder<'a> {
                 cull: Cull::None,
                 fog,
                 solid: false,
+                lod: None,
             });
         }
         self.scene3d().0.draws.extend(items);
@@ -642,6 +683,7 @@ impl<'a> Builder<'a> {
             cull: Cull::None,
             fog,
             solid: false,
+            lod: None,
         });
         shader_problem.and(t.problem.map_or(Ok(()), Err))
     }
@@ -900,4 +942,43 @@ impl<'a> Builder<'a> {
             std::borrow::Cow::Owned(format!("{}{name}", self.scope))
         }
     }
+}
+
+/// One band of a `lod` list: the squared distances it shows between (near
+/// in, far out) and its mesh (None: nothing drawn).
+type LodBand = (f32, f32, Option<String>);
+
+/// Most bands a `lod` list may have.
+const MAX_LOD_BANDS: usize = 8;
+
+/// A `mesh` or `meshes` command's `lod`: `[[distance mesh] ...]`, nearest
+/// first, each distance above 0 and the one before it, `mesh` a name or nil
+/// (nothing drawn from there on). The bands, as (near, far) squared
+/// distances and the mesh drawn there, start with the command's own `mesh`
+/// from 0; None without `lod`.
+pub(super) fn lod_bands<'v, N: Node<'v>>(cmd: N, name: &str, what: &str) -> Result<Option<Vec<LodBand>>, String> {
+    let Some(list) = cmd.get("lod").filter(|v| !v.is_null()) else { return Ok(None) };
+    let shape = || format!("{what} lod is a list of [distance mesh], nearest first (mesh nil: not drawn from there on), not {}", list.to_json());
+    let items: Vec<N> = list.items().ok_or_else(shape)?.collect();
+    if items.is_empty() || items.len() >= MAX_LOD_BANDS {
+        return Err(format!("{what} lod needs 1 to {} bands, not {}", MAX_LOD_BANDS - 1, items.len()));
+    }
+    let mut bands = vec![(0.0, f32::INFINITY, Some(name.to_string()))];
+    for item in items {
+        let pair: Vec<N> = item.items().ok_or_else(shape)?.collect();
+        let [d, m] = pair[..] else { return Err(shape()) };
+        let Some(d) = d.as_f64().filter(|d| d.is_finite() && *d > 0.0).map(|d| d as f32) else { return Err(shape()) };
+        let last = bands.last_mut().unwrap();
+        if d * d <= last.0 {
+            return Err(format!("{what} lod distances must grow: {d} after {}", last.0.sqrt()));
+        }
+        last.1 = d * d;
+        let m = match (m.is_null(), m.as_str()) {
+            (true, _) => None,
+            (false, Some(m)) => Some(m.to_string()),
+            (false, None) => return Err(shape()),
+        };
+        bands.push((d * d, f32::INFINITY, m));
+    }
+    Ok(Some(bands))
 }
