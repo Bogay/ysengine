@@ -244,10 +244,17 @@ KINDS =::
       here with its sliders; its page shows the shader's code and where the
       technique came from.
 
-# A friction log's links: relative ones go to the file on GitHub when the
-# gallery has the repo's address, and lose their address when it hasn't.
-defn friction-links(card html):
-  base =: card.friction_url
+# A friction log's or PROVENANCE.md's links: relative ones go to the file on
+# GitHub, beside base (the page's own file there), and lose their address
+# without one (a gallery without the repo's address).
+defn friction-links(card html): repo-links(card.friction_url html)
+
+# PROVENANCE.md is in the game's folder: its `source` (tree/main/<name>).
+defn provenance-links(card html):
+  base =: when(card.source str(clojure::string/replace(card.source '/tree/' '/blob/') '/PROVENANCE.md'))
+  =>: repo-links(base html)
+
+defn repo-links(base html):
   clojure::string/replace html LINK:
     fn(m):
       url =: m.2
@@ -278,7 +285,7 @@ defn gallery(kind):
                      'studio_url' when(c.studio str('/repl/?open=' url-encode(str(root c.studio))))
                      'online_servers' clojure::string/join(' ' or(c.servers []))
                      'online' c.online 'live' boolean(c.online || seq(c.servers))
-                     'provenance_html' when(c.provenance get(md-page(c.provenance) 'html')))
+                     'provenance_html' when(c.provenance provenance-links(c get(md-page(c.provenance) 'html'))))
     =>: assoc(g 'games' games)
 
 defn gallery-view(req kind):
