@@ -11,6 +11,9 @@
 //   - a save slot the game writes on the core lands in the page's storage;
 //   - an http request gets the answer it gets on play.html: a GET of JSON, a
 //     missing page, and a host the game's config doesn't list.
+//   - a pick is answered by the renderer (the picking game selects what was clicked);
+//   - a secret the game set goes out in the header that names it, and is kept
+//     in the page's storage; a header naming a missing secret fails the request;
 //   - fs requests get the answers they get on play.html: a write to user://,
 //     reading it back, a list, a missing file and a path that leaves the folder.
 import { spawn } from 'node:child_process';
@@ -27,6 +30,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const GAMES = [
   { name: 'pong', ticks: 120, keys: [['w', 5, 40], ['ArrowDown', 20, 90], [' ', 2, 4]] },
   { name: 'tumble', ticks: 90, keys: [], clicks: [[30, 320, 100]] },
+  { name: 'picking', ticks: 30, keys: [], clicks: [[3, 95, 170], [12, 95, 170]], selected: 'ball' },
   { name: 'delve', ticks: 60, keys: [['ArrowRight', 3, 5], ['ArrowDown', 10, 12], ['ArrowRight', 20, 22], ['ArrowUp', 30, 32]] },
 ];
 
@@ -123,6 +127,7 @@ try {
     check(`${name}: the core page draws a frame`, !flat(b.data), `${b.width}x${b.height}`);
     const share = differing(a.data, b.data);
     check(`${name}: the two pages draw the same frame`, share <= 0.005, `${(share * 100).toFixed(2)}% of the pixels differ`);
+    if (game.selected) check(`${name}: the click picked ${game.selected} on the core`, b.state?.selected === game.selected, JSON.stringify(b.state?.selected));
     await old.p.close();
     await core.p.close();
   }
@@ -172,9 +177,12 @@ defn update(state in):
 defn view(state):
   =>: vector()
 `;
-  const ask = async (page, text = ASKER, want = 3) => {
+  // `reloadThen`: once `text` has its answers, load the page again and run
+  // that game instead (what the page kept is all it starts with).
+  const ask = async (page, text = ASKER, want = 3, sent = [], reloadThen = null) => {
     const { p } = await open(page);
-    const got = await p.evaluate(async ({ text, want }) => {
+    p.on('request', (r) => sent.push([r.url(), r.headers()]));
+    const run = (text, want) => p.evaluate(async ({ text, want }) => {
       const g = window.game;
       g.running = false;
       await new Promise((r) => setTimeout(r, 100));
@@ -182,11 +190,19 @@ defn view(state):
       for (let i = 0; i < 200 && !g.error; i++) {
         await g.exclusive(() => g.update(1 / 60));
         const s = await g.getState();
-        if (Object.keys(s?.got ?? {}).length === want) return { got: s.got, waiting: g.http.waiting() };
+        if (Object.keys(s?.got ?? {}).length === want) return { got: s.got, waiting: g.http.waiting(), stored: Object.keys(localStorage).filter((k) => k.startsWith('gay-engine-secrets:')) };
         await new Promise((r) => setTimeout(r, 25));
       }
       return { error: g.error ?? 'no answers', got: (await g.getState())?.got };
     }, { text, want });
+    const first = await run(text, want);
+    if (!reloadThen || first.error) {
+      await p.close();
+      return first;
+    }
+    await p.reload();
+    await p.waitForFunction(() => window.game?.hasState || window.game?.error, null, { timeout: 120000 });
+    const got = await run(reloadThen.text, reloadThen.want);
     await p.close();
     return got;
   };
@@ -199,6 +215,46 @@ defn view(state):
   check('http on the core: nothing waits once the answers are in', onCore.waiting === false, JSON.stringify(onCore.waiting));
   const eq = JSON.stringify(sorted(onCore.got)) === JSON.stringify(sorted(onPage.got));
   check('http: the same answers as on play.html', eq, eq ? '' : `core ${JSON.stringify(sorted(onCore.got)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(onPage.got)).slice(0, 400)}`);
+
+  // Secrets on the core: the page's vault keeps what the game set, and the
+  // core puts it in the header that names it as the request leaves.
+  const file = `http://localhost:${port}/examples/games/pong/files.json`;
+  const KEEPER = `!ys-0
+defn config():
+  =>: hash-map("title" "keeper" "width" 64 "height" 64 "tick-rate" 60 "http" vector("localhost:${port}"))
+defn init(env):
+  =>: fx(hash-map("got" hash-map()) secret-set("token" "s3cret-e2e") http-get("with" "${file}?with" hash-map("X-Token" http-secret("token"))) http-get("without" "${file}?without" hash-map("X-Token" http-secret("nope"))))
+defn update(state in):
+  =>: assoc(state "got" merge(state.got get(in "http" hash-map())))
+defn view(state):
+  =>: vector()
+`;
+  const coreSent = [];
+  const keptCore = await ask(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`, KEEPER, 2, coreSent);
+  const keptPage = await ask(`play.html?renderer=${RENDERER}&offscreen#pong`, KEEPER, 2);
+  const k = keptCore.got ?? {};
+  const withToken = coreSent.find(([url]) => url.endsWith('?with'));
+  check('secrets on the core: the request goes out with the secret in its header', !keptCore.error && k.with?.ok === true && withToken?.[1]['x-token'] === 's3cret-e2e', JSON.stringify([keptCore.error, k.with?.ok, withToken?.[1]]).slice(0, 300));
+  check('secrets on the core: a header naming no stored secret fails the request, unsent', /no secret named/.test(k.without?.error ?? '') && !coreSent.some(([url]) => url.endsWith('?without')), JSON.stringify(k.without));
+  check('secrets on the core: the page keeps them, sealed', keptCore.stored?.length === 1 && !JSON.stringify(keptCore).includes('s3cret-e2e'), JSON.stringify(keptCore.stored));
+  // A secret only the page's vault holds (set before a reload) reaches the
+  // core: the game after the reload never sets it.
+  const USER = `!ys-0
+defn config():
+  =>: hash-map("title" "keeper" "width" 64 "height" 64 "tick-rate" 60 "http" vector("localhost:${port}"))
+defn init(env):
+  =>: fx(hash-map("got" hash-map()) http-get("later" "${file}?later" hash-map("X-Token" http-secret("token"))))
+defn update(state in):
+  =>: assoc(state "got" merge(state.got get(in "http" hash-map())))
+defn view(state):
+  =>: vector()
+`;
+  const laterSent = [];
+  const later = await ask(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`, KEEPER, 2, laterSent, { text: USER, want: 1 });
+  const laterToken = laterSent.find(([url]) => url.endsWith('?later'));
+  check('secrets on the core: a secret kept before a reload goes out after it', !later.error && later.got?.later?.ok === true && laterToken?.[1]['x-token'] === 's3cret-e2e', JSON.stringify([later.error, later.got?.later, laterToken?.[1]]).slice(0, 300));
+  const keptEq = JSON.stringify(sorted(keptCore.got)) === JSON.stringify(sorted(keptPage.got));
+  check('secrets: the same answers as on play.html', keptEq, keptEq ? '' : `core ${JSON.stringify(sorted(keptCore.got)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(keptPage.got)).slice(0, 400)}`);
 
   // fs on the core: the page's folder carries the requests out, as on
   // play.html (here serve.py's, with user:// in examples/games/pong/user/).

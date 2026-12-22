@@ -8,10 +8,14 @@
 //! the page does the IO, so the same code runs in Node and in a Rust test.
 //!
 //! An `http` request is the core's from the effect to the answer (its
-//! checks, how many are out, which input answers it). Only the
+//! checks, its secrets, how many are out, which input answers it). Only the
 //! sending is the page's: [`WebGame::take_http`] hands it the checked
 //! requests, it sends each with fetch (web/http.js `send`) and gives the
 //! answer back with [`WebGame::http_done`].
+//! The secrets are kept by the page (web/secrets.js): the core asks for
+//! them the first time a request names one ([`WebGame::secrets_wanted`],
+//! [`WebGame::secrets_opened`]) and hands over each one a `secret` effect
+//! sets ([`WebGame::take_secrets`]).
 //!
 //! A game's `fs` requests are the page's to carry out: its folders are the
 //! browser's storage, which answers later than a call returns. The core
@@ -19,6 +23,8 @@
 //! the page, and the page puts the answers in a later input's `fs` (web/fs.js,
 //! whose checks are the core's own, web/engine/src/fs.rs). The core passes
 //! an input's `fs` on as it is, as it does a recording's.
+//! A `pick` effect is answered by the renderer, which the page holds: it
+//! takes them with [`WebGame::take_picks`] and answers in the next input's `picks`.
 
 use gay_core::game::Game;
 use gay_core::platform::{Disk, Meta, Platform};
@@ -102,6 +108,66 @@ impl gay_http::Transport for Fetch {
     }
 }
 
+/// The game's secrets as the core sees them (`gay_http::SecretStore`). The
+/// page keeps them, sealed, and opening them can ask the player (a passkey),
+/// so they are read only once a request names one: until the page has
+/// answered, a lookup says the store is still opening and the request waits.
+#[derive(Default)]
+struct Vault {
+    /// What the page read: the secrets, or why they can't be read.
+    opened: Option<Result<BTreeMap<String, String>, String>>,
+    /// Set (or forgotten) before the page's were read; these win over them.
+    early: BTreeMap<String, Option<String>>,
+    /// A lookup is waiting for the page to read its secrets.
+    wanted: bool,
+    /// Set since the page last took them, for it to keep.
+    to_keep: Vec<(String, Option<String>)>,
+}
+
+#[derive(Clone, Default)]
+struct Secrets(std::sync::Arc<std::sync::Mutex<Vault>>);
+
+impl Secrets {
+    fn vault(&self) -> std::sync::MutexGuard<'_, Vault> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl gay_http::SecretStore for Secrets {
+    fn get(&mut self, name: &str) -> gay_http::Lookup {
+        use gay_http::Lookup;
+        let mut v = self.vault();
+        if let Some(early) = v.early.get(name) {
+            return early.clone().map_or(Lookup::Missing, Lookup::Found);
+        }
+        match &v.opened {
+            Some(Ok(all)) => all.get(name).cloned().map_or(Lookup::Missing, Lookup::Found),
+            Some(Err(why)) => {
+                // This request fails with why; the next one asks the page again.
+                let why = why.clone();
+                v.opened = None;
+                Lookup::Locked(why)
+            }
+            None => {
+                v.wanted = true;
+                Lookup::Opening
+            }
+        }
+    }
+
+    fn set(&mut self, name: String, value: Option<String>) -> Result<(), String> {
+        let mut v = self.vault();
+        match &mut v.opened {
+            Some(Ok(all)) => gay_http::set_secret(all, name.clone(), value.clone())?,
+            _ => {
+                v.early.insert(name.clone(), value.clone());
+            }
+        }
+        v.to_keep.push((name, value));
+        Ok(())
+    }
+}
+
 /// The save slots the game wrote since the page last took them: slot and
 /// data (None: the slot is deleted), in the order written.
 type Saved = Rc<RefCell<Vec<(String, Option<Value>)>>>;
@@ -169,6 +235,8 @@ pub struct WebGame {
     now: Rc<Cell<Duration>>,
     saved: Saved,
     http: Outbox,
+    secrets: Secrets,
+    live: bool,
 }
 
 fn parse(what: &str, json: &str) -> Result<Value, JsError> {
@@ -194,7 +262,7 @@ impl WebGame {
         let page = Page { files: files.files, now: now.clone(), saved: saved.clone(), http: http.clone() };
         let game = Game::open_on(Box::new(page), Path::new(ROOT), seed as u64, Saves::memory(slots), Value::Null, Value::Null)
             .map_err(|e| JsError::new(&format!("{e:#}")))?;
-        Ok(WebGame { game, now, saved, http })
+        Ok(WebGame { game, now, saved, http, secrets: Secrets::default(), live: false })
     }
 
     /// The page's clock, in milliseconds (`performance.now()`), for what the
@@ -290,6 +358,55 @@ impl WebGame {
     #[wasm_bindgen(js_name = setLive)]
     pub fn set_live(&mut self, live: bool) {
         self.game.http.live = live;
+        if live && !std::mem::replace(&mut self.live, true) {
+            // The secrets init set are kept now, as on the desktop.
+            self.game.use_secrets(Some(Box::new(self.secrets.clone())));
+        }
+    }
+
+    /// Whether a request waits for the page to read the game's secrets:
+    /// true once per ask. The page answers with [`WebGame::secrets_opened`].
+    #[wasm_bindgen(js_name = secretsWanted)]
+    pub fn secrets_wanted(&mut self) -> bool {
+        std::mem::take(&mut self.secrets.vault().wanted)
+    }
+
+    /// The game's stored secrets, as JSON text (`{name: value}`), or with
+    /// `locked` why they can't be read: the requests that waited for them go
+    /// out (or fail with why) at the next [`WebGame::take_http`].
+    #[wasm_bindgen(js_name = secretsOpened)]
+    pub fn secrets_opened(&mut self, secrets: &str, locked: Option<String>) -> Result<(), JsError> {
+        let opened = match locked {
+            Some(why) => Err(why),
+            None => {
+                let mut all: BTreeMap<String, String> = serde_json::from_value(parse("secrets", secrets)?).map_err(|e| JsError::new(&format!("secrets: {e}")))?;
+                for (name, value) in std::mem::take(&mut self.secrets.vault().early) {
+                    match value {
+                        Some(v) => all.insert(name, v),
+                        None => all.remove(&name),
+                    };
+                }
+                Ok(all)
+            }
+        };
+        self.secrets.vault().opened = Some(opened);
+        Ok(())
+    }
+
+    /// The secrets set since the last call, for the page to keep, as JSON
+    /// text: `[[name, value, most], ...]` in the order set; value null
+    /// forgets the secret, and `most` is how many a game may keep.
+    #[wasm_bindgen(js_name = takeSecrets)]
+    pub fn take_secrets(&mut self) -> String {
+        let set: Vec<Value> = self.secrets.vault().to_keep.drain(..).map(|(name, value)| serde_json::json!([name, value, gay_http::MAX_SECRETS])).collect();
+        Value::Array(set).to_string()
+    }
+
+    /// The `pick` effects the last update (or init) made, as JSON text, for
+    /// the page's renderer to answer in the next input's `picks`.
+    #[wasm_bindgen(js_name = takePicks)]
+    pub fn take_picks(&mut self) -> String {
+        Value::Array(std::mem::take(&mut self.game.picks)).to_string()
     }
 
     /// The `http` requests to send now, as JSON text: `[[n, request], ...]`,

@@ -16,9 +16,12 @@
 // are the browser's storage): the core hands over what the game asked, and
 // the answers go in with a later input.
 //
-// Not on the core yet, so not in this mode: picks, secrets kept past the
-// page, packs over http, hosted games, online play, hot reload that keeps the
-// state, and the dev tools that ask the YS runtime (debugger, profiler).
+// A `pick` is answered by the page's renderer, and the page's vault keeps the
+// secrets the core's requests use (secrets.js).
+//
+// Not on the core yet, so not in this mode: packs over http, hosted games,
+// online play, hot reload that keeps the state, and the dev tools that ask
+// the YS runtime (debugger, profiler).
 import { Game, fontList } from './engine.js';
 import { send } from './http.js';
 import { loadEngine } from './wasm.js';
@@ -122,7 +125,9 @@ export class CoreGame extends Game {
     this.viewBytes = this.core.viewPacked();
     this.keepSaved();
     this.sendHttp();
+    this.syncSecrets();
     this.fsRequests = JSON.parse(this.core.takeFs());
+    this.picks = JSON.parse(this.core.takePicks());
     this.audio.stopVoices();
     for (const fx of JSON.parse(this.core.initWake())) this.schedule(fx);
   }
@@ -159,14 +164,32 @@ export class CoreGame extends Game {
     loadEngine().then((m) => {
       for (const [n, r] of reqs) {
         const failed = (e) => m.httpFailed(`${e?.message ?? e}`);
-        const sent = r.secrets?.length ? Promise.reject(new Error('secrets are not kept in this mode yet (?core=1)'))
-          : send(m, r, this.http.fetchFn ?? globalThis.fetch.bind(globalThis), this.http.image, null, null, null, () => this.core === core);
+        // The core has filled in the secrets a header names.
+        const sent = send(m, r, this.http.fetchFn ?? globalThis.fetch.bind(globalThis), this.http.image, null, null, null, () => this.core === core);
         sent.then((a) => JSON.stringify(a), failed).then((a) => {
           // A page that loaded the game again has freed this core.
           if (this.core === core) core.httpDone(n, a);
         });
       }
     });
+  }
+
+  /** The page's vault behind the core's secrets (secrets.js, as engine.js
+   *  uses it): keep what the game set, and read them all the first time a
+   *  request names one, which is when a passkey would ask the player. The
+   *  requests that waited go out (or fail with why) once the vault answered. */
+  syncSecrets() {
+    const core = this.core;
+    for (const [name, value, most] of JSON.parse(core.takeSecrets())) {
+      this.secrets().set(name, value, most).then((err) => { if (err) this.log(`[secret] ${err}`); });
+    }
+    if (!core.secretsWanted()) return;
+    const opened = (all, locked) => {
+      if (this.core !== core) return;
+      core.secretsOpened(JSON.stringify(all), locked);
+      this.sendHttp();
+    };
+    this.secrets().all().then((all) => opened(all), (e) => opened({}, `${e?.message ?? e}`));
   }
 
   async getState() {
@@ -186,6 +209,8 @@ export class CoreGame extends Game {
     const core = this.core;
     await this.answerFs(input);
     if (this.core !== core || this.error) return;
+    // What the game asked to pick in the view it last drew: the renderer's answer.
+    this.answerPicks(input);
     this.core.setNow(performance.now());
     let fx;
     try {
@@ -201,7 +226,9 @@ export class CoreGame extends Game {
     this.tick = this.core.tick();
     this.keepSaved();
     this.sendHttp();
+    this.syncSecrets();
     this.fsRequests.push(...JSON.parse(this.core.takeFs()));
+    this.picks.push(...JSON.parse(this.core.takePicks()));
     for (const f of fx) if (!NOT_THE_PAGES.some((k) => k in f)) this.effect(f);
     this.timedTick(t0);
   }
