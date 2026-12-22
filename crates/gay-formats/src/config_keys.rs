@@ -73,6 +73,7 @@ pub struct GameFile {
     pub always_on_top: Option<bool>,
     pub click_through: Option<bool>,
     pub window_moves: Option<bool>,
+    pub take: Option<bool>,
     pub relay: Option<String>,
     pub netcode: Option<String>,
     pub rollback_window: Option<u64>,
@@ -197,6 +198,7 @@ pub const KEYS: &[Key] = &[
     key("always-on-top", Type::Bool, "0.4.0", "the window stays above other windows"),
     key("click-through", Type::Bool, "0.4.0", "clicks go through the window to what is under it"),
     start_only(key("window-moves", Type::Bool, "0.4.0", "the game reads and moves its windows on the desktop (input.windows); Linux runs it through X11")),
+    start_only(key("take", Type::Bool, UNRELEASED, "a desktop run keeps its inputs since the start, for the take effect (docs/takes.md)")),
     start_only(key("relay", Type::Text, "0.1.0", "start in this relay's lobby")),
     start_only(key("netcode", Type::Text, "0.2.0", "online: lockstep (default) or rollback (ysc)")),
     start_only(key("rollback-window", Type::Whole, "0.2.0", "ticks a rollback game may run on guessed inputs (8)")),
@@ -367,6 +369,7 @@ mod tests {
         all["id"] = json!("example.dev/t");
         all["version"] = json!("1.0.0");
         all["performance-record"] = json!(true);
+        all["take"] = json!(true);
         all["buses"] = json!({"voice": {"parent": "sound"}});
         assert_eq!(warn(all.clone()), Vec::<String>::new());
         // Every key in the table is in that config.

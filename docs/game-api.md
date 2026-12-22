@@ -96,6 +96,7 @@ defn config()::
   always-on-top: false # true: the window stays above other windows
   click-through: false # true: clicks go through the window to the desktop or app under it
   window-moves: false # true: the game reads and places its windows on the desktop (see Windows)
+  take: true         # optional: a desktop run keeps its inputs since the start, for the take effect (docs/takes.md)
   relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
   netcode: rollback  # optional: online play by rollback instead of lockstep (ysc; docs/multiplayer.md#rollback)
   rollback-window: 8 # optional: ticks a rollback game may run on guessed inputs before it waits
@@ -119,7 +120,7 @@ defn config()::
 
 A key the engine doesn't know, or a value of the wrong type, gives one warning when the game loads
 (`warning: config: unknown key "tick_rate": did you mean "tick-rate"?`) and is otherwise ignored, so
-a game made for a newer engine still runs. `zoom`, `transparent`, `window-moves`, `relay`,
+a game made for a newer engine still runs. `zoom`, `transparent`, `window-moves`, `take`, `relay`,
 `netcode`, `rollback-window`, `seats` and `max-players` are read when the game starts: changing them
 during a hot reload warns that a restart is needed.
 
@@ -487,6 +488,7 @@ show its own "leave site?" prompt instead.
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](prelude/pick.md) |
 | `{"pick" "mesh" "mesh" "robot" "tag" "robot"}` | a 3D mesh's animation clips and their lengths in seconds, and its bounds: `input.picks` = `{"robot" {"anims" {name seconds} "bounds" [lo hi]}}`; with `"geometry" true` also its triangles as `mesh-make` takes them. See [Animated meshes](3d.md#animated-meshes) and [A mesh's triangles](3d.md#a-meshs-triangles) |
 | `{"pick" "preload" "meshes" ["tree"] "images" ["bark"] "tag" "ruin"}` | load meshes and images before the view draws them: `input.picks` = `{"ruin" {"ready" false "done" 1 "total" 2 "failed" {}}}`; ask each update until it is `ready`. See [Loading ahead and freeing](3d.md#loading-ahead-and-freeing) |
+| `{"take" "save" "id" "bug" "out" "user://bug.jsonl.gz"}` | with `take: true` in `config()`: save every input since the game started as a recording, for a bug report. The next update's `input.take` is `{"bug" {"status" "done" "out" path "updates" n "size" bytes}}`. A live desktop `run` only. See [takes](takes.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
 | `{"update-again" true}` | a turn-based game: one more update straight away, with `input.woke` `"again"` and nothing pressed. For widgets built before this update changed the state (the ui prelude asks for it itself after a frame with ui events). A game that asks every time runs at most about 60 of them a second. Not online |
 | `{"wake-in" 1.0}` | a turn-based game: one more update after that many seconds, with `input.woke` `"timer"`; a later one replaces it, `null` cancels it. An app that changes once a second can stay turn-based. Not online |

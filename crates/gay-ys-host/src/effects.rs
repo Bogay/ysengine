@@ -51,6 +51,7 @@ pub const EFFECTS: &[&str] = &[
     "sound-make",
     "sound-stop",
     "source",
+    "take",
     "tick-rate",
     "title",
     "to-host",

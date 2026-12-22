@@ -2,7 +2,7 @@
 
 use gay_desktop::windowfx::WindowLooks;
 use super::*;
-use gay_core::{game, platform, sandbox};
+use gay_core::sandbox;
 
 impl App {
     /// The logical canvas size: the configured one, or for a resizable game
@@ -91,6 +91,12 @@ impl App {
         let written = if written.is_empty() { written } else { crate::app::effects::written_assets(&self.hosts, &self.game.files.root, &written) };
         if let Some(w) = self.win.as_mut().filter(|_| !written.is_empty()) {
             w.gpu.invalidate_assets(&written);
+        }
+        if let Some(t) = &mut self.take {
+            if self.hosts.used {
+                t.end("a game that hosts others keeps none");
+            }
+            t.input(&mut input);
         }
         if let Some(f) = &mut self.record {
             let _ = writeln!(f, "{input}");
@@ -206,6 +212,11 @@ impl App {
             return;
         }
         self.input.set_locked(self.cursors.locked());
+        if let Some(t) = &mut self.take {
+            for e in fx.iter().filter(|e| e.get("take").is_some()) {
+                t.effect(e, &self.game.files);
+            }
+        }
         // Replays only show what the lobby did.
         if self.replay.is_none() {
             for e in fx.iter().filter(|e| e.get("lobby").is_some()) {
@@ -230,6 +241,7 @@ impl App {
             && !self.game.notify_waiting()
             && self.link.as_ref().is_none_or(|l| l.inbox.is_empty())
             && self.record.is_none()
+            && self.take.as_ref().is_none_or(TakeKeeper::idle)
             && self.net.is_none()
             && self.replay.is_none()
             && !self.hosts.used
@@ -397,24 +409,19 @@ impl App {
     /// for the input and the clock.
     pub(crate) fn restarted(&mut self) {
         if let Some(f) = &mut self.record {
-            let mut head = json!({
-                "format": gay_formats::version::RECORDING_FORMAT,
-                "engine": gay_formats::version::VERSION,
-                "runtime": self.game.runtime_version(),
-                "seed": self.game.seed,
-                "saves": self.game.saves.slots,
-                "scenes": self.game.scenes.hash(),
-                "packs": gay_formats::package::game_packs(&self.game.dir, &game::wanted_plugins(&platform::Native, &self.game.dir).0),
-                "locales": game::player_locales(),
-            });
-            if !self.game.net.is_null() {
-                head["net"] = self.game.net.clone();
-            }
+            let head = recording_head(&self.game, &json!(self.game.saves.slots));
             let _ = f.set_len(0).and_then(|_| f.rewind()).and_then(|_| writeln!(f, "{head}"));
         }
         self.input.clear_edges();
         self.acc = 0.0;
         self.dev_snapshot(None);
+    }
+
+    /// A replay starts from the files as they are now, so a take ends when they change.
+    fn end_take(&mut self) {
+        if let Some(t) = &mut self.take {
+            t.end("the game's files changed while it ran: restart it for a new take");
+        }
     }
 
     pub(crate) fn step(&mut self) {
@@ -433,11 +440,13 @@ impl App {
         if now - self.last_reload_check > Duration::from_millis(300) {
             self.last_reload_check = now;
             if self.game.poll_scenes() {
+                self.end_take();
                 self.dirty = true;
                 println!("[reload] scenes");
             }
             self.game.poll_watches();
             if self.game.poll_reload() {
+                self.end_take();
                 self.dirty = true;
                 println!("[reload] code");
                 self.reported_draw.clear(); // report again after an edit
@@ -529,6 +538,7 @@ impl App {
                 || self.game.sources_waiting()
                 || self.game.notify_waiting()
                 || self.link.as_ref().is_some_and(|l| !l.inbox.is_empty())
+                || self.take.as_ref().is_some_and(TakeKeeper::answered)
                 || (self.hosts.used && self.hosts.answered());
             let woke = self.input.wakes(self.game.config.wake_mouse) || self.close_asked;
             // init's update-again and wake-in.

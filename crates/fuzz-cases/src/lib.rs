@@ -442,6 +442,11 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 let _ = version::check_format("r", &head, version::RECORDING_FORMAT);
             }
         }
+        InputKind::RecordingFile => {
+            if let Ok(load_archive::RecordingFile(Recording { head, .. })) = load::<load_archive::RecordingFile>(data) {
+                let _ = version::check_format("r", &head, version::RECORDING_FORMAT);
+            }
+        }
         InputKind::RemoteMessage => {
             let Some(t) = text() else { return Ok(()) };
             if let Ok(RemoteMessage(m)) = load::<RemoteMessage>(t) {
@@ -542,6 +547,8 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::PluginCall | InputKind::WasmAnswer => vec![],
         InputKind::WasmModule => glob(&["examples/games/*/plugins/terra"], &["wasm"]),
         InputKind::Recording => glob(&["examples/games/*/"], &["jsonl"]),
+        // fuzz/seeds/recording-file/ has a small gzip'd one, in two members.
+        InputKind::RecordingFile => vec![],
         InputKind::RemoteMessage => vec![],
         InputKind::NetMessage | InputKind::Token | InputKind::RejoinSeats => vec![],
         InputKind::ServerConfig => glob(&["examples/server/*/", "website"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),

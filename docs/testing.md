@@ -134,10 +134,11 @@ gay shot examples/games/ledge --input out/jump.jsonl --out out/jump.png --state 
 
 `shot` plays every recorded input (`--ticks N` stops sooner), saves the last frame and, with
 `--state`, the final state as JSON, so a script can compare it with what it expects. `replay`
-shows the same recording in a window, and `movie` makes a GIF or video of it.
+shows the same recording in a window, and `movie` makes a GIF or video of it. A recording may be
+packed with gzip (`jump.jsonl.gz`), as a player's [take](takes.md) is.
 
 A recording is a jsonl file: the first line is a header with the `seed` (it may also carry `saves`,
-`net`, `scenes`, `runtime`, `locales`), and each further line is one tick's input map, the one
+`net`, `scenes`, `code`, `packs`, `version`, `runtime`, `locales`), and each further line is one tick's input map, the one
 `update` gets (see [`update(state input)`](game-api.md#updatestate-input)). Numbers and keys not
 written are filled in (`dt`, `tick`), so a hand-written recording can be short:
 

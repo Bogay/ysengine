@@ -369,6 +369,9 @@ impl App {
                 // The recording continues from the state we resumed from.
                 let _ = f.set_len(len).and_then(|_| f.seek(SeekFrom::Start(len)));
             }
+            if let Some(t) = &mut self.take {
+                t.rewind(self.game.tick);
+            }
             println!("[devtools] resumed from tick {}", self.game.tick);
         }
         // Keys pressed or released while paused do not leak into the game.

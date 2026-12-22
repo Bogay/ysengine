@@ -32,8 +32,7 @@ impl Headless {
         }
         let mut game = Game::open_net(&args.dir, seed, saves, net_env)?;
         if let Some(r) = &recording {
-            r.check_scenes(&game);
-            r.check_packs(&game);
+            r.check(&game);
             game.recorded = true;
             game.sources.replaying();
             game.notify.replaying();

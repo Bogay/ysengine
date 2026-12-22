@@ -12,7 +12,7 @@
 //! archive that unpacks to gigabytes stops with an error.
 #![allow(clippy::disallowed_methods)]
 
-use crate::load::{Fuzzable, InputKind, LoadError};
+use crate::load::{Fuzzable, InputKind, LoadError, Recording};
 use std::io::Read;
 
 /// A game package updated by fetching only what changed (#915): the zip read
@@ -197,6 +197,46 @@ pub fn zip_each<R: Read + std::io::Seek>(r: R, max_total: u64, mut visit: impl F
     Ok(comment)
 }
 
+/// The most bytes a gzip'd recording may unpack to.
+pub const MAX_RECORDING: u64 = 512 << 20;
+
+/// A recording's file: JSON lines, or the same gzip'd (told by its first
+/// bytes; one gzip member or several).
+pub struct RecordingFile(pub Recording);
+
+impl Fuzzable for RecordingFile {
+    const KINDS: &'static [InputKind] = &[InputKind::RecordingFile];
+    type Input<'a> = &'a [u8];
+    fn parse(bytes: &[u8]) -> Result<RecordingFile, LoadError> {
+        let unpacked;
+        let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
+            unpacked = gunzip(bytes, MAX_RECORDING)?;
+            &unpacked
+        } else {
+            bytes
+        };
+        Recording::parse(std::str::from_utf8(bytes).map_err(|_| bad("not text"))?).map(RecordingFile)
+    }
+}
+
+fn gunzip(bytes: &[u8], cap: u64) -> Result<Vec<u8>, LoadError> {
+    let mut out = Vec::new();
+    Capped { inner: flate2::read::MultiGzDecoder::new(bytes), left: cap, cap }.read_to_end(&mut out).map_err(bad)?;
+    Ok(out)
+}
+
+/// Bytes [`gzip`] packed in this process.
+pub fn gunzip_own(bytes: &[u8]) -> Vec<u8> {
+    gunzip(bytes, u64::MAX).unwrap_or_default()
+}
+
+/// One gzip member, packed quickly.
+pub fn gzip(bytes: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(bytes).and_then(|_| gz.finish()).unwrap_or_default()
+}
+
 impl Fuzzable for Files {
     const KINDS: &'static [InputKind] = &[InputKind::PackageArchive];
     type Input<'a> = &'a [u8];
@@ -237,6 +277,19 @@ mod tests {
             t.append_data(&mut h, p, *b).unwrap();
         }
         t.into_inner().unwrap().finish().unwrap()
+    }
+
+    #[test]
+    fn recordings_come_plain_or_packed() {
+        let lines = "{\"seed\":1}\n{\"dt\":0}\n";
+        let want = Recording { head: serde_json::json!({"seed": 1}), inputs: vec![serde_json::json!({"dt": 0})] };
+        assert_eq!(load::<RecordingFile>(lines.as_bytes()).unwrap().0, want);
+        let (a, b) = lines.split_at(11);
+        assert_eq!(load::<RecordingFile>(&[gzip(a.as_bytes()), gzip(b.as_bytes())].concat()).unwrap().0, want);
+        let whole = gzip(lines.as_bytes());
+        assert!(load::<RecordingFile>(&whole[..whole.len() - 9]).is_err(), "cut short");
+        assert!(gunzip(&gzip(&[b'x'; 100]), 99).is_err());
+        assert_eq!(gunzip_own(&whole), lines.as_bytes());
     }
 
     #[test]

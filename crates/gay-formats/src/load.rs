@@ -157,6 +157,8 @@ input_kinds! {
     WasmAnswer = "wasm-answer",
     /// `--input` recordings: a header line and one input per line.
     Recording = "recording",
+    /// The same as a file: plain, or gzip'd (`.jsonl.gz`, what a `take` saves).
+    RecordingFile = "recording-file",
     /// A message on a remote-debugging link, both ways (crates/gay/src/remote/).
     RemoteMessage = "remote-message",
 
