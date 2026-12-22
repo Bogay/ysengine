@@ -245,6 +245,11 @@ defn with-level(id k):
   ask sql(q id):
     \(k(first(get(_ 'rows' []))))
 
+# The level at :id when it is req.account's, or nil.
+defn with-own-level(req k):
+  with-level req.params.id:
+    fn(l): k(if((l && (get(l 'account') == get(req.account 'id'))) l nil))
+
 defn home(req):
   with-levels '' []:
     \(page(req 200 'home' hash-map('title' 'Newest levels' 'levels' _)))
@@ -328,10 +333,17 @@ defn new-bad(req text err):
 
 # Delete a level of req.account's, and its screenshot; k(bool): was there one?
 defn remove-level(req k):
-  ask sql('DELETE FROM levels WHERE id = ? AND account = ?' req.params.id get(req.account 'id')):
+  with-own-level req:
+    fn(l):
+      if l:
+        remove-row(get(l 'id') k)
+        k(false)
+
+defn remove-row(id k):
+  ask sql('DELETE FROM levels WHERE id = ?' id):
     fn(r):
       if (get(r 'changes' 0) > 0):
-        ask(blob-delete(picture-key(req.params.id)) \(k(true)))
+        ask(blob-delete(picture-key(id)) \(k(true)))
         k(false)
 
 defn delete-level(req):
@@ -341,6 +353,7 @@ defn delete-level(req):
 # ---- screenshots: a blob per level, its type told by the file's first
 # bytes and not by what the client says
 
+# id is the level row's, never the URL's: SQLite finds level 1 for "01" too.
 defn picture-key(id): str('levels/' id '/picture')
 
 # The type of a picture from its first 12 bytes in base64, or nil.
@@ -352,7 +365,7 @@ defn picture-type(b64):
     starts('UklGR') && clojure::string/ends-with?(b64 'RUJQ'): 'image/webp'
     else: nil
 
-# Keep upload as the screenshot of the level at :id, then k(), or
+# Keep upload as the screenshot of the level at :id, then k(id), or
 # bad(status error).
 defn store-picture(req upload k bad):
   if upload:
@@ -360,33 +373,40 @@ defn store-picture(req upload k bad):
     bad(400 'no file came')
 
 defn picture-for-owner(req upload k bad):
-  with-level req.params.id:
+  with-own-level req:
     fn(l):
-      if (l && (get(l 'account') == get(req.account 'id'))):
-        check-picture(req get(upload 'handle') k bad)
+      if l:
+        check-picture(get(l 'id') get(upload 'handle') k bad)
         bad(404 'no such level of yours')
 
-defn check-picture(req handle k bad):
+defn check-picture(id handle k bad):
   ask upload-read(handle 0 12):
     fn(r):
       type =: picture-type(get(r 'bytes'))
       if type:
-        keep-picture(req handle type k bad)
+        keep-picture(id handle type k bad)
         bad(400 'a screenshot is a PNG, JPEG or WebP file')
 
-defn keep-picture(req handle type k bad):
-  ask blob-put(picture-key(req.params.id) handle type):
+defn keep-picture(id handle type k bad):
+  ask blob-put(picture-key(id) handle type):
     fn(r):
       if r.ok:
-        ask(sql('UPDATE levels SET picture = 1 WHERE id = ?' req.params.id) \(k()))
+        ask(sql('UPDATE levels SET picture = 1 WHERE id = ?' id) \(k(id)))
         bad(500 'the file store failed')
 
 defn new-picture(req):
   store-picture req first(req.files):
-    \(redirect(303 str('/levels/' req.params.id)))
+    \(redirect(303 str('/levels/' _)))
     \(show-level(req _1 _2))
 
-defn picture(req): blob-reply(picture-key(req.params.id))
+# The row says whether there is one: ids are used again, and a file left
+# behind must not show under a new level.
+defn picture(req):
+  with-level req.params.id:
+    fn(l):
+      if get(l 'picture'):
+        blob-reply(picture-key(get(l 'id')))
+        reply(404)
 
 # ---- signing in
 
@@ -494,7 +514,7 @@ defn api-delete(req):
 
 defn api-picture(req):
   store-picture req req.upload:
-    \(json(hash-map('picture' str('/levels/' req.params.id '/picture'))))
+    \(json(hash-map('picture' str('/levels/' _ '/picture'))))
     \(json(_1 hash-map('error' _2)))
 
 defn api-link(req):

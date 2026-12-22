@@ -238,6 +238,15 @@ async function checks(browser, app, fake, evil, where) {
   check(`${where}: another's token can't delete it`, (await fetch(`${app}/api/levels/${id}`, { method: 'DELETE', headers: { authorization: 'Bearer gh_nope' } })).status, 401);
   check(`${where}: its owner's can`, (await fetch(`${app}/api/levels/${id}`, { method: 'DELETE', headers: auth })).status, 204);
   check(`${where}: and its screenshot is gone`, (await fetch(`${app}/levels/${id}/picture`)).status, 404);
+  // SQLite finds level 2 for "02" too, and the next level gets the freed id.
+  const post = async () => (await (await fetch(`${app}/api/levels`, { method: 'POST', headers: auth, body: JSON.stringify(LEVEL) })).json()).id;
+  const pic = (at, more) => fetch(`${app}${at}`, { headers: { ...auth, 'content-type': 'image/png' }, ...more });
+  const again = await post();
+  check(`${where}: a screenshot sent to 0${again} is level ${again}'s`, [(await (await pic(`/api/levels/0${again}/picture`, { method: 'PUT', body: PNG })).json()).picture, (await pic(`/levels/${again}/picture`)).status], [`/levels/${again}/picture`, 200]);
+  check(`${where}: level 0${again} deletes level ${again}`, [(await pic(`/api/levels/0${again}`, { method: 'DELETE' })).status, (await pic(`/levels/${again}/picture`)).status], [204, 404]);
+  const next = await post();
+  check(`${where}: the next level gets its id and not its screenshot`, [next, (await pic(`/levels/${next}/picture`)).status, (await pic(`/levels/0${next}/picture`)).status], [again, 404, 404]);
+  await pic(`/api/levels/${next}`, { method: 'DELETE' });
   await ann.goto(`${app}/`);
   check(`${where}: the home page lists the level`, await text(ann, '#levels'), 'First steps by ann (3×2)');
   await annCtx.close();
