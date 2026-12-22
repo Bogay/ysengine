@@ -41,7 +41,7 @@ defn form(req): ask(blob-put(str("form/" get(first(req.files) "filename")) get(f
 defn peek(req): ask(upload-read(req.upload.handle 0 4) json)
 defn own(req): blob-reply(key(req) hash-map("etag" "\"v1\"" "content-type" "text/javascript" "content-encoding" "br"))
 defn takes(req): json(map(\(accepts-encoding?(req _)) ["br" "GZIP" "zstd"]))
-defn bytes(req): ask(blob-put-bytes("pics/b64.png" req.body.b64 req.body.type) json)
+defn bytes(req): ask(blob-put-bytes("pics/b64.png" (if req.body.twice str(req.body.b64 req.body.b64) req.body.b64) req.body.type) json)
 defn bad-key(req): ask(blob-put-text("a/../b" "x") json)
 "#;
 
@@ -167,6 +167,8 @@ fn keep_and_send_files() {
     assert_eq!(put(json!({"b64": "not base64!"}))["ok"], false);
     assert_eq!(put(json!({"b64": b64(&[7; 700])}))["ok"], true);
     assert_eq!(h.json("/head/pics/b64.png")["type"], "application/octet-stream");
+    // Past limits.body-kb (1 KB here), which the request's own body must stay under: `twice` doubles it.
+    assert!(put(json!({"b64": b64(&[7; 600]), "twice": true}))["error"].as_str().unwrap().contains("limits.body-kb"));
     h.send("DELETE", "/files/pics/b64.png", "", b"");
 
     // Two keys, one file; it goes with the last of them.

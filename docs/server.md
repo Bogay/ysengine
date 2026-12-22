@@ -332,7 +332,8 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
   unless given; at most `limits.body-kb`).
 - `blob-put-bytes(key base64)`, `blob-put-bytes(key base64 type)`: keep bytes given as standard
   base64, such as a picture an API answers inside its JSON (`application/octet-stream` unless given;
-  at most `limits.body-kb` once decoded). It answers as `blob-put` does.
+  at most `limits.body-kb` once decoded). It answers as `blob-put` does. A `fetch` answer is at most
+  1 MB, so a picture that comes in one is at most about 768 KB.
 - `blob-head(key)`: `{"ok" true "size" n "type" t "sha256" hex "updated" ms}`.
 - `blob-hash(key)`: `{"ok" true "sha256" hex "size" n}` of the stored bytes themselves. It reads the
   whole file when the store has no hash it checked (see "Uploads straight to the bucket").
