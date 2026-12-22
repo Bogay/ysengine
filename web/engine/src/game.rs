@@ -368,6 +368,86 @@ impl WebGame {
         self.game.load_failed()
     }
 
+    /// The debugger (`Game::debug`), as a host's `debug` request or the
+    /// page's dev tools ask: `req` (JSON text) has its settings ("on",
+    /// "breakpoints", "break-next"), a "step" ("into", "over", "out",
+    /// "back", "continue", "pause") and a "value" to read (`{name, path}`),
+    /// carried out in that order as the desktop's hosted game does
+    /// (crates/gay/src/host/ops.rs). Answers `{"state": ..., "value": ...}`.
+    pub fn debug(&mut self, req: &str) -> Result<String, JsError> {
+        let req = parse("debug", req)?;
+        let mut cfg = Map::new();
+        for k in ["on", "breakpoints", "break-next"] {
+            if let Some(v) = req.get(k) {
+                cfg.insert(k.into(), v.clone());
+            }
+        }
+        let mut state = None;
+        if !cfg.is_empty() || self.game.debug_state()["on"] != true {
+            state = Some(self.game.debug(&Value::Object(cfg)));
+        }
+        if let Some(how) = req.get("step").and_then(Value::as_str) {
+            state = Some(self.game.debug_step(how));
+        }
+        let mut out = Map::new();
+        // A problem turning it on (a breakpoint on no line) is in what that answered.
+        out.insert("state".into(), state.unwrap_or_else(|| self.game.debug_state()));
+        if let Some(v) = req.get("value") {
+            let name = v.get("name").and_then(Value::as_str).unwrap_or("");
+            let path = v.get("path").cloned().unwrap_or(Value::Array(Vec::new()));
+            let value = self.game.debug_value(name, &path);
+            out.insert("value".into(), serde_json::json!({ "name": name, "path": path, "value": value }));
+        }
+        Ok(Value::Object(out).to_string())
+    }
+
+    /// The debugger's state as JSON text (`{"on": false}` while it is off).
+    #[wasm_bindgen(js_name = debugState)]
+    pub fn debug_state(&self) -> String {
+        self.game.debug_state().to_string()
+    }
+
+    /// Whether the game is stopped in the debugger: an update does nothing
+    /// until a step or a continue.
+    #[wasm_bindgen(js_name = debugPaused)]
+    pub fn debug_paused(&self) -> bool {
+        self.game.debug_paused()
+    }
+
+    /// The profiler (`Game::profile`): `req` (JSON text) may "take" what it
+    /// counted since it was turned on or last taken (with "report", the
+    /// whole report too: the call tree, the collapsed stacks and a Chrome
+    /// trace named `title`), turn it "on" or off, and turn its "trace"
+    /// (a timeline of calls and ticks) on or off. `gpu_ms` is the GPU's time
+    /// a frame, when the page timed it. Answers `{"rows", "memory",
+    /// "report", "folded", "trace", "tracing"}`, each only when asked for;
+    /// the page adds the frame times it keeps.
+    pub fn profile(&mut self, req: &str, gpu_ms: Option<f64>, title: &str) -> Result<String, JsError> {
+        let req = parse("profile", req)?;
+        let flag = |k: &str| req.get(k).and_then(Value::as_bool);
+        let mut out = Map::new();
+        if flag("take") == Some(true) {
+            let p = self.game.profile_take_all();
+            out.insert("rows".into(), serde_json::json!(p.rows));
+            out.insert("memory".into(), gay_core::memprof::section(&mut self.game));
+            if flag("report") == Some(true) {
+                let base = gay_core::profiler::ReportBase { runtime: format!("{} (browser)", self.game.runtime_version()), profile: &p, gpu: None };
+                let mut r = gay_core::profiler::report(base);
+                r.insert("gpu".into(), gpu_ms.map_or(Value::Null, |ms| serde_json::json!({"timed": true, "ms-per-frame": ms})));
+                out.insert("report".into(), Value::Object(r));
+                out.insert("folded".into(), serde_json::json!(p.folded()));
+                out.insert("trace".into(), p.trace_json(title));
+            }
+        }
+        if let Some(on) = flag("on") {
+            self.game.profile(on);
+        }
+        if let Some(on) = flag("trace") {
+            out.insert("tracing".into(), Value::Bool(self.game.profile_trace(on)));
+        }
+        Ok(Value::Object(out).to_string())
+    }
+
     /// Start the game again from init, with `seed`.
     pub fn restart(&mut self, seed: f64) {
         self.game.seed = seed as u64;
