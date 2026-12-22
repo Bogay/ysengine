@@ -191,21 +191,6 @@ defn ed-cmd-keys(s c):
   s =: if(get(c "open") assoc(s "keys-open" true) s)
   =>: ed-cmd-ok(s c hash-map("keys" rows))
 
-# Make a prefab from an entity, as the Assets tool's New from selected does:
-# prefabs/<name>.yaml gets its look, body, tags and props, and the entity
-# keeps its id, place and the prefab. The name is the entity's (made free)
-# unless "name" gives one.
-defn ed-cmd-prefab-from(s c):
-  id =: str(get(c "id"))
-  name =: if(get(c "name") str(get(c "name")) ed-assets-fresh-prefab(s id))
-  err =: ed-assets-name-error(s name)
-  tool =: get(s "tool")
-  if err:
-    then: ed-cmd-fail(s c err)
-    else:
-      r =: ed-assets-new-prefab(merge(s {"sel" id "tool" "assets"}) name)
-      =>: ed-cmd-wait(vector(assoc(r.0 "tool" tool) r.1) c "as-new-file" hash-map("prefab" name))
-
 # Paint tiles on a tilemap layer, as the Tiles tool does: {"layer" name or
 # index (among the tilemap layers; the only one when left out), "cells"
 # [[cx cy] ...] and/or "rect" [[cx cy] [cx cy]], "tile" value}. A null
@@ -929,6 +914,9 @@ ED-CMDS =::
   play:: vector(ed-cmd-play "scene")
   live-keep:: vector(ed-cmd-live-keep "scene")
   prefab-from:: vector(ed-cmd-prefab-from "entity")
+  prefab-unpack:: vector(ed-cmd-prefab-unpack "entity")
+  prefab-rename:: vector(ed-cmd-prefab-rename nil)
+  prefab-delete:: vector(ed-cmd-prefab-delete nil)
   paint:: vector(ed-cmd-paint "scene")
   layer-get:: vector(ed-cmd-layer-get "scene")
   layer-add:: vector(ed-cmd-layer-add "scene")

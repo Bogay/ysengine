@@ -1,0 +1,403 @@
+!ys-0
+
+# Prefabs as files: one made from an entity and its children (New from
+# selected and Save as prefab, 53-assets.ys and 34-add.ys; the prefab-from
+# command), an instance taken apart again (Unpack), and Rename and Delete.
+#
+# Rename and Delete first read every scene and prefab file to see who uses
+# the prefab. That is s.prefab-op, while it runs: {"op" "rename" or
+# "delete" "name" "to" "cmd" (the command to answer, or nil) "want"
+# [path ...] "text" {path text}}; "ask" true once Delete waits for a yes.
+
+# ---- what a prefab made from an entity holds
+
+# These stay with the entity: where it is, not what it is.
+ED-PREFAB-PLACE =:: [id, pos, rot, scale, parent, bone, inherit]
+
+# The entities under id, all the way down, also those that hang on a child
+# its prefab brings ("<id>/<name>").
+defn ed-prefab-subtree(s id):
+  ents =: ed-entries(s.scene ed-doc(s))
+  in =: ed-prefab-under(ents [id])
+  =>: vec(filter(\((_ != id) && contains?(in _)) map(first ents)))
+
+defn ed-prefab-under(ents ids):
+  in =: set(ids)
+  under? =: \(boolean(_ && (contains?(in _) || some(fn([i] clojure::string/starts-with?(str(_) str(i "/"))) in))))
+  more =: remove(in map(first filter(\(under?(get(second(_) "parent"))) ents)))
+  =>: if(seq(more) ed-prefab-under(ents into(in more)) in)
+
+# {id name}: what each of ids is called in the prefab made from id. names
+# are taken (the children its prefab brings).
+defn ed-prefab-kid-names(ids names):
+  base =: \(last(clojure::string/split(str(_) /\//)))
+  free =: fn([used b] first(remove(\(contains?(used _)) cons(b map(\(str(b _)) iterate(inc 2))))))
+  add =:
+    fn(acc i):
+      n =: free(acc.1 base(i))
+      =>: vector(assoc(acc.0 i n) conj(acc.1 n))
+  =>: first(reduce(add vector({} set(names)) ids))
+
+# The parent p of an entity under id, as its prefab names it: nil for id
+# itself, else a sibling's name.
+defn ed-prefab-parent(id names p):
+  parts =: \(clojure::string/split(str(_) /\//))
+  cond:
+    (nil?(p) || (p == id)): nil
+    contains?(names p): get(names p)
+    clojure::string/starts-with?(p str(id "/")): subs(p (count(id) + 1))
+    else:
+      # On a child that an instance under id brings: <kid>/<name>.
+      kid =: first(filter(\(clojure::string/starts-with?(p str(_ "/"))) keys(names)))
+      =>: if(kid str(get(names kid) subs(p count(kid))) p)
+
+# e's fields as a prefab holds them: its own prefab's merged in.
+defn ed-assets-prefab-of(s e):
+  apply: dissoc ed-merged(get(s "prefabs" {}) e) "prefab" ED-PREFAB-PLACE
+
+# What the prefab made from entity e holds, with its children, as
+# {"data" prefab "names" {id name}}.
+defn ed-prefab-from(s e id):
+  data =: ed-assets-prefab-of(s e)
+  own =: get(data "children")
+  own =: if(map?(own) own {})
+  ids =: ed-prefab-subtree(s id)
+  names =: ed-prefab-kid-names(ids keys(own))
+  # Who listens to whom: a sibling by its name, the entity itself as "..".
+  data =: ed-listens-swap(data names)
+  kid =:
+    fn(i):
+      k =: ed-entity(s.scene ed-doc(s) i)
+      p =: ed-prefab-parent(id names get(k "parent"))
+      k =: ed-listens-swap(k if(p names assoc(names id "..")))
+      =>: vector(get(names i) if(p assoc(dissoc(k "id") "parent" p) dissoc(k "id" "parent")))
+  kids =: into(own map(kid ids))
+  =>: hash-map("data" if(seq(kids) assoc(data "children" kids) data) "names" names)
+
+# ---- who names an entity
+
+# x's listens with the senders in ids {old new} swapped.
+defn ed-listens-swap(x ids):
+  one =:
+    fn(v):
+      cond:
+        map?(v): if(contains?(ids get(v "from")) assoc(v "from" get(ids get(v "from"))) v)
+        else: get(ids v v)
+  all =: \(if(sequential?(_) mapv(one _) one(_)))
+  l =: get(x "listens")
+  =>: if(map?(l) assoc(x "listens" into(l map(\(vector(key(_) all(val(_)))) l))) x)
+
+# doc with every name of an entity in ids {old new} swapped: parents,
+# joints, listens and the camera's follow.
+defn ed-ids-swap(doc ids):
+  at =: fn([m k] if(contains?(ids get(m k)) assoc(m k get(ids get(m k))) m))
+  doc =: assoc(doc "entities" mapv(\(ed-listens-swap(at(_ "parent") ids)) ed-ents(doc)))
+  doc =: if(get(doc "joints") assoc(doc "joints" mapv(\(at(at(_ "a") "b")) get(doc "joints"))) doc)
+  =>: if(map?(get(doc "camera")) assoc(doc "camera" at(get(doc "camera") "follow")) doc)
+
+# ---- make
+
+# Does data (a prefab's) bring prefab name along, itself or through the
+# prefabs its children use?
+defn ed-prefab-holds?(prefabs data name seen):
+  kids =: get(data "children")
+  used =: if(map?(kids) set(keep(\(when(map?(_) get(_ "prefab"))) vals(kids))) set([]))
+  more =: remove(\(contains?(seen _)) used)
+  deep =: \(ed-prefab-holds?(prefabs (get(prefabs _) || {}) name conj(seen _)))
+  inner =: if(map?(kids) some(\(map?(_) && ed-prefab-holds?(prefabs dissoc(_ "prefab") name seen)) vals(kids)) false)
+  =>: boolean(contains?(used name) || inner || some(deep more))
+
+# A prefab name is a file name: letters, digits, - and _.
+defn ed-prefab-name-bad(name):
+  cond:
+    blank?(name): "type a name for the prefab"
+    not(re-matches(/[A-Za-z0-9_-]+/ name)): "prefab names use letters, digits, - and _"
+    else: nil
+
+defn ed-prefab-taken?(s name): contains?(set(get(s "prefab-names" [])) name)
+
+# What is wrong with a new prefab's name; a taken one too.
+defn ed-assets-name-error(s name):
+  =>: ed-prefab-name-bad(name) || when(ed-prefab-taken?(s name) str("there is a prefab " name " already"))
+
+# Why the selected entity can't be written over prefab name, or nil.
+defn ed-prefab-loop(s name):
+  data =: get(ed-prefab-from(s ed-entity(s.scene ed-doc(s) s.sel) s.sel) "data")
+  =>: when(ed-prefab-holds?(get(s "prefabs" {}) data name set([name])) str("a child of it uses the prefab " name ", which can't hold itself"))
+
+# A prefab from the selected entity and its children: write
+# prefabs/<name>.yaml (over the one there), and the entity keeps only its id,
+# place and the prefab (one undo step). Its children are the prefab's now:
+# joints, listens and the camera that name one name "<id>/<child>".
+defn ed-assets-new-prefab(s name):
+  doc =: ed-doc(s)
+  e =: s.sel && doc && ed-entity(s.scene doc s.sel)
+  loop =: when(e ed-prefab-loop(s name))
+  cond:
+    nil?(e): vector(s [])
+    loop: vector(assoc(s "msg" loop) [])
+    else:
+      id =: s.sel
+      r =: ed-prefab-from(s e id)
+      data =: get(r "data")
+      gone =: set(keys(get(r "names")))
+      over =: ed-prefab-taken?(s name)
+      kept =: merge(select-keys(e ED-PREFAB-PLACE) {"id" id "prefab" name})
+      doc2 =: ed-change(s.scene doc id constantly(kept))
+      left =: vec(keep-indexed(fn([i x] when(not(contains?(gone ed-eid(s.scene i x))) x)) ed-ents(doc2)))
+      doc2 =: ed-ids-swap(assoc(doc2 "entities" left) into({} map(\(vector(key(_) str(id "/" val(_)))) get(r "names"))))
+      names =: vec(sort(distinct(conj(get(s "prefab-names" []) name))))
+      s =: merge(s {"prefabs" assoc(get(s "prefabs" {}) name data) "prefab-names" names})
+      st =: merge(ed-tool-state(s) {"tab" 1 "prefab" name "draft" data "tags-draft" nil})
+      s =: assoc(ed-tool-set(ed-edit(s doc2 str("Make prefab " name) nil) st) "msg" str(if(over "wrote over" "made") " prefabs/" name ".yaml"))
+      =>: vector(ed-select(s [id] id) vec(concat([fs-write("as-new-file" str("prefabs/" name ".yaml") data)] ed-assets-show(s name data))))
+
+# ---- take apart
+
+# An instance as plain entities: id with its prefab's fields as its own, and
+# the children the prefab brings as entities "<id>/<name>" under it, so what
+# names them goes on working. Returns s (one undo step).
+defn ed-prefab-unpack(s id):
+  doc =: ed-doc(s)
+  i =: ed-index(s.scene doc id)
+  e =: when(i nth(ed-ents(doc) i))
+  m =: when(e ed-merged(get(s "prefabs" {}) e))
+  kids =: get(m "children")
+  kids =: if(map?(kids) kids {})
+  kid =:
+    fn(n):
+      c =: get(kids n)
+      =>: merge(c hash-map("id" str(id "/" n) "parent" if(get(c "parent") str(id "/" get(c "parent")) id)))
+  more =: mapv(kid sort(filter(\(map?(get(kids _))) keys(kids))))
+  cond:
+    not(ed-prefab-instance?(e)): assoc(s "msg" "select an entity that uses a prefab")
+    (get(e "prefab") && not(contains?(get(s "prefabs" {}) get(e "prefab")))): assoc(s "msg" str("no prefab " get(e "prefab")))
+    else:
+      own =: assoc(dissoc(m "prefab" "children") "id" id)
+      ents =: vec(concat(take(i ed-ents(doc)) [own] more drop((i + 1) ed-ents(doc))))
+      s =: ed-edit(s assoc(doc "entities" ents) str("Unpack " id) nil)
+      =>: assoc(ed-select(s [id] id) "msg" str("unpacked " id))
+
+defn ed-prefab-instance?(e): boolean(e && (get(e "prefab") || map?(get(e "children"))))
+
+# ---- rename and delete
+
+defn ed-prefab-path(name): str("prefabs/" name ".yaml")
+
+# `prefab: name` as a scene or prefab file writes it (YAML or JSON).
+defn ed-prefab-uses-re(name):
+  re-pattern: str("(\\bprefab[\"']?\\s*:\\s*[\"']?)" clojure::string/replace(str(name) "." "[.]") "([\"']?\\s*(?:[,}\\]#\\r\\n]|$))")
+
+defn ed-prefab-text-uses(text name): count(re-seq(ed-prefab-uses-re(name) str(text)))
+
+defn ed-prefab-text-rename(text name to):
+  clojure::string/replace: str(text) ed-prefab-uses-re(name) \(str(nth(_ 1) to nth(_ 2)))
+
+# Every `prefab: name` in data x as `prefab: to`; also in an undo history,
+# whose changes are {"path" [... "prefab"] "old" name "new" name}.
+defn ed-prefab-data-rename(x name to):
+  again =: \(ed-prefab-data-rename(_ name to))
+  swap =: fn([m k] if((get(m k) == name) assoc(m k to) m))
+  cond:
+    map?(x):
+      x =: into(x map(\(vector(key(_) again(val(_)))) x))
+      x =: if((sequential?(get(x "path")) && (last(get(x "path")) == "prefab")) swap(swap(x "old") "new") x)
+      =>: swap(x "prefab")
+    sequential?(x): mapv(again x)
+    else: x
+
+defn ed-prefab-data-uses(x name):
+  cond:
+    map?(x): reduce(+ if((get(x "prefab") == name) 1 0) map(\(ed-prefab-data-uses(_ name)) vals(x)))
+    sequential?(x): reduce(+ 0 map(\(ed-prefab-data-uses(_ name)) x))
+    else: 0
+
+# Why name can't be renamed or deleted now, or nil.
+defn ed-prefab-op-error(s name):
+  st =: get-in(s ["tools" "assets"] {})
+  cond:
+    not(ed-prefab-taken?(s name)): str("no prefab " pr-str(name) " (prefabs " clojure::string/join(", " get(s "prefab-names" [])) ")")
+    (s.mode == "play"): "stop the game first"
+    get(s "prefab-op"): "still busy with the last prefab"
+    ((get(st "prefab") == name) && ed-assets-dirty?(s st)): "save or revert the prefab first"
+    else: nil
+
+# Start op ("rename" or "delete"): read the files that may use it.
+defn ed-prefab-op-start(s op name to cmd):
+  scenes =: map(\(get(_ "path")) filter(\(ed-scene-on-disk?(s get(_ "name"))) s.scenes))
+  want =: vec(distinct(concat(scenes map(ed-prefab-path get(s "prefab-names" [])))))
+  o =: hash-map("op" op "name" name "to" to "cmd" cmd "want" want "text" {})
+  s =: assoc(s "prefab-op" o)
+  s =: if(cmd assoc(s "cmd-wait" {"prefab" true}) s)
+  =>: vector(s mapv(\(fs-read(str("pf-use:" _) _ "text")) want))
+
+# The files' answers; with all of them, the rename or the delete. Returns
+# [s effects].
+defn ed-prefab-op-step(s in):
+  o =: get(s "prefab-op")
+  got =: filter(\(fs-answer(in str("pf-use:" _))) get(o "want"))
+  if (nil?(o) || get(o "ask") || empty?(got)):
+    then: vector(s [])
+    else:
+      bad =: first(keep(\(fs-error(in str("pf-use:" _))) got))
+      text =: into(get(o "text") map(\(vector(_ get(fs-answer(in str("pf-use:" _)) "text" ""))) got))
+      o =: assoc(o "text" text)
+      cond:
+        bad: ed-prefab-op-end(s str("not done - " bad) nil [])
+        (count(text) < count(get(o "want"))): vector(assoc(s "prefab-op" o) [])
+        (get(o "op") == "rename"): ed-prefab-rename(s o)
+        else: ed-prefab-delete-ask(s o)
+
+# Done, or not (ok nil): the message, and the command's reply. Returns
+# [s effects].
+defn ed-prefab-op-end(s msg ok fx):
+  c =: get-in(s ["prefab-op" "cmd"])
+  s =: assoc(dissoc(s "prefab-op") "msg" msg)
+  s =: if(c dissoc(s "cmd-wait") s)
+  cond:
+    nil?(c): vector(s fx)
+    ok: ed-cmd-wait(vector(s fx) c "pf-file" merge(ok {"message" msg}))
+    else: vector(s vec(concat(fx vector(ed-cmd-error(s c msg)))))
+
+# The files (and the open scene as edited) that use the op's prefab, as
+# [name count]; the prefab's own file is left out.
+defn ed-prefab-used-in(s o):
+  name =: get(o "name")
+  open =: ed-scene-path(s s.scene)
+  n =: \(if((_ == open) ed-prefab-data-uses(ed-doc(s) name) ed-prefab-text-uses(get-in(o ["text" _]) name)))
+  paths =: distinct(cons(open remove(\(_ == ed-prefab-path(name)) get(o "want"))))
+  =>: filterv(\(pos?(_.1)) mapv(\(vector(_ n(_))) paths))
+
+# The new name in every file that uses the old one (their text, so comments
+# stay), the prefabs, and the open scene with its undo steps: like the file's
+# name, that is no undo step.
+defn ed-prefab-rename(s o):
+  name =: get(o "name")
+  to =: get(o "to")
+  again =: \(ed-prefab-data-rename(_ name to))
+  used =: ed-prefab-used-in(s o)
+  file =: \(if((_ == ed-prefab-path(name)) ed-prefab-path(to) _))
+  texts =: map(\(vector(file(key(_)) val(_) ed-prefab-text-rename(val(_) name to))) get(o "text"))
+  changed =: map(\(vector(_.0 _.2)) filter(\(_.1 != _.2) texts))
+  prefabs =: again(get(s "prefabs" {}))
+  prefabs =: assoc(dissoc(prefabs name) to get(prefabs name))
+  names =: vec(sort(conj(remove(\(_ == name) get(s "prefab-names" [])) to)))
+  s =: merge(s {"prefabs" prefabs "prefab-names" names "hist" again(s.hist) "disk" again(get(s "disk"))})
+  st =: get-in(s ["tools" "assets"] {})
+  st =: if((get(st "prefab") == name) merge(st {"prefab" to "draft" get(prefabs to)}) if(get(st "prefab") assoc(st "draft" again(get(st "draft"))) st))
+  s =: assoc-in(s ["tools" "assets"] st)
+  where =: if(seq(used) str(" (changed too - " clojure::string/join(", " map(first used)) ")") "")
+  msg =: str("renamed prefab " name " to " to " - code that names it needs the new name" where)
+  fx =: vec(concat([fs-rename("pf-file" ed-prefab-path(name) ed-prefab-path(to))] map(\(fs-write-text(str("pf-write:" _.0) _.0 _.1)) changed) ed-prefabs-show(s)))
+  =>: ed-prefab-op-end(s msg hash-map("prefab" to "used" into({} used)) fx)
+
+# Show the game the prefabs as they are now.
+defn ed-prefabs-show(s):
+  vector: host-restart(GAME merge(ed-host-opts(s) {"prefabs" get(s "prefabs" {})})) host-step(GAME)
+
+# A prefab in use stays; an unused one goes at once for a command, and after
+# a yes in the panel.
+defn ed-prefab-delete-ask(s o):
+  used =: ed-prefab-used-in(s o)
+  cond:
+    seq(used): ed-prefab-op-end(s str("not deleted - " get(o "name") " is used in " clojure::string/join(", " map(\(str(_.0 " (" _.1 ")")) used))) nil [])
+    get(o "cmd"): ed-prefab-delete(s get(o "name"))
+    else: vector(merge(s hash-map("prefab-op" assoc(dissoc(o "text") "ask" true) "msg" str("nothing uses " get(o "name") " in scenes/ or prefabs/"))) [])
+
+defn ed-prefab-delete(s name):
+  st =: get-in(s ["tools" "assets"] {})
+  st =: if((get(st "prefab") == name) dissoc(st "prefab" "draft" "tags-draft") st)
+  names =: vec(remove(\(_ == name) get(s "prefab-names" [])))
+  s =: assoc-in(merge(s {"prefabs" dissoc(get(s "prefabs" {}) name) "prefab-names" names}) ["tools" "assets"] st)
+  ed-prefab-op-end: s str("deleted " ed-prefab-path(name)) hash-map("prefab" name) vector(fs-delete("pf-file" ed-prefab-path(name)))
+
+# Files that couldn't be written, renamed or deleted; and the op's reads.
+defn ed-prefab-answers(s in):
+  bad =: first(filter(\(clojure::string/starts-with?(str(key(_)) "pf-") && get(val(_) "error") && not(clojure::string/starts-with?(str(key(_)) "pf-use:"))) get(in "fs" {})))
+  s =: if(bad assoc(s "msg" str("prefab files - " get(val(bad) "error"))) s)
+  =>: if(bad vector(s vector(fs-list("prefabs" "prefabs"))) ed-prefab-op-step(s in))
+
+# ---- the panel's Rename and Delete (the Assets tool's prefab fields)
+
+# The row naming the open prefab: its file, or what Rename or Delete asks.
+defn ed-prefab-name-row(ui s st name dirty x y w):
+  to =: get(st "renaming")
+  o =: get(s "prefab-op")
+  cond:
+    to:
+      ui =: ui-text-field(ui "pf-to" vector(x y (w - 116) 28) to {"max" 40 "placeholder" "prefab name"})
+      ui =: ui-button(ui "pf-to-ok" vector(((x + w) - 108) y 60 28) "Rename")
+      =>: ui-button(ui "pf-cancel" vector(((x + w) - 44) y 44 28) "x")
+    (get(o "ask") && (get(o "name") == name)):
+      ui =: ui-label(ui str("Delete " ed-clip(name 14) "?") x (y + 6) {"color" "text"})
+      ui =: ui-button(ui "pf-yes" vector(((x + w) - 124) y 64 28) "Delete")
+      =>: ui-button(ui "pf-cancel" vector(((x + w) - 56) y 56 28) "Keep")
+    else: ui-label(ui str(ed-prefab-path(name) if(dirty " *" "")) x (y + 6) {"color" "text"})
+
+# What they did. Returns [s effects].
+defn ed-prefab-clicks(s ui in):
+  st =: ed-tool-state(s)
+  name =: get(st "prefab")
+  to =: if(ui-changed?(ui "pf-to") ui-value(ui "pf-to" "") get(st "renaming"))
+  s =: if((get(st "renaming") && (to != get(st "renaming"))) ed-tool-set(s assoc(st "renaming" to)) s)
+  st =: ed-tool-state(s)
+  ask =: get-in(s ["prefab-op" "ask"])
+  err =: name && ed-prefab-op-error(s name)
+  say =: \(vector(assoc(s "msg" _) []))
+  cond:
+    nil?(name): vector(s [])
+    (ui-clicked?(ui "pf-cancel") || ((get(st "renaming") || ask) && get-in(in ["pressed" "escape"]))):
+      =>: vector(if(ask dissoc(ed-tool-set(s dissoc(st "renaming")) "prefab-op") ed-tool-set(s dissoc(st "renaming"))) [])
+    (ask && ui-clicked?(ui "pf-yes")): ed-prefab-delete(s get-in(s ["prefab-op" "name"]))
+    # Another prefab was picked: the question goes away.
+    (ask && (get-in(s ["prefab-op" "name"]) != name)): vector(dissoc(s "prefab-op") [])
+    (ui-clicked?(ui "pf-rename") && err): say(err)
+    ui-clicked?(ui "pf-rename"): vector(assoc(ed-tool-set(s assoc(st "renaming" name)) "ed-focus" "pf-to") [])
+    (ui-clicked?(ui "pf-to-ok") || ui-submitted?(ui "pf-to")):
+      s2 =: ed-tool-set(s dissoc(st "renaming"))
+      bad =: err || ed-assets-name-error(s to)
+      cond:
+        (to == name): vector(s2 [])
+        bad: say(bad)
+        else: ed-prefab-op-start(s2 "rename" name to nil)
+    (ui-clicked?(ui "pf-delete") && err): say(err)
+    ui-clicked?(ui "pf-delete"): ed-prefab-op-start(s "delete" name nil nil)
+    else: vector(s [])
+
+# ---- the commands
+
+# Make a prefab from an entity and its children, as the Assets tool's New
+# from selected does. The name is the entity's (made free) unless "name"
+# gives one; "replace" true writes over the prefab there.
+defn ed-cmd-prefab-from(s c):
+  id =: str(get(c "id"))
+  name =: if(get(c "name") str(get(c "name")) ed-assets-fresh-prefab(s id))
+  picked =: merge(s {"sel" id "tool" "assets"})
+  err =: if(get(c "replace") (ed-prefab-name-bad(name) || ed-prefab-loop(picked name)) ed-assets-name-error(s name))
+  err =: if((err && not(get(c "replace")) && ed-prefab-taken?(s name)) str(err " (replace true writes over it)") err)
+  if err:
+    then: ed-cmd-fail(s c err)
+    else:
+      r =: ed-assets-new-prefab(picked name)
+      kids =: vec(sort(keys(get-in(r.0 ["prefabs" name "children"] {}))))
+      =>: ed-cmd-wait(vector(assoc(r.0 "tool" get(s "tool")) r.1) c "as-new-file" hash-map("prefab" name "children" kids))
+
+# An instance taken apart: {"id"}. Replies the entities it is now.
+defn ed-cmd-prefab-unpack(s c):
+  id =: str(get(c "id"))
+  s2 =: ed-prefab-unpack(s id)
+  if (ed-doc(s2) == ed-doc(s)):
+    then: ed-cmd-fail(s c str(id " doesn't use a prefab"))
+    else: ed-cmd-ok(s2 c hash-map("id" id "children" ed-prefab-subtree(s2 id)))
+
+defn ed-cmd-prefab-op(op s c):
+  name =: str(get(c "prefab"))
+  to =: str(get(c "to"))
+  err =: ed-prefab-op-error(s name) || when((op == "rename") ed-assets-name-error(s to))
+  =>: if(err ed-cmd-fail(s c err) ed-prefab-op-start(s op name to c))
+
+# {"prefab" name "to" new}: the file and every scene and prefab that uses it.
+defn ed-cmd-prefab-rename(s c): ed-cmd-prefab-op("rename" s c)
+
+# {"prefab" name}: refused while a scene or prefab uses it.
+defn ed-cmd-prefab-delete(s c): ed-cmd-prefab-op("delete" s c)

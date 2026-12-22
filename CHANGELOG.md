@@ -12,6 +12,13 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 - **Smooth heightfields.** `mesh-heightfield` gives each vertex the normal of the slope between
   its neighbours, so terrain shades smoothly instead of in flat facets, and the mesh shares its
   vertices. `{"flat" true}` as a sixth argument keeps the old faceted look.
+- **Prefabs with parts, made and managed in the editor.** Save as prefab and New from selected take
+  the entity's children along, and can write over a prefab that is there (**Replace**). **Unpack**
+  turns an instance back into plain entities, to change its parts and save them again. The Assets
+  tool's prefabs have **Rename**, which also changes every scene and prefab that uses it, and
+  **Delete**, which refuses while one does. From a script: `prefab-from` with `replace: true`,
+  `prefab-unpack`, `prefab-rename` and `prefab-delete`. Renaming an entity now also fixes the
+  `listens` and the camera that name it (docs/editor.md, "Assets").
 - **Set up layers in the editor.** The Tiles tool's new **Settings** button shows the picked layer's
   keys as fields: name, sheet, tileset, tile and cell size, place, z, parallax, shape and hidden,
   with Back, Forward and Delete. **New image layer** adds a picture behind the tiles. A scene's first

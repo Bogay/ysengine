@@ -174,8 +174,8 @@ with the command's reply.
   `assets/`; a light's radius, plus its cone width, energy, height, penumbra and **Casts shadows**; a sprite's [normal map](drawing.md#normal-maps), typed and set with Enter;
   **Occluder** on a rect, circle, poly, polyline, line or sprite look, which makes it cast [shadows](drawing.md#shadows));
   and its `props`. Dragging a number or the colour is one undo step. Enter
-  keeps a new id, tag list or prop value; renaming an entity fixes the joints
-  that name it. A value the entity gets from its prefab shows grey; editing it
+  keeps a new id, tag list or prop value; renaming an entity fixes the joints,
+  children, `listens` and camera that name it. A value the entity gets from its prefab shows grey; editing it
   gives the entity its own, and a **×** at the row's end goes back to the
   prefab's. Props are typed as text: numbers, `true`/`false`, `[a, b]` lists
   and words; the last row adds one (key, value, Enter or **+**), and **×**
@@ -237,7 +237,7 @@ with the command's reply.
 - **The entity list's menu**: right-click a row (it selects it) for **Add child**
   (a box, or a cube in 3D, under it), **Duplicate**, **Rename** (the Inspector's
   Id field), **Delete**, **Save as prefab** (as the Assets tool's New from
-  selected) and **Detach from parent**. Files dragged from the Assets tool into
+  selected), **Unpack prefab** and **Detach from parent**. Files dragged from the Assets tool into
   the view become entities; files dragged from the desktop don't (the engine
   gets no file drops).
 - **Lights**: a [light look](prelude/scene.md#lights) shows over the view as a ring
@@ -350,13 +350,26 @@ still selects and moves things):
   under them. The game shows each change at once (with the scene as edited);
   **Save** writes `prefabs/<name>.yaml` and **Revert** goes back to the file.
   Save or revert before opening another prefab or making a new one.
-- **New from selected** makes a prefab from the selected entity: everything
-  it has but its id, position, rotation and scale (its own prefab's fields
-  included) goes into `prefabs/<name>.yaml`. It asks for the name first,
+  **Rename** changes the file's name and every `prefab: <name>` in `scenes/` and
+  `prefabs/` (their comments stay); code that names it is yours to change.
+  **Delete** asks first, and refuses while a scene or a prefab uses it. Undo
+  takes back neither.
+- **New from selected** makes a prefab from the selected entity and its
+  children: everything it has but its id, place and parent (its own prefab's
+  fields included) goes into `prefabs/<name>.yaml`, and the children into its
+  [`children:`](prelude/scene.md#prefab-children). It asks for the name first,
   offering the entity's id without the trailing number (`crate3` offers
-  `crate`, or `crate2` when that is taken); Make or enter makes it.
-  The entity then uses the new prefab and keeps only its id, place and
-  prefab: one undo step, though the prefab file stays.
+  `crate`, or `crate2` when that is taken); Make or enter makes it. With the name
+  of a prefab that is there, the button becomes **Replace**, and a second press
+  writes over that prefab.
+  The entity then uses the new prefab and keeps only its id, place, parent and
+  prefab. Its children come from the prefab, as `<id>/<child>`, and joints,
+  `listens` and the camera that named one name that. This is one undo step, though
+  the prefab file stays.
+- **Unpack** turns the selected instance into plain entities: its prefab's fields
+  become its own, and each child an entity `<id>/<child>` under it. To change a
+  prefab's parts, unpack an instance, edit it, and save it over the prefab with
+  **New from selected** and **Replace**.
 - **Clips**: the frame clips in `animations/` (files with `frames`, see
   [sprite](prelude/sprite.md#clip-files); timeline clips are the
   [Timeline](#timeline) panel's), each shown by its first frame. Click one
@@ -1224,7 +1237,10 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: duplicate, id: x}` / `{cmd: delete, id: x}` | as the buttons do (both take its children; delete drops their joints too) |
 | `{cmd: attach, id: x, parent: p}` / `{cmd: detach, id: x}` | make x a child of p, or a root, keeping where it is in the world (as a drop on the entity list). Replies the `entity` and its `world` pose; a parent inside x's subtree is refused |
 | `{cmd: select, id: x}` | select it (a shot shows its box and the inspector); no id deselects |
-| `{cmd: prefab-from, id: x, name: p}` | as Assets' New from selected: writes `prefabs/p.yaml` (the name defaults to the entity's) and the entity keeps its id, place and the prefab |
+| `{cmd: prefab-from, id: x, name: p}` | as Assets' New from selected: writes `prefabs/p.yaml` from the entity and its children (the name defaults to the entity's), and the entity keeps its id, place and the prefab. `replace: true` writes over a prefab that is there. Replies `prefab` and the names of its `children` |
+| `{cmd: prefab-unpack, id: x}` | as Unpack: x becomes a plain entity, and its prefab's children entities `x/<child>` under it. Replies their ids as `children` |
+| `{cmd: prefab-rename, prefab: p, to: q}` | rename the file and every use of it in `scenes/` and `prefabs/`; replies once it is written, with the files that used it and how often (`used`) |
+| `{cmd: prefab-delete, prefab: p}` | delete the file; refused while a scene or a prefab uses it (the error says where) |
 | `{cmd: paint, layer: ground, cells: [[1, 1], [2, 1]], tile: wall}` | paint a tilemap layer (`layer`: its name or index, optional with one layer). `rect: [[cx, cy], [cx, cy]]` fills a rectangle; `tile: null` or `erase: true` erases. Cells count in the grid before the command; painting past an edge grows it as the Tiles tool does. On a layer with a `tileset`, a terrain's name is a tile like any other |
 | `{cmd: layer-get}` | the scene's layers in draw order as `layers`: each with its keys, its name as `layer`, and `cols` and `rows` (counts) in place of a tilemap's cells |
 | `{cmd: layer-add, layer: {tilemap: ground, tileset: grass}}` | add a tilemap layer, or an image layer with `layer: {image: sky, parallax: 0.3}`, on top of the others or at place `at` (0 is the furthest back). Its name is made free. A tilemap layer needs a `sheet` or a `tileset`, whose sheet and tile size it takes; without `rows` it gets empty cells that cover the scene. Replies `layer` (the name) and `layers` |
@@ -1403,9 +1419,9 @@ any edit.
 
 - Saving a timeline clip drops the comments in its file, as saving a scene
   does. The Timeline's Curves graph shows one track at a time.
-- Prefabs can't be renamed or deleted from the editor, and only their
-  rotation, scale, colour and tags are fields (edit the rest of
-  `prefabs/*.yaml` by hand; a running game picks the change up).
+- Only a prefab's rotation, scale, colour and tags are fields. The rest changes on an
+  unpacked instance saved over it, or in `prefabs/*.yaml` by hand (a running game picks
+  the change up).
 - No cameras from the editor.
 
 ## Working on the editor
@@ -1453,6 +1469,7 @@ name order before `main.ys`:
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
 | `53-assets-terrain.ys` | The Assets tool's terrain setup (and the `terrain-bits` command's helpers). |
 | `53-assets-override.ys` | The Assets tool's Override: a package's file copied into the game and mapped in config()'s `assets: override:`. |
+| `53-prefabs.ys` | Prefab files: made with children, written over, unpacked, renamed, deleted (and the `prefab-*` commands). |
 | `54-code.ys` | The Code tool: the game's files in tabs (YAMLScript saved and hot reloaded), and its file tree. |
 | `55-code-intel.ys` | The Code tool's problems, completions, signatures and go to definition (and the `lint`, `def-of` and `complete` commands' requests). |
 | `56-input.ys` | The Input tool: `input.yaml`'s actions and keys (and the `input-*`, `bind` and `unbind` commands). |

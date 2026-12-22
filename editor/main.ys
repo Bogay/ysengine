@@ -456,6 +456,9 @@ defn update(s in):
   t0 =: ed-tl-answers(e.0 in)
   # Tilesets (50-terrain.ys).
   t1 =: ed-ts-answers(t0.0 in)
+  # Prefab files renamed or deleted (53-prefabs.ys).
+  pf =: ed-prefab-answers(t1.0 in)
+  t1 =: vector(pf.0 vec(concat(t1.1 pf.1)))
   # String tables (53-assets-text.ys).
   t2 =: ed-lang-answers(t1.0 in)
   # Particle systems and effects (53-assets-fx.ys).

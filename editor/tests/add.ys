@@ -31,7 +31,7 @@ child =: menu(s2 "base" 0)
 dup =: menu(s2 "base" 1)
 ren =: menu(s2 "base" 2)
 del =: menu(s2 "kid" 3)
-loose =: menu(s2 "kid" 6)
+loose =: menu(s2 "kid" 7)
 pf =: menu(s2 "base" 5)
 items =: ed-ent-menu-items(assoc(s2 "sel" "base"))
 

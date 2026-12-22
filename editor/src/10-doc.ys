@@ -66,18 +66,16 @@ defn ed-delete(scene doc id):
       =>: if(contains?(doc "joints") assoc(d "joints" joints) d)
     else: doc
 
-# Rename an entity, and the joints and children that name it. Taken or
-# empty names fail: returns [doc ok].
+# Rename an entity, and what names it: joints, children, listens and the
+# camera (ed-ids-swap, 53-prefabs.ys). Taken or empty names fail: returns
+# [doc ok].
 defn ed-rename(scene doc id new):
   taken =: some(\(_ == new) map(first ed-entries(scene doc)))
   cond:
     (blank?(new) || (new == id)): vector(doc false)
     taken: vector(doc false)
     else:
-      d =: ed-set(scene doc id "id" new)
-      fix =: \(merge(_1 if((get(_1 "a") == id) {"a" new} {}) if((get(_1 "b") == id) {"b" new} {})))
-      d =: assoc(d "entities" mapv(\(if((get(_ "parent") == id) assoc(_ "parent" new) _)) ed-ents(d)))
-      =>: vector(if(contains?(d "joints") assoc(d "joints" mapv(fix get(d "joints"))) d) true)
+      =>: vector(ed-ids-swap(ed-set(scene doc id "id" new) hash-map(id new)) true)
 
 # The keys that give a look its shape.
 ED-SHAPES =:: [rect, circle, poly, polyline, line, sprite, text, mesh, light]
