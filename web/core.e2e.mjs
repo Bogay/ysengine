@@ -11,6 +11,8 @@
 //   - a save slot the game writes on the core lands in the page's storage;
 //   - an http request gets the answer it gets on play.html: a GET of JSON, a
 //     missing page, and a host the game's config doesn't list.
+//   - a game hosts another (waypost's worlds; a game that init opens), which runs
+//     the same on both pages;
 //   - a pick is answered by the renderer (the picking game selects what was clicked);
 //   - a secret the game set goes out in the header that names it, and is kept
 //     in the page's storage; a header naming a missing secret fails the request;
@@ -143,6 +145,39 @@ try {
     await old.p.close();
     await core.p.close();
   }
+
+  // A game whose init opens a hosted game: the effect comes from the core's
+  // init (WebGame.initGames), not from an update.
+  const OPENER = `!ys-0
+defn config():
+  =>: hash-map("title" "opener" "width" 320 "height" 180 "tick-rate" 60)
+defn init(env):
+  =>: fx(hash-map("n" 0) host-open("m" "worlds/meadow") host-play("m"))
+defn update(state in):
+  =>: assoc(state "n" inc(state.n) "inside" host-tick(in "m"))
+defn view(state):
+  =>: vector(hash-map("viewport" "m" "rect" vector(0 0 320 180)))
+`;
+  const opened = async (page) => {
+    const { p } = await open(page);
+    const got = await p.evaluate(async (text) => {
+      const g = window.game;
+      g.running = false;
+      await new Promise((r) => setTimeout(r, 100));
+      g.hosts.wait = true;
+      await g.load(text, { keepState: false });
+      for (let i = 0; i < 20 && !g.error; i++) await g.exclusive(() => g.update(1 / 60));
+      const m = g.hosts.games.get('m');
+      return { error: g.error ?? null, state: await g.getState(), hosted: m ? { tick: m.tick, problem: m.problem, state: await m.game?.getState() } : null };
+    }, OPENER);
+    await p.close();
+    return got;
+  };
+  const openedCore = await opened(`play.html?core=1&renderer=${RENDERER}&offscreen#waypost`);
+  const openedPage = await opened(`play.html?renderer=${RENDERER}&offscreen#waypost`);
+  check('a game init opens on the core runs', !openedCore.error && !!openedCore.hosted && !openedCore.hosted.problem && openedCore.hosted.tick > 0 && openedCore.state?.inside > 0, JSON.stringify(openedCore).slice(0, 300));
+  const openedEq = JSON.stringify(sorted(openedCore)) === JSON.stringify(sorted(openedPage));
+  check('a game init opens: the same host and hosted state as on play.html', openedEq, openedEq ? '' : `core ${JSON.stringify(sorted(openedCore)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(openedPage)).slice(0, 400)}`);
 
   // A save slot written on the core lands in the page's storage, and the next
   // load's init sees it.

@@ -135,7 +135,8 @@ export class CoreGame extends Game {
     this.syncSecrets();
     this.fsRequests = JSON.parse(this.core.takeFs());
     this.picks = JSON.parse(this.core.takePicks());
-    this.gameFx = JSON.parse(this.core.initGames());
+    // A hosted game hosts none itself, as on engine.js.
+    this.gameFx = this.headless ? [] : JSON.parse(this.core.initGames());
     this.audio.stopVoices();
     for (const fx of JSON.parse(this.core.initWake())) this.schedule(fx);
   }
@@ -246,8 +247,10 @@ export class CoreGame extends Game {
     this.fsRequests.push(...JSON.parse(this.core.takeFs()));
     this.picks.push(...JSON.parse(this.core.takePicks()));
     for (const f of fx) {
-      if ('game' in f) this.gameFx.push(f);
-      else if ('to-host' in f) this.onToHost?.(f['to-host']);
+      // As engine.js `take`: a hosted game (headless) hosts none itself, and
+      // its to-host messages wait for its host (host.js reads `toHost`).
+      if ('game' in f) { if (!this.headless) this.gameFx.push(f); }
+      else if ('to-host' in f) { if (this.headless) (this.toHost ??= []).push(f['to-host']); else this.onToHost?.(f['to-host']); }
       else if (!NOT_THE_PAGES.some((k) => k in f)) this.effect(f);
     }
     // Its hosted games advance by this update's dt, on the input routed to them.
