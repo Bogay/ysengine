@@ -1,5 +1,5 @@
 //! `gay fuzz` end to end: it finds a game's mistakes, saves them as recordings that play back, and
-//! leaves a sound game alone.
+//! leaves a sound game alone; a game's `fuzz-key` or a recording takes it farther in.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -125,5 +125,107 @@ fn a_run_ends_when_the_game_quits() {
     assert_eq!(run.status.code(), Some(0), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
     assert!(text.contains("nothing found") && !text.contains("warn"), "{text}");
     assert!(recordings(&out).is_empty());
+
+    // Neither do runs start from the update that quits at the end of a recording.
+    let rec = dir.join("quit.jsonl");
+    std::fs::write(&rec, format!("{{\"seed\": 1}}\n{}{{\"keys\": {{\"escape\": true}}}}\n", "{}\n".repeat(70))).unwrap();
+    let (run, out) = fuzz(&dir, &["--time", "2", "--input", rec.to_str().unwrap()]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(0), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
+    assert!(text.contains("nothing found") && !text.contains("warn") && recordings(&out).is_empty(), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Three rooms in a row, each 150 updates of walking right; the third one's far wall reads past
+/// a list. `more` is added to the source (the game's fuzz hooks).
+fn rooms(name: &str, more: &str) -> PathBuf {
+    let dir = game(
+        name,
+        "  s =:\n    cond:\n      in.keys.left: assoc(s \"x\" (s.x - 2))\n      in.keys.right: assoc(s \"x\" (s.x + 2))\n      else: s\n  room =: get(s \"room\" 1)\n  cond:\n    ((s.x >= 300) && (room < 3)): assoc(s \"room\" (room + 1) \"x\" 0)\n    (s.x >= 300): assoc(s \"got\" nth(s.items 7))\n    else: s\n",
+    );
+    let main = dir.join("main.ys");
+    let src = std::fs::read_to_string(&main).unwrap();
+    std::fs::write(&main, format!("{src}\n{more}")).unwrap();
+    dir
+}
+
+#[test]
+fn a_fuzz_key_leads_runs_through_the_rooms() {
+    // 100 updates a run can't cross a room, let alone three: on its own the fuzzer finds nothing.
+    let dir = rooms("unguided", "");
+    let (run, out) = fuzz(&dir, &["--time", "3", "--depth", "100"]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(0), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
+    assert!(text.contains("the game has no fuzz-key(state), so every run starts after init") && text.contains("nothing found"), "{text}");
+    assert!(!text.contains("cells") && recordings(&out).is_empty(), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // With a cell for every room and 40 pixels, runs start from ever farther right.
+    let dir = rooms("guided", "defn fuzz-key(s): vector(get(s \"room\" 1) quot(s.x 40))\n");
+    let (run, out) = fuzz(&dir, &["--time", "6", "--depth", "100"]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(1), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
+    assert!(text.contains("guided by the game's fuzz-key") && text.contains(" cells, 1 problem"), "{text}");
+    assert!(text.contains("FAIL  update(): ") && text.contains("index 7 out of bounds") && !text.contains("warn"), "{text}");
+    // The recording goes from init through all three rooms, far more than one run's updates,
+    // and plays back: going on from a start point is the same as playing from the start.
+    let found = recordings(&out);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let updates = std::fs::read_to_string(&found[0]).unwrap().lines().count() - 1;
+    assert!(updates >= 370, "{updates} updates can't cross three rooms");
+    let shot = Command::new(env!("CARGO_BIN_EXE_gay")).arg("shot").arg(&dir).arg("--input").arg(&found[0]).arg("--out").arg(dir.join("shot.png")).output().unwrap();
+    let err = String::from_utf8_lossy(&shot.stderr);
+    assert!(!shot.status.success() && err.contains("index 7 out of bounds") && err.contains(&format!("(tick {})", updates - 1)), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_recording_gives_runs_a_start_deep_in_the_game() {
+    let dir = rooms("input", "");
+    // Hand-written: hold right through two rooms and half of the third (70 + 150 + 80 updates).
+    let rec = dir.join("walk.jsonl");
+    let mut lines = vec!["{\"seed\": 5, \"saves\": {\"main\": {\"n\": 2}}}".to_string()];
+    lines.extend((0..300).map(|_| "{\"keys\": {\"right\": true}}".to_string()));
+    std::fs::write(&rec, lines.join("\n")).unwrap();
+    let (run, out) = fuzz(&dir, &["--time", "6", "--depth", "100", "--input", rec.to_str().unwrap()]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(1), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
+    // The recording's seed and save slots are the session's.
+    assert!(text.contains(": seed 5,") && text.contains("runs start after init and along the recording"), "{text}");
+    assert!(text.contains("FAIL  update(): ") && text.contains("index 7 out of bounds") && !text.contains("warn"), "{text}");
+    let found = recordings(&out);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let saved = std::fs::read_to_string(&found[0]).unwrap();
+    let head: serde_json::Value = serde_json::from_str(saved.lines().next().unwrap()).unwrap();
+    assert_eq!((&head["seed"], &head["saves"]["main"]["n"]), (&serde_json::json!(5), &serde_json::json!(2)), "{head}");
+    assert!(saved.lines().count() > 301, "it goes on from the recording");
+
+    // A recording that breaks the game by itself is said so, not fuzzed.
+    lines.extend((0..80).map(|_| "{\"keys\": {\"right\": true}}".to_string()));
+    std::fs::write(&rec, lines.join("\n")).unwrap();
+    let (run, _) = fuzz(&dir, &["--time", "3", "--input", rec.to_str().unwrap()]);
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert!(!run.status.success() && err.contains("the recording itself runs into a problem at update 370"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_fuzz_check_names_what_is_wrong_and_a_broken_hook_is_not_the_games_fault() {
+    let dir = rooms("check", "defn fuzz-check(s):\n  when (s.x < 100): str(\"x fell to \" s.x)\n");
+    let (run, out) = fuzz(&dir, &["--time", "3"]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(1), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
+    assert!(text.contains("FAIL  fuzz-check: x fell to 98"), "{text}");
+    assert_eq!(recordings(&out).len(), 1, "x fell to 98 and to 96 are one problem");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Hooks that fail are warned about once each, and the game still passes.
+    let dir = rooms("hooks", "defn fuzz-key(s): nth(s.items 9)\ndefn fuzz-check(s): nth(s.items 8)\n");
+    let (run, out) = fuzz(&dir, &["--time", "2", "--depth", "50"]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(0), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(text.matches("warn  fuzz-key itself failed").count(), 1, "{text}");
+    assert_eq!(text.matches("warn  fuzz-check itself failed").count(), 1, "{text}");
+    assert!(text.contains("nothing found") && recordings(&out).is_empty(), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
