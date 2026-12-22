@@ -511,7 +511,9 @@ defn update(s in):
   # Plugins that keep working whichever tool is on (25-tools.ys).
   # The engine's answers to the physics tool's mesh questions (59-physics3d.ys).
   pk =: ed-ph3-take-picks(x.0 in)
-  pu =: ed-plugin-updates(pk in)
+  # The 3D view asks for each mesh's bounds and triangles once (52-3d-pick.ys).
+  ma =: ed-3d-mesh-asks(pk)
+  pu =: ed-plugin-updates(ma.0 in)
   s =: ed-sels-fix(pu.0)
   # A button that opens a text field (New, Rename) gives it the focus.
   ui =: if(get(s "ed-focus") ui-focus(ui get(s "ed-focus")) ui)
@@ -529,7 +531,7 @@ defn update(s in):
   s =: live.0
   sync =: ed-sync(s shown)
   isync =: ed-input-sync(s in0 boolean(seq(sync)))
-  out =: vec(concat(a.1 b.1 d.1 e.1 t.1 q.1 ifx c.1 v.1 w.1 dk.1 x.1 pu.1 k.1 live.1 sync isync ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
+  out =: vec(concat(a.1 b.1 d.1 e.1 t.1 q.1 ifx c.1 v.1 w.1 dk.1 x.1 ma.1 pu.1 k.1 live.1 sync isync ui-effects(ui) if((ui2 == ui) [] ui-effects(ui2))))
   # Settings kept in the prefs (snap, the 3D snap steps) save when they
   # change, whichever panel or command changed them.
   out =: vec(concat(out ed-prefs-save-fx(prefs0 ed-prefs(s) out)))

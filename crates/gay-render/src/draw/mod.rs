@@ -773,7 +773,8 @@ pub struct Scene3d {
 /// How a host's `viewport` shows a hosted game's 3D, for an editor's view
 /// of an indoor level (the editor's 3D tool): `cut-y: h` leaves out what is
 /// above world height h, and `full-bright: true` draws the scene in plain
-/// light: every `color` tint white (its alpha kept), each face a grey by
+/// light: every `color` tint white (its alpha kept) except on `blend: add`
+/// draws, each face a grey by
 /// which way it turns and how high it is (`Scene3d::face_shade`, so a box's
 /// top stands out from the floor), no point lights and no fog. The game
 /// itself never sees it.
@@ -814,7 +815,10 @@ impl View3d {
             scene.face_shade = true;
             scene.points.clear();
             scene.camera.fog = None;
-            for d in &mut scene.draws {
+            // A `blend: add` draw (a glow, a beam) keeps its colour: it is
+            // light added over the scene, so a dark one adds little, and white
+            // would cover what is behind it.
+            for d in scene.draws.iter_mut().filter(|d| d.blend != Blend::Add) {
                 d.tint = [1.0, 1.0, 1.0, d.tint[3]];
             }
         }

@@ -275,8 +275,13 @@ with the command's reply.
   entity. Right drag orbits (hold it and WASDQE flies - Shift for speed, the
   wheel while held sets how fast), middle drag pans,
   the wheel zooms, F focuses the selection, 7/1/3 are top/front/side views
-  and 5 toggles ortho. Click an entity to select it (the mesh under the
-  mouse, by its draw id) and drag it to move it over its ground plane;
+  and 5 toggles ortho. The orbit belongs to the view, not the tool: Assets
+  and the other tools keep it, and the right and middle buttons and the
+  wheel move it there too. Click an entity to select it (the mesh under the
+  mouse: at once by the triangles of each mesh, which the editor asks the
+  engine for when the scene opens, then by the engine's own pick of what is
+  drawn there, which wins while nothing has moved) and drag it to move it
+  over its ground plane;
   shift-click adds to the selection, dragging empty space box-selects, and
   the hovered entity is outlined. With several selected the gizmo sits at
   their centre and moves, turns or scales them all together, keeping their
@@ -290,15 +295,16 @@ with the command's reply.
   snap to the panel's **Snap** amounts; the amounts and Grid itself are remembered
   between sessions. Dragging a mesh, sprite or prefab from Assets shows a
   translucent ghost of the thing itself (a prefab's children too) where it
-  will land - on the ground, or on top of the entity under the cursor - and
-  Escape cancels. Play shows the game's own camera
+  will land - on the ground, or on top of the entity under the cursor, on
+  its mesh's surface (a terrain's slope where the cursor is) - and Escape
+  cancels. Play shows the game's own camera
   again.
   For an indoor level the right panel has a **View** row above the
   inspector: **Cut above y** hides everything above the height beside it
   (default 2; dragging or typing a height turns it on), cutting through
   walls, so the ceiling no longer hides the level, and entities above it
   lose their dots and can't be clicked; **Full bright** draws the scene in
-  plain light (no `color` tints, no lamps or fog; each face a grey by which
+  plain light (no `color` tints except on `blend: add` glows, no lamps or fog; each face a grey by which
   way it turns, lighter higher up, so a box's top stands out from the
   floor), so a dark game shows. Both change only the editor's view, for this session:
   the game, Play and `shot`s of the game itself see nothing of them.
@@ -1413,6 +1419,7 @@ name order before `main.ys`:
 | `51-physics-trace.ys` | Tracing a sprite's alpha into convex collider parts (Trace sprite, `trace-collider`). |
 | `51-physics.ys` | The physics tool in 2D: colliders, joints, one-way platforms. |
 | `52-3d.ys` | The 3D tool: orbit camera, grid, move/rotate/scale gizmos, the View row (cut above y, full bright). |
+| `52-3d-pick.ys` | What the mouse ray meets in the 3D view: each mesh's bounds and triangles (asked of the engine once per mesh file), for clicks, hover and Assets drops. |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
 | `53-assets-terrain.ys` | The Assets tool's terrain setup (and the `terrain-bits` command's helpers). |

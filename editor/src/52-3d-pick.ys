@@ -1,0 +1,118 @@
+!ys-0
+
+# What the mouse ray meets in the 3D view (52-3d.ys): an entity's mesh by
+# its bounds, and by its triangles where a click or a drop needs the exact
+# place. The engine answers a mesh pick with both (docs/3d.md, "A mesh's
+# triangles"); the editor asks once per mesh file of the open scene and
+# keeps them in s.mesh-bounds and s.mesh-tris. A look without a mesh (or
+# one not answered yet) is a unit box at the entity's pos, as before.
+
+# The mesh file an entity draws (its first mesh look), or nil.
+defn ed-3d-mesh-of(s e):
+  look =: get(ed-merged(get(s "prefabs" {}) e) "look")
+  looks =: if(sequential?(look) look vector(look))
+  =>: first(keep(\(when(map?(_) get(_ "mesh"))) looks))
+
+# [lo hi] of what the entity draws, in its own space (scale not applied).
+defn ed-3d-local-box(s e):
+  b =: get-in(s ["mesh-bounds" ed-3d-mesh-of(s e)])
+  if (sequential?(b) && (count(b) == 2)): b [[-0.5 -0.5 -0.5] [0.5 0.5 0.5]]
+
+defn ed-3d-scale3(e):
+  sc =: get(e "scale" 1)
+  if number?(sc): vector(sc sc sc) vector(nth(sc 0 1) nth(sc 1 1) nth(sc 2 1))
+
+# The world ray in the entity's own space (turned back, scaled down). The
+# ray's t is the same in both, so hits on different entities compare.
+defn ed-3d-local-ray(ray e):
+  qc =: scene-impl-quat-conj(scene-impl-quat(get(e "rot")))
+  sc =: ed-3d-scale3(e)
+  un =: fn([v] vector((v.0 / ed-3d-nz(sc.0)) (v.1 / ed-3d-nz(sc.1)) (v.2 / ed-3d-nz(sc.2))))
+  =>: ray3(un(quat-rotate(qc v3-sub(get(ray "origin") get(e "pos")))) un(quat-rotate(qc get(ray "dir"))))
+
+defn ed-3d-nz(x): if(zero?(x) 0.000001 x)
+
+defn ed-3d-box-t(s ray e):
+  b =: ed-3d-local-box(s e)
+  =>: ray3-box(ed-3d-local-ray(ray e) hash-map("min" first(b) "max" second(b)))
+
+# Where the ray first meets the entity: its triangles when the editor has
+# them (exact), else its box. nil: it misses.
+defn ed-3d-ray-t(s ray e):
+  t0 =: ed-3d-box-t(s ray e)
+  tris =: when(t0 get-in(s ["mesh-tris" ed-3d-mesh-of(s e)]))
+  cond:
+    nil?(t0): nil
+    tris: ed-3d-tris-t(ed-3d-local-ray(ray e) tris)
+    else: t0
+
+# The nearest t of a ray over a mesh's triangles, or nil. They come in
+# chunks of ED-3D-CHUNK, each with its box ([box tris]), so a ray tests
+# only the chunks it goes through: a big terrain costs a few hundred box
+# tests rather than every triangle (Moller-Trumbore, both faces).
+defn ed-3d-tris-t(ray chunks):
+  o =: get(ray "origin")
+  d =: get(ray "dir")
+  near =: filter(\(ray3-box(ray first(_))) chunks)
+  ts =: mapcat(\(keep(partial(ed-3d-tri-t o d) second(_))) near)
+  =>: when(seq(ts) apply(min ts))
+
+defn ed-3d-tri-t(o d tri):
+  a =: nth(tri 0)
+  e1 =: v3-sub(nth(tri 1) a)
+  e2 =: v3-sub(nth(tri 2) a)
+  p =: v3-cross(d e2)
+  det =: v3-dot(e1 p)
+  when (abs(det) > 0.0000000001):
+    inv =: 1.0 / det
+    tv =: v3-sub(o a)
+    u =: v3-dot(tv p) * inv
+    when ((u >= 0) && (u <= 1)):
+      qv =: v3-cross(tv e1)
+      v =: v3-dot(d qv) * inv
+      when ((v >= 0) && ((u + v) <= 1)):
+        t =: v3-dot(e2 qv) * inv
+        when (t > 0): t
+
+# The height of the entity's top over point p (straight down onto it), or
+# p's own height when nothing is met that way.
+defn ed-3d-top(s e p):
+  t =: ed-3d-ray-t(s ray3(vector(p.0 10000 p.2) [0 -1 0]) e)
+  if t: (10000 - t) p.1
+
+# The engine's mesh answer as triangles in chunks ([box tris], for
+# ed-3d-tris-t): its positions and indices are flat.
+defn ed-3d-geo-tris(geo):
+  ps =: get(geo "positions" [])
+  idx =: get(geo "indices")
+  n =: quot(count(ps) 3)
+  pt =: fn([i] vector(nth(ps (i * 3)) nth(ps ((i * 3) + 1)) nth(ps ((i * 3) + 2))))
+  ids =: if(seq(idx) idx range(n))
+  tris =: map(\(mapv(pt _)) partition(3 ids))
+  =>: mapv(\(vector(ed-3d-tris-box(_) vec(_))) partition-all(ED-3D-CHUNK tris))
+
+ED-3D-CHUNK =: 32
+
+defn ed-3d-tris-box(tris):
+  ps =: apply(concat tris)
+  lo =: mapv(fn([i] (apply(min map(\(nth(_ i)) ps)) - 0.0001)) [0 1 2])
+  hi =: mapv(fn([i] (apply(max map(\(nth(_ i)) ps)) + 0.0001)) [0 1 2])
+  =>: hash-map("min" lo "max" hi)
+
+# The nearest entity of the shown ones under the ray: [t id e], or nil.
+# exact: test triangles (a click, a drop); else bounds only (hover).
+defn ed-3d-ray-hit(s ray exact):
+  f =: if(exact ed-3d-ray-t ed-3d-box-t)
+  hits =: keep(fn([[id e]] when-let([t f(s ray e)] vector(t id e))) ed-3d-shown(s))
+  =>: first(sort-by(first hits))
+
+# Ask the engine about each mesh file of the open scene once: its bounds
+# and triangles (answered in input.picks, taken by ed-ph3-take-pick).
+# Returns [s fx].
+defn ed-3d-mesh-asks(s):
+  asked =: get(s "mesh-asked" hash-set())
+  meshes =: when(ed-3d-scene?(s) distinct(keep(\(ed-3d-mesh-of(s second(_))) ed-3d-entries(s))))
+  new =: vec(remove(\(contains?(asked _)) meshes))
+  if seq(new):
+    then: vector(assoc(s "mesh-asked" into(asked new)) mapv(\(hash-map("pick" "mesh" "mesh" host-asset(GAME _) "tag" str("mesh-info/" _) "geometry" true)) new))
+    else: vector(s [])
