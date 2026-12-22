@@ -17,9 +17,9 @@ impl Game {
         let mut env = json!({
             "seed": self.seed % 2147483648,
             "engine": crate::version::VERSION,
-            // "desktop" for every run of this binary: run, shot, test, replay, dump.
-            // The browser page says "web" (web/engine.js initEnv).
-            "platform": "desktop",
+            // "desktop" for every run of the binary (run, shot, test, replay,
+            // dump); "web" on a page (web/engine/src/game.rs, web/engine.js initEnv).
+            "platform": self.platform.name(),
             // run, replay, shot or test (#490): what kind of run this is.
             "mode": mode(),
             "width": self.config.width,

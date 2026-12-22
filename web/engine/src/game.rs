@@ -228,6 +228,10 @@ impl Platform for Page {
         self.now.get()
     }
 
+    fn name(&self) -> &'static str {
+        "web"
+    }
+
     fn http_transport(&self) -> Option<Box<dyn gay_http::Transport>> {
         Some(Box::new(Fetch(self.http.clone())))
     }
@@ -282,6 +286,9 @@ impl WebGame {
                 _ => return Err(JsError::new("saves must be a map of slot to data")),
             },
         };
+        // The core's runtime stops an endless loop and a runaway allocation,
+        // as the page's own runtimes do.
+        crate::runtime::page_limits();
         // A module has no stderr: the core keeps its messages for `take_notes`.
         gay_core::notes::keep();
         let now = Rc::new(Cell::new(Duration::ZERO));
@@ -298,7 +305,10 @@ impl WebGame {
     /// core times. Set it before a call that should see the time moved on.
     #[wasm_bindgen(js_name = setNow)]
     pub fn set_now(&mut self, ms: f64) {
-        self.now.set(Duration::from_secs_f64(ms.max(0.0) / 1000.0));
+        // Not a number or without end: the clock stays where it was.
+        if ms.is_finite() {
+            self.now.set(Duration::from_secs_f64(ms.max(0.0) / 1000.0));
+        }
     }
 
     /// One update on `input` (JSON text, as a recording's line). Answers the
@@ -666,6 +676,28 @@ impl WebGame {
     #[wasm_bindgen(js_name = initGames)]
     pub fn init_games(&self) -> String {
         Value::Array(self.game.init_games.clone()).to_string()
+    }
+
+    /// Updates a second now: config's `tick-rate`, or what a `tick-rate`
+    /// effect last set (0 is turn-based). The page's loop follows it.
+    #[wasm_bindgen(js_name = tickRate)]
+    pub fn tick_rate(&self) -> u32 {
+        self.game.config.tick_rate
+    }
+
+    /// Whether `load` requests wait for the next update's input: a
+    /// turn-based game's page updates for them.
+    #[wasm_bindgen(js_name = loadWaiting)]
+    pub fn load_waiting(&self) -> bool {
+        self.game.has_load_requests()
+    }
+
+    /// Init's `mesh-make` and `mesh-free` effects, as JSON text, taken out
+    /// of the ones the first update returns: the page's renderer applies
+    /// them before the first frame.
+    #[wasm_bindgen(js_name = takeInitMeshes)]
+    pub fn take_init_meshes(&mut self) -> String {
+        Value::Array(self.game.take_init_meshes()).to_string()
     }
 
     /// The effects init left for the shell (`update-again`, `wake-in`), as JSON text.

@@ -141,6 +141,14 @@ changed and keeps the state, and a changed scene file reaches the game as its ne
 count of the load that last changed their bytes instead. `load(text)` reloads, for the page's
 game and a hosted one; `load(text, { keepState: false })` opens the game again.
 
+A few things the page reads are the core's to say. `env.platform` comes from the platform
+(`Platform::name`: "web" for the page, "desktop" for the binary). A `tick-rate` effect changes the
+rate inside the core, and the page's loop follows `tickRate`. A turn-based game's `load` waits for
+an input that nothing else would bring, so the page asks `loadWaiting` and updates for it. Init's
+meshes come out with `takeInitMeshes`, so the first frame has them. `WebGame.open` sets the YS
+runtime's clock and memory limit (`page_limits` in `web/engine/src/runtime.rs`), as the page's own
+runtimes do: without the clock an endless loop would never stop.
+
 What the core has to say (a refused request, a save that failed) goes to stderr on the desktop.
 A module has none, so the core writes its messages with `note!` (`crates/gay-core/src/notes.rs`),
 `WebGame` keeps them, and the page puts them in its log after each call (`takeNotes`).
