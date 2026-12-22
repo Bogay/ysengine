@@ -134,6 +134,8 @@ jobs:
           path: |
             out/check/
             out/release/
+            out/fuzz/*.log
+            fuzz/regressions/
           if-no-files-found: ignore
 
       - name: Push release/vX.Y.Z and open the pull request

@@ -179,6 +179,8 @@ jobs:
             out/check/
             out/examples-check/*/*.log
             out/examples-check/summary.md
+            out/fuzz/*.log
+            fuzz/regressions/
           if-no-files-found: ignore
 
       - name: Save the cargo cache

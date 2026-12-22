@@ -194,7 +194,8 @@ fn fuzz_one(t: &str, secs: &str) -> bool {
         println!("ok    {t}");
         return true;
     }
-    match crash_file(&fs::read_to_string(&log_path).unwrap_or_default()) {
+    let text = fs::read_to_string(&log_path).unwrap_or_default();
+    match crash_file(&text) {
         Some(crash) if Path::new("fuzz").join(&crash).is_file() => {
             let dir = Path::new("fuzz/regressions").join(t);
             let name = Path::new(&crash).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -204,7 +205,20 @@ fn fuzz_one(t: &str, secs: &str) -> bool {
         }
         _ => println!("FAIL  {t} (log {log_path})"),
     }
+    // Why, in the check's own log too (out/check/fuzz.log), so a CI run
+    // shows it even when the target's log isn't kept.
+    why_failed(&text).iter().for_each(|l| println!("      {l}"));
     false
+}
+
+/// The lines of a failed run's log that say why: the panic and its
+/// message, or libFuzzer's error (a timeout, out of memory, a leak).
+/// At most 12.
+fn why_failed(log: &str) -> Vec<&str> {
+    let lines: Vec<&str> = log.lines().collect();
+    let start = lines.iter().position(|l| l.contains("panicked at")).or_else(|| lines.iter().position(|l| l.starts_with("==") && l.contains("ERROR")));
+    let Some(start) = start else { return Vec::new() };
+    lines[start..].iter().take_while(|l| !l.starts_with("note: run with")).take(12).copied().collect()
 }
 
 /// The last `artifacts/<target>/(crash|timeout|oom|leak)-<hex>` libFuzzer named in its log.
@@ -234,6 +248,15 @@ mod tests {
 
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn says_why_a_run_failed() {
+        let log = "INFO: Seed: 1\n\nthread '<unnamed>' panicked at crates/a.rs:3:5:\nindex out of bounds\nnote: run with `RUST_BACKTRACE=1`\n==1== ERROR: libFuzzer: deadly signal\n";
+        assert_eq!(why_failed(log), ["thread '<unnamed>' panicked at crates/a.rs:3:5:", "index out of bounds"]);
+        let slow = "#2 INITED\n==7== ERROR: libFuzzer: timeout after 10 seconds\nSUMMARY: libFuzzer: timeout\n";
+        assert_eq!(why_failed(slow), ["==7== ERROR: libFuzzer: timeout after 10 seconds", "SUMMARY: libFuzzer: timeout"]);
+        assert!(why_failed("ok\n").is_empty());
     }
 
     #[test]
