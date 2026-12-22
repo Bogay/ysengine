@@ -76,10 +76,15 @@ fn file_key(path: &str) -> Option<String> {
     ok.then(|| p.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
 }
 
+/// The game's folder as the core reads it: each file's bytes and the count
+/// of the load that last changed them, which stands in for the time a disk
+/// keeps (the core's hot reload compares those: `Game::poll_reload`).
+type Disked = Rc<RefCell<BTreeMap<String, (Vec<u8>, u64)>>>;
+
 /// The page as the core's platform: the fetched files, and the clock the
 /// page sets before each call (a wasm module has none of its own).
 struct Page {
-    files: BTreeMap<String, Vec<u8>>,
+    files: Disked,
     now: Rc<Cell<Duration>>,
     saved: Saved,
     http: Outbox,
@@ -188,14 +193,14 @@ fn not_found(path: &Path) -> io::Error {
 
 impl Disk for Page {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        self.rel(path).and_then(|rel| self.files.get(&rel).cloned()).ok_or_else(|| not_found(path))
+        self.rel(path).and_then(|rel| self.files.borrow().get(&rel).map(|f| f.0.clone())).ok_or_else(|| not_found(path))
     }
 
     fn list(&self, dir: &Path) -> io::Result<Vec<PathBuf>> {
         let rel = self.rel(dir).ok_or_else(|| not_found(dir))?;
         let prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
         let mut out: Vec<PathBuf> = Vec::new();
-        for name in self.files.keys() {
+        for name in self.files.borrow().keys() {
             if let Some(rest) = name.strip_prefix(&prefix) {
                 let p = dir.join(rest.split('/').next().unwrap_or(rest));
                 if !out.contains(&p) {
@@ -208,11 +213,13 @@ impl Disk for Page {
 
     fn meta(&self, path: &Path) -> Option<Meta> {
         let rel = self.rel(path)?;
-        if let Some(bytes) = self.files.get(&rel) {
-            return Some(Meta { dir: false, modified: None, len: bytes.len() as u64 });
+        let files = self.files.borrow();
+        if let Some((bytes, load)) = files.get(&rel) {
+            let modified = Some(std::time::UNIX_EPOCH + Duration::from_secs(*load));
+            return Some(Meta { dir: false, modified, len: bytes.len() as u64 });
         }
         let prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
-        self.files.keys().any(|k| k.starts_with(&prefix)).then_some(Meta { dir: true, modified: None, len: 0 })
+        files.keys().any(|k| k.starts_with(&prefix)).then_some(Meta { dir: true, modified: None, len: 0 })
     }
 }
 
@@ -240,6 +247,9 @@ pub struct WebGame {
     http: Outbox,
     secrets: Secrets,
     live: bool,
+    files: Disked,
+    /// How many times the files were given: [`WebGame::reload`] counts.
+    loads: u64,
     /// States a host asked to keep (`game` `keep`): name -> (id in YS, tick,
     /// physics), as the desktop's hosted game keeps them (crates/gay/src/host.rs).
     kept: BTreeMap<String, (u64, u64, gay_physics::Physics)>,
@@ -277,10 +287,11 @@ impl WebGame {
         let now = Rc::new(Cell::new(Duration::ZERO));
         let saved = Saved::default();
         let http = Outbox::default();
-        let page = Page { files: files.files, now: now.clone(), saved: saved.clone(), http: http.clone() };
+        let files: Disked = Rc::new(RefCell::new(files.files.into_iter().map(|(k, v)| (k, (v, 0))).collect()));
+        let page = Page { files: files.clone(), now: now.clone(), saved: saved.clone(), http: http.clone() };
         let game = Game::open_on(Box::new(page), Path::new(ROOT), seed as u64, Saves::memory(slots), Value::Null, overrides)
             .map_err(|e| JsError::new(&format!("{e:#}")))?;
-        Ok(WebGame { game, now, saved, http, secrets: Secrets::default(), live: false, kept: BTreeMap::new() })
+        Ok(WebGame { game, now, saved, http, secrets: Secrets::default(), live: false, files, loads: 0, kept: BTreeMap::new() })
     }
 
     /// The page's clock, in milliseconds (`performance.now()`), for what the
@@ -325,6 +336,36 @@ impl WebGame {
         let list = list.as_array().ok_or_else(|| JsError::new("locales must be a list"))?;
         gay_core::game::set_player_locales(list.iter().filter_map(Value::as_str).map(str::to_string).collect());
         Ok(())
+    }
+
+    /// Hot reload: `files` is the game's folder as it is now. Code that
+    /// changed is compiled again and the state is kept (`Game::poll_reload`),
+    /// and changed scene files reach the game as its next input's
+    /// `scene-edit`. True when something was loaded again; [`WebGame::error`]
+    /// says what is wrong with it.
+    pub fn reload(&mut self, files: WebFiles) -> bool {
+        self.loads += 1;
+        {
+            let mut old = self.files.borrow_mut();
+            let mut new = BTreeMap::new();
+            for (path, bytes) in files.files {
+                let load = match old.get(&path) {
+                    Some((was, load)) if *was == bytes => *load,
+                    _ => self.loads,
+                };
+                new.insert(path, (bytes, load));
+            }
+            *old = new;
+        }
+        let code = self.game.poll_reload();
+        self.game.poll_scenes() || code
+    }
+
+    /// Whether the game's code failed to load: its error stays until the
+    /// code is fixed, and a restart doesn't run it.
+    #[wasm_bindgen(js_name = loadFailed)]
+    pub fn load_failed(&self) -> bool {
+        self.game.load_failed()
     }
 
     /// Start the game again from init, with `seed`.

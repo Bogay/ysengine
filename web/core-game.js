@@ -24,8 +24,7 @@
 // (`hosted`): a headless CoreGame that host.js steps on the input it routes.
 //
 // Not on the core yet, so not in this mode: packs over http,
-// online play, hot reload that keeps the state, and the dev tools that ask
-// the YS runtime (debugger, profiler).
+// online play, and the dev tools that ask the YS runtime (debugger, profiler).
 import { Game, fontList } from './engine.js';
 import { send } from './http.js';
 import { loadEngine } from './wasm.js';
@@ -124,9 +123,10 @@ export class CoreGame extends Game {
     this.coreFiles = files;
   }
 
-  /** Open the game on the core with `text` as its main.ys. The state is not
-   *  kept over a reload yet: the game starts again. */
-  async loadNow(text) {
+  /** Load the game on the core with `text` as its main.ys. A game that is
+   *  running keeps its state (hot reload: the core compiles what changed, as
+   *  `gay run` does when a file changes) unless `keepState` is false. */
+  async loadNow(text, { keepState = true } = {}) {
     this.sourceText = text;
     const t0 = performance.now();
     const m = await loadEngine();
@@ -134,26 +134,38 @@ export class CoreGame extends Game {
     const files = new m.WebFiles();
     for (const [path, bytes] of this.coreFiles) if (path !== 'main.ys') files.add(path, bytes);
     files.add('main.ys', new TextEncoder().encode(text));
-    this.core?.free();
-    this.core = null;
-    this.hasState = false;
     this.notes = () => { for (const line of JSON.parse(m.WebGame.takeNotes())) this.log(line); };
-    try {
-      // A host's scenes in place of the files' (host.js setOverrides).
-      this.core = m.WebGame.open(files, this.seed ?? 1, JSON.stringify(this.saves()), this.sceneOverrides ? JSON.stringify(this.sceneOverrides) : undefined);
-    } catch (e) {
-      this.notes();
-      this.error = String(e?.message ?? e);
-      this.loadFailed = true;
-      this.render();
-      return false;
+    const reload = keepState && !!this.core && this.hasState;
+    if (reload) {
+      try {
+        this.core.reload(files);
+      } catch (e) {
+        // A trap in the module (a panic) leaves the game unusable.
+        this.notes();
+        this.error = `reload: ${e?.message ?? e}`;
+        return false;
+      }
+    } else {
+      this.core?.free();
+      this.core = null;
+      this.hasState = false;
+      try {
+        // A host's scenes in place of the files' (host.js setOverrides).
+        this.core = m.WebGame.open(files, this.seed ?? 1, JSON.stringify(this.saves()), this.sceneOverrides ? JSON.stringify(this.sceneOverrides) : undefined);
+      } catch (e) {
+        this.notes();
+        this.error = String(e?.message ?? e);
+        this.loadFailed = true;
+        this.render();
+        return false;
+      }
+      this.core.setLive(!this.headless);
+      if (this.timeLimit) this.core.setTimeLimit(this.timeLimit);
     }
-    this.core.setLive(!this.headless);
-    if (this.timeLimit) this.core.setTimeLimit(this.timeLimit);
     this.notes();
     this.stats.loadMs = performance.now() - t0;
     this.error = this.core.error() ?? null;
-    this.loadFailed = !!this.error;
+    this.loadFailed = this.core.loadFailed();
     this.reported = new Set();
     const cfg = JSON.parse(this.core.config());
     if (cfg && typeof cfg === 'object') {
@@ -181,7 +193,9 @@ export class CoreGame extends Game {
       this.canvas.width = this.logical().width;
       this.canvas.height = this.logical().height;
     }
-    if (!this.error) this.started();
+    // The kept state drawn by the new view(), or a game that starts.
+    if (reload) { this.tick = this.core.tick(); this.takeView(); }
+    else if (!this.error) this.started();
     this.render();
     return !this.error;
   }

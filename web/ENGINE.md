@@ -126,15 +126,21 @@ on the input it routes there. Its files are the folder's with the open effect's 
 studio's edits or a game package laid over them, and its host's scenes go in as the core's
 overrides (`open`, `setOverrides`). The requests a host makes of it are the core's own calls, as
 on the desktop (`crates/gay/src/host.rs`): `statePaths`, `setState`, `console`, `keep`, `recall`
-and `setTimeLimit`. A reload of a hosted game starts it again, and the debugger and profiler
-answer that they are not there.
+and `setTimeLimit`. The debugger and profiler answer that they are not there.
+
+A hot reload is the core's own (`Game::poll_reload`, the one `gay run` does when a file changes).
+The page hands over the game's folder as it is now (`WebGame.reload`), the core compiles what
+changed and keeps the state, and a changed scene file reaches the game as its next input's
+`scene-edit`. A disk tells the core what changed by each file's time; the page's files carry the
+count of the load that last changed their bytes instead. `load(text)` reloads, for the page's
+game and a hosted one; `load(text, { keepState: false })` opens the game again.
 
 What the core has to say (a refused request, a save that failed) goes to stderr on the desktop.
 A module has none, so the core writes its messages with `note!` (`crates/gay-core/src/notes.rs`),
 `WebGame` keeps them, and the page puts them in its log after each call (`takeNotes`).
 
-Not in that mode yet: packs over `http` (`"as" "pack"`), the page's `?server.NAME=URL`, online play, a hot reload that keeps the state, and the
-debugger and profiler. A game that uses one of the others needs the default page.
+Not in that mode yet: packs over `http` (`"as" "pack"`), the page's `?server.NAME=URL`, online
+play, and the debugger and profiler. A game that uses one of them needs the default page.
 
 Physics runs inside the core (it holds `gay-physics`), so the module links Rapier: 9.0 MB
 gzipped with `WebGame`, 6.6 MB before. The separate `web/physics` module (1.15 MB gzipped) and

@@ -179,6 +179,59 @@ defn view(state):
   const openedEq = JSON.stringify(sorted(openedCore)) === JSON.stringify(sorted(openedPage));
   check('a game init opens: the same host and hosted state as on play.html', openedEq, openedEq ? '' : `core ${JSON.stringify(sorted(openedCore)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(openedPage)).slice(0, 400)}`);
 
+  // Hot reload: new code runs on the state the game had, a file that does
+  // not parse leaves the state and says why, and the fixed file runs on.
+  const counter = (step, extra = '') => `!ys-0
+defn config():
+  =>: hash-map("title" "counter" "width" 64 "height" 64 "tick-rate" 60)
+defn init(env):
+  =>: hash-map("n" 0${extra})
+defn update(state in):
+  =>: assoc(state "n" (state.n + ${step}))
+defn view(state):
+  =>: vector(hash-map("rect" vector(state.n 0 4 4) "color" "#fff"))
+`;
+  const reloaded = async (page) => {
+    const { p } = await open(page);
+    const got = await p.evaluate(async ([one, ten, bad, more]) => {
+      const g = window.game;
+      g.running = false;
+      await new Promise((r) => setTimeout(r, 100));
+      const step = async (k) => { for (let i = 0; i < k && !g.error; i++) await g.exclusive(() => g.update(1 / 60)); };
+      const at = async () => ({ n: (await g.getState())?.n ?? null, tick: g.tick, error: g.error ? 'error' : null });
+      const out = {};
+      await g.load(one, { keepState: false });
+      await step(5);
+      out.before = await at();
+      await g.load(ten);
+      out.kept = await at();
+      await step(2);
+      out.newCode = await at();
+      await g.load(bad);
+      out.broken = await at();
+      await g.load(ten);
+      await step(1);
+      out.fixed = await at();
+      // init changed: its new key joins the kept state.
+      await g.load(more);
+      out.merged = await g.getState();
+      await g.load(one, { keepState: false });
+      out.fresh = await at();
+      return out;
+    }, [counter(1), counter(10), counter(10).replace('assoc(state', 'assoc((state'), counter(10, ' "lives" 3')]);
+    await p.close();
+    return got;
+  };
+  const hotCore = await reloaded(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`);
+  const hotPage = await reloaded(`play.html?renderer=${RENDERER}&offscreen#pong`);
+  check('hot reload on the core keeps the state and the tick', hotCore.kept?.n === 5 && hotCore.kept?.tick === 5, JSON.stringify(hotCore));
+  check('hot reload on the core: the new code runs on the kept state', hotCore.newCode?.n === 25, JSON.stringify(hotCore));
+  check('hot reload on the core: a file that does not parse is an error, and the fixed one runs on', hotCore.broken?.error === 'error' && hotCore.fixed?.n === 35 && !hotCore.fixed?.error, JSON.stringify(hotCore));
+  check('hot reload on the core: a new init key joins the state', hotCore.merged?.lives === 3 && hotCore.merged?.n === 35, JSON.stringify(hotCore));
+  check('a load that does not keep the state starts the game again', hotCore.fresh?.n === 0 && hotCore.fresh?.tick === 0, JSON.stringify(hotCore));
+  const hotEq = JSON.stringify(sorted(hotCore)) === JSON.stringify(sorted(hotPage));
+  check('hot reload: the same as on play.html', hotEq, hotEq ? '' : `core ${JSON.stringify(sorted(hotCore))} ... engine.js ${JSON.stringify(sorted(hotPage))}`);
+
   // A save slot written on the core lands in the page's storage, and the next
   // load's init sees it.
   const { p } = await open(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`);

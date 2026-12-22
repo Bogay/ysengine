@@ -13,7 +13,8 @@
 //   - host-eval runs YS in the hosted game (S is its state; "set" replaces
 //     it), and its log lines come back as host-logs-of;
 //   - host-step's input: the first update gets it, the rest hold its keys.
-//   - host-keep and host-recall: the state and tick go back to the kept ones.
+//   - host-keep and host-recall: the state and tick go back to the kept ones;
+//   - a hosted game's reload keeps its state and runs the changed file.
 // `node web/host.e2e.mjs core` runs it all on play.html?core=1, where the
 // hosting game and each hosted game run on the game core (web/core-game.js).
 // It writes its games under examples/games/zzh-*/ and removes them after.
@@ -139,6 +140,18 @@ try {
     const [p] = await open('zzh-nest');
     const ok = await until(p, 'b', 'h.tick >= 10');
     check('nested folder with src/ (serve.py sources.json)', ok, JSON.stringify(await hostOf(p, 'b')));
+    // Hot reload of a hosted game: the changed file runs on its state.
+    fs.writeFileSync(`${nest}/inner/src/10-bump.ys`, 'defn bump(n):\n  n + 1000\n');
+    const hot = await p.evaluate(async () => {
+      const h = window.game.hosts.games.get('b');
+      window.game.hosts.pause?.('b');
+      const before = { tick: h.tick, n: (await h.game.getState())?.n };
+      await h.reload();
+      const kept = { tick: h.tick, n: (await h.game.getState())?.n };
+      for (let t = Date.now(); h.tick < kept.tick + 3 && Date.now() - t < 20000;) await new Promise((r) => setTimeout(r, 50));
+      return { before, kept, after: (await h.game.getState())?.n, err: h.problem };
+    });
+    check('reload of a hosted game keeps its state and runs the new code', !hot.err && hot.kept.n >= hot.before.n && hot.kept.n < 1000 && hot.kept.tick >= hot.before.tick && hot.after >= 1000, JSON.stringify(hot));
     await p.close();
   }
   {

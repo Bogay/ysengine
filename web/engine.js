@@ -935,6 +935,8 @@ export class Game {
     }
     const changed = files.filter((f) => this.loadedFiles.get(f.name) !== f.text);
     if (!changed.length) return { ok: true, changed: false };
+    // A file without its `!ys-0` line is code only as part of the whole game.
+    if (changed.some((f) => !/^\uFEFF?\s*!ys/.test(f.text))) return { reload: true };
 
     const inspected = [];
     let mergeInit = false;
