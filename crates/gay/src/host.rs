@@ -1414,8 +1414,8 @@ impl Hosts {
                 }
             }
             "confirm" => {
-                if let Some(dir) = self.pack_saves.confirm(&id, self.live) {
-                    h.send(json!({"op": "saves-dir", "dir": dir}));
+                if let Some(req) = self.pack_saves.confirm(&id, self.live) {
+                    h.send(req);
                 }
             }
             "close" => {

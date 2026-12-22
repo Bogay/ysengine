@@ -31,16 +31,20 @@ defn go-step(s n): assoc(s "step" n "wait" 0)
 
 defn save-msg(slot data): hash-map("slot" slot "data" data)
 
+# The hashes of the packages so far: each answer is in one input only.
+defn got(s in):
+  new =: filter(\(http-ok?(in _)) ["v1" "v2" "v3"])
+  =>: reduce(\(assoc(_1 _2 get(http-answer(in _2) "hash"))) s.hashes new)
+
 defn run1(s in):
   st =: s.step
   cond:
     (st == 0): fx(go-step(s 1) get-pack("v1") get-pack("v2") get-pack("v3"))
     (st == 1):
-      if (http-ok?(in "v1") && http-ok?(in "v2") && http-ok?(in "v3")):
-        then:
-          h =: hash-map("v1" get(http-answer(in "v1") "hash") "v2" get(http-answer(in "v2") "hash") "v3" get(http-answer(in "v3") "hash"))
-          =>: fx(assoc(go-step(s 2) "hashes" h) host-open-pack("w1" h.v1) host-play("w1"))
-        else: s
+      h =: got(s in)
+      if (count(h) == 3):
+        fx(assoc(go-step(s 2) "hashes" h) host-open-pack("w1" h.v1) host-play("w1"))
+        assoc(s "hashes" h)
     (st == 2):
       hi =: hello-of(in "w1")
       if hi:

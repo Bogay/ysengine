@@ -79,9 +79,12 @@ impl Storage {
     /// `saves/` now, so what the old version saved meanwhile stays unless
     /// the new one changed the same slot. The slots before go to
     /// `previous/saves/` and its version into `identity.json`, for one
-    /// [`Storage::roll_back`]; then the new version is the floor. Returns
-    /// the slots folder the new version writes from now on.
-    pub fn confirm_trial(&self, tag: &str, game_dir: &Path, kept: bool) -> Result<PathBuf> {
+    /// [`Storage::roll_back`]; then the new version is the floor. A version
+    /// that is the floor already leaves both as they are. Returns the slots
+    /// folder the new version writes from now on, and the trial's slots as
+    /// they were taken (what the version saves after that is its own to
+    /// bring: `host_saves::saves_dir`).
+    pub fn confirm_trial(&self, tag: &str, game_dir: &Path, kept: bool) -> Result<(PathBuf, Slots)> {
         let at = self.trial_dir(tag);
         if !at.is_dir() {
             bail!("no trial of this version to confirm (open it with \"trial\" true first)");
@@ -102,18 +105,35 @@ impl Storage {
         for (name, bytes) in &merged {
             std::fs::write(fresh.join(name), bytes).with_context(|| format!("writing {}", fresh.join(name).display()))?;
         }
-        let previous = self.dir.join("previous");
-        let _ = std::fs::remove_dir_all(&previous);
-        std::fs::create_dir_all(&previous).with_context(|| format!("making {}", previous.display()))?;
-        if self.saves().is_dir() {
-            std::fs::rename(self.saves(), previous.join("saves")).context("keeping the slots before the update")?;
+        let (_, verdict) = who(game_dir, kept);
+        let update = verdict.as_ref().is_some_and(|v| self.floor()["version"] != v["version"]);
+        let before = self.dir.join("saves.old");
+        let _ = std::fs::remove_dir_all(&before);
+        let had = self.saves().is_dir();
+        if had {
+            std::fs::rename(self.saves(), &before).context("keeping the slots before the update")?;
         }
-        std::fs::rename(&fresh, self.saves()).context("putting the updated slots in place")?;
-        if let (_, Some(v)) = who(game_dir, kept) {
-            pin(&self.dir, &v, Pin::Confirm)?;
+        if let Err(e) = std::fs::rename(&fresh, self.saves()) {
+            if had {
+                let _ = std::fs::rename(&before, self.saves());
+            }
+            return Err(e).context("putting the updated slots in place");
+        }
+        if update {
+            let previous = self.dir.join("previous");
+            let _ = std::fs::remove_dir_all(&previous);
+            std::fs::create_dir_all(&previous).with_context(|| format!("making {}", previous.display()))?;
+            if had {
+                std::fs::rename(&before, previous.join("saves")).context("keeping the slots before the update")?;
+            }
+        } else {
+            let _ = std::fs::remove_dir_all(&before);
+        }
+        if let Some(v) = &verdict {
+            pin(&self.dir, v, Pin::Confirm)?;
         }
         let _ = std::fs::remove_dir_all(&at);
-        Ok(self.saves())
+        Ok((self.saves(), mine))
     }
 
     /// Stop trying `tag`: its slots go, `saves/` is as the running version left it.
@@ -129,12 +149,8 @@ impl Storage {
         let (key, verdict) = who(game_dir, kept);
         let Some(v) = verdict else { bail!("only a signed game package can go back a version") };
         let dir = base.join(&gay_formats::package::sha256_hex(key.as_bytes())[..32]);
-        let file = dir.join(IDENTITY);
-        let mut kept_id = std::fs::read_to_string(&file)
-            .ok()
-            .and_then(|t| gay_formats::load::load::<gay_formats::load::Json>(t.as_bytes()).ok())
-            .map(|j| j.0)
-            .unwrap_or(Value::Null);
+        let storage = Storage { dir, key };
+        let mut kept_id = storage.floor();
         let version = v["version"].as_str().unwrap_or("");
         let back_to = kept_id["previous"].as_str().unwrap_or("");
         if back_to.is_empty() {
@@ -143,7 +159,6 @@ impl Storage {
         if back_to != version || kept_id["key"] != v["key"] {
             bail!("{} can only go back to {back_to}, not {version}", v["id"].as_str().unwrap_or("this game"));
         }
-        let storage = Storage { dir, key };
         let before = storage.dir.join("previous").join("saves");
         let _ = std::fs::remove_dir_all(storage.saves());
         if before.is_dir() {
@@ -152,8 +167,15 @@ impl Storage {
         let _ = std::fs::remove_dir_all(storage.dir.join("previous"));
         kept_id["version"] = json!(version);
         kept_id.as_object_mut().map(|m| m.remove("previous"));
+        let file = storage.dir.join(IDENTITY);
         std::fs::write(&file, gay_formats::yaml_out::to_json(&kept_id)).with_context(|| format!("writing {}", file.display()))?;
         Ok(storage)
+    }
+
+    /// What `identity.json` keeps (Null: nothing yet).
+    fn floor(&self) -> Value {
+        let text = std::fs::read_to_string(self.dir.join(IDENTITY)).unwrap_or_default();
+        gay_formats::load::load::<gay_formats::load::Json>(text.as_bytes()).map_or(Value::Null, |j| j.0)
     }
 
     fn trial_dir(&self, tag: &str) -> PathBuf {
@@ -186,8 +208,11 @@ fn base() -> Result<PathBuf> {
     gay_core::save::user_dir(BASE).and_then(|d| d.parent().map(Path::to_path_buf)).context("no user data folder (HOME is not set) for the game's saves")
 }
 
-/// The slot files (`*.json`) in `dir`, by file name.
-fn slots(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+/// Slot files by file name.
+pub type Slots = std::collections::BTreeMap<String, Vec<u8>>;
+
+/// The slot files (`*.json`) in `dir`.
+fn slots(dir: &Path) -> Slots {
     let Ok(rd) = std::fs::read_dir(dir) else { return Default::default() };
     rd.flatten()
         .filter_map(|e| {
@@ -398,11 +423,18 @@ mod tests {
         write(&trial, "b", "new");
         write(&trial, "c", "new");
         std::fs::remove_file(trial.join("d.json")).unwrap();
-        let dir = s.confirm_trial("sha256-new", &game, true).unwrap();
+        let (dir, taken) = s.confirm_trial("sha256-new", &game, true).unwrap();
         assert_eq!(dir, s.saves());
+        assert_eq!(taken.keys().collect::<Vec<_>>(), ["a.json", "b.json", "c.json"]);
         assert_eq!([read(&dir, "a"), read(&dir, "b"), read(&dir, "c"), read(&dir, "d")], [Some("old".into()), Some("new".into()), Some("new".into()), None]);
         assert!(!s.dir.join("trial/sha256-new").exists(), "the trial's folder goes");
         assert_eq!(floor(&s)["version"], "1.1.0");
+        assert_eq!(floor(&s)["previous"], "1.0.0");
+        // The floor tried and confirmed again: the way back stays 1.0.0's.
+        let trial = s.start_trial("sha256-new").unwrap();
+        write(&trial, "a", "again");
+        s.confirm_trial("sha256-new", &game, true).unwrap();
+        assert_eq!(read(&s.saves(), "a").as_deref(), Some("again"));
         assert_eq!(floor(&s)["previous"], "1.0.0");
         verdict("1.0.0");
         assert!(Storage::of(&game, &base, true).unwrap_err().to_string().contains("older"), "confirmed: the floor");

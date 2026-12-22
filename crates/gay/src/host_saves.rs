@@ -102,11 +102,11 @@ impl PackSaves {
     }
 
     /// `host-confirm` of the version tried as `id`: its slots and version
-    /// are kept (`Storage::confirm_trial`). Some(folder) its process now
-    /// writes its slots to; None when nothing changed on disk (failed, or
+    /// are kept (`Storage::confirm_trial`). Some(request) tells its process
+    /// (`saves_dir`); None when nothing changed on disk (failed, or
     /// not live: a replay's input says how it went). Live, how it went is
     /// in the next input as `confirm` ({"ok" true} or {"error" why}).
-    pub fn confirm(&mut self, id: &str, live: bool) -> Option<PathBuf> {
+    pub fn confirm(&mut self, id: &str, live: bool) -> Option<Value> {
         if !live {
             return None;
         }
@@ -120,9 +120,16 @@ impl PackSaves {
             Ok(_) => json!({"ok": true}),
             Err(why) => json!({"error": why}),
         });
-        let dir = done.ok()?;
+        let (dir, taken) = done.ok()?;
         self.trials.remove(id);
-        Some(dir)
+        let taken: Map<String, Value> = taken
+            .iter()
+            .filter_map(|(name, b)| {
+                let v = gay_formats::load::load::<gay_formats::load::Json>(b).ok()?.0;
+                Some((name.strip_suffix(".json")?.to_string(), v))
+            })
+            .collect();
+        Some(json!({"op": "saves-dir", "dir": dir, "taken": taken}))
     }
 
     /// A version tried as `id` closed (or replaced) unconfirmed: its trial
@@ -199,7 +206,29 @@ impl crate::host::Hosts {
 /// game's own folder now, not the trial's.
 pub fn saves_dir(game: Option<&mut gay_core::game::Game>, req: &Value) {
     if let (Some(g), Some(d)) = (game, req.get("dir").and_then(Value::as_str)) {
-        g.saves.dir = Some(d.into());
+        move_saves(&mut g.saves, d.into(), req.get("taken").unwrap_or(&Value::Null));
+    }
+}
+
+/// Write `saves` to `dir` from now on, and what changed in it since its
+/// slots were `taken` from the trial's folder: an update that ran while the
+/// confirm was on its way may have saved.
+fn move_saves(saves: &mut Saves, dir: PathBuf, taken: &Value) {
+    let old = saves.dir.replace(dir);
+    let none = Map::new();
+    let taken = taken.as_object().unwrap_or(&none);
+    let names: std::collections::BTreeSet<String> = taken.keys().chain(saves.slots.keys()).cloned().collect();
+    for slot in names {
+        let now = saves.slots.get(&slot);
+        if now != taken.get(&slot) {
+            let e = json!({"save": now, "slot": slot});
+            if let Err(e) = saves.apply(&e) {
+                eprintln!("[save] {e:#}");
+            }
+        }
+    }
+    if let Some(old) = old.filter(|o| Some(o) != saves.dir.as_ref()) {
+        let _ = std::fs::remove_dir_all(old);
     }
 }
 
@@ -258,5 +287,24 @@ mod tests {
         assert!(all["other"].get("saves").is_none());
         p.report(&mut all);
         assert!(p.report.is_empty());
+    }
+
+    /// What the tried version saved or deleted while its confirm was on the
+    /// way is brought along; slots it didn't touch stay as the merge left them.
+    #[test]
+    fn saves_made_during_a_confirm_are_kept() {
+        let home = std::env::temp_dir().join(format!("gay-confirm-saves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let (old, new) = (home.join("trial/x/saves"), home.join("saves"));
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join("a.json"), "\"merged\"").unwrap();
+        std::fs::write(new.join("gone.json"), "1").unwrap();
+        let mut saves = Saves::memory(Map::from_iter([("a".to_string(), json!(1)), ("late".to_string(), json!(2))]));
+        saves.dir = Some(old.clone());
+        saves.apply(&json!({"save": 3, "slot": "late"})).unwrap();
+        move_saves(&mut saves, new.clone(), &json!({"a": 1, "late": 2, "gone": 1}));
+        assert_eq!(Value::Object(Saves::read_dir(&new).unwrap()), json!({"a": "merged", "late": 3}));
+        assert!(!old.exists());
+        let _ = std::fs::remove_dir_all(&home);
     }
 }
