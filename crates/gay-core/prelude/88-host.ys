@@ -40,8 +40,10 @@ defn host-play(id): hash-map("game" "play" "id" id)
 
 defn host-pause(id): hash-map("game" "pause" "id" id)
 
-# Run n updates now (paused or not), with no input.
-defn host-step(id n=1): hash-map("game" "step" "id" id "ticks" n)
+# Run n updates now (paused or not), with no input, or with `input` (as
+# update gets it) on the first; the rest keep what it holds down.
+defn host-step(id n=1 input=nil):
+  merge: hash-map("game" "step" "id" id "ticks" n) if(input hash-map("input" input) {})
 
 # Pause and restore the kept state closest to `tick` (time travel).
 defn host-scrub(id tick): hash-map("game" "scrub" "id" id "tick" tick)

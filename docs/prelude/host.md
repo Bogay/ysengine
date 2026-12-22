@@ -33,7 +33,7 @@ Each names the game by an `id` you pick.
 | `launch(id hash [allow opts])` | Opens one in a window of its own instead (`"display" "window"`): it keeps its own clock and input, and `host-send`, `host-pause`, `host-play`, `host-state` and `host-close` reach it. See [Launching games](../sharing.md#launching-games). |
 | `host-restart(id [opts])` | Runs its `init` again: see [Restarting](#restarting). |
 | `host-play(id)`, `host-pause(id)` | Plays or pauses it: see [Playing](#playing). |
-| `host-step(id [n])` | Runs `n` updates (default 1) right away, with no input, paused or not. |
+| `host-step(id [n input])` | Runs `n` updates (default 1) right away, with no input, paused or not. `input` is what the first of them gets, such as `{"keys" {"right" true} "pressed" {"right" true}}`; the rest keep its keys and mouse buttons held, with nothing newly pressed. A game on [another device](#games-on-another-device) steps on its own input. |
 | `host-keep(id [name])`, `host-recall(id [name])` | Keeps its state (and physics world and tick) as `name`, and goes back to it. That is Play and Stop: keep before playing, recall to stop, and the edit-time state is back. |
 | `host-state(id [parts])` | Asks for its state, which the next input carries. `host-state(id {name path ...})` asks for only those parts, answered as `{name value}` (each `get-in` of the state): the editor reads one entity and its body ten times a second this way, without the whole state crossing. |
 | `host-set-state(id state)` | Replaces its state (and redraws it). |

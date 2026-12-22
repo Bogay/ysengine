@@ -577,7 +577,9 @@ export class Hosts {
       case 'step': {
         const n = Math.min(10000, Math.max(0, Math.trunc(e.ticks ?? 1)));
         const dt = h.rate ? 1 / h.rate : 0;
-        const inputs = Array.from({ length: n }, () => ({ dt }));
+        // "input": the first update's; the rest hold its keys and mouse down.
+        const first = e.input && typeof e.input === 'object' && !Array.isArray(e.input) ? e.input : null;
+        const inputs = Array.from({ length: n }, (_, i) => ({ ...(first && (i ? withoutEdges(first) : structuredClone(first))), dt }));
         if (inputs.length && h.sceneEdit) { inputs[0]['scene-edit'] = h.sceneEdit; h.sceneEdit = null; }
         if (inputs.length && h.inbox.length) { inputs[0]['from-host'] = h.inbox; h.inbox = []; }
         await h.update(inputs);

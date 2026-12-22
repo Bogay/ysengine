@@ -44,6 +44,8 @@ defn ed-cmd-waited(s in):
     # A save reads the file first (21-disk.ys); it may then not write.
     ((id == "save") && fs-answer(in "save-check") && nil?(get(s "saving-doc"))): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c s.msg)))
     fs-error(in id): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c fs-error(in id))))
+    # also: another request of the same command, that may fail first.
+    (get(w "also") && fs-error(in get(w "also"))): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c fs-error(in get(w "also")))))
     # take: the answer itself goes in the reply (lint, def-of, complete).
     fs-answer(in id): vector(dissoc(s "cmd-wait") vector(ed-cmd-reply(s c merge(get(w "reply" {}) if(get(w "take") fs-answer(in id) {})))))
     else: vector(s [])
@@ -97,6 +99,41 @@ defn ed-cmd-new-scene(s c):
     err: ed-cmd-fail(s c err)
     (ed-cmd-dirty?(s) && not(get(c "discard"))): ed-cmd-fail(s c str("unsaved changes in " s.scene " - save first, or pass discard true"))
     else: ed-cmd-wait(ed-new-scene(s name) c "scene-new" {})
+
+# rename-scene to: the open scene and its file, as the Rename button does.
+defn ed-cmd-rename-scene(s c):
+  to =: str(get(c "to" ""))
+  err =: ed-scene-name-error(s to)
+  cond:
+    (get(c "scene") && (str(get(c "scene")) != s.scene)): ed-cmd-fail(s c str("rename-scene renames the open scene, " s.scene " - open " get(c "scene") " first"))
+    err: ed-cmd-fail(s c err)
+    ed-scene-on-disk?(s s.scene): ed-cmd-wait(ed-rename-scene(s to) c "scene-rename" hash-map("renamed" s.scene))
+    else:
+      r =: ed-rename-scene(s to)
+      =>: vector(r.0 conj(r.1 ed-cmd-reply(r.0 c hash-map("renamed" s.scene))))
+
+# delete-scene scene: its file, as the Delete button does. When it is the
+# open one, another opens (a new empty main after the last).
+defn ed-cmd-delete-scene(s c):
+  name =: str(get(c "scene" ""))
+  there =: boolean(some(\(get(_ "name") == name) s.scenes))
+  extra =: hash-map("deleted" name)
+  cond:
+    not(there): ed-cmd-fail(s c str("no scene " pr-str(name) " (scenes " ed-cmd-names(map(\(get(_ "name")) s.scenes)) ")"))
+    (name != s.scene):
+      s2 =: assoc(s "scenes" filterv(\(get(_ "name") != name) s.scenes))
+      =>: ed-cmd-wait(vector(s2 vector(fs-delete("scene-delete" ed-scene-path(s name)))) c "scene-delete" extra)
+    (ed-cmd-dirty?(s) && not(get(c "discard"))): ed-cmd-fail(s c str("unsaved changes in " s.scene " - save first, or pass discard true"))
+    else:
+      disk =: ed-scene-on-disk?(s name)
+      r =: ed-delete-scene(s)
+      r2 =:
+        cond:
+          # The next scene's file is read: wait for that.
+          ed-scene-on-disk?(r.0 r.0.scene): ed-cmd-wait(r c "open" extra)
+          disk: ed-cmd-wait(r c "scene-delete" extra)
+          else: vector(r.0 conj(r.1 ed-cmd-reply(r.0 c extra)))
+      =>: if((disk && get(r2.0 "cmd-wait")) vector(assoc-in(r2.0 ["cmd-wait" "also"] "scene-delete") r2.1) r2)
 
 defn ed-cmd-create-game(s c):
   if get(s "no-game"):
@@ -432,7 +469,8 @@ defn ed-cmd-terrain-setup(s c):
 # Slice a sprite sheet, as the Assets tool's slicer does (53-assets-slice.ys):
 # {"image" "tiles" (or "tiles.png", in assets/), "grid" {"cell" [w h]
 # "offset" [x y] "gap" [x y] "name" n} (cuts the sheet into n-0, n-1, ...;
-# the name defaults to the image's), "pivot" [px py] (for the grid's cells),
+# the name defaults to the image's), "pivot" [px py] (for the grid's cells, or
+# with no grid the regions here that name none),
 # "regions" {name [x y w h], or {"rect" "pivot"} (merged into the region
 # there), or null (removes it)}, "clear" true (drops the regions there
 # first)}. Writes assets/<image>.atlas.json when that changes it; with
@@ -448,6 +486,7 @@ defn ed-cmd-slice(s c):
     (contains?(c "grid") && not(map?(grid))): ed-cmd-fail(s c "grid is a map with cell [w, h], offset, gap and name")
     (contains?(c "regions") && not(map?(regions))): ed-cmd-fail(s c "regions is a map of name to [x, y, w, h], {rect, pivot} or null")
     (contains?(c "pivot") && not(ed-slice-pair?(pivot))): ed-cmd-fail(s c "pivot is [px, py], each 0 to 1")
+    (pivot && not(grid) && empty?(regions)): ed-cmd-fail(s c "pivot needs grid or regions, the cells to put it on")
     else:
       fx =: vector(fs-read("sl-cmd-size" str("assets/" img ".png") "image") fs-read("sl-cmd-atlas" str("assets/" img ".atlas.json") "json"))
       =>: vector(assoc(s "cmd-wait" hash-map("slice" img "cmd" c)) fx)
@@ -472,7 +511,7 @@ defn ed-cmd-slice-cut(s c img size atlas):
   gerr =: grid && ed-slice-grid-error(size grid)
   rs =: if(get(c "clear") {} before)
   rs =: if((grid && not(gerr)) ed-slice-make-grid(rs size grid get(c "pivot")) rs)
-  rs =: reduce(ed-cmd-slice-put rs get(c "regions" {}))
+  rs =: reduce(ed-cmd-slice-put rs ed-cmd-slice-pivoted(get(c "regions") if(grid nil get(c "pivot"))))
   bad =: first(remove(\(ed-cmd-slice-ok?(size key(_) val(_))) rs))
   data =: ed-slice-atlas-data(atlas rs)
   reply =: hash-map("path" path "size" size "regions" get(data "regions"))
@@ -483,6 +522,17 @@ defn ed-cmd-slice-cut(s c img size atlas):
     else:
       s =: ed-cmd-slice-show(s img data)
       =>: ed-cmd-wait(vector(s vector(ed-slice-write("sl-cmd-save" path data))) c "sl-cmd-save" assoc(reply "written" true))
+
+# The command's regions, with pivot (nil: as they are) on those that don't
+# name one.
+defn ed-cmd-slice-pivoted(regions pivot):
+  =>: if(pivot into({} map(\(vector(key(_) ed-cmd-slice-pivot(pivot val(_)))) regions)) (regions || {}))
+
+defn ed-cmd-slice-pivot(pivot m):
+  cond:
+    nil?(m): nil
+    map?(m): merge({"pivot" pivot} m)
+    else: hash-map("rect" m "pivot" pivot)
 
 # One entry of the command's regions: null removes; a list is the rect; a
 # map is merged into the region (a null in it drops that key).
@@ -522,11 +572,19 @@ defn ed-cmd-clip-name(s c):
   if contains?(c "clip"): str(get(c "clip")) get(ed-tl(s) "clip")
 
 # Show the clip called name in the panel (the playhead stays when it was
-# already shown).
+# already shown), unless `timeline` closed it.
 defn ed-cmd-tl-show(s name):
   tl =: ed-tl(s)
   same =: (get(tl "clip") == name)
-  =>: ed-tl-merge(s merge({"open" true "clip" name "playing" false "name-draft" nil} if(same {} {"t" 0 "ksel" nil "scroll" 0})))
+  =>: ed-tl-merge(s merge({"open" not(boolean(get(tl "shut"))) "clip" name "playing" false "name-draft" nil} if(same {} {"t" 0 "ksel" nil "scroll" 0})))
+
+# timeline on: open or close the panel. Closed, it stays closed while the
+# anim commands work, until it is opened again.
+defn ed-cmd-timeline(s c):
+  on =: get(c "on" true)
+  if boolean?(on):
+    then: ed-cmd-ok(ed-tl-merge(s {"open" on "shut" not(on) "playing" false}) c hash-map("on" on))
+    else: ed-cmd-fail(s c "timeline needs on, true or false")
 
 # A reply about clip name: it as edited, unsaved or not, and what is wrong
 # with it (tl-check).
@@ -899,6 +957,8 @@ ED-CMDS =::
   get:: vector(ed-cmd-get "scene")
   open:: vector(ed-cmd-open nil)
   new-scene:: vector(ed-cmd-new-scene nil)
+  rename-scene:: vector(ed-cmd-rename-scene "scene")
+  delete-scene:: vector(ed-cmd-delete-scene nil)
   create-game:: vector(ed-cmd-create-game nil)
   add:: vector(ed-cmd-add "scene")
   set:: vector(ed-cmd-set "entity")
@@ -930,6 +990,7 @@ ED-CMDS =::
   slice:: vector(ed-cmd-slice nil)
   terrain-bits:: vector(ed-cmd-terrain-bits nil)
   terrain-setup:: vector(ed-cmd-terrain-setup nil)
+  timeline:: vector(ed-cmd-timeline nil)
   anim-get:: vector(ed-cmd-anim-get nil)
   frame-clip:: vector(ed-cmd-frame-clip nil)
   vfx-show:: vector(ed-cmd-vfx-show nil)

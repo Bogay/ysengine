@@ -20,6 +20,9 @@ listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}, {n
 s1 =: test-step(test-init(1) listed)
 s2 =: test-step(s1 {"fs" {"open" {"data" doc} "prefab:tank" {"data" tank} "prefab:gate" {"data" gate} "prefab:spare" {"data" {"look" {"circle" 1}}}}})
 
+# A colon and a space cannot stand in a string on a code line; ~ is the colon here.
+defn colons(s): clojure::string/replace(s "~" ":")
+
 defn cmd(s c): test-update(s {"cmd" c})
 defn reply(r): first(keep(\(get(_ "cmd-reply")) r.1))
 defn err(s c): get(reply(cmd(s c)) "error")
@@ -99,4 +102,6 @@ ren-bad =: click(assoc-in(ren ["tools" "assets" "renaming"] "tank") ["pf-to-ok"]
   expect("an unused one goes" [get(first(fs-of(unused.1 "delete")) "path") get(unused.0 "prefab-names")] ["prefabs/spare.yaml" ["gate" "tank"]])
   expect("Delete asks first" [get-in(ask ["prefab-op" "ask"]) get(first(fs-of(yes.1 "delete")) "path") keep-it.0.prefab-op] [true "prefabs/spare.yaml" nil])
   expect("Rename's field" [get(ed-tool-state(ren) "renaming") get-in(ren-go.0 ["prefab-op" "to"]) ren-bad.0.msg] ["spare" "extra" "there is a prefab tank already"])
+  expect("rename leaves a longer key that ends in prefab" ed-prefab-text-rename(colons("- prefab~ crate\n  props~ {spawn-prefab~ crate}\n- {id~ b, prefab~ crate}\n") "crate" "box") colons("- prefab~ box\n  props~ {spawn-prefab~ crate}\n- {id~ b, prefab~ box}\n"))
+  expect("at the start of a file too" ed-prefab-text-uses(colons("prefab~ crate\n") "crate") 1)
   )

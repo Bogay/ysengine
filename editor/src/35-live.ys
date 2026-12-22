@@ -230,15 +230,40 @@ defn ed-cmd-live-keep(s c):
     else: ed-cmd-ok(ed-live-keep(s pick "Keep changes from play") c hash-map("kept" mapv(\(clojure::string/join("." nth(_ 3))) pick)))
 
 # {cmd: play} / {cmd: play, on: false}: Play and Stop, as the toolbar's
-# button does (not for a game on another machine). Replies "mode".
+# button does (not for a game on another machine). With "ticks" n it runs
+# n updates and holds there, "keys" [names] held down (newly pressed in the
+# first); play without ticks goes on in real time. Replies "mode".
 defn ed-cmd-play(s c):
   on =: if(contains?(c "on") boolean(get(c "on")) true)
+  n =: get(c "ticks")
+  keys =: get(c "keys")
+  cond:
+    (some?(n) && not((int?(n) && (n >= 1) && (n <= 10000)))): ed-cmd-fail(s c "ticks is a whole number, 1 to 10000")
+    (keys && not((sequential?(keys) && every?(string? keys)))): ed-cmd-fail(s c "keys is a list of key names (right, z, space)")
+    (keys && nil?(n)): ed-cmd-fail(s c "keys needs ticks, how many updates to hold them")
+    (n && not(on)): ed-cmd-fail(s c "ticks needs the game on")
+    (n && get(s "remote")): ed-cmd-play-on(s c true)
+    n: ed-cmd-play-ticks(s c n keys)
+    else: ed-cmd-play-on(s c on)
+
+# Hold the game (starting Play if it isn't on) and run n updates.
+defn ed-cmd-play-ticks(s c n keys):
+  r =: if((s.mode == "play") vector(s []) ed-play(s))
+  held =: into({} map(\(vector(_ true)) keys))
+  was =: get(s "cmd-keys" {})
+  fresh =: into({} remove(\(contains?(was key(_))) held))
+  input =: hash-map("keys" held "pressed" fresh "released" into({} remove(\(contains?(held key(_))) was)))
+  s =: merge(r.0 hash-map("play-playing" false "cmd-keys" held))
+  =>: vector(s vec(concat(r.1 vector(host-pause(GAME) host-step(GAME n input) ed-cmd-reply(s c hash-map("mode" s.mode "ticks" n))))))
+
+defn ed-cmd-play-on(s c on):
   r =:
     cond:
       get(s "remote"): nil
-      (on == (s.mode == "play")): vector(s [])
+      (on && (s.mode == "play")): vector(merge(s {"play-playing" true "cmd-keys" {}}) vector(host-play(GAME)))
+      not((on || (s.mode == "play"))): vector(s [])
       on: ed-play(s)
-      else: ed-stop(s)
+      else: ed-stop(dissoc(s "cmd-keys"))
   if r:
     then: vector(r.0 vec(concat(r.1 vector(ed-cmd-reply(r.0 c hash-map("mode" r.0.mode))))))
     else: ed-cmd-fail(s c "the game runs on another machine (Remote) - use its own controls")

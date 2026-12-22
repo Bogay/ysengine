@@ -1246,8 +1246,9 @@ usual, so `shot` shows the edited scene.
 `--cmd` takes YAML (or JSON): one command map, or a list run in order that
 stops at the first failure (exit code 1). With `--cmd -` it reads one command
 per line from stdin, answers each as it comes and goes on after a failure.
-Starting takes a few seconds (loading the editor) and then each command a few
-milliseconds, so send many commands to one run rather than one per run.
+Starting takes a few seconds (loading the editor) and then each command tens of
+milliseconds (about 60 on a small cloud machine), so send many commands to one
+run rather than one per run, and many paths to one `set`.
 
 Every command gets one JSON line on stdout:
 `{"ok": true, "cmd": "add", "scene": "main", "dirty": true, "id": "coin2"}`,
@@ -1261,6 +1262,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: get}` / `{cmd: get, id: x}` / `{cmd: get, prefab: p}` | the open scene's YAML; one entity, as written, `merged` with its prefab, and its `world` pose (under its parents); a prefab |
 | `{cmd: open, scene: s}` | open a scene (refused with unsaved changes unless `discard: true`) |
 | `{cmd: new-scene, scene: s}` | make an empty scene file and open it (same rule) |
+| `{cmd: rename-scene, to: t}` | rename the open scene and its file. Code that loads it by name needs the new one. Replies `renamed`, the old name |
+| `{cmd: delete-scene, scene: s}` | delete a scene's file; there is no undo. Deleting the open one opens another (the same rule for unsaved changes), or a new empty `main` after the last. Replies `deleted` |
 | `{cmd: create-game}` | write the starter game in a folder with no `main.ys` |
 | `{cmd: add, entity: {...}}` | add an entity; its id is made free, and one with a `prefab` gets the size Add gives. Replies `id` |
 | `{cmd: set, id: x, path: look.color, value: '#f00'}` | set a value (`path`: a dotted string or a list; numbers index lists). `set: {pos: [1, 2], props.hp: 3}` sets several in one undo step. A null value drops the entity's own value, so its prefab's shows; `value: {$delete: true}` removes the prefab's value instead (see [prefab overrides](prelude/scene.md#prefab-overrides)) |
@@ -1284,11 +1287,12 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: tool, tool: tiles}` | pick a tool, as its toolbar icon does, so a `shot` shows its panel |
 | `{cmd: keys}` / `{cmd: keys, open: true}` | the keyboard shortcuts as `keys: [{what, keys}]` (what ctrl+/ lists); `open: true` opens that list, for a `shot` |
 | `{cmd: dock, tab: log}` | open the dock on a tab (`console`, `log` or a plugin's); `open: false` closes it. Replies `open`, `tab` and `tabs` |
-| `{cmd: play}` / `{cmd: play, on: false}` | Play and Stop, as the toolbar button does. Replies `mode` |
+| `{cmd: play}` / `{cmd: play, on: false}` | Play and Stop, as the toolbar button does. `{cmd: play, ticks: 30, keys: [right, z]}` runs 30 updates with those keys held down and then holds the game there (starting Play when it isn't on), so a list of them plays the game step by step: a key in the next one too stays held, one left out is released. `play` without `ticks` goes on in real time. Replies `mode` |
 | `{cmd: live-keep, id: bob}` / `{cmd: live-keep, keys: [pos, props.hp]}` | while playing, write the game's values of the entity's changed rows into the scene, as **Keep all** does (`keys`: only those, dotted). `id` selects it first; the inspector reads it ten times a second, so right after a new selection it answers "no live reading yet": ask again. Replies `kept` |
-| `{cmd: slice, image: hero, grid: {cell: [16, 16], name: run}, pivot: [0.5, 1]}` | slice `assets/hero.png` as the Assets tool's slicer does and write `assets/hero.atlas.json`. `grid`: `cell` (needed), `offset`, `gap`, `name` (the image's by default); `pivot` goes on the grid's cells. `regions: {name: [x, y, w, h], other: {pivot: [0.5, 1]}, old: null}` sets a rect, merges into a region, or removes one; `clear: true` drops the regions there first. With none of these it only reads the atlas. Replies `path`, `size` (the image's) and `regions` as written |
+| `{cmd: slice, image: hero, grid: {cell: [16, 16], name: run}, pivot: [0.5, 1]}` | slice `assets/hero.png` as the Assets tool's slicer does and write `assets/hero.atlas.json`. `grid`: `cell` (needed), `offset`, `gap`, `name` (the image's by default); `pivot` goes on the grid's cells, or without a `grid` on the `regions` here that name none. `regions: {name: [x, y, w, h], other: {pivot: [0.5, 1]}, old: null}` sets a rect, merges into a region, or removes one; `clear: true` drops the regions there first. With none of these it only reads the atlas. Replies `path`, `size` (the image's) and `regions` as written |
 | `{cmd: terrain-bits, tileset: ground, terrain: grass, tile: [3, 2], mask: n e}` | a terrain's tiles and their masks, as terrain setup shows them: replies `terrain`, `mode`, `layout`, `at` and `tiles` (`[{tile: [col, row], mask: n e}, ...]`, by row) with the tileset as `tileset-get` gives it. With `tile` and `mask` (`n e`, `full`, `none`; `null` takes the tile out of the terrain) that tile of the sheet gets the mask first, as clicking its parts does (a draft, like `tileset-set`). `tileset` and `terrain` can be left out when there is only one |
 | `{cmd: terrain-setup, image: tiles, tileset: ground, terrain: grass, tile: [0, 1]}` | open the Assets tool's terrain setup on `assets/tiles.png` (replies once the image is read), so a `shot` after shows it. `tileset` (one drawn from that sheet), `terrain` and `tile` (selected) are optional |
+| `{cmd: timeline, on: false}` | close the Timeline panel, which the `anim-*` commands open, and keep it closed while they work, so a `shot` shows the whole view. `on: true` opens it again |
 | `{cmd: anim-get}` / `{cmd: anim-get, clip: c}` | the timeline clips (`clips`) and the unsaved ones (`unsaved`); with `clip`, that clip as edited (`anim`), now the one later commands use |
 | `{cmd: anim-new, clip: c, length: 2, loop: true}` | a new timeline clip (2 s and looping unless given; `from: other` copies one), shown in the Timeline panel and unsaved until `anim-save` |
 | `{cmd: anim-set, length: 1.5, loop: false}` | the clip's length and loop |

@@ -11,7 +11,8 @@
 //   - host-send reaches the hosted game as from-host, and its to-host
 //     messages come back as host-messages-of.
 //   - host-eval runs YS in the hosted game (S is its state; "set" replaces
-//     it), and its log lines come back as host-logs-of.
+//     it), and its log lines come back as host-logs-of;
+//   - host-step's input: the first update gets it, the rest hold its keys.
 // It writes its games under examples/games/zzh-*/ and removes them after.
 // Needs web/engine/pkg and web/physics/pkg (scripts/build-web.sh).
 import { spawn } from 'node:child_process';
@@ -64,6 +65,14 @@ made.push(hosting('zzh-msg', `host-open("b" "echo" hash-map("files" ${ysFiles({ 
     'defn update(s in):\n  t =: get(s "t" 0)\n  a =: host-eval-of(in "b")\n' +
     '  s2 =: assoc(s "t" (t + 1) "evals" if(a conj(get(s "evals" []) a) get(s "evals" [])) "logs" (get(s "logs" 0) + count(host-logs-of(in "b"))))\n' +
     '  =>: apply(fx s2 ask(t))\n\ndefn view(s):\n  vector()\n');
+  made.push(d);
+}
+{
+  // Three updates with a key: held in all three, pressed in the first.
+  const d = `${root}examples/games/zzh-step`;
+  fs.mkdirSync(d, { recursive: true });
+  const child = 'defn init(env):\n  hash-map("got" [])\n\ndefn update(s in):\n  assoc(s "got" conj(get(s "got") [get-in(in ["keys" "z"]) get-in(in ["pressed" "z"])]))\n\ndefn view(s):\n  vector()\n';
+  fs.writeFileSync(`${d}/main.ys`, `defn init(env):\n  fx({} host-open("b" "c" hash-map("files" ${ysFiles({ 'main.ys': child })})) host-step("b" 3 {"keys" {"z" true} "pressed" {"z" true}}))\n\ndefn update(s in): s\n\ndefn view(s):\n  vector()\n`);
   made.push(d);
 }
 made.push(hosting('zzh-old', 'host-open("b" "examples/games/tumble")'));
@@ -124,6 +133,13 @@ try {
       if (got?.length >= 2) break;
     }
     check('messages: host-send in, to-host out', JSON.stringify(got) === JSON.stringify([{ echo: 'ping' }, { echo: { n: 2 } }]), JSON.stringify(got));
+    await p.close();
+  }
+  {
+    const [p] = await open('zzh-step');
+    await until(p, 'b', 'h.problem || (h.tick >= 3 && !h.busy)');
+    const got = await p.evaluate(async () => (await window.game.hosts.games.get('b').game.getState())?.got);
+    check('host-step with input: held in every update, pressed in the first', JSON.stringify(got) === '[[true,true],[true,null],[true,null]]', JSON.stringify(got));
     await p.close();
   }
   {
