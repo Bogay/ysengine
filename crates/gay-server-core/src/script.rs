@@ -42,11 +42,14 @@ pub struct Script {
     inst: Instance,
 }
 
-/// The built-in packages a script's source names in a one-line `requires`
-/// list (`requires =:: [html, template]`), found as the engine finds a
-/// game's (plugin_manifest's `requires_in_source`).
+/// The built-in packages a script names in a top-level `requires` written on
+/// one line (`requires =:: [html, template]`). Only that line counts, so a
+/// script that holds a game's text (`requires: [physics]`) loads nothing.
 pub fn requires(src: &str) -> Vec<String> {
-    crate::plugin_manifest::requires_in_source(src)
+    src.lines()
+        .filter_map(|l| l.strip_prefix("requires")?.trim_start().strip_prefix('='))
+        .flat_map(|list| crate::plugin_manifest::requires_in_source(&format!("requires{list}")))
+        .collect()
 }
 
 fn strings(v: impl IntoIterator<Item = String>) -> Value {
@@ -74,8 +77,8 @@ impl Script {
     pub fn start(start: &Start, natives: impl FnOnce(&mut Instance)) -> Result<(Script, Step), String> {
         let mut inst = base_instance(&BTreeMap::new())?;
         inst.eval_file("script-prelude.ys", SCRIPT_PRELUDE).map_err(|e| format!("the script prelude: {e}"))?;
-        // The built-in packages the script names on one line, as a game's
-        // config does (`requires =:: [html]`), before any of its code runs.
+        // The built-in packages the script names (`requires =:: [html]`),
+        // before any of its code runs.
         for (file, src) in crate::packages::files_for(&requires(start.src)).map_err(|e| format!("{}: {e}", start.name))? {
             inst.eval_file(file, &crate::packages::as_ys(src)).map_err(|e| format!("package file {file}: {e}"))?;
         }
@@ -179,8 +182,10 @@ mod tests {
         let Step::Exit { message, .. } = start(src, &[]).unwrap().1 else { panic!() };
         assert_eq!(message.as_deref(), Some("a&lt;b &amp;"));
         assert_eq!(requires(src), ["html"]);
-        // In a comment it names nothing; a name gay-server lacks is an error.
-        assert!(requires("!ys-0\n# requires: [html]\n").is_empty());
+        assert_eq!(requires("requires =:: [html, 'table']  # both\n"), ["html", "table"]);
+        // A comment and a game's text in a string name nothing.
+        assert!(requires("!ys-0\n# requires =:: [html]\nGAME =: |\n  requires: [physics]\nout =: 'requires: [hex]'\n").is_empty());
+        // A name gay-server lacks is an error.
         let e = start("!ys-0\nrequires =:: [nope]\n", &[]).err().unwrap();
         assert!(e.starts_with("t.ys: requires names \"nope\""), "{e}");
     }

@@ -48,7 +48,7 @@ compiles. A function that asks (with its own `asks:` block) is called like any o
 ## Using built-in packages
 
 A script loads the [built-in packages](server.md) a server app can `requires:` when it names
-them on one line, as a game's `config()` does:
+them in a `requires` of its own, on one line:
 
 ```yaml
 #!/usr/bin/env -S gay script
@@ -63,8 +63,8 @@ defn main(name):
 - The packages load before any of the script's code, each after the ones it requires (`html`
   brings `template`). The native plugins (`md-page`, `md-parse`, `table`, ...) are always
   there and need no line.
-- The list must be written on one line, in brackets, outside a comment. A name gay-server
-  doesn't have stops the script with an error that lists the names it has.
+- The line starts with `requires =::` at the left edge, with the whole list in brackets after
+  it. A name gay-server doesn't have stops the script with an error that lists the names it has.
 - `gay lint` and `gay lsp` read the same line, so they know the packages' functions.
 - Packages that keep data (`auth`, `session`, `rate-limit`, `registry`, `shelf`) ask for the
   database, which scripts don't have: use them in a server app.

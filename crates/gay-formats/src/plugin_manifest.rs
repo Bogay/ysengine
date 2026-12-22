@@ -725,8 +725,7 @@ pub fn names<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<String> {
 }
 
 /// The names a game's source lists in a `requires:` list written on one
-/// line (`requires: [physics, hex]`, `"requires" ["hex"]`, or a script's
-/// `requires =:: [html]`), which is how
+/// line (`requires: [physics, hex]`, or `"requires" ["hex"]`), which is how
 /// the engine sees which built-in plugins to load before running any of
 /// the game's code. Names are as written; the caller keeps the packages.
 pub fn requires_in_source(text: &str) -> Vec<String> {
@@ -741,8 +740,7 @@ pub fn requires_named_in_source(text: &str) -> Vec<String> {
         let mut rest = line;
         while let Some(i) = rest.find("requires") {
             let after = rest[i + "requires".len()..].trim_start_matches(['"', '\'']).trim_start();
-            // `requires: [..]`, or a YS var, `requires =:: [..]` (a script's).
-            let after = after.trim_start_matches('=').trim_start_matches(':').trim_start();
+            let after = after.trim_start_matches(':').trim_start();
             rest = &rest[i + "requires".len()..];
             let Some(list) = after.strip_prefix('[') else { continue };
             let Some(end) = list.find(']') else { continue };
@@ -1223,7 +1221,6 @@ mod tests {
         assert_eq!(requires_in_source("  requires: [physics, hex]\n"), ["physics", "hex"]);
         assert_eq!(requires_in_source("=>:: {title: X, requires: [\"hex\" 'grid']}"), ["hex", "grid"]);
         assert_eq!(requires_in_source("hash-map(\"requires\" [\"hex\"])"), ["hex"]);
-        assert_eq!(requires_in_source("requires =:: [html, template]\n"), ["html", "template"]);
         assert!(requires_in_source("requires:\n  - hex\n").is_empty());
         assert!(requires_in_source("# requires something").is_empty());
         let pk: &[(&str, &str, &str)] = &[("hex", "05-hex.ys", ""), ("hex", "plugin.yaml", "requires: [grid]"), ("grid", "a.ys", "")];
