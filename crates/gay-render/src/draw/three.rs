@@ -133,7 +133,7 @@ impl<'a> Builder<'a> {
             let blend = self.blend3(cmd)?;
             let fog = self.fog3(cmd)?;
             let (shader, shader_problem) = self.shader3(cmd);
-            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None, shader, range: None, cull: Cull::None, fog, solid: false, lod: None });
+            self.scene3d().0.draws.push(Draw3d { mesh: id, model, tint, unlit, texture, linear, uv_rect, repeat, uv_offset, billboard, batch: 0, blend, ribbon: None, shader, each: None, range: None, cull: Cull::None, fog, solid: false, lod: None });
             return shader_problem.and(t.problem.map_or(Ok(()), Err));
         }
         Ok(())
@@ -194,6 +194,7 @@ impl<'a> Builder<'a> {
             batch: 0,
             blend,
             ribbon: None,
+            each: None,
             shader: shader.clone(),
             range: None,
             cull,
@@ -243,6 +244,33 @@ impl<'a> Builder<'a> {
         let out = (self.shader != 0).then(|| Box::new((self.shader, self.params, self.shader_images())));
         (self.shader, self.params) = saved;
         (out, r)
+    }
+
+    /// Each of a batch's `n` items' own values of its shader's `each`
+    /// params, when `params:` lists any (None: all shared), and what was
+    /// wrong with them (0 then). Call after `shader3`.
+    pub(super) fn each3<'v, N: Node<'v>>(&mut self, cmd: N, n: usize, what: &str, shaded: bool) -> (Option<Vec<[f32; MAX_EACH]>>, Result<(), String>) {
+        let none = (None, Ok(()));
+        let (Some(name), Some(given), true) = (cmd.get("shader").and_then(N::as_str), cmd.get("params"), shaded) else { return none };
+        let Some((_, params)) = self.textures.shader(&self.sc(name)) else { return none };
+        let lists: Vec<_> = params.iter().filter_map(|p| given.get(&p.name).filter(|v| p.per_item(*v)).map(|v| (p, v))).collect();
+        if lists.is_empty() {
+            return none;
+        }
+        // What is not listed is the same for every item.
+        let mut shared = [0.0; MAX_PARAMS];
+        for p in params.iter().filter(|p| p.each.is_some() && !lists.iter().any(|(q, _)| q.name == p.name)) {
+            if let Some(v) = given.get(&p.name) {
+                // A bad value is `use_shader`'s to report.
+                let _ = p.fill(v, &mut shared);
+            }
+        }
+        let mut out = vec![ShaderParam::shared_each(&params, &shared); n];
+        let mut problem = Ok(());
+        for (p, v) in lists {
+            problem = problem.and(p.fill_each(v, &mut out, what));
+        }
+        (Some(out), problem)
     }
 
     /// A mesh's `parts: {material: {shader params color unlit hide}}`: `draw`
@@ -456,6 +484,7 @@ impl<'a> Builder<'a> {
         let fog = self.fog3(cmd)?;
         let cull = Cull::of(cmd)?;
         let (shader, shader_problem) = self.shader3(cmd);
+        let (each, each_problem) = self.each3(cmd, n, "meshes", shader.is_some());
         let xf3 = self.xf3;
         let models: Vec<mesh::Mat4> = a
             .chunks_exact(3)
@@ -472,7 +501,7 @@ impl<'a> Builder<'a> {
             .collect();
         let bands = lod_bands(cmd, name, "meshes")?.unwrap_or_else(|| vec![(0.0, f32::INFINITY, Some(name.to_string()))]);
         let lod = bands.len() > 1;
-        let mut problem = shader_problem;
+        let mut problem = shader_problem.and(each_problem);
         for (k, (near, far, band)) in bands.into_iter().enumerate() {
             let Some(band) = band else { continue };
             let id = self.textures.mesh(&self.sc(&band))?;
@@ -500,6 +529,7 @@ impl<'a> Builder<'a> {
                     blend,
                     ribbon: None,
                     shader: shader.clone(),
+                    each: each.as_ref().map(|e| e[i]),
                     range: None,
                     cull,
                     fog,
@@ -570,6 +600,7 @@ impl<'a> Builder<'a> {
         let blend = self.blend3(cmd)?;
         let fog = self.fog3(cmd)?;
         let (shader, shader_problem) = self.shader3(cmd);
+        let (each, each_problem) = self.each3(cmd, n, "billboards", shader.is_some());
         self.batch3d += 1;
         let batch = self.batch3d;
         let (w0, h0) = (cmd.get("w").and_then(N::as_f64).map(|x| x as f32), cmd.get("h").and_then(N::as_f64).map(|x| x as f32));
@@ -603,6 +634,7 @@ impl<'a> Builder<'a> {
                 blend,
                 ribbon: None,
                 shader: shader.clone(),
+                each: each.as_ref().map(|e| e[i]),
                 range: None,
                 cull: Cull::None,
                 fog,
@@ -611,7 +643,7 @@ impl<'a> Builder<'a> {
             });
         }
         self.scene3d().0.draws.extend(items);
-        shader_problem.and(t.problem.map_or(Ok(()), Err))
+        shader_problem.and(each_problem).and(t.problem.map_or(Ok(()), Err))
     }
 
     /// `{ribbon: [x y z ...]}`: a strip through two or more points, turned
@@ -684,6 +716,7 @@ impl<'a> Builder<'a> {
             blend,
             ribbon,
             shader,
+            each: None,
             range: None,
             cull: Cull::None,
             fog,

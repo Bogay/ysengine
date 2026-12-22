@@ -194,6 +194,8 @@ pub struct Gpu {
     clear_view: wgpu::TextureView,
     /// By shader id: the images a `defshader` reads (only those that read any).
     shader_images: HashMap<u32, Vec<String>>,
+    /// The params of shaders with `each` ones (`param(float each)`), by id.
+    each_shaders: HashMap<u32, Arc<[draw::ShaderParam]>>,
     params_layout: wgpu::BindGroupLayout,
     pub shader_names: HashMap<String, (u32, Arc<[draw::ShaderParam]>)>,
     /// By shader id: why it can't draw 2D (None: it can), and its module
@@ -596,9 +598,10 @@ struct Three {
     /// (`Gpu::image_layout`, as in 2D).
     image_shader_layout: wgpu::PipelineLayout,
     shaders: HashMap<u32, [wgpu::RenderPipeline; 2]>,
-    /// Each shader's module and whether it reads images (its layout), and
+    /// Each shader's module, whether it reads images (its layout) and
+    /// whether it has `each` params (a third vertex buffer), and
     /// the built-in one's, kept to make `culled` pipelines from.
-    modules: HashMap<u32, (wgpu::ShaderModule, bool)>,
+    modules: HashMap<u32, (wgpu::ShaderModule, bool, bool)>,
     default_module: wgpu::ShaderModule,
     default_layout: wgpu::PipelineLayout,
     /// Pipelines that leave faces out (`cull`), by (shader, blend index,
@@ -653,8 +656,8 @@ impl GpuMesh {
 /// Per-mesh-draw data, read as instance attributes: the model matrix, the
 /// normal matrix (w of its first column: 1 unlit plus 2 for `fog: false`; of the second and third:
 /// the uv offset, so no attribute is added for it: WebGL2 allows 16), and
-/// the tint. Attributes in all: 15 (vertex 0-2, 11, 13; instance 3-10, 12), under
-/// WebGL2's 16.
+/// the tint. Attributes in all: 14 (vertex 0-2, 11, 13; instance 3-10, 12), and
+/// a shader's `each` params (`draw::MAX_EACH`) take the last two of WebGL2's 16.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Instance {

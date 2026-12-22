@@ -11,7 +11,9 @@
 # world-pos, world-normal, view-dir, sun-dir, sun-color, ambient and sunlit.
 # Any other free name (here
 # `intensity`) is a parameter, set per draw command with params: {...}.
-# `name =: param(vec2)` or `param(vec3 8)` declares a vector or array one.
+# `name =: param(vec2)` or `param(vec3 8)` declares a vector or array one, and
+# `param(float each)` one that each item of a meshes or billboards batch can
+# have its own value of (`params: {sway: [0.1, 0.3, ...]}`).
 # defshader-fn defines a helper that shaders call (inlined at each call);
 # reduce(fn([acc i] ...) start range(n)) is a loop of a fixed count;
 # range-max(n 32) loops n times (a param or any float), at most 32.
@@ -232,17 +234,24 @@ defn sh-declare(env k args):
   when get(env " fn"):
     sh-fail: str("param is not allowed in shader fn " get(env " fn"))
   when-not (contains?(sh-param-types t) && (count(args) <= 2)):
-    sh-fail: str("param takes a type (float, vec2, vec3 or vec4) and an optional count, like param(vec2 8)")
-  when-not (nil?(n) || (integer?(n) && (n >= 1) && (n <= 56))):
-    sh-fail: str("param " k " - the count must be a whole number from 1 to 56, not " pr-str(n))
+    sh-fail: str("param takes a type (float, vec2, vec3 or vec4) and an optional count, like param(vec2 8), or each, like param(float each)")
+  each =: (n == "each")
+  when-not (nil?(n) || each || (integer?(n) && (n >= 1) && (n <= 56))):
+    sh-fail: str("param " k " - the count must be a whole number from 1 to 56, or each, not " pr-str(n))
   st =: deref(sh-state)
   when (contains?(get(st "typed") k) || contains?(get(st "params") k)):
     sh-fail: str("param " k " is declared twice, or used before its declaration")
-  swap!: sh-state update-in vector("typed") assoc k {"type" t "len" (n || 0)}
-  field =: str("ys_params.p_" sh-mangle(k))
-  when-not n:
+  swap!: sh-state update-in vector("typed") assoc k {"type" t "len" (if each 0 (n || 0)) "each" each}
+  field =: sh-param-field(k each)
+  many =: (n && not(each))
+  when-not many:
     sh-set-type: field t
-  =>: assoc(env k (if n {"array" field "len" n "type" t} field))
+  =>: assoc(env k (if many {"array" field "len" n "type" t} field))
+
+# A declared param's WGSL: shared ones are in the uniform block, `each` ones
+# in ys_each (its item's own, see crates/gay-render/src/gpu/shaders.rs).
+defn sh-param-field(k each):
+  =>: str((if each "ys_each.p_" "ys_params.p_") sh-mangle(k))
 
 defn sh-do(forms env):
   when empty?(forms):
@@ -618,7 +627,7 @@ defn sh-shared-one(env kv):
   k =: first(kv)
   t =: get(second(kv) "type")
   n =: get(second(kv) "len")
-  field =: str("ys_params.p_" sh-mangle(k))
+  field =: sh-param-field(k get(second(kv) "each"))
   when (n == 0):
     sh-set-type: field t
   =>: assoc(env k (if (n > 0) {"array" field "len" n "type" t} field))

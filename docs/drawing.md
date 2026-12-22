@@ -509,6 +509,9 @@ defn view(s)::
     rest 0, so pass the count as another parameter. Index it with `balls.0`, `balls.$i` or
     `get(balls i)`; an index outside the array reads the nearest end. `count(balls)` is its declared
     length.
+  - `name =: param(float each)` (or `vec2`, `vec3`, `vec4`) declares one that each item of a
+    `meshes` or `billboards` batch can have its own value of (see
+    [A value for each item of a batch](#a-value-for-each-item-of-a-batch)).
   - Parameters share 56 floats. A float or vector takes its own size (a `vec3` takes 4 unless a
     float fits after it); each array element takes 4, and a float array 4 per 4 numbers. Too many is
     reported when the shader loads.
@@ -604,8 +607,8 @@ defn view(s)::
 camera's view (a portal, a mirror) is drawn on a mesh. A shader that reads one of the three mesh
 inputs works only on 3D draws (a 2D shape with it is drawn with the built-in shader, and says so).
 It is a fragment shader: the mesh keeps its shape (a [vertex
-part](#moving-vertices-defshader-vertex) moves it). A batch's items share one `params`. Draws with a
-shader are drawn with the see-through meshes (after the opaque ones, in command order), since a
+part](#moving-vertices-defshader-vertex) moves it). A batch's items share one `params`, but for those that are
+[each item's own](#a-value-for-each-item-of-a-batch). Draws with a shader are drawn with the see-through meshes (after the opaque ones, in command order), since a
 shader may make any pixel see-through.
 
 A mesh shader can read [other images by name](#shaders-that-read-other-images) with
@@ -642,6 +645,43 @@ defn view(s)::
 Every shader's mesh pipelines are built the first frame the game draws in 3D (about 10 ms a
 shader on a software renderer), not when a draw first uses it, so a spell's first cast doesn't
 stall the frame it appears in.
+
+### A value for each item of a batch
+
+A `meshes` or `billboards` command draws many copies in one call, and its `params` are the same
+for all of them. A parameter declared with `each` can differ: `params` gives it a list with a
+value for every item, so no two blades of grass lean or wither alike:
+
+```yaml
+defshader-vertex blade(pos):
+  lean =: param(float each)
+  =>: pos + vec3((lean * pos.y) 0 0)
+
+defshader blade(uv color):
+  dry =: param(float each)
+  =>: vec4(mix(vec3(0.1 0.4 0.05) vec3(0.6 0.5 0.1) dry) 1)
+
+defn view(s)::
+- camera3d: [0, 1, 4]
+- meshes: [-1, 0.5, 0,  0, 0.5, 0,  1, 0.5, 0]
+  mesh: cube
+  scale: [0.1, 1, 0.1]
+  shader: blade
+  params:
+    lean: [0.1, 0.4, -0.3]
+    dry: [0, 0.5, 1]
+```
+
+- The list is flat, like `scales`: a `vec3` takes three numbers an item. A list of vectors,
+  `[[1, 0, 0], [0, 1, 0]]`, works too. The wrong count is reported, and the parameter reads 0.
+- One value in place of the list goes to every item, and that is what a `mesh`, `billboard`,
+  `ribbon` or 2D shape with the shader gives.
+- Both parts of the shader read it, and declaring it in one is enough. The other parameters stay
+  shared.
+- The items are still drawn in one call, with 32 more bytes each.
+- A shader's `each` parameters take up to 8 floats in all, as two `vec4`s: each parameter has to
+  fit in one of them, so two `vec3`s and two floats fit and three `vec3`s don't. An array can't
+  be `each`.
 
 ### Moving vertices: `defshader-vertex`
 

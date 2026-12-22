@@ -1053,7 +1053,7 @@ impl Textures for OneShader {
         None
     }
     fn shader(&mut self, name: &str) -> Option<(u32, Arc<[ShaderParam]>)> {
-        let p = |name: &str, width, len, offset| ShaderParam { name: name.into(), width, len, offset };
+        let p = |name: &str, width, len, offset| ShaderParam { name: name.into(), width, len, offset, each: None };
         match name {
             "glow" => Some((1, vec![p("glow-amt", 1, 0, 0)].into())),
             "shapes" => Some((2, vec![p("pts", 3, 4, 0), p("dir", 2, 0, 16), p("ws", 1, 6, 20), p("k", 1, 0, 28)].into())),

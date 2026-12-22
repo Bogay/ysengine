@@ -148,7 +148,7 @@ impl Gpu {
                 label: Some("3d"),
                 source: wgpu::ShaderSource::Wgsl(format!("{COMMON_3D}{VS_3D}{FINISH_3D}{DEFAULT_FS_3D}").into()),
             });
-            let pipelines = pipelines_3d(device, &pl, &module, self.draw_format);
+            let pipelines = pipelines_3d(device, &pl, &module, self.draw_format, false);
             let default_layout = pl;
             let shader_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("3d shaders"),
@@ -193,33 +193,33 @@ impl Gpu {
     pub(super) fn prepare_3d(&mut self, target_size: (u32, u32), shadow_size: Option<u32>, culled: &[(Option<u32>, usize, draw::Cull)]) {
         let device = self.device.clone();
         let format = self.draw_format;
-        let mut sources: Vec<(u32, String, bool)> = self
+        let mut sources: Vec<(u32, String, bool, bool)> = self
             .shaders3d
             .iter()
             .filter(|(id, _)| self.three.as_ref().is_none_or(|t| !t.shaders.contains_key(*id)))
-            .filter_map(|(id, (_, src))| Some((*id, src.as_ref().ok()?.clone(), self.shader_images.contains_key(id))))
+            .filter_map(|(id, (_, src))| Some((*id, src.as_ref().ok()?.clone(), self.shader_images.contains_key(id), self.each_shaders.contains_key(id))))
             .collect();
-        sources.sort_unstable_by_key(|(id, _, _)| *id);
+        sources.sort_unstable_by_key(|s| s.0);
         let three = self.three();
-        for (id, src, images) in sources {
+        for (id, src, images, each) in sources {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("3d shader"), source: wgpu::ShaderSource::Wgsl(src.into()) });
-            let pipes = pipelines_3d(&device, if images { &three.image_shader_layout } else { &three.shader_layout }, &module, format);
+            let pipes = pipelines_3d(&device, if images { &three.image_shader_layout } else { &three.shader_layout }, &module, format, each);
             three.shaders.insert(id, pipes);
-            three.modules.insert(id, (module, images));
+            three.modules.insert(id, (module, images, each));
         }
         for &key in culled {
             if three.culled.contains_key(&key) {
                 continue;
             }
-            let (module, layout) = match key.0 {
-                None => (&three.default_module, &three.default_layout),
+            let (module, layout, each) = match key.0 {
+                None => (&three.default_module, &three.default_layout, false),
                 Some(id) => match three.modules.get(&id) {
-                    Some((m, images)) => (m, if *images { &three.image_shader_layout } else { &three.shader_layout }),
+                    Some((m, images, each)) => (m, if *images { &three.image_shader_layout } else { &three.shader_layout }, *each),
                     // A shader without a mesh module: refused when parsed.
                     None => continue,
                 },
             };
-            let pipe = pipeline_3d(&device, layout, module, format, draw::Blend::ALL[key.1], key.2);
+            let pipe = pipeline_3d(&device, layout, module, format, draw::Blend::ALL[key.1], key.2, each);
             three.culled.insert(key, pipe);
         }
         if three.depth.as_ref().map(|d| d.1) != Some(target_size) {
@@ -362,6 +362,20 @@ impl Gpu {
                 }
             })
             .collect();
+        // Each draw's own params, for the shaders that take them.
+        let each_of = |i: usize| {
+            let sh = scene.draws[i].shader.as_deref()?;
+            let list = self.each_shaders.get(&sh.0)?;
+            Some(scene.draws[i].each.unwrap_or_else(|| draw::ShaderParam::shared_each(list, &sh.1)))
+        };
+        let ebuf = plan.iter().any(|&(i, _)| each_of(i).is_some()).then(|| {
+            let each: Vec<[f32; draw::MAX_EACH]> = plan.iter().map(|&(i, _)| each_of(i).unwrap_or_default()).collect();
+            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("3d each params"),
+                contents: bytemuck::cast_slice(&each),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        });
         // Ribbons' strips for this camera, in one vertex and index buffer:
         // each one's (first index, index count) by its place in the plan.
         let mut strips: Vec<Option<(u32, u32)>> = vec![None; plan.len()];
@@ -517,6 +531,9 @@ impl Gpu {
             }
             if !plan.is_empty() {
                 pass.set_vertex_buffer(1, ibuf.slice(..));
+            }
+            if let Some(b) = &ebuf {
+                pass.set_vertex_buffer(2, b.slice(..));
             }
             let mut pipeline = None;
             for i in run_range {
@@ -773,14 +790,16 @@ fn index_range(range: Option<[u32; 2]>, count: u32) -> std::ops::Range<u32> {
 
 /// The 3D pass's pipelines for one shader module, one per blend
 /// (`draw::Blend::index`).
-pub(super) fn pipelines_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, format: wgpu::TextureFormat) -> [wgpu::RenderPipeline; 2] {
+pub(super) fn pipelines_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, format: wgpu::TextureFormat, each: bool) -> [wgpu::RenderPipeline; 2] {
     // One pipeline per blend (`draw::Blend::index`), both sides drawn.
-    draw::Blend::ALL.map(|blend| pipeline_3d(device, pl, module, format, blend, draw::Cull::None))
+    draw::Blend::ALL.map(|blend| pipeline_3d(device, pl, module, format, blend, draw::Cull::None, each))
 }
 
 /// A 3D pipeline: `add` tests depth but doesn't write it, so glows never
-/// hide each other; `cull` leaves faces out.
-pub(super) fn pipeline_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, format: wgpu::TextureFormat, blend: draw::Blend, cull: draw::Cull) -> wgpu::RenderPipeline {
+/// hide each other; `cull` leaves faces out; `each`: its module takes each
+/// item's own params, from a third vertex buffer.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pipeline_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, format: wgpu::TextureFormat, blend: draw::Blend, cull: draw::Cull, each: bool) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("3d"),
         layout: Some(pl),
@@ -802,7 +821,12 @@ pub(super) fn pipeline_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, modu
                         7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 12 => Float32x4
                     ],
                 }),
-            ],
+                each.then_some(wgpu::VertexBufferLayout {
+                    array_stride: (draw::MAX_EACH * 4) as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![14 => Float32x4, 15 => Float32x4],
+                }),
+            ][..if each { 3 } else { 2 }],
         },
         fragment: Some(wgpu::FragmentState {
             module,
