@@ -13,7 +13,7 @@ the slots held when the game started; to read a slot while the game runs (a
 next update's input (see below). Or keep what you need in the state (the snake
 sample keeps `best` there and saves it when it changes).
 
-## Helpers
+## Functions
 
 | Function | What it does |
 | --- | --- |

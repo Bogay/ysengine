@@ -22,7 +22,7 @@ defn view(s):
 
 `examples/games/picking` shows every kind of command, 3D meshes included.
 
-## Helpers
+## Functions
 
 | Function | What it does |
 | --- | --- |

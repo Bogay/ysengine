@@ -25,7 +25,7 @@ notice: ...                 # why the last online game ended
 Online, `env.lobby` is still there, with the `room`, so a game can tell it came
 from the lobby.
 
-## Helpers
+## Functions
 
 | Function | What it does |
 | --- | --- |

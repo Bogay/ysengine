@@ -14,7 +14,7 @@ defn update(s in):
 Sounds and music are files in the game's `assets/` folder: `<name>.wav`,
 `.ogg` or `.mp3`, tried in that order (or give the extension in the name).
 
-## Helpers
+## Functions
 
 | Function | What it does |
 | --- | --- |

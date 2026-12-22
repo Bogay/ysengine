@@ -56,7 +56,7 @@ under the id:
 - A stream should send changes, not a sample every tick: every event goes into
   recordings.
 
-## Helpers
+## Functions
 
 | Helper | Gives |
 |---|---|

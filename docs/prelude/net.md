@@ -32,7 +32,7 @@ defn update(s in):
   merge: s {"p1" p1 "p2" p2}
 ```
 
-## Helpers
+## Functions
 
 | Function | What it does |
 | --- | --- |

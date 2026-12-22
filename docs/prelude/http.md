@@ -332,7 +332,7 @@ fx(s {"http" "get" "id" "farm" "url" "https://games.example.org/farm-1.2.0.gay"
   with [`host-open-pack`](host.md#games-from-game-packages); there is no
   `launch` in the browser.
 
-## Helpers
+## Functions
 
 | Helper | Gives |
 |---|---|
