@@ -17,6 +17,8 @@ import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
+// `core`: on play.html?core=1, where the game runs on the game core (web/core-game.js).
+const CORE = process.argv.includes('core') ? '?core=1' : '';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -72,7 +74,7 @@ try {
   const p = await browser.newPage();
   const logs = [];
   p.on('console', (m) => logs.push(m.text()));
-  await p.goto(`${base}play.html#cartshell`);
+  await p.goto(`${base}play.html${CORE}#cartshell`);
   await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
   const state = () => p.evaluate(() => window.game.getState());
   const until = async (what, f, secs = 15) => {
