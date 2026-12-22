@@ -20,7 +20,7 @@ use gay_core::game::Game;
 use gay_core::save::Saves;
 use gay_render::gpu;
 use gay_render::host_input::fill_input;
-use crate::{host, host_after, host_before, answer_picks};
+use crate::{host, host_after, host_before};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
@@ -51,12 +51,7 @@ impl Runner {
         fill_input(&mut input, 0.0, self.game.tick);
         input["screen"] = json!({"width": self.size.0, "height": self.size.1});
         let places = host_before(&mut self.hosts, &mut self.game, self.gpu.as_mut(), &mut input);
-        answer_picks(&self.game, self.gpu.as_mut(), self.size, &mut input, &mut self.hosts);
-        crate::answer_fs(&mut self.game, self.gpu.as_mut(), self.size, &mut input);
-        self.game.answer_load(&mut input);
-        self.game.answer_http(&mut input);
-        self.game.answer_sources(&mut input);
-        self.game.answer_notify(&mut input);
+        crate::answer_all(&mut self.game, self.gpu.as_mut(), self.size, &mut input, &mut self.hosts);
         let written = std::mem::take(&mut self.game.assets_written);
         let written = if written.is_empty() { written } else { crate::app::effects::written_assets(&self.hosts, &self.game.files.root, &written) };
         if let Some(g) = self.gpu.as_mut().filter(|_| !written.is_empty()) {

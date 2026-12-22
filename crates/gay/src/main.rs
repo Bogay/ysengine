@@ -31,7 +31,7 @@ mod packages;
 pub(crate) use packages::licenses;
 pub(crate) use gay_packages::{pkg, runtime_packs, sandbox_storage, sbom, bundle};
 mod tools;
-pub(crate) use tools::{bench, movie, editcmd, devtools};
+pub(crate) use tools::{bench, movie, editcmd, devtools, fuzz};
 pub(crate) use gay_devtools::{editor_fs, lint, lsp, fmt, doc, vfxstrip, testrun, script, yarn};
 mod app;
 mod host;
@@ -139,6 +139,9 @@ fn main() -> Result<()> {
     }
     if cli_args().nth(1).as_deref() == Some("bench") {
         return bench::run(cli_args().skip(2));
+    }
+    if cli_args().nth(1).as_deref() == Some("fuzz") {
+        return fuzz::run(cli_args().skip(2));
     }
     // A bundle made by `gay bundle` starts its game with no arguments.
     if cli_args().len() == 1
