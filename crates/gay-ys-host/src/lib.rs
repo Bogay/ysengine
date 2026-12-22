@@ -12,6 +12,7 @@ pub mod effects;
 pub mod format;
 pub mod frames;
 pub mod memory;
+pub mod overlay;
 pub mod pack;
 pub mod perf;
 pub mod plugins;

@@ -2,7 +2,7 @@
 
 use gay_desktop::windowfx::WindowLooks;
 use super::*;
-use gay_core::{game, memprof, platform, sandbox};
+use gay_core::{game, platform, sandbox};
 
 impl App {
     /// The logical canvas size: the configured one, or for a resizable game
@@ -603,14 +603,14 @@ impl App {
         w.gpu.vfx_quality = self.vfx_quality.or(self.game.config.vfx_quality).unwrap_or(1.0);
         w.gpu.time = self.game.time();
         w.gpu.tick = self.game.tick;
-        self.dev.frames.set_rate(self.game.config.tick_rate);
+        self.dev.meter.frames.set_rate(self.game.config.tick_rate);
         self.dev.frame();
         self.dev.gpu_frame(w.gpu.gpu_timing(), w.gpu.gpu_ms());
         let scale = gay_render::gpu::viewport(size, logical, w.gpu.scaling)[2] / logical.0 as f32;
         let ui = w.window.scale_factor().round().max(1.0) as f32;
         let state = self.dev.wants_state(self.game.tick).then(|| self.game.state().clone());
         if self.dev.overlay {
-            self.dev.mem = memprof::overlay(&self.game.mem);
+            self.dev.mem = gay_ys_host::memory::overlay(&self.game.mem);
         }
         w.gpu.hud = self.dev.hud(state.as_ref(), self.game.tick, self.game.view.nodes(), logical, scale, ui);
         let net_problem = self.net.as_ref().and_then(NetPlay::problem);

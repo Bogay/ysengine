@@ -16,6 +16,8 @@
 //   - a pick is answered by the renderer (the picking game selects what was clicked);
 //   - a secret the game set goes out in the header that names it, and is kept
 //     in the page's storage; a header naming a missing secret fails the request;
+//   - F1 shows the overlay on both pages (web/perf.js), which the game doesn't see,
+//     and PageDown scrolls its state;
 //   - what the core says (a refused request) shows in the page's log;
 //   - fs requests get the answers they get on play.html: a write to user://,
 //     reading it back, a list, a missing file and a path that leaves the folder.
@@ -292,6 +294,58 @@ defn view(state):
   check('the debugger on the core steps and continues, and off lets the game run', devCore.over?.kind === 'return' && devCore.cont?.paused === false && devCore.ran?.n === 14 && devCore.end?.n === 16 && devCore.end?.tick === 16, JSON.stringify([devCore.over, devCore.cont, devCore.ran, devCore.end]));
   const devEq = JSON.stringify(sorted(devCore)) === JSON.stringify(sorted(devPage));
   check('the profiler and the debugger: the same answers as on play.html', devEq, devEq ? '' : `core ${JSON.stringify(sorted(devCore)).slice(0, 1500)} ... engine.js ${JSON.stringify(sorted(devPage)).slice(0, 1500)}`);
+
+  // The F1 overlay (web/perf.js): over the frame while it shows, with the
+  // state's lines; the game sees neither F1 nor the PageDown that scrolls it.
+  const KEYED = `!ys-0
+defn config():
+  =>: hash-map("title" "keyed" "width" 640 "height" 360 "tick-rate" 60)
+defn init(env):
+  =>: hash-map("seen" vector() "rows" vec(map(\\(hash-map("n" _ "text" "a line that is long enough to need a line of its own")) range(60))))
+defn update(state in):
+  =>: assoc(state "seen" vec(concat(state.seen keys(in.pressed))))
+defn view(state):
+  =>: vector()
+`;
+  const overlaid = async (page) => {
+    const { p } = await open(page);
+    const got = await p.evaluate(async (text) => {
+      const g = window.game;
+      g.running = false;
+      await new Promise((r) => setTimeout(r, 100));
+      await g.load(text, { keepState: false });
+      const step = async (k) => { for (let i = 0; i < k && !g.error; i++) await g.exclusive(() => g.update(1 / 60)); };
+      const press = async (key) => { const mine = g.keyDown({ key, code: key }); await step(1); g.keyUp({ key, code: key }); await step(1); return mine; };
+      const pixels = async () => { g.renderer.capture(); g.render(); return Array.from((await g.renderer.takePixels()).data).join(); };
+      const out = {};
+      await press('PageDown');
+      const plain = await pixels();
+      await press('F1');
+      await step(60);   // a memory sample
+      g.render();
+      await g.exclusive(() => {});   // the state is there
+      await new Promise((r) => setTimeout(r, 0));
+      out.memory = g.perf.memory(true).length;
+      // Its numbers move, so the state's half is what tells a scroll.
+      const right = (s) => { const d = s.split(','), w = 4 * g.canvas.width; return d.filter((_, i) => i % w >= w / 2).join(); };
+      const open = await pixels();
+      out.drawn = right(open) !== right(plain);
+      await press('PageDown');
+      out.scrolled = right(await pixels()) !== right(open);
+      await press('F1');
+      out.gone = (await pixels()) === plain;
+      out.seen = (await g.getState()).seen;
+      out.error = g.error ?? null;
+      return out;
+    }, KEYED);
+    await p.close();
+    return got;
+  };
+  for (const [what, query] of [['engine.js', ''], ['the core', 'core=1&']]) {
+    const o = await overlaid(`play.html?${query}renderer=${RENDERER}&offscreen#pong`);
+    check(`F1 on ${what}: the overlay shows, scrolls and goes, with a memory line`, !o.error && o.drawn && o.scrolled && o.gone && o.memory === 1, JSON.stringify(o));
+    check(`F1 on ${what}: the game sees neither F1 nor the keys that scroll it`, JSON.stringify(o.seen) === '["pagedown"]', JSON.stringify(o.seen));
+  }
 
   // What the page reads and the core decides: env.platform, the rate a
   // `tick-rate` effect sets, and a turn-based game's `load` that waits.

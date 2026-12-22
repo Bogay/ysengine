@@ -16,8 +16,10 @@
 //! an earlier state cuts the recording back to that state, and in `replay`
 //! the inputs after it are queued again, so the file still replays the run
 //! you see. Save slots are not rewound.
+//!
+//! The overlay itself is crates/gay-ys-host/src/overlay.rs, which the browser draws too.
 
-use gay_ys_host::frames::FrameHistory;
+use gay_ys_host::overlay::{clip, ema, text, Meter, Shown};
 use crate::App;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -52,36 +54,23 @@ pub struct Devtools {
     pub history: VecDeque<Snapshot>,
     /// Index into `history` of the state on screen while paused.
     pub cursor: usize,
-    scroll: usize,
     shift: bool,
-    // Stats, as moving averages in seconds.
-    frame_time: f64,
-    tick_time: f64,
-    ys_time: f64,
-    hist_time: f64,
-    /// GPU ms per frame (timestamp queries): None before the first frame,
-    /// Some(None) when the GPU can't time frames.
-    gpu_time: Option<Option<f64>>,
+    /// Time spent keeping a state, in ms (a moving average).
+    hist_ms: f64,
     last_frame: Option<Instant>,
-    /// Updates counted since `ups_since`, and the last full second's count.
-    ups_count: u32,
-    ups_since: Option<Instant>,
-    ups: u32,
-    /// Pretty-printed state, cached by (tick, restores so far).
-    lines: Vec<String>,
-    lines_key: Option<(u64, u64)>,
-    lines_at: Option<Instant>,
+    /// The meter's clock starts here.
+    started: Option<Instant>,
     restores: u64,
     /// A line about online play (rollback's numbers), shown under the stats.
     pub net: Option<String>,
     /// The memory profiler's lines (crates/gay-core/src/memprof.rs `overlay`).
     pub mem: Vec<String>,
-    /// Each kept tick's times, for the graph, spike jumps and the report.
-    pub frames: FrameHistory,
+    /// The overlay's numbers and state view, with each kept tick's times.
+    pub meter: Meter,
 }
 
-fn ema(avg: &mut f64, x: f64) {
-    *avg = if *avg == 0.0 { x } else { *avg * 0.9 + x * 0.1 };
+fn ms(t: Duration) -> f64 {
+    t.as_secs_f64() * 1000.0
 }
 
 /// What resuming from an earlier state threw away.
@@ -104,41 +93,34 @@ impl Devtools {
     /// An update that left the game at `tick` took `total`, `ys` of it in YS
     /// and `hist` keeping its state for time travel.
     pub fn timed_tick(&mut self, total: Duration, ys: Duration, hist: Duration, tick: u64) {
-        ema(&mut self.hist_time, hist.as_secs_f64());
-        ema(&mut self.tick_time, total.as_secs_f64());
-        ema(&mut self.ys_time, ys.as_secs_f64());
-        self.ups_count += 1;
-        self.frames.tick(tick, total.as_secs_f64() * 1000.0, ys.as_secs_f64() * 1000.0);
+        ema(&mut self.hist_ms, ms(hist));
+        self.meter.tick(tick, ms(total), ms(ys));
     }
 
     pub fn frame(&mut self) {
         let now = Instant::now();
         if let Some(t) = self.last_frame {
-            ema(&mut self.frame_time, (now - t).as_secs_f64());
+            self.meter.frame(ms(now - t));
             if !self.paused {
-                self.frames.frame((now - t).as_secs_f64() * 1000.0);
+                self.meter.frames.frame(ms(now - t));
             }
         }
         self.last_frame = Some(now);
-        let since = *self.ups_since.get_or_insert(now);
-        if now - since >= Duration::from_secs(1) {
-            self.ups = std::mem::take(&mut self.ups_count);
-            self.ups_since = Some(now);
-        }
+        let clock = self.clock();
+        self.meter.clock(clock);
+    }
+
+    /// Milliseconds since the first frame, for the meter.
+    fn clock(&mut self) -> f64 {
+        ms(self.started.get_or_insert_with(Instant::now).elapsed())
     }
 
     /// The GPU's latest frame time (`Gpu::gpu_ms`); `timing` is false when
     /// the GPU has no timestamp queries.
     pub fn gpu_frame(&mut self, timing: bool, ms: Option<f64>) {
-        if !timing {
-            self.gpu_time = Some(None);
-        } else if let Some(x) = ms {
-            if !self.paused {
-                self.frames.gpu(x);
-            }
-            let mut avg = self.gpu_time.flatten().unwrap_or(0.0);
-            ema(&mut avg, x / 1000.0);
-            self.gpu_time = Some(Some(avg));
+        self.meter.gpu(timing, ms);
+        if let (true, false, Some(x)) = (timing, self.paused, ms) {
+            self.meter.frames.gpu(x);
         }
     }
 
@@ -154,7 +136,7 @@ impl Devtools {
         let dropped: Vec<Snapshot> = self.history.drain(keep..).collect();
         let rec_len = self.history.back().and_then(|s| s.rec_len);
         if let Some(s) = self.history.back() {
-            self.frames.truncate_after(s.tick);
+            self.meter.frames.truncate_after(s.tick);
         }
         Resumed { dropped, rec_len }
     }
@@ -178,7 +160,7 @@ impl Devtools {
     /// spike's state; returns the snapshot to show when it moved.
     pub fn jump_spike(&mut self, back: bool) -> Option<&Snapshot> {
         let at = self.history.get(self.cursor)?.tick;
-        let spikes = self.frames.spikes();
+        let spikes = self.meter.frames.spikes();
         let tick = if back {
             spikes.iter().rev().map(|s| s.0).find(|&t| t < at)
         } else {
@@ -188,13 +170,11 @@ impl Devtools {
         self.scrub(i as i64 - self.cursor as i64)
     }
 
-    /// Whether the overlay's state view is out of date. Fetching the state
-    /// costs a JSON round trip, so while running it refreshes 4 times a
-    /// second at most; while paused it follows every step.
-    pub fn wants_state(&self, tick: u64) -> bool {
-        self.overlay
-            && self.lines_key != Some((tick, self.restores))
-            && (self.paused || self.lines_at.is_none_or(|t| t.elapsed() >= Duration::from_millis(250)))
+    /// Whether the overlay's state view is out of date. While running it
+    /// refreshes 4 times a second at most; while paused it follows every step.
+    pub fn wants_state(&mut self, tick: u64) -> bool {
+        let now = self.clock();
+        self.overlay && self.meter.wants_state((tick, self.restores), now, self.paused)
     }
 
     /// Draw commands for the overlay and pause bar, in logical pixels.
@@ -213,67 +193,22 @@ impl Devtools {
         let px = ui / scale.max(0.01); // one font pixel, in logical pixels
         let (lw, lh) = (logical.0 as f32, logical.1 as f32);
         let line_h = 10.0 * px;
-        let text = |out: &mut Vec<Value>, s: &str, x: f32, y: f32, color: &str| {
-            out.push(json!({"text": s, "x": x, "y": y, "size": px, "color": color}));
-        };
         let bar_h = if self.paused { 3.0 * line_h + 8.0 * px } else { 0.0 };
         if self.overlay {
-            let fps = if self.frame_time > 0.0 { 1.0 / self.frame_time } else { 0.0 };
-            let mut stats = vec![
-                format!("FPS {fps:5.1}   frame {:6.2} ms", self.frame_time * 1000.0),
-                format!("tick {:6.2} ms  ys {:6.2} ms", self.tick_time * 1000.0, self.ys_time * 1000.0),
-                match self.gpu_time {
-                    Some(Some(t)) => format!("gpu  {:6.2} ms", t * 1000.0),
-                    Some(None) => "gpu  not timed (no timestamps)".into(),
-                    None => "gpu  ...".into(),
-                },
-                format!("updates/s {:3}   tick #{tick}", if self.paused { 0 } else { self.ups }),
-                format!("draw {} cmds   history {} ({:.2} ms)", count_commands(view), self.history.len(), self.hist_time * 1000.0),
-            ];
-            stats.extend(self.mem.iter().cloned());
-            stats.extend(self.net.clone());
-            let widest = stats.iter().map(|l| l.chars().count()).max().unwrap_or(0).max(34);
-            let w = widest as f32 * 8.0 * px;
-            out.push(json!({"rect": [0, 0, w + 8.0 * px, stats.len() as f32 * line_h + 8.0 * px], "color": "#000000c0"}));
-            for (i, l) in stats.iter().enumerate() {
-                text(&mut out, l, 4.0 * px, 4.0 * px + i as f32 * line_h, "#9effa0");
-            }
-            // The frame-time graph under the numbers, and a line about it.
-            let gy = stats.len() as f32 * line_h + 8.0 * px;
-            let gh = (40.0 * px).min((lh - bar_h - gy - line_h - 8.0 * px).max(0.0));
-            if gh >= 8.0 * px {
-                let cursor = self.paused.then(|| self.history.get(self.cursor).map(|s| s.tick)).flatten();
-                out.extend(self.frames.graph(0.0, gy, w + 8.0 * px, gh, px, cursor));
-                let spikes = self.frames.spikes().len();
-                let max = self.frames.samples.iter().map(|s| s.tick_ms).fold(0.0, f64::max);
-                let about = format!("tick max {max:.1} ms  spikes {spikes}  budget {:.1} ms", self.frames.budget_ms());
-                out.push(json!({"rect": [0, gy + gh, w + 8.0 * px, line_h + 2.0 * px], "color": "#000000c0"}));
-                text(&mut out, &about, 4.0 * px, gy + gh + px, if spikes > 0 { "#ff9090" } else { "#9effa0" });
-            }
-
-            // State view on the right half.
             if let Some(state) = state {
-                self.lines = pretty(state, 4000);
-                self.lines_key = Some((tick, self.restores));
-                self.lines_at = Some(Instant::now());
+                let now = self.clock();
+                self.meter.set_state(state, (tick, self.restores), now);
             }
-            // As wide as the longest line, up to 60 columns or half the canvas.
-            let widest = self.lines.iter().map(|l| l.chars().count()).max().unwrap_or(0).max(28);
-            let x0 = (lw * 0.5).max(lw - (widest.min(60) + 1) as f32 * 8.0 * px);
-            let cols = (((lw - x0) / (8.0 * px)) as usize).saturating_sub(1).max(4);
-            let rows = (((lh - bar_h) / line_h) as usize).saturating_sub(2).max(1);
-            self.scroll = self.scroll.min(self.lines.len().saturating_sub(rows));
-            let shown = self.lines.len().min(rows) + 1;
-            out.push(json!({"rect": [x0, 0, lw - x0, shown as f32 * line_h + 8.0 * px], "color": "#000000b0"}));
-            let more = if self.lines.len() > rows {
-                format!(" {}-{}/{} PgUp/PgDn", self.scroll + 1, (self.scroll + rows).min(self.lines.len()), self.lines.len())
-            } else {
-                String::new()
-            };
-            text(&mut out, &clip(&format!("state{more}"), cols), x0 + 4.0 * px, 4.0 * px, "#ffd479");
-            for (i, l) in self.lines.iter().skip(self.scroll).take(rows).enumerate() {
-                text(&mut out, &clip(l, cols), x0 + 4.0 * px, 4.0 * px + (i + 1) as f32 * line_h, "#e8e8f0");
-            }
+            out = self.meter.draw(&Shown {
+                tick,
+                commands: gay_render::node::count_commands(view),
+                history: Some((self.history.len(), self.hist_ms)),
+                extra: self.mem.iter().chain(&self.net).cloned().collect(),
+                paused: self.paused,
+                cursor: self.paused.then(|| self.history.get(self.cursor).map(|s| s.tick)).flatten(),
+                size: (lw, lh - bar_h),
+                px,
+            });
         }
         if self.paused {
             let y = lh - bar_h;
@@ -282,22 +217,22 @@ impl Devtools {
             let back = n.saturating_sub(1).saturating_sub(self.cursor);
             let cols = ((lw / (8.0 * px)) as usize).saturating_sub(1);
             let mut head = format!("PAUSED  tick #{tick}  ({} of {n}, {back} back)", self.cursor + 1);
-            let spike = self.history.get(self.cursor).and_then(|s| self.frames.spike_at(s.tick));
+            let spike = self.history.get(self.cursor).and_then(|s| self.meter.frames.spike_at(s.tick));
             if let Some((s, why)) = spike {
                 head += &format!("  SPIKE ({}) tick {:.1} ms", why.name(), s.tick_ms);
                 if let Some(f) = s.frame_ms {
                     head += &format!(" frame {f:.1} ms");
                 }
             }
-            text(&mut out, &clip(&head, cols), 4.0 * px, y + 4.0 * px, if spike.is_some() { "#ff9090" } else { "#ffd479" });
+            text(&mut out, &clip(&head, cols), 4.0 * px, y + 4.0 * px, px, if spike.is_some() { "#ff9090" } else { "#ffd479" });
             let help = "<-/-> step  shift x10  Home/End  [/] spike  F2 resume  F1 overlay";
-            text(&mut out, &clip(help, cols), 4.0 * px, y + 4.0 * px + line_h, "#c0c0d0");
+            text(&mut out, &clip(help, cols), 4.0 * px, y + 4.0 * px + line_h, px, "#c0c0d0");
             // Timeline: the history as a bar, the cursor as a tick mark.
             let (tx, tw, ty) = (4.0 * px, lw - 8.0 * px, y + 4.0 * px + 2.0 * line_h + 2.0 * px);
             out.push(json!({"rect": [tx, ty, tw, 3.0 * px], "color": "#40465a"}));
             if n > 1 {
                 // Spikes as red marks above the bar.
-                for (t, _) in self.frames.spikes() {
+                for (t, _) in self.meter.frames.spikes() {
                     let i = self.history.partition_point(|s| s.tick < t);
                     if self.history.get(i).is_some_and(|s| s.tick == t) {
                         let f = i as f32 / (n - 1) as f32;
@@ -310,106 +245,6 @@ impl Devtools {
             }
         }
         out
-    }
-}
-
-/// Draw commands in a view, counting the ones inside groups.
-pub fn count_commands<'v, N: gay_render::node::Node<'v>>(view: impl IntoIterator<Item = N>) -> usize {
-    view.into_iter()
-        .map(|c| match c.get("group").and_then(N::items) {
-            Some(g) => 1 + count_commands(g),
-            None => 1,
-        })
-        .sum()
-}
-
-fn clip(s: &str, cols: usize) -> String {
-    if s.chars().count() <= cols {
-        s.to_string()
-    } else {
-        let mut t: String = s.chars().take(cols.saturating_sub(2)).collect();
-        t.push_str("..");
-        t
-    }
-}
-
-/// A value printed as YAML-ish lines: short maps and lists stay on one line.
-pub fn pretty(v: &Value, max_lines: usize) -> Vec<String> {
-    let mut out = Vec::new();
-    match v {
-        Value::Object(_) | Value::Array(_) => pretty_into(v, 0, &mut out, max_lines),
-        _ => out.push(inline(v)),
-    }
-    if out.len() >= max_lines {
-        out.truncate(max_lines);
-        out.push("...".into());
-    }
-    out
-}
-
-const INLINE_MAX: usize = 48;
-
-fn inline(v: &Value) -> String {
-    match v {
-        Value::String(s) => serde_json::to_string(s).unwrap_or_default(),
-        Value::Array(a) => format!("[{}]", a.iter().map(inline).collect::<Vec<_>>().join(" ")),
-        Value::Object(m) => format!("{{{}}}", m.iter().map(|(k, v)| format!("{k}: {}", inline(v))).collect::<Vec<_>>().join(", ")),
-        Value::Number(n) => match n.as_f64() {
-            Some(f) if n.is_f64() => {
-                let s = format!("{f:.3}");
-                s.trim_end_matches('0').trim_end_matches('.').to_string()
-            }
-            _ => n.to_string(),
-        },
-        other => other.to_string(),
-    }
-}
-
-/// Inline form when it is short, None when the value needs its own lines.
-fn short(v: &Value) -> Option<String> {
-    match v {
-        Value::Object(m) if !m.is_empty() => Some(inline(v)).filter(|s| s.len() <= INLINE_MAX && m.len() <= 4),
-        Value::Array(a) if !a.is_empty() => Some(inline(v)).filter(|s| s.len() <= INLINE_MAX),
-        _ => Some(inline(v)),
-    }
-}
-
-fn pretty_into(v: &Value, indent: usize, out: &mut Vec<String>, max: usize) {
-    let pad = " ".repeat(indent);
-    match v {
-        Value::Object(m) => {
-            for (k, x) in m {
-                if out.len() >= max {
-                    return;
-                }
-                match short(x) {
-                    Some(s) => out.push(format!("{pad}{k}: {s}")),
-                    None => {
-                        let n = match x {
-                            Value::Array(a) => format!("  # {}", a.len()),
-                            _ => String::new(),
-                        };
-                        out.push(format!("{pad}{k}:{n}"));
-                        pretty_into(x, indent + 2, out, max);
-                    }
-                }
-            }
-        }
-        Value::Array(a) => {
-            for x in a {
-                if out.len() >= max {
-                    return;
-                }
-                match short(x) {
-                    Some(s) => out.push(format!("{pad}- {s}")),
-                    None => {
-                        out.push(format!("{pad}-"));
-                        pretty_into(x, indent + 2, out, max);
-                    }
-                }
-            }
-        }
-        other => out.push(format!("{pad}{}", inline(other))),
     }
 }
 
@@ -476,11 +311,7 @@ impl App {
         match code {
             KeyCode::PageUp | KeyCode::PageDown if self.dev.overlay => {
                 if down {
-                    self.dev.scroll = if code == KeyCode::PageUp {
-                        self.dev.scroll.saturating_sub(rows)
-                    } else {
-                        self.dev.scroll + rows
-                    };
+                    self.dev.meter.scroll(if code == KeyCode::PageUp { -rows } else { rows });
                 }
                 return true;
             }
@@ -504,11 +335,11 @@ impl App {
                 KeyCode::Home => -(HISTORY as i64),
                 KeyCode::End => HISTORY as i64,
                 KeyCode::ArrowUp => {
-                    self.dev.scroll = self.dev.scroll.saturating_sub(1);
+                    self.dev.meter.scroll(-1);
                     0
                 }
                 KeyCode::ArrowDown => {
-                    self.dev.scroll += 1;
+                    self.dev.meter.scroll(1);
                     0
                 }
                 _ => 0,
@@ -605,42 +436,12 @@ mod tests {
         // Resuming from tick 8 forgets the times after it too.
         d.jump_spike(true);
         d.resume();
-        assert_eq!(d.frames.samples.back().unwrap().tick, 8);
+        assert_eq!(d.meter.frames.samples.back().unwrap().tick, 8);
         // The overlay draws the graph, and the pause bar marks the spikes.
         d.overlay = true;
         d.pause();
         let hud = d.hud(None, 8, Vec::<Value>::new().iter(), (640, 360), 1.0, 1.0);
         assert!(hud.iter().any(|c| c["color"] == "#ff6060"), "a red spike");
         assert!(hud.iter().any(|c| c["text"].as_str().is_some_and(|t| t.contains("SPIKE (tick)"))));
-    }
-
-    #[test]
-    fn pretty_state() {
-        // Keys in sorted order, so the lines are the same with serde_json's preserve_order
-        // (a workspace-wide `cargo test` turns it on through gay-server).
-        let v = json!({"items": [{"id": 1, "kind": "sword", "tags": ["sharp", "shiny", "old", "cursed", "heavy"]}], "n": 0.1 + 0.2, "name": "hero", "pos": [1.5, 2]});
-        let lines = pretty(&v, 100);
-        assert_eq!(
-            lines,
-            vec![
-                "items:  # 1",
-                "  -",
-                "    id: 1",
-                "    kind: \"sword\"",
-                "    tags: [\"sharp\" \"shiny\" \"old\" \"cursed\" \"heavy\"]",
-                "n: 0.3",
-                "name: \"hero\"",
-                "pos: [1.5 2]",
-            ]
-        );
-        assert_eq!(pretty(&json!(3), 10), vec!["3"]);
-        let long = json!((0..100).collect::<Vec<_>>().iter().map(|i| json!({"i": i, "s": "x".repeat(50)})).collect::<Vec<_>>());
-        assert_eq!(pretty(&long, 20).len(), 21);
-    }
-
-    #[test]
-    fn counts_grouped_commands() {
-        let v = vec![json!({"rect": [0, 0, 1, 1]}), json!({"group": [{"text": "a"}, {"group": [{"rect": [0, 0, 1, 1]}]}]})];
-        assert_eq!(count_commands(&v), 5);
     }
 }

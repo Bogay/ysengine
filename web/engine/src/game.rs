@@ -435,6 +435,15 @@ impl WebGame {
         self.game.debug_paused()
     }
 
+    /// The F1 overlay's memory lines; the core samples its memory while the
+    /// overlay is `shown` or the profiler is on, as on the desktop.
+    #[wasm_bindgen(js_name = memoryLines)]
+    pub fn memory_lines(&mut self, shown: bool) -> Vec<String> {
+        let on = shown || self.game.profiling();
+        gay_core::memprof::set(&mut self.game.mem, on);
+        gay_ys_host::memory::overlay(&self.game.mem)
+    }
+
     /// The profiler (`Game::profile`): `req` (JSON text) may "take" what it
     /// counted since it was turned on or last taken (with "report", the
     /// whole report too: the call tree, the collapsed stacks and a Chrome

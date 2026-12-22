@@ -55,7 +55,7 @@ In a `run` or `replay` window:
   per frame (where the GPU has timestamp queries; see docs/performance.md), updates per
   second, the draw-command count, a graph of the last 600 ticks' times (a line at one
   tick's budget, spikes in red; see docs/performance.md) and the current state,
-  pretty-printed (PgUp/PgDn scroll it).
+  pretty-printed (PgUp/PgDn scroll it). A game in the browser has the same overlay.
 - **F2** pauses. The engine keeps the last 600 states (10 seconds at 60 ticks per second, or 600
   turns), fewer when they hold more than about 64 MB together. While paused, Left/Right step back
   and forward through them (Shift: 10 at a time, Home/End: oldest and newest, `[`/`]`: the

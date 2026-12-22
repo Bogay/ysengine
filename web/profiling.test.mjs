@@ -28,6 +28,12 @@ const check = (what, got, want) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
 };
 
+// The overlay asks for the state at most 4 times a second, and never for the one it has.
+const o = new m.FrameHistory();
+check('overlay: wants a first state', o.wantsState(1, 0), true);
+o.setState('{"a":1}', 1, 0);
+check('overlay: not the same tick again, not too soon', [o.wantsState(1, 900), o.wantsState(2, 200), o.wantsState(2, 250)], [false, false, true]);
+
 // Frames: a tick over budget and a long frame are spikes; a tick run again replaces the later ones.
 const f = new m.FrameHistory();
 f.setRate(60);

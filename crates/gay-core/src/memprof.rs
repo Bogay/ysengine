@@ -58,22 +58,6 @@ pub fn section(game: &mut Game) -> Value {
     )
 }
 
-/// The F1 overlay's memory line (and a warning line while the state grows).
-pub fn overlay(w: &Watch) -> Vec<String> {
-    let Some(s) = w.last() else { return Vec::new() };
-    let mut out = vec![format!(
-        "mem state {}  heap {}  history {}",
-        size(s.state_bytes),
-        size(s.heap_bytes),
-        size(s.history_bytes)
-    )];
-    let g = w.growth();
-    if g.growing {
-        out.push(format!("mem state growing +{}/tick", size(g.per_tick.max(0.0) as usize)));
-    }
-    out
-}
-
 /// The `memory` section for people, as `--profile` prints it.
 pub fn text(m: &Value) -> String {
     let n = |k: &str| m[k].as_u64().unwrap_or(0) as usize;
@@ -111,17 +95,4 @@ pub fn text(m: &Value) -> String {
         }
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn overlay_lines() {
-        let mut w = Watch::default();
-        assert!(overlay(&w).is_empty());
-        w.push(Sample { tick: 1, state_bytes: 2048, ..Default::default() });
-        assert_eq!(overlay(&w), vec!["mem state 2.0 KB  heap 0 B  history 0 B".to_string()]);
-    }
 }
