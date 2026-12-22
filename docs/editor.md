@@ -1,12 +1,13 @@
 # The scene editor
 
+The scene editor lays out a game's levels by hand: it edits the game's
+[scene files](game-api.md#scene-files) (`scenes/*.yaml`, with the prefabs in `prefabs/*.yaml`)
+while the game itself runs in the middle of the window, so every change shows as the game draws
+it. `gay edit` opens it on a game folder:
+
 ```bash
 gay edit examples/games/tumble
 ```
-
-opens the scene editor on a game folder. It edits the game's
-[scene files](game-api.md#scene-files) (`scenes/*.yaml`, with the prefabs in
-`prefabs/*.yaml`) while the game itself runs in the middle of the window.
 
 The editor is a GAY Engine game too, written in YAMLScript like any other
 (`editor/` in this repository, built into the binary). It reads and writes the
@@ -15,7 +16,7 @@ files with [fs](prelude/fs.md) effects, runs the game with
 ([ui](prelude/ui.md), [ui fields](prelude/ui-fields.md),
 [ui lists](prelude/ui-lists.md)). So anything it does, your own tools can do.
 
-### A new game
+## Making a new game
 
 `gay edit` on a folder without a `main.ys` (a new folder is made)
 shows **Create game here** in the view. It writes a starter game: `main.ys`
@@ -23,46 +24,13 @@ shows **Create game here** in the view. It writes a starter game: `main.ys`
 a floor) and `prefabs/block.yaml`, and opens it. A scene you made in the
 editor before that is kept instead of the starter level, and the game loads
 it by its name. In the browser, `web/edit.html#<name>` under `serve.py` works
-the same for a `examples/games/<name>/` that isn't there yet.
+the same for an `examples/games/<name>/` that isn't there yet.
 
-## In a browser
+## Finding your way around
 
-```bash
-python3 web/serve.py   # then open http://localhost:8000/web/edit.html#tumble
-```
-
-`web/edit.html#<game>` is the browser studio: the same editor, as a whole page, on
-`examples/games/<game>/`, the editor in one ysc instance and the game in a second (see
-[host](prelude/host.md)), with every tool, the Code tool, Console and Log included. Under
-`serve.py`, Save writes the game's files through its `/fs/` endpoints. On a static host
-(the website's `/repl/`, which `web/build-artifact.sh --site` makes with `edit.html` as its
-`index.html`) saves stay in the browser (IndexedDB), and come back after a reload.
-
-The toolbar's **Games** button (only in the studio) opens a dialog with the games the site
-has (`games.json`) and your copies of them:
-- **Open** (or a double click) opens the chosen game in place of this one: the page
-  reloads with `#<name>`, `#copy/<id>` or `#url:<folder URL>`. With unsaved changes it
-  asks you to save first.
-- **Make a copy** keeps a copy of the open game, with its saved edits, in this browser,
-  and opens it. A copy runs on its game's folder with edits of its own.
-- **Open URL** opens any game folder served with `files.json` or `sources.json`
-  (another site must allow it: CORS).
-- **Download zip** downloads the open game's files, with its saved edits, as a zip.
-  **Open zip...** opens a zip, `.gay` or `.tgz` of a game's folder as a copy of its own.
-- **Remove copy** forgets the chosen copy and its edits.
-
-The editor asks the page for these with `to-host` messages (`{"studio" "open" "ref"
-..}`, `"copy"`, `"remove-copy"`, `"download-zip"`, `"open-zip"`), and the page answers in
-`input.from-host` (`{"studio" "note" "text" ..}`, `{"studio" "copies" ..}`): see
-`editor/src/27-studio.ys` and `web/edit.js`. `env.edit.studio` has the list. Games that use
-physics need `scripts/build-web.sh physics`, and 3D games and shaders need the
-wgpu renderer (built with the rest of the engine by `scripts/build-web.sh`), as they do on the other pages.
-
-A page sends the editor
-[commands](#commands-for-agents-and-scripts) with `game.command({cmd: ...})`, which resolves
-with the command's reply.
-
-## Using it
+The window has a toolbar along the top, the Scenes and Entities panels on the left, the view in
+the middle and the Inspector on the right. Each tool (Select, 3D, Assets, Tiles, Physics, Path,
+Code, Input and the editor plugins' tools) puts its own panel on the right.
 
 - **Toolbar**: icon buttons (from [Lucide](https://lucide.dev), ISC; listed in
   the Third-party notices) for Play, Save, Undo, Redo, then one per tool, then,
@@ -165,30 +133,26 @@ with the command's reply.
 - **Arrow keys** move the selection one pixel (shift: 10), or a grid cell
   with the grid on (shift: 10 cells). Each press is one undo step. A text
   field, a number field or a list with the focus keeps the arrows.
-- **Inspector** (right): the selected entity's id, prefab, position, rotation,
-  scale and tags; its look's shape (none, rect, circle, light, sprite, text, and
-  mesh for an entity at a 3D pos), size and colour (a sprite's **Image** and, when
-  the image has an atlas, **Region**, picked from the images in `assets/`; a
-  text's **Text** (Enter sets it), **Size** and **Font** from the fonts in
-  `assets/`; a mesh's **Mesh**, a built-in shape or a `.glb`/`.gltf`/`.obj` in
-  `assets/`; a light's radius, plus its cone width, energy, height, penumbra and **Casts shadows**; a sprite's [normal map](drawing.md#normal-maps), typed and set with Enter;
-  **Occluder** on a rect, circle, poly, polyline, line or sprite look, which makes it cast [shadows](drawing.md#shadows));
-  and its `props`. Dragging a number or the colour is one undo step. Enter
-  keeps a new id, tag list or prop value; renaming an entity fixes the joints,
-  children, `listens` and camera that name it. A value the entity gets from its prefab shows grey; editing it
-  gives the entity its own, and a **×** at the row's end goes back to the
-  prefab's. Props are typed as text: numbers, `true`/`false`, `[a, b]` lists
-  and words; the last row adds one (key, value, Enter or **+**), and **×**
-  removes one. Other look shapes (poly, polyline, line) and
-  map-valued props show as text: edit those in the YAML. The body shows as a summary (the
-  physics tool edits it). The panel scrolls when it doesn't fit. The filter at
-  its top keeps only the rows that match what you type, loosely (`fric` finds
-  the body's friction, `ps` finds pos): a whole word beats the start of one,
-  which beats a piece of one, which beats letters in order, ignoring case. A
-  section's heading stays while a row under it matches, and typing a heading
-  (`look`) keeps its whole section. Escape or the x clears it, ctrl+shift+f
-  (cmd+shift+f) gives it the focus, and it stays while you select other
-  entities.
+- **Inspector** (right): the selected entity's id, prefab, position, rotation, scale and tags; its
+  look's shape (none, rect, circle, light, sprite, text, and mesh for an entity at a 3D pos), size
+  and colour (a sprite's **Image** and, when the image has an atlas, **Region**, picked from the
+  images in `assets/`; a text's **Text** (Enter sets it), **Size** and **Font** from the fonts in
+  `assets/`; a mesh's **Mesh**, a built-in shape or a `.glb`/`.gltf`/`.obj` in `assets/`; a light's
+  radius, plus its cone width, energy, height, penumbra and **Casts shadows**; a sprite's [normal
+  map](drawing.md#normal-maps), typed and set with Enter; **Occluder** on a rect, circle, poly,
+  polyline, line or sprite look, which makes it cast [shadows](drawing.md#shadows)); and its
+  `props`. Dragging a number or the colour is one undo step. Enter keeps a new id, tag list or prop
+  value; renaming an entity fixes the joints, children, `listens` and camera that name it. A value
+  the entity gets from its prefab shows grey; editing it gives the entity its own, and a **×** at
+  the row's end goes back to the prefab's. Props are typed as text: numbers, `true`/`false`, `[a,
+  b]` lists and words; the last row adds one (key, value, Enter or **+**), and **×** removes one.
+  Other look shapes (poly, polyline, line) and map-valued props show as text: edit those in the
+  YAML. The body shows as a summary (the physics tool edits it). The panel scrolls when it doesn't
+  fit. The filter at its top keeps only the rows that match what you type, loosely (`fric` finds the
+  body's friction, `ps` finds pos): a whole word beats the start of one, which beats a piece of one,
+  which beats letters in order, ignoring case. A section's heading stays while a row under it
+  matches, and typing a heading (`look`) keeps its whole section. Escape or the x clears it,
+  ctrl+shift+f (cmd+shift+f) gives it the focus, and it stays while you select other entities.
 - **Looks** (in the Inspector): an entity can draw several
   [looks](prelude/scene.md), such as a lamp's sprite and its light. The Looks row picks the
   one the rows under it edit, **+** adds one over the others (a light to go with a
@@ -247,13 +211,13 @@ with the command's reply.
   selected), **Unpack prefab** and **Detach from parent**. Files dragged from the Assets tool into
   the view become entities; files dragged from the desktop don't (the engine
   gets no file drops).
-- **Lights**: a [light look](prelude/scene.md#lights) shows over the view as a ring
-  at its radius, or a wedge for a cone, with a bulb in its colour (bright when
-  selected). The selected light has a square handle on its edge (on the first light
-  of an entity's own list of looks): drag it to set the radius, and for a cone to turn it (the entity's `rot`, so its other looks turn
-  too); each drag is one undo step. A light draws nothing to click on, so a click near
-  its bulb picks it. **Add** has **light** (a point light), and with nothing selected
-  the Scene section's **Ambient** sets how dark the scene is between lights.
+- **Lights**: a [light look](prelude/scene.md#lights) shows over the view as a ring at its radius,
+  or a wedge for a cone, with a bulb in its colour (bright when selected). The selected light has a
+  square handle on its edge (on the first light of an entity's own list of looks): drag it to set
+  the radius, and for a cone to turn it (the entity's `rot`, so its other looks turn too); each drag
+  is one undo step. A light draws nothing to click on, so a click near its bulb picks it. **Add**
+  has **light** (a point light), and with nothing selected the Scene section's **Ambient** sets how
+  dark the scene is between lights.
 - **Scene camera**: with nothing selected, the inspector shows the **Scene**:
   its `size` (grey: the game's window, until you set one; **×** drops it) and
   its `camera:` ([camera](prelude/camera.md#scene-camera)): the entity it
@@ -274,62 +238,60 @@ with the command's reply.
   tools line up wherever the camera is. A camera the game keeps elsewhere, or
   a turned one, still shows as the game draws it. Play shows the game through
   its own camera.
-- **3D tool** (toolbar: the cube), for scenes whose entities have `[x y z]`
-  positions (examples/games/cubes): opening such a scene turns it
-  on by itself, with the first 3D entity selected and its gizmo showing.
-  The view shows the game through
-  an orbit camera of the editor's own, over a ground grid with a dot on each
-  entity. Right drag orbits (hold it and WASDQE flies - Shift for speed, the
-  wheel while held sets how fast), middle drag pans,
-  the wheel zooms, F focuses the selection, 7/1/3 are top/front/side views
-  and 5 toggles ortho. The orbit belongs to the view, not the tool: Assets
-  and the other tools keep it, and the right and middle buttons and the
-  wheel move it there too. Click an entity to select it (the mesh under the
-  mouse: at once by the triangles of each mesh, which the editor asks the
-  engine for when the scene opens, then by the engine's own pick of what is
-  drawn there, which wins while nothing has moved) and drag it to move it
-  over its ground plane;
-  shift-click adds to the selection, dragging empty space box-selects, and
-  the hovered entity is outlined. With several selected the gizmo sits at
-  their centre and moves, turns or scales them all together, keeping their
-  offsets (a child selected with its parent rides along once); pressing one
-  of the selection to drag it keeps the rest selected. The gizmo has three
-  modes (the panel's **Gizmo** row, the toolbar's gizmo icons, or the keys) - **W** move
-  (arrows, plus a yaw ring), **E** rotate (a ring per axis; a plain yaw
-  stays a number, other turns write a quaternion `rot`), **R** scale (axis
-  cubes and a centre cube for uniform) - in world or the entity's local
-  axes (**Local axes** in the panel). With Grid on, moves, turns and scales
-  snap to the panel's **Snap** amounts; the amounts and Grid itself are remembered
-  between sessions. Dragging a mesh, sprite or prefab from Assets shows a
-  translucent ghost of the thing itself (a prefab's children too) where it
-  will land - on the ground, or on top of the entity under the cursor, on
-  its mesh's surface (a terrain's slope where the cursor is) - and Escape
-  cancels. Play shows the game's own camera
-  again. The view shows the game's sky behind the meshes.
-  The scene's light and cameras are part of the file
-  ([3D scenes](prelude/scene.md#3d-scenes-cameras-lights-sun-and-sky)): with
-  nothing selected the Scene section adds and edits the **Sun** (direction,
-  colour, ambient, which can come from the sky, and shadows), the **Sky**
-  gradient and the **Fog**. A 3D entity's Shape menu has **light3d**, a point
-  light (Range, Energy and Colour rows; the view draws a bulb in its colour,
-  and range rings while it is selected), and **camera3d**, a camera (Priority,
-  Fov, Look at and Follow rows; the view draws a frustum, brighter for the live
-  one). A camera's **Set from view** puts it where the view is, looking the same
-  way (with Follow, it sets the offset), and **Look through** moves the view to
-  it. In a 3D scene Add's light is a point light.
-  For an indoor level the right panel has a **View** row above the
-  inspector: **Cut above y** hides everything above the height beside it
-  (default 2; dragging or typing a height turns it on), cutting through
-  walls, so the ceiling no longer hides the level, and entities above it
-  lose their dots and can't be clicked; **Full bright** draws the scene in
-  plain light (no `color` tints except on `blend: add` glows, no lamps or fog; each face a grey by which
-  way it turns, lighter higher up, so a box's top stands out from the
-  floor), so a dark game shows. Both change only the editor's view, for this session:
-  the game, Play and `shot`s of the game itself see nothing of them.
-  `{cmd: view-3d}` sets them too. A game that opens on a title screen
-  draws that under the open scene's dots; with `env.edit` its `init` can
-  start in the scene being edited (see
-  [What the game knows in the editor](#what-the-game-knows-in-the-editor)).
+- **3D tool** (toolbar: the cube), for scenes whose entities have `[x y z]` positions
+  (examples/games/cubes): opening such a scene turns it on by itself, with the first 3D entity
+  selected and its gizmo showing. The view shows the game through an orbit camera of the editor's
+  own, over a ground grid with a dot on each entity. Right drag orbits (hold it and WASDQE flies -
+  Shift for speed, the wheel while held sets how fast), middle drag pans, the wheel zooms, F focuses
+  the selection, 7/1/3 are top/front/side views and 5 toggles ortho. The orbit belongs to the view,
+  not the tool: Assets and the other tools keep it, and the right and middle buttons and the wheel
+  move it there too. Click an entity to select it (the mesh under the mouse: at once by the
+  triangles of each mesh, which the editor asks the engine for when the scene opens, then by the
+  engine's own pick of what is drawn there, which wins while nothing has moved) and drag it to move
+  it over its ground plane; shift-click adds to the selection, dragging empty space box-selects, and
+  the hovered entity is outlined. With several selected the gizmo sits at their centre and moves,
+  turns or scales them all together, keeping their offsets (a child selected with its parent rides
+  along once); pressing one of the selection to drag it keeps the rest selected. The gizmo has three
+  modes (the panel's **Gizmo** row, the toolbar's gizmo icons, or the keys) - **W** move (arrows,
+  plus a yaw ring), **E** rotate (a ring per axis; a plain yaw stays a number, other turns write a
+  quaternion `rot`), **R** scale (axis cubes and a centre cube for uniform) - in world or the
+  entity's local axes (**Local axes** in the panel). With Grid on, moves, turns and scales snap to
+  the panel's **Snap** amounts; the amounts and Grid itself are remembered between sessions.
+  Dragging a mesh, sprite or prefab from Assets shows a translucent ghost of the thing itself (a
+  prefab's children too) where it lands - on the ground, or on top of the entity under the cursor,
+  on its mesh's surface (a terrain's slope where the cursor is) - and Escape cancels. Play shows the
+  game's own camera again. The view shows the game's sky behind the meshes. The scene's light and
+  cameras are part of the file ([3D scenes](prelude/scene.md#3d-scenes-cameras-lights-sun-and-sky)):
+  with nothing selected the Scene section adds and edits the **Sun** (direction, colour, ambient,
+  which can come from the sky, and shadows), the **Sky** gradient and the **Fog**. A 3D entity's
+  Shape menu has **light3d**, a point light (Range, Energy and Colour rows; the view draws a bulb in
+  its colour, and range rings while it is selected), and **camera3d**, a camera (Priority, Fov, Look
+  at and Follow rows; the view draws a frustum, brighter for the live one). A camera's **Set from
+  view** puts it where the view is, looking the same way (with Follow, it sets the offset), and
+  **Look through** moves the view to it. In a 3D scene Add's light is a point light. For an indoor
+  level the right panel has a **View** row above the inspector: **Cut above y** hides everything
+  above the height beside it (default 2; dragging or typing a height turns it on), cutting through
+  walls, so the ceiling no longer hides the level, and entities above it lose their dots and can't
+  be clicked; **Full bright** draws the scene in plain light (no `color` tints except on `blend:
+  add` glows, no lamps or fog; each face a grey by which way it turns, lighter higher up, so a box's
+  top stands out from the floor), so a dark game shows. Both change only the editor's view, for this
+  session: the game, Play and `shot`s of the game itself see nothing of them. `{cmd: view-3d}` sets
+  them too. A game that opens on a title screen draws that under the open scene's dots; with
+  `env.edit` its `init` can start in the scene being edited (see [What the game knows in the
+  editor](#what-the-game-knows-in-the-editor)).
+
+**Keys** for the scene: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+a
+selects all, ctrl+c / ctrl+x / ctrl+v copy, cut and paste, ctrl+d
+duplicates (the copy is numbered: `coin` gives `coin2`, `coin2` gives
+`coin3`), delete deletes, the arrows move, escape deselects (cmd on macOS); F frames, Home
+resets the view. While playing, only ctrl+s works: the other keys go to the
+game and leave the scene alone.
+
+Closing the window with unsaved work (the scene, the Code tool's files, the
+open prefab, the regions being sliced) asks first: **Save** writes them all and closes, **Discard**
+closes without saving, **Cancel** (or escape) keeps editing. In the browser,
+leaving or reloading the page with unsaved work shows the browser's own
+"leave site?" prompt.
 
 ## Assets and prefabs
 
@@ -449,74 +411,6 @@ still selects and moves things):
   and opens its blocks. Effect files (`vfx/`) are edited on the
   [Timeline](#cues-of-an-effect).
 
-### VFX Graph
-
-The **vfx-graph** tool (a plugin shipped with the editor,
-`editor/plugins/vfx-graph/`) shows a particle system as a node graph: a
-second view over the same file, edited through the same drafts as the
-Blocks cards, so an edit in one shows in the other, and in the game, at
-once. It shows the Effects tab's current effect, and picking a system in
-its list picks it in the tab too.
-
-- The view splits: the game above, the canvas below. The stages (`spawn`,
-  `init`, `update`, `output`, `events`) are nodes in a column joined by flow
-  wires; each holds its blocks as the Blocks tab's cards, with their fields
-  on the node, and **+ block** on its title bar. Drag an empty part of the
-  canvas (or with the right or middle button) to pan; the wheel zooms
-  around the mouse; **Reset view** goes back.
-- Click a block's name to edit it in the side panel at full size (long
-  stops, keys); click its line on the canvas to put it back.
-- The side panel has the file's **Save** and **Revert**, what is wrong with
-  it, and a preview that plays it.
-- **Value nodes** feed block fields, each a form the file already has: a
-  param node per entry of `params` (left of the stages: its default and
-  **live**; its wires go to the fields that read `$name`) and an attribute
-  node per entry of `attrs` (right: its start; wires come in from the `set`
-  and `rate-of` blocks that change it and go out to what reads it, such as
-  `by: heat` or `kill`). Drag **Param**, **Range**, **Curve**, **Gradient**
-  or **Attribute** from the palette over the canvas onto a field's port (the
-  dot at the node's left edge), or a param's or attribute's own port onto a
-  field: Param and Attribute add an entry named after the field, Range,
-  Curve and Gradient turn the value into a `[lo hi]` range, keys over life
-  or colour stops. A wire the file can't take is refused with the particle
-  check's reason, shown at the mouse (a live param in `init`, keys in
-  `spawn`, an attribute that isn't declared). Click a port fed by a param
-  to unwire it (the field gets the default); **x** on a value node deletes
-  it (a param's readers get its default).
-- The update node shows the order rule: `gravity`, `force` and `drag`
-  (marked `~`) add up in any order; the other blocks are numbered, applied
-  in that order.
-- The **budget bar** over the canvas says whether the system fits a GPU
-  draw, from the engine's own count (`host-particles` `gpu`, asked a few
-  times a second over the system's length): how many of each limit the
-  fullest output uses (runs, attrs, radial, path) and how much of the
-  shader program, or why it is drawn on the CPU. Below that: live and peak
-  particles and the time a frame, and a note when this renderer draws on
-  the CPU anyway (a software adapter). Each output row gets a **GPU** or
-  **CPU** badge, and the blocks that make it miss (a trail output, an
-  on-death event, too many spawn blocks, a radial velocity, too many
-  attributes) are outlined in red.
-- **Effects** (`vfx/` files, listed after the systems as `vfx/<name>`) get a
-  graph of where their values come from; timing stays on the Timeline's cue
-  strip. The effect's params are nodes on the left; its cues are nodes in
-  time order, each with a mini ruler (its moment and how long it lasts over
-  the effect's length) and its fields, which edit the cue. A `particles`
-  cue also lists the system's own params (the ones the cue sets override
-  them; the others show their default), a `vfx` cue the nested effect's.
-  Drag a param's dot (or the **Param** chip) onto a field's dot to wire it;
-  the effect's check refuses what the file can't take (a live param in a
-  `burst`, or where the system reads it in `init`), and so does a colour
-  param on a number field or the other way round. Click a wired dot to
-  unwire it: a system's param goes back to its own default, any other
-  field gets the param's default.
-- **open** on a `particles` or `vfx` cue shows that system's or effect's
-  graph, and **open** beside a system's `on-death` event the system it
-  plays; **Back** in the side panel returns.
-- Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's buttons) take back the
-  graph's edits of the system or effect shown; a drag of a number is one step.
-- Node places are worked out from the file each time: nothing about the
-  graph is stored, so the file diffs as before.
-
 The thumbnails are drawn from the game's own files with `host-asset` (see
 [host](prelude/host.md)).
 
@@ -595,20 +489,75 @@ in the view draws with it, **Save** writes it, **Revert** goes back to the
 file (a tileset never saved goes away), and closing the window with it
 unsaved asks first. **Close** goes back to the browser and keeps the draft.
 
-Keys: ctrl+z undoes, ctrl+shift+z or ctrl+y redoes, ctrl+s saves, ctrl+a
-selects all, ctrl+c / ctrl+x / ctrl+v copy, cut and paste, ctrl+d
-duplicates (the copy is numbered: `coin` gives `coin2`, `coin2` gives
-`coin3`), delete deletes, the arrows move, escape deselects (cmd on macOS); F frames, Home
-resets the view. While playing, only ctrl+s works: the other keys go to the
-game and leave the scene alone.
+## VFX graph
 
-Closing the window with unsaved work (the scene, the Code tool's files, the
-open prefab, the regions being sliced) asks first: **Save** writes them all and closes, **Discard**
-closes without saving, **Cancel** (or escape) keeps editing. In the browser,
-leaving or reloading the page with unsaved work shows the browser's own
-"leave site?" prompt.
+The **vfx-graph** tool (a plugin shipped with the editor,
+`editor/plugins/vfx-graph/`) shows a particle system as a node graph: a
+second view over the same file, edited through the same drafts as the
+Blocks cards, so an edit in one shows in the other, and in the game, at
+once. It shows the Effects tab's current effect, and picking a system in
+its list picks it in the tab too.
 
-### Tiles
+- The view splits: the game above, the canvas below. The stages (`spawn`,
+  `init`, `update`, `output`, `events`) are nodes in a column joined by flow
+  wires; each holds its blocks as the Blocks tab's cards, with their fields
+  on the node, and **+ block** on its title bar. Drag an empty part of the
+  canvas (or with the right or middle button) to pan; the wheel zooms
+  around the mouse; **Reset view** goes back.
+- Click a block's name to edit it in the side panel at full size (long
+  stops, keys); click its line on the canvas to put it back.
+- The side panel has the file's **Save** and **Revert**, what is wrong with
+  it, and a preview that plays it.
+- **Value nodes** feed block fields, each a form the file already has: a
+  param node per entry of `params` (left of the stages: its default and
+  **live**; its wires go to the fields that read `$name`) and an attribute
+  node per entry of `attrs` (right: its start; wires come in from the `set`
+  and `rate-of` blocks that change it and go out to what reads it, such as
+  `by: heat` or `kill`). Drag **Param**, **Range**, **Curve**, **Gradient**
+  or **Attribute** from the palette over the canvas onto a field's port (the
+  dot at the node's left edge), or a param's or attribute's own port onto a
+  field: Param and Attribute add an entry named after the field, Range,
+  Curve and Gradient turn the value into a `[lo hi]` range, keys over life
+  or colour stops. A wire the file can't take is refused with the particle
+  check's reason, shown at the mouse (a live param in `init`, keys in
+  `spawn`, an attribute that isn't declared). Click a port fed by a param
+  to unwire it (the field gets the default); **x** on a value node deletes
+  it (a param's readers get its default).
+- The update node shows the order rule: `gravity`, `force` and `drag`
+  (marked `~`) add up in any order; the other blocks are numbered, applied
+  in that order.
+- The **budget bar** over the canvas says whether the system fits a GPU
+  draw, from the engine's own count (`host-particles` `gpu`, asked a few
+  times a second over the system's length): how many of each limit the
+  fullest output uses (runs, attrs, radial, path) and how much of the
+  shader program, or why it is drawn on the CPU. Below that: live and peak
+  particles and the time a frame, and a note when this renderer draws on
+  the CPU anyway (a software adapter). Each output row gets a **GPU** or
+  **CPU** badge, and the blocks that make it miss (a trail output, an
+  on-death event, too many spawn blocks, a radial velocity, too many
+  attributes) are outlined in red.
+- **Effects** (`vfx/` files, listed after the systems as `vfx/<name>`) get a
+  graph of where their values come from; timing stays on the Timeline's cue
+  strip. The effect's params are nodes on the left; its cues are nodes in
+  time order, each with a mini ruler (its moment and how long it lasts over
+  the effect's length) and its fields, which edit the cue. A `particles`
+  cue also lists the system's own params (the ones the cue sets override
+  them; the others show their default), a `vfx` cue the nested effect's.
+  Drag a param's dot (or the **Param** chip) onto a field's dot to wire it;
+  the effect's check refuses what the file can't take (a live param in a
+  `burst`, or where the system reads it in `init`), and so does a colour
+  param on a number field or the other way round. Click a wired dot to
+  unwire it: a system's param goes back to its own default, any other
+  field gets the param's default.
+- **open** on a `particles` or `vfx` cue shows that system's or effect's
+  graph, and **open** beside a system's `on-death` event the system it
+  plays; **Back** in the side panel returns.
+- Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's buttons) take back the
+  graph's edits of the system or effect shown; a drag of a number is one step.
+- Node places are worked out from the file each time: nothing about the
+  graph is stored, so the file diffs as before.
+
+## Tiles
 
 Pick **tiles** in the toolbar to paint the scene's tilemap layers
 (`layers` entries with `tilemap:`, see [scene files](prelude/scene.md)); the
@@ -646,7 +595,6 @@ right panel becomes the tile panel:
 - **+ / - top, bottom, left, right**: add or remove a row or column at an
   edge. At the top or the left, the scene's entities move along with the
   cells, so they stay on the same tiles.
-
 - **Path**: shift-click a cell to start a path and shift-click another for
   its goal; the view draws the cheapest path between them (the same search
   as `tilemap-path`, see [tilemap](prelude/tilemap.md#paths)) and the panel
@@ -676,7 +624,7 @@ odd. The path follows the shape's neighbours. The terrain preview around
 the brush and LDtk import are for square layers only. `examples/games/hamlet`
 has an isometric layer to try.
 
-#### Layer settings
+### Layer settings
 
 **Settings** shows the picked layer's keys as fields; press it again for the
 palette. Each change is one undo step, and Enter sets a text field.
@@ -697,7 +645,7 @@ A change that would break the layer, such as a name another layer has, is not
 made, and the form says why. The keys without a field (an image's `w`, `region` or
 `color`, a layer's `filter`) are set with `layer-set` or in the file.
 
-#### Terrains
+### Terrains
 
 A layer with a `tileset:` ([terrains](prelude/terrain.md)) keeps terrain
 names in its cells, and the game draws each one with the edge or corner tile
@@ -718,7 +666,7 @@ changes. Tilesets are set up in the Assets tool
 and `terrain-bits` commands below; the view draws with the edited tileset
 before it is saved.
 
-### Physics tool
+## Physics tool
 
 Pick **physics** in the toolbar to see and edit
 colliders and joints (with another tool on, a selected entity's collider still
@@ -757,8 +705,8 @@ under the mouse wins) and drag it to move it, empty space to deselect.
   damping, force), and break force and torque. Delete removes it. Escape
   stops a new joint.
 
-Note that the Delete key still deletes the selected entity (and its joints)
-in this tool; delete a joint with its Delete button.
+The Delete key still deletes the selected entity (and its joints) in this
+tool; a joint goes with its own Delete button.
 
 **Trace sprite** (2D) outlines the selected entity's sprite look (its atlas
 region, or the whole image) and makes the collider from it: the pixels whose
@@ -779,19 +727,16 @@ a polygon's edge midpoints add a point when clicked (alt-click a point
 removes it), and **One-way up** marks a platform things jump through from
 below (chevrons on its top edge).
 
-**Preview** (2D and 3D) runs the scene in a second hosted copy of the
-game - Play, Pause, Step, Reset - so the game's own update runs with the
-bodies (characters it moves with `phys-move` included), exactly as in Play but paused, with no input, a fixed
-seed and the scene as written (unsaved edits included; if the scene
-changes under it, the panel says so and Reset previews the new one).
-Stepping is one fixed-dt game tick at a time, so it is deterministic and
-Reset (a restart of the copy) restores it exactly; stopping closes the
-copy. The collider wireframes and joint anchors draw at the preview's
-poses; the sprites and meshes in the view stay at their edit poses. The
-scene file is never changed and the copy's save slots are in memory, so
-nothing is saved. Two limits: there is no input, so a character that
-waits for a key doesn't move; and the game must load the edited scene
-(`env.edit` names it) for the preview to show the edited scene.
+**Preview** (2D and 3D) runs the scene in a second hosted copy of the game - Play, Pause, Step,
+Reset - so the game's own update runs with the bodies (characters it moves with `phys-move`
+included), exactly as in Play but paused, with no input, a fixed seed and the scene as written
+(unsaved edits included; if the scene changes under it, the panel says so and Reset previews the new
+one). Stepping is one fixed-dt game tick at a time, so it is deterministic and Reset (a restart of
+the copy) restores it exactly; stopping closes the copy. The collider wireframes and joint anchors
+draw at the preview's poses; the sprites and meshes in the view stay at their edit poses. The scene
+file is never changed and the copy's save slots are in memory, so nothing is saved. Two limits:
+there is no input, so a character that waits for a key doesn't move; and the game must load the
+edited scene (`env.edit` names it) for the preview to show the edited scene.
 
 In a **3D scene** the physics tool works in the orbit view: collider
 wireframes coloured by body type (box, ball, capsule, cylinder, cone,
@@ -813,7 +758,7 @@ whole motor (speed, target, stiffness, damping, force) and break
 force/torque; anchors drag in the view. **Preview** is the same
 hosted-copy preview as in 2D.
 
-### Path tool
+## Path tool
 
 The **Path** tool (the curve icon; an editor plugin, `editor/plugins/path/`)
 draws an entity's `path:`, the curve a patrol, a moving platform or a camera
@@ -840,7 +785,7 @@ The Inspector has a **Path** row (node count, closed, length) with **Edit**,
 which switches to the tool. Paths are 2D for now.
 `examples/games/gantry` is a level whose lift and hazards ride paths made this way.
 
-### Graphs
+## Graphs
 
 The **Graphs** tool (the two-boxes icon; an editor plugin, `editor/plugins/graphs/`)
 shows the game's animation state graphs, the files in `animations/` with `states`
@@ -863,7 +808,7 @@ the mesh an entity in the open scene shows while playing the graph, and writes t
 lengths of the clips the graph plays into the file's `lengths:` line, over the ones
 already there, leaving the rest of the file (comments, order) as it was.
 
-### Pixel art
+## Pixel art
 
 The **Pixel art** tool (the pencil icon; an editor plugin,
 `editor/plugins/pixel-art/`) draws sprites for the game's `assets/` with the
@@ -879,7 +824,7 @@ there are several, and `assets/<name>.pixel.yaml`, the picture to open again.
 The game above draws the new PNG at once (`sprite: <name>`). Undo and redo
 (ctrl+z, ctrl+shift+z, the toolbar's) take back its strokes.
 
-### Sound effects
+## Sound effects
 
 The **Sound effects** tool (the speaker icon; an editor plugin,
 `editor/plugins/sound-fx/`) makes sound effects for the game's `data/sfx.yaml`
@@ -1135,16 +1080,15 @@ it on the local network (port 7781), and the view says how to link it:
   It draws with WebGL2 there (WebGPU wants https), and the editor needs the browser's wasm
   packages (`scripts/build-web.sh`, or this release's, downloaded the first time).
 
-Once the game links, the editor is in play mode on it: **Pause**/**Resume** and **>** (one
-tick) reach it, and the Code tool's Debug and Profile tabs, the Console, the Log and the live
-inspector work as for the game here. Scene edits go to it as they would to the game playing
-here, and so do the files you save after pressing Remote (code, scenes and data, the text
-files of the folder you edit, not plugin manifests), also those saved before it linked: the
-game reloads them as it would its own. Its moving picture, sound
-and input stay on its machine; **Picture** shows its frame now in the view, still, and Pause
-and **>** show it too. The timeline, scrubbing and Movie are off. **Stop** goes back to the scene and runs the game here again. The address has a
-token that changes each time you press Remote; only machines on the local network with it can
-link, one at a time.
+Once the game links, the editor is in play mode on it: **Pause**/**Resume** and **>** (one tick)
+reach it, and the Code tool's Debug and Profile tabs, the Console, the Log and the live inspector
+work as for the game here. Scene edits go to it as they would to the game playing here, and so do
+the files you save after pressing Remote (code, scenes and data, the text files of the folder you
+edit, not plugin manifests), also those saved before it linked: the game reloads them as it would
+its own. Its moving picture, sound and input stay on its machine; **Picture** shows its frame now in
+the view, still, and Pause and **>** show it too. The timeline, scrubbing and Movie are off.
+**Stop** goes back to the scene and runs the game here again. The address has a token that changes
+each time you press Remote; only machines on the local network with it can link, one at a time.
 
 ## Input
 
@@ -1206,25 +1150,94 @@ game to list and play: give it a title, an author and a line about it, press
 packs the scene as saved, so save first. It is an editor plugin
 (`editor/plugins/cartridge/`); desktop editor only, like Packages.
 
-**Publish** packs it the same way and sends it to a cartridge shelf
-(`examples/server/cart-shelf`): type the shelf's address under **Shelf**,
-and log in to it once from a terminal, `gay pkg login https://carts.example.org`
-with the account's API token on standard input (or set `GAY_REGISTRY` to the shelf and `GAY_REGISTRY_TOKEN`),
-so the token stays in the OS keychain and never in the editor. With
-**Private** ticked it goes on a private shelf for one player: the first
-publish of a cartridge makes one and the panel shows its address to give
-them; the next publish of that cartridge goes to the same shelf. The address
-and the private shelves' codes are kept in `carts/shelf.yaml`. The editor
-waits while it sends.
+**Publish** packs it the same way and sends it to a cartridge shelf (`examples/server/cart-shelf`):
+type the shelf's address under **Shelf**, and log in to it once from a terminal, `gay pkg login
+https://carts.example.org` with the account's API token on standard input (or set `GAY_REGISTRY` to
+the shelf and `GAY_REGISTRY_TOKEN`), so the token stays in the OS keychain and never in the editor.
+With **Private** ticked it goes on a private shelf for one player: the first publish of a cartridge
+makes one and the panel shows its address to give them; the next publish of that cartridge goes to
+the same shelf. The address and the private shelves' codes are kept in `carts/shelf.yaml`. The
+editor waits while it sends.
 
-## Commands (for agents and scripts)
+## What saving does
+
+The scene is written with the engine's YAML writer: short lists on one line,
+the same bytes every time. A file that is already there keeps its key order
+(top level and nested maps; entities are matched by `id`), so saving a
+hand-written scene changes only what you edited. Keys the file didn't have
+(a new entity's, say) go after the others, sorted with `id` and `name` first,
+and a new file is written in that order. Comments in a hand-written file are
+not kept: the first save drops them.
+
+## What the game knows in the editor
+
+In the view the editor runs the game's `init` for each change, so a game that
+starts on a menu shows its title screen while you edit `scenes/level2.yaml`.
+`env.edit` tells `init` which scene file is open (it is absent when the game
+runs on its own, under `run` or in a page, and before a scene is open):
+
+```text
+{"scene" "scenes/level2.yaml"}
+```
+
+It changes when you open another scene or rename the open one, and the game
+starts again with it. A game can start in that scene:
+
+```yaml
+defn init(env):
+  if get(env "edit"):
+    then: start-level(scene-name(get(env.edit "scene")))
+    else: title-screen(env)
+```
+
+Here `scene-name` is the game's own function from file path to the name its
+`start-level` loads (`scenes/level2.yaml` to `level2`). Playing in the editor
+(Play) keeps the state, as under `run`. `env.edit` is read-only data: keep
+game code that depends on it small, so what the editor shows is what the
+player gets. (The editor itself, as a game, gets a different `env.edit`:
+`{"dir" ...}`, its folder.)
+
+## Files changed elsewhere
+
+Other programs can change the game's files while the editor is open: a text editor, `git pull`, or
+another agent. The editor watches `scenes/`, `prefabs/`, `animations/`, `tilesets/`, `main.ys`,
+`src/` and `input.yaml` (an `fs-watch`, [fs](prelude/fs.md)) and picks the change up within about a
+second:
+
+- **The open scene, with no unsaved changes here**, reloads. Undo takes the
+  outside change back, as one step.
+- **With unsaved changes here**, the two are merged entity by entity: new
+  entities from both sides stay, a delete on one side wins over no change on
+  the other, and inside an entity each key merges on its own (one side moves
+  it, the other recolours it: both stick). The scene stays unsaved.
+- **The same thing changed on both sides** (both moved `coin`): the
+  editor's change stays, the status bar names it (`entities/coin/pos`), and
+  the Scenes panel asks **Mine** (keep it; Save writes it) or **Disk** (take
+  the file's version of what clashed; other changes here stay).
+- **Save** reads the file first, and merges in the same way if it changed
+  since the editor last read or wrote it, so a change made a moment before
+  isn't lost. On a clash it doesn't write until you pick Mine or Disk. If the
+  file on disk doesn't parse (someone is half way through an edit), Save
+  refuses and says why.
+- The scene list and the prefabs are read again when their files change. A
+  prefab open in the Assets tool follows its file unless you changed it, and
+  so do a timeline clip and a tileset.
+- The Code tool reloads the file it shows when you haven't changed it, else
+  it says the file changed on disk (Save then writes yours over it). The
+  Input tool does the same with `input.yaml`.
+
+The editor's own saves don't count as outside changes. In edit mode the
+game in the view restarts from the scene after a reload or merge, as after
+any edit.
+
+## Commands for agents and scripts
 
 ```bash
 gay edit examples/games/maze --cmd '[{cmd: add, entity: {prefab: gem, pos: [100, 50]}}, {cmd: save}]'
 gay edit examples/games/maze --cmd -     # one command per line on stdin
 ```
 
-runs the editor without a window and drives it with commands. Each command
+These run the editor without a window and drive it with commands. Each command
 goes through the same functions as the panels and the view
 (`editor/src/90-cmd.ys`), so an agent gets the same ids (`coin`, `coin2`...),
 prefab sizes, undo steps and YAML as a person. The game is hosted beside it as
@@ -1242,7 +1255,7 @@ or `{"ok": false, "error": "..."}`. `dirty` says the open scene has unsaved
 changes: nothing is written until `save` (a run that ends dirty says so on
 stderr). A `tag` in a command comes back in its reply.
 
-| Command | Does |
+| Command | What it does |
 |---|---|
 | `{cmd: scenes}` | the scenes, the prefabs, `no-game` (no `main.ys` yet), the selection, and the files with unsaved changes (`unsaved`) |
 | `{cmd: get}` / `{cmd: get, id: x}` / `{cmd: get, prefab: p}` | the open scene's YAML; one entity, as written, `merged` with its prefab, and its `world` pose (under its parents); a prefab |
@@ -1358,90 +1371,6 @@ gay edit examples/games/maze --cmd '[{cmd: tileset-set, path: terrains.grass.til
   {cmd: tool, tool: tiles}, {cmd: shot, out: out/grass.png}, {cmd: tileset-save}, {cmd: save}]'
 ```
 
-Several agents (or an agent and a person) editing the same scene file in
-separate editors still overwrite each other on save: each one saves its own
-copy.
-
-## What saving does
-
-The scene is written with the engine's YAML writer: short lists on one line,
-the same bytes every time. A file that is already there keeps its key order
-(top level and nested maps; entities are matched by `id`), so saving a
-hand-written scene changes only what you edited. Keys the file didn't have
-(a new entity's, say) go after the others, sorted with `id` and `name` first,
-and a new file is written in that order. Comments in a hand-written file are
-not kept: the first save drops them.
-
-## What the game knows in the editor
-
-In the view the editor runs the game's `init` for each change, so a game that
-starts on a menu shows its title screen while you edit `scenes/level2.yaml`.
-`env.edit` tells `init` which scene file is open (it is absent when the game
-runs on its own, under `run` or in a page, and before a scene is open):
-
-```
-{"scene" "scenes/level2.yaml"}
-```
-
-It changes when you open another scene or rename the open one, and the game
-starts again with it. A game can start in that scene:
-
-```yaml
-defn init(env):
-  if get(env "edit"):
-    then: start-level(scene-name(get(env.edit "scene")))
-    else: title-screen(env)
-```
-
-Here `scene-name` is the game's own function from file path to the name its
-`start-level` loads (`scenes/level2.yaml` to `level2`). Playing in the editor
-(Play) keeps the state, as under `run`. `env.edit` is read-only data: keep
-game code that depends on it small, so what the editor shows is what the
-player gets. (The editor itself, as a game, gets a different `env.edit`:
-`{"dir" ...}`, its folder.)
-
-## Files changed elsewhere
-
-Other programs can change the game's files while the editor is open: a
-text editor, `git pull`, or another agent. The editor watches `scenes/`,
-`prefabs/`, `animations/`, `tilesets/`, `main.ys`, `src/` and `input.yaml` (an `fs-watch`, docs/prelude/fs.md) and
-picks the change up within about a second:
-
-- **The open scene, with no unsaved changes here**, reloads. Undo takes the
-  outside change back, as one step.
-- **With unsaved changes here**, the two are merged entity by entity: new
-  entities from both sides stay, a delete on one side wins over no change on
-  the other, and inside an entity each key merges on its own (one side moves
-  it, the other recolours it: both stick). The scene stays unsaved.
-- **The same thing changed on both sides** (both moved `coin`): the
-  editor's change stays, the status bar names it (`entities/coin/pos`), and
-  the Scenes panel asks **Mine** (keep it; Save writes it) or **Disk** (take
-  the file's version of what clashed; other changes here stay).
-- **Save** reads the file first, and merges in the same way if it changed
-  since the editor last read or wrote it, so a change made a moment before
-  isn't lost. On a clash it doesn't write until you pick Mine or Disk. If the
-  file on disk doesn't parse (someone is half way through an edit), Save
-  refuses and says why.
-- The scene list and the prefabs are read again when their files change. A
-  prefab open in the Assets tool follows its file unless you changed it, and
-  so do a timeline clip and a tileset.
-- The Code tool reloads the file it shows when you haven't changed it, else
-  it says the file changed on disk (Save then writes yours over it). The
-  Input tool does the same with `input.yaml`.
-
-The editor's own saves don't count as outside changes. In edit mode the
-game in the view restarts from the scene after a reload or merge, as after
-any edit.
-
-## Not yet
-
-- Saving a timeline clip drops the comments in its file, as saving a scene
-  does. The Timeline's Curves graph shows one track at a time.
-- Only a prefab's rotation, scale, colour and tags are fields. The rest changes on an
-  unpacked instance saved over it, or in `prefabs/*.yaml` by hand (a running game picks
-  the change up).
-- No cameras from the editor.
-
 ## Working on the editor
 
 ```bash
@@ -1457,12 +1386,11 @@ The editor can edit itself:
 gay edit editor --editor editor
 ```
 
-opens `editor/` as the game. The inner editor runs as a preview (it has no
-folder or game of its own there), and the Code tool edits its files; the outer
-editor, run from the same folder, hot reloads each save too and keeps its
-state. This is desktop only: the browser editor edits `examples/games/<name>/`. Its tests are
-`gay test editor`. The code is split over `editor/src/*.ys`, loaded in
-name order before `main.ys`:
+opens `editor/` as the game. The inner editor runs as a preview (it has no folder or game of its own
+there), and the Code tool edits its files; the outer editor, run from the same folder, hot reloads
+each save too and keeps its state. This is desktop only: the browser editor edits
+`examples/games/<name>/`. The code is split over `editor/src/*.ys`, loaded in name order before
+`main.ys`:
 
 | File | What it does |
 |---|---|
@@ -1528,11 +1456,11 @@ merge key until the mouse is let go. `ed-to-game(s r [x y])` and
 `ed-from-game(s r [x y])` convert between the window and the game's canvas.
 `editor/tests/tools.ys` shows each hook on a test tool.
 
-A tool can also live outside `editor/src`, as a [plugin](plugins.md#editor-tools):
-a folder `editor/plugins/t/` whose files define the hooks for `t`. It needs no
-entry in `ED-TOOLS`; the toolbar shows it after the built-in tools
-(`ed-tools()`), with the icon its `plugin.yaml` names (`editor: {icon: ruler,
-tip: "Ruler - measure distances"}`, an icon from `editor/src/24-icons.ys`). `editor/plugins/ruler/` is the example.
+A tool can also live outside `editor/src`, as a [plugin](plugins.md#editor-tools): a folder
+`editor/plugins/t/` whose files define the hooks for `t`. It needs no entry in `ED-TOOLS`; the
+toolbar shows it after the built-in tools (`ed-tools()`), with the icon its `plugin.yaml` names
+(`editor: {icon: ruler, tip: "Ruler - measure distances"}`, an icon from `editor/src/24-icons.ys`).
+`editor/plugins/ruler/` is the example.
 
 A plugin `p` can add [commands](#commands-for-agents-and-scripts) too:
 `ed-p-cmds()` returns a map like `ED-CMDS` (`90-cmd.ys`), `{name [f need]}`,
@@ -1544,3 +1472,59 @@ runs on each update until it replies and takes `cmd-wait` off.
 whichever tool is picked, a plugin defines `ed-p-update(s in)` -> `[s effects]`
 (`25-tools.ys`), which runs on every update after the command; the same
 plugin's panel uses it to run imports and its Watch.
+
+## In the browser
+
+```bash
+python3 web/serve.py   # then open http://localhost:8000/web/edit.html#tumble
+```
+
+`web/edit.html#<game>` is the browser studio: the same editor, as a whole page, on
+`examples/games/<game>/`, the editor in one ysc instance and the game in a second (see
+[host](prelude/host.md)), with every tool, the Code tool, Console and Log included. Under
+`serve.py`, Save writes the game's files through its `/fs/` endpoints. On a static host
+(the website's `/repl/`, which `web/build-artifact.sh --site` makes with `edit.html` as its
+`index.html`) saves stay in the browser (IndexedDB), and come back after a reload.
+
+The toolbar's **Games** button (only in the studio) opens a dialog with the games the site
+has (`games.json`) and your copies of them:
+- **Open** (or a double click) opens the chosen game in place of this one: the page
+  reloads with `#<name>`, `#copy/<id>` or `#url:<folder URL>`. With unsaved changes it
+  asks you to save first.
+- **Make a copy** keeps a copy of the open game, with its saved edits, in this browser,
+  and opens it. A copy runs on its game's folder with edits of its own.
+- **Open URL** opens any game folder served with `files.json` or `sources.json`
+  (another site must allow it: CORS).
+- **Download zip** downloads the open game's files, with its saved edits, as a zip.
+  **Open zip...** opens a zip, `.gay` or `.tgz` of a game's folder as a copy of its own.
+- **Remove copy** forgets the chosen copy and its edits.
+
+The editor asks the page for these with `to-host` messages (`{"studio" "open" "ref" ..}`, `"copy"`,
+`"remove-copy"`, `"download-zip"`, `"open-zip"`), and the page answers in `input.from-host`
+(`{"studio" "note" "text" ..}`, `{"studio" "copies" ..}`): see `editor/src/27-studio.ys` and
+`web/edit.js`. `env.edit.studio` has the list. Games that use physics need `scripts/build-web.sh
+physics`, and 3D games and shaders need the wgpu renderer (built with the rest of the engine by
+`scripts/build-web.sh`), as they do on the other pages.
+
+A page sends the editor
+[commands](#commands-for-agents-and-scripts) with `game.command({cmd: ...})`, which resolves
+with the command's reply.
+
+## Limits
+
+- Saving a timeline clip drops the comments in its file, as saving a scene
+  does. The Timeline's Curves graph shows one track at a time.
+- Only a prefab's rotation, scale, colour and tags are fields. The rest changes on an
+  unpacked instance saved over it, or in `prefabs/*.yaml` by hand (a running game picks
+  the change up).
+- Paths are 2D: the Path tool draws on the 2D view only.
+- The Input tool doesn't place on-screen touch controls (`touch:`): it keeps them as they are.
+- Several agents (or an agent and a person) editing the same scene file in separate editors
+  still overwrite each other on save: each one saves its own copy.
+
+## Tests
+
+`gay test editor` runs the editor's own tests (`editor/tests/`), headless: they drive the panels
+and the commands as a person and an agent would. `editor/tests/tools.ys` checks each tool hook,
+and the editor plugins' tools and commands have tests there too (`cartridge.ys`,
+`aseprite-import.ys`).
