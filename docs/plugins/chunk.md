@@ -6,17 +6,33 @@ rate holds. The chunk package in [`plugins/chunk/`](../../plugins/chunk/) says w
 make and drop; the game keeps its chunks in a map and makes them its own way (blocks, a
 heightfield, props).
 
+This whole game drives along x over an endless floor of tiles, a chunk each, made as the
+camera nears them and dropped behind it:
+
 ```yaml
 defn config()::
   title: Endless
+  engine: "0.6"
   requires: [chunk]
 
-defn make-chunk(key): hash-map("heights" heights-for(key))
+COLORS =: vector("#6a8f5a" "#7a9a62" "#5f8450")
+
+defn init(env): hash-map("x" 0 "chunks" hash-map())
+
+defn make-tile(key): hash-map("color" nth(COLORS mod((key.0 + key.1) 3)))
 
 defn update(s input):
-  here =: chunk-key(s.x s.z 16)
-  st =: chunk-step(s.chunks here {"radius" 4} make-chunk)
-  =>: assoc(s "chunks" st.chunks)
+  x =: s.x + (input.dt * 8)
+  st =: chunk-step(s.chunks chunk-key(x 0 16) {"radius" 3} make-tile)
+  =>: assoc(s "x" x "chunks" st.chunks)
+
+defn tile-view(s key):
+  x z =: chunk-centre(key 16)
+  =>: hash-map("mesh" "cube" "pos" vector(x -0.5 z) "scale" [15.5 1 15.5] "color" get-in(s.chunks [key "color"]))
+
+defn view(s):
+  cam =: hash-map("camera3d" vector(s.x 30 40) "target" vector(s.x 0 0))
+  =>: cons(cam map(partial(tile-view s) keys(s.chunks)))
 ```
 
 ## Using it
@@ -24,7 +40,16 @@ defn update(s input):
 Name it in `config()`'s `requires:` (`requires: [chunk]`). It loads like any
 [plugin](../plugins.md#built-in-plugins), on the desktop, in the browser and in bundles.
 Every name starts with `chunk-`, and everything is plain data: a chunk is its key `[cx cz]`,
-two whole numbers, so the state saves, replays and stays in step online like any other value.
+two whole numbers, so the state replays and stays in step online like any other value.
+
+## Saving the world
+
+A map keyed by `[cx cz]` doesn't survive a save slot: slots are JSON, and JSON turns the key
+`[0 1]` into the string `"[0 1]"`, so after a load no chunk counts as made. Save what the
+chunks are made from instead, such as the player's place and their edits as a list of
+`[cx cz edits]`, and leave the chunks out of the saved data. After loading, `chunk-step`
+makes them again around the player, the edits applied as each one is made
+(`examples/games/tidecairn` in the examples repository does this).
 
 ## Making and dropping
 
@@ -37,13 +62,13 @@ chunk, or a set of keys) and the chunk the player is in:
 
 The gap of `keep` chunks between the two means a player walking back and forth over a chunk's
 edge doesn't make and drop the same chunks again and again. `chunk-step` does both to a map,
-and the game sends effects for what changed (`chunk-mesh` and `chunk-name` are its own):
+and the game sends effects for what changed (`ground-mesh` and `ground-name` are its own):
 
 ```yaml
 defn update(s input):
   st =: chunk-step(s.chunks chunk-key(s.x s.z 16) {"radius" 4 "keep" 2 "per-tick" 1} make-chunk)
-  made =: map(\(chunk-mesh(_ get(st.chunks _))) st.made)
-  freed =: map(\(hash-map("mesh-free" chunk-name(_))) st.dropped)
+  made =: map(\(ground-mesh(_ get(st.chunks _))) st.made)
+  freed =: map(\(hash-map("mesh-free" ground-name(_))) st.dropped)
   =>: apply(fx assoc(s "chunks" st.chunks) concat(made freed))
 ```
 
@@ -62,7 +87,7 @@ blocks) wants its neighbours made first: make within `radius` + 1 and draw withi
 | `chunk-key(x z size)` | The chunk under world `x`, `z` in a grid of chunks `size` wide: `[cx cz]`, so chunk `[0 0]` covers 0 ≤ x < `size` and 0 ≤ z < `size`. |
 | `chunk-centre(key size)` | The world `[x z]` at the middle of a chunk. |
 | `chunk-dist(a b)` | Steps between two chunks, a diagonal counting as one: the larger of the differences along x and z. |
-| `chunk-around(key r opts={})` | The chunks within `r` steps of `key`, nearest first by straight-line distance, ties in a fixed order: a square `r` out on each side, or a circle of radius `r` with `{"round" true}`. |
+| `chunk-around(key r opts={})` | The chunks within `r` steps of `key`, nearest first by straight-line distance, ties in a fixed order: a square `r` out on each side, or a circle of radius `r` with `{"round" true}`. `r` need not be whole (4.5 makes a rounder circle). |
 | `chunk-plan(have here opts={})` | What to do this update: `{"make" [...] "drop" [...]}`, as in [Making and dropping](#making-and-dropping). `have` is a map keyed by chunk or a set of keys. |
 | `chunk-step(chunks here opts={} make)` | `chunk-plan` done to a map: `make(key)` gives each new chunk's value and far chunks leave it. Returns `{"chunks" map "made" keys "dropped" keys}`. |
 

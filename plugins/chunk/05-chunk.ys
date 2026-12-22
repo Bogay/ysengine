@@ -24,8 +24,8 @@ defn chunk-dist(a b):
   max(abs(a.0 - b.0) abs(a.1 - b.1))
 
 # Chunks within r steps of key (a square r out on each side, or with opts
-# {"round" true} a circle of radius r), nearest first: by straight-line
-# distance, ties in a fixed order.
+# {"round" true} a circle of radius r; r need not be whole), nearest first:
+# by straight-line distance, ties in a fixed order.
 defn chunk-around:
   (key r): chunk-around(key r {})
   (key r opts):
@@ -36,7 +36,8 @@ defn chunk-around:
 chunk-impl-offsets =:
   memoize:
     fn(r round):
-      ks =: for([dx range((- r) (r + 1)) dz range((- r) (r + 1)) :let [d ((dx * dx) + (dz * dz))] :when (not(round) || (d <= (r * r)))] vector(d dx dz))
+      n =: long(clojure::math/floor(r))
+      ks =: for([dx range((- n) (n + 1)) dz range((- n) (n + 1)) :let [d ((dx * dx) + (dz * dz))] :when (not(round) || (d <= (r * r)))] vector(d dx dz))
       =>: mapv(\(vector(_.1 _.2)) sort(ks))
 
 # Is chunk k far enough from here to drop: past radius + keep steps (or
