@@ -12,6 +12,7 @@
 // it. `gay-server build --target workers` builds the Worker into a temp folder
 // (and the wasm module, which needs the wasm32-unknown-unknown target).
 import { spawn, execFileSync } from 'node:child_process';
+import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer as httpServer } from 'node:http';
 import { createServer } from 'node:net';
@@ -177,6 +178,14 @@ async function seams(base, where, echo) {
   const signed = (body) => getJson(base, '/signed', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-signature': sign } });
   check(`${where}: a webhook's signature`, await signed(raw), [200, { good: true, body: { b: 1.5, a: 'caf\u00e9 \u00e9' } }]);
   check(`${where}: another body with that signature`, (await signed('{"b":1.5}'))[1].good, false);
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = privateKey.export({ type: 'pkcs1', format: 'pem' }).replaceAll('\n', '\\n');
+  const [, jwt] = await getJson(base, '/rs256', { headers: { 'x-key': pem } });
+  const [head, claims, sig] = (jwt.token || '..').split('.');
+  check(`${where}: sign-jwt with a PEM key`, {
+    head: Buffer.from(head, 'base64url').toString(), claims: Buffer.from(claims, 'base64url').toString(),
+    good: createVerify('RSA-SHA256').update(`${head}.${claims}`).verify(publicKey, sig, 'base64url'),
+  }, { head: '{"alg":"RS256","typ":"JWT"}', claims: '{"iss":"12345","exp":1600}', good: true });
   check(`${where}: a 204 has no body`, await getJson(base, `/send?method=delete&to=${encodeURIComponent(echo + '/gone')}`), [200, { status: 204, body: null, error: null }]);
 }
 

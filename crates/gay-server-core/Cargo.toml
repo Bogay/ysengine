@@ -29,7 +29,7 @@ argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 unicode-normalization = "0.1"
 # id-token with a provider's keys (JWKS): RS256 and ES256 signatures, pure
 # Rust so the Workers module has them too.
-rsa = { version = "0.9", default-features = false, features = ["sha2"] }
+rsa = { version = "0.9", default-features = false, features = ["sha2", "pem"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 
 [features]
