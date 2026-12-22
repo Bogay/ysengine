@@ -30,6 +30,8 @@ use std::time::{Duration, SystemTime};
 use gay_ys_host::gay_ys::value::{to_json as ysc_to_json, Value as YscValue};
 
 mod debug;
+mod fuzz;
+pub use fuzz::Rest;
 mod open;
 mod plugins;
 mod reload;
@@ -312,7 +314,7 @@ pub fn mode_of(cmd: &str) -> &'static str {
     match cmd {
         "replay" => "replay",
         "shot" | "movie" | "vfx-strip" | "dump" => "shot",
-        "test" => "test",
+        "test" | "fuzz" => "test",
         _ => "run",
     }
 }

@@ -216,6 +216,18 @@ fn screen_png(game: &Game, gpu: &mut gay_render::gpu::Gpu, logical: (u32, u32)) 
     Ok(png.into_inner())
 }
 
+/// Put the answers to everything the last update asked for into `input`, before the next update:
+/// picks, files, save slots, http, sources and notifications. A step with no window does this
+/// (`edit --cmd`, `gay fuzz`); an input that already has an answer (a replay) keeps it.
+pub(crate) fn answer_all(game: &mut Game, mut gpu: Option<&mut gay_render::gpu::Gpu>, logical: (u32, u32), input: &mut Value, hosts: &mut host::Hosts) {
+    answer_picks(game, gpu.as_deref_mut(), logical, input, hosts);
+    answer_fs(game, gpu, logical, input);
+    game.answer_load(input);
+    game.answer_http(input);
+    game.answer_sources(input);
+    game.answer_notify(input);
+}
+
 /// Answer the last update's `pick` effects (see draw::pick_view) as
 /// input.picks, against the view as drawn at `logical` size. An input that
 /// already has picks (a replay) keeps them. Online games (and their

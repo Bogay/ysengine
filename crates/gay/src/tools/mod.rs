@@ -1,4 +1,4 @@
-//! Developer commands that need the binary's window or headless host: bench, movie, the
+//! Developer commands that need the binary's window or headless host: bench, movie, fuzz, the
 //! in-window devtools and the editor's commands (`edit --cmd`).
 //!
 //! The crate root re-exports the modules defined here, so the rest of the engine names them
@@ -9,3 +9,4 @@ pub(crate) mod bench;
 pub(crate) mod movie;
 pub(crate) mod editcmd;
 pub(crate) mod devtools;
+pub(crate) mod fuzz;

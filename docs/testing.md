@@ -151,3 +151,79 @@ written are filled in (`dt`, `tick`), so a hand-written recording can be short:
 `keys` holds the keys held that tick, `pressed` and `released` the ones that changed, and
 `mouse`, `text`, `pads` and `http` work as in `test-input`. A script can write "60 ticks of
 right plus space" as 60 such lines.
+
+## Random input: `gay fuzz`
+
+`gay fuzz` plays the game without a window, pressing keys at random, and stops at what breaks it.
+It needs no tests: it finds the error nobody thought to write one for, such as an index past the
+end of a list three rooms in. Each problem is saved as an input recording that plays back.
+
+```bash
+gay fuzz examples/games/ledge                      # 60 seconds
+gay fuzz examples/games/ledge --time 300 --fuzz-seed 7
+```
+
+```text
+fuzz ledge: seed 1, fuzz-seed 7, keys left mouse-left right space
+FAIL  update(): main.ys:118:14: index 5 out of bounds  (update 214)
+      out/fuzz/ledge/update-main-ys-118-14-index-5-out-of-bou-a41c.jsonl
+      replay: gay replay examples/games/ledge out/fuzz/ledge/update-main-ys-118-14-index-5-out-of-bou-a41c.jsonl
+fuzz ledge: 60 s, 412,000 updates, 1,930 runs, 1 problem
+```
+
+It exits with 1 when it found a problem. This is not `cargo xtask fuzz`, which feeds broken files
+to the engine's own parsers ([fuzz/README.md](../fuzz/README.md)).
+
+A run starts at the tick after `init` and makes up to `--depth` updates, or fewer when the game quits. Its input is a set of
+keys held for 1 to 40 updates, then another set, with the mouse now and then moved to another
+point: other keys every update would only make the game twitch in place. A turn-based game
+(`tick-rate: 0`) gets a press in every update. The keys are the ones the game's `input.yaml`
+binds and the key names its `.ys` files use (`in.keys.left`, `key-down?(in "q")`), always with
+`mouse-left`; `--keys` names them instead. The first line of the output lists them.
+
+After each update the fuzzer looks for these problems:
+
+- The game stopped with an error, in `update` or in `view`.
+- An update ran longer than `--step-limit`.
+- The game's memory went over its [limit](game-api.md#config-optional).
+- A number in the state is NaN (searched every 16 updates and at the end of a run).
+- The engine itself panicked.
+
+A problem is then played again from a freshly opened game. When it happens again it is a `FAIL`:
+its inputs up to the failing update are saved, as the answered inputs a `run --record` file
+holds, so `gay replay` shows it in a window and `gay shot --input` checks it in a script. The same
+error at another index or tick is the same problem and is saved once. A problem that does not
+happen again is a `warn`, saved as `<name>.differs.jsonl`.
+
+Two more things are a `warn` and not a failure: an infinite number in the state (a best time
+may start at infinity), and a state that ends a run over 1 MB and over four times its size after
+`init`.
+
+Nothing the game does leaves the process while it is fuzzed: saves stay in memory, `fs` reads
+the game's folder but does not write, and `http`, `open`, notifications and sounds are not sent.
+The game sees `env.mode` as `"test"`.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--time SECONDS` | 60 | How long to fuzz. |
+| `--depth TICKS` | 600 | The most updates in one run, before it starts over. |
+| `--seed N` | 1 | The game's seed, as for every command. |
+| `--fuzz-seed N` | random, printed | The fuzzer's own seed. The same two seeds try the same inputs. |
+| `--keys NAME,..` | found in the game | The keys to press, such as `left,right,space,mouse-left`. |
+| `--saves DIR` | none | Start with the save slots in DIR (`<slot>.json` files), as `shot --saves` does. |
+| `--out DIR` | `out/fuzz/<game>` | Where the recordings go. |
+| `--step-limit MS` | 1000 | An update that runs longer is a problem. The limit is wall-clock time, so a loaded machine needs a higher one. |
+
+### What it does not do
+
+- It finds crashes and broken numbers. It does not see a picture that looks wrong or a level
+  that can't be finished.
+- Every run starts after `init`, so what needs minutes of exact play is out of reach.
+- It makes no text input, gamepad input, touches or `http` answers, and file dialogs go
+  unanswered.
+- A game that opens other games (`host-open`, `launch`) is refused when it does so in `init`,
+  and gets a warning when it does so later: those games do not run.
+- Going back to the start puts the state, the physics and the save slots back, but not what a game
+  keeps in an atom of its own. Such a game carries it from run to run, which shows as a `warn`.
+- A game that reads `input.music` gets no music position while fuzzed, so its replay in a
+  window may differ.
