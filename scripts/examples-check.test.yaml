@@ -1,0 +1,13 @@
+- name: an unknown argument
+  args: [--bogus]
+  answers: []
+  exit: 2
+- name: a flag without its value
+  args: [--only]
+  answers: []
+  exit: 2
+- name: the engine isn't built
+  args: []
+  answers:
+  - answer: [false, true]
+  exit: 1

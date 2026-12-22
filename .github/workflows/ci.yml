@@ -5,7 +5,7 @@
 # (about an hour on a runner).
 # Every night, when started by hand, and on a pull request labelled `examples`, it also
 # checks every game and app of Bogay/gay-engine-examples against this engine
-# (scripts/examples-check.py: gay test, gay lint and a headless shot each, about 2 minutes).
+# (scripts/examples-check.ys, a gay script: gay test, gay lint and a headless shot each, about 2 minutes).
 #
 # Free: the repository is public, and standard GitHub-hosted runners cost nothing there.
 # Pull requests from forks run with a read-only token and no secrets.
@@ -139,7 +139,7 @@ jobs:
           REF: ${{ inputs.examples_ref || 'main' }}
         run: |
           cargo build --release -p gay-engine -p gay-server
-          scripts/examples-check.py --ref "$REF"
+          target/release/gay script scripts/examples-check.ys --ref "$REF"
 
       - name: Examples results on the summary page
         if: ${{ always() }}
