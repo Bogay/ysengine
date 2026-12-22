@@ -1,0 +1,231 @@
+#!/usr/bin/env -S gay script
+!ys-0
+
+# ---- examples-check: check the examples repo's games and apps against this engine ----
+#
+#   gay script scripts/examples-check.ys                    # clone the examples' main
+#   gay script scripts/examples-check.ys --examples ../ex   # a checkout you already have
+#   gay script scripts/examples-check.ys --ref my-branch --only hollowpane,sprout
+#
+# Bogay/gay-engine-examples is the engine used the way an outsider uses it,
+# so a change here that breaks a game there shows up in the nightly check
+# run instead of the next time someone opens that game. Not part of `cargo
+# xtask check`: it takes a while and needs the other repo.
+#
+# For each folder of the examples repo (tools/ aside):
+# - a game or app (main.ys, no app.yaml): `gay test` (when it has tests/),
+#   `gay lint`, and `gay shot` for --ticks updates with no input;
+# - a gay-server app (app.yaml): `gay-server lint` and, when it has test/,
+#   `gay-server test --db` (a missing `static:` folder, made by a tool and
+#   not in git, is made empty first);
+# - a folder with native/build-engine.sh (Gaugeloft) is skipped: it runs on
+#   an engine with its own native plugin compiled in.
+#
+# It runs from the engine's top folder with target/release/gay and
+# target/release/gay-server built (`just build`). Each check's output goes
+# to out/examples-check/<folder>/<check>.log and the results to
+# out/examples-check/summary.md, one row per folder. Exits 1 when a check
+# failed. A failure doesn't always mean the engine broke: breaking changes
+# are allowed, so the example may need updating to the new API. The log
+# says which. `gay script --test scripts/examples-check.ys` runs its tests
+# (examples-check.test.yaml).
+
+REPO =: 'https://github.com/Bogay/gay-engine-examples'
+GAY =: 'target/release/gay'
+SERVER =: 'target/release/gay-server'
+USAGE =: |
+  usage: gay script scripts/examples-check.ys [--examples DIR] [--ref REF] [--only A,B]
+         [--out DIR] [--ticks N] [--timeout SECS]
+FLAGS =::
+  --examples: examples
+  --ref: ref
+  --only: only
+  --out: out
+  --ticks: ticks
+  --timeout: timeout
+
+PREFIX =: 'examples-check: '
+SKIPPED =: ' | skipped: '
+TITLE =: '### Examples check: engine '
+LOGS =: ' failed checks. Logs: out/examples-check/<folder>/<check>.log.'
+TABLE-HEAD =:: ['| folder | kind | test | lint | shot |', '|---|---|---|---|---|']
+COLON =: ': '
+DEFAULTS =::
+  ref: main
+  out: out/examples-check
+  ticks: '120'
+  timeout: '600'
+
+# The command line as a map, or a string saying what is wrong with it.
+defn parse-args(argv):
+  loop [args argv opts DEFAULTS]:
+    a =: first(args)
+    key =: get(FLAGS a)
+    cond:
+      empty?(args): opts
+      (a == '--help') || (a == '-h'): USAGE
+      nil?(key): str(PREFIX 'unknown argument ' a "\n" USAGE)
+      (count(args) < 2): str(PREFIX a " needs a value\n" USAGE)
+      else: recur(drop(2 args) assoc(opts key second(args)))
+
+# The first output line's text, trimmed.
+defn line-of(r): clojure::string/trim(str(r.out))
+
+# Shallow-clone ref of the examples repo into dest; its short commit.
+defn clone(ref dest):
+  asks:
+    ask: remove-tree(dest)
+    ask: make-dir(dest)
+    # The examples repo uses SHA-256 object names; a fresh clone handles that.
+    ask: run(["git" "init" "-q" "--object-format=sha256" dest])
+    ask: run(["git" "-C" dest "fetch" "-q" "--depth" "1" REPO ref])
+    ask: run(["git" "-C" dest "checkout" "-q" "FETCH_HEAD"])
+    r =: ask(run(["git" "-C" dest "rev-parse" "--short" "HEAD"] {"capture" true}))
+    =>: line-of(r)
+
+defn short-head(dir):
+  asks:
+    r =: ask(run(["git" "-C" dir "rev-parse" "--short" "HEAD"] {"capture" true "check" false}))
+    =>: if(r.ok line-of(r) '?')
+
+defn now-ms():
+  asks:
+    r =: ask(sh('date +%s%3N' {"capture" true}))
+    =>: parse-long(line-of(r))
+
+# Run cmd in cwd, its output to log: {"ok" "took" (seconds) "last" (its last line)}.
+defn check(cmd log cwd timeout):
+  asks:
+    start =: now-ms()
+    r =: ask(run(concat(["timeout" timeout] cmd) {"cwd" cwd "capture" true "check" false}))
+    end =: now-ms()
+    took =: (end - start) / 1000.0
+    stopped =: when((r.status == 124) str("\n(stopped after " timeout " s)\n"))
+    text =: str(r.out r.err stopped)
+    ask: write-file(log str('$ ' clojure::string/join(' ' cmd) "\n" text))
+    lines =: remove(clojure::string/blank? clojure::string/split-lines(text))
+    =>: hash-map('ok' (r.status == 0) 'took' took 'last' clojure::string/trim(str(last(lines))))
+
+# A server app's `static:` folder, made empty when missing: a tool makes it
+# and it isn't in git (wayglass-atlas's map tiles).
+defn make-static(folder):
+  asks:
+    app =: ask(read-file("$folder/app.yaml"))
+    line =: first(filter(\(clojure::string/starts-with?(_ 'static:')) clojure::string/split-lines(app)))
+    when line:
+      name =: clojure::string/replace(clojure::string/trim(first(clojure::string/split(subs(line 7) /#/))) /['"]/ '')
+      ask: make-dir("$folder/$name")
+
+# The checks for one folder: a list of [name cmd], and its kind.
+defn checks(folder o):
+  asks:
+    app? =: ask(file-exists?("$folder/app.yaml"))
+    game? =: ask(file-exists?("$folder/main.ys"))
+    tests? =: ask(file-exists?("$folder/tests"))
+    test? =: ask(file-exists?("$folder/test"))
+    name =: last(clojure::string/split(folder /\//))
+    gay =: o.gay
+    server =: o.server
+    shots =: str(o.out '/shots')
+    ticks =: o.ticks
+    cond:
+      app?:
+        =>: hash-map('kind' 'server app' 'todo'
+              concat([['lint' [server 'lint' folder]]]
+                when(test? [['test' [server 'test' folder '--db']]])))
+      game?:
+        =>: hash-map('kind' 'game' 'todo'
+              concat(when(tests? [['test' [gay 'test' folder]]])
+                [['lint' [gay 'lint' folder]]
+                 ['shot' [gay 'shot' folder '--out' "$shots/$name.png" '--ticks' ticks]]]))
+      else: nil
+
+defn pad(s n): str(s apply(str repeat((n - count(str(s))) ' ')))
+
+defn secs(t): format('%.0fs' t)
+
+# Check one folder: {"row" (its summary line, nil when nothing was checked)
+# "failed" (a line per failed check)}.
+defn check-folder(ex name o):
+  folder =: "$ex/$name"
+  asks:
+    native? =: ask(file-exists?("$folder/native/build-engine.sh"))
+    if native?:
+      skip-folder(name)
+      run-checks(ex name o)
+
+defn skip-folder(name):
+  why =: 'needs its own engine build (native/build-engine.sh compiles its native plugin in)'
+  asks:
+    say: str('skip  ' pad(name 18) ' ' why)
+    =>: hash-map('row' str('| ' name SKIPPED why ' | | | |') 'failed' [])
+
+defn run-checks(ex name o):
+  folder =: "$ex/$name"
+  asks:
+    plan =: checks(folder o)
+    if plan:
+      run-plan(ex name o plan)
+      hash-map('row' nil 'failed' [])
+
+defn run-plan(ex name o plan):
+  folder =: "$ex/$name"
+  asks:
+    _made =: when((plan.kind == 'server app') make-static(folder))
+    ask: make-dir(str(o.out '/' name))
+    results =:
+      map-asks plan.todo:
+        fn([what cmd]):
+          asks:
+            r =: check(cmd str(o.out '/' name '/' what '.log') ex o.timeout)
+            mark =: if(r.ok 'ok  ' 'FAIL')
+            tail =: if(r.ok '' subs(r.last 0 min(120 count(r.last))))
+            say: str(mark '  ' pad(name 18) ' ' pad(what 5) ' ' format('%5.1fs' r.took) '  ' tail)
+            =>: assoc(r 'check' what)
+    cells =: into(hash-map() map(\(vector(_.check str(if(_.ok 'ok' 'FAIL') ' ' secs(_.took)))) results))
+    failed =: mapv(\(str(name ' ' _.check COLON subs(_.last 0 min(200 count(_.last))))) remove(\(_.ok) results))
+    row =: str('| ' name ' | ' plan.kind ' | ' clojure::string/join(' | ' map(\(get(cells _ '')) ['test' 'lint' 'shot'])) ' |')
+    =>: hash-map('row' row 'failed' failed)
+
+# A path from the working folder, made absolute (checks run in the examples folder).
+defn from-cwd(p): if(clojure::string/starts-with?(p '/') p str(CWD '/' p))
+
+defn main(*argv):
+  o =: parse-args(argv)
+  o =:
+    if map?(o):
+      merge o:
+        hash-map('out' from-cwd(o.out) 'gay' from-cwd(GAY) 'server' from-cwd(SERVER)
+          'examples' when(o.examples from-cwd(o.examples)))
+      else: o
+  asks:
+    when string?(o):
+      exit: if(clojure::string/starts-with?(o 'usage') 0 2) o
+    have =: ask-all([file-exists?(GAY) file-exists?(SERVER)])
+    when-not every?(identity have):
+      exit: 1 str(PREFIX GAY ' or ' SERVER ' is missing; run `just build` (cargo build --release -p gay-engine -p gay-server)')
+    ask: remove-tree(o.out)
+    ask: make-dir(str(o.out '/shots'))
+    ex =: or(o.examples str(o.out '/examples'))
+    rev =:
+      if o.examples:
+        short-head(ex)
+        clone(o.ref ex)
+    engine =: short-head('.')
+    names =: ask(list-dir(ex))
+    only =: when(o.only set(clojure::string/split(o.only /,/)))
+    names =: filter(\(not(clojure::string/starts-with?(_ '.')) && (_ != 'tools') && (nil?(only) || contains?(only _))) names)
+    missing =: when(only remove(set(names) only))
+    when seq(missing):
+      exit: 2 str(PREFIX 'no folder called ' clojure::string/join(', ' sort(missing)))
+    results =: map-asks(names \(check-folder(ex _ o)))
+    rows =: remove(nil? map(\(_.row) results))
+    failed =: mapcat(\(_.failed) results)
+    head =: str(TITLE engine ', examples ' rev)
+    counts =: str(count(rows) ' folders, ' count(failed) LOGS)
+    fails =: when(seq(failed) concat(['Failed:' ''] map(\(str('- ' _)) failed) ['']))
+    summary =: concat([head '' counts ''] fails TABLE-HEAD rows)
+    ask: write-file(str(o.out '/summary.md') str(clojure::string/join("\n" summary) "\n"))
+    say: str("\n" count(rows) ' folders, ' count(failed) ' failed checks; summary in ' o.out '/summary.md')
+    when seq(failed):
+      exit: 1
