@@ -41,6 +41,10 @@ online and in a browser, and what happens when a game fails. The game API itself
 While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.
 On ysc, when `init` changed, the keys a fresh `init(env)` returns that the state lacks are added to it,
 so a new field starts with its init value; only a changed macro starts the game over.
+Saving a file in `data/` runs `init(env)` again with the new `env.data` in the same way: the state
+is kept and gets the keys it lacks, and `init`'s effects are dropped. A table the game keeps outside its
+state (an `atom` that `init` fills) changes at once; one copied into the state changes on the next
+start. An online game takes it on the next start.
 A YS error pauses the game and shows an error overlay until the file is fixed.
 
 ## Dev tools: overlay and time travel

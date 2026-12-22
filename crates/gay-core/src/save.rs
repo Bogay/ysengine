@@ -141,20 +141,23 @@ pub fn adopt(old: &Path, new: &Path) -> Result<usize> {
     Ok(files.len())
 }
 
+/// The files in `data/` that `env.data` is read from, sorted.
+pub fn data_files(disk: &dyn Disk, game_dir: &Path) -> Vec<PathBuf> {
+    let mut files = disk.list(&game_dir.join("data")).unwrap_or_default();
+    files.retain(|p| p.extension().is_some_and(|x| x == "json" || x == "yaml" || x == "yml"));
+    files.sort();
+    files
+}
+
 /// Every `data/<name>.json`, `.yaml` and `.yml` in the game folder, as
 /// `{name: data}`. Two files with one name (`cards.json` and `cards.yaml`)
 /// are an error: the game would silently use only one of them. A bad file is
 /// an error too, since data files are part of the game.
 pub fn read_data(disk: &dyn Disk, game_dir: &Path) -> Result<Map<String, Value>> {
-    let Ok(mut files) = disk.list(&game_dir.join("data")) else { return Ok(Map::new()) };
-    files.sort();
     let mut out = Map::new();
     let mut from: std::collections::HashMap<String, PathBuf> = std::collections::HashMap::new();
-    for p in files {
+    for p in data_files(disk, game_dir) {
         let (Some(stem), Some(ext)) = (p.file_stem().and_then(|s| s.to_str()), p.extension().and_then(|e| e.to_str())) else { continue };
-        if !matches!(ext, "json" | "yaml" | "yml") {
-            continue;
-        }
         if let Some(first) = from.get(stem) {
             let file = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
             anyhow::bail!("data/{} and data/{} both give data \"{stem}\": keep one", file(first), file(&p));

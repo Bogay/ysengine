@@ -783,6 +783,55 @@ fn ysc_reload_merges_new_init_keys_into_the_state() {
 }
 
 #[test]
+fn a_changed_data_file_runs_init_again_and_keeps_the_state() {
+    let dir = std::env::temp_dir().join(format!("gay-inc-data-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    // The game keeps its table outside the state, as docs/game-api.md shows.
+    std::fs::write(
+        dir.join("main.ys"),
+        "!ys-0\nTABLE =: atom({})\ndefn init(env):\n  reset!: TABLE env.data.items\n  =>: hash-map(\"n\" 0 \"kinds\" count(env.data))\ndefn update(s in): assoc(s \"n\" (s.n + 1) \"gold\" deref(TABLE).gold)\ndefn view(s): vector()\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("data/items.yaml"), "gold: 5\n").unwrap();
+
+    let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+    assert!(game.error.is_none(), "{:?}", game.error);
+    game.update(&json!({"dt": 0.0}));
+    assert_eq!(game.state(), &json!({"n": 1, "kinds": 1, "gold": 5}));
+    assert!(!game.poll_reload(), "nothing changed");
+
+    write_and_bump_mtime(&dir.join("data/items.yaml"), "gold: 8\n", 2);
+    assert!(game.poll_reload());
+    assert!(game.error.is_none(), "{:?}", game.error);
+    game.update(&json!({"dt": 0.0}));
+    assert_eq!(game.state(), &json!({"n": 2, "kinds": 1, "gold": 8}));
+
+    // A bad file stops the game, also over a good change to the code, and
+    // the next good one goes on where it was.
+    write_and_bump_mtime(&dir.join("data/items.yaml"), "gold: [\n", 4);
+    assert!(game.poll_reload());
+    assert!(game.error.as_deref().is_some_and(|e| e.contains("items.yaml")), "{:?}", game.error);
+    let code = std::fs::read_to_string(dir.join("main.ys")).unwrap();
+    write_and_bump_mtime(&dir.join("main.ys"), &code.replace("s.n + 1", "s.n + 10"), 4);
+    assert!(game.poll_reload());
+    assert!(game.error.as_deref().is_some_and(|e| e.contains("items.yaml")), "{:?}", game.error);
+    write_and_bump_mtime(&dir.join("data/items.yaml"), "gold: 9\n", 6);
+    assert!(game.poll_reload());
+    assert!(game.error.is_none(), "{:?}", game.error);
+    game.update(&json!({"dt": 0.0}));
+    assert_eq!(game.state(), &json!({"n": 12, "kinds": 1, "gold": 9}));
+
+    // A new file counts too; other files in data/ don't.
+    std::fs::write(dir.join("data/notes.txt"), "x").unwrap();
+    assert!(!game.poll_reload());
+    std::fs::write(dir.join("data/more.json"), "{}").unwrap();
+    assert!(game.poll_reload());
+    assert!(!game.poll_reload());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn ysc_reload_keeps_state_when_init_is_removed() {
     let dir = std::env::temp_dir().join(format!("gay-inc-init-rm-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

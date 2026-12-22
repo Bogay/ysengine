@@ -435,6 +435,11 @@ pub struct Game {
     /// The game's source files and plugin manifests and their modification
     /// times when last loaded (see `watched`), to notice edits for hot reload.
     stamp: Vec<(PathBuf, Option<SystemTime>)>,
+    /// The same for the files `env.data` is read from.
+    data_stamp: Vec<(PathBuf, Option<SystemTime>)>,
+    /// Why the last changed data file couldn't be read; the game waits for a
+    /// good one and keeps the data it had.
+    data_error: Option<String>,
     /// The stamp of the last load that compiled, to tell which files an
     /// error without a line number may be in.
     good_stamp: Vec<(PathBuf, Option<SystemTime>)>,

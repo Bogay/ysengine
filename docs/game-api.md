@@ -275,7 +275,8 @@ like `"0.1.0"`), plus:
   `{name: data}`. YAML is for tables a designer edits by hand (waves, items, prices): comments are
   kept in the file, and map keys become strings, as in scene files. A bad file is an error the game
   shows, and so is one name in two files (`cards.json` and `cards.yaml`). Other files in `data/` are
-  left alone. This is where game data that isn't a scene or a prefab belongs; the scene editor
+  left alone. Saving one while the game runs [reloads it](commands.md#commands). This is where game
+  data that isn't a scene or a prefab belongs; the scene editor
   keeps unknown top-level keys of a scene file when it saves, but not its comments.
 - `scenes` and `prefabs`: every `scenes/<name>.yaml` and `prefabs/<name>.yaml`,
   `{name: data}` (see [Scene files](#scene-files)).

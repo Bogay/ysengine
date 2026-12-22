@@ -231,10 +231,62 @@ impl Game {
         }
     }
 
-    /// Hot reload: if main.ys, a `src/*.ys` or a plugin's file changed (or one was
-    /// added or removed), recompile and keep the current state. Returns true
-    /// when a reload happened.
+    /// The files `env.data` is read from, and when each last changed.
+    pub(super) fn stamp_data(&self) -> Vec<(PathBuf, Option<SystemTime>)> {
+        stamp(&*self.platform, &save::data_files(&*self.platform, &self.dir))
+    }
+
+    /// Hot reload: if main.ys, a `src/*.ys`, a plugin's file or a data file
+    /// changed (or one was added or removed), take it in and keep the current
+    /// state. Returns true when a reload happened.
     pub fn poll_reload(&mut self) -> bool {
+        let data = self.poll_data();
+        let code = self.poll_code();
+        if self.error.is_none() {
+            if let Some(e) = &self.data_error {
+                self.error = Some(e.clone());
+            } else if data {
+                // Only init sees env.data, so it runs again.
+                self.redraw_after_reload(true);
+            }
+        }
+        data || code
+    }
+
+    /// Read the data files again when one changed: true when they did. A bad
+    /// one stops the game with an error until it is fixed.
+    fn poll_data(&mut self) -> bool {
+        let new = self.stamp_data();
+        if new == self.data_stamp {
+            return false;
+        }
+        self.data_stamp = new;
+        if !self.has_state || self.load_failed() {
+            // The game never got going: let poll_code load it all.
+            self.stamp.clear();
+            return false;
+        }
+        if !self.net.is_null() {
+            // An online game's players share their data; a local change
+            // waits for the next start.
+            return false;
+        }
+        match save::read_data(&*self.platform, &self.dir) {
+            Ok(d) => {
+                self.data = d;
+                self.data_error = None;
+                self.error = None;
+            }
+            Err(e) => {
+                let e = format!("{e:#}");
+                self.data_error = Some(e.clone());
+                self.error = Some(e);
+            }
+        }
+        true
+    }
+
+    fn poll_code(&mut self) -> bool {
         let new_files = watched(&*self.platform, &self.dir);
         let new_stamp = stamp(&*self.platform, &new_files);
         if new_stamp == self.stamp {
