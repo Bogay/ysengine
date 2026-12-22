@@ -155,7 +155,7 @@ defn toon-mesh(name opts=nil):
                 when(seq(parts) {"parts" parts}))
   width =: get(opts "outline" get(toon-defaults "width"))
   hidden =: map(first filter(fn([kv] get(second(kv) "hide")) parts))
-  line =: merge(select-keys(own ["pos" "rot" "scale" "matrix" "anim" "time" "loop" "morph"])
+  line =: merge(select-keys(own ["pos" "rot" "scale" "matrix" "anim" "time" "loop" "morph" "pose" "retarget"])
                 {"mesh" name "unlit" true "cull" "front" "shader" "toon-outline"
                  "params" toon-params("toon-outline" merge(opts {"width" width}))}
                 when(seq(hidden) {"parts" zipmap(hidden repeat({"hide" true}))}))
@@ -236,7 +236,7 @@ defn toon-impl-gbuf-part(look tags):
 
 defn toon-impl-gbuf(nm-opts tags):
   o =: second(nm-opts) || {}
-  own =: select-keys(o ["pos" "rot" "scale" "matrix" "anim" "time" "loop" "morph"])
+  own =: select-keys(o ["pos" "rot" "scale" "matrix" "anim" "time" "loop" "morph" "pose" "retarget"])
   ps =: reduce-kv(fn([acc k v] assoc(acc k toon-impl-gbuf-part(v tags))) {} get(o "parts" {}))
   whole =: toon-impl-gbuf-part(get(o "look" "toon") tags)
   =>: merge(own hash-map("mesh" first(nm-opts) "unlit" true "shader" "toon-gbuf")

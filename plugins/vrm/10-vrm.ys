@@ -1,0 +1,373 @@
+!ys-0
+# ---- vrm: VRM avatars ----
+# An optional package (docs/plugins/vrm.md). A VRM file is a glTF file (a
+# .glb: save it as assets/<name>.glb) with an extension that says which node
+# is which humanoid bone, which morph targets make each expression, how the
+# materials are toon shaded (MToon) and which bones swing (spring bones).
+# The engine draws it as any glTF mesh; this package reads the extension
+# from a mesh pick with "gltf" true and turns it into draw command keys:
+#   init:    effects: vrm-pick("shibu")
+#   update:  avatar =: vrm-avatar(get-in(input ["picks" "shibu" "gltf"]))
+#   view:    vrm-toon("shibu" avatar {"pos" [0 0 0] "anim" "Walk_Loop" "time" s.t
+#                                     "retarget" vrm-retarget(avatar "moves")
+#                                     "morph" vrm-face(avatar {"happy" 1})})
+# Both VRM 0.x (extensions.VRM) and 1.0 (extensions.VRMC_vrm) files work;
+# names follow 1.0 (expression "happy", humanoid bone "leftUpperArm").
+
+# The pick that answers the file's glTF JSON (as input.picks[tag].gltf).
+defn vrm-pick(mesh tag=nil): hash-map("pick" "mesh" "mesh" mesh "tag" (tag || mesh) "gltf" true)
+
+# VRM 0.x expression presets by their 1.0 names.
+vrm-impl-presets =::
+  joy: happy
+  sorrow: sad
+  fun: relaxed
+  a: aa
+  i: ih
+  u: ou
+  e: ee
+  o: oh
+  blink_l: blinkLeft
+  blink_r: blinkRight
+  lookup: lookUp
+  lookdown: lookDown
+  lookleft: lookLeft
+  lookright: lookRight
+
+# Each node's name as the engine names it (the pick's "nodes").
+defn- vrm-impl-names(gltf):
+  =>: vec(map-indexed(fn([i n] (get(n "name") || str("node-" i))) get(gltf "nodes" [])))
+
+# Each node's parent, by index.
+defn- vrm-impl-parents(gltf):
+  =>: reduce(fn([acc [i n]] reduce(fn([a c] assoc(a c i)) acc get(n "children" [])))
+             {} map-indexed(vector get(gltf "nodes" [])))
+
+# The morph target name the engine gives target k of mesh m.
+defn- vrm-impl-morph(gltf m k):
+  mesh =: get(get(gltf "meshes" []) m) || {}
+  prim =: first(filter(\(seq(get(_ "targets"))) get(mesh "primitives" [])))
+  names =: get-in(mesh ["extras" "targetNames"]) || get-in(prim ["extras" "targetNames"])
+  =>: get(vec(names || []) k str("target-" k))
+
+# A VRM 0.x vector {"x" "y" "z"}, z turned around (0.x keeps spring
+# bone offsets and directions in Unity's axes, z the other way).
+defn- vrm-impl-v0-vec(v dflt):
+  =>: if(v vector(get(v "x" 0) get(v "y" 0) (0 - get(v "z" 0))) dflt)
+
+# sRGB to linear (VRM 0.x colours are sRGB, the toon package's linear).
+defn- vrm-impl-linear(c):
+  =>: mapv(\(det-pow(max(_ 0) 2.2)) take(3 c))
+
+# The light a toon look takes, from MToon's shading: lit runs from 0 at
+# n . sun = lo to 1 at hi, so the toon look's edge is the middle and soft
+# half the width.
+defn- vrm-impl-edge(lo hi):
+  =>: hash-map("edge" ((lo + hi) / 2) "soft" max(0.01 ((hi - lo) / 2)))
+
+# The shade colour as the toon look takes it: a multiplier on the lit colour.
+defn- vrm-impl-shade(base shade):
+  =>: mapv(fn([b s] if((b > 0.001) min(1.5 (s / b)) 1)) base shade)
+
+# Which toon look a material gets, from its name (VRoid's FACE, EYE, HAIR).
+defn vrm-material-look(name):
+  n =: clojure::string/upper-case(name || "")
+  =>:
+    cond:
+      clojure::string/includes?(n "HAIR"): "hair"
+      clojure::string/includes?(n "FACE"): "face"
+      clojure::string/includes?(n "EYE"): "plain"
+      else: "toon"
+
+# ---- VRM 0.x
+
+defn- vrm-impl-v0-bones(v names):
+  =>: reduce(fn([acc b] assoc(acc get(b "bone") get(names get(b "node")))) {}
+             get-in(v ["humanoid" "humanBones"] []))
+
+defn- vrm-impl-v0-expressions(gltf v):
+  group =:
+    fn(g):
+      preset =: get(g "presetName" "unknown")
+      nm =: if((preset == "unknown") get(g "name") get(vrm-impl-presets preset preset))
+      binds =: reduce(fn([acc b] assoc(acc vrm-impl-morph(gltf get(b "mesh") get(b "index"))
+                                       (get(b "weight" 100) / 100)))
+                      {} get(g "binds" []))
+      =>: vector(nm binds)
+  =>: into({} map(group get-in(v ["blendShapeMaster" "blendShapeGroups"] [])))
+
+# Each node of the tree under node i, parents first, with its first child.
+defn- vrm-impl-tree(gltf names parents i):
+  kids =: get(get-in(gltf ["nodes" i]) "children" [])
+  =>: cons(hash-map("node" get(names i) "parent" get(names get(parents i))
+                    "tail" when(seq(kids) get(names first(kids))))
+           mapcat(\(vrm-impl-tree(gltf names parents _)) kids))
+
+# How far a spring's tails can get from its first joint, whatever the
+# pose: its bones' lengths added up (a leaf's tail is 0.07 long), and its
+# joints' radius. Colliders farther than that are left out of its steps.
+defn- vrm-impl-reach(gltf names joints):
+  index =: zipmap(names range(count(names)))
+  len =: fn([j] if(get(j "tail") v3-len(vec(get(get-in(gltf ["nodes" get(index get(j "tail"))]) "translation" [0 0 0]))) 0.07))
+  =>: apply(+ apply(max 0 map(\(get(_ "radius")) joints)) map(len joints))
+
+# The springs and every collider ({"springs" [...] "colliders" [...]});
+# a spring's "colliders" are indexes into the colliders.
+defn- vrm-impl-v0-springs(gltf v names parents):
+  sec =: get(v "secondaryAnimation") || {}
+  groups =: get(sec "colliderGroups" [])
+  collider =:
+    fn(g):
+      =>: mapv(\(hash-map("node" get(names get(g "node")) "offset" vrm-impl-v0-vec(get(_ "offset") [0 0 0])
+                          "radius" get(_ "radius" 0)))
+               get(g "colliders" []))
+  sizes =: mapv(\(count(get(_ "colliders" []))) groups)
+  starts =: vec(reductions(+ 0 sizes))
+  spring =:
+    fn(b):
+      params =: hash-map("stiffness" get(b "stiffiness" 1) "drag" get(b "dragForce" 0.4)
+                         "radius" get(b "hitRadius" 0.02)
+                         "gravity" v3-scale(vrm-impl-v0-vec(get(b "gravityDir") [0 -1 0]) get(b "gravityPower" 0)))
+      cs =: vec(distinct(mapcat(\(range(get(starts _) (get(starts _) + get(sizes _)))) get(b "colliderGroups" []))))
+      # A spring for each root bone, so each has its own reach.
+      tree =:
+        fn(root):
+          joints =: mapv(\(merge(params _)) vrm-impl-tree(gltf names parents root))
+          =>: hash-map("name" get(b "comment" "") "joints" joints "colliders" cs
+                       "reach" vrm-impl-reach(gltf names joints))
+      =>: mapv(tree get(b "bones" []))
+  =>: hash-map("springs" vec(mapcat(spring get(sec "boneGroups" []))) "colliders" vec(mapcat(collider groups)))
+
+defn- vrm-impl-v0-looks(v):
+  look =:
+    fn(m):
+      f =: get(m "floatProperties") || {}
+      vp =: get(m "vectorProperties") || {}
+      shift =: get(f "_ShadeShift" 0)
+      base =: vrm-impl-linear(get(vp "_Color" [1 1 1 1]))
+      look =: merge(hash-map("look" vrm-material-look(get(m "name"))
+                             "shade" vrm-impl-shade(base vrm-impl-linear(get(vp "_ShadeColor" [1 1 1 1]))))
+                    vrm-impl-edge(shift (1 + ((shift - 1) * get(f "_ShadeToony" 0.9)))))
+      rim =: get(vp "_RimColor")
+      look =: if((rim && (apply(+ take(3 rim)) > 0)) assoc(look "rim" conj(vrm-impl-linear(rim) 1)) look)
+      width =: get(f "_OutlineWidth" 0) / 100
+      line =: when(((get(f "_OutlineWidthMode" 0) > 0) && (width > 0))
+                   hash-map("width" width "ink" vrm-impl-linear(get(vp "_OutlineColor" [0 0 0 1]))))
+      =>: vector(get(m "name") look line)
+  =>: mapv(look filter(\(clojure::string/includes?(get(_ "shader" "") "MToon")) get(v "materialProperties" [])))
+
+defn- vrm-impl-v0-look-at(v names):
+  fp =: get(v "firstPerson") || {}
+  range =: \(hash-map("in" get(_ "xRange" 90) "out" get(_ "yRange" 10)))
+  =>: hash-map("type" if((clojure::string/lower-case(get(fp "lookAtTypeName" "Bone")) == "bone") "bone" "expression")
+               "outer" range(get(fp "lookAtHorizontalOuter" {}))
+               "inner" range(get(fp "lookAtHorizontalInner" {}))
+               "down" range(get(fp "lookAtVerticalDown" {}))
+               "up" range(get(fp "lookAtVerticalUp" {}))
+               "offset" vrm-impl-v0-vec(get(fp "firstPersonBoneOffset") [0 0.06 0]))
+
+# ---- VRM 1.0
+
+defn- vrm-impl-v1-bones(v names):
+  =>: reduce-kv(fn([acc b n] assoc(acc b get(names get(n "node")))) {}
+                get-in(v ["humanoid" "humanBones"] {}))
+
+defn- vrm-impl-v1-expressions(gltf v):
+  binds =:
+    fn(e):
+      =>: reduce(fn([acc b] assoc(acc vrm-impl-morph(gltf get(get-in(gltf ["nodes" get(b "node")]) "mesh") get(b "index"))
+                                  get(b "weight" 1)))
+                 {} get(e "morphTargetBinds" []))
+  all =: merge(get-in(v ["expressions" "preset"] {}) get-in(v ["expressions" "custom"] {}))
+  =>: reduce-kv(fn([acc k e] assoc(acc k binds(e))) {} all)
+
+defn- vrm-impl-v1-springs(gltf names parents):
+  sb =: get-in(gltf ["extensions" "VRMC_springBone"]) || {}
+  collider =:
+    fn(c):
+      shape =: get(c "shape") || {}
+      s =: get(shape "sphere") || get(shape "capsule") || {}
+      =>: merge(hash-map("node" get(names get(c "node")) "offset" vec(get(s "offset" [0 0 0])) "radius" get(s "radius" 0))
+                when(get(s "tail") hash-map("tail" vec(get(s "tail")))))
+  spring =:
+    fn(sp):
+      js =: get(sp "joints" [])
+      joint =:
+        fn(k):
+          j =: get(js k)
+          =>: hash-map("node" get(names get(j "node")) "parent" get(names get(parents get(j "node")))
+                       "tail" get(names get-in(js [inc(k) "node"]))
+                       "stiffness" get(j "stiffness" 1) "drag" get(j "dragForce" 0.5) "radius" get(j "hitRadius" 0)
+                       "gravity" v3-scale(vec(get(j "gravityDir" [0 -1 0])) get(j "gravityPower" 0)))
+      groups =: get(sb "colliderGroups" [])
+      joints =: mapv(joint range(max(0 dec(count(js)))))
+      =>: hash-map("name" get(sp "name" "")
+                   "joints" joints
+                   "reach" vrm-impl-reach(gltf names joints)
+                   "colliders" vec(distinct(mapcat(\(get(get(groups _) "colliders" [])) get(sp "colliderGroups" [])))))
+  =>: hash-map("springs" mapv(spring get(sb "springs" [])) "colliders" mapv(collider get(sb "colliders" [])))
+
+defn- vrm-impl-v1-looks(gltf):
+  look =:
+    fn(m):
+      t =: get-in(m ["extensions" "VRMC_materials_mtoon"])
+      base =: vec(take(3 get-in(m ["pbrMetallicRoughness" "baseColorFactor"] [1 1 1 1])))
+      shift =: get(t "shadingShiftFactor" 0)
+      toony =: get(t "shadingToonyFactor" 0.9)
+      look =: merge(hash-map("look" vrm-material-look(get(m "name"))
+                             "shade" vrm-impl-shade(base vec(get(t "shadeColorFactor" [1 1 1]))))
+                    vrm-impl-edge(((toony - 1) - shift) ((1 - toony) - shift)))
+      rim =: get(t "parametricRimColorFactor")
+      look =: if((rim && (apply(+ rim) > 0)) assoc(look "rim" conj(vec(rim) 1)) look)
+      width =: get(t "outlineWidthFactor" 0)
+      line =: when(((get(t "outlineWidthMode" "none") != "none") && (width > 0))
+                   hash-map("width" width "ink" vec(take(3 get(t "outlineColorFactor" [0 0 0])))))
+      =>: vector(get(m "name") look line)
+  =>: mapv(look filter(\(get-in(_ ["extensions" "VRMC_materials_mtoon"])) get(gltf "materials" [])))
+
+defn- vrm-impl-v1-look-at(v):
+  la =: get(v "lookAt") || {}
+  range =: \(hash-map("in" get(_ "inputMaxValue" 90) "out" get(_ "outputScale" 10)))
+  =>: hash-map("type" if((get(la "type" "bone") == "bone") "bone" "expression")
+               "outer" range(get(la "rangeMapHorizontalOuter" {}))
+               "inner" range(get(la "rangeMapHorizontalInner" {}))
+               "down" range(get(la "rangeMapVerticalDown" {}))
+               "up" range(get(la "rangeMapVerticalUp" {}))
+               "offset" vec(get(la "offsetFromHeadBone" [0 0.06 0])))
+
+# ---- the avatar
+
+# A node's rest matrix (relative to its parent), from the file.
+defn- vrm-impl-local(n):
+  =>:
+    if get(n "matrix"):
+      then: vec(get(n "matrix"))
+      else: m4-compose(vec(get(n "translation" [0 0 0])) vec(get(n "rotation" [0 0 0 1])) vec(get(n "scale" [1 1 1])))
+
+# Node i's rest matrix in the mesh's own space.
+defn- vrm-impl-rest(gltf parents i):
+  local =: vrm-impl-local(get-in(gltf ["nodes" i]))
+  p =: get(parents i)
+  =>: if(nil?(p) local m4-mul(vrm-impl-rest(gltf parents p) local))
+
+# What a game needs of a VRM file, from its glTF JSON (a mesh pick with
+# "gltf" true). A map:
+#   "version"      0 (VRM 0.x) or 1 (VRM 1.0)
+#   "facing"       -1 when the avatar faces -z (0.x), 1 when +z (1.0)
+#   "bones"        humanoid bone -> node name {"hips" "J_Bip_C_Hips" ...}
+#   "expressions"  expression -> {morph target weight}, 1.0 names
+#   "looks"        material -> toon look, from its MToon settings
+#   "outlines"     material -> {"width" "ink"}, the materials with an outline
+#   "springs"      [{"name" "joints" "colliders"}], see vrm-spring-step
+#   "colliders"    [{"node" "offset" "radius" "tail"}]: balls (capsules
+#                  with a tail) on nodes; springs name them by index
+#   "look-at"      how the eyes turn (bones, or expressions), see vrm-look
+#   "head"         the head bone's rest position in the mesh's space
+#   "meta"         the file's meta (title, author, licence)
+defn vrm-avatar(gltf):
+  v0 =: get-in(gltf ["extensions" "VRM"])
+  v1 =: get-in(gltf ["extensions" "VRMC_vrm"])
+  names =: vrm-impl-names(gltf)
+  parents =: vrm-impl-parents(gltf)
+  index =: zipmap(names range(count(names)))
+  looks =: if(v1 vrm-impl-v1-looks(gltf) vrm-impl-v0-looks(v0 || {}))
+  bones =: if(v1 vrm-impl-v1-bones(v1 names) vrm-impl-v0-bones(v0 names))
+  springs =: if(v1 vrm-impl-v1-springs(gltf names parents) vrm-impl-v0-springs(gltf (v0 || {}) names parents))
+  =>:
+    cond:
+      not(v0 || v1): throw(ex-info("vrm-avatar - not a VRM file (no VRM or VRMC_vrm extension)" {}))
+      else:
+        hash-map("version" if(v1 1 0)
+                 "facing" if(v1 1 -1)
+                 "bones" bones
+                 "expressions" if(v1 vrm-impl-v1-expressions(gltf v1) vrm-impl-v0-expressions(gltf v0))
+                 "looks" into({} map(\(vector(first(_) second(_))) looks))
+                 "outlines" into({} keep(\(when(nth(_ 2) vector(first(_) nth(_ 2)))) looks))
+                 "springs" get(springs "springs")
+                 "colliders" get(springs "colliders")
+                 "look-at" if(v1 vrm-impl-v1-look-at(v1) vrm-impl-v0-look-at(v0 names))
+                 "head" if(get(index get(bones "head")) m4-apply(vrm-impl-rest(gltf parents get(index get(bones "head"))) [0 0 0]) [0 1.4 0])
+                 "meta" if(v1 get(v1 "meta" {}) get(v0 "meta" {})))
+
+# ---- expressions
+
+# Morph weights for a draw's `morph`, from expression weights
+# {"happy" 1 "blink" 0.5}: each expression's targets at its weight, added
+# up and kept in 0..1. 0.x names (joy, a, blink_l) work too.
+defn vrm-face(avatar weights):
+  exprs =: get(avatar "expressions")
+  add =:
+    fn(acc k w):
+      e =: get(exprs k) || get(exprs get(vrm-impl-presets k))
+      =>:
+        cond:
+          nil?(e): throw(ex-info(str("vrm-face - no expression " pr-str(k) " (" join(", " sort(keys(exprs))) ")") {}))
+          else: reduce-kv(fn([a m x] assoc(a m (get(a m 0) + (x * w)))) acc e)
+  =>: into({} map(\(vector(first(_) clamp(second(_) 0 1))) reduce-kv(add {} weights)))
+
+# ---- borrowing clips
+
+# A humanoid bone -> node name map for Quaternius' Universal Animation
+# Library (CC0), the default source for vrm-retarget.
+vrm-ual-bones =::
+  hips: DEF-hips
+  spine: DEF-spine.001
+  chest: DEF-spine.002
+  upperChest: DEF-spine.003
+  neck: DEF-neck
+  head: DEF-head
+  leftShoulder: DEF-shoulder.L
+  leftUpperArm: DEF-upper_arm.L
+  leftLowerArm: DEF-forearm.L
+  leftHand: DEF-hand.L
+  rightShoulder: DEF-shoulder.R
+  rightUpperArm: DEF-upper_arm.R
+  rightLowerArm: DEF-forearm.R
+  rightHand: DEF-hand.R
+  leftUpperLeg: DEF-thigh.L
+  leftLowerLeg: DEF-shin.L
+  leftFoot: DEF-foot.L
+  leftToes: DEF-toe.L
+  rightUpperLeg: DEF-thigh.R
+  rightLowerLeg: DEF-shin.R
+  rightFoot: DEF-foot.R
+  rightToes: DEF-toe.R
+
+# A draw's `retarget` that plays mesh `moves`' clips on the avatar, bone
+# by humanoid bone. opts: "bones" (humanoid bone -> moves' node name,
+# default vrm-ual-bones), "rest" (moves' clip that stands in a T-pose,
+# default "A_TPose" with the default bones), "facing" (-1 when moves faces
+# -z, default 1).
+defn vrm-retarget(avatar moves opts=nil):
+  opts =: opts || {}
+  src =: get(opts "bones" vrm-ual-bones)
+  own =: get(avatar "bones")
+  bones =: reduce-kv(fn([acc b n] if(get(own b) assoc(acc n get(own b)) acc)) {} src)
+  rest =: get(opts "rest" if(contains?(opts "bones") nil "A_TPose"))
+  turn =: if((get(avatar "facing") == get(opts "facing" 1)) 0 clojure::math/PI)
+  =>: merge(hash-map("mesh" moves "bones" bones "turn" turn) when(rest hash-map("rest" rest)))
+
+# ---- toon looks
+
+# toon-mesh (the toon package) for an avatar: each material's look from
+# its MToon settings, its outline where the file gives one, and the face
+# rounded about the head. opts as toon-mesh's: the draw's own keys, and
+# "parts" {material look} to change a look (merged over the file's);
+# "outline" sets one width for every material.
+defn vrm-toon(name avatar opts=nil):
+  opts =: opts || {}
+  lines =: get(avatar "outlines")
+  wide =: last(sort-by(\(get(_ "width")) vals(lines)))
+  center =: m4-apply(m4-compose(get(opts "pos" [0 0 0]) get(opts "rot") get(opts "scale" 1))
+                     v3-add(get(avatar "head") get-in(avatar ["look-at" "offset"])))
+  parts =: merge(get(avatar "looks") get(opts "parts" {}))
+  width =: get(opts "outline" get(wide "width" 0))
+  out =: toon-mesh(name merge(hash-map("center" center "ink" get(wide "ink" get(toon-defaults "ink")))
+                              opts hash-map("parts" parts "outline" width)))
+  # Materials without an outline of their own leave the outline's hull.
+  bare =: remove(\(contains?(lines _)) keys(get(avatar "looks")))
+  =>:
+    cond:
+      contains?(opts "outline"): out
+      (count(out) < 2): out
+      else: vector(first(out) update-in(second(out) ["parts"] \(merge(_ zipmap(bare repeat({"hide" true}))))))

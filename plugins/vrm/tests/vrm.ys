@@ -1,0 +1,168 @@
+!ys-0
+# Tests for the vrm package: run with scripts/test-packages.sh vrm.
+
+# A tiny VRM 0.x file's JSON: hips, a head with two eyes, a two-bone lock
+# of hair over a collider on the head, a face mesh with two morph targets.
+vt-v0 =::
+  nodes:
+  - {name: Root, children: [1]}
+  - {name: Hips, translation: [0, 1, 0], children: [2]}
+  - {name: Head, translation: [0, 0.5, 0], children: [3, 5, 6, 7]}
+  - {name: HairA, translation: [0, 0, 0.1], children: [4]}
+  - {name: HairB, translation: [0, -0.2, 0]}
+  - {name: EyeL, translation: [0.03, 0.05, -0.05]}
+  - {name: EyeR, translation: [-0.03, 0.05, -0.05]}
+  - {name: Face, mesh: 0}
+  meshes:
+  - name: Face
+    primitives:
+    - {attributes: {POSITION: 0}, targets: [{POSITION: 1}, {POSITION: 2}], extras: {targetNames: [Smile, Close]}}
+  materials: [{name: F00_Face_00_SKIN}, {name: F00_HairBack_00_HAIR}, {name: F00_EyeWhite_00_EYE}]
+  extensions:
+    VRM:
+      meta: {title: Tiny, licenseName: CC0}
+      humanoid:
+        humanBones:
+        - {bone: hips, node: 1}
+        - {bone: head, node: 2}
+        - {bone: leftEye, node: 5}
+        - {bone: rightEye, node: 6}
+      blendShapeMaster:
+        blendShapeGroups:
+        - {name: Joy, presetName: joy, binds: [{mesh: 0, index: 0, weight: 100}]}
+        - {name: Blink, presetName: blink, binds: [{mesh: 0, index: 1, weight: 100}]}
+        - {name: Wink, presetName: unknown, binds: [{mesh: 0, index: 1, weight: 50}]}
+      secondaryAnimation:
+        boneGroups:
+        - {comment: Hair, stiffiness: 1, gravityPower: 0, gravityDir: {x: 0, y: -1, z: 0}, dragForce: 0.4, hitRadius: 0.02, bones: [3], colliderGroups: [0]}
+        colliderGroups:
+        - {node: 2, colliders: [{offset: {x: 0, y: 0, z: 0.05}, radius: 0.1}]}
+      materialProperties:
+      - name: F00_Face_00_SKIN
+        shader: VRM/MToon
+        floatProperties: {_ShadeShift: -0.6, _ShadeToony: 0, _OutlineWidthMode: 0, _OutlineWidth: 0.1}
+        vectorProperties: {_Color: [1, 1, 1, 1], _ShadeColor: [0.5, 0.5, 0.5, 1]}
+      - name: F00_HairBack_00_HAIR
+        shader: VRM/MToon
+        floatProperties: {_ShadeShift: 0, _ShadeToony: 1, _OutlineWidthMode: 1, _OutlineWidth: 0.2}
+        vectorProperties: {_Color: [0.5, 0.5, 0.5, 1], _ShadeColor: [0.25, 0.25, 0.25, 1], _OutlineColor: [0, 0, 0, 1]}
+      firstPerson:
+        lookAtTypeName: Bone
+        lookAtHorizontalOuter: {xRange: 90, yRange: 10}
+        lookAtHorizontalInner: {xRange: 90, yRange: 8}
+        lookAtVerticalUp: {xRange: 90, yRange: 6}
+        lookAtVerticalDown: {xRange: 90, yRange: 12}
+
+# The same avatar as VRM 1.0 (facing +z), with a capsule collider and
+# expressions that move the eyes.
+vt-v1 =::
+  nodes:
+  - {name: Root, children: [1]}
+  - {name: Hips, translation: [0, 1, 0], children: [2]}
+  - {name: Head, translation: [0, 0.5, 0], children: [3, 5]}
+  - {name: HairA, translation: [0, 0, -0.1], children: [4]}
+  - {name: HairB, translation: [0, -0.2, 0]}
+  - {name: Face, mesh: 0}
+  meshes:
+  - name: Face
+    extras: {targetNames: [Smile, Close, Left]}
+    primitives: [{attributes: {POSITION: 0}, targets: [{POSITION: 1}, {POSITION: 2}, {POSITION: 3}]}]
+  materials:
+  - name: Skin
+    pbrMetallicRoughness: {baseColorFactor: [1, 1, 1, 1]}
+    extensions:
+      VRMC_materials_mtoon: {shadeColorFactor: [0.5, 0.25, 0.5], shadingShiftFactor: 0.1, shadingToonyFactor: 0.8,
+                             outlineWidthMode: worldCoordinates, outlineWidthFactor: 0.003, outlineColorFactor: [0.1, 0, 0]}
+  extensions:
+    VRMC_vrm:
+      meta: {name: Tiny}
+      humanoid: {humanBones: {hips: {node: 1}, head: {node: 2}}}
+      expressions:
+        preset:
+          happy: {morphTargetBinds: [{node: 5, index: 0, weight: 1}]}
+          lookLeft: {morphTargetBinds: [{node: 5, index: 2, weight: 1}]}
+        custom:
+          wink: {morphTargetBinds: [{node: 5, index: 1, weight: 0.5}]}
+      lookAt: {type: expression, rangeMapHorizontalOuter: {inputMaxValue: 90, outputScale: 1}}
+    VRMC_springBone:
+      colliders: [{node: 2, shape: {capsule: {offset: [0, 0, 0], radius: 0.1, tail: [0, 0.1, 0]}}}]
+      colliderGroups: [{colliders: [0]}]
+      springs:
+      - {name: Hair, colliderGroups: [0], joints: [{node: 3, hitRadius: 0.02, stiffness: 1, dragForce: 0.4, gravityPower: 0}, {node: 4}]}
+
+vt-err =: \(try(do(_() nil) catch(Exception e ex-message(e))))
+vt-near =: \(abs(_1 - _2) < 0.0001)
+vt-av =: vrm-avatar(vt-v0)
+vt-a1 =: vrm-avatar(vt-v1)
+vt-face =: get(vt-av "looks")
+
+# The pick's joints at rest: each node's matrix in the mesh's space (no turns here).
+vt-at =: \(vector(1 0 0 0 0 1 0 0 0 0 1 0 _.0 _.1 _.2 1))
+vt-joints =: hash-map("Root" vt-at([0 0 0]) "Hips" vt-at([0 1 0]) "Head" vt-at([0 1.5 0])
+                      "HairA" vt-at([0 1.5 0.1]) "HairB" vt-at([0 1.3 0.1]))
+vt-step =: \(vrm-spring-step(_1 _2 vt-joints _3 (1 / 60)))
+vt-run =: \(reduce(fn([s i] vt-step(s _1 _2)) nil range(_3)))
+vt-tail =: \(get-in(_ ["tails" "HairA" "tail"]))
+vt-still =: vt-run(vt-av {"pos" [0 0 0]} 30)
+# The model moves on: the hair lags behind, then settles.
+vt-moved =: vt-step(vt-still vt-av {"pos" [0.5 0 0]})
+# A ball just in front of where the hair hangs pushes it away.
+vt-balled =: assoc(vt-av "colliders" [{"node" "Head" "offset" [0 -0.2 0.05] "radius" 0.05}])
+vt-blown =: vt-run(vt-balled {"pos" [0 0 0]} 60)
+vt-head-ball =: vector(0 1.3 0.05)
+vt-look =: vrm-look(vt-av 0.5 0)
+vt-look1 =: vrm-look(vt-a1 0.5 0)
+vt-toon =: vrm-toon("tiny" vt-av {"pos" [1 0 0]})
+
+=>: check(
+  expect("a VRM 0.x avatar" mapv(\(get(vt-av _)) ["version" "facing"]) [0 -1])
+  expect("humanoid bones by name" get(vt-av "bones") {"hips" "Hips" "head" "Head" "leftEye" "EyeL" "rightEye" "EyeR"})
+  expect("expressions take 1.0 names, custom ones their own" set(keys(get(vt-av "expressions"))) set(["happy" "blink" "Wink"]))
+  expect("binds become morph weights" get-in(vt-av ["expressions" "Wink"]) {"Close" 0.5})
+  expect("faces add up and stay in 0..1" vrm-face(vt-av {"happy" 0.5 "blink" 1 "Wink" 1}) {"Smile" 0.5 "Close" 1})
+  expect("0.x names work too" vrm-face(vt-av {"joy" 1}) {"Smile" 1})
+  expect("an unknown expression says which there are" vt-err(\(vrm-face(vt-av {"sad" 1}))) "vrm-face - no expression \"sad\" (Wink, blink, happy)")
+  expect("not a VRM file" vt-err(\(vrm-avatar({"nodes" []}))) "vrm-avatar - not a VRM file (no VRM or VRMC_vrm extension)")
+  expect("the head's rest position" get(vt-av "head") [0.0 1.5 0.0])
+  expect("the meta" get-in(vt-av ["meta" "licenseName"]) "CC0")
+  expect("a spring's joints, parents first, with tails" mapv(\(mapv(_ ["node" "parent" "tail"])) get-in(vt-av ["springs" 0 "joints"])) [["HairA" "Head" "HairB"] ["HairB" "HairA" nil]])
+  expect("0.x collider offsets turn z around" mapv(\(get(vt-av _)) ["colliders"]) [[{"node" "Head" "offset" [0 0 -0.05] "radius" 0.1}]])
+  expect("a spring names its colliders" get-in(vt-av ["springs" 0 "colliders"]) [0])
+  expect("the spring's nodes for the pick" vrm-spring-nodes(vt-av) ["HairA" "Head" "HairB"])
+  expect("the spring pick" vrm-spring-pick(vt-av "tiny" "hair" {"anim" "Walk" "time" 1 "pos" [1 0 0]}) {"anim" "Walk" "time" 1 "pick" "mesh" "mesh" "tiny" "tag" "hair" "joints" ["HairA" "Head" "HairB"]})
+  expect("MToon looks by material name" mapv(\(get-in(vt-face [_ "look"])) ["F00_Face_00_SKIN" "F00_HairBack_00_HAIR"]) ["face" "hair"])
+  expect("shade shift and toony make the edge" mapv(\(get-in(vt-face ["F00_Face_00_SKIN" _])) ["edge" "soft"]) [0.2 0.8])
+  expect("a hard toon edge" mapv(\(get-in(vt-face ["F00_HairBack_00_HAIR" _])) ["edge" "soft"]) [0 0.01])
+  expect("shade is a share of the lit colour" every?(\(vt-near(_ det-pow(0.5 2.2))) get-in(vt-face ["F00_Face_00_SKIN" "shade"])) true)
+  expect("only outlined materials have outlines" get(vt-av "outlines") {"F00_HairBack_00_HAIR" {"width" 0.002 "ink" [0.0 0.0 0.0]}})
+  expect("an eye material is plain" vrm-material-look("F00_EyeWhite_00_EYE") "plain")
+  expect("toon looks per part" mapv(\(get-in(first(vt-toon) ["parts" _ "shader"])) ["F00_Face_00_SKIN" "F00_HairBack_00_HAIR"]) ["toon-face" "toon-hair"])
+  expect("the face rounds about the head, placed" get-in(first(vt-toon) ["parts" "F00_Face_00_SKIN" "params" "center"]) [1.0 1.56 0.0])
+  expect("the outline is the widest material's" get-in(second(vt-toon) ["params" "width"]) 0.002)
+  expect("materials without an outline leave the hull" get-in(second(vt-toon) ["parts" "F00_Face_00_SKIN"]) {"hide" true})
+  expect("one width for all" get(second(vrm-toon("tiny" vt-av {"outline" 0.01})) "parts") nil)
+  expect("retarget from the animation library" vrm-retarget(vt-av "moves") {"mesh" "moves" "bones" {"DEF-hips" "Hips" "DEF-head" "Head"} "turn" clojure::math/PI "rest" "A_TPose"})
+  expect("retarget with other bones" vrm-retarget(vt-a1 "m" {"bones" {"hips" "pelvis"}}) {"mesh" "m" "bones" {"pelvis" "Hips"} "turn" 0})
+  expect("eyes turn left, the left one further" mapv(\(get-in(vt-look ["pose" _ "turn" 1])) ["EyeL" "EyeR"]) [(10 * ((0.5 * (180 / clojure::math/PI)) / 90) * (clojure::math/PI / 180)) (8 * ((0.5 * (180 / clojure::math/PI)) / 90) * (clojure::math/PI / 180))])
+  expect("eyes past the range stop" vt-near(get-in(vrm-look(vt-av 3 0) ["pose" "EyeL" "turn" 1]) (10 * (clojure::math/PI / 180))) true)
+  expect("the head takes its share" get-in(vrm-look(vt-av 0.5 0 {"head" 0.5}) ["pose" "Head" "turn"]) [0.0 0.25 0])
+  expect("expression eyes" mapv(\(get(get(vt-look1 "face") _)) ["lookLeft" "lookRight"]) [((0.5 * (180 / clojure::math/PI)) / 90) nil])
+  expect("left of an avatar facing -z" mapv(vt-near vrm-look-angles(vt-av vt-at([0 1.5 0]) [-1 1.5 -1]) [(clojure::math/PI / 4) 0]) [true true])
+  expect("up of an avatar facing +z" vt-near(second(vrm-look-angles(vt-a1 vt-at([0 1.5 0]) [0 2.5 1])) (clojure::math/PI / 4)) true)
+  expect("1.0, version, facing, bones" mapv(\(get(vt-a1 _)) ["version" "facing" "bones"]) [1 1 {"hips" "Hips" "head" "Head"}])
+  expect("1.0, expressions" get(vt-a1 "expressions") {"happy" {"Smile" 1} "lookLeft" {"Left" 1} "wink" {"Close" 0.5}})
+  expect("1.0, a spring's last joint is its tail" mapv(\(mapv(_ ["node" "parent" "tail"])) get-in(vt-a1 ["springs" 0 "joints"])) [["HairA" "Head" "HairB"]])
+  expect("1.0, a capsule" get-in(vt-a1 ["colliders" 0 "tail"]) [0 0.1 0])
+  expect("1.0, MToon" mapv(\(get-in(vt-a1 ["looks" "Skin" _])) ["look" "shade"]) ["toon" [0.5 0.25 0.5]])
+  expect("1.0, edge" mapv(\(vt-near(get-in(vt-a1 ["looks" "Skin" _1]) _2)) ["edge" "soft"] [-0.1 0.2]) [true true])
+  expect("1.0, outline" get-in(vt-a1 ["outlines" "Skin"]) {"width" 0.003 "ink" [0.1 0 0]})
+  expect("no joints yet, the state stays" vrm-spring-step(nil vt-av nil {"pos" [0 0 0]} (1 / 60)) nil)
+  expect("at rest the hair stays put" mapv(\(vt-near(_1 _2)) vt-tail(vt-still) [0 1.3 0.1]) [true true true])
+  expect("at rest the joints don't turn" mapv(\(vt-near(_1 _2)) get-in(vt-still ["pose" "HairA" "turn"]) [0 0 0 1]) [true true true true])
+  expect("both joints swing" set(keys(get(vt-still "pose"))) set(["HairA" "HairB"]))
+  expect("moved, the tail lags behind" (first(vt-tail(vt-moved)) < 0.5) true)
+  expect("moved, the bone keeps its length" vt-near(v3-dist(vt-tail(vt-moved) [0.5 1.5 0.1]) 0.2) true)
+  expect("moved, the joint turns" (abs(get-in(vt-moved ["pose" "HairA" "turn" 2])) > 0.01) true)
+  expect("pushed, the hair moves away from the ball" (last(vt-tail(vt-blown)) > 0.11) true)
+  expect("pushed, out of the ball" (v3-dist(vt-tail(vt-blown) vt-head-ball) > 0.069) true)
+  expect("pushed, the bone keeps its length" vt-near(v3-dist(vt-tail(vt-blown) [0 1.5 0.1]) 0.2) true))

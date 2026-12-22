@@ -108,6 +108,7 @@ client.
 | smooth 2D shapes (signed distance fields) and hit tests on them | `sdf-*` (config `requires: [sdf]`) | [docs/plugins/sdf.md](../plugins/sdf.md) |
 | boxes, overlaps and the mouse across a game's windows on the desktop | `window-*` (config `requires: [windows]`) | [docs/plugins/windows.md](../plugins/windows.md) |
 | cel-shaded (anime) 3D models with outlines | `toon-mesh`, `toon-*` shaders (config `requires: [toon]`) | [docs/plugins/toon.md](../plugins/toon.md) |
+| VRM avatars: expressions, borrowed clips, look-at, spring bones | `vrm-avatar`, `vrm-face`, `vrm-retarget`, `vrm-toon`, `vrm-look`, `vrm-spring-step` (config `requires: [vrm]`) | [docs/plugins/vrm.md](../plugins/vrm.md) |
 
 ### Looks and feel
 
