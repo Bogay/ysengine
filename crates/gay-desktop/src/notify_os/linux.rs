@@ -396,9 +396,15 @@ pub(super) mod tests {
         if names.iter().any(|n| n.as_str() == "org.freedesktop.portal.Desktop") {
             return None;
         }
-        match c.request_name_with_flags("org.freedesktop.portal.Desktop", RequestNameFlags::DoNotQueue.into()) {
-            Ok(RequestNameReply::PrimaryOwner) => Some((one, c, asked)),
-            _ => None,
+        // The bus frees the name a moment after the last test's stand-in is
+        // dropped, so a taken name is asked for again.
+        let until = std::time::Instant::now() + TIMEOUT;
+        loop {
+            match c.request_name_with_flags("org.freedesktop.portal.Desktop", RequestNameFlags::DoNotQueue.into()) {
+                Ok(RequestNameReply::PrimaryOwner) => return Some((one, c, asked)),
+                Err(zbus::Error::NameTaken) if std::time::Instant::now() < until => std::thread::sleep(Duration::from_millis(5)),
+                _ => return None,
+            }
         }
     }
 
