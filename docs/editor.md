@@ -179,7 +179,7 @@ with the command's reply.
   gives the entity its own, and a **×** at the row's end goes back to the
   prefab's. Props are typed as text: numbers, `true`/`false`, `[a, b]` lists
   and words; the last row adds one (key, value, Enter or **+**), and **×**
-  removes one. Other look shapes (poly, polyline, line), a list of looks and
+  removes one. Other look shapes (poly, polyline, line) and
   map-valued props show as text: edit those in the YAML. The body shows as a summary (the
   physics tool edits it). The panel scrolls when it doesn't fit. The filter at
   its top keeps only the rows that match what you type, loosely (`fric` finds
@@ -189,6 +189,13 @@ with the command's reply.
   (`look`) keeps its whole section. Escape or the x clears it, ctrl+shift+f
   (cmd+shift+f) gives it the focus, and it stays while you select other
   entities.
+- **Looks** (in the Inspector): an entity can draw several
+  [looks](prelude/scene.md), such as a lamp's sprite and its light. The Looks row picks the
+  one the rows under it edit, **+** adds one over the others (a light to go with a
+  picture, a box when there is none; Shape makes it something else) and **x**
+  removes the picked one. A light's **At** is where it is, from the entity's own place.
+  Changing a look of a prefab's list gives the entity a list of its own (only what
+  differs, when the looks have a `name`).
 - **Script** (in the Inspector): the entity's [script](prelude/script.md), picked from the
   game's `defscript`s, which the editor reads from the code without running it (again whenever a
   `.ys` file changes). With a script, its `props::` drive the Props rows: they come first, set or
@@ -1466,6 +1473,7 @@ name order before `main.ys`:
 | `26-ui.ys` | The colour tokens, icon buttons, panel fold/pin/lock and pane sizes. |
 | `30-panels.ys` | Toolbar, lists, inspector (and its filter), splitters, status bar. |
 | `32-script.ys` | The Inspector's Script section and Listens rows, and the `scripts` and `check-scripts` commands. |
+| `33-looks-list.ys` | An entity with several looks: the Looks row, and the look rows on the picked one. |
 | `35-live.ys` | The Inspector while playing: the game's values, edits and Keep written back to the scene (and the `play` and `live-keep` commands). |
 | `38-dock.ys` | The dock under the view: Console, Log and plugin tabs (and the `dock` command). |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |

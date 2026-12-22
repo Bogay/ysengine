@@ -46,8 +46,8 @@ defn ed-look-regions?(s m):
 # Does the selected entity show a picker (so assets/ is worth listing)?
 defn ed-look-wants?(s):
   e =: s.sel && ed-doc(s) && ed-entity(s.scene ed-doc(s) s.sel)
-  sh =: e && ed-shape(get(ed-merged(get(s "prefabs" {}) e) "look"))
-  =>: boolean(sh && some(\(_ == sh) ["sprite" "text" "mesh"]))
+  shapes =: if(e set(map(ed-shape ed-looks-of(ed-merged(get(s "prefabs" {}) e)))) set([]))
+  =>: boolean(some(shapes ["sprite" "text" "mesh"]))
 
 # The listing's answers, and the ask. Returns [s effects].
 defn ed-look-answers(s in):
