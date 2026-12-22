@@ -13,25 +13,18 @@ defn spawn(s):
   update s "enemies" conj: hash-map("x" x "hp" hp "kind" kind)
 ```
 
-- `roll-int(state lo hi)`: a whole number from `lo` to `hi`, both included,
-  so `roll-int(s 1 6)` is a die. `lo` must not be greater than `hi`.
-- `roll-range(state lo hi)`: a float in `[lo, hi)`.
-- `roll-pick(state coll)`: a random item of `coll`, or `nil` if it is empty.
-- `roll-chance?(state p)`: `true` with probability `p` (`0` never, `1` always).
-- `roll-shuffle(state coll)`: the items of `coll` in a random order, as a vector.
-  It rolls once per item after the first, so an empty or one-item `coll`
-  comes back with the seed unchanged.
-- `roll-weighted(state weights)`: an item picked by weight. `weights` is a map
-  `{item weight}` or a list of `[item weight]` pairs: `roll-weighted(s {"sword" 1
-  "potion" 5 "gold" 10})` gives gold ten times as often as the sword. Weights of 0 or
-  less never come up; `nil` when they add up to 0.
-- `roll-normal(state mean sd)`: a float on a bell curve: most values near `mean`, about
-  two thirds within `sd` of it. Good for damage spread, aim wobble and natural-looking
-  sizes.
-- `roll-dice(state n sides)`: the total of `n` dice: `roll-dice(s 2 6)` is 2d6.
-- `roll-in-circle(state [x y] r)`: a point spread evenly over a disc (a burst, a spawn
-  ring).
-- `roll-in-rect(state rect)`: a point inside a rect, `{"x" "y" "w" "h"}` or `[x y w h]`.
+| Function | What it does |
+| --- | --- |
+| `roll-int(state lo hi)` | A whole number from `lo` to `hi`, both included, so `roll-int(s 1 6)` is a die. `lo` must not be greater than `hi`. |
+| `roll-range(state lo hi)` | A float in `[lo, hi)`. |
+| `roll-pick(state coll)` | A random item of `coll`, or `nil` if it is empty. |
+| `roll-chance?(state p)` | `true` with probability `p` (`0` never, `1` always). |
+| `roll-shuffle(state coll)` | The items of `coll` in a random order, as a vector. It rolls once per item after the first, so an empty or one-item `coll` comes back with the seed unchanged. |
+| `roll-weighted(state weights)` | An item picked by weight. `weights` is a map `{item weight}` or a list of `[item weight]` pairs: `roll-weighted(s {"sword" 1 "potion" 5 "gold" 10})` gives gold ten times as often as the sword. Weights of 0 or less never come up; `nil` when they add up to 0. |
+| `roll-normal(state mean sd)` | A float on a bell curve: most values near `mean`, about two thirds within `sd` of it. Good for damage spread, aim wobble and natural-looking sizes. |
+| `roll-dice(state n sides)` | The total of `n` dice: `roll-dice(s 2 6)` is 2d6. |
+| `roll-in-circle(state [x y] r)` | A point spread evenly over a disc (a burst, a spawn ring). |
+| `roll-in-rect(state rect)` | A point inside a rect, `{"x" "y" "w" "h"}` or `[x y w h]`. |
 
 ## Shuffle bags
 

@@ -154,14 +154,11 @@ With `prev`, the result also keeps `"recent"`: the presses of the last second, o
 first, as `[action age]` (age in seconds, at most 16 entries; presses in the same tick go
 in name order). Three helpers read it:
 
-- `action-buffered?(act action secs)`: was `action` pressed within the last `secs`
-  (this tick included), and not consumed since? This is a **jump buffer**: a jump pressed
-  a few frames before landing still jumps when the player lands.
-- `action-consume(act action)`: forget the buffered presses of `action` (and its press
-  this tick), so one press does one thing. Keep the returned act in the state.
-- `input-combo?(act actions window)`: did the last presses spell out `actions`, in order,
-  each at most `window` seconds after the one before, ending this tick? Any other press in
-  between breaks it, as in a fighting game. Only real presses count, not `repeat`s: `input-combo?(act ["down" "right" "punch"] 0.3)`.
+| Function | What it does |
+| --- | --- |
+| `action-buffered?(act action secs)` | Was `action` pressed within the last `secs` (this tick included), and not consumed since? This is a **jump buffer**: a jump pressed a few frames before landing still jumps when the player lands. |
+| `action-consume(act action)` | Forget the buffered presses of `action` (and its press this tick), so one press does one thing. Keep the returned act in the state. |
+| `input-combo?(act actions window)` | Did the last presses spell out `actions`, in order, each at most `window` seconds after the one before, ending this tick? Any other press in between breaks it, as in a fighting game. Only real presses count, not `repeat`s: `input-combo?(act ["down" "right" "punch"] 0.3)`. |
 
 Pair the buffer with **coyote time**, `grace-tick` and `grace?` from the
 [timer](timer.md) module, so a jump also works just after running off a ledge:

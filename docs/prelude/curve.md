@@ -9,16 +9,12 @@ The code is in [`crates/gay-core/prelude/23-curve.ys`](../../crates/gay-core/pre
 
 ## Making points
 
-- `bezier-at(p0 c0 c1 p1 t)`: the point at `t` (0 to 1) on the cubic Bézier from `p0`
-  to `p1` with control points `c0` and `c1`.
-- `bezier2-at(p0 c p1 t)`: the same for a quadratic Bézier with one control point.
-- `curve-bezier-points(nodes [opts])`: points along a path of Bézier nodes, like
-  Godot's Path2D. A node is a point `[x y]`, or `{"pos" [x y] "in" [dx dy] "out" [dx dy]}`
-  where `in` and `out` are its handles, relative to `pos` (a missing handle is `[0 0]`).
-  A segment with no handles at either end is a straight line with evenly spaced points.
-- `curve-catmull-points(points [opts])`: points along a smooth curve through every
-  given point (a centripetal Catmull-Rom spline, so it doesn't loop or overshoot at
-  sharp turns). With fewer than three points, they are returned as they are.
+| Function | What it does |
+| --- | --- |
+| `bezier-at(p0 c0 c1 p1 t)` | The point at `t` (0 to 1) on the cubic Bézier from `p0` to `p1` with control points `c0` and `c1`. |
+| `bezier2-at(p0 c p1 t)` | The same for a quadratic Bézier with one control point. |
+| `curve-bezier-points(nodes [opts])` | Points along a path of Bézier nodes, like Godot's Path2D. A node is a point `[x y]`, or `{"pos" [x y] "in" [dx dy] "out" [dx dy]}` where `in` and `out` are its handles, relative to `pos` (a missing handle is `[0 0]`). A segment with no handles at either end is a straight line with evenly spaced points. |
+| `curve-catmull-points(points [opts])` | Points along a smooth curve through every given point (a centripetal Catmull-Rom spline, so it doesn't loop or overshoot at sharp turns). With fewer than three points, they are returned as they are. |
 
 Options for both: `"n"`, points per segment (default 16), and `"closed" true`, which
 joins the end back to the start. The last point is always included.

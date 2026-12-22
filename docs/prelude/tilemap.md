@@ -29,16 +29,14 @@ hold `"shape"` (see [Diamond maps](#diamond-maps-isometric-and-staggered)).
 
 ## Grids
 
-- `tilemap-parse(text)`: one row per line and one tile per character, so
-  `"#.\n.#"` becomes `[["#" "."] ["." "#"]]`. Blank lines are skipped.
-- `tilemap-parse(text legend)`: each character becomes `legend[ch]`;
-  characters not in the legend stay as they are.
-- `tilemap-cols(grid)`, `tilemap-rows(grid)`: the size of the grid.
-- `tile-at(grid cx cy)`: the tile at a cell, or `nil` outside the grid.
-- `tile-set(grid cx cy v)`: the grid with one cell changed (no change outside it).
-- `tilemap-find(grid want)`: every cell whose tile is `want` (or passes it, if
-  it is a function), in reading order. `tilemap-find(grid "@").first()` finds
-  a start position.
+| Function | What it does |
+| --- | --- |
+| `tilemap-parse(text)` | One row per line and one tile per character, so `"#.\n.#"` becomes `[["#" "."] ["." "#"]]`. Blank lines are skipped. |
+| `tilemap-parse(text legend)` | Each character becomes `legend[ch]`; characters not in the legend stay as they are. |
+| `tilemap-cols(grid)`, `tilemap-rows(grid)` | The size of the grid. |
+| `tile-at(grid cx cy)` | The tile at a cell, or `nil` outside the grid. |
+| `tile-set(grid cx cy v)` | The grid with one cell changed (no change outside it). |
+| `tilemap-find(grid want)` | Every cell whose tile is `want` (or passes it, if it is a function), in reading order. `tilemap-find(grid "@").first()` finds a start position. |
 
 ```yaml
 LEVEL =: |
@@ -56,10 +54,11 @@ defn init(env):
 
 ## Cells and world positions
 
-- `world-to-cell(x y size [origin])`: the cell containing a point (floors, so
-  negative positions land in negative cells).
-- `cell-to-world(cx cy size [origin])`: a cell's top-left corner, as `[x y]`.
-- `cell-center(cx cy size [origin])`: a cell's centre.
+| Function | What it does |
+| --- | --- |
+| `world-to-cell(x y size [origin])` | The cell containing a point (floors, so negative positions land in negative cells). |
+| `cell-to-world(cx cy size [origin])` | A cell's top-left corner, as `[x y]`. |
+| `cell-center(cx cy size [origin])` | A cell's centre. |
 
 ```yaml
 # A layer drawn at x 100, y 40 with 16 px cells.
@@ -230,16 +229,10 @@ defn ghost-next(s g others):
 
 ### Paths without a tilemap
 
-- `grid-path(w h passable? from to [opts])`: A* over a `w` × `h` grid of
-  cells, where `passable?` is a function of the cell `[cx cy]` (or `nil` for
-  all open). Options as `tilemap-path`, except `"cost"` is a function of the
-  cell. Use it when the grid lives somewhere else (a board game, a set of
-  occupied cells).
-- `graph-path(graph from to)`: A* over waypoints,
-  `{node {"at" [x y] "to" [node ...]}}`. A link goes one way (list each node
-  in the other's `"to"` for a two-way link) and costs the straight distance
-  between the two `"at"`s. Returns the nodes from `from` to `to`, or `nil`
-  (also for an unknown node).
+| Function | What it does |
+| --- | --- |
+| `grid-path(w h passable? from to [opts])` | A* over a `w` × `h` grid of cells, where `passable?` is a function of the cell `[cx cy]` (or `nil` for all open). Options as `tilemap-path`, except `"cost"` is a function of the cell. Use it when the grid lives somewhere else (a board game, a set of occupied cells). |
+| `graph-path(graph from to)` | A* over waypoints, `{node {"at" [x y] "to" [node ...]}}`. A link goes one way (list each node in the other's `"to"` for a two-way link) and costs the straight distance between the two `"at"`s. Returns the nodes from `from` to `to`, or `nil` (also for an unknown node). |
 
 ```yaml
 ROADS =::
@@ -267,15 +260,10 @@ m =: assoc(m "pos" pos "path" path)
 
 ### Paths over a scene's tilemap layer
 
-- `scene-path(s layer-name from-xy to-xy [opts])`: the path (world points)
-  over a spawned scene file's tilemap layer, using the layer's cell `size`
-  and its `x` / `y` as the origin. Options: `"solid"` (tile values that block,
-  in any form `solid` takes; default none), `"cost"` (as `tilemap-path`),
-  `"avoid" tag` (cells under entities with that tag are blocked, except the
-  goal), plus `"diagonal"`, `"smooth"`, `"blocked"` and `"max"`. It throws when
-  no spawned file has a tilemap layer by that name.
-- `scene-path-layer(s layer-name)`: that layer (with `"grid"`, `"size"` and
-  `"draw"`, see [scene](scene.md)), when you want the grid for a flow field.
+| Function | What it does |
+| --- | --- |
+| `scene-path(s layer-name from-xy to-xy [opts])` | The path (world points) over a spawned scene file's tilemap layer, using the layer's cell `size` and its `x` / `y` as the origin. Options: `"solid"` (tile values that block, in any form `solid` takes; default none), `"cost"` (as `tilemap-path`), `"avoid" tag` (cells under entities with that tag are blocked, except the goal), plus `"diagonal"`, `"smooth"`, `"blocked"` and `"max"`. It throws when no spawned file has a tilemap layer by that name. |
+| `scene-path-layer(s layer-name)` | That layer (with `"grid"`, `"size"` and `"draw"`, see [scene](scene.md)), when you want the grid for a flow field. |
 
 ```yaml
 # The cheapest way to the clicked spot, around walls and crates, through
