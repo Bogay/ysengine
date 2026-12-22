@@ -140,6 +140,10 @@ defshader if-in-args(uv color):
 defshader bad-ys-fn(uv color):
   =>: vec4(det-sin(uv.x) 0 0 1)
 
+# Reads a mesh input, so its message is the mesh one: noise takes a number.
+defshader bad-on-mesh(uv color):
+  =>: vec4(noise(world-pos.xz) 0 0 1)
+
 defshader bad-two-arg-if(uv color):
   =>: vec4(if((uv.x > 0.5) 1) 0 0 1)
 
