@@ -225,21 +225,81 @@ impl Game {
     /// when init changed, first add the keys a fresh init(env) has that the
     /// state lacks (driver.ys `engine-merge-init`), so a new field gets its
     /// first value without losing the rest of the state.
+    /// It does the same when the data files changed, as only init sees them.
     pub(super) fn redraw_after_reload(&mut self, merge_init: bool) {
-        let r = if merge_init {
+        let data = std::mem::take(&mut self.data_changed);
+        let r = if merge_init || data {
             self.run_call(&Call::Fn("engine-merge-init-env", vec![self.env()]), "init")
         } else {
             self.run_step("!ys-0\n=>: engine-redraw()\n", "view")
         };
         if let Err(e) = r {
+            // Once the code is fixed, init still has to see the new data.
+            self.data_changed = data;
             self.error = Some(e.0);
         }
     }
 
-    /// Hot reload: if main.ys, a `src/*.ys` or a plugin's file changed (or one was
-    /// added or removed), recompile and keep the current state. Returns true
-    /// when a reload happened.
+    /// The files `env.data` is read from, and when each last changed.
+    pub(super) fn stamp_data(&self) -> Vec<(PathBuf, Option<SystemTime>)> {
+        stamp(&*self.platform, &save::data_files(&*self.platform, &self.dir))
+    }
+
+    /// Hot reload: if main.ys, a `src/*.ys`, a plugin's file or a data file
+    /// changed (or one was added or removed), take it in and keep the current
+    /// state. Returns true when a reload happened.
     pub fn poll_reload(&mut self) -> bool {
+        let data = self.poll_data();
+        let code = self.poll_code();
+        if self.error.is_none() {
+            if let Some(e) = &self.data_error {
+                self.error = Some(e.clone());
+            } else if self.data_changed {
+                // Only init sees env.data, so it runs again.
+                self.redraw_after_reload(true);
+            }
+        }
+        data || code
+    }
+
+    /// Read the data files again when one changed: true when they did. A bad
+    /// one stops the game with an error until it is fixed.
+    fn poll_data(&mut self) -> bool {
+        let new = self.stamp_data();
+        if new == self.data_stamp {
+            return false;
+        }
+        self.data_stamp = new;
+        if !self.has_state || self.load_failed() {
+            // The game never got going: let poll_code load it all.
+            self.stamp.clear();
+            return false;
+        }
+        if !self.net.is_null() {
+            // An online game's players share their data; a local change
+            // waits for the next start.
+            return false;
+        }
+        match save::read_data(&*self.platform, &self.dir) {
+            Ok(d) => {
+                self.data = d;
+                self.data_error = None;
+                self.data_changed = true;
+                // A bad scene file still stops the game.
+                if !self.scene_error {
+                    self.error = None;
+                }
+            }
+            Err(e) => {
+                let e = format!("{e:#}");
+                self.data_error = Some(e.clone());
+                self.error = Some(e);
+            }
+        }
+        true
+    }
+
+    fn poll_code(&mut self) -> bool {
         let new_files = watched(&*self.platform, &self.dir);
         let new_stamp = stamp(&*self.platform, &new_files);
         if new_stamp == self.stamp {

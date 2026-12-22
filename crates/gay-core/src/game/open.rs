@@ -94,6 +94,9 @@ impl Game {
             pack_overrides: Default::default(),
             stamp: Vec::new(),
             good_stamp: Vec::new(),
+            data_stamp: Vec::new(),
+            data_error: None,
+            data_changed: false,
             config: Config::from_json(&Value::Null),
             raw_config: json!({}),
             first_config: None,
@@ -190,9 +193,15 @@ impl Game {
             return Ok(());
         }
         // Data files are read with the source, so editing one and then
-        // restarting (or hot reloading before init) picks up the change.
+        // restarting (or hot reloading before init) picks up the change; in a
+        // running game poll_data does.
+        self.data_stamp = self.stamp_data();
+        self.data_error = None;
         match save::read_data(&*self.platform, &self.dir) {
-            Ok(d) => self.data = d,
+            Ok(d) => {
+                self.data_changed |= self.has_state && d != self.data;
+                self.data = d;
+            }
             Err(e) => {
                 self.error = Some(format!("{e:#}"));
                 return Ok(());
