@@ -54,7 +54,7 @@ pub fn http_servers(config: &str, overrides: &str) -> Result<String, JsError> {
 pub(crate) fn request_json(r: &http::Request) -> Value {
     json!({
         "id": r.id,
-        "post": r.method == http::Method::Post,
+        "method": r.method.name(),
         "url": r.url,
         "body": r.body,
         "form": r.form,
@@ -68,7 +68,7 @@ pub(crate) fn request_json(r: &http::Request) -> Value {
 }
 
 /// Check an http effect (JSON text) against the allow-list (JSON text of a
-/// list of hosts, from [`http_hosts`]): `{"request" {id post url body
+/// list of hosts, from [`http_hosts`]): `{"request" {id method url body
 /// headers timeout}}` to send, with `headers` as `[name value]` pairs and
 /// `timeout` in seconds, or `{"id" .. "answer" {..}}`, the answer it gets
 /// at once. With `public_only` (a sandboxed game, web/sandbox.js), a
@@ -98,7 +98,7 @@ pub fn http_fill(request: &str, secrets: &str) -> Result<String, JsError> {
     let pairs = |k: &str| -> Vec<(String, String)> { serde_json::from_value(r[k].clone()).unwrap_or_default() };
     let mut req = http::Request {
         id: r["id"].as_str().unwrap_or("http").to_string(),
-        method: if r["post"] == true { http::Method::Post } else { http::Method::Get },
+        method: http::Method::Get, // not read: `out` below keeps the request's own
         url: String::new(),
         body: None,
         form: r["form"].as_bool().unwrap_or(false),
@@ -133,6 +133,13 @@ pub fn secret_set(effect: &str) -> Result<String, JsError> {
         Err(err) => json!({"error": err}),
     }
     .to_string())
+}
+
+/// The content type of a file called `name`, for the File of an fs `handle`
+/// (web/fs.js), as a desktop upload gives it.
+#[wasm_bindgen(js_name = httpFileType)]
+pub fn http_file_type(name: &str) -> String {
+    http::guess_type(name).to_string()
 }
 
 /// The answer (JSON text) for a response's status and text.

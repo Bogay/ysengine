@@ -96,6 +96,8 @@ fn uploads_are_checked() {
     let raw = ok(json!({"http": "post", "url": url, "file": "file-1-ab12cd34", "type": "image/png"}), at);
     assert_eq!((raw.body.clone(), raw.upload.clone()), (None, Some(Upload::File { file: "file-1-ab12cd34".into(), kind: Some("image/png".into()) })));
     assert_eq!(upload_json(raw.upload.as_ref().unwrap()), json!({"file": "file-1-ab12cd34", "type": "image/png"}));
+    let put = ok(json!({"http": "put", "url": url, "file": "file-1-ab12cd34"}), at);
+    assert_eq!((put.method, put.upload.is_some()), (Method::Put, true));
     // Keys written sorted: fields go in map order, sorted or (workspace builds, #714) as written.
     let m = ok(json!({"http": "post", "url": url, "multipart": {"n": 2, "photo": {"file": "file-2-00ff00ff", "name": "c.png"}, "skip": null, "tag": ["a", "b"], "title": "cat"}}), at);
     let Some(Upload::Multipart(parts)) = &m.upload else { panic!("{m:?}") };
@@ -105,6 +107,7 @@ fn uploads_are_checked() {
     assert_eq!(upload_json(m.upload.as_ref().unwrap())["multipart"][0], json!(["n", {"text": "2"}]));
     for (e, why) in [
         (json!({"http": "get", "url": url, "file": "file-1-a"}), "a get sends no file"),
+        (json!({"http": "put", "url": url, "file": "file-1-a", "body": 1}), "a put sends one of"),
         (json!({"http": "post", "url": url, "file": "file-1-a", "body": 1}), "one of body, form, file or multipart"),
         (json!({"http": "post", "url": url, "file": "file-1-a", "multipart": {}}), "one of body, form, file or multipart"),
         (json!({"http": "post", "url": url, "file": "../etc/passwd"}), "wants the handle"),
@@ -242,8 +245,8 @@ fn requests_are_checked() {
     assert_eq!(r.headers, vec![("Authorization".into(), "Bearer x".into())]);
     assert_eq!(r.timeout, Duration::from_secs(2));
     assert_eq!(ok(json!({"http": "get", "url": "https://h.dev/"}), a).id, "http");
-    assert!(err(json!({"http": "put", "url": "https://h.dev/"}), a).contains("unknown method"));
-    assert!(err(json!({"http": "delete", "url": "https://h.dev/"}), a).contains("(use get or post)"));
+    assert!(err(json!({"http": "patch", "url": "https://h.dev/"}), a).contains("unknown method"));
+    assert!(err(json!({"http": "delete", "url": "https://h.dev/"}), a).contains("(use get, post or put)"));
     assert!(err(json!({"http": "get"}), a).contains("needs a \"url\""));
     assert!(err(json!({"http": "get", "url": "file:///etc/passwd"}), a).contains("only http and https"));
     assert!(err(json!({"http": "get", "url": "https://u:p@h.dev/"}), a).contains("no user"));

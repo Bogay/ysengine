@@ -9,7 +9,7 @@ import { GameAudio } from './audio.js';
 import * as net from './net.js';
 import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
-import { DIALOG_OPS, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog, opfsFolder } from './fs.js';
+import { DIALOG_OPS, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog, opfsFolder, pictures } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
 import { GamePacks } from './game-packs.js';
 import { Passkey, SecretVault } from './secrets.js';
@@ -1934,11 +1934,8 @@ export class Game {
     // with this page's prelude.
     this.folder.codeIntel ??= (r, files) =>
       codeRequest(r, files, this.prelude ?? '', this.ys?.wasmUrl);
-    // fs write and save-as of a canvas (#688): the renderer reads it back as a PNG.
-    this.folder.canvasPng ??= (name) => {
-      if (!this.renderer?.canvasPng) throw new Error(`canvas ${JSON.stringify(name)}: no renderer here, so no canvas is drawn`);
-      return this.renderer.canvasPng(name);
-    };
+    // fs write and save-as of a canvas (#688), and of the screen: read back from the renderer.
+    if (!this.folder.canvasPng) Object.assign(this.folder, pictures(this));
     if (this.folder.user === undefined) this.folder.user = await this.userFolder(this.folder);
     return this.folder;
   }

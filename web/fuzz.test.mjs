@@ -227,7 +227,7 @@ async function httpRound(round) {
     const ok = allowed.some((a) => typeof a === 'string' && (a.trim().replace(/^https?:\/\//, '').replace(/\/$/, '').toLowerCase() === host));
     if (!ok) fail(round, `fetched ${u}, whose host ${host} config() doesn't list`, `config ${JSON.stringify(config)}\n  input ${JSON.stringify(effects)}`);
     if (init.credentials !== 'omit' || init.redirect !== 'error') fail(round, 'fetch allowed cookies or redirects', JSON.stringify(init));
-    if (!['GET', 'POST'].includes(init.method)) fail(round, `fetch method ${init.method}`, JSON.stringify(effects));
+    if (!['GET', 'POST', 'PUT'].includes(init.method)) fail(round, `fetch method ${init.method}`, JSON.stringify(effects));
     for (const [k, v] of Object.entries(init.headers ?? {})) {
       if (/[\r\n]/.test(k) || /[\r\n]/.test(String(v))) fail(round, `a header with a line break: ${JSON.stringify([k, v])}`, JSON.stringify(effects));
     }

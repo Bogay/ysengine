@@ -14,6 +14,8 @@
 //!   resolved, unless `--allow http-local`;
 //! - `open`, `notify`, the OS keychain (`secret`) and online play (a
 //!   config `relay`) only with `--allow open`, `notify`, `secrets`, `net`;
+//! - pictures of its screen (`fs` `write` with `"screen"`) and handles to its
+//!   files (`fs` `handle`) only with `--allow capture`;
 //! - its config is read once, at the start;
 //! - files the player picks in a save or open dialog are still the game's
 //!   to read and write (the dialog is the player's say, as a Flatpak portal).
@@ -31,6 +33,8 @@ use serde_json::Value;
 /// What a sandboxed game is given (`--allow`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Allow {
+    /// `capture`: `fs` pictures of its screen and handles to its files.
+    pub capture: bool,
     /// `all`: no limits (the storage stays the sandbox's).
     pub all: bool,
     /// `http=HOST` (repeatable): hosts it may reach, as config `http`
@@ -45,7 +49,7 @@ pub struct Allow {
 }
 
 /// The words `--allow` takes, besides `http=HOST`.
-pub const WORDS: &[&str] = &["all", "http-local", "net", "notify", "open", "secrets"];
+pub const WORDS: &[&str] = &["all", "capture", "http-local", "net", "notify", "open", "secrets"];
 
 impl Allow {
     /// Add `--allow` items: comma-separated words and `http=HOST`s.
@@ -53,6 +57,7 @@ impl Allow {
         for item in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             match item {
                 "all" => self.all = true,
+                "capture" => self.capture = true,
                 "http-local" => self.http_local = true,
                 "net" => self.net = true,
                 "notify" => self.notify = true,
@@ -91,7 +96,7 @@ impl Allow {
     /// The `--allow` list for these (a launch passes it to the child).
     pub fn to_arg(&self) -> String {
         let mut out: Vec<String> = Vec::new();
-        for (on, w) in [(self.all, "all"), (self.http_local, "http-local"), (self.net, "net"), (self.notify, "notify"), (self.open, "open"), (self.secrets, "secrets")] {
+        for (on, w) in [(self.all, "all"), (self.capture, "capture"), (self.http_local, "http-local"), (self.net, "net"), (self.notify, "notify"), (self.open, "open"), (self.secrets, "secrets")] {
             if on {
                 out.push(w.into());
             }
@@ -128,11 +133,12 @@ pub fn current() -> Option<&'static Allow> {
     CURRENT.get()
 }
 
-/// Is `what` (`open`, `notify`, `secrets`, `net`) kept from the game?
+/// Is `what` (`capture`, `open`, `notify`, `secrets`, `net`) kept from the game?
 pub fn denies(what: &str) -> bool {
     current().is_some_and(|a| {
         !a.all
             && !match what {
+                "capture" => a.capture,
                 "open" => a.open,
                 "notify" => a.notify,
                 "secrets" => a.secrets,
@@ -150,8 +156,8 @@ mod tests {
     #[test]
     fn allow_lists_parse_and_cut_the_hosts() {
         let mut a = Allow::default();
-        a.add("net, notify,http=API.example.com,http=*.cdn.example.com").unwrap();
-        assert!(a.net && a.notify && !a.open && !a.all);
+        a.add("net, notify,capture,http=API.example.com,http=*.cdn.example.com").unwrap();
+        assert!(a.net && a.notify && a.capture && !a.open && !a.all);
         assert_eq!(a.http, vec!["api.example.com", "*.cdn.example.com"]);
         assert!(a.add("http=").is_err() && a.add("files").is_err());
         let config = vec!["api.example.com".to_string(), "evil.example.com".to_string(), "*.cdn.example.com".into()];

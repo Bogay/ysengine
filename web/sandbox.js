@@ -89,7 +89,7 @@ export class Box {
   }
 
   /** The allow list read against the game's hosts (the engine's
-   *  sandboxAllow): {all, hosts, "public-only", open, notify, secrets, net}.
+   *  sandboxAllow): {all, hosts, "public-only", capture, open, notify, secrets, net}.
    *  A list the engine can't read allows nothing. */
   rules(hosts = []) {
     const key = JSON.stringify(hosts);
@@ -137,6 +137,13 @@ export class SandboxedGame extends Game {
 
   /** user:// is the launcher's to keep. */
   async userFolder() { return this.box.user; }
+
+  /** Pictures of the screen and handles to its files only with "capture". */
+  async getFolder() {
+    const folder = await super.getFolder();
+    folder.noCapture = !this.allowed().capture;
+    return folder;
+  }
 
   httpEffect(fx) {
     if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }

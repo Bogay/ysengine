@@ -1,6 +1,7 @@
 //! Effects a tick returns that the desktop app carries out (images, fs answers, picks, hosted games, fullscreen).
 
 use super::*;
+use gay_core::files::Picture;
 use gay_core::sandbox;
 
 /// The logical size an input was made for: its `screen`, when it has one.
@@ -191,12 +192,28 @@ pub(crate) fn apply_effects(
 }
 
 /// Answer the game's fs requests as input.fs, reading canvases back from
-/// the renderer for a `write` or `save-as` of one (#688).
-pub(crate) fn answer_fs(game: &mut Game, gpu: Option<&mut gay_render::gpu::Gpu>, input: &mut Value) {
-    match gpu {
-        Some(g) => game.answer_fs_with(input, &mut |name| g.canvas_png(name)),
-        None => game.answer_fs(input),
-    }
+/// the renderer for a `write` or `save-as` of one (#688), and drawing the
+/// view at `logical` size for a `write` of the screen.
+pub(crate) fn answer_fs(game: &mut Game, gpu: Option<&mut gay_render::gpu::Gpu>, logical: (u32, u32), input: &mut Value) {
+    let Some(g) = gpu else { return game.answer_fs(input) };
+    // Drawn before the requests run, which borrow the game.
+    let screen = if game.saves_screen(input) { screen_png(game, g, logical) } else { Err("not asked for".into()) };
+    game.answer_fs_with(input, &mut |p| match p {
+        Picture::Canvas(name) => g.canvas_png(name),
+        Picture::Screen => screen.clone(),
+    });
+}
+
+/// The game's picture now, as a PNG of its own size: what `shot` saves,
+/// without the F1 overlay.
+fn screen_png(game: &Game, gpu: &mut gay_render::gpu::Gpu, logical: (u32, u32)) -> Result<Vec<u8>, String> {
+    (gpu.tick, gpu.time) = (game.tick, game.time());
+    let hud = std::mem::take(&mut gpu.hud);
+    let made = gpu.render_to_image(logical, game.config.background, game.view.nodes(), None);
+    gpu.hud = hud;
+    let mut png = std::io::Cursor::new(Vec::new());
+    made.and_then(|img| Ok(img.write_to(&mut png, image::ImageFormat::Png)?)).map_err(|e| format!("the screen: {e:#}"))?;
+    Ok(png.into_inner())
 }
 
 /// Answer the last update's `pick` effects (see draw::pick_view) as

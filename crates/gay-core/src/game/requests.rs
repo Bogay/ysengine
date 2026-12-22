@@ -260,12 +260,18 @@ impl Game {
     /// has fs (a replay) keeps its recorded answers: replays never touch
     /// the files again.
     pub fn answer_fs(&mut self, input: &mut Value) {
-        self.answer_fs_with(input, &mut crate::files::no_canvases)
+        self.answer_fs_with(input, &mut crate::files::no_pictures)
     }
 
-    /// `answer_fs`, reading canvases back with `canvases` for a `write` or
-    /// `save-as` of a canvas (crates/gay-render/src/gpu/ `canvas_png`).
-    pub fn answer_fs_with(&mut self, input: &mut Value, canvases: &mut crate::files::CanvasPng<'_>) {
+    /// Does answering the waiting `fs` requests into `input` save the whole
+    /// picture (a `write` with `"screen" true`)?
+    pub fn saves_screen(&self, input: &Value) -> bool {
+        input.is_object() && input.get("fs").is_none() && self.fs_requests.iter().any(|r| self.files.writes_screen(r))
+    }
+
+    /// `answer_fs`, reading canvases and the screen back with `pictures` for
+    /// a `write` or `save-as` of one.
+    pub fn answer_fs_with(&mut self, input: &mut Value, pictures: &mut crate::files::Pictures<'_>) {
         if (self.fs_requests.is_empty() && self.fs_events.is_empty()) || !input.is_object() {
             return;
         }
@@ -285,14 +291,14 @@ impl Game {
                     }
                     continue;
                 }
-                match self.files.dialog_job(&r, canvases) {
+                match self.files.dialog_job(&r, pictures) {
                     Ok(job) => self.dialogs.start(id, job, &*self.platform),
                     Err(e) => {
                         failed.insert(id, json!({ "error": e }));
                     }
                 }
             }
-            let mut fs = match self.files.answer_with(&reqs, canvases) {
+            let mut fs = match self.files.answer_with(&reqs, pictures) {
                 Value::Object(m) => m,
                 _ => Map::new(),
             };

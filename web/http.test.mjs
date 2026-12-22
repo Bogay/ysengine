@@ -48,7 +48,7 @@ await m.default({ module_or_path: await readFile(new URL('gay_engine_web_bg.wasm
 // The module's side, as the page sees it.
 const checked = (e, hosts) => JSON.parse(m.httpCheck(JSON.stringify(e), JSON.stringify(hosts)));
 check('post request', checked({ http: 'POST', id: 'send', url: 'https://h.dev/s', body: { score: 3, name: 'ann' }, headers: { Authorization: 'Bearer x' }, timeout: 2 }, ['h.dev']),
-  { request: { body: '{"name":"ann","score":3}', form: false, headers: [['Authorization', 'Bearer x']], id: 'send', image: null, pack: null, post: true, secrets: [], timeout: 2, upload: null, url: 'https://h.dev/s' } });
+  { request: { body: '{"name":"ann","score":3}', form: false, headers: [['Authorization', 'Bearer x']], id: 'send', image: null, method: 'POST', pack: null, secrets: [], timeout: 2, upload: null, url: 'https://h.dev/s' } });
 // A "form" post (#682): urlencoded fields, sent with that content type.
 const form = checked({ http: 'post', id: 'f', url: 'https://h.dev/t', form: { code: 'a b&c', n: 2 } }, ['h.dev']).request;
 check('form request', [form.form, form.body], [true, 'code=a+b%26c&n=2']);
@@ -93,7 +93,11 @@ const fakeFetch = (reply) => async (url, init) => {
   if (reply instanceof Error) throw reply;
   return { status: reply.status, headers: new Map(), text: async () => reply.text };
 };
-const sent = await send(m, { id: 's', post: true, url: 'https://h.dev/s', body: '{"score":7}', headers: [['X-Key', 'k']], timeout: 1 },
+const put = checked({ http: 'put', id: 'p', url: 'https://h.dev/a', body: { a: 1 } }, ['h.dev']).request;
+await send(m, put, fakeFetch({ status: 200, text: '' }));
+const { method, body } = asked.pop();
+check('put request', [method, body], ['PUT', '{"a":1}']);
+const sent = await send(m, { id: 's', method: 'POST', url: 'https://h.dev/s', body: '{"score":7}', headers: [['X-Key', 'k']], timeout: 1 },
   fakeFetch({ status: 201, text: '{"rank":3}' }));
 check('send answer', sent, { body: { rank: 3 }, ok: true, status: 201 });
 check('send request', asked[0], { url: 'https://h.dev/s', method: 'POST',
@@ -101,7 +105,7 @@ check('send request', asked[0], { url: 'https://h.dev/s', method: 'POST',
   credentials: 'omit', redirect: 'error', cache: 'no-store' });
 await send(m, { ...form, timeout: 1 }, fakeFetch({ status: 200, text: '1' }));
 check('form content type', [asked.at(-1).headers['content-type'], asked.at(-1).body], ['application/x-www-form-urlencoded', 'code=a+b%26c&n=2']);
-has('send refused', (await send(m, { id: 'x', post: false, url: 'https://h.dev/', headers: [], timeout: 1 }, fakeFetch(new TypeError('Failed to fetch')))).error, 'CORS');
+has('send refused', (await send(m, { id: 'x', method: 'GET', url: 'https://h.dev/', headers: [], timeout: 1 }, fakeFetch(new TypeError('Failed to fetch')))).error, 'CORS');
 
 // "as" "image": the bytes go to the renderer's addImage, which answers.
 check('image request', checked({ http: 'get', id: 't', url: 'https://h.dev/t.png', as: 'image', name: 'tile' }, ['h.dev']).request.image, 'tile');
@@ -112,12 +116,12 @@ const imageFetch = async (url, init) => {
   asked.push({ url, ...init, signal: undefined });
   return { status: 200, headers: new Map(), arrayBuffer: async () => png.buffer };
 };
-const pic = await send(m, { id: 't', post: false, url: 'https://h.dev/t.png', headers: [], timeout: 1, image: 'tile' }, imageFetch,
+const pic = await send(m, { id: 't', method: 'GET', url: 'https://h.dev/t.png', headers: [], timeout: 1, image: 'tile' }, imageFetch,
   (status, name, bytes) => { pics.push([status, name, Array.from(bytes)]); return JSON.stringify({ ok: true, status, image: name, size: [1, 1] }); });
 check('image answer', pic, { ok: true, status: 200, image: 'tile', size: [1, 1] });
 check('image bytes to the renderer', pics, [[200, 'tile', [137, 80, 78, 71]]]);
 check('image accept header', asked.at(-1).headers.accept, 'image/png,image/jpeg');
-has('no renderer, no image', (await send(m, { id: 't', post: false, url: 'https://h.dev/t.png', headers: [], timeout: 1, image: 'tile' }, imageFetch)).error, 'no renderer');
+has('no renderer, no image', (await send(m, { id: 't', method: 'GET', url: 'https://h.dev/t.png', headers: [], timeout: 1, image: 'tile' }, imageFetch)).error, 'no renderer');
 
 // "as" "pack": the bytes go to the page's pack handler; the engine checks
 // them (httpPack, crates/gay-core/src/pack_check.rs) and hands back the files to serve.
@@ -132,7 +136,7 @@ const packFetch = async (url, init) => {
   asked.push({ url, ...init, signal: undefined });
   return { status: 200, headers: new Map(), arrayBuffer: async () => gay.buffer.slice(gay.byteOffset, gay.byteOffset + gay.length) };
 };
-const cart = await send(m, { id: 'c', post: false, url: 'https://h.dev/c.gay', headers: [], timeout: 1, pack: { name: 'note', hash: null } }, packFetch, null,
+const cart = await send(m, { id: 'c', method: 'GET', url: 'https://h.dev/c.gay', headers: [], timeout: 1, pack: { name: 'note', hash: null } }, packFetch, null,
   async (status, name, hash, bytes) => {
     const out = m.httpPack(status, name, hash, bytes);
     packs.push(out.files.map(([p]) => p));
@@ -147,7 +151,7 @@ const junk = m.httpPack(200, 'note', undefined, new Uint8Array([1, 2, 3]));
 has('not a .gay', JSON.parse(junk.answer).error, 'not a .gay');
 check('no files when it fails', junk.files.length, 0);
 check('an error status', JSON.parse(m.httpPack(404, 'note', undefined, new TextEncoder().encode('gone')).answer).ok, false);
-has('no pack handler', (await send(m, { id: 'c', post: false, url: 'https://h.dev/c.gay', headers: [], timeout: 1, pack: { name: 'note', hash: null } }, packFetch)).error, 'no packs');
+has('no pack handler', (await send(m, { id: 'c', method: 'GET', url: 'https://h.dev/c.gay', headers: [], timeout: 1, pack: { name: 'note', hash: null } }, packFetch)).error, 'no packs');
 
 // The game's requests: a refused one answers in the next input, a sent one
 // in the first input after its response, and a restart forgets them.

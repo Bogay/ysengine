@@ -2,11 +2,11 @@
 
 use super::*;
 
-/// A picked file's handle, as `open-file` `"as" "file"` answered it.
+/// A file's handle, as `open-file` `"as" "file"` or `fs` `handle` answered it.
 pub(crate) fn handle_of(v: &Value, what: &str) -> Result<String, Value> {
     match v.as_str() {
         Some(h) if !h.is_empty() && h.len() <= 64 && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') => Ok(h.to_string()),
-        _ => Err(failed(format!("{what} wants the handle an open-file \"as\" \"file\" answered (\"file\" in its answer), not {v}"))),
+        _ => Err(failed(format!("{what} wants the handle an open-file \"as\" \"file\" or an fs handle answered (\"file\" in its answer), not {v}"))),
     }
 }
 

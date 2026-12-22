@@ -32,6 +32,8 @@ fs-test-in =:: {"fs": {"lvl": {"data": {"id": "x"}}, "txt": {"text": "hi"}, "ls"
   expect("unbase64 spaces" fs-base64-bytes("R0 FZ\n") [71 65 89])
   expect("unbase64 empty" fs-base64-bytes("") [])
   expect("round trip" fs-base64-bytes(fs-bytes-base64(range(256))) vec(range(256)))
+  expect("fs-write-screen" fs-write-screen("s" "user://a.png") {"fs" "write" "id" "s" "path" "user://a.png" "screen" true})
+  expect("fs-handle" fs-handle("h" "user://a.mp4") {"fs" "handle" "id" "h" "path" "user://a.mp4"})
   expect("fs-rename" fs-rename("r" "a" "b") {"fs" "rename" "id" "r" "path" "a" "to" "b"})
   expect("fs-save-as" fs-save-as("s" "t.yaml" {"a" 1}) {"fs" "save-as" "id" "s" "name" "t.yaml" "yaml" {"a" 1}})
   expect("fs-save-as json" get(fs-save-as("s" "t.json" [1]) "json") [1])

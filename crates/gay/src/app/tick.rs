@@ -79,7 +79,7 @@ impl App {
         let logical = self.logical();
         let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
-        answer_fs(&mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
+        answer_fs(&mut self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input);
         self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
         answer_images(&mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &input);

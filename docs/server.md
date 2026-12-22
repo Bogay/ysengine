@@ -220,7 +220,7 @@ defn weather(req):
   sends GET and DELETE without a body, and POST, PUT and PATCH with a JSON body or, with
   `"form" {name value}` in place of `"body"`, form fields (`application/x-www-form-urlencoded`,
   which OAuth token endpoints want). It is the engine's `http` effect client, so games can send
-  forms too; a game's effect sends only GET and POST.
+  forms too; a game's effect sends only GET, POST and PUT.
 - `sleep(ms)`: answers nil after a while.
 - `ask-all([a b] k)`: does them all at once; `k` gets a list of answers (Promise.all; in an
   `asks:` block, `xs =: ask-all([a b])`).

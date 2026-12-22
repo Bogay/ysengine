@@ -1,4 +1,4 @@
-// `http` effects in the browser: GET and POST with JSON to the hosts a
+// `http` effects in the browser: GET, POST and PUT to the hosts a
 // game's config() lists, through fetch. An input after the response came
 // back answers each request in input.http, keyed by its id.
 //
@@ -61,7 +61,7 @@ export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack 
   if (r.image && !image) return failed('this page draws no images (no renderer)');
   if (r.pack && !pack) return failed('this page loads no packs');
   const clock = new NetClock(r.timeout * 1000);
-  if (r.pack?.game && r.pack.from && r.pack.hash && !r.post && delta) {
+  if (r.pack?.game && r.pack.from && r.pack.hash && r.method === 'GET' && delta) {
     const a = await delta(r, fetchFn, progress, clock);
     if (a) return a;
     if (!current()) return failed('dropped by a restart');
@@ -77,22 +77,23 @@ export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack 
   try {
     const accept = r.image ? 'image/png,image/jpeg' : r.pack ? 'application/zip,application/octet-stream' : 'application/json';
     const headers = { accept, ...Object.fromEntries(r.headers) };
-    let body = r.post ? r.body : undefined;
+    const sends = r.method !== 'GET';
+    let body = sends ? r.body : undefined;
     if (r.upload) {
-      // Files the player picked, by handle: a Blob body or FormData.
+      // Files by handle (the player's, or the game's own): a Blob body or FormData.
       const made = uploadBody(r.upload, limits['max-upload']);
       if (made.error) return failed(made.error);
       body = made.body;
       // FormData sets its own multipart type, with the boundary.
       if (made.type) headers['content-type'] = made.type;
-    } else if (r.post) {
+    } else if (sends) {
       headers['content-type'] = r.form ? 'application/x-www-form-urlencoded' : 'application/json';
     }
     let resp;
     try {
       // No cookies, and no redirects: a request never leaves the allowed hosts.
       resp = await fetchFn(r.url, {
-        method: r.post ? 'POST' : 'GET', headers, body,
+        method: r.method, headers, body,
         credentials: 'omit', redirect: 'error', signal: ctl.signal, cache: 'no-store',
       });
     } catch (err) {

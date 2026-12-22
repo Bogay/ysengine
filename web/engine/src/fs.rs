@@ -16,17 +16,18 @@ fn target(t: &Target) -> Value {
     json!({ "user": t.user, "parts": t.parts })
 }
 
-/// Check one request (`has_user`: the page has a user:// folder) before any
-/// IO. Answers `{"id", "error"}`, or what to do:
+/// Check one request (`has_user`: the page has a user:// folder;
+/// `no_capture`: a sandboxed game without `capture` allowed) before any IO.
+/// Answers `{"id", "error"}`, or what to do:
 /// `{"id", "op", "user", "parts", "shown"}` plus `as` (read), `text`
-/// (write), `bytes` (write-bytes, base64), `canvas` (write-canvas, and save-as of a canvas), `to` {user parts} and `clash` (rename), `paths` (watch),
+/// (write), nothing more (write-screen, handle), `bytes` (write-bytes, base64), `canvas` (write-canvas, and save-as of a canvas), `to` {user parts} and `clash` (rename), `paths` (watch),
 /// `emptyIfMissing` (list), `name` and `text` (save-as), `name` (offer) and
 /// `accept` and `as` (open-file).
 #[wasm_bindgen(js_name = fsCheck)]
-pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
+pub fn fs_check(request: &str, has_user: bool, no_capture: Option<bool>) -> Result<String, JsError> {
     let r = parse(request)?;
     let id = fs_check::request_id(&r);
-    let rules = Rules { user: has_user, ..Rules::default() };
+    let rules = Rules { user: has_user, no_capture: no_capture.unwrap_or(false), ..Rules::default() };
     let req = match fs_check::check(&r, &rules) {
         Ok(req) => req,
         Err(e) => return Ok(json!({ "id": id, "error": e }).to_string()),
@@ -39,6 +40,8 @@ pub fn fs_check(request: &str, has_user: bool) -> Result<String, JsError> {
         Op::Write { text } => ("write", json!({ "text": text })),
         Op::WriteBytes { bytes } => ("write-bytes", json!({ "bytes": fs_check::base64(bytes) })),
         Op::WriteCanvas { canvas } => ("write-canvas", json!({ "canvas": canvas })),
+        Op::WriteScreen => ("write-screen", json!({})),
+        Op::Handle => ("handle", json!({})),
         Op::Rename { to, clash } => ("rename", json!({ "to": target(to), "clash": clash })),
         Op::Copy { to, clash } => ("copy", json!({ "to": target(to), "clash": clash })),
         Op::Import { file, clash } => ("import", json!({ "file": file, "clash": clash })),

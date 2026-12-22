@@ -1,4 +1,4 @@
-//! `http` effects: plain GET and POST requests with JSON, from game code.
+//! `http` effects: plain GET, POST and PUT requests with JSON, from game code.
 //!
 //! A game lists the hosts it may talk to in `config()`, `http: ["api.example.com"
 //! "localhost:8787"]`; without that list every request fails. It returns
@@ -221,7 +221,7 @@ pub enum Method {
 
 impl Method {
     /// What a game's `http` effect sends.
-    const GAME: &[Method] = &[Method::Get, Method::Post];
+    const GAME: &[Method] = &[Method::Get, Method::Post, Method::Put];
     /// What a server app's or a script's `fetch` sends.
     const SERVER: &[Method] = &[Method::Get, Method::Post, Method::Put, Method::Patch, Method::Delete];
 
@@ -278,13 +278,14 @@ pub struct Request {
     /// Only to public addresses, as resolved too (a sandboxed game:
     /// [`Http::public_only`]).
     pub public_only: bool,
-    /// A POST body made of files the player picked (`"file"` or
-    /// `"multipart"`), read only as the request goes out.
+    /// A POST or PUT body made of files (`"file"` or `"multipart"`), read
+    /// only as the request goes out.
     pub upload: Option<Upload>,
 }
 
-/// A POST body from files the player picked with `fs` `open-file` `"as"
-/// "file"`, named by the handle its answer gave (`"file-1-…"`). The bytes
+/// A POST or PUT body from files the player picked with `fs` `open-file`
+/// `"as" "file"`, or the game wrote (`fs` `handle`), named by the handle the
+/// answer gave (`"file-1-…"`). The bytes
 /// never pass through the game: the platform reads them as the request
 /// leaves (natively crates/gay-desktop/src/file_dialogs.rs `picked`, in the browser web/picked.js).
 #[derive(Debug, Clone, PartialEq)]
@@ -418,6 +419,9 @@ impl NetBudget {
 /// [`HttpHooks::game_delta`].
 pub type GameDelta = fn(&mut dyn RangeRead, &PackAsk) -> Option<Value>;
 
+/// Keeps a file for an upload: the handle that names it. See [`HttpHooks::pick`].
+pub type Pick = fn(&std::path::Path) -> String;
+
 /// Where a picked file is, by its handle (crates/gay-desktop/src/file_dialogs.rs
 /// `picked`). See [`HttpHooks::picked`].
 pub type Picked = fn(&str) -> Option<std::path::PathBuf>;
@@ -442,6 +446,9 @@ pub struct HttpHooks {
     pub game_delta: Option<GameDelta>,
     /// Finds the files the player picked, for uploads and `fs` `copy`.
     pub picked: Option<Picked>,
+    /// Gives a file the game wrote under `user://` a handle, as if the player
+    /// had picked it (`fs` `handle`).
+    pub pick: Option<Pick>,
     /// Checks an `"as" "release"` answer (crates/gay-packages/src/release.rs):
     /// its signature, against the key kept for the game or its owner's DID
     /// document, and that it is not older than one seen before. Runs on the
@@ -663,8 +670,8 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
     check_methods(e, allow, Method::GAME)
 }
 
-/// [`check`] for a server app's or a script's `fetch`, which may also put,
-/// patch and delete.
+/// [`check`] for a server app's or a script's `fetch`, which may also patch
+/// and delete.
 pub fn check_server(e: &Value, allow: &[String]) -> Result<Request, Value> {
     check_methods(e, allow, Method::SERVER)
 }

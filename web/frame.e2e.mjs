@@ -12,6 +12,8 @@
 //     secret reach nobody;
 //   - a host the launcher allowed answers, one only the game's config names
 //     doesn't, and this machine is refused without "http-local";
+//   - an fs write of the screen, an fs handle and an http put of it work only
+//     with "capture";
 //   - with them allowed, open, notify and secret come out on the port and
 //     this machine answers;
 //   - pause, play, state and close work, and a runaway update is stopped.
@@ -31,12 +33,20 @@ const freePort = () => new Promise((ok) => {
   });
 });
 const api = `
-import http.server, sys
+import http.server, json, sys
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         body = b'{"from": "this machine"}'
         self.send_response(200); self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def do_OPTIONS(self):
+        self.send_response(204); self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "PUT"); self.send_header("Access-Control-Allow-Headers", "content-type, x-sig"); self.end_headers()
+    def do_PUT(self):
+        data = self.rfile.read(int(self.headers["Content-Length"]))
+        body = json.dumps({"got": len(data), "sig": self.headers["X-Sig"], "type": self.headers["Content-Type"]}).encode()
+        self.send_response(200); self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
@@ -210,6 +220,10 @@ try {
   // ---- hosts the launcher allowed, without this machine
   const b = await open('b', { allow: ['http=api.example.com', `http=${LOCAL}`] });
   check('a second game starts beside it', b.op === 'started', JSON.stringify(b));
+  const shot = { fs: 'write', id: 'shot', path: 'user://shot.png', screen: true };
+  await fx('b', shot, { fs: 'write', id: 'w', path: 'user://a.txt', text: 'a' }, { fs: 'handle', id: 'h', path: 'user://a.txt' });
+  s = await until(async () => { const v = await state('b'); return v?.fs?.h && v; });
+  check('no picture and no handle without "capture"', /--allow capture/.test(s?.fs?.shot?.error ?? '') && /--allow capture/.test(s?.fs?.h?.error ?? ''), JSON.stringify(s?.fs));
   await fx('b', get('api', 'https://api.example.com/top'), get('other', 'https://other.example.com/x'), get('lo', `http://${LOCAL}/x`));
   s = await until(async () => { const v = await state('b'); return v?.http?.api && v.http.other && v.http.lo && v; });
   check('an allowed host answers', s?.http?.api?.body?.from === 'api', JSON.stringify(s?.http?.api));
@@ -218,12 +232,23 @@ try {
   check('its saves are its own (none given)', Object.keys(s?.saves ?? {}).length === 0, JSON.stringify(s?.saves));
 
   // ---- open, notify, secrets and this machine allowed
-  const c = await open('c', { allow: ['open', 'notify', 'secrets', 'http-local', `http=${LOCAL}`], secrets: { old: 'x' } });
+  const c = await open('c', { allow: ['capture', 'open', 'notify', 'secrets', 'http-local', `http=${LOCAL}`], secrets: { old: 'x' } });
   check('a third game starts', c.op === 'started', JSON.stringify(c));
   await fx('c', get('lo', `http://${LOCAL}/x`), { open: 'https://example.com/' },
     { notify: 'show', id: 'n', title: 'T', body: 'B' }, { secret: 'set', name: 'k', value: 'v' });
   s = await until(async () => { const v = await state('c'); return v?.http?.lo && v; });
   check('with "http-local", this machine answers', s?.http?.lo?.body?.from === 'this machine', JSON.stringify(s?.http?.lo));
+  await fx('c', shot);
+  const png = await until(async () => (await page.evaluate(() => window.got_('c', 'user').filter((m) => m.path === 'shot.png').map((m) => [...m.data.slice(0, 24)])))[0]);
+  check('with "capture", the picture is a PNG of the game\'s own size',
+    png && String.fromCharCode(...png.slice(1, 4)) === 'PNG' && png[18] * 256 + png[19] === 320 && png[23] === 200, JSON.stringify(png));
+  await fx('c', { fs: 'handle', id: 'h', path: 'user://shot.png' });
+  s = await until(async () => { const v = await state('c'); return v?.fs?.h && v; });
+  check('and a handle to it', s?.fs?.h?.name === 'shot.png' && /^file-/.test(s.fs.h.file ?? '') && s.fs.h.size > 24, JSON.stringify(s?.fs));
+  await fx('c', { http: 'put', id: 'put', url: `http://${LOCAL}/up`, file: s?.fs?.h?.file, headers: { 'X-Sig': 'k' } });
+  const sentSize = s?.fs?.h?.size;
+  s = await until(async () => { const v = await state('c'); return v?.http?.put && v; });
+  check('an http put sends that file', JSON.stringify(s?.http?.put?.body) === JSON.stringify({ got: sentSize, sig: 'k', type: 'image/png' }), JSON.stringify(s?.http?.put));
   check('open comes out on the port', (await until(async () => (await got('c', 'open'))[0]))?.url === 'https://example.com/');
   check('notify comes out on the port', (await until(async () => (await got('c', 'notify'))[0]))?.effect?.title === 'T');
   const sec = await until(async () => (await got('c', 'secret'))[0]);
