@@ -404,27 +404,37 @@ pub struct Rig {
 impl Rig {
     /// The vertices that stand at one position in every pose, by position
     /// (those alone left out): they share a position at rest and move alike,
-    /// with the same joints, weights and morph offsets. Worked out once, so a
+    /// with the same nodes, weights and morph offsets. Worked out once, so a
     /// pose's outline normals (`gpu_verts_welded`) needn't look for them.
     pub fn welds(&self) -> &[Vec<u32>] {
+        use crate::mesh::smooth::position_key;
         self.welds.get_or_init(|| {
-            let bits = |v: [f32; 3]| crate::mesh::smooth::position_key(v);
-            let mut morphed: Vec<Vec<[u32; 3]>> = vec![Vec::new(); self.verts.len()];
+            // The offsets of each vertex that move it: a part without
+            // targets still meets one whose targets leave their seam alone.
+            let mut morphed: Vec<Vec<(usize, usize, [u32; 3])>> = vec![Vec::new(); self.verts.len()];
             for (k, m) in self.morphs.iter().enumerate() {
                 let nt = m.names.len();
                 for (i, &v) in m.verts.iter().enumerate() {
-                    let to = &mut morphed[v as usize];
-                    to.push([k as u32; 3]);
-                    to.extend(m.pos[i * nt..(i + 1) * nt].iter().map(|&d| bits(d)));
+                    let ds = m.pos[i * nt..(i + 1) * nt].iter().map(|&d| position_key(d)).enumerate();
+                    morphed[v as usize].extend(ds.filter(|(_, d)| *d != [0; 3]).map(|(t, d)| (k, t, d)));
                 }
             }
+            // Each skin's joints by what they do (the node and its inverse
+            // bind), as an exporter may give the parts of one body a skin each.
+            let mut known = std::collections::HashMap::new();
+            let mut id = |j: usize, ib: &Mat4| {
+                let next = known.len() as u32;
+                *known.entry((j, ib.map(f32::to_bits))).or_insert(next)
+            };
+            let joints: Vec<Vec<u32>> = self.skins.iter().map(|s| s.joints.iter().zip(&s.inverse_bind).map(|(&j, ib)| id(j, ib)).collect()).collect();
             let mut at: std::collections::HashMap<_, Vec<u32>> = std::collections::HashMap::new();
             for (i, ((v, b), m)) in self.verts.iter().zip(&self.binds).zip(&morphed).enumerate() {
+                // The node, or the joints that pull it and how much.
                 let bind = match *b {
-                    Bind::Node(n) => (n, [0; 4], [u32::MAX; 4]),
-                    Bind::Skin { skin, joints, weights } => (skin, joints, weights.map(f32::to_bits)),
+                    Bind::Node(n) => (Some(n), [None; 4]),
+                    Bind::Skin { skin, joints: js, weights } => (None, [0, 1, 2, 3].map(|k| (weights[k] != 0.0).then(|| (joints[skin as usize][js[k] as usize], weights[k].to_bits())))),
                 };
-                at.entry((bits(v.pos), bind, m)).or_default().push(i as u32);
+                at.entry((position_key(v.pos), bind, m)).or_default().push(i as u32);
             }
             at.into_values().filter(|g| g.len() > 1).collect()
         })
@@ -1367,6 +1377,31 @@ mod tests {
         sizes.sort();
         assert_eq!(sizes, [2, 3, 3, 3, 3, 3, 3, 3]);
         let m = rig.pose_morphed(&[], &[vec![1.0]], &[]);
+        assert_eq!(crate::mesh::gpu_verts_welded(&m.verts, rig.welds()), crate::mesh::gpu_verts(&m.verts));
+    }
+
+    /// Two parts of a body, each with a skin of its own (the same joints in
+    /// another order) and only one with morph targets, still meet at a seam.
+    #[test]
+    fn welds_join_parts_with_their_own_skins() {
+        let vert = |x: f32, normal: [f32; 3]| Vertex3 { pos: [x, 1.0, 0.0], normal, color: [1.0; 4], uv: [0.0; 2] };
+        let skin = |joints: Vec<usize>| Skin { inverse_bind: vec![IDENTITY; joints.len()], joints };
+        let bind = |skin: u32, joints: [u32; 4], w: f32| Bind::Skin { skin, joints, weights: [w, 1.0 - w, 0.0, 0.0] };
+        let (x, z) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        let rig = Rig {
+            names: vec!["a".into(), "b".into()], parents: vec![None; 2], rest: vec![Rest::Matrix(IDENTITY); 2], order: vec![0, 1],
+            skins: vec![skin(vec![0, 1]), skin(vec![1, 0])], clips: Vec::new(),
+            // The target moves vertex 3 only; vertex 2 is on the seam.
+            morphs: vec![Morph { node: 0, names: vec!["smile".into()], defaults: vec![0.0], verts: vec![2, 3], pos: vec![[0.0; 3], [0.1, 0.0, 0.0]], normal: None }],
+            verts: vec![vert(2.0, x), vert(1.0, x), vert(2.0, z), vert(1.0, z), vert(2.0, z)],
+            // Vertices 0 and 2 are pulled alike (an unused slot's joint
+            // doesn't matter); 4 is pulled more by the other joint.
+            binds: vec![bind(0, [0, 1, 0, 0], 0.25), bind(0, [0, 1, 0, 0], 0.25), bind(1, [1, 0, 1, 0], 0.25), bind(1, [1, 0, 0, 0], 0.25), bind(1, [1, 0, 0, 0], 0.75)],
+            indices: vec![0, 1, 2, 2, 3, 4], parts: Vec::new(), welds: Default::default(),
+        };
+        assert_eq!(rig.welds(), [vec![0, 2]]);
+        let turned = NodePose { node: 1, rot: Some(crate::mesh::quat_matrix([0.0, 0.6, 0.0, 0.8])), turn: None, pos: None, scale: None };
+        let m = rig.pose_morphed(&[], &[vec![1.0]], &[turned]);
         assert_eq!(crate::mesh::gpu_verts_welded(&m.verts, rig.welds()), crate::mesh::gpu_verts(&m.verts));
     }
 }
