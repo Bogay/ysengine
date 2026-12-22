@@ -58,11 +58,12 @@ flate2 = "1"
 # The page's allocator: much faster than Rust's default wasm one (dlmalloc).
 talc = "5.2"
 
-# Built for size, but for the code that runs every tick (ysc and the
-# game's host, the core, physics, drawing, wasm plugins, the allocator),
-# which is built for speed. All at 3 the module was 26.4 MiB, over the
+# Built for size, but for the code that can run every tick (ysc and the
+# game's host, the core, physics and its maths, drawing, wasm plugins, path
+# finding, sound making, tables, lockstep and rollback's state hashes and
+# wire messages, JSON, libm, the allocator), which is built for speed. All at 3 the module was 26.4 MiB, over the
 # 25 MiB a file Cloudflare serves (docs/cloudflare.md); this way it is
-# 20.7 MiB (7.5 MB gzipped instead of 8.5) and the parity games
+# 21.0 MiB (7.5 MB gzipped instead of 8.5) and the parity games
 # (web/parity.test.mjs) update as fast. `cargo xtask wasm-sizes` checks both.
 [profile.release]
 opt-level = "s"
@@ -104,6 +105,28 @@ opt-level = 3
 [profile.release.package.wasmi_ir]
 opt-level = 3
 [profile.release.package.talc]
+opt-level = 3
+[profile.release.package.gay-nav]
+opt-level = 3
+[profile.release.package.gay-synth]
+opt-level = 3
+[profile.release.package.gay-dsp]
+opt-level = 3
+[profile.release.package.gay-formats]
+opt-level = 3
+[profile.release.package.gay-table]
+opt-level = 3
+[profile.release.package.libm]
+opt-level = 3
+[profile.release.package.wasmi_collections]
+opt-level = 3
+[profile.release.package.wide]
+opt-level = 3
+[profile.release.package.matrixmultiply]
+opt-level = 3
+[profile.release.package.serde_json]
+opt-level = 3
+[profile.release.package.hashbrown]
 opt-level = 3
 
 # rav1d from upstream main, not crates.io: 1.1.0 (the latest release) aborts
