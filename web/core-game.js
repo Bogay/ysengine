@@ -12,7 +12,11 @@
 // input answers it); the page only sends what the core hands it, with
 // http.js's `send`.
 //
-// Not on the core yet, so not in this mode: fs, picks, secrets kept past the
+// An `fs` request is carried out by the page, as before (fs.js: the folders
+// are the browser's storage): the core hands over what the game asked, and
+// the answers go in with a later input.
+//
+// Not on the core yet, so not in this mode: picks, secrets kept past the
 // page, packs over http, hosted games, online play, hot reload that keeps the
 // state, and the dev tools that ask the YS runtime (debugger, profiler).
 import { Game, fontList } from './engine.js';
@@ -117,6 +121,7 @@ export class CoreGame extends Game {
     this.viewBytes = this.core.viewPacked();
     this.keepSaved();
     this.sendHttp();
+    this.fsRequests = JSON.parse(this.core.takeFs());
     this.audio.stopVoices();
     for (const fx of JSON.parse(this.core.initWake())) this.schedule(fx);
   }
@@ -174,7 +179,12 @@ export class CoreGame extends Game {
     if (this.error || !this.hasState) return;
     const t0 = performance.now();
     const input = this.takeInput(dt);
-    this.core.setNow(t0);
+    // What the game asked of its files last time, answered by the page's
+    // folder (engine.js answerFs): the core passes input.fs on as it is.
+    const core = this.core;
+    await this.answerFs(input);
+    if (this.core !== core || this.error) return;
+    this.core.setNow(performance.now());
     let fx;
     try {
       fx = JSON.parse(this.core.update(JSON.stringify(input)));
@@ -189,6 +199,7 @@ export class CoreGame extends Game {
     this.tick = this.core.tick();
     this.keepSaved();
     this.sendHttp();
+    this.fsRequests.push(...JSON.parse(this.core.takeFs()));
     for (const f of fx) if (!NOT_THE_PAGES.some((k) => k in f)) this.effect(f);
     this.timedTick(t0);
   }

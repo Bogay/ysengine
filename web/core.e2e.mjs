@@ -11,7 +11,10 @@
 //   - a save slot the game writes on the core lands in the page's storage;
 //   - an http request gets the answer it gets on play.html: a GET of JSON, a
 //     missing page, and a host the game's config doesn't list.
+//   - fs requests get the answers they get on play.html: a write to user://,
+//     reading it back, a list, a missing file and a path that leaves the folder.
 import { spawn } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -62,7 +65,6 @@ async function play(p, { ticks, keys = [], clicks = [] }) {
       }
       await g.exclusive(() => g.update(1 / (g.config['tick-rate'] || 60)));
     }
-    g.renderer.capture();
     g.render();
     await new Promise((r) => setTimeout(r, 1000));   // assets the frame asked for arrive
     g.renderer.capture();
@@ -85,7 +87,13 @@ function differing(a, b) {
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object'
   ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
 
-const browser = await chromium.launch();
+// `node web/core.e2e.mjs webgpu` runs the same checks on WebGPU (plain
+// --enable-unsafe-webgpu, as web/render.e2e.mjs launches it); the default is WebGL2.
+// In the cloud container's Chromium (SwiftShader) a WebGPU run sometimes stops at
+// "takePixels: the GPU never finished the copy", on either page, so
+// `cargo xtask check --full` runs the WebGL2 one only.
+const RENDERER = process.argv[2] === 'webgpu' ? 'webgpu' : 'webgl';
+const browser = await chromium.launch(RENDERER === 'webgpu' ? { args: ['--enable-unsafe-webgpu'] } : {});
 try {
   for (let i = 0; i < 50; i++) {
     try { if ((await fetch(base)).ok) break; } catch { /* not yet */ }
@@ -102,8 +110,8 @@ try {
   };
   for (const game of GAMES) {
     const { name } = game;
-    const old = await open(`play.html?renderer=webgl&offscreen#${name}`);
-    const core = await open(`play.html?core=1&renderer=webgl&offscreen#${name}`);
+    const old = await open(`play.html?renderer=${RENDERER}&offscreen#${name}`);
+    const core = await open(`play.html?core=1&renderer=${RENDERER}&offscreen#${name}`);
     check(`${name}: the core page says it runs on the core`, core.said.some((t) => t.includes('running on the game core')), core.said.slice(0, 5).join(' | '));
     const a = await play(old.p, game);
     const b = await play(core.p, game);
@@ -121,7 +129,7 @@ try {
 
   // A save slot written on the core lands in the page's storage, and the next
   // load's init sees it.
-  const { p } = await open('play.html?core=1&renderer=webgl&offscreen#pong');
+  const { p } = await open(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`);
   const SAVER = `!ys-0
 defn config()::
   title: saver
@@ -164,9 +172,9 @@ defn update(state in):
 defn view(state):
   =>: vector()
 `;
-  const ask = async (page) => {
+  const ask = async (page, text = ASKER, want = 3) => {
     const { p } = await open(page);
-    const got = await p.evaluate(async (text) => {
+    const got = await p.evaluate(async ({ text, want }) => {
       const g = window.game;
       g.running = false;
       await new Promise((r) => setTimeout(r, 100));
@@ -174,16 +182,16 @@ defn view(state):
       for (let i = 0; i < 200 && !g.error; i++) {
         await g.exclusive(() => g.update(1 / 60));
         const s = await g.getState();
-        if (Object.keys(s?.got ?? {}).length === 3) return { got: s.got, waiting: g.http.waiting() };
+        if (Object.keys(s?.got ?? {}).length === want) return { got: s.got, waiting: g.http.waiting() };
         await new Promise((r) => setTimeout(r, 25));
       }
       return { error: g.error ?? 'no answers', got: (await g.getState())?.got };
-    }, ASKER);
+    }, { text, want });
     await p.close();
     return got;
   };
-  const onCore = await ask('play.html?core=1&renderer=webgl&offscreen#pong');
-  const onPage = await ask('play.html?renderer=webgl&offscreen#pong');
+  const onCore = await ask(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`);
+  const onPage = await ask(`play.html?renderer=${RENDERER}&offscreen#pong`);
   const g = onCore.got ?? {};
   check('http on the core: a GET brings the JSON body', !onCore.error && g.list?.ok === true && g.list.status === 200 && Array.isArray(g.list.body), JSON.stringify(onCore).slice(0, 300));
   check('http on the core: a missing page answers with its status', g.none?.ok === false && g.none.status === 404, JSON.stringify(g.none));
@@ -191,7 +199,30 @@ defn view(state):
   check('http on the core: nothing waits once the answers are in', onCore.waiting === false, JSON.stringify(onCore.waiting));
   const eq = JSON.stringify(sorted(onCore.got)) === JSON.stringify(sorted(onPage.got));
   check('http: the same answers as on play.html', eq, eq ? '' : `core ${JSON.stringify(sorted(onCore.got)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(onPage.got)).slice(0, 400)}`);
+
+  // fs on the core: the page's folder carries the requests out, as on
+  // play.html (here serve.py's, with user:// in examples/games/pong/user/).
+  const FILER = `!ys-0
+defn config():
+  =>: hash-map("title" "filer" "width" 64 "height" 64 "tick-rate" 60)
+defn init(env):
+  =>: fx(hash-map("got" hash-map()) fs-write-json("w" "user://core-e2e/n.json" hash-map("a" 1)) fs-read("r" "user://core-e2e/n.json") fs-list("l" "user://core-e2e") fs-read("none" "user://core-e2e/none.json") fs-read("out" "../x.json"))
+defn update(state in):
+  =>: assoc(state "got" merge(state.got get(in "fs" hash-map())))
+defn view(state):
+  =>: vector()
+`;
+  const fsCore = await ask(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`, FILER, 5);
+  const fsPage = await ask(`play.html?renderer=${RENDERER}&offscreen#pong`, FILER, 5);
+  const f = fsCore.got ?? {};
+  check('fs on the core: a write to user:// is answered ok', !fsCore.error && f.w && !f.w.error, JSON.stringify(fsCore).slice(0, 300));
+  check('fs on the core: the file reads back', f.r?.data?.a === 1, JSON.stringify(f.r));
+  check('fs on the core: the folder lists it', JSON.stringify(f.l ?? '').includes('n.json'), JSON.stringify(f.l));
+  check('fs on the core: a missing file and a path out of the folder are errors', !!f.none?.error && !!f.out?.error, JSON.stringify([f.none, f.out]));
+  const fsEq = JSON.stringify(sorted(fsCore.got)) === JSON.stringify(sorted(fsPage.got));
+  check('fs: the same answers as on play.html', fsEq, fsEq ? '' : `core ${JSON.stringify(sorted(fsCore.got)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(fsPage.got)).slice(0, 400)}`);
 } finally {
+  rmSync(`${root}examples/games/pong/user/core-e2e`, { recursive: true, force: true });
   await browser.close();
   server.kill();
 }

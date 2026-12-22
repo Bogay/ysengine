@@ -8,10 +8,17 @@
 //! the page does the IO, so the same code runs in Node and in a Rust test.
 //!
 //! An `http` request is the core's from the effect to the answer (its
-//! checks, its secrets, how many are out, which input answers it). Only the
+//! checks, how many are out, which input answers it). Only the
 //! sending is the page's: [`WebGame::take_http`] hands it the checked
 //! requests, it sends each with fetch (web/http.js `send`) and gives the
 //! answer back with [`WebGame::http_done`].
+//!
+//! A game's `fs` requests are the page's to carry out: its folders are the
+//! browser's storage, which answers later than a call returns. The core
+//! queues them as it does on the desktop, [`WebGame::take_fs`] hands them to
+//! the page, and the page puts the answers in a later input's `fs` (web/fs.js,
+//! whose checks are the core's own, web/engine/src/fs.rs). The core passes
+//! an input's `fs` on as it is, as it does a recording's.
 
 use gay_core::game::Game;
 use gay_core::platform::{Disk, Meta, Platform};
@@ -268,6 +275,13 @@ impl WebGame {
     pub fn take_saved(&mut self) -> String {
         let saved: Vec<Value> = self.saved.borrow_mut().drain(..).map(|(slot, data)| serde_json::json!([slot, data])).collect();
         Value::Array(saved).to_string()
+    }
+
+    /// The `fs` requests the last update (or init) made, as JSON text (a
+    /// list of the effects), for the page to answer in a later input's `fs`.
+    #[wasm_bindgen(js_name = takeFs)]
+    pub fn take_fs(&mut self) -> String {
+        Value::Array(std::mem::take(&mut self.game.fs_requests)).to_string()
     }
 
     /// Whether the game's `http` requests go out (a page someone plays). Off,
