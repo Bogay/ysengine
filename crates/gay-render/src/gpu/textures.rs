@@ -199,7 +199,10 @@ impl Textures for Gpu {
         let at = match reuse {
             Some(i) => {
                 let gm = &mut self.meshes[self.posed[i].id as usize];
-                self.queue.write_buffer(&gm.buffers.as_ref().unwrap().0, 0, bytes);
+                // None: a mesh file with no triangles.
+                if let Some(b) = &gm.buffers {
+                    self.queue.write_buffer(&b.0, 0, bytes);
+                }
                 gm.bounds = m.bounds();
                 i
             }

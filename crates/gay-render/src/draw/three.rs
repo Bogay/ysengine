@@ -234,8 +234,6 @@ impl<'a> Builder<'a> {
         shader_problem.and(parts_problem).and(t.problem.map_or(Ok(()), Err))
     }
 
-    /// A 3D draw's `shader:` with its `params:` (None: the built-in), and
-    /// what was wrong with them (drawn with the built-in shader then).
     /// Does the shader of a `mesh` command, or of one of its `parts`, read
     /// `smooth-normal`? A posed mesh needs its outline normals only then.
     fn reads_smooth<'v, N: Node<'v>>(&mut self, cmd: N) -> bool {
@@ -249,6 +247,8 @@ impl<'a> Builder<'a> {
         })
     }
 
+    /// A 3D draw's `shader:` with its `params:` (None: the built-in), and
+    /// what was wrong with them (drawn with the built-in shader then).
     pub(super) fn shader3<'v, N: Node<'v>>(&mut self, cmd: N) -> (Option<Box<Post>>, Result<(), String>) {
         let Some(name) = cmd.get("shader").filter(|v| !v.is_null()) else { return (None, Ok(())) };
         let Some(name) = name.as_str() else { return (None, Err(format!("shader needs a name, not {}", name.to_json()))) };
