@@ -256,6 +256,17 @@ async function blobs(base, where) {
   check(`${where}: blob-reply range`, [r.status, r.headers.get('content-range'), [...new Uint8Array(await r.arrayBuffer())]], [206, 'bytes 2-5/16', [...png.subarray(2, 6)]]);
   r = await fetch(base + '/files/pics/cat.png', { headers: { range: 'bytes=99-' } });
   check(`${where}: blob-reply 416`, [r.status, r.headers.get('content-range')], [416, 'bytes */16']);
+  // The app's own tag and type, and a file stored compressed: sent once, not compressed again.
+  const zlib = await import('node:zlib');
+  const js = Buffer.from('console.log(1);'.repeat(200));
+  for (const [enc, packed] of [['br', zlib.brotliCompressSync(js)], ['gzip', zlib.gzipSync(js)]]) {
+    await send('PUT', `/files/app.js.${enc}`, packed, 'application/octet-stream');
+    r = await fetch(`${base}/blob-own/app.js.${enc}?enc=${enc}`, { headers: { 'accept-encoding': enc } });
+    check(`${where}: a ${enc} file`, [r.status, r.headers.get('etag'), r.headers.get('content-type'), r.headers.get('content-encoding'), r.headers.get('x-br'), await r.text()],
+      [200, '"v1"', 'text/javascript', enc, String(enc === 'br'), js.toString()]);
+  }
+  r = await fetch(`${base}/blob-own/app.js.br`, { headers: { 'if-none-match': '"v1"' } });
+  check(`${where}: a 304 by the app's own tag`, r.status, 304);
   check(`${where}: blob-reply missing`, (await fetch(base + '/files/none')).status, 404);
   check(`${where}: blob head`, (await getJson(base, '/blob-head/pics/cat.png'))[1], { ok: true, size: 16, type: 'image/png', sha256: sha(png) });
   check(`${where}: blob head missing`, (await getJson(base, '/blob-head/none'))[1].missing, true);

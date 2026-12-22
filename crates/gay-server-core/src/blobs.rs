@@ -194,13 +194,29 @@ pub struct Head {
     pub range: Option<(u64, u64)>,
 }
 
+/// An app's own `etag` as a header value: as it is when it is a quoted tag
+/// (`"v1"`, `W/"v1"`), else in quotes. None for one that can't be a tag.
+fn own_etag(v: &str) -> Option<String> {
+    let v = v.trim();
+    let quoted = v.strip_prefix("W/").unwrap_or(v);
+    let (tag, inner) = match quoted.strip_prefix('"').and_then(|q| q.strip_suffix('"')) {
+        Some(inner) => (v.to_string(), inner),
+        None => (format!("\"{v}\""), v),
+    };
+    let fits = |c: char| c.is_ascii_graphic() && c != '"';
+    (!inner.is_empty() && inner.chars().all(fits)).then_some(tag)
+}
+
 /// The reply for a stored blob: the app's own status and headers (a
-/// `cache-control`, say), then `content-type`, `etag` (its sha256),
-/// `accept-ranges`, `x-content-type-options: nosniff` and
-/// `content-security-policy: sandbox` (unless the app sets them), and the request's `If-None-Match` (304) and `Range`
-/// (206, or 416 past the end) answered.
+/// `cache-control`, say), then, unless the app sets them, `content-type`,
+/// `etag` (its sha256; none for a file with no sha256 kept, such as one put
+/// in the bucket by something else), `x-content-type-options: nosniff` and
+/// `content-security-policy: sandbox`; then `accept-ranges`, and the
+/// request's `If-None-Match` (304) and `Range` (206, or 416 past the end)
+/// answered, both by the tag the reply has.
 pub fn reply_head(meta: &Meta, req_headers: &[(String, String)], status: u16, own: &[(String, String)]) -> Head {
-    let etag = format!("\"{}\"", meta.sha256);
+    let own_value = |name: &str| own.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
+    let etag = own_value("etag").and_then(own_etag).or_else(|| (!meta.sha256.is_empty()).then(|| format!("\"{}\"", meta.sha256)));
     let get = |name: &str| req_headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
     let mut headers: Vec<(String, String)> =
         own.iter().filter(|(k, _)| !matches!(k.as_str(), "content-type" | "etag" | "content-range" | "accept-ranges")).cloned().collect();
@@ -217,15 +233,23 @@ pub fn reply_head(meta: &Meta, req_headers: &[(String, String)], status: u16, ow
     if !headers.iter().any(|(k, _)| k == "content-security-policy") {
         headers.push(("content-security-policy".into(), "sandbox".into()));
     }
-    headers.push(("etag".into(), etag.clone()));
+    if let Some(etag) = &etag {
+        headers.push(("etag".into(), etag.clone()));
+    }
     headers.push(("accept-ranges".into(), "bytes".into()));
-    let matches = get("if-none-match").is_some_and(|v| v.split(',').map(str::trim).any(|t| t.strip_prefix("W/").unwrap_or(t) == etag || t == "*"));
+    // If-None-Match compares weakly: W/ on either side doesn't count.
+    let opaque = |t: &str| t.strip_prefix("W/").unwrap_or(t).to_string();
+    let tag = etag.as_deref().map(opaque);
+    let matches = get("if-none-match").is_some_and(|v| v.split(',').map(str::trim).any(|t| t == "*" || Some(opaque(t)) == tag));
+    // A reply with no body has no coding to undo.
+    let bodiless = |headers: &mut Vec<(String, String)>| headers.retain(|(k, _)| k != "content-encoding");
     if matches && status == 200 {
+        bodiless(&mut headers);
         return Head { status: 304, headers, range: None };
     }
-    headers.push(("content-type".into(), meta.content_type.clone()));
-    // If-Range: only a range of the same file.
-    let range_header = get("range").filter(|_| get("if-range").is_none_or(|v| v.trim() == etag));
+    headers.push(("content-type".into(), own_value("content-type").unwrap_or(&meta.content_type).to_string()));
+    // If-Range: only a range of the same file, which a weak tag can't promise.
+    let range_header = get("range").filter(|_| get("if-range").is_none_or(|v| !v.trim().starts_with("W/") && Some(v.trim()) == etag.as_deref()));
     let r = if status == 200 { load::<ServerRange>(RangeInput { header: range_header, size: meta.size }).unwrap_or(ServerRange::Whole) } else { ServerRange::Whole };
     match r {
         ServerRange::Whole => Head { status, headers, range: Some((0, meta.size)) },
@@ -235,6 +259,7 @@ pub fn reply_head(meta: &Meta, req_headers: &[(String, String)], status: u16, ow
         }
         ServerRange::Unsatisfiable => {
             headers.retain(|(k, _)| k != "content-type");
+            bodiless(&mut headers);
             headers.push(("content-range".into(), format!("bytes */{}", meta.size)));
             Head { status: 416, headers, range: None }
         }
