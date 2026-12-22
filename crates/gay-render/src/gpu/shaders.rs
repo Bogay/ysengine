@@ -339,18 +339,26 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
         };
         let three = validate_wgsl(&wgsl3d).map(|()| wgsl3d);
         match (two, three) {
-            // Broken for both: the 2D message, as before meshes took shaders.
-            (Err(e), Err(e3)) => problems.push(format!("shader {name}:\n{}", if vbody.is_some() { e3 } else { e })),
+            // Broken for both: the mesh message for a shader that reads what
+            // only a mesh has (its 2D message is about that), else the 2D one.
+            (Err(e), Err(e3)) => {
+                let for_meshes = vbody.is_some() || reads_sun(body) || ["in.world", "in.normal"].iter().any(|k| body.contains(k));
+                problems.push(format!("shader {name}:\n{}", if for_meshes { e3 } else { e }))
+            }
             (wgsl, wgsl3d) => {
                 let reads_depth = body.contains("ys_depth(") || body.contains("ys_world_at(");
                 // The vertex part's list starts with the fragment's: they share the slots.
                 let images = vertex.unwrap_or(info).get("images").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
-                let reads_sun = ["u.sun_dir", "u.sun_color", "ys_ambient_at(", "ys_sunlit("].iter().any(|k| body.contains(k));
-                ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into(), reads_depth, reads_sun, images, warps: vbody.is_some(), reads_smooth: vbody.is_some_and(|v| v.contains("ys_vsmooth")) })
+                ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into(), reads_depth, reads_sun: reads_sun(body), images, warps: vbody.is_some(), reads_smooth: vbody.is_some_and(|v| v.contains("ys_vsmooth")) })
             }
         }
     }
     (ok, problems)
+}
+
+/// Whether a shader's body reads the sun, which only 3D draws have.
+fn reads_sun(body: &str) -> bool {
+    ["u.sun_dir", "u.sun_color", "ys_ambient_at(", "ys_sunlit("].iter().any(|k| body.contains(k))
 }
 
 /// Check WGSL with naga before handing it to wgpu (which panics on bad shaders).

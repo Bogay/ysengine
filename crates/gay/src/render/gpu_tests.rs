@@ -41,9 +41,10 @@ fn defshader_cases() {
         ],
         "problems: {problems:#?}"
     );
-    assert_eq!(problems.len(), 19, "{problems:#?}");
+    assert_eq!(problems.len(), 20, "{problems:#?}");
     for (bad, msg) in [
         ("bad-two-arg-if", "needs a then and an else"),
+        ("bad-on-mesh", "ys_noise"),
         ("bad-string", "strings are not allowed"),
         ("bad-unknown-fn", "sinn"),
         ("bad-ys-fn", "unknown function det-sin"),
