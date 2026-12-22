@@ -1052,6 +1052,7 @@ fn put_in(game: &Path, name: &str, files: &Files, m: Option<&Value>, mut e: Entr
     if let Some(old) = lock.packages.get(name) {
         same_owner(name, old, &e)?;
     }
+    crate::update_asks::tell(name, &crate::update_asks::asks(name, crate::update_asks::installed(game, name).as_ref(), m));
     write_package(game, name, files)?;
     e.version = m.and_then(|m| m.get("version")).and_then(Value::as_str).map(str::to_string);
     if let Some(old) = lock.packages.get(name) {

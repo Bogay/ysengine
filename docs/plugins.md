@@ -465,7 +465,8 @@ asks for. The editor's Packages tool shows what it asks for and has **Accept wha
 for the same (its `{"fs" "pkg" "op" "update"}` request takes `"accept" true`).
 The new side is the fetched files' own `plugin.yaml`, inside their hash and signature, not what a
 registry's index says. The old side is the installed one, which `pkg update` won't replace when
-you changed it (without `--force`).
+you changed it (without `--force`). `pkg add` prints the same list for the package it adds (and
+for each dependency it brings), without asking: adding it is the yes.
 
 ### Registries
 

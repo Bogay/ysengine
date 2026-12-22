@@ -66,6 +66,17 @@ pub fn asks(name: &str, old: Option<&Value>, new: Option<&Value>) -> Vec<String>
     out
 }
 
+/// `pkg add`: say what a package asks for (beyond the copy it replaces, if
+/// any), without asking; adding it is the yes.
+pub fn tell(name: &str, asks: &[String]) {
+    if !asks.is_empty() {
+        println!("{name} asks for:");
+        for a in asks {
+            println!("  - {a}");
+        }
+    }
+}
+
 /// Say what the update of `name` to `version` asks for and go on only with a
 /// yes. Nothing asked: go on.
 pub fn confirm(name: &str, version: &str, asks: &[String], accept: Accept) -> Result<()> {
