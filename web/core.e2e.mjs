@@ -1,0 +1,157 @@
+// node web/core.e2e.mjs: play.html?core=1 (the game on the game core,
+// web/core-game.js) against play.html (engine.js's own game flow), in a real browser.
+// Needs web/engine/pkg (scripts/build-web.sh) and Playwright with
+// Chromium (run with NODE_PATH=$(npm root -g)). It starts web/serve.py on a
+// free port and, for each game in GAMES, checks that:
+//   - both pages load the game with no error, the core page saying it is on the core;
+//   - restarted with the same seed and fed the same key and mouse events
+//     over the same updates, both end in the same state;
+//   - both draw the same frame (WebGL2; at most 0.5% of the pixels may
+//     differ by more than 8 levels in a channel);
+//   - a save slot the game writes on the core lands in the page's storage.
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const root = fileURLToPath(new URL('..', import.meta.url));
+
+/** The games, and the keys held from which update to which. */
+const GAMES = [
+  { name: 'pong', ticks: 120, keys: [['w', 5, 40], ['ArrowDown', 20, 90], [' ', 2, 4]] },
+  { name: 'tumble', ticks: 90, keys: [], clicks: [[30, 320, 100]] },
+  { name: 'delve', ticks: 60, keys: [['ArrowRight', 3, 5], ['ArrowDown', 10, 12], ['ArrowRight', 20, 22], ['ArrowUp', 30, 32]] },
+];
+
+const freePort = () => new Promise((ok) => {
+  const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
+});
+const port = await freePort();
+const server = spawn('python3', ['web/serve.py', String(port)], { cwd: root, stdio: 'ignore' });
+const base = `http://localhost:${port}/web/`;
+
+let failed = 0;
+const check = (what, ok, detail = '') => {
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: ${detail}`}`);
+};
+
+/** Run the game's script on the page: stop its own loop, start again with
+ *  seed 1, then one update at a time with the events of that update. */
+async function play(p, { ticks, keys = [], clicks = [] }) {
+  return p.evaluate(async ({ ticks, keys, clicks }) => {
+    const g = window.game;
+    g.running = false;
+    await new Promise((r) => setTimeout(r, 100));   // the loop's last turn ends
+    await g.start(1);
+    const key = (k) => ({ key: k, code: k === ' ' ? 'Space' : k.length === 1 ? `Key${k.toUpperCase()}` : k, preventDefault() {}, repeat: false });
+    const rect = g.canvas.getBoundingClientRect();
+    for (let t = 0; t < ticks && !g.error; t++) {
+      for (const [k, from, to] of keys) {
+        if (t === from) g.keyDown(key(k));
+        if (t === to) g.keyUp(key(k));
+      }
+      for (const [at, x, y] of clicks) {
+        const e = { clientX: rect.left + x * rect.width / g.logical().width, clientY: rect.top + y * rect.height / g.logical().height, button: 0, preventDefault() {} };
+        if (t === at) g.mouseMove(e, true);
+        if (t === at + 2) g.mouseMove(e, false);
+      }
+      await g.exclusive(() => g.update(1 / (g.config['tick-rate'] || 60)));
+    }
+    g.renderer.capture();
+    g.render();
+    await new Promise((r) => setTimeout(r, 1000));   // assets the frame asked for arrive
+    g.renderer.capture();
+    g.render();
+    const px = await g.renderer.takePixels();
+    return { error: g.error ?? null, tick: g.tick, state: await g.getState(), width: px?.width, height: px?.height, data: px ? Array.from(px.data) : null };
+  }, { ticks, keys, clicks });
+}
+
+/** The share of pixels that differ by more than 8 levels in a channel. */
+function differing(a, b) {
+  if (!a || !b || a.length !== b.length) return 1;
+  let n = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    if (Math.abs(a[i] - b[i]) > 8 || Math.abs(a[i + 1] - b[i + 1]) > 8 || Math.abs(a[i + 2] - b[i + 2]) > 8) n++;
+  }
+  return n / (a.length / 4);
+}
+
+const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object'
+  ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+
+const browser = await chromium.launch();
+try {
+  for (let i = 0; i < 50; i++) {
+    try { if ((await fetch(base)).ok) break; } catch { /* not yet */ }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const open = async (page) => {
+    const p = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+    const said = [];
+    p.on('console', (m) => said.push(m.text()));
+    p.on('pageerror', (e) => said.push(`pageerror: ${e.message}`));
+    await p.goto(base + page);
+    await p.waitForFunction(() => window.game?.hasState || window.game?.error, null, { timeout: 120000 });
+    return { p, said };
+  };
+  for (const game of GAMES) {
+    const { name } = game;
+    const old = await open(`play.html?renderer=webgl&offscreen#${name}`);
+    const core = await open(`play.html?core=1&renderer=webgl&offscreen#${name}`);
+    check(`${name}: the core page says it runs on the core`, core.said.some((t) => t.includes('running on the game core')), core.said.slice(0, 5).join(' | '));
+    const a = await play(old.p, game);
+    const b = await play(core.p, game);
+    check(`${name}: no error on either page`, !a.error && !b.error, `engine.js: ${a.error}; core: ${b.error}`);
+    check(`${name}: both ran ${game.ticks} updates`, a.tick === game.ticks && b.tick === game.ticks, `engine.js ${a.tick}, core ${b.tick}`);
+    const same = JSON.stringify(sorted(a.state)) === JSON.stringify(sorted(b.state));
+    check(`${name}: the same state after the same events`, same, same ? '' : `engine.js ${JSON.stringify(sorted(a.state)).slice(0, 300)} ... core ${JSON.stringify(sorted(b.state)).slice(0, 300)}`);
+    const flat = (d) => !d || new Set(d.filter((_, i) => i % 4 === 0)).size < 2;
+    check(`${name}: the core page draws a frame`, !flat(b.data), `${b.width}x${b.height}`);
+    const share = differing(a.data, b.data);
+    check(`${name}: the two pages draw the same frame`, share <= 0.005, `${(share * 100).toFixed(2)}% of the pixels differ`);
+    await old.p.close();
+    await core.p.close();
+  }
+
+  // A save slot written on the core lands in the page's storage, and the next
+  // load's init sees it.
+  const { p } = await open('play.html?core=1&renderer=webgl&offscreen#pong');
+  const SAVER = `!ys-0
+defn config()::
+  title: saver
+  width: 64
+  height: 64
+  tick-rate: 60
+defn init(env):
+  =>: hash-map("n" get(saved-data(env) "n" 0))
+defn update(state in):
+  n =: state.n + 1
+  =>: fx(hash-map("n" n) save-effect(hash-map("n" n)))
+defn view(state):
+  =>: vector()
+`;
+  const saved = await p.evaluate(async (text) => {
+    const g = window.game;
+    g.running = false;
+    await new Promise((r) => setTimeout(r, 100));
+    for (const k of Object.keys(localStorage)) if (k.startsWith('gay-engine:pong:')) localStorage.removeItem(k);
+    await g.load(text, { keepState: false });
+    const first = (await g.getState())?.n;
+    for (let i = 0; i < 3 && !g.error; i++) await g.exclusive(() => g.update(1 / 60));
+    const slot = localStorage.getItem('gay-engine:pong:main');
+    await g.load(text, { keepState: false });
+    return { error: g.error ?? null, first, slot, again: (await g.getState())?.n };
+  }, SAVER);
+  check('a save on the core lands in the page\'s storage', !saved.error && saved.first === 0 && saved.slot === '{"n":3}', JSON.stringify(saved));
+  check('the next load\'s init sees the slot', saved.again === 3, JSON.stringify(saved));
+  await p.close();
+} finally {
+  await browser.close();
+  server.kill();
+}
+console.log(failed ? `\n${failed} check(s) failed` : '\nthe core page matches engine.js');
+process.exit(failed ? 1 : 0);

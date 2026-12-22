@@ -89,7 +89,12 @@ try {
 const { renderer, canvas, note } = made;
 console.log(`[gay-engine] drawing with ${note}`);
 
-const game = new Game({
+// ?core=1: the game runs on the game core in the wasm module (web/core-game.js),
+// not on engine.js's own game flow.
+const onCore = new URLSearchParams(location.search).get('core') === '1';
+const GameClass = onCore ? (await import('./core-game.js')).CoreGame : Game;
+if (onCore) console.log('[gay-engine] running on the game core (?core=1)');
+const game = new GameClass({
   ys, canvas, gameUrl, name, renderer, srcUrl: new URL('src/', root),
   res: new URLSearchParams(location.search).get('res') ?? 'auto',
   log: (t) => console.log(`[${name}] ${t}`),

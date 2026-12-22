@@ -10,8 +10,9 @@
 use gay_core::game::Game;
 use gay_core::platform::{Disk, Meta, Platform};
 use gay_core::save::Saves;
+use gay_core::view::View;
 use serde_json::{Map, Value};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -58,7 +59,12 @@ fn file_key(path: &str) -> Option<String> {
 struct Page {
     files: BTreeMap<String, Vec<u8>>,
     now: Rc<Cell<Duration>>,
+    saved: Saved,
 }
+
+/// The save slots the game wrote since the page last took them: slot and
+/// data (None: the slot is deleted), in the order written.
+type Saved = Rc<RefCell<Vec<(String, Option<Value>)>>>;
 
 impl Page {
     fn rel(&self, path: &Path) -> Option<String> {
@@ -110,6 +116,11 @@ impl Platform for Page {
     fn http_transport(&self) -> Option<Box<dyn gay_http::Transport>> {
         None
     }
+
+    /// The page keeps the slots (its storage): [`WebGame::take_saved`] hands them over.
+    fn saved(&self, slot: &str, data: Option<&Value>) {
+        self.saved.borrow_mut().push((slot.to_string(), data.cloned()));
+    }
 }
 
 /// A game running on the core.
@@ -117,6 +128,7 @@ impl Platform for Page {
 pub struct WebGame {
     game: Game,
     now: Rc<Cell<Duration>>,
+    saved: Saved,
 }
 
 fn parse(what: &str, json: &str) -> Result<Value, JsError> {
@@ -137,10 +149,11 @@ impl WebGame {
             },
         };
         let now = Rc::new(Cell::new(Duration::ZERO));
-        let page = Page { files: files.files, now: now.clone() };
+        let saved = Saved::default();
+        let page = Page { files: files.files, now: now.clone(), saved: saved.clone() };
         let game = Game::open_on(Box::new(page), Path::new(ROOT), seed as u64, Saves::memory(slots), Value::Null, Value::Null)
             .map_err(|e| JsError::new(&format!("{e:#}")))?;
-        Ok(WebGame { game, now })
+        Ok(WebGame { game, now, saved })
     }
 
     /// The page's clock, in milliseconds (`performance.now()`), for what the
@@ -175,6 +188,58 @@ impl WebGame {
     /// Why the game stopped, when it has.
     pub fn error(&self) -> Option<String> {
         self.game.error.clone()
+    }
+
+    /// The player's languages, best first, as JSON text (a list of locale
+    /// codes), for every game opened after: the first call wins.
+    #[wasm_bindgen(js_name = setLocales)]
+    pub fn set_locales(locales: &str) -> Result<(), JsError> {
+        let list = parse("locales", locales)?;
+        let list = list.as_array().ok_or_else(|| JsError::new("locales must be a list"))?;
+        gay_core::game::set_player_locales(list.iter().filter_map(Value::as_str).map(str::to_string).collect());
+        Ok(())
+    }
+
+    /// Start the game again from init, with `seed`.
+    pub fn restart(&mut self, seed: f64) {
+        self.game.seed = seed as u64;
+        self.game.start();
+    }
+
+    /// The view's draw commands, packed for the renderer
+    /// (crates/gay-render/src/packed.rs), as the YS runtime's `takeView` hands them over.
+    #[wasm_bindgen(js_name = viewPacked)]
+    pub fn view_packed(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        match &self.game.view {
+            View::Ysc(v) => gay_ys_host::pack::pack(v, &mut out),
+            View::Json(v) => gay_ys_host::pack::pack(&gay_ys::value::from_json(&Value::Array(v.clone())), &mut out),
+        }
+        out
+    }
+
+    /// The game's shaders, as JSON text, for the renderer's `setShaders`.
+    pub fn shaders(&self) -> String {
+        self.game.shaders.to_string()
+    }
+
+    /// The game's particle systems, as JSON text, for the renderer's `setParticles`.
+    pub fn particles(&self) -> String {
+        self.game.particles.to_string()
+    }
+
+    /// The save slots written since the last call, as JSON text:
+    /// `[[slot, data], ...]` in the order written; data null deletes the slot.
+    #[wasm_bindgen(js_name = takeSaved)]
+    pub fn take_saved(&mut self) -> String {
+        let saved: Vec<Value> = self.saved.borrow_mut().drain(..).map(|(slot, data)| serde_json::json!([slot, data])).collect();
+        Value::Array(saved).to_string()
+    }
+
+    /// The effects init left for the shell (`update-again`, `wake-in`), as JSON text.
+    #[wasm_bindgen(js_name = initWake)]
+    pub fn init_wake(&self) -> String {
+        Value::Array(self.game.init_wake.clone()).to_string()
     }
 
     /// The game's config, as `config()` returned it, as JSON text.
