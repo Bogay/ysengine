@@ -40,6 +40,7 @@ const FRAME_HTML: &str = include_str!("../../../web/frame.html");
 /// The scripts the player page loads, by their published names.
 const WEB_FILES: &[(&str, &str)] = &[
     ("play.js", include_str!("../../../web/play.js")),
+    ("core-game.js", include_str!("../../../web/core-game.js")),
     ("engine.js", include_str!("../../../web/engine.js")),
     ("host.js", include_str!("../../../web/host.js")),
     ("windows.js", include_str!("../../../web/windows.js")),
