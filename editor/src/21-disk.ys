@@ -58,6 +58,16 @@ defn ed-keep-sel(s):
 defn ed-disk-step(s doc label):
   if (doc == ed-doc(s)): s assoc(s "hist" undo-do(undo-seal(s.hist) doc label {}))
 
+# Data with whole floats as whole numbers: 1.0 written out reads back as 1.
+defn ed-whole-nums(v):
+  cond:
+    (float?(v) && (v == clojure::math/floor(v)) && (clojure::math/abs(v) < 1.0e15)): long(v)
+    map?(v): into(hash-map() map(\(vector(key(_) ed-whole-nums(val(_)))) v))
+    sequential?(v): mapv(ed-whole-nums v)
+    else: v
+
+defn ed-same-data?(a b): (a == b) || (ed-whole-nums(a) == ed-whole-nums(b))
+
 # The open scene's file has theirs now (nil: it is gone). Unchanged here, the
 # scene becomes theirs; else the two merge. Returns s.
 defn ed-take-disk(s theirs):
@@ -65,14 +75,14 @@ defn ed-take-disk(s theirs):
   mine =: ed-doc(s)
   cond:
     nil?(s.hist): s
-    (theirs == base): s
+    ed-same-data?(theirs base): assoc(s "disk" theirs)
     nil?(theirs): merge(s {"disk" nil "msg" str(s.scene " is gone from disk - Save writes it again")})
-    (theirs == mine): merge(s {"disk" theirs "hist" undo-mark-saved(s.hist)})
+    ed-same-data?(theirs mine): merge(s {"disk" theirs "hist" undo-mark-saved(s.hist)})
     not(undo-dirty?(s.hist)):
       s =: ed-disk-step(s theirs "Reload from disk")
       =>: ed-keep-sel(merge(s {"disk" theirs "hist" undo-mark-saved(s.hist) "msg" str("reloaded " s.scene " - it changed on disk")}))
     else:
-      r =: ed-merge3(base mine theirs)
+      r =: ed-merge3(ed-whole-nums(base) ed-whole-nums(mine) theirs)
       s =: ed-keep-sel(assoc(ed-disk-step(s r.0 "Merge changes from disk") "disk" theirs))
       s =: if((r.0 == theirs) assoc(s "hist" undo-mark-saved(s.hist)) s)
       if empty?(r.1):
@@ -109,7 +119,8 @@ defn ed-on-save-check(s in):
     else:
       theirs =: if(err nil scene-upgrade(fs-data(in "save-check")))
       s =: dissoc(s "save-check")
-      s =: if((theirs == get(s "disk")) s ed-take-disk(s theirs))
+      # The file writes a whole 1.0 as 1, so the two count as the same.
+      s =: ed-take-disk(s theirs)
       if (get-in(s ["scene-op" "op"]) == "conflict"):
         then: vector(merge(s {"after-save" nil "saving-doc" nil "msg" "not saved - changed here and on disk, pick Mine or Disk"}) [])
         else: vector(merge(s {"saving-doc" ed-doc(s) "msg" "saving..."}) vector(fs-write("save" path ed-doc(s))))
