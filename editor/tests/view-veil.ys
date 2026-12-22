@@ -1,0 +1,30 @@
+!ys-0
+# What goes over the game's picture (40-view.ys): full bright for a dark 2D
+# scene, the veil after an error, and the game's screen marked out in Play.
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+dark =:: {ambient: '#1b2030', entities: [{id: a, pos: [10, 20]}]}
+plain =:: {entities: [{id: a, pos: [10, 20]}]}
+config =:: {games: {game: {status: paused, tick: 1, config: {width: 200, height: 100}}}}
+broken =:: {games: {game: {status: error, error: 'main.ys:3: no such thing', config: {width: 200, height: 100}}}}
+
+defn opened(doc): test-step(test-step(test-init(1) listed) merge(config {"fs" {"open" {"data" doc}}}))
+s1 =: ed-select(opened(dark) [] nil)
+lit =: test-step(s1 merge(config {"pressed" {"l" true}}))
+back =: test-step(lit merge(config {"pressed" {"l" true}}))
+p1 =: test-step(opened(plain) merge(config {"pressed" {"l" true}}))
+r =:: [100, 50, 400, 400]
+bright =: \(get(ed-viewport(_ r) "full-bright"))
+playing =: assoc(opened(plain) "mode" "play")
+sides =: mapv(\(get(_ "rect")) ed-view-veil(playing r))
+stopped =: test-step(s1 broken)
+defn said?(s): clojure::string/includes?(pr-str(view(s)) "old picture, from before the error")
+
+=>: check(
+  expect("L shows a dark scene in plain light, and back" mapv(bright [s1 lit back]) [nil true nil])
+  expect("Play has its own light" bright(assoc(lit "mode" "play")) nil)
+  expect("a scene without ambient has no lights to turn off" bright(p1) nil)
+  expect("a 200 x 100 game in a square view has bars above and below" mapv(\(mapv(long _)) sides) [[100 50 400 100] [100 350 400 100]])
+  expect("nothing over the view while editing" ed-view-veil(s1 r) [])
+  expect("after an error the picture says it is old" mapv(said? [s1 stopped]) [false true])
+  )

@@ -372,6 +372,24 @@ fn a_hosted_3d_view_projects_into_the_fitted_canvas() {
     assert_eq!(a["t"], json!([]));
 }
 
+/// `full-bright` shows a lit 2D group as it was drawn, and leaves the
+/// host's own lit groups alone.
+#[test]
+fn viewport_full_bright_2d() {
+    let lit = json!({"group": [{"rect": [0, 0, 10, 10]}, {"light2d": [5, 5], "radius": 20}], "ambient": "black"});
+    let hosted = hosted_one(json!([lit]));
+    let sets = |bright: bool| {
+        let mut t = Cube;
+        let mut b = Builder::new(&mut t);
+        b.hosted = hosted.clone();
+        b.command(&lit).unwrap();
+        b.command(&json!({"viewport": "g", "rect": [0, 0, 400, 200], "full-bright": bright})).unwrap();
+        b.lights.iter().map(|s| (s.ambient[0], s.lights.len())).collect::<Vec<_>>()
+    };
+    assert_eq!(sets(false), [(0.0, 1), (0.0, 1)]);
+    assert_eq!(sets(true), [(0.0, 1), (1.0, 0)]);
+}
+
 /// A viewport's `cut-y` and `full-bright` (View3d) change only the
 /// hosted game's scenes in it, and picks skip what the cut leaves out.
 #[test]

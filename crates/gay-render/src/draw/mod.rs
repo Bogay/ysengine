@@ -258,6 +258,14 @@ pub struct LightSet {
     pub edges: Vec<[f32; 4]>,
 }
 
+impl LightSet {
+    /// Plain light, for a viewport's `full-bright` (`View3d`): what it draws
+    /// shows as it was drawn.
+    fn full_bright(&mut self) {
+        *self = LightSet { ambient: [1.0; 3], ..Default::default() };
+    }
+}
+
 /// One output block of a `{particles ...}` command, drawn on the GPU: its
 /// program (`gay_particles::gpu::program`) and how many quad instances.
 #[derive(Clone, Debug, PartialEq)]
@@ -796,14 +804,14 @@ pub struct Scene3d {
     pub face_shade: bool,
 }
 
-/// How a host's `viewport` shows a hosted game's 3D, for an editor's view
+/// How a host's `viewport` shows a hosted game, for an editor's view
 /// of an indoor level (the editor's 3D tool): `cut-y: h` leaves out what is
 /// above world height h, and `full-bright: true` draws the scene in plain
 /// light: every `color` tint white (its alpha kept) except on `blend: add`
 /// draws, each face a grey by
 /// which way it turns and how high it is (`Scene3d::face_shade`, so a box's
-/// top stands out from the floor), no point lights and no fog. The game
-/// itself never sees it.
+/// top stands out from the floor), no point lights and no fog, and lit 2D
+/// groups without their lights and darkness. The game itself never sees it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct View3d {
     pub cut_y: Option<f32>,

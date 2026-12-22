@@ -41,7 +41,7 @@ impl<'a> Builder<'a> {
         // The host's lights don't reach into a hosted game's view.
         let saved_lit = (self.lit.take(), self.light_set.take());
         let mut r = Ok(());
-        let first_scene = self.clipped.len();
+        let (first_scene, first_set) = (self.clipped.len(), self.lights.len());
         for c in &children {
             if let Err(e) = self.command(c)
                 && r.is_ok() {
@@ -52,6 +52,9 @@ impl<'a> Builder<'a> {
         if view3d != View3d::default() {
             for scene in &mut self.clipped[first_scene..] {
                 view3d.apply(scene);
+            }
+            if view3d.full_bright {
+                self.lights[first_set..].iter_mut().for_each(LightSet::full_bright);
             }
         }
         (self.scope, self.no_ids, self.linear, self.blend) = saved;
