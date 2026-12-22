@@ -8,8 +8,8 @@
 // sign-in making an account; linking GitHub to a password account and
 // signing in with either; denying consent; a tampered state; a form posted
 // from another site refused; uploading a level (with htmx when it loads, the
-// CSRF token in its header); a link code traded for an API token, which
-// uploads through the API.
+// CSRF token in its header); a screenshot of it; a link code traded for an
+// API token, which uploads a level and a screenshot through the API.
 //
 // Needs Playwright with Chromium (NODE_PATH=$(npm root -g) in cloud
 // sessions). GAY_SERVER (default target/release/gay-server) runs the native
@@ -93,6 +93,8 @@ async function start(name, cmd, args, opts) {
 }
 
 const LEVEL = { name: 'First steps', width: 3, height: 2, tiles: [[1, 0, 1], [0, 2, 0]] };
+// A picture of 1x1.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 async function checks(browser, app, fake, evil, where) {
   const fresh = async () => {
@@ -203,6 +205,19 @@ async function checks(browser, app, fake, evil, where) {
   check(`${where}: a level uploaded`, [await text(ann, 'h1'), await text(ann, '.grid')], ['First steps', '101\n020']);
   if (!htmx) skip('htmx', `${where}: htmx didn't load, so its error in place went untested (set HTMX_JS where unpkg can't be reached)`);
 
+  // A screenshot on the level's page: not a picture first, then one.
+  const at = path(ann);
+  const file = (name, mimeType, buffer) => ann.setInputFiles('input[name=picture]', { name, mimeType, buffer });
+  await file('shot.png', 'image/png', Buffer.from('<svg onload=alert(1)>'));
+  await ann.click('#send-picture');
+  check(`${where}: a file that only says it is a PNG is refused`, [await text(ann, '#error'), await ann.locator('#picture').count()], ['a screenshot is a PNG, JPEG or WebP file', 0]);
+  await file('shot.bin', 'application/octet-stream', PNG);
+  await Promise.all([ann.waitForURL(`${app}${at}`), ann.click('#send-picture')]);
+  await ann.waitForFunction(() => document.querySelector('#picture')?.naturalWidth > 0, null, { timeout: 5000 }).catch(() => {});
+  check(`${where}: a screenshot shows on the page`, await ann.locator('#picture').evaluate((i) => [i.naturalWidth, i.naturalHeight]).catch(() => null), [1, 1]);
+  const shown = await fetch(`${app}${at}/picture`);
+  check(`${where}: with the type its bytes have`, [shown.status, shown.headers.get('content-type'), Buffer.from(await shown.arrayBuffer()).equals(PNG)], [200, 'image/png', true]);
+
   // A game: a link code from settings, traded for a token, which uploads.
   await ann.goto(`${app}/settings`);
   await ann.click('#link-code');
@@ -215,8 +230,23 @@ async function checks(browser, app, fake, evil, where) {
   check(`${where}: the game uploads with its token`, up.status, 201);
   const got = await (await fetch(`${app}/api/levels/${id}`)).json();
   check(`${where}: and anyone reads it`, [got.name, got.owner, got.tiles], ['From the game', 'ann', LEVEL.tiles]);
+  const put = (headers, body) => fetch(`${app}/api/levels/${id}/picture`, { method: 'PUT', headers, body });
+  check(`${where}: a screenshot needs a token`, (await put({ 'content-type': 'image/png' }, PNG)).status, 401);
+  const sent = await put({ ...auth, 'content-type': 'image/png' }, PNG);
+  check(`${where}: the game sends a screenshot`, [sent.status, (await (await fetch(`${app}/api/levels/${id}`)).json()).picture], [200, `/levels/${id}/picture`]);
+  check(`${where}: over 2 MB it is refused`, (await put({ ...auth, 'content-type': 'image/png' }, Buffer.alloc(2 * 1024 * 1024 + 1))).status, 413);
   check(`${where}: another's token can't delete it`, (await fetch(`${app}/api/levels/${id}`, { method: 'DELETE', headers: { authorization: 'Bearer gh_nope' } })).status, 401);
   check(`${where}: its owner's can`, (await fetch(`${app}/api/levels/${id}`, { method: 'DELETE', headers: auth })).status, 204);
+  check(`${where}: and its screenshot is gone`, (await fetch(`${app}/levels/${id}/picture`)).status, 404);
+  // SQLite finds level 2 for "02" too, and the next level gets the freed id.
+  const post = async () => (await (await fetch(`${app}/api/levels`, { method: 'POST', headers: auth, body: JSON.stringify(LEVEL) })).json()).id;
+  const pic = (at, more) => fetch(`${app}${at}`, { headers: { ...auth, 'content-type': 'image/png' }, ...more });
+  const again = await post();
+  check(`${where}: a screenshot sent to 0${again} is level ${again}'s`, [(await (await pic(`/api/levels/0${again}/picture`, { method: 'PUT', body: PNG })).json()).picture, (await pic(`/levels/${again}/picture`)).status], [`/levels/${again}/picture`, 200]);
+  check(`${where}: level 0${again} deletes level ${again}`, [(await pic(`/api/levels/0${again}`, { method: 'DELETE' })).status, (await pic(`/levels/${again}/picture`)).status], [204, 404]);
+  const next = await post();
+  check(`${where}: the next level gets its id and not its screenshot`, [next, (await pic(`/levels/${next}/picture`)).status, (await pic(`/levels/0${next}/picture`)).status], [again, 404, 404]);
+  await pic(`/api/levels/${next}`, { method: 'DELETE' });
   await ann.goto(`${app}/`);
   check(`${where}: the home page lists the level`, await text(ann, '#levels'), 'First steps by ann (3×2)');
   await annCtx.close();
