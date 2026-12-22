@@ -332,12 +332,15 @@ pub struct Roster {
     /// The number (`n`) the next change from the relay has: one heard
     /// again (the log replayed after a rejoin) is skipped.
     next_n: u64,
+    /// The tick our own seat counts from, for a player who came in while
+    /// the game played (the welcome's `resume`).
+    sits: Option<u64>,
 }
 
 impl Roster {
     /// Every seat taken, for good: a room with fixed seats.
     pub fn fixed(players: usize) -> Roster {
-        Roster { first: vec![true; players], changes: BTreeMap::new(), next_n: 0 }
+        Roster { first: vec![true; players], changes: BTreeMap::new(), next_n: 0, sits: None }
     }
 
     /// The seats of a room as its `start` says: `seated` in an open room,
@@ -362,6 +365,13 @@ impl Roster {
             }
         }
         here
+    }
+
+    /// Whether we (seat `me`) owe an input for `tick` but the `joined` that
+    /// says so is still on its way in the log. Running on would skip that
+    /// input for good, and everyone would wait for it.
+    fn seat_unheard(&self, me: usize, tick: u64) -> bool {
+        self.sits.is_some_and(|s| tick >= s) && !self.here(me, tick)
     }
 
     /// The tick seat `p`'s player sat down on, when that is a change still
@@ -487,15 +497,16 @@ impl Lockstep {
     }
 
     /// Take the seats from the room's `start`: an open room's (`Roster`),
-    /// where our own input counts once the relay echoes it.
-    pub fn seat(&mut self, start: &Value) {
-        self.roster = Roster::of_start(self.players, start);
+    /// where our own input counts once the relay echoes it. `resume`: the
+    /// welcome's, for a player who came in or back while the game played.
+    pub fn seat(&mut self, start: &Value, resume: Option<u64>) {
+        self.roster = Roster { sits: resume, ..Roster::of_start(self.players, start) };
         self.echo = wire::Start::of(start).is_open();
     }
 
     /// Every seated player's input for the next tick is here.
     pub fn ready(&self) -> bool {
-        self.waiting_for().is_empty()
+        self.waiting_for().is_empty() && !self.roster.seat_unheard(self.me, self.next + self.delay)
     }
 
     /// The seated players whose input for the next tick has not arrived.
@@ -714,8 +725,8 @@ impl Rollback {
     }
 
     /// Take the seats from the room's `start` (see `Lockstep::seat`).
-    pub fn seat(&mut self, start: &Value) {
-        self.roster = Roster::of_start(self.players, start);
+    pub fn seat(&mut self, start: &Value, resume: Option<u64>) {
+        self.roster = Roster { sits: resume, ..Roster::of_start(self.players, start) };
         self.echo = wire::Start::of(start).is_open();
     }
 
@@ -825,7 +836,7 @@ impl Rollback {
     /// Whether `next` may run: it is fewer than `window` ticks past the
     /// confirmed frontier. Otherwise the game stalls, as lockstep does.
     pub fn can_advance(&self) -> bool {
-        self.next < self.confirmed() + self.window
+        self.next < self.confirmed() + self.window && !self.roster.seat_unheard(self.me, self.next + self.delay)
     }
 
     /// Frame advantage (GGRS's time sync): call once a frame, with the
@@ -1392,6 +1403,33 @@ mod tests {
         assert_eq!(me.local(json!("c3")), Some(3));
     }
 
+    /// A newcomer whose `joined` is late in the log waits for it before the
+    /// tick it first sends on: run without it, that input was never sent.
+    #[test]
+    fn a_newcomer_waits_for_its_own_seat() {
+        let n = json!("n");
+        let joined = json!({"type": "joined", "player": 1, "tick": 4, "n": 0});
+        let mut l = Lockstep::new(1, 2, 2, &n);
+        l.seat(&open_start(&[0]), Some(4));
+        let mut r = Rollback::new(1, 2, 2, 8, &n);
+        r.seat(&open_start(&[0]), Some(4));
+        for t in 2..4 {
+            l.receive(0, t, json!("a"));
+            r.receive(0, t, json!("a"));
+        }
+        for t in 0..2 {
+            assert!(l.ready() && r.can_advance(), "tick {t} needs no input of ours");
+            assert_eq!((l.local(n.clone()), r.local(n.clone())), (None, None));
+            l.take();
+            r.run(t);
+        }
+        assert!(!l.ready() && !r.can_advance());
+        l.change(&joined).unwrap();
+        r.change(&joined).unwrap();
+        assert!(l.ready() && r.can_advance());
+        assert_eq!((l.local(n.clone()), r.local(n)), (Some(4), Some(4)));
+    }
+
     /// Rollback in an open room: ticks that ran on the old seats run again
     /// once a `joined` says the newcomer counts from an earlier tick.
     #[test]
@@ -1430,7 +1468,7 @@ mod tests {
     fn rollback_step_keeps_a_settled_ticks_changes() {
         let n = json!("n");
         let mut r = Rollback::new(1, 2, 2, 8, &n);
-        r.seat(&open_start(&[0]));
+        r.seat(&open_start(&[0]), None);
         r.change(&json!({"type": "joined", "player": 1, "tick": 5, "n": 0, "meta": {"name": "Bob"}})).unwrap();
         for t in 2..9 {
             r.receive(0, t, json!(format!("a{t}")));
@@ -1452,7 +1490,7 @@ mod tests {
     fn rollback_rerun_keeps_a_joins_changes() {
         let n = json!("n");
         let mut r = Rollback::new(0, 2, 2, 8, &n);
-        r.seat(&open_start(&[0]));
+        r.seat(&open_start(&[0]), None);
         r.change(&json!({"type": "joined", "player": 1, "tick": 4, "n": 0, "meta": {"name": "Bo"}})).unwrap();
         for t in 2..8 {
             r.local(json!(format!("a{t}")));

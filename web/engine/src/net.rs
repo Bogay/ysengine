@@ -342,9 +342,10 @@ impl NetLockstep {
         json!(self.0.take()).to_string()
     }
 
-    /// The seats from the room's `start` (JSON): an open room's.
-    pub fn seat(&mut self, start: &str) -> Result<(), JsError> {
-        self.0.seat(&value(start)?);
+    /// The seats from the room's `start` (JSON): an open room's. `resume`:
+    /// the welcome's, for a player who came in or back while it played.
+    pub fn seat(&mut self, start: &str, resume: Option<f64>) -> Result<(), JsError> {
+        self.0.seat(&value(start)?, resume.map(tick));
         Ok(())
     }
 
@@ -458,9 +459,10 @@ impl NetRollback {
         self.0.should_skip(rtt_ticks)
     }
 
-    /// The seats from the room's `start` (JSON): an open room's.
-    pub fn seat(&mut self, start: &str) -> Result<(), JsError> {
-        self.0.seat(&value(start)?);
+    /// The seats from the room's `start` (JSON): an open room's. `resume`:
+    /// the welcome's, for a player who came in or back while it played.
+    pub fn seat(&mut self, start: &str, resume: Option<f64>) -> Result<(), JsError> {
+        self.0.seat(&value(start)?, resume.map(tick));
         Ok(())
     }
 

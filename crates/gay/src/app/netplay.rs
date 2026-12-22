@@ -114,10 +114,10 @@ impl Sync {
         }
     }
     /// The seats as the room's `start` says (open rooms: see net::Roster).
-    pub(crate) fn seat(&mut self, start: &Value) {
+    pub(crate) fn seat(&mut self, start: &Value, resume: Option<u64>) {
         match self {
-            Sync::Lock(l) => l.seat(start),
-            Sync::Roll(r) => r.r.seat(start),
+            Sync::Lock(l) => l.seat(start, resume),
+            Sync::Roll(r) => r.r.seat(start, resume),
         }
     }
     pub(crate) fn waiting_for(&self) -> Vec<usize> {
@@ -214,7 +214,7 @@ impl NetPlay {
             Some(window) => Sync::Roll(Box::new(rollplay::RollPlay::new(net::Rollback::new(j.me, players, delay, window, &neutral)))),
             None => Sync::Lock(net::Lockstep::new(j.me, players, delay, &neutral)),
         };
-        sync.seat(&j.start);
+        sync.seat(&j.start, j.resume().filter(|_| !j.watching()));
         NetPlay {
             open: j.start.get("seats").and_then(Value::as_str) == Some("open"),
             watching: j.watching(),
