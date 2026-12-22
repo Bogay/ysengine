@@ -104,7 +104,12 @@ transport. After each update it takes the checked requests (`takeHttp`), sends e
 `web/http.js`'s `send` and hands the answer back (`httpDone`). `setLive(true)` turns sending on;
 a game opens with it off, as a replay wants.
 
-Not in that mode yet: `fs`, picks, secrets kept past the page, packs over `http` (`"as" "pack"`),
+An `fs` request is the page's to carry out, since its folders are the browser's storage. The
+core queues what the game asked, as on the desktop; `takeFs` hands the requests to the page, and
+`engine.js`'s `answerFs` (`web/fs.js`, whose checks are the core's own) puts the answers in a
+later input's `fs`, which the core passes on as it does a recording's.
+
+Not in that mode yet: picks, secrets kept past the page, packs over `http` (`"as" "pack"`),
 the page's `?server.NAME=URL`, hosted games, online play, a hot reload that keeps the state, and
 the debugger and profiler. A game that uses one of them needs the default page.
 
