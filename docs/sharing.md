@@ -202,3 +202,10 @@ fx(s {"game" "open" "id" "farm" "pack" "sha256-..." "allow" ["net" "http=api.exa
   the game's name, its signer and a Close button: [Running a game in a sandboxed
   frame](frame.md#opening-a-game-in-a-window). The same effects and the same `input.games` entry
   work there; `"code"` is 0 and `"error"` is the game's own error.
+
+A launcher on a page fetches everything across origins, so each server it reads must allow that
+with CORS (`Access-Control-Allow-Origin: *`): the shelf's `shelf.json`, the `.gay` files (with
+`Range` requests allowed for updates), and the signer's `https://<domain>/.well-known/did.json`.
+A signature whose DID document can't be read is not verified, and the launcher's policy sees
+that. The launcher's own export needs the same header on its files, which `gay bundle --web`
+writes into `_headers` for hosts that read one.
