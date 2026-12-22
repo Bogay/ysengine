@@ -130,6 +130,11 @@ impl Game {
         if changed.is_empty() {
             return Incremental::Done(false);
         }
+        // A file without its `!ys-0` line is code only as part of the whole
+        // game (`join_sources`): alone it is data, and would load as nothing.
+        if changed.iter().any(|(_, text)| strip_header(text).len() == text.trim_start_matches('\u{feff}').len()) {
+            return Incremental::Reload;
+        }
 
         // First pass: inspect all changed files for syntax errors, init changes,
         // or macro changes before mutating the runtime.

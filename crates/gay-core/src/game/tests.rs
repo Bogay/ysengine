@@ -1376,3 +1376,27 @@ fn wrong_arity_call_from_the_game_has_no_hint() {
     assert!(e.contains("wrong number of args (4) passed to cell-center"), "{e}");
     assert!(!e.contains("here is the game's"), "{e}");
 }
+
+/// A changed function in src/ runs from main.ys's unchanged update, with or
+/// without the `!ys-0` line the file may leave out.
+#[test]
+fn reload_of_a_src_file_reaches_its_callers() {
+    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    for head in ["!ys-0\n", ""] {
+        let dir = std::env::temp_dir().join(format!("gay-reload-src-{}-{}", std::process::id(), head.len()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/10-bump.ys"), format!("{head}defn bump(n):\n  n + 1\n")).unwrap();
+        std::fs::write(dir.join("main.ys"), format!("{head}defn init(env):\n  hash-map(\"n\" 0)\n\ndefn update(s in):\n  assoc(s \"n\" bump(get(s \"n\")))\n\ndefn view(s):\n  vector()\n")).unwrap();
+        let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+        assert!(game.error.is_none(), "{:?}", game.error);
+        game.update(&json!({"dt": 0.0}));
+        assert_eq!(game.state()["n"], 1);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("src/10-bump.ys"), format!("{head}defn bump(n):\n  n + 1000\n")).unwrap();
+        assert!(game.poll_reload(), "head {head:?}");
+        assert!(game.error.is_none(), "{:?}", game.error);
+        game.update(&json!({"dt": 0.0}));
+        assert_eq!(game.state()["n"], 1001, "head {head:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
