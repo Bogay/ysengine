@@ -2420,7 +2420,7 @@ export class Game {
     const lock = rollback ? new net.Rollback(me, players, delay, watching ? 0 : this.rollbackWindow(), net.NEUTRAL)
       : new net.Lockstep(me, players, delay, net.NEUTRAL);
     // An open room's seats (#485): who sits now, and players come and go.
-    lock.seat(start);
+    lock.seat(start, watching ? null : welcome?.resume);
     return {
       // `lock` is the bookkeeping: net.Lockstep, or net.Rollback in a
       // rollback room (both have me, players, delay, next, waitingFor).

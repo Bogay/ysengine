@@ -191,8 +191,9 @@ export class Lockstep {
    *  is already here (replayed from the relay's log after rejoining). */
   local(input) { return this.w.local(json(input)) ?? null; }
   take() { return JSON.parse(this.w.take()); }
-  /** The seats from the room's `start` (an open room's, #485). */
-  seat(start) { this.w.seat(json(start ?? {})); }
+  /** The seats from the room's `start` (an open room's, #485); `resume`: the
+   *  welcome's, for a player who came in or back while the game played. */
+  seat(start, resume = null) { this.w.seat(json(start ?? {}), resume); }
   /** A `joined` or `left` from the relay; throws when its tick already ran. */
   change(msg) { this.w.change(json(msg)); }
   /** {joined, left} for the next tick's input, or null. */
@@ -221,7 +222,7 @@ export class Rollback {
   waitingFor() { return Array.from(this.w.waitingFor()); }
   canAdvance() { return this.w.canAdvance(); }
   shouldSkip(rttTicks) { return this.w.shouldSkip(rttTicks); }
-  seat(start) { this.w.seat(json(start ?? {})); }
+  seat(start, resume = null) { this.w.seat(json(start ?? {}), resume); }
   change(msg) { this.w.change(json(msg)); }
 }
 

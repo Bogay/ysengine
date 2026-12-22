@@ -1149,7 +1149,7 @@ mod tests {
             let players = j.start["players"].as_u64().unwrap() as usize;
             let delay = j.start["delay"].as_u64().unwrap();
             let mut lock = Lockstep::new(j.me, players, delay, &json!("neutral"));
-            lock.seat(&j.start);
+            lock.seat(&j.start, j.resume().filter(|_| !j.watching()));
             Player { lock, client: j.client, ran: vec![], heard: vec![], changes: vec![] }
         }
 
