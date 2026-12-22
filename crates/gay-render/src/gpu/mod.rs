@@ -643,16 +643,30 @@ struct Three {
     /// may draw several.
     layout: wgpu::BindGroupLayout,
     depth: Option<(wgpu::TextureView, (u32, u32))>,
-    /// The sun's shadow map and its size (made when a scene first asks for
-    /// one), a one-texel map bound when it doesn't, the sampler that
-    /// compares against them, and the depth-only pipeline and its layout.
-    shadow: Option<(wgpu::TextureView, u32)>,
+    /// The sun's shadow maps (made when a scene first asks for one), a
+    /// one-texel map bound when it doesn't, the sampler that compares
+    /// against them, and the depth-only pipeline and its layout.
+    shadow: Option<SunMaps>,
     no_shadow: wgpu::TextureView,
     shadow_samp: wgpu::Sampler,
     shadow_pipe: wgpu::RenderPipeline,
     shadow_layout: wgpu::BindGroupLayout,
     /// Draws a camera's `sky` behind everything, depth untouched.
     sky_pipe: wgpu::RenderPipeline,
+}
+
+/// The sun's shadow maps, one a cascade, side by side in one texture (`grid`
+/// columns and rows of tiles of `size` texels), so the shaders bind one map
+/// however many there are.
+struct SunMaps {
+    view: wgpu::TextureView,
+    size: u32,
+    grid: [u32; 2],
+}
+
+/// The columns and rows of tiles that hold `n` cascades.
+fn cascade_grid(n: usize) -> [u32; 2] {
+    [if n > 1 { 2 } else { 1 }, if n > 2 { 2 } else { 1 }]
 }
 
 /// A mesh slot holding a rig's pose (`Gpu::posed_mesh`).
@@ -707,12 +721,12 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 
 /// Floats in the 3D shader's uniforms (`U3`): a mat4, seven vec4s,
 /// `MAX_POINT_LIGHTS` lights of two vec4s each, the size and time, then the
-/// sun's shadow map: its matrix and two vec4s, then the sky: the inverse
-/// view-projection and four vec4s, then two vec4s for the depth shaders read
-/// (704 bytes).
+/// sun's shadow maps: a matrix and a vec4 for each of `MAX_CASCADES`, and two
+/// vec4s, then the sky: the inverse view-projection and four vec4s, then two
+/// vec4s for the depth shaders read (960 bytes).
 pub const U3_FLOATS: usize = 16 + 7 * 4 + crate::mesh::MAX_POINT_LIGHTS * 8 + 4 + U3_SHADOW + U3_SKY + U3_DEPTH;
 const U3_DEPTH: usize = 8;
-const U3_SHADOW: usize = 16 + 8;
+const U3_SHADOW: usize = crate::mesh::MAX_CASCADES * (16 + 4) + 8;
 const U3_SKY: usize = 16 + 16;
 
 /// The sun's shadow map: depth only, drawn from the sun.

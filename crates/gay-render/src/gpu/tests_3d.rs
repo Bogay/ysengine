@@ -556,6 +556,54 @@ fn sun_shadows_fall_on_what_is_behind() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `cascades` keeps shadows near the camera sharp while far ones show: a box close by
+/// and one 200 units off both shadow the floor, from 2, 3 and 4 maps, where one map of
+/// the same size and distance loses the small one near the camera.
+#[test]
+fn shadow_cascades_reach_near_and_far() {
+    let dir = std::env::temp_dir().join(format!("gay-engine-cascades-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    // Looking along -z from 6 up, the sun slanting toward +x: each box, floating as high
+    // as it is wide, shadows the floor to its right.
+    let shoot = |gpu: &mut Gpu, shadows: serde_json::Value| {
+        let view = serde_json::json!([
+            {"camera3d": [0, 6, 0], "target": [0, 4, -10], "far": 1000},
+            {"light3d": [1, -1, 0], "color": "white", "ambient": "black", "shadows": shadows},
+            {"mesh": "plane", "scale": 2000, "color": "white"},
+            {"mesh": "cube", "pos": [-0.9, 0.9, -12], "scale": 0.6, "color": "red"},
+            {"mesh": "cube", "pos": [-90, 90, -200], "scale": 60, "color": "red"},
+        ]);
+        gpu.render_to_image((640, 360), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+    };
+    // How dark the two shadows' middles are: the floor points (0, 0, -12) and (0, 0, -200).
+    let cam = crate::mesh::Camera { pos: [0.0, 6.0, 0.0], target: [0.0, 4.0, -10.0], far: 1000.0, ..Default::default() };
+    let vp = cam.view_proj(160.0 / 90.0);
+    let at = |img: &image::RgbaImage, p: [f32; 3]| {
+        let q = crate::mesh::transform_point(&vp, p);
+        img.get_pixel(((q[0] * 0.5 + 0.5) * 640.0) as u32, ((0.5 - q[1] * 0.5) * 360.0) as u32).0[0]
+    };
+    let (near, far) = ([0.0, 0.0, -12.0], [0.0, 0.0, -200.0]);
+    let lit = shoot(&mut gpu, serde_json::json!(false));
+    assert!(at(&lit, near) > 150 && at(&lit, far) > 150);
+    let short = shoot(&mut gpu, serde_json::json!({"size": 1024}));
+    assert!(at(&short, near) < 60 && at(&short, far) > 150, "one map up to 40: {} {}", at(&short, near), at(&short, far));
+    let one = shoot(&mut gpu, serde_json::json!({"size": 1024, "distance": 400}));
+    assert!(at(&one, near) > 100 && at(&one, far) < 60, "one map up to 400: {} {}", at(&one, near), at(&one, far));
+    for cascades in [2, 3, 4] {
+        let img = shoot(&mut gpu, serde_json::json!({"size": 1024, "distance": 400, "cascades": cascades}));
+        let (a, b) = (at(&img, near), at(&img, far));
+        assert!(b < 60 && a < 60, "{cascades} maps: {a} {b}");
+        assert!(at(&img, [3.0, 0.0, -12.0]) > 150 && at(&img, [100.0, 0.0, -200.0]) > 150, "beside them, lit");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A `light3d` with `pos` lights a floor near it and nothing past its
 /// `range`; `unlit` ignores it; camera3d's `fog` blends far pixels into
 /// its colour. Lights out of reach and fog past everything change nothing.
@@ -734,7 +782,7 @@ fn camera_clip_plane() {
 #[test]
 fn shader_3d_light_array_size() {
     assert!(COMMON_3D.contains(&format!("array<PointLight, {}>", crate::mesh::MAX_POINT_LIGHTS)));
-    assert_eq!(U3_FLOATS * 4, 704);
+    assert_eq!(U3_FLOATS * 4, 960);
 }
 
 /// `blend: add` on 3D draws adds their colour (times alpha) over what is

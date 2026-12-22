@@ -11,11 +11,13 @@ struct U3 {
     eye: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>, clip: vec4<f32>, points: array<PointLight, 8>,
     // The canvas size and game time, as `defshader` shaders read them.
     size: vec2<f32>, time: f32, _pad3: f32,
-    // The sun's shadow map (mesh::sun_shadow_view): world -> its clip space;
-    // shadow: (x) 1 when on, (y) a texel in uv, (z) the blur in texels, (w) the
-    // depth bias; shadow2: (x) how far a point moves along its normal before
-    // the lookup, in world units.
-    light_vp: mat4x4<f32>, shadow: vec4<f32>, shadow2: vec4<f32>,
+    // The sun's shadow maps (mesh::sun_shadow_views), sharpest first, tiles of
+    // one texture. light_vp: world -> a map's clip space; sun_tile: (xy) where
+    // its tile starts in uv, (z) the depth bias, (w) how far a point moves along
+    // its normal before the lookup, in world units; shadow: (x) how many maps
+    // (0: off), (y) a texel in a tile's uv, (z) the blur in texels; shadow2:
+    // (xy) a tile's size in uv.
+    light_vp: array<mat4x4<f32>, 4>, sun_tile: array<vec4<f32>, 4>, shadow: vec4<f32>, shadow2: vec4<f32>,
     // The camera's sky (mesh::Sky): inv_vp: clip space -> world; the
     // gradient's colours, with sky_top.w 1 when there is a sky, sky_horizon.w
     // 1 when fog fades into it, sky_bottom.w the `ambient: sky` strength

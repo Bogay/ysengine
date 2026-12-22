@@ -71,7 +71,20 @@ enum Done {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Job {
-    fn run(mut self) -> Done {
+    /// Do the job. A decoder that panics fails its own file only: the
+    /// thread goes on, so no ask waits for an answer that never comes.
+    fn run(self) -> Done {
+        let (kind, full) = (self.kind, self.full.clone());
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.load())).unwrap_or_else(|_| {
+            let e = format!("{full}: reading it panicked (see the log)");
+            match kind {
+                Kind::Mesh => Done::Mesh(full, Box::new(Err(e))),
+                Kind::Image => Done::Image(full, Err(e)),
+            }
+        })
+    }
+
+    fn load(mut self) -> Done {
         match self.kind {
             Kind::Mesh => {
                 let r = load_mesh(&self.full, &self.bare, self.mips, &mut |f: &str| self.assets.read(f));
@@ -169,7 +182,9 @@ impl Gpu {
                     }
                 }
                 Done::Image(name, r) => {
-                    if self.loader.flying.remove(&(Kind::Image, name.clone())) && !self.preloaded(Kind::Image, &name) {
+                    // So may an http answer have: that picture is the newer one.
+                    let wanted = self.loader.flying.remove(&(Kind::Image, name.clone()));
+                    if wanted && !self.preloaded(Kind::Image, &name) && !self.net_images.contains_key(&name) {
                         let (img, levels) = match r {
                             Ok((img, levels)) => (Ok(img), levels),
                             Err(e) => (Err(e), None),
@@ -241,5 +256,32 @@ impl Gpu {
             }
         }
         state
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    struct Broken;
+    impl Assets for Broken {
+        fn read(&mut self, _: &str) -> Result<Option<Vec<u8>>, String> {
+            panic!("a broken decoder")
+        }
+    }
+
+    #[test]
+    fn a_panic_fails_its_own_file() {
+        let mut loader = Loader::default();
+        for full in ["a", "b"] {
+            assert!(loader.send(Job { kind: Kind::Image, full: full.into(), bare: full.into(), mips: false, assets: Box::new(Broken) }));
+        }
+        let (_, rx) = loader.link.as_ref().unwrap();
+        for full in ["a", "b"] {
+            match rx.recv().unwrap() {
+                Done::Image(name, Err(e)) => assert!(name == full && e.contains("panicked"), "{name}: {e}"),
+                _ => panic!("not a failed image"),
+            }
+        }
     }
 }

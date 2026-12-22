@@ -128,7 +128,10 @@ impl Gpu {
             .collect();
         scenes.sort_by_key(|&(k, s)| (k, s.order));
         if !scenes.is_empty() {
-            let shadow = scenes.iter().filter_map(|(_, s)| s.light.shadows.map(|sh| sh.size)).max();
+            let shadow = scenes.iter().filter_map(|(_, s)| s.light.shadows).fold(None, |most: Option<(u32, usize)>, sh| {
+                let (size, n) = most.unwrap_or_default();
+                Some((size.max(sh.size), n.max(sh.cascades)))
+            });
             let mut culled: Vec<(Option<u32>, usize, draw::Cull)> = scenes
                 .iter()
                 .flat_map(|(_, s)| s.draws.iter())

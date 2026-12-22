@@ -1,22 +1,50 @@
-// How much sun reaches a point (1: all, 0: in shadow): 3 x 3 looks into the
-// shadow map, each filtered by the sampler, `shadow.z` texels apart; fading
-// to none at the map's edge.
-fn ys_sunlit(world: vec3<f32>, n: vec3<f32>) -> f32 {
-    if (u.shadow.x < 0.5) { return 1.0; }
-    let p = u.light_vp * vec4<f32>(world + n * u.shadow2.x, 1.0);
+// Where a point is in the sun's shadow map `k`: clip x and y, depth, and how
+// near the map's edge (0 the middle, 1 the edge; 2 outside).
+fn ys_sun_at(k: u32, world: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+    let p = u.light_vp[k] * vec4<f32>(world + n * u.sun_tile[k].w, 1.0);
     let ndc = p.xyz / p.w;
-    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
     let edge = max(abs(ndc.x), abs(ndc.y));
-    if (edge >= 1.0 || ndc.z <= 0.0 || ndc.z >= 1.0) { return 1.0; }
-    let d = ndc.z - u.shadow.w;
+    if (edge >= 1.0 || ndc.z <= 0.0 || ndc.z >= 1.0) { return vec4<f32>(ndc, 2.0); }
+    return vec4<f32>(ndc, edge);
+}
+
+// How much sun map `k` lets through at a place in it (`ys_sun_at`): 3 x 3
+// looks, each filtered by the sampler, `shadow.z` texels apart.
+fn ys_sun_look(k: u32, at: vec4<f32>) -> f32 {
+    let uv = vec2<f32>(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5);
+    let tile = u.sun_tile[k];
+    let d = at.z - tile.z;
     let step = u.shadow.y * max(u.shadow.z, 0.0) * 0.5;
+    // Half a texel in, so the filter doesn't read the tile beside it.
+    let inset = vec2<f32>(u.shadow.y * 0.5);
     var sum = 0.0;
     for (var y = -1; y <= 1; y = y + 1) {
         for (var x = -1; x <= 1; x = x + 1) {
-            sum = sum + textureSampleCompareLevel(shadow_map, shadow_samp, uv + vec2<f32>(f32(x), f32(y)) * step, d);
+            let q = clamp(uv + vec2<f32>(f32(x), f32(y)) * step, inset, 1.0 - inset);
+            sum = sum + textureSampleCompareLevel(shadow_map, shadow_samp, tile.xy + q * u.shadow2.xy, d);
         }
     }
-    return mix(sum / 9.0, 1.0, smoothstep(0.85, 1.0, edge));
+    return sum / 9.0;
+}
+
+// How much sun reaches a point (1: all, 0: in shadow), from the sharpest
+// shadow map that has it. Near that map's edge it blends into the next map,
+// and at the last one's edge to none.
+fn ys_sunlit(world: vec3<f32>, n: vec3<f32>) -> f32 {
+    let count = u32(u.shadow.x);
+    for (var k = 0u; k < count; k = k + 1u) {
+        let at = ys_sun_at(k, world, n);
+        if (at.w >= 1.0) { continue; }
+        let look = ys_sun_look(k, at);
+        let fade = smoothstep(0.85, 1.0, at.w);
+        if (k + 1u == count) { return mix(look, 1.0, fade); }
+        if (fade <= 0.0) { return look; }
+        let next = ys_sun_at(k + 1u, world, n);
+        // The next map may not reach back this near: this one is all there is.
+        if (next.w >= 1.0) { return look; }
+        return mix(look, ys_sun_look(k + 1u, next), fade);
+    }
+    return 1.0;
 }
 
 // The ambient light on a surface facing `n`: the light3d's `ambient`, or
