@@ -514,6 +514,10 @@ slots, so the next offline start sees them. `run --record` stores the slots the 
 the recording, and `replay` and `shot` start from those and never write, so replays stay
 deterministic. See [prelude/save.md](prelude/save.md).
 
+While you debug, `say`, `out` and `println` in game code print a line too, as the `log` effect
+does: to the terminal (stderr) on the desktop, to the console in the browser. They are not
+effects, so a hosting game or a remote log never sees them; ship the `log` effect.
+
 Sound is output only, so it never affects record/replay. `replay`, `shot` and `run --mute` stay
 silent and print `[sound] name` instead, and so does `run` when there is no audio device (a voice
 prints `[sound] name id=car loop` when it starts and `[sound-stop] car` when stopped). The
