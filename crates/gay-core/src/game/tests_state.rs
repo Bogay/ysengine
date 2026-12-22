@@ -822,6 +822,34 @@ fn a_changed_data_file_runs_init_again_and_keeps_the_state() {
     game.update(&json!({"dt": 0.0}));
     assert_eq!(game.state(), &json!({"n": 12, "kinds": 1, "gold": 9}));
 
+    // Changed while the code didn't compile: init sees it once it does.
+    let code = std::fs::read_to_string(dir.join("main.ys")).unwrap();
+    write_and_bump_mtime(&dir.join("main.ys"), &code.replace("defn view(s): vector()", "defn view(s): vector("), 8);
+    assert!(game.poll_reload());
+    assert!(game.error.is_some());
+    write_and_bump_mtime(&dir.join("data/items.yaml"), "gold: 11\n", 8);
+    game.poll_reload();
+    assert!(game.error.is_some(), "the code is still bad");
+    write_and_bump_mtime(&dir.join("main.ys"), &code, 10);
+    assert!(game.poll_reload());
+    assert!(game.error.is_none(), "{:?}", game.error);
+    game.update(&json!({"dt": 0.0}));
+    assert_eq!(game.state(), &json!({"n": 22, "kinds": 1, "gold": 11}));
+
+    // Good data doesn't hide a bad scene file.
+    std::fs::create_dir_all(dir.join("scenes")).unwrap();
+    std::fs::write(dir.join("scenes/one.yaml"), "entities: [\n").unwrap();
+    assert!(game.poll_scenes());
+    write_and_bump_mtime(&dir.join("data/items.yaml"), "gold: 12\n", 10);
+    game.poll_reload();
+    assert!(game.error.as_deref().is_some_and(|e| e.contains("[scene]")), "{:?}", game.error);
+    std::fs::remove_file(dir.join("scenes/one.yaml")).unwrap();
+    game.poll_scenes();
+    game.poll_reload();
+    assert!(game.error.is_none(), "{:?}", game.error);
+    game.update(&json!({"dt": 0.0}));
+    assert_eq!(game.state()["gold"], 12);
+
     // A new file counts too; other files in data/ don't.
     std::fs::write(dir.join("data/notes.txt"), "x").unwrap();
     assert!(!game.poll_reload());

@@ -440,6 +440,9 @@ pub struct Game {
     /// Why the last changed data file couldn't be read; the game waits for a
     /// good one and keeps the data it had.
     data_error: Option<String>,
+    /// `env.data` changed since `init` last saw it: the next good reload runs
+    /// init again, however the change came in.
+    data_changed: bool,
     /// The stamp of the last load that compiled, to tell which files an
     /// error without a line number may be in.
     good_stamp: Vec<(PathBuf, Option<SystemTime>)>,

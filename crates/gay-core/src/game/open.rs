@@ -96,6 +96,7 @@ impl Game {
             good_stamp: Vec::new(),
             data_stamp: Vec::new(),
             data_error: None,
+            data_changed: false,
             config: Config::from_json(&Value::Null),
             raw_config: json!({}),
             first_config: None,
@@ -197,7 +198,10 @@ impl Game {
         self.data_stamp = self.stamp_data();
         self.data_error = None;
         match save::read_data(&*self.platform, &self.dir) {
-            Ok(d) => self.data = d,
+            Ok(d) => {
+                self.data_changed |= self.has_state && d != self.data;
+                self.data = d;
+            }
             Err(e) => {
                 self.error = Some(format!("{e:#}"));
                 return Ok(());

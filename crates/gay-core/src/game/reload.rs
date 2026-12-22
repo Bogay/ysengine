@@ -220,13 +220,17 @@ impl Game {
     /// when init changed, first add the keys a fresh init(env) has that the
     /// state lacks (driver.ys `engine-merge-init`), so a new field gets its
     /// first value without losing the rest of the state.
+    /// It does the same when the data files changed, as only init sees them.
     pub(super) fn redraw_after_reload(&mut self, merge_init: bool) {
-        let r = if merge_init {
+        let data = std::mem::take(&mut self.data_changed);
+        let r = if merge_init || data {
             self.run_call(&Call::Fn("engine-merge-init-env", vec![self.env()]), "init")
         } else {
             self.run_step("!ys-0\n=>: engine-redraw()\n", "view")
         };
         if let Err(e) = r {
+            // Once the code is fixed, init still has to see the new data.
+            self.data_changed = data;
             self.error = Some(e.0);
         }
     }
@@ -245,7 +249,7 @@ impl Game {
         if self.error.is_none() {
             if let Some(e) = &self.data_error {
                 self.error = Some(e.clone());
-            } else if data {
+            } else if self.data_changed {
                 // Only init sees env.data, so it runs again.
                 self.redraw_after_reload(true);
             }
@@ -275,7 +279,11 @@ impl Game {
             Ok(d) => {
                 self.data = d;
                 self.data_error = None;
-                self.error = None;
+                self.data_changed = true;
+                // A bad scene file still stops the game.
+                if !self.scene_error {
+                    self.error = None;
+                }
             }
             Err(e) => {
                 let e = format!("{e:#}");
