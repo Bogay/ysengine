@@ -114,10 +114,7 @@ impl Http {
         if !self.public_only {
             return Ok(r);
         }
-        let host = url::Url::parse(&r.url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
-        if local_name(&host) {
-            return Err(failed(format!("{host} is this machine or its network, which a sandboxed game can't reach")));
-        }
+        refuse_local(&r.url)?;
         r.public_only = true;
         Ok(r)
     }

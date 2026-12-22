@@ -69,6 +69,7 @@ mod video;
 mod profiling;
 mod render;
 mod rules;
+mod sandbox;
 mod runtime;
 
 /// The files of a zip, `.gay` or `.tgz` (crates/gay-formats/src/load_archive.rs, with its caps

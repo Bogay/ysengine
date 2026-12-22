@@ -229,6 +229,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not PLAIN:
             self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
             self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
+        # A launcher's sandboxed frame (web/frame.html) has an opaque origin,
+        # so the engine's own files, which it loads, are readable from any
+        # origin. Game folders and /fs/ are not.
+        if self.command in ('GET', 'HEAD') and self.path.startswith(('/web/', '/src/', '/plugins/')):
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.send_header('Cross-Origin-Resource-Policy', 'cross-origin')
         self.send_header('Cache-Control', 'no-cache')
         super().end_headers()
 

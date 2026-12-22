@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A sandboxed frame for games in the browser.** `web/frame.html` runs a game someone else made
+  inside an `<iframe sandbox>` with an opaque origin: no storage of its own, with saves, `user://`
+  files and secrets kept by the page that opened it over a `MessagePort`, and `http`, `open`,
+  `notify`, `secrets` and `net` only as that page's `allow` list says, read by the same code as
+  `gay run --sandboxed --allow` (docs/frame.md). It is the first part of a browser game launcher.
 - **Play-mode edits written back to the scene (editor UX phase 7).** While playing, the Inspector's
   pos, rot, scale, tags and props rows are fields: Enter writes a value into the scene and the
   running game. **Keep** and **Keep all** write the values the game has now into the scene, so what

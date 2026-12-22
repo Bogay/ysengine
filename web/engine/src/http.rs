@@ -53,13 +53,17 @@ pub fn http_servers(config: &str, overrides: &str) -> Result<String, JsError> {
 /// list of hosts, from [`http_hosts`]): `{"request" {id post url body
 /// headers timeout}}` to send, with `headers` as `[name value]` pairs and
 /// `timeout` in seconds, or `{"id" .. "answer" {..}}`, the answer it gets
-/// at once.
+/// at once. With `public_only` (a sandboxed game, web/sandbox.js), a
+/// request to this machine or its network by name is refused too, as
+/// `gay run --sandboxed` refuses it; a name that only resolves there is
+/// not seen here, since a page is not told the address fetch reaches.
 #[wasm_bindgen(js_name = httpCheck)]
-pub fn http_check(effect: &str, allow: &str) -> Result<String, JsError> {
+pub fn http_check(effect: &str, allow: &str, public_only: Option<bool>) -> Result<String, JsError> {
     let e = parse("http effect", effect)?;
     let allow: Vec<String> = serde_json::from_value(parse("http allow-list", allow)?)
         .map_err(|err| JsError::new(&format!("http allow-list: {err}")))?;
-    Ok(match http::check(&e, &allow) {
+    let public = public_only.unwrap_or(false);
+    Ok(match http::check(&e, &allow).and_then(|r| if public { http::refuse_local(&r.url).map(|()| r) } else { Ok(r) }) {
         Ok(r) => json!({"request": {
             "id": r.id,
             "post": r.post,
