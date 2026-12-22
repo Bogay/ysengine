@@ -165,6 +165,20 @@ pub fn without_edges(input: &Value) -> Value {
     i
 }
 
+/// The inputs of a `step` of n updates: `input` on the first, the rest hold
+/// its keys and mouse down; without one, nothing pressed.
+pub fn step_inputs(n: usize, dt: f64, input: Option<&Value>) -> Vec<Value> {
+    let none = json!({});
+    let first = input.filter(|i| i.is_object());
+    let rest = first.map(without_edges).unwrap_or(json!({}));
+    let mut inputs = vec![rest; n];
+    if let Some(i) = inputs.first_mut() {
+        *i = first.unwrap_or(&none).clone();
+    }
+    inputs.iter_mut().for_each(|i| i["dt"] = json!(dt));
+    inputs
+}
+
 /// Something a turn-based game updates on.
 pub fn has_edge(input: &Value) -> bool {
     let nonempty = |k: &str| input.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());
@@ -288,5 +302,15 @@ mod tests {
         assert_eq!(g["pressed"], json!({"a": true, "b": true}));
         assert_eq!(g["text"], "ab");
         assert_eq!(g["mouse"], json!({"x": 5, "y": 6, "pressed": true, "wheel": 2.0, "clicks": 2}));
+    }
+
+    #[test]
+    fn a_step_holds_its_input_down() {
+        assert_eq!(step_inputs(2, 0.5, None), vec![json!({"dt": 0.5}); 2]);
+        assert!(step_inputs(0, 0.5, Some(&json!({"keys": {"z": true}}))).is_empty());
+        let i = step_inputs(3, 0.5, Some(&json!({"keys": {"z": true}, "pressed": {"z": true}, "text": "z"})));
+        assert_eq!(i[0], json!({"dt": 0.5, "keys": {"z": true}, "pressed": {"z": true}, "text": "z"}));
+        assert_eq!((&i[1]["keys"], &i[1]["pressed"], &i[1]["text"]), (&json!({"z": true}), &json!({}), &json!("")));
+        assert_eq!(i[1], i[2]);
     }
 }

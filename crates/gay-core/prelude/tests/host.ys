@@ -18,6 +18,7 @@ host-test-zoom =: host-viewport("edit" [0 0 200 200] {"camera" {"zoom" 2 "x" 100
   expect("pause" host-pause("edit") {"game" "pause" "id" "edit"})
   expect("step" host-step("edit") {"game" "step" "id" "edit" "ticks" 1})
   expect("step 5" host-step("edit" 5) {"game" "step" "id" "edit" "ticks" 5})
+  expect("step with input" host-step("edit" 5 {"keys" {"right" true}}) {"game" "step" "id" "edit" "ticks" 5 "input" {"keys" {"right" true}}})
   expect("keep" host-keep("edit" "play") {"game" "keep" "id" "edit" "as" "play"})
   expect("recall" host-recall("edit") {"game" "recall" "id" "edit" "as" "kept"})
   expect("state" host-state("edit") {"game" "state" "id" "edit"})

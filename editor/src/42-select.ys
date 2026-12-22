@@ -312,11 +312,16 @@ defn ed-arrows?(s ui in):
   free =: (nil?(kind) || (kind == "button") || (kind == "toggle"))
   =>: boolean(free && s.hist && (s.mode != "play") && seq(ed-sels(s)) && not(get(held "ctrl") || get(held "alt") || get(held "meta")))
 
+# While playing they are the game's: the lists on the left keep the focus
+# after a click, and would move the selection as the hero walks.
+defn ed-arrows-play?(s ui):
+  =>: boolean((s.mode == "play") && some(\(_ == get(ui "focus")) ["ent-list" "scene-list"]))
+
 # Then the ui doesn't see them: up and down would move its focus, left and
 # right flip a toggle.
 defn ed-ui-input(s in):
   in =:
-    if ed-arrows?(s get(s "ui") in):
+    if (ed-arrows?(s get(s "ui") in) || ed-arrows-play?(s get(s "ui"))):
       then:
         ks =: keys(ED-ARROWS)
         =>: merge(in {"pressed" apply(dissoc get(in "pressed" {}) ks) "repeated" apply(dissoc get(in "repeated" {}) ks)})

@@ -1,0 +1,83 @@
+!ys-0
+# Commands for an agent that plays and tidies up: play with keys (35-live.ys),
+# rename-scene and delete-scene, timeline, and slice's pivot (90-cmd.ys). The
+# arrows while playing (42-select.ys) and a camera's missing target (41-camera.ys).
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+  - {id: b, pos: [50, 50]}
+  camera: {follow: ghost}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}, {name: two.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
+defn cmd(s c): test-update(s {"cmd" c})
+defn reply(r): first(replies(r.1))
+defn games(r): filterv(\(get(_ "game")) r.1)
+defn paths(r kind): mapv(\(get(_ "path")) filter(\(get(_ "fs") == kind) r.1))
+
+s1 =: test-step(test-init(1) listed)
+s2 =: test-step(s1 {"fs" {"open" {"data" doc}}})
+error =: \(get(reply(cmd(s2 _)) "error"))
+
+# ---- play with keys
+p1 =: cmd(s2 {"cmd" "play" "ticks" 30 "keys" ["right"]})
+p2 =: cmd(p1.0 {"cmd" "play" "ticks" 5 "keys" ["right" "z"]})
+p3 =: cmd(p2.0 {"cmd" "play" "ticks" 2})
+p4 =: cmd(p3.0 {"cmd" "play"})
+p5 =: cmd(p4.0 {"cmd" "play" "on" false})
+defn stepped(r): last(filter(\(get(_ "game") == "step") r.1))
+
+# ---- scenes
+ren =: cmd(s2 {"cmd" "rename-scene" "to" "start"})
+ren2 =: test-update(ren.0 {"fs" {"scene-rename" {"ok" true}}})
+del-two =: cmd(s2 {"cmd" "delete-scene" "scene" "two"})
+del-two2 =: test-update(del-two.0 {"fs" {"scene-delete" {"ok" true}}})
+del =: cmd(s2 {"cmd" "delete-scene" "scene" "level"})
+del2 =: test-update(del.0 {"fs" {"scene-delete" {"ok" true} "open" {"data" {"entities" []}}}})
+del-bad =: test-update(del.0 {"fs" {"scene-delete" {"error" "read only"}}})
+dirty =: test-step(s2 {"cmd" {"cmd" "set" "id" "a" "path" "rot" "value" 1}})
+
+# ---- the timeline
+t1 =: test-step(s2 {"cmd" {"cmd" "anim-new" "clip" "bob"}})
+t2 =: test-step(t1 {"cmd" {"cmd" "timeline" "on" false}})
+t3 =: test-step(t2 {"cmd" {"cmd" "anim-key" "clip" "bob" "path" "rot" "t" 0 "v" 1}})
+t4 =: test-step(t3 {"cmd" {"cmd" "timeline"}})
+defn open?(s): boolean(get(ed-tl(s) "open"))
+
+# ---- slice
+cut =: \(ed-cmd-slice-pivoted(_ [0.5 1]))
+
+# ---- the arrows, and the camera's target
+playing =: assoc-in(p4.0 ["ui" "focus"] "ent-list")
+arrow =: hash-map("pressed" hash-map("down" true "x" true))
+sc =: test-step(ed-select(s2 [] nil) {})
+
+=>: check(
+  expect("play with ticks starts Play, holds the game and runs them" map(\(get(_ "game")) games(p1)) ["play" "pause" "step"])
+  expect("with the keys held, new in the first" select-keys(stepped(p1) ["ticks" "input"]) {"ticks" 30 "input" {"keys" {"right" true} "pressed" {"right" true} "released" {}}})
+  expect("it replies the mode" select-keys(reply(p1) ["ok" "mode" "ticks"]) {"ok" true "mode" "play" "ticks" 30})
+  expect("a key held on is not pressed again" get(stepped(p2) "input") {"keys" {"right" true "z" true} "pressed" {"z" true} "released" {}})
+  expect("and is released when left out" get(stepped(p3) "input") {"keys" {} "pressed" {} "released" {"right" true "z" true}})
+  expect("play without ticks goes on in real time" map(\(get(_ "game")) games(p4)) ["play"])
+  expect("stop forgets the keys" vector(p5.0.mode get(p5.0 "cmd-keys")) ["edit" nil])
+  expect("keys need ticks" clojure::string/includes?(error({"cmd" "play" "keys" ["z"]}) "ticks") true)
+  expect("ticks is a count" clojure::string/includes?(error({"cmd" "play" "ticks" 0}) "ticks") true)
+  expect("rename-scene moves the file" paths(ren "rename") ["scenes/level.yaml"])
+  expect("then replies both names" select-keys(reply(ren2) ["ok" "scene" "renamed"]) {"ok" true "scene" "start" "renamed" "level"})
+  expect("a taken name is refused" get(reply(cmd(s2 {"cmd" "rename-scene" "to" "two"})) "ok") false)
+  expect("only the open scene is renamed" get(reply(cmd(s2 {"cmd" "rename-scene" "scene" "two" "to" "x"})) "ok") false)
+  expect("delete-scene removes another scene's file" paths(del-two "delete") ["scenes/two.yaml"])
+  expect("and stays in the open one" select-keys(reply(del-two2) ["ok" "scene" "deleted"]) {"ok" true "scene" "level" "deleted" "two"})
+  expect("it leaves the list" mapv(\(get(_ "name")) del-two2.0.scenes) ["level"])
+  expect("deleting the open one opens the next" select-keys(reply(del2) ["ok" "scene" "deleted"]) {"ok" true "scene" "two" "deleted" "level"})
+  expect("a failed delete is an error" select-keys(reply(del-bad) ["ok" "error"]) {"ok" false "error" "read only"})
+  expect("unsaved changes ask first" get(reply(cmd(dirty {"cmd" "delete-scene" "scene" "level"})) "ok") false)
+  expect("no such scene" get(reply(cmd(s2 {"cmd" "delete-scene" "scene" "zz"})) "ok") false)
+  expect("anim commands open the Timeline, unless timeline closed it" mapv(open? [t1 t2 t3 t4]) [true false false true])
+  expect("slice's pivot goes on the regions that name none" cut({"a" [0 0 8 8] "b" {"rect" [8 0 8 8] "pivot" [0 0]} "c" nil}) {"a" {"rect" [0 0 8 8] "pivot" [0.5 1]} "b" {"rect" [8 0 8 8] "pivot" [0 0]} "c" nil})
+  expect("a pivot with nothing to put it on is refused" get(reply(cmd(s2 {"cmd" "slice" "image" "hero" "pivot" [0.5 1]})) "ok") false)
+  expect("while playing, the arrows are the game's, not the list's" get(ed-ui-input(playing arrow) "pressed") {"x" true})
+  expect("a camera that follows an id with no entity says so" clojure::string/includes?(pr-str(ui-view(sc.ui)) "ghost  (no such entity)") true)
+  )

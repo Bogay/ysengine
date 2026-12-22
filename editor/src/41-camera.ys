@@ -274,9 +274,13 @@ defn ed-sc-row(s b ui i row):
       ed-greyed: ui not(own) "sc-ambient" \(ui-color(_ "sc-ambient" ed-row-r(b i) if(string?(get(doc "ambient")) get(doc "ambient") "#ffffff")))
     (kind == "follow"):
       ids =: ed-ids(s)
-      idx =: first(keep-indexed(\(when((_2 == get(cam "follow")) _1)) ids))
+      follow =: get(cam "follow")
+      idx =: first(keep-indexed(\(when((_2 == follow) _1)) ids))
+      # An id with no entity (yet) shows as what it is, not as unset.
+      lost =: some?(follow) && nil?(idx)
+      opts =: vec(concat(["(none)"] ids if(lost vector(str(follow "  (no such entity)")) [])))
       ui =: ed-scene-label(ui b i "Follow" "The entity the camera follows")
-      ui-dropdown: ui "sc-follow" r vec(cons("(none)" ids)) if(idx (idx + 1) 0)
+      ui-dropdown: ui "sc-follow" r opts if(lost (count(ids) + 1) if(idx (idx + 1) 0))
     (kind == "offset"):
       ui =: ed-scene-label(ui b i "Offset" "Added to the target - look ahead or above")
       ui-vector: ui "sc-offset" r ed-cam-pair(get(cam "offset") 0) {"decimals" 0}
@@ -336,7 +340,8 @@ defn ed-scene-edits(s ui):
   if map?(cam):
     then:
       fi =: ui-value(ui "sc-follow" 0)
-      s =: if(ch("sc-follow") ed-scene-edit(s ["camera" "follow"] if((fi > 0) nth(ed-ids(s) (fi - 1) nil) nil) "Camera follow") s)
+      # Past the entities is the missing id there was: no change.
+      s =: if((ch("sc-follow") && (fi <= count(ed-ids(s)))) ed-scene-edit(s ["camera" "follow"] if((fi > 0) nth(ed-ids(s) (fi - 1) nil) nil) "Camera follow") s)
       s =: if(ch("sc-offset") ed-scene-edit(s ["camera" "offset"] v("sc-offset") "Camera offset") s)
       s =: if(ch("sc-zoom") ed-scene-edit(s ["camera" "zoom"] max(0.05 v("sc-zoom")) "Camera zoom") s)
       s =: if(ch("sc-smoothing") ed-scene-edit(s ["camera" "smoothing"] v("sc-smoothing") "Camera smoothing") s)

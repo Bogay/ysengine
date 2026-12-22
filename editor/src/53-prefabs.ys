@@ -184,9 +184,10 @@ defn ed-prefab-instance?(e): boolean(e && (get(e "prefab") || map?(get(e "childr
 
 defn ed-prefab-path(name): str("prefabs/" name ".yaml")
 
-# `prefab: name` as a scene or prefab file writes it (YAML or JSON).
+# `prefab: name` as a scene or prefab file writes it (YAML or JSON), and
+# not a longer key that ends in it (spawn-prefab).
 defn ed-prefab-uses-re(name):
-  re-pattern: str("(\\bprefab[\"']?\\s*:\\s*[\"']?)" clojure::string/replace(str(name) "." "[.]") "([\"']?\\s*(?:[,}\\]#\\r\\n]|$))")
+  re-pattern: str("((?:^|[^\\w-])prefab[\"']?\\s*:\\s*[\"']?)" clojure::string/replace(str(name) "." "[.]") "([\"']?\\s*(?:[,}\\]#\\r\\n]|$))")
 
 defn ed-prefab-text-uses(text name): count(re-seq(ed-prefab-uses-re(name) str(text)))
 

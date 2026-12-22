@@ -20,7 +20,7 @@ defn ed-cmd-fx-show(s id):
   mode =: if(sys? "blocks" "preview")
   st =: merge(st hash-map("tab" 4 "fx" id "fx-mode" mode "fx-t" if(same get(st "fx-t" 0) 0) "fx-playing" false "fx-ask" ED-FX-ASK "fxb-text" {}))
   s =: assoc-in(assoc(s "tool" "assets") ["tools" "assets"] st)
-  if sys?: s ed-tl-merge(s {"open" true})
+  if sys?: s ed-tl-merge(s {"open" not(boolean(get(ed-tl(s) "shut")))})
 
 # A problem with its numbers blanked: deleting or moving a cue or block
 # renumbers the problems after it ("cue 3 ..." becomes "cue 2 ..."), which

@@ -9,7 +9,7 @@
 //!   {"game" "open" "id" id "dir" "examples/games/tumble" "scenes" {...} "prefabs" {...}}
 //!   {"game" "restart" "id" id "scenes" ... "prefabs" ...}
 //!   {"game" "play"|"pause"|"close" "id" id}
-//!   {"game" "step" "id" id "ticks" n}
+//!   {"game" "step" "id" id "ticks" n "input" {...}}
 //!   {"game" "keep"|"recall" "id" id "as" k}
 //!   {"game" "state" "id" id}, {"game" "set-state" "id" id "state" s}
 //!   {"game" "eval" "id" id "code" ys "set" b "n" k}
@@ -44,7 +44,7 @@
 //! replayed from the start); the next restart begins a new one.
 
 use gay_render::draw::{self, HostedView, Placement};
-use gay_render::host_input::{gather, has_edge, routed, without_edges};
+use gay_render::host_input::{gather, has_edge, routed, step_inputs, without_edges};
 use gay_core::game::Game;
 use gay_core::platform::Overlay;
 use gay_core::save::Saves;
@@ -1341,7 +1341,7 @@ impl Hosts {
                     0 => 0.0,
                     r => 1.0 / r as f64,
                 };
-                let mut inputs = vec![json!({"dt": dt}); n];
+                let mut inputs = step_inputs(n, dt, e.get("input"));
                 if let Some(first) = inputs.first_mut() {
                     if let Some(edit) = h.scene_edit.take() {
                         first["scene-edit"] = edit;
