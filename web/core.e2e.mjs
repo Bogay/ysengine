@@ -177,10 +177,12 @@ defn update(state in):
 defn view(state):
   =>: vector()
 `;
-  const ask = async (page, text = ASKER, want = 3, sent = []) => {
+  // `reloadThen`: once `text` has its answers, load the page again and run
+  // that game instead (what the page kept is all it starts with).
+  const ask = async (page, text = ASKER, want = 3, sent = [], reloadThen = null) => {
     const { p } = await open(page);
     p.on('request', (r) => sent.push([r.url(), r.headers()]));
-    const got = await p.evaluate(async ({ text, want }) => {
+    const run = (text, want) => p.evaluate(async ({ text, want }) => {
       const g = window.game;
       g.running = false;
       await new Promise((r) => setTimeout(r, 100));
@@ -193,6 +195,14 @@ defn view(state):
       }
       return { error: g.error ?? 'no answers', got: (await g.getState())?.got };
     }, { text, want });
+    const first = await run(text, want);
+    if (!reloadThen || first.error) {
+      await p.close();
+      return first;
+    }
+    await p.reload();
+    await p.waitForFunction(() => window.game?.hasState || window.game?.error, null, { timeout: 120000 });
+    const got = await run(reloadThen.text, reloadThen.want);
     await p.close();
     return got;
   };
@@ -227,6 +237,22 @@ defn view(state):
   check('secrets on the core: the request goes out with the secret in its header', !keptCore.error && k.with?.ok === true && withToken?.[1]['x-token'] === 's3cret-e2e', JSON.stringify([keptCore.error, k.with?.ok, withToken?.[1]]).slice(0, 300));
   check('secrets on the core: a header naming no stored secret fails the request, unsent', /no secret named/.test(k.without?.error ?? '') && !coreSent.some(([url]) => url.endsWith('?without')), JSON.stringify(k.without));
   check('secrets on the core: the page keeps them, sealed', keptCore.stored?.length === 1 && !JSON.stringify(keptCore).includes('s3cret-e2e'), JSON.stringify(keptCore.stored));
+  // A secret only the page's vault holds (set before a reload) reaches the
+  // core: the game after the reload never sets it.
+  const USER = `!ys-0
+defn config():
+  =>: hash-map("title" "keeper" "width" 64 "height" 64 "tick-rate" 60 "http" vector("localhost:${port}"))
+defn init(env):
+  =>: fx(hash-map("got" hash-map()) http-get("later" "${file}?later" hash-map("X-Token" http-secret("token"))))
+defn update(state in):
+  =>: assoc(state "got" merge(state.got get(in "http" hash-map())))
+defn view(state):
+  =>: vector()
+`;
+  const laterSent = [];
+  const later = await ask(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`, KEEPER, 2, laterSent, { text: USER, want: 1 });
+  const laterToken = laterSent.find(([url]) => url.endsWith('?later'));
+  check('secrets on the core: a secret kept before a reload goes out after it', !later.error && later.got?.later?.ok === true && laterToken?.[1]['x-token'] === 's3cret-e2e', JSON.stringify([later.error, later.got?.later, laterToken?.[1]]).slice(0, 300));
   const keptEq = JSON.stringify(sorted(keptCore.got)) === JSON.stringify(sorted(keptPage.got));
   check('secrets: the same answers as on play.html', keptEq, keptEq ? '' : `core ${JSON.stringify(sorted(keptCore.got)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(keptPage.got)).slice(0, 400)}`);
 

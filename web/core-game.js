@@ -19,8 +19,9 @@
 // A `pick` is answered by the page's renderer, and the page's vault keeps the
 // secrets the core's requests use (secrets.js).
 //
-// Not on the core yet, so not in this mode: packs over http, hosted games, online play, hot reload that keeps the
-// state, and the dev tools that ask the YS runtime (debugger, profiler).
+// Not on the core yet, so not in this mode: packs over http, hosted games,
+// online play, hot reload that keeps the state, and the dev tools that ask
+// the YS runtime (debugger, profiler).
 import { Game, fontList } from './engine.js';
 import { send } from './http.js';
 import { loadEngine } from './wasm.js';
