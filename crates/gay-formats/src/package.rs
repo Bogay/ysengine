@@ -1001,9 +1001,11 @@ pub fn lock_from(v: &Value) -> Result<Lock, String> {
     Ok(lock)
 }
 
-/// A value as YAML text: JSON's form for strings and data is valid YAML.
+/// A value as YAML text: JSON's form for strings and data is valid YAML once
+/// [`crate::plugin_manifest::yaml_safe`] escapes what YAML would read back
+/// differently (a NEL in a source, #1056).
 fn y(v: &Value) -> String {
-    serde_json::to_string(v).unwrap_or_default()
+    crate::plugin_manifest::yaml_safe(serde_json::to_string(v).unwrap_or_default())
 }
 
 impl Lock {
@@ -1070,6 +1072,25 @@ impl Lock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Strings with characters JSON writes as they are but YAML reads
+    /// otherwise (fuzz/regressions/package-lock/crash-cee8da9...: a NEL in
+    /// a source) read back as written.
+    #[test]
+    fn a_lock_keeps_characters_yaml_would_change() {
+        let odd = "a\u{85}b\u{7f}c\u{9f}d\u{2028}e\u{2029}f\u{feff}g\u{202d}h";
+        let mut lock = Lock::default();
+        let mut extra = Map::new();
+        extra.insert(format!("note{odd}"), json!([odd, {"k": odd}]));
+        let e = Entry { source: format!("path:x{odd}"), resolved: format!("path:x{odd}"), hash: format!("sha256-{odd}"), extra, subdir: String::new(), version: None, purl: None };
+        lock.packages.insert("p".into(), e);
+        let text = lock.text();
+        assert!(!text.contains('\u{85}') && text.contains("\\u0085"), "{text}");
+        let back = parse_lock(&text).unwrap();
+        assert_eq!(back.text(), text);
+        assert_eq!(back.packages["p"].source, lock.packages["p"].source);
+        assert_eq!(back.packages["p"].extra, lock.packages["p"].extra);
+    }
 
     #[test]
     fn a_path_that_is_gay_meta_to_a_case_blind_disk_is_found() {
