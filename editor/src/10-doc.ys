@@ -264,11 +264,14 @@ defn ed-sized(prefabs e):
       else: hash-map()
   r =: get(body-fx "radius" get(body "radius" 12))
   sz =: get(body-fx "size" get(body "size" [32 32]))
-  shaped? =: map?(look) && some(\(contains?(look _1)) ED-SHAPES)
-  look-fx =: if(shaped? {} if(ball? {"circle" r} {"rect" sz}))
-  look-fx =: if((map?(look) && get(look "color")) look-fx assoc(look-fx "color" "#8fb6ff"))
+  # A list of looks (a sprite and a light) or one that draws something is
+  # the prefab's own; a prefab with no body and no look (a zone) stays
+  # unseen. Only a body without a drawn look gets a shape that matches it.
+  shaped? =: sequential?(look) || (map?(look) && some(\(contains?(look _1)) conj(ED-SHAPES "anim")))
+  look-fx =: if((shaped? || not(map?(body))) {} if(ball? {"circle" r} {"rect" sz}))
+  look-fx =: if((seq(look-fx) && not(map?(look) && get(look "color"))) assoc(look-fx "color" "#8fb6ff") look-fx)
   e =: if(seq(body-fx) assoc(e "body" merge(get(e "body" {}) body-fx)) e)
-  =>: if((seq(look-fx) && (map?(body) || not(shaped?))) assoc(e "look" merge(get(e "look" {}) look-fx)) e)
+  =>: if(seq(look-fx) assoc(e "look" merge(get(e "look" {}) look-fx)) e)
 
 # The colour an entity's look draws in (its own, else its prefab's).
 defn ed-color(prefabs e):

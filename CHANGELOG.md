@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **Editor fixes from the first editor-only example (Bellmarsh).** Adding a prefab whose look is a
+  list (a sprite and a light), or that has no look (a zone), no longer gives it a blue box of its
+  own. The selection box of a sprite uses its region's pivot from the atlas, and a look that plays
+  a frame clip gets a box (from the clip's first frame). Saving a whole number typed as a decimal
+  (`1.0`) no longer makes the next save report a change on disk.
 - **Play-mode edits written back to the scene (editor UX phase 7).** While playing, the Inspector's
   pos, rot, scale, tags and props rows are fields: Enter writes a value into the scene and the
   running game. **Keep** and **Keep all** write the values the game has now into the scene, so what

@@ -1,0 +1,16 @@
+!ys-0
+# The selection box of a sprite look (src/40-view.ys): its size and pivot
+# from the look, else from its region in the atlas, else from the first
+# frame of the clip it plays.
+
+atlas =:: {regions: {stand: {rect: [0, 0, 16, 24], pivot: [0.5, 1]}, flat: [16, 0, 8, 8], run-1: {rect: [0, 24, 16, 24], pivot: [0.5, 1]}}}
+s =: hash-map("tools" hash-map("assets" hash-map("atlases" hash-map("hero" atlas))) "fc" hash-map("clips" hash-map("run" hash-map("sheet" "hero" "frames" ["run-1"]))))
+
+=>: check(
+  expect("the region's pivot places the box" ed-look-box(s {"sprite" "hero" "region" "stand"} 1 1) [-8.0 -24 8.0 0])
+  expect("scaled" ed-look-box(s {"sprite" "hero" "region" "stand"} 2 2) [-16.0 -48 16.0 0])
+  expect("the look's own pivot wins" ed-look-box(s {"sprite" "hero" "region" "stand" "pivot" [0 0]} 1 1) [0 0 16 24])
+  expect("no pivot - from the top left" ed-look-box(s {"sprite" "hero" "region" "flat"} 1 1) [0 0 8 8])
+  expect("a look that plays a clip - its first frame" ed-look-box(s {"anim" "run"} 1 1) [-8.0 -24 8.0 0])
+  expect("with its own size" ed-look-box(s {"anim" "run" "w" 32 "h" 32} 1 1) [-16.0 -32 16.0 0])
+  expect("an unknown clip - no box" ed-look-box(s {"anim" "nope"} 1 1) nil))
