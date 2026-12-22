@@ -49,6 +49,24 @@ pub fn http_servers(config: &str, overrides: &str) -> Result<String, JsError> {
     Ok(json!({"servers": servers, "hosts": hosts, "warnings": warnings}).to_string())
 }
 
+/// A checked request as web/http.js `send` takes it: `headers` as
+/// `[name value]` pairs and `timeout` in seconds.
+pub(crate) fn request_json(r: &http::Request) -> Value {
+    json!({
+        "id": r.id,
+        "post": r.post,
+        "url": r.url,
+        "body": r.body,
+        "form": r.form,
+        "headers": r.headers,
+        "secrets": r.secrets,
+        "timeout": r.timeout.as_secs_f64(),
+        "image": r.image,
+        "pack": r.pack.as_ref().map(|p| json!({"name": p.name, "hash": p.hash, "game": p.game, "from": p.from})),
+        "upload": r.upload.as_ref().map(http::upload_json),
+    })
+}
+
 /// Check an http effect (JSON text) against the allow-list (JSON text of a
 /// list of hosts, from [`http_hosts`]): `{"request" {id post url body
 /// headers timeout}}` to send, with `headers` as `[name value]` pairs and
@@ -64,19 +82,7 @@ pub fn http_check(effect: &str, allow: &str, public_only: Option<bool>) -> Resul
         .map_err(|err| JsError::new(&format!("http allow-list: {err}")))?;
     let public = public_only.unwrap_or(false);
     Ok(match http::check(&e, &allow).and_then(|r| if public { http::refuse_local(&r.url).map(|()| r) } else { Ok(r) }) {
-        Ok(r) => json!({"request": {
-            "id": r.id,
-            "post": r.post,
-            "url": r.url,
-            "body": r.body,
-            "form": r.form,
-            "headers": r.headers,
-            "secrets": r.secrets,
-            "timeout": r.timeout.as_secs_f64(),
-            "image": r.image,
-            "pack": r.pack.as_ref().map(|p| json!({"name": p.name, "hash": p.hash, "game": p.game, "from": p.from})),
-            "upload": r.upload.as_ref().map(http::upload_json),
-        }}),
+        Ok(r) => json!({"request": request_json(&r)}),
         Err(answer) => json!({"id": http::request_id(&e), "answer": answer}),
     }
     .to_string())

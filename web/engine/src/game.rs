@@ -6,6 +6,12 @@
 //! input as JSON text, as a recording line has it. The effects the page has
 //! to carry out come back as JSON text. Nothing here touches a browser API:
 //! the page does the IO, so the same code runs in Node and in a Rust test.
+//!
+//! An `http` request is the core's from the effect to the answer (its
+//! checks, its secrets, how many are out, which input answers it). Only the
+//! sending is the page's: [`WebGame::take_http`] hands it the checked
+//! requests, it sends each with fetch (web/http.js `send`) and gives the
+//! answer back with [`WebGame::http_done`].
 
 use gay_core::game::Game;
 use gay_core::platform::{Disk, Meta, Platform};
@@ -60,6 +66,33 @@ struct Page {
     files: BTreeMap<String, Vec<u8>>,
     now: Rc<Cell<Duration>>,
     saved: Saved,
+    http: Outbox,
+}
+
+/// The `http` requests the core sent and the page has not answered: what
+/// the page has still to take ([`WebGame::take_http`]), and where each
+/// answer goes, by the number the request left under.
+#[derive(Default)]
+struct Requests {
+    next: u32,
+    to_send: Vec<(u32, Value)>,
+    replies: BTreeMap<u32, Box<dyn FnOnce(gay_http::Answer) + Send>>,
+}
+
+type Outbox = Rc<RefCell<Requests>>;
+
+/// The page's fetch as the core's transport: a request waits in the outbox
+/// until the page takes it.
+struct Fetch(Outbox);
+
+impl gay_http::Transport for Fetch {
+    fn send(&self, req: gay_http::Request, reply: Box<dyn FnOnce(gay_http::Answer) + Send>) {
+        let mut out = self.0.borrow_mut();
+        let n = out.next;
+        out.next = out.next.wrapping_add(1);
+        out.to_send.push((n, crate::http::request_json(&req)));
+        out.replies.insert(n, reply);
+    }
 }
 
 /// The save slots the game wrote since the page last took them: slot and
@@ -112,9 +145,8 @@ impl Platform for Page {
         self.now.get()
     }
 
-    /// No `http` yet: a request is refused as on a build without it.
     fn http_transport(&self) -> Option<Box<dyn gay_http::Transport>> {
-        None
+        Some(Box::new(Fetch(self.http.clone())))
     }
 
     /// The page keeps the slots (its storage): [`WebGame::take_saved`] hands them over.
@@ -129,6 +161,7 @@ pub struct WebGame {
     game: Game,
     now: Rc<Cell<Duration>>,
     saved: Saved,
+    http: Outbox,
 }
 
 fn parse(what: &str, json: &str) -> Result<Value, JsError> {
@@ -150,10 +183,11 @@ impl WebGame {
         };
         let now = Rc::new(Cell::new(Duration::ZERO));
         let saved = Saved::default();
-        let page = Page { files: files.files, now: now.clone(), saved: saved.clone() };
+        let http = Outbox::default();
+        let page = Page { files: files.files, now: now.clone(), saved: saved.clone(), http: http.clone() };
         let game = Game::open_on(Box::new(page), Path::new(ROOT), seed as u64, Saves::memory(slots), Value::Null, Value::Null)
             .map_err(|e| JsError::new(&format!("{e:#}")))?;
-        Ok(WebGame { game, now, saved })
+        Ok(WebGame { game, now, saved, http })
     }
 
     /// The page's clock, in milliseconds (`performance.now()`), for what the
@@ -234,6 +268,45 @@ impl WebGame {
     pub fn take_saved(&mut self) -> String {
         let saved: Vec<Value> = self.saved.borrow_mut().drain(..).map(|(slot, data)| serde_json::json!([slot, data])).collect();
         Value::Array(saved).to_string()
+    }
+
+    /// Whether the game's `http` requests go out (a page someone plays). Off,
+    /// as a game opens, they are checked and dropped and the inputs bring
+    /// their answers: a replay or a test (`gay shot --input`).
+    #[wasm_bindgen(js_name = setLive)]
+    pub fn set_live(&mut self, live: bool) {
+        self.game.http.live = live;
+    }
+
+    /// The `http` requests to send now, as JSON text: `[[n, request], ...]`,
+    /// each request as web/http.js `send` takes it. The page answers each
+    /// with [`WebGame::http_done`] under its `n`.
+    #[wasm_bindgen(js_name = takeHttp)]
+    pub fn take_http(&mut self) -> String {
+        // The core sends what an update queued when it is next asked.
+        self.game.http_waiting();
+        let reqs: Vec<Value> = self.http.borrow_mut().to_send.drain(..).map(|(n, r)| serde_json::json!([n, r])).collect();
+        Value::Array(reqs).to_string()
+    }
+
+    /// The answer to request `n` (JSON text, as `send` gives it). The next
+    /// update's input carries it in `input.http`, unless the game started
+    /// again since. An `n` answered already does nothing.
+    #[wasm_bindgen(js_name = httpDone)]
+    pub fn http_done(&mut self, n: u32, answer: &str) -> Result<(), JsError> {
+        let answer = parse("http answer", answer)?;
+        let reply = self.http.borrow_mut().replies.remove(&n);
+        if let Some(reply) = reply {
+            reply(answer.into());
+        }
+        Ok(())
+    }
+
+    /// Whether an `http` answer waits for the next update (a game that
+    /// sleeps is woken for it).
+    #[wasm_bindgen(js_name = httpWaiting)]
+    pub fn http_waiting(&mut self) -> bool {
+        self.game.http_waiting()
     }
 
     /// The effects init left for the shell (`update-again`, `wake-in`), as JSON text.
