@@ -161,7 +161,17 @@ back whole. An asset pack is mounted for the renderer (`loadPack`), a game packa
 game in this mode. The page's `?server.NAME=URL` go to the core once (`WebGame.setServers`), as
 the desktop's `--server NAME=URL` do.
 
-Not in that mode yet: online play. A game that goes online needs the default page.
+Online play runs on the core too. The connection, the lobby and the bookkeeping of lockstep and
+rollback stay engine.js's and `web/net.js`'s for now (`goOnline`, `netTick`, `rollbackStep`); what
+they ask of the game goes to the core, as the desktop's loop asks it (`crates/gay/src/app/online.rs`).
+`setOnline` gives the next start its `env.net` and `env.lobby` and no save slots. A lockstep
+tick is an `update` on every player's input. Rollback keeps frames with `snap`, goes back with
+`load`, runs a tick without view with `advance` and draws once with `render`; the physics world,
+the tick rate and the locale are part of a frame inside the core. The desync check reads
+`stateHash`, `frameHash` and `hashedState`, and a rollback tick's `save` waits for `commitSaves`
+when the tick is settled. engine.js reaches these through the names it calls on its YS runtime
+(`coreOnline` in `web/core-game.js`). A rollback game's `http` effects are dropped in the browser,
+on both pages; the desktop sends the ones of the player they name.
 
 Physics runs inside the core (it holds `gay-physics`), so the module links Rapier: 9.0 MB
 gzipped with `WebGame`, 6.6 MB before. The separate `web/physics` module (1.15 MB gzipped) and

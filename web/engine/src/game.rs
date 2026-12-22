@@ -543,6 +543,99 @@ impl WebGame {
         }
     }
 
+    //------------------------------------------------------------ online play
+    // The page keeps the connection and the bookkeeping (web/net.js); these
+    // are what it asks of the game, as the desktop's online loop does
+    // (crates/gay/src/app/online.rs).
+
+    /// What the next [`WebGame::restart`] starts with: `net` is init's
+    /// env.net (JSON text; none offline), `lobby` its env.lobby (none without
+    /// a relay), and `saves` the slots it sees, which are none online, so
+    /// every machine's init sees the same env.
+    #[wasm_bindgen(js_name = setOnline)]
+    pub fn set_online(&mut self, net: Option<String>, lobby: Option<String>, saves: &str) -> Result<(), JsError> {
+        let value = |what: &str, v: Option<String>| match v.as_deref() {
+            None | Some("") => Ok(Value::Null),
+            Some(v) => parse(what, v),
+        };
+        let slots = match parse("saves", saves)? {
+            Value::Object(o) => o,
+            _ => return Err(JsError::new("saves must be a map of slot to data")),
+        };
+        self.game.net = value("net", net)?;
+        self.game.lobby = value("lobby", lobby)?;
+        self.game.saves = Saves::memory(slots);
+        self.game.catching_up = false;
+        Ok(())
+    }
+
+    /// The log of ticks from before this page rejoined is replaying: what
+    /// reaches outside the game (`http`) does not go out again.
+    #[wasm_bindgen(js_name = setCatchingUp)]
+    pub fn set_catching_up(&mut self, on: bool) {
+        self.game.catching_up = on;
+    }
+
+    /// The desync check: the state's hash, kept as `tick`; the one kept as
+    /// `old` is forgotten. None when the game has no state or the hash fails.
+    #[wasm_bindgen(js_name = stateHash)]
+    pub fn state_hash(&mut self, tick: f64, old: Option<f64>) -> Option<f64> {
+        self.game.state_hash(tick as u64, old.map(|t| t as u64)).map(|h| h as f64)
+    }
+
+    /// [`WebGame::state_hash`] of the state kept as rollback frame `id`.
+    #[wasm_bindgen(js_name = frameHash)]
+    pub fn frame_hash(&mut self, id: f64, tick: f64, old: Option<f64>) -> Option<f64> {
+        self.game.frame_hash(id as u64, tick as u64, old.map(|t| t as u64)).map(|h| h as f64)
+    }
+
+    /// The state hashed at `tick`, as JSON text (null once forgotten).
+    #[wasm_bindgen(js_name = hashedState)]
+    pub fn hashed_state(&self, tick: f64) -> String {
+        self.game.hashed_state(tick as u64).to_string()
+    }
+
+    /// Rollback: keep the current tick as frame `id`. Answers why not.
+    pub fn snap(&mut self, id: f64) -> Option<String> {
+        self.game.snap(id as u64).err().map(|e| e.0)
+    }
+
+    /// Rollback: make frame `id` current again, without drawing it. Answers why not.
+    pub fn load(&mut self, id: f64) -> Option<String> {
+        self.game.load(id as u64).err().map(|e| e.0)
+    }
+
+    /// Rollback: forget frames.
+    #[wasm_bindgen(js_name = dropFrames)]
+    pub fn drop_frames(&mut self, ids: Vec<f64>) {
+        let ids: Vec<u64> = ids.into_iter().map(|id| id as u64).collect();
+        self.game.drop_frames(&ids);
+    }
+
+    /// Rollback: one update on `input` without view. Answers its effects (JSON
+    /// text, a list): `save` and online `http` ones wait among them for
+    /// [`WebGame::commit_saves`], once every machine has confirmed the tick.
+    pub fn advance(&mut self, input: &str) -> Result<String, JsError> {
+        let input = parse("input", input)?;
+        Ok(Value::Array(self.game.advance(&input)).to_string())
+    }
+
+    /// Carry out the `save` and online `http` effects among `fx` (JSON text,
+    /// a list); answers the others.
+    #[wasm_bindgen(js_name = commitSaves)]
+    pub fn commit_saves(&mut self, fx: &str) -> Result<String, JsError> {
+        match parse("effects", fx)? {
+            Value::Array(fx) => Ok(Value::Array(self.game.commit_saves(fx)).to_string()),
+            _ => Err(JsError::new("effects must be a list")),
+        }
+    }
+
+    /// Run view on the current state (after [`WebGame::load`] and
+    /// [`WebGame::advance`], which leave the view as it was).
+    pub fn render(&mut self) {
+        self.game.render();
+    }
+
     /// The view's draw commands, packed for the renderer
     /// (crates/gay-render/src/packed.rs), as the YS runtime's `takeView` hands them over.
     #[wasm_bindgen(js_name = viewPacked)]

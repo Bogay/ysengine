@@ -34,6 +34,8 @@ const freePort = () => new Promise((ok) => {
   const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// `core`: the pages run on the game core (play.html?core=1).
+const core = process.argv.includes('core') ? '&core=1' : '';
 const at = process.argv.indexOf('--relay');
 const given = at > 0 ? process.argv[at + 1].replace(/\/$/, '') : '';
 const relayPort = await freePort();
@@ -59,7 +61,7 @@ try {
   for (let i = 0; i < 2; i++) {
     const page = await browser.newPage();
     page.on('pageerror', (e) => console.log(`  [p${i}] ${e.message}`));
-    await page.goto(`${base}play.html?wt=0&relay=${encodeURIComponent(relayUrl)}#pong`);
+    await page.goto(`${base}play.html?wt=0${core}&relay=${encodeURIComponent(relayUrl)}#pong`);
     await page.waitForFunction(() => window.game?.hasState && window.game.lobby, null, { timeout: 180000 });
     pages.push(page);
   }
@@ -69,7 +71,7 @@ try {
   // Chromium may run no animation frames for it (the default polling).
   const fan = await browser.newPage();
   fan.on('pageerror', (e) => console.log(`  [fan] ${e.message}`));
-  await fan.goto(`${base}play.html?wt=0&relay=${encodeURIComponent(relayUrl)}#pong`);
+  await fan.goto(`${base}play.html?wt=0${core}&relay=${encodeURIComponent(relayUrl)}#pong`);
   await fan.waitForFunction(() => window.game?.hasState && window.game.lobby, null, { timeout: 180000, polling: 250 })
     .catch(async (e) => {
       const seen = await fan.evaluate(() => ({ game: !!window.game, state: !!window.game?.hasState, lobby: !!window.game?.lobby,
@@ -77,6 +79,7 @@ try {
       throw new Error(`the spectator page didn't start: ${JSON.stringify(seen)} (${e.message})`);
     });
   const [first, second] = pages;
+  if (core) check('the pages run on the game core', (await Promise.all([first, second, fan].map((p) => p.evaluate(() => !!window.game.core)))).every(Boolean));
   // The second page's lobby looks only once the first page's input is in.
   await second.evaluate(() => {
     const lobby = window.game.lobby;
@@ -99,6 +102,10 @@ try {
     if (now.every((s) => s.tick >= goal) || now.some((s) => s.error)) break;
   }
   check('both pages started the room online', now.every((s) => s.tick > 0), JSON.stringify(now));
+  if (core) {
+    const ticks = await Promise.all(pages.map((p) => p.evaluate(() => window.game.core.tick())));
+    check('the core ran the room\'s ticks', ticks.every((t) => t >= goal - 10), JSON.stringify(ticks));
+  }
   check(`both pages play past tick ${goal} (no stall at the input delay)`, now.every((s) => s.tick >= goal), JSON.stringify(now));
 
   // A third page finds the room that plays in the lobby (asking for rooms

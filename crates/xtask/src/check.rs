@@ -300,14 +300,19 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-launch", node(&["web/launch.e2e.mjs"]));
     // Two pages meet in a relay's lobby and play (the hand-over from the lobby).
     s.run("web-lobby", node(&["web/lobby.e2e.mjs"]));
+    s.run("web-lobby-core", node(&["web/lobby.e2e.mjs", "core"]));
     // Open seats (#485): a desktop player alone, browsers dropping in and out; spectators.
     if !has("Xvfb") || !has("xdotool") || !has("import") {
         s.skip("web-open-seats", "no Xvfb, xdotool or ImageMagick import");
     } else {
         s.run("web-open-seats", node(&["web/open-seats.e2e.mjs"]));
         s.run("web-open-seats-rollback", node(&["web/open-seats.e2e.mjs", "--netcode", "rollback"]));
+        // The same on play.html?core=1: the browser players' game is the game core.
+        s.run("web-open-seats-core", node(&["web/open-seats.e2e.mjs", "--core", "1"]));
+        s.run("web-open-seats-rollback-core", node(&["web/open-seats.e2e.mjs", "--netcode", "rollback", "--core", "1"]));
         s.run("web-watch", node(&["web/watch.e2e.mjs"]));
         s.run("web-watch-lockstep", node(&["web/watch.e2e.mjs", "--netcode", "lockstep"]));
+        s.run("web-watch-core", node(&["web/watch.e2e.mjs", "--core", "1"]));
     }
     // A short mixed desktop/browser physics match (scripts/net-physics.sh runs the long
     // ones, every combination).
@@ -322,6 +327,9 @@ fn browser_e2e(s: &mut Steps) {
         // Rollback (tumble's own) under relay lag: in sync on every settled tick, and they
         // did roll back.
         s.run("net-rollback", with(node(&match_), &["rollback", "--lag", "80", "--jitter", "30"]));
+        // The same two with the browser on the game core (its physics world is the core's).
+        s.run("net-physics-core", with(node(&match_), &["lockstep", "--core", "1"]));
+        s.run("net-rollback-core", with(node(&match_), &["rollback", "--lag", "80", "--jitter", "30", "--core", "1"]));
     }
 }
 
